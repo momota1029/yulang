@@ -14804,4 +14804,1509 @@ theorem value_let_iff {E : List EnumDecl} {Γ : List Binding} {r b : Expr}
 end Compositional
 
 
+namespace Compositional
+
+/-- A stored positive producer can be weakened separately at each use.
+Each link records that the same binding's producer lies below that use. -/
+private abbrev Shares (n : Nat) := List (Nat × Fin n)
+
+private def checkShares {n : Nat} (v : List MonoTy) (x : Assignment n) (a : Shares n) : Prop :=
+  ∀ z ∈ a, ∃ t, v[z.1]? = some t ∧ Subtype t (x .producer z.2)
+
+private abbrev renameShares {n m : Nat} (f : Fin n → Fin m) (s : Shares n) : Shares m :=
+  s.map fun (k,i) => (k,f i)
+
+private theorem checkShares_via {n m : Nat} (v : List MonoTy) (f : Fin n → Fin m)
+    (x : Assignment m) (s : Shares n) :
+    checkShares v x (renameShares f s) ↔ checkShares v (via f x) s := by
+  constructor
+  · intro h z hz
+    exact h _ (List.mem_map.mpr ⟨z,hz,rfl⟩)
+  · intro h z hz
+    obtain ⟨a,ha,rfl⟩ := List.mem_map.mp hz
+    exact h a ha
+
+private theorem checkShares_append {n : Nat} (v : List MonoTy) (x : Assignment n) (a b : Shares n) :
+    checkShares v x (a++b) ↔ checkShares v x a ∧ checkShares v x b := by
+  constructor
+  · intro h
+    exact ⟨fun z m => h z (List.mem_append_left _ m),fun z m => h z (List.mem_append_right _ m)⟩
+  · intro ⟨h,k⟩ z m
+    exact (List.mem_append.mp m).elim (h z) (k z)
+
+private theorem shares_nil {n : Nat} (v : List MonoTy) (x : Assignment n) :
+    checkShares v x [] := fun _ h => (List.not_mem_nil h).elim
+
+private abbrev Linked (T : Type) (size : T → Nat) := (t : T) × Shares (size t)
+private abbrev LResult := Linked ScopedResult (·.packet.parameters)
+private abbrev LPlan := Linked CheckPlan (·.size)
+private abbrev LChecked := Linked CheckedResult (·.parameters)
+private abbrev LFields := Linked ScopedFields (·.row.names)
+
+private structure World where
+  run : List Demand → List MonoTy → List Binding
+  lambdas : Nat
+  stored : Nat
+
+private instance : CoeFun World (fun _ => List Demand → List MonoTy → List Binding) :=
+  ⟨World.run⟩
+
+private def ValidWorld (Γ : World) (i : List Demand) (v : List MonoTy) : Prop :=
+  ValidInputs i ∧ (∀ t ∈ v, t.Valid) ∧ i.length = Γ.lambdas ∧ v.length = Γ.stored
+
+/-- The declaration context and the two classes of outstanding obligations
+are separate: lambda checks have demand polarity, and aliases share a
+positive producer. Neither depends on a de Bruijn index after lookup. -/
+private def EExact (E : List EnumDecl) (Γ : World) (e : Expr) (r : LResult) : Prop :=
+  (∀ inputs v (x : Assignment r.1.packet.parameters), ValidWorld Γ inputs v → Coherent x →
+    Rows x r.1.packet.bounds → (r.1.packet.body.subst x).Valid →
+    (∀ c, checkNeeds c inputs x r.1.demands) → checkShares v x r.2 →
+    LocalTyping E (Γ inputs v) e (r.1.packet.body.subst x)) ∧
+  (∀ inputs v t, ValidWorld Γ inputs v → LocalTyping E (Γ inputs v) e t →
+    ∃ x : Assignment r.1.packet.parameters, Coherent x ∧ Rows x r.1.packet.bounds ∧
+      checkNeeds CastTable.empty inputs x r.1.demands ∧ checkShares v x r.2 ∧ Subtype (r.1.packet.body.subst x) t)
+
+private def KExact (E : List EnumDecl) (Γ : World) (e : Expr) (r : LPlan) : Prop :=
+  (∀ inputs v (x : Assignment r.1.size) (d : Demand), ValidWorld Γ inputs v → Coherent x →
+    d.Valid → Rows x r.1.rows →
+    (∀ c, checkNeeds c inputs x r.1.needs ∧ r.1.deliver x inputs c d) → checkShares v x r.2 →
+    LocalTyping E (Γ inputs v) e d) ∧
+  (∀ inputs v (d : Demand), ValidWorld Γ inputs v → d.Valid → LocalTyping E (Γ inputs v) e d →
+    ∃ x : Assignment r.1.size, Coherent x ∧ Rows x r.1.rows ∧
+      checkNeeds CastTable.empty inputs x r.1.needs ∧ checkShares v x r.2 ∧
+      r.1.deliver x inputs CastTable.empty d)
+
+private def CExact (E : List EnumDecl) (Γ : World) (e : Expr) (r : LChecked) : Prop :=
+  (∀ inputs v (x : Assignment r.1.parameters), ValidWorld Γ inputs v → Coherent x →
+    Rows x r.1.rows → (r.1.target.subst x).Valid →
+    (∀ c, checkNeeds c inputs x r.1.needs) → checkShares v x r.2 →
+    LocalTyping E (Γ inputs v) e (r.1.target.subst x)) ∧
+  (∀ inputs v (d : Demand), ValidWorld Γ inputs v → d.Valid → LocalTyping E (Γ inputs v) e d →
+    ∃ x : Assignment r.1.parameters, Coherent x ∧ Rows x r.1.rows ∧
+      checkNeeds CastTable.empty inputs x r.1.needs ∧ checkShares v x r.2 ∧ r.1.target.subst x = d)
+
+private def FExact (E : List EnumDecl) (Γ : World) (fs : List (Nat × Expr)) (r : LFields) : Prop :=
+  (∀ inputs v (x : Assignment r.1.row.names), ValidWorld Γ inputs v → Coherent x →
+    Rows x r.1.row.bounds → (r.1.row.fields.subst x).Valid →
+    (∀ c, checkNeeds c inputs x r.1.needs) → checkShares v x r.2 →
+    FieldsTyping E (Γ inputs v) fs (r.1.row.fields.subst x)) ∧
+  (∀ inputs v ts, ValidWorld Γ inputs v → FieldsTyping E (Γ inputs v) fs ts →
+    ∃ x : Assignment r.1.row.names, Coherent x ∧ Rows x r.1.row.bounds ∧
+      checkNeeds CastTable.empty inputs x r.1.needs ∧ checkShares v x r.2 ∧
+      LambdaReads.FieldsBelow (r.1.row.fields.subst x) ts)
+
+
+private abbrev linkProducer (r : LResult) : LPlan := ⟨producerPlan r.1,r.2⟩
+private abbrev linkFieldPlan (r : LPlan) (k : Nat) : LPlan := ⟨planField r.1 k,r.2⟩
+private abbrev linkFill (r : LPlan) : LChecked :=
+  ⟨fillPlan r.1,renameShares (receiveLeft r.1) r.2⟩
+private abbrev linkApp (f : LResult) (a : LChecked) : LResult :=
+  ⟨scopedApp f.1 a.1,renameShares (appLeft f.1 a.1) f.2 ++ renameShares (appRight f.1 a.1) a.2⟩
+private abbrev linkField (r : LResult) (key : Nat) : LResult :=
+  ⟨scopedField r.1 key,renameShares (Application.left 1) r.2⟩
+private abbrev linkEmpty : LFields := ⟨scopedEmpty,[]⟩
+private abbrev linkCons (key : Nat) (h : LResult) (t : LFields) : LFields :=
+  ⟨scopedCons key h.1 t.1,renameShares (Application.left t.1.row.names) h.2 ++
+      renameShares (Application.right h.1.packet.parameters) t.2⟩
+private abbrev linkRecord (r : LFields) : LResult := ⟨scopedRecord r.1,r.2⟩
+private abbrev linkAbstract (r : LResult) : LResult := ⟨abstract r.1,r.2⟩
+private def underLambda (Γ : World) : World :=
+  ⟨(fun i v => .parameter (i.headD .any) :: Γ i.tail v),Γ.lambdas+1,Γ.stored⟩
+
+private def underMono (Γ : World) : World :=
+  ⟨(fun i v => .mono (v.headD .never) :: Γ i v.tail),Γ.lambdas,Γ.stored+1⟩
+
+private def underValue (rhs : Expr) (Γ : World) : World :=
+  ⟨(fun i v => .poly rhs (Γ i v) :: Γ i v),Γ.lambdas,Γ.stored⟩
+
+private theorem validLambda (Γ : World) (i : List Demand) (v : List MonoTy) (d : Demand)
+    (iv : ValidWorld Γ i v) (dv : d.Valid) : ValidWorld (underLambda Γ) (d::i) v :=
+  ⟨(fun a mem => (List.mem_cons.mp mem).elim (fun eq => eq.symm ▸ dv) (iv.1 a)),
+    iv.2.1,congrArg (·+1) iv.2.2.1,iv.2.2.2⟩
+
+private theorem validMono (Γ : World) (i : List Demand) (v : List MonoTy) (q : MonoTy)
+    (iv : ValidWorld Γ i v) (qv : q.Valid) : ValidWorld (underMono Γ) i (q::v) :=
+  ⟨iv.1,(fun a mem => (List.mem_cons.mp mem).elim (fun eq => eq.symm ▸ qv) (iv.2.1 a)),
+    iv.2.2.1,congrArg (·+1) iv.2.2.2⟩
+
+private theorem linkProducer_exact {E : List EnumDecl} {Γ : World} {e : Expr} {r : LResult}
+    (ok : EExact E Γ e r) (recover : ∀ i v, recoverProducer E (Γ i v) e) :
+    KExact E Γ e (linkProducer r) := by
+  constructor
+  · intro i v x d iv c dv rows packet links
+    have checks := (packet CastTable.empty).2
+    exact .check (ok.1 i v x iv c rows checks.1 (fun c => (packet c).1) links) checks
+  · intro i v d iv dv typed
+    obtain ⟨t,proof,check⟩ := recover i v d typed
+    obtain ⟨x,c,r,n,sh,low⟩ := ok.2 i v t iv proof
+    exact ⟨x,c,r,n,sh,low.2.2 CastTable.empty d check⟩
+
+private theorem linkFieldPlan_exact {E : List EnumDecl} {Γ : World} {s : Expr}
+    {p : LPlan} (key : Nat) (rec : KExact E Γ s p) :
+    KExact E Γ (.field s key) (linkFieldPlan p key) := by
+  constructor
+  · intro i v x d iv coh dv rows fit links
+    apply (checkedField_iff s key d).mpr
+    refine rec.1 i v x (.record (.cons key d .nil)) iv coh ⟨dv,trivial⟩ rows ?_ links
+    intro c
+    exact ⟨(fit c).1,(planField_deliver p.1 key x i c d).mp (fit c).2⟩
+  · intro i v d iv dv typed
+    obtain ⟨x,c,r,n,sh,f⟩ := rec.2 i v (.record (.cons key d .nil)) iv ⟨dv,trivial⟩
+      ((checkedField_iff s key d).mp typed)
+    exact ⟨x,c,r,n,sh,(planField_deliver p.1 key x i _ d).mpr f⟩
+
+private theorem linkFill_exact {E : List EnumDecl} {Γ : World}
+    {e : Expr} {plan : LPlan} (ok : KExact E Γ e plan) :
+    CExact E Γ e (linkFill plan) := by
+  let k := plan.1
+  constructor
+  · intro inputs vals x iv coh rows cv needs links
+    let y := via (receiveLeft k) x
+    let d := x .demand (receiveName k)
+    have checks (c : CastTable) := (receive_split k x c inputs).mp ⟨rows,needs c⟩
+    exact ok.1 inputs vals y d iv (via_coherent _ _ coh) cv (checks CastTable.empty).1
+      (fun c => (checks c).2) ((checkShares_via vals _ x _).mp links)
+  · intro inputs vals d iv dv typed
+    obtain ⟨old,oc,rows,needs,links,delivered⟩ := ok.2 inputs vals d iv dv typed
+    let x : Assignment (k.size+1) := LambdaReads.joined old (onlyDemand d)
+    have left : via (receiveLeft k) x = old := joined_left _ _
+    have right : x .demand (receiveName k) = d := LambdaReads.joined_right old (onlyDemand d) .demand 0
+    have valid : Coherent (onlyDemand d) := fun _ => ⟨dv,trivial,positive_any d⟩
+    have check := (receive_split k x CastTable.empty inputs).mpr (by rw [left,right]; exact ⟨rows,needs,delivered⟩)
+    refine ⟨x,LambdaReads.joined_coherent _ _ oc valid,check.1,check.2,?_,right⟩
+    exact (checkShares_via vals _ x _).mpr (left.symm ▸ links)
+
+private theorem linkAbstract_exact {E : List EnumDecl} {Γ : World}
+    {e : Expr} {r : LResult} (exactBody : EExact E (underLambda Γ) e r) :
+    EExact E Γ (.lam e) (linkAbstract r) := by
+  constructor
+  · intro inputs vals x iv coh rows valid outer sh
+    change ((here r.1.demands).subst x).Valid ∧ (r.1.packet.body.subst x).Valid at valid
+    let a := (here r.1.demands).subst x
+    have reads : ∀ c, checkNeeds c (a :: inputs) x r.1.demands := fun c =>
+      (checkNeeds_peel c a inputs x r.1.demands).mpr ⟨valid.1,fun _ _ h => h,outer c⟩
+    have withInput := validLambda Γ inputs vals a iv valid.1
+    exact .lam valid.1 (exactBody.1 (a :: inputs) vals x withInput coh rows valid.2 reads sh)
+  · intro inputs vals t iv typed
+    obtain ⟨d,out,dv,read,after⟩ := LambdaReads.lambda_base typed e rfl
+    have withInput := validLambda Γ inputs vals d iv dv
+    obtain ⟨x,coh,rows,needs,sh,sub⟩ := exactBody.2 (d :: inputs) vals out withInput read
+    obtain ⟨v,g,outer⟩ := (checkNeeds_peel CastTable.empty d inputs x r.1.demands).mp needs
+    have domain := Application.arrow_observation_weakening v dv sub.1 sub.1
+      g (fun _ _ _ h => h)
+    have codomain := IdentityLambda.arrow_result_subtype d dv sub
+    have combined := subTrans domain codomain
+    exact ⟨x,coh,rows,outer,sh,after.elim (fun eq => eq ▸ combined) (subTrans combined)⟩
+
+
+private theorem linkApp_exact {E : List EnumDecl} {Γ : World} {fn arg : Expr}
+    {f' : LResult} {a' : LChecked}
+    (fExact : EExact E Γ fn f') (aExact : CExact E Γ arg a') :
+    EExact E Γ (.app fn arg) (linkApp f' a') := by
+  let f := f'.1
+  let a := a'.1
+  constructor
+  · intro inputs vals x iv coh rows _ needs shares
+    obtain ⟨rel,lf,ra⟩ := (appRows_split f a x).mp rows
+    have aliases : checkShares vals (via (appLeft f a) x) f'.2 ∧
+        checkShares vals (via (appRight f a) x) a'.2 := by
+      exact ⟨(checkShares_via vals _ x _).mp ((checkShares_append vals x _ _).mp shares).1,
+        (checkShares_via vals _ x _).mp ((checkShares_append vals x _ _).mp shares).2⟩
+    have ff := fExact.1 inputs vals (via (appLeft f a) x) iv
+      (via_coherent _ _ coh) lf rel.1 (fun c => ((appNeeds_split f a x c inputs).mp (needs c)).1) aliases.1
+    have aa := aExact.1 inputs vals (via (appRight f a) x) iv
+      (via_coherent _ _ coh) ra rel.2.1.1 (fun c => ((appNeeds_split f a x c inputs).mp (needs c)).2) aliases.2
+    exact .app (.subsume ff rel) aa
+  · intro inputs vals t iv typed
+    obtain ⟨dom,out,fnTyped,argTyped,last⟩ := invert_application typed fn arg rfl
+    obtain ⟨l,lc,lr,ln,ls,rel⟩ := fExact.2 inputs vals (.arrow dom out) iv fnTyped
+    obtain ⟨r,rc,rr,rn,rs,target⟩ := aExact.2 inputs vals dom iv rel.2.1.1 argTyped
+    let x : Assignment (appCount f a) := LambdaReads.joined (LambdaReads.joined l r) (oneValue out)
+    have lx : via (appLeft f a) x = l := by
+      funext p i
+      change LambdaReads.joined (LambdaReads.joined l r) (oneValue out) p
+        (Application.left 1 (Application.left a.parameters i)) = l p i
+      rw [LambdaReads.joined_left,LambdaReads.joined_left]
+    have rx : via (appRight f a) x = r := by
+      funext p i
+      change LambdaReads.joined (LambdaReads.joined l r) (oneValue out) p
+        (Application.left 1 (Application.right f.packet.parameters i)) = r p i
+      rw [LambdaReads.joined_left,LambdaReads.joined_right]
+    have ox : x .producer (appOut f a) = out := by
+      change LambdaReads.joined (LambdaReads.joined l r) (oneValue out) .producer
+        (Application.right (f.packet.parameters+a.parameters) (0 : Fin 1)) = out
+      rw [LambdaReads.joined_right]
+      rfl
+    refine ⟨x,LambdaReads.joined_coherent _ _ (LambdaReads.joined_coherent l r lc rc)
+      (oneValue_coh out rel.2.1.2), ?_, ?_, ?_, ?_⟩
+    · apply (appRows_split f a x).mpr
+      rw [lx,rx,ox,target]
+      exact ⟨rel,lr,rr⟩
+    · apply (appNeeds_split f a x _ inputs).mpr
+      rw [lx,rx]
+      exact ⟨ln,rn⟩
+    · apply (checkShares_append vals x _ _).mpr
+      constructor
+      · apply (checkShares_via vals _ x _).mpr
+        rwa [lx]
+      · apply (checkShares_via vals _ x _).mpr
+        rwa [rx]
+    · change Subtype (x .producer (appOut f a)) t
+      rw [ox]
+      exact last.elim (fun eq => eq ▸ subRefl out rel.2.1.2) id
+
+private theorem linkField_exact {E : List EnumDecl} {Γ : World} {s : Expr}
+    {q : LResult} (key : Nat) (before : EExact E Γ s q) :
+    EExact E Γ (.field s key) (linkField q key) := by
+  let p := q.1
+  constructor
+  · intro inputs vals x iv coh rows _ needs shares
+    change Assignment (p.packet.parameters+1) at x
+    obtain ⟨sub,r⟩ := (scopedField_rows p key x).mp rows
+    have source := before.1 inputs vals (via (Application.left 1) x) iv
+      (via_coherent _ _ coh) r sub.1 (fun c => (checkNeeds_via c inputs _ x _).mp (needs c)) ((checkShares_via vals _ x _).mp shares)
+    exact .field (.subsume source sub)
+  · intro inputs vals t iv typed
+    obtain ⟨leaf,src,post⟩ := LambdaReads.projection_base typed s key rfl
+    obtain ⟨old,oc,rows,needs,sh,sub⟩ :=
+      before.2 inputs vals (.record (.cons key leaf .nil)) iv src
+    let x : Assignment (p.packet.parameters+1) := LambdaReads.joined old (oneValue leaf)
+    have left : via (Application.left 1) x = old := joined_left _ _
+    have right : x .producer (fieldName p.packet) = leaf := LambdaReads.joined_right old (oneValue leaf) .producer 0
+    refine ⟨x,LambdaReads.joined_coherent _ _ oc (oneValue_coh leaf sub.2.1.1),?_,?_,?_,?_⟩
+    · apply (scopedField_rows p key x).mpr
+      rw [left,right]
+      exact ⟨sub,rows⟩
+    · apply (checkNeeds_via CastTable.empty inputs _ x _).mpr
+      rwa [left]
+    · apply (checkShares_via vals _ x _).mpr
+      rwa [left]
+    · change Subtype (x .producer (fieldName p.packet)) t
+      rw [right]
+      exact post.elim (fun eq => eq ▸ subRefl leaf sub.2.1.1) id
+
+private theorem linkCons_exact {E : List EnumDecl} {Γ : World}
+    {e : Expr} {fs : List (Nat × Expr)} {a : LResult} {b : LFields}
+    (key : Nat) (first : EExact E Γ e a) (rest : FExact E Γ fs b) :
+    FExact E Γ ((key,e)::fs) (linkCons key a b) := by
+  let h := a.1
+  let t := b.1
+  constructor
+  · intro inputs vals x iv coh rows able needs shares
+    change Assignment (h.packet.parameters+t.row.names) at x
+    have form := scopedCons_fields key h t x
+    have ok := Eq.mp (congrArg (fun f : RecordTy Empty .producer => f.Valid) form) able
+    obtain ⟨lr,rr⟩ := (scopedCons_bounds key h t x).mp rows
+    have common (c : CastTable) := (scopedCons_needs c inputs key h t x).mp (needs c)
+    have aliases := (checkShares_append vals x _ _).mp shares
+    have got := FieldsTyping.cons (label := key)
+      (first.1 inputs vals _ iv (via_coherent _ _ coh) lr ok.1 (fun c => (common c).1) ((checkShares_via vals _ x _).mp aliases.1))
+      (rest.1 inputs vals _ iv (via_coherent _ _ coh) rr ok.2 (fun c => (common c).2) ((checkShares_via vals _ x _).mp aliases.2))
+    exact Eq.mp (congrArg (FieldsTyping E (Γ inputs vals) ((key,e)::fs)) form.symm) got
+  · intro inputs vals ts iv typed
+    cases typed with
+    | cons hd tl =>
+      obtain ⟨left,lc,lr,ln,ls,lb⟩ := first.2 inputs vals _ iv hd
+      obtain ⟨right,rc,rr,rn,rs,rb⟩ := rest.2 inputs vals _ iv tl
+      let x : Assignment (h.packet.parameters+t.row.names) := LambdaReads.joined left right
+      refine ⟨x,LambdaReads.joined_coherent _ _ lc rc,?_,?_,?_,?_⟩
+      · apply (scopedCons_bounds key h t x).mpr
+        rw [joined_left,joined_right]
+        exact ⟨lr,rr⟩
+      · apply (scopedCons_needs CastTable.empty inputs key h t x).mpr
+        rw [joined_left,joined_right]
+        exact ⟨ln,rn⟩
+      · apply (checkShares_append vals x _ _).mpr
+        constructor
+        · apply (checkShares_via vals _ x _).mpr
+          rwa [joined_left]
+        · apply (checkShares_via vals _ x _).mpr
+          rwa [joined_right]
+      · have result := (LambdaReads.FieldsBelow.cons (key := key) lb rb)
+        have takes : t.row.fields.subst (via (Application.right h.packet.parameters) x) =
+            t.row.fields.subst right := congrArg (fun a => t.row.fields.subst a) (joined_right left right)
+        have gives : h.packet.body.subst (via (Application.left t.row.names) x) =
+            h.packet.body.subst left := congrArg (fun a => h.packet.body.subst a) (joined_left left right)
+        have sub :
+            (RecordTy.cons key (h.packet.body.subst (via (Application.left t.row.names) x))
+              (t.row.fields.subst (via (Application.right h.packet.parameters) x))) =
+              .cons key (h.packet.body.subst left) (t.row.fields.subst right) := by
+          rw [gives,takes]
+        have eq := (scopedCons_fields key h t x).trans sub
+        exact eq.symm ▸ result
+
+private theorem linkRecord_exact {E : List EnumDecl} {Γ : World}
+    {fs : List (Nat × Expr)} {r : LFields} (fields : FExact E Γ fs r) :
+    EExact E Γ (.record fs) (linkRecord r) := by
+  constructor
+  · intro inputs vs x iv coh rows valid needs sh
+    exact .record (fields.1 inputs vs x iv coh rows valid needs sh)
+  · intro inputs vs target iv typed
+    obtain ⟨raw,got,last⟩ := LambdaReads.record_base typed fs rfl
+    obtain ⟨x,c,r,needs,sh,below⟩ := fields.2 inputs vs raw iv got
+    exact ⟨x,c,r,needs,sh,last.elim (fun eq => eq ▸ below.subtype) (subTrans below.subtype)⟩
+
+private theorem linkEmpty_exact (E : List EnumDecl) (Γ : World) : FExact E Γ [] linkEmpty := by
+  constructor
+  · intros
+    exact .nil
+  · intro inputs v ts iv typed
+    cases typed
+    exact ⟨(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),
+      (fun _ h => (List.not_mem_nil h).elim),trivial,shares_nil _ _,.nil⟩
+
+
+private abbrev linkLit (z : Literal) : LResult := ⟨litScoped z,[]⟩
+private abbrev linkSig (s : Signature) : LResult := ⟨namedScoped s,[]⟩
+private abbrev linkParam (j : Nat) : LResult := ⟨paramValue j [],[]⟩
+private abbrev linkDirect (j : Nat) : LPlan := ⟨directPlan j,[]⟩
+private abbrev linkMono (j : Nat) : LResult :=
+  ⟨⟨⟨1,[],.param 0⟩,[]⟩,[(j,0)]⟩
+
+private theorem linkLit_exact (E : List EnumDecl) (Γ : World) (z : Literal) :
+    EExact E Γ (.lit z) (linkLit z) := by
+  constructor
+  · intro i v x _ _ _ _ _ _
+    have zero : (literalScheme z).body.subst x = literalType z := by cases z <;> rfl
+    change LocalTyping E _ (.lit z) ((literalScheme z).body.subst x)
+    rw [zero]
+    exact .lit
+  · intro _ _ _ _ h
+    obtain ⟨a,c,r,_,eq⟩ := instance_read _ (literal_instance z)
+    exact ⟨a,c,r,trivial,shares_nil _ _,eq.symm ▸ litScoped_below z h rfl⟩
+
+private theorem linkSig_exact {E : List EnumDecl} {Γ : World}
+    (i : Nat) (sig : Signature)
+    (found : ∀ inputs v, (Γ inputs v)[i]? = some (.signature sig)) :
+    EExact E Γ (.var i) (linkSig sig) := by
+  constructor
+  · intro inputs v x _ coh rows valid _ _
+    exact .var (found inputs v) (.signature (instance_write _ x coh rows valid))
+  · intro inputs v t _ typed
+    obtain ⟨u,one,lower⟩ := signature_var_lower typed i sig (found inputs v) rfl
+    obtain ⟨x,c,r,_,eq⟩ := instance_read (signatureScheme sig) one
+    exact ⟨x,c,r,trivial,shares_nil _ _,eq.symm ▸ lower⟩
+
+private theorem linkCtor_exact {E : List EnumDecl} {Γ : World}
+    (family tag : Nat) (decl : EnumDecl) (args : List (AnnotationTy (Fin decl.modes.length)))
+    (atFamily : E[family]? = some decl) (atTag : decl.constructors[tag]? = some args) :
+    EExact E Γ (.ctor family tag) (linkSig (decl.signature family args)) := by
+  constructor
+  · intro _ _ x _ coh rows valid _ _
+    exact .ctor atFamily atTag (instance_write _ x coh rows valid)
+  · intro _ _ _ _ typed
+    obtain ⟨u,one,lower⟩ := constructor_lower typed family tag decl args atFamily atTag rfl
+    obtain ⟨x,c,r,_,eq⟩ := instance_read (signatureScheme _) one
+    exact ⟨x,c,r,trivial,shares_nil _ _,eq.symm ▸ lower⟩
+
+private def fallbackInput (inputs : List Demand) (j : Nat) : Demand :=
+  (inputs[j]?).getD .any
+
+
+private def fallbackVal (vals : List MonoTy) (j : Nat) : MonoTy :=
+  (vals[j]?).getD .never
+
+private theorem linkParam_exact {E : List EnumDecl} {Γ : World}
+    (index j : Nat)
+    (found : ∀ i v, (Γ i v)[index]? = some (.parameter (fallbackInput i j)))
+    (inScope : j < Γ.lambdas) :
+    EExact E Γ (.var index) (linkParam j) ∧ KExact E Γ (.var index) (linkDirect j) := by
+  constructor
+  · constructor
+    · intro inputs vals x _ coherent _ valid needs _
+      change (x .producer 0).Valid at valid
+      have atInput (c : CastTable) := (needs c).1
+      apply LocalTyping.var (found inputs vals)
+      apply BindingTyping.parameter valid
+      intro c
+      obtain ⟨read,hit,_,h⟩ := atInput c
+      have id : fallbackInput inputs j = read := by simp [fallbackInput,hit]
+      rw [id]
+      exact fun n q seen => h n q ((coherent 0).2.2 c n q seen)
+    · intro inputs vals target iv typed
+      have hj : j < inputs.length := iv.2.2.1.symm ▸ inScope
+      let input := inputs[j]'hj
+      have atInput : inputs[j]? = some input := List.getElem?_eq_getElem hj
+      have defInput : fallbackInput inputs j = input := by simp [fallbackInput,atInput]
+      have hv := iv.1 input (List.getElem_mem hj)
+      have got := found inputs vals
+      rw [defInput] at got
+      obtain ⟨a,b,valid,coh,reads,lower⟩ :=
+        ScopedLambda.access_principal index [] hv got target typed
+      let x := bothViews a b
+      exact ⟨x,(fun _ => ⟨valid,lower.1,coh⟩),
+        (fun _ absent => (List.not_mem_nil absent).elim),
+        ⟨⟨input,atInput,valid,reads CastTable.empty⟩,trivial⟩,shares_nil _ _,lower⟩
+  · constructor
+    · intro inputs vals x d iv coh dv rows h sh
+      apply LocalTyping.var (found inputs vals)
+      apply BindingTyping.parameter dv
+      intro c
+      obtain ⟨q,hit,_,test⟩ := (h c).2
+      have id : fallbackInput inputs j = q := by simp [fallbackInput,hit]
+      rwa [id]
+    · intro inputs vals d iv dv typed
+      have hj : j < inputs.length := iv.2.2.1.symm ▸ inScope
+      let input := inputs[j]'hj
+      have atInput : inputs[j]? = some input := List.getElem?_eq_getElem hj
+      have eq : fallbackInput inputs j = input := by simp [fallbackInput,atInput]
+      have got := found inputs vals
+      rw [eq] at got
+      let x : Assignment 0 := fun _ i => Fin.elim0 i
+      refine ⟨x,fun i => Fin.elim0 i,fun _ h => (List.not_mem_nil h).elim,trivial,shares_nil _ _,?_⟩
+      exact ⟨input,atInput,dv,(parameter_path_check_principal typed) index [] input rfl got
+        (iv.1 input (List.getElem_mem hj))⟩
+
+private def ReadModel (E : List EnumDecl) (b : Binding) : {p : Polarity} → Ty Empty p → Prop
+  | .producer,t => BindingTyping E b t ∨ ∃ u, BindingTyping E b u ∧ Subtype u t
+  | .demand,t => BindingTyping E b t ∨ ∃ u, BindingTyping E b u ∧ Accepts CastTable.empty u t
+
+private theorem readModel_any {E : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (ht : LocalTyping E ctx e t) :
+    ∀ j b, e = .var j → ctx[j]? = some b → ReadModel E b t := by
+  induction ht using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var p ctx j b t hit read _ =>
+    intro z w eq other
+    cases Expr.var.inj eq
+    cases Option.some.inj (hit.symm.trans other)
+    cases p with
+    | producer => exact .inl read
+    | demand => exact .inl read
+  case subsume _ _ _ _ _ sub ih =>
+    intro j b eq hit
+    exact (ih j b eq hit).elim (fun h => .inr ⟨_,h,sub⟩)
+      (fun ⟨u,h,l⟩ => .inr ⟨u,h,subTrans l sub⟩)
+  case check _ _ _ _ _ fit ih =>
+    intro j b eq hit
+    exact (ih j b eq hit).elim (fun h => .inr ⟨_,h,fit⟩)
+      (fun ⟨u,h,l⟩ => .inr ⟨u,h,l.2.2 _ _ fit⟩)
+  all_goals intro j b impossible; cases impossible
+
+private theorem readModel_iff {E : List EnumDecl} {ctx : List Binding}
+    {j : Nat} {b : Binding} (hit : ctx[j]? = some b) {p : Polarity} (t : Ty Empty p) :
+    LocalTyping E ctx (.var j) t ↔ ReadModel E b t := by
+  refine ⟨fun typed => readModel_any typed _ _ rfl hit,?_⟩
+  cases p with
+  | producer =>
+    intro h
+    exact h.elim (.var hit) (fun ⟨_,read,sub⟩ => .subsume (.var hit read) sub)
+  | demand =>
+    intro h
+    exact h.elim (.var hit) (fun ⟨_,read,fit⟩ => .check (.var hit read) fit)
+
+private theorem linkMono_model {E : List EnumDecl} {q t : MonoTy}
+    (qv : q.Valid) (proof : ReadModel E (.mono q) t) : Subtype q t := by
+  rcases proof with h | ⟨u,h,sub⟩
+  · cases h
+    exact subRefl q qv
+  · cases h
+    exact sub
+
+private theorem linkMono_exact {E : List EnumDecl} {Γ : World}
+    (index j : Nat)
+    (found : ∀ i v, (Γ i v)[index]? = some (.mono (fallbackVal v j)))
+    (inScope : j < Γ.stored) :
+    EExact E Γ (.var index) (linkMono j) := by
+  constructor
+  · intro i v x _ _ _ _ _ sh
+    obtain ⟨q,eq,bs⟩ := sh (j,0) (.head _)
+    have id : fallbackVal v j = q := by simp [fallbackVal,eq]
+    have there := found i v
+    rw [id] at there
+    exact .subsume (.var there .mono) bs
+  · intro i v target iv typed
+    have hj : j < v.length := iv.2.2.2.symm ▸ inScope
+    let q := v[j]'hj
+    have stored : v[j]? = some q := List.getElem?_eq_getElem hj
+    have qv := iv.2.1 q (List.getElem_mem hj)
+    have id : fallbackVal v j = q := by simp [fallbackVal,stored]
+    have read := found i v
+    rw [id] at read
+    have below := linkMono_model qv ((readModel_iff read target).mp typed)
+    let x := oneValue q
+    refine ⟨x,oneValue_coh q qv,(fun _ h => (List.not_mem_nil h).elim),trivial,?_,below⟩
+    intro a ha
+    cases List.mem_singleton.mp ha
+    exact ⟨q,stored,subRefl _ qv⟩
+
+private theorem mono_at_recover {E : List EnumDecl} {ctx : List Binding}
+    {i : Nat} {q : MonoTy} (only : ctx[i]? = some (.mono q)) :
+    recoverProducer E ctx (.var i) := by
+  intro d typed
+  rcases (readModel_iff only d).mp typed with h | ⟨u,h,fit⟩
+  · cases h
+  · exact ⟨u,.var only h,fit⟩
+
+private theorem poly_at_typing {E : List EnumDecl} {ctx cap : List Binding} {rhs : Expr}
+    {i : Nat} (only : ctx[i]? = some (.poly rhs cap)) {p : Polarity} (t : Ty Empty p) :
+    LocalTyping E ctx (.var i) t ↔ LocalTyping E cap rhs t := by
+  constructor
+  · intro proof
+    have model := (readModel_iff only t).mp proof
+    cases p with
+    | producer =>
+      rcases model with h | ⟨_,h,sub⟩ <;> cases h
+      · assumption
+      · exact .subsume ‹_› sub
+    | demand =>
+      rcases model with h | ⟨_,h,fit⟩ <;> cases h
+      · assumption
+      · exact .check ‹_› fit
+  · intro proof
+    exact .var only (.poly proof)
+
+
+private abbrev PacketPair := LResult × LPlan
+
+private def DualExact (E : List EnumDecl) (Γ : World) (e : Expr) (p : PacketPair) : Prop :=
+  EExact E Γ e p.1 ∧ KExact E Γ e p.2
+
+private def FrameFits (E : List EnumDecl) (Γ : World) (frames : List PacketPair) : Prop :=
+  ∀ j q, frames[j]? = some q → DualExact E Γ (.var j) q
+
+private def offsetNeeds {n : Nat} (k : Nat) (xs : Needs n) : Needs n :=
+  xs.map fun a => (k+a.1,a.2)
+private def offsetShares {n : Nat} (k : Nat) (xs : Shares n) : Shares n :=
+  xs.map fun a => (k+a.1,a.2)
+
+private theorem checkNeeds_offset {n : Nat} (k : Nat) (xs : Needs n)
+    (x : Assignment n) (c : CastTable) (i : List Demand) :
+    checkNeeds c i x (offsetNeeds k xs) ↔ checkNeeds c (i.drop k) x xs := by
+  induction xs with
+  | nil => rfl
+  | cons a r ih =>
+    obtain ⟨j,t⟩ := a
+    change (_ ∧ checkNeeds c i x (offsetNeeds k r)) ↔
+      (∃ d, (i.drop k)[j]? = some d ∧ (t.subst x).Valid ∧ Guarantees c d (t.subst x)) ∧
+        checkNeeds c (i.drop k) x r
+    rw [ih,List.getElem?_drop]
+
+private theorem checkShares_offset {n : Nat} (k : Nat) (xs : Shares n)
+    (x : Assignment n) (v : List MonoTy) :
+    checkShares v x (offsetShares k xs) ↔ checkShares (v.drop k) x xs := by
+  constructor
+  · intro h a ha
+    have found := h (k+a.1,a.2) (List.mem_map.mpr ⟨a,ha,rfl⟩)
+    rw [List.getElem?_drop]
+    exact found
+  · intro h a ha
+    obtain ⟨q,m,rfl⟩ := List.mem_map.mp ha
+    have found := h q m
+    rwa [List.getElem?_drop] at found
+
+private def offsetSink {n : Nat} (k : Nat) : CheckSink n → CheckSink n
+  | .direct j => .direct (k+j)
+  | .produced t => .produced t
+
+private def offsetE (l m : Nat) (e : LResult) : LResult :=
+  ⟨{e.1 with demands := offsetNeeds l e.1.demands},offsetShares m e.2⟩
+
+private def offsetK (l m : Nat) (e : LPlan) : LPlan :=
+  ⟨{e.1 with needs := offsetNeeds l e.1.needs, sink := offsetSink l e.1.sink},offsetShares m e.2⟩
+
+private def offsetPair (l m : Nat) (q : PacketPair) : PacketPair :=
+  (offsetE l m q.1,offsetK l m q.2)
+
+private theorem deliver_offset (l m : Nat) (r : LPlan) (x : Assignment r.1.size)
+    (i : List Demand) (c : CastTable) (d : Demand) :
+    (offsetK l m r).1.deliver x i c d ↔ r.1.deliver x (i.drop l) c d := by
+  cases h : r.1.sink with
+  | direct _ => simp only [offsetK,CheckPlan.deliver,h,offsetSink,List.getElem?_drop]
+  | produced _ => simp only [offsetK,CheckPlan.deliver,h,offsetSink]
+
+private theorem EExact.changeWorld {E : List EnumDecl} {Γ Θ : World}
+    {e f : Expr} {p : LResult} (old : EExact E Γ e p) (l m : Nat)
+    (ok : ∀ i v, ValidWorld Θ i v → ValidWorld Γ (i.drop l) (v.drop m))
+    (typing : ∀ i v (t : MonoTy), LocalTyping E (Θ i v) f t ↔
+      LocalTyping E (Γ (i.drop l) (v.drop m)) e t) :
+    EExact E Θ f (offsetE l m p) := by
+  constructor
+  · intro i v x iv c rows valid needs sh
+    apply (typing i v _).mpr
+    exact old.1 _ _ x (ok i v iv) c rows valid
+      (fun c => (checkNeeds_offset _ _ _ _ _).mp (needs c)) ((checkShares_offset _ _ _ _).mp sh)
+  · intro i v t iv typed
+    obtain ⟨x,c,r,n,sh,sub⟩ := old.2 _ _ t (ok i v iv) ((typing i v t).mp typed)
+    exact ⟨x,c,r,(checkNeeds_offset _ _ _ _ _).mpr n,(checkShares_offset _ _ _ _).mpr sh,sub⟩
+
+private theorem KExact.changeWorld {E : List EnumDecl} {Γ Θ : World}
+    {e f : Expr} {p : LPlan} (old : KExact E Γ e p) (l m : Nat)
+    (ok : ∀ i v, ValidWorld Θ i v → ValidWorld Γ (i.drop l) (v.drop m))
+    (typing : ∀ i v (t : Demand), LocalTyping E (Θ i v) f t ↔
+      LocalTyping E (Γ (i.drop l) (v.drop m)) e t) :
+    KExact E Θ f (offsetK l m p) := by
+  constructor
+  · intro i v x d iv c dv rows h sh
+    apply (typing i v _).mpr
+    exact old.1 _ _ x d (ok i v iv) c dv rows
+      (fun c => ⟨(checkNeeds_offset _ _ _ _ _).mp (h c).1,(deliver_offset _ _ _ _ _ _ _).mp (h c).2⟩)
+      ((checkShares_offset _ _ _ _).mp sh)
+  · intro i v d iv dv typed
+    obtain ⟨x,c,r,n,sh,fit⟩ := old.2 _ _ d (ok i v iv) dv ((typing i v d).mp typed)
+    exact ⟨x,c,r,(checkNeeds_offset _ _ _ _ _).mpr n,(checkShares_offset _ _ _ _).mpr sh,
+      (deliver_offset _ _ _ _ _ _ _).mpr fit⟩
+
+private theorem varContext_tail {E : List EnumDecl} {Γ : List Binding}
+    (b : Binding) (j : Nat) {p : Polarity} (t : Ty Empty p) :
+    LocalTyping E (b::Γ) (.var (j+1)) t ↔ LocalTyping E Γ (.var j) t := by
+  cases h : Γ[j]? with
+  | none =>
+    have h' : (b::Γ)[j+1]? = none := h
+    have notyp {ctx : List Binding} {j : Nat} (gone : ctx[j]? = none) :
+        ¬ LocalTyping E ctx (.var j) t := by
+      have inv {ctx : List Binding} {e : Expr} {p : Polarity} {t : Ty Empty p}
+          (h : LocalTyping E ctx e t) :
+          ∀ j, e = .var j → ∃ v, ctx[j]? = some v := by
+        induction h using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+          (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+        all_goals try (intros; exact True.intro)
+        case var _ _ i b _ seen _ _ =>
+          intro j eq
+          cases Expr.var.inj eq
+          exact ⟨b,seen⟩
+        case subsume _ _ _ _ _ _ ih => exact ih
+        case check _ _ _ _ _ _ ih => exact ih
+        all_goals intro i impossible; cases impossible
+      intro proof
+      obtain ⟨v,hit⟩ := inv proof j rfl
+      rw [gone] at hit
+      contradiction
+    exact ⟨fun h => (notyp h' h).elim,fun proof => (notyp h proof).elim⟩
+  | some a =>
+    have h' : (b::Γ)[j+1]? = some a := h
+    exact (readModel_iff h' t).trans (readModel_iff h t).symm
+
+private theorem liftFrames {E : List EnumDecl} {Γ Θ : World}
+    {frames : List PacketPair} {head : PacketPair}
+    (l m : Nat) (old : FrameFits E Γ frames)
+    (newHead : DualExact E Θ (.var 0) head)
+    (valid : ∀ i v, ValidWorld Θ i v → ValidWorld Γ (i.drop l) (v.drop m))
+    (near : ∀ i v, ∃ b, Θ i v = b :: Γ (i.drop l) (v.drop m)) :
+    FrameFits E Θ (head :: frames.map (offsetPair l m)) := by
+  intro j q h
+  cases j with
+  | zero =>
+    have h : some head = some q := h
+    cases Option.some.inj h
+    exact newHead
+  | succ j =>
+    change (frames.map (offsetPair l m))[j]? = some q at h
+    rw [List.getElem?_map] at h
+    obtain ⟨p,got,eq⟩ := Option.map_eq_some_iff.mp h
+    subst q
+    have prev := old j p got
+    have moved (i : List Demand) (v : List MonoTy) {p : Polarity} (t : Ty Empty p) :
+        LocalTyping E (Θ i v) (.var (j+1)) t ↔
+          LocalTyping E (Γ (i.drop l) (v.drop m)) (.var j) t := by
+      obtain ⟨b,eq⟩ := near i v
+      rw [eq]
+      exact varContext_tail b j t
+    exact ⟨prev.1.changeWorld l m valid (fun i v t => moved i v t),prev.2.changeWorld l m valid (fun i v t => moved i v t)⟩
+
+private abbrev paramFrame : PacketPair := (linkParam 0,linkDirect 0)
+private abbrev monoFrame : PacketPair := (linkMono 0,linkProducer (linkMono 0))
+
+private theorem drop_validLambda (Γ : World) (i : List Demand) (v : List MonoTy)
+    (h : ValidWorld (underLambda Γ) i v) : ValidWorld Γ (i.drop 1) (v.drop 0) := by
+  cases i with
+  | nil => have impossible := h.2.2.1; simp [underLambda] at impossible
+  | cons d i =>
+    have len : i.length + 1 = Γ.lambdas + 1 := h.2.2.1
+    exact ⟨(fun a mem => h.1 a (.tail _ mem)),h.2.1,Nat.succ.inj len,h.2.2.2⟩
+
+private theorem drop_validMono (Γ : World) (i : List Demand) (v : List MonoTy)
+    (h : ValidWorld (underMono Γ) i v) : ValidWorld Γ (i.drop 0) (v.drop 1) := by
+  cases v with
+  | nil => have impossible := h.2.2.2; simp [underMono] at impossible
+  | cons q v =>
+    have len : v.length + 1 = Γ.stored + 1 := h.2.2.2
+    exact ⟨h.1,(fun t mem => h.2.1 t (.tail _ mem)),h.2.2.1,Nat.succ.inj len⟩
+
+private theorem frameLambda {E : List EnumDecl} {Γ : World} {frames : List PacketPair}
+    (h : FrameFits E Γ frames) :
+    FrameFits E (underLambda Γ) (paramFrame :: frames.map (offsetPair 1 0)) := by
+  apply liftFrames 1 0 h
+  · exact linkParam_exact 0 0 (fun i v => by cases i <;> rfl) (Nat.zero_lt_succ _)
+  · exact drop_validLambda Γ
+  · intro i v
+    cases i <;> exact ⟨_,rfl⟩
+
+private theorem frameMono {E : List EnumDecl} {Γ : World} {frames : List PacketPair}
+    (h : FrameFits E Γ frames) :
+    FrameFits E (underMono Γ) (monoFrame :: frames.map (offsetPair 0 1)) := by
+  apply liftFrames 0 1 h
+  · have got (i : List Demand) (v : List MonoTy) :
+        ((underMono Γ) i v)[0]? = some (.mono (fallbackVal v 0)) := by cases v <;> rfl
+    have one := linkMono_exact (E := E) 0 0 got (Nat.zero_lt_succ _)
+    exact ⟨one,linkProducer_exact one (fun i v => mono_at_recover (got i v))⟩
+  · exact drop_validMono Γ
+  · intro i v
+    cases v <;> exact ⟨_,rfl⟩
+
+private theorem frameReplay {E : List EnumDecl} {Γ : World} {frames : List PacketPair}
+    {rhs : Expr} {pair : PacketPair}
+    (h : FrameFits E Γ frames) (replay : DualExact E Γ rhs pair) :
+    FrameFits E (underValue rhs Γ) (offsetPair 0 0 pair :: frames.map (offsetPair 0 0)) := by
+  apply liftFrames 0 0 h
+  · have shift (i : List Demand) (v : List MonoTy) (ok : ValidWorld (underValue rhs Γ) i v) :
+        ValidWorld Γ (i.drop 0) (v.drop 0) := ok
+    have localPoly (i : List Demand) (v : List MonoTy) {p : Polarity} (t : Ty Empty p) :
+        LocalTyping E ((underValue rhs Γ) i v) (.var 0) t ↔
+          LocalTyping E (Γ (i.drop 0) (v.drop 0)) rhs t := poly_at_typing rfl t
+    exact ⟨replay.1.changeWorld 0 0 shift (fun i v t => localPoly i v t),replay.2.changeWorld 0 0 shift (fun i v t => localPoly i v t)⟩
+  · exact fun i v h => h
+  · exact fun i v => ⟨_,rfl⟩
+
+
+/-- The body telescope is immutable. Going out of a shared let, its
+zero-labelled use sites become subtype edges from one producer slot. -/
+private def freshLinks {n m : Nat} (keep : Bool) (f : Fin n → Fin m)
+    (xs : Shares n) : Shares m :=
+  if keep then renameShares f xs else
+    xs.filterMap fun (j,k) => if j = 0 then none else some (j-1,f k)
+
+private def connectShares {n m : Nat} (keep : Bool) (f : Fin n → Fin m) (site : Fin m)
+    (xs : Shares n) : List (Bound (Fin m)) :=
+  if keep then [] else
+    xs.filterMap fun (j,k) => if j = 0 then some (.subtype (.param site) (.param (f k))) else none
+
+private theorem share_connect {n m : Nat} (keep : Bool) (f : Fin n → Fin m)
+    (site : Fin m) (vals : List MonoTy) (x : Assignment m) (xs : Shares n) :
+    Rows x (connectShares keep f site xs) ∧ checkShares vals x (freshLinks keep f xs) ↔
+      checkShares (if keep then vals else x .producer site :: vals) (via f x) xs := by
+  cases keep with
+  | true =>
+    change Rows x [] ∧ checkShares vals x (renameShares f xs) ↔ checkShares vals (via f x) xs
+    exact ⟨fun ⟨_,h⟩ => (checkShares_via _ _ _ _).mp h,
+      fun h => ⟨(fun _ h => (List.not_mem_nil h).elim),(checkShares_via _ _ _ _).mpr h⟩⟩
+  | false =>
+    simp only [connectShares,freshLinks,Bool.false_eq_true,ite_false]
+    induction xs with
+    | nil => exact ⟨fun _ => shares_nil _ _,fun _ => ⟨(fun _ h => (List.not_mem_nil h).elim),shares_nil _ _⟩⟩
+    | cons a rest ih =>
+      obtain ⟨j,k⟩ := a
+      have peel {z : List MonoTy} {n : Nat} {x : Assignment n} (a : Nat × Fin n) (r : Shares n) :
+          checkShares z x (a::r) ↔
+            (∃ t, z[a.1]? = some t ∧ Subtype t (x .producer a.2)) ∧ checkShares z x r := by
+        constructor
+        · intro h
+          exact ⟨h _ (.head _),fun s m => h s (.tail _ m)⟩
+        · intro ⟨h,k⟩ s m
+          rcases List.mem_cons.mp m with rfl | m
+          · exact h
+          · exact k s m
+      cases j with
+      | zero =>
+        simp only [ite_true,List.filterMap,rows_cons,Centers.Holds,Ty.subst]
+        rw [peel]
+        constructor
+        · intro ⟨⟨sub,rows⟩,sh⟩
+          exact ⟨⟨_,rfl,sub⟩,ih.mp ⟨rows,sh⟩⟩
+        · rintro ⟨⟨q,id,sub⟩,sh⟩
+          change some (x .producer site) = some q at id
+          cases Option.some.inj id
+          obtain ⟨r,s⟩ := ih.mpr sh
+          exact ⟨⟨sub,r⟩,s⟩
+      | succ j =>
+        simp only [List.filterMap_cons,Nat.succ_ne_zero,ite_false,Nat.add_sub_cancel]
+        rw [peel,peel]
+        constructor
+        · intro ⟨rows,sh,s⟩
+          exact ⟨sh,ih.mp ⟨rows,s⟩⟩
+        · intro ⟨sh,s⟩
+          obtain ⟨b,c⟩ := ih.mpr s
+          exact ⟨b,sh,c⟩
+
+private structure OpenRows where
+  size : Nat
+  rows : List (Bound (Fin size))
+  needs : Needs size
+  links : Shares size
+
+private abbrev resultRows (r : LResult) : OpenRows :=
+  ⟨r.1.packet.parameters,r.1.packet.bounds,r.1.demands,r.2⟩
+private abbrev planRows (p : LPlan) : OpenRows := ⟨p.1.size,p.1.rows,p.1.needs,p.2⟩
+
+private abbrev shareCount (r : LResult) (b : OpenRows) :=
+  r.1.packet.parameters + b.size + 1
+private abbrev shareLeft (r : LResult) (b : OpenRows) :
+    Fin r.1.packet.parameters → Fin (shareCount r b) :=
+  Application.left 1 ∘ Application.left b.size
+private abbrev shareRight (r : LResult) (b : OpenRows) : Fin b.size → Fin (shareCount r b) :=
+  Application.left 1 ∘ Application.right r.1.packet.parameters
+private abbrev shareCenter (r : LResult) (b : OpenRows) : Fin (shareCount r b) :=
+  Application.right (r.1.packet.parameters+b.size) (0 : Fin 1)
+
+private def shareRows (keep : Bool) (r : LResult) (b : OpenRows) : OpenRows :=
+  ⟨shareCount r b,
+    .subtype (Application.rename (shareLeft r b) r.1.packet.body) (.param (shareCenter r b)) ::
+      (r.1.packet.bounds.map (Application.mapBound (shareLeft r b)) ++
+      b.rows.map (Application.mapBound (shareRight r b)) ++
+      connectShares keep (shareRight r b) (shareCenter r b) b.links),
+    renameNeeds (shareLeft r b) r.1.demands ++ renameNeeds (shareRight r b) b.needs,
+    renameShares (shareLeft r b) r.2 ++ freshLinks keep (shareRight r b) b.links⟩
+
+private theorem shareSplit (keep : Bool) (r : LResult) (b : OpenRows)
+    (x : Assignment (shareCount r b)) (i : List Demand) (v : List MonoTy) (c : CastTable) :
+    Rows x (shareRows keep r b).rows ∧ checkNeeds c i x (shareRows keep r b).needs ∧
+      checkShares v x (shareRows keep r b).links ↔
+    let l := via (shareLeft r b) x
+    let p := via (shareRight r b) x
+    let q := x .producer (shareCenter r b)
+    (Subtype (r.1.packet.body.subst l) q ∧ Rows l r.1.packet.bounds ∧
+      checkNeeds c i l r.1.demands ∧ checkShares v l r.2) ∧
+    (Rows p b.rows ∧ checkNeeds c i p b.needs ∧
+      checkShares (if keep then v else q::v) p b.links) := by
+  simp only [shareRows, rows_cons, rows_append, via_rows, Centers.Holds, Application.subst_rename,
+    Ty.subst,checkNeeds_append,checkNeeds_via,checkShares_append,checkShares_via]
+  constructor
+  · rintro ⟨⟨h,⟨lr,rr⟩,alias⟩,⟨ln,rn⟩,ls,rs⟩
+    exact ⟨⟨h,lr,ln,ls⟩,rr,rn,(share_connect keep _ _ _ _ _).mp ⟨alias,rs⟩⟩
+  · rintro ⟨⟨h,lr,ln,ls⟩,rr,rn,sh⟩
+    obtain ⟨links,other⟩ := (share_connect keep _ _ _ _ _).mpr sh
+    exact ⟨⟨h,⟨lr,rr⟩,links⟩,⟨ln,rn⟩,ls,other⟩
+
+private def shareJoin {r : LResult} {s : OpenRows}
+    (a : Assignment r.1.packet.parameters) (b : Assignment s.size) (q : MonoTy) :
+    Assignment (shareCount r s) := LambdaReads.joined (LambdaReads.joined a b) (oneValue q)
+
+private theorem shareJoin_left {r : LResult} {s : OpenRows}
+    (a : Assignment r.1.packet.parameters) (b : Assignment s.size) (q : MonoTy) :
+    via (shareLeft r s) (shareJoin (r := r) (s := s) a b q) = a := by
+  funext p j
+  change LambdaReads.joined (LambdaReads.joined a b) (oneValue q) p
+    (Application.left 1 (Application.left s.size j)) = a p j
+  rw [LambdaReads.joined_left,LambdaReads.joined_left]
+
+private theorem shareJoin_right {r : LResult} {s : OpenRows}
+    (a : Assignment r.1.packet.parameters) (b : Assignment s.size) (q : MonoTy) :
+    via (shareRight r s) (shareJoin (r := r) (s := s) a b q) = b := by
+  funext p j
+  change LambdaReads.joined (LambdaReads.joined a b) (oneValue q) p
+    (Application.left 1 (Application.right r.1.packet.parameters j)) = b p j
+  rw [LambdaReads.joined_left,LambdaReads.joined_right]
+
+private theorem shareJoin_center {r : LResult} {s : OpenRows}
+    (a : Assignment r.1.packet.parameters) (b : Assignment s.size) (q : MonoTy) :
+    shareJoin (r := r) (s := s) a b q .producer (shareCenter r s) = q :=
+  LambdaReads.joined_right (LambdaReads.joined a b) (oneValue q) .producer 0
+
+private theorem shareJoin_coh {r : LResult} {s : OpenRows}
+    (a : Assignment r.1.packet.parameters) (b : Assignment s.size) (q : MonoTy)
+    (A : Coherent a) (B : Coherent b) (Q : q.Valid) :
+    Coherent (shareJoin (r := r) (s := s) a b q) :=
+  LambdaReads.joined_coherent _ _ (LambdaReads.joined_coherent _ _ A B) (oneValue_coh q Q)
+
+private def nextWorld (keep : Bool) (rhs : Expr) (Γ : World) : World :=
+  if keep then underValue rhs Γ else underMono Γ
+
+private theorem nextWorld_get (keep : Bool) (rhs : Expr) (Γ : World)
+    (i : List Demand) (v : List MonoTy) (q : MonoTy) :
+    nextWorld keep rhs Γ i (if keep then v else q::v) =
+      (if keep then .poly rhs (Γ i v) else .mono q) :: Γ i v := by
+  cases keep <;> rfl
+
+private theorem validNext (keep : Bool) (rhs : Expr) (Γ : World)
+    (i : List Demand) (v : List MonoTy) (q : MonoTy)
+    (iv : ValidWorld Γ i v) (qv : q.Valid) :
+    ValidWorld (nextWorld keep rhs Γ) i (if keep then v else q::v) := by
+  cases keep
+  · exact validMono Γ i v q iv qv
+  · exact iv
+
+private theorem let_normal (rhs body : Expr) {E : List EnumDecl} {ctx : List Binding}
+    {p : Polarity} (t : Ty Empty p) :
+    LocalTyping E ctx (.letE rhs body) t ↔
+      ∃ q : MonoTy, LocalTyping E ctx rhs q ∧
+        LocalTyping E ((if rhs.isValue then .poly rhs ctx else .mono q)::ctx) body t := by
+  cases h : rhs.isValue with
+  | false =>
+    simp only [Bool.false_eq_true,ite_false]
+    constructor
+    · intro proof
+      obtain ⟨q,typed,rel⟩ := (let_typing_iff rhs body t).mp proof
+      refine ⟨q,typed,rel.elim id ?_⟩
+      intro ⟨absurd,_⟩
+      cases h.symm.trans absurd
+    · rintro ⟨q,a,b⟩
+      exact .letMono a b
+  | true =>
+    simp only [ite_true]
+    rw [value_let_iff h]
+    constructor
+    · rintro ⟨⟨q,a⟩,b⟩
+      exact ⟨q,a,b⟩
+    · rintro ⟨q,a,b⟩
+      exact ⟨⟨q,a⟩,b⟩
+
+private def linkLetE (keep : Bool) (r b : LResult) : LResult :=
+  let out := shareRows keep r (resultRows b)
+  ⟨⟨⟨out.size,out.rows,Application.rename (shareRight r (resultRows b)) b.1.packet.body⟩,out.needs⟩,out.links⟩
+
+private theorem linkLetE_exact {E : List EnumDecl} {Γ : World} {rhs body : Expr}
+    {r b : LResult} (a : EExact E Γ rhs r)
+    (s : EExact E (nextWorld rhs.isValue rhs Γ) body b) :
+    EExact E Γ (.letE rhs body) (linkLetE rhs.isValue r b) := by
+  let z := resultRows b
+  let k := rhs.isValue
+  constructor
+  · intro i v x iv coh rows valid needs links
+    change Assignment (shareCount r z) at x
+    let q := x .producer (shareCenter r z)
+    let w := if k then v else q::v
+    have splits (c : CastTable) := (shareSplit k r z x i v c).mp ⟨rows,needs c,links⟩
+    have left := (splits CastTable.empty).1
+    have right := (splits CastTable.empty).2
+    have original := a.1 i v _ iv (via_coherent _ _ coh) left.2.1 left.1.1
+      (fun c => (splits c).1.2.2.1) left.2.2.2
+    change ((Application.rename (shareRight r z) b.1.packet.body).subst x).Valid at valid
+    rw [Application.subst_rename] at valid
+    have final := s.1 i w _ (validNext k rhs Γ i v q iv left.1.2.1) (via_coherent _ _ coh) right.1 valid
+      (fun c => (splits c).2.2.1) right.2.2
+    have ctx := nextWorld_get k rhs Γ i v q
+    change LocalTyping E (nextWorld k rhs Γ i w) body _ at final
+    rw [ctx] at final
+    apply (let_normal rhs body _).mpr
+    change ∃ t : MonoTy, LocalTyping E (Γ i v) rhs t ∧
+      LocalTyping E ((if k then .poly rhs (Γ i v) else .mono t)::Γ i v) body _
+    refine ⟨q,.subsume original left.1,?_⟩
+    change LocalTyping E _ body ((Application.rename (shareRight r z) b.1.packet.body).subst x)
+    rwa [Application.subst_rename]
+  · intro i v t iv typed
+    obtain ⟨q,original,final⟩ := (let_normal rhs body t).mp typed
+    have finished : LocalTyping E (nextWorld k rhs Γ i (if k then v else q::v)) body t :=
+      (nextWorld_get k rhs Γ i v q).symm ▸ final
+    obtain ⟨l,lc,lr,ln,ls,sub⟩ := a.2 i v q iv original
+    obtain ⟨p,pc,pr,pn,ps,low⟩ := s.2 i _ t (validNext k rhs Γ i v q iv sub.2.1) finished
+    let x : Assignment (shareCount r z) := shareJoin (r := r) (s := z) l p q
+    have xl : via (shareLeft r z) x = l := shareJoin_left (r := r) (s := z) l p q
+    have xp : via (shareRight r z) x = p := shareJoin_right (r := r) (s := z) l p q
+    have xq : x .producer (shareCenter r z) = q := shareJoin_center (r := r) (s := z) l p q
+    have H := (shareSplit k r z x i v CastTable.empty).mpr (by
+      dsimp only at *
+      rw [xl,xp,xq]
+      exact ⟨⟨sub,lr,ln,ls⟩,pr,pn,ps⟩)
+    refine ⟨x,shareJoin_coh (r := r) (s := z) _ _ _ lc pc sub.2.1,H.1,H.2.1,H.2.2,?_⟩
+    change Subtype ((Application.rename (shareRight r z) b.1.packet.body).subst x) t
+    rw [Application.subst_rename]
+    change Subtype (b.1.packet.body.subst (via (shareRight r z) x)) t
+    rwa [xp]
+
+private def raiseSink {n m : Nat} (f : Fin n → Fin m) : CheckSink n → CheckSink m
+  | .direct j => .direct j
+  | .produced t => .produced (Application.rename f t)
+
+private def linkLetK (keep : Bool) (r : LResult) (b : LPlan) : LPlan :=
+  let out := shareRows keep r (planRows b)
+  ⟨⟨out.size,out.rows,out.needs,b.1.path,raiseSink (shareRight r (planRows b)) b.1.sink⟩,out.links⟩
+
+private theorem linkLetK_deliver (keep : Bool) (r : LResult) (b : LPlan)
+    (x : Assignment (shareCount r (planRows b))) (i : List Demand) (c : CastTable) (d : Demand) :
+    (linkLetK keep r b).1.deliver x i c d ↔
+      b.1.deliver (via (shareRight r (planRows b)) x) i c d := by
+  cases h : b.1.sink with
+  | direct j => simp only [linkLetK,CheckPlan.deliver,h,raiseSink]
+  | produced t =>
+    simp only [linkLetK,CheckPlan.deliver,h,raiseSink]
+    change Accepts _ ((Application.rename (shareRight r (planRows b)) t).subst x) _ ↔ _
+    rw [Application.subst_rename]
+    rfl
+
+private theorem linkLetK_exact {E : List EnumDecl} {Γ : World} {rhs body : Expr}
+    {r : LResult} {b : LPlan} (a : EExact E Γ rhs r)
+    (s : KExact E (nextWorld rhs.isValue rhs Γ) body b) :
+    KExact E Γ (.letE rhs body) (linkLetK rhs.isValue r b) := by
+  let z := planRows b
+  let k := rhs.isValue
+  constructor
+  · intro i v x d iv coh dv rows needs links
+    change Assignment (shareCount r z) at x
+    let q := x .producer (shareCenter r z)
+    let w := if k then v else q::v
+    have splits (c : CastTable) := (shareSplit k r z x i v c).mp ⟨rows,(needs c).1,links⟩
+    have left := (splits CastTable.empty).1
+    have right := (splits CastTable.empty).2
+    have original := a.1 i v _ iv (via_coherent _ _ coh) left.2.1 left.1.1
+      (fun c => (splits c).1.2.2.1) left.2.2.2
+    have final := s.1 i w _ d (validNext k rhs Γ i v q iv left.1.2.1) (via_coherent _ _ coh)
+      dv right.1 (fun c => ⟨(splits c).2.2.1,(linkLetK_deliver k r b x i c d).mp (needs c).2⟩) right.2.2
+    have ctx := nextWorld_get k rhs Γ i v q
+    change LocalTyping E (nextWorld k rhs Γ i w) body _ at final
+    rw [ctx] at final
+    exact (let_normal rhs body d).mpr ⟨q,.subsume original left.1,final⟩
+  · intro i v d iv dv typed
+    obtain ⟨q,original,final⟩ := (let_normal rhs body d).mp typed
+    have finished : LocalTyping E (nextWorld k rhs Γ i (if k then v else q::v)) body d :=
+      (nextWorld_get k rhs Γ i v q).symm ▸ final
+    obtain ⟨l,lc,lr,ln,ls,sub⟩ := a.2 i v q iv original
+    obtain ⟨p,pc,pr,pn,ps,got⟩ := s.2 i _ d (validNext k rhs Γ i v q iv sub.2.1) dv finished
+    let x : Assignment (shareCount r z) := shareJoin (r := r) (s := z) l p q
+    have xl : via (shareLeft r z) x = l := shareJoin_left (r := r) (s := z) l p q
+    have xp : via (shareRight r z) x = p := shareJoin_right (r := r) (s := z) l p q
+    have xq : x .producer (shareCenter r z) = q := shareJoin_center (r := r) (s := z) l p q
+    have H := (shareSplit k r z x i v CastTable.empty).mpr (by
+      dsimp only at *
+      rw [xl,xp,xq]
+      exact ⟨⟨sub,lr,ln,ls⟩,pr,pn,ps⟩)
+    refine ⟨x,shareJoin_coh (r := r) (s := z) _ _ _ lc pc sub.2.1,H.1,H.2.1,H.2.2,?_⟩
+    apply (linkLetK_deliver k r b x i _ _).mpr
+    change b.1.deliver (via (shareRight r z) x) i CastTable.empty d
+    rwa [xp]
+
+
+private abbrev resultPair (r : LResult) : PacketPair := (r,linkProducer r)
+private abbrev rootWorld (env : Env) : World := ⟨fun _ _ => env.locals.map Binding.signature,0,0⟩
+private def rootFrames (env : Env) : List PacketPair :=
+  env.locals.map fun s => resultPair (linkSig s)
+
+private def nextFrames (keep : Bool) (r : PacketPair) (frames : List PacketPair) : List PacketPair :=
+  if keep then offsetPair 0 0 r :: frames.map (offsetPair 0 0)
+  else monoFrame :: frames.map (offsetPair 0 1)
+
+private theorem nextFrames_fits {E : List EnumDecl} {Γ : World} {frames : List PacketPair}
+    {rhs : Expr} {r : PacketPair} (h : FrameFits E Γ frames) (q : DualExact E Γ rhs r) :
+    FrameFits E (nextWorld rhs.isValue rhs Γ) (nextFrames rhs.isValue r frames) := by
+  cases t : rhs.isValue with
+  | false => simpa only [nextWorld,nextFrames,t,Bool.false_eq_true,ite_false] using frameMono h
+  | true => simpa only [nextWorld,nextFrames,t,ite_true] using frameReplay h q
+
+private theorem rootFrames_fits (env : Env) :
+    FrameFits env.enums (rootWorld env) (rootFrames env) := by
+  intro j q eq
+  change (env.locals.map (fun s => resultPair (linkSig s)))[j]? = some q at eq
+  rw [List.getElem?_map] at eq
+  obtain ⟨s,hit,rfl⟩ := Option.map_eq_some_iff.mp eq
+  have find (i : List Demand) (v : List MonoTy) :
+      ((rootWorld env) i v)[j]? = some (.signature s) := by
+    change (env.locals.map Binding.signature)[j]? = _
+    rw [List.getElem?_map,hit]
+    rfl
+  have E := linkSig_exact (E := env.enums) j s find
+  exact ⟨E,linkProducer_exact E (fun i v => signature_at_recover (find i v))⟩
+
+mutual
+  /-- The sole extended emitter: lookups already contain E/K packets.  Let
+  recurses into each syntactic child once, even with many value reads; replaying
+  a captured packet does not recurse into an expression outside the syntax. -/
+  private def linked (env : Env) (frames : List PacketPair) (e : Expr) : Option PacketPair :=
+    match e with
+    | .var i => frames[i]?
+    | .lit z => some (resultPair (linkLit z))
+    | .ctor f k => do
+      let decl ← env.enums[f]?
+      let payload ← decl.constructors[k]?
+      pure (resultPair (linkSig (decl.signature f payload)))
+    | .lam body => do
+      let r ← linked env (paramFrame :: frames.map (offsetPair 1 0)) body
+      pure (resultPair (linkAbstract r.1))
+    | .app fn arg => do
+      let f ← linked env frames fn
+      let a ← linked env frames arg
+      pure (resultPair (linkApp f.1 (linkFill a.2)))
+    | .field body key => do
+      let r ← linked env frames body
+      pure (linkField r.1 key,linkFieldPlan r.2 key)
+    | .letE rhs body => do
+      let r ← linked env frames rhs
+      let b ← linked env (nextFrames rhs.isValue r frames) body
+      pure (linkLetE rhs.isValue r.1 b.1,linkLetK rhs.isValue r.1 b.2)
+    | .record fs => do
+      let r ← linkedFields env frames fs
+      pure (resultPair (linkRecord r))
+    | .caseE .. => none
+  termination_by structural e
+
+  private def linkedFields (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr)) :
+      Option LFields :=
+    match fs with
+    | [] => some linkEmpty
+    | (key,e)::rest => do
+      let head ← linked env frames e
+      let tail ← linkedFields env frames rest
+      pure (linkCons key head.1 tail)
+  termination_by structural fs
+end
+
+mutual
+  private theorem linked_exact (env : Env) (frames : List PacketPair) (e : Expr)
+      {Γ : World} (fit : FrameFits env.enums Γ frames)
+      {p : PacketPair} (r : linked env frames e = some p) : DualExact env.enums Γ e p := by
+    cases e with
+    | var j => exact fit j p r
+    | lit z =>
+      cases Option.some.inj r
+      have a := linkLit_exact env.enums Γ z
+      exact ⟨a,linkProducer_exact a (fun _ _ => literal_recover _ _ _)⟩
+    | ctor f k =>
+      cases got : env.enums[f]? with
+      | none => simp [linked,got] at r
+      | some decl =>
+        cases atTag : decl.constructors[k]? with
+        | none => simp [linked,got,atTag] at r
+        | some args =>
+          have eq : resultPair (linkSig (decl.signature f args)) = p :=
+            Option.some.inj (by simpa [linked,got,atTag] using r)
+          cases eq
+          have a := linkCtor_exact (Γ := Γ) f k decl args got atTag
+          exact ⟨a,linkProducer_exact a (fun _ _ => constructor_recover _ _ _ _)⟩
+    | lam body =>
+      cases h : linked env (paramFrame::frames.map (offsetPair 1 0)) body with
+      | none => simp [linked,h] at r
+      | some b =>
+        have eq : resultPair (linkAbstract b.1) = p := Option.some.inj (by simpa [linked,h] using r)
+        cases eq
+        have exactBody := linked_exact env _ body (frameLambda fit) h
+        have a := linkAbstract_exact exactBody.1
+        exact ⟨a,linkProducer_exact a (fun _ _ => lambda_recover _ _ _)⟩
+    | app fn arg =>
+      cases h : linked env frames fn with
+      | none => simp [linked,h] at r
+      | some f =>
+        cases j : linked env frames arg with
+        | none => simp [linked,h,j] at r
+        | some a =>
+          have eq : resultPair (linkApp f.1 (linkFill a.2)) = p :=
+            Option.some.inj (by simpa [linked,h,j] using r)
+          cases eq
+          have left := linked_exact env frames fn fit h
+          have right := linked_exact env frames arg fit j
+          have got := linkApp_exact left.1 (linkFill_exact right.2)
+          exact ⟨got,linkProducer_exact got (fun _ _ => application_recover _ _ _ _)⟩
+    | field src key =>
+      cases h : linked env frames src with
+      | none => simp [linked,h] at r
+      | some a =>
+        have eq : (linkField a.1 key,linkFieldPlan a.2 key) = p :=
+          Option.some.inj (by simpa [linked,h] using r)
+        cases eq
+        have q := linked_exact env frames src fit h
+        exact ⟨linkField_exact key q.1,linkFieldPlan_exact key q.2⟩
+    | letE rhs body =>
+      cases h : linked env frames rhs with
+      | none => simp [linked,h] at r
+      | some a =>
+        cases j : linked env (nextFrames rhs.isValue a frames) body with
+        | none => simp [linked,h,j] at r
+        | some b =>
+          have eq : (linkLetE rhs.isValue a.1 b.1,linkLetK rhs.isValue a.1 b.2) = p :=
+            Option.some.inj (by simpa [linked,h,j] using r)
+          cases eq
+          have left := linked_exact env frames rhs fit h
+          have right := linked_exact env _ body (nextFrames_fits fit left) j
+          exact ⟨linkLetE_exact left.1 right.1,linkLetK_exact left.1 right.2⟩
+    | record fs =>
+      cases h : linkedFields env frames fs with
+      | none => simp [linked,h] at r
+      | some a =>
+        have eq : resultPair (linkRecord a) = p := Option.some.inj (by simpa [linked,h] using r)
+        cases eq
+        have q := linkedFields_exact env frames fs fit h
+        have a := linkRecord_exact q
+        exact ⟨a,linkProducer_exact a (fun _ _ => record_recover _ _ _)⟩
+    | caseE => simp [linked] at r
+  termination_by structural e
+
+  private theorem linkedFields_exact (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr))
+      {Γ : World} (fit : FrameFits env.enums Γ frames)
+      {r : LFields} (hit : linkedFields env frames fs = some r) :
+      FExact env.enums Γ fs r := by
+    cases fs with
+    | nil =>
+      cases Option.some.inj hit
+      exact linkEmpty_exact _ _
+    | cons tagged tail =>
+      obtain ⟨k,head⟩ := tagged
+      cases a : linked env frames head with
+      | none => simp [linkedFields,a] at hit
+      | some x =>
+        cases b : linkedFields env frames tail with
+        | none => simp [linkedFields,a,b] at hit
+        | some y =>
+          have eq : linkCons k x.1 y = r := Option.some.inj (by simpa [linkedFields,a,b] using hit)
+          cases eq
+          exact linkCons_exact k (linked_exact env frames head fit a).1
+            (linkedFields_exact env frames tail fit b)
+  termination_by structural fs
+end
+
+private def closedPacket (p : LResult) : Option Scheme :=
+  match p.1.demands,p.2 with
+  | [],[] => some p.1.packet
+  | _,_ => none
+
+/-- Structural emission including both kinds of let, before deciding whether
+the finite scheme has an instance. A still-open frame cannot escape. -/
+def emitLexical (env : Env) (e : Expr) : Option Scheme := do
+  let p ← linked env (rootFrames env) e
+  closedPacket p.1
+
+theorem emitLexical_exact (env : Env) (e : Expr) (s : Scheme)
+    (emits : emitLexical env e = some s) (t : MonoTy) :
+    Typing env e t ↔ ∃ u, s.Instance u ∧ Subtype u t := by
+  cases got : linked env (rootFrames env) e with
+  | none => simp [emitLexical,got] at emits
+  | some a =>
+    have closed : closedPacket a.1 = some s := by simpa [emitLexical,got] using emits
+    cases n : a.1.1.demands <;> cases z : a.1.2 <;> simp [closedPacket,n,z] at closed
+    subst s
+    have h := (linked_exact env _ e (rootFrames_fits env) got).1
+    have iv : ValidWorld (rootWorld env) [] [] :=
+      ⟨(fun _ h => (List.not_mem_nil h).elim),(fun _ h => (List.not_mem_nil h).elim),rfl,rfl⟩
+    constructor
+    · intro typed
+      obtain ⟨x,c,rows,_,_,lower⟩ := h.2 [] [] t iv typed
+      exact ⟨_,instance_write _ x c rows lower.1,lower⟩
+    · rintro ⟨u,inst,below⟩
+      obtain ⟨x,c,rows,valid,rfl⟩ := instance_read _ inst
+      exact .subsume (h.1 [] [] x iv c rows valid (fun _ => by rw [n]; trivial)
+        (by rw [z]; exact shares_nil _ _)) below
+
+#print axioms emitLexical
+#print axioms emitLexical_exact
+
+
+
+private def ShareScope {n : Nat} (m : Nat) (xs : Shares n) : Prop :=
+  ∀ a ∈ xs, a.1 < m
+
+private abbrev EScope (d m : Nat) (a : LResult) :=
+  NeedScope d a.1.demands ∧ ShareScope m a.2
+private abbrev KScope (d m : Nat) (a : LPlan) :=
+  PlanScope d a.1 ∧ ShareScope m a.2
+private abbrev CScope (d m : Nat) (a : LChecked) :=
+  NeedScope d a.1.needs ∧ ShareScope m a.2
+private abbrev FScope (d m : Nat) (a : LFields) :=
+  NeedScope d a.1.needs ∧ ShareScope m a.2
+private abbrev PairScope (d m : Nat) (a : PacketPair) :=
+  EScope d m a.1 ∧ KScope d m a.2
+private abbrev FrameScope (d m : Nat) (xs : List PacketPair) :=
+  ∀ a ∈ xs, PairScope d m a
+
+private theorem shareScope_nil {n m : Nat} : ShareScope m ([] : Shares n) :=
+  fun _ h => (List.not_mem_nil h).elim
+
+private theorem shareScope_rename {n o m : Nat} {xs : Shares n} (f : Fin n → Fin o)
+    (h : ShareScope m xs) : ShareScope m (renameShares f xs) := by
+  intro x mem
+  obtain ⟨y,b,rfl⟩ := List.mem_map.mp mem
+  exact h y b
+
+private theorem sharesScope_append {n m : Nat} {a b : Shares n} (A : ShareScope m a)
+    (B : ShareScope m b) : ShareScope m (a++b) :=
+  fun t here => (List.mem_append.mp here).elim (A t) (B t)
+
+private theorem linkFill_bounds {d m : Nat} {r : LPlan} (h : KScope d m r) :
+    CScope d m (linkFill r) := ⟨fillPlan_scope h.1,shareScope_rename _ h.2⟩
+
+private theorem resultPair_bounds {d m : Nat} {r : LResult} (h : EScope d m r) :
+    PairScope d m (resultPair r) := ⟨h,producerPlan_scope h.1,h.2⟩
+
+private theorem linkApp_bounds {d m : Nat} {f : LResult} {a : LChecked}
+    (h : EScope d m f) (k : CScope d m a) :
+    EScope d m (linkApp f a) :=
+  ⟨scope_mem_app (scope_rename d _ _ h.1) (scope_rename d _ _ k.1),
+    sharesScope_append (shareScope_rename _ h.2) (shareScope_rename _ k.2)⟩
+
+private theorem linkCons_bounds {d m : Nat} {f : LResult} {a : LFields}
+    (key : Nat) (h : EScope d m f) (k : FScope d m a) :
+    FScope d m (linkCons key f a) :=
+  ⟨scope_mem_app (scope_rename d _ _ h.1) (scope_rename d _ _ k.1),
+    sharesScope_append (shareScope_rename _ h.2) (shareScope_rename _ k.2)⟩
+
+private theorem freshLinks_bounds {n o m : Nat} {z : Shares n} (f : Fin n → Fin o) (keep : Bool)
+    (h : ShareScope (if keep then m else m+1) z) : ShareScope m (freshLinks keep f z) := by
+  cases keep with
+  | true => exact shareScope_rename f h
+  | false =>
+    intro x mem
+    obtain ⟨⟨j,k⟩,hit,eq⟩ := List.mem_filterMap.mp mem
+    have jh := h (j,k) hit
+    by_cases z : j = 0
+    · simp [z] at eq
+    · simp only [z,ite_false] at eq
+      cases Option.some.inj eq
+      change j - 1 < m
+      change j < m+1 at jh
+      omega
+
+private theorem shareRows_bounds {d m : Nat} {r : LResult} {b : OpenRows} (keep : Bool)
+    (rOk : EScope d m r) (nOk : NeedScope d b.needs)
+    (sOk : ShareScope (if keep then m else m+1) b.links) :
+    NeedScope d (shareRows keep r b).needs ∧ ShareScope m (shareRows keep r b).links :=
+  ⟨scope_mem_app (scope_rename d _ _ rOk.1) (scope_rename d _ _ nOk),
+    sharesScope_append (shareScope_rename _ rOk.2) (freshLinks_bounds _ keep sOk)⟩
+
+private theorem linkLet_bounds {d m : Nat} {r b : PacketPair} (keep : Bool)
+    (a : EScope d m r.1) (bOk : PairScope d (if keep then m else m+1) b) :
+    PairScope d m (linkLetE keep r.1 b.1,linkLetK keep r.1 b.2) := by
+  have ev := shareRows_bounds (b := resultRows b.1) keep a bOk.1.1 bOk.1.2
+  have kv := shareRows_bounds (b := planRows b.2) keep a bOk.2.1.1 bOk.2.2
+  refine ⟨ev,⟨kv.1,?_⟩,kv.2⟩
+  cases h : b.2.1.sink with
+  | direct j => simpa only [linkLetK,raiseSink,h] using bOk.2.1.2
+  | produced v => simp [linkLetK,raiseSink,h]
+
+private theorem offsetNeeds_bounds {n d : Nat} {xs : Needs n} (h : NeedScope d xs) (k : Nat) :
+    NeedScope (k+d) (offsetNeeds k xs) := by
+  intro s mem
+  obtain ⟨a,b,rfl⟩ := List.mem_map.mp mem
+  exact Nat.add_lt_add_left (h a b) _
+
+private theorem offsetShares_bounds {n m : Nat} {xs : Shares n} (h : ShareScope m xs) (k : Nat) :
+    ShareScope (k+m) (offsetShares k xs) := by
+  intro s mem
+  obtain ⟨a,b,rfl⟩ := List.mem_map.mp mem
+  exact Nat.add_lt_add_left (h a b) _
+
+private theorem offsetPair_bounds {d m : Nat} {x : PacketPair}
+    (h : PairScope d m x) (l k : Nat) : PairScope (l+d) (k+m) (offsetPair l k x) := by
+  refine ⟨⟨offsetNeeds_bounds h.1.1 _,offsetShares_bounds h.1.2 _⟩,
+    ⟨offsetNeeds_bounds h.2.1.1 _,?_⟩,offsetShares_bounds h.2.2 _⟩
+  cases z : x.2.1.sink with
+  | produced u => simp [offsetPair,offsetK,offsetSink,z]
+  | direct j =>
+    have b : j < d := by simpa only [z] using h.2.1.2
+    simpa only [offsetPair,offsetK,offsetSink,z] using Nat.add_lt_add_left b l
+
+private theorem scopeMap {d m : Nat} {xs : List PacketPair} (h : FrameScope d m xs)
+    (l k : Nat) : FrameScope (l+d) (k+m) (xs.map (offsetPair l k)) := by
+  intro r found
+  obtain ⟨q,hq,rfl⟩ := List.mem_map.mp found
+  exact offsetPair_bounds (h q hq) l k
+
+private theorem scopeFrameLambda {d m : Nat} {xs : List PacketPair} (h : FrameScope d m xs) :
+    FrameScope (d+1) m (paramFrame :: xs.map (offsetPair 1 0)) := by
+  intro x got
+  rcases List.mem_cons.mp got with rfl | more
+  · have small : 0 < d+1 := Nat.zero_lt_succ _
+    refine ⟨⟨?_,shareScope_nil⟩,⟨not_needed,small⟩,shareScope_nil⟩
+    intro t found
+    cases List.mem_singleton.mp found
+    exact small
+  · have work := scopeMap h 1 0 x more
+    simpa only [Nat.add_comm 1 d,Nat.zero_add] using work
+
+private theorem scopeFrameLet {d m : Nat} {xs : List PacketPair} {r : PacketPair}
+    (keep : Bool) (h : FrameScope d m xs) (q : PairScope d m r) :
+    FrameScope d (if keep then m else m+1) (nextFrames keep r xs) := by
+  cases keep with
+  | true =>
+    intro x got
+    change x ∈ offsetPair 0 0 r :: xs.map (offsetPair 0 0) at got
+    rcases List.mem_cons.mp got with rfl | more
+    · simpa only [Nat.zero_add,ite_true] using offsetPair_bounds q 0 0
+    · simpa only [Nat.zero_add,ite_true] using scopeMap h 0 0 x more
+  | false =>
+    intro x got
+    change x ∈ monoFrame :: xs.map (offsetPair 0 1) at got
+    rcases List.mem_cons.mp got with rfl | more
+    · apply resultPair_bounds
+      refine ⟨not_needed,?_⟩
+      intro t hit
+      cases List.mem_singleton.mp hit
+      exact Nat.zero_lt_succ _
+    · have work := scopeMap h 0 1 x more
+      simpa only [Nat.add_comm 1 m,Nat.zero_add,Bool.false_eq_true,ite_false] using work
+
+private theorem frameLength (keep : Bool) (r : PacketPair) (xs : List PacketPair) :
+    (nextFrames keep r xs).length = xs.length+1 := by cases keep <;> simp [nextFrames]
+
+mutual
+  /-- Resolved non-case source, independent of emissions and satisfiability.
+  The depth here is lexical, not the lambda-obligation or alias counter. -/
+  inductive LexicalSyntax (env : Env) : Nat → Expr → Prop where
+    | var {d j} : j < d → LexicalSyntax env d (.var j)
+    | lit {d} (z : Literal) : LexicalSyntax env d (.lit z)
+    | ctor {d f k decl args} : env.enums[f]? = some decl → decl.constructors[k]? = some args →
+        LexicalSyntax env d (.ctor f k)
+    | lam {d e} : LexicalSyntax env (d+1) e → LexicalSyntax env d (.lam e)
+    | app {d f a} : LexicalSyntax env d f → LexicalSyntax env d a → LexicalSyntax env d (.app f a)
+    | field {d e k} : LexicalSyntax env d e → LexicalSyntax env d (.field e k)
+    | letE {d r b} : LexicalSyntax env d r → LexicalSyntax env (d+1) b → LexicalSyntax env d (.letE r b)
+    | record {d fs} : LexicalFieldsSyntax env d fs → LexicalSyntax env d (.record fs)
+
+  inductive LexicalFieldsSyntax (env : Env) : Nat → List (Nat × Expr) → Prop where
+    | nil {d} : LexicalFieldsSyntax env d []
+    | cons {d k e fs} : LexicalSyntax env d e → LexicalFieldsSyntax env d fs →
+        LexicalFieldsSyntax env d ((k,e)::fs)
+end
+
+private theorem linked_covers {env : Env} {n : Nat} {e : Expr}
+    (a : LexicalSyntax env n e) :
+    ∀ (d m : Nat) (frames : List PacketPair), frames.length = n → FrameScope d m frames →
+      ∃ p, linked env frames e = some p ∧ PairScope d m p := by
+  induction a using LexicalSyntax.rec
+    (motive_2 := fun n fs _ => ∀ d m (frames : List PacketPair), frames.length = n →
+      FrameScope d m frames → ∃ q, linkedFields env frames fs = some q ∧ FScope d m q)
+  case var n j lt =>
+    intro d m frames len sc
+    have q : j < frames.length := len.symm ▸ lt
+    exact ⟨frames[j]'q,List.getElem?_eq_getElem q,sc _ (List.getElem_mem q)⟩
+  case lit n z =>
+    intro d m frames len scope
+    exact ⟨_,rfl,resultPair_bounds ⟨not_needed,shareScope_nil⟩⟩
+  case ctor n f k decl args h g =>
+    intro d m frames len scope
+    exact ⟨resultPair (linkSig (decl.signature f args)),by simp [linked,h,g],resultPair_bounds ⟨not_needed,shareScope_nil⟩⟩
+  case lam n e _ ih =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ih (d+1) m (paramFrame :: frames.map (offsetPair 1 0))
+      (by rw [List.length_cons,List.length_map,len]) (scopeFrameLambda scope)
+    exact ⟨resultPair (linkAbstract p.1),by simp [linked,h],resultPair_bounds ⟨scope_outside d _ w.1.1,w.1.2⟩⟩
+  case app n f a _ _ ihf iha =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ihf d m frames len scope
+    obtain ⟨q,j,z⟩ := iha d m frames len scope
+    exact ⟨_,by simp [linked,h,j],resultPair_bounds (linkApp_bounds w.1 (linkFill_bounds z.2))⟩
+  case field n e k _ ih =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d m frames len scope
+    exact ⟨(linkField p.1 k,linkFieldPlan p.2 k),by simp [linked,h],⟨scope_rename _ _ _ w.1.1,shareScope_rename _ w.1.2⟩,
+      scopePlanField k w.2.1,w.2.2⟩
+  case letE n r b _ _ ihr ihb =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ihr d m frames len scope
+    obtain ⟨q,j,z⟩ := ihb d _ (nextFrames r.isValue p frames)
+      ((frameLength _ _ _).trans (congrArg (·+1) len)) (scopeFrameLet r.isValue scope w)
+    exact ⟨_,by simp [linked,h,j],linkLet_bounds r.isValue w.1 z⟩
+  case record n fs _ ih =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d m frames len scope
+    exact ⟨resultPair (linkRecord p),by simp [linked,h],resultPair_bounds w⟩
+  case nil =>
+    exact ⟨linkEmpty,rfl,not_needed,shareScope_nil⟩
+  case cons =>
+    rename_i depth key child tail fp gp ihf iha d m frames len scope
+    obtain ⟨p,h,w⟩ := ihf d m frames len scope
+    obtain ⟨q,j,z⟩ := iha d m frames len scope
+    exact ⟨linkCons key p.1 q,by simp [linkedFields,h,j],linkCons_bounds key w.1 z⟩
+
+theorem emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.locals.length e) :
+    ∃ s, emitLexical env e = some s := by
+  have root : FrameScope 0 0 (rootFrames env) := by
+    intro q found
+    obtain ⟨a,_,rfl⟩ := List.mem_map.mp found
+    exact resultPair_bounds ⟨not_needed,shareScope_nil⟩
+  obtain ⟨p,hit,safe⟩ := linked_covers f 0 0 (rootFrames env) (List.length_map ..) root
+  have n : p.1.1.demands = [] := by
+    cases h : p.1.1.demands with
+    | nil => rfl
+    | cons a _ =>
+      have got := safe.1.1 a (by rw [h]; exact .head _)
+      exact (Nat.not_lt_zero _ got).elim
+  have m : p.1.2 = [] := by
+    cases h : p.1.2 with
+    | nil => rfl
+    | cons a _ =>
+      have got := safe.1.2 a (by rw [h]; exact .head _)
+      exact (Nat.not_lt_zero _ got).elim
+  exact ⟨p.1.1.packet,by simp [emitLexical,hit,closedPacket,n,m]⟩
+
+#print axioms emitLexical_covers
+
+
+end Compositional
+
 end Yulang.Goal.Impl
