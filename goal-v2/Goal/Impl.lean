@@ -18964,6 +18964,1308 @@ theorem emitLexical_case_legacy_unknown (env : Env) (e : Expr) (arms : List (Pat
 
 #print axioms emitLexical_case_legacy_unknown
 
+
+namespace AppliedResiduation
+
+/-- For each declared position, the least demanding slot test, with no
+requirement on the visible payload. This does not change the position
+or the applied family. -/
+def quiet : TyArgs Empty .producer → TyArgs Empty .demand
+  | .nil => .nil
+  | .cov _ r => .cov .any (quiet r)
+  | .contra _ r => .contra .never (quiet r)
+  | .inv _ _ r => .inv .never .any (quiet r)
+  | .unused r => .unused (quiet r)
+
+private theorem empty_any_mono (c : CastTable) (a : MonoTy) (n : Nat) (q : Probe)
+    (h : Probe.holdsAt CastTable.empty n (.any : Demand) q) :
+    Probe.holdsAt c n a q := by
+  have h' : Probe.holdsAt c n (.any : Demand) q := by cases n <;> cases q <;> exact h
+  exact Ground.type_any c a n q h'
+
+private theorem never_probe {p : Polarity} (c : CastTable) (n : Nat) (q : Probe) :
+    Probe.holdsAt c n (.never : Ty Empty p) q := by
+  cases n <;> cases q <;> trivial
+
+private def QuietLaws {p : Polarity} (a : TyArgs Empty p) : Prop :=
+  match p,a with
+  | .producer,a => (quiet a).modes = a.modes ∧ (quiet a).Valid ∧
+      ∀ c, Applied.SlotTests c a (quiet a)
+  | .demand,_ => True
+
+private theorem quiet_laws {p : Polarity} (a : TyArgs Empty p) : QuietLaws a := by
+  refine TyArgs.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ a => QuietLaws a)
+    (motive_3 := fun _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a
+  case refine_12 =>
+    intro pol
+    cases pol
+    · simp only [QuietLaws,quiet,TyArgs.modes,TyArgs.Valid]
+      exact ⟨trivial,trivial,Applied.nil_holds⟩
+    · trivial
+  case refine_13 =>
+    intro pol arg tail he ih
+    cases pol
+    · simp only [QuietLaws,quiet,TyArgs.modes,TyArgs.Valid]
+      change (quiet tail).modes = tail.modes ∧ (quiet tail).Valid ∧
+        (∀ c, Applied.SlotTests c tail (quiet tail)) at ih
+      obtain ⟨m,v,h⟩ := ih
+      exact ⟨congrArg (fun xs : List Variance => Variance.covariant :: xs) m,⟨trivial,v⟩,fun c =>
+        (Applied.cov_iff c arg .any tail (quiet tail)).mpr ⟨empty_any_mono c arg,h c⟩⟩
+    · trivial
+  case refine_14 =>
+    intro pol arg tail he ih
+    cases pol
+    · simp only [QuietLaws,quiet,TyArgs.modes,TyArgs.Valid]
+      change (quiet tail).modes = tail.modes ∧ (quiet tail).Valid ∧
+        (∀ c, Applied.SlotTests c tail (quiet tail)) at ih
+      obtain ⟨m,v,h⟩ := ih
+      refine ⟨congrArg (fun xs : List Variance => Variance.contravariant :: xs) m,⟨trivial,v⟩,
+        fun c => (Applied.contra_iff c arg .never tail (quiet tail)).mpr ⟨?_,h c⟩⟩
+      intro n u f q _
+      exact Casts.observes_mono CastTable.empty c (fun _ _ no => False.elim no) n u q
+        (f q (never_probe _ _ _))
+    · trivial
+  case refine_15 =>
+    intro pol l u tail he hf ih
+    cases pol
+    · simp only [QuietLaws,quiet,TyArgs.modes,TyArgs.Valid]
+      change (quiet tail).modes = tail.modes ∧ (quiet tail).Valid ∧
+        (∀ c, Applied.SlotTests c tail (quiet tail)) at ih
+      obtain ⟨m,v,h⟩ := ih
+      exact ⟨congrArg (fun xs : List Variance => Variance.invariant :: xs) m,⟨trivial,trivial,fun c => Ground.type_any c .never,v⟩,fun c =>
+        (Applied.inv_iff c l .never u .any tail (quiet tail)).mpr
+          ⟨fun t => Ground.type_any t l,fun t => Ground.type_never t u,h c⟩⟩
+    · trivial
+  case refine_16 =>
+    intro pol tail ih
+    cases pol
+    · simp only [QuietLaws,quiet,TyArgs.modes,TyArgs.Valid]
+      change (quiet tail).modes = tail.modes ∧ (quiet tail).Valid ∧
+        (∀ c, Applied.SlotTests c tail (quiet tail)) at ih
+      obtain ⟨m,v,h⟩ := ih
+      exact ⟨congrArg (fun xs : List Variance => Variance.unused :: xs) m,v,fun c =>
+        (Applied.unused_iff c tail (quiet tail)).mpr (h c)⟩
+    · trivial
+  all_goals intros; trivial
+
+private theorem quiet_accepts {f : Nat} {a : TyArgs Empty .producer}
+    (ok : a.Valid) (arity : a.modes ≠ []) (c : CastTable) :
+    Accepts c (.tycon f a) (.tycon f (quiet a)) := by
+  have h := quiet_laws a
+  have modes : (quiet a).modes = a.modes := h.1
+  exact (Applied.accepts_iff c f f a (quiet a) (fun e => arity (modes.symm.trans e))).mpr
+    ⟨ok,h.2.1,rfl,modes.symm,h.2.2 c⟩
+
+private def ShapeProbe : Probe → Prop
+  | .trivial | .applied .. | .slot .. => True
+  | _ => False
+
+private theorem applied_observation_shape {p : Polarity} {f : Nat} {a : TyArgs Empty p}
+    (arity : a.modes ≠ []) {c : CastTable} {n : Nat} {q : Probe}
+    (seen : Probe.holdsAt c n (.tycon f a) q) : ShapeProbe q := by
+  rcases Applied.otherProbes a arity f c n q seen with rfl | ⟨g,m,rfl⟩ | ⟨g,k,t,rfl⟩ <;> trivial
+
+/-- Exact test order between equally shaped argument spines. The expression
+compiler never consults this order. It is a solver-side characterization of
+the observations at a closed right-hand applied head. -/
+def Transfer (a b : TyArgs Empty .producer) : Prop :=
+  ∀ c (req : TyArgs Empty .demand), req.Valid → req.modes = b.modes →
+    Applied.SlotTests c b req → Applied.SlotTests c a req
+
+private def AppliedContext (f : Nat) (a b : TyArgs Empty .producer) (c : CastTable)
+    {p : Polarity} (d : Ty Empty p) : Prop :=
+  match p,d with
+  | .producer,_ => True
+  | .demand,d => Accepts c (.tycon f b) d → Accepts c (.tycon f a) d
+
+private theorem transfer_context {f : Nat} {a b : TyArgs Empty .producer}
+    (av : a.Valid) (arity : b.modes ≠ []) (spines : a.modes = b.modes)
+    (trans : Transfer a b) (c : CastTable) {p : Polarity} (d : Ty Empty p) :
+    AppliedContext f a b c d := by
+  have reject {q : Probe} (no : ¬ ShapeProbe q) {d : Demand}
+      (obs : Probe.holdsAt CastTable.empty 0 d q) (h : Accepts c (.tycon f b) d) : False :=
+    no (applied_observation_shape arity (h.2.2 0 q obs))
+  refine Ty.rec (motive_1 := fun _ d => AppliedContext f a b c d)
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ d
+  case refine_1 => intro pol k; cases k
+  case refine_2 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .int) (fun h => h) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_3 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .bool) (fun h => h) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_4 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .unit) (fun h => h) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_5 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .int) (fun h => h) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_6 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun _ => ⟨av,trivial,empty_any_mono c (.tycon f a)⟩
+  case refine_7 =>
+    intro pol input out hi ho
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .call .never .trivial) (fun h => h)
+        (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_8 => intros; trivial
+  case refine_9 =>
+    intro l r il ir ask
+    have lp : Accepts c (.tycon f b) l :=
+      ⟨ask.1,ask.2.1.1,fun n q need => ask.2.2 n q (Centers.inter_observes.mpr (.inl need))⟩
+    have rp : Accepts c (.tycon f b) r :=
+      ⟨ask.1,ask.2.1.2,fun n q need => ask.2.2 n q (Centers.inter_observes.mpr (.inr need))⟩
+    have lv := il lp
+    have rv := ir rp
+    exact ⟨av,ask.2.1,fun n q need =>
+      (Centers.inter_observes.mp need).elim (lv.2.2 n q) (rv.2.2 n q)⟩
+  case refine_10 =>
+    intro pol fs hf
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .records) (fun h => h) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_11 =>
+    intro pol g req hr
+    cases pol
+    · trivial
+    · intro asked
+      by_cases ar : req.modes = []
+      · have eq : req = .nil := by cases req <;> simp_all [TyArgs.modes]
+        subst req
+        exact (reject (q := .nominal g) (fun h => h) (by simp [Probe.holdsAt,Probe.step]) asked).elim
+      · obtain ⟨bv,rv,eq,m,tests⟩ := (Applied.accepts_iff c f g b req ar).mp asked
+        exact (Applied.accepts_iff c f g a req ar).mpr ⟨av,rv,eq,spines.trans m,trans c req rv m.symm tests⟩
+  all_goals intros; trivial
+
+/-- A valid, non-nullary applied type exposes its family and full mode list,
+independently of the available casts. Other callbacks of a solver therefore
+may not erase or guess this head. -/
+theorem subtype_applied_iff (f g : Nat) (a b : TyArgs Empty .producer)
+    (arity : b.modes ≠ []) :
+    Subtype (.tycon f a) (.tycon g b) ↔
+      a.Valid ∧ b.Valid ∧ f = g ∧ a.modes = b.modes ∧ Transfer a b := by
+  constructor
+  · intro sub
+    have range := quiet_laws b
+    have nonempty : (quiet b).modes ≠ [] := fun e => arity (range.1.symm.trans e)
+    have head := (Applied.accepts_iff CastTable.empty f g a (quiet b) nonempty).mp
+      (sub.2.2 CastTable.empty _ (quiet_accepts sub.2.1 arity CastTable.empty))
+    refine ⟨sub.1,sub.2.1,head.2.2.1,head.2.2.2.1.trans range.1,?_⟩
+    intro c req rv eq tests
+    have before : Accepts c (.tycon g b) (.tycon g req) :=
+      (Applied.accepts_iff c g g b req (fun h => arity (eq.symm.trans h))).mpr
+        ⟨sub.2.1,rv,rfl,eq.symm,tests⟩
+    exact ((Applied.accepts_iff c f g a req (fun h => arity (eq.symm.trans h))).mp
+      (sub.2.2 c _ before)).2.2.2.2
+  · rintro ⟨av,bv,rfl,modes,trans⟩
+    exact ⟨av,bv,fun c d h => transfer_context av arity modes trans c d h⟩
+
+#print axioms subtype_applied_iff
+end AppliedResiduation
+
+
+
+namespace AppliedResiduation
+
+/-- Contravariance is tested against concrete, valid producer arguments,
+with exactly the lower-depth comparison used in the frozen probe rule. -/
+def ContraReads (c : CastTable) (wanted : Demand) (test : MonoTy) : Prop :=
+  ∀ depth value, Applied.InputAt CastTable.empty depth value test →
+    Applied.InputAt c depth value wanted
+
+def ContraOrder (a b : Demand) : Prop :=
+  ∀ (c : CastTable) (test : MonoTy), test.Valid → ContraReads c b test → ContraReads c a test
+
+/-- Invariant endpoint probes carry their own cast table. These orders
+are neither syntactic equality nor ordinary producer subtyping. -/
+def LowerOrder (a b : MonoTy) : Prop :=
+  ∀ test : Demand, test.Valid → (∀ c, Guarantees c b test) → ∀ c, Guarantees c a test
+
+def UpperOrder (a b : Demand) : Prop :=
+  ∀ test : MonoTy, test.Valid → (∀ c, Guarantees c test b) → ∀ c, Guarantees c test a
+
+/-- The exact slot obligations of the same-head subtype comparison. A
+constructor tag does not contribute a separate source-expression class. -/
+inductive SpineOrder : TyArgs Empty .producer → TyArgs Empty .producer → Prop where
+  | nil : SpineOrder .nil .nil
+  | cov {a b as bs} : Subtype a b → SpineOrder as bs → SpineOrder (.cov a as) (.cov b bs)
+  | contra {a b as bs} : ContraOrder a b → SpineOrder as bs → SpineOrder (.contra a as) (.contra b bs)
+  | inv {loA loB hiA hiB as bs} : LowerOrder loA loB → UpperOrder hiA hiB →
+      SpineOrder as bs → SpineOrder (.inv loA hiA as) (.inv loB hiB bs)
+  | unused {as bs} : SpineOrder as bs → SpineOrder (.unused as) (.unused bs)
+
+private theorem SpineOrder.modes {a b : TyArgs Empty .producer} (h : SpineOrder a b) :
+    a.modes = b.modes := by
+  induction h with
+  | nil => rfl
+  | cov sub tail ih => exact congrArg (fun xs : List Variance => Variance.covariant :: xs) ih
+  | contra sub tail ih => exact congrArg (fun xs : List Variance => Variance.contravariant :: xs) ih
+  | inv lo hi tail ih => exact congrArg (fun xs : List Variance => Variance.invariant :: xs) ih
+  | unused tail ih => exact congrArg (fun xs : List Variance => Variance.unused :: xs) ih
+
+private theorem SpineOrder.transfer {a b : TyArgs Empty .producer} (h : SpineOrder a b) :
+    Transfer a b := by
+  induction h with
+  | nil =>
+    intro c req valid mode passed
+    cases req <;> simp [TyArgs.modes] at mode
+    exact Applied.nil_holds c
+  | @cov a b as bs sub tail ih =>
+    intro c req valid mode passed
+    cases req with
+    | cov d rest =>
+      have modeTail : rest.modes = bs.modes := (List.cons.inj mode).2
+      obtain ⟨test,more⟩ := (Applied.cov_iff c b d bs rest).mp passed
+      exact (Applied.cov_iff c a d as rest).mpr
+        ⟨(sub.2.2 c d ⟨sub.2.1,valid.1,test⟩).2.2,ih c rest valid.2 modeTail more⟩
+    | nil | contra | inv | unused => cases mode
+  | @contra a b as bs sub tail ih =>
+    intro c req valid mode passed
+    cases req with
+    | contra d rest =>
+      have modeTail : rest.modes = bs.modes := (List.cons.inj mode).2
+      obtain ⟨test,more⟩ := (Applied.contra_iff c b d bs rest).mp passed
+      exact (Applied.contra_iff c a d as rest).mpr
+        ⟨sub c d valid.1 test,ih c rest valid.2 modeTail more⟩
+    | nil | cov | inv | unused => cases mode
+  | @inv a b r s as bs lo hi tail ih =>
+    intro c req valid mode passed
+    cases req with
+    | inv l u rest =>
+      have modeTail : rest.modes = bs.modes := (List.cons.inj mode).2
+      obtain ⟨testL,testR,more⟩ := (Applied.inv_iff c b l s u bs rest).mp passed
+      exact (Applied.inv_iff c a l r u as rest).mpr
+        ⟨lo u valid.2.1 testL,hi l valid.1 testR,ih c rest valid.2.2.2 modeTail more⟩
+    | nil | cov | contra | unused => cases mode
+  | @unused as bs tail ih =>
+    intro c req valid mode passed
+    cases req with
+    | unused rest =>
+      have modeTail : rest.modes = bs.modes := (List.cons.inj mode).2
+      exact (Applied.unused_iff c as rest).mpr
+        (ih c rest valid modeTail ((Applied.unused_iff c bs rest).mp passed))
+    | nil | cov | contra | inv => cases mode
+
+private theorem cov_split {a b : MonoTy} {as bs : TyArgs Empty .producer}
+    (av : a.Valid) (bv : b.Valid) (h : Transfer (.cov a as) (.cov b bs)) :
+    Subtype a b ∧ Transfer as bs := by
+  constructor
+  · refine ⟨av,bv,?_⟩
+    intro c req honors
+    have silent := quiet_laws bs
+    have request : (TyArgs.cov req (quiet bs)).modes = (.cov b bs : TyArgs Empty .producer).modes :=
+      congrArg (fun xs : List Variance => Variance.covariant :: xs) silent.1
+    have tests := (Applied.cov_iff c b req bs (quiet bs)).mpr ⟨honors.2.2,silent.2.2 c⟩
+    have target := h c (.cov req (quiet bs)) ⟨honors.2.1,silent.2.1⟩ request tests
+    exact ⟨av,honors.2.1,((Applied.cov_iff c a req as (quiet bs)).mp target).1⟩
+  · intro c req valid eq tests
+    have passed := (Applied.cov_iff c b .any bs req).mpr ⟨empty_any_mono c b,tests⟩
+    have out := h c (.cov .any req) ⟨trivial,valid⟩ (congrArg (fun xs : List Variance => Variance.covariant :: xs) eq) passed
+    exact ((Applied.cov_iff c a .any as req).mp out).2
+
+private theorem quiet_contra (c : CastTable) (a : Demand) : ContraReads c a .never := by
+  intro n u need q _
+  exact Casts.observes_mono CastTable.empty c (fun _ _ no => False.elim no) n u q
+    (need q (never_probe _ _ _))
+
+private theorem contra_split {a b : Demand} {as bs : TyArgs Empty .producer}
+    (h : Transfer (.contra a as) (.contra b bs)) : ContraOrder a b ∧ Transfer as bs := by
+  constructor
+  · intro c req valid honors
+    have silent := quiet_laws bs
+    have tests := (Applied.contra_iff c b req bs (quiet bs)).mpr ⟨honors,silent.2.2 c⟩
+    have out := h c (.contra req (quiet bs)) ⟨valid,silent.2.1⟩ (congrArg (fun xs : List Variance => Variance.contravariant :: xs) silent.1) tests
+    exact ((Applied.contra_iff c a req as (quiet bs)).mp out).1
+  · intro c req valid eq tests
+    have passed := (Applied.contra_iff c b .never bs req).mpr ⟨quiet_contra c b,tests⟩
+    have out := h c (.contra .never req) ⟨trivial,valid⟩ (congrArg (fun xs : List Variance => Variance.contravariant :: xs) eq) passed
+    exact ((Applied.contra_iff c a .never as req).mp out).2
+
+private theorem inv_split {l r : MonoTy} {d e : Demand} {as bs : TyArgs Empty .producer}
+    (h : Transfer (.inv l d as) (.inv r e bs)) :
+    LowerOrder l r ∧ UpperOrder d e ∧ Transfer as bs := by
+  have silent := quiet_laws bs
+  constructor
+  · intro req valid honors
+    have passed := (Applied.inv_iff CastTable.empty r .never e req bs (quiet bs)).mpr
+      ⟨honors,fun c => Ground.type_never c e,silent.2.2 CastTable.empty⟩
+    have out := h CastTable.empty (.inv .never req (quiet bs))
+      ⟨trivial,valid,fun c => Ground.type_never c req,silent.2.1⟩
+      (congrArg (fun xs : List Variance => Variance.invariant :: xs) silent.1) passed
+    exact ((Applied.inv_iff CastTable.empty l .never d req as (quiet bs)).mp out).1
+  · constructor
+    · intro req valid honors
+      have passed := (Applied.inv_iff CastTable.empty r req e .any bs (quiet bs)).mpr
+        ⟨fun c => Ground.type_any c r,honors,silent.2.2 CastTable.empty⟩
+      have out := h CastTable.empty (.inv req .any (quiet bs))
+        ⟨valid,trivial,fun c => Ground.type_any c req,silent.2.1⟩
+        (congrArg (fun xs : List Variance => Variance.invariant :: xs) silent.1) passed
+      exact ((Applied.inv_iff CastTable.empty l req d .any as (quiet bs)).mp out).2.1
+    · intro c req valid eq tests
+      have passed := (Applied.inv_iff c r .never e .any bs req).mpr
+        ⟨fun t => Ground.type_any t r,fun t => Ground.type_never t e,tests⟩
+      have out := h c (.inv .never .any req)
+        ⟨trivial,trivial,fun t => Ground.type_never t .any,valid⟩
+        (congrArg (fun xs : List Variance => Variance.invariant :: xs) eq) passed
+      exact ((Applied.inv_iff c l .never d .any as req).mp out).2.2
+
+private theorem unused_split {as bs : TyArgs Empty .producer}
+    (h : Transfer (.unused as) (.unused bs)) : Transfer as bs := by
+  intro c req valid eq tests
+  have out := h c (.unused req) valid (congrArg (fun xs : List Variance => Variance.unused :: xs) eq)
+    ((Applied.unused_iff c bs req).mpr tests)
+  exact (Applied.unused_iff c as req).mp out
+
+private def OrderAt {p : Polarity} (a : TyArgs Empty p) : Prop :=
+    match p,a with
+    | .demand,_ => True
+    | .producer,a => ∀ b : TyArgs Empty .producer,
+      a.Valid → b.Valid → a.modes = b.modes → Transfer a b → SpineOrder a b
+
+private theorem order_of_transfer_at {p : Polarity} (a : TyArgs Empty p) : OrderAt a := by
+  refine TyArgs.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ a => OrderAt a)
+    (motive_3 := fun _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a
+  case refine_12 =>
+    intro pol 
+    cases pol
+    · intro b av bv eq h
+      cases b <;> simp [TyArgs.modes] at eq
+      exact .nil
+    · trivial
+  case refine_13 =>
+    intro pol a as hp ih
+    cases pol
+    · intro b av bv eq h
+      cases b with
+      | cov b bs =>
+        obtain ⟨test,tail⟩ := cov_split av.1 bv.1 h
+        exact .cov test (ih bs av.2 bv.2 (List.cons.inj eq).2 tail)
+      | nil | contra | inv | unused => cases eq
+    · trivial
+  case refine_14 =>
+    intro pol a as hp ih
+    cases pol
+    · intro b av bv eq h
+      cases b with
+      | contra b bs =>
+        obtain ⟨test,tail⟩ := contra_split h
+        exact .contra test (ih bs av.2 bv.2 (List.cons.inj eq).2 tail)
+      | nil | cov | inv | unused => cases eq
+    · trivial
+  case refine_15 =>
+    intro pol a r as hp hq ih
+    cases pol
+    · intro b av bv eq h
+      cases b with
+      | inv b s bs =>
+        obtain ⟨lo,hi,tail⟩ := inv_split h
+        exact .inv lo hi (ih bs av.2.2.2 bv.2.2.2 (List.cons.inj eq).2 tail)
+      | nil | cov | contra | unused => cases eq
+    · trivial
+  case refine_16 =>
+    intro pol as ih
+    cases pol
+    · intro b av bv eq h
+      cases b with
+      | unused bs => exact .unused (ih bs av bv (List.cons.inj eq).2 (unused_split h))
+      | nil | cov | contra | inv => cases eq
+    · trivial
+  all_goals intros; trivial
+
+/-- The solver may replace a comparison of two genuinely applied nominal
+heads by exact componentwise obligations, even for arbitrary mixed spines.
+The remaining contravariant and endpoint orders are stated explicitly;
+this theorem is not a decision procedure for those orders. -/
+theorem subtype_applied_slots_iff (f g : Nat) (a b : TyArgs Empty .producer)
+    (arity : b.modes ≠ []) :
+    Subtype (.tycon f a) (.tycon g b) ↔ a.Valid ∧ b.Valid ∧ f = g ∧ SpineOrder a b := by
+  rw [subtype_applied_iff f g a b arity]
+  constructor
+  · rintro ⟨av,bv,same,modes,h⟩
+    exact ⟨av,bv,same,order_of_transfer_at a b av bv modes h⟩
+  · rintro ⟨av,bv,same,h⟩
+    exact ⟨av,bv,same,h.modes,h.transfer⟩
+
+#print axioms subtype_applied_slots_iff
+end AppliedResiduation
+
+
+
+namespace AppliedResiduation
+
+/-- Collect the source arms that can have a specified non-nullary applied
+head. Bottom supplies no arm. A producer union supplies every arm, without
+identifying its branch types. This inspects types, not source expressions. -/
+def collectApplied (f : Nat) (modes : List Variance) :
+    {p : Polarity} → Ty Empty p → Option (List (TyArgs Empty .producer))
+  | .producer,.never => some []
+  | .producer,.union l r => do
+    let a ← collectApplied f modes l
+    let b ← collectApplied f modes r
+    pure (a++b)
+  | .producer,.tycon g as =>
+    if g = f ∧ as.modes = modes then some [as] else none
+  | _,_ => none
+
+private theorem read_applied_head (f : Nat) (b : TyArgs Empty .producer)
+    (bv : b.Valid) (arity : b.modes ≠ []) (x : MonoTy)
+    (below : Subtype x (.tycon f b)) :
+    Probe.holdsAt CastTable.empty 0 x (.applied f b.modes) := by
+  have quietMode : (quiet b).modes = b.modes := (quiet_laws b).1
+  have silent := quiet_accepts (f := f) bv arity CastTable.empty
+  exact (below.2.2 CastTable.empty _ silent).2.2 0 _
+    ((Applied.appliedHead CastTable.empty 0 f f (quiet b) b.modes).mpr
+      ⟨fun h => arity (quietMode.symm.trans h),rfl,quietMode⟩)
+
+private def AppliedSourceAt (f : Nat) (b : TyArgs Empty .producer)
+    {p : Polarity} (x : Ty Empty p) : Prop :=
+  match p,x with
+  | .demand,_ => True
+  | .producer,x =>
+    Subtype x (.tycon f b) ↔ ∃ parts,
+      collectApplied f b.modes x = some parts ∧ ∀ a ∈ parts, a.Valid ∧ SpineOrder a b
+
+private theorem join_collect (f : Nat) (modes : List Variance) (a b : MonoTy)
+    (out : List (TyArgs Empty .producer)) :
+    collectApplied f modes (.union a b) = some out ↔
+      ∃ l r, collectApplied f modes a = some l ∧ collectApplied f modes b = some r ∧ l++r = out := by
+  cases l : collectApplied f modes a <;> cases r : collectApplied f modes b <;>
+    simp [collectApplied,l,r]
+
+private theorem applied_source_at (f : Nat) (b : TyArgs Empty .producer)
+    (bv : b.Valid) (arity : b.modes ≠ []) {p : Polarity} (x : Ty Empty p) :
+    AppliedSourceAt f b x := by
+  have noHead (t : MonoTy) (blocked : ¬ Probe.holdsAt CastTable.empty 0 t (.applied f b.modes)) :
+      ¬ Subtype t (.tycon f b) := fun h => blocked (read_applied_head f b bv arity t h)
+  refine Ty.rec (motive_1 := fun _ x => AppliedSourceAt f b x)
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ x
+  case refine_1 => intro pol name; cases name
+  case refine_2 =>
+    intro pol
+    cases pol
+    · change (Subtype (.int : MonoTy) (.tycon f b) ↔ _)
+      simp [noHead .int (fun h => h),collectApplied]
+    · trivial
+  case refine_3 =>
+    intro pol
+    cases pol
+    · change (Subtype (.bool : MonoTy) (.tycon f b) ↔ _)
+      simp [noHead .bool (fun h => h),collectApplied]
+    · trivial
+  case refine_4 =>
+    intro pol
+    cases pol
+    · change (Subtype (.unit : MonoTy) (.tycon f b) ↔ _)
+      simp [noHead .unit (fun h => h),collectApplied]
+    · trivial
+  case refine_6 =>
+    intro pol
+    cases pol
+    · change (Subtype (.any : MonoTy) (.tycon f b) ↔ _)
+      simp [noHead .any (fun h => h),collectApplied]
+    · trivial
+  case refine_5 =>
+    intro pol
+    cases pol
+    · change (Subtype (.never : MonoTy) (.tycon f b) ↔ _)
+      constructor
+      · intro _
+        exact ⟨[],rfl,by simp⟩
+      · intro _
+        exact ⟨trivial,bv,fun c d h => ⟨trivial,h.2.1,fun n q _ => never_probe c n q⟩⟩
+    · trivial
+  case refine_7 =>
+    intro pol dom out ia io
+    cases pol
+    · change (Subtype (.arrow dom out : MonoTy) (.tycon f b) ↔ _)
+      simp [noHead (.arrow dom out) (fun h => h),collectApplied]
+    · trivial
+  case refine_8 =>
+    intro l r left right
+    change Subtype (.union l r) (.tycon f b) ↔ _
+    change Subtype l (.tycon f b) ↔ _ at left
+    change Subtype r (.tycon f b) ↔ _ at right
+    rw [DeferredCase.subtype_union_iff]
+    constructor
+    · rintro ⟨fitL,fitR⟩
+      obtain ⟨ls,lf,lv⟩ := left.mp fitL
+      obtain ⟨rs,rf,rv⟩ := right.mp fitR
+      refine ⟨ls++rs,(join_collect f b.modes l r _).mpr ⟨ls,rs,lf,rf,rfl⟩,?_⟩
+      intro x seen
+      exact (List.mem_append.mp seen).elim (lv x) (rv x)
+    · rintro ⟨whole,emit,good⟩
+      obtain ⟨ls,rs,lf,rf,rfl⟩ := (join_collect f b.modes l r _).mp emit
+      exact ⟨left.mpr ⟨ls,lf,fun x h => good x (List.mem_append_left _ h)⟩,
+        right.mpr ⟨rs,rf,fun x h => good x (List.mem_append_right _ h)⟩⟩
+  case refine_9 => intros; trivial
+  case refine_10 =>
+    intro pol fs ih
+    cases pol
+    · change (Subtype (.record fs : MonoTy) (.tycon f b) ↔ _)
+      simp [noHead (.record fs) (fun h => h),collectApplied]
+    · trivial
+  case refine_11 =>
+    intro pol g as ih
+    cases pol
+    · change Subtype (.tycon g as) (.tycon f b) ↔ _
+      rw [subtype_applied_slots_iff g f as b arity]
+      constructor
+      · rintro ⟨av,_,family,slots⟩
+        have ok : g = f ∧ as.modes = b.modes := ⟨family,slots.modes⟩
+        refine ⟨[as],?_,?_⟩
+        · simp [collectApplied,ok]
+        · intro a hit
+          cases List.mem_singleton.mp hit
+          exact ⟨av,slots⟩
+      · rintro ⟨out,emits,good⟩
+        by_cases ok : g = f ∧ as.modes = b.modes
+        · have eq : [as] = out := Option.some.inj (by simpa [collectApplied,ok] using emits)
+          subst out
+          have h := good as (.head _)
+          exact ⟨h.1,bv,ok.1,h.2⟩
+        · simp [collectApplied,ok] at emits
+    · trivial
+  all_goals intros; trivial
+
+/-- A closed comparison to a genuine applied constructor can be reduced
+without examining arbitrary source-expression shapes or arbitrary whole
+demand types. Every producer union arm survives as its own obligation. -/
+theorem subtype_to_applied_collect_iff (f : Nat) (b : TyArgs Empty .producer)
+    (bv : b.Valid) (arity : b.modes ≠ []) (x : MonoTy) :
+    Subtype x (.tycon f b) ↔ ∃ parts,
+      collectApplied f b.modes x = some parts ∧ ∀ a ∈ parts, a.Valid ∧ SpineOrder a b :=
+  applied_source_at f b bv arity x
+
+#print axioms subtype_to_applied_collect_iff
+end AppliedResiduation
+
+
+
+namespace AppliedResiduation
+
+private theorem observe_trivial {p : Polarity} (c : CastTable) (n : Nat) (t : Ty Empty p) :
+    Probe.holdsAt c n t .trivial := by
+  cases n <;> cases t <;> trivial
+
+private theorem arrow_accepts_parts (c : CastTable) (a : Demand) (b u : MonoTy) (d : Demand) :
+    Accepts c (.arrow a b) (.arrow u d) ↔
+      a.Valid ∧ u.Valid ∧ ContraReads c a u ∧ Accepts c b d := by
+  constructor
+  · intro h
+    refine ⟨h.1.1,h.2.1.1,?_,h.1.2,h.2.1.2,?_⟩
+    · intro n x v
+      exact (h.2.2 (n+1) (.call x .trivial) ⟨v,observe_trivial CastTable.empty (n+1) d⟩).1
+    · intro n q wanted
+      cases n with
+      | zero => exact (h.2.2 0 (.call .never q) ⟨trivial,wanted⟩).2
+      | succ n =>
+        exact (h.2.2 (n+1) (.call .never q) ⟨fun probe _ => never_probe _ _ probe,wanted⟩).2
+  · rintro ⟨av,uv,reads,out⟩
+    refine ⟨⟨av,out.1⟩,⟨uv,out.2.1⟩,?_⟩
+    intro n test need
+    cases test <;> try (cases n <;> exact need)
+    case call value q =>
+      cases n with
+      | zero => exact ⟨trivial,out.2.2 0 q need.2⟩
+      | succ k => exact ⟨reads k value need.1,out.2.2 (k+1) q need.2⟩
+
+private def ArrowContext (a c : Demand) (b d : MonoTy) (table : CastTable)
+    {p : Polarity} (test : Ty Empty p) : Prop :=
+  match p,test with
+  | .producer,_ => True
+  | .demand,test => Accepts table (.arrow c d) test → Accepts table (.arrow a b) test
+
+private theorem arrow_context {a c : Demand} {b d : MonoTy} (av : a.Valid)
+    (one : ContraOrder a c) (out : Subtype b d) (table : CastTable)
+    {p : Polarity} (test : Ty Empty p) : ArrowContext a c b d table test := by
+  have reject {q : Probe} (no : ¬ Probe.holdsAt table 0 (.arrow c d : MonoTy) q)
+      {req : Demand} (seen : Probe.holdsAt CastTable.empty 0 req q)
+      (asked : Accepts table (.arrow c d) req) : False :=
+    no (asked.2.2 0 q seen)
+  refine Ty.rec (motive_1 := fun _ t => ArrowContext a c b d table t)
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ test
+  case refine_1 => intro pol k; cases k
+  case refine_2 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .int) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_3 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .bool) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_4 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .unit) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_5 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .int) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_6 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun _ => ⟨⟨av,out.1⟩,trivial,empty_any_mono table (.arrow a b)⟩
+  case refine_7 =>
+    intro pol u v ihU ihV
+    cases pol
+    · trivial
+    · intro h
+      obtain ⟨cv,uv,read,lower⟩ := (arrow_accepts_parts table c d u v).mp h
+      exact (arrow_accepts_parts table a b u v).mpr
+        ⟨av,uv,one table u uv read,out.2.2 table v lower⟩
+  case refine_8 => intros; trivial
+  case refine_9 =>
+    intro l r il ir h
+    have left : Accepts table (.arrow c d) l :=
+      ⟨h.1,h.2.1.1,fun n q need => h.2.2 n q (Centers.inter_observes.mpr (.inl need))⟩
+    have right : Accepts table (.arrow c d) r :=
+      ⟨h.1,h.2.1.2,fun n q need => h.2.2 n q (Centers.inter_observes.mpr (.inr need))⟩
+    have gotl := il left
+    have gotr := ir right
+    exact ⟨gotl.1,h.2.1,fun n q need =>
+      (Centers.inter_observes.mp need).elim (gotl.2.2 n q) (gotr.2.2 n q)⟩
+  case refine_10 =>
+    intro pol fields ih
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .records) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_11 =>
+    intro pol g args ih
+    cases pol
+    · trivial
+    · intro h
+      by_cases ar : args.modes = []
+      · have eq : args = .nil := by cases args <;> simp_all [TyArgs.modes]
+        subst args
+        exact (reject (q := .nominal g) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+      · have head := (Applied.appliedHead CastTable.empty 0 g g args args.modes).mpr ⟨ar,rfl,rfl⟩
+        exact (reject (q := .applied g args.modes) (fun u => u) head h).elim
+  all_goals intros; trivial
+
+/-- Exact arrow-domain and arrow-output decomposition, with the domain
+read order dictated by the same probe semantics as a contravariant slot. -/
+theorem subtype_arrow_slots_iff (a c : Demand) (b d : MonoTy) :
+    Subtype (.arrow a b) (.arrow c d) ↔
+      a.Valid ∧ c.Valid ∧ ContraOrder a c ∧ Subtype b d := by
+  constructor
+  · intro h
+    refine ⟨h.1.1,h.2.1.1,?_,h.1.2,h.2.1.2,?_⟩
+    · intro table u uv read
+      have sound : Accepts table (.arrow c d) (.arrow u (.any : Demand)) :=
+        (arrow_accepts_parts table c d u .any).mpr
+          ⟨h.2.1.1,uv,read,h.2.1.2,trivial,empty_any_mono table d⟩
+      exact ((arrow_accepts_parts table a b u .any).mp (h.2.2 table _ sound)).2.2.1
+    · intro table v got
+      have sound : Accepts table (.arrow c d) (.arrow .never v) :=
+        (arrow_accepts_parts table c d .never v).mpr
+          ⟨h.2.1.1,trivial,quiet_contra table c,got⟩
+      exact ((arrow_accepts_parts table a b .never v).mp (h.2.2 table _ sound)).2.2.2
+  · rintro ⟨av,cv,read,out⟩
+    exact ⟨⟨av,out.1⟩,⟨cv,out.2.1⟩,fun table test h =>
+      arrow_context av read out table test h⟩
+
+#print axioms subtype_arrow_slots_iff
+end AppliedResiduation
+
+
+
+namespace AppliedResiduation
+
+/-- Separate the three semantic questions a mixed slot can pose. A future
+open solver must justify its answers to these orders independently. -/
+structure SlotDeciders where
+  positive : MonoTy → MonoTy → Bool
+  contravariant : Demand → Demand → Bool
+  lower : MonoTy → MonoTy → Bool
+  upper : Demand → Demand → Bool
+
+def SlotDeciders.Exact (d : SlotDeciders) : Prop :=
+  (∀ a b, d.positive a b = true ↔ Subtype a b) ∧
+  (∀ a b, d.contravariant a b = true ↔ ContraOrder a b) ∧
+  (∀ a b, d.lower a b = true ↔ LowerOrder a b) ∧
+  (∀ a b, d.upper a b = true ↔ UpperOrder a b)
+
+/-- Finite structural part of a closed applied row. The callbacks are not
+implemented here. The false branches express actual mode mismatches. -/
+def checkSpine (d : SlotDeciders) :
+    TyArgs Empty .producer → TyArgs Empty .producer → Bool
+  | .nil,.nil => true
+  | .cov a as,.cov b bs => d.positive a b && checkSpine d as bs
+  | .contra a as,.contra b bs => d.contravariant a b && checkSpine d as bs
+  | .inv l h as,.inv m k bs => d.lower l m && (d.upper h k && checkSpine d as bs)
+  | .unused as,.unused bs => checkSpine d as bs
+  | _,_ => false
+
+private def CheckSoundAt (d : SlotDeciders) {p : Polarity} (a : TyArgs Empty p) : Prop :=
+  match p,a with
+  | .producer,a => ∀ b, checkSpine d a b = true → SpineOrder a b
+  | .demand,_ => True
+
+private theorem checkSpine_sound_at (d : SlotDeciders) (rules : d.Exact)
+    {p : Polarity} (a : TyArgs Empty p) : CheckSoundAt d a := by
+  refine TyArgs.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ a => CheckSoundAt d a)
+    (motive_3 := fun _ _ => True) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a
+  case refine_12 =>
+    intro pol
+    cases pol
+    · intro b yes
+      cases b <;> simp [checkSpine] at yes
+      exact .nil
+    · trivial
+  case refine_13 =>
+    intro pol a as hp ih
+    cases pol
+    · intro b yes
+      cases b with
+      | cov b bs =>
+        have eq : d.positive a b = true ∧ checkSpine d as bs = true := by
+          simpa only [checkSpine,Bool.and_eq_true] using yes
+        exact .cov ((rules.1 a b).mp eq.1) (ih bs eq.2)
+      | nil | contra | inv | unused => simp [checkSpine] at yes
+    · trivial
+  case refine_14 =>
+    intro pol a as hp ih
+    cases pol
+    · intro b yes
+      cases b with
+      | contra b bs =>
+        have eq : d.contravariant a b = true ∧ checkSpine d as bs = true := by
+          simpa only [checkSpine,Bool.and_eq_true] using yes
+        exact .contra ((rules.2.1 a b).mp eq.1) (ih bs eq.2)
+      | nil | cov | inv | unused => simp [checkSpine] at yes
+    · trivial
+  case refine_15 =>
+    intro pol l h as hp hq ih
+    cases pol
+    · intro b yes
+      cases b with
+      | inv r k bs =>
+        have eq : d.lower l r = true ∧ d.upper h k = true ∧ checkSpine d as bs = true := by
+          simpa only [checkSpine,Bool.and_eq_true] using yes
+        exact .inv ((rules.2.2.1 l r).mp eq.1) ((rules.2.2.2 h k).mp eq.2.1) (ih bs eq.2.2)
+      | nil | cov | contra | unused => simp [checkSpine] at yes
+    · trivial
+  case refine_16 =>
+    intro pol as ih
+    cases pol
+    · intro b yes
+      cases b with
+      | unused bs =>
+        exact .unused (ih bs (by simpa only [checkSpine] using yes))
+      | nil | cov | contra | inv => simp [checkSpine] at yes
+    · trivial
+  all_goals intros; trivial
+
+private theorem checkSpine_sound (d : SlotDeciders) (witness : d.Exact)
+    (a b : TyArgs Empty .producer) (yes : checkSpine d a b = true) :
+    SpineOrder a b := checkSpine_sound_at d witness a b yes
+
+private theorem checkSpine_complete (d : SlotDeciders) (witness : d.Exact)
+    {a b : TyArgs Empty .producer} (h : SpineOrder a b) : checkSpine d a b = true := by
+  induction h with
+  | nil => simp [checkSpine]
+  | cov h t ih => simpa only [checkSpine] using (Bool.and_eq_true_iff.mpr ⟨(witness.1 _ _).mpr h,ih⟩)
+  | @contra a b as bs h t ih =>
+    rw [checkSpine.eq_3 d a as b bs]
+    exact Bool.and_eq_true_iff.mpr ⟨(witness.2.1 _ _).mpr h,ih⟩
+  | inv l u t ih =>
+    simpa only [checkSpine] using (Bool.and_eq_true_iff.mpr ⟨(witness.2.2.1 _ _).mpr l,Bool.and_eq_true_iff.mpr ⟨(witness.2.2.2 _ _).mpr u,ih⟩⟩)
+  | unused t ih => simpa only [checkSpine] using ih
+
+theorem checkSpine_iff (d : SlotDeciders) (ok : d.Exact) (a b : TyArgs Empty .producer) :
+    checkSpine d a b = true ↔ SpineOrder a b :=
+  ⟨checkSpine_sound d ok a b,checkSpine_complete d ok⟩
+
+private theorem validArgs_exact {p : Polarity} (b : TyArgs Empty p) :
+    Ground.validArgs b = true ↔ b.Valid :=
+  Ground.valid_iff (.tycon 0 b)
+
+/-- The common finite collector for a closed row with an applied head. -/
+def checkAppliedBy (test : TyArgs Empty .producer → Bool) (f : Nat)
+    (b : TyArgs Empty .producer) (a : MonoTy) :=
+  Ground.validArgs b &&
+    match collectApplied f b.modes a with
+    | none => false
+    | some parts => parts.all (fun t => Ground.validArgs t && test t)
+
+theorem checkAppliedBy_iff (test : TyArgs Empty .producer → Bool)
+    (f : Nat) (b : TyArgs Empty .producer) (nonempty : b.modes ≠ []) (a : MonoTy)
+    (ok : ∀ t, test t = true ↔ SpineOrder t b) :
+    checkAppliedBy test f b a = true ↔ Subtype a (.tycon f b) := by
+  constructor
+  · intro yes
+    unfold checkAppliedBy at yes
+    obtain ⟨safe,all⟩ := Bool.and_eq_true_iff.mp yes
+    have bv := (validArgs_exact b).mp safe
+    cases c : collectApplied f b.modes a with
+    | none => simp [c] at all
+    | some ps =>
+      apply (subtype_to_applied_collect_iff f b bv nonempty a).mpr
+      refine ⟨ps,c,?_⟩
+      intro t h
+      rw [c] at all
+      obtain ⟨valid,tail⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp all t h)
+      exact ⟨(validArgs_exact t).mp valid,(ok t).mp tail⟩
+  · intro h
+    obtain ⟨ps,read,parts⟩ := (subtype_to_applied_collect_iff f b h.2.1 nonempty a).mp h
+    unfold checkAppliedBy
+    rw [read]
+    exact Bool.and_eq_true_iff.mpr ⟨(validArgs_exact b).mpr h.2.1,
+      List.all_eq_true.mpr (fun t mem => Bool.and_eq_true_iff.mpr
+        ⟨(validArgs_exact t).mpr (parts t mem).1,(ok t).mpr (parts t mem).2⟩)⟩
+
+/-- The closed row with a non-nullary nominal right-hand head, once the
+comparison callbacks are supplied. The row has no recognizer on the
+original source expression and no search cutoff. -/
+def checkClosedApplied (d : SlotDeciders) (f : Nat) (b : TyArgs Empty .producer) (a : MonoTy) : Bool :=
+  checkAppliedBy (fun t => checkSpine d t b) f b a
+
+theorem checkClosedApplied_iff (d : SlotDeciders) (ok : d.Exact) (f : Nat)
+    (b : TyArgs Empty .producer) (nonempty : b.modes ≠ []) (a : MonoTy) :
+    checkClosedApplied d f b a = true ↔ Subtype a (.tycon f b) :=
+  checkAppliedBy_iff _ f b nonempty a (fun t => checkSpine_iff d ok t b)
+
+/-- Erasing the independent table in an invariant endpoint by substituting
+ordinary producer subtyping is too strong. This is an exact representation
+boundary, not a subtype failure of the invariant application. -/
+theorem lower_order_is_not_subtype :
+    LowerOrder (.any : MonoTy) twoHeads ∧ ¬ Subtype (.any : MonoTy) twoHeads := by
+  refine ⟨?_,empty_table_does_not_decide_producer_subtyping.2⟩
+  intro d dv every
+  have x : Accepts CastTable.empty twoHeads d := ⟨⟨trivial,trivial⟩,dv,every CastTable.empty⟩
+  have y := (empty_table_does_not_decide_producer_subtyping.1 d).mp x
+  exact (Ground.closed_polar_all_iff _ _).mp y.2.2
+
+/-- An Int demand does accept the producer Int|Bool after the chosen cast,
+but this does not characterize the corresponding contravariant test over
+all possible argument probes at that same ambient table. -/
+theorem contrast_accepts_and_contra_reads :
+    Accepts onlyBoolToInt twoHeads (.int : Demand) ∧
+      ¬ ContraReads onlyBoolToInt .int twoHeads := by
+  constructor
+  · refine ⟨⟨trivial,trivial⟩,trivial,?_⟩
+    intro n q h
+    cases n <;> cases q <;> simp [Probe.holdsAt,Probe.step,CastTable.empty,onlyBoolToInt] at h ⊢
+  · intro transfer
+    have passes : Applied.InputAt CastTable.empty 0 (.any : MonoTy) twoHeads := by
+      intro q h
+      cases q <;> simp [Probe.holdsAt,Probe.step,CastTable.empty] at h ⊢
+    exact transfer 0 .any passes .int (by simp [Probe.holdsAt,Probe.step])
+
+#print axioms checkSpine_iff
+#print axioms checkClosedApplied_iff
+#print axioms lower_order_is_not_subtype
+#print axioms contrast_accepts_and_contra_reads
+end AppliedResiduation
+
+
+
+namespace AppliedResiduation
+
+theorem lower_mirror_iff (a b : MonoTy) (test : Demand) (mirror : Mirrored b test) :
+    LowerOrder a b ↔ Ground.guarantees a test = true := by
+  rw [Ground.guarantees_all_iff]
+  constructor
+  · intro h
+    exact h test mirror.2.1 (fun c n q given => (mirror.2.2 c n q).mpr given)
+  · intro h d valid source c n q given
+    exact h c n q ((mirror.2.2 c n q).mp (source c n q given))
+
+theorem upper_mirror_iff (a b : Demand) (test : MonoTy) (mirror : Mirrored test b) :
+    UpperOrder a b ↔ Ground.guarantees test a = true := by
+  rw [Ground.guarantees_all_iff]
+  constructor
+  · intro h
+    exact h test mirror.1 (fun c n q given => (mirror.2.2 c n q).mpr given)
+  · intro h t valid source c n q given
+    exact source c n q ((mirror.2.2 c n q).mp (h c n q given))
+
+/-- A reflected domain makes the quantification over caller probes exact
+with one closed producer-to-demand comparison. An arbitrary domain is
+not silently replaced with a mirror. -/
+theorem contra_mirror_iff (a b : Demand) (test : MonoTy) (mirror : Mirrored test b) :
+    ContraOrder a b ↔ Ground.guarantees test a = true := by
+  rw [Ground.guarantees_empty_iff]
+  constructor
+  · intro h
+    have honors : ContraReads CastTable.empty b test :=
+      fun n v given q need => given q ((mirror.2.2 _ n q).mpr need)
+    have moved := h CastTable.empty test mirror.1 honors
+    intro n q need
+    exact moved n test (fun _ need => need) q need
+  · intro h c u valid honors n v fits q need
+    exact honors n v fits q ((mirror.2.2 _ n q).mp (h n q need))
+
+/-- Closed target components accompanied by actual mirror certificates.
+The invariant lower and upper components get separate certificates. This
+does not equate the endpoints with one another. -/
+inductive AnchoredSpine : TyArgs Empty .producer → Type where
+  | nil : AnchoredSpine .nil
+  | cov {t tail} (test : Demand) : Mirrored t test → AnchoredSpine tail → AnchoredSpine (.cov t tail)
+  | contra {t tail} (test : MonoTy) : Mirrored test t → AnchoredSpine tail → AnchoredSpine (.contra t tail)
+  | inv {l u tail} (asDemand : Demand) (asProducer : MonoTy) :
+      Mirrored l asDemand → Mirrored asProducer u → AnchoredSpine tail → AnchoredSpine (.inv l u tail)
+  | unused {tail} : AnchoredSpine tail → AnchoredSpine (.unused tail)
+
+def checkAnchoredSpine : {b : TyArgs Empty .producer} → AnchoredSpine b →
+    TyArgs Empty .producer → Bool
+  | _,.nil,.nil => true
+  | _,.cov test _ k,.cov a as => Ground.accepts a test && checkAnchoredSpine k as
+  | _,.contra test _ k,.contra a as => Ground.guarantees test a && checkAnchoredSpine k as
+  | _,.inv low high _ _ k,.inv l u as =>
+      Ground.guarantees l low && (Ground.guarantees high u && checkAnchoredSpine k as)
+  | _,.unused k,.unused as => checkAnchoredSpine k as
+  | _,_,_ => false
+
+theorem checkAnchoredSpine_iff {b : TyArgs Empty .producer} (cert : AnchoredSpine b)
+    (a : TyArgs Empty .producer) :
+    checkAnchoredSpine cert a = true ↔ SpineOrder a b := by
+  induction cert generalizing a with
+  | nil =>
+    cases a
+    · constructor
+      · intro _
+        exact .nil
+      · intro _
+        simp [checkAnchoredSpine]
+    all_goals
+      constructor
+      · intro bad
+        simp [checkAnchoredSpine] at bad
+      · intro h
+        cases h
+  | @cov target tail test h cert ih =>
+    cases a with
+    | cov a as =>
+      have eval : checkAnchoredSpine (.cov test h cert) (.cov a as) =
+          (Ground.accepts a test && checkAnchoredSpine cert as) :=
+        checkAnchoredSpine.eq_2 ..
+      rw [eval,Bool.and_eq_true,← Ground.mirrored_subtype_iff a target test h,ih]
+      exact ⟨fun ⟨hs,ht⟩ => .cov hs ht,fun z => by cases z; exact ⟨‹Subtype _ _›,‹SpineOrder _ _›⟩⟩
+    | nil | contra | inv | unused =>
+      constructor
+      · intro bad
+        simp [checkAnchoredSpine] at bad
+      · intro h
+        cases h
+  | @contra target tail test h cert ih =>
+    cases a with
+    | contra a as =>
+      have eval : checkAnchoredSpine (.contra test h cert) (.contra a as) =
+          (Ground.guarantees test a && checkAnchoredSpine cert as) :=
+        checkAnchoredSpine.eq_3 ..
+      rw [eval,Bool.and_eq_true,← contra_mirror_iff a target test h,ih]
+      exact ⟨fun ⟨hs,ht⟩ => .contra hs ht,fun z => by cases z; exact ⟨‹ContraOrder _ _›,‹SpineOrder _ _›⟩⟩
+    | nil | cov | inv | unused =>
+      constructor
+      · intro bad
+        simp [checkAnchoredSpine] at bad
+      · intro h
+        cases h
+  | @inv l u tail lo hi hl hu cert ih =>
+    cases a with
+    | inv a b as =>
+      have eval : checkAnchoredSpine (.inv lo hi hl hu cert) (.inv a b as) =
+          (Ground.guarantees a lo && (Ground.guarantees hi b && checkAnchoredSpine cert as)) :=
+        checkAnchoredSpine.eq_4 ..
+      rw [eval,Bool.and_eq_true,Bool.and_eq_true,← lower_mirror_iff a l lo hl,
+        ← upper_mirror_iff b u hi hu,ih]
+      exact ⟨fun ⟨ht₁,ht₂,ht⟩ => .inv ht₁ ht₂ ht,
+        fun z => by cases z; exact ⟨‹LowerOrder _ _›,‹UpperOrder _ _›,‹SpineOrder _ _›⟩⟩
+    | nil | cov | contra | unused =>
+      constructor
+      · intro bad
+        simp [checkAnchoredSpine] at bad
+      · intro h
+        cases h
+  | @unused tail cert ih =>
+    cases a with
+    | unused as =>
+      rw [checkAnchoredSpine.eq_5,ih]
+      exact ⟨fun h => .unused h,fun h => by cases h; assumption⟩
+    | nil | cov | contra | inv =>
+      constructor
+      · intro bad
+        simp [checkAnchoredSpine] at bad
+      · intro h
+        cases h
+
+/-- A concrete Boolean subtype decision for a closed genuinely applied
+target with supplied mirror certificates. It never rejects a target merely
+because a certificate was not provided. -/
+def checkAnchoredApplied (f : Nat) {b : TyArgs Empty .producer}
+    (cert : AnchoredSpine b) (a : MonoTy) : Bool :=
+  checkAppliedBy (checkAnchoredSpine cert) f b a
+
+theorem checkAnchoredApplied_iff (f : Nat) {b : TyArgs Empty .producer}
+    (cert : AnchoredSpine b) (h : b.modes ≠ []) (a : MonoTy) :
+    checkAnchoredApplied f cert a = true ↔ Subtype a (.tycon f b) :=
+  checkAppliedBy_iff _ f b h a (checkAnchoredSpine_iff cert)
+
+/-- Build certificates from a written annotation and the actual mirror
+certificates of its assigned parameters. The algorithm does not ask that
+an arbitrary coherent assignment be mirrored. -/
+def annotationAnchors {n : Nat} (x : Assignment n)
+    (params : ∀ i, Mirrored (x .producer i) (x .demand i))
+    (args : List (Variance × AnnotationTy (Fin n))) :
+    AnchoredSpine (argView x .producer args) := by
+  cases args with
+  | nil => exact .nil
+  | cons head tail =>
+    obtain ⟨v,t⟩ := head
+    have more := annotationAnchors x params tail
+    have both := annotation_mirrored x params t
+    cases v
+    · exact .cov _ both more
+    · exact .contra _ both more
+    · exact .inv _ _ both both more
+    · exact .unused more
+termination_by structural args
+
+private theorem annotated_modes {n : Nat} (x : Assignment n)
+    (args : List (Variance × AnnotationTy (Fin n))) :
+    (argView x .producer args).modes = args.map Prod.fst := by
+  induction args with
+  | nil => rfl
+  | cons front tail ih =>
+    obtain ⟨v,t⟩ := front
+    cases v <;> exact congrArg (List.cons _) ih
+
+/-- No opaque decision callback is needed for this closed, certified
+annotation fragment. Arbitrary open schemes still require a solver. -/
+def checkAnnotatedApplied {n : Nat} (f : Nat) (x : Assignment n)
+    (params : ∀ i, Mirrored (x .producer i) (x .demand i))
+    (args : List (Variance × AnnotationTy (Fin n))) (a : MonoTy) : Bool :=
+  checkAnchoredApplied f (annotationAnchors x params args) a
+
+theorem checkAnnotatedApplied_iff {n : Nat} (f : Nat) (x : Assignment n)
+    (params : ∀ i, Mirrored (x .producer i) (x .demand i))
+    (args : List (Variance × AnnotationTy (Fin n))) (written : args ≠ []) (a : MonoTy) :
+    checkAnnotatedApplied f x params args a = true ↔
+      Subtype a (((AnnotationTy.applied f args).toTy .producer).subst x) := by
+  have arity : (argView x .producer args).modes ≠ [] := by
+    rw [annotated_modes]
+    intro h
+    exact written (List.map_eq_nil_iff.mp h)
+  exact checkAnchoredApplied_iff f (annotationAnchors x params args) arity a
+
+#print axioms lower_mirror_iff
+#print axioms upper_mirror_iff
+#print axioms contra_mirror_iff
+#print axioms checkAnchoredApplied_iff
+#print axioms checkAnnotatedApplied_iff
+end AppliedResiduation
+
+
+
+namespace AppliedResiduation
+
+private def VisibleValid {p : Polarity} (fs : RecordTy Empty p) : Prop :=
+    ∀ key t, fs.Valid → Ground.fieldAt fs key = some t → t.Valid
+
+private theorem field_value_valid_at {p : Polarity} (fs : RecordTy Empty p) : VisibleValid fs := by
+  refine RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+    (motive_3 := fun _ f => VisibleValid f)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ fs
+  case refine_17 =>
+    intro p key t v found
+    cases found
+  case refine_18 =>
+    intro p j a tail ha ih key t v found
+    by_cases eq : j = key
+    · have h : a = t := Option.some.inj (by simpa [Ground.fieldAt,eq] using found)
+      exact h ▸ v.1
+    · have hit : Ground.fieldAt tail key = some t := by simpa [Ground.fieldAt,eq] using found
+      exact ih key t v.2 hit
+  all_goals intros; trivial
+
+private theorem field_value_valid {p : Polarity} (fs : RecordTy Empty p) (key : Nat)
+    (t : Ty Empty p) (v : fs.Valid) (found : Ground.fieldAt fs key = some t) :
+    t.Valid := field_value_valid_at fs key t v found
+
+private def FieldContext (c : CastTable) (as : RecordTy Empty .producer)
+    (req : RecordTy Empty .demand) : Prop :=
+  ∀ j demand, Ground.fieldAt req j = some demand →
+    ∃ value, Ground.fieldAt as j = some value ∧ Accepts c value demand
+
+private theorem record_accepts_parts (c : CastTable) (a : RecordTy Empty .producer)
+    (b : RecordTy Empty .demand) :
+    Accepts c (.record a) (.record b) ↔ a.Valid ∧ b.Valid ∧ FieldContext c a b := by
+  constructor
+  · intro h
+    refine ⟨h.1,h.2.1,?_⟩
+    intro j req found
+    have target := (Ground.readField b j CastTable.empty 0 .trivial).mpr
+      ⟨req,found,observe_trivial _ _ req⟩
+    obtain ⟨t,atT,_⟩ := (Ground.readField a j c 0 .trivial).mp (h.2.2 0 _ target)
+    refine ⟨t,atT,field_value_valid a j t h.1 atT,field_value_valid b j req h.2.1 found,?_⟩
+    intro n q need
+    have seen := (Ground.readField b j CastTable.empty n q).mpr ⟨req,found,need⟩
+    obtain ⟨alt,lookup,pass⟩ := (Ground.readField a j c n q).mp (h.2.2 n _ seen)
+    cases Option.some.inj (atT.symm.trans lookup)
+    exact pass
+  · rintro ⟨av,bv,field⟩
+    refine ⟨av,bv,?_⟩
+    intro n q need
+    cases q <;> try (cases n <;> exact need)
+    case field j probe =>
+      obtain ⟨req,found,ask⟩ := (Ground.readField b j CastTable.empty n probe).mp need
+      obtain ⟨t,look,fit⟩ := field j req found
+      exact (Ground.readField a j c n probe).mpr ⟨t,look,fit.2.2 n probe ask⟩
+
+/-- Only the first visible occurrence of each required field is a comparison
+obligation. All fields, including shadowed ones, still have to be valid. -/
+def FieldOrder (a b : RecordTy Empty .producer) : Prop :=
+  ∀ j target, Ground.fieldAt b j = some target →
+    ∃ value, Ground.fieldAt a j = some value ∧ Subtype value target
+
+private theorem asks_one_field (c : CastTable) (b : RecordTy Empty .producer)
+    (bv : b.Valid) (j : Nat) (t : MonoTy) (found : Ground.fieldAt b j = some t)
+    (d : Demand) (yes : Accepts c t d) :
+    Accepts c (.record b) (.record (.cons j d .nil)) := by
+  apply (record_accepts_parts c b (.cons j d .nil)).mpr
+  refine ⟨bv,⟨yes.2.1,trivial⟩,?_⟩
+  intro key req hit
+  by_cases same : j = key
+  · subst key
+    have h : d = req := Option.some.inj (by simpa [Ground.fieldAt] using hit)
+    subst req
+    exact ⟨t,found,yes⟩
+  · simp [Ground.fieldAt,same] at hit
+
+private theorem extract_one_field (c : CastTable) (a : RecordTy Empty .producer)
+    (j : Nat) (d : Demand) (h : Accepts c (.record a) (.record (.cons j d .nil))) :
+    ∃ value, Ground.fieldAt a j = some value ∧ Accepts c value d :=
+  ((record_accepts_parts c a (.cons j d .nil)).mp h).2.2 j d (by simp [Ground.fieldAt])
+
+private def RecordContext (a b : RecordTy Empty .producer) (c : CastTable)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p,t with
+  | .producer,_ => True
+  | .demand,t => Accepts c (.record b) t → Accepts c (.record a) t
+
+private theorem record_context {a b : RecordTy Empty .producer}
+    (av : a.Valid) (order : FieldOrder a b) (c : CastTable) {p : Polarity} (t : Ty Empty p) :
+    RecordContext a b c t := by
+  have reject {q : Probe} (no : ¬ Probe.holdsAt c 0 (.record b : MonoTy) q)
+      {req : Demand} (seen : Probe.holdsAt CastTable.empty 0 req q)
+      (asked : Accepts c (.record b) req) : False :=
+    no (asked.2.2 0 q seen)
+  refine Ty.rec (motive_1 := fun _ t => RecordContext a b c t)
+    (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  case refine_1 => intro pol k; cases k
+  case refine_2 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .int) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_3 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .bool) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_4 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .unit) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_5 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .int) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_6 =>
+    intro pol
+    cases pol
+    · trivial
+    · exact fun _ => ⟨av,trivial,empty_any_mono c (.record a)⟩
+  case refine_7 =>
+    intro pol u v ihU ihV
+    cases pol
+    · trivial
+    · exact fun h => (reject (q := .call .never .trivial) (fun u => u)
+        (by simp [Probe.holdsAt,Probe.step]) h).elim
+  case refine_8 => intros; trivial
+  case refine_9 =>
+    intro l r il ir h
+    have left : Accepts c (.record b) l :=
+      ⟨h.1,h.2.1.1,fun n q need => h.2.2 n q (Centers.inter_observes.mpr (.inl need))⟩
+    have right : Accepts c (.record b) r :=
+      ⟨h.1,h.2.1.2,fun n q need => h.2.2 n q (Centers.inter_observes.mpr (.inr need))⟩
+    have gotl := il left
+    have gotr := ir right
+    exact ⟨gotl.1,h.2.1,fun n q need =>
+      (Centers.inter_observes.mp need).elim (gotl.2.2 n q) (gotr.2.2 n q)⟩
+  case refine_10 =>
+    intro pol fields ih
+    cases pol
+    · trivial
+    · intro h
+      obtain ⟨_,valid,tests⟩ := (record_accepts_parts c b fields).mp h
+      apply (record_accepts_parts c a fields).mpr
+      refine ⟨av,valid,?_⟩
+      intro j req atReq
+      obtain ⟨value,atB,fit⟩ := tests j req atReq
+      obtain ⟨actual,atA,below⟩ := order j value atB
+      exact ⟨actual,atA,below.2.2 _ _ fit⟩
+  case refine_11 =>
+    intro pol g args ih
+    cases pol
+    · trivial
+    · intro h
+      by_cases ar : args.modes = []
+      · have eq : args = .nil := by cases args <;> simp_all [TyArgs.modes]
+        subst args
+        exact (reject (q := .nominal g) (fun u => u) (by simp [Probe.holdsAt,Probe.step]) h).elim
+      · have head := (Applied.appliedHead CastTable.empty 0 g g args args.modes).mpr ⟨ar,rfl,rfl⟩
+        exact (reject (q := .applied g args.modes) (fun u => u) head h).elim
+  all_goals intros; trivial
+
+/-- Exact closed record subtype decomposition by visible fields. Duplicate
+labels and invalid shadowed fields are treated by the original Spec. -/
+theorem subtype_record_fields_iff (a b : RecordTy Empty .producer) :
+    Subtype (.record a) (.record b) ↔ a.Valid ∧ b.Valid ∧ FieldOrder a b := by
+  constructor
+  · intro h
+    refine ⟨h.1,h.2.1,?_⟩
+    intro j target atB
+    have valid := field_value_valid b j target h.2.1 atB
+    have fits : Accepts CastTable.empty target .any :=
+      ⟨valid,trivial,empty_any_mono CastTable.empty target⟩
+    have silent := asks_one_field CastTable.empty b h.2.1 j target atB .any fits
+    obtain ⟨actual,atA,ok⟩ := extract_one_field CastTable.empty a j .any (h.2.2 _ _ silent)
+    refine ⟨actual,atA,ok.1,valid,?_⟩
+    intro c test honors
+    have sought := asks_one_field c b h.2.1 j target atB test honors
+    obtain ⟨out,read,proved⟩ := extract_one_field c a j test (h.2.2 c _ sought)
+    cases Option.some.inj (atA.symm.trans read)
+    exact proved
+  · rintro ⟨av,bv,order⟩
+    exact ⟨av,bv,fun c test h => record_context av order c test h⟩
+
+#print axioms subtype_record_fields_iff
+end AppliedResiduation
+
 end Compositional
 
 end Yulang.Goal.Impl
