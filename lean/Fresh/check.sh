@@ -27,13 +27,13 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalMemoVisitCost IntervalMemoCost IntervalPolicy \
   IntervalMemoReady IntervalMemoCover IntervalMemoLeast IntervalMemoWitness IntervalMemoTable \
   IntervalPairTogether IntervalPairSubset IntervalPairSuperset IntervalPairWitness \
-  IntervalPairTable IntervalPairFrame IntervalPairPath IntervalPairPathCost IntervalPairOutputSize \
   IntervalCenter IntervalCenterSolver IntervalView IntervalReport \
   IntervalScope IntervalLetTyping IntervalLetScheme IntervalLetBounds IntervalLetGenerate \
   IntervalLetSolver IntervalLetUses IntervalLetContext \
   IntervalSpecialize \
   IntervalStack IntervalRows IntervalIndexedStep IntervalIndexedBound IntervalIndexed \
   IntervalProjection IntervalProjectionCost IntervalProjectionScan IntervalProjectionTotal \
+  IntervalPairTable IntervalPairFrame IntervalPairPath IntervalPairPathCost IntervalPairOutputSize \
   IntervalMethod IntervalMethodChoice IntervalMethodModel \
   IntervalMethodGraph IntervalMethodExport IntervalMethodScc IntervalMethodSchedule \
   IntervalMethodLet IntervalMethodTerminal IntervalMethodUse \
