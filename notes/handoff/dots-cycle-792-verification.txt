@@ -1,0 +1,105 @@
+C792 verification: exact
+Pinned source commit f341721cd351171b42c8151a53d6f80510074aa3
+v2 tree 217792c578b3c2af04ebb5d6410abc397a806a07
+Impl Git blob 569723f4899f8601667e47eb440340a8c2989af7
+Frozen v1 tree 1ad868142968bd593c9ba0034287b13f42e5b264.
+Lean 4.35.0; targeted Lake build of Goal.Spec Goal.Impl Goal.Main Goal.Smoke.
+Lean strict trust=0 and warnings-as-errors, fresh leanchecker.
+Old frozen Main is the only inherited sorry; not a full CI or repository build.
+
+1e57070ff8f34367a3179d73423c8e0595f3e64e638864c6c40655d69359520c  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0fcf1c49bd379a50cd8ceac75816a88d17e55174a603528371e812539c4615f  Goal/Smoke.lean
+db8ab28ed74b546022c4ff1b6aa098bc1398d6be87bd066f04fdd3b5b41c8b50  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+--- remote : exit 0 ---
+8 Git blob IDs matched the pinned publication.
+
+--- build : exit 0 ---
+✔ [2/5] Built Goal.Spec (3.4s)
+✔ [4/5] Built Goal.Main (194ms)
+✔ [5/5] Built Goal.Smoke (2.0s)
+Build completed successfully (5 jobs).
+
+--- audit : exit 0 ---
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Compositional.checkedField_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitUnified' depends on axioms: [propext]
+'Yulang.Goal.Impl.Compositional.emitUnified_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.emitUnified_covers' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.primitiveDecisionUnknown_exact' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.let_typing_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.value_let_promote' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Compositional.value_let_iff' depends on axioms: [propext, Quot.sound]
+'checked_nested_projection' depends on axioms: [propext, Quot.sound]
+'captured_projected_signature' depends on axioms: [propext, Quot.sound]
+'invariant_construct_actual' depends on axioms: [propext, Quot.sound]
+'invariant_construct_old_unknown' depends on axioms: [propext, Quot.sound]
+'replay_preserves_nested_capture' depends on axioms: [propext, Quot.sound]
+
+--- runtime : exit 0 ---
+Unified fold: 16 resolved producer/check examples up to depth 64; 5 unresolved or not-yet-supported controls; old solver all explicit-row unknown.
+Emitted row counts: [(some 3), (some 4), (some 5), (some 7), (some 11), (some 19), (some 35), (some 67), (some 1), (some 1), (some 1), (some 1), (some 1), (some 1), (some 1), (some 1)]
+
+--- baseline789 : exit 0 ---
+
+
+--- baseline788 : exit 0 ---
+
+
+--- prior : exit 0 ---
+
+
+--- previous : exit 0 ---
+
+
+--- overlap : exit 0 ---
+'invariants_overlap_but_do_not_chain' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+--- fixed : exit 0 ---
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+Declared invariant spines: 160 successes, 320 wrong-arity or uncovered refusals.
+Single-name anchored open cases: 25 exact returned payloads from quantified scrutinees.
+Anchored cases with output indices [a,b,a]: 75 exact returned slots from quantified scrutinees.
+Cases mixing ground and anchored output slots: 20 exact payloads.
+Shared-scope multi-arm cases: 24 exact symbolic joins, 24 missing-tag refusals.
+Scoped call chains: 16 exact joins and 152 same-name argument comparisons.
+Scoped projections: 17 nested field calls and 17 absent-field refusals.
+Unpinned mixed spines: 15 exact fixed-or-symbolic returned payloads.
+All three pattern kinds: 15 exact symbolic returns with default coverage.
+Upper-only scoped pairs: 25 exact returns, 6 missed by the original checker.
+Independent lower/upper systems: 25 exact returns, 6 missed by the original checker.
+
+Fixed v2 suite: 3,021 enumerated cases; exact stdout match against C786.
+test	cases	result
+closed application modes and mismatches	1600	PASS
+bare shared-name calls	25	PASS
+invariant compatibility paths	375	PASS
+higher-order signed paths	50	PASS
+joint record-bounds calls	40	PASS
+bottom in function position	1	PASS
+closed invariant case exact accepts	160	PASS
+closed invariant wrong-arity and missing-tag refusals	320	PASS
+single anchored exact payloads	25	PASS
+repeated named anchored exact payloads	75	PASS
+fixed and anchored exact payloads	20	PASS
+unfixed shared-scope exact joins	24	PASS
+unfixed missing-tag refusals	24	PASS
+scoped call chains	16	PASS
+same-name argument rows	152	PASS
+scoped field calls	17	PASS
+scope-field absent label refusals	17	PASS
+mixed fixed and unpinned symbolic results	15	PASS
+named, wildcard, whole capture results	15	PASS
+upper-only candidate accepts	25	PASS
+independent two-name finite results	25	PASS
+upper-only baseline checker failures fixed	6	CONFIRMED
+independent systems baseline checker failures fixed	6	CONFIRMED
