@@ -10,6 +10,7 @@ mod closure;
 mod decision;
 pub mod exports;
 pub(crate) mod projection;
+mod rows;
 mod walk;
 
 #[derive(Debug, Default, Deserialize)]

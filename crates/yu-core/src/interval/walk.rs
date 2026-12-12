@@ -2,10 +2,8 @@
 //! projection swaps upper and lower bounds. At an invariant label all
 //! rigid upper bounds must denote the same type, even inside arrows.
 
-mod rows;
-
+use super::rows::{Projection, Span};
 use super::{Arena, Edge, Id, Node, closure::Closure};
-use rows::{Projection, single};
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn scan(
@@ -26,19 +24,12 @@ pub(super) fn scan(
     Some((assignment, round.pending.into_iter().collect()))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Span {
-    lo: Vec<Id>,
-    hi: Vec<Id>,
-}
-
 struct Round<'a> {
     nodes: &'a [Node],
     fixed: &'a [bool],
     edges: &'a Closure,
     values: &'a mut Arena,
     any: Id,
-    source_any: Option<Id>,
     // None is reserved for a state on the current descent path.
     spans: HashMap<Span, Option<Id>>,
     pending: HashSet<Edge>,
@@ -65,10 +56,9 @@ impl<'a> Round<'a> {
             edges,
             any: values.intern(Node::Any),
             values,
-            source_any: nodes.iter().position(|n| *n == Node::Any),
             spans: HashMap::new(),
             pending: HashSet::new(),
-            projection: Projection::default(),
+            projection: Projection::new(nodes),
             #[cfg(test)]
             visits: 0,
         }
@@ -141,31 +131,11 @@ impl<'a> Round<'a> {
     }
 
     fn root(&self, i: Id) -> Span {
-        Span {
-            lo: single(self.nodes, &self.edges.lower[i]),
-            hi: single(self.nodes, &self.edges.upper[i]),
-        }
+        Span::root(self.nodes, self.edges, i)
     }
 
     fn step(&mut self, span: &Span, domain: bool) -> Span {
-        let (lo, hi) = if domain {
-            (&span.hi, &span.lo)
-        } else {
-            (&span.lo, &span.hi)
-        };
-        let child = |&i: &Id| match self.nodes[i] {
-            Node::Arr(a, b) => Some(if domain { a } else { b }),
-            Node::Field(_, x) if !domain => Some(x),
-            _ => self.source_any,
-        };
-        Span {
-            lo: self
-                .projection
-                .gather(self.nodes, &self.edges.lower, lo.iter().filter_map(child)),
-            hi: self
-                .projection
-                .gather(self.nodes, &self.edges.upper, hi.iter().filter_map(child)),
-        }
+        span.step(&mut self.projection, self.nodes, self.edges, domain)
     }
 }
 

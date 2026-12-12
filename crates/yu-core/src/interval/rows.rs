@@ -1,8 +1,48 @@
 //! Gather one side of a span, in node ID order, from closure rows.
-use super::{Id, Node};
+use super::{Id, Node, closure::Closure};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Span {
+    pub(super) lo: Vec<Id>,
+    pub(super) hi: Vec<Id>,
+}
+
+impl Span {
+    pub(super) fn root(nodes: &[Node], edges: &Closure, i: Id) -> Span {
+        Span {
+            lo: single(nodes, &edges.lower[i]),
+            hi: single(nodes, &edges.upper[i]),
+        }
+    }
+
+    pub(super) fn step(
+        &self,
+        projection: &mut Projection,
+        nodes: &[Node],
+        edges: &Closure,
+        domain: bool,
+    ) -> Span {
+        let (lo, hi) = if domain {
+            (&self.hi, &self.lo)
+        } else {
+            (&self.lo, &self.hi)
+        };
+        let source_any = projection.source_any;
+        let child = |&i: &Id| match nodes[i] {
+            Node::Arr(a, b) => Some(if domain { a } else { b }),
+            Node::Field(_, x) if !domain => Some(x),
+            _ => source_any,
+        };
+        Span {
+            lo: projection.gather(nodes, &edges.lower, lo.iter().filter_map(child)),
+            hi: projection.gather(nodes, &edges.upper, hi.iter().filter_map(child)),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Projection {
+    source_any: Option<Id>,
     marked: Vec<bool>,
     keys: Vec<Id>,
     #[cfg(test)]
@@ -10,9 +50,16 @@ pub(super) struct Projection {
 }
 
 impl Projection {
+    pub(super) fn new(nodes: &[Node]) -> Self {
+        Self {
+            source_any: nodes.iter().position(|n| *n == Node::Any),
+            ..Self::default()
+        }
+    }
+
     // Indexed.Projection.entries_bound and rigid_bound. Reuse one mark
     // array for child rows, then endpoints. Clear just the touched IDs.
-    pub(super) fn gather(
+    fn gather(
         &mut self,
         nodes: &[Node],
         index: &[Vec<Id>],
@@ -65,7 +112,7 @@ fn rigid(n: Node) -> bool {
 
 // A closure row has a unique reflexive entry followed by distinct
 // non-reflexive edges. Only a union of rows can have duplicates.
-pub(super) fn single(nodes: &[Node], row: &[Id]) -> Vec<Id> {
+fn single(nodes: &[Node], row: &[Id]) -> Vec<Id> {
     let mut out: Vec<_> = row.iter().copied().filter(|&i| rigid(nodes[i])).collect();
     out.sort_unstable();
     out
