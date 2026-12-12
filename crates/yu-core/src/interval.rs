@@ -8,6 +8,7 @@ use std::collections::HashMap;
 mod check;
 mod closure;
 mod decision;
+mod deferred;
 pub mod exports;
 pub(crate) mod projection;
 mod rows;
@@ -40,6 +41,13 @@ impl Problem {
     pub fn is_satisfiable(&self) -> bool {
         let (source, constraints) = self.lower();
         source.is_satisfiable(&constraints, &self.invariant)
+    }
+
+    /// Decide all constraints now and expose only requested parts of
+    /// the same assignment as solve, through TypeRef::view.
+    pub fn prepare(&self) -> Option<Solution> {
+        let (source, constraints) = self.lower();
+        source.prepare(&constraints, &self.invariant)
     }
 
     /// Return one witness for the entire system, including holes shared
@@ -89,14 +97,10 @@ impl Source<'_> {
                 }
             })
             .collect();
-        let mut labels = vec![String::new(); source.labels.len()];
-        for (key, i) in source.labels {
-            labels[i] = key.to_owned();
-        }
         Some(Solution {
             holes,
-            values: values.nodes,
-            labels,
+            values: Values::Ready(values.nodes),
+            labels: owned_labels(source.labels),
             default,
         })
     }
@@ -122,20 +126,34 @@ impl Source<'_> {
     }
 }
 
+fn owned_labels(names: HashMap<&str, Id>) -> Vec<String> {
+    let mut labels = vec![String::new(); names.len()];
+    for (key, i) in names {
+        labels[i] = key.to_owned();
+    }
+    labels
+}
+
 /// A finite shared type graph. Unconstrained variables default to Any.
 #[derive(Debug)]
 pub struct Solution {
     holes: HashMap<u64, Id>,
-    values: Vec<Node>,
+    values: Values,
     labels: Vec<String>,
     default: Id,
+}
+
+#[derive(Debug)]
+enum Values {
+    Ready(Vec<Node>),
+    Deferred(Box<deferred::Plan>),
 }
 
 impl Solution {
     pub(crate) fn unconstrained() -> Self {
         Self {
             holes: HashMap::new(),
-            values: vec![Node::Any],
+            values: Values::Ready(vec![Node::Any]),
             labels: vec![],
             default: 0,
         }
@@ -169,7 +187,11 @@ impl<'a> TypeRef<'a> {
     /// Inspect one node without expanding shared subtrees.
     pub fn view(self) -> View<'a> {
         let child = |id| TypeRef(self.0, id);
-        match self.0.values[self.1] {
+        let node = match &self.0.values {
+            Values::Ready(nodes) => nodes[self.1],
+            Values::Deferred(plan) => plan.view(self.1),
+        };
+        match node {
             Node::Any => View::Any,
             Node::Atom(b) => View::Atom(b),
             Node::Field(k, a) => View::Field(&self.0.labels[k], child(a)),

@@ -45,6 +45,12 @@ impl<S: Scheme> Table<S> {
         })
     }
 
+    /// Retain the joint witness as a table and defer its projections.
+    pub fn prepare(&self, requests: impl IntoIterator<Item = Demand>) -> Option<Solution> {
+        let (source, constraints) = self.lower(requests)?;
+        source.prepare(&constraints, &self.invariant)
+    }
+
     /// Solve a conjunction for one common ambient witness. Unused
     /// declarations are checked by the required formula.
     pub fn solve(&self, requests: impl IntoIterator<Item = Demand>) -> Option<Solution> {

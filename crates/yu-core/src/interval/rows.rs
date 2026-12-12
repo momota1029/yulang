@@ -1,5 +1,5 @@
 //! Gather one side of a span, in node ID order, from closure rows.
-use super::{Id, Node, closure::Closure};
+use super::{Id, Node};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Span {
@@ -7,35 +7,35 @@ pub(super) struct Span {
     pub(super) hi: Vec<Id>,
 }
 
-impl Span {
-    pub(super) fn root(nodes: &[Node], edges: &Closure, i: Id) -> Span {
+pub(super) struct Rows<'a> {
+    pub(super) nodes: &'a [Node],
+    pub(super) lower: &'a [Vec<Id>],
+    pub(super) upper: &'a [Vec<Id>],
+}
+
+impl Rows<'_> {
+    pub(super) fn root(&self, i: Id) -> Span {
         Span {
-            lo: single(nodes, &edges.lower[i]),
-            hi: single(nodes, &edges.upper[i]),
+            lo: single(self.nodes, &self.lower[i]),
+            hi: single(self.nodes, &self.upper[i]),
         }
     }
 
-    pub(super) fn step(
-        &self,
-        projection: &mut Projection,
-        nodes: &[Node],
-        edges: &Closure,
-        domain: bool,
-    ) -> Span {
+    pub(super) fn step(&self, projection: &mut Projection, span: &Span, domain: bool) -> Span {
         let (lo, hi) = if domain {
-            (&self.hi, &self.lo)
+            (&span.hi, &span.lo)
         } else {
-            (&self.lo, &self.hi)
+            (&span.lo, &span.hi)
         };
         let source_any = projection.source_any;
-        let child = |&i: &Id| match nodes[i] {
+        let child = |&i: &Id| match self.nodes[i] {
             Node::Arr(a, b) => Some(if domain { a } else { b }),
             Node::Field(_, x) if !domain => Some(x),
             _ => source_any,
         };
         Span {
-            lo: projection.gather(nodes, &edges.lower, lo.iter().filter_map(child)),
-            hi: projection.gather(nodes, &edges.upper, hi.iter().filter_map(child)),
+            lo: projection.gather(self.nodes, self.lower, lo.iter().filter_map(child)),
+            hi: projection.gather(self.nodes, self.upper, hi.iter().filter_map(child)),
         }
     }
 }

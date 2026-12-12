@@ -15,8 +15,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (problem, expected): (Problem, Option<Witness>) = serde_json::from_str(&line?)?;
         assert_eq!(problem.is_satisfiable(), expected.is_some(), "{problem:?}");
         let actual = problem.solve();
+        let deferred = problem.prepare();
         assert_eq!(actual.is_some(), expected.is_some(), "{problem:?}");
+        assert_eq!(deferred.is_some(), expected.is_some(), "{problem:?}");
         if let (Some(solution), Some(values)) = (actual, expected) {
+            let deferred = deferred.unwrap();
             accepted += 1;
             let mut holes = BTreeSet::new();
             for (a, b) in &problem.inequalities {
@@ -29,6 +32,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "unexpected or repeated hole {i} in {problem:?}"
                 );
                 let value = solution.get(i);
+                assert!(
+                    agrees(deferred.get(i), &ty),
+                    "deferred hole {i} of {problem:?} disagrees with {ty:?}"
+                );
                 assert!(
                     agrees(value, &ty),
                     "hole {i} of {problem:?}: expected {ty:?}, got {value:?}"

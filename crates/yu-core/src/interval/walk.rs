@@ -2,7 +2,7 @@
 //! projection swaps upper and lower bounds. At an invariant label all
 //! rigid upper bounds must denote the same type, even inside arrows.
 
-use super::rows::{Projection, Span};
+use super::rows::{Projection, Rows, Span};
 use super::{Arena, Edge, Id, Node, closure::Closure};
 use std::collections::{HashMap, HashSet};
 
@@ -25,9 +25,8 @@ pub(super) fn scan(
 }
 
 struct Round<'a> {
-    nodes: &'a [Node],
+    rows: Rows<'a>,
     fixed: &'a [bool],
-    edges: &'a Closure,
     values: &'a mut Arena,
     any: Id,
     // None is reserved for a state on the current descent path.
@@ -51,9 +50,12 @@ impl<'a> Round<'a> {
         values: &'a mut Arena,
     ) -> Self {
         Self {
-            nodes,
+            rows: Rows {
+                nodes,
+                lower: &edges.lower,
+                upper: &edges.upper,
+            },
             fixed,
-            edges,
             any: values.intern(Node::Any),
             values,
             spans: HashMap::new(),
@@ -85,7 +87,7 @@ impl<'a> Round<'a> {
                         output.push(self.any);
                         continue;
                     };
-                    match self.nodes[first] {
+                    match self.rows.nodes[first] {
                         Node::Atom(b) => output.push(self.values.intern(Node::Atom(b))),
                         Node::Field(label, arg) => {
                             let child = if self.fixed[label] {
@@ -113,7 +115,7 @@ impl<'a> Round<'a> {
                     }
                 }
                 Task::Finish(span) => {
-                    let value = match self.nodes[span.hi[0]] {
+                    let value = match self.rows.nodes[span.hi[0]] {
                         Node::Field(k, _) => Node::Field(k, output.pop().unwrap()),
                         Node::Arr(..) => {
                             let b = output.pop().unwrap();
@@ -131,11 +133,11 @@ impl<'a> Round<'a> {
     }
 
     fn root(&self, i: Id) -> Span {
-        Span::root(self.nodes, self.edges, i)
+        self.rows.root(i)
     }
 
     fn step(&mut self, span: &Span, domain: bool) -> Span {
-        span.step(&mut self.projection, self.nodes, self.edges, domain)
+        self.rows.step(&mut self.projection, span, domain)
     }
 }
 

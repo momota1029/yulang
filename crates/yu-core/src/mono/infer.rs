@@ -42,9 +42,10 @@ pub fn available(exports: &Table<impl Scheme>, route: &[Entry]) -> bool {
     exports.is_satisfiable(demands(route))
 }
 
-/// Construct the shared assignment for a complete candidate.
+/// Keep the shared assignment for a complete candidate. Compiling its
+/// code does not require traversing any of the captured types.
 pub fn solve(exports: &Table<impl Scheme>, route: &[Entry]) -> Option<Solution> {
-    exports.solve(demands(route))
+    exports.prepare(demands(route))
 }
 
 fn demands(route: &[Entry]) -> impl Iterator<Item = Demand> {
