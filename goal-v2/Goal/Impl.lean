@@ -13787,4 +13787,823 @@ theorem emitScopedCore_covers {e : Expr} (shape : ScopedCoreSyntax 0 e) :
 end Compositional
 
 
+namespace Compositional
+
+private theorem singletonRecordChecks (key : Nat) {s : MonoTy} {d : Demand}
+    (ok : Accepts CastTable.empty s d) :
+    Accepts CastTable.empty (.record (.cons key s .nil)) (.record (.cons key d .nil)) := by
+  refine ⟨⟨ok.1,trivial⟩,⟨ok.2.1,trivial⟩,?_⟩
+  intro n q read
+  cases q <;> try (cases n <;> exact read)
+  case field label t =>
+    rw [fieldAtCons] at read ⊢
+    by_cases h : key = label
+    · simp only [ite_eq_left h] at read ⊢
+      exact ok.2.2 n t read
+    · simp only [ite_eq_right h] at read ⊢
+      cases n <;> contradiction
+
+/-- A checked projection may always be pushed into the same field demand on
+its source. The theorem keeps direct demand derivations and producer
+subsumptions; it never forces a positive producer for a checked base. -/
+theorem checkedField_iff {E : List EnumDecl} {Γ : List Binding}
+    (source : Expr) (key : Nat) (d : Demand) :
+    LocalTyping E Γ (.field source key) d ↔
+      LocalTyping E Γ source (.record (.cons key d .nil)) := by
+  constructor
+  · intro typed
+    cases typed with
+    | field req => exact req
+    | check value fit =>
+      obtain ⟨leaf,sourceValue,lower⟩ := LambdaReads.projection_base value source key rfl
+      have fits : Accepts CastTable.empty leaf d :=
+        lower.elim (fun eq => eq.symm ▸ fit) (fun below => below.2.2 _ _ fit)
+      exact .check sourceValue (singletonRecordChecks key fits)
+  · exact .field
+
+#print axioms checkedField_iff
+
+end Compositional
+
+
+namespace Compositional
+
+private inductive CheckSink (n : Nat) where
+  | direct (index : Nat)
+  | produced (value : Ty (Fin n) .producer)
+
+/-- The expression's requested type is not a second synthesized type.
+There is one external demand and a constructive place to use it. -/
+private structure CheckPlan where
+  size : Nat
+  rows : List (Bound (Fin size))
+  needs : Needs size
+  path : List Nat
+  sink : CheckSink size
+
+private def CheckPlan.deliver (k : CheckPlan) (x : Assignment k.size)
+    (inputs : List Demand) (c : CastTable) (d : Demand) : Prop :=
+  let wish := LambdaReads.pathNeed k.path d
+  match k.sink with
+  | .direct i => ∃ a, inputs[i]? = some a ∧ wish.Valid ∧ Guarantees c a wish
+  | .produced s => Accepts CastTable.empty (s.subst x) wish
+
+private def PlanExact (depth : Nat) (E : List EnumDecl) (Γ : List Binding)
+    (e : Expr) (k : CheckPlan) : Prop :=
+  (∀ inputs (x : Assignment k.size) (d : Demand), inputs.length = depth →
+    ValidInputs inputs → Coherent x → d.Valid → Rows x k.rows →
+    (∀ c, checkNeeds c inputs x k.needs ∧ k.deliver x inputs c d) →
+    LocalTyping E (locals inputs Γ) e d) ∧
+  (∀ inputs (d : Demand), inputs.length = depth → ValidInputs inputs →
+    d.Valid → LocalTyping E (locals inputs Γ) e d →
+    ∃ x : Assignment k.size, Coherent x ∧ Rows x k.rows ∧
+      checkNeeds CastTable.empty inputs x k.needs ∧
+      k.deliver x inputs CastTable.empty d)
+
+private abbrev directPlan (index : Nat) : CheckPlan := ⟨0,[],[],[],.direct index⟩
+
+private def producerPlan (r : ScopedResult) : CheckPlan :=
+   ⟨r.packet.parameters,r.packet.bounds,r.demands,[],.produced r.packet.body⟩
+
+private def planField (k : CheckPlan) (key : Nat) : CheckPlan :=
+  {k with path := key :: k.path}
+
+private theorem directPlan_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    (index : Nat) (scope : index < depth) :
+    PlanExact depth E Γ (.var index) (directPlan index) := by
+  constructor
+  · intro inputs x d count iv c v rows obligations
+    have get (c : CastTable) := (obligations c).2
+    obtain ⟨input,got,_,_⟩ := get CastTable.empty
+    apply LocalTyping.var (local_lookup got)
+    apply BindingTyping.parameter v
+    intro c
+    obtain ⟨i,eq,_,fit⟩ := get c
+    have same : i = input := Option.some.inj (eq.symm.trans got)
+    exact same ▸ fit
+  · intro inputs d count iv dv typed
+    have hit : index < inputs.length := count.symm ▸ scope
+    let a := inputs[index]'hit
+    have lookup : inputs[index]? = some a := List.getElem?_eq_getElem hit
+    have valid := iv a (List.getElem_mem hit)
+    let x : Assignment 0 := fun _ i => Fin.elim0 i
+    refine ⟨x,fun i => Fin.elim0 i,fun _ h => (List.not_mem_nil h).elim,trivial,?_⟩
+    exact ⟨a,lookup,dv,(parameter_path_check_principal typed) index [] a rfl (local_lookup lookup) valid⟩
+
+private theorem producerPlan_exact_at {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    {e : Expr} {r : ScopedResult} (exact : ScopedExact depth E Γ e r)
+    (canRecover : ∀ inputs : List Demand, inputs.length = depth → recoverProducer E (locals inputs Γ) e) :
+    PlanExact depth E Γ e (producerPlan r) := by
+  constructor
+  · intro inputs x d count iv c dv rows packet
+    have checks := (packet CastTable.empty).2
+    exact .check (exact.1 inputs x count iv c rows checks.1 (fun c => (packet c).1)) checks
+  · intro inputs d count iv dv typed
+    obtain ⟨t,proof,check⟩ := canRecover inputs count d typed
+    obtain ⟨x,c,r,n,low⟩ := exact.2 inputs t count iv proof
+    exact ⟨x,c,r,n,low.2.2 CastTable.empty d check⟩
+
+private theorem producerPlan_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    {e : Expr} {r : ScopedResult} (exact : ScopedExact depth E Γ e r)
+    (canRecover : ∀ inputs, recoverProducer E (locals inputs Γ) e) :
+    PlanExact depth E Γ e (producerPlan r) :=
+  producerPlan_exact_at exact (fun ctx _ => canRecover ctx)
+
+private theorem planField_deliver (p : CheckPlan) (key : Nat)
+    (x : Assignment p.size) (inputs : List Demand) (c : CastTable) (d : Demand) :
+    (planField p key).deliver x inputs c d ↔
+      p.deliver x inputs c (.record (.cons key d .nil)) := by
+  rcases p with ⟨n,rows,needs,path,sink⟩
+  cases sink <;> simp only [planField,CheckPlan.deliver,LambdaReads.pathNeed]
+
+private theorem planField_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    {s : Expr} {p : CheckPlan} (key : Nat) (rec : PlanExact depth E Γ s p) :
+    PlanExact depth E Γ (.field s key) (planField p key) := by
+  constructor
+  · intro inputs x d count iv coh dv rows fit
+    apply (checkedField_iff s key d).mpr
+    refine rec.1 inputs x (.record (.cons key d .nil)) count iv coh ⟨dv,trivial⟩ rows ?_
+    intro c
+    exact ⟨(fit c).1,(planField_deliver p key x inputs c d).mp (fit c).2⟩
+  · intro inputs d count iv dv typed
+    obtain ⟨x,c,r,n,f⟩ := rec.2 inputs (.record (.cons key d .nil)) count iv ⟨dv,trivial⟩
+      ((checkedField_iff s key d).mp typed)
+    exact ⟨x,c,r,n,(planField_deliver p key x inputs _ d).mpr f⟩
+
+#print axioms directPlan_exact
+#print axioms producerPlan_exact
+#print axioms planField_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private def receiveLeft (k : CheckPlan) : Fin k.size → Fin (k.size+1) := Application.left 1
+private def receiveName (k : CheckPlan) : Fin (k.size+1) := Application.right k.size (0 : Fin 1)
+
+private def receiveRows (k : CheckPlan) : List (Bound (Fin (k.size+1))) :=
+  let d := LambdaReads.pathNeed k.path (.param (receiveName k) : Ty (Fin (k.size+1)) .demand)
+  let r := k.rows.map (Application.mapBound (receiveLeft k))
+  match k.sink with
+  | .direct _ => r
+  | .produced p => .accepts (Application.rename (receiveLeft k) p) d :: r
+
+private def receiveNeeds (k : CheckPlan) : Needs (k.size+1) :=
+  let d := LambdaReads.pathNeed k.path (.param (receiveName k) : Ty (Fin (k.size+1)) .demand)
+  let n := renameNeeds (receiveLeft k) k.needs
+  match k.sink with
+  | .direct i => (i,d)::n
+  | .produced _ => n
+
+private abbrev fillPlan (k : CheckPlan) : CheckedResult :=
+  ⟨k.size+1,receiveRows k,.param (receiveName k),receiveNeeds k⟩
+
+private theorem receive_split (k : CheckPlan) (x : Assignment (k.size+1))
+    (c : CastTable) (inputs : List Demand) :
+    Rows x (receiveRows k) ∧ checkNeeds c inputs x (receiveNeeds k) ↔
+      Rows (via (receiveLeft k) x) k.rows ∧
+      checkNeeds c inputs (via (receiveLeft k) x) k.needs ∧
+      k.deliver (via (receiveLeft k) x) inputs c (x .demand (receiveName k)) := by
+  cases kind : k.sink with
+  | direct i =>
+    simp only [receiveRows,receiveNeeds,CheckPlan.deliver,kind,via_rows,checkNeeds,
+      LambdaReads.pathNeed_subst,Ty.subst,checkNeeds_via]
+    exact ⟨fun ⟨r,d,n⟩ => ⟨r,n,d⟩,fun ⟨r,n,d⟩ => ⟨r,d,n⟩⟩
+  | produced p =>
+    simp only [receiveRows,receiveNeeds,CheckPlan.deliver,kind,rows_cons,via_rows,
+      checkNeeds_via,Centers.Holds,Application.subst_rename,LambdaReads.pathNeed_subst,Ty.subst]
+    exact ⟨fun ⟨⟨d,r⟩,n⟩ => ⟨r,n,d⟩,fun ⟨r,n,d⟩ => ⟨⟨d,r⟩,n⟩⟩
+
+private theorem fillPlan_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    {e : Expr} {k : CheckPlan} (ok : PlanExact depth E Γ e k) :
+    CheckedExact depth E Γ e (fillPlan k) := by
+  constructor
+  · intro inputs x count iv coh rows cv needs
+    let y := via (receiveLeft k) x
+    let d := x .demand (receiveName k)
+    have checks (c : CastTable) := (receive_split k x c inputs).mp ⟨rows,needs c⟩
+    exact ok.1 inputs y d count iv (via_coherent _ _ coh) cv (checks CastTable.empty).1
+      (fun c => (checks c).2)
+  · intro inputs d count iv dv typed
+    obtain ⟨old,oc,rows,needs,delivered⟩ := ok.2 inputs d count iv dv typed
+    let x : Assignment (k.size+1) := LambdaReads.joined old (onlyDemand d)
+    have left : via (receiveLeft k) x = old := joined_left _ _
+    have right : x .demand (receiveName k) = d := LambdaReads.joined_right old (onlyDemand d) .demand 0
+    have valid : Coherent (onlyDemand d) := fun _ => ⟨dv,trivial,positive_any d⟩
+    have check := (receive_split k x CastTable.empty inputs).mpr (by rw [left,right]; exact ⟨rows,needs,delivered⟩)
+    exact ⟨x,LambdaReads.joined_coherent _ _ oc valid,check.1,check.2,right⟩
+
+private def PlanScope (depth : Nat) (k : CheckPlan) : Prop :=
+  NeedScope depth k.needs ∧ match k.sink with | .direct i => i < depth | .produced _ => True
+
+private theorem fillPlan_scope {depth : Nat} {k : CheckPlan} (good : PlanScope depth k) :
+    NeedScope depth (fillPlan k).needs := by
+  have old := scope_rename depth (receiveLeft k) k.needs good.1
+  cases h : k.sink with
+  | produced v => simpa only [fillPlan,receiveNeeds,h] using old
+  | direct i =>
+    have small : i < depth := by simpa only [h] using good.2
+    simp only [fillPlan,receiveNeeds,h]
+    intro d mem
+    rcases List.mem_cons.mp mem with rfl | there
+    · exact small
+    · exact old d there
+
+#print axioms receive_split
+#print axioms fillPlan_exact
+#print axioms fillPlan_scope
+
+end Compositional
+
+
+namespace Compositional
+
+private def scopedField (r : ScopedResult) (key : Nat) : ScopedResult :=
+  ⟨field r.packet key,renameNeeds (Application.left 1) r.demands⟩
+
+private theorem scopedField_rows (r : ScopedResult) (key : Nat)
+    (x : Assignment (r.packet.parameters+1)) :
+    Rows x (field r.packet key).bounds ↔
+      Subtype (r.packet.body.subst (via (Application.left 1) x))
+        (.record (.cons key (x .producer (fieldName r.packet)) .nil)) ∧
+      Rows (via (Application.left 1) x) r.packet.bounds := by
+  simp only [field, rows_cons, via_rows, Centers.Holds, Ty.subst,RecordTy.subst,Application.subst_rename]
+  rfl
+
+private theorem scopedField_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding} {s : Expr}
+    {p : ScopedResult} (key : Nat) (before : ScopedExact depth E Γ s p) :
+    ScopedExact depth E Γ (.field s key) (scopedField p key) := by
+  constructor
+  · intro inputs x count iv coh rows _ needs
+    change Assignment (p.packet.parameters+1) at x
+    obtain ⟨sub,r⟩ := (scopedField_rows p key x).mp rows
+    have source := before.1 inputs (via (Application.left 1) x) count iv
+      (via_coherent _ _ coh) r sub.1 (fun c => (checkNeeds_via c inputs _ x _).mp (needs c))
+    exact .field (.subsume source sub)
+  · intro inputs t count iv typed
+    obtain ⟨leaf,src,post⟩ := LambdaReads.projection_base typed s key rfl
+    obtain ⟨old,oc,rows,needs,sub⟩ :=
+      before.2 inputs (.record (.cons key leaf .nil)) count iv src
+    let x : Assignment (p.packet.parameters+1) := LambdaReads.joined old (oneValue leaf)
+    have left : via (Application.left 1) x = old := joined_left _ _
+    have right : x .producer (fieldName p.packet) = leaf := LambdaReads.joined_right old (oneValue leaf) .producer 0
+    refine ⟨x,LambdaReads.joined_coherent _ _ oc (oneValue_coh leaf sub.2.1.1),?_,?_,?_⟩
+    · apply (scopedField_rows p key x).mpr
+      rw [left,right]
+      exact ⟨sub,rows⟩
+    · apply (checkNeeds_via CastTable.empty inputs _ x _).mpr
+      rwa [left]
+    · change Subtype (x .producer (fieldName p.packet)) t
+      rw [right]
+      exact post.elim (fun eq => eq ▸ subRefl leaf sub.2.1.1) id
+
+#print axioms scopedField_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private structure ScopedFields where
+  row : FieldRows
+  needs : Needs row.names
+
+private def scopedEmpty : ScopedFields := ⟨emptyFields,[]⟩
+
+private def scopedCons (key : Nat) (h : ScopedResult) (t : ScopedFields) : ScopedFields :=
+  ⟨addField key h.packet t.row,
+    renameNeeds (Application.left t.row.names) h.demands ++
+      renameNeeds (Application.right h.packet.parameters) t.needs⟩
+
+private def scopedRecord (r : ScopedFields) : ScopedResult := ⟨finalRecord r.row,r.needs⟩
+
+private def ScopedFieldsExact (depth : Nat) (E : List EnumDecl) (Γ : List Binding)
+    (fs : List (Nat × Expr)) (r : ScopedFields) : Prop :=
+  (∀ inputs (x : Assignment r.row.names), inputs.length = depth → ValidInputs inputs → Coherent x →
+    Rows x r.row.bounds → (r.row.fields.subst x).Valid →
+    (∀ c, checkNeeds c inputs x r.needs) →
+    FieldsTyping E (locals inputs Γ) fs (r.row.fields.subst x)) ∧
+  (∀ inputs ts, inputs.length = depth → ValidInputs inputs →
+    FieldsTyping E (locals inputs Γ) fs ts →
+    ∃ x : Assignment r.row.names, Coherent x ∧ Rows x r.row.bounds ∧
+      checkNeeds CastTable.empty inputs x r.needs ∧ LambdaReads.FieldsBelow (r.row.fields.subst x) ts)
+
+private theorem scopedEmpty_exact (depth : Nat) (E : List EnumDecl) (Γ : List Binding) :
+    ScopedFieldsExact depth E Γ [] scopedEmpty := by
+  constructor
+  · intros
+    exact .nil
+  · intro inputs ts count iv typed
+    cases typed
+    exact ⟨(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),
+      (fun _ h => (List.not_mem_nil h).elim),trivial,.nil⟩
+
+private theorem scopedCons_bounds (key : Nat) (h : ScopedResult) (t : ScopedFields)
+    (x : Assignment (h.packet.parameters+t.row.names)) :
+    Rows x (scopedCons key h t).row.bounds ↔
+      Rows (via (Application.left t.row.names) x) h.packet.bounds ∧
+        Rows (via (Application.right h.packet.parameters) x) t.row.bounds := by
+  simp only [scopedCons,addField,rows_append,via_rows]
+
+private theorem scopedCons_needs (c : CastTable) (inputs : List Demand) (key : Nat)
+    (h : ScopedResult) (t : ScopedFields) (x : Assignment (h.packet.parameters+t.row.names)) :
+    checkNeeds c inputs x (scopedCons key h t).needs ↔
+      checkNeeds c inputs (via (Application.left t.row.names) x) h.demands ∧
+        checkNeeds c inputs (via (Application.right h.packet.parameters) x) t.needs := by
+  simp only [scopedCons,checkNeeds_append,checkNeeds_via]
+
+private theorem scopedCons_fields (key : Nat) (h : ScopedResult) (t : ScopedFields)
+    (x : Assignment (h.packet.parameters+t.row.names)) :
+    (scopedCons key h t).row.fields.subst x =
+      .cons key (h.packet.body.subst (via (Application.left t.row.names) x))
+        (t.row.fields.subst (via (Application.right h.packet.parameters) x)) := by
+  simp only [scopedCons,addField,RecordTy.subst,Application.subst_rename,LambdaReads.subst_renameFields]
+  rfl
+
+private theorem scopedCons_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    {e : Expr} {fs : List (Nat × Expr)} {h : ScopedResult} {t : ScopedFields}
+    (key : Nat) (first : ScopedExact depth E Γ e h)
+    (rest : ScopedFieldsExact depth E Γ fs t) :
+    ScopedFieldsExact depth E Γ ((key,e)::fs) (scopedCons key h t) := by
+  constructor
+  · intro inputs x count iv coh rows able needs
+    change Assignment (h.packet.parameters+t.row.names) at x
+    have form := scopedCons_fields key h t x
+    have ok := Eq.mp (congrArg (fun f : RecordTy Empty .producer => f.Valid) form) able
+    obtain ⟨lr,rr⟩ := (scopedCons_bounds key h t x).mp rows
+    have common (c : CastTable) := (scopedCons_needs c inputs key h t x).mp (needs c)
+    have got := FieldsTyping.cons (label := key)
+      (first.1 inputs _ count iv (via_coherent _ _ coh) lr ok.1 (fun c => (common c).1))
+      (rest.1 inputs _ count iv (via_coherent _ _ coh) rr ok.2 (fun c => (common c).2))
+    exact Eq.mp (congrArg (FieldsTyping E (locals inputs Γ) ((key,e)::fs)) form.symm) got
+  · intro inputs ts count iv typed
+    cases typed with
+    | cons hd tl =>
+      obtain ⟨left,lc,lr,ln,lb⟩ := first.2 inputs _ count iv hd
+      obtain ⟨right,rc,rr,rn,rb⟩ := rest.2 inputs _ count iv tl
+      let x : Assignment (h.packet.parameters+t.row.names) := LambdaReads.joined left right
+      refine ⟨x,LambdaReads.joined_coherent _ _ lc rc,?_,?_,?_⟩
+      · apply (scopedCons_bounds key h t x).mpr
+        rw [joined_left,joined_right]
+        exact ⟨lr,rr⟩
+      · apply (scopedCons_needs CastTable.empty inputs key h t x).mpr
+        rw [joined_left,joined_right]
+        exact ⟨ln,rn⟩
+      · have result := (LambdaReads.FieldsBelow.cons (key := key) lb rb)
+        have takes : t.row.fields.subst (via (Application.right h.packet.parameters) x) =
+            t.row.fields.subst right := congrArg (fun a => t.row.fields.subst a) (joined_right left right)
+        have gives : h.packet.body.subst (via (Application.left t.row.names) x) =
+            h.packet.body.subst left := congrArg (fun a => h.packet.body.subst a) (joined_left left right)
+        have sub :
+            (RecordTy.cons key (h.packet.body.subst (via (Application.left t.row.names) x))
+              (t.row.fields.subst (via (Application.right h.packet.parameters) x))) =
+              .cons key (h.packet.body.subst left) (t.row.fields.subst right) := by
+          rw [gives,takes]
+        have eq := (scopedCons_fields key h t x).trans sub
+        exact eq.symm ▸ result
+
+private theorem scopedRecord_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    {fs : List (Nat × Expr)} {r : ScopedFields} (fields : ScopedFieldsExact depth E Γ fs r) :
+    ScopedExact depth E Γ (.record fs) (scopedRecord r) := by
+  constructor
+  · intro inputs x count iv coh rows valid needs
+    exact .record (fields.1 inputs x count iv coh rows valid needs)
+  · intro inputs target count iv typed
+    obtain ⟨raw,got,last⟩ := LambdaReads.record_base typed fs rfl
+    obtain ⟨x,c,r,needs,below⟩ := fields.2 inputs raw count iv got
+    exact ⟨x,c,r,needs,last.elim (fun eq => eq ▸ below.subtype) (subTrans below.subtype)⟩
+
+private theorem record_recover (E : List EnumDecl) (Γ : List Binding) (fs : List (Nat × Expr)) :
+    recoverProducer E Γ (.record fs) := by
+  intro d typed
+  cases typed with
+  | check v fit => exact ⟨_,v,fit⟩
+
+#print axioms scopedCons_exact
+#print axioms scopedRecord_exact
+
+end Compositional
+
+
+namespace Compositional
+
+private def namedScoped (s : Signature) : ScopedResult := ⟨signatureScheme s,[]⟩
+
+private def DeclLower (what : Expr) (s : Signature) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .producer => e = what → ∃ u, s.Instance u ∧ Subtype u t
+  | .demand => True
+
+private theorem signature_var_lower {E : List EnumDecl} {Γ : List Binding}
+    {e : Expr} {p : Polarity} {t : Ty Empty p}
+    (typed : LocalTyping E Γ e t) (i : Nat) (s : Signature) :
+    Γ[i]? = some (.signature s) → DeclLower (.var i) s e t := by
+  induction typed using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case var p Γ j b value found inst _ =>
+    intro want
+    cases p
+    · intro eq
+      cases Expr.var.inj eq
+      cases Option.some.inj (found.symm.trans want)
+      cases inst with
+      | signature one => exact ⟨_,one,subRefl _ one.1⟩
+    · trivial
+  case subsume _ _ _ _ _ sub ih =>
+    intro hit eq
+    obtain ⟨a,v,b⟩ := ih hit eq
+    exact ⟨a,v,subTrans b sub⟩
+  all_goals
+    first
+    | (intro _ h; cases h)
+    | (intro _; unfold DeclLower; split <;> first | trivial | (intro h; cases h))
+
+private theorem constructor_lower {E : List EnumDecl} {Γ : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E Γ e t)
+    (family tag : Nat) (decl : EnumDecl) (args : List (AnnotationTy (Fin decl.modes.length)))
+    (atFamily : E[family]? = some decl) (atTag : decl.constructors[tag]? = some args) :
+    DeclLower (.ctor family tag) (decl.signature family args) e t := by
+  induction typed using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case ctor _ f k dec as value lookup openTag instance_ =>
+    intro eq
+    obtain ⟨sameF,sameK⟩ := Expr.ctor.inj eq
+    subst f k
+    cases Option.some.inj (lookup.symm.trans atFamily)
+    cases Option.some.inj (openTag.symm.trans atTag)
+    exact ⟨_,instance_,subRefl _ instance_.1⟩
+  case subsume _ _ _ _ _ sub ih =>
+    intro eq
+    obtain ⟨a,v,b⟩ := ih eq
+    exact ⟨a,v,subTrans b sub⟩
+  all_goals
+    first
+    | (intro h; cases h)
+    | (unfold DeclLower; split <;> first | trivial | (intro h; cases h))
+
+private theorem signature_at_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    (i : Nat) (sig : Signature)
+    (found : ∀ inputs : List Demand, inputs.length = depth →
+      (locals inputs Γ)[i]? = some (.signature sig)) :
+    ScopedExact depth E Γ (.var i) (namedScoped sig) := by
+  constructor
+  · intro inputs x count iv coh rows valid _
+    exact .var (found inputs count) (.signature (instance_write _ x coh rows valid))
+  · intro inputs t count iv typed
+    obtain ⟨u,one,lower⟩ := signature_var_lower typed i sig (found inputs count) rfl
+    obtain ⟨x,c,r,valid,eq⟩ := instance_read (signatureScheme sig) one
+    exact ⟨x,c,r,trivial,eq.symm ▸ lower⟩
+
+private theorem signature_at_recover {E : List EnumDecl} {ctx : List Binding}
+    {i : Nat} {s : Signature} (only : ctx[i]? = some (.signature s)) :
+    recoverProducer E ctx (.var i) := by
+  intro d typed
+  cases typed with
+  | check v fit => exact ⟨_,v,fit⟩
+  | var hit read =>
+    cases Option.some.inj (hit.symm.trans only)
+    cases read
+
+private theorem constructor_exact {depth : Nat} {E : List EnumDecl} {Γ : List Binding}
+    (family tag : Nat) (decl : EnumDecl) (args : List (AnnotationTy (Fin decl.modes.length)))
+    (atFamily : E[family]? = some decl) (atTag : decl.constructors[tag]? = some args) :
+    ScopedExact depth E Γ (.ctor family tag) (namedScoped (decl.signature family args)) := by
+  constructor
+  · intro inputs x count iv coh rows valid _
+    exact .ctor atFamily atTag (instance_write _ x coh rows valid)
+  · intro inputs t count iv typed
+    obtain ⟨u,one,lower⟩ := constructor_lower typed family tag decl args atFamily atTag rfl
+    obtain ⟨x,c,r,v,eq⟩ := instance_read (signatureScheme _) one
+    exact ⟨x,c,r,trivial,eq.symm ▸ lower⟩
+
+private theorem constructor_recover (E : List EnumDecl) (Γ : List Binding) (f k : Nat) :
+    recoverProducer E Γ (.ctor f k) := by
+  intro d h
+  cases h with
+  | check v fit => exact ⟨_,v,fit⟩
+
+private theorem external_lookup (env : Env) (inputs : List Demand) (i depth : Nat)
+    (count : inputs.length = depth) (notBound : ¬ i < depth) (chosen : Signature)
+    (pick : env.locals[i-depth]? = some chosen) :
+    (locals inputs (env.locals.map Binding.signature))[i]? = some (.signature chosen) := by
+  have len : (inputs.map Binding.parameter).length = depth := by simpa only [List.length_map] using count
+  rw [locals,List.getElem?_append_right (by rw [len]; exact Nat.le_of_not_gt notBound),
+    len,List.getElem?_map,pick]
+  rfl
+
+#print axioms signature_at_exact
+#print axioms constructor_exact
+#print axioms external_lookup
+
+end Compositional
+
+
+namespace Compositional
+
+mutual
+  /-- A single producer/check fold. The field check wraps a requested type
+  instead of trying to synthesize a positive approximation of it. -/
+  private def unified (env : Env) (depth : Nat) (e : Expr) : Option (ScopedResult × CheckPlan) :=
+    match e with
+    | .var i =>
+      if i < depth then some (paramValue i [],directPlan i) else
+        (env.locals[i-depth]?).map fun sig =>
+          let r := namedScoped sig
+          (r,producerPlan r)
+    | .lit v =>
+      let r := litScoped v
+      some (r,producerPlan r)
+    | .ctor f k => do
+      let decl ← env.enums[f]?
+      let args ← decl.constructors[k]?
+      let r := namedScoped (decl.signature f args)
+      pure (r,producerPlan r)
+    | .lam body => do
+      let (r,_) ← unified env (depth+1) body
+      let r := abstract r
+      pure (r,producerPlan r)
+    | .app fn arg => do
+      let (f,_) ← unified env depth fn
+      let (_,a) ← unified env depth arg
+      let r := scopedApp f (fillPlan a)
+      pure (r,producerPlan r)
+    | .field src key => do
+      let (r,k) ← unified env depth src
+      pure (scopedField r key,planField k key)
+    | .record fs => do
+      let r ← unifiedFields env depth fs
+      let p := scopedRecord r
+      pure (p,producerPlan p)
+    | _ => none
+  termination_by structural e
+
+  private def unifiedFields (env : Env) (depth : Nat) (fs : List (Nat × Expr)) :
+      Option ScopedFields :=
+    match fs with
+    | [] => some scopedEmpty
+    | (key,e)::rest => do
+      let (p,_) ← unified env depth e
+      let tail ← unifiedFields env depth rest
+      pure (scopedCons key p tail)
+  termination_by structural fs
+end
+
+private def UnifiedInvariant (env : Env) (depth : Nat) (e : Expr)
+    (p : ScopedResult) (k : CheckPlan) : Prop :=
+  ScopedExact depth env.enums (env.locals.map Binding.signature) e p ∧
+  PlanExact depth env.enums (env.locals.map Binding.signature) e k ∧
+  NeedScope depth p.demands ∧ PlanScope depth k
+
+private def UnifiedFieldsInvariant (env : Env) (depth : Nat) (fs : List (Nat × Expr))
+    (p : ScopedFields) : Prop :=
+  ScopedFieldsExact depth env.enums (env.locals.map Binding.signature) fs p ∧ NeedScope depth p.needs
+
+private theorem producerPlan_scope {depth : Nat} {p : ScopedResult} (ok : NeedScope depth p.demands) :
+    PlanScope depth (producerPlan p) := ⟨ok,trivial⟩
+
+private theorem scopePlanField {depth : Nat} {k : CheckPlan} (key : Nat) (ok : PlanScope depth k) :
+    PlanScope depth (planField k key) := by
+  rcases k with ⟨n,rows,needs,path,sink⟩
+  cases sink <;> exact ⟨ok.1,ok.2⟩
+
+private theorem not_needed {n d : Nat} : NeedScope d ([] : Needs n) :=
+  fun _ mem => (List.not_mem_nil mem).elim
+
+mutual
+  private theorem unified_exact (env : Env) (e : Expr) (depth : Nat)
+      {p : ScopedResult} {k : CheckPlan} (r : unified env depth e = some (p,k)) :
+      UnifiedInvariant env depth e p k := by
+    cases e with
+    | var i =>
+      by_cases b : i < depth
+      · have eq : (paramValue i [],directPlan i) = (p,k) :=
+          Option.some.inj (by simpa [unified,b] using r)
+        cases eq
+        refine ⟨paramValue_exact i [] b,directPlan_exact i b,?_,⟨not_needed,b⟩⟩
+        intro x hit
+        cases List.mem_singleton.mp hit
+        exact b
+      · cases h : env.locals[i-depth]? with
+        | none => simp [unified,b,h] at r
+        | some s =>
+          have eq : (namedScoped s,producerPlan (namedScoped s)) = (p,k) :=
+            Option.some.inj (by simpa [unified,b,h] using r)
+          cases eq
+          have getter : ∀ inputs : List Demand, inputs.length = depth →
+              (locals inputs (env.locals.map Binding.signature))[i]? = some (.signature s) :=
+            fun ls c => external_lookup env ls i depth c b s h
+          have f := signature_at_exact (E := env.enums) i s getter
+          have can (ins : List Demand) (count : ins.length = depth) := signature_at_recover (E := env.enums) (getter ins count)
+          -- Only contexts at the given depth are part of PlanExact.
+          exact ⟨f,producerPlan_exact_at f can,not_needed,producerPlan_scope not_needed⟩
+    | lit v =>
+      have eq : (litScoped v,producerPlan (litScoped v)) = (p,k) := Option.some.inj r
+      cases eq
+      have f := litScoped_exact depth env.enums (env.locals.map Binding.signature) v
+      exact ⟨f,producerPlan_exact f (fun inputs => literal_recover _ _ _),
+        not_needed,producerPlan_scope not_needed⟩
+    | ctor f tag =>
+      cases got : env.enums[f]? with
+      | none => simp [unified,got] at r
+      | some decl =>
+        cases atTag : decl.constructors[tag]? with
+        | none => simp [unified,got,atTag] at r
+        | some args =>
+          have eq : (namedScoped (decl.signature f args),producerPlan (namedScoped (decl.signature f args))) = (p,k) :=
+            Option.some.inj (by simpa [unified,got,atTag] using r)
+          cases eq
+          have h := constructor_exact (E := env.enums) (Γ := env.locals.map Binding.signature)
+            (depth := depth) f tag decl args got atTag
+          exact ⟨h,producerPlan_exact h (fun _ => constructor_recover _ _ f tag),
+            not_needed,producerPlan_scope not_needed⟩
+    | lam body =>
+      cases h : unified env (depth+1) body with
+      | none => simp [unified,h] at r
+      | some pair =>
+        obtain ⟨a,z⟩ := pair
+        have eq : (abstract a,producerPlan (abstract a)) = (p,k) :=
+          Option.some.inj (by simpa [unified,h] using r)
+        cases eq
+        have ih := unified_exact env body (depth+1) h
+        have f := abstract_exact ih.1
+        have b := scope_outside depth a.demands ih.2.2.1
+        exact ⟨f,producerPlan_exact f (fun _ => lambda_recover _ _ _),b,producerPlan_scope b⟩
+    | app fn arg =>
+      cases h : unified env depth fn with
+      | none => simp [unified,h] at r
+      | some first =>
+        cases j : unified env depth arg with
+        | none => simp [unified,h,j] at r
+        | some last =>
+          obtain ⟨f,fc⟩ := first
+          obtain ⟨a,ac⟩ := last
+          have eq : (scopedApp f (fillPlan ac),producerPlan (scopedApp f (fillPlan ac))) = (p,k) :=
+            Option.some.inj (by simpa [unified,h,j] using r)
+          cases eq
+          let out := scopedApp f (fillPlan ac)
+          have fH := unified_exact env fn depth h
+          have aH := unified_exact env arg depth j
+          have app := scopedApp_exact fH.1 (fillPlan_exact aH.2.1)
+          have b : NeedScope depth out.demands :=
+            scope_mem_app (scope_rename depth _ _ fH.2.2.1)
+              (scope_rename depth _ _ (fillPlan_scope aH.2.2.2))
+          exact ⟨app,producerPlan_exact app (fun _ => application_recover _ _ _ _),b,producerPlan_scope b⟩
+    | field src key =>
+      cases h : unified env depth src with
+      | none => simp [unified,h] at r
+      | some first =>
+        obtain ⟨a,ac⟩ := first
+        have eq : (scopedField a key,planField ac key) = (p,k) :=
+          Option.some.inj (by simpa [unified,h] using r)
+        cases eq
+        have ih := unified_exact env src depth h
+        exact ⟨scopedField_exact key ih.1,planField_exact key ih.2.1,
+          scope_rename depth _ _ ih.2.2.1,scopePlanField key ih.2.2.2⟩
+    | record fs =>
+      cases h : unifiedFields env depth fs with
+      | none => simp [unified,h] at r
+      | some a =>
+        have eq : (scopedRecord a,producerPlan (scopedRecord a)) = (p,k) :=
+          Option.some.inj (by simpa [unified,h] using r)
+        cases eq
+        have ih := unifiedFields_exact env fs depth h
+        have rr := scopedRecord_exact ih.1
+        exact ⟨rr,producerPlan_exact rr (fun _ => record_recover _ _ _),ih.2,producerPlan_scope ih.2⟩
+    | _ => simp [unified] at r
+  termination_by structural e
+
+  private theorem unifiedFields_exact (env : Env) (fs : List (Nat × Expr)) (depth : Nat)
+      {r : ScopedFields} (hit : unifiedFields env depth fs = some r) :
+      UnifiedFieldsInvariant env depth fs r := by
+    cases fs with
+    | nil =>
+      have eq : scopedEmpty = r := Option.some.inj hit
+      cases eq
+      exact ⟨scopedEmpty_exact _ _ _,not_needed⟩
+    | cons hd tail =>
+      obtain ⟨key,e⟩ := hd
+      cases f : unified env depth e with
+      | none => simp [unifiedFields,f] at hit
+      | some head =>
+        cases g : unifiedFields env depth tail with
+        | none => simp [unifiedFields,f,g] at hit
+        | some t =>
+          obtain ⟨h,k⟩ := head
+          have eq : scopedCons key h t = r := Option.some.inj (by simpa [unifiedFields,f,g] using hit)
+          cases eq
+          have hE := unified_exact env e depth f
+          have tE := unifiedFields_exact env tail depth g
+          exact ⟨scopedCons_exact key hE.1 tE.1,
+            scope_mem_app (scope_rename depth _ _ hE.2.2.1) (scope_rename depth _ _ tE.2)⟩
+  termination_by structural fs
+end
+
+/-- No new accepting edge in infer: partial emission in the currently
+verified grammar, before solving the resulting finite scheme. -/
+def emitUnified (env : Env) (e : Expr) : Option Scheme :=
+  (unified env 0 e).map fun p => p.1.packet
+
+theorem emitUnified_exact (env : Env) (e : Expr) (s : Scheme)
+    (emits : emitUnified env e = some s) (t : MonoTy) :
+    Typing env e t ↔ ∃ u, s.Instance u ∧ Subtype u t := by
+  obtain ⟨⟨p,k⟩,got,eq⟩ := Option.map_eq_some_iff.mp emits
+  change p.packet = s at eq
+  subst s
+  have h := unified_exact env e 0 got
+  have none : p.demands = [] := by
+    cases a : p.demands with
+    | nil => rfl
+    | cons b r =>
+      have bad := h.2.2.1 b (by rw [a]; exact .head _)
+      exact (Nat.not_lt_zero _ bad).elim
+  have iv : ValidInputs [] := fun _ false => (List.not_mem_nil false).elim
+  constructor
+  · intro typed
+    obtain ⟨x,c,rows,_,lower⟩ := h.1.2 [] t rfl iv typed
+    exact ⟨_,instance_write _ x c rows lower.1,lower⟩
+  · rintro ⟨u,inst,below⟩
+    obtain ⟨x,c,rows,valid,rfl⟩ := instance_read _ inst
+    exact .subsume (h.1.1 [] x rfl iv c rows valid (fun _ => by rw [none]; trivial)) below
+
+#print axioms emitUnified
+#print axioms emitUnified_exact
+
+end Compositional
+
+
+namespace Compositional
+
+mutual
+  /-- Resolved trees using all pure expression constructors except the
+  two remaining local-binding forms, let and case. -/
+  inductive UnifiedSyntax (env : Env) : Nat → Expr → Prop where
+    | localVar {depth index : Nat} : index < depth → UnifiedSyntax env depth (.var index)
+    | signatureVar {depth index : Nat} {s : Signature} :
+        ¬ index < depth → env.locals[index-depth]? = some s → UnifiedSyntax env depth (.var index)
+    | lit (depth : Nat) (lit : Literal) : UnifiedSyntax env depth (.lit lit)
+    | ctor {depth f tag : Nat} {decl : EnumDecl} {args} :
+        env.enums[f]? = some decl → decl.constructors[tag]? = some args →
+        UnifiedSyntax env depth (.ctor f tag)
+    | lam {depth : Nat} {body : Expr} : UnifiedSyntax env (depth+1) body →
+        UnifiedSyntax env depth (.lam body)
+    | app {depth : Nat} {fn arg : Expr} : UnifiedSyntax env depth fn → UnifiedSyntax env depth arg →
+        UnifiedSyntax env depth (.app fn arg)
+    | field {depth : Nat} {src : Expr} (key : Nat) : UnifiedSyntax env depth src →
+        UnifiedSyntax env depth (.field src key)
+    | record {depth : Nat} {fs : List (Nat × Expr)} : UnifiedFieldsSyntax env depth fs →
+        UnifiedSyntax env depth (.record fs)
+
+  inductive UnifiedFieldsSyntax (env : Env) : Nat → List (Nat × Expr) → Prop where
+    | nil (depth : Nat) : UnifiedFieldsSyntax env depth []
+    | cons {depth : Nat} {e : Expr} {tail : List (Nat × Expr)} (key : Nat) :
+        UnifiedSyntax env depth e → UnifiedFieldsSyntax env depth tail →
+        UnifiedFieldsSyntax env depth ((key,e)::tail)
+end
+
+private theorem unified_covers {env : Env} {d : Nat} {e : Expr}
+    (f : UnifiedSyntax env d e) : ∃ r, unified env d e = some r := by
+  induction f using UnifiedSyntax.rec
+    (motive_2 := fun d fs _ => ∃ r, unifiedFields env d fs = some r)
+  case localVar depth index within =>
+    exact ⟨(paramValue index [],directPlan index),by simp [unified,within]⟩
+  case signatureVar depth index s outer atIndex =>
+    exact ⟨(namedScoped s,producerPlan (namedScoped s)),by simp [unified,outer,atIndex]⟩
+  case lit depth lit => exact ⟨_,rfl⟩
+  case ctor depth f k decl args atFamily atTag =>
+    let r := namedScoped (decl.signature f args)
+    exact ⟨(r,producerPlan r),by simp [unified,atFamily,atTag,r]⟩
+  case lam _ _ _ ih =>
+    obtain ⟨⟨r,k⟩,got⟩ := ih
+    exact ⟨(abstract r,producerPlan (abstract r)),by simp [unified,got]⟩
+  case app _ _ _ _ _ f a =>
+    obtain ⟨⟨f,fc⟩,hf⟩ := f
+    obtain ⟨⟨a,ac⟩,ha⟩ := a
+    let r := scopedApp f (fillPlan ac)
+    exact ⟨(r,producerPlan r),by simp [unified,hf,ha,r]⟩
+  case field _ _ key _ ih =>
+    obtain ⟨⟨r,k⟩,got⟩ := ih
+    exact ⟨(scopedField r key,planField k key),by simp [unified,got]⟩
+  case record _ _ _ ih =>
+    obtain ⟨f,h⟩ := ih
+    exact ⟨(scopedRecord f,producerPlan (scopedRecord f)),by simp [unified,h]⟩
+  case nil => exact ⟨scopedEmpty,rfl⟩
+  case cons _ _ _ key _ _ ih it =>
+    obtain ⟨⟨p,k⟩,head⟩ := ih
+    obtain ⟨t,tail⟩ := it
+    exact ⟨scopedCons key p t,by simp [unifiedFields,head,tail]⟩
+
+theorem emitUnified_covers {env : Env} {e : Expr} (f : UnifiedSyntax env 0 e) :
+    ∃ s, emitUnified env e = some s := by
+  obtain ⟨⟨r,k⟩,emits⟩ := unified_covers f
+  exact ⟨r.packet,by simp [emitUnified,emits]⟩
+
+#print axioms emitUnified_covers
+
+end Compositional
+
+
 end Yulang.Goal.Impl
