@@ -21,7 +21,8 @@ import Fresh.IntervalNamedSolver
 import Fresh.IntervalIndexed
 import Fresh.IntervalProjectionTotal
 import Fresh.IntervalMemoCost
-import Fresh.IntervalPairDepthCost
+import Fresh.IntervalPairRowCost
+import Fresh.IntervalPairIncident
 import Fresh.IntervalPairQuery
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
@@ -2065,6 +2066,23 @@ end Fresh.Interval.Rigid.Pair.Tests
 #print axioms Fresh.Interval.Rigid.Pair.next_bound
 #print axioms Fresh.Interval.Rigid.Pair.peel_bound
 #print axioms Fresh.Interval.Rigid.Pair.finite_iff
+#print axioms Fresh.Interval.Rigid.Pair.rows_exact
+#print axioms Fresh.Interval.Rigid.Pair.expand_bound
+#print axioms Fresh.Interval.Rigid.Pair.rows_bound
+#print axioms Fresh.Interval.Rigid.Pair.Starts.pool_mem
+#print axioms Fresh.Interval.Rigid.Pair.Valid.starts
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.starts_exact
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.depth_exact
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.next_starts
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.rows_pool
+#print axioms Fresh.Interval.Rigid.Pair.fanout
+#print axioms Fresh.Interval.Rigid.Pair.graph_bound
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.shared_bound
+#print axioms Fresh.Interval.Rigid.Pair.unrelated
+#print axioms Fresh.Interval.Rigid.Pair.fire_incident
+#print axioms Fresh.Interval.Rigid.Pair.Inv.fire_size
+#print axioms Fresh.Interval.Rigid.Pair.Inv.traffic
+#print axioms Fresh.Interval.Rigid.Pair.cubic
 #print axioms Fresh.Interval.Center.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_exact

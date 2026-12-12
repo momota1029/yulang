@@ -435,10 +435,17 @@ n(n+1) 個の組から、未処理の子がない組を繰り返し取り除く�
 [Exports.feasible](IntervalPairQuery.lean) は捕捉変数を共有する要求列を一括で判定する。
 `available_feasible` により、単相化の候補を絞るときの `available` と結果が一致する。
 
-[閉包](IntervalPairCost.lean) の事実は m = 2n² 個以下で、
-重複を含むキューの取り出しは入力制約数 + 2n + m(2 + 4m) 回以下。
+[閉包](IntervalPairCost.lean) の事実は m = 2n² 個以下である。
+[Pair.cubic](IntervalPairIncident.lean) により、重複を含むキューの取り出しは
+入力制約数 + 2n + m(2 + 4(4n + 1)) 回以下。新しい事実を出し得る相手は各事実につき
+高々 4n 個で、端点を共有する。参照実装は無関係な相手との照合も行う。
 [深さの検査](IntervalPairDepthCost.lean) で p = n(n+1) 個の組から始めたとき、
 除去の述語を適用するのは p(p+1) 回以下で、各回の子の列は高々 2p 個。
+[上下界の直積を行に分ける](IntervalPairRows.lean) と、子の列を保ったまま下界の走査を共有できる。
+[Kernel.depth_exact](IntervalPairRowGraph.lean) は、各構築子付き上界単独と
+構築子付きの両端点を持つ各辺から始める検査の必要十分性を示す。
+[Kernel.shared_bound](IntervalPairRowCost.lean) は、到達した組と参照された行をそれぞれ
+一度ずつ展開する場合、子への辺の総数を n(n+1)(3n+1) 以下とする。
 これらは処理件数の上限である。リストの所属検査や木の比較、制約生成、解の出力に要する時間は含まない。
 
 ### 候補型の共有と循環の検出
