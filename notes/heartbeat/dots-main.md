@@ -3,9 +3,9 @@
 cycle: 778
 status: running
 started: 2026-12-12T01:30:00Z
-updated: 2026-12-12T01:31:21Z
-elapsed_min: 1.35
-activity: 最新の統合枝と有効な指示を照合し、実発行行が共通判定で読める条件を調査。
+updated: 2026-12-12T01:40:00Z
+elapsed_min: 10.00
+activity: 単一の既定分岐を含む型付きの式で発行制約の適用範囲を広げ、複数分岐の共有を検証中。
 workspace: /tmp/dot-yulang-c778
 last_local_commit: none
-resume_hint: C777 の終端報告と現行指示を照合し、発行行から準備後の読取言語への橋を続ける。
+resume_hint: ApplyPrincipal の分岐の割り当て証明、既存の共通判定、実ソースの対照を確認。
