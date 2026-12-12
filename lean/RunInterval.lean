@@ -1,4 +1,5 @@
 import Fresh.IntervalExport
+import Fresh.IntervalMemoSolver
 
 /-! Differential solver inputs for the Rust interval kernel. -/
 namespace Fresh.Interval.Export
@@ -6,7 +7,10 @@ open Refine
 open Lean (toJson)
 
 def sample (fixed : List String) (cs : Constraints) : IO Unit := do
-  let expected := (Rigid.solve (fun k => fixed.contains k) cs).isSome
+  let v := fun k => fixed.contains k
+  let expected := (Rigid.solve v cs).isSome
+  unless (Rigid.Memo.solve v cs).isSome == expected do
+    throw <| IO.userError s!"inconsistent solvers on {repr cs}"
   IO.println (toJson (problemJson fixed cs,expected)).compress
 
 def cases : IO Unit := do
@@ -31,6 +35,10 @@ def cases : IO Unit := do
     sample fixed [(x,wrap (fn num y)),(x,wrap (fn y bit))]
     sample fixed [(x,wrap (wrap x))]
     sample fixed [(wrap .any,x),(x,wrap bit)]
+    sample fixed [(x,fn x .any)]
+    sample fixed [(x,fn y y),(fn y y,x),(y,wrap y)]
+    sample fixed [(x,fn y y),(fn y y,x),(y,wrap num)]
+    sample fixed [(x,fn num (wrap y)),(x,fn bit (wrap num))]
 
 end Fresh.Interval.Export
 

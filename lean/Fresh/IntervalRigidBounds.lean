@@ -81,11 +81,15 @@ theorem infer_exact (v cs out) :
   dsimp only [infer,solve]
   split <;> simp [eq_comm]
 
+theorem stable_exact (ok : Sat v cs σ) (stable : Stable v cs) (ρ) :
+    Sat v (normalize cs) ρ ↔ Sat v cs ρ :=
+  ⟨fun sat _ _ mem => recover ok stable sat _ _ (kept _ mem),
+    fun sat _ _ mem => closure sat _ _ (List.mem_filter.mp mem).1⟩
+
 theorem table_exact (ok : infer v cs = some out) (ρ) : Sat v out ρ ↔ Sat v cs ρ := by
   obtain ⟨⟨σ,h⟩,rfl⟩ := (infer_exact _ _ _).mp ok
   rw [← result_exact v cs ρ]
-  exact ⟨fun sat _ _ mem => recover ((result_exact _ _ _).mpr h) (result_ok h).1 sat _ _ (kept _ mem),
-    fun sat _ _ mem => closure sat _ _ (List.mem_filter.mp mem).1⟩
+  exact stable_exact ((result_exact _ _ _).mpr h) (result_ok h).1 ρ
 
 theorem only_bounds (ok : infer v cs = some out) (m : (a,b) ∈ out) :
     ∃ i, a = .hole i ∨ b = .hole i := by

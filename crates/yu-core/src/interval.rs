@@ -89,7 +89,7 @@ impl Source<'_> {
         let mut edges = closure::Closure::new(nodes, constraints);
         loop {
             let mut values = Arena::default();
-            let (assignment, pending) = walk::scan(nodes, fixed, &edges, &mut values);
+            let (assignment, pending) = walk::scan(nodes, fixed, &edges, &mut values)?;
             // New equalities use only original subterms. Each non-final
             // round must add a previously absent comparison.
             if edges.extend(nodes, &pending) {

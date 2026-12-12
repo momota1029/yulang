@@ -45,7 +45,7 @@ def run (v : Labels) (ns : List I) (cs : Constraints) : Result :=
 termination_by (remaining ns cs).length
 decreasing_by exact decreases _h
 
-private theorem add_in (closed : ∀ x ∈ ns, parts x ⊆ ns) (sub : nodes cs ⊆ ns) :
+theorem add_in (closed : ∀ x ∈ ns, parts x ⊆ ns) (sub : nodes cs ⊆ ns) :
     nodes (fresh ns (graph cs) es ++ cs) ⊆ ns := by
   intro a mem
   rw [nodes,List.mem_eraseDups,List.mem_flatMap] at mem

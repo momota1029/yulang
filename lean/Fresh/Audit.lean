@@ -19,6 +19,7 @@ import Fresh.LinkedBlock
 import Fresh.LinkedPlan
 import Fresh.IntervalNamedSolver
 import Fresh.IntervalIndexed
+import Fresh.IntervalMemoSolver
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
 import Fresh.IntervalMethodSchedule
@@ -1934,6 +1935,79 @@ end Fresh.Interval.Center.Tests
 #print axioms Fresh.Interval.Rigid.only_bounds
 #print axioms Fresh.Interval.Rigid.within_exact
 #print axioms Fresh.Interval.Rigid.add_exact
+
+namespace Fresh.Interval.Rigid.Memo.Tests
+open Fresh.Refine
+
+private def x := I.hole 0
+private def y := I.hole 1
+private def cell := I.field "cell"
+private def inv : Labels := fun k => k == "cell"
+private def plain : Labels := fun _ => false
+private def selfLoop : Constraints := [(x,cell x)]
+private def wide : Constraints := [(cell x,x)]
+private def mixed : Constraints := [(x,.arr (.atom .int) (cell y)),
+  (x,.arr (.atom .bool) (cell (.atom .int)))]
+private def assignmentAt (v : Labels) (cs : Constraints) (i : Nat) :=
+  (solve v cs).map (· i)
+
+#guard (scan plain (graph selfLoop)).values.isNone
+#guard (scan inv (graph selfLoop)).values.isNone
+#guard (solve plain selfLoop).isNone
+#guard assignmentAt plain wide 0 = some .any
+#guard assignmentAt inv [(x,.arr x .any)] 0 = some (.arr .any .any)
+#guard (run inv (nodes mixed) mixed).rounds = 2
+#guard assignmentAt inv mixed 1 = some (.atom .int)
+#guard assignmentAt plain mixed 1 = some .any
+#guard (solve inv ((.atom .bool,y)::mixed)).isNone
+#guard (infer plain ((.atom .bool,y)::mixed)).isSome
+
+private def diamond (depth : Nat) (last : I) : Constraints :=
+  (List.range depth).flatMap (fun i =>
+    let a := I.hole i
+    let b := I.hole (i+1)
+    [(a,.arr b b),(.arr b b,a)]) ++ [(.hole depth,last)]
+
+private def firstRoot (v : Labels) (last : I) :=
+  let g := graph (diamond 12 last)
+  let r := visit v g [] {} (start g x)
+  (r.value.isSome,r.store.visits,r.store.table.length)
+
+#guard firstRoot plain (.atom .int) = (true,25,12)
+#guard firstRoot plain (cell (.hole 12)) = (false,14,13)
+#guard firstRoot inv (cell (.hole 12)) = (false,14,13)
+
+end Fresh.Interval.Rigid.Memo.Tests
+
+#print axioms Fresh.Interval.Rigid.add_in
+#print axioms Fresh.Interval.Rigid.stable_exact
+#print axioms Fresh.Interval.Rigid.Memo.expand
+#print axioms Fresh.Interval.Rigid.Memo.Full.unique
+#print axioms Fresh.Interval.Rigid.Memo.Full.fresh
+#print axioms Fresh.Interval.Rigid.Memo.Full.descend
+#print axioms Fresh.Interval.Rigid.Memo.Full.walk_eq
+#print axioms Fresh.Interval.Rigid.Memo.complete
+#print axioms Fresh.Interval.Rigid.Memo.Store.Sound.remember
+#print axioms Fresh.Interval.Rigid.Memo.Store.Sound.hit
+#print axioms Fresh.Interval.Rigid.Memo.success
+#print axioms Fresh.Interval.Rigid.Memo.collect_ok
+#print axioms Fresh.Interval.Rigid.Memo.pending
+#print axioms Fresh.Interval.Rigid.Memo.finished
+#print axioms Fresh.Interval.Rigid.Memo.candidate
+#print axioms Fresh.Interval.Rigid.Memo.valid
+#print axioms Fresh.Interval.Rigid.Memo.round_exact
+#print axioms Fresh.Interval.Rigid.Memo.finish
+#print axioms Fresh.Interval.Rigid.Memo.complete_checked
+#print axioms Fresh.Interval.Rigid.Memo.sound_checked
+#print axioms Fresh.Interval.Rigid.Memo.solve_sound
+#print axioms Fresh.Interval.Rigid.Memo.solve_exact
+#print axioms Fresh.Interval.Rigid.Memo.rejection
+#print axioms Fresh.Interval.Rigid.Memo.table_exact
+#print axioms Fresh.Interval.Rigid.Memo.principal
+#print axioms Fresh.Interval.Rigid.Memo.visit
+#print axioms Fresh.Interval.Rigid.Memo.scan
+#print axioms Fresh.Interval.Rigid.Memo.run
+
 #print axioms Fresh.Interval.Center.encode_mono
 #print axioms Fresh.Interval.Center.decode_mono
 #print axioms Fresh.Interval.Center.encode_exact

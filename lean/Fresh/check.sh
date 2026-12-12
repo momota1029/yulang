@@ -18,6 +18,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   Interval IntervalRules IntervalGraph IntervalState IntervalChild IntervalBuild IntervalModel \
   IntervalSolver IntervalBounds IntervalNamed IntervalNamedSolver \
   IntervalRigid IntervalDemand IntervalRigidModel IntervalRigidSolver IntervalRigidBounds \
+  IntervalUnroll IntervalMemoWalk IntervalMemoScan IntervalMemoSolver \
   IntervalCenter IntervalCenterSolver IntervalView IntervalReport \
   IntervalScope IntervalLetTyping IntervalLetScheme IntervalLetBounds IntervalLetGenerate \
   IntervalLetSolver IntervalLetUses IntervalLetContext \

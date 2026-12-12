@@ -89,6 +89,9 @@ Rust のソースが Lean のモデルを実装していることの形式証明
 [Problem::solve](src/interval.rs) は変数、基本型、any、単項フィールド、関数型の間の不等式を解く。
 部分式を共有して番号を振り、新しい辺を処理する際にその両端に接する辺から推移関係を追加する。
 関数の引数では上下を入れ替える。不変のフィールドでは複数の上界に等式を課し、新しい辺があれば再度調べる。
+[候補型の構築](src/interval/walk.rs) は [Rigid.Memo](../../lean/Fresh/IntervalMemoSolver.lean) と
+同じく、同一の閉包では完成した上下界の組を再利用する。構築中の組に戻ったら有限木の解はない。
+例えば `α ≤ box α` はこの時点で拒否し、`box α ≤ α` は `α = any` を許す。
 最後に元の不等式を代入後の型で検査する。解の参照には `Solution::get` と `TypeRef::view` を使う。
 
 [Exports::solve](src/interval/exports.rs) は Lean の `Center.compile` に対応する制約を受け取る。
