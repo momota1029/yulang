@@ -1954,6 +1954,15 @@ Rust の全到達状態がこの前提を満たすことは形式検証してい
 [構築時](NominalValue.lean) と [分岐時](NominalSafety.lean) の安全性は外部操作への全応答を含む。
 同じ型引数に値と関数が混ざると、無視する腕以外での利用はこの核の対象外となる。
 
+[命令生成](NominalMachine.lean) は各 constructor に先頭の該当 arm の行き先を付ける。
+payload を無視する場合も構築側の計算は残す。[execute](NominalCompile.lean) は型付けを
+仮定せず、直接評価とこの命令列が外部操作への全ての応答について対応することを示す。
+[initial_cost と decreases](NominalBound.lean) により、条件分岐の最大深さが h のとき、
+最初の観測までに VM を起動する回数は h + 3 以下となる。最後の最大 3 回は閉包の生成、
+引数の評価、本体の実行に使う。VM 内のステップ数や推論時間の上限は含まない。
+`Runs.finite` と `Runs.observe_exact` は、各観測に十分な有限予算が存在し、
+観測に成功したどの予算でも結果とその後の再開が対応することを示す。
+
 Lean への入力は名前解決済みで、一つの宣言、一つの case と任意の深さの条件分岐からなる。
 外側のパターンは guard なしの constructor に限る。再帰的な型引数、record payload、
 複数の位置引数、部分適用、一般の関数を含む言語全体の判定結果は主張しない。

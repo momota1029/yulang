@@ -49,7 +49,7 @@ import Fresh.EffectStackJump
 import Fresh.NativeExports
 import Fresh.LogicTotal
 import Fresh.EscapeBound
-import Fresh.NominalSafety
+import Fresh.NominalBound
 import Fresh.LogicFair
 
 open Fresh
@@ -8633,4 +8633,39 @@ private def useFn (second : Nat) : Source 1 :=
    [⟨nilKey,.call (.lit (.bit true))⟩,⟨justKey,.call (.lit (.int 42))⟩]⟩
 #guard (useFn 0).infer.isNone
 #guard (useFn 1).infer.isSome
+private def runEnum (x : Source 1) := do
+  let (_,p) ← x.compile
+  observe 24 (start p)
+#guard match runEnum optCase with
+  | some (.done (some (.int 42))) => true
+  | _ => false
+#guard match runEnum (useFn 1) with
+  | some (.done (some (.int 42))) => true
+  | _ => false
+#guard match runEnum {optCase with subject := .branch (.lit (.bit false)) optCase.subject (.null nilKey)} with
+  | some (.done (some (.int 0))) => true
+  | _ => false
+#guard match runEnum {optCase with subject := .data justKey (.send (raw ⟨2,0⟩) true)} with
+  | some (.ask _ _ m r) => [0,8].all fun v =>
+    match observe 24 (resume m r v) with
+    | some (.done (some (.int i))) => i == v
+    | _ => false
+  | _ => false
 end Fresh.Effect.Branch.Nominal
+
+#print axioms Fresh.Effect.Branch.Nominal.complete
+#print axioms Fresh.Effect.Branch.Nominal.initial
+#print axioms Fresh.Effect.Branch.Nominal.evaluate
+#print axioms Fresh.Effect.Branch.Nominal.tail
+#print axioms Fresh.Effect.Branch.Nominal.produce
+#print axioms Fresh.Effect.Branch.Nominal.null
+#print axioms Fresh.Effect.Branch.Nominal.data
+#print axioms Fresh.Effect.Branch.Nominal.fn
+#print axioms Fresh.Effect.Branch.Nominal.execute
+#print axioms Fresh.Effect.Branch.Nominal.correct
+#print axioms Fresh.Effect.Branch.Nominal.initial_cost
+#print axioms Fresh.Effect.Branch.Nominal.finish_lt
+#print axioms Fresh.Effect.Branch.Nominal.decreases
+#print axioms Fresh.Effect.Branch.Nominal.Runs.finite
+#print axioms Fresh.Effect.Branch.Nominal.Runs.observe_exact
+#print axioms Fresh.Effect.Branch.Nominal.compiled_pure
