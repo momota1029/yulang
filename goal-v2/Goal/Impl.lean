@@ -20266,6 +20266,559 @@ theorem subtype_record_fields_iff (a b : RecordTy Empty .producer) :
 #print axioms subtype_record_fields_iff
 end AppliedResiduation
 
+namespace AppliedResiduation
+
+private abbrev closed0 : Assignment 0 := Ground.anyAssignment 0
+
+private structure QuotedType {p : Polarity} (t : Ty Empty p) where
+  ann : AnnotationTy (Fin 0)
+  read : (ann.toTy p).subst closed0 = t
+
+private structure QuotedFields {p : Polarity} (t : RecordTy Empty p) where
+  ann : List (Nat × AnnotationTy (Fin 0))
+  read : fieldView closed0 p ann = t
+
+private structure QuotedArgs {p : Polarity} (t : TyArgs Empty p) where
+  ann : List (Variance × AnnotationTy (Fin 0))
+  read : argView closed0 p ann = t
+
+mutual
+  /-- Discover a certificate, not the absence of one. In particular a
+  failed quote of a join or a non-point nested interval is unknown. -/
+  private def quoteType : {p : Polarity} → (t : Ty Empty p) → Option (QuotedType t)
+    | _,.param name => nomatch name
+    | _,.int => some ⟨.int,rfl⟩
+    | _,.bool => some ⟨.bool,rfl⟩
+    | _,.unit => some ⟨.unit,rfl⟩
+    | _,.never => some ⟨.never,rfl⟩
+    | _,.any => some ⟨.any,rfl⟩
+    | p,.arrow a b => do
+      let l ← quoteType a
+      let r ← quoteType b
+      pure ⟨.arrow l.ann r.ann,by
+        change Ty.arrow ((l.ann.toTy p.flip).subst closed0) ((r.ann.toTy p).subst closed0) =
+          Ty.arrow a b
+        rw [l.read,r.read]⟩
+    | _,.union .. => none
+    | _,.inter .. => none
+    | p,.record fs => do
+      let f ← quoteFields fs
+      pure ⟨.record f.ann,by
+        change Ty.record (fieldView closed0 p f.ann) = Ty.record fs
+        rw [f.read]⟩
+    | p,.tycon f as => do
+      let a ← quoteArgs as
+      pure ⟨.applied f a.ann,by
+        change Ty.tycon f (argView closed0 p a.ann) = Ty.tycon f as
+        rw [a.read]⟩
+
+  private def quoteFields : {p : Polarity} → (t : RecordTy Empty p) → Option (QuotedFields t)
+    | _,.nil => some ⟨[],rfl⟩
+    | p,.cons j a tail => do
+      let h ← quoteType a
+      let r ← quoteFields tail
+      pure ⟨(j,h.ann)::r.ann,by
+        change RecordTy.cons j ((h.ann.toTy p).subst closed0) (fieldView closed0 p r.ann) =
+          .cons j a tail
+        rw [h.read,r.read]⟩
+
+  private def quoteArgs : {p : Polarity} → (t : TyArgs Empty p) → Option (QuotedArgs t)
+    | _,.nil => some ⟨[],rfl⟩
+    | p,.cov a tail => do
+      let h ← quoteType a
+      let r ← quoteArgs tail
+      pure ⟨(.covariant,h.ann)::r.ann,by
+        change TyArgs.cov ((h.ann.toTy p).subst closed0) (argView closed0 p r.ann) =
+          .cov a tail
+        rw [h.read,r.read]⟩
+    | p,.contra a tail => do
+      let h ← quoteType a
+      let r ← quoteArgs tail
+      pure ⟨(.contravariant,h.ann)::r.ann,by
+        change TyArgs.contra ((h.ann.toTy p.flip).subst closed0) (argView closed0 p r.ann) =
+          .contra a tail
+        rw [h.read,r.read]⟩
+    | p,.inv l u tail => do
+      let h ← quoteType l
+      let r ← quoteArgs tail
+      if point : (h.ann.toTy .demand).subst closed0 = u then
+        pure ⟨(.invariant,h.ann)::r.ann,by
+          change TyArgs.inv ((h.ann.toTy .producer).subst closed0)
+            ((h.ann.toTy .demand).subst closed0) (argView closed0 p r.ann) =
+            .inv l u tail
+          rw [h.read,point,r.read]⟩
+      else none
+    | p,.unused tail => do
+      let r ← quoteArgs tail
+      pure ⟨(.unused,.unit)::r.ann,by
+        change TyArgs.unused (argView closed0 p r.ann) = .unused tail
+        rw [r.read]⟩
+end
+
+private def mirrorProducer (t : MonoTy) : Option {d : Demand // Mirrored t d} := do
+  let q ← quoteType t
+  let ann := q.ann
+  pure ⟨(ann.toTy .demand).subst closed0,by
+    have m := annotation_mirrored closed0 (fun i => Fin.elim0 i) ann
+    exact Eq.mp (congrArg (fun p => Mirrored p ((ann.toTy .demand).subst closed0)) q.read) m⟩
+
+private def mirrorDemand (d : Demand) : Option {t : MonoTy // Mirrored t d} := do
+  let q ← quoteType d
+  let ann := q.ann
+  pure ⟨(ann.toTy .producer).subst closed0,by
+    have m := annotation_mirrored closed0 (fun i => Fin.elim0 i) ann
+    exact Eq.mp (congrArg (fun p => Mirrored ((ann.toTy .producer).subst closed0) p) q.read) m⟩
+
+/-- Discover separate mirrors of the specified visible slots. The two
+endpoints of an invariant slot are quoted separately, so a valid non-point
+interval is not collapsed to a point. -/
+def discoverAnchors : (b : TyArgs Empty .producer) → Option (AnchoredSpine b)
+  | .nil => some .nil
+  | .cov b tail => do
+    let h ← mirrorProducer b
+    let r ← discoverAnchors tail
+    pure (.cov h.val h.property r)
+  | .contra b tail => do
+    let h ← mirrorDemand b
+    let r ← discoverAnchors tail
+    pure (.contra h.val h.property r)
+  | .inv l u tail => do
+    let h ← mirrorProducer l
+    let k ← mirrorDemand u
+    let r ← discoverAnchors tail
+    pure (.inv h.val k.val h.property k.property r)
+  | .unused tail => do
+    let r ← discoverAnchors tail
+    pure (.unused r)
+
+/-- An actual closed decision, with an explicit unknown outside its
+certificate fragment. A positive or negative answer is exact. -/
+def decideApplied? (f : Nat) (b : TyArgs Empty .producer) (a : MonoTy) : Option Bool :=
+  if b.modes = [] then none else (discoverAnchors b).map (fun cert => checkAnchoredApplied f cert a)
+
+theorem decideApplied_answer_iff (f : Nat) (b : TyArgs Empty .producer) (a : MonoTy)
+    (answer : Bool) (out : decideApplied? f b a = some answer) :
+    answer = true ↔ Subtype a (.tycon f b) := by
+  unfold decideApplied? at out
+  by_cases ar : b.modes = []
+  · simp [ar] at out
+  · rw [ite_eq_right ar] at out
+    obtain ⟨cert,_,rfl⟩ := Option.map_eq_some_iff.mp out
+    exact checkAnchoredApplied_iff f cert ar a
+
+#print axioms decideApplied_answer_iff
+end AppliedResiduation
+
+namespace AppliedResiduation
+
+private def decideMirror? (a b : MonoTy) : Option Bool :=
+  (mirrorProducer b).map fun test => Ground.accepts a test.val
+
+private theorem decideMirror_answer_iff (a b : MonoTy) (answer : Bool)
+    (found : decideMirror? a b = some answer) :
+    answer = true ↔ Subtype a b := by
+  obtain ⟨test,_,rfl⟩ := Option.map_eq_some_iff.mp found
+  exact (Ground.mirrored_subtype_iff a b test.val test.property).symm
+
+/-- Compare closed producers where an exact certificate is available.
+Reflexivity needs validity, not a mirror. An applied head uses endpoint
+certificates independently; other shapes try an annotation mirror.
+An unanswered comparison is not a negative answer. -/
+private def decideLeafSubtype? (a b : MonoTy) : Option Bool :=
+  if a = b then some (Ground.validTy a) else
+    match b with
+    | .tycon f slots =>
+      match decideApplied? f slots a with
+      | some answer => some answer
+      | none => decideMirror? a b
+    | _ => decideMirror? a b
+
+private theorem decideLeafSubtype_answer_iff (a b : MonoTy) (answer : Bool)
+    (found : decideLeafSubtype? a b = some answer) :
+    answer = true ↔ Subtype a b := by
+  unfold decideLeafSubtype? at found
+  by_cases eq : a = b
+  · rw [ite_eq_left eq] at found
+    cases Option.some.inj found
+    subst b
+    exact (Ground.valid_iff a).trans ⟨fun valid => ⟨valid,valid,fun _ _ proof => proof⟩,fun h => h.1⟩
+  · rw [ite_eq_right eq] at found
+    cases b
+    all_goals try exact decideMirror_answer_iff _ _ _ found
+    case tycon f slots =>
+      cases read : decideApplied? f slots a with
+      | none => exact decideMirror_answer_iff _ _ _ (by simpa only [read] using found)
+      | some yes =>
+        have same : yes = answer := Option.some.inj (by simpa only [read] using found)
+        subst answer
+        exact decideApplied_answer_iff _ _ _ _ read
+
+private def AnswerExact (r : Option Bool) (P : Prop) : Prop :=
+  ∀ v, r = some v → (v = true ↔ P)
+
+end AppliedResiduation
+
+namespace AppliedResiduation
+
+/-- A proof-producing partial decision. Erasure leaves a three-way runtime
+result; lack of a witness is distinct from an actual counterproof. -/
+private inductive Partial (P : Prop) where
+  | yes : P → Partial P
+  | no : (¬ P) → Partial P
+  | unknown : Partial P
+
+private def Partial.answer {P : Prop} : Partial P → Option Bool
+  | .yes _ => some true
+  | .no _ => some false
+  | .unknown => none
+
+private theorem Partial.answer_exact {P : Prop} (d : Partial P) : AnswerExact d.answer P := by
+  intro b found
+  cases d with
+  | yes proof => cases Option.some.inj found; exact ⟨fun _ => proof,fun _ => rfl⟩
+  | no refute =>
+    cases Option.some.inj found
+    exact ⟨fun h => False.elim (Bool.false_ne_true h),fun h => False.elim (refute h)⟩
+  | unknown => cases found
+
+private def Partial.ofAnswer {P : Prop} (result : Option Bool) (exactly : AnswerExact result P) :
+    Partial P :=
+  match result with
+  | some true => .yes ((exactly true rfl).mp rfl)
+  | some false => .no fun proof => Bool.false_ne_true ((exactly false rfl).mpr proof)
+  | none => .unknown
+
+private def Partial.ofBool {P : Prop} (b : Bool) (exactly : b = true ↔ P) : Partial P :=
+  Partial.ofAnswer (some b) (fun _ found => Option.some.inj found ▸ exactly)
+
+private def Partial.cast {P Q : Prop} (d : Partial P) (eq : P ↔ Q) : Partial Q :=
+  match d with
+  | .yes proof => .yes (eq.mp proof)
+  | .no refute => .no (fun proof => refute (eq.mpr proof))
+  | .unknown => .unknown
+
+private def Partial.and {P Q : Prop} (p : Partial P) (q : Unit → Partial Q) : Partial (P ∧ Q) :=
+  match p with
+  | .no refuse => .no (fun h => refuse h.1)
+  | .yes witness =>
+    match q () with
+    | .yes proof => .yes ⟨witness,proof⟩
+    | .no refuse => .no (fun h => refuse h.2)
+    | .unknown => .unknown
+  | .unknown =>
+    match q () with
+    | .no refuse => .no (fun h => refuse h.2)
+    | _ => .unknown
+
+private def Partial.all {α : Type} {P : α → Prop}
+    (f : ∀ a, Partial (P a)) : (xs : List α) → Partial (∀ a ∈ xs, P a)
+  | [] => .yes (by simp)
+  | x::xs => ((f x).and fun _ => Partial.all f xs).cast (by
+      constructor
+      · rintro ⟨one,rest⟩ a whenIn
+        exact (List.mem_cons.mp whenIn).elim (fun h => h.symm ▸ one) (rest a)
+      · exact fun h => ⟨h x (.head _),fun a ha => h a (.tail _ ha)⟩)
+
+private def validDecision {p : Polarity} (a : Ty Empty p) : Partial a.Valid :=
+  .ofBool (Ground.validTy a) (Ground.valid_iff a)
+
+private def contraDecision (a b : Demand) : Partial (ContraOrder a b) :=
+  if same : a = b then .yes (by subst b; exact fun _ _ _ h => h)
+  else match mirrorDemand b with
+    | some c => .ofBool (Ground.guarantees c.val a) (contra_mirror_iff a b c.val c.property).symm
+    | none => .unknown
+
+private def lowerDecision (a b : MonoTy) : Partial (LowerOrder a b) :=
+  if same : a = b then .yes (by subst b; exact fun _ _ h => h)
+  else match mirrorProducer b with
+    | some c => .ofBool (Ground.guarantees a c.val) (lower_mirror_iff a b c.val c.property).symm
+    | none => .unknown
+
+private def upperDecision (a b : Demand) : Partial (UpperOrder a b) :=
+  if same : a = b then .yes (by subst b; exact fun _ _ h => h)
+  else match mirrorDemand b with
+    | some c => .ofBool (Ground.guarantees c.val a) (upper_mirror_iff a b c.val c.property).symm
+    | none => .unknown
+
+private def subtypeNeverDecision (b : MonoTy) : Partial (Subtype .never b) :=
+  (validDecision b).cast ⟨never_subtype b,fun h => h.2.1⟩
+
+private theorem subtype_any_iff (a : MonoTy) : Subtype a .any ↔ a.Valid := by
+  constructor
+  · exact fun h => h.1
+  · intro v
+    refine ⟨v,trivial,?_⟩
+    intro c req pass
+    refine ⟨v,pass.2.1,?_⟩
+    intro n q want
+    have fromTop := pass.2.2 n q want
+    cases n <;> cases q <;> simp [Probe.holdsAt,Probe.step] at fromTop ⊢
+    all_goals exact (False.elim fromTop)
+
+
+private def partialSpine (go : ∀ a b, Partial (Subtype a b)) :
+    (a b : TyArgs Empty .producer) → Partial (SpineOrder a b)
+  | .nil,.nil => .yes .nil
+  | .cov a as,.cov b bs =>
+    ((go a b).and fun _ => partialSpine go as bs).cast
+      ⟨fun h => .cov h.1 h.2,fun h => by cases h; exact ⟨‹Subtype _ _›,‹SpineOrder _ _›⟩⟩
+  | .contra a as,.contra b bs =>
+    ((contraDecision a b).and fun _ => partialSpine go as bs).cast
+      ⟨fun h => .contra h.1 h.2,fun h => by cases h; exact ⟨‹ContraOrder _ _›,‹SpineOrder _ _›⟩⟩
+  | .inv l h as,.inv r k bs =>
+    ((lowerDecision l r).and fun _ =>
+      (upperDecision h k).and fun _ => partialSpine go as bs).cast
+      ⟨fun h => .inv h.1 h.2.1 h.2.2,fun h => by
+        cases h
+        exact ⟨‹LowerOrder _ _›,‹UpperOrder _ _›,‹SpineOrder _ _›⟩⟩
+  | .unused as,.unused bs =>
+    (partialSpine go as bs).cast ⟨SpineOrder.unused,fun h => by cases h; assumption⟩
+  | .nil,.cov ..
+  | .nil,.contra ..
+  | .nil,.inv ..
+  | .nil,.unused .. => .no (fun no => by cases no)
+  | .cov ..,.nil
+  | .cov ..,.contra ..
+  | .cov ..,.inv ..
+  | .cov ..,.unused .. => .no (fun no => by cases no)
+  | .contra ..,.nil
+  | .contra ..,.cov ..
+  | .contra ..,.inv ..
+  | .contra ..,.unused .. => .no (fun no => by cases no)
+  | .inv ..,.nil
+  | .inv ..,.cov ..
+  | .inv ..,.contra ..
+  | .inv ..,.unused .. => .no (fun no => by cases no)
+  | .unused ..,.nil
+  | .unused ..,.cov ..
+  | .unused ..,.contra ..
+  | .unused ..,.inv .. => .no (fun no => by cases no)
+termination_by a _ => sizeOf a
+
+private def partialApplied (go : ∀ a b, Partial (Subtype a b)) (family : Nat)
+    (a : MonoTy) (b : TyArgs Empty .producer) (nonempty : b.modes ≠ []) :
+    Partial (Subtype a (.tycon family b)) :=
+  if valid : Ground.validArgs b = true then
+    let bv := (validArgs_exact b).mp valid
+    match found : collectApplied family b.modes a with
+    | none => .no (fun h => by
+      obtain ⟨parts,existsParts,_⟩ := (subtype_to_applied_collect_iff family b bv nonempty a).mp h
+      rw [found] at existsParts
+      contradiction)
+    | some parts =>
+      (Partial.all (fun t =>
+        (Partial.ofBool (Ground.validArgs t) (validArgs_exact t)).and
+          (fun _ => partialSpine go t b)) parts).cast
+        ((Iff.intro (fun yes => ⟨parts,found,yes⟩) (fun h => by
+          obtain ⟨ps,read,property⟩ := h
+          cases Option.some.inj (found.symm.trans read)
+          exact property)).trans (subtype_to_applied_collect_iff family b bv nonempty a).symm)
+  else .no (fun h => valid ((validArgs_exact b).mpr h.2.1))
+
+private def fieldComparison (go : ∀ a b, Partial (Subtype a b))
+    (a b : RecordTy Empty .producer) (j : Nat) :
+    Partial (∀ t, Ground.fieldAt b j = some t →
+      ∃ u, Ground.fieldAt a j = some u ∧ Subtype u t) :=
+  match found : Ground.fieldAt b j with
+  | none => .yes (by intro t h; contradiction)
+  | some t =>
+    match value : Ground.fieldAt a j with
+    | none => .no (by
+      intro yes
+      obtain ⟨_,read,_⟩ := yes t rfl
+      cases read)
+    | some u =>
+      (go u t).cast ⟨fun sub v read => by
+        cases Option.some.inj read
+        exact ⟨u,rfl,sub⟩,
+        fun h => by
+          obtain ⟨v,read,sub⟩ := h t rfl
+          cases Option.some.inj read
+          exact sub⟩
+
+private def partialRecord (go : ∀ a b, Partial (Subtype a b))
+    (a b : RecordTy Empty .producer) : Partial (Subtype (.record a) (.record b)) :=
+  ((validDecision (.record a)).and fun _ =>
+    (validDecision (.record b)).and fun _ =>
+      Partial.all (fieldComparison go a b) (Ground.labels b)).cast
+    ((Iff.intro
+      (fun h => ⟨h.1,h.2.1,fun j t found => h.2.2 j ((Ground.found_info b j t found).1) t found⟩)
+      (fun h => ⟨h.1,h.2.1,fun j _ => h.2.2 j⟩)).trans (subtype_record_fields_iff a b).symm)
+
+
+private def partialArrow (go : ∀ a b, Partial (Subtype a b))
+    (a c : Demand) (b d : MonoTy) :
+    Partial (Subtype (.arrow a b) (.arrow c d)) :=
+  ((validDecision a).and fun _ =>
+    (validDecision c).and fun _ =>
+      (contraDecision a c).and fun _ => go b d).cast
+    (subtype_arrow_slots_iff a c b d).symm
+
+private def leafDecision (a b : MonoTy) : Partial (Subtype a b) :=
+  Partial.ofAnswer (decideLeafSubtype? a b) (decideLeafSubtype_answer_iff a b)
+
+/-- One admitted target branch suffices. Two rejected individual branches
+do not refute the comparison to their union. -/
+private def partialUnionTarget (go : ∀ a b, Partial (Subtype a b))
+    (a l r : MonoTy) : Partial (Subtype a (.union l r)) :=
+  match validDecision (.union l r : MonoTy) with
+  | .no bad => .no (fun h => bad h.2.1)
+  | .unknown => .unknown
+  | .yes valid =>
+    match go a l with
+    | .yes h => .yes (subTrans h (DeferredCase.left_below_join l r valid.1 valid.2))
+    | _ =>
+      match go a r with
+      | .yes h => .yes (subTrans h (DeferredCase.right_below_join l r valid.1 valid.2))
+      | _ => .unknown
+
+private def composeSubtype : Nat → (a b : MonoTy) → Partial (Subtype a b)
+  | 0,a,b => leafDecision a b
+  | n+1,a,b =>
+    match leafDecision a b with
+    | .unknown =>
+      match a,b with
+      | .never,b => subtypeNeverDecision b
+      | a,.any => (validDecision a).cast (subtype_any_iff a).symm
+      | .union u v,b =>
+        ((composeSubtype n u b).and fun _ => composeSubtype n v b).cast
+          (DeferredCase.subtype_union_iff u v b).symm
+      | a,.union l r => partialUnionTarget (composeSubtype n) a l r
+      | .arrow a b,.arrow c d => partialArrow (composeSubtype n) a c b d
+      | .record a,.record b => partialRecord (composeSubtype n) a b
+      | a,.tycon family args =>
+        if arity : args.modes ≠ [] then
+          partialApplied (composeSubtype n) family a args arity
+        else .unknown
+      | _,_ => .unknown
+    | answer => answer
+
+/-- A recursive closed comparator. Producer unions recurse on all source
+arms; function results, visible record fields and covariant arguments
+recurse on their true subtype obligations. The recursion budget is
+derived from the two finite type trees, not from examples or head counts. -/
+def decideClosedSubtype? (a b : MonoTy) : Option Bool :=
+  (composeSubtype (Ground.nodes a + Ground.nodes b + 1) a b).answer
+
+theorem decideClosedSubtype_answer_iff (a b : MonoTy)
+    (answer : Bool) (found : decideClosedSubtype? a b = some answer) :
+    answer = true ↔ Subtype a b :=
+  (composeSubtype (Ground.nodes a + Ground.nodes b + 1) a b).answer_exact answer found
+
+#print axioms decideClosedSubtype_answer_iff
+end AppliedResiduation
+
+namespace AppliedResiduation
+
+/-- This certifies a row at an already supplied closed assignment. It is
+not a search for, or a refutation of, coherent assignments. -/
+def checkClosedRow? {n : Nat} (x : Assignment n) (r : Bound (Fin n)) : Option Bool :=
+  match r with
+  | .subtype a b => decideClosedSubtype? (a.subst x) (b.subst x)
+  | .accepts .. | .within .. => some (Ground.checkRow x r)
+
+theorem checkClosedRow_answer_iff {n : Nat} (x : Assignment n) (r : Bound (Fin n))
+    (answer : Bool) (found : checkClosedRow? x r = some answer) :
+    answer = true ↔ Centers.Holds x r := by
+  cases r with
+  | subtype a b => exact decideClosedSubtype_answer_iff (a.subst x) (b.subst x) answer found
+  | accepts a d =>
+    cases Option.some.inj found
+    exact Ground.supported_check_iff x (.accepts a d) trivial
+  | within j lo hi =>
+    cases Option.some.inj found
+    exact Ground.supported_check_iff x (.within j lo hi) trivial
+
+#print axioms decideClosedSubtype_answer_iff
+#print axioms checkClosedRow_answer_iff
+end AppliedResiduation
+
+namespace AppliedResiduation
+
+private def meetAnswers : Option Bool → Option Bool → Option Bool
+  | some false,_ => some false
+  | _,some false => some false
+  | some true,some true => some true
+  | _,_ => none
+
+private theorem meet_exact {P Q : Prop} (a b : Option Bool)
+    (left : AnswerExact a P) (right : AnswerExact b Q) :
+    AnswerExact (meetAnswers a b) (P ∧ Q) := by
+  intro v h
+  cases a with
+  | none =>
+    cases b with
+    | none => cases h
+    | some b =>
+      cases b with
+      | false =>
+        cases Option.some.inj h
+        have q : ¬ Q := fun h => Bool.false_ne_true ((right false rfl).mpr h)
+        simp [q]
+      | true => cases h
+  | some a =>
+    cases a with
+    | false =>
+      cases Option.some.inj h
+      have p : ¬ P := fun h => Bool.false_ne_true ((left false rfl).mpr h)
+      simp [p]
+    | true =>
+      cases b with
+      | none => cases h
+      | some b =>
+        cases b with
+        | false =>
+          cases Option.some.inj h
+          have q : ¬ Q := fun h => Bool.false_ne_true ((right false rfl).mpr h)
+          simp [q]
+        | true =>
+          cases Option.some.inj h
+          exact ⟨fun _ => ⟨(left true rfl).mp rfl,(right true rfl).mp rfl⟩,fun _ => rfl⟩
+
+private def checkClosedRows? {n : Nat} (x : Assignment n) : List (Bound (Fin n)) → Option Bool
+  | [] => some true
+  | r::rs => meetAnswers (checkClosedRow? x r) (checkClosedRows? x rs)
+
+private theorem checkClosedRows_exact {n : Nat} (x : Assignment n) (rs : List (Bound (Fin n))) :
+    AnswerExact (checkClosedRows? x rs) (∀ r ∈ rs, Centers.Holds x r) := by
+  induction rs with
+  | nil =>
+    intro b h
+    cases Option.some.inj h
+    simp
+  | cons r rs ih =>
+    intro b h
+    exact (meet_exact _ _ (checkClosedRow_answer_iff x r) ih b h).trans
+      ⟨fun ⟨left,right⟩ u hit =>
+        (List.mem_cons.mp hit).elim (fun same => same.symm ▸ left) (fun more => right u more),
+       fun all => ⟨all _ (.head _),fun u h => all u (.tail _ h)⟩⟩
+
+/-- A certifying checker for a supplied closed assignment. A negative
+answer is about this assignment, not the existence of a different one. -/
+def checkClosedWitness? (s : Scheme) (x : Assignment s.parameters) : Option Bool :=
+  meetAnswers (some (Ground.validTy (s.body.subst x))) (checkClosedRows? x s.bounds)
+
+theorem checkClosedWitness_answer_iff (s : Scheme) (x : Assignment s.parameters)
+    (v : Bool) (found : checkClosedWitness? s x = some v) :
+    v = true ↔ (s.body.subst x).Valid ∧ ∀ r ∈ s.bounds, Centers.Holds x r := by
+  have body : AnswerExact (some (Ground.validTy (s.body.subst x))) (s.body.subst x).Valid := by
+    intro b h
+    cases Option.some.inj h
+    exact Ground.valid_iff _
+  exact meet_exact _ _ body (checkClosedRows_exact x s.bounds) v found
+
+theorem checkClosedWitness_instance (s : Scheme) (x : Assignment s.parameters)
+    (c : Coherent x) (found : checkClosedWitness? s x = some true) :
+    s.Instance (s.body.subst x) := by
+  obtain ⟨valid,rows⟩ := (checkClosedWitness_answer_iff s x true found).mp rfl
+  refine ⟨valid,x,c,?_,rfl⟩
+  intro row hit
+  cases row <;> exact rows _ hit
+
+#print axioms checkClosedWitness_answer_iff
+#print axioms checkClosedWitness_instance
+end AppliedResiduation
+
 end Compositional
 
 end Yulang.Goal.Impl
