@@ -116,7 +116,9 @@ Rust のソースが Lean のモデルを実装していることの形式証明
 再帰の打ち切り、任意精度整数、入口の型の検査を行う。
 
 `sh lean/Fresh/check.sh --rust` は Lean の検証後に [RunInterval.lean](../../lean/RunInterval.lean) の
-不等式に対する受理・拒否を [check_interval](examples/check_interval.rs) で照合する。
+不等式に対する受理・拒否と、受理時の各型変数への代入を [check_interval](examples/check_interval.rs)
+で照合する。型変数は入力式から Rust 側でも集め、欠落と重複を検出する。
+照合用の JSON では拒否を `null`、変数のない問題の受理を `[]` で表す。
 続いて [RunMono.lean](../../lean/RunMono.lean) から関数群の定義と制約、呼び出し側の式と捕捉した値、
 命令の下書き、選択計画、期待する命令列と実行結果を出力する。
 [check_mono](examples/check_mono.rs) は関数群の定義から推論する経路と、Lean の制約と選択計画から

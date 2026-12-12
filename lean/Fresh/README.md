@@ -3240,12 +3240,14 @@ Yulang の構造部分型判定・正則再帰型の求解とその依存先、F
 [検証例・公理一覧](Audit.lean) を検査する。
 `sh lean/Fresh/check.sh --rust` を使うと、続いて [yu-core](../../crates/yu-core/README.md) と
 型区間、署名の選択、単相化した命令列、実行結果、拒否例を照合する。
-[RunInterval.lean](../RunInterval.lean) は共変・不変のフィールドを含む不等式を両方のソルバーに渡し、
-`Rigid.solve` の成否を比較する。[RunMono.lean](../RunMono.lean) は再帰関数群から生成した
+[RunInterval.lean](../RunInterval.lean) は共変・不変のフィールドを含む不等式について、
+`Rigid.solve`、`Rigid.Memo.solve`、Rust の `Problem::solve` の成否を比較する。
+受理した場合は、関数やフィールドの内側にだけ現れる変数も含めて各変数に割り当てた型を比較する。
+[RunMono.lean](../RunMono.lean) は再帰関数群から生成した
 必須制約と各関数のスキームを [IntervalExport.lean](IntervalExport.lean) の形式で渡す。
 [RecursiveExport.lean](RecursiveExport.lean) は同じ関数群の一般化前の定義を出力する。
 Rust はこの定義から SCC、method の選択、区間の一般化、命令列を計算する。
 二通りの入力について各署名列に対する求解結果と Lean の `available` の成否を比較する。
-この照合は Rust の実装全体の正しさや、返す証人の一致を保証しない。
+これらの照合で証人の一致を確認する範囲は型区間のテスト入力に限る。Rust 実装の形式検証は行っていない。
 一般の let 多相、複数フィールド、再帰型、effect を全て組み合わせた言語全体の推論、
 一般の cast、Yulang 全体の型判断との保存・反映は対象外。
