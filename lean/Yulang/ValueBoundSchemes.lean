@@ -26,6 +26,8 @@ handled by separate solver layers.
 
 namespace Yulang.ValueBoundSchemes
 
+attribute [local instance] FiniteWorklist.finMembership
+
 open StructuralBase ValueBounds
 
 universe u

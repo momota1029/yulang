@@ -43,15 +43,21 @@ Fun(Comp(A, ρin), Comp(B, ρout))
 
 ### 10.3.1 family と出現を分ける
 
-effect の出現は、**family とその型引数を含む key**、およびどの呼出境界から保護されているかを持つ。表示上の family 名だけを比較して capture を決めない。内部の境界識別子は公開型の一部ではない。
+[章5.1a](05-effects.md) の決定に従い、行の項目と境界の許可を親コンストラクタの宣言 ID ごとにまとめる。
+型引数が未解決でも、各引数位置には一つの区間を置く。受け取り側には届き得る型の union を、
+再開側には応答に課される型の intersection を集める。両側を直接つなぐ使い方を検査するときに
+下界から上界への制約を生成する。[章5.1b](05-effects.md) の共有状態では、各書き込みの型を
+`Lᵢ`、各読み出しの要求型を `Uⱼ` とすると、同じ中心 `b` に `Lᵢ ≤ b` と `b ≤ Uⱼ` を課す。
+これにより `Lᵢ ≤ Uⱼ` が従い、状態に対する追加制約も同じ `b` を参照できる。
+operation 固有の多相変数は 5.1 の署名検査で扱う。
 
-同じ `io` に対して、局所で明示された出現と、callback 由来の保護された出現は同時に存在できる。行を family 名の集合に潰してから handler で減算すると、後者を誤って消してしまう。
+捕捉の key は親と operation の組である。型引数は静的な検査に使い、dispatch の分岐には使わない。
+同じ親でも別の operation は残る。同じ operation でも、局所の出現と callback 由来の保護された
+出現が同時に存在できる。各出現の境界ごとの重みを残してから、対象位置で見える分を処理する。
+内部の境界識別子は公開型の一部ではない。
 
-`ref_update int` と `ref_update str` も別の key である。未解決の型引数を照合するときは、その不変性に対応する型制約を残す。型引数を捨てて同じ family として処理しない。
-
-ここで key に含める型引数は **act/family 自身の引数**である。operation-local な多相変数まで dispatch identity に混ぜない。後者は、呼出側の具体化と handler 側の抽象型を対応させる署名の検査に属する。
-
-実行時の dispatch には operation 自体の識別子も必要である。`OperationKey` は family・operation・型引数を保持する。同じ family に二つの operation があって、一方だけを処理しても、もう一方は残る。family 行の entry を丸ごと消すには、operation の被覆が十分であることを示すか、未処理の operation に対応する family を残す。source の不完全な handler をどう診断するかは、この内部表現だけでは決めない。
+出典: 章5.1a、5.2、5.4、2026-12-12 のユーザー決定。型引数を key に含める旧モデルを参照する節は、
+そのモデルの証明範囲を述べたものである。現行の断片は [Fresh の検証](../lean/Fresh/README.md) に記す。
 
 ### 10.3.2 保護・許可・解除
 
@@ -191,7 +197,7 @@ operationの署名を `k : P → Q`、宣言された追加行を `δ`、payload
 Q ! (ρp ∪ {k} ∪ δ)
 ```
 
-となる。追加行があってもoperation自身のeffectを消さない。`k` はfamily・operation・family型引数を含む解決済みkeyである。単相署名を保ったまま、有限個のoperation-local型変数を持つ `PolySignature α n` も扱う。署名の入出力ではambient slot `α` と局所型変数 `Fin n` を区別する。呼出側の `polyRequestConstraints` は局所型の割当てを存在量化し、`poly_request_constraints_exact` は「ある割当てで独立なrequest規則が成立する」との同値を証明する。この存在量化は、呼ぶ側が任意の型を選べるという章5.1の規則を表す。呼出しごとに量化し、別の呼出しと局所型を共有しない。
+となる。追加行があってもoperation自身のeffectを消さない。この旧モデルでは `k` に family・operation・family 型引数を含めていた（現行の扱いは 10.3.1）。単相署名を保ったまま、有限個のoperation-local型変数を持つ `PolySignature α n` も扱う。署名の入出力ではambient slot `α` と局所型変数 `Fin n` を区別する。呼出側の `polyRequestConstraints` は局所型の割当てを存在量化し、`poly_request_constraints_exact` は「ある割当てで独立なrequest規則が成立する」との同値を証明する。この存在量化は、呼ぶ側が任意の型を選べるという章5.1の規則を表す。呼出しごとに量化し、別の呼出しと局所型を共有しない。
 
 actionの型を `A ! ρ` とするhandlerでは、value armに純粋な `A` を渡す。operation armには純粋なpayload `P` と、純粋な関数値としての継続
 
@@ -385,7 +391,7 @@ computation引数、値制限付きの多相let、computed letの共有、関数
 
 `RecursiveEffects.Conservativity.generate_preserved` は、既存の `Inference.Expr` の全constructorについて、生成formulaが旧生成結果の埋込みと等しいことを証明する。fresh slotの配置、値制限letの両分岐、principal schemeの結果binderを含めて保存する。`generated_core_exact` と `principal_core_exact` は既存の `Inference.Typing` そのものとの一致も導く。
 
-operationのkeyは10.5.2と同じく、family・operation・family型引数を区別する解決済み識別子を想定する。genericな `Key` にfamily名だけを渡してoperationの区別を潰してよい、という意味ではない。`RecursiveEffectExamples` は入れ子handler、effectを含む多相lambda、未使用のcomputation引数とcomputed letを検査する。armの再送出、保護、負の解除差分を空行へ消せないことは、任意の結果型とslot割当てについて示す。
+この旧モデルでの operation の key は 10.5.2 と同じく、family・operation・family 型引数を区別していた（現行の扱いは 10.3.1）。genericな `Key` にfamily名だけを渡してoperationの区別を潰してよい、という意味ではない。`RecursiveEffectExamples` は入れ子handler、effectを含む多相lambda、未使用のcomputation引数とcomputed letを検査する。armの再送出、保護、負の解除差分を空行へ消せないことは、任意の結果型とslot割当てについて示す。
 
 ## 10.12 型付けから実際のeffect上界へ
 

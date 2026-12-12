@@ -65,6 +65,10 @@ theorem inspect_sound (leRow : Row → Row → Prop) (rowRefl : ∀ row, leRow r
     (edge : NestedValueSolver.Edge n)
     (subtype : NodeSubtype modelGraph leRow (valuation edge.1) (valuation edge.2)) :
     InspectionHolds modelGraph leRow valuation (NestedValueSolver.inspect (graph edge.1) (graph edge.2)) := by
+  letI isVariable (node : NestedValueSolver.Node n Row) : Decidable (node = .var) := by
+    cases node with
+    | var => exact isTrue rfl
+    | _ => exact isFalse (fun h => by contradiction)
   by_cases sourceVariable : graph edge.1 = .var
   · simp [sourceVariable, NestedValueSolver.inspect, InspectionHolds, RequirementsHolds]
   by_cases targetVariable : graph edge.2 = .var

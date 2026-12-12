@@ -160,7 +160,7 @@ theorem saturate_nodup [DecidableEq Fact] (rules : List (Rule Fact)) (facts : Li
 
 theorem saturate_length_le [DecidableEq Fact] (rules : List (Rule Fact)) (facts : List Fact)
     (complete : ∀ fact, fact ∈ facts) : (saturate rules facts).length ≤ facts.length :=
-  (saturate_nodup rules facts).length_le_of_subset (fun fact _ => complete fact)
+  FiniteWorklist.nodup_bound (saturate_nodup rules facts) (fun fact _ => complete fact)
 
 theorem run_sound [DecidableEq Fact] (rules : List (Rule Fact)) (facts : List Fact)
     (capacity : Nat) (seen : List Fact) (sound : ∀ fact ∈ seen, Derives rules fact) :

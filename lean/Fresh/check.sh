@@ -1,0 +1,100 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+trap 'rm -f "$out"/Fresh/*.olean "$out"/Yulang/*.olean; rmdir "$out/Fresh" "$out/Yulang" "$out"' EXIT
+mkdir "$out/Fresh" "$out/Yulang"
+export LEAN_PATH="$out"
+# Rebuild the structural comparison and regular scheme solver from source.
+for module in Types StructuralBase StructuralCut Inference Effects Directed \
+  EffectInference RowInference SignedStructural StructuralDecisions \
+  RegularValueTypes FiniteWorklist StructuralRowResolution ValueBounds \
+  ValueBoundElimination ValueUpperBounds ValueBoundSchemes LayerBoundTemplates \
+  FiniteHorn NestedValueSolver RigidValueLayers RegularNestedModels \
+  RegularValueCoalescing RegularSchemeInference; do
+  lean --trust=0 -o "$out/Yulang/$module.olean" "Yulang/$module.lean"
+done
+for module in Inference Search Scheme Compress Transport Bound Reference Refine Pass Progress Limit Cycle Decide Solver Qualified Companion Flow Dispatch Chain Deferred Associated Resolve Recursive Feedback Horn Components Split Union Bounds Regroup UnionInference Settlement Parameter Poly Extrude ExtrudeShape ExtrudeCost Capture CaptureLet CaptureBounds CapturedMethod CapturedLet CapturedLocal RecBlock SccGeneralize SccCapture RefineWitness BlockPass BlockBound BlockCycle BlockSolver SccSolver BodyBounds BodySource BodyTyping BodyBlock BodySolver LinkedTyping LinkedOrder LinkedModel LinkedScheme LinkedSolver LinkedStep LinkedBlock LinkedStage LinkedPlan \
+  Interval IntervalRules IntervalGraph IntervalState IntervalChild IntervalBuild IntervalModel \
+  IntervalSolver IntervalBounds IntervalNamed IntervalNamedSolver \
+  IntervalRigid IntervalDemand IntervalRigidModel IntervalRigidSolver IntervalRigidBounds \
+  IntervalCenter IntervalCenterSolver IntervalView IntervalReport \
+  IntervalScope IntervalLetTyping IntervalLetScheme IntervalLetBounds IntervalLetGenerate \
+  IntervalLetSolver IntervalLetUses IntervalLetContext \
+  IntervalSpecialize IntervalPolicy IntervalMethod IntervalMethodChoice IntervalMethodModel \
+  IntervalMethodGraph IntervalMethodExport IntervalMethodScc IntervalMethodSchedule \
+  IntervalMethodLet IntervalMethodTerminal IntervalMethodUse \
+  IntervalComponents IntervalComponentTyping IntervalComponentScheme IntervalComponentBuild \
+  IntervalComponentOrder IntervalComponentSolver IntervalComponentSource IntervalComponentDispatch \
+  IntervalComponentInference IntervalComponentUse IntervalComponentLet \
+  IntervalCache IntervalCacheGrowth IntervalCacheReady IntervalReceiver IntervalWave \
+  IntervalOnlineStage IntervalOnlineRun IntervalOnlinePlan IntervalOnlineTyping \
+  IntervalOnlineSafety IntervalOnlineSolver \
+  IntervalRoleResult IntervalDeferred IntervalSettle IntervalQualifiedCache IntervalSelection \
+  IntervalRoleSlots IntervalRoleCatalog IntervalRoleEvidence \
+  IntervalAlternatives IntervalQualifiedScheme IntervalQualifiedBuild IntervalQualifiedSolver \
+  IntervalFamilyLet IntervalQualifiedLet IntervalQualifiedSafety \
+  IntervalRoleSharing IntervalRoleTyping IntervalRoleTransport IntervalRoleBindings \
+  IntervalRoleDirect IntervalRoleSolver \
+  IntervalWhereStack IntervalWhereWalk IntervalWhereTable IntervalWhereLoop \
+  IntervalWhereSize IntervalWhereMatch IntervalWhereRule IntervalWhereRegistry \
+  IntervalWhereResolve IntervalWherePrefix IntervalWhereAnalysis IntervalWhereWitness \
+  IntervalWhereCatalog IntervalWhereSolver \
+  IntervalUniversal IntervalUniversalSolver IntervalUniversalTyping IntervalUniversalNames \
+  IntervalUnifyStep IntervalUnifyReduce IntervalUnify \
+  IntervalImplLayout IntervalImplSignature IntervalImplOutputs IntervalImplSpecialize \
+  IntervalImplDictionary IntervalImplDispatch \
+  IntervalRankTwo IntervalRankTwoUse \
+  EffectOrigin EffectTrace EffectTransport EffectCast \
+  EffectDemand EffectIntervals EffectSyntax \
+  EffectEval EffectCorrect EffectVisibility \
+  EffectLocal EffectHygiene EffectResidual \
+  EffectChecked EffectBoundary EffectEscape EffectActivation \
+  EffectParents EffectOpen EffectSubtract EffectShared \
+  EffectCorrelation EffectState EffectContracts EffectSummary EffectPlan \
+  EffectLambda EffectSource EffectInference EffectPropagation \
+  EffectSnapshot EffectBlock EffectStorage EffectCellSolver \
+  EffectStateHandler EffectStateRun EffectStateCheck EffectStateAction EffectStateSafety \
+  EffectClient EffectEchoTerm EffectEchoRank EffectEchoTrace EffectEchoClient \
+  EffectPayload EffectPayloadExact EffectPayloadValues \
+  EffectPayloadPlan EffectPayloadLambda EffectEndo EffectPayloadSource \
+  EffectPayloadSolver EffectPayloadSafety EffectEchoSolver EffectEchoSafety \
+  EffectTwiceRank EffectTwiceTrace EffectTwiceSource EffectTwiceCheck \
+  EffectTwiceSteps EffectTwiceBatch EffectTwiceSolver EffectTwiceSafety \
+  EffectArmScope EffectArmBody EffectArmPort EffectArmRows EffectArmEffect \
+  EffectRoute EffectRouteArm EffectRouteRun EffectRouteFlow EffectRouteSource \
+  EffectRoutePlan EffectRouteEval EffectRouteSolver EffectRouteSafety \
+  EffectRouteChecked EffectRouteResidual \
+  EffectShallowCall EffectShallowPort EffectShallowResult \
+  EffectShallowCheck EffectShallowSafety EffectShallowEvent \
+  EffectShallowStack EffectShallowArms EffectShallowRuntime \
+  EffectParametric EffectEliminate EffectArmConstraints EffectOuterConstraints \
+  EffectShallowSolve EffectShallowQuery EffectShallowRows EffectShallowReport \
+  EffectShallowSound EffectShallowDraft EffectShallowScheme EffectShallowCompose \
+  EffectArmPattern EffectArmCoverage EffectArmCode EffectArmExpr EffectArmSelect \
+  EffectCaseArms EffectCaseReturn EffectCatchArms EffectCatchRun EffectCatchInfer \
+  EffectCaseData EffectCaseSyntax EffectCaseOrder EffectCaseFlag \
+  EffectCasePrincipal EffectCaseBridge EffectCaseStatic \
+  EffectOpenVariant EffectOpenEffects EffectOpenPlan EffectOpenBuild \
+  EffectOpenArms EffectOpenCatch EffectOpenSyntax EffectOpenGrowth \
+  EffectOpenReduce EffectOpenFields EffectOpenLimit EffectOpenBounds \
+  EffectOpenUse EffectOpenSystem EffectOpenSolve EffectOpenId EffectOpenRest EffectOpenSubst \
+  EffectRecGraph EffectRecCompile EffectRecClosed EffectRecLeast \
+  EffectRecForm EffectRecBounds EffectRecPattern EffectRecLower \
+  EffectRecDemand EffectRecDecide EffectRecSolve EffectRecPlan EffectRecFinite \
+  EffectRecStructural EffectRecTarget EffectRecCollect EffectRecInterval \
+  EffectRecSlice EffectRecBlock EffectRecFields EffectRecChain \
+  EffectNestedNeed EffectNestedReach EffectNestedBatch EffectNestedModel \
+  EffectNestedPrincipal EffectNestedPlan EffectNestedLater EffectNestedCycle EffectNestedMerge \
+  EffectArgsRecord EffectArgsLookup EffectArgsPattern EffectArgsCall \
+  EffectArgsPrepare EffectArgsApply EffectArgsSupply EffectArgsInfer EffectArgsRefine \
+  EffectArgsEval EffectArgsDefault EffectArgsSafety EffectArgsEquiv EffectArgsResume \
+  EffectFromBuild EffectFromTerm EffectFromRecord EffectFromArguments \
+  EffectFromSlots EffectFromFunction EffectFromProgram EffectFromPrincipal \
+  EffectFromArity EffectFromSeparate EffectFromCombine EffectFromChain \
+  EffectFromTogether EffectFromSolve EffectFromValue EffectFromEvaluate \
+  EffectFromSpreads EffectFromActuals EffectFromBinding EffectFromSafety \
+  EffectFromOmission EffectFromPacking EffectFromNamed; do
+  lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
+done
+lean --trust=0 Fresh/Audit.lean

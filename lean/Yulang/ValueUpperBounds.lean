@@ -18,6 +18,8 @@ not independently defaulted by this module.
 
 namespace Yulang.ValueUpperBounds
 
+attribute [local instance] FiniteWorklist.finMembership
+
 open StructuralBase ValueBounds
 
 universe u

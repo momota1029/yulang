@@ -1,0 +1,6385 @@
+import Fresh.Solver
+import Fresh.Qualified
+import Fresh.Companion
+import Fresh.Dispatch
+import Fresh.Chain
+import Fresh.Recursive
+import Fresh.Feedback
+import Fresh.UnionInference
+import Fresh.Settlement
+import Fresh.Poly
+import Fresh.ExtrudeShape
+import Fresh.ExtrudeCost
+import Fresh.CaptureBounds
+import Fresh.CapturedLocal
+import Fresh.SccCapture
+import Fresh.SccSolver
+import Fresh.BodySolver
+import Fresh.LinkedBlock
+import Fresh.LinkedPlan
+import Fresh.IntervalNamedSolver
+import Fresh.IntervalReport
+import Fresh.IntervalLetContext
+import Fresh.IntervalMethodSchedule
+import Fresh.IntervalMethodUse
+import Fresh.IntervalComponentLet
+import Fresh.IntervalOnlineSolver
+import Fresh.IntervalRoleSolver
+import Fresh.IntervalWhereSolver
+import Fresh.IntervalWhereWitness
+import Fresh.IntervalImplDispatch
+import Fresh.IntervalRankTwoUse
+import Fresh.EffectFromNamed
+
+open Fresh
+
+private def readX (label : String) : Expr :=
+  .get (.branch (.var 0) (.record "x" (.lit .int)) (.record label (.lit .str))) "x"
+
+example : infer [.atom .bool] (readX "x") = some (.join (.atom .int) (.atom .str)) := by simp [infer, readX, accepts, guard, project]
+
+example : ¬ ∃ t, Typing [.atom .bool] (readX "y") t :=
+  (rejection _ _).mp (by simp [infer, readX, accepts, guard, project])
+
+example : ¬ ∃ t, Typing [.atom .int] (readX "x") t :=
+  (rejection _ _).mp (by simp [infer, readX, accepts, guard, failure])
+
+example : ¬ ∃ t, Typing [] (readX "x") t :=
+  (rejection _ _).mp (by simp [infer, readX, guard])
+
+example : infer [.never] (.get (.var 0) "x") = some .never := rfl
+
+#print axioms Fresh.infer
+#print axioms Fresh.sound
+#print axioms Fresh.complete
+#print axioms Fresh.principal
+#print axioms Fresh.rejection
+
+private def identityApp : Raw := .app (.lam (.var 0)) (.lit .int)
+
+example : search [.atom .str] [] identityApp = [] := by
+  simp [search, choices, identityApp, infer, invoke, Input.test, Input.ty, accepts]
+
+example : search [.atom .str, .atom .int] [] identityApp = [.atom .int] := by
+  simp [search, choices, identityApp, infer, invoke, Input.test, Input.ty, accepts]
+
+-- A callback accepting any input can be used where an int callback is expected.
+example : infer [] (.app (.lam (.arr (.atom .int) (.atom .str))
+    (.app (.var 0) (.lit .int))) (.lam .any (.lit .str))) = some (.atom .str) := by
+  simp [infer, invoke, Input.test, Input.ty, accepts]
+
+example : infer [] (.app (.lam (.arr .any (.atom .str)) (.lit .int))
+    (.lam (.atom .int) (.lit .str))) = none := by
+  simp [infer, invoke, Input.test, Input.ty, accepts]
+
+private def selectFn (i : Input) : Expr :=
+  .branch (.lit .bool) (.lam (.atom .int) (.var 0)) (.lam i (.lit .str))
+
+example : infer [] (.app (selectFn .any) (.lit .int)) =
+    some (.join (.atom .int) (.atom .str)) := by
+  simp [selectFn, infer, guard, invoke, Input.test, Input.ty, accepts]
+
+example : infer [] (.app (selectFn (.atom .str)) (.lit .int)) = none := by
+  simp [selectFn, infer, guard, invoke, Input.test, Input.ty, accepts]
+
+#print axioms Fresh.arrow_order
+#print axioms Fresh.search
+#print axioms Fresh.search_sound
+#print axioms Fresh.search_exact
+#print axioms Fresh.search_rejection
+#print axioms Fresh.unbounded_exact
+#print axioms Fresh.identity_no_least
+
+-- One slot shared by the parameter and its result.
+example : synth [] (.lam (.var 0)) = ⟨1, ⟨.arr 0 (.param 0), []⟩⟩ := rfl
+
+-- The outer argument is captured under the inner binder.
+example : synth [] (.lam (.lam (.app (.var 1) (.var 0)))) =
+    ⟨2, ⟨.arr 0 (.arr 1 (.result (.param 0) (.param 1))),
+      [.callable (.param 0) (.param 1)]⟩⟩ := rfl
+
+example : (synth [] identityApp).instantiate [.atom .int] = some (.atom .int) := by
+  simp [synth, identityApp, Raw.slots, Scheme.instantiate, generate, Output.run,
+    Constraint.check, assign, Symbolic.eval, Input.test, Input.ty, accepts, invoke]
+
+example : (synth [] identityApp).instantiate [.atom .str] = none := by
+  simp [synth, identityApp, Raw.slots, Scheme.instantiate, generate, Output.run,
+    Constraint.check, assign, Symbolic.eval, Input.test, Input.ty, accepts]
+
+example : (synth [] identityApp).instantiate [] = none := rfl
+
+-- Two independent parameter types even though the lambdas are siblings.
+example : (synth [] (.branch (.lit .bool) (.lam (.var 0)) (.lam (.var 0)))).instantiate
+    [.atom .int, .atom .str] =
+    some (.join (.arr (.atom .int) (.atom .int)) (.arr (.atom .str) (.atom .str))) := by
+  simp [synth, Raw.slots, Scheme.instantiate, generate, Output.run,
+    Constraint.check, assign, Symbolic.eval, Input.ty, accepts]
+
+-- No assignment lets the same parameter act as both a bool and a record.
+private def clash : Raw := .lam (.branch (.var 0) (.get (.var 0) "x") (.lit .int))
+
+example : ¬ ∃ t, Derives (fun _ => True) [] clash t := by
+  rw [← synth_satisfiable]
+  rintro ⟨xs, len, ok⟩
+  simp [synth, clash, Raw.slots] at len
+  obtain ⟨i, rfl⟩ := List.length_eq_one_iff.mp len
+  cases i <;> simp [synth, clash, generate, Constraint.check, assign,
+    Symbolic.eval, Input.ty, accepts] at ok
+
+#print axioms Fresh.synth
+#print axioms Fresh.Scheme.instantiate
+#print axioms Fresh.synth_sound
+#print axioms Fresh.synth_complete
+#print axioms Fresh.synth_principal
+#print axioms Fresh.synth_satisfiable
+
+-- Regression for the old probe. Only the new solver runs past the shortcut.
+private def nestedField : Raw := .lam (.get (.get (.var 0) "outer") "inner")
+#guard Reference.probe [] nestedField == none
+#guard probe [] nestedField == some true
+#guard passes (synth [] nestedField) [.field "outer" (.field "inner" .any)]
+
+#guard probe [] identityApp == some true
+#guard probe [] clash == some false
+#guard probe [] (.lam (.app (.var 0) (.var 0))) == some true
+#guard probe [] (.lam (.lam (.app (.var 1) (.var 0)))) == some true
+#guard probe [] (.lam (.get (.var 0) "name")) == some true
+#guard probe [] (.lam (.var 1)) == some false
+#guard probe [] (.app (.lit .int) (.lit .int)) == some false
+#guard probe [.arr (.atom .str) .never] (.app (.var 0) (.lit .int)) == some false
+#guard probe [.arr (.atom .str) .never] (.app (.var 0) (.lit .str)) == some true
+
+#guard (inferRaw [] identityApp).isSome
+#guard (inferRaw [] clash).isNone
+#guard (inferRaw [] (.lam (.app (.var 0) (.var 0)))).isSome
+
+#print axioms Fresh.Small.shrink_mem
+#print axioms Fresh.Small.finite_witness
+#print axioms Fresh.probe_correct
+#print axioms Fresh.exhaustive_exact
+#print axioms Fresh.inferRaw
+#print axioms Fresh.solve_exact
+#print axioms Fresh.raw_principal
+#print axioms Fresh.raw_success
+#print axioms Fresh.raw_rejection
+#print axioms Fresh.solve_typable
+
+-- Two forced constructors, then a successful pass.
+#guard Refine.decideWith [] nestedField (some 2) == none
+#guard Refine.decideWith [] nestedField (some 3) == some true
+#guard solve [] nestedField
+#guard !solve [] (.app nestedField (.record "outer" (.lit .int)))
+#guard solve [] (.app nestedField (.record "outer" (.record "inner" (.lit .str))))
+
+-- Both uses of x.outer refer to the same slot.
+private def innerClash : Raw :=
+  .lam (.branch (.get (.var 0) "outer") (.get (.get (.var 0) "outer") "inner") (.lit .int))
+#guard Reference.probe [] innerClash == none
+#guard probe [] innerClash == some false
+#guard (inferRaw [] innerClash).isNone
+
+-- Applying a function stored under a field must refine its result as well.
+private def callback : Raw :=
+  .lam (.get (.app (.get (.var 0) "f") (.lit .int)) "result")
+#guard Reference.probe [] callback == none
+#guard probe [] callback == some true
+#guard solve [] (.app callback (.record "f" (.lam (.record "result" (.var 0)))))
+#guard !solve [] (.app callback (.record "f" (.lam (.var 0))))
+
+-- Rigid any in a supplied environment is distinct from an unknown slot.
+#guard !solve [.top] (.get (.var 0) "x")
+#guard solve [.never] (.get (.var 0) "x")
+#guard solve [.arr (.arr (.atom .int) (.atom .bool)) .top]
+  (.app (.var 0) (.lam (.lit .bool)))
+#guard !solve [.arr (.arr (.atom .int) (.atom .bool)) .top]
+  (.app (.var 0) (.lam (.var 0)))
+
+private def path : Nat → Raw
+  | 0 => .var 0
+  | n+1 => .get (path n) "next"
+
+#guard Refine.decideWith [] (.lam (path 32)) (some 32) == none
+#guard Refine.decideWith [] (.lam (path 32)) (some 33) == some true
+#guard (inferRaw [] (.lam (path 32))).isSome
+
+-- A plain self-application has a finite solution. Applying that lambda
+-- to itself forces an inconsistent cycle before any refinement.
+private def selfApply : Raw := .lam (.app (.var 0) (.var 0))
+private def omegaTerm : Raw := .app selfApply selfApply
+
+#guard Refine.drive (Refine.prepare [] omegaTerm) (Refine.exponent [] omegaTerm)
+  omegaTerm.slots (some 16) (Refine.initial omegaTerm) 0 == none
+#guard Refine.decideWith [] omegaTerm (some 0) == some false
+#guard (inferRaw [] omegaTerm).isNone
+#guard Refine.decideWith [] selfApply (some 0) == none
+#guard solve [] selfApply
+#guard solve [] (.app selfApply (.lam (.var 0)))
+
+theorem omega_detected : Cycle.conflict (synth [] omegaTerm).output.constraints = true := by
+  decide +kernel
+
+theorem omega_untypable : ¬ ∃ t, Derives (fun _ => True) [] omegaTerm t := by
+  rw [← synth_satisfiable]
+  intro h
+  exact Bool.false_ne_true ((Cycle.no_conflict h).symm.trans omega_detected)
+
+-- This cycle goes through another binder, without identical application operands.
+private def applyToSelf : Raw := .lam (.app (.var 0) selfApply)
+#guard Refine.decideWith [] (.app applyToSelf selfApply) (some 0) == some false
+#guard Refine.decideWith [] (.app selfApply applyToSelf) (some 0) == some false
+#guard solve [] applyToSelf
+#guard solve [] (.app applyToSelf (.lam (.lit .int)))
+#guard Refine.decideWith [] (.app selfApply
+  (.branch (.lit .bool) selfApply (.lam (.lit .int)))) (some 0) == some false
+
+-- A positive requirement on one binder must not leak to an independent binder.
+#guard solve [] (.app (.lam (.lam (.app (.var 0) (.var 0)))) selfApply)
+#guard Refine.decideWith [] (.app selfApply (.lam (.var 0))) (some 0) == none
+#guard probe [] (.app selfApply (.branch (.lit .bool)
+  (.lam (.lit .int)) (.lam (.lit .bool)))) == some true
+
+#print axioms Fresh.Cycle.call_clause
+#print axioms Fresh.Cycle.no_conflict
+#print axioms Fresh.Cycle.conflict
+#print axioms omega_detected
+#print axioms omega_untypable
+#print axioms Fresh.Refine.compare_correct
+#print axioms Fresh.Refine.run_ok
+#print axioms Fresh.Refine.prepare_ok
+#print axioms Fresh.Refine.advance
+#print axioms Fresh.Refine.initial_model
+#print axioms Fresh.Refine.reached_iff
+#print axioms Fresh.Refine.decideWith_ok
+#print axioms Fresh.full_decision
+#print axioms Fresh.solve_eq_reference
+#print axioms Fresh.inferRaw_eq_reference
+
+namespace DotTests
+open Fresh.Qualified
+
+private def scope (ids : List Nat) : Scope :=
+  ⟨fun k => if k = "size" then ids else [], fun _ _ => .int⟩
+
+private def site (x : Input) (ids : List Nat) : Call :=
+  ⟨x, fun i t => if i = 7 ∧ t = x then ids else []⟩
+
+private def box : Input := .field "size" (.atom .str)
+private def runSize (ids : List Nat) (cs : List Call) :=
+  inferLet (scope ids) (.bind .var .var) "size" cs
+
+#guard (runSize [7, 8] []).isNone
+#guard (runSize [7] []).isSome
+#guard (runSize [7] [site box []]).isNone
+#guard (runSize [7] [site box [10, 11]]).isNone
+#guard (runSize [] [site (.atom .int) [10]]).isNone
+#guard match runSize [7, 7] [site (.atom .str) [9], site box [10, 10], site box [11]] with
+  | some [⟨.atom .int, some 9⟩, ⟨.atom .int, some 10⟩, ⟨.atom .int, some 11⟩] => true
+  | _ => false
+#guard match runSize [] [site box [10]] with
+  | some [⟨.atom .str, none⟩] => true
+  | _ => false
+#guard match inferLet (scope [7, 8]) (.bind (.record "size" .var) .var) "size"
+    [site (.atom .bool) [], site (.atom .str) []] with
+  | some [⟨.atom .bool, none⟩, ⟨.atom .str, none⟩] => true
+  | _ => false
+
+#print axioms Fresh.Qualified.lower_exact
+#print axioms Fresh.Qualified.unique_exact
+#print axioms Fresh.Qualified.selection_exact
+#print axioms Fresh.Qualified.instance_exact
+#print axioms Fresh.Qualified.let_exact
+end DotTests
+
+namespace CompanionTests
+open Fresh.Companion
+
+private def boxWorld (roles : List Nat) : World where
+  scope := ⟨fun _ => roles, fun _ _ => .bool⟩
+  member owner k :=
+    if owner = 20 then
+      match k with
+      | "get" => some ⟨.var 0, rfl⟩
+      | "inner" => some ⟨.get (.var 0) "value", rfl⟩
+      | "bad" => some ⟨.get (.lit .int) "value", rfl⟩
+      | _ => none
+    else none
+
+private def callBox (x : Input) : Site :=
+  ⟨x, fun o i _ => if o = some 21 ∧ i = 7 then [42] else []⟩
+
+#guard match run (boxWorld [7, 8]) (.construct 20) "get"
+    [callBox (.atom .int), callBox (.atom .str)] with
+  | some [⟨.atom .int, none⟩, ⟨.atom .str, none⟩] => true
+  | _ => false
+#guard match run (boxWorld [7]) (.construct 20) "inner"
+    [callBox (.field "value" (.atom .str))] with
+  | some [⟨.atom .str, none⟩] => true
+  | _ => false
+#guard (run (boxWorld [7]) (.construct 20) "inner"
+  [⟨.atom .int, fun _ _ _ => [42]⟩]).isNone
+#guard (run (boxWorld [7]) (.construct 20) "bad" []).isNone
+#guard match run (boxWorld [7]) (.construct 21) "get" [callBox (.atom .int)] with
+  | some [⟨.atom .bool, some 42⟩] => true
+  | _ => false
+#guard (run (boxWorld []) (.construct 21) "get"
+  [callBox (.field "get" (.atom .str))]).isNone
+#guard (run (boxWorld [7, 8]) (.structural .var) "get" []).isNone
+
+#print axioms Fresh.Companion.method_principal
+#print axioms Fresh.Companion.priority
+#print axioms Fresh.Companion.fallback_exact
+#print axioms Fresh.Companion.apply_eq
+#print axioms Fresh.Companion.let_principal
+
+open Fresh.Flow
+
+-- make(x) = C(x), relay(x) = make(x), y = relay(x)
+private def relay (o : Owner) : Term 0 :=
+  .define (.construct o .var)
+    (.define (.call 0 .var) (.bind (.call 0 .var) .var))
+
+-- pack(x) = {k: x}, make(x) = C(pack(x)), id(x) = x, y = id(make(x))
+private def packed (k : String) (o : Owner) : Term 0 :=
+  .define (.record k .var)
+    (.define (.construct o (.call 0 .var))
+      (.define .var (.bind (.call 1 .var) (.call 0 .var))))
+
+#guard match dispatch (boxWorld [7, 8]) (relay 20) "get"
+    [callBox (.atom .int), callBox (.atom .str)] with
+  | some [⟨.atom .int, none⟩, ⟨.atom .str, none⟩] => true
+  | _ => false
+#guard match dispatch (boxWorld [7]) (packed "value" 20) "inner"
+    [callBox (.atom .str), callBox (.atom .bool)] with
+  | some [⟨.atom .str, none⟩, ⟨.atom .bool, none⟩] => true
+  | _ => false
+#guard (dispatch (boxWorld [7]) (packed "other" 20) "inner" []).isNone
+#guard (dispatch (boxWorld [7]) (packed "value" 20) "inner" []).isSome
+#guard match dispatch (boxWorld [7]) (packed "value" 21) "get"
+    [⟨.atom .int, fun o i x =>
+      if o = some 21 ∧ i = 7 ∧ x = .field "value" (.atom .int) then [52] else []⟩] with
+  | some [⟨.atom .bool, some 52⟩] => true
+  | _ => false
+#guard (dispatch (boxWorld [7]) (.define .var (.call 0 .var)) "get"
+    [callBox (.field "get" (.atom .int))]).isNone
+#guard match dispatch (boxWorld [7, 8]) (.define (.record "get" .var) (.call 0 .var))
+    "get" [callBox (.atom .int)] with
+  | some [⟨.atom .int, none⟩] => true
+  | _ => false
+
+#print axioms Fresh.Companion.direct_principal
+#print axioms Fresh.Flow.subst_exact
+#print axioms Fresh.Flow.result_exact
+#print axioms Fresh.Flow.nominal_iff
+#print axioms Fresh.Flow.payload_exact
+#print axioms Fresh.Flow.specialize_exact
+#print axioms Fresh.Flow.dispatch_principal
+#print axioms Fresh.Flow.dispatch_fallback
+#print axioms Fresh.Flow.dispatch_unknown
+
+open Fresh.Chain
+
+private def methods (roles : List Nat) : Library where
+  scope := (boxWorld roles).scope
+  member o k :=
+    match o, k with
+    | 10, "foo" => some (.producer (packed "value" 20))
+    | 10, "wrap" => some (.producer (.record "slot" (.construct 20 .var)))
+    | 10, "id" => some (.producer .var)
+    | 10, "next" => some (.producer (.construct 10 .var))
+    | 20, "bar" => some (.structural ⟨.get (.var 0) "value", rfl⟩)
+    | 20, "take" => some (.producer .var)
+    | _, _ => none
+
+-- The first method changes the nominal owner and the payload.
+#guard match inferChain (methods [7, 8]) (relay 10) ["foo"] "bar"
+    [callBox (.atom .int), callBox (.atom .str)] with
+  | some [⟨.atom .int, none⟩, ⟨.atom .str, none⟩] => true
+  | _ => false
+#guard match inferChain (methods [7, 8]) (relay 10) ["wrap", "slot"] "take"
+    [callBox (.atom .bool)] with
+  | some [⟨.atom .bool, none⟩] => true
+  | _ => false
+#guard (inferChain (methods []) (relay 10) ["wrap", "wrong"] "take" []).isNone
+#guard (inferChain (methods [7]) (relay 10) ["wrap", "slot"] "bar"
+    [⟨.atom .int, fun _ _ _ => [42]⟩]).isNone
+#guard (inferChain (methods [7]) (relay 10) ["id"] "bar"
+    [callBox (.field "bar" (.atom .int))]).isNone
+#guard match inferChain (methods [7]) (relay 10) ["id"] "bar"
+    [⟨.field "bar" (.atom .int), fun o i _ => if o = none ∧ i = 7 then [31] else []⟩] with
+  | some [⟨.atom .bool, some 31⟩] => true
+  | _ => false
+#guard match inferChain (methods [7]) (relay 10) ["foo"] "other"
+    [⟨.atom .str, fun o i x =>
+      if o = some 20 ∧ i = 7 ∧ x = .field "value" (.atom .str) then [32] else []⟩] with
+  | some [⟨.atom .bool, some 32⟩] => true
+  | _ => false
+#guard match inferChain (methods []) (relay 10) (List.replicate 64 "next" ++ ["foo"])
+    "bar" [callBox (.atom .str)] with
+  | some [⟨.atom .str, none⟩] => true
+  | _ => false
+
+#print axioms Fresh.Chain.follow_exact
+#print axioms Fresh.Chain.reaches_exact
+#print axioms Fresh.Chain.chain_exact
+#print axioms Fresh.Chain.chain_principal
+#print axioms Fresh.Chain.chain_producer
+#print axioms Fresh.Chain.chain_fallback
+#print axioms Fresh.Chain.chain_unknown
+
+open Fresh.Deferred
+
+private def catalog : Catalog where
+  lib := { methods [7, 8] with
+    scope := ⟨fun k => match k with
+      | "first" => [11]
+      | "show" => [12]
+      | "next" | "foo" | "bar" => [7, 8]
+      | _ => [], fun _ _ => .str⟩ }
+  returnsValue i k := i == 11 && k == "first"
+
+private def exampleSite (x : Input) : CallSite where
+  site := ⟨x, fun owner i t =>
+    if owner.isSome then []
+    else if i = 11 ∧ t = .atom .int then [51]
+    else if i = 11 ∧ t = .atom .str then [52]
+    else if i = 12 ∧ t = .atom .bool then [61]
+    else if i = 12 ∧ t = .field "show" (.atom .int) then [62]
+    else []⟩
+  value _ _ j := if j = 51 then .atom .bool else .field "show" (.atom .int)
+
+private def pairSites := [exampleSite (.atom .int), exampleSite (.atom .str)]
+
+-- f(x) = g(x).next; g(x) = if ... then f(x) else A(x)
+private def late : Group :=
+  [(0, .select 1 "next"), (1, .branch (.call 0) (.value (relay 10)))]
+
+private def useFoo : Query := ⟨0, ["foo"], "bar"⟩
+private def useFirst : Query := ⟨0, ["first"], "show"⟩
+
+#guard match inferRecursive catalog useFoo late pairSites with
+  | some [.last ⟨.atom .int, none⟩, .last ⟨.atom .str, none⟩] => true
+  | _ => false
+#guard match inferRecursive catalog useFoo late.reverse pairSites with
+  | some [.last ⟨.atom .int, none⟩, .last ⟨.atom .str, none⟩] => true
+  | _ => false
+#guard (inferRecursive catalog useFoo [(0, .select 1 "next"), (1, .call 0)] []).isNone
+#guard (solveGroup catalog.lib (constraints
+  [(0, .branch (.value (relay 10)) (.value (relay 20)))])).isNone
+#guard match solveGroup catalog.lib (constraints [(0, .call 1), (1, .call 0)]) with
+  | some s => (s 0).isNone && (s 1).isNone
+  | none => false
+
+-- g obtains the nominal bound from a branch; g(x).id returns the input variable.
+private def delayedInput : Group :=
+  [(0, .select 1 "id"), (1, .branch (.call 2) (.value (relay 10))), (2, .call 1)]
+
+#guard match resolve catalog useFirst (constraints delayedInput) with
+  | some (.qualified (.link 11 (.last (.role 12 .str)))) => true
+  | _ => false
+#guard match inferRecursive catalog useFirst delayedInput pairSites with
+  | some [.link 51 (.atom .bool) (.last ⟨.atom .str, some 61⟩),
+          .link 52 (.field "show" (.atom .int)) (.last ⟨.atom .str, some 62⟩)] => true
+  | _ => false
+#guard (inferRecursive catalog useFirst delayedInput []).isSome
+#guard (inferRecursive catalog useFirst delayedInput [exampleSite (.atom .bool)]).isNone
+
+-- Only the first candidate would allow the second step. That cannot resolve ambiguity.
+private def overlapping : CallSite :=
+  ⟨⟨.atom .int, fun _ i t =>
+    if i = 11 then [51, 52] else if i = 12 ∧ t = .atom .bool then [61] else []⟩,
+    (exampleSite (.atom .int)).value⟩
+#guard (inferRecursive catalog useFirst delayedInput [overlapping]).isNone
+#guard (inferRecursive catalog useFirst delayedInput
+  [⟨⟨.atom .str, fun _ i _ => if i = 11 then [52] else []⟩, overlapping.value⟩]).isNone
+#guard match inferRecursive catalog ⟨0, ["id", "first"], "show"⟩ late
+    [exampleSite (.atom .int)] with
+  | some [.link 51 (.atom .bool) (.last ⟨.atom .str, some 61⟩)] => true
+  | _ => false
+
+#print axioms Fresh.Deferred.least
+#print axioms Fresh.Deferred.solve_exact
+#print axioms Fresh.Deferred.solvable
+#print axioms Fresh.Deferred.solve_order
+#print axioms Fresh.Associated.binds_exact
+#print axioms Fresh.Associated.instance_path
+#print axioms Fresh.Deferred.freeze_exact
+#print axioms Fresh.Deferred.resolve_exact
+#print axioms Fresh.Deferred.group_order
+#print axioms Fresh.Deferred.qualified_exact
+#print axioms Fresh.Deferred.known_exact
+#print axioms Fresh.Deferred.model_exact
+#print axioms Fresh.Deferred.recursive_exact
+#print axioms Fresh.Deferred.recursive_order
+#print axioms Fresh.Deferred.recursive_qualified_exact
+
+-- A.first uses First A (value = B); B.back returns A.
+-- There are also two visible roles named back, which must not be consulted.
+private def cycleCatalog : Catalog where
+  lib := {
+    scope := { catalog.lib.scope with
+      roles := fun k => if k = "back" then [7, 8] else catalog.lib.scope.roles k }
+    member := fun o k =>
+      if o = 30 ∧ k = "back" then some (.producer (.construct 10 .var))
+      else catalog.lib.member o k }
+  returnsValue := catalog.returnsValue
+
+private def feedback (ids : List Nat) : Feedback.Context where
+  catalog := cycleCatalog
+  visible i o := if i = 11 ∧ o = 10 then ids else []
+  value _ _ j := if j = 71 then .construct 30 .var else .construct 40 .var
+
+private def ring (root : Body) : Group :=
+  [(1, .select 0 "first"), (2, .select 1 "back"), (0, root)]
+
+private def anchored := ring (.branch (.call 2) (.value (relay 10)))
+private def afterBack : Query := ⟨2, ["foo"], "bar"⟩
+
+#guard match Feedback.resolve (feedback [71, 71]) afterBack anchored with
+  | some (s, _) =>
+    match Feedback.witness (feedback [71, 71]) s 0 "first",
+          Feedback.witness (feedback [71, 71]) s 1 "back" with
+    | some (.associated 11 71, .nominal 30 (.leaf ())),
+      some (.direct, .nominal 10 (.leaf ())) => true
+    | _, _ => false
+  | _ => false
+#guard match Feedback.infer (feedback [71]) afterBack anchored.reverse pairSites with
+  | some [.last ⟨.atom .int, none⟩, .last ⟨.atom .str, none⟩] => true
+  | _ => false
+#guard (Feedback.resolve (feedback []) afterBack anchored).isNone
+#guard (Feedback.resolve (feedback [71, 72]) afterBack anchored).isNone
+#guard (Feedback.resolve (feedback [72]) afterBack anchored).isNone
+
+-- A downstream consumer receives no support from the ring or an unrelated seed.
+private def unsupportedRing : Group :=
+  (3, .select 2 "foo") :: (4, .value (relay 10)) :: ring (.call 2)
+#guard match Feedback.solve (feedback [71]) unsupportedRing with
+  | some s => (s 0).isNone && (s 1).isNone && (s 2).isNone && (s 3).isNone && (s 4).isSome
+  | _ => false
+#guard (Feedback.resolve (feedback [71]) afterBack unsupportedRing).isNone
+
+-- Constraining the output cannot pick a dictionary. A unique but incompatible
+-- output conflicts even if the destination was populated first.
+private def constrained : Group := (1, .value (relay 30)) :: anchored
+#guard (Feedback.resolve (feedback [71]) afterBack constrained).isSome
+#guard (Feedback.resolve (feedback [71, 72]) afterBack constrained).isNone
+#guard (Feedback.solve (feedback [72]) constrained).isNone
+#guard (Feedback.solve (feedback [72]) constrained.reverse).isNone
+
+#print axioms Fresh.Deferred.stable_induction
+#print axioms Fresh.Feedback.step_exact
+#print axioms Fresh.Feedback.grounded_exact
+#print axioms Fresh.Feedback.solve_iff
+#print axioms Fresh.Feedback.no_self_support
+#print axioms Fresh.Feedback.witness_exact
+#print axioms Fresh.Feedback.resolve_exact
+#print axioms Fresh.Feedback.resolve_order
+-- 0: y(x) = A(x).unwrap
+-- 2: A.unwrap(x) = if ... then x else y(x)
+-- 3: a later user of B.run; the implementation of run calls y.
+private def exported : Poly.Definition where
+  registry := {
+    methods := fun o k => match o, k with
+      | 0, "unwrap" => [2]
+      | 1, "run" => [5]
+      | _, _ => []
+    casts := fun _ _ => [] }
+  catalog := catalog
+  group := [(0, .select 1 "unwrap"), (1, .value (.construct 0 .var)),
+    (2, .branch (.value .var) (.call 0)), (3, .select 4 "run"),
+    (4, .value (.construct 1 .var)), (5, .call 0)]
+  query := useFirst
+
+private def early := (0,2) :: exported.start
+
+#guard (exported.generalizeAt exported.start).isNone
+#guard Fresh.Components.same early 0 2
+#guard !(early.contains (3,5)) && exported.finalGraph.contains (3,5)
+#guard match exported.generalizeAt early with
+  | some (.link 11 (.last (.role 12 .str))) => true
+  | _ => false
+#guard match exported.inferAt early pairSites with
+  | some [.link 51 (.atom .bool) (.last ⟨.atom .str, some 61⟩),
+          .link 52 (.field "show" (.atom .int)) (.last ⟨.atom .str, some 62⟩)] => true
+  | _ => false
+#guard match exported.inferAt exported.finalGraph pairSites with
+  | some [.link 51 (.atom .bool) (.last ⟨.atom .str, some 61⟩),
+          .link 52 (.field "show" (.atom .int)) (.last ⟨.atom .str, some 62⟩)] => true
+  | _ => false
+#guard (exported.inferAt early []).isSome
+#guard (exported.inferAt early [overlapping]).isNone
+#guard (exported.inferAt early [exampleSite (.atom .bool)]).isNone
+-- No field fallback after role selection, even if the returned type has show.
+#guard (exported.inferAt early
+  [⟨⟨.atom .str, fun _ i _ => if i = 11 then [52] else []⟩, overlapping.value⟩]).isNone
+#guard (exported.inferAt exported.finalGraph
+  [⟨⟨.atom .str, fun _ i _ => if i = 11 then [52] else []⟩, overlapping.value⟩]).isNone
+
+-- No seed, a nominal constructor numbered 0, and a mixed union all differ
+-- from a proof that the receiver is exactly the parameter.
+private def changed (body : Body) : Poly.Definition :=
+  { exported with group := [(0, body)] }
+#guard ((changed (.call 0)).generalizeAt [(0,0)]).isNone
+#guard ((changed (.value (.construct 0 .var))).generalizeAt []).isNone
+#guard ((changed (.branch (.value .var) (.value (.construct 0 .var)))).generalizeAt []).isNone
+#guard ((changed (.value .var)).generalizeAt []).isSome
+
+#print axioms Fresh.Deferred.execute_qualified_exact
+#print axioms Fresh.Poly.parameter_exact
+#print axioms Fresh.Poly.substitution
+#print axioms Fresh.Poly.Definition.concrete_let_exact
+#print axioms Fresh.Poly.Definition.generalize_exact
+#print axioms Fresh.Poly.Definition.uses_exact
+#print axioms Fresh.Poly.Definition.stable_export
+#print axioms Fresh.Poly.Definition.early_let_exact
+#print axioms Fresh.Poly.Definition.separate_calls
+end CompanionTests
+
+namespace UnionTests
+open Fresh.Union Fresh.Components Fresh.Deferred
+
+private def env (castIDs : List Nat) : Registry where
+  methods x k := match x, k with
+    | 10, "foo" => [2]
+    | 30, "bar" => [4]
+    | _, _ => []
+  casts x y := if x = 20 ∧ y = 10 then castIDs else []
+
+private def both : Registry :=
+  { env [90] with methods := fun x k =>
+      if x = 20 ∧ k = "foo" then [5] else (env [90]).methods x k }
+
+private def ctor (x : Nat) : Body := .value (.construct x .var)
+
+-- main = receiver.foo, receiver = A | B, A.foo = C | helper, helper = main.
+-- The last two references are the return path from the method to the user.
+private def loop : Group :=
+  [(0, .select 1 "foo"), (1, .branch (ctor 10) (ctor 20)),
+   (2, .branch (ctor 30) (.call 3)), (3, .call 0)]
+
+#guard !same (initial (constraints loop)) 0 2
+#guard match analyze (env [90]) loop with
+  | some r => same r.graph 0 2 && same r.graph 0 3 && !same r.graph 0 1 &&
+      headsAt r.bounds 0 == [30] && (headsAt r.bounds 1).contains 10 &&
+      (headsAt r.bounds 1).contains 20
+  | _ => false
+#guard (analyze (env [90,90]) loop.reverse).isSome
+#guard (analyze (env []) loop).isNone
+#guard (analyze (env [90,91]) loop).isNone
+#guard (analyze both ((5, ctor 30) :: loop)).isNone
+#guard match choose (env []) [10,10] "foo" with
+  | .ok (10,2) => true
+  | _ => false
+#guard match choose (env []) [10,20] "foo" with
+  | .error .invalidCast => true
+  | _ => false
+#guard match choose both [20,10] "foo" with
+  | .error .ambiguousOwner => true
+  | _ => false
+#guard match choose (env [90]) [20] "foo" with
+  | .error .missing => true
+  | _ => false
+
+-- The second dependency appears only after the first yields C.
+-- Binding 4 joins the SCC only when both method edges are present.
+private def cascade : Group :=
+  [(0, .select 1 "foo"), (1, ctor 10), (2, .branch (ctor 30) (.call 3)),
+   (3, .select 0 "bar"), (4, .call 0)]
+
+#guard !same ((0,2)::initial (constraints cascade)) 0 4
+#guard !same ((3,4)::initial (constraints cascade)) 0 4
+#guard match analyze (env [90]) cascade with
+  | some r => same r.graph 0 2 && same r.graph 0 3 && same r.graph 0 4 &&
+      !same r.graph 0 1 && headsAt r.bounds 4 == [30]
+  | _ => false
+
+-- Late union growth invalidates the initially unique choice.
+private def lateUnion : Group :=
+  [(0, .select 1 "foo"), (1, .branch (ctor 10) (.call 0)),
+   (2, ctor 20), (5, ctor 30)]
+
+#guard match choose both (headsAt (roundFacts both (constraints lateUnion)
+    (initial (constraints lateUnion))) 1) "foo" with
+  | .ok (10,2) => true
+  | _ => false
+#guard (analyze both lateUnion).isNone
+#guard (analyze both lateUnion.reverse).isNone
+#guard match analyze (env [90]) lateUnion with
+  | some r => same r.graph 0 1 && !same r.graph 0 2 && headsAt r.bounds 0 == [20]
+  | _ => false
+
+-- No return bound is required to discover the reference.
+#guard match analyze (env [90]) [(0, .select 1 "foo"), (1, ctor 10), (2, .call 0)] with
+  | some r => same r.graph 0 2 && (headsAt r.bounds 0).isEmpty
+  | _ => false
+
+-- Binding 3 is just a call. Its dependency 0 still has an unresolved dot.
+-- Checking only the syntax in 3's original component would be premature.
+#guard !same (initial (constraints loop)) 3 0
+#guard !canClose (env [90]) (constraints loop) (initial (constraints loop)) 3
+#guard canClose (env [90]) (constraints loop) (initial (constraints loop)) 1
+#guard canClose (env [90]) (constraints loop) (regroup (env [90]) (constraints loop)) 3
+
+-- The first installed edge does not settle the second dot.
+#guard !canClose (env [90]) (constraints cascade) ((0,2)::initial (constraints cascade)) 0
+#guard canClose (env [90]) (constraints cascade) (regroup (env [90]) (constraints cascade)) 0
+#guard !canClose both (constraints lateUnion) (regroup both (constraints lateUnion)) 0
+
+-- A later caller may add an incoming edge to an already settled method.
+private def inbound : Group := [(0, .select 1 "foo"), (1, ctor 10), (2, ctor 30)]
+#guard canClose (env [90]) (constraints inbound) (initial (constraints inbound)) 2
+#guard !canClose (env [90]) (constraints inbound) (initial (constraints inbound)) 0
+#guard match analyze (env [90]) inbound with
+  | some r => r.graph.contains (0,2) && !same r.graph 0 2 &&
+      canClose (env [90]) (constraints inbound) r.graph 2
+  | _ => false
+end UnionTests
+
+#print axioms Fresh.Horn.closed
+#print axioms Fresh.Horn.least
+#print axioms Fresh.Components.reach_exact
+#print axioms Fresh.Components.same_exact
+#print axioms Fresh.Components.insert_path
+#print axioms Fresh.Components.merge_exact
+#print axioms Fresh.Components.closes_cycle
+#print axioms Fresh.Components.block_exact
+#print axioms Fresh.Components.split_exact
+#print axioms Fresh.Union.convertible_exact
+#print axioms Fresh.Union.choose_exact
+#print axioms Fresh.Union.choose_invariant
+#print axioms Fresh.Union.finite_heads
+#print axioms Fresh.Union.summary_exact
+#print axioms Fresh.Union.round_sound
+#print axioms Fresh.Union.round_exact
+#print axioms Fresh.Union.regroup_stable
+#print axioms Fresh.Union.bounds_exact
+#print axioms Fresh.Union.split_eq_batch
+#print axioms Fresh.Union.graph_exact
+#print axioms Fresh.Union.component_order
+#print axioms Fresh.Union.choose_bounds
+#print axioms Fresh.Union.analyze_exact
+#print axioms Fresh.Union.accepted
+#print axioms Fresh.Union.report_bounds
+#print axioms Fresh.Union.report_edges
+#print axioms Fresh.Union.method_cycle
+#print axioms Fresh.Union.accepted_order
+#print axioms Fresh.Union.final_bounds
+#print axioms Fresh.Union.local_round_exact
+#print axioms Fresh.Union.canClose_exact
+#print axioms Fresh.Union.dependency_first
+#print axioms Fresh.Union.bounds_fixed
+#print axioms Fresh.Union.choice_fixed
+#print axioms Fresh.Union.outgoing_fixed
+#print axioms Fresh.Union.component_fixed
+#print axioms Fresh.Union.initial_safe
+#print axioms Fresh.Union.stays_ready
+#print axioms Fresh.Union.final_ready
+
+namespace ExtrudeTests
+open Fresh.Extrude
+
+-- Each pair counts fresh proxies, then inequalities including the definition.
+private def sizes (b : Problem) (uses : Nat) :=
+  [directSize b uses, sharedSize b uses (extrude b), sharedSize b uses (boundaryOnly b)]
+
+private def chain (pos : Bool) : Problem :=
+  ⟨(List.range 8).map fun i => (i,i+1), [⟨⟨8,pos⟩,0⟩]⟩
+
+-- Sixteen distinct outer demands share a single positive local slot.
+private def wide : Problem :=
+  ⟨[], (List.range 16).map fun i => ⟨⟨0,true⟩,i⟩⟩
+
+private def cycle : Problem := ⟨[(0,1),(1,0)], [⟨⟨0,true⟩,0⟩]⟩
+
+#guard sizes (chain true) 7 == [⟨0,72⟩, ⟨9,145⟩, ⟨1,73⟩]
+#guard sizes (chain false) 7 == [⟨0,72⟩, ⟨1,73⟩, ⟨1,73⟩]
+#guard sizes wide 7 == [⟨0,128⟩, ⟨1,24⟩, ⟨1,24⟩]
+#guard sizes wide 0 == [⟨0,16⟩, ⟨1,17⟩, ⟨1,17⟩]
+#guard sizes cycle 7 == [⟨0,24⟩, ⟨2,35⟩, ⟨1,25⟩]
+#guard sizes ⟨cycle.bounds, []⟩ 7 == [⟨0,16⟩, ⟨0,16⟩, ⟨0,16⟩]
+
+-- The middle slot occurs with both signs. The first argument crosses two arrows.
+private def nested : Shape :=
+  .arr (.arr (.leaf 0 0) (.field "x" (.leaf 1 1))) (.leaf 1 2)
+
+#guard nested.ports true == [⟨⟨0,true⟩,0⟩, ⟨⟨1,false⟩,1⟩, ⟨⟨1,true⟩,2⟩]
+#guard (extrude ⟨cycle.bounds, nested.ports true⟩).keys.length == 4
+
+end ExtrudeTests
+
+#print axioms Fresh.Extrude.keys_exact
+#print axioms Fresh.Extrude.copies_exact
+#print axioms Fresh.Extrude.copies_scoped
+#print axioms Fresh.Extrude.extrude_exact
+#print axioms Fresh.Extrude.boundary_exact
+#print axioms Fresh.Extrude.witness_least
+#print axioms Fresh.Extrude.different_proxies
+#print axioms Fresh.Extrude.Shape.ports_exact
+#print axioms Fresh.Extrude.Shape.project_exact
+#print axioms Fresh.Extrude.polarity_matters
+#print axioms Fresh.Extrude.keys_unique
+#print axioms Fresh.Extrude.fewest_keys
+#print axioms Fresh.Extrude.boundary_size
+#print axioms Fresh.Extrude.smaller_iff
+#print axioms Fresh.Extrude.no_reuse
+
+namespace CaptureTests
+open Fresh.Capture
+
+-- The captured type is under a field and the highest slot occurs only
+-- in the function domain. Slot 3 must not be used for the new parameter.
+private def sparse : List Symbolic := [.field "f" (.arr 3 (.param 0))]
+private def useField : Raw := .lam (.app (.get (.var 1) "f") (.var 0))
+private def fieldScheme := prepare sparse useField
+
+#guard fieldScheme.start == 4 && fieldScheme.arity == 1
+#guard match fieldScheme.shared, fieldScheme.perUse.constraints with
+  | [.has "f" _], [.callable (.select "f" _) (.param 4)] => true
+  | _, _ => false
+
+-- The same symbolic package can be used under different outer solutions.
+private def context (arg : Input) : Assignment := fun i => if i == 3 then arg else .atom .bool
+#guard match fieldScheme.run (context .any) [.any] [[.atom .int], [.atom .str]] with
+  | some [.arr .any (.atom .bool), .arr (.atom .int) (.atom .bool),
+      .arr (.atom .str) (.atom .bool)] => true
+  | _ => false
+#guard (fieldScheme.run (context (.atom .int)) [.atom .int] [[.atom .int], [.atom .str]]).isNone
+#guard (fieldScheme.run (context .any) [.any] [[]]).isNone
+#guard (fieldScheme.run (context .any) [.any] []).isSome
+
+-- Neither a failing shared constraint nor a failing local constraint may
+-- be dropped merely because the binding has no uses.
+#guard ((prepare [.param 0] (.lam (.get (.var 1) "x"))).run (context .any) [.any] []).isNone
+#guard ((prepare [] (.lam (.get (.var 0) "x"))).run (context .any) [.any] []).isNone
+
+private def relation (a b : Nat) : Inequality := ⟨.param a, .param b⟩
+#guard match attach sparse useField [relation 0 3, relation 4 3, relation 0 4] with
+  | some s => s.shared.length == 1 && s.perUse.length == 2
+  | none => false
+#guard (attach sparse useField [relation 1 4]).isNone
+#guard (attach sparse useField [relation 4 5]).isNone
+
+private def xInt : Assignment := fun _ => .atom .int
+private def idInt : Input := .arr (.atom .int) (.atom .int)
+#guard (callback.run xInt [idInt] [[idInt], [.arr .any (.atom .int)]]).isSome
+#guard (callback.run xInt [idInt] [[.arr .any .any]]).isNone
+#guard (callback.run xInt [idInt] [[.arr (.atom .str) (.atom .int)]]).isNone
+end CaptureTests
+
+#print axioms Fresh.generate_eq
+#print axioms Fresh.Capture.origins
+#print axioms Fresh.Capture.shared_slot
+#print axioms Fresh.Capture.local_slot
+#print axioms Fresh.Capture.concrete_fixed
+#print axioms Fresh.Capture.split_exact
+#print axioms Fresh.Capture.one_eq
+#print axioms Fresh.Capture.run_eq
+#print axioms Fresh.Capture.let_exact
+#print axioms Fresh.Capture.constant
+#print axioms Fresh.Capture.attach_exact
+#print axioms Fresh.Capture.bounded_exact
+#print axioms Fresh.Capture.argument_bound
+#print axioms Fresh.Capture.callback_exact
+#print axioms Fresh.Capture.cannot_freshen_capture
+
+namespace CapturedMethodTests
+open Fresh.CapturedMethod Fresh.Deferred
+open CompanionTests
+
+-- x is captured at slot 4. The inner lambda has a fresh argument y.
+private def path (g : Group) (q : Query) (body : Raw := .var 1) : Definition :=
+  ⟨catalog, g, q, 4, [], body⟩
+
+private def given (x : Input) : Assignment := fun i => if i = 4 then x else .any
+private def here (ids : List Nat) : Context where
+  visible o r _ := if o.isNone && r == 12 then ids else []
+  value _ _ _ := .any
+private def call (x : Input) (ids : List Nat) : Use := ⟨(here ids).atInput x, []⟩
+
+private def showQuery : Query := ⟨0, [], "show"⟩
+private def readShow := path delayedInput showQuery
+private def hasShow : Input := .field "show" (.atom .int)
+private def arguments : List (List Input) := [[.atom .int], [.atom .str]]
+
+-- Delayed .id returns the outer variable. Even if the actual x has
+-- a show field, the frozen Show role must be satisfied by the outer site.
+#guard match readShow.run (given hasShow) (here [70,70]) [.any] arguments with
+  | some (.last ⟨.atom .str, some 70⟩, [.arr .any (.atom .str),
+      .arr (.atom .int) (.atom .str), .arr (.atom .str) (.atom .str)]) => true
+  | _ => false
+#guard (readShow.run (given hasShow) (here []) [.any] arguments).isNone
+#guard (readShow.run (given hasShow) (here [70,71]) [.any] []).isNone
+#guard (readShow.run (given hasShow) (here []) [.any] []).isNone
+#guard ((path [(0, .call 0)] showQuery).run (given hasShow) (here [70]) [.any] []).isNone
+
+-- Here the field was known *before* closure. y is applied to the result
+-- of the projection. Its domain must therefore accept the captured int.
+private def before : Group :=
+  [(0, .call 1), (1, .branch (.call 0) (.value (.record "show" .var)))]
+private def applyField := path before showQuery (.app (.var 0) (.var 1))
+private def consume : Input := .arr (.atom .int) (.atom .bool)
+#guard match applyField.run (given (.atom .int)) (here [70]) [consume]
+    [[.arr .any (.atom .str)]] with
+  | some (.last ⟨.atom .int, none⟩,
+      [.arr _ (.atom .bool), .arr _ (.atom .str)]) => true
+  | _ => false
+#guard (applyField.run (given (.atom .int)) (here [70]) [consume]
+    [[.arr (.atom .str) (.atom .str)]]).isNone
+
+-- Late nominal method edges and an associated-type chain respectively.
+#guard match (path late.reverse useFoo).run (given (.atom .bool)) (here []) [.any] arguments with
+  | some (.last ⟨.atom .bool, none⟩, [.arr _ (.atom .bool), .arr _ (.atom .bool),
+      .arr _ (.atom .bool)]) => true
+  | _ => false
+private def outerTable : Context :=
+  ⟨(exampleSite .any).site.visible, (exampleSite .any).value⟩
+#guard match (path delayedInput useFirst).run (given (.atom .int)) outerTable [.any] arguments with
+  | some (.link 51 (.atom .bool) (.last ⟨.atom .str, some 61⟩), [_,_,_]) => true
+  | _ => false
+
+-- λy. if flag then (root x).show else y.show
+private def two := path delayedInput showQuery (.branch (.lit .bool) (.var 1) (.var 3))
+private def localUses := [call hasShow [80], call hasShow [81], call (.atom .int) [82]]
+#guard match two.runBoth (given hasShow) (here [70]) [.any] localUses with
+  | some (.last ⟨_,some 70⟩, [_,.arr (.field "show" _) (.join (.atom .str) (.atom .str)),
+      .arr (.field "show" _) _, .arr (.atom .int) _],
+      [.last ⟨_,some 80⟩, .last ⟨_,some 81⟩, .last ⟨_,some 82⟩]) => true
+  | _ => false
+#guard (two.runBoth (given hasShow) (here []) [.any] localUses).isNone
+#guard (two.runBoth (given hasShow) (here [70]) [.any] [call hasShow []]).isNone
+#guard (two.runBoth (given hasShow) (here [70]) [.any] [call hasShow [80,81]]).isNone
+#guard (two.runBoth (given hasShow) (here [70]) [.any] []).isSome
+
+end CapturedMethodTests
+
+#print axioms Fresh.Deferred.tail_bound
+#print axioms Fresh.CapturedMethod.select_exact
+#print axioms Fresh.CapturedMethod.select_order
+#print axioms Fresh.CapturedMethod.discharge_exact
+#print axioms Fresh.CapturedMethod.resolve_exact
+#print axioms Fresh.CapturedMethod.role_fixed
+#print axioms Fresh.CapturedMethod.field_first
+#print axioms Fresh.CapturedMethod.producer_first
+#print axioms Fresh.CapturedMethod.Definition.capture_fixed
+#print axioms Fresh.CapturedMethod.Definition.run_order
+#print axioms Fresh.CapturedMethod.Definition.replay
+#print axioms Fresh.CapturedMethod.Definition.same_evidence
+#print axioms Fresh.CapturedMethod.Definition.let_exact
+#print axioms Fresh.CapturedMethod.Definition.local_exact
+#print axioms Fresh.CapturedMethod.Definition.both_exact
+#print axioms Fresh.CapturedMethod.fixed_binding
+
+namespace RecBlockTests
+open Fresh.RecBlock
+
+example (Δ : List Symbolic) (ρ : Assignment) :
+    let ms : List Member :=
+      [⟨0,[1],.branch (.lit .bool) (.var 0) (.app (.var 1) (.var 0))⟩,
+       ⟨1,[0],.app (.var 1) (.var 0)⟩]
+    let ti := Ty.arr (.atom .int) (.atom .int)
+    let ts := Ty.arr (.atom .str) (.atom .str)
+    (compile Δ ms).Admits ρ [(0,ti),(1,ts)] ∧
+      ¬ ∃ σ, Typed Δ ms ρ σ ∧ Below (σ 0).ty ti ∧ Below (σ 1).ty ts :=
+  separate_instances Δ ρ 0 1 (.atom .int) (.atom .str) (by
+    rw [← input_exact]
+    simp [Input.test, Input.ty, accepts])
+
+-- The selection in 0 closes 0 → 2 → 3 → 0. The later edge 6 → 4 only adds a caller.
+private def ring : Program :=
+  ⟨UnionTests.env [90], UnionTests.loop ++ [(6, .select 0 "bar"), (4, .call 0)],
+    fun _ => .app (.var 1) (.var 0)⟩
+private def early := (0,2) :: ring.start
+private def outer : Assignment := fun _ => .any
+private def returns (x r : Input) : Witness := ⟨fun _ => ⟨x,r⟩, [[],[],[]]⟩
+private def uniform (x : Input) := returns x x
+private def uses := [(0,uniform (.atom .int)), (2,uniform (.atom .str))]
+
+#guard (ring.prepareAt ring.start 0 []).isNone
+#guard (ring.prepareAt ring.start 3 []).isNone
+#guard ring.ids early 0 == [0,2,3] && (ring.members early 0).map Member.peers == [[2],[3],[0]]
+#guard !early.contains (6,4) && ring.finalGraph.contains (6,4)
+#guard match ring.inferAt early 0 [] outer (uniform .any) uses with
+  | some [.arr (.atom .int) (.atom .int), .arr (.atom .str) (.atom .str)] => true
+  | _ => false
+#guard match (ring.generalize 3 []).bind (fun s => s.run outer (uniform .any) uses) with
+  | some [.arr (.atom .int) (.atom .int), .arr (.atom .str) (.atom .str)] => true
+  | _ => false
+#guard (ring.inferAt early 0 [] outer (uniform .any) [(1,uniform .any)]).isNone
+#guard (ring.generalize 7 []).isNone
+#guard ({ ring with registry := UnionTests.both }.generalize 0 []).isNone
+
+-- A member cannot pick a different input when called through the method edge.
+private def mismatch : Witness :=
+  ⟨fun i => ⟨if i = 2 then .atom .str else .atom .int, .any⟩, [[],[],[]]⟩
+#guard (ring.inferAt early 0 [] outer (uniform .any) [(0,mismatch)]).isNone
+private def bad : Program := { ring with
+  body := fun i => if i = 3 then .get (.lit .int) "absent" else ring.body i }
+#guard (bad.inferAt early 0 [] outer (uniform .any) []).isNone
+#guard (ring.inferAt early 0 [] outer (uniform .any) []).isSome
+
+-- A nested lambda has its own local slot after the recursive references.
+private def nested : Program :=
+  { ring with body := fun i =>
+      if i = 3 then .app (.lam (.app (.var 2) (.var 0))) (.var 0) else ring.body i }
+#guard (nested.inferAt early 0 [] outer (uniform .any) []).isNone
+#guard (nested.inferAt early 0 [] outer { uniform .any with nested := [[],[],[.any]] } []).isSome
+
+open CompanionTests CapturedMethodTests
+-- Body 2 joins a recursive result with the outer x.show, at index 2.
+private def captured : Program :=
+  { ring with body := fun i =>
+      if i = 2 then .branch (.lit .bool) (ring.body i) (.var 2) else ring.body i }
+private def enclosing : Enclosing := ⟨catalog, delayedInput, showQuery, 4, []⟩
+private def shows (x : Input) := returns x (.atom .str)
+#guard match captured.runWith 0 enclosing (given hasShow) (here [70]) (shows .any)
+    [(0,shows (.atom .int)),(2,shows (.atom .str))] with
+  | some (.last ⟨.atom .str,some 70⟩,
+      [.arr (.atom .int) (.atom .str), .arr (.atom .str) (.atom .str)]) => true
+  | _ => false
+#guard (captured.runWith 0 enclosing (given hasShow) (here [70]) (shows .any)
+    [(0,uniform (.atom .int))]).isNone
+#guard (captured.runWith 0 enclosing (given hasShow) (here []) (shows .any) []).isNone
+
+-- The enclosing dictionary cannot discharge a pending edge inside the ring.
+-- A pending selection in an outside caller need not delay this component.
+#guard (captured.runWithAt ring.start 3 enclosing (given hasShow) (here [70]) (shows .any) []).isNone
+#guard (captured.runWithAt early 3 enclosing (given hasShow) (here []) (shows .any) []).isNone
+#guard match captured.runWithAt early 3 enclosing (given hasShow) (here [70]) (shows .any)
+    [(0,shows (.atom .int)),(2,shows (.atom .str))] with
+  | some (.last ⟨.atom .str,some 70⟩,
+      [.arr (.atom .int) (.atom .str), .arr (.atom .str) (.atom .str)]) => true
+  | _ => false
+
+end RecBlockTests
+
+#print axioms Fresh.RecBlock.captured_fixed
+#print axioms Fresh.RecBlock.arg_slot
+#print axioms Fresh.RecBlock.signature_exact
+#print axioms Fresh.RecBlock.environment_exact
+#print axioms Fresh.RecBlock.block_exact
+#print axioms Fresh.RecBlock.instance_exact
+#print axioms Fresh.RecBlock.let_exact
+#print axioms Fresh.RecBlock.forward_call
+#print axioms Fresh.RecBlock.return_or_forward
+#print axioms Fresh.RecBlock.separate_instances
+#print axioms Fresh.RecBlock.Program.ids_exact
+#print axioms Fresh.RecBlock.Program.members_exact
+#print axioms Fresh.RecBlock.Program.prepare_exact
+#print axioms Fresh.RecBlock.Program.same_block
+#print axioms Fresh.RecBlock.Program.members_fixed
+#print axioms Fresh.RecBlock.Program.stable
+#print axioms Fresh.RecBlock.Program.early_exact
+#print axioms Fresh.RecBlock.Program.early_checked_exact
+#print axioms Fresh.RecBlock.Program.peers_exact
+#print axioms Fresh.RecBlock.Program.generalize_exact
+#print axioms Fresh.RecBlock.Program.checked_exact
+#print axioms Fresh.RecBlock.Program.agrees_with_batch
+#print axioms Fresh.RecBlock.Enclosing.fixed
+#print axioms Fresh.RecBlock.Program.captured_exact
+#print axioms Fresh.RecBlock.Program.captured_early_exact
+
+namespace BlockSolverTests
+open Fresh.RecBlock RecBlockTests
+
+private def identityPair : List Member :=
+  [⟨0,[1],.branch (.lit .bool) (.var 0) (.app (.var 1) (.var 0))⟩,
+   ⟨1,[0],.app (.var 1) (.var 0)⟩]
+private def intId : Input := .arr (.atom .int) (.atom .int)
+private def strId : Input := .arr (.atom .str) (.atom .str)
+private def mixed : List Request := [(0,intId),(1,strId),(0,strId)]
+
+-- One monomorphic assumption cannot meet both requests. External
+-- instantiations can do so, including two uses of the same binding.
+#guard (Problem.solve ⟨[],identityPair,outer,mixed⟩).isNone
+#guard match realize [] identityPair outer mixed with
+  | some [.arr (.atom .int) (.atom .int), .arr (.atom .str) (.atom .str),
+      .arr (.atom .str) (.atom .str)] => true
+  | _ => false
+#guard (realize [] identityPair outer [(0,.arr (.atom .int) (.atom .str))]).isNone
+#guard (realize [] identityPair outer [(4,intId)]).isNone
+#guard (realize [] [] outer []).isSome
+#guard (realize [] [] outer [(0,.any)]).isNone
+
+-- A field obligation travels backwards across a recursive call. The
+-- result is used as a condition, so it must be bool all the way round.
+private def through : List Member :=
+  [⟨19,[700000],.branch (.app (.var 1) (.var 0)) (.lit .bool) (.lit .bool)⟩,
+   ⟨700000,[19],.branch (.lit .bool) (.get (.var 0) "enabled") (.app (.var 1) (.var 0))⟩]
+private def fields : Problem := ⟨[],through,outer,[]⟩
+#guard fields.slots == 4
+#guard match fields.search (some 1) with
+  | .pending => true
+  | _ => false
+#guard match fields.solve with
+  | some w => match (w.types 19).arg, (w.types 700000).arg, (w.types 700000).out with
+    | .field "enabled" (.atom .bool), .field "enabled" (.atom .bool), .atom .bool =>
+        (RecBlock.compile [] through).check outer w
+    | _,_,_ => false
+  | _ => false
+#guard (realize [] through.reverse outer [(19,.arr (.field "enabled" (.atom .bool)) (.atom .bool))]).isSome
+#guard (realize [] through outer [(19,.arr (.field "enabled" (.atom .int)) .any)]).isNone
+
+-- The given outer assignment is fixed, including any. Local lambda
+-- inputs must use different slots in separate bodies.
+private def localPair : List Member :=
+  [⟨2,[],.lam (.get (.var 0) "a")⟩,⟨3,[],.lam (.get (.var 0) "b")⟩]
+#guard match solveBlock [] localPair outer with
+  | some ⟨_,[[.field "a" _],[.field "b" _]]⟩ => true
+  | _ => false
+#guard (solveBlock [.param 0] [⟨5,[],.get (.var 1) "x"⟩] outer).isNone
+#guard (solveBlock [.param 0] [⟨5,[],.get (.var 1) "x"⟩] (fun _ => .field "x" .any)).isSome
+#guard (solveBlock [] [⟨7,[],.var 1⟩] outer).isNone
+
+-- The previously explicit witnesses for the late method SCC and its
+-- captured dictionary are now inferred.
+#guard (ring.inferSccAt ring.start 3 [] outer).isNone
+#guard (ring.inferSccAt early 3 [] outer).isSome
+#guard (ring.inferScc 0 [] outer).isSome
+#guard (bad.inferScc 0 [] outer).isNone
+#guard (bad.answerAt early 0 [] outer []).isNone
+#guard ({ ring with registry := UnionTests.both }.inferScc 0 [] outer).isNone
+#guard match ring.answer 3 [] outer [(0,intId),(2,strId)] with
+  | some [.arr _ (.atom .int), .arr _ (.atom .str)] => true
+  | _ => false
+#guard (nested.answerAt early 0 [] outer [(0,intId),(3,strId)]).isSome
+open CapturedMethodTests
+private def showsBoth : List Request :=
+  [(0,.arr (.atom .int) (.atom .str)),(2,strId)]
+#guard (captured.answerWithAt ring.start 3 enclosing (given hasShow) (here [70]) showsBoth).isNone
+#guard match captured.answerWithAt early 3 enclosing (given hasShow) (here [70]) showsBoth with
+  | some (.last ⟨.atom .str,some 70⟩,[.arr _ (.atom .str),.arr _ (.atom .str)]) => true
+  | _ => false
+#guard (captured.answerWith 3 enclosing (given hasShow) (here [70]) showsBoth).isSome
+#guard (captured.answerWith 3 enclosing (given hasShow) (here [70]) [(0,intId)]).isNone
+#guard (captured.answerWith 0 enclosing (given hasShow) (here []) []).isNone
+
+-- f(x) = h(x).tail, h(y) = f(y). The mutual recursion would need
+-- a result strictly deeper than itself. No refinement pass is needed.
+private def growing : List Member :=
+  [⟨0,[1],.get (.app (.var 1) (.var 0)) "tail"⟩,⟨1,[0],.app (.var 1) (.var 0)⟩]
+private def shrinking : List Member :=
+  [⟨7,[7],.app (.var 1) (.get (.var 0) "tail")⟩]
+#guard match Problem.search ⟨[],growing,outer,[]⟩ (some 0) with
+  | .rejected => true
+  | _ => false
+#guard BlockCycle.conflict shrinking
+#guard (solveBlock [] growing outer).isNone
+#guard (solveBlock [] shrinking outer).isNone
+#guard !BlockCycle.conflict identityPair
+#guard !BlockCycle.conflict through
+-- A local self-application still receives the parity check before refinement.
+#guard match Problem.search ⟨[],[⟨700000,[],omegaTerm⟩],outer,[]⟩ (some 0) with
+  | .rejected => true
+  | _ => false
+-- A projection with no return path is compatible with finite inputs.
+#guard (solveBlock [] [⟨0,[1],.get (.app (.var 1) (.var 0)) "tail"⟩,
+  ⟨1,[],.record "tail" (.lit .bool)⟩] outer).isSome
+
+end BlockSolverTests
+
+#print axioms Fresh.decorated_mem
+#print axioms Fresh.RecBlock.check_cons
+#print axioms Fresh.RecBlock.Program.resolved_exact
+#print axioms Fresh.Refine.Tests.andThen
+#print axioms Fresh.Refine.Checks.tests
+#print axioms Fresh.Refine.findModel_ok
+#print axioms Fresh.RecBlock.Problem.accepted
+#print axioms Fresh.RecBlock.Problem.types_pack
+#print axioms Fresh.RecBlock.Problem.types_independent
+#print axioms Fresh.RecBlock.Problem.drop_pack
+#print axioms Fresh.RecBlock.Problem.test_ok
+#print axioms Fresh.RecBlock.Problem.small_model
+#print axioms Fresh.RecBlock.BlockCycle.no_conflict
+#print axioms Fresh.Cycle.no_conflict_of_checks
+#print axioms Fresh.RecBlock.BlockCycle.no_local_conflict
+#print axioms Fresh.RecBlock.Problem.search_ok
+#print axioms Fresh.RecBlock.Problem.solve_sound
+#print axioms Fresh.RecBlock.Problem.solve_exact
+#print axioms Fresh.RecBlock.Problem.rejection
+#print axioms Fresh.RecBlock.solve_checked
+#print axioms Fresh.RecBlock.solve_block_exact
+#print axioms Fresh.RecBlock.infer_block_exact
+#print axioms Fresh.RecBlock.principal
+#print axioms Fresh.RecBlock.use_checked
+#print axioms Fresh.RecBlock.solve_use_exact
+#print axioms Fresh.RecBlock.replay
+#print axioms Fresh.RecBlock.realize_exact
+#print axioms Fresh.RecBlock.Program.infer_scc_exact
+#print axioms Fresh.RecBlock.Program.scc_principal
+#print axioms Fresh.RecBlock.Program.scc_rejection
+#print axioms Fresh.RecBlock.Program.answer_exact
+#print axioms Fresh.RecBlock.Program.answer_checked
+#print axioms Fresh.RecBlock.Program.ready_at_exact
+#print axioms Fresh.RecBlock.Program.early_principal
+#print axioms Fresh.RecBlock.Program.answer_at_exact
+#print axioms Fresh.RecBlock.Program.solved_stable
+#print axioms Fresh.RecBlock.Program.answer_with_exact
+#print axioms Fresh.RecBlock.Program.answer_with_at_exact
+
+namespace BodySourceTests
+open Fresh.BodySource Fresh.Deferred Fresh.RecBlock
+open UnionTests BlockSolverTests RecBlockTests
+
+-- No Raw body and no imported signature. The receiver is itself recursive.
+-- The method edge brings declaration 2 into the component of 0 and 1.
+private def closedGroup : Group :=
+  [(0,.select 1 "foo"), (1,.branch (ctor 10) (.call 0)), (2,.branch (ctor 10) (.call 0))]
+private def closedBlock : Block := ⟨env [],closedGroup,[]⟩
+private def closedUses : List Request := [(0,intId),(2,strId),(0,strId)]
+private def wrong : Request := (0,.arr (.atom .int) (.atom .str))
+
+#guard closedBlock.start.contains (0,1) && !closedBlock.start.contains (0,2)
+#guard (closedBlock.resolveAt closedBlock.start 0).isNone
+#guard (closedBlock.inferSccAt closedBlock.start 1 outer).isNone
+#guard match closedBlock.resolve 1 with
+  | some [⟨0,[1,2],.app (.var 2) (.app (.var 1) (.var 0))⟩,
+      ⟨1,[0],.branch (.lit .bool) (.var 0) (.app (.var 1) (.var 0))⟩,
+      ⟨2,[0],.branch (.lit .bool) (.var 0) (.app (.var 1) (.var 0))⟩] => true
+  | _ => false
+#guard (closedBlock.inferScc 2 outer).isSome
+#guard match closedBlock.answer 0 outer closedUses with
+  | some [.arr (.atom .int) (.atom .int), .arr (.atom .str) (.atom .str),
+      .arr (.atom .str) (.atom .str)] => true
+  | _ => false
+#guard (closedBlock.answer 0 outer [wrong]).isNone
+#guard (closedBlock.answer 0 outer [(9,intId)]).isNone
+#guard (closedBlock.inferScc 9 outer).isNone
+
+-- Permuting declarations changes positions, preserving the source IDs.
+private def flipped : Block := { closedBlock with group := closedGroup.reverse }
+#guard match flipped.resolve 0 with
+  | some [_,_,⟨0,[2,1],.app (.var 1) (.app (.var 2) (.var 0))⟩] => true
+  | _ => false
+#guard (flipped.answer 1 outer closedUses).isSome
+#guard (flipped.answer 1 outer [wrong]).isNone
+#guard ({ closedBlock with imports := [(2,.ground (.atom .bool))] }.answer 0 outer closedUses).isSome
+
+-- An imported receiver has its already instantiated signature. The
+-- concrete value of captured slot 4 is shared by every use in this SCC.
+private def linked : Block :=
+  ⟨env [90],loop ++ [(6,.select 0 "bar"),(4,.call 0)],[(1,.arr 4 (.param 4))]⟩
+private def installed := (0,2) :: linked.start
+private def fixedInt := CapturedMethodTests.given (.atom .int)
+private def fixedStr := CapturedMethodTests.given (.atom .str)
+#guard !installed.contains (6,4) && linked.finalGraph.contains (6,4)
+#guard (linked.inferSccAt linked.start 3 fixedInt).isNone
+#guard match linked.resolveAt installed 0 with
+  | some [⟨0,[2],.app (.var 1) (.app (.var 2) (.var 0))⟩,⟨2,[3],_⟩,⟨3,[0],_⟩] => true
+  | _ => false
+#guard (linked.answerAt installed 3 fixedInt [(0,intId)]).isSome
+#guard (linked.answer 0 fixedInt [(0,intId)]).isSome
+#guard (linked.answer 0 fixedInt [(0,strId)]).isNone
+#guard (linked.answer 0 fixedStr [(0,strId)]).isSome
+#guard (linked.answer 0 fixedStr [(0,strId),(0,intId)]).isNone
+#guard ({ linked with imports := [] }.inferScc 0 fixedInt).isNone
+#guard ({ linked with registry := env [] }.inferScc 0 fixedInt).isNone
+#guard ({ linked with registry := env [90,91] }.inferScc 0 fixedInt).isNone
+#guard ({ linked with registry := both }.inferScc 0 fixedInt).isNone
+
+-- Calling foo(x) would succeed in both cases. The actual method takes
+-- the result of receiver(x). An upper bound of any for that result
+-- does not meet the method's int input requirement.
+private def outside (out : Ty) : Block :=
+  ⟨env [],[(0,.select 1 "foo"),(1,ctor 10),(2,ctor 10)],
+    [(1,.ground (.arr (.atom .int) out)),(2,.ground intId.ty)]⟩
+#guard ((outside (.atom .int)).answer 0 outer [(0,intId)]).isSome
+#guard ((outside .top).resolve 0).isSome
+#guard ((outside .top).inferScc 0 outer).isNone
+#guard ((outside .top).answer 0 outer []).isNone
+
+-- A repeated call site shares its peer slot. The return of the value
+-- term must really be a nominal constructor over its parameter.
+private def repeated : Block := ⟨env [],
+  [(0,.branch (.select 1 "foo") (.select 1 "foo")),(1,ctor 10),(2,.call 0)],
+  [(1,.ground intId.ty)]⟩
+#guard match repeated.resolve 0 with
+  | some [⟨0,[2],.branch _ (.app (.var 1) _) (.app (.var 1) _)⟩,_] => true
+  | _ => false
+#guard (repeated.answer 2 outer [(0,intId)]).isSome
+#guard (Block.inferScc ⟨env [],[(0,.value (.bind .var (.construct 10 .var)))],[]⟩ 0 outer).isSome
+#guard (Block.inferScc ⟨env [],[(0,.value (.construct 10 (.record "k" .var)))],[]⟩ 0 outer).isNone
+#guard (Block.inferScc ⟨env [],[(0,.select 1 "foo"),(1,.call 1)],[]⟩ 0 outer).isNone
+
+end BodySourceTests
+
+#print axioms Fresh.BodySource.constructor_exact
+#print axioms Fresh.BodySource.site_exact
+#print axioms Fresh.BodySource.head_exact
+#print axioms Fresh.BodySource.pick_exact
+#print axioms Fresh.BodySource.valid_exact
+#print axioms Fresh.BodySource.heads_exact
+#print axioms Fresh.BodySource.settled_body
+#print axioms Fresh.BodySource.dependencies
+#print axioms Fresh.BodySource.registered
+#print axioms Fresh.BodySource.edges_at
+#print axioms Fresh.BodySource.paths_at
+#print axioms Fresh.BodySource.same_at
+#print axioms Fresh.BodySource.lower_exact
+#print axioms Fresh.BodySource.lower_fixed
+#print axioms Fresh.BodySource.Block.Stage.part
+#print axioms Fresh.BodySource.Block.Stage.ids_exact
+#print axioms Fresh.BodySource.Block.Stage.peers_exact
+#print axioms Fresh.BodySource.Block.Stage.build_exact
+#print axioms Fresh.BodySource.Block.Corresponds.admits
+#print axioms Fresh.BodySource.Block.Stage.build_fixed
+#print axioms Fresh.BodySource.Block.declared_exact
+#print axioms Fresh.BodySource.Block.resolve_exact
+#print axioms Fresh.BodySource.Block.generated
+#print axioms Fresh.BodySource.Block.generated_at
+#print axioms Fresh.BodySource.Block.infer_exact
+#print axioms Fresh.BodySource.Block.principal
+#print axioms Fresh.BodySource.Block.rejection
+#print axioms Fresh.BodySource.Block.answer_exact
+#print axioms Fresh.BodySource.Block.answer_sound
+#print axioms Fresh.BodySource.Block.principal_at
+#print axioms Fresh.BodySource.Block.answer_at_exact
+#print axioms Fresh.BodySource.Block.stable
+#print axioms Fresh.BodySource.Block.agrees_with_batch
+
+namespace LinkedTests
+open Fresh.BodySource Fresh.Components Fresh.Deferred Fresh.Union
+open Fresh.RecBlock (Request)
+open UnionTests BlockSolverTests BodySourceTests
+
+-- The earlier single-SCC example needed an external type for 1. Its
+-- definition now suffices, even for incompatible uses of the same ID.
+private def chain : Program := ⟨env [90],linked.group⟩
+private def uses : List Request := [(6,intId),(0,strId),(1,intId),(6,strId),(4,intId)]
+
+#guard match chain.resolve with
+  | some r =>
+    same r.graph 0 2 && same r.graph 0 3 &&
+    Program.targets r 0 == [1] && Program.targets r 4 == [0] &&
+    (Program.targets r 6).contains 0 && (Program.targets r 6).contains 4 &&
+    (Program.targets r 6).length == 2 &&
+    chain.rank r.graph 1 < chain.rank r.graph 0 && chain.rank r.graph 0 < chain.rank r.graph 4 &&
+    chain.rank r.graph 4 < chain.rank r.graph 6
+  | none => false
+#guard match chain.infer with
+  | some e => e.entries.lookup 0 == some .relay && e.entries.lookup 6 == some .relay &&
+    (e.answer uses).isSome && (e.answer [wrong]).isNone && (e.answer [(99,.any)]).isNone
+  | none => false
+#guard match chain.answer uses with
+  | some [⟨.atom .int,.atom .int⟩,⟨.atom .str,.atom .str⟩,⟨.atom .int,.atom .int⟩,
+          ⟨.atom .str,.atom .str⟩,⟨.atom .int,.atom .int⟩] => true
+  | _ => false
+#guard (chain.viaBlock (0,strId)).isSome
+#guard (chain.viaBlock (6,intId)).isSome
+#guard (chain.viaBlock wrong).isNone
+#guard (chain.answer [(6,.atom .int)]).isNone
+#guard (chain.answer [(0,.field "f" .any)]).isNone
+#guard (chain.answer [(1,.any),(0,.arr (.field "v" intId) (.field "v" .any))]).isSome
+#guard ({ chain with group := chain.group.reverse }.answer uses).isSome
+#guard (Program.answer ⟨env [],closedGroup⟩ closedUses).isSome
+#guard (Program.answer ⟨env [],closedGroup⟩ [wrong]).isNone
+
+-- A mixed component. The receiver has a constructor arm. Its method
+-- body just recurs, so no finite nominal result reaches function 0.
+private def mixedScc : Program :=
+  ⟨env [],[(0,.select 1 "foo"),(1,.branch (ctor 10) (.call 0)),(2,.call 2)]⟩
+#guard match mixedScc.resolve with
+  | some r => same r.graph 0 1 && Program.targets r 0 == [2] &&
+    Program.form r 0 == .openResult && Program.form r 1 == .relay
+  | none => false
+#guard match mixedScc.answer [wrong,(1,strId),(2,intId)] with
+  | some [⟨.any,.atom .str⟩,⟨.atom .str,.atom .str⟩,⟨.any,.atom .int⟩] => true
+  | _ => false
+#guard (mixedScc.viaBlock wrong).isSome
+#guard (mixedScc.answer [(1,wrong.2)]).isNone
+#guard (mixedScc.viaBlock (1,wrong.2)).isNone
+
+-- Two uses of one receiver plus an independently generalized method.
+private def twice : Program :=
+  ⟨env [],[(0,.branch (.select 1 "foo") (.select 1 "foo")),(1,ctor 10),(2,ctor 30)]⟩
+#guard match twice.resolve with
+  | some r => (Program.targets r 0).length == 2 && (twice.link r 0 (.atom .str)).imports.length == 2
+  | none => false
+#guard (twice.answer [(0,strId),(0,intId)]).isSome
+#guard (twice.viaBlock (0,strId)).isSome
+#guard (twice.viaBlock wrong).isNone
+
+-- Check the entire program even when no use mentions the offending SCC.
+#guard (Program.answer ⟨env [],[]⟩ []).isSome
+#guard (Program.answer ⟨env [],[]⟩ [(0,.any)]).isNone
+#guard (Program.answer ⟨env [],[(0,ctor 10),(5,.call 8)]⟩ [(0,intId)]).isNone
+#guard (Program.answer ⟨env [],[(0,.select 1 "foo"),(1,ctor 10)]⟩ []).isNone
+#guard (Program.answer ⟨env [],[(0,.select 1 "foo"),(1,.call 1),(2,ctor 30)]⟩ []).isNone
+#guard (Program.answer ⟨env [],[(0,.value (.construct 10 (.record "k" .var)))]⟩ []).isNone
+#guard ({ chain with registry := env [] }.infer).isNone
+#guard ({ chain with registry := env [90,91] }.infer).isNone
+#guard ({ chain with registry := both }.infer).isNone
+
+-- The newly installed 0 -> 2 edge suffices to finish {0,2,3}.
+-- The incoming 6 -> 4 edge has not been installed at this point.
+#guard (chain.inferAt chain.block.start 0).isNone
+#guard (chain.inferAt chain.block.start 1).isSome
+#guard (chain.inferAt installed 6).isNone
+#guard (chain.answerAt installed 0 [(0,intId),(3,strId),(0,strId)]).isSome
+#guard (chain.answerAt installed 0 [(1,intId)]).isNone
+#guard (chain.answerAt installed 0 [wrong]).isNone
+#guard match chain.inferAt installed 0, chain.inferAt chain.block.finalGraph 0 with
+  | some early, some final => early.entries == final.entries
+  | _,_ => false
+#guard (chain.answerAt chain.block.finalGraph 6 [(6,strId)]).isSome
+
+-- A broken, disconnected component blocks the whole program but does
+-- not invalidate the settled exports of the other component.
+private def partialGroup : Program := ⟨env [],closedGroup ++ [(8,.call 9),(11,.select 8 "foo")]⟩
+private def partialGraph := (0,2) :: partialGroup.block.start
+#guard partialGroup.infer.isNone
+#guard (partialGroup.answerAt partialGraph 0 closedUses).isSome
+#guard (partialGroup.inferAt partialGraph 8).isNone
+#guard (partialGroup.inferAt partialGraph 11).isNone
+#guard (partialGroup.inferAt partialGraph 9).isNone
+
+-- Each output appears once. Inputs come from earlier frames, including
+-- the receiver and the selected declaration at the second call site.
+#guard match chain.schedule with
+  | some [last,bar,recGroup,recv] =>
+    recv.root == 1 && recv.inputs.entries.isEmpty &&
+    recGroup.inputs.entries == recv.output.entries &&
+    (recGroup.output.entries.map Prod.fst) == [0,2,3] &&
+    bar.root == 4 && bar.inputs.entries == [(0,.relay)] &&
+    last.root == 6 && last.inputs.entries.lookup 0 == some .relay &&
+    last.inputs.entries.lookup 4 == some .relay && (last.inputs.answer [(0,intId),(4,strId)]).isSome
+  | _ => false
+#guard match ({ chain with group := chain.group.reverse }).schedule with
+  | some c => c.length == 4 && Program.read c 3 == some .relay
+  | _ => false
+#guard match mixedScc.schedule with
+  | some [caller,method] => caller.inputs.entries == [(2,.openResult)] &&
+    method.root == 2 && caller.output.entries.lookup 1 == some .relay &&
+    caller.output.entries.lookup 0 == some .openResult
+  | _ => false
+#guard match twice.schedule with
+  | some [caller,_,_] => caller.inputs.entries.length == 2
+  | _ => false
+#guard match (Program.schedule ⟨env [],[]⟩) with
+  | some [] => true
+  | _ => false
+#guard partialGroup.schedule.isNone
+#guard (Program.gather [] [1]).isNone
+
+end LinkedTests
+
+#print axioms Fresh.BodySource.Program.At.declared
+#print axioms Fresh.BodySource.Program.BodyOK.refs
+#print axioms Fresh.BodySource.Program.Direct.closed
+#print axioms Fresh.BodySource.Program.BodyOK.map
+#print axioms Fresh.BodySource.Program.Instance.payload
+#print axioms Fresh.BodySource.Program.resolve_exact
+#print axioms Fresh.BodySource.Program.Closed.resolved
+#print axioms Fresh.BodySource.Program.resolved_stage
+#print axioms Fresh.BodySource.Program.paths
+#print axioms Fresh.BodySource.Program.same_inside
+#print axioms Fresh.BodySource.Program.rank_le
+#print axioms Fresh.BodySource.Program.rank_equal
+#print axioms Fresh.BodySource.Program.rank_lt
+#print axioms Fresh.BodySource.Program.region_final
+#print axioms Fresh.BodySource.Program.Region.split
+#print axioms Fresh.BodySource.Program.Global.split
+#print axioms Fresh.BodySource.Program.Global.instance_of
+#print axioms Fresh.BodySource.Program.full_form
+#print axioms Fresh.BodySource.Program.resolved_full
+#print axioms Fresh.BodySource.Program.form_exact
+#print axioms Fresh.BodySource.Program.model_at
+#print axioms Fresh.BodySource.Program.model_global
+#print axioms Fresh.BodySource.Program.specialize_global
+#print axioms Fresh.BodySource.Program.specialize_self
+#print axioms Fresh.BodySource.Program.specialize_instance
+#print axioms Fresh.BodySource.Program.covers_form
+#print axioms Fresh.BodySource.Program.covers
+#print axioms Fresh.BodySource.Program.offers_exact
+#print axioms Fresh.BodySource.Program.closed_exact
+#print axioms Fresh.BodySource.Program.names_exact
+#print axioms Fresh.BodySource.Program.tabulate_exact
+#print axioms Fresh.BodySource.Program.binds_exact
+#print axioms Fresh.BodySource.Program.infer_exact
+#print axioms Fresh.BodySource.Program.rejection
+#print axioms Fresh.BodySource.Program.binding_sound
+#print axioms Fresh.BodySource.Program.binding_complete
+#print axioms Fresh.BodySource.Program.admits_exact
+#print axioms Fresh.BodySource.Program.principal
+#print axioms Fresh.BodySource.Program.Form.parameter_complete
+#print axioms Fresh.BodySource.Program.Form.choose_sound
+#print axioms Fresh.BodySource.Program.Form.choose_complete
+#print axioms Fresh.BodySource.Program.Exports.instantiated
+#print axioms Fresh.BodySource.Program.Exports.instantiate_iff
+#print axioms Fresh.BodySource.Program.instantiate_sound
+#print axioms Fresh.BodySource.Program.instantiate_exact
+#print axioms Fresh.BodySource.Program.Exports.realizes
+#print axioms Fresh.BodySource.Program.Exports.answer_exact
+#print axioms Fresh.BodySource.Program.answer_sound
+#print axioms Fresh.BodySource.Program.answer_exact
+#print axioms Fresh.BodySource.Program.answer_none
+#print axioms Fresh.BodySource.Program.targets_exact
+#print axioms Fresh.BodySource.Program.target_before
+#print axioms Fresh.BodySource.Program.imports_exact
+#print axioms Fresh.BodySource.Program.checks_exact
+#print axioms Fresh.BodySource.Program.component_exact
+#print axioms Fresh.BodySource.Program.link_types
+#print axioms Fresh.BodySource.Program.link_witness
+#print axioms Fresh.BodySource.Program.link_sound
+#print axioms Fresh.BodySource.Program.link_principal
+#print axioms Fresh.BodySource.Program.via_block_exact
+#print axioms Fresh.BodySource.Program.via_block_agrees
+#print axioms Fresh.BodySource.Program.Instance.reachable
+#print axioms Fresh.BodySource.Program.Region.instance_at
+#print axioms Fresh.BodySource.Program.form_at
+#print axioms Fresh.BodySource.Program.snapshot_binds
+#print axioms Fresh.BodySource.Program.infer_at_exact
+#print axioms Fresh.BodySource.Program.Region.admits
+#print axioms Fresh.BodySource.Program.principal_at
+#print axioms Fresh.BodySource.Program.snapshot_eq
+#print axioms Fresh.BodySource.Program.stable
+#print axioms Fresh.BodySource.Program.agrees_with_batch
+#print axioms Fresh.BodySource.Program.answer_at_exact
+#print axioms Fresh.BodySource.Program.answer_at_sound
+#print axioms Fresh.BodySource.Program.Built.read_sound
+#print axioms Fresh.BodySource.Program.run_complete
+#print axioms Fresh.BodySource.Program.schedule_exact
+#print axioms Fresh.BodySource.Program.schedule_sound
+#print axioms Fresh.BodySource.Program.frame_exact
+#print axioms Fresh.BodySource.Program.scheduled_infer
+#print axioms Fresh.BodySource.Program.schedule_once
+
+namespace Fresh.Interval.Tests
+open Refine
+
+private def x := I.hole 0
+private def y := I.hole 1
+private def z := I.hole 700000
+private def int := I.atom .int
+private def str := I.atom .str
+private def f := I.field "f"
+private def pair (a b : Input) : Assignment := fun i => if i == 0 then a else b
+
+-- A witness at any must not discard the more precise int solution.
+private def loose := bounds 0 [int] [y] ++ bounds 1 [] [.any]
+#guard (solve []).isSome
+#guard (infer [(x,x),(x,.any),(f int,f int)]) == some []
+#guard match infer loose with
+  | some out =>
+    (interval out 0).hi.contains y && (interval out 1).lo.contains int &&
+    check out (pair (.atom .int) .any) && check out (pair (.atom .int) (.atom .int)) &&
+    check out (pair .any .any) && !check out (pair .any (.atom .int)) &&
+    !check out (pair (.atom .str) .any)
+  | none => false
+#guard (solve (loose ++ [(y,int)])).isSome
+#guard (solve (loose ++ [(y,str)])).isNone
+#guard (solve (bounds 0 [] [str,int])).isNone
+#guard (solve (bounds 0 [int,str] [.any])).isSome
+#guard accepts (lowerType Refine.blank [int,str]) .any
+#guard !accepts (lowerType Refine.blank [int,str]) (.atom .int)
+#guard accepts (lowerType Refine.blank []) (.atom .int)
+#guard (solve (bounds 0 [int] [int] ++ bounds 1 [str] [str])).isSome
+#guard (solve (bounds 0 [int] [int] ++ bounds 0 [str] [str])).isNone
+#guard (solve [(x,y),(y,x),(str,x),(y,int)]).isNone
+#guard (solve [(x,y),(y,x),(int,x),(y,int)]).isSome
+#guard (solve [(f int,.field "g" int)]).isNone
+#guard (solve [(x,.arr int str),(x,f int)]).isNone
+#guard (solve [(.any,f x)]).isNone
+
+-- Transitivity first exposes two arrows. Descent reverses the domain,
+-- then propagation must travel through the original graph once more.
+private def delayed : Constraints :=
+  [(.arr x (f int),z),(z,.arr str (f y)),(x,str),(y,int)]
+#guard match infer delayed with
+  | some out => (interval out 0).lo.contains str && (interval out 1).lo.contains int
+  | none => false
+#guard match solve delayed with
+  | some σ => σ 0 == .atom .str && σ 1 == .atom .int && σ 700000 == .arr (.atom .str) (.field "f" (.atom .int))
+  | none => false
+#guard (graph delayed).table.length == 3
+#guard (solve (delayed ++ [(y,str)])).isNone
+#guard (solve (delayed.reverse ++ delayed)).isSome
+#guard (solve [(x,.arr int .any),(x,.arr str .any)]).isSome
+#guard (solve [(.arr int .any,x),(.arr str .any,x),(x,.arr int .any)]).isNone
+
+-- Repeating a variable is different from requiring infinite descent.
+#guard (solve [(x,f x)]).isNone
+#guard (solve [(f x,x)]).isSome
+#guard (solve [(x,.arr x .any)]).isSome
+#guard (solve [(x,.arr .any x)]).isNone
+#guard (solve [(x,f y),(y,z),(z,f x)]).isNone
+#guard (solve [(x,.arr y z),(y,.arr z x),(z,.arr x y)]).isNone
+
+private def nest : Nat → I → I
+  | 0, t => t
+  | n+1, t => f (nest n t)
+#guard (solve [(x,nest 20 int)]).isSome
+#guard (solve [(x,nest 12 int),(x,nest 12 str)]).isNone
+
+end Fresh.Interval.Tests
+
+namespace Fresh.Interval.Named.Tests
+
+private def modes : Declarations
+  | "sink" => .contravariant
+  | _ => .covariant
+private def x : Term := .var 0
+private def y : Term := .var 1
+private def z : Term := .var 2
+private def int : Term := .atom .int
+private def str : Term := .atom .str
+private def boxT (a : Term) : Term := .app "box" a
+private def sink (a : Term) : Term := .app "sink" a
+
+#guard (solve modes [(boxT int,boxT .any)]).isSome
+#guard (solve modes [(boxT .any,boxT int)]).isNone
+#guard (solve modes [(sink .any,sink int)]).isSome
+#guard (solve modes [(sink int,sink .any)]).isNone
+#guard (solve modes [(sink (sink int),sink (sink .any))]).isSome
+#guard (solve modes [(sink (sink .any),sink (sink int))]).isNone
+#guard (solve modes [(boxT int,.app "other" int)]).isNone
+#guard (solve modes [(sink x,.arr x .any)]).isNone
+#guard (solve modes [(x,boxT x)]).isNone
+#guard (solve modes [(x,sink x)]).isSome
+-- sink int ≤ x ≤ sink y requires y ≤ int. No Input is below
+-- both int and str, even if there is no explicit lower bound.
+#guard (solve modes [(x,sink y),(sink int,x),(y,int)]).isSome
+#guard (solve modes [(x,sink y),(sink int,x),(y,str)]).isNone
+#guard (solve modes [(x,sink y),(sink int,x),(str,y)]).isNone
+
+private def nested : Problem := [(boxT (sink x),z),(z,boxT (sink int)),(x,y),(y,int)]
+#guard match solve modes nested with
+  | some ρ => match ρ 0,ρ 1,ρ 2 with
+    | .atom .int,.atom .int,.app "box" (.app "sink" (.atom .int)) => true
+    | _,_,_ => false
+  | none => false
+#guard (solve modes ((y,str)::nested)).isNone
+#guard (solve modes [(x,.arr (sink int) .any),(x,.arr (sink str) .any)]).isSome
+
+-- Keep the same table for two later demands. The constraints from the
+-- first inference remain in force in both extensions.
+#guard match infer modes [(boxT int,boxT x),(x,y)] with
+  | none => false
+  | some out =>
+    (extend modes out [(y,int)]).isSome && (extend modes out [(y,.any)]).isSome &&
+    (extend modes out [(y,str)]).isNone
+#guard match infer modes [(x,y)] with
+  | some out => (extend modes out [(int,x),(y,int)]).isSome &&
+    (extend modes out [(str,x),(y,str)]).isSome &&
+    (extend modes out [(int,x),(y,str)]).isNone
+  | none => false
+
+end Fresh.Interval.Named.Tests
+
+#print axioms Fresh.Interval.bounds_exact
+#print axioms Fresh.Interval.append_exact
+#print axioms Fresh.Interval.split_exact
+#print axioms Fresh.Interval.self_part
+#print axioms Fresh.Interval.subparts
+#print axioms Fresh.Interval.endpoints
+#print axioms Fresh.Interval.below_node
+#print axioms Fresh.Interval.Derived.valid
+#print axioms Fresh.Interval.Derived.sound
+#print axioms Fresh.Interval.Derived.least
+#print axioms Fresh.Interval.kept
+#print axioms Fresh.Interval.saturated
+#print axioms Fresh.Interval.saturate_iff
+#print axioms Fresh.Interval.saturate_exact
+#print axioms Fresh.Interval.normalize_exact
+#print axioms Fresh.Interval.span_lo
+#print axioms Fresh.Interval.span_hi
+#print axioms Fresh.Interval.span_order
+#print axioms Fresh.Interval.step_order
+#print axioms Fresh.Interval.span_fits
+#print axioms Fresh.Interval.rigid_tag
+#print axioms Fresh.Interval.Fits.upper
+#print axioms Fresh.Interval.Fits.step
+#print axioms Fresh.Interval.step_span
+#print axioms Fresh.Interval.span_possible
+#print axioms Fresh.Interval.step_possible
+#print axioms Fresh.Interval.lookup_entry
+#print axioms Fresh.Interval.Fits.forces
+#print axioms Fresh.Interval.build_ok
+#print axioms Fresh.Interval.Built.mono
+#print axioms Fresh.Interval.candidate_built
+#print axioms Fresh.Interval.read_built
+#print axioms Fresh.Interval.model
+#print axioms Fresh.Interval.check_exact
+#print axioms Fresh.Interval.solve_sound
+#print axioms Fresh.Interval.solve_complete
+#print axioms Fresh.Interval.solve_exact
+#print axioms Fresh.Interval.rejection
+#print axioms Fresh.Interval.infer_exact
+#print axioms Fresh.Interval.principal
+#print axioms Fresh.Interval.interval_lo
+#print axioms Fresh.Interval.interval_hi
+#print axioms Fresh.Interval.within_of_sat
+#print axioms Fresh.Interval.only_bounds
+#print axioms Fresh.Interval.within_exact
+#print axioms Fresh.Interval.intervals_exact
+#print axioms Fresh.Interval.add_exact
+#print axioms Fresh.Interval.add_rejection
+#print axioms Fresh.Interval.lower_exact
+#print axioms Fresh.Interval.holds_exact
+#print axioms Fresh.Interval.merge_exact
+#print axioms Fresh.Interval.Named.decode_field
+#print axioms Fresh.Interval.Named.read_encode
+#print axioms Fresh.Interval.Named.decode_read
+#print axioms Fresh.Interval.Named.roundtrip
+#print axioms Fresh.Interval.Named.encode_mono
+#print axioms Fresh.Interval.Named.decode_mono
+#print axioms Fresh.Interval.Named.encode_exact
+#print axioms Fresh.Interval.Named.compile_exact
+#print axioms Fresh.Interval.Named.decode_sound
+#print axioms Fresh.Interval.Named.normalize_exact
+#print axioms Fresh.Interval.Named.solve_sound
+#print axioms Fresh.Interval.Named.solve_complete
+#print axioms Fresh.Interval.Named.solve_exact
+#print axioms Fresh.Interval.Named.rejection
+#print axioms Fresh.Interval.Named.infer_exact
+#print axioms Fresh.Interval.Named.principal
+#print axioms Fresh.Interval.Named.intervals_exact
+#print axioms Fresh.Interval.Named.extend_sound
+#print axioms Fresh.Interval.Named.extend_exact
+
+namespace Fresh.Interval.Center.Tests
+open Named (Term)
+
+private def modes : Declarations
+  | "list" | "cell" => .invariant
+  | "sink" => .contravariant
+  | _ => .covariant
+
+private def x : Term := .var 0
+private def y : Term := .var 1
+private def z : Term := .var 2
+private def int : Term := .atom .int
+private def str : Term := .atom .str
+private def boxT (a : Term) : Term := .app "box" a
+private def sink (a : Term) : Term := .app "sink" a
+private def listT (a : Term) : Term := .app "list" a
+
+#guard (solve modes []).isSome
+#guard (solve modes [.le (boxT int) (boxT .any)]).isSome
+#guard (solve modes [.le (listT int) (listT .any)]).isNone
+#guard (solve modes [.le (listT .any) (listT int)]).isNone
+#guard (solve modes [.le (listT int) (.app "cell" int)]).isNone
+#guard (solve modes [.le (listT (boxT int)) (listT (boxT .any))]).isNone
+#guard (solve modes [.le (listT (sink .any)) (listT (sink int))]).isNone
+#guard (solve modes [.le (listT (.arr .any int)) (listT (.arr int .any))]).isNone
+#guard (solve modes [.le (listT (listT x)) (listT (listT int)),.le str x]).isNone
+
+-- No lower bound, and no direct edge between the two rigid uppers.
+#guard (solve modes [.within 0 [] [listT int,listT .any]]).isNone
+#guard (solve modes [.within 0 [] [boxT (listT int),boxT (listT .any)]]).isNone
+#guard (solve modes [.within 0 [] [.arr int (listT int),.arr str (listT .any)]]).isNone
+-- sink any satisfies both upper bounds. Forcing the intermediate
+-- argument to be another sink removes that solution.
+#guard (solve modes [.within 0 [] [sink (sink (listT int)),sink (sink (listT .any))]]).isSome
+#guard (solve modes [.within 0 [sink (sink y)]
+    [sink (sink (listT int)),sink (sink (listT .any))]]).isNone
+#guard (solve modes [.within 0 [] [sink (listT int),sink (listT .any)]]).isSome
+#guard (solve modes [.within 0 [] [listT y,listT (boxT (listT int))],
+    .le y (boxT (listT .any))]).isNone
+#guard match solve modes [.within 0 [] [listT y,listT (boxT (listT int))],
+    .le y (boxT (listT int))] with
+  | some ρ => match ρ 1 with
+    | .app "box" (.app "list" (.atom .int)) => true
+    | _ => false
+  | none => false
+
+-- The center is shared across all occurrences, including later ones.
+private def independent : System := [.within 0 [int] [int],.within 1 [str] [str]]
+#guard (solve modes independent).isSome
+#guard (solve modes (.same 0 1 :: independent)).isNone
+#guard (solve modes [.within 0 [boxT int] [boxT int],.within 0 [boxT str] [boxT .any]]).isNone
+#guard (solve modes [.within 0 [listT (listT int)] [],.within 0 [] [listT (listT str)]]).isNone
+#guard (solve modes [.le (listT x) x]).isSome
+#guard (solve modes [.le x (listT x)]).isNone
+#guard (solve modes [.le (listT (listT x)) (listT x)]).isNone
+#guard (solve modes [.le x (listT y),.le y (boxT x)]).isNone
+#guard (solve modes [.within 1000000000 [int] [int]]).isSome
+
+private def openList : System :=
+  [.within 0 [boxT int] [boxT .any],.le (listT x) (listT y)]
+#guard match infer modes openList with
+  | some out => (extend modes out [.within 1 [boxT int] [boxT int]]).isSome &&
+      (extend modes out [.within 1 [boxT .any] [boxT .any]]).isSome &&
+      (extend modes out [.within 1 [boxT str] [boxT str]]).isNone
+  | none => false
+#guard match infer modes [.within 0 [] [boxT (listT y),boxT (listT z)]] with
+  | some out => (extend modes out [.within 1 [int] [int],.within 2 [int] [int]]).isSome &&
+      (extend modes out [.within 1 [int] [int],.within 2 [.any] [.any]]).isNone
+  | none => false
+#guard match infer modes [.same 0 1,.within 0 [int] []] with
+  | some out => (extend modes out [.le y int]).isSome && (extend modes out [.le y str]).isNone
+  | none => false
+
+#guard (inferBounds modes [.within 0 [sink (listT x)] [sink (listT x)]]).isNone
+#guard match inferBounds modes [.within 0 [sink (listT y)] [sink (listT y)]] with
+  | some f => match (f 0).lo,(f 0).hi,(f 42).lo,(f 42).hi with
+    | [.app "sink" (.app "list" (.var 1))],[.app "sink" (.app "list" (.var 1))],[],[] => true
+    | _,_,_,_ => false
+  | none => false
+#guard match inferBounds modes [.within 0 [boxT int] [boxT .any]] with
+  | some f => match (f 0).lo,(f 0).hi with
+    | [l],[u] => match view modes false l u with
+      | .app "box" (.leaf false (.atom .int) .any) => true
+      | _ => false
+    | _,_ => false
+  | none => false
+#guard match view modes false (listT (boxT x)) (listT (boxT y)) with
+  | .app "list" (.app "box" (.leaf true (.var 0) (.var 1))) => true
+  | _ => false
+#guard match view modes false (listT (listT x)) (listT (listT y)) with
+  | .app "list" (.app "list" (.leaf true (.var 0) (.var 1))) => true
+  | _ => false
+#guard match view modes false (.arr x (sink y)) (.arr y (sink z)) with
+  | .arr (.leaf false (.var 1) (.var 0)) (.app "sink" (.leaf false (.var 2) (.var 1))) => true
+  | _ => false
+#guard match view modes false (boxT x) (listT y) with
+  | .leaf false (.app "box" (.var 0)) (.app "list" (.var 1)) => true
+  | _ => false
+
+end Fresh.Interval.Center.Tests
+
+#print axioms Fresh.Interval.Graph.decrease
+#print axioms Fresh.Interval.Rigid.refl
+#print axioms Fresh.Interval.Rigid.field
+#print axioms Fresh.Interval.Rigid.arrow
+#print axioms Fresh.Interval.Rigid.forget
+#print axioms Fresh.Interval.Rigid.align_le
+#print axioms Fresh.Interval.Rigid.trans
+#print axioms Fresh.Interval.Rigid.antisymm
+#print axioms Fresh.Interval.Rigid.structural
+#print axioms Fresh.Interval.Rigid.closure
+#print axioms Fresh.Interval.Rigid.Fits.weak
+#print axioms Fresh.Interval.Rigid.root
+#print axioms Fresh.Interval.Rigid.Fits.step
+#print axioms Fresh.Interval.Rigid.span_eq
+#print axioms Fresh.Interval.Rigid.Fits.fixed
+#print axioms Fresh.Interval.Rigid.walk_ok
+#print axioms Fresh.Interval.Rigid.Built.mono
+#print axioms Fresh.Interval.Rigid.Built.unique
+#print axioms Fresh.Interval.Rigid.lookup
+#print axioms Fresh.Interval.Rigid.pending_iff
+#print axioms Fresh.Interval.Rigid.pending_ok
+#print axioms Fresh.Interval.Rigid.stable_entry
+#print axioms Fresh.Interval.Rigid.read_built
+#print axioms Fresh.Interval.Rigid.model
+#print axioms Fresh.Interval.Rigid.run_nodes
+#print axioms Fresh.Interval.Rigid.result_exact
+#print axioms Fresh.Interval.Rigid.result_ok
+#print axioms Fresh.Interval.Rigid.check_exact
+#print axioms Fresh.Interval.Rigid.solve_sound
+#print axioms Fresh.Interval.Rigid.solve_complete
+#print axioms Fresh.Interval.Rigid.solve_exact
+#print axioms Fresh.Interval.Rigid.reverse_edge
+#print axioms Fresh.Interval.Rigid.infer_exact
+#print axioms Fresh.Interval.Rigid.table_exact
+#print axioms Fresh.Interval.Rigid.only_bounds
+#print axioms Fresh.Interval.Rigid.within_exact
+#print axioms Fresh.Interval.Rigid.add_exact
+#print axioms Fresh.Interval.Center.encode_mono
+#print axioms Fresh.Interval.Center.decode_mono
+#print axioms Fresh.Interval.Center.encode_exact
+#print axioms Fresh.Interval.Center.refl
+#print axioms Fresh.Interval.Center.trans
+#print axioms Fresh.Interval.Center.antisymm
+#print axioms Fresh.Interval.Center.conservative
+#print axioms Fresh.Interval.Center.merge_exact
+#print axioms Fresh.Interval.Center.share_exact
+#print axioms Fresh.Interval.Center.invariant_merge
+#print axioms Fresh.Interval.Center.cross
+#print axioms Fresh.Interval.Center.point
+#print axioms Fresh.Interval.Center.expand_exact
+#print axioms Fresh.Interval.Center.compile_exact
+#print axioms Fresh.Interval.Center.decode_sound
+#print axioms Fresh.Interval.Center.solve_sound
+#print axioms Fresh.Interval.Center.solve_exact
+#print axioms Fresh.Interval.Center.rejection
+#print axioms Fresh.Interval.Center.infer_exact
+#print axioms Fresh.Interval.Center.table_exact
+#print axioms Fresh.Interval.Center.principal
+#print axioms Fresh.Interval.Center.intervals_exact
+#print axioms Fresh.Interval.Center.add_exact
+#print axioms Fresh.Interval.Center.extend_sound
+#print axioms Fresh.Interval.Center.extend_exact
+#print axioms Fresh.Interval.Center.app_between
+#print axioms Fresh.Interval.Center.arr_between
+#print axioms Fresh.Interval.Center.view_exact
+#print axioms Fresh.Interval.Center.views_exact
+#print axioms Fresh.Interval.Center.reify_lower
+#print axioms Fresh.Interval.Center.endpoints_exact
+#print axioms Fresh.Interval.Center.bounds_exact
+#print axioms Fresh.Interval.Center.inferBounds_exact
+#print axioms Fresh.Interval.Center.inferBounds_rejection
+
+namespace Fresh.Interval.LetPoly.Tests
+open Named (Term)
+
+private def modes : Center.Declarations
+  | "list" => .invariant
+  | "sink" => .contravariant
+  | _ => .covariant
+private def int : Term := .atom .int
+private def str : Term := .atom .str
+private def listT (x : Term) : Term := .app "list" x
+private def boxT (x : Term) : Term := .app "box" x
+private def sink (x : Term) : Term := .app "sink" x
+private def idFn : Expr := .lam (.var 0)
+private def want (t : Term) : Center.System := [.le (.var 0) t]
+
+#guard (infer modes [] (.var 0)).isNone
+#guard (infer modes [] (.bind (.var 0) (.lit .int))).isNone
+#guard (infer modes [] (.bind (.lam (.app (.lit .int) (.var 0))) (.lit .str))).isNone
+#guard (infer modes [] (.bind (.app (.lit .int) (.lit .int)) (.lit .str))).isNone
+#guard (solve modes [] (.bind idFn (.lit .str)) (want str)).isSome
+-- Self-application admits any → any as the parameter type.
+#guard (solve modes [] (.lam (.app (.var 0) (.var 0))) []).isSome
+#guard match infer modes [] idFn with
+  | some p =>
+    (query modes p (want (.arr int int))).isSome &&
+    (query modes p (want (.arr str str))).isSome &&
+    (query modes p (want (.arr (listT int) (listT .any)))).isNone
+  | none => false
+
+-- let f = rhs in consume (f a) (f b)
+private def consume (a b : Term) : Formula := term (.arr a (.arr b (.atom .bool)))
+private def twice (rhs : Expr) : Expr :=
+  .bind rhs (.app (.app (.var 1) (.app (.var 0) (.var 2))) (.app (.var 0) (.var 3)))
+private def lists : Bindings :=
+  [consume (listT int) (listT str),term (listT int),term (listT str)]
+
+#guard (solve modes lists (twice idFn) (want (.atom .bool))).isSome
+#guard (solve modes lists (twice (.app idFn idFn)) []).isNone
+#guard (solve modes lists (twice (.lam (.app (.app idFn idFn) (.var 0)))) []).isSome
+
+-- An alias of a value keeps its polymorphism. A lambda parameter,
+-- even when rebound by a value let, keeps one type.
+#guard (solve modes lists (.bind idFn (.var 0)) (want (.arr (listT int) (listT int)))).isSome
+private def aliasBody : Expr :=
+  .bind (.var 0) (.app (.app (.var 2) (.app (.var 0) (.var 3))) (.app (.var 0) (.var 4)))
+#guard (solve modes lists (.bind idFn aliasBody) []).isSome
+#guard (solve modes lists (.bind (.app idFn idFn) aliasBody) []).isNone
+#guard (solve modes lists (.lam aliasBody) []).isNone
+
+private def sameLists : Demands :=
+  [want (.arr (listT int) (listT int)),want (.arr (listT str) (listT str))]
+#guard (checkLet modes [] idFn sameLists).isSome
+#guard (checkLet modes [] (.app idFn idFn) sameLists).isNone
+#guard (checkLet modes [] (.app idFn idFn) [want (.arr int .any),want (.arr str .any)]).isSome
+#guard (checkLet modes [] (.var 0) []).isNone
+#guard (checkLet modes [] (.app (.lit .str) idFn) []).isNone
+#guard (checkLet modes [] idFn []).isSome
+
+-- β occurs only in a lower endpoint. For each use separately, the
+-- environment can solve β ≤ int or β ≤ str. There is no common β.
+private def bounded (caps : List Nat) : Formula :=
+  signature caps (listT (.var 0))
+    [.same 0 1,.within 1 [boxT (.var 7)] [boxT .any]]
+private def needInt := want (listT (boxT int))
+private def needStr := want (listT (boxT str))
+#guard (checkLet modes [bounded []] (.var 0) [needInt,needStr]).isSome
+#guard match prepare modes [bounded [7]] (.var 0) with
+  | some s => (checkUses modes s [needInt]).isSome && (checkUses modes s [needStr]).isSome &&
+    (checkUses modes s [needInt,needStr]).isNone
+  | none => false
+#guard match solve modes [bounded [7]] (.var 0) needInt with
+  | some answer => match answer.env 7,answer.ty with
+    | .atom .int,.app "list" (.app "box" (.atom .int)) => true
+    | _,_ => false
+  | none => false
+#guard match infer modes [bounded [7]] (.var 0) with
+  | some p => (query modes p (.le str (.var 8) :: needInt)).isNone &&
+    (query modes p (.le int (.var 8) :: needInt)).isSome
+  | none => false
+
+-- Check the RHS even if the body does not refer to it, with the
+-- same outer assignment as the body and the subsequent request.
+private def requiresInt := signature [7] .any [.within 7 [int] [int]]
+private def ignoreRhs : Expr := .bind (.var 0) (.lit .bool)
+#guard (solve modes [requiresInt] ignoreRhs [.within 8 [int] [int]]).isSome
+#guard (solve modes [requiresInt] ignoreRhs [.within 8 [str] [str]]).isNone
+#guard (checkLet modes [requiresInt] (.var 0) [[.within 8 [str] [str]]]).isNone
+
+-- The two instances may vary the parameter but keep the same
+-- external center, even below two constructors and a function type.
+private def constantFn : Expr := .lam (.var 1)
+private def captured : Bindings := [term (listT (sink (.var 17)))]
+private def callAs (a b : Term) := want (.arr a (listT (sink b)))
+#guard (checkLet modes captured constantFn [callAs int int,callAs str int]).isSome
+#guard (checkLet modes captured constantFn [callAs int int,callAs str str]).isNone
+#guard (checkLet modes captured constantFn [callAs int .any,callAs str int]).isNone
+#guard (checkLet modes [term (sink int)] (.var 0) [want (sink .any)]).isNone
+#guard (checkLet modes [term (sink .any)] (.var 0) [want (sink int)]).isSome
+#guard (checkLet modes [term (listT (boxT int))] (.var 0) [want (listT (boxT .any))]).isNone
+
+end Fresh.Interval.LetPoly.Tests
+
+#print axioms Fresh.Interval.LetPoly.rename_exact
+#print axioms Fresh.Interval.LetPoly.move_exact
+#print axioms Fresh.Interval.LetPoly.weave_outer
+#print axioms Fresh.Interval.LetPoly.weave_inner
+#print axioms Fresh.Interval.LetPoly.slots
+#print axioms Fresh.Interval.LetPoly.unpack
+#print axioms Fresh.Interval.LetPoly.Formula.free_exact
+#print axioms Fresh.Interval.LetPoly.Formula.pull_exact
+#print axioms Fresh.Interval.LetPoly.Formula.both_exact
+#print axioms Fresh.Interval.LetPoly.Formula.hide_exact
+#print axioms Fresh.Interval.LetPoly.weaken
+#print axioms Fresh.Interval.LetPoly.value_let
+#print axioms Fresh.Interval.LetPoly.computed_let
+#print axioms Fresh.Interval.LetPoly.shift_exact
+#print axioms Fresh.Interval.LetPoly.enter_exact
+#print axioms Fresh.Interval.LetPoly.term_exact
+#print axioms Fresh.Interval.LetPoly.signature_exact
+#print axioms Fresh.Interval.LetPoly.atTerm_exact
+#print axioms Fresh.Interval.LetPoly.reject_exact
+#print axioms Fresh.Interval.LetPoly.publish_exact
+#print axioms Fresh.Interval.LetPoly.generalize_exact
+#print axioms Fresh.Interval.LetPoly.generalize_rejection
+#print axioms Fresh.Interval.LetPoly.save_exact
+#print axioms Fresh.Interval.LetPoly.use_exact
+#print axioms Fresh.Interval.LetPoly.lookup_exact
+#print axioms Fresh.Interval.LetPoly.lambda_exact
+#print axioms Fresh.Interval.LetPoly.applyFn_exact
+#print axioms Fresh.Interval.LetPoly.valueLet_exact
+#print axioms Fresh.Interval.LetPoly.monoLet_exact
+#print axioms Fresh.Interval.LetPoly.generate_exact
+#print axioms Fresh.Interval.LetPoly.read_exact
+#print axioms Fresh.Interval.LetPoly.split_sat
+#print axioms Fresh.Interval.LetPoly.infer_exact
+#print axioms Fresh.Interval.LetPoly.rejection
+#print axioms Fresh.Interval.LetPoly.principal
+#print axioms Fresh.Interval.LetPoly.intervals
+#print axioms Fresh.Interval.LetPoly.solve_sound
+#print axioms Fresh.Interval.LetPoly.solve_exact
+#print axioms Fresh.Interval.LetPoly.solve_rejection
+#print axioms Fresh.Interval.LetPoly.query_sound
+#print axioms Fresh.Interval.LetPoly.query_exact
+#print axioms Fresh.Interval.LetPoly.batch_exact
+#print axioms Fresh.Interval.LetPoly.uses_sound
+#print axioms Fresh.Interval.LetPoly.uses_exact
+#print axioms Fresh.Interval.LetPoly.checkLet_sound
+#print axioms Fresh.Interval.LetPoly.checkLet_exact
+#print axioms Fresh.Interval.LetPoly.context_exact
+#print axioms Fresh.Interval.LetPoly.source_principal
+#print axioms Fresh.Interval.LetPoly.source_rejection
+#print axioms Fresh.Interval.LetPoly.source_solve
+#print axioms Fresh.Interval.LetPoly.source_let
+#print axioms Fresh.Interval.LetPoly.identity
+#print axioms Fresh.Interval.LetPoly.constant
+
+namespace Fresh.Interval.Method.Tests
+open Named (Term)
+
+def modes : Center.Declarations
+  | "list" => .invariant
+  | "sink" => .contravariant
+  | _ => .covariant
+
+def int : Term := .atom .int
+def str : Term := .atom .str
+def listT (a : Term) : Term := .app "list" a
+def boxT (a : Term) : Term := .app "box" a
+
+-- The consumer comes first. The return of wrap supplies the head for get.
+-- The return of get also depends on the original caller via the copy edge.
+def get : Site := ⟨0,2,"get"⟩
+def wrap : Site := ⟨2,1,"wrap"⟩
+def loop : Block := {
+  variance := modes
+  base := [.within 1 [boxT (.var 10)] [],.within 3 [listT (.var 10)] [],.same 4 10]
+  copies := [(4,0)]
+  sites := [get,wrap]
+  members := [⟨"box","wrap",3⟩,⟨"list","get",4⟩]
+  payload := fun _ => .var 10
+}
+def middle := (2,3) :: loop.ordinary
+def complete := (0,4) :: middle
+def fn : Binding := ⟨0,.var 10,[]⟩
+#guard !Block.sees (loop.round loop.ordinary) 2 "list"
+#guard loop.nextEdges loop.ordinary == [(2,3)]
+#guard Block.sees (loop.round middle) 2 "list"
+#guard !Components.same middle 0 4
+#guard (loop.exportAt middle fn).isNone
+#guard Components.same loop.dependencies 0 4
+#guard loop.canClose complete
+#guard loop.settle loop.ordinary == complete
+#guard loop.pending complete == []
+#guard !loop.canClose ((0,4) :: loop.ordinary)
+#guard match loop.exportAt complete fn with
+  | some x => Block.links x.plan == [(0,4),(2,3)]
+  | none => false
+#guard ({loop with sites := [wrap,get]} : Block).canClose complete
+#guard ({loop with base := []} : Block).pick wrap == none
+
+-- Both calls share the saved plan. Only the captured version shares its argument.
+def ctx : List LetPoly.Entry := [.fixed (.arr int (.arr str (.atom .bool)))]
+def calls : LetPoly.Expr :=
+  .app (.app (.var 1) (.app (.var 0) (.lit .int))) (.app (.var 0) (.lit .str))
+#guard (loop.inferLet fn ctx calls).isSome
+#guard (loop.inferLet {fn with captured := [10]} ctx calls).isNone
+#guard match loop.infer fn with
+  | some x => (x.check modes ctx calls [.within 0 [] [.atom .bool]]).isSome
+  | none => false
+
+-- One terminal dot. An upper bound alone leaves the receiver unknown.
+def size : Member := ⟨"list","size",2⟩
+def query (cs : Center.System) (roles : List Nat) (ms : List Member := [size]) : Query := {
+  group := ⟨modes,.within 2 [int] [int] :: cs,[],[],ms,fun _ => .var 10⟩
+  receiver := ⟨1,.var 1,[]⟩
+  caller := 0
+  key := "size"
+  scope := ⟨fun _ => roles,fun _ _ => .str⟩
+}
+def knownList : Center.System := [.within 1 [listT int] [listT int]]
+def deferred := query [.le (.var 1) (listT (.var 10))] [7,7]
+#guard deferred.select == some (.role 7 .str)
+#guard (query [] []).select == some (.field "size")
+#guard (query [] [7,8]).select == none
+#guard (query knownList [7,8]).select == some (.member size)
+#guard (query knownList [7] [size,size]).freeze.isSome
+#guard (query knownList [7] [size,{size with target := 3}]).select == none
+#guard (query [.le (boxT (listT int)) (.var 1)] []).select == none
+#guard (query [.le (listT (.var 1)) (listT (listT int))] []).select == some (.member size)
+#guard (query [.le (.app "sink" (.var 1)) (.app "sink" (listT int))] []).select ==
+  some (.member size)
+-- The common predecessor must agree with both invariant upper bounds.
+#guard (query [.within 8 [] [listT (.var 1),listT (listT int)]] []).select == some (.member size)
+def bad : Query :=
+  let q := query knownList [7]
+  {q with group := {q.group with payload := fun _ => str}}
+#guard bad.select == some (.member size)
+#guard bad.freeze.isNone
+
+def receiver : Named.Value := .app "list" (.atom .int)
+def useAtList (q : Query) (ids : List Nat) (u : Named.Value) : Option Answer :=
+  let ev : Evidence := ⟨fun i _ => if i = 7 then ids else [],fun _ _ => some (.atom .bool)⟩
+  q.freeze.bind fun x => x.run modes ev (fun _ => .any) receiver u
+
+-- A list has its own size, but specializing a role never changes the choice.
+#guard match useAtList deferred [42,42] receiver with
+  | some ⟨.atom .str,some 42⟩ => true
+  | _ => false
+#guard (useAtList deferred [] receiver).isNone
+#guard (useAtList deferred [42,43] receiver).isNone
+#guard (useAtList deferred [42] (.atom .int)).isNone
+#guard match useAtList (query knownList [7]) [] (.atom .int) with
+  | some ⟨.atom .int,none⟩ => true
+  | _ => false
+
+#guard match useAtList (query [] []) [42] receiver with
+  | some ⟨.atom .bool,none⟩ => true
+  | _ => false
+
+-- Exact specialization must preserve captured centers inside the bounds.
+def capped : Query := {deferred with receiver := {deferred.receiver with captured := [10]}}
+def withCapture (cap : Named.Value) : Bool :=
+  let ev : Evidence := ⟨fun _ _ => [42],fun _ _ => none⟩
+  (capped.freeze.bind fun x => x.run modes ev (fun _ => cap) receiver receiver).isSome
+#guard withCapture (.atom .int)
+#guard !withCapture (.atom .str)
+
+end Fresh.Interval.Method.Tests
+
+#print axioms Fresh.Interval.Rigid.decreases
+#print axioms Fresh.Interval.LetPoly.specialize_exact
+#print axioms Fresh.Interval.LetPoly.admits_exact
+#print axioms Fresh.Interval.Policy.nodes_mono
+#print axioms Fresh.Interval.Policy.nodes_append
+#print axioms Fresh.Interval.Policy.nodes_sat
+#print axioms Fresh.Interval.Policy.close_sat
+#print axioms Fresh.Interval.Policy.least_sat
+#print axioms Fresh.Interval.Policy.fixed
+#print axioms Fresh.Interval.Policy.least
+#print axioms Fresh.Interval.Method.Block.sees_exact
+#print axioms Fresh.Interval.Method.Block.possible_exact
+#print axioms Fresh.Interval.Method.Block.agreements_exact
+#print axioms Fresh.Interval.Method.Block.emit_mono
+#print axioms Fresh.Interval.Method.Block.emit_bounded
+#print axioms Fresh.Interval.Method.Block.closed
+#print axioms Fresh.Interval.Method.Block.least
+#print axioms Fresh.Interval.Method.Block.head_exact
+#print axioms Fresh.Interval.Method.Block.candidates_exact
+#print axioms Fresh.Interval.Method.Block.pick_exact
+#print axioms Fresh.Interval.Method.Block.route_exact
+#print axioms Fresh.Interval.Method.Block.ready_exact
+#print axioms Fresh.Interval.Method.Block.Ready.chosen
+#print axioms Fresh.Interval.Method.Block.resolved
+#print axioms Fresh.Interval.Method.Block.initial_exact
+#print axioms Fresh.Interval.Method.Block.obligations_exact
+#print axioms Fresh.Interval.Method.Block.problem_exact
+#print axioms Fresh.Interval.Method.Block.discovery_sound
+#print axioms Fresh.Interval.Method.Block.lower_sound
+#print axioms Fresh.Interval.Method.Block.fixed_member
+#print axioms Fresh.Interval.Method.Block.dependencies_exact
+#print axioms Fresh.Interval.Method.Block.gated_exact
+#print axioms Fresh.Interval.Method.Block.gated_sub
+#print axioms Fresh.Interval.Method.Block.gated_mono
+#print axioms Fresh.Interval.Method.Block.round_sound
+#print axioms Fresh.Interval.Method.Block.round_mono
+#print axioms Fresh.Interval.Method.Block.round_complete
+#print axioms Fresh.Interval.Method.Block.possible_fixed
+#print axioms Fresh.Interval.Method.Block.routes_fixed
+#print axioms Fresh.Interval.Method.Block.next_sound
+#print axioms Fresh.Interval.Method.Block.canClose_exact
+#print axioms Fresh.Interval.Method.Block.stays_ready
+#print axioms Fresh.Interval.Method.Block.at_eq
+#print axioms Fresh.Interval.Method.Block.stable_export
+#print axioms Fresh.Interval.Method.Block.export_ready
+#print axioms Fresh.Interval.Method.Block.export_data
+#print axioms Fresh.Interval.Method.Block.raw_exact
+#print axioms Fresh.Interval.Method.Block.export_exact
+#print axioms Fresh.Interval.Method.Block.principal_at
+#print axioms Fresh.Interval.Method.Block.principal
+#print axioms Fresh.Interval.Method.Block.accepted
+#print axioms Fresh.Interval.Method.Block.rejection
+#print axioms Fresh.Interval.Method.Block.frozen
+#print axioms Fresh.Interval.Method.Block.paths
+#print axioms Fresh.Interval.Method.Block.component_exact
+#print axioms Fresh.Interval.Method.Block.installed
+#print axioms Fresh.Interval.Method.Block.waiting
+#print axioms Fresh.Interval.Method.Block.method_cycle
+#print axioms Fresh.Interval.Method.Block.component_fixed
+#print axioms Fresh.Interval.Method.Block.pending_exact
+#print axioms Fresh.Interval.Method.Block.step_decreases
+#print axioms Fresh.Interval.Method.Block.settled
+#print axioms Fresh.Interval.Method.Block.Schedule.bounds
+#print axioms Fresh.Interval.Method.Block.Schedule.complete
+#print axioms Fresh.Interval.Method.Block.Schedule.components
+#print axioms Fresh.Interval.Method.Block.Schedule.result
+#print axioms Fresh.Interval.Method.Block.settle_exact
+#print axioms Fresh.Interval.Method.Block.body_exact
+#print axioms Fresh.Interval.Method.Block.let_principal
+#print axioms Fresh.Interval.Method.Block.let_rejection
+#print axioms Fresh.Interval.Method.Block.check_sound
+#print axioms Fresh.Interval.Method.Block.check_exact
+#print axioms Fresh.Interval.Method.Query.unknown_exact
+#print axioms Fresh.Interval.Method.Query.no_member
+#print axioms Fresh.Interval.Method.Query.select_exact
+#print axioms Fresh.Interval.Method.Query.freeze_exact
+#print axioms Fresh.Interval.Method.Query.principal
+#print axioms Fresh.Interval.Method.Evidence.resolve_exact
+#print axioms Fresh.Interval.Method.Frozen.run_exact
+#print axioms Fresh.Interval.Method.Frozen.missing_impl
+#print axioms Fresh.Interval.Method.Query.terminal_exact
+#print axioms Fresh.Interval.Method.Query.member_installed
+
+namespace Fresh.Interval.Scc.Tests
+open Named (Term)
+def modes : Center.Declarations
+  | "list" => .invariant
+  | _ => .covariant
+def int : Term := .atom .int
+def str : Term := .atom .str
+def listT (a : Term) : Term := .app "list" a
+
+-- SCC {0,1} exports the identity. SCC {2} calls it at two types.
+-- Declaration order is deliberately unrelated to dependency order.
+def poly : Program := {
+  variance := modes
+  names := [2,0,1]
+  captured := []
+  arg := fun _ => .var 10
+  bounds := fun i => if i = 0 then [.same 0 10] else []
+  calls := [⟨0,1,.var 10,.var 0⟩,⟨1,0,.var 10,.var 1⟩,
+            ⟨2,0,int,int⟩,⟨2,1,str,str⟩,⟨2,0,.var 10,.var 2⟩]
+}
+def recUse := {poly with calls := ⟨1,2,.var 10,.var 1⟩ :: poly.calls}
+#guard poly.schedule.map Frame.ids == [[2],[0,1]]
+#guard poly.infer.isSome
+#guard (poly.solve [(2,.arr int int),(2,.arr str str)]).isSome
+#guard (poly.solve [(2,.arr int str)]).isNone
+#guard ({poly with captured := [10]} : Program).infer.isNone
+#guard recUse.schedule.length == 1
+#guard recUse.infer.isNone
+#guard ({poly with calls := ⟨2,7,int,int⟩ :: poly.calls} : Program).infer.isNone
+#guard (poly.solve [(7,.any)]).isNone
+
+-- Independent components must agree on shared constraints even with no uses.
+def siblings : Program := {
+  variance := modes
+  names := [0,1]
+  captured := [9]
+  arg := fun _ => .any
+  bounds := fun i => [.le (listT (.var 9)) (listT (if i = 0 then int else str))]
+  calls := []
+}
+#guard siblings.infer.isNone
+#guard ({siblings with captured := []} : Program).infer.isSome
+#guard ({siblings with names := []} : Program).infer.isSome
+#guard ({siblings with names := [0],bounds := fun _ => [.le int str]} : Program).infer.isNone
+
+end Fresh.Interval.Scc.Tests
+
+namespace Fresh.Interval.Scc.Demo
+open _root_.Fresh.Interval.Scc.Tests (modes int str listT)
+
+-- main(x) = make(x).get. The get body calls main again.
+-- The client 3 calls main twice, at int and str respectively.
+def get : Dot := ⟨⟨0,1,"get"⟩,.var 10,.var 11⟩
+def linked : Group := {
+  variance := modes
+  names := [3,0,2,1]
+  captured := []
+  param := fun i => if i = 2 then .method "list" "get" (.var 10) else .plain (.var 10)
+  bounds := fun i => match i with
+    | 1 => [.le (listT (.var 10)) (.var 1)]
+    | 2 => [.same 2 10]
+    | _ => []
+  calls := [⟨2,0,.var 10⟩,⟨3,0,int⟩,⟨3,0,str⟩]
+  dots := [get]
+}
+
+#guard !Components.same linked.block.ordinary 0 2
+#guard (linked.inferAt linked.block.ordinary).isNone
+#guard match linked.resolve with
+  | some plan => (linked.program plan).schedule.map Frame.ids == [[3],[0,2],[1]]
+  | none => false
+#guard linked.infer.isSome
+#guard (linked.solve [(0,.arr int int),(0,.arr str str)]).isSome
+#guard (linked.solve [(0,.arr int str)]).isNone
+
+-- One client body uses two independent instances. The two arrows are
+-- checked against the same external capture assignment.
+def twice : LetPoly.Expr :=
+  .bind (.app (.var 1) (.lit .int)) (.app (.var 2) (.lit .str))
+#guard (linked.inferBody twice).isSome
+#guard (linked.inferBody (.var 4)).isNone
+
+-- An imported method, instead of a recursive method. Two applications
+-- of make and get have separate intermediate centers and payloads.
+def wide : Group := {linked with
+  names := [0,2,1]
+  calls := []
+  dots := [⟨get.site,int,.var 11⟩,⟨get.site,str,.var 12⟩]}
+-- Bare int and str arguments admit a common input any.
+#guard ({wide with captured := [10]} : Group).infer.isSome
+
+-- Invariant inputs pin the parameter of make to int and str respectively.
+def separate : Group := {wide with
+  param := fun i => if i = 1 then .plain (listT (.var 10)) else wide.param i
+  dots := [⟨get.site,listT int,.var 11⟩,⟨get.site,listT str,.var 12⟩]}
+#guard match separate.resolve with
+  | some plan => (separate.program plan).schedule.length == 3
+  | none => false
+#guard separate.infer.isSome
+#guard ({separate with captured := [10]} : Group).infer.isNone
+#guard ({separate with dots := [⟨get.site,listT int,.var 11⟩,⟨get.site,listT str,.var 11⟩]} : Group).infer.isNone
+
+-- A producer with only an upper bound cannot borrow a lower bound
+-- from an unrelated component whose private center has the same number.
+def unknown : Group := {linked with bounds := fun i => match i with
+  | 1 => [.le (.var 1) (listT int)]
+  | 3 => [.le (listT int) (.var 1)]
+  | _ => []}
+#guard unknown.resolve.isNone
+#guard unknown.infer.isNone
+#guard ({linked with names := [0,1,2,3,4], param := fun i =>
+  if i = 4 then .method "list" "get" int else linked.param i} : Group).resolve.isNone
+
+end Fresh.Interval.Scc.Demo
+
+#print axioms Fresh.Interval.Scc.Program.closed_exact
+#print axioms Fresh.Interval.Scc.Program.members_exact
+#print axioms Fresh.Interval.Scc.Program.self
+#print axioms Fresh.Interval.Scc.Program.same_members
+#print axioms Fresh.Interval.Scc.Program.same_rank
+#print axioms Fresh.Interval.Scc.Program.earlier
+#print axioms Fresh.Interval.Scc.Program.ordered
+#print axioms Fresh.Interval.Scc.Program.declared
+#print axioms Fresh.Interval.Scc.Program.captured_eq
+#print axioms Fresh.Interval.Scc.Program.higher
+#print axioms Fresh.Interval.Scc.project_exact
+#print axioms Fresh.Interval.Scc.conjoin_exact
+#print axioms Fresh.Interval.Scc.demand_exact
+#print axioms Fresh.Interval.Scc.Program.exact_instance
+#print axioms Fresh.Interval.Scc.Program.call_exact
+#print axioms Fresh.Interval.Scc.Program.build_exact
+#print axioms Fresh.Interval.Scc.Program.frame_exact
+#print axioms Fresh.Interval.Scc.Program.Built.exact
+#print axioms Fresh.Interval.Scc.Program.Built.whole
+#print axioms Fresh.Interval.Scc.Program.Built.once
+#print axioms Fresh.Interval.Scc.Program.scheduled
+#print axioms Fresh.Interval.Scc.Program.schedule_once
+#print axioms Fresh.Interval.Scc.Program.read_exact
+#print axioms Fresh.Interval.Scc.Exports.sound
+#print axioms Fresh.Interval.Scc.Exports.solve_exact
+#print axioms Fresh.Interval.Scc.Program.required_exact
+#print axioms Fresh.Interval.Scc.Program.infer_exact
+#print axioms Fresh.Interval.Scc.Program.rejection
+#print axioms Fresh.Interval.Scc.Program.instance_exact
+#print axioms Fresh.Interval.Scc.Program.query_exact
+#print axioms Fresh.Interval.Scc.Program.principal
+#print axioms Fresh.Interval.Scc.Program.solve_sound
+#print axioms Fresh.Interval.Scc.Program.solve_exact
+#print axioms Fresh.Interval.Scc.Group.heads_exact
+#print axioms Fresh.Interval.Scc.Group.pickAll_exact
+#print axioms Fresh.Interval.Scc.Group.Selected.sites
+#print axioms Fresh.Interval.Scc.Group.Selected.chosen
+#print axioms Fresh.Interval.Scc.Group.Selected.ready
+#print axioms Fresh.Interval.Scc.Group.Selected.owner
+#print axioms Fresh.Interval.Scc.Group.resolveAt_exact
+#print axioms Fresh.Interval.Scc.Group.resolve_exact
+#print axioms Fresh.Interval.Scc.Group.Selected.cover
+#print axioms Fresh.Interval.Scc.Group.Selected.graph
+#print axioms Fresh.Interval.Scc.Group.Selected.paths
+#print axioms Fresh.Interval.Scc.Group.components
+#print axioms Fresh.Interval.Scc.Group.inferAt_exact
+#print axioms Fresh.Interval.Scc.Group.infer_exact
+#print axioms Fresh.Interval.Scc.Group.stable
+#print axioms Fresh.Interval.Scc.Group.principal_at
+#print axioms Fresh.Interval.Scc.Group.principal
+#print axioms Fresh.Interval.Scc.Group.rejection
+#print axioms Fresh.Interval.Scc.Group.solve_sound
+#print axioms Fresh.Interval.Scc.Group.solve_exact
+#print axioms Fresh.Interval.Scc.Program.arguments
+#print axioms Fresh.Interval.Scc.Group.Selected.receiver
+#print axioms Fresh.Interval.Scc.Group.frozen
+#print axioms Fresh.Interval.Scc.Program.body_exact
+#print axioms Fresh.Interval.Scc.Group.body_principal
+#print axioms Fresh.Interval.Scc.Group.body_rejection
+
+namespace Fresh.Interval.Scc.Online.Tests
+open Named (Term)
+def int : Term := .atom .int
+def str : Term := .atom .str
+def listT (a : Term) : Term := .app "list" a
+def boxT (a : Term) : Term := .app "box" a
+def wrap : Dot := ⟨⟨0,1,"wrap"⟩,listT int,.var 10⟩
+def get : Dot := ⟨⟨3,0,"get"⟩,.any,.var 11⟩
+
+def chain : Group := {
+  variance := fun _ => .invariant
+  names := [3,0,1,2,4]
+  captured := []
+  param := fun
+    | 1 => .plain (.var 9)
+    | 2 => .method "list" "wrap" (.var 9)
+    | 4 => .method "box" "get" (.var 9)
+    | _ => .plain .any
+  bounds := fun
+    | 1 => [.same 1 9]
+    | 2 => [.le (boxT (.var 9)) (.var 2)]
+    | 4 => [.same 4 9]
+    | _ => []
+  calls := [⟨4,3,.any⟩]
+  dots := [get,wrap]
+}
+def initial := stage chain []
+def startCache := initial.warm chain.dots []
+def first := scan (pick initial chain.dots chain.registry startCache) chain.dots
+def middle := stage chain first.chosen
+def midCache := middle.warm first.pending startCache
+def second := scan (pick middle first.pending chain.registry midCache) first.pending
+def lastStage := stage chain (first.chosen ++ second.chosen)
+
+-- Direct head propagation does not see through a polymorphic identity.
+#guard chain.resolve.isNone
+#guard (fetch startCache 1).isSome
+#guard (fetch startCache 2).isSome
+#guard (fetch startCache 0).isNone
+#guard (fetch startCache 3).isNone
+#guard (fetch startCache 4).isNone
+#guard first.chosen.map (·.2.target) == [2]
+#guard first.pending.map (·.site.caller) == [3]
+#guard (fetch midCache 0).isSome
+#guard (fetch midCache 4).isNone
+#guard second.chosen.map (·.2.target) == [4]
+#guard second.pending.isEmpty
+#guard !Components.same middle.graph 3 4
+#guard Components.same lastStage.graph 3 4
+#guard match infer chain with
+  | some x => x.plan.map (·.2.target) == [2,4]
+  | none => false
+#guard (solve chain [(3,.arr .any int)]).isSome
+#guard (solve chain [(3,.arr .any str)]).isNone
+
+-- Two calls to the same producer, from the same declaration and with
+-- the same name, need different members. They are distinguished by
+-- occurrence, not by the (caller, producer, name) triple.
+def sizeList : Dot := ⟨⟨0,1,"size"⟩,listT int,.var 10⟩
+def sizeBox : Dot := ⟨sizeList.site,boxT str,.var 11⟩
+def pair : Group := {chain with
+  names := [0,1,2,4]
+  param := fun
+    | 1 => .plain (.var 9)
+    | 2 => .method "list" "size" (.var 9)
+    | 4 => .method "box" "size" (.var 9)
+    | _ => .plain .any
+  bounds := fun i => if i = 1 then [.same 1 9] else [.within i [int] [int]]
+  calls := []
+  dots := [sizeList,sizeBox]}
+#guard match infer pair with
+  | some x => x.plan.map (·.2.target) == [2,4]
+  | none => false
+#guard match infer {pair with dots := [sizeBox,sizeList]} with
+  | some x => x.plan.map (·.2.target) == [4,2]
+  | none => false
+#guard (infer {pair with captured := [9]}).isNone
+#guard (infer {pair with dots := [sizeList,{sizeBox with receiver := .var 10}]}).isNone
+#guard (inferBody pair (.app (.var 0) (.lit .int))).isSome
+#guard (inferBody pair (.var 4)).isNone
+
+-- An explicit lower bound in the caller supplies the missing head.
+-- An upper bound alone does not authorize dispatch.
+def viaArg (bs : Center.System) : Group := {pair with
+  dots := [{sizeList with arg := .var 8}]
+  bounds := fun i => if i = 0 then bs else pair.bounds i}
+#guard (infer (viaArg [.le (listT int) (.var 8)])).isSome
+#guard (infer (viaArg [.le (.var 8) (listT int)])).isNone
+#guard (infer (viaArg [])).isNone
+def ambiguous : Group := {pair with
+  names := [0,1,2,3,4]
+  param := fun i => if i = 3 then .method "list" "size" int else pair.param i}
+#guard (infer ambiguous).isNone
+#guard (infer {pair with names := [0,2,4]}).isNone
+#guard (infer {pair with dots := [],bounds := fun _ => [.le int str]}).isNone
+#guard (infer {pair with names := [],dots := []}).isSome
+
+def opening (g : Group) :=
+  let p := stage g []
+  scan (pick p g.dots g.registry (p.warm g.dots [])) g.dots
+
+#guard (opening (viaArg [])).chosen.isEmpty
+#guard (opening (viaArg [.le (.var 8) (listT int)])).chosen.isEmpty
+#guard (opening ambiguous).pending.map (·.site.caller) == [0]
+-- Selection is by head. A payload mismatch then fails validation.
+def badPayload : Group := {pair with
+  dots := [sizeList]
+  param := fun i => if i = 2 then .method "list" "size" str else pair.param i}
+#guard (opening badPayload).chosen.map (·.2.target) == [2]
+#guard (infer badPayload).isNone
+
+-- Before resolving size, the producer already calls its caller.
+-- No table exists for this mutually recursive pair at probe time.
+def localCycle : Group := {pair with
+  dots := [sizeList]
+  calls := [⟨1,0,.any⟩]
+  bounds := fun i => if i = 1 then [.le (listT int) (.var 1)] else []}
+#guard (fetch ((stage localCycle []).warm localCycle.dots []) 1).isNone
+#guard (opening localCycle).chosen.map (·.2.target) == [2]
+
+end Fresh.Interval.Scc.Online.Tests
+
+#print axioms Fresh.Interval.Scc.Group.registered
+#print axioms Fresh.Interval.Scc.Group.receiver_of_method
+#print axioms Fresh.Interval.Scc.known_cons
+#print axioms Fresh.Interval.Scc.Program.Built.origin
+#print axioms Fresh.Interval.Scc.Program.Built.unique
+#print axioms Fresh.Interval.Scc.Program.Built.declared
+#print axioms Fresh.Interval.Scc.Program.Built.edge
+#print axioms Fresh.Interval.Scc.Program.Built.canonical
+#print axioms Fresh.Interval.Scc.Program.subgraph
+#print axioms Fresh.Interval.Scc.Program.Built.path
+#print axioms Fresh.Interval.Scc.Program.Built.members_fixed
+#print axioms Fresh.Interval.Scc.Program.Built.extend
+#print axioms Fresh.Interval.Scc.Program.safe_exact
+#print axioms Fresh.Interval.Scc.Program.Safe.down
+#print axioms Fresh.Interval.Scc.Program.Ready.exact
+#print axioms Fresh.Interval.Scc.Program.warm_exact
+#print axioms Fresh.Interval.Scc.Program.visible_exact
+#print axioms Fresh.Interval.Scc.Program.Ready.same_view
+#print axioms Fresh.Interval.Scc.Program.Ready.call
+#print axioms Fresh.Interval.Scc.Program.view_exact
+#print axioms Fresh.Interval.Scc.Program.receiver_exact
+#print axioms Fresh.Interval.Scc.Program.head_sound
+#print axioms Fresh.Interval.Scc.Online.pick_exact
+#print axioms Fresh.Interval.Scc.Online.Choice.sound
+#print axioms Fresh.Interval.Scc.Online.scan_count
+#print axioms Fresh.Interval.Scc.Online.progress
+#print axioms Fresh.Interval.Scc.Online.scan_exact
+#print axioms Fresh.Interval.Scc.Online.Round.partition
+#print axioms Fresh.Interval.Scc.Online.Round.selected
+#print axioms Fresh.Interval.Scc.Online.Round.waiting
+#print axioms Fresh.Interval.Scc.Program.Ready.publish
+#print axioms Fresh.Interval.Scc.Program.Ready.finish
+#print axioms Fresh.Interval.Scc.Online.append_stage
+#print axioms Fresh.Interval.Scc.Online.Round.fresh
+#print axioms Fresh.Interval.Scc.Online.Round.clean
+#print axioms Fresh.Interval.Scc.Online.Round.advance
+#print axioms Fresh.Interval.Scc.Online.Round.owner
+#print axioms Fresh.Interval.Scc.Online.run_sound
+#print axioms Fresh.Interval.Scc.Online.run_complete
+#print axioms Fresh.Interval.Scc.Online.infer_exact
+#print axioms Fresh.Interval.Scc.Online.Resolves.closed
+#print axioms Fresh.Interval.Scc.Online.Resolves.extension
+#print axioms Fresh.Interval.Scc.Online.Resolves.sites
+#print axioms Fresh.Interval.Scc.Online.Resolves.unique
+#print axioms Fresh.Interval.Scc.Online.Resolves.owner
+#print axioms Fresh.Interval.Scc.Online.Resolves.calls
+#print axioms Fresh.Interval.Scc.Online.Resolves.unchanged
+#print axioms Fresh.Interval.Scc.Online.Resolves.paths
+#print axioms Fresh.Interval.Scc.Online.Resolves.inside
+#print axioms Fresh.Interval.Scc.Online.Resolves.typing
+#print axioms Fresh.Interval.Scc.Online.Resolves.instance_eq
+#print axioms Fresh.Interval.Scc.Online.Resolves.valid
+#print axioms Fresh.Interval.Scc.Online.Resolves.meets
+#print axioms Fresh.Interval.Scc.Online.Resolves.body
+#print axioms Fresh.Interval.Scc.Program.Built.preserve
+#print axioms Fresh.Interval.Scc.Program.Ready.preview
+#print axioms Fresh.Interval.Scc.Online.Choice.future
+#print axioms Fresh.Interval.Scc.Online.Resolves.receiver
+#print axioms Fresh.Interval.Scc.Online.frozen
+#print axioms Fresh.Interval.Scc.Online.Resolves.accept
+#print axioms Fresh.Interval.Scc.Online.rejection
+#print axioms Fresh.Interval.Scc.Online.instance_exact
+#print axioms Fresh.Interval.Scc.Online.query_exact
+#print axioms Fresh.Interval.Scc.Online.principal
+#print axioms Fresh.Interval.Scc.Online.solve_sound
+#print axioms Fresh.Interval.Scc.Online.solve_exact
+#print axioms Fresh.Interval.Scc.Online.body_exact
+#print axioms Fresh.Interval.Scc.Online.body_principal
+#print axioms Fresh.Interval.Scc.Online.body_rejection
+
+namespace Fresh.Interval.Scc.Constrained.Tests
+open Named (Term Value)
+open Online.Tests (int str boxT)
+
+def scope (ids : List Nat) : Scopes := fun _ =>
+  ⟨fun k => if k = "size" then ids else [],fun _ _ => .int⟩
+def roles := scope [7,7]
+def fields := scope []
+def ambiguous := scope [7,8]
+
+def dot : Dot := ⟨⟨0,1,"size"⟩,.var 8,.var 8⟩
+-- f(x) = id(x).size, with a box.size also in the registry.
+def group : Group := {
+  variance := fun _ => .invariant
+  names := [0,1,2]
+  captured := []
+  param := fun
+    | 1 => .plain (.var 9)
+    | 2 => .method "box" "size" (.var 9)
+    | _ => .plain (.var 8)
+  bounds := fun
+    | 1 => [.same 1 9]
+    | 2 => [.within 2 [str] [str]]
+    | _ => []
+  calls := []
+  dots := [dot]
+}
+
+def box : Value := .app "box" (.atom .int)
+def table (impls : List Nat) (field : Option Value) : Catalog :=
+  .plain [box] ⟨fun i _ => if i = 7 then impls else [],fun _ k => if k = "size" then field else none⟩
+def good := table [3,3] none
+def collision := table [] (some (.atom .int))
+def empty : Catalog := .plain [] ⟨fun _ _ => [],fun _ _ => none⟩
+def req (i : Nat) (cat : Catalog) (out : Term := int) : Request := ⟨i,.arr (boxT int) out,cat⟩
+def acts (g : Group) (sc : Scopes) :=
+  (infer g sc).map fun x => x.selection.guards.map Guard.action
+def targets (g : Group) (sc : Scopes) :=
+  (infer g sc).map fun x => x.selection.plan.map (·.2.target)
+
+#guard (Online.infer group).isNone
+#guard acts group roles == some [.role 7 .int]
+#guard acts group fields == some [.field "size"]
+#guard (infer group ambiguous).isNone
+#guard (solve group roles []).isSome
+#guard (solve group roles [req 0 good]).isSome
+#guard (solve group roles [req 0 good str]).isNone
+#guard (solve group roles [req 0 collision]).isNone
+#guard (solve group roles [req 0 (table [3,4] (some (.atom .int)))]).isNone
+#guard (solve group fields [req 0 collision]).isSome
+#guard (solve group fields [req 0 collision str]).isNone
+#guard (solve group fields [req 0 good]).isNone
+#guard (solve group fields [req 0 (table [] (some (.atom .str))) str]).isSome
+#guard (solve group roles [req 1 empty (boxT int)]).isSome
+#guard (solve group roles [req 5 good]).isNone
+#guard (solve group roles [req 0 good,req 0 collision]).isNone
+#guard match infer group roles with
+  | some x =>
+    let ty := Named.Tree.arr box (.atom .int)
+    (x.get 0).admits x.variance good (fun _ => .any) ty &&
+      !(x.get 0).admits x.variance collision (fun _ => .any) ty
+  | none => false
+
+-- Known receiver, ambiguous nominal providers, and ordinary online rounds.
+def direct : Group := {group with dots := [{dot with arg := boxT int,receiver := .var 10}]}
+#guard targets direct ambiguous == some [2]
+#guard (solve direct roles [req 0 empty str]).isSome
+#guard (infer {direct with names := [0,1]} fields).isNone
+#guard acts {direct with names := [0,1]} roles == some [.role 7 .int]
+#guard (infer Online.Tests.ambiguous roles).isNone
+#guard targets Online.Tests.chain roles == some [2,4]
+#guard (infer {group with names := [0,2]} roles).isNone
+#guard (infer {group with bounds := fun i =>
+  if i = 2 then [.le int str] else group.bounds i} roles).isNone
+#guard (infer {group with bounds := fun i =>
+  if i = 0 then [.le (.var 0) str] else group.bounds i} roles).isNone
+#guard acts {group with dots := [dot,dot]} roles == some [.role 7 .int,.role 7 .int]
+
+-- The first dot in source order has to wait for the second one.
+-- After the field constraint is frozen, 0 exports a box lower bound.
+def cascade : Group := {group with
+  names := [3,0,1,2]
+  bounds := fun i => if i = 0 then [.le (boxT int) (.var 0)] else group.bounds i
+  dots := [⟨⟨3,0,"size"⟩,.var 8,.var 10⟩,{dot with site := ⟨0,1,"payload"⟩}]}
+def payload : Catalog := .plain [box] ⟨fun _ _ => [],fun _ k => if k = "payload" then some box else none⟩
+#guard acts cascade roles == some [.field "payload"]
+#guard targets cascade roles == some [2]
+#guard (solve cascade roles [req 3 payload str]).isSome
+#guard (solve cascade roles [req 3 good str]).isNone
+
+-- The selected method creates a cycle. Its specialization must also
+-- discharge the role constraint belonging to the other member.
+def cycle : Group := {group with
+  bounds := fun i => if i = 1 then group.bounds 1 else []
+  dots := dot :: direct.dots
+  calls := [⟨2,0,.var 8⟩]}
+#guard targets cycle roles == some [2]
+#guard acts cycle roles == some [.role 7 .int]
+#guard (solve cycle roles [req 2 good]).isSome
+#guard (solve cycle roles [req 2 collision]).isNone
+
+-- Two independent uses of one scheme share only the captured centers.
+def both : Catalog := .plain [.atom .int,.atom .str] ⟨fun i u =>
+  if i = 7 then match u with
+    | .atom .int => [11]
+    | .atom .str => [12]
+    | _ => []
+  else [],fun _ _ => none⟩
+def atInt : Request := ⟨0,.arr int int,both⟩
+def atStr : Request := ⟨0,.arr str int,both⟩
+#guard (solve group roles [atInt,atStr]).isSome
+#guard (solve {group with captured := [8]} roles [atInt,atStr]).isNone
+#guard (solve {group with captured := [8]} roles [atInt,atInt]).isSome
+
+-- let f = size in let _ = f(1) in f("s")
+def twice : LetPoly.Expr :=
+  .bind (.var 0) (.bind (.app (.var 0) (.lit .int)) (.app (.var 1) (.lit .str)))
+def onceOnly : Catalog := {both with receivers := [.atom .int]}
+#guard (inferBody group roles both twice).isSome
+#guard (inferBody group roles onceOnly twice).isNone
+#guard (inferBody group roles empty (.lit .int)).isSome
+#guard (inferBody group roles empty (.app (.var 0) (.lit .int))).isNone
+#guard (inferBody group roles both (.var 4)).isNone
+
+end Fresh.Interval.Scc.Constrained.Tests
+
+#print axioms Fresh.Interval.LetPoly.eval_literal
+#print axioms Fresh.Interval.Method.Block.unknown_exact
+#print axioms Fresh.Interval.Method.Block.no_member
+#print axioms Fresh.Interval.Method.Block.select_exact
+#print axioms Fresh.Interval.Scc.Program.shorter
+#print axioms Fresh.Interval.Scc.Program.owner_of_call
+#print axioms Fresh.Interval.Scc.Constrained.defer_exact
+#print axioms Fresh.Interval.Scc.Constrained.collect_exact
+#print axioms Fresh.Interval.Scc.Constrained.Fallback.fixed
+#print axioms Fresh.Interval.Scc.Constrained.front_exact
+#print axioms Fresh.Interval.Scc.Constrained.front_dependency
+#print axioms Fresh.Interval.Scc.Constrained.split_sites
+#print axioms Fresh.Interval.Scc.Constrained.rest_lt
+#print axioms Fresh.Interval.Scc.Constrained.next_exact
+#print axioms Fresh.Interval.Scc.Constrained.Move.progress
+#print axioms Fresh.Interval.Scc.Program.Built.rebound
+#print axioms Fresh.Interval.Scc.Constrained.Move.advance
+#print axioms Fresh.Interval.Scc.Constrained.select_exact
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.unique
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.closed
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.preserve
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.unchanged
+#print axioms Fresh.Interval.Scc.Constrained.Move.partition
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.partition
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.sites
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.origin
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.registered
+#print axioms Fresh.Interval.Scc.Constrained.plain
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.nominal
+#print axioms Fresh.Interval.Scc.Constrained.Family.one
+#print axioms Fresh.Interval.Scc.Constrained.Family.both_exact
+#print axioms Fresh.Interval.Scc.Constrained.Family.all_exact
+#print axioms Fresh.Interval.Scc.Constrained.Family.use_exact
+#print axioms Fresh.Interval.Scc.Constrained.Family.solve_sound
+#print axioms Fresh.Interval.Scc.Constrained.Family.solve_exact
+#print axioms Fresh.Interval.Scc.Constrained.Guard.branch_exact
+#print axioms Fresh.Interval.Scc.Constrained.Guard.choices_exact
+#print axioms Fresh.Interval.Scc.Constrained.Guard.role_exact
+#print axioms Fresh.Interval.Scc.Constrained.Guard.field_exact
+#print axioms Fresh.Interval.Scc.Constrained.Scheme.admits_exact
+#print axioms Fresh.Interval.Scc.Constrained.Scheme.base_exact
+#print axioms Fresh.Interval.Scc.Constrained.Scheme.guard_exact
+#print axioms Fresh.Interval.Scc.Constrained.Scheme.both_exact
+#print axioms Fresh.Interval.Scc.Constrained.Scheme.all_exact
+#print axioms Fresh.Interval.Scc.Constrained.Scheme.use_exact
+#print axioms Fresh.Interval.Scc.Constrained.Scheme.export_exact
+#print axioms Fresh.Interval.Scc.Constrained.higher
+#print axioms Fresh.Interval.Scc.Constrained.forget
+#print axioms Fresh.Interval.Scc.Constrained.abstract_exact
+#print axioms Fresh.Interval.Scc.Constrained.call_exact
+#print axioms Fresh.Interval.Scc.Constrained.body_exact
+#print axioms Fresh.Interval.Scc.Constrained.assemble_exact
+#print axioms Fresh.Interval.Scc.Constrained.absent
+#print axioms Fresh.Interval.Scc.Constrained.scheme_exact
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.accept
+#print axioms Fresh.Interval.Scc.Constrained.infer_exact
+#print axioms Fresh.Interval.Scc.Constrained.rejection
+#print axioms Fresh.Interval.Scc.Constrained.instance_exact
+#print axioms Fresh.Interval.Scc.Constrained.erasure
+#print axioms Fresh.Interval.Scc.Constrained.admits_exact
+#print axioms Fresh.Interval.Scc.Constrained.query_exact
+#print axioms Fresh.Interval.Scc.Constrained.principal
+#print axioms Fresh.Interval.Scc.Constrained.solve_sound
+#print axioms Fresh.Interval.Scc.Constrained.solve_exact
+#print axioms Fresh.Interval.Scc.Constrained.solve_rejection
+#print axioms Fresh.Interval.Scc.Constrained.Family.enter_exact
+#print axioms Fresh.Interval.Scc.Constrained.Family.var_exact
+#print axioms Fresh.Interval.Scc.Constrained.Family.generate_exact
+#print axioms Fresh.Interval.Scc.Constrained.Family.generalize_exact
+#print axioms Fresh.Interval.Scc.Constrained.Family.witness
+#print axioms Fresh.Interval.Scc.Constrained.expression_exact
+#print axioms Fresh.Interval.Scc.Constrained.body_principal
+#print axioms Fresh.Interval.Scc.Constrained.body_rejection
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.receiver
+#print axioms Fresh.Interval.Scc.Constrained.frozen
+#print axioms Fresh.Interval.Scc.Constrained.missing_impl
+
+namespace Fresh.Interval.Scc.Constrained.ResultTests
+open Named (Term Value)
+def int : Term := .atom .int
+def str : Term := .atom .str
+def box (a : Term) : Term := .app "box" a
+def wrap : Dot := ⟨⟨0,1,"wrap"⟩,.var 8,.var 8⟩
+def get : Dot := ⟨⟨3,0,"get"⟩,.var 8,.var 10⟩
+def chain : Group := {
+  variance := fun _ => .invariant
+  names := [3,0,1,2]
+  captured := []
+  param := fun
+    | 1 => .plain (.var 9)
+    | 2 => .method "box" "get" (.var 9)
+    | _ => .plain (.var 8)
+  bounds := fun
+    | 1 => [.same 1 9]
+    | 2 => [.same 2 9]
+    | _ => []
+  calls := []
+  dots := [get,wrap]
+}
+def roles (r : Result) : Scopes := fun _ =>
+  ⟨fun k => if k = "wrap" then [5] else [8,9],fun _ _ => r⟩
+def inputs : Catalog := .plain [.atom .int,.atom .str]
+  ⟨fun i _ => if i = 5 then [21,21] else [],fun _ _ => none⟩
+def withOutput (value : Value) : Catalog := {
+  receivers := inputs.receivers
+  evidence := inputs.evidence
+  output := fun i _ j k => if i = 5 && j = 21 && k = 4 then some value else none}
+def demandAt (name : Nat) (output : Term) (cat : Catalog := inputs) : Request :=
+  ⟨name,.arr int output,cat⟩
+def wrapSelf : Result := .app "box" .self
+def wrapItem : Result := .app "box" (.assoc 4)
+def targets (g : Group) (r : Result) :=
+  (infer g (roles r)).map fun x => x.selection.plan.map (·.2.target)
+
+-- The head comes from a role signature. Before it arrives, get would
+-- be ambiguous. The payload must reach the selected method as well.
+#guard targets chain wrapSelf == some [2]
+#guard (solve chain (roles wrapSelf) [demandAt 3 int]).isSome
+#guard (solve chain (roles wrapSelf) [demandAt 3 str]).isNone
+#guard (solve chain (roles wrapSelf) [demandAt 3 int,⟨3,.arr str str,inputs⟩]).isSome
+#guard (solve chain (roles wrapSelf) [demandAt 0 (box str)]).isNone
+#guard (infer chain (roles .self)).isNone
+
+-- The receiver is now internal to a recursive component. The lower
+-- bound has to be propagated before freezing the other site.
+def cycle : Group := {chain with
+  calls := [⟨0,3,.var 8⟩]
+  bounds := fun i => if i = 2 then [.le (box (.var 9)) (.var 2)] else chain.bounds i}
+#guard targets cycle wrapSelf == some [2]
+#guard targets {cycle with dots := [wrap,get]} wrapSelf == some [2]
+#guard (solve cycle (roles wrapSelf) [demandAt 3 (box int)]).isSome
+#guard (solve cycle (roles wrapSelf) [demandAt 3 (box str)]).isNone
+
+-- Method selection sees box before the associated item is known.
+def strings := withOutput (.atom .str)
+def ints := withOutput (.atom .int)
+#guard targets chain wrapItem == some [2]
+#guard (solve chain (roles wrapItem) [demandAt 3 str strings,demandAt 3 int ints]).isSome
+#guard (solve chain (roles wrapItem) [demandAt 3 int strings]).isNone
+#guard (solve chain (roles wrapItem) [demandAt 3 int]).isNone
+#guard (solve chain (roles wrapItem) []).isSome
+def ambiguous : Catalog := {receivers := strings.receivers, output := strings.output, evidence := ⟨fun _ _ => [21,22],fun _ _ => none⟩}
+#guard (solve chain (roles wrapItem) [demandAt 3 str ambiguous]).isNone
+
+-- Repeated parameters agree within one use, and can differ across uses.
+def one : Group := {chain with names := [0,1],dots := [wrap],captured := [15]}
+def identityResult : Result := .app "box" (.arr (.param 0) (.param 0))
+#guard (solve one (roles identityResult)
+  [demandAt 0 (box (.arr int int)),demandAt 0 (box (.arr str str))]).isSome
+#guard (solve one (roles identityResult) [demandAt 0 (box (.arr int str))]).isNone
+#guard (solve one (roles (.app "box" (.arr (.param 0) (.param 1))))
+  [demandAt 0 (box (.arr int str))]).isSome
+#guard (solve one (roles (.app "box" (.arr (.param 4) (.assoc 4))))
+  [demandAt 0 (box (.arr int str)) strings]).isSome
+#guard (solve one (roles (.app "box" (.arr (.assoc 4) (.assoc 4))))
+  [demandAt 0 (box (.arr int str)) strings]).isNone
+#guard match select {one with dots := [wrap,wrap]} (roles identityResult) with
+  | some s => s.guards.map Guard.start == [16,18]
+  | none => false
+
+#guard targets cycle wrapItem == some [2]
+#guard (solve cycle (roles wrapItem) [demandAt 3 (box str) strings]).isSome
+#guard (solve cycle (roles wrapItem) [demandAt 3 (box str) ints]).isNone
+
+-- One symbolic row covers every list payload. Exported item types
+-- are still tied to the payload, including below invariant boxes.
+def lists : Unary := {
+  names := ["list"]
+  visible := fun _ i => if i = 5 then [31] else []
+  output := fun _ _ j k => if j = 31 && k = 4 then some (.var 0) else none
+  field := fun _ k => if k = "wrap" then some (box (.var 0)) else none
+}
+def listT (x : Term) : Term := .app "list" x
+def fromList (input output : Term) : Request :=
+  ⟨3,.arr (listT input) output,lists.catalog⟩
+#guard lists.catalog.receivers.isEmpty
+#guard (solve chain (roles wrapItem) [fromList int int,fromList str str]).isSome
+#guard (solve chain (roles wrapItem) [fromList int str]).isNone
+#guard (solve chain (roles wrapItem) [fromList (box (listT str)) (box (listT str))]).isSome
+#guard (solve chain (roles wrapItem) [demandAt 3 int lists.catalog]).isNone
+#guard (solve one (fun _ => ⟨fun _ => [],fun _ _ => .int⟩)
+  [⟨0,.arr (listT int) (box int),lists.catalog⟩]).isSome
+#guard (solve one (fun _ => ⟨fun _ => [],fun _ _ => .int⟩)
+  [⟨0,.arr (listT int) (box str),lists.catalog⟩]).isNone
+def overlap : Unary := {lists with visible := fun _ _ => [31,32]}
+#guard (solve chain (roles wrapItem) [⟨3,.arr (listT int) int,overlap.catalog⟩]).isNone
+def repeated : Unary := {lists with output := fun _ _ _ _ => some (.arr (.var 0) (.var 0))}
+#guard (solve chain (roles wrapItem)
+  [⟨3,.arr (listT str) (.arr str str),repeated.catalog⟩]).isSome
+#guard (solve chain (roles wrapItem)
+  [⟨3,.arr (listT str) (.arr int str),repeated.catalog⟩]).isNone
+
+-- Sharing at definition time. The first method constrains item to
+-- int, the second to str. Both constraints are inside invariant box.
+def first : Dot := {wrap with site := ⟨0,1,"first"⟩}
+def last : Dot := {wrap with site := ⟨0,1,"last"⟩}
+def paired (second : Dot) : Group := {one with
+  dots := [first,second]
+  bounds := fun i => if i = 0 then [.le (.var 0) (box (.arr int str))] else one.bounds i}
+def related (same : Bool) : Scopes := fun _ =>
+  ⟨fun k => if same || k = "first" then [5] else [6],
+    fun _ k => .app "box" (if k = "first" then .arr (.assoc 4) (.param 0)
+      else .arr (.param 0) (.assoc 4))⟩
+def conflict := paired last
+#guard match select conflict (related true) with
+  | some s => (s.raw conflict).infer.isSome && (s.program conflict).infer.isNone
+  | none => false
+#guard (infer conflict (related true)).isNone
+#guard (infer {conflict with dots := [last,first]} (related true)).isNone
+#guard (infer conflict (related false)).isSome
+#guard (infer (paired {last with arg := .var 11, receiver := .var 11}) (related true)).isSome
+def separate : Group := {chain with
+  names := [0,3,1]
+  bounds := fun i => if i = 0 then [.le (.var 0) (box int)]
+    else if i = 3 then [.le (.var 3) (box str)] else chain.bounds i
+  dots := [wrap,{wrap with site := ⟨3,1,"wrap"⟩}]}
+#guard (infer separate (roles wrapItem)).isSome
+
+-- Two consecutive rounds of role-result propagation.
+def twice : Group := {chain with
+  names := [6,5] ++ chain.names
+  dots := [⟨⟨6,5,"get"⟩,.var 8,.var 11⟩,⟨⟨5,3,"wrap"⟩,.var 8,.var 12⟩,get,wrap]}
+#guard targets twice wrapSelf == some [2,2]
+#guard (solve twice (roles wrapSelf) [demandAt 6 int {inputs with receivers := [.atom .int]}]).isSome
+
+-- Let-bound access to the cascaded method on two different inputs.
+def twiceBody : LetPoly.Expr :=
+  .bind (.var 0) (.bind (.app (.var 0) (.lit .int)) (.app (.var 1) (.lit .str)))
+#guard match inferBody chain (roles wrapSelf) inputs twiceBody with
+  | none => false
+  | some results =>
+    let check := fun b => results.any fun p =>
+      LetPoly.admits p chain.variance (fun _ => .any) (.atom b)
+    check .str && !check .int
+
+end Fresh.Interval.Scc.Constrained.ResultTests
+
+namespace Fresh.Interval.Where.Tests
+open Named (Value Term)
+open Scc.Constrained.ResultTests (chain cycle roles wrapItem listT int str twiceBody)
+
+def base : Rule := {head := ⟨5,[int]⟩,outputs := [(4,.atom .int)]}
+def step : Rule := {
+  head := ⟨5,[listT (.var 0)]⟩
+  needs := [⟨5,[.var 0]⟩]
+  outputs := [(4,.var (.child 0 4))]}
+def lists (ids : List Nat) : Registry :=
+  ⟨ids,fun i => if i = 0 then step else base⟩
+def nested : Value := .app "list" (.app "list" (.atom .int))
+def query : Goal := ⟨5,[nested]⟩
+
+#guard (lists [0,1]).check
+#guard match (lists [0,1,0]).resolve query with
+  | some (.node 0 [(4,.atom .int)] [.node 0 _ [.node 1 _ []]]) => true
+  | _ => false
+#guard ((lists [0]).resolve query).isNone
+#guard ((lists [0,1,2]).resolve query).isNone
+#guard ((lists [0,1]).resolve ⟨5,[.app "list" (.atom .str)]⟩).isNone
+#guard ((lists [0,1]).resolve ⟨5,[Prefix.Program.tower 3]⟩).isNone
+
+-- Two distinct heads match. Even a missing child cannot break the tie.
+def overlap : Registry := ⟨[0,1,2],fun
+  | 0 => step
+  | 1 => base
+  | _ => {step with needs := [⟨9,[]⟩],outputs := [(4,.atom .str)]}⟩
+#guard overlap.check && (overlap.pick query).isNone && (overlap.resolve query).isNone
+
+def anyPair : Pattern := ⟨3,[.arr (.var 0) (.var 1),.var 0]⟩
+#guard anyPair.accepts ⟨3,[.arr nested .any,nested]⟩
+#guard !(anyPair.accepts ⟨3,[.arr nested .any,.any]⟩)
+#guard !(anyPair.accepts ⟨3,[.arr nested .any]⟩)
+#guard !(anyPair.accepts ⟨4,[.arr nested .any,nested]⟩)
+#guard !smaller ⟨1,[.var 0,.var 0]⟩ ⟨1,[listT (listT (.var 0))]⟩
+#guard !smaller ⟨1,[.var 0]⟩ ⟨2,[.var 0]⟩
+#guard !({step with outputs := [(4,.var (.input 1))]} : Rule).check
+#guard !({step with outputs := [(4,.var (.child 1 4))]} : Rule).check
+#guard !({step with outputs := [(4,.any),(4,.any)]} : Rule).check
+
+-- Both siblings must resolve. Their associated results must agree.
+def pair (left right : Nat) : Rule := {
+  head := ⟨6,[.var 3,.var 2]⟩
+  needs := [⟨left,[.var 3]⟩,⟨right,[.var 2]⟩]
+  outputs := [(7,.app "box" (.arr (.var (.input 3)) (.var (.child 1 4))))]
+  equations := [(.var (.child 0 4),.var (.child 1 4))]}
+def siblings (a b : Nat) (out : Output) : Registry := ⟨[0,1,2],fun
+  | 0 => pair a b
+  | 1 => base
+  | _ => {head := ⟨8,[int]⟩,outputs := [(4,out)]}⟩
+def two : Goal := ⟨6,[.atom .int,.atom .int]⟩
+#guard ((siblings 5 8 (.atom .int)).resolve two).bind (Dictionary.answer 7) ==
+  some (.app "box" (.arr (.atom .int) (.atom .int)))
+#guard ((siblings 8 5 (.atom .int)).resolve two).isSome
+#guard ((siblings 8 5 (.atom .str)).resolve two).isNone
+#guard ((siblings 5 8 (.atom .str)).resolve two).isNone
+#guard ((siblings 5 9 (.atom .int)).resolve two).isNone
+#guard ((Registry.mk [1] fun _ => {head := ⟨8,[]⟩}).resolve ⟨8,[]⟩).isSome
+
+-- Only the root receiver belongs to the finite domain. The child list
+-- and int are resolved in the same scope without extending this domain.
+def world (r : Registry) : World := {registry := r,receivers := [nested]}
+def demand (w : World) (out : Term) : Demand := ⟨3,.arr (listT (listT int)) out,w⟩
+def good := world (lists [0,1])
+#guard (solve chain (roles wrapItem) [demand good int]).isSome
+#guard (solve chain (roles wrapItem) [demand good str]).isNone
+#guard (solve chain (roles wrapItem) [demand (world overlap) int]).isNone
+#guard (solve chain (roles wrapItem) [demand good int,demand (world (lists [0])) int]).isNone
+#guard (solve cycle (roles wrapItem) [demand good (.app "box" int)]).isSome
+#guard (solve cycle (roles wrapItem) [demand good (.app "box" str)]).isNone
+
+def literals : World := {
+  registry := ⟨[1,2],fun i => if i = 1 then base else
+    {head := ⟨5,[str]⟩,outputs := [(4,.atom .str)]}⟩
+  receivers := [.atom .int,.atom .str]}
+#guard match inferBody chain (roles wrapItem) literals twiceBody with
+  | none => false
+  | some xs =>
+    let accepts := fun b => xs.any fun x =>
+      LetPoly.admits x chain.variance (fun _ => .any) (.atom b)
+    accepts .str && !accepts .int
+
+-- Stack diagnostics analyze expansions before the declaration check.
+open Prefix.Program (grow tower)
+#guard grow.loops 0 (tower 1)
+#guard !grow.registry.check
+#guard (grow.witness (.atom .str)) == some ⟨0,[.app "F" (.atom .str)]⟩
+#guard !(grow.loops 0 (tower 0)) && !(grow.loops 1 (tower 1))
+#guard (inferBody chain (roles wrapItem) (world grow.registry) (.lit .int)).isNone
+def pop : Prefix.Program :=
+  ⟨[0,0],fun _ => {frame := (0,"F"),needs := [⟨0,[]⟩]}⟩
+#guard pop.registry.check && !(pop.loops 0 (tower 32))
+#guard (pop.witness .any).isNone
+
+-- The first child ends immediately. In the second child, G must
+-- consume its constructor and return to role 0 to expose F again.
+def via (ids : List Nat) (returns : List Stack.Goal) : Prefix.Program := ⟨ids,fun
+  | 0 => {frame := (0,"F"),needs := [⟨3,[]⟩,⟨1,["G","F"]⟩]}
+  | _ => {frame := (1,"G"),needs := returns}⟩
+#guard (via [0,1] [⟨0,[]⟩]).loops 0 (tower 1)
+#guard !(via [0,1] [⟨1,[]⟩]).loops 0 (tower 1)
+#guard !(via [0,1] []).loops 0 (tower 1)
+#guard !(via [0] [⟨0,[]⟩]).loops 0 (tower 1)
+#guard !(via [0,1,2] [⟨0,[]⟩]).loops 0 (tower 1)
+#guard !(via [0,1] []).registry.check && ((via [0,1] []).witness .any).isNone
+#guard ((via [0,1] [⟨0,[]⟩]).witness .any).isSome
+
+end Fresh.Interval.Where.Tests
+
+#print axioms Fresh.Interval.Scc.Constrained.Direct.checks_exact
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Compatible.links
+#print axioms Fresh.Interval.Scc.Constrained.Direct.read_compatible
+#print axioms Fresh.Interval.Scc.Constrained.Catalog.rows_exact
+#print axioms Fresh.Interval.Scc.Constrained.Catalog.agrees
+#print axioms Fresh.Interval.Scc.Constrained.Unary.row_exact
+#print axioms Fresh.Interval.Scc.Constrained.Unary.covers
+#print axioms Fresh.Interval.Scc.Constrained.Direct.at_exact
+#print axioms Fresh.Interval.Scc.Constrained.Direct.instance_exact
+#print axioms Fresh.Interval.Scc.Constrained.Direct.valid_exact
+#print axioms Fresh.Interval.Scc.Constrained.local_eval
+#print axioms Fresh.Interval.Scc.Constrained.ambient_eval
+#print axioms Fresh.Interval.Scc.Constrained.Guard.equations_exact
+#print axioms Fresh.Interval.Scc.Constrained.Guard.discharge_exact
+#print axioms Fresh.Interval.Scc.Constrained.lt_after
+#print axioms Fresh.Interval.Scc.Constrained.Result.lower_exact
+#print axioms Fresh.Interval.Scc.Constrained.Result.param_range
+#print axioms Fresh.Interval.Scc.Constrained.Result.assoc_range
+#print axioms Fresh.Interval.Scc.Constrained.Result.separate
+#print axioms Fresh.Interval.Scc.Constrained.Result.congr
+#print axioms Fresh.Interval.Scc.Constrained.vars_exact
+#print axioms Fresh.Interval.Scc.Constrained.Guard.coherent
+#print axioms Fresh.Interval.Scc.Constrained.Guard.links_sound
+#print axioms Fresh.Interval.Scc.Constrained.links_sound
+#print axioms Fresh.Interval.Scc.Constrained.sharing_at
+#print axioms Fresh.Interval.Scc.Constrained.sharing_exact
+#print axioms Fresh.Interval.Scc.Constrained.raw_exact
+#print axioms Fresh.Interval.Scc.Constrained.Layout.append
+#print axioms Fresh.Interval.Scc.Constrained.Layout.lower
+#print axioms Fresh.Interval.Scc.Constrained.Layout.disjoint
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.allocate
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.fresh
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.receiver_slots
+#print axioms Fresh.Interval.Scc.Constrained.Result.realize
+#print axioms Fresh.Interval.Scc.Constrained.Resolves.independent
+#print axioms Fresh.Interval.Scc.Constrained.Direct.meets_exact
+#print axioms Fresh.Interval.Scc.Constrained.Direct.rejection
+#print axioms Fresh.Interval.Scc.Constrained.Direct.offers
+#print axioms Fresh.Interval.Scc.Constrained.Direct.principal
+#print axioms Fresh.Interval.Scc.Constrained.Direct.solve_sound
+#print axioms Fresh.Interval.Scc.Constrained.Direct.solve_exact
+#print axioms Fresh.Interval.Scc.Constrained.Direct.solve_rejection
+#print axioms Fresh.Interval.Scc.Constrained.Direct.typable_exact
+#print axioms Fresh.Interval.Scc.Constrained.Direct.body_principal
+#print axioms Fresh.Interval.Scc.Constrained.Direct.body_rejection
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Agree.capture
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Agree.named
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Agree.ty
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Agree.dot
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Agree.call
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Agree.bounds
+#print axioms Fresh.Interval.Scc.Constrained.Direct.captured
+#print axioms Fresh.Interval.Scc.Constrained.Direct.Agree.checks
+#print axioms Fresh.Interval.Scc.Constrained.Direct.read_matches
+#print axioms Fresh.Interval.Scc.Constrained.Direct.place
+#print axioms Fresh.Interval.Scc.Constrained.forced_exact
+#print axioms Fresh.Interval.Scc.Constrained.forced_stable
+#print axioms Fresh.Interval.Scc.Constrained.settling_subset
+
+#print axioms Fresh.Interval.Where.Stack.Within.mono
+#print axioms Fresh.Interval.Where.Stack.Within.shorten
+#print axioms Fresh.Interval.Where.Stack.Within.split
+#print axioms Fresh.Interval.Where.Stack.uniform
+#print axioms Fresh.Interval.Where.Stack.Ends.step
+#print axioms Fresh.Interval.Where.Stack.Ends.append
+#print axioms Fresh.Interval.Where.Stack.Within.tight
+#print axioms Fresh.Interval.Where.Stack.gather_exact
+#print axioms Fresh.Interval.Where.Stack.walk_cons
+#print axioms Fresh.Interval.Where.Stack.visit_sound
+#print axioms Fresh.Interval.Where.Stack.visit_complete
+#print axioms Fresh.Interval.Where.Stack.single_exact
+#print axioms Fresh.Interval.Where.Stack.table_sound
+#print axioms Fresh.Interval.Where.Stack.table_complete
+#print axioms Fresh.Interval.Where.Stack.run_exact
+#print axioms Fresh.Interval.Where.Stack.done_exact
+#print axioms Fresh.Interval.Where.Stack.stops
+#print axioms Fresh.Interval.Where.Stack.follow_exact
+#print axioms Fresh.Interval.Where.Stack.trace_step
+#print axioms Fresh.Interval.Where.Stack.Done.finite
+#print axioms Fresh.Interval.Where.Stack.loops_exact
+#print axioms Fresh.Interval.Where.Stack.dichotomy
+#print axioms Fresh.Interval.Where.smaller_exact
+#print axioms Fresh.Interval.Where.Smaller.captured
+#print axioms Fresh.Interval.Where.nodes_eval
+#print axioms Fresh.Interval.Where.mass_apply
+#print axioms Fresh.Interval.Where.excess_le
+#print axioms Fresh.Interval.Where.Smaller.decreases
+#print axioms Fresh.Interval.Where.universal
+#print axioms Fresh.Interval.Where.gather_exact
+#print axioms Fresh.Interval.Where.collect_exact
+#print axioms Fresh.Interval.Where.lookup_exact
+#print axioms Fresh.Interval.Where.Pattern.recover
+#print axioms Fresh.Interval.Where.Pattern.agree
+#print axioms Fresh.Interval.Where.Pattern.canonical
+#print axioms Fresh.Interval.Where.Pattern.accepts_exact
+#print axioms Fresh.Interval.Where.read_agree
+#print axioms Fresh.Interval.Where.Rule.check_exact
+#print axioms Fresh.Interval.Where.Rule.children_agree
+#print axioms Fresh.Interval.Where.Rule.produce_agree
+#print axioms Fresh.Interval.Where.Rule.decreases
+#print axioms Fresh.Interval.Where.Registry.check_exact
+#print axioms Fresh.Interval.Where.Registry.pick_exact
+#print axioms Fresh.Interval.Where.Registry.Edge.decreases
+#print axioms Fresh.Interval.Where.Registry.terminates
+#print axioms Fresh.Interval.Where.Registry.children_exact
+#print axioms Fresh.Interval.Where.Registry.search_exact
+#print axioms Fresh.Interval.Where.Registry.resolve_exact
+#print axioms Fresh.Interval.Where.Registry.unique
+#print axioms Fresh.Interval.Where.Registry.failure
+#print axioms Fresh.Interval.Where.Prefix.Program.candidate
+#print axioms Fresh.Interval.Where.Prefix.Program.selected
+#print axioms Fresh.Interval.Where.Prefix.Program.rules_exact
+#print axioms Fresh.Interval.Where.Prefix.Program.eval_wrap
+#print axioms Fresh.Interval.Where.Prefix.Program.children
+#print axioms Fresh.Interval.Where.Prefix.Program.edge
+#print axioms Fresh.Interval.Where.Prefix.wrap_tags
+#print axioms Fresh.Interval.Where.Prefix.tags_wrap
+#print axioms Fresh.Interval.Where.Prefix.wrap_append
+#print axioms Fresh.Interval.Where.Prefix.Program.encode_edge
+#print axioms Fresh.Interval.Where.Prefix.Program.embed_edge
+#print axioms Fresh.Interval.Where.Prefix.Program.loops_exact
+#print axioms Fresh.Interval.Where.Prefix.Program.checked
+#print axioms Fresh.Interval.Where.Prefix.Program.growth
+#print axioms Fresh.Interval.Where.Stack.all_done
+#print axioms Fresh.Interval.Where.Stack.badHead_exact
+#print axioms Fresh.Interval.Where.Prefix.Program.witness_sound
+#print axioms Fresh.Interval.Where.Prefix.Program.witness_exact
+#print axioms Fresh.Interval.Where.World.covers
+#print axioms Fresh.Interval.Where.World.provides_exact
+#print axioms Fresh.Interval.Where.World.checks_exact
+#print axioms Fresh.Interval.Where.World.at_exact
+#print axioms Fresh.Interval.Where.World.instance_exact
+#print axioms Fresh.Interval.Where.check_exact
+#print axioms Fresh.Interval.Where.meets_exact
+#print axioms Fresh.Interval.Where.principal
+#print axioms Fresh.Interval.Where.solve_sound
+#print axioms Fresh.Interval.Where.solve_exact
+#print axioms Fresh.Interval.Where.solve_rejection
+#print axioms Fresh.Interval.Where.body_principal
+#print axioms Fresh.Interval.Where.body_rejection
+
+namespace Fresh.Interval.Universal.Tests
+open Named (Value Term)
+def variance : Center.Declarations := fun
+  | "box" => .invariant
+  | "neg" => .contravariant
+  | _ => .covariant
+
+-- Ordinary satisfiability need not imply validity for a rigid argument.
+def chooseInt : Center.System := [.within 3 [.atom .int] [.atom .int]]
+#guard (solve variance chooseInt []).isSome
+#guard (solve variance chooseInt [3]).isNone
+#guard (solve variance [.same 0 1] [0,1]).isNone
+#guard (solve variance [.same 0 1] [1,1]).isSome
+#guard (solve variance [.le (.var 0) .any] [0]).isSome
+#guard (solve variance [.le .any (.var 0)] [0]).isNone
+#guard (solve variance [.le (.app "neg" .any) (.app "neg" (.var 0))] [0]).isSome
+#guard (solve variance [.le (.app "box" (.var 0)) (.app "box" .any)] [0]).isNone
+#guard (solve variance [.le (.var 0) (.app "" .any)] [0]).isNone
+#guard (solve variance [.le (.var 0) (.app "XXX" .any)] [0]).isNone
+#guard (solve variance [.same 2 2] [2]).isSome
+
+def wrap (a : Term) : Term := .app "箱" (.arr (.var 0) a)
+def remember : Center.System := [.within 1 [wrap (.var 0)] [wrap (.var 0)]]
+#guard match solve variance remember [0] with
+  | none => false
+  | some witness =>
+    let x : Value := .app "XXXXXXXXXXXX" (.atom .str)
+    specialize remember witness (fun _ => x) 1 == .app "箱" (.arr x x)
+
+def identity : LetPoly.Expr := .lam (.var 0)
+def constant : LetPoly.Expr := .lam (.lit .int)
+def ident (a : Term) : Term := .arr a a
+#guard verifies variance [] identity (ident (.var 0))
+#guard verifies variance [] constant (ident (.atom .int))
+#guard !verifies variance [] constant (ident (.var 0))
+#guard !verifies variance [] identity (.arr (.var 0) (.var 1))
+#guard verifies variance [.var 3] (.lam (.var 1)) (.arr (.var 5) (.var 3))
+#guard !verifies variance [.var 3] (.lam (.var 1)) (ident (.var 5))
+#guard verifies variance [] (.bind identity (.var 0)) (ident (.var 0))
+
+end Fresh.Interval.Universal.Tests
+
+namespace Fresh.Interval.Impl.Tests
+open Universal.Tests (identity constant variance)
+
+def ident : Method := ⟨1,.arr (.var (.input 0)) (.var (.input 0)),none⟩
+def role : Role := {arity := 1, methods := [ident]}
+def generic : Where.Rule := {head := ⟨3,[.var 0]⟩}
+def program (bs : Bodies) (r : Role := role) : Program :=
+  ⟨fun _ => r,⟨[0],fun _ => generic⟩,fun _ => bs⟩
+def good := program [(1,identity)]
+def bad := program [(1,constant)]
+#guard good.accepts variance
+#guard (good.resolve variance ⟨3,[.atom .str]⟩).isSome
+#guard (bad.registry.resolve ⟨3,[.atom .int]⟩).isSome
+#guard !bad.accepts variance && (bad.resolve variance ⟨3,[.atom .int]⟩).isNone
+#guard !(program []).accepts variance
+#guard !(program [(1,identity),(1,identity)]).accepts variance
+#guard !(program [(1,identity),(2,identity)]).accepts variance
+#guard !(program [(1,identity)] {role with arity := 2}).accepts variance
+#guard !(program [(1,identity)] {role with keys := [9]}).accepts variance
+#guard !(program [(1,identity)] {role with methods := [ident,ident]}).accepts variance
+def badInput : Role := {role with methods := [{ident with ty := .var (.input 1)}]}
+def badOutput : Role := {role with methods := [{ident with ty := .var (.assoc 5)}]}
+#guard !(program [(1,identity)] badInput).accepts variance
+#guard !(program [(1,identity)] badOutput).accepts variance
+def defaults : Role := {role with methods := [{ident with fallback := some identity}]}
+#guard (program [] defaults).accepts variance
+#guard !(program [(1,constant)] defaults).accepts variance
+
+-- extract : a -> item. For int -> a, call the child method on f 1.
+-- The method environment contains self and then the child's method.
+def extract : Method := ⟨4,.arr (.var (.input 0)) (.var (.assoc 7)),none⟩
+def collection : Role := {arity := 1,keys := [7],methods := [extract]}
+def leaf : Where.Rule := {head := ⟨5,[.atom .int]⟩,outputs := [(7,.atom .int)]}
+def step : Where.Rule := {
+  head := ⟨5,[.arr (.atom .int) (.var 0)]⟩
+  needs := [⟨5,[.var 0]⟩]
+  outputs := [(7,.var (.child 0 7))]}
+def child : LetPoly.Expr := .lam (.app (.var 2) (.app (.var 0) (.lit .int)))
+def recursive (e : LetPoly.Expr) (r : Where.Rule := step) : Program := {
+  roles := fun _ => collection
+  registry := ⟨[0,1],fun i => if i = 0 then leaf else r⟩
+  bodies := fun i => [(4,if i = 0 then identity else e)]}
+def nested : Where.Goal := ⟨5,[.arr (.atom .int) (.arr (.atom .int) (.atom .int))]⟩
+#guard (recursive child).accepts variance
+#guard ((recursive child).resolve variance nested).bind (Where.Dictionary.answer 7) == some (.atom .int)
+#guard !(recursive constant).accepts variance
+#guard !(recursive (.lam (.app (.var 0) (.lit .int)))).accepts variance
+#guard !(recursive child {step with outputs := [(7,.var (.child 0 8))]}).accepts variance
+#guard !(recursive child {step with outputs := [(7,.var (.child 0 7)),(8,.any)]}).accepts variance
+#guard !(recursive child {step with outputs := []}).accepts variance
+#guard !(recursive child {step with needs := [step.head]}).accepts variance
+
+-- Only the equality between two child outputs licenses forwarding
+-- the second method result in place of the first.
+def shared (eqs : Unify.Equations Where.Source) : Program := {
+  roles := fun _ => collection
+  registry := ⟨[0,1,2],fun
+    | 0 => leaf
+    | 1 => {step with needs := [⟨5,[.var 0]⟩,⟨6,[.var 0]⟩],equations := eqs}
+    | _ => {leaf with head := ⟨6,[.atom .int]⟩}⟩
+  bodies := fun i => [(4,if i = 1 then .lam (.app (.var 3) (.app (.var 0) (.lit .int))) else identity)]}
+def link : Unify.Equations Where.Source := [(.var (.child 0 7),.var (.child 1 7))]
+#guard !(shared []).accepts variance
+#guard (shared link).accepts variance
+#guard ((shared link).resolve variance ⟨5,[.arr (.atom .int) (.atom .int)]⟩).isSome
+#guard ((shared (link ++ [(.var (.child 1 7),.atom .str)])).resolve variance
+  ⟨5,[.arr (.atom .int) (.atom .int)]⟩).isNone
+
+end Fresh.Interval.Impl.Tests
+
+namespace Fresh.Interval.Unify.Tests
+open Universal (subst)
+open Named (Term)
+def linked : Equations Nat :=
+  [(.arr (.var 0) (.var 1),.arr (.app "F" (.var 2)) (.var 2)),(.atom .int,.var 1)]
+#guard match unify linked with
+  | none => false
+  | some f => subst f (.var 0) == .app "F" (.atom .int) && subst f (.var 1) == .atom .int
+#guard (unify ([(.var 0,.var 0)] : Equations Nat)).isSome
+#guard (unify ([(.var 0,.app "F" (.var 0))] : Equations Nat)).isNone
+#guard (unify ([(.var 0,.var 1),(.var 1,.arr .any (.var 0))] : Equations Nat)).isNone
+#guard (unify ([(.app "A" .any,.app "B" .any)] : Equations Nat)).isNone
+#guard (unify ([(.atom .int,.any)] : Equations Nat)).isNone
+#guard (unify ([(.atom .int,.atom .str)] : Equations Nat)).isNone
+#guard (unify ([(.var 0,.var 1),(.var 1,.var 0)] : Equations Nat)).isSome
+
+end Fresh.Interval.Unify.Tests
+
+namespace Fresh.Interval.RankTwo.Tests
+open Universal.Tests (identity constant variance ident)
+
+def field : Field := ⟨ident (.var 0),identity⟩
+def poly : Record := ⟨[],[],[field]⟩
+def fixedArg : Record := {poly with params := [0]}
+def ints : Named.Env := fun _ => .atom .int
+def strings : Named.Env := fun _ => .atom .str
+def twice : LetPoly.Expr :=
+  .bind (.app (.var 0) (.lit .int)) (.app (.var 1) (.lit .str))
+#guard generic variance poly
+#guard admits variance poly ints twice (.atom .str)
+#guard !admits variance poly ints twice (.atom .int)
+#guard genericUse variance poly twice (.atom .str)
+#guard !genericUse variance poly twice (.atom .int)
+#guard !admits variance fixedArg ints twice (.atom .str)
+#guard admits variance fixedArg ints (.app (.var 0) (.lit .int)) (.atom .int)
+#guard !admits variance fixedArg strings (.app (.var 0) (.lit .int)) .any
+
+def onlyInt : Record := {poly with fields := [{field with rhs := constant}]}
+#guard !generic variance onlyInt
+#guard !check variance onlyInt ints
+#guard check variance {onlyInt with params := [0]} ints
+#guard !check variance {onlyInt with params := [0]} strings
+#guard (infer variance onlyInt ints (.lit .int)).isNone
+
+-- The same numeral may refer to an outer variable and to a fresh field
+-- variable. Capturing an outer value cannot implement arbitrary a -> a.
+def capture : Record := ⟨[],[.var 0],[⟨ident (.var 0),.lam (.var 1)⟩]⟩
+#guard !generic variance capture
+#guard !check variance capture ints
+#guard generic variance {capture with params := [0]}
+def both : Record :=
+  ⟨[1],[.var 1],[field,⟨.arr (.var 0) (.var 1),.lam (.var 1)⟩]⟩
+#guard generic variance both
+#guard genericUse variance both (.app (.var 1) (.lit .int)) (.var 1)
+#guard !genericUse variance both (.app (.var 1) (.lit .int)) (.atom .int)
+#guard !generic variance {both with fields := both.fields ++ onlyInt.fields}
+
+end Fresh.Interval.RankTwo.Tests
+
+#print axioms Fresh.Interval.Universal.fresh_size
+#print axioms Fresh.Interval.Universal.replace_rigid
+#print axioms Fresh.Interval.Universal.replace_mono
+#print axioms Fresh.Interval.Universal.replace_eval
+#print axioms Fresh.Interval.Universal.edges_exact
+#print axioms Fresh.Interval.Universal.transport
+#print axioms Fresh.Interval.Universal.instantiate
+#print axioms Fresh.Interval.Universal.freeze_exact
+#print axioms Fresh.Interval.Universal.solve_sound
+#print axioms Fresh.Interval.Universal.solve_exact
+#print axioms Fresh.Interval.Universal.rejection
+#print axioms Fresh.Interval.Universal.counterexample
+#print axioms Fresh.Interval.Universal.formula_exact
+#print axioms Fresh.Interval.Universal.obligation_exact
+#print axioms Fresh.Interval.Universal.accepts_exact
+#print axioms Fresh.Interval.Universal.fixed_context
+#print axioms Fresh.Interval.Universal.verifies_exact
+#print axioms Fresh.Interval.Universal.compose
+#print axioms Fresh.Interval.Universal.subst_eval
+#print axioms Fresh.Interval.Universal.depends
+#print axioms Fresh.Interval.Universal.number_exact
+#print axioms Fresh.Interval.Universal.named_exact
+#print axioms Fresh.Interval.Unify.Explains.and
+#print axioms Fresh.Interval.Unify.variable_exact
+#print axioms Fresh.Interval.Unify.compare_exact
+#print axioms Fresh.Interval.Unify.scan_exact
+#print axioms Fresh.Interval.Unify.occurrence
+#print axioms Fresh.Interval.Unify.shorter
+#print axioms Fresh.Interval.Unify.replace_fixed
+#print axioms Fresh.Interval.Unify.replace_scope
+#print axioms Fresh.Interval.Unify.reduce_scope
+#print axioms Fresh.Interval.Unify.reduce_exact
+#print axioms Fresh.Interval.Unify.support_exact
+#print axioms Fresh.Interval.Unify.go_exact
+#print axioms Fresh.Interval.Unify.unify_exact
+#print axioms Fresh.Interval.Unify.principal
+#print axioms Fresh.Interval.Unify.rejection
+#print axioms Fresh.Interval.Unify.under_exact
+#print axioms Fresh.Interval.Impl.Role.declared_exact
+#print axioms Fresh.Interval.Impl.fits_exact
+#print axioms Fresh.Interval.Impl.available_exact
+#print axioms Fresh.Interval.Impl.layout_exact
+#print axioms Fresh.Interval.Impl.check_exact
+#print axioms Fresh.Interval.Impl.Generic.implements
+#print axioms Fresh.Interval.Impl.read_exact
+#print axioms Fresh.Interval.Impl.equations_exact
+#print axioms Fresh.Interval.Impl.produce_exact
+#print axioms Fresh.Interval.Impl.lookup_map
+#print axioms Fresh.Interval.Impl.outputs_total
+#print axioms Fresh.Interval.Impl.lift_exact
+#print axioms Fresh.Interval.Impl.head_exact
+#print axioms Fresh.Interval.Impl.methods_exact
+#print axioms Fresh.Interval.Impl.premise_exact
+#print axioms Fresh.Interval.Impl.premises_exact
+#print axioms Fresh.Interval.Impl.context_exact
+#print axioms Fresh.Interval.Impl.specialize
+#print axioms Fresh.Interval.Impl.Program.accepts_exact
+#print axioms Fresh.Interval.Impl.Program.certify
+#print axioms Fresh.Interval.Impl.Program.Certified.ports
+#print axioms Fresh.Interval.Impl.Program.resolve_exact
+#print axioms Fresh.Interval.Impl.Program.resolve_sound
+#print axioms Fresh.Interval.Impl.Program.certified_exact
+#print axioms Fresh.Interval.Impl.Program.rejection
+#print axioms Fresh.Interval.Impl.Program.terminates
+#print axioms Fresh.Interval.Impl.result_exact
+#print axioms Fresh.Interval.Impl.Program.provides
+#print axioms Fresh.Interval.Impl.Program.hasBody
+#print axioms Fresh.Interval.Impl.Program.dispatch
+#print axioms Fresh.Interval.RankTwo.fixed
+#print axioms Fresh.Interval.RankTwo.recover
+#print axioms Fresh.Interval.RankTwo.separate
+#print axioms Fresh.Interval.RankTwo.outer_inputs
+#print axioms Fresh.Interval.RankTwo.generic_exact
+#print axioms Fresh.Interval.RankTwo.close_exact
+#print axioms Fresh.Interval.RankTwo.inputs_exact
+#print axioms Fresh.Interval.RankTwo.check_exact
+#print axioms Fresh.Interval.RankTwo.specialize
+#print axioms Fresh.Interval.RankTwo.context_exact
+#print axioms Fresh.Interval.RankTwo.projection
+#print axioms Fresh.Interval.RankTwo.scheme_exact
+#print axioms Fresh.Interval.RankTwo.schemes
+#print axioms Fresh.Interval.RankTwo.principal
+#print axioms Fresh.Interval.RankTwo.rejection
+#print axioms Fresh.Interval.RankTwo.admits_exact
+#print axioms Fresh.Interval.RankTwo.genericUse_exact
+
+
+namespace Fresh.Effect.Tests
+
+def sub : Key := ⟨1,0⟩
+def other : Key := ⟨sub.parent,1⟩
+def otherAct : Key := ⟨2,0⟩
+def yes : Nat → Bool := fun _ => true
+def answer : Trace n Nat → Option Nat
+  | .ret v => some v
+  | .ask .. => none
+
+-- Direct pipe and higher-order demand, including the two sub handlers of §5.4.
+#guard answer (Expr.escape false sub .hidden 0 1 2).run == some 0
+#guard answer (Expr.escape true sub .hidden 0 1 2).run == some 0
+#guard answer (Expr.escape true sub (.only [otherAct.parent]) 0 1 2).run == some 0
+#guard answer (Expr.escape false sub (.only [sub.parent]) 0 1 2).run == some 2
+#guard answer (Expr.escape true sub .glob 0 1 2).run == some 2
+
+def ping : Mark 1 := raw sub
+def outward : Mark 1 := raw other
+def q : Zone 1 := enter root 0 .hidden
+def protectedPing := move root q ping
+def debtPing := move q root ping
+#guard protectedPing.weight 0 == 1
+#guard (move root q protectedPing).weight 0 == 2
+#guard debtPing.weight 0 == -1
+#guard decide (debtPing ≠ ping)
+#guard decide (move root q debtPing = ping)
+#guard decide (move root (descend root [(0,.hidden),(0,.glob)]) ping = protectedPing)
+
+-- Only a total unguarded arm subtracts the targeted occurrence.
+def events := [ping,protectedPing,debtPing,outward,raw otherAct]
+#guard decide (remaining events ping .total = events.tail)
+#guard decide (remaining events ping (.partialArm yes) = events)
+#guard (checkArm .hidden sub events .total).isNone
+#guard (checkArm (.only [otherAct.parent]) sub events .total).isNone
+#guard (checkArm (.only [sub.parent]) other ([] : Events 1) .total).isSome
+
+def plain : Offer 1 := ⟨none,[]⟩
+def pureInput : Offer 1 := ⟨some [],[]⟩
+def requested : Demand 1 := ⟨[ping],[ping]⟩
+#guard plain.check requested
+#guard !pureInput.check requested
+#guard !plain.check ⟨[ping],[]⟩
+#guard !(Offer.mk none [outward]).check requested
+#guard (Offer.mk none [outward]).check (demandFor [outward] [ping])
+#guard !(plain.across root q).check ⟨[ping],[protectedPing]⟩
+
+-- The argument is forced once per activation even for a constant function.
+def action : Trace 1 Nat := .ask ping 7 .ret
+def strictResult := plain.pipe (Q := Nat) requested action (fun _ => .ret 4)
+#guard (match strictResult with
+  | some (.ask o 7 k) => decide (o = ping) && answer (k 9) == some 4
+  | _ => false)
+
+-- A real consumer may discard the same suspension without forcing it.
+def discard : Offer 1 := ⟨some [ping],[]⟩
+#guard (discard.pipe (Q := Nat) ⟨[ping],[]⟩ action (fun _ => .ret 4)).bind answer == some 4
+#guard (plain.pass (P := Nat) (Q := Nat) requested (fun _ => Trace.ret 6)
+  (fun x => .ret x)).bind answer == some 6
+
+-- Shared interval constraints and effect demands must both hold.
+def useId : Site.Use 1 := ⟨plain,.var 0,.var 0,requested,.atom .int,.atom .int⟩
+def variance : Interval.Center.Declarations := fun _ => .covariant
+#guard (Site.solve variance [] [useId]).isSome
+#guard (Site.solve variance [] [useId,{useId with domain := .atom .str}]).isNone
+#guard (Site.solve variance [] [{useId with expected := ⟨[ping],[]⟩}]).isNone
+#guard Site.generic variance [] [{useId with domain := .var 1, result := .var 1}] [1]
+#guard !Site.generic variance [] [useId] [0]
+
+-- The same operation arrives from both sides of a cast.
+def collision (mask : Permission) (test : Nat → Bool) : Expr [] .atom 1 :=
+  Expr.probe (.fn (.ask sub 9)) (.ask sub 7) (.var .here) mask sub test
+
+#guard answer (collision .hidden yes).run == some 7
+#guard (match (collision .hidden (· == 9)).run with
+  | .ask o 7 k => decide (o = debtPing) &&
+    (match k 5 with
+     | .ask u 9 _ => decide (u = ping)
+     | _ => false)
+  | _ => false)
+#guard (match (collision .glob (· == 9)).run with
+  | .ask o 7 k => decide (o = ping) && answer (k 5) == some 9
+  | _ => false)
+
+-- A pair hides a latent callback. A nested glob cannot remove its outer protection.
+def stored : Expr [] .atom 2 :=
+  .handle sub yes
+    (.bind (.pair (.lit 0) (.fn (a := .atom) (.ask sub 42)))
+      (.region .hidden (.region .glob
+        (.handle sub yes (.pipe (.lit 3) (.snd (.var .here))) (.lit 99)))))
+    (.var .here)
+#guard answer stored.run == some 42
+
+-- A callback supplied on the inside travels backwards through an
+-- imported function. Its request bypasses the imported handler.
+def backwards : Expr [] .atom 1 :=
+  .bind (.fn (a := .plain .atom .atom)
+    (.handle sub yes (.pipe (.lit 3) (.var .here)) (.lit 99)))
+    (.region .hidden (.handle sub yes
+      (.pipe (.fn (.ask sub 7)) (.var .here)) (.var .here)))
+#guard answer backwards.run == some 7
+
+-- Shallow hit, forwarding on payload miss, and two resumptions.
+def twice : Trace 1 Nat := .ask ping 1 (fun _ => .ask ping 2 .ret)
+#guard (match twice.handle ping yes .ret (fun _ k => k 0) with
+  | .ask o 2 k => decide (o = ping) && answer (k 8) == some 8
+  | _ => false)
+#guard (match twice.handle ping (· == 2) .ret (fun x _ => .ret (10+x)) with
+  | .ask o 1 k => decide (o = ping) && answer (k 3) == some 12
+  | _ => false)
+#guard answer (action.handle ping yes .ret
+  (fun _ k => (k 1).bind fun x => (k 2).bind fun y => .ret (x+y))) == some 3
+
+-- Both constructing and running the callback emit sub. The local
+-- request stays raw, then resumption reveals the protected request.
+def producer : Expr [] (.plain .atom .atom) 0 :=
+  .bind (.ask sub 3) (.fn (.send sub (.var .here)))
+
+#guard (match producer.imported .hidden with
+  | .ask o 3 k => decide (o = protectedPing) &&
+    (match k 0 with
+     | .ret f =>
+       (match (Offer.mk none [protectedPing]).pipe (Q := Nat)
+                (demandFor [protectedPing] [ping]) action f with
+        | some (.ask u 7 r) => decide (u = ping) &&
+          (match r 12 with
+           | .ask v 12 _ => decide (v = protectedPing)
+           | _ => false)
+        | _ => false)
+     | _ => false)
+  | _ => false)
+
+end Fresh.Effect.Tests
+
+#print axioms Fresh.Effect.Mark.ext
+#print axioms Fresh.Effect.move_self
+#print axioms Fresh.Effect.move_comp
+#print axioms Fresh.Effect.roundtrip
+#print axioms Fresh.Effect.move_injective
+#print axioms Fresh.Effect.relative
+#print axioms Fresh.Effect.dispatch_iff
+#print axioms Fresh.Effect.shift
+#print axioms Fresh.Effect.debt
+#print axioms Fresh.Effect.permitted
+#print axioms Fresh.Effect.denied
+#print axioms Fresh.Effect.visible_exact
+#print axioms Fresh.Effect.Trace.bind_ret
+#print axioms Fresh.Effect.Trace.assoc
+#print axioms Fresh.Effect.Trace.map_bind
+#print axioms Fresh.Effect.Trace.map_id
+#print axioms Fresh.Effect.Trace.map_comp
+#print axioms Fresh.Effect.Trace.map_handle
+#print axioms Fresh.Effect.Trace.Fits.mono
+#print axioms Fresh.Effect.Trace.Fits.bind
+#print axioms Fresh.Effect.carry_comp
+#print axioms Fresh.Effect.carry_self
+#print axioms Fresh.Effect.cross_comp
+#print axioms Fresh.Effect.cross_self
+#print axioms Fresh.Effect.cross_back
+#print axioms Fresh.Effect.carry_back
+#print axioms Fresh.Effect.force_cross
+#print axioms Fresh.Effect.force_ask
+#print axioms Fresh.Effect.omitted_exact
+#print axioms Fresh.Effect.action_exact
+#print axioms Fresh.Effect.post_force_not_omitted
+#print axioms Fresh.Effect.Handles.weaken
+#print axioms Fresh.Effect.force_valid
+#print axioms Fresh.Effect.cast_sound
+#print axioms Fresh.Effect.universal_cast
+#print axioms Fresh.Effect.strict_semantics
+#print axioms Fresh.Effect.force_identity
+#print axioms Fresh.Effect.included_exact
+#print axioms Fresh.Effect.Offer.check_exact
+#print axioms Fresh.Effect.Offer.insert_exact
+#print axioms Fresh.Effect.Offer.sound
+#print axioms Fresh.Effect.Offer.pass_exact
+#print axioms Fresh.Effect.Offer.pass_sound
+#print axioms Fresh.Effect.Offer.pipe_sound
+#print axioms Fresh.Effect.Offer.ordinary_pipe
+#print axioms Fresh.Effect.Site.compile_exact
+#print axioms Fresh.Effect.Site.solve_sound
+#print axioms Fresh.Effect.Site.solve_exact
+#print axioms Fresh.Effect.Site.generic_exact
+#print axioms Fresh.Effect.Env.put_across
+#print axioms Fresh.Effect.Env.compose
+#print axioms Fresh.Effect.separate
+#print axioms Fresh.Effect.fresh
+#print axioms Fresh.Effect.Distinct.leftPart
+#print axioms Fresh.Effect.Distinct.rightPart
+#print axioms Fresh.Effect.Distinct.inside
+#print axioms Fresh.Effect.allocated
+#print axioms Fresh.Effect.cross_bind
+#print axioms Fresh.Effect.plain_app
+#print axioms Fresh.Effect.consumer_app
+#print axioms Fresh.Effect.Expr.correct
+#print axioms Fresh.Effect.Expr.closed
+#print axioms Fresh.Effect.descends
+#print axioms Fresh.Effect.exposed_exact
+#print axioms Fresh.Effect.capture_exact
+#print axioms Fresh.Effect.apart
+#print axioms Fresh.Effect.Trace.skip
+#print axioms Fresh.Effect.Trace.bypass
+#print axioms Fresh.Effect.Trace.split_force
+#print axioms Fresh.Effect.Home.put
+#print axioms Fresh.Effect.Home.value
+#print axioms Fresh.Effect.Trace.Fits.same
+#print axioms Fresh.Effect.Trace.Fits.handleSame
+#print axioms Fresh.Effect.Outside.l
+#print axioms Fresh.Effect.Outside.r
+#print axioms Fresh.Effect.Outside.inside
+#print axioms Fresh.Effect.Based.apart
+#print axioms Fresh.Effect.Expr.local_origin
+#print axioms Fresh.Effect.Expr.caller
+#print axioms Fresh.Effect.Trace.bind_congr
+#print axioms Fresh.Effect.Expr.probe_exact
+#print axioms Fresh.Effect.Expr.probe_closed
+#print axioms Fresh.Effect.remaining_exact
+#print axioms Fresh.Effect.checkArm_exact
+#print axioms Fresh.Effect.protected_remains
+#print axioms Fresh.Effect.Trace.Fits.handle_bound
+#print axioms Fresh.Effect.least_output
+#print axioms Fresh.Effect.pipe_inferred
+#print axioms Fresh.Effect.Site.solved_insert
+#print axioms Fresh.Effect.Site.admissible_exact
+#print axioms Fresh.Effect.Site.semantic_exact
+#print axioms Fresh.Effect.moved_exact
+#print axioms Fresh.Effect.included_moved
+#print axioms Fresh.Effect.check_across
+#print axioms Fresh.Effect.insert_across
+#print axioms Fresh.Effect.Trace.Fits.cross_iff
+#print axioms Fresh.Effect.imported_bound
+#print axioms Fresh.Effect.Expr.escape_exact
+#print axioms Fresh.Effect.Expr.imported_origin
+#print axioms Fresh.Effect.Expr.adapter_isolation
+
+namespace Fresh.Effect.OpenTests
+
+def leftKey : Request := ⟨7,[.var 0],1⟩
+def rightKey : Request := ⟨7,[.var 1],1⟩
+def sibling : Request := ⟨7,[.var 0],2⟩
+def outside : Request := ⟨8,[.var 0],1⟩
+
+def both : Source [] .atom := .send rightKey (.send leftKey (.lit 5))
+def together : Source [] .atom := .handle leftKey.key .total both (.var .here)
+def ids (e : Source [] .atom) :=
+  e.lower.map fun p => p.rows.events.parents
+
+def putGet : Signature := fun k _ => ⟨k.op == 1,k.op == 2⟩
+def echo : Signature := fun _ _ => ⟨true,true⟩
+
+-- Two variables, one family slot. The two puts supply a | b.
+-- The get adds the upper requirement a, without equating a with b.
+#guard (both.lower.map fun p => p.rows.support) == some [7]
+#guard (both.lower.map fun p => (p.rows.slot 7).map Occurrence.args) ==
+  some [[.var 0],[.var 1]]
+#guard ((Source.send sibling both).lower.map fun p =>
+  p.rows.parameter putGet 7 0 (fun _ => 0) (fun _ => true)) ==
+  some ⟨[.var 0,.var 1],[.var 0]⟩
+#guard (together.lower.map fun p => p.rows.arms.map (fun a => a.parameter putGet 0)) ==
+  some [⟨[.var 0,.var 1],[]⟩]
+#guard ids together == some []
+#guard ids (.handle leftKey.key .total (.send sibling both) (.var .here)) == some [7]
+#guard ids (.handle leftKey.key (.partialArm fun _ => true) both (.lit 1)) == some [7]
+
+def v : Interval.Center.Declarations := fun _ => .covariant
+def fixed : Interval.Center.System :=
+  [.within 0 [.atom .int] [.atom .int],.within 1 [.atom .str] [.atom .str]]
+def need (d : Use) : Contracts := fun _ => [(0,d)]
+
+#guard (together.check echo (fun _ => []) v fixed).isSome
+#guard (together.check echo (need (.accept .any)) v fixed).isSome
+#guard (together.check echo (need (.accept (.atom .int))) v fixed).isNone
+#guard (together.check echo (need (.resume (.atom .int))) v fixed).isNone
+#guard (together.check echo (need .forward) v fixed).isNone
+#guard (together.check echo (need .forward) v [.same 0 1]).isSome
+
+-- The callback is strict. The callee expects an action consumer.
+-- Both the cast and the fresh boundary are inferred by lowering.
+def callback : Source [] (.plain .atom .atom) :=
+  .fn .omitted (.send leftKey (.var .here))
+def invoke (ann : Input) : Source [] (.plain (.handler .atom .atom) .atom) :=
+  .fn ann (.handle rightKey.key .total
+    (.app (.var .here) (.lit 4))
+    (.lit 99))
+def testCall (ann : Input) : Source [] .atom :=
+  .handle leftKey.key .total (.app (invoke ann) callback) (.var .here)
+
+def result (e : Source [] .atom) := e.lower.bind fun p =>
+  match p.execute with
+  | .ret x => some (x : Nat)
+  | _ => none
+
+#guard ((testCall .omitted).lower.map fun p => p.sites) == some 1
+#guard result (testCall .omitted) == some 4
+#guard result (testCall (.listed [8])) == some 4
+#guard result (testCall (.listed [7])) == some 99
+#guard result (testCall .wildcard) == some 99
+#guard ids (testCall .omitted) == some []
+#guard ((testCall .omitted).lower.map fun p =>
+  p.rows.arms.map (fun a => (a.parameter putGet 0).lower)) == some [[.var 0],[]]
+#guard ((testCall .wildcard).lower.map fun p =>
+  p.rows.arms.map (fun a => (a.parameter putGet 0).lower)) == some [[],[.var 0]]
+
+def ignoreArg : Source [] (.plain .atom .atom) := .fn .omitted (.lit 2)
+def suspended : Source [] (.handler .atom .atom) := .consumer .wildcard (.lit 2)
+#guard ids (.app ignoreArg both) == some [7]
+#guard ids (.app suspended both) == some []
+#guard ids (.app (.snd (.pair (.lit 0) callback)) (.lit 3)) == some [7]
+#guard ids (.app (.lit 2) (.lit 3)) == none
+#guard ids (.handle leftKey.key .total both
+  (.app (.var (.next .here)) (.lit 1))) == some [7]
+
+-- T3 sees facts acquired via another member, but leaves tails open.
+def start : Block.Definition := ⟨0,[.call 1],some [7]⟩
+def back : Block.Definition := ⟨1,[.term both,.tail 5,.call 0],none⟩
+def bad : Block.Definition := { back with body := [.term (.send outside both),.call 0] }
+#guard (Block.finish [start,back]).isSome
+#guard (Block.finish [back,start]).isSome
+#guard (Block.finish [start,bad]).isNone
+#guard (Block.finish [bad,start]).isNone
+#guard (Block.finish [start,back]).any fun (_,facts) =>
+  decide (8 ∈ Block.specialize facts 0 (fun _ => [8]))
+#guard (Block.finish [⟨0,[.term together],some []⟩]).isSome
+
+end Fresh.Effect.OpenTests
+
+#print axioms Fresh.Effect.Permission.by_parent
+#print axioms Fresh.Effect.Events.unique
+#print axioms Fresh.Effect.Events.parent_iff
+#print axioms Fresh.Effect.Events.bucket_iff
+#print axioms Fresh.Effect.Events.grouped_exact
+#print axioms Fresh.Effect.Events.after_arm
+#print axioms Fresh.Effect.Events.sibling_survives
+#print axioms Fresh.Effect.Place.zone_entered
+#print axioms Fresh.Effect.Groups.together
+#print axioms Fresh.Effect.Groups.empty_none
+#print axioms Fresh.Effect.Groups.one_exact
+#print axioms Fresh.Effect.Groups.merge_exact
+#print axioms Fresh.Effect.Groups.events_exact
+#print axioms Fresh.Effect.Groups.capture_exact
+#print axioms Fresh.Effect.Groups.subtract_exact
+#print axioms Fresh.Effect.Groups.handled_all
+#print axioms Fresh.Effect.Parameter.receive_union
+#print axioms Fresh.Effect.Parameter.resume_intersection
+#print axioms Fresh.Effect.Parameter.receive_upper
+#print axioms Fresh.Effect.Parameter.forward_exact
+#print axioms Fresh.Effect.Groups.parameter_merge
+#print axioms Fresh.Effect.Groups.arm_exact
+#print axioms Fresh.Effect.Groups.captured_parameter
+#print axioms Fresh.Effect.Comparison.safe
+#print axioms Fresh.Effect.Comparison.independent
+#print axioms Fresh.Effect.Comparison.echo
+#print axioms Fresh.Effect.Comparison.strict
+#print axioms Fresh.Effect.Comparison.no_mixed_store
+#print axioms Fresh.Effect.Use.generate_exact
+#print axioms Fresh.Effect.Contracts.exact_constraints
+#print axioms Fresh.Effect.Contracts.solve_sound
+#print axioms Fresh.Effect.Contracts.solve_exact
+#print axioms Fresh.Effect.Models.combine_ok
+#print axioms Fresh.Effect.Bounds.seq
+#print axioms Fresh.Effect.force_bound
+#print axioms Fresh.Effect.Bounds.handle
+#print axioms Fresh.Effect.Related.put
+#print axioms Fresh.Effect.Related.value
+#print axioms Fresh.Effect.Source.apply_exact
+#print axioms Fresh.Effect.Source.lower_exact
+#print axioms Fresh.Effect.Plan.inferred
+#print axioms Fresh.Effect.Plan.concrete
+#print axioms Fresh.Effect.Plan.absent
+#print axioms Fresh.Effect.Source.inferred
+#print axioms Fresh.Effect.Source.check_exact
+#print axioms Fresh.Effect.Source.checked_execution
+#print axioms Fresh.Effect.Block.supported
+#print axioms Fresh.Effect.Block.snapshot_model
+#print axioms Fresh.Effect.Block.snapshot_exact
+#print axioms Fresh.Effect.Block.forced_congr
+#print axioms Fresh.Effect.Block.read_exact
+#print axioms Fresh.Effect.Block.validate_exact
+#print axioms Fresh.Effect.Block.order_independent
+#print axioms Fresh.Effect.Block.specialize_exact
+#print axioms Fresh.Effect.Block.instantiate_exact
+#print axioms Fresh.Effect.Block.later_tail
+#print axioms Fresh.Effect.Block.visible_exact
+#print axioms Fresh.Effect.Block.collect_exact
+#print axioms Fresh.Effect.Block.describe_exact
+#print axioms Fresh.Effect.Block.finish_exact
+#print axioms Fresh.Effect.Block.execution_visible
+
+namespace Fresh.Effect.StateTests
+open Fresh.Interval.Named (Term)
+
+def state : Cell := ⟨7,1,2,by decide,0⟩
+def put {Γ : List Shape} (t : Term) : Source Γ .atom := .send ⟨7,[t],1⟩ (.lit 0)
+def get {Γ : List Shape} (t : Term) : Source Γ .atom := .send ⟨7,[t],2⟩ (.lit 0)
+def action (a c : Term) : Source [] .atom := .bind (put a) (get c)
+def int : Term := .atom .int
+def str : Term := .atom .str
+def v : Interval.Center.Declarations := fun _ => .covariant
+
+def view (e : Source [] .atom) :=
+  (state.prepare e [] [10]).map fun q => q.bounds.endpoints q.center
+
+#guard view (put (.var 0)) == some ⟨[.var 0,.var 11],[.var 11]⟩
+#guard view (get (.var 0)) == some ⟨[.var 11],[.var 11,.var 0]⟩
+#guard view (action (.var 0) (.var 1)) == some ⟨[.var 0,.var 11],[.var 11,.var 1]⟩
+#guard view (action int int) == some ⟨[int,.var 11],[.var 11,int]⟩
+#guard (state.prepare (.send ⟨8,[.var 12],1⟩ (put int)) [] []).any (fun q =>
+  q.center > 12 && q.bounds == Parameter.put int)
+#guard (state.prepare (get (.app "box" (.var 6))) [.within 9 [] []] []).any
+  (fun q => q.center > 9)
+
+def fits (e : Source [] .atom) :=
+  (state.prepare e [] []).any fun q => (q.infer v).isSome
+
+#guard fits (action int .any)
+#guard !fits (action .any int)
+#guard !fits (action int str)
+#guard fits (.bind (put int) (put str))
+
+-- A late read narrows the original table instead of inspecting a
+-- single previously chosen witness.
+def lateRead (t : Term) :=
+  (state.prepare (put int) [] []).any fun q =>
+    (q.infer v).any fun out => (Interval.Center.extend v out [.within q.center [] [t]]).isSome
+
+#guard lateRead int
+#guard lateRead .any
+#guard !lateRead str
+
+def handleBoth (x : Source [] .atom) : Source [] .atom :=
+  .handle state.read .total (.handle state.write .total x (.lit 0)) (.lit 1)
+
+-- Explicit shared-storage demand versus two arms that discard input.
+#guard ((handleBoth (action int str)).check state.modes (fun _ => []) v []).isSome
+#guard ((handleBoth (action int str)).check state.modes (fun _ => [(0,.store 3)]) v []).isNone
+#guard ((handleBoth (action int .any)).check state.modes (fun _ => [(0,.store 3)]) v []).isSome
+
+-- A local write returned with a negative weight is outside this
+-- handler's position, even though its parent and operation match.
+def below (ann : Input) : Source [] .atom :=
+  .app (Source.consumer (a := .atom) ann (put str)) (.lit 0)
+#guard fits (.bind (below .omitted) (get int))
+#guard !fits (.bind (below .wildcard) (get int))
+
+end Fresh.Effect.StateTests
+
+#print axioms Fresh.Effect.Parameter.stores_exact
+#print axioms Fresh.Effect.Parameter.endpoints_exact
+#print axioms Fresh.Effect.Parameter.put_exact
+#print axioms Fresh.Effect.Parameter.get_exact
+#print axioms Fresh.Effect.Parameter.merge_stores
+#print axioms Fresh.Effect.Parameter.state_interval
+#print axioms Fresh.Effect.Parameter.same_endpoint
+#print axioms Fresh.Effect.Parameter.stored_forward
+#print axioms Fresh.Effect.Groups.shared_center
+#print axioms Fresh.Effect.Cell.sides
+#print axioms Fresh.Effect.Cell.interval_exact
+#print axioms Fresh.Effect.Cell.combine
+#print axioms Fresh.Effect.Cell.cross
+#print axioms Fresh.Effect.Cell.clauses_exact
+#print axioms Fresh.Effect.Cell.arms_exact
+#print axioms Fresh.Effect.StateProblem.fresh
+#print axioms Fresh.Effect.StateProblem.system_exact
+#print axioms Fresh.Effect.StateProblem.allocate_exact
+#print axioms Fresh.Effect.StateProblem.principal
+#print axioms Fresh.Effect.StateProblem.extend_exact
+#print axioms Fresh.Effect.StateProblem.one_each
+#print axioms Fresh.Effect.Cell.fresh_for_row
+#print axioms Fresh.Effect.Cell.problem_exact
+#print axioms Fresh.Effect.Cell.prepared
+
+namespace Fresh.Effect.HandlerTests
+open Fresh.Interval.Named (Term)
+
+def writer : LoopArm := ⟨⟨7,11⟩,.bind (.input .payload) (.localVar 0),.input .unit⟩
+def reader : LoopArm := ⟨⟨7,3⟩,.input .current,
+  .bind (.input .current) (.bind (.input .payload) (.localVar 1))⟩
+def loop : StateHandler := ⟨reader,writer⟩
+def ids (h : StateHandler) := h.infer.map fun s => (s.parent,s.put,s.get,s.index)
+
+#guard ids loop == some (7,11,3,0)
+#guard ids ⟨writer,reader⟩ == ids loop
+#guard (ids ⟨{writer with key := ⟨8,11⟩},reader⟩).isNone
+#guard (ids ⟨{writer with key := reader.key},reader⟩).isNone
+#guard (ids ⟨{writer with next := .input .current},reader⟩).isNone
+#guard (ids ⟨writer,{reader with reply := .input .payload}⟩).isNone
+#guard (ids ⟨writer,{writer with key := reader.key}⟩).isNone
+
+def int : Term := .atom .int
+def str : Term := .atom .str
+def kind (x : Nat) : Base := if x = 5 then .str else .int
+def v : Interval.Center.Declarations := fun _ => .covariant
+def accepts (xs : StateAction) (initial := 1) :=
+  (xs.prepare kind 0 loop initial [] []).any fun q => (q.infer v).isSome
+
+#guard accepts (.get int .done)
+#guard !accepts (.get int .done) 5
+#guard accepts (.put 5 (.put 2 (.get .any .done)))
+#guard !accepts (.put 5 (.put 2 (.get int .done)))
+#guard accepts (.put 5 (.get str .done)) 5
+#guard !accepts (.get str (.put 5 .done))
+#guard accepts (.put 5 (.get (.var 0) .done))
+#guard ((StateAction.get (.var 10) (.put 5 (.get int .done))).prepare kind 0 loop 1 [] []).any
+  fun q => q.center > 10 && q.bounds == ⟨[int,str],[.var 10,int]⟩
+
+def visible (k : Request) : Source [] .atom := .send k (.lit 1)
+#guard (loop.prepare (visible ⟨7,[],11⟩) int [] []).isNone
+#guard (loop.prepare (visible ⟨7,[int,str],3⟩) int [] []).isNone
+#guard (loop.prepare (visible ⟨7,[],4⟩) (.var 8) [] []).any
+  fun q => q.center > 8 && q.bounds == Parameter.put (.var 8)
+#guard (loop.prepare (visible ⟨9,[],11⟩) int [] []).isSome
+
+-- The actual compiled source returns all four answers and the last value.
+def program : StateAction := .get int (.put 2 (.put 4 (.get int .done)))
+def observed : Option (Nat × Nat × Nat × Nat × Nat) := do
+  let s ← loop.infer
+  let p ← (program.source s kind 0).lower
+  match loop.run (home _) 0 p.execute 1 with
+  | .ret ((a,b,c,d,_),last) => some (a,b,c,d,last)
+  | .ask .. => none
+
+#guard accepts program
+#guard observed == some (1,0,0,4,4)
+
+-- Both keys are handled inside. The outer loop sees no update.
+def nested : Option (Nat × Nat × Nat) := do
+  let p ← (Source.bind (visible ⟨7,[int],11⟩)
+    (Source.send ⟨7,[int],3⟩ (.lit 0))).lower
+  let inner := loop.run (home _) 0 p.execute 4
+  match loop.run (home _) 0 inner 9 with
+  | .ret ((value,inside),outside) => some (value,inside,outside)
+  | .ask .. => none
+
+#guard nested == some (1,1,9)
+
+-- The two resumptions of an external request see the same snapshot.
+def suspended (o : Mark 1) : Trace 1 Nat :=
+  .ask (raw writer.key) 4 fun _ => .ask o 5 fun reply =>
+    if reply = 0 then .ask (raw reader.key) 0 .ret
+    else .ask (raw writer.key) reply fun _ => .ask (raw reader.key) 0 .ret
+
+def branch (o : Mark 1) (answer : Nat) :=
+  match loop.run (home 1) 0 (suspended o) 1 with
+  | .ask other x k =>
+    match k answer with
+    | .ret (read,last) =>
+      decide (other = o) && x == 5 && read == last && read == (if answer = 0 then 4 else answer)
+    | _ => false
+  | _ => false
+
+#guard branch (raw ⟨7,4⟩) 0
+#guard branch (raw ⟨8,11⟩) 9
+#guard branch ⟨writer.key,fun _ => -1⟩ 0
+#guard branch ⟨reader.key,fun _ => 1⟩ 8
+
+end Fresh.Effect.HandlerTests
+
+#print axioms Fresh.Effect.Argument.symbolic
+#print axioms Fresh.Effect.LoopArm.flow_exact
+#print axioms Fresh.Effect.StateHandler.infer_exact
+#print axioms Fresh.Effect.StateHandler.dispatch_exact
+#print axioms Fresh.Effect.StateHandler.write
+#print axioms Fresh.Effect.StateHandler.read
+#print axioms Fresh.Effect.StateHandler.pass
+#print axioms Fresh.Effect.StateHandler.overwrite
+#print axioms Fresh.Effect.StateHandler.residual
+#print axioms Fresh.Effect.StateHandler.outside
+#print axioms Fresh.Effect.Cell.unary_exact
+#print axioms Fresh.Effect.Cell.initialized_exact
+#print axioms Fresh.Effect.StateHandler.prepare_exact
+#print axioms Fresh.Effect.StateHandler.checked
+#print axioms Fresh.Effect.StateHandler.preserves
+#print axioms Fresh.Effect.StateAction.lower
+#print axioms Fresh.Effect.StateAction.fits
+#print axioms Fresh.Effect.StateAction.unary
+#print axioms Fresh.Effect.StateAction.execute
+#print axioms Fresh.Effect.StateAction.valid
+#print axioms Fresh.Effect.StateAction.prepare_exact
+#print axioms Fresh.Effect.StateAction.principal
+#print axioms Fresh.Effect.StateAction.checked
+
+namespace Fresh.Effect.PayloadTests
+open Fresh.Interval.Named (Term)
+open Payload (Inputs)
+
+def writer : LoopArm := ⟨⟨7,1⟩,.input .payload,.input .unit⟩
+def reader : LoopArm := ⟨⟨7,2⟩,.input .current,.input .current⟩
+def state : StateHandler := ⟨reader,writer⟩
+def kind (x : Nat) : Base := if x = 5 then .str else .int
+def config : Inputs := ⟨state,kind,0,1,[],[]⟩
+def v : Interval.Center.Declarations := fun _ => .covariant
+def int : Term := .atom .int
+def str : Term := .atom .str
+def get {Γ} (t : Term) : Source Γ .atom := .send ⟨7,[t],2⟩ (.lit 0)
+def put {Γ} (t : Term) (x : Source Γ .atom) : Source Γ .atom := .send ⟨7,[t],1⟩ x
+def accepts (x : Source [] .atom) (i := config) := (x.inferState i v).isSome
+def types (x : Source [] .atom) : Option (List Term) := (x.inferState config v).map (·.result)
+def observe (x : Source [] .atom) (i := config) : Option (Nat × Nat) := do
+  let _ ← x.inferState i v
+  let p ← x.lower
+  match i.loop.run (home _) i.unit p.execute i.initial with
+  | .ret pair => some pair
+  | .ask .. => none
+
+-- Same request annotation and row, different actual payloads.
+#guard accepts (put int (.lit 2))
+#guard !accepts (put int (.lit 5))
+#guard accepts (put str (.lit 5))
+#guard !accepts (put str (.lit 2))
+#guard !accepts (put int (put int (.lit 2)))
+#guard !accepts (.send ⟨7,[int],2⟩ (.lit 2))
+#guard types (put int (.lit 2)) == some [.app "()" .any]
+#guard !accepts (get str)
+#guard accepts (get str) {config with initial := 5}
+#guard !accepts (.send ⟨7,[],1⟩ (.lit 2))
+#guard !accepts (get int) {config with loop := ⟨reader,reader⟩}
+
+def choose {Γ} : Source Γ .atom := .branch (· == 1) (get int) (.lit 2) (.lit 5)
+def update : Source [] .atom :=
+  .bind (get int) (.bind (put int (.branch (· == 1) (.var .here) (.lit 2) (.lit 4))) (get int))
+
+#guard types choose == some [int,str]
+#guard !accepts (put int choose)
+#guard accepts (put .any (.branch (· == 1) (.lit 1) (.lit 2) (.lit 5)))
+#guard observe update == some (2,2)
+#guard !accepts (.app (.lit 1) (.lit 2))
+#guard observe update {config with initial := 3} == some (4,4)
+#guard !accepts (.bind (get .any) (put int (.var .here)))
+#guard !accepts (.bind (get int) (put str (.var .here)))
+#guard accepts (.bind (get (.var 7)) (put int (.var .here)))
+#guard !accepts (.bind (get (.var 7)) (put int (.var .here))) {config with base := [.le str (.var 7)]}
+
+-- A write inferred from a variable is constrained by the actual
+-- payload. The shared center and this argument are separate names.
+def late (bound : Term) :=
+  ((put (.var 8) (.lit 2)).inferState config v).any fun ans =>
+    ans.center > 8 && (Interval.Center.extend v ans.table [.le (.var 8) bound]).isSome
+
+#guard late int
+#guard late .any
+#guard !late str
+
+-- Higher-order specialization, closures chosen by a branch, and
+-- automatic coercion of a strict function to a consumer.
+def store : Source [] (.plain .atom .atom) := .fn .omitted (put int (.var .here))
+def callTwice : Source [] (.plain (.plain .atom .atom) .atom) :=
+  .fn .wildcard (.bind (.app (.var .here) (.lit 2) : Source _ .atom)
+    (.app (.var (.next .here)) (.lit 3)))
+def forceArg : Source [] (.plain (.handler .atom .atom) .atom) :=
+  .fn .wildcard (.app (.var .here) (get int))
+def selected : Source [] (.plain .atom .atom) :=
+  .branch (· == 0) (.lit 0) store (.fn .omitted (put str (.var .here)))
+
+#guard observe (.app callTwice store) == some (0,3)
+#guard !accepts (.app selected (.lit 2))
+#guard observe (.app forceArg store) == some (0,1)
+#guard !accepts (.app forceArg (Source.fn (a := .atom) .omitted (put str (.var .here))))
+#guard observe (put int (.fst (.pair (get int) (.lit 5)))) == some (0,1)
+#guard !accepts (put int (.snd (.pair (get int) (.lit 5))))
+
+-- At a protected position an equal key has an unconstrained answer.
+def under (ann : Input) : Source [] .atom :=
+  .app (Source.consumer (a := .atom) ann (get int)) (.lit 0)
+
+#guard types (under .omitted) == some [.any]
+#guard types (under .wildcard) == some [int]
+#guard !accepts (put int (under .omitted))
+#guard accepts (put int (under (.listed [7])))
+
+-- A non-state arm actually uses its captured continuation twice.
+-- The first resumption writes 4. The second reads the updated state.
+def flip : Key := ⟨9,0⟩
+def fork (arg : Nat) : Source [] .atom :=
+  .bind (.send ⟨9,[],0⟩ (.lit 0))
+    (.branch (· == 1) (.var .here) (put int (.lit arg)) (get int))
+def twice : Source [.atom,.plain .atom .atom] .atom :=
+  .bind (.app (.var (.next .here)) (.lit 1) : Source _ .atom)
+    (.app (.var (.next (.next .here))) (.lit 2))
+def replay (arg : Nat) : Source [] .atom := .handle flip .total (fork arg) twice
+
+#guard observe (replay 4) == some (4,4)
+#guard !accepts (replay 5)
+#guard types (replay 4) == some [.app "()" .any,int,.app "()" .any,int]
+#guard !accepts (.handle flip .total (fork 4) (put int (.var .here)))
+#guard accepts (fork 4)
+#guard !accepts (put int (.send ⟨9,[],0⟩ (.lit 0)))
+#guard !accepts (.handle reader.key .total (get int) (.lit 2))
+#guard (get (.var 12)).inferState config v |>.any (fun ans => ans.center > 12)
+
+end Fresh.Effect.PayloadTests
+
+#print axioms Fresh.Effect.Plan.branch_bound
+#print axioms Fresh.Effect.Cell.Client.mono
+#print axioms Fresh.Effect.Cell.Client.left
+#print axioms Fresh.Effect.Cell.Client.right
+#print axioms Fresh.Effect.Cell.Client.bind
+#print axioms Fresh.Effect.Cell.Client.handle
+#print axioms Fresh.Effect.Payload.token_eval
+#print axioms Fresh.Effect.Payload.token_unit
+#print axioms Fresh.Effect.Payload.Match.put
+#print axioms Fresh.Effect.Payload.both_exact
+#print axioms Fresh.Effect.Payload.same_one
+#print axioms Fresh.Effect.Payload.Agrees.pure
+#print axioms Fresh.Effect.Payload.Agrees.seq
+#print axioms Fresh.Effect.Payload.same_union
+#print axioms Fresh.Effect.Payload.Agrees.both
+#print axioms Fresh.Effect.Payload.require_exact
+#print axioms Fresh.Effect.Payload.request_exact
+#print axioms Fresh.Effect.Payload.caught_exact
+#print axioms Fresh.Effect.Payload.Match.arm
+#print axioms Fresh.Effect.Payload.Certified.pure
+#print axioms Fresh.Effect.Payload.Tracks.put
+#print axioms Fresh.Effect.Payload.Tracks.value
+#print axioms Fresh.Effect.Payload.Certified.seq
+#print axioms Fresh.Effect.Payload.live_union
+#print axioms Fresh.Effect.Payload.Certified.branch
+#print axioms Fresh.Effect.Payload.Certified.catchArm
+#print axioms Fresh.Effect.Payload.World.reaches
+#print axioms Fresh.Effect.Payload.request_sound
+#print axioms Fresh.Effect.Payload.live_force
+#print axioms Fresh.Effect.Payload.Program.apply_core
+#print axioms Fresh.Effect.Source.analyze_core
+#print axioms Fresh.Effect.Source.analyze_exact
+#print axioms Fresh.Effect.Payload.Job.correspondence
+#print axioms Fresh.Effect.Payload.Job.prepare_exact
+#print axioms Fresh.Effect.Payload.Job.infer_some
+#print axioms Fresh.Effect.Payload.Job.principal
+#print axioms Fresh.Effect.Payload.Job.witness
+#print axioms Fresh.Effect.Payload.Job.client
+#print axioms Fresh.Effect.Payload.Job.typed
+#print axioms Fresh.Effect.Payload.Job.safe
+#print axioms Fresh.Effect.Source.job_exact
+#print axioms Fresh.Effect.Source.state_principal
+#print axioms Fresh.Effect.Source.state_witness
+#print axioms Fresh.Effect.Source.state_rejection
+#print axioms Fresh.Effect.Source.state_safe
+#print axioms Fresh.Effect.Source.state_result
+
+namespace Fresh.Effect.EchoTests
+open Fresh.Interval.Named (Term)
+
+def k : Key := ⟨7,3⟩
+def v : Interval.Center.Declarations := fun _ => .covariant
+def idArm : Echo.Arm := .resume .payload
+def aliasArm : Echo.Arm :=
+  .resume (.bind .payload (.bind (.lit .int) (.var 1)))
+def constArm : Echo.Arm := .resume (.bind .payload (.bind (.lit .int) (.var 0)))
+def leak : Echo.Arm := .exit .payload
+
+#guard idArm.check && aliasArm.check
+#guard !constArm.check
+#guard !leak.check
+#guard !(Echo.Arm.exit (.lit .int)).check
+
+#guard Interval.RankTwo.generic v idArm.record
+#guard Interval.RankTwo.generic v aliasArm.record
+#guard !Interval.RankTwo.generic v constArm.record
+#guard !Interval.RankTwo.generic v leak.record
+
+def loop : StateHandler :=
+  ⟨⟨⟨7,1⟩,.input .payload,.input .unit⟩,⟨⟨7,2⟩,.input .current,.input .current⟩⟩
+def kind (i : Nat) : Base := if i = 5 then .str else .int
+def cfg : Payload.Inputs := ⟨loop,kind,0,1,[],[]⟩
+def int : Term := .atom .int
+def str : Term := .atom .str
+def echo {Γ} (x : Source Γ .atom) : Source Γ .atom := .send ⟨7,[int],3⟩ x
+def get {Γ} (t : Term) : Source Γ .atom := .send ⟨7,[t],2⟩ (.lit 0)
+def put {Γ} (t : Term) (x : Source Γ .atom) : Source Γ .atom := .send ⟨7,[t],1⟩ x
+
+def types (e : Source [] .atom) : Option (List Term) :=
+  (e.inferEcho cfg k aliasArm v).map (·.result)
+def observe (e : Source [] .atom) : Option (Nat × Nat) := do
+  let _ ← e.inferEcho cfg k aliasArm v
+  let p ← e.lower
+  let action := aliasArm.run (fun _ => 99) id (raw k) p.execute
+  match loop.run (home _) 0 action 1 with
+  | .ret pair => some pair
+  | .ask .. => none
+
+-- The same key, the same family slot, two independent local choices.
+def both : Source [] (.pair .atom .atom) := .pair (echo (.lit 2)) (echo (.lit 5))
+def pairTypes : Option (List Term × List Term) :=
+  (both.inferEcho cfg k aliasArm v).map (·.result)
+def pairValues : Option (Nat × Nat) := do
+  let p ← both.lower
+  match aliasArm.run (fun _ => 99) (fun n => (n,n)) (raw k) p.execute with
+  | .ret pair => some pair
+  | .ask .. => none
+
+#guard pairTypes == some ([int],[str])
+#guard pairValues == some (2,5)
+#guard both.lower.any (fun p => p.rows.support == [7] &&
+  (p.rows.capture (home _) k).instances == [[int],[int]])
+#guard ((echo (.lit 2)).inferEcho cfg k constArm v).isNone
+#guard ((echo (.lit 2)).inferEcho cfg k leak v).isNone
+#guard ((echo (.lit 2)).inferEcho cfg loop.first.key idArm v).isNone
+#guard ((echo (.lit 2)).inferEcho cfg loop.second.key idArm v).isNone
+
+-- A text echo does not widen the state. Storing the text does.
+def mixed : Source [] .atom :=
+  .bind (echo (.lit 5)) (.bind (put int (echo (.lit 4))) (echo (get int)))
+#guard types mixed == some [int]
+#guard observe mixed == some (4,4)
+#guard (types (put int (echo (.lit 5)))).isNone
+#guard (types (.bind (put str (echo (.lit 5))) (get int))).isNone
+#guard observe (.bind (put str (echo (.lit 5))) (get .any)) == some (5,5)
+#guard (mixed.inferState cfg v).isNone
+#guard types (echo (.branch (· == 0) (.lit 1) (.lit 2) (.lit 5))) == some [int,str]
+
+def under (ann : Input) : Source [] .atom :=
+  .app (Source.consumer (a := .atom) ann (echo (.lit 5))) (.lit 0)
+#guard types (under .omitted) == some [.any]
+#guard (observe (under .omitted)).isNone
+#guard types (under (.listed [7])) == some [str]
+#guard observe (under .wildcard) == some (5,1)
+#guard (types (.handle k .total (echo (.lit 2)) (.lit 2))).isNone
+
+-- The operation-local type is independent even under the same
+-- higher-order binder and across two resumptions of another request.
+def invoke : Source [] (.plain .atom .atom) := .fn .omitted (echo (.var .here))
+def twoCalls : Source [] .atom :=
+  .bind invoke (.bind (.app (.var .here) (.lit 5) : Source _ .atom)
+    (.app (.var (.next .here)) (.lit 3)))
+#guard types twoCalls == some [int]
+#guard observe twoCalls == some (3,1)
+
+def twice : Source [.atom,.plain .atom .atom] .atom :=
+  .bind (.app (.var (.next .here)) (.lit 1) : Source _ .atom)
+    (.app (.var (.next (.next .here))) (.lit 2))
+def replay : Source [] .atom :=
+  .handle ⟨9,0⟩ .total
+    (.bind (.send ⟨9,[],0⟩ (.lit 0))
+      (.branch (· == 1) (.var .here) (put int (echo (.lit 4))) (echo (get int))))
+    twice
+#guard observe replay == some (4,4)
+
+end Fresh.Effect.EchoTests
+
+#print axioms Fresh.Effect.Payload.World.separate
+#print axioms Fresh.Effect.Payload.Job.afterRelay
+#print axioms Fresh.Effect.Echo.Pick.selection
+#print axioms Fresh.Effect.Echo.Pick.monotone
+#print axioms Fresh.Effect.Echo.Pick.types
+#print axioms Fresh.Effect.Echo.Arm.rank_exact
+#print axioms Fresh.Effect.Echo.Arm.check_exact
+#print axioms Fresh.Effect.Echo.Arm.fast_rank
+#print axioms Fresh.Effect.Echo.Arm.project
+#print axioms Fresh.Effect.Echo.done
+#print axioms Fresh.Effect.Echo.hit
+#print axioms Fresh.Effect.Echo.miss
+#print axioms Fresh.Effect.Echo.seq
+#print axioms Fresh.Effect.Echo.Arm.run_exact
+#print axioms Fresh.Effect.Echo.absent
+#print axioms Fresh.Effect.Echo.trim
+#print axioms Fresh.Effect.Echo.handle
+#print axioms Fresh.Effect.Cell.fits_subtract
+#print axioms Fresh.Effect.Payload.Job.listening
+#print axioms Fresh.Effect.Source.echo_found
+#print axioms Fresh.Effect.Source.echo_principal
+#print axioms Fresh.Effect.Source.echo_witness
+#print axioms Fresh.Effect.Source.echo_rejection
+#print axioms Fresh.Effect.Payload.Job.echo_safe
+#print axioms Fresh.Effect.Source.echo_instances
+#print axioms Fresh.Effect.Source.echo_safe
+#print axioms Fresh.Effect.Source.echo_result
+
+namespace Fresh.Effect.TwiceTests
+open Fresh.Interval.Named (Term)
+open Twice
+
+def k : Key := ⟨7,3⟩
+def v : Interval.Center.Declarations := fun _ => .covariant
+def loop : StateHandler :=
+  ⟨⟨⟨7,1⟩,.input .payload,.input .unit⟩,⟨⟨7,2⟩,.input .current,.input .current⟩⟩
+def cfg : Payload.Inputs :=
+  ⟨loop,fun n => if n ≥ 5 then .str else .int,0,1,[],[50]⟩
+def int : Term := .atom .int
+def str : Term := .atom .str
+def echo {Γ} (x : Source Γ .atom) : Source Γ .atom := .send ⟨7,[int],3⟩ x
+def get {Γ} : Source Γ .atom := .send ⟨7,[int],2⟩ (.lit 0)
+def put {Γ} (x : Source Γ .atom) : Source Γ .atom := .send ⟨7,[int],1⟩ x
+
+#guard Interval.RankTwo.generic v Arm.twice.record
+#guard Interval.RankTwo.generic v (Arm.iterate 0).record
+#guard !Interval.RankTwo.generic v (Arm.constant .int).record
+#guard !Interval.RankTwo.generic v Arm.escape.record
+
+def step {Γ} (i : Nat) : Source Γ EndoShape :=
+  .fn .omitted (.branch (· == i) (.var .here) (.lit (i+1)) (.lit (i+2)))
+
+def pair : Batch [] (.pair .atom .atom) :=
+  .invoke (step 1) (.invoke (step 5) (.done
+    (.pair (.app (.var (.next .here)) (.lit 1)) (.app (.var .here) (.lit 5)))))
+
+def pairTypes : Option (List Term × List Term) :=
+  (pair.infer cfg .twice .state v).map (·.result)
+
+def narrow (x y : Term) : Bool :=
+  (pair.infer cfg .twice .state v).any fun ans =>
+    (Interval.Center.extend v ans.table [.le (.var 51) x,.le (.var 52) y]).isSome
+
+#guard pair.locals cfg == [51,52]
+#guard pairTypes == some ([.var 51],[.var 52])
+#guard (pair.infer cfg .twice .state v).any (fun ans => ans.center > 52)
+#guard narrow int str
+#guard !narrow str int
+#guard !narrow int int
+#guard !narrow str str
+#guard (pair.infer cfg .escape .state v).isNone
+#guard (pair.infer cfg (.constant .int) .state v).isNone
+
+def observed (m : Nat) : Option (Nat × Nat) := do
+  let _ ← pair.infer cfg (.iterate m) .state v
+  let s ← pair.resolve
+  let target := raw (n := (s.lower m).sites) ⟨7,4⟩
+  match Events.loop target m (s.emit m target id root Env.empty) with
+  | .ret p => some p
+  | _ => none
+
+#guard observed 0 == some (1,5)
+#guard observed 1 == some (2,6)
+#guard observed 2 == some (3,7)
+
+-- A previous response may become the next request's callback.
+def again : Batch [] .atom :=
+  .invoke (.fn .omitted (.branch (· == 1) (.var .here) (.lit 2)
+    (.branch (· == 2) (.var .here) (.lit 3)
+      (.branch (· == 3) (.var .here) (.lit 4) (.lit 1)))))
+    (.invoke (.var .here) (.done (.app (.var .here) (.lit 1))))
+
+def outer : Outer := .echo k (.resume .payload)
+def observe (b : Batch [] .atom) (o : Outer) (i : Payload.Inputs := cfg) : Option (Nat × Nat) := do
+  let _ ← b.infer i .twice o v
+  let s ← b.resolve
+  let t := o.relay (fun _ => 99) (s.lower 2).execute
+  match i.loop.run (home _) i.unit t i.initial with
+  | .ret p => some p
+  | .ask .. => none
+
+#guard observe again .state == some (1,1)
+#guard (again.infer cfg (.constant .int) .state v).isNone
+#guard ((again.infer cfg .twice .state v).any fun ans =>
+  (Interval.Center.extend v ans.table [.le (.var 52) str]).isNone)
+
+-- Construct once, updating the state to 1. Each invocation updates
+-- it again and returns the text via the polymorphic echo.
+def make : Source [] EndoShape :=
+  .bind (put (.lit 1)) (.fn .omitted
+    (.bind (put (.branch (· == 1) get (.lit 2) (.lit 3))) (echo (.var (.next .here)))))
+def run : Batch [] .atom := .invoke make (.done (.app (.var .here) (.lit 5)))
+def unused : Batch [] .atom := .invoke make (.done get)
+
+#guard observe unused outer {cfg with initial := 4} == some (1,1)
+#guard observe run outer == some (5,3)
+#guard (observe run .state).isNone
+#guard (run.infer cfg .twice outer v).any (fun ans =>
+  (Interval.Center.extend v ans.table [.le (.var 51) str,.le (.var ans.center) int]).isSome)
+#guard (run.infer cfg .twice (.echo k (.exit .payload)) v).isNone
+
+-- Validate f at its entire declared domain, including unused results.
+def wrong : Source [] EndoShape := .endo int (.fn .omitted (.lit 5))
+#guard ((Batch.invoke wrong (.done (.lit 1))).infer cfg .twice .state v).isNone
+def badWrite : Batch [] .atom :=
+  .invoke (.fn .omitted (.lit 5)) (.done (put (.app (.var .here) (.lit 1))))
+#guard (badWrite.infer cfg .twice .state v).isNone
+
+def reserved : Batch [] .atom :=
+  .invoke (.endo (.var 70) (step 1)) (.done (.send ⟨7,[.var 90],2⟩ (.lit 0)))
+#guard reserved.locals cfg == [91]
+#guard reserved.locals {cfg with base := [.le (.var 100) int]} == [101]
+
+-- Moving a protected echo through both applications keeps its origin.
+def wrapped (ann : Input) : Batch [] .atom :=
+  .invoke (.fn .omitted (.app (Source.consumer (a := .atom) ann
+    (echo (.var (.next .here)))) (.lit 0))) (.done (.app (.var .here) (.lit 5)))
+#guard ((wrapped .omitted).infer cfg .twice outer v).isSome
+#guard (observe (wrapped .omitted) outer).isNone
+#guard observe (wrapped (.listed [7])) outer == some (5,1)
+#guard observe (wrapped .wildcard) outer == some (5,1)
+
+end Fresh.Effect.TwiceTests
+
+#print axioms Fresh.Effect.Payload.restrict_exact
+#print axioms Fresh.Effect.Payload.restrict_ground
+#print axioms Fresh.Effect.Payload.restrict_sound
+#print axioms Fresh.Effect.Twice.Arm.generic_exact
+#print axioms Fresh.Effect.Twice.Arm.calls_typed
+#print axioms Fresh.Effect.Twice.Arm.iterate_valid
+#print axioms Fresh.Effect.Twice.Arm.no_constant
+#print axioms Fresh.Effect.Twice.Arm.no_escape
+#print axioms Fresh.Effect.Twice.Arm.count_exact
+#print axioms Fresh.Effect.Twice.Arm.project
+#print axioms Fresh.Effect.Twice.two
+#print axioms Fresh.Effect.Twice.power_safe
+#print axioms Fresh.Effect.Twice.power_carry
+#print axioms Fresh.Effect.Twice.Events.miss
+#print axioms Fresh.Effect.Twice.Events.protected_call
+#print axioms Fresh.Effect.Twice.Events.handled
+#print axioms Fresh.Effect.Twice.Events.twice
+#print axioms Fresh.Effect.Twice.lower_chain
+#print axioms Fresh.Effect.Twice.lower
+#print axioms Fresh.Effect.Twice.sites
+#print axioms Fresh.Effect.Twice.chain_run
+#print axioms Fresh.Effect.Twice.compose_run
+#print axioms Fresh.Effect.Twice.plan_run
+#print axioms Fresh.Effect.Twice.eliminate
+#print axioms Fresh.Effect.Twice.twice_run
+#print axioms Fresh.Effect.Twice.analyze_chain
+#print axioms Fresh.Effect.Twice.analyze_response
+#print axioms Fresh.Effect.Twice.response_exact
+#print axioms Fresh.Effect.Twice.Events.twice_exact
+#print axioms Fresh.Effect.Twice.Events.loop_lift
+#print axioms Fresh.Effect.Twice.Events.loop_issue
+#print axioms Fresh.Effect.Twice.Events.loop_miss
+#print axioms Fresh.Effect.Twice.Steps.sites_eq
+#print axioms Fresh.Effect.Twice.Steps.correct
+#print axioms Fresh.Effect.Twice.Steps.unchanged
+#print axioms Fresh.Effect.Twice.Steps.closed
+#print axioms Fresh.Effect.Twice.Batch.erase
+#print axioms Fresh.Effect.Twice.Batch.slots_ge
+#print axioms Fresh.Effect.Twice.Batch.distinct
+#print axioms Fresh.Effect.Twice.Batch.fresh
+#print axioms Fresh.Effect.Twice.Batch.two_slots
+#print axioms Fresh.Effect.Twice.Outer.principal
+#print axioms Fresh.Effect.Twice.Outer.job
+#print axioms Fresh.Effect.Twice.Batch.found
+#print axioms Fresh.Effect.Twice.Batch.principal
+#print axioms Fresh.Effect.Twice.Batch.witness
+#print axioms Fresh.Effect.Twice.Batch.center_fresh
+#print axioms Fresh.Effect.Twice.Batch.hide
+#print axioms Fresh.Effect.Twice.Batch.rejection
+#print axioms Fresh.Effect.Twice.Outer.safe
+#print axioms Fresh.Effect.Twice.Outer.result
+#print axioms Fresh.Effect.Twice.Batch.instances
+#print axioms Fresh.Effect.Twice.Batch.safe
+#print axioms Fresh.Effect.Twice.Batch.result
+
+namespace Fresh.Effect.RouteTests
+open ArmScope Route
+open Fresh.Interval.Named (Term)
+
+def v : Interval.Center.Declarations := fun _ => .covariant
+def int : Term := .atom .int
+def str : Term := .atom .str
+
+-- Free names 0 and 1 are local and outer, respectively.
+def fn : Term := .arr (.var 0) (.var 0)
+def good : Interval.LetPoly.Expr :=
+  .bind (.var 1) (.bind (.lam (.app (.var 1) (.var 0))) (.app (.var 2) (.var 0)))
+def multi : Interval.LetPoly.Expr :=
+  .bind (.app (.var 0) (.var 1)) (.app (.var 1) (.var 2))
+def leak : Interval.LetPoly.Expr := .bind (.var 1) (.bind (.var 0) (.var 0))
+
+#guard (Arm.twice good).check v
+#guard (Arm.twice multi).check v
+#guard !(Arm.twice leak).check v
+#guard !(Arm.twice (.app (.var 0) (.lam (.lit .int)))).check v
+#guard !(Arm.twice (.var 9)).check v
+#guard !(Arm.twice (.lit .int)).check v
+#guard (Arm.twice (.lit .int)).checkAt v (fun _ => .atom .int)
+#guard !(Arm.twice (.lit .int)).checkAt v (fun _ => .atom .str)
+
+-- Each bad interface admits a body if we only checked it locally.
+def hidden : Term := .app "Box" (.arr fn .any)
+def alias (i : Nat) : Term := if i = 3 then fn else .var i
+#guard !closed [1] (Interval.Universal.subst alias (.app "Box" (.arr (.var 3) .any)))
+#guard !closed [1] hidden
+#guard closed [1] (.arr (.var 1) (.app "Box" (.var 1)))
+
+def badResult : Arm := ⟨[1],fn,fn,⟨fn,[],.var 1,[]⟩,leak⟩
+def badEnv : Arm := ⟨[1],fn,fn,⟨.var 1,[hidden],.var 1,[]⟩,good⟩
+def badK : Arm := ⟨[1],fn,fn,⟨int,[],fn,[]⟩,.lit .int⟩
+#guard Interval.Universal.verifies v badResult.context leak fn
+#guard !badResult.check v
+#guard !badEnv.check v
+#guard !badK.check v
+#guard !badEnv.checkAt v (fun _ => .any)
+
+def world (n) : Payload.World n :=
+  ⟨⟨7,1,2,by decide,0⟩,rfl,home _,fun x => if x = 5 then .str else .int,0,none⟩
+def opType : Port EndoShape := .plain (.atom (.var 0)) (.atom (.var 0))
+def sig : ArmScope.Signature [] .atom :=
+  ⟨[1],EndoShape,EndoShape,.atom,opType,opType,.atom int,.nil,.atom int⟩
+def env : sig.Setting := { world }
+def resume : Source sig.bindings .atom := .app (.var .here) (.var (.next .here))
+def outgoing {Γ} (t : Term) : Source Γ .atom := .send ⟨9,[t],1⟩ (.lit 1)
+def effect (t : Term) : Source sig.bindings .atom := .bind (outgoing t) (.lit 1)
+
+#guard sig.inspect env resume v
+#guard sig.inspect env (.branch (· == 0) (.lit 1) resume (effect (.var 1))) v
+#guard sig.inspect env (.bind resume (.app (.var (.next .here)) (.var (.next (.next .here))))) v
+#guard !sig.inspect env (.app (.var .here) (.fn (a := .atom) .omitted (.lit 1) : Source _ EndoShape)) v
+#guard !sig.inspect env (.lit 5) v
+#guard !sig.inspect env (effect hidden) v
+#guard !sig.inspect env (.branch (· == 0) (.lit 1) resume (effect fn)) v
+#guard sig.inspect env (.handle ⟨9,1⟩ .total (effect fn) (.lit 1)) v
+#guard !sig.inspect env (.handle ⟨9,1⟩ (.partialArm (fun _ => true)) (effect fn) (.lit 1)) v
+
+-- A returned function can make a local name visible only later.
+def returns : ArmScope.Signature [] EndoShape :=
+  ⟨[1],EndoShape,EndoShape,.atom,opType,opType,.atom int,.nil,.plain (.atom int) (.atom int)⟩
+def delayed (t : Term) : Source returns.bindings EndoShape :=
+  .fn .omitted (.bind (outgoing t) (.var (.next .here)))
+#guard returns.inspect {world} (delayed int) v
+#guard !returns.inspect {world} (delayed fn) v
+#guard !returns.inspect {world} (.var (.next .here)) v
+
+def key : Key := ⟨7,4⟩
+def mark : Mark 1 := raw key
+def sibling : Mark 1 := raw ⟨7,5⟩
+def under (ann : Input) : Mark 1 := origin (enter root 0 ann.permission) key
+def outer : Frame 1 Nat := ⟨mark,.reinstall,2⟩
+def once : Frame 1 Nat := ⟨mark,.shallow,1⟩
+def inner (ann : Input) : Frame 1 Nat := ⟨under ann,.reinstall,0⟩
+def loop : StateHandler :=
+  ⟨⟨⟨7,1⟩,.input .payload,.input .unit⟩,⟨⟨7,2⟩,.input .current,.input .current⟩⟩
+def cfg : Payload.Inputs := ⟨loop,fun n => if n ≥ 5 then .str else .int,0,1,[],[20]⟩
+
+def step {Γ} (i : Nat) : Source Γ EndoShape :=
+  .fn .omitted (.branch (· == i) (.var .here) (.lit (i+1)) (.lit (i+2)))
+abbrev Pair := Shape.pair .atom .atom
+def two (x y : Mark 1) : Flow.Script 1 [] Pair :=
+  .invoke x (step 1) (.invoke y (step 5) (.done
+    (.pair (.app (.var (.next .here)) (.lit 1)) (.app (.var .here) (.lit 5)))))
+def short := Flow.install once (two mark mark)
+def targets {a} (d : Flow.Script 1 [] a) (s : Stack 1 Nat) :=
+  (d.route s).assigned.map (fun p => p.2.arm)
+def values (d : Flow.Script 1 [] Pair) (s : Stack 1 Nat) : Option (Nat × Nat) := do
+  let raw ← d.build
+  match execute s (raw.emit id root Env.empty) with
+  | .ret p => some p
+  | _ => none
+
+#guard targets short [] == [1]
+#guard (match short.infer [] cfg .state v with
+  | .pending d => decide (d.residual = [mark])
+  | _ => false)
+#guard ((short.route []).fill [outer]).residual.isEmpty
+#guard targets short [outer] == [1,2]
+#guard values short [outer] == some (2,7)
+#guard values (two mark mark) [outer,once] == some (3,7)
+#guard values (two mark mark) [inner .omitted,outer] == some (3,7)
+#guard values (two mark mark) [inner (.listed [8]),outer] == some (3,7)
+#guard values (two mark mark) [inner (.listed [7]),outer] == some (1,5)
+#guard values (two mark mark) [inner .wildcard,outer] == some (1,5)
+#guard values (two mark (under .omitted)) [inner .omitted,once] == some (2,5)
+#guard values (two mark sibling) [⟨sibling,.reinstall,0⟩,once] == some (2,5)
+#guard decide (((two mark sibling).route [outer]).residual = [sibling])
+#guard (match short.infer [outer] cfg .state v with
+  | .solved ans =>
+    let result : List Term × List Term := ans.result
+    result == ([.var 21],[.var 22]) && ans.center > 22 &&
+      (Interval.Center.extend v ans.table [.le (.var 21) int,.le (.var 22) str]).isSome &&
+      (Interval.Center.extend v ans.table [.le (.var 21) str]).isNone
+  | _ => false)
+
+-- A shallow hit in the left branch cannot consume the right's arm.
+def branch (x : Nat) : Flow.Script 1 [] Pair :=
+  .install once (.branch (· == 1) (.lit x) (two mark mark)
+    (.install (inner .wildcard) (two mark mark)))
+#guard targets (branch 1) [outer] == [1,2,0,0]
+#guard values (branch 1) [outer] == some (2,7)
+#guard values (branch 0) [outer] == some (1,5)
+#guard (branch 1).locals cfg == [21,22,23,24]
+#guard (match (branch 1).infer [outer] cfg .state v with
+  | .solved ans =>
+    let result : List Term × List Term := ans.result
+    result == ([.var 21,.var 23],[.var 22,.var 24])
+  | _ => false)
+def bad : Flow.Script 1 [] .atom :=
+  .invoke mark (.fn .omitted (.lit 5))
+    (.done (.send ⟨7,[int],1⟩ (.app (.var .here) (.lit 1))))
+#guard (match bad.infer [] cfg .state v with | .pending _ => true | _ => false)
+#guard (match bad.infer [outer] cfg .state v with | .rejected => true | _ => false)
+
+-- Effectful callback. The condition comes from state, and the
+-- higher-order operation does not swallow the first-order echo.
+def mix : Flow.Script 1 [] .atom :=
+  .branch (· == 1) (.send ⟨7,[int],2⟩ (.lit 0))
+    (.install outer (.invoke mark
+      (.fn .omitted (.bind (.send ⟨7,[int],1⟩ (.lit 3))
+        (.send ⟨7,[int],3⟩ (.var (.next .here))))) (.done (.app (.var .here) (.lit 5)))))
+    (.done (.lit 5))
+def observed : Option (Nat × Nat) := do
+  let o := Twice.Outer.echo ⟨7,3⟩ (.resume .payload)
+  let .solved _ := mix.infer [] cfg o v | none
+  let e ← mix.link [] (mix.start cfg)
+  let p ← e.lower
+  let action := o.relay (fun _ => 0) p.execute
+  match loop.run (home _) 0 action 1 with
+  | .ret x => some x
+  | _ => none
+#guard observed == some (5,3)
+
+def generic : Flow 1 Arm Source [] .atom :=
+  .invoke mark (step 1) (.done (.app (.var .here) (.lit 1)))
+#guard (generic.inspect [⟨mark,.shallow,Arm.twice good⟩] v).isSome
+#guard (generic.inspect [⟨mark,.shallow,Arm.twice good⟩,⟨mark,.shallow,badEnv⟩] v).isNone
+
+def request : Flow 1 Handler Source [] .atom :=
+  .invoke mark (step 1) (.done (.app (.var .here) (.lit 1)))
+def frame (body : Source sig.bindings .atom) : Frame 1 Handler :=
+  ⟨mark,.shallow,⟨[],.atom,sig,env,body⟩⟩
+#guard (request.checkBodies [] v).any (fun d => decide (d.residual = [mark]))
+#guard (request.checkBodies [frame resume] v).any (fun d => d.residual.isEmpty)
+#guard (request.checkBodies [frame (effect hidden)] v).isNone
+#guard ((Flow.install (frame resume) request).checkBodies [frame (effect hidden)] v).isNone
+
+-- The second call is still open. Its continuation accepts different
+-- external replies without changing the first response.
+def supply (g : Twice.Fn 0) : Option (Nat × Nat) :=
+  match execute [once] (Twice.Events.invoke mark (fun x => .ret (x+1)) fun f =>
+      .invoke mark (fun y => .ret (y+2)) fun h =>
+        Twice.Events.lift ((f 1).bind fun x => (h 5).bind fun y => .ret (x,y))) with
+  | .invoke o _ k =>
+    if o = mark then
+      match k g with
+      | .ret p => some p
+      | _ => none
+    else none
+  | _ => none
+#guard supply (fun _ => .ret 8) == some (2,8)
+#guard supply (fun y => .ret y) == some (2,5)
+
+def nested : Path 1 := [(0,.hidden),(0,.glob)]
+#guard (pick mark [⟨origin (descend root nested) key,.shallow,1⟩]).isNone
+#guard (pick mark [⟨origin (descend root [(0,.only [7]),(0,.glob)]) key,.shallow,1⟩]).isSome
+
+end Fresh.Effect.RouteTests
+
+#print axioms Fresh.Effect.ArmScope.depends_on
+#print axioms Fresh.Effect.ArmScope.closed_exact
+#print axioms Fresh.Effect.ArmScope.after_subst
+#print axioms Fresh.Effect.ArmScope.Interface.check_exact
+#print axioms Fresh.Effect.ArmScope.Interface.reject
+#print axioms Fresh.Effect.ArmScope.Arm.check_exact
+#print axioms Fresh.Effect.ArmScope.Arm.checkAt_exact
+#print axioms Fresh.Effect.ArmScope.Arm.specialize
+#print axioms Fresh.Effect.ArmScope.Arm.reject_leak
+#print axioms Fresh.Effect.ArmScope.Arm.twice_exact
+#print axioms Fresh.Effect.ArmScope.Arm.compatible
+#print axioms Fresh.Effect.ArmScope.Port.exact
+#print axioms Fresh.Effect.ArmScope.Ports.exact
+#print axioms Fresh.Effect.ArmScope.arguments_exact
+#print axioms Fresh.Effect.ArmScope.Signature.contained_exact
+#print axioms Fresh.Effect.ArmScope.Signature.row_stable
+#print axioms Fresh.Effect.ArmScope.universal_exact
+#print axioms Fresh.Effect.ArmScope.Signature.check_exact
+#print axioms Fresh.Effect.ArmScope.Signature.inspect_exact
+#print axioms Fresh.Effect.ArmScope.Signature.client
+#print axioms Fresh.Effect.Route.pick_exact
+#print axioms Fresh.Effect.Route.unique
+#print axioms Fresh.Effect.Route.pending
+#print axioms Fresh.Effect.Route.before
+#print axioms Fresh.Effect.Route.later
+#print axioms Fresh.Effect.Route.visible_iff
+#print axioms Fresh.Effect.Route.exposed_hit
+#print axioms Fresh.Effect.Route.protected_skip
+#print axioms Fresh.Effect.Route.First.member
+#print axioms Fresh.Effect.Route.check_exact
+#print axioms Fresh.Effect.Route.selected
+#print axioms Fresh.Effect.Route.map_pick
+#print axioms Fresh.Effect.Route.iteration_checked
+#print axioms Fresh.Effect.Route.append
+#print axioms Fresh.Effect.Route.ret
+#print axioms Fresh.Effect.Route.ask
+#print axioms Fresh.Effect.Route.forward
+#print axioms Fresh.Effect.Route.split
+#print axioms Fresh.Effect.Route.capture
+#print axioms Fresh.Effect.Route.caught
+#print axioms Fresh.Effect.Route.shallow
+#print axioms Fresh.Effect.Route.reinstall
+#print axioms Fresh.Effect.Route.pure
+#print axioms Fresh.Effect.Route.Diagram.stable
+#print axioms Fresh.Effect.Route.Diagram.retained
+#print axioms Fresh.Effect.Route.Flow.incremental
+#print axioms Fresh.Effect.Route.Flow.origin_of
+#print axioms Fresh.Effect.Route.Flow.inspect_exact
+#print axioms Fresh.Effect.Route.Flow.safe_arms
+#print axioms Fresh.Effect.Route.Flow.distinct
+#print axioms Fresh.Effect.Route.Flow.fresh
+#print axioms Fresh.Effect.Route.Flow.split_names
+#print axioms Fresh.Effect.Route.Flow.link_exact
+#print axioms Fresh.Effect.Route.Flow.ready
+#print axioms Fresh.Effect.Route.Flow.Compiles.size
+#print axioms Fresh.Effect.Route.Flow.Expands.compile
+#print axioms Fresh.Effect.Route.choose_run
+#print axioms Fresh.Effect.Route.issue_run
+#print axioms Fresh.Effect.Route.Flow.Compiles.correct
+#print axioms Fresh.Effect.Route.Flow.pending_exact
+#print axioms Fresh.Effect.Route.Flow.solved
+#print axioms Fresh.Effect.Route.Flow.principal
+#print axioms Fresh.Effect.Route.Flow.witness
+#print axioms Fresh.Effect.Route.Flow.rejection
+#print axioms Fresh.Effect.Route.Flow.Compiles.runs
+#print axioms Fresh.Effect.Route.Flow.safe
+#print axioms Fresh.Effect.Route.Flow.result
+#print axioms Fresh.Effect.Route.Flow.center_fresh
+#print axioms Fresh.Effect.Route.Flow.hide
+#print axioms Fresh.Effect.Route.Handler.check_exact
+#print axioms Fresh.Effect.Route.Flow.bodies_exact
+#print axioms Fresh.Effect.Route.Flow.captured_body
+#print axioms Fresh.Effect.Route.Flow.extend_bodies
+#print axioms Fresh.Effect.Route.Covered.mono
+#print axioms Fresh.Effect.Route.open_issue
+#print axioms Fresh.Effect.Route.open_choice
+#print axioms Fresh.Effect.Route.Flow.residual_bound
+#print axioms Fresh.Effect.Route.Flow.build_route
+#print axioms Fresh.Effect.Route.Flow.pending_safe
+
+namespace Fresh.Effect.ShallowTests
+open Shallow
+open Fresh.Interval.Named (Term)
+
+def v : Interval.Center.Declarations := fun _ => .covariant
+def int : Term := .atom .int
+def str : Term := .atom .str
+def loop : StateHandler :=
+  ⟨⟨⟨7,1⟩,.input .payload,.input .unit⟩,⟨⟨7,2⟩,.input .current,.input .current⟩⟩
+def cfg : Payload.Inputs := ⟨loop,fun n => if n ≥ 5 then .str else .int,0,1,[],[20]⟩
+def put {Γ} (x : Source Γ .atom) : Source Γ .atom := .send ⟨7,[int],1⟩ x
+def get {Γ} : Source Γ .atom := .send ⟨7,[int],2⟩ (.lit 0)
+def step {Γ} : Source Γ EndoShape :=
+  .fn .omitted (.branch (· == 1) (.var .here) (.lit 2) (.lit 3))
+def rest : Source [EndoShape] .atom :=
+  .bind (put (.branch (· == 1) get (.lit 2) (.lit 3))) (.app (.var (.next .here)) (.lit 1))
+abbrev Body := RequestBody [] .atom .atom
+def single : Body := .app (.var .here) (.var (.next .here))
+def twice : Body := .bind single (.app (.var (.next .here)) (.var (.next (.next .here))))
+def helper : Body :=
+  .app (.fn .wildcard (.app (.var .here) (.var (.next (.next .here))) : Source _ .atom) :
+    Source _ (.plain (K .atom) .atom)) (.var .here)
+def composed : Body :=
+  .app (.var .here) (.fn .wildcard (.app (.var (.next (.next .here)))
+    (.app (.var (.next (.next .here))) (.var .here) : Source _ .atom)) : Source _ EndoShape)
+def wrong : Body := .app (.var .here) (.fn .omitted (.lit 1) : Source _ EndoShape)
+def call (b : Body) (result := int) : Invocation := ⟨⟨step,rest,b⟩,int,result,[]⟩
+def echo := Twice.Outer.echo ⟨7,3⟩ (.resume .payload)
+def observe (x : Invocation) (o := Twice.Outer.state) : Option (Nat × Nat) := do
+  let _ ← x.infer cfg o v
+  let p ← build x.call
+  let t := o.relay (fun _ => 0) (run p id root Env.empty)
+  match loop.run (home _) 0 t 1 with
+  | .ret z => some z
+  | _ => none
+
+#guard (call twice).localId cfg == 21
+#guard observe (call (.lit 5) str) == some (5,1)
+#guard observe (call single) == some (2,2)
+#guard observe (call helper) == some (2,2)
+#guard observe (call composed) == some (3,2)
+#guard observe (call twice) == some (2,3)
+#guard observe (call (.bind single (put (.lit 4))) (.app "()" .any)) == some (0,4)
+#guard observe (call (.bind single (.send ⟨7,[int],3⟩ (.lit 4)))) echo == some (4,2)
+#guard !(call wrong).check cfg .state v
+#guard (call wrong).infer cfg .state v |>.isNone
+#guard (call single str).infer cfg .state v |>.isNone
+
+-- Specializing the client alone admits the constant. The arm must
+-- also work uniformly at every operation-local type.
+#guard Twice.Outer.state.infer ((call wrong).term cfg) ((call wrong).config cfg) v |>.isSome
+def badTail : Invocation := ⟨⟨step,.lit 5,single⟩,int,int,[]⟩
+#guard badTail.check cfg .state v
+#guard badTail.infer cfg .state v |>.isNone
+def delayed : Invocation :=
+  ⟨⟨.fn .omitted (.bind (put (.lit 4)) (.var (.next .here))),rest,single⟩,int,int,[]⟩
+#guard observe delayed == some (1,4)
+#guard observe {delayed with call.body := .lit 3} == some (3,1)
+def resend : Body :=
+  .handle ⟨7,3⟩ .total (.send ⟨7,[int],3⟩ (.lit 1)) (.send ⟨7,[int],3⟩ (.lit 4))
+def residual (b : Body) : Option Nat := do
+  let x := call b .any
+  let _ ← x.infer cfg .state v
+  let p ← build x.call
+  match loop.run (home _) 0 (run p id root Env.empty) 1 with
+  | .ask o x _ => if o = raw ⟨7,3⟩ then some x else none
+  | _ => none
+#guard residual resend == some 4
+#guard (call resend .any).infer cfg echo v |>.isNone
+
+def target : Mark 1 := raw ⟨7,4⟩
+def sibling : Mark 1 := raw ⟨7,5⟩
+def hidden : Mark 1 := origin (enter root 0 .hidden) ⟨7,4⟩
+def inc : Twice.Fn 0 := fun x => .ret (x+1)
+def request : Route.Event 0 1 Nat := .invoke target inc fun g => .invoke target g fun _ => .ret 6
+def frame (arm : Handler 0 1 Nat) : Layer 0 1 Nat := ⟨target,.shallow,arm⟩
+def seen (frames : List (Layer 0 1 Nat)) : Option Nat :=
+  match Route.run applyArm frames request with
+  | .invoke o f _ => if o = target then
+      match f 0 with | .ret x => some x | _ => none
+    else none
+  | _ => none
+#guard seen [frame (many [1] 3),frame (once 1)] == some 3
+#guard (match Route.run applyArm [frame (many [1] 3),⟨target,.reinstall,once 1⟩] request with
+  | .ret x => x == 6 | _ => false)
+#guard seen [frame (once 2)] == some 2
+#guard seen [frame (redirect target),frame (once 2)] == some 2
+#guard seen [⟨hidden,.shallow,abort 5⟩] == some 1
+#guard (match Route.run applyArm [frame (redirect sibling)] request with
+  | .invoke o _ _ => decide (o = sibling) | _ => false)
+#guard (match Route.run applyArm [frame (abort 5)] request with
+  | .ret x => x == 5 | _ => false)
+#guard (match Route.run applyArm [frame (notify (raw ⟨7,3⟩) 4 (abort 5))] request with
+  | .ask _ 4 k => match k 0 with | .ret x => x == 5 | _ => false
+  | _ => false)
+
+-- This extra clause is unreachable for a lifted tail. Changing
+-- it must not affect a matched Source call.
+def event (x : Invocation) (fallback : Nat) : Option (Nat × Nat) := do
+  let _ ← x.infer cfg .state v
+  let p ← build x.call
+  let escape : Escape (plan p).sites 1 Nat := fun _ _ _ => .ret fallback
+  let stack : List (Layer (plan p).sites 1 Nat) := [⟨target,.shallow,embed escape (Binary.arm p id)⟩,⟨target,.shallow,abort 8⟩]
+  let out := Route.run applyArm stack (Binary.emit p id target)
+  match loop.run (home _) 0 (Shallow.project escape out) 1 with
+  | .ret z => some z
+  | _ => none
+#guard event (call twice) 7 == some (2,3)
+#guard event (call twice) 9 == some (2,3)
+#guard event (call helper) 7 == some (2,2)
+#guard event (call (.lit 5) str) 7 == some (5,1)
+
+end Fresh.Effect.ShallowTests
+
+#print axioms Fresh.Effect.Shallow.lower_app
+#print axioms Fresh.Effect.Shallow.lower_wrap
+#print axioms Fresh.Effect.Shallow.erase
+#print axioms Fresh.Effect.Shallow.no_shift
+#print axioms Fresh.Effect.Shallow.wrap_run
+#print axioms Fresh.Effect.Shallow.correct
+#print axioms Fresh.Effect.Shallow.machine
+#print axioms Fresh.Effect.Shallow.closed
+#print axioms Fresh.Effect.Shallow.lower_gate
+#print axioms Fresh.Effect.Shallow.erased
+#print axioms Fresh.Effect.Shallow.gate_run
+#print axioms Fresh.Effect.Shallow.plan_run
+#print axioms Fresh.Effect.Shallow.execute
+#print axioms Fresh.Effect.Shallow.require_lower
+#print axioms Fresh.Effect.Shallow.identity_run
+#print axioms Fresh.Effect.Shallow.build_constrain
+#print axioms Fresh.Effect.Shallow.unchanged
+#print axioms Fresh.Effect.Shallow.erased_result
+#print axioms Fresh.Effect.Shallow.actual
+#print axioms Fresh.Effect.Shallow.Invocation.fresh
+#print axioms Fresh.Effect.Shallow.Invocation.private_id
+#print axioms Fresh.Effect.Shallow.Invocation.check_exact
+#print axioms Fresh.Effect.Shallow.Invocation.found
+#print axioms Fresh.Effect.Shallow.Invocation.principal
+#print axioms Fresh.Effect.Shallow.Invocation.witness
+#print axioms Fresh.Effect.Shallow.Invocation.rejected
+#print axioms Fresh.Effect.Shallow.analyze_app
+#print axioms Fresh.Effect.Shallow.Invocation.program
+#print axioms Fresh.Effect.Shallow.Invocation.answer_type
+#print axioms Fresh.Effect.Shallow.Invocation.center_fresh
+#print axioms Fresh.Effect.Shallow.Invocation.result
+#print axioms Fresh.Effect.Shallow.project_lift
+#print axioms Fresh.Effect.Shallow.match_issue
+#print axioms Fresh.Effect.Shallow.Binary.caught
+#print axioms Fresh.Effect.Shallow.seq_lift
+#print axioms Fresh.Effect.Shallow.Fits.seq
+#print axioms Fresh.Effect.Shallow.fits_lift
+#print axioms Fresh.Effect.Shallow.Fits.closed
+#print axioms Fresh.Effect.Shallow.Checked.safe
+#print axioms Fresh.Effect.Shallow.Checks.safe
+#print axioms Fresh.Effect.Shallow.abort_checked
+#print axioms Fresh.Effect.Shallow.many_ok
+#print axioms Fresh.Effect.Shallow.many_checked
+#print axioms Fresh.Effect.Shallow.many_reinstall
+#print axioms Fresh.Effect.Shallow.once_original
+#print axioms Fresh.Effect.Shallow.redirect_checked
+#print axioms Fresh.Effect.Shallow.all_handled
+#print axioms Fresh.Effect.Shallow.rethrow
+#print axioms Fresh.Effect.Shallow.notify_ok
+#print axioms Fresh.Effect.Shallow.second_escapes
+#print axioms Fresh.Effect.Shallow.compile_call
+#print axioms Fresh.Effect.Shallow.run_lift
+#print axioms Fresh.Effect.Shallow.Invocation.hide
+#print axioms Fresh.Effect.Shallow.Invocation.safe
+
+namespace Fresh.Effect.SynthesisTests
+open Shallow ShallowTests
+open Fresh.Interval.Named (Term)
+
+def query (b : Body) : Shallow.Query := ⟨⟨step,rest,b⟩,[]⟩
+def accepts (q : Shallow.Query) (r a : Term) : Bool :=
+  (q.infer cfg .state v).any fun out =>
+    (Interval.Center.extend v out.solution.table
+      [.within (q.resumed cfg) [r] [r],.within (q.answer cfg) [a] [a]]).isSome
+
+#guard (query single).locals cfg == [21,22,23]
+#guard (query single).continuation cfg == .arr (.arr (.var 23) (.var 23)) (.var 21)
+#guard accepts (query single) int int
+#guard accepts (query twice) int int
+#guard accepts (query composed) int int
+#guard accepts (query helper) int int
+#guard !accepts (query single) str .any
+#guard !accepts (query single) int str
+#guard !accepts (query single) .any int
+#guard accepts (query single) .any .any
+#guard accepts (query (.lit 5)) int str
+#guard accepts (query (.lit 5)) str str
+#guard !accepts (query (.lit 5)) int int
+#guard ((query wrong).infer cfg .state v).isNone
+#guard accepts ⟨badTail.call,[]⟩ str str
+#guard !accepts ⟨badTail.call,[]⟩ int int
+
+def sendResult : Body := put single
+#guard accepts (query sendResult) int (.app "()" .any)
+#guard !accepts (query sendResult) .any (.app "()" .any)
+#guard !accepts (query sendResult) int str
+
+def traceKey : Key := ⟨9,4⟩
+def traceTail : Source [EndoShape] .atom :=
+  .bind (.send ⟨9,[int],4⟩ (.lit 1)) restValue
+where
+  restValue : Source [.atom,EndoShape] .atom := .app (.var (.next .here)) (.lit 1)
+
+def pending (b : Body) : Shallow.Query := ⟨⟨step,traceTail,b⟩,[]⟩
+def hits (q : Shallow.Query) (key : Key) (o := Twice.Outer.state) : Option Nat :=
+  (q.infer cfg o v).map fun out => ((out.remaining o).capture (home _) key).instances.length
+
+#guard hits (pending (.lit 2)) traceKey == some 0
+#guard hits (pending single) traceKey == some 1
+#guard hits (pending helper) traceKey == some 1
+#guard hits (pending twice) traceKey == some 2
+#guard hits (pending (.handle traceKey .total single (.lit 2))) traceKey == some 0
+#guard hits (pending (.handle traceKey (.partialArm (fun _ => true)) single (.lit 2))) traceKey == some 1
+#guard hits (query resend) ⟨7,3⟩ == some 1
+#guard hits (query single) ⟨7,1⟩ == some 0
+#guard hits (query (.send ⟨7,[int],3⟩ (.lit 4))) ⟨7,3⟩ echo == some 0
+#guard hits (query (.send ⟨7,[int],3⟩ (.lit 4))) ⟨7,3⟩ == some 1
+
+-- The standalone arm has no particular payload or continuation.
+def alone (b : Body) (r a : Term) : Bool :=
+  let d : Draft := ⟨b,[],[]⟩
+  (d.infer cfg .state v).any fun out =>
+    (Interval.Center.extend v out.table
+      [.within (d.resumed cfg) [r] [r],.within (d.answer cfg) [a] [a]]).isSome
+
+#guard alone single int int
+#guard alone single str str
+#guard alone single int .any
+#guard !alone single int str
+#guard alone helper str str
+#guard alone (.lit 5) int str
+#guard alone (.lit 5) str str
+#guard alone sendResult int (.app "()" .any)
+#guard !alone sendResult str (.app "()" .any)
+#guard (Draft.mk wrong [] []).infer cfg .state v |>.isNone
+#guard (Draft.mk (.send ⟨9,[.var 8],4⟩ (.lit 1)) [] []).infer cfg .state v |>.isNone
+#guard (Draft.mk (.send ⟨9,[.var 8],4⟩ (.lit 1)) [8] []).infer cfg .state v |>.isSome
+
+-- A concrete latent row supplies a request even though the helper
+-- that uses k contains no send. The count records static occurrences.
+def demand (b : Body) : Option Nat :=
+  ((Draft.mk b [] []).infer cfg .state v).map fun out =>
+    let z := home out.body.sites
+    let rows := out.rows id z (fun _ => (.empty,()))
+      (fun _ => (.one z ⟨9,[int],4⟩,()))
+    (rows.capture z traceKey).instances.length
+#guard demand single == some 1
+#guard demand twice == some 2
+#guard demand helper == some 1
+#guard demand (.lit 5) == some 0
+#guard demand (.handle traceKey .total single (.lit 1)) == some 0
+#guard demand (.branch (· == 1) (.lit 1) single twice) == some 3
+
+-- The same unknown on both sides is essential. A rewrite that
+-- allocated a new result for each instantiation would accept this.
+def invariant : Interval.Center.Declarations := fun _ => .invariant
+def outerBox (x : Term) : Term := .app "Box" x
+def testSystem (cs : Interval.Center.System) :=
+  (Interval.Center.infer invariant (Parametric.eliminate 0 cs)).isSome
+#guard !testSystem [.same 0 1]
+#guard !testSystem [.le (outerBox (.var 0)) (outerBox (.var 1))]
+#guard testSystem [.le (.arr .any (.var 0)) (.arr (.var 0) .any)]
+#guard !testSystem [.le (.arr (.var 0) .any) (.arr .any (.var 0))]
+#guard !testSystem [.within 1 [.var 0] [int]]
+#guard testSystem [.within 1 [.var 0] [.any]]
+
+end Fresh.Effect.SynthesisTests
+
+#print axioms Fresh.Effect.Shallow.Invocation.outer_answer
+#print axioms Fresh.Effect.Shallow.Invocation.outer_result
+#print axioms Fresh.Effect.Parametric.constant
+#print axioms Fresh.Effect.Parametric.evaluated
+#print axioms Fresh.Effect.Parametric.compare
+#print axioms Fresh.Effect.Parametric.two
+#print axioms Fresh.Effect.Parametric.plug_eval
+#print axioms Fresh.Effect.Parametric.instance_exact
+#print axioms Fresh.Effect.Parametric.eliminate_exact
+#print axioms Fresh.Effect.Parametric.uniform
+#print axioms Fresh.Effect.Parametric.solve_exact
+#print axioms Fresh.Effect.ArmScope.Signature.conditions_exact
+#print axioms Fresh.Effect.ArmScope.Signature.generate_exact
+#print axioms Fresh.Effect.ArmScope.Signature.generated_principal
+#print axioms Fresh.Effect.ArmScope.Signature.traditional
+#print axioms Fresh.Effect.ArmScope.Signature.uniform_client
+#print axioms Fresh.Effect.Payload.Job.add_exact
+#print axioms Fresh.Effect.Twice.Outer.add_exact
+#print axioms Fresh.Effect.Shallow.Requirements.exact
+#print axioms Fresh.Effect.Shallow.Invocation.generate_exact
+#print axioms Fresh.Effect.Shallow.Invocation.solve_principal
+#print axioms Fresh.Effect.Shallow.Invocation.uniform_of_valid
+#print axioms Fresh.Effect.Shallow.Invocation.prior
+#print axioms Fresh.Effect.Shallow.Invocation.solves
+#print axioms Fresh.Effect.Shallow.Invocation.fixed
+#print axioms Fresh.Effect.Shallow.Invocation.later
+#print axioms Fresh.Effect.Shallow.Query.fresh
+#print axioms Fresh.Effect.Shallow.Query.order
+#print axioms Fresh.Effect.Shallow.Query.distinct
+#print axioms Fresh.Effect.Shallow.Query.preserves
+#print axioms Fresh.Effect.Shallow.Query.continuation_type
+#print axioms Fresh.Effect.Shallow.Query.principal
+#print axioms Fresh.Effect.Shallow.empty_merge
+#print axioms Fresh.Effect.Shallow.merge_empty
+#print axioms Fresh.Effect.Shallow.glob
+#print axioms Fresh.Effect.Shallow.infer_wrap
+#print axioms Fresh.Effect.Shallow.infer_identity
+#print axioms Fresh.Effect.Shallow.Binary.rows_eq
+#print axioms Fresh.Effect.Shallow.Report.remaining_exact
+#print axioms Fresh.Effect.Shallow.Query.found
+#print axioms Fresh.Effect.Shallow.Query.compiled
+#print axioms Fresh.Effect.Shallow.Query.infer_principal
+#print axioms Fresh.Effect.Shallow.Query.witness
+#print axioms Fresh.Effect.Shallow.Query.rejected
+#print axioms Fresh.Effect.Shallow.Query.later
+#print axioms Fresh.Effect.Shallow.Query.uniform
+#print axioms Fresh.Effect.Shallow.Query.answer_type
+#print axioms Fresh.Effect.Shallow.Query.safe
+#print axioms Fresh.Effect.Shallow.Query.extend
+#print axioms Fresh.Effect.Shallow.Draft.fresh
+#print axioms Fresh.Effect.Shallow.Draft.generate_exact
+#print axioms Fresh.Effect.Shallow.Query.resumed_eq
+#print axioms Fresh.Effect.Shallow.Query.answer_eq
+#print axioms Fresh.Effect.Shallow.Query.local_eq
+#print axioms Fresh.Effect.Shallow.Query.standalone
+#print axioms Fresh.Effect.Shallow.ArmScheme.bounds
+#print axioms Fresh.Effect.Shallow.Draft.found
+#print axioms Fresh.Effect.Shallow.Draft.principal
+#print axioms Fresh.Effect.Shallow.Draft.alternatives
+#print axioms Fresh.Effect.Shallow.Draft.rejected
+#print axioms Fresh.Effect.Shallow.Query.same_arm
+#print axioms Fresh.Effect.Shallow.Query.compose
+#print axioms Fresh.Effect.Shallow.Query.early_rejection
+#print axioms Fresh.Effect.Shallow.Query.same_code
+
+namespace Fresh.Effect.BranchTests
+open Branch
+abbrev E := Branch.Term 1
+
+def ask : Key := ⟨7,1⟩
+def tick : Key := ⟨7,2⟩
+def outside : Key := ⟨8,1⟩
+def flag (b : Bool) : E := .lit (.tag "flag" (.bit b))
+def request (b : Bool) : E := .tagged "flag" (.isZero (.send (raw ask) b))
+def mixed (e : E) : E := .handle e root .glob (Flag.operations ask) Flag.values
+def result (e : E) : Option Branch.Value :=
+  match e.run {} with | .ret a => a | _ => none
+def rows (e : E) := (e.summarize {}).map fun s => s.row.map Mark.key
+def types (e : E) := (e.summarize {}).map Summary.vals
+
+#guard result (mixed (flag true)) == some (.int 1)
+#guard result (mixed (flag false)) == some (.int 0)
+#guard result (mixed (request true)) == some (.tag "flag" (.bit false))
+#guard result (mixed (request false)) == some (.tag "flag" (.bit true))
+#guard types (mixed (request true)) == some (.int () :: Flag.flags)
+#guard rows (mixed (request false)) == some [ask]
+#guard ((mixed (request true)).summarize {}).any fun s =>
+  s.tags == ["flag"] && s.payloads "flag" == booleans
+#guard rows (mixed (flag true)) == some []
+
+def half : ValueArms 1 := .cons (.tag "flag" (.bit true)) (.lit (.int 1)) none .nil
+def guarded : ValueArms 1 := .cons .bind (.lit (.int 1)) (some (.lit (.bit true))) .nil
+
+#guard result (.casesOf (flag true) Flag.values) == some (.int 1)
+#guard types (.casesOf (flag false) Flag.values) == some [.int ()]
+#guard ((Branch.Term.casesOf (flag true) half).infer {}).isNone
+#guard ((Branch.Term.casesOf (flag true) guarded).infer {}).isNone
+#guard ((Branch.Term.casesOf (flag true) .nil).infer {}).isNone
+#guard ((Branch.Term.handle (flag true) root .glob .nil half).infer {}).isNone
+#guard result (.handle (flag true) root .glob .nil .nil) == some (.tag "flag" (.bit true))
+#guard (mixed (.lit (.int 3))).infer {} |>.isNone
+
+-- Ordered matching and the conservative row of unreachable code.
+def afterWild : E := .casesOf (flag false)
+  (.cons .bind (.lit (.int 1)) none
+    (.cons .bind (.send (raw outside) false)
+      (some (.isZero (.send (raw tick) false))) .nil))
+#guard result afterWild == some (.int 1)
+#guard rows afterWild == some [tick,outside]
+def guardTest : E := .casesOf (flag false)
+  (.cons (.tag "flag" .bind) (.lit (.int 1)) (some (.var 0))
+    (.cons .bind (.lit (.int 2)) none .nil))
+#guard result guardTest == some (.int 2)
+#guard types guardTest == some [.int ()]
+def orTest : E := .casesOf (flag false)
+  (.cons (.either (.tag "flag" .bind) .bind) (.lit (.int 1))
+    (some (.bind (.send (raw tick) false) (.lit (.bit false))))
+    (.cons .bind (.lit (.int 2)) none .nil))
+#guard rows orTest == some [tick]
+#guard (match orTest.run {} with
+  | .ask o _ k => o.key == tick && match k 1 with | .ret v => v == some (.int 2) | _ => false
+  | _ => false)
+
+-- Once the flag has been exhausted the last binding sees only int.
+def consume (x : E) : E := .casesOf x
+  (.cons (.tag "flag" (.bit true)) (.lit (.int 1)) none
+    (.cons (.tag "flag" (.bit false)) (.lit (.int 0)) none
+      (.cons .bind (.var 0) none .nil)))
+#guard types (consume (mixed (request false))) == some [.int ()]
+#guard result (consume (mixed (request false))) == some (.int 1)
+#guard rows (consume (mixed (request false))) == some [ask]
+
+-- Subtraction and re-emission. Both literals alone retain the key
+-- even when neither body ever invokes the continuation.
+def ignore : OpArms 1 := .cons ask (some true) (.lit (.int 3)) none
+  (.cons ask (some false) (.lit (.int 4)) none .nil)
+def total (b : E) : OpArms 1 := .cons ask none b none .nil
+def onAsk (ops : OpArms 1) (b := true) : E :=
+  .handle (request b) root .glob ops Flag.values
+
+#guard rows (onAsk ignore) == some [ask]
+#guard result (onAsk ignore false) == some (.int 4)
+#guard rows (onAsk (total (.lit (.int 3)))) == some []
+#guard rows (onAsk (total (.resume 0 1))) == some [ask]
+#guard rows (onAsk (total (.send (raw ask) false))) == some [ask]
+#guard rows (onAsk (.cons ask none (.lit (.int 1)) (some (.lit (.bit true))) .nil)) == some [ask]
+#guard ((Branch.Term.handle (request true) root (.only [8]) ignore Flag.values).infer {}).isNone
+#guard (onAsk (total (.resume 1 0))).infer {} |>.isNone
+
+def miss : E := onAsk (.cons ask (some true) (.lit (.int 9)) none .nil) false
+#guard rows miss == some [ask]
+#guard (match miss.run {} with
+  | .ask o 0 k => o.key == ask && match k 1 with | .ret v => v == some (.int 0) | _ => false
+  | _ => false)
+def otherOrigin : Mark 1 := origin (enter root 0 .hidden) ask
+def hidden : E := .handle (.send otherOrigin false) root .glob (total (.lit (.int 7))) .nil
+#guard (hidden.summarize {}).any fun s => decide (s.row = [otherOrigin])
+#guard (match hidden.run {} with | .ask o 0 _ => decide (o = otherOrigin) | _ => false)
+
+-- An inner case binds its payload without shadowing the outer k.
+def nested : E := onAsk (total (.casesOf (.var 0)
+  (.cons (.bit true) (.resume 0 1) none (.cons (.bit false) (.resume 0 0) none .nil))))
+#guard result nested == some (.tag "flag" (.bit false))
+#guard types nested == some (.int () :: Flag.flags)
+def second : E := .handle (.bind (.send (raw ask) true) (.send (raw tick) true))
+  root .glob (.cons ask none (.resume 0 1) none
+    (.cons tick none (.lit (.int 9)) none .nil)) .nil
+#guard (match second.run {} with | .ask o _ _ => o.key == tick | _ => false)
+#guard rows second == some [ask,tick]
+def repeated : E := .handle (.bind (.send (raw ask) true) (.send (raw tick) false))
+  root .glob (total (.bind (.resume 0 1) (.resume 0 0))) .nil
+#guard (match repeated.run {} with
+  | .ask o _ k => o.key == tick && match k 3 with
+    | .ask p _ l => p.key == tick && match l 6 with | .ret v => v == some (.int 6) | _ => false
+    | _ => false
+  | _ => false)
+-- The residual tick is collected before the original row of k.
+#guard rows repeated == some [tick,ask]
+
+-- A non-Boolean guard and an unbound continuation are rejected
+-- even in code below a wildcard. The mask also covers shadowed arms.
+def badGuard : E := .casesOf (flag true) (.cons .bind (.lit (.int 1)) none
+  (.cons .bind (.lit (.int 2)) (some (.lit (.int 0))) .nil))
+def badBody : E := .casesOf (flag true) (.cons .bind (.lit (.int 1)) none
+  (.cons .bind (.resume 0 1) none .nil))
+def forbidden : E := .handle (request true) root (.only [7])
+  (.cons ask none (.lit (.int 1)) none
+    (.cons outside none (.lit (.int 2)) none .nil)) Flag.values
+#guard (badGuard.infer {}).isNone
+#guard (badBody.infer {}).isNone
+#guard (forbidden.infer {}).isNone
+def falseGuard : E := onAsk (.cons ask none (.lit (.int 7))
+    (some (.lit (.bit false))) (total (.lit (.int 8))))
+#guard result falseGuard == some (.int 8)
+#guard rows falseGuard == some []
+
+end Fresh.Effect.BranchTests
+
+#print axioms Fresh.Effect.Branch.realized
+#print axioms Fresh.Effect.Branch.bit_mem
+#print axioms Fresh.Effect.Branch.widened
+#print axioms Fresh.Effect.Branch.Pat.pick_point
+#print axioms Fresh.Effect.Branch.Pat.binding
+#print axioms Fresh.Effect.Branch.Scope.visible_exact
+#print axioms Fresh.Effect.Branch.Scope.whole_tag
+#print axioms Fresh.Effect.Branch.Scope.Live.member
+#print axioms Fresh.Effect.Branch.Scope.skip_exact
+#print axioms Fresh.Effect.Branch.Scope.Live.skip
+#print axioms Fresh.Effect.Branch.Summary.OK.left
+#print axioms Fresh.Effect.Branch.Summary.OK.right
+#print axioms Fresh.Effect.Branch.Summary.OK.after
+#print axioms Fresh.Effect.Branch.Summary.OK.seq
+#print axioms Fresh.Effect.Branch.Summary.OK.closed
+#print axioms Fresh.Effect.Branch.Valid.put
+#print axioms Fresh.Effect.Branch.Valid.push
+#print axioms Fresh.Effect.Branch.decoded
+#print axioms Fresh.Effect.Branch.Code.inferred
+#print axioms Fresh.Effect.Branch.Code.closed
+#print axioms Fresh.Effect.Branch.Arm.exact
+#print axioms Fresh.Effect.Branch.Arm.safe
+#print axioms Fresh.Effect.Branch.Cases.rest_exact
+#print axioms Fresh.Effect.Branch.Cases.coverage
+#print axioms Fresh.Effect.Branch.Cases.exact
+#print axioms Fresh.Effect.Branch.Cases.Typing.complete
+#print axioms Fresh.Effect.Branch.Cases.Typing.safe
+#print axioms Fresh.Effect.Branch.Returns.exact
+#print axioms Fresh.Effect.Branch.Returns.safe
+#print axioms Fresh.Effect.Branch.Code.exhaustive
+#print axioms Fresh.Effect.Branch.Code.nonexhaustive
+#print axioms Fresh.Effect.Branch.Operation.not_total
+#print axioms Fresh.Effect.Branch.Ops.removed
+#print axioms Fresh.Effect.Branch.Ops.retained
+#print axioms Fresh.Effect.Branch.Ops.partial_kept
+#print axioms Fresh.Effect.Branch.Ops.exact
+#print axioms Fresh.Effect.Branch.Ops.Typing.allowed
+#print axioms Fresh.Effect.Branch.Ops.Typing.safe
+#print axioms Fresh.Effect.Branch.Handler.from_value
+#print axioms Fresh.Effect.Branch.Handler.from_operation
+#print axioms Fresh.Effect.Branch.Handler.safe
+#print axioms Fresh.Effect.Branch.Handler.exact
+#print axioms Fresh.Effect.Branch.Handler.inferred
+#print axioms Fresh.Effect.Branch.Handler.denied
+#print axioms Fresh.Effect.Branch.Handler.covered
+#print axioms Fresh.Effect.Branch.Handler.results
+#print axioms Fresh.Effect.Branch.Handler.effects
+#print axioms Fresh.Effect.Branch.Code.rejected
+#print axioms Fresh.Effect.Branch.Code.unique
+#print axioms Fresh.Effect.Branch.Code.closed_safe
+#print axioms Fresh.Effect.Branch.Term.exact
+#print axioms Fresh.Effect.Branch.Term.rejects
+#print axioms Fresh.Effect.Branch.Term.safety
+#print axioms Fresh.Effect.Branch.Term.closed
+#print axioms Fresh.Effect.Branch.Term.returns
+#print axioms Fresh.Effect.Branch.Arm.missed
+#print axioms Fresh.Effect.Branch.Arm.hit
+#print axioms Fresh.Effect.Branch.Arm.retry
+#print axioms Fresh.Effect.Branch.Cases.first
+#print axioms Fresh.Effect.Branch.Ops.forward
+#print axioms Fresh.Effect.Branch.Handler.miss
+#print axioms Fresh.Effect.Branch.Handler.hidden
+#print axioms Fresh.Effect.Branch.Handler.shallow
+#print axioms Fresh.Effect.Branch.Handler.multishot
+#print axioms Fresh.Effect.Branch.Flag.exhaustive
+#print axioms Fresh.Effect.Branch.Flag.retained
+#print axioms Fresh.Effect.Branch.Flag.inferred
+#print axioms Fresh.Effect.Branch.Flag.union
+#print axioms Fresh.Effect.Branch.Flag.normal
+#print axioms Fresh.Effect.Branch.Flag.choose
+#print axioms Fresh.Effect.Branch.Flag.safe
+#print axioms Fresh.Effect.Branch.Summary.payloads_exact
+#print axioms Fresh.Effect.Branch.Summary.tags_exact
+#print axioms Fresh.Effect.Branch.Summary.check_exact
+#print axioms Fresh.Effect.Branch.Summary.compact_exact
+#print axioms Fresh.Effect.Branch.Summary.OK.weaken
+#print axioms Fresh.Effect.Branch.Term.principal
+#print axioms Fresh.Effect.Branch.Term.summarized
+#print axioms Fresh.Effect.Branch.Term.accepts_safe
+#print axioms Fresh.Effect.Branch.single_residual
+#print axioms Fresh.Effect.Branch.single_run
+#print axioms Fresh.Effect.Branch.case_returns
+#print axioms Fresh.Effect.Branch.Summary.Below.trans
+#print axioms Fresh.Effect.Branch.Summary.left
+#print axioms Fresh.Effect.Branch.Summary.right
+#print axioms Fresh.Effect.Branch.Arm.included
+#print axioms Fresh.Effect.Branch.Cases.Typing.all
+#print axioms Fresh.Effect.Branch.Ops.Typing.all
+#print axioms Fresh.Effect.Branch.Term.case_rule
+#print axioms Fresh.Effect.Branch.Term.case_all
+#print axioms Fresh.Effect.Branch.Term.catch_rule
+#print axioms Fresh.Effect.Branch.Handler.all
+
+namespace Fresh.Effect.OpenRowTests
+open Branch Branch.Open
+
+def both := together "id" 0 1
+def bindId (b : Term 1) : ValueArms 1 := .cons (.tag "id" .bind) b none .nil
+def onlyId (b : Term 1) (d : Open.Ty) := plan (.casesOf (.var 0) (bindId b)) {vars := [d]}
+def named : Names := fun i => some (.var i)
+def blank : Open.Assignment 1 := ⟨fun _ => [],fun _ => []⟩
+
+#guard (fields both).names = ["id"]
+#guard (fields both).payload "id" = .plus (.var 0) (.var 1)
+#guard (fields both).tail = .fixed []
+#guard (onlyId (.var 0) both).out.vals.reduce = .plus (.var 0) (.var 1)
+#guard (onlyId (.var 0) (.var 2)).limits = [⟨.var 2,[.tag "id" .bind]⟩]
+#guard (onlyId (.var 0) both).limits = []
+
+def useInt := onlyId (.isZero (.var 0)) both
+def slot := window named blank.vals ((fields both).payload "id")
+#guard slot = ⟨[.var 0,.var 1],[]⟩
+def decl : Interval.Center.Declarations := fun _ => .covariant
+def asInt : Interval.Center.System := [.within 0 [.atom .int] [],.within 1 [.atom .int] []]
+def mixed : Interval.Center.System := [.within 0 [.atom .int] [],.within 1 [.atom .str] []]
+#guard ((onlyId (.var 0) both).infer named blank mixed [] decl).isSome
+#guard (useInt.infer named blank asInt [] decl).isSome
+#guard (useInt.infer named blank mixed [] decl).isNone
+
+def overlap : Open.Assignment 1 :=
+  ⟨fun i => if i = 0 then [.int ()] else if i = 1 then booleans
+    else [.tag "id" (.bit true),.tag "other" (.int ())],fun _ => []⟩
+def extra : Open.Ty := .plus both (.var 2)
+def residue := withRest (n := 1) "id" extra
+#guard (fields extra).names = ["id"]
+#guard ((fields extra).payload "id").read overlap.vals =
+    [.int (),.bit true,.bit false,.bit true]
+#guard (fields extra).tail.read overlap.vals = [.tag "other" (.int ())]
+#guard (onlyId (.var 0) extra).limits = [⟨.var 2,[.tag "id" .bind]⟩]
+#guard ((onlyId (.var 0) extra).infer unnamed overlap [] [] decl).isNone
+#guard residue.limits = []
+#guard (residue.infer unnamed overlap [] [] decl).isSome
+#guard (residue.close overlap).map Summary.vals = some [.int (),.tag "other" (.int ())]
+#guard (useInt.infer unnamed overlap [] [] decl).isNone
+#guard ((onlyId (.var 0) both).infer unnamed overlap [] [] decl).isSome
+def later (cs : Interval.Center.System) :=
+  (useInt.infer named blank [] [] decl).bind fun out => Interval.Center.extend decl out cs
+#guard (later asInt).isSome
+#guard (later mixed).isNone
+def share : List (Open.Demand 1) := [⟨.value (onlyId (.var 0) both).out.vals,.store 3⟩]
+#guard ((onlyId (.var 0) both).infer named blank mixed share decl).isSome
+#guard ((onlyId (.var 0) both).infer named blank (mixed ++ [.le (.var 3) (.atom .int)])
+    share decl).isNone
+
+def ask : Key := ⟨3,0⟩
+def late (d : Domain) : Open.Assignment 1 :=
+  ⟨fun _ => d,fun _ => [⟨raw ask,[.var 0]⟩]⟩
+def unknown : Open.Result 1 := ⟨.var 0,.var 0⟩
+def four := catchPlan root .glob (Flag.operations ask) Flag.values {} unknown
+def action := late Flag.flags
+#guard four.limits = [⟨.var 0,[.tag "flag" (.bit true),.tag "flag" (.bit false)]⟩]
+#guard (four.close action).map Summary.vals = some (Flag.output (raw (n := 1) ask)).vals
+#guard (four.out.row.read action.rows).map Entry.args = [[.var 0],[.var 0],[.var 0]]
+#guard (four.infer unnamed action [] [] decl).isSome
+#guard (four.infer unnamed (late [.tag "flag" (.int ())]) [] [] decl).isNone
+#guard (four.infer unnamed (late [.tag "other" (.bit true)]) [] [] decl).isNone
+def partialFlag (g : Option (Term 1)) : ValueArms 1 :=
+  .cons (.tag "flag" (.bit true)) (.lit (.int 1)) g (.cons .bind (.var 0) none .nil)
+def flags (vs : ValueArms 1) := plan (.casesOf (.var 0) vs) {vars := [.var 0]}
+def yes : Term 1 := .lit (.bit true)
+#guard ((flags (partialFlag none)).close action).map Summary.vals = some (.int () :: Flag.flags)
+#guard ((flags (partialFlag (some yes))).close (late [.tag "flag" (.bit true)])).map
+    Summary.vals = some [.int (),.tag "flag" (.bit true)]
+#guard ((flags (partialFlag (some (.lit (.int 1))))).infer unnamed action [] [] decl).isNone
+#guard ((flags (.cons .bind yes (some yes) .nil)).infer unnamed action [] [] decl).isNone
+
+def handleAsk (m : Permission) (b : Term 1) :=
+  catchPlan root m (.cons ask none b none .nil) .nil {} unknown
+def constant : Term 1 := .lit (.int 2)
+#guard ((handleAsk .glob constant).out.row.read action.rows).isEmpty
+#guard ((handleAsk .glob (.resume 0 1)).out.row.read action.rows).map Entry.args = [[.var 0]]
+#guard ((handleAsk .hidden constant).infer unnamed action [] [] decl).isNone
+def hidden : Open.Assignment 1 :=
+  ⟨fun _ => [],fun _ => [⟨⟨ask,fun _ => 1⟩,[.var 1]⟩,⟨raw ask,[.var 0]⟩]⟩
+#guard ((handleAsk .glob constant).out.row.read hidden.rows).map Entry.args = [[.var 1]]
+def get : Key := ⟨3,1⟩
+def state : Open.Assignment 1 :=
+  ⟨fun _ => [],fun _ => [⟨raw ask,[.var 0]⟩,⟨raw get,[.var 1]⟩]⟩
+def sig : Signature := fun k _ => ⟨k.op == 0,k.op == 1⟩
+def family (r : Open.Eff 1) : Open.Port 1 := .family r sig 3 0 (fun _ => 0) (fun _ => true)
+def stored (r : Open.Eff 1) : List (Open.Demand 1) := [⟨family r,.store 2⟩]
+def splitTypes : Interval.Center.System := [.le (.atom .int) (.var 0),.le (.var 1) (.atom .str)]
+def caught := handleAsk .glob constant
+#guard (family unknown.row).read unnamed state = ⟨[.var 0],[.var 1]⟩
+#guard (family caught.out.row).read unnamed state = ⟨[],[.var 1]⟩
+#guard (caught.infer unnamed state splitTypes [] decl).isSome
+#guard (caught.infer unnamed state splitTypes (stored unknown.row) decl).isNone
+#guard (caught.infer unnamed state splitTypes (stored caught.out.row) decl).isSome
+
+def fromTail := onlyId (.isZero (.var 0)) (headTail "id")
+def joined := fromTail.sub (Open.insert "id" 1)
+#guard fromTail.limits = [⟨.var 1,[.tag "id" .bind]⟩]
+#guard joined.limits = []
+#guard (joined.infer named blank mixed [] decl).isNone
+#guard (joined.infer named blank asInt [] decl).isSome
+def wrongTail := fromTail.sub {vals := fun _ => .tagged "other" (.fixed [.int ()])}
+#guard (wrongTail.infer unnamed blank [] [] decl).isNone
+def delayed := four.sub {
+  vals := fun _ => .tagged "flag" (.fixed booleans),
+  rows := fun _ => .plus (.var 0) (.var 0)}
+#guard (delayed.close state).map Summary.vals = some (Flag.output (raw (n := 1) ask)).vals
+#guard (delayed.out.row.read state.rows).length = 12
+
+end Fresh.Effect.OpenRowTests
+
+#print axioms Fresh.Effect.Branch.Open.Ty.slot_exact
+#print axioms Fresh.Effect.Branch.Open.Ty.slot_union
+#print axioms Fresh.Effect.Branch.Open.Ty.leftover
+#print axioms Fresh.Effect.Branch.Open.Split.skipped
+#print axioms Fresh.Effect.Branch.Open.Split.after_exact
+#print axioms Fresh.Effect.Branch.Open.Split.covered
+#print axioms Fresh.Effect.Branch.Open.Eff.removed_exact
+#print axioms Fresh.Effect.Branch.Open.Eff.rest_exact
+#print axioms Fresh.Effect.Branch.Open.Eff.erase_plus
+#print axioms Fresh.Effect.Branch.Open.Eff.erase_rest
+#print axioms Fresh.Effect.Branch.Open.Result.read_merge
+#print axioms Fresh.Effect.Branch.Open.Result.read_keep
+#print axioms Fresh.Effect.Branch.Open.Plan.close_bad
+#print axioms Fresh.Effect.Branch.Open.Plan.close_require
+#print axioms Fresh.Effect.Branch.Open.Plan.close_map
+#print axioms Fresh.Effect.Branch.Open.Plan.close_pair
+#print axioms Fresh.Effect.Branch.Open.Plan.keep
+#print axioms Fresh.Effect.Branch.Open.Plan.merge
+#print axioms Fresh.Effect.Branch.Open.Plan.value
+#print axioms Fresh.Effect.Branch.Open.Plan.step
+#print axioms Fresh.Effect.Branch.Open.Table.returned
+#print axioms Fresh.Effect.Branch.Open.combine_read
+#print axioms Fresh.Effect.Branch.Open.specialize
+#print axioms Fresh.Effect.Branch.Open.exact
+#print axioms Fresh.Effect.Branch.Open.rejects
+#print axioms Fresh.Effect.Branch.Open.safety
+#print axioms Fresh.Effect.Branch.Open.catch_exact
+#print axioms Fresh.Effect.Branch.Open.catch_safe
+#print axioms Fresh.Effect.Branch.Open.Grows.refl
+#print axioms Fresh.Effect.Branch.Open.Grows.value
+#print axioms Fresh.Effect.Branch.Open.Grows.row
+#print axioms Fresh.Effect.Branch.Open.Grows.result
+#print axioms Fresh.Effect.Branch.Open.Grows.test
+#print axioms Fresh.Effect.Branch.Open.Grows.success
+#print axioms Fresh.Effect.Branch.Open.feasible
+#print axioms Fresh.Effect.Branch.Open.Ty.read_union
+#print axioms Fresh.Effect.Branch.Open.Ty.read_project
+#print axioms Fresh.Effect.Branch.Open.Ty.reject_all
+#print axioms Fresh.Effect.Branch.Open.Ty.read_omitTag
+#print axioms Fresh.Effect.Branch.Open.Ty.read_select
+#print axioms Fresh.Effect.Branch.Open.Ty.read_exclude
+#print axioms Fresh.Effect.Branch.Open.Ty.read_live
+#print axioms Fresh.Effect.Branch.Open.Ty.read_reduce
+#print axioms Fresh.Effect.Branch.Open.Ty.unique
+#print axioms Fresh.Effect.Branch.Open.Ty.present
+#print axioms Fresh.Effect.Branch.Open.Ty.omitted
+#print axioms Fresh.Effect.Branch.Open.Ty.minus_exact
+#print axioms Fresh.Effect.Branch.Open.payload_exact
+#print axioms Fresh.Effect.Branch.Open.tail_exact
+#print axioms Fresh.Effect.Branch.Open.partition
+#print axioms Fresh.Effect.Branch.Open.together_exact
+#print axioms Fresh.Effect.Branch.Open.Limit.match_cons
+#print axioms Fresh.Effect.Branch.Open.Limit.collect_exact
+#print axioms Fresh.Effect.Branch.Open.Limit.infer_exact
+#print axioms Fresh.Effect.Branch.Open.Limit.single
+#print axioms Fresh.Effect.Branch.Open.Limit.tag_only
+#print axioms Fresh.Effect.Branch.Open.Limit.coverage
+#print axioms Fresh.Effect.Branch.Open.Limit.catchAll
+#print axioms Fresh.Effect.Branch.Open.observed
+#print axioms Fresh.Effect.Branch.Open.unnamed_exact
+#print axioms Fresh.Effect.Branch.Open.lower_exact
+#print axioms Fresh.Effect.Branch.Open.needs_exact
+#print axioms Fresh.Effect.Branch.Open.joint_window
+#print axioms Fresh.Effect.Branch.Open.group_slot
+#print axioms Fresh.Effect.Branch.Open.Eff.parameter_union
+#print axioms Fresh.Effect.Branch.Open.demands_exact
+#print axioms Fresh.Effect.Branch.Open.Test.constraints
+#print axioms Fresh.Effect.Branch.Open.Plan.constraints
+#print axioms Fresh.Effect.Branch.Open.Plan.meaning
+#print axioms Fresh.Effect.Branch.Open.Plan.principal
+#print axioms Fresh.Effect.Branch.Open.Plan.feasible
+#print axioms Fresh.Effect.Branch.Open.Plan.table
+#print axioms Fresh.Effect.Branch.Open.Plan.extend
+#print axioms Fresh.Effect.Branch.Open.Plan.typed
+#print axioms Fresh.Effect.Branch.Open.Plan.safe
+#print axioms Fresh.Effect.Branch.Open.Plan.complete
+#print axioms Fresh.Effect.Branch.Open.Plan.rejects
+#print axioms Fresh.Effect.Branch.Open.one_limit
+#print axioms Fresh.Effect.Branch.Open.one_tag
+#print axioms Fresh.Effect.Branch.Open.one_payload
+#print axioms Fresh.Effect.Branch.Open.one_covered
+#print axioms Fresh.Effect.Branch.Open.one_demands
+#print axioms Fresh.Effect.Branch.Open.one_accepts
+#print axioms Fresh.Effect.Branch.Open.one_integer
+#print axioms Fresh.Effect.Branch.Open.visible_rest
+#print axioms Fresh.Effect.Branch.Open.accepts_rest
+#print axioms Fresh.Effect.Branch.Open.returned_rest
+#print axioms Fresh.Effect.Branch.Open.catch_payload
+#print axioms Fresh.Effect.Branch.Open.catch_limit
+#print axioms Fresh.Effect.Branch.Open.one_input
+#print axioms Fresh.Effect.Branch.Open.accepts_every_rest
+#print axioms Fresh.Effect.Branch.Open.flag_limit
+#print axioms Fresh.Effect.Branch.Open.Ty.read_sub
+#print axioms Fresh.Effect.Branch.Open.Eff.read_sub
+#print axioms Fresh.Effect.Branch.Open.Test.check_sub
+#print axioms Fresh.Effect.Branch.Open.Plan.close_sub
+#print axioms Fresh.Effect.Branch.Open.instantiate
+#print axioms Fresh.Effect.Branch.Open.instantiate_catch
+#print axioms Fresh.Effect.Branch.Open.later_payload
+#print axioms Fresh.Effect.Branch.Open.later_integer
+
+namespace Fresh.Effect.Branch.Regular.Tests
+
+def list : Bounds Unit :=
+  [(0,.tagged "done" (.atom ())), (0,.tagged "next" (.var 0))]
+abbrev deep := Chain.value
+
+def language := run list []
+#guard accepts language (.var 0) (deep 0)
+#guard accepts language (.var 0) (deep 200)
+#guard !accepts language (.var 0) (.tag "next" (.bit true))
+def cycle : Bounds Unit := [(0,.tagged "again" (.var 0))]
+#guard (run cycle []).isEmpty
+
+def openId := Open.one (n := 1) "id" (.var 0) (.var 0)
+def openRest := Open.withRest (n := 1) "done" (.var 0)
+#guard (simple.analyze list openId).isNone
+#guard (simple.analyze list openRest).isSome
+def result (cs : Bounds Unit) (p : Open.Plan 1) (x : Point) :=
+  (simple.analyze cs p).any fun g => accepts g (simple.out p) x
+#guard result list openRest (deep 90)
+#guard !result list openRest (deep 0)
+#guard result list openRest (.int ())
+
+abbrev self := Chain.defs
+def checks (ds : Block 1) (i : Nat) (x : Point) :=
+  (Block.analyze simple ds i).any fun g => accepts g (.var i) x
+#guard checks self 0 (deep 70)
+#guard !checks self 0 (.tag "next" (.int ()))
+def peel : Term 1 := .casesOf (.var 0)
+  (.cons (.tag "done" .bind) (.var 0) none
+    (.cons (.tag "next" .bind) (.var 0) none .nil))
+def recWithCase := self ++ [⟨1,{vars := [.var 0]},peel⟩]
+#guard checks recWithCase 1 (.int ())
+#guard checks recWithCase 1 (deep 51)
+def invalid := self ++ [⟨1,{vars := [.var 0]},.casesOf (.var 0) (Open.returnId "done")⟩]
+#guard (Block.analyze simple invalid 1).isNone
+
+def mutualRows : Bounds Unit :=
+  [(0,.tagged "x" (.var 1)),(1,.tagged "y" (.var 0)),(1,.bit true)]
+def alternating := run mutualRows []
+#guard accepts alternating (.var 0) (.tag "x" (.tag "y" (.tag "x" (.bit true))))
+#guard !accepts alternating (.var 1) (.tag "y" (.bit true))
+def popLoop : Bounds Unit :=
+  [(0,.tagged "id" (.atom ())), (1,.strip "id" (.var 0)),
+   (0,.tagged "id" (.tagged "next" (.var 1)))]
+#guard accepts (run popLoop []) (.var 1) (.tag "next" (.tag "next" (.int ())))
+#guard !accepts (run popLoop []) (.var 1) (.tag "id" (.int ()))
+
+def flags : Bounds Unit :=
+  [(0,.tagged "flag" (.bit true)),(0,.tagged "flag" (.bit false)),
+   (0,.tagged "flag" (.var 2)),(2,.var 2)]
+def ops := Flag.operations (n := 1) ⟨1,1⟩
+def mixed := Open.catchPlan root .glob ops Flag.values {} ⟨.var 0,.var 0⟩
+#guard result flags mixed (.int ())
+#guard result flags mixed (.tag "flag" (.bit true))
+#guard (simple.analyze ((2,.atom ()) :: flags) mixed).isNone
+def partialFlag : ValueArms 1 :=
+  .cons (.tag "flag" (.bit true)) (.lit (.int 1)) none (.cons .bind (.var 0) none .nil)
+def parts := Open.plan (.casesOf (.var 0) partialFlag) {vars := [.var 0]}
+#guard result flags parts (.tag "flag" (.bit true))
+#guard result flags parts (.tag "flag" (.bit false))
+#guard !result [(0,.tagged "flag" (.bit true))] parts (.tag "flag" (.bit true))
+
+def either : Open.Plan 1 := Open.plan (.casesOf (.var 0)
+    (.cons (.either (.tag "flag" (.bit true)) (.tag "flag" .bind)) (.var 0) none .nil))
+    {vars := [.var 0]}
+#guard result flags either (.bit true)
+#guard result flags either (.bit false)
+def guarded : Open.Plan 1 := Open.plan (.casesOf (.var 0)
+    (.cons .bind (.var 0) (some (.lit (.bit true))) .nil)) {vars := [.var 0]}
+#guard (simple.analyze list guarded).isNone
+#guard (simple.analyze cycle guarded).isSome
+def impossible : Open.Plan 1 := Open.plan (.var 9) {}
+#guard (simple.analyze [] impossible).isNone
+def denied := Open.catchPlan root .hidden ops Flag.values {} ⟨.var 0,.var 0⟩
+#guard (simple.analyze flags denied).isNone
+def lateTail : Bounds Unit := constraints ()
+  [(0,Open.headTail "id"),(1,.tagged "id" (.var 2)),(2,.fixed booleans)]
+#guard result lateTail openId (.bit false)
+
+namespace Records
+open Structural
+abbrev T := Ground 1
+def num : T := .base .int
+def txt : T := .base .str
+def narrow (x : T) : T := .record 1 x .emptyRecord
+def wide (x : T) : T := .record 2 txt (narrow x)
+def pair : T := .pair num txt
+def widePair : T := .pair num .top
+def input (a b : T) : Bounds T :=
+  [(0,.tagged "id" (.var 1)),(0,.tagged "id" (.var 2)),(1,Structural.payload a),(2,Structural.payload b)]
+def limit (a b : T) (req : List T) := interval (input a b) openId [] req
+#guard (limit (wide num) (narrow num) [narrow num]).isSome
+#guard (limit (wide num) (narrow txt) [narrow num]).isNone
+#guard (limit (narrow txt) (wide num) [narrow num]).isNone
+#guard (limit (wide num) (narrow txt) [narrow .top]).isSome
+#guard (limit (wide num) (narrow txt) []).isSome
+#guard (limit pair widePair [widePair]).isSome
+#guard (limit pair widePair [pair]).isNone
+#guard (limit (.union num txt) .bottom [num]).isNone
+#guard (limit (.inter (wide num) (narrow txt)) (narrow num) [narrow num]).isSome
+def mark : Mark 1 := raw ⟨1,0⟩
+def hidden : Mark 1 := ⟨mark.key,fun _ => -1⟩
+def fn : T := .arrow (narrow num) [mark] (wide num) [hidden]
+def okFn : T := .arrow (wide num) [] (narrow num) [mark,hidden]
+#guard (limit fn okFn [okFn]).isSome
+#guard (limit fn fn [.arrow .top [] (narrow num) [hidden]]).isNone
+#guard (limit fn fn [.arrow (wide num) [hidden] (narrow num) [hidden]]).isNone
+#guard (limit fn fn [.arrow (wide num) [] (narrow num) [mark]]).isNone
+#guard (limit fn fn [.arrow (wide num) [] (narrow num) []]).isNone
+
+def stack (b : T) : Bounds T := (0,.tagged "next" (.var 0)) :: input (wide num) b
+def target (a : T) : Target 1 :=
+  {terminal := fun q => if q = 1 then some a else none,
+   edges := [(0,"next",0),(0,"id",1)]}
+def covers (b a : T) := (target a).demand.check (run (stack b) []) (.var 0) 0
+#guard covers (narrow num) (narrow num)
+#guard !(covers (narrow txt) (narrow num))
+#guard covers (narrow txt) (narrow .top)
+def deepMismatch : Bounds T := [(0,.tagged "next" (.var 1)),(1,.tagged "next" (.var 2)),
+  (2,.tagged "next" (.var 0)),(0,.tagged "id" (Structural.payload (wide num))),
+  (2,.tagged "id" (Structural.payload (wide txt)))]
+#guard !(target (narrow num)).demand.check (run deepMismatch []) (.var 0) 0
+#guard (target (narrow .top)).demand.check (run deepMismatch []) (.var 0) 0
+def body : Open.Plan 1 := Open.one "id" (.isZero (.var 0)) (.var 0)
+#guard ((profile 1).analyze (input num num) body).isSome
+#guard ((profile 1).analyze (input num txt) body).isNone
+def whole : Open.Plan 1 := Open.plan (.var 0) {vars := [.var 0]}
+#guard (interval (stack (narrow num)) whole [] []).isNone
+#guard ((profile 1).analyze (stack (narrow num)) whole
+    [⟨.var 0,(target (narrow num)).demand,0⟩]).isSome
+#guard ((profile 1).analyze (stack (narrow txt)) whole
+    [⟨.var 0,(target (narrow num)).demand,0⟩]).isNone
+
+def merged := run (input (wide num) (narrow txt)) []
+def ids := Fields.slot merged [.var 0] "id"
+#guard Fields.names merged [.var 0] = ["id"]
+#guard ids.any fun i => Regular.accepts merged i (.int (wide num))
+#guard ids.any fun i => Regular.accepts merged i (.int (narrow txt))
+#guard ids.all fun i => (Target.bare (narrow .top)).demand.check merged i 0
+#guard !(ids.all fun i => (Target.bare (narrow num)).demand.check merged i 0)
+#guard (Fields.slot merged [.var 0] "other").isEmpty
+#guard (Target.bare (narrow num)).demand.check (run (input (wide num) (narrow num))
+    [.strip "id" (.var 0)]) (.strip "id" (.var 0)) 0
+#guard !(Target.single "id" (narrow num)).demand.check merged (.var 0) 0
+#guard (Target.single "id" (narrow .top)).demand.check merged (.var 0) 0
+
+end Records
+
+end Fresh.Effect.Branch.Regular.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Den.name
+#print axioms Fresh.Effect.Branch.Regular.Den.bool
+#print axioms Fresh.Effect.Branch.Regular.path_iff
+#print axioms Fresh.Effect.Branch.Regular.closed_of_step
+#print axioms Fresh.Effect.Branch.Regular.induction
+#print axioms Fresh.Effect.Branch.Regular.origin
+#print axioms Fresh.Effect.Branch.Regular.solved_step
+#print axioms Fresh.Effect.Branch.Regular.solved
+#print axioms Fresh.Effect.Branch.Regular.certified
+#print axioms Fresh.Effect.Branch.Regular.least
+#print axioms Fresh.Effect.Branch.Regular.forced
+#print axioms Fresh.Effect.Branch.Regular.productive
+#print axioms Fresh.Effect.Branch.Regular.accepts_exact
+#print axioms Fresh.Effect.Branch.Regular.cons_model
+#print axioms Fresh.Effect.Branch.Regular.both_model
+#print axioms Fresh.Effect.Branch.Regular.Form.model
+#print axioms Fresh.Effect.Branch.Regular.Form.into
+#print axioms Fresh.Effect.Branch.Regular.graph_iff
+#print axioms Fresh.Effect.Branch.Regular.expand
+#print axioms Fresh.Effect.Branch.Regular.restrict
+#print axioms Fresh.Effect.Branch.Regular.solution_ok
+#print axioms Fresh.Effect.Branch.Regular.minimum
+#print axioms Fresh.Effect.Branch.Regular.exact_node
+#print axioms Fresh.Effect.Branch.Regular.read_forced
+#print axioms Fresh.Effect.Branch.Regular.independent
+#print axioms Fresh.Effect.Branch.Regular.Form.miss_exact
+#print axioms Fresh.Effect.Branch.Regular.Form.bind_exact
+#print axioms Fresh.Effect.Branch.Regular.point_exact
+#print axioms Fresh.Effect.Branch.Regular.literal_exact
+#print axioms Fresh.Effect.Branch.Regular.label_point
+#print axioms Fresh.Effect.Branch.Regular.lower_exact
+#print axioms Fresh.Effect.Branch.Regular.constraints_exact
+#print axioms Fresh.Effect.Branch.Regular.Den.symbol_eq
+#print axioms Fresh.Effect.Branch.Regular.Demand.local_of
+#print axioms Fresh.Effect.Branch.Regular.Demand.stopped
+#print axioms Fresh.Effect.Branch.Regular.Demand.backtrack
+#print axioms Fresh.Effect.Branch.Regular.Demand.checked
+#print axioms Fresh.Effect.Branch.Regular.Demand.counter
+#print axioms Fresh.Effect.Branch.Regular.Demand.check_exact
+#print axioms Fresh.Effect.Branch.Regular.Demand.rejected
+#print axioms Fresh.Effect.Branch.Regular.query_exact
+#print axioms Fresh.Effect.Branch.Regular.infer_iff
+#print axioms Fresh.Effect.Branch.Regular.complete
+#print axioms Fresh.Effect.Branch.Regular.infer_exact
+#print axioms Fresh.Effect.Branch.Regular.rejection
+#print axioms Fresh.Effect.Branch.Regular.principal
+#print axioms Fresh.Effect.Branch.Regular.later
+#print axioms Fresh.Effect.Branch.Regular.flat_exact
+#print axioms Fresh.Effect.Branch.Regular.Profile.observes
+#print axioms Fresh.Effect.Branch.Regular.Profile.valid
+#print axioms Fresh.Effect.Branch.Regular.Profile.analyze_exact
+#print axioms Fresh.Effect.Branch.Regular.Profile.rejects
+#print axioms Fresh.Effect.Branch.Regular.Profile.result
+#print axioms Fresh.Effect.Branch.Regular.Profile.requires
+#print axioms Fresh.Effect.Branch.Regular.int_point
+#print axioms Fresh.Effect.Branch.Regular.bool_point
+#print axioms Fresh.Effect.Branch.Regular.meets_finite
+#print axioms Fresh.Effect.Branch.Regular.fits_finite
+#print axioms Fresh.Effect.Branch.Regular.close_exact
+#print axioms Fresh.Effect.Branch.Regular.term_iff
+#print axioms Fresh.Effect.Branch.Regular.catch_iff
+#print axioms Fresh.Effect.Branch.Regular.safe
+#print axioms Fresh.Effect.Branch.Regular.Structural.row_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.check_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.payload_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.Target.tagged
+#print axioms Fresh.Effect.Branch.Regular.Structural.Target.terminal_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.Target.bare_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.Target.single_tag
+#print axioms Fresh.Effect.Branch.Regular.Structural.Target.joint
+#print axioms Fresh.Effect.Branch.Regular.Structural.join_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.collected_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.collect_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.projected
+#print axioms Fresh.Effect.Branch.Regular.Structural.interval_exact
+#print axioms Fresh.Effect.Branch.Regular.Structural.interval_solved
+#print axioms Fresh.Effect.Branch.Regular.Structural.interval_rejects
+#print axioms Fresh.Effect.Branch.Regular.monotone
+#print axioms Fresh.Effect.Branch.Regular.support
+#print axioms Fresh.Effect.Branch.Regular.finite_witness
+#print axioms Fresh.Effect.Branch.Regular.fits_all
+#print axioms Fresh.Effect.Branch.Regular.Block.generated
+#print axioms Fresh.Effect.Branch.Regular.Block.original
+#print axioms Fresh.Effect.Branch.Regular.Block.exact
+#print axioms Fresh.Effect.Branch.Regular.Block.rejected
+#print axioms Fresh.Effect.Branch.Regular.Block.principal
+#print axioms Fresh.Effect.Branch.Regular.Fields.unique
+#print axioms Fresh.Effect.Branch.Regular.Fields.linked
+#print axioms Fresh.Effect.Branch.Regular.Fields.member
+#print axioms Fresh.Effect.Branch.Regular.Fields.merged
+#print axioms Fresh.Effect.Branch.Regular.Fields.present
+#print axioms Fresh.Effect.Branch.Regular.Fields.all
+#print axioms Fresh.Effect.Branch.Regular.Chain.generated
+#print axioms Fresh.Effect.Branch.Regular.Chain.closed
+#print axioms Fresh.Effect.Branch.Regular.Chain.all_depths
+#print axioms Fresh.Effect.Branch.Regular.Chain.inferred
+
+namespace Fresh.Effect.Branch.Regular.Nested.Tests
+
+def idCase := Open.one (n := 1) "id" (.var 0) (.var 0)
+def idCatch := Open.catchPlan (n := 1) root .glob .nil (Open.returnId "id") {} ⟨.var 0,.var 0⟩
+
+def records : Nodes 1 4
+  | ⟨0,_⟩ => .var
+  | ⟨1,_⟩ => .record [(7,0),(9,1)]
+  | ⟨2,_⟩ => .record [(7,1)]
+  | _ => .record [(7,2)]
+
+def two : Batch 4 := {output := .var 0, rows :=
+    [(0,.tagged "id" (.atom 3)),(0,.tagged "id" (.atom 4))]}
+def merged := analyze records two [] idCase 5
+def raised := analyze records two [] idCatch 5
+def both (a : Answer 1 4) := decide ((0,2) ∈ a.types.cache ∧ (1,2) ∈ a.types.cache)
+#guard merged.infer.any both
+#guard raised.infer.any both
+#guard (analyze records {two with rows := two.rows.reverse} [] idCase 5).infer.any both
+#guard (analyze records {two with base := [(2,0)]} [] idCase 5).infer.isNone
+#guard (analyze records {two with base := [(2,1)]} [] idCatch 5).infer.isNone
+#guard (analyze records two [] idCase 3).infer.isNone
+#guard (analyze records two [] idCase 4).infer.isNone
+#guard merged.infer.any fun a => (merged.later a .any 0 [(2,0)]).isNone
+#guard raised.infer.any fun a => (raised.later a (.bare 5) 0).isSome
+
+def extra := {two with rows := (0,.tagged "other" (.atom 0)) :: two.rows}
+def rest := Open.withRest (n := 1) "id" (.var 0)
+def remain : Problem 1 4 := ⟨records,extra.plan rest,2⟩
+def want (t : String) (i : Ref 4) : Policy 4 :=
+  .target (fun q => if q = 1 then some i else some int) [(0,t,1)]
+#guard (analyze records extra [] idCase 5).infer.isNone
+#guard remain.infer.any fun a => (remain.later a (want "other" 0) 0).isSome
+#guard remain.infer.any fun a => (remain.later a (want "other" 1) 0).isNone
+#guard remain.infer.any fun a => (remain.later a (want "id" 5) 0).isNone
+
+def deep : Problem 1 4 := ⟨records,{two with rows := [
+    (0,.tagged "id" (.atom 3)),(0,.tagged "next" (.var 1)),
+    (1,.tagged "next" (.var 2)),(2,.tagged "id" (.atom 4)),
+    (2,.tagged "next" (.var 0))]},2⟩
+def spine : Policy 4 := .target (fun q => if q = 1 then some 5 else none)
+  [(0,"next",0),(0,"id",1)]
+#guard deep.infer.any fun a => (deep.later a spine 0).any both
+#guard deep.infer.any fun a => (deep.later a spine 0 [(2,0)]).isNone
+#guard deep.infer.any fun a => (deep.later a (want "id" 5) 0).isNone
+
+def mark : Mark 1 := raw ⟨1,0⟩
+def hidden : Mark 1 := ⟨mark.key,fun _ => -1⟩
+def functions (input output : Events 1) : Nodes 1 4
+  | ⟨0,_⟩ => .var
+  | ⟨1,_⟩ => .var
+  | ⟨2,_⟩ => .arrow 2 [mark] 1 [hidden]
+  | _ => .arrow 0 input 3 output
+
+def fn (input output : Events 1) (cs : List (Edge 4) := []) :=
+  analyze (functions input output)
+    {output := .var 0, rows := [(0,.tagged "id" (.atom 4))], base := cs} [] idCase 5
+#guard (fn [] [mark,hidden]).infer.any fun a =>
+  decide ((0,2) ∈ a.types.cache ∧ (1,3) ∈ a.types.cache)
+#guard (fn [mark] [hidden] [(2,1)]).infer.isNone
+#guard (fn [] [hidden] [(1,2),(0,3)]).infer.isSome
+#guard (fn [] [hidden] [(3,0)]).infer.isNone
+#guard (fn [hidden] [hidden]).infer.isNone
+#guard (fn [] [mark]).infer.isNone
+#guard (fn [] []).infer.isNone
+
+def number := Open.one (n := 1) "id" (.isZero (.var 0)) (.var 0)
+def unknown : Batch 4 := {output := .var 0,rows := [(0,.tagged "id" (.atom 2))]}
+#guard (analyze records unknown [] number 1).infer.any fun a => decide ((2,0) ∈ a.types.cache)
+#guard (analyze records {unknown with base := [(1,2)]} [] number 1).infer.isNone
+def guardPlan : Open.Plan 1 := Open.plan (.casesOf (.var 0)
+    (.cons .bind (.lit (.int 1)) (some (.var 2))
+      (.cons .bind (.lit (.int 0)) none .nil))) {vars := [.var 0,.var 1]}
+def guardInput : Batch 4 := {two with rows := (1,.atom 2) :: two.rows}
+#guard (analyze records guardInput [] guardPlan 0).infer.any fun a => decide ((2,1) ∈ a.types.cache)
+#guard (analyze records {guardInput with base := [(0,2)]} [] guardPlan 0).infer.isNone
+
+def resumePlan := Open.catchPlan (n := 1) root .glob (Flag.operations ⟨1,1⟩)
+  (Open.returnId "id") {} ⟨.var 0,.var 0⟩
+def resume : Problem 1 4 := ⟨records,two.plan resumePlan,2⟩
+#guard resume.infer.any fun a => accepts a.table resume.batch.output (.int 3) &&
+  accepts a.table resume.batch.output (.tag "id" (.int 4))
+#guard resume.infer.any fun a => (resume.later a (.bare 5) 0).isNone
+def mixed : Policy 4 := .target (fun _ => some 5) [(0,"id",1)]
+#guard resume.infer.any fun a => (resume.later a mixed 0).any both
+#guard resume.infer.any fun a => (resume.later a mixed 0 [(2,1)]).isNone
+
+def packed : Nodes 1 4
+  | ⟨0,_⟩ => .var
+  | ⟨1,_⟩ => .pair 0 1
+  | ⟨2,_⟩ => .variant 8 3
+  | _ => .variant 8 2
+def pack := analyze packed
+  {output := .var 0, rows := [(0,.tagged "id" (.atom 4))]} [] idCase 5
+#guard pack.infer.any fun a => decide ((3,2) ∈ a.types.cache)
+#guard pack.infer.any fun a => (pack.later a .any 0 [(2,0)]).isNone
+
+def recursiveRecords : Nodes 1 4
+  | ⟨0,_⟩ => .var
+  | ⟨1,_⟩ => .record [(7,0),(9,3)]
+  | ⟨2,_⟩ => .record [(7,1),(9,4)]
+  | _ => .record [(7,2),(9,5)]
+def group : Block 1 :=
+  [⟨1,{vars := [.var 0]},.casesOf (.var 0) (Open.returnId "id")⟩,
+   ⟨0,{vars := [.var 1]},.tagged "id" (.var 0)⟩]
+def recGroup := analyze recursiveRecords two group idCase 5
+#guard recGroup.infer.any both
+#guard recGroup.infer.any fun a => (recGroup.later a .any 0 [(2,0)]).isNone
+#guard (analyze recursiveRecords extra group idCase 5).infer.isNone
+#guard (analyze recursiveRecords {two with rows := []} group idCase 5).infer.any fun a =>
+  !(accepts a.table recGroup.batch.output (.int 3))
+
+#guard Cycle.loop.infer.isSome
+#guard Cycle.loop.infer.any fun a => (Cycle.loop.later a .any 0 [(2,1)]).isNone
+
+end Fresh.Effect.Branch.Regular.Nested.Tests
+
+#print axioms Yulang.FiniteWorklist.nodup_bound
+#print axioms Yulang.FiniteWorklist.saturated
+#print axioms Yulang.FiniteHorn.saturate_length_le
+#print axioms Yulang.RegularNestedModels.inspect_sound
+#print axioms Yulang.RegularSchemeInference.infer_principal_exact
+#print axioms Yulang.RegularSchemeInference.infer_none_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.local_of
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.bare_atom
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.joint
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.start
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.next
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.transfer
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.collect_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Policy.collect_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.translate_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Batch.emit_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Batch.edges_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Batch.minimize
+#print axioms Fresh.Effect.Branch.Regular.Nested.Batch.edge_models
+#print axioms Fresh.Effect.Branch.Regular.Nested.row_refl
+#print axioms Fresh.Effect.Branch.Regular.Nested.row_trans
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.model_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.model_edges
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.inferred_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.rejects
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.solved
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.capacity
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.models_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.output_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.bare_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.watch_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Batch.plan_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Batch.project_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Batch.block_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.analyze_models
+#print axioms Fresh.Effect.Branch.Regular.Nested.analyze_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.more_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Problem.later_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.finite_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.one_output
+#print axioms Fresh.Effect.Branch.Regular.Nested.Cycle.recursive
+#print axioms Fresh.Effect.Branch.Regular.Nested.Cycle.preserved
+#print axioms Fresh.Effect.Branch.Regular.Nested.Cycle.no_tree
+#print axioms Fresh.Effect.Branch.Regular.Nested.Cycle.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Cycle.separation
+#print axioms Fresh.Effect.Branch.Regular.Nested.one_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.catch_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.same_tag
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Tests
+
+def main : Nodes 1 6
+  | ⟨0,_⟩ => .var
+  | ⟨1,_⟩ => .var
+  | ⟨2,_⟩ => .arrow 0 [] 0 []
+  | ⟨3,_⟩ => .record [(7,0)]
+  | ⟨4,_⟩ => .record [(7,1)]
+  | _ => .var
+
+abbrev R := Ref 6
+def slots : Tail 6 := fun _ _ => 7
+def view (a : R) := inspect main slots a
+def ps : Pattern R := [{ label := 7, input := 2, binder := 3, fallback := some 0 }]
+def body : Problem 1 6 := ⟨main,{output := .zero,base := [(3,0)]},4⟩
+def site (call : Call R) : Site 1 6 := ⟨body,ps,view,call⟩
+def result (s : Stage (Answer 1 6)) := match s with
+  | .ready a => some a.types.output.val
+  | _ => none
+def failed {A} : Stage A → Bool
+  | .fail => true
+  | _ => false
+def pending {A} : Stage A → Bool
+  | .wait => true
+  | _ => false
+
+#guard pack 19 (some true) (fun _ => some false) (.c []) = some ⟨none,[19]⟩
+#guard pack 19 (some true) (fun _ => some false) (.c [.pos 1]) = some ⟨some [],[1]⟩
+#guard pack 19 (some true) (fun _ => some false) (.direct [1]) = some ⟨none,[1]⟩
+#guard pack 19 none (fun _ => some false) (.c [.pos 1]) = none
+#guard pack 19 none (fun _ => none) (.c [.pos 2,.named 7 1,.pos 3,.named 8 4]) =
+  some ⟨some [(7,1),(8,4)],[2,3]⟩
+#guard result (site (.c [.pos 0])).infer = some 0
+#guard failed (site (.c [])).infer
+#guard failed (site (.direct [0])).infer
+#guard result (site (.c [.named 7 0])).infer = some 4
+#guard result (site (.c [.pos 0,.named 7 0,.named 9 1])).infer = some 0
+#guard result (site (.c [.pos 5])).infer = some 4
+#guard result (site (.c [.pos 5,.pos 0])).infer = some 0
+#guard failed (site (.c [.pos 6])).infer
+#guard failed (site (.c [.named 7 1])).infer
+#guard failed (site (.c [.pos 1,.named 7 0])).infer
+#guard failed (site (.c [.pos 5,.pos 0,.pos 0])).infer
+#guard result (site (.c [.named 7 0,.named 7 1])).infer = some 4
+#guard failed (site (.c [.named 7 1,.named 7 0])).infer
+
+def explicit (d : Shape R) : Site 1 6 :=
+  {site (.c [.pos 7,.pos 0]) with view := fun _ => .record d}
+#guard result (explicit (.fixed empty)).infer = some 0
+def required : Pattern R := [⟨7,2,3,none,.required⟩]
+#guard failed {site (.c [.pos 0]) with params := required}.infer
+#guard failed {site (.c [.named 8 0]) with params := required}.infer
+#guard result {site (.c [.named 7 0]) with params := required}.infer = some 4
+#guard failed {site (.c [.named 7 0]) with params := [⟨7,2,3,some 0,.required⟩]}.infer
+#guard failed {site (.c [.named 7 0]) with params := [⟨7,2,3,none,.optional⟩]}.infer
+#guard failed {site (.c [.named 7 0]) with params := [⟨7,2,3,some 1,.optional⟩]}.infer
+#guard failed {site (.c [.named 7 0]) with params := ps ++ ([⟨9,2,3,none,.inferred⟩] : Pattern R)}.infer
+
+def num : Shape R := .fixed (single 7 0)
+def bit : Shape R := .fixed (single 7 1)
+def hole : Shape R := .unknown (fun _ => 7)
+#guard result (explicit (.merge num bit)).infer = some 0
+#guard failed (explicit (.merge bit num)).infer
+#guard failed (explicit (.alt num bit)).infer
+#guard result (explicit (.merge (.alt (.fixed empty) num) num)).infer = some 0
+#guard failed (explicit (.merge (.alt (.fixed empty) num) bit)).infer
+#guard result (explicit (.merge num hole)).infer = some 0
+def constrain (c : Site 1 6) (cs : List (Edge 6)) : Site 1 6 :=
+  { c with body := {c.body with batch := {c.body.batch with base := c.body.batch.base ++ cs}} }
+#guard failed (constrain (explicit (.merge hole num)) [(1,7)]).infer
+#guard result (constrain (explicit (.merge num hole)) [(1,7)]).infer = some 0
+#guard result (constrain (explicit (.merge hole num)) [(0,7)]).infer = some 0
+#guard failed {explicit hole with params := required}.infer
+#guard result {explicit (.merge hole num) with params := required}.infer = some 0
+
+def delayed := site (.c [.pos 7])
+def intLater := constrain delayed [(0,7),(7,0)]
+def recordLater := constrain delayed [(5,7),(7,5)]
+#guard pending delayed.infer
+#guard pending (delayed.retry slots)
+#guard pending ((constrain delayed [(7,0)]).retry slots)
+#guard result (intLater.retry slots) = some 0
+#guard result (recordLater.retry slots) = some 4
+#guard failed ((constrain delayed [(6,7),(7,6)]).retry slots)
+#guard failed ((constrain delayed [(1,7),(7,1)]).retry slots)
+
+def tagged : Problem 1 6 := analyze main
+    {output := .var 0, rows := [(0,.tagged "id" (.atom 4))]}
+    [] (Open.one "id" (.var 0) (.var 0)) 4
+def through := {site (.c [.named 7 1,.pos 0]) with body := tagged}
+#guard result through.infer = some 0
+#guard failed (constrain through [(3,0)]).infer
+#guard pending {through with body := {tagged with focus := 7}}.infer
+
+namespace Run
+open Eval
+
+abbrev Log := List Nat
+def tick (x : Nat) : Eval.Expr Log Nat := fun s => (s.length,s ++ [x])
+def args0 : List (Arg (Eval.Expr Log Nat)) :=
+  [.pos (tick 10),.named 7 (tick 20),.pos (tick 30),.named 8 (tick 40)]
+#guard arrange 99 none (fun _ => none) args0 [] =
+  (some ⟨some [(7,1),(8,3)],[0,2]⟩,[10,20,30,40])
+def composed := merge [field 7 (tick 10),field 7 (tick 20),field 8 (tick 30)] []
+#guard composed.1 7 = some 0
+#guard composed.1 8 = some 2
+#guard composed.2 = [10,20,30]
+
+def a : Binding Nat Nat Log := ⟨⟨7,0,0,some 0,.inferred⟩,1,fun _ s => (20,s ++ [10])⟩
+def b : Binding Nat Nat Log :=
+  ⟨⟨8,0,0,some 0,.inferred⟩,2,fun env s => ((env 1).getD 0 + 5,s ++ [11])⟩
+def need : Binding Nat Nat Log := ⟨⟨9,0,0,none,.inferred⟩,3,fun _ => tick 12⟩
+def args1 (r : Row Nat) := Eval.bind r [a,b] (single 1 99) []
+#guard (args1 empty).2 = [10,11]
+#guard ((args1 empty).1.bind (· 2)) = some 25
+#guard (args1 (single 7 3)).2 = [11]
+#guard ((args1 (single 7 3)).1.bind (· 2)) = some 8
+#guard (args1 (fields [(7,1),(8,2)])).2.isEmpty
+#guard (Eval.bind empty [a,need,b] empty []).1.isNone
+#guard (Eval.bind empty [a,need,b] empty []).2 = [10]
+#guard (Eval.bind empty [need,a,b] empty []).2 = []
+
+end Run
+end Fresh.Effect.Branch.Regular.Nested.Args.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.append
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.shadow
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Field.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Field.realized
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Shape.inhabited
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Shape.fixed_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Shape.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Shape.fixed_choices
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Shape.merged
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Shape.default_field
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Shape.hidden
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Param.check_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Param.expect_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Pattern.empty_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Pattern.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Pattern.default_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.insert_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.wait_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.stable
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.named_first
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.positional
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.pack_stable
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Stage.bound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.named
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.by_position
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.no_retry
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.deferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.walk_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.check_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.all_pos
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.prepare_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.compile_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.deferred_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.rejects
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.cached
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.witness_sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.preserved
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.resume
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.order
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.state
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.named
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.strict
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.hidden
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.supplied
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.missing
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.miss
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.succeeds
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.covers_extend
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.safety
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Eval.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.spread_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.forward
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.same_input
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.omitted
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.packed
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.learned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.unchanged
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.retry_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Site.retry_principal
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Tests
+
+def result {n k} : Stage (Answer n k) → Option Nat
+  | .ready a => some a.types.output.val
+  | _ => none
+
+def failed {A} : Stage A → Bool
+  | .fail => true
+  | _ => false
+
+def pending {A} : Stage A → Bool
+  | .wait => true
+  | _ => false
+
+-- my f {x = 0} y = x + y
+def f (args : Arguments) : Program :=
+  ⟨[{ label := 7, name := 10, fallback := some (.num 0) }], [11], .add (.var 10) (.var 11), args⟩
+def omitted := f (.ordinary (.c [.pos (.num 2)]))
+def named := f (.ordinary (.c [.pos (.num 2),.named 7 (.num 1)]))
+def written (r : Record) := f (.explicit r [.num 2] false)
+
+#guard result omitted.infer = some 0
+#guard omitted.run = some (.num 2)
+#guard result named.infer = some 0
+#guard named.run = some (.num 3)
+#guard result (written .empty).infer = some 0
+#guard (written .empty).run = omitted.run
+#guard failed (f (.ordinary (.c []))).infer
+#guard failed (f (.ordinary (.direct [.num 2]))).infer
+#guard result (f (.explicit .empty [.num 2] true)).infer = some 0
+#guard failed (f (.ordinary (.c [.pos (.bit true)]))).infer
+#guard failed (f (.ordinary (.c [.named 7 (.bit false)]))).infer
+#guard failed (written (.field 7 (.bit false))).infer
+#guard failed (written (.field 9 (.var 404))).infer
+#guard failed (written (.var 404)).infer
+#guard failed {named with body := .var 7}.infer
+#guard result {named with body := .bind 11 (.num 0) (.zero (.var 11))}.infer = some 1
+#guard {named with body := .bind 11 (.num 0) (.zero (.var 11))}.run = some (.bit true)
+
+def left := Record.field 7 (.num 4)
+def right := Record.field 7 (.bit true)
+def spread := written (.bind 1 left (.merge (.var 1) right))
+#guard result spread.infer = some 0
+#guard spread.run = some (.num 6)
+#guard failed (written (.merge right left)).infer
+#guard failed (written (.merge left (.field 7 (.zero (.bit false))))).infer
+#guard failed (written (.branch (.bit true) left right)).infer
+#guard failed (written (.branch (.num 0) left .empty)).infer
+#guard result (written (.branch (.zero (.num 1)) left .empty)).infer = some 0
+#guard (written (.branch (.zero (.num 1)) left .empty)).run = some (.num 2)
+
+def next : Decl := ⟨8,12,some (.add (.var 10) (.num 5)),.optional⟩
+def two := {named with params := named.params ++ [next], body := .add (.var 12) (.var 11)}
+#guard result two.infer = some 0
+#guard two.run = some (.num 8)
+#guard failed {two with params := next :: named.params}.infer
+#guard failed {named with params := [⟨7,10,some (.var 11),.optional⟩]}.infer
+#guard failed {named with params := [⟨7,10,some (.bit false),.optional⟩]}.infer
+#guard failed {named with params := [⟨7,10,none,.optional⟩]}.infer
+#guard failed {omitted with params := [⟨7,10,none,.required⟩]}.infer
+#guard result {named with params := [⟨7,10,none,.required⟩]}.infer = some 0
+
+def mixed : List (Arg Term) :=
+  [.pos (.num 3),.named 7 (.num 4),.pos (.num 5),.named 7 (.bit false)]
+def sum : Program := {f (.ordinary (.c mixed)) with
+  positional := [11,12], body := .add (.var 10) (.add (.var 11) (.var 12))}
+#guard result sum.infer = some 0
+#guard sum.run = some (.num 12)
+#guard result {sum with args := packed mixed}.infer = some 0
+#guard {sum with args := packed mixed}.run = sum.run
+#guard failed {sum with args := .ordinary (.c (mixed ++ ([.named 7 (.zero (.bit true))] : List (Arg Term))))}.infer
+#guard {sum with args := .ordinary (.c [.pos (.num 1),.pos (.num 2)])}.run = some (.num 3)
+
+def curried := f (.ordinary (.c [.named 7 (.num 1)]))
+#guard result curried.infer = result (f (.explicit (.field 7 (.num 1)) [] false)).infer
+#guard (result curried.infer).isSome
+def extra := f (.ordinary (.c [.pos (.num 1),.pos (.num 2)]))
+#guard failed extra.infer
+#guard pending {extra with body := .var 11}.infer
+
+-- A later use of a monomorphic result constrains its original argument.
+def identity (t : Term) := {omitted with body := .var 11, args := .ordinary (.c [.pos t])}
+def use (t : Term) := Chain.bind 20 (identity t) (.result (f (.ordinary (.c [.pos (.var 20)]))))
+#guard result (use (.num 3)).infer = some 0
+#guard (use (.num 3)).run = some (.num 3)
+#guard failed (use (.bit true)).infer
+def fallback := Chain.bind 20 named (.result
+  {omitted with params := [⟨7,10,some (.var 20),.optional⟩]})
+#guard result fallback.infer = some 0
+#guard fallback.run = some (.num 5)
+#guard failed (Chain.bind 20 curried (.result (f (.ordinary (.c [.pos (.var 20)]))))).infer
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Tests
+
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Build.some_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Build.pure_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Build.Yields_none
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Build.read_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Build.emit_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Build.bind_iff
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Term.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Term.default_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Record.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.scalar_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.c_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Arguments.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.addr_fresh
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.addr_inj
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.layout_addr
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.disjoint
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.unique
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Unique.shifted
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Unique.separate
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.unallocated
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.variable_input
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.spine
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.curry_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.define_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.generateAt_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.lowerAt_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.lower_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.deferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.rejects
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.ordinary_ready
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Each.length
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.positions_length
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Arguments.ready
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Spine.walkable
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defines.spine_ok
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.settledAt
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.within_arity
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Unique.split
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defines.owned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.apart
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.combine_owned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.agree
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.realizes
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.combined
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.compiled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.owned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.compileAt_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.no_wait
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.owned
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.no_wait
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.lower_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.inferred
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.sound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.models_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.feasible
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.settled
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.rejects
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.principal
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.proper
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Proper.up
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Proper.num
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Proper.bit
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.extend
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Term.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.overlay_rel
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.fixed_rel
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.single_rel
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Record.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.values_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.collect_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.ordinary_supplies
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Arguments.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.positional_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.select_safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defines.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.safeAt
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.safeAt
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Chain.safe
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Defines.optional
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.positional_build
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.positional_values
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.omitted
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.omitted_run
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.named_exact
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.named_pattern
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Each.unpack
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.repack
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.packedAt
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.packed_instance
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.packed_values
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Program.packed_run

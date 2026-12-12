@@ -17,6 +17,8 @@ constructors and no satisfiability or solution hypothesis.
 
 namespace Yulang.LayerBoundTemplates
 
+attribute [local instance] FiniteWorklist.finMembership
+
 open StructuralBase RegularValueTypes
 
 universe u v w

@@ -24,6 +24,8 @@ are separate responsibilities.
 
 namespace Yulang.ValueBounds
 
+attribute [local instance] FiniteWorklist.finMembership
+
 open StructuralBase
 
 universe u v

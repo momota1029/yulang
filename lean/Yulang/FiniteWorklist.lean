@@ -16,6 +16,14 @@ namespace Yulang.FiniteWorklist
 
 variable {Vertex : Type}
 
+-- Use the supplied equality decision even for Fin, whose default
+-- Boolean membership goes through a classical order instance.
+def decideMember [DecidableEq Vertex] (x : Vertex) (xs : List Vertex) :
+    Decidable (x ∈ xs) := inferInstance
+
+@[instance_reducible] def finMembership {n : Nat} (x : Fin n) (xs : List (Fin n)) :
+    Decidable (x ∈ xs) := decideMember x xs
+
 inductive Path (successors : Vertex → List Vertex) : Vertex → Vertex → Prop where
   | nil (vertex : Vertex) : Path successors vertex vertex
   | cons : middle ∈ successors source → Path successors middle target →
@@ -110,6 +118,25 @@ theorem Invariant.visit {successors : Vertex → List Vertex} {initial current :
     · exact Or.inr (List.mem_append_left _ edge)
     · exact move target (invariant.frontier source earlier target edge)
 
+/-- Remove the occurrence witnessed by membership, without choosing
+    an equality test for arbitrary vertices. -/
+theorem nodup_bound {xs ys : List Vertex} (distinct : xs.Nodup) (sub : xs ⊆ ys) :
+    xs.length ≤ ys.length := by
+  induction xs generalizing ys with
+  | nil => exact Nat.zero_le _
+  | cons x xs ih =>
+    obtain ⟨fresh,rest⟩ := List.nodup_cons.mp distinct
+    obtain ⟨l,r,rfl⟩ := List.mem_iff_append.mp (sub (.head _))
+    have tail : xs ⊆ l ++ r := by
+      intro y m
+      rcases List.mem_append.mp (sub (.tail x m)) with a|b
+      · exact List.mem_append_left _ a
+      rcases List.mem_cons.mp b with rfl|b
+      · exact False.elim (fresh m)
+      · exact List.mem_append_right _ b
+    simp only [List.length_cons,List.length_append,← Nat.add_assoc]
+    exact Nat.succ_le_succ (by simpa only [List.length_append] using ih rest tail)
+
 /-- At capacity, every possible configuration has already been visited.
 Otherwise adjoining a missing configuration contradicts the finite bound. -/
 theorem saturated [DecidableEq Vertex] (vertices seen : List Vertex) (complete : ∀ vertex, vertex ∈ vertices)
@@ -118,7 +145,7 @@ theorem saturated [DecidableEq Vertex] (vertices seen : List Vertex) (complete :
   by_cases present : vertex ∈ seen
   · exact present
   · have enlarged : (vertex :: seen).Nodup := List.nodup_cons.mpr ⟨present, distinct⟩
-    have bound := enlarged.length_le_of_subset (fun candidate _ => complete candidate)
+    have bound := nodup_bound (ys := vertices) enlarged (fun candidate _ => complete candidate)
     simp only [List.length_cons] at bound
     omega
 

@@ -1,0 +1,2726 @@
+# 型推論の核と effect の検証
+
+Draft · 2026-12-12。独立した断片の検証用モデル。言語仕様の追加決定は含まない。
+
+[式 §3](../../spec/03-expressions.md) のリテラルを種類に消去し、変数は単相環境への添字とする。
+ラムダは一引数で、適用、両腕を持つ if、単一フィールドの record と参照を任意に組み合わせられる。
+[型 §4.7](../../spec/04-types.md) と [推論 §10.2、§10.5](../../spec/10-inference-core.md) に基づき、
+最初の核では純粋な場合だけを扱う。要求は any、基底型、フィールド参照、引数と結果への要求を持つ呼び出しである。
+すべての要求について、T が通るなら S も通るとき S ≤ T とする。
+
+普通の関数を handler 型として使う変換と、呼び出し元の effect を保護する仕組みは
+[effect の節](#普通の関数を-handler-型として使うときの-effect) にまとめる。
+
+## 入力型を具体化した核
+
+[Inference.lean](Inference.lean) の Expr は各ラムダに内部の入力型 Input を持つ。
+このモデルでは Input を any、int、str、bool、単一フィールド、関数からなる閉じた有限木に限る。
+結果型 Ty にはさらに never と union がある。関数の結果は Ty であり、関数を返す式も扱う。
+
+Typing は infer、project、invoke を参照しない。引数型 U で呼んだ結果に D を要求する観測を call U D と書く。
+適用結果を T とできる条件は、T が通るすべての D に対して関数が call U D を通ることである。
+invoke_ok は引数を受け取れない場合に call U any が失敗し、成功時には結果型が通る要求と
+呼び出しで通る要求が一致することを示す。関数の union では全候補が引数を受け取る必要がある。
+
+- arrow_order は (A → S) ≤ (B → T) と B ≤ A かつ S ≤ T の同値を示す。
+- sound は推論結果そのものに型付けを与える。complete は任意の型付けからそれ以下の型への推論成功を導く。
+- principal は任意の Γ、e、T について Typing Γ e T と「infer Γ e がある S を返し S ≤ T」の同値を示す。
+- rejection は失敗と型付け不能の同値を示す。
+
+## 無注釈のラムダ
+
+[Search.lean](Search.lean) の Raw はラムダに型を持たない。独立した型判断 Derives は
+ラムダごとに許可された入力型を一つ選び、本文の全参照で共有する。
+search は指定した候補リスト p から各ラムダの入力を選ぶ全組合せを調べ、成功した結果を列挙する。
+候補数を n、ラムダ数を k とすると具体化は n^k 通りあり、重複も残る。
+
+- search_exact は候補を p に限った型判断と「結果リストにある S が S ≤ T を満たす」の同値を示す。
+  search_rejection も同じ範囲で成立する。
+- unbounded_exact は候補制限のない型判断と「ある有限リスト p で search が T 以下の型を返す」の同値を示す。
+  p は型付けごとに異なり得る。例えば恒等関数を int に適用すると、候補が str だけなら失敗し、int を加えると成功する。
+  後述の finite_witness が、型付け可能性の判定に十分な候補集合を Γ と e から計算する。
+- identity_no_least は、この断片で無注釈の恒等関数に付く単相型のうち、すべての型付け以下になるものが存在しないことを示す。
+  以下では型変数と残余制約を持つスキームで全型付けを表す。
+
+## 候補列挙を使わない主型スキーム
+
+[Scheme.lean](Scheme.lean) の `synth Γ e` は無注釈の Raw から有限の Scheme を生成する。
+入力は単相環境と式だけである。ラムダを先行順に数え、各引数に独立した型変数を一つ割り当てる。
+同じ束縛への参照はすべて同じ変数を使う。変数の代入範囲は上記の Input 全体である。
+
+| 式の例 | 変数 | 結果の型式 | 残余制約 |
+| --- | --- | --- | --- |
+| `\x -> x` | α | α → α | なし |
+| `\f x -> f x` | α, β | α → β → result(α, β) | α が β を引数として受け取れる |
+| `\x -> x.name` | α | α → select(name, α) | α が name を持つ |
+
+result と select は型上の演算である。Scheme.instantiate は引数型の個数と制約を検査してから結果を返す。
+呼び出しと参照の制約は要求を使って検査する。型式の評価を全域関数にするため、未定義の演算には
+内部で never を置く。対応する制約が失敗するため、生成したスキームの具体化がその値を成功として返すことはない。
+未束縛変数には充足不能な制約を出す。分岐は条件の bool 要求と両腕の制約を残す。
+
+- synth_sound は、具体化が返す型に対する無注釈式の型付けを与える。
+- synth_complete は、任意の型付けから、それ以下の型を返す代入の存在を導く。
+- synth_principal は、任意の環境 Γ、式 e、型 T で、候補制限のない Derives Γ e T と
+  (synth Γ e).Instance T の同値を示す。Instance は代入と、具体化結果から T への拡大を許す。
+  証明では Search の有限な導出に関する補題を再利用する。生成と具体化は search を呼ばない。
+- synth_satisfiable は残余制約をすべて満たす代入の存在と、型付け可能性の同値を示す。
+  型付け不能な式にも synth はスキームを返す。その場合は具体例が一つもない。
+
+## 環境の型変数を捕捉する let 多相
+
+[一般化 §4.7](../../spec/04-types.md) と [推論 §10.5.1](../../spec/10-inference-core.md) のうち、
+純粋な非再帰 let の一般化経路を扱う。右辺を検査し、その中で導入した型変数だけを利用ごとに
+独立に具体化する。たとえば `x : α` のもとで `f = \y -> x` のスキームは `∀β. β → α` になる。
+引数を int と str に具体化しても、両方の結果が同じ α を参照することを constant で示す。
+
+[Capture.lean](Capture.lean) の `prepare Δ e` は外側の型変数の解を受け取る前にスキームを作る。
+Δ は Symbolic の列であり、一つの型変数を複数の束縛から参照できる。関数の引数型や field の
+内部も走査し、環境に現れる最大番号の次から e のラムダに番号を振る。環境に型変数がなければ
+0 から始める。origins は生成された結果型と制約に現れる各番号について、環境に実際に現れるか、
+右辺のラムダに割り当てた範囲に属するかのいずれか一方が成り立つことを示す。
+番号に抜けがあっても、環境の要素数を新しい番号として使うことはない。
+
+局所変数を含まない制約は shared に、それ以外は perUse に置く。環境と局所の両方を参照する
+制約も両辺を保ったまま perUse に置く。Package.run は共有部分を一度検査し、右辺と各利用箇所で
+局所部分を検査する。成功時には先頭に右辺の型、続いて利用順の型を返す。runLocal は共有部分を
+検査しないので、単独ではパッケージ全体の成功判定には使えない。
+
+[CaptureLet.lean](CaptureLet.lean) では次の二つを区別する。
+
+- run_eq は任意の Δ、Raw 式 e、外側の代入 ρ、右辺の代入、任意の有限列の利用側の代入について、
+  Package.run の結果と、Δ に ρ を代入してから既存の synth で各箇所を具体化した結果の一致を示す。
+  型引数の個数の誤りや制約違反による失敗も含む。
+- let_exact は局所代入を存在量化し、各結果からの型の拡大を許す。任意の要求型列について、
+  Package.Admits が成立することと、同じ外側の環境で右辺に一つ以上の型を導出でき、かつ
+  各要求型を個別に Derives で導出できることは同値である。利用がゼロでも右辺の導出が要る。
+
+### 環境と局所変数をまたぐ部分型制約
+
+[CaptureBounds.lean](CaptureBounds.lean) の attach は、同じ番号体系で書いた
+Symbolic 間の不等式をスキームに追加する。環境の番号の抜けや局所変数の範囲外を参照する
+不等式は拒否する。bounded_exact は、右辺と各利用箇所で元の全不等式を直接課したときと、
+共有部分を分けてから課したときの解集合が、型列も含めて一致することを示す。
+外側の代入は全箇所で一つに固定する。不等式の意味は両辺の評価結果に対する Below であり、
+任意の追加不等式の解を探索する手続きは含まない。
+
+`x : α` と `f : α → α` を捕捉する `\g -> f (g x)` を考える。g に `β → γ` を選ぶと、
+実際の生成器が出す検査の成功条件はちょうど `α ≤ β` かつ `γ ≤ α` となる（callback_exact）。
+g に `int → int` を選ぶ場合も `str → str` を選ぶ場合も、個別に α を選べば成功する。
+二つの具体化を一つの α で同時に満たす解はない（cannot_freshen_capture）。
+
+この層への入力は右辺と利用箇所の列である。一般化経路に入れる構文上の値かどうかの判定、
+let 本体からの利用箇所の抽出、入れ子の let、method 選択、再帰 SCC との統合は対象外である。
+
+## 充足可能性の決定と主型推論
+
+[Solver.lean](Solver.lean) の `inferRaw Γ e : Option Scheme` が無注釈式の入口である。
+外部から型候補や深さを指定する必要はない。対象はこの断片の任意の単相環境 Γ と任意の Raw 式 e である。
+手書きの任意の Scheme を解く定理は含まない。
+
+| 定理 | 主張 |
+| --- | --- |
+| solve_exact | solve Γ e が true を返すことと synth Γ e の制約に解があることは同値 |
+| raw_success | 成功時のスキームには解があり、任意の T についてそのスキームの具体例であることと Derives Γ e T は同値 |
+| raw_principal | 任意の T について Derives Γ e T と「inferRaw Γ e がある s を返し s.Instance T」が同値 |
+| raw_rejection | inferRaw Γ e が none を返すことと、どの T でも Derives Γ e T が成立しないことは同値 |
+| solve_eq_reference | 任意の Γ と e で solve と Reference.solve の真偽値が一致する |
+| inferRaw_eq_reference | 任意の Γ と e で inferRaw と Reference.inferRaw が返す Option Scheme が等しい |
+
+### 循環する要求の早期検出
+
+[Cycle.lean](Cycle.lean) は、関数型の入力側へ連続して降りられる段数の偶奇を利用する。
+有限の Input について、関数以外は偶数、関数は入力の偶奇を反転したものになる。
+この判定を Ty に拡張した述語を P とする。never は真、union は両腕の論理積とする。
+入力の反変性により、X ≤ Y かつ P(Y) ならば P(X) である（Input 上の odd_sub）。
+call_clause は呼び出し F A が成功するために P(F) または P(A) が必要だと示す。
+
+例えば `f = \x -> x x` の本文では P(X) が必要になる。X を any → any とすれば満たせる。
+一方、`f f` に現れる二つのラムダの引数型を X、Y とすると、両方の本文から P(X) と P(Y) が必要になる。
+外側の呼び出しは ¬P(X) または ¬P(Y) を要求する。この三つは同時に成り立たない。
+[Audit.lean](Audit.lean) の omega_detected はこの例の検出をカーネルで計算し、
+omega_untypable はこの断片で型付けが存在しないことを示す。
+
+検査はラムダ引数・ラムダ・union から取り出せる条件を含意グラフにする。
+呼び出しごとに補助変数を一つ置き、両側の union の全組合せを作らずに辺を張る。
+ある条件とその否定が相互に到達可能なら、どちらを選んでも矛盾する。
+no_conflict は任意の充足可能な Scheme がこの検査に通ることを示す。
+検出時は反復回数の指定が 0 でも some false を返す。検出できなかった式は通常の推論へ進む。
+フィールド参照や適用結果の内部に隠れた依存関係など、すべての循環をこの検査で発見する保証はない。
+また、再帰型を許す体系への適用には偶奇の定義から再検討が必要になる。
+
+### 必要な構成子だけを決める
+
+[Reference.lean](Reference.lean) に有限列挙を含む旧版を保存している。現在の solve は
+入力型の候補を列挙しない。型付け可能性が確定したら、inferRaw は成功時に元のスキームを返す。
+例えば恒等関数の引数には任意の深さの有限木を代入できる。判定中に選んだ解でスキームを特殊化しない。
+
+1. [Refine.lean](Refine.lean) の I と T は未知の部分木を番号付きの穴で表す。
+   穴に仮に any を入れて検査する。環境に書かれた any は固定する。
+   例えばフィールド参照で穴に出会うと、その位置に必要なフィールド名を返す。
+   関数の入力を比較するときは向きを反転する。Sim は、仮の代入での結果が具体的な検査と一致すること、
+   任意の解が報告された要求を満たすことを同時に表す。
+2. [Pass.lean](Pass.lean) の visit はこの検査を式全体に適用する。run_ok は結果を具体化の成否に結び付ける。
+   prepare はラムダの番号と環境の変換を反復の前に確定し、検査用の関数を作る。
+   prepare_ok はこの関数が run と等しいことを示す。
+3. [Progress.lean](Progress.lean) の next は、報告された穴に構成子を一つ置き、必要な子を新しい穴にする。
+   他の穴の番号は一斉にずらす。advance は既存の解が引き続き表現できることと、
+   解がある限り確定した構成子の個数が狭義に増えることを示す。
+4. [Limit.lean](Limit.lean) の initial_model は、型付け可能なら構成子数が limit 以下の解があることを
+   finite_witness から導く。解を保ったままこの個数を超えることはできない。
+   実行時には反復数に対して整数の二進対数を取る。reached_iff は巨大な limit を直接構築せずに
+   同じ比較ができることを示す。
+5. [Decide.lean](Decide.lean) の drive は検査が成功するか、矛盾が確定するか、上限を超える要求が出るまで反復する。
+   full_decision は回数制限を指定しないときに必ず判定が返ることを示す。
+
+### 有限探索で十分な理由
+
+1. [Scheme.lean](Scheme.lean) の small_choices により、型付け可能ならラムダの個数分の入力型を並べた解がある。
+2. [Compress.lean](Compress.lean) の shrink は、観測を保ちたい入力型のリスト A に対し、型を上下から挟む A の要素を状態として使う。
+   上側から any 以外の要求がない所で any を返す。関数入力へ降りるときは上下を交換する。
+   shrink_mono は部分型関係の保存を、shrink_layer は A にある型の最外構成子の保存を保証する。
+   状態は A の部分列の対なので、A の長さが m なら高々 4^m 通りである。
+   trim_mem では各状態に適合する最小サイズの証人を考える。子にはそれより小さい証人があるため、
+   その経路で親と同じ状態には戻れない。これにより縮小後の深さが 4^m 以下になる。
+3. [Transport.lean](Transport.lean) の Rel は縮小前後の型を対応させる。明示された構成子の高さと、
+   ラムダ引数由来の型をさらに何段観測できるかを別々に数える。
+   Rel.test、Rel.invoke_ok、Rel.project_ok が要求、呼び出し、参照の成功を保存する。
+4. [Bound.lean](Bound.lean) の transport はこの対応を式全体に持ち上げる。
+   A には環境中の関数入力とその部分木、any、各ラムダ引数の有限の深さまでの部分木を使う。
+   式と環境に現れないフィールド名の根は除く。必要な観測の深さは
+   `envHeight Γ + 2 * cost e + 1` で十分である。有限木のその深さまでの節点数を width で上から押さえると、
+   A の長さの上限が Γ と e だけで決まる。finite_witness はこの上限で作った候補集合に解があることを示す。
+   縮小前と同じ結果型が得られることは要求しない。
+
+### 実行上の制限
+
+対話的な実行には `probe Γ e` を使う。既定の検査回数は 128 回で、`Refine.decideWith Γ e (some n)` で変更できる。
+some true は受理、some false は拒否、none は未判定を表す。probe_correct が判定した場合の正しさを保証する。
+solve と inferRaw にこの 128 回の制限はない。
+
+| 検証例 | 旧 Reference.probe | 新 probe |
+| --- | --- | --- |
+| `\x -> x.outer.inner` | 未判定 | 3 回目で受理 |
+| x.outer を bool として検査し、同時に x.outer.inner を要求 | 未判定 | 拒否 |
+| x.f に int を渡し、結果の result フィールドを参照 | 未判定 | 受理 |
+
+[Audit.lean](Audit.lean) では 32 段の参照も 32 回では未判定、33 回で受理となることを検査する。
+これは検査回数の比較であり、実行時間のベンチマークは行っていない。
+一回の検査は最初の失敗まで進み、要求を一つ解決すると部分木の置換と式の再検査が必要になる。
+グラフ検査を省いた drive は `f f` で 16 回の検査後も未判定となる。現在の inferRaw は反復前に拒否する。
+グラフ検査では正から負へ向かう辺の始点ごとに最大 2 回の到達可能性探索を行う。
+各探索は辺数に 1 を足した回数までキューから項目を取り出す。同じ始点が重なる場合もあり、全体の線形時間は保証しない。
+早期検出が適用できない場合の反復の理論上限も依然として大きい。
+
+## 型区間と共変・反変の型コンストラクタ
+
+[型の順序 §4.7b](../../spec/04-types.md#L286)、[型引数の向き §6.5](../../spec/06-roles.md#L442)、
+[上下界の伝播 §10.18](../../spec/10-inference-core.md#L681) のうち、有限木に対する
+部分型制約を扱う。入力は型変数を含む不等式の有限列である。式からの制約生成とは独立に、
+型変数が両辺のコンストラクタの内側にあり、制約どうしが循環する場合も扱う。
+
+| 入口 | 入力と結果 |
+| --- | --- |
+| [Interval.solve](IntervalSolver.lean) | 既存の Refine.I の不等式を解き、Input への代入を一つ返す。解がなければ none を返す。 |
+| [Interval.infer](IntervalSolver.lean) | 解があれば、すべての解を残す正規化済みの制約列を返す。 |
+| [Interval.interval](IntervalBounds.lean) | 推論結果から指定した型変数の下界列 lo と上界列 hi を取り出す。 |
+| [Interval.Named.solve と infer](IntervalNamedSolver.lean) | 宣言時の向きの表と、名前付きの型適用を含む制約列を受け取る。solve は名前付きの型への代入を返す。infer は構造型の制約列を返す。 |
+| [Interval.Named.extend](IntervalNamedSolver.lean) | 同じ宣言表のもと、保存した制約列に新たな名前付きの要求を加えて解く。 |
+
+### 解を一つ得ることと全解を残すこと
+
+例えば `int ≤ α ≤ β ≤ any` には、α と β がともに any の解も、ともに int の解もある。
+後から `β ≤ int` を課すと前者は使えなくなる。infer は判定中に見つけた解で変数を固定せず、
+α と β の関係を残す。変数の番号はすべての区間で共有する。別々の区間で同じ番号に
+異なる値を割り当てることはできない。
+
+[Interval.lean](Interval.lean) の Satisfies は、代入で両辺を閉じて既存の Below で比較する。
+Holds は一つの変数がすべての下界以上、すべての上界以下であるという判断である。
+holds_exact は下界列を供給側の union（空なら never）と読むこと、上界を一つずつ要求する
+こととの同値を示す。merge_exact は同じ変数への二組の要求を、下界どうし、上界どうしを
+連結してまとめられることを示す。
+
+- normalize_exact は**任意の代入**について正規化前後の充足の同値を示す。
+- solve_sound は実際に返された代入が元の制約を満たすことを、solve_exact と rejection は
+  成功と解の存在、失敗と解の不在の同値を示す。
+- only_bounds は成功後の不等式の少なくとも片側が変数であることを示す。intervals_exact は
+  任意の代入について、推論が成功し、取り出した全区間をその代入で満たせることと、
+  元の制約をその代入で満たせることの同値を示す。
+- Named.extend_exact は、後から任意の制約列を加えたとき、元の制約と追加分を同時に満たす
+  名前付きの代入が存在することと、extend の成功との同値を示す。
+
+### 構造型の求解手順
+
+1. [IntervalRules.lean](IntervalRules.lean) と [IntervalGraph.lean](IntervalGraph.lean) で
+   元の不等式と各部分式の反射辺から始める。新しい辺を処理済みの辺と両方向につなぎ、
+   同じラベルの field は中身へ、`A → B ≤ C → D` は `C ≤ A` と `B ≤ D` へ分解する。
+   新たに得た辺も同じ作業リストへ戻す。saturate_iff は結果の辺と Derived の導出の同値を示す。
+   正規化では分解済みの親と自明な比較を除く。構築子の衝突は残す。
+2. [IntervalState.lean](IntervalState.lean) の Span は、各部分式に届く具体的な頭を持つ
+   下界と上界を集める。関数の入力へ降りるときは上下を交換する。
+   [step_span](IntervalChild.lean) は、解がある場合、明示された構築子の境界をたどると
+   子の部分式から直接求めた上下界と一致することを示す。
+3. [IntervalBuild.lean](IntervalBuild.lean) で、具体的な上界がなければ any を置き、
+   あればその頭に従って子を組み立てる。同じ経路で同じ Span が再出現したら展開を止める。
+   ある状態に適合する有限木が存在すれば、最小サイズの木を考えられる。必要な各子には
+   より小さい木が適合するので、同じ状態を再び必要とする解はない。停止の証明に使う
+   上下界の部分集合の対は実行時に列挙しない。
+4. [IntervalModel.lean](IntervalModel.lean) の model は、ある代入が元の制約を満たせば、
+   組み立てた候補もそれを満たすことを示す。最後に候補で元の制約を直接検査する。
+   これにより、展開を止めた箇所や衝突がある場合も、検査に通った代入だけを返す。
+
+部分式が n 種類なら新規に処理する辺は高々 n² 本である。各辺について既存の辺を走査し、
+重複の判定にもリストを使う。構築中の上下界の組は高々 4ⁿ 通りあり、別の経路では
+同じ組を再度展開しうる。変数の解は出現した番号ごとに一つ保存する。利用者による候補列や
+深さ指定は不要である。大規模な入力での時間、メモリは計測していない。
+
+### 名前付きの型と対象範囲
+
+[IntervalNamed.lean](IntervalNamed.lean) の Le は任意の宣言表について、同じ名前の一引数
+コンストラクタの内側を共変なら順方向、反変なら逆方向に比較する。異なる名前は区別する。
+変換先では名前を field のラベルにし、反変の引数は結果型が any の関数の入力に置く。
+encode_exact はこの変換が部分型関係を保存・反映することを示す。構造側の解には
+符号化で作られない形もありうる。decode_mono と decode_sound はそのような解まで含め、
+元の名前付きの型への代入を得られることを示す。
+
+[検証例](Audit.lean) では、共変の box、反変の sink、二重の反変、関数型との組み合わせを扱う。
+`α ≤ box α` は有限木に解がない。`box α ≤ α` は α が any なら成立し、
+`α ≤ α → any` には α を `any → any` とする解がある。
+
+未知型の範囲は any、基底型、単一 field（名前付きの層では一引数の型適用）、関数からなる
+有限木である。変数そのものに never や union を代入する体系ではない。例えば
+`α ≤ int` と `α ≤ str` の両方を満たす Input はない。宣言からの向きの導出、任意個の
+引数を持つ名目型、不変引数の区間、再帰型、cast、let 多相や method を含む式全体の推論との
+接続はこの節の対象外である。
+
+## 不変な型引数の中心と区間の併合
+
+[実引数の共有 §6.5](../../spec/06-roles.md#L389) と
+[区間の併合と入れ子](../../spec/06-roles.md#L436) のうち、実引数を有限木で表せる範囲を扱う。
+[Center.Le](IntervalCenter.lean) は同名の一引数コンストラクタを、共変なら順方向、反変なら
+逆方向、不変なら実引数の一致で比較する。宣言表は入力として与える。conservative は
+不変な宣言がない場合に前節の Named.Le と一致することを示す。
+
+### 中心を共有する場合
+
+[Center.System](IntervalCenterSolver.lean) は次の三種類の制約の有限列である。
+
+| 制約 | 代入 ρ に対する条件 |
+| --- | --- |
+| `le a b` | ρ で閉じた a が b 以下になる。 |
+| `within i lo hi` | すべての下界が ρ i 以下で、ρ i がすべての上界以下になる。両列とも空でよい。 |
+| `same i j` | ρ i と ρ j が同じ実引数になる。 |
+
+中心 i は型変数 `var i` として各端点や別の制約から参照できる。例えば下の三つを同時に課す。
+
+```text
+box int ≤ α ≤ box any
+list α ≤ list β
+β ≤ box int
+```
+
+最初の二つだけなら α と β はともに `box int` でも、ともに `box any` でもよい。
+最後の要求を加えると両方が `box int` に決まる。ここで `list` は不変、`box` は共変とした。
+独立した二つの区間が重なるだけでは中心を同一視しない。
+
+- merge_exact と share_exact は同じ中心、または等式で結ばれた中心の下界列と上界列を
+  それぞれ連結しても、任意の代入について充足が変わらないことを示す。両方の名前を残す。
+  cross は併合前の別々の列に由来する下界と上界の組にも適用できる。
+- invariant_merge は `list (box α) ≤ list (box β)` のような比較から中心の等式を得て
+  区間を併合する。外側の不変な引数の下に、両辺で共通の任意有限列の型適用を許す。
+  内側が `list` でも `sink` でも同じ定理が使える。ほかの制約は任意に残せる。
+- [view_exact](IntervalView.lean) は両端に共通の頭を取り出す操作を検証する。
+  `box A ≤ α ≤ box B` は `α = box γ` かつ `A ≤ γ ≤ B` と同値である。
+  反変の引数と関数の入力では端点を交換し、不変の頭の下では両端と実引数の一致を要求する。
+  頭が異なる場合や変数の位置では端点をそのまま保持する。views_exact は上下界列が
+  ともに空でなければ、全組の見方を同じ中心に適用することと Holds の同値を示す。
+
+### 完全性の対象と返り値
+
+| 入口 | 定理の内容 |
+| --- | --- |
+| [Center.solve](IntervalCenterSolver.lean) | solve_sound は返した代入の正しさを示す。solve_exact と rejection は成功と解の存在、失敗と解の不在の同値を示す。 |
+| [Center.inferBounds](IntervalReport.lean) | inferBounds_exact は任意の宣言表、制約列、代入 ρ について、推論が成功して全中心の名前付き区間を ρ が満たすことと、ρ が元の制約を満たすことの同値を示す。inferBounds_rejection は失敗と解の不在の同値を示す。 |
+| [Center.infer と extend](IntervalCenterSolver.lean) | infer は追加の推論に使う内部の制約表を返す。principal は全解の保存を示す。extend_exact は同じ宣言表のもとで、後から任意の制約を加えた場合の成功と、最初から同時に満たせることの同値を示す。 |
+
+代入の範囲は any、基底型、名前付きの一引数型適用、関数からなる任意の有限木である。
+未知の中心に不変な型適用を含む木も代入できる。下界の列と上界の列を保持し、
+一般の union、intersection、never や無限木を中心への代入に含めていない。
+宣言からの向きの導出、cast、role の候補選択、let や method を含む SCC の式推論との
+接続は対象外である。
+
+### 同時に必要になる上界の検出
+
+例えば `α ≤ box (list int)` と `α ≤ box (list any)` には解がない。α に明示的な下界が
+なくても、`box` の内側で二つの `list` の上界が同じ位置に届くためである。
+
+1. [IntervalRigid.lean](IntervalRigid.lean) で構造型の比較に不変なラベルを導入する。
+   [IntervalDemand.lean](IntervalDemand.lean) で上下界の組をたどり、不変な頭に出会うと
+   同時に必要な上界を互いに結ぶ両向きの辺を集める。walk_ok はどの解もこの辺を満たす
+   ことを示す。各状態に適合する最小の有限木を使って、経路上の循環で打ち切れることも示す。
+2. [IntervalRigidSolver.lean](IntervalRigidSolver.lean) で新しい辺を元の制約に加え、
+   推移律と子への分解を再び適用する。元の部分式が n 個なら追加できる辺は高々 n² 本である。
+   [IntervalRigidModel.lean](IntervalRigidModel.lean) の model は、新しい辺がなくなり、
+   元の制約に解があれば、構築した代入も制約を満たすことを示す。最後に元の制約を直接検査する。
+3. [IntervalRigidBounds.lean](IntervalRigidBounds.lean) の reverse_edge は解がある固定点で
+   不変な頭の比較に逆向きの辺があることを示す。親を取り除いても子の両方向の制約が残る。
+   [IntervalReport.lean](IntervalReport.lean) の endpoints_exact は、各端点を名前付きの
+   型式に戻して再び符号化すると同じ端点になることを示す。
+
+実行時には各回でグラフを作り直し、各部分式から上下界をたどる。別の経路で同じ状態を
+再訪しうる。候補型の列挙や利用者による深さの指定は不要である。大規模な入力での性能は未計測である。
+
+## 型区間を持つ式と入れ子の let 多相
+
+[一般化と値制限 §4.7](../../spec/04-types.md#L251) と
+[制約生成 §10.5.1](../../spec/10-inference-core.md#L146) の純粋な部分を、
+上の Center の有限木モデルで扱う。[LetPoly.Expr と Typing](IntervalLetTyping.lean) の
+対象は変数、基本リテラル、一引数ラムダ、適用、非再帰 let である。変数は直近の束縛を
+0 とする添字で表す。let は右辺にも本体にも任意に入れ子にできる。
+
+例えば `a : list int`、`b : list str`、`consume : list int → list str → bool` のもとで、
+次の二式を比較する。ここでは `list` の引数は不変である。
+
+```text
+let f = (λx. x)              in consume (f a) (f b)
+let f = (λg. g) (λx. x)      in consume (f a) (f b)
+```
+
+一つ目は bool に型付けできる。二つの参照で f の引数と結果の関係を個別に具体化できる。
+二つ目の右辺は適用なので、二つの参照に一つの関数型が必要になる。恒等関数では
+入力型が結果型以下になるため、両方の呼出しの要求を満たせない。さらに `let h = f`
+を挟んでも、h は f の単相の型を捕捉する。[検証例](Audit.lean) の LetPoly.Tests で
+この差と、ラムダの引数を別名で参照する場合を検査する。
+
+### 式から区間表まで
+
+1. [IntervalScope.lean](IntervalScope.lean) の Formula は Center の制約列を持つ。
+   外側の番号 i を 2i、局所の番号 i を 2i+1 として区別する。both は二つの式の局所番号を
+   分け、外側の番号を共有する。hide は先頭の外側の変数を存在量化する。rename_exact と
+   move_exact は型式、中心の等式、区間の上下界すべてについて番号の変更と評価の対応を示す。
+2. [IntervalLetScheme.lean](IntervalLetScheme.lean) では外側の先頭を結果型、続く番号を
+   環境の中心に使う。Offers は環境の代入 ρ と結果型 t を固定して、局所の代入が存在する
+   ことを表す。ラムダと単相の let では環境に中心を一つ足し、全参照で共有する。
+3. [IntervalLetGenerate.lean](IntervalLetGenerate.lean) は式から制約を作る。純粋な
+   構文上の値（変数、リテラル、ラムダ）を束縛するときに
+   [IntervalLetBounds.lean](IntervalLetBounds.lean) の generalize が右辺を解く。
+   保存するのは出現した中心ごとの名前付きの区間である。generalize_exact は任意の代入で
+   保存前後の充足が同値であることを示す。右辺を一度検査する制約も残すため、
+   本体で使われない右辺から外側に届く要求も失わない。
+4. 宣言的な Typing は値の右辺に単相と多相の両方の経路を許す。value_let はこの純粋な
+   断片で単相経路の導出が一般化経路にも含まれることを示す。計算された右辺では
+   computed_let により単相経路だけになる。generate_exact は生成した制約と Typing を結ぶ。
+
+### 主性、求解、再利用
+
+[IntervalLetContext.lean](IntervalLetContext.lean) の入力環境 Γ は名前付きの単相型式、
+または捕捉する中心の番号、型式、制約列を持つ多相の署名からなる。外部の署名では
+捕捉する番号を入力で指定する。式の中の let で捕捉する番号は生成器が管理する。
+たとえば source_principal は任意の宣言表 d、環境 Γ、式 e、外側の代入 ρ、結果型 t に対し、
+次の同値を示す。
+
+```text
+(∃ p, infer d (Γ.map Entry.emit) e = some p ∧ Offers p d ρ t)
+  ↔ Typing d (context d Γ ρ) e t
+```
+
+| 入口 | 契約 |
+| --- | --- |
+| [infer](IntervalLetSolver.lean) | 成功時に結果型と環境の関係を区間表として返す。source_rejection は失敗と、型付けできる ρ、t の組が一つもないことの同値を示す。 |
+| [solve と query](IntervalLetSolver.lean) | 追加要求の番号 0 は結果型、i+1 は環境の中心 i を指す。solve は式から、query は推論済みの表から解く。solve_sound、query_sound は返した代入と結果型を検証する。source_solve、query_exact は成功と解の存在の同値を示す。 |
+| [prepare と checkUses](IntervalLetUses.lean) | 右辺の区間表と値かどうかの判定を保存し、任意有限個の利用側の要求をまとめて解く。各要求に固有の結果型を与え、外側の代入は全箇所で一つにする。計算の結果は共有し、各利用での型の拡大を許す。 |
+| [checkLet](IntervalLetUses.lean) | prepare と checkUses を続けて実行する。source_let は成功と、右辺と全要求を同時に満たす代入の存在の同値を示す。利用がゼロでも右辺の型付けを要求する。 |
+
+例えば `box β ≤ α ≤ box any` を伴う `list α` を、`list (box int)` と
+`list (box str)` の両方で使うとする。α、β がともに局所なら具体化できる。
+β が環境由来なら、同じ β が int 以下かつ str 以下になる必要がある。この有限木の
+モデルではそのような β は存在しない。β は結果型に直接現れず、下界にだけ現れる。
+別々に query を呼ぶと外側の代入も別々に選べるため、共有が必要なときは checkUses を使う。
+
+一つの式で複数回使うスキームの局所制約は参照ごとに複製する。入れ子による制約数の増加や
+大規模入力での性能は未計測である。中心に代入できる型は前節と同じである。effect、
+一般の union・intersection、method 解決、再帰 SCC との接続はこの定理に含めない。
+
+## 型区間で遅れて決まる method と再帰 SCC
+
+[dot の解決 §6.4](../../spec/06-roles.md#L279) と [再帰と一般化 §4.7](../../spec/04-types.md#L251)
+を、前節の単項の名目型と let 多相に接続する。対象は単相で連立して解く一群の純粋な関数値である。
+[IntervalMethod.lean](IntervalMethod.lean) の Block は名前解決後の入力で、定義の戻り型を
+中心の番号で表す。入力には区間制約、通常の参照、dot の位置と receiver、型ごとの method 宣言、
+宣言が要求する型引数を含める。method 本体の戻り型にも同じ番号体系を使う。
+
+たとえば [Method.Tests.loop](Audit.lean) では、まず `get` を読む位置を登録し、
+その receiver を作る `wrap` を後から登録する。辺の向きは呼び出す側から参照先である。
+
+| 追加済みの method 辺 | その段階で分かること |
+| --- | --- |
+| なし | 中心 1 の下界は `box α`。2 から `box.wrap` の本体 3 への辺が必要になる。 |
+| 2 → 3 | 3 の下界 `list α` が 2 に届き、0 から `list.get` の本体 4 への辺が必要になる。一般化はまだできない。 |
+| 2 → 3 と 0 → 4 | 通常の参照 4 → 0 があるため、0 と 4 が同じ SCC に入る。全参照が確定し、区間を解ける。 |
+
+### 下界の伝播と参照の確定
+
+候補を決めるのは receiver の下界に現れた一番外側の構築子と名前である。上界だけからは
+選ばず、型引数の中も探さない。候補が出ると、receiver が宣言の受け入れる型以下であることと、
+本体の戻り型が呼び出し元の戻り型以下であることを加える。同じ本体を呼ぶ全箇所で中心を共有する。
+
+- [IntervalPolicy.lean](IntervalPolicy.lean) は通常の区間の伝播と、有限個の部分項の間に
+  制約を追加する規則を交互に適用する。ここでは不変な同じ構築子の上界同士の照合と、
+  下界から見つかった method の制約を追加する。
+- [head_exact と pick_exact](IntervalMethodChoice.lean) は、全規則で閉じたどのグラフでも
+  下界に現れる構築子を使い、相異なる候補がちょうど一つのときにその宣言を選ぶことを示す。
+  この下界は伝播規則で導ける情報に限る。ソルバーが選んだ一つの代入を探索の根拠にしない。
+  [fixed_member](IntervalMethodModel.lean) は全箇所の選択が一意なら、制約を満たす
+  **どの代入でも** receiver の構築子と宣言が選択に一致することを示す。
+- [canClose_exact](IntervalMethodGraph.lean) により、現在の辺だけで行う検査が通る条件は、
+  全箇所の選択が一意で、通常の辺と選択に伴う辺がすべて入っていることと同値になる。
+  [settle](IntervalMethodSchedule.lean) は通常の辺から始め、伝播で見つかった未登録の辺を
+  一本ずつ追加する。どの順で進めても、追加できる辺が尽きたときの SCC と一般化の結果は
+  一括計算と一致する（Schedule.components、Schedule.result）。停止しても曖昧さや型の矛盾は残り得る。
+- [component_exact と method_cycle](IntervalMethodScc.lean) は一意に解決した参照の
+  往復路と SCC を結ぶ。入力の定義群と宣言表を固定すれば、閉じた後に登録済みの辺を増やしても
+  保存結果は変わらない（stable_export）。SCC 自体の不変性には、根から到達できる範囲から
+  未知の参照が新たに出ないという条件が要る（component_fixed）。
+
+### 保存した参照と具体化
+
+[IntervalMethodExport.lean](IntervalMethodExport.lean) の Binding は公開する関数の引数型、
+戻り値の中心、環境から捕捉する番号を指定する。Instance は全選択が一意で、捕捉した番号で
+外側の代入 ρ と一致し、定義群の制約と関数型 t を同時に実現する代入があることを表す。
+principal_at は任意の群 p、登録済みの辺 G、公開する関数 b、ρ、t について次の同値を示す。
+
+```text
+(∃ x, p.exportAt G b = some x ∧ Offers x.scheme p.variance ρ t)
+  ↔ p.dependencies ⊆ G ∧ p.Instance b ρ t
+```
+
+infer は G に計算した依存辺を使う。frozen は保存した全参照を一つの代入で同時に実現できる
+ことを示す。[let_principal](IntervalMethodLet.lean) はこの関数を束縛して前節の任意の式で
+使う場合の同値を示す。上の例では α が局所なら int と str の両方で呼べる。α を捕捉すると、
+同じ呼出し結果をそれぞれ int と str として使う要求は満たせない。
+
+[Query.freeze](IntervalMethodTerminal.lean) はさらに、群の出力に対する最後の dot 一つを扱う。
+型に紐づく method があればその呼出しも群に入れて解く。候補がなく、可視 role が一つなら
+その role を保存する。最後まで receiver が未知で role もなければフィールド要求を保存する。
+複数の候補の曖昧さを下位の候補で解消しない。
+[Frozen.run](IntervalMethodUse.lean) は環境と具体的な関数型を受け取り、
+[admits](IntervalSpecialize.lean) で局所の中心を求解する。その型の戻り値は method の場合は
+呼出し結果、role とフィールドの場合は要求を検査する receiver である。terminal_exact は
+選択、区間の具体化、与えられた証拠の三条件と検査結果の同値を示す。たとえば未知の型で
+role の `size` を選んだ後に `list int` を渡しても、適用できる impl がなければ失敗する。
+`list.size` があっても選び直さない。
+
+ここで一般化する単位は入力の定義群全体である。複数の群からなるプログラムを SCC ごとに
+順次一般化する算法、ソースからの制約生成、union と cast、型引数のパターン別の宣言、
+effect は範囲外である。群の内部の dot は型に紐づく method への解決を要求する。
+最後の dot の role・フィールド要求から群へ制約を戻す場合は扱わない。role の結果は基底型とし、
+適用可能な impl の一覧とフィールドの型は利用側から与える。
+
+## 型区間を SCC ごとに一般化して後続の SCC で使う
+
+[型 §4.7](../../spec/04-types.md#L251) の単相再帰と、[dot の解決 §6.4](../../spec/06-roles.md#L279)
+で固定した参照を扱う。`Fresh.Interval.Scc` は前節の method 辺を確定してから、そのグラフを
+強連結成分に分ける。一つの SCC を単相で解き、区間表を一度保存する。後続の SCC は同じ関数を
+参照するたびに独立した型を取り出せる。環境から捕捉した中心だけは全体で共有する。
+
+### 推論例
+
+[Scc.Demo.linked](Audit.lean) は宣言を 3、0、2、1 の順で与える。下表は依存先からの処理順である。
+
+| 順 | SCC | 型の制約と参照 |
+| --- | --- | --- |
+| 1 | `make` (1) | 引数を α とし、戻り型の下界に `list α` を持つ。 |
+| 2 | `main` (0)、`list.get` (2) | `main(x) = make(x).get`。get は main を呼び戻す。make は保存済みの表から具体化し、main と get には一組の再帰仮定を使う。 |
+| 3 | 利用側 (3) | main を int と str で呼ぶ。二つの参照で 2 番目の表の局所変数を別々に具体化する。 |
+
+辺 `0 → 2` が見つかるまでは 0 と 2 は別成分であり、inferAt は一般化を保留する。
+確定後に `main` に `int → int` と `str → str` を同時に要求すると成功し、
+`int → str` を要求すると失敗する。保存した表の並びは新しい順なので、検査例では
+`[[3], [0,2], [1]]` になる。
+
+引数に int と str を渡すだけなら、両方を受け取る入力型 any がある。
+Scc.Demo.separate では不変な `list int` と `list str` を make に渡し、型引数を固定する。
+make と get を参照ごとに具体化すれば成功するが、その型引数を環境から捕捉した場合や、
+二つの dot が中間の receiver 型を共有した場合は失敗する。
+
+### 入力と処理順
+
+- [Group](IntervalComponentSource.lean) は純粋な一引数関数の宣言番号、引数型式、定義ごとの
+  区間制約、戻り値を渡す呼出し、dot、環境から捕捉する番号を受け取る。宣言 i の戻り型は
+  中心 i である。dot は receiver を作る関数と method への二つの呼出しに展開する。
+  最初の呼出しの結果と次の引数には、入力で指定した同じ型式を使う。
+- 選択の段階では各定義の制約を個別に閉じ、戻り型の下界に現れる外側の構築子を取り出す
+  （heads_exact）。前節の Block には構築子の印として型引数を any にした項を渡す。
+  これにより別の定義の局所番号を同一視せず、通常の参照と選択された method の戻り値から
+  構築子を伝播できる。型検査には元の区間と型引数を使う。
+  [components](IntervalComponentDispatch.lean) はこの段階で確定した SCC と、展開した
+  呼出しから計算した SCC が一致することを示す。
+- [Program](IntervalComponents.lean) から始める場合は、参照先と各呼出しでの引数・結果の
+  型式を直接与える。到達できる宣言数を順位とする。同一成分では順位が等しく、成分の外へ
+  出る参照では順位が下がる。参照の両端に宣言があれば、
+  [scheduled と schedule_once](IntervalComponentOrder.lean) により、各成分は外部参照先の
+  全表がそろった段階で一度だけ処理される。欠けた宣言があれば infer は拒否する。
+
+### 型判断と主性
+
+[At](IntervalComponentTyping.lean) は各成分の全定義を一つの代入で検査する。同じ成分への
+呼出しにはその代入による関数型を使う。外部への呼出しには、呼出しごとに参照先の導出を要求する。
+導出の高さは成分をまたぐときだけ一段減る。Instance はある高さの導出が存在することを表し、
+推論器には高さを与えない。captured_eq は捕捉する中心の値が一致すれば Instance が変わらないことを示す。
+
+[build](IntervalComponentBuild.lean) は成分内の全制約と外部呼出しごとの要求を連立し、
+frame は解を区間表として保存する。[project](IntervalComponentScheme.lean) は同じ表から
+各宣言のスキームを取り出し、外部呼出しのために導入した局所変数も隠す。read_exact は
+参照が閉じた任意の Program について、任意の宣言番号、環境、型で保存後の Offers と
+Instance が同値であることを示す。
+
+[Group.principal](IntervalComponentInference.lean) は任意の群 g、有限の利用要求列 qs、
+外側の代入 ρ で次の同値を示す。各要求は宣言番号と要求する型式の組である。
+
+```text
+(∃ x, g.infer = some x ∧ (x.exports.query qs).Sat g.variance ρ)
+  ↔ g.Meets qs ρ
+```
+
+右辺は全 dot に一意な選択があり、参照が閉じていて、同じ ρ の下で未使用の宣言を含む
+全宣言に Instance があり、各要求にも要求型以下の Instance があることを表す。
+[Exports.required](IntervalComponentSolver.lean) は全宣言の条件を保持する。別々の成分が
+同じ捕捉変数に矛盾する要求を課せば、要求列が空でも拒否する。rejection は要求を与える前の
+拒否と選択・環境の組が存在しないことの同値を示す。solve_exact と solve_sound は
+利用要求を含めた解の存在と、実際に返した代入についての定理である。
+
+[frozen](IntervalComponentUse.lean) は具体化した関数と、その成分内の全 dot の receiver を
+一つの代入で実現でき、選ばれた宣言の所有型と一致することを示す。
+[body_principal と body_rejection](IntervalComponentLet.lean) は全宣言を入力順に環境へ入れて
+任意の LetPoly 式を推論する場合を扱う。
+
+この同値の範囲は上記の制約入力と選択規則である。型式と参照をソースから取り出す段階、
+引数の具体化によって初めて判明する構築子を使った再探索、role・フィールドへの保留、
+union と cast、effect、全注釈による多相再帰は含まない。外部参照ごとに表の制約を複製するため、
+大規模な依存グラフでの費用は未検証である。
+
+## 保存したスキームを具体化しながら method 辺を追加する
+
+[単相再帰と一般化 §4.7](../../spec/04-types.md#L251) と [dot の解決 §6.4](../../spec/06-roles.md#L279)
+を前節と同じ Group の入力で扱う。[Online.infer](IntervalOnlineRun.lean) は
+一般化できる SCC を先に解き、そのスキームを使って残りの dot の receiver を調べる。
+たとえば `id(x) = x` はそれ自体には名目型の下界を持たない。
+`id` を `list int` に適用すると、引数と結果の関係からその呼出しの結果に `list int` の下界が届く。
+引数にも下界がなければ `id` だけでは所有型は分からない。
+
+### 二回の探索で再帰が見つかる例
+
+[Online.Tests.chain](Audit.lean) は、後から解決する get を入力の先頭に置く。
+0 は `id` (1) に `list int` を渡した結果に wrap を適用する。3 は 0 の結果に get を適用する。
+`box.get` (4) には 3 を呼び戻す辺がある。
+
+| 時点 | 新しく保存する SCC | 探索で判明すること |
+| --- | --- | --- |
+| 初回 | 1、`list.wrap` (2) | id の具体化によって 0 → 2 が決まる。3 から使う 0 はまだ未確定。 |
+| 二回目 | 0 | 0 を具体化すると結果の下界に `box int` が現れ、3 → 4 が決まる。 |
+| 検証時 | 3 と 4 の相互再帰 | 4 → 3 と合わせて一成分として型を解く。1、2、0 の表は再利用する。 |
+
+3 に `any → int` を要求すると成功し、`any → str` は失敗する。同じ検証ファイルの pair では、
+呼び出し元、receiver を作る関数、method 名が同じ二つの dot を扱う。実引数と中間型を出現ごとに
+区別するため、片方に `list.size`、もう片方に `box.size` が選ばれる。
+
+### 一般化してよい範囲
+
+最初から通常の呼出しと、各 dot の receiver を作る呼出しの辺を入れる。辺は参照元から参照先へ向く。
+現在のグラフで未解決の dot を含む定義へ到達できる間は、その定義を参照する側も一般化を保留する。
+長さ 0 の経路も数えるため、dot を含む定義自身も保留される。
+
+- [warm_exact と Ready.exact](IntervalCacheReady.lean) は、参照の両端に宣言があり、それまでの
+  保存履歴が正しいとき、保存済みの集合がこの条件で許される宣言全体に一致することを示す。
+  各回の warm は依存先から順に処理し、既存の表は読み飛ばす。
+- [Built.unique](IntervalCache.lean) は同じグラフで他の成分を処理する順番が異なっても、
+  取り出す表そのものが一致することを示す。[Built.extend](IntervalCacheGrowth.lean) は
+  未保存の定義から辺を足すとき、過去の保存履歴が新しいグラフでも正しいことを示す。
+  [Resolves.unchanged](IntervalOnlinePlan.lean) により、最後まで解決したときも、既に保存した
+  SCC のメンバーとその区間表は最終グラフで計算したものに一致する。
+
+### 具体化と探索の一回分
+
+[receiver_exact](IntervalReceiver.lean) は、呼び出し元の成分の区間制約と、そこで検査できる
+呼出しを合わせて receiver の型を取り出す。成分内の呼出しには共有中の関数型を使い、
+一般化済みの成分への呼出しにはその表から個別に具体化した型を使う。保留中の別成分への
+呼出しはこの回の型の根拠に含めない。最終検証ではすべての呼出しを検査する。
+
+[Round](IntervalWave.lean) では未解決の全箇所を同じ時点の情報で調べる。従来の下界の
+閉包規則で各 receiver の外側の構築子を求め、同名の宣言が一意に決まった箇所をまとめて進める。
+上界しかない場合や、候補を一つに絞れない場合は残す。新しい method 辺を加えてから次の回へ進む。
+未解決数が毎回減るので、探索の深さを入力する必要はない。残りがあるのに一つも進めなければ失敗する。
+
+[Choice.future](IntervalOnlineSafety.lean) は、未解決箇所の呼び出し元から後で辺を加えても、
+参照先がすべて宣言されている限り、拡張後の成分の型付けで receiver が取り得るのは
+選択した構築子の型か any であることを示す。選んだ method の引数の制約まで満たせば
+any は除かれる。frozen は、具体化した一つの関数とその SCC 内の全 dot の所有型を、
+捕捉した中心を保つ一つの代入で実現できることを示す。
+
+### 完全性の範囲
+
+[Resolves](IntervalOnlineStage.lean) は各回の全箇所の選択・保留と探索の完了を表す。
+選択の判断には、その時点で許される全成分を保存した表が存在し、下界から宣言を一意に選べる
+ことを要求する。実行時のキャッシュは判断の入力に含めない。
+[Resolves.sites と Resolves.unique](IntervalOnlinePlan.lean) は同じ入力から完了した計画が一意で、
+各 dot が重複分を含めて過不足なく現れることを示す。[Resolves.typing](IntervalOnlineTyping.lean)
+は、receiver への辺を先に置いたグラフでの型判断と、前節のように各 dot を一対の呼出しに
+展開した型判断を結ぶ。
+
+[Online.principal](IntervalOnlineSolver.lean) は任意の群 g、利用要求列 qs、外側の代入 ρ に対して、
+次の同値を示す。
+
+```text
+(∃ x, infer g = some x ∧ (x.exports.query qs).Sat x.exports.variance ρ)
+  ↔ ∃ plan, Resolves g [] g.dots plan ∧ (g.program plan).Meets qs ρ
+```
+
+rejection は定義群だけでの拒否条件、solve_exact と solve_sound は要求を含む求解、
+body_principal と body_rejection は後続の任意の LetPoly 式を扱う。
+ここでいう完全性には上記の探索規則が入る。宣言を仮に選び、その宣言自身の要求から
+receiver を決める導出は含まない。無制約の `id(x).size` で最後まで型が未知のときに
+role やフィールドの要求を残す処理は次節で扱う。
+前節と同じくソースからの制約生成、union と cast、effect、全注釈による多相再帰は範囲外である。
+
+## SCC で固定した role とフィールドを多相スキームに残す
+
+[dot の解決 §6.4](../../spec/06-roles.md#L279) と
+[一般化 §4.7](../../spec/04-types.md#L251) のうち、前節の純粋な一引数関数群を扱う。
+名前空間は `Fresh.Interval.Scc.Constrained`。入力は同じ Group と、各宣言のスコープで
+見える role の表 Scopes である。具体的な型がどの実装を持つかは一般化の後に与える。
+
+例えば `f(x) = id(x).size` で、定義時に x の下界が分からず、見える role が Size だけなら、
+推論器は x に対する Size の要求を保存する。この例では Size の結果型を int とする。
+[Audit.lean の Constrained.Tests](Audit.lean) では次の差を検査する。
+
+| 定義時の条件 | 利用時の条件 | 結果 |
+| --- | --- | --- |
+| Size が一つ | `Size box` の実装が一つ | `box → int` を受理する |
+| Size が一つ | `box.size` と同名のフィールドがあるが実装はない | 拒否する |
+| role がない | `size` フィールドの型が str | `box → str` を受理し、`box → int` を拒否する |
+| 異なる role が二つ | 利用なし | 定義時に拒否する |
+
+ここで box はテストにある `box int` の略記である。同じ ID の重複は一つと数える。
+
+### 選択を固定する時点
+
+[IntervalDeferred](IntervalDeferred.lean) は、単独の dot と同じ
+[Block.Selected](IntervalMethodTerminal.lean) を各出現の receiver に適用する。
+[Move](IntervalSettle.lean) の一回分は次のように進む。
+
+1. 通常の呼出し、全 dot の receiver を作る呼出し、確定した method の呼出しで SCC を作る。
+   名目型の method を一意に選べる箇所があれば、そのすべてに辺を加えて再び探索する。
+2. どこも進まなければ、残った dot のうち呼び出し元の到達可能な宣言数が最小のものを選ぶ。
+   front_dependency は、そこから到達できる保留中の箇所がすべて同じ SCC に属し、この集合に含まれることを示す。
+3. この集合に、同名の名目型 method が登録されておらず、対応する role が一意の箇所があれば、
+   その箇所だけをまとめて固定し、戻り型の下界を加えて手順 1 に戻る。forced_stable はこの選択が
+   receiver の後続の下界に依存しないことを示す。未処理の箇所を含む SCC の一般化は引き続き保留する。
+4. それ以外の場合は手順 2 の集合をまとめて扱う。名目型の候補が一つもない場合だけ、
+   同名の role が一つならその ID と結果型を、role がなく receiver が未知ならフィールド名を残す。
+   既知の receiver に対するフィールドの推測や、曖昧な候補からの選択は許さない。
+   role の結果は呼び出し元の結果型の下界に加え、残りがあれば手順 1 に戻る。
+
+[select_exact](IntervalSelection.lean) は探索と有限導出 Resolves の同値を示す。入力の dot 数で
+探索を打ち切れることは Move.progress による。Resolves.sites は重複を含めた全出現の保存、
+Resolves.unique は計画の一意性、Resolves.nominal は前節で解けた計画の保存を示す。
+[Move.advance](IntervalQualifiedCache.lean) と Resolves.unchanged は、探索中に辺を加えた後も
+role の下界と関連型の等式を加えた後も既存の区間表を再利用できることを示す。最終検査では確定したグラフの
+スケジュールを一度作り、全宣言の検査とスキームの組み立てに使う。
+
+### 定義と利用
+
+[Scheme と At](IntervalQualifiedScheme.lean) では、同じ SCC の全宣言の型、呼出し、
+保留した要求を同じ代入で検査する。別の SCC への呼出しは出現ごとに新しい代入を持ち、
+捕捉した中心だけが共有される。[assemble](IntervalQualifiedBuild.lean) は成分ごとに
+この本体を一つ作り、各関数の型をそこから取り出す。scheme_exact は任意の宣言番号、
+外側の代入、型について、その具体化と有限の型付け導出の同値を示す。
+
+- 定義時には全宣言の区間制約が一つの外側の代入の下で成立することを要求する。
+  未使用の定義も検査する。erasure は実装の要求を保留したスキームの具体化が、
+  role の結果の下界と関連型の等式を含むプログラムの通常の型付けに一致することを示す。
+- 利用時には [Catalog](IntervalRoleCatalog.lean) の表が覆う型から receiver 型を求め、
+  固定した解釈から得られる結果が呼び出し元の結果型以下であることを課す。
+  role の可視実装 ID は一意でなければならない。
+- [frozen](IntervalQualifiedSafety.lean) は選択した名目型の所有者と各要求への証拠が
+  同じ代入で成立することを示す。missing_impl は、receiver が公開した関数の引数と同じ型式なら、
+  その引数型で role の実装が一意に得られない限り、その型への厳密な具体化が失敗することを示す。
+
+[principal](IntervalQualifiedSolver.lean) は任意の群 g、スコープ sc、有限の利用要求列 qs、
+外側の代入 ρ について次の同値を示す。
+
+```text
+(∃ x, infer g sc = some x ∧ Family.Sat (x.query qs) x.variance ρ)
+  ↔ Meets g sc qs ρ
+```
+
+Meets は、選択の導出があり、全定義が ρ の下で成立し、各要求についてその場所の Catalog で
+具体化できる型が要求型以下にあることを表す。solve_sound は返す代入の健全性、solve_exact は
+代入の存在に関する同値、rejection と solve_rejection はそれぞれ定義時と利用時の拒否条件を示す。
+
+[後続の式](IntervalQualifiedLet.lean) では一つの Catalog を与える。
+[Family.generate_exact](IntervalFamilyLet.lean) は、値の let で各出現が別々の候補を使え、
+計算を伴う右辺では一つの型を共有するという既存の LetPoly.Typing との同値を示す。
+body_principal と body_rejection はこの式と関数群を合わせた具体化と拒否を扱う。
+
+### role の戻り型から次の method を選ぶ
+
+[role の制約と関連型 §6.3](../../spec/06-roles.md#L91) に対応する
+[Result](IntervalRoleResult.lean) は、基底型、any、名前付きの単項型構築子、関数型と、
+次の三種類の変数で戻り型を表す。これらの名前は Lean 内の表現である。
+
+| 署名中の式 | 具体化したときの意味 |
+| --- | --- |
+| `self` | この dot の receiver の型 |
+| `param k` | この出現で選ぶ型引数。k が同じなら繰り返し現れても同じ型 |
+| `assoc k` | 選ばれた実装が指定する関連型 k。実装が決まる前から他の制約を受ける |
+
+例えば [ResultTests.chain](Audit.lean) には、次の呼出しに相当する二つの dot がある。
+入力列では `get` が先にある。ここで `id` は多相な恒等関数である。
+
+```text
+f(x) = id(x).wrap
+g(x) = f(x).get
+```
+
+`wrap` の role の戻り型を `box (assoc 4)` とし、`get` には `box α → α` の
+名目型 method と、同名の role が二つ見える状況を考える。
+
+1. 最初は `f` の結果に下界がなく、`get` を保留する。
+2. `wrap` の role を固定し、新しい中心 β を置いて `box β` を `f` の結果の下界に加える。
+3. β が未知のままでも `box.get` が選ばれる。名目型の method が優先されるため、二つの role は競合しない。
+4. 利用側で実装が決まり、関連型 4 が str なら β に str を等置する。
+   この例では box が不変なので、`g` の結果には str が流れ、int を要求すれば失敗する。
+
+`cycle` は `f` から `g` への辺を加え、`get` 自身も box を返すようにした例である。
+同じ SCC で `f` を一般化できない段階でも、結果の下界で選択が進む。
+`twice` は role と名目型 method の組を二段つなぐ例である。
+
+[Resolves.fresh と Result.realize](IntervalRoleSlots.lean) は、元の型式、区間の端点、
+捕捉した変数、他の出現に割り当てた変数を保ちつつ、各署名の型引数と関連型を独立に配置できることを示す。
+[同じ入力の需要](../../spec/06-roles.md#L237) については、この核では入力を receiver 一つとし、
+同じ SCC で role ID と receiver の型式が一致するときに、共通する関連型の中心を等置する。
+method 名が異なってもよい。通常の `param` は共有しない。別の SCC の変数番号が偶然一致しても
+共有しない。後から SCC が合流したら、新しい成分の中で等式を作り直す。
+
+[Guard.coherent](IntervalRoleSharing.lean) は具体化の代入で初めて入力型が等しくなる場合にも、
+同じ role の同じ関連型は必ず一致することを示す。sharing_exact は、選択済みの計画について、
+この等式を先に加えても、実装を伴う具体化の集合が変わらないことを示す。
+定義時にはこの等式が矛盾の検出に役立つ。`ResultTests.conflict` では同じ関連型を
+int と str にする二つの要求が、実装を探す前に拒否される。
+
+### 実装の表と型引数の範囲
+
+[Catalog](IntervalRoleCatalog.lean) は閉じた型の列に加え、局所変数を含む有限個のパターンで
+receiver 型の集合を表せる。例えば `Unary.catalog` は `list α` という一行で、任意の有限型 α を
+扱う。実装の候補 ID 列は構築子名と role ID で決まり、フィールド型と関連型は α を含む型式でよい。
+`Unary.row_exact` と `Unary.covers` が、この表と具体的な型での検索との対応と、表が覆う型の集合を示す。
+
+一般の Row を直接与える場合には、その行のあらゆる代入で、可視実装の列、フィールド型、
+関連型が外部から与えた検索結果と一致することを要求する。複数行が同じ型に一致しても、
+行を選ぶことで曖昧な実装を一つに絞れない。[Guard.discharge_exact](IntervalRoleEvidence.lean)
+は入力から実装 ID が一意に決まった後に限り、指定された関連型を等式として課す。
+[Guard.choices_exact](IntervalAlternatives.lean) は、各行の変数を利用場所ごとに隠した区間制約の
+選言が、同じ receiver 型への要求の成立と同値であることを示す。明示された行の組合せは
+直積を取るため、複数の要求や値の let を重ねると計算量が大きくなり得る。
+
+### 署名を直接読む型付けに対する完全性
+
+[Direct.At](IntervalRoleTyping.lean) は元の関数群の制約と確定した呼出しを使い、
+各 dot の署名を型引数と関連型の代入で評価する。推論器が追加する区間の下界や、
+中心番号を使った等式を型付けの前提に含めない。定義時には同じ入力に対する関連型の一致を求め、
+具体化時にはさらに利用側からの証拠を求める。選択については前述の Resolves を共通に使う。
+
+- [place](IntervalRoleTyping.lean) と [Agree.checks](IntervalRoleTransport.lean) は、
+  全出現の型引数と関連型を同時に配置しても、元の呼出しと捕捉が保たれることを示す。
+- [checks_exact](IntervalRoleBindings.lean) と [at_exact](IntervalRoleDirect.lean) は、
+  実装を保留する場合も与える場合も、再帰の導出の各高さで二つの判断が一致することを示す。
+- [Direct.principal](IntervalRoleSolver.lean) は上の principal の右辺を Direct.Meets に置き換えた同値である。
+  Direct.solve_sound、Direct.solve_exact、Direct.rejection、Direct.solve_rejection は代入の健全性、
+  解の存在、定義群と利用の拒否条件を扱う。Direct.body_principal と Direct.body_rejection は、
+  同じ対応を後続の任意の LetPoly 式まで広げる。
+
+完全性の範囲は上の探索規則、結果型の文法、表が覆う receiver 型に限る。関連型の値だけから
+定義時の method を選び直すことはない。定義時の入力の同一性判定は型式の構文的一致までで、
+任意の制約からの等しさの導出は含めない。次節では有限個の receiver に対し、入れ子の
+`where` を含む impl からこの表を作る。実装本体は後述の Impl で検査する。
+複数入力の dot、record の行推論、ソースからの制約生成、
+union、cast、effect、全注釈による多相再帰は範囲外である。
+
+## 再帰的な where の停止性と完全性
+
+[role §6.2–6.3 と K2](../../spec/06-roles.md) に対応する `Fresh.Interval.Where` の断片。
+型引数は具体化済みの有限木 `Named.Value` とする。まず宣言の検査を行い、その後、
+見える impl の集合を固定して辞書を組み立てる。下のループ判定は宣言検査の外で使える別の解析である。
+
+### どんな代入でも小さくなる条件
+
+[universal](IntervalWhereSize.lean) は任意の子 c と head h について、次の二つが同値であることを示す。
+
+1. 名前なしの引数の合計サイズが c で真に小さく、各変数の出現回数が c で増えない。
+2. 任意の有限木の代入 σ について、cσ の合計サイズが hσ の合計サイズより真に小さい。
+
+型変数一つを木に置き換えると、その出現ごとに「木のサイズ − 1」だけ増える。
+逆向きには、まず全変数をサイズ 1 にし、次に一変数だけを十分大きな木に置き換える。
+たとえば `R (F (F a))` から `S a a` への要求は、宣言上は 3 から 2 に減るが、
+a がサイズ 2 なら 4 から 4 になる。この同値は一辺のサイズの性質に限られる。
+
+### 辞書の導出
+
+- [Pattern.accepts_exact](IntervalWhereMatch.lean) は、role と名前なしの入力列全体を同じ代入で
+  再現できることと照合成功の同値を示す。引数がゼロの場合や、同じ変数が複数箇所に現れる場合も含む。
+- [Rule](IntervalWhereRule.lean) の子の入力には head の変数だけを使う。親の関連型には子の
+  関連型を使え、兄弟の出力間にも等式を課せる。子の番号は宣言中の参照先を表す。
+  変数・子番号の範囲と出力名の重複を検査し、必要な出力が無い場合や等式の不一致は解決時に失敗する。
+- [Registry.pick_exact と terminates](IntervalWhereRegistry.lean) は、一致する可視の impl の
+  **識別子**が一つに定まる条件と、検査を通る宣言ではどの入力にも無限の子要求列が無いことを示す。
+  同じ識別子が複数回見えてもよい。子の成否や期待する関連型で候補を絞らない。
+- [Registry.resolve_exact](IntervalWhereResolve.lean) は、任意の宣言集合 r・要求 g・辞書 d について
+  `r.resolve g = some d ↔ r.Valid ∧ r.Derives g d` を示す。Derives は各段で任意の照合代入を
+  許し、全ての子の辞書を要求する帰納的判断である。根を含めて `g.mass + 1` 段で十分なことは
+  search_exact で示す。入力によらない打ち切り上限はない。検査済みなら辞書は一意で、
+  失敗は有限の導出が存在しないことと同値である。
+
+[World](IntervalWhereCatalog.lean) は利用側の有限な receiver 一覧と宣言集合を受け取る。
+一覧が制限するのは dot の receiver で、そこから呼ばれる子の型は一覧外でもよい。
+例として、`list (list int)` だけを一覧に載せ、子の `list int`、孫の `int` を介して関連型を決定できる。
+[Where.principal と solve_exact](IntervalWhereSolver.lean) は、利用ごとの辞書導出を要求する型付けと
+SCC 推論の対応を示す。body_principal と body_rejection は後続の let 式の型と拒否を扱う。
+この接続では一入力の role を使う。未確定の子入力を兄弟の制約で絞る処理、循環を持つ型グラフの
+K2 検査、任意の receiver 集合を覆う記号表の合成は扱わない。
+
+### 型が増え続ける場合も判定できる断片
+
+[Prefix.Program](IntervalWherePrefix.lean) は head を `R (F a)`、各子を
+`S (G₁ … (Gₙ a))` に限る。子の数も n も 0 でよい。ここではサイズ検査を仮定せず、
+一意に選ばれた impl から子へ進む [Registry.Edge](IntervalWhereRegistry.lean) が
+無限に続く経路の有無を調べる。候補が無い場合と複数の識別子が競合する場合はそこで止まる。
+ある子の失敗で兄弟を省略する実行順序には依存しない。
+
+| 要求の展開例 | 判定 | 理由 |
+| --- | --- | --- |
+| `R (F a) → R a` | 停止 | 残りの入力に戻ってから同じ規則を再利用できる |
+| `R (F a) → R (F (F a))` | 無限 | 要求全体は毎回異なり、サイズが 1 ずつ増える |
+| `R (F a) → S (G (F a))` | S による | `S (G b) → R b` なら元の要求に戻り、S が子を要求しなければ止まる |
+
+[Stack](IntervalWhereStack.lean) は外側の構築子から順に型をスタックとして読む。
+[walk](IntervalWhereWalk.lean) は先頭部分を読み終えた時点で取り得る全 role を残りの入力へ渡す。
+[table](IntervalWhereTable.lean) は、先頭を処理する再帰呼び出し中だけ同じ「role と構築子」の組を除く。
+途中でその組の処理が再び必要なら無限展開となる。処理を終えた後は同じ組を使える。
+有限な組の集合で探索は終了する。分岐や重複が多い場合の計算量の上界は証明していない。
+
+- [Stack.loops_exact と trace_step](IntervalWhereLoop.lean) は無限経路の存在と判定の同値を示し、
+  無限と判定したときに任意の段までの経路を計算する。
+- [Prefix.Program.loops_exact と growth](IntervalWhereAnalysis.lean) は、具体化した impl の展開に対する
+  同値と、上のサイズが増え続ける例を示す。
+- [witness_sound と witness_exact](IntervalWhereWitness.lean) は宣言集合全体を判定する。
+  どれかの入力で無限展開するなら、任意に与えた型に構築子を一つ付けるだけで反例を返せる。
+  `none` は全入力で無限経路が無いことと同値である。
+
+この解析は仕様の宣言検査を変更しない。サイズ検査に落ちても展開が有限な場合があり、
+展開が有限でも辞書の構築に失敗する場合がある。
+
+## 型区間に対する全称量化
+
+たとえば `a → a` という署名に対して、恒等関数はどの a でも使える。
+常に整数を返す関数は `a = int` なら使えるが、`a = str` では使えない。
+この違いを、既存の有限木の区間ソルバーを一度呼んで判定する。
+
+[Universal.solve_exact](IntervalUniversalSolver.lean) は任意の変位宣言 d、区間制約 cs、
+固定する変数の有限リスト K に対して、次の同値を示す。
+
+```text
+solve d cs K が成功する
+  ↔ ∀ ρ, ∃ σ, (∀ i ∈ K, σ i = ρ i) ∧ Center.Satisfies d cs σ
+```
+
+K に含まれるのが rigid な型変数である。残りの変数は ρ に応じて変わってよい。
+たとえば `b = box a` で a だけ固定すると成功し、a と b を独立に固定すると失敗する。
+既存の Interval.Rigid は型構築子の引数に対する不変性を扱う。全称量化には
+その上に構築した Center の通常の型比較、等式、上下界をすべて使える。
+
+- [Universal.instantiate](IntervalUniversal.lean) は制約中のどの構築子名よりも長い
+  相異なる名前を作り、固定する型変数をそれぞれ新しい名目型に置く。解の中で、新しい名前を
+  先頭に持つ型全体を任意の型に置き換えても、共変、反変、不変のすべての比較が保たれる。
+  置き換え先の型に同じ名前が含まれても、その中には再帰しない。
+- solve_sound は成功時の解を任意の ρ に具体化する。counterexample は失敗時に、
+  この新しい名前を使った代入に対して局所変数の解が一つもないことを示す。
+- [formula_exact](IntervalUniversalSolver.lean) は Formula の外側の変数を固定し、
+  内部の証人を存在量化する。[accepts_exact](IntervalUniversalTyping.lean) は
+  これを純粋な LetPoly 式と宣言された結果型に適用する。文脈には多相の項も置ける。
+  [named_exact](IntervalUniversalNames.lean) は構造を持つ変数名を出現位置から採番し、
+  同じ名前を同じ変数として扱う。
+
+### 等式を仮定した署名検査
+
+子の関連型に `item₁ = item₂` という条件があるとき、両者を独立に固定すると、
+一方を受け取り他方として返す正当な本体まで落としてしまう。そこで先に等式を解く。
+
+1. [scan_exact](IntervalUnifyStep.lean) は構築子の不一致、全ての式が同一の場合、
+   ある変数に対する代入が必要な場合を区別する。
+2. [occurrence と reduce_scope](IntervalUnifyReduce.lean) は、変数が自分自身の真の部分木になる
+   等式に有限木の解がないことと、変数の消去により残る変数の範囲を狭められることを示す。
+3. [Unify.principal](IntervalUnify.lean) は計算した代入の全具体化が元の等式の全解と一致することを示す。
+   under_exact は等式を満たす全代入で式が指定の型を持つことと、単一化後の全称検査の同値を示す。
+   単一化の対象は等式だけで、method 本体の型付けには引き続き部分型を使う。
+
+## impl の本体と辞書の型付け
+
+[role §6.1–6.3](../../spec/06-roles.md) のうち、role と impl の名前解決後を扱う。
+宣言された method は型と省略時の本体を持つ。receiver がある場合は型と本体の引数に明示する。
+関連型の既定値は展開済みとする。本体は純粋な LetPoly 式で、辞書から読む method を
+自分の role、次に各 `where` の子の順に並べた文脈で検査する。各辞書内では role の宣言順を使う。
+自分や同じ辞書の別の method を呼べるように、検査中はその署名を仮定する。
+
+例として、入力 a に対して関連型 item を返す method `extract : a → item` を考える。
+入力が `int → a` の実装では、入力 a の子辞書を要求し、親の item に子の item を使う。
+本体 `λf. child.extract (f 1)` はこの署名を満たす。子の item が a に等しいという仮定が
+ない場合に `λf. f 1` と書くと、検査は失敗する。特定の呼び出しでたまたま両者が
+同じ型になる場合も、宣言検査の結果は変わらない。
+
+- [Impl.layout_exact](IntervalImplLayout.lean) は入力数、名前の重複、署名の変数の範囲、
+  未宣言の method、関連型の過不足、子の出力への参照を検査する。
+  [check_exact](IntervalImplSignature.lean) は、明示の本体を優先し、省略時には既定の本体を使い、
+  必須の本体がすべて揃った上で、出力等式を満たす任意の代入で各本体が署名を満たすことと同値である。
+  この判断は子の辞書の署名を仮定する。現在見えている具体的な子の実装には依存しない。
+- [equations_exact、outputs_total、head_exact](IntervalImplOutputs.lean) は、辞書の構築に成功すると
+  出力等式が成立し、全ての関連型が得られ、署名中の関連型に解決結果を代入できることを示す。
+  [specialize](IntervalImplSpecialize.lean) はこの代入で子の method の型も同時に具体化する。
+- [Program.accepts_exact、resolve_sound、certified_exact](IntervalImplDictionary.lean) は
+  可視の全宣言を検査する。解決に成功した辞書は、根から全ての子まで各 method 本体が
+  その場所の具体的な署名で型付けできる。検査済みなら従来の Derives で導ける辞書は全て得られる。
+  Certified.ports は各 method が参照する型引数・関連型の取得成功を示す。
+- [Program.dispatch](IntervalImplDispatch.lean) は、前節の World.Checks を満たす一入力の
+  role 呼び出しについて、同じ可視集合を使い、該当 method の署名が呼び出しの署名と一致すれば、
+  認証済みの辞書と、その結果型が呼び出し側の上界を満たす本体が得られることを示す。
+  この接続での結果型は self、関連型、基底型、any、型構築子、関数型からなる。
+  method 固有の型引数を持つ結果と、ソース名からこの対応を求める処理は範囲外である。
+
+等式の仮定自体が矛盾する場合、全称含意は空の解集合上で成立する。必須の本体を省くことはできず、
+この仮定から実際の辞書を構築することもできない。矛盾した宣言の診断方針はここで定めない。
+保証は辞書の解決と静的な型付けまでで、再帰する method の実行の停止性や評価器の型安全性は含めない。
+
+## struct の rank 2 フィールド
+
+[型 §4.6](../../spec/04-types.md) の注釈された struct フィールドに対応する。
+構造体の型引数を全フィールドで共有し、各フィールドの型だけに出現する変数をその場で全称量化する。
+例えば `∀a. a → a` というフィールドは同じ構造体から二度取り出し、片方で int、もう片方で str を使える。
+a が構造体自身の型引数なら、一度 int に固定した同じ構造体から str 用には取り出せない。
+
+- [RankTwo.check_exact](IntervalRankTwo.lean) は特定の構築地点で、外側の代入 ρ と
+  捕捉する入力の型を固定し、各フィールドの本体が全ての局所型について宣言された型を持つことを検査する。
+  generic_exact は外側の代入についても全称量化する。外側と局所で同じ番号の変数を使っても、
+  構造体の型引数に指定したものだけが共有される。specialize は全ての構築地点での検査との同値を示す。
+- [projection と scheme_exact](IntervalRankTwoUse.lean) は、各取り出しが許す型がちょうど
+  そのフィールドの具体化であり、検査済みの本体がどの具体化でもその型を持つことを示す。
+  principal、admits_exact、rejection は、取り出したフィールドを束縛として読める後続の式に対する
+  型の集合、指定型の可否、拒否の同値を示す。未使用のフィールドも構築時に検査する。
+  genericUse_exact は結果型の注釈を与え、全ての外側の代入で構築と利用をまとめて検査する。
+
+対象は純粋な式と、フィールドを文脈へ取り出した形の利用である。注釈なしでの多相ラムダ引数の推論、
+全称型を含む struct 間の部分型、effect 行の量化、role 制約を持つ多相フィールドは扱わない。
+
+## 普通の関数を handler 型として使うときの effect
+
+[effect §5.2–5.5c](../../spec/05-effects.md) と
+[推論 §10.3、§10.17](../../spec/10-inference-core.md) の解決済みの断片を
+`Fresh.Effect` で扱う。例は [Audit.lean](Audit.lean) の `Fresh.Effect.Tests` にある。
+
+### 起動時の cast と型推論
+
+本体の行が E の普通の関数を、引数の計算の行が F、出力行が G の場所へ渡す。
+
+```text
+A → [E] B  ⟶  A [F] → [E ∪ F] B  ≤  A [F] → [G] B
+force f arg = arg.bind f
+```
+
+左の変換で引数の計算を受け取れるようにする。変換した関数を起動すると、引数を評価し、
+返ってきた値を f に渡す。f が値を捨てる場合にも引数の要求は伝播する。引数の途中で
+処理を打ち切れば f は走らず、継続を複数回再開すれば各経路で残りの計算が走る。
+本物の handler は受け取った計算を実行せずに返ることもできる。
+
+- [Adapt と omitted_exact](EffectCast.lean) は左の変換を矢印の順序から分離し、
+  適合条件が `E ⊆ G ∧ F ⊆ G` と同値であることを示す。入力行を省略した普通の関数と、
+  入力行が空の計算を受け取る handler は区別する。既存の handler 同士には入力反変・出力共変を使う。
+  cast_sound は任意の入出力の値の条件で成り立つ。universal_cast は値を自然数に絞っても、
+  行 E を守る全ての関数について安全であるために両方の包含が必要なことまで示す。行は無限でもよい。
+- [Offer.insert、pass、pipe](EffectDemand.lean) は解決済みの有限行で判定と挿入を実行する。
+  [least_output と pipe_inferred](EffectChecked.lean) はパイプの出力に E と F の和を選べば
+  必ず挿入でき、その和が最小であることを示す。要求の重複や列挙順には依存しない。
+- [Site.solve_exact と generic_exact](EffectIntervals.lean) は複数の利用地点について、
+  値型の変数を共有した区間制約と行の判定を一緒に検査する。前者は全地点を満たす代入の存在、
+  後者は指定した変数の全ての具体化に対する残りの代入の存在と同値である。
+  [solved_insert](EffectChecked.lean) は解が得られた全地点で、渡す関数が自身の宣言を満たせば、
+  実際の挿入結果が期待する行を満たすことを示す。
+
+### 同じ operation の二つの出所
+
+内側で `arg | f` を handler で囲み、arg と外から渡された f が同じ operation を要求する場合を考える。
+既定ではその場の arg の要求は処理できる。f の要求は外へ渡る。引数の要求に応答して再開した場合も
+f は走るが、shallow handler が再開した継続を自動で囲み直すことはない。
+
+- [要求木](EffectTrace.lean) は返り値、要求、payload、全ての応答に対する継続を持つ。
+  [残余の計算](EffectResidual.lean) は無条件で全 payload を覆う arm だけで対象の出現を引く。
+  guard 付きの arm では要求を行に残す。別の operation や保護された同じ operation も残る。
+  Fits.handle_bound は継続に元の入力行を与え、残余に両 arm の行を加える。
+  checkArm は外から来た計算を処理する arm の許可を検査する。許可した要求の出現は要求しない。
+- [origin と move](EffectOrigin.lean) は親の宣言 ID、operation 番号に加えて、
+  各境界の符号付き重みを区別する。全座標がゼロの要求が現在位置で見える。
+  [capture_exact](EffectVisibility.lean) は任意の境界列について、呼び出し元の要求が内側の
+  handler と一致する条件を、同じ key かつ途中の全境界で許可されたことと同定する。
+  省略は全てを保護し、列挙は指定した family を許し、`[_]` はその境界で全てを許す。
+  同じ境界を繰り返せる。もともと重みが −1 の要求は +1 で見えるため、任意の符号付き行に
+  無条件の非捕捉を仮定しない。
+- [carry と cross](EffectTransport.lean) は関数の入力を逆向きに、出力を順向きに運ぶ。
+  引数の計算の途中の要求、ペアや返り値の中の関数も対象である。force_cross と
+  [insert_across](EffectBoundary.lean) は境界の前後どちらで変換しても一致することを示す。
+  imported_bound では移した関数本体の行に、その場で渡す引数の行がそのまま加わる。
+
+### 式の実行と非捕捉の範囲
+
+[Expr](EffectSyntax.lean) は変数、関数、計算を受け取る関数、ペア、束縛、適用、パイプ、
+高階引数、要求、handler と境界を含む。式の添字は字句上の境界数である。
+[reference](EffectEval.lean) は要求の発生位置を記録する。compile はその場で重みゼロの
+要求と handler を作り、境界で環境と結果を変換する。両方とも解決済みの式を入力とする。
+
+- [Expr.correct と closed](EffectCorrect.lean) は全構文について、位置を合わせると両者の
+  要求木が等しいことを示す。閉じた式には境界ごとに別の座標を割り当てる。
+- [Expr.local_origin](EffectLocal.lean) は式が使っていない座標での由来の条件を、
+  環境から求める。閉じた式ではその条件を外から仮定しない。
+  [Expr.probe_closed](EffectHygiene.lean) は入力が自然数の任意の閉じた普通の関数、
+  任意の引数式、arm、payload 判定について、許可しない key の handler を
+  パイプ全体から引数部分だけに移せることを示す。再開後の f の呼び出しは継続に残る。
+- [Expr.adapter_isolation](EffectActivation.lean) は関数の内部で使う全座標の後に一つ座標を追加する。
+  そこで許可されない key は、関数を得るまでの計算でも、挿入に成功した関数の本体でも捕捉されない。
+  この等式では引数の計算が起こす要求を制限しない。関数本体の行宣言の検査は別の前提である。
+- [Expr.escape_exact](EffectEscape.lean) は §5.4 の例で、callback の引数 x、内側の y、外側の z を
+  任意に取る。パイプでも高階引数でも、非公開なら x、公開なら z を返す。仕様の例では x は 0 である。
+
+値の基底、payload、応答は自然数、式の handler は一つの operation arm と恒等の value arm に限る。
+region は保護と解除の対を明示した箇所であり、内側で発生した要求が解除で負の重みを持つ場合もある。
+全ての呼び出しを region で囲む規則は置いていない。
+
+## 親コンストラクタごとの effect 行と handler の型
+
+[章5.1a](../../spec/05-effects.md) と [章10.3.1](../../spec/10-inference-core.md) の
+2026-12-12 の決定を扱う。検証例は [Fresh.Effect.OpenTests](Audit.lean) にある。
+
+### まだ未知の型引数を一つにまとめる
+
+`ref_update` に書き込みと読み出しがあり、書き込みで `'a` と `'d` の値を送り、
+読み出しで `'c` の値を要求する例を考える。この親の引数は一つである。その二つの面を次のように読む。
+
+```text
+受け取り側     'a | 'd
+再開の要求側   'c
+```
+
+行の合流だけで `'a` と `'d` を単一化することはない。受け取った値をどれでもそのまま
+読み出しの応答に使うなら `'a | 'd ≤ 'c` が必要になる。受け取りの後で計算を打ち切るなら、
+この転送の制約は生じない。
+
+- [Groups.together](EffectOpen.lean) は任意の未解決の二つの型引数列について、合流直後の
+  親が一つで両方の由来が残ることを示す。support は重複のない列挙用の上界で、
+  減算後に空になった欄も残り得る。実際の出現を読む events の所属条件は events_exact で与える。
+- [Permission.by_parent と Events.after_arm](EffectParents.lean) は許可を親で共有し、
+  handler の後に出現が一つでも残れば親が残ることを示す。
+  [Groups.capture_exact と subtract_exact](EffectSubtract.lean) は、同じ親、同じ operation、
+  同じ保護位置の要求を一緒に扱う。arm の入力は減算前に記録する。
+- [Groups.parameter と captured_parameter](EffectShared.lean) は親の引数位置ごとに一つの区間を作る。
+  各 operation の署名から与えられた payload 側と応答側の使用情報に従って型を集める。
+  receive_union と resume_intersection は合流の意味を任意の代入について示す。
+  ある arm には、その arm の対象となる operation の可視な出現だけが寄与する。
+- [Use.generate_exact と Contracts.solve_exact](EffectContracts.lean) は、受け取り側への型要求、
+  応答として送る型、任意の入力をそのまま返す場合の制約を区間ソルバーにつなぐ。
+  応答側が空の型になっても、それだけで行を拒否しない。実際に再開する箇所に応じた検査になる。
+
+### state の中心を共有する
+
+[章5.1b](../../spec/05-effects.md) の `state` では、書き込んだ値を格納し、後で読み出す。
+上の例の中心を `'b` とすると、下側は `'a | 'd | 'b`、上側は `'b & 'c` になる。
+端点を列で保持するため、下界に何も加えない `never` と上界に何も加えない `any` は空列で表せる。
+これは、既存の区間ソルバーが代入する有限の値型に任意の union や intersection を追加する操作ではない。
+
+- [Parameter.endpoints_exact](EffectState.lean) は、両端に中心を含めて下側から上側への全ての
+  比較を課すことと、全ての書き込みを中心に格納でき、中心から全ての読み出しに応じられることの
+  同値を示す。state_interval は一回ずつの書き込みと読み出しを `'a ≤ 'b ≤ 'c` に帰着する。
+  same_endpoint は両端が同じ型ならその型に中心が決まることを示す。
+- [Cell.interval_exact と arms_exact](EffectStorage.lean) は、親、引数位置、保護位置を合わせて、
+  `put` と `get` の出現から区間を求める。二つの arm に同じ [Use.store](EffectContracts.lean)
+  の中心を渡して検査しても、まとめた区間の条件と一致する。他の親の出現や保護位置が異なる出現は
+  その区間に入らない。
+- [Cell.prepare と StateProblem](EffectCellSolver.lean) は、閉じた式を handler の入力として
+  減算前の行を求める。中心には、行、記録済みの arm、既存の制約と予約済みの番号に出てこない
+  番号を使う。allocate_exact は既存の代入を変えずに任意の適合する型を中心に置けることを示す。
+  principal と extend_exact は全解の保存と後から届いた制約の検査を扱う。
+  `put int` だけの表に後から `get int`、`get any`、`get str` を加える例は
+  [Fresh.Effect.StateTests](Audit.lean) にある。
+
+### 再帰する handler から状態の共有を推論する
+
+`Cell.prepare` は読み書きの組を入力に取る。[StateHandler](EffectStateHandler.lean) は
+一つの再帰関数の本体からこの組を求める。検証対象は、状態を一つ引き回し、二つの operation を
+それぞれ全て捕捉する handler である。以下は [章5.2](../../spec/05-effects.md) の
+浅い handler で、再開する計算に同じ handler を明示的にかけ直す場合の擬似コードである。
+
+```text
+loop(old, action) = catch action
+    op1(x), k  → loop(x, k(()))
+    op2(),  k  → loop(old, k(old))
+    result     → (result, old)
+```
+
+各 arm の再帰呼び出しについて、次の状態と継続への応答がどこから来たかを調べる。
+引数式は現在の状態、payload、単位値、変数とそれらを束縛する let からなる。
+上の例では `op1` が書き込み、`op2` が読み出しになる。宣言順と operation 番号は任意である。
+同じ親の異なる二つの operation が、全ての状態、payload、単位値の符号に対してこのように
+振る舞うことと、infer がその組を返すことの同値を infer_exact が示す。
+状態を変えない書き込みや、payload をそのまま返す `echo` はこの形に当てはまらない。
+認識できない handler に対する型付けの可否はここでは決めない。
+
+- [StateHandler.run](EffectStateRun.lean) は各 arm の式を評価する。write と read は
+  任意の継続について更新と読み出しを示す。pass は捕捉しない要求を外へ送り、外側からの
+  各再開に中断時の状態を渡す。residual と outside により、処理した二つの操作は残余行に
+  現れず、同じ位置に同じ組を扱う handler を重ねても外側の状態は変わらない。
+- [StateHandler.prepare](EffectStateCheck.lean) は、二つの操作の可視な要求に型引数が一つずつ
+  あることを検査し、初期値も下界に加える。初期値が `'i`、書き込みが `'a`、読み出しが
+  `'c` なら、中心 `'b` に対する条件は `'i | 'a ≤ 'b ≤ 'c` になる。checked は
+  閉じた Source の区間と実行後の残余行を扱う。任意の数値 payload に型を与えるには別に
+  根拠が要る。preserves は、書き込みの値が申告した型に収まり、読み出しの継続が要求型の
+  全ての値を受け付けるなど、Cell.Client の前提を満たす計算を扱う。応答で次の処理が変わっても、
+  結果の条件が成立し、最終状態が中心の型に収まる。
+- [StateAction](EffectStateAction.lean) はリテラルの書き込みと読み出しの任意の有限列を
+  Source の式にする。リテラル番号から基底型を得る表を一つ固定し、各応答を対に記録する。
+  [principal](EffectStateSafety.lean) は推論表が許す代入と、既存の制約、初期値、各操作の
+  区間条件を全て満たす代入の一致を示す。checked は Cell.Client の証明を入力に取らず、
+  コンパイルした式の各読み出しが直前の書き込み（なければ初期値）と一致し、その箇所の要求型に
+  収まること、最終状態も中心の型に収まることを示す。
+
+一つの中心を保つ検査では、途中で `str` を書き、次に `int` を書いてから `int` を要求しても、
+途中の `str` が下界に残る。この列の実行結果は最後の `int` だが、共通の中心は存在しない。
+`any` を要求すれば両方の書き込みを許せる。[HandlerTests](Audit.lean) に両方の例がある。
+このモデルは再帰引数として状態を渡す。任意の関数本体の解析やヒープ上の参照の別名解析は扱わない。
+
+### 式から状態の型契約を導く
+
+[Source.inferState](EffectPayloadSafety.lean) は、名前と値の形を解決した閉じた式から、
+状態の中心、代入の制約表、結果の型情報を求める。上で扱った再帰する handler、初期値、
+単位値の番号、リテラルの基底型の表を与える。既存の型制約と予約済みの変数番号も渡せる。
+呼び出し側で `Cell.Client` を証明しておく必要はない。
+
+例えば、読み出した値によって次に書く値を選ぶ場合を考える。以下は検証用の擬似コードである。
+
+```text
+x = get[int] ()
+put[int] (if x == 1 then 2 else 4)
+get[int] ()
+```
+
+初期値が 1 なら結果と最終状態はともに 2、初期値が 3 ならともに 4 になる。
+分岐の一方で文字列を渡すと、両方の枝から得た型 `int | str` を `int` としては書き込めない。
+この検査は両方の枝に条件を課す。実行時には選んだ枝だけが動く。
+
+- [型付け規則](EffectPayload.lean) の ground は、値の型の集合を使って要求を直接表す。
+  `put[t]` は全ての候補が `t` 以下であることを要求し、単位値を返す。`get[t]` は単位値を
+  受け取り、`t` 以下の任意の型の値を返し得る。検証用の番号のうち一つを単位値専用とし、
+  型木の `.app "()" .any` で表す。token_unit はこの型に収まる番号が一つしかないことを示す。
+  その他の番号には表で指定した基底型を使う。
+- symbolic は同じ構文上で、開いた型の列と不等式を生成する。
+  [Same と require_exact](EffectPayloadExact.lean) は任意の代入について両解釈を結び付ける。
+  関数については、対応する全ての入力で、呼び出しに必要な条件が同値であり、結果の型も対応する。
+  関数を返すだけなら本体の要求は潜在したままである。
+- [Program](EffectPayloadPlan.lean) と [関数と handler](EffectPayloadLambda.lean) は、
+  元の行推論にこの二つの解釈を付ける。[Source.analyze_core](EffectPayloadSource.lean) は
+  付加した情報を除くと元の lower と一致することを示す。
+  [Live と Certified](EffectPayloadValues.lean) は推論した型と実行時の値、関数、遅延した計算、
+  継続を関係付ける。[Cell.Client.handle](EffectClient.lean) は浅い handler の arm に
+  元の継続を渡す。同じ継続は複数回呼べる。
+- [Job.Typing](EffectPayloadSolver.lean) は ground の条件、既存の制約、初期値、読み書きが
+  一つの格納型を許すことを要求する。[Source.state_principal と state_rejection](EffectPayloadSafety.lean)
+  は、この型付けと推論結果の同値、失敗と解の不在の同値を示す。代入と格納型を任意に指定でき、
+  表の解では新たな中心の番号だけを変更できる。state_witness は成功した表が必ず解を持つことを示す。
+- [Source.state_safe と state_result](EffectPayloadSafety.lean) は、表が許す全ての代入で
+  コンパイル後の実行が `Cell.Client` を満たし、状態処理後も残余行、返り値の型、最終状態の型を
+  保つことを示す。原子的な返り値の型は、推論された列のどれかの型以下になる。
+
+完全性の範囲は上記の型付け規則である。分岐の判定は番号に対する全域なテストを入力とする。
+この断片では一つの状態を外側の loop が扱い、式の内部で同じ位置の同じ読み書きを再捕捉する arm は
+対象に含めない。それ以外の操作や位置の異なる要求には任意の応答を許し、結果型を `any` とする。
+この扱いから、個々の外部操作の署名の正しさや任意の handler の型付けは導けない。
+[PayloadTests](Audit.lean) に、型引数の誤り、高階関数、保護位置、後から加わる型制約、
+一度目の再開で書いた値を二度目の再開で読む例がある。
+
+### 要求と継続の対応を残す場合との比較
+
+同じ型引数が payload と応答に現れる `echo` を例にする。個々の要求では、受け取った値と
+その継続が要求する値は同じ型である。全要求の受け取りを union、応答を intersection に
+まとめると、その対応を使って型を付けられる式の一部を拒否する。
+
+[Comparison.safe、strict、independent](EffectCorrelation.lean) は、型の間の応答関係を使って
+この差を示す。全体で安全なら要求ごとにも安全である。`int` と `str` が混ざると、受け取った値を
+同じ要求の継続へ返す関係は、要求ごとに見れば安全だが一括検査では通らない。応答が入力に依存しない
+場合は、要求ごとに検査しても全ての応答要求を満たす必要がある。次の断片は、operation だけに
+現れる型変数についてこの対応を保つ。
+
+### rank 2 の echo と状態を同じ式で扱う
+
+[章5.1](../../spec/05-effects.md) の operation 固有の多相性を、`echo : α → α` で調べる。
+同じ親に `put`、`get`、`echo` がある例で、格納型を `S`、handler の結果型を `R` とする。
+`S` は同じ状態への書き込みと読み出しで共有する。`α` は呼び出しごとに選び、親の型引数列や
+捕捉の key に加えない。例えば次の式では、同じ arm が二種類の値をそれぞれの継続に返す。
+
+```text
+(echo(2), echo("a"))          結果の型は (int, str)
+put[int] (echo(4))            int ≤ S
+echo(get[int] ())             S ≤ int
+```
+
+文字列を `echo` に渡しただけで `str ≤ S` は生じない。その応答を状態へ書き込めば下界が増える。
+最初の式に使うリテラル番号と結果の組、行の親が一つであること、各要求の親の引数列は
+[EchoTests](Audit.lean) で検査する。
+
+検証用の handler は、外側の state の loop と、その内側で `echo` を扱う再帰関数からなる。
+内側の関数は、継続を再開した計算をもう一度自分で包む。浅い handler の再開規則は変えない。
+
+- [Pick](EffectEchoTerm.lean) は payload、基底型のリテラル、局所変数、let からなる。
+  arm はこの式の値で一度再開するか、値を直接返す。[Arm.field](EffectEchoRank.lean) は
+  arm を `∀α. α → (α → R) → R` のフィールドに翻訳する。外側の `R` を固定しても、各投影は
+  任意の `α` を選べる。再利用できる handler として、検査時には全ての `R` について確かめる。
+  fast_rank は値の出所を調べる判定と [RankTwo.generic](IntervalRankTwo.lean) の同値を示す。
+  `k payload` は通る。`k 1` は全ての `α` に渡せず、payload の直接返却は全ての `R` に収まらない。
+- [Arm.run_exact](EffectEchoTrace.lean) は、受理した本体を実行すると、各要求を送った継続に
+  元の値を返すことを示す。[Echo.handle と trim](EffectEchoClient.lean) は、別の操作の arm に
+  元の継続を渡せること、可視な `echo` を処理後の行から取り除けることを示す。
+  [request](EffectPayload.lean) は捕捉できる要求に限り、その payload の型情報を応答に使う。
+  保護された要求の応答は引き続き `any` である。
+- [Source.inferEcho](EffectEchoSolver.lean) は、同じ閉じた Source の型制約と状態の区間を解く。
+  echo_principal は任意の代入と格納型での型付けと推論の一致、echo_witness と echo_rejection は
+  解の存在と拒否を扱う。[echo_instances、echo_safe、echo_result](EffectEchoSafety.lean) は
+  各投影での型付け、コンパイル後の実行における残余行、返り値、最終状態の型を保証する。
+
+完全性はこの再利用可能な arm と上記の型付け規則に限る。結果型を一つに固定した arm だけに
+許される処理や、arm 本体からの effect 送出、role の証拠を使う多相操作は含まない。
+内側で同じ位置の同じ操作を再捕捉する式も対象外である。別の操作を処理する arm から
+継続を複数回再開する例は検査に含めている。
+
+### 関数を渡す多相操作と apply::twice
+
+[章5.1](../../spec/05-effects.md) の `apply::twice f` では、呼び出しごとに一つの型 `α` を
+選び、`f : α → α` を渡す。ここでは検証例として、handler が関数を継続へ返す場合を扱う。
+次の応答型と本体は、この例のために置いたものである。
+
+```text
+F α = α → α
+arm : ∀α. F α → (F α → R) → R
+arm f k = k (λx. f (f x))
+```
+
+例えば、同じ arm に整数用の関数と文字列用の関数を順に渡せる。各関数はその要求で選んだ
+型にだけ対応すればよい。arm 側では、結果型 `R` を固定したまま任意の `α` に対応する必要がある。
+
+- [Arm.count_exact、project](EffectTwiceRank.lean) は、`f` を有限回合成して再開する arm、
+  定数関数で再開する arm、`f` を直接返す arm を検査する。この構文での判定は、全ての
+  `R` に再利用できる rank 2 フィールドの検査と一致する。反復は 0 回を含めて通る。
+  基底型の定数は全ての `α` に渡せず、`f` の直接返却は全ての `R` に収まらない。
+- [Events](EffectTwiceTrace.lean) は関数を要求に載せ、応答の関数を継続に渡す。
+  [twice_run](EffectTwiceSource.lean) では `f` を作る式を一度評価し、その値を共有する。
+  応答を `x` に適用すると `(f x).bind f` が走る。一度目が effect で中断した場合、
+  二度目はその継続の中にある。再開しなければ実行されず、複数回再開すればそのたびに実行される。
+  [Events.twice_exact](EffectTwiceCheck.lean) は、全ての `f` と `x` でこの実行と一致する
+  反復回数が 2 に限られることを示す。`f x = x + 1` と入力 0 を選べば、結果の値が反復回数になる。
+- [Source.endo](EffectSource.lean) は実行時に消える内部注釈である。
+  [restrict_ground、restrict_sound](EffectEndo.lean) は、応答が未使用でも `α` 全体を
+  入力として関数を検査し、出力が `α` に収まることを要求する。
+  [response_exact](EffectTwiceCheck.lean) により、合成のために挿入した式を具体的な型で
+  検査した条件と結果は、元の関数を一度この規則で検査したものと等しい。
+
+[Batch](EffectTwiceBatch.lean) は同じ位置で同じ operation に届く有限列を表す。
+先に受け取った関数を次の要求へ渡せる。各要求には、元の式、既存の制約、予約済みの番号と
+重ならない変数を一つ割り当てる。この変数は呼び出し側が選ぶ型を表し、後続の使用箇所から
+制約できる。arm の抽象型は rank 2 の検査内で束縛され、この変数列に含まれない。
+
+[Batch.principal](EffectTwiceSolver.lean) は任意の代入と格納型について、推論結果が表す解と
+rank 2 検査および変換後の式の型付けが一致することを示す。hide は呼び出し側に新設した変数を
+存在量化した場合の一致、rejection は失敗と型付け不能の同値を示す。
+[Steps.correct、unchanged](EffectTwiceSteps.lean) は再開ごとに handler を置き直した実行が
+変換後の式の実行と一致すること、異なる印の handler は要求列を変えないことを示す。
+[Batch.safe、result](EffectTwiceSafety.lean) は、外側の state、または echo と state を
+通した後の残余行、返り値、最終状態を扱う。[TwiceTests](Audit.lean) には、関数の作成時に
+状態を 1 にし、適用のたびに 2、3 と更新しながら文字列を echo で返す例がある。
+
+呼び出し側の関数は原子値から原子値への関数で、内部で通常の effect を送出できる。
+関数を運ぶ要求は通常の要求と別の構成子で表す。この節の Batch は捕捉先が決まった列に限る。
+以下では捕捉先の推論と arm 本体の検査をそれぞれ拡張する。
+
+### 捕捉先が後から決まる高階操作
+
+一つの浅い handler の内側で同じ操作を二度呼ぶ場合を考える。[章5.3](../../spec/05-effects.md)
+の規則により、一度目を処理した arm がそのまま継続を呼ぶと、二度目は外側に届く。
+内側は受け取った関数をそのまま返し、外側は二回合成して返すとする。呼び出し側は返された
+関数をそれぞれ一度適用する。[RouteTests](Audit.lean) の `short`、`targets`、`values` では、
+整数と文字列を表すトークンを使う。一つ目の関数は 1 → 2 → 3、二つ目は 5 → 6 → 7 と進む。
+
+| 判明している handler | 一度目 | 二度目 | 実行結果 |
+| --- | --- | --- | --- |
+| 浅い内側のみ | 内側 | 未捕捉 | 二度目の要求と継続を外へ渡す |
+| さらに外側を追加 | 内側 | 外側 | `(2, 7)` |
+| 内側で二回合成し、継続も明示的に巻き直す | 内側 | 内側 | `(3, 7)` |
+
+[Route.pick](EffectRoute.lean) の入力は要求の印と内側から並べた handler の列である。
+印は親、operation、衛生性のための位置を持つ。型引数は選択に使わない。
+pick_exact と unique は、最初に印が合う arm と再開後の列が一意に決まることを示す。
+途中で通り過ぎた handler は残す。保護された要求は同じ key の内側の handler を通り過ぎる。
+[Route.capture](EffectRouteRun.lean) は、実際に handler を重ねた実行を、選んだ arm と
+その継続に分ける。arm 自身は外側の下で動く。継続を破棄する場合も繰り返す場合も扱う。
+
+[Flow.route](EffectRouteFlow.lean) は、要求、handler の設置、分岐、通常の式からなる有限木を
+走査する。分岐の各枝に分岐前の列を渡す。結果の Diagram は、選んだ arm と未捕捉の要求を
+分岐ごとに記録する。内側を `s`、後で判明した外側を `t` とすると、incremental は次の等式を示す。
+
+```text
+x.route (s ++ t) = (x.route s).fill t
+```
+
+fill は未捕捉の要求だけを再検索する。retained により決定済みの捕捉先の順序は保たれる。
+この等式は捕捉先の計算を扱い、型制約の再求解にかかる時間には言及しない。
+
+[Flow.infer](EffectRouteSolver.lean) は前節の反復 arm について、次の三つを区別する。
+
+- `pending` には未捕捉の高階要求を含む Diagram が付く。型検査は保留となる。
+  [pending_safe](EffectRouteResidual.lean) は、通常の部分式の変換に成功すれば、実行で外に出る
+  高階要求がすべて残余に含まれることを示す。外部の応答は任意の関数でよい。
+  両枝を合わせるため、残余には実行されない枝の要求も含まれ得る。
+- `rejected` は、高階要求に未捕捉のものがなく、型付けも存在しない場合に限る。
+  [link_exact、ready](EffectRouteSource.lean) は、各要求で捕捉先を選ぶ導出と変換の一致、
+  および全ての高階要求が捕捉されたことと変換成功の同値を示す。
+- `solved` には、別の枝にあるものも含め、各要求に別の型変数を割り当てて共有状態とともに解いた表が付く。
+  principal は任意の代入と格納型で、表の表す解と変換後の型付けの一致を示す。
+  [build](EffectRoutePlan.lean) は捕捉先を受け取らず、通常の部分式を個別に変換する。
+  [Compiles.correct](EffectRouteEval.lean) は、この実行器と捕捉先を反映した式の実行の一致を示す。
+  [safe、result、hide](EffectRouteSafety.lean) は、外側の state、または echo と state を通した
+  結果の安全性と、新設した型変数を隠したときの型付けを扱う。
+
+### handler 本体からの抽象型の流出検査
+
+[章5.1](../../spec/05-effects.md) の operation 固有の型は payload と継続の引数に使える。
+外側の環境と handler の結果に現れる型は、その選択から独立している必要がある。
+例えば `f : α → α` を局所変数に束縛してから `k f` に使えるが、外側の変数の型に
+`Box ((α → α) → any)` が残れば、arm がその変数を一度も読まなくても検査は失敗する。
+
+[closed_exact、after_subst](EffectArmScope.lean) は、有限の名目型と関数型の木について、
+外側の変数の値を固定して残りを任意に変えても型が変わらないことと、外側の変数だけが
+型に現れることの同値を示す。置換後の検査は、元の型に現れる各変数の置換像を検査することと等しい。
+型の独立性を調べる検査であり、実行時の値の同一性は要求しない。
+
+- [Arm.check](EffectArmBody.lean) は任意の LetPoly.Expr を、継続、payload、捕捉した環境の順に
+  束縛した文脈で検査する。継続の戻り型と handler の結果型は個別に指定できる。
+  checkAt は外側の代入を一つ固定し、check は全ての外側の代入を扱う。
+  [selected](EffectRouteArm.lean) により、検査済みの列から選んだ arm は任意の局所型で使える。
+- [Signature.inspect](EffectArmEffect.lean) は任意の Source 本体を、与えられた型の形と
+  [各入出力の型](EffectArmPort.lean) に照らして検査する。具体的な全代入での検査と、
+  記号的に生成した制約の全称検査が一致する。結果、継続の戻り型、捕捉した環境に加え、
+  [外へ残る行と返り値に潜む行](EffectArmRows.lean) の型引数も調べる。返した関数については、
+  指定した抽象引数で適用したときの行が対象である。client は入力環境が契約を満たす場合の
+  本体の実行を扱う。
+- [checkBodies、captured_body、extend_bodies](EffectRouteChecked.lean) は、選ばれなかった
+  arm も検査し、捕捉先を後で補っても選ばれた本体に検査結果が成り立つことを示す。
+
+捕捉先の推論には解決済みの key と発生位置を渡す。高階操作の arm は印が合えば payload 全体に
+対応する。Flow.infer が捕捉先の推論から state や echo まで一貫して扱う本体は反復 arm に限る。
+
+### 浅い handler の本体と実際の継続
+
+[章5.2、5.3](../../spec/05-effects.md) に従い、捕捉した時点の継続をそのまま arm に渡す。
+例えば `k f` を二度呼ぶと、二度目も operation の直後から計算を始める。
+外側の handler は arm 全体を囲む。各 `k f` の呼び出しに外側の handler を複製すると、
+一度目の再開で外れたはずの handler が二度目の再開で復活してしまう。
+
+#### 一つの捕捉を Source で検査する
+
+[Call](EffectShallowCall.lean) は payload を作る式、応答を受け取る残りの計算、arm 本体の
+三つからなる。correct と machine は任意の環境、境界の配置、値の形について、二つの
+関数適用への展開と、本体に payload と継続を渡す実行の一致を示す。展開用の関数は
+新たな保護を行わない。元の式に書かれた保護は残る。
+
+型検査の例では前節の `F α = α → α` を使う。入力は閉じた一つの呼び出しと、
+継続の戻り型 `R`、arm の結果型 `A`、外側で使える型変数の一覧である。
+本体は `k : F α → R` と `f : F α` を束縛した任意の Source 式で、`R` と `A` は
+ともに atom の形を持つ。ここで `R` と `A` を別にできるのは、この要求を既に捕捉したためである。
+通常終了を含む catch 全体では value arm の結果にも検査が必要になる。
+
+[ShallowTests](Audit.lean) では初期状態を 1 とし、`k g` は状態を 1 から 2、2 から 3 と
+進めてから `g 1` を返す。payload の `f` は 1 に対して 2、2 に対して 3 を返す。
+同じ `k` を二度呼び出すとき、二度目は一度目の書き込みを観測する。
+
+| arm の計算 | 返った値 | 最後の状態 |
+|---|---:|---:|
+| 定数を返して再開しない | 5 | 1 |
+| `k f` | 2 | 2 |
+| `k` を補助関数に渡し、そこで `f` を引数に呼ぶ | 2 | 2 |
+| `k (λx. f (f x))` | 3 | 2 |
+| `k f` を二度呼び、後の値を返す | 2 | 3 |
+| `k f` の後で `echo 4` を外に送る | 4 | 2 |
+
+- [Invocation.infer](EffectShallowCheck.lean) は、まず抽象入力を使って本体を全称検査する。
+  この段階では `k` と `f` の潜在行は空とする。次に、新しい型変数を一つ確保し、
+  [payload と各応答](EffectShallowPort.lean) に同じ `F α` を要求する。
+  この段階では実際の関数と継続を使い、呼び出した場所でその効果を追う。
+  今回の `α` が int なら動く `k (λ_. 1)` も、最初の全称検査で失敗する。
+- principal と rejected が扱う型付けは、署名に対する本体の検査と、展開した呼び出しの
+  外側での型付けの連言である。[hide](EffectShallowRuntime.lean) は新設した局所型と
+  状態の中心を隠した表の意味を与える。外側の変数への代入は変えない。
+- [actual](EffectShallowResult.lean) は応答や結果に加えた検査を実行時に消去できることを示す。
+  [result](EffectShallowSafety.lean) と [Invocation.safe](EffectShallowRuntime.lean) により、
+  検査に通れば、任意の許された代入で、外側の state または echo と state を通した後に
+  残る要求は推論した行に入り、返った値は `A`、最後の状態は状態の中心に収まる。
+
+ここでは payload を作る式、本体、再開先が発生させる要求は通常の Trace で表せる。
+[Binary.caught](EffectShallowEvent.lean) はその条件で高階要求の実行器と接続する。
+継続を Trace に戻す際に高階要求を見つけた場合の処理を任意に選んでも同じ実行になる。
+埋め込んだ継続にはその分岐が現れないためである。
+
+#### 再開先がさらに高階要求を出す場合
+
+[Checks.safe](EffectShallowStack.lean) はスタックの各段に意味論上の条件を置く。
+要求ごとに一つの値の集合 `T` を選び、payload と応答の関数が同じ `T` を保つことを要求する。
+arm はどの `T` にも対応する。浅い捕捉では継続に元の行を与え、明示的に巻き直す場合に
+処理後の行を与える。各段が条件を満たせば、スタック全体が指定した結果の性質と行を保つ。
+
+[具体的な arm](EffectShallowArms.lean) では次の性質を示した。
+
+- 再開せずに値を返すときは、捕捉した印を行から除ける。正の有限回だけ再開し、
+  各回で `f` の合成回数を変える arm は、浅い捕捉では元の行を上界にできる。
+- rethrow は同じ印を再送すると、元の関数と継続がそのまま外側へ渡ることを示す。
+  別の印への転送と、通常の要求を出してから続ける arm も扱う。
+- second_escapes は、二度の再開がそれぞれ同じ印の要求を出すと、外側の浅い handler が
+  一度目を処理し、二度目がその外に残ることを示す。all_handled は、高階要求がその印に
+  限られ、外側で明示的に巻き直す場合に、通常の Trace だけが残ることを示す。
+
+再開先に高階要求が残る場合の条件は、任意の Source 本体から自動で導出していない。
+
+### arm 本体から継続の戻り型と残余行を推論する
+
+前節の一つの捕捉について、`R` と `A` の指定を省く。操作の形は引き続き
+`f : F α`、`k : F α → R`、`F α = α → α` とし、`R` と `A` は atom の形の型を取る。
+[章5.1、5.3](../../spec/05-effects.md) に従い、要求ごとに選ぶ `α` を変えても、
+同じ `R` と `A` で arm を使えることを要求する。推論結果は可能な割り当てを残した制約表である。
+
+| arm | 本体から分かること | `k` の行の扱い |
+|---|---|---|
+| 文字列を返して終了 | `str ≤ A`。本体は `R` を制約しない | 使わない |
+| `k f` | `R ≤ A` | 応答に `f` を渡した行を含める |
+| `k f` の結果を `put[int]` に渡す | `R ≤ int`、`() ≤ A` | 再開の行に書き込みを加える |
+| `k f` を二度呼び、後の値を返す | `R ≤ A` | 両方の呼び出しの要求を同じ親にまとめる |
+| `k (λ_. 1)` | `int ≤ α` が任意の `α` では成り立たず失敗する | |
+
+例えば `k f` だけなら `R = A = str` は候補に入る。実際の再開先が int を返すと
+`int ≤ R` が加わるので、この候補は消える。[SynthesisTests](Audit.lean) では、
+表を求めた後で `R` と `A` の上下限を指定し、残る候補を確かめる。
+
+#### 局所型の全称量化
+
+[Parametric.two](EffectParametric.lean) は、有限の名目型の木と Center.Le の規則について、
+他の変数を固定したとき、次の二条件が同値であることを示す。
+
+1. `L[α] ≤ U[α]` が任意の型 `α` で成立する。
+2. 同じ代入の下で `L[int] ≤ U[int]` と `L[str] ≤ U[str]` がともに成立する。
+
+木の同じ位置に両側とも `α` が来ると、任意の型で反射律を使える。片側だけが `α` なら、
+異なる二つの基底型に共通する上界はこの順序では any に限られ、共通する下界は存在しない。
+関数の引数で比較の向きを反転し、不変の引数で両方向を使う帰納法により、入れ子にも適用できる。
+この結果は Center.Le に固有であり、union や intersection を木の内部に追加した場合には
+再検討が必要になる。
+
+[eliminate_exact、solve_exact](EffectEliminate.lean) は区間や等式も比較に展開する。
+二組の制約の `R` と `A` は同じ変数である。例えば `α = R` は、各回で別々の `R` を
+選べば成功するが、共通の `R` は存在しない。[Signature.generate_exact](EffectArmConstraints.lean)
+はこの変換と流出検査を組み合わせ、選んだ外側の代入で全ての局所型に対応するという
+条件との一致を示す。既存の Signature.Valid はさらに外側の全代入にこの条件を要求する。
+
+#### 本体単体と呼び出し全体
+
+- [Draft](EffectShallowDraft.lean) は本体と外側の型変数、予約番号を受け取り、
+  `R`、`A`、`α` の番号を確保する。[Draft.infer](EffectShallowScheme.lean) は
+  state や echo の設定の下で、具体的な payload や継続を使わずに表と行を計算する関数を返す。
+  principal は表に入る代入と本体の型付けの一致、alternatives は後から条件を足したときの
+  解の存在の同値を示す。ArmScheme.bounds は与えた潜在行に従う全ての関数と継続に対し、
+  実際に外に出る要求が計算した行に入ることを示す。
+- [Query](EffectShallowQuery.lean) は呼び出し元の型変数も避けて番号を割り当てる。
+  同じ番号を予約した Draft と本体の制約が一致する。[compose、early_rejection](EffectShallowCompose.lean)
+  は、本体の表と呼び出し元の条件が同じ代入で成立することと一度に解いた場合の型付けの一致、
+  および本体の時点で失敗を確定できる場合を扱う。
+- [Invocation.solve](EffectShallowSolve.lean) は本体で全称量化した条件と、呼び出し元が
+  一つの局所型を選ぶ条件を[共通の表で解く](EffectOuterConstraints.lean)。
+  [Query.infer_principal、rejected](EffectShallowReport.lean) は任意の外側の代入と
+  `R`、`A`、状態の型について表と型付けの同値、および失敗と解がないことの同値を示す。
+- [Binary.rows_eq](EffectShallowRows.lean) は payload の生成時に出る行と、本体が実際の
+  `f` と `k` の潜在行を使って作る行を合わせたものが、展開後の行と一致することを示す。
+  Report.remaining は外側が処理する印をそこから引く。分岐は両枝を含み、行に記録される
+  要求の個数は実行時の呼び出し回数を表さない。
+- [Query.safe、uniform、extend](EffectShallowSound.lean) は、表の各解について浅い捕捉の実行と
+  返り値・状態・残余行の安全性、本体の全称条件、後からの制約追加を扱う。
+
+対象は捕捉先が決まった一つの要求で、再開先の要求を通常の Trace で表せる範囲である。
+この検証は operation 自体の署名の発見、関数を運ぶ要求と value arm の統合、
+高階要求が繰り返し現れるスタックの各段の条件の自動生成には及ばない。
+
+### case と catch の arm を一緒に推論する
+
+次の四つの arm を例にする。検証では `ask::choose` の入力を bool、応答を int とし、
+`action` は通常終了すると `:flag bool` を返し、行には `ask::choose` があるとする。
+
+```yulang
+catch action:
+    ask::choose true, k -> {k 1}
+    ask::choose false, k -> {k 0}
+    :flag true -> 1
+    :flag false -> 0
+```
+
+[Flag.inferred、union、retained](EffectCaseFlag.lean) が示す結果は
+`int | :flag bool` で、行に `ask::choose` が残る。二つの区別が効く。
+
+- [章3b.4](../../spec/03b-patterns.md) の網羅性検査では、guard のない二本で
+  `:flag` の bool 全体を覆える。通常終了時にはその値を照合し、1 または 0 を返す。
+  [章5.3](../../spec/05-effects.md) の浅い継続を呼ぶと、その戻り値は元の
+  `action` の結果である。再開した計算が返す `:flag` に同じ value arm は適用されない。
+- [章5.2](../../spec/05-effects.md) と [章10.33.2](../../spec/10-inference-core.md) の
+  operation の引き算では、guard なしで payload 全体を受け取る arm が必要になる。
+  二本のリテラルでは元の行から何も引かれない。両方の本体を定数に変えても同じである。
+  一方、全体を一つの変数で受け取っても、本体が `k` を呼べば継続の行が結果に加わる。
+
+[BranchTests](Audit.lean) の実行例では、再開後の計算が整数の応答を 0 と比較し、
+その真偽値に `:flag` を付けて返す。応答後の計算をこの例に固定した場合の結果は次のとおり。
+
+| `action` の最初の動作 | 選ばれる処理 | `catch` の結果 |
+|---|---|---|
+| `:flag true` を返す | 一つ目の value arm | `1` |
+| `:flag false` を返す | 二つ目の value arm | `0` |
+| `ask::choose true` を要求する | `k 1` | `:flag false` |
+| `ask::choose false` を要求する | `k 0` | `:flag true` |
+
+#### 共通の照合と網羅性
+
+[Branch.Term](EffectCaseSyntax.lean) は解決済みの有限な式である。対象式、guard、本体の中に
+さらに case や catch があってよい。値の束縛と継続は別々の添字で参照する。
+[Code](EffectArmCode.lean) の各構成子は型付け判断、実行、推論とその対応の証明を持つ。
+入力する式には証明や結果型を付けない。[変数、束縛、送信と再開](EffectArmExpr.lean)、
+[タグの付与とゼロ判定](EffectCaseData.lean) を組み合わせられる。
+
+- [Pat.pick_point、binding](EffectArmPattern.lean) は、実値を照合して得る束縛と、
+  型から計算した束縛の関係を示す。[Scope.whole_tag](EffectArmCoverage.lean) は、
+  一部の payload しか覆っていない間、残余の型にその tag の元の payload 全体を残す。
+  入力の `:flag true` だけを処理した後も、残りをまとめて受ける変数の型には
+  `:flag bool` が入る。両方を処理したらこの tag は残らない。
+- [Arm](EffectArmSelect.lean) は pattern が合って初めて、その束縛で guard を実行する。
+  [Cases.first](EffectCaseOrder.lean) は or pattern の左枝で照合できたらその束縛で確定し、
+  guard が偽なら次の arm へ移ることを示す。guard が要求で中断する場合も含む。
+- [Cases.coverage](EffectCaseArms.lean) は未処理部分が空になることと、入力型の全ての値に
+  guard なしで合う arm があることの同値を示す。[case と通常終了](EffectCaseReturn.lean)
+  はこの表を共有する。case は非網羅なら失敗する。catch の value arm を省略すると
+  元の値を返す。明示した value arm については網羅する場合を検証対象とする。
+
+#### 浅い捕捉と推論の保証
+
+[operation の表](EffectCatchArms.lean) は全ての key について許可を検査する。
+[実行器](EffectCatchRun.lean) は一つの表のまま印と payload を照合する。合えば元の継続を渡す。
+合わなければ要求を外へ渡し、応答後も handler と通常終了の処理を残す。
+[single_run、single_residual](EffectCaseBridge.lean) は guard なしの一本の場合に
+Trace.handle と以前の行の引き算がそのまま得られることを示す。
+
+[Handler.effects](EffectCatchInfer.lean) は action の残余、value arm の行、operation arm の行の
+和を与える。[case_all、Handler.all](EffectCaseStatic.lean) は、各 guard と本体に型が付き、
+その効果が全体の行に含まれることを示す。[章3.7](../../spec/03-expressions.md) の
+到達しない case arm も対象になる。静的な行は実際に生じる要求の上界である。
+
+- Term.exact と rejects は任意の型環境で推論成功と型付けの同値、失敗と型付け不能の同値を示す。
+  [Term.principal](EffectCasePrincipal.lean) は、重複を取り除いた結果を指定された値の集合と行に
+  含められることと、その上界を許す型付けの存在が同値であることを示す。
+- Term.safety は型に適合する実行環境で、外へ出る全要求が行に入り、どの応答の後でも
+  返った値が推論した型に入ることを示す。Term.returns は閉式で行が空なら型どおりの値を返し、
+  照合失敗や未束縛の参照を表す none にならないことを示す。
+
+この断片は閉じた値の集合、自然数で表す整数、bool、入れ子の tag を扱う。value pattern は一つの
+値を束縛し、operation の payload pattern は bool のリテラルか全体の束縛に限る。再開の引数は
+整数定数である。通常の要求は既存の Trace と印を共有する。許可と境界は解決済みとして受け取る。
+次節ではこの断片の入力を開いた行に広げる。全 pattern 文法、前節の高階要求との統合、
+ソースからの翻訳は別に残る。
+
+### 開いた variant 行と case・catch の型区間
+
+[章4.5](../../spec/04-types.md) の tag の一意性と [章3b.4](../../spec/03b-patterns.md) の
+網羅性を別々に扱う。たとえば二つの入力が `:id 'a` と `:id 'b` なら、
+型変数が未解決でも欄は一つで、型は `:id ('a | 'b)` になる。
+
+| 式の形 | 入力の tag に対する条件 | `id` の二つの payload に対する条件 |
+|---|---|---|
+| `case x: :id y -> y` | `id` のみ | 追加条件なし。結果は `'a | 'b` |
+| `case x: :id y -> isZero y` | `id` のみ | `'a ≤ int` と `'b ≤ int` |
+| `case x: :id y -> 0, rest -> rest` | 任意 | 追加条件なし。`rest` には `id` 以外が残る |
+
+`isZero` はこの断片の整数検査を表す。最初の二行では、入力に課す上限により
+`:other` を含む行は代入できない。三行目では `:other` が `rest` に渡る。
+いずれも `'a` と `'b` を等置しない。[one_input、accepts_every_rest、returned_rest](EffectOpenRest.lean)
+が入力条件と残りの集合を示す。[one_accepts、one_integer](EffectOpenId.lean) は追加の利用条件が
+ないとき、元の任意の型制約と上表の条件を合わせたものが、推論表の許す解にちょうど一致することを示す。
+
+#### 行の代入と合流
+
+[Branch.Open.plan](EffectOpenSyntax.lean) は解決済みの式と、値や継続の型に変数を含む環境から
+[結果と検査条件](EffectOpenPlan.lean) を生成する。結果には値の型と effect 行の両方がある。
+[基本式](EffectOpenBuild.lean)、[二種類の arm](EffectOpenArms.lean)、
+[浅い捕捉](EffectOpenCatch.lean) で、行の代入後の成否と出力が前節の推論と一致する。
+入力が計算の要約だけの場合は `catchPlan` を使える。
+
+- [fields、partition、together_exact](EffectOpenFields.lean) は、明示された tag ごとに欄を
+  一つ作り、まだ開いた部分からも同じ tag の payload を集める。各欄と残余で元の値の集合を
+  分割できる。[Ty.read_reduce](EffectOpenReduce.lean) は束縛の取り出しや処理済み tag の除去を
+  型変数のまま進めても、代入後の値の列が変わらないことを示す。
+- [Plan.sub、instantiate、instantiate_catch](EffectOpenSubst.lean) は生成済みの結果と条件に、
+  別の開いた行を同時代入する。式の再走査は不要である。`:id 'a | 'r` の `'r` に `:id 'b` を
+  入れる場合も、later_payload と later_integer が最初の二行の結果を与える。
+- [Limit.infer](EffectOpenLimit.lean) は未処理部分が空という条件から、入力が満たすべき
+  pattern の上限を取り出す。guard による被覆は認めない。前節の四つの arm では
+  [flag_limit](EffectOpenRest.lean) の上限が `:flag true` と `:flag false` の並びになる。
+  [Ty.leftover](EffectOpenVariant.lean) は、一部しか覆っていない tag の残余に元の payload
+  全体が入ることを示す。
+- [Grows.success、feasible](EffectOpenGrowth.lean) は各変数の既知の下界を集合包含で広げる場合を扱う。
+  広げた先に型付けが一つでも存在することと、下界自体で型が付くことが同値になる。
+  この存在判定を経ても、代入には引き続き上限と本体の検査条件がかかる。
+
+#### 型区間の解と保証の範囲
+
+[window](EffectOpenBounds.lean) は一つの欄に寄与する型を下界の列にする。
+整数検査と guard は各下界をそれぞれ int、bool と比較する。[Eff.rest](EffectOpenEffects.lean)
+は印付きの要求を型引数ごと残すか、印が一致する全体捕捉なら取り除く。
+[Port.family](EffectOpenUse.lean) で捕捉前の行と残余のどちらからでも、親、引数位置、重み、
+対象 operation を指定して既存の型区間を取り出せる。共通の格納型を要求するのは
+`Use.store` を指定した箇所である。
+
+[検査条件の変換](EffectOpenSystem.lean) と [Plan.principal、extend](EffectOpenSolve.lean)
+は、入力の割当てを固定したときの区間制約の全解と、後から制約を加えたときの解の存在を扱う。
+Plan.complete と rejects は、値の各変数に有限な集合を与える場合に、前節の型付けと
+外部の型制約・利用条件を合わせた判断について成功と失敗を特徴付ける。
+変数に名目型の項も対応させる場合、Plan.typed と safe は、その項と値の集合が int と bool の
+二つの検査で一致するという Represents を仮定する。safe はさらに実行環境の適合を要する。
+
+[OpenRowTests](Audit.lean) の int と str の例は名目型の制約を検査する。実行器の値は前節と同じで、
+文字列の実行や一般の構造部分型を扱わない。tag そのものは二つの基本型検査で any として扱い、
+内部の値は射影してから調べる。通常の送信は bool を渡し int を受け取る。一般の effect 型引数と
+その利用条件は外から与える。次節では同じ plan から再帰的な variant 行を求め、
+payload に対する要求を構造部分型の比較へ渡す。
+
+### 再帰的な variant 行と構造部分型
+
+[Branch.Regular.Chain](EffectRecChain.lean) では、一つの `case` の結果を入力の型変数
+`R` に戻す。二つの arm がそれぞれ次の下界を作る。
+
+```text
+:done int ≤ R
+:next R   ≤ R
+```
+
+結果は `:done int`、`:next (:done int)`、`:next (:next (:done int))` と続く。
+Chain.inferred は任意の値について、結果のグラフがその値を受理することと、
+ある自然数 `k` 回だけ `:done int` を `:next` で包んだ値であることの同値を示す。
+一方、二行目の下界しかないとき、最小解に有限の値は一つもない。
+この違いは、部分的に覆った tag を残すかどうかの判定にも必要になる。
+
+#### 最小解と網羅性
+
+入力は有限個の正の下界 `E ≤ Rᵢ` と上限の検査である。個々の値は有限だが、各変数に
+割り当てる集合は無限でもよい。相互再帰、同じ変数に対する複数の下界、tag の付加、
+取り出し、除去、合流、未処理部分がある tag の復元を組み合わせられる。
+
+- [Form](EffectRecForm.lean) を [グラフの規則](EffectRecGraph.lean) に展開する。
+  [compile](EffectRecCompile.lean) は終端と tag の辺を有限の [Horn 節](Horn.lean) にする。
+  辺を加えるには遷移先に値が必要である。飽和では新しい結論を一つ得るごとに、その結論を
+  持つ節を除く。停止の根拠は残る節の数であり、再帰の深さを指定する必要はない。
+- [solved](EffectRecClosed.lean) は計算結果が元の規則を満たすことを示す。
+  [forced、productive](EffectRecLeast.lean) と [read_forced](EffectRecBounds.lean) は
+  各辺に実際の値があり、計算結果に含まれる値が全解で強制される値と一致することを示す。
+  [Fields.names、slot、merged](EffectRecFields.lean) は、同じ tag の全遷移先を一つの欄にまとめる。
+  `:id 'a` と `:id 'b` に対して返す欄は `:id ('a | 'b)` の一つだけである。
+- [pattern の変換](EffectRecPattern.lean) では or pattern の右側には左側が外した値だけを渡す。
+  [lower_exact](EffectRecLower.lean) と [term_iff、catch_iff](EffectRecFinite.lean) は、
+  有限の割当てで前節の行の計算と、元の `case`・`catch` の型付けをそれぞれ復元する。
+- [上限のグラフ](EffectRecDemand.lean) は tag を一つ読むごとに対応する要求へ進む。
+  同じ tag に複数の要求があれば全てを課す。[Demand.rejected](EffectRecDecide.lean) は、
+  拒否と、要求に違反する有限の値の存在を同値にする。[infer_exact、later](EffectRecSolve.lean)
+  は下界と上限を同時に満たす解の存在を判定し、計算後の出力への追加要求も扱う。
+  [Profile.analyze](EffectRecPlan.lean) は前節の plan の検査条件をこの判定に渡す。
+
+#### 式の結果を別の式の入力に使う
+
+[Block](EffectRecBlock.lean) の各定義は、結果を戻す変数、環境、解決済みの式を持つ。
+環境の型から自分や別の定義の結果変数を参照できる。Block.Typing は任意の定義と、
+提案された解に含まれる任意の有限な入力について、元の Term.Typing で型が付き、
+その結果が指定された変数に入ることを要求する。
+[finite_witness](EffectRecSlice.lean) により、ある値が結果に入ることは有限な入力だけで
+証明できる。残余の復元に二つの根拠が必要なら、両方が入る入力を取る。
+
+Block.exact と rejected はこの判断に対し、成功と解の存在、失敗と解の不存在をそれぞれ同値にする。
+Block.principal は、成功時に指定した変数の結果が全解に共通する値と一致することを示す。
+これらの定理は前節の整数・真偽値・tag を扱う `simple` について、任意の effect 行の割当てで成り立つ。
+効果の割当ては固定し、ここで再帰するのは値の型である。
+
+#### tag の中身に対する構造的な要求
+
+[章4.7b](../../spec/04-types.md) の要求による比較に従い、合流した全ての供給元を同じ要求に対して調べる。
+[Structural.check_exact](EffectRecStructural.lean) は [章10.16](../../spec/10-inference-core.md) の
+[構造部分型判定](../Yulang/StructuralDecisions.lean) に、印付き effect 行の包含を渡す。
+record の幅と先頭 field の優先、組、union・intersection、関数の引数と結果の分散、
+関数の両方の行を比較できる。
+
+[Target.joint](EffectRecTarget.lean) によると、`:id (A | B)` に対して `:id T` を要求できる条件は
+`A ≤ T` かつ `B ≤ T` である。例えば `{x: int, y: str}` と `{x: int}` なら両方とも
+`{x: int}` の要求を満たす。後者が `{x: str}` でも合流できるが、同じ要求は満たさない。
+
+取り出した結果に外側の tag が残らなければ、[collect](EffectRecCollect.lean) で終端の構造型を
+union に合流できる。[interval_exact](EffectRecInterval.lean) は、任意の候補型について、
+求めた下界と指定した全上界の間に入ることと、入力制約・plan・利用条件を同時に満たし、
+結果をその型で受け取れる解があることを同値にする。interval_solved と interval_rejects は
+下界自身の適合と拒否の正確さを示す。外側の tag が残る結果には Target の行の要求を使う。
+
+[検証例](Audit.lean) は深い再帰、相互再帰、guard、通常終了と浅い再開、負の重みを持つ
+関数の行を含む。ここまでの構造型は変数を含まない有限の木を終端に置く。
+
+### variant の中で型変数を共有する
+
+`:id {x: int, y: bool}` と `:id {x: bool}` が同じ `:id r` に届き、`r` に
+`{x: α}` を要求すると、`int ≤ α` と `bool ≤ α` が生じる。どちらの record も
+`x` を持つ。両方を受け取れる型に `int | bool` がある。この後に `α ≤ int` を加えると、
+`bool ≤ int` が必要になって失敗する。
+
+[one_exact、catch_exact、same_tag](EffectNestedMerge.lean) は、任意の行の割当てについて、
+一つの tag を取り出して返す `case` と、同じ通常終了 arm を持つ操作なしの `catch` を扱う。
+検査が通り、結果を型 `T` で受け取れることは、全入力がその tag を持ち、
+どの中身も `T` で受け取れることと同値である。同じ tag の供給元が二つあれば両方に
+同じ要求がかかる。型の異なる中身を加えても、網羅性のために別の tag が必要になることはない。
+
+#### 二つのグラフを解く
+
+[Nested.Problem](EffectNestedModel.lean) は、前節の variant 行の下界と利用条件、
+[章10.21](../../spec/10-inference-core.md) の構造型グラフ、初期の部分型制約、
+結果として読む型の節点を受け取る。行の終端は構造型の節点を参照する。
+節点 0 と 1 はそれぞれ `int` と `bool` で、残りの `k` 個には型変数、基本型、
+`never`、`any`、組、variant、record、関数を置ける。子は同じグラフの節点を参照する。
+
+1. [Batch](EffectNestedBatch.lean) は行の最小解を求める。
+   行の制約は正の下界で、利用条件は届く全ての値に対する要求である。
+   構造型の割当てを変えずに、任意の解の行を最小解に縮められる。
+2. [Policy](EffectNestedNeed.lean) は tag を読むごとに次の要求へ進む。
+   [collect_exact](EffectNestedReach.lean) は行の節点と要求の状態の対をたどり、
+   届く全ての値を検査することと、集めた有限個の条件を満たすことを同値にする。
+   この段階では節点間の比較関係を任意に取れる。
+3. [RegularSchemeInference](../Yulang/RegularSchemeInference.lean) が構造型の制約を解く。
+   比較の意味は再帰型を任意の有限深さで観察したときの部分型関係である。
+   関数では引数の型と入力行を反変、結果の型と出力行を共変に比較する。
+   構造型の比較のキャッシュは最大 `(k + 2)²` 対である。展開の深さを指定する必要はない。
+
+[analyze_exact](EffectNestedPlan.lean) は相互参照できる式の組と、続く plan の検査を合わせ、
+外側の tag を取り出した結果を一つの節点に渡す。成功と、この組の全ての下界・検査・結果への
+要求を満たす割当ての存在が同値になる。tag を含む結果をそのまま保つには `Batch.plan` を使う。
+[later_exact](EffectNestedLater.lean) は成功後に出力への要求と構造型の制約を追加する。
+行の表を再利用し、保存した比較と追加分を合わせて構造型の制約を解き直す。
+
+#### 解の範囲と再帰が必要な例
+
+- [sound、feasible、rejects](EffectNestedModel.lean) は、任意のパラメータで具体化した
+  結果が最小の行とともに元の問題を満たすこと、成功と解の存在、拒否と解の不存在の同値を示す。
+- [models_exact、principal、output_exact](EffectNestedPrincipal.lean) は、行の割当てを
+  存在量化した全節点の解を相互部分型の範囲で復元する。指定した節点を上位型で受け取れる
+  範囲も元の制約と一致する。行の表が受理する記号列は全解で結果に含まれるものと一致する。
+- [Cycle.separation](EffectNestedCycle.lean) では `:id` から取り出した関数を `X` で受け取り、
+  逆向きの制約も課す。すると `X` と `X → int` は相互に部分型になる。実際の推論が成功し、
+  有限の型の木では解けない。後者には、関数の引数に入るたびに真偽を反転する単調な観察を使う。
+  有限の木ならこの観察が定まり、相互部分型の二つの型で真偽が逆になると矛盾する。
+
+pattern で分解する tag と真偽値は行に明示する。構造型の節点は pattern から見えない。
+後から節点の型が決まっても、その型から行の選択肢を作り直す処理は含まない。
+関数の印付き effect 行と record の field 列は固定する。ここでの完全性は、この有限の単相グラフと
+行の制約に対するものである。任意の式からのグラフ生成、構造型を含む式の実行時安全性、
+再帰関数の実行時の停止性は対象外である。
+
+### 省略可能な引数と名前つき引数
+
+[式 §3.3](../../spec/03-expressions.md) の呼び出しと、
+[pattern §3b.3](../../spec/03b-patterns.md) の既定値、
+[型 §4.3](../../spec/04-types.md) の record の合成を扱う。
+`my f {x = 0} y = x + y` を例に取る。
+
+| 呼び出し | 適用するときの扱い |
+| --- | --- |
+| `f(2)` | `f({}, 2)` と同じ。先頭の record の全 field を省略できる。 |
+| `f(2, x = 1)` | `2`、`1` の順で評価し、`{x: 1,}`、`2` の順で渡す。 |
+| `f(x = 1)` | record だけを渡す。`y` を受け取る関数が残る。 |
+| `f(r)` | `r` が record ならそのまま渡す。合わない field があれば型エラーとなる。 |
+| `f(u)` | `u` が record か不明な間は保留する。 |
+| `f()`、`f 2` | それぞれ unit、整数を直接渡す。どちらもこの関数の record 引数に合わない。 |
+
+#### record の合成と既定値
+
+[Row](EffectArgsRecord.lean) は field 名から値への部分写像である。合成では左側に値が
+あればそれを使う。`Shape` は各 field の有無と中身、record 全体の選択肢、合成を表す。
+例えば `{x: 1,}` と `{y: 2,}` の二択を、両方を持つ場合もある record に広げない。
+[Shape.exact](EffectArgsLookup.lean) は、ある field の候補を求める計算が、その形に属する
+record 全体で実際に取りうる候補と一致することを示す。合成の左右の入力は独立に選ぶ。
+
+- [spread_exact、forward](EffectArgsEquiv.lean) によると、`{..base, x: 3}` の `x` を
+  `T` で読むには、`base` に `x` があればその型を `T` 以下にし、無い可能性があれば
+  `int ≤ T` も課す。有無が未知で中身の型が `α` なら下界は `α | int` となる。
+  `{x: 3, ..base}` では `x` への要求は先頭で満たし、他の要求だけを `base` に回す。
+- [Pattern.exact、empty_exact](EffectArgsPattern.lean) は、関数の引数で照合が必ず
+  成功する条件を検査する。`{x = 0}` は `x` があればその中身、無ければ `0` を束縛する。
+  束縛の型には中身と既定値の両方から下界が入る。宣言で必須とした field に既定値を
+  書く場合と、省略可能とした field を既定値なしで必ず取り出そうとする場合は拒否する。
+  個々の呼び出しで `x` を渡したときも、関数の定義にある既定値の型を検査する。
+
+#### 呼び出しから主型まで
+
+1. [group、pack](EffectArgsCall.lean) は名前つき引数を一つにまとめる。
+   `insert_exact` と `wait_exact` は、先頭の仮引数を省けるか、最初の位置引数が
+   record かという二つの情報について、補完するかどうかが全ての具体化で一致すれば決定し、
+   両方の解釈が残る場合だけ補完の判定を保留することを示す。
+2. [prepare](EffectArgsPrepare.lean) は先頭の仮引数が record pattern と分かっている
+   関数を扱う。[prepare_exact](EffectArgsSupply.lean) は独立した四つの適用規則との同値を、
+   [Site.omitted、Site.packed](EffectArgsEquiv.lean) は明示的な適用と推論結果が等しいことを示す。
+3. [walk、check_exact](EffectArgsApply.lean) は record を適用した後の型から、
+   渡された位置引数の数だけ関数の型をたどる。各引数への要求を前節と同じ制約に加え、
+   残った型を結果として読む。引数が尽きれば、結果が関数でもそこで止まる。
+4. [Site.infer](EffectArgsInfer.lean) は成功・拒否・保留を区別する。`sound` は任意の
+   具体化の健全性を、`feasible` は現在の情報で導出できる型付けと成功の同値を、
+   `principal` は上位型も含む全ての結果型の一致を示す。`rejects` は保留を除いた場合に
+   拒否と型付け不能を同値にする。
+5. [Site.retry](EffectArgsResume.lean) は周囲の制約を解いて呼び出しを再検査する。
+   [Site.resume](EffectArgsRefine.lean) は、新たに採用した形の節点と元の節点が
+   周囲の全ての解で相互に部分型になることを示す。実装はキャッシュにある双方向の比較を
+   根拠にする。片側の比較だけの場合は保留が残りうる。例えば `f(u)` に対して
+   `u ≤ int` と `int ≤ u` がそろうと `{}` を補う。record の節点との比較が両方向に
+   そろうと、`u` が明示的な record 引数となり、`y` を受け取る関数が残る。
+
+#### 評価順と証明の前提
+
+[Eval.order、state、strict](EffectArgsEval.lean) は、状態を受け渡して値を返す任意の計算を
+書いた順に評価する。合成で隠れる field の式も評価する。
+[Eval.bind](EffectArgsDefault.lean) は既定値を欠けたときだけ評価する。
+それまでに束縛した名前を環境に加え、照合が外れると後続の既定値を評価せずに止まる。
+[Eval.inferred](EffectArgsSafety.lean) は推論が返した型の任意の具体化について、
+実際の record が入力の形を満たし、部分型が値の所属を保ち、既定値の計算がそれぞれ
+先行する束縛の下で型を守れば、照合が成功して結果の環境も束縛の型を守ることを示す。
+
+入力には解決済みの field 名、引数と既定値の型の節点、先頭の pattern、関数本体の制約、
+各引数について分かっている形を渡す。幅の部分型で見えなくなった field の有無は未知とし、
+中身の型を表す節点を呼び出し側から受け取る。正確な record リテラルでは欠けた field を
+不在と指定できる。未知の関数の型から仮引数の列を発見する処理、保留が必ず解消する条件、
+引数の計算が途中で中断する場合の handler との相互作用、構文木からの自動変換は扱わない。
+
+### 省略可能な引数を持つ関数の式からの推論
+
+前節の `Site` に渡す型の節点、field ごとの情報、本体の制約を、名前を解決した純粋な式から
+作る。[Program](EffectFromProgram.lean) は先頭の record pattern、後続の仮引数の名前、
+本体、実引数を一組にしたもの。例えば `my f {x = 0} y = x + y` と `f(2)` は次のように書ける。
+番号 7 は field 名、10 と 11 はそれぞれ束縛した `x` と `y` の名前である。
+
+```lean
+import Fresh.EffectFromNamed
+open Fresh.Effect.Branch.Regular.Nested.Args.Source
+
+def exampleCall : Program :=
+  ⟨[{ label := 7, name := 10, fallback := some (.num 0) }],
+    [11], .add (.var 10) (.var 11), .ordinary (.c [.pos (.num 2)])⟩
+
+#guard exampleCall.run = some (.num 2)
+#guard {exampleCall with args := .ordinary (.c [.pos (.num 2), .named 7 (.num 1)])}.run =
+  some (.num 3)
+```
+
+#### 式から制約を作る
+
+- [Term.exact](EffectFromTerm.lean)、[Record.exact](EffectFromRecord.lean)、
+  [Arguments.exact](EffectFromArguments.lean) は、生成された制約を満たすことと、
+  同じ環境でその式を型付けできることの同値を示す。整数、真偽値、変数、整数の加算と
+  零判定、局所束縛を扱う。record 式には field、合成、条件分岐、変数、局所束縛がある。
+  分岐は両側を検査し、合成で隠れる field も式自体を検査する。
+- [fresh、unique](EffectFromSlots.lean) は pattern の各 field に入力と束縛の二節点、
+  各位置引数に入力と関数の二節点を割り当てる。明示的な record を識別するために
+  一節点を別に取る。[defineFn](EffectFromFunction.lean) は既定値を記述順に検査し、
+  先に束縛した名前を次の式から見えるようにする。位置引数は本体の環境で初めて見える。
+- [Chain](EffectFromChain.lean) は呼び出しの結果を単相の名前に束縛し、次の呼び出しの
+  実引数、既定値、本体から参照できるようにする。例えば `my a = g(true)` の次に
+  `f(a)` があり、`g` が位置引数をそのまま返すと、両方からの要求で `bool ≤ int` が
+  必要になり、推論は失敗する。各呼び出しに[別々の節点を割り当て](EffectFromSeparate.lean)、
+  参照先の節点を共有して[制約をまとめる](EffectFromCombine.lean)。
+  [Chain.exact](EffectFromTogether.lean) は、一つの割り当てが全体の制約を満たすことと、
+  同じ割り当てですべての呼び出しを型付けできることの同値を示す。
+
+#### 主型、書き換え、評価
+
+[Program.principal](EffectFromPrincipal.lean) と [Chain.principal](EffectFromSolve.lean) は、
+任意の目標型について、推論が成功してその型が得られることと、元の式にその型が付くことが
+同値だと示す。両側とも型グラフの拡張と上位型への拡大を許す。`feasible` は解の存在と
+成功の同値を示す。位置引数が宣言の個数以下なら、部分適用を含めて保留がなく、
+[Program.within_arity](EffectFromArity.lean) と `Chain.rejects` により、拒否と型付け不能が
+同値になる。位置引数が多く、本体の結果が関数か決まらなければ保留が残りうる。
+
+- [Program.omitted](EffectFromOmission.lean) は全 field に既定値があり、非 record の
+  位置引数だけを一つ以上渡す C 風の呼び出しで、先頭に `{}` を書いても推論結果が等しい
+  ことを示す。`omitted_run` は評価結果の一致を示す。
+- [namedRow](EffectFromPacking.lean) は名前つき引数を記述順に合成する。
+  [Program.packedAt、packed_instance、packed_run](EffectFromNamed.lean) は名前つき引数が
+  一つ以上あるとき、この record を先頭に渡す形との型付け、結果型の集合、純粋な評価結果の
+  一致を示す。元の呼び出しは[書いた順に評価する](EffectFromActuals.lean)。
+- [Program.safe、Chain.safe](EffectFromSafety.lean) は、すべての呼び出しが位置引数を
+  過不足なく受け取り、推論が成功したなら、評価が値を返し、その値が推論結果の任意の
+  具体化に属することを示す。[式](EffectFromEvaluate.lean)、[record](EffectFromSpreads.lean)、
+  [既定値と引数の束縛](EffectFromBinding.lean) の安全性も同じ型付けから導く。
+
+この断片では先頭の明示的な record 式と、それ以外の式を入力で区別する。未知の式が
+record かを判定する処理は前節の `Site` に残る。呼び出しごとに関数の定義が与えられ、
+束縛は単相で、effect 行は空とする。部分適用は型推論までを扱う。構文解析器の出力からの
+変換、再帰的な関数定義、let 多相、effect を持つ既定値はこの節の定理の対象外である。
+
+### 式からの行推論と SCC 一般化直前の検査
+
+[Source](EffectSource.lean) は名前と値の形を解決した式で、境界番号、変換、出力行を含まない。
+入力注釈の省略、列挙、glob から許可を読み、高階の引数や計算を受ける束縛に保護と解除の対を置く。
+適用は両辺の形から呼び出し方を決める。lower_exact はこの断片の適用の形が全て合うことと
+変換成功の同値を示す。注釈のない任意の式から値の形を発見する定理ではない。
+
+- [Plan](EffectPlan.lean) と [関数・適用・handler](EffectLambda.lean) は、同じ構文の翻訳と
+  行の計算を合わせて構成する。[Abstract](EffectSummary.lean) は入力の推論結果を受けて
+  出力行と返り値の情報を計算する関数を持つ。ペアに格納した関数、その場で評価しない引数、
+  元の行を持つ shallow な継続も扱う。handler の結果は通常終了と arm の両方を含む上界である。
+- [Source.inferred と checked_execution](EffectInference.lean) は閉じた式について、
+  変換後の実行が推論した行の上界を守り、返り値も潜在する行の条件を満たすことを示す。
+  check はさらに、指定された署名の使用方向と arm ごとの型要求に共通の解を求める。
+  型要求の充足と要求木の上界の両方を示す。型要求自体を arm の本体から抽出する処理や、
+  自然数で表した payload と異種の実行時型の対応は含まない。
+- [Block.finish](EffectBlock.lean) は局所の式、他のメンバーの行をそのまま伝える呼び出し、
+  未確定の行変数からなるブロックを受け取る。[snapshot_exact](EffectPropagation.lean) は
+  伝播結果の各項目が全モデルで強制されることとの同値を示す。T3 は具体的で重みゼロの親を観測する。
+  [order_independent と later_tail](EffectSnapshot.lean) は、名前を保った収集順の変更で判定が
+  変わらず、受理後の具体化で許可外の親が見えたなら、その親は行変数から来たことを示す。
+
+ブロックは一つの binding または SCC として与える。再帰辺ごとに保護や減算を追加する行の求解、
+一般化済みの辞書やユーザー定義 cast との優先順位、再帰するプログラム全体の実行は対象外である。
+この検査の入力は Lean で表した断片であり、Rust の parser からの変換は扱っていない。
+
+## 一つの dot を持つ関数値の let 多相
+
+[Qualified.lean](Qualified.lean) は [role §6.2–6.4](../../spec/06-roles.md) の
+定義時の選択と呼び出し時の証拠を分けて検査する。対象は非再帰の一引数関数
+`f(x) = r.k` 一つと、その任意有限個の具体化。r は引数、単一フィールドの record 構築、
+局所的な値束縛からなる。局所束縛の本体から参照できる変数は直近の一つに限る。
+
+- lower_exact は、局所束縛を展開して得た形に任意の入力を代入すると、元の式から計算した型に一致することを示す。
+  この断片には循環も未解決の途中の dot もない。
+- selection_exact は、全入力で k が見えるなら field、全入力で引数そのものを返すなら
+  定義側に見える role の種類数に従うという判断との同値を示す。0 種なら field 要求を残し、
+  1 種なら role を固定し、2 種以上なら曖昧となる。既知の record が別のラベルを持つ場合は
+  対象外であり、generalize の none から Yulang での拒否は導けない。
+- field は既存の synth で構造的なスキームを生成する。role は引数を暗黙の一つの型変数とし、
+  role ID と宣言済みの結果型を保持する。追加引数のない、結果が固定の基底型である method に限る。
+  呼び出しごとに閉じた Input と、その場で見える適合済み impl ID の一覧を与える。
+  unique_exact は同じ ID の重複を許し、異なる ID があれば選ばないことを示す。
+- instance_exact は具体化した結果型と証拠を検査する。let_exact は任意の定義側スコープ、
+  receiver、名前、呼び出し列、結果列について、inferLet がその列を返すことと、
+  一つの解釈を選び全呼び出しがその解釈で型と証拠を持つことの同値を示す。空列でも定義は検査する。
+
+例えば `f(x) = x.size` が Size に決まると、size フィールドを持つ引数にも Size の証拠が要る。
+一方、定義内で `{size: x}` を束縛してその size を読む場合は、同名の role が複数見えても x の型を返す。
+一般の Raw への let の組み込み、環境変数の共有、SCC の反復、union、impl head の照合、
+入れ子の where、関連型の等式、制約付き主型の一般定理は未検証。
+
+## 名目型に紐づく method
+
+[Companion.lean](Companion.lean) は [型 §4.4](../../spec/04-types.md) と
+[role §6.4](../../spec/06-roles.md) にある `with:` の選択順を扱う。
+対象は `f(x) = C(x).k` の形。名目型 C は一つの値を格納し、構築式から宣言 ID が分かる。
+構造が同じでも別の ID なら検索先が異なる。構築式のない従来の receiver は Qualified に渡す。
+
+World.member は宣言 ID と名前で引く可視メンバー表である。同一宣言内の field と method の名前は
+互いに異なる場合に限る。field 参照は変数 0 に変換済みとし、method 本体はその格納値を
+変数 0 で参照する Raw 式とする。例えば `box(x).get` が格納値を返す場合、本体は
+`.var 0`、格納値の value を読む場合は `.get (.var 0) "value"` となる。
+
+- method_principal は本体をラムダにして inferRaw が推論したスキームの全インスタンスと、
+  そのラムダの型付けの一致を示す。内部の関数型の入力は格納値の型である。
+- priority はメンバーがあればその結果に固定する。型検査失敗時も role の再検索はない。
+  fallback_exact はメンバーがない場合の成功と、唯一の role および各呼び出しの証拠の存在との同値を示す。
+- let_principal はメンバーがある場合の任意の呼び出し列と要求型列について、定義が型付け可能で
+  各本体が要求型を持つことと、推論が成功して各結果が要求型以下で証拠を必要としないことの同値を示す。
+
+追加の引数、入れ子のラムダ、型引数で特化した method、同名メンバーの衝突、
+宣言からメンバー表への変換は対象外。
+role の候補と impl は従来どおり入力とし、impl の検索には宣言 ID と格納値の型を渡す。
+
+## 関数の戻り型からの receiver の推論
+
+[推論 §10](../../spec/10-inference-core.md) と [role §6.4](../../spec/06-roles.md) のうち、
+定義間の依存に循環がなく、最後に一つだけ dot を解決する場合を扱う。
+
+[Flow.lean](Flow.lean) の Term は一引数関数の定義、先に定義された関数の呼び出し、
+局所束縛、名目型の構築、単一フィールドの record 構築を持つ。関数の添字 0 は直近の定義を指す。
+値の変数は現在の引数か直近の局所束縛の一つだけで、関数は外側の値を捕捉しない。
+synthesize は関数の定義時に引数を穴とする戻り型の木を作り、呼び出し時に引数の木を代入する。
+result_exact はこの結果を任意の型の木で具体化すると、各呼び出しで本体を再評価する
+evaluate と一致することを示す。nominal_iff は全入力で同じ名目型と格納値の形を返すことと、
+その形を推論することの同値を示す。
+
+[Dispatch.lean](Dispatch.lean) の dispatch は関数列と receiver 式、名前、呼び出し列を受け取る。
+例えば次の計算では receiver は `box {value: 'a}` となる。
+
+```text
+pack(x) = {value: x}
+make(x) = box(pack(x))
+f(x) = let y = make(x) in y.inner
+```
+
+- inner が格納値の value を読む場合、specialize は格納値の式を method 本体へ代入し、
+  合成した本体を inferRaw で検査する。specialize_exact はこの代入が具体化した格納値での
+  型付けを保存・反映することを示す。pack のラベルが異なると、f の使用がなくても検査に失敗する。
+- dispatch_principal は戻り型の形、格納値の変換成功、メンバーの存在を仮定する。
+  合成した本体を型付け可能な入力が一つ以上あり、すべての呼び出しで要求型を満たすことと、
+  推論が成功して各結果が要求型以下となることが同値である。
+- dispatch_fallback はメンバーがないときの role と証拠を扱う。dispatch_unknown は
+  receiver が入力をそのまま返す場合に、従来の定義時の選択が維持されることを示す。
+
+型の木の伝播は入れ子の名目型も扱う。dispatch が受け取れる最終形は、引数を単一フィールドの
+record で任意回包み、さらに外側を名目型で高々一回包んだ形に限る。範囲外も none を返す。
+この単一の dot の検査では、一般の Raw 関数からの名目型の復元、再帰 SCC での制約伝播は対象外。
+
+## method の戻り型から次の dot を解決する
+
+[Chain.lean](Chain.lean) は [role §6.4](../../spec/06-roles.md) の既知の receiver に対する選択を
+任意有限長の列に拡張する。inferChain は最初の receiver 式、途中の名前の列、最後の名前、
+呼び出し列を受け取る。途中の選択は各呼び出しの型を参照せず、直前の戻り型の木を使う。
+例えば [検証例](Audit.lean) の `A(x).foo.bar` は次の順に進む。
+
+1. A の foo が格納値 x を record で包み、B を構築する。戻り型は `B {value: 'a}` となる。
+2. B の bar が格納値の value を読む。同じ名前の role が複数あっても B の宣言を使う。
+3. 引数を int と str で具体化した二つの呼び出しはそれぞれ int と str を返す。
+
+途中で使えるのは単一フィールド record の射影と、Flow.Term で本体を表せる名目型の
+メンバー（producer）である。producer の変数はその段の格納値を指す。
+follow_exact は各入力について、推論した木の具体化と、本体を順に再評価する関係 Path との
+同値を示す。reaches_exact は全入力に共通する木を特徴づける。
+chain_exact はその木と最後の選択 finish を結びつける。
+
+最後は同じ宣言表から producer または Raw 本体を持つメンバー（structural）を検索する。
+chain_producer は構造型で表せる結果の一致を示す。chain_principal は最後の名目型と格納値の形、
+structural メンバーの存在を仮定し、dispatch_principal の型付けとの同値を引き継ぐ。
+chain_fallback は最後の名目型にメンバーがない場合を、chain_unknown は途中の結果が
+元の引数のままの場合を扱う。後者でも role と field の選択は定義時に固定される。
+
+Chain 単体では途中の role 解決や Raw 本体、未知のまま途中の dot を保留して後から解く処理、
+最終結果が名目型になる producer は対象外である。これらの none は言語上の拒否を意味しない。
+宣言から二種類の本体への変換は入力とし、言語の method を二種類に分ける仕様は導入しない。
+
+## 再帰で遅れて届く下界と関連型の連鎖
+
+[推論 §10](../../spec/10-inference-core.md) と [role §6.2–6.4](../../spec/06-roles.md) のうち、
+同じ再帰定義群での選択の保留と、確定後に持ち出す制約を扱う。入口は
+[Recursive.lean](Recursive.lean) の inferRecursive である。
+
+### 定義群での保留
+
+対象は同じ一引数を渡す相互再帰関数の戻り型である。関数の番号が戻り型のスロットに対応する。
+Body は Flow.Term で表す値、群内の関数呼び出し、呼び出し結果の dot、分岐を持つ。
+分岐の条件は検査済みとして消去する。例えば次の式を考える。
+
+```text
+f(x) = g(x).next
+g(x) = if ... then f(x) else A(x)
+query = f(x).foo.bar
+```
+
+1. g の戻り型が未知の間、next は保留される。ここで同名の role が二つあっても拒否しない。
+2. g の分岐から A が伝わり、A の next が A を返すと f の戻り型も A に決まる。
+3. f から g へ戻る下界を検査し、安定した A に対して foo と bar を解く。
+
+[Deferred.lean](Deferred.lean) では値、コピー、既知の field または producer の結果を
+正の下界規則として集める。状態の順序は未知のスロットを埋める拡張である。
+drain は一度に一つの空きスロットを埋め、その宛先を候補から除くため、未処理規則数が真に減る。
+最後に全規則を再検査し、後から現れる矛盾も拾う。solve_exact と solvable はこの規則系に
+閉じた状態が存在するとき、かつそのときに限り最小の閉じた状態を返すことを示す。
+循環だけで根拠がないスロットは未知のままである。各スロットに許す木は一つで、
+異なる下界の union や再帰型を求める規則は含めない。
+
+### 安定後の一般化と証拠
+
+[Resolve.lean](Resolve.lean) の resolve は定義群を解き、内部の dot がすべて解決済みであることを
+検査してから、記録済みの Query を確定する。既知の receiver からは Chain の選択を進める。
+問い合わせの未知スロットは一般化可能な入力変数を表すという前提を置く。
+その変数に到達すると、残った列を [Associated.lean](Associated.lean) の Schema にまとめる。
+
+```text
+x.first.show
+'a -> str where 'a: First(value = 'b), 'b: Show
+```
+
+Schema.link は関連型の出力変数を一つ束縛し、後続の制約がその変数を受け取る。
+各 link の role ID は定義時に固定する。具体化時は呼び出し側で見える適合済み impl ID が
+一意であることを先に検査し、その証拠が定める value を次の入力に渡す。
+後続の Show による First の候補の絞り込みや、具体化後の field への切り替えは行わない。
+
+- recursive_exact は関数の本体から定めた最小モデル、内部の dot の解決、Query の選択と
+  resolve の成功の同値を示す。recursive_order は定義の順序と重複に関する不変性を示す。
+- recursive_qualified_exact は任意のスキーム、呼び出し列、証拠列について、
+  そのスキームへの確定と実行結果が、最小モデルでの選択と各呼び出しの制約充足に一致することを示す。
+  known_exact は既知型で終わる場合を先の Chain に接続する。
+
+定義群の切り分けと名前解決は入力である。途中の role は追加引数のない単一の関連型 value を返すもの、
+最後は固定の基底型を返す role または field に限る。複数の共有変数、一般の impl 探索、
+再帰関数全体の主型性は未検証。
+内部の dot が保留のままのときも none を返す。範囲外と型エラーの区別は行わない。
+
+## 捕捉した receiver の method と内側の let 多相
+
+[role §6.2–6.4](../../spec/06-roles.md) と [推論 §10.8.1](../../spec/10-inference-core.md)
+のうち、外側の入力 x を共有する再帰群と、内側の純粋な関数値を組み合わせる。
+たとえば次の二つの show は、同じ role に決まっても証拠を受け取る場所が異なる。
+
+```text
+f(y) = if flag then (root x).show else y.show
+```
+
+1. [CapturedMethod.lean](CapturedMethod.lean) の select は、x の具体的な型や impl を受け取る前に
+   再帰群を解く。群内の dot はすべて解決済みで、対象の戻り型に根拠があることを要求する。
+   `root` が x そのものを返すと導けた場合には、未確定の x に対する role または field の要求を
+   外側に残せる。根拠のない循環ではこの結論を導けない。select_exact は最小モデルでの選択との
+   同値を、select_order は宣言順と重複に関する不変性を示す。
+2. 外側の具体化で x の型とその場所の可視性を与え、残した要求の証拠を一度求める。
+   role_fixed は、群の確定時に固定結果の role を選んだ後では、x に同名の field があっても
+   一意な impl を要することを示す。field_first と producer_first は逆に、確定前に
+   `{k: x}` や対象の producer を持つ名目型が判明したときの優先順位を示す。
+3. [CapturedLet.lean](CapturedLet.lean) の Definition.run は、得られた結果型を環境に加えて
+   [Capture](Capture.lean) で内側のラムダを一般化する。引数 y の型は利用ごとに選ぶ。
+   再帰群の入力 x と、それに依存する method 列の証拠はこの一般化の対象に含めない。
+   内側の関数が未使用の場合にも外側の要求と右辺を検査する。
+
+replay は、外側の代入と可視性を固定したとき、任意の右辺の代入と利用側の代入列について、
+一度求めた証拠を各箇所に渡す場合と、局所変数を加えた環境で毎回選択と本体の推論を行う場合の
+一致を示す。失敗、各箇所の型、途中の関連型と辞書も比較する。let_exact は局所代入を存在量化し、
+要求型列を受理する条件を群の選択、外側の証拠、右辺と各利用箇所の Derives に分解する。
+既知の receiver の末尾の検査には既存の inferChain を用いる。
+
+[CapturedLocal.lean](CapturedLocal.lean) の runBoth は、上の例のように内側の引数にも
+同名の固定結果の role method がある場合を扱う。定義側では宣言の結果型を本体に渡す。
+各利用箇所では y に与える型をそのまま role の入力にする。both_exact は、外側の証拠一つと
+各利用箇所の証拠列、同じ環境で直接具体化した型列がそろうことと、推論成功の同値を示す。
+[検証例](Audit.lean) では x と y が同じ型でも、外側で辞書 70 を、内側の二つの利用箇所で
+それぞれ 80 と 81 を使う。どちらかの場所で証拠が不足しても他の場所の辞書は流用しない。
+
+この断片では捕捉元の番号、再帰群、問い合わせる method 列、本体での参照先を入力で与える。
+外側への残留は select の結果で表し、具体化時の型と可視性は呼び出し側から与える。
+未確定の外側変数を内側の利用から求解する処理、任意の式からの dot の抽出、複数の捕捉元に
+またがる role 要求、method 辺の追加による SCC 再分割との統合は対象外である。
+
+## 関連型を再帰定義群に戻す
+
+[Feedback.lean](Feedback.lean) は [role §6.2–6.4](../../spec/06-roles.md) のうち、
+入力から証拠が一意に決まったときの関連型の等式と、[推論 §10](../../spec/10-inference-core.md)
+の群内での method 選択を接続する。以下は [Audit.lean](Audit.lean) の anchored に対応する計算例である。
+
+```text
+f(x) = g(x).first
+h(x) = f(x).back
+g(x) = if ... then h(x) else A(x)
+```
+
+1. g の分岐が A を与える。A に first がなく、同名の role が First 一つで、
+   First A の証拠が一意なら、その証拠の value が f の戻り型を定める。
+2. value が B なら B の back を選び、h の戻り型 A を得る。
+   back を持つ role が二つ見えても、B のメンバーを優先する。
+3. h の結果は g に戻る。すでに埋まったスロットへの等式も最終検査の対象となる。
+   f の別の下界が先に判明していても、First A の候補はその下界で絞らない。
+
+Context は一つの解決地点で利用可能な証拠を入力として受け取る。
+対象は `A 'a` の型引数によらず同じ候補が適合し、value が格納値を変数とする
+Flow.Term で表せる場合に限る。choose は名目型と名前で検索し、with の本体または
+一意の role と impl を選ぶ。step_exact は選択した証拠と型の両方を、本体を評価する規則 Step と照合する。
+再帰辺では選択結果を既存の下界ソルバーに渡す。外に出す Query では元の宣言表を使う。
+
+- solve_iff は任意の状態について、solve がその状態を返すことと、各スロットに入った型が
+  値からの有限な導出 Grounded を持つ型全体と一致することの同値を示す。
+  no_self_support は、値を含まず全依存先が集合内にある任意のスロット集合について、
+  solve 成功時に集合内がすべて未知のままであることを示す。依存の輪の下流も含められる。
+- solve は下界の整合性を検査する。未解決の dot はこの時点では残りうる。
+  resolve は全内部 dot に根拠と選択結果があることを要求し、最終の Query を確定する。
+  resolve_exact はこの条件との同値、resolve_order は定義の順序と重複への不変性を示す。
+  witness_exact は返された状態から受け手の番号と名前で得られる証拠と結果型を特徴づける。
+- infer は確定した計画を呼び出し列に適用する。群内で使う証拠環境は固定であり、
+  呼び出しごとに群内の候補が異なる場合、型引数に特化した impl、入れ子の where の生成、
+  未解決の内部 dot 自体の一般化、union は扱わない。resolve の none には範囲外や保留も含む。
+
+## union と method 辺による SCC の再分割
+
+[型 §4](../../spec/04-types.md) の SCC 内の単相推論と
+[role §6.4–6.5](../../spec/06-roles.md) の union に対する選択、cast 境界を合わせた断片である。
+入口は [UnionInference.lean](UnionInference.lean) の `Fresh.Union.analyze`。
+入力には [Recursive.lean](Recursive.lean) の Group を再利用し、通常の関数と method 本体を
+同じ番号空間に置く。定義ごとに戻り型の下界を集める。同一の引数 x を共有し、値から導入する型は
+名目型 A に x を格納した形に限る。レジストリには型と名前から引く可視な method 本体の番号、
+および変換元と変換先に適合する cast の候補 ID を与える。参照先の名前解決は済んでいるとする。
+
+### 下界を求める間の依存関係
+
+辺は利用側から依存先に向ける。次は [Audit.lean](Audit.lean) の loop の例である。
+
+```text
+main     = receiver.foo
+receiver = if ... then A(x) else B(x)
+A.foo    = if ... then C(x) else helper
+helper   = main
+```
+
+当初は main → receiver と A.foo → helper → main がある。
+receiver の下界に A が現れると main → A.foo が加わる。
+main、A.foo、helper は同じ SCC に入り、receiver はその外に残る。
+B → A の cast が一意なら main の下界は C になる。
+B も foo を持つ場合は両方の method の結果が C でも曖昧となる。
+
+- [Bounds.lean](Bounds.lean) の Has は、各定義が返しうる名目型についての有限な導出を表す。
+  値、呼び出し、method 選択を [Horn.lean](Horn.lean) の正の規則に変換する。
+  finite_heads により、列挙する型名は値から現れるものだけで足りる。summary_exact は
+  一括計算との一致を示す。分岐では両腕の下界を残し、この段階で cast は挿入しない。
+- [Components.lean](Components.lean) の same_exact は同じ SCC を相互到達可能性で特徴づける。
+  merge_exact は辺 u → v を加えた後の u の SCC が、元の u の SCC と、
+  元のグラフで v から到達できて u に戻れる全頂点との和であることを示す。
+- [Split.lean](Split.lean) は一つの定義を基準に、その定義に到達しない部分を先に解く。
+  残りのうち基準から到達できる部分が一つの SCC になる。その下界を使って残りを解く。
+  split_exact は前提への依存を覆う任意のグラフについて、一括計算との集合としての一致を示す。
+- [Regroup.lean](Regroup.lean) は最初に通常の参照と receiver への参照を登録する。
+  各回、現在の辺で利用できる規則を SCC ごとに解く。receiver の下界から未登録の
+  method 辺が判明したら追加して再分割する。method 本体の戻り型がまだ空でも辺を追加できる。
+  一回ごとに有限な候補から追加済みの辺を取り除く。split_eq_batch はこの反復の最終結果が
+  全規則を一括で解いた下界と一致することを示す。component_order は規則の順序や重複が
+  最終 SCC を変えないことを示す。
+
+### 安定後の検査
+
+[Union.lean](Union.lean) の choose は名前を持つ型を一つに絞り、その型で一意な本体を選ぶ。
+同じ型や同じ候補 ID の重複は無視する。選んだ型以外の各メンバーからその型への cast が
+一意であることも検査する。choose_exact はこの判定と選択条件の同値を示す。
+
+analyze はすべての選択を検査した後にグラフと下界を返す。accepted は検査成功の必要十分条件、
+report_edges は成功時に残る辺が元の参照と実際に選んだ method への参照に限り、かつそれらを
+すべて含むことを示す。final_bounds は選択と cast の条件を各段で要求する導出との一致を示す。
+method_cycle は選択した method と利用側が同一 SCC に入る条件を、最終グラフでの戻り道で表す。
+
+これは SCC を更新しながら単相の戻り型を解く参照計算である。新しい辺ごとに全体を再計算する。
+一般化したスキームの破棄や再利用、SCC 間での多相な具体化、型引数の異なる名目型、
+構造的部分型とこの union の統合、cast 経路の探索と実行、Feedback の関連型からの
+候補表の生成は対象外である。未知の receiver が残るときも analyze は none を返す。
+その場合に role 制約を一般化できるかは、この断片からは判定できない。
+
+## 一般化の前に method 参照の確定を検査する
+
+[Settlement.lean](Settlement.lean) は [型 §4.7](../../spec/04-types.md) の SCC ごとの一般化と
+[role §6.4](../../spec/06-roles.md) の選択の固定に関して、上の単相断片で十分条件を検査する。
+レジストリと規則の集合を固定し、通常の依存辺をすべて登録したグラフから始める。
+
+canClose は現時点のグラフで対象から到達できる宣言を調べる。各 dot について、現在の下界で
+method が一意に選べて cast 条件を満たし、その本体への辺がすでに登録されていることを要求する。
+選択直後でその辺の影響をまだ下界に反映していない場合を除くため、検査には同じグラフで
+SCC ごとに解いた roundFacts を使う。値の規則はこの断片の名目型であることも検査する。
+
+- dependency_first はこの検査と、対象 SCC 内の検査および直近の外部依存先がすべて確定済み
+  という条件の同値を示す。依存先を先に確定する順序なら、現在の SCC 内の検査で足りる。
+- bounds_fixed と choice_fixed は検査を通った範囲の下界と選択が最終結果に一致することを示す。
+  outgoing_fixed は新たな辺がこの範囲から出ないことを示す。外からこの範囲への参照は許す。
+- component_fixed と stays_ready は、現在のグラフから最終グラフまでの任意の中間拡張で、
+  対象の SCC の構成と検査成功が保たれることを示す。final_ready は analyze が成功したとき、
+  最終グラフのすべての宣言がこの検査を通ることを示す。
+
+[検証例](Audit.lean) の loop では helper は main を呼ぶだけだが、main の未確定の
+receiver.foo が A.foo に決まると、A.foo → helper → main → A.foo が閉じる。
+helper 自身に dot がないことだけでは確定できない。inbound では逆に、すでに確定できる
+A.foo に後から呼び出し側の辺が入っても A.foo の SCC は変わらない。
+
+この検査は一般化のうち method 依存に関する部分を扱う。構文上の値であること、量化する変数が
+環境由来でないことなどは別の条件である。未知の receiver で role 制約に確定する場合や、
+一般化済みスキームの多相な具体化まで含めた保存は、この定理の対象外である。
+
+## SCC の確定から制約付き let 多相へ
+
+[Poly.lean](Poly.lean) は [一般化 §4.7](../../spec/04-types.md) と
+[role §6.2–6.4](../../spec/06-roles.md) のうち、一引数の関数値
+`f(x) = (root x).first.show` のように、再帰群を通った引数に method 列を適用する場合を扱う。
+再帰群の内部では一つの入力を共有する。列の途中では各 role の関連型 value を次の入力とし、
+最後は結果が固定の role または field とする。定義側で固定する role の宣言と、
+呼び出しごとに渡される impl の証拠は別々に保持する。
+
+[Parameter.lean](Parameter.lean) では引数そのものにタグ 0 を、名目型番号 n にタグ n+1 を割り当てる。
+引数のタグには名目型の method も cast も登録しない。parameter_exact はタグで導いた下界と
+元の式からの導出の一致を示す。substitution は再帰群の内部の入力を任意の Input に具体化しても、
+どの戻り値がその引数であり、どれが名目型で包まれるかが保たれることを示す。
+
+Definition.generalizeAt は次の条件を検査する。
+
+1. 対象の依存範囲が現在のグラフで canClose を満たす。
+2. receiver の下界の集合が引数だけからなる。根拠のない循環の空集合や引数と名目型の union は除く。
+3. 残る method 列が定義側で一意な制約付きスキームとして確定できる。
+
+通常の依存辺をすべて登録済みとし、同じ規則と宣言表で最終グラフまで辺を追加する場合、
+stable_export は、一度成功した一般化が途中のどの拡張でも同じスキームを返すこと、
+対象の SCC が変わらないこと、全呼び出し列の推論結果が失敗を含めて変わらないことを示す。
+concrete_let_exact は、最終グラフでの成功と、各実引数についての戻り型の導出および
+早期に固定したスキームの制約充足との同値を示す。separate_calls は、呼び出し列を
+分けて具体化してから結果を連結する場合と、まとめて具体化する場合の一致を示す。
+
+[Audit.lean](Audit.lean) の exported は、再帰の途中で unwrap の辺が判明した後、
+別の利用側の run への辺がまだない時点で First と Show を固定する。同じ関数を int と str に
+適用すると、異なる関連型と辞書が選ばれる。具体化後の型に show field があっても、
+Show の証拠がなければ失敗する。
+
+対象は捕捉のない関数値であり、一般化する入力は一つである。環境から共有変数を発見する処理、
+任意の let 式への値制限の適用、多相再帰、群内で未解決の role の一般化は扱わない。
+再帰群の依存を解く段階と、末尾の method 列に対する辞書渡しは分けている。
+後者が新たな静的な依存辺を追加する場合はこの定理の対象外である。
+
+### Simple-sub との関係
+
+Yulang の制約付き let 多相を記述する際に、一般化の時点、量化する変数、具体化を区別する。
+[著者によるレベルの解説](https://lptk.github.io/programming/2020/03/26/demystifying-mlsub.html)
+と [参照実装の Typer.scala](https://github.com/LPTK/simple-sub/blob/9bae772624c23b52a93c1b226157e16898b4d9db/shared/src/main/scala/simplesub/Typer.scala#L128-L196)
+では、レベルをまたぐ部分型制約を extrude で処理し、具体化時に freshenAbove を使う。
+[参考資料](../REFERENCES.md) にある Yulang の effect 境界での intrusion と区別する。
+Poly の定理は明示的なスキームを使う。以下の実験は一般化のうち一つの境界を扱い、
+Poly の method 選択や SCC の推論器には組み込んでいない。
+
+## 再帰 SCC 全体の一般化
+
+[型 §4.7](../../spec/04-types.md) と [推論 §10.8.2](../../spec/10-inference-core.md)
+のうち、無注釈の純粋な一引数関数だけからなる SCC を扱う。SCC 内では各関数の引数型と
+戻り型の上界を一組ずつ決め、全本体で共有する。SCC 外で関数を一つ使うたびに、
+その関数を含む SCC 全体について一組ずつ選び直せる。捕捉した環境は同じままにする。
+
+### 同じ再帰仮定による全本体の検査
+
+[RecBlock.lean](RecBlock.lean) の compile は全本体の制約を一つのスキームにまとめる。
+本体の変数は引数、SCC 内の参照先、外側の環境の順に並ぶ。環境の変数より後ろに
+関数番号ごとに二つの変数を割り当てる。別の本体から同じ関数を参照するときも同じ番号を使う。
+本体に入れ子のラムダがあれば、その引数型は本体ごとに与える。
+
+- block_exact は任意の外側の代入 ρ と再帰仮定 σ について、検査を通る局所代入が存在することと、
+  ρ と σ の下で全本体をそれぞれの戻り型の上界に導出できることの同値を示す。
+- let_exact は任意の関数番号と要求型の列について、実行結果を各要求型に広げられる代入が
+  存在する条件を示す。まず全本体を満たす σ が一つ必要で、利用がなくてもこの検査は残る。
+  さらに、各利用で要求する関数が群内にあり、全本体を満たしてその関数を要求型以下にする
+  σ が利用ごとに存在する必要がある。この二条件で十分でもある。
+
+たとえば `f x = if flag then x else h x`、`h y = f y` を考える。separate_instances は
+A ≤ B が成り立たないとき、外から f を A → A、h を B → B として使えても、内部の再帰仮定
+一組では両方を同時に満たせないことを示す。一組で満たせるとすると、関数の引数の反変性、
+引数を返す分岐、h から f への呼び出し、結果の共変性により
+`A ≤ f の引数型 ≤ f の戻り型 ≤ h の戻り型 ≤ B` となる。
+
+### method の確定と外側の証拠
+
+[SccGeneralize.lean](SccGeneralize.lean) の Program.prepareAt は、宣言済みの対象が
+canClose を通った段階で、同じ SCC に属する宣言を集める。same_block はその SCC のどの宣言から
+始めても同じ候補を得ることを示す。peers_exact は通常の依存辺と確定した method 辺のうち、
+同じ SCC に向かうものがちょうど本体の再帰参照先になることを示す。
+
+通常の辺をすべて登録した後、最終グラフの範囲内で辺を増やすとする。stable は一度候補を
+作れた SCC について、宣言と各本体の参照先の順序が保たれ、任意の代入と利用列に対する
+検査結果が失敗も含めて変わらないことを示す。early_exact はこの候補の受理条件を最終グラフでの
+型判断で表す。一括処理の Program.generalize は入力群全体の method 選択と cast を検査する。
+checked_exact はこの検査の成功、対象が宣言済みであること、対象 SCC の全本体と各利用の型判断が
+そろうことと、生成した候補が要求列を受理することの同値を示す。候補の生成だけでは本体の型は
+保証されない。
+
+[SccCapture.lean](SccCapture.lean) の Program.runWith は、別に与えた外側の receiver に
+対する method 列の証拠を一度求め、結果型と receiver を SCC の環境に加える。Enclosing.fixed は
+再帰仮定の具体化で外側の選択結果が変わらないことを示す。captured_exact は上の一括処理と
+外側の選択・証拠の条件を合わせた必要十分条件を示す。途中のグラフを使う Program.runWithAt に
+ついても、captured_early_exact が同じ範囲のグラフで受理条件を示す。この場合、入力群全体の
+method 検査に代えて、対象から到達できる範囲の確定を要求する。
+
+[検証例](Audit.lean) の ring では method 辺で三つの関数が同じ SCC に入る。captured では
+その一つが外側の show の結果を使い、引数を int と str に具体化しても同じ辞書 70 を使う。
+この辞書があっても循環を閉じる辺が未登録なら候補を作れない。その辺を登録した後は、
+外から呼び出す側の別の method 辺を待たずに同じ結果を得られる。
+
+RecBlock.Program は、名目型の依存を与える Group と構造的な本体 Raw を別々に入力する。
+両者を一つの Group から得る入口は後述の BodySource.Block である。再帰仮定の引数型と戻り型の上界は
+Input に限る。式の結果に union は現れうる。全注釈による多相再帰、effect や計算を伴う値の
+一般化は対象外である。
+
+## 再帰 SCC の型変数の自動求解
+
+[BlockSolver.lean](BlockSolver.lean) の `solveBlock Δ ms ρ` は、外側の環境 Δ とその代入 ρ、
+解決済みの関数群 ms を受け取る。成功時には全関数の引数型と戻り型の上界、本体に入れ子に
+なった全ラムダの引数型を Witness として返す。候補型や探索の深さを指定する必要はない。
+
+| 定理 | 主張 |
+| --- | --- |
+| solve_checked | 返された Witness は元のスキームの Scheme.check を通る |
+| solve_block_exact | 任意の Δ、ms、ρ について、Witness を返すことと、全本体で共有できる再帰仮定 σ が存在することは同値 |
+| Problem.solve_exact、Problem.rejection | 一つの σ に複数の型上界を課した場合も、解があれば検査を通る代入を返し、解がないときに限り none を返す |
+| principal | inferBlock が返すスキームは、任意の Ty の要求列について、定義と利用の直接の型判断が許す具体化をすべて、かつそれだけを許す |
+| realize_exact、replay | Input で表せる要求列について、実際に型列が得られることとスキームの受理は同値。得られた型列を元の Scheme.run で再現できる |
+
+例えば前節の相互再帰で、f に `int → int`、h に `str → str` を一組の再帰仮定で同時に
+要求すると Problem.solve は失敗する。外部からこの順で利用する場合、realize は右辺を一度検査し、
+利用ごとに同じ SCC を新たに解いて両方の型を返す。inferBlock は、定義の検査で見つけた
+一つの解によって一般化後の型を制限しない。利用が一度もない場合も全本体の検査を行う。
+
+### 解を見つけるまで
+
+1. [BlockPass.lean](BlockPass.lean) は参照する宣言番号を詰め、全関数の引数、戻り型、
+   各本体の局所変数を一つの配列順に並べる。同じ関数への参照は同じ二つの位置を読む。
+   捕捉した型は固定する。test_ok は、穴を any として成功したときには実際に検査が通ること、
+   失敗したときにはどの解も報告された要求を満たさなければならないことを示す。
+2. [BlockBound.lean](BlockBound.lean) の small_model は、解が存在すれば入力から計算できる
+   大きさの範囲に解があることを示す。環境に含まれる関数の入力型と要求型の部分木を固定し、
+   元の解のすべての変数から同じ深さまでの部分木を集める。この共通の集合で全関数の型を
+   同時に縮め、各本体の導出と戻り型の上界への適合を保つ。環境の高さに 1 を加えて、
+   再帰仮定の関数型の層も数える。
+3. [RefineWitness.lean](RefineWitness.lean) の findModel は、必要な構成子を穴に一つずつ置く。
+   解を保って進むたびに構成子数が増えるため、上の上限を超えた場合は解がない。判定には
+   reached を使い、巨大な上限値や型候補の集合は実行時に構築しない。成功時は穴を any で
+   埋めた実際の代入を返す。回数制限付きの `Problem.search (some n)` で未判定を表す
+   pending は、制限なしの求解では起きないことも search_ok が保証する。
+
+### 有限型では満たせない循環
+
+[BlockCycle.lean](BlockCycle.lean) は、入力型のフィールドの値または関数の結果へ降りられる
+段数を使う。例えば `f(x) = h(x).tail` と `h(y) = f(y)` では、h の結果は f の結果より
+少なくとも一段深く、同時に f の結果は h の結果以上に深い必要がある。有限木では両立しない。
+引数側でも `f(x) = f(x.tail)` には同じ矛盾がある。no_conflict はこの検査で型付け可能な
+群を拒否しないことを示す。本体内のラムダには単一式で使った偶奇の検査も適用する。
+どちらの早期検査も全種類の矛盾を検出する保証はない。残りの探索の理論上限は非常に大きく、
+実用的な時間やメモリで常に判定できることは示していない。
+
+### method 選択との接続
+
+[SccSolver.lean](SccSolver.lean) の Program.inferScc は、名目型の解析から対象 SCC を取り出し、
+全本体を求解できたときにスキームを返す。scc_principal と scc_rejection は一括解析の妥当性、
+対象の宣言、最終 SCC の型判断によって受理と拒否を特徴づける。Program.answer は各利用の型列を
+返す。Program.answerWith は外側で選んだ method の証拠も返す。
+
+途中のグラフには inferSccAt、answerAt、answerWithAt を使う。通常の辺をすべて登録し、
+最終グラフの範囲内で辺を追加する場合、solved_stable は確定済み SCC のスキームと求解した
+型列が失敗も含めて変わらないことを示す。answer_with_at_exact は、捕捉した証拠、到達範囲の
+確定、対象の宣言、最終 SCC の直接の型判断がそろうことと、自動求解の成功の同値を示す。
+確定前の answerAt の none は、その時点で結果を出せないことを表す。
+
+[検証例](Audit.lean) の BlockSolverTests では、関数 19 から 700000 への呼び出しを条件式に
+使い、呼び出された関数が引数の enabled フィールドを返す。引数型を与えずに両関数の引数に
+`{enabled: bool}` が必要と分かる。ほかに method 辺による合流、外側の辞書の共有、未使用の
+不正な本体、互いに異なる局所変数、循環による早期拒否を検査する。
+
+## 同じ本体からの method 選択と構造的な型推論
+
+[型 §4.7](../../spec/04-types.md)、[role §6.4–6.5](../../spec/06-roles.md)、
+[推論 §10.8.2、§10.14.1](../../spec/10-inference-core.md) のうち、上の名目型の再帰群を
+構造的な求解器までつなぐ。入口は [BodySolver.lean](BodySolver.lean) の
+`Fresh.BodySource.Block.inferScc` と `answer` である。Block には method と cast の登録表、
+名前解決済みの [Deferred.Group](Recursive.lean)、対象 SCC の外で具体化した名前付きの型環境を渡す。
+本体の記述は Group 内の各 Body 一つで済む。
+
+例えば [検証例](Audit.lean) の closedGroup は次の三つの本体に対応する。
+
+```text
+main(x)     = receiver(x).foo
+receiver(x) = if ... then A(x) else main(x)
+A.foo(x)    = if ... then A(x) else main(x)
+```
+
+最初は main と receiver が同じ SCC で、A.foo から main への辺がある。receiver の下界に
+A が届くと main から A.foo への辺が加わり、三つの宣言が一つの SCC になる。main の構造的な
+本体は `A.foo(receiver(x))` になる。引数、receiver、A.foo の順に並べた環境では
+`#2 (#1 #0)`、宣言順を逆にして A.foo が receiver より先に並ぶと `#1 (#2 #0)` になる。
+どちらでも外から main を `int → int` と `str → str` で利用できる。この例の外部環境は空である。
+
+### 元の式に対する判断と生成結果
+
+1. [BodyBounds.lean](BodyBounds.lean) の Head は、元の分岐の各腕、呼び出し先、receiver と
+   method 本体から導ける名目型を表す。Pick は所有型と本体の一意性、他の所有型からの cast を要求する。
+   head_exact、pick_exact、valid_exact はこの判断と生成した規則での判断の同値を示す。
+2. [BodySource.lean](BodySource.lean) の Ref は、通常の参照、receiver を返す関数、選択した
+   method 本体を参照先とする。dependencies は解析成功時のグラフの全辺と Ref の一致を、
+   same_at は確定した範囲の SCC と Ref による相互到達の同値を示す。
+3. [BodyTyping.lean](BodyTyping.lean) の Yields は、宣言番号で関数を参照し、dot の場合は
+   receiver を返す呼び出しの結果型を選択先の引数として検査する。lower_exact は選択を固定して
+   Raw を一度生成すれば、その後の任意の型代入と任意の結果型について、元の式の Yields と
+   生成した式の Derives が一致することを示す。
+4. [BodyBlock.lean](BodyBlock.lean) の Stage.build_exact は、この対応を SCC の全本体に
+   持ち上げる。群内の同じ宣言は同じ再帰仮定を使う。群外への参照には外部環境の型を使い、
+   見つからない場合は型を導出できない。Stage.build_fixed は確定済みの二つのグラフで
+   再帰参照の順序と生成した式が一致することを示す。
+
+Block.principal は任意の入力群、対象、外側の代入、Ty の要求列について、推論が返すスキームで
+その列を受理できることと、次の三条件の同値を示す。
+
+- 入力群全体の名目型と method 選択が ValidGroup を満たす。
+- 対象の宣言がある。
+- 元の本体を直接調べると、対象 SCC 全体を満たす再帰仮定が存在し、利用ごとにもその要求型を
+  満たす再帰仮定が存在する。外側の代入は共有する。
+
+Block.rejection は定義の拒否条件を示す。Block.answer_exact と answer_sound は、Input で
+表せる要求列に対する自動求解の成否と、実際に返した型列が元の式でも同じ利用順で導出できることを
+扱う。途中のグラフでは通常の辺をすべて含み、最終グラフの範囲内にあることを前提とする。
+principal_at と answer_at_exact では対象から到達できる範囲に Ready を要求する。stable は
+確定後に辺を増やしてもスキームと自動求解の結果が変わらないことを示す。
+
+### 対象範囲
+
+入力は既存の Deferred.Body である。分岐条件は検査済みで消去されており、Raw の分岐には
+bool の印を置く。値は Flow の評価で共通の引数 x を一つの名目型で包むものに限り、構造側では
+その中身 x を扱う。cast は既存の登録表に基づく選択条件を検査する。cast 本体による値の変換は
+モデル化していない。Block の構造的な求解は指定した一つの SCC が対象である。次節では他の SCC
+から取り込む型もその定義から求める。任意の Yulang 構文から Body への変換は範囲外である。
+
+## 閉じた関数群での SCC 間の一般化と具体化
+
+[型 §4.7](../../spec/04-types.md)、[推論 §10.5、§10.8.2](../../spec/10-inference-core.md)、
+[role §6.4](../../spec/06-roles.md) のうち、上の Body で表せる純粋な一引数関数を扱う。
+`Fresh.BodySource.Program` の入力は method と cast の登録表、名前解決済みの関数群だけである。
+外部の型環境、型代入、SCC の分割、処理順は不要である。
+
+- [infer](LinkedScheme.lean) は全宣言を検査し、宣言番号ごとのスキームを保存する。
+- [answer](LinkedSolver.lean) は宣言番号と要求型 Input の列を受け取り、具体化した引数型と
+  結果型の組を要求順に返す。推論済みの表に対しては `Exports.answer` を使う。
+- [schedule](LinkedPlan.lean) は依存先から順に SCC を処理する。各段階で、先に保存した表から
+  読み出したスキームを inputs に、今回一般化したスキームを output に残す。返すリストは新しい順である。
+
+### 例
+
+[LinkedTests.chain](Audit.lean) は、前節の外部環境に receiver の型を渡していた例と同じ本体を使う。
+`B` から `A` への cast が一意にあり、`foo` は `A` だけが提供する。
+
+| 処理順 | SCC 内の本体（番号） | 他の SCC から読む宣言 |
+| --- | --- | --- |
+| 1 | `receiver(x) = A(x) または B(x)` (1) | なし |
+| 2 | `main(x) = receiver(x).foo` (0)、`A.foo(x) = C(x) または helper(x)` (2)、`helper(x) = main(x)` (3) | 1 |
+| 3 | `C.bar(x) = main(x)` (4) | 0 |
+| 4 | `run(x) = main(x).bar` (6) | 0、4 |
+
+2 番目の SCC は、receiver の下界から `main → A.foo` の辺が見つかることで成立する。
+ここでは三つの宣言の再帰仮定を一組に固定する。一般化後には同じ run に
+`int → int` と `str → str` を同時に要求できる。`main` に `int → str` を要求すると失敗する。
+
+### 元の式に対する主性
+
+[LinkedTyping.lean](LinkedTyping.lean) の Instance は一つの SCC の全本体を同じ再帰仮定で
+検査する。外部参照には出現ごとに独立した導出を許す。dot では receiver の呼び出しと
+選択済み method の適用を別々に検査し、前者の結果型を後者の引数に渡す。
+導出の高さは存在量化し、SCC の外に出るときだけ一段下げる。
+
+Program.principal は任意の関数群、登録表、Ty の要求列に対して、
+infer が返す表でその列を受理できることと、次の三条件の同値を示す。
+
+1. 群全体で名目型と method 選択が ValidGroup を満たす。
+2. 未使用の宣言も含め、各宣言に少なくとも一つの Instance がある。
+3. 各要求に対し、指定した宣言に要求型以下の Instance がある。
+
+Program.rejection は要求を与える前の拒否条件を示す。Program.answer_exact と answer_sound は
+Input の要求列で自動求解の成否と、実際に返した各型の元の式での導出を扱う。
+Ty に含まれる任意の union や never を要求する実行手続きはここには含めていない。
+
+### この断片でスキームが二種類になる理由
+
+構造側に値を供給する式は、共通の引数 x を名目型で包むものに限られる。
+[LinkedModel.lean](LinkedModel.lean) では各宣言について、次の族から部分型による拡大で
+得られる型が、元の式で提供できる型にちょうど一致することを示す。型変数の範囲は Input である。
+
+| 宣言に対する判断 | 構造側のスキーム | 理由 |
+| --- | --- | --- |
+| 戻り値の名目型を表す Head の有限な導出がある | `∀α. α → α` | 値の生成、呼び出し、dot をたどると、引数型は結果型の部分型になる。 |
+| その導出がない | `∀β. any → β` | 全宣言の引数型を any に置き、Head のある宣言の結果を any、残りの結果を β に置ける。 |
+
+例えば LinkedTests.mixedScc では、関数 0 が `receiver(x).foo` を返し、receiver は
+`A(x)` または関数 0 の結果を返す。`A.foo` は自分自身を呼ぶだけである。0 と receiver は
+同じ SCC に入るが、Head を導けるのは receiver だけである。`int → str` は 0 では受理され、
+receiver では拒否される。この分類は実行時の停止性を判定するものではない。
+
+### 処理順、途中の確定、既存の求解器との対応
+
+[LinkedOrder.lean](LinkedOrder.lean) の rank は到達可能な宣言を数える。同じ SCC では等しく、
+別の SCC への参照で必ず減る。[LinkedStep.lean](LinkedStep.lean) の targets_exact は必要な
+外部宣言を特定する。checks_exact は任意の再帰仮定について、外部参照を先の SCC のスキームで
+検査する場合と、依存先の本体まで導出をたどる場合の同値を示す。
+
+schedule_once はすべての SCC が一度ずつ処理されることを、frame_exact は実際に読み出した
+inputs について checks_exact の同値が成り立つことを示す。scheduled_infer は保存した出力を
+元の宣言順に集めた結果と infer が、失敗を含めて一致することを示す。一括処理と順次処理は
+ともに名目型の解析結果を使って上の二種類を判定する。処理時間やメモリ量は比較していない。
+
+途中のグラフでは [inferAt と answerAt](LinkedStage.lean) を使う。初期の辺をすべて含み、
+最終グラフの範囲内にあることを前提とする。principal_at と answer_at_exact は対象から
+到達する範囲の Ready、対象の Instance、対象 SCC 内の各要求に対する導出と成功の同値を示す。
+無関係な SCC の成功は仮定しない。stable はこの範囲内で辺が増えても一度保存した表が変わらない
+ことを示す。確定前の none は最終的な型エラーを意味しない。
+
+[viaBlock](LinkedBlock.lean) は一つの要求から各外部宣言の具体型を選び、前節の Block.answer
+を実行する。via_block_agrees は Program.answer に同じ要求を一つ渡した場合と成否が一致する
+ことを示す。この断片では一つの要求を解く間、同じ外部宣言の具体型を共有できる。
+別の要求にその具体型を固定することや、一般の Raw での共有は、この定理からは従わない。
+
+## 一つの let 境界での extrusion
+
+[型 §4.7](../../spec/04-types.md) と [推論 §10.5](../../spec/10-inference-core.md) に従い、
+外側の変数を共有し、局所変数には利用ごとに独立の型を割り当てる。
+[Extrude.lean](Extrude.lean) では局所と外側の区別を入力で与える。
+局所制約は変数間の不等式 `i ≤ j` で、循環を許す。境界をまたぐ不等式を
+`i ≤ 外側` なら正、`外側 ≤ i` なら負と呼ぶ。比較には [Inference.lean](Inference.lean) の
+Ty と Below を使う。
+
+- Direct は右辺と各利用箇所で局所制約と境界の不等式を調べる。
+- extrude は一つの境界で局所変数と極性の組ごとに補助変数を一つ作る。
+  正では下界、負では上界を再帰的にたどり、外側にその向きの制約を複製する。
+  keys_exact と copies_exact が到達する組と複製する辺を特徴付ける。
+  右辺と各利用箇所では局所制約を残し、正では `i ≤ q⁺ᵢ`、負では `q⁻ᵢ ≤ i` を課す。
+  外側では補助変数を使って境界の不等式を一度だけ課す。
+- boundaryOnly は境界に直接現れる組だけを使い、局所制約を外側に複製しない。
+
+extrude_exact と boundary_exact は、外側の割り当てと任意の有限列の局所割り当てを
+固定したとき、Direct が成立することと、全箇所で共有する補助変数の解が存在することの
+同値を示す。正の補助変数には全箇所の型の union、負には局所制約を通ってその変数へ
+届く外側の下界の union を使える。witness_least は extrude が作った各補助変数について
+これが最小解であることを示す。利用箇所が増える前に補助変数の解を固定できるという主張は含まない。
+
+補助変数自体を観測すると両方式は異なる。different_proxies の例では
+`int ≤ x₀ ≤ x₁` と `never ≤ x₁` がある。どちらの局所変数にも int を割り当てると、
+boundaryOnly では `q⁻₁ = never` が許される。extrude では `q⁻₀ ≤ q⁻₁` も必要なため
+`int ≤ q⁻₁` が導かれる。補助変数の下界を参照して method を選ぶ場合は別途検証が要る。
+
+[ExtrudeShape.lean](ExtrudeShape.lean) の Shape.project_exact は左右の関数と field の
+構造が一致する Input の比較を扱う。関数の引数で極性を反転し、葉の不等式に分解する。
+利用がゼロでも右辺の割り当てを含める。polarity_matters は `α → α ≤ int → any` で
+`α = int` と `α = any` の両方を許すには、同じ変数の正負を一つの補助変数にまとめられない例を示す。
+
+### 生成する不等式の件数
+
+[ExtrudeCost.lean](ExtrudeCost.lean) は上の三方式で求解前に列挙する不等式を数える。
+利用数を u、局所制約数を L、境界の不等式数を P、補助変数数を K、外側へ複製した局所制約数を C とする。
+右辺一回を含めて Direct は `(u + 1) × (L + P)` 件、共有する二方式は
+`(u + 1) × (L + K) + P + C` 件となる。smaller_iff により、共有で減る必要十分条件は
+`(u + 1) × K + C < u × P` である。同じ局所変数と極性の組が境界に二度現れなければ
+extrude で件数は減らない（no_reuse）。boundaryOnly は補助変数数と不等式数の両方で
+extrude 以下になる（boundary_size）。
+
+[Audit.lean](Audit.lean) の ExtrudeTests で利用七回の例を検査する。各欄は「補助変数数 / 不等式数」。
+
+| 入力 | Direct | extrude | boundaryOnly |
+| --- | ---: | ---: | ---: |
+| 一つの局所変数から異なる外側の上界 16 個へ | 0 / 128 | 1 / 24 | 1 / 24 |
+| 8 辺の鎖の終点が正で出現 | 0 / 72 | 9 / 145 | 1 / 73 |
+| 同じ終点が負で出現 | 0 / 72 | 1 / 73 | 1 / 73 |
+| 2 辺の循環の一方が正で出現 | 0 / 24 | 2 / 35 | 1 / 25 |
+
+この比較は固定した局所グラフを一括変換する実験である。参照実装の逐次的な辺の更新、
+レベルの発見、任意の入れ子の let、未分解の構築子を含む上下界は対象外である。
+到達探索、キャッシュ操作、型の大きさ、求解中の伝播、実行時間やメモリは計測していない。
+
+## 検証
+
+リポジトリのルートで `sh lean/Fresh/check.sh` を実行すると、Lean 4.35.0 で
+Yulang の構造部分型判定・正則再帰型の求解とその依存先、Fresh の各モジュール、
+[検証例・公理一覧](Audit.lean) を検査する。
+一般の let 多相、複数フィールド、再帰型、effect を全て組み合わせた言語全体の推論、
+一般の cast、Yulang 全体の型判断との保存・反映は対象外。
