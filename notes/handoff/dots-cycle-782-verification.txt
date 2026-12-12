@@ -1,0 +1,904 @@
+C782 verified Lean 4.35.0 source, check tag coldFinal
+Impl Git blob: 02373d69e5b2c4b474d5d87a51fe31bba92f58ab
+
+Commands (run from the freshly materialized goal-v2 directory):
+sha256sum -c v2-frozen-sha256
+lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean
+lake env lean -j1 --trust=0 -DwarningAsError=true V2Audit.lean
+lake env leanchecker --fresh Goal.Impl
+lake env lean -j1 --trust=0 -DwarningAsError=true --run V2Run.lean
+
+The source is valid for the scope claimed; the frozen global main deliberately retains one unproved theorem body.
+
+===== frozen (exit 0) =====
+Goal/Spec.lean: OK
+Goal/Main.lean: OK
+Goal/Smoke.lean: OK
+lakefile.toml: OK
+lean-toolchain: OK
+
+===== build (exit 0) =====
+info: goal_v2: no previous manifest, creating one from scratch
+info: toolchain not updated; already up-to-date
+✔ [2/5] Built Goal.Spec (2.0s)
+ℹ [3/5] Built Goal.Impl (6.6s)
+info: Goal/Impl.lean:1309:0: 'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1310:0: 'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1311:0: 'Yulang.Goal.Impl.infer' depends on axioms: [propext]
+info: Goal/Impl.lean:1312:0: 'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1313:0: 'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1314:0: 'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1315:0: 'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1316:0: 'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1317:0: 'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1318:0: 'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1319:0: 'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1320:0: 'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1321:0: 'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1322:0: 'Yulang.Goal.Impl.Casts.accepts_mono' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1323:0: 'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1324:0: 'Yulang.Goal.Impl.Centers.normalizeRows' depends on axioms: [propext]
+info: Goal/Impl.lean:1325:0: 'Yulang.Goal.Impl.Centers.within_merge_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1326:0: 'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1327:0: 'Yulang.Goal.Impl.Centers.normalize_names_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:1328:0: 'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+info: Goal/Impl.lean:1329:0: 'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1330:0: 'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1331:0: 'Yulang.Goal.Impl.DeferredCase.collect_arms' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1332:0: 'Yulang.Goal.Impl.DeferredCase.accepts_union' depends on axioms: [propext]
+info: Goal/Impl.lean:1333:0: 'Yulang.Goal.Impl.DeferredCase.subtype_union_iff' depends on axioms: [propext]
+info: Goal/Impl.lean:1334:0: 'Yulang.Goal.Impl.DeferredCase.packet' does not depend on any axioms
+info: Goal/Impl.lean:1335:0: 'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1336:0: 'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+info: Goal/Impl.lean:1337:0: 'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+info: Goal/Impl.lean:1338:0: 'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+✔ [4/5] Built Goal.Main (246ms)
+✔ [5/5] Built Goal.Smoke (2.6s)
+Build completed successfully (5 jobs).
+
+===== direct (exit 0) =====
+'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.accepts_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Centers.normalizeRows' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.within_merge_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Centers.normalize_names_unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.collect_arms' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.accepts_union' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.subtype_union_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.packet' does not depend on any axioms
+'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+
+===== audit (exit 0) =====
+'_private._stdin.0.C782Tests.exact_packet' depends on axioms: [propext]
+'_private._stdin.0.C782Tests.actual_typed_int' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782Tests.actual_typed_bool' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782Tests.actual_principal_for_reached_target' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782Tests.actual_not_complete_yet' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_complete' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_atomic_principal' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.annotation_mirrored' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.signature_inhabited' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.Applied.accepts_iff' depends on axioms: [propext]
+'Yulang.Goal.Impl.Applied.cov_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.inv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.Applied.unused_iff' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CenterTests.mixed_rows' depends on axioms: [propext]
+'_private._stdin.0.C782CenterTests.emitted_exact' depends on axioms: [propext]
+'_private._stdin.0.C782CenterTests.real_application_packet_instance' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CenterTests.merged_children_are_wrong' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit' depends on axioms: [propext]
+'Yulang.Goal.Impl.Application.emit_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Application.emitted_sound' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Centers.normalize_scheme_instance_iff' depends on axioms: [propext]
+'_private._stdin.0.C782MultiArgsTests.mixed_spine_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782MultiArgsTests.later_slot_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.C782CaseTests.actual_packet_union' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CaseTests.actual_flat_arms' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CaseTests.top_before_demand' depends on axioms: [propext]
+'_private._stdin.0.C782CaseTests.reject_one_center' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_instance_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.packet_arms_sound' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.actual_exposure' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.same_observations' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782ExposeTests.valid_wide_does_not_bind_fresh_center' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.DeferredCase.exposed_center_observations' depends on axioms: [propext]
+'Yulang.Goal.Impl.DeferredCase.strict_slot_has_no_center' depends on axioms: [propext]
+'_private._stdin.0.C782CastTests.lower_at_fixed_table' depends on axioms: [propext, Quot.sound]
+'_private._stdin.0.C782CastTests.lower_can_change_if_its_carried_table_changes' depends on axioms: [propext]
+'_private._stdin.0.C782CastTests.sink_holds_in_all_ambient_tables' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Casts.observes_mono' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_empty_iff' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.Applied.contra_all_tables_iff' depends on axioms: [propext, Quot.sound]
+
+===== kernel (exit 0) =====
+
+===== runtime (exit 0) =====
+Resolved v2 constructor/variable accepted/missing contrasts: 2052; 1025 slots checked.
+Center normalization unique-name/preservation checks: 19531 row lists.
+
+===== Start and completion checks (UTC) =====
+2026-12-12T06:12:23Z frozen
+2026-12-12T06:12:23Z build
+2026-12-12T06:12:35Z direct
+2026-12-12T06:12:54Z audit
+2026-12-12T06:12:57Z kernel
+2026-12-12T06:13:47Z confirmed
+
+===== Frozen SHA-256 values =====
+1e57070ff8f34367a3179d73423c8e0595f3e64e638864c6c40655d69359520c  Goal/Spec.lean
+34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2  Goal/Main.lean
+f0fcf1c49bd379a50cd8ceac75816a88d17e55174a603528371e812539c4615f  Goal/Smoke.lean
+db8ab28ed74b546022c4ff1b6aa098bc1398d6be87bd066f04fdd3b5b41c8b50  lakefile.toml
+ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c  lean-toolchain
+
+===== Independent fixtures (V2Audit.lean) =====
+import Goal.Main
+
+open Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace C782Tests
+
+private def decl : EnumDecl :=
+  ⟨[.invariant], [[.param 0, .arrow (.param 0) .unit]]⟩
+
+private def env : Env := ⟨[],[decl]⟩
+
+private def expected : Scheme :=
+  ⟨1,[],.arrow (.param 0)
+    (.arrow (.arrow (.param 0) .unit) (.tycon 0 (.inv (.param 0) (.param 0) .nil)))⟩
+
+private theorem exact_packet : Impl.infer env (.ctor 0 0) = .ok expected := rfl
+
+private theorem missing_tag : Impl.infer env (.ctor 0 1) = .error .untypable := rfl
+
+private theorem missing_head : Impl.infer env (.ctor 1 0) = .error .untypable := rfl
+
+private abbrev intResult : MonoTy :=
+  .arrow .int (.arrow (.arrow .int .unit) (.tycon 0 (.inv .int .int .nil)))
+
+private abbrev boolResult : MonoTy :=
+  .arrow .bool (.arrow (.arrow .bool .unit) (.tycon 0 (.inv .bool .bool .nil)))
+
+private theorem int_instance : expected.Instance intResult := by
+  have held : ∀ c, Guarantees c (Ty.int : MonoTy) (Ty.int : Demand) := by
+    intro c n q h
+    cases n <;> cases q <;> exact h
+  refine ⟨⟨trivial,⟨⟨trivial,trivial⟩,trivial,trivial,held,trivial⟩⟩,
+      (fun _ _ => .int),?_,(fun _ m => nomatch m),rfl⟩
+  intro i
+  refine ⟨trivial,trivial,?_⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem bool_instance : expected.Instance boolResult := by
+  have held : ∀ c, Guarantees c (Ty.bool : MonoTy) (Ty.bool : Demand) := by
+    intro c n q h
+    cases n <;> cases q <;> exact h
+  refine ⟨⟨trivial,⟨⟨trivial,trivial⟩,trivial,trivial,held,trivial⟩⟩,
+      (fun _ _ => .bool),?_,(fun _ m => nomatch m),rfl⟩
+  intro i
+  refine ⟨trivial,trivial,?_⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem actual_typed_int : Typing env (.ctor 0 0) intResult :=
+  (Impl.infer_sound env _ expected exact_packet).2 _ int_instance
+
+private theorem actual_typed_bool : Typing env (.ctor 0 0) boolResult :=
+  (Impl.infer_sound env _ expected exact_packet).2 _ bool_instance
+
+private theorem actual_principal_for_reached_target (t : MonoTy)
+    (typed : Typing env (.ctor 0 0) t) :
+    ∃ u, expected.Instance u ∧ Subtype u t := by
+  obtain ⟨s,u,ret,inst,sub⟩ := Impl.infer_atomic_principal env (.ctor 0 0) t trivial typed
+  rw [exact_packet] at ret
+  cases ret
+  exact ⟨u,inst,sub⟩
+
+-- This is a witness that the *current executable* is not complete.
+-- It is not a counterexample to the possibility of a complete implementation.
+private theorem actual_not_complete_yet : ¬ Complete Impl.infer := by
+  intro complete
+  have typed : Typing env (.lam (.lit (.int 7))) (.arrow .any .int) :=
+    LocalTyping.lam trivial LocalTyping.lit
+  obtain ⟨_,h⟩ := complete env _ _ typed
+  cases h
+
+#print axioms exact_packet
+#print axioms actual_typed_int
+#print axioms actual_typed_bool
+#print axioms actual_principal_for_reached_target
+#print axioms actual_not_complete_yet
+
+end C782Tests
+
+#print axioms Impl.infer
+#print axioms Impl.infer_sound
+#print axioms Impl.infer_atomic_complete
+#print axioms Impl.infer_atomic_principal
+#print axioms Impl.annotation_mirrored
+#print axioms Impl.signature_inhabited
+#print axioms main
+
+#print axioms Impl.Applied.accepts_iff
+#print axioms Impl.Applied.cov_iff
+#print axioms Impl.Applied.contra_iff
+#print axioms Impl.Applied.inv_iff
+#print axioms Impl.Applied.unused_iff
+
+namespace C782CenterTests
+
+/-- Interleaving two names does not cause the middle centre to merge. -/
+private theorem mixed_rows :
+    Impl.Centers.normalizeRows (n := 2)
+      [.within 0 .int .any, .within 1 .bool .bool, .within 0 .never .int] =
+      [.within 0 (.union .int .never) (.inter .any .int), .within 1 .bool .bool] := rfl
+
+private def fn : Scheme :=
+  ⟨1,[.within 0 .int .int],.arrow .any (.tycon 0 (.inv (.param 0) (.param 0) .nil))⟩
+
+private def argument : Scheme := ⟨1,[.within 0 .bool .bool],.param 0⟩
+
+private def expected : Scheme :=
+  ⟨2,[.accepts (.param 1) .any,.within 1 .bool .bool,.within 0 .int .int],
+    .tycon 0 (.inv (.param 0) (.param 0) .nil)⟩
+
+/-- The compiler has two centres, not one; the two children happened to
+start with the same name before freshening. -/
+private theorem emitted_exact : Impl.Application.emit fn argument = some expected := rfl
+
+private theorem int_refl : ∀ c, Guarantees c (Ty.int : MonoTy) (Ty.int : Demand) := by
+  intro c d q h
+  cases d <;> cases q <;> exact h
+
+private theorem bool_refl : ∀ c, Guarantees c (Ty.bool : MonoTy) (Ty.bool : Demand) := by
+  intro c d q h
+  cases d <;> cases q <;> exact h
+
+private def intX : Assignment 1 := fun _ _ => .int
+private def boolX : Assignment 1 := fun _ _ => .bool
+
+private abbrev out : MonoTy := .tycon 0 (.inv .int .int .nil)
+
+private theorem f_model : fn.Instance (.arrow .any out) := by
+  refine ⟨⟨trivial,trivial,trivial,int_refl,trivial⟩,intX,
+    (fun _ => ⟨trivial,trivial,?_⟩),?_,rfl⟩
+  · intro c d q h
+    cases d <;> cases q <;> exact h
+  · intro b mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨trivial,trivial,fun c => ⟨int_refl c,int_refl c,int_refl c⟩⟩
+
+private theorem a_model : argument.Instance .bool := by
+  refine ⟨trivial,boolX,(fun _ => ⟨trivial,trivial,?_⟩),?_,rfl⟩
+  · intro c d q h
+    cases d <;> cases q <;> exact h
+  · intro b mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨trivial,trivial,fun c => ⟨bool_refl c,bool_refl c,bool_refl c⟩⟩
+
+private theorem real_application_packet_instance : expected.Instance out := by
+  apply (Impl.Application.emit_instance_iff fn argument expected emitted_exact out).mpr
+  refine ⟨.any,.bool,f_model,a_model,trivial,trivial,?_⟩
+  intro n q h
+  cases n <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private def wronglyShared : Scheme :=
+  ⟨1,[.within 0 .int .int,.within 0 .bool .bool],out.subst (fun _ i => nomatch i)⟩
+
+/-- If both freshened centres are incorrectly identified, the compatible
+pair is lost. This is a contrast with the compiler's actual output. -/
+private theorem merged_children_are_wrong (t : MonoTy) : ¬ wronglyShared.Instance t := by
+  rintro ⟨_,x,coherent,rows,_⟩
+  let z : Fin wronglyShared.parameters := ⟨0, by decide⟩
+  have intBounds : x.Within z .int .int := rows (.within z .int .int) (.head _)
+  have boolBounds : x.Within z .bool .bool := rows (.within z .bool .bool) (.tail _ (.head _))
+  have boolPos := ((boolBounds.2.2 CastTable.empty).2.2) 0 .bool (Or.inl rfl)
+  have boolNeg := (coherent z).2.2 CastTable.empty 0 .bool boolPos
+  have wrong := ((intBounds.2.2 CastTable.empty).1) 0 .bool boolNeg
+  exact wrong.elim (fun h => by cases h) id
+
+#print axioms mixed_rows
+#print axioms emitted_exact
+#print axioms real_application_packet_instance
+#print axioms merged_children_are_wrong
+#print axioms Impl.Application.emit
+#print axioms Impl.Application.emit_instance_iff
+#print axioms Impl.Application.emitted_sound
+#print axioms Impl.Centers.normalize_scheme_instance_iff
+
+end C782CenterTests
+
+namespace C782MultiArgsTests
+
+private theorem int_refl : ∀ c, Guarantees c (Ty.int : MonoTy) (Ty.int : Demand) := by
+  intro c d q h
+  cases d <;> cases q <;> exact h
+
+private theorem producer_any (c : CastTable) (a : MonoTy) :
+    ∀ d q, Probe.holdsAt CastTable.empty d (Ty.any : Demand) q →
+      Probe.holdsAt c d a q := by
+  intro d q h
+  cases d <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private theorem int_any (c : CastTable) : Guarantees c (Ty.int : MonoTy) (Ty.any : Demand) := by
+  intro d q h
+  cases d <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private abbrev supply : TyArgs Empty .producer := .unused (.cov .int (.inv .int .int .nil))
+private abbrev needs (lower : MonoTy) : TyArgs Empty .demand :=
+  .unused (.cov .any (.inv lower .any .nil))
+
+private theorem mixed_spine_accepts (casts : CastTable) :
+    Accepts casts (.tycon 47 supply) (.tycon 47 (needs .int)) := by
+  apply (Impl.Applied.accepts_iff casts 47 47 supply (needs .int) (by simp [TyArgs.modes])).mpr
+  refine ⟨⟨trivial,trivial,trivial,int_refl,trivial⟩,
+    ⟨trivial,trivial,trivial,int_any,trivial⟩,rfl,rfl,?_⟩
+  apply (Impl.Applied.unused_iff _ _ _).mpr
+  apply (Impl.Applied.cov_iff _ _ _ _ _).mpr
+  refine ⟨producer_any _ _,?_⟩
+  exact (Impl.Applied.inv_iff _ _ _ _ _ _ _).mpr
+    ⟨int_any,int_refl,Impl.Applied.nil_holds casts⟩
+
+/-- Ambient casts cannot turn a wrong invariant endpoint into a proper
+one at a later slot, even though the covariant slot accepts top. -/
+private theorem later_slot_rejects (casts : CastTable) :
+    ¬ Accepts casts (.tycon 47 supply) (.tycon 47 (needs .bool)) := by
+  intro accepted
+  have allSlots := ((Impl.Applied.accepts_iff casts 47 47 supply (needs .bool) (by simp [TyArgs.modes])).mp accepted).2.2.2.2
+  have later := ((Impl.Applied.cov_iff _ _ _ _ _).mp
+    ((Impl.Applied.unused_iff _ _ _).mp allSlots)).2
+  have crossing := ((Impl.Applied.inv_iff _ _ _ _ _ _ _).mp later).2.1
+  have impossible := crossing CastTable.empty 0 .int (Or.inl rfl)
+  exact impossible.elim (fun e => by cases e) id
+
+#print axioms mixed_spine_accepts
+#print axioms later_slot_rejects
+
+end C782MultiArgsTests
+
+namespace C782CaseTests
+
+private abbrev iCell : MonoTy := .tycon 3 (.inv .int .int .nil)
+private abbrev bCell : MonoTy := .tycon 3 (.inv .bool .bool .nil)
+
+private def iPacket : Scheme := ⟨0,[],.tycon 3 (.inv .int .int .nil)⟩
+private def bPacket : Scheme := ⟨0,[],.tycon 3 (.inv .bool .bool .nil)⟩
+
+private theorem iValid : iCell.Valid := by
+  refine ⟨trivial,trivial,?_,trivial⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem bValid : bCell.Valid := by
+  refine ⟨trivial,trivial,?_,trivial⟩
+  intro c n q h
+  cases n <;> cases q <;> exact h
+
+private theorem iHas : iPacket.Instance iCell :=
+  ⟨iValid,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),(fun _ h => nomatch h),rfl⟩
+
+private theorem bHas : bPacket.Instance bCell :=
+  ⟨bValid,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),(fun _ h => nomatch h),rfl⟩
+
+private abbrev en : List EnumDecl := [⟨[],[[],[]]⟩]
+private abbrev scope : List Binding := [.mono iCell,.mono bCell]
+private abbrev first : List (Pattern × Expr) := [(.ctor 0 0 0,.var 0)]
+private abbrev second : List (Pattern × Expr) := [(.ctor 0 1 0,.var 1)]
+
+private theorem firstSound (t : MonoTy) (h : iPacket.Instance t) :
+    ArmsTyping en scope (.nominal 0) first t := by
+  obtain ⟨_,x,_,_,same⟩ := h
+  change iCell = t at same
+  subst t
+  apply ArmsTyping.cons (locals := [])
+  · refine ⟨_,rfl,[],rfl,rfl,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),⟨trivial,rfl,?_⟩,rfl,?_⟩
+    · change TyArgs.Exposes .nil .nil
+      simp [TyArgs.Exposes]
+    · simp
+  · exact .var rfl .mono
+  · exact .nil
+
+private theorem secondSound (t : MonoTy) (h : bPacket.Instance t) :
+    ArmsTyping en scope (.nominal 0) second t := by
+  obtain ⟨_,x,_,_,same⟩ := h
+  change bCell = t at same
+  subst t
+  apply ArmsTyping.cons (locals := [])
+  · refine ⟨_,rfl,[],rfl,rfl,(fun _ i => Fin.elim0 i),(fun i => Fin.elim0 i),⟨trivial,rfl,?_⟩,rfl,?_⟩
+    · change TyArgs.Exposes .nil .nil
+      simp [TyArgs.Exposes]
+    · simp
+  · exact .var rfl .mono
+  · exact .nil
+
+private theorem actual_packet_union :
+    (Impl.DeferredCase.packet iPacket bPacket).Instance (.union iCell bCell) :=
+  (Impl.DeferredCase.packet_instance_iff iPacket bPacket _).mpr
+    ⟨iCell,bCell,iHas,bHas,rfl⟩
+
+private theorem actual_flat_arms :
+    ArmsTyping en scope (.nominal 0) (first ++ second) (.union iCell bCell) :=
+  Impl.DeferredCase.packet_arms_sound iPacket bPacket firstSound secondSound _ actual_packet_union
+
+private theorem top_before_demand (casts : CastTable) :
+    Accepts casts (.union iCell bCell) .any := by
+  refine ⟨⟨iValid,bValid⟩,trivial,?_⟩
+  intro n q h
+  cases n <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+private def want (x : Assignment 1) : Demand :=
+  .tycon 3 (.inv (x .producer 0) (x .demand 0) .nil)
+
+/-- The joined result exists, but neither independent arm can introduce a
+new centre after one demand asks for the same invariant argument. -/
+private theorem reject_one_center (x : Assignment 1) (same : Coherent x) :
+    ¬ Accepts CastTable.empty (.union iCell bCell) (want x) := by
+  intro all
+  obtain ⟨hi,hb⟩ := (Impl.DeferredCase.accepts_union _ _ _ _).mp all
+  have si := ((Impl.Applied.accepts_iff CastTable.empty 3 3 _ _ (by simp [TyArgs.modes])).mp hi).2.2.2.2
+  have sb := ((Impl.Applied.accepts_iff CastTable.empty 3 3 _ _ (by simp [TyArgs.modes])).mp hb).2.2.2.2
+  have intoPos := ((Impl.Applied.inv_iff _ _ _ _ _ _ _).mp si).2.1
+  have fromNeg := ((Impl.Applied.inv_iff _ _ _ _ _ _ _).mp sb).1
+  have p := intoPos CastTable.empty 0 .int (Or.inl rfl)
+  have q := (same 0).2.2 CastTable.empty 0 .int p
+  have bad := fromNeg CastTable.empty 0 .int q
+  exact bad.elim (fun e => by cases e) id
+
+#print axioms actual_packet_union
+#print axioms actual_flat_arms
+#print axioms top_before_demand
+#print axioms reject_one_center
+#print axioms Impl.DeferredCase.packet_instance_iff
+#print axioms Impl.DeferredCase.packet_arms_sound
+
+end C782CaseTests
+
+namespace C782ExposeTests
+
+private theorem balanced (t : CastTable) : Guarantees t (Ty.int : Demand) (Ty.int : MonoTy) := by
+  intro n q h
+  cases n <;> cases q <;> exact h
+
+private abbrev center : MonoTy := .tycon 9 (.inv .int .int .nil)
+private abbrev centered : MonoTy := .tycon 9 (.inv (.union .never .int) (.inter .any .int) .nil)
+
+private theorem actual_exposure : centered.Exposes center := by
+  refine ⟨⟨⟨trivial,trivial⟩,⟨trivial,trivial⟩,?_,trivial⟩,rfl,?_⟩
+  · intro t n q h
+    cases n <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+  · simp [TyArgs.Exposes]
+
+private theorem same_observations (t : CastTable) (n : Nat) (q : Probe) :
+    Probe.holdsAt t n (.union .never .int) q ↔ Probe.holdsAt t n (Ty.int : MonoTy) q := by
+  have reveal :
+      (Ty.union .never .int = (Ty.int : MonoTy) ∧ Ty.inter .any .int = (Ty.int : Demand)) ∨
+      ∃ (lower : MonoTy) (upper : Demand), Ty.union .never .int = .union lower .int ∧ Ty.inter .any .int = .inter upper .int :=
+    .inr ⟨.never,.any,rfl,rfl⟩
+  exact (Impl.DeferredCase.exposed_center_observations (.union .never .int) .int (.inter .any .int) .int
+    actual_exposure.1.2.2.1 balanced reveal t n q).1
+
+private abbrev validWide : MonoTy := .tycon 9 (.inv .never .any .nil)
+private def candidate (x : Assignment 1) : MonoTy :=
+  .tycon 9 (.inv (x .producer 0) (x .demand 0) .nil)
+
+private theorem wide_has_valid_endpoints : validWide.Valid := by
+  refine ⟨trivial,trivial,?_,trivial⟩
+  intro t n q h
+  cases n <;> cases q <;> trivial
+
+private theorem valid_wide_does_not_bind_fresh_center (x : Assignment 1) (h : Coherent x) :
+    ¬ validWide.Exposes (candidate x) := by
+  intro exposes_
+  have valid : ∀ t, Guarantees t (Ty.never : MonoTy) (Ty.any : Demand) :=
+    wide_has_valid_endpoints.2.2.1
+  have no := Impl.DeferredCase.strict_slot_has_no_center .never (x .producer 0) .any (x .demand 0)
+    valid (h 0).2.2 ⟨CastTable.empty,0,.int,trivial,fun h => h⟩
+  have slots := exposes_.2.2
+  simp only [TyArgs.Exposes] at slots
+  exact no slots.1
+
+#print axioms actual_exposure
+#print axioms same_observations
+#print axioms valid_wide_does_not_bind_fresh_center
+#print axioms Impl.DeferredCase.exposed_center_observations
+#print axioms Impl.DeferredCase.strict_slot_has_no_center
+
+end C782ExposeTests
+
+namespace C782CastTests
+
+private def intBool : CastTable := fun a b => a = .int ∧ b = .bool
+private abbrev cell : MonoTy := .tycon 5 (.inv .int .int .nil)
+
+private theorem lower_at_fixed_table :
+    Probe.holdsAt intBool 0 cell (.slot 5 0 (.lower CastTable.empty .bool)) :=
+  Impl.Casts.observes_mono CastTable.empty intBool (fun _ _ impossible => False.elim impossible)
+    0 cell _ ⟨rfl,fun h => h.elim (fun e => by cases e) id⟩
+
+private theorem lower_can_change_if_its_carried_table_changes :
+    ¬ Probe.holdsAt intBool 0 cell (.slot 5 0 (.lower intBool .bool)) := by
+  intro h
+  exact h.2 (.inr ⟨rfl,rfl⟩)
+
+private theorem sink_holds_in_all_ambient_tables :
+    ∀ t, Impl.Applied.SlotTests t (.contra (Ty.any : Demand) .nil) (.contra (Ty.int : MonoTy) .nil) := by
+  apply (Impl.Applied.contra_all_tables_iff .any .int .nil .nil).mpr
+  refine ⟨?_,Impl.Applied.nil_holds⟩
+  intro d q seen
+  cases d <;> cases q <;> simp_all [Probe.holdsAt,Probe.step]
+
+#print axioms lower_at_fixed_table
+#print axioms lower_can_change_if_its_carried_table_changes
+#print axioms sink_holds_in_all_ambient_tables
+#print axioms Impl.Casts.observes_mono
+#print axioms Impl.Applied.contra_empty_iff
+#print axioms Impl.Applied.contra_all_tables_iff
+
+end C782CastTests
+
+===== Executed finite contrasts (V2Run.lean) =====
+import Goal.Main
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 10000000
+
+private def choices : List Variance := [.covariant,.contravariant,.invariant,.unused]
+
+private def signatures : Nat → List (List Variance)
+  | 0 => [[]]
+  | n+1 => (signatures n).flatMap (fun rest => choices.map (· :: rest))
+
+private def declFor (modes : List Variance) : EnumDecl :=
+  ⟨modes,[[],List.ofFn (fun i : Fin modes.length => AnnotationTy.param i)]⟩
+
+private def accepted (n : Nat) : Except InferError Scheme → Bool
+  | .ok s => s.parameters == n && s.bounds.isEmpty
+  | .error _ => false
+
+private def rejection : Except InferError Scheme → Bool
+  | .ok _ => false
+  | .error .untypable => true
+
+private def run (modes : List Variance) : IO Unit := do
+  let k := modes.length
+  let decl := declFor modes
+  let sig := decl.signature 0 (List.ofFn (fun i => .param i))
+  let e : Env := ⟨[sig],[decl]⟩
+  unless accepted k (Impl.infer e (.ctor 0 0)) &&
+      accepted k (Impl.infer e (.ctor 0 1)) &&
+      accepted k (Impl.infer e (.var 0)) &&
+      rejection (Impl.infer e (.ctor 0 2)) &&
+      rejection (Impl.infer e (.ctor 1 0)) &&
+      rejection (Impl.infer e (.var 1)) do
+    throw (IO.userError s!"declaration result mismatch at arity {k}")
+
+private def listNames {n : Nat} : List (Bound (Fin n)) → List (Fin n)
+  | [] => []
+  | .within i _ _ :: tail => i :: listNames tail
+  | _ :: tail => listNames tail
+
+private def generateRows : Nat → List (List (Bound (Fin 3)))
+  | 0 => [[]]
+  | n+1 => (generateRows n).flatMap (fun rest =>
+      [Bound.within 0 .int .any, .within 1 .bool .bool,
+       .within 2 .never .int, .within 0 .never .bool, .accepts .int .any].map (· :: rest))
+
+def main : IO Unit := do
+  let ms := (List.range 5).flatMap signatures
+  for m in ms do run m
+  run ((List.range 1025).map (fun i => choices[i%4]?.getD .unused))
+  IO.println s!"Resolved v2 constructor/variable accepted/missing contrasts: {(ms.length+1)*6}; 1025 slots checked."
+  let rows := (List.range 7).flatMap generateRows
+  for input in rows do
+    let chosen := Impl.Centers.normalizeRows input
+    let ids := listNames chosen
+    unless ids == ids.eraseDups &&
+      (List.finRange 3).all (fun i => (ids.contains i) == (listNames input).contains i) do
+        throw (IO.userError "centre presence or uniqueness mismatch")
+  IO.println s!"Center normalization unique-name/preservation checks: {rows.length} row lists."
+
+===== Executable reachability and numeric counts =====
+closure=111 definitions=40 groups=4 raw=77 cats={'b': 77}
+c declarations: 
+ROOT-COMPILER	Yulang.Goal.Impl.infer	588	111	13	0
+ROOT-COMPILER	Yulang.Goal.Impl.Application.emit	278	75	5	0
+ROOT-COMPILER	Yulang.Goal.Impl.Centers.normalizeRows	184	18	3	0
+ROOT-COMPILER	Yulang.Goal.Impl.DeferredCase.packet	145	63	3	0
+Generated C comparison: 24 reachable project bodies/initializers of infer unchanged; no application or case emitter is reached.
+Comparison inputs: 570 versus 571 project function bodies/initializers.
+Application_emit: present as standalone executable (21 reachable project bodies/initializers).
+DeferredCase_packet: present as standalone executable (17 reachable project bodies/initializers).
+Centers_normalizeRows: present as standalone executable (3 reachable project bodies/initializers).
+Goal/Main.lean:11: theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer := by sorry
+
+===== Numeric audit program =====
+import Goal.Impl
+import Lean
+
+/- Run from goal/:
+   lake env lean -j 1 --trust=0 -DwarningAsError=true NumericAudit773.lean > numeric-raw.tsv
+   Keep the GOALDEF, NAT, and CALL lines. NAT includes literal 0 and 1 and
+   generated matches, unlike the earlier thresholded scan. The closure
+   follows executable Core definitions, not proofs or external library
+   bodies; Goal declarations appearing in type annotations are included
+   conservatively. -/
+
+open Lean
+set_option maxRecDepth 22000
+set_option maxHeartbeats 140000000
+set_option autoImplicit false
+set_option warningAsError true
+
+private partial def allConstants : Expr → NameSet → NameSet
+  | .const n _, set => set.insert n
+  | .app a b, set => allConstants b (allConstants a set)
+  | .lam _ a b _, set | .forallE _ a b _, set => allConstants b (allConstants a set)
+  | .letE _ a b c _, set => allConstants c (allConstants b (allConstants a set))
+  | .mdata _ x,set | .proj _ _ x,set => allConstants x set
+  | _,set => set
+
+private partial def closure (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | f :: rest =>
+    if seen.contains f || !(f.toString.contains "Yulang.Goal") then closure env rest seen
+    else
+      let more := match env.find? f with
+        | some (.defnInfo d) => (allConstants d.value {}).toList
+        | _ => []
+      closure env (more ++ rest) (seen.insert f)
+
+private def splitParts (s : String) : List String := s.splitOn "."
+
+private def compilerHelper (name : Name) : Bool :=
+  let n := name.toString
+  (splitParts n).any (fun p => p.startsWith "match_" || p.startsWith "_sparseCasesOn_" ||
+    p == "ctorIdx" || p == "ctorElim" || p == "ctorElimType" || p.startsWith "match_on_" ||
+    p.startsWith "noConfusion" || p == "elim" ||
+    p == "brecOn" || p == "casesOn" || p == "_eq_1" || p == "_eq_2")
+
+private def classificationKey (n : Name) : String :=
+  if compilerHelper n then "compiler" else "definition"
+
+/- Category c is by reviewed source site, not an arbitrary integer size.
+   Review the printed REVIEW lines on every run: decide whether a new
+   literal under a limit-taking or comparison operator is an actual cutoff.
+   No claim that arbitrary semantic incompleteness is syntactically decidable. -/
+private def literalCategory (name : Name) (context : String) : String :=
+  let text := name.toString
+  if text.endsWith ".GroundHorizon.uncertifiedDepths" then "c"
+  else if compilerHelper name then "b"
+  else if ["HAdd.hAdd","HSub.hSub","HMul.hMul","HDiv.hDiv","Max.max","Nat.below"].contains context then "a"
+  else "b"
+
+private def reviewContext (name : Name) (n : Nat) (context : String) : Bool :=
+  !compilerHelper name && !context.startsWith "instOfNat" &&
+    (n ≥ 3 || ["LE.le","LT.lt","GE.ge","Nat.decLe","Nat.decLt","Nat.ble","List.take","Array.extract",
+      "Min.min","List.range","List.replicate","List.cons","HDiv.hDiv","HMod.hMod"].contains context ||
+      context.contains "fuel" || context.contains "budget" || context.contains "cutoff" ||
+      context.contains "ounded" || context.contains "horizon" )
+
+private def histogram (xs : List Nat) : String :=
+  let distinct := xs.mergeSort (fun a b => a ≤ b) |>.eraseDups
+  String.intercalate "," (distinct.map fun x => s!"{x}:{(xs.filter (· == x)).length}")
+
+private def operator (e : Expr) (outer : String) : String :=
+  match e.getAppFn with
+  | .const name _ =>
+    let token := name.toString
+    if token.startsWith "OfNat." || token.startsWith "Nat.instOfNat" then outer else token
+  | .lam name _ _ _ => "lambda:" ++ name.toString
+  | .bvar _ => "bound-application"
+  | _ => outer
+
+private partial def numericTree (e : Expr) (path context : String) (out : Array (Nat × String × String)) :
+    Array (Nat × String × String) :=
+  match e with
+  | .lit (.natVal n) => out.push (n,path,context)
+  | .app a b => numericTree b (path ++ "a") (operator a context)
+      (numericTree a (path ++ "f") context out)
+  | .lam _ a b _ | .forallE _ a b _ =>
+    numericTree b (path ++ "b") context (numericTree a (path ++ "t") "binder-type" out)
+  | .letE n a b c _ =>
+    numericTree c (path ++ "b") context
+      (numericTree b (path ++ "v") ("let:" ++ n.toString)
+        (numericTree a (path ++ "t") "let-type" out))
+  | .mdata _ x | .proj _ _ x => numericTree x (path ++ "p") context out
+  | _ => out
+
+elab "#auditYulangNumerics" : command => do
+  let env ← getEnv
+  let reachable := closure env ["Yulang.Goal.Impl.infer".toName] {}
+  let names := reachable.toList.mergeSort (fun a b => a.toString ≤ b.toString)
+  let mut lines : Array String := #[s!"CLOSURE\t{names.length}"]
+  for name in names do
+    match env.find? name with
+    | some (.defnInfo d) =>
+      let nums := numericTree d.value "" "body" #[]
+      lines := lines.push s!"GOALDEF\t{name}\t{classificationKey name}\t{nums.size}"
+      for (n,path,ctx) in nums do
+        let label := literalCategory name ctx
+        lines := lines.push s!"NAT\t{name}\t{classificationKey name}\t{n}\t{path}\t{ctx}\t{label}"
+        if reviewContext name n ctx then
+          lines := lines.push s!"REVIEW\t{name}\t{n}\t{path}\t{ctx}\t{label}"
+      for label in ["a","b","c"] do
+        let inside := nums.toList.filterMap (fun (n,_,ctx) =>
+          if literalCategory name ctx == label then some n else none)
+        if !inside.isEmpty then
+          lines := lines.push s!"LEDGER\t{name}\t{label}\t{inside.length}\t{histogram inside}"
+      for callee in (allConstants d.value {}).toList.mergeSort (fun a b => a.toString ≤ b.toString) do
+        if reachable.contains callee then
+          lines := lines.push s!"CALL\t{name}\t{callee}"
+    | _ => pure ()
+  liftM <| IO.println (String.intercalate "\n" lines.toList)
+
+#auditYulangNumerics
+from pathlib import Path
+from collections import Counter
+import sys
+raw=Path(sys.argv[1]); out=Path(sys.argv[2])
+s=raw.read_text()
+def selected(k):
+    return [line.split('\t')[1:] for line in s.splitlines() if line.startswith(k+'\t')]
+assert not any('error:' in ln for ln in s.splitlines())
+closures,defs,nums,ledgers=map(selected,['CLOSURE','GOALDEF','NAT','LEDGER'])
+counts=Counter(ln[-1] for ln in nums)
+assert counts==Counter({cat:sum(int(amount) for _,c,amount,_ in ledgers if c==cat) for cat in counts})
+assert sum(counts.values())==sum(int(ln[-1]) for ln in defs)
+out.write_text("definition\tcategory\traw_literal_occurrences\thistogram_value:count\n"+'\n'.join('\t'.join(l) for l in ledgers)+'\n')
+print(f"closure={closures[0][0]} definitions={len(defs)} groups={len(ledgers)} raw={len(nums)} cats={dict(sorted(counts.items()))}")
+print("c declarations:",', '.join(sorted(set(x[0] for x in nums if x[-1]=='c'))))
+
+===== Compiler reachability audit program =====
+import Goal.Impl
+import Lean
+
+/- Run from goal/:
+   lake env lean -j 1 --trust=0 -DwarningAsError=true NumericAudit773.lean > numeric-raw.tsv
+   Keep the GOALDEF, NAT, and CALL lines. NAT includes literal 0 and 1 and
+   generated matches, unlike the earlier thresholded scan. The closure
+   follows executable Core definitions, not proofs or external library
+   bodies; Goal declarations appearing in type annotations are included
+   conservatively. -/
+
+open Lean
+set_option maxRecDepth 22000
+set_option maxHeartbeats 140000000
+set_option autoImplicit false
+set_option warningAsError true
+
+private partial def allConstants : Expr → NameSet → NameSet
+  | .const n _, set => set.insert n
+  | .app a b, set => allConstants b (allConstants a set)
+  | .lam _ a b _, set | .forallE _ a b _, set => allConstants b (allConstants a set)
+  | .letE _ a b c _, set => allConstants c (allConstants b (allConstants a set))
+  | .mdata _ x,set | .proj _ _ x,set => allConstants x set
+  | _,set => set
+
+
+/- This closure takes both the source definition and any current compiler
+   replacement; it is an over-approximation, not an extraction of machine
+   code. It includes standard-library definitions if present, but does not
+   assume an opaque external symbol is analyzed. -/
+private def compilerEdges (env : Environment) (f : Name) : List (Name × String) :=
+  let rewrite := ((Compiler.CSimp.ext.getState env).map.find? f).map
+    (fun x => (x.toDeclName,"csimp"))
+  let imp := (Compiler.getImplementedBy? env f).map (fun to => (to,"implemented_by"))
+  rewrite.toList ++ imp.toList
+
+private partial def compilerClosure (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | f :: rest =>
+    if seen.contains f then compilerClosure env rest seen
+    else
+      let more := match env.find? f with
+        | some (.defnInfo d) => (allConstants d.value {}).toList
+        | some (.opaqueInfo d) => (allConstants d.value {}).toList
+        | _ => []
+      compilerClosure env ((compilerEdges env f).map Prod.fst ++ more ++ rest) (seen.insert f)
+
+elab "#auditCompilerRoutes" : command => do
+  let env ← getEnv
+  let roots := ["Yulang.Goal.Impl.infer","Yulang.Goal.Impl.Application.emit",
+    "Yulang.Goal.Impl.Centers.normalizeRows","Yulang.Goal.Impl.DeferredCase.packet"]
+  for root in roots do
+    let ns := (compilerClosure env [root.toName] {}).toList
+    let project := ns.filter (fun n => n.toString.contains "Yulang.Goal")
+    let cut := ns.filter (fun n => n.toString.endsWith "uncertifiedDepths")
+    let edges := ns.flatMap (fun n => (compilerEdges env n).map (fun (t,k) => (n,t,k)))
+    let touched := edges.filter (fun (f,t,_) => f.toString.contains "Yulang.Goal" || t.toString.contains "Yulang.Goal")
+    liftM <| IO.println s!"ROOT-COMPILER\t{root}\t{ns.length}\t{project.length}\t{edges.length}\t{cut.length}"
+    for (f,to,k) in touched do
+      liftM <| IO.println s!"EDGE-COMPILER\t{root}\t{f}\t{to}\t{k}"
+    for n in cut do
+      liftM <| IO.println s!"CUT\t{root}\t{n}"
+
+#auditCompilerRoutes
+from collections import deque
+from pathlib import Path
+import re,sys
+
+# Only generated project C: no linker libraries or dynamic runtime claims.
+sym = r"(?:lp_goal__v2_|l_|_init_lp_goal__v2_|_init_l_)[A-Za-z0-9_]+"
+scan = re.compile(r"\b"+sym+r"\b")
+quoted = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*.*?\*/|//[^\n]*',re.S)
+headers = re.compile(r"^[^\n;{}]*?\b(?P<s>"+sym+r")\([^\n;{}]*\)\{",re.M)
+init = re.compile(r"^[^\n;{}]*?\b(?P<s>"+sym+r")\s*=\s*(?P<body>[^;]*);",re.M)
+braces = re.compile(r"[{}]")
+
+def leafs(path):
+    code = {}
+    for f in sorted(path.glob('*.c')):
+        src = quoted.sub(lambda m: ''.join('\n' if c=='\n' else ' ' for c in m.group()), f.read_text())
+        for m in init.finditer(src):
+            code.setdefault(m['s'],m['body'])
+        for m in headers.finditer(src):
+            depth=1
+            for end in braces.finditer(src,m.end()):
+                depth += 1 if end[0]=='{' else -1
+                if depth == 0:
+                    break
+            assert depth==0
+            assert m['s'] not in code, m['s']
+            code[m['s']]=src[m.start():end.end()]
+    return code
+
+def closed(table, start):
+    reach=set()
+    todo=deque([start])
+    assert start in table
+    while todo:
+        key=todo.popleft()
+        if key not in table or key in reach:
+            continue
+        reach.add(key)
+        todo.extend(scan.findall(table[key]))
+        todo.append('_init_'+key)
+    return {k:table[k] for k in reach}
+
+old,new = (leafs(Path(p)) for p in sys.argv[1:3])
+root='lp_goal__v2_Yulang_Goal_Impl_infer'
+a,b=closed(old,root),closed(new,root)
+assert a.keys()==b.keys(), sorted(a.keys()^b.keys())
+diff=[k for k in a if a[k]!=b[k]]
+assert not diff, diff
+assert not any(x in n for n in b for x in ('Application_emit','DeferredCase_packet','CastMono'))
+print(f'Generated C comparison: {len(a)} reachable project bodies/initializers of infer unchanged; no application or case emitter is reached.')
+print(f'Comparison inputs: {len(old)} versus {len(new)} project function bodies/initializers.')
+for suffix in ('Application_emit','DeferredCase_packet','Centers_normalizeRows'):
+    name='lp_goal__v2_Yulang_Goal_Impl_'+suffix
+    assert name in new
+    print(f'{suffix}: present as standalone executable ({len(closed(new,name))} reachable project bodies/initializers).')
