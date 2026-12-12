@@ -3,9 +3,9 @@
 cycle: 792
 status: running
 started: 2026-12-12T15:30:00Z
-updated: 2026-12-12T15:34:04Z
-elapsed_min: 4.08
-activity: Starting the exact integration of record, projection and resolved atoms into the scoped emitter.
+updated: 2026-12-12T15:40:00Z
+elapsed_min: 10.00
+activity: Connecting a checked projection's requested type directly to the source and preparing exact record/constructor rows.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Use the proved checked-field equivalence and instantiate the argument's requested demand structurally; do not change infer.
+resume_hint: Check the single two-mode fold for records, projections, resolved vars and constructors; keep public infer unchanged.
