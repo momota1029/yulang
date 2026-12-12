@@ -575,6 +575,22 @@ theorem nil_holds (casts : CastTable) :
   intro n _ _ h
   cases n <;> simp [slotHolds,Probe.holdsAt,Probe.step] at h
 
+/-- At the empty cast table the universal contravariant argument test
+reduces to one comparison, at all depths. Use the required-side input
+itself as a test type; any other matching argument follows by composing
+the two depth-indexed transfers. -/
+theorem contra_empty_iff (a : Demand) (b : MonoTy)
+    (as : TyArgs Empty .producer) (bs : TyArgs Empty .demand) :
+    SlotTests CastTable.empty (.contra a as) (.contra b bs) ↔
+      Guarantees CastTable.empty b a ∧ SlotTests CastTable.empty as bs := by
+  constructor
+  · intro h
+    obtain ⟨head,tail⟩ := (contra_iff CastTable.empty a b as bs).mp h
+    exact ⟨fun n => head n b (fun _ obs => obs),tail⟩
+  · rintro ⟨edge,tail⟩
+    exact (contra_iff CastTable.empty a b as bs).mpr
+      ⟨fun n _ premise q obs => premise q (edge n q obs),tail⟩
+
 end Applied
 
 namespace Centers
@@ -934,6 +950,362 @@ theorem emitted_sound (env : Env) (fn arg : Expr) (f a result : Scheme)
 
 end Application
 
+namespace DeferredCase
+
+/-- A joined producer satisfies a consumer exactly when both arms do.
+The demand is supplied only here; no invariant argument is identified
+while the two lower bounds are joined. -/
+theorem accepts_union (casts : CastTable) (a b : MonoTy) (d : Demand) :
+    Accepts casts (.union a b) d ↔ Accepts casts a d ∧ Accepts casts b d := by
+  constructor
+  · rintro ⟨⟨va,vb⟩,vd,transfer⟩
+    exact ⟨⟨va,vd,fun n q h => (Centers.union_observes.mp (transfer n q h)).1⟩,
+      ⟨vb,vd,fun n q h => (Centers.union_observes.mp (transfer n q h)).2⟩⟩
+  · rintro ⟨⟨va,vd,fa⟩,⟨vb,_,fb⟩⟩
+    exact ⟨⟨va,vb⟩,vd,fun n q h => Centers.union_observes.mpr ⟨fa n q h,fb n q h⟩⟩
+
+theorem left_below_join (a b : MonoTy) (aok : a.Valid) (bok : b.Valid) :
+    Subtype a (.union a b) :=
+  ⟨aok,⟨aok,bok⟩,fun c d h => ((accepts_union c a b d).mp h).1⟩
+
+theorem right_below_join (a b : MonoTy) (aok : a.Valid) (bok : b.Valid) :
+    Subtype b (.union a b) :=
+  ⟨bok,⟨aok,bok⟩,fun c d h => ((accepts_union c a b d).mp h).2⟩
+
+/-- The producer union is a true least upper bound for the transitive
+all-table weakening relation. This is not transitivity of overlap. -/
+theorem subtype_union_iff (a b t : MonoTy) :
+    Subtype (.union a b) t ↔ Subtype a t ∧ Subtype b t := by
+  constructor
+  · intro h
+    exact ⟨subTrans (left_below_join a b h.1.1 h.1.2) h,
+      subTrans (right_below_join a b h.1.1 h.1.2) h⟩
+  · rintro ⟨ha,hb⟩
+    exact ⟨⟨ha.1,hb.1⟩,ha.2.1,fun c d hit =>
+      (accepts_union c a b d).mpr ⟨ha.2.2 c d hit,hb.2.2 c d hit⟩⟩
+
+private theorem widenArms {enums : List EnumDecl} {ctx : List Binding}
+    {input output : MonoTy} {arms : List (Pattern × Expr)}
+    (typed : ArmsTyping enums ctx input arms output) :
+    ∀ target, Subtype output target → ArmsTyping enums ctx input arms target := by
+  apply ArmsTyping.rec
+    (motive_1 := fun _ _ {_} _ _ => True)
+    (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun Γ inp lines source _ =>
+       ∀ dest, Subtype source dest → ArmsTyping enums Γ inp lines dest)
+    (t := typed)
+  all_goals try (intros; exact True.intro)
+  case nil => intro _ _ _ _ _; exact .nil
+  case cons =>
+    intro _ _ _ _ _ _ _ binds head _ _ ih
+    intro target below
+    exact .cons binds (.subsume head below) (ih target below)
+
+private theorem appendArms {enums : List EnumDecl} {ctx : List Binding}
+    {input output : MonoTy} {arms : List (Pattern × Expr)}
+    (typed : ArmsTyping enums ctx input arms output) :
+    ∀ tail, ArmsTyping enums ctx input tail output →
+      ArmsTyping enums ctx input (arms ++ tail) output := by
+  apply ArmsTyping.rec
+    (motive_1 := fun _ _ {_} _ _ => True)
+    (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun Γ input arms out _ =>
+      ∀ t, ArmsTyping enums Γ input t out → ArmsTyping enums Γ input (arms ++ t) out)
+    (t := typed)
+  all_goals try (intros; exact True.intro)
+  case nil => intro _ _ _ _ h; exact h
+  case cons =>
+    intro _ _ _ _ _ _ _ binds body _ _ ih
+    intro tail suffix
+    exact .cons binds body (ih tail suffix)
+
+/-- Under the same fixed input and captured context, separate arm lists
+can choose separate output types before a union is exposed. Binding
+witnesses are unchanged and only the result typing is weakened. -/
+theorem collect_arms {enums : List EnumDecl} {ctx : List Binding} {input a b : MonoTy}
+    {lhs rhs : List (Pattern × Expr)}
+    (av : a.Valid) (bv : b.Valid)
+    (l : ArmsTyping enums ctx input lhs a) (r : ArmsTyping enums ctx input rhs b) :
+    ArmsTyping enums ctx input (lhs ++ rhs) (.union a b) :=
+  appendArms (widenArms l _ (left_below_join a b av bv)) _
+    (widenArms r _ (right_below_join a b av bv))
+
+/-- Keep the two arm results as a producer union and pool only their
+own constraints. Names created independently in the two arms are
+freshened apart. Shared input bindings must already be fixed. -/
+def packet (l r : Scheme) : Scheme :=
+  ⟨l.parameters+r.parameters,
+    l.bounds.map (Application.mapBound (Application.left r.parameters)) ++
+      r.bounds.map (Application.mapBound (Application.right l.parameters)),
+    .union (Application.rename (Application.left r.parameters) l.body)
+      (Application.rename (Application.right l.parameters) r.body)⟩
+
+theorem packet_instance_iff (l r : Scheme) (t : MonoTy) :
+    (packet l r).Instance t ↔
+      ∃ a b, l.Instance a ∧ r.Instance b ∧ t = .union a b := by
+  let li := Application.left (n := l.parameters) r.parameters
+  let ri := Application.right (m := r.parameters) l.parameters
+  constructor
+  · rintro ⟨valid,x,good,rows,eq⟩
+    change Assignment (l.parameters+r.parameters) at x
+    let L : Assignment l.parameters := fun p i => x p (li i)
+    let R : Assignment r.parameters := fun p i => x p (ri i)
+    have body : .union (l.body.subst L) (r.body.subst R) = t := by
+      change Ty.union ((Application.rename li l.body).subst x)
+        ((Application.rename ri r.body).subst x) = t at eq
+      rw [Application.subst_rename li x l.body,Application.subst_rename ri x r.body] at eq
+      exact eq
+    rw [← body] at valid
+    have see (b : Bound (Fin (l.parameters+r.parameters))) (hb : b ∈ (packet l r).bounds) :
+        Centers.Holds x b := by
+      cases b <;> exact rows _ hb
+    refine ⟨l.body.subst L,r.body.subst R,?_,?_,body.symm⟩
+    · refine ⟨valid.1,L,(fun i => good (li i)),?_,rfl⟩
+      intro b member
+      have h := (Application.holds_renamed li x b).mp
+        (see _ (List.mem_append_left _ (List.mem_map_of_mem member)))
+      cases b <;> exact h
+    · refine ⟨valid.2,R,(fun i => good (ri i)),?_,rfl⟩
+      intro b member
+      have h := (Application.holds_renamed ri x b).mp
+        (see _ (List.mem_append_right _ (List.mem_map_of_mem member)))
+      cases b <;> exact h
+  · rintro ⟨a,b,⟨va,L,gL,rowsL,eqL⟩,⟨vb,R,gR,rowsR,eqR⟩,rfl⟩
+    let x := Application.join L R
+    have readL := Application.join_left L R
+    have readR := Application.join_right L R
+    refine ⟨⟨va,vb⟩,x,Application.join_coherent L R gL gR,?_,?_⟩
+    · intro row member
+      have h : Centers.Holds x row := by
+        rcases List.mem_append.mp member with left | right
+        · obtain ⟨source,hm,rfl⟩ := List.mem_map.mp left
+          apply (Application.holds_renamed li x source).mpr
+          rw [show (fun p i => x p (li i)) = L from readL]
+          cases source <;> exact rowsL _ hm
+        · obtain ⟨source,hm,rfl⟩ := List.mem_map.mp right
+          apply (Application.holds_renamed ri x source).mpr
+          rw [show (fun p i => x p (ri i)) = R from readR]
+          cases source <;> exact rowsR _ hm
+      cases row <;> exact h
+    · change Ty.union ((Application.rename li l.body).subst x)
+        ((Application.rename ri r.body).subst x) = .union a b
+      rw [Application.subst_rename li x l.body,Application.subst_rename ri x r.body]
+      rw [show (fun p i => x p (li i)) = L from readL,show (fun p i => x p (ri i)) = R from readR,eqL,eqR]
+
+/-- Candidate collection is sound for arm bodies in one fixed scrutinee
+context. It does not replace exhaustiveness or bind the scrutinee. -/
+theorem packet_arms_sound {enums : List EnumDecl} {ctx : List Binding} {input : MonoTy}
+    {lhs rhs : List (Pattern × Expr)} (l r : Scheme)
+    (soundL : ∀ a, l.Instance a → ArmsTyping enums ctx input lhs a)
+    (soundR : ∀ b, r.Instance b → ArmsTyping enums ctx input rhs b)
+    (out : MonoTy) (inst : (packet l r).Instance out) :
+    ArmsTyping enums ctx input (lhs ++ rhs) out := by
+  obtain ⟨a,b,hl,hr,rfl⟩ := (packet_instance_iff l r out).mp inst
+  exact collect_arms hl.1 hr.1 (soundL a hl) (soundR b hr)
+
+/-- The two syntactic ways to expose an invariant slot do not make its
+observations ambiguous. Under validity and coherence, its written
+endpoints and any exposed centre all give the same observations. -/
+theorem exposed_center_observations
+    (lo pos : MonoTy) (hi neg : Demand)
+    (valid : ∀ t, Guarantees t lo hi)
+    (coherent : ∀ t, Guarantees t neg pos)
+    (reveal : (lo = pos ∧ hi = neg) ∨
+      ∃ lower upper, lo = .union lower pos ∧ hi = .inter upper neg) :
+    ∀ table depth probe,
+      (Probe.holdsAt table depth lo probe ↔ Probe.holdsAt table depth pos probe) ∧
+      (Probe.holdsAt table depth hi probe ↔ Probe.holdsAt table depth neg probe) ∧
+      (Probe.holdsAt table depth pos probe ↔ Probe.holdsAt table depth neg probe) := by
+  intro t n q
+  have edges :
+      (Probe.holdsAt t n lo q → Probe.holdsAt t n pos q) ∧
+      (Probe.holdsAt t n neg q → Probe.holdsAt t n hi q) := by
+    rcases reveal with ⟨rfl,rfl⟩ | ⟨lower,upper,rfl,rfl⟩
+    · exact ⟨id,id⟩
+    · exact ⟨fun h => (Centers.union_observes.mp h).2,
+        fun h => Centers.inter_observes.mpr (.inr h)⟩
+  have toPos := edges.1
+  have toHi := edges.2
+  exact ⟨⟨toPos,fun h => valid t n q (toHi (coherent t n q h))⟩,
+    ⟨fun h => coherent t n q (toPos (valid t n q h)),toHi⟩,
+    ⟨coherent t n q,fun h => toPos (valid t n q (toHi h))⟩⟩
+
+/-- A genuinely wider closed interval cannot be opened by choosing any
+compatible point. A valid input may carry no explicit coherent centre. -/
+theorem strict_slot_has_no_center
+    (lo pos : MonoTy) (hi neg : Demand)
+    (valid : ∀ t, Guarantees t lo hi)
+    (coherent : ∀ t, Guarantees t neg pos)
+    (gap : ∃ table depth probe, Probe.holdsAt table depth lo probe ∧
+      ¬ Probe.holdsAt table depth hi probe) :
+    ¬ ((lo = pos ∧ hi = neg) ∨
+      ∃ lower upper, lo = .union lower pos ∧ hi = .inter upper neg) := by
+  intro reveal
+  obtain ⟨t,n,q,loSeen,notHi⟩ := gap
+  obtain ⟨lp,hn,pn⟩ := exposed_center_observations lo pos hi neg valid coherent reveal t n q
+  exact notHi (hn.mpr (pn.mp (lp.mp loSeen)))
+
+
+end DeferredCase
+
+namespace Casts
+
+private abbrev Fit := CastTable → {p : Polarity} → MonoTy → Ty Empty p → Prop
+
+private def fields (c : CastTable) (fit : Fit) {p : Polarity} (f : RecordTy Empty p)
+    (label : Nat) (q : Probe) : Prop := Probe.step c fit (.record f) (.field label q)
+
+private theorem fields_cons (c : CastTable) (fit : Fit) {p : Polarity}
+    (a : Ty Empty p) (tail : RecordTy Empty p) (k j : Nat) (q : Probe) :
+    fields c fit (.cons k a tail) j q =
+      (if k = j then Probe.step c fit a q else fields c fit tail j q) := rfl
+
+private def slot (c : CastTable) (fit : Fit) {p : Polarity} (a : TyArgs Empty p)
+    (k : Nat) (q : SlotTest Probe) : Prop := Probe.step c fit (.tycon 0 a) (.slot 0 k q)
+
+private theorem slot_head (c : CastTable) (fit : Fit) {p : Polarity} (a : TyArgs Empty p)
+    (f g k : Nat) (q : SlotTest Probe) :
+    Probe.step c fit (.tycon f a) (.slot g k q) ↔ f = g ∧ slot c fit a k q := by
+  cases a <;> simp [slot,Probe.step]
+
+private theorem slot_succ (c : CastTable) (fit : Fit) {p : Polarity} (a : TyArgs Empty p)
+    (k : Nat) (q : SlotTest Probe) :
+    (∀ t : Ty Empty p, slot c fit (.cov t a) (k+1) q ↔ slot c fit a k q) ∧
+    (∀ t : Ty Empty p.flip, slot c fit (.contra t a) (k+1) q ↔ slot c fit a k q) ∧
+    (∀ l : MonoTy, ∀ u : Demand, slot c fit (.inv l u a) (k+1) q ↔ slot c fit a k q) ∧
+    (slot c fit (.unused a) (k+1) q ↔ slot c fit a k q) := by
+  cases a <;> simp [slot,Probe.step]
+
+private theorem step_mono (source target : CastTable) (fit : Fit)
+    (included : ∀ a b, source a b → target a b)
+    (args : ∀ {p} (v : MonoTy) (d : Ty Empty p), fit source v d → fit target v d)
+    {p : Polarity} (ty : Ty Empty p) :
+    ∀ q, Probe.step source fit ty q → Probe.step target fit ty q := by
+  induction ty using Ty.rec
+    (motive_2 := fun _ a => ∀ k q, slot source fit a k q → slot target fit a k q)
+    (motive_3 := fun _ f => ∀ k q, fields source fit f k q → fields target fit f k q)
+  case param name => exact nomatch name
+  case int =>
+    intro q h
+    cases q <;> first | exact h | exact Or.imp id (included _ _) h
+  case bool =>
+    intro q h
+    cases q <;> first | exact h | exact Or.imp id (included _ _) h
+  case unit =>
+    intro q h
+    cases q <;> first | exact h | exact Or.imp id (included _ _) h
+  case never => intro q h; cases q <;> exact h
+  case any => intro q h; cases q <;> exact h
+  case arrow domain out _ ih =>
+    intro q h
+    cases q <;> try exact h
+    exact ⟨args _ _ h.1,ih _ h.2⟩
+  case union left right ihL ihR =>
+    intro q h
+    cases q <;> first | exact h | exact ⟨ihL _ h.1,ihR _ h.2⟩
+  case inter left right ihL ihR =>
+    intro q h
+    cases q <;> first | exact h | exact Or.imp (ihL _) (ihR _) h
+  case record f ih =>
+    intro q h
+    cases q <;> try exact h
+    exact ih _ _ h
+  case tycon family a ih =>
+    intro q h
+    cases q with
+    | slot g k test =>
+      obtain ⟨head,seen⟩ := (slot_head source fit a family g k test).mp h
+      exact (slot_head target fit a family g k test).mpr ⟨head,ih k test seen⟩
+    | _ => cases a <;> first | exact h | exact Or.imp id (included _ _) h
+  case nil => assumption
+  case cov =>
+    rename_i _ a tail head ih k q h
+    cases k with
+    | zero =>
+      cases q <;> try exact h
+      exact ⟨h.1,head _ h.2⟩
+    | succ j =>
+      exact ((slot_succ target fit tail j q).1 a).mpr
+        (ih j q (((slot_succ source fit tail j q).1 a).mp h))
+  case contra =>
+    rename_i _ a tail _ ih k q h
+    cases k with
+    | zero =>
+      cases q <;> try exact h
+      exact ⟨h.1,args _ _ h.2⟩
+    | succ j =>
+      exact ((slot_succ target fit tail j q).2.1 a).mpr
+        (ih j q (((slot_succ source fit tail j q).2.1 a).mp h))
+  case inv =>
+    rename_i _ l u tail _ _ ih k q h
+    cases k with
+    | zero => cases q <;> exact h
+    | succ j =>
+      exact ((slot_succ target fit tail j q).2.2.1 l u).mpr
+        (ih j q (((slot_succ source fit tail j q).2.2.1 l u).mp h))
+  case unused =>
+    rename_i _ tail ih k q h
+    cases k with
+    | zero => cases q <;> exact h
+    | succ j =>
+      exact (slot_succ target fit tail j q).2.2.2.mpr
+        (ih j q ((slot_succ source fit tail j q).2.2.2.mp h))
+  case nil => assumption
+  case cons =>
+    rename_i _ k field tail head ih j q h
+    rw [fields_cons] at h ⊢
+    by_cases same : k = j
+    · rw [ite_eq_left same] at h ⊢
+      exact head q h
+    · rw [ite_eq_right same] at h ⊢
+      exact ih _ _ h
+
+/-- Adding ambient casts can only add observations. Lower-endpoint
+negations never invalidate this: their carried table is unchanged.
+Argument tests decrease the depth and use the same fixed empty table
+for the requirement. -/
+theorem observes_mono (source target : CastTable)
+    (included : ∀ a b, source a b → target a b) (depth : Nat)
+    {p : Polarity} (ty : Ty Empty p) (q : Probe) :
+    Probe.holdsAt source depth ty q → Probe.holdsAt target depth ty q := by
+  induction depth generalizing p ty q with
+  | zero =>
+    exact step_mono source target (fun _ {_} _ _ => True) included (fun _ _ h => h) ty q
+  | succ n ih =>
+    let fit : Fit := fun c {_} v d =>
+      ∀ probe, Probe.holdsAt CastTable.empty n d probe → Probe.holdsAt c n v probe
+    exact step_mono source target fit included
+      (fun _ _ check test ready => ih _ test (check test ready)) ty q
+
+theorem accepts_mono (source target : CastTable)
+    (included : ∀ a b, source a b → target a b)
+    (value : MonoTy) (demand : Demand) :
+    Accepts source value demand → Accepts target value demand := by
+  rintro ⟨valid,well,read⟩
+  exact ⟨valid,well,fun n q h => observes_mono source target included n value q (read n q h)⟩
+
+end Casts
+
+namespace Applied
+
+theorem contra_all_tables_iff (a : Demand) (b : MonoTy)
+    (as : TyArgs Empty .producer) (bs : TyArgs Empty .demand) :
+    (∀ table, SlotTests table (.contra a as) (.contra b bs)) ↔
+      Guarantees CastTable.empty b a ∧ ∀ table, SlotTests table as bs := by
+  constructor
+  · intro all
+    exact ⟨((contra_empty_iff a b as bs).mp (all CastTable.empty)).1,
+      fun t => ((contra_iff t a b as bs).mp (all t)).2⟩
+  · rintro ⟨arg,tail⟩ table
+    refine (contra_iff table a b as bs).mpr ⟨?_,tail table⟩
+    intro n v check q ask
+    exact Casts.observes_mono CastTable.empty table (fun _ _ no => False.elim no)
+      n v q (check q (arg n q ask))
+
+end Applied
+
 #print axioms annotation_mirrored
 #print axioms signature_inhabited
 #print axioms infer
@@ -944,6 +1316,10 @@ end Application
 #print axioms Applied.inv_iff
 #print axioms Applied.cov_iff
 #print axioms Applied.contra_iff
+#print axioms Applied.contra_empty_iff
+#print axioms Applied.contra_all_tables_iff
+#print axioms Casts.observes_mono
+#print axioms Casts.accepts_mono
 #print axioms Applied.unused_iff
 #print axioms Centers.normalizeRows
 #print axioms Centers.within_merge_iff
@@ -952,5 +1328,13 @@ end Application
 #print axioms Application.emit
 #print axioms Application.emit_instance_iff
 #print axioms Application.emitted_sound
+#print axioms DeferredCase.collect_arms
+#print axioms DeferredCase.accepts_union
+#print axioms DeferredCase.subtype_union_iff
+#print axioms DeferredCase.packet
+#print axioms DeferredCase.packet_instance_iff
+#print axioms DeferredCase.packet_arms_sound
+#print axioms DeferredCase.exposed_center_observations
+#print axioms DeferredCase.strict_slot_has_no_center
 
 end Yulang.Goal.Impl
