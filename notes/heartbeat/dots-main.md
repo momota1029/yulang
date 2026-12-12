@@ -3,9 +3,9 @@
 cycle: 796
 status: running
 started: 2026-12-12T19:30:00Z
-updated: 2026-12-12T19:30:01Z
-elapsed_min: 0.03
-activity: 元の制約から不変位置の同一性を取り出し、どの変数に点固定が届くかを証明する。
+updated: 2026-12-12T19:40:00Z
+elapsed_min: 10.01
+activity: 元の中心行・不変スロットから同一性を証明。点固定を連結成分に伝え、未固定成分も等価に縮約。
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: C795 の検証済みソースを基準とする。方向付き部分型と不変位置での同一性を区別。
+resume_hint: 閉じた部分だけで大域的に矛盾を示せる条件を検証中。

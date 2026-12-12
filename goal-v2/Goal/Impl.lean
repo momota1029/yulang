@@ -21283,22 +21283,472 @@ theorem decidePinnedScheme_answer_iff (s : Scheme) (b : Bool)
 
 #print axioms decidePinnedScheme_answer_iff
 
+/-- Equality of the two views separately, at every actual observation.
+This is not equality of syntax and is not inferred from bare subtyping. -/
+private def AliasSame {n : Nat} (x : Assignment n) (i j : Fin n) : Prop :=
+  ∀ p, DeferredCase.SameObservations (x p i) (x p j)
+
+private theorem aliasSame_refl {n : Nat} (x : Assignment n) (i : Fin n) :
+    AliasSame x i i := fun _ _ _ _ => Iff.rfl
+
+private theorem aliasSame_symm {n : Nat} {x : Assignment n} {i j : Fin n}
+    (h : AliasSame x i j) : AliasSame x j i :=
+  fun p t d q => (h p t d q).symm
+
+private theorem aliasSame_trans {n : Nat} {x : Assignment n} {i j k : Fin n}
+    (ij : AliasSame x i j) (jk : AliasSame x j k) : AliasSame x i k :=
+  fun p t d q => (ij p t d q).trans (jk p t d q)
+
+/-- The two crosses and the two coherence maps form a cycle of probe
+inclusions. No comparison between different cast tables is made. -/
+private theorem aliasOfCrosses {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (i j : Fin n)
+    (intoJ : ∀ t, Guarantees t (x .producer j) (x .demand i))
+    (intoI : ∀ t, Guarantees t (x .producer i) (x .demand j)) :
+    AliasSame x i j := by
+  intro p t d q
+  cases p with
+  | producer =>
+    exact ⟨fun h => intoJ t d q ((coh i).2.2 t d q h),
+      fun h => intoI t d q ((coh j).2.2 t d q h)⟩
+  | demand =>
+    exact ⟨fun h => (coh j).2.2 t d q (intoJ t d q h),
+      fun h => (coh i).2.2 t d q (intoI t d q h)⟩
+
+theorem invariantCentre_alias {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (i j : Fin n) (h : x.Within i (x .producer j) (x .demand j)) :
+    AliasSame x i j :=
+  aliasOfCrosses x coh i j (fun t => (h.2.2 t).1) (fun t => (h.2.2 t).2.2)
+
+/-- Recursion visits only corresponding slots. The two endpoint
+parameters of each centre must be syntactically the same name. -/
+private inductive AliasSlot {n : Nat} (i j : Fin n) :
+    TyArgs (Fin n) .producer → TyArgs (Fin n) .producer → Prop
+  | here (as bs) : AliasSlot i j (.inv (.param i) (.param i) as) (.inv (.param j) (.param j) bs)
+  | cov {as bs} (a b) : AliasSlot i j as bs → AliasSlot i j (.cov a as) (.cov b bs)
+  | contra {as bs} (a b) : AliasSlot i j as bs → AliasSlot i j (.contra a as) (.contra b bs)
+  | inv {as bs} (a b c d) : AliasSlot i j as bs → AliasSlot i j (.inv a b as) (.inv c d bs)
+  | unused {as bs} : AliasSlot i j as bs → AliasSlot i j (.unused as) (.unused bs)
+
+private theorem aliasSlot_order {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (i j : Fin n) {as bs : TyArgs (Fin n) .producer}
+    (found : AliasSlot i j as bs) (order : SpineOrder (as.subst x) (bs.subst x))
+    (valid : (bs.subst x).Valid) : AliasSame x i j := by
+  induction found with
+  | here as bs =>
+    change SpineOrder (.inv (x .producer i) (x .demand i) (as.subst x))
+      (.inv (x .producer j) (x .demand j) (bs.subst x)) at order
+    have agrees := valid.2.2.1
+    cases order with
+    | inv lower upper _ =>
+      exact aliasOfCrosses x coh i j
+        (upper _ (coh j).2.1 agrees) (lower _ (coh j).1 agrees)
+  | cov a b e ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | cov _ tail => exact ih tail valid.2
+  | contra a b e ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | contra _ tail => exact ih tail valid.2
+  | inv a b c d e ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | inv _ _ tail => exact ih tail valid.2.2.2
+  | unused e ih =>
+    simp only [TyArgs.subst] at order
+    cases order with
+    | unused tail => exact ih tail valid
+
+private theorem aliasOfAppliedSubtype {n : Nat} (x : Assignment n) (coh : Coherent x)
+    (f : Nat) (i j : Fin n) {as bs : TyArgs (Fin n) .producer}
+    (found : AliasSlot i j as bs)
+    (comparison : Subtype (.tycon f (as.subst x)) (.tycon f (bs.subst x))) :
+    AliasSame x i j := by
+  have arity : (bs.subst x).modes ≠ [] := by
+    cases found <;> simp [TyArgs.subst,TyArgs.modes]
+  have checks := (subtype_applied_slots_iff f f _ _ arity).mp comparison
+  exact aliasSlot_order x coh i j found checks.2.2.2 checks.2.1
+
+private abbrev AliasPair (n : Nat) := Fin n × Fin n
+
+private abbrev SlotWitness {n : Nat} (as bs : TyArgs (Fin n) .producer) :=
+  { ij : AliasPair n // AliasSlot ij.1 ij.2 as bs }
+
+private def centreSlot? {n : Nat}
+    (l : Ty (Fin n) .producer) (u : Ty (Fin n) .demand) :
+    Option {j : Fin n // l = .param j ∧ u = .param j} :=
+  match l,u with
+  | .param i,.param j =>
+    if same : i = j then some ⟨i,rfl,congrArg Ty.param same.symm⟩
+    else none
+  | _,_ => none
+
+private def aliasesInSlots {n : Nat} (as bs : TyArgs (Fin n) .producer) :
+    List (SlotWitness as bs) :=
+  match as,bs with
+  | .cov a as,.cov b bs => (aliasesInSlots as bs).map fun h => ⟨h.val,.cov a b h.property⟩
+  | .contra a as,.contra b bs => (aliasesInSlots as bs).map fun h => ⟨h.val,.contra a b h.property⟩
+  | .unused as,.unused bs => (aliasesInSlots as bs).map fun h => ⟨h.val,.unused h.property⟩
+  | .inv l u as,.inv r v bs =>
+    let rest := (aliasesInSlots as bs).map fun h => ⟨h.val,AliasSlot.inv l u r v h.property⟩
+    match centreSlot? l u,centreSlot? r v with
+    | some i,some j =>
+      ⟨(i.val,j.val),by
+        obtain ⟨i,hl,hu⟩ := i
+        obtain ⟨j,hr,hv⟩ := j
+        change AliasSlot i j (.inv l u as) (.inv r v bs)
+        rw [hl,hu,hr,hv]
+        exact .here as bs⟩ :: rest
+    | _,_ => rest
+  | _,_ => []
+termination_by sizeOf as
+
+private def aliasesOfSubtype {n : Nat} (a b : Ty (Fin n) .producer) :
+    List {ij : AliasPair n // ∀ x : Assignment n, Coherent x →
+      Subtype (a.subst x) (b.subst x) → AliasSame x ij.1 ij.2} :=
+  match a,b with
+  | .tycon f as,.tycon g bs =>
+    if family : f = g then
+      (aliasesInSlots as bs).map fun slot =>
+        ⟨slot.val,fun x coh sub => by
+          subst g
+          exact aliasOfAppliedSubtype x coh f _ _ slot.property sub⟩
+    else []
+  | _,_ => []
+
+private def aliasesInRow {n : Nat} (row : Bound (Fin n)) :
+    List {ij : AliasPair n // ∀ x : Assignment n, Coherent x →
+      Centers.Holds x row → AliasSame x ij.1 ij.2} :=
+  match row with
+  | .subtype a b => aliasesOfSubtype a b
+  | .within i l u =>
+    match centreSlot? l u with
+    | none => []
+    | some j =>
+      [⟨(i,j.val),fun x coh h => by
+        obtain ⟨j,lo,hi⟩ := j
+        change AliasSame x i j
+        change x.Within i (l.subst x) (u.subst x) at h
+        rw [lo,hi] at h
+        exact invariantCentre_alias x coh i j h⟩]
+  | .accepts .. => []
+
+#print axioms invariantCentre_alias
+#print axioms aliasOfAppliedSubtype
+
+
+private abbrev CertifiedAlias (s : Scheme) :=
+  { ij : AliasPair s.parameters //
+    ∀ x : Assignment s.parameters, Coherent x → FeasibleAt s x → AliasSame x ij.1 ij.2 }
+
+private def originalAliases (s : Scheme) : List (CertifiedAlias s) :=
+  s.bounds.attach.flatMap fun r =>
+    (aliasesInRow r.val).map fun hit =>
+      ⟨hit.val,fun x coh h => hit.property x coh (h.2 r.val r.property)⟩
+
+private def aliasArcs (s : Scheme) : List (AliasPair s.parameters) :=
+  let oneWay := (originalAliases s).map Subtype.val
+  oneWay ++ oneWay.map Prod.swap
+
+private theorem aliasArcs_sound (s : Scheme) (x : Assignment s.parameters) (coh : Coherent x)
+    (holds : FeasibleAt s x) {i j : Fin s.parameters} (edge : (i,j) ∈ aliasArcs s) :
+    AliasSame x i j := by
+  rcases List.mem_append.mp edge with straight | reverse
+  · obtain ⟨p,_,eq⟩ := List.mem_map.mp straight
+    have proof := p.property x coh holds
+    rw [eq] at proof
+    exact proof
+  · obtain ⟨p,hit,eq⟩ := List.mem_map.mp reverse
+    obtain ⟨cert,_,read⟩ := List.mem_map.mp hit
+    have proof := aliasSame_symm (cert.property x coh holds)
+    rw [read] at proof
+    have left : p.snd = i := congrArg Prod.fst eq
+    have right : p.fst = j := congrArg Prod.snd eq
+    simpa only [left,right] using proof
+
+private theorem aliasArcs_symm (s : Scheme) {i j : Fin s.parameters}
+    (edge : (i,j) ∈ aliasArcs s) : (j,i) ∈ aliasArcs s := by
+  rcases List.mem_append.mp edge with straight | reverse
+  · exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨(i,j),straight,rfl⟩))
+  · obtain ⟨⟨u,v⟩,one,eq⟩ := List.mem_map.mp reverse
+    have first : v = i := (Prod.mk.injEq ..).mp eq |>.1
+    have second : u = j := (Prod.mk.injEq ..).mp eq |>.2
+    subst v
+    subst u
+    exact List.mem_append.mpr (.inl one)
+
+private theorem successor_pair {n : Nat} (edges : List (AliasPair n)) (i j : Fin n) :
+    j ∈ Ground.cachedSuccessors edges i ↔ (i,j) ∈ edges := by
+  rw [Ground.cachedSuccessors_exact]
+  change j ∈ edges.filterMap (fun (u,v) => if u = i then some v else none) ↔ (i,j) ∈ edges
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨u,v⟩,member,read⟩
+    change (if u = i then some v else none) = some j at read
+    by_cases eq : u = i
+    · subst u
+      have same : v = j := Option.some.inj (by simpa using read)
+      exact same ▸ member
+    · simp [eq] at read
+  · intro member
+    exact ⟨(i,j),member,by simp⟩
+
+private def aliasNext (s : Scheme) : Fin s.parameters → List (Fin s.parameters) :=
+  Ground.cachedSuccessors (aliasArcs s)
+
+/-- Reflexive/transitive paths in the certified equality graph. This
+reachability never rules out a cycle in the graph of names. -/
+def AliasConnected (s : Scheme) (i j : Fin s.parameters) : Prop :=
+  Ground.Reaches (aliasNext s) i j
+
+private theorem path_trans {n : Nat} {next : Fin n → List (Fin n)} {i j k : Fin n}
+    (first : Ground.Reaches next i j) (last : Ground.Reaches next j k) :
+    Ground.Reaches next i k := by
+  induction last with
+  | self => exact first
+  | step _ edge ih => exact .step ih edge
+
+private theorem aliasConnected_symm (s : Scheme) {i j : Fin s.parameters}
+    (path : AliasConnected s i j) : AliasConnected s j i := by
+  change Ground.Reaches (aliasNext s) i j at path
+  induction path with
+  | self => exact .self
+  | @step u v _ reached ih =>
+    have forward : (u,v) ∈ aliasArcs s := (successor_pair (aliasArcs s) u v).mp reached
+    have reverse : u ∈ aliasNext s v := (successor_pair (aliasArcs s) v u).mpr (aliasArcs_symm s forward)
+    exact path_trans (.step .self reverse) ih
+
+theorem aliasConnected_observes (s : Scheme) (x : Assignment s.parameters)
+    (coh : Coherent x) (sat : FeasibleAt s x) (i j : Fin s.parameters)
+    (path : AliasConnected s i j) : AliasSame x i j := by
+  change Ground.Reaches (aliasNext s) i j at path
+  induction path with
+  | self => exact aliasSame_refl x i
+  | @step u v _ next ih =>
+    exact aliasSame_trans ih
+      (aliasArcs_sound s x coh sat ((successor_pair (aliasArcs s) u v).mp next))
+
+private def aliasNames (s : Scheme) (i : Fin s.parameters) : List (Fin s.parameters) :=
+  let unvisited := Ground.remainder (aliasNext s) (List.finRange s.parameters) [i]
+  (List.finRange s.parameters).filter (fun j => decide (j ∉ unvisited))
+
+theorem aliasNames_mem (s : Scheme) (i j : Fin s.parameters) :
+    j ∈ aliasNames s i ↔ AliasConnected s i j := by
+  simpa only [aliasNames,AliasConnected,List.mem_filter,List.mem_finRange,true_and,decide_eq_true_eq]
+    using (Ground.remainder_exact (aliasNext s) i j)
+
+/-- A chosen annotation is anchored somewhere in the actual alias class. -/
+def AliasAnchored (s : Scheme) (i : Fin s.parameters) (a : ClosedAnnotation) : Prop :=
+  ∃ j, AliasConnected s i j ∧ HasInvariantPin s j a
+
+private def readAliasPin (s : Scheme) (i : Fin s.parameters) :
+    Option {a : ClosedAnnotation // AliasAnchored s i a} :=
+  (aliasNames s i).attach.findSome? fun j =>
+    (readPin s j.val).map fun pin =>
+      ⟨pin.val,j.val,(aliasNames_mem s i j.val).mp j.property,pin.property⟩
+
+private def readAliasPins (s : Scheme) :
+    Option {a : Fin s.parameters → ClosedAnnotation // ∀ i, AliasAnchored s i (a i)} :=
+  if full : (List.finRange s.parameters).all (fun i => (readAliasPin s i).isSome) = true then
+    let picked := fun i => (readAliasPin s i).get (List.all_eq_true.mp full i (List.mem_finRange i))
+    some ⟨fun i => (picked i).val,fun i => (picked i).property⟩
+  else none
+
+theorem aliasAnchors_iff (s : Scheme) (a : Fin s.parameters → ClosedAnnotation)
+    (pins : ∀ i, AliasAnchored s i (a i)) :
+    FeasibleAt s (paletteAssignment a) ↔ ∃ t, s.Instance t := by
+  constructor
+  · intro holds
+    exact ⟨_,paletteWitnessInstance s a holds⟩
+  · rintro ⟨t,valid,x,coh,rows,body⟩
+    have sat : FeasibleAt s x := by
+      refine ⟨body.symm ▸ valid,?_⟩
+      intro row mem
+      cases row <;> exact rows _ mem
+    refine feasibleUnderSameObservations s x (paletteAssignment a)
+      (paletteAssignment_coherent a) ?_ sat
+    intro p i
+    obtain ⟨j,path,anchor⟩ := pins i
+    have same := aliasConnected_observes s x coh sat i j path p
+    have pinned := pinGivesSameObservations s x coh sat j (a i) anchor p
+    have left := Ground.cached_views (fun _ : Fin s.parameters => a i) j
+    have right := Ground.cached_views a i
+    cases p with
+    | producer =>
+      change DeferredCase.SameObservations (x .producer j)
+        (Ground.cachedAssignment (fun _ => a i) .producer j) at pinned
+      change DeferredCase.SameObservations (x .producer i) (Ground.cachedAssignment a .producer i)
+      rw [left.1] at pinned
+      rw [right.1]
+      exact fun t d q => (same t d q).trans (pinned t d q)
+    | demand =>
+      change DeferredCase.SameObservations (x .demand j)
+        (Ground.cachedAssignment (fun _ => a i) .demand j) at pinned
+      change DeferredCase.SameObservations (x .demand i) (Ground.cachedAssignment a .demand i)
+      rw [left.2] at pinned
+      rw [right.2]
+      exact fun t d q => (same t d q).trans (pinned t d q)
+
+def decideAliasPinned? (s : Scheme) : Option Bool := do
+  let choice ← readAliasPins s
+  checkClosedWitness? s (paletteAssignment choice.val)
+
+theorem decideAliasPinned_answer_iff (s : Scheme) (b : Bool)
+    (answer : decideAliasPinned? s = some b) :
+    b = true ↔ ∃ t, s.Instance t := by
+  obtain ⟨selection,_,found⟩ := Option.bind_eq_some_iff.mp answer
+  exact (checkClosedWitness_answer_iff s _ b found).trans
+    (aliasAnchors_iff s selection.val selection.property)
+
+#print axioms aliasConnected_observes
+#print axioms aliasNames_mem
+#print axioms aliasAnchors_iff
+#print axioms decideAliasPinned_answer_iff
+
+
+
+private theorem aliasNames_congr (s : Scheme) {i j : Fin s.parameters}
+    (path : AliasConnected s i j) : aliasNames s i = aliasNames s j := by
+  unfold aliasNames
+  apply List.filter_congr
+  intro k _
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq, Ground.remainder_exact]
+  exact ⟨path_trans (aliasConnected_symm s path),path_trans path⟩
+
+private def aliasRepresentative (s : Scheme) (i : Fin s.parameters) : Fin s.parameters :=
+  (aliasNames s i).headD i
+
+private theorem aliasRepresentative_connected (s : Scheme) (i : Fin s.parameters) :
+    AliasConnected s i (aliasRepresentative s i) := by
+  apply (aliasNames_mem s i _).mp
+  unfold aliasRepresentative
+  have self : i ∈ aliasNames s i := (aliasNames_mem s i i).mpr .self
+  cases list : aliasNames s i with
+  | nil => rw [list] at self; contradiction
+  | cons v tail => simp
+
+private theorem aliasRepresentative_eq (s : Scheme) {i j : Fin s.parameters}
+    (same : AliasConnected s i j) : aliasRepresentative s i = aliasRepresentative s j := by
+  have list := aliasNames_congr s same
+  have self : i ∈ aliasNames s i := (aliasNames_mem s i i).mpr .self
+  cases hit : aliasNames s i with
+  | nil => rw [hit] at self; contradiction
+  | cons v tail => simp only [aliasRepresentative,hit,← list,List.headD_cons]
+
+private theorem aliasRepresentative_idem (s : Scheme) (i : Fin s.parameters) :
+    aliasRepresentative s (aliasRepresentative s i) = aliasRepresentative s i :=
+  (aliasRepresentative_eq s (aliasRepresentative_connected s i)).symm
+
+private def centersOf (s : Scheme) : List (Fin s.parameters) :=
+  (List.finRange s.parameters).filter (fun i => decide (aliasRepresentative s i = i))
+
+private theorem repr_mem_centers (s : Scheme) (i : Fin s.parameters) :
+    aliasRepresentative s i ∈ centersOf s := by
+  simp only [centersOf,List.mem_filter,List.mem_finRange,true_and,decide_eq_true_eq]
+  exact aliasRepresentative_idem s i
+
+private def centerIndex (s : Scheme) (i : Fin s.parameters) : Fin (centersOf s).length :=
+  ⟨(centersOf s).idxOf (aliasRepresentative s i),
+    List.idxOf_lt_length_iff.mpr (repr_mem_centers s i)⟩
+
+private def centerAtIndex (s : Scheme) (i : Fin (centersOf s).length) : Fin s.parameters :=
+  (centersOf s)[i.val]
+
+private theorem centerIndex_read (s : Scheme) (i : Fin s.parameters) :
+    centerAtIndex s (centerIndex s i) = aliasRepresentative s i :=
+  List.getElem_idxOf (List.idxOf_lt_length_iff.mpr (repr_mem_centers s i))
+
+/-- Contract precisely the equivalence classes of discovered alias paths.
+Unanchored components remain quantified; they are not filled with top,
+bottom, or a preferred annotation. The list of original rows is retained
+and consistently renamed into the smaller index set. -/
+def compactAliasPacket (s : Scheme) : Scheme :=
+  ⟨(centersOf s).length,s.bounds.map (Application.mapBound (centerIndex s)),
+    Application.rename (centerIndex s) s.body⟩
+
+private def expandCompact (s : Scheme) (x : Assignment (compactAliasPacket s).parameters) :
+    Assignment s.parameters :=
+  fun p i => x p (centerIndex s i)
+
+private def restrictToCenters (s : Scheme) (x : Assignment s.parameters) :
+    Assignment (compactAliasPacket s).parameters :=
+  fun p i => x p (centerAtIndex s i)
+
+private theorem compact_feasible_iff (s : Scheme)
+    (x : Assignment (compactAliasPacket s).parameters) :
+    FeasibleAt (compactAliasPacket s) x ↔ FeasibleAt s (expandCompact s x) := by
+  have body := Application.subst_rename (centerIndex s) x s.body
+  constructor
+  · intro h
+    refine ⟨body ▸ h.1,?_⟩
+    intro row mem
+    apply (Application.holds_renamed (centerIndex s) x row).mp
+    apply h.2
+    exact List.mem_map.mpr ⟨row,mem,rfl⟩
+  · intro h
+    refine ⟨body.symm ▸ h.1,?_⟩
+    intro row mem
+    obtain ⟨prior,priorMem,eq⟩ := List.mem_map.mp mem
+    rw [← eq]
+    exact (Application.holds_renamed (centerIndex s) x prior).mpr (h.2 prior priorMem)
+
+private theorem instance_iff_feasible (s : Scheme) :
+    (∃ t, s.Instance t) ↔ ∃ x : Assignment s.parameters, Coherent x ∧ FeasibleAt s x := by
+  constructor
+  · rintro ⟨t,valid,x,coh,rows,body⟩
+    refine ⟨x,coh,body.symm ▸ valid,?_⟩
+    intro row mem
+    cases row <;> exact rows _ mem
+  · rintro ⟨x,coh,h⟩
+    exact ⟨_,feasibleInstance s x coh h⟩
+
+/-- No solution is lost or introduced by contraction. In the forward
+direction an arbitrary witness is normalized by observational equivalence,
+not by a claim that two observed types have equal syntax. -/
+theorem compactAliasPacket_iff (s : Scheme) :
+    (∃ t, (compactAliasPacket s).Instance t) ↔ ∃ t, s.Instance t := by
+  rw [instance_iff_feasible, instance_iff_feasible]
+  constructor
+  · rintro ⟨x,coh,h⟩
+    exact ⟨expandCompact s x,fun i => coh (centerIndex s i),(compact_feasible_iff s x).mp h⟩
+  · rintro ⟨x,coh,h⟩
+    let y := restrictToCenters s x
+    have hy : Coherent y := fun i => coh (centerAtIndex s i)
+    have he : Coherent (expandCompact s y) := fun i => hy (centerIndex s i)
+    refine ⟨y,hy,(compact_feasible_iff s y).mpr
+      (feasibleUnderSameObservations s x (expandCompact s y) he ?_ h)⟩
+    intro p i
+    change DeferredCase.SameObservations (x p i) (x p (centerAtIndex s (centerIndex s i)))
+    rw [centerIndex_read]
+    exact aliasConnected_observes s x coh h i _ (aliasRepresentative_connected s i) p
+
+theorem compactAliasPacket_count_le (s : Scheme) :
+    (compactAliasPacket s).parameters ≤ s.parameters := by
+  change (centersOf s).length ≤ s.parameters
+  have h := List.length_filter_le (fun i => decide (aliasRepresentative s i = i)) (List.finRange s.parameters)
+  simpa only [centersOf,List.length_finRange] using h
+
+#print axioms compactAliasPacket_iff
+#print axioms compactAliasPacket_count_le
+
 /-- The new comparison and the earlier exact primitive phase share the
 same existential specification. Neither converts unknown into failure. -/
 def decideScheme? (s : Scheme) : Option Bool :=
-  match decidePinnedScheme? s with
+  match decideAliasPinned? s with
   | some answer => some answer
   | none => primitiveSchemeDecision s
 
 theorem decideScheme_answer_iff (s : Scheme) (b : Bool)
     (found : decideScheme? s = some b) :
     b = true ↔ ∃ t, s.Instance t := by
-  cases read : decidePinnedScheme? s with
+  cases read : decideAliasPinned? s with
   | none => exact primitiveSchemeDecision_exact s b (by simpa [decideScheme?,read] using found)
   | some yes =>
     have eq : yes = b := Option.some.inj (by simpa [decideScheme?,read] using found)
     subst b
-    exact decidePinnedScheme_answer_iff s yes read
+    exact decideAliasPinned_answer_iff s yes read
 
 /-- Exact source typability whenever the structural emitter and one of
 the certified phases decide it. This is not wired into public infer. -/
