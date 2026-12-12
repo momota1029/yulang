@@ -1939,6 +1939,25 @@ Rust の全到達状態がこの前提を満たすことは形式検証してい
 [Rust の照合](../../crates/yu-core/examples/check_calls.rs) には [RunCalls](../RunCalls.lean) から
 拒否例も渡す。印と内側の許可は解決済みであり、任意の高階関数や一般化の検証は含まない。
 
+#### 名前付き enum の構築と case
+
+[章4.1・4.5](../../spec/04-types.md) の `enum opt 'a = nil | just 'a` と
+`result 'ok 'err` を含む、引数なし、または型引数一つを位置で受ける constructor を扱う。
+[宣言](NominalLayout.lean) は宣言番号、型引数の個数、各 constructor が使う型引数の番号を持つ。
+`case just 42: nil -> 0, just x -> x` の網羅性は宣言全体で判定する。
+同じ constructor が複数の腕にあれば先頭の腕を実行する。全ての腕を型検査する。
+
+[利用側](NominalDemand.lean) で `just f -> f 42` などの引数を型引数の番号ごとに集め、
+[構築側](NominalInput.lean) で分岐を合流する。`nil` は型引数に制約を加えない。
+値は [Term](EffectCaseSyntax.lean)、関数は [handler が返す閉包](EscapeInference.lean) を使う。
+[exact と principal](NominalCase.lean) はこの判断と推論の一致、要求する値と行への包含を扱う。
+[構築時](NominalValue.lean) と [分岐時](NominalSafety.lean) の安全性は外部操作への全応答を含む。
+同じ型引数に値と関数が混ざると、無視する腕以外での利用はこの核の対象外となる。
+
+Lean への入力は名前解決済みで、一つの宣言、一つの case と任意の深さの条件分岐からなる。
+外側のパターンは guard なしの constructor に限る。再帰的な型引数、record payload、
+複数の位置引数、部分適用、一般の関数を含む言語全体の判定結果は主張しない。
+
 ### 開いた variant 行と case・catch の型区間
 
 [章4.5](../../spec/04-types.md) の tag の一意性と [章3b.4](../../spec/03b-patterns.md) の

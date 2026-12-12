@@ -49,6 +49,7 @@ import Fresh.EffectStackJump
 import Fresh.NativeExports
 import Fresh.LogicTotal
 import Fresh.EscapeBound
+import Fresh.NominalSafety
 import Fresh.LogicFair
 
 open Fresh
@@ -8586,3 +8587,50 @@ private def escapeExample : Source 1 :=
     | _ => false
   | none => false
 end Fresh.Effect.Branch.Escape
+
+#print axioms Fresh.Effect.Branch.Nominal.Decl.valid_exact
+#print axioms Fresh.Effect.Branch.Nominal.Decl.field_exact
+#print axioms Fresh.Effect.Branch.Nominal.selected
+#print axioms Fresh.Effect.Branch.Nominal.covers_exact
+#print axioms Fresh.Effect.Branch.Nominal.Covers.lookup
+#print axioms Fresh.Effect.Branch.Nominal.demand_exact
+#print axioms Fresh.Effect.Branch.Nominal.gather_exact
+#print axioms Fresh.Effect.Branch.Nominal.Gather.member
+#print axioms Fresh.Effect.Branch.Nominal.Gather.called
+#print axioms Fresh.Effect.Branch.Nominal.param_exact
+#print axioms Fresh.Effect.Branch.Nominal.input_exact
+#print axioms Fresh.Effect.Branch.Nominal.absent_exact
+#print axioms Fresh.Effect.Branch.Nominal.check_exact
+#print axioms Fresh.Effect.Branch.Nominal.arms_exact
+#print axioms Fresh.Effect.Branch.Nominal.exact
+#print axioms Fresh.Effect.Branch.Nominal.principal
+#print axioms Fresh.Effect.Branch.Nominal.Post.mono
+#print axioms Fresh.Effect.Branch.Nominal.map_ok
+#print axioms Fresh.Effect.Branch.Nominal.Build.safe
+#print axioms Fresh.Effect.Branch.Nominal.Info.includes
+#print axioms Fresh.Effect.Branch.Nominal.Check.safe
+#print axioms Fresh.Effect.Branch.Nominal.Arms.member
+#print axioms Fresh.Effect.Branch.Nominal.safety
+#print axioms Fresh.Effect.Branch.Nominal.pure
+
+namespace Fresh.Effect.Branch.Nominal
+private def opt : Decl := ⟨1,1,[none,some 0]⟩
+private def nilKey : Key := ⟨1,0⟩
+private def justKey : Key := ⟨1,1⟩
+private def optCase : Source 1 :=
+  ⟨opt,.data justKey (.lit (.int 42)),
+    [⟨nilKey,.ignore (.lit (.int 0))⟩,⟨justKey,.read (.var 0)⟩]⟩
+#guard optCase.infer.isSome
+#guard {optCase with subject := .null nilKey}.infer.isSome
+#guard {optCase with rows := optCase.rows.tail}.infer.isNone
+#guard {optCase with subject := .null justKey}.infer.isNone
+#guard {optCase with subject := .data ⟨2,1⟩ (.lit (.int 42))}.infer.isNone
+#guard {optCase with decl := {opt with arity := 0}}.infer.isNone
+private def chooseFn : Escape.Source 1 :=
+  ⟨.send (raw ⟨1,0⟩) true,.glob,[⟨raw ⟨1,0⟩,none,.resumeVar 0 0⟩],.var 1⟩
+private def useFn (second : Nat) : Source 1 :=
+  ⟨⟨1,2,[some second,some 0]⟩,.fn justKey chooseFn,
+   [⟨nilKey,.call (.lit (.bit true))⟩,⟨justKey,.call (.lit (.int 42))⟩]⟩
+#guard (useFn 0).infer.isNone
+#guard (useFn 1).infer.isSome
+end Fresh.Effect.Branch.Nominal
