@@ -3,9 +3,9 @@
 cycle: 783
 status: running
 started: 2026-12-12T06:30:00Z
-updated: 2026-12-12T06:50:01Z
-elapsed_min: 20.02
-activity: closed demand checker, actual application return, and raw-arrow fragment principal proof passed
+updated: 2026-12-12T07:00:01Z
+elapsed_min: 30.02
+activity: verified closed-core principal inference and invariant point anchored open applications
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Extend the structural ground fragment conservatively across bottom subsumption; no changes to the frozen main.
+resume_hint: Replay the concrete point certificates from the published bytes; keep general higher-order open search out of scope.

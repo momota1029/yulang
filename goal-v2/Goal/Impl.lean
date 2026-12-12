@@ -2075,11 +2075,230 @@ theorem check_packet_iff (s : Scheme) (zero : s.parameters = 0)
 #print axioms check_packet_iff
 
 
+
+
+/-- A concrete coherent assignment, not an enumeration of candidates.
+Closed packets have no other assignment. For open packets it certifies
+only those rows that it actually satisfies. The returned scheme keeps
+its quantified names and its original constraint rows. -/
+def anyAssignment (n : Nat) : Assignment n := fun _ _ => .any
+
+theorem any_coherent (n : Nat) : Coherent (anyAssignment n) :=
+  fun _ => ⟨trivial,trivial,fun _ depth q h => by cases depth <;> cases q <;> exact h⟩
+
+private theorem any_mirror (n : Nat) (i : Fin n) :
+    Mirrored (anyAssignment n .producer i) (anyAssignment n .demand i) :=
+  ⟨trivial,trivial,fun _ depth q => by cases depth <;> cases q <;> rfl⟩
+
+def checkCanonical (s : Scheme) : Bool :=
+  verifyWitness s (anyAssignment s.parameters)
+
+theorem canonical_live (s : Scheme) (hit : checkCanonical s = true) :
+    ∃ t, s.Instance t :=
+  ⟨_,verified_instance _ _ (any_coherent _) hit⟩
+
+theorem canonical_closed (s : Scheme) (zero : s.parameters = 0)
+    (rows : ∀ r ∈ s.bounds, supported r) :
+    checkCanonical s = true ↔ ∃ t, s.Instance t := by
+  unfold checkCanonical
+  rw [zeroUnique zero (anyAssignment s.parameters)]
+  simpa only [checkPacket,zero,dite_true] using check_packet_iff s zero rows
+
+private theorem any_signature (s : Signature) : checkCanonical (signatureScheme s) = true := by
+  have proof := annotation_mirrored (anyAssignment s.parameters) (any_mirror s.parameters) s.body
+  have valid := (valid_iff _).mpr proof.1
+  change (validTy (positive (anyAssignment s.parameters) s.body) && true) = true
+  simpa only [positive, Bool.and_true] using valid
+
+private theorem any_atom (env : Env) (e : Expr) (s : Scheme) (ret : inferAtom env e = .ok s) :
+    checkCanonical s = true := by
+  cases e <;> try (simp [inferAtom] at ret)
+  case var i =>
+    cases h : env.locals[i]? with
+    | none => simp [h] at ret
+    | some sig =>
+      have eq : signatureScheme sig = s := by simpa [h] using ret
+      subst s
+      exact any_signature sig
+  case lit v =>
+    have eq : literalScheme v = s := by simpa [inferAtom] using ret
+    subst s
+    cases v <;> rfl
+  case ctor f t =>
+    cases h : env.enums[f]? with
+    | none => simp [h] at ret
+    | some decl =>
+      cases found : decl.constructors[t]? with
+      | none => simp [h,found] at ret
+      | some args =>
+        have eq : signatureScheme (decl.signature f args) = s := by simpa [h,found] using ret
+        subst s
+        exact any_signature _
+
+private theorem certificate_iff (s : Scheme) (x : Assignment s.parameters)
+    (scope : ∀ r ∈ s.bounds, supported r) : verifyWitness s x = true ↔
+      (s.body.subst x).Valid ∧ ∀ r ∈ s.bounds, Centers.Holds x r := by
+  simp only [verifyWitness,Bool.and_eq_true,valid_iff,List.all_eq_true]
+  exact and_congr_right fun _ => ⟨
+    fun h r mem => (supported_check_iff _ r (scope r mem)).mp (h r mem),
+    fun h r mem => (supported_check_iff _ r (scope r mem)).mpr (h r mem)⟩
+
+
+
+/- Read a possible closed annotation from an actual slot. At an
+invariant subslot its lower endpoint is tried as the point; this
+proposal itself does not assert that the original interval is a
+point. The exact verifier will check all the original rows. -/
+mutual
+  private def readAnnotation {p : Polarity} : Ty Empty p → Option (AnnotationTy (Fin 0))
+    | .param name => nomatch name
+    | .int => some .int
+    | .bool => some .bool
+    | .unit => some .unit
+    | .never => some .never
+    | .any => some .any
+    | .union _ _ | .inter _ _ => none
+    | .arrow d r => do
+        let left ← readAnnotation d
+        let right ← readAnnotation r
+        pure (.arrow left right)
+    | .record fields => (readFields fields).map .record
+    | .tycon f args => (readArgs args).map (.applied f)
+  termination_by structural ty => ty
+
+  private def readArgs {p : Polarity} : TyArgs Empty p → Option (List (Variance × AnnotationTy (Fin 0)))
+    | .nil => some []
+    | .cov a tail => do
+        let arg ← readAnnotation a
+        let next ← readArgs tail
+        pure ((.covariant,arg) :: next)
+    | .contra a tail => do
+        let arg ← readAnnotation a
+        let next ← readArgs tail
+        pure ((.contravariant,arg) :: next)
+    | .inv lo _ tail => do
+        let arg ← readAnnotation lo
+        let next ← readArgs tail
+        pure ((.invariant,arg) :: next)
+    | .unused tail => (readArgs tail).map ((.unused,.any) :: ·)
+  termination_by structural args => args
+
+  private def readFields {p : Polarity} : RecordTy Empty p → Option (List (Nat × AnnotationTy (Fin 0)))
+    | .nil => some []
+    | .cons label a tail => do
+        let arg ← readAnnotation a
+        let next ← readFields tail
+        pure ((label,arg) :: next)
+  termination_by structural list => list
+end
+
+private def anchorSlots {n : Nat} {p q : Polarity} :
+    TyArgs Empty p → TyArgs (Fin n) q → List (Fin n × AnnotationTy (Fin 0))
+  | .cov _ as, .cov _ bs | .contra _ as, .contra _ bs | .unused as, .unused bs =>
+      anchorSlots as bs
+  | .inv lo _ as, .inv (.param l) (.param h) bs =>
+      if l = h then
+        match readAnnotation lo with
+        | some a => (l,a) :: anchorSlots as bs
+        | none => anchorSlots as bs
+      else anchorSlots as bs
+  | .inv _ _ as, .inv _ _ bs => anchorSlots as bs
+  | _, _ => []
+termination_by structural source _ => source
+
+private def openAnchors {n : Nat} : Bound (Fin n) → List (Fin n × AnnotationTy (Fin 0))
+  | .accepts actual (.tycon f want) =>
+    match actual.subst (anyAssignment n) with
+    | .tycon g haveArgs => if f == g then anchorSlots haveArgs want else []
+    | _ => []
+  | _ => []
+
+private def centreAt {n : Nat} (rows : List (Bound (Fin n))) (i : Fin n) :
+    AnnotationTy (Fin 0) :=
+  ((rows.flatMap openAnchors).findSome? (fun (j,a) => if j = i then some a else none)).getD .any
+
+private def anchoredAssignment (s : Scheme) : Assignment s.parameters :=
+  fun p i => ((centreAt s.bounds i).toTy p).subst (anyAssignment 0)
+
+private theorem anchored_coherent (s : Scheme) : Coherent (anchoredAssignment s) := by
+  intro i
+  have mir := annotation_mirrored (anyAssignment 0) (any_mirror 0) (centreAt s.bounds i)
+  exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
+
+/-- Try the canonical substitution and then the substitution proposed
+by invariant point observations, checking the unchanged whole
+packet in either case. Failure of both proposals does not assert
+unsatisfiability when the packet has open variables. -/
+def checkOpen (s : Scheme) : Bool :=
+  checkCanonical s || verifyWitness s (anchoredAssignment s)
+
+theorem open_live (s : Scheme) (checked : checkOpen s = true) :
+    ∃ t, s.Instance t := by
+  rcases Bool.or_eq_true_iff.mp checked with first | anchored
+  · exact canonical_live s first
+  · exact ⟨_,verified_instance s _ (anchored_coherent s) anchored⟩
+
+theorem open_closed (s : Scheme) (zero : s.parameters = 0)
+    (rows : ∀ r ∈ s.bounds, supported r) :
+    checkOpen s = true ↔ ∃ t, s.Instance t := by
+  refine ⟨open_live s,?_⟩
+  intro inst
+  exact Bool.or_eq_true_iff.mpr (.inl ((canonical_closed s zero rows).mpr inst))
+
 end Ground
 
-/-- The public step accepts only verified nonempty ground application
-packets. It does not treat failure outside the implemented fragment as
-a completeness result. Atom returns keep their exact prior packets. -/
+/-- Bottom supplies every valid producer target under declarative
+subsumption. This fact uses the frozen observations at every table. -/
+private theorem never_subtype (t : MonoTy) (valid : t.Valid) : Subtype (Ty.never : MonoTy) t := by
+  refine ⟨trivial,valid,?_⟩
+  intro table d fit
+  exact ⟨trivial,fit.2.1,fun n test _ => by cases n <;> cases test <;> exact True.intro⟩
+
+private def rawNever (s : Scheme) : Bool :=
+  match s.body with
+  | .never => true
+  | _ => false
+
+private def bottomScheme : Scheme := ⟨0,[],.never⟩
+
+private theorem bot_instance : bottomScheme.Instance .never :=
+  ⟨trivial,Ground.zeroAssignment rfl,Ground.zeroCoherent rfl,(fun _ mem => nomatch mem),rfl⟩
+
+private theorem bot_only (t : MonoTy) (h : bottomScheme.Instance t) : t = .never := by
+  obtain ⟨_,_,_,_,eq⟩ := h
+  exact eq.symm
+
+private theorem raw_never_instance (s : Scheme) (h : rawNever s = true) (t : MonoTy)
+    (inst : s.Instance t) : t = .never := by
+  obtain ⟨_,x,_,_,eq⟩ := inst
+  cases body : s.body <;> simp [rawNever,body] at h <;> simp [body,Ty.subst] at eq
+  exact eq.symm
+
+private theorem emit_not_never (f a s : Scheme) (emit : Application.emit f a = some s) :
+    rawNever f = false := by
+  cases h : f.body <;> simp_all [Application.emit,rawNever]
+
+private theorem zero_never_iff (s : Scheme) (closed : s.parameters = 0) (inst : s.Instance .never) :
+    rawNever s = true := by
+  obtain ⟨_,x,_,_,ret⟩ := inst
+  cases h : s.body <;> simp [rawNever,h,Ty.subst] at ret ⊢
+  rename_i i
+  exact Fin.elim0 (i.cast closed)
+
+private theorem bottom_application_typing (env : Env) (f a : Expr)
+    (fn : Typing env f .never) (t : MonoTy) (valid : t.Valid) (arg : Typing env a t) :
+    Typing env (.app f a) .never := by
+  apply LocalTyping.app (input := .any)
+  · exact LocalTyping.subsume fn (never_subtype (.arrow .any .never) ⟨trivial,trivial⟩)
+  · exact LocalTyping.check arg ⟨valid,trivial,Ground.type_any CastTable.empty t⟩
+
+
+/-- The public step returns only application packets with an explicit
+verified witness. The verification is exact for closed packets;
+open packets can propose a witness from an invariant slot. A bottom callee can also be viewed as an arrow from any to
+never whenever the two child expressions have already succeeded, so
+its output does not need an additional shared parameter. Atom
+returns keep their exact prior packets. -/
 def infer (env : Env) : Expr → Except InferError Scheme
   | .app fn arg =>
     match infer env fn with
@@ -2088,9 +2307,10 @@ def infer (env : Env) : Expr → Except InferError Scheme
       match infer env arg with
       | .error why => .error why
       | .ok a =>
+        if rawNever f then .ok bottomScheme else
         match Application.emit f a with
         | none => .error .untypable
-        | some s => if Ground.checkPacket s then .ok s else .error .untypable
+        | some s => if Ground.checkOpen s then .ok s else .error .untypable
   | other => inferAtom env other
 
 private def demandRow {n : Nat} : Bound (Fin n) → Prop
@@ -2174,14 +2394,16 @@ private theorem application_parameters (f a s : Scheme) (hit : Application.emit 
 
 private def SafeReturn (env : Env) (e : Expr) : Prop :=
   ∀ s, infer env e = .ok s →
-    ((∃ t, s.Instance t) ∧ ∀ t, s.Instance t → Typing env e t) ∧ DemandRows s.bounds
+    ((∃ t, s.Instance t) ∧ ∀ t, s.Instance t → Typing env e t) ∧
+      DemandRows s.bounds ∧ Ground.checkOpen s = true
 
 private theorem atom_safe_return (env : Env) (e : Expr)
     (old : infer env e = inferAtom env e) : SafeReturn env e := by
   intro s hit
   rw [old] at hit
   have only := atom_rows_empty env e s hit
-  exact ⟨inferAtom_sound env e s hit,fun _ mem => by rw [only] at mem; cases mem⟩
+  exact ⟨inferAtom_sound env e s hit,(fun _ mem => by rw [only] at mem; cases mem),
+    Bool.or_eq_true_iff.mpr (.inl (Ground.any_atom env e s hit))⟩
 
 private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
   apply Expr.rec
@@ -2199,19 +2421,35 @@ private theorem safe_return (env : Env) (e : Expr) : SafeReturn env e := by
       cases a : infer env arg with
       | error _ => simp [infer,f,a] at result
       | ok aScheme =>
-        cases candidate : Application.emit fScheme aScheme with
-        | none => simp [infer,f,a,candidate] at result
-        | some packet =>
-          cases checked : Ground.checkPacket packet with
-          | false => simp [infer,f,a,candidate,checked] at result
-          | true =>
-            have same : packet = s := by simpa [infer,f,a,candidate,checked] using result
-            subst s
-            have lf := ihf fScheme f
-            have ra := iha aScheme a
-            exact ⟨⟨Ground.packet_live packet checked,
-              Application.emitted_sound env fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
-              application_rows fScheme aScheme packet lf.2 ra.2 candidate⟩
+        cases bot : rawNever fScheme with
+        | true =>
+          have same : bottomScheme = s := by simpa [infer,f,a,bot] using result
+          subst s
+          have lf := (ihf fScheme f).1
+          have ra := (iha aScheme a).1
+          obtain ⟨u,fu⟩ := lf.1
+          obtain ⟨v,av⟩ := ra.1
+          have eq := raw_never_instance fScheme bot u fu
+          subst u
+          refine ⟨⟨⟨_,bot_instance⟩,?_⟩,?_⟩
+          · intro t haveInstance
+            rw [bot_only t haveInstance]
+            exact bottom_application_typing env fn arg (lf.2 _ fu) v av.1 (ra.2 _ av)
+          · exact ⟨(fun _ mem => by cases mem),rfl⟩
+        | false =>
+          cases candidate : Application.emit fScheme aScheme with
+          | none => simp [infer,f,a,bot,candidate] at result
+          | some packet =>
+            cases checked : Ground.checkOpen packet with
+            | false => simp [infer,f,a,bot,candidate,checked] at result
+            | true =>
+              have same : packet = s := by simpa [infer,f,a,bot,candidate,checked] using result
+              subst s
+              have lf := ihf fScheme f
+              have ra := iha aScheme a
+              exact ⟨⟨Ground.open_live packet checked,
+                Application.emitted_sound env fn arg fScheme aScheme packet candidate lf.1.2 ra.1.2⟩,
+                application_rows fScheme aScheme packet lf.2.1 ra.2.1 candidate,checked⟩
 
 theorem infer_sound : Sound infer :=
   fun env e s h => (safe_return env e s h).1
@@ -2244,17 +2482,17 @@ theorem infer_ground_application_iff (env : Env) (fn arg : Expr) (f a s : Scheme
         f.Instance (.arrow input result) ∧ a.Instance value ∧ Accepts CastTable.empty value input := by
   have sClosed : s.parameters = 0 := by
     simp [application_parameters f a s emitted,fClosed,aClosed]
-  have demand := application_rows f a s (safe_return env fn f outF).2
-    (safe_return env arg a outA).2 emitted
+  have demand := application_rows f a s (safe_return env fn f outF).2.1
+    (safe_return env arg a outA).2.1 emitted
   have canCheck : ∀ r ∈ s.bounds, Ground.supported r := by
     intro r mem
     have kind := demand r mem
     cases r with
     | subtype | within => contradiction
     | accepts => exact True.intro
-  have observed : infer env (.app fn arg) = .ok s ↔ Ground.checkPacket s = true := by
-    cases flag : Ground.checkPacket s <;> simp [infer,outF,outA,emitted,flag]
-  rw [observed,Ground.check_packet_iff s sClosed canCheck]
+  have observed : infer env (.app fn arg) = .ok s ↔ Ground.checkOpen s = true := by
+    cases flag : Ground.checkOpen s <;> simp [infer,outF,outA,emitted,flag,emit_not_never f a s emitted]
+  rw [observed,Ground.open_closed s sClosed canCheck]
   constructor
   · rintro ⟨t,inst⟩
     obtain ⟨input,value,hf,ha,compatible⟩ := (Application.emit_instance_iff f a s emitted t).mp inst
@@ -2389,12 +2627,14 @@ inductive GroundShape (env : Env) : Expr → MonoTy → Prop where
       (closed : s.parameters = 0) : GroundShape env e (s.body.subst (Ground.zeroAssignment closed))
   | app {f a : Expr} {d : Demand} {b v : MonoTy} :
       GroundShape env f (.arrow d b) → GroundShape env a v → GroundShape env (.app f a) b
+  | appBottom {f a : Expr} {v : MonoTy} :
+      GroundShape env f .never → GroundShape env a v → GroundShape env (.app f a) .never
 
 private theorem shaped_node {env : Env} {e : Expr} {t : MonoTy}
     (shape : GroundShape env e t) : AppOrAtom e := by
   cases shape with
   | atomic _ atom _ _ => exact .inl atom
-  | app => exact .inr ⟨_,_,rfl⟩
+  | app | appBottom => exact .inr ⟨_,_,rfl⟩
 
 /-- The inferred actual ground result is an instance of the returned
 packet and is below every declarative result. The shape condition
@@ -2428,6 +2668,339 @@ theorem infer_ground_principal (env : Env) (e : Expr) (raw target : MonoTy)
     · exact arrow_result_transfer ll
     · exact subTrans (arrow_result_transfer ll) small
 
+  | @appBottom f a v sf sa ihf iha =>
+    obtain ⟨input,output,ft,at_,small⟩ := invert_application typed f a rfl
+    obtain ⟨w,atw,_⟩ := invert_checked (shaped_node sa) at_
+    obtain ⟨l,lr,lz,li,ll⟩ := ihf _ ft
+    obtain ⟨r,rr,_,_,_⟩ := iha w atw
+    refine ⟨bottomScheme,by simp [infer,lr,rr,zero_never_iff l lz li],rfl,bot_instance,?_⟩
+    rcases small with rfl | small
+    · exact never_subtype output ll.2.1.2
+    · exact never_subtype _ small.2.1
+
 #print axioms infer_ground_principal
+
+
+/-- Ground here describes the annotations read at the leaves, not
+a prior success assumption on applications or their argument checks. -/
+inductive GroundCore (env : Env) : Expr → Prop where
+  | atomic {e : Expr} (s : Scheme) (atom : Atomic e) (read : inferAtom env e = .ok s)
+      (closed : s.parameters = 0) : GroundCore env e
+  | app {f a : Expr} : GroundCore env f → GroundCore env a → GroundCore env (.app f a)
+
+private theorem core_node {env : Env} {e : Expr} (h : GroundCore env e) : AppOrAtom e := by
+  cases h with
+  | atomic _ atom _ _ => exact .inl atom
+  | app => exact .inr ⟨_,_,rfl⟩
+
+/-- Only the successive codomains need this fact. We do not assert a
+union-free language or exclude unions inside declarative weakenings. -/
+private def concreteSpine {p : Polarity} (t : Ty Empty p) : Prop :=
+  match t with
+  | .union _ _ => False
+  | .arrow _ r => concreteSpine r
+  | _ => True
+termination_by structural t
+
+private theorem annotation_spine {n : Nat} (closed : n = 0) (x : Assignment n)
+    (a : AnnotationTy (Fin n)) : concreteSpine (positive x a) := by
+  cases a
+  case param i => exact Fin.elim0 (i.cast closed)
+  case arrow required out =>
+    simpa only [positive,AnnotationTy.toTy,Ty.subst,concreteSpine] using
+      annotation_spine closed x out
+  all_goals simp only [positive,AnnotationTy.toTy,Ty.subst,concreteSpine]
+termination_by structural a
+
+private theorem atom_concrete (env : Env) (expr : Expr) (s : Scheme)
+    (read : inferAtom env expr = .ok s) (closed : s.parameters = 0) :
+    concreteSpine (s.body.subst (Ground.zeroAssignment closed)) := by
+  cases expr <;> try (simp [inferAtom] at read)
+  case var j =>
+    cases h : env.locals[j]? with
+    | none => simp [h] at read
+    | some sig =>
+      have eq : signatureScheme sig = s := by simpa [h] using read
+      subst s
+      exact annotation_spine closed _ sig.body
+  case lit value =>
+    have eq : literalScheme value = s := by simpa [inferAtom] using read
+    subst s
+    cases value <;> simp only [literalScheme,Ty.subst,concreteSpine]
+  case ctor f t =>
+    cases found : env.enums[f]? with
+    | none => simp [found] at read
+    | some decl =>
+      cases args : decl.constructors[t]? with
+      | none => simp [found,args] at read
+      | some payload =>
+        have eq : signatureScheme (decl.signature f payload) = s := by simpa [found,args] using read
+        subst s
+        exact annotation_spine closed _ (decl.signature f payload).body
+
+private theorem shaped_concrete {env : Env} {e : Expr} {t : MonoTy} (h : GroundShape env e t) :
+    concreteSpine t := by
+  induction h with
+  | atomic s _ read closed => exact atom_concrete env _ s read closed
+  | app _ _ groundF _ => exact groundF
+  | appBottom => simp only [concreteSpine]
+
+private theorem raw_callable {t : MonoTy} {d : Demand} {r : MonoTy} (plain : concreteSpine t)
+    (weaken : Subtype t (.arrow d r)) : t = .never ∨ ∃ a b, t = .arrow a b := by
+  have check : Accepts CastTable.empty (.arrow d r) (.arrow .never .any) :=
+    ⟨weaken.2.1,⟨trivial,trivial⟩,
+     Ground.arrow_backward d r .never .any (Ground.type_never CastTable.empty d)
+       (fun table => Ground.type_any table r) CastTable.empty⟩
+  have result := weaken.2.2 CastTable.empty _ check
+  have call := result.2.2 0 (.call .never .trivial) ⟨trivial,trivial⟩
+  cases t
+  case never => exact .inl rfl
+  case arrow a b => exact .inr ⟨a,b,rfl⟩
+  case union => exact False.elim plain
+  case param none => exact nomatch none
+  case tycon family args =>
+    cases args <;> exact False.elim call
+  all_goals exact False.elim call
+
+/-- Full existence and principality for the closed-signature
+atom/application grammar, measured against the original typing relation
+including arbitrary subsumption. In particular there is no arrow-shape
+or argument-fit assumption on the source expression. -/
+theorem infer_ground_core_principal (env : Env) (e : Expr) (target : MonoTy)
+    (core : GroundCore env e) (typed : Typing env e target) :
+    ∃ raw, GroundShape env e raw ∧ ∃ s,
+      infer env e = .ok s ∧ s.parameters = 0 ∧ s.Instance raw ∧ Subtype raw target := by
+  induction core generalizing target with
+  | atomic s atom hit closed =>
+    let proof := GroundShape.atomic s atom hit closed
+    exact ⟨_,proof,infer_ground_principal env _ _ target proof typed⟩
+  | @app f a cf ca ihf iha =>
+    obtain ⟨input,output,ft,at_,_⟩ := invert_application typed f a rfl
+    obtain ⟨w,aw,_⟩ := invert_checked (core_node ca) at_
+    obtain ⟨rawF,sf,_,_,_,_,lowF⟩ := ihf _ ft
+    obtain ⟨rawA,sa,_⟩ := iha w aw
+    rcases raw_callable (shaped_concrete sf) lowF with rfl | ⟨need,out,rfl⟩
+    · let proof := GroundShape.appBottom sf sa
+      exact ⟨_,proof,infer_ground_principal env _ _ target proof typed⟩
+    · let proof := GroundShape.app sf sa
+      exact ⟨_,proof,infer_ground_principal env _ _ target proof typed⟩
+
+theorem infer_ground_core_complete (env : Env) (e : Expr) (target : MonoTy)
+    (core : GroundCore env e) (typed : Typing env e target) :
+    ∃ s, infer env e = .ok s := by
+  obtain ⟨_,_,s,hit,_,_,_⟩ := infer_ground_core_principal env e target core typed
+  exact ⟨s,hit⟩
+
+#print axioms infer_ground_core_principal
+#print axioms infer_ground_core_complete
+
+
+private theorem supported_demands {n : Nat} {rows : List (Bound (Fin n))}
+    (only : DemandRows rows) (r : Bound (Fin n)) (mem : r ∈ rows) :
+    Ground.supported r := by
+  have h := only r mem
+  cases r with
+  | subtype | within => contradiction
+  | accepts => exact True.intro
+
+private theorem canon_renamed {n m : Nat} (ren : Fin n → Fin m)
+    {p : Polarity} (t : Ty (Fin n) p) :
+    (Application.rename ren t).subst (Ground.anyAssignment m) =
+      t.subst (Ground.anyAssignment n) :=
+  Application.subst_rename ren _ t
+
+private theorem canonical_of_bare_parameter (f a s : Scheme)
+    (name : Fin f.parameters) (out : Ty (Fin f.parameters) .producer)
+    (arrow : f.body = .arrow (.param name) out)
+    (hit : Application.emit f a = some s)
+    (onlyF : DemandRows f.bounds) (onlyA : DemandRows a.bounds)
+    (okF : Ground.checkCanonical f = true) (okA : Ground.checkCanonical a = true) :
+    Ground.checkCanonical s = true := by
+  have partsF := (Ground.certificate_iff f _ (supported_demands onlyF)).mp okF
+  have partsA := (Ground.certificate_iff a _ (supported_demands onlyA)).mp okA
+  have only := application_rows f a s onlyF onlyA hit
+  unfold Application.emit at hit
+  rw [arrow] at hit
+  cases hit
+  let packet := Application.packet f a (.param name) out
+  let x := Ground.anyAssignment packet.parameters
+  have normalized : (Centers.normalizeScheme packet).bounds = packet.bounds :=
+    normalize_demands _ (fun b mem => by
+      rcases List.mem_cons.mp mem with rfl | tail
+      · exact True.intro
+      · rcases List.mem_append.mp tail with left | right
+        · obtain ⟨r,hr,rfl⟩ := List.mem_map.mp left
+          exact mapped_demand _ r (onlyF r hr)
+        · obtain ⟨r,hr,rfl⟩ := List.mem_map.mp right
+          exact mapped_demand _ r (onlyA r hr))
+  apply (Ground.certificate_iff (Centers.normalizeScheme packet) x (supported_demands only)).mpr
+  constructor
+  · have outOK := partsF.1
+    rw [arrow] at outOK
+    change (Ty.any : Demand).Valid ∧ (out.subst (Ground.anyAssignment f.parameters)).Valid at outOK
+    change ((Application.rename (Application.left a.parameters) out).subst
+      (Ground.anyAssignment (f.parameters + a.parameters))).Valid
+    rw [canon_renamed]
+    exact outOK.2
+  · intro row Hr
+    rw [normalized] at Hr
+    rcases List.mem_cons.mp Hr with rfl | tail
+    · change Accepts CastTable.empty
+        ((Application.rename (Application.right f.parameters) a.body).subst
+          (Ground.anyAssignment (f.parameters + a.parameters))) .any
+      rw [canon_renamed]
+      exact ⟨partsA.1,trivial,Ground.type_any CastTable.empty _⟩
+    · rcases List.mem_append.mp tail with hl | hr
+      · obtain ⟨b,mem,rfl⟩ := List.mem_map.mp hl
+        exact (Application.holds_renamed (Application.left a.parameters) x b).mpr (partsF.2 b mem)
+      · obtain ⟨b,mem,rfl⟩ := List.mem_map.mp hr
+        exact (Application.holds_renamed (Application.right f.parameters) x b).mpr (partsA.2 b mem)
+
+/-- The all-any certificate is exact for a bare-parameter next input:
+if both child packets have canonical certificates, this application
+returns the entire emitted scheme. Its inherited rows are checked
+at that same assignment. No
+quantifier is replaced by any in the actual returned packet. -/
+theorem infer_bare_parameter_application (env : Env) (fn arg : Expr) (f a s : Scheme)
+    (name : Fin f.parameters) (result : Ty (Fin f.parameters) .producer)
+    (outF : infer env fn = .ok f) (outA : infer env arg = .ok a)
+    (certF : Ground.checkCanonical f = true) (certA : Ground.checkCanonical a = true)
+    (arrow : f.body = .arrow (.param name) result) (hit : Application.emit f a = some s) :
+    infer env (.app fn arg) = .ok s := by
+  have verified := canonical_of_bare_parameter f a s name result arrow hit
+    (safe_return env fn f outF).2.1 (safe_return env arg a outA).2.1 certF certA
+  have checked : Ground.checkOpen s = true := Bool.or_eq_true_iff.mpr (.inl verified)
+  simp [infer,outF,outA,emit_not_never f a s hit,hit,checked]
+
+#print axioms Ground.checkCanonical
+#print axioms infer_bare_parameter_application
+
+
+private theorem arrow_instances (f : Scheme) {t : MonoTy}
+    (d : Ty (Fin f.parameters) .demand) (r : Ty (Fin f.parameters) .producer)
+    (shape : f.body = .arrow d r) (inst : f.Instance t) :
+    ∃ input : Demand, ∃ result : MonoTy, t = .arrow input result := by
+  obtain ⟨_,x,_,_,eq⟩ := inst
+  rw [shape] at eq
+  exact ⟨d.subst x,r.subst x,eq.symm⟩
+
+/-- Why the certificate does not specialize a polymorphic result:
+projection to an arbitrary declarative result uses the original
+parameters, not the canonical witness used to prove nonemptiness. -/
+theorem infer_bare_parameter_principal (env : Env) (fn arg : Expr) (f : Scheme)
+    (name : Fin f.parameters) (out : Ty (Fin f.parameters) .producer)
+    (atom : Atomic fn) (read : inferAtom env fn = .ok f)
+    (arrow : f.body = .arrow (.param name) out) (core : GroundCore env arg)
+    (target : MonoTy) (typed : Typing env (.app fn arg) target) :
+    ∃ s inst, infer env (.app fn arg) = .ok s ∧ s.Instance inst ∧ Subtype inst target := by
+  obtain ⟨input,output,ft,at_,small⟩ := invert_application typed fn arg rfl
+  obtain ⟨w,aw,req⟩ := invert_checked (core_node core) at_
+  obtain ⟨f',u,returned,fi,subF⟩ := inferAtom_principal env fn _ atom ft
+  have eq : f' = f := Except.ok.inj (returned.symm.trans read)
+  subst f'
+  obtain ⟨rawIn,rawOut,rfl⟩ := arrow_instances f (.param name) out arrow fi
+  obtain ⟨v,_,a,gotA,zeroA,ai,subA⟩ := infer_ground_core_principal env arg w core aw
+  have permits := arrow_domain_transfer subF (subA.2.2 CastTable.empty input req)
+  let s := Centers.normalizeScheme (Application.packet f a (.param name) out)
+  have emitted : Application.emit f a = some s := by rw [Application.emit,arrow]; rfl
+  have gotF := (infer_atomic_same env fn atom).trans read
+  have certA := (Ground.canonical_closed a zeroA
+    (supported_demands (safe_return env arg a gotA).2.1)).mpr ⟨v,ai⟩
+  have got := infer_bare_parameter_application env fn arg f a s name out gotF gotA
+    (Ground.any_atom env fn f read) certA arrow emitted
+  have inst := (Application.emit_instance_iff f a s emitted rawOut).mpr ⟨rawIn,v,fi,ai,permits⟩
+  refine ⟨s,rawOut,got,inst,?_⟩
+  rcases small with rfl | small
+  · exact arrow_result_transfer subF
+  · exact subTrans (arrow_result_transfer subF) small
+
+#print axioms infer_bare_parameter_principal
+
+
+namespace Ground
+
+/-- An actual point determines the observations of any coherent
+centre required at that point. This is an observation equality at
+every independent endpoint table, not a syntactic unification claim. -/
+theorem point_anchor_iff (ambient : CastTable) (lo p : MonoTy) (hi d : Demand)
+    (point : Mirrored lo hi) (coherence : ∀ t, Guarantees t d p)
+    (as : TyArgs Empty .producer) (bs : TyArgs Empty .demand) :
+    Applied.SlotTests ambient (.inv lo hi as) (.inv p d bs) ↔
+    (∀ t n q, Probe.holdsAt t n p q ↔ Probe.holdsAt t n lo q) ∧
+    (∀ t n q, Probe.holdsAt t n d q ↔ Probe.holdsAt t n hi q) ∧
+    Applied.SlotTests ambient as bs := by
+  rw [Applied.inv_iff]
+  constructor
+  · rintro ⟨up,down,tail⟩
+    exact ⟨fun t n q => ⟨fun hp => up t n q (coherence t n q hp),
+                         fun hl => down t n q ((point.2.2 t n q).mp hl)⟩,
+      fun t n q => ⟨fun hd => (point.2.2 t n q).mp (up t n q hd),
+                     fun hh => coherence t n q (down t n q hh)⟩,tail⟩
+  · rintro ⟨passOut,passIn,tail⟩
+    exact ⟨fun t n q hd => (point.2.2 t n q).mpr ((passIn t n q).mp hd),
+      fun t n q hh => (passOut t n q).mpr ((point.2.2 t n q).mpr hh),tail⟩
+
+/-- Two opportunities to anchor the same name can be compared by the
+closed polar checker. It is not correct to allocate a different
+centre at each occurrence. -/
+theorem common_point_iff (a b : MonoTy) (u v : Demand)
+    (left : Mirrored a u) (_right : Mirrored b v) :
+    (guarantees a v && guarantees b u) = true ↔
+      ∃ p : MonoTy, ∃ d : Demand, Mirrored p d ∧
+      ∀ t, Guarantees t a d ∧ Guarantees t p u ∧ Guarantees t b d ∧ Guarantees t p v := by
+  rw [Bool.and_eq_true,guarantees_all_iff,guarantees_all_iff]
+  constructor
+  · rintro ⟨av,bu⟩
+    exact ⟨a,u,left,fun t => ⟨fun n q h => (left.2.2 t n q).mpr h,
+      fun n q h => (left.2.2 t n q).mpr h,bu t,av t⟩⟩
+  · rintro ⟨p,d,centre,cross⟩
+    exact ⟨fun t n q qv => (cross t).1 n q ((centre.2.2 t n q).mp ((cross t).2.2.2 n q qv)),
+      fun t n q qu => (cross t).2.2.1 n q ((centre.2.2 t n q).mp ((cross t).2.1 n q qu))⟩
+
+#print axioms point_anchor_iff
+#print axioms common_point_iff
+
+end Ground
+
+namespace Ground
+
+/-- Complete finite test for one anchored centre against *closed*
+additional intervals. The lower and upper endpoints in this list do
+not themselves depend on the centre. -/
+def anchoredIntervals (pointP : MonoTy) (pointD : Demand)
+    (bounds : List (MonoTy × Demand)) : Bool :=
+  bounds.all fun (lo,hi) =>
+    validTy lo && validTy hi && guarantees lo pointD && guarantees pointP hi
+
+theorem anchored_intervals_iff (a : MonoTy) (u : Demand)
+    (point : Mirrored a u) (bounds : List (MonoTy × Demand)) :
+    anchoredIntervals a u bounds = true ↔
+      ∃ p : MonoTy, ∃ d : Demand, Mirrored p d ∧
+        (∀ t, Guarantees t a d ∧ Guarantees t p u) ∧
+        ∀ lo hi, (lo,hi) ∈ bounds → lo.Valid ∧ hi.Valid ∧
+          ∀ t, Guarantees t lo d ∧ Guarantees t p hi := by
+  constructor
+  · intro ok
+    refine ⟨a,u,point,(fun t => ⟨fun n q h => (point.2.2 t n q).mpr h,
+      fun n q h => (point.2.2 t n q).mpr h⟩),?_⟩
+    intro lo hi mem
+    have h := List.all_eq_true.mp ok (lo,hi) mem
+    simp only [Bool.and_eq_true,valid_iff,guarantees_all_iff] at h
+    exact ⟨h.1.1.1,h.1.1.2,fun t => ⟨h.1.2 t,h.2 t⟩⟩
+  · rintro ⟨p,d,centre,cut,rest⟩
+    apply List.all_eq_true.mpr
+    rintro ⟨lo,hi⟩ mem
+    obtain ⟨lv,hv,rows⟩ := rest lo hi mem
+    simp only [Bool.and_eq_true,valid_iff,guarantees_all_iff]
+    refine ⟨⟨⟨lv,hv⟩,?_⟩,?_⟩
+    · intro t n q h
+      exact (rows t).1 n q ((centre.2.2 t n q).mp ((cut t).2 n q h))
+    · intro t n q h
+      exact (cut t).1 n q ((centre.2.2 t n q).mp ((rows t).2 n q h))
+
+#print axioms anchoredIntervals
+#print axioms anchored_intervals_iff
+
+end Ground
 
 end Yulang.Goal.Impl
