@@ -4378,23 +4378,6 @@ private theorem readRow_eq {n : Nat} {row : Bound (Fin n)} {parsed : Row n}
       rw [readName_eq p,readName_eq d]
       rfl
 
-private def readRows {n : Nat} : List (Bound (Fin n)) → Option (List (Row n))
-  | [] => some []
-  | a::as => do
-    let row ← readRow a
-    let rest ← readRows as
-    some (row::rest)
-
-private theorem readRows_eq {n : Nat} {src : List (Bound (Fin n))} {rows : List (Row n)}
-    (h : readRows src = some rows) : rows.map Row.bound = src := by
-  induction src generalizing rows with
-  | nil => cases Option.some.inj h; rfl
-  | cons a rest ih =>
-    obtain ⟨r,read,more⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨rs,tail,eq⟩ := Option.bind_eq_some_iff.mp more
-    cases Option.some.inj eq
-    simp only [List.map_cons,readRow_eq read,ih tail]
-
 private abbrev next {n : Nat} (rows : List (Row n)) : Fin n → List (Fin n) :=
   Ground.successors (Ground.bareEdges (rows.map Row.bound))
 
@@ -4561,12 +4544,457 @@ private theorem assignment_preserves {n : Nat} (rows : List (Row n)) (x : Assign
     simp only [reopenGround_subst] at original ⊢
     exact original
 
-private theorem parsed_supported {n : Nat} {rows : List (Row n)} {r : Bound (Fin n)}
-    (h : r ∈ rows.map Row.bound) : Ground.supported r := by
-  obtain ⟨origin,_,rfl⟩ := List.mem_map.mp h
-  cases origin <;> exact True.intro
-
 #print axioms assignment_preserves
+private abbrev Pair {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand)
+    (x : Assignment n) : Prop := Accepts CastTable.empty (a.subst x) (b.subst x)
+
+private def SlotPair (a : TyArgs Empty .producer) (b : TyArgs Empty .demand) : Prop :=
+  a.Valid ∧ b.Valid ∧ a.modes = b.modes ∧ Applied.SlotTests CastTable.empty a b
+
+private theorem union_pair (l r : MonoTy) (d : Demand) :
+    Accepts CastTable.empty (.union l r) d ↔
+      Accepts CastTable.empty l d ∧ Accepts CastTable.empty r d := by
+  have lemma : Guarantees CastTable.empty (.union l r) d ↔
+      Guarantees CastTable.empty l d ∧ Guarantees CastTable.empty r d := Ground.type_union _ _ _ _
+  constructor
+  · intro h
+    obtain ⟨left,right⟩ := lemma.mp h.2.2
+    exact ⟨⟨h.1.1,h.2.1,left⟩,⟨h.1.2,h.2.1,right⟩⟩
+  · rintro ⟨left,right⟩
+    exact ⟨⟨left.1,right.1⟩,left.2.1,lemma.mpr ⟨left.2.2,right.2.2⟩⟩
+
+private theorem inter_pair (a : MonoTy) (l r : Demand) :
+    Accepts CastTable.empty a (.inter l r) ↔
+      Accepts CastTable.empty a l ∧ Accepts CastTable.empty a r := by
+  have lemma : Guarantees CastTable.empty a (.inter l r) ↔
+      Guarantees CastTable.empty a l ∧ Guarantees CastTable.empty a r := Ground.type_inter _ _ _ _
+  constructor
+  · intro h
+    obtain ⟨left,right⟩ := lemma.mp h.2.2
+    exact ⟨⟨h.1,h.2.1.1,left⟩,⟨h.1,h.2.1.2,right⟩⟩
+  · rintro ⟨left,right⟩
+    exact ⟨left.1,⟨left.2.1,right.2.1⟩,lemma.mpr ⟨left.2.2,right.2.2⟩⟩
+
+private theorem arrow_pair (l : Demand) (r a : MonoTy) (b : Demand) :
+    Accepts CastTable.empty (.arrow l r) (.arrow a b) ↔
+      Accepts CastTable.empty a l ∧ Accepts CastTable.empty r b := by
+  constructor
+  · intro h
+    obtain ⟨inp,out⟩ := Ground.arrow_forward l r a b h.2.2
+    exact ⟨⟨h.2.1.1,h.1.1,inp⟩,⟨h.1.2,h.2.1.2,out⟩⟩
+  · rintro ⟨inp,out⟩
+    exact ⟨⟨inp.2.1,out.1⟩,⟨inp.1,out.2.1⟩,
+      Ground.arrow_backward l r a b inp.2.2
+        ((Ground.closed_polar_all_iff _ _).mp out.2.2) CastTable.empty⟩
+
+private theorem applied_pair (f : Nat) (a : TyArgs Empty .producer) (b : TyArgs Empty .demand) :
+    Accepts CastTable.empty (.tycon f a) (.tycon f b) ↔ SlotPair a b := by
+  constructor
+  · intro h
+    obtain ⟨_,modes,tests⟩ := Ground.types_applied_forward f f a b h.2.2
+    exact ⟨h.1,h.2.1,modes,tests⟩
+  · rintro ⟨va,vb,modes,tests⟩
+    by_cases used : b.modes ≠ []
+    · exact (Applied.accepts_iff _ f f a b used).mpr ⟨va,vb,rfl,modes,tests⟩
+    · have empty : b.modes = [] := by simpa using used
+      cases b <;> simp only [TyArgs.modes,List.cons_ne_nil] at empty
+      cases a <;> simp only [TyArgs.modes,List.cons_ne_nil] at modes
+      have slots : ∀ t, Ground.Slots t .nil .nil := by
+        intro t depth _ probe h
+        cases depth <;> cases probe <;> simp [slotHolds,Probe.holdsAt,Probe.step] at h
+      exact ⟨va,vb,Ground.types_applied_backward f .nil .nil rfl slots CastTable.empty⟩
+
+private theorem cov_pair (a : MonoTy) (b : Demand) (as : TyArgs Empty .producer)
+    (bs : TyArgs Empty .demand) :
+    SlotPair (.cov a as) (.cov b bs) ↔ Accepts CastTable.empty a b ∧ SlotPair as bs := by
+  constructor
+  · rintro ⟨⟨va,vas⟩,⟨vb,vbs⟩,modes,tests⟩
+    obtain ⟨h,t⟩ := (Applied.cov_iff _ a b as bs).mp tests
+    exact ⟨⟨va,vb,h⟩,⟨vas,vbs,(List.cons.inj modes).2,t⟩⟩
+  · rintro ⟨⟨va,vb,h⟩,vas,vbs,modes,t⟩
+    exact ⟨⟨va,vas⟩,⟨vb,vbs⟩,by change Variance.covariant :: as.modes = Variance.covariant :: bs.modes; rw [modes],
+      (Applied.cov_iff _ a b as bs).mpr ⟨h,t⟩⟩
+
+private theorem contra_pair (a : Demand) (b : MonoTy) (as : TyArgs Empty .producer)
+    (bs : TyArgs Empty .demand) :
+    SlotPair (.contra a as) (.contra b bs) ↔ Accepts CastTable.empty b a ∧ SlotPair as bs := by
+  constructor
+  · rintro ⟨⟨va,vas⟩,⟨vb,vbs⟩,modes,tests⟩
+    obtain ⟨h,t⟩ := (Applied.contra_empty_iff a b as bs).mp tests
+    exact ⟨⟨vb,va,h⟩,⟨vas,vbs,(List.cons.inj modes).2,t⟩⟩
+  · rintro ⟨⟨vb,va,h⟩,vas,vbs,modes,t⟩
+    exact ⟨⟨va,vas⟩,⟨vb,vbs⟩,by change Variance.contravariant :: as.modes = Variance.contravariant :: bs.modes; rw [modes],
+      (Applied.contra_empty_iff a b as bs).mpr ⟨h,t⟩⟩
+
+/-- An invariant overlapping pair needs both internal checks and both
+cross checks. Omitting the former would introduce an empty interval. -/
+private theorem inv_pair (a c : MonoTy) (b d : Demand) (as : TyArgs Empty .producer)
+    (bs : TyArgs Empty .demand) :
+    SlotPair (.inv a b as) (.inv c d bs) ↔
+      (Accepts CastTable.empty a b ∧ Accepts CastTable.empty c d) ∧
+      ((Accepts CastTable.empty a d ∧ Accepts CastTable.empty c b) ∧ SlotPair as bs) := by
+  constructor
+  · rintro ⟨⟨va,vb,ab,vas⟩,⟨vc,vd,cd,vbs⟩,modes,tests⟩
+    obtain ⟨ad,cb,t⟩ := (Applied.inv_iff _ a c b d as bs).mp tests
+    exact ⟨⟨⟨va,vb,ab _⟩,⟨vc,vd,cd _⟩⟩,
+      ⟨⟨va,vd,ad _⟩,⟨vc,vb,cb _⟩⟩,⟨vas,vbs,(List.cons.inj modes).2,t⟩⟩
+  · rintro ⟨⟨ab,cd⟩,⟨ad,cb⟩,vas,vbs,modes,t⟩
+    have all {p q} (h : Accepts CastTable.empty p q) : AllGuarantees p q :=
+      (Ground.closed_polar_all_iff _ _).mp h.2.2
+    exact ⟨⟨ab.1,ab.2.1,all ab,vas⟩,⟨cd.1,cd.2.1,all cd,vbs⟩,
+      by change Variance.invariant :: as.modes = Variance.invariant :: bs.modes; rw [modes],
+      (Applied.inv_iff _ a c b d as bs).mpr ⟨all ad,all cb,t⟩⟩
+
+private theorem unused_pair (a : TyArgs Empty .producer) (b : TyArgs Empty .demand) :
+    SlotPair (.unused a) (.unused b) ↔ SlotPair a b := by
+  constructor
+  · rintro ⟨va,vb,modes,tests⟩
+    exact ⟨va,vb,(List.cons.inj modes).2,(Applied.unused_iff _ a b).mp tests⟩
+  · rintro ⟨va,vb,modes,tests⟩
+    exact ⟨va,vb,by change Variance.unused :: a.modes = Variance.unused :: b.modes; rw [modes],(Applied.unused_iff _ a b).mpr tests⟩
+
+
+private def mergeRows {n : Nat} (l r : Option (List (Row n))) : Option (List (Row n)) := do
+  let a ← l
+  let b ← r
+  pure (a ++ b)
+
+private abbrev ExactRows {n : Nat} (read : Option (List (Row n))) (P : Assignment n → Prop) : Prop :=
+  ∀ rows, read = some rows → ∀ x, AllRows rows x ↔ P x
+
+private theorem ExactRows.merge {n : Nat} {l r : Option (List (Row n))}
+    {P Q : Assignment n → Prop} (left : ExactRows l P) (right : ExactRows r Q) :
+    ExactRows (mergeRows l r) (fun x => P x ∧ Q x) := by
+  intro rows got x
+  obtain ⟨a,ha,third⟩ := Option.bind_eq_some_iff.mp got
+  obtain ⟨b,hb,eq⟩ := Option.bind_eq_some_iff.mp third
+  cases Option.some.inj eq
+  simp only [AllRows,List.map_append,List.forall_mem_append]
+  exact and_congr (left a ha x) (right b hb x)
+
+private theorem ExactRows.as {n : Nat} {read : Option (List (Row n))}
+    {P Q : Assignment n → Prop} (proof : ExactRows read P) (eq : ∀ x, P x ↔ Q x) :
+    ExactRows read Q := fun rows got x => (proof rows got x).trans (eq x)
+
+private theorem ExactRows.absent {n : Nat} {P : Assignment n → Prop} :
+    ExactRows none P := by intro _ h; contradiction
+
+private theorem ExactRows.empty {n : Nat} {P : Assignment n → Prop}
+    (always : ∀ x, P x) : ExactRows (some []) P := by
+  intro r eq x
+  cases Option.some.inj eq
+  exact ⟨fun _ => always x,fun _ i h => by simp at h⟩
+
+private theorem ExactRows.row {n : Nat} (r : Row n) :
+    ExactRows (some [r]) (fun x => Centers.Holds x r.bound) := by
+  intro rs eq _
+  cases Option.some.inj eq
+  simp only [AllRows,List.map_singleton,List.forall_mem_singleton]
+
+/- The mutually recursive executable reader only builds lists.
+Its semantic proofs below do not enter the definition or its runtime
+axiom footprint. All recursive calls decrease actual syntax size. -/
+mutual
+  private def compareRows {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand) :
+      Option (List (Row n)) :=
+    match readRow (.accepts a b) with
+    | some row => some [row]
+    | none =>
+      match a,b with
+      | .union l r, d => mergeRows (compareRows l d) (compareRows r d)
+      | p, .inter l r => mergeRows (compareRows p l) (compareRows p r)
+      | .arrow a b, .arrow c d => mergeRows (compareRows c a) (compareRows b d)
+      | .tycon f a, .tycon g b => if f = g then slotRows a b else none
+      | _,_ => none
+  termination_by Ground.nodes a + Ground.nodes b
+  decreasing_by
+    all_goals
+      simp_wf
+      try simp only [Ground.nodes]
+      try simp only [Ground.argsSize]
+      try simp only [Polarity.flip]
+      omega
+
+  private def slotRows {n : Nat} (a : TyArgs (Fin n) .producer) (b : TyArgs (Fin n) .demand) :
+      Option (List (Row n)) :=
+    match a,b with
+    | .nil,.nil => some []
+    | .cov p as,.cov d bs => mergeRows (compareRows p d) (slotRows as bs)
+    | .contra d as,.contra p bs => mergeRows (compareRows p d) (slotRows as bs)
+    | .inv a b as,.inv c d bs =>
+      mergeRows (mergeRows (compareRows a b) (compareRows c d))
+        (mergeRows (mergeRows (compareRows a d) (compareRows c b)) (slotRows as bs))
+    | .unused as,.unused bs => slotRows as bs
+    | _,_ => none
+  termination_by Ground.argsSize a + Ground.argsSize b
+  decreasing_by
+    all_goals
+      simp_wf
+      try simp only [Ground.nodes]
+      try simp only [Ground.argsSize]
+      try simp only [Polarity.flip]
+      omega
+end
+
+private theorem shapeRows_exact_at {n : Nat} (budget : Nat) :
+    (∀ (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand),
+      Ground.nodes a + Ground.nodes b < budget → ExactRows (compareRows a b) (Pair a b)) ∧
+    (∀ (a : TyArgs (Fin n) .producer) (b : TyArgs (Fin n) .demand),
+      Ground.argsSize a + Ground.argsSize b < budget →
+      ExactRows (slotRows a b) (fun x => SlotPair (a.subst x) (b.subst x))) := by
+  induction budget with
+  | zero => exact ⟨fun _ _ h => by omega,fun _ _ h => by omega⟩
+  | succ k ih =>
+    have interStep (p : Ty (Fin n) .producer) (l r : Ty (Fin n) .demand)
+        (size : Ground.nodes p + Ground.nodes (.inter l r) < k + 1) :
+        ExactRows (mergeRows (compareRows p l) (compareRows p r)) (Pair p (.inter l r)) := by
+      simp only [Ground.nodes] at size
+      exact ((ih.1 p l (by omega)).merge (ih.1 p r (by omega))).as
+        (fun x => (inter_pair (p.subst x) (l.subst x) (r.subst x)).symm)
+    constructor
+    · intro a b size
+      rw [compareRows.eq_def]
+      cases read : readRow (.accepts a b) with
+      | some r =>
+        have meaning := readRow_eq read
+        exact (ExactRows.row r).as (fun x => by rw [meaning]; rfl)
+      | none =>
+        cases a
+        case union l r =>
+          have hl := ih.1 l b (by simp only [Ground.nodes] at size; omega)
+          have hr := ih.1 r b (by simp only [Ground.nodes] at size; omega)
+          exact (hl.merge hr).as (fun x => (union_pair (l.subst x) (r.subst x) (b.subst x)).symm)
+        all_goals cases b
+        all_goals try exact ExactRows.absent
+        case arrow.arrow a b c d =>
+          change 1 + Ground.nodes (p := .demand) a + Ground.nodes b +
+            (1 + Ground.nodes (p := .producer) c + Ground.nodes d) < k + 1 at size
+          have down : Ground.nodes (p := .producer) c + Ground.nodes (p := .demand) a < k := by omega
+          have hin := ih.1 c a down
+          have hout := ih.1 b d (by omega)
+          exact (hin.merge hout).as
+            (fun x => (arrow_pair (a.subst x) (b.subst x) (c.subst x) (d.subst x)).symm)
+        case tycon.tycon f a g b =>
+          by_cases eq : f = g
+          · subst g
+            change ExactRows (if f = f then slotRows a b else none) (Pair (.tycon f a) (.tycon f b))
+            rw [ite_eq_left rfl]
+            exact (ih.2 a b (by simp only [Ground.nodes] at size; omega)).as
+              (fun x => (applied_pair f (a.subst x) (b.subst x)).symm)
+          · change ExactRows (if f = g then slotRows a b else none) (Pair (.tycon f a) (.tycon g b))
+            rw [ite_eq_right eq]
+            exact ExactRows.absent
+        all_goals exact interStep _ _ _ size
+    · intro a b size
+      rw [slotRows.eq_def]
+      cases a <;> cases b <;> try exact ExactRows.absent
+      case nil.nil => exact ExactRows.empty (fun _ => ⟨trivial,trivial,rfl,Applied.nil_holds _⟩)
+      case cov.cov a as b bs =>
+        simp only [Ground.argsSize] at size
+        exact ((ih.1 a b (by omega)).merge (ih.2 as bs (by omega))).as
+          (fun x => (cov_pair (a.subst x) (b.subst x) (as.subst x) (bs.subst x)).symm)
+      case contra.contra a as b bs =>
+        change 1 + Ground.nodes (p := .demand) a + Ground.argsSize as +
+          (1 + Ground.nodes (p := .producer) b + Ground.argsSize bs) < k + 1 at size
+        have down : Ground.nodes (p := .producer) b + Ground.nodes (p := .demand) a < k := by omega
+        exact ((ih.1 b a down).merge (ih.2 as bs (by omega))).as
+          (fun x => (contra_pair (a.subst x) (b.subst x) (as.subst x) (bs.subst x)).symm)
+      case inv.inv a b as c d bs =>
+        simp only [Ground.argsSize] at size
+        exact (((ih.1 a b (by omega)).merge (ih.1 c d (by omega))).merge
+          (((ih.1 a d (by omega)).merge (ih.1 c b (by omega))).merge (ih.2 as bs (by omega)))).as
+          (fun x => (inv_pair (a.subst x) (c.subst x) (b.subst x) (d.subst x)
+            (as.subst x) (bs.subst x)).symm)
+      case unused.unused as bs =>
+        exact (ih.2 as bs (by simp only [Ground.argsSize] at size; omega)).as
+          (fun x => (unused_pair (as.subst x) (bs.subst x)).symm)
+
+private theorem compareRows_exact {n : Nat} (a : Ty (Fin n) .producer) (b : Ty (Fin n) .demand) :
+    ExactRows (compareRows a b) (Pair a b) :=
+  (shapeRows_exact_at (Ground.nodes a + Ground.nodes b + 1)).1 a b (by omega)
+
+#print axioms compareRows
+#print axioms compareRows_exact
+
+private theorem valid_pos_eq {n : Nat} (a : Ty (Fin n) .producer) (x : Assignment n) :
+    Accepts CastTable.empty (a.subst x) .any ↔ (a.subst x).Valid :=
+  ⟨fun h => h.1,fun h => ⟨h,trivial,Ground.type_any _ _⟩⟩
+
+private theorem valid_neg_eq {n : Nat} (a : Ty (Fin n) .demand) (x : Assignment n) :
+    Accepts CastTable.empty .never (a.subst x) ↔ (a.subst x).Valid :=
+  ⟨fun h => h.2.1,fun h => ⟨trivial,h,Ground.type_never _ _⟩⟩
+
+private theorem interval_valid_pair (lo : MonoTy) (hi : Demand) {tail : Prop} :
+    Accepts CastTable.empty lo hi ∧ tail ↔ lo.Valid ∧ hi.Valid ∧ AllGuarantees lo hi ∧ tail := by
+  constructor
+  · rintro ⟨ok,last⟩
+    exact ⟨ok.1,ok.2.1,(Ground.closed_polar_all_iff _ _).mp ok.2.2,last⟩
+  · rintro ⟨low,high,all,last⟩
+    exact ⟨⟨low,high,all _⟩,last⟩
+
+mutual
+  private def typeValidityRows {n : Nat} : {p : Polarity} → Ty (Fin n) p → Option (List (Row n))
+    | .producer,.param i => some [.upper i .any]
+    | .demand,.param i => some [.lower .never i]
+    | _,.arrow a b => mergeRows (typeValidityRows a) (typeValidityRows b)
+    | _,.union a b => mergeRows (typeValidityRows a) (typeValidityRows b)
+    | _,.inter a b => mergeRows (typeValidityRows a) (typeValidityRows b)
+    | _,.tycon _ as => slotValidityRows as
+    | _,.record fs => fieldValidityRows fs
+    | _,.any | _,.never | _,.int | _,.bool | _,.unit => some []
+
+  private def slotValidityRows {n : Nat} : {p : Polarity} → TyArgs (Fin n) p → Option (List (Row n))
+    | _,.nil => some []
+    | _,.cov a as => mergeRows (typeValidityRows a) (slotValidityRows as)
+    | _,.contra a as => mergeRows (typeValidityRows a) (slotValidityRows as)
+    | _,.inv lo hi as => mergeRows (compareRows lo hi) (slotValidityRows as)
+    | _,.unused as => slotValidityRows as
+
+  private def fieldValidityRows {n : Nat} : {p : Polarity} → RecordTy (Fin n) p → Option (List (Row n))
+    | _,.nil => some []
+    | _,.cons _ a fs => mergeRows (typeValidityRows a) (fieldValidityRows fs)
+end
+
+private theorem validityRows_exact_at {n : Nat} (budget : Nat) :
+    (∀ {p : Polarity} (t : Ty (Fin n) p), Ground.nodes t < budget →
+      ExactRows (typeValidityRows t) (fun x => (t.subst x).Valid)) ∧
+    (∀ {p : Polarity} (s : TyArgs (Fin n) p), Ground.argsSize s < budget →
+      ExactRows (slotValidityRows s) (fun x => (s.subst x).Valid)) ∧
+    (∀ {p : Polarity} (fs : RecordTy (Fin n) p), Ground.fieldsSize fs < budget →
+      ExactRows (fieldValidityRows fs) (fun x => (fs.subst x).Valid)) := by
+  induction budget with
+  | zero => exact ⟨fun _ h => by omega,fun _ h => by omega,fun _ h => by omega⟩
+  | succ k ih =>
+    obtain ⟨types,slots,fields⟩ := ih
+    refine ⟨?_,?_,?_⟩
+    · intro p t size
+      cases t
+      case param i =>
+        cases p
+        · simpa only [typeValidityRows] using (ExactRows.row (.upper i .any)).as (valid_pos_eq (.param i))
+        · simpa only [typeValidityRows] using (ExactRows.row (.lower .never i)).as (valid_neg_eq (.param i))
+      all_goals simp only [typeValidityRows]
+      case arrow a b =>
+        simp only [Ground.nodes,Polarity.flip] at size
+        exact (types a (by try simp only [Polarity.flip]; omega)).merge (types b (by omega))
+      case union a b =>
+        simp only [Ground.nodes] at size
+        exact (types a (by omega)).merge (types b (by omega))
+      case inter a b =>
+        simp only [Ground.nodes] at size
+        exact (types a (by omega)).merge (types b (by omega))
+      case tycon _ as => exact slots as (by simp only [Ground.nodes] at size; omega)
+      case record fs => exact fields fs (by simp only [Ground.nodes] at size; omega)
+      all_goals exact ExactRows.empty (fun _ => trivial)
+    · intro p s size
+      cases s <;> simp only [slotValidityRows]
+      case nil => exact ExactRows.empty (fun _ => trivial)
+      case cov a as =>
+        simp only [Ground.argsSize] at size
+        exact (types a (by omega)).merge (slots as (by omega))
+      case contra a as =>
+        simp only [Ground.argsSize] at size
+        exact (types a (by omega)).merge (slots as (by omega))
+      case unused as => exact slots as (by simp only [Ground.argsSize] at size; omega)
+      case inv lo hi as =>
+        exact ((compareRows_exact lo hi).merge (slots as (by simp only [Ground.argsSize] at size; omega))).as
+          (fun x => interval_valid_pair (lo.subst x) (hi.subst x))
+    · intro p fs size
+      cases fs <;> simp only [fieldValidityRows]
+      case nil => exact ExactRows.empty (fun _ => trivial)
+      case cons _ a tail =>
+        simp only [Ground.fieldsSize] at size
+        exact (types a (by omega)).merge (fields tail (by omega))
+
+private theorem typeValidityRows_exact {n : Nat} {p : Polarity} (t : Ty (Fin n) p) :
+    ExactRows (typeValidityRows t) (fun x => (t.subst x).Valid) :=
+  (validityRows_exact_at (Ground.nodes t + 1)).1 t (by omega)
+
+private def boundRows {n : Nat} (b : Bound (Fin n)) : Option (List (Row n)) :=
+  match b with
+  | .accepts a .any => typeValidityRows a
+  | .accepts .never b => typeValidityRows b
+  | .accepts a b => compareRows a b
+  | .within i a b => (readRow (.within i a b)).map fun r => [r]
+  | .subtype _ _ => none
+
+private theorem boundRows_exact {n : Nat} (b : Bound (Fin n)) :
+    ExactRows (boundRows b) (fun x => Centers.Holds x b) := by
+  cases b with
+  | subtype => exact ExactRows.absent
+  | within i l u =>
+    simp only [boundRows]
+    cases parsed : readRow (.within i l u) with
+    | none => exact ExactRows.absent
+    | some r =>
+      have raw := readRow_eq parsed
+      exact (ExactRows.row r).as (fun _ => by rw [raw])
+  | accepts a b =>
+    cases b
+    case any => exact (typeValidityRows_exact a).as (fun x => (valid_pos_eq a x).symm)
+    all_goals cases a
+    all_goals first
+      | exact (typeValidityRows_exact _).as (fun x => (valid_neg_eq _ x).symm)
+      | exact compareRows_exact _ _
+
+private def listRows {n : Nat} : List (Bound (Fin n)) → Option (List (Row n))
+  | [] => some []
+  | b::bs => mergeRows (boundRows b) (listRows bs)
+
+private theorem listRows_exact {n : Nat} (bs : List (Bound (Fin n))) :
+    ExactRows (listRows bs) (fun x => ∀ b ∈ bs, Centers.Holds x b) := by
+  induction bs with
+  | nil => exact ExactRows.empty (fun _ _ h => by simp at h)
+  | cons b rest ih =>
+    exact ((boundRows_exact b).merge ih).as fun _ => by
+      constructor
+      · rintro ⟨head,more⟩ r mem
+        rcases List.mem_cons.mp mem with rfl | inRest
+        · exact head
+        · exact more r inRest
+      · intro all
+        exact ⟨all _ (.head _),fun r mem => all r (.tail _ mem)⟩
+
+private theorem listRows_supported {n : Nat} (bs : List (Bound (Fin n))) {rs : List (Row n)}
+    (got : listRows bs = some rs) : ∀ b ∈ bs, Ground.supported b := by
+  induction bs generalizing rs with
+  | nil => intro _ h; cases h
+  | cons a tail ih =>
+    obtain ⟨_,recognized,more⟩ := Option.bind_eq_some_iff.mp got
+    obtain ⟨other,read,_⟩ := Option.bind_eq_some_iff.mp more
+    intro b mem
+    rcases List.mem_cons.mp mem with rfl | back
+    · cases b <;> first | contradiction | trivial
+    · exact ih (rs := other) read b back
+
+/-- Some is a decision about the original scheme, including the
+output's own well-formedness. None means a comparison could not be
+read, not that the constraints lack a solution. -/
+private def solveScheme (s : Scheme) : Option Bool :=
+  (mergeRows (listRows s.bounds) (typeValidityRows s.body)).map
+    (fun r => Ground.verifyWitness s (assignment r))
+
+private theorem solveScheme_exact (s : Scheme) (a : Bool) (got : solveScheme s = some a) :
+    a = true ↔ ∃ t, s.Instance t := by
+  obtain ⟨plan,read,result⟩ := Option.map_eq_some_iff.mp got
+  subst a
+  let z := assignment plan
+  have coh := assignment_coherent plan
+  have readSpec := (listRows_exact s.bounds).merge (typeValidityRows_exact s.body) plan read
+  obtain ⟨_,bounds,_⟩ := Option.bind_eq_some_iff.mp read
+  constructor
+  · exact fun yes => ⟨_,Ground.verified_instance s z coh yes⟩
+  · rintro ⟨t,v,x,h,rows,eq⟩
+    have original : AllRows plan x :=
+      (readSpec x).mpr ⟨(fun b mem => by cases b <;> exact rows _ mem),eq.symm ▸ v⟩
+    have good := (readSpec z).mp (assignment_preserves plan x h original)
+    apply Bool.and_eq_true_iff.mpr
+    refine ⟨(Ground.valid_iff _).mpr good.2,List.all_eq_true.mpr ?_⟩
+    intro b seen
+    exact (Ground.supported_check_iff z b (listRows_supported _ bounds b seen)).mpr (good.1 b seen)
+
+#print axioms solveScheme
+#print axioms solveScheme_exact
 
 end PrimitiveCase
 
@@ -5451,110 +5879,63 @@ private theorem SymbolicProjection.reads_instance {env : Env} {s : Scheme} {arms
     cases b <;> exact rules _ (.tail _ (List.mem_append_right _ mem))
 
 
-private theorem symbolicSlot_mirrored_of_all {n : Nat} (x : Assignment n)
-    (all : ∀ i, Mirrored (x .producer i) (x .demand i)) (slot : SymbolicSlot n) :
-    Mirrored (slot.at x .producer) (slot.at x .demand) := by
-  cases slot with
-  | name i => exact all i
-  | fixed a =>
-    simp only [SymbolicSlot.at,SymbolicSlot.view,reopenGround_subst]
-    exact Ground.closed_annotation_mirrored a
-
-private theorem symbolicSpine_valid_of_all {n : Nat} (x : Assignment n)
-    (all : ∀ i, Mirrored (x .producer i) (x .demand i))
-    (slots : List (SymbolicSlot n)) :
-    (resolvedSlotSpine .producer x slots).Valid := by
-  induction slots with
-  | nil => exact trivial
-  | cons a tail ih =>
-    have m := symbolicSlot_mirrored_of_all x all a
-    exact ⟨m.1,m.2.1,(fun c d q h => (m.2.2 c d q).mpr h),ih⟩
-
-/-- Keep recognition separate from failure. We only replace the old
-checker if all constraints outside the retained source-validity
-row have been explicitly read. The scheme is never specialized. -/
+/-- The exact phase is a reader and solver for the whole case packet,
+including the preserved source row and the result's own validity. -/
 private def primitiveProjectionCheck {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) : Option Bool :=
-  (PrimitiveCase.readRows (s.bounds ++ pr.branches.rows)).map
-    (fun rows => Ground.verifyWitness pr.packet (PrimitiveCase.assignment rows))
+  PrimitiveCase.solveScheme pr.packet
 
 private theorem primitiveProjectionCheck_exact {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) {answer : Bool}
     (got : primitiveProjectionCheck pr = some answer) :
-    answer = true ↔ ∃ t, pr.packet.Instance t := by
-  obtain ⟨rules,read,result⟩ := Option.map_eq_some_iff.mp got
-  subst answer
-  let z := PrimitiveCase.assignment rules
-  have coh := PrimitiveCase.assignment_coherent rules
-  constructor
-  · exact fun yes => ⟨_,Ground.verified_instance pr.packet z coh yes⟩
-  · rintro ⟨t,inst⟩
-    obtain ⟨x,old,added,_⟩ := pr.reads_instance inst
-    have same := PrimitiveCase.readRows_eq read
-    have all : PrimitiveCase.AllRows rules x := by
-      intro b listen
-      rw [same] at listen
-      exact (List.mem_append.mp listen).elim (old.2.1 b) (added b)
-    have kept := PrimitiveCase.assignment_preserves rules x old.1 all
-    have held (b : Bound (Fin s.parameters)) (mem : b ∈ s.bounds ++ pr.branches.rows) :
-        Centers.Holds z b := kept b (same.symm ▸ mem)
-    have valid : (s.body.subst z).Valid := by
-      rw [pr.scope.head.src_view]
-      exact symbolicSpine_valid_of_all z (PrimitiveCase.assignment_mirrored rules) pr.scope.head.slots
-    have src : SourceWitness s z := ⟨coh,(fun b mem => held b (List.mem_append_left _ mem)),valid⟩
-    have newRows : ∀ b ∈ pr.branches.rows, Centers.Holds z b :=
-      fun b mem => held b (List.mem_append_right _ mem)
-    apply Bool.and_eq_true_iff.mpr
-    refine ⟨(Ground.valid_iff _).mpr (pr.branches.sound z src newRows).1,List.all_eq_true.mpr ?_⟩
-    intro b entry
-    change b ∈ pr.scope.head.keep :: (s.bounds ++ pr.branches.rows) at entry
-    rcases List.mem_cons.mp entry with rfl | inRows
-    · apply (Ground.supported_check_iff z pr.scope.head.keep True.intro).mpr
-      exact (pr.scope.head.keep_iff z coh).mpr valid
-    · exact (Ground.supported_check_iff z b
-        (PrimitiveCase.parsed_supported (same.symm ▸ inRows))).mpr (held b inRows)
+    answer = true ↔ ∃ t, pr.packet.Instance t :=
+  PrimitiveCase.solveScheme_exact _ answer got
 
-private def checkSymbolicProjection {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
-    (pr : SymbolicProjection env s arms) : Bool :=
+private def finalizeSymbolic {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+    (pr : SymbolicProjection env s arms) : Option (Except InferError Scheme) :=
   match primitiveProjectionCheck pr with
-  | some result => result
-  | none => checkSymbolicPacket pr.packet
-
-private theorem checkSymbolicProjection_live {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
-    (pr : SymbolicProjection env s arms) (yes : checkSymbolicProjection pr = true) :
-    ∃ t, pr.packet.Instance t := by
-  cases h : primitiveProjectionCheck pr with
+  | some true => some (.ok pr.packet)
+  | some false => some (.error .untypable)
   | none =>
-    exact checkSymbolicPacket_live pr.packet (by simpa [checkSymbolicProjection,h] using yes)
-  | some b =>
-    exact (primitiveProjectionCheck_exact pr h).mp (by simpa [checkSymbolicProjection,h] using yes)
+    if pr.branches.rows.all pr.scope.head.inherited || checkSymbolicPacket pr.packet then
+      some (.ok pr.packet) else none
 
-private theorem checkSymbolicProjection_of_old {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
+private theorem finalizeSymbolic_from_old {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) (yes : Ground.checkOpen pr.packet = true) :
-    checkSymbolicProjection pr = true := by
+    finalizeSymbolic pr = some (.ok pr.packet) := by
   cases h : primitiveProjectionCheck pr with
-  | none => simp [checkSymbolicProjection,h,checkSymbolicPacket,yes]
+  | none => simp [finalizeSymbolic,h,checkSymbolicPacket,yes]
   | some b =>
-    simpa [checkSymbolicProjection,h] using
-      (primitiveProjectionCheck_exact pr h).mpr (Ground.open_live _ yes)
+    have same := (primitiveProjectionCheck_exact pr h).mpr (Ground.open_live _ yes)
+    simp [finalizeSymbolic,h,same]
 
-#print axioms primitiveProjectionCheck_exact
-
-
-private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) : Option Scheme := do
+private def symbolicCase (env : Env) (s : Scheme) (arms : List (Pattern × Expr)) :
+    Option (Except InferError Scheme) := do
   let pr ← readSymbolicProjection env s arms
-  if pr.branches.rows.all pr.scope.head.inherited || checkSymbolicProjection pr then some pr.packet else none
+  finalizeSymbolic pr
 
 private theorem symbolicCase_readback {env : Env} {s : Scheme} {arms : List (Pattern × Expr)} {r : Scheme}
-    (ok : symbolicCase env s arms = some r) :
+    (ok : symbolicCase env s arms = some (.ok r)) :
     ∃ pr : SymbolicProjection env s arms, pr.packet = r ∧
-      (pr.branches.rows.all pr.scope.head.inherited = true ∨ checkSymbolicProjection pr = true) := by
+      (pr.branches.rows.all pr.scope.head.inherited = true ∨ ∃ t, pr.packet.Instance t) := by
   obtain ⟨pr,_,selected⟩ := Option.bind_eq_some_iff.mp ok
-  split at selected
-  · rename_i ok
-    exact ⟨pr,Option.some.inj selected,Bool.or_eq_true_iff.mp ok⟩
-  · contradiction
+  change finalizeSymbolic pr = some (.ok r) at selected
+  cases h : primitiveProjectionCheck pr with
+  | none =>
+    simp only [finalizeSymbolic,h] at selected
+    split at selected
+    · rename_i yes
+      rcases Bool.or_eq_true_iff.mp yes with inherited | checked
+      · exact ⟨pr,Except.ok.inj (Option.some.inj selected),.inl inherited⟩
+      · exact ⟨pr,Except.ok.inj (Option.some.inj selected),.inr (checkSymbolicPacket_live _ checked)⟩
+    · contradiction
+  | some a =>
+    cases a
+    · simp [finalizeSymbolic,h] at selected
+    · have same : pr.packet = r := by simpa [finalizeSymbolic,h] using selected
+      exact ⟨pr,same,.inr ((primitiveProjectionCheck_exact pr h).mp rfl)⟩
 
+#print axioms primitiveProjectionCheck_exact
 
 private theorem SymbolicProjection.sound {env : Env} {s : Scheme} {arms : List (Pattern × Expr)}
     (pr : SymbolicProjection env s arms) (source : Expr) (x : Assignment s.parameters)
@@ -5607,7 +5988,7 @@ mutual
       | .error why => .error why
       | .ok chosen =>
         match symbolicCase env chosen arms with
-        | some result => .ok result
+        | some result => result
         | none =>
           let head := chooseCasePlan chosen arms
           if casePlanCovered env head arms then inferArms env head arms else .error .untypable
@@ -5879,30 +6260,33 @@ private theorem case_safe (env : Env) (source : Expr) (arms : List (Pattern × E
   | error _ => simp [infer,wh] at got
   | ok primary =>
     cases symbolic : symbolicCase env primary arms with
-    | some packet =>
-      have same : packet = s := by simpa [infer,wh,symbolic] using got
-      subst s
-      obtain ⟨pr,eq,live⟩ := symbolicCase_readback symbolic
-      subst packet
-      obtain ⟨⟨sourceLive,sourceOK⟩,isDemand⟩ := ss primary wh
-      have ready : ∃ t, pr.packet.Instance t := by
-        rcases live with inherited | checked
-        · obtain ⟨input,⟨valid,x,coh,rows,returned⟩⟩ := sourceLive
-          have w : SourceWitness primary x :=
-            ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
-          exact ⟨_,pr.emits_instance x w (fun r mem => pr.scope.head.inherited_holds x w.1 w.2.1 w.2.2 r
-            (List.all_eq_true.mp inherited r mem))⟩
-        · exact checkSymbolicProjection_live pr checked
-      refine ⟨⟨ready,?_⟩,?_⟩
-      · intro t inst
-        obtain ⟨z,zReady,extra,parts⟩ := pr.reads_instance inst
-        rw [← parts]
-        exact pr.sound source z zReady extra (sourceOK _ (source_instance_of_witness primary z zReady))
-      · intro b mem
-        change b ∈ pr.scope.head.keep :: (primary.bounds ++ pr.branches.rows) at mem
-        rcases List.mem_cons.mp mem with rfl | prior
-        · exact True.intro
-        · exact (List.mem_append.mp prior).elim (isDemand b) (pr.branches.demands b)
+    | some verdict =>
+      cases verdict with
+      | error why => simp [infer,wh,symbolic] at got
+      | ok packet =>
+        have same : packet = s := by simpa [infer,wh,symbolic] using got
+        subst s
+        obtain ⟨pr,eq,live⟩ := symbolicCase_readback symbolic
+        subst packet
+        obtain ⟨⟨sourceLive,sourceOK⟩,isDemand⟩ := ss primary wh
+        have ready : ∃ t, pr.packet.Instance t := by
+          rcases live with inherited | checked
+          · obtain ⟨input,⟨valid,x,coh,rows,returned⟩⟩ := sourceLive
+            have w : SourceWitness primary x :=
+              ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
+            exact ⟨_,pr.emits_instance x w (fun r mem => pr.scope.head.inherited_holds x w.1 w.2.1 w.2.2 r
+              (List.all_eq_true.mp inherited r mem))⟩
+          · exact checked
+        refine ⟨⟨ready,?_⟩,?_⟩
+        · intro t inst
+          obtain ⟨z,zReady,extra,parts⟩ := pr.reads_instance inst
+          rw [← parts]
+          exact pr.sound source z zReady extra (sourceOK _ (source_instance_of_witness primary z zReady))
+        · intro b mem
+          change b ∈ pr.scope.head.keep :: (primary.bounds ++ pr.branches.rows) at mem
+          rcases List.mem_cons.mp mem with rfl | prior
+          · exact True.intro
+          · exact (List.mem_append.mp prior).elim (isDemand b) (pr.branches.demands b)
     | none =>
       let head := chooseCasePlan primary arms
       by_cases cover : casePlanCovered env (chooseCasePlan primary arms) arms = true
@@ -7497,17 +7881,20 @@ private theorem principal_case (env : Env) (source : Expr) (arms : List (Pattern
   | error _ => simp [infer,got] at hs
   | ok sourcePacket =>
     cases symbolic : symbolicCase env sourcePacket arms with
-    | some projected =>
-      have packetEq : projected = s := by simpa [infer,got,symbolic] using hs
-      subst s
-      obtain ⟨pr,eq,_⟩ := symbolicCase_readback symbolic
-      subst projected
-      obtain ⟨input,output,original,typed,weak⟩ := invert_case ht source arms rfl
-      obtain ⟨orig,origInst,sub⟩ := sourcePrincipal sourcePacket got input original
-      obtain ⟨valid,x,coh,rows,returned⟩ := origInst
-      have w : SourceWitness _ x := ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
-      obtain ⟨extra,take⟩ := pr.below_arm x w input output (returned.symm ▸ sub) typed
-      exact ⟨_,pr.emits_instance x w extra,weak.elim (fun eq => eq ▸ take) (subTrans take)⟩
+    | some verdict =>
+      cases verdict with
+      | error why => simp [infer,got,symbolic] at hs
+      | ok projected =>
+        have packetEq : projected = s := by simpa [infer,got,symbolic] using hs
+        subst s
+        obtain ⟨pr,eq,_⟩ := symbolicCase_readback symbolic
+        subst projected
+        obtain ⟨input,output,original,typed,weak⟩ := invert_case ht source arms rfl
+        obtain ⟨orig,origInst,sub⟩ := sourcePrincipal sourcePacket got input original
+        obtain ⟨valid,x,coh,rows,returned⟩ := origInst
+        have w : SourceWitness _ x := ⟨coh,(fun r mem => by cases r <;> exact rows _ mem),returned.symm ▸ valid⟩
+        obtain ⟨extra,take⟩ := pr.below_arm x w input output (returned.symm ▸ sub) typed
+        exact ⟨_,pr.emits_instance x w extra,weak.elim (fun eq => eq ▸ take) (subTrans take)⟩
     | none =>
       by_cases covered : casePlanCovered env (chooseCasePlan sourcePacket arms) arms = true
       · have ar : inferArms env (chooseCasePlan sourcePacket arms) arms = .ok s := by
@@ -7627,7 +8014,7 @@ theorem infer_symbolicCase_of_checked (env : Env) (source : Expr) (arms : List (
     infer env (.caseE source arms) = .ok result := by
   obtain ⟨pr,read,eq⟩ := Option.map_eq_some_iff.mp emitted
   subst result
-  have accepted := checkSymbolicProjection_of_old pr yes
+  have accepted := finalizeSymbolic_from_old pr yes
   simp [infer,got,symbolicCase,read,accepted]
 
 #print axioms symbolicCaseCandidate_exact
@@ -7679,7 +8066,7 @@ theorem infer_symbolicCasePrimitive_iff (env : Env) (source : Expr) (arms : List
     subst result
     have chosen : primitiveProjectionCheck pr = some true := by
       simpa [symbolicCasePrimitiveDecision,read,yes] using decided
-    simp [infer,got,symbolicCase,read,checkSymbolicProjection,chosen]
+    simp [infer,got,symbolicCase,read,finalizeSymbolic,chosen]
   · intro accept
     obtain ⟨⟨t,inst⟩,sound⟩ := infer_sound _ _ _ accept
     exact withType.mpr ⟨t,sound _ inst⟩
@@ -7688,18 +8075,17 @@ theorem infer_symbolicCasePrimitive_rejects (env : Env) (source : Expr) (arms : 
     (scrutinee result : Scheme) (got : infer env source = .ok scrutinee)
     (emitted : symbolicCaseCandidate env scrutinee arms = some result)
     (no : symbolicCasePrimitiveDecision env scrutinee arms = some false) :
-    (∃ e, infer env (.caseE source arms) = .error e) ∧
+    infer env (.caseE source arms) = .error .untypable ∧
     ∀ t, ¬ Typing env (.caseE source arms) t := by
-  have rejectTyping : ∀ t, ¬ Typing env (.caseE source arms) t := by
-    intro t w
+  refine ⟨?_,?_⟩
+  · obtain ⟨pr,read,eq⟩ := Option.map_eq_some_iff.mp emitted
+    subst result
+    have chosen : primitiveProjectionCheck pr = some false := by
+      simpa [symbolicCasePrimitiveDecision,read] using no
+    simp [infer,got,symbolicCase,read,finalizeSymbolic,chosen]
+  · intro t w
     exact Bool.noConfusion ((infer_symbolicCasePrimitive_iff env source arms scrutinee result
       got emitted false no).2.mpr ⟨t,w⟩)
-  refine ⟨?_,rejectTyping⟩
-  cases h : infer env (.caseE source arms) with
-  | error e => exact ⟨e,rfl⟩
-  | ok s =>
-    obtain ⟨⟨t,inst⟩,sound⟩ := infer_sound _ _ _ h
-    exact (rejectTyping t (sound _ inst)).elim
 
 #print axioms symbolicCasePrimitiveDecision
 #print axioms symbolicCasePrimitiveDecision_exact
