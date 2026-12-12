@@ -3,9 +3,9 @@
 cycle: 790
 status: running
 started: 2026-12-12T13:30:00Z
-updated: 2026-12-12T13:40:00Z
-elapsed_min: 10.01
-activity: Designing exact slot-and-row composition independent of callee or projection shape.
+updated: 2026-12-12T13:50:01Z
+elapsed_min: 20.02
+activity: Checking the general compositional application, field and record inference rows.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Build exact application/field emitters and verify pinned inputs.
+resume_hint: Separately classify the existing solver's unknown exit boundaries.
