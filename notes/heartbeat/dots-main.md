@@ -3,9 +3,9 @@
 cycle: 783
 status: running
 started: 2026-12-12T06:30:00Z
-updated: 2026-12-12T06:29:27Z
-elapsed_min: -0.54
-activity: Construct the exact closed positive-to-demand checker for v2 intervals
+updated: 2026-12-12T06:40:43Z
+elapsed_min: 10.72
+activity: The closed comparison proof covers both empty and all cast tables; checking executable validation and the ground application gate
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Start from C782's exact v2 tree. Prove executable closed comparison without replacing the all-table endpoint contract.
+resume_hint: Keep validity separate from observational transfer. Wire only certified non-empty ground application packets; open inference remains pending.
