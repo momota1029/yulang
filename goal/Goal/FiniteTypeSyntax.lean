@@ -17571,17 +17571,18 @@ theorem structural_ports_with_isolated_ingress_admitted (s : Scheme)
 
 /-- Replace the projected lower, even when its producer is an open written
 structure. The step keeps the first-visible-field convention. -/
-private theorem expand_projected_record_lower {n : Nat}
-    (outer payload : RecordTy (Fin n) .producer) (label : Nat) (dst : Fin n)
-    (read : SharedRecordCertificate.readField outer label = some (.record payload)) :
+private theorem expand_projected_lower_value {n : Nat}
+    (outer : RecordTy (Fin n) .producer) (value : Ty (Fin n) .producer) (label : Nat) (dst : Fin n)
+    (read : SharedRecordCertificate.readField outer label = some value)
+    (terminal : GraphStructural.step (.subtype value (.param dst)) = none) :
     GraphStructural.expand (.subtype (.record outer) (.record (.cons label (.param dst) .nil))) =
-      [.subtype (.record payload) (.param dst)] := by
+      [.subtype value (.param dst)] := by
   let raw : Bound (Fin n) := .subtype (.record outer) (.record (.cons label (.param dst) .nil))
-  let lower : Bound (Fin n) := .subtype (.record payload) (.param dst)
+  let lower : Bound (Fin n) := .subtype value (.param dst)
   have first : GraphStructural.step raw = some [lower] := by
     simp [raw,lower,GraphStructural.step,GraphStructural.existingStep,GraphStructural.recordClauses,
       SharedRecordCertificate.fieldLabels,GraphStructural.fieldClause,SharedRecordCertificate.readField,read]
-  have last : GraphStructural.step lower = none := rfl
+  have last : GraphStructural.step lower = none := terminal
   change GraphStructural.expand raw = [lower]
   unfold GraphStructural.expand
   have unpacked : GraphStructural.keepPacked raw = false := rfl
@@ -17592,16 +17593,23 @@ private theorem expand_projected_record_lower {n : Nat}
   rw [GraphStructural.peel,first]
   simp [peel_stays lower last]
 
-private theorem selected_open_record_keeps_outer_open {n : Nat}
-    (outer payload : RecordTy (Fin n) .producer) (label : Nat)
-    (read : SharedRecordCertificate.readField outer label = some (.record payload))
-    (openPayload : CloseWrittenType.closeRows payload = none) :
+private theorem expand_projected_record_lower {n : Nat}
+    (outer payload : RecordTy (Fin n) .producer) (label : Nat) (dst : Fin n)
+    (read : SharedRecordCertificate.readField outer label = some (.record payload)) :
+    GraphStructural.expand (.subtype (.record outer) (.record (.cons label (.param dst) .nil))) =
+      [.subtype (.record payload) (.param dst)] :=
+  expand_projected_lower_value outer (.record payload) label dst read rfl
+
+private theorem selected_open_value_keeps_outer_open {n : Nat}
+    (outer : RecordTy (Fin n) .producer) (value : Ty (Fin n) .producer) (label : Nat)
+    (read : SharedRecordCertificate.readField outer label = some value)
+    (openPayload : CloseWrittenType.close value = none) :
     CloseWrittenType.closeRows outer = none := by
-  revert label payload
+  revert label value
   apply RecordTy.rec (motive_1 := fun _ _ => True)
-    (motive_2 := fun p rows => ∀ (payload : RecordTy (Fin n) p) label,
-        SharedRecordCertificate.readField rows label = some (.record payload) →
-        CloseWrittenType.closeRows payload = none → CloseWrittenType.closeRows rows = none)
+    (motive_2 := fun p rows => ∀ (value : Ty (Fin n) p) label,
+        SharedRecordCertificate.readField rows label = some value →
+        CloseWrittenType.close value = none → CloseWrittenType.closeRows rows = none)
     (t := outer)
   all_goals try (intros; exact True.intro)
   case nil => intro p payload label hit; contradiction
@@ -17610,22 +17618,44 @@ private theorem selected_open_record_keeps_outer_open {n : Nat}
     by_cases hit : key = label
     · simp only [SharedRecordCertificate.readField,hit,ite_true,Option.some.injEq] at found
       subst value
-      simp [CloseWrittenType.closeRows,CloseWrittenType.close,op]
-    · have later : SharedRecordCertificate.readField rest label = some (.record inner) :=
+      simp [CloseWrittenType.closeRows,op]
+    · have later : SharedRecordCertificate.readField rest label = some inner :=
         by simpa [SharedRecordCertificate.readField,hit] using found
       have openTail := ih inner label later op
       cases atHead : CloseWrittenType.close value <;> simp [CloseWrittenType.closeRows,atHead,openTail]
 
 
+private theorem selected_open_record_keeps_outer_open {n : Nat}
+    (outer payload : RecordTy (Fin n) .producer) (label : Nat)
+    (read : SharedRecordCertificate.readField outer label = some (.record payload))
+    (openPayload : CloseWrittenType.closeRows payload = none) :
+    CloseWrittenType.closeRows outer = none :=
+  selected_open_value_keeps_outer_open outer (.record payload) label read
+    (by simp [CloseWrittenType.close,openPayload])
+
+
+/-- Written structures whose ordinary lower row is terminal during
+structural expansion. Neither is an empty-table accepting lower. -/
+inductive ProjectionProducer {n : Nat} : Ty (Fin n) .producer → Prop
+  | record (fields : RecordTy (Fin n) .producer) :
+      ProjectionProducer (.record fields)
+  | arrow (input : Ty (Fin n) .demand) (output : Ty (Fin n) .producer) :
+      ProjectionProducer (.arrow input output)
+
+private theorem projection_producer_terminal {n : Nat} {p : Ty (Fin n) .producer}
+    (shape : ProjectionProducer p) (i : Fin n) :
+    GraphStructural.step (.subtype p (.param i)) = none := by
+  cases shape <;> rfl
+
 /-- A structural projection chain whose final written producer is an
-open record. Each alias source is the next locally allocated output,
+open record or arrow. Each alias source is the next locally allocated output,
 not an accepting lower. The list records actual priority order. -/
-private inductive ReturnedRecordChain {n : Nat} (payload : RecordTy (Fin n) .producer) :
+private inductive ReturnedStructureChain {n : Nat} (payload : Ty (Fin n) .producer) :
     List (Fin n) → List (Bound (Fin n)) → Prop
-  | last (i : Fin n) : ReturnedRecordChain payload [i] [.subtype (.record payload) (.param i)]
+  | last (i : Fin n) : ReturnedStructureChain payload [i] [.subtype payload (.param i)]
   | next (i j : Fin n) {later : List (Fin n)} {rows : List (Bound (Fin n))}
-      (tail : ReturnedRecordChain payload (j::later) rows) :
-      ReturnedRecordChain payload (i::j::later) (.subtype (.param j) (.param i)::rows)
+      (tail : ReturnedStructureChain payload (j::later) rows) :
+      ReturnedStructureChain payload (i::j::later) (.subtype (.param j) (.param i)::rows)
 
 namespace SignedCut
 
@@ -17665,17 +17695,17 @@ private theorem first_subtype_cut_of_chain {n : Nat} (i : Fin n) (value : Ty (Fi
   rw [takeAmong,step]
   simp [sameSlot]
 
-private theorem record_chain_clean {n : Nat} {payload : RecordTy (Fin n) .producer}
+private theorem record_chain_clean {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))}
-    (chain : ReturnedRecordChain payload keys rows) (i : Fin n)
-    (keyFree : i ∉ keys) (producerFree : i ∉ ResidualComponents.variables (.record payload)) :
+    (chain : ReturnedStructureChain payload keys rows) (i : Fin n)
+    (keyFree : i ∉ keys) (producerFree : i ∉ ResidualComponents.variables payload) :
     ∀ row ∈ rows, skipsBoundSlot i row = true := by
   induction chain with
   | last k =>
     intro row found
     have ne : i ≠ k := by simpa using keyFree
     rw [List.mem_singleton.mp found]
-    have pClean : skipsSlot i (.record payload) = true := by
+    have pClean : skipsSlot i payload = true := by
       rw [slot_skips_iff]
       simp [producerFree]
     simp [skipsBoundSlot,pClean,slot_skips_iff,ResidualComponents.variables,ne]
@@ -17687,18 +17717,19 @@ private theorem record_chain_clean {n : Nat} {payload : RecordTy (Fin n) .produc
     · simp [skipsBoundSlot,slot_skips_iff,ResidualComponents.variables,nj,nk]
     · exact ih (fun h => keyFree (List.mem_cons_of_mem _ h)) row old
 
-private theorem record_chain_reshape {n : Nat} {payload : RecordTy (Fin n) .producer}
+private theorem record_chain_reshape {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))}
-    (chain : ReturnedRecordChain payload keys rows) : reshape rows = rows := by
+    (shape : ProjectionProducer payload)
+    (chain : ReturnedStructureChain payload keys rows) : reshape rows = rows := by
   have plain : ∀ r ∈ rows, GraphStructural.expand r = [r] ∧ exposeKnownArrows r = [r] ∧
       factorOneClosedComparison r = [r] ∧ tautology r = false := by
     induction chain with
     | last i =>
       intro r used
       rw [List.mem_singleton.mp used]
-      refine ⟨?_,rfl,rfl,rfl⟩
+      refine ⟨?_,by cases shape <;> rfl,rfl,rfl⟩
       unfold GraphStructural.expand
-      exact peel_stays _ rfl _
+      exact peel_stays _ (projection_producer_terminal shape i) _
     | next i j tail ih =>
       intro r used
       rcases List.mem_cons.mp used with rfl | rest
@@ -17718,9 +17749,9 @@ private theorem record_chain_reshape {n : Nat} {payload : RecordTy (Fin n) .prod
     flatten _ _ (fun r found => (plain r found).2.2.1)]
   exact List.filter_eq_self.mpr (fun r found => by simp [(plain r found).2.2.2])
 
-private theorem record_chain_no_origins {n : Nat} {payload : RecordTy (Fin n) .producer}
+private theorem record_chain_no_origins {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))}
-    (chain : ReturnedRecordChain payload keys rows) :
+    (chain : ReturnedStructureChain payload keys rows) :
     ∀ row ∈ rows, directClosedOrigin row = none := by
   induction chain with
   | last i =>
@@ -17737,11 +17768,12 @@ private theorem normalize_empty {n : Nat} (fuel : Nat) (keys : List (Fin n)) :
     (normalize fuel keys ([] : List (Bound (Fin n)))).2 = [] := by
   cases fuel <;> rfl
 
-private theorem record_chain_normalizes {n : Nat} {payload : RecordTy (Fin n) .producer}
+private theorem record_chain_normalizes {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))}
-    (chain : ReturnedRecordChain payload keys rows) (others : List (Fin n)) (fuel : Nat)
+    (shape : ProjectionProducer payload) (chain : ReturnedStructureChain payload keys rows)
+    (others : List (Fin n)) (fuel : Nat)
     (enough : keys.length ≤ fuel) (distinct : keys.Nodup)
-    (untouched : ∀ i ∈ keys, i ∉ ResidualComponents.variables (.record payload)) :
+    (untouched : ∀ i ∈ keys, i ∉ ResidualComponents.variables payload) :
     let final := (normalize fuel (keys++others) rows).2
     (readOutputRows final).isSome = true ∧ ∀ r ∈ final, directClosedOrigin r = none := by
   induction chain generalizing fuel with
@@ -17750,12 +17782,12 @@ private theorem record_chain_normalizes {n : Nat} {payload : RecordTy (Fin n) .p
     | zero => simp at enough
     | succ rem =>
       have fresh := untouched i List.mem_cons_self
-      have clean : skipsSlot i (.record payload) = true := by
+      have clean : skipsSlot i payload = true := by
         rw [slot_skips_iff,Bool.not_eq_true']
         simp [fresh]
-      have cut := first_subtype_cut_of_chain i (.record payload) [] others clean (by simp)
+      have cut := first_subtype_cut_of_chain i payload [] others clean (by simp)
       simp only [List.singleton_append] at *
-      change let final := (normalize (rem+1) (i::others) [.subtype (.record payload) (.param i)]).2; _
+      change let final := (normalize (rem+1) (i::others) [.subtype payload (.param i)]).2; _
       rw [normalize]
       split
       · rename_i ready
@@ -17774,7 +17806,7 @@ private theorem record_chain_normalizes {n : Nat} {payload : RecordTy (Fin n) .p
         simp [slot_skips_iff,ResidualComponents.variables,ij]
       have cut := first_subtype_cut_of_chain i (.param j) rows (j::(keys++others)) clean
         (record_chain_clean tail i notLater (untouched i List.mem_cons_self))
-      rw [record_chain_reshape tail] at cut
+      rw [record_chain_reshape shape tail] at cut
       have size : (j::keys).length ≤ rem := by simp at enough ⊢; omega
       have next := ih rem size restDistinct (fun k used => untouched k (List.mem_cons_of_mem _ used))
       simp only [List.cons_append] at next ⊢
@@ -17790,36 +17822,36 @@ end SignedCut
 /-- The raw first-visible-field rows written by a chain of returned
 record projections. The list also records the allocation order of
 their distinct output slots. -/
-inductive WrittenRecordReturn {n : Nat} (payload : RecordTy (Fin n) .producer) :
+inductive WrittenStructureReturn {n : Nat} (payload : Ty (Fin n) .producer) :
     List (Fin n) → List (Bound (Fin n)) → Prop
   | last (i : Fin n) (source : RecordTy (Fin n) .producer) (label : Nat)
-      (visible : SharedRecordCertificate.readField source label = some (.record payload)) :
-      WrittenRecordReturn payload [i]
+      (visible : SharedRecordCertificate.readField source label = some payload) :
+      WrittenStructureReturn payload [i]
         [.subtype (.record source) (.record (.cons label (.param i) .nil))]
   | next (i j : Fin n) (source : RecordTy (Fin n) .producer) (label : Nat)
       (visible : SharedRecordCertificate.readField source label = some (.param j))
       {later : List (Fin n)} {rows : List (Bound (Fin n))}
-      (tail : WrittenRecordReturn payload (j::later) rows) :
-      WrittenRecordReturn payload (i::j::later)
+      (tail : WrittenStructureReturn payload (j::later) rows) :
+      WrittenStructureReturn payload (i::j::later)
         (.subtype (.record source) (.record (.cons label (.param i) .nil))::rows)
 
-private theorem written_record_chain_expand {n : Nat} {payload : RecordTy (Fin n) .producer}
+private theorem written_record_chain_expand {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))}
-    (chain : WrittenRecordReturn payload keys rows) :
-    ReturnedRecordChain payload keys (rows.flatMap GraphStructural.expand) := by
+    (shape : ProjectionProducer payload) (chain : WrittenStructureReturn payload keys rows) :
+    ReturnedStructureChain payload keys (rows.flatMap GraphStructural.expand) := by
   induction chain with
   | last i source label visible =>
     simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,
-      expand_projected_record_lower _ _ _ _ visible]
+      expand_projected_lower_value _ _ _ _ visible (projection_producer_terminal shape i)]
     exact .last i
   | next i j source label visible _ ih =>
     simp only [List.flatMap_cons,expand_projected_port _ _ _ _ visible,List.singleton_append]
     exact .next i j ih
 
-private theorem written_record_chain_rows {n : Nat} {payload : RecordTy (Fin n) .producer}
+private theorem written_record_chain_rows {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))}
-    (chain : WrittenRecordReturn payload keys rows)
-    (openPayload : CloseWrittenType.closeRows payload = none) :
+    (chain : WrittenStructureReturn payload keys rows)
+    (openPayload : CloseWrittenType.close payload = none) :
     ∀ r ∈ rows, (∀ i, directDemandInput i r = none) ∧ exposeKnownArrows r = [r] ∧
       factorOneClosedComparison r = [r] ∧ directClosedOrigin r = none := by
   induction chain with
@@ -17827,7 +17859,7 @@ private theorem written_record_chain_rows {n : Nat} {payload : RecordTy (Fin n) 
     intro r used
     rw [List.mem_singleton.mp used]
     refine ⟨fun _ => rfl,rfl,rfl,?_⟩
-    have openOuter := selected_open_record_keeps_outer_open source payload label visible openPayload
+    have openOuter := selected_open_value_keeps_outer_open source payload label visible openPayload
     simp [directClosedOrigin,slotName,CloseWrittenType.close,openOuter]
   | next i j source label visible _ ih =>
     intro r used
@@ -17837,9 +17869,9 @@ private theorem written_record_chain_rows {n : Nat} {payload : RecordTy (Fin n) 
       simp [directClosedOrigin,slotName,CloseWrittenType.close,openOuter]
     · exact ih r rest
 
-private theorem written_record_chain_keeps_prepare {n : Nat} {payload : RecordTy (Fin n) .producer}
+private theorem written_record_chain_keeps_prepare {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))} (body : Ty (Fin n) .producer)
-    (chain : WrittenRecordReturn payload keys rows) (openPayload : CloseWrittenType.closeRows payload = none) :
+    (chain : WrittenStructureReturn payload keys rows) (openPayload : CloseWrittenType.close payload = none) :
     prepareWrittenOutput ⟨n,rows,body⟩ = ⟨n,rows,body⟩ := by
   let s : Scheme := ⟨n,rows,body⟩
   have propr := written_record_chain_rows chain openPayload
@@ -17888,24 +17920,24 @@ private theorem written_record_chain_keeps_prepare {n : Nat} {payload : RecordTy
 open producer, without inspecting its depth or width. This is the normal
 public preparation schedule; each earlier contraction preserves the
 same chain invariant under its actual reshape. -/
-theorem written_record_return_admitted {n : Nat} {payload : RecordTy (Fin n) .producer}
+theorem written_structure_return_admitted {n : Nat} {payload : Ty (Fin n) .producer}
     {keys : List (Fin n)} {rows : List (Bound (Fin n))} (body : Ty (Fin n) .producer)
-    (chain : WrittenRecordReturn payload keys rows)
+    (shape : ProjectionProducer payload) (chain : WrittenStructureReturn payload keys rows)
     (scope : ∃ others, List.finRange n = keys ++ others)
-    (openPayload : CloseWrittenType.closeRows payload = none)
-    (untouched : ∀ i ∈ keys, i ∉ ResidualComponents.variables (.record payload)) :
+    (openPayload : CloseWrittenType.close payload = none)
+    (untouched : ∀ i ∈ keys, i ∉ ResidualComponents.variables payload) :
     (readOutputNetwork (prepareOutputDecision ⟨n,rows,body⟩)).isSome = true := by
   let s : Scheme := ⟨n,rows,body⟩
   have prepared : prepareWrittenOutput s = s :=
     written_record_chain_keeps_prepare body chain openPayload
-  have expanded := written_record_chain_expand chain
+  have expanded := written_record_chain_expand shape chain
   obtain ⟨others,active⟩ := scope
   have count : (keys++others).length = n := by rw [← active,List.length_finRange]
   have enough : keys.length ≤ n := by simp at count; omega
   have clean : keys.Nodup := by
     have all : (keys++others).Nodup := by rw [← active]; exact List.nodup_finRange _
     exact (List.nodup_append.mp all).1
-  have readyGraph := SignedCut.record_chain_normalizes expanded others n enough clean untouched
+  have readyGraph := SignedCut.record_chain_normalizes shape expanded others n enough clean untouched
   have final : (readOutputNetwork (SignedCut.prepare (GraphStructural.view s))).isSome = true ∧
       ∀ r ∈ (SignedCut.prepare (GraphStructural.view s)).bounds, directClosedOrigin r = none := by
     unfold SignedCut.prepare GraphStructural.view readOutputNetwork
@@ -17926,7 +17958,42 @@ theorem written_record_return_admitted {n : Nat} {payload : RecordTy (Fin n) .pr
     rw [noOrigin]
     exact final.1
 
-#print axioms written_record_return_admitted
+#print axioms written_structure_return_admitted
+
+
+/-- Compatibility spelling for a return chain ending in a written record. -/
+abbrev WrittenRecordReturn {n : Nat} (payload : RecordTy (Fin n) .producer) :=
+  WrittenStructureReturn (.record payload)
+
+namespace WrittenRecordReturn
+
+theorem last {n : Nat} {payload : RecordTy (Fin n) .producer}
+    (i : Fin n) (source : RecordTy (Fin n) .producer) (label : Nat)
+    (visible : SharedRecordCertificate.readField source label = some (.record payload)) :
+    WrittenRecordReturn payload [i]
+      [.subtype (.record source) (.record (.cons label (.param i) .nil))] :=
+  WrittenStructureReturn.last i source label visible
+
+theorem next {n : Nat} {payload : RecordTy (Fin n) .producer}
+    (i j : Fin n) (source : RecordTy (Fin n) .producer) (label : Nat)
+    (visible : SharedRecordCertificate.readField source label = some (.param j))
+    {later : List (Fin n)} {rows : List (Bound (Fin n))}
+    (tail : WrittenRecordReturn payload (j::later) rows) :
+    WrittenRecordReturn payload (i::j::later)
+      (.subtype (.record source) (.record (.cons label (.param i) .nil))::rows) :=
+  WrittenStructureReturn.next i j source label visible tail
+
+end WrittenRecordReturn
+
+theorem written_record_return_admitted {n : Nat} {payload : RecordTy (Fin n) .producer}
+    {keys : List (Fin n)} {rows : List (Bound (Fin n))} (body : Ty (Fin n) .producer)
+    (chain : WrittenRecordReturn payload keys rows)
+    (scope : ∃ others, List.finRange n = keys ++ others)
+    (openPayload : CloseWrittenType.closeRows payload = none)
+    (untouched : ∀ i ∈ keys, i ∉ ResidualComponents.variables (.record payload)) :
+    (readOutputNetwork (prepareOutputDecision ⟨n,rows,body⟩)).isSome = true :=
+  written_structure_return_admitted body (.record payload) chain scope
+    (by simp [CloseWrittenType.close,openPayload]) untouched
 
 /-- Admission of a returned, first-visible open record. The payload can
 contain arbitrarily deep and wide producers; neither closure nor a
