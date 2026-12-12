@@ -1,13 +1,11 @@
 # dots-main heartbeat
 
-cycle: 794
-status: completed
-started: 2026-12-12T17:30:00Z
-updated: 2026-12-12T18:26:05Z
-elapsed_min: 56.10
-activity: 作業枝の Lean は枠内に公開・照合済み。環境の再接続後に、同一ソースの報告と検証記録を回収した。
+cycle: 795
+status: running
+started: 2026-12-12T18:30:00Z
+updated: 2026-12-12T18:30:00Z
+elapsed_min: 0.00
+activity: I-157 の次段階。C794 の全構文発行は復旧時に報告済み。名目的な型を含む全表の部分型行を、変性ごとの正確な比較へ分解する。
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 制約生成は全構文で閉じた。次は区間を含む全表の部分型・充足判定を進める。
-report: notes/handoff/dots-cycle-794.md
-recovered_at: 2026-12-12T18:26:05Z
+resume_hint: 既存の発行器と公開 infer は維持し、同じ head の比較で区間の両端と見えない極性を区別する。
