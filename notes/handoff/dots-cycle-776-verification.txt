@@ -1,0 +1,311 @@
+C776 validation | 2026-12-11/12 UTC | Lean 4.35.0
+
+Authorized publication: momota1029/yulang work/dots-main, with non-force and read-back.
+Integration 04bdf5cfff5d03c7a19de853b2e3698b2e362061.
+Standing orders 0f40b5deed9f1b398384c57bfd667ec4ca21bdbb.
+Active inbox 9e6f7fecade031fda99588383e1dc31f355dd6fc (I-148–I-153).
+Base C775 terminal 24be601a303f885b912361f14d9dd8c309083e11; goal bb36ad74eac5370df0f7bca648b96e0b382af494.
+
+Scope: only existing Goal/FiniteTypeSyntax.lean and Goal/ApplyPrincipal.lean changed.
+Public implementation is unchanged and no new executed recognition, slot test, limit, or acceptance case.
+These changes establish coverage of actual returned public schemes; not the full fixed main.
+
+Fixed files SHA256 (as measured on the final merged goal):
+  Goal/Spec.lean    f0aa18598f61ffa80e0d92878eb6a5911d54c4a0e212e102c526f17b9bd13a67
+  Goal/Main.lean    34959130619e807f634377c047426a89b9ade95015b13451ac85793b9ac459e2
+  lakefile.toml     f3c48418ad40260650ff678dbd4c37d8c5c8c15389a73bf221cc38644c133713
+  lean-toolchain    ca5f1f601d34c49079e38d7e7041eb0f2a9c227fbc1df0f404820069a052330c
+  Goal/Impl.lean    7263099297d047757203137bfb9aaa6032ffcfb63e39ebe5d22862c1b05ec800 (also unchanged)
+  theorem main : Sound Impl.infer ∧ Complete Impl.infer ∧ Principal Impl.infer
+  Only original proof-term sorry at Goal/Main.lean:11.
+  No new sorry, admit, native_decide or axiom.
+
+Published stages:
+  A 112862b01817c55f9cb59771f3310fb1340d1126 goal eaeb8ad5174ecf288f3f8082993b065dfbb6e8a0.
+    FTS 21dc81ebf9c87cefb73cba64bed058ae4dbf562d, Apply f9e1fc291769bc6b24931742a435f4323d6fac1b.
+    Actual source proof for one returned record projection. Focused/direct/imported principal and fixed full all pass.
+  B input-independent finite projection-chain proof reusing existing exact prioritized cut; published cumulatively with C.
+    Tested FTS 1bf865aa3e586f41f4858ae90c06f03833ad508d, Apply b7a632c7756ba0c123fc46e3d9786440278c7d9a.
+    Focused/direct/imported principal, ledger pass. Single combined B replay hit 300s wall (exit124) after
+    2,664 diagnostic rows, 2,663 complete actual return rows and 185 non-emission markers, all exact old prefixes.
+    No full B replay claim. C, which contains B, executed all five complete fixed shards successfully.
+  B+C 37db042fba41c9783ddc9e999a316ec83eda3e65 goal ea5dbba212e5ae6c501af9a6937b8614aba89233.
+    FTS 66fea7eb06ac7fbf5d689c071bc986c0b55d8c14, Apply 40aa1a46dffd567d49b2182c3feeb87f2470f7a9.
+    Actual selected open record is read by a second field observation, not merely returned.
+    Focused/direct/imported actual specific family plus fixed 5-shard replay, all exit0.
+  D d5edce22a9f839c04e1b13d8274f54e72544d8bb goal 3b4de8aedc3567e45350c3fed1a36afbe217f9ae.
+    FTS 053e449daf60ac38347ebe5f609b6edfd389dab2, Apply 5690dd5159af011c8e28277f7f46809ad2d91e1f.
+    Same real finite projection chain also returns an open written arrow (literal/binder/data body).
+    Focused/direct/imported actual specific family, all fixed five shards + numeric audit exit0.
+  E 8bf9e79f682979284716fbe5fd6518f7ad1650e4 goal 64884e46807489054839f3cc33946c2793326dea.
+    FTS 7b5487b0264ae6dfdb0fe3933e6b0f8773dc9a88, Apply a2751b6fc2f4b33938d3c1deca851aaa30e47e72.
+    Live invocation of singled-out source lambda with direct outer binder input and finite nesting path.
+    Exact 183/183 tracked merged goal file readback against validated local sources. 175 work files
+    plus eight integration-only files. SHA256 of Git blob SHA + TAB + relative path ordered manifest:
+    4b63b7e4ad7c76917c941041f3e844500c9320837fe5b93e38c6ca7acf8b4f4d.
+
+Time heartbeats:
+  T0 11b94231fdac96e628032844a373a7ada370f214
+  T10 f5254dba066fbcf380e05a7ff5fdffb3977b3bed
+  T20 c4f3773b2d7620af5732fabf6d33714586807c93
+  T30 b4f2d578bf5c5430ffcc9e85705acd187963be2c
+  T40 bf43875de68edc7c3afd717d2fce8d3d0f67bfcf
+  T50 is the terminal report with completed heartbeat.
+
+Commands and evidence (E, and the same targeted scope for A–D):
+  cd goal
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke Goal.ApplyPrincipal
+  -> 106 jobs, exit0. Goal.ApplyPrincipal is explicit: the four frozen entry targets alone
+     give 103 jobs and do not compile the new proof-only module.
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/FiniteTypeSyntax.lean
+  lake env lean -j 1 --trust=0 -DwarningAsError=true Goal/ApplyPrincipal.lean
+  -> Direct exact touched sources exit0 with warnings fatal.
+  Strict imported audit of the actual output applies the four principal results
+  and the signed cut admission. Independent root fixture below verifies an arbitrary
+  nested path at a non-bottom type, not just a closed one-off success.
+  Standard axioms on all new conclusions: [propext, Classical.choice, Quot.sound].
+  main [propext,sorryAx,Quot.sound], only historic sorry. Impl.infer [propext,Quot.sound].
+
+Fixed input corpus:
+  Use C759–C760 replacement corpus unchanged, 280 + 1638 + 900 = 2818.
+  Exact input JSON SHA256 e628858f4233091739051e03427c2dfcaef2473b1542386335aca7b396cbdf38.
+  C759 diagnostic observation and C760 exact literal-return serialization run with the same Impl.infer result.
+  At C, D and E all five sharded checks exit0 with 600,600,600,600,418 rows.
+  All 2818 exact diagnostics and instantiated returned syntax/bounds byte-identical to complete C775 terminal corpus.
+  Diagnostics SHA256 f96dc539165339b352247d79908fb65668674e1af821c335eb99c8bada6af0c3.
+  Returned schemes SHA256 ac3801a894d7d1d6b6063163ea777404be6952f7f3640398275aca064428b5a4.
+  Nonemission (198) SHA256 edb3d2696ee36462dde2d4cb438a5ca0bfe6dee0b2e484d881bb34f656183b0d.
+  50/230, 670/968, 374/526 public accept/reject. Of rejects 230/842/454 emitted common false,
+  0/0/0 emitted common none, 0/126/72 no emission. SignedPressure first-selected 0 for those panels.
+  New public successful source cases 0; no regression. New proofs concern the actual returned public schemes,
+  not a new accepted executable family.
+
+I-153:
+  lake env lean -j 1 --trust=0 -DwarningAsError=true ../notes/handoff/dots-cycle-773-numeric-audit.lean > raw.tsv
+  awk -F '\t' '$1=="NAT"{c[$7]++} END{for(k in c)print k,c[k]}' raw.tsv
+  Raw E SHA256 e3762e0b2f4dfc5841ca7cfabb2642ef37f3255388d406f809c52c0cfc214f38.
+  Grouped ledger SHA256 98a32b1a87e1fc66060cebbd9c3cc8ed744033d1c0b1973e64994929fed9cf9e.
+  Same raw as C775 final, 3904 reachable Goal constants, 3162 definitions, 23837 literals: a460, b23369, c8.
+  c corresponds to one semantic fixed-depth search site (GroundHorizon.uncertifiedDepths), not eight.
+  Prior C773 depth-64 negative result unchanged. Independent positive nested data projection was run to depth64
+  in this cycle. These are different fixture families.
+
+Scope of exclusions: not the repository-wide verify-lean.sh/hosted CI, not Yulang2 real execution.
+Do not infer effects, type constructors, type intervals or full pure-core completeness from these scoped results.
+
+--- Strict imported public-chain audit: actual output ---
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.ConstraintLanguage.written_structure_return_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_projected_open_arrow_along' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_projected_open_data_along' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_live_projected_open_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_allocated_port_tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_planned_allocated_port_tree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ConstraintLanguage.live_projected_arrow_admitted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.ApplyPrincipal.complete_called_projected_open_arrow' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+--- Root independent check: actual output ---
+'Yulang.Goal.C776LiveNestedProjection.forced_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776LiveNestedProjection.returned_typed' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776LiveNestedProjection.actual_projected_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Yulang.Goal.C776LiveNestedProjection.actual_chain_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C776LiveNestedProjection.actual_live_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C776LiveNestedProjection.actual_arrow_chain' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C776LiveNestedProjection.actual_called_arrow_principal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+--- Independent universal-label fixture ---
+Save only the following Lean block as a scratch file; run from goal with
+lake env lean -j 1 --trust=0 -DwarningAsError=true <fixture>.lean
+import Goal.ApplyPrincipal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 14000
+set_option maxHeartbeats 150000000
+open Yulang.Goal
+namespace Yulang.Goal.C776LiveNestedProjection
+
+abbrev env : Env := ⟨[],[]⟩
+abbrev outer : List Binding := [.parameter .int]
+
+open ApplyPrincipal
+def pathType : List Nat → MonoTy
+  | [] => .int
+  | i::rest => .record (.cons i (pathType rest) .nil)
+
+private theorem path_typed {ctx : List Binding}
+    (y : LocalTyping [] ctx (.var 0) (.int : MonoTy)) (labels : List Nat) :
+    LocalTyping [] ctx (arrowInputDatum labels) (pathType labels) := by
+  induction labels with
+  | nil => exact y
+  | cons i ls ih => exact .record (.cons ih .nil)
+
+theorem actual_called_arrow_target (label : Nat) (path : List Nat) :
+    Typing env (.lam (calledProjectedOpenArrow label path)) (.arrow .int (pathType path)) := by
+  have y : LocalTyping [] (.parameter .int::outer) (.var 0) (.int : MonoTy) :=
+    .var rfl (.parameter (PolarView.demandView_guarantees .int))
+  have x : LocalTyping [] outer (.var 0) (.int : MonoTy) :=
+    .var rfl (.parameter (PolarView.demandView_guarantees .int))
+  have f : LocalTyping [] outer (.lam (arrowInputDatum path)) (.arrow .int (pathType path) : MonoTy) :=
+    .lam (path_typed y path)
+  have pick : LocalTyping [] outer (.field (.record [(label,.lam (arrowInputDatum path))]) label)
+      (.arrow .int (pathType path) : MonoTy) := .field (.record (.cons f .nil))
+  have checks : Accepts CastTable.empty (.int : MonoTy) (.int : Demand) := by
+    intro k p h
+    cases k <;> cases p <;> exact h
+  exact .lam (.app pick (.check x checks))
+
+theorem actual_called_arrow_principal (label : Nat) (path : List Nat) :
+    ∃ scheme inst, Impl.infer env (.lam (calledProjectedOpenArrow label path)) = .ok scheme ∧
+      scheme.Instance inst ∧ Subtype inst (.arrow .int (pathType path)) :=
+  complete_called_projected_open_arrow env label path _ (actual_called_arrow_target label path)
+
+#print axioms actual_called_arrow_principal
+end Yulang.Goal.C776LiveNestedProjection
+
+--- Authored normalized-reader boundary (not known to be emitted) ---
+Use the same strict command, or --run after the flags for its diagnostic output.
+import Goal.GraphNormalize
+import Lean.Elab.Term
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxHeartbeats 3000000
+open Yulang.Goal
+open Lean Elab Term
+
+elab "normalizerDecl3" suffix:str : term => do
+  let key := ("_private.Goal.FiniteTypeSyntax".toName.num 0).append suffix.getString.toName
+  return mkApp (mkConst key) (mkNatLit 3)
+
+namespace Yulang.Goal.C776ConsumedSlotRemains
+open ConstraintLanguage
+
+abbrev start : List (Bound (Fin 3)) :=
+  [.accepts (.arrow .any (.param 1)) (.param 0), .subtype (.param 0) (.arrow .never (.param 2))]
+abbrev finish : List (Bound (Fin 3)) :=
+  [.accepts (.param 1) (.param 0), .subtype (.param 0) (.param 2)]
+
+def take3 : List (Bound (Fin 3)) → List (Fin 3) → Option (List (Fin 3) × List (Bound (Fin 3))) :=
+  normalizerDecl3 "Yulang.Goal.ConstraintLanguage.SignedCut.takeCut"
+
+def shape : Scheme := ⟨3,start,.unit⟩
+def rest : Scheme := ⟨3,finish,.unit⟩
+
+theorem nakedCutCannot : SignedCut.eliminatePort 0 start = none := rfl
+theorem varianceCannot : SignedCut.eliminateCovariantPort 0 start = none := rfl
+theorem exactSelected : take3 start [0,1,2] = some ([1,2],finish) := rfl
+theorem residualMentionsSpent :
+    (0 : Fin 3) ∉ ([1,2] : List (Fin 3)) ∧
+    (0 : Fin 3) ∈ ResidualComponents.variables (.param 0 : Ty (Fin 3) .demand) ∧
+    (0 : Fin 3) ∈ ResidualComponents.variables (.param 0 : Ty (Fin 3) .producer) := by decide
+theorem startsUnreadable : (readOutputNetwork shape).isSome = false := rfl
+theorem endsReadable : (readOutputNetwork rest).isSome = true := rfl
+theorem realPreparation : prepareOutputDecision shape = rest := rfl
+
+#print axioms exactSelected
+#print axioms residualMentionsSpent
+#print axioms realPreparation
+
+
+abbrev openRecord : Ty (Fin 3) .producer := .record (.cons 3 (.param 1) .nil)
+abbrev openStart : List (Bound (Fin 3)) :=
+  [.accepts (.arrow .any openRecord) (.param 0),
+    .subtype (.param 0) (.arrow .never (.param 2))]
+abbrev openFinish : List (Bound (Fin 3)) :=
+  [.accepts openRecord (.param 0), .subtype (.param 0) (.param 2)]
+theorem selectedOpenResult :
+    take3 openStart [0,1,2] = some ([1,2],openFinish) := rfl
+theorem selectedResidualStillUnreadable :
+    (readOutputNetwork ⟨3,openFinish,.unit⟩).isSome = false := rfl
+#print axioms selectedOpenResult
+#print axioms selectedResidualStillUnreadable
+
+
+abbrev selfField : Bound (Fin 3) := .subtype (.param 1) (.record (.cons 9 (.param 1) .nil))
+abbrev blocked : Scheme := ⟨3,openStart ++ [selfField],.unit⟩
+theorem blockedUnreadable :
+    (readOutputNetwork (prepareOutputDecision blocked)).isSome = false := rfl
+
+#print axioms blockedUnreadable
+
+
+abbrev blockedResidual : Scheme :=
+  ⟨3,[selfField,.accepts openRecord (.param 0)],.unit⟩
+theorem blockedPrep : prepareOutputDecision blocked = blockedResidual := rfl
+
+def bottomAtOne (i : Fin 3) : MonoTy := if i = 1 then .never else .any
+def blockedModel : Lexical.Assignment 3
+  | .producer,i => bottomAtOne i
+  | .demand,i => PolarView.demandView (bottomAtOne i)
+
+theorem residualHasModel : blockedResidual.Instance .unit := by
+  refine ⟨blockedModel,fun i => PolarView.demandView_guarantees _,?_,rfl⟩
+  intro row seen
+  rcases List.mem_cons.mp seen with rfl | tail
+  · exact Order.never_is_bottom _
+  · rw [List.mem_singleton.mp tail]
+    exact FunctionOrder.acceptsAny _ _
+
+theorem originalHasModel : ∃ t, blocked.Instance t := by
+  apply (prepare_output_decision_exact blocked).mp
+  rw [blockedPrep]
+  exact ⟨.unit,residualHasModel⟩
+
+#print axioms blockedPrep
+#print axioms originalHasModel
+
+
+abbrev midBlocked : List (Bound (Fin 3)) :=
+  [selfField,.accepts openRecord (.param 0),.subtype (.param 0) (.param 2)]
+theorem blockedFirstCut :
+    take3 blocked.bounds [0,1,2] = some ([1,2],midBlocked) := rfl
+theorem blockedNextCut :
+    take3 midBlocked [1,2] = some ([1],blockedResidual.bounds) := rfl
+theorem blockedNoMore : take3 blockedResidual.bounds [1] = none := rfl
+#print axioms blockedFirstCut
+#print axioms blockedNextCut
+#print axioms blockedNoMore
+
+def report : IO Unit := do
+  IO.println s!"preparedReader={(readOutputNetwork (prepareOutputDecision blocked)).isSome}"
+  IO.println s!"signedGrammar={signedWrittenGrammar blocked}"
+  IO.println s!"common={checkWrittenOutputGraph blocked}"
+  IO.println s!"normalized={GraphNormalize.decision blocked}"
+end Yulang.Goal.C776ConsumedSlotRemains
+
+def main := Yulang.Goal.C776ConsumedSlotRemains.report
+
+--- Boundary audit: actual output (strict --run) ---
+'Yulang.Goal.C776ConsumedSlotRemains.exactSelected' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.residualMentionsSpent' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.realPreparation' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.selectedOpenResult' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.selectedResidualStillUnreadable' depends on axioms: [propext]
+'Yulang.Goal.C776ConsumedSlotRemains.blockedUnreadable' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.blockedPrep' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.originalHasModel' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.blockedFirstCut' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.blockedNextCut' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.C776ConsumedSlotRemains.blockedNoMore' depends on axioms: [propext, Quot.sound]
+preparedReader=false
+signedGrammar=true
+common=(some true)
+normalized=none
