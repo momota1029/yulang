@@ -61,7 +61,8 @@ pub type ref 'e 'a with:
 この入口はコールバックを一つ取る field を対象とする。コールバックの入力と出力は
 struct の型引数、field の結果は型引数または `()`、行は変数の和に限る。
 受け手の型引数とコールバックの型、操作の印は呼び出し側から与える。
-ソース中の参照の構築、更新、読み出しの実行や、操作の型引数の推論は含まない。
+この API だけでは参照の構築や更新を実行しない。局所参照をまとめて処理する例は
+[run_local](examples/run_local.rs) を参照。
 
 ### コールバックを単相化して実行する
 
@@ -91,6 +92,42 @@ nominal 型の名前と型引数、外側の区間制約を受け取る。次の
 ```sh
 cargo test --locked -p yu-core --features syntax,jit --test callbacks
 ```
+
+## 局所参照の更新と読み出しを実行する
+
+```sh
+cargo run --locked -q -p yu-core --features syntax,jit --example run_local <<'EOF'
+my $a = 7
+my &b = &a
+&b.run (\v -> v)
+&b = 42
+$a
+EOF
+```
+
+別名 `&b` から更新した値を `$a` で読むので、結果は `42` になる。
+`--features syntax` なら VM で実行する。コマンドの `run_local` の後に
+`-- --image` を付けると、実行前の単相化した命令列が JSON で得られる。
+この例の本体は定数 42 を返す一命令で、実行時の参照の割り当てや handler の探索はない。
+
+[prelude](../../lib/std/prelude.yu) に状態を渡して再開する handler、
+`ref` の構築関数、更新の途中で抜けて値を返す `get` を記述している。
+`get` では戻り型が `never` の `sub::return a` を直接使う。
+[§4.6](../../spec/04-types.md) の例の末尾にある `...` はこの入口では扱わない。
+
+[Prelude::local](src/effect/nominal/syntax/local.rs) は、呼び出し側が
+`Bindings` で指定した宣言を解決し、実際の操作の型、捕捉する腕、構築関数と
+読み出しの本体を調べる。型が一致するだけではコールバックが実行される保証はない。
+[Scope::compile](src/effect/nominal/syntax/local.rs) は初期値、各更新、読み出しの
+制約を一つの型区間で解く。操作を [Fold](src/effect/fold.rs) に順に渡し、
+未処理の要求があれば閉じた命令列の出力を拒否する。
+[テスト](tests/local.rs) では再開時の状態を変えた場合と、浅い継続をそのまま再開した場合も調べる。
+
+対象は一つの参照、別名、整数または真偽値の代入、引数か定数を返す閉じた更新、
+最後の一度の読み出しに限る。`&a::run 7 (\&a -> { &a = 42; $a })` も同じ経路を通る。
+複数の参照、任意の式や handler、一般の第一級の参照はこの入口の対象外である。
+[Lean の証明](../../lean/Fresh/README.md#struct-の-rank-2-フィールド) は
+名前解決後の操作列と制約を扱う。
 
 ## 命令列を出力する
 

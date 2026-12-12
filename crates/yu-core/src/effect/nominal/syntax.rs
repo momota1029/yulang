@@ -1,4 +1,4 @@
-//! Surface entry for declarations followed by a closed enum case.
+//! Surface entries for closed enum cases, callback fields and local handlers.
 //! Unsupported forms are reported before handing operands to the VM.
 use super::{Error, Program, Source};
 use std::{ops::Range, sync::Arc};
@@ -6,10 +6,12 @@ use yu_syntax::{
     SyntaxEnvironment, SyntaxKind as K, SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
 };
 
+mod acts;
 mod callbacks;
 mod declarations;
 mod expressions;
 mod fields;
+pub mod local;
 mod patterns;
 mod prelude;
 pub use callbacks::Receiver;
@@ -39,6 +41,9 @@ pub enum Cause {
     WrongEnum,
     Field(FieldError),
     InconsistentTypes,
+    Unhandled(crate::effect::Mark),
+    InvalidHandler,
+    InvalidConstruction,
     Arity,
     IntegerRange,
     Type(Error),

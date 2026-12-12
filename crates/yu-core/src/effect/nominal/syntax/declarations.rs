@@ -1,5 +1,5 @@
-use super::fields::Structure;
 use super::{Cause, Diagnostic, K, Node, children, error, identifier, one, tokens, unsupported};
+use super::{acts::Act, fields::Structure};
 use crate::effect::nominal::{Decl, Key};
 use std::{collections::HashMap, sync::Arc};
 
@@ -8,6 +8,7 @@ pub(super) struct Scope {
     parent: Option<Arc<Scope>>,
     types: Vec<Arc<Definition>>,
     owners: HashMap<String, usize>,
+    pub(super) acts: HashMap<String, Act>,
     pub(super) structures: HashMap<String, Structure>,
     // None means two distinct glob candidates. Ambiguity is reported
     // when the name is used, never while importing the module.
@@ -42,8 +43,22 @@ impl Scope {
         if node.kind() == K::UseDeclaration {
             return self.import(node);
         }
+        if node.kind() == K::ActDeclaration {
+            let (name, act) = Act::parse(node, self.acts.len() as u64)?;
+            if self.owners.contains_key(&name)
+                || self.structures.contains_key(&name)
+                || self.acts.contains_key(&name)
+            {
+                return Err(error(node, Cause::Duplicate(name)));
+            }
+            self.acts.insert(name, act);
+            return Ok(());
+        }
         let name = identifier(node)?;
-        if self.owners.contains_key(&name) || self.structures.contains_key(&name) {
+        if self.owners.contains_key(&name)
+            || self.structures.contains_key(&name)
+            || self.acts.contains_key(&name)
+        {
             return Err(error(node, Cause::Duplicate(name)));
         }
         match node.kind() {

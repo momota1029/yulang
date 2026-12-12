@@ -1,8 +1,11 @@
 //! Resolve type parameters once at the declaration. Only parameters
 //! outside the receiver are local to a field (§4.6).
 use super::{
-    Cause, Diagnostic, K, Node, children, declarations::parameters, error, identifier, one, tokens,
-    unsupported,
+    Cause, Diagnostic, K, Node,
+    acts::{Reader, statements},
+    children,
+    declarations::parameters,
+    error, identifier, one, tokens, unsupported,
 };
 use crate::{
     effect::{
@@ -27,6 +30,7 @@ pub enum FieldError {
 }
 
 pub(super) struct Structure {
+    pub(super) readers: HashMap<String, Reader>,
     kinds: Vec<Option<Kind>>,
     fields: HashMap<String, Signature>,
 }
@@ -52,6 +56,29 @@ enum Slot {
 }
 
 impl Structure {
+    /// Substitute the arguments of a single-field construction with
+    /// one value parameter and one operation row, in declaration order.
+    pub(super) fn construct(
+        &self,
+        name: &str,
+        value: Term,
+        effects: Row,
+    ) -> Result<Field, FieldError> {
+        let v = Argument::Value(value);
+        let e = Argument::Effects(effects);
+        if self.fields.len() != 1 {
+            return Err(FieldError::Arity);
+        }
+        let args = match self.kinds.as_slice() {
+            // A missing occurrence leaves a parameter unconstrained.
+            // The body must still pass the rigid effect check below.
+            [Some(Kind::Value), Some(Kind::Effects) | None] => [v, e],
+            [Some(Kind::Effects) | None, Some(Kind::Value)] => [e, v],
+            _ => return Err(FieldError::Arity),
+        };
+        self.field(name, &args)
+    }
+
     pub(super) fn slot(&self, name: &str) -> Option<usize> {
         self.fields.get(name).map(|s| s.index)
     }
@@ -108,6 +135,7 @@ impl Structure {
             .transpose()?
             .unwrap_or_default();
         let mut fields = HashMap::new();
+        let mut readers = HashMap::new();
         let mut kinds = vec![None; params.len()];
         let mut add = |field: Node| {
             if field.kind() != K::StructField {
@@ -131,18 +159,35 @@ impl Structure {
                 .filter(|n| n.kind() == K::DeclarationCompanion)
                 .ok_or_else(|| unsupported(node))?;
             let body = one(&companion, K::DeclarationCompanionIndentedBody)?;
-            let inner = one(&one(&body, K::Statement)?, K::StructDeclaration)?;
+            let mut members = statements(&body);
+            let inner = one(
+                &members.next().ok_or_else(|| unsupported(&body))?,
+                K::StructDeclaration,
+            )?;
             if identifier(&inner)? != "self" || parts.next().is_some() {
                 return Err(unsupported(node));
             }
             inner.children().try_for_each(&mut add)?;
+            for member in members {
+                let (name, reader) = Reader::parse(&one(&member, K::BindingStatement)?)?;
+                if !fields.contains_key(&reader.field) {
+                    return Err(error(&member, Cause::Unknown(reader.field)));
+                }
+                if fields.contains_key(&name) || readers.insert(name.clone(), reader).is_some() {
+                    return Err(error(&member, Cause::Duplicate(name)));
+                }
+            }
         } else {
             parts.try_for_each(&mut add)?;
         }
         if fields.is_empty() {
             return Err(unsupported(node));
         }
-        Ok(Self { kinds, fields })
+        Ok(Self {
+            kinds,
+            fields,
+            readers,
+        })
     }
 }
 

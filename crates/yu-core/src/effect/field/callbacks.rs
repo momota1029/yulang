@@ -24,6 +24,27 @@ pub enum Body {
     Bit(bool),
 }
 
+impl Body {
+    pub(crate) fn constrain(self, field: &Field, problem: &mut Problem) {
+        let input = &field.expected.input;
+        let actual = match self {
+            Body::Input => Arrow {
+                input: input.clone(),
+                output: input.clone(),
+            },
+            Body::Int(_) => Arrow {
+                input: Term::Any,
+                output: Term::Atom(Base::Int),
+            },
+            Body::Bit(_) => Arrow {
+                input: Term::Any,
+                output: Term::Atom(Base::Bool),
+            },
+        };
+        field.constrain(actual, problem);
+    }
+}
+
 impl Calls {
     pub fn solution(&self) -> &Solution {
         &self.solution
@@ -122,22 +143,7 @@ impl Batch {
                 e.insert(field)
             }
         };
-        let input = &field.expected.input;
-        let actual = match body {
-            Body::Input => Arrow {
-                input: input.clone(),
-                output: input.clone(),
-            },
-            Body::Int(_) => Arrow {
-                input: Term::Any,
-                output: Term::Atom(Base::Int),
-            },
-            Body::Bit(_) => Arrow {
-                input: Term::Any,
-                output: Term::Atom(Base::Bool),
-            },
-        };
-        field.constrain(actual, &mut self.problem);
+        body.constrain(field, &mut self.problem);
         self.sites.push((slot, body));
         Ok(())
     }

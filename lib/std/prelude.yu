@@ -4,6 +4,22 @@ pub use opt::*
 pub enum result 'ok 'err = ok 'ok | err 'err
 pub use result::*
 
+pub act sub 'a:
+    pub return: 'a -> never
+    pub sub(x: [_] 'a): 'a = catch x:
+        return a, _ -> a
+        a -> a
+
 pub type ref 'e 'a with:
     struct self:
         run: ('a -> ['f] 'a) -> ['e, 'f] ()
+    pub r.get() = sub::sub: r.run \a -> sub::return a
+
+pub act var 'a:
+    pub get: () -> 'a
+    pub set: 'a -> ()
+    pub run(v: 'a, x: [_] 'r): 'r = catch x:
+        get(), k -> run v: k v
+        set w, k -> run w: k()
+        y -> y
+    pub var_ref() = ref { run: \f -> set (f (get())) }

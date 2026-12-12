@@ -27,3 +27,7 @@ required-features = ["jit"]
 [[example]]
 name = "run_enum"
 required-features = ["syntax"]
+
+[[example]]
+name = "run_local"
+required-features = ["syntax"]

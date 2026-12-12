@@ -21,6 +21,17 @@ pub struct Receiver<'a> {
 }
 
 impl Prelude {
+    pub(super) fn callback(&self, arg: &Node) -> Result<Body, Diagnostic> {
+        let expr = strip(&argument(arg)?)?;
+        let lambda = one(&expr, K::LambdaExpression)?;
+        Ok(match self.exports.lambda(&lambda)? {
+            Instr::Read(0) => Body::Input,
+            Instr::Lit(Value::Int(x)) => Body::Int(x),
+            Instr::Lit(Value::Bit(x)) => Body::Bit(x),
+            _ => return Err(unsupported(&lambda)),
+        })
+    }
+
     /// The receiver and ambient inequalities come from the enclosing scope.
     /// All calls on the receiver share one interval solution.
     pub fn compile_callbacks(
@@ -46,14 +57,7 @@ impl Prelude {
             let slot = owner
                 .slot(&name)
                 .ok_or_else(|| error(&label, Cause::Unknown(name.clone())))?;
-            let expr = strip(&argument(&arg)?)?;
-            let lambda = one(&expr, K::LambdaExpression)?;
-            let body = match self.exports.lambda(&lambda)? {
-                Instr::Read(0) => Body::Input,
-                Instr::Lit(Value::Int(x)) => Body::Int(x),
-                Instr::Lit(Value::Bit(x)) => Body::Bit(x),
-                _ => return Err(unsupported(&lambda)),
-            };
+            let body = self.callback(&arg)?;
             batch
                 .push(slot, body, || owner.field(&name, receiver.args))
                 .map_err(|e| error(&label, Cause::Field(e)))?;
