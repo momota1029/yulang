@@ -51,6 +51,7 @@ import Fresh.LogicTotal
 import Fresh.EscapeBound
 import Fresh.NominalBound
 import Fresh.RefInterval
+import Fresh.FieldProjection
 import Fresh.LogicFair
 
 open Fresh
@@ -8712,3 +8713,20 @@ private def askInt : Call 1 := ⟨.atom .int,.atom .int,[askOp]⟩
     (system [(⟨.app "box" (.var 2),.app "box" (.atom .int),[askOp]⟩ : Call 1)]
       0 (.app "box" (.atom .int)) [.app "box" (.atom .int)])).isSome
 end Fresh.Effect.Branch.Ref
+
+#print axioms Fresh.Effect.Branch.Open.Transfer.project_exact
+#print axioms Fresh.Effect.Branch.Open.Transfer.output_size
+#print axioms Fresh.Effect.Branch.Open.Transfer.principal
+
+namespace Fresh.Effect.Branch.Open
+private def sourceOp : Mark 1 := raw ⟨11,0⟩
+private def outerOp : Mark 1 := raw ⟨12,0⟩
+private def innerOp : Mark 1 := raw ⟨13,0⟩
+private def route (src dst : List Nat) : Transfer 1 :=
+  ⟨⟨[innerOp],src⟩,⟨[outerOp],dst⟩⟩
+#guard (route [1] [1]).project [sourceOp,innerOp] = some [outerOp,sourceOp]
+#guard (route [1,2] [2,1]).project [sourceOp] = some [outerOp,sourceOp]
+#guard (route [1,2] [1]).project [sourceOp] = some [outerOp]
+#guard (route [] [1]).project [sourceOp] = none
+#guard (route [] [1]).project [innerOp] = some [outerOp]
+end Fresh.Effect.Branch.Open
