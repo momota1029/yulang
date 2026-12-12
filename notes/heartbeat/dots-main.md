@@ -1,12 +1,11 @@
 # dots-main heartbeat
 
-cycle: 786
-status: completed
-started: 2026-12-12T09:30:00Z
-updated: 2026-12-12T10:20:00Z
-elapsed_min: 50.00
-activity: 固定版の対象ビルド・厳格公理監査・kernel replay・実行対照を確認済み
+cycle: 787
+status: running
+started: 2026-12-12T10:30:00Z
+updated: 2026-12-12T10:30:00Z
+elapsed_min: 0.00
+activity: 型変数の共有を保ったまま、基本型の上下限が解ける条件を証明中
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 次は基本型の上下限に対する有限グラフの厳密な判定を、候補の解の有無の証明へつなぐ。v2 完了までは v3 に着手しない。
-report: notes/handoff/dots-cycle-786.md
+resume_hint: 前回の共有 case を基点に、有限グラフの判定を発行済みの制約へつなぐ。
