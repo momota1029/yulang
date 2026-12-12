@@ -18319,8 +18319,8 @@ private def projectedCallRow {n : Nat}
     (fn : Fin n) (arg : Ty (Fin n) .demand) (ret : Ty (Fin n) .producer) : Bound (Fin n) :=
   .subtype (.param fn) (.arrow arg ret)
 
-private def projectedArrowLower {n : Nat} (fn arg : Fin n) (out : Ty (Fin n) .producer) :
-    Bound (Fin n) := .subtype (.arrow (.param arg) out) (.param fn)
+private def projectedArrowLower {n : Nat} (fn : Fin n) (arg : Ty (Fin n) .demand) (out : Ty (Fin n) .producer) :
+    Bound (Fin n) := .subtype (.arrow arg out) (.param fn)
 
 private def closedCallPressure {n : Nat} (fn : Fin n) : Bound (Fin n) :=
   .accepts (.param fn) (.arrow .never .any)
@@ -18336,22 +18336,22 @@ private theorem straight_shape_cut {n : Nat} (i : Fin n) (rows next : List (Boun
   simp [sameSlot]
 
 set_option maxHeartbeats 1500000 in
-private theorem open_arrow_call_domain_step {n : Nat} (formal ret callee y : Fin n)
+private theorem open_arrow_call_domain_step {n : Nat} (formal ret callee : Fin n) (d : Ty (Fin n) .demand)
     (distinctFn : callee ≠ formal) (distinctRet : ret ≠ formal)
     (result : Ty (Fin n) .producer)
-    (away : skipsSlot formal (.arrow (.param y) result : Ty (Fin n) .producer) = true)
+    (away : skipsSlot formal (.arrow d result : Ty (Fin n) .producer) = true)
     (left : List (Fin n)) :
-    takeCut [projectedCallRow callee (.param formal) (.param ret),projectedArrowLower callee y result]
+    takeCut [projectedCallRow callee (.param formal) (.param ret),projectedArrowLower callee d result]
       (formal::left) =
-      some (left,[projectedCallRow callee .never (.param ret),projectedArrowLower callee y result]) := by
+      some (left,[projectedCallRow callee .never (.param ret),projectedArrowLower callee d result]) := by
   let head := projectedCallRow callee (.param formal) (.param ret)
-  let tail := projectedArrowLower callee y result
+  let tail := projectedArrowLower callee d result
   let after := projectedCallRow callee .never (.param ret)
   have notFlat : allCutPieces formal [head,tail] = none := by
     have definitely : cutPiece formal head = none := by
       simp [head,projectedCallRow,cutPiece,skipsBoundSlot,skipsSlot,withoutViews,slotName,distinctFn]
     simp [allCutPieces,definitely]
-  have both := absent_slot_keeps_both formal .never .never (.arrow (.param y) result) away
+  have both := absent_slot_keeps_both formal .never .never (.arrow d result : Ty (Fin n) .producer) away
   have varHead : covariantBound formal head = true := by
     simp [head,projectedCallRow,covariantBound,keepsDemand,keepsProducer,withoutViews,
       onlyNegative,onlyPositive,cutHere,distinctRet,Polarity.flip]
@@ -18364,7 +18364,7 @@ private theorem open_arrow_call_domain_step {n : Nat} (formal ret callee y : Fin
     simp [head,after,projectedCallRow,fixedBound,Ty.subst,fixedSlotWritten,distinctFn,
       distinctRet,MonomorphicCtor.liftClosed] <;> rfl
   have fixTail : fixedBound formal .never .never tail = tail := by
-    change Bound.subtype ((Ty.arrow (.param y) result : Ty (Fin n) .producer).subst
+    change Bound.subtype ((Ty.arrow d result : Ty (Fin n) .producer).subst
       (fixedSlotWritten formal .never .never))
       ((Ty.param callee).subst (fixedSlotWritten formal .never .never)) = tail
     rw [both.1]
@@ -18390,14 +18390,14 @@ private theorem open_arrow_call_domain_step {n : Nat} (formal ret callee y : Fin
   rw [straight_shape_cut formal _ _ left plain,remain]
 
 set_option maxHeartbeats 1500000 in
-private theorem open_arrow_call_result_step {n : Nat} (ret callee y : Fin n)
+private theorem open_arrow_call_result_step {n : Nat} (ret callee : Fin n) (d : Ty (Fin n) .demand)
     (distinctFn : callee ≠ ret) (result : Ty (Fin n) .producer)
-    (away : skipsSlot ret (.arrow (.param y) result : Ty (Fin n) .producer) = true)
+    (away : skipsSlot ret (.arrow d result : Ty (Fin n) .producer) = true)
     (left : List (Fin n)) :
-    takeCut [projectedCallRow callee .never (.param ret),projectedArrowLower callee y result]
-      (ret::left) = some (left,[closedCallPressure callee,projectedArrowLower callee y result]) := by
+    takeCut [projectedCallRow callee .never (.param ret),projectedArrowLower callee d result]
+      (ret::left) = some (left,[closedCallPressure callee,projectedArrowLower callee d result]) := by
   let head := projectedCallRow callee .never (.param ret)
-  let tail := projectedArrowLower callee y result
+  let tail := projectedArrowLower callee d result
   let after := projectedCallRow callee .never .any
   have notFlat : allCutPieces ret [head,tail] = none := by
     have definitely : cutPiece ret head = none := by
@@ -18411,7 +18411,7 @@ private theorem open_arrow_call_result_step {n : Nat} (ret callee y : Fin n)
   have nothing : (allCutPieces ret [head,tail]).attach = none := by simp [Option.attach,notFlat]
   have noPair : pairedCut ret [head,tail] (ret::left) = none := by
     simp [pairedCut,certifiedSharedCallCut,nothing]
-  have both := absent_slot_keeps_both ret .any .any (.arrow (.param y) result) away
+  have both := absent_slot_keeps_both ret .any .any (.arrow d result : Ty (Fin n) .producer) away
   have antiHead : antitoneBound ret head = true := by
     simp [head,projectedCallRow,antitoneBound,keepsDemand,keepsProducer,withoutViews,
       onlyPositive,onlyNegative,cutHere,distinctFn]
@@ -18423,7 +18423,7 @@ private theorem open_arrow_call_result_step {n : Nat} (ret callee y : Fin n)
     simp [head,after,projectedCallRow,fixedBound,Ty.subst,fixedSlotWritten,distinctFn,
       MonomorphicCtor.liftClosed] <;> rfl
   have fixTail : fixedBound ret .any .any tail = tail := by
-    change Bound.subtype ((Ty.arrow (.param y) result : Ty (Fin n) .producer).subst
+    change Bound.subtype ((Ty.arrow d result : Ty (Fin n) .producer).subst
       (fixedSlotWritten ret .any .any))
       ((Ty.param callee).subst (fixedSlotWritten ret .any .any)) = tail
     rw [both.1]
@@ -18461,18 +18461,80 @@ private theorem open_arrow_call_result_step {n : Nat} (ret callee y : Fin n)
   rw [takeAmong,selected]
   simp [sameSlot,remain]
 
-private theorem open_arrow_live_cut {n : Nat} (callee y : Fin n) (out : Ty (Fin n) .producer)
-    (away : skipsSlot callee (.arrow (.param y) out : Ty (Fin n) .producer) = true)
+end SignedCut
+
+/-- Demand built from local writes, without testing a solver answer. A meet
+may contain one or many occurrences of the same source binder. -/
+inductive LocalCallInput {n : Nat} : Ty (Fin n) .demand → Prop
+  | top : LocalCallInput .any
+  | slot (i : Fin n) : LocalCallInput (.param i)
+  | both {d e : Ty (Fin n) .demand} : LocalCallInput d → LocalCallInput e →
+      LocalCallInput (.inter d e)
+
+namespace SignedCut
+
+private def bottomInput {n : Nat} (i : Fin n) : Bound (Fin n) :=
+  .accepts .never (.param i)
+
+private def afterExpansion {n : Nat} (rows : List (Bound (Fin n))) : List (Bound (Fin n)) :=
+  pruneTrivial ((rows.flatMap exposeKnownArrows).flatMap factorOneClosedComparison)
+
+private theorem after_expansion_append {n : Nat} (xs ys : List (Bound (Fin n))) :
+    afterExpansion (xs ++ ys) = afterExpansion xs ++ afterExpansion ys := by
+  simp [afterExpansion,pruneTrivial,List.flatMap_append,List.filter_append]
+
+private theorem bottom_inputs_after_peel {n : Nat} {d : Ty (Fin n) .demand}
+    (h : LocalCallInput d) (fuel : Nat) (enough : GroundCheck.nodeCount d ≤ fuel) :
+    ∃ is : List (Fin n),
+      afterExpansion (GraphStructural.peel fuel (.accepts .never d)) = is.map bottomInput := by
+  induction h generalizing fuel with
+  | top =>
+    exact ⟨[],by rw [peel_stays _ rfl]; rfl⟩
+  | slot i =>
+    exact ⟨[i],by rw [peel_stays _ rfl]; rfl⟩
+  | @both d e left right ihL ihR =>
+    cases fuel with
+    | zero => simp [GroundCheck.nodeCount] at enough
+    | succ rem =>
+      have ed : GroundCheck.nodeCount d ≤ rem := by
+        simp [GroundCheck.nodeCount] at enough
+        omega
+      have ee : GroundCheck.nodeCount e ≤ rem := by
+        simp [GroundCheck.nodeCount] at enough
+        omega
+      obtain ⟨xs,ex⟩ := ihL rem ed
+      obtain ⟨ys,ey⟩ := ihR rem ee
+      refine ⟨xs++ys,?_⟩
+      have first : GraphStructural.step (.accepts .never (.inter d e)) =
+          some [.accepts .never d,.accepts .never e] := rfl
+      rw [GraphStructural.peel,first]
+      change afterExpansion (GraphStructural.peel rem (.accepts .never d) ++
+        (GraphStructural.peel rem (.accepts .never e) ++ [])) = _
+      rw [List.append_nil,after_expansion_append,ex,ey,List.map_append]
+
+private theorem bottom_inputs_readable {n : Nat} (is : List (Fin n)) :
+    (readOutputRows (is.map bottomInput)).isSome = true := by
+  induction is with
+  | nil => rfl
+  | cons i is ih =>
+    have h : readOutputRow (bottomInput i) = some (.cap i .never true) := rfl
+    obtain ⟨g,seen⟩ := Option.isSome_iff_exists.mp ih
+    simp [readOutputRows,h,seen]
+
+private theorem open_arrow_live_cut {n : Nat} (callee : Fin n) (d : Ty (Fin n) .demand)
+    (out : Ty (Fin n) .producer) (writtenInput : LocalCallInput d)
+    (away : skipsSlot callee (.arrow d out : Ty (Fin n) .producer) = true)
     (simple : (∃ i, out = .param i) ∨ ∃ fs, out = .record fs)
     (left : List (Fin n)) :
-    takeCut [closedCallPressure callee,projectedArrowLower callee y out] (callee::left) =
-      some (left,[.accepts .never (.param y)]) := by
+    ∃ leafs : List (Fin n),
+      takeCut [closedCallPressure callee,projectedArrowLower callee d out] (callee::left) =
+        some (left,leafs.map bottomInput) := by
   let need : Ty (Fin n) .demand := .arrow .never .any
-  let ps : List (Piece n) := [.fromAcc need,.intoSub (.arrow (.param y) out)]
-  let r := [closedCallPressure callee,projectedArrowLower callee y out]
-  let one : Bound (Fin n) := .accepts .never (.param y)
+  let ps : List (Piece n) := [.fromAcc need,.intoSub (.arrow d out)]
+  let r := [closedCallPressure callee,projectedArrowLower callee d out]
+  let one : Bound (Fin n) := .accepts .never d
   let two : Bound (Fin n) := .accepts out .any
-  let written : Bound (Fin n) := .accepts (.arrow (.param y) out) need
+  let written : Bound (Fin n) := .accepts (.arrow d out) need
   have scope : ∀ p ∈ ps, p.safe callee = true := by
     intro q h
     rcases List.mem_cons.mp h with rfl | tail
@@ -18484,35 +18546,46 @@ private theorem open_arrow_live_cut {n : Nat} (callee y : Fin n) (out : Ty (Fin 
     unfold plainCut eliminatePort
     rw [read]
     rfl
-  have opened : GraphStructural.expand written = [one,two] := by
+  let fuel := GroundCheck.nodeCount (.arrow d out : Ty (Fin n) .producer) +
+    GroundCheck.nodeCount need
+  let inputSize := GroundCheck.nodeCount d
+  have enough : inputSize ≤ fuel := by
+    change inputSize ≤ 1 + inputSize + GroundCheck.nodeCount out + GroundCheck.nodeCount need
+    omega
+  obtain ⟨leafs,folded⟩ := bottom_inputs_after_peel writtenInput fuel enough
+  have opened : GraphStructural.expand written = GraphStructural.peel fuel one ++ [two] := by
     have to : GraphStructural.step written = some [one,two] := rfl
-    have oneEnd : GraphStructural.step one = none := rfl
     have twoEnd : GraphStructural.step two = none := by
       rcases simple with ⟨a,h⟩ | ⟨a,h⟩ <;> subst out <;> rfl
     unfold GraphStructural.expand
-    change GraphStructural.peel
-      (GroundCheck.nodeCount (.arrow (.param y) out : Ty (Fin n) .producer) +
-        GroundCheck.nodeCount need + 1) written = [one,two]
+    change GraphStructural.peel (fuel+1) written = _
     rw [GraphStructural.peel,to]
-    simp [peel_stays one oneEnd,peel_stays two twoEnd]
-  have remains : reshape [written] = [one] := by
-    unfold reshape
-    change pruneTrivial (factorClosedComparisons ⟨n,[written].flatMap GraphStructural.expand,.unit⟩).bounds = _
-    rw [List.flatMap_cons,opened]
+    simp [peel_stays two twoEnd]
+  have twoGone : afterExpansion [two] = [] := by
     rcases simple with ⟨a,h⟩ | ⟨a,h⟩ <;> subst out <;> rfl
-  rw [straight_shape_cut callee _ _ left plain,remains]
+  have remains : reshape [written] = leafs.map bottomInput := by
+    unfold reshape factorClosedComparisons GraphStructural.view
+    change (([written].flatMap GraphStructural.expand).flatMap exposeKnownArrows |>.flatMap
+      factorOneClosedComparison).filter (fun r => !tautology r) = _
+    rw [List.flatMap_cons,opened,List.flatMap_nil,List.append_nil]
+    change afterExpansion (GraphStructural.peel fuel one ++ [two]) = _
+    rw [after_expansion_append,folded,twoGone,List.append_nil]
+  exact ⟨leafs,(straight_shape_cut callee _ _ left plain).trans (by rw [remains])⟩
 
 end SignedCut
 
 namespace SignedCut
 
-private theorem prepare_live_open_arrow {n : Nat} (y : Fin (n+3))
+private theorem prepare_live_open_arrow {n : Nat} (d : Ty (Fin (n+3)) .demand)
+    (writtenInput : LocalCallInput d)
     (result body : Ty (Fin (n+3)) .producer)
+    (openArrow : CloseWrittenType.close (.arrow d result) = none)
     (simple : (∃ i, result = .param i) ∨ ∃ fs, result = .record fs)
     (absent : ∀ i : Fin (n+3), i.val < 3 →
-      i ∉ ResidualComponents.variables (.arrow (.param y) result : Ty (Fin (n+3)) .producer)) :
-    prepare ⟨n+3,[projectedCallRow 2 (.param 0) (.param 1),projectedArrowLower 2 y result],body⟩ =
-      ⟨n+3,[.accepts .never (.param y)],body⟩ := by
+      i ∉ ResidualComponents.variables (.arrow d result : Ty (Fin (n+3)) .producer)) :
+    ∃ leafs : List (Fin (n+3)),
+      prepare ⟨n+3,[projectedCallRow 2 (.param 0) (.param 1),projectedArrowLower 2 d result],body⟩ =
+        ⟨n+3,leafs.map bottomInput,body⟩ := by
   let choices := List.finRange (n+3)
   let rest := (List.finRange n).map (Fin.succ ∘ Fin.succ ∘ Fin.succ)
   have active : choices = 0::1::2::rest := by
@@ -18521,29 +18594,34 @@ private theorem prepare_live_open_arrow {n : Nat} (y : Fin (n+3))
       List.map_cons,List.map_cons,List.map_cons,List.map_map,List.map_map]
     rfl
   have skip (i : Fin (n+3)) (small : i.val<3) :
-      skipsSlot i (.arrow (.param y) result : Ty (Fin (n+3)) .producer) = true := by
+      skipsSlot i (.arrow d result : Ty (Fin (n+3)) .producer) = true := by
     simp [slot_skips_iff,absent i small]
-  have first := open_arrow_call_domain_step (0 : Fin (n+3)) 1 2 y
+  have first := open_arrow_call_domain_step (0 : Fin (n+3)) 1 2 d
     (by intro h; have k := congrArg Fin.val h; change 2 = 0 at k; contradiction)
     (by intro h; have k := congrArg Fin.val h; change 1 = 0 at k; contradiction)
     result (skip 0 (by change 0 < 3; decide)) (1::2::rest)
-  have second := open_arrow_call_result_step (1 : Fin (n+3)) 2 y
+  have second := open_arrow_call_result_step (1 : Fin (n+3)) 2 d
     (by intro h; have k := congrArg Fin.val h; change 2 = 1 at k; contradiction)
     result (skip 1 (by change 1 < 3; decide)) (2::rest)
-  have third := open_arrow_live_cut (2 : Fin (n+3)) y result
+  obtain ⟨leafs,third⟩ := open_arrow_live_cut (2 : Fin (n+3)) d result writtenInput
     (skip 2 (by change 2 < 3; decide)) simple rest
   have unreadable (r : Bound (Fin (n+3))) :
-      (readOutputRows [r,projectedArrowLower 2 y result]).isSome = false := by
-    have tail : readOutputRow (projectedArrowLower (2 : Fin (n+3)) y result) = none := rfl
+      (readOutputRows [r,projectedArrowLower 2 d result]).isSome = false := by
+    have tail : readOutputRow (projectedArrowLower (2 : Fin (n+3)) d result) = none := by
+      simp [projectedArrowLower,readOutputRow,slotName,openArrow]
     cases h : readOutputRow r <;> simp [readOutputRows,h,tail]
   have advance (fuel : Nat) (ss tt : List (Bound (Fin (n+3)))) (a b : List (Fin (n+3)))
       (no : (readOutputRows ss).isSome = false) (take : takeCut ss a = some (b,tt)) :
       normalize (fuel+1) a ss = normalize fuel b tt := by simp [normalize,no,take]
-  have stop (fuel : Nat) : (normalize fuel rest [.accepts .never (.param y)]).2 =
-      [.accepts .never (.param y)] := by cases fuel <;> rfl
+  have stop (fuel : Nat) : (normalize fuel rest (leafs.map bottomInput)).2 =
+      leafs.map bottomInput := by
+    cases fuel with
+    | zero => rfl
+    | succ k => simp [normalize,bottom_inputs_readable]
+  refine ⟨leafs,?_⟩
   unfold prepare
   change (⟨n+3,(normalize (n+3) choices [projectedCallRow 2 (.param 0) (.param 1),
-    projectedArrowLower 2 y result]).2,body⟩ : Scheme) = _
+    projectedArrowLower 2 d result]).2,body⟩ : Scheme) = _
   rw [active,advance (n+2) _ _ _ _ (unreadable _) first,
     advance (n+1) _ _ _ _ (unreadable _) second,
     advance n _ _ _ _ (unreadable _) third,stop]
@@ -18551,22 +18629,24 @@ private theorem prepare_live_open_arrow {n : Nat} (y : Fin (n+3))
 end SignedCut
 
 /-- The open projected arrow is actually called through a direct lambda
-input. Its formal receives one bare source slot; its output may be an
-arbitrarily deep written record containing that input. All three
+input. Its formal is a meet of local demands; its output may be an
+arbitrarily deep written record using that input several times. All three
 preparation cuts use the same signed machine as ordinary inference. -/
-theorem live_projected_arrow_admitted {n : Nat}
-    (source : RecordTy (Fin (n+3)) .producer) (label : Nat) (y : Fin (n+3))
+theorem live_projected_arrow_demand_admitted {n : Nat}
+    (source : RecordTy (Fin (n+3)) .producer) (label : Nat) (d : Ty (Fin (n+3)) .demand)
+    (writtenInput : LocalCallInput d)
     (result body : Ty (Fin (n+3)) .producer)
-    (visible : SharedRecordCertificate.readField source label = some (.arrow (.param y) result))
+    (visible : SharedRecordCertificate.readField source label = some (.arrow d result))
+    (openArrow : CloseWrittenType.close (.arrow d result) = none)
     (simple : (∃ i, result = .param i) ∨ ∃ fs, result = .record fs)
     (absent : ∀ i : Fin (n+3), i.val < 3 →
-      i ∉ ResidualComponents.variables (.arrow (.param y) result : Ty (Fin (n+3)) .producer)) :
+      i ∉ ResidualComponents.variables (.arrow d result : Ty (Fin (n+3)) .producer)) :
     (readOutputNetwork (prepareOutputDecision
       ⟨n+3,[.subtype (.param 2) (.arrow (.param 0) (.param 1)),
         .subtype (.record source) (.record (.cons label (.param 2) .nil))],body⟩)).isSome = true := by
   let call := SignedCut.projectedCallRow (n:=n+3) 2 (.param 0) (.param 1)
   let raw : Bound (Fin (n+3)) := .subtype (.record source) (.record (.cons label (.param 2) .nil))
-  let lower := SignedCut.projectedArrowLower 2 y result
+  let lower := SignedCut.projectedArrowLower 2 d result
   let s : Scheme := ⟨n+3,[call,raw],body⟩
   have avoidHidden : ∀ keys : List (Fin (n+3)), keys.foldl (factorOneArgument body) [call,raw] = [call,raw] := by
     intro keys
@@ -18580,7 +18660,7 @@ theorem live_projected_arrow_admitted {n : Nat}
     congrArg (fun b => (⟨n+3,b,body⟩ : Scheme))
       ((factor_hidden_arguments_ordered s).trans (avoidHidden (List.finRange (n+3))))
   have compared : factorClosedComparisons s = s := rfl
-  have outerOpen := selected_open_value_keeps_outer_open source (.arrow (.param y) result) label visible rfl
+  have outerOpen := selected_open_value_keeps_outer_open source (.arrow d result) label visible openArrow
   have absentOrigin : directClosedOrigin raw = none := by
     simp [raw,directClosedOrigin,slotName,CloseWrittenType.close,outerOpen]
   have callNoOrigin : directClosedOrigin call = none := rfl
@@ -18594,11 +18674,12 @@ theorem live_projected_arrow_admitted {n : Nat}
     change (⟨n+3,[call,raw].flatMap GraphStructural.expand,body⟩ : Scheme) = _
     rw [List.flatMap_cons,expandCall,List.flatMap_cons]
     rw [show GraphStructural.expand raw = [lower] from
-      expand_projected_lower_value source (.arrow (.param y) result) label 2 visible rfl]
+      expand_projected_lower_value source (.arrow d result) label 2 visible rfl]
     rfl
-  have cut : SignedCut.prepare (GraphStructural.view s) = ⟨n+3,[.accepts .never (.param y)],body⟩ := by
+  obtain ⟨leafs,cut⟩ : ∃ leafs : List (Fin (n+3)),
+      SignedCut.prepare (GraphStructural.view s) = ⟨n+3,leafs.map SignedCut.bottomInput,body⟩ := by
     rw [expose]
-    exact SignedCut.prepare_live_open_arrow y result body simple absent
+    exact SignedCut.prepare_live_open_arrow d writtenInput result body openArrow simple absent
   change (readOutputNetwork (prepareOutputDecision s)).isSome = true
   unfold prepareOutputDecision
   rw [prep]
@@ -18606,8 +18687,37 @@ theorem live_projected_arrow_admitted {n : Nat}
   · rw [ite_eq_left yes]
     exact yes
   · rw [ite_eq_right yes,cut]
-    rfl
+    have noOrigins : ∀ keys : List (Fin (n+3)), (keys.map SignedCut.bottomInput).any
+        (fun r => (directClosedOrigin r).isSome) = false := by
+      intro keys
+      induction keys with
+      | nil => rfl
+      | cons i rest ih =>
+        have first : (directClosedOrigin (SignedCut.bottomInput i)).isSome = false := rfl
+        simpa only [List.map_cons,List.any_cons,first,Bool.false_or] using ih
+    unfold factorClosedOrigins
+    change (readOutputNetwork (if (leafs.map SignedCut.bottomInput).any
+        (fun r => (directClosedOrigin r).isSome) then
+      factorOriginsAlways ⟨n+3,leafs.map SignedCut.bottomInput,body⟩ else
+      ⟨n+3,leafs.map SignedCut.bottomInput,body⟩)).isSome = true
+    rw [noOrigins leafs,ite_eq_right Bool.false_ne_true]
+    exact SignedCut.bottom_inputs_readable _
 
+/-- Compatibility with the previous single-use source specialization. -/
+theorem live_projected_arrow_admitted {n : Nat}
+    (source : RecordTy (Fin (n+3)) .producer) (label : Nat) (y : Fin (n+3))
+    (result body : Ty (Fin (n+3)) .producer)
+    (visible : SharedRecordCertificate.readField source label = some (.arrow (.param y) result))
+    (simple : (∃ i, result = .param i) ∨ ∃ fs, result = .record fs)
+    (absent : ∀ i : Fin (n+3), i.val < 3 →
+      i ∉ ResidualComponents.variables (.arrow (.param y) result : Ty (Fin (n+3)) .producer)) :
+    (readOutputNetwork (prepareOutputDecision
+      ⟨n+3,[.subtype (.param 2) (.arrow (.param 0) (.param 1)),
+        .subtype (.record source) (.record (.cons label (.param 2) .nil))],body⟩)).isSome = true :=
+  live_projected_arrow_demand_admitted source label (.param y) (.slot y)
+    result body visible rfl simple absent
+
+#print axioms live_projected_arrow_demand_admitted
 #print axioms live_projected_arrow_admitted
 
 /-- A genuine edge followed by a return path gives a repeatable path.

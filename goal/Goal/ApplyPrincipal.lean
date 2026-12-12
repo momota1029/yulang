@@ -2557,18 +2557,21 @@ private theorem open_data_emit_under {uses : Bool} {e : Expr} (tree : OpenDataTr
       p.bounds = [] ∧
       (uses = true → CloseWrittenType.close p.body = none) ∧
       (∀ i ∈ tSlots p.body, start ≤ i.val) ∧
-      (∀ need ∈ p.needs, ∀ i ∈ tSlots need.2, start ≤ i.val) := by
+      (∀ need ∈ p.needs, ∀ i ∈ tSlots need.2, start ≤ i.val) ∧
+      (∀ need ∈ p.needs, ∃ i, need = (0,.param i)) := by
   refine OpenDataTree.rec
     (motive_1 := fun u e _ => ∀ start p,
       MixedMono.emit env bank (.input 0::below) start e = some p →
       p.bounds = [] ∧ (u = true → CloseWrittenType.close p.body = none) ∧
       (∀ i ∈ tSlots p.body, start ≤ i.val) ∧
-      (∀ need ∈ p.needs, ∀ i ∈ tSlots need.2, start ≤ i.val))
+      (∀ need ∈ p.needs, ∀ i ∈ tSlots need.2, start ≤ i.val) ∧
+      (∀ need ∈ p.needs, ∃ i, need = (0,.param i)))
     (motive_2 := fun u es _ => ∀ start p,
       MixedMono.emitRows env bank (.input 0::below) start es = some p →
       p.bounds = [] ∧ (u = true → CloseWrittenType.closeRows p.shape = none) ∧
       (∀ i ∈ ResidualComponents.rowVariables p.shape, start ≤ i.val) ∧
-      (∀ need ∈ p.needs, ∀ i ∈ tSlots need.2, start ≤ i.val)) ?_ ?_ ?_ ?_ ?_ tree
+      (∀ need ∈ p.needs, ∀ i ∈ tSlots need.2, start ≤ i.val) ∧
+      (∀ need ∈ p.needs, ∃ i, need = (0,.param i))) ?_ ?_ ?_ ?_ ?_ tree
   · intro start p hit
     rw [MixedMono.emit] at hit
     change (if room : start<n then some (⟨.param ⟨start,room⟩,[],[(0,.param ⟨start,room⟩)]⟩ :
@@ -2576,7 +2579,7 @@ private theorem open_data_emit_under {uses : Bool} {e : Expr} (tree : OpenDataTr
     split at hit
     · rename_i room
       cases hit
-      refine ⟨rfl,fun _ => rfl,?_,?_⟩
+      refine ⟨rfl,fun _ => rfl,?_,?_,?_⟩
       · intro i used
         have eq : i = ⟨start,room⟩ := by
           simpa only [tSlots,ResidualComponents.variables,List.mem_singleton] using used
@@ -2587,11 +2590,13 @@ private theorem open_data_emit_under {uses : Bool} {e : Expr} (tree : OpenDataTr
         have eq : i = ⟨start,room⟩ := by
           simpa only [tSlots,ResidualComponents.variables,List.mem_singleton] using occurrence
         exact eq ▸ Nat.le_refl _
+      · intro need found
+        exact ⟨_,List.mem_singleton.mp found⟩
     · contradiction
   · intro l start p hit
     rw [MixedMono.emit] at hit
     cases hit
-    refine ⟨rfl,by simp,?_,by simp⟩
+    refine ⟨rfl,by simp,?_,by simp,by simp⟩
     intro i used
     cases l <;> simp [tSlots,Intro.literalBody,ResidualComponents.variables] at used
   · intro use rows _ ih start p hit
@@ -2601,14 +2606,14 @@ private theorem open_data_emit_under {uses : Bool} {e : Expr} (tree : OpenDataTr
     | some r =>
       simp only [result,Option.map_some,Option.some.injEq] at hit
       subst p
-      obtain ⟨empty,opened,support,needSupport⟩ := ih _ _ result
-      refine ⟨empty,?_,support,needSupport⟩
+      obtain ⟨empty,opened,support,needSupport,flat⟩ := ih _ _ result
+      refine ⟨empty,?_,support,needSupport,flat⟩
       intro active
       simp [Lexical.RowPacket.asValue,CloseWrittenType.close,opened active]
   · intro start p hit
     rw [MixedMono.emitRows] at hit
     cases hit
-    exact ⟨rfl,by simp,by simp [Lexical.rowNil,ResidualComponents.rowVariables],by simp [Lexical.rowNil]⟩
+    exact ⟨rfl,by simp,by simp [Lexical.rowNil,ResidualComponents.rowVariables],by simp [Lexical.rowNil],by simp [Lexical.rowNil]⟩
   · intro h t e es label _ _ first more start p hit
     rw [MixedMono.emitRows] at hit
     cases head : MixedMono.emit env bank (.input 0::below) start e with
@@ -2624,9 +2629,9 @@ private theorem open_data_emit_under {uses : Bool} {e : Expr} (tree : OpenDataTr
         change (MixedMono.emitRows env bank _ (start+MixedMono.width bank e) es).map _ = some p at hit
         simp only [rear,Option.map_some,Option.some.injEq] at hit
         subst p
-        obtain ⟨cleanX,openedX,xSupport,xNeed⟩ := first _ _ head
-        obtain ⟨cleanRest,openedRest,restSupport,restNeed⟩ := more _ _ rear
-        refine ⟨by simp [Lexical.rowCons,cleanX,cleanRest],?_,?_,?_⟩
+        obtain ⟨cleanX,openedX,xSupport,xNeed,xFlat⟩ := first _ _ head
+        obtain ⟨cleanRest,openedRest,restSupport,restNeed,rFlat⟩ := more _ _ rear
+        refine ⟨by simp [Lexical.rowCons,cleanX,cleanRest],?_,?_,?_,?_⟩
         · intro active
           rcases Bool.or_eq_true_iff.mp active with xOpen | restOpen
           · simp [Lexical.rowCons,CloseWrittenType.closeRows,openedX xOpen]
@@ -2645,6 +2650,12 @@ private theorem open_data_emit_under {uses : Bool} {e : Expr} (tree : OpenDataTr
           · exact xNeed _ before _ used
           · exact Nat.le_trans (by omega) (restNeed _ after _ used)
 
+        · intro need found
+          change need ∈ x.needs ++ rest.needs at found
+          rcases List.mem_append.mp found with l | r
+          · exact xFlat _ l
+          · exact rFlat _ r
+
 private theorem open_data_emit {uses : Bool} {e : Expr} (tree : OpenDataTree uses e)
     (env : Env) {n : Nat} (bank : Nat) :
     ∀ start p, MixedMono.emit env bank ([.input 0] : List (MixedMono.Frame n)) start e = some p →
@@ -2652,7 +2663,7 @@ private theorem open_data_emit {uses : Bool} {e : Expr} (tree : OpenDataTree use
       (uses = true → CloseWrittenType.close p.body = none) ∧
       (∀ i ∈ tSlots p.body, start ≤ i.val) := by
   intro start p built
-  obtain ⟨rows,op,body,_⟩ := open_data_emit_under tree env bank [] start p built
+  obtain ⟨rows,op,body,_,_⟩ := open_data_emit_under tree env bank [] start p built
   exact ⟨rows,op,body⟩
 
 /-- The outer projection is real source: it selects the first visible
@@ -2877,7 +2888,7 @@ theorem complete_projected_open_arrow_along (env : Env) (first : Nat) (labels : 
       | some q =>
         simp only [got,Option.map_some,Option.some.injEq] at emitted
         subst p
-        obtain ⟨rows,opened,behind,needSupport⟩ :=
+        obtain ⟨rows,opened,behind,needSupport,_⟩ :=
           open_data_emit_under data env bank [MixedMono.Frame.input 1] _ _ got
         refine ⟨rows,.arrow _ _,?_,?_⟩
         · have openResult := opened rfl
@@ -3091,42 +3102,69 @@ private theorem emitted_single_field (env : Env) {n : Nat} (bank : Nat)
       subst r
       exact ⟨q,rfl,rfl⟩
 
-private theorem arrow_input_emission (env : Env) {n : Nat} (bank : Nat)
-    (others : List (MixedMono.Frame n)) (labels : List Nat) (start : Nat) (q : Lexical.Packet n)
-    (got : MixedMono.emit env bank (.input 0::others) start (arrowInputDatum labels) = some q) :
-    (∃ i, q.needs = [(0,.param i)]) ∧
-      ((∃ i, q.body = .param i) ∨ ∃ fs, q.body = .record fs) := by
-  induction labels generalizing start q with
-  | nil =>
-    rw [arrowInputDatum,MixedMono.emit] at got
-    change (if room : start<n then some (⟨.param ⟨start,room⟩,[],[(0,.param ⟨start,room⟩)]⟩ :
-      Lexical.Packet n) else none) = some q at got
-    split at got
-    · cases got
-      exact ⟨⟨_,rfl⟩,.inl ⟨_,rfl⟩⟩
-    · contradiction
-  | cons l ls ih =>
-    obtain ⟨head,made,rfl⟩ := emitted_single_field env bank (.input 0::others) start l _ q got
-    obtain ⟨⟨i,iNeed⟩,_⟩ := ih _ _ made
-    refine ⟨⟨i,?_⟩,.inr ⟨_,rfl⟩⟩
-    simp [Lexical.RowPacket.asValue,Lexical.rowCons,Lexical.rowNil,iNeed]
+private theorem call_meet_is_local {n : Nat} (needs : List (Lexical.Need n))
+    (flat : ∀ need ∈ needs, ∃ i, need = (0,.param i)) :
+    LocalCallInput (Lexical.meet (Lexical.here needs)) := by
+  have leaves (d : Ty (Fin n) .demand) (seen : d ∈ Lexical.here needs) :
+      ∃ i, d = .param i := by
+    obtain ⟨need,used,h⟩ := List.mem_filterMap.mp seen
+    obtain ⟨i,rfl⟩ := flat need used
+    exact ⟨i,(Option.some.inj h).symm⟩
+  have foldProof (ds : List (Ty (Fin n) .demand))
+      (leaves : ∀ d ∈ ds, ∃ i, d = .param i) : LocalCallInput (Lexical.meet ds) := by
+    induction ds with
+    | nil => exact .top
+    | cons d ds ih =>
+      obtain ⟨i,rfl⟩ := leaves d List.mem_cons_self
+      have tail := ih (fun e h => leaves e (List.mem_cons_of_mem _ h))
+      cases ds with
+      | nil => exact .slot i
+      | cons e rest => exact .both (.slot i) tail
+  exact foldProof _ leaves
 
-/-- An actually invoked selected source arrow, supplied by the enclosing
-lambda's direct argument. No independent inference route is added. -/
+private theorem open_data_result_shape {n : Nat} {e : Expr} (tree : OpenDataTree true e)
+    (env : Env) (bank : Nat) (below : List (MixedMono.Frame n)) (start : Nat)
+    (p : Lexical.Packet n) (built : MixedMono.emit env bank (.input 0::below) start e = some p) :
+    (∃ i, p.body = .param i) ∨ ∃ fs, p.body = .record fs := by
+  cases tree with
+  | input =>
+    rw [MixedMono.emit] at built
+    change (if room : start<n then some (⟨.param ⟨start,room⟩,[],[(0,.param ⟨start,room⟩)]⟩ :
+      Lexical.Packet n) else none) = some p at built
+    split at built
+    · cases built
+      exact .inl ⟨_,rfl⟩
+    · contradiction
+  | record data =>
+    rename_i fields
+    rw [MixedMono.emit] at built
+    cases got : MixedMono.emitRows env bank (.input 0::below) start fields with
+    | none => simp [got] at built
+    | some q =>
+      simp only [got,Option.map_some,Option.some.injEq] at built
+      subst p
+      exact .inr ⟨_,rfl⟩
+
+/-- The actual call, selecting the source lambda by a first-visible label. -/
+def calledProjectedDataArrow (label : Nat) (payload : Expr) : Expr :=
+  .app (.field (.record [(label,.lam payload)]) label) (.var 0)
+
+/-- Previous single-use special case. -/
 def calledProjectedOpenArrow (label : Nat) (path : List Nat) : Expr :=
-  .app (.field (.record [(label,.lam (arrowInputDatum path))]) label) (.var 0)
+  calledProjectedDataArrow label (arrowInputDatum path)
 
 set_option maxHeartbeats 1000000 in
-private theorem called_projected_arrow_admitted (env : Env) (label : Nat) (path : List Nat)
-    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam (calledProjectedOpenArrow label path))))
-    (emitted : MixedMono.emit env (MixedMono.bank env (.lam (calledProjectedOpenArrow label path))) []
-      0 (.lam (calledProjectedOpenArrow label path)) = some p) :
-    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam (calledProjectedOpenArrow label path)),
+private theorem called_projected_arrow_admitted (env : Env) (label : Nat)
+    {payload : Expr} (tree : OpenDataTree true payload)
+    (p : Lexical.Packet (MixedMono.bodyWidth env (.lam (calledProjectedDataArrow label payload))))
+    (emitted : MixedMono.emit env (MixedMono.bank env (.lam (calledProjectedDataArrow label payload))) []
+      0 (.lam (calledProjectedDataArrow label payload)) = some p) :
+    AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam (calledProjectedDataArrow label payload)),
       p.bounds,p.body⟩ := by
-  let src := calledProjectedOpenArrow label path
+  let src := calledProjectedDataArrow label payload
   let bank := MixedMono.bank env (.lam src)
   have capacity : 3 ≤ MixedMono.bodyWidth env (.lam src) := by
-    simp [MixedMono.bodyWidth,src,calledProjectedOpenArrow,MixedMono.width,MixedMono.widths] <;> omega
+    simp [MixedMono.bodyWidth,src,calledProjectedDataArrow,MixedMono.width,MixedMono.widths] <;> omega
   change MixedMono.emit env bank [] 0 (.lam src) = some p at emitted
   generalize hn : MixedMono.bodyWidth env (.lam src) = size at p emitted capacity ⊢
   match size, capacity with
@@ -3140,7 +3178,7 @@ private theorem called_projected_arrow_admitted (env : Env) (label : Nat) (path 
     | some q =>
       simp only [final,Option.map_some,Option.some.injEq] at emitted
       subst p
-      let recv := Expr.field (.record [(label,.lam (arrowInputDatum path))]) label
+      let recv := Expr.field (.record [(label,.lam payload)]) label
       change MixedMono.emit env bank frames 0 (.app recv (.var 0)) = some q at final
       rw [MixedMono.emit] at final
       simp only [show 0+1 < n+3 from by omega,dite_true] at final
@@ -3155,70 +3193,76 @@ private theorem called_projected_arrow_admitted (env : Env) (label : Nat) (path 
         obtain ⟨fn,container,fresh,containerMade,callerBody,callerRows⟩ :=
           emitted_projection_source env bank frames 2 _ label caller function
         obtain ⟨lambda,lambdaMade,outerPack⟩ :=
-          emitted_single_field env bank frames 3 label (.lam (arrowInputDatum path)) container containerMade
+          emitted_single_field env bank frames 3 label (.lam payload) container containerMade
         rw [MixedMono.emit] at lambdaMade
         let inside : List (MixedMono.Frame (n+3)) := [.input 0,.input 1]
-        change (MixedMono.emit env bank inside 3 (arrowInputDatum path)).map _ = some lambda at lambdaMade
-        cases dataMade : MixedMono.emit env bank inside 3 (arrowInputDatum path) with
+        change (MixedMono.emit env bank inside 3 payload).map _ = some lambda at lambdaMade
+        cases dataMade : MixedMono.emit env bank inside 3 payload with
         | none => simp [dataMade] at lambdaMade
         | some data =>
           simp only [dataMade,Option.map_some,Option.some.injEq] at lambdaMade
           subst lambda
-          obtain ⟨⟨y,yNeed⟩,simple⟩ :=
-            arrow_input_emission env bank [.input 1] path 3 data dataMade
-          obtain ⟨empty,_,outSupport,needSupport⟩ :=
-            open_data_emit_under (arrow_input_data path) env bank [.input 1] _ _ dataMade
-          have yAfter : 3 ≤ y.val := by
-            apply needSupport (0,.param y)
-            · simp [yNeed]
-            · simp [tSlots,ResidualComponents.variables]
-          have alone : Lexical.meet (Lexical.here data.needs) = .param y := by
-            simp [yNeed,Lexical.meet,Lexical.here]
+          obtain ⟨empty,opened,outSupport,needSupport,flat⟩ :=
+            open_data_emit_under tree env bank [.input 1] _ _ dataMade
+          let demand := Lexical.meet (Lexical.here data.needs)
+          have writtenInput : LocalCallInput demand := call_meet_is_local _ flat
+          have simple : (∃ i, data.body = .param i) ∨ ∃ fs, data.body = .record fs :=
+            open_data_result_shape tree env bank [.input 1] 3 data dataMade
+          have openArrow : CloseWrittenType.close (.arrow demand data.body) = none := by
+            have result := opened rfl
+            cases CloseWrittenType.close demand <;> simp [CloseWrittenType.close,result]
           have clean (i : Fin (n+3)) (small : i.val < 3) :
-              i ∉ ResidualComponents.variables (.arrow (.param y) data.body :
+              i ∉ ResidualComponents.variables (.arrow demand data.body :
                 Ty (Fin (n+3)) .producer) := by
             intro seen
-            change i ∈ [y] ++ tSlots data.body at seen
+            change i ∈ tSlots demand ++ tSlots data.body at seen
             rcases List.mem_append.mp seen with atInput | atOutput
-            · have eq := List.mem_singleton.mp atInput
-              subst i
-              omega
+            · exact (record_meet_slots data.needs i
+                (fun need mem used => by have late := needSupport need mem i used; omega)) atInput
             · have late := outSupport i atOutput
               omega
           have same : fn = 2 := Fin.ext fresh
           rw [same] at callerBody callerRows
           have authored : caller.bounds =
-              [.subtype (.record (.cons label (.arrow (.param y) data.body) .nil))
+              [.subtype (.record (.cons label (.arrow demand data.body) .nil))
                 (.record (.cons label (.param 2) .nil))] := by
             rw [callerRows,outerPack]
             change .subtype (.record (.cons label
               (.arrow (Lexical.meet (Lexical.here data.needs)) data.body) .nil))
               (.record (.cons label (.param 2) .nil)) :: (data.bounds ++ []) = _
-            rw [alone,empty]
+            rw [empty]
             rfl
           apply Or.inl
           apply Or.inl
           change (readOutputNetwork (prepareOutputDecision
             ⟨n+3, .subtype caller.body (.arrow (.param 0) (.param 1)) :: caller.bounds ++ [],_⟩)).isSome = true
           rw [callerBody,authored,List.append_nil]
-          exact live_projected_arrow_admitted _ label y data.body _ (by simp [SharedRecordCertificate.readField])
-            simple clean
+          exact live_projected_arrow_demand_admitted _ label demand writtenInput data.body _
+            (by simp [SharedRecordCertificate.readField]) openArrow simple clean
 
 
-/-- A selected open arrow is genuinely called, not merely exported:
-the public returned scheme remains principal on arbitrary input-record
-paths at the selected lambda. The ordinary signed cut uses the defined
-source parameter and does not recognize this grammar at runtime. -/
+/-- The actual returned scheme is principal for a selected lambda invoked
+with the outer binder, even when its finite data body uses the inner binder
+more than once. Distinct use slots are preserved by the original return. -/
+theorem complete_called_projected_data_arrow (env : Env) (label : Nat)
+    {payload : Expr} (tree : OpenDataTree true payload) (target : MonoTy)
+    (typed : Typing env (.lam (calledProjectedDataArrow label payload)) target) :
+    ∃ actual u, Impl.infer env (.lam (calledProjectedDataArrow label payload)) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language
+  · change MixedMono.PlainRows env [true] [(label,.lam payload)] ∧ _
+    exact ⟨⟨open_data_plain_under env [true] tree,True.intro⟩,.inl rfl⟩
+  · exact called_projected_arrow_admitted env label tree
+  · exact typed
+
+/-- The earlier path specialization uses the same theorem. -/
 theorem complete_called_projected_open_arrow (env : Env) (label : Nat) (path : List Nat)
     (target : MonoTy) (typed : Typing env (.lam (calledProjectedOpenArrow label path)) target) :
     ∃ actual u, Impl.infer env (.lam (calledProjectedOpenArrow label path)) = .ok actual ∧
-      actual.Instance u ∧ Subtype u target := by
-  apply complete_mixed_lambda_on_written_language
-  · change MixedMono.PlainRows env [true] [(label,.lam (arrowInputDatum path))] ∧ _
-    exact ⟨⟨open_data_plain_under env [true] (arrow_input_data path),True.intro⟩,.inl rfl⟩
-  · exact called_projected_arrow_admitted env label path
-  · exact typed
+      actual.Instance u ∧ Subtype u target :=
+  complete_called_projected_data_arrow env label (arrow_input_data path) target typed
 
+#print axioms complete_called_projected_data_arrow
 #print axioms complete_called_projected_open_arrow
 
 /-- Open record arguments in separately allocated call packets can be
