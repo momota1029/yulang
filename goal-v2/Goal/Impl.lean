@@ -15886,6 +15886,348 @@ private theorem rootFrames_fits (env : Env) :
   have E := linkSig_exact (E := env.enums) j s find
   exact ⟨E,linkProducer_exact E (fun i v => signature_at_recover (find i v))⟩
 
+/-- Pushing an entire payload list uses the same stored producer discipline as
+a computation let. Written payload order equals de Bruijn order. -/
+private def payloadWorld : Nat → World → World
+  | 0, Γ => Γ
+  | n+1, Γ => underMono (payloadWorld n Γ)
+
+private def payloadFrames : Nat → List PacketPair → List PacketPair
+  | 0, frames => frames
+  | n+1, frames => monoFrame :: (payloadFrames n frames).map (offsetPair 0 1)
+
+private theorem payloadWorld_apply (Γ : World) (inputs : List Demand)
+    (outer types : List MonoTy) :
+    payloadWorld types.length Γ inputs (types ++ outer) =
+      types.map Binding.mono ++ Γ inputs outer := by
+  induction types with
+  | nil => rfl
+  | cons q next ih =>
+    change .mono q :: payloadWorld next.length Γ inputs (next++outer) =
+      .mono q :: (next.map Binding.mono ++ Γ inputs outer)
+    rw [ih]
+
+private theorem payloadWorld_valid (Γ : World) (inputs : List Demand)
+    (outer types : List MonoTy) (iv : ValidWorld Γ inputs outer)
+    (typed : ∀ t ∈ types, t.Valid) :
+    ValidWorld (payloadWorld types.length Γ) inputs (types ++ outer) := by
+  induction types with
+  | nil => exact iv
+  | cons q next ih =>
+    exact validMono _ inputs _ q (ih (fun t mem => typed t (.tail _ mem))) (typed q (.head _))
+
+private theorem payloadFrames_fits {E : List EnumDecl} {Γ : World} {fs : List PacketPair}
+    (h : FrameFits E Γ fs) (k : Nat) : FrameFits E (payloadWorld k Γ) (payloadFrames k fs) := by
+  induction k with
+  | zero => exact h
+  | succ n ih => exact frameMono ih
+
+private def writtenDefault : Pattern → Bool
+  | .wildcard | .bind => true
+  | .ctor .. => false
+
+private def writtenTag (family tag : Nat) : Pattern → Bool
+  | .ctor actualFamily actualTag _ => family == actualFamily && tag == actualTag
+  | .wildcard | .bind => false
+
+/-- This is exactly the frozen coverage condition, exposed as data for
+compiling case. It contains no assumption about a candidate solver. -/
+private def CaseCovered (enums : List EnumDecl) (type : MonoTy) (arms : List (Pattern × Expr)) :
+    Prop :=
+  (∃ arm ∈ arms, writtenDefault arm.1 = true) ∨
+    ∃ family decl args, type = .tycon family args ∧ enums[family]? = some decl ∧
+      args.modes = decl.modes ∧
+      ∀ tag, tag < decl.constructors.length →
+        ∃ arm ∈ arms, writtenTag family tag arm.1 = true
+
+private def CaseNormal (E : List EnumDecl) (ctx : List Binding) (e : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .producer => ∀ src as, e = .caseE src as →
+    ∃ input, LocalTyping E ctx src input ∧ as ≠ [] ∧ CaseCovered E input as ∧
+      ArmsTyping E ctx input as t
+  | .demand => True
+
+private theorem invertCaseNormal {E : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E ctx e t) :
+    CaseNormal E ctx e t := by
+  induction typed using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
+    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try (intros; exact True.intro)
+  case caseE c source input arms out sourceTyped ne cover branches _ _ =>
+    intro src as eq
+    cases eq
+    exact ⟨input,sourceTyped,ne,cover,branches⟩
+  case subsume _ _ _ _ _ sub ih =>
+    intro src as eq
+    obtain ⟨input,typed,ne,cover,branches⟩ := ih src as eq
+    exact ⟨input,typed,ne,cover,DeferredCase.widenArms branches _ sub⟩
+  all_goals
+    unfold CaseNormal
+    split
+    · intro _ _ impossible
+      cases impossible
+    · trivial
+
+theorem case_typing_iff {E : List EnumDecl} {Γ : List Binding}
+    (src : Expr) (arms : List (Pattern × Expr)) (t : MonoTy) :
+    LocalTyping E Γ (.caseE src arms) t ↔
+      ∃ input, LocalTyping E Γ src input ∧ arms ≠ [] ∧ CaseCovered E input arms ∧
+        ArmsTyping E Γ input arms t :=
+  ⟨fun h => invertCaseNormal h src arms rfl,
+    fun ⟨_,source,ne,cover,branches⟩ => .caseE source ne cover branches⟩
+
+private theorem case_recover (E : List EnumDecl) (Γ : List Binding)
+    (src : Expr) (arms : List (Pattern × Expr)) : recoverProducer E Γ (.caseE src arms) := by
+  intro d h
+  cases h with
+  | check typed check => exact ⟨_,typed,check⟩
+
+/-- A pattern can contribute finitely many distinct payload producers. The
+branch's read at a payload position becomes a row from that *same* producer.
+Reads outside the pattern remain in the outer scope. -/
+private def armAliasRows {n : Nat} (slots : List (Ty (Fin n) .producer))
+    (refs : Shares n) : List (Bound (Fin n)) :=
+  refs.filterMap fun (j,i) => slots[j]?.map fun t => .subtype t (.param i)
+
+private def armOuterAliases {n : Nat} (slots : List (Ty (Fin n) .producer))
+    (refs : Shares n) : Shares n :=
+  refs.filterMap fun (j,i) => if j < slots.length then none else some (j-slots.length,i)
+
+private theorem armAliasRows_exact {n : Nat}
+    (slots : List (Ty (Fin n) .producer)) (refs : Shares n)
+    (x : Assignment n) (outer : List MonoTy) :
+    Rows x (armAliasRows slots refs) ∧ checkShares outer x (armOuterAliases slots refs) ↔
+      checkShares (slots.map (Ty.subst x) ++ outer) x refs := by
+  have inside (j : Nat) (t : Ty (Fin n) .producer) (hit : slots[j]? = some t) :
+      (slots.map (Ty.subst x) ++ outer)[j]? = some (t.subst x) := by
+    have h := (List.getElem?_eq_some_iff.mp hit).1
+    have small : j < (slots.map (Ty.subst x)).length := by simpa only [List.length_map] using h
+    rw [List.getElem?_append_left small,List.getElem?_map,hit]
+    rfl
+  have beside (j : Nat) (h : ¬ j < slots.length) :
+      (slots.map (Ty.subst x) ++ outer)[j]? = outer[j-slots.length]? := by
+    rw [List.getElem?_append_right (by rw [List.length_map]; omega),List.length_map]
+  constructor
+  · intro ⟨rows,sh⟩ a mem
+    obtain ⟨j,i⟩ := a
+    by_cases h : j < slots.length
+    · let t := slots[j]'h
+      have hit : slots[j]? = some t := List.getElem?_eq_getElem h
+      have wanted : Bound.subtype t (.param i) ∈ armAliasRows slots refs := by
+        apply List.mem_filterMap.mpr
+        exact ⟨(j,i),mem,by simp [hit]⟩
+      exact ⟨t.subst x,inside j t hit,rows _ wanted⟩
+    · have wanted : (j-slots.length,i) ∈ armOuterAliases slots refs := by
+        apply List.mem_filterMap.mpr
+        exact ⟨(j,i),mem,by simp [h]⟩
+      obtain ⟨t,hit,sub⟩ := sh _ wanted
+      exact ⟨t,(beside j h).trans hit,sub⟩
+  · intro total
+    constructor
+    · intro b hb
+      obtain ⟨⟨j,i⟩,h,eq⟩ := List.mem_filterMap.mp hb
+      change slots[j]?.map (fun t => Bound.subtype t (.param i)) = some b at eq
+      obtain ⟨t,hit,rfl⟩ := Option.map_eq_some_iff.mp eq
+      obtain ⟨p,seen,sub⟩ := total (j,i) h
+      have same := Option.some.inj ((inside j t hit).symm.trans seen)
+      cases same
+      exact sub
+    · intro z hz
+      obtain ⟨⟨j,i⟩,mem,eq⟩ := List.mem_filterMap.mp hz
+      by_cases h : j < slots.length
+      · simp [h] at eq
+      · simp only [h,ite_false] at eq
+        cases Option.some.inj eq
+        obtain ⟨p,hit,sub⟩ := total (j,i) mem
+        exact ⟨p,(beside j h).symm.trans hit,sub⟩
+
+#print axioms armAliasRows_exact
+
+
+
+/-- An arm collection represents all its result producers. It does not
+unify them under a requested constructor type before a consumer asks. -/
+private def ArmExact (E : List EnumDecl) (Γ : World) (arms : List (Pattern × Expr))
+    (r : LResult) : Prop :=
+  (∀ i v q (x : Assignment r.1.packet.parameters), ValidWorld Γ i v → q.Valid →
+    Coherent x → Rows x r.1.packet.bounds → (r.1.packet.body.subst x).Valid →
+    (∀ c, checkNeeds c i x r.1.demands) → checkShares (q::v) x r.2 →
+    ArmsTyping E (Γ i v) q arms (r.1.packet.body.subst x)) ∧
+  (∀ i v q t, ValidWorld Γ i v → q.Valid → ArmsTyping E (Γ i v) q arms t →
+    ∃ x : Assignment r.1.packet.parameters, Coherent x ∧ Rows x r.1.packet.bounds ∧
+      checkNeeds CastTable.empty i x r.1.demands ∧ checkShares (q::v) x r.2 ∧
+      Subtype (r.1.packet.body.subst x) t)
+
+private abbrev plainArmWidth : Pattern → Option Nat
+  | .wildcard => some 0
+  | .bind => some 1
+  | .ctor .. => none
+
+private def plainPrepare (pat : Pattern) (r : LResult) : LResult :=
+  match pat with
+  | .wildcard => offsetE 0 1 r
+  | _ => r
+
+private theorem wildcard_arm_exact {E : List EnumDecl} {Γ : World} {body : Expr} {r : LResult}
+    (ex : EExact E Γ body r) : ArmExact E Γ [(.wildcard,body)] (plainPrepare .wildcard r) := by
+  constructor
+  · intro i v q x ok qv coh rows avail all sh
+    apply ArmsTyping.cons (pattern := .wildcard) (locals := []) rfl _ .nil
+    exact ex.1 i v x ok coh rows avail (fun c => (checkNeeds_offset 0 _ _ c i).mp (all c))
+      ((checkShares_offset 1 _ x (q::v)).mp sh)
+  · intro i v q t ok qv typed
+    cases typed
+    case cons bind body tail =>
+      have noPayload : _ = ([] : List MonoTy) := bind
+      rw [noPayload] at body
+      obtain ⟨x,c,rs,n,sh,sub⟩ := ex.2 i v t ok body
+      exact ⟨x,c,rs,(checkNeeds_offset 0 _ x CastTable.empty i).mpr n,
+        (checkShares_offset 1 _ x (q::v)).mpr sh,sub⟩
+
+private theorem bind_arm_exact {E : List EnumDecl} {Γ : World} {body : Expr} {r : LResult}
+    (ex : EExact E (underMono Γ) body r) : ArmExact E Γ [(.bind,body)] (plainPrepare .bind r) := by
+  constructor
+  · intro i v q x ok qv coh rows avail all sh
+    apply ArmsTyping.cons (pattern := .bind) (locals := [q]) rfl _ .nil
+    exact ex.1 i (q::v) x (validMono Γ i v q ok qv) coh rows avail all sh
+  · intro i v q t ok qv typed
+    cases typed
+    case cons bind body tail =>
+      have onePayload : _ = [q] := bind
+      rw [onePayload] at body
+      exact ex.2 i (q::v) t (validMono Γ i v q ok qv) body
+
+private abbrev armJoinL (a b : LResult) :
+    Fin a.1.packet.parameters → Fin (a.1.packet.parameters+b.1.packet.parameters) :=
+  Application.left b.1.packet.parameters
+private abbrev armJoinR (a b : LResult) :
+    Fin b.1.packet.parameters → Fin (a.1.packet.parameters+b.1.packet.parameters) :=
+  Application.right a.1.packet.parameters
+
+private def armJoin (a b : LResult) : LResult :=
+  ⟨⟨DeferredCase.packet a.1.packet b.1.packet,
+      renameNeeds (armJoinL a b) a.1.demands ++ renameNeeds (armJoinR a b) b.1.demands⟩,
+    renameShares (armJoinL a b) a.2 ++ renameShares (armJoinR a b) b.2⟩
+
+private theorem armRows_split (a b : LResult)
+    (x : Assignment (a.1.packet.parameters+b.1.packet.parameters)) :
+    Rows x (armJoin a b).1.packet.bounds ↔
+      Rows (via (armJoinL a b) x) a.1.packet.bounds ∧ Rows (via (armJoinR a b) x) b.1.packet.bounds := by
+  simp only [armJoin,DeferredCase.packet,rows_append,via_rows]
+
+private theorem armNeeds_split (a b : LResult) (x : Assignment (a.1.packet.parameters+b.1.packet.parameters))
+    (c : CastTable) (i : List Demand) :
+    checkNeeds c i x (armJoin a b).1.demands ↔
+      checkNeeds c i (via (armJoinL a b) x) a.1.demands ∧ checkNeeds c i (via (armJoinR a b) x) b.1.demands := by
+  simp only [armJoin,checkNeeds_append,checkNeeds_via]
+
+private theorem armShares_split (a b : LResult) (x : Assignment (a.1.packet.parameters+b.1.packet.parameters))
+    (v : List MonoTy) :
+    checkShares v x (armJoin a b).2 ↔
+      checkShares v (via (armJoinL a b) x) a.2 ∧ checkShares v (via (armJoinR a b) x) b.2 := by
+  simp only [armJoin,checkShares_append,checkShares_via]
+
+private theorem armValue_split (a b : LResult)
+    (x : Assignment (a.1.packet.parameters+b.1.packet.parameters)) :
+    (armJoin a b).1.packet.body.subst x =
+      .union (a.1.packet.body.subst (via (armJoinL a b) x))
+        (b.1.packet.body.subst (via (armJoinR a b) x)) := by
+  change Ty.union ((Application.rename (armJoinL a b) a.1.packet.body).subst x)
+    ((Application.rename (armJoinR a b) b.1.packet.body).subst x) = _
+  rw [Application.subst_rename,Application.subst_rename]
+  rfl
+
+private theorem split_typed_arm {E : List EnumDecl} {Γ : List Binding}
+    {q t : MonoTy} {pat : Pattern} {e : Expr} {as : List (Pattern × Expr)}
+    (typed : ArmsTyping E Γ q ((pat,e)::as) t) :
+    ArmsTyping E Γ q [(pat,e)] t ∧ ArmsTyping E Γ q as t := by
+  cases typed
+  case cons bind body tail => exact ⟨.cons bind body .nil,tail⟩
+
+private theorem armJoin_exact {E : List EnumDecl} {Γ : World} {pat : Pattern} {body : Expr}
+    {as : List (Pattern × Expr)} {a b : LResult}
+    (f : ArmExact E Γ [(pat,body)] a) (g : ArmExact E Γ as b) :
+    ArmExact E Γ ((pat,body)::as) (armJoin a b) := by
+  constructor
+  · intro i v q x ok qv coh rows ready all sh
+    change Assignment (a.1.packet.parameters+b.1.packet.parameters) at x
+    have eq := armValue_split a b x
+    have bound := Eq.mp (congrArg (fun t : MonoTy => t.Valid) eq) ready
+    have fact (c : CastTable) := (armNeeds_split a b x c i).mp (all c)
+    obtain ⟨l,r⟩ := (armRows_split a b x).mp rows
+    obtain ⟨ls,rs⟩ := (armShares_split a b x (q::v)).mp sh
+    have t1 := f.1 i v q _ ok qv (via_coherent _ _ coh) l bound.1 (fun c => (fact c).1) ls
+    have t2 := g.1 i v q _ ok qv (via_coherent _ _ coh) r bound.2 (fun c => (fact c).2) rs
+    exact Eq.mpr (congrArg (ArmsTyping E (Γ i v) q ((pat,body)::as)) eq)
+      (DeferredCase.collect_arms bound.1 bound.2 t1 t2)
+  · intro i v q t ok qv typed
+    obtain ⟨fa,fb⟩ := split_typed_arm typed
+    obtain ⟨xa,ca,ra,na,sha,ba⟩ := f.2 i v q t ok qv fa
+    obtain ⟨xb,cb,rb,nb,shb,bb⟩ := g.2 i v q t ok qv fb
+    let x : Assignment (a.1.packet.parameters+b.1.packet.parameters) := LambdaReads.joined xa xb
+    have lx : via (armJoinL a b) x = xa := joined_left xa xb
+    have rx : via (armJoinR a b) x = xb := joined_right xa xb
+    refine ⟨x,LambdaReads.joined_coherent xa xb ca cb,?_,?_,?_,?_⟩
+    · exact (armRows_split a b x).mpr (by rw [lx,rx]; exact ⟨ra,rb⟩)
+    · exact (armNeeds_split a b x CastTable.empty i).mpr (by rw [lx,rx]; exact ⟨na,nb⟩)
+    · exact (armShares_split a b x (q::v)).mpr (by rw [lx,rx]; exact ⟨sha,shb⟩)
+    · apply Eq.mpr (congrArg (fun u : MonoTy => Subtype u t) (armValue_split a b x))
+      rw [lx,rx]
+      exact (DeferredCase.subtype_union_iff _ _ _).mpr ⟨ba,bb⟩
+
+private def ArmDefault (arms : List (Pattern × Expr)) : Prop :=
+  ∃ arm ∈ arms, writtenDefault arm.1 = true
+
+private theorem default_not_nil {as : List (Pattern × Expr)} (d : ArmDefault as) : as ≠ [] := by
+  rintro rfl
+  obtain ⟨_,h,_⟩ := d
+  cases h
+
+private theorem linkCase_exact {E : List EnumDecl} {Γ : World} {e : Expr} {r a : LResult}
+    {arms : List (Pattern × Expr)} (rs : EExact E Γ e r) (as : ArmExact E Γ arms a)
+    (deflt : ArmDefault arms) :
+    EExact E Γ (.caseE e arms) (linkLetE false r a) := by
+  let z := resultRows a
+  constructor
+  · intro i v x iv coh rows valid needs links
+    change Assignment (shareCount r z) at x
+    let q := x .producer (shareCenter r z)
+    have splits (c : CastTable) := (shareSplit false r z x i v c).mp ⟨rows,needs c,links⟩
+    have left := (splits CastTable.empty).1
+    have right := (splits CastTable.empty).2
+    have original := rs.1 i v _ iv (via_coherent _ _ coh) left.2.1 left.1.1
+      (fun c => (splits c).1.2.2.1) left.2.2.2
+    change ((Application.rename (shareRight r z) a.1.packet.body).subst x).Valid at valid
+    rw [Application.subst_rename] at valid
+    have branches := as.1 i v q _ iv left.1.2.1 (via_coherent _ _ coh) right.1 valid
+      (fun c => (splits c).2.2.1) right.2.2
+    apply (case_typing_iff e arms _).mpr
+    refine ⟨q,.subsume original left.1,default_not_nil deflt,.inl deflt,?_⟩
+    change ArmsTyping E (Γ i v) q arms ((Application.rename (shareRight r z) a.1.packet.body).subst x)
+    rwa [Application.subst_rename]
+  · intro i v t iv typed
+    obtain ⟨q,source,_,_,branches⟩ := (case_typing_iff e arms t).mp typed
+    obtain ⟨l,lc,lr,ln,ls,sub⟩ := rs.2 i v q iv source
+    obtain ⟨p,pc,pr,pn,ps,low⟩ := as.2 i v q t iv sub.2.1 branches
+    let x : Assignment (shareCount r z) := shareJoin (r := r) (s := z) l p q
+    have xl : via (shareLeft r z) x = l := shareJoin_left (r := r) (s := z) l p q
+    have xp : via (shareRight r z) x = p := shareJoin_right (r := r) (s := z) l p q
+    have xq : x .producer (shareCenter r z) = q := shareJoin_center (r := r) (s := z) l p q
+    have H := (shareSplit false r z x i v CastTable.empty).mpr (by
+      dsimp only at *
+      rw [xl,xp,xq]
+      exact ⟨⟨sub,lr,ln,ls⟩,pr,pn,ps⟩)
+    refine ⟨x,shareJoin_coh (r := r) (s := z) _ _ _ lc pc sub.2.1,H.1,H.2.1,H.2.2,?_⟩
+    change Subtype ((Application.rename (shareRight r z) a.1.packet.body).subst x) t
+    rw [Application.subst_rename]
+    change Subtype (a.1.packet.body.subst (via (shareRight r z) x)) t
+    rwa [xp]
+
+#print axioms armJoin_exact
+#print axioms linkCase_exact
+
+
 mutual
   /-- The sole extended emitter: lookups already contain E/K packets.  Let
   recurses into each syntactic child once, even with many value reads; replaying
@@ -15915,7 +16257,10 @@ mutual
     | .record fs => do
       let r ← linkedFields env frames fs
       pure (resultPair (linkRecord r))
-    | .caseE .. => none
+    | .caseE source arms => do
+      let r ← linked env frames source
+      let a ← linkedArms env frames arms
+      pure (resultPair (linkLetE false r.1 a))
   termination_by structural e
 
   private def linkedFields (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr)) :
@@ -15927,7 +16272,36 @@ mutual
       let tail ← linkedFields env frames rest
       pure (linkCons key head.1 tail)
   termination_by structural fs
+
+  private def linkedArms (env : Env) (frames : List PacketPair) (arms : List (Pattern × Expr)) :
+      Option LResult :=
+    match arms with
+    | [] => none
+    | (pat,body)::tail => do
+      let n ← plainArmWidth pat
+      let b ← linked env (payloadFrames n frames) body
+      let head := plainPrepare pat b.1
+      match tail with
+      | [] => pure head
+      | _::_ => (linkedArms env frames tail).map (armJoin head)
+  termination_by structural arms
 end
+
+private theorem arm_of_single {E : List EnumDecl} {Γ : World} {pat : Pattern} {body : Expr}
+    {n : Nat} {r : LResult} (known : plainArmWidth pat = some n)
+    (typed : EExact E (payloadWorld n Γ) body r) :
+    ArmExact E Γ [(pat,body)] (plainPrepare pat r) ∧ writtenDefault pat = true := by
+  cases pat with
+  | wildcard =>
+    have eq : n = 0 := Option.some.inj known.symm
+    subst n
+    exact ⟨wildcard_arm_exact typed,rfl⟩
+  | bind =>
+    have eq : n = 1 := Option.some.inj known.symm
+    subst n
+    exact ⟨bind_arm_exact typed,rfl⟩
+  | ctor family tag arity =>
+    cases known
 
 mutual
   private theorem linked_exact (env : Env) (frames : List PacketPair) (e : Expr)
@@ -16005,7 +16379,19 @@ mutual
         have q := linkedFields_exact env frames fs fit h
         have a := linkRecord_exact q
         exact ⟨a,linkProducer_exact a (fun _ _ => record_recover _ _ _)⟩
-    | caseE => simp [linked] at r
+    | caseE src arms =>
+      cases h : linked env frames src with
+      | none => simp [linked,h] at r
+      | some q =>
+        cases j : linkedArms env frames arms with
+        | none => simp [linked,h,j] at r
+        | some a =>
+          have eq : resultPair (linkLetE false q.1 a) = p := Option.some.inj (by simpa [linked,h,j] using r)
+          cases eq
+          have compiled := linked_exact env frames src fit h
+          have branches := linkedArms_exact env frames arms fit j
+          have valid := linkCase_exact compiled.1 branches.1 branches.2
+          exact ⟨valid,linkProducer_exact valid (fun _ _ => case_recover _ _ _ _)⟩
   termination_by structural e
 
   private theorem linkedFields_exact (env : Env) (frames : List PacketPair) (fs : List (Nat × Expr))
@@ -16029,6 +16415,46 @@ mutual
           exact linkCons_exact k (linked_exact env frames head fit a).1
             (linkedFields_exact env frames tail fit b)
   termination_by structural fs
+
+  private theorem linkedArms_exact (env : Env) (frames : List PacketPair) (arms : List (Pattern × Expr))
+      {Γ : World} (fit : FrameFits env.enums Γ frames) {r : LResult}
+      (hit : linkedArms env frames arms = some r) :
+      ArmExact env.enums Γ arms r ∧ ArmDefault arms := by
+    cases arms with
+    | nil => simp [linkedArms] at hit
+    | cons hd tail =>
+      obtain ⟨pat,body⟩ := hd
+      cases m : plainArmWidth pat with
+      | none => simp [linkedArms,m] at hit
+      | some n =>
+        cases b : linked env (payloadFrames n frames) body with
+        | none => simp [linkedArms,m,b] at hit
+        | some q =>
+          have bh := linked_exact env _ body (payloadFrames_fits fit n) b
+          have head := arm_of_single m bh.1
+          have cov : ArmDefault ((pat,body)::tail) := ⟨(pat,body),.head _,head.2⟩
+          rw [linkedArms,m] at hit
+          change (linked env (payloadFrames n frames) body).bind (fun w =>
+            match tail with
+            | [] => some (plainPrepare pat w.1)
+            | _::_ => (linkedArms env frames tail).map (armJoin (plainPrepare pat w.1))) = some r at hit
+          rw [b,Option.bind_some] at hit
+          cases tail with
+          | nil =>
+            have eq : plainPrepare pat q.1 = r := Option.some.inj hit
+            cases eq
+            exact ⟨head.1,cov⟩
+          | cons tailHead tailRest =>
+            change (linkedArms env frames (tailHead::tailRest)).map (armJoin (plainPrepare pat q.1)) = some r at hit
+            cases a : linkedArms env frames (tailHead::tailRest) with
+            | none => simp [a] at hit
+            | some rest =>
+              have eq : armJoin (plainPrepare pat q.1) rest = r :=
+                Option.some.inj (by simpa [a] using hit)
+              cases eq
+              have latter := linkedArms_exact env frames (tailHead::tailRest) fit a
+              exact ⟨armJoin_exact head.1 latter.1,cov⟩
+  termination_by structural arms
 end
 
 private def closedPacket (p : LResult) : Option Scheme :=
@@ -16213,8 +16639,49 @@ private theorem scopeFrameLet {d m : Nat} {xs : List PacketPair} {r : PacketPair
 private theorem frameLength (keep : Bool) (r : PacketPair) (xs : List PacketPair) :
     (nextFrames keep r xs).length = xs.length+1 := by cases keep <;> simp [nextFrames]
 
+private theorem armJoin_scope {d m : Nat} {a b : LResult}
+    (A : EScope d m a) (B : EScope d m b) : EScope d m (armJoin a b) :=
+  ⟨scope_mem_app (scope_rename d _ _ A.1) (scope_rename d _ _ B.1),
+    sharesScope_append (shareScope_rename _ A.2) (shareScope_rename _ B.2)⟩
+
+private theorem payloadFrameLen (n : Nat) (frames : List PacketPair) :
+    (payloadFrames n frames).length = frames.length+n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [payloadFrames,ih,Nat.add_assoc]
+
+private theorem payloadFrameBound {d m : Nat} {frames : List PacketPair}
+    (old : FrameScope d m frames) (n : Nat) :
+    FrameScope d (m+n) (payloadFrames n frames) := by
+  induction n with
+  | zero => exact old
+  | succ n ih =>
+    have ign : PairScope d (m+n) (resultPair (linkLit .unit)) :=
+      resultPair_bounds ⟨not_needed,shareScope_nil⟩
+    exact scopeFrameLet (r := resultPair (linkLit .unit)) false ih ign
+
+private theorem plainPrepare_scope {d m n : Nat} {pat : Pattern} {r : LResult}
+    (known : plainArmWidth pat = some n) (h : EScope d (m+n) r) :
+    EScope d (m+1) (plainPrepare pat r) := by
+  cases pat with
+  | wildcard =>
+    have eq : n = 0 := Option.some.inj known.symm
+    subst n
+    constructor
+    · change NeedScope d (offsetNeeds 0 r.1.demands)
+      simpa only [Nat.zero_add] using offsetNeeds_bounds h.1 0
+    · change ShareScope (m+1) (offsetShares 1 r.2)
+      simpa only [Nat.add_zero,Nat.add_comm 1 m] using offsetShares_bounds h.2 1
+  | bind =>
+    have eq : n = 1 := Option.some.inj known.symm
+    subst n
+    exact h
+  | ctor family k n => cases known
+
 mutual
-  /-- Resolved non-case source, independent of emissions and satisfiability.
+  /-- Resolved source for the current structural emitter, independent of
+  emission and satisfiability. Cases with only wildcard and whole-value bind
+  patterns are included.
   The depth here is lexical, not the lambda-obligation or alias counter. -/
   inductive LexicalSyntax (env : Env) : Nat → Expr → Prop where
     | var {d j} : j < d → LexicalSyntax env d (.var j)
@@ -16226,11 +16693,19 @@ mutual
     | field {d e k} : LexicalSyntax env d e → LexicalSyntax env d (.field e k)
     | letE {d r b} : LexicalSyntax env d r → LexicalSyntax env (d+1) b → LexicalSyntax env d (.letE r b)
     | record {d fs} : LexicalFieldsSyntax env d fs → LexicalSyntax env d (.record fs)
+    | caseE {d src arms} : LexicalSyntax env d src → LexicalArmsSyntax env d arms →
+        LexicalSyntax env d (.caseE src arms)
 
   inductive LexicalFieldsSyntax (env : Env) : Nat → List (Nat × Expr) → Prop where
     | nil {d} : LexicalFieldsSyntax env d []
     | cons {d k e fs} : LexicalSyntax env d e → LexicalFieldsSyntax env d fs →
         LexicalFieldsSyntax env d ((k,e)::fs)
+
+  inductive LexicalArmsSyntax (env : Env) : Nat → List (Pattern × Expr) → Prop where
+    | one {d pat body n} : plainArmWidth pat = some n → LexicalSyntax env (d+n) body →
+        LexicalArmsSyntax env d [(pat,body)]
+    | more {d pat body n arm tail} : plainArmWidth pat = some n → LexicalSyntax env (d+n) body →
+        LexicalArmsSyntax env d (arm::tail) → LexicalArmsSyntax env d ((pat,body)::arm::tail)
 end
 
 private theorem linked_covers {env : Env} {n : Nat} {e : Expr}
@@ -16240,6 +16715,8 @@ private theorem linked_covers {env : Env} {n : Nat} {e : Expr}
   induction a using LexicalSyntax.rec
     (motive_2 := fun n fs _ => ∀ d m (frames : List PacketPair), frames.length = n →
       FrameScope d m frames → ∃ q, linkedFields env frames fs = some q ∧ FScope d m q)
+    (motive_3 := fun n arms _ => ∀ d m (frames : List PacketPair), frames.length = n →
+      FrameScope d m frames → ∃ q, linkedArms env frames arms = some q ∧ EScope d (m+1) q)
   case var n j lt =>
     intro d m frames len sc
     have q : j < frames.length := len.symm ▸ lt
@@ -16275,6 +16752,12 @@ private theorem linked_covers {env : Env} {n : Nat} {e : Expr}
     intro d m frames len scope
     obtain ⟨p,h,w⟩ := ih d m frames len scope
     exact ⟨resultPair (linkRecord p),by simp [linked,h],resultPair_bounds w⟩
+  case caseE n src arms _ _ ihs iha =>
+    intro d m frames len scope
+    obtain ⟨p,h,w⟩ := ihs d m frames len scope
+    obtain ⟨q,j,z⟩ := iha d m frames len scope
+    exact ⟨resultPair (linkLetE false p.1 q),by simp [linked,h,j],
+      resultPair_bounds (linkLet_bounds false w.1 (resultPair_bounds z)).1⟩
   case nil =>
     exact ⟨linkEmpty,rfl,not_needed,shareScope_nil⟩
   case cons =>
@@ -16282,6 +16765,30 @@ private theorem linked_covers {env : Env} {n : Nat} {e : Expr}
     obtain ⟨p,h,w⟩ := ihf d m frames len scope
     obtain ⟨q,j,z⟩ := iha d m frames len scope
     exact ⟨linkCons key p.1 q,by simp [linkedFields,h,j],linkCons_bounds key w.1 z⟩
+  case one =>
+    rename_i n pat body k mode _ ih d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d (m+k) (payloadFrames k frames)
+      (by rw [payloadFrameLen,len]) (payloadFrameBound scope k)
+    exact ⟨plainPrepare pat p.1,by
+      rw [linkedArms,mode]
+      change (linked env (payloadFrames k frames) body).bind (fun w => some (plainPrepare pat w.1)) =
+        some (plainPrepare pat p.1)
+      rw [h]
+      rfl,
+      plainPrepare_scope mode w.1⟩
+  case more =>
+    rename_i n pat body k arm tail mode _ _ ih other d m frames len scope
+    obtain ⟨p,h,w⟩ := ih d (m+k) (payloadFrames k frames)
+      (by rw [payloadFrameLen,len]) (payloadFrameBound scope k)
+    obtain ⟨q,j,z⟩ := other d m frames len scope
+    exact ⟨armJoin (plainPrepare pat p.1) q,
+      by
+        rw [linkedArms,mode]
+        change (linked env (payloadFrames k frames) body).bind (fun w =>
+          (linkedArms env frames (arm::tail)).map (armJoin (plainPrepare pat w.1))) = _
+        rw [h,j]
+        rfl,
+      armJoin_scope (plainPrepare_scope mode w.1) z⟩
 
 theorem emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.locals.length e) :
     ∃ s, emitLexical env e = some s := by
@@ -16306,103 +16813,6 @@ theorem emitLexical_covers {env : Env} {e : Expr} (f : LexicalSyntax env env.loc
 
 #print axioms emitLexical_covers
 
-
-/-- Pushing an entire payload list uses the same stored producer discipline as
-a computation let. Written payload order equals de Bruijn order. -/
-private def payloadWorld : Nat → World → World
-  | 0, Γ => Γ
-  | n+1, Γ => underMono (payloadWorld n Γ)
-
-private def payloadFrames : Nat → List PacketPair → List PacketPair
-  | 0, frames => frames
-  | n+1, frames => monoFrame :: (payloadFrames n frames).map (offsetPair 0 1)
-
-private theorem payloadWorld_apply (Γ : World) (inputs : List Demand)
-    (outer types : List MonoTy) :
-    payloadWorld types.length Γ inputs (types ++ outer) =
-      types.map Binding.mono ++ Γ inputs outer := by
-  induction types with
-  | nil => rfl
-  | cons q next ih =>
-    change .mono q :: payloadWorld next.length Γ inputs (next++outer) =
-      .mono q :: (next.map Binding.mono ++ Γ inputs outer)
-    rw [ih]
-
-private theorem payloadWorld_valid (Γ : World) (inputs : List Demand)
-    (outer types : List MonoTy) (iv : ValidWorld Γ inputs outer)
-    (typed : ∀ t ∈ types, t.Valid) :
-    ValidWorld (payloadWorld types.length Γ) inputs (types ++ outer) := by
-  induction types with
-  | nil => exact iv
-  | cons q next ih =>
-    exact validMono _ inputs _ q (ih (fun t mem => typed t (.tail _ mem))) (typed q (.head _))
-
-private theorem payloadFrames_fits {E : List EnumDecl} {Γ : World} {fs : List PacketPair}
-    (h : FrameFits E Γ fs) (k : Nat) : FrameFits E (payloadWorld k Γ) (payloadFrames k fs) := by
-  induction k with
-  | zero => exact h
-  | succ n ih => exact frameMono ih
-
-private def writtenDefault : Pattern → Bool
-  | .wildcard | .bind => true
-  | .ctor .. => false
-
-private def writtenTag (family tag : Nat) : Pattern → Bool
-  | .ctor actualFamily actualTag _ => family == actualFamily && tag == actualTag
-  | .wildcard | .bind => false
-
-/-- This is exactly the frozen coverage condition, exposed as data for
-compiling case. It contains no assumption about a candidate solver. -/
-private def CaseCovered (enums : List EnumDecl) (type : MonoTy) (arms : List (Pattern × Expr)) :
-    Prop :=
-  (∃ arm ∈ arms, writtenDefault arm.1 = true) ∨
-    ∃ family decl args, type = .tycon family args ∧ enums[family]? = some decl ∧
-      args.modes = decl.modes ∧
-      ∀ tag, tag < decl.constructors.length →
-        ∃ arm ∈ arms, writtenTag family tag arm.1 = true
-
-private def CaseNormal (E : List EnumDecl) (ctx : List Binding) (e : Expr)
-    {p : Polarity} (t : Ty Empty p) : Prop :=
-  match p with
-  | .producer => ∀ src as, e = .caseE src as →
-    ∃ input, LocalTyping E ctx src input ∧ as ≠ [] ∧ CaseCovered E input as ∧
-      ArmsTyping E ctx input as t
-  | .demand => True
-
-private theorem invertCaseNormal {E : List EnumDecl} {ctx : List Binding} {e : Expr}
-    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping E ctx e t) :
-    CaseNormal E ctx e t := by
-  induction typed using LocalTyping.rec (motive_2 := fun _ {_} _ _ => True)
-    (motive_3 := fun _ _ _ _ => True) (motive_4 := fun _ _ _ _ _ => True)
-  all_goals try (intros; exact True.intro)
-  case caseE c source input arms out sourceTyped ne cover branches _ _ =>
-    intro src as eq
-    cases eq
-    exact ⟨input,sourceTyped,ne,cover,branches⟩
-  case subsume _ _ _ _ _ sub ih =>
-    intro src as eq
-    obtain ⟨input,typed,ne,cover,branches⟩ := ih src as eq
-    exact ⟨input,typed,ne,cover,DeferredCase.widenArms branches _ sub⟩
-  all_goals
-    unfold CaseNormal
-    split
-    · intro _ _ impossible
-      cases impossible
-    · trivial
-
-theorem case_typing_iff {E : List EnumDecl} {Γ : List Binding}
-    (src : Expr) (arms : List (Pattern × Expr)) (t : MonoTy) :
-    LocalTyping E Γ (.caseE src arms) t ↔
-      ∃ input, LocalTyping E Γ src input ∧ arms ≠ [] ∧ CaseCovered E input arms ∧
-        ArmsTyping E Γ input arms t :=
-  ⟨fun h => invertCaseNormal h src arms rfl,
-    fun ⟨_,source,ne,cover,branches⟩ => .caseE source ne cover branches⟩
-
-private theorem case_recover (E : List EnumDecl) (Γ : List Binding)
-    (src : Expr) (arms : List (Pattern × Expr)) : recoverProducer E Γ (.caseE src arms) := by
-  intro d h
-  cases h with
-  | check typed check => exact ⟨_,typed,check⟩
 
 /-- A centered invariant exposure is not mere interval overlap: typing
 validity forces all four views to agree observationally. Consequently
@@ -16942,69 +17352,6 @@ theorem case_opening_normal_form (E : List EnumDecl) (Γ : List Binding) (decl :
   exact ⟨_,rfl,typed.1,shape,typed.2,(case_typing_iff _ _ _).mpr ⟨_,typed.1,nonempty,shape,typed.2⟩⟩
 
 #print axioms case_opening_normal_form
-
-
-
-/-- A pattern can contribute finitely many distinct payload producers. The
-branch's read at a payload position becomes a row from that *same* producer.
-Reads outside the pattern remain in the outer scope. -/
-private def armAliasRows {n : Nat} (slots : List (Ty (Fin n) .producer))
-    (refs : Shares n) : List (Bound (Fin n)) :=
-  refs.filterMap fun (j,i) => slots[j]?.map fun t => .subtype t (.param i)
-
-private def armOuterAliases {n : Nat} (slots : List (Ty (Fin n) .producer))
-    (refs : Shares n) : Shares n :=
-  refs.filterMap fun (j,i) => if j < slots.length then none else some (j-slots.length,i)
-
-private theorem armAliasRows_exact {n : Nat}
-    (slots : List (Ty (Fin n) .producer)) (refs : Shares n)
-    (x : Assignment n) (outer : List MonoTy) :
-    Rows x (armAliasRows slots refs) ∧ checkShares outer x (armOuterAliases slots refs) ↔
-      checkShares (slots.map (Ty.subst x) ++ outer) x refs := by
-  have inside (j : Nat) (t : Ty (Fin n) .producer) (hit : slots[j]? = some t) :
-      (slots.map (Ty.subst x) ++ outer)[j]? = some (t.subst x) := by
-    have h := (List.getElem?_eq_some_iff.mp hit).1
-    have small : j < (slots.map (Ty.subst x)).length := by simpa only [List.length_map] using h
-    rw [List.getElem?_append_left small,List.getElem?_map,hit]
-    rfl
-  have beside (j : Nat) (h : ¬ j < slots.length) :
-      (slots.map (Ty.subst x) ++ outer)[j]? = outer[j-slots.length]? := by
-    rw [List.getElem?_append_right (by rw [List.length_map]; omega),List.length_map]
-  constructor
-  · intro ⟨rows,sh⟩ a mem
-    obtain ⟨j,i⟩ := a
-    by_cases h : j < slots.length
-    · let t := slots[j]'h
-      have hit : slots[j]? = some t := List.getElem?_eq_getElem h
-      have wanted : Bound.subtype t (.param i) ∈ armAliasRows slots refs := by
-        apply List.mem_filterMap.mpr
-        exact ⟨(j,i),mem,by simp [hit]⟩
-      exact ⟨t.subst x,inside j t hit,rows _ wanted⟩
-    · have wanted : (j-slots.length,i) ∈ armOuterAliases slots refs := by
-        apply List.mem_filterMap.mpr
-        exact ⟨(j,i),mem,by simp [h]⟩
-      obtain ⟨t,hit,sub⟩ := sh _ wanted
-      exact ⟨t,(beside j h).trans hit,sub⟩
-  · intro total
-    constructor
-    · intro b hb
-      obtain ⟨⟨j,i⟩,h,eq⟩ := List.mem_filterMap.mp hb
-      change slots[j]?.map (fun t => Bound.subtype t (.param i)) = some b at eq
-      obtain ⟨t,hit,rfl⟩ := Option.map_eq_some_iff.mp eq
-      obtain ⟨p,seen,sub⟩ := total (j,i) h
-      have same := Option.some.inj ((inside j t hit).symm.trans seen)
-      cases same
-      exact sub
-    · intro z hz
-      obtain ⟨⟨j,i⟩,mem,eq⟩ := List.mem_filterMap.mp hz
-      by_cases h : j < slots.length
-      · simp [h] at eq
-      · simp only [h,ite_false] at eq
-        cases Option.some.inj eq
-        obtain ⟨p,hit,sub⟩ := total (j,i) mem
-        exact ⟨p,(beside j h).symm.trans hit,sub⟩
-
-#print axioms armAliasRows_exact
 
 
 
