@@ -3,9 +3,9 @@
 cycle: 787
 status: running
 started: 2026-12-12T10:30:00Z
-updated: 2026-12-12T11:00:04Z
-elapsed_min: 30.08
-activity: 共有する型スキームの判定を case と関数適用の両方へ接続
+updated: 2026-12-12T11:10:03Z
+elapsed_min: 40.07
+activity: 同名欄と解決済み構築子の判定も検証済み。公開版を取得し直して再検査
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 不変区間の内部条件と交差条件を落とさない。型構築子を含む閉じた上限の扱いを確認する。
+resume_hint: 共有スキーム判定の受理・拒否・読めない場合を区別。固定版を厳格に再検査して報告する。

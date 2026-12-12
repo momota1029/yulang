@@ -5066,6 +5066,33 @@ private theorem ExactRows.row {n : Nat} (r : Row n) :
   cases Option.some.inj eq
   simp only [AllRows,List.map_singleton,List.forall_mem_singleton]
 
+private theorem closed_int_bool_impossible {n : Nat} (x : Assignment n) :
+    ¬ Centers.Holds x (Row.closed .int .bool).bound := by
+  intro h
+  change Accepts CastTable.empty .int .bool at h
+  have bad := h.2.2 0 .bool (.inl rfl)
+  exact bad.elim (by intro e; cases e) id
+
+private theorem ExactRows.impossible {n : Nat} {P : Assignment n → Prop}
+    (no : ∀ x, ¬ P x) : ExactRows (some [.closed .int .bool]) P :=
+  (ExactRows.row (.closed .int .bool)).as fun x =>
+    ⟨fun clash => (closed_int_bool_impossible x clash).elim,fun h => (no x h).elim⟩
+
+private theorem modes_subst {n : Nat} {p : Polarity} (a : TyArgs (Fin n) p) (x : Assignment n) :
+    (a.subst x).modes = a.modes := by
+  induction a using TyArgs.rec (motive_1 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  all_goals simp_all [TyArgs.modes,TyArgs.subst]
+
+private theorem mismatched_head {n : Nat} (f g : Nat) (a : TyArgs (Fin n) .producer)
+    (b : TyArgs (Fin n) .demand) (mismatch : ¬ (f = g ∧ a.modes = b.modes)) :
+    ExactRows (some [.closed .int .bool]) (Pair (.tycon f a) (.tycon g b)) := by
+  apply ExactRows.impossible
+  intro x h
+  have fit : Accepts CastTable.empty (.tycon f (a.subst x)) (.tycon g (b.subst x)) := h
+  obtain ⟨identity,modes,_⟩ := Ground.types_applied_forward f g _ _ fit.2.2
+  exact mismatch ⟨identity,by simpa only [modes_subst] using modes⟩
+
 /- The mutually recursive executable reader only builds lists.
 Its semantic proofs below do not enter the definition or its runtime
 axiom footprint. All recursive calls decrease actual syntax size. -/
@@ -5079,7 +5106,8 @@ mutual
       | .union l r, d => mergeRows (compareRows l d) (compareRows r d)
       | p, .inter l r => mergeRows (compareRows p l) (compareRows p r)
       | .arrow a b, .arrow c d => mergeRows (compareRows c a) (compareRows b d)
-      | .tycon f a, .tycon g b => if f = g then slotRows a b else none
+      | .tycon f a, .tycon g b =>
+        if f = g ∧ a.modes = b.modes then slotRows a b else some [.closed .int .bool]
       | _,_ => none
   termination_by Ground.nodes a + Ground.nodes b
   decreasing_by
@@ -5150,15 +5178,18 @@ private theorem shapeRows_exact_at {n : Nat} (budget : Nat) :
           exact (hin.merge hout).as
             (fun x => (arrow_pair (a.subst x) (b.subst x) (c.subst x) (d.subst x)).symm)
         case tycon.tycon f a g b =>
-          by_cases eq : f = g
-          · subst g
-            change ExactRows (if f = f then slotRows a b else none) (Pair (.tycon f a) (.tycon f b))
-            rw [ite_eq_left rfl]
+          by_cases eq : f = g ∧ a.modes = b.modes
+          · have head := eq.1
+            subst g
+            change ExactRows (if f = f ∧ a.modes = b.modes then slotRows a b else
+              some [.closed .int .bool]) (Pair (.tycon f a) (.tycon f b))
+            rw [ite_eq_left eq]
             exact (ih.2 a b (by simp only [Ground.nodes] at size; omega)).as
               (fun x => (applied_pair f (a.subst x) (b.subst x)).symm)
-          · change ExactRows (if f = g then slotRows a b else none) (Pair (.tycon f a) (.tycon g b))
+          · change ExactRows (if f = g ∧ a.modes = b.modes then slotRows a b else
+              some [.closed .int .bool]) (Pair (.tycon f a) (.tycon g b))
             rw [ite_eq_right eq]
-            exact ExactRows.absent
+            exact mismatched_head f g a b eq
         all_goals exact interStep _ _ _ size
     · intro a b size
       rw [slotRows.eq_def]
@@ -5285,10 +5316,148 @@ private theorem typeValidityRows_exact {n : Nat} {p : Polarity} (t : Ty (Fin n) 
     ExactRows (typeValidityRows t) (fun x => (t.subst x).Valid) :=
   (validityRows_exact_at (Ground.nodes t + 1)).1 t (by omega)
 
+
+private def openRecordKeys {n : Nat} {p : Polarity} : RecordTy (Fin n) p → List Nat
+  | .nil => []
+  | .cons key _ tail => key :: openRecordKeys tail
+
+private theorem key_from_lookup {n : Nat} {p : Polarity} (fs : RecordTy (Fin n) p)
+    (key : Nat) (t : Ty (Fin n) p) (got : Ground.requiredField key fs = some t) :
+    key ∈ openRecordKeys fs := by
+  induction fs using RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try exact True.intro
+  all_goals try contradiction
+  case cons k field tail _ ih =>
+    by_cases h : k = key
+    · subst k
+      exact List.Mem.head _
+    · exact List.Mem.tail _ (ih t (by simpa [Ground.requiredField,Ne.symm h] using got))
+
+private theorem visibleField_subst {n : Nat} {p : Polarity} (fs : RecordTy (Fin n) p)
+    (key : Nat) (x : Assignment n) :
+    Ground.fieldAt (fs.subst x) key = (Ground.requiredField key fs).map (fun t => t.subst x) := by
+  induction fs using RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try exact True.intro
+  case nil => rfl
+  case cons k field tail _ ih =>
+    by_cases h : k = key
+    · subst k
+      simp [Ground.fieldAt,Ground.requiredField,RecordTy.subst]
+    · simp only [Ground.fieldAt,Ground.requiredField,RecordTy.subst,ite_eq_right h,
+        ite_eq_right (Ne.symm h),ih]
+
+private theorem closedField_valid {p : Polarity} (fs : RecordTy Empty p)
+    (key : Nat) (t : Ty Empty p) (valid : fs.Valid) (find : Ground.fieldAt fs key = some t) :
+    t.Valid := by
+  induction fs using RecordTy.rec (motive_1 := fun _ _ => True) (motive_2 := fun _ _ => True)
+  all_goals try exact True.intro
+  all_goals try contradiction
+  case cons k field tail _ ih =>
+    by_cases h : k = key
+    · have identity : field = t := by simpa [Ground.fieldAt,h] using find
+      exact identity ▸ valid.1
+    · exact ih t valid.2 (by simpa [Ground.fieldAt,h] using find)
+
+private def FieldPair {n : Nat} (a : RecordTy (Fin n) .producer) (b : RecordTy (Fin n) .demand)
+    (key : Nat) (x : Assignment n) : Prop :=
+  ∀ want, Ground.fieldAt (b.subst x) key = some want →
+    ∃ haveType, Ground.fieldAt (a.subst x) key = some haveType ∧ Accepts CastTable.empty haveType want
+
+private theorem fieldPair_found {n : Nat}
+    (a : RecordTy (Fin n) .producer) (b : RecordTy (Fin n) .demand) (key : Nat)
+    {p : Ty (Fin n) .producer} {d : Ty (Fin n) .demand}
+    (found : Ground.requiredField key a = some p) (need : Ground.requiredField key b = some d)
+    (x : Assignment n) : Pair p d x ↔ FieldPair a b key x := by
+  unfold FieldPair
+  rw [visibleField_subst b key x,need,visibleField_subst a key x,found]
+  simp
+
+/-- Traverse the finite requested labels; always query original
+first-written lookup. A shadowed field is not a second requirement,
+but the record's separate validity pass still checks it. -/
+private def visibleRecordRows {n : Nat} (a : RecordTy (Fin n) .producer)
+    (b : RecordTy (Fin n) .demand) : List Nat → Option (List (Row n))
+  | [] => some []
+  | key::rest =>
+    match Ground.requiredField key b with
+    | none => visibleRecordRows a b rest
+    | some need =>
+      match Ground.requiredField key a with
+      | none => some [.closed .int .bool]
+      | some found => mergeRows (compareRows found need) (visibleRecordRows a b rest)
+
+private theorem visibleRecordRows_exact {n : Nat} (a : RecordTy (Fin n) .producer)
+    (b : RecordTy (Fin n) .demand) (keys : List Nat) :
+    ExactRows (visibleRecordRows a b keys) (fun x => ∀ k ∈ keys, FieldPair a b k x) := by
+  induction keys with
+  | nil => exact ExactRows.empty (fun _ _ m => by cases m)
+  | cons key rest ih =>
+    simp only [visibleRecordRows]
+    cases want : Ground.requiredField key b with
+    | none =>
+      exact ih.as fun x =>
+        ⟨fun all k mem => by
+          rcases List.mem_cons.mp mem with rfl | tail
+          · intro _ probe
+            rw [visibleField_subst, want] at probe
+            contradiction
+          · exact all k tail,
+         fun all k mem => all k (.tail _ mem)⟩
+    | some d =>
+      cases haveField : Ground.requiredField key a with
+      | none =>
+        apply ExactRows.impossible
+        intro x asked
+        have required : Ground.fieldAt (b.subst x) key = some (d.subst x) := by
+          simp [visibleField_subst,want]
+        obtain ⟨_,fail,_⟩ := asked key (.head _) _ required
+        rw [visibleField_subst,haveField] at fail
+        contradiction
+      | some p =>
+        refine ((compareRows_exact p d).merge ih).as (fun x => ?_)
+        rw [fieldPair_found a b key haveField want]
+        constructor
+        · rintro ⟨head,more⟩ key' mem
+          rcases List.mem_cons.mp mem with rfl | inside
+          · exact head
+          · exact more key' inside
+        · intro all
+          exact ⟨all _ (.head _),fun k mem => all k (.tail _ mem)⟩
+
+private def recordWidthRows {n : Nat} (a : RecordTy (Fin n) .producer)
+    (b : RecordTy (Fin n) .demand) : Option (List (Row n)) :=
+  mergeRows (mergeRows (fieldValidityRows a) (fieldValidityRows b))
+    (visibleRecordRows a b (openRecordKeys b))
+
+private theorem recordWidthRows_exact {n : Nat} (a : RecordTy (Fin n) .producer)
+    (b : RecordTy (Fin n) .demand) :
+    ExactRows (recordWidthRows a b) (Pair (.record a) (.record b)) := by
+  have av := (validityRows_exact_at (Ground.fieldsSize a + 1)).2.2 a (by omega)
+  have bv := (validityRows_exact_at (Ground.fieldsSize b + 1)).2.2 b (by omega)
+  refine ((av.merge bv).merge (visibleRecordRows_exact a b (openRecordKeys b))).as (fun x => ?_)
+  constructor
+  · rintro ⟨⟨va,vb⟩,obs⟩
+    refine ⟨va,vb,(Ground.record_truth _ _ _).mpr ?_⟩
+    intro key spec find
+    have mem : key ∈ openRecordKeys b := by
+      rw [visibleField_subst] at find
+      obtain ⟨t,seen,_⟩ := Option.map_eq_some_iff.mp find
+      exact key_from_lookup b key t seen
+    obtain ⟨t,found,pass⟩ := obs key mem spec find
+    exact ⟨t,found,pass.2.2⟩
+  · rintro ⟨va,vb,obs⟩
+    refine ⟨⟨va,vb⟩,fun key _ required seen => ?_⟩
+    obtain ⟨got,lookup,fits⟩ := (Ground.record_truth _ _ _).mp obs key required seen
+    exact ⟨got,lookup,closedField_valid _ key got va lookup,closedField_valid _ key required vb seen,fits⟩
+
+#print axioms recordWidthRows
+#print axioms recordWidthRows_exact
+
 private def boundRows {n : Nat} (b : Bound (Fin n)) : Option (List (Row n)) :=
   match b with
   | .accepts a .any => typeValidityRows a
   | .accepts .never b => typeValidityRows b
+  | .accepts (.record a) (.record b) => recordWidthRows a b
   | .accepts a b => compareRows a b
   | .within i a b => (readRow (.within i a b)).map fun r => [r]
   | .subtype _ _ => none
@@ -5310,6 +5479,7 @@ private theorem boundRows_exact {n : Nat} (b : Bound (Fin n)) :
     all_goals cases a
     all_goals first
       | exact (typeValidityRows_exact _).as (fun x => (valid_neg_eq _ x).symm)
+      | exact recordWidthRows_exact _ _
       | exact compareRows_exact _ _
 
 private def listRows {n : Nat} : List (Bound (Fin n)) → Option (List (Row n))
