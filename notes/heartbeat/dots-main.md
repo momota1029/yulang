@@ -3,9 +3,9 @@
 cycle: 784
 status: running
 started: 2026-12-12T07:30:00Z
-updated: 2026-12-12T07:40:00Z
-elapsed_min: 10.01
-activity: The old typable four-argument rejection now succeeds; actual-return principality is general for the current dispatcher
+updated: 2026-12-12T07:50:01Z
+elapsed_min: 20.02
+activity: Proved signed edge extraction and finite shared-name reachability; checked reverse point and nested application successes
 workspace: /workspace/scratch/1d0b4aaa3394/yulang-c784/goal-v2
 last_local_commit: none
-resume_hint: Stage B passed 5-job Lake build, trust=0 and independent audit. Next: propagate fixed demands back into open producers and test bare-name chains.
+resume_hint: Use stage E as the verified solver baseline. Wildcard case and point weakening remain in an independent preview.

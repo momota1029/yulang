@@ -1350,7 +1350,7 @@ private def labels {p : Polarity} : RecordTy Empty p → List Nat
   | .cons k _ tail => k :: labels tail
 
 mutual
-  def nodes {p : Polarity} : Ty Empty p → Nat
+  def nodes {α : Type} {p : Polarity} : Ty α p → Nat
     | .arrow a b => 1 + nodes a + nodes b
     | .union a b => 1 + nodes a + nodes b
     | .inter a b => 1 + nodes a + nodes b
@@ -1358,14 +1358,14 @@ mutual
     | .tycon _ as => 1 + argsSize as
     | _ => 1
 
-  def argsSize {p : Polarity} : TyArgs Empty p → Nat
+  def argsSize {α : Type} {p : Polarity} : TyArgs α p → Nat
     | .nil => 1
     | .cov a rest => 1 + nodes a + argsSize rest
     | .contra a rest => 1 + nodes a + argsSize rest
     | .inv lo hi rest => 1 + nodes lo + nodes hi + argsSize rest
     | .unused rest => 1 + argsSize rest
 
-  def fieldsSize {p : Polarity} : RecordTy Empty p → Nat
+  def fieldsSize {α : Type} {p : Polarity} : RecordTy α p → Nat
     | .nil => 1
     | .cons _ a rest => 1 + nodes a + fieldsSize rest
 end
@@ -1711,7 +1711,7 @@ private theorem args_step (fuel : Nat)
       exact cov_slots _ _ _ _ (c.2 both.1) (r.2 both.2)
   case contra.contra a as b bs =>
     have room := enough
-    change (1 + @nodes .demand a + argsSize as) + (1 + @nodes .producer b + argsSize bs) < fuel+1 at room
+    change (1 + @nodes Empty .demand a + argsSize as) + (1 + @nodes Empty .producer b + argsSize bs) < fuel+1 at room
     have c := types b a (by omega)
     have r := args as bs (by omega)
     refine ⟨?_,?_⟩
@@ -1823,7 +1823,7 @@ private theorem types_step (fuel : Nat)
      done)
   case arrow.arrow a b c d =>
     have room := enough
-    change (1 + @nodes .demand a + @nodes .producer b) + (1 + @nodes .producer c + @nodes .demand d) < fuel+1 at room
+    change (1 + @nodes Empty .demand a + @nodes Empty .producer b) + (1 + @nodes Empty .producer c + @nodes Empty .demand d) < fuel+1 at room
     have input := types c a (by omega)
     have output := types b d (by omega)
     have all : eval (fuel+1) (.arrow a b) (.arrow c d) = true →
@@ -2336,11 +2336,14 @@ termination_by structural fuel _ _ => fuel
 def jointlyRefine (a b : AnnotationTy (Fin 0)) : Option (AnnotationTy (Fin 0)) :=
   fuseUpper (nodes (compiledNegative a) + nodes (compiledNegative b)) a b
 
+/-- Fold exact closed-demand fusions in written order. -/
+def jointlyRefineMany (upper : List (AnnotationTy (Fin 0))) : Option (AnnotationTy (Fin 0)) :=
+  upper.foldlM jointlyRefine .any
+
 private def jointCentreAt {n : Nat} (anchors : List (Proposal n)) (i : Fin n) :
     Option ClosedAnn :=
-  (anchors.filterMap fun (j,p,a) =>
-    if j = i then match p with | .demand => some a | .producer => none else none).foldlM
-      jointlyRefine .any
+  jointlyRefineMany (anchors.filterMap fun (j,p,a) =>
+    if j = i then match p with | .demand => some a | .producer => none else none)
 
 private def jointAssignment (s : Scheme) : Assignment s.parameters :=
   let anchors := s.bounds.flatMap openAnchors
@@ -2353,13 +2356,169 @@ private theorem joint_coherent (s : Scheme) : Coherent (jointAssignment s) := by
       (mergedCentreAt (s.bounds.flatMap openAnchors) i))
   exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
 
+/-- The given closed demand also supplies signed proposals for an
+open producer. A polarity flip inside a slot is still read from the
+endpoint itself. The exact certificate never promotes a proposal to
+a solved row. -/
+private def reverseAnchors {n : Nat} : Bound (Fin n) → List (Proposal n)
+  | .accepts source demand => collect (demand.subst (anyAssignment n)) source
+  | _ => []
+
+private def allDirectionAssignment (s : Scheme) : Assignment s.parameters :=
+  let anchors := s.bounds.flatMap fun r => openAnchors r ++ reverseAnchors r
+  fun p i => (((jointCentreAt anchors i).getD (mergedCentreAt anchors i)).toTy p).subst (anyAssignment 0)
+
+private theorem all_direction_coherent (s : Scheme) : Coherent (allDirectionAssignment s) := by
+  intro i
+  let anchors := s.bounds.flatMap fun r => openAnchors r ++ reverseAnchors r
+  have mir := annotation_mirrored (anyAssignment 0) (any_mirror 0)
+    ((jointCentreAt anchors i).getD (mergedCentreAt anchors i))
+  exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
+
+private def remainingEdges {n : Nat} (next : Fin n → List (Fin n)) :
+    List (Fin n) → Nat
+  | [] => 0
+  | i :: tail => (next i).length + remainingEdges next tail
+
+private def flowBudget {n : Nat} (next : Fin n → List (Fin n))
+    (unseen todo : List (Fin n)) : Nat :=
+  todo.length + remainingEdges next unseen + 1
+
+/-- Compare the visible finite index with Nat's computable equality,
+rather than using the generic Fin BEq instance. -/
+private def hasName {n : Nat} (xs : List (Fin n)) (i : Fin n) : Bool :=
+  xs.any fun j => j.val == i.val
+
+private def eraseName {n : Nat} (xs : List (Fin n)) (i : Fin n) : List (Fin n) :=
+  xs.eraseP fun j => j.val == i.val
+
+private theorem hasName_iff {n : Nat} (xs : List (Fin n)) (i : Fin n) :
+    hasName xs i = true ↔ i ∈ xs := by
+  constructor
+  · intro got
+    obtain ⟨j,mem,same⟩ := List.any_eq_true.mp got
+    exact Fin.ext (beq_iff_eq.mp same) ▸ mem
+  · intro mem
+    exact List.any_eq_true.mpr ⟨i,mem,by simp⟩
+
+private theorem eraseName_eq {n : Nat} (xs : List (Fin n)) (i : Fin n) :
+    eraseName xs i = xs.erase i := by
+  rw [List.erase_eq_eraseP']
+  unfold eraseName
+  congr 1
+
+/-- Worklist for a finite graph on the packet's names. The structurally
+recursive counter is given by queued edges and not-yet-queued edges.
+It falls by one per pop, even when that pop discovers a cycle. -/
+private def remainderFuel {n : Nat} (next : Fin n → List (Fin n)) :
+    Nat → List (Fin n) → List (Fin n) → List (Fin n)
+  | 0, unseen, _ => unseen
+  | _+1, unseen, [] => unseen
+  | fuel+1, unseen, i :: tail =>
+    if hasName unseen i then remainderFuel next fuel (eraseName unseen i) (next i ++ tail)
+    else remainderFuel next fuel unseen tail
+
+private def remainder {n : Nat} (next : Fin n → List (Fin n))
+    (unseen todo : List (Fin n)) : List (Fin n) :=
+  remainderFuel next (flowBudget next unseen todo) unseen todo
+
+private def bareEdges {n : Nat} (rows : List (Bound (Fin n))) : List (Fin n × Fin n) :=
+  rows.filterMap fun
+    | .accepts (.param left) (.param right) => some (left,right)
+    | _ => none
+
+mutual
+  /-- Read variable implications along signed observations. A slot
+  may contribute both crossed edges. The original rows are retained. -/
+  private def typeEdges {n : Nat} : Nat → Ty (Fin n) .producer → Ty (Fin n) .demand →
+      List (Fin n × Fin n)
+    | 0, _, _ => []
+    | _+1, .param a, .param b => [(a,b)]
+    | h+1, .union l r, b => typeEdges h l b ++ typeEdges h r b
+    | h+1, a, .inter l r => typeEdges h a l ++ typeEdges h a r
+    | h+1, .arrow a b, .arrow c d => typeEdges h c a ++ typeEdges h b d
+    | h+1, .tycon f a, .tycon g b => if f == g then slotEdges h a b else []
+    | _,_,_ => []
+  termination_by structural k _ _ => k
+
+  private def slotEdges {n : Nat} : Nat → TyArgs (Fin n) .producer → TyArgs (Fin n) .demand →
+      List (Fin n × Fin n)
+    | 0,_,_ => []
+    | h+1,.cov a as,.cov b bs => typeEdges h a b ++ slotEdges h as bs
+    | h+1,.contra a as,.contra b bs => typeEdges h b a ++ slotEdges h as bs
+    | h+1,.inv l u as,.inv l' u' bs => (typeEdges h l u' ++ typeEdges h l' u) ++ slotEdges h as bs
+    | h+1,.unused as,.unused bs => slotEdges h as bs
+    | _,_,_ => []
+  termination_by structural k _ _ => k
+end
+
+private def structuralEdges {n : Nat} (rows : List (Bound (Fin n))) : List (Fin n × Fin n) :=
+  rows.flatMap fun
+    | .accepts a b => typeEdges (nodes a + nodes b + 1) a b
+    | _ => []
+
+private def successors {n : Nat} (edges : List (Fin n × Fin n)) (i : Fin n) : List (Fin n) :=
+  edges.filterMap fun (left,right) => if left = i then some right else none
+
+private def propagateAnchors {n : Nat} (edges : List (Fin n × Fin n))
+    (anchors : List (Proposal n)) (i : Fin n) : List (Proposal n) :=
+  let missing := remainder (successors edges) (List.finRange n) [i]
+  anchors.filterMap fun (j,p,a) => if hasName missing j then none else some (i,p,a)
+
+/-- Cache the selected centre and its two compiled views once per
+name. Verification reads one vector cell per occurrence, not the
+whole path search again. -/
+private def cachedAssignment {n : Nat} (select : Fin n → ClosedAnn) : Assignment n :=
+  let cache := Vector.ofFn fun i =>
+    let a := select i
+    (compiledPositive a,compiledNegative a)
+  fun p i => match p with
+    | .producer => cache[i.val].1
+    | .demand => cache[i.val].2
+
+private theorem cached_views {n : Nat} (select : Fin n → ClosedAnn) (i : Fin n) :
+    (cachedAssignment select .producer i = compiledPositive (select i)) ∧
+    (cachedAssignment select .demand i = compiledNegative (select i)) := by
+  cases i
+  simp only [cachedAssignment,Vector.getElem_ofFn,and_self]
+
+private theorem cached_coherent {n : Nat} (select : Fin n → ClosedAnn) :
+    Coherent (cachedAssignment select) := by
+  intro i
+  obtain ⟨left,right⟩ := cached_views select i
+  rw [left,right]
+  have mir := closed_annotation_mirrored (select i)
+  exact ⟨mir.2.1,mir.1,fun t n q h => (mir.2.2 t n q).mp h⟩
+
+private def flowAssignment (s : Scheme) (edges : List (Fin s.parameters × Fin s.parameters)) :
+    Assignment s.parameters :=
+  let anchors := s.bounds.flatMap fun r => openAnchors r ++ reverseAnchors r
+  cachedAssignment fun i =>
+    let incoming := propagateAnchors edges anchors i
+    (jointCentreAt incoming i).getD (mergedCentreAt incoming i)
+
+private theorem flow_coherent (s : Scheme) (edges : List (Fin s.parameters × Fin s.parameters)) :
+    Coherent (flowAssignment s edges) := by
+  unfold flowAssignment
+  exact cached_coherent _
+
+private def checkFlow (s : Scheme) : Bool :=
+  let edges := structuralEdges s.bounds
+  !edges.isEmpty && verifyWitness s (flowAssignment s edges)
+
+private theorem flow_live (s : Scheme) (checked : checkFlow s = true) :
+    ∃ t, s.Instance t :=
+  ⟨_,verified_instance s _ (flow_coherent s (structuralEdges s.bounds))
+    (Bool.and_eq_true_iff.mp checked).2⟩
+
 /-- Verify the canonical substitution first, then reverse-path
 proposals, then the joint record fields of those proposals. We always
 check the original whole packet. Failure does not assert
 unsatisfiability for arbitrary open variables. -/
 def checkOpen (s : Scheme) : Bool :=
   checkCanonical s || (verifyWitness s (anchoredAssignment s) ||
-    (verifyWitness s (mergedAssignment s) || verifyWitness s (jointAssignment s)))
+    (verifyWitness s (mergedAssignment s) || (verifyWitness s (jointAssignment s) ||
+      (verifyWitness s (allDirectionAssignment s) || checkFlow s))))
 
 theorem open_live (s : Scheme) (checked : checkOpen s = true) :
     ∃ t, s.Instance t := by
@@ -2369,7 +2528,11 @@ theorem open_live (s : Scheme) (checked : checkOpen s = true) :
     · exact ⟨_,verified_instance s _ (anchored_coherent s) first⟩
     · rcases Bool.or_eq_true_iff.mp joint with legacy | fused
       · exact ⟨_,verified_instance s _ (merged_coherent s) legacy⟩
-      · exact ⟨_,verified_instance s _ (joint_coherent s) fused⟩
+      · rcases Bool.or_eq_true_iff.mp fused with forward | both
+        · exact ⟨_,verified_instance s _ (joint_coherent s) forward⟩
+        · rcases Bool.or_eq_true_iff.mp both with localBoth | flow
+          · exact ⟨_,verified_instance s _ (all_direction_coherent s) localBoth⟩
+          · exact flow_live s flow
 
 theorem open_closed (s : Scheme) (zero : s.parameters = 0)
     (rows : ∀ r ∈ s.bounds, supported r) :
@@ -2377,6 +2540,8 @@ theorem open_closed (s : Scheme) (zero : s.parameters = 0)
   refine ⟨open_live s,?_⟩
   intro inst
   exact Bool.or_eq_true_iff.mpr (.inl ((canonical_closed s zero rows).mpr inst))
+
+#print axioms checkOpen
 
 end Ground
 
@@ -3638,5 +3803,364 @@ theorem infer_principal_iff_complete : Principal infer ↔ Complete infer := by
 
 #print axioms infer_return_principal
 #print axioms infer_principal_iff_complete
+
+namespace Ground
+
+/-- Directed reachability, independent of the worklist and of any type
+assignment. The length of a walk is not part of the judgment. -/
+inductive Reaches {n : Nat} (next : Fin n → List (Fin n)) (source : Fin n) : Fin n → Prop
+  | self : Reaches next source source
+  | step {u v : Fin n} : Reaches next source u → v ∈ next u → Reaches next source v
+
+private theorem remainingEdges_erase {n : Nat} (next : Fin n → List (Fin n))
+    (unseen : List (Fin n)) (i : Fin n) (visit : i ∈ unseen) :
+    remainingEdges next unseen = (next i).length + remainingEdges next (unseen.erase i) := by
+  induction unseen with
+  | nil => contradiction
+  | cons k tail ih =>
+    by_cases same : k = i
+    · subst k
+      rw [List.erase_cons_head]
+      rfl
+    · have inside : i ∈ tail := (List.mem_cons.mp visit).resolve_left (Ne.symm same)
+      have eq : (k :: tail).erase i = k :: tail.erase i := by simp [same]
+      rw [eq]
+      simp only [remainingEdges]
+      have cost := ih inside
+      omega
+
+private theorem remainder_spec {n : Nat} (next : Fin n → List (Fin n))
+    (fuel : Nat) (unseen todo : List (Fin n)) (nodup : unseen.Nodup)
+    (adequate : flowBudget next unseen todo ≤ fuel) :
+    let rest := remainderFuel next fuel unseen todo
+    (∀ u ∈ rest, u ∈ unseen) ∧
+    (∀ u ∈ todo, u ∉ rest) ∧
+    (∀ u ∈ unseen, u ∉ rest → ∀ v ∈ next u, v ∉ rest) ∧
+    (∀ P : Fin n → Prop, (∀ u ∈ todo, P u) →
+      (∀ u v, P u → v ∈ next u → P v) → ∀ u ∈ unseen, u ∉ rest → P u) := by
+  induction fuel generalizing unseen todo with
+  | zero =>
+    simp [flowBudget] at adequate
+  | succ fuel ih =>
+    dsimp only
+    cases todo with
+    | nil =>
+      change (∀ u ∈ unseen, u ∈ unseen) ∧ (∀ u ∈ ([] : List (Fin n)), u ∉ unseen) ∧ _
+      exact ⟨fun _ h => h,(fun _ h => nomatch h),
+        (fun _ h absent _ _ => False.elim (absent h)),
+        (fun _ _ _ _ h absent => False.elim (absent h))⟩
+    | cons first tail =>
+      by_cases fresh : first ∈ unseen
+      · simp only [remainderFuel,hasName_iff,ite_eq_left fresh,eraseName_eq]
+        have enough : flowBudget next (unseen.erase first) (next first ++ tail) ≤ fuel := by
+          have count := remainingEdges_erase next unseen first fresh
+          simp only [flowBudget,List.length_cons,List.length_append] at adequate ⊢
+          omega
+        obtain ⟨sub,done,closed,sound⟩ :=
+          ih (unseen.erase first) (next first ++ tail) (nodup.erase first) enough
+        refine ⟨(fun u m => List.mem_of_mem_erase (sub u m)),?_,?_,?_⟩
+        · intro u h
+          rcases List.mem_cons.mp h with rfl | inTail
+          · exact fun again => nodup.not_mem_erase (sub _ again)
+          · exact done u (List.mem_append_right _ inTail)
+        · intro u hu absent v hv
+          by_cases same : u = first
+          · subst u
+            exact done v (List.mem_append_left _ hv)
+          · exact closed u ((List.mem_erase_of_ne same).mpr hu) absent v hv
+        · intro P work step u hu absent
+          have base := work first List.mem_cons_self
+          by_cases same : u = first
+          · exact same ▸ base
+          · refine sound P ?_ step u ((List.mem_erase_of_ne same).mpr hu) absent
+            intro v member
+            rcases List.mem_append.mp member with near | far
+            · exact step first v base near
+            · exact work v (List.mem_cons_of_mem _ far)
+      · simp only [remainderFuel,hasName_iff,ite_eq_right fresh]
+        have enough : flowBudget next unseen tail ≤ fuel := by
+          simp only [flowBudget,List.length_cons] at adequate ⊢
+          omega
+        obtain ⟨sub,done,closed,sound⟩ := ih unseen tail nodup enough
+        refine ⟨sub,?_,closed,?_⟩
+        · intro u h
+          rcases List.mem_cons.mp h with rfl | inTail
+          · exact fun again => fresh (sub _ again)
+          · exact done u inTail
+        · exact fun P work step u hu absent =>
+            sound P (fun v mem => work v (List.mem_cons_of_mem _ mem)) step u hu absent
+
+theorem remainder_exact {n : Nat} (next : Fin n → List (Fin n)) (u v : Fin n) :
+    v ∉ remainder next (List.finRange n) [u] ↔ Reaches next u v := by
+  unfold remainder
+  obtain ⟨_,seed,step,sound⟩ := remainder_spec next _ (List.finRange n) [u]
+    (List.nodup_finRange n) (Nat.le_refl _)
+  constructor
+  · exact sound (Reaches next u)
+      (fun j hj => by simp only [List.mem_singleton] at hj; subst j; exact .self)
+      (fun _ _ havePath edge => .step havePath edge) v (List.mem_finRange v)
+  · intro path
+    induction path with
+    | self => exact seed u (by simp)
+    | @step src dst _ edge ih => exact step src (List.mem_finRange src) ih dst edge
+
+private theorem bare_edge_membership {n : Nat} (rows : List (Bound (Fin n))) (u v : Fin n) :
+    v ∈ successors (bareEdges rows) u ↔ (.accepts (.param u) (.param v)) ∈ rows := by
+  constructor
+  · intro h
+    obtain ⟨⟨a,b⟩,ab,chosen⟩ := List.mem_filterMap.mp h
+    change (if a = u then some b else none) = some v at chosen
+    by_cases same : a = u
+    · subst a
+      have eq : b = v := by simpa using chosen
+      subst b
+      obtain ⟨r,hr,hit⟩ := List.mem_filterMap.mp ab
+      cases r <;> try contradiction
+      case accepts p d =>
+        cases p <;> cases d <;> try contradiction
+        case param.param np nd =>
+          have pair : (np,nd) = (u,v) := Option.some.inj hit
+          rw [(Prod.mk.inj pair).1,(Prod.mk.inj pair).2] at hr
+          exact hr
+    · simp [same] at chosen
+  · intro seen
+    apply List.mem_filterMap.mpr
+    exact ⟨(u,v),(List.mem_filterMap.mpr ⟨_,seen,rfl⟩),by simp⟩
+
+/-- Upper demands flow back along bare-name edges. This follows from
+the packet's actual semantics at every cast table, not from identifying
+both variable occurrences or from an arbitrary search limit. -/
+theorem reachable_upper_transfer {n : Nat} (rows : List (Bound (Fin n)))
+    (x : Assignment n) (good : Coherent x)
+    (satisfies : ∀ r ∈ rows, Centers.Holds x r) (u v : Fin n)
+    (path : Reaches (successors (bareEdges rows)) u v) (upper : Demand)
+    (fromEnd : ∀ t, Guarantees t (x .producer v) upper) :
+    ∀ t, Guarantees t (x .producer u) upper := by
+  have related : ∀ j, Reaches (successors (bareEdges rows)) u j →
+      ∀ t, Guarantees t (x .producer u) (x .producer j) := by
+    intro j reach
+    induction reach with
+    | self => exact fun _ _ _ h => h
+    | @step i j _ edge ih =>
+      have row := satisfies (.accepts (.param i) (.param j)) ((bare_edge_membership rows i j).mp edge)
+      change Accepts CastTable.empty (x .producer i) (x .demand j) at row
+      intro t depth q need
+      exact ih t depth q ((closed_polar_all_iff _ _).mp row.2.2 t depth q
+        ((good j).2.2 t depth q need))
+  exact fun t depth q need => related v path t depth q (fromEnd t depth q need)
+
+#print axioms remainder_exact
+#print axioms reachable_upper_transfer
+
+end Ground
+
+namespace Ground
+
+private theorem fuseMany_observations (upper : List ClosedAnn) (acc merged : ClosedAnn)
+    (ok : upper.foldlM jointlyRefine acc = some merged) (t : CastTable) (p : MonoTy) :
+    Guarantees t p (compiledNegative merged) ↔
+      Guarantees t p (compiledNegative acc) ∧
+        ∀ a ∈ upper, Guarantees t p (compiledNegative a) := by
+  induction upper generalizing acc merged with
+  | nil =>
+    change some acc = some merged at ok
+    cases Option.some.inj ok
+    simp
+  | cons x tail ih =>
+    rw [List.foldlM_cons] at ok
+    cases eq : jointlyRefine acc x with
+    | none => simp [eq] at ok
+    | some y =>
+      have remain : tail.foldlM jointlyRefine y = some merged := by simpa [eq] using ok
+      have pair : Guarantees t p (compiledNegative y) ↔
+          Guarantees t p (compiledNegative acc) ∧ Guarantees t p (compiledNegative x) :=
+        jointlyRefine_guarantees acc x y eq t p
+      rw [ih y merged remain,pair]
+      simp only [List.forall_mem_cons,and_assoc]
+
+theorem jointlyRefineMany_guarantees (upper : List (AnnotationTy (Fin 0)))
+    (merged : AnnotationTy (Fin 0)) (ok : jointlyRefineMany upper = some merged)
+    (t : CastTable) (p : MonoTy) :
+    Guarantees t p (compiledNegative merged) ↔
+      ∀ a ∈ upper, Guarantees t p (compiledNegative a) := by
+  rw [fuseMany_observations upper .any merged ok]
+  exact and_iff_right (type_any t p)
+
+private def reachableUpper {n : Nat} (next : Fin n → List (Fin n))
+    (upper : Fin n → List ClosedAnn) (i : Fin n) : List ClosedAnn :=
+  let missing := remainder next (List.finRange n) [i]
+  (List.finRange n).flatMap fun j => if hasName missing j then [] else upper j
+
+private theorem member_reachable_upper {n : Nat} (next : Fin n → List (Fin n))
+    (upper : Fin n → List ClosedAnn) (i : Fin n) (a : ClosedAnn) :
+    a ∈ reachableUpper next upper i ↔ ∃ j, Reaches next i j ∧ a ∈ upper j := by
+  change a ∈ (List.finRange n).flatMap (fun j =>
+      if hasName (remainder next (List.finRange n) [i]) j then [] else upper j) ↔ _
+  simp only [List.mem_flatMap,List.mem_finRange,true_and,hasName_iff]
+  refine exists_congr fun j => ?_
+  by_cases hit : j ∈ remainder next (List.finRange n) [i]
+  · have no : ¬ Reaches next i j := fun h => (remainder_exact next i j).mpr h hit
+    simp [hit,no]
+  · have reached := (remainder_exact next i j).mp hit
+    simp [hit,reached]
+
+private theorem reachable_trans {n : Nat} {next : Fin n → List (Fin n)}
+    {a b c : Fin n} (first : Reaches next a b) (second : Reaches next b c) :
+    Reaches next a c := by
+  induction second with
+  | self => exact first
+  | step _ edge ih => exact .step ih edge
+
+/-- The exact constraint language of the bare-name phase. Each edge i→j
+means the producer at i must guarantee the demand at j. There are
+no type constructors on an edge or variables inside an endpoint. -/
+def BareModel {n : Nat} (next : Fin n → List (Fin n))
+    (upper : Fin n → List (AnnotationTy (Fin 0))) (lower : Fin n → List MonoTy)
+    (x : Assignment n) : Prop :=
+  Coherent x ∧
+    (∀ i j, j ∈ next i → ∀ t, Guarantees t (x .producer i) (x .demand j)) ∧
+    (∀ i a, a ∈ upper i → ∀ t, Guarantees t (x .producer i) (compiledNegative a)) ∧
+    (∀ i b, b ∈ lower i → ∀ t, Guarantees t b (x .demand i))
+
+/-- Finite shared-name constraints admit a complete lower-endpoint test
+whenever their sets of reachable upper demands are representable by this
+fuse. This includes cyclic graphs. No width, path depth, or number of
+distinct upper endpoints is a theorem premise. Failure to *represent*
+the join is not a proof of unsatisfiability. -/
+theorem bare_network_iff {n : Nat} (next : Fin n → List (Fin n))
+    (upper : Fin n → List (AnnotationTy (Fin 0))) (lower : Fin n → List MonoTy)
+    (chosen : Fin n → AnnotationTy (Fin 0))
+    (representable : ∀ i, jointlyRefineMany (reachableUpper next upper i) = some (chosen i)) :
+    (∀ i b, b ∈ lower i → guarantees b (compiledNegative (chosen i)) = true) ↔
+      ∃ x, BareModel next upper lower x := by
+  have gather : ∀ i t p, Guarantees t p (compiledNegative (chosen i)) ↔
+      ∀ a ∈ reachableUpper next upper i, Guarantees t p (compiledNegative a) :=
+    fun i => jointlyRefineMany_guarantees _ _ (representable i)
+  have mir (i) := closed_annotation_mirrored (chosen i)
+  constructor
+  · intro check
+    let x : Assignment n := fun pol i => ((chosen i).toTy pol).subst (anyAssignment 0)
+    refine ⟨x, (fun i => ⟨(mir i).2.1,(mir i).1,
+      fun t n q h => ((mir i).2.2 t n q).mp h⟩),?_,?_,?_⟩
+    · intro i j edge t
+      apply (gather j t (x .producer i)).mpr
+      intro a access
+      obtain ⟨k,jk,mem⟩ := (member_reachable_upper next upper j a).mp access
+      have ik := reachable_trans (Reaches.step Reaches.self edge) jk
+      apply (gather i t (x .producer i)).mp
+        (fun n q h => ((mir i).2.2 t n q).mpr h) a
+      exact (member_reachable_upper next upper i a).mpr ⟨k,ik,mem⟩
+    · intro i a member t
+      exact (gather i t (x .producer i)).mp (fun n q h => ((mir i).2.2 t n q).mpr h)
+        a ((member_reachable_upper next upper i a).mpr ⟨i,.self,member⟩)
+    · intro i b member t
+      exact (guarantees_all_iff _ _).mp (check i b member) t
+  · rintro ⟨x,coh,edges,highs,lows⟩ i b member
+    apply (guarantees_all_iff _ _).mpr
+    intro t
+    apply (gather i t b).mpr
+    intro upperArt reach
+    obtain ⟨j,ij,hj⟩ := (member_reachable_upper next upper i upperArt).mp reach
+    have follow : ∀ k, Reaches next i k → Guarantees t (x .producer i) (x .producer k) := by
+      intro k path
+      induction path with
+      | self => exact fun _ _ h => h
+      | @step a c _ edge prev =>
+        exact fun n q h => prev n q (edges a c edge t n q ((coh c).2.2 t n q h))
+    intro n q need
+    exact lows i b member t n q ((coh i).2.2 t n q
+      (follow j ij n q (highs j upperArt hj t n q need)))
+
+#print axioms jointlyRefineMany_guarantees
+#print axioms bare_network_iff
+
+end Ground
+
+namespace Ground
+
+private def CheckedTypeEdges {n : Nat} (fuel : Nat) (x : Assignment n) : Prop :=
+  ∀ l r, AtEmpty (l.subst x) (r.subst x) → ∀ u v,
+    (u,v) ∈ typeEdges fuel l r → AllTables (x .producer u) (x .demand v)
+
+private def CheckedSlotEdges {n : Nat} (fuel : Nat) (x : Assignment n) : Prop :=
+  ∀ l r, Applied.SlotTests CastTable.empty (l.subst x) (r.subst x) → ∀ u v,
+    (u,v) ∈ slotEdges fuel l r → AllTables (x .producer u) (x .demand v)
+
+private theorem typeEdges_step {n : Nat} (fuel : Nat) (x : Assignment n)
+    (types : CheckedTypeEdges fuel x) (slots : CheckedSlotEdges fuel x) :
+    CheckedTypeEdges (fuel+1) x := by
+  intro l r fit u v found
+  cases l <;> cases r <;> simp only [typeEdges,List.mem_nil_iff] at found
+  all_goals try contradiction
+  case param.param a b =>
+    have eq : (u,v) = (a,b) := List.mem_singleton.mp found
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj eq
+    exact (closed_polar_all_iff _ _).mp fit
+  case arrow.arrow a b c d =>
+    have ⟨in_,out⟩ := arrow_forward (a.subst x) (b.subst x) (c.subst x) (d.subst x) fit
+    exact (List.mem_append.mp found).elim (types c a in_ u v) (types b d out u v)
+  case tycon.tycon f a g b =>
+    obtain ⟨head,_,reads⟩ := types_applied_forward f g (a.subst x) (b.subst x) fit
+    subst g
+    simp only [beq_self_eq_true,ite_true] at found
+    exact slots a b reads u v found
+  all_goals first
+    | (rename_i a b _; exact False.elim (by contradiction))
+    | (apply (List.mem_append.mp found).elim <;> intro member <;>
+        refine types _ _ ?_ _ _ member <;>
+        first
+          | exact ((type_union _ _ _ _).mp fit).1
+          | exact ((type_union _ _ _ _).mp fit).2
+          | exact ((type_inter _ _ _ _).mp fit).1
+          | exact ((type_inter _ _ _ _).mp fit).2)
+
+private theorem slotEdges_step {n : Nat} (fuel : Nat) (x : Assignment n)
+    (types : CheckedTypeEdges fuel x) (slots : CheckedSlotEdges fuel x) :
+    CheckedSlotEdges (fuel+1) x := by
+  intro l r fit u v found
+  cases l <;> cases r <;> simp only [slotEdges,List.mem_nil_iff] at found
+  all_goals try contradiction
+  case cov.cov a as b bs =>
+    obtain ⟨head,tail⟩ := (Applied.cov_iff CastTable.empty (a.subst x) (b.subst x)
+      (as.subst x) (bs.subst x)).mp fit
+    exact (List.mem_append.mp found).elim (types a b head u v) (slots as bs tail u v)
+  case contra.contra a as b bs =>
+    obtain ⟨head,tail⟩ := (Applied.contra_empty_iff (a.subst x) (b.subst x)
+      (as.subst x) (bs.subst x)).mp fit
+    exact (List.mem_append.mp found).elim (types b a head u v) (slots as bs tail u v)
+  case inv.inv a b as c d bs =>
+    obtain ⟨up,down,tail⟩ := (Applied.inv_iff CastTable.empty (a.subst x) (c.subst x)
+      (b.subst x) (d.subst x) (as.subst x) (bs.subst x)).mp fit
+    rcases List.mem_append.mp found with both | rest
+    · exact (List.mem_append.mp both).elim
+        (types a d (up CastTable.empty) u v) (types c b (down CastTable.empty) u v)
+    · exact slots as bs tail u v rest
+  case unused.unused as bs =>
+    exact slots as bs ((Applied.unused_iff CastTable.empty _ _).mp fit) u v found
+
+private theorem checkedEdges {n : Nat} (fuel : Nat) (x : Assignment n) :
+    CheckedTypeEdges fuel x ∧ CheckedSlotEdges fuel x := by
+  induction fuel with
+  | zero =>
+    constructor <;> intro _ _ _ _ _ impossible <;> contradiction
+  | succ k h =>
+    exact ⟨typeEdges_step k x h.1 h.2,slotEdges_step k x h.1 h.2⟩
+
+/-- Every signed edge read from the syntax survives the independent
+closed observation judgment under any assignment satisfying the rows.
+In particular, descent through two arrows reverses twice; an invariant
+slot contributes two distinct crossed edges, never a one-way default. -/
+theorem structural_edge_observations {n : Nat} (rows : List (Bound (Fin n)))
+    (x : Assignment n) (good : ∀ r ∈ rows, Centers.Holds x r) (u v : Fin n)
+    (edge : (u,v) ∈ structuralEdges rows) : AllTables (x .producer u) (x .demand v) := by
+  obtain ⟨r,mem,read⟩ := List.mem_flatMap.mp edge
+  have checked := good r mem
+  cases r <;> try contradiction
+  case accepts a b =>
+    exact (checkedEdges (nodes a + nodes b + 1) x).1 a b checked.2.2 u v read
+
+#print axioms structural_edge_observations
+
+end Ground
 
 end Yulang.Goal.Impl
