@@ -719,13 +719,22 @@ union と cast、effect、全注釈による多相再帰は含まない。外部
 [Probe.batch_eq](IntervalProbeBatch.lean) は、不変の構築子を含まない群で、同じ回の同じ SCC に
 属する dot が一つの閉包を共有できることを示す。[pick_eq](IntervalProbe.lean) では、
 変数の receiver を専用の場所に写してから下界を読む操作と、元の変数で読む操作が一致する。
-変数以外は従来の個別計算を使う。再帰定義から作る群の receiver はすべて変数であり、
-[Mono.direct](ScalarImage.lean) はこの共有版を使う。
+[sees_eq](IntervalProbeIndex.lean) により、[差分更新する閉包](IntervalIndexed.lean) から
+その変数の下界だけを読めば、従来の閉包で全辺を調べたときと同じ所有型が見つかる。
+変数以外は従来の個別計算を使う。[Mono.resolve_shared](ScalarImage.lean) は再帰定義から
+作った群では、後の回まで保留した箇所を含めてすべての receiver が変数であることを示す。
 
 [Probe.infer_bound](IntervalProbeRun.lean) は成功・失敗ともに従来の探索と結果が一致し、
 初期の dot 数を D とすると、探索は最大 D 回、共有表のための閉包構築は合計で最大
 D(D+1)/2 回と示す。一つも進まない最終回も数える。個別計算への切替、SCC の計算、
 各閉包の構築にかかる時間、最終検証はこの回数の評価に含めない。
+
+[Probe.run_trace と infer_trials](IntervalProbeCost.lean) は各回の共有閉包で試みる
+辺の登録を合計する。従来の探索から求めた各閉包の入力が最大 E 本、異なる部分式が
+最大 n 個なら、全体の登録試行は D(D+1)/2 × (E + n(n−1)(n+1)) 回以下になる。
+[Mono.resolve_work](ScalarImage.lean) は各入力の大きさを個別に使った上限も与える。
+証明に使う履歴や部分式数は実行時には計算しない。E と n は具体化済みの制約についての
+大きさであり、ソースの長さからの評価は含まない。
 
 [Choice.future](IntervalOnlineSafety.lean) は、未解決箇所の呼び出し元から後で辺を加えても、
 参照先がすべて宣言されている限り、拡張後の成分の型付けで receiver が取り得るのは

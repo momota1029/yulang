@@ -7610,6 +7610,28 @@ def probeCost (ds : Rec.Definitions) :=
 #guard probeCost noOwner = (1,1,none)
 #guard probeCost ambiguous = (1,1,none)
 #guard probeCost wrongPayload = (1,1,none)
+
+-- The first round exposes wrap, the second either finds next or stops.
+def missingNext := {late with names := [0,1,3,4]}
+#guard probeCost late = (2,3,some 2)
+#guard probeCost missingNext = (2,3,none)
+#guard (Fresh.Mono.resolve late).result.map (·.plan.map (·.2.target)) = some [4,2]
+
+open Fresh.Interval in
+private def referenceTrials (cs : Constraints) :=
+  let edges := (saturate cs).filter fun e => decide (e.1 ≠ e.2)
+  cs.length + (edges.map fun (x,y) =>
+    (children x y).length + (edges.filter fun e => decide (e.1 = y)).length).sum
+
+open Fresh.Interval in
+private def checksWork (ds : Rec.Definitions) :=
+  let graphs := Probe.trace ds.group [] ds.group.dots []
+  (Fresh.Mono.resolve ds).trials == (graphs.map referenceTrials).sum
+
+#guard checksWork localId
+#guard checksWork probePair
+#guard checksWork late
+#guard checksWork missingNext
 end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 
 #print axioms Fresh.Interval.Probe.lower_move
@@ -7627,15 +7649,26 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Interval.Probe.seed_eq
 #print axioms Fresh.Interval.Probe.lower_exact
 #print axioms Fresh.Interval.Probe.pick_eq
+#print axioms Fresh.Interval.Probe.sees_eq
+#print axioms Fresh.Interval.Probe.analyze_pick
 #print axioms Fresh.Interval.Probe.lookup_eq
 #print axioms Fresh.Interval.Probe.batch_eq
 #print axioms Fresh.Interval.Probe.table_bound
+#print axioms Fresh.Interval.Probe.report_eq
 #print axioms Fresh.Interval.Probe.twice_budget
 #print axioms Fresh.Interval.Probe.step_budget
 #print axioms Fresh.Interval.Probe.progress
 #print axioms Fresh.Interval.Probe.run_spec
 #print axioms Fresh.Interval.Probe.infer_bound
+#print axioms Fresh.Interval.Probe.history
+#print axioms Fresh.Interval.Probe.history_subset
+#print axioms Fresh.Interval.Probe.run_trace
+#print axioms Fresh.Interval.Probe.trials_le
+#print axioms Fresh.Interval.Probe.total_trials
+#print axioms Fresh.Interval.Probe.infer_trials
 #print axioms Fresh.Mono.resolve_eq
+#print axioms Fresh.Mono.resolve_shared
+#print axioms Fresh.Mono.resolve_work
 
 namespace Fresh.Interval.Scc.Program.AmbientTests
 

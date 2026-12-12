@@ -7,6 +7,7 @@ structure Meter where
   result : Option Scc.Output
   rounds : Nat
   graphs : Nat
+  trials : Nat
 
 def budget : Nat → Nat
   | 0 => 0
@@ -42,15 +43,15 @@ def run (g : Group) (cov : ∀ k, g.variance k ≠ .invariant)
   let p := Online.stage g acc
   if p.closed then
     let saved := p.warm todo a
-    if todo.isEmpty then ⟨(p.publish saved).validate.map (Scc.Output.mk acc),0,0⟩
+    if todo.isEmpty then ⟨(p.publish saved).validate.map (Scc.Output.mk acc),0,0,0⟩
     else
-      let r := batch p todo saved g.registry
-      let count := (keys p todo).length
-      if _stuck : r.chosen = [] then ⟨none,1,count⟩
+      let w := report p todo saved g.registry
+      let r := w.scan
+      if _stuck : r.chosen = [] then ⟨none,1,w.graphs,w.trials⟩
       else
         let tail := run g cov (acc ++ r.chosen) r.pending saved
-        ⟨tail.result,tail.rounds+1,count+tail.graphs⟩
-  else ⟨none,0,0⟩
+        ⟨tail.result,tail.rounds+1,w.graphs+tail.graphs,w.trials+tail.trials⟩
+  else ⟨none,0,0,0⟩
 termination_by todo.length
 decreasing_by exact progress g cov _ _ _ _stuck
 
@@ -69,7 +70,8 @@ theorem run_spec (acc todo a) :
       have size : (keys p todo).length ≤ todo.length := by
         simpa only [table,List.length_map] using (table_bound p todo saved).2
       have pos : 0 < todo.length := by cases todo <;> simp_all
-      rw [batch_eq _ _ _ _ cov]
+      rw [report_eq _ _ _ _ cov]
+      simp only [sources,List.length_map]
       split
       · exact ⟨rfl,pos,Nat.le_trans (by omega : (keys p todo).length ≤ todo.length + budget 0)
           (step_budget pos)⟩

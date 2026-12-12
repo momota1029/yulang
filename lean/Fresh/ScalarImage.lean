@@ -1,5 +1,5 @@
 import Fresh.ScalarWork
-import Fresh.IntervalProbeRun
+import Fresh.IntervalProbeCost
 
 /-! From a recursive group and scalar client to a monomorphic program.
     The resolved group supplies both the export schemes for inference
@@ -25,6 +25,28 @@ def resolve := Probe.run ds.group (fun _ h => by contradiction) [] ds.group.dots
 
 theorem resolve_eq : (resolve ds).result = Scc.Online.infer ds.group :=
   (Probe.infer_bound ds.group (fun _ h => by contradiction)).1
+
+/-- Even sites that remain pending across several rounds read a shared
+    lower row. No individual receiver closure is needed for this syntax. -/
+theorem resolve_shared :
+    ∀ d ∈ (Probe.history ds.group [] ds.group.dots []).flatMap Prod.fst,
+      ∃ i, d.receiver = .var i := by
+  intro d hit
+  have mem := Probe.history_subset ds.group [] ds.group.dots [] hit
+  obtain ⟨i,_,body⟩ := List.mem_flatMap.mp mem
+  obtain ⟨act,_,site⟩ := List.mem_flatMap.mp body
+  cases act <;> simp [Action.dots] at site
+  subst d
+  exact ⟨_,rfl⟩
+
+theorem resolve_work :
+    let xs := Probe.trace ds.group [] ds.group.dots []
+    (resolve ds).graphs = xs.length ∧
+    (resolve ds).trials = (xs.map Probe.trials).sum ∧
+    (resolve ds).trials ≤ (xs.map fun cs => Probe.limit cs.length (nodes cs).length).sum :=
+  let cov : ∀ k, ds.group.variance k ≠ .invariant := fun _ h => by contradiction
+  let h := Probe.run_trace ds.group cov [] ds.group.dots []
+  ⟨h.1,h.2,Probe.total_trials ds.group cov⟩
 
 def direct : Option ScalarProgram := do
   let x ← (resolve ds).result

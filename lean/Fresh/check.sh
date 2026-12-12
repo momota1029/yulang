@@ -33,7 +33,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalCache IntervalCacheGrowth IntervalCacheReady IntervalReceiver IntervalWave \
   IntervalOnlineStage IntervalOnlineRun IntervalOnlinePlan IntervalOnlineTyping \
   IntervalOnlineSafety IntervalOnlineSolver IntervalIsolated \
-  IntervalProbeRename IntervalProbe IntervalProbeBatch IntervalProbeRun \
+  IntervalProbeRename IntervalProbe IntervalProbeIndex IntervalProbeBatch IntervalProbeRun IntervalProbeCost \
   IntervalRoleResult IntervalDeferred IntervalSettle IntervalQualifiedCache IntervalSelection \
   IntervalRoleSlots IntervalRoleCatalog IntervalRoleEvidence \
   IntervalAlternatives IntervalQualifiedScheme IntervalQualifiedBuild IntervalQualifiedSolver \
