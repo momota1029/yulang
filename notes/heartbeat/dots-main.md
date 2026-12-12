@@ -3,9 +3,9 @@
 cycle: 791
 status: running
 started: 2026-12-12T14:30:00Z
-updated: 2026-12-12T14:55:35Z
-elapsed_min: 25.59
-activity: Verified the general lambda obligation discharge; testing checked argument composition.
+updated: 2026-12-12T15:03:27Z
+elapsed_min: 33.46
+activity: Running strict Lean checks of two-mode scoped emission: variables, literals, lambdas, applications.
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: Keep the frozen files and infer unchanged; verify the shared assignment across both sides of application.
+resume_hint: Verify both the producer and demand packets and the published-source replay; no public infer changes.
