@@ -1,0 +1,12 @@
+check	cases	status
+closed application modes and mismatches	1600	PASS
+bare shared-name calls	25	PASS
+invariant compatibility paths	375	PASS
+higher-order signed paths	50	PASS
+joint record-bound calls	40	PASS
+bottom in function position	1	PASS
+closed invariant case exact accepts	160	PASS
+closed invariant wrong-arity and missing-tag refusals	320	PASS
+anchored open case exact payloads	25	PASS
+shared-name anchored case exact payloads	75	PASS
+mixed fixed and anchored exact payloads	20	PASS

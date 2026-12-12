@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 785
-status: running
+status: completed
 started: 2026-12-12T08:30:00Z
-updated: 2026-12-12T09:10:00Z
-elapsed_min: 40.00
-activity: 閉じた不変引数と比較から確定する名前が混ざる case を実推論で検証。枝では共有名を保持
+updated: 2026-12-12T09:20:00Z
+elapsed_min: 50.00
+activity: 固定版を取得し直し、v2 対象ビルド、厳格公理監査、kernel replay と実行対照を確認済み
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: T40 の固定ソースを新しいチェックアウトで再ビルド・厳格監査し、証明と制限を報告する。
+resume_hint: 次は片側制約の名前を固定せず、単相の枝に元の制約ごと引き継ぐ。v2 完了までは v3 を変更しない。
+report: notes/handoff/dots-cycle-785.md
