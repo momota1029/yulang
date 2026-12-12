@@ -149,7 +149,8 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EscapeInference EscapeSafety EscapeMachine EscapeReplay EscapeCall EscapeDrive EscapePaths EscapeCompile EscapeBound \
   NominalLayout NominalDemand NominalInput NominalCase NominalValue NominalSafety \
   NominalMachine NominalCompile NominalBound \
-  RigidRow RefField RefInterval FieldProjection FieldScalar; do
+  RigidRow RefField RefInterval FieldProjection FieldScalar \
+  ShallowFold FoldCode FoldLocal FoldImage; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean

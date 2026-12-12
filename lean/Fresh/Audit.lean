@@ -53,6 +53,7 @@ import Fresh.NominalBound
 import Fresh.RefInterval
 import Fresh.FieldProjection
 import Fresh.FieldScalar
+import Fresh.FoldImage
 import Fresh.LogicFair
 
 open Fresh
@@ -8751,3 +8752,54 @@ private def checks (xs : List Body) :=
 #guard Body.eval (.int 5) .arg = .int 5
 #guard Body.eval (.int 5) (.int 42) = .int 42
 end Fresh.Effect.Branch.FieldScalar
+
+#print axioms Fresh.Effect.Fold.forwarded
+#print axioms Fresh.Effect.Fold.shallow
+#print axioms Fresh.Effect.Fold.escape_exact
+#print axioms Fresh.Effect.Fold.escape_read
+#print axioms Fresh.Effect.Fold.read_exact
+#print axioms Fresh.Effect.Fold.read_handled
+#print axioms Fresh.Effect.Fold.read_then
+#print axioms Fresh.Effect.Fold.write_then
+#print axioms Fresh.Effect.Fold.pure_update
+#print axioms Fresh.Effect.Fold.suspend_update
+#print axioms Fresh.Effect.Fold.compile_cost
+#print axioms Fresh.Effect.Fold.compile_exact
+#print axioms Fresh.Effect.Fold.emitted
+#print axioms Fresh.Effect.Fold.closed_iff
+#print axioms Fresh.Effect.Fold.Local.lower_exact
+#print axioms Fresh.Effect.Fold.Local.state
+#print axioms Fresh.Effect.Fold.Local.total
+#print axioms Fresh.Effect.Fold.Local.correct
+#print axioms Fresh.Effect.Fold.Local.size
+#print axioms Fresh.Effect.Fold.Local.steps
+#print axioms Fresh.Effect.Fold.Local.principal
+#print axioms Fresh.Effect.Fold.Local.accepts
+#print axioms Fresh.Effect.Fold.Local.encode
+#print axioms Fresh.Effect.Fold.Local.final_word
+#print axioms Fresh.Effect.Fold.Local.final_kind
+#print axioms Fresh.Effect.Fold.Local.linked
+#print axioms Fresh.Effect.Fold.Local.execute
+#print axioms Fresh.Effect.Fold.Local.complete
+#print axioms Fresh.Effect.Fold.Local.generated
+
+namespace Fresh.Effect.Fold.Tests
+private def get : Mark 1 := raw ⟨0,0⟩
+private def put : Mark 1 := raw ⟨0,1⟩
+private def retOp : Mark 1 := raw ⟨2,0⟩
+private def os : Local.Ops 1 := ⟨get,put,retOp,by decide,by decide⟩
+private def ops : Script 1 := [⟨get,some 0⟩,⟨put,some 17⟩,⟨get,some 0⟩]
+#guard emit (cell get put) ops = some (.one (.ret (.const 17)))
+#guard (emit (fun _ => some (.resume .param)) ops).isNone
+#guard (emit (cell get put) [⟨⟨get.key,fun _ => -1⟩,some 0⟩]).isNone
+#guard emit (fun _ => some (.finish .arg)) ops = some (.one (.ret (.const 0)))
+#guard Local.code os [.arg,.arg] = some (.one (.ret .input))
+#guard Local.code os [.int 7,.bit true,.arg] = some (.one (.ret (.const 1)))
+private def emitAs (bs : List Branch.FieldScalar.Body) (t : Interval.Named.Term) :=
+  Local.generate os bs 7 .int t [] (fun _ => .covariant)
+#guard emitAs [.int 42,.arg] (.atom .int) =
+  some ⟨[(0,.one (.ret (.const 42)))],[.intInt 0]⟩
+#guard (emitAs [.bit false,.arg] (.atom .int)).isNone
+#guard emitAs [.bit true,.arg] .any =
+  some ⟨[(0,.one (.ret (.const 1)))],[.intBool 0]⟩
+end Fresh.Effect.Fold.Tests
