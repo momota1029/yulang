@@ -64,8 +64,10 @@ private theorem restore {p problem a} (h : a ∈ nodes (Named.compile p problem)
 theorem endpoints_exact (ok : infer d cs = some out) (m : (a,b) ∈ out) :
     lower (direction d) (reify (direction d) a) = a ∧
     lower (direction d) (reify (direction d) b) = b := by
-  obtain ⟨_,rfl⟩ := (Rigid.infer_exact _ _ _).mp ok
-  obtain ⟨l,r⟩ := ((saturate_iff _ _ _).mp (List.mem_filter.mp m).1).valid
+  obtain ⟨old,h,mem⟩ := Rigid.Memo.as_reference ok
+  have edge := (mem (a,b)).mp m
+  obtain ⟨_,rfl⟩ := (Rigid.infer_exact _ _ _).mp h
+  obtain ⟨l,r⟩ := ((saturate_iff _ _ _).mp (List.mem_filter.mp edge).1).valid
   have sub : nodes (Rigid.result (fixed d) (compile d cs)).problem ⊆ nodes (compile d cs) :=
     Rigid.run_nodes _ (fun _ h => below_node h) (List.Subset.refl _)
   exact ⟨restore (sub l),restore (sub r)⟩
@@ -84,7 +86,7 @@ def inferBounds (d : Declarations) (cs : System) : Option (Nat → Bounds) :=
 
 theorem bounds_exact (ok : infer d cs = some out) (ρ : Named.Env) :
     (∀ i, Holds d ρ i (boundsAt d out i).lo (boundsAt d out i).hi) ↔ Satisfies d cs ρ := by
-  rw [← compile_exact,Admits,← Rigid.within_exact ok]
+  rw [← compile_exact,Admits,← Rigid.Memo.within_exact ok]
   have read {a} (m : lower (direction d) (reify (direction d) a) = a) :
       encode d (eval ρ (reify (direction d) a)) = a.read (encode d ∘ ρ) := by
     rw [encode,← Named.read_encode,m]

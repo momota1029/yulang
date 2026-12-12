@@ -10,7 +10,7 @@ open Refine Small
 
 variable {v : Labels} {g : Graph} {s t : Span} {x y : Input}
 
-private theorem Built.forces (built : Built v g s x) (active : s.hi ≠ []) :
+theorem Built.forces (built : Built v g s x) (active : s.hi ≠ []) :
     Forces s (head x) := by
   cases x with
   | any => exact False.elim (active built)

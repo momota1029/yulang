@@ -20,6 +20,7 @@ import Fresh.LinkedPlan
 import Fresh.IntervalNamedSolver
 import Fresh.IntervalIndexed
 import Fresh.IntervalMemoCost
+import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
 import Fresh.IntervalMethodSchedule
@@ -1977,6 +1978,23 @@ private def firstRoot (v : Labels) (last : I) :=
 #guard firstRoot plain (cell (.hole 12)) = (false,14,13)
 #guard firstRoot inv (cell (.hole 12)) = (false,14,13)
 
+-- All three invariant parameters must share one type. The first
+-- witness can still be refined by a subsequent constraint.
+private def modes : Center.Declarations := fun _ => .invariant
+private def shared : Center.System :=
+  [.within 0 [] [.app "cell" (.var 1),.app "cell" (.var 2),.app "cell" (.var 3)],
+   .le (.atom .int) (.var 2)]
+
+#guard ((Center.solve modes shared).map (· 1)) = some .any
+#guard ((Center.solve modes shared.reverse).map (· 3)) = some .any
+#guard ((Center.infer modes shared).bind fun table =>
+  (Center.extend modes table [.le (.var 3) (.atom .int)]).map (· 1)) = some (.atom .int)
+#guard (Center.infer modes shared).any fun table =>
+  (Center.extend modes table [.le (.var 1) (.atom .str)]).isNone
+#guard match infer inv mixed, Rigid.infer inv mixed with
+  | some a, some b => a.all (b.contains ·) && b.all (a.contains ·)
+  | _, _ => false
+
 end Fresh.Interval.Rigid.Memo.Tests
 
 #print axioms Fresh.Interval.Rigid.add_in
@@ -2019,6 +2037,34 @@ end Fresh.Interval.Rigid.Memo.Tests
 #print axioms Fresh.Interval.Rigid.Memo.Bound.charge_scan
 #print axioms Fresh.Interval.Rigid.Memo.run_bound
 #print axioms Fresh.Interval.Rigid.Memo.bound
+#print axioms Fresh.Interval.Rigid.Built.forces
+#print axioms Fresh.Interval.Rigid.Memo.Final.root
+#print axioms Fresh.Interval.Rigid.Memo.Ready.tags
+#print axioms Fresh.Interval.Rigid.Memo.Ready.field_step
+#print axioms Fresh.Interval.Rigid.Memo.Ready.fixed_edges
+#print axioms Fresh.Interval.Rigid.Memo.Ready.arr_step
+#print axioms Fresh.Interval.Rigid.Memo.covers
+#print axioms Fresh.Interval.Rigid.Memo.Extends.span
+#print axioms Fresh.Interval.Rigid.Memo.Extends.step
+#print axioms Fresh.Interval.Rigid.Memo.Full.covered
+#print axioms Fresh.Interval.Rigid.Memo.Final.contains
+#print axioms Fresh.Interval.Rigid.Memo.reference_kept
+#print axioms Fresh.Interval.Rigid.Memo.memo_kept
+#print axioms Fresh.Interval.Rigid.Memo.reference_least
+#print axioms Fresh.Interval.Rigid.Memo.memo_least
+#print axioms Fresh.Interval.Rigid.Memo.agreement
+#print axioms Fresh.Interval.Rigid.Memo.transport
+#print axioms Fresh.Interval.Rigid.Memo.same_candidate
+#print axioms Fresh.Interval.Rigid.Memo.reference_candidate
+#print axioms Fresh.Interval.Rigid.Memo.memo_candidate
+#print axioms Fresh.Interval.Rigid.Memo.witness_eq
+#print axioms Fresh.Interval.Rigid.Memo.solve_eq
+#print axioms Fresh.Interval.Rigid.Memo.infer_exact
+#print axioms Fresh.Interval.Rigid.Memo.as_reference
+#print axioms Fresh.Interval.Rigid.Memo.within_exact
+#print axioms Fresh.Interval.Rigid.Memo.add_exact
+#print axioms Fresh.Interval.Center.solve_reference
+#print axioms Fresh.Interval.Center.extend_reference
 
 #print axioms Fresh.Interval.Center.encode_mono
 #print axioms Fresh.Interval.Center.decode_mono

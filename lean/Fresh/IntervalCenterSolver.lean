@@ -1,4 +1,5 @@
 import Fresh.IntervalCenter
+import Fresh.IntervalMemoTable
 
 /-!
 An interval constrains the actual argument named by its center. Any
@@ -113,11 +114,16 @@ theorem decode_sound {σ} (sat : Rigid.Sat (fixed d) (compile d cs) σ) :
   simpa only [decode,Named.decode_read] using decode_mono d le
 
 def solve (d : Declarations) (cs : System) : Option Named.Env :=
-  (Rigid.solve (fixed d) (compile d cs)).map fun σ => decode d ∘ σ
+  (Rigid.Memo.solve (fixed d) (compile d cs)).map fun σ => decode d ∘ σ
 
-def infer (d : Declarations) (cs : System) := Rigid.infer (fixed d) (compile d cs)
+def infer (d : Declarations) (cs : System) := Rigid.Memo.infer (fixed d) (compile d cs)
+
+theorem solve_reference (d cs) :
+    solve d cs = (Rigid.solve (fixed d) (compile d cs)).map (fun σ => decode d ∘ σ) := by
+  rw [solve,Rigid.Memo.solve_eq]
 
 theorem solve_sound (ok : solve d cs = some ρ) : Satisfies d cs ρ := by
+  rw [solve_reference] at ok
   obtain ⟨σ,h,rfl⟩ := Option.map_eq_some_iff.mp ok
   exact decode_sound (Rigid.solve_sound h)
 
@@ -126,6 +132,7 @@ theorem solve_exact (d cs) :
   constructor
   · rintro ⟨ρ,ok⟩; exact ⟨ρ,solve_sound ok⟩
   · rintro ⟨ρ,sat⟩
+    rw [solve_reference]
     have run := Rigid.solve_complete ((compile_exact _ _ _).mpr sat)
     exact ⟨_,Option.map_eq_some_iff.mpr ⟨_,run,rfl⟩⟩
 
@@ -134,14 +141,13 @@ theorem rejection (d cs) : solve d cs = none ↔ ¬ ∃ ρ, Satisfies d cs ρ :=
 
 theorem infer_exact (d cs) :
     (∃ out, infer d cs = some out) ↔ ∃ ρ, Satisfies d cs ρ := by
-  simp only [infer,Rigid.infer_exact]
-  constructor
-  · rintro ⟨_,⟨σ,sat⟩,_⟩; exact ⟨_,decode_sound sat⟩
-  · rintro ⟨ρ,sat⟩; exact ⟨_,⟨_,(compile_exact _ _ _).mpr sat⟩,rfl⟩
+  unfold infer
+  rw [Rigid.Memo.infer_exact]
+  exact ⟨fun ⟨_,h⟩ => ⟨_,decode_sound h⟩,fun ⟨_,h⟩ => ⟨_,(compile_exact _ _ _).mpr h⟩⟩
 
 theorem table_exact (ok : infer d cs = some out) (ρ) :
     Admits d out ρ ↔ Satisfies d cs ρ :=
-  (Rigid.table_exact ok _).trans (compile_exact _ _ _)
+  (Rigid.Memo.table_exact ok _).trans (compile_exact _ _ _)
 
 theorem principal (d cs ρ) :
     (∃ out, infer d cs = some out ∧ Admits d out ρ) ↔ Satisfies d cs ρ := by
@@ -156,22 +162,28 @@ theorem intervals_exact (d cs ρ) :
     Satisfies d cs ρ := by
   constructor
   · rintro ⟨_,ok,h⟩
-    exact (compile_exact _ _ _).mp ((Rigid.within_exact ok _).mp h)
+    exact (compile_exact _ _ _).mp ((Rigid.Memo.within_exact ok _).mp h)
   · intro sat
     obtain ⟨out,ok⟩ := (infer_exact d cs).mpr ⟨ρ,sat⟩
-    exact ⟨out,ok,(Rigid.within_exact ok _).mpr ((compile_exact _ _ _).mpr sat)⟩
+    exact ⟨out,ok,(Rigid.Memo.within_exact ok _).mpr ((compile_exact _ _ _).mpr sat)⟩
 
 def extend (d : Declarations) (out : Constraints) (extra : System) : Option Named.Env :=
-  (Rigid.solve (fixed d) (out ++ compile d extra)).map fun σ => decode d ∘ σ
+  (Rigid.Memo.solve (fixed d) (out ++ compile d extra)).map fun σ => decode d ∘ σ
+
+theorem extend_reference (d out extra) :
+    extend d out extra =
+      (Rigid.solve (fixed d) (out ++ compile d extra)).map (fun σ => decode d ∘ σ) := by
+  rw [extend,Rigid.Memo.solve_eq]
 
 theorem add_exact (ok : infer d cs = some out) (extra σ) :
     Rigid.Sat (fixed d) (out ++ compile d extra) σ ↔
       Rigid.Sat (fixed d) (compile d (cs ++ extra)) σ := by
-  rw [Rigid.add_exact ok]
+  rw [Rigid.Memo.add_exact ok]
   simp only [compile,Named.compile,List.flatMap_append,List.map_append]
 
 theorem extend_sound (ok : infer d cs = some out) (run : extend d out extra = some ρ) :
     Satisfies d (cs ++ extra) ρ := by
+  rw [extend_reference] at run
   obtain ⟨σ,h,rfl⟩ := Option.map_eq_some_iff.mp run
   exact decode_sound ((add_exact ok _ _).mp (Rigid.solve_sound h))
 
@@ -180,6 +192,7 @@ theorem extend_exact (ok : infer d cs = some out) (extra) :
   constructor
   · rintro ⟨ρ,h⟩; exact ⟨ρ,extend_sound ok h⟩
   · rintro ⟨ρ,sat⟩
+    rw [extend_reference]
     have sub := (add_exact ok _ _).mpr ((compile_exact _ _ _).mpr sat)
     exact ⟨_,Option.map_eq_some_iff.mpr ⟨_,Rigid.solve_complete sub,rfl⟩⟩
 

@@ -425,7 +425,15 @@ list α ≤ list β
 候補の代入が従来の走査に一致することを示す。不変なラベルが現れない回は型変数だけを根にする。
 等式を加えたら表を作り直す。solve_exact と rejection は解の有無と従来の判定との一致を、
 table_exact と principal は推論が返す制約表が任意の代入について全解を保存することを示す。
-異なる順序で伝播した場合の表の並び順や、解が複数ある場合の最終代入の一致は要求しない。
+
+[Center の solve、infer、extend](IntervalCenterSolver.lean) はこの共有表を使う。
+不変な上界が三つ以上あると、どの上界を起点に等式を加えるかで伝播の順序が変わる。
+[fixed_edges](IntervalMemoReady.lean) と [covered](IntervalMemoCover.lean) は、
+解がある固定点ではどの二つの上界も両方向に結ばれ、途中で追加する辺はすべて固定点に含まれることを示す。
+[agreement](IntervalMemoLeast.lean) により、共有表を使う計算と従来の計算の最終的な閉包は
+辺の集合として一致する。[solve_eq](IntervalMemoWitness.lean) は、解が複数ある場合にも
+両者が選ぶ代入が全変数で一致することを示す。[as_reference と add_exact](IntervalMemoTable.lean)
+は、返す制約表に含まれる辺の一致と、制約を追加した後の全解の保存を保証する。表の並び順は問わない。
 
 [scan_bound と bound](IntervalMemoCost.lean) は成功と失敗をともに数える。
 各回で新しく展開した field と関数の上下界の組には重複がない。途中で中断した組も数える。
