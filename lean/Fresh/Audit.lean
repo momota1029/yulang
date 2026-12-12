@@ -18,6 +18,7 @@ import Fresh.BodySolver
 import Fresh.LinkedBlock
 import Fresh.LinkedPlan
 import Fresh.IntervalNamedSolver
+import Fresh.IntervalIndexed
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
 import Fresh.IntervalMethodSchedule
@@ -1682,6 +1683,62 @@ end Fresh.Interval.Named.Tests
 #print axioms Fresh.Interval.saturated
 #print axioms Fresh.Interval.saturate_iff
 #print axioms Fresh.Interval.saturate_exact
+
+namespace Fresh.Interval.Indexed.Tests
+open Fresh.Refine
+
+private def x := I.hole 0
+private def y := I.hole 1
+private def z := I.hole 2
+private def counts (xs : List Constraints) :=
+  let c := batches xs
+  (c.g.done.length,c.s.trials)
+
+#guard counts [] = (0,0)
+#guard counts [[],[(x,x)],[]] = (0,1)
+#guard counts [[(x,y)],[(y,z)],[(y,z),(y,y)]] = (3,5)
+#guard counts [[(y,z)],[(x,y)]] = (3,3)
+#guard counts [[(x,y),(y,z),(z,x)]] = (6,15)
+#guard counts [[(x,y)],[],[(y,z)],[(z,x)]] = (6,15)
+#guard counts [[(.field "k" x,.field "other" y)]] = (1,1)
+
+private def arrows := build [(.arr (.field "k" x) y,.arr (.field "k" z) (.hole 3))]
+#guard arrows.s.trials = 4
+#guard arrows.g.lower x = [z]
+#guard arrows.g.upper y = [.hole 3]
+#guard arrows.g.lower z = []
+#guard (arrows.extend [(z,x)]).s.trials = 5
+
+end Fresh.Interval.Indexed.Tests
+
+#print axioms Fresh.Interval.Indexed.Packed.pop
+#print axioms Fresh.Interval.Indexed.Packed.offer
+#print axioms Fresh.Interval.Indexed.Packed.feed
+#print axioms Fresh.Interval.Indexed.Stack.has_feed
+#print axioms Fresh.Interval.Indexed.Stack.trials_feed
+#print axioms Fresh.Interval.Indexed.Rows.add
+#print axioms Fresh.Interval.Indexed.Rows.fire
+#print axioms Fresh.Interval.Indexed.Rows.cost
+#print axioms Fresh.Interval.Indexed.Inv.done
+#print axioms Fresh.Interval.Indexed.Packed.strictMark
+#print axioms Fresh.Interval.Indexed.Inv.strictAdd
+#print axioms Fresh.Interval.Indexed.Inv.step
+#print axioms Fresh.Interval.Indexed.Inv.extend
+#print axioms Fresh.Interval.Indexed.Inv.complete
+#print axioms Fresh.Interval.Indexed.Inv.rowLength
+#print axioms Fresh.Interval.Indexed.Inv.cap
+#print axioms Fresh.Interval.Indexed.Inv.bound
+#print axioms Fresh.Interval.Indexed.Closed.exact
+#print axioms Fresh.Interval.Indexed.Closed.edge
+#print axioms Fresh.Interval.Indexed.Closed.lower
+#print axioms Fresh.Interval.Indexed.Closed.upper
+#print axioms Fresh.Interval.Indexed.Closed.cost
+#print axioms Fresh.Interval.Indexed.Closed.bound
+#print axioms Fresh.Interval.Indexed.initial
+#print axioms Fresh.Interval.Indexed.Closed.extend
+#print axioms Fresh.Interval.Indexed.build
+#print axioms Fresh.Interval.Indexed.batches
+
 #print axioms Fresh.Interval.normalize_exact
 #print axioms Fresh.Interval.span_lo
 #print axioms Fresh.Interval.span_hi

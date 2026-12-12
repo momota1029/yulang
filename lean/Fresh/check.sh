@@ -21,7 +21,9 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   IntervalCenter IntervalCenterSolver IntervalView IntervalReport \
   IntervalScope IntervalLetTyping IntervalLetScheme IntervalLetBounds IntervalLetGenerate \
   IntervalLetSolver IntervalLetUses IntervalLetContext \
-  IntervalSpecialize IntervalPolicy IntervalMethod IntervalMethodChoice IntervalMethodModel \
+  IntervalSpecialize IntervalPolicy \
+  IntervalStack IntervalRows IntervalIndexedStep IntervalIndexedBound IntervalIndexed \
+  IntervalMethod IntervalMethodChoice IntervalMethodModel \
   IntervalMethodGraph IntervalMethodExport IntervalMethodScc IntervalMethodSchedule \
   IntervalMethodLet IntervalMethodTerminal IntervalMethodUse \
   IntervalComponents IntervalComponentTyping IntervalComponentScheme IntervalComponentBuild \

@@ -1,5 +1,5 @@
-//! Incremental form of Fresh.Interval.saturate. Each edge is scheduled
-//! once, then composed with previously processed incident edges.
+//! Fresh.Interval.Indexed. Each non-reflexive edge is scheduled once,
+//! then composed with previously processed incident edges.
 
 use super::{Edge, Id, Node};
 use std::collections::HashSet;
@@ -8,6 +8,8 @@ pub(super) struct Closure {
     pub(super) lower: Vec<Vec<Id>>,
     pub(super) upper: Vec<Vec<Id>>,
     seen: HashSet<Edge>,
+    #[cfg(test)]
+    trials: usize,
 }
 
 impl Closure {
@@ -18,6 +20,8 @@ impl Closure {
             lower: reflexive.clone(),
             upper: reflexive,
             seen: HashSet::new(),
+            #[cfg(test)]
+            trials: 0,
         };
         graph.extend(nodes, edges);
         graph
@@ -25,6 +29,10 @@ impl Closure {
 
     pub(super) fn extend(&mut self, nodes: &[Node], extra: &[Edge]) -> bool {
         let mut enqueue = |stack: &mut Vec<Edge>, x, y| {
+            #[cfg(test)]
+            {
+                self.trials += 1;
+            }
             if x != y && self.seen.insert((x, y)) {
                 stack.push((x, y));
             }
@@ -104,6 +112,29 @@ mod tests {
         }
     }
 
+    // Closed.cost counts each pair of composable, non-reflexive
+    // premises once. Compute this from the independent fixed point.
+    fn check_cost(graph: &Closure, model: &HashSet<Edge>, inputs: usize) {
+        let mut expected = inputs;
+        let mut processed = 0;
+        for &(x, y) in model {
+            if x == y {
+                continue;
+            }
+            processed += 1;
+            expected += match (NODES[x], NODES[y]) {
+                (Field(k, _), Field(l, _)) if k == l => 1,
+                (Arr(..), Arr(..)) => 2,
+                _ => 0,
+            };
+            expected += model.iter().filter(|&&(a, b)| y == a && a != b).count();
+        }
+        assert_eq!(graph.seen.len(), processed);
+        assert_eq!(graph.trials, expected);
+        assert!(processed <= NODES.len() * (NODES.len() - 1));
+        assert!(expected <= inputs + processed * (NODES.len() + 1));
+    }
+
     #[test]
     fn incremental_closure_matches_naive_fixed_point() {
         let options = [
@@ -125,8 +156,10 @@ mod tests {
             let (start, extra) = input.split_at(input.len() / 2);
             let mut graph = Closure::new(&NODES, start);
             graph.extend(&NODES, extra);
-            assert!(!graph.extend(&NODES, &input));
             let model = reference(&input);
+            check_cost(&graph, &model, input.len());
+            assert!(!graph.extend(&NODES, &input));
+            check_cost(&graph, &model, 2 * input.len());
             for (x, upper) in graph.upper.iter().enumerate() {
                 for (y, lower) in graph.lower.iter().enumerate() {
                     assert_eq!(upper.contains(&y), model.contains(&(x, y)));
@@ -134,5 +167,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn cycle_reaches_the_join_bound_without_reflexive_work() {
+        let nodes = [Any, Atom(Int), Atom(Bool)];
+        let mut graph = Closure::new(&nodes, &[(0, 1)]);
+        assert!(graph.extend(&nodes, &[(1, 2)]));
+        assert!(graph.extend(&nodes, &[(2, 0)]));
+        assert_eq!(graph.seen.len(), 6);
+        assert_eq!(graph.trials, 3 + 6 * 2);
+        assert!(!graph.extend(&nodes, &[(0, 0), (2, 1)]));
+        assert_eq!(graph.trials, 17);
     }
 }
