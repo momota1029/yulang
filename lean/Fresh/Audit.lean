@@ -48,6 +48,7 @@ import Fresh.EffectMethodScc
 import Fresh.EffectStackJump
 import Fresh.NativeExports
 import Fresh.LogicTotal
+import Fresh.EscapeBound
 import Fresh.LogicFair
 
 open Fresh
@@ -8534,3 +8535,54 @@ namespace Fresh.Effect.Branch
   ⟨[[.int (),.bit true]],[⟨booleans,[]⟩]⟩).isNone
 #guard ((Term.resumeVar (n := 1) 0 0).infer ⟨[[.int ()]],[]⟩).isNone
 end Fresh.Effect.Branch
+
+#print axioms Fresh.Effect.Branch.Escape.frame_read
+#print axioms Fresh.Effect.Branch.Escape.clauses_exact
+#print axioms Fresh.Effect.Branch.Escape.infer_exact
+#print axioms Fresh.Effect.Branch.Escape.Rule.captures
+#print axioms Fresh.Effect.Branch.Escape.forwarded
+#print axioms Fresh.Effect.Branch.Escape.Arms.selected
+#print axioms Fresh.Effect.Branch.Escape.safe
+#print axioms Fresh.Effect.Branch.Escape.complete
+#print axioms Fresh.Effect.Branch.Escape.converted
+#print axioms Fresh.Effect.Branch.Escape.captured
+#print axioms Fresh.Effect.Branch.Escape.lookup
+#print axioms Fresh.Effect.Branch.Escape.shows
+#print axioms Fresh.Effect.Branch.Escape.replay
+#print axioms Fresh.Effect.Branch.Escape.compiled
+#print axioms Fresh.Effect.Branch.Escape.exact
+#print axioms Fresh.Effect.Branch.Escape.principal
+#print axioms Fresh.Effect.Branch.Escape.safety
+#print axioms Fresh.Effect.Branch.Escape.enter_count
+#print axioms Fresh.Effect.Branch.Escape.decreases
+#print axioms Fresh.Effect.Branch.Escape.advance
+#print axioms Fresh.Effect.Branch.Escape.stable
+#print axioms Fresh.Effect.Branch.Escape.Runs.finite
+#print axioms Fresh.Effect.Branch.Escape.drive_more
+#print axioms Fresh.Effect.Branch.Escape.Runs.observe_exact
+#print axioms Fresh.Effect.Branch.Escape.Continues.take
+#print axioms Fresh.Effect.Branch.Escape.work
+#print axioms Fresh.Effect.Branch.Escape.StackOK.push
+#print axioms Fresh.Effect.Branch.Escape.make_step
+#print axioms Fresh.Effect.Branch.Escape.make
+#print axioms Fresh.Effect.Branch.Escape.execute
+#print axioms Fresh.Effect.Branch.Escape.correct
+#print axioms Fresh.Effect.Branch.Escape.pure
+#print axioms Fresh.Effect.Branch.Escape.emitted
+#print axioms Fresh.Effect.Branch.Escape.cost_exact
+#print axioms Fresh.Effect.Branch.Escape.initial_cost
+
+namespace Fresh.Effect.Branch.Escape
+private def exampleKey : Mark 1 := raw ⟨1,0⟩
+private def escapeExample : Source 1 :=
+  ⟨.send exampleKey true,.glob,[⟨exampleKey,none,.resumeVar 0 0⟩],.var 1⟩
+#guard (escapeExample.compile booleans).isNone
+#guard match escapeExample.compile [.int ()] with
+  | some (s,_) => s.now.isEmpty && s.later.row.contains exampleKey
+  | none => false
+#guard match (Expr.apply escapeExample (.eval (.lit (.int 8)))).compile with
+  | some (_,m) => match observe 8 (enter [] m) with
+    | some (.done (some (.int 8))) => true
+    | _ => false
+  | none => false
+end Fresh.Effect.Branch.Escape
