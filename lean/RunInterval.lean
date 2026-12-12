@@ -1,5 +1,5 @@
 import Fresh.IntervalExport
-import Fresh.IntervalPairSolver
+import Fresh.IntervalPairWitness
 import Fresh.IntervalMemoSolver
 
 /-! Differential solver inputs for the Rust interval kernel. -/
@@ -18,8 +18,9 @@ def witness (cs : Constraints) (solution : Option Assignment) :=
 def sample (fixed : List String) (cs : Constraints) : IO Unit := do
   let v := fun k => fixed.contains k
   let expected := witness cs (Rigid.solve v cs)
-  unless Rigid.Pair.accepts v cs == expected.isSome do
-    throw <| IO.userError s!"inconsistent pair decision on {repr cs}"
+  let plan := Rigid.Pair.prepare v cs
+  unless witness cs (plan.map (Rigid.Pair.decode v)) == expected do
+    throw <| IO.userError s!"inconsistent pair witness on {repr cs}"
   unless witness cs (Rigid.Memo.solve v cs) == expected do
     throw <| IO.userError s!"inconsistent solvers on {repr cs}"
   let values := expected.map fun pairs => pairs.map fun (i,t) => (i,termJson t)

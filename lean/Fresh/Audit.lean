@@ -26,6 +26,7 @@ import Fresh.IntervalPairIncident
 import Fresh.IntervalPairDirect
 import Fresh.IntervalPairShallow
 import Fresh.IntervalPairQuery
+import Fresh.IntervalPairWitness
 import Fresh.IntervalMemoTable
 import Fresh.IntervalReport
 import Fresh.IntervalLetContext
@@ -2011,6 +2012,14 @@ private def mixed : Constraints :=
 #guard accepts plain mixed
 #guard !accepts inv mixed
 
+private def readAt (v cs i) := (prepare v cs).map (fun g => decode v g i)
+
+#guard readAt plain loop 0 = none
+#guard readAt plain domain 0 = some (.arr .any .any)
+#guard readAt inv [(x,box (.atom .bool))] 0 = some (.field "box" (.atom .bool))
+#guard readAt plain mixed 100 = some .any
+#guard readAt inv mixed 0 = none
+
 end Fresh.Interval.Rigid.Pair.Tests
 
 #print axioms Fresh.Interval.Compatible.downward
@@ -2091,6 +2100,24 @@ end Fresh.Interval.Rigid.Pair.Tests
 #print axioms Fresh.Interval.Rigid.Pair.leaf
 #print axioms Fresh.Interval.Rigid.Pair.Shallow.short
 #print axioms Fresh.Interval.Rigid.Pair.Kernel.shallow
+#print axioms Fresh.Interval.Rigid.Pair.Together.up
+#print axioms Fresh.Interval.Rigid.Pair.Together.rigid
+#print axioms Fresh.Interval.Rigid.Pair.Together.lock
+#print axioms Fresh.Interval.Rigid.Pair.Together.down
+#print axioms Fresh.Interval.Rigid.Pair.within
+#print axioms Fresh.Interval.Rigid.Pair.index_sub
+#print axioms Fresh.Interval.Rigid.Pair.index_kept
+#print axioms Fresh.Interval.Rigid.Pair.index_ends
+#print axioms Fresh.Interval.Rigid.Pair.index_kernel
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.cover
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.close
+#print axioms Fresh.Interval.Rigid.Pair.Kernel.rounds
+#print axioms Fresh.Interval.Rigid.Pair.prepare_eq
+#print axioms Fresh.Interval.Rigid.Pair.prepare_some
+#print axioms Fresh.Interval.Rigid.Pair.agreement
+#print axioms Fresh.Interval.Rigid.Pair.ready
+#print axioms Fresh.Interval.Rigid.Pair.witness_eq
+#print axioms Fresh.Interval.Rigid.Pair.decode_eq
 #print axioms Fresh.Interval.Center.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_eq
 #print axioms Fresh.Interval.Scc.Exports.feasible_exact
