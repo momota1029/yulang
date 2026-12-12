@@ -1,0 +1,19 @@
+panel	baseline	result	scope
+closed_actual_calls	1600 expected dispositions	1600 expected dispositions	families, variances, roots
+bare_parameter_single_application	25 comparisons	25 comparisons	returned bound retained
+invariant_point_paths	375 rows	375 rows	actual public calls, single/shared/separate
+higher_order_signed_paths	50 rows	50 rows	actual public calls
+joint_flat_record_bounds	40 rows	40 rows	actual four-argument calls
+bottom_repeated_call	1 return	1 return	actual returned type
+reverse_invariant_point	6/48 successes	48/48 successes	open producer against closed consumer
+bare_name_chains_intermediate_D	8/64 successes	64/64 successes	chain lengths 1 to 64, stage D
+bare_name_chains_pinned_full	full intermediate panel 64/64	135-second timeout	no result for the full pinned sweep
+bare_name_chains_pinned_short	canonical baseline omitted	48/48 successes	chain lengths 1,2,3,4,8,16 on exact published bytes
+fixed_negative_controls	14/14 rejected	14/14 rejected at stage D; 12/12 in pinned short run	six invariant conflicts plus fixed chains
+nested_signed_chain_small	0/12 successes	12/12 successes	depths 1 and 2, two chain lengths, three types
+nested_signed_negative_small	12/12 rejected	12/12 rejected	fixed incompatible root
+nested_signed_chain_large	0/90 successes in pre-structural panel	verification timed out	candidate sweep only, no complete success claim
+wildcard_and_binderless_nominal_cases	no entry	14 actual outcomes	wildcard, complete tags, prior subsumption, hard failures
+callable_case_unions	no entry	7 actual outcomes	closed calls, open quantifiers, conflicts and bottom
+C783_arrow_joint_fixture	typable but rejected	accepted	exact same emitted packet, all rows retained
+frozen_v2_main_holes	1	1	not changed
