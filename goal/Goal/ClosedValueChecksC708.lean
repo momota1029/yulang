@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.MixedChecksC708
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.ClosedValueChecksC708
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open ChecksC706 ChecksC707
 
@@ -25,8 +30,7 @@ theorem lexical_closed_identity_has_encoded_signature :
     ClosedValues.encode emptyEnv idExpr = some ⟨1,.arrow (.param 0) (.param 0)⟩ := rfl
 
 theorem two_reads_return_actual_packet : Impl.infer emptyEnv twoReads = .ok twoPacket := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 private def typeAt (p : Polarity) (i : Fin 7) : Ty Empty p :=
   if i.val<3 then .int else .bool

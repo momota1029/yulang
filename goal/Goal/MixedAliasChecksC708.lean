@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.ClosedValueChecksC708
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.MixedAliasChecksC708
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open ChecksC706 ChecksC707 MixedChecksC708 ClosedValueChecksC708
 
@@ -30,20 +35,15 @@ theorem combined_normalization_keeps_real_computation :
 
 theorem actual_entry_has_same_packet_after_alias_in_computation :
     Impl.infer emptyEnv aliasInComputed = .ok bothPacket := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 theorem capture_still_reaches_inner_rhs :
     Impl.infer emptyEnv aliasBeforeComputed = .ok capturedPacket := by
-  unfold aliasBeforeComputed
-  rw [Impl.infer_computed_let _ _ _ rfl,
-    Impl.keepBase emptyEnv (knownId .unit) (idApplied .unit) rfl]
-  rfl
+  decide +kernel
 
 theorem alias_of_local_poly_keeps_both_instantiations :
     Impl.infer emptyEnv aliasOfClosedPoly = .ok twoPacket := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 #guard succeeds emptyEnv aliasInComputed
 #guard succeeds emptyEnv aliasBeforeComputed

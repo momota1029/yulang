@@ -31,8 +31,7 @@ def deeper : Expr := .lam (.letE (.lam (.app (.lam (.var 0)) (.var 1)))
 
 theorem formerly_rejected_has_return :
     ∃ scheme, Impl.infer noLocals innerCapturingApplication = .ok scheme := by
-  rw [Impl.infer.eq_1]
-  exact ⟨_,rfl⟩
+  exact ChecksC705.result_exists (by decide +kernel)
 
 theorem formerly_rejected_covers_every_type :
     ∀ (ty : MonoTy), Typing noLocals innerCapturingApplication ty →
@@ -106,12 +105,7 @@ theorem heterogeneity_is_original_typing :
 theorem heterogeneity_is_covered_by_actual_scheme :
     ∃ scheme u, Impl.infer noLocals heterogeneousUses = .ok scheme ∧ scheme.Instance u ∧
       Subtype u (.arrow .unit (.record (.cons 0 (valueRecord .int) (.cons 1 (valueRecord .bool) .nil)))) := by
-  have runs : ∃ scheme, Impl.infer noLocals heterogeneousUses = .ok scheme := by
-    rw [Impl.infer.eq_1]
-    exact ⟨_,rfl⟩
-  obtain ⟨scheme,out⟩ := runs
-  obtain ⟨inst,mem,lower⟩ := ApplyPrincipal.returned_is_principal noLocals _ scheme out _ heterogeneity_is_original_typing
-  exact ⟨scheme,inst,out,mem,lower⟩
+  exact Impl.principal_infer _ _ _ heterogeneity_is_original_typing
 
 def nestedInRhs : Expr :=
   .lam (.letE (.lam (.letE (.lam (.app (.lam (.var 0)) (.var 2))) (.app (.var 0) (.var 1))))

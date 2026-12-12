@@ -36,8 +36,7 @@ theorem actual_payload_return_is_principal :
     ∃ scheme, Impl.infer scope fromInput = .ok scheme ∧
       ∀ t, Typing scope fromInput t → ∃ u, scheme.Instance u ∧ Subtype u t := by
   have got : ∃ scheme, Impl.infer scope fromInput = .ok scheme := by
-    rw [Impl.infer.eq_1]
-    exact ⟨_,rfl⟩
+    exact Impl.complete_infer _ _ _ parameter_flows_to_authored_payload
   obtain ⟨s,r⟩ := got
   exact ⟨s,r,ApplyPrincipal.returned_is_principal scope _ s r⟩
 

@@ -1,3 +1,4 @@
+import Goal.ChecksC705
 import Goal.CapturedChecksC708
 
 set_option warningAsError true
@@ -5,6 +6,10 @@ set_option autoImplicit false
 set_option maxRecDepth 4096
 
 namespace Yulang.Goal.BottomRepairChecksC708
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open ChecksC706 ChecksC707
 
@@ -76,8 +81,7 @@ theorem new_proposal_is_actually_checked :
     LexicalWitness.checksBottom packet = true := rfl
 
 theorem actual_bottom_entry_now_accepts : Impl.infer inputEnv sharedBottom = .ok packet := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 theorem original_shared_bottom_typing : Typing inputEnv sharedBottom wanted :=
   (Impl.implemented_returns_are_sound _ _ _ actual_bottom_entry_now_accepts).2 _ bottom_model_exists

@@ -4,8 +4,43 @@ import Goal.LexicalWitness
 
 set_option warningAsError true
 set_option autoImplicit false
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 namespace Yulang.Goal.ChecksC705
+
+deriving instance DecidableEq for Bound, InferError
+scoped instance schemeEq : DecidableEq Scheme := by
+  intro a b
+  cases a with
+  | mk n rows ty =>
+    cases b with
+    | mk m qs out =>
+      by_cases eq : n = m
+      · subst m
+        by_cases dataEq : rows = qs ∧ ty = out
+        · exact isTrue (by rw [dataEq.1,dataEq.2])
+        · exact isFalse (fun h => dataEq ⟨eq_of_heq ((Scheme.mk.injEq ..).mp h).2.1,
+            eq_of_heq ((Scheme.mk.injEq ..).mp h).2.2⟩)
+      · exact isFalse (fun h => eq (congrArg Scheme.parameters h))
+
+scoped instance resultEq : DecidableEq (Except InferError Scheme) := by
+  intro a b
+  cases a with
+  | error x =>
+    cases b with
+    | error y => exact decidable_of_iff (x = y) (Iff.of_eq (Except.error.injEq x y).symm)
+    | ok _ => exact isFalse (by intro h; cases h)
+  | ok x =>
+    cases b with
+    | error _ => exact isFalse (by intro h; cases h)
+    | ok y => exact decidable_of_iff (x = y) (Iff.of_eq (Except.ok.injEq x y).symm)
+
+theorem result_exists {r : Except InferError Scheme} (yes : r.isOk = true) :
+    ∃ s, r = .ok s := by
+  cases r with
+  | error why => simp [Except.isOk,Except.toBool] at yes
+  | ok s => exact ⟨s,rfl⟩
 
 private def empty : Env := ⟨[],[]⟩
 private def identity : Expr := .lam (.var 0)
@@ -43,7 +78,7 @@ theorem identity_application_returns_int :
     Impl.infer empty (.app identity litInt) = .ok appliedId ∧
       appliedId.Instance .int := by
   constructor
-  · exact Impl.keepBase _ _ _ rfl
+  · exact Impl.keepBase _ _ _ (by rfl)
   · refine ⟨fun _ _ => .int, ?_, ?_, rfl⟩
     · intro i casts depth probe known
       cases depth <;> cases probe <;> exact known
@@ -57,7 +92,7 @@ theorem identity_application_returns_int :
 theorem self_application_at_entry :
     Impl.infer empty LexicalWitness.selfApplication = .ok LexicalWitness.selfScheme ∧
       LexicalWitness.selfScheme.Instance (.arrow (.inter .int (.arrow .int .bool)) .bool) :=
-  ⟨Impl.keepBase _ _ _ rfl,LexicalWitness.self_application_has_finite_instance⟩
+  ⟨by decide +kernel,LexicalWitness.self_application_has_finite_instance⟩
 
 private def expectsFunction : Signature := ⟨0,.arrow (.arrow .int .int) .bool⟩
 private def fixedFunction : Signature := ⟨0,.arrow .int .int⟩
@@ -88,7 +123,7 @@ theorem higher_application_returns_bool :
     Impl.infer higherEnvironment higherSource = .ok higherScheme ∧
       higherScheme.Instance .bool := by
   constructor
-  · exact Impl.keepBase _ _ _ rfl
+  · decide +kernel
   · have concrete : higherScheme.body.subst (LexicalWitness.guidedProposal higherScheme) = .bool := rfl
     simpa only [concrete] using LexicalWitness.guided_instance higherScheme rfl
 
@@ -111,7 +146,7 @@ theorem enum_payload_constructor :
     Impl.infer ordinaryEnum (.ctor 0 1) = .ok (MonomorphicCtor.schemeOf 0 [.int,.bool]) ∧
       (MonomorphicCtor.schemeOf 0 [.int,.bool]).Instance
         (.arrow .int (.arrow .bool (.nominal 0))) :=
-  ⟨Impl.keepBase _ _ _ rfl,(MonomorphicCtor.instance_iff _ _ _).mpr rfl⟩
+  ⟨Impl.keepBase _ _ _ (by rfl),(MonomorphicCtor.instance_iff _ _ _).mpr rfl⟩
 
 private def bottomEnv : Env := ⟨[⟨0,.never⟩],[]⟩
 
@@ -120,7 +155,7 @@ theorem bottom_callee_returns :
   -- The literal contributes no slot, so the source-computed budget is three.
   refine ⟨⟨3,[.subtype .never (.arrow (.param 0) (.param 1)),.accepts .int (.param 0)],
     .param 1⟩,?_⟩
-  exact Impl.keepBase _ _ _ rfl
+  decide +kernel
 
 private def returnedCallable : Expr := .app (.app identity identity) litInt
 private def returnedCallableScheme : Scheme := ⟨6,
@@ -133,7 +168,7 @@ private def returnedCallableScheme : Scheme := ⟨6,
 does not establish this, but result-to-callee propagation supplies a model. -/
 theorem apply_an_inferred_result :
     Impl.infer empty returnedCallable = .ok returnedCallableScheme :=
-  Impl.keepBase _ _ _ (by cbv)
+  by decide +kernel
 
 #guard succeeds empty returnedCallable
 

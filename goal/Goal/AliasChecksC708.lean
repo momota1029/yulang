@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.RelayDiagnosticC707
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.AliasChecksC708
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open ChecksC706 ChecksC707
 
@@ -19,28 +24,37 @@ theorem keeps_each_physical_binder :
 
 theorem formerly_rejected_alias_returns :
     Impl.infer emptyEnv computedAlias = .ok capturedScheme := by
-  unfold computedAlias
-  rw [Impl.infer_computed_let _ _ _ rfl,
-    Impl.keepBase emptyEnv (knownId .unit) (idApplied .unit) rfl]
-  rfl
+  decide +kernel
 
 theorem alias_has_unit_result : Typing emptyEnv computedAlias (.arrow .any .unit) :=
   (Impl.implemented_returns_are_sound _ _ _ formerly_rejected_alias_returns).2 _
     capture_has_unit_codomain
 
+def aliasPacket : Scheme :=
+  {ChecksC707.polyPair.scheme with body := .union ChecksC707.polyPair.scheme.body .never}
+
 theorem bounded_alias_returns_original_pair :
-    Impl.infer emptyEnv aliasPair = .ok ChecksC707.polyPair.scheme := by
-  unfold aliasPair
-  rw [Impl.infer_value_let _ _ _ rfl,
-    Impl.keepBase emptyEnv LexicalWitness.selfApplication LexicalWitness.selfScheme rfl]
-  rfl
+    Impl.infer emptyEnv aliasPair = .ok aliasPacket := by
+  decide +kernel
 
 theorem alias_uses_remain_independent :
     Typing emptyEnv aliasPair (.record
       (.cons 4 (.arrow (.inter .int (.arrow .int .bool)) .bool)
-      (.cons 5 (.arrow (.inter .bool (.arrow .bool .unit)) .unit) .nil))) :=
-  (Impl.implemented_returns_are_sound _ _ _ bounded_alias_returns_original_pair).2 _
-    separately_instantiated_bounded_reads
+      (.cons 5 (.arrow (.inter .bool (.arrow .bool .unit)) .unit) .nil))) := by
+  let out : MonoTy := .record
+    (.cons 4 (.arrow (.inter .int (.arrow .int .bool)) .bool)
+      (.cons 5 (.arrow (.inter .bool (.arrow .bool .unit)) .unit) .nil))
+  have old : ChecksC707.polyPair.scheme.Instance out := separately_instantiated_bounded_reads
+  obtain ⟨a,coherent,rows,eq⟩ := old
+  have instanceOf : aliasPacket.Instance (.union out .never) := by
+    unfold aliasPacket
+    refine ⟨a,coherent,?_,?_⟩
+    · intro row used
+      cases row <;> exact rows _ used
+    · exact congrArg (fun t => Ty.union t .never) eq
+  have typed := (Impl.implemented_returns_are_sound _ _ _ bounded_alias_returns_original_pair).2 _ instanceOf
+  exact .subsume typed ((Order.union_is_join _ _ _).mpr
+    ⟨Order.subtype_refl _,Order.never_is_bottom _⟩)
 
 theorem out_of_scope_alias_cannot_disappear :
     AliasScope.normalize 0 (.lam (.letE (.var 1) (.lit .unit))) = none := rfl

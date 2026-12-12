@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.AliasChecksC708
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.MixedChecksC708
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open ChecksC706 ChecksC707
 
@@ -17,10 +22,7 @@ abbrev capturedPacket : Scheme :=
 
 theorem nested_computed_returns :
     Impl.infer emptyEnv capturedComputed = .ok capturedPacket := by
-  unfold capturedComputed
-  rw [Impl.infer_computed_let _ _ _ rfl,
-    Impl.keepBase emptyEnv (knownId .unit) (idApplied .unit) rfl]
-  rfl
+  decide +kernel
 
 theorem nested_computed_is_original_typing :
     Typing emptyEnv capturedComputed (.arrow .any .unit) := by
@@ -38,8 +40,7 @@ abbrev bothPacket : Scheme :=
     .arrow (.inter (.param 0) (.param 5)) (.record (.cons 1 (.param 1) (.cons 2 (.param 5) .nil)))⟩
 
 theorem mixed_scope_at_actual_entry : Impl.infer emptyEnv bothKinds = .ok bothPacket := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 theorem original_parameter_and_computed_read_keep_their_roles :
     Typing emptyEnv bothKinds (.arrow (.inter .bool .bool) (.record (.cons 1 .bool (.cons 2 .bool .nil)))) := by

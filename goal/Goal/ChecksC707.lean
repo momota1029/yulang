@@ -5,6 +5,10 @@ set_option autoImplicit false
 
 namespace Yulang.Goal.ChecksC707
 
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
+
 open ChecksC706
 
 def idExpr : Expr := .lam (.var 0)
@@ -31,16 +35,11 @@ abbrev pairResult : Scheme := ⟨3,[.accepts .bool (.param 0)],
 
 theorem former_gap_now_returns :
     Impl.infer emptyEnv readUnit = .ok unitResult := by
-  unfold readUnit
-  rw [Impl.infer_computed_let _ _ _ rfl,Impl.keepBase emptyEnv (knownId .unit) (idApplied .unit) rfl]
-  rfl
+  decide +kernel
 
 theorem pair_uses_one_slot :
     Impl.infer emptyEnv readPair = .ok pairResult := by
-  unfold readPair
-  rw [Impl.infer_computed_let _ _ _ rfl,
-    Impl.keepBase emptyEnv (knownId (.bool true)) (idApplied (.bool true)) rfl]
-  rfl
+  decide +kernel
 
 theorem all_pair_instances_share_the_same_type (t : MonoTy)
     (instanceAt : pairResult.Instance t) :
@@ -74,15 +73,11 @@ abbrev polyPair : Records.Packet :=
 
 theorem guarded_value_now_returns :
     Impl.infer emptyEnv useBoundValue = .ok LexicalWitness.selfScheme := by
-  unfold useBoundValue
-  rw [Impl.infer_value_let _ _ _ rfl,Impl.keepBase emptyEnv LexicalWitness.selfApplication LexicalWitness.selfScheme rfl]
-  rfl
+  decide +kernel
 
 theorem bounded_poly_pair_at_entry :
     Impl.infer emptyEnv useBoundTwice = .ok polyPair.scheme := by
-  unfold useBoundTwice
-  rw [Impl.infer_value_let _ _ _ rfl,Impl.keepBase emptyEnv LexicalWitness.selfApplication LexicalWitness.selfScheme rfl]
-  rfl
+  decide +kernel
 
 private def secondAssignment (p : Polarity) (i : Fin 4) : Ty Empty p :=
   if i.val=0 then .bool else
@@ -129,9 +124,7 @@ abbrev capturedScheme : Scheme := ⟨2,[.accepts .unit (.param 0)],.arrow .any (
 
 theorem symbolic_value_crosses_lambda :
     Impl.infer emptyEnv capturedResult = .ok capturedScheme := by
-  unfold capturedResult
-  rw [Impl.infer_computed_let _ _ _ rfl,Impl.keepBase emptyEnv (knownId .unit) (idApplied .unit) rfl]
-  rfl
+  decide +kernel
 
 theorem capture_has_unit_codomain : capturedScheme.Instance (.arrow .any .unit) := by
   refine ⟨fun _ _ => .unit,?_,?_,rfl⟩
@@ -167,14 +160,7 @@ abbrev tagScheme := ClosedCase.join (Impl.literalScheme .unit) ClosedCase.initia
 
 theorem tag_case_now_returns :
     Impl.infer tagEnv tagOnly = .ok tagScheme := by
-  unfold tagOnly
-  rw [Impl.infer_enum_case _ _ _ rfl rfl,Impl.keepBase tagEnv (.ctor 0 0)
-    (MonomorphicCtor.schemeOf 0 []) rfl]
-  change Impl.inferEnumArms tagEnv 0 [(.ctor 0 0 0,.lit .unit)] = .ok tagScheme
-  rw [Impl.inferEnumArms]
-  simp only [show ClosedCase.plan tagEnv 0 (.ctor 0 0 0) = some [] from rfl]
-  rw [Impl.keepBase (ClosedCase.extend tagEnv []) (.lit .unit) (Impl.literalScheme .unit) rfl]
-  rw [Impl.inferEnumArms]
+  decide +kernel
 
 theorem tag_case_union_instance : tagScheme.Instance (.union .unit .never) :=
   ClosedCase.pack _ _ _ _ ((Impl.literal_instance_iff _ _).mpr rfl) ClosedCase.initial_instance
@@ -191,22 +177,11 @@ abbrev symbolicTagScheme := ClosedCase.attached 0 tagScheme symbolicTagSourceSch
 #guard succeeds ⟨[bottomValue],[⟨[[]]⟩]⟩ (.caseE (.var 0) tagArms)
 
 theorem enum_arm_packet : Impl.inferEnumArms tagEnv 0 tagArms = .ok tagScheme := by
-  unfold tagArms
-  rw [Impl.inferEnumArms]
-  simp only [show ClosedCase.plan tagEnv 0 (.ctor 0 0 0) = some [] from rfl]
-  rw [Impl.keepBase (ClosedCase.extend tagEnv []) (.lit .unit) (Impl.literalScheme .unit) rfl]
-  rw [Impl.inferEnumArms]
+  decide +kernel
 
 theorem symbolic_tag_case_returns :
     Impl.infer tagEnv symbolicTag = .ok symbolicTagScheme := by
-  unfold symbolicTag
-  rw [Impl.infer_enum_case _ _ _ rfl rfl,
-    Impl.keepBase tagEnv symbolicTagSource symbolicTagSourceScheme rfl]
-  change Impl.enumSymbolic tagEnv tagArms symbolicTagSourceScheme
-    (fun family => Impl.inferEnumArms tagEnv family tagArms) = .ok symbolicTagScheme
-  simp only [Impl.enumSymbolic,show ClosedCase.firstFamily tagArms = some 0 from rfl,
-    show ClosedCase.header tagEnv 0 tagArms = true from rfl,ite_true,enum_arm_packet]
-  rfl
+  decide +kernel
 
 def lambdaSharesBoth : Expr :=
   .letE (knownId (.bool true)) (.lam (.record [(7,.var 1),(8,.var 0)]))
@@ -230,9 +205,7 @@ abbrev sharedLambdaScheme : Scheme := ⟨3,[.accepts .bool (.param 0)],
 
 theorem lambda_shares_original_and_new_slots :
     Impl.infer emptyEnv lambdaSharesBoth = .ok sharedLambdaScheme := by
-  unfold lambdaSharesBoth
-  rw [Impl.infer_computed_let _ _ _ rfl,Impl.keepBase emptyEnv (knownId (.bool true)) (idApplied (.bool true)) rfl]
-  rfl
+  decide +kernel
 
 private def mixedSlots (p : Polarity) (i : Fin 3) : Ty Empty p :=
   if i.val=0 then .bool else .int

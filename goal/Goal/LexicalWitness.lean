@@ -2035,6 +2035,24 @@ theorem has_witness_iff_eligible (scheme : Scheme) (allowed : FiniteTree.eligibl
   rw [(decided_exact scheme _ (exact_decision_of_eligible scheme allowed)).2]
   exact FiniteTree.totalDecision_iff scheme allowed
 
+/-- This entry is used only with the emitted-language eligibility
+theorem. Its computational dependency graph contains no legacy retry. -/
+def decideEmitted (scheme : Scheme) : Bool := (exactDecision scheme).getD false
+
+theorem decide_emitted_eq_total (s : Scheme) (eligible : FiniteTree.eligible s = true) :
+    decideEmitted s = FiniteTree.totalDecision s := by
+  simp [decideEmitted,exact_decision_of_eligible s eligible]
+
+theorem decide_emitted_eq_witness (s : Scheme) (eligible : FiniteTree.eligible s = true) :
+    decideEmitted s = hasWitness s := by
+  rw [decide_emitted_eq_total s eligible,
+    (decided_exact s _ (exact_decision_of_eligible s eligible)).2]
+
+theorem decide_emitted_exact (s : Scheme) (eligible : FiniteTree.eligible s = true) :
+    decideEmitted s = true ↔ ∃ t, s.Instance t := by
+  rw [decide_emitted_eq_total s eligible]
+  exact FiniteTree.totalDecision_iff s eligible
+
 theorem inspect_exact_negative (scheme : Scheme) (no : inspect scheme = .inl false) :
     ¬ ∃ t, scheme.Instance t := by
   cases h : exactDecision scheme with
@@ -2495,3 +2513,56 @@ theorem generateCore_projection_words (env : Env) (expr : Expr) (s : Scheme)
   exact RankedProjection.words_of_single_parent _ graph.parent r ordered
 
 end Yulang.Goal.LexicalAllocation
+
+
+namespace Yulang.Goal.FiniteTree
+open Yulang.Goal Yulang.Goal.Lexical
+set_option maxHeartbeats 3000000
+variable {n : Nat}
+
+private theorem lexical (locals : List Signature) (bank n d i : Nat) (e : Expr) :
+    ∀ p, Lexical.emit locals bank n d i e = some p → eligibleBounds p.bounds := by
+  -- 呼び出しと射影が作る右辺を検査し、含まれる行は帰納法で引き継ぐ。
+  induction d, i, e using Lexical.emit.induct locals bank n
+    (motive_2 := fun d i xs => ∀ p, emitRow locals bank n d i xs = some p → eligibleBounds p.bounds)
+  case case16 t _ _ _ _ _ _ _ _ => cases t <;> simp_all [Lexical.emit]
+  all_goals
+    first | rw [Lexical.emit] | (rename_i p got; revert p; rw [emitRow])
+    simp_all [Option.map_eq_some_iff,eligibleBounds,call,projection,RowPacket.asValue,rowNil,rowCons,
+      Yulang.Goal.FiniteTree.Lowering.simple,Yulang.Goal.FiniteTree.Lowering.simpleFields]
+  all_goals grind
+
+/-- 字句的な発行に成功したスキームは部分型行の右辺が単純である。 -/
+theorem lexical_eligible {env : Env} {e : Expr} {s : Scheme}
+    (h : Lexical.generate env e = some s) : eligible s = true := by
+  unfold Lexical.generate generateCore at h
+  split at h <;> try contradiction
+  dsimp only at h
+  split at h <;> try contradiction
+  rename_i p got
+  split at h <;> try contradiction
+  cases h
+  exact eligible_of_bounds (lexical _ _ _ _ _ _ p got)
+
+#print axioms lexical_eligible
+end Yulang.Goal.FiniteTree
+
+namespace Yulang.Goal.LexicalWitness
+
+/-- Actual lexical compilation only calls the exact checker, since the
+generator is known to stay inside its language. -/
+def runExact (env : Env) (source : Expr) : Option Scheme :=
+  match Lexical.generate env source with
+  | none => none
+  | some p => if decideEmitted p then some p else none
+
+@[csimp] theorem run_compile_exact : run = runExact := by
+  funext env source
+  cases h : Lexical.generate env source with
+  | none => simp [run,runExact,h]
+  | some s => simp [run,runExact,h,decide_emitted_eq_witness s (FiniteTree.lexical_eligible h)]
+
+#print axioms runExact
+#print axioms run_compile_exact
+
+end Yulang.Goal.LexicalWitness

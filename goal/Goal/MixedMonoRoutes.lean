@@ -1822,25 +1822,128 @@ def lexicalEmission (env : Env) (term : Expr) :
       (by intro _ _ _ _ _ absent; exact False.elim (List.not_mem_nil absent))
   else Cached.direct (fun _ => emit (n := bodyWidth env term) env (bank env term) [] 0 term)
 
-def runLexicalMemoized (env : Env) (term : Expr) : Option Scheme :=
-  match (lexicalEmission env term).result with
-  | none => none
-  | some pack =>
-    let result : Scheme := ⟨bodyWidth env term,pack.bounds,pack.body⟩
-    if pack.needs.isEmpty && LexicalWitness.hasWitness result then some result else none
-
 @[simp] theorem lexicalEmission_original (env : Env) (term : Expr) :
     (lexicalEmission env term).result =
       emit (n := bodyWidth env term) env (bank env term) [] 0 term :=
   (lexicalEmission env term).checked
 
-/-- Both compiled paths use the exact same packet as the original.
-Keep the original logical definition so earlier proofs by unfolding
-remain valid; compiler simplification substitutes the verified executable. -/
+
+end Yulang.Goal.MixedMono
+
+namespace Yulang.Goal.FiniteTree
+open Yulang.Goal Yulang.Goal.Lexical Yulang.Goal.MixedMono
+set_option maxHeartbeats 3000000
+variable {n : Nat}
+
+private def safe (fs : List (Frame n)) : Prop := ∀ s, .bounded s ∉ fs
+
+private theorem safe_push {fs : List (Frame n)} (h : safe fs) : safe (pushInput fs) := by
+  intro s k
+  simp only [pushInput,List.mem_cons,List.mem_map] at k
+  rcases k with k | ⟨t,m,e⟩
+  · contradiction
+  cases t <;> cases e
+  exact h _ m
+
+private theorem safe_codes {fs : List (Frame n)} (h : safe fs)
+    (src : Ty (Fin n) .producer) (cs : List (Option MonoTy)) : safe (codeFrames src cs ++ fs) := by
+  intro s k
+  rcases List.mem_append.mp k with a | a
+  · obtain ⟨_,_,e⟩ := List.mem_map.mp a
+    contradiction
+  · exact h _ a
+
+private theorem mixed (env : Env) (bank : Nat) (fs : List (Frame n)) (i : Nat) (e : Expr) :
+    safe fs → ∀ p, MixedMono.emit env bank fs i e = some p → eligibleBounds p.bounds := by
+  induction fs, i, e using MixedMono.emit.induct env bank
+    (motive_2 := fun fs mode src i xs => safe fs →
+      ∀ p, emitArms env bank fs mode src i xs = some p → eligibleBounds p.bounds)
+    (motive_3 := fun fs i xs => safe fs →
+      ∀ p, emitRows env bank fs i xs = some p → eligibleBounds p.bounds)
+  -- 空から到達しない bounded だけが外部の制約をそのまま持ち込める。
+  case case7 fs _ _ s picked _ =>
+    intro hf
+    exact False.elim (hf s (List.mem_of_getElem? picked))
+  case case14 fs _ _ ih =>
+    intro hf
+    rw [MixedMono.emit]
+    simpa [Option.map_eq_some_iff] using ih (safe_push hf)
+  -- 値 let は署名か捕捉定数だけを加える。
+  case case21 fs i rhs body hv c got ih =>
+    intro hf
+    rw [MixedMono.emit]
+    simp only [hv,ite_true,got]
+    apply ih
+    rcases valueFrame_shape _ _ _ _ _ got with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> simp [safe,hf _]
+  -- 一般の case は検査対象と枝を合わせ、列挙型なら名目型への行を加える。
+  case case32 fs i lhs arms a b ih it =>
+    intro hf p got
+    rw [MixedMono.emit.eq_def] at got
+    split at got <;> try contradiction
+    · rename_i eq
+      exact False.elim (a _ (Expr.caseE.inj eq).2)
+    · rename_i eq
+      exact False.elim (b _ (Expr.caseE.inj eq).2)
+    rename_i eq
+    injection eq
+    subst_vars
+    simp [Option.bind_eq_some_iff] at got
+    obtain ⟨mode,_,src,hs,rest,hr,rfl⟩ := got
+    have u := ih hf _ hs
+    have v := it mode src hf _ hr
+    cases mode <;> simp [casePacket,joinLet,enumPacket,eligibleBounds,Yulang.Goal.FiniteTree.Lowering.simple, -List.all_eq_true] at u v ⊢ <;> exact ⟨u,v⟩
+  -- 枝の和は本体に入り、行は連結される。
+  case case37 fs mode src i pat e rest ih it hf p got =>
+    rw [emitArms] at got
+    simp [Option.bind_eq_some_iff] at got
+    obtain ⟨codes,_,x,hx,xs,ht,rfl⟩ := got
+    have u := ih codes (safe_codes hf _ _) _ hx
+    have v := it hf _ ht
+    simp [unionArms,eligibleBounds] at u v ⊢
+    exact ⟨u,v⟩
+  all_goals
+    first
+      | (intro hf; rw [MixedMono.emit])
+      | (rename_i p got; revert p; first | rw [emitRows] | rw [emitArms])
+    simp_all [Option.map_eq_some_iff,eligibleBounds,call,projection,RowPacket.asValue,rowNil,rowCons,
+      joinLet,Yulang.Goal.FiniteTree.Lowering.simple,Yulang.Goal.FiniteTree.Lowering.simpleFields,safe, -List.all_eq_true]
+  all_goals grind
+
+/-- 空のフレーム列から混合発行が返す全パケットは、要求の回収前から条件を満たす。 -/
+theorem mixed_eligible {env : Env} {e : Expr} {p : Packet (bodyWidth env e)}
+    (h : (lexicalEmission env e).result = some p) :
+    eligible ⟨bodyWidth env e,p.bounds,p.body⟩ = true := by
+  rw [lexicalEmission_original] at h
+  exact eligible_of_bounds (mixed _ _ _ _ _ (by simp [safe]) p h)
+
+#print axioms mixed_eligible
+end Yulang.Goal.FiniteTree
+
+namespace Yulang.Goal.MixedMono
+open Lexical
+
+def runLexicalMemoized (env : Env) (term : Expr) : Option Scheme :=
+  match (lexicalEmission env term).result with
+  | none => none
+  | some pack =>
+    let result : Scheme := ⟨bodyWidth env term,pack.bounds,pack.body⟩
+    if pack.needs.isEmpty && LexicalWitness.decideEmitted result then some result else none
+
+/-- The cached and the ordinary compiler return exactly the same packet.
+The cached executable checks its eligible packet without a legacy retry. -/
 @[csimp] theorem runLexical_compile : runLexical = runLexicalMemoized := by
   funext env term
-  simp only [runLexical,runLexicalMemoized,lexicalEmission_original]
+  cases h : (lexicalEmission env term).result with
+  | none =>
+    have old := (lexicalEmission_original env term).symm.trans h
+    simp [runLexical,runLexicalMemoized,old]
+  | some p =>
+    let s : Scheme := ⟨bodyWidth env term,p.bounds,p.body⟩
+    have ready : FiniteTree.eligible s = true := FiniteTree.mixed_eligible h
+    have old := (lexicalEmission_original env term).symm.trans h
+    simp [runLexical,runLexicalMemoized,old,LexicalWitness.decide_emitted_eq_witness s ready,s]
 
+#print axioms runLexicalMemoized
 #print axioms runLexical_compile
 
 end Yulang.Goal.MixedMono

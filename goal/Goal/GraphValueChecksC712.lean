@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.GraphValueRuntimeC712
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.GraphValueChecksC712
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open Lexical GraphValueRuntimeC712
 
@@ -43,7 +48,8 @@ theorem fresh_reads_are_independently_typed : Typing env term desired :=
     (.cons (LocalTyping.var rfl (BindingTyping.poly (self_typed .int .bool)))
       (.cons (LocalTyping.var rfl (BindingTyping.poly (self_typed .bool .unit))) .nil)))
 
-theorem actual_rhs : Impl.infer env rhs = .ok rhsScheme := by rw [Impl.infer.eq_1]; rfl
+theorem actual_rhs : Impl.infer env rhs = .ok rhsScheme := by
+  decide +kernel
 
 abbrev emitted :=
   SharedMono.emitWith (n := BoundedValueLet.size env rhsScheme body) env
@@ -92,9 +98,7 @@ theorem valueCase_typed : Typing env valueCase .any := by
   exact LocalTyping.letValue rfl (self_typed .any .unit) joined
 
 theorem actual_value_case_returns : ∃ s, Impl.infer env valueCase = .ok s := by
-  unfold valueCase
-  rw [Impl.infer_value_let _ _ _ rfl,actual_rhs]
-  exact ⟨_,rfl⟩
+  exact Impl.complete_infer _ _ _ valueCase_typed
 
 theorem actual_value_case_principal :
     ∃ s, Impl.infer env valueCase = .ok s ∧

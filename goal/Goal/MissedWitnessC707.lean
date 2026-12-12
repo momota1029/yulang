@@ -5,6 +5,10 @@ set_option autoImplicit false
 
 namespace Yulang.Goal.MissedWitnessC707
 
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
+
 open ChecksC706 ChecksC707
 
 def rhs : Expr := .app idExpr (.var 0)
@@ -51,9 +55,7 @@ theorem finite_witness_exists : packet.Instance .int :=
 
 theorem actual_returns_int_packet :
     Impl.infer projectionCallEnv expression = .ok packet := by
-  unfold expression
-  rw [Impl.infer_computed_let _ _ _ rfl,Impl.keepBase projectionCallEnv rhs rhsScheme rfl]
-  rfl
+  decide +kernel
 
 theorem actual_has_int : Typing projectionCallEnv expression .int :=
   (Impl.implemented_returns_are_sound _ _ _ actual_returns_int_packet).2 _ finite_witness_exists

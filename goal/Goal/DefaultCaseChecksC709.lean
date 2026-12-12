@@ -1,4 +1,4 @@
-import Goal.GraphRuntimeC712
+import Goal.SharedSourceChecksC711
 import Goal.ApplyPrincipal
 
 set_option warningAsError true
@@ -48,8 +48,7 @@ theorem actual_case_result_is_principal :
     ∃ scheme, Impl.infer blank originalInput = .ok scheme ∧
       ∀ t, Typing blank originalInput t → ∃ u, scheme.Instance u ∧ Subtype u t := by
   have ok : ∃ scheme, Impl.infer blank originalInput = .ok scheme := by
-    rw [Impl.infer.eq_1]
-    exact ⟨_,rfl⟩
+    exact Impl.complete_infer _ _ _ original_bind_type
   obtain ⟨scheme,result⟩ := ok
   exact ⟨scheme,result,ApplyPrincipal.returned_is_principal blank _ scheme result⟩
 

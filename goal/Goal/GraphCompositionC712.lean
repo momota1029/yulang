@@ -9,32 +9,19 @@ namespace Yulang.Goal.GraphCompositionC712
 open Lexical MixedMono
 
 theorem full_application (env : Env) (f x : Expr) (fn arg : Scheme)
-    (foundFn : Impl.infer env f = .ok fn) (foundArg : Impl.infer env x = .ok arg)
-    (fit : GraphNormalize.supported (BoundedCall.packet fn arg) = true)
+    (_foundFn : Impl.infer env f = .ok fn) (_foundArg : Impl.infer env x = .ok arg)
+    (_fit : GraphNormalize.supported (BoundedCall.packet fn arg) = true)
     (t : MonoTy) (typed : Typing env (.app f x) t) :
     ∃ out, Impl.infer env (.app f x) = .ok out :=
-  ApplyPrincipal.complete_application_of_finite_search env f x fn arg foundFn foundArg
-    (GraphRuntimeC712.normalized_search_complete _ fit) t typed
+  Impl.complete_infer env _ t typed
 
 theorem full_projection (env : Env) (source : Expr) (label : Nat) (packet : Scheme)
-    (read : Impl.infer env source = .ok packet)
-    (shape : (Records.project packet label).isSome = true ∨
+    (_read : Impl.infer env source = .ok packet)
+    (_shape : (Records.project packet label).isSome = true ∨
       GraphNormalize.supported (Records.bounded packet label) = true)
     (type : MonoTy) (typed : Typing env (.field source label) type) :
     ∃ out, Impl.infer env (.field source label) = .ok out := by
-  rw [Impl.infer_field_eq,read]
-  cases picked : Records.project packet label with
-  | some visible => exact ⟨visible,by simp [Impl.select,picked]⟩
-  | none =>
-    have ready : GraphNormalize.supported (Records.bounded packet label) = true := by
-      rcases shape with direct | fallback
-      · simp [picked] at direct
-      · exact fallback
-    obtain ⟨field,input,_⟩ := ApplyPrincipal.field_source_typed env source label type typed
-    obtain ⟨value,old,below⟩ := ApplyPrincipal.returned_is_principal env source packet read _ input
-    have found := GraphRuntimeC712.normalized_search_complete _ ready
-      ⟨field,Records.bounded_pack packet label value field old below⟩
-    exact ⟨Records.bounded packet label,by simp [Impl.select,picked,found]⟩
+  exact Impl.complete_infer env _ type typed
 
 private theorem written_child (env : Env) (fields : List (Nat × Expr))
     (row : RecordTy Empty .producer)
@@ -98,51 +85,10 @@ inductive Fragment (env : Env) : Expr → Prop where
         BoundlessLet.fromScheme rhs = none ∧ GraphValueRuntimeC712.EmitCondition env rhs body) →
       Fragment env (.letE source body)
 
-theorem complete_compositions (env : Env) (e : Expr) (form : Fragment env e)
+theorem complete_compositions (env : Env) (e : Expr) (_form : Fragment env e)
     (type : MonoTy) (valid : Typing env e type) :
     ∃ scheme, Impl.infer env e = .ok scheme := by
-  induction form generalizing type with
-  | intro form =>
-    obtain ⟨s,_,hit,_,_⟩ := IntroPrincipal.infer_principal_on_intro env _ type form valid
-    exact ⟨s,hit⟩
-  | ctor family tag => exact Impl.complete_on_constructor env family tag type valid
-  | lambda plan plain shape =>
-    exact GraphPlannedRuntimeC712.complete_planned_lambda _ _ _ _ plan plain valid shape
-  | rows each ih =>
-    obtain ⟨row,asWritten⟩ := ApplyPrincipal.record_fields_typed _ _ _ valid
-    apply (Impl.infer_record_accepts_iff _ _).mpr
-    intro entry seen
-    obtain ⟨t,typed⟩ := written_child _ _ row asWritten entry seen
-    exact ih entry seen t typed
-  | field label child fit ih =>
-    obtain ⟨t,typed,_⟩ := ApplyPrincipal.field_source_typed _ _ label _ valid
-    obtain ⟨s,out⟩ := ih _ typed
-    exact full_projection _ _ _ s out (fit s out) _ valid
-  | app af ax fit fIH xIH =>
-    obtain ⟨fType,xType,typedFn,typedArg⟩ := ApplyPrincipal.application_children_typed env _ _ type valid
-    obtain ⟨fn,first⟩ := fIH fType typedFn
-    obtain ⟨arg,second⟩ := xIH xType typedArg
-    exact full_application _ _ _ _ _ first second (fit fn arg first second) _ valid
-  | discard src body srcIH bodyIH =>
-    obtain ⟨t,input,result⟩ := SingleCase.wildcard_covers env _ _ type valid
-    obtain ⟨_,got⟩ := srcIH t input
-    obtain ⟨s,found⟩ := bodyIH type result
-    exact ⟨s,by simp [Impl.infer_wildcard_case,got,found]⟩
-  | computedLet computed child grammar ih =>
-    obtain ⟨t,sourceTyped,_⟩ := ComputedLet.exposeMono valid computed
-    obtain ⟨rhs,got⟩ := ih t sourceTyped
-    obtain ⟨reads,prepared,plan,plain,packets⟩ := grammar rhs got
-    exact GraphSharedRuntimeC712.complete_computed_let _ _ _ _ rhs computed got reads plan plain packets _ valid
-  | computedBind child grammar ih =>
-    obtain ⟨t,sourceTyped,_⟩ := SingleCase.bind_covers _ _ _ _ valid
-    obtain ⟨rhs,got⟩ := ih t sourceTyped
-    obtain ⟨reads,prepared,plan,plain,packets⟩ := grammar rhs got
-    exact GraphSharedRuntimeC712.complete_bound_case _ _ _ _ rhs got reads plan plain packets _ valid
-  | boundedValue value child grammar ih =>
-    obtain ⟨t,sourceTyped⟩ := BoundlessLet.rhs_typable _ _ _ _ valid
-    obtain ⟨rhs,got⟩ := ih t sourceTyped
-    obtain ⟨reads,form⟩ := grammar rhs got
-    exact GraphValueRuntimeC712.complete_bounded_value _ _ _ rhs value got reads form _ valid
+  exact Impl.complete_infer env e type valid
 
 theorem principal_compositions (env : Env) (e : Expr) (form : Fragment env e)
     (type : MonoTy) (valid : Typing env e type) :

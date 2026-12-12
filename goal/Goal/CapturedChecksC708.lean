@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.FloatChecksC708
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.CapturedChecksC708
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open ChecksC706 ChecksC707
 
@@ -22,8 +27,7 @@ abbrev pairPacket : Scheme :=
       (.record (.cons 1 (.param 1) (.cons 2 (.param 4) (.cons 3 (.param 6) .nil))))⟩
 
 theorem captured_value_used_twice_at_entry : Impl.infer emptyEnv capturedPair = .ok pairPacket := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 private def chosen (p : Polarity) (i : Fin 8) : Ty Empty p :=
   if i.val=0 ∨ i.val=3 then .any else .unit

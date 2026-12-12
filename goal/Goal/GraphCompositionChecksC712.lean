@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.GraphCompositionC712
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.GraphCompositionChecksC712
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open GraphCompositionC712
 
@@ -30,12 +35,10 @@ private theorem flat_record : Fragment env raw := by
 
 private theorem literal_at_root (v : Literal) :
     Impl.infer env (.lit v) = .ok (Impl.literalScheme v) := by
-  rw [Impl.infer.eq_1]
-  rfl
+  exact Impl.keepBase _ _ _ rfl
 
 private theorem root_record_exact : Impl.infer env raw = .ok assembled.scheme := by
-  rw [Impl.infer_record_eq]
-  simp only [Impl.inferFields,Impl.addField,Impl.wrapFields,literal_at_root] <;> rfl
+  decide +kernel
 
 private theorem observable : Fragment env arg := by
   apply Fragment.field 0 flat_record
@@ -48,13 +51,13 @@ theorem packet_shape_certified : Fragment env term := by
   have function : Fragment env fn := Fragment.intro (e := fn) True.intro
   apply Fragment.app function observable
   intro f a someF someA
-  have exactFn : Impl.infer env fn = .ok initial := by rw [Impl.infer.eq_1]; rfl
-  have exactArg : Impl.infer env arg = .ok first := by rw [Impl.infer_field_eq,root_record_exact]; rfl
+  have exactFn : Impl.infer env fn = .ok initial := by decide +kernel
+  have exactArg : Impl.infer env arg = .ok first := by decide +kernel
   have sameF := Except.ok.inj (someF.symm.trans exactFn)
   have sameA := Except.ok.inj (someA.symm.trans exactArg)
   subst f
   subst a
-  rfl
+  decide +kernel
 
 theorem source_has_bool : Typing env term .bool := by
   have f : Typing env fn (.arrow .int .bool) :=

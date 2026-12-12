@@ -22,8 +22,7 @@ theorem still_missing_source_is_typed : Typing blank multiDefault (.arrow .any .
 
 theorem all_default_multiarm_now_returns :
     ∃ scheme, Impl.infer blank multiDefault = .ok scheme := by
-  rw [Impl.infer.eq_1]
-  exact ⟨_,rfl⟩
+  exact Impl.complete_infer _ _ _ still_missing_source_is_typed
 
 theorem all_default_actual_result_is_principal :
     ∃ scheme, Impl.infer blank multiDefault = .ok scheme ∧
@@ -66,8 +65,7 @@ theorem topDefaultWithAlias_typed : Typing withInt topDefaultWithAlias .int := b
 
 theorem topDefaultWithAlias_returns :
     ∃ scheme, Impl.infer withInt topDefaultWithAlias = .ok scheme := by
-  rw [Impl.infer.eq_1]
-  exact ⟨_,rfl⟩
+  exact Impl.complete_infer _ _ _ topDefaultWithAlias_typed
 
 theorem topDefaultWithAlias_principal :
     ∃ scheme, Impl.infer withInt topDefaultWithAlias = .ok scheme ∧

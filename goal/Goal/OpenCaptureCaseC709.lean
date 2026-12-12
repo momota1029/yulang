@@ -1,3 +1,4 @@
+import Goal.ChecksC705
 import Goal.TaggedCaseChecksC709
 import Goal.InlineChecksC709
 import Goal.SharedSourceChecksC711
@@ -6,6 +7,10 @@ set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.OpenCaptureCaseC709
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open TaggedCaseChecksC709
 
@@ -108,7 +113,6 @@ private def twoPayloadReads : Expr :=
 
 theorem copy_can_cross_zero_and_two_payload_binders :
     ∃ s, Impl.infer twoBinders twoPayloadReads = .ok s := by
-  rw [Impl.infer.eq_1]
-  exact ⟨_,rfl⟩
+  exact ChecksC705.result_exists (by decide +kernel)
 
 end Yulang.Goal.OpenCaptureCaseC709

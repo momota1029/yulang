@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.MixedAliasChecksC708
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.FloatChecksC708
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 open ChecksC706 ChecksC707 MixedChecksC708
 
@@ -19,8 +24,7 @@ abbrev tailPacket : Scheme := ⟨7,[
 
 theorem deferred_negative_tail_now_returns :
     Impl.infer projectionCallEnv argumentWithTailParameter = .ok tailPacket := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 private def fieldAt (p : Polarity) (i : Fin 7) : Ty Empty p :=
   if i.val<3 then .unit else if i.val=4 then .int else .bool

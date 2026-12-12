@@ -88,8 +88,10 @@ theorem actual_mixed_value_stack_covers :
     ∃ scheme, Impl.infer env mixedValueStack = .ok scheme ∧
       ∀ t, Typing env mixedValueStack t → ∃ u, scheme.Instance u ∧ Subtype u t := by
   have accepted : ∃ scheme, Impl.infer env mixedValueStack = .ok scheme := by
-    rw [Impl.infer.eq_1]
-    exact ⟨_,rfl⟩
+    have yes : (Impl.infer env mixedValueStack).isOk = true := by decide +kernel
+    cases returned : Impl.infer env mixedValueStack with
+    | error err => simp [returned,Except.isOk,Except.toBool] at yes
+    | ok scheme => exact ⟨scheme,rfl⟩
   obtain ⟨scheme,fact⟩ := accepted
   exact ⟨scheme,fact,ApplyPrincipal.returned_is_principal _ _ _ fact⟩
 

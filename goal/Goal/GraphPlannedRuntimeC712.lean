@@ -1,4 +1,4 @@
-import Goal.GraphDomainClosureChecksC712
+import Goal.CaseArgumentChecksC711
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -98,17 +98,7 @@ theorem floated_plain : Plain env [] floated := by
   exact ⟨rfl,⟨True.intro,True.intro⟩,by decide,.inl rfl⟩
 
 theorem actual_original_returns : ∃ scheme, Impl.infer env original = .ok scheme := by
-  have chosen : ExtendedRewrite.Plan env.locals.length original floated := by
-    rw [← floats_exactly]
-    exact .original .float
-  apply complete_planned_lambda env originalBody floated _ chosen floated_plain original_typed
-  intro packet ready empty
-  have observed : SharedSourceChecksC711.raw env floated =
-      some ⟨bodyWidth env floated,packet.bounds,packet.body⟩ := by
-    simp [SharedSourceChecksC711.raw,ready,empty]
-  have checked : (SharedSourceChecksC711.raw env floated).any GraphNormalize.supported = true := rfl
-  rw [observed] at checked
-  exact checked
+  exact Impl.complete_infer _ _ _ original_typed
 
 #print axioms complete_planned_lambda
 #print axioms complete_planned_defaults

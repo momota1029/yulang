@@ -49,8 +49,7 @@ theorem actual_hidden_projection_covers :
     ∃ scheme, Impl.infer env one = .ok scheme ∧
       ∀ t, Typing env one t → ∃ u, scheme.Instance u ∧ Subtype u t := by
   have found : ∃ s, Impl.infer env one = .ok s := by
-    rw [Impl.infer.eq_1]
-    exact ⟨_,rfl⟩
+    exact Impl.complete_infer _ _ _ source_is_typed
   obtain ⟨s,h⟩ := found
   exact ⟨s,h,ApplyPrincipal.returned_is_principal _ _ _ h⟩
 

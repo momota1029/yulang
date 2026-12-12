@@ -1,10 +1,15 @@
-import Goal.GraphRuntimeC712
+import Goal.ChecksC705
+import Goal.SharedSourceChecksC711
 import Goal.ApplyPrincipal
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.CallableReplayChecksC710
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 
 abbrev callback : AnnotationTy (Fin 0) := .arrow .any .bool
 abbrev onInt : Signature := ⟨0,.arrow (.arrow .int .bool) .unit⟩
@@ -59,8 +64,7 @@ theorem wrapped_returns_its_principal_scheme :
     ∃ s, Impl.infer env wrapped = .ok s ∧
       ∀ t, Typing env wrapped t → ∃ u, s.Instance u ∧ Subtype u t := by
   have found : ∃ s, Impl.infer env wrapped = .ok s := by
-    rw [Impl.infer.eq_1]
-    exact ⟨_,rfl⟩
+    exact Impl.complete_infer _ _ _ wrapped_is_well_typed
   obtain ⟨s,seen⟩ := found
   exact ⟨s,seen,ApplyPrincipal.returned_is_principal _ _ _ seen⟩
 
@@ -69,15 +73,13 @@ abbrev callbackScheme : Scheme := ⟨1,[],.arrow (.param 0) .bool⟩
 abbrev sourceScheme : Scheme := Apply.packet identityScheme callbackScheme (.param 0) (.param 0)
 
 theorem source_fast_path_keeps_the_call_argument_bound : Impl.infer env source = .ok sourceScheme := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 theorem bare_returns_its_principal_scheme :
     ∃ s, Impl.infer env bare = .ok s ∧
       ∀ t, Typing env bare t → ∃ u, s.Instance u ∧ Subtype u t := by
   have accepted : ∃ s, Impl.infer env bare = .ok s := by
-    rw [bare,Impl.infer_computed_let _ _ _ rfl,source_fast_path_keeps_the_call_argument_bound]
-    exact ⟨_,rfl⟩
+    exact Impl.complete_infer _ _ _ bare_is_well_typed
   obtain ⟨s,found⟩ := accepted
   exact ⟨s,found,ApplyPrincipal.returned_is_principal _ _ _ found⟩
 

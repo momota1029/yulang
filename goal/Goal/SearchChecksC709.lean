@@ -1,5 +1,6 @@
 import Goal.ApplyPrincipal
 import Goal.ClosedBounds
+import Goal.ChecksC705
 
 set_option warningAsError true
 set_option autoImplicit false
@@ -7,6 +8,9 @@ set_option autoImplicit false
 namespace Yulang.Goal.SearchChecksC709
 
 open LexicalWitness
+open scoped ChecksC705
+set_option maxRecDepth 14000
+set_option maxHeartbeats 12000000
 
 def env : Env := ⟨[],[]⟩
 def useBoth : Expr := .lam (.letE (.app (.lam (.var 0)) (.var 0))
@@ -19,20 +23,19 @@ abbrev sharedRecordPacket : Scheme :=
     .arrow (.param 0) (.record (.cons 0 (.param 4) (.cons 1 (.param 6) .nil)))⟩
 
 theorem both_fields_use_one_slot :
-    MixedMono.runLexical env useBoth = some sharedRecordPacket := rfl
+    MixedMono.runLexical env useBoth = some sharedRecordPacket := by decide +kernel
 
 theorem fieldwise_proposals_miss_shared_model :
     (proposals sharedRecordPacket).any (verifies sharedRecordPacket) = false ∧
       checksMixed sharedRecordPacket = false :=
-  ⟨rfl,rfl⟩
+  ⟨by decide +kernel,by decide +kernel⟩
 
 theorem merged_shape_verifies :
     verifies sharedRecordPacket (combinedProjectionProposal sharedRecordPacket) = true := rfl
 
 theorem actual_shared_record_return :
     Impl.infer env useBoth = .ok sharedRecordPacket := by
-  rw [Impl.infer.eq_1]
-  rfl
+  decide +kernel
 
 def concreteRecord : MonoTy := .record (.cons 0 .unit (.cons 1 .unit .nil))
 
@@ -64,6 +67,6 @@ theorem mixing_genuinely_adds_a_candidate :
     (proposals mixedPacket).any (verifies mixedPacket) = false ∧
       verifies mixedPacket (combinedProjectionProposal mixedPacket) = false ∧
       checksMixed mixedPacket = true ∧ ∃ t, mixedPacket.Instance t :=
-  ⟨rfl,rfl,rfl,checksMixed_instance _ rfl⟩
+  ⟨by decide +kernel,by decide +kernel,by decide +kernel,checksMixed_instance _ (by decide +kernel)⟩
 
 end Yulang.Goal.SearchChecksC709

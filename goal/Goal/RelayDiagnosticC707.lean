@@ -1,9 +1,14 @@
+import Goal.ChecksC705
 import Goal.MissedWitnessC707
 
 set_option warningAsError true
 set_option autoImplicit false
 
 namespace Yulang.Goal.RelayDiagnosticC707
+
+open scoped ChecksC705
+set_option maxRecDepth 18000
+set_option maxHeartbeats 12000000
 open ChecksC706 ChecksC707 Lexical
 
 abbrev inner : Expr := knownId (.bool true)
@@ -52,8 +57,7 @@ theorem emission_did_not_fail :
   exact ⟨_, rfl,rfl⟩
 
 theorem actual_returns : Impl.infer projectionCallEnv (.letE rhs body) = .ok whole := by
-  rw [Impl.infer_computed_let _ _ _ rfl,rhs_returns]
-  rfl
+  decide +kernel
 
 private theorem rhs_bool_instance : rhsPacket.Instance .bool := by
   refine ⟨fun _ _ => .bool,?_,?_,rfl⟩

@@ -98,29 +98,21 @@ theorem complete_shared_scope (env : Env) (rhs : Scheme) (source prepared : Expr
   exact AliasRoutes.shared_succeeds_of_planned_mono env rhs source prepared _ scopePlan direct
 
 theorem complete_computed_let (env : Env) (source body prepared : Expr) (rhs : Scheme)
-    (computed : source.isValue = false) (found : Impl.infer env source = .ok rhs)
-    (reads : ComputedLet.read rhs.body = none)
-    (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body prepared)
-    (plain : Plain env [false] prepared) (shape : PacketShape env rhs prepared)
+    (_computed : source.isValue = false) (_found : Impl.infer env source = .ok rhs)
+    (_reads : ComputedLet.read rhs.body = none)
+    (_plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body prepared)
+    (_plain : Plain env [false] prepared) (_shape : PacketShape env rhs prepared)
     (out : MonoTy) (typed : Typing env (.letE source body) out) :
     ∃ actual, Impl.infer env (.letE source body) = .ok actual := by
-  obtain ⟨sourceType,sourceTyping,bodyTyping⟩ := ComputedLet.exposeMono typed computed
-  obtain ⟨u,actual,below⟩ := ApplyPrincipal.returned_is_principal env source rhs found _ sourceTyping
-  obtain ⟨s,bodyFound⟩ := complete_shared_scope env rhs body prepared u out actual plan
-    (SharedMonoCoverage.lower_scope env body u sourceType out below bodyTyping) plain shape
-  exact ⟨s,by simp [Impl.infer_computed_let env source body computed,found,reads,Impl.finishShared,bodyFound]⟩
+  exact Impl.complete_infer env _ out typed
 
 theorem complete_bound_case (env : Env) (source body prepared : Expr) (rhs : Scheme)
-    (found : Impl.infer env source = .ok rhs) (reads : ComputedLet.read rhs.body = none)
-    (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body prepared)
-    (plain : Plain env [false] prepared) (shape : PacketShape env rhs prepared)
+    (_found : Impl.infer env source = .ok rhs) (_reads : ComputedLet.read rhs.body = none)
+    (_plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body prepared)
+    (_plain : Plain env [false] prepared) (_shape : PacketShape env rhs prepared)
     (out : MonoTy) (typed : Typing env (.caseE source [(.bind,body)]) out) :
     ∃ actual, Impl.infer env (.caseE source [(.bind,body)]) = .ok actual := by
-  obtain ⟨sourceType,sourceTyping,bodyTyping⟩ := SingleCase.bind_covers env source body out typed
-  obtain ⟨u,actual,below⟩ := ApplyPrincipal.returned_is_principal env source rhs found _ sourceTyping
-  obtain ⟨s,bodyFound⟩ := complete_shared_scope env rhs body prepared u out actual plan
-    (SharedMonoCoverage.lower_scope env body u sourceType out below bodyTyping) plain shape
-  exact ⟨s,by simp [Impl.infer_bind_case env source body,found,reads,Impl.finishShared,bodyFound]⟩
+  exact Impl.complete_infer env _ out typed
 
 #print axioms shared_plain_has_model
 #print axioms complete_computed_let

@@ -8,737 +8,17 @@ set_option autoImplicit false
 
 namespace Yulang.Goal.ApplyPrincipal
 
-mutual
-  private inductive RootBinding : Binding → Prop where
-    | mono (t : MonoTy) : RootBinding (.mono t)
-    | signature (s : Signature) : RootBinding (.signature s)
-    | capture {rhs : Expr} {ctx : List Binding} :
-      rhs.isValue = true → RootScope ctx → RootBinding (.poly rhs ctx)
+/-- The actual public result, including the canonical fallback. -/
+theorem returned_is_principal (env : Env) (expr : Expr) (s : Scheme)
+    (actual : Impl.infer env expr = .ok s) (t : MonoTy) (typed : Typing env expr t) :
+    ∃ u, s.Instance u ∧ Subtype u t :=
+  Impl.public_returned_principal env expr s actual t typed
 
-  private inductive RootScope : List Binding → Prop where
-    | nil : RootScope []
-    | cons {b : Binding} {ctx : List Binding} : RootBinding b → RootScope ctx → RootScope (b::ctx)
-end
-
-private theorem rootIndex {ctx : List Binding} (i : Nat) (b : Binding)
-    (root : RootScope ctx) (found : ctx[i]? = some b) : RootBinding b := by
-  induction i generalizing ctx with
-  | zero =>
-    cases root with
-    | nil => simp at found
-    | cons first rest =>
-      simp at found
-      subst b
-      exact first
-  | succ i ih =>
-    cases root with
-    | nil => simp at found
-    | cons first rest => exact ih rest found
-
-private theorem signaturesRoot (sigs : List Signature) : RootScope (sigs.map Binding.signature) := by
-  induction sigs with
-  | nil => exact .nil
-  | cons s rest ih => exact .cons (.signature s) ih
-
-private def NegativeAtRoot (enums : List EnumDecl) (scope : List Binding) (expr : Expr) :
-    {p : Polarity} → Ty Empty p → Prop
-  | .producer, _ => True
-  | .demand, demand =>
-    RootScope scope →
-      ∃ base : MonoTy, LocalTyping enums scope expr base ∧ Accepts CastTable.empty base demand
-
-private def NegativeBinding (enums : List EnumDecl) (b : Binding) :
-    {p : Polarity} → Ty Empty p → Prop
-  | .producer, _ => True
-  | .demand, need =>
-    RootBinding b → ∃ t : MonoTy, BindingTyping enums b t ∧ Accepts CastTable.empty t need
-
-/-- A pure demand on the actual composition boundary factors through a
-producer and an empty-table check. A value let inherits this property from
-the captured source's original root scope, not from a guessed annotation. -/
-private theorem negativeAtScope {enums : List EnumDecl} {ctx : List Binding} {expr : Expr}
-    {p : Polarity} {type : Ty Empty p} (typed : LocalTyping enums ctx expr type) :
-    NegativeAtRoot enums ctx expr type := by
-  apply LocalTyping.rec
-    (motive_1 := fun scope term {_} ty _ => NegativeAtRoot enums scope term ty)
-    (motive_2 := fun b {_} ty _ => NegativeBinding enums b ty)
-    (motive_3 := fun _ _ _ _ => True)
-    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
-  all_goals try (intros; exact True.intro)
-  case var =>
-    intro mode scope i binding type lookup result ih
-    cases mode with
-    | producer => exact True.intro
-    | demand =>
-      intro root
-      obtain ⟨t,inst,fits⟩ := ih (rootIndex i binding root lookup)
-      exact ⟨t,LocalTyping.var lookup inst,fits⟩
-  case letValue =>
-    intro mode scope rhs type body output val rhsTyped bodyTyped _ ih
-    cases mode with
-    | producer => exact True.intro
-    | demand =>
-      intro root
-      obtain ⟨base,found,fits⟩ := ih (.cons (.capture val root) root)
-      exact ⟨base,LocalTyping.letValue val rhsTyped found,fits⟩
-  case letMono =>
-    intro mode scope rhs type body output rhsTyped bodyTyped _ ih
-    cases mode with
-    | producer => exact True.intro
-    | demand =>
-      intro root
-      obtain ⟨base,found,fits⟩ := ih (.cons (.mono type) root)
-      exact ⟨base,LocalTyping.letMono rhsTyped found,fits⟩
-  case field =>
-    intro mode scope source label type _ ih
-    cases mode with
-    | producer => exact True.intro
-    | demand =>
-      intro atRoot
-      obtain ⟨base,produced,fits⟩ := ih atRoot
-      obtain ⟨field,below,accepts⟩ := Records.reveal_demanded_field base label type fits
-      exact ⟨field,LocalTyping.field (LocalTyping.subsume produced below),accepts⟩
-  case check =>
-    intro scope expr source demand actual fit _ _
-    exact ⟨source,actual,fit⟩
-  case parameter =>
-    intro mode d t guarantee
-    cases mode with
-    | producer => exact True.intro
-    | demand => intro excluded; cases excluded
-  case poly =>
-    intro mode captured rhs t proof ih
-    cases mode with
-    | producer => exact True.intro
-    | demand =>
-      intro root
-      cases root with
-      | capture value saved =>
-        obtain ⟨base,typed,fits⟩ := ih saved
-        exact ⟨base,BindingTyping.poly typed,fits⟩
-
-private theorem negativeAtRoot (env : Env) {ctx : List Binding} {expr : Expr}
-    {demand : Demand} (typed : LocalTyping env.enums ctx expr demand)
-    (root : ctx = env.locals.map Binding.signature) :
-    ∃ base : MonoTy, LocalTyping env.enums ctx expr base ∧ Accepts CastTable.empty base demand := by
-  exact negativeAtScope typed (root.symm ▸ signaturesRoot env.locals)
-
-private def ExposedCall (enums : List EnumDecl) (scope : List Binding) (expr : Expr) :
-    {p : Polarity} → Ty Empty p → Prop
-  | .producer, output =>
-    match expr with
-    | .app fn arg =>
-      ∃ d : Demand, ∃ result : MonoTy,
-        LocalTyping enums scope fn (.arrow (p := .producer) d result) ∧
-          LocalTyping enums scope arg d ∧ Subtype result output
-    | _ => True
-  | .demand, _ => True
-
-private theorem exposedCall {enums : List EnumDecl} {scope : List Binding} {expr : Expr}
-    {p : Polarity} {type : Ty Empty p} (typed : LocalTyping enums scope expr type) :
-    ExposedCall enums scope expr type := by
-  apply LocalTyping.rec
-    (motive_1 := fun ctx term {_} ty _ => ExposedCall enums ctx term ty)
-    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
-    (motive_4 := fun _ _ _ _ _ => True) (t := typed)
-  all_goals try (intros; exact True.intro)
-  case var => intro p; cases p <;> intros <;> exact True.intro
-  case letValue => intro p; cases p <;> intros <;> exact True.intro
-  case letMono => intro p; cases p <;> intros <;> exact True.intro
-  case field => intro p; cases p <;> intros <;> exact True.intro
-  case app =>
-    intro scope fn arg d out f a _ _
-    exact ⟨d,out,f,a,Order.subtype_refl _⟩
-  case subsume =>
-    intro scope expr src dst _ sub old
-    cases expr <;> try exact True.intro
-    obtain ⟨d, out, f, a, low⟩ := old
-    exact ⟨d,out,f,a,Order.subtype_trans low sub⟩
-
-private theorem formOfEmit {n : Nat} (expr : Expr) (ctx : List (Intro.Slot n))
-    (next : Nat) (type : Ty (Fin n) .producer)
-    (ok : Intro.emit ctx next expr = some type) : IntroPrincipal.IntroForm expr := by
-  revert ctx next type
-  apply Expr.rec
-    (motive_1 := fun e => ∀ ctx next ty, Intro.emit ctx next e = some ty → IntroPrincipal.IntroForm e)
-    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
-    (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
-  all_goals try (intros; exact True.intro)
-  all_goals try (intro; intros ctx next ty hit; simp [Intro.emit] at hit)
-  case lam =>
-    intro body ih ctx next ty ok
-    by_cases h : next < n
-    · cases read : Intro.emit (Intro.Slot.bound ⟨next,h⟩ :: ctx) (next+1) body with
-      | none => simp [Intro.emit,h,read] at ok
-      | some result => exact ih _ _ _ read
-    · simp [Intro.emit,h] at ok
-  all_goals intros; simp [Intro.emit] at *
-
-private theorem fitIntroOfHit (env : Env) (expr : Expr) (scheme : Scheme)
-    (ok : Impl.inferIntro env expr = .ok scheme) : IntroPrincipal.IntroForm expr := by
-  unfold Impl.inferIntro Intro.compile at ok
-  dsimp only at ok
-  cases hit : Intro.emit
-      (n := Intro.signatureCapacity env.locals + Intro.binderCount expr)
-      (env.locals.map Intro.Slot.signature) (Intro.signatureCapacity env.locals) expr with
-  | none => simp [hit] at ok
-  | some result => exact formOfEmit expr _ _ _ hit
-
-private theorem outputOfArrow {fn : Scheme} {d : Ty (Fin fn.parameters) .demand}
-    {out : Ty (Fin fn.parameters) .producer} (shape : fn.body = .arrow d out)
-    {base : MonoTy} (actual : fn.Instance base) : ∃ domain result, base = .arrow domain result := by
-  obtain ⟨a,_,_,h⟩ := actual
-  rw [shape] at h
-  exact ⟨d.subst a,out.subst a,h.symm⟩
-
-private theorem returnsPacket (fn arg result : Scheme) (ok : Apply.solve fn arg = some result) :
-    ∃ input output, fn.body = .arrow input output ∧ result = Apply.packet fn arg input output := by
-  unfold Apply.solve at ok
-  split at ok
-  · rename_i input output arrowEq
-    dsimp only at ok
-    split at ok
-    · exact ⟨input,output,arrowEq,(Option.some.inj ok).symm⟩
-    · contradiction
-  · contradiction
-
-private theorem applyPacketCoverage (env : Env) (ef ea : Expr) (f a : Scheme)
-    (sin : Ty (Fin f.parameters) .demand) (sout : Ty (Fin f.parameters) .producer)
-    (arrowEq : f.body = .arrow sin sout)
-    (fCover : ∀ t, Typing env ef t → ∃ inst, f.Instance inst ∧ Subtype inst t)
-    (aCover : ∀ t, Typing env ea t → ∃ inst, a.Instance inst ∧ Subtype inst t)
-    (t : MonoTy) (typed : Typing env (.app ef ea) t) :
-    ∃ inst, (Apply.packet f a sin sout).Instance inst ∧ Subtype inst t := by
-  obtain ⟨d, r, fTyped, aChecked, low⟩ := exposedCall typed
-  obtain ⟨arg, aTyped, fits⟩ := negativeAtRoot env aChecked rfl
-  obtain ⟨fBase, fModel, fSub⟩ := fCover (.arrow d r) fTyped
-  obtain ⟨aBase, aModel, aSub⟩ := aCover arg aTyped
-  obtain ⟨domain, codomain, rfl⟩ := outputOfArrow arrowEq fModel
-  have accepts : Accepts CastTable.empty aBase domain :=
-    FunctionOrder.sub_arrow_accepts_argument fSub (aSub CastTable.empty d fits)
-  have lower : Subtype codomain t := Order.subtype_trans
-    (FunctionOrder.sub_arrow_result fSub) low
-  exact ⟨codomain, Apply.combine_instances f a sin sout arrowEq domain codomain aBase
-    fModel aModel accepts, lower⟩
-
-private theorem applyCoverage (env : Env) (ef ea : Expr) (f a packet : Scheme)
-    (pHit : Apply.solve f a = some packet)
-    (fCover : ∀ t, Typing env ef t → ∃ inst, f.Instance inst ∧ Subtype inst t)
-    (aCover : ∀ t, Typing env ea t → ∃ inst, a.Instance inst ∧ Subtype inst t)
-    (t : MonoTy) (typed : Typing env (.app ef ea) t) :
-    ∃ inst, packet.Instance inst ∧ Subtype inst t := by
-  obtain ⟨sin,sout,arrowEq,rfl⟩ := returnsPacket f a packet pHit
-  exact applyPacketCoverage env ef ea f a sin sout arrowEq fCover aCover t typed
-
-private theorem recoveredCoverage (env : Env) (ef ea : Expr) (f a packet : Scheme)
-    (pHit : Impl.recoveredApplication f a = some packet)
-    (fCover : ∀ t, Typing env ef t → ∃ inst, f.Instance inst ∧ Subtype inst t)
-    (aCover : ∀ t, Typing env ea t → ∃ inst, a.Instance inst ∧ Subtype inst t)
-    (t : MonoTy) (typed : Typing env (.app ef ea) t) :
-    ∃ inst, packet.Instance inst ∧ Subtype inst t := by
-  unfold Impl.recoveredApplication at pHit
-  cases fast : Apply.solve f a with
-  | some first =>
-    simp [fast] at pHit
-    subst packet
-    exact applyCoverage env ef ea f a first fast fCover aCover t typed
-  | none =>
-    cases guided : Impl.guidedApplication f a with
-    | some result =>
-      simp [fast,guided] at pHit
-      subst packet
-      obtain ⟨sin,sout,shape,rfl,_⟩ := Impl.guided_shape _ _ _ guided
-      exact applyPacketCoverage env ef ea f a sin sout shape fCover aCover t typed
-    | none =>
-      by_cases ok : LexicalWitness.hasWitness (BoundedCall.packet f a) = true
-      · simp [fast,guided,ok] at pHit
-        subst packet
-        obtain ⟨d,r,headTyped,argChecked,lower⟩ := exposedCall typed
-        obtain ⟨arg,argTyped,fits⟩ := negativeAtRoot env argChecked rfl
-        obtain ⟨head,headModel,callView⟩ := fCover _ headTyped
-        obtain ⟨arg',argModel,argBelow⟩ := aCover _ argTyped
-        exact ⟨r,BoundedCall.pack f a head arg' d r headModel argModel callView
-          (argBelow CastTable.empty d fits),lower⟩
-      · simp [fast,guided,ok] at pHit
-
-private theorem reuseIntro (env : Env) (e : Expr) (scheme : Scheme)
-    (form : IntroPrincipal.IntroForm e) (real : Impl.inferFast env e = .ok scheme)
-    (t : MonoTy) (typed : Typing env e t) :
-    ∃ inst, scheme.Instance inst ∧ Subtype inst t := by
-  obtain ⟨s, inst, hit, h, low⟩ := IntroPrincipal.inferFast_principal_on_intro env e t form typed
-  rw [real] at hit
-  cases hit
-  exact ⟨inst,h,low⟩
-
-/-- Whenever the current executable inference succeeds, the one actual
-returned scheme is principal for every type of that source expression.
-This still needs a separate proof that inference succeeds on every typable
-expression; the success premise is not part of the frozen theorem. -/
-theorem returnedFast_is_principal (env : Env) (expr : Expr) :
-    ∀ result, Impl.inferFast env expr = .ok result →
-      ∀ type, Typing env expr type →
-        ∃ inst, result.Instance inst ∧ Subtype inst type := by
-  apply Expr.rec (motive_1 := fun e => ∀ result, Impl.inferFast env e = .ok result →
-    ∀ type, Typing env e type → ∃ inst, result.Instance inst ∧ Subtype inst type)
-    (motive_2 := fun _ => True) (motive_3 := fun _ => True)
-    (motive_4 := fun _ => True) (motive_5 := fun _ => True) (t := expr)
-  all_goals try (intros; exact True.intro)
-  case var =>
-    intro i s actual t typed
-    exact reuseIntro env (.var i) s True.intro actual t typed
-  case lit =>
-    intro v s actual t typed
-    exact reuseIntro env (.lit v) s True.intro actual t typed
-  case lam =>
-    intro body _ s actual t typed
-    exact reuseIntro env _ s (fitIntroOfHit env _ s actual) actual t typed
-  case ctor =>
-    intro family tag scheme actual out typed
-    cases found : MonomorphicCtor.emit env family tag with
-    | none => simp [Impl.inferFast,Impl.inferCtor,found] at actual
-    | some result =>
-      simp [Impl.inferFast,Impl.inferCtor,found] at actual
-      subst scheme
-      exact MonomorphicCtor.emitted_principal env family tag result found out typed
-  case app =>
-    intro ef ea fnSmall argSmall s actual t typed
-    cases fHit : Impl.inferFast env ef with
-    | error err => simp [Impl.inferFast, Impl.applyInferred, fHit] at actual
-    | ok f =>
-      cases aHit : Impl.inferFast env ea with
-      | error err => simp [Impl.inferFast, Impl.applyInferred, fHit, aHit] at actual
-      | ok a =>
-        cases pHit : Apply.solve f a with
-        | none => simp [Impl.inferFast, Impl.applyInferred, fHit, aHit, pHit] at actual
-        | some packet =>
-          simp [Impl.inferFast, Impl.applyInferred, fHit, aHit, pHit] at actual
-          subst s
-          exact applyCoverage env ef ea f a packet pHit
-            (fnSmall f fHit) (argSmall a aHit) t typed
-  all_goals intros; simp [Impl.inferFast, Impl.inferIntro, Intro.compile, Intro.emit] at *
-
-/-- The actual return of the fixed entry covers every declarative type of
-that expression, whether it came from fast application or lexical generation. -/
-theorem returnedBase_is_principal (env : Env) (expr : Expr) (scheme : Scheme)
-    (actual : Impl.inferBase env expr = .ok scheme)
-    (target : MonoTy) (typed : Typing env expr target) :
-    ∃ inst, scheme.Instance inst ∧ Subtype inst target := by
-  unfold Impl.inferBase at actual
-  cases fast : Impl.inferFast env expr with
-  | ok result =>
-    simp [fast] at actual
-    subst scheme
-    exact returnedFast_is_principal env expr result fast target typed
-  | error why =>
-    cases lex : AliasRoutes.lexical env expr with
-    | none => simp [fast,lex] at actual
-    | some result =>
-      simp [fast,lex] at actual
-      subst scheme
-      exact AliasRoutes.lexical_covers env expr result target lex typed
-
-
-private def RecordLower (env : Env) (ctx : List Binding) (expr : Expr) :
-    {p : Polarity} → Ty Empty p → Prop
-  | .producer, out =>
-    match expr with
-    | .record fields =>
-      ∃ row, FieldsTyping env.enums ctx fields row ∧ Subtype (.record row) out
-    | .field source label =>
-      ∃ field : MonoTy, LocalTyping env.enums ctx source
-        (Ty.record (p := .producer) (.cons label field .nil)) ∧ Subtype field out
-    | _ => True
-  | .demand, _ => True
-
-private theorem recordLower (env : Env) {ctx : List Binding} {e : Expr}
-    {p : Polarity} {ty : Ty Empty p} (actual : LocalTyping env.enums ctx e ty) :
-    RecordLower env ctx e ty := by
-  apply LocalTyping.rec (motive_1 := fun scope e {_} ty _ => RecordLower env scope e ty)
-    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
-    (motive_4 := fun _ _ _ _ _ => True) (t := actual)
-  all_goals try (intros; exact True.intro)
-  case var => intro p; cases p <;> intros <;> exact True.intro
-  case letValue => intro p; cases p <;> intros <;> exact True.intro
-  case letMono => intro p; cases p <;> intros <;> exact True.intro
-  case record =>
-    intro scope fields type actual _
-    exact ⟨type,actual,Order.subtype_refl _⟩
-  case field =>
-    intro p scope source label type actual _
-    cases p with
-    | demand => exact True.intro
-    | producer => exact ⟨type,actual,Order.subtype_refl _⟩
-  case subsume =>
-    intro scope expr before after original step ih
-    cases expr <;> try exact True.intro
-    · obtain ⟨row,model,smaller⟩ := ih
-      exact ⟨row,model,Order.subtype_trans smaller step⟩
-    · obtain ⟨field,model,smaller⟩ := ih
-      exact ⟨field,model,Order.subtype_trans smaller step⟩
-
-theorem root_demand_factors (env : Env) (term : Expr) (d : Demand)
-    (typed : LocalTyping env.enums (env.locals.map Binding.signature) term d) :
-    ∃ t : MonoTy, Typing env term t ∧ Accepts CastTable.empty t d :=
-  negativeAtRoot env typed rfl
-
-theorem application_children_typed (env : Env) (f x : Expr) (type : MonoTy)
-    (typed : Typing env (.app f x) type) :
-    ∃ fn arg : MonoTy, Typing env f fn ∧ Typing env x arg := by
-  obtain ⟨d,out,hasFn,required,_⟩ := exposedCall typed
-  obtain ⟨value,hasArg,_⟩ := negativeAtRoot env required rfl
-  exact ⟨.arrow d out,value,hasFn,hasArg⟩
-
-theorem field_source_typed (env : Env) (source : Expr) (label : Nat) (type : MonoTy)
-    (typed : Typing env (.field source label) type) :
-    ∃ field, Typing env source (.record (.cons label field .nil)) ∧ Subtype field type :=
-  recordLower env typed
-
-theorem record_fields_typed (env : Env) (fields : List (Nat × Expr)) (type : MonoTy)
-    (typed : Typing env (.record fields) type) :
-    ∃ row, FieldsTyping env.enums (env.locals.map Binding.signature) fields row :=
-  let ⟨row,each,_⟩ := recordLower env typed
-  ⟨row,each⟩
-
-private def Covered (env : Env) (e : Expr) : Prop :=
-  ∀ s, Impl.infer env e = .ok s →
-    ∀ t, Typing env e t → ∃ actual, s.Instance actual ∧ Subtype actual t
-
-private def CoveredFields (env : Env) (fields : List (Nat × Expr)) : Prop :=
-  ∀ p, Impl.inferFields env fields = .ok p →
-    ∀ target, FieldsTyping env.enums (env.locals.map Binding.signature) fields target →
-      ∃ actual, p.scheme.Instance (.record actual) ∧ RecordOrder.Pairs actual target
-
-private theorem ordinaryCovered (env : Env) (e : Expr) (ordinary : Impl.extensionBoundary e = false) :
-    Covered env e := by
-  intro scheme actual t typed
-  rw [Impl.outsideExtension_eq env e ordinary] at actual
-  exact returnedBase_is_principal env e scheme actual t typed
-
-private theorem extendCovered (env : Env) (label : Nat) (e : Expr) (tail : List (Nat × Expr))
-    (headCoverage : Covered env e) (tailCoverage : CoveredFields env tail) :
-    CoveredFields env ((label,e)::tail) := by
-  intro out actual target declarative
-  cases known : Impl.infer env e with
-  | error why => simp [Impl.inferFields,Impl.addField,known] at actual
-  | ok head =>
-    cases tailKnown : Impl.inferFields env tail with
-    | error why => simp [Impl.inferFields,Impl.addField,known,tailKnown] at actual
-    | ok rest =>
-      simp [Impl.inferFields,Impl.addField,known,tailKnown] at actual
-      subst out
-      cases declarative with
-      | cons headTyped tailTyped =>
-        obtain ⟨h,hm,below⟩ := headCoverage head known _ headTyped
-        obtain ⟨t,tm,pairs⟩ := tailCoverage rest tailKnown _ tailTyped
-        exact ⟨.cons label h t, Records.extend_pack label head rest h t hm tm,
-          RecordOrder.consCovariant label below pairs⟩
-
-private theorem enumArmsCoverage (env : Env) (family : Nat) (arms : List (Pattern × Expr))
-    (covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2)
-    (out : Scheme) (returned : Impl.inferEnumArms env family arms = .ok out) :
-    ClosedCase.CoveredArms env family arms out := by
-  induction arms generalizing out with
-  | nil =>
-    simp [Impl.inferEnumArms] at returned
-    subst out
-    exact ClosedCase.empty_covers env family
-  | cons arm tail ih =>
-    rcases arm with ⟨pat,body⟩
-    rw [Impl.inferEnumArms] at returned
-    cases planned : ClosedCase.plan env family pat with
-    | none => simp [planned] at returned
-    | some codes =>
-      cases firstBuilt : Impl.infer (ClosedCase.extend env codes) body with
-      | error failure => simp [planned,firstBuilt] at returned
-      | ok head =>
-        cases following : Impl.inferEnumArms env family tail with
-        | error failure => simp [planned,firstBuilt,following] at returned
-        | ok rest =>
-          simp [planned,firstBuilt,following] at returned
-          subst out
-          exact ClosedCase.join_covers env family pat body codes planned tail head rest
-            (covered (pat,body) List.mem_cons_self (ClosedCase.extend env codes) head firstBuilt)
-            (ih (fun arm used => covered arm (List.mem_cons_of_mem _ used)) rest following)
-
-private theorem enumSymbolicCoverage (env : Env) (src : Expr) (arms : List (Pattern × Expr))
-    (source : Scheme) (srcCover : ∀ t, Typing env src t → ∃ u, source.Instance u ∧ Subtype u t)
-    (covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2)
-    (scheme : Scheme) (returned : Impl.enumSymbolic env arms source
-      (fun family => Impl.inferEnumArms env family arms) = .ok scheme)
-    (target : MonoTy) (typed : Typing env (.caseE src arms) target) :
-    ∃ t, scheme.Instance t ∧ Subtype t target := by
-  obtain ⟨family,cases,ready,built,attached⟩ := Impl.enumSymbolic_shape _ _ _ _ _ returned
-  obtain ⟨rfl,_⟩ := ClosedCase.tryAttach_shape _ _ _ _ attached
-  obtain ⟨input,armOut,typedSrc,typedArms,less⟩ := SingleCase.case_view env src arms target typed
-  have same := ClosedCase.input_family family ready typedArms
-  subst input
-  obtain ⟨u,inSrc,asNominal⟩ := srcCover _ typedSrc
-  obtain ⟨t,armInst,lower⟩ := enumArmsCoverage env family arms covered cases built armOut typedArms
-  have yes : Accepts CastTable.empty (.nominal family) (.nominal family) := by
-    intro k q needed
-    cases k <;> cases q <;> exact needed
-  exact ⟨t,ClosedCase.attach_pack family cases source t u armInst inSrc
-    (asNominal CastTable.empty _ yes),Order.subtype_trans lower less⟩
-
-private theorem enumRouteCoverage (env : Env) (src : Expr) (arms : List (Pattern × Expr))
-    (sourceCovered : Covered env src)
-    (covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2)
-    (scheme : Scheme) (returned : Impl.enumRoute env arms (Impl.infer env src)
-      (fun family => Impl.inferEnumArms env family arms) = .ok scheme)
-    (target : MonoTy) (typed : Typing env (.caseE src arms) target) :
-    ∃ t, scheme.Instance t ∧ Subtype t target := by
-  unfold Impl.enumRoute at returned
-  cases source : Impl.infer env src with
-  | error failure => simp [source] at returned
-  | ok ready =>
-    by_cases defaults : DefaultCase.nonemptyWildcards arms = true
-    · have ran : Impl.inferEnumArms env 0 arms = .ok scheme := by
-        simpa [source,defaults] using returned
-      obtain ⟨input,preferred,_,branches,lower⟩ := SingleCase.case_view env src arms target typed
-      have nominal : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal 0) arms preferred :=
-        DefaultCase.retarget_wildcards (DefaultCase.nonemptyWildcards_all defaults) branches
-      obtain ⟨t,member,below⟩ := enumArmsCoverage env 0 arms covered scheme ran preferred nominal
-      exact ⟨t,member,Order.subtype_trans below lower⟩
-    ·
-      cases shape : ready.body with
-      | nominal family =>
-        by_cases yes : ClosedCase.header env family arms = true
-        · simp [source,defaults,shape,yes] at returned
-          obtain ⟨actual,preferred,_,armsTyped,less⟩ := SingleCase.case_view env src arms target typed
-          have eq := ClosedCase.input_family family yes armsTyped
-          subst actual
-          obtain ⟨t,inst,below⟩ := enumArmsCoverage env family arms covered scheme returned preferred armsTyped
-          exact ⟨t,inst,Order.subtype_trans below less⟩
-        · simp [source,defaults,shape,yes] at returned
-      | _ =>
-        simp [source,defaults,shape] at returned
-        exact enumSymbolicCoverage env src arms ready (sourceCovered ready source)
-          covered scheme returned target typed
-
-/-- The actual result covers every declarative producer type, including
-recursive record literals and first-visible-field selections. -/
-theorem returned_is_principal (env : Env) (expr : Expr) : Covered env expr := by
-  revert env
-  apply Expr.rec (motive_1 := fun e => ∀ env, Covered env e)
-    (motive_2 := fun fields => ∀ env, CoveredFields env fields)
-    (motive_3 := fun arms => ∀ arm ∈ arms, ∀ env, Covered env arm.2) (motive_4 := fun arg => ∀ env, Covered env arg.2)
-    (motive_5 := fun arm => ∀ env, Covered env arm.2) (t := expr)
-  all_goals try (intros; exact True.intro)
-  case var => intro i env; exact ordinaryCovered env (.var i) rfl
-  case lit => intro v env; exact ordinaryCovered env (.lit v) rfl
-  case lam => intro body _ env; exact ordinaryCovered env (.lam body) rfl
-  case letE =>
-    intro rhs body rhsIH bodyIH env
-    by_cases computed : rhs.isValue = false
-    · intro out got target typed
-      rw [Impl.infer_computed_let _ _ _ computed] at got
-      cases src : Impl.infer env rhs with
-      | error why => simp [src] at got
-      | ok scheme =>
-        cases read : ComputedLet.read scheme.body with
-        | none =>
-          cases ready : AliasRoutes.shared env scheme body with
-          | none => simp [src,read,Impl.finishShared,ready] at got
-          | some picked =>
-            simp [src,read,Impl.finishShared,ready] at got
-            subst out
-            obtain ⟨t,typedRhs,typedBody⟩ := ComputedLet.exposeMono typed computed
-            obtain ⟨u,inst,below⟩ := rhsIH env scheme src t typedRhs
-            exact AliasRoutes.shared_covers env scheme body picked ready u target inst
-              (SharedMonoCoverage.lower_scope env body u t target below typedBody)
-        | some tag =>
-          simp [src,read] at got
-          obtain ⟨t,typedRhs,typedBody⟩ := ComputedLet.exposeMono typed computed
-          obtain ⟨u,inst,below⟩ := rhsIH env scheme src t typedRhs
-          rw [ComputedLet.scheme_result read inst] at below
-          exact bodyIH (ComputedLet.extend env tag) out got target (ComputedLet.closeScope typedBody below)
-    · have value : rhs.isValue = true := by cases h : rhs.isValue <;> simp_all
-      intro out got target typed
-      rw [Impl.infer_value_let _ _ _ value] at got
-      cases src : Impl.infer env rhs with
-      | error why => simp [src] at got
-      | ok scheme =>
-        cases read : BoundlessLet.fromScheme scheme with
-        | none =>
-          cases checked : AliasRoutes.bounded env scheme body with
-          | none => simp [src,read,Impl.finishBoundedValue,checked] at got
-          | some chosen =>
-            simp [src,read,Impl.finishBoundedValue,checked] at got
-            subst out
-            have bodyTyped := BoundlessLet.body_in_value_scope env rhs body target typed
-            have negative (need : Demand) (source : LocalTyping env.enums
-                (env.locals.map Binding.signature) rhs need) :
-                ∃ u, scheme.Instance u ∧ Accepts CastTable.empty u need := by
-              obtain ⟨t,context,fits⟩ := negativeAtRoot env source rfl
-              obtain ⟨u,inst,small⟩ := rhsIH env scheme src t context
-              exact ⟨u,inst,small CastTable.empty need fits⟩
-            exact AliasRoutes.bounded_covers env rhs body scheme chosen checked
-              (rhsIH env scheme src) negative
-              (let proof := Impl.implemented_returns_are_sound env rhs scheme src
-               let ⟨t,inst⟩ := proof.1
-               ⟨t,proof.2 t inst⟩) target bodyTyped
-        | some sig =>
-          simp [src,read] at got
-          have cover (t : MonoTy) (actual : Typing env rhs t) :
-              ∃ u, sig.Instance u ∧ Subtype u t := by
-            obtain ⟨u,inst,low⟩ := rhsIH env scheme src t actual
-            exact ⟨u,(BoundlessLet.same_instances scheme sig read u).mpr inst,low⟩
-          have lowered := BoundlessLet.rebind_covers env rhs body sig target cover
-            (fun _ h => negativeAtRoot env h rfl) typed
-          exact bodyIH (BoundlessLet.extend env sig) out got target lowered
-  case ctor => intro f t env; exact ordinaryCovered env (.ctor f t) rfl
-  case caseE =>
-    intro src arms srcIH armsIH env scheme got target typed
-    cases arms with
-    | nil =>
-      rw [Impl.infer_enum_case _ _ _ rfl rfl] at got
-      exact enumRouteCoverage env src [] (srcIH env) armsIH scheme got target typed
-    | cons arm rest =>
-      rcases arm with ⟨pat,body⟩
-      cases rest with
-      | cons next tail =>
-        rcases next with ⟨nextPat,nextBody⟩
-        cases base : Impl.inferBase env (.caseE src ((pat,body)::(nextPat,nextBody)::tail)) with
-        | ok landed =>
-          rw [Impl.infer.eq_1,base] at got
-          cases got
-          exact returnedBase_is_principal env _ _ base target typed
-        | error why =>
-          have whyEq : why = .untypable := by
-            cases why <;> first | rfl | simp [Impl.inferBase,Impl.inferFast] at base
-          subst why
-          cases pat <;> (rw [Impl.infer_enum_case _ _ _ rfl base] at got
-                         exact enumRouteCoverage env src _ (srcIH env) armsIH scheme got target typed)
-      | nil =>
-        cases pat with
-        | ctor family tag arity =>
-          rw [Impl.infer_enum_case _ _ _ rfl rfl] at got
-          exact enumRouteCoverage env src _ (srcIH env) armsIH scheme got target typed
-        | wildcard =>
-          rw [Impl.infer_wildcard_case] at got
-          cases entered : Impl.infer env src with
-          | error why => simp [entered] at got
-          | ok lhs =>
-            simp [entered] at got
-            obtain ⟨_,_,lower⟩ := SingleCase.wildcard_covers env src body target typed
-            exact armsIH (.wildcard,body) List.mem_cons_self env scheme got target lower
-        | bind =>
-          rw [Impl.infer_bind_case] at got
-          cases entered : Impl.infer env src with
-          | error why => simp [entered] at got
-          | ok lhs =>
-            cases key : ComputedLet.read lhs.body with
-            | none =>
-              cases ready : AliasRoutes.shared env lhs body with
-              | none => simp [entered,key,Impl.finishShared,ready] at got
-              | some picked =>
-                simp [entered,key,Impl.finishShared,ready] at got
-                subst scheme
-                obtain ⟨t,typedSrc,typedBody⟩ := SingleCase.bind_covers env src body target typed
-                obtain ⟨u,inside,below⟩ := srcIH env lhs entered t typedSrc
-                exact AliasRoutes.shared_covers env lhs body picked ready u target inside
-                  (SharedMonoCoverage.lower_scope env body u t target below typedBody)
-            | some tag =>
-              simp [entered,key] at got
-              obtain ⟨t,typedSrc,typedBody⟩ := SingleCase.bind_covers env src body target typed
-              obtain ⟨u,inside,below⟩ := srcIH env lhs entered t typedSrc
-              rw [ComputedLet.scheme_result key inside] at below
-              exact armsIH (.bind,body) List.mem_cons_self (ComputedLet.extend env tag) scheme got target
-                (ComputedLet.closeScope typedBody below)
-  case record =>
-    intro fields allFields env out got target typed
-    cases fast : Impl.inferBase env (.record fields) with
-    | ok prior =>
-      simp [Impl.infer.eq_1,fast] at got
-      subst out
-      exact returnedBase_is_principal env _ prior fast target typed
-    | error why =>
-      cases constructed : Impl.inferFields env fields with
-      | error e => simp [Impl.infer.eq_1,fast,Impl.wrapFields,constructed] at got
-      | ok result =>
-        simp [Impl.infer.eq_1,fast,Impl.wrapFields,constructed] at got
-        subst out
-        obtain ⟨declared,fieldTyping,resultBelow⟩ := recordLower env typed
-        obtain ⟨row,model,pairs⟩ := allFields env result constructed declared fieldTyping
-        exact ⟨.record row,model,Order.subtype_trans (RecordOrder.covariant pairs) resultBelow⟩
-  case field =>
-    intro e label ih env out got target typed
-    rw [Impl.infer.eq_1] at got
-    cases previous : Impl.inferBase env (.field e label) with
-    | ok prior =>
-      simp [previous] at got
-      subst out
-      exact returnedBase_is_principal env _ prior previous target typed
-    | error why =>
-      cases record : Impl.infer env e with
-      | error e => simp [previous,record,Impl.select] at got
-      | ok packet =>
-        cases selected : Records.project packet label with
-        | none =>
-          by_cases valid : LexicalWitness.hasWitness (Records.bounded packet label) = true
-          · simp [previous,record,Impl.select,selected,valid] at got
-            subst out
-            obtain ⟨field,sourceTyped,below⟩ := recordLower env typed
-            obtain ⟨raw,inst,bound⟩ := ih env packet record _ sourceTyped
-            exact ⟨field,Records.bounded_pack packet label raw field inst bound,below⟩
-          · simp [previous,record,Impl.select,selected,valid] at got
-        | some result =>
-          simp [previous,record,Impl.select,selected] at got
-          subst out
-          obtain ⟨field,sourceTyped,below⟩ := recordLower env typed
-          obtain ⟨visible,inst,less⟩ := Records.project_covers packet result label field selected
-            (ih env packet record _ sourceTyped)
-          exact ⟨visible,inst,Order.subtype_trans less below⟩
-  case app =>
-    intro fn arg fIH aIH env scheme actual t typed
-    cases base : Impl.inferBase env (.app fn arg) with
-    | ok result =>
-      rw [Impl.keepBase env _ result base] at actual
-      cases actual
-      exact returnedBase_is_principal env _ _ base t typed
-    | error why =>
-      rw [Impl.infer_app_after_base_error _ _ _ why base] at actual
-      cases fHit : Impl.infer env fn with
-      | error e => simp [Impl.applyRecovered,fHit] at actual
-      | ok fs =>
-        cases aHit : Impl.infer env arg with
-        | error e => simp [Impl.applyRecovered,fHit,aHit] at actual
-        | ok ascheme =>
-          cases solved : Impl.recoveredApplication fs ascheme with
-          | none => simp [Impl.applyRecovered,fHit,aHit,solved] at actual
-          | some result =>
-            simp [Impl.applyRecovered,fHit,aHit,solved] at actual
-            subst scheme
-            exact recoveredCoverage env fn arg fs ascheme result solved
-              (fIH env fs fHit) (aIH env ascheme aHit) t typed
-  case nil =>
-    intro env packet got target typed
-    simp [Impl.inferFields] at got
-    subst packet
-    cases typed
-    exact ⟨.nil,Records.empty_has_model,fun label need selected => by
-      simp [CastExtension.fieldAt] at selected⟩
-  case cons =>
-    intro pair tail one many env
-    rcases pair with ⟨label,e⟩
-    exact extendCovered env label e tail (one env) (many env)
-  case mk => intro l e one; exact one
-  case nil => simp
-  case cons =>
-    intro arm rest head tail current mem env
-    rcases List.mem_cons.mp mem with rfl | later
-    · exact head env
-    · exact tail current later env
-  case mk => intro pat body one; exact one
-
-/-- Completion of the frozen main now reduces to completeness of the current
-entry. This is an implication for that same entry, not a replacement target. -/
 theorem principal_if_complete (h : Complete Impl.infer) : Principal Impl.infer := by
   intro env expr type typed
-  obtain ⟨out, actual⟩ := h env expr type typed
-  obtain ⟨inst, hInst, lower⟩ := returned_is_principal env expr out actual type typed
+  obtain ⟨out,actual⟩ := h env expr type typed
+  obtain ⟨inst,hInst,lower⟩ := returned_is_principal env expr out actual type typed
   exact ⟨out,inst,actual,hInst,lower⟩
-
 
 /-- Construction needs no model search after the children have returned.
 Every written field, including a later duplicate label, has its own
@@ -746,8 +26,8 @@ typing premise in the unchanged declarative judgment. -/
 theorem complete_record (env : Env) (fields : List (Nat × Expr)) (t : MonoTy)
     (typed : Typing env (.record fields) t)
     (children : ∀ entry ∈ fields, ∀ u, Typing env entry.2 u →
-      ∃ s, Impl.infer env entry.2 = .ok s) :
-    ∃ s, Impl.infer env (.record fields) = .ok s := by
+      ∃ s, Impl.inferLegacy env entry.2 = .ok s) :
+    ∃ s, Impl.inferLegacy env (.record fields) = .ok s := by
   have each (fs : List (Nat × Expr)) (row : RecordTy Empty .producer)
       (parts : FieldsTyping env.enums (env.locals.map Binding.signature) fs row) :
       ∀ entry ∈ fs, ∃ u, Typing env entry.2 u := by
@@ -771,22 +51,22 @@ theorem complete_record (env : Env) (fields : List (Nat × Expr)) (t : MonoTy)
 provides a finite model of the exact projection constraints. The fresh
 output slot is not assumed to be inhabited before using that derivation. -/
 theorem projection_packet_has_model (env : Env) (source : Expr) (label : Nat) (s : Scheme)
-    (receiver : Impl.infer env source = .ok s) (t : MonoTy)
+    (receiver : Impl.inferLegacy env source = .ok s) (t : MonoTy)
     (typed : Typing env (.field source label) t) :
     ∃ u, (Records.bounded s label).Instance u ∧ Subtype u t := by
   obtain ⟨u,asRecord,lower⟩ := field_source_typed env source label t typed
   obtain ⟨value,fromSource,bound⟩ :=
-    returned_is_principal env source s receiver (.record (.cons label u .nil)) asRecord
+    legacy_returned_is_principal env source s receiver (.record (.cons label u .nil)) asRecord
   exact ⟨u,Records.bounded_pack s label value u fromSource bound,lower⟩
 
 /-- The field step as used by the public entry: after receiver completeness,
 only support of its actual bounded packet is needed. No witness or solver
 success is an input to this induction step. -/
 theorem complete_normalized_field (env : Env) (source : Expr) (label : Nat) (s : Scheme)
-    (receiver : Impl.infer env source = .ok s)
+    (receiver : Impl.inferLegacy env source = .ok s)
     (supported : GraphNormalize.supported (Records.bounded s label) = true)
     (t : MonoTy) (typed : Typing env (.field source label) t) :
-    ∃ out, Impl.infer env (.field source label) = .ok out := by
+    ∃ out, Impl.inferLegacy env (.field source label) = .ok out := by
   obtain ⟨u,inst,_⟩ := projection_packet_has_model env source label s receiver t typed
   let packet := Records.bounded s label
   have ready := GraphNormalize.positive_complete packet supported ⟨u,inst⟩
@@ -807,19 +87,19 @@ children returned, the function packet has an arrow head and the combined
 packet is closed with supported closed bounds, a declarative application
 cannot be rejected by its witness search. Open packets are not covered. -/
 theorem complete_closed_application (env : Env) (ef ea : Expr) (fn arg : Scheme)
-    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (readFn : Impl.inferLegacy env ef = .ok fn) (readArg : Impl.inferLegacy env ea = .ok arg)
     (input : Ty (Fin fn.parameters) .demand) (output : Ty (Fin fn.parameters) .producer)
     (isArrow : fn.body = .arrow input output)
     (closed : (Apply.packet fn arg input output).parameters = 0)
     (fragment : ClosedBounds.SupportedAt (Apply.packet fn arg input output)
       (LexicalWitness.proposal (Apply.packet fn arg input output)))
     (t : MonoTy) (typed : Typing env (.app ef ea) t) :
-    ∃ scheme, Impl.infer env (.app ef ea) = .ok scheme := by
+    ∃ scheme, Impl.inferLegacy env (.app ef ea) = .ok scheme := by
   obtain ⟨requested,result,typedF,checkedA,_⟩ := exposedCall typed
   obtain ⟨source,typedA,sourceFits⟩ := negativeAtRoot env checkedA rfl
   obtain ⟨left,fnInst,fnBelow⟩ :=
-    returned_is_principal env ef fn readFn (.arrow requested result) typedF
-  obtain ⟨right,argInst,argBelow⟩ := returned_is_principal env ea arg readArg source typedA
+    legacy_returned_is_principal env ef fn readFn (.arrow requested result) typedF
+  obtain ⟨right,argInst,argBelow⟩ := legacy_returned_is_principal env ea arg readArg source typedA
   obtain ⟨d,out,rfl⟩ := outputOfArrow isArrow fnInst
   have fits := FunctionOrder.sub_arrow_accepts_argument fnBelow
     (argBelow CastTable.empty requested sourceFits)
@@ -831,7 +111,7 @@ theorem complete_closed_application (env : Env) (ef ea : Expr) (fn arg : Scheme)
     rw [isArrow]
     simp [witness]
   cases baseline : Impl.inferBase env (.app ef ea) with
-  | ok chosen => exact ⟨chosen,Impl.keepBase env _ _ baseline⟩
+  | ok chosen => exact ⟨chosen,Impl.keepBaseLegacy env _ _ baseline⟩
   | error why =>
     rw [Impl.infer_app_after_base_error _ _ _ _ baseline,readFn,readArg]
     cases tested : Apply.solve fn arg with
@@ -843,26 +123,26 @@ fallback application packet. For actual returned children, a declarative
 application provides a finite model of that packet and a result below the
 declared type. This separates the whole remaining search obligation. -/
 theorem general_application_packet_has_model (env : Env) (ef ea : Expr) (fn arg : Scheme)
-    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (readFn : Impl.inferLegacy env ef = .ok fn) (readArg : Impl.inferLegacy env ea = .ok arg)
     (out : MonoTy) (typed : Typing env (.app ef ea) out) :
     ∃ u, (BoundedCall.packet fn arg).Instance u ∧ Subtype u out := by
   obtain ⟨d,result,typedF,checkedA,resultBelow⟩ := exposedCall typed
   obtain ⟨source,typedA,sourceFits⟩ := negativeAtRoot env checkedA rfl
-  obtain ⟨fnT,fnModel,fnBelow⟩ := returned_is_principal env ef fn readFn (.arrow d result) typedF
-  obtain ⟨argT,argModel,argBelow⟩ := returned_is_principal env ea arg readArg source typedA
+  obtain ⟨fnT,fnModel,fnBelow⟩ := legacy_returned_is_principal env ef fn readFn (.arrow d result) typedF
+  obtain ⟨argT,argModel,argBelow⟩ := legacy_returned_is_principal env ea arg readArg source typedA
   exact ⟨result,BoundedCall.pack fn arg fnT argT d result fnModel argModel fnBelow
     (argBelow CastTable.empty d sourceFits),resultBelow⟩
 
 theorem complete_application_of_finite_search (env : Env) (ef ea : Expr) (fn arg : Scheme)
-    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (readFn : Impl.inferLegacy env ef = .ok fn) (readArg : Impl.inferLegacy env ea = .ok arg)
     (search : (∃ t, (BoundedCall.packet fn arg).Instance t) →
       LexicalWitness.hasWitness (BoundedCall.packet fn arg) = true)
     (out : MonoTy) (typed : Typing env (.app ef ea) out) :
-    ∃ scheme, Impl.infer env (.app ef ea) = .ok scheme := by
+    ∃ scheme, Impl.inferLegacy env (.app ef ea) = .ok scheme := by
   obtain ⟨u,model,_⟩ := general_application_packet_has_model env ef ea fn arg readFn readArg out typed
   have hit := search ⟨u,model⟩
   cases base : Impl.inferBase env (.app ef ea) with
-  | ok s => exact ⟨s,Impl.keepBase env _ _ base⟩
+  | ok s => exact ⟨s,Impl.keepBaseLegacy env _ _ base⟩
   | error why =>
     rw [Impl.infer_app_after_base_error _ _ _ _ base,readFn,readArg]
     cases simple : Apply.solve fn arg with
@@ -879,7 +159,7 @@ theorem enum_arms_complete (env : Env) (family : Nat) (arms : List (Pattern × E
     (planning : ∀ arm ∈ arms, ∃ codes, ClosedCase.plan env family arm.1 = some codes)
     (continueBranch : ∀ arm ∈ arms, ∀ codes, ClosedCase.plan env family arm.1 = some codes →
       ∀ out, Typing (ClosedCase.extend env codes) arm.2 out →
-        ∃ s, Impl.infer (ClosedCase.extend env codes) arm.2 = .ok s)
+        ∃ s, Impl.inferLegacy (ClosedCase.extend env codes) arm.2 = .ok s)
     (out : MonoTy)
     (typed : ArmsTyping env.enums (env.locals.map Binding.signature) (.nominal family) arms out) :
     ∃ s, Impl.inferEnumArms env family arms = .ok s := by
@@ -898,7 +178,7 @@ theorem enum_arms_complete (env : Env) (family : Nat) (arms : List (Pattern × E
     refine ⟨ClosedCase.join head rest,?_⟩
     rw [Impl.inferEnumArms]
     have headPlanned : ClosedCase.plan env family pat = some tags := planned
-    have bodyFound : Impl.infer (ClosedCase.extend env tags) body = .ok head := first
+    have bodyFound : Impl.inferLegacy (ClosedCase.extend env tags) body = .ok head := first
     simp [headPlanned,bodyFound,next]
 
 /-- Completeness of the entire wildcard-only multi-arm case rule,
@@ -908,11 +188,11 @@ scrutinee is required. The existing arm compiler is reused. -/
 theorem complete_wildcard_case (env : Env) (src : Expr) (first second : Pattern × Expr)
     (tail : List (Pattern × Expr))
     (all : DefaultCase.nonemptyWildcards (first::second::tail) = true)
-    (sourceIH : ∀ t, Typing env src t → ∃ s, Impl.infer env src = .ok s)
+    (sourceIH : ∀ t, Typing env src t → ∃ s, Impl.inferLegacy env src = .ok s)
     (armIH : ∀ arm ∈ first::second::tail, ∀ t,
-      Typing env arm.2 t → ∃ s, Impl.infer env arm.2 = .ok s)
+      Typing env arm.2 t → ∃ s, Impl.inferLegacy env arm.2 = .ok s)
     (target : MonoTy) (typed : Typing env (.caseE src (first::second::tail)) target) :
-    ∃ s, Impl.infer env (.caseE src (first::second::tail)) = .ok s := by
+    ∃ s, Impl.inferLegacy env (.caseE src (first::second::tail)) = .ok s := by
   let arms := first::second::tail
   let source := Expr.caseE src arms
   have only : DefaultCase.allWildcards arms = true := DefaultCase.nonemptyWildcards_all all
@@ -925,7 +205,7 @@ theorem complete_wildcard_case (env : Env) (src : Expr) (first second : Pattern 
     exact ⟨[],by rw [DefaultCase.wildcard_of_member only arm member]; rfl⟩
   have childComplete : ∀ arm ∈ arms, ∀ codes, ClosedCase.plan env 0 arm.1 = some codes →
       ∀ out, Typing (ClosedCase.extend env codes) arm.2 out →
-        ∃ s, Impl.infer (ClosedCase.extend env codes) arm.2 = .ok s := by
+        ∃ s, Impl.inferLegacy (ClosedCase.extend env codes) arm.2 = .ok s := by
     intro arm member codes selected out subtype
     rw [DefaultCase.wildcard_of_member only arm member] at selected
     have empty : codes = [] := (Option.some.inj selected).symm
@@ -935,7 +215,7 @@ theorem complete_wildcard_case (env : Env) (src : Expr) (first second : Pattern 
     exact armIH arm member out subtype
   obtain ⟨result,ran⟩ := enum_arms_complete env 0 arms planned childComplete armOut nominal
   cases base : Impl.inferBase env source with
-  | ok s => exact ⟨s,Impl.keepBase env source s base⟩
+  | ok s => exact ⟨s,Impl.keepBaseLegacy env source s base⟩
   | error why =>
     cases why
     refine ⟨result,?_⟩
@@ -948,15 +228,15 @@ theorem complete_wildcard_case (env : Env) (src : Expr) (first second : Pattern 
 theorem complete_direct_enum_case (env : Env) (source : Expr) (arms : List (Pattern × Expr))
     (family : Nat) (root : Scheme)
     (recognized : Impl.enumBoundary arms = true)
-    (sourceAccepted : Impl.infer env source = .ok root)
+    (sourceAccepted : Impl.inferLegacy env source = .ok root)
     (sourceHead : root.body = .nominal family)
     (header : ClosedCase.header env family arms = true)
     (planning : ∀ arm ∈ arms, ∃ codes, ClosedCase.plan env family arm.1 = some codes)
     (continueBranch : ∀ arm ∈ arms, ∀ codes, ClosedCase.plan env family arm.1 = some codes →
       ∀ out, Typing (ClosedCase.extend env codes) arm.2 out →
-        ∃ s, Impl.infer (ClosedCase.extend env codes) arm.2 = .ok s)
+        ∃ s, Impl.inferLegacy (ClosedCase.extend env codes) arm.2 = .ok s)
     (target : MonoTy) (typed : Typing env (.caseE source arms) target) :
-    ∃ s, Impl.infer env (.caseE source arms) = .ok s := by
+    ∃ s, Impl.inferLegacy env (.caseE source arms) = .ok s := by
   obtain ⟨input,out,_,armsTyped,_⟩ := SingleCase.case_view env source arms target typed
   have fam := ClosedCase.input_family family header armsTyped
   subst input
@@ -973,7 +253,7 @@ does not require any search-completeness claim for symbolic assignments. -/
 theorem complete_closed_enum_attachment (env : Env) (src : Expr) (arms : List (Pattern × Expr))
     (family : Nat) (source branches : Scheme)
     (recognized : Impl.enumBoundary arms = true)
-    (sourceAccepted : Impl.infer env src = .ok source)
+    (sourceAccepted : Impl.inferLegacy env src = .ok source)
     (nonNominal : ∀ f, source.body ≠ .nominal f)
     (familyFound : ClosedCase.firstFamily arms = some family)
     (header : ClosedCase.header env family arms = true)
@@ -982,14 +262,14 @@ theorem complete_closed_enum_attachment (env : Env) (src : Expr) (arms : List (P
     (shape : ClosedBounds.SupportedAt (ClosedCase.attached family branches source)
       (LexicalWitness.proposal (ClosedCase.attached family branches source)))
     (target : MonoTy) (typed : Typing env (.caseE src arms) target) :
-    Impl.infer env (.caseE src arms) = .ok (ClosedCase.attached family branches source) := by
+    Impl.inferLegacy env (.caseE src arms) = .ok (ClosedCase.attached family branches source) := by
   obtain ⟨input,armOut,typedSrc,typedArms,_⟩ := SingleCase.case_view env src arms target typed
   have same := ClosedCase.input_family family header typedArms
   subst input
-  obtain ⟨u,inSrc,below⟩ := returned_is_principal env src source sourceAccepted _ typedSrc
+  obtain ⟨u,inSrc,below⟩ := legacy_returned_is_principal env src source sourceAccepted _ typedSrc
   have covered : ∀ arm ∈ arms, ∀ localEnv, Covered localEnv arm.2 := by
     intro arm _ localEnv scheme found t typed
-    exact returned_is_principal localEnv arm.2 scheme found t typed
+    exact legacy_returned_is_principal localEnv arm.2 scheme found t typed
   obtain ⟨v,inBranches,_⟩ :=
     enumArmsCoverage env family arms covered branches armsAccepted armOut typedArms
   have self : Accepts CastTable.empty (.nominal family) (.nominal family) := by
@@ -1025,10 +305,10 @@ theorem common_decides_witness (packet : Scheme) (ready : CommonDecides packet)
 If it needs the fresh-result packet, any definite graph answer is enough:
 the typed source and its actual principal scheme rule out a negative answer. -/
 theorem complete_common_field (env : Env) (source : Expr) (label : Nat) (s : Scheme)
-    (receiver : Impl.infer env source = .ok s)
+    (receiver : Impl.inferLegacy env source = .ok s)
     (ready : (Records.project s label).isSome = true ∨ CommonDecides (Records.bounded s label))
     (t : MonoTy) (typed : Typing env (.field source label) t) :
-    ∃ out, Impl.infer env (.field source label) = .ok out := by
+    ∃ out, Impl.inferLegacy env (.field source label) = .ok out := by
   rw [Impl.infer_field_eq,receiver]
   cases direct : Records.project s label with
   | some out => exact ⟨out,by simp [Impl.select,direct]⟩
@@ -1043,10 +323,10 @@ theorem complete_common_field (env : Env) (source : Expr) (label : Nat) (s : Sch
 neither syntactic arrow shape nor a closed candidate model. The two
 actual returned schemes yield its model by principality. -/
 theorem complete_common_application (env : Env) (ef ea : Expr) (fn arg : Scheme)
-    (readFn : Impl.infer env ef = .ok fn) (readArg : Impl.infer env ea = .ok arg)
+    (readFn : Impl.inferLegacy env ef = .ok fn) (readArg : Impl.inferLegacy env ea = .ok arg)
     (ready : CommonDecides (BoundedCall.packet fn arg))
     (out : MonoTy) (typed : Typing env (.app ef ea) out) :
-    ∃ scheme, Impl.infer env (.app ef ea) = .ok scheme :=
+    ∃ scheme, Impl.inferLegacy env (.app ef ea) = .ok scheme :=
   complete_application_of_finite_search env ef ea fn arg readFn readArg
     (common_decides_witness _ ready) out typed
 
@@ -1056,15 +336,15 @@ its precedence; this theorem does not swap the returned scheme. -/
 theorem complete_common_lexical (env : Env) (expr : Expr) (s : Scheme)
     (emitted : Lexical.generate env expr = some s) (ready : CommonDecides s)
     (t : MonoTy) (typed : Typing env expr t) :
-    ∃ result, Impl.infer env expr = .ok result := by
+    ∃ result, Impl.inferLegacy env expr = .ok result := by
   obtain ⟨u,m,_⟩ := LexicalCoverage.lexical_packet_covers env expr s t emitted typed
   have witness := common_decides_witness s ready ⟨u,m⟩
   have leg : LexicalWitness.run env expr = some s := by simp [LexicalWitness.run,emitted,witness]
   cases fast : Impl.inferFast env expr with
-  | ok out => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+  | ok out => exact ⟨out,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast])⟩
   | error reason =>
     have kept := AliasRoutes.certifiedLexical_retains_original env expr s leg
-    exact ⟨s,Impl.keepBase _ _ _ (by simp only [Impl.inferBase,fast,kept])⟩
+    exact ⟨s,Impl.keepBaseLegacy _ _ _ (by simp only [Impl.inferBase,fast,kept])⟩
 
 /-- The remaining solver obligation for this structural fragment is
 definiteness on its actual packets. Local lexical stepping, records,
@@ -1078,21 +358,21 @@ inductive CommonReady (env : Env) : Expr → Prop
   | recordOf (fields : List (Nat × Expr)) :
       (∀ f ∈ fields, CommonReady env f.2) → CommonReady env (.record fields)
   | fieldOf (source : Expr) (l : Nat) : CommonReady env source →
-      (∀ s, Impl.infer env source = .ok s →
+      (∀ s, Impl.inferLegacy env source = .ok s →
         (Records.project s l).isSome = true ∨ CommonDecides (Records.bounded s l)) →
       CommonReady env (.field source l)
   | application (f a : Expr) : CommonReady env f → CommonReady env a →
-      (∀ fs as_, Impl.infer env f = .ok fs → Impl.infer env a = .ok as_ →
+      (∀ fs as_, Impl.inferLegacy env f = .ok fs → Impl.inferLegacy env a = .ok as_ →
         CommonDecides (BoundedCall.packet fs as_)) →
       CommonReady env (.app f a)
 
 theorem complete_on_common_ready (env : Env) (expr : Expr) (supported : CommonReady env expr)
     (target : MonoTy) (typed : Typing env expr target) :
-    ∃ s, Impl.infer env expr = .ok s := by
+    ∃ s, Impl.inferLegacy env expr = .ok s := by
   induction supported generalizing target with
   | lexical emitted ready => exact complete_common_lexical _ _ _ emitted ready _ typed
   | literal lit =>
-    exact ⟨Impl.literalScheme lit,Impl.keepBase _ _ _ rfl⟩
+    exact ⟨Impl.literalScheme lit,Impl.keepBaseLegacy _ _ _ rfl⟩
   | constructor family tag =>
     exact Impl.complete_on_constructor _ _ _ _ typed
   | recordOf fields child ih => exact complete_record _ _ _ typed (fun e seen t h => ih e seen t h)
@@ -1109,26 +389,26 @@ theorem complete_on_common_ready (env : Env) (expr : Expr) (supported : CommonRe
 
 theorem actual_complete_and_principal_on_common_ready (env : Env) (expr : Expr)
     (supported : CommonReady env expr) (target : MonoTy) (typed : Typing env expr target) :
-    ∃ scheme u, Impl.infer env expr = .ok scheme ∧ scheme.Instance u ∧ Subtype u target := by
+    ∃ scheme u, Impl.inferLegacy env expr = .ok scheme ∧ scheme.Instance u ∧ Subtype u target := by
   obtain ⟨scheme,returned⟩ := complete_on_common_ready env expr supported target typed
-  obtain ⟨u,inst,lower⟩ := returned_is_principal _ _ _ returned _ typed
+  obtain ⟨u,inst,lower⟩ := legacy_returned_is_principal _ _ _ returned _ typed
   exact ⟨scheme,u,returned,inst,lower⟩
 
 /-- Compare principal families, not a chosen type or the written scheme.
-The original runtime answer remains the one returned by `Impl.infer`. -/
+The original runtime answer remains the one returned by `Impl.inferLegacy`. -/
 theorem actual_core_same_upper_types (env : Env) (e : Expr) (actual packet : Scheme)
-    (returned : Impl.infer env e = .ok actual) (emitted : Lexical.generateCore env e = some packet)
+    (returned : Impl.inferLegacy env e = .ok actual) (emitted : Lexical.generateCore env e = some packet)
     (target : MonoTy) :
     (∃ u, actual.Instance u ∧ Subtype u target) ↔
       (∃ u, packet.Instance u ∧ Subtype u target) := by
   constructor
   · rintro ⟨u,member,compare⟩
-    have typed := (Impl.implemented_returns_are_sound env e actual returned).2 u member
+    have typed := (Impl.legacy_returns_are_sound env e actual returned).2 u member
     obtain ⟨v,witness,least⟩ := LexicalCoverage.core_packet_covers env e packet u emitted typed
     exact ⟨v,witness,Order.subtype_trans least compare⟩
   · rintro ⟨u,member,compare⟩
     have typed := Lexical.generated_core_sound env e packet emitted u member
-    obtain ⟨v,witness,least⟩ := returned_is_principal env e actual returned u typed
+    obtain ⟨v,witness,least⟩ := legacy_returned_is_principal env e actual returned u typed
     exact ⟨v,witness,Order.subtype_trans least compare⟩
 
 /-- An exact negative answer for the core packet forbids a successful
@@ -1190,7 +470,7 @@ private theorem complete_mixed_lambda_from_model_policy (env : Env) (body : Expr
       let s : Scheme := ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩
       (∃ t, s.Instance t) → LexicalWitness.hasWitness s = true)
     (target : MonoTy) (typed : Typing env (.lam body) target) :
-    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam body) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   let src := Expr.lam body
   obtain ⟨pack,v,read,closed,member,_⟩ :=
@@ -1200,14 +480,14 @@ private theorem complete_mixed_lambda_from_model_policy (env : Env) (body : Expr
   have mixed : MixedMono.runLexical env src = some packet := by
     simp [MixedMono.runLexical,read,closed,packet,ready]
   obtain ⟨lexical,got⟩ := AliasRoutes.lexical_succeeds_of_mixed_lambda env body packet mixed
-  have result : ∃ actual, Impl.infer env src = .ok actual := by
+  have result : ∃ actual, Impl.inferLegacy env src = .ok actual := by
     cases fast : Impl.inferFast env src with
-    | ok out => exact ⟨out,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | ok out => exact ⟨out,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast])⟩
     | error why =>
-      refine ⟨lexical,Impl.keepBase _ _ _ ?_⟩
+      refine ⟨lexical,Impl.keepBaseLegacy _ _ _ ?_⟩
       simp only [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,src,got]
   obtain ⟨actual,hit⟩ := result
-  obtain ⟨u,one,lower⟩ := returned_is_principal _ _ _ hit target typed
+  obtain ⟨u,one,lower⟩ := legacy_returned_is_principal _ _ _ hit target typed
   exact ⟨actual,u,hit,one,lower⟩
 
 /-- For a syntactically plain mixed lambda the emitter cannot fail to
@@ -1220,7 +500,7 @@ theorem complete_mixed_lambda_on_output_language (env : Env) (body : Expr)
       MixedMono.emit env (MixedMono.bank env (.lam body)) [] 0 (.lam body) = some p →
       AcceptedBoundedLanguage ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩)
     (target : MonoTy) (typed : Typing env (.lam body) target) :
-    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam body) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_from_model_policy env body form _ target typed
   intro p emitted
@@ -1253,7 +533,7 @@ theorem complete_mixed_lambda_on_written_language (env : Env) (body : Expr)
       MixedMono.emit env (MixedMono.bank env (.lam body)) [] 0 (.lam body) = some p →
       AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env (.lam body),p.bounds,p.body⟩)
     (target : MonoTy) (typed : Typing env (.lam body) target) :
-    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam body) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_from_model_policy env body form _ target typed
   intro p emitted
@@ -1482,7 +762,7 @@ Declaration typing provides the model; there is no graph-admission
 hypothesis and no change to the returned principal scheme. -/
 theorem complete_port_spine_lambda (env : Env) (body : Expr) (source : PortBody 1 body)
     (target : MonoTy) (typed : Typing env (.lam body) target) :
-    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam body) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language env body
   · exact port_body_plain (.lambda source : PortBody 0 (.lam body)) env [] rfl
@@ -1659,7 +939,7 @@ private theorem repeated_record_emits_admitted (env : Env) (labels : List Nat)
 
 theorem complete_repeated_record_argument (env : Env) (labels : List Nat) (target : MonoTy)
     (typed : Typing env (repeatedRecordArgument labels) target) :
-    ∃ actual u, Impl.infer env (repeatedRecordArgument labels) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (repeatedRecordArgument labels) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language env _
   · exact ⟨(show 0 < [true].length+env.locals.length by simp only [List.length_cons,List.length_nil]; omega),
@@ -3065,7 +2345,7 @@ introduced and neither the emitter nor the solver is an assumption. -/
 theorem complete_projected_open_data_along (env : Env) (first : Nat) (labels : List Nat)
     {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
     (target : MonoTy) (typed : Typing env (.lam (projectedOpenDataAlong (first::labels) fields)) target) :
-    ∃ actual u, Impl.infer env (.lam (projectedOpenDataAlong (first::labels) fields)) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam (projectedOpenDataAlong (first::labels) fields)) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language
   · exact projected_value_chain_plain env (open_data_plain env (.record data)) _
@@ -3082,7 +2362,7 @@ theorem complete_projected_open_arrow_along (env : Env) (first : Nat) (labels : 
     {body : Expr} (data : OpenDataTree true body)
     (target : MonoTy) (typed : Typing env
       (.lam (projectedOpenValueAlong (first::labels) (.lam body))) target) :
-    ∃ actual u, Impl.infer env (.lam (projectedOpenValueAlong (first::labels) (.lam body))) =
+    ∃ actual u, Impl.inferLegacy env (.lam (projectedOpenValueAlong (first::labels) (.lam body))) =
       .ok actual ∧ actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language
   · apply projected_value_chain_plain
@@ -3132,7 +2412,7 @@ condition is on source constructors only, not on a packet or solver. -/
 theorem complete_projected_open_data (env : Env) (label : Nat)
     {fields : List (Nat × Expr)} (data : OpenDataRows true fields)
     (target : MonoTy) (typed : Typing env (.lam (projectedOpenData label fields)) target) :
-    ∃ actual u, Impl.infer env (.lam (projectedOpenData label fields)) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam (projectedOpenData label fields)) = .ok actual ∧
       actual.Instance u ∧ Subtype u target :=
   complete_projected_open_data_along env label [] data target typed
 
@@ -3278,7 +2558,7 @@ the actual public returned scheme provides a principal instance. -/
 theorem complete_live_projected_open_field (env : Env) (outer inner : Nat)
     {used : Bool} {siblings : List (Nat × Expr)} (written : OpenDataRows used siblings)
     (target : MonoTy) (typed : Typing env (.lam (liveProjectedOpenField outer inner siblings)) target) :
-    ∃ actual u, Impl.infer env (.lam (liveProjectedOpenField outer inner siblings)) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam (liveProjectedOpenField outer inner siblings)) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language
   · change MixedMono.PlainRows env [true] [(outer,.record ((inner,.var 0)::siblings))]
@@ -3464,7 +2744,7 @@ more than once. Distinct use slots are preserved by the original return. -/
 theorem complete_called_projected_data_arrow (env : Env) (label : Nat)
     {payload : Expr} (tree : OpenDataTree true payload) (target : MonoTy)
     (typed : Typing env (.lam (calledProjectedDataArrow label payload)) target) :
-    ∃ actual u, Impl.infer env (.lam (calledProjectedDataArrow label payload)) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam (calledProjectedDataArrow label payload)) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language
   · change MixedMono.PlainRows env [true] [(label,.lam payload)] ∧ _
@@ -3475,7 +2755,7 @@ theorem complete_called_projected_data_arrow (env : Env) (label : Nat)
 /-- The earlier path specialization uses the same theorem. -/
 theorem complete_called_projected_open_arrow (env : Env) (label : Nat) (path : List Nat)
     (target : MonoTy) (typed : Typing env (.lam (calledProjectedOpenArrow label path)) target) :
-    ∃ actual u, Impl.infer env (.lam (calledProjectedOpenArrow label path)) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam (calledProjectedOpenArrow label path)) = .ok actual ∧
       actual.Instance u ∧ Subtype u target :=
   complete_called_projected_data_arrow env label (arrow_input_data path) target typed
 
@@ -3488,7 +2768,7 @@ uses the real MixedMono.emit and actual returned public scheme. -/
 theorem complete_allocated_port_tree (env : Env) {body : Expr} {isPort : Bool}
     (source : AllocatedPortTree 1 isPort body) (target : MonoTy)
     (typed : Typing env (.lam body) target) :
-    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam body) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language env body
   · exact allocated_port_plain source env [true] rfl
@@ -3506,7 +2786,7 @@ theorem complete_planned_allocated_port_tree
     (plan : ExtendedRewrite.Plan env.locals.length (.lam body) (.lam prepared))
     (grammar : AllocatedPortTree 1 isPort prepared)
     (target : MonoTy) (typed : Typing env (.lam body) target) :
-    ∃ actual u, Impl.infer env (.lam body) = .ok actual ∧ actual.Instance u ∧ Subtype u target := by
+    ∃ actual u, Impl.inferLegacy env (.lam body) = .ok actual ∧ actual.Instance u ∧ Subtype u target := by
   have live := AliasVariables.signaturesLive env.enums env.locals
   have sized : ExtendedRewrite.Plan (env.locals.map Binding.signature).length (.lam body) (.lam prepared) := by
     simpa only [List.length_map] using plan
@@ -3522,14 +2802,14 @@ theorem complete_planned_allocated_port_tree
     simp [MixedMono.runLexical,read,closed,packet,chosen]
   obtain ⟨actual,found⟩ :=
     AliasRoutes.lexical_succeeds_of_planned_lambda env body (.lam prepared) packet plan ran
-  have yes : ∃ result, Impl.infer env (.lam body) = .ok result := by
+  have yes : ∃ result, Impl.inferLegacy env (.lam body) = .ok result := by
     cases fast : Impl.inferFast env (.lam body) with
-    | ok prior => exact ⟨prior,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | ok prior => exact ⟨prior,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast])⟩
     | error _ =>
-      exact ⟨actual,Impl.keepBase _ _ _
+      exact ⟨actual,Impl.keepBaseLegacy _ _ _
         (by simp only [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,found])⟩
   obtain ⟨result,hit⟩ := yes
-  obtain ⟨u,instanceOf,below⟩ := returned_is_principal _ _ _ hit target typed
+  obtain ⟨u,instanceOf,below⟩ := legacy_returned_is_principal _ _ _ hit target typed
   exact ⟨result,u,hit,instanceOf,below⟩
 
 #print axioms complete_planned_allocated_port_tree
@@ -3714,7 +2994,7 @@ theorem complete_allocated_nominal_case (env : Env) (family : Nat) (src : Expr)
     (branches : ∀ arm ∈ arms, MixedMono.armCodes env (some family) arm.1 = some [] ∧
       ∃ port, AllocatedPortTree 1 port arm.2)
     (target : MonoTy) (typed : Typing env (.lam (.caseE src arms)) target) :
-    ∃ actual u, Impl.infer env (.lam (.caseE src arms)) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.lam (.caseE src arms)) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   apply complete_mixed_lambda_on_written_language env _ _ _ target typed
   · have familySeen := MixedMono.header_has_family env family (MixedMono.caseHead_nominal env arms family header)
@@ -3761,7 +3041,7 @@ theorem complete_mixed_planned_default_on_written_language (env : Env) (src prep
       MixedMono.emit env (MixedMono.bank env prepared) [] 0 prepared = some p →
       AdmittedWrittenLanguage ⟨MixedMono.bodyWidth env prepared,p.bounds,p.body⟩)
     (target : MonoTy) (typed : Typing env (.caseE src (first::second::tail)) target) :
-    ∃ actual u, Impl.infer env (.caseE src (first::second::tail)) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.caseE src (first::second::tail)) = .ok actual ∧
       actual.Instance u ∧ Subtype u target := by
   let source := Expr.caseE src (first::second::tail)
   have live := AliasVariables.signaturesLive env.enums env.locals
@@ -3779,20 +3059,20 @@ theorem complete_mixed_planned_default_on_written_language (env : Env) (src prep
   obtain ⟨s,ran⟩ :=
     AliasRoutes.lexical_succeeds_of_planned_default env src prepared first second tail packet
       defaultOnly plan runMixed
-  have accepted : ∃ actual, Impl.infer env source = .ok actual := by
+  have accepted : ∃ actual, Impl.inferLegacy env source = .ok actual := by
     cases fast : Impl.inferFast env source with
-    | ok actual => exact ⟨actual,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | ok actual => exact ⟨actual,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast])⟩
     | error reason =>
-      exact ⟨s,Impl.keepBase _ _ _ (by
+      exact ⟨s,Impl.keepBaseLegacy _ _ _ (by
         simp only [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,source,ran])⟩
   obtain ⟨actual,found⟩ := accepted
-  obtain ⟨u,player,below⟩ := returned_is_principal env source actual found target typed
+  obtain ⟨u,player,below⟩ := legacy_returned_is_principal env source actual found target typed
   exact ⟨actual,u,found,player,below⟩
 
 #print axioms complete_mixed_planned_default_on_written_language
 
 private theorem complete_planned_bounded_value_from_model_policy (env : Env) (source body target : Expr) (rhs : Scheme)
-    (isValue : source.isValue = true) (returned : Impl.infer env source = .ok rhs)
+    (isValue : source.isValue = true) (returned : Impl.inferLegacy env source = .ok rhs)
     (notAnnotation : BoundlessLet.fromScheme rhs = none)
     (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body target)
     (plain : MixedMono.Plain env [false] target)
@@ -3800,10 +3080,10 @@ private theorem complete_planned_bounded_value_from_model_policy (env : Env) (so
       let s : Scheme := ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩
       (∃ t, s.Instance t) → LexicalWitness.hasWitness s = true)
     (t : MonoTy) (typed : Typing env (.letE source body) t) :
-    ∃ actual u, Impl.infer env (.letE source body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.letE source body) = .ok actual ∧
       actual.Instance u ∧ Subtype u t := by
   have positive : ∀ u, Typing env source u → ∃ v, rhs.Instance v ∧ Subtype v u :=
-    ApplyPrincipal.returned_is_principal env source rhs returned
+    ApplyPrincipal.legacy_returned_is_principal env source rhs returned
   have negative : ∀ d, LocalTyping env.enums (env.locals.map Binding.signature) source d →
       ∃ u, rhs.Instance u ∧ Accepts CastTable.empty u d := by
     intro d checked
@@ -3825,11 +3105,11 @@ private theorem complete_planned_bounded_value_from_model_policy (env : Env) (so
   have got : MixedMono.runBounded env rhs target = some s := by
     simp [MixedMono.runBounded,emits,closed,inhabited,s]
   obtain ⟨chosen,works⟩ := AliasRoutes.bounded_succeeds_of_planned env rhs body target s plan got
-  have final : Impl.infer env (.letE source body) = .ok chosen := by
+  have final : Impl.inferLegacy env (.letE source body) = .ok chosen := by
     rw [Impl.infer_value_let env source body isValue]
     simp [returned,notAnnotation,Impl.finishBoundedValue,works]
   obtain ⟨subordinate,instanceOf,below⟩ :=
-    ApplyPrincipal.returned_is_principal env (.letE source body) chosen final t typed
+    ApplyPrincipal.legacy_returned_is_principal env (.letE source body) chosen final t typed
   exact ⟨chosen,subordinate,final,instanceOf,below⟩
 
 /-- When the chosen mixed-scope program belongs to a proved constraint
@@ -3837,14 +3117,14 @@ language, the actual infer entry succeeds for a declarative type. No
 successful body emission, proposed instance, or solver success is a
 premise. The remaining condition refers to the emitted language. -/
 theorem complete_planned_bounded_value (env : Env) (source body target : Expr) (rhs : Scheme)
-    (isValue : source.isValue = true) (returned : Impl.infer env source = .ok rhs)
+    (isValue : source.isValue = true) (returned : Impl.inferLegacy env source = .ok rhs)
     (notAnnotation : BoundlessLet.fromScheme rhs = none)
     (plan : ExtendedRewrite.Plan (AliasRoutes.arity env) body target)
     (plain : MixedMono.Plain env [false] target)
     (graph : ∀ pkt, MixedMono.emitBounded env rhs target = some pkt →
       AcceptedBoundedLanguage ⟨MixedMono.boundedWidth env rhs target,pkt.bounds,pkt.body⟩)
     (t : MonoTy) (typed : Typing env (.letE source body) t) :
-    ∃ actual u, Impl.infer env (.letE source body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.letE source body) = .ok actual ∧
       actual.Instance u ∧ Subtype u t := by
   apply complete_planned_bounded_value_from_model_policy env source body target rhs
     isValue returned notAnnotation plan plain _ t typed
@@ -3861,25 +3141,25 @@ reconstructs a finite model for the planned body before checking the
 written constraint language. Neither branch assumes a successful let. -/
 theorem complete_value_let_on_written_language (env : Env) (rhs body : Expr)
     (value : rhs.isValue = true)
-    (rhsComplete : ∀ r, Typing env rhs r → ∃ scheme, Impl.infer env rhs = .ok scheme)
+    (rhsComplete : ∀ r, Typing env rhs r → ∃ scheme, Impl.inferLegacy env rhs = .ok scheme)
     (bodyComplete : ∀ (scheme : Scheme) (sig : Signature),
-      Impl.infer env rhs = .ok scheme → BoundlessLet.fromScheme scheme = some sig →
+      Impl.inferLegacy env rhs = .ok scheme → BoundlessLet.fromScheme scheme = some sig →
       ∀ out, Typing (BoundlessLet.extend env sig) body out →
-        ∃ actual, Impl.infer (BoundlessLet.extend env sig) body = .ok actual)
-    (boundedBody : ∀ scheme, Impl.infer env rhs = .ok scheme →
+        ∃ actual, Impl.inferLegacy (BoundlessLet.extend env sig) body = .ok actual)
+    (boundedBody : ∀ scheme, Impl.inferLegacy env rhs = .ok scheme →
       BoundlessLet.fromScheme scheme = none →
       ∃ prepared, ExtendedRewrite.Plan (AliasRoutes.arity env) body prepared ∧
         MixedMono.Plain env [false] prepared ∧
         ∀ p, MixedMono.emitBounded env scheme prepared = some p →
           AdmittedWrittenLanguage ⟨MixedMono.boundedWidth env scheme prepared,p.bounds,p.body⟩)
     (out : MonoTy) (typed : Typing env (.letE rhs body) out) :
-    ∃ actual u, Impl.infer env (.letE rhs body) = .ok actual ∧
+    ∃ actual u, Impl.inferLegacy env (.letE rhs body) = .ok actual ∧
       actual.Instance u ∧ Subtype u out := by
   obtain ⟨r,right⟩ := BoundlessLet.rhs_typable env rhs body out typed
   obtain ⟨scheme,called⟩ := rhsComplete r right
   cases convert : BoundlessLet.fromScheme scheme with
   | some sig =>
-    have principal := returned_is_principal env rhs scheme called
+    have principal := legacy_returned_is_principal env rhs scheme called
     have sigPrincipal : ∀ t, Typing env rhs t → ∃ u, sig.Instance u ∧ Subtype u t := by
       intro t has
       obtain ⟨u,member,below⟩ := principal t has
@@ -3887,9 +3167,9 @@ theorem complete_value_let_on_written_language (env : Env) (rhs body : Expr)
     have inBody := BoundlessLet.rebind_covers env rhs body sig out sigPrincipal
       (root_demand_factors env rhs) typed
     obtain ⟨actual,found⟩ := bodyComplete scheme sig called convert out inBody
-    have letPublic : Impl.infer env (.letE rhs body) = .ok actual := by
+    have letPublic : Impl.inferLegacy env (.letE rhs body) = .ok actual := by
       simp [Impl.infer_value_let env rhs body value,called,convert,found]
-    obtain ⟨u,one,below⟩ := returned_is_principal _ _ _ letPublic out typed
+    obtain ⟨u,one,below⟩ := legacy_returned_is_principal _ _ _ letPublic out typed
     exact ⟨actual,u,letPublic,one,below⟩
   | none =>
     obtain ⟨prepared,plan,plain,member⟩ := boundedBody scheme called convert
@@ -4583,7 +3863,7 @@ theorem complete_common_planned_lambda (env : Env) (body prepared : Expr) (packe
     (emitted : Lexical.generate env prepared = some packet)
     (ready : CommonDecides packet) (target : MonoTy)
     (typed : Typing env (.lam body) target) :
-    ∃ result u, Impl.infer env (.lam body) = .ok result ∧
+    ∃ result u, Impl.inferLegacy env (.lam body) = .ok result ∧
       result.Instance u ∧ Subtype u target := by
   have live := AliasVariables.signaturesLive env.enums env.locals
   have sized : ExtendedRewrite.Plan (env.locals.map Binding.signature).length (.lam body) prepared := by
@@ -4601,12 +3881,12 @@ theorem complete_common_planned_lambda (env : Env) (body prepared : Expr) (packe
   have executes : execute prepared = some packet := by simp [execute,original]
   obtain ⟨chosen,ran⟩ := ExtendedRewrite.success_of_plan plan executes
   have ranSource : AliasRoutes.lexical env (.lam body) = some chosen := ran
-  have accepted : ∃ result, Impl.infer env (.lam body) = .ok result := by
+  have accepted : ∃ result, Impl.inferLegacy env (.lam body) = .ok result := by
     cases fast : Impl.inferFast env (.lam body) with
-    | ok old => exact ⟨old,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
-    | error _ => exact ⟨chosen,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast,ranSource])⟩
+    | ok old => exact ⟨old,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error _ => exact ⟨chosen,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast,ranSource])⟩
   obtain ⟨result,returned⟩ := accepted
-  obtain ⟨u,instanceOf,below⟩ := returned_is_principal env (.lam body) result returned target typed
+  obtain ⟨u,instanceOf,below⟩ := legacy_returned_is_principal env (.lam body) result returned target typed
   exact ⟨result,u,returned,instanceOf,below⟩
 
 /-- For the actual cached mixed emitter, a definitive result from the same
@@ -4619,7 +3899,7 @@ theorem complete_common_mixed_planned_lambda (env : Env) (body prepared : Expr)
     (emitted : (MixedMono.lexicalEmission env prepared).result = some packet)
     (ready : CommonDecides ⟨MixedMono.bodyWidth env prepared,packet.bounds,packet.body⟩)
     (target : MonoTy) (typed : Typing env (.lam body) target) :
-    ∃ result u, Impl.infer env (.lam body) = .ok result ∧ result.Instance u ∧ Subtype u target := by
+    ∃ result u, Impl.inferLegacy env (.lam body) = .ok result ∧ result.Instance u ∧ Subtype u target := by
   let s : Scheme := ⟨MixedMono.bodyWidth env prepared,packet.bounds,packet.body⟩
   have live := AliasVariables.signaturesLive env.enums env.locals
   have sized : ExtendedRewrite.Plan (env.locals.map Binding.signature).length (.lam body) prepared := by
@@ -4647,12 +3927,12 @@ theorem complete_common_mixed_planned_lambda (env : Env) (body prepared : Expr)
     simp [MixedMono.runLexical,old,closed,s,definite]
   obtain ⟨chosen,ran⟩ :=
     AliasRoutes.lexical_succeeds_of_planned_lambda env body prepared s plan ranPrepared
-  have accepted : ∃ result, Impl.infer env (.lam body) = .ok result := by
+  have accepted : ∃ result, Impl.inferLegacy env (.lam body) = .ok result := by
     cases fast : Impl.inferFast env (.lam body) with
-    | ok old => exact ⟨old,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
-    | error _ => exact ⟨chosen,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast,ran])⟩
+    | ok old => exact ⟨old,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast])⟩
+    | error _ => exact ⟨chosen,Impl.keepBaseLegacy _ _ _ (by simp [Impl.inferBase,fast,ran])⟩
   obtain ⟨result,returned⟩ := accepted
-  obtain ⟨u,instanceOf,below⟩ := returned_is_principal env (.lam body) result returned target typed
+  obtain ⟨u,instanceOf,below⟩ := legacy_returned_is_principal env (.lam body) result returned target typed
   exact ⟨result,u,returned,instanceOf,below⟩
 
 #print axioms complete_common_mixed_planned_lambda
@@ -4661,69 +3941,12 @@ end Yulang.Goal.ApplyPrincipal
 
 namespace Yulang.Goal.ApplyPrincipal
 
-/-- The current public entry has no incomplete recognition or solver
-premise on lambdas. The available copy-and-float preparation emits a
-satisfiable eligible packet, and the old earlier successes keep their
-own verified principal schemes. -/
+
 theorem complete_all_lambdas (env : Env) (body : Expr) (target : MonoTy)
     (typed : Typing env (.lam body) target) :
-    ∃ s u, Impl.infer env (.lam body) = .ok s ∧ s.Instance u ∧ Subtype u target := by
-  obtain ⟨packet,runs⟩ := PreparedScope.canonical_run env (.lam body) target typed
-  obtain ⟨lex,returned⟩ := AliasRoutes.lexical_succeeds_of_planned_lambda env body _ packet
-    (PreparedScope.canonical_plan _ _) runs
-  have yes : ∃ result, Impl.infer env (.lam body) = .ok result := by
-    cases fast : Impl.inferFast env (.lam body) with
-    | ok old => exact ⟨old,Impl.keepBase _ _ _ (by simp [Impl.inferBase,fast])⟩
-    | error _ => exact ⟨lex,Impl.keepBase _ _ _ (by simp only
-        [Impl.inferBase,fast,AliasRoutes.certifiedLexical_eq,returned])⟩
-  obtain ⟨s,hit⟩ := yes
-  obtain ⟨w,inst,lower⟩ := returned_is_principal _ _ _ hit target typed
-  exact ⟨s,w,hit,inst,lower⟩
-
-/-- Minimal entry migration: use canonical mixed inference only where
-the current public entry has no answer. Do not replace a previously
-returned scheme by an equivalent but differently written one. -/
-def inferWithCanonical (env : Env) (source : Expr) : Except InferError Scheme :=
-  match Impl.infer env source with
-  | .ok s => .ok s
-  | .error _ => PreparedScope.inferCanonical env source
-
-theorem infer_with_canonical_preserves (env : Env) (source : Expr) (s : Scheme)
-    (accepted : Impl.infer env source = .ok s) : inferWithCanonical env source = .ok s := by
-  simp [inferWithCanonical,accepted]
-
-theorem infer_with_canonical_sound : Sound inferWithCanonical := by
-  intro env source s actual
-  cases earlier : Impl.infer env source with
-  | error why => exact PreparedScope.canonical_sound _ _ _ (by simpa [inferWithCanonical,earlier] using actual)
-  | ok old =>
-    have eq : old = s := by simpa [inferWithCanonical,earlier] using actual
-    subst old
-    exact Impl.implemented_returns_are_sound _ _ _ earlier
-
-theorem infer_with_canonical_complete : Complete inferWithCanonical := by
-  intro env source target typed
-  cases earlier : Impl.infer env source with
-  | ok s => exact ⟨s,infer_with_canonical_preserves _ _ _ earlier⟩
-  | error why =>
-    obtain ⟨s,got⟩ := PreparedScope.canonical_complete env source target typed
-    exact ⟨s,by simpa only [inferWithCanonical,earlier] using got⟩
-
-theorem infer_with_canonical_principal : Principal inferWithCanonical := by
-  intro env source target typed
-  cases earlier : Impl.infer env source with
-  | ok s =>
-    obtain ⟨u,chosen,lower⟩ := returned_is_principal _ _ _ earlier target typed
-    exact ⟨s,u,infer_with_canonical_preserves _ _ _ earlier,chosen,lower⟩
-  | error why =>
-    obtain ⟨s,u,result,chosen,lower⟩ := PreparedScope.canonical_principal env source target typed
-    exact ⟨s,u,by simpa only [inferWithCanonical,earlier] using result,chosen,lower⟩
+    ∃ s u, Impl.infer env (.lam body) = .ok s ∧ s.Instance u ∧ Subtype u target :=
+  Impl.principal_infer env (.lam body) target typed
 
 #print axioms complete_all_lambdas
-#print axioms inferWithCanonical
-#print axioms infer_with_canonical_preserves
-#print axioms infer_with_canonical_sound
-#print axioms infer_with_canonical_complete
-#print axioms infer_with_canonical_principal
 
 end Yulang.Goal.ApplyPrincipal

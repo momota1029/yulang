@@ -2700,3 +2700,21 @@ end
 #print axioms Yulang.Goal.FiniteTree.totalDecision
 #print axioms Yulang.Goal.FiniteTree.totalDecision_iff
 #print axioms Yulang.Goal.FiniteTree.totalDecision_reject
+
+namespace Yulang.Goal.FiniteTree
+open Yulang.Goal
+set_option autoImplicit false
+variable {n : Nat}
+def eligibleBounds (xs : List (Bound (Fin n))) : Prop :=
+  (xs.all fun
+    | .subtype _ y => Yulang.Goal.FiniteTree.Lowering.simple y
+    | .accepts _ _ => true) = true
+
+theorem eligible_of_bounds {s : Scheme} (h : eligibleBounds s.bounds) : eligible s = true := by
+  apply List.all_eq_true.mpr
+  intro b hb
+  have k := List.all_eq_true.mp h b hb
+  cases b <;> exact k
+
+
+end Yulang.Goal.FiniteTree
