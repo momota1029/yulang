@@ -29,7 +29,7 @@ import Fresh.IntervalWhereSolver
 import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
 import Fresh.IntervalRankTwoUse
-import Fresh.EffectLinkConservative
+import Fresh.MonoExecutable
 
 open Fresh
 
@@ -7209,3 +7209,196 @@ end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.assoc
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.embed_exec
 #print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.embed_run
+
+namespace Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+open Fresh.Mono Rec
+
+def runImage (e : Rec.Module) (cs : List Joint.Catcher) (depth : Nat) : Outcome Value :=
+  match compileChecked e cs (.only []) with
+  | none => .stuck
+  | some p => match Joint.handleAll (p.runDense depth) (cs.map Joint.Catcher.arm) with
+    | .done (some (.scalar v)) => .ok v
+    | .done none => .timeout
+    | _ => .stuck
+
+#guard (Fresh.Mono.compile demo).map Program.image = some
+  ⟨[(0,.ifZero (.ret (.const 42)) (.chain 1 2 .pred)),(1,.one (.ret .input)),
+    (2,.one (.call 0 .input))],[.intInt 0]⟩
+#guard runImage demo [answer 1] 4 = .timeout
+#guard runImage demo [answer 1] 5 = .ok (.num 43)
+#guard runImage demo [answer (-2)] 15 = .timeout
+#guard runImage delayed [answer 1] 5 = .ok (.num 43)
+#guard runImage (client supplied) [] 10 = .ok (.num 43)
+#guard (compileChecked demo [] (.only [])).isNone
+#guard (compileChecked demo [⟨.hidden,(answer 1).arm⟩] .glob).isNone
+#guard (compileChecked twice [answer 3] (.only [])).isNone
+#guard runImage twice [answer 3,answer 4] 1 = .ok (.num 8)
+#guard (Fresh.Mono.compile pair).map Program.image =
+  some ⟨[(0,.one (.ret .input))],[.boolBool 0,.intInt 0]⟩
+#guard runImage pair [] 1 = .ok (.num 3)
+#guard runImage forever [] 8 = .timeout
+#guard (Fresh.Mono.compile forever).map (·.image.entries) = some [.intInt 0]
+#guard (Fresh.Mono.compile {pair with defs := shared}).isNone
+#guard (Fresh.Mono.compile {demo with defs := ambiguous}).isNone
+#guard (Fresh.Mono.compile {demo with defs := wrongPayload}).isNone
+#guard (Fresh.Mono.compile invalid).isNone
+#guard (Fresh.Mono.compile unused).isNone
+#guard (Fresh.Mono.compile (both false)).isNone
+#guard runImage (both true) [] 1 = .ok (.num 3)
+#guard (assemble down []).read 0 = none
+#guard plan.map (fun p => instructions (assemble down p)) = some 4
+#guard plan.map (fun p => (assembleMetered down p).2) = some 17
+
+def countSearch (e : Rec.Module) :=
+  let result := e.block.metered
+  (result.leaves,result.tests)
+
+def repeats : Nat → Uses []
+  | 0 => .result 4
+  | n+1 => .invoke 4 0 (.num 1) (repeats n)
+
+#guard countSearch pair = (5,5)
+#guard countSearch {pair with defs := shared} = (8,5)
+#guard countSearch {pair with body := .letVal 4 (.num 1) (.result 4)} = (1,0)
+#guard countSearch {forever with body := repeats 7} = (1,7)
+
+def sparseCode : Fresh.Mono.Table :=
+  (((.empty : Fresh.Mono.Table).write 1000000000000 (.one (.ret .pred))).write 0
+    (.one (.call 1000000000000 .input))).write 5 (.one (.ret (.const 7)))
+
+#guard sparseCode.readCost 1000000000000 = 40
+#guard sparseCode.read 5 = some (.one (.ret (.const 7)))
+#guard sparseCode.listing.length = 3
+#guard (Image.mk sparseCode.listing [.intInt 0]).load.run 0 2 (.num 10) = .ok (.num 9)
+#guard (Image.mk sparseCode.listing [.intInt 0]).load.run 0 1 (.num 10) = .timeout
+#guard (Image.mk sparseCode.listing [.intInt 0]).load.run 0 2 (.bit true) = .stuck
+#guard (Image.mk sparseCode.listing [.intInt 0]).load.run 1 2 (.num 10) = .stuck
+
+end Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Tests
+
+#print axioms Fresh.Mono.Index.height_zero
+#print axioms Fresh.Mono.Index.height_succ
+#print axioms Fresh.Mono.Index.read_empty
+#print axioms Fresh.Mono.Index.read_zero
+#print axioms Fresh.Mono.Index.read_succ
+#print axioms Fresh.Mono.Index.read_write
+#print axioms Fresh.Mono.Index.readMetered_fst
+#print axioms Fresh.Mono.Index.readCost_le
+#print axioms Fresh.Mono.Index.writeMetered_eq
+#print axioms Fresh.Mono.Index.writeMetered_fst
+#print axioms Fresh.Mono.Index.writeCost_eq
+#print axioms Fresh.Mono.Index.writeCost_le
+#print axioms Fresh.Mono.Index.nodes_write_le
+#print axioms Fresh.Mono.Index.drain_eq
+#print axioms Fresh.Mono.Index.items_node
+#print axioms Fresh.Mono.Index.items_mem
+#print axioms Fresh.Mono.Index.listing_mem
+#print axioms Fresh.Mono.Index.items_keys
+#print axioms Fresh.Mono.Index.items_unique
+#print axioms Fresh.Mono.Index.listing_unique
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.bind_safe_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.specialize_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.specialize_at
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.specialize_eq
+#print axioms Fresh.Mono.Sim.bind
+#print axioms Fresh.Mono.erase_arg
+#print axioms Fresh.Mono.Part.cons
+#print axioms Fresh.Mono.Part.nil
+#print axioms Fresh.Mono.Draft.cons
+#print axioms Fresh.Mono.Draft.nil
+#print axioms Fresh.Mono.sketch_owned
+#print axioms Fresh.Mono.Part.Owned.chosen
+#print axioms Fresh.Mono.Draft.Owned.chosen
+#print axioms Fresh.Mono.Part.Owned.other
+#print axioms Fresh.Mono.Draft.Owned.other
+#print axioms Fresh.Mono.picks
+#print axioms Fresh.Mono.total
+#print axioms Fresh.Mono.install_exact
+#print axioms Fresh.Mono.patch_same
+#print axioms Fresh.Mono.patch_exact
+#print axioms Fresh.Mono.emit_exact
+#print axioms Fresh.Mono.assembled
+#print axioms Fresh.Mono.arm_targets
+#print axioms Fresh.Mono.targets
+#print axioms Fresh.Mono.simulate_action
+#print axioms Fresh.Mono.simulate_body
+#print axioms Fresh.Mono.simulate
+#print axioms Fresh.Mono.entry_eq
+#print axioms Fresh.Mono.decoded
+#print axioms Fresh.Mono.simulated
+#print axioms Fresh.Mono.export_eq
+#print axioms Fresh.Mono.lowers
+#print axioms Fresh.Mono.lower_at
+#print axioms Fresh.Mono.lower_eq
+#print axioms Fresh.Mono.generated
+#print axioms Fresh.Mono.generate_eq
+#print axioms Fresh.Mono.execution
+#print axioms Fresh.Mono.safe
+#print axioms Fresh.Mono.checked
+#print axioms Fresh.Mono.closed
+#print axioms Fresh.Mono.Cost.fold
+#print axioms Fresh.Mono.Cost.install_check
+#print axioms Fresh.Mono.Cost.patch_check
+#print axioms Fresh.Mono.Cost.emit_check
+#print axioms Fresh.Mono.assembleMetered_spec
+#print axioms Fresh.Mono.assembleMetered_fst
+#print axioms Fresh.Mono.work_le
+#print axioms Fresh.Mono.Cost.sum_uniform
+#print axioms Fresh.Mono.Cost.perm_sum
+#print axioms Fresh.Mono.Cost.arm_weight
+#print axioms Fresh.Mono.Cost.body_weight
+#print axioms Fresh.Mono.Cost.names_weight
+#print axioms Fresh.Mono.work_uniform
+#print axioms Fresh.Mono.plan_weight_le
+#print axioms Fresh.Mono.plan_length_le
+#print axioms Fresh.Mono.work_resolved
+#print axioms Fresh.Mono.work_resolved_uniform
+#print axioms Fresh.Mono.Cost.instructions_write
+#print axioms Fresh.Mono.Cost.emit_growth
+#print axioms Fresh.Mono.Cost.table_growth
+#print axioms Fresh.Mono.code_size
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.find_flat
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.search_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.firstResult_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.firstResult_mem
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.firstResult_none
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Meter.choose_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Meter.choose_bound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.internalNodes_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.measure_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.measure_bound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Uses.measure_fast
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.metered_eq
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.metered_bound
+#print axioms Fresh.Effect.Branch.Regular.Nested.Args.Source.Link.Block.metered_fast
+#print axioms Fresh.Mono.emitted
+#print axioms Fresh.Mono.compiled
+#print axioms Fresh.Mono.compile_none
+#print axioms Fresh.Mono.correct
+#print axioms Fresh.Mono.bounds
+#print axioms Fresh.Mono.accepted
+#print axioms Fresh.Mono.checked_correct
+#print axioms Fresh.Mono.compiled_safe
+#print axioms Fresh.Mono.compiled_closed
+#print axioms Fresh.Mono.entries_exact
+#print axioms Fresh.Mono.labels
+#print axioms Fresh.Mono.specialized
+#print axioms Fresh.Mono.linked
+#print axioms Fresh.Mono.checked_linked
+#print axioms Fresh.Mono.select_eq
+#print axioms Fresh.Mono.dispatch_eq
+#print axioms Fresh.Mono.vm_eq
+#print axioms Fresh.Mono.execute_eq
+#print axioms Fresh.Mono.number_other
+#print axioms Fresh.Mono.numbered
+#print axioms Fresh.Mono.load_fetch
+#print axioms Fresh.Mono.load_entry
+#print axioms Fresh.Mono.relocate_select
+#print axioms Fresh.Mono.selected_targets
+#print axioms Fresh.Mono.relocated
+#print axioms Fresh.Mono.dense_eq
+#print axioms Fresh.Mono.interpret_eq
+#print axioms Fresh.Mono.runDense_eq
+#print axioms Fresh.Mono.runDense_correct
+#print axioms Fresh.Mono.runDense_checked
+#print axioms Fresh.Mono.runDense_closed

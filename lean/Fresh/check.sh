@@ -114,7 +114,11 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   EffectLinkEmbed EffectLinkRecValue EffectLinkRecBody EffectLinkRecCalls \
   EffectLinkRecEval EffectLinkRecExport EffectLinkRecProgram EffectLinkRecDepth \
   EffectLinkRecStable EffectLinkRecTyping EffectLinkRecCheck EffectLinkRecSource \
-  EffectLinkConservative; do
+  EffectLinkConservative \
+  MonoIndex MonoListing MonoRoute MonoCode MonoSelect MonoOwner MonoAssemble \
+  MonoTargets MonoSimulation MonoEntry MonoClient MonoOutput MonoCost \
+  MonoCostBound MonoCostSize MonoSearch MonoSearchCost MonoCompile MonoLinks \
+  MonoImage MonoMachine MonoRelocate MonoDense MonoExecutable; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean
