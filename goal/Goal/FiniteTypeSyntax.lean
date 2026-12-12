@@ -17664,6 +17664,10 @@ inductive PortRow {n : Nat} : Bound (Fin n) → Prop
       PortRow (.subtype (.param i) (.record (.cons label (.param j) .nil)))
   | call (i arg j : Fin n) :
       PortRow (.subtype (.param i) (.arrow (.param arg) (.param j)))
+  | nominalSub (i : Fin n) (family : Nat) :
+      PortRow (.subtype (.param i) (.nominal family))
+  | nominalDemand (i : Fin n) (family : Nat) :
+      PortRow (.accepts (.param i) (.nominal family))
   | returnRelay (i j : Fin n) :
       PortRow (.subtype (.param i) (.param j))
   | demandRelay (i j : Fin n) :
@@ -17729,13 +17733,30 @@ private theorem port_not_exposed {n : Nat} (b : Bound (Fin n)) (form : PortRow b
   case supply i value => cases value <;> rfl
   all_goals rfl
 
-private theorem port_not_closed_comparison {n : Nat} (b : Bound (Fin n)) (form : PortRow b) :
-    factorOneClosedComparison b = [b] := by
+private theorem port_closed_comparison {n : Nat} (b : Bound (Fin n)) (form : PortRow b) :
+    ∀ r ∈ factorOneClosedComparison b, PortRow r := by
   cases form
-  case supply i value => cases value <;> rfl
+  case nominalSub i family =>
+    intro r mem
+    change r ∈ [.accepts (.param i) (.nominal family)] at mem
+    exact List.mem_singleton.mp mem ▸ .nominalDemand i family
+  case supply i value =>
+    intro r mem
+    have eq : factorOneClosedComparison (.accepts (Intro.literalBody value) (.param i)) =
+        [.accepts (Intro.literalBody value) (.param i)] := by cases value <;> rfl
+    rw [eq] at mem
+    exact List.mem_singleton.mp mem ▸ .supply i value
   case demandCall i j input =>
-    simp [factorOneClosedComparison,CloseWrittenType.close]
-  all_goals rfl
+    intro r mem
+    have eq : factorOneClosedComparison (.accepts (.param i) (.arrow input (.param j))) =
+        [.accepts (.param i) (.arrow input (.param j))] := by
+      simp [factorOneClosedComparison,CloseWrittenType.close]
+    rw [eq] at mem
+    exact List.mem_singleton.mp mem ▸ .demandCall i j input
+  all_goals
+    intro r mem
+    have same := List.mem_singleton.mp mem
+    exact same ▸ (by constructor)
 
 private theorem port_no_origin {n : Nat} (b : Bound (Fin n)) (form : PortRow b) :
     directClosedOrigin b = none := by
@@ -17754,10 +17775,7 @@ private theorem ports_after_hidden_admitted (s : Scheme)
     rw [port_not_exposed older prior] at split
     have same := List.mem_singleton.mp split
     subst middle
-    rw [port_not_closed_comparison older prior] at last
-    have eq := List.mem_singleton.mp last
-    subst b
-    exact prior
+    exact port_closed_comparison older prior b last
   have noOrigin : c.bounds.any (fun r => (directClosedOrigin r).isSome) = false :=
     List.any_eq_false.mpr (fun b present => by simp [port_no_origin b (compared b present)])
   have base : prepareWrittenOutput s = c := by
@@ -17981,13 +17999,16 @@ private theorem projection_source_open {n : Nat} {p : Polarity} (left : RecordTy
       cases atHead : CloseWrittenType.close value <;> simp [CloseWrittenType.closeRows,atHead,openTail]
 
 private theorem structural_port_preserved {n : Nat} (b : Bound (Fin n)) (form : StructuralPortRow b) :
-    exposeKnownArrows b = [b] ∧ factorOneClosedComparison b = [b] ∧ directClosedOrigin b = none := by
+    exposeKnownArrows b = [b] ∧
+      (∀ r ∈ factorOneClosedComparison b, StructuralPortRow r) ∧ directClosedOrigin b = none := by
   cases form with
-  | basic p => exact ⟨port_not_exposed _ p,port_not_closed_comparison _ p,port_no_origin _ p⟩
+  | basic p => exact ⟨port_not_exposed _ p,fun r mem => .basic (port_closed_comparison _ p r mem),port_no_origin _ p⟩
   | recordField src l i j h =>
-    refine ⟨rfl,rfl,?_⟩
-    have cannotClose := projection_source_open src l i h
-    simp [directClosedOrigin,slotName,CloseWrittenType.close,cannotClose]
+    refine ⟨rfl,?_,?_⟩
+    · intro r mem
+      exact List.mem_singleton.mp mem ▸ .recordField src l i j h
+    · have cannotClose := projection_source_open src l i h
+      simp [directClosedOrigin,slotName,CloseWrittenType.close,cannotClose]
 
 private theorem structural_port_expands {n : Nat} (b : Bound (Fin n)) (form : StructuralPortRow b) :
     ∀ r ∈ GraphStructural.expand b, PortRow r := by
@@ -18026,9 +18047,7 @@ theorem structural_ports_with_isolated_ingress_admitted (s : Scheme)
     rw [preserved.1] at split
     have coincide := List.mem_singleton.mp split
     subst middle
-    rw [preserved.2.1] at last
-    rw [List.mem_singleton.mp last]
-    exact prior
+    exact preserved.2.1 b last
   have noOldOrigin : c.bounds.any (fun r => (directClosedOrigin r).isSome) = false :=
     List.any_eq_false.mpr (fun b present => by simp [(structural_port_preserved _ (compared b present)).2.2])
   have base : prepareWrittenOutput s = c := by

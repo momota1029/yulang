@@ -2696,6 +2696,18 @@ private theorem allocated_tree_flow {n d : Nat} {e : Expr} {isPort : Bool}
           order (by dsimp [cut]; omega) rfl rfl rfl
         simpa only [cut,MixedMono.armWidths,Nat.add_assoc] using joint
 
+private theorem allocated_flow_admitted {n start last : Nat} {imports : List (Fin n)}
+    {p : Lexical.Packet n} (flow : Flow imports start last p) :
+    AdmittedWrittenLanguage ⟨n,p.bounds,p.body⟩ := by
+  let s : Scheme := ⟨n,p.bounds,p.body⟩
+  apply Or.inl
+  apply Or.inl
+  apply structural_ports_with_isolated_ingress_admitted s
+  intro b seen
+  rcases flow.forms b seen with form | ⟨i,f,out,v,rfl,_,pair,priv,clean⟩
+  · exact .inl form
+  · exact .inr (isolated_ingress_of_clean_rows s i f out v priv.1 seen pair clean)
+
 private theorem allocated_port_lambda_admitted (env : Env) {body : Expr} {isPort : Bool}
     (source : AllocatedPortTree 1 isPort body)
     (p : Lexical.Packet (MixedMono.bodyWidth env (.lam body)))
@@ -2716,18 +2728,8 @@ private theorem allocated_port_lambda_admitted (env : Env) {body : Expr} {isPort
       have he : f = .input 0 := List.mem_singleton.mp found
       exact .inl ⟨0,he⟩
     obtain ⟨flow,_⟩ := allocated_tree_flow source env bank frames rfl [] inputs 0 (by simp [Past]) q written
-    let s : Scheme := ⟨width,q.bounds,.arrow (Lexical.meet (Lexical.here q.needs)) q.body⟩
-    apply Or.inl
-    apply Or.inl
-    apply structural_ports_with_isolated_ingress_admitted s
-    intro b seen
-    rcases flow.forms b seen with form | ⟨i,f,out,v,rfl,_,pair,priv,clean⟩
-    · exact .inl form
-    · apply Or.inr
-      apply isolated_ingress_of_clean_rows s i f out v ?_ seen pair clean
-      change i ∉ tSlots (Lexical.meet (Lexical.here q.needs)) ++ tSlots q.body
-      rw [List.mem_append,not_or]
-      exact ⟨record_meet_slots _ i priv.2,priv.1⟩
+    exact allocated_flow_admitted (abstract_flow q flow)
+
 
 
 
@@ -3532,6 +3534,218 @@ theorem complete_planned_allocated_port_tree
   exact ⟨result,u,hit,instanceOf,below⟩
 
 #print axioms complete_planned_allocated_port_tree
+
+
+/-- Nominal arms without pattern-bound payloads still have arbitrary
+branch expressions in the common allocated language. Constructor and
+header checks use the actual declared enum registry. -/
+private def NoCodeArms (env : Env) (depth family : Nat) (arms : List (Pattern × Expr)) : Prop :=
+  ∀ arm ∈ arms, MixedMono.armCodes env (some family) arm.1 = some [] ∧
+    ∃ port, AllocatedPortTree depth port arm.2
+
+private theorem no_code_arms_plain (env : Env) (flags : List Bool) (family : Nat) (arms : List (Pattern × Expr))
+    (forms : NoCodeArms env flags.length family arms) :
+    MixedMono.PlainArms env flags (some family) arms := by
+  induction arms with
+  | nil => exact True.intro
+  | cons first more ih =>
+    obtain ⟨p,term⟩ := first
+    obtain ⟨read,port,form⟩ := forms (p,term) List.mem_cons_self
+    exact ⟨[],read,allocated_port_plain form env flags rfl,
+      ih (fun arm used => forms arm (List.mem_cons_of_mem _ used))⟩
+
+private theorem no_code_arm_flow {n : Nat} (env : Env) (depth family bank : Nat)
+    (frames : List (MixedMono.Frame n)) (imports : List (Fin n))
+    (count : frames.length = depth) (inputs : ScopedFrames imports frames)
+    (root : Ty (Fin n) .producer) (arms : List (Pattern × Expr))
+    (forms : NoCodeArms env depth family arms) :
+    ∀ start, Past imports start → ∀ p,
+      MixedMono.emitArms env bank frames (some family) root start arms = some p →
+      Flow imports start (start+MixedMono.armWidths bank arms) p := by
+  induction arms with
+  | nil =>
+    intro start past p built
+    rw [MixedMono.emitArms] at built
+    cases built
+    constructor <;> simp [tSlots,ResidualComponents.variables]
+  | cons head more ih =>
+    obtain ⟨pat,term⟩ := head
+    intro start past p built
+    obtain ⟨code,port,form⟩ := forms (pat,term) List.mem_cons_self
+    rw [MixedMono.emitArms,code] at built
+    let cut := start+MixedMono.width bank term
+    have order : start ≤ cut := by dsimp [cut]; omega
+    have later : Past imports cut := fun i seen => Nat.lt_of_lt_of_le (past i seen) order
+    change (do
+      let head ← MixedMono.emit env bank frames start term
+      let tail ← MixedMono.emitArms env bank frames (some family) root cut more
+      some (MixedMono.unionArms head tail)) = some p at built
+    cases first : MixedMono.emit env bank frames start term with
+    | none => rw [first] at built; contradiction
+    | some value =>
+      rw [first] at built
+      cases next : MixedMono.emitArms env bank frames (some family) root cut more with
+      | none => rw [next] at built; contradiction
+      | some rest =>
+        rw [next] at built
+        have eq : some (MixedMono.unionArms value rest) = some p := built
+        have read := Option.some.inj eq
+        subst p
+        have hf := (allocated_tree_flow form env bank frames count imports inputs _ past _ first).1
+        have ht := ih (fun arm seen => forms arm (List.mem_cons_of_mem _ seen)) cut later _ next
+        have joined := flow_disjoint_concat value rest (MixedMono.unionArms value rest) past hf ht order
+          (by dsimp [cut]; omega) rfl rfl rfl
+        simpa only [cut,MixedMono.armWidths,Nat.add_assoc] using joined
+
+private def addNominal {n : Nat} (i : Fin n) (family : Nat) (p : Lexical.Packet n) : Lexical.Packet n :=
+  ⟨p.body,.subtype (.param i) (.nominal family)::p.bounds,p.needs⟩
+
+private theorem nominal_constraint_on_import {n lo hi : Nat} {imports : List (Fin n)}
+    (p : Lexical.Packet n) (flow : Flow imports lo hi p)
+    (past : Past imports lo) (i : Fin n) (imported : i ∈ imports) (family : Nat) :
+    Flow imports lo hi (addNominal i family p) := by
+  refine ⟨flow.body,?_,flow.needs,?_⟩
+  · intro r found j used
+    rcases List.mem_cons.mp found with atHead | later
+    · subst r
+      have same : j = i := by simpa [authoredRowSlots,ResidualComponents.variables] using used
+      exact .inr (same.symm ▸ imported)
+    · exact flow.bounds r later j used
+  · intro r found
+    rcases List.mem_cons.mp found with atHead | later
+    · subst r
+      exact .inl (.basic (.nominalSub i family))
+    · apply transfer_flow_row (p := p) (q := addNominal i family p)
+        (fun _ h => List.mem_cons_of_mem _ h) (Nat.le_refl _) (Nat.le_refl _)
+        (fun _ _ h => h) ?_ (flow.forms r later)
+      intro j range priv other seen fresh
+      rcases List.mem_cons.mp seen with top | before
+      · subst other
+        apply clean_local_input_of_absent
+        intro mis
+        have same : j = i := by simpa [authoredRowSlots,ResidualComponents.variables] using mis
+        have older := past i imported
+        have lower := range.1
+        rw [same] at lower
+        omega
+      · exact False.elim (fresh before)
+
+private theorem allocated_enum_flow {n depth : Nat} (env : Env) (family bank : Nat)
+    (src : Expr) (arms : List (Pattern × Expr)) (shape : AllocatedPortTree depth true src)
+    (branch : NoCodeArms env depth family arms)
+    (head : MixedMono.caseHead env arms = some (some family))
+    (frames : List (MixedMono.Frame n)) (imports : List (Fin n)) (count : frames.length = depth)
+    (inputs : ScopedFrames imports frames) (start : Nat) (past : Past imports start)
+    (p : Lexical.Packet n) (emitted : MixedMono.emit env bank frames start (.caseE src arms) = some p) :
+    Flow imports start (start+MixedMono.width bank (.caseE src arms)) p := by
+  have hasFamily := MixedMono.header_has_family env family (MixedMono.caseHead_nominal env arms family head)
+  have a (b : Expr) (eq : arms = [(.wildcard,b)]) : False := by
+    rw [eq] at hasFamily
+    contradiction
+  have b (e : Expr) (eq : arms = [(.bind,e)]) : False := by
+    rw [eq] at hasFamily
+    contradiction
+  rw [MixedMono.emit.eq_11 env bank frames start src arms a b,head] at emitted
+  let cut := start+MixedMono.width bank src
+  let hi := cut+MixedMono.armWidths bank arms
+  have firstOrder : start ≤ cut := by dsimp [cut]; omega
+  have secondOrder : cut ≤ hi := by dsimp [hi]; omega
+  change (do
+    let x ← MixedMono.emit env bank frames start src
+    let y ← MixedMono.emitArms env bank frames (some family) x.body cut arms
+    some (MixedMono.enumPacket family x y)) = some p at emitted
+  cases first : MixedMono.emit env bank frames start src with
+  | none => rw [first] at emitted; contradiction
+  | some value =>
+    rw [first] at emitted
+    change (MixedMono.emitArms env bank frames (some family) value.body cut arms >>= fun y =>
+      some (MixedMono.enumPacket family value y)) = some p at emitted
+    cases seen : MixedMono.emitArms env bank frames (some family) value.body cut arms with
+    | none => rw [seen] at emitted; contradiction
+    | some results =>
+      rw [seen] at emitted
+      have eq : some (MixedMono.enumPacket family value results) = some p := emitted
+      have same := Option.some.inj eq
+      subst p
+      obtain ⟨startFlow,isPort⟩ := allocated_tree_flow shape env bank frames count imports inputs start past value first
+      obtain ⟨i,slot⟩ := isPort rfl
+      have exported : i ∈ tSlots value.body := by simp [slot,tSlots,ResidualComponents.variables]
+      have visible : ScopedFrames (imports++[i]) frames := by
+        intro frm used
+        rcases inputs frm used with old | ⟨j,seen,eq⟩
+        · exact .inl old
+        · exact .inr ⟨j,List.mem_append_left _ seen,eq⟩
+      have nextPast : Past (imports++[i]) cut := by
+        intro j used
+        rcases List.mem_append.mp used with old | fresh
+        · exact Nat.lt_of_lt_of_le (past j old) firstOrder
+        · have eq := List.mem_singleton.mp fresh
+          subst j
+          exact support_in_shift (startFlow.body i exported) past firstOrder
+      have later := no_code_arm_flow env depth family bank frames (imports++[i]) count visible
+        value.body arms branch cut nextPast results seen
+      have checked := nominal_constraint_on_import results later nextPast i (by simp) family
+      let q := MixedMono.joinLet value (addNominal i family results)
+      let real := MixedMono.enumPacket family value results
+      have combined : Flow imports start hi q :=
+        flow_join_window value _ _ past startFlow checked firstOrder secondOrder
+          (fun j h => by simpa only [List.mem_singleton.mp h] using exported)
+          (fun _ h => .inr h) rfl rfl
+      have sameRows (r : Bound (Fin n)) : r ∈ q.bounds ↔ r ∈ real.bounds := by
+        simp only [q,real,MixedMono.joinLet,MixedMono.enumPacket,addNominal,slot,List.mem_append,List.mem_cons]
+        exact or_left_comm
+      have reorder : Flow imports start hi real := by
+        refine ⟨combined.body,fun r used => combined.bounds r ((sameRows r).mpr used),combined.needs,?_⟩
+        intro r used
+        apply transfer_flow_row (p := q) (q := real) (fun r h => (sameRows r).mp h) (Nat.le_refl _) (Nat.le_refl _)
+          (fun _ _ h => h)
+        · intro _ _ _ r atReal noBefore
+          exact False.elim (noBefore ((sameRows r).mpr atReal))
+        · exact combined.forms r ((sameRows r).mpr used)
+      simpa only [hi,cut,MixedMono.width,Nat.add_assoc] using reorder
+
+/-- A typed lambda with a nominal case, arbitrary validated zero-binder
+arms, and allocated scrutinee and arm source trees admits the actual
+common graph. Constructor checks are the authored ones, and the returned
+principal scheme belongs to the original source. -/
+theorem complete_allocated_nominal_case (env : Env) (family : Nat) (src : Expr)
+    (arms : List (Pattern × Expr))
+    (header : MixedMono.caseHead env arms = some (some family))
+    (source : AllocatedPortTree 1 true src)
+    (branches : ∀ arm ∈ arms, MixedMono.armCodes env (some family) arm.1 = some [] ∧
+      ∃ port, AllocatedPortTree 1 port arm.2)
+    (target : MonoTy) (typed : Typing env (.lam (.caseE src arms)) target) :
+    ∃ actual u, Impl.infer env (.lam (.caseE src arms)) = .ok actual ∧
+      actual.Instance u ∧ Subtype u target := by
+  apply complete_mixed_lambda_on_written_language env _ _ _ target typed
+  · have familySeen := MixedMono.header_has_family env family (MixedMono.caseHead_nominal env arms family header)
+    have a (b : Expr) (eq : arms = [(.wildcard,b)]) : False := by rw [eq] at familySeen; contradiction
+    have b (e : Expr) (eq : arms = [(.bind,e)]) : False := by rw [eq] at familySeen; contradiction
+    change MixedMono.Plain env [true] (.caseE src arms)
+    rw [MixedMono.Plain.eq_11 env [true] src arms a b]
+    exact ⟨allocated_port_plain source env [true] rfl, some family,header,no_code_arms_plain env [true] family arms branches⟩
+  · intro p built
+    let term := Expr.lam (.caseE src arms)
+    let bank := MixedMono.bank env term
+    let frames : List (MixedMono.Frame (MixedMono.bodyWidth env term)) := [.input 0]
+    rw [MixedMono.emit] at built
+    change (MixedMono.emit env bank frames 0 (.caseE src arms)).map _ = some p at built
+    cases h : MixedMono.emit env bank frames 0 (.caseE src arms) with
+    | none => simp [h] at built
+    | some raw =>
+      simp only [h,Option.map_some,Option.some.injEq] at built
+      subst p
+      have inputs : ScopedFrames [] frames := by
+        intro k seen
+        rcases List.mem_singleton.mp seen with rfl
+        exact .inl ⟨0,rfl⟩
+      have authored := allocated_enum_flow env family bank src arms source branches header frames [] rfl inputs
+        0 (by simp [Past]) raw h
+      have closed := abstract_flow raw authored
+      -- Use exactly the same final admission argument as the other port trees.
+      exact allocated_flow_admitted closed
+
+#print axioms complete_allocated_nominal_case
 
 end AllocatedPortTree
 
