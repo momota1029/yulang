@@ -3,9 +3,9 @@
 cycle: 779
 status: running
 started: 2026-12-12T02:30:00Z
-updated: 2026-12-12T02:45:03Z
-elapsed_min: 15
-activity: 最小の実ソースで、直接判定が元の発行スキームを返すことを Lean で確認。深さ任意の結果位置に一般化し再ビルド中。
+updated: 2026-12-12T02:50:04Z
+elapsed_min: 20
+activity: 任意の長さの関数出力列について正確な消去を検証し、既存の1モジュールに反映。残る自己適用の制約を一般の射影で調べる。
 workspace: /tmp/dot-yulang-c779
 last_local_commit: none
-resume_hint: 旧版もこの式を最終的には受理した。新規受理とは数えず、直接判定に移ったことを記録する。
+resume_hint: 検証済みの出力消去を公開。自己適用では隠れた引数位置を入力側の共通条件に移す候補を別検証。

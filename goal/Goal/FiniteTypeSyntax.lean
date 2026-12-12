@@ -17676,10 +17676,121 @@ theorem finish_bottom_sources_exact (s : Scheme) :
           (exists_congr (drop_bottom_sources_instances s)))
     · rfl
 
+/-- Prune only the positive output spine of a known source/target pair.
+A written top masks the source subtree; an arrow keeps its domain intact. -/
+def prunePositiveTop {α : Type} {p : Polarity} :
+    Ty α p → Ty α p → Ty α p
+  | _, .any => .any
+  | .arrow input result, .arrow _ targetResult =>
+    .arrow input (prunePositiveTop result targetResult)
+  | source, _ => source
+termination_by structural _ target => target
+
+theorem prune_positive_top_exact {α : Type} (a : (p : Polarity) → α → Ty Empty p)
+    (source target : Ty α .producer) :
+    Subtype ((prunePositiveTop source target).subst a) (target.subst a) ↔
+      Subtype (source.subst a) (target.subst a) := by
+  cases target with
+  | any =>
+    have top (p : MonoTy) : Subtype p .any := FunctionOrder.subtype_of_probes (fun c k q h => by
+      cases k <;> cases q <;> first | exact CastExtension.triv _ _ _ | cases h)
+    exact ⟨fun _ => top _,fun _ => top _⟩
+  | arrow right target =>
+    cases source <;> try rfl
+    case arrow left source =>
+      change Subtype (.arrow (left.subst a) ((prunePositiveTop source target).subst a))
+        (.arrow (right.subst a) (target.subst a)) ↔
+          Subtype (.arrow (left.subst a) (source.subst a))
+            (.arrow (right.subst a) (target.subst a))
+      exact (ArrowOrderExact.subtype_iff (left.subst a) (right.subst a)
+        ((prunePositiveTop source target).subst a) (target.subst a)).trans
+          ((and_congr_right (fun _ => prune_positive_top_exact a source target)).trans
+            (ArrowOrderExact.subtype_iff (left.subst a) (right.subst a)
+              (source.subst a) (target.subst a)).symm)
+  | _ => rfl
+termination_by sizeOf target
+decreasing_by
+  simp_wf
+  subst_vars
+  rw [Ty.arrow.sizeOf_spec]
+  omega
+
+theorem prune_positive_top_preserves_domain {α : Type} (a b : Ty α Polarity.producer.flip)
+    (p q : Ty α .producer) :
+    prunePositiveTop (.arrow a p) (.arrow b q) = .arrow a (prunePositiveTop p q) := rfl
+
+/-- At a full-cast arrow comparison, a written top result does not
+inspect the provided result. The two domains are left exactly intact. -/
+theorem arrow_top_result_ignores_source (l r : Demand) (p : MonoTy) :
+    Subtype (.arrow l p) (.arrow r .any) ↔
+      Subtype (.arrow l .any) (.arrow r .any) := by
+  have top : Subtype p .any := FunctionOrder.subtype_of_probes (fun c k q seen => by
+    cases k <;> cases q <;> first | exact CastExtension.triv _ _ _ | cases seen)
+  rw [ArrowOrderExact.subtype_iff, ArrowOrderExact.subtype_iff]
+  exact ⟨fun h => ⟨h.1, Order.subtype_refl _⟩,fun h => ⟨h.1,top⟩⟩
+
+/-- Normalize the positive part of a full-cast comparison, keeping
+acceptance rows unchanged. Every domain and the right side stay intact. -/
+def eraseIgnoredResult {n : Nat} : Bound (Fin n) → Bound (Fin n)
+  | .subtype p q => .subtype (prunePositiveTop p q) q
+  | row => row
+
+theorem erase_ignored_result_exact {n : Nat} (a : Assignment n) (row : Bound (Fin n)) :
+    Apply.Holds a (eraseIgnoredResult row) ↔ Apply.Holds a row := by
+  cases row with
+  | accepts p d => rfl
+  | subtype p q => exact prune_positive_top_exact a p q
+
+def eraseIgnoredResults (s : Scheme) : Scheme :=
+  ⟨s.parameters,s.bounds.map eraseIgnoredResult,s.body⟩
+
+theorem erase_ignored_results_instances (s : Scheme) (t : MonoTy) :
+    (eraseIgnoredResults s).Instance t ↔ s.Instance t := by
+  rw [scheme_rows_model,scheme_rows_model]
+  change (∃ a : Assignment s.parameters, Intro.Compatible a ∧
+    (∀ b ∈ s.bounds.map eraseIgnoredResult, Apply.Holds a b) ∧ s.body.subst a = t) ↔ _
+  constructor
+  · rintro ⟨a,good,checks,rfl⟩
+    exact ⟨a,good,fun row mem => (erase_ignored_result_exact a row).mp
+      (checks _ (List.mem_map_of_mem mem)),rfl⟩
+  · rintro ⟨a,good,checks,rfl⟩
+    refine ⟨a,good,?_,rfl⟩
+    intro row mem
+    obtain ⟨prior,inPrior,rfl⟩ := List.mem_map.mp mem
+    exact (erase_ignored_result_exact a prior).mpr (checks prior inPrior)
+
+/-- Exactly normalize a previously opaque packet without inspecting a
+source term. Pass the normalized bounds onward only if the original
+graph reader can read them. Successful prior presentations are kept. -/
+private def hasIgnoredResult {n : Nat} : Bound (Fin n) → Bool
+  | .subtype p q => !decide (prunePositiveTop p q = p)
+  | _ => false
+
+def finishIgnoredResults (s : Scheme) : Scheme :=
+  let stripped := eraseIgnoredResults (dropBottomSources s)
+  if (readOutputNetwork s).isSome || !(s.bounds.any hasIgnoredResult) then s
+  else
+    let reduced := factorClosedOrigins (SignedCut.prepare (GraphStructural.view stripped))
+    if (readOutputNetwork reduced).isSome then reduced else s
+
+theorem finish_ignored_results_exact (s : Scheme) :
+    (∃ t, (finishIgnoredResults s).Instance t) ↔ ∃ t, s.Instance t := by
+  unfold finishIgnoredResults
+  dsimp only
+  split
+  · rfl
+  · split
+    · exact (exists_congr (factor_closed_origins_exact _)).trans
+        ((SignedCut.prepare_exists_exact _).trans
+          ((exists_congr (GraphStructural.same_instances _)).trans
+            ((exists_congr (erase_ignored_results_instances _)).trans
+              (exists_congr (drop_bottom_sources_instances s)))))
+    · rfl
+
 private def finishPreparedOutput (s : Scheme) : Scheme :=
   let base := factorClosedOrigins s
   if (readOutputNetwork base).isSome then base
-  else finishBottomSources (factorClosedOrigins (SignedCut.finishRetainedFlat s))
+  else finishIgnoredResults (finishBottomSources (factorClosedOrigins (SignedCut.finishRetainedFlat s)))
 
 private theorem finish_prepared_output_exact (s : Scheme) :
     (∃ t, (finishPreparedOutput s).Instance t) ↔ ∃ t, s.Instance t := by
@@ -17687,9 +17798,10 @@ private theorem finish_prepared_output_exact (s : Scheme) :
   dsimp only
   split
   · exact exists_congr (factor_closed_origins_exact _)
-  · exact (finish_bottom_sources_exact _).trans
-      ((exists_congr (factor_closed_origins_exact _)).trans
-        (SignedCut.finish_retained_flat_exact s))
+  · exact (finish_ignored_results_exact _).trans
+      ((finish_bottom_sources_exact _).trans
+        ((exists_congr (factor_closed_origins_exact _)).trans
+          (SignedCut.finish_retained_flat_exact s)))
 
 private theorem finish_prepared_output_keeps_readable (s : Scheme)
     (h : (readOutputNetwork (factorClosedOrigins s)).isSome = true) :
