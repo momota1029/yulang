@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut checked = 0;
     for line in io::stdin().lock().lines() {
         let (problem, expected): (Problem, Option<Witness>) = serde_json::from_str(&line?)?;
+        assert_eq!(problem.is_satisfiable(), expected.is_some(), "{problem:?}");
         let actual = problem.solve();
         assert_eq!(actual.is_some(), expected.is_some(), "{problem:?}");
         if let (Some(solution), Some(values)) = (actual, expected) {

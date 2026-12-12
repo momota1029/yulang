@@ -27,6 +27,11 @@ impl Search {
         let group = self.definitions.resolve().expect("valid recursive group");
         for (route, expected) in &self.queries {
             assert_eq!(
+                infer::available(&self.exports, route),
+                *expected,
+                "joint feasibility {route:?}"
+            );
+            assert_eq!(
                 group.solve(route).is_some(),
                 *expected,
                 "source query {route:?}"
@@ -44,7 +49,7 @@ impl Search {
                 "client query {route:?}"
             );
         }
-        let singleton = |s| infer::solve(&self.exports, &[s]).is_some();
+        let singleton = |s| infer::available(&self.exports, &[s]);
         assert_eq!(
             predict::predict(&self.client.body, singleton),
             self.prediction

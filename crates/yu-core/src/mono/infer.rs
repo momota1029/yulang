@@ -15,7 +15,7 @@ pub fn select<W>(
     body: &[Statement],
     client: impl FnMut(&[Entry]) -> Option<W>,
 ) -> Option<(Vec<Entry>, W, Solution)> {
-    with_probes(exports, body, |s| solve(exports, &[s]).is_some(), client)
+    with_probes(exports, body, |s| available(exports, &[s]), client)
 }
 
 pub(super) fn with_probes<W>(
@@ -27,7 +27,7 @@ pub(super) fn with_probes<W>(
     let (route, (local, witness)) = predict::select(
         body,
         singleton,
-        |partial| solve(exports, partial).is_some(),
+        |partial| available(exports, partial),
         |candidate| {
             let local = client(candidate)?;
             let witness = solve(exports, candidate)?;
@@ -37,19 +37,27 @@ pub(super) fn with_probes<W>(
     Some((route, local, witness))
 }
 
-/// One assignment is shared by all ambient variables in this query.
-/// The prefix check never fixes the assignment for later calls.
+/// Decide prefixes without fixing any ambient assignment for later calls.
+pub fn available(exports: &Table<impl Scheme>, route: &[Entry]) -> bool {
+    exports.is_satisfiable(demands(route))
+}
+
+/// Construct the shared assignment for a complete candidate.
 pub fn solve(exports: &Table<impl Scheme>, route: &[Entry]) -> Option<Solution> {
+    exports.solve(demands(route))
+}
+
+fn demands(route: &[Entry]) -> impl Iterator<Item = Demand> {
     let base = |s| match s {
         Scalar::Int => Base::Int,
         Scalar::Bool => Base::Bool,
     };
-    exports.solve(route.iter().map(|s| {
+    route.iter().map(move |s| {
         let (target, input, output) = s.parts();
         Demand {
             target,
             input: base(input),
             output: base(output),
         }
-    }))
+    })
 }

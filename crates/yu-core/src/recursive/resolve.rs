@@ -75,7 +75,7 @@ pub(super) fn run(mut group: Group) -> Result<Resolved, Error> {
         signatures,
         invariant: vec![],
     };
-    if !exports.required.is_empty() && exports.solve([]).is_none() {
+    if !exports.required.is_empty() && !exports.is_satisfiable([]) {
         return Err(Error::InconsistentCaptures);
     }
     Ok(Resolved {

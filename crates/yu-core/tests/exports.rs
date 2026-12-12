@@ -30,6 +30,18 @@ fn each_application_gets_fresh_private_variables() {
 }
 
 #[test]
+fn deciding_a_prefix_preserves_sharing_without_fixing_a_capture() {
+    let mut shared = identity(2);
+    assert!(infer::available(&shared, &[BoolBool(7)]));
+    assert!(infer::available(&shared, &[IntInt(7)]));
+    assert!(!infer::available(&shared, &[BoolBool(7), IntInt(7)]));
+    assert!(infer::available(&identity(1), &[BoolBool(7), IntInt(7)]));
+    assert!(!infer::available(&shared, &[IntInt(8)]));
+    shared.required.push((Atom(Bool), Atom(Int)));
+    assert!(!infer::available(&shared, &[]));
+}
+
+#[test]
 fn shared_center_is_returned_as_an_ambient_witness() {
     let id = identity(2);
     let x = infer::solve(&id, &[BoolBool(7)]).unwrap();

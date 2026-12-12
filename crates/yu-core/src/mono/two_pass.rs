@@ -22,9 +22,7 @@ pub(super) fn resolve(
     independent: bool,
 ) -> Option<(Vec<Entry>, Scalar, Solution)> {
     let mut profiles = HashMap::new();
-    let (route, output) = candidate(client, &mut profiles, |s| {
-        infer::solve(exports, &[s]).is_some()
-    })?;
+    let (route, output) = candidate(client, &mut profiles, |s| infer::available(exports, &[s]))?;
     if independent {
         return Some((route, output, Solution::unconstrained()));
     }

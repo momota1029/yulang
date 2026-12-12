@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Id, Node, Source, Term, Variable, closure::Closure};
+use super::{Id, Node, Source, Term, Variable, closure::Closure, decision};
 
 pub(crate) type Bounds = Vec<(Term, Term)>;
 
@@ -35,7 +35,7 @@ pub(crate) fn heads(bounds: &Bounds) -> HashMap<u64, HashSet<&str>> {
 pub(crate) fn generalize(bounds: &Bounds) -> Option<Bounds> {
     let (source, edges) = lower(bounds);
     let nodes = &source.arena.nodes;
-    let (graph, _, _) = source.validated(&edges, &vec![false; source.labels.len()])?;
+    let graph = decision::checked(nodes, &edges, &vec![false; source.labels.len()])?;
     let labels = source.names();
     let mut table = Vec::new();
     for (i, targets) in graph.upper.iter().enumerate() {

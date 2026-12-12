@@ -55,7 +55,8 @@ receiver に届いた構築子と method 名で宣言を一つに絞れた箇所
    署名が複数残る場合は [search::first](src/mono/search.rs) に出現順の呼び出し先を渡す。
    探索中は捕捉する型変数について共通の割り当てが存在するかを途中で調べ、
    呼び出し側と関数群を一緒に検査して通った最初の署名列と証人を返す。
-   [infer::select](src/mono/infer.rs) は各段階の関数群の制約を解く。
+   [infer::available](src/mono/infer.rs) で単独の署名と探索途中の署名列の可解性を調べる。
+   捕捉変数の具体的な割り当てが必要な候補には `infer::solve` を使う。
    署名が一つに定まる場合も全体を検査する。
    [Client::infer](src/mono/client.rs) はスカラーの呼び出し側について、捕捉した値、
    式、結果の変数名を受け取り、この探索から署名列、戻り値型、外側の型変数の解を返す。
@@ -85,6 +86,23 @@ receiver に届いた構築子と method 名で宣言を一つに絞れた箇所
 Rust のソースが Lean のモデルを実装していることの形式証明や実測による性能保証はない。
 
 ## 型区間と共有する型変数
+
+[Problem::is_satisfiable](src/interval/decision.rs) は有限木の解が存在するかを判定する。
+一般化の前や [Table::is_satisfiable](src/interval/exports.rs) で署名列を調べるときは、
+この判定で解の構築を省く。参照する定理は [Pair.exact](../../lean/Fresh/IntervalPairSolver.lean)
+と [available_feasible](../../lean/Fresh/IntervalPairQuery.lean) である。
+
+1. 部分型の閉包から共通下界を持つ上界の組を求める。関数の戻り値に現れる組など、
+   明示的な下界がない組も扱う。不変フィールドの等式から追加された辺は、登録済みの組と照合する。
+   [Direct.exact](../../lean/Fresh/IntervalPairDirect.lean) の前提を満たすときは組の表を省く。
+2. [深さの検査](src/interval/decision/depth.rs) では、一つの上界と高々一つの下界を組にし、
+   下界の走査を共有する。深さ優先で訪問中の組や行に戻れば拒否する。
+   すべての子の上界が基本型、変数、any に限られるときは
+   [Kernel.shallow](../../lean/Fresh/IntervalPairShallow.lean) により探索を省く。
+
+部分式数を n とすると、組と行はそれぞれ高々 n(n+1) 個である。
+各頂点を一度だけ展開するときの[辺数の上限](../../lean/Fresh/IntervalPairRowCost.lean)は三次式になる。
+Rust のハッシュ表や深さ優先探索自体は Lean の証明対象に含まれず、実装は差分テストで照合する。
 
 [Problem::solve](src/interval.rs) は変数、基本型、any、単項フィールド、関数型の間の不等式を解く。
 部分式を共有して番号を振り、新しい辺を処理する際にその両端に接する辺から推移関係を追加する。
@@ -117,7 +135,8 @@ Rust のソースが Lean のモデルを実装していることの形式証明
 
 `sh lean/Fresh/check.sh --rust` は Lean の検証後に [RunInterval.lean](../../lean/RunInterval.lean) の
 不等式に対する受理・拒否と、受理時の各型変数への代入を [check_interval](examples/check_interval.rs)
-で照合する。型変数は入力式から Rust 側でも集め、欠落と重複を検出する。
+で照合する。Lean と Rust でそれぞれ判定だけを行う経路と解を構築する経路を比較する。
+型変数は入力式から Rust 側でも集め、欠落と重複を検出する。
 照合用の JSON では拒否を `null`、変数のない問題の受理を `[]` で表す。
 続いて [RunMono.lean](../../lean/RunMono.lean) から関数群の定義と制約、呼び出し側の式と捕捉した値、
 命令の下書き、選択計画、期待する命令列と実行結果を出力する。

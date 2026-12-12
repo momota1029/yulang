@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 mod check;
 mod closure;
+mod decision;
 pub mod exports;
 pub(crate) mod projection;
 mod walk;
@@ -34,27 +35,46 @@ pub enum Base {
 }
 
 impl Problem {
+    /// Decide existence of a finite solution without constructing one.
+    pub fn is_satisfiable(&self) -> bool {
+        let (source, constraints) = self.lower();
+        source.is_satisfiable(&constraints, &self.invariant)
+    }
+
     /// Return one witness for the entire system, including holes shared
     /// between inequalities. A failed final check rejects the problem.
     pub fn solve(&self) -> Option<Solution> {
+        let (source, constraints) = self.lower();
+        source.solve(&constraints, &self.invariant)
+    }
+
+    fn lower(&self) -> (Source<'_>, Vec<Edge>) {
         let mut source = Source::default();
         let mut constraints = Vec::with_capacity(self.inequalities.len());
         source.append(&self.inequalities, Variable::Ambient, &mut constraints);
-        source.solve(&constraints, &self.invariant)
+        (source, constraints)
     }
 }
 
 impl Source<'_> {
-    fn solve(self, constraints: &[Edge], invariant: &[String]) -> Option<Solution> {
-        let source = self;
-        let mut fixed = vec![false; source.labels.len()];
+    fn is_satisfiable(&self, constraints: &[Edge], invariant: &[String]) -> bool {
+        decision::checked(&self.arena.nodes, constraints, &self.fixed(invariant)).is_some()
+    }
+
+    fn fixed(&self, invariant: &[String]) -> Vec<bool> {
+        let mut fixed = vec![false; self.labels.len()];
         for key in invariant {
-            if let Some(&i) = source.labels.get(key.as_str()) {
+            if let Some(&i) = self.labels.get(key.as_str()) {
                 fixed[i] = true;
             }
         }
+        fixed
+    }
 
-        let (_, mut values, resolved) = source.validated(constraints, &fixed)?;
+    fn solve(self, constraints: &[Edge], invariant: &[String]) -> Option<Solution> {
+        let source = self;
+        let fixed = source.fixed(invariant);
+        let (mut values, resolved) = source.validated(constraints, &fixed)?;
         let nodes = &source.arena.nodes;
         let default = values.intern(Node::Any);
         let holes = nodes
@@ -80,11 +100,7 @@ impl Source<'_> {
         })
     }
 
-    fn validated(
-        &self,
-        constraints: &[Edge],
-        fixed: &[bool],
-    ) -> Option<(closure::Closure, Arena, Vec<Id>)> {
+    fn validated(&self, constraints: &[Edge], fixed: &[bool]) -> Option<(Arena, Vec<Id>)> {
         let nodes = &self.arena.nodes;
         let mut edges = closure::Closure::new(nodes, constraints);
         loop {
@@ -100,7 +116,7 @@ impl Source<'_> {
             if !check::accepts(constraints, &resolved, &values.nodes, fixed) {
                 return None;
             }
-            return Some((edges, values, resolved));
+            return Some((values, resolved));
         }
     }
 }

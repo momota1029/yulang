@@ -6,7 +6,7 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
-use super::{Base, Node, Solution, Source, Term, Variable};
+use super::{Base, Edge, Node, Solution, Source, Term, Variable};
 
 /// The input format of the Lean bridge, with one flat scheme per declaration.
 pub type Exports = Table<Vec<(Term, Term)>>;
@@ -38,9 +38,21 @@ pub struct Demand {
 }
 
 impl<S: Scheme> Table<S> {
+    /// Test all uses together, leaving the shared ambient types open.
+    pub fn is_satisfiable(&self, requests: impl IntoIterator<Item = Demand>) -> bool {
+        self.lower(requests).is_some_and(|(source, constraints)| {
+            source.is_satisfiable(&constraints, &self.invariant)
+        })
+    }
+
     /// Solve a conjunction for one common ambient witness. Unused
     /// declarations are checked by the required formula.
     pub fn solve(&self, requests: impl IntoIterator<Item = Demand>) -> Option<Solution> {
+        let (source, constraints) = self.lower(requests)?;
+        source.solve(&constraints, &self.invariant)
+    }
+
+    fn lower(&self, requests: impl IntoIterator<Item = Demand>) -> Option<(Source<'_>, Vec<Edge>)> {
         let mut source = Source::default();
         let mut constraints = Vec::with_capacity(self.required.len());
         source.append(
@@ -81,6 +93,6 @@ impl<S: Scheme> Table<S> {
             let provided = arena.intern(Node::Hole(offer));
             constraints.push((provided, target));
         }
-        source.solve(&constraints, &self.invariant)
+        Some((source, constraints))
     }
 }

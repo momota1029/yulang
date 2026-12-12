@@ -28,6 +28,17 @@ impl Closure {
     }
 
     pub(super) fn extend(&mut self, nodes: &[Node], extra: &[Edge]) -> bool {
+        self.extend_with(nodes, extra, |_, _| {})
+    }
+
+    /// Report each newly installed strict edge, including consequences.
+    /// The joint-bound index joins these with already processed pairs.
+    pub(super) fn extend_with(
+        &mut self,
+        nodes: &[Node],
+        extra: &[Edge],
+        mut installed: impl FnMut(Id, Id),
+    ) -> bool {
         let mut enqueue = |stack: &mut Vec<Edge>, x, y| {
             #[cfg(test)]
             {
@@ -61,6 +72,7 @@ impl Closure {
             }
             self.lower[y].push(x);
             self.upper[x].push(y);
+            installed(x, y);
         }
         changed
     }
