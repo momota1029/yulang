@@ -1,11 +1,12 @@
 # dots-main heartbeat
 
 cycle: 787
-status: running
+status: completed
 started: 2026-12-12T10:30:00Z
-updated: 2026-12-12T11:14:16Z
-elapsed_min: 44.27
-activity: 到達先の計算を共有する版で、64中心の受理と拒否を実行確認。公開ソースを再検査
+updated: 2026-12-12T11:20:02Z
+elapsed_min: 50.04
+activity: 共有スキームの case・関数適用判定を公開版で再検査済み
 workspace: goal-v2 (cycle-local working tree)
 last_local_commit: none
-resume_hint: 公開版のビルド、厳格な検査、実行対照を確認して最終報告へ。
+resume_hint: 次は恒等関数で固めた型付けの証明を、実際のラムダ推論へ接続する。v2完了前にv3へ進まない。
+report: notes/handoff/dots-cycle-787.md

@@ -1,0 +1,806 @@
+C787 source replay, Lean 4.35.0
+Published source commit: 04a10bd2db232a03db31fb901e854b974fe4e2d0
+Exact goal-v2 subtree: 9962f2f467fb401dc3593387e7128c2d9c026d35
+Goal/Impl.lean Git blob: 84997fc869721c4356282a84696ad953b278f12a
+Fixed goal/ (v1) subtree: 1ad868142968bd593c9ba0034287b13f42e5b264
+Fresh source reads from GitHub: .gitignore, README.md, lakefile.toml, lean-toolchain, Goal/{Spec,Impl,Main,Smoke}.lean. All match the release tree.
+Integration instructions pinned at 68e8c211a9d78735a9e37eb9aeeaf0e7f6e08be8, inbox 0b7f7f65b9c07353e3350e34861c0623a626dbcb; reread and unchanged.
+Commands (from a fresh goal-v2 source checkout):
+  sha256sum -c <frozen manifest>
+  lake build Goal.Spec Goal.Impl Goal.Main Goal.Smoke
+  lake env lean -j1 --trust=0 -DwarningAsError=true Goal/Impl.lean
+  lake env lean -j1 --trust=0 -DwarningAsError=true Audit787.lean
+  lake env leanchecker --fresh Goal.Impl
+  lake env lean -j1 --trust=0 -DwarningAsError=true --run V2Run787-verified.lean
+  lake env lean -j1 --trust=0 -DwarningAsError=true --run V2Run787-deep-public.lean
+  lake env lean -j1 --trust=0 -DwarningAsError=true IdentityNext.lean
+Cold replay exits: frozen=0 / build=0 / direct=0 / audit=0 / kernel=0 / runtime=0 / identity=0 / deep-public=0 / previous=0
+Full-repository harness and hosted CI not run. Ordinary kernel model not an independent alternate kernel implementation.
+
+=== frozen ===
+Goal/Spec.lean: OK
+Goal/Main.lean: OK
+Goal/Smoke.lean: OK
+lakefile.toml: OK
+lean-toolchain: OK
+
+=== build ===
+info: Goal/Impl.lean:8676:0: 'Yulang.Goal.Impl.infer_closed_dispatch_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:8767:0: 'Yulang.Goal.Impl.Ground.jointlyRefineMany_guarantees' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:8768:0: 'Yulang.Goal.Impl.Ground.bare_network_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:8882:0: 'Yulang.Goal.Impl.Ground.structural_path_observations' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:8884:0: 'Yulang.Goal.Impl.Ground.structural_edge_observations' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:8926:0: 'Yulang.Goal.Impl.Ground.mirrored_subtype_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Goal/Impl.lean:8927:0: 'Yulang.Goal.Impl.Ground.case_point_widening' depends on axioms: [propext, Classical.choice, Quot.sound]
+✔ [4/5] Built Goal.Main (334ms)
+✔ [5/5] Built Goal.Smoke (2.3s)
+Build completed successfully (5 jobs).
+
+=== direct ===
+'_private.Goal.Impl.0.Yulang.Goal.Impl.PrimitiveCase.recordWidthRows' depends on axioms: [propext, Quot.sound]
+'_private.Goal.Impl.0.Yulang.Goal.Impl.PrimitiveCase.recordWidthRows_exact' depends on axioms: [propext,
+'_private.Goal.Impl.0.Yulang.Goal.Impl.PrimitiveCase.compiledSolver' depends on axioms: [propext, Quot.sound]
+'_private.Goal.Impl.0.Yulang.Goal.Impl.PrimitiveCase.compiledSolver_exact' depends on axioms: [propext,
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_symbolicCasePrimitive_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_symbolicCasePrimitive_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.primitiveSchemeDecision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.primitiveSchemeDecision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_primitiveApplication_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_return_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== audit ===
+'Yulang.Goal.Impl.infer' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.infer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_return_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.primitiveSchemeDecision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.primitiveSchemeDecision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_primitiveApplication_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.symbolicCasePrimitiveDecision' depends on axioms: [propext, Quot.sound]
+'Yulang.Goal.Impl.symbolicCasePrimitiveDecision_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_symbolicCasePrimitive_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.Impl.infer_symbolicCasePrimitive_rejects' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yulang.Goal.main' depends on axioms: [propext, sorryAx, Quot.sound]
+'invalid_output_has_no_instance' depends on axioms: [propext]
+'open_output_has_instance' depends on axioms: [propext, Quot.sound]
+'remaining_v2_is_not_complete' depends on axioms: [propext, Quot.sound]
+'next_identity_scheme_sound' depends on axioms: [propext, Quot.sound]
+
+=== kernel ===
+
+
+=== runtime ===
+150 public cases with 2–3 centres: directed chains, cycles, and reverse reachability; all five primitive values/caps.
+125 public two-successor cases: same centre must meet both reachable caps.
+128 nested variances, 2 arrow-polarity cases: the actual case gate propagates only the directed constraints, including both invariant crossings.
+25 actual nested application cases: a fixed invariant centre is carried to its next use.
+5 output-only interval controls: malformed ground, coupled and shadowed invalid, independent and bottom satisfiable.
+10 actual compound-cap case controls: single applied cap, joined records and equal-domain arrows; 1 unfused cap pair remains unknown and is accepted by fallback.
+12 record-width presentations in real case arms: missing field is a verified negative; shadowed fields do not replace first-written observations.
+18 open applied-head controls: the wrong resolved family or slot mode is a negative decision, not a missing reader.
+
+=== identity ===
+'NextIdentity.arrow_result_subtype' depends on axioms: [propext]
+'NextIdentity.identity_packet_covers_every_target' depends on axioms: [propext, Quot.sound]
+'NextIdentity.identity_packet_sound' depends on axioms: [propext, Quot.sound]
+'NextIdentity.identity_packet_live' depends on axioms: [propext, Quot.sound]
+'NextIdentity.identity_packet_exact' depends on axioms: [propext, Quot.sound]
+
+=== deep-public ===
+28335847 ms n=64: starting public chain
+28351649 ms n=64: expected public chain decision
+28351649 ms n=64: starting public conflicting cycle
+28372410 ms n=64: expected public conflicting cycle decision
+28372410 ms n=64: starting public reversed chain
+28388121 ms n=64: expected public reversed chain decision
+
+=== previous ===
+Closed actual calls: 1600 expected matches/refusals across family/variance/base.
+Open calls to a repeated bare parameter: 25; shared uninstantiated result name checked.
+Invariant point paths: 375; single/shared/separate accepts and refusals.
+Higher-order signed paths, bare and inside invariant slots: 50.
+Joint closed record upper fields across four arguments: 40.
+Bottom after a normal application: 1 exact returned body.
+Declared invariant spines: 160 successes, 320 wrong-arity or uncovered refusals.
+Single-name anchored open cases: 25 exact returned payloads from quantified scrutinees.
+Anchored cases with output indices [a,b,a]: 75 exact returned slots from quantified scrutinees.
+Cases mixing ground and anchored output slots: 20 exact payloads.
+Shared-scope multi-arm cases: 24 exact symbolic joins, 24 missing-tag refusals.
+Scoped call chains: 16 exact joins and 152 same-name argument comparisons.
+Scoped projections: 17 nested field calls and 17 absent-field refusals.
+Unpinned mixed spines: 15 exact fixed-or-symbolic returned payloads.
+All three pattern kinds: 15 exact symbolic returns with default coverage.
+Upper-only scoped pairs: 25 exact returns, 6 missed by the original checker.
+Independent lower/upper systems: 25 exact returns, 6 missed by the original checker.
+
+Unpublished timing controls (not type failures): the exhaustive repeated depth panel timed out. On the same final source the three selected depth-64 cases were rerun through public infer.
+
+=== Audit787.lean ===
+import Goal.Main
+
+open Yulang.Goal
+#print axioms Impl.infer
+#print axioms Impl.infer_sound
+#print axioms Impl.infer_return_principal
+#print axioms Impl.primitiveSchemeDecision
+#print axioms Impl.primitiveSchemeDecision_exact
+#print axioms Impl.infer_primitiveApplication_iff
+#print axioms Impl.symbolicCasePrimitiveDecision
+#print axioms Impl.symbolicCasePrimitiveDecision_exact
+#print axioms Impl.infer_symbolicCasePrimitive_iff
+#print axioms Impl.infer_symbolicCasePrimitive_rejects
+#print axioms main
+
+private def invalidBody : Scheme := ⟨0,[],.tycon 22 (.inv .int .bool .nil)⟩
+private def livingBody : Scheme := ⟨1,[],.tycon 22 (.inv .int (.param 0) .nil)⟩
+
+theorem invalid_output_has_no_instance : ¬ ∃ t, invalidBody.Instance t := by
+  rintro ⟨t,valid,x,_,_,rfl⟩
+  have bad := valid.2.2.1 CastTable.empty 0 .bool (Or.inl rfl)
+  exact bad.elim (by intro eq; cases eq) id
+
+theorem open_output_has_instance : ∃ t, livingBody.Instance t := by
+  let x : Assignment 1 := fun _ _ => .int
+  have m : Impl.Mirrored (x .producer 0) (x .demand 0) :=
+    Impl.Ground.closed_annotation_mirrored .int
+  have c : Coherent x := fun _ =>
+    ⟨m.2.1,m.1,fun tab d q h => (m.2.2 tab d q).mp h⟩
+  refine ⟨livingBody.body.subst x,?_,x,c,(fun _ h => by cases h),rfl⟩
+  exact ⟨m.1,m.2.1,(fun tab d q h => (m.2.2 tab d q).mpr h),trivial⟩
+
+#print axioms invalid_output_has_no_instance
+#print axioms open_output_has_instance
+
+/- An explicit remaining obstruction to the frozen completeness theorem.
+This is a declarative derivation, not a sample missed by a search tool. -/
+private def identity : Expr := .lam (.var 0)
+
+theorem remaining_identity_has_type (env : Env) :
+    Typing env identity (.arrow .int .int) := by
+  apply LocalTyping.lam (input := .int) (by trivial)
+  exact .var rfl (.parameter trivial (fun c n q h => by cases n <;> cases q <;> exact h))
+
+theorem remaining_identity_is_rejected (env : Env) :
+    Impl.infer env identity = .error .untypable := rfl
+
+theorem remaining_v2_is_not_complete : ¬ Complete Impl.infer := by
+  intro all
+  let env : Env := ⟨[],[]⟩
+  obtain ⟨s,impossible⟩ := all env identity _ (remaining_identity_has_type env)
+  rw [remaining_identity_is_rejected] at impossible
+  contradiction
+
+private def identityScheme : Scheme := ⟨1,[],.arrow (.param 0) (.param 0)⟩
+
+theorem next_identity_scheme_sound (env : Env) (t : MonoTy) (inst : identityScheme.Instance t) :
+    Typing env identity t := by
+  obtain ⟨_,x,coh,_,rfl⟩ := inst
+  let zero : Fin identityScheme.parameters := ⟨0,by change 0 < 1; decide⟩
+  exact .lam (coh zero).1 (.var rfl (.parameter (coh zero).2.1 (coh zero).2.2))
+
+#print axioms remaining_v2_is_not_complete
+#print axioms next_identity_scheme_sound
+
+=== V2Run787-verified.lean ===
+import Goal.Impl
+
+open Yulang.Goal
+set_option autoImplicit false
+set_option warningAsError true
+set_option maxRecDepth 8192
+set_option maxHeartbeats 20000000
+
+private inductive Base where
+  | int | bool | unit | any | never
+  deriving DecidableEq, Repr
+
+private def bases : List Base := [.int,.bool,.unit,.any,.never]
+
+private def ann {a : Type} : Base → AnnotationTy a
+  | .int => .int | .bool => .bool | .unit => .unit | .any => .any | .never => .never
+
+private def meets (lo hi : Base) : Bool :=
+  decide (lo = .never ∨ hi = .any ∨ lo = hi)
+
+private def capMeet : Base → Base → Base
+  | .any,b => b
+  | a,.any => a
+  | a,b => if a = b then a else .never
+
+private def mkCase (n : Nat) (pos : 0 < n) (edges : List (Nat × Nat))
+    (lows : List (Nat × Base)) (highs : List (Nat × Base)) :
+    Env × List (Pattern × Expr) :=
+  let modes := List.replicate n Variance.invariant
+  have modesPos : 0 < modes.length := by simpa [modes] using pos
+  let param : Nat → AnnotationTy (Fin modes.length) :=
+    fun i => .param ⟨i % modes.length,Nat.mod_lt _ modesPos⟩
+  let readLeft := Expr.app (.var 1) (.var 0)
+  let cells : List (List (AnnotationTy (Fin modes.length)) × Expr) :=
+    edges.map (fun (i,j) => ([param i,.arrow (param j) .unit],readLeft)) ++
+    lows.map (fun (j,l) => ([ann l,.arrow (param j) .unit],readLeft)) ++
+    highs.map (fun (i,h) => ([param i,.arrow (ann h) .unit],readLeft))
+  let decl : EnumDecl := ⟨modes,cells.map Prod.fst⟩
+  let sig : Signature := ⟨n,.applied 0 ((List.finRange n).map (fun i => (.invariant,.param i)))⟩
+  let branches := cells.zipIdx.map fun (cell,k) => (Pattern.ctor 0 k cell.1.length,cell.2)
+  (⟨[sig],[decl]⟩,branches)
+
+private def boundEq {n : Nat} (a b : Bound (Fin n)) : Bool :=
+  match a,b with
+  | .accepts lo hi,.accepts lo' hi' => decide (lo = lo' ∧ hi = hi')
+  | .subtype lo hi,.subtype lo' hi' => decide (lo = lo' ∧ hi = hi')
+  | .within j lo hi,.within j' lo' hi' => decide (j = j' ∧ lo = lo' ∧ hi = hi')
+  | _,_ => false
+
+private def drive (env : Env) (src : Expr) (branches : List (Pattern × Expr)) (n : Nat)
+    (want : Bool) (label : String) : IO Unit := do
+  let .ok initial := Impl.infer env src
+    | throw (IO.userError s!"{label}: source rejected")
+  let some result := Impl.symbolicCaseCandidate env initial branches
+    | throw (IO.userError s!"{label}: no symbolic packet")
+  unless result.parameters == n do
+    throw (IO.userError s!"{label}: scheme specialized")
+  unless Impl.symbolicCasePrimitiveDecision env initial branches == some want do
+    throw (IO.userError s!"{label}: recognition or decision disagreed")
+  match Impl.infer env (.caseE src branches) with
+  | .ok actual =>
+    unless want do throw (IO.userError s!"{label}: false decision got a public success")
+    unless actual.parameters == result.parameters &&
+        actual.bounds.length == result.bounds.length do
+      throw (IO.userError s!"{label}: public upshot did not keep original telescope/rows")
+    if h : actual.parameters = result.parameters then
+      let prior : List (Bound (Fin result.parameters)) := h ▸ actual.bounds
+      unless (prior.zip result.bounds).all (fun (r,s) => boundEq r s) do
+        throw (IO.userError s!"{label}: public result changed an original row")
+      unless decide (h ▸ actual.body = result.body) do
+        throw (IO.userError s!"{label}: returned body was changed")
+    else
+      throw (IO.userError s!"{label}: parameter counts differed")
+  | .error _ =>
+    if want then throw (IO.userError s!"{label}: typeable case was rejected") else pure ()
+
+private def fixture (n : Nat) (pos : 0 < n) (edges : List (Nat × Nat)) (lows : List (Nat × Base))
+    (highs : List (Nat × Base)) (want : Bool) (label : String) : IO Unit := do
+  let (env,bs) := mkCase n pos edges lows highs
+  drive env (.var 0) bs n want label
+
+private def nested {n : Nat} (modes : List Variance) (a : AnnotationTy (Fin n)) : AnnotationTy (Fin n) :=
+  modes.foldr (fun v t => .applied 17 [(v,t)]) a
+
+private def paired (chain : List Variance) : Bool × Bool :=
+  chain.foldr (fun v (forward,backward) =>
+    match v with
+    | .covariant => (forward,backward)
+    | .contravariant => (backward,forward)
+    | .invariant => (forward || backward,forward || backward)
+    | .unused => (false,false)) (true,false)
+
+private def testNestedPosition (chain : List Variance) (reverse : Bool) : IO Unit := do
+  let decl : EnumDecl := ⟨[.invariant,.invariant],[
+    [nested chain (.param 0),.arrow (nested chain (.param 1)) .unit],
+    [.int,.arrow (.param (if reverse then 1 else 0)) .unit],
+    [.param (if reverse then 0 else 1),.arrow .bool .unit]]⟩
+  let sig : Signature := ⟨2,.applied 0 [(.invariant,.param 0),(.invariant,.param 1)]⟩
+  let env : Env := ⟨[sig],[decl]⟩
+  let arms := [0,1,2].map (fun k => (Pattern.ctor 0 k 2,Expr.app (.var 1) (.var 0)))
+  let expect := !(if reverse then (paired chain).2 else (paired chain).1)
+  drive env (.var 0) arms 2 expect s!"type constructor shape depth {chain.length}, reverse {reverse}"
+
+private def testArrowPosition (reverse : Bool) : IO Unit := do
+  let decl : EnumDecl := ⟨[.invariant,.invariant],[
+    [.arrow (.param 0) .unit,.arrow (.arrow (.param 1) .unit) .unit],
+    [.int,.arrow (.param (if reverse then 1 else 0)) .unit],
+    [.param (if reverse then 0 else 1),.arrow .bool .unit]]⟩
+  let sig : Signature := ⟨2,.applied 0 [(.invariant,.param 0),(.invariant,.param 1)]⟩
+  let env : Env := ⟨[sig],[decl]⟩
+  let arms := [0,1,2].map (fun k => (Pattern.ctor 0 k 2,Expr.app (.var 1) (.var 0)))
+  drive env (.var 0) arms 2 (!reverse) s!"arrow slot direction reverse {reverse}"
+
+private def structuredPanel : IO Unit := do
+  let modes := [Variance.covariant,.contravariant,.invariant,.unused]
+  for v in modes do
+    for w in modes do
+      for d in [1,2,3,4] do
+        let chain := v :: List.replicate (d-1) w
+        testNestedPosition chain false
+        testNestedPosition chain true
+  testArrowPosition false
+  testArrowPosition true
+  IO.println "128 nested variances, 2 arrow-polarity cases: the actual case gate propagates only the directed constraints, including both invariant crossings."
+
+private def applicationPanel : IO Unit := do
+  let cell : {n : Nat} → AnnotationTy (Fin n) → AnnotationTy (Fin n) :=
+    fun t => .applied 22 [(.invariant,t)]
+  let generic : Signature := ⟨1,.arrow (cell (.param 0)) (.arrow (.param 0) .unit)⟩
+  for a in bases do
+    for b in bases do
+      let env : Env := ⟨[generic,⟨0,cell (ann a)⟩,⟨0,ann b⟩],[]⟩
+      let first := Expr.app (.var 0) (.var 1)
+      let .ok f := Impl.infer env first | throw (IO.userError s!"invariant application failed on {repr a}")
+      let .ok g := Impl.infer env (.var 2) | throw (IO.userError "argument atom failed")
+      let some r := Impl.Application.emit f g | throw (IO.userError "actual second application did not emit")
+      unless Impl.primitiveSchemeDecision r == some (meets b a) do
+        throw (IO.userError s!"second application expected structural decision on {repr a}/{repr b}")
+      match Impl.infer env (.app first (.var 2)) with
+      | .ok actual =>
+        unless meets b a do throw (IO.userError "a fixed invariant center admitted a conflicting use")
+        unless actual.parameters == r.parameters && actual.bounds.length == r.bounds.length do
+          throw (IO.userError "application specialized its output packet")
+      | .error _ =>
+        if meets b a then throw (IO.userError "well-typed second application was rejected") else pure ()
+  IO.println "25 actual nested application cases: a fixed invariant centre is carried to its next use."
+
+private def validityPanel : IO Unit := do
+  let badClosed : Scheme := ⟨0,[],.tycon 9 (.inv .int .bool .nil)⟩
+  let lower : Ty (Fin 1) .producer := .tycon 9 (.inv .int (.param 0) .nil)
+  let upper : Ty (Fin 1) .producer := .tycon 9 (.inv (.param 0) .bool .nil)
+  let two : Scheme := ⟨1,[],.record (.cons 0 lower (.cons 1 upper .nil))⟩
+  let shadow : Scheme := ⟨1,[],.record (.cons 0 lower (.cons 0 upper .nil))⟩
+  let separate : Scheme := ⟨2,[],.record (.cons 0 (.tycon 9 (.inv .int (.param 0) .nil))
+    (.cons 1 (.tycon 9 (.inv (.param 1) .bool .nil)) .nil))⟩
+  let upperOnly : Scheme := ⟨1,[],.record (.cons 0 (.tycon 9 (.inv (.param 0) .int .nil))
+    (.cons 1 upper .nil))⟩
+  let caps := [badClosed,two,shadow,separate,upperOnly].map Impl.primitiveSchemeDecision
+  unless caps == [some false,some false,some false,some true,some true] do
+    throw (IO.userError s!"body validity was lost: {repr caps}")
+  IO.println "5 output-only interval controls: malformed ground, coupled and shadowed invalid, independent and bottom satisfiable."
+
+private def capFixture (uppers : List (AnnotationTy (Fin 1)))
+    (lower : Option (AnnotationTy (Fin 1))) :
+    Env × List (Pattern × Expr) :=
+  let bare : AnnotationTy (Fin 1) := .param 0
+  let cases := uppers.map (fun cap => [bare,.arrow cap .unit]) ++
+    (lower.toList.map fun lo => [lo,.arrow bare .unit])
+  let decl : EnumDecl := ⟨[.invariant],cases⟩
+  let sig : Signature := ⟨1,.applied 0 [(.invariant,.param 0)]⟩
+  let branches := (List.range cases.length).map (fun k => (Pattern.ctor 0 k 2,Expr.app (.var 1) (.var 0)))
+  (⟨[sig],[decl]⟩,branches)
+
+private def compoundCaps : IO Unit := do
+  let first : AnnotationTy (Fin 1) := .record [(1,.int)]
+  let second : AnnotationTy (Fin 1) := .record [(2,.bool)]
+  let joined : AnnotationTy (Fin 1) := .record [(1,.int),(2,.bool)]
+  let singleton : AnnotationTy (Fin 1) := .applied 99 [(.covariant,.int)]
+  for (caps,lower,want) in [
+    ([singleton],none,true),([singleton],some singleton,true),([singleton],some first,false),
+    ([first,second],none,true),([first,second],some joined,true),([first,second],some first,false),
+    ([second,first],some joined,true),([second,first],some second,false),
+    ([.arrow .int first,.arrow .int second],some (.arrow .int joined),true),
+    ([.arrow .int first,.arrow .int second],some (.arrow .int first),false)
+  ] do
+    let (env,arms) := capFixture caps lower
+    drive env (.var 0) arms 1 want "closed compound upper"
+  let opposite : AnnotationTy (Fin 1) := .record [(1,.bool)]
+  let (unknownEnv,unknownArms) := capFixture [first,opposite] none
+  let .ok src := Impl.infer unknownEnv (.var 0) | throw (IO.userError "unfused record source rejected")
+  unless (Impl.symbolicCaseCandidate unknownEnv src unknownArms).isSome &&
+      (Impl.symbolicCasePrimitiveDecision unknownEnv src unknownArms).isNone do
+    throw (IO.userError "failure to fuse was treated as a decision")
+  let .ok _ := Impl.infer unknownEnv (.caseE (.var 0) unknownArms)
+    | throw (IO.userError "unfused pair lost the existing fallback witness")
+  IO.println "10 actual compound-cap case controls: single applied cap, joined records and equal-domain arrows; 1 unfused cap pair remains unknown and is accepted by fallback."
+
+private def widthFixture (lowAt : Nat) (wantedKey : Nat) (shadowNeed : Bool) : IO Unit := do
+  let offered : AnnotationTy (Fin 3) := .record [(0,.param 0),(0,.param 1),(1,.param 1)]
+  let wanted : AnnotationTy (Fin 3) :=
+    .record (if shadowNeed then [(wantedKey,.param 2),(wantedKey,.int)] else [(wantedKey,.param 2)])
+  let lo : AnnotationTy (Fin 3) := .param ⟨lowAt % 3,Nat.mod_lt _ (by decide)⟩
+  let decl : EnumDecl := ⟨[.invariant,.invariant,.invariant],
+    [[offered,.arrow wanted .unit],[.int,.arrow lo .unit],[.param 2,.arrow .bool .unit]]⟩
+  let sig : Signature := ⟨3,.applied 0 [(.invariant,.param 0),(.invariant,.param 1),(.invariant,.param 2)]⟩
+  let env : Env := ⟨[sig],[decl]⟩
+  let arms := [0,1,2].map (fun k => (Pattern.ctor 0 k 2,Expr.app (.var 1) (.var 0)))
+  drive env (.var 0) arms 3 (decide (wantedKey < 2) && wantedKey != lowAt)
+    s!"first written width; lower centre {lowAt}, requested label {wantedKey}, shadow {shadowNeed}"
+
+private def widthPanel : IO Unit := do
+  for i in [0,1] do
+    for label in [0,1,2] do
+      for shadow in [false,true] do widthFixture i label shadow
+  IO.println "12 record-width presentations in real case arms: missing field is a verified negative; shadowed fields do not replace first-written observations."
+
+private def headPanel : IO Unit := do
+  for family in [37,38] do
+    for p in [Variance.covariant,.contravariant,.invariant] do
+      for q in [Variance.covariant,.contravariant,.invariant] do
+        let offered : AnnotationTy (Fin 2) := .applied 37 [(p,.param 0)]
+        let demand : AnnotationTy (Fin 2) := .applied family [(q,.param 1)]
+        let decl : EnumDecl := ⟨[.invariant,.invariant],[[offered,.arrow demand .unit]]⟩
+        let signature : Signature := ⟨2,.applied 0 [(.invariant,.param 0),(.invariant,.param 1)]⟩
+        let env : Env := ⟨[signature],[decl]⟩
+        let arms := [(Pattern.ctor 0 0 2,Expr.app (.var 1) (.var 0))]
+        drive env (.var 0) arms 2 (decide (family = 37 ∧ p = q))
+          "identity of open applied head and declared position modes"
+  IO.println "18 open applied-head controls: the wrong resolved family or slot mode is a negative decision, not a missing reader."
+
+private def deepCheck : IO Unit := do
+  let d := 64
+  let chain := (List.range (d-1)).map (fun i => (i,i+1))
+  let ring := (d-1,0)::chain
+  fixture d (by decide) chain [(0,.int)] [(d-1,.int)] true "64-centre positive chain"
+  fixture d (by decide) ring [(0,.int)] [(d-1,.bool)] false "64-centre negative ring"
+  fixture d (by decide) (chain.map Prod.swap) [(0,.int)] [(d-1,.bool)] true "64-centre reverse graph"
+  IO.println "3 actual 64-centre confirmations: compatible chain, incompatible cycle, and reversal."
+
+def main : IO Unit := do
+  for d in [2,3] do
+    let chain := (List.range (d-1)).map (fun i => (i,i+1))
+    let ring := (d-1,0)::chain
+    let backwards := chain.map Prod.swap
+    if pos : 0 < d then
+      for a in bases do
+        for b in bases do
+          fixture d pos chain [(0,a)] [(d-1,b)] (meets a b) s!"chain {d} {repr a}/{repr b}"
+          fixture d pos ring [(0,a)] [(d-1,b)] (meets a b) s!"cycle {d} {repr a}/{repr b}"
+          fixture d pos backwards [(0,a)] [(d-1,b)] true s!"reverse {d} {repr a}/{repr b}"
+  IO.println "150 public cases with 2–3 centres: directed chains, cycles, and reverse reachability; all five primitive values/caps."
+  for a in bases do
+    for b in bases do
+      for c in bases do
+        fixture 3 (by decide) [(0,1),(0,2)] [(0,a)] [(1,b),(2,c)] (meets a (capMeet b c))
+          s!"diamond {repr a}/{repr b}/{repr c}"
+  IO.println "125 public two-successor cases: same centre must meet both reachable caps."
+  structuredPanel
+
+  applicationPanel
+  validityPanel
+
+  compoundCaps
+
+  widthPanel
+
+  headPanel
+
+For V2Run787-deep-public.lean use the imports and fixture definitions above through the line before def main : IO Unit, then replace the main with this fragment.
+private def stamp (n : Nat) (label : String) : IO Unit := do
+  let t ← IO.monoMsNow
+  let out ← IO.getStdout
+  out.putStrLn s!"{t} ms n={n}: {label}"
+  out.flush
+
+def main : IO Unit := do
+  let d := 64
+  let chain := (List.range (d-1)).map (fun i => (i,i+1))
+  let ring := (d-1,0)::chain
+  let cases := [(chain,.int,true,"chain"),(ring,.bool,false,"conflicting cycle"),
+                (chain.map Prod.swap,.bool,true,"reversed chain")]
+  for (edges,hi,expect,label) in cases do
+    let (env,arms) := mkCase d (by decide) edges [(0,.int)] [(d-1,hi)]
+    stamp d s!"starting public {label}"
+    let verdict := Impl.infer env (.caseE (.var 0) arms)
+    match verdict with
+    | .ok result =>
+      unless expect && result.parameters == d do
+        throw (IO.userError "wide case changed its result or accepted an invalid one")
+    | .error _ =>
+      if expect then throw (IO.userError "wide valid case rejected") else pure ()
+    stamp d s!"expected public {label} decision"
+
+=== IdentityNext.lean (proof for a future route, not imported into Impl) ===
+import Goal.Impl
+open Yulang.Goal
+set_option warningAsError true
+set_option autoImplicit false
+namespace NextIdentity
+
+private theorem result_at_arrow {c : CastTable} {d : Demand} {a b : MonoTy}
+    {r : MonoTy} {s : Demand} (sub : Subtype a b)
+    (old : Accepts c (Ty.arrow d b) (Ty.arrow r s)) :
+    Accepts c (Ty.arrow d a) (Ty.arrow r s) := by
+  have output : Accepts c b s := by
+    refine ⟨sub.2.1,old.2.1.2,?_⟩
+    intro n q hq
+    have call := old.2.2 n (.call r q)
+    cases n with
+    | zero => exact (call ⟨trivial,hq⟩).2
+    | succ _ => exact (call ⟨fun _ h => h,hq⟩).2
+  have improved := sub.2.2 c s output
+  refine ⟨⟨old.1.1,sub.1⟩,old.2.1,?_⟩
+  intro n q ask
+  have before := old.2.2 n q ask
+  cases q <;> try (cases n <;> exact before)
+  case call v probe =>
+    cases n with
+    | zero => exact ⟨before.1,improved.2.2 0 probe ask.2⟩
+    | succ n => exact ⟨before.1,improved.2.2 (n+1) probe ask.2⟩
+
+private theorem inter_probe {c : CastTable} {n : Nat} {q : Probe} {a b : Demand} :
+    Probe.holdsAt c n (.inter a b) q ↔ Probe.holdsAt c n a q ∨ Probe.holdsAt c n b q := by
+  cases n <;> cases q <;> first | rfl | simp [Probe.holdsAt,Probe.step]
+
+private def CovariantArrowResult (c : CastTable) (d : Demand) (a b : MonoTy)
+    {p : Polarity} (req : Ty Empty p) : Prop :=
+  match p with
+  | .producer => True
+  | .demand => Accepts c (Ty.arrow d b) req → Accepts c (Ty.arrow d a) req
+
+private theorem arrow_result {c : CastTable} (d : Demand) {a b : MonoTy}
+    (sub : Subtype a b) {p : Polarity} (req : Ty Empty p) :
+    CovariantArrowResult c d a b req := by
+  induction req using Ty.rec (motive_2 := fun _ _ => True) (motive_3 := fun _ _ => True)
+  all_goals try exact True.intro
+  case inter l r il ir =>
+    intro old
+    have hl := il ⟨old.1,old.2.1.1,fun n q fit => old.2.2 n q (inter_probe.mpr (.inl fit))⟩
+    have hr := ir ⟨old.1,old.2.1.2,fun n q fit => old.2.2 n q (inter_probe.mpr (.inr fit))⟩
+    refine ⟨hl.1,old.2.1,fun n q fit => ?_⟩
+    rcases inter_probe.mp fit with left | right
+    · exact hl.2.2 n q left
+    · exact hr.2.2 n q right
+  case arrow =>
+    rename_i mode dom out idom iout
+    cases mode
+    · trivial
+    · exact result_at_arrow sub
+  case any =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      refine ⟨⟨old.1.1,sub.1⟩,trivial,?_⟩
+      intro n q h
+      cases n <;> cases q <;> first | contradiction | exact True.intro
+  case int =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .int (.inl rfl)).elim
+  case bool =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .bool (.inl rfl)).elim
+  case unit =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .unit (.inl rfl)).elim
+  case never =>
+    rename_i mode
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .int trivial).elim
+  case record =>
+    rename_i mode fs ih
+    cases mode
+    · trivial
+    · intro old
+      exact (old.2.2 0 .records trivial).elim
+  case tycon =>
+    rename_i mode f as ih
+    cases mode
+    · trivial
+    · cases as
+      case nil =>
+        intro old
+        exact (old.2.2 0 (.nominal f) (.inl rfl)).elim
+      case cov _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.covariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case contra _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.contravariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case inv _ _ tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.invariant :: tail.modes)) ⟨rfl,rfl⟩).elim
+      case unused tail =>
+        intro old
+        exact (old.2.2 0 (.applied f (.unused :: tail.modes)) ⟨rfl,rfl⟩).elim
+  all_goals rename_i _ impossible; exact Empty.elim impossible
+
+theorem arrow_result_subtype (d : Demand) (valid : d.Valid) {a b : MonoTy} (sub : Subtype a b) :
+    Subtype (Ty.arrow d a) (Ty.arrow d b) :=
+  ⟨⟨valid,sub.1⟩,⟨valid,sub.2.1⟩,fun _table req => arrow_result d sub req⟩
+
+#print axioms arrow_result_subtype
+
+private theorem reflSub (a : MonoTy) (good : a.Valid) : Subtype a a :=
+  ⟨good,good,fun _ _ x => x⟩
+
+private theorem transSub {a b c : MonoTy} (ab : Subtype a b) (bc : Subtype b c) :
+    Subtype a c :=
+  ⟨ab.1,bc.2.1,fun table t h => ab.2.2 table t (bc.2.2 table t h)⟩
+
+private def ParameterBody (ctx : List Binding) (e : Expr)
+    {p : Polarity} (target : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => ∀ input rest, ctx = .parameter input :: rest → e = .var 0 →
+      ∃ t : MonoTy, t.Valid ∧ (∀ table, Guarantees table input t) ∧ Subtype t target
+
+private theorem away_from_parameter {ctx : List Binding} {e : Expr} {p : Polarity}
+    {t : Ty Empty p} (notVar : e ≠ .var 0) : ParameterBody ctx e t := by
+  cases p
+  · intro _ _ _ h
+    exact (notVar h).elim
+  · trivial
+
+private theorem parameter_body_base {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    ParameterBody ctx e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try exact True.intro
+  case var mode ctx idx b t hit use _ =>
+    cases mode
+    · intro input rest context term
+      cases term
+      subst ctx
+      have same : b = .parameter input := Option.some.inj hit.symm
+      subst b
+      cases use with
+      | parameter valid guarantees => exact ⟨t,valid,guarantees,reflSub t valid⟩
+    · trivial
+  case subsume _ _ _ _ _ sub ih =>
+    intro input rest ctx term
+    obtain ⟨type,valid,observe,below⟩ := ih input rest ctx term
+    exact ⟨type,valid,observe,transSub below sub⟩
+  all_goals try (intros; exact True.intro)
+  all_goals apply away_from_parameter; intro bad; contradiction
+
+private def LamBase (enums : List EnumDecl) (ctx : List Binding) (expr : Expr)
+    {p : Polarity} (t : Ty Empty p) : Prop :=
+  match p with
+  | .demand => True
+  | .producer => expr = .lam (.var 0) →
+      ∃ inp : Demand, ∃ out : MonoTy, inp.Valid ∧
+        LocalTyping enums (.parameter inp :: ctx) (.var 0) out ∧
+          ((Ty.arrow inp out) = t ∨ Subtype (Ty.arrow inp out) t)
+
+private theorem away_from_identity {enums : List EnumDecl} {ctx : List Binding}
+    {e : Expr} {p : Polarity} {t : Ty Empty p} (no : e ≠ .lam (.var 0)) : LamBase enums ctx e t := by
+  cases p
+  · exact fun h => (no h).elim
+  · trivial
+
+private theorem identity_lambda_base {enums : List EnumDecl} {ctx : List Binding} {e : Expr}
+    {p : Polarity} {t : Ty Empty p} (typed : LocalTyping enums ctx e t) :
+    LamBase enums ctx e t := by
+  induction typed using LocalTyping.rec
+    (motive_2 := fun _ {_} _ _ => True) (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+  all_goals try exact True.intro
+  case lam ctx inp out body good typed _ =>
+    intro same
+    cases same
+    exact ⟨inp,out,good,typed,.inl rfl⟩
+  case subsume _ _ _ _ _ below ih =>
+    intro same
+    obtain ⟨inp,out,good,body,prior⟩ := ih same
+    exact ⟨inp,out,good,body,.inr (prior.elim (fun eq => eq.symm ▸ below) (fun old => transSub old below))⟩
+  all_goals try (intros; exact True.intro)
+  all_goals apply away_from_identity; intro h; contradiction
+
+private def idPacket : Scheme := ⟨1,[],Ty.arrow (.param 0) (.param 0)⟩
+
+theorem identity_packet_covers_every_target (env : Env) (target : MonoTy)
+    (typed : Typing env (.lam (.var 0)) target) :
+    ∃ u, idPacket.Instance u ∧ Subtype u target := by
+  obtain ⟨inp,out,inOK,body,below⟩ := identity_lambda_base typed rfl
+  obtain ⟨t,valid,obs,sub⟩ := parameter_body_base body inp _ rfl rfl
+  let x : Assignment 1 := fun p _ => match p with
+    | .producer => t
+    | .demand => inp
+  have witness : idPacket.Instance (.arrow inp t) := by
+    refine ⟨⟨inOK,valid⟩,x,fun _ => ⟨inOK,valid,obs⟩,?_ ,rfl⟩
+    intro _ h
+    cases h
+  have rebuilt := arrow_result_subtype inp inOK sub
+  exact ⟨_,witness,below.elim (fun eq => eq ▸ rebuilt) (fun weak => transSub rebuilt weak)⟩
+
+theorem identity_packet_sound (env : Env) (t : MonoTy) (witness : idPacket.Instance t) :
+    Typing env (.lam (.var 0)) t := by
+  obtain ⟨_,x,coh,_,rfl⟩ := witness
+  let i : Fin idPacket.parameters := ⟨0,by change 0 < 1; decide⟩
+  exact .lam (coh i).1 (.var rfl (.parameter (coh i).2.1 (coh i).2.2))
+
+theorem identity_packet_live : ∃ t, idPacket.Instance t := by
+  let x : Assignment 1 := fun _ _ => .int
+  have mirror : Impl.Mirrored (x .producer 0) (x .demand 0) :=
+    Impl.Ground.closed_annotation_mirrored .int
+  exact ⟨Ty.arrow .int .int,⟨mirror.2.1,mirror.1⟩,x,
+    (fun _ => ⟨mirror.2.1,mirror.1,fun c d q h => (mirror.2.2 c d q).mp h⟩),
+    (fun _ h => by cases h),rfl⟩
+
+theorem identity_packet_exact (env : Env) (target : MonoTy) :
+    Typing env (.lam (.var 0)) target ↔ ∃ u, idPacket.Instance u ∧ Subtype u target :=
+  ⟨identity_packet_covers_every_target env target,
+    fun ⟨u,inst,sub⟩ => .subsume (identity_packet_sound env u inst) sub⟩
+
+#print axioms identity_packet_covers_every_target
+#print axioms identity_packet_sound
+#print axioms identity_packet_live
+#print axioms identity_packet_exact
+
+end NextIdentity
+
+=== ReadViewsNext.lean (strict check on exact published source, exit 0) ===
+'NextLambdaViews.two_reads_typeable' depends on axioms: [propext, Quot.sound]
+'NextLambdaViews.no_shared_positive_read' depends on axioms: [propext]
+'NextLambdaViews.separated_reads_packet_sound' depends on axioms: [propext, Quot.sound]
+import Goal.Impl
+
+open Yulang.Goal
+
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace NextLambdaViews
+
+private abbrev need : Demand := .inter .int .bool
+
+private theorem different_views (c : CastTable) :
+    Guarantees c need (.int : MonoTy) ∧ Guarantees c need (.bool : MonoTy) := by
+  constructor
+  · intro n q h
+    cases n <;> cases q <;> first | exact True.intro | exact .inl h
+  · intro n q h
+    cases n <;> cases q <;> first | exact True.intro | exact .inr h
+
+private abbrev expr : Expr := .lam (.record [(0,.var 0),(1,.var 0)])
+private abbrev out : MonoTy := .record (.cons 0 .int (.cons 1 .bool .nil))
+
+/-- An intersection input permits two different positive local reads. -/
+theorem two_reads_typeable (env : Env) : Typing env expr (.arrow need out) := by
+  apply LocalTyping.lam (input := need) (by exact ⟨trivial,trivial⟩)
+  apply LocalTyping.record
+  apply FieldsTyping.cons
+  · exact .var rfl (.parameter trivial (fun c => (different_views c).1))
+  · apply FieldsTyping.cons
+    · exact .var rfl (.parameter trivial (fun c => (different_views c).2))
+    · exact .nil
+
+/-- Modeling every read by a single positive centre would exclude the
+preceding valid typing. This is not a nonexistence claim for a scheme
+that represents separate positive read constraints. -/
+theorem no_shared_positive_read (x : Assignment 1) (coh : Coherent x)
+    (eq : x .demand 0 = need) :
+    ¬ ((∀ c, Guarantees c (x .producer 0) (Ty.int : Demand)) ∧
+       (∀ c, Guarantees c (x .producer 0) (Ty.bool : Demand))) := by
+  intro h
+  have both := Impl.PrimitiveCase.incompatible_primitive_uppers_force_both_views_to_bottom
+    x coh 0 .int .bool .intBool
+    (h.1 CastTable.empty 0 .int (.inl rfl)) (h.2 CastTable.empty 0 .bool (.inl rfl))
+  have forbidden := both .demand CastTable.empty 0 .unit
+  rw [eq] at forbidden
+  simp [Probe.holdsAt,Probe.step,CastTable.empty] at forbidden
+
+#print axioms two_reads_typeable
+#print axioms no_shared_positive_read
+
+/-- The shared *input* can be the intersection of per-read demands,
+without requiring the positive result types to coincide. -/
+private abbrev separatedReadPacket : Scheme :=
+  ⟨2,[],.arrow (.inter (.param 0) (.param 1))
+    (.record (.cons 0 (.param 0) (.cons 1 (.param 1) .nil)))⟩
+
+private theorem left_read {c : CastTable} {n : Nat} {q : Probe} {a b : Demand} :
+    Probe.holdsAt c n a q → Probe.holdsAt c n (.inter a b) q := by
+  intro h
+  cases n <;> cases q <;> first | exact True.intro | exact .inl h
+
+private theorem right_read {c : CastTable} {n : Nat} {q : Probe} {a b : Demand} :
+    Probe.holdsAt c n b q → Probe.holdsAt c n (.inter a b) q := by
+  intro h
+  cases n <;> cases q <;> first | exact True.intro | exact .inr h
+
+theorem separated_reads_packet_sound (env : Env) (t : MonoTy)
+    (w : separatedReadPacket.Instance t) : Typing env expr t := by
+  obtain ⟨_,x,coh,_,rfl⟩ := w
+  have a := coh (0 : Fin 2)
+  have b := coh (1 : Fin 2)
+  apply LocalTyping.lam (input := .inter (x .demand 0) (x .demand 1)) (by exact ⟨a.1,b.1⟩)
+  apply LocalTyping.record
+  apply FieldsTyping.cons
+  · exact .var rfl (.parameter a.2.1 (fun c n q h => left_read (a.2.2 c n q h)))
+  · apply FieldsTyping.cons
+    · exact .var rfl (.parameter b.2.1 (fun c n q h => right_read (b.2.2 c n q h)))
+    · exact .nil
+
+#print axioms separated_reads_packet_sound
+
+end NextLambdaViews
