@@ -22,6 +22,7 @@ CHROMIUM="$(command -v chromium)" npm test
 インストール済みの場合は省略できる。`npm test` はビルド済みの Wasm と
 `dist/` を検査する。開発用サーバーは `npm run dev` で起動する。
 Rust の変更後は `npm run build:wasm` で再生成する。
+[Wasm の計測結果と再現手順](MEASUREMENTS.md)では編集と再実行を分けている。
 
 Worker は直前にコンパイルできたソースと実行イメージを一組だけ保持する。
 同じソースの再実行でも VM の状態と出力は毎回新しくする。ソースが異なる場合は

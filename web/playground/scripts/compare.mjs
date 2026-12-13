@@ -1,0 +1,100 @@
+// One process and one precompiled module per implementation. Each pair
+// gets fresh instances. No browser, bundler, network or disk in a sample.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { performance } from "node:perf_hooks";
+
+if (!process.argv[2]) throw new Error("Expected the Yulang2 wasm-bindgen output directory");
+const legacy = pathToFileURL(resolve(process.argv[2], "wasm.js"));
+const candidate = new URL("../src/wasm/yu_playground.js", import.meta.url);
+function load(glue) {
+    const bytes = readFileSync(new URL(glue.href.replace(/\.js$/, "_bg.wasm")));
+    return {glue, module: new WebAssembly.Module(bytes), bytes: bytes.length};
+}
+
+const builds = {legacy: load(legacy), candidate: load(candidate)};
+const cases = [
+    ["console", "../../../examples/playground/console.yu", "1 + 2", "hello from Yulang\n3\n"],
+    ["list", "../../../examples/playground/list-update.yu", "= 6", "[2, 6, 4]\n"],
+    ["effect", "../examples/yulang2-effects.yu", "k 42", "42\n"],
+    ["types", "../../../examples/playground/types.yu", "id 42", "(42, Yulang)\n"],
+].map(([label, path, initial, expected]) => {
+    const source = readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.ok(source.includes(initial));
+    const edits = Array.from({length: 5}, (_, index) => {
+        const value = 10 + index;
+        const before = initial.split(" ").at(-1);
+        const after = label === "console" ? value + 1 : value;
+        return [source.replace(initial, initial.replace(before, String(value))),
+            expected.replace(label === "console" ? "3" : before, String(after))];
+    });
+    return {label, source, expected, edits};
+});
+const records = [];
+const start = performance.now();
+
+async function measure(build, sample) {
+    const {glue, module} = builds[build];
+    const api = await import(glue.href + "?sample=" + sample);
+    api.initSync({module});
+    const session = build === "candidate" ? new api.Playground() : null;
+    function run(source) {
+        return session ? JSON.parse(session.run(source)) : api.run(source, "en");
+    }
+    function verify(out, expected) {
+        assert.ok(session ? !out.error : out.ok, JSON.stringify(out.error ?? out.diagnostics));
+        // Each example prints exactly one line per write. The old
+        // playground numbers writes, while the new worker uses CLI stdout.
+        let index = 0;
+        const numbered = expected.replace(/^.+/gm, line => "Out " + (++index) + ": " + line);
+        assert.equal(out.stdout, session ? expected : numbered);
+    }
+    function record(label, count, elapsed) {
+        records.push({build, sample, label, count, us: elapsed * 1000 / count});
+    }
+    const first = run(cases[0].source);
+    verify(first, cases[0].expected);
+    for (let j = 0; j < cases.length; j++) {
+        const {label, edits} = cases[(sample + j) % cases.length];
+        let elapsed = 0;
+        for (const [source, expected] of edits) {
+            const t = performance.now();
+            const output = run(source);
+            elapsed += performance.now() - t;
+            verify(output, expected);
+            if (session) assert.equal(output.cached, false);
+        }
+        record(label + "/edit", edits.length, elapsed);
+        const [source, expected] = edits.at(-1);
+        elapsed = 0;
+        for (let i = 0; i < 32; i++) {
+            const t = performance.now();
+            const output = run(source);
+            elapsed += performance.now() - t;
+            verify(output, expected);
+            if (session) assert.equal(output.cached, true);
+        }
+        record(label + "/repeat", 32, elapsed);
+    }
+    session?.free();
+}
+
+for (let sample = 0; sample <= 3; sample++) {
+    const order = sample % 2 ? ["candidate", "legacy"] : ["legacy", "candidate"];
+    for (const build of order) await measure(build, sample);
+}
+const wall = performance.now() - start;
+for (const record of records) console.log(JSON.stringify(record));
+console.error({wallMs: wall, legacy: builds.legacy.bytes, candidate: builds.candidate.bytes});
+for (const label of new Set(records.map(r => r.label))) {
+    const columns = [label];
+    for (const build of ["legacy", "candidate"]) {
+        const [lo, mid, hi] = records
+            .filter(r => r.sample > 0 && r.label === label && r.build === build)
+            .map(r => r.us).sort((a, b) => a - b).map(n => n.toFixed(2));
+        columns.push(mid + " (" + lo + "–" + hi + ")");
+    }
+    console.error(columns.join(" | "));
+}
