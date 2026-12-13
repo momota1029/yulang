@@ -2909,6 +2909,14 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 空の結果型なら、深さ切れ以外では継続にも handler の腕にも戻らず、異常終了のメッセージを保存する。
 構文木からの番号付け、Rust 実装の同値性は証明に含まない。
 [RunUnion](../RunUnion.lean) で Yulang の入力例ごとに Lean と Rust を照合する。
+再帰本体の呼び出し先と戻り型に加え、handler では各命令と腕の並びも照合する。
+リポジトリ直下で以下を実行すると、保存前と読み戻し後の結果を複数の深さで比較できる。
+
+```sh
+(cd lean && lake build Fresh.UnionPacked Fresh.HandlerExport --wfail)
+(cd lean && lake env lean --trust=0 --run RunUnion.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check
+```
 
 #### 同じ型判断から全ての単相な入口を生成する
 

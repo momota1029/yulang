@@ -1,4 +1,5 @@
 import Fresh.UnionPacked
+import Fresh.HandlerExport
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -30,6 +31,33 @@ def entry (r : Specialize.Record) :=
     | types => String.intercalate " | " types
   Json.arr #[toJson r.pc,toJson output,toJson r.calls]
 
+open Fresh.Effect.Branch.Machine.Export (mark pat value) in
+open Fresh.Effect.Branch.Machine.Export renaming tag → wireTag in
+def token {n : Nat} : Action.Tape.Token n → Json
+  | .lit v => wireTag "Lit" (value v)
+  | .read i => wireTag "Read" (toJson i)
+  | .seq => .str "Seq"
+  | .tag s => wireTag "Tag" (toJson s)
+  | .zero => .str "Zero"
+  | .send m b => wireTag "Send" (toJson (mark m,b != 0))
+  | .resume i r => wireTag "Resume" (toJson (i,r))
+  | .resumeVar i j => wireTag "ResumeVar" (toJson (i,j))
+  | .cases b => wireTag "Cases" (toJson b)
+  | .install ops vals => wireTag "Install" (toJson (ops,vals))
+  | .arm m p g more => wireTag "Arm" (.arr #[toJson (m.map mark),pat p,toJson g,toJson more])
+
+-- The outer code uses different traversal orders in the two formats.
+-- Rebuild the shared bodies, then compare handler arrays in program order.
+def actions (i : Nat) : Code → List (Nat × Json) → List (Nat × Json)
+  | .action (some p) k,t =>
+    let h := Specialize.Flat.freeze p
+    (i,Json.mkObj [("fuel",toJson h.fuel),("code",toJson (h.items.map token))]) :: actions i k t
+  | .save _ b k,t => actions i b (actions i k t)
+  | .test a b k,t => actions i a (actions i b (actions i k t))
+  | .ret,t | .stop,t => t
+  | .push _ k,t | .action none k,t | .load _ k,t | .call _ k,t
+  | .op _ k,t | .display k,t => actions i k t
+
 def sample (src : String) (d : Defs) (names : List Nat)
     (fuel : Nat := 65536) (rejection : Option Json := none) : IO Unit := do
   let report := (Module.mk names d).build 0 .bool
@@ -38,6 +66,7 @@ def sample (src : String) (d : Defs) (names : List Nat)
   if code.map (shape ·.returns) != other.map (shape ·.returns) then throw (IO.userError src)
   let mut samples := #[]
   let mut entries := #[]
+  let mut handlers := []
   let built := Specialize.produce ⟨names,d⟩
   if built.pops != report.pops then throw (IO.userError src)
   if let some p := code then
@@ -46,6 +75,8 @@ def sample (src : String) (d : Defs) (names : List Nat)
     let some image := Specialize.unpack file | throw (IO.userError src)
     let table := Specialize.load image
     entries := (file.entries.map entry).toArray
+    let some bodies := Specialize.readBodies file.bodies | throw (IO.userError src)
+    handlers := bodies.flatMap fun (i,c) => actions i c []
     let some main := table.read (Specialize.key 0 .bool) | throw (IO.userError src)
     if main.returns != atoms.filter p.returns then throw (IO.userError src)
     for n in [0,1,2,3,4,7,12] do
@@ -56,7 +87,7 @@ def sample (src : String) (d : Defs) (names : List Nat)
       samples := samples.push (toJson (n,outcome v))
   else if built.packed.isSome then throw (IO.userError src)
   IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson (code.map fun p => shape p.returns)),
-    ("samples",.arr samples),("fuel",toJson fuel),("rejection",toJson rejection)]).compress
+    ("samples",.arr samples),("handlers",toJson handlers),("fuel",toJson fuel),("rejection",toJson rejection)]).compress
 
 def choices (i : Nat) : List (String × Expr) :=
   [("\"ok\"",.lit i (.text "ok")), ("1",.lit i (.num 1)),
@@ -115,6 +146,13 @@ def rejected (s : String) (x : Source 0) (cause : Json) : IO Unit :=
   sample (definitions ++ s) (fun _ => ⟨0,.action 1 (Action.prepare 80 x)⟩) [0] 80 (some cause)
 
 def compare : IO Unit := do
+  let pair := Expr.binary 1 .add (.action 2 (Action.prepare 80 (chain (request true))))
+    (.action 3 (Action.prepare 80 ((Source.action (.send (raw ⟨1,0⟩) false)).apply (.dot (scope 1)))))
+  sample (definitions ++ "((ask::choose true).run.finish) + ((other::choose false).finish)")
+    (fun _ => ⟨0,pair⟩) [0] 80
+  let sends := List.replicate 80 "ask::choose true"
+  let block := (List.replicate 79 (request true)).foldl Term.bind (request true)
+  recursive ("{" ++ String.intercalate "; " sends ++ "}.run.finish") (chain block) 2048
   for b in [true,false] do
     let send := "ask::choose " ++ toString b
     let a := Source.action (request b)

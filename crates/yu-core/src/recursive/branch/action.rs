@@ -11,6 +11,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+mod tape;
+
 #[derive(Debug)]
 pub struct Action {
     code: Instr,
@@ -27,6 +29,7 @@ pub enum Error {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(try_from = "Wire")]
 pub struct Closed {
+    #[serde(serialize_with = "tape::serialize")]
     pub(super) code: Instr,
     pub(super) fuel: usize,
     #[serde(skip)]
@@ -110,6 +113,7 @@ impl Action {
 
 #[derive(Deserialize)]
 struct Wire {
+    #[serde(deserialize_with = "tape::deserialize")]
     code: Instr,
     fuel: usize,
 }

@@ -50,6 +50,13 @@ fn num(n: u64) -> Outcome {
 }
 
 #[test]
+fn a_long_request_sequence_reloads_at_the_default_json_depth() {
+    let requests = vec!["ask::choose true"; 80].join("; ");
+    let p = compile(&format!("{ASK}{{{requests}}}.run.finish"));
+    check(&p, num(8));
+}
+
+#[test]
 fn resumption_consumes_the_inner_handler_and_unmatched_payloads_pass_through() {
     for (expr, n) in [
         ("(ask::choose true).run.finish", 7),

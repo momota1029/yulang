@@ -10,6 +10,7 @@ use yu_core::{
 struct Case {
     source: String,
     fuel: usize,
+    handlers: Vec<(usize, Json)>,
     rejection: Option<Rejection>,
     ty: Option<String>,
     samples: Vec<(usize, Json)>,
@@ -50,11 +51,13 @@ fn outcome(exit: Exit<Outcome>) -> Json {
 
 pub(super) fn check(lib: &Prelude) {
     let (mut accepted, mut rejected, mut executions) = (0, 0, 0);
+    let (mut handler_count, mut tokens) = (0, 0);
     let (mut instances, mut direct, mut switches) = (0, 0, 0);
     for line in io::stdin().lines() {
         let Case {
             source,
             fuel,
+            handlers,
             rejection,
             ty,
             samples,
@@ -64,7 +67,7 @@ pub(super) fn check(lib: &Prelude) {
             Err(e) => {
                 assert_eq!(e.cause, expected(rejection), "{source}");
                 assert!(
-                    ty.is_none() && samples.is_empty() && entries.is_empty(),
+                    ty.is_none() && samples.is_empty() && entries.is_empty() && handlers.is_empty(),
                     "{source}"
                 );
                 rejected += 1;
@@ -74,6 +77,18 @@ pub(super) fn check(lib: &Prelude) {
                 assert_eq!(Some(result(&p)), ty, "{source}");
                 assert!(!samples.is_empty(), "{source}");
                 let wire = serde_json::to_vec(p.image()).unwrap();
+                let json: Json = serde_json::from_slice(&wire).unwrap();
+                let mut actual = Vec::new();
+                for (i, body) in json["bodies"].as_array().unwrap().iter().enumerate() {
+                    for item in body["code"].as_array().unwrap() {
+                        if let Some(h) = item.get("Action") {
+                            actual.push((i, h.clone()));
+                            handler_count += 1;
+                            tokens += h["code"].as_array().unwrap().len();
+                        }
+                    }
+                }
+                assert_eq!(actual, handlers, "{source}");
                 let image: Image = serde_json::from_slice(&wire).unwrap();
                 entries.sort_unstable_by_key(|r| r.0);
                 let actual: Vec<_> = image
@@ -107,6 +122,7 @@ pub(super) fn check(lib: &Prelude) {
         }
     }
     assert!(accepted > 0 && rejected > 0 && direct > 0 && switches > 0);
+    println!("{handler_count} stored handlers, {tokens} tokens matched Lean");
     println!("{instances} entries, {direct} direct calls, {switches} tag switches matched Lean");
     println!("union programs: {accepted} accepted, {rejected} rejected, {executions} observations");
 }

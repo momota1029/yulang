@@ -78,7 +78,9 @@ fn limit(s: Option<String>) -> Result<usize, String> {
 fn execute(result: Option<Exit<Outcome>>) -> Result<(), String> {
     match result {
         Some(Exit::Return(Outcome::Value(v))) => println!("{v}"),
-        Some(Exit::Return(Outcome::Timeout)) => return Err("call depth exceeded".into()),
+        Some(Exit::Return(Outcome::Timeout)) => {
+            return Err("execution limit exceeded (call depth or handler steps)".into());
+        }
         Some(Exit::Abort(msg)) => return Err(msg.to_string()),
         None => return Err("invalid program".into()),
     }
