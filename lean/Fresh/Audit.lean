@@ -24,6 +24,9 @@ open Fresh
 #print axioms Fresh.Condition.Stack.equivalence
 #print axioms Fresh.Condition.Stack.all_any
 #print axioms Fresh.Condition.Backup.snapshot
+#print axioms Fresh.Interval.UnionFlow.ScriptJoin.typed
+#print axioms Fresh.Interval.UnionFlow.ScriptJoin.demand
+#print axioms Fresh.Interval.UnionFlow.ScriptJoin.live
 
 private def readX (label : String) : Expr :=
   .get (.branch (.var 0) (.record "x" (.lit .int)) (.record label (.lit .str))) "x"
