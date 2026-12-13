@@ -14,6 +14,7 @@ mod callback;
 pub(super) use callback::{Callback, Visibility};
 mod catalog;
 mod emit;
+mod graph;
 pub(super) use catalog::{Catalog, Template};
 
 #[derive(Default)]
@@ -22,6 +23,7 @@ pub(super) struct Effects {
     active: Vec<usize>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
+    routes: HashMap<usize, graph::Routes>,
 }
 
 #[derive(Clone)]
@@ -50,6 +52,7 @@ enum Port {
 pub(super) struct Resumption {
     spec: Rc<Template>,
     owner: usize,
+    operation: usize,
     reply: Ty,
     raw: Port,
     wrapped: Port,
@@ -184,8 +187,15 @@ impl Driver<'_> {
             }
             x => x,
         };
-        if !wrap {
-            let pc = self.steps.len();
+        let pc = self.steps.len();
+        if wrap {
+            self.effects
+                .routes
+                .entry(k.owner)
+                .or_default()
+                .wraps
+                .push((pc, k.operation));
+        } else {
             self.effects
                 .sends
                 .extend(k.suffix.iter().cloned().map(|q| Occurrence { pc, ..q }));

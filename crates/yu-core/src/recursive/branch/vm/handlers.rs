@@ -65,6 +65,12 @@ fn table(steps: &[Step], id: usize) -> Option<&Code> {
 }
 
 impl Op {
+    pub(crate) fn finishes(steps: &[Step], next: usize, owner: usize, dest: Option<usize>) -> bool {
+        matches!(steps.get(next), Some(Step::Handler(op))
+            if matches!(op.as_ref(), Self::Finish { owner: id, result }
+                if *id == owner && *result == dest))
+    }
+
     pub(super) fn valid(
         &self,
         pc: usize,
@@ -283,8 +289,7 @@ impl Runtime {
                 let reply = read(*answer, cells);
                 let h = table(steps, *owner)?;
                 let tail = *wrap
-                    && matches!(steps.get(pc),Some(Step::Handler(op))
-                    if matches!(op.as_ref(),Op::Finish{owner:id,result} if owner==id && result==dest))
+                    && Op::finishes(steps, pc, *owner, *dest)
                     && self
                         .frames
                         .frames()

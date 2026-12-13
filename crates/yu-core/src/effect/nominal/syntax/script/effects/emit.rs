@@ -26,10 +26,8 @@ impl Driver<'_> {
         };
         self.effects.active.pop();
         let mut action = self.effects.sends.split_off(start);
-        let choices = choice_edges(owner, &self.steps);
-        mark_loops(owner, &self.steps, &mut action, &choices);
+        let graph = graph::Graph::action(owner, &self.steps, &mut action, &self.effects.routes);
         let body_end = self.cells.len();
-        let stop = self.steps.len();
         let mut results = Vec::new();
         self.emit_control(Control::Yield(owner));
         if spec.values.is_empty() {
@@ -54,6 +52,7 @@ impl Driver<'_> {
         // Seed recursive calls from normal returns. At the final join we
         // also connect every recursive result to the complete output.
         let wrapped = self.join_arms(&results, site)?;
+        let arm_start = self.effects.sends.len();
         let mut clauses = Vec::new();
         let mut suffixes = HashMap::new();
         let mut covered = std::collections::HashSet::new();
@@ -70,13 +69,14 @@ impl Driver<'_> {
             let continuation = if k != "_" {
                 let suffix = suffixes
                     .entry(*id)
-                    .or_insert_with(|| residual(&self.steps[..stop], &action, *id, owner, &choices))
+                    .or_insert_with(|| graph.residual(&action, *id))
                     .clone();
                 Some((
                     k.as_str(),
                     Data::Resume(Rc::new(Resumption {
                         spec: spec.clone(),
                         owner,
+                        operation: *id,
                         reply,
                         raw,
                         wrapped,
@@ -100,6 +100,11 @@ impl Driver<'_> {
                 }
                 self.emit_control(Control::Pass(owner));
             }
+        }
+        let routes = self.effects.routes.entry(owner).or_default();
+        routes.capture(owner, &action, &clauses);
+        if arm_start == self.effects.sends.len() {
+            routes.collapse_tail(owner, &self.steps, &clauses);
         }
         // A partial or guarded operation pattern still has a forwarding
         // path, even when its actual payload happened to match.
@@ -199,116 +204,4 @@ impl Driver<'_> {
         }
         Ok((miss, total))
     }
-}
-
-// A junction can retry the suffix strictly after an offer. It does
-// not re-evaluate the earlier operands of the comparison.
-fn choice_edges(owner: usize, steps: &[Step]) -> HashMap<usize, Vec<usize>> {
-    let mut choices = HashMap::<usize, Vec<usize>>::new();
-    for (pc, step) in steps.iter().enumerate().skip(owner + 1) {
-        if let Step::Offer { end, .. } = step {
-            choices.entry(*end).or_default().push(pc + 1);
-        }
-    }
-    choices
-}
-
-// A later occurrence with the same operation does not by itself
-// imply a cycle. Only a backwards edge enclosing a send can repeat it.
-// Carry this fact when a resume summarizes several sites at one PC.
-fn mark_loops(
-    owner: usize,
-    steps: &[Step],
-    action: &mut [Occurrence],
-    choices: &HashMap<usize, Vec<usize>>,
-) {
-    if action.is_empty() {
-        return;
-    }
-    action.sort_by_key(|q| q.pc);
-    let mut start = steps.len();
-    let mut at = action.len();
-    for pc in (owner + 1..steps.len()).rev() {
-        if let Step::Jump(target) = steps[pc]
-            && target > owner
-            && target <= pc
-        {
-            start = start.min(target);
-        }
-        if let Step::Resolve { .. } = steps[pc]
-            && let Some(target) = choices.get(&pc).and_then(|v| v.first())
-        {
-            start = start.min(*target);
-        }
-        while at > 0 && action[at - 1].pc == pc {
-            at -= 1;
-            action[at].repeats |= start <= pc;
-        }
-    }
-}
-
-// ScriptSuffix.exact. Start after each matching request, not at
-// the request. Only a back edge can revisit the very same send.
-// Each distinct operation shares a traversal across all its arms.
-fn residual(
-    steps: &[Step],
-    action: &[Occurrence],
-    id: usize,
-    owner: usize,
-    choices: &HashMap<usize, Vec<usize>>,
-) -> Rc<[Occurrence]> {
-    let mut todo = Vec::new();
-    // One resume instruction can stand for several successive requests
-    // from an earlier continuation. Retain their source order at this site.
-    let mut earliest = HashMap::new();
-    for (i, q) in action.iter().enumerate() {
-        if q.operation == id && !q.hidden.contains(&owner) {
-            todo.push(q.pc + 1);
-            earliest.entry(q.pc).or_insert(i);
-        }
-    }
-    if todo.is_empty() {
-        return Rc::from([]);
-    }
-    let mut live = vec![false; steps.len() - owner];
-    while let Some(pc) = todo.pop() {
-        if pc <= owner || pc >= steps.len() || std::mem::replace(&mut live[pc - owner], true) {
-            continue;
-        }
-        match &steps[pc] {
-            Step::Jump(target) => {
-                todo.push(*target);
-                continue;
-            }
-            Step::Unless { target, .. } => todo.push(*target),
-            Step::Resolve { .. } => {
-                if let Some(xs) = choices.get(&pc) {
-                    todo.extend(xs);
-                }
-            }
-            Step::Handler(op) => match op.as_ref() {
-                Control::Enter(h) => todo.extend(h.clauses.iter().map(|c| c.entry)),
-                Control::Finish { owner: id, .. } => {
-                    if let Step::Handler(op) = &steps[*id]
-                        && let Control::Enter(h) = op.as_ref()
-                    {
-                        todo.push(h.after);
-                    }
-                    continue;
-                }
-                _ => (),
-            },
-            _ => (),
-        }
-        todo.push(pc + 1);
-    }
-    let mut out = Vec::new();
-    for (i, q) in action.iter().enumerate() {
-        let same = earliest.get(&q.pc);
-        let reached = live[q.pc - owner];
-        if reached || same.is_some_and(|n| i > *n || q.repeats) {
-            out.push(q.clone());
-        }
-    }
-    out.into()
 }

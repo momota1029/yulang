@@ -316,3 +316,45 @@ empty()"),
         ["1", "()"]
     );
 }
+
+#[test]
+fn wrapped_resumes_can_repeat_another_operation_in_the_action_or_arm() {
+    let source = "act ask:
+    our get: () -> int
+act more:
+    our get: () -> int
+my h (a:[ask] _) = catch a: ask::get(), k -> $$
+my outer (a:[more] _) = catch a: more::get(), k -> k 5
+outer (h (ask::get() + more::get()))";
+    let once = source.replace("$$", "h (k 1)");
+    assert_eq!(run(&once).0, ["6"]);
+    let between = once.replace("more::get()))", "more::get() + ask::get()))");
+    assert_eq!(run(&between).0, ["7"]);
+    for arm in [
+        "k 1 + k 2",
+        "k 1 + h (k 2)",
+        "h (k 1) + k 2",
+        "h (k 1) + h (k 2)",
+    ] {
+        let twice = source.replace("$$", arm);
+        assert!(
+            matches!(compile(&twice).err().unwrap().cause, Cause::Unhandled(_)),
+            "{twice}"
+        );
+        assert_eq!(
+            run(&twice.replace("k -> k 5", "k -> outer (k 5)")).0,
+            ["13"]
+        );
+    }
+    let recursive = source
+        .replace("ask::get() + more::get()", "ask::get() + ask::get()")
+        .replace("$$", "h (k (more::get()))");
+    assert!(matches!(
+        compile(&recursive).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+    assert_eq!(
+        run(&recursive.replace("k -> k 5", "k -> outer (k 5)")).0,
+        ["10"]
+    );
+}
