@@ -36,6 +36,8 @@ import Fresh.UnionIndexBinding
 import Fresh.UnionAnnotation
 import Fresh.UnionCapturedProgram
 import Fresh.UnionReturnStartup
+import Fresh.EffectReplyTyping
+import Fresh.EffectCondition
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.

@@ -10444,3 +10444,49 @@ end Fresh.Interval.UnionFlow.Returns.Cells.Tests
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.complete
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.principal
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.end_to_end
+
+namespace Fresh.Effect.Branch.Reply.Tests
+
+-- The first branch consumes the Boolean response of the computation.
+-- Only its false path re-enters the same saved continuation.
+def search : Reply 0 := .test (.resume 0) (.lit (.bit true)) (.resume 1)
+def request : Term 0 := .send (raw ⟨0,0⟩) true
+def ask : Term 0 := .casesOf (.isZero request)
+  (arms (.lit (.bit false)) (.lit (.bit true)))
+def attempt : Term 0 := .handle ask root (.only [0])
+  (.cons ⟨0,0⟩ none (lower id search) none .nil) .nil
+def closed : Term 0 := .handle attempt root (.only [0])
+  (.cons ⟨0,0⟩ none (.lit (.bit false)) none .nil) .nil
+
+#guard (attempt.infer {}).isSome
+#guard (attempt.infer {}).any (fun s => !s.row.isEmpty)
+#guard (closed.infer {}).any (fun s => s.row.isEmpty)
+#guard (lower id search).infer {cont := [⟨[.int ()],[]⟩]} |>.isNone
+#guard ((lower id (.apply (.lit (.bit true))) : Term 0).infer {cont := [⟨booleans,[]⟩]}).isNone
+
+def observe (e : Term 0) := match Machine.run 128 (Machine.start (Machine.emit e)) with
+  | some (.ret v) => v
+  | _ => none
+#guard observe closed == some (.bit true)
+#guard observe (.bind (.lit (.int 9)) (lower id
+  (.test (.lit (.bit false)) (.lit (.int 0)) (.var 0)))) == some (.int 9)
+
+end Fresh.Effect.Branch.Reply.Tests
+
+#print axioms Fresh.Effect.Branch.Reply.evaluation
+#print axioms Fresh.Effect.Branch.Reply.exact
+#print axioms Fresh.Effect.Branch.Reply.safe
+#print axioms Fresh.Effect.Branch.Reply.size
+#print axioms Fresh.Effect.Branch.Reply.executes
+#print axioms Fresh.Effect.Branch.Reply.shallow
+#print axioms Fresh.Effect.Branch.Reply.retry
+#print axioms Fresh.Condition.needed
+#print axioms Fresh.Condition.correct
+#print axioms Fresh.Condition.bounded
+#print axioms Fresh.Condition.branch_row
+#print axioms Fresh.Condition.lazy_row
+#print axioms Fresh.Condition.short
+#print axioms Fresh.Condition.next
+#print axioms Fresh.Condition.empty_any_or
+#print axioms Fresh.Condition.empty_all_and
+#print axioms Fresh.Condition.no_capture
