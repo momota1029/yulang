@@ -1,0 +1,252 @@
+//! §6.2–4. An attached impl supplies the receiver implicitly. Check
+//! field projections against the generic declaration once, before
+//! substituting any concrete arguments (Impl.Program.Projection).
+use super::super::{acts, children, declarations, roles};
+use super::*;
+use std::collections::HashSet;
+
+#[derive(Default)]
+pub(super) struct Catalog {
+    roles: HashMap<String, Role>,
+    // None records a collision, to be diagnosed at the method use.
+    methods: HashMap<String, Option<String>>,
+}
+
+type Projections = HashMap<String, String>;
+
+struct Role {
+    output: String,
+    default: Option<Base>,
+    methods: HashSet<String>,
+    // Only the owner and key select an impl. Outputs cannot break ties.
+    instances: HashMap<String, HashMap<Base, Option<Projections>>>,
+}
+
+impl Catalog {
+    pub fn declare(&mut self, node: &Node) -> Check<()> {
+        let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
+        let name = identifier(&head)?;
+        if self.roles.contains_key(&name) {
+            return Err(error(&head, Cause::Duplicate(name)));
+        }
+        let [owner, key] = children(&head, [K::TypeApplyArgument, K::TypeApplyArgument])?;
+        let owner = parameter(&owner)?;
+        let key = parameter(&key)?;
+        if key == owner {
+            return Err(error(&head, Cause::Duplicate(key)));
+        }
+        let (output, members) = roles::members(acts::statements(&block))?;
+        let output = output.ok_or_else(|| unsupported(&head))?;
+        let default = output
+            .first_child()
+            .map(|_| primitive(&one(&output, K::TypeExpression)?))
+            .transpose()?;
+        let output = identifier(&output)?;
+        let mut methods = HashSet::new();
+        for (pat, body) in members {
+            let [x, field, anno] = children(
+                &pat,
+                [
+                    K::IdentifierPattern,
+                    K::PatternFieldTail,
+                    K::PatternTypeAnnotation,
+                ],
+            )?;
+            let sig = one(&anno, K::TypeExpression)?;
+            let result = one(&one(&sig, K::TypeArrowTail)?, K::TypeExpression)?;
+            if body.is_some()
+                || owner.strip_prefix('\'') != Some(&identifier(&x)?)
+                || acts::variable(&sig)? != key
+                || result.first_child().is_some()
+                || identifier(&result)? != output
+            {
+                return Err(unsupported(&pat));
+            }
+            let method = identifier(&field)?;
+            if !methods.insert(method.clone()) {
+                return Err(error(&field, Cause::Duplicate(method)));
+            }
+            self.methods
+                .entry(method)
+                .and_modify(|slot| *slot = None)
+                .or_insert_with(|| Some(name.clone()));
+        }
+        self.roles.insert(
+            name,
+            Role {
+                output,
+                default,
+                methods,
+                instances: HashMap::new(),
+            },
+        );
+        Ok(())
+    }
+
+    pub fn attach(&mut self, owner: &str, fields: &Shape, node: &Node) -> Check<()> {
+        let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
+        let name = identifier(&head)?;
+        let role = self
+            .roles
+            .get_mut(&name)
+            .ok_or_else(|| error(&head, Cause::Unknown(name)))?;
+        let (input, named) = roles::inputs(&head)?;
+        let key = primitive(&input)?;
+        let (decl, members) = roles::members(acts::statements(&block))?;
+        if named.is_some() && decl.is_some() {
+            return Err(error(&head, Cause::Duplicate(role.output.clone())));
+        }
+        let out = if let Some(ty) = named.or(decl) {
+            let label = identifier(&ty)?;
+            if label != role.output {
+                return Err(error(&ty, Cause::Unknown(label)));
+            }
+            result_type(&one(&ty, K::TypeExpression)?)?
+        } else {
+            ResultType::Atom(
+                role.default
+                    .ok_or_else(|| error(&head, Cause::Unknown(role.output.clone())))?,
+            )
+        };
+        let mut bodies = Projections::new();
+        for (pat, rhs) in members {
+            let [this, method, arg] = children(
+                &pat,
+                [
+                    K::IdentifierPattern,
+                    K::PatternFieldTail,
+                    K::PatternMlApplicationTail,
+                ],
+            )?;
+            let receiver = identifier(&this)?;
+            let arg = one(&one(&arg, K::Pattern)?, K::IdentifierPattern)?;
+            if identifier(&arg)? == receiver || receiver == "_" {
+                return Err(unsupported(&pat));
+            }
+            let label = identifier(&method)?;
+            if !role.methods.contains(&label) {
+                return Err(error(&method, Cause::Unknown(label)));
+            }
+            let body = rhs.ok_or_else(|| unsupported(&pat))?;
+            let [base, field] = children(&body, [K::IdentifierExpression, K::FieldTail])?;
+            if identifier(&base)? != receiver {
+                return Err(unsupported(&body));
+            }
+            let name = identifier(&field)?;
+            let ty = fields
+                .types
+                .get(&name)
+                .ok_or_else(|| error(&field, Cause::Unknown(name.clone())))?;
+            if result_type(ty)? != out {
+                return Err(mismatch(&field));
+            }
+            if bodies.insert(label.clone(), name).is_some() {
+                return Err(error(&method, Cause::Duplicate(label)));
+            }
+        }
+        if bodies.len() != role.methods.len() {
+            return Err(error(&head, Cause::InvalidConstruction));
+        }
+        role.instances
+            .entry(owner.to_owned())
+            .or_default()
+            .entry(key)
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(bodies));
+        Ok(())
+    }
+
+    pub fn has(&self, method: &str) -> bool {
+        self.methods.contains_key(method)
+    }
+
+    pub fn select(&self, owner: &str, method: &str, key: Data, site: &Node) -> Check<&str> {
+        let ambiguous = || error(site, Cause::Ambiguous(method.into()));
+        let role = self.methods[method].as_ref().ok_or_else(ambiguous)?;
+        let Data::Scalar(base, _) = key else {
+            return Err(unsupported(site));
+        };
+        let bodies = self.roles[role]
+            .instances
+            .get(owner)
+            .and_then(|entries| entries.get(&base))
+            .ok_or_else(|| error(site, Cause::Unknown(role.clone())))?
+            .as_ref()
+            .ok_or_else(ambiguous)?;
+        Ok(&bodies[method])
+    }
+}
+
+// Keep declaration order for field checks and conversions. A plain
+// parameter used at one position is represented by that field's own
+// specialized data, including a deferred scalar read.
+pub(super) struct Shape {
+    pub ordered: Vec<(String, Option<Node>)>,
+    types: HashMap<String, Node>,
+}
+
+impl Shape {
+    pub fn read(node: &Node) -> Check<Self> {
+        let vars = node
+            .children()
+            .find(|n| n.kind() == K::DeclarationTypeParameterList)
+            .map(|n| declarations::parameters(&n))
+            .transpose()?
+            .unwrap_or_default();
+        let mut used = HashSet::new();
+        let mut ordered = Vec::new();
+        let mut types = HashMap::new();
+        for field in node.children().filter(|n| n.kind() == K::StructField) {
+            let name = identifier(&field)?;
+            let ty = one(&field, K::TypeExpression)?;
+            if types.insert(name.clone(), ty.clone()).is_some() {
+                return Err(error(&field, Cause::Duplicate(name)));
+            }
+            let check = if ty.first_child().is_none()
+                && let Ok(id) = acts::variable(&ty)
+            {
+                if !vars.contains_key(&id) {
+                    return Err(error(&ty, Cause::Unknown(id)));
+                }
+                if !used.insert(id) {
+                    return Err(unsupported(&ty));
+                }
+                None
+            } else {
+                Some(ty)
+            };
+            ordered.push((name, check));
+        }
+        Ok(Self { ordered, types })
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum ResultType {
+    Param(String),
+    Atom(Base),
+}
+
+fn parameter(arg: &Node) -> Check<String> {
+    let ty = one(arg, K::TypeExpression)?;
+    if ty.first_child().is_some() {
+        return Err(unsupported(&ty));
+    }
+    acts::variable(&ty)
+}
+
+fn result_type(ty: &Node) -> Check<ResultType> {
+    if ty.first_child().is_none()
+        && let Ok(id) = acts::variable(ty)
+    {
+        return Ok(ResultType::Param(id));
+    }
+    Ok(ResultType::Atom(primitive(ty)?))
+}
+
+fn primitive(ty: &Node) -> Check<Base> {
+    if ty.first_child().is_some() {
+        return Err(unsupported(ty));
+    }
+    Base::from_name(&identifier(ty)?).ok_or_else(|| unsupported(ty))
+}

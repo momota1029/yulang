@@ -8,6 +8,7 @@ use crate::{
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
+mod attached;
 mod bindings;
 mod control;
 mod expression;
@@ -77,6 +78,7 @@ impl Prelude {
             publish: Vec::new(),
             globals: Env::default(),
             shapes: HashMap::new(),
+            attached: attached::Catalog::default(),
             methods: HashMap::new(),
             casts: HashMap::new(),
             depth: 0,
@@ -111,7 +113,21 @@ impl Prelude {
                 d.method(&item, "")?;
             }
         }
+        // The visible role and companion declarations belong to the entire
+        // file. Runtime bindings still execute in their original order.
+        let mut structures = Vec::new();
+        let mut statements = Vec::new();
         for item in root.children() {
+            match item.kind() {
+                K::RoleDeclaration => d.attached.declare(&item)?,
+                K::StructDeclaration => structures.push(item),
+                _ => statements.push(item),
+            }
+        }
+        for structure in structures {
+            d.declare(&structure)?;
+        }
+        for item in statements {
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
                 let value = d.expr(&mut Env::default(), &item)?;
                 if let Data::Inferred(expr) = value {
@@ -180,7 +196,8 @@ struct Driver<'a> {
     cells: Vec<Expr>,
     publish: Vec<Event>,
     globals: Env,
-    shapes: HashMap<String, Vec<Node>>,
+    shapes: HashMap<String, Rc<attached::Shape>>,
+    attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
     casts: HashMap<(String, String), (String, Node)>,
     depth: usize,

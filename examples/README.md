@@ -6,9 +6,10 @@
 cargo build --locked -p yu-core --features syntax --bin yulang
 target/debug/yulang run examples/09_optional_record_args.yu
 target/debug/yulang run examples/07_junction.yu
+target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -24,7 +25,8 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 playground のうち既にパーサーの検証対象になっていたソースは
 [`web/playground/examples/`](../web/playground/examples/) から直接読み込む。
 出力とエラーの照合は [scripts.rs](../crates/yu-core/tests/scripts.rs)、
-[junction.rs](../crates/yu-core/tests/junction.rs) にある。
+[junction.rs](../crates/yu-core/tests/junction.rs)、
+[attached_impl.rs](../crates/yu-core/tests/attached_impl.rs) にある。
 [script_blocks.rs](../crates/yu-core/tests/script_blocks.rs) は別途、再帰とクロージャを
 使う playground の構文テスト用ソースも実行する。
 
@@ -60,6 +62,17 @@ if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 右辺の評価は短絡しなかったときに限る。手動で囲むには `junction::junction` を使う。
 現在のスクリプト用 VM はこの標準 handler 専用の命令を使う。ユーザーが定義した
 一般の `act` と `catch`、内側の条件越しに外の条件に要求を転送する処理には未対応。
+
+[§6.2](../spec/06-roles.md#L45) の `with:` に置く `impl` では、外側の構造体が
+role の第1引数になる。`11_attached_impl.yu` の `p.pick 0` と `p.pick true` は、
+それぞれ `pair` の左と右の値を返す。出力は `(10, false)` になる。
+同じ入力に複数の候補がある場合、結果に型注釈を付けても曖昧さは解消しない。
+
+この経路では、特殊化時に分かる構造体と primitive のキーを入力とし、
+一つの関連型を持ち、本体がフィールドを直接返す method を扱う。
+型引数はそれぞれ一つのフィールドにそのまま使える。キーの式は本体で使わなくても
+一度評価する。一般の `where`、型変数を複数のフィールドで共有する場合、
+キーの判定に再帰関数の推論結果が必要な場合には未対応。
 
 [§3c.3](../spec/03c-control.md#L51) の label のうち、束縛先が静的に決まる
 `sub` と整数範囲の `for` に対応する。次の例では `'done.return` が両方の

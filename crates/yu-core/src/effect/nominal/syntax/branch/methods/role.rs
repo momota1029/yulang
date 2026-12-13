@@ -1,7 +1,10 @@
 //! Unary ground heads and a named result (§6.1–3). Select by role and
 //! input alone. A named output can never disambiguate implementations.
 //! The checked body is inlined at a dot (Fresh.Effect.Branch.Method.Mixed).
-use super::super::super::declarations;
+use super::super::super::{
+    declarations,
+    roles::{inputs, members},
+};
 use super::super::Prelude;
 use super::reply::Reply;
 use super::{
@@ -254,41 +257,6 @@ impl Methods {
         self.roles.bodies.push(bodies);
         Ok(())
     }
-}
-
-type Members = (Option<Node>, Vec<(Node, Option<Node>)>);
-
-fn members(statements: impl Iterator<Item = Node>) -> Result<Members, Diagnostic> {
-    let mut output = None;
-    let mut methods = vec![];
-    for stmt in statements {
-        if let Ok(ty) = one(&stmt, K::TypeDeclaration) {
-            if let Some(prev) = output.replace(ty) {
-                return Err(error(&prev, Cause::Duplicate(identifier(&prev)?)));
-            }
-        } else {
-            methods.push(acts::member_parts(
-                &one(&stmt, K::BindingStatement)?,
-                &[K::OurKw, K::PubKw],
-            )?);
-        }
-    }
-    Ok((output, methods))
-}
-
-fn inputs(head: &Node) -> Result<(Node, Option<Node>), Diagnostic> {
-    if let Ok(arg) = one(head, K::TypeApplyArgument) {
-        return Ok((one(&arg, K::TypeExpression)?, None));
-    }
-    let args = one(head, K::TypeCallTail)?;
-    if let Ok([x, _]) = children(&args, [K::TypeExpression, K::TypeCallClose]) {
-        return Ok((x, None));
-    }
-    let [x, y, _] = children(
-        &args,
-        [K::TypeExpression, K::TypeNamedArgument, K::TypeCallClose],
-    )?;
-    Ok((x, Some(y)))
 }
 
 // The current Branch VM supports these two untagged domains.

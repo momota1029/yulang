@@ -366,6 +366,14 @@ impl Driver<'_> {
                             .map(|_| self.argument(env, &mut rest, site))
                             .collect::<Check<_>>()?;
                         self.call(env, &f, Some(v), args, t)?
+                    } else if let Data::Record(Some(owner), fields) = &v
+                        && self.attached.has(&key)
+                    {
+                        // Elaborate the key exactly once, including any effects,
+                        // even when the specialized body only reads a field.
+                        let input = self.argument(env, &mut rest, t)?;
+                        let field = self.attached.select(owner, &key, input, t)?;
+                        fields[field].clone()
                     } else if key == "show" {
                         self.store(Base::Str, v.render(t, false)?)
                     } else {

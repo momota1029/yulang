@@ -26,11 +26,10 @@ impl Driver<'_> {
             }
             K::StructDeclaration => {
                 let name = identifier(node)?;
-                let fields = node
-                    .children()
-                    .filter(|n| n.kind() == K::StructField)
-                    .collect();
-                self.shapes.insert(name.clone(), fields);
+                let shape = Rc::new(attached::Shape::read(node)?);
+                if self.shapes.insert(name.clone(), shape.clone()).is_some() {
+                    return Err(error(node, Cause::Duplicate(name)));
+                }
                 for companion in node
                     .children()
                     .filter(|n| n.kind() == K::DeclarationCompanion)
@@ -39,8 +38,12 @@ impl Driver<'_> {
                         .children()
                         .filter(|n| n.kind() == K::Statement)
                     {
-                        let binding = one(&stmt, K::BindingStatement)?;
-                        self.method(&binding, &name)?;
+                        let item = single(&stmt)?;
+                        match item.kind() {
+                            K::BindingStatement => self.method(&item, &name)?,
+                            K::ImplDeclaration => self.attached.attach(&name, &shape, &item)?,
+                            _ => return Err(unsupported(&item)),
+                        }
                     }
                 }
             }

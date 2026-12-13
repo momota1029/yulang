@@ -20,6 +20,7 @@ mod message;
 mod operators;
 mod patterns;
 mod prelude;
+mod roles;
 mod scalar;
 pub mod script;
 pub use callbacks::Receiver;

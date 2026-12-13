@@ -1,0 +1,132 @@
+#![cfg(feature = "syntax")]
+//! §6.2–4. Companion implementations with two inputs and an associated result.
+use yu_core::effect::nominal::syntax::{
+    Cause, Diagnostic, Prelude,
+    script::{RunError, Script},
+};
+
+const ROLE: &str = "role Index 'table 'key:
+    type item
+    our table.lookup: 'key -> item
+";
+const RECORD: &str = "struct entry 'a 'b { x: 'a, y: 'b } with:
+    impl Index(int, item = 'a):
+        our row.lookup _ = row.x
+    impl Index bool:
+        type item = 'b
+        our row.lookup ignored = row.y
+";
+const VALUE: &str = "my t = entry { x: 7, y: false }
+";
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn roots(src: &str) -> Vec<String> {
+    compile(src)
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+        .run(&mut Vec::new(), 32)
+        .unwrap()
+}
+
+fn error(src: &str) -> Diagnostic {
+    compile(src)
+        .err()
+        .unwrap_or_else(|| panic!("accepted {src}"))
+}
+
+#[test]
+fn attached_impl_example() {
+    let src = include_str!("../../../examples/11_attached_impl.yu");
+    let mut out = Vec::new();
+    compile(src).unwrap().run(&mut out, 32).unwrap();
+    assert_eq!(out, b"(10, false)\n");
+}
+
+#[test]
+fn both_inputs_select_the_projection_before_result_constraints() {
+    let program = format!(
+        r#"{ROLE}{RECORD}{VALUE}
+struct other {{ f: str }} with:
+    impl Index int:
+        type item = str
+        our o.lookup i = o.f
+my u = entry {{ x: "hi", y: [1, 2] }}
+my read x = x.lookup 1
+my v = other {{ f: "another" }}
+(read t, t.lookup true, read u, u.lookup false, read v)"#
+    );
+    assert_eq!(roots(&program), [r#"(7, false, "hi", [1, 2], "another")"#]);
+    let bad = format!("{ROLE}{RECORD}{VALUE}my result: int = t.lookup true");
+    assert_eq!(error(&bad).cause, Cause::InconsistentTypes);
+    let missing = format!("{ROLE}{RECORD}{VALUE}t.lookup \"missing\"");
+    assert_eq!(error(&missing).cause, Cause::Unknown("Index".into()));
+}
+
+#[test]
+fn check_generic_bodies_even_if_the_callers_fields_have_the_same_type() {
+    let src = RECORD.replace("row.x", "row.y");
+    let bad = format!("{ROLE}{src}my t = entry {{ x: 1, y: 1 }}");
+    let e = error(&bad);
+    assert_eq!(e.cause, Cause::InconsistentTypes);
+    assert_eq!(&bad[e.range], ".y");
+    for (from, to) in [
+        ("row.lookup ignored", "row.missing ignored"),
+        ("type item = 'b", "type unknown = 'b"),
+        ("row.y", "row.z"),
+        ("our row.lookup ignored = row.y", ""),
+        ("type item = 'b", ""),
+        ("item = 'a", "wrong = 'a"),
+        ("row.y", "ignored.y"),
+        ("row.lookup ignored", "row.lookup row"),
+    ] {
+        let bad = format!("{ROLE}{}", RECORD.replace(from, to));
+        assert!(compile(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn instance_collisions_surface_at_the_dot_in_either_order() {
+    for (a, b) in [("int", "bool"), ("bool", "int")] {
+        let record = RECORD.replace(a, b);
+        let key = if b == "int" { "0" } else { "false" };
+        let src = format!("{ROLE}{record}{VALUE}");
+        assert!(compile(&src).is_ok());
+        let bad = format!("{src}my x: int = t.lookup {key}");
+        let e = error(&bad);
+        assert_eq!(e.cause, Cause::Ambiguous("lookup".into()));
+        assert_eq!(&bad[e.range], ".lookup");
+    }
+}
+
+#[test]
+fn declarations_are_visible_across_the_file_and_direct_methods_win() {
+    assert_eq!(
+        roots(&format!("{VALUE}t.lookup true\n{RECORD}{ROLE}")),
+        ["false"]
+    );
+    let direct = format!("{ROLE}{RECORD}    our e.lookup x = 20\n{VALUE}t.lookup true");
+    assert_eq!(roots(&direct), ["20"]);
+    let default = ROLE.replace("type item", "type item = int");
+    let concrete = format!(
+        r#"{default}struct point {{ x: int }} with:
+    impl Index str:
+        our p.lookup _ = p.x
+point {{ x: 31 }} .lookup "name""#
+    );
+    assert_eq!(roots(&concrete), ["31"]);
+}
+
+#[test]
+fn even_an_ignored_key_runs_once_and_can_abort() {
+    let src = format!("{ROLE}{RECORD}{VALUE}my $n = 0\nt.lookup ({{ &n = $n + 1; 3 }})\n$n");
+    assert_eq!(roots(&src), ["7", "1"]);
+    let table = RECORD.replace("Index(int,", "Index(frac,");
+    let src = format!("{ROLE}{table}{VALUE}t.lookup (1 / 0)");
+    let exe = compile(&src).unwrap();
+    assert!(matches!(
+        exe.run(&mut Vec::new(), 32),
+        Err(RunError::Abort(_))
+    ));
+}

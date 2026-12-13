@@ -112,15 +112,17 @@ impl Driver<'_> {
             return Err(mismatch(site));
         };
         let mut fields = Rc::unwrap_or_clone(fields);
-        let decls = self.shapes[&name].clone();
-        if fields.len() != decls.len() {
+        let shape = self.shapes[&name].clone();
+        if fields.len() != shape.ordered.len() {
             return Err(mismatch(site));
         }
-        for decl in decls {
-            let label = identifier(&decl)?;
-            let value = fields.remove(&label).ok_or_else(|| mismatch(site))?;
-            let v = self.expect(value, &one(&decl, K::TypeExpression)?, site)?;
-            fields.insert(label, v);
+        for (label, ty) in &shape.ordered {
+            let value = fields.remove(label).ok_or_else(|| mismatch(site))?;
+            let value = match ty {
+                Some(ty) => self.expect(value, ty, site)?,
+                None => value,
+            };
+            fields.insert(label.clone(), value);
         }
         Ok(Data::Record(Some(name), Rc::new(fields)))
     }

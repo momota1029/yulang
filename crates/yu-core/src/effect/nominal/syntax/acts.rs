@@ -178,7 +178,7 @@ pub(super) fn member_parts(
     Ok((one(&header, K::Pattern)?, body))
 }
 
-fn variable(node: &Node) -> Result<String, Diagnostic> {
+pub(super) fn variable(node: &Node) -> Result<String, Diagnostic> {
     let mut ts = tokens(node);
     let t = ts
         .next()
