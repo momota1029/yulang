@@ -60,7 +60,7 @@ impl Catalog {
             let key = identifier(&id)?;
             let sig = one(&ann, K::TypeExpression)?;
             let mut parts = sig.children().peekable();
-            let unit = parts.next_if(|c| c.kind() == K::ParenthesizedTypeGroup);
+            let arg = parts.next_if(Ty::argument);
             let arrow = parts
                 .next()
                 .filter(|c| c.kind() == K::TypeArrowTail)
@@ -68,7 +68,7 @@ impl Catalog {
             if parts.next().is_some() || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
                 return Err(unsupported(&sig));
             }
-            let input = Ty::read(types, &sig, unit)?;
+            let input = Ty::read(types, &sig, arg)?;
             if input == Ty::Never {
                 return Err(unsupported(&sig));
             }
@@ -163,14 +163,14 @@ impl Catalog {
             .next_if(|n| n.kind() == K::BracketRow)
             .ok_or_else(|| error(&ty, Cause::InvalidHandler))?;
         let permission = self.permission(&row)?;
-        let unit = fields.next_if(|n| n.kind() == K::ParenthesizedTypeGroup);
+        let arg = fields.next_if(Ty::argument);
         if fields.next().is_some() {
             return Err(unsupported(&ty));
         }
-        let ty = if unit.is_none() && identifier(&ty)? == "_" {
+        let ty = if arg.is_none() && identifier(&ty)? == "_" {
             None
         } else {
-            Some(Ty::read(types, &ty, unit)?)
+            Some(Ty::read(types, &ty, arg)?)
         };
         let mut spec = self.arms(&block, &permission)?;
         spec.ty = ty;
@@ -263,16 +263,24 @@ impl Catalog {
 }
 
 impl Ty {
-    fn plain(types: &declarations::Scope, ty: &Node) -> Check<Self> {
-        let unit = if ty.first_child().is_some() {
-            Some(one(ty, K::ParenthesizedTypeGroup)?)
-        } else {
-            None
-        };
-        Self::read(types, ty, unit)
+    pub(super) fn argument(n: &Node) -> bool {
+        matches!(n.kind(), K::ParenthesizedTypeGroup | K::TypeApplyArgument)
     }
-    pub(super) fn read(types: &declarations::Scope, ty: &Node, unit: Option<Node>) -> Check<Self> {
-        if let Some(group) = unit {
+
+    fn plain(types: &declarations::Scope, ty: &Node) -> Check<Self> {
+        let mut parts = ty.children().peekable();
+        let arg = parts.next_if(Self::argument);
+        if parts.next().is_some() {
+            return Err(unsupported(ty));
+        }
+        Self::read(types, ty, arg)
+    }
+
+    pub(super) fn read(types: &declarations::Scope, ty: &Node, arg: Option<Node>) -> Check<Self> {
+        if let Some(group) = arg {
+            if group.kind() == K::TypeApplyArgument {
+                return lists::element_type(types, ty, &group).map(Ty::List);
+            }
             acts::empty_call(&group)?;
             if tokens(ty).next().is_some() {
                 return Err(unsupported(ty));

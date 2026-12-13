@@ -121,6 +121,7 @@ impl Prelude {
             effects: Default::default(),
             layouts: Default::default(),
             list_writers: Default::default(),
+            list_links: Vec::new(),
             junction: None,
             conditions: Vec::new(),
             labels: Vec::new(),

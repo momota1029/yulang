@@ -13,6 +13,7 @@ use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 mod apply;
 mod attached;
 mod bindings;
+mod centers;
 pub(super) mod console;
 mod control;
 mod effects;
@@ -221,6 +222,7 @@ impl Prelude {
         }
         d.effects.closed()?;
         d.resolve_layouts()?;
+        d.resolve_centers(&root)?;
         d.library.complete()?;
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
@@ -306,7 +308,8 @@ struct Driver<'a> {
     weak: weak::Groups,
     effects: effects::Effects,
     layouts: layout::Layouts,
-    list_writers: HashMap<usize, usize>,
+    list_writers: HashMap<usize, lists::Writer>,
+    list_links: Vec<(usize, usize)>,
     junction: Option<junction::Family>,
     conditions: Vec<junction::Boundary>,
     labels: Vec<flow::Region>,

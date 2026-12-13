@@ -226,7 +226,16 @@ impl Driver<'_> {
             }
             slots.push(slot);
         }
-        Ok(self.copy_port(kind, super::super::lists::center(&slots)))
+        let out = self.copy_port(kind, super::super::lists::center(&slots));
+        if let Port::Sequence(to) | Port::Pending(to) = out {
+            let source = kind.slot();
+            self.list_links.extend(
+                slots
+                    .into_iter()
+                    .filter_map(|i| (Some(i) != source).then_some((to, i))),
+            );
+        }
+        Ok(out)
     }
 
     fn arm_gate(

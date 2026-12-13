@@ -178,25 +178,25 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             }
             let mut parts = ty.children().peekable();
-            let unit = parts.next_if(|c| c.kind() == K::ParenthesizedTypeGroup);
+            let input_arg = parts.next_if(Ty::argument);
             if parts.next().as_ref() != Some(&arrow)
                 || parts.next().is_some()
                 || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
             {
                 return Err(unsupported(&ty));
             }
-            let input = self.callback_type(&ty, unit)?;
+            let input = self.callback_type(&ty, input_arg)?;
             let result = one(&arrow, K::TypeExpression)?;
             let mut parts = result.children().peekable();
             let permission = match parts.next_if(|c| c.kind() == K::BracketRow) {
                 Some(r) => self.effects.catalog.permission(&r)?,
                 None => Permission::Hidden,
             };
-            let unit = parts.next_if(|c| c.kind() == K::ParenthesizedTypeGroup);
+            let output_arg = parts.next_if(Ty::argument);
             if parts.next().is_some() {
                 return Err(unsupported(&result));
             }
-            let output = self.callback_type(&result, unit)?;
+            let output = self.callback_type(&result, output_arg)?;
             let mut f = Callback::cross(env, arg, Rc::new(permission));
             f.checks.push((input, output));
             let name = identifier(&id)?;
@@ -209,11 +209,11 @@ impl Driver<'_> {
         self.bind(env, pat, arg, site)
     }
 
-    fn callback_type(&self, ty: &Node, unit: Option<Node>) -> Check<Option<Ty>> {
-        if unit.is_none() && identifier(ty)? == "_" {
+    fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Ty>> {
+        if arg.is_none() && identifier(ty)? == "_" {
             return Ok(None);
         }
-        Ty::read(&self.types, ty, unit).map(Some)
+        Ty::read(&self.types, ty, arg).map(Some)
     }
 
     pub(in super::super) fn callback(

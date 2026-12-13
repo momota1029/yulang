@@ -15,8 +15,9 @@ target/debug/yulang run examples/playground/msplit.yu
 target/debug/yulang run examples/playground/interleave.yu
 target/debug/yulang run examples/playground/fair-bind.yu
 target/debug/yulang run examples/playground/recursive-lists.yu
+target/debug/yulang run examples/playground/list-ports.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -56,8 +57,9 @@ say (h (ask::get() * 10 + ask::get()))
 `ask` の要求だけを見せる。行を省くと呼び出し元の要求を保護し、`[_]` なら
 全ての親を許す。別の関数に転送するときは、すでに通った境界の許可も必要になる。
 
-この経路の対象は型引数のない `act`、単一の基本型か `()` を入力とし、基本型、
-`()` または `never` を返す操作、直接の `catch` と引数を直接捕捉する単項関数。
+この経路では、型引数のない `act`、直接の `catch` と引数を直接捕捉する単項関数を扱う。
+操作の入力と返答には基本型、基本型を要素とするリスト、`()` を使える。
+再開できない操作には返答の型として `never` を使える。
 任意の再帰、一般の多相な行推論は扱っていない。
 再開後の要求は制御フローから保守的に求める。例えば二つの巻き直しが同じ
 操作位置を再訪するとき、外側に二つの単発の handler を置いても、ループと
@@ -109,6 +111,19 @@ say (h (ask::get() * 10 + ask::get()))
 呼び出しごとに `--depth` の残りが一つ減り、復帰時に戻る。
 [script_bind.rs](../crates/yu-core/tests/script_bind.rs) では、探索の入れ子、
 空の列、同じ継続の再利用、共有変数、要求の可視性も調べる。
+
+### 操作にリストを渡し、継続にリストを返す
+
+[list-ports.yu](playground/list-ports.yu) は `list int -> list int` の操作を
+2回呼ぶ。最初の要求は内側が受け、受け取った `[7]` に `1` と `2` をそれぞれ
+足して継続を二度再開する。裸の継続は内側の handler を設置し直さないので、
+次の要求はどちらも外側に届く。外側が両方の末尾に `9` を足し、最終的な
+出力は `[7, 1, 9, 7, 2, 9]` となる。
+
+[§6.5](../spec/06-roles.md#L398) に従い、型が決まった `xs: list int` は
+`list float` を要求する継続にそのまま渡せない。`[..xs]` で新しく構築すると、
+構築時に各要素を変換できる。[script_list_ports.rs](../crates/yu-core/tests/script_list_ports.rs)
+で操作の転送、保存した継続、各腕とコールバックの型を検査する。
 
 ### 再帰の途中で止めた計算を二度再開する
 

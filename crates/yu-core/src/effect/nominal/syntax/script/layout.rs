@@ -133,7 +133,13 @@ impl Driver<'_> {
 
     fn delayed(&mut self, source: usize, scalar: Expr, op: ListOp) -> Data {
         let to = self.pending_transfer(source, scalar);
-        self.list_writers.insert(to, self.steps.len());
+        match op {
+            ListOp::Alias(i) => self.list_links.push((i, to)),
+            ListOp::Select { yes, no, .. } => self.list_links.extend([(to, yes), (to, no)]),
+            _ => (),
+        }
+        self.list_writers
+            .insert(to, lists::Writer::Build(self.steps.len()));
         self.delay_instruction(source, to, op);
         Data::Pending(to)
     }

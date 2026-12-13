@@ -146,11 +146,17 @@ impl Driver<'_> {
             for s in layout.clone() {
                 match s {
                     Source::Cell(i) if matches!(self.publish[i], Event::Pending(_)) => {
-                        self.pending_transfer(i, Expr::Read(i + 1))
+                        let to = self.pending_transfer(i, Expr::Read(i + 1));
+                        self.list_links.push((i, to));
+                        to
                     }
                     Source::Cell(i) => match Event::kind(&self.publish, i) {
                         Kind::Scalar => self.transfer_cell(Expr::Read(i + 1)),
-                        Kind::List => self.list_slot(Expr::Read(i + 1)),
+                        Kind::List => {
+                            let to = self.list_slot(Expr::Read(i + 1));
+                            self.list_links.push((i, to));
+                            to
+                        }
                         Kind::Closure => self.copy_closure(i, site)?,
                         kind => self.opaque(kind),
                     },

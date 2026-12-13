@@ -50,6 +50,7 @@ struct Occurrence {
 enum Ty {
     Unit,
     Scalar(Base),
+    List(Base),
     Never,
 }
 
@@ -103,16 +104,25 @@ impl Driver<'_> {
     }
 
     fn fresh_port(&mut self, ty: Ty) -> Port {
-        let example = match ty {
+        let base = match ty {
             Ty::Never => return Port::Never,
             Ty::Unit => return Port::Unit,
-            Ty::Scalar(Base::Bool) => Value::Bit(false),
-            Ty::Scalar(Base::Int) => Value::Num(0.into()),
-            Ty::Scalar(Base::Rat) => Value::Rat(Rational::from_integer(0.into())),
-            Ty::Scalar(Base::Float) => Value::float(0.0),
-            Ty::Scalar(Base::Str) => Value::Text("".into()),
+            Ty::Scalar(b) | Ty::List(b) => b,
         };
-        Port::Scalar(self.transfer_cell(Expr::Literal(example)))
+        let example = Expr::Literal(match base {
+            Base::Bool => Value::Bit(false),
+            Base::Int => Value::Num(0.into()),
+            Base::Rat => Value::Rat(Rational::from_integer(0.into())),
+            Base::Float => Value::float(0.0),
+            Base::Str => Value::Text("".into()),
+        });
+        if matches!(ty, Ty::List(_)) {
+            let i = self.list_slot(example);
+            self.list_writers.insert(i, lists::Writer::Fixed(base));
+            Port::Sequence(i)
+        } else {
+            Port::Scalar(self.transfer_cell(example))
+        }
     }
 
     fn port(&mut self, value: Data, site: &Node) -> Check<Port> {
@@ -143,6 +153,12 @@ impl Driver<'_> {
         }
         match ty {
             Ty::Unit if matches!(value,Data::Tuple(ref t) if t.is_empty()) => Ok(Port::Unit),
+            Ty::List(b) => {
+                let Data::Sequence(i) = self.list_input(value) else {
+                    return Err(mismatch(site));
+                };
+                self.pin_list(i, b, site).map(Port::Sequence)
+            }
             Ty::Scalar(b) => {
                 let (from, expr) = self.scalar_input(value, site).scalar(site)?;
                 let expr = if from == Some(b) {
@@ -158,9 +174,13 @@ impl Driver<'_> {
 
     fn copy_port(&mut self, kind: Port, ty: Expr) -> Port {
         if let Port::Pending(i) = kind {
-            Port::Pending(self.pending_transfer(i, ty))
-        } else if matches!(kind, Port::Sequence(_)) {
-            Port::Sequence(self.list_slot(ty))
+            let to = self.pending_transfer(i, ty);
+            self.list_links.push((i, to));
+            Port::Pending(to)
+        } else if let Port::Sequence(i) = kind {
+            let to = self.list_slot(ty);
+            self.list_links.push((i, to));
+            Port::Sequence(to)
         } else {
             Port::Scalar(self.transfer_cell(ty))
         }

@@ -7,6 +7,32 @@ use crate::recursive::branch::{
     lists::{Instruction, Op as ListOp},
 };
 
+// A monomorphic operation has already fixed the element representation.
+// A builder can instead select it once, before its first use (§6.5).
+#[derive(Clone, Copy)]
+pub(super) enum Writer {
+    Fixed(Base),
+    Build(usize),
+}
+
+pub(super) fn element_type(
+    types: &super::super::declarations::Scope,
+    ty: &Node,
+    apply: &Node,
+) -> Check<Base> {
+    if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) || identifier(ty)? != "list" {
+        return Err(mismatch(ty));
+    }
+    let arg = one(apply, K::TypeExpression)?;
+    if arg.first_child().is_some() || !tokens(&arg).map(|t| t.kind()).eq([K::Identifier]) {
+        return Err(unsupported(&arg));
+    }
+    types
+        .aliases
+        .primitive(&identifier(&arg)?)
+        .ok_or_else(|| unsupported(&arg))
+}
+
 impl Driver<'_> {
     pub(super) fn list_slot(&mut self, ty: Expr) -> usize {
         let id = self.transfer_cell(ty);
@@ -16,7 +42,8 @@ impl Driver<'_> {
 
     fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
         let to = self.list_slot(ty);
-        self.list_writers.insert(to, self.steps.len());
+        self.list_writers
+            .insert(to, Writer::Build(self.steps.len()));
         self.steps
             .push(Step::List(Box::new(Instruction { to, op, cast: None })));
         to
@@ -96,9 +123,10 @@ impl Driver<'_> {
         Ok(self.emit_list(ListOp::Pack(ids), ty))
     }
 
-    fn general_empty(&self, i: usize) -> bool {
-        self.list_writers.get(&i).is_some_and(|&pc| matches!(&self.steps[pc],
-            Step::List(op) if matches!(&op.op, ListOp::Pack(v) if v.is_empty()) && op.cast.is_none()))
+    pub(super) fn general_empty(&self, i: usize) -> bool {
+        matches!(self.list_writers.get(&i), Some(Writer::Build(pc))
+            if matches!(&self.steps[*pc], Step::List(op)
+                if matches!(&op.op, ListOp::Pack(v) if v.is_empty()) && op.cast.is_none()))
     }
 
     pub(super) fn bind_list(&mut self, i: usize, body: &Node) -> Data {
@@ -114,35 +142,49 @@ impl Driver<'_> {
         }
     }
 
-    pub(super) fn demand_list(&mut self, mut i: usize, ty: &Node, site: &Node) -> Check<Data> {
+    pub(super) fn demand_list(&mut self, i: usize, ty: &Node, site: &Node) -> Check<Data> {
         if identifier(ty)? != "list" {
             return Err(mismatch(site));
         }
-        let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
-        if arg.first_child().is_some() {
-            return Err(unsupported(&arg));
-        }
-        let target = self
-            .types
-            .aliases
-            .primitive(&identifier(&arg)?)
-            .ok_or_else(|| unsupported(&arg))?;
-        if !self.list_writers.contains_key(&i) || self.general_empty(i) {
-            i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
-        }
-        let Step::List(writer) = &mut self.steps[self.list_writers[&i]] else {
-            unreachable!()
-        };
-        if let Some(old) = writer.cast {
-            if old != target {
-                return Err(mismatch(site));
+        let target = element_type(&self.types, ty, &one(ty, K::TypeApplyArgument)?)?;
+        self.pin_list(i, target, site).map(Data::Sequence)
+    }
+
+    pub(super) fn fixed_list(&self, i: usize) -> Option<Base> {
+        match *self.list_writers.get(&i)? {
+            Writer::Fixed(base) => Some(base),
+            Writer::Build(pc) => {
+                let Step::List(writer) = &self.steps[pc] else {
+                    unreachable!("list writer")
+                };
+                writer.cast
             }
-        } else {
-            writer.cast = Some(target);
-            let init = std::mem::replace(&mut self.cells[i], Expr::Read(0));
-            self.cells[i] = ascribe(init, writer.cast);
         }
-        Ok(Data::Sequence(i))
+    }
+
+    pub(super) fn pin_list(&mut self, mut i: usize, target: Base, site: &Node) -> Check<usize> {
+        if let Some(old) = self.fixed_list(i) {
+            return if old == target {
+                Ok(i)
+            } else {
+                Err(mismatch(site))
+            };
+        }
+        if !self.list_writers.contains_key(&i) || self.general_empty(i) {
+            let from = i;
+            i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
+            self.list_links.push((from, i));
+        }
+        let Writer::Build(pc) = self.list_writers[&i] else {
+            unreachable!("unconstrained list builder")
+        };
+        let Step::List(writer) = &mut self.steps[pc] else {
+            unreachable!("list writer")
+        };
+        writer.cast = Some(target);
+        let init = std::mem::replace(&mut self.cells[i], Expr::Read(0));
+        self.cells[i] = ascribe(init, writer.cast);
+        Ok(i)
     }
 
     fn extend_list(&mut self, left: Option<usize>, right: usize) -> usize {
@@ -157,11 +199,21 @@ impl Driver<'_> {
     }
 
     pub(super) fn select_list(&mut self, test: usize, yes: usize, no: usize) -> Data {
-        Data::Sequence(self.emit_list(ListOp::Select { test, yes, no }, center(&[yes, no])))
+        // Both branches still execute under their original guards.
+        // Preserve a polymorphic empty result across the return boundary.
+        // A computed binding will restrict its own copy in bind_list.
+        if self.general_empty(yes) && self.general_empty(no) {
+            return Data::Sequence(self.emit_list(ListOp::Pack(Vec::new()), center(&[])));
+        }
+        let to = self.emit_list(ListOp::Select { test, yes, no }, center(&[yes, no]));
+        self.list_links.extend([(to, yes), (to, no)]);
+        Data::Sequence(to)
     }
 
     pub(super) fn copy_list(&mut self, src: usize) -> Data {
-        Data::Sequence(self.emit_list(ListOp::Alias(src), Expr::Read(src + 1)))
+        let to = self.emit_list(ListOp::Alias(src), Expr::Read(src + 1));
+        self.list_links.push((src, to));
+        Data::Sequence(to)
     }
 
     pub(super) fn list_index(&mut self, xs: usize, key: Expr) -> Data {
