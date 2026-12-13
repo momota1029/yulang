@@ -20,6 +20,10 @@ run_cmd do
 
 open Fresh
 
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.count
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.compiled_observe
+
 #print axioms Fresh.Condition.Stack.preserved
 #print axioms Fresh.Condition.Stack.equivalence
 #print axioms Fresh.Condition.Stack.all_any
