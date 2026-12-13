@@ -20,6 +20,11 @@ run_cmd do
 
 open Fresh
 
+#print axioms Fresh.Condition.Stack.preserved
+#print axioms Fresh.Condition.Stack.equivalence
+#print axioms Fresh.Condition.Stack.all_any
+#print axioms Fresh.Condition.Backup.snapshot
+
 private def readX (label : String) : Expr :=
   .get (.branch (.var 0) (.record "x" (.lit .int)) (.record label (.lit .str))) "x"
 
