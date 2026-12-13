@@ -17,8 +17,8 @@
 - [run_program](../../crates/yu-core/examples/run_program.rs) は単引数の再帰群で整数、真偽値、文字列の
   [union と never](UnionInterval.lean) を推論する。`if`、真偽値の `case`、非末尾呼び出し、
   文字列補間、`builtin::abort` を [VM](../../crates/yu-core/src/recursive/branch/vm.rs) で実行する。
-  [統合定理](UnionProgram.lean) は番号を付けた式から SCC を計算する。
-  同じ入力で[全ての引数型の入口](UnionMono.lean)を生成し、[本体を共有して保存](UnionPacked.lean)する。
+  [統合定理](UnionPacked.lean) は番号を付けた式から SCC を計算し、
+  [全ての引数型の入口](UnionMono.lean)を生成して、本体を共有した表からの実行までを扱う。
   [Rust の読み込み](../../crates/yu-core/src/recursive/branch/image.rs) には元のソースが要らない。
   [宣言順の独立性](UnionOrder.lean) と [異常終了と handler の関係](UnionFatal.lean) も同じ入力で示す。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、

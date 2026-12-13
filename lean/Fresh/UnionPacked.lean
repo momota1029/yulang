@@ -82,4 +82,121 @@ theorem packed_verified (m) : Verified m ((emitPacked m).bind unpack) := by
   rw [unpack_emit]
   exact verified m
 
+def Packed.instructions (p : Packed) := (p.bodies.map fun x => words x.2).sum
+def Packed.operands (p : Packed) := (p.entries.map fun e => e.calls.length).sum
+
+theorem body_size (m : Module) (file) :
+    (pack m file).instructions ≤ 3 * volume m.defs m.names + m.names.length := by
+  have bound (ns : List Nat) :
+      (ns.map fun i => words (body m.defs i)).sum ≤ (ns.map (weightOf m.defs)).sum := by
+    induction ns with
+    | nil => exact Nat.le_refl _
+    | cons i ns ih =>
+      simp only [List.map_cons,List.sum_cons,body,skeleton_size] at ih ⊢
+      exact Nat.add_le_add (emitted_size _ .ret) ih
+  simp only [Packed.instructions,pack,List.map_map,Function.comp_def]
+  rw [← weight_sum]
+  exact Nat.le_trans (bound _) (Scc.Program.distinct _ _).2
+
+theorem operand_size (m : Module) (b) :
+    (pack m (build m b)).operands ≤ 3 * m.deps.calls.length := by
+  let w (i : Nat) := (m.defs i).body.targets.length
+  have eq (ns : List Nat) :
+      (Module.mk ns m.defs).deps.calls.length = (ns.map w).sum := by
+    induction ns with
+    | nil => rfl
+    | cons i ns ih =>
+      simp only [Module.deps,List.flatMap_cons,List.length_append,List.length_map,
+        List.map_cons,List.sum_cons,w] at ih ⊢
+      rw [ih]
+  have len : m.deps.calls.length = (m.names.map w).sum := eq _
+  simp only [Packed.operands,pack,record,List.map_map,Function.comp_def,build,len]
+  refine Nat.le_trans (generated_bound b m.defs _ (fun c => (operands c []).length) w ?_) ?_
+  · intro i a
+    simpa only [plan_calls,operands,List.length_nil,Nat.add_zero,w] using
+      call_sites (plan b (start (m.defs i) a) (m.defs i).body).body .ret []
+  · rw [(request_weights w _).1]
+    exact Nat.mul_le_mul_left _ (Scc.Program.distinct w _).2
+
+theorem module_exact (m : Module) :
+    (∃ p, emitPacked m = some p) ↔ m.Closed ∧ ∃ r, m.Solution r := by
+  constructor
+  · rintro ⟨p,ok⟩
+    obtain ⟨file,built,_⟩ := Option.map_eq_some_iff.mp ok
+    obtain ⟨b,solved,_⟩ := Option.map_eq_some_iff.mp built
+    exact ⟨(import_ok solved).1,_,(import_ok solved).2.2⟩
+  · rintro ⟨closed,r,sol⟩
+    obtain ⟨b,ok⟩ := (infer_exact ..).mpr ((m.solution closed r).mp sol).1
+    simp only [emitPacked,compile,analyze,m.closed.mpr closed,↓reduceIte,ok,Option.map_some]
+    exact ⟨_,rfl⟩
+
+/-- A single inference pass provides both the artifact and the cost of
+    propagation. The packed form, including a possible empty table, is
+    the only input to the loader. -/
+structure Report where
+  packed : Option Packed
+  pops : Nat
+
+def produce (m : Module) : Report :=
+  let (file,n) := measuredCompile m
+  ⟨file.map (pack m),n⟩
+
+def Report.image (r : Report) := r.packed.bind unpack
+
+def Report.entry (r : Report) (i a) :=
+  r.image.bind fun file => (load file).read (key i a)
+
+structure Guarantees (m : Module) (out : Report) : Prop where
+  success : (∃ p, out.packed = some p) ↔ m.Closed ∧ ∃ r, m.Solution r
+  once : m.Closed → ∀ j ∈ m.names,
+    (m.groups.filter fun xs => decide (j ∈ xs)).length = 1
+  propagation : out.pops ≤ budget m.defs m.groups
+  storage : ∀ p, out.packed = some p →
+    p.bodies.map Prod.fst = m.names.eraseDups ∧ p.entries.length ≤ 3 * m.names.length ∧
+    p.instructions ≤ 3 * volume m.defs m.names + m.names.length ∧
+    p.operands ≤ 3 * m.deps.calls.length
+  reload : ∀ p, out.packed = some p → ∃ file, unpack p = some file ∧ compile m = some file
+  verified : Verified m out.image
+  stable : ∀ ns, (∀ j, j ∈ m.names ↔ j ∈ ns) →
+    out.packed.isSome = (produce ⟨ns,m.defs⟩).packed.isSome ∧
+    ∀ i a, out.entry i a = (produce ⟨ns,m.defs⟩).entry i a
+
+theorem produced (m) : (produce m).packed = emitPacked m := by
+  change (measuredCompile m).1.map (pack m) = _
+  rw [(propagation m).1]; rfl
+
+theorem image_eq (m) : (produce m).image = compile m := by
+  rw [Report.image,produced,unpack_emit]
+
+/-- Public theorem for resolved unary programs. No choice of entry,
+    proposed schedule, inferred scheme, or valid input is required. -/
+theorem end_to_end (m) : Guarantees m (produce m) where
+  success := by rw [produced,module_exact]
+  once := fun h _ mem => m.once h mem
+  propagation := (propagation m).2
+  storage := by
+    intro p ok
+    rw [produced] at ok
+    obtain ⟨file,built,rfl⟩ := Option.map_eq_some_iff.mp ok
+    obtain ⟨b,_,rfl⟩ := Option.map_eq_some_iff.mp built
+    refine ⟨by simp [pack,Function.comp_def],?_,body_size ..,operand_size ..⟩
+    simpa only [pack,List.length_map] using (finite built).2.1
+  reload := by
+    intro p ok
+    rw [produced] at ok
+    obtain ⟨file,built,rfl⟩ := Option.map_eq_some_iff.mp ok
+    exact ⟨_,restored built,built⟩
+  verified := by rw [image_eq]; exact verified m
+  stable := by
+    intro ns same
+    constructor
+    · apply Bool.eq_iff_iff.mpr
+      rw [produced,produced,Option.isSome_iff_exists,Option.isSome_iff_exists,
+        module_exact,module_exact]
+      cases m
+      simp only [Module.Closed,same,Module.solution_congr same]
+    · intro i a
+      rw [Report.entry,Report.entry,image_eq,image_eq]
+      exact reorder_entry same m.defs i a
+
 end Fresh.Interval.UnionFlow.Specialize

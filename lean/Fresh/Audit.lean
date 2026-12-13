@@ -9179,4 +9179,40 @@ def entryAt (m : Module) i a n v :=
 #print axioms Fresh.Interval.UnionFlow.Specialize.unpack_emit
 #print axioms Fresh.Interval.UnionFlow.Specialize.packed_verified
 
+#print axioms Fresh.Interval.UnionFlow.Module.solution_congr
+#print axioms Fresh.Interval.UnionFlow.Specialize.apply_exact
+#print axioms Fresh.Interval.UnionFlow.Specialize.apply_congr
+#print axioms Fresh.Interval.UnionFlow.Specialize.plan_congr
+#print axioms Fresh.Interval.UnionFlow.Specialize.query_source
+#print axioms Fresh.Interval.UnionFlow.Specialize.reorder_entry
+#print axioms Fresh.Interval.UnionFlow.Specialize.generated_bound
+#print axioms Fresh.Interval.UnionFlow.Specialize.request_weights
+#print axioms Fresh.Interval.UnionFlow.Specialize.weight_sum
+#print axioms Fresh.Interval.UnionFlow.Specialize.skeleton_size
+#print axioms Fresh.Interval.UnionFlow.Specialize.plan_calls
+#print axioms Fresh.Interval.UnionFlow.Specialize.call_sites
+#print axioms Fresh.Interval.UnionFlow.Specialize.body_size
+#print axioms Fresh.Interval.UnionFlow.Specialize.operand_size
+#print axioms Fresh.Interval.UnionFlow.Specialize.module_exact
+#print axioms Fresh.Interval.UnionFlow.Specialize.produced
+#print axioms Fresh.Interval.UnionFlow.Specialize.image_eq
+#print axioms Fresh.Interval.UnionFlow.Specialize.end_to_end
+
+/- A function that needs a boolean and an integer in the same slot
+   accepts only bottom. It still has a body in the packed module. -/
+def noInput : Module := ⟨[0],fun _ => ⟨0,.branch 1 (.read 0)
+  (.binary 2 .add (.read 0) (.lit 3 (.num 1))) (.lit 4 (.num 3))⟩⟩
+
+#guard (Specialize.produce noInput).packed.map
+  (fun p => (p.bodies.length,p.entries.length)) == some (1,0)
+#guard (Specialize.produce noInput).image.map List.length == some 0
+#guard (Specialize.produce ⟨[4],defs⟩).packed.isNone
+#guard (Specialize.produce ⟨[0,1,3],defs⟩).packed.isNone
+#guard (Specialize.produce multi).packed.map (fun p => p.operands) == some 1
+#guard (Specialize.produce demo).pops == report.pops
+#guard ((Specialize.produce demo).entry 0 .bool).map (fun e => Specialize.operands e.code []) ==
+  some [Specialize.key 1 .bool,Specialize.key 3 .str]
+#guard ((Specialize.produce ⟨[2,0,3,1,2],defs⟩).entry 0 .bool).map
+  (fun e => Specialize.operands e.code []) == some [Specialize.key 1 .bool,Specialize.key 3 .str]
+
 end Fresh.Interval.UnionFlow.ScheduleTests

@@ -27,14 +27,18 @@ theorem group_congr {r s} (same : ∀ k, k ∈ xs ↔ k ∈ ys) :
     simp only [localUse,same]
   simp only [GroupTyped,eq,same]
 
-theorem supports_congr (same : ∀ k, k ∈ xs ↔ k ∈ ys) (i a r) :
-    (mk xs d).Supports i a r ↔ (mk ys d).Supports i a r := by
-  have law (rel j) : (mk xs d).Law rel j ↔ (mk ys d).Law rel j := by
+theorem solution_congr (same : ∀ k, k ∈ xs ↔ k ∈ ys) (rel) :
+    (mk xs d).Solution rel ↔ (mk ys d).Solution rel := by
+  have law (j) : (mk xs d).Law rel j ↔ (mk ys d).Law rel j := by
     have mem (k) : k ∈ (mk xs d).deps.members j ↔ k ∈ (mk ys d).deps.members j :=
       ⟨fun h => members_mono (fun {n} => (same n).mp) j h,
        fun h => members_mono (fun {n} => (same n).mpr) j h⟩
     simp only [Law,group_congr mem]
-  simp only [Supports,Closed,Solution,same,law]
+  simp only [Solution,same,law]
+
+theorem supports_congr (same : ∀ k, k ∈ xs ↔ k ∈ ys) (i a r) :
+    (mk xs d).Supports i a r ↔ (mk ys d).Supports i a r := by
+  simp only [Supports,Closed,same,solution_congr same]
 
 theorem code_eq {m : Module} {i a p} (h : (m.build i a).program = some p) :
     p.code = lower m.defs := by

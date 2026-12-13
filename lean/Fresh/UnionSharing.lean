@@ -87,4 +87,48 @@ theorem shared (b l e) {k h} (eq : skeleton k = skeleton h) :
     rw [ia _ rfl,ib _ rfl]
   | abort _ _ ih => exact ih _ rfl
 
+theorem skeleton_size (c) : words (skeleton c) = words c := by
+  induction c <;> simp only [words,skeleton, *]
+
+theorem plan_calls (b l e) :
+    (plan b l e).body.targets.length = e.targets.length := by
+  induction e generalizing l <;> simp [plan,Expr.targets, *]
+
+/-- An explicit stop can drop some later calls, but emission never
+    duplicates a call site, even after a branch with two returns. -/
+theorem call_sites (e : Expr) (k xs) :
+    (operands (emit e k) xs).length ≤ e.targets.length + (operands k xs).length := by
+  induction e generalizing k xs with
+  | lit | read => simp [operands,emit,Expr.targets]
+  | bind i a b ia ib =>
+    refine Nat.le_trans (ia (.save i (emit b .ret) k) xs) ?_
+    have := ib .ret (operands k xs)
+    simp only [operands,Expr.targets,List.length_append] at this ⊢
+    omega
+  | call x i a ih =>
+    refine Nat.le_trans (ih (.call i k) xs) ?_
+    simp only [operands,Expr.targets,List.length_cons]; omega
+  | binary x op a b ia ib =>
+    refine Nat.le_trans (ia (emit b (.op op k)) xs) ?_
+    have := ib (.op op k) xs
+    simp only [operands,Expr.targets,List.length_append] at this ⊢
+    omega
+  | branch x c a b ic ia ib =>
+    refine Nat.le_trans (ic (.test (emit a .ret) (emit b .ret) k) xs) ?_
+    have l := ia .ret (operands (emit b .ret) (operands k xs))
+    have r := ib .ret (operands k xs)
+    simp only [operands,Expr.targets,List.length_append] at l r ⊢
+    omega
+  | display x a ih => exact ih (.display k) xs
+  | abort x a ih =>
+    have := ih .stop xs
+    have keep (c : Code) (ys : List Nat) : ys.length ≤ (operands c ys).length := by
+      induction c generalizing ys with
+      | ret | stop => exact Nat.le_refl _
+      | push _ k ik | load _ k ik | op _ k ik | display k ik => exact ik ys
+      | call _ k ik => exact Nat.le_succ_of_le (ik ys)
+      | save _ b k ib ik => exact Nat.le_trans (ik ys) (ib _)
+      | test p q k ip iq ik => exact Nat.le_trans (ik ys) (Nat.le_trans (iq _) (ip _))
+    exact Nat.le_trans this (Nat.add_le_add_left (keep k xs) _)
+
 end Fresh.Interval.UnionFlow.Specialize

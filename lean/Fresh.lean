@@ -32,12 +32,12 @@ import Fresh.UnionPacked
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
-For resolved unary functions, start with
-`Fresh.Interval.UnionFlow.Module.verified` and
-`Fresh.Interval.UnionFlow.Module.reorder`. See also
-`Fresh.Interval.UnionFlow.Module.never_handled` for the trace semantics.
-`Fresh.Interval.UnionFlow.Specialize.verified` covers all concrete
-inputs of a single finite, reloadable image including strings and never.
+For resolved unary programs, start with
+`Fresh.Interval.UnionFlow.Specialize.end_to_end`. The theorem covers
+SCC inference, order independence, propagation and storage bounds,
+and execution of all concrete entries after reloading one artifact.
+See `Fresh.Interval.UnionFlow.Specialize.never_handled` for fatal exits
+and `Fresh.Interval.UnionFlow.Module.verified` for the single-entry compiler.
 For the monomorphic scalar image, see `Fresh.Mono.Calls.complete_file`
 and `Fresh.Mono.Calls.load_emitted`. The boundaries of the different
 source languages are listed in Fresh/Coverage.md.

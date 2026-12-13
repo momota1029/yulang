@@ -79,24 +79,30 @@ theorem generated_unique (b d) {xs : List (Nat × Base)} (h : xs.Nodup) :
 
 def weightOf (d : Defs) (i : Nat) := 3 * (d i).body.nodes + 1
 
-theorem generated_size (b d xs) :
-    count (generate b d xs) ≤ (xs.map fun x => weightOf d x.1).sum := by
+theorem generated_bound (b d xs) (cost : Code → Nat) (w : Nat → Nat)
+    (bound : ∀ i a, cost (emit (plan b (start (d i) a) (d i).body).body .ret) ≤ w i) :
+    ((generate b d xs).map fun x => cost x.2.code).sum ≤ (xs.map fun x => w x.1).sum := by
   induction xs with
-  | nil => simp [count,generate]
+  | nil => simp [generate]
   | cons x xs ih =>
     obtain ⟨i,a⟩ := x
-    simp only [generate,List.filterMap_cons,count,List.map_cons,List.sum_cons] at ih ⊢
+    simp only [generate,List.filterMap_cons,List.map_cons,List.sum_cons] at ih ⊢
     cases h : instanceOf b d i a with
     | none => exact Nat.le_trans ih (Nat.le_add_left ..)
     | some e =>
       obtain ⟨out,_,rfl⟩ := Option.map_eq_some_iff.mp h
-      apply Nat.add_le_add _ ih
-      simpa only [size,words,weightOf] using
-        emitted_size (plan b (start (d i) a) (d i).body).body .ret
+      exact Nat.add_le_add (bound i a) ih
 
-theorem requested_size (d ns) :
-    ((requests ns).map fun x => weightOf d x.1).sum =
-      3 * (ns.map (weightOf d)).sum ∧ (requests ns).length = 3 * ns.length := by
+theorem generated_size (b d xs) :
+    count (generate b d xs) ≤ (xs.map fun x => weightOf d x.1).sum := by
+  apply generated_bound b d xs words (weightOf d)
+  intro i a
+  simpa only [size,words,weightOf] using
+    emitted_size (plan b (start (d i) a) (d i).body).body .ret
+
+theorem request_weights (w : Nat → Nat) (ns) :
+    ((requests ns).map fun x => w x.1).sum =
+      3 * (ns.map w).sum ∧ (requests ns).length = 3 * ns.length := by
   induction ns with
   | nil => simp [requests]
   | cons i xs ih =>
@@ -104,6 +110,19 @@ theorem requested_size (d ns) :
       atoms,List.length_cons,List.length_nil,List.map_cons,List.map_nil,
       List.sum_cons,List.sum_nil] at ih ⊢
     constructor <;> omega
+
+theorem requested_size (d ns) :
+    ((requests ns).map fun x => weightOf d x.1).sum =
+      3 * (ns.map (weightOf d)).sum ∧ (requests ns).length = 3 * ns.length :=
+  request_weights _ _
+
+theorem weight_sum (d) (ns : List Nat) : (ns.map (weightOf d)).sum =
+    3 * volume d ns + ns.length := by
+  induction ns with
+  | nil => simp [volume]
+  | cons i xs ih =>
+    simp only [weightOf,volume,List.map_cons,List.sum_cons,List.length_cons] at ih ⊢
+    omega
 
 theorem finite {m file} (ok : compile m = some file) :
     (file.map Prod.fst).Nodup ∧ file.length ≤ 3 * m.names.length ∧
@@ -122,14 +141,7 @@ theorem finite {m file} (ok : compile m = some file) :
     omega
   · refine Nat.le_trans (generated_size ..) ?_
     rw [(requested_size ..).1]
-    have eq (ns : List Nat) : (ns.map (weightOf m.defs)).sum =
-        3 * volume m.defs ns + ns.length := by
-      induction ns with
-      | nil => simp [volume]
-      | cons i xs ih =>
-        simp only [weightOf,volume,List.map_cons,List.sum_cons,List.length_cons] at ih ⊢
-        omega
-    simp only [eq] at bound ⊢
+    simp only [weight_sum] at bound ⊢
     omega
 
 end Fresh.Interval.UnionFlow.Specialize

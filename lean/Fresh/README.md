@@ -13,18 +13,19 @@ lake build Fresh --wfail
 lake env lean --trust=0 Fresh/Audit.lean
 ```
 
-一つのプログラムを推論から実行まで追うには、
-[Module.verified](UnionProgram.lean) の結論 `Verified` から読む。
-入力は名前を番号に解決した単引数関数群、入口番号、引数の基本型である。
+推論から実行までを一つの定理で追うには、
+[Specialize.end_to_end](UnionPacked.lean) の結論 `Guarantees` から読む。
+入力は名前を番号に解決した単引数関数群だけである。
 [Module.Supports](UnionLaws.lean) が処理順に依存しない型判断を与える。
-入口を閉じた式とする場合は、使わない引数を一つ持つ関数にする。
-[宣言の順序](UnionOrder.lean) と [異常終了時の handler](UnionFatal.lean) は同じ生成物についての帰結である。
-全入口を一度に出力する [Specialize.verified](UnionMono.lean) も同じ型判断を使う。
+`produce` は全入口を生成し、本体を共有する形式で保存する。
+`Guarantees.verified` から、読み戻した全入口の[完全性・主性・実行の一致](UnionMono.lean)が得られる。
+一つの入口と引数型を指定する [Module.verified](UnionProgram.lean) も同じ型判断を使う。
+閉じた式には、使わない引数を一つ持つ関数を割り当てる。
 
 | 調べたい入力 | 主な定理 | 適用範囲 |
 | --- | --- | --- |
 | 再帰群、分岐、文字列、`never` | [Module.verified](UnionProgram.lean) | 基本型の union。SCC の決定からタグ付き命令まで |
-| 基本型ごとの入口の生成 | [Specialize.verified](UnionMono.lean) | 同じ再帰群を全ての利用可能な引数型に具体化し、一つの有限な表に保存 |
+| 単相化、保存、実行 | [Specialize.end_to_end](UnionPacked.lean) | 再帰群の全入口を生成し、宣言順に依存しない呼び出し先と出力量を保証 |
 | 単相化して保存する関数群と呼び出し側 | [Calls.complete_file、Calls.load_emitted](ScalarCallsImage.lean) | 整数と真偽値。入口表の読み戻しと実行 |
 | effect 行から選ぶ method | [Feedback.solve_exact](EffectMethodScc.lean) | 選択前の依存と監視する呼び出しが入力。確定した辺を SCC に反映 |
 | 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
@@ -2938,6 +2939,23 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 各入口には戻り型と番号の列を保存する。`restored` はこの表から元の全入口の命令列を復元できることを示す。
 `packed_verified` により、読み戻した表についても完全性、主性、実行の一致が成り立つ。
 これはコンパイラが出力した表についての証明であり、任意の外部データに対する検証器の証明は含まない。
+
+同じファイルの `end_to_end` は、伝播回数と保存した表を同時に返す `produce` について次をまとめる。
+
+- `success` は全ての参照先が宣言され、全宣言が同時に型判断を満たすことと、表の生成成功が同値であることを示す。
+  例えば、同じ引数を真偽値の条件と整数の加算に使う関数の入力上限は `never` になる。
+  この関数だけを定義した場合、生成に成功し、本体を一つ保存する。具体的な入口はゼロ個である。
+- `once` と `propagation` は SCC の重複がないことと、上記の伝播回数の上限を保証する。
+  `storage` は、保存した本体の命令数が合計で高々 `3N + F`、入口の個数が高々 `3F`、
+  呼び出し先の番号の個数が高々 `3C` であることを示す。`C` は元の式中の呼び出し箇所の総数である。
+- `reload` は保存に成功した表を必ず読み戻せることを示す。`verified` はその結果について
+  全入口の型と実行を保証する。戻り型が `never` のときの異常終了と handler の関係は、
+  同じ展開結果に [never_handled](UnionMono.lean) を適用すると得られる。
+- `stable` は名前解決後の番号と本体を固定し、宣言の順序や重複を変えた場合を扱う。
+  生成の成否と、番号で取り出す各入口の戻り型と命令列が一致する。保存時の列の順序は変わり得る。
+  [plan_congr](UnionInstanceExact.lean) は分岐の両腕で各呼び出しの引数が型判断の範囲に収まることを示す。
+  その範囲で入出力の関係が一致すれば、内部のスキームの表現に依存せず、直接呼び出しとタグによる
+  呼び分けの選択が一致する。
 
 #### 入れ子になった単引数の呼び出し
 

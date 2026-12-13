@@ -37,9 +37,10 @@ def sample (src : String) (d : Defs) (names : List Nat) : IO Unit := do
   if code.map (shape ·.returns) != other.map (shape ·.returns) then throw (IO.userError src)
   let mut samples := #[]
   let mut entries := #[]
-  let packed := Specialize.emitPacked ⟨names,d⟩
+  let built := Specialize.produce ⟨names,d⟩
+  if built.pops != report.pops then throw (IO.userError src)
   if let some p := code then
-    let some file := packed | throw (IO.userError src)
+    let some file := built.packed | throw (IO.userError src)
     let some image := Specialize.unpack file | throw (IO.userError src)
     let table := Specialize.load image
     entries := (file.entries.map entry).toArray
@@ -51,7 +52,7 @@ def sample (src : String) (d : Defs) (names : List Nat) : IO Unit := do
       if v != Specialize.drive table n (Specialize.key 0 .bool) (.bit false) then
         throw (IO.userError src)
       samples := samples.push (toJson (n,outcome v))
-  else if packed.isSome then throw (IO.userError src)
+  else if built.packed.isSome then throw (IO.userError src)
   IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson (code.map fun p => shape p.returns)),
     ("samples",.arr samples)]).compress
 
