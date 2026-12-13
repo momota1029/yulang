@@ -1,4 +1,4 @@
-import Fresh.UnionPacked
+import Fresh.UnionCase
 
 /-! A producer returns a computation to its caller. A jump forwards
     that computation without installing another handler. A scalar call
@@ -49,24 +49,25 @@ def Tree.leaves : Tree n → List (Term n)
 
 inductive Part (n : Nat) where
   | scalar (expr : Expr)
+  | dispatch (site : { s : Cases.Site // s.Valid })
   | producer (root : Nat) (tree : Tree n) (saved : List Nat := [])
 
 def Part.root : Part n → Option Nat
-  | .scalar _ => none
+  | .scalar _ | .dispatch _ => none
   | .producer i _ _ => some i
 
 def Part.stack : Part n → List Nat
-  | .scalar _ => []
+  | .scalar _ | .dispatch _ => []
   | .producer _ _ ks => ks
 
 def Part.links : Part n → List (Nat × List Nat)
-  | .scalar _ => []
+  | .scalar _ | .dispatch _ => []
   | .producer _ t _ => t.links
 
 def Part.edges (x : Part n) := x.links.map Prod.fst
 
 def Part.leaves (fs : Frames n) : Part n → List (Term n)
-  | .scalar _ => []
+  | .scalar _ | .dispatch _ => []
   | .producer _ t ks => t.leaves.map (plug fs ks)
 
 structure UnitDef (n : Nat) where

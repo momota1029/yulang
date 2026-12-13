@@ -45,6 +45,7 @@ lake env lean --trust=0 Fresh/Audit.lean
 | effect 行から選ぶ method | [Feedback.solve_exact](EffectMethodScc.lean) | 選択前の依存と監視する呼び出しが入力。確定した辺を SCC に反映 |
 | 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
 | 浅い handler、再開と転送 | [Machine.compile_exact、Machine.compile_safe](EffectMachineCompile.lean) | 操作と印が解決された式から命令へ。探索は [Logic.from_source](LogicTotal.lean) |
+| enum を受け取る関数と再帰群 | [Cases.Site.check_iff](UnionCase.lean)、[Tail.Package.end_to_end](UnionTailProgram.lean) | 値を構築して渡す呼び出し。型引数の区間を共有し、各腕は同じ関数群の入口を使う |
 | enum の関数の具体化 | [Instances.emitted、Instances.run](CaseInstances.lean) | 入力型が定まった呼び出しと共有できる入口 |
 
 各行の入力言語は異なる。例えば `Module.verified` の出力をそのまま `Calls.load_emitted` には渡せない。
@@ -2987,6 +2988,28 @@ handler 内の腕まで含めた保存要素数と命令木の大きさの一致
   [plan_congr](UnionInstanceExact.lean) は分岐の両腕で各呼び出しの引数が型判断の範囲に収まることを示す。
   その範囲で入出力の関係が一致すれば、内部のスキームの表現に依存せず、直接呼び出しとタグによる
   呼び分けの選択が一致する。
+
+#### enum の構築と case をまとめて推論する
+
+[§4.5](../../spec/04-types.md) の名前付き enum のうち、各タグが引数を持たないか、宣言の型引数を
+一つ受け取るものを扱う。[Cases.Site](UnionCase.lean) は構築する式と、それをすぐに分解する
+関数の腕を組にする。各腕はペイロードを引数に取る単引数関数に変換済みとする。
+引数のないタグでは、腕の本体から参照できない仮引数に真偽値を渡す。
+
+`validate_iff` は親、タグ、引数の有無、型引数の番号、全タグの網羅を検査する。
+`Tail.Part.dispatch` が受け取るのは、この条件を満たす式である。
+一つの呼び出しでは同じ型引数を使う全タグに一つの区間を割り当てる。
+構築する全ての値から下界を集め、使う全ての腕の要求が上界を制限する。
+`nil` のように型引数を使わないタグは、その型引数の下界を増やさない。
+後ろに同じタグの腕があるときも、全腕の戻り型が結果に流れる。
+
+`check_iff` が、元の型判断と変換後の [Typed](UnionExpr.lean) の同値を任意の呼び出し関係について示す。
+`cover` は各腕の呼び出しを依存辺に加え、[SCC 分割](UnionSchedule.lean) と型推論に渡す。
+`evaluation` が、実行する経路で構築する値と最初に一致する腕を使った参照結果との一致を示す。
+[命令生成](UnionCode.lean) では `cover` を消す。条件式とペイロードをその場で評価し、
+該当する腕だけを呼ぶので、enum の中間値を格納する命令は要らない。
+`Site.nodes` は構築式の重み、腕数の 2 倍、定数 1 の和を
+[推論の費用上限](UnionCost.lean) に渡す。これは番号付けとタグの検索費用を含まない。
 
 #### 呼び出し側で操作と継続を処理する
 

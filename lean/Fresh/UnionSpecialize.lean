@@ -100,6 +100,9 @@ def plan (b : Bank) (l : Locals) : Expr → Draft
     let v := plan b l d
     ⟨.branch x (plan b l c).body u.body v.body,freeze (fun k => u.out k || v.out k)⟩
   | .display x a => ⟨.display x (plan b l a).body,singleton .str⟩
+  | .cover x us a =>
+    let d := plan b l a
+    ⟨.cover x us d.body,d.out⟩
   | .abort x a => ⟨.abort x (plan b l a).body,fun _ => false⟩
 
 theorem size (b l e) : (plan b l e).body.nodes = e.nodes := by

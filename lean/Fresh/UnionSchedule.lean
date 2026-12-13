@@ -12,6 +12,7 @@ def Expr.targets : Expr → List Nat
   | .bind _ a b | .binary _ _ a b => a.targets ++ b.targets
   | .branch _ c a b => c.targets ++ a.targets ++ b.targets
   | .call _ f a => f :: a.targets
+  | .cover _ us a => us.map ArmUse.target ++ a.targets
   | .display _ a | .abort _ a => a.targets
 
 theorem uses {r t : Accept} (s ns) (e : Expr)
@@ -29,6 +30,13 @@ theorem uses {r t : Accept} (s ns) (e : Expr)
     obtain ⟨ca,h⟩ := List.forall_mem_append.mp agree
     obtain ⟨c,l⟩ := List.forall_mem_append.mp ca
     rw [Typed,Typed,ic _ c,ia _ l,ib _ h]
+  | cover x us a ih =>
+    obtain ⟨h,m⟩ := List.forall_mem_append.mp agree
+    rw [Typed,Typed,ih ns m]
+    apply and_congr_right'
+    apply and_congr_right'
+    exact forall_congr' fun u => forall_congr' fun mem => by
+      rw [ArmUse.Check,ArmUse.Check,h _ (List.mem_map_of_mem mem)]
   | display _ _ ih | abort _ _ ih => rw [Typed,Typed,ih _ agree]
 
 /-- Only the list of ids is needed to compute the next cache hit. -/

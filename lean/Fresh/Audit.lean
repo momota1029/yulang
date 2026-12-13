@@ -9478,3 +9478,61 @@ namespace Fresh.Interval.UnionFlow.TailTests
 #guard growing.stationary 3 && growing.capacity 3 == 0
 
 end Fresh.Interval.UnionFlow.TailTests
+
+#print axioms Fresh.Interval.UnionFlow.armRequests_eq
+#print axioms Fresh.Interval.UnionFlow.weight_arms
+#print axioms Fresh.Interval.UnionFlow.Cases.Input.fits_iff
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.valid_iff
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.validate_iff
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.all_arms
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.selected
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.tree_typed
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.check_iff
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.evaluation
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.nodes
+
+namespace Fresh.Interval.UnionFlow.Cases.Tests
+
+def option (b : Bool) : Site :=
+  ⟨⟨5,1,[none,some 0]⟩,[⟨⟨5,0⟩,1⟩,⟨⟨5,1⟩,2⟩],
+    .branch (.lit 1 (.bit b)) (.make ⟨5,1⟩ (some (.lit 2 (.text "v")))) (.make ⟨5,0⟩ none),
+    3,5⟩
+
+def same : Site := { option true with
+  decl := ⟨5,1,[some 0,some 0]⟩
+  input := .make ⟨5,1⟩ (some (.lit 2 (.text "v"))) }
+
+def program (s : Site) (other : Expr) : Option Specialize.Report := do
+  let checked ← s.validate
+  let p : Tail.Package 0 := {
+    names := [0,1,2]
+    decl := fun
+      | 0 => ⟨0,.dispatch checked⟩
+      | 1 => ⟨6,.scalar other⟩
+      | _ => ⟨9,.scalar (.read 9)⟩
+    steps := fun _ => []
+    fuel := 0 }
+  return p.compile
+
+def inspect (s : Site) (other : Expr) := do
+  let file ← (← program s other).image
+  let table := Specialize.load file
+  let pc := Specialize.key 0 .bool
+  let main ← table.read pc
+  return (main.returns,Specialize.drive table 2 pc (.bit true))
+
+#guard inspect (option true) (.lit 7 (.num 0)) == some ([.int,.str],.ok (.text "v"))
+#guard inspect (option false) (.lit 7 (.num 0)) == some ([.int,.str],.ok (.num 0))
+#guard inspect (option true) (.abort 7 (.lit 8 (.text "nil"))) == some ([.str],.ok (.text "v"))
+#guard inspect (option false) (.abort 7 (.lit 8 (.text "nil"))) == some ([.str],.abort "nil")
+
+-- Even an unconstructed tag requires the shared parameter to be int.
+def plus : Expr := .binary 7 .add (.read 6) (.lit 8 (.num 1))
+#guard (program same plus).any fun r => r.packed.isNone
+#guard inspect {same with decl := ⟨5,2,[some 1,some 0]⟩} plus == some ([.int,.str],.ok (.text "v"))
+#guard !({same with rows := same.rows.tail}).validate.isSome
+#guard !({same with input := .make ⟨5,0⟩ none}).validate.isSome
+#guard !({same with input := .make ⟨6,1⟩ (some (.read 0))}).validate.isSome
+#guard !({same with decl := ⟨5,1,[some 0,some 1]⟩}).validate.isSome
+
+end Fresh.Interval.UnionFlow.Cases.Tests

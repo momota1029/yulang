@@ -52,6 +52,7 @@ def eval (f : Runner) (s : Store) : Expr → Outcome
   | .branch _ c a b => (eval f s c).bind fun v =>
     choose v (fun _ => eval f s a) (fun _ => eval f s b)
   | .display _ a => (eval f s a).bind fun v => .ok (.text (showValue v))
+  | .cover _ _ a => eval f s a
   | .abort _ a => (eval f s a).bind stop
 
 def run (d : Defs) : Nat → Runner
@@ -98,6 +99,7 @@ theorem eval_safe {f r} (impl : Implements f r) {t ns e} (ty : Typed r t ns e)
     | bit k => cases k <;> assumption
     | _ => contradiction
   | display x a ih => exact next_safe (ih ty.1 env) fun _ _ => ty.2
+  | cover _ _ _ ih => exact widen (ih ty.1 env) ty.2.1
   | abort x a ih =>
     apply next_safe (ih ty.1 env)
     intro w h

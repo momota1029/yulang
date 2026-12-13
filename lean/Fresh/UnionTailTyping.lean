@@ -19,6 +19,7 @@ def Tree.Check (hs : List (Body n)) (fs : Frames n) (ks : List Nat) (use : Accep
 
 def Part.Check (c : Choices n) (fs : Frames n) (use : Accept) (s : Env Base) (ns : List Nat) : Part n → Prop
   | .scalar x => Typed use s ns x
+  | .dispatch a => a.val.Check use s ns
   | .producer r t ks => t.Check (lookup c r) fs ks use s ns
 
 theorem Tree.check_iff (t : Tree n) (fuel hs fs ks use s ns) :
@@ -34,6 +35,7 @@ theorem Tree.check_iff (t : Tree n) (fuel hs fs ks use s ns) :
 theorem Part.check_iff (t : Part n) (fuel c fs use s ns) :
     Typed use s ns (t.lower fuel c fs) ↔ t.Check c fs use s ns := by
   cases t <;> simp only [lower,Check,Tree.check_iff]
+  exact Cases.Site.check_iff _ (Subtype.property _) _ _ _
 
 namespace Package
 variable (p : Package n)

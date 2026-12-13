@@ -19,6 +19,14 @@ def Op.output : Op → Base
   | .append => .str
   | _ => .int
 
+/-- A call needed for typing an entire case, even when this constructor
+    cannot be chosen at this site. A nullary arm gets a private dummy bit. -/
+structure ArmUse where
+  target : Nat
+  param : Nat
+  nullary : Bool
+  deriving Repr
+
 inductive Expr where
   | lit (x : Nat) (v : Value)
   | action (x : Nat) (block : Action)
@@ -29,11 +37,12 @@ inductive Expr where
   | branch (x : Nat) (test yes no : Expr)
   | display (x : Nat) (arg : Expr)
   | abort (x : Nat) (message : Expr)
+  | cover (x : Nat) (arms : List ArmUse) (body : Expr)
   deriving Repr
 
 def Expr.slot : Expr → Nat
   | .lit x _ | .action x _ | .read x | .call x .. | .binary x .. | .branch x ..
-  | .display x _ | .abort x _ => x
+  | .display x _ | .abort x _ | .cover x .. => x
   | .bind _ _ b => b.slot
 
 inductive Target where
@@ -52,6 +61,9 @@ def accepts (t : Table) (s : Env Base) (f : Nat) (a b : Ty Base) : Prop :=
 
 def atom (b : Base) : Ty Base := fun a => a = b
 
+def ArmUse.Check (u : ArmUse) (use : Accept) (s : Env Base) (x : Nat) :=
+  (u.nullary = true → s u.param .bool) ∧ use u.target (s u.param) (s x)
+
 def Typed (use : Accept) (s : Env Base) : List Nat → Expr → Prop
   | _, .lit x v => s x v.kind
   | _, .action x block => block.Admits (s x)
@@ -64,6 +76,7 @@ def Typed (use : Accept) (s : Env Base) : List Nat → Expr → Prop
     Typed use s ns a ∧ Typed use s ns b ∧ Sub (join (s a.slot) (s b.slot)) (s x)
   | ns, .display x a => Typed use s ns a ∧ s x .str
   | ns, .abort x a => Typed use s ns a ∧ Sub (s a.slot) (atom .str) ∧ s x = never
+  | ns, .cover x us a => Typed use s ns a ∧ Sub (s a.slot) (s x) ∧ ∀ u ∈ us, u.Check use s x
 
 def atoms : List Base := [.int,.str,.bool]
 theorem all (a : Base) : a ∈ atoms := by cases a <;> decide
@@ -91,6 +104,12 @@ def addAction (i : Nat) (block : Action) (g : Graph) : Graph :=
   | none => invalid g
   | some u => {g with seeds := ((atoms.filter u).map fun a => (i,a)) ++ g.seeds}
 
+def armRequests (t : Table) (x : Nat) : List ArmUse → Graph → Graph
+  | [], g => g
+  | u :: us, g =>
+    let tail := armRequests t x us g
+    request (t u.target) u.param x (if u.nullary then seed u.param .bool tail else tail)
+
 def generate (t : Table) : List Nat → Expr → Graph → Graph
   | _, .lit i v, g => seed i v.kind g
   | _, .action i x, g => addAction i x g
@@ -106,6 +125,7 @@ def generate (t : Table) : List Nat → Expr → Graph → Graph
       (edge a.slot x (edge b.slot x g)))))
   | ns, .display x a, g => generate t ns a (seed x .str g)
   | ns, .abort x a, g => generate t ns a (need a.slot .str (bottom x g))
+  | ns, .cover x us a, g => generate t ns a (edge a.slot x (armRequests t x us g))
 
 variable (g : Graph) (s : Env Base)
 
@@ -171,10 +191,18 @@ theorem join_eq (a b r : Ty Base) : Sub (join a b) r ↔ Sub a r ∧ Sub b r :=
   ⟨fun h => ⟨fun k x => h k (.inl x),fun k x => h k (.inr x)⟩,
     fun ⟨l,r⟩ k m => m.elim (l k) (r k)⟩
 
+theorem armRequests_eq (t x us) :
+    Models (armRequests t x us g) s ↔ (∀ u ∈ us, u.Check (accepts t s) s x) ∧ Models g s := by
+  induction us with
+  | nil => simp [armRequests]
+  | cons u us ih =>
+    cases h : u.nullary <;>
+      simp [armRequests,request_eq,h,seed_eq,ih,ArmUse.Check,and_assoc,and_left_comm,and_comm]
+
 theorem generate_exact (t ns e) :
     Models (generate t ns e g) s ↔ Typed (accepts t s) s ns e ∧ Models g s := by
   induction e generalizing ns g with
   | read i => by_cases h : i ∈ ns <;> simp [h,generate,Typed,impossible]
-  | _ => simp only [generate,Typed, *,seed_eq,addAction_eq,edge_eq,need_eq,request_eq,bottom_eq,join_eq,and_assoc]
+  | _ => simp only [generate,Typed, *,seed_eq,addAction_eq,edge_eq,need_eq,request_eq,armRequests_eq,bottom_eq,join_eq,and_assoc]
 
 end Fresh.Interval.UnionFlow

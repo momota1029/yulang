@@ -90,6 +90,7 @@ theorem shared (b l e) {k h} (eq : skeleton k = skeleton h) :
     apply ic
     simp only [skeleton,eq]
     rw [ia _ rfl,ib _ rfl]
+  | cover _ _ _ ih => exact ih _ eq
   | abort _ _ ih => exact ih _ rfl
 
 theorem skeleton_size (c) : words (skeleton c) = words c := by
@@ -124,6 +125,9 @@ theorem call_sites (e : Expr) (k xs) :
     have r := ib .ret (operands k xs)
     simp only [operands,Expr.targets,List.length_append] at l r ⊢
     omega
+  | cover _ _ _ ih =>
+    have := ih k xs
+    simp only [emit,Expr.targets,List.length_append]; omega
   | display x a ih => exact ih (.display k) xs
   | abort x a ih =>
     have := ih .stop xs

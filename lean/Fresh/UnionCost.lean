@@ -10,6 +10,7 @@ def Expr.nodes : Expr → Nat
   | .action _ x => 1 + x.volume
   | .bind _ a b | .binary _ _ a b => a.nodes + b.nodes + 1
   | .branch _ c a b => c.nodes + a.nodes + b.nodes + 1
+  | .cover _ us a => a.nodes + 2 * us.length + 1
   | .call _ _ a | .display _ a | .abort _ a => a.nodes + 1
 
 def weight (g : Graph) := g.seeds.length + g.bans.length + 2 * g.edges.length
@@ -46,6 +47,17 @@ theorem weight_call (t x y g) : weight (request t x y g) ≤ weight g + 8 := by
         (atoms.filter q.lower).length + weight (limit x q.upper b) := by
       simp [request,b,weight,limit,Nat.add_assoc]
     rw [eq]; omega
+
+theorem weight_arms (t x us g) :
+    weight (armRequests t x us g) ≤ weight g + 9 * us.length := by
+  induction us with
+  | nil => exact Nat.le_refl _
+  | cons u us ih =>
+    rw [armRequests,List.length_cons]
+    refine Nat.le_trans (weight_call ..) ?_
+    split
+    · rw [weight_seed]; omega
+    · omega
 
 theorem weight_expr (t ns e g) :
     weight (generate t ns e g) ≤ weight g + 8 * e.nodes := by
@@ -93,6 +105,12 @@ theorem weight_expr (t ns e g) :
     have := ia ns (generate t ns b u)
     have upper : weight (need c.slot .bool (generate t ns a (generate t ns b u))) ≤
         weight (generate t ns a (generate t ns b u)) + 3 := weight_limit ..
+    omega
+  | cover x us a ih =>
+    rw [generate,Expr.nodes]
+    refine Nat.le_trans (ih ..) ?_
+    rw [weight_edge]
+    have := weight_arms t x us g
     omega
   | display x a ih =>
     rw [generate,Expr.nodes]

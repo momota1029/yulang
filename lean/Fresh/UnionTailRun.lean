@@ -40,6 +40,7 @@ def Tree.expose (fs : Frames n) (f : Runner) (forward : Producer n) (s : Store) 
 
 def Part.expose (fs : Frames n) (f : Runner) (forward : Producer n) (s : Store) : Part n → Pending n
   | .scalar x => .done (eval f s x)
+  | .dispatch a => .done (a.val.run f s a.val.input)
   | .producer _ t _ => t.expose fs f forward s
 
 def Part.handlers (c : Choices n) (t : Part n) : List (Body n) :=
@@ -55,6 +56,7 @@ theorem eval_congr (f g : Runner) (s : Store) (e : Expr)
   | bind _ _ _ ia ib | binary _ _ _ _ ia ib =>
     obtain ⟨m,h⟩ := List.forall_mem_append.mp eq
     simp only [eval,ia _ m,ib _ h]
+  | cover _ _ _ ih => exact ih _ (List.forall_mem_append.mp eq).2
   | display _ _ ih | abort _ _ ih => rw [eval,eval,ih _ eq]
   | branch _ _ _ _ ic ia ib =>
     obtain ⟨ca,h⟩ := List.forall_mem_append.mp eq
@@ -136,6 +138,9 @@ theorem simulation {c rel} (ok : p.Scoped) (closed : p.Closed)
     | scalar x =>
       rw [h] at calls
       exact eval_congr _ _ _ x calls
+    | dispatch a =>
+      rw [h] at calls
+      exact (a.val.evaluation a.property _ _).symm.trans (eval_congr _ _ _ a.val.lower calls)
     | producer r t ks =>
       rw [h] at same calls ty
       exact t.evaluation ty _ _ _ _ _ calls same
