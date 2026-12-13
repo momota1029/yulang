@@ -62,6 +62,9 @@ fn compile(mode: Option<String>) -> Result<(), String> {
     if mode.as_deref() == Some("--check-script-fair") {
         return script_lists::check(lib, 289);
     }
+    if mode.as_deref() == Some("--check-script-bind") {
+        return script_lists::check(lib, 963);
+    }
     if mode.as_deref() == Some("--check-lists") {
         lists::check(lib);
         return Ok(());

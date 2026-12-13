@@ -243,7 +243,7 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 これは有限な入力による実装の検査である。
 
 ```sh
-(cd lean && lake build Fresh.ScriptList Fresh.ScriptFair --wfail)
+(cd lean && lake build Fresh.ScriptList Fresh.ScriptFair Fresh.ScriptBind --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --msplit) |
@@ -255,10 +255,19 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 [ScriptFair](ScriptFair.lean) から計算する。解を生成した時点と呼び出し元が
 解または終了を受け取った時点の出力も照合する。
 
+[fair-bind.yu](../../examples/playground/fair-bind.yu) の `--bind` 照合は、
+外側の有限列を同じ15通りから選ぶ。各値 1 と 2 から始める列はそれぞれ、
+長さ 0〜2 の7通りと無限列1通りから選び、`Logic.bindRows` と比較する。
+さらに外側も内側も無限列の3通りを [ScriptBind](ScriptBind.lean) の
+`infinite` と比較する。全963通りで、先頭8回の観測、生成時と観測時の出力順、
+解のリストと合計を検査する。
+
 ```sh
-(cd lean && lake build Fresh.ScriptFair Fresh.ScriptList --wfail)
+(cd lean && lake build Fresh.ScriptFair Fresh.ScriptList Fresh.ScriptBind --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --interleave) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-fair
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --bind) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-bind
 ```
 
 ## スクリプトの shallow handler

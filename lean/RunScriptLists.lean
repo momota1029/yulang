@@ -1,5 +1,6 @@
 import Fresh.ScriptList
 import Fresh.ScriptFair
+import Fresh.ScriptBind
 import Lean.Data.Json
 
 /-! All finite search trees through height two, with rejection, two
@@ -130,6 +131,38 @@ def fair : IO Unit := do
       IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
         ("answers",toJson answers)]).compress
 
+def bindCase (header outer row : String) (answers : Logic.Stream Nat) : IO Unit := do
+  let action := "(fair_bind " ++ outer ++ " (\\n -> " ++ row ++ ") ())"
+  let source := consumer header action 7
+  let observed := (List.range 8).map answers
+  let writes := observed.flatMap fun v => match v with
+    | some x => [x,x+10]
+    | none => [4]
+  IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
+    ("answers",toJson (observed.filterMap id))]).compress
+
+/-- Finite outer searches permit arbitrary empty rows. The final
+    cases use the productive infinite model with no finite row bound. -/
+def bindings : IO Unit := do
+  let program ← IO.FS.readFile "../examples/playground/fair-bind.yu"
+  let [decls,_] := program.splitOn "my naturals" | throw (IO.userError "missing fair_bind")
+  let header := decls ++ "my leaf x () = {say x; x}\n" ++
+    "my count x () = {say x; if search::pick(): x else: count (x+1) ()}\n" ++
+    "my inputs x () = if search::pick(): x else: inputs (x+1) ()\n"
+  let options : List (String × Logic.Stream Nat) :=
+    (finite 2).map (fun xs => (sequenceSource xs,fun i => xs[i]?)) ++
+      [("(count 20)",fun i => some (20+i))]
+  for xs in finite 3 do
+    let outer := (sequenceSource xs).replace "leaf" "pure"
+    for (a,l) in options do
+      for (b,r) in options do
+        let rows := fun i => if xs[i]? == some 1 then l else r
+        let row := "if n==1: " ++ a ++ "() else: " ++ b ++ "()"
+        bindCase header outer row (Logic.bindRows rows xs.length)
+  for base in [0,3,5] do
+    let rows := fun (i j : Nat) => some ((i+base)*10+j)
+    bindCase header s!"(inputs {base})" "count (n*10) ()" (ScriptBind.infinite rows)
+
 end Fresh.ScriptList.Compare
 
 def main (args : List String) : IO Unit :=
@@ -137,4 +170,5 @@ def main (args : List String) : IO Unit :=
   | [] => Fresh.ScriptList.Compare.examples
   | ["--msplit"] => Fresh.ScriptList.Compare.splits
   | ["--interleave"] => Fresh.ScriptList.Compare.fair
-  | _ => throw (IO.userError "usage: RunScriptLists.lean [--msplit|--interleave]")
+  | ["--bind"] => Fresh.ScriptList.Compare.bindings
+  | _ => throw (IO.userError "usage: RunScriptLists.lean [--msplit|--interleave|--bind]")
