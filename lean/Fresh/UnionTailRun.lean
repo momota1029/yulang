@@ -75,7 +75,7 @@ theorem Tree.evaluation (t : Tree n) {hs fs ks use env ns} (ty : t.Check hs fs k
     obtain ⟨out,h,_⟩ := ty
     have ok := ((wrap hs (plug fs ks t)).exact ..).mpr h
     simp only [expose,Pending.extend,force,lower,eval,Action.eval,Action.emit,Action.prepare,
-      Fresh.Effect.Branch.Method.Source.lower,ok,Option.map_some,Option.getD_some]
+      Action.fromInput,ActionInput.lower,Fresh.Effect.Branch.Method.Source.lower,ok,Option.map_some,Option.getD_some]
   | jump x i a post =>
     obtain ⟨h,m⟩ := List.forall_mem_cons.mp calls
     rw [expose,lower,eval,eval_congr f g _ a m]

@@ -26,7 +26,8 @@ theorem Tree.check_iff (t : Tree n) (fuel hs fs ks use s ns) :
     Typed use s ns (t.lower fuel hs fs ks) ↔ t.Check hs fs ks use s ns := by
   induction t with
   | leaf x t =>
-    simp only [lower,Typed,Check,Action.Admits,Action.prepare,Fresh.Effect.Branch.Method.Source.Typing]
+    simp only [lower,Typed,Check,Action.Admits,Action.prepare,Action.fromInput,
+      ActionInput.Typing,Fresh.Effect.Branch.Method.Source.Typing]
     exact ⟨fun ⟨p,⟨_,h⟩,rest⟩ => ⟨p.summary,h,rest⟩,
       fun ⟨out,h,rest⟩ => ⟨⟨_,out⟩,⟨rfl,h⟩,rest⟩⟩
   | jump => rfl

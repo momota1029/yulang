@@ -269,7 +269,7 @@ def continuations (src : String) (b : Bool) : IO Unit := do
 open Fresh.Effect.Branch (Reply)
 
 namespace Roles
-open Fresh.Effect.Branch.Method.Mixed (Chain Catalog)
+open Fresh.Effect.Branch.Method.Mixed (Catalog)
 def visible (name : Nat) : Scope 0 :=
   ⟨name,fun _ _ => [],⟨[0],fun _ m => if m == 0 then some 0 else none⟩,
     fun _ m => some m,fun d =>
@@ -331,7 +331,6 @@ def mutualCalls : IO Unit := do
 
 def compare : IO Unit := do
   mutualCalls
-  let chain := (((Chain.start (request true)).dot (visible 0)).dot (visible 1)).dot (visible 2)
   let src := "(ask::choose true).decode.run.finish"
   let cycle := base.replace "    type value" "    where 'a: Decode\n    type value"
   let indirect := base.replace "    type value" "    where 'a: Seed\n    type value"
@@ -350,7 +349,7 @@ def compare : IO Unit := do
   let positives := [(role ++ bitImpl,[0]), (natImpl ++ role,[1])]
   for fuel in [1,10,21,128] do
     for (decl,ids) in positives do
-      let some a := chain.compile (catalog ids) fuel | throw (IO.userError decl)
+      let a := Tail.action fuel ⟨catalog ids,[]⟩ (request true) callSteps
       compareProgram (decl ++ acts ++ src) (leaf ⟨catalog ids,[]⟩ fuel) fuel
       sample (acts ++ decl ++ "my f n = if n == 0: (" ++ src ++ ") else: f (n - 1)\nf 2")
         (fun | 0 => ⟨0,.call 1 1 (.lit 2 (.num 2))⟩
@@ -636,6 +635,13 @@ def targets : Returns.Block → List Nat
   | .cases _ _ a => targets a
   | .branch e a b => scalarTargets e ++ targets a ++ targets b
 
+def blockActions (i : Nat) : Returns.Block → List (Nat × Json) → List (Nat × Json)
+  | .read _,t => t
+  | .scalar e,t | .make _ _ e,t | .jump _ e,t | .abort e,t => actions i e t
+  | .bind _ a b,t => blockActions i a (blockActions i b t)
+  | .cases _ _ a,t => blockActions i a t
+  | .branch c a b,t => actions i c (blockActions i a (blockActions i b t))
+
 def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Function)
     (incomplete : String := "x") : IO Unit := do
   let jobs := List.range' first count
@@ -643,6 +649,7 @@ def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Fun
   let mut ty := none
   let mut samples := #[]
   let mut signatures := #[]
+  let mut handlers : Array (Nat × Json) := #[]
   let mut slots : Array (Nat × Json) := #[]
   let compile (p : Returns.Heads.Source) :=
     if jobs.isEmpty then p.compile else Returns.Cells.compile p jobs
@@ -664,6 +671,7 @@ def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Fun
         toJson (e.outputs.map fun p => render p.2)])
       let i := pc / 4
       if last != some i then
+        handlers := handlers ++ (blockActions i e.body []).toArray
         for j in targets e.body do
           if j ≥ first then
             slots := slots.push (i,Json.mkObj [("Capture",toJson (j-first))])
@@ -680,7 +688,7 @@ def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Fun
     if !Capture.check (m.lower s) jobs then
       rejection := some (Json.mkObj [("BeforeInitialization",.str incomplete)])
   IO.println (Json.mkObj [("source",.str src),("ty",toJson ty),("samples",.arr samples),
-    ("entries",.arr #[]),("projections",.arr signatures),("handlers",.arr #[]),
+    ("entries",.arr #[]),("projections",.arr signatures),("handlers",toJson handlers),
     ("rejection",toJson rejection),("captures",toJson (count,slots)),("fuel",toJson 65536)]).compress
 
 def sample (src : String) (size : Nat) (d : Nat → Returns.Heads.Function) : IO Unit :=
@@ -770,6 +778,30 @@ def compare : IO Unit := do
     | 1 => ⟨6,.jump 7 1 (.read 6)⟩
     | 2 => ⟨8,.scalar (.lit 9 (.bit false))⟩
     | _ => ⟨10,.scalar (.read 10)⟩
+
+open Methods.Roles (acts role bitImpl second base baseImpl requiring withBase callSteps visible) in
+def methods : IO Unit := do
+  for flag in [true,false] do
+    let input := "(ask::choose " ++ toString flag ++ ").decode.run.finish"
+    for more in [false,true] do
+      let decl := acts ++ (if more then role ++ bitImpl ++ second else
+        requiring ++ bitImpl ++ base ++ baseImpl)
+      let w : Tail.Roles 0 := if more then ⟨Methods.Roles.catalog [0],[]⟩ else
+        ⟨withBase [1],[(0,1)]⟩
+      let ks := if more then callSteps ++ [.dot (visible 0)] else callSteps
+      let value := input ++ (if more then ".decode" else "")
+      let code := Tail.action 65536 w (Methods.request flag) ks
+      let body := Returns.Heads.Raw.make 10 0 1 (some (.action 12 code))
+      let src := decl ++ "my pick n = if n == 0: just (" ++ value ++ ") else: pick (n - 1)\n"
+      for count in [0,2,4] do
+        sample (src ++ "pick " ++ toString count) 2 fun
+          | 0 => ⟨0,.jump 1 1 (.lit 3 (.num count))⟩
+          | _ => ⟨4,.branch 5 (.binary 7 .eq (.read 4) (.lit 8 (.num 0))) body
+            (.jump 13 1 (.binary 15 .sub (.read 4) (.lit 16 (.num 1))))⟩
+      emitSample (decl ++ "my a = just (" ++ value ++ ")\nmy read y = a\nread false") 2 1 fun
+        | 0 => ⟨0,.jump 1 1 (.lit 3 (.bit false))⟩
+        | 1 => ⟨4,Returns.Cells.get 5 7 2⟩
+        | _ => ⟨8,body⟩
 
 def captured : IO Unit := do
   for flag in [true,false] do
@@ -1103,6 +1135,7 @@ def cases : IO Unit := do
   annotations
   indexed
   ReturnCalls.captured
+  ReturnCalls.methods
   ReturnCalls.compare
   EnumCalls.compare
   EnumCalls.recursive

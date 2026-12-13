@@ -1,20 +1,15 @@
-import Fresh.EffectRoleRequirements
+import Fresh.UnionAction
 
 /-! A caller resolves each dot on the whole receiver. An explicit
     handler needs no lookup. A role consumes only the value, preserving
     the marked row for later handlers. The choices stored for a root are
     replayed at its exits without performing selection again. -/
 namespace Fresh.Interval.UnionFlow.Tail
-open Fresh.Effect (raw)
 open Fresh.Effect.Branch.Method.Mixed (pick pick_exact pick_iff Selected Available)
 open Fresh.Effect.Branch (Term Summary)
 open Fresh.Effect.Branch.Method (Step Body)
 open Fresh.Effect.Branch.Method.Mixed (Catalog Pick)
 variable {n : Nat}
-
-structure Roles (n : Nat) where
-  catalog : Catalog n := ⟨fun _ => 0,fun _ _ => [],fun _ => 0,fun _ _ => none⟩
-  needs : Components.Graph := []
 
 variable (w : Roles n)
 
@@ -24,18 +19,13 @@ def choose (s : Summary n) : Step n → Option (Pick n)
 
 def Matches (s : Summary n) : Step n → Pick n → Prop
   | .explicit h,k => k = .act h
-  | .dot c,k => Selected c w.catalog s k ∧
-      ∀ r m, (c.site s.vals).Answers (fun j => ∃ op, raw op ∈ s.row ∧ op.parent = j)
-        (.unique (.role r m)) → w.catalog.Supports w.needs s.vals r
+  | .dot c,k => Selected c w.catalog s k ∧ Available w.catalog w.needs c s
 
 theorem choose_exact (s k h) : choose w s k = some h ↔ Matches w s k h := by
   cases k with
   | explicit => simp [choose,Matches,eq_comm]
   | dot c =>
     rw [choose,Catalog.indexed_eq,pick_iff,pick_exact,Matches]
-    simp only [Available,← Fresh.Effect.Dot.Site.resolve_exact _ _
-      (Fresh.Effect.Block.visible_exact s.row)]
-    rfl
 
 def select : List (Step n) → Summary n → Option (List (Pick n))
   | [],s => if Action.boundary s then some [] else none

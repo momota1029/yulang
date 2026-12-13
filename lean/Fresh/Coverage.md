@@ -63,6 +63,12 @@
   型引数のない act と単引数の handler を扱う。
   [腕からの複数回再開](EffectReply.lean) は、局所束縛、分岐、計算した値の受け渡しを含め、
   [型検査と実行](EffectReplyTyping.lean) を示す。名前を変数番号に変換した後の式から始まる。
+  [局所式](UnionActionInput.lean) は未解決の role と act の列を受け取り、
+  [同じ入力に対する呼び出し側の選択との一致](UnionLocalMethod.lean) を示す。
+  [各出現の型付けと命令生成](UnionActionProof.lean) は `Tail.Package.end_to_end` の
+  `locals` で取り出せる。タグの中身、初期化式、使われない分岐も含めた
+  [型の親を決める前の位置](UnionHeadEffects.lean) については、
+  `Returns.Heads.Source.end_to_end` と `Returns.Cells.end_to_end` の `methods` で取り出せる。
   [role と act を含む列](EffectRole.lean) では、入力が具体的な一引数の role について、
   名前つきの出力を全メソッドで共有し、受け手の行を保ったまま値の本体を継続に積む。
   `Mixed.Chain.compile_exact` は閉じた列の受理条件、`end_to_end` は型と命令、実行結果を結ぶ。

@@ -116,11 +116,17 @@ theorem indexed_eq : w.indexed g = w.requiring g := by
 end Catalog
 
 def Available (c : Scope n) (s : Summary n) :=
-  ∀ r m, c.resolve s = .unique (.role r m) → w.Supports g s.vals r
+  ∀ r m, (c.site s.vals).Answers (fun j => ∃ op, raw op ∈ s.row ∧ op.parent = j)
+    (.unique (.role r m)) → w.Supports g s.vals r
 
 theorem pick_iff (c : Scope n) (s k) :
     pick c (w.requiring g) s = some k ↔ pick c w s = some k ∧ Available w g c s := by
-  unfold pick Available
+  have eq : Available w g c s ↔
+      ∀ r m, c.resolve s = .unique (.role r m) → w.Supports g s.vals r := by
+    simp only [Available,← Dot.Site.resolve_exact _ _ (Block.visible_exact s.row)]
+    rfl
+  rw [eq]
+  unfold pick
   cases c.resolve s with
   | unique t =>
     cases t <;> cases k <;> simp [Catalog.find_iff] <;> simp [Catalog.find_exact]
@@ -131,7 +137,7 @@ namespace Chain
 /-- Check obligations only at roles actually selected by a source prefix. -/
 def Supported : Chain n → Prop
   | .start _ => True
-  | .dot e c => Supported e ∧ ∀ q, lower w e = some q → Available w g c q.summary
+  | .dot e c => Supported e ∧ ∀ q, Typing w e q → Available w g c q.summary
   | .explicit e _ => Supported e
 
 theorem lower_iff (e p) :
@@ -146,7 +152,7 @@ theorem lower_iff (e p) :
     · rintro ⟨⟨q,pre,rest⟩,ok⟩
       exact ⟨q,⟨pre,ok⟩,rest⟩
   | dot e c ih =>
-    simp only [lower,Option.bind_eq_bind,Option.bind_eq_some_iff,ih,pick_iff,Supported]
+    simp only [lower,Option.bind_eq_bind,Option.bind_eq_some_iff,ih,pick_iff,Supported,← exact]
     constructor
     · rintro ⟨q,⟨pre,ok⟩,k,⟨hit,ready⟩,rest⟩
       refine ⟨⟨q,pre,k,hit,?_⟩,ok,?_⟩
@@ -157,38 +163,6 @@ theorem lower_iff (e p) :
     · rintro ⟨⟨q,pre,k,hit,rest⟩,ok,ready⟩
       refine ⟨q,⟨pre,ok⟩,k,⟨hit,ready q pre⟩,?_⟩
       cases k <;> exact rest
-
-theorem compile_iff (e fuel a) :
-    compile (w.requiring g) e fuel = some a ↔ compile w e fuel = some a ∧ Supported w g e := by
-  unfold compile
-  split
-  · rename_i fail
-    split
-    · simp
-    · rename_i ok
-      have bad := fun h => ((lower_iff w g ..).mpr ⟨ok,h⟩).symm.trans fail
-      simp [show ¬ Supported w g e from fun h => by cases bad h]
-  · rename_i p ok
-    obtain ⟨pre,ready⟩ := (lower_iff w g ..).mp ok
-    simp only [ready,and_true]
-    split <;> split
-    all_goals
-      rename_i eq
-      have same := pre.symm.trans eq
-      first
-      | cases Option.some.inj same; simp [*]
-      | cases same
-
-/-- Reordering, redundant edges and even different presentations with
-    identical consequences leave failures and generated actions unchanged. -/
-theorem compile_congr {h : Graph} (same : ∀ r s, Entails g r s ↔ Entails h r s)
-    (e fuel) : compile (w.requiring g) e fuel = compile (w.requiring h) e fuel := by
-  have eq : w.completeAt g = w.completeAt h := by
-    funext r a
-    apply Bool.eq_iff_iff.mpr
-    simp only [Catalog.completeAt_exact,Catalog.Ready,same]
-  unfold Catalog.requiring
-  rw [eq]
 
 end Chain
 end Fresh.Effect.Branch.Method.Mixed

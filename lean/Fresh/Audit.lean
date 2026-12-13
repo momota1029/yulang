@@ -10588,6 +10588,41 @@ def observed (ids : List Nat) (fuel : Nat) :=
 
 end Fresh.Effect.Branch.Method.Mixed.Tests
 
+#print axioms Fresh.Interval.UnionFlow.ActionInput.exact
+#print axioms Fresh.Interval.UnionFlow.ActionInput.expansion
+#print axioms Fresh.Interval.UnionFlow.Tail.local_plan
+#print axioms Fresh.Interval.UnionFlow.Tail.local_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.local_closed
+#print axioms Fresh.Interval.UnionFlow.Tail.local_emits
+#print axioms Fresh.Interval.UnionFlow.ActionInput.resolved
+#print axioms Fresh.Interval.UnionFlow.Action.evidence
+#print axioms Fresh.Interval.UnionFlow.Typed.effects
+#print axioms Fresh.Interval.UnionFlow.Module.effects
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Raw.effects
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.effects
+
+namespace Fresh.Interval.UnionFlow.TailTests
+open Fresh.Effect.Branch.Method.Mixed.Tests (ask methods requiringBase)
+
+def localChoice (ids : List Nat) :=
+  Tail.action 128 ⟨requiringBase ids,[(4,5)]⟩ (.send (Fresh.Effect.raw ask) true)
+    [.dot (methods 0),.dot (methods 1),.dot (methods 2)]
+
+def localResult (ids : List Nat) : Returns.Heads.Source where
+  names := [0]
+  defs _ := ⟨0,.make 1 0 1 (some (.action 3 (localChoice ids)))⟩
+  catalog _ := ⟨1,#[0,1]⟩
+
+#guard (localChoice []).infer.isNone
+#guard (localChoice [1,2]).infer.isNone
+#guard (localChoice [1]).eval == .ok (.bit true)
+#guard (localResult []).compile.isNone
+#guard (localResult [1,2]).compile.isNone
+#guard ((localResult [1]).compile.map fun file =>
+    Returns.drive (Returns.load file) 4 0 (.bit false)) == some (.ok (.tagged 0 1 (.bit true)))
+
+end Fresh.Interval.UnionFlow.TailTests
+
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.completeAt_exact
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.blocked_iff
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.reverse_exact

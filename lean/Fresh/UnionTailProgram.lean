@@ -1,4 +1,4 @@
-import Fresh.UnionTailEffects
+import Fresh.UnionActionProof
 import Fresh.UnionFrameBound
 
 /-! Full interface for caller-handled tail producers. Inference chooses
@@ -18,6 +18,8 @@ def Valid := p.Closed ∧ ∃ c, p.Selected c ∧ ∃ rel, p.Solution c rel
 structure Guarantees (out : Report) : Prop where
   success : (∃ file, out.packed = some file) ↔ p.Valid
   methods : ∀ file, out.packed = some file → ∃ c, p.Selected c ∧ p.Methods c
+  locals : ∀ file, out.packed = some file → ∀ c, p.Selected c →
+    ∀ i ∈ p.names, ((p.lower c).defs i).body.Effects
   prerequisites : ∀ a, (walk (reverse p.roles.needs) []
     (p.roles.catalog.failures p.roles.needs a)).pops ≤ 2 * p.roles.needs.length
   selected : ∀ c, p.Selected c → Specialize.Guarantees (p.lower c) out
@@ -83,6 +85,12 @@ theorem end_to_end : p.Guarantees p.compile where
     intro file ok
     obtain ⟨_,c,h,_⟩ := p.success.mp ⟨file,ok⟩
     exact ⟨c,h,p.methods h⟩
+  locals := by
+    intro file ok c sel
+    obtain ⟨_,d,h,r,sol⟩ := p.success.mp ⟨file,ok⟩
+    have eq := Option.some.inj (((p.resolved c).mpr sel).symm.trans ((p.resolved d).mpr h))
+    subst d
+    exact Module.effects ((p.solution_iff ..).mpr sol)
   prerequisites := p.roles.catalog.reverse_work p.roles.needs
   selected := fun _ => p.selected
   complete := by

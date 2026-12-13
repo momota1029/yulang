@@ -1,4 +1,4 @@
-import Fresh.UnionAction
+import Fresh.UnionActionSize
 import Fresh.EffectCaseOrder
 
 /-! Expressions in the operation and value arms of a shallow handler.

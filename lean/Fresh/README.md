@@ -3470,7 +3470,11 @@ get
 `explicit_call` は選択した定義を明示的に適用した場合と展開結果が一致することを示す。
 次の段には、処理した操作を差し引き、腕と再開の effect を合わせた行を渡す。
 
-[Action.prepare](UnionAction.lean) はこの展開結果を保存する。`Action.Admits` は、展開の型判断、
+[Action.prepare](UnionAction.lean) はこの展開結果を保存する。
+[局所式中のメソッド列](UnionLocalMethod.lean) は `Tail.action` で未解決のまま渡せる。
+`local_iff` は許される型、`local_closed` は受理の必要十分条件を示す。
+`local_emits` により、同じ一つの計算を呼び出し側で処理した場合と命令と実行結果が一致する。
+この入力は [タグの引数や初期化式](UnionHeadEffects.lean) にも置ける。`Action.Admits` は、展開の型判断、
 空の残余行、整数・真偽値の結果に対する上界を要求する。`addAction_eq` はこれが
 [再帰群の制約](UnionExpr.lean)と同値であることを示す。引数や局所変数を自由変数に持つ
 handler、handler 内からの再帰関数の呼び出し、再帰を経由する method の再選択は含まない。

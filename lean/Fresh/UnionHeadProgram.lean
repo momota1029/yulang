@@ -1,4 +1,5 @@
 import Fresh.UnionHeadSize
+import Fresh.UnionHeadEffects
 
 /-! From the raw unary language to a finite loadable image. Head
     constraints and interval constraints have separate declarative
@@ -85,6 +86,7 @@ structure Guarantees (out : Option Image) : Prop where
          p.run.probes ≤ 2 * sources p.edges + 3 * (weight p.seeds + destinations p.edges)
   resolved : ∀ s, m.discover = some s → (m.lower s).Guarantees out
   complete : (∃ file, out = some file) ↔ m.Valid
+  methods : ∀ file, out = some file → m.Effects
   output : ∀ file, out = some file → m.Sized file
   principal : ∀ i k a r, m.Supports i k a r ↔
     ∃ e, (out.bind fun file => (load file).read (key i a)) = some e ∧ e.Offers k r
@@ -106,6 +108,10 @@ theorem end_to_end : m.Guarantees m.compile where
     rw [compile,h,Option.bind_some]
     exact (m.lower s).end_to_end
   complete := m.complete
+  methods := by
+    intro file ok
+    obtain ⟨_,_,_,_,sol⟩ := m.complete.mp ⟨file,ok⟩
+    exact Source.effects sol
   output := fun _ => m.output
   principal := m.exact_lookup
   execute := fun _ h _ _ => m.executes h

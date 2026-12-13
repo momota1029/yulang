@@ -40,6 +40,7 @@ import Fresh.EffectReplyTyping
 import Fresh.EffectRole
 import Fresh.RoleDemand
 import Fresh.EffectRoleRequirements
+import Fresh.EffectRoleCompile
 import Fresh.EffectCondition
 
 /-!

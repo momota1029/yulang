@@ -138,6 +138,7 @@ structure Guarantees (p : Source) (jobs : List Nat) (out : Option Image) : Prop 
     let stats := measure m.catalog m.defs empty m.groups
     (Capture.sweep m [] jobs).2 ≤ Capture.roots m jobs + m.deps.calls.length ∧
     stats.bank = infer m.catalog m.defs empty m.groups ∧ stats.pops ≤ stats.limit
+  methods : ∀ file, out = some file → p.Effects
   output : ∀ file, out = some file → p.Sized file ∧
     ∃ s, Heads.Least p.Rules s ∧ Available (p.lower s) jobs ∧ Present (load file) (0::jobs) ∧
       ∀ i k a r, Kept jobs i a ∧ (p.lower s).Supports i k a r ↔
@@ -152,6 +153,10 @@ theorem end_to_end (p : Source) (jobs) : Guarantees p jobs (compile p jobs) wher
   heads := p.canonical
   discovery := p.end_to_end.cost
   bounds := fun s _ => ⟨Capture.cost (p.lower s) jobs,measured ..⟩
+  methods := by
+    intro file ok
+    obtain ⟨_,_,_,_,analyzed,_⟩ := (compiled ..).mp ok
+    exact Source.effects (import_ok analyzed).2.2
   output := by
     intro file built
     obtain ⟨s,least,out⟩ := (compiled ..).mp built
