@@ -215,6 +215,38 @@ def loop (b : Bool) (n : Nat) (k : Key) (steps : List (Step 0)) (fuel : Nat) : T
   steps := fun _ => steps
   fuel := fuel
 
+def framed (p : Tail.Package 0) (n : Nat) (ks : List Nat) : Tail.Package 0 :=
+  { p with
+    names := [0,1,2,3,4]
+    decl := fun
+      | 0 => ⟨0,.scalar (.call 1 4 (.lit 2 (.num n)))⟩
+      | 4 => ⟨24,.producer 4 (.jump 25 1 (.read 24) ks)⟩
+      | i =>
+        let d := p.decl i
+        match d.part with
+        | .producer _ t _ => ⟨d.param,.producer 4 t ks⟩
+        | _ => d
+    frames := fun
+      | 0 => .zero
+      | 1 => .next (request true)
+      | _ => .cases (.cons (.bit true) (.lit (.int 17)) none
+          (.cons (.bit false) (.send (raw ⟨1,0⟩) true) none .nil)) }
+
+def continuations (src : String) (b : Bool) : IO Unit := do
+  for n in [0,1,2,6] do
+    let call := "(check " ++ toString n ++ ")"
+    let zero := src ++ "my check n = (left n) == 0\n"
+    let twice := src ++ "my check n = {left n; ask::choose true}\n"
+    let choice := src ++ "my check n = if (left n) == 0: 17 else: other::choose true\n"
+    let p := loop b n choose sequence 80
+    compareProgram (zero ++ call ++ ".run.finish") (framed p n [0]) 80
+    compareProgram (twice ++ call ++ ".run.finish") (framed p n [1]) 80
+    let c := framed p n [0,2]
+    compareProgram (choice ++ call ++ ".finish") {c with steps := fun _ => [.dot (scope 1)]} 80
+      (some (Json.mkObj [("Ambiguous",.str "finish")]))
+    compareProgram (choice ++ "(ask::finish(" ++ call ++ ".run)).finish")
+      {c with steps := fun _ => [.dot (scope 0),.explicit finish,.dot (scope 1)]} 80
+
 def callers : IO Unit := do
   let src := fun b op => definitions ++
     "my left n = if n == 0: request " ++ toString (b : Bool) ++ " else: right (n - 1)\n" ++
@@ -222,6 +254,7 @@ def callers : IO Unit := do
     "my request b = ask::choose b\n"
   for b in [true,false] do
     let prefixSrc := src b "ask"
+    continuations prefixSrc b
     for n in [0,1,2,6] do
       for fuel in [1,80] do
         compareProgram (prefixSrc ++ "(left " ++ toString n ++ ").run.finish")

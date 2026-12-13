@@ -1,13 +1,13 @@
 //! Current call graph. Iterative Kosaraju in dependency-first order.
 //! An unfinished dot blocks its component and all reverse dependents.
 
-pub(super) struct Components {
-    pub(super) index: Vec<usize>,
-    pub(super) members: Vec<Vec<usize>>,
+pub(crate) struct Components {
+    pub(crate) index: Vec<usize>,
+    pub(crate) members: Vec<Vec<usize>>,
     pub(super) safe: Vec<bool>,
 }
 
-pub(super) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
+pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
     let n = edges.len();
     let mut rev = vec![vec![]; n];
     for (i, row) in edges.iter().enumerate() {

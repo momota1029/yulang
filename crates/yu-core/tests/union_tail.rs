@@ -189,3 +189,114 @@ my fire n = if n == 0: ask::choose (n == 0) else: 3
     check(&compile(&format!("{src}(fire 1).answer")), 2, number(10));
     check(&compile(&format!("{src}(fire 0).run.finish")), 2, number(7));
 }
+
+#[test]
+fn resume_runs_the_callers_test_and_discard_skips_it() {
+    let defs = format!("{ASK}{LOOP}my check n = (left n) == 0\n");
+    for n in [0, 2, 2000] {
+        let p = compile(&format!("{defs}(check {n}).run.finish"));
+        assert_eq!(
+            p.signature(0).unwrap().lower,
+            Union::atom(Base::Bool).join(Union::atom(Base::Int))
+        );
+        check(&p, n + 4, Outcome::Value(Value::Bit(false)));
+        check(&p, n + 3, Outcome::Timeout);
+    }
+    check(
+        &compile(&format!("{defs}(check 1).run.finish")),
+        4,
+        number(8),
+    );
+    let no = defs.replace("request true", "request false");
+    check(&compile(&format!("{no}(check 2).run.finish")), 6, number(8));
+    let zero = defs.replace("k(7)", "k(0)");
+    check(
+        &compile(&format!("{zero}(check 0).run.finish")),
+        4,
+        Outcome::Value(Value::Bit(true)),
+    );
+}
+
+#[test]
+fn compose_frames_inside_out_across_multiple_functions() {
+    let src = format!(
+        "{ASK}{LOOP}my check n = 0 == (left n)
+my wrap n = if check n: 22 else: 33
+(wrap 2).run.finish"
+    );
+    check(&compile(&src), 7, number(33));
+    check(&compile(&src.replace("k(7)", "k(0)")), 7, number(22));
+    check(
+        &compile(&src.replace("request true", "request false")),
+        7,
+        number(8),
+    );
+    let new_request =
+        format!("{ASK}{LOOP}my wrap n = {{left n; ask::choose true}}\n(wrap 2).run.finish");
+    check(&compile(&new_request), 6, number(8));
+}
+
+#[test]
+fn method_candidates_include_requests_from_the_continuation() {
+    let src = format!(
+        "{ASK}act other:
+    our pick: bool -> int
+    our finish(x: [other] _) = catch x:
+        pick b, _ -> 9
+{LOOP}my wrap n = if (left n) == 0: 17 else: other::pick true
+"
+    );
+    rejected(
+        &format!("{src}(wrap 2).finish"),
+        Cause::Ambiguous("finish".into()),
+    );
+    let selected = format!("{src}(ask::finish((wrap 2).run)).finish");
+    check(&compile(&selected), 6, number(9));
+    check(&compile(&selected.replace("k(7)", "k(0)")), 6, number(17));
+    check(
+        &compile(&selected.replace("request true", "request false")),
+        6,
+        number(8),
+    );
+}
+
+#[test]
+fn only_distinct_continuations_duplicate_the_same_callee() {
+    let defs = format!("{ASK}my send b = ask::choose b\n");
+    let one = compile(&format!(
+        "{defs}my f b = if b: (send true) == 0 else: (send false) == 0\n(f true).run.finish"
+    ));
+    assert!(one.signature(3).is_none());
+    check(&one, 3, Outcome::Value(Value::Bit(false)));
+    for b in [true, false] {
+        let p = compile(&format!(
+            "{defs}my f b = if b: (send true) == 0 else: send true\n(f {b}).run.finish"
+        ));
+        assert!(p.signature(3).is_some());
+        assert!(p.signature(4).is_none());
+        check(
+            &p,
+            3,
+            if b {
+                Outcome::Value(Value::Bit(false))
+            } else {
+                number(7)
+            },
+        );
+    }
+}
+
+#[test]
+fn growing_continuation_in_scc_is_unsupported_even_on_an_untaken_branch() {
+    for back in ["my g n = f n\n", "my g n = h n\nmy h n = f n\n"] {
+        let src = format!(
+            "{ASK}my f n = if n == 0: ask::choose true else: ({{g (n - 1); ask::choose false}})\n{back}(f 0).run.finish"
+        );
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_program(src.as_str().into())
+            .unwrap_err();
+        assert!(matches!(err.cause, Cause::Unsupported(_)), "{err:?}");
+        assert!(src[err.range].contains("g (n - 1)"));
+    }
+}

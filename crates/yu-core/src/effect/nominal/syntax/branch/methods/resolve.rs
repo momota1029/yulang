@@ -3,13 +3,20 @@
 use super::super::Draft as Expr;
 use super::{Cause, Diagnostic, Methods, Node, error, identifier, unknown};
 use crate::{
-    effect::infer::{self, Summary},
+    effect::{
+        Mark,
+        infer::{self, Summary},
+    },
     method::{Selection, Target},
     recursive::branch::action::{Action, Closed, Error},
 };
 
 pub(in super::super) enum Pending {
     Local(Action, Node),
+    Sequence {
+        first: Expr,
+        rest: Vec<(Mark, bool)>,
+    },
     Consumer {
         target: usize,
         arg: Expr,

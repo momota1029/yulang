@@ -42,6 +42,11 @@ impl Action {
         Ok(Self { code, summary })
     }
 
+    #[cfg(feature = "syntax")]
+    pub(crate) fn code(&self) -> &Instr {
+        &self.code
+    }
+
     pub fn summary(&self) -> &Summary {
         &self.summary
     }

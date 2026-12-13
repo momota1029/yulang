@@ -22,7 +22,8 @@
   [ソースの変換](../../crates/yu-core/src/effect/nominal/syntax/branch/methods.rs) は
   型引数のない act と単引数の handler を扱う。
   [呼び出し側での処理](../../crates/yu-core/src/effect/nominal/syntax/branch/producers.rs) は、
-  末尾呼び出しをたどって要求を集め、そこで選んだ handler を各末尾に置く。
+  相互再帰とその呼び出し後の[比較・分岐・操作列](../../crates/yu-core/src/effect/nominal/syntax/branch/producers/frames.rs)
+  から要求を集め、そこで選んだ handler を各末尾に置く。
   [統合定理](UnionTailProgram.lean) は文脈別に番号を付けた式から method 選択と SCC 分割を行い、
   [全ての引数型の入口](UnionMono.lean)を生成して、本体を共有した表からの実行までを扱う。
   [Rust の読み込み](../../crates/yu-core/src/recursive/branch/image.rs) には元のソースが要らない。
@@ -62,8 +63,8 @@
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean)、[読み出しと再開](ShallowFold.lean) | `for` と制御移動、label、`labeled`、一般の `sub` と `do`、複数の参照や関数に渡した参照、任意の更新式と外部の effect |
 | [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。基本型の集合と空集合を超える union・intersection、再帰型、多引数の構築子、record 合成と省略可能 field、複合 payload を持つ enum、任意の struct の構築、多相 field と一般の式・辞書との接続が残る |
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
-| [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、任意の引数と応答の表現、非末尾の操作で呼び出し元のフレームを含む継続を捕捉する処理 |
-| **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。閉じた計算と末尾呼び出しで返す計算では、値と行をともに推論し、選択した handler を命令にする。再帰中の選択が値と行に与える影響の統合、混在する role・field 制約の解決は未接続 |
+| [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、任意の引数と応答の表現、呼び出し元の局所変数を参照する継続、再帰ごとに増えるフレームの動的な捕捉 |
+| **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。閉じた計算と固定の継続を含む呼び出しでは、値と行をともに推論し、選択した handler を命令にする。再帰中の選択が値と行に与える影響の統合、混在する role・field 制約の解決は未接続 |
 | §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、条件の型による junction の挿入。標準 API 本体とは区別する |
 | [§6.1–3](../../spec/06-roles.md) | [署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | 可視な role・impl の収集、default、関連型、残余 where の一般化、辞書生成と呼び出し側での選択。任意の再帰規則への停止性の拡張は別途検証が必要 |
 | §6.4–5 | [union と変換境界](../Yulang/Methods.lean)、[有限な cast 探索](../Yulang/CastGraph.lean) | union 内で選んだ所有型への変換、`ref _ int` などに特化した method の解決、ユーザー定義の純粋な cast と高階 wrapper、期待型に応じた挿入 |

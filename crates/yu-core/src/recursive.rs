@@ -18,7 +18,7 @@ use crate::mono::{
 
 pub mod branch;
 pub mod effects;
-mod graph;
+pub(crate) mod graph;
 mod lower;
 mod resolve;
 mod scheme;

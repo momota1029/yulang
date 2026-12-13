@@ -13,6 +13,7 @@ use crate::recursive::branch::action::Action;
 enum Receiver {
     Known(Action),
     Dynamic(Mark, Expr),
+    Sequence(Expr, Vec<(Mark, bool)>),
     Forward(usize, Expr),
 }
 
@@ -34,6 +35,10 @@ impl Methods {
         };
         match recv {
             Receiver::Known(x) => apply(x),
+            Receiver::Sequence(first, rest) if steps.is_empty() => {
+                Ok(Expr::Action(Box::new(Pending::Sequence { first, rest })))
+            }
+            Receiver::Sequence(..) => Err(unsupported(chain)),
             Receiver::Dynamic(mark, test) => {
                 let arm = |b| apply(start(Instr::Send(mark.clone(), b), chain)?);
                 Ok(Expr::Branch(
@@ -66,9 +71,7 @@ impl Methods {
             {
                 self.receiver(scope, &one(&head, K::OperatorChain)?, steps)?
             }
-            K::BracedStatementBlockExpression => {
-                Receiver::Known(start(self.sequence(&head)?, &head)?)
-            }
+            K::BracedStatementBlockExpression => self.sequence(scope, &head)?,
             K::IfExpression => Receiver::Known(start(self.conditional(&head)?, &head)?),
             K::IdentifierExpression if parts.peek().is_some_and(|n| n.kind() == K::PathTail) => {
                 let (parent, name, arg) = self.call(&head, &mut parts)?;
@@ -146,13 +149,35 @@ impl Methods {
         Ok(Instr::Send(self.operation(parent, name)?, bit(arg)?))
     }
 
-    fn sequence(&self, block: &Node) -> Result<Instr, Diagnostic> {
-        let mut requests =
-            super::acts::statements(block).map(|s| self.request(&one(&s, K::OperatorChain)?));
-        let first = requests.next().ok_or_else(|| unsupported(block))??;
-        requests.try_fold(first, |prev, next| {
-            Ok(Instr::Seq(Box::new(prev), Box::new(next?)))
-        })
+    fn sequence(&self, scope: &Scope<'_>, block: &Node) -> Result<Receiver, Diagnostic> {
+        let mut lines = super::acts::statements(block);
+        let first = one(
+            &lines.next().ok_or_else(|| unsupported(block))?,
+            K::OperatorChain,
+        )?;
+        let mut rest = lines.map(|s| self.request(&one(&s, K::OperatorChain)?));
+        if strip(&first)?
+            .children()
+            .nth(1)
+            .is_some_and(|n| n.kind() == K::PathTail)
+        {
+            let expr = rest.try_fold(self.request(&first)?, |prev, next| {
+                Ok(Instr::Seq(Box::new(prev), Box::new(next?)))
+            })?;
+            return Ok(Receiver::Known(start(expr, block)?));
+        }
+        let first = scope.expr(&first)?;
+        let mut sends = Vec::new();
+        for send in rest {
+            let Instr::Send(mark, b) = send? else {
+                return Err(unsupported(block));
+            };
+            sends.push((mark, b));
+        }
+        if sends.is_empty() {
+            return Err(unsupported(block));
+        }
+        Ok(Receiver::Sequence(first, sends))
     }
 
     fn conditional(&self, node: &Node) -> Result<Instr, Diagnostic> {

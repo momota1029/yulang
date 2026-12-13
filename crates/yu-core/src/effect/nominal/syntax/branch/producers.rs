@@ -1,5 +1,5 @@
-//! Forward a pending computation through tail calls. Number the functions
-//! in each handler context once, retaining real calls for back edges.
+//! Forward a pending computation through calls. Number the functions
+//! in each handler and continuation context once, retaining real back edges.
 use super::{
     Cause, Diagnostic, Draft, Function, Node, Program, Value, error,
     methods::{Choice, Methods, Pending, Step, close},
@@ -11,8 +11,11 @@ use crate::{
 };
 use std::collections::HashMap;
 
+mod frames;
 mod graph;
+mod plan;
 use graph::Graph;
+use plan::Body;
 
 type Source = Function<Box<Pending>>;
 
@@ -25,6 +28,7 @@ pub(super) fn compile(
     let n = source.len();
     let graph = Graph::new(&source);
     let mut build = Build {
+        source: &source,
         graph,
         methods,
         fuel,
@@ -50,10 +54,10 @@ pub(super) fn compile(
         }
     }
     while let Some(job) = build.jobs.pop() {
-        for &i in &job.sources {
-            let dest = job.ids[&i];
+        for (local, (i, tree)) in job.bodies.into_iter().enumerate() {
+            let dest = job.ids[local];
             let site = build.sites[i].clone();
-            let body = build.tail(&source[i].body, &job, &site)?;
+            let body = build.tail(tree, &job.ids, &job.handlers, &site)?;
             if dest >= functions.len() {
                 functions.resize_with(dest + 1, || None);
             }
@@ -71,13 +75,14 @@ pub(super) fn compile(
     Program::compile(functions).map_err(|d| error(&build.sites[d.function], Cause::Branch(d.error)))
 }
 
-struct Job {
-    sources: Vec<usize>,
-    ids: HashMap<usize, usize>,
+struct Job<'a> {
+    bodies: Vec<(usize, Body<'a>)>,
+    ids: Vec<usize>,
     handlers: Vec<u64>,
 }
 
 struct Build<'a> {
+    source: &'a [Source],
     graph: Graph,
     methods: &'a Methods,
     fuel: usize,
@@ -85,7 +90,7 @@ struct Build<'a> {
     next: usize,
     used: Vec<bool>,
     routes: HashMap<(usize, Vec<Choice>), usize>,
-    jobs: Vec<Job>,
+    jobs: Vec<Job<'a>>,
 }
 
 impl Build<'_> {
@@ -97,10 +102,10 @@ impl Build<'_> {
         if !self.graph.open(root) {
             return Err(unsupported(site));
         }
-        let (sources, summary) = self.graph.scan(root);
-        let handlers = self.methods.resolve(summary, steps, site)?;
-        let mut ids = HashMap::with_capacity(sources.len());
-        for &i in &sources {
+        let plan = plan::scan(root, self.source, &self.graph, &self.sites)?;
+        let handlers = self.methods.resolve(plan.summary, steps, site)?;
+        let mut ids = Vec::with_capacity(plan.bodies.len());
+        for &(i, _) in &plan.bodies {
             let dest = if std::mem::replace(&mut self.used[i], true) {
                 let id = self.next;
                 self.next += 1;
@@ -109,35 +114,37 @@ impl Build<'_> {
             } else {
                 i
             };
-            ids.insert(i, dest);
+            ids.push(dest);
         }
-        let target = ids[&root];
+        let target = ids[0];
         self.routes.insert(key, target);
         self.jobs.push(Job {
-            sources,
+            bodies: plan.bodies,
             ids,
             handlers,
         });
         Ok(target)
     }
 
-    fn tail(&mut self, e: &Draft, job: &Job, site: &Node) -> Result<Expr, Diagnostic> {
-        let mut action = match e {
-            Draft::Branch(c, a, b) => {
+    fn tail(
+        &mut self,
+        tree: Body<'_>,
+        ids: &[usize],
+        handlers: &[u64],
+        site: &Node,
+    ) -> Result<Expr, Diagnostic> {
+        let mut action = match tree {
+            Body::Branch(c, a, b) => {
                 return Ok(Expr::Branch(
                     Box::new(self.scalar(c, site)?),
-                    Box::new(self.tail(a, job, site)?),
-                    Box::new(self.tail(b, job, site)?),
+                    Box::new(self.tail(*a, ids, handlers, site)?),
+                    Box::new(self.tail(*b, ids, handlers, site)?),
                 ));
             }
-            Draft::Call(i, a) if self.graph.open(*i) => {
-                return Ok(Expr::Call(job.ids[i], Box::new(self.scalar(a, site)?)));
-            }
-            Draft::Action(x) if let Pending::Local(a, _) = x.as_ref() => a.clone(),
-            Draft::Literal(v) => literal(v).ok_or_else(|| unsupported(site))?,
-            _ => return Err(unsupported(site)),
+            Body::Jump(i, arg) => return Ok(Expr::Call(ids[i], Box::new(self.scalar(arg, site)?))),
+            Body::Leaf(a) => a,
         };
-        for &id in &job.handlers {
+        for &id in handlers {
             action = self.methods.install(action, id, site)?;
         }
         Ok(Expr::Action(Box::new(close(action, self.fuel, site)?)))
@@ -161,6 +168,7 @@ impl Build<'_> {
             Draft::Abort(a) => Expr::Abort(recur(a)?),
             Draft::Action(x) => match x.as_ref() {
                 Pending::Local(a, n) => Expr::Action(Box::new(close(a.clone(), self.fuel, n)?)),
+                Pending::Sequence { .. } => return Err(unsupported(site)),
                 Pending::Consumer {
                     target,
                     arg,
@@ -173,13 +181,4 @@ impl Build<'_> {
             },
         })
     }
-}
-
-fn literal(v: &Value) -> Option<Action> {
-    let x = match v {
-        Value::Num(n) => Data::Int(n.try_into().ok()?),
-        Value::Bit(b) => Data::Bit(*b),
-        Value::Text(_) => return None,
-    };
-    Action::new(Instr::Lit(x), &|_, _| false).ok()
 }

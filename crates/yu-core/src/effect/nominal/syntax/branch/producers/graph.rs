@@ -1,99 +1,127 @@
-//! Tail edges include both alternatives. Propagate the presence of a
-//! pending request backwards, then take the least reachable row for each
-//! requested receiver. No edge is created by guessing a method.
-use super::{Cause, Diagnostic, Draft, Node, Pending, Source, Summary, error, literal};
-use std::collections::HashSet;
+//! Determine which functions can expose a request before selecting any
+//! handler. A non-tail edge inside such an SCC would require arbitrarily
+//! many saved frames. See Tail.Package.cycle_tail.
+use super::{Cause, Diagnostic, Draft, Node, Pending, Source, Value, error};
+use crate::{
+    effect::Mark,
+    recursive::{branch::Op, graph::partition},
+};
 
 pub(super) struct Graph {
-    nodes: Vec<NodeInfo>,
-    active: Vec<bool>,
-}
-
-#[derive(Default)]
-struct NodeInfo {
-    calls: Vec<usize>,
-    local: Summary,
+    component: Vec<usize>,
+    first: Vec<Option<Mark>>,
 }
 
 impl Graph {
     pub fn new(source: &[Source]) -> Self {
-        let mut nodes: Vec<_> = (0..source.len()).map(|_| NodeInfo::default()).collect();
-        let mut dependents = vec![Vec::new(); source.len()];
-        let mut work = Vec::new();
-        let mut active = vec![false; source.len()];
-        // The driver evaluates a value, never a forwarded computation.
+        let mut edges = vec![vec![]; source.len()];
+        let mut first = vec![None; source.len()];
         for (i, f) in source.iter().enumerate().skip(1) {
-            let node = &mut nodes[i];
-            node.collect(&f.body);
-            for &j in &node.calls {
-                dependents[j].push(i);
-            }
-            if !node.local.row.is_empty() {
-                work.push(i);
-                active[i] = true;
-            }
+            collect(&f.body, &mut edges[i], &mut first[i]);
         }
-        while let Some(i) = work.pop() {
-            for &j in &dependents[i] {
-                if !std::mem::replace(&mut active[j], true) {
-                    work.push(j);
+        let parts = partition(&edges, std::iter::empty());
+        let mut visible = Vec::with_capacity(parts.members.len());
+        for (id, group) in parts.members.iter().enumerate() {
+            let mut mark = None;
+            for &i in group {
+                if let Some(m) = first[i].as_ref() {
+                    include(&mut mark, m);
+                }
+                for &j in &edges[i] {
+                    let dest = parts.index[j];
+                    if dest != id
+                        && let Some(m) = &visible[dest]
+                    {
+                        include(&mut mark, m);
+                    }
                 }
             }
+            visible.push(mark);
         }
-        Self { nodes, active }
+        Self {
+            component: parts.index,
+            first: visible,
+        }
     }
 
     pub fn open(&self, i: usize) -> bool {
-        self.active[i]
+        self.first[self.component[i]].is_some()
     }
 
-    pub fn scan(&self, root: usize) -> (Vec<usize>, Summary) {
-        let mut work = vec![root];
-        let mut seen = HashSet::new();
-        let mut order = Vec::new();
-        let mut summary = Summary::default();
-        while let Some(i) = work.pop() {
-            if !seen.insert(i) {
-                continue;
-            }
-            order.push(i);
-            let node = &self.nodes[i];
-            summary.merge(node.local.clone());
-            work.extend(node.calls.iter().rev().copied().filter(|&j| self.open(j)));
+    pub fn recursive(&self, i: usize, j: usize) -> bool {
+        self.component[i] == self.component[j]
+    }
+
+    pub fn pending(&self, x: &Draft) -> bool {
+        match x {
+            Draft::Call(i, _) => self.open(*i),
+            Draft::Action(p) => match p.as_ref() {
+                Pending::Local(a, _) => !a.summary().row.is_empty(),
+                Pending::Sequence { .. } => true,
+                Pending::Consumer { .. } => false,
+            },
+            Draft::Branch(c, a, b) => self.pending(c) || self.pending(a) || self.pending(b),
+            _ => zero_test(x).is_some_and(|y| self.pending(y)),
         }
-        (order, summary)
     }
 
     pub fn unhandled(&self, i: usize, site: &Node) -> Diagnostic {
-        let (_, s) = self.scan(i);
-        let m = s
-            .row
-            .into_iter()
-            .min_by_key(|m| (m.parent, m.op))
-            .expect("open producer has a reachable request");
-        error(site, Cause::Unhandled(m))
+        let m = self.first[self.component[i]]
+            .as_ref()
+            .expect("open producer");
+        error(site, Cause::Unhandled(m.clone()))
     }
 }
 
-impl NodeInfo {
-    fn collect(&mut self, x: &Draft) {
-        match x {
-            Draft::Call(i, _) => self.calls.push(*i),
-            Draft::Branch(_, a, b) => {
-                self.collect(a);
-                self.collect(b);
-            }
-            Draft::Action(p) => {
-                if let Pending::Local(a, _) = p.as_ref() {
-                    self.local.merge(a.summary().clone());
+pub(super) fn zero_test(x: &Draft) -> Option<&Draft> {
+    let Draft::Binary(Op::Eq, a, b) = x else {
+        return None;
+    };
+    let zero = |e: &Draft| matches!(e,Draft::Literal(Value::Num(v)) if v == &0.into());
+    if zero(b) {
+        Some(a)
+    } else if zero(a) {
+        Some(b)
+    } else {
+        None
+    }
+}
+
+fn include(first: &mut Option<Mark>, m: &Mark) {
+    if first
+        .as_ref()
+        .is_none_or(|old| (m.parent, m.op) < (old.parent, old.op))
+    {
+        *first = Some(m.clone());
+    }
+}
+
+fn collect(x: &Draft, calls: &mut Vec<usize>, first: &mut Option<Mark>) {
+    match x {
+        Draft::Call(i, _) => calls.push(*i),
+        Draft::Branch(c, a, b) => {
+            collect(c, calls, first);
+            collect(a, calls, first);
+            collect(b, calls, first);
+        }
+        Draft::Action(p) => match p.as_ref() {
+            Pending::Local(a, _) => {
+                for m in &a.summary().row {
+                    include(first, m);
                 }
             }
-            Draft::Literal(v) => {
-                if let Some(a) = literal(v) {
-                    self.local.merge(a.summary().clone());
+            Pending::Sequence { first: start, rest } => {
+                collect(start, calls, first);
+                for (m, _) in rest {
+                    include(first, m);
                 }
             }
-            _ => {}
+            Pending::Consumer { .. } => {}
+        },
+        _ => {
+            if let Some(test) = zero_test(x) {
+                collect(test, calls, first);
+            }
         }
     }
 }
