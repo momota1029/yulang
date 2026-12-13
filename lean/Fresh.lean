@@ -38,6 +38,7 @@ import Fresh.UnionCapturedProgram
 import Fresh.UnionProgramBridge
 import Fresh.UnionNumericProgram
 import Fresh.UnionScript
+import Fresh.ControlCode
 import Fresh.IntervalNumeric
 import Fresh.EffectReplyTyping
 import Fresh.EffectRole

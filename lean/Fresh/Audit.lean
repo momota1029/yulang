@@ -10942,3 +10942,13 @@ namespace Fresh.Interval.UnionFlow.Returns.Cells
 #guard trace (fun _ i _ => if i == 2 then .abort "stop" else .ok (.scalar (.bit true)))
   0 (.bit false) .empty [1,2,3] == ([(1,.scalar (.bit true))],.abort "stop")
 end Fresh.Interval.UnionFlow.Returns.Cells
+
+namespace Fresh.ControlCode
+#print axioms repeat_size
+#print axioms closed
+private def leaveOuter : Stmt Unit Unit := .repeat (.scope 2 (.leave 1))
+#guard ready [] (.scope 1 leaveOuter)
+#guard !ready [] leaveOuter
+#guard !ready [] (.cond () (.scope 1 leaveOuter) leaveOuter)
+#guard (emit 0 (fun _ => 0) (.scope 1 leaveOuter)).length == 2
+end Fresh.ControlCode
