@@ -20,6 +20,9 @@ namespace Yulang.DemandBoundPropagation
 
 open LayerBoundTemplates (Constraint Problem)
 
+-- Match the membership decision used by LayerBoundTemplates.lowerBounds.
+attribute [local instance] FiniteWorklist.finMembership
+
 universe u
 variable {n : Nat} {Bound : Type u}
 

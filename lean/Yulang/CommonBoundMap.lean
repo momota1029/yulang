@@ -13,6 +13,9 @@ namespace Yulang.CommonBoundMap
 
 open LayerBoundTemplates
 
+-- Match the membership decision used by LayerBoundTemplates.ancestors.
+attribute [local instance] FiniteWorklist.finMembership
+
 universe u v
 variable {n : Nat} {Bound : Type u} {Other : Type v}
 
