@@ -9704,3 +9704,46 @@ def viaReturns (p : Tail.Package 1) (depth : Nat) :=
 #guard (viaReturns (check true 2 [0,0]) 6).isNone
 
 end Fresh.Interval.UnionFlow.TailTests
+
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.unique
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.row_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.spend
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.spend_count
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.keep
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.fresh
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.drop
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.queue
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.scan_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.forced
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.grounded
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.evidence
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.solved
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.read
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.complete
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.rejection
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.congruent
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.reorder
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.prepare_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.scan_bound
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Problem.measured
+
+namespace Fresh.Interval.UnionFlow.Returns.Heads.Tests
+
+def cycle : Problem := ⟨[(0,.named 4),(3,.scalar),(0,.named 4)],
+  [(0,1),(1,2),(2,1),(1,2),(4,4)]⟩
+
+def observed (p : Problem) (i : Nat) := p.run.marks.bind fun t => t.read i
+
+#guard observed cycle 2 == some (.named 4)
+#guard observed {cycle with edges := cycle.edges.reverse} 2 == some (.named 4)
+#guard observed cycle 4 == none
+#guard cycle.run.pops == 7
+#guard cycle.run.probes ≤ 2 * sources cycle.edges +
+  3 * (weight cycle.seeds + destinations cycle.edges)
+#guard (Problem.mk cycle.seeds ((3,1)::cycle.edges)).run.marks.isNone
+#guard (Problem.mk ((2,.named 5)::cycle.seeds) cycle.edges).run.marks.isNone
+#guard (Problem.mk [] [(1,2),(2,1)]).run.pops == 0
+#guard observed ⟨[(9,.scalar)],[(9,9000000)]⟩ 9000000 == some .scalar
+
+end Fresh.Interval.UnionFlow.Returns.Heads.Tests
