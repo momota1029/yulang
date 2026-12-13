@@ -1,4 +1,5 @@
 import Fresh.UnionReturnBridge
+import Fresh.UnionReturnStartup
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
 import Fresh.Initialization
@@ -480,32 +481,72 @@ def observation : Returns.Result → Json
   | .timeout => outcome .timeout
   | .stuck => outcome .stuck
 
-def sample (src : String) (size : Nat) (d : Nat → Returns.Heads.Function) : IO Unit := do
-  let m : Returns.Heads.Source := ⟨List.range size,d,catalog⟩
+/-- Traverse emitted chunks in instruction order. A private target
+    is a direct cell read in the serialized Rust body. -/
+def scalarTargets : Code → List Nat
+  | .call i k => i :: scalarTargets k
+  | .save _ b k => scalarTargets b ++ scalarTargets k
+  | .test a b k => scalarTargets a ++ scalarTargets b ++ scalarTargets k
+  | .ret | .stop => []
+  | .push _ k | .action _ k | .load _ k | .op _ k | .index _ k | .display k => scalarTargets k
+
+def targets : Returns.Block → List Nat
+  | .read _ => []
+  | .scalar e | .make _ _ e | .abort e => scalarTargets e
+  | .bind _ a b => targets a ++ targets b
+  | .jump i e => scalarTargets e ++ [i]
+  | .cases _ _ a => targets a
+  | .branch e a b => scalarTargets e ++ targets a ++ targets b
+
+def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Function)
+    (incomplete : String := "x") : IO Unit := do
+  let jobs := List.range' first count
+  let m : Returns.Heads.Source := ⟨List.range (first + count),d,catalog⟩
   let mut ty := none
   let mut samples := #[]
   let mut signatures := #[]
-  let alternative := ({m with names := m.names.reverse} : Returns.Heads.Source).compile
-  let file := m.compile
+  let mut slots : Array (Nat × Json) := #[]
+  let compile (p : Returns.Heads.Source) :=
+    if jobs.isEmpty then p.compile else Returns.Cells.compile p jobs
+  let alternative := compile {m with names := m.names.reverse}
+  let file := compile m
   if file.isSome != alternative.isSome then throw (IO.userError src)
+  let mut rejection := none
   if let some image := file then
     let table := Returns.load image
     let other := Returns.load (alternative.getD [])
     let some main := table.read (Specialize.key 0 .bool) | throw (IO.userError src)
     ty := some (title main)
+    let mut last := none
     for (pc,e) in image do
       let some same := other.read pc | throw (IO.userError src)
       if same.kind != e.kind || same.outputs != e.outputs then throw (IO.userError src)
       let owner := match e.kind with | .scalar => none | .named o => some o
       signatures := signatures.push (Json.arr #[toJson pc,toJson owner,
         toJson (e.outputs.map fun p => render p.2)])
-    for n in [0,1,2,3,5,9,24] do
-      let v := m.run n 0 (.bit false)
-      if v == .stuck || v != Returns.drive table n 0 (.bit false) then throw (IO.userError src)
+      let i := pc / 4
+      if last != some i then
+        for j in targets e.body do
+          if j ≥ first then
+            slots := slots.push (i,Json.mkObj [("Capture",toJson (j-first))])
+      last := some i
+    let depths := if jobs.isEmpty then [0,1,2,3,5,9,24] else [0,1,2,3,4,5,6,9,24]
+    for n in depths do
+      let v := Returns.Cells.startup (Returns.Cells.original m jobs n) 0 (.bit false) .empty jobs
+      let x := Returns.Cells.startup (Returns.Cells.loaded table n) 0 (.bit false) .empty jobs
+      if v == .stuck || v != x then throw (IO.userError src)
+      if jobs.isEmpty && (v != m.run n 0 (.bit false) || v != Returns.drive table n 0 (.bit false))
+        then throw (IO.userError src)
       samples := samples.push (toJson (n,observation v))
+  else if let some s := m.discover then
+    if !Capture.check (m.lower s) jobs then
+      rejection := some (Json.mkObj [("BeforeInitialization",.str incomplete)])
   IO.println (Json.mkObj [("source",.str src),("ty",toJson ty),("samples",.arr samples),
     ("entries",.arr #[]),("projections",.arr signatures),("handlers",.arr #[]),
-    ("fuel",toJson 65536)]).compress
+    ("rejection",toJson rejection),("captures",toJson (count,slots)),("fuel",toJson 65536)]).compress
+
+def sample (src : String) (size : Nat) (d : Nat → Returns.Heads.Function) : IO Unit :=
+  emitSample src size 0 d
 
 def compare : IO Unit := do
   for n in [0,1,2,4,12] do
@@ -591,6 +632,77 @@ def compare : IO Unit := do
     | 1 => ⟨6,.jump 7 1 (.read 6)⟩
     | 2 => ⟨8,.scalar (.lit 9 (.bit false))⟩
     | _ => ⟨10,.scalar (.read 10)⟩
+
+def captured : IO Unit := do
+  for flag in [true,false] do
+    for n in [0,1,3,9] do
+      let recDefs := "my down n = if n == 0: get y else: down (n - 1)\n" ++
+        "my get v = case v: nil -> 0, just x -> x + x\n"
+      let values := "my a = if " ++ toString flag ++ ": just 21 else: nil\nmy y = a\n"
+      for src in [recDefs ++ values,values ++ recDefs] do
+        emitSample (src ++ "down " ++ toString n) 4 2 fun
+          | 0 => ⟨0,.jump 1 1 (.lit 2 (.num n))⟩
+          | 1 => ⟨3,.branch 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+            (.cases 7 0 #[2,3] (Returns.Cells.get 28 30 5))
+            (.jump 8 1 (.binary 9 .sub (.read 3) (.lit 10 (.num 1))))⟩
+          | 2 => ⟨11,.scalar (.lit 12 (.num 0))⟩
+          | 3 => ⟨13,.scalar (.binary 14 .add (.read 13) (.read 13))⟩
+          | 4 => ⟨15,.branch 16 (.lit 18 (.bit flag))
+            (.make 19 0 1 (some (.lit 21 (.num 21)))) (.make 22 0 0 none)⟩
+          | _ => ⟨24,Returns.Cells.get 25 27 4⟩
+    for (txt,val) in [("7",Value.num 7),("false",.bit false),("\"s\"",.text "s")] do
+      let src := "my pair = if " ++ toString flag ++ ": ok " ++ txt ++ " else: err \"bad\"\n" ++
+        "my read b = pair\n"
+      let pair : Returns.Heads.Function := ⟨25,.branch 10 (.lit 13 (.bit flag))
+        (.make 14 1 0 (some (.lit 17 val))) (.make 18 1 1 (some (.lit 21 (.text "bad"))))⟩
+      let read := Returns.Heads.Raw.jump 1 1 (.lit 4 (.bit false))
+      emitSample (src ++ "read false") 2 1 fun
+        | 0 => ⟨0,read⟩
+        | 1 => ⟨5,Returns.Cells.get 6 9 2⟩
+        | _ => pair
+      emitSample (src ++ "case read false: ok x -> x, err e -> e") 4 1 fun
+        | 0 => ⟨0,.cases 22 1 #[2,3] read⟩
+        | 1 => ⟨5,Returns.Cells.get 6 9 4⟩
+        | 2 => ⟨23,.scalar (.read 23)⟩
+        | 3 => ⟨24,.scalar (.read 24)⟩
+        | _ => pair
+    let src := "my pair = if " ++ toString flag ++ ": just 4 else: just \"bad\"\n"
+    let pair : Returns.Heads.Function := ⟨12,.branch 13 (.lit 15 (.bit flag))
+      (.make 16 0 1 (some (.lit 18 (.num 4)))) (.make 19 0 1 (some (.lit 21 (.text "bad"))))⟩
+    emitSample (src ++ "my read b = pair\nread true") 2 1 fun
+      | 0 => ⟨0,.jump 1 1 (.lit 3 (.bit true))⟩
+      | 1 => ⟨4,Returns.Cells.get 5 7 2⟩
+      | _ => pair
+    emitSample (src ++ "my f i = case pair: nil -> 0, just x -> x + x\nf true") 4 1 fun
+      | 0 => ⟨0,.jump 1 1 (.lit 2 (.bit true))⟩
+      | 1 => ⟨3,.cases 4 0 #[2,3] (Returns.Cells.get 5 7 4)⟩
+      | 2 => ⟨8,.scalar (.lit 9 (.num 0))⟩
+      | 3 => ⟨10,.scalar (.binary 11 .add (.read 10) (.read 10))⟩
+      | _ => pair
+    -- Even an unchosen arm reaches the binding under §2.1.
+    for early in [false,true] do
+      let definitions := if early then "my y = f 0\nmy x = 10 + 20\n" else
+        "my x = 10 + 20\nmy y = f 0\n"
+      let x := if early then 6 else 5
+      let y := if early then 5 else 6
+      emitSample ("my a = if " ++ toString flag ++ ": just 1 else: nil\n" ++
+          "my f i = case a: nil -> x, just v -> v\n" ++ definitions ++ "y") 4 3 fun
+        | 0 => ⟨0,Returns.Cells.get 1 2 y⟩
+        | 1 => ⟨3,.cases 4 0 #[2,3] (Returns.Cells.get 5 7 4)⟩
+        | 2 => ⟨8,Returns.Cells.get 9 10 x⟩
+        | 3 => ⟨11,.scalar (.read 11)⟩
+        | 4 => ⟨12,.branch 13 (.lit 15 (.bit flag)) (.make 16 0 1 (some (.lit 18 (.num 1))))
+            (.make 19 0 0 none)⟩
+        | i => if i = x then ⟨21,.scalar (.binary 22 .add (.lit 23 (.num 10)) (.lit 24 (.num 20)))⟩
+               else ⟨25,.jump 26 1 (.lit 27 (.num 0))⟩
+    -- The unused second initializer can abort before the first public call.
+    emitSample ("my x = if " ++ toString flag ++ ": builtin::abort \"first\" else: just 7\n" ++
+        "my y = builtin::abort \"last\"\nmy f i = x\nf 1") 2 2 fun
+      | 0 => ⟨0,.jump 1 1 (.lit 3 (.num 1))⟩
+      | 1 => ⟨4,Returns.Cells.get 5 7 2⟩
+      | 2 => ⟨8,.branch 9 (.lit 11 (.bit flag)) (.abort 12 (.lit 13 (.text "first")))
+          (.make 14 0 1 (some (.lit 16 (.num 7))))⟩
+      | _ => ⟨17,.abort 18 (.lit 19 (.text "last"))⟩
 
 end ReturnCalls
 
@@ -852,6 +964,7 @@ def cases : IO Unit := do
   initialization
   annotations
   indexed
+  ReturnCalls.captured
   ReturnCalls.compare
   EnumCalls.compare
   EnumCalls.recursive
