@@ -18,21 +18,21 @@ pub use image::{Entry, Executable, Image, LinkError};
 pub use infer::{Signature, Union};
 pub use vm::Outcome;
 
-pub struct Function {
-    pub bindings: Vec<Expr>,
-    pub body: Expr,
+pub struct Function<A = Box<action::Closed>> {
+    pub bindings: Vec<Expr<A>>,
+    pub body: Expr<A>,
 }
 
-#[derive(Debug)]
-pub enum Expr {
+#[derive(Clone, Debug)]
+pub enum Expr<A = Box<action::Closed>> {
     Literal(Value),
-    Action(Box<action::Closed>),
+    Action(A),
     Read(usize),
-    Call(usize, Box<Expr>),
-    Binary(Op, Box<Expr>, Box<Expr>),
-    Branch(Box<Expr>, Box<Expr>, Box<Expr>),
-    Display(Box<Expr>),
-    Abort(Box<Expr>),
+    Call(usize, Box<Expr<A>>),
+    Binary(Op, Box<Expr<A>>, Box<Expr<A>>),
+    Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
+    Display(Box<Expr<A>>),
+    Abort(Box<Expr<A>>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -106,6 +106,18 @@ struct Context<'a> {
     slots: Vec<Cow<'a, Summary>>,
 }
 
+/// Type a resolved source handler before its receiver is specialized.
+/// Bodies in this fragment contain no inner installs.
+#[cfg(feature = "syntax")]
+pub(crate) fn apply_handler(
+    input: Summary,
+    ops: &[Arm],
+    vals: &[Arm],
+    allows: impl Fn(u64) -> bool,
+) -> Result<Summary, Error> {
+    Context::default().handler(input, ops, vals, allows, &|_, _| false)
+}
+
 pub(super) fn local(
     code: &Instr,
     value: &Domain,
@@ -207,12 +219,23 @@ impl Context<'_> {
         let Instr::Install(_, ops, vals) = x else {
             return Err(Error::BadArm);
         };
+        self.handler(input, ops, vals, |parent| allows(x, parent), allows)
+    }
+
+    fn handler(
+        &mut self,
+        input: Summary,
+        ops: &[Arm],
+        vals: &[Arm],
+        permit: impl Fn(u64) -> bool,
+        allows: &dyn Fn(&Instr, u64) -> bool,
+    ) -> Result<Summary, Error> {
         let mut out = Summary::default();
         let mut handled = HashSet::new();
         self.slots.push(Cow::Owned(input));
         for arm in ops {
             let key = arm.target.as_ref().ok_or(Error::BadArm)?;
-            if !allows(x, key.parent) {
+            if !permit(key.parent) {
                 return Err(Error::Denied(key.parent));
             }
             let domain = match arm.pattern {

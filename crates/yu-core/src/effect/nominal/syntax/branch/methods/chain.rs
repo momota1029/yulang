@@ -1,54 +1,103 @@
-//! Feed the checked row to the next dot. Only the whole expression must
-//! be closed. Explicit calls bypass selection, never permission checks.
+//! Keep a call's handler chain pending until the tail graph is complete.
+use super::super::{Draft as Expr, Name, Scope};
 use super::{
-    Arm, Cause, Diagnostic, Handler, K, Methods, Node, children, error, identifier, one, tokens,
-    unknown, unsupported,
+    Arm, Cause, Choice, Diagnostic, K, Methods, Node, Pending, Step, children, error, one, tokens,
+    unsupported,
 };
-use crate::{
-    effect::{
-        Instr, Pattern, Value,
-        nominal::syntax::expressions::{argument, constant, strip},
-    },
-    method::{Selection, Target},
-    recursive::branch::{
-        Expr,
-        action::{Action, Error},
-    },
+use crate::effect::{
+    Instr, Mark, Pattern, Value,
+    nominal::syntax::expressions::{argument, constant, strip},
 };
+use crate::recursive::branch::action::Action;
+
+enum Receiver {
+    Known(Action),
+    Dynamic(Mark, Expr),
+    Forward(usize, Expr),
+}
 
 impl Methods {
-    pub(in super::super) fn closed(&self, chain: &Node, fuel: usize) -> Result<Expr, Diagnostic> {
-        let closed = self.action(chain)?.close(fuel).map_err(|cause| {
-            error(
-                chain,
-                match cause {
-                    Error::Unhandled(mark) => Cause::Unhandled(mark),
-                    _ => Cause::InvalidHandler,
-                },
-            )
-        })?;
-        Ok(Expr::Action(Box::new(closed)))
+    pub(in super::super) fn expression(
+        &self,
+        scope: &Scope<'_>,
+        chain: &Node,
+    ) -> Result<Expr, Diagnostic> {
+        let mut steps = Vec::new();
+        let recv = self.receiver(scope, chain, &mut steps)?;
+        let apply = |mut a: Action| -> Result<Expr, Diagnostic> {
+            for step in &steps {
+                let id = self.choose(a.summary(), step)?;
+                a = self.install(a, id, &step.site)?;
+            }
+            // A partial handler can leave requests for the caller.
+            Ok(Expr::Action(Box::new(Pending::Local(a, chain.clone()))))
+        };
+        match recv {
+            Receiver::Known(x) => apply(x),
+            Receiver::Dynamic(mark, test) => {
+                let arm = |b| apply(start(Instr::Send(mark.clone(), b), chain)?);
+                Ok(Expr::Branch(
+                    Box::new(test),
+                    Box::new(arm(true)?),
+                    Box::new(arm(false)?),
+                ))
+            }
+            Receiver::Forward(target, arg) => Ok(Expr::Action(Box::new(Pending::Consumer {
+                target,
+                arg,
+                steps,
+                site: chain.clone(),
+            }))),
+        }
     }
 
-    fn action(&self, node: &Node) -> Result<Action, Diagnostic> {
+    fn receiver(
+        &self,
+        scope: &Scope<'_>,
+        node: &Node,
+        steps: &mut Vec<Step>,
+    ) -> Result<Receiver, Diagnostic> {
         let chain = strip(node)?;
-        let mut parts = chain.children();
+        let mut parts = chain.children().peekable();
         let head = parts.next().ok_or_else(|| unsupported(&chain))?;
-        let mut current = match head.kind() {
+        let recv = match head.kind() {
             K::ParenthesizedExpression
                 if tokens(&head).map(|t| t.kind()).eq([K::LParen, K::RParen]) =>
             {
-                self.action(&one(&head, K::OperatorChain)?)?
+                self.receiver(scope, &one(&head, K::OperatorChain)?, steps)?
             }
-            K::BracedStatementBlockExpression => start(self.sequence(&head)?, &head)?,
-            K::IfExpression => start(self.conditional(&head)?, &head)?,
-            K::IdentifierExpression => {
+            K::BracedStatementBlockExpression => {
+                Receiver::Known(start(self.sequence(&head)?, &head)?)
+            }
+            K::IfExpression => Receiver::Known(start(self.conditional(&head)?, &head)?),
+            K::IdentifierExpression if parts.peek().is_some_and(|n| n.kind() == K::PathTail) => {
                 let (parent, name, arg) = self.call(&head, &mut parts)?;
                 if let Some(&id) = self.scope.effect_methods.get(&(parent, self.name(&name)?)) {
-                    self.bodies[id as usize].apply(self.action(&arg)?, &name)?
+                    let inner = self.receiver(scope, &arg, steps)?;
+                    steps.push(Step {
+                        choice: Choice::Explicit(id),
+                        site: name,
+                    });
+                    inner
                 } else {
-                    start(self.send(parent, &name, &arg)?, &name)?
+                    let mark = self.operation(parent, &name)?;
+                    match scope.expr(&arg)? {
+                        Expr::Literal(super::super::Value::Bit(b)) => {
+                            Receiver::Known(start(Instr::Send(mark, b), &name)?)
+                        }
+                        Expr::Literal(_) => return Err(error(&arg, Cause::InconsistentTypes)),
+                        test => Receiver::Dynamic(mark, test),
+                    }
                 }
+            }
+            K::IdentifierExpression => {
+                let Some(arg) = parts.next() else {
+                    return Err(unsupported(&chain));
+                };
+                let Name::Function(target) = scope.resolve(&head)? else {
+                    return Err(unsupported(&head));
+                };
+                Receiver::Forward(target, scope.expr(&argument(&arg)?)?)
             }
             _ => return Err(unsupported(&head)),
         };
@@ -58,17 +107,12 @@ impl Methods {
             {
                 return Err(unsupported(&dot));
             }
-            // No role or value declarations in this closed source fragment.
-            let id = match current.resolve(&self.scope, self.name(&dot)?, |_| []) {
-                Selection::Unique(Target::Effect(_, id)) => id,
-                Selection::Ambiguous => {
-                    return Err(error(&dot, Cause::Ambiguous(identifier(&dot)?)));
-                }
-                _ => return Err(unknown(&dot)),
-            };
-            current = self.bodies[id as usize].apply(current, &dot)?;
+            steps.push(Step {
+                choice: Choice::Dot(self.name(&dot)?),
+                site: dot,
+            });
         }
-        Ok(current)
+        Ok(recv)
     }
 
     fn call(
@@ -141,14 +185,4 @@ fn bit(arg: &Node) -> Result<bool, Diagnostic> {
 
 fn start(instr: Instr, site: &Node) -> Result<Action, Diagnostic> {
     Action::new(instr, &|_, _| false).map_err(|_| error(site, Cause::InvalidHandler))
-}
-
-impl Handler {
-    fn apply(&self, input: Action, site: &Node) -> Result<Action, Diagnostic> {
-        input
-            .install(self.ops.clone(), self.values.clone(), &|_, p| {
-                self.permit.allows(p)
-            })
-            .map_err(|_| error(site, Cause::InvalidHandler))
-    }
 }

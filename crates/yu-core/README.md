@@ -88,12 +88,40 @@ EOF
 同じ親の複数の操作は一候補にまとめ、同名の候補を持つ異なる親が残ると曖昧エラーになる。
 `ask::run(ask::choose true)` のように明示しても、[捕捉の許可](src/effect/nominal/syntax/branch/methods/handler.rs) は検査する。
 
-この入口では冒頭の型引数のない `act`、真偽値リテラルを渡し自然数で再開する操作、
+この入口では冒頭の型引数のない `act`、真偽値を渡し自然数で再開する操作、
 `[ask] _` または `[_] _` を取る単引数の handler を扱う。操作の列や真偽値リテラルで二つの操作を
-選ぶ `if` も receiver にできる。各計算は外側の変数を参照せず、残余行が空で、
-整数か真偽値を返す必要がある。通常の関数との間で未処理の要求を受け渡す場合や、
-role・field 宣言を含む探索は対象外。`compile_program_with_fuel` では一回の計算に使う
+選ぶ `if` も receiver にできる。handler の腕は外側の変数を参照できない。処理後に行が空になり、
+整数か真偽値を返す計算が対象である。role・field 宣言を含む探索は対象外。`compile_program_with_fuel` では一回の計算に使う
 handler VM のステップ数を指定できる。`compile_program` の既定値は 65,536 である。
+
+### 相互再帰から返ってくる操作を呼び出し側で処理する
+
+```sh
+cargo run --locked -q -p yu-core --features syntax --example run_program <<'EOF'
+act ask:
+    our choose: bool -> int
+    our run(x: [ask] _) = catch x:
+        choose true, k -> k 7
+    our finish(x: [ask] _) = catch x:
+        choose b, _ -> 8
+my left n = if n == 0: request true else: right (n - 1)
+my right n = if n == 0: ({ask::choose true; ask::choose true}) else: left (n - 1)
+my request b = ask::choose b
+(left 2).run.finish
+EOF
+```
+
+結果は `7`。`left 1` なら `right` の二度目の要求が `finish` に届き、結果は `8` となる。
+[末尾呼び出し](src/effect/nominal/syntax/branch/producers/graph.rs) だけをたどり、
+両方の分岐から届く要求を集めてから method を選ぶ。関数の中で一部を捕捉した場合は残った要求を渡す。
+[変換](src/effect/nominal/syntax/branch/producers.rs) は同じ関数への同じ method 列を共有し、
+異なる列を使うときは別の関数番号を割り当てる。再帰する呼び出しはそのまま残る。
+[Lean の定理](../../lean/Fresh/UnionTailProgram.lean) の入力は番号を割り当てた後の関数群である。
+
+末尾では操作、操作の列、未処理の要求を返す関数への呼び出し、自然数・真偽値リテラル、
+これらの `if` と真偽値の `case` を扱う。単独の操作には引数や比較式の真偽値を渡せる。
+非末尾の操作で呼び出し元の継続を捕捉する場合、未処理の要求を返す関数を利用しない場合、
+呼び出し先から返った要求を複数の関数に分けて段階的に処理する場合は未対応である。
 
 ### 基本型ごとに具体化したプログラムを保存する
 

@@ -9,8 +9,8 @@ use super::super::{
 use super::{Diagnostic, Expr, K, Name, Node, Scope, Value, convert, one, unsupported};
 use crate::recursive::branch::Op;
 
-impl Scope<'_> {
-    pub(super) fn expr(&self, node: &Node) -> Result<Expr, Diagnostic> {
+impl<A> Scope<'_, A> {
+    pub(super) fn expr(&self, node: &Node) -> Result<Expr<A>, Diagnostic> {
         let chain = strip(node)?;
         if let Some(v) = self.lib.literal(&chain)? {
             return Ok(Expr::Literal(convert(v)));
@@ -31,6 +31,9 @@ impl Scope<'_> {
         let mut parts = chain.children();
         let first = parts.next().ok_or_else(|| unsupported(&chain))?;
         let Some(tail) = parts.next() else {
+            if first.kind() == K::BracedStatementBlockExpression {
+                return (self.read_action)(self, &chain);
+            }
             return self.atom(&first);
         };
         if tail.kind() == K::FieldTail
@@ -38,7 +41,7 @@ impl Scope<'_> {
                 && first.kind() == K::IdentifierExpression
                 && identifier(&first)? != "builtin")
         {
-            return self.methods.closed(&chain, self.fuel);
+            return (self.read_action)(self, &chain);
         }
         if tail.kind() == K::PathTail {
             let msg = message::abort_arg(&chain).map_err(|n| unsupported(&n))?;
@@ -53,7 +56,7 @@ impl Scope<'_> {
         Err(unsupported(&chain))
     }
 
-    fn atom(&self, n: &Node) -> Result<Expr, Diagnostic> {
+    fn atom(&self, n: &Node) -> Result<Expr<A>, Diagnostic> {
         match n.kind() {
             K::ParenthesizedExpression
                 if tokens(n).map(|t| t.kind()).eq([K::LParen, K::RParen]) =>
@@ -81,7 +84,7 @@ impl Scope<'_> {
         }
     }
 
-    fn branch(&self, test: &Node, yes: &Node, no: &Node) -> Result<Expr, Diagnostic> {
+    fn branch(&self, test: &Node, yes: &Node, no: &Node) -> Result<Expr<A>, Diagnostic> {
         Ok(Expr::Branch(
             Box::new(self.expr(&one(test, K::OperatorChain)?)?),
             Box::new(self.expr(yes)?),
@@ -89,7 +92,7 @@ impl Scope<'_> {
         ))
     }
 
-    fn case(&self, n: &Node) -> Result<Expr, Diagnostic> {
+    fn case(&self, n: &Node) -> Result<Expr<A>, Diagnostic> {
         let [test, block] = children(n, [K::CaseScrutinee, K::CaseBlock])?;
         let mut arms = [None, None];
         for arm in block.children().filter(|n| n.kind() != K::CaseArmSeparator) {
@@ -113,7 +116,7 @@ impl Scope<'_> {
         self.branch(&test, &yes, &no)
     }
 
-    fn string(&self, node: &Node) -> Result<Expr, Diagnostic> {
+    fn string(&self, node: &Node) -> Result<Expr<A>, Diagnostic> {
         let parts = message::parts(node, Ok).map_err(|n| unsupported(&n))?;
         let mut chunks = Vec::with_capacity(parts.len());
         for part in parts {
@@ -128,7 +131,7 @@ impl Scope<'_> {
 }
 
 // Preserve left-to-right evaluation and avoid deep left-associated appends.
-fn concat(parts: &mut impl Iterator<Item = Expr>, n: usize) -> Expr {
+fn concat<A>(parts: &mut impl Iterator<Item = Expr<A>>, n: usize) -> Expr<A> {
     match n {
         0 => Expr::Literal(Value::Text("".into())),
         1 => parts.next().unwrap(),

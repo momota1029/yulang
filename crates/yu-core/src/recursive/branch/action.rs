@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 mod tape;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Action {
     code: Instr,
     summary: Summary,
@@ -26,7 +26,7 @@ pub enum Error {
     NonScalar,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "Wire")]
 pub struct Closed {
     #[serde(serialize_with = "tape::serialize")]
@@ -55,14 +55,22 @@ impl Action {
         name: u64,
         direct: impl FnMut(&Point) -> I,
     ) -> Selection<Target> {
-        let hits: Vec<_> = self.summary.values.iter().flat_map(direct).collect();
-        let visible = self
-            .summary
+        Self::select(&self.summary, scope, name, direct)
+    }
+
+    pub(crate) fn select<I: IntoIterator<Item = Direct>>(
+        summary: &Summary,
+        scope: &Scope,
+        name: u64,
+        direct: impl FnMut(&Point) -> I,
+    ) -> Selection<Target> {
+        let hits: Vec<_> = summary.values.iter().flat_map(direct).collect();
+        let visible = summary
             .row
             .iter()
             .filter(|mark| mark.weight.iter().all(|&w| w == 0))
             .map(|mark| mark.parent);
-        let receiver = (!self.summary.values.is_empty()).then_some(hits.as_slice());
+        let receiver = (!summary.values.is_empty()).then_some(hits.as_slice());
         scope.resolve(name, receiver, visible)
     }
 

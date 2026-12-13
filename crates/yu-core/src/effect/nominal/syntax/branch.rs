@@ -9,6 +9,11 @@ use std::{collections::HashMap, sync::Arc};
 
 mod expression;
 mod methods;
+mod producers;
+
+type Draft = Expr<Box<methods::Pending>>;
+type Parsed<A> = (Vec<Function<A>>, Vec<Node>);
+type ReadAction<A> = fn(&Scope<'_, A>, &Node) -> Result<Expr<A>, Diagnostic>;
 
 impl Prelude {
     /// Infer all declarations, including unused functions. The last
@@ -24,12 +29,34 @@ impl Prelude {
         fuel: usize,
     ) -> Result<Program, Diagnostic> {
         let root = self.parse(text)?;
-        let mut names = HashMap::new();
-        let mut lines = Vec::new();
         let mut items = root.children().peekable();
+        if !items.peek().is_some_and(|n| n.kind() == K::ActDeclaration) {
+            // Directly construct closed expressions on the scalar path.
+            let (functions, sites) =
+                self.functions(&root, items, &methods::Methods::default(), |_, site| {
+                    Err(unsupported(site))
+                })?;
+            return Program::compile(functions)
+                .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)));
+        }
         let methods = methods::Methods::collect(std::iter::from_fn(|| {
             items.next_if(|n| n.kind() == K::ActDeclaration)
         }))?;
+        let (functions, sites) = self.functions(&root, items, &methods, |scope, site| {
+            scope.methods.expression(scope, site)
+        })?;
+        producers::compile(functions, sites, &methods, fuel)
+    }
+
+    fn functions<A>(
+        &self,
+        root: &Node,
+        mut items: std::iter::Peekable<impl Iterator<Item = Node>>,
+        methods: &methods::Methods,
+        read_action: ReadAction<A>,
+    ) -> Result<Parsed<A>, Diagnostic> {
+        let mut names = HashMap::new();
+        let mut lines = Vec::new();
         let mut next = 1;
         while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
             let (name, param, rhs) = self.binding(&binding)?;
@@ -46,7 +73,7 @@ impl Prelude {
         let result = items
             .next()
             .filter(|n| n.kind() == K::OperatorChain)
-            .ok_or_else(|| unsupported(&root))?;
+            .ok_or_else(|| unsupported(root))?;
         if let Some(extra) = items.next() {
             return Err(unsupported(&extra));
         }
@@ -57,7 +84,7 @@ impl Prelude {
         let mut scope = Scope {
             lib: self,
             methods,
-            fuel,
+            read_action,
             names,
             param: None,
         };
@@ -85,7 +112,7 @@ impl Prelude {
                 body: scope.expr(&result)?,
             },
         );
-        Program::compile(functions).map_err(|d| error(&sites[d.function], Cause::Branch(d.error)))
+        Ok((functions, sites))
     }
 
     fn forward(&self, rhs: &Node) -> Result<Option<Value>, Diagnostic> {
@@ -128,15 +155,15 @@ enum Name {
     Later,
 }
 
-struct Scope<'a> {
+struct Scope<'a, A = Box<methods::Pending>> {
     lib: &'a Prelude,
-    methods: methods::Methods,
-    fuel: usize,
+    methods: &'a methods::Methods,
+    read_action: ReadAction<A>,
     names: HashMap<String, Name>,
     param: Option<String>,
 }
 
-impl Scope<'_> {
+impl<A> Scope<'_, A> {
     fn resolve(&self, n: &Node) -> Result<Name, Diagnostic> {
         let id = super::identifier(n)?;
         if self.param.as_ref() == Some(&id) {

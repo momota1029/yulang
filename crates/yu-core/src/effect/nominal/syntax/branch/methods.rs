@@ -11,6 +11,9 @@ use std::collections::HashMap;
 
 mod chain;
 mod handler;
+mod resolve;
+
+pub(super) use resolve::{Choice, Pending, Step, close};
 
 #[derive(Default)]
 pub(super) struct Methods {
