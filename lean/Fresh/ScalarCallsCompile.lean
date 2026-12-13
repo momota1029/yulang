@@ -25,22 +25,28 @@ theorem principal (ds s b ρ v) :
     rw [ds.accepts_eq h] at ok
     exact ⟨plan,h,(ds.valid_exact h _).mp valid,r,ok,hit⟩
 
-theorem generated {ds s b p} (out : compile ds s b = some p) :
-    ∃ ρ, Typed ds s b ρ p.output := by
+theorem selected {ds s b p} (out : compile ds s b = some p) :
+    p.captured = s ∧ ∃ r ρ, Scc.Online.Meets ds.group (requests r) ρ ∧
+      Local.run (Local.initial s) (lower b) r = some p.output ∧
+      Mono.lower (lower b) r = some p.body := by
   rw [compile,Compact.compile_eq,fast_eq] at out
   obtain ⟨u,h,rfl⟩ := Option.map_eq_some_iff.mp out
   simp only [direct,resolve_eq,Option.bind_eq_bind,Option.bind_eq_some_iff,
     Option.pure_def,Option.some.injEq] at h
-  obtain ⟨x,ok,c,choice,k,_,rfl⟩ := h
+  obtain ⟨x,ok,c,choice,k,code,rfl⟩ := h
   rw [Local.choose_first _ _ ok] at choice
   obtain ⟨_,r,_,_,hit,_⟩ := List.findSome?_eq_some_iff.mp choice
   obtain ⟨ρ,valid⟩ := (available_exact ok r).mp (Local.accepts _ _ _ _ _ hit)
   simp only [Local.accept,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
     Option.some.injEq] at hit
   obtain ⟨_,run,_,_,rfl⟩ := hit
-  refine ⟨ρ,(principal ..).mpr ⟨r,valid,?_⟩⟩
   unfold refresh
-  split <;> exact run
+  split <;> exact ⟨rfl,r,ρ,valid,run,code⟩
+
+theorem generated {ds s b p} (out : compile ds s b = some p) :
+    ∃ ρ, Typed ds s b ρ p.output := by
+  obtain ⟨_,r,ρ,valid,run,_⟩ := selected out
+  exact ⟨ρ,(principal ..).mpr ⟨r,valid,run⟩⟩
 
 theorem complete (ds s b) : (∃ p, compile ds s b = some p) ↔ ∃ ρ v, Typed ds s b ρ v := by
   constructor

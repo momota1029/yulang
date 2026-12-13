@@ -11,9 +11,9 @@ use crate::interval::{
     Solution,
     exports::{Scheme, Table},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Client {
     pub captured: HashMap<u64, Value>,
     pub body: Vec<Statement>,

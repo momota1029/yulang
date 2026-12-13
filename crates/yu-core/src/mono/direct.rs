@@ -14,6 +14,7 @@ use crate::interval::{
     exports::{Scheme, Table},
 };
 use num_bigint::BigInt;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug)]
 pub struct Compiled {
@@ -72,16 +73,54 @@ impl Client {
     }
 }
 
+/// A closed client and its monomorphic functions. Invocation order
+/// selects the entry, even when two entries point at the same body.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ModuleImage {
+    pub client: Client,
+    pub image: Image,
+    pub output: Scalar,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ModuleError {
+    Client,
+    Code(LinkError),
+}
+
+impl ModuleImage {
+    /// Validate the finite client against the saved entry list. As in
+    /// Calls.File.load, this needs neither schemes nor a syntax tree.
+    pub fn link(self) -> Result<Executable, ModuleError> {
+        if self.client.check(&self.image.entries) != Some(self.output) {
+            return Err(ModuleError::Client);
+        }
+        self.link_checked().map_err(ModuleError::Code)
+    }
+
+    fn link_checked(self) -> Result<Executable, LinkError> {
+        Ok(Executable {
+            client: self.client,
+            program: self.image.link()?,
+        })
+    }
+}
+
 impl Compiled {
     pub fn image(&self) -> &Image {
         &self.image
     }
 
-    pub fn link(self) -> Result<Executable, LinkError> {
-        Ok(Executable {
+    pub fn into_module(self) -> ModuleImage {
+        ModuleImage {
             client: self.client,
-            program: self.image.link()?,
-        })
+            image: self.image,
+            output: self.output,
+        }
+    }
+
+    pub fn link(self) -> Result<Executable, LinkError> {
+        self.into_module().link_checked()
     }
 }
 

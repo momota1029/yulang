@@ -58,7 +58,7 @@ import Fresh.Fatal
 import Fresh.CaseImage
 import Fresh.CaseDynamic
 import Fresh.CaseInstances
-import Fresh.ScalarCallsCost
+import Fresh.ScalarCallsImage
 import Fresh.LogicFair
 
 open Fresh
@@ -9008,3 +9008,8 @@ end Fresh.Effect.Branch.CaseTable.Instances.Tests
 #print axioms Fresh.Mono.Calls.put_size
 #print axioms Fresh.Mono.Calls.size
 #print axioms Fresh.Mono.Calls.cost
+#print axioms Fresh.Mono.Calls.selected
+#print axioms Fresh.Mono.Calls.recover
+#print axioms Fresh.Mono.Calls.valid
+#print axioms Fresh.Mono.Calls.complete_file
+#print axioms Fresh.Mono.Calls.load_emitted

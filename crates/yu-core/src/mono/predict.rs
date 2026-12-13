@@ -2,14 +2,14 @@
 //! Only shapes justified by the typed source are propagated. The
 //! final check is essential even for a fully determined route.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::{Entry, Scalar, Value, search};
 
 /// Shape-relevant operations in client source order. Calls and applications
 /// of record functions bind an unknown result, shadowing any previous one.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum Statement {
     Let(u64, Expression),
     Unknown(u64),
@@ -18,7 +18,7 @@ pub enum Statement {
 
 /// The resolved addition operation produces Int and zero tests produce
 /// Bool. Their operands are validated in the final client check.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum Expression {
     Literal(Value),
     Var(u64),
