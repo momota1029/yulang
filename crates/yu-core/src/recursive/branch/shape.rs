@@ -57,9 +57,46 @@ impl Place {
     }
 }
 
+pub(super) fn resolve(functions: &[Function]) -> Result<Vec<Shape>, Diagnostic> {
+    let count = functions.len();
+    let mut flow = Flow {
+        count,
+        slots: (0..count).map(Slot::new).collect(),
+        work: Vec::new(),
+    };
+    for (i, f) in functions.iter().enumerate() {
+        let report = |error| Diagnostic { function: i, error };
+        // Only preceding bindings are visible. The suffix starting at
+        // first is the local frame, with no separate array of indices.
+        let first = flow.slots.len();
+        for e in &f.bindings {
+            flow.result(e, first, flow.slots.len()).map_err(report)?;
+            flow.slots.push(Slot::new(i));
+        }
+        flow.result(&f.body, first, i).map_err(report)?;
+    }
+    let mut heads = flow.propagate(|| {})?;
+    heads.truncate(count);
+    Ok(heads)
+}
+
+struct Slot {
+    owner: usize,
+    users: Vec<usize>,
+}
+
+impl Slot {
+    fn new(owner: usize) -> Self {
+        Self {
+            owner,
+            users: Vec::new(),
+        }
+    }
+}
+
 struct Flow {
     count: usize,
-    uses: Vec<Vec<usize>>,
+    slots: Vec<Slot>,
     work: Vec<(usize, Shape)>,
 }
 
@@ -68,16 +105,18 @@ impl Flow {
         if i >= self.count {
             return Err(Error::MissingTarget(i));
         }
-        self.uses[i].push(out);
+        self.slots[i].users.push(out);
         Ok(())
     }
 
-    fn result(&mut self, e: &Expr, locals: &[usize], out: usize) -> Result<(), Error> {
+    fn result(&mut self, e: &Expr, first: usize, out: usize) -> Result<(), Error> {
         match e {
             Expr::Read(0) => self.work.push((out, Shape::Scalar)),
             Expr::Read(n) => {
-                let i = *locals.get(n - 1).ok_or(Error::Unbound(*n))?;
-                self.uses[i].push(out);
+                let slot = self.slots[first..]
+                    .get_mut(n - 1)
+                    .ok_or(Error::Unbound(*n))?;
+                slot.users.push(out);
             }
             Expr::Call(i, _) => self.target(*i, out)?,
             Expr::Make(layout, ..) => self.work.push((
@@ -93,8 +132,8 @@ impl Flow {
                 }
             }
             Expr::Branch(_, yes, no) => {
-                self.result(yes, locals, out)?;
-                self.result(no, locals, out)?;
+                self.result(yes, first, out)?;
+                self.result(no, first, out)?;
             }
             Expr::Abort(_) => {}
             Expr::Literal(_) | Expr::Action(_) | Expr::Binary(..) | Expr::Display(_) => {
@@ -103,40 +142,26 @@ impl Flow {
         }
         Ok(())
     }
+
+    // Each initial job is popped at most once. The first successful
+    // assignment to a slot adds exactly one job per outgoing edge.
+    fn propagate(mut self, mut on_pop: impl FnMut()) -> Result<Vec<Shape>, Diagnostic> {
+        let mut heads = vec![Shape::Bottom; self.slots.len()];
+        while let Some((i, head)) = self.work.pop() {
+            on_pop();
+            if heads[i] == head {
+                continue;
+            }
+            let slot = &self.slots[i];
+            heads[i] = heads[i].join(head).map_err(|error| Diagnostic {
+                function: slot.owner,
+                error,
+            })?;
+            self.work.extend(slot.users.iter().map(|&j| (j, head)));
+        }
+        Ok(heads)
+    }
 }
 
-pub(super) fn resolve(functions: &[Function]) -> Result<Vec<Shape>, Diagnostic> {
-    let count = functions.len();
-    let mut flow = Flow {
-        count,
-        uses: vec![vec![]; count],
-        work: vec![],
-    };
-    let mut owner: Vec<_> = (0..count).collect();
-    let mut locals = Vec::new();
-    for (i, f) in functions.iter().enumerate() {
-        let report = |error| Diagnostic { function: i, error };
-        locals.clear();
-        for e in &f.bindings {
-            let slot = flow.uses.len();
-            flow.uses.push(Vec::new());
-            owner.push(i);
-            flow.result(e, &locals, slot).map_err(report)?;
-            locals.push(slot);
-        }
-        flow.result(&f.body, &locals, i).map_err(report)?;
-    }
-    let mut heads = vec![Shape::Bottom; owner.len()];
-    while let Some((i, head)) = flow.work.pop() {
-        if heads[i] == head {
-            continue;
-        }
-        heads[i] = heads[i].join(head).map_err(|error| Diagnostic {
-            function: owner[i],
-            error,
-        })?;
-        flow.work.extend(flow.uses[i].iter().map(|&j| (j, head)));
-    }
-    heads.truncate(count);
-    Ok(heads)
-}
+#[cfg(test)]
+mod tests;
