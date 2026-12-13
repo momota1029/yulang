@@ -24,6 +24,8 @@
   [呼び出し側での処理](../../crates/yu-core/src/effect/nominal/syntax/branch/producers.rs) は、
   相互再帰とその呼び出し後の[比較・分岐・操作列](../../crates/yu-core/src/effect/nominal/syntax/branch/producers/frames.rs)
   から要求を集め、そこで選んだ handler を各末尾に置く。
+  [文脈の有限性](UnionFrameBound.lean) は、辺ごとに固定の継続を持つグラフで判定できる。
+  構文木からのグラフの抽出と文脈別の関数番号の割り当ては Rust で行い、この二段階は未証明である。
   [統合定理](UnionTailProgram.lean) は文脈別に番号を付けた式から method 選択と SCC 分割を行い、
   [全ての引数型の入口](UnionMono.lean)を生成して、本体を共有した表からの実行までを扱う。
   [Rust の読み込み](../../crates/yu-core/src/recursive/branch/image.rs) には元のソースが要らない。

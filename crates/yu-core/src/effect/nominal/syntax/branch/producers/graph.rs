@@ -1,6 +1,7 @@
 //! Determine which functions can expose a request before selecting any
 //! handler. A non-tail edge inside such an SCC would require arbitrarily
-//! many saved frames. See Tail.Package.cycle_tail.
+//! many saved frames. Tail.Package.termination proves this criterion for
+//! reachable calls with fixed frames (lean/Fresh/UnionFrameBound.lean).
 use super::{Cause, Diagnostic, Draft, Node, Pending, Source, Value, error};
 use crate::{
     effect::Mark,

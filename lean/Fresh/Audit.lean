@@ -9458,3 +9458,23 @@ def growing : Tail.Package 1 :=
 #guard !growing.linked && growing.resolve.isNone
 
 end Fresh.Interval.UnionFlow.TailTests
+
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.stationary_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.route_path
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.stack_bound
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.finite_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.termination
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.linked_stationary
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.route_stack
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.scan_contexts
+
+namespace Fresh.Interval.UnionFlow.TailTests
+
+#guard (check true 2).stationary 4
+#guard (check true 2).capacity 4 == 1
+#guard (check true 2 []).stationary 4 && !(check true 2 []).linked
+#guard (loop true 0).stationary 1 && (loop true 0).capacity 1 == 0
+#guard !growing.stationary 1
+#guard growing.stationary 3 && growing.capacity 3 == 0
+
+end Fresh.Interval.UnionFlow.TailTests

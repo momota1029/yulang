@@ -1,4 +1,5 @@
 import Fresh.UnionTailRun
+import Fresh.UnionFrameBound
 
 /-! Full interface for caller-handled tail producers. Inference chooses
     methods, then the shared SCC compiler emits a reloadable image.
@@ -25,6 +26,10 @@ structure Guarantees (out : Report) : Prop where
     ∃ c, p.Selected c ∧ ∀ depth (v : Value), v.kind = a →
       Specialize.drive (load file) depth (key i a) v = p.reference c depth i v ∧
       (Specialize.drive (load file) depth (key i a) v).Safe (fun k => k ∈ e.returns)
+  expansion : ∀ r, p.stationary r = true ↔ p.FiniteContexts r
+  saved : ∀ r, p.Stationary r → ∀ i ks, p.Route r i ks → ks.length + p.capacity i ≤ p.capacity r
+  contexts : ∀ file, out.image = some file → ∀ r ∈ p.roots, p.stationary r = true ∧
+    ∀ i ks, p.Route r i ks ↔ i ∈ (p.scan r).seen ∧ (p.decl i).part.stack = ks
   visits : (p.roots.map fun r => (p.scan r).pops).sum ≤ p.roots.length * (1 + p.graph.length)
   scopedVisits : p.Scoped → (p.roots.map fun r => (p.scan r).pops).sum ≤
     p.roots.length + p.graph.length
@@ -100,6 +105,14 @@ theorem end_to_end : p.Guarantees p.compile where
     refine ⟨c,sel,fun depth v arg => ?_⟩
     rw [p.simulation sel.1 cl ty depth i mem]
     exact verified.execution file ok i a e hit depth v arg
+  expansion := p.termination
+  saved := fun _ ok _ _ h => p.stack_bound ok h
+  contexts := by
+    intro file ok r m
+    obtain ⟨_,_,⟨scope,_⟩,_⟩ := p.available ok
+    have link := scope.2.2.1
+    exact ⟨(p.stationary_iff r).mpr (p.linked_stationary link r),
+      p.scan_contexts link (scope.2.1 r m).2.2⟩
   visits := p.total_pops
   scopedVisits := fun h => p.linear_pops h.1 (fun r m => (h.2.1 r m).2.1)
   stable := p.reorder
