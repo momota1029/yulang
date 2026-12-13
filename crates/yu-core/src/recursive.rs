@@ -16,6 +16,7 @@ use crate::mono::{
     infer,
 };
 
+pub mod branch;
 pub mod effects;
 mod graph;
 mod lower;

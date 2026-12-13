@@ -1,0 +1,64 @@
+use super::*;
+
+// Enumerate all six directed non-loop edges on three centers. The middle
+// center carries both bounds. Compare the inferred interface with every
+// satisfying assignment, including cycles that constrain the input.
+#[test]
+fn projection_matches_declarative_models() {
+    let edges = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+    let unions = || (0..=Union::ALL.0).map(Union);
+    for mask in 0..64 {
+        let active = edges
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| (mask & (1 << i) != 0).then_some(*e));
+        for lower in unions() {
+            for upper in unions() {
+                let mut graph = System::default();
+                graph.fresh(Union::NEVER);
+                graph.fresh(lower);
+                graph.fresh(Union::NEVER);
+                graph.require(1, upper);
+                for (a, b) in active.clone() {
+                    graph.edge(a, b);
+                }
+                let inferred = graph.solve(vec![Function {
+                    range: 0..3,
+                    result: 2,
+                    calls: vec![],
+                }]);
+                // Instance in UnionInterval.lean allows widening the argument
+                // at the parameter and widening the result at the caller.
+                let mut offers = [[false; 8]; 8];
+                for param in unions() {
+                    for mid in unions() {
+                        if !(lower.subset(mid) && mid.subset(upper)) {
+                            continue;
+                        }
+                        for result in unions() {
+                            let values = [param, mid, result];
+                            if active.clone().all(|(a, b)| values[a].subset(values[b])) {
+                                for input in unions().filter(|u| u.subset(param)) {
+                                    for output in unions().filter(|&u| result.subset(u)) {
+                                        offers[input.0 as usize][output.0 as usize] = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                assert_eq!(inferred.is_ok(), offers.iter().flatten().any(|&x| x));
+                for input in unions() {
+                    let actual = inferred.as_ref().ok().and_then(|s| s[0].apply(input));
+                    for output in unions() {
+                        assert_eq!(
+                            actual.is_some_and(|a| a.subset(output)),
+                            offers[input.0 as usize][output.0 as usize],
+                            "edges {mask}, {lower}..{upper}, {input} -> {output}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

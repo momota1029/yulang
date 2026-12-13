@@ -1,0 +1,225 @@
+use super::{Base, Diagnostic, Error};
+use crate::recursive::graph;
+use std::{fmt, ops::Range};
+
+#[cfg(test)]
+mod tests;
+
+/// A closed union of runtime atoms. An unsolved center instead has
+/// both a lower and an upper bound, and may depend on other centers.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct Union(u8);
+
+const ATOMS: [Base; 3] = [Base::Int, Base::Str, Base::Bool];
+
+impl Union {
+    pub const NEVER: Self = Self(0);
+    pub const ALL: Self = Self((1 << ATOMS.len()) - 1);
+
+    pub const fn atom(a: Base) -> Self {
+        Self(1 << a as u8)
+    }
+    pub fn contains(self, a: Base) -> bool {
+        self.0 & Self::atom(a).0 != 0
+    }
+    pub fn join(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+    fn subset(self, upper: Self) -> bool {
+        self.0 & !upper.0 == 0
+    }
+    fn intersect(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+
+impl fmt::Display for Union {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if *self == Self::NEVER {
+            return f.write_str("never");
+        }
+        let mut sep = "";
+        for a in ATOMS {
+            if self.contains(a) {
+                f.write_str(sep)?;
+                f.write_str(match a {
+                    Base::Int => "int",
+                    Base::Str => "str",
+                    Base::Bool => "bool",
+                })?;
+                sep = " | ";
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct Signature {
+    pub upper: Union,
+    pub lower: Union,
+    pub forwards: bool,
+}
+
+impl Signature {
+    pub fn apply(self, input: Union) -> Option<Union> {
+        input.subset(self.upper).then(|| {
+            if self.forwards {
+                self.lower.join(input)
+            } else {
+                self.lower
+            }
+        })
+    }
+}
+
+pub(super) struct Function {
+    pub range: Range<usize>,
+    pub result: usize,
+    pub calls: Vec<Call>,
+}
+
+pub(super) struct Call {
+    pub target: usize,
+    pub arg: usize,
+    pub out: usize,
+}
+
+struct Row {
+    lower: Union,
+    upper: Union,
+    successors: Vec<usize>,
+    predecessors: Vec<usize>,
+    stamp: Option<usize>,
+}
+
+#[derive(Default)]
+pub(super) struct System(Vec<Row>);
+
+impl System {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn fresh(&mut self, lower: Union) -> usize {
+        let index = self.len();
+        self.0.push(Row {
+            lower,
+            upper: Union::ALL,
+            successors: Vec::new(),
+            predecessors: Vec::new(),
+            stamp: None,
+        });
+        index
+    }
+
+    pub fn edge(&mut self, from: usize, to: usize) {
+        self.0[from].successors.push(to);
+        self.0[to].predecessors.push(from);
+    }
+
+    pub fn require(&mut self, i: usize, upper: Union) {
+        self.0[i].upper = self.0[i].upper.intersect(upper);
+    }
+
+    pub fn solve(mut self, functions: Vec<Function>) -> Result<Vec<Signature>, Diagnostic> {
+        let edges: Vec<_> = functions
+            .iter()
+            .map(|f| f.calls.iter().map(|c| c.target).collect())
+            .collect();
+        let parts = graph::partition(&edges, std::iter::empty());
+        let mut saved: Vec<Option<Signature>> = vec![None; functions.len()];
+        let mut work = Vec::new();
+        for (id, members) in parts.members.iter().enumerate() {
+            for &i in members {
+                for &Call { target, arg, out } in &functions[i].calls {
+                    if parts.index[target] == id {
+                        self.edge(arg, functions[target].range.start);
+                        self.edge(functions[target].result, out);
+                    } else {
+                        let callee = saved[target].expect("dependency first");
+                        self.require(arg, callee.upper);
+                        self.0[out].lower = self.0[out].lower.join(callee.lower);
+                        if callee.forwards {
+                            self.edge(arg, out);
+                        }
+                    }
+                }
+            }
+            // Each member's cells occupy a disjoint range. No edge crosses
+            // the component after projecting the imported signatures.
+            let cells = || members.iter().flat_map(|&i| functions[i].range.clone());
+            for atom in ATOMS {
+                self.propagate(cells(), atom, &mut work);
+            }
+            for &i in members {
+                let f = &functions[i];
+                if f.range
+                    .clone()
+                    .any(|x| !self.0[x].lower.subset(self.0[x].upper))
+                {
+                    return Err(Diagnostic {
+                        function: i,
+                        error: Error::Inconsistent,
+                    });
+                }
+                let input = f.range.start;
+                saved[i] = Some(Signature {
+                    lower: self.0[f.result].lower,
+                    upper: self.0[input].upper,
+                    forwards: self.reaches(input, f.result, &mut work),
+                });
+            }
+        }
+        Ok(saved
+            .into_iter()
+            .map(|x| x.expect("all functions visited"))
+            .collect())
+    }
+
+    fn propagate(
+        &mut self,
+        cells: impl Iterator<Item = usize> + Clone,
+        a: Base,
+        work: &mut Vec<usize>,
+    ) {
+        let mask = Union::atom(a);
+        work.extend(cells.clone().filter(|&i| self.0[i].lower.contains(a)));
+        while let Some(i) = work.pop() {
+            for n in 0..self.0[i].successors.len() {
+                let j = self.0[i].successors[n];
+                let r = &mut self.0[j];
+                if !r.lower.contains(a) {
+                    r.lower = r.lower.join(mask);
+                    work.push(j);
+                }
+            }
+        }
+        work.extend(cells.filter(|&i| !self.0[i].upper.contains(a)));
+        while let Some(i) = work.pop() {
+            for n in 0..self.0[i].predecessors.len() {
+                let j = self.0[i].predecessors[n];
+                let r = &mut self.0[j];
+                if r.upper.contains(a) {
+                    r.upper.0 &= !mask.0;
+                    work.push(j);
+                }
+            }
+        }
+    }
+
+    fn reaches(&mut self, input: usize, output: usize, work: &mut Vec<usize>) -> bool {
+        // Each input is a fresh center and is projected once.
+        work.push(input);
+        while let Some(i) = work.pop() {
+            if i == output {
+                work.clear();
+                return true;
+            }
+            if self.0[i].stamp.replace(input) != Some(input) {
+                work.extend_from_slice(&self.0[i].successors);
+            }
+        }
+        false
+    }
+}
