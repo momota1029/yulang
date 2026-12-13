@@ -1,3 +1,4 @@
+import tour from "../../../examples/playground/tour.yu?raw";
 import stringMatch from "../../../examples/playground/string-match.yu?raw";
 import dataMethods from "../../../examples/playground/data-methods.yu?raw";
 import yulang2NamedDefaults from "../examples/yulang2-named-defaults.yu?raw";
@@ -14,6 +15,7 @@ import yulang2TypeMismatch from "../examples/yulang2-type-mismatch.yu?raw";
 import yulang2ParameterProvenance from "../examples/yulang2-parameter-provenance.yu?raw";
 import yulang2TupleArity from "../examples/yulang2-tuple-arity.yu?raw";
 import nondetList from "../../../examples/playground/nondet-list.yu?raw";
+import nondetOnce from "../../../examples/playground/nondet-once.yu?raw";
 import allPaths from "../../../examples/playground/all-paths.yu?raw";
 import msplit from "../../../examples/playground/msplit.yu?raw";
 import interleave from "../../../examples/playground/interleave.yu?raw";
@@ -30,6 +32,7 @@ type Example = {
 };
 
 export const examples: Example[] = [
+    { label: { ja: "ツアー", en: "Tour" }, category: "basics", source: tour },
     { label: { ja: "文字列マッチ", en: "String Match" }, category: "control", source: stringMatch },
     { label: { ja: "データとメソッド", en: "Data & Methods" }, category: "data", source: dataMethods },
     { label: { ja: "名前付き既定値", en: "Named Defaults" }, category: "data", source: yulang2NamedDefaults },
@@ -46,6 +49,7 @@ export const examples: Example[] = [
     { label: { ja: "引数の由来", en: "Parameter Provenance" }, category: "errors", source: yulang2ParameterProvenance },
     { label: { ja: "タプルの要素数", en: "Tuple Arity" }, category: "errors", source: yulang2TupleArity },
     { label: { ja: "非決定 list（明示）", en: "Nondet List (explicit)" }, category: "effects", source: nondetList },
+    { label: { ja: "最初の解（対角探索）", en: "First Answer (diagonal search)" }, category: "effects", source: nondetOnce },
     { label: { ja: "すべての経路", en: "All Paths" }, category: "effects", source: allPaths },
     { label: { ja: "探索の分割", en: "Splitting Search" }, category: "effects", source: msplit },
     { label: { ja: "交互探索", en: "Interleaved Search" }, category: "effects", source: interleave },

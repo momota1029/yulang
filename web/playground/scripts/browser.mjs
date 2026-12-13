@@ -20,7 +20,14 @@ try {
         return result && result.textContent && !result.hasAttribute("aria-busy");
     });
     await ready();
-    assert.match(await result.textContent(), /GET color/);
+    const tour = [
+        "25",
+        "[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]",
+        "every left dominated",
+        "[[ok] hello, [err 404], ...]",
+        "[111, 11, 101, 1, 110, 10, 100, 0]",
+    ].join("\n");
+    assert.ok((await result.textContent()).startsWith(tour));
     const examples = page.locator(".example-button");
     const rejected = new Map([
         ["Type Mismatch", "InconsistentTypes"],
@@ -35,6 +42,7 @@ try {
         await choice.click();
         await ready();
         const actual = await result.textContent();
+        if (name === "String Match") assert.match(actual, /GET color/);
         assert.equal(await result.evaluate(e => e.classList.contains("is-error")),
             rejected.has(name), name + " → " + actual);
         if (rejected.has(name)) {
@@ -43,6 +51,7 @@ try {
             rejected.delete(name);
         }
         if (name === "Nondet List (explicit)") assert.ok(actual.startsWith("[5, 6, 7, 6, 7, 8, 7, 8, 9]"));
+        if (name === "First Answer (diagonal search)") assert.ok(actual.startsWith("(3, 4, 5)"));
         if (name === "All Paths") assert.match(actual, /\[11, 12, 21, 22\]\n66/);
         if (name === "Types") {
             assert.equal(await page.locator("#types").textContent(),

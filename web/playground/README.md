@@ -36,9 +36,14 @@ Worker は直前にコンパイルできたソースと実行イメージを一�
 収録した。文字列マッチは連続する腕にコンマを付け、接頭辞の検査を
 [文字列パターン](../../examples/playground/string-match.yu)で記述した。
 
-[非決定 list の例](../../examples/playground/nondet-list.yu)は `each` と
-handler を明示し、同じ順の 9 個の和を得る。元の `.list` の自動選択、無限の選択肢に対する
-`.once`、設定ファイルとツアーは未移植。追加の 4 例は shallow handler と
+別の 2 例は `each` と handler を明示した形で移植した。
+起動時の[ツアー](../../examples/playground/tour.yu)はピタゴラス数の組を
+文字列にしてから収集する。[非決定 list の例](../../examples/playground/nondet-list.yu)は
+同じ順の 9 個の和を得る。元の `.list` の自動選択、無限の選択肢に対する
+`.once` と設定ファイルは未移植。
+[対角探索](../../examples/playground/nondet-once.yu)は最大辺を増やしながら
+各段階で有限個の組を調べ、最初の解を得る。元のキューを使う探索とは順序が異なる。
+ほかの 4 例は shallow handler と
 multi-shot 継続による探索を扱う。ブラウザーの例数と移植済みの例数は区別する。
 
 型欄は同じコンパイルで得た公開宣言のうち、スカラーの署名、初期化した値、
