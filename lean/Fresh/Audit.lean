@@ -222,6 +222,15 @@ open Fresh
 #print axioms Fresh.ScriptSlice.once
 #print axioms Fresh.ScriptSlice.cost
 #print axioms Fresh.ScriptSlice.compile
+#print axioms Fresh.ScriptReinstall.test
+#print axioms Fresh.ScriptReinstall.forward
+#print axioms Fresh.ScriptReinstall.summarize
+#print axioms Fresh.ScriptReinstall.first
+#print axioms Fresh.ScriptReinstall.last
+#print axioms Fresh.ScriptReinstall.linear
+#print axioms Fresh.ScriptReinstall.sequence
+#print axioms Fresh.ScriptReinstall.width
+#print axioms Fresh.ScriptReinstall.follows
 #print axioms Fresh.ScriptPermission.meet_allows
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch
