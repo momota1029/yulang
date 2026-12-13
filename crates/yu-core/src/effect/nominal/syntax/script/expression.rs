@@ -225,7 +225,7 @@ impl Driver<'_> {
                 } else {
                     self.group(env, *arg, site)?
                 };
-                self.project(env, value, method, &mut &[][..], op)
+                self.project(env, value, method, &mut &[][..], op, None)
             }
             Group::Not(arg) => {
                 let bit = self.condition(env, site, |d, e| d.group(e, *arg, site))?;
@@ -368,6 +368,7 @@ impl Driver<'_> {
             };
             return self.transfer(label, op.text(), first);
         }
+        let mut receivers = self.receivers(env, nodes)?;
         let mut v = if first.kind() == K::IdentifierExpression
             && !rest.is_empty()
             && tokens(first)
@@ -391,7 +392,12 @@ impl Driver<'_> {
             } else if rest[0].kind() == K::PathTail {
                 let path = identifier(&rest[0])?;
                 rest = &rest[1..];
-                if let Some(spec) = self.effects.catalog.helper(&name, &path) {
+                if let Some(spec) = self
+                    .effects
+                    .catalog
+                    .method(&name, &path)
+                    .or_else(|| self.effects.catalog.helper(&name, &path))
+                {
                     spec
                 } else if name == "result" && matches!(path.as_str(), "ok" | "err") {
                     Data::Symbol(
@@ -503,9 +509,14 @@ impl Driver<'_> {
                     Data::Range(flow::Range { start, end: None })
                 }
                 K::FieldTail => {
+                    let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {
+                        receivers.pop()
+                    } else {
+                        None
+                    };
                     rest = &rest[1..];
                     let key = identifier(t)?;
-                    self.project(env, v, key, &mut rest, t)?
+                    self.project(env, v, key, &mut rest, t, receiver)?
                 }
                 _ => return Err(unsupported(t)),
             };
@@ -515,55 +526,77 @@ impl Driver<'_> {
     fn project(
         &mut self,
         env: &mut Env,
-        v: Data,
+        mut v: Data,
         key: String,
         rest: &mut &[Node],
         t: &Node,
+        receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
-        Ok(if let Data::Label(label) = v {
-            match label {
-                labels::Label::Return { mark, id } => {
-                    if self.lib.escapes.operations.get(&key) != Some(&mark) {
-                        return Err(error(t, Cause::Unknown(key)));
-                    }
-                    let value = self.argument(env, rest, t)?;
-                    self.return_to(id, &mark, value, t)?
-                }
-                labels::Label::Loop(targets) => self.transfer(targets, &key, t)?,
-            }
+        enum Member {
+            Label(labels::Label),
+            Field(Data),
+            Function(Rc<bindings::Definition>),
+            Attached(String, Rc<Fields>),
+            Throw,
+            Show,
+        }
+        let member = if let Data::Label(label) = &v {
+            Some(Member::Label(label.clone()))
         } else if let Data::Record(_, fields) = &v
             && let Some(x) = fields.get(&key)
         {
-            x.clone()
+            Some(Member::Field(x.clone()))
         } else if let Some(ty) = v.nominal()
-            && let Some(f) = self.methods.get(&(ty.into(), key.clone())).cloned()
+            && let Some(f) = self.methods.get(&(ty.into(), key.clone()))
         {
-            self.receiver(env, f, v, t)?
+            Some(Member::Function(f.clone()))
         } else if let Data::Record(Some(owner), fields) = &v
             && self.attached.has(&key)
         {
-            // Elaborate the key exactly once, including any effects,
-            // even when the specialized body only reads a field.
-            let input = self.argument(env, rest, t)?;
-            let field = self.attached.select(owner, &key, input, t)?;
-            fields[field].clone()
+            Some(Member::Attached(owner.clone(), fields.clone()))
         } else if key == "throw"
             && matches!(
                 v,
                 Data::Variant(..) | Data::Symbol(Tag::Error(_), ..) | Data::Never(_)
             )
         {
-            self.throw_error(env, v, t)?
+            Some(Member::Throw)
         } else if key == "show" {
-            let display = self.render(&v, t, false)?;
-            self.store(Base::Str, display)
+            Some(Member::Show)
         } else {
-            let f = self
-                .methods
+            self.methods
                 .get(&(String::new(), key.clone()))
                 .cloned()
-                .ok_or_else(|| error(t, Cause::Unknown(key)))?;
-            self.receiver(env, f, v, t)?
-        })
+                .map(Member::Function)
+        };
+        if let Some(r) = receiver {
+            v = self.end_receiver(env, r, member.is_some(), v, t)?;
+            if member.is_none() {
+                return Ok(v);
+            }
+        }
+        match member.ok_or_else(|| error(t, Cause::Unknown(key.clone())))? {
+            Member::Label(labels::Label::Return { mark, id }) => {
+                if self.lib.escapes.operations.get(&key) != Some(&mark) {
+                    return Err(error(t, Cause::Unknown(key)));
+                }
+                let value = self.argument(env, rest, t)?;
+                self.return_to(id, &mark, value, t)
+            }
+            Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, &key, t),
+            Member::Field(x) => Ok(x),
+            Member::Function(f) => self.receiver(env, f, v, t),
+            Member::Attached(owner, fields) => {
+                // Evaluate the key exactly once, even if the selected body only reads a field.
+                let input = self.argument(env, rest, t)?;
+                let field = self.attached.select(&owner, &key, input, t)?;
+                Ok(fields[field].clone())
+            }
+            Member::Throw => self.throw_error(env, v, t),
+            Member::Show => {
+                let display = self.render(&v, t, false)?;
+                Ok(self.store(Base::Str, display))
+            }
+        }
     }
 }

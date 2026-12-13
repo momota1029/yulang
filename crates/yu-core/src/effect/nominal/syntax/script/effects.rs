@@ -20,6 +20,8 @@ mod escape;
 mod graph;
 mod late;
 mod local;
+mod methods;
+pub(super) use methods::Receiver;
 mod packet;
 use packet::Payload;
 mod ports;
@@ -35,7 +37,7 @@ pub(super) struct Effects {
     ports: ports::Ports,
     pub(super) next_local: usize,
     active: Vec<usize>,
-    parents: HashMap<usize, Vec<u64>>,
+    parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,

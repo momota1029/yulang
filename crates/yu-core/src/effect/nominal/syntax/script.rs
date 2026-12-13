@@ -253,6 +253,7 @@ impl Prelude {
             }
         }
         d.effects.catalog.link_errors()?;
+        d.effects.catalog.link_methods(&d.types)?;
         for structure in structures {
             d.declare(&structure)?;
         }

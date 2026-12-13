@@ -25,6 +25,11 @@ impl Visibility {
         self.0.push((owner, Rc::new(Permission::Glob)));
     }
 
+    pub(super) fn pop(&mut self, owner: usize) {
+        let frame = self.0.pop();
+        debug_assert!(frame.is_some_and(|(id, _)| id == owner));
+    }
+
     pub(super) fn admits(&self, owner: usize, parent: u64) -> bool {
         self.0
             .iter()

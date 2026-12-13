@@ -29,7 +29,7 @@ impl Driver<'_> {
         // The body must see each intervening handler. A callback
         // may hide it using the permission recorded at entry.
         for (i, id) in self.effects.active.iter().enumerate() {
-            for &parent in &self.effects.parents[id] {
+            for &parent in self.effects.parents[id].iter() {
                 let visible = local.visible.admits(*id, parent);
                 if i < frame.active.len() {
                     if visible != frame.initial.visible.admits(*id, parent) {

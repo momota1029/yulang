@@ -3,7 +3,28 @@
 //! resume returns the raw action result, skipping the value arms.
 use super::*;
 
+pub(super) struct Action {
+    pub owner: usize,
+    pub start: usize,
+    first: usize,
+}
+
 impl Driver<'_> {
+    pub(super) fn begin_action(&mut self, env: &mut Env, parents: Rc<Vec<u64>>) -> Action {
+        let owner = self.steps.len();
+        let first = self.cells.len();
+        let start = self.effects.sends.len();
+        self.steps.push(Step::Jump(owner + 1));
+        self.effects.parents.insert(owner, parents);
+        self.effects.active.push(owner);
+        env.visible.push(owner);
+        Action {
+            owner,
+            first,
+            start,
+        }
+    }
+
     pub(in super::super) fn install(
         &mut self,
         caller: &Env,
@@ -12,10 +33,6 @@ impl Driver<'_> {
         site: &Node,
         action: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
     ) -> Check<Data> {
-        let owner = self.steps.len();
-        let first = self.cells.len();
-        self.steps.push(Step::Jump(usize::MAX));
-        let start = self.effects.sends.len();
         let mut parents: Vec<_> = spec
             .operations
             .iter()
@@ -23,11 +40,25 @@ impl Driver<'_> {
             .collect();
         parents.sort_unstable();
         parents.dedup();
-        self.effects.parents.insert(owner, parents);
-        self.effects.active.push(owner);
         let mut inside = caller.clone();
-        inside.visible.push(owner);
+        let region = self.begin_action(&mut inside, Rc::new(parents));
         let value = action(self, &mut inside)?;
+        self.finish_action(region, local, spec, site, value)
+    }
+
+    pub(super) fn finish_action(
+        &mut self,
+        region: Action,
+        local: Env,
+        spec: Rc<Template>,
+        site: &Node,
+        value: Data,
+    ) -> Check<Data> {
+        let Action {
+            owner,
+            first,
+            start,
+        } = region;
         let value = if let Some(name) = &spec.wrap {
             // Keep the success alternative for checking case arms even
             // when the action cannot return. No instruction can reach

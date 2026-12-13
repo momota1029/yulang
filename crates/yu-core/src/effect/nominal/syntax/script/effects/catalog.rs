@@ -8,6 +8,7 @@ use crate::effect::call::Permission;
 pub(in super::super) struct Catalog {
     pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
+    pub(super) methods: super::methods::Methods,
     by_name: HashMap<String, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -62,8 +63,9 @@ impl Catalog {
         for stmt in acts::statements(&block) {
             let (pat, body) =
                 acts::member_parts(&one(&stmt, K::BindingStatement)?, &[K::OurKw, K::PubKw])?;
-            if body.is_some() {
-                return Err(unsupported(&stmt));
+            if let Some(body) = body {
+                self.methods.defer(parent, &name, pat, body);
+                continue;
             }
             let [id, ann] = children(&pat, [K::IdentifierPattern, K::PatternTypeAnnotation])?;
             let key = identifier(&id)?;
@@ -140,6 +142,14 @@ impl Catalog {
         Ok(parent)
     }
 
+    pub(super) fn parent(&self, name: &str) -> Option<u64> {
+        self.names.get(name).map(|x| x.0)
+    }
+
+    pub(super) fn has_operation(&self, owner: &str, key: &str) -> bool {
+        self.by_name[owner].contains_key(key)
+    }
+
     pub(super) fn arity(&self, name: &str) -> Option<usize> {
         self.names.get(name).map(|x| x.1)
     }
@@ -205,6 +215,17 @@ impl Catalog {
         let [bindings::Param::Pattern { node, .. }] = params else {
             return Ok(None);
         };
+        self.handler(node, body, result, types, None)
+    }
+
+    pub(super) fn handler(
+        &self,
+        node: &Node,
+        body: &Node,
+        result: Option<&Node>,
+        types: &declarations::Scope,
+        owner: Option<&str>,
+    ) -> Check<Option<Template>> {
         let Ok(chain) = condition::body(body.clone()) else {
             return Ok(None);
         };
@@ -240,13 +261,22 @@ impl Catalog {
         } else {
             Some(Ty::read(types, &ty, arg)?)
         };
-        let mut spec = self.arms(&block, &permission)?;
+        let mut spec = self.scoped_arms(&block, &permission, owner)?;
         spec.ty = ty;
         spec.result = result.cloned();
         Ok(Some(spec))
     }
 
     pub(super) fn arms(&self, block: &Node, permission: &Permission) -> Check<Template> {
+        self.scoped_arms(block, permission, None)
+    }
+
+    pub(super) fn scoped_arms(
+        &self,
+        block: &Node,
+        permission: &Permission,
+        owner: Option<&str>,
+    ) -> Check<Template> {
         let mut values = Vec::new();
         let mut operations = Vec::new();
         for arm in block
@@ -278,15 +308,18 @@ impl Catalog {
                 continue;
             };
             let k = identifier(&one(&k, K::IdentifierPattern)?)?;
-            let mut path = pat.children();
-            let owner = path
+            let mut path = pat.children().peekable();
+            let head = path
                 .next()
                 .filter(|n| n.kind() == K::IdentifierPattern)
                 .ok_or_else(|| unsupported(&pat))?;
-            let op = path
-                .next()
-                .filter(|n| n.kind() == K::PatternPathTail)
-                .ok_or_else(|| unsupported(&pat))?;
+            let (owner_id, op) = match path.next_if(|n| n.kind() == K::PatternPathTail) {
+                Some(tail) => (identifier(&head)?, tail),
+                None => (
+                    owner.ok_or_else(|| unsupported(&pat))?.to_owned(),
+                    head.clone(),
+                ),
+            };
             let arg = path
                 .next()
                 .filter(|n| matches!(n.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
@@ -294,10 +327,9 @@ impl Catalog {
             if path.next().is_some() {
                 return Err(unsupported(&pat));
             }
-            let owner_id = identifier(&owner)?;
             let id = self
                 .operation(&owner_id, &identifier(&op)?, &op)?
-                .ok_or_else(|| error(&owner, Cause::Unknown(owner_id)))?;
+                .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?;
             let sig = &self.ops[id];
             if !permission.allows(sig.mark.parent) {
                 return Err(error(&pat, Cause::InvalidHandler));
