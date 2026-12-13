@@ -57,20 +57,34 @@ impl Driver<'_> {
         }
         // Seed recursive calls from normal returns. At the final join we
         // also connect every recursive result to the complete output.
-        let wrapped = self.join_arms(&results, site)?;
+        let mut wrapped = self.join_arms(&results, site)?;
         let arm_start = self.effects.sends.len();
         let mut clauses = Vec::new();
         let mut suffixes = HashMap::new();
         let mut covered = std::collections::HashSet::new();
-        for (id, arm, k) in &spec.operations {
+        // Seed recursive symbol cases with every nonresuming clause.
+        // Dispatch still visits clauses in their original source order.
+        let mut order: Vec<_> = spec.operations.iter().enumerate().collect();
+        let mut seed = matches!(wrapped, Port::Variant(_));
+        if seed {
+            order.sort_by_key(|(_, (_, _, k))| k != "_");
+        }
+        for (index, (id, arm, k)) in order {
+            if seed && k != "_" {
+                wrapped = self.join_arms(&results, site)?;
+                seed = false;
+            }
             let sig = &self.effects.catalog.ops[*id];
             let (input, reply) = (sig.input, sig.output);
             let payload = self.fresh_port(input);
-            clauses.push(Clause {
-                operation: *id,
-                payload: payload.slot(),
-                entry: self.steps.len(),
-            });
+            clauses.push((
+                index,
+                Clause {
+                    operation: *id,
+                    payload: payload.slot(),
+                    entry: self.steps.len(),
+                },
+            ));
             let mut env = local.clone();
             let continuation = if k != "_" {
                 let suffix = suffixes
@@ -111,9 +125,15 @@ impl Driver<'_> {
         let closed_arms = arm_start == self.effects.sends.len();
         let out = self.join_arms(&results, site)?;
         if let Some(uses) = self.effects.recursive.remove(&owner) {
-            let output = out.slot().ok_or_else(|| mismatch(site))?;
-            self.weak.ties.extend(uses.into_iter().map(|i| (output, i)));
+            if let (Port::Variant(seed), Port::Variant(result)) = (wrapped, out) {
+                self.recursive_cases(owner, seed, result, site)?;
+            } else {
+                let output = out.slot().ok_or_else(|| mismatch(site))?;
+                self.weak.ties.extend(uses.into_iter().map(|i| (output, i)));
+            }
         }
+        clauses.sort_unstable_by_key(|(i, _)| *i);
+        let clauses = clauses.into_iter().map(|(_, c)| c).collect();
         let mut code = Code {
             snapshot: true,
             first,

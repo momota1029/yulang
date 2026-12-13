@@ -26,6 +26,7 @@ pub(crate) enum Closing {
     Open {
         from: usize,
         tag: usize,
+        other: Vec<usize>,
         first: usize,
         hit: Option<usize>,
     },
@@ -58,14 +59,38 @@ impl Closing {
             Self::Open {
                 from,
                 tag,
+                other,
                 first,
                 hit,
             } => {
-                let Some(Step::Handler(op)) = steps.get(*tag) else {
+                let layout_at = |tag: usize| {
+                    let Step::Handler(op) = steps.get(tag)? else {
+                        return None;
+                    };
+                    let Op::Closing(Self::Pack { layout, .. }) = op.as_ref() else {
+                        return None;
+                    };
+                    Some(layout.as_slice())
+                };
+                let Some(fields) = layout_at(*tag) else {
                     return false;
                 };
-                let Op::Closing(Self::Pack { layout, .. }) = op.as_ref() else {
-                    return false;
+                let compatible = |layout: &[Source]| {
+                    layout.len() == fields.len()
+                        && layout.iter().enumerate().all(|(n, s)| {
+                            let Some(to) = first.checked_add(n) else {
+                                return false;
+                            };
+                            match *s {
+                                Source::Cell(i) => {
+                                    kind(i) == kind(to)
+                                        && mask(i).zip(mask(to)).is_some_and(|(x, y)| x.subset(y))
+                                }
+                                Source::Answer(id) => {
+                                    kind(to) == Kind::Answer(id) && mask(to).is_some()
+                                }
+                            }
+                        })
                 };
                 closure(*from)
                     && *tag < pc
@@ -73,20 +98,9 @@ impl Closing {
                         kind(i) == Kind::Scalar
                             && mask(i) == Some(Union::atom(crate::interval::Base::Bool))
                     })
-                    && layout.iter().enumerate().all(|(n, s)| {
-                        let Some(to) = first.checked_add(n) else {
-                            return false;
-                        };
-                        match *s {
-                            Source::Cell(i) => {
-                                kind(i) == kind(to)
-                                    && mask(i).zip(mask(to)).is_some_and(|(x, y)| x.subset(y))
-                            }
-                            Source::Answer(id) => {
-                                kind(to) == Kind::Answer(id) && mask(to).is_some()
-                            }
-                        }
-                    })
+                    && compatible(fields)
+                    && other.is_sorted()
+                    && other.iter().all(|&t| layout_at(t).is_some_and(compatible))
             }
         }
     }
@@ -116,13 +130,14 @@ impl Closing {
             Self::Open {
                 from,
                 tag,
+                other,
                 first,
                 hit,
             } => {
                 let Slot::Closure(c) = cells.get(*from)?.clone() else {
                     return None;
                 };
-                let ok = *tag == c.tag;
+                let ok = *tag == c.tag || other.binary_search(&c.tag).is_ok();
                 if let Some(flag) = hit {
                     put(
                         Some(*flag),

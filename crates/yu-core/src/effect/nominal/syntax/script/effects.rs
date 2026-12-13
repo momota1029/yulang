@@ -16,6 +16,8 @@ mod catalog;
 mod emit;
 mod escape;
 mod graph;
+mod recursive;
+mod thunk;
 pub(super) use catalog::{Catalog, Template};
 
 #[derive(Default)]
@@ -23,6 +25,9 @@ pub(super) struct Effects {
     pub catalog: Catalog,
     active: Vec<usize>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
+    origins: HashMap<usize, usize>,
+    families: std::collections::HashSet<usize>,
+    calling: Vec<thunk::Call>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
     routes: HashMap<usize, graph::Routes>,
@@ -116,7 +121,10 @@ impl Driver<'_> {
                 let value = self.dispatch_variant(i, origin, site, |_, v| Ok(v))?;
                 self.port(value, site)
             }
-            v @ Data::Symbol(..) => self.close_value(v, site),
+            mut v @ Data::Symbol(..) => {
+                self.box_functions(&mut v, site)?;
+                self.close_value(v, site)
+            }
             f if f.callable() => self.close_value(f, site),
             Data::Scalar(_, e) | Data::Inferred(e) => Ok(Port::Scalar(self.slot(e))),
             _ => Err(unsupported(site)),
@@ -213,8 +221,14 @@ impl Driver<'_> {
             }
             // A recursive join has only its normal-return alternatives
             // at this point. Do not dispatch an incomplete tag table.
-            Port::Closure(_) | Port::Variant(_) if wrap => return Err(unsupported(site)),
-            Port::Variant(i) => Port::Variant(self.copy_closure(i, site)?),
+            Port::Closure(_) if wrap => return Err(unsupported(site)),
+            Port::Variant(i) => {
+                let to = self.copy_closure(i, site)?;
+                if wrap {
+                    self.effects.recursive.entry(k.owner).or_default().push(to);
+                }
+                Port::Variant(to)
+            }
             Port::Closure(i) => Port::Closure(self.copy_closure(i, site)?),
             x => x,
         };

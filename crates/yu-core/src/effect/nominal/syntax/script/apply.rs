@@ -54,11 +54,7 @@ impl Driver<'_> {
         let mut part = match callee {
             Data::Callback(f) => return self.callback(env, &f, arg, site),
             Data::Resume(k) => return self.resume(env, &k, arg, false, site),
-            Data::Closure(slot) => {
-                return self.dispatch(slot, site, |d, callee| {
-                    d.supply(env, callee, arg.clone(), site)
-                });
-            }
+            Data::Closure(slot) => return self.call_closure(slot, env, arg, site),
             Data::Restricted(key, f) => {
                 return self.restricted_call(key, env, Rc::unwrap_or_clone(f), arg, site);
             }
@@ -193,6 +189,11 @@ impl Driver<'_> {
 }
 
 impl Partial {
+    pub(super) fn thunk(&self) -> Option<Node> {
+        (self.def.result.is_none() && matches!(&self.def.params[self.next..], [Param::Unit]))
+            .then(|| self.def.body.clone())
+    }
+
     fn new(def: Rc<Definition>) -> Self {
         Self {
             local: Env::at(def.position),

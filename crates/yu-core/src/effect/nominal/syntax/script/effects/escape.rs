@@ -5,8 +5,9 @@ use crate::recursive::branch::handlers::{Closing, Source};
 
 #[derive(Clone)]
 pub(super) struct Alternative {
-    tag: usize,
-    body: Data,
+    pub(super) tag: usize,
+    pub(super) other: Vec<usize>,
+    pub(super) body: Data,
 }
 
 impl Driver<'_> {
@@ -14,6 +15,23 @@ impl Driver<'_> {
         let i = self.transfer_cell(Expr::Literal(Value::Bit(false)));
         self.publish[i] = Event::Opaque(kind);
         i
+    }
+
+    // Return sites that supply different functions at the same
+    // payload position share one field representation.
+    pub(super) fn box_functions(&mut self, value: &mut Data, site: &Node) -> Check<()> {
+        match value {
+            Data::Symbol(_, Some(v)) => self.box_functions(Rc::make_mut(v), site)?,
+            Data::Tuple(items) => {
+                for v in Rc::make_mut(items) {
+                    self.box_functions(v, site)?;
+                }
+            }
+            Data::Closure(_) => (),
+            v if v.callable() => *v = self.close_value(v.clone(), site)?.data(None),
+            _ => (),
+        }
+        Ok(())
     }
 
     pub(super) fn close_value(&mut self, mut value: Data, site: &Node) -> Check<Port> {
@@ -29,9 +47,14 @@ impl Driver<'_> {
         let to = self.opaque(Kind::Closure);
         let tag = self.steps.len();
         self.emit_control(Control::Closing(Closing::Pack { layout, to }));
-        self.effects
-            .closures
-            .insert(to, Rc::from([Alternative { tag, body: value }]));
+        self.effects.closures.insert(
+            to,
+            Rc::from([Alternative {
+                tag,
+                other: Vec::new(),
+                body: value,
+            }]),
+        );
         Ok(if symbol {
             Port::Variant(to)
         } else {
@@ -40,20 +63,19 @@ impl Driver<'_> {
     }
 
     pub(super) fn copy_closure(&mut self, from: usize, site: &Node) -> Check<usize> {
-        let variants = self
-            .effects
-            .closures
-            .get(&from)
-            .ok_or_else(|| unsupported(site))?
-            .clone();
+        let root = self.effects.origin(from);
+        if !self.effects.closures.contains_key(&root) {
+            return Err(unsupported(site));
+        }
         let to = self.opaque(Kind::Closure);
-        self.effects.closures.insert(to, variants);
+        self.effects.origins.insert(to, root);
         Ok(to)
     }
 
     pub(super) fn join_closures(&mut self, values: &[Port], site: &Node) -> Check<Port> {
         let symbol = matches!(values.first(), Some(Port::Variant(_)));
         let mut all = std::collections::BTreeMap::new();
+        let mut empty = HashMap::new();
         for p in values {
             if matches!(p, Port::Variant(_)) != symbol {
                 return Err(mismatch(site));
@@ -64,11 +86,26 @@ impl Driver<'_> {
             let variants = self
                 .effects
                 .closures
-                .get(i)
+                .get(&self.effects.origin(*i))
                 .ok_or_else(|| unsupported(site))?;
             for v in variants.iter() {
-                all.entry(v.tag).or_insert_with(|| v.clone());
+                let tag = if let Data::Symbol(label, None) = &v.body {
+                    *empty.entry(label.clone()).or_insert(v.tag)
+                } else {
+                    v.tag
+                };
+                let entry = all.entry(tag).or_insert_with(|| v.clone());
+                if entry.tag != v.tag {
+                    entry.other.push(v.tag);
+                }
+                if !v.other.is_empty() && entry.other != v.other {
+                    entry.other.extend_from_slice(&v.other);
+                }
             }
+        }
+        for alt in all.values_mut() {
+            alt.other.sort_unstable();
+            alt.other.dedup();
         }
         let i = self.opaque(Kind::Closure);
         self.effects.closures.insert(i, all.into_values().collect());
@@ -90,7 +127,7 @@ impl Driver<'_> {
         let variants = self
             .effects
             .closures
-            .get(&from)
+            .get(&self.effects.origin(from))
             .ok_or_else(|| unsupported(site))?
             .clone();
         let mut arms = Vec::new();
@@ -127,6 +164,7 @@ impl Driver<'_> {
             self.emit_control(Control::Closing(Closing::Open {
                 from,
                 tag: v.tag,
+                other: v.other.clone(),
                 first,
                 hit,
             }));

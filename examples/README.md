@@ -10,8 +10,10 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run examples/playground/all-paths.yu
+target/debug/yulang run examples/playground/step-search.yu
+target/debug/yulang run examples/playground/msplit.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -53,10 +55,30 @@ say (h (ask::get() * 10 + ask::get()))
 
 この経路の対象は型引数のない `act`、単一の基本型か `()` を入力とし、基本型、
 `()` または `never` を返す操作、直接の `catch` と引数を直接捕捉する単項関数。
-継続を外へ返す形、任意の再帰、一般の多相な行推論は扱っていない。
+任意の再帰、一般の多相な行推論は扱っていない。
 再開後の要求は制御フローから保守的に求める。例えば二つの巻き直しが同じ
 操作位置を再訪するとき、外側に二つの単発の handler を置いても、ループと
 区別できず拒否する場合がある。外側も巻き直す形は扱える。
+
+### 継続を返して探索を中断する
+
+[step-search.yu](playground/step-search.yu) は、選択に出会うと `:more k` を返す。
+呼び出し元の `case` で同じ `k` を二度取り出し、別々の答えで再開すると、左の枝から
+`[11, 12]`、右の枝から `[21, 22]` が得られる。再開後の要求を捕捉するには、
+呼び出し元で改めて handler を設置する。継続を関数の引数として渡した場合には、
+シンボルの中にあっても高階引数の可視性の規則が適用される。
+
+[msplit.yu](playground/msplit.yu) は、最初の解と残りの計算を `:some (x, rest)`
+に入れて返す。解がなければ `:none` を返す。例では先頭の `[11]` を表示してから
+`msplit(rest())` で次の `[12]` を得る。探索順と残りの計算を二度呼ぶ例は
+[script_msplit.rs](../crates/yu-core/tests/script_msplit.rs)、再開時の局所変数と
+外側の変数の扱いは [script_escape.rs](../crates/yu-core/tests/script_escape.rs) で検査する。
+
+再帰的な戻り値を `case` で使うには、通常終了と継続を束縛しない節から、
+各シンボルの引数の配置が決まる必要がある。残りの計算への再帰呼び出しを
+ジャンプに変換できるのは、引数が `()` で、handler の可視範囲が変わらず、
+呼び出しが末尾にあると確認できる場合に限る。任意の高階再帰や
+[無限列の公平な探索](../lean/Fresh/Logic.md) はこの実行例の対象外となる。
 
 ### 探索結果のリスト
 
