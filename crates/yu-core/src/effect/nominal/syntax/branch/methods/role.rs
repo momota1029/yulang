@@ -280,7 +280,7 @@ impl Head {
         if types.declared_type(&name) {
             return Err(unsupported(node));
         }
-        match name.as_str() {
+        match types.aliases.canonical(&name) {
             "int" => Ok(Self::Int),
             "bool" => Ok(Self::Bool),
             _ => Err(unsupported(node)),

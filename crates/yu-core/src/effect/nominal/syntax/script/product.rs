@@ -235,7 +235,7 @@ impl Driver<'_> {
         if ty.children().next().is_some() {
             return Err(unsupported(ty));
         }
-        let to = identifier(ty)?;
+        let to = self.types.aliases.canonical(&identifier(ty)?).to_owned();
         if let (Some(t), Data::Inferred(_)) = (Base::from_name(&to), &arg) {
             return Ok(self.store(t, arg.require(t, site)?));
         }

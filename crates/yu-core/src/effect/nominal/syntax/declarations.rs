@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
 pub(super) struct Scope {
+    pub(super) aliases: super::aliases::Aliases,
     parent: Option<Arc<Scope>>,
     types: Vec<Arc<Definition>>,
     owners: HashMap<String, usize>,

@@ -47,6 +47,10 @@ open Fresh
 #print axioms Fresh.Interval.UnionFlow.WeakCalls.exact
 #print axioms Fresh.Interval.UnionFlow.WeakCalls.offers
 #print axioms Fresh.Interval.UnionFlow.WeakCalls.size
+#print axioms Fresh.Interval.UnionFlow.TypeAlias.same
+#print axioms Fresh.Interval.UnionFlow.TypeAlias.unique
+#print axioms Fresh.Interval.UnionFlow.TypeAlias.exact
+#print axioms Fresh.Interval.UnionFlow.TypeAlias.bound
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

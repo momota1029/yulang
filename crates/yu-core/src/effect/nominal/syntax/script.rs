@@ -137,7 +137,8 @@ impl Prelude {
             .any(|n| n.kind() == K::ModDeclaration)
             .then(|| super::modules::Link::collect(self, &root, file, test))
             .transpose()?;
-        let unresolved = match self.ordered_program(&root, link.as_ref()) {
+        let aliases = super::aliases::Aliases::collect(&root)?;
+        let unresolved = match self.ordered_program(&root, link.as_ref(), &aliases) {
             Ok((code, roots)) => {
                 return Ok(Script {
                     code,
@@ -152,8 +153,10 @@ impl Prelude {
             Err(e) => return Err(e),
         };
         let mut d = self.driver()?;
+        d.types.aliases = aliases.clone();
+        d.attached.aliases = aliases;
         if link.is_none() {
-            d.library = self.recursive_library(&root)?;
+            d.library = self.recursive_library(&root, &d.types)?;
         }
         if test {
             let testing =
@@ -179,6 +182,7 @@ impl Prelude {
         let mut statements = Vec::new();
         for item in super::modules::Link::stream(link.as_ref(), &root) {
             match item.kind() {
+                _ if super::aliases::declaration(&item) => continue,
                 K::RoleDeclaration => d.attached.declare(&item)?,
                 K::StructDeclaration => structures.push(item),
                 _ => statements.push(item),
@@ -263,6 +267,7 @@ enum Event {
 struct Driver<'a> {
     lib: &'a Prelude,
     library: super::branch::recursion::Library,
+    types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,
     cells: Vec<Expr>,
     publish: Vec<Event>,

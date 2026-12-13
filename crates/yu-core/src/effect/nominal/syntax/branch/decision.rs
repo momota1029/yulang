@@ -231,19 +231,20 @@ impl Prelude {
     pub(in super::super) fn script_case(
         &self,
         case: &Case,
+        types: &declarations::Scope,
         base: usize,
         read: &Lookup<'_>,
     ) -> Result<Dispatch, Diagnostic> {
         let in_place =
             |d: &Diagnostic| case.label.is_none() && matches!(d.cause, Cause::Unsupported(_));
-        let arms = match case.scalar_arms(&self.exports) {
+        let arms = match case.scalar_arms(types) {
             Err(d) if in_place(&d) => return Ok(Dispatch::Caller { covered: false }),
             other => other?,
         };
         let mut scope = Scope {
             at: None,
             lib: self,
-            types: &self.exports,
+            types,
             layouts: HashMap::new(),
             lifted: Vec::new(),
             base,

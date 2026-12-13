@@ -10,13 +10,29 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
 `6`、`2`、`12`、`12` が順番に出る。入力に `-` を指定すると標準入力を読む。
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
+
+## 基本型の別名
+
+[§4.6](../spec/04-types.md#L214) の `type meters = int` は `int` の別名を作る。
+次の例は `43` を返す。
+
+```yulang
+type meters = int
+my d: meters = 42
+d + 1
+```
+
+[script_aliases.rs](../crates/yu-core/tests/script_aliases.rs) は同一ファイル内で
+基本型にたどり着く別名の連鎖、数値変換、リストの要素注釈、関数と
+`impl` の型指定を検査する。型引数を取る別名、未解決の循環、別名を公開する
+モジュールは未対応。`type … with` は別名の解決の対象外となる。
 
 ## 計算で得た関数の型
 

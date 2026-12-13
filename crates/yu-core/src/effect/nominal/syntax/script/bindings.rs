@@ -93,10 +93,11 @@ impl Driver<'_> {
                     &one(&pat, K::Pattern)?,
                     [K::IdentifierPattern, K::PatternTypeAnnotation],
                 )?;
-                let pair = (
-                    identifier(&one(&ty, K::TypeExpression)?)?,
-                    identifier(&one(&target, K::TypeExpression)?)?,
-                );
+                let name = |node: &Node| -> Check<String> {
+                    let id = identifier(&one(node, K::TypeExpression)?)?;
+                    Ok(self.types.aliases.canonical(&id).to_owned())
+                };
+                let pair = (name(&ty)?, name(&target)?);
                 if self
                     .casts
                     .insert(pair, (identifier(&p)?, single(&body)?))

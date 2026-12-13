@@ -104,6 +104,7 @@ impl Prelude {
     pub(super) fn driver(&self) -> Check<Driver<'_>> {
         let mut d = Driver {
             lib: self,
+            types: super::super::declarations::Scope::child(self.exports.clone()),
             library: Default::default(),
             link: None,
             cells: Vec::new(),

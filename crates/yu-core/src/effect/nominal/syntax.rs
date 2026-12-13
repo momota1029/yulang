@@ -7,6 +7,7 @@ use yu_syntax::{
 };
 
 mod acts;
+mod aliases;
 mod binders;
 mod branch;
 mod callbacks;

@@ -84,7 +84,11 @@ impl Library {
 }
 
 impl Prelude {
-    pub(in super::super) fn recursive_library(&self, root: &Node) -> Result<Library, Diagnostic> {
+    pub(in super::super) fn recursive_library(
+        &self,
+        root: &Node,
+        types: &super::super::declarations::Scope,
+    ) -> Result<Library, Diagnostic> {
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();
@@ -114,7 +118,7 @@ impl Prelude {
         let mut scope = Scope {
             at: None,
             lib: self,
-            types: &self.exports,
+            types,
             layouts: HashMap::new(),
             lifted: Vec::new(),
             base: candidates.len(),

@@ -62,19 +62,19 @@ impl Driver<'_> {
             subject,
             Data::Scalar(..) | Data::Inferred(_) | Data::Never(_)
         ) {
-            let defs = self
-                .lib
-                .script_case(&case, self.library.next_symbol(), &|id| match env
-                    .get(id)
-                    .or_else(|| self.globals.get(id))?
-                {
+            let defs = self.lib.script_case(
+                &case,
+                &self.types,
+                self.library.next_symbol(),
+                &|id| match env.get(id).or_else(|| self.globals.get(id))? {
                     Data::Scalar(_, Expr::Literal(v)) => Some(Import::Literal(v.clone())),
                     Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)) => {
                         Some(Import::Capture(i - 1))
                     }
                     Data::Function(f) => self.library.symbol(id, &f.body).map(Import::Function),
                     _ => None,
-                });
+                },
+            );
             let defs = match defs? {
                 Dispatch::Lifted(defs) => defs,
                 Dispatch::Caller { covered } => {

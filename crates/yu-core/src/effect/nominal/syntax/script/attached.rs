@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 #[derive(Default)]
 pub(super) struct Catalog {
+    pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
     // None records a collision, to be diagnosed at the method use.
     methods: HashMap<String, Option<String>>,
@@ -39,7 +40,7 @@ impl Catalog {
         let output = output.ok_or_else(|| unsupported(&head))?;
         let default = output
             .first_child()
-            .map(|_| primitive(&one(&output, K::TypeExpression)?))
+            .map(|_| primitive(&self.aliases, &one(&output, K::TypeExpression)?))
             .transpose()?;
         let output = identifier(&output)?;
         let mut methods = HashSet::new();
@@ -91,7 +92,7 @@ impl Catalog {
             .get_mut(&name)
             .ok_or_else(|| error(&head, Cause::Unknown(name)))?;
         let (input, named) = roles::inputs(&head)?;
-        let key = primitive(&input)?;
+        let key = primitive(&self.aliases, &input)?;
         let (decl, members) = roles::members(acts::statements(&block))?;
         if named.is_some() && decl.is_some() {
             return Err(error(&head, Cause::Duplicate(role.output.clone())));
@@ -101,7 +102,7 @@ impl Catalog {
             if label != role.output {
                 return Err(error(&ty, Cause::Unknown(label)));
             }
-            result_type(&one(&ty, K::TypeExpression)?)?
+            result_type(&self.aliases, &one(&ty, K::TypeExpression)?)?
         } else {
             ResultType::Atom(
                 role.default
@@ -137,7 +138,7 @@ impl Catalog {
                 .types
                 .get(&name)
                 .ok_or_else(|| error(&field, Cause::Unknown(name.clone())))?;
-            if result_type(ty)? != out {
+            if result_type(&self.aliases, ty)? != out {
                 return Err(mismatch(&field));
             }
             if bodies.insert(label.clone(), name).is_some() {
@@ -235,18 +236,20 @@ fn parameter(arg: &Node) -> Check<String> {
     acts::variable(&ty)
 }
 
-fn result_type(ty: &Node) -> Check<ResultType> {
+fn result_type(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<ResultType> {
     if ty.first_child().is_none()
         && let Ok(id) = acts::variable(ty)
     {
         return Ok(ResultType::Param(id));
     }
-    Ok(ResultType::Atom(primitive(ty)?))
+    Ok(ResultType::Atom(primitive(aliases, ty)?))
 }
 
-fn primitive(ty: &Node) -> Check<Base> {
+fn primitive(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<Base> {
     if ty.first_child().is_some() {
         return Err(unsupported(ty));
     }
-    Base::from_name(&identifier(ty)?).ok_or_else(|| unsupported(ty))
+    aliases
+        .primitive(&identifier(ty)?)
+        .ok_or_else(|| unsupported(ty))
 }

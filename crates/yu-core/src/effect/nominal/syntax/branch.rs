@@ -45,12 +45,15 @@ struct Compiled {
 enum Entry<'a> {
     Closed,
     Consumer,
-    Script(Option<&'a super::modules::Link>),
+    Script(
+        Option<&'a super::modules::Link>,
+        &'a super::aliases::Aliases,
+    ),
 }
 
 impl<'a> Entry<'a> {
     fn position(self, position: usize) -> Option<super::modules::At<'a>> {
-        if let Self::Script(Some(link)) = self {
+        if let Self::Script(Some(link), _) = self {
             Some(link.at(position))
         } else {
             None
@@ -64,7 +67,7 @@ impl<'a> Entry<'a> {
         sites: &[Node],
         initializers: &[Node],
     ) -> Result<Program, Diagnostic> {
-        if !matches!(self, Self::Script(_)) {
+        if !matches!(self, Self::Script(..)) {
             return Program::closed(functions, captures, Vec::new())
                 .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)));
         }
@@ -84,7 +87,7 @@ impl<'a> Entry<'a> {
             };
             let d = error(site, cause);
             match self {
-                Self::Script(Some(link)) => link.locate(site, d),
+                Self::Script(Some(link), _) => link.locate(site, d),
                 _ => d,
             }
         })
@@ -138,8 +141,9 @@ impl Prelude {
         &self,
         root: &Node,
         link: Option<&super::modules::Link>,
+        aliases: &super::aliases::Aliases,
     ) -> Result<(Program, Vec<Observation>), Diagnostic> {
-        let c = self.prepare_program(root.clone(), 65_536, Entry::Script(link))?;
+        let c = self.prepare_program(root.clone(), 65_536, Entry::Script(link, aliases))?;
         Ok((c.program, c.roots))
     }
 
@@ -150,12 +154,18 @@ impl Prelude {
         entry: Entry<'_>,
     ) -> Result<Compiled, Diagnostic> {
         let linked = entry.position(0).map(|at| at.link);
-        let mut items = super::modules::Link::stream(linked, &root).peekable();
+        let mut items = super::modules::Link::stream(linked, &root)
+            .filter(|item| !super::aliases::declaration(item))
+            .peekable();
         let mut types = super::declarations::Scope::child(self.exports.clone());
+        types.aliases = match entry {
+            Entry::Script(_, aliases) => aliases.clone(),
+            _ => super::aliases::Aliases::collect(&root)?,
+        };
         while let Some(item) =
             items.next_if(|n| matches!(n.kind(), K::EnumDeclaration | K::UseDeclaration))
         {
-            if matches!(entry, Entry::Script(_)) && item.kind() == K::UseDeclaration {
+            if matches!(entry, Entry::Script(..)) && item.kind() == K::UseDeclaration {
                 match super::declarations::glob(&item)?.as_str() {
                     "std" | "std::control::flow" => continue,
                     "std::control::junction" if self.standard_junction => continue,
@@ -188,7 +198,7 @@ impl Prelude {
                 &methods::Methods::default(),
                 condition::scalar_block,
             )?;
-            if matches!(entry, Entry::Script(_)) {
+            if matches!(entry, Entry::Script(..)) {
                 instances::specialize(&mut functions, &mut sites);
             }
             let program = entry.build(functions, &captures, &sites, &initializers)?;
@@ -243,7 +253,7 @@ impl Prelude {
         let mut has_list_targets = false;
         let mut computed = false;
         let mut empty_builder = false;
-        let script = matches!(entry, Entry::Script(_));
+        let script = matches!(entry, Entry::Script(..));
         while let Some(binding) = items
             .next_if(|n| n.kind() == K::BindingStatement || script && n.kind() == K::OperatorChain)
         {
@@ -425,7 +435,7 @@ impl Prelude {
             order.result();
         }
         let export = match entry {
-            Entry::Script(_) => {
+            Entry::Script(..) => {
                 functions.insert(
                     0,
                     Function {

@@ -90,5 +90,5 @@ fn nominal(scope: &Scope, node: &Node) -> Result<String, Diagnostic> {
     if scope.declared_type(&name) {
         return Err(unsupported(node));
     }
-    Ok(name)
+    Ok(scope.aliases.canonical(&name).to_owned())
 }
