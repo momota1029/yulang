@@ -1956,13 +1956,21 @@ fn parse_whole_file(source: &str) -> (SyntaxNode, usize, usize) {
     );
     let diagnostics = parsed.syntax_diagnostics().expect("diagnostics").len();
     let recoveries = parsed.structural_recoveries().len();
-    (SyntaxNode::new_root(parsed.green().clone()), recoveries, diagnostics)
+    (
+        SyntaxNode::new_root(parsed.green().clone()),
+        recoveries,
+        diagnostics,
+    )
 }
 
 fn assert_no_recovery(source: &str) -> SyntaxNode {
     let (root, recoveries, diagnostics) = parse_whole_file(source);
     assert_eq!(root.to_string(), source, "lossless");
-    assert_eq!(count(&root, SyntaxKind::Missing), 0, "{source:?}\n{root:#?}");
+    assert_eq!(
+        count(&root, SyntaxKind::Missing),
+        0,
+        "{source:?}\n{root:#?}"
+    );
     assert_eq!(count(&root, SyntaxKind::Error), 0, "{source:?}\n{root:#?}");
     assert_eq!(recoveries, 0, "{source:?}");
     assert_eq!(diagnostics, 0, "{source:?}");
@@ -1975,7 +1983,10 @@ fn impl_head_shape(root: &SyntaxNode) -> (usize, usize, String) {
     let head = root
         .descendants()
         .find(|n| n.kind() == SyntaxKind::ImplDeclaration)
-        .and_then(|d| d.children().find(|c| c.kind() == SyntaxKind::TypeExpression))
+        .and_then(|d| {
+            d.children()
+                .find(|c| c.kind() == SyntaxKind::TypeExpression)
+        })
         .expect("impl head");
     let apply = head
         .children()
@@ -1993,9 +2004,21 @@ fn impl_head_juxtaposition_application_inside_parentheses_is_one_argument() {
     // `(list 'a)`, `(list 'a)` without a space and `list('a)` all give one
     // role argument whose own type application is `list` applied to `'a`.
     for (source, apply, call) in [
-        ("impl ShowPack (list 'a):\n    our xs.show_pack u = \"p\"\n", 1, 0),
-        ("impl ShowPack(list 'a):\n    our xs.show_pack u = \"p\"\n", 0, 1),
-        ("impl ShowPack list('a):\n    our xs.show_pack u = \"p\"\n", 1, 0),
+        (
+            "impl ShowPack (list 'a):\n    our xs.show_pack u = \"p\"\n",
+            1,
+            0,
+        ),
+        (
+            "impl ShowPack(list 'a):\n    our xs.show_pack u = \"p\"\n",
+            0,
+            1,
+        ),
+        (
+            "impl ShowPack list('a):\n    our xs.show_pack u = \"p\"\n",
+            1,
+            0,
+        ),
     ] {
         let root = assert_no_recovery(source);
         let (a, c, _) = impl_head_shape(&root);
@@ -2020,7 +2043,10 @@ fn impl_head_juxtaposition_application_inside_parentheses_is_one_argument() {
     let call_inner = call
         .descendants()
         .find(|n| n.kind() == SyntaxKind::TypeCallTail)
-        .and_then(|t| t.children().find(|c| c.kind() == SyntaxKind::TypeExpression))
+        .and_then(|t| {
+            t.children()
+                .find(|c| c.kind() == SyntaxKind::TypeExpression)
+        })
         .expect("call argument");
     assert_eq!(call_inner.to_string(), inner[0].to_string());
     // The same works for other heads.
@@ -2099,9 +2125,8 @@ fn impl_head_parenthesized_application_reproduction_files_parse_without_recovery
                 {
                     let text = decl.to_string();
                     if text.starts_with("impl ShowPack") || text.starts_with("impl Keep") {
-                        let (apply, call, _) = impl_head_shape(&SyntaxNode::new_root(
-                            decl.green().into_owned(),
-                        ));
+                        let (apply, call, _) =
+                            impl_head_shape(&SyntaxNode::new_root(decl.green().into_owned()));
                         assert_eq!((apply, call), (1, 0), "{text}");
                     }
                 }
