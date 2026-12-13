@@ -31,7 +31,7 @@ pub use mask::Nominal;
 pub use numbers::{Arithmetic, Rational};
 pub use vm::Outcome;
 #[cfg(feature = "syntax")]
-pub(crate) use vm::{Step, handlers, lists};
+pub(crate) use vm::{Step, WordPlan, handlers, lists};
 
 /// The syntax reader assigns slots in declaration order. A scalar or
 /// named value occupies one slot. Lists share their element storage.

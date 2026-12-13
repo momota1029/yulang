@@ -1,0 +1,81 @@
+//! Compare both machines on the very same checked and specialized program.
+use super::*;
+
+fn compile(source: &str) -> Script {
+    Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .unwrap()
+}
+
+fn observe(script: &Script, depth: usize) -> (Vec<u8>, Result<Vec<String>, String>) {
+    let mut text = Vec::new();
+    let result = script.run(&mut text, depth).map_err(|e| format!("{e:?}"));
+    (text, result)
+}
+
+fn compare(source: &str, depth: usize) -> (Vec<u8>, Result<Vec<String>, String>) {
+    let mut script = compile(source);
+    let words = script.words.take().expect("expected prepared scalar code");
+    let baseline = (0..=depth).map(|d| observe(&script, d)).collect::<Vec<_>>();
+    script.words = Some(words);
+    for (d, expected) in baseline.into_iter().enumerate() {
+        assert_eq!(observe(&script, d), expected, "at depth {d} in {source}");
+    }
+    observe(&script, depth)
+}
+
+#[test]
+fn tail_chains_polymorphic_calls_and_sibling_depth() {
+    let source = "my id x = x
+my even n = if id (n == 0): true else: odd (id (n - 1))
+my odd n = if id (n == 0): false else: even (id (n - 1))
+even 19
+odd 19";
+    assert_eq!(compare(source, 25).1.unwrap(), ["false", "true"]);
+    let siblings = "my f x = if x == 0: 1 else: f (x - 1)
+my pair x = f x + f x
+pair 7";
+    assert_eq!(compare(siblings, 12).1.unwrap(), ["2"]);
+}
+
+#[test]
+fn overflow_and_narrowing_inside_loop() {
+    let source = "{
+    my $sum = 9223372036854775807
+    for i in 1..4:
+        for j in 1..3:
+            my x = $sum + i * j
+            &sum = if x > 9223372036854775807: x - 1 else: x + 1
+    $sum
+}";
+    assert_eq!(compare(source, 2).1.unwrap(), ["9223372036854775855"]);
+}
+
+#[test]
+fn branch_targets_and_nonterminal_calls() {
+    let source = "my f x = (if x < 0: 4 else: (if x == 0: 3 else: 5)) + 2
+my g x = f (x - 1) * f x
+g 0
+g 1
+g 2";
+    assert_eq!(compare(source, 5).1.unwrap(), ["30", "35", "49"]);
+}
+
+#[test]
+fn earlier_writes_survive_promotion_and_abort() {
+    let source = "print \"prefix\"\nsay: 9223372036854775807 + 1\nsay: 4 / 0\nsay \"unreachable\"";
+    let (out, result) = compare(source, 4);
+    assert_eq!(out, b"prefix9223372036854775808\n");
+    assert_eq!(result.unwrap_err(), "Abort(\"division by zero\")");
+}
+
+#[test]
+fn multi_shot_continues_to_use_the_handler_machine() {
+    let source = "act ask:
+    our get: () -> int
+catch (ask::get() + 1): ask::get(), k -> k 1 + k 2";
+    let script = compile(source);
+    assert!(script.words.is_none());
+    assert_eq!(script.run(&mut Vec::new(), 32).unwrap(), ["5"]);
+}

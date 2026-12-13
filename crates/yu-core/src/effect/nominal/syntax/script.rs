@@ -5,7 +5,7 @@ use crate::{
     fatal::Exit,
     interval::Base,
     recursive::branch::{
-        Binding, Expr, Function, Op, Outcome, Program, Step, Union, Value, handlers::Kind,
+        Binding, Expr, Function, Op, Outcome, Program, Step, Union, Value, WordPlan, handlers::Kind,
     },
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
@@ -31,10 +31,13 @@ mod references;
 mod registers;
 mod rule;
 mod weak;
+#[cfg(test)]
+mod word_tests;
 
 pub struct Script {
     code: Program,
     flow: Flow,
+    words: Option<WordPlan>,
 }
 
 enum Flow {
@@ -61,6 +64,15 @@ fn display(value: &Value) -> String {
 }
 
 impl Script {
+    fn new(code: Program, flow: Flow) -> Self {
+        let steps = match &flow {
+            Flow::Ordered(_) => &[][..],
+            Flow::Control { steps, .. } => steps.as_slice(),
+        };
+        let words = WordPlan::prepare(&code, steps);
+        Self { code, flow, words }
+    }
+
     pub fn control_words(&self) -> usize {
         match &self.flow {
             Flow::Ordered(_) => self.code.initializer_count(),
@@ -75,7 +87,7 @@ impl Script {
         let result = match &self.flow {
             Flow::Ordered(observed) => {
                 let mut next = observed.iter().peekable();
-                self.code.observe(depth, |index, tag, value| {
+                let mut emit = |index, tag: Option<crate::effect::nominal::Key>, value: &Value| {
                     if let Some(event) = next.next_if(|e| e.index() == index) {
                         if matches!(event, console::Observation::Write(_)) {
                             let Value::Text(s) = value else { return None };
@@ -99,10 +111,15 @@ impl Script {
                         });
                     }
                     Some(())
-                })
+                };
+                if let Some(words) = &self.words {
+                    words.run(&self.code, None, depth, |_| true, |i, v| emit(i, None, v))
+                } else {
+                    self.code.observe(depth, emit)
+                }
             }
             Flow::Control { steps, publish } => {
-                self.code.run_script(steps, depth, |index, value| {
+                let emit = |index, value: &Value| {
                     match publish.get(index)? {
                         Event::Pending(_) => return None,
                         Event::Private | Event::List | Event::Opaque(_) => (),
@@ -117,7 +134,18 @@ impl Script {
                         }
                     }
                     Some(())
-                })
+                };
+                if let Some(words) = &self.words {
+                    words.run(
+                        &self.code,
+                        Some(steps),
+                        depth,
+                        |i| !matches!(publish[i], Event::Private | Event::List | Event::Opaque(_)),
+                        emit,
+                    )
+                } else {
+                    self.code.run_script(steps, depth, emit)
+                }
             }
         };
         match result {
@@ -149,10 +177,7 @@ impl Prelude {
         let aliases = super::aliases::Aliases::collect(&root)?;
         let unresolved = match self.ordered_program(&root, link.as_ref(), &aliases) {
             Ok((code, roots)) => {
-                return Ok(Script {
-                    code,
-                    flow: Flow::Ordered(roots),
-                });
+                return Ok(Script::new(code, Flow::Ordered(roots)));
             }
             Err(Diagnostic {
                 cause: Cause::Unsupported(_),
@@ -270,13 +295,13 @@ impl Prelude {
         if !code.check_steps(&d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }
-        Ok(Script {
+        Ok(Script::new(
             code,
-            flow: Flow::Control {
+            Flow::Control {
                 steps: d.steps,
                 publish: d.publish,
             },
-        })
+        ))
     }
 }
 

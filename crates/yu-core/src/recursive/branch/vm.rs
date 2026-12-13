@@ -149,6 +149,10 @@ impl Executable {
 #[cfg(feature = "syntax")]
 mod choices;
 #[cfg(feature = "syntax")]
+mod word;
+#[cfg(feature = "syntax")]
+pub(crate) use word::WordPlan;
+#[cfg(feature = "syntax")]
 pub(crate) mod handlers;
 #[cfg(feature = "syntax")]
 pub(crate) mod lists;
@@ -248,8 +252,8 @@ impl Program {
         })
     }
 
-    /// Run a checked control stream. Only the ordinary VM executes scalar
-    /// instructions. Iterations reuse slots and never consume call depth.
+    /// Execute checked control including handlers, choices and list operations.
+    /// Iterations reuse slots and never consume call depth.
     pub(crate) fn run_script(
         &self,
         steps: &[Step],
