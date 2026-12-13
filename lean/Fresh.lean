@@ -16,6 +16,7 @@ import Fresh.PatternChoice
 import Fresh.WeakCalls
 import Fresh.TypeAlias
 import Fresh.ScriptHandler
+import Fresh.ScriptList
 import Fresh.ScriptSuffix
 import Fresh.ScriptPermission
 

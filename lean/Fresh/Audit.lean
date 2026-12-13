@@ -59,6 +59,16 @@ open Fresh
 #print axioms Fresh.ScriptHandler.multishot
 #print axioms Fresh.ScriptHandler.unchanged
 #print axioms Fresh.ScriptHandler.elide
+#print axioms Fresh.ScriptList.Chunk.length
+#print axioms Fresh.ScriptList.Chunk.append_valid
+#print axioms Fresh.ScriptList.Chunk.append_items
+#print axioms Fresh.ScriptList.Chunk.linear
+#print axioms Fresh.ScriptList.Chunk.flatten_exact
+#print axioms Fresh.ScriptList.Chunk.index
+#print axioms Fresh.ScriptList.Chunk.append_fits
+#print axioms Fresh.ScriptList.read_merge
+#print axioms Fresh.ScriptList.center
+#print axioms Fresh.ScriptList.all_paths
 #print axioms Fresh.ScriptSuffix.exact
 #print axioms Fresh.ScriptSuffix.loop
 #print axioms Fresh.ScriptSuffix.residual
