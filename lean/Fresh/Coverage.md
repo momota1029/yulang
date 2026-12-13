@@ -111,7 +111,7 @@
   単引数の enum 関数を一度推論して複数の型で呼べる。
   [Consumer.Definition.end_to_end](UnionConsumerProgram.lean) は各腕の関数番号と
   タグ表から始め、型引数ごとの主型、実行時検査、命令列の実行をつなぐ。
-  [照合](../RunConsumers.lean) はすべての基本型の部分集合の組を使う。この VM は `int`、`rat`、`float`、`bool`、`str` を扱う。[数値の順序](Primitive.lean)は[入口の公開型](UnionPrimitiveView.lean)に反映する。Lean 側では数値演算の選択は入力に含む。
+  [照合](../RunConsumers.lean) はすべての基本型の部分集合の組を使う。この VM は `int`、`rat`、`float`、`bool`、`str` を扱う。[数値の順序](Primitive.lean)は[入口の公開型](UnionPrimitiveView.lean)に反映する。[単引数のスカラー式](UnionNumericProgram.lean)では SCC ごとに数値演算の精度も選ぶ。enum と handler を含む統合定理では精度を入力に含む。
 - [リストそのものを返すプログラム](../../crates/yu-core/src/effect/nominal/syntax/list.rs) は別の入口である。
   [空リストと要素の追加](UnionOpenSpine.lean) は任意の型名に対して、末尾から一つの中心を引き継ぐ。
   [宣言から得る不変性](UnionOpenVariance.lean) と [構築位置の変換](UnionOpenBoundary.lean) は、

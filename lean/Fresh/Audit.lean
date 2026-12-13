@@ -10885,3 +10885,32 @@ def realHalf := Number.toFloat half
   some (.abort "division by zero")
 
 end Fresh.Interval.UnionFlow.NumericTests
+
+namespace Fresh.Interval.UnionFlow.NumericTests
+
+#print axioms Precision.choice
+#print axioms Precision.least
+#print axioms Precision.order_independent
+#print axioms Precision.exact_selection
+#print axioms Precision.Selected.reuse
+#print axioms Precision.end_to_end
+
+def precisionDemo : Module := ⟨[0,1],fun
+  | 0 => ⟨0,.call 1 1 (.lit 2 (.num 2))⟩
+  | _ => ⟨3,.branch 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+    (.lit 7 (.float realHalf))
+    (.binary 8 .add (.call 9 1 (.binary 10 .sub (.read 3) (.lit 11 (.num 1))))
+      (.lit 12 (.num 1)))⟩⟩
+
+def evaluate (m : Module) :=
+  (Precision.compile m).1.map fun file =>
+    Specialize.drive (Specialize.load file) 5 (Specialize.key 0 .bool) (.bit false)
+
+#guard evaluate precisionDemo ==
+  some (.ok (.float (Number.toFloat (Number.fraction 5 2 (by decide)))))
+#guard evaluate {precisionDemo with names := [1,0]} == evaluate precisionDemo
+#guard evaluate ⟨[0],fun _ => ⟨0,.binary 4 .mul (quotient 1 2) (.lit 5 (.num 2))⟩⟩ ==
+  some (.ok (.rat (Rat.ofInt 1)))
+#guard (evaluate ⟨[0],fun _ => ⟨0,.binary 4 .add (quotient 1 2) (.lit 5 (.text "x"))⟩⟩).isNone
+
+end Fresh.Interval.UnionFlow.NumericTests

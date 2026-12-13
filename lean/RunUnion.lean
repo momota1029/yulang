@@ -1,4 +1,5 @@
 import Fresh.UnionProgramBridge
+import Fresh.UnionNumericProgram
 import Fresh.EffectRoleRequirements
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
@@ -34,7 +35,7 @@ def shape (t : Base → Bool) : String :=
   | parts => String.intercalate " | " parts
 
 def entry (r : Specialize.Record) :=
-  let output := match r.returns.map label with
+  let output := match (canonical r.returns).map label with
     | [] => "never"
     | types => String.intercalate " | " types
   Json.arr #[toJson r.pc,toJson output,toJson r.calls]
@@ -1210,7 +1211,60 @@ def captureOrders : IO Unit := do
         | _ => ⟨8,v⟩
       captures ("my f i = " ++ src ++ "\nmy x = " ++ rhs ++ "\nf 3") ⟨[0,1,2],d⟩ 2 [2]
 
+/-- Feed unresolved integer spellings to the SCC precision pass. Both
+    compilers must choose the operator before producing the same entries. -/
+def numericCase (src : String) (d : Defs) (names := [0]) : IO Unit := do
+  let m : Module := ⟨names,d⟩
+  let file := (Precision.compile m).1
+  let reversed := (Precision.compile {m with names := names.reverse}).1
+  if file.isSome != reversed.isSome then throw (IO.userError src)
+  let some image := file | return ← reportCase src 65536 none none #[] #[] []
+  let table := Specialize.load image
+  let other := Specialize.load (reversed.getD [])
+  let key := Specialize.key 0 .bool
+  let some main := table.read key | throw (IO.userError src)
+  let entries := (image.map fun e => entry (Specialize.record e)).toArray
+  let mut samples := #[]
+  for n in [0,1,2,4,7,12] do
+    let v := Specialize.drive table n key (.bit false)
+    if v != Specialize.drive other n key (.bit false) then throw (IO.userError src)
+    samples := samples.push (toJson (n,outcome v))
+  reportCase src 65536 none (some (shape (main.returns.contains ·))) samples entries []
+
+def numericCases : IO Unit := do
+  let half := Expr.binary 2 .div (.lit 3 (.num 1)) (.lit 4 (.num 2))
+  let one := Expr.lit 5 (.num 1)
+  let zero := Expr.lit 5 (.num 0)
+  let num := fun i x => Expr.lit i (.float (Number.toFloat (Rat.ofInt x)))
+  let f := num 6 2
+  for (src,body) in [
+      ("(1 / 2) + 1",Expr.binary 1 .add half one),
+      ("(1 / 2) * 2.0",.binary 1 .mul half f),
+      ("(1 / 2) / 0",.binary 1 .div half zero),
+      ("(1 / 2) == 2.0",.binary 1 .eq half f),
+      ("(1 / 2) + \"s\"",.binary 1 .add half (.lit 5 (.text "s"))),
+      ("0.0 / 0",.binary 1 .div (num 6 0) zero),
+      ("2.0 / (-0.0)",.binary 1 .div f (.lit 5 (.float (Yulang.Binary64.zero true)))),
+      ("(if true: 1 else: 2.0) / 0",
+        .binary 1 .div (.branch 7 (.lit 8 (.bit true)) (.lit 9 (.num 1)) f) zero),
+      ("(1 / 2) as float",.ascribe 1 [.float] half),
+      ("9007199254740993 as float",.ascribe 1 [.float] (.lit 5 (.num 9007199254740993))),
+      ("(1 / 2) as int",.ascribe 1 [.int] half)] do
+    numericCase src (fun _ => ⟨0,body⟩)
+  for (src,op) in [("+",Op.add),("-",.sub),("*",.mul),("/",.div),("==",.eq)] do
+    numericCase ("my id x = x\nid (1 / 2) " ++ src ++ " 1")
+      (fun | 0 => ⟨0,.binary 1 op (.call 7 1 half) one⟩ | _ => ⟨8,.read 8⟩) [0,1]
+  for n in [0,1,3,6] do
+    for (src,x) in [("0.5",Expr.lit 7 (.float (Number.toFloat (Number.fraction 1 2 (by decide))))),
+        ("1 / 2",.binary 7 .div (.lit 13 (.num 1)) (.lit 14 (.num 2)))] do
+      numericCase ("my f n = if n == 0: " ++ src ++ " else: (f (n - 1)) + 1\nf " ++ toString n)
+        (fun | 0 => ⟨0,.call 1 1 (.lit 2 (.num n))⟩
+             | _ => ⟨3,.branch 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0))) x
+               (.binary 8 .add (.call 9 1 (.binary 10 .sub (.read 3) (.lit 11 (.num 1))))
+                 (.lit 12 (.num 1)))⟩) [0,1]
+
 def cases : IO Unit := do
+  numericCases
   capturedIndices
   captureOrders
   initialization
