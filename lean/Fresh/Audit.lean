@@ -10039,3 +10039,39 @@ def compare (e : Node) := Variance.applyTo (decl e) pool [⟨(),1,3⟩] observed
 #guard (compare (.both param (.barrier recur))).solve.isSome
 
 end Fresh.Interval.UnionFlow.OpenFlow.Tests
+
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Boundary.feed_exact
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Boundary.principal
+
+namespace Fresh.Interval.UnionFlow.OpenFlow.Boundary.Tests
+
+def num : Ground := .base .int
+def userId : Ground := .nominal 70 []
+def casts : Yulang.CastGraph.Registry 2 := ⟨fun i => if i = 0 then num else userId,[(0,1)]⟩
+def pending : Pending 1 := ⟨⟨.listLiteral 3,42,[⟨0,⟨43,num⟩⟩]⟩,fun _ => 1⟩
+def asIds : Targets := fun i => if i = 1 then some userId else none
+def useList : Named.Call Ground :=
+  {caller := {seeds := [(0,.app (.nominal 3 []) 1)]},
+   body := {edges := [(5,6)]},uses := [⟨0,5,(6,some 0),[]⟩]}
+def testPlan (p : Pending 1) (t : Targets) (c := useList) :=
+  run p t Yulang.Casts.equalityCompatibility casts c
+
+#guard (testPlan pending asIds).map (fun x => x.1.instructions) ==
+  some [.boundary ⟨0,⟨43,num⟩⟩ userId]
+#guard (testPlan pending asIds).map (fun x => x.1.parameterTypes 0) == some (.expected userId)
+#guard (testPlan pending (fun _ => none)).map (fun x => x.1.instructions) ==
+  some [.keep ⟨0,⟨43,num⟩⟩]
+#guard (testPlan pending (fun _ => none)).map (fun x => x.1.parameterTypes 0) ==
+  some (.unionOf [num])
+#guard (testPlan pending (fun _ => some (.base .str))).isNone
+#guard (testPlan pending asIds {useList with needs := [(1,.atom userId)]}).isSome
+#guard (testPlan pending asIds {useList with needs := [(1,.atom num)]}).isNone
+#guard (testPlan pending (fun _ => none) {useList with needs := [(1,.atom userId)]}).isNone
+#guard (testPlan {pending with source := {pending.source with arguments := []}} asIds).map
+  (fun x => x.1.parameterTypes 0) == some (.expected userId)
+#guard (testPlan {pending with source := {pending.source with
+  constructor := .enumConstructor 5 2}} asIds).map
+  (fun x => (x.1.constructor,x.1.instructions)) ==
+    some (.enumConstructor 5 2,[.boundary ⟨0,⟨43,num⟩⟩ userId])
+
+end Fresh.Interval.UnionFlow.OpenFlow.Boundary.Tests
