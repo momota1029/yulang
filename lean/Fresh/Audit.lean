@@ -10513,3 +10513,46 @@ end Fresh.Condition.Tests
 #print axioms Fresh.Condition.de_morgan
 #print axioms Fresh.Condition.double_negation
 #print axioms Fresh.Condition.comparison
+
+namespace Fresh.Effect.Branch.Method.Mixed.Tests
+
+def ask : Key := ⟨0,0⟩
+def methods (name : Nat) : Scope 0 :=
+  ⟨name,fun _ _ => [],⟨[4],fun _ m => if m == 0 then some 2 else none⟩,
+    fun _ m => some m,fun d =>
+      [Body.mk (.only [0]) (.cons ask none (.lit (.int 42)) none .nil) .nil,
+       Body.mk (.only [0]) (.cons ask none (.resume 0 0) none .nil) .nil,
+       Body.mk (.only [0]) (.cons ask none (.lit (.bit false)) none .nil) .nil][d]?⟩
+
+def catalog (ids : List Nat) : Catalog 0 :=
+  ⟨(fun | .int _ => 7 | .bit _ => 8 | .tag .. => 9),
+    fun r a => if r == 4 && a == 7 then ids else [],
+    fun i => if i == 0 then 8 else 7,
+    fun i m => if m != 2 then none else
+      if i == 0 then some (.zero (.var 0)) else some (.var 0)⟩
+
+def decode := Chain.dot (.start (.send (raw ask) true)) (methods 0)
+def done := (decode.dot (methods 1)).dot (methods 2)
+
+#guard ((decode.lower (catalog [0])).map fun p => p.summary.row.length) == some 1
+#guard (decode.compile (catalog [0]) 64).isNone
+#guard (done.lower (catalog [])).isNone
+#guard (done.lower (catalog [1,0])).isNone
+#guard (done.lower (catalog [0,1])).isNone
+#guard ((done.compile (catalog [0]) 64).map fun a => a.eval) == some (.ok (.bit true))
+#guard ((done.compile (catalog [1]) 64).map fun a => a.eval) == some (.ok (.num 0))
+#guard (done.lower {catalog [0] with output := fun _ => 7}).isNone
+
+end Fresh.Effect.Branch.Method.Mixed.Tests
+
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.find_exact
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.agrees
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.ambiguous
+#print axioms Fresh.Effect.Branch.Method.Mixed.pick_exact
+#print axioms Fresh.Effect.Branch.Method.Mixed.no_fallback
+#print axioms Fresh.Effect.Branch.Method.Mixed.Pick.forward
+#print axioms Fresh.Effect.Branch.Method.Mixed.Pick.continuation
+#print axioms Fresh.Effect.Branch.Method.Mixed.Pick.size
+#print axioms Fresh.Effect.Branch.Method.Mixed.Chain.exact
+#print axioms Fresh.Effect.Branch.Method.Mixed.Chain.compile_exact
+#print axioms Fresh.Effect.Branch.Method.Mixed.Chain.end_to_end

@@ -83,6 +83,12 @@ variable {n : Nat}
 
 def prepare (fuel : Nat) (x : Branch.Method.Source n) : Action := ⟨n,fuel,x,x.lower,rfl⟩
 
+/-- Reuse a checked expansion supplied by a front end. The equality
+    proof is erased, so packaging does not traverse the term again. -/
+def checked (fuel : Nat) (p : Branch.Method.Plan n)
+    (ok : p.expanded.Typing {} p.summary) : Action :=
+  ⟨n,fuel,.action p.expanded,some p,(Branch.Method.Source.exact ..).mpr ⟨rfl,ok⟩⟩
+
 def kind : Branch.Point → Option Base
   | .int _ => some .int
   | .bit _ => some .bool

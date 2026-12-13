@@ -37,6 +37,7 @@ import Fresh.UnionAnnotation
 import Fresh.UnionCapturedProgram
 import Fresh.UnionReturnStartup
 import Fresh.EffectReplyTyping
+import Fresh.EffectRole
 import Fresh.EffectCondition
 
 /-!
