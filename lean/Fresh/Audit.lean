@@ -10075,3 +10075,43 @@ def testPlan (p : Pending 1) (t : Targets) (c := useList) :=
     some (.enumConstructor 5 2,[.boundary ⟨0,⟨43,num⟩⟩ userId])
 
 end Fresh.Interval.UnionFlow.OpenFlow.Boundary.Tests
+
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.principal
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.generalized
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.apply_exact
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.shared
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.same_use
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.shared_target
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.originals
+
+namespace Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
+def body : List (Element String) := [.fixed 0 "int", .input 1]
+#guard summarize body == ⟨["int"],true⟩
+#guard (summarize body).apply ["float"] == ["float","int"]
+#guard (summarize body).apply ["frac"] == ["frac","int"]
+#guard bind (body ++ [.input 2]) ["future::T"] 47 == ⟨47,["future::T","int"]⟩
+#guard bind [.fixed 0 "int"] ["frac"] 91 == ⟨91,["int"]⟩
+#guard bind ([] : List (Element String)) [] 91 == ⟨91,[]⟩
+
+open Fresh.Interval.UnionFlow.OpenFlow.Boundary.Tests
+def built := pending 3 42 1 [.fixed 43 num,.input 44,.input 45] num
+#guard (testPlan built asIds).map (fun x => x.1.instructions) ==
+  some [.boundary ⟨0,⟨43,num⟩⟩ userId,
+        .boundary ⟨0,⟨44,num⟩⟩ userId,
+        .boundary ⟨0,⟨45,num⟩⟩ userId]
+#guard (testPlan (pending 3 42 1 [.fixed 43 num,.input 44] (.base .str)) asIds).isNone
+
+end Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
+
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.spine_exact
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.literal_eq
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.literal_typed
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.computed
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Builder.function
+
+namespace Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
+#guard (nil 2 : Weak String) == ⟨2,[]⟩
+#guard cons "int" (nil 2) == ⟨2,["int"]⟩
+#guard literal 2 ["int","frac","float"] == ⟨2,["int","frac","float"]⟩
+#guard literal 2 ["int"] == bind [.fixed 0 "int"] [] 2
+end Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
