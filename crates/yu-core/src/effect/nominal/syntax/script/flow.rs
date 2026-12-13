@@ -5,7 +5,7 @@ use super::*;
 #[derive(Clone, Default)]
 pub(super) struct Env {
     names: HashMap<String, Data>,
-    pub visible: Vec<usize>,
+    pub visible: effects::Visibility,
     pub position: Option<usize>,
     pub exits: HashMap<crate::effect::Mark, usize>,
     pub condition: Option<usize>,

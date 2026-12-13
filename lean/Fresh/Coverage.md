@@ -236,6 +236,11 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 `cost` の上界は探索1回で取り出す項目数について、開始地点列の長さと辺数の和。
 入力グラフの構築、入れ子の継続を含む実行に対する近似精度、推論全体の時間は対象外。
 
+[ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
+許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
+が同値であることを示す。`protected_remains` は後から任意の経路を付けても
+一度拒否された親を見せない。ソースからの経路の抽出は含まない。
+
 ## 基本型の別名
 
 [TypeAlias](TypeAlias.lean) は解決済みの名前を頂点として、`type a = b` から

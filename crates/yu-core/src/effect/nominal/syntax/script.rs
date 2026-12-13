@@ -259,6 +259,7 @@ enum Data {
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),
     Handler(Rc<effects::Template>),
+    Callback(Rc<effects::Callback>),
     Resume(Rc<effects::Resumption>),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     Function(Rc<bindings::Definition>),

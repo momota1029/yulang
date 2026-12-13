@@ -107,7 +107,7 @@ impl Catalog {
             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
     }
 
-    fn permission(&self, row: &Node) -> Check<Permission> {
+    pub(super) fn permission(&self, row: &Node) -> Check<Permission> {
         let mut ids = Vec::new();
         for eff in row.children() {
             if eff.kind() != K::TypeExpression || eff.first_child().is_some() {
@@ -271,7 +271,7 @@ impl Ty {
         };
         Self::read(types, ty, unit)
     }
-    fn read(types: &declarations::Scope, ty: &Node, unit: Option<Node>) -> Check<Self> {
+    pub(super) fn read(types: &declarations::Scope, ty: &Node, unit: Option<Node>) -> Check<Self> {
         if let Some(group) = unit {
             acts::empty_call(&group)?;
             if tokens(ty).next().is_some() {

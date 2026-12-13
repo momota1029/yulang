@@ -52,6 +52,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut part = match callee {
+            Data::Callback(f) => return self.callback(env, &f, arg, site),
             Data::Resume(k) => return self.resume(&k, arg, false, site),
             Data::Restricted(key, f) => {
                 return self.restricted_call(key, env, Rc::unwrap_or_clone(f), arg, site);
@@ -63,9 +64,11 @@ impl Driver<'_> {
             }
             Data::Lambda(closure, lambda) => {
                 let mut local = Rc::unwrap_or_clone(closure);
+                local.visible.clone_from(&env.visible);
                 if let Some(pat) = lambda.first_child().filter(|p| p.kind() == K::Pattern) {
-                    self.bind(&mut local, &pat, arg, site)?;
+                    self.parameter(&mut local, &pat, arg, site)?;
                 } else {
+                    let arg = self.hidden_callback(&local, arg);
                     local.insert(identifier(&lambda)?, arg);
                 }
                 let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
@@ -85,6 +88,8 @@ impl Driver<'_> {
         }
         if !part.protected {
             part.local.inherit(env);
+        } else {
+            part.local.visible.clone_from(&env.visible);
         }
         let param = f
             .params
@@ -95,7 +100,7 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             }
             Param::Unit => (),
-            Param::Pattern { node, .. } => self.bind(&mut part.local, node, arg, site)?,
+            Param::Pattern { node, .. } => self.parameter(&mut part.local, node, arg, site)?,
         }
         part.next += 1;
         if part.next < f.params.len() {
@@ -213,6 +218,7 @@ impl Data {
     fn optional_head(&self) -> bool {
         let param = match self {
             Self::Restricted(_, f) => return f.optional_head(),
+            Self::Callback(c) => return c.callee.optional_head(),
             Self::Function(f) => f.params.first(),
             Self::Partial(p) => p.def.params.get(p.next),
             _ => return false,

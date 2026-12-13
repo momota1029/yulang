@@ -61,6 +61,10 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.loop
 #print axioms Fresh.ScriptSuffix.residual
 #print axioms Fresh.ScriptSuffix.cost
+#print axioms Fresh.ScriptPermission.meet_allows
+#print axioms Fresh.ScriptPermission.through_allows
+#print axioms Fresh.ScriptPermission.dispatch
+#print axioms Fresh.ScriptPermission.protected_remains
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

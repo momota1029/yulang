@@ -1,0 +1,190 @@
+//! §5.4–5.5. The permissions on the path of a callback apply only
+//! to new delimiters. Its original callers keep their own visibility.
+use super::*;
+
+type Mask = Rc<Permission>;
+
+// Fresh.ScriptPermission.dispatch. Passing a protected callback to
+// a glob parameter cannot make a previously hidden request visible.
+fn meet(a: &Mask, b: &Mask) -> Mask {
+    use Permission::*;
+    match (a.as_ref(), b.as_ref()) {
+        (Glob, _) | (_, Hidden) => b.clone(),
+        (_, Glob) | (Hidden, _) => a.clone(),
+        (Only(xs), Only(ys)) => Rc::new(Only(
+            xs.iter().copied().filter(|x| ys.contains(x)).collect(),
+        )),
+    }
+}
+
+#[derive(Default, Clone)]
+pub(in super::super) struct Visibility(Vec<(usize, Mask)>);
+
+impl Visibility {
+    pub(super) fn push(&mut self, owner: usize) {
+        self.0.push((owner, Rc::new(Permission::Glob)));
+    }
+
+    pub(super) fn admits(&self, owner: usize, parent: u64) -> bool {
+        self.0
+            .iter()
+            .any(|(id, mask)| *id == owner && mask.allows(parent))
+    }
+
+    fn expose(&mut self, caller: &Self, mask: &Mask) {
+        if matches!(mask.as_ref(), Permission::Hidden) {
+            return;
+        }
+        for (owner, m) in &caller.0 {
+            if !self.0.iter().any(|(id, _)| id == owner) {
+                self.0.push((*owner, meet(m, mask)));
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(in super::super) struct Callback {
+    pub(in super::super) callee: Data,
+    origin: Visibility,
+    mask: Mask,
+    checks: Vec<(Option<Ty>, Option<Ty>)>,
+}
+
+impl Data {
+    fn callable(&self) -> bool {
+        matches!(
+            self,
+            Self::Function(_)
+                | Self::Partial(_)
+                | Self::Lambda(..)
+                | Self::Restricted(..)
+                | Self::Callback(_)
+        )
+    }
+
+    fn protect_fields(&mut self, caller: &Env) {
+        match self {
+            Self::Record(_, fields) => {
+                for item in Rc::make_mut(fields).values_mut() {
+                    item.protect_fields(caller);
+                }
+            }
+            Self::Tuple(items) | Self::List(items) => {
+                for item in Rc::make_mut(items) {
+                    item.protect_fields(caller);
+                }
+            }
+            Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).protect_fields(caller),
+            v if v.callable() => {
+                let cb = Callback::cross(caller, v.clone(), Rc::new(Permission::Hidden));
+                *v = Data::Callback(Rc::new(cb));
+            }
+            _ => (),
+        }
+    }
+}
+
+impl Callback {
+    fn cross(caller: &Env, arg: Data, mask: Mask) -> Self {
+        if let Data::Callback(f) = arg {
+            let mut f = Rc::unwrap_or_clone(f);
+            f.origin.expose(&caller.visible, &f.mask);
+            f.mask = meet(&f.mask, &mask);
+            return f;
+        }
+        Self {
+            callee: arg.protected(caller),
+            origin: caller.visible.clone(),
+            mask,
+            checks: Vec::new(),
+        }
+    }
+}
+
+impl Driver<'_> {
+    pub(in super::super) fn hidden_callback(&self, env: &Env, mut arg: Data) -> Data {
+        if !self.effects.catalog.ops.is_empty() {
+            arg.protect_fields(env);
+        }
+        arg
+    }
+
+    pub(in super::super) fn parameter(
+        &mut self,
+        env: &mut Env,
+        pat: &Node,
+        arg: Data,
+        site: &Node,
+    ) -> Check<()> {
+        if let Ok([id, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation])
+            && let Ok(ty) = one(&ann, K::TypeExpression)
+            && let Some(arrow) = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail)
+        {
+            if !arg.callable() {
+                return Err(mismatch(site));
+            }
+            let mut parts = ty.children().peekable();
+            let unit = parts.next_if(|c| c.kind() == K::ParenthesizedTypeGroup);
+            if parts.next().as_ref() != Some(&arrow)
+                || parts.next().is_some()
+                || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
+            {
+                return Err(unsupported(&ty));
+            }
+            let input = self.callback_type(&ty, unit)?;
+            let result = one(&arrow, K::TypeExpression)?;
+            let mut parts = result.children().peekable();
+            let permission = match parts.next_if(|c| c.kind() == K::BracketRow) {
+                Some(r) => self.effects.catalog.permission(&r)?,
+                None => Permission::Hidden,
+            };
+            let unit = parts.next_if(|c| c.kind() == K::ParenthesizedTypeGroup);
+            if parts.next().is_some() {
+                return Err(unsupported(&result));
+            }
+            let output = self.callback_type(&result, unit)?;
+            let mut f = Callback::cross(env, arg, Rc::new(permission));
+            f.checks.push((input, output));
+            let name = identifier(&id)?;
+            if name != "_" {
+                env.insert(name, Data::Callback(Rc::new(f)));
+            }
+            return Ok(());
+        }
+        let arg = self.hidden_callback(env, arg);
+        self.bind(env, pat, arg, site)
+    }
+
+    fn callback_type(&self, ty: &Node, unit: Option<Node>) -> Check<Option<Ty>> {
+        if unit.is_none() && identifier(ty)? == "_" {
+            return Ok(None);
+        }
+        Ty::read(&self.types, ty, unit).map(Some)
+    }
+
+    pub(in super::super) fn callback(
+        &mut self,
+        env: &Env,
+        f: &Callback,
+        mut arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        for (input, _) in f.checks.iter().rev() {
+            if let Some(ty) = input {
+                arg = self.typed_port(arg, *ty, site)?.data(Some(*ty));
+            }
+        }
+        let mut caller = Env::default();
+        caller.inherit(env);
+        caller.visible = f.origin.clone();
+        caller.visible.expose(&env.visible, &f.mask);
+        let mut result = self.supply(&caller, f.callee.clone(), arg, site)?;
+        for (_, output) in &f.checks {
+            if let Some(ty) = output {
+                result = self.typed_port(result, *ty, site)?.data(Some(*ty));
+            }
+        }
+        Ok(result)
+    }
+}

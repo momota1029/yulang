@@ -10,6 +10,8 @@ use crate::{
     },
 };
 
+mod callback;
+pub(super) use callback::{Callback, Visibility};
 mod catalog;
 mod emit;
 pub(super) use catalog::{Catalog, Template};
@@ -129,7 +131,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let sig = &self.effects.catalog.ops[operation];
-        let (input, output) = (sig.input, sig.output);
+        let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
         let payload = self.typed_port(arg, input, site)?;
         if matches!(payload, Port::Never) {
             return Ok(Data::Never(None));
@@ -141,7 +143,7 @@ impl Driver<'_> {
             .effects
             .active
             .iter()
-            .filter(|id| !env.visible.contains(id))
+            .filter(|id| !env.visible.admits(**id, parent))
             .copied()
             .collect();
         self.effects.sends.push(Occurrence {
@@ -210,6 +212,11 @@ impl Driver<'_> {
         spec: Rc<Template>,
         tail: &Node,
     ) -> Check<Data> {
+        if tail.kind() == K::CallTail && tail.first_child().is_none() {
+            let mut local = Env::default();
+            local.inherit(env);
+            return self.install(env, local, spec, tail, |_, _| Ok(Data::unit()));
+        }
         let arg = single(tail)?;
         if let Ok(chain) = strip(&arg) {
             let mut parts = chain.children();

@@ -45,7 +45,10 @@ impl Groups {
 
 impl Driver<'_> {
     pub(super) fn restrict_binding(&mut self, v: Data, body: &Node) -> Data {
-        if !matches!(v, Data::Lambda(..) | Data::Function(_) | Data::Partial(_)) {
+        if !matches!(
+            v,
+            Data::Lambda(..) | Data::Function(_) | Data::Partial(_) | Data::Callback(_)
+        ) {
             return v;
         }
         let value = super::super::expressions::strip(body)
@@ -86,7 +89,9 @@ impl Driver<'_> {
                 }
                 Data::Record(owner, fields)
             }
-            Data::Lambda(..) | Data::Function(_) | Data::Partial(_) if !input => {
+            Data::Lambda(..) | Data::Function(_) | Data::Partial(_) | Data::Callback(_)
+                if !input =>
+            {
                 Data::Restricted(key, Rc::new(value))
             }
             other => other,

@@ -243,3 +243,76 @@ fn discarded_continuations_do_not_execute_and_abort_never_returns_to_the_arm() {
     );
     assert_eq!(out, b"7\n1\n");
 }
+
+#[test]
+fn each_parent_is_granted_independently_at_an_annotated_callback() {
+    let src = r#"act ask:
+    our get: () -> int
+act more:
+    our get: () -> int
+my h (a:[ask, more] _) = catch a:
+    ask::get(), k -> h (k 1)
+    more::get(), k -> h (k 2)
+my outer (a:[ask,more] _) = catch a:
+    ask::get(), k -> outer (k 30)
+    more::get(), k -> outer (k 40)
+my go (f: _ -> [ask] _) = h (f 0)
+outer (go (\_ -> ask::get() + more::get()))"#;
+    for (row, expected) in [
+        ("[ask]", "41"),
+        ("[more]", "32"),
+        ("[_]", "3"),
+        ("[]", "70"),
+    ] {
+        assert_eq!(
+            run(&src.replace("-> [ask]", &format!("-> {row}"))).0,
+            [expected]
+        );
+    }
+}
+
+#[test]
+fn a_later_glob_cannot_cancel_an_earlier_denial() {
+    let src = r#"my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outer (a:[ask] _) = catch a: ask::get(), k -> k 42
+my go (f: int -> [_] int) = h (f 0)
+my carry f = go f
+my expose (f: int -> [ask] int) = go f
+my bridge f = go (\x -> f x)
+my q = \_ -> ask::get()
+h (q 0)
+outer (carry q)
+outer (expose q)
+outer (bridge q)"#;
+    assert_eq!(ask(src), ["1", "42", "1", "42"]);
+    for bad in ["bool -> [_] int", "int -> [_] bool"] {
+        assert!(compile(&format!("{ASK}{}", src.replace("int -> [_] int", bad))).is_err());
+    }
+}
+
+#[test]
+fn imported_callbacks_in_data_keep_their_original_caller() {
+    assert_eq!(
+        ask(r#"my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outer (a:[ask] _) = catch a: ask::get(), k -> k 42
+my record rec = h (rec.reader 0)
+my tuple (f,g) = h (f g)
+my q = \_ -> ask::get()
+outer (record {reader:q})
+outer (tuple (q,0))"#),
+        ["42", "42"]
+    );
+}
+
+#[test]
+fn call_tail_can_supply_unit_to_handlers_and_callback_ports() {
+    assert_eq!(
+        ask("my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+my go (f: () -> [ask] int) = h (f())
+my reader()=ask::get()
+my empty (a:[ask] ()) = catch a: ask::get(), _ -> ()
+go reader
+empty()"),
+        ["1", "()"]
+    );
+}
