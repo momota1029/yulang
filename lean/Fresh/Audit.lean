@@ -42,6 +42,11 @@ open Fresh
 #print axioms Fresh.PatternChoice.matched
 #print axioms Fresh.PatternChoice.shared
 #print axioms Fresh.PatternChoice.bound
+#print axioms Fresh.Interval.UnionFlow.WeakCalls.connected
+#print axioms Fresh.Interval.UnionFlow.WeakCalls.models
+#print axioms Fresh.Interval.UnionFlow.WeakCalls.exact
+#print axioms Fresh.Interval.UnionFlow.WeakCalls.offers
+#print axioms Fresh.Interval.UnionFlow.WeakCalls.size
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

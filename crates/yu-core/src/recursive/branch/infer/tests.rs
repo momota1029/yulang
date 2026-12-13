@@ -34,6 +34,7 @@ fn projection_matches_declarative_models() {
                         None,
                         &[],
                         &mut [],
+                        &[],
                     );
                     // Instance in UnionInterval.lean allows widening the argument
                     // at the parameter and widening the result at the caller.

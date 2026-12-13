@@ -13,6 +13,7 @@ import Fresh.ScriptSurface
 import Fresh.ModuleScope
 import Fresh.Rule
 import Fresh.PatternChoice
+import Fresh.WeakCalls
 
 -- Structural constraints, methods and roles.
 import Fresh.IntervalNamedSolver

@@ -10,13 +10,34 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
 `6`、`2`、`12`、`12` が順番に出る。入力に `-` を指定すると標準入力を読む。
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
+
+## 計算で得た関数の型
+
+[§4.7](../spec/04-types.md#L259) に従い、`my id = \x -> x` のようなラムダは
+使う場所ごとに型を決められる。次の `id2` は計算の結果なので、呼び出し間で
+引数と結果の型を共有する。
+
+```yulang
+my id2 = (\f -> f) (\x -> x)
+id2 true
+id2 1
+```
+
+このままなら `bool | int` で両立し、`run --print-roots` は `[true, 1]` を返す。
+後ろの二行を `if id2 true: (id2 1) + 1 else: 0` にすると、
+共通の結果型が条件と加算の両方を満たせないため型エラーとなる。
+
+[script_weak.rs](../crates/yu-core/tests/script_weak.rs) は名前に束縛した関数の
+別名、部分適用、タプルとレコードの同じ位置に現れるスカラーを検査する。
+一般の高階の引数、リストを含む複合型や分割代入で取り出した関数への
+値制限の適用は未完である。
 
 ## モジュールとテスト
 

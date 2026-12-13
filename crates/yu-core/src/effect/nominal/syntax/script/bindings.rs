@@ -206,6 +206,7 @@ impl Driver<'_> {
             }))
         } else {
             let mut v = self.expr(env, &body)?;
+            v = self.restrict_binding(v, &body);
             if let Some(t) = result {
                 v = self.expect(v, &t, &body)?;
             }

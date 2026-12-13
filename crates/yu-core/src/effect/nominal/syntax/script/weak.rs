@@ -1,0 +1,110 @@
+//! §4.7. A computed function has one argument and one result position
+//! per application level. Aliases and protected callbacks keep its key.
+//! Fresh.Interval.UnionFlow.WeakCalls projects these equalities with
+//! all other constraints, before code specialization.
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Groups {
+    paths: HashMap<(usize, Projection), usize>,
+    first: Vec<Option<usize>>,
+    pub ties: Vec<(usize, usize)>,
+}
+
+#[derive(Hash, Eq, PartialEq)]
+enum Projection {
+    Argument,
+    Result,
+    Item(usize, usize),
+    Field(Option<String>, String),
+}
+
+impl Groups {
+    fn fresh(&mut self) -> usize {
+        let key = self.first.len();
+        self.first.push(None);
+        key
+    }
+
+    fn project(&mut self, key: usize, field: Projection) -> usize {
+        *self.paths.entry((key, field)).or_insert_with(|| {
+            let id = self.first.len();
+            self.first.push(None);
+            id
+        })
+    }
+
+    // One edge pair per subsequent use, even when passed through aliases.
+    fn record(&mut self, key: usize, slot: usize) {
+        let anchor = *self.first[key].get_or_insert(slot);
+        if anchor != slot {
+            self.ties.push((anchor, slot));
+        }
+    }
+}
+
+impl Driver<'_> {
+    pub(super) fn restrict_binding(&mut self, v: Data, body: &Node) -> Data {
+        if !matches!(v, Data::Lambda(..) | Data::Function(_) | Data::Partial(_)) {
+            return v;
+        }
+        let value = super::super::expressions::strip(body)
+            .and_then(|chain| single(&chain))
+            .is_ok_and(|head| matches!(head.kind(), K::LambdaExpression | K::IdentifierExpression));
+        if value {
+            v
+        } else {
+            Data::Restricted(self.weak.fresh(), Rc::new(v))
+        }
+    }
+
+    fn weak_position(&mut self, key: usize, input: bool, value: Data) -> Data {
+        match value {
+            Data::Scalar(_, expr) | Data::Inferred(expr) => {
+                // A private occurrence must not widen the original binding
+                // of an argument that is also used outside this call.
+                self.weak.record(key, self.cells.len());
+                self.inferred(expr)
+            }
+            Data::Tuple(mut items) => {
+                let arity = items.len();
+                for (i, x) in Rc::make_mut(&mut items).iter_mut().enumerate() {
+                    let child = self.weak.project(key, Projection::Item(arity, i));
+                    *x = self.weak_position(child, input, x.clone());
+                }
+                Data::Tuple(items)
+            }
+            Data::Record(owner, mut fields) => {
+                // Fields need not have been supplied in the same order.
+                let mut entries: Vec<_> = Rc::make_mut(&mut fields).iter_mut().collect();
+                entries.sort_unstable_by_key(|(name, _)| *name);
+                for (name, x) in entries {
+                    let child = self
+                        .weak
+                        .project(key, Projection::Field(owner.clone(), name.clone()));
+                    *x = self.weak_position(child, input, x.clone());
+                }
+                Data::Record(owner, fields)
+            }
+            Data::Lambda(..) | Data::Function(_) | Data::Partial(_) if !input => {
+                Data::Restricted(key, Rc::new(value))
+            }
+            other => other,
+        }
+    }
+
+    pub(super) fn restricted_call(
+        &mut self,
+        key: usize,
+        env: &Env,
+        callee: Data,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let input = self.weak.project(key, Projection::Argument);
+        let output = self.weak.project(key, Projection::Result);
+        let arg = self.weak_position(input, true, arg);
+        let result = self.supply(env, callee, arg, site)?;
+        Ok(self.weak_position(output, false, result))
+    }
+}

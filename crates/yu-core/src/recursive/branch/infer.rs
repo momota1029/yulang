@@ -202,11 +202,29 @@ impl System {
         mut roles: Option<super::demands::Plan>,
         pending: &[Vec<Precision>],
         code: &mut [(Vec<super::Instruction>, usize)],
+        weak: &[(usize, usize)],
     ) -> Result<Vec<Profile>, Diagnostic> {
-        let edges: Vec<_> = functions
+        let mut edges: Vec<Vec<_>> = functions
             .iter()
             .map(|f| f.calls.iter().map(|c| c.target).collect())
             .collect();
+        // WeakCalls.models. Put both cells in one inference component
+        // before projecting signatures. The same two directions on
+        // interval edges carry lower bounds forward and requirements back.
+        for &(i, j) in weak {
+            let output = |function: usize| {
+                functions[function]
+                    .result
+                    .input()
+                    .map_err(|error| Diagnostic { function, error })
+            };
+            let a = output(i)?;
+            let b = output(j)?;
+            self.edge(a, b);
+            self.edge(b, a);
+            edges[i].push(j);
+            edges[j].push(i);
+        }
         let parts = graph::partition(&edges, std::iter::empty());
         let mut saved: Vec<Option<Profile>> = (0..functions.len()).map(|_| None).collect();
         let mut work = Vec::new();

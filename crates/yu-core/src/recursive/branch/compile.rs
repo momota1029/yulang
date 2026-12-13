@@ -13,6 +13,7 @@ pub(super) fn compile(
     mut functions: Vec<Function>,
     module: Option<&[super::Binding]>,
     mut roles: Option<super::demands::Plan>,
+    mut weak: Vec<(usize, usize)>,
 ) -> Result<Program, Diagnostic> {
     let public = functions.len();
     let bindings = module.unwrap_or_default();
@@ -80,7 +81,13 @@ pub(super) fn compile(
         });
     }
     shared.append(&mut graph, &mut rows, public);
-    let mut signatures = graph.solve(&rows, roles, &pending, &mut code)?;
+    // The script records initializer offsets. Keep these constraints
+    // private to inference, with no invocation or additional VM read.
+    for (first, other) in &mut weak {
+        *first += public;
+        *other += public;
+    }
+    let mut signatures = graph.solve(&rows, roles, &pending, &mut code, &weak)?;
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());

@@ -22,6 +22,7 @@ mod product;
 mod references;
 mod registers;
 mod rule;
+mod weak;
 
 pub struct Script {
     code: Program,
@@ -210,7 +211,7 @@ impl Prelude {
         };
         d.library.functions.insert(0, f);
         d.library.sites.insert(0, root.clone());
-        let code = Program::closed(d.library.functions, &slots)
+        let code = Program::closed(d.library.functions, &slots, d.weak.ties)
             .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
         if !code.check_steps(&d.steps) {
             return Err(mismatch(&root));
@@ -243,6 +244,7 @@ enum Data {
     Label(labels::Label),
     Cell(Rc<references::Reference>),
     Lambda(Rc<Env>, Node),
+    Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
@@ -272,6 +274,7 @@ struct Driver<'a> {
     depth: usize,
     region: Rc<()>,
     next_cell: usize,
+    weak: weak::Groups,
     junction: Option<junction::Family>,
     conditions: Vec<junction::Boundary>,
     labels: Vec<flow::Region>,

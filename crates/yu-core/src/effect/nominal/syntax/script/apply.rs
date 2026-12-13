@@ -52,6 +52,9 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut part = match callee {
+            Data::Restricted(key, f) => {
+                return self.restricted_call(key, env, Rc::unwrap_or_clone(f), arg, site);
+            }
             Data::Continuation(closure, pat, stmt) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 self.bind(&mut local, &pat, arg, site)?;
@@ -194,6 +197,9 @@ impl Data {
     // scope. Further forwarding cannot replace them with a nearer one.
     pub(super) fn protected(self, env: &Env) -> Self {
         let mut part = match self {
+            Self::Restricted(key, f) => {
+                return Self::Restricted(key, Rc::new(Rc::unwrap_or_clone(f).protected(env)));
+            }
             Self::Function(f) => Partial::new(f),
             Self::Partial(p) if !p.protected => Rc::unwrap_or_clone(p),
             _ => return self,
@@ -205,6 +211,7 @@ impl Data {
 
     fn optional_head(&self) -> bool {
         let param = match self {
+            Self::Restricted(_, f) => return f.optional_head(),
             Self::Function(f) => f.params.first(),
             Self::Partial(p) => p.def.params.get(p.next),
             _ => return false,

@@ -157,7 +157,7 @@ pub struct Diagnostic {
 
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
-        compile::compile(functions, None, None)
+        compile::compile(functions, None, None, Vec::new())
     }
 
     /// Compile with the additional interval constraints of role occurrences.
@@ -168,23 +168,28 @@ impl Program {
         scope: demands::Scope,
     ) -> Result<Self, Diagnostic> {
         let plan = demands::Plan::prepare(functions.len(), scope)?;
-        compile::compile(functions, None, plan)
+        compile::compile(functions, None, plan, Vec::new())
     }
 
     #[cfg(feature = "syntax")]
     pub(crate) fn closed(
         functions: Vec<Function>,
         bindings: &[Binding],
+        weak: Vec<(usize, usize)>,
     ) -> Result<Self, Diagnostic> {
         let count = functions.len();
-        compile::compile(functions, (!bindings.is_empty()).then_some(bindings), None).map_err(
-            |mut d| {
-                if d.function >= count {
-                    d.function = 0;
-                }
-                d
-            },
+        compile::compile(
+            functions,
+            (!bindings.is_empty()).then_some(bindings),
+            None,
+            weak,
         )
+        .map_err(|mut d| {
+            if d.function >= count {
+                d.function = 0;
+            }
+            d
+        })
     }
 
     /// Split the entry's initializers even in modules with no captures.
@@ -194,7 +199,7 @@ impl Program {
         functions: Vec<Function>,
         bindings: &[Binding],
     ) -> Result<Self, Diagnostic> {
-        compile::compile(functions, Some(bindings), None)
+        compile::compile(functions, Some(bindings), None, Vec::new())
     }
 
     pub fn image(&self) -> &Image {
