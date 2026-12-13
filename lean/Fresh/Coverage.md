@@ -33,7 +33,7 @@
   [実行時](../../crates/yu-core/src/recursive/branch/vm.rs) に初期化済みの値を共有する。
   [Captured.verified](UnionCapturedProgram.lean) はリストを捕捉した場合について、
   全要素の下界を共有する読み出し規則、伝播回数、推論専用の宣言を除いた命令列の保存と復元、
-  実行結果の一致を示す。一般のクロージャとタグ付きの値の捕捉の保存証明は対象外である。
+  実行結果の一致を示す。一般のクロージャは対象外である。
   [名前付き enum の構築と分解](UnionCase.lean) では、同じ宣言の型引数を共有するタグを一つの区間で扱う。
   [Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/dispatch.rs) は各腕を関数にし、
   構築時に選んだタグから対応する腕を呼ぶ。再帰群と同じ型判断と保存形式を使う。腕の関数への変換は未証明。
@@ -49,6 +49,14 @@
   および[親の索引の構築と伝播](UnionHeadCost.lean)で読み書きする木の節点数に上限がある。
   [出力量](UnionHeadSize.lean) は、単相な入口、命令、分岐表の宛先、全ての戻り型の列を含めて
   式の大きさと結果の列数の和に対して線形である。
+  [Returns.Cells.end_to_end](UnionReturnStartup.lean) は同じ単引数の言語で、初期化順を与えた
+  モジュール内の束縛をスカラーまたはタグ付きの値として捕捉できる。初期化前の参照は
+  [全ての腕と再帰呼び出しをたどって検査する](UnionCaptureOrder.lean)。各初期化式と主入口を
+  型付けできる条件、親と区間の推論、探索回数の上限、出力サイズ、実行結果の一致を結ぶ。
+  [初期化専用の入口](UnionReturnPrivate.lean) はダミーの真偽値を受け取る一つだけを残す。
+  [保存した値](UnionReturnCells.lean) の読み出しは呼び出し深さを消費せず、
+  タグと中身をそのまま分岐に渡す。Lean の読み出しは専用の呼び出しを実行時に識別する。
+  直接読み出しへの置換は Lean の式単位で示した。Rust の命令列との対応は実例で照合する。
   再帰本体に置ける [閉じた計算](UnionAction.lean) では、[act の method](EffectMethodChain.lean) が
   操作の真偽値を調べ、自然数で再開するか外側へ転送する。
   [ソースの変換](../../crates/yu-core/src/effect/nominal/syntax/branch/methods.rs) は

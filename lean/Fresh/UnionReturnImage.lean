@@ -157,56 +157,73 @@ theorem declared {m b i q} (ok : analyze m = some b) (hit : b i = some q) :
   exact (built.1.whole h here).2
 
 
+def step (t : Table) (f : Exec) : Exec := fun i v =>
+  match t.read (key i v.kind) with
+  | none => .stuck
+  | some e => execute f (fun _ => .scalar v) e.body
+
 def drive (t : Table) : Nat → Exec
   | 0 => fun _ _ => .timeout
-  | n+1 => fun i v => match t.read (key i v.kind) with
-    | none => .stuck
-    | some e => execute (drive t n) (fun _ => .scalar v) e.body
+  | n+1 => step t (drive t n)
+
+theorem step_refines (m b) {f g : Exec}
+    (ih : ∀ i v, Refines .stuck (f i v) (g i v)) (i v) :
+    Refines .stuck (step (load (build m b)) f i v)
+      (evaluate g (fun _ => .scalar v) (m.defs i).body) := by
+  simp only [step,lookup_entry]
+  split
+  · exact .inl rfl
+  next e h =>
+    split at h
+    · rw [body_eq h,lowered]; exact mono ih _ _
+    contradiction
 
 theorem refines (m b n i v) :
     Refines .stuck (drive (load (build m b)) n i v) (run m.defs n i v) := by
   induction n generalizing i v with
   | zero => exact refl
-  | succ n ih =>
-    simp only [drive,lookup_entry,run]
-    split
-    · exact .inl rfl
-    next e h =>
-      split at h
-      · rw [body_eq h,lowered]; exact mono ih _ _
-      contradiction
+  | succ n ih => exact step_refines m b ih i v
+
+theorem concrete {m b i k a r x} (ok : analyze m = some b)
+    (h : view m.catalog b i k a r) (hv : a x) :
+    i ∈ m.names ∧ view m.catalog b i k (atom x) r ∧
+      ∃ e, instanceOf m.catalog b m.defs i x = some e ∧ e.Offers k r := by
+  obtain ⟨qs,hit,offers⟩ := h
+  have use : view m.catalog b i k (atom x) r := by
+    refine ⟨qs,hit,fun j m => ⟨?_,(offers j m).2.1,?_⟩⟩
+    · intro y hy; cases hy; exact (offers j m).1 _ hv
+    · intro c y hy; cases hy; exact (offers j m).2.2 c _ hv
+  exact ⟨declared ok hit,use,(admitted ..).mpr use⟩
+
+theorem step_safe {m b} (ok : analyze m = some b) {f}
+    (ih : Implements m.catalog f (view m.catalog b)) :
+    Implements m.catalog (step (load (build m b)) f) (view m.catalog b) := by
+  intro i k a r h v hv
+  obtain ⟨mem,use,e,called,_⟩ := concrete ok h hv
+  have sol := (import_ok ok).2.2
+  obtain ⟨s,ty,eq,input,output⟩ := ((sol i mem).2 _ _ _).mp use
+  have calls : Implements m.catalog f
+      (localUse m.catalog m.defs (m.deps.members i) (view m.catalog b) s) := by
+    intro j l u w accepted
+    rw [localUse] at accepted
+    split at accepted
+    next member =>
+      have known := ((m.deps.members_exact i j).mp member).1
+      apply ih j l u w
+      apply ((sol j known).2 _ _ _).mpr
+      rw [Scc.Program.same_members member]
+      exact ⟨s,ty,accepted⟩
+    exact ih j l u w accepted
+  simp only [step,lookup_entry,ite_eq_left mem,called,body_eq called,lowered]
+  apply wider (evaluate_ok calls (ty i (Scc.Program.self mem)) _) eq output
+  intro x hx
+  cases List.mem_singleton.mp hx
+  exact ⟨rfl,input _ rfl⟩
 
 theorem safe {m b} (ok : analyze m = some b) (n) :
     Implements m.catalog (drive (load (build m b)) n) (view m.catalog b) := by
   induction n with
   | zero => intro _ _ _ _ _ _ _; trivial
-  | succ n ih =>
-    intro i k a r h v hv
-    obtain ⟨qs,hit,offers⟩ := h
-    have mem := declared ok hit
-    have sol := (import_ok ok).2.2
-    have use : view m.catalog b i k (atom v.kind) r := by
-      refine ⟨qs,hit,fun j m => ⟨?_,(offers j m).2.1,?_⟩⟩
-      · intro x hx; cases hx; exact (offers j m).1 _ hv
-      · intro c x hx; cases hx; exact (offers j m).2.2 c _ hv
-    obtain ⟨e,called,_⟩ := (admitted _ _ m.defs ..).mpr use
-    obtain ⟨s,ty,eq,input,output⟩ := ((sol i mem).2 _ _ _).mp use
-    have calls : Implements m.catalog (drive (load (build m b)) n)
-        (localUse m.catalog m.defs (m.deps.members i) (view m.catalog b) s) := by
-      intro j l u w accepted
-      rw [localUse] at accepted
-      split at accepted
-      next member =>
-        have known := ((m.deps.members_exact i j).mp member).1
-        apply ih j l u w
-        apply ((sol j known).2 _ _ _).mpr
-        rw [Scc.Program.same_members member]
-        exact ⟨s,ty,accepted⟩
-      exact ih j l u w accepted
-    simp only [drive,lookup_entry,ite_eq_left mem,called,body_eq called,lowered]
-    apply wider (evaluate_ok calls (ty i (Scc.Program.self mem)) _) eq output
-    intro x hx
-    cases List.mem_singleton.mp hx
-    exact ⟨rfl,input _ rfl⟩
+  | succ n ih => exact step_safe ok ih
 
 end Fresh.Interval.UnionFlow.Returns

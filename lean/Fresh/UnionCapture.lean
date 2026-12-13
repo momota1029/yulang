@@ -89,12 +89,12 @@ theorem simulate (ok : analyze m = some b) (valid : Valid b h) (n : Nat) :
   | zero => intro _ _ _ _ _ _; exact ⟨rfl,trivial⟩
   | succ n ih => exact routes_step ok (redirect valid ih)
 
-def Stored (jobs pending : List Nat) (h : Cells) :=
+def Stored {α : Type} (jobs pending : List Nat) (h : Index α) :=
   ∀ i ∈ jobs, i ∉ pending → ∃ v, h.read (addr i) = some v
 
 variable {jobs pending : List Nat}
 
-theorem Stored.write (prev : Stored jobs (i::pending) h) (v) :
+theorem Stored.write {α : Type} {h : Index α} (prev : Stored jobs (i::pending) h) (v) :
     Stored jobs pending (h.write (addr i) v) := by
   intro j mem old
   rw [Index.read_write]

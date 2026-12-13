@@ -10397,3 +10397,50 @@ end Fresh.Interval.UnionFlow.Captured.Tests
 #print axioms Fresh.Interval.UnionFlow.Captured.reader_cost
 #print axioms Fresh.Interval.UnionFlow.Captured.measured
 #print axioms Fresh.Interval.UnionFlow.Captured.verified
+
+namespace Fresh.Interval.UnionFlow.Returns.Cells.Tests
+open _root_.Fresh.Interval.UnionFlow.Capture (addr)
+
+-- Root calls a recursive consumer. A later initializer saves the
+-- result of the first by reading the cell, without an extra call.
+def sample (flag : Bool) (read : Heads.Raw) : Heads.Source where
+  names := List.range 6
+  catalog := fun _ => ⟨1,#[0,1]⟩
+  defs
+    | 0 => ⟨0,.jump 1 1 (.lit 2 (.num 1))⟩
+    | 1 => ⟨3,.branch 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+      (.cases 7 0 #[2,3] read) (.jump 8 1 (.binary 9 .sub (.read 3) (.lit 10 (.num 1))))⟩
+    | 2 => ⟨11,.scalar (.lit 12 (.num 0))⟩
+    | 3 => ⟨13,.scalar (.binary 14 .add (.read 13) (.read 13))⟩
+    | 4 => ⟨15,.branch 16 (.lit 18 (.bit flag))
+      (.make 19 0 1 (some (.lit 21 (.num 21)))) (.make 22 0 0 none)⟩
+    | _ => ⟨24,get 25 27 4⟩
+
+def program flag := sample flag (get 28 30 5)
+
+def observe (flag : Bool) (n : Nat) := (compile (program flag) [4,5]).map fun file =>
+  startup (loaded (load file) n) 0 (.bit false) .empty [4,5]
+
+#guard observe true 3 == some .timeout
+#guard observe true 4 == some (.ok (.scalar (.num 42)))
+#guard observe false 4 == some (.ok (.scalar (.num 0)))
+#guard (compile (program true) [4,5]).map (fun file =>
+  (file.map Prod.fst).filter (· ≥ addr 4 - 1)) == some [addr 4,addr 5]
+#guard (compile (program true) [5,4]).isNone
+#guard (compile (program true) [4,4,5]).isNone
+#guard (compile (sample true (.jump 28 5 (.lit 30 (.num 0)))) [4,5]).isNone
+#guard (compile (sample true (.jump 28 5 (.lit 30 (.bit true)))) [4,5]).isNone
+end Fresh.Interval.UnionFlow.Returns.Cells.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.load_cell
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.dispatch_cell
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.safe
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.ready_source
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.sequence_match
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.pruned
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.startup_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.reduced
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.compile
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.complete
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.principal
+#print axioms Fresh.Interval.UnionFlow.Returns.Cells.end_to_end

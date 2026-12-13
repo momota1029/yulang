@@ -116,7 +116,7 @@ theorem list_route (wf : p.Valid) (order : Capture.Ordered (p.expand d) p.jobs)
     ⟨q,hit,(entry_exact ..).mp ⟨out,arg,fun _ => id⟩⟩
   obtain ⟨int,calls⟩ := (reader_exact wf order found decl sol ..).mp offered
   obtain ⟨subset,eq⟩ := mapped (d := d) wf found
-  unfold Ready at ready
+  simp only [Ready,Calls.targets] at ready
   rw [eq,targets] at ready
   simp only [via,select,owner,found]
   apply list_read _ v (int _ rfl)

@@ -37,8 +37,8 @@ theorem measured (p d) :
     · by_cases closed : (p.expand d).deps.closed = true
       · simp [step,closed]
         exact ⟨congrArg (fun x => Option.bind x (finish p d)) counts.1,work,counts.2⟩
-      · simpa [step,closed] using work
-    · simpa [step] using work
+      · simpa [step,closed,Capture.Calls.deps] using work
+    · simpa [step,Capture.Calls.deps] using work
 
 /-- A reader is a singleton even when its clients recurse. Its budget
     is paid once per range, not once per use of the range. -/
