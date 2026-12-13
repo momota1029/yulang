@@ -189,6 +189,7 @@ impl Flow {
             | Expr::Binary(..)
             | Expr::Index(..)
             | Expr::CapturedIndex(..)
+            | Expr::Format(..)
             | Expr::Display(_) => self.work.push((out, Shape::Scalar)),
         }
         Ok(())

@@ -95,6 +95,7 @@ pub(in super::super) fn relocate<A>(expr: &Expr, base: usize, site: &Node) -> Ch
         Expr::Literal(v) => Expr::Literal(v.clone()),
         Expr::Ascribe(u, x) => Expr::Ascribe(*u, child(x)?),
         Expr::Display(x) => Expr::Display(child(x)?),
+        Expr::Format(spec, x) => Expr::Format(spec.clone(), child(x)?),
         Expr::Binary(op, x, y) => Expr::Binary(*op, child(x)?, child(y)?),
         _ => return Err(unsupported(site)),
     })

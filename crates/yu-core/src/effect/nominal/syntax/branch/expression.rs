@@ -339,12 +339,16 @@ impl<A> Scope<'_, A> {
     }
 
     fn string(&mut self, node: &Node) -> Result<Expr<A>, Diagnostic> {
-        let parts = message::parts(node, Ok).map_err(|n| unsupported(&n))?;
+        let parts = message::with_escapes(node, super::super::format::field, |_| None)
+            .map_err(|n| unsupported(&n))?;
         let mut chunks = Vec::with_capacity(parts.len());
         for part in parts {
             chunks.push(match part {
                 Part::Text(t) => Expr::Literal(Value::Text(t)),
-                Part::Value(e) => Expr::Display(Box::new(self.expr(&e)?)),
+                Part::Value((e, None)) => Expr::Display(Box::new(self.expr(&e)?)),
+                Part::Value((e, Some(fmt))) => {
+                    Expr::Format(Box::new(fmt), Box::new(self.expr(&e)?))
+                }
             });
         }
         let parts_len = chunks.len();

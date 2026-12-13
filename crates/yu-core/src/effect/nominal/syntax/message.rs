@@ -8,8 +8,8 @@ pub(super) enum Part<T> {
     Value(T),
 }
 
-/// The scalar fragment supports plain display only. Reject format
-/// specifiers and escapes here so they can never silently disappear.
+/// Static abort templates carry plain fields only. Reject unsupported
+/// markers before converting to a template.
 pub(super) fn parse<T>(
     rhs: &Node,
     resolve: impl FnMut(Node) -> Result<T, Node>,
@@ -38,14 +38,18 @@ pub(super) fn abort_arg(rhs: &Node) -> Result<Node, Node> {
 
 pub(super) fn parts<T>(
     literal: &Node,
-    resolve: impl FnMut(Node) -> Result<T, Node>,
+    mut resolve: impl FnMut(Node) -> Result<T, Node>,
 ) -> Result<Vec<Part<T>>, Node> {
-    with_escapes(literal, resolve, |_| None)
+    with_escapes(
+        literal,
+        |x, spec| if spec.is_none() { resolve(x) } else { Err(x) },
+        |_| None,
+    )
 }
 
 pub(super) fn with_escapes<T>(
     literal: &Node,
-    mut resolve: impl FnMut(Node) -> Result<T, Node>,
+    mut resolve: impl FnMut(Node, Option<String>) -> Result<T, Node>,
     escape: impl Fn(&str) -> Option<&'static str>,
 ) -> Result<Vec<Part<T>>, Node> {
     let mut parts = Vec::new();
@@ -63,15 +67,20 @@ pub(super) fn with_escapes<T>(
             K::StringText => parts.push(Part::Text(part.to_string().into())),
             K::StringInterpolation => {
                 let expr = part.into_node().unwrap();
-                if expr
+                let mut markers = expr
                     .children_with_tokens()
-                    .any(|t| t.kind() == K::StringInterpolationFormatText)
-                {
-                    return Err(expr);
-                }
+                    .filter(|t| t.kind() == K::StringInterpolationFormatText);
+                let spec = match markers.next() {
+                    Some(t) if markers.next().is_none() => Some(t.to_string()),
+                    Some(_) => return Err(expr.clone()),
+                    None => None,
+                };
                 let field = only(&expr, K::StringInterpolationBody)?;
                 let statement = only(&field, K::Statement)?;
-                parts.push(Part::Value(resolve(only(&statement, K::OperatorChain)?)?));
+                parts.push(Part::Value(resolve(
+                    only(&statement, K::OperatorChain)?,
+                    spec,
+                )?));
             }
             _ => return Err(literal.clone()),
         }

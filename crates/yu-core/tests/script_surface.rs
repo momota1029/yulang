@@ -107,3 +107,59 @@ fn using_an_alias_requires_a_live_owner_and_compatible_slots() {
     assert!(compile("my a = 1\nmy &r = &a\n$r").is_err());
     assert!(compile(&format!("{PICK}my &r = pick true &x &y\n&r = false")).is_err());
 }
+
+#[test]
+fn interpolation_uses_character_positions_and_preserves_the_prefix() {
+    let src = r#"my text = "abcdef"
+my side = "right"
+my quoted = "text"
+say "%8.3{text}"
+say "%*>8{side}"
+say "%#x{255}"
+say "%+#08x{255}"
+say "%?{quoted}"
+my text = "🍓あbc"
+say "%🍎^7.2{text}"
+say "%-06{42}"
+say "%_<5.2{text}"
+say "%#X{255}"
+say "%x{123456789012345678901234567890}"
+say "%0>6x{255}""#;
+    assert_eq!(
+        run(src).1,
+        concat!(
+            "     abc\n***right\n0xff\n+0x000ff\n\"text\"\n",
+            "🍎🍎🍓あ🍎🍎🍎\n000042\n🍓あ___\n0XFF\n18ee90ff6c373e0ee4e3f0ad2\n0000ff\n"
+        )
+    );
+}
+
+#[test]
+fn a_suspended_field_replays_only_its_suffix() {
+    let src = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 11 + k 12
+my word n = {say n; n}
+my work() = "%x{word 10}=%#04x{ask::get()}%X{word 13}"
+both (work())"#;
+    let (results, out) = run(src);
+    assert_eq!(results, ["\"a=0x0bDa=0x0cD\""]);
+    assert_eq!(out, "10\n13\n13\n");
+}
+
+#[test]
+fn hex_requires_an_integer_and_valid_markers() {
+    for bad in ["false", "1.0", "1/2", "[1]", "if true: 1 else: false"] {
+        let src = format!(r#""%x{{{bad}}}""#);
+        assert_eq!(
+            compile(&src).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+    for bad in ["q", "8x#", ".", "Xx", "##x", "184467440737095516160x"] {
+        let src = format!(r#""%{bad}{{2}}""#);
+        assert!(compile(&src).is_err(), "{src}");
+    }
+}

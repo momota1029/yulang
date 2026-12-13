@@ -151,3 +151,19 @@ desc n"#,
         Some(Exit::Return(Outcome::Value(Value::Num(50005000.into()))))
     );
 }
+
+#[test]
+fn a_formatted_field_constrains_the_parameter_before_specialization() {
+    let p = compile(
+        r#"my show n = "%+#08x{n}"
+show 255"#,
+    );
+    assert_eq!(result(&p), Union::atom(Base::Str));
+    assert_eq!(run(&p), text("+0x000ff"));
+    let image = p.into_image().link().unwrap();
+    assert_eq!(image.run(0, Value::Bit(false), 80), Some(text("+0x000ff")));
+    reject(
+        r#"my show n = "%X{n}"
+show true"#,
+    );
+}

@@ -16,6 +16,7 @@ pub mod cases;
 mod declarations;
 mod expressions;
 mod fields;
+mod format;
 mod list;
 pub mod local;
 mod message;

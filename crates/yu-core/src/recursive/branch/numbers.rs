@@ -155,7 +155,7 @@ impl Expr {
             Self::Call(_, x) | Self::Index(_, x) | Self::CapturedIndex(_, x) | Self::Abort(x) => {
                 x.may_widen()
             }
-            Self::Display(_) => true,
+            Self::Display(_) | Self::Format(..) => true,
         }
     }
 }

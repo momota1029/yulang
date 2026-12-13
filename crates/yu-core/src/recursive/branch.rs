@@ -13,6 +13,7 @@ mod compile;
 
 mod consumer;
 pub mod demands;
+pub mod format;
 mod image;
 mod infer;
 mod mask;
@@ -78,6 +79,7 @@ pub enum Expr<A = Box<action::Closed>> {
     /// Publish the declared type, widening numeric values at the boundary.
     Ascribe(Union, Box<Expr<A>>),
     Display(Box<Expr<A>>),
+    Format(Box<format::Format>, Box<Expr<A>>),
     Abort(Box<Expr<A>>),
 }
 
@@ -293,4 +295,5 @@ enum Instruction {
     Display,
     Stop,
     Return,
+    Format(Box<format::Format>),
 }

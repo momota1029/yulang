@@ -365,6 +365,15 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 入力は解析済みの書式と各 role が生成する本文であり、数値から数字列への変換、
 バイト数、任意のユーザー定義の role 解決と Rust の実装自体は対象外。
 
+[RunScriptFormat](../RunScriptFormat.lean) は符号、基数、幅、精度、文字揃えを
+変えた360行を生成する。文字列の本文と埋め草には複数バイトの文字も含める。
+
+```sh
+cargo build --locked -p yu-core --features syntax --bin yulang
+(cd lean && lake env lean --trust=0 --run RunScriptFormat.lean) | target/debug/yulang run - > target/format.out
+(cd lean && lake env lean --trust=0 --run RunScriptFormat.lean --expected) | diff -u - target/format.out
+```
+
 ## 注釈による多相再帰と抽象引数の消去
 
 [ScriptPoly](ScriptPoly.lean) は §4.2 と §4.7 に従い、抽象引数を一つ持ち、

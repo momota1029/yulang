@@ -286,6 +286,14 @@ impl Frame<'_> {
                     shape: Shape::declared(ty),
                 }
             }
+            Expr::Format(spec, a) => {
+                let input = self.scalar(*a)?;
+                if spec.integer() {
+                    self.graph.require(input, Union::atom(Base::Int));
+                }
+                self.code.push(I::Format(spec));
+                Place::scalar(self.graph.fresh(Union::atom(Base::Str)))
+            }
             Expr::Display(a) => {
                 self.scalar(*a)?;
                 self.code.push(I::Display);

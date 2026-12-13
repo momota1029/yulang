@@ -472,6 +472,10 @@ impl<'a> Machine<'a> {
                     }
                 }
                 I::Jump(dest) => pc = *dest,
+                I::Format(spec) => {
+                    let value = stack.pop()?.take()?.value;
+                    stack.push(Slot::scalar(spec.render(value)?));
+                }
                 I::Display => {
                     let value = stack.pop()?.take()?.value;
                     stack.push(Slot::scalar(match value {

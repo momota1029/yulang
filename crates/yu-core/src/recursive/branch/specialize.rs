@@ -200,7 +200,11 @@ impl Check {
                     self.need(Base::Int)?;
                     Mask::Scalar(self.elements(span)?)
                 }
-                I::Display => {
+                I::Format(ref spec) if spec.integer() => {
+                    self.need(Base::Int)?;
+                    Mask::Scalar(Union::atom(Base::Str))
+                }
+                I::Display | I::Format(_) => {
                     self.pop()?.scalar()?;
                     Mask::Scalar(Union::atom(Base::Str))
                 }

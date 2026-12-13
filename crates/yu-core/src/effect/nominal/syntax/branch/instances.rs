@@ -99,7 +99,7 @@ fn inspect(
             let y = inspect(b, slots, invoke);
             (x == y).then_some(x)??
         }
-        Expr::Display(x) => {
+        Expr::Display(x) | Expr::Format(_, x) => {
             inspect(x, slots, invoke);
             Base::Str
         }

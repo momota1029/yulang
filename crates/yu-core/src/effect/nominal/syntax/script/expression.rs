@@ -301,7 +301,7 @@ impl Driver<'_> {
     }
 
     fn string(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let parts = message::with_escapes(n, Ok, |s| {
+        let parts = message::with_escapes(n, super::super::format::field, |s| {
             Some(match s {
                 "\\n" => "\n",
                 "\\r" => "\r",
@@ -316,9 +316,23 @@ impl Driver<'_> {
         for part in parts {
             rendered.push(match part {
                 Part::Text(t) => Expr::Literal(Value::Text(t)),
-                Part::Value(x) => {
+                Part::Value((x, fmt)) => {
+                    use crate::recursive::branch::format::Kind;
                     let v = self.expr(env, &x)?;
-                    self.render(&v, &x, false)?
+                    if let Some(mut fmt) = fmt {
+                        let value = match v {
+                            Data::Scalar(_, e) | Data::Inferred(e) => e,
+                            _ if fmt.integer() => return Err(mismatch(&x)),
+                            _ => {
+                                let shown = self.render(&v, &x, matches!(fmt.kind, Kind::Debug))?;
+                                fmt.kind = Kind::Display;
+                                shown
+                            }
+                        };
+                        Expr::Format(Box::new(fmt), Box::new(value))
+                    } else {
+                        self.render(&v, &x, false)?
+                    }
                 }
             })
         }

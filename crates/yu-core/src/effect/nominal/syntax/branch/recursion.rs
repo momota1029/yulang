@@ -230,9 +230,11 @@ fn calls(f: &mut Function, mut visit: impl FnMut(&mut usize)) -> bool {
                     stack.push(body);
                 }
             }
-            Expr::Abort(a) | Expr::Display(a) | Expr::Ascribe(_, a) | Expr::Index(_, a) => {
-                stack.push(a)
-            }
+            Expr::Abort(a)
+            | Expr::Format(_, a)
+            | Expr::Display(a)
+            | Expr::Ascribe(_, a)
+            | Expr::Index(_, a) => stack.push(a),
             Expr::CapturedIndex(..) | Expr::Action(_) | Expr::Case(..) | Expr::Make(..) => {
                 return false;
             }
