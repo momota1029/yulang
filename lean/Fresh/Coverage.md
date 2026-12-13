@@ -368,6 +368,16 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 `exact` は結果の行と戻り値の条件を元の要求木の条件に対応させる。
 Rust の格納領域の割り当てや共有、配置を作る処理の正当性と実行時間は含まない。
 
+[RunScriptPackets](../RunScriptPackets.lean) は二つの送信箇所のレコードの
+フィールド順と値を変えた144件を照合する。内側の guard が一致したら
+裸の継続で再開し、外れたら外側に渡す。二番目の要求で内側の handler が
+残っているかどうかで、出力順と答えの数が変わる。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptPackets.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-packets
+```
+
 ## エラーの捕捉と再送出
 
 [ScriptError](ScriptError.lean) は §5.7 と §8.1–4 に基づき、`Trace` の
