@@ -75,11 +75,31 @@ function onceCase() {
     return {label: "once", source, expected: "just (3, 4, 5)", edits};
 }
 
+function textCases() {
+    // Both profiles have scalar string indexing, length, and equality.
+    const section = n => `my section(s: str) = std::text::str::index_range_raw s 1 (s.len - 1)
+my name = section "[サービス ${n}]"
+say name
+say (name == "サービス 1")
+`;
+    const name = n => `サービス ${n}\n${n === 1}\n`;
+    const config = readFileSync(new URL("../../../examples/playground/config.yu", import.meta.url), "utf8");
+    assert.equal(config.split("8080").length, 2);
+    const lines = port => `(port, just ${port})\n(service, just api)\n`;
+    const changes = [2, 3, 4, 5, 6];
+    return [
+        {label: "section", source: section(1), expected: name(1), edits: changes.map(n => [section(n), name(n)])},
+        {label: "config", source: config, expected: lines(8080), fullLibrary: true,
+            edits: changes.map(n => [config.replace("8080", String(8080 + n)), lines(8080 + n)])},
+    ];
+}
+
 const search = process.argv[3] === "--search";
 const state = process.argv[3] === "--state";
 const once = process.argv[3] === "--once";
-const checkReplay = search || state || once;
-const cases = once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const text = process.argv[3] === "--text";
+const checkReplay = search || state || once || text;
+const cases = text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -112,7 +132,12 @@ async function measure(build, sample) {
     const first = run(cases[0].source);
     verify(first, cases[0].expected);
     for (let j = 0; j < cases.length; j++) {
-        const {label, edits} = cases[(sample + j) % cases.length];
+        const item = cases[(sample + j) % cases.length];
+        if (item.fullLibrary) {
+            if (!session) continue;
+            verify(run(item.source), item.expected);
+        }
+        const {label, edits} = item;
         let elapsed = 0;
         for (const [source, expected] of edits) {
             const t = performance.now();

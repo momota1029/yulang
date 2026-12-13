@@ -4,6 +4,28 @@
 旧版は `d4c8bc8fc` の playground 用の軽量な標準ライブラリ。
 両方とも release ビルド。単位は 1 回あたりの µs、表は中央値（最小–最大）。
 
+## 文字列の切り出しと設定ファイル
+
+新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。
+数字を 2 から 6 まで順に変え、名前と真偽値を検査した。
+[設定ファイル](../../examples/playground/config.yu) はポートを 8080 から
+8082–8086 に変え、ポートとサービス名を検査した。旧軽量版は設定ファイルの
+実行に標準ライブラリ全体を要求するため、旧版の比較値がない。
+
+| 操作 | Yulang2 軽量版 | Yulang3 |
+|---|---:|---:|
+| 文字列の編集 | 38669.08 (36921.35–58127.86) | 2846.31 (1143.95–4787.55) |
+| 同じ入力で run | 72.19 (47.73–162.05) | 6.00 (4.67–40.90) |
+| 同じ入力で rerun | — | 9.15 (4.52–38.70) |
+| 設定ファイルの編集 | — | 2951.30 (2512.14–3471.59) |
+| 同じ入力で run | — | 14.78 (2.46–97.02) |
+| 同じ入力で rerun | — | 41.49 (25.43–103.51) |
+
+各組で元の例を実行してから 5 回編集し、最後のソースで各 32 回実行した。
+新版の run は出力を再利用し、rerun は VM を動かす。予熱を含む経過時間は
+2.257 秒。新版の Wasm は 4,055,777 バイト。短い入力の比較であり、
+長いファイルでのキー検索の時間は測っていない。
+
 ## 継続をキューに保存する探索
 
 新版は `20c9fd75f`。[最初のピタゴラス数を探す例](../../examples/06_undet_once.yu)
@@ -152,6 +174,7 @@ cargo install --version '=0.2.125' --locked --root "$d/tools" --bin wasm-bindgen
 timeout 180s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --search > "$d/search.jsonl"
 timeout 180s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state > "$d/state.jsonl"
 timeout 180s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --once > "$d/once.jsonl"
+timeout 180s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --text > "$d/text.jsonl"
 ```
 
 基本の 4 例は `--search` を外して実行する。旧計測の再現には
