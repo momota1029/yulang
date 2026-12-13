@@ -56,8 +56,11 @@
   [空リストと要素の追加](UnionOpenSpine.lean) は任意の型名に対して、末尾から一つの中心を引き継ぐ。
   [宣言から得る不変性](UnionOpenVariance.lean) と [構築位置の変換](UnionOpenBoundary.lean) は、
   それぞれ[開いた型名の呼び出し](UnionOpenCall.lean) に接続されている。
-  Rust の [Binding](../../crates/yu-core/src/interval/list.rs) は同じ値の使用で中心を共有し、
-  互換性と変換の判定を呼び出し側から受け取る。任意の式の弱い中心の割り当てや、VM への接続は残る。
+  [Weak.end_to_end](WeakProgram.lean) は一般化した `[]` と計算済みのリストを区別し、
+  解決済みの単引数呼び出し、別名、具体型の注釈を含む宣言列の型付けと単相の命令列を結ぶ。
+  [Rust の入口](../../crates/yu-core/src/effect/nominal/syntax/list/file.rs) は変換本体を
+  呼び出し側から受け取る。[照合](../RunLists.lean) はソースを構文解析して生成した命令と実行結果を比べる。
+  任意の式の弱い中心の割り当て、一般の VM やネイティブ実行系との統合は残る。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、
   [run_enum](../../crates/yu-core/examples/run_enum.rs) は名前付き enum の構築と一つの
   `case` を VM で実行する。`opt` と `result` の constructor は公開された glob から解決する。

@@ -94,6 +94,22 @@ impl Prelude {
         node: &Node,
         types: &super::declarations::Scope,
     ) -> Result<(String, Option<String>, Node), Diagnostic> {
+        let (name, mut params, body) = self.binding_parts(node, types)?;
+        let param = params
+            .next()
+            .map(|p| types.binding(&p).map(|x| x.unwrap_or_default()))
+            .transpose()?;
+        if let Some(extra) = params.next() {
+            return Err(error(&extra, Cause::Arity));
+        }
+        Ok((name, param, body))
+    }
+
+    pub(super) fn binding_parts(
+        &self,
+        node: &Node,
+        types: &super::declarations::Scope,
+    ) -> Result<(String, impl Iterator<Item = Node> + use<>, Node), Diagnostic> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         if !tokens(&head).map(|t| t.kind()).eq([K::MyKw, K::Equals]) {
             return Err(unsupported(&head));
@@ -110,14 +126,7 @@ impl Prelude {
         {
             return Err(unsupported(&id));
         }
-        let param = params
-            .next()
-            .map(|p| types.binding(&p).map(|x| x.unwrap_or_default()))
-            .transpose()?;
-        if let Some(extra) = params.next() {
-            return Err(error(&extra, Cause::Arity));
-        }
-        Ok((name, param, one(&body, K::OperatorChain)?))
+        Ok((name, params, one(&body, K::OperatorChain)?))
     }
 }
 

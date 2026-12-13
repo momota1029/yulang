@@ -60,8 +60,37 @@ cargo run -q --locked -p yu-core --no-default-features --features jit --example 
 
 [テスト](tests/list_builder.rs) には `float`、`frac`、追加の型名、`list user_id` の構築位置がある。
 引数に渡す型の識別子は固定の列挙を持たない。ソースの要素は整数、浮動小数点数、真偽値、
-補間のない文字列、引数の参照に限る。型検査と変換位置の計画までを扱い、任意の式の型推論、
-cast 規則の探索と実行、リストの実行時表現は含まない。
+補間のない文字列、引数の参照に限る。
+
+### ファイル内のリストの具体化と実行
+
+[Prelude::compile_lists](src/effect/nominal/syntax/list/file.rs) は `syntax` feature で、
+単引数関数とリストを束縛する宣言列、末尾の式を受け取る。式にはリスト、リスト名、
+定数を渡す単引数呼び出しが書ける。文字列の実行は補間やエスケープのないものに限る。
+関数の本体は上のリスト式である。型注釈の要素型は解決済みの一つの型名に限る。
+
+```yulang
+my e = []
+my a: list int = e
+my b: list str = e
+my f x = [1, x]
+my xs = f 2
+my ys: list user_id = xs
+xs
+```
+
+- `e` は使用ごとに具体化される。`xs` と `ys` は同じ一つの計算を共有する。
+  `f` の本体が空リストであっても、適用結果には値制限がかかる。
+- [Library](src/interval/list/program.rs) には追加の型名を `declare` で、
+  選択済みの変換を `link` で渡せる。上の例には `int` から `user_id` への変換が必要である。
+  呼び出し側が、複数段の経路を含む変換の選択と、成功時の目的型の表現を保証する。
+  同じ型の間では変換を呼ばない。
+- `Image::run` は計算を宣言順に実行し、最初の異常終了を返す。結果以外の計算では
+  変換は実行し、要素を保存する配列は省く。`generalized()` は結果の空リストが
+  一般化された値かどうかを示す。
+- [RunLists](../../lean/RunLists.lean) から生成したソースを
+  [照合器](examples/run_program/lists.rs) に渡す。型の和は重複と順序を除いて比較し、
+  命令の要素は順序と重複を保ったまま比較する。一般の VM とネイティブコードの生成は対象外である。
 
 ## 分岐に文字列と never があるとき
 

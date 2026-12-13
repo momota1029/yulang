@@ -2,6 +2,9 @@
 //! See Fresh.Interval.UnionFlow.OpenFlow.Builder.function and computed.
 //! T is a resolved type identity. Only the caller decides which casts
 //! are available at a particular construction site.
+#[cfg(feature = "syntax")]
+pub mod program;
+
 use std::{collections::HashSet, hash::Hash, ops::Range};
 
 #[derive(Debug)]
@@ -19,8 +22,8 @@ pub struct Element<T> {
     pub source: Option<T>,
 }
 
-/// One center for the empty tail, preserved by every cons. A new
-/// application of the generalized function creates a new binding.
+/// One instantiation of the empty tail, preserved by every cons.
+/// A bare [] is generalized before this step (Fresh.Weak.Specializes).
 #[derive(Debug)]
 pub struct Binding<'a, T> {
     builder: &'a Builder<T>,

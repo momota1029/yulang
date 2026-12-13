@@ -17,6 +17,10 @@ mod comparison;
 mod consumers;
 
 #[cfg(feature = "syntax")]
+#[path = "run_program/lists.rs"]
+mod lists;
+
+#[cfg(feature = "syntax")]
 fn result(p: &Program) -> String {
     p.image().result_type(0, Base::Bool).expect("closed entry")
 }
@@ -48,6 +52,10 @@ fn run() -> Result<(), String> {
 #[cfg(feature = "syntax")]
 fn compile(mode: Option<String>) -> Result<(), String> {
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
+    if mode.as_deref() == Some("--check-lists") {
+        lists::check(lib);
+        return Ok(());
+    }
     if mode.as_deref() == Some("--check-consumers") {
         consumers::check(lib);
         return Ok(());
