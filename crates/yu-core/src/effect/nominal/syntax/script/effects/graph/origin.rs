@@ -9,7 +9,7 @@ use slice::Frame;
 #[derive(Clone)]
 pub(in super::super) struct Origin {
     row: Rc<Row>,
-    slot: usize,
+    pub(super) slot: usize,
 }
 
 struct Row {
@@ -44,7 +44,7 @@ impl Origin {
     pub(in super::super) fn publish(region: Rc<Graph>, sends: &mut Vec<Occurrence>) {
         let Some(first) = sends.first() else { return };
         if sends.iter().all(|q| q.pc == first.pc)
-            && !region.successors([first.pc])[first.pc - region.owner]
+            && !region.possible([first.pc])[first.pc - region.owner]
         {
             // A pure forwarder adds neither order nor multiplicity.
             return;
@@ -114,6 +114,7 @@ impl Origin {
             |i| sends[i].operation == op && !sends[i].hidden.contains(&graph.owner),
             |pc| starts.contains(&pc),
             |pc| live[pc - graph.owner],
+            Some(graph),
         )
         .resolve(op);
         Self::pack(graph.clone(), sends, routes).into()
@@ -132,6 +133,7 @@ impl Origin {
             |i| sends[i].operation == op,
             active,
             |_| false,
+            None,
         )
         .resolve(op);
         let mut later = vec![false; sends.len()];

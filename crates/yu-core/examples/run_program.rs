@@ -71,6 +71,9 @@ fn compile(mode: Option<String>) -> Result<(), String> {
     if mode.as_deref() == Some("--check-script-origin") {
         return script_lists::origins(lib, 90);
     }
+    if mode.as_deref() == Some("--check-script-reinstall") {
+        return script_lists::origins(lib, 64);
+    }
     if mode.as_deref() == Some("--check-script-slice") {
         return script_lists::origins(lib, 78);
     }

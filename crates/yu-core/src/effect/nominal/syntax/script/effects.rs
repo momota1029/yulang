@@ -91,7 +91,7 @@ pub(super) struct Resumption {
     reply: Ty,
     raw: Port,
     wrapped: Port,
-    suffix: Rc<[Occurrence]>,
+    suffix: graph::Suffix,
 }
 
 impl Effects {
@@ -331,14 +331,24 @@ impl Driver<'_> {
         let mut hidden = std::collections::BTreeSet::new();
         let pc = self.steps.len();
         if wrap {
-            self.effects
-                .routes
-                .entry(k.owner)
-                .or_default()
-                .wraps
-                .push((pc, k.operation));
+            if let Some(sends) = &k.suffix.wrapped {
+                // Reinstallation restores the original visibility masks.
+                self.effects
+                    .sends
+                    .extend(sends.iter().cloned().map(|mut q| {
+                        q.pc = pc;
+                        q
+                    }));
+            } else {
+                self.effects
+                    .routes
+                    .entry(k.owner)
+                    .or_default()
+                    .wraps
+                    .push((pc, k.operation));
+            }
         } else {
-            for q in k.suffix.iter() {
+            for q in k.suffix.bare.iter() {
                 let parent = self.effects.catalog.ops[q.operation].mark.parent;
                 hidden.extend(
                     self.effects

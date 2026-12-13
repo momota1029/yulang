@@ -5,6 +5,15 @@ use super::*;
 pub(super) struct Frame {
     kept: Vec<Route>,
     pending: Vec<Branch>,
+    dispatch: Option<Dispatch>,
+}
+
+// A resumption may still enter an arm from *inside* the selected
+// instruction. Its destination is known only after cutting the child.
+struct Dispatch {
+    graph: Rc<Graph>,
+    original: Vec<Route>,
+    targets: Vec<usize>,
 }
 
 // Identity is scoped to one traversal. Its borrowed input occurrences
@@ -31,11 +40,20 @@ impl Frame {
         selected: impl Fn(usize) -> bool,
         active: impl Fn(usize) -> bool,
         live: impl Fn(usize) -> bool,
+        graph: Option<&Rc<Graph>>,
     ) -> Self {
+        let mut dispatch = graph.filter(|g| !g.gates.is_empty()).map(|g| Dispatch {
+            graph: g.clone(),
+            original: Vec::new(),
+            targets: Vec::new(),
+        });
         let mut kept = Vec::new();
         let mut pending = Vec::new();
         let mut groups = HashMap::new();
         for r in routes {
+            if let Some(d) = &mut dispatch {
+                d.original.push(r.clone());
+            }
             if live(r.pc) {
                 kept.push(r);
             } else if active(r.pc) {
@@ -67,7 +85,11 @@ impl Frame {
             b.key.selected.dedup();
             !b.key.selected.is_empty()
         });
-        Self { kept, pending }
+        Self {
+            kept,
+            pending,
+            dispatch,
+        }
     }
 
     pub(super) fn resolve(self, op: usize) -> Vec<Route> {
@@ -80,22 +102,36 @@ impl Frame {
             let frame = stack.last_mut().unwrap();
             if let Some(job) = frame.pending.last() {
                 if let Some(cut) = cache.get(&job.key) {
-                    frame.pending.pop().unwrap().apply(cut, &mut frame.kept);
+                    frame.pending.pop().unwrap().apply(cut, frame);
                 } else {
                     let next = job.start(op);
                     stack.push(next);
                 }
                 continue;
             }
-            let out = stack.pop().unwrap().kept;
+            let out = stack.pop().unwrap().finish();
             let Some(parent) = stack.last_mut() else {
                 return out;
             };
             let job = parent.pending.pop().unwrap();
             let cut = Cut::new(job.input.region.clone(), job.input.width, out);
-            let key = job.apply(&cut, &mut parent.kept);
+            let key = job.apply(&cut, parent);
             cache.insert(key, cut);
         }
+    }
+
+    fn finish(mut self) -> Vec<Route> {
+        if let Some(d) = self.dispatch
+            && !d.targets.is_empty()
+        {
+            // ScriptTransfer.restore. Entering the instruction anew
+            // restores its original routes, even if a local cut lost them.
+            let live = d.graph.reach(d.targets);
+            let reached = |r: &Route| live[r.pc - d.graph.owner];
+            self.kept.retain(|r| !reached(r));
+            self.kept.extend(d.original.into_iter().filter(reached));
+        }
+        self.kept
     }
 }
 
@@ -120,15 +156,25 @@ impl Branch {
             |i| selected[i],
             |pc| starts.contains(&pc),
             |pc| live[pc - graph.owner],
+            Some(graph),
         )
     }
 
-    fn apply(self, cut: &Cut, out: &mut Vec<Route>) -> Key {
+    fn apply(self, cut: &Cut, parent: &mut Frame) -> Key {
+        if let Some(d) = &mut parent.dispatch
+            && let Some(gates) = d.graph.gates.get(&self.links[0].pc)
+        {
+            for &(slot, arm) in gates {
+                if cut.kept[slot] {
+                    d.targets.push(arm);
+                }
+            }
+        }
         for mut route in self.links {
             let child = route.inner.as_mut().unwrap();
             if cut.kept[child.slot] {
                 child.row = cut.row.clone();
-                out.push(route);
+                parent.kept.push(route);
             }
         }
         self.key

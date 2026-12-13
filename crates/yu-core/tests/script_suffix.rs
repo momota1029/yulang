@@ -271,3 +271,66 @@ fn two_resumes_copy_only_the_one_remaining_request() {
         prev = name;
     }
 }
+
+fn enclosing(action: &str, arm: &str, value: &str, depth: usize) -> String {
+    let prefix = "outer(".repeat(depth);
+    let end = ")".repeat(depth);
+    format!(
+        "act ask:
+    our get: () -> int
+act more:
+    our get: () -> int
+my work(x:'a):int = {action}
+my h(a:[ask] _) = catch a:
+    ask::get(), k -> {arm}
+    x -> {value}
+my outer(a:[more] _) = catch a: more::get(), k -> k 5
+{prefix}h(work 42){end}"
+    )
+}
+
+#[test]
+fn a_later_send_in_the_same_call_can_transfer_to_another_arm() {
+    // The first source order used to pass the checker but fail at
+    // run time with an unhandled request after the first resume.
+    for action in ["more::get()+ask::get()", "ask::get()+more::get()"] {
+        for arm in ["more::get() + k 1", "more::get() + h(k 1)"] {
+            unhandled(&enclosing(action, arm, "x", 1));
+            assert_eq!(run(&enclosing(action, arm, "x", 2)), ["11"]);
+        }
+    }
+}
+
+#[test]
+fn only_a_remaining_interception_can_run_the_arm_again() {
+    for arm in [
+        "k 1 + k 2",
+        "k 1 + h(k 2)",
+        "h(k 1) + k 2",
+        "h(k 1) + h(k 2)",
+    ] {
+        for (action, n, value) in [
+            ("more::get()+ask::get()", 1, "13"),
+            ("ask::get()+more::get()", 2, "13"),
+            ("more::get()+ask::get()+more::get()", 3, "23"),
+        ] {
+            unhandled(&enclosing(action, arm, "x", n - 1));
+            assert_eq!(run(&enclosing(action, arm, "x", n)), [value]);
+        }
+    }
+}
+
+#[test]
+fn each_reinstallation_runs_the_return_arm_after_the_raw_suffix() {
+    let action = "ask::get()+more::get()";
+    let value = "x + more::get()";
+    for (arm, n, result) in [
+        ("k 1 + k 2", 2, "13"),
+        ("h(k 1) + k 2", 3, "18"),
+        ("k 1 + h(k 2)", 3, "18"),
+        ("h(k 1) + h(k 2)", 4, "23"),
+    ] {
+        unhandled(&enclosing(action, arm, value, n - 1));
+        assert_eq!(run(&enclosing(action, arm, value, n)), [result]);
+    }
+}

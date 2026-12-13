@@ -414,6 +414,16 @@ Rust の構文木からの辺の抽出と SCC 実装の同値性は別途検証�
 二つの命令位置で連結を表したときの順序、`width` は公開項目数の上限を与える。
 再捕捉の可能性がある場合の腕の再帰実行や、VM の具体的なセルの復元は含まない。
 
+[ScriptTransfer](ScriptTransfer.lean) は一つの関数呼び出しの途中で要求を
+捕捉した後、同じ呼び出しから別の腕に移る経路を扱う。例えば
+`more::get() + ask::get() + more::get()` では最初の `more` から `ask` の腕へ
+移れるが、最後の `more` からはその経路に入れない。`enabled` と `reached` は、
+子の行にまだ存在する捕捉対象から腕へ移る経路と、通常の後続経路の和を求める。
+別の命令からこの位置に入り直すときは `restore` により元の経路を使う。
+`work` は一領域の二つの探索でのキュー取り出し回数を、制御フローの辺数の
+3倍と追加で調べる捕捉候補数の和で抑える。子の行の検査は別に数える。
+実行器からのグラフ抽出や、グラフ全体の再帰的な構成の証明は含まない。
+
 [RunScriptOrigin](../RunScriptOrigin.lean) は二種類の操作からなる長さ1〜4の
 全列を、直接、関数内、別の関数からの転送の三通りで試す。操作数と同じ段数の
 handler を置いた90本は出力と戻り値を照合し、一段減らした90本は
@@ -433,6 +443,15 @@ handler を置いた90本は出力と戻り値を照合し、一段減らした9
 ```sh
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptSlice.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-slice
+```
+
+[RunScriptReinstall](../RunScriptReinstall.lean) は捕捉前、捕捉後、操作の腕、
+値の腕で異なる番号を外側へ送る。同一関数内からの転送、裸の再開と巻き直しを
+組み合わせ、64本の出力192回と戻り値64個、64本の未処理要求による拒否を照合する。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptReinstall.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-reinstall
 ```
 
 ## 文字列の埋め込みと整形

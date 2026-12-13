@@ -4,6 +4,8 @@
 use super::*;
 mod origin;
 pub(super) use origin::Origin;
+mod reinstall;
+pub(super) use reinstall::{Reinstall, Suffix};
 mod order;
 pub(super) use order::Before;
 use std::collections::HashSet;
@@ -12,15 +14,53 @@ use std::collections::HashSet;
 pub(super) struct Routes {
     // Both tables use (instruction address, operation).
     pub wraps: Vec<(usize, usize)>,
-    intercepted: Vec<(usize, usize)>,
+    intercepted: Vec<Intercept>,
+}
+
+struct Intercept {
+    pc: usize,
+    op: usize,
+    // The arm can be entered on reaching this instruction, but is
+    // not necessarily reachable *after* an escaping send at the site.
+    entry_only: bool,
+    slot: Option<usize>,
+    packed: bool,
 }
 
 impl Routes {
-    pub fn capture(&mut self, owner: usize, action: &[Occurrence], clauses: &[Clause]) {
+    pub fn capture(
+        &mut self,
+        owner: usize,
+        action: &[Occurrence],
+        clauses: &[Clause],
+        covered: &HashSet<usize>,
+    ) {
         let ops: HashSet<_> = clauses.iter().map(|c| c.operation).collect();
-        for q in action {
-            if ops.contains(&q.operation) && !q.hidden.contains(&owner) {
-                self.intercepted.push((q.pc, q.operation));
+        let hit = |q: &Occurrence| ops.contains(&q.operation) && !q.hidden.contains(&owner);
+        let escapes = |q: &Occurrence| !covered.contains(&q.operation) || q.hidden.contains(&owner);
+        // Graph::action sorted by PC. Test only sites where an
+        // escaping event and a possible interception coexist.
+        for site in action.chunk_by(|a, b| a.pc == b.pc) {
+            if !site.iter().any(hit) {
+                continue;
+            }
+            let packed = site.len() > 1
+                || site[0].origin.is_some()
+                || !matches!(site[0].before, Before::Empty);
+            let mixed = site.iter().any(escapes);
+            for q in site {
+                if hit(q) {
+                    // A summarized recursive leaf has no interior
+                    // coordinate. Keep its possible transfers.
+                    let slot = q.origin.as_ref().map(|origin| origin.slot);
+                    self.intercepted.push(Intercept {
+                        pc: q.pc,
+                        op: q.operation,
+                        entry_only: mixed && (slot.is_some() || matches!(q.before, Before::Empty)),
+                        slot,
+                        packed,
+                    });
+                }
             }
         }
     }
@@ -30,6 +70,9 @@ pub(super) struct Graph {
     owner: usize,
     end: usize,
     edges: Vec<Vec<usize>>,
+    // A slice at this PC can reach the arm iff the child row still
+    // contains the triggering slot. Fresh entrants use ordinary edges.
+    gates: HashMap<usize, Vec<(usize, usize)>>,
 }
 
 impl Graph {
@@ -44,6 +87,7 @@ impl Graph {
                 owner,
                 end: steps.len(),
                 edges: Vec::new(),
+                gates: HashMap::new(),
             };
         }
         action.sort_by_key(|q| q.pc);
@@ -65,8 +109,10 @@ impl Graph {
             owner,
             end: steps.len(),
             edges: vec![Vec::new(); steps.len() - owner],
+            gates: HashMap::new(),
         };
         let mut returns = HashMap::new();
+        let mut entries = HashMap::new();
         for (pc, step) in steps.iter().enumerate().skip(owner + 1) {
             match step {
                 Step::Jump(dst) => {
@@ -85,9 +131,12 @@ impl Graph {
                     }
                     Control::Enter(h) => {
                         if let Some(nested) = routes.get(&pc) {
-                            returns.insert(pc, g.link(nested, h));
+                            returns.insert(pc, g.link(nested, h, &mut entries));
                         }
                     }
+                    // A value arm returning to the delimiter outside
+                    // this region cannot fall through to another arm.
+                    Control::Finish { owner: id, .. } if *id < owner => continue,
                     Control::Finish { owner: id, .. } => {
                         if let Some(&ret) = returns.get(id) {
                             g.edges[pc - owner].push(ret);
@@ -101,6 +150,18 @@ impl Graph {
                 _ => (),
             }
             g.edge(pc, pc + 1);
+        }
+        // A path from another instruction reaches the entrance.
+        // A strict suffix starting at this PC starts past that entrance.
+        if !entries.is_empty() {
+            for edge in g.edges.iter_mut().flatten() {
+                if let Some(&entry) = entries.get(edge) {
+                    *edge = entry;
+                }
+            }
+            for (pc, entry) in entries {
+                g.edges[entry].push(pc);
+            }
         }
         g
     }
@@ -119,7 +180,7 @@ impl Graph {
 
     // Factor fan-out through one vertex per (owner, operation, direction),
     // and one common return vertex. Avoid a product of sites and arms.
-    fn link(&mut self, routes: &Routes, h: &Code) -> usize {
+    fn link(&mut self, routes: &Routes, h: &Code, entries: &mut HashMap<usize, usize>) -> usize {
         let mut hubs = HashMap::new();
         for arm in &h.clauses {
             let (handle, _) = *hubs
@@ -127,10 +188,20 @@ impl Graph {
                 .or_insert_with(|| (self.vertex(), self.vertex()));
             self.edges[handle].push(arm.entry - self.owner);
         }
-        for &(send, op) in &routes.intercepted {
-            let (handle, resume) = hubs[&op];
-            self.edges[send - self.owner].push(handle);
-            self.edges[resume].push(send + 1 - self.owner);
+        for site in &routes.intercepted {
+            let (handle, resume) = hubs[&site.op];
+            let pc = site.pc - self.owner;
+            let from = if site.entry_only {
+                if let Some(slot) = site.slot {
+                    self.gates.entry(site.pc).or_default().push((slot, handle));
+                }
+                *entries.entry(pc).or_insert_with(|| self.vertex())
+            } else {
+                pc
+            };
+            self.edges[from].push(handle);
+            // A wrapped call may continue *inside* the procedure.
+            self.edges[resume].push(if site.packed { pc } else { pc + 1 });
         }
         let ret = self.vertex();
         if h.after < self.end {
@@ -147,20 +218,15 @@ impl Graph {
     // ScriptSuffix.exact. Start strictly after each intercepted request.
     // Share this traversal across all arms of a given operation.
     pub fn residual(self: &Rc<Self>, action: &[Occurrence], id: usize) -> Rc<[Occurrence]> {
-        let mut todo = Vec::new();
-        let mut intercepted = HashSet::new();
-        for q in action {
-            if q.operation == id && !q.hidden.contains(&self.owner) && intercepted.insert(q.pc) {
-                let next = q.pc + 1;
-                if next < self.end {
-                    todo.push(next - self.owner);
-                }
-            }
-        }
+        let intercepted: HashSet<_> = action
+            .iter()
+            .filter(|q| q.operation == id && !q.hidden.contains(&self.owner))
+            .map(|q| q.pc)
+            .collect();
         if intercepted.is_empty() {
             return Rc::from([]);
         }
-        let live = self.reach(todo);
+        let live = self.successors(intercepted.iter().copied());
         Origin::suffix(self, action, id, &intercepted, &live)
     }
 }

@@ -52,6 +52,7 @@ impl Driver<'_> {
         self.effects.route(owner, &action, &spec);
         let body_end = self.cells.len();
         let mut results = Vec::new();
+        let yield_pc = self.steps.len();
         self.emit_control(Control::Yield(owner));
         if spec.values.is_empty() {
             self.finish_arm(owner, raw, &mut results);
@@ -85,6 +86,13 @@ impl Driver<'_> {
         // also connect every recursive result to the complete output.
         let mut wrapped = self.join_arms(&results, site)?;
         let arm_start = self.effects.sends.len();
+        let reinstall = graph::Reinstall::new(
+            &spec,
+            yield_pc,
+            &self.steps,
+            &self.effects.routes,
+            &self.effects.sends[start..],
+        );
         let mut clauses = Vec::new();
         let mut suffixes = HashMap::new();
         let mut incoming = HashMap::<usize, Vec<_>>::new();
@@ -142,7 +150,7 @@ impl Driver<'_> {
             let continuation = if k != "_" {
                 let suffix = suffixes
                     .entry(*id)
-                    .or_insert_with(|| graph.residual(&action, *id))
+                    .or_insert_with(|| reinstall.suffix(&graph, &action, *id))
                     .clone();
                 Some((
                     k.as_str(),
@@ -184,7 +192,7 @@ impl Driver<'_> {
                 self.emit_control(Control::Pass(owner));
             }
         }
-        let closed_arms = arm_start == self.effects.sends.len();
+        let arm_end = self.effects.sends.len();
         let out = self.join_arms(&results, site)?;
         let mut families = Vec::new();
         if let Some(uses) = self.effects.recursive.remove(&owner) {
@@ -216,12 +224,18 @@ impl Driver<'_> {
         };
         code.snapshot = !code.tail_only(owner, &self.steps);
         let routes = self.effects.routes.entry(owner).or_default();
-        routes.capture(owner, &action, &code.clauses);
+        routes.capture(owner, &action, &code.clauses, &covered);
         // For a tail reinstall with no arm effects, the direct successor
         // of each send already represents its continuation. Connecting
         // all send sites to every other site would invent cycles.
-        if closed_arms && !code.snapshot {
+        if !code.snapshot
+            && self.effects.sends[arm_start..arm_end].iter().all(|q| {
+                matches!(&self.steps[q.pc], Step::Handler(op) if matches!(op.as_ref(),
+                Control::Resume { owner: id, wrap: true, .. } if *id == owner))
+            })
+        {
             routes.wraps.clear();
+            self.effects.sends.drain(arm_start..arm_end);
         }
         // A guarded or partial arm still has a forwarding path.
         self.effects.sends.extend(

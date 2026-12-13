@@ -58,7 +58,7 @@ impl Graph {
             return prior;
         }
         if !calls.is_empty() {
-            let live = self.successors(calls.iter().copied());
+            let live = self.possible(calls.iter().copied());
             if calls.iter().any(|pc| live[pc - self.owner]) {
                 *before_call = Before::Any;
                 return prior;
@@ -79,7 +79,7 @@ impl Graph {
             // Seed each outgoing edge at most once, even with distinct
             // port or packet constraints at the same site.
             pcs.retain(|pc| !std::mem::replace(&mut seeded[pc - self.owner], true));
-            let live = self.successors(pcs.iter().copied());
+            let live = self.possible(pcs.iter().copied());
             if calls.iter().any(|pc| live[pc - self.owner]) {
                 before_call.insert(op);
             } else {
@@ -96,6 +96,19 @@ impl Graph {
             }
         }
         prior
+    }
+
+    // A collapsed component has no active child cut. Retain all
+    // transfers that could occur inside a summarized instruction.
+    pub(super) fn possible(&self, pcs: impl IntoIterator<Item = usize>) -> Vec<bool> {
+        let mut seeds = Vec::new();
+        for pc in pcs {
+            seeds.extend_from_slice(&self.edges[pc - self.owner]);
+            if let Some(gates) = self.gates.get(&pc) {
+                seeds.extend(gates.iter().map(|&(_, arm)| arm));
+            }
+        }
+        self.reach(seeds)
     }
 
     pub(super) fn successors(&self, pcs: impl IntoIterator<Item = usize>) -> Vec<bool> {
