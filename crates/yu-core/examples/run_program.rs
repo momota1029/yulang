@@ -13,6 +13,10 @@ use yu_core::{effect::nominal::syntax::Prelude, interval::Base, recursive::branc
 mod comparison;
 
 #[cfg(feature = "syntax")]
+#[path = "run_program/consumers.rs"]
+mod consumers;
+
+#[cfg(feature = "syntax")]
 fn result(p: &Program) -> String {
     p.image().result_type(0, Base::Bool).expect("closed entry")
 }
@@ -44,6 +48,10 @@ fn run() -> Result<(), String> {
 #[cfg(feature = "syntax")]
 fn compile(mode: Option<String>) -> Result<(), String> {
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
+    if mode.as_deref() == Some("--check-consumers") {
+        consumers::check(lib);
+        return Ok(());
+    }
     if mode.as_deref() == Some("--check") {
         comparison::check(lib);
         return Ok(());

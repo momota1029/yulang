@@ -43,7 +43,7 @@ fn expected(rejection: Option<Rejection>) -> Cause {
     }
 }
 
-fn outcome(exit: Exit<Outcome>) -> Json {
+pub(super) fn outcome(exit: Exit<Outcome>) -> Json {
     match exit {
         Exit::Return(Outcome::Value(Value::Num(n))) => json!({"Num": n.to_string()}),
         Exit::Return(Outcome::Value(Value::Text(t))) => json!({"Text": t}),

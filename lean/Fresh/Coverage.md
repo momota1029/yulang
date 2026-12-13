@@ -47,6 +47,17 @@
   [宣言順の独立性](UnionOrder.lean) と [異常終了と handler の関係](UnionFatal.lean) も同じ入力で示す。
   [Tail.Package.compatible](UnionReturnBridge.lean) は handler 選択後のスカラー式を同じ親の推論に渡し、
   生成に成功する条件、入口で使える型、実行結果を結ぶ。呼び出し側の handler が enum を返す一般の場合は残る。
+- [Prelude::compile_consumer](../../crates/yu-core/src/effect/nominal/syntax/branch.rs) は、
+  単引数の enum 関数を一度推論して複数の型で呼べる。
+  [Consumer.Definition.end_to_end](UnionConsumerProgram.lean) は各腕の関数番号と
+  タグ表から始め、型引数ごとの主型、実行時検査、命令列の実行をつなぐ。
+  [照合](../RunConsumers.lean) はすべての基本型の部分集合の組を使う。この VM は三つの基本型に限る。
+- [リスト式とそれを返す関数](../../crates/yu-core/src/effect/nominal/syntax/list.rs) は別の入口である。
+  [空リストと要素の追加](UnionOpenSpine.lean) は任意の型名に対して、末尾から一つの中心を引き継ぐ。
+  [宣言から得る不変性](UnionOpenVariance.lean) と [構築位置の変換](UnionOpenBoundary.lean) は、
+  それぞれ[開いた型名の呼び出し](UnionOpenCall.lean) に接続されている。
+  Rust の [Binding](../../crates/yu-core/src/interval/list.rs) は同じ値の使用で中心を共有し、
+  互換性と変換の判定を呼び出し側から受け取る。任意の式の弱い中心の割り当てや、VM への接続は残る。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、
   [run_enum](../../crates/yu-core/examples/run_enum.rs) は名前付き enum の構築と一つの
   `case` を VM で実行する。`opt` と `result` の constructor は公開された glob から解決する。
@@ -76,7 +87,7 @@
 | 仕様 | Lean にある判断や計算の例 | Rust で未実装、または単相化まで届かない部分 |
 | --- | --- | --- |
 | [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | モジュールをまたぐ名前解決、一般の演算子定義と優先順位を含む式の型付け、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
-| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 文字列の入口はタグ付き VM で実行する。文字列のネイティブコード生成、浮動小数点、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
+| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 文字列の入口はタグ付き VM で実行する。文字列のネイティブコード生成、浮動小数点の演算と実行、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
 | §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。真偽値の分岐を超える条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、外側の変数を使う handler と再帰群の統合は未接続 |
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean)、[読み出しと再開](ShallowFold.lean) | `for` と制御移動、label、`labeled`、一般の `sub` と `do`、複数の参照や関数に渡した参照、任意の更新式と外部の effect |
