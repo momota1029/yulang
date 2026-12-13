@@ -354,6 +354,20 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-ports
 ```
 
+## パラメータを持つ操作の区間
+
+`ScriptPorts.lean` は §5.1a–b、§10.3.1 の一様な捕捉について、
+親と操作が一致し、保護されていない要求を対象とする。
+入力は各要求から各腕へ、再開値は各再開箇所から各要求の戻り先へ流れる。
+`Ports.dispatch` はこの条件を二つの有向グラフに分ける。
+中継点が新鮮で相異なるとき、`complete` と `principal` は直接の全対制約と
+中継点経由の制約で、元の位置に射影した解と入出力の関係が一致することを示す。
+`infer` は弱変数の共有を加えた判定、`transfer` は最小解での一回の値の転送を扱う。
+
+`size` の追加辺数は各中継点の入次数と出次数の和。
+`bound` は一つの原子について上下界の作業列から取り出す回数を抑える。
+要求の抽出、腕の選択、VM 全体の保存、処理時間全体はこの定理の対象外。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の

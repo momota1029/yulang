@@ -103,6 +103,16 @@ open Fresh
 #print axioms Fresh.ScriptCenters.least
 #print axioms Fresh.ScriptCenters.complete
 #print axioms Fresh.ScriptCenters.bound
+#print axioms Fresh.Interval.UnionFlow.Ports.generated
+#print axioms Fresh.Interval.UnionFlow.Ports.expand
+#print axioms Fresh.Interval.UnionFlow.Ports.sound
+#print axioms Fresh.Interval.UnionFlow.Ports.complete
+#print axioms Fresh.Interval.UnionFlow.Ports.principal
+#print axioms Fresh.Interval.UnionFlow.Ports.size
+#print axioms Fresh.Interval.UnionFlow.Ports.bound
+#print axioms Fresh.Interval.UnionFlow.Ports.dispatch
+#print axioms Fresh.Interval.UnionFlow.Ports.infer
+#print axioms Fresh.Interval.UnionFlow.Ports.transfer
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold
