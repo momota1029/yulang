@@ -57,6 +57,48 @@ def examples : IO Unit := do
     IO.println (Json.mkObj [("source",toJson source),("writes", toJson writes),
       ("answers",toJson answers)]).compress
 
+/-- At most seven node writes and four yields, followed by exhaustion.
+    Mark the moment of each observation, including repeated empty ones.
+    A fifth yield or an unexpected residual operation fails the check. -/
+def observations : Nat → Nat → Tasks 0 Nat → Option (List Nat × List Nat)
+  | 0, _, _ => none
+  | fuel+1, count, tasks => do
+    match Logic.msplit s tasks with
+    | .endOfSearch => return (List.replicate count 4,[])
+    | .yield x rest =>
+      if count ≤ 1 then none else
+        let (ws,xs) ← observations fuel (count-1) rest
+        return ((x+10)::ws,x::xs)
+    | .request o p k =>
+      if o ≠ output then none else
+        let (ws,xs) ← observations fuel count (k 0)
+        return (p::ws,xs)
+
+def splitSource (decls : String) (plan : Plan) : String := Id.run do
+  let action := (plan.source.replace "flip::coin" "search::pick").replace "flip::reject" "search::reject"
+  let mut src := decls ++ "my report item = case item:\n" ++
+    "    :none -> {say 4; []}\n    :some (x, _) -> {say (x+10); [x]}\n" ++
+    "my part0 = msplit " ++ action ++ "\nmy result0 = report part0\n"
+  for i in [:4] do
+    src := src ++ s!"my part{i+1} = case part{i}:\n" ++
+      "    :none -> :none\n    :some (_, rest) -> msplit(rest())\n" ++
+      s!"my result{i+1} = report part{i+1}\n"
+  return src ++ "my xs = result0 + result1 + result2 + result3 + result4\n" ++
+    "xs\nmy $total=0\nfor x in xs: &total=$total+x\n$total"
+
+def splits : IO Unit := do
+  let program ← IO.FS.readFile "../examples/playground/msplit.yu"
+  let [decls,_] := program.splitOn "my digit ()" | throw (IO.userError "missing split program")
+  for plan in plans 2 do
+    let some (writes,answers) := observations 12 5 [fun _ => plan.trace]
+      | throw (IO.userError "unexpected search observation")
+    IO.println (Json.mkObj [("source",toJson (splitSource decls plan)),("writes",toJson writes),
+      ("answers",toJson answers)]).compress
+
 end Fresh.ScriptList.Compare
 
-def main := Fresh.ScriptList.Compare.examples
+def main (args : List String) : IO Unit :=
+  match args with
+  | [] => Fresh.ScriptList.Compare.examples
+  | ["--msplit"] => Fresh.ScriptList.Compare.splits
+  | _ => throw (IO.userError "usage: RunScriptLists.lean [--msplit]")

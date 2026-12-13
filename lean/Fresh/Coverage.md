@@ -237,10 +237,16 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 深さ2以下の全147通りの探索木から、Yulang の入力、解の列、出力順を生成する。
 [照合器](../../crates/yu-core/examples/run_program/script_lists.rs) が通常の
 スクリプトとして実行し、さらに解の列を `for` で集計した結果も検査する。
+`--msplit` を付けると、同じ木に [msplit.yu](../../examples/playground/msplit.yu)
+の定義を適用する。最大4解と終了の観測を含む5回分について、各頂点の出力に加え、
+解や終了を観測した位置に印を出して Lean の `Logic.msplit` の順序と照合する。
+これは有限な入力による実装の検査である。
 
 ```sh
 (cd lean && lake build Fresh.ScriptList --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --msplit) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 ```
 
