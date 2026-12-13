@@ -65,10 +65,21 @@ function stateCase() {
     return {label: "listen", source, expected: expected(1), edits};
 }
 
+function onceCase() {
+    const source = readFileSync(new URL("../../../examples/06_undet_once.yu", import.meta.url), "utf8");
+    assert.equal(source.split("each 1..").length, 2);
+    const edits = [2, 3, 4, 5, 6].map(n => [
+        source.replace("each 1..", "each " + n + ".."),
+        n <= 3 ? "just (3, 4, 5)" : "just (6, 8, 10)",
+    ]);
+    return {label: "once", source, expected: "just (3, 4, 5)", edits};
+}
+
 const search = process.argv[3] === "--search";
 const state = process.argv[3] === "--state";
-const checkReplay = search || state;
-const cases = state ? [stateCase()] : search ? searchCases() : standard;
+const once = process.argv[3] === "--once";
+const checkReplay = search || state || once;
+const cases = once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -83,9 +94,10 @@ async function measure(build, sample) {
     }
     function verify(out, expected) {
         assert.ok(session ? !out.error : out.ok, JSON.stringify(out.error ?? out.diagnostics));
-        if (state) {
+        if (state || once) {
             assert.equal(out.stdout, "");
-            assert.deepEqual(session ? out.roots : out.results.map(r => r.value), [expected]);
+            const prefix = once && session ? "opt::" : "";
+            assert.deepEqual(session ? out.roots : out.results.map(r => r.value), [prefix + expected]);
             return;
         }
         // Each example prints exactly one line per write. The old
