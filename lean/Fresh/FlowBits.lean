@@ -1,6 +1,6 @@
 import Fresh.UnionSchedule
 import Fresh.MonoIndex
-import Fresh.FlowComponents
+import Fresh.FlowBuckets
 
 /-! One machine word per center component, one bit per input in a
     batch. Any SCC numbering in descending topological order works.
@@ -14,29 +14,54 @@ structure Plan where
   rank : Nat → Nat
   edges : Graph
 
+def outside (rep : Nat → Nat) (e : Nat × Nat) := rep e.1 != rep e.2
+
 structure Valid (p : Plan) (g : Graph) : Prop where
   same : ∀ i j, p.rep i = p.rep j ↔ Path g i j ∧ Path g j i
   tied : ∀ i j, p.rep i = p.rep j → p.rank i = p.rank j
   falls : ∀ i j, (i,j) ∈ g → p.rep i = p.rep j ∨ p.rank j < p.rank i
-  perm : p.edges.Perm g
+  perm : p.edges.Perm (g.filter (outside p.rep))
   sorted : p.edges.Pairwise fun a b => p.rank b.1 ≤ p.rank a.1
 
 def fromState (g : Graph) (s : FlowOrder.State) : Plan :=
   let rank := FlowComponents.number s
-  ⟨FlowComponents.key s,rank,g.mergeSort fun a b => decide (rank b.1 ≤ rank a.1)⟩
+  let rep := FlowComponents.key s
+  ⟨rep,rank,(FlowBuckets.schedule rank g).filter (outside rep)⟩
 
 def plan (g : Graph) := fromState g (FlowComponents.compute g).1
 
 theorem planned (g) : Valid (plan g) g := by
-  obtain ⟨⟨_,r⟩,all,_⟩ := FlowComponents.partitioned g
+  obtain ⟨⟨n,r,short⟩,all,_⟩ := FlowComponents.partitioned g
   refine ⟨FlowComponents.equivalent r all, FlowComponents.tied _,
-    FlowComponents.falls r all, List.mergeSort_perm ..,?_⟩
-  let rank := FlowComponents.number (FlowComponents.compute g).1
-  have ord := List.pairwise_mergeSort
-    (le := fun (a b : Nat × Nat) => decide (rank b.1 ≤ rank a.1))
-    (by simp; exact fun _ _ _ h t => Nat.le_trans t h)
-    (by simp; exact fun _ _ => Nat.le_total ..) g
-  simpa only [plan,fromState,decide_eq_true_eq,rank] using ord
+    FlowComponents.falls r all,?_,?_⟩
+  · apply List.Perm.filter
+    apply FlowBuckets.perm
+    intro e mem
+    have m := all (List.mem_flatMap.mpr ⟨e,mem,by simp⟩ : e.1 ∈ FlowComponents.nodes g)
+    obtain ⟨k,h⟩ := Option.isSome_iff_exists.mp (r.ready.hit.mpr m)
+    simp only [FlowComponents.number,h,Option.getD]
+    exact Nat.lt_of_lt_of_le (r.small _ _ h) short
+  · exact List.Pairwise.filter _ (FlowBuckets.ordered ..).2
+
+theorem shorter (g) : (plan g).edges.length ≤ g.length :=
+  (planned g).perm.length_eq ▸ List.length_filter_le ..
+
+theorem between (g) (i j) :
+    (i,j) ∈ (plan g).edges ↔ (i,j) ∈ g ∧ ¬ Path g j i := by
+  rw [(planned g).perm.mem_iff,List.mem_filter]
+  simp only [outside,bne_iff_ne,ne_eq,(planned g).same]
+  exact ⟨fun ⟨e,h⟩ => ⟨e,fun b => h ⟨.next .refl e,b⟩⟩,
+    fun ⟨e,h⟩ => ⟨e,fun b => h b.2⟩⟩
+
+theorem cyclic (g) (back : ∀ i j, (i,j) ∈ g → Path g j i) :
+    (plan g).edges = [] := by
+  cases eq : (plan g).edges with
+  | nil => rfl
+  | cons e es =>
+    obtain ⟨i,j⟩ := e
+    have m : (i,j) ∈ (plan g).edges := by rw [eq]; exact .head _
+    obtain ⟨edge,no⟩ := (between ..).mp m
+    exact False.elim (no (back i j edge))
 
 
 abbrev Row := Index (BitVec 64)
@@ -152,7 +177,7 @@ def run (p : Plan) (is : List Nat) := sweep p (seed p is 0) p.edges
 
 theorem exact_bit (ok : Valid p g) {is : List Nat} {k x} (lt : k < 64) (src : is[k]? = some x) (j) :
     has p (run p is) j k ↔ Path g x j := by
-  have sub : p.edges ⊆ g := fun _ => ok.perm.mem_iff.mp
+  have sub : p.edges ⊆ g := fun _ m => (List.mem_filter.mp (ok.perm.subset m)).1
   constructor
   · apply sound ok _ sub
     intro i h
@@ -164,6 +189,10 @@ theorem exact_bit (ok : Valid p g) {is : List Nat} {k x} (lt : k < 64) (src : is
   · intro path
     induction path with
     | refl => exact keep p p.edges _ x k ((seeded p is 0 _ k lt).mpr ⟨k,x,src,(Nat.zero_add k).symm,rfl⟩)
-    | next _ e ih => exact closed ok _ sub ok.sorted _ _ _ _ (ok.perm.mem_iff.mpr e) ih
+    | @next a b _ e ih =>
+      by_cases eq : p.rep a = p.rep b
+      · simpa only [has,read,eq] using ih
+      exact closed ok _ sub ok.sorted _ _ _ _ (ok.perm.mem_iff.mpr
+        (List.mem_filter.mpr ⟨e,by simp [outside,eq]⟩)) ih
 
 end Fresh.FlowBits

@@ -76,12 +76,12 @@ def link (p : Plan) (t : Table) (i j : Nat) :=
 
 variable {p : Plan} {g : Graph}
 
-theorem transfers (ok : FlowBits.Valid p g) (xs) :
-    (groups p xs).2 = xs.length * g.length := by
+theorem transfers (p : Plan) (xs) :
+    (groups p xs).2 = xs.length * p.edges.length := by
   induction xs with
   | nil => simp [groups]
   | cons x xs ih =>
-    simp only [groups,scanned,List.length_cons,Nat.succ_mul,ih,ok.perm.length_eq]
+    simp only [groups,scanned,List.length_cons,Nat.succ_mul,ih]
     exact Nat.add_comm ..
 
 theorem selected (ok : FlowBits.Valid p g) (xs) (short : ∀ ys ∈ xs, ys.length ≤ 64) (i j) :
@@ -154,16 +154,18 @@ def packed (g : Graph) (is : List Nat) : Copies :=
     let (t,n) := groups q (chunks is)
     ⟨link q t,n,data.2⟩
 
+def crossing (g : Graph) := (FlowBits.plan g).edges.length
+
 theorem pack_exact (g xs) :
     (∀ i j, (packed g xs).test i j ↔ i ∈ xs ∧ Path g i j) ∧
-    (packed g xs).cost = passes xs.length * g.length := by
+    (packed g xs).cost = passes xs.length * crossing g := by
   unfold packed
   split
   next e => simp [e,passes]
   obtain ⟨joined,len,short⟩ := partition xs
   dsimp only
   rw [← FlowBits.plan.eq_def]
-  rw [transfers (FlowBits.planned g),len]
+  rw [transfers (FlowBits.plan g),len]
   exact ⟨fun i j => by rw [selected (FlowBits.planned g) _ short,joined],rfl⟩
 
 def prior (a : List (Nat × Scan)) (i j : Nat) :=
@@ -199,14 +201,20 @@ theorem exact_copy (g xs i j) :
   apply Bool.eq_iff_iff.mpr
   exact ((pack_exact ..).1 i j).trans (prior_exact ..).symm
 
-theorem bounded (g xs) :
-    (copies g xs).cost ≤ xs.length + (2 + passes xs.length) * g.length := by
+theorem reduced (g xs) :
+    (copies g xs).cost ≤ xs.length + 2 * g.length + passes xs.length * crossing g := by
   obtain ⟨_,len,cap⟩ := split_ok g xs g.length
   have le : passes (split g xs g.length).rest.length ≤ passes xs.length := by
     unfold passes; omega
-  have n := Nat.mul_le_mul_right g.length le
-  simp only [copies,(pack_exact ..).2,Nat.add_mul]
+  have n := Nat.mul_le_mul_right (crossing g) le
+  simp only [copies,(pack_exact ..).2]
   omega
+
+theorem bounded (g xs) :
+    (copies g xs).cost ≤ xs.length + (2 + passes xs.length) * g.length := by
+  rw [Nat.add_mul,← Nat.add_assoc]
+  exact Nat.le_trans (reduced ..) (Nat.add_le_add_left
+    (Nat.mul_le_mul_left _ (FlowBits.shorter g)) _)
 
 theorem individual_bound (g : Graph) (xs : List (Nat × Scan))
     (good : ∀ e ∈ xs, e.2 = walk g [] [e.1]) :
@@ -238,7 +246,9 @@ theorem no_worse (g xs) :
     rw [Nat.mul_add,Nat.mul_one] at h
     have pass : passes (split g xs g.length).rest.length ≤ (split g xs g.length).rest.length := by
       unfold passes; omega
-    have le := Nat.mul_le_mul_right g.length pass
+    have le : passes (split g xs g.length).rest.length * crossing g ≤
+        (split g xs g.length).rest.length * g.length :=
+      Nat.mul_le_mul pass (FlowBits.shorter g)
     have sum := congrArg (· * g.length) len
     simp only [Nat.add_mul] at sum
     simp only [copies,(pack_exact ..).2]
@@ -289,5 +299,16 @@ theorem total (as : List α) (sys xs) :
       (xs.length + (rounds xs.length + 7) * sys.edges.length) := by
   rw [Nat.add_mul,← Nat.add_assoc xs.length,← Nat.add_assoc]
   exact Nat.add_le_add (cost as sys xs) (setup_bound sys.edges xs)
+
+theorem total_reduced (as : List α) (sys xs) :
+    charged (solve as sys xs) ≤ as.length *
+      (sys.seeds.length + sys.bans.length + 2 * sys.edges.length) +
+      (xs.length + 9 * sys.edges.length + passes xs.length * crossing sys.edges) := by
+  have h := Interval.UnionFlow.cost as sys []
+  rw [List.length_nil,Nat.zero_mul,Nat.add_zero] at h
+  have le := Nat.add_le_add (Nat.add_le_add h (reduced sys.edges xs))
+    (setup_bound sys.edges xs)
+  apply Nat.le_trans le
+  omega
 
 end Fresh.FlowBatch

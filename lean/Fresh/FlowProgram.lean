@@ -8,7 +8,7 @@ namespace Fresh.FlowProgram
 open Interval.UnionFlow
 open Interval.UnionFlow.Returns (Catalog)
 open WordProgram (volume width width_bound)
-open FlowBatch (rounds)
+open FlowBatch (rounds crossing)
 
 def group (ds : Catalog) (d : Returns.Defs) (prev : Returns.Bank) (ids : List Nat) :
     Option Returns.Bank × Nat :=
@@ -72,6 +72,42 @@ theorem bounded (ds d prev gs w) (limit : ∀ g ∈ gs, g.length ≤ w) :
       simp only [WordProgram.Volume.cap,Nat.mul_add] at cost ⊢
       omega
 
+/-- Count only edges between distinct components, keeping multiplicity.
+    Like volume this is a specification of the bound, not compiler work. -/
+def external (ds : Catalog) (d : Returns.Defs) (prev : Returns.Bank) : Groups → Nat
+  | [] => 0
+  | ids::rest =>
+    let g := Returns.system ds d ids prev
+    crossing g.edges + match (Returns.checkGroup ds d prev ids).1 with
+      | none => 0
+      | some b => external ds d b rest
+
+theorem reduced (ds d prev gs w) (limit : ∀ g ∈ gs, g.length ≤ w) :
+    (infer ds d prev gs).2 ≤ (volume ds d prev gs).cap 9 +
+      FlowBatch.passes w * external ds d prev gs := by
+  induction gs generalizing prev with
+  | nil => exact Nat.zero_le _
+  | cons ids rest ih =>
+    let g := Returns.system ds d ids prev
+    have bound : (group ds d prev ids).2 ≤ atoms.length * weight g +
+        (ids.length + 9*g.edges.length + FlowBatch.passes ids.length * crossing g.edges) := by
+      have h := FlowBatch.total_reduced atoms g (ids.map fun i => (d i).param)
+      rw [List.length_map] at h
+      exact h
+    have le := limit ids (.head _)
+    have mul := Nat.mul_le_mul_right (crossing g.edges)
+      (show FlowBatch.passes ids.length ≤ FlowBatch.passes w by unfold FlowBatch.passes; omega)
+    simp only [g] at bound mul
+    simp only [infer,same_group,WordProgram.volume,external]
+    cases (Returns.checkGroup ds d prev ids).1 with
+    | none =>
+      simp only [WordProgram.Volume.cap,Nat.add_zero]
+      omega
+    | some next =>
+      have cost := ih next (fun g h => limit g (.tail _ h))
+      simp only [WordProgram.Volume.cap,Nat.mul_add] at cost ⊢
+      omega
+
 def analyze (m : Returns.Module) : Option Returns.Bank × Nat :=
   if m.deps.closed then infer m.catalog m.defs Returns.empty m.groups else (none,0)
 
@@ -81,11 +117,16 @@ theorem analyzed (m) : (analyze m).1 = Returns.analyze m := by
   · exact same_inference ..
   rfl
 
-theorem work (m) : (analyze m).2 ≤
-    (volume m.catalog m.defs Returns.empty m.groups).cap (rounds (width m.groups) + 7) := by
+def limit (m : Returns.Module) :=
+  let v := volume m.catalog m.defs Returns.empty m.groups
+  let k := width m.groups
+  min (v.cap (rounds k + 7))
+    (v.cap 9 + FlowBatch.passes k * external m.catalog m.defs Returns.empty m.groups)
+
+theorem work (m) : (analyze m).2 ≤ limit m := by
   unfold analyze
   split
-  · exact bounded _ _ _ _ _ (width_bound _)
+  · exact Nat.le_min.mpr ⟨bounded _ _ _ _ _ (width_bound _),reduced _ _ _ _ _ (width_bound _)⟩
   exact Nat.zero_le _
 
 variable {n : Nat} (p : Returns.Program n)
@@ -140,9 +181,6 @@ theorem initialized (jobs) : (boot p jobs).1 = WordProgram.boot p jobs := by
       split
       · simp only [emit,analyzed]
       · rfl
-
-def limit (m : Returns.Module) :=
-  (volume m.catalog m.defs Returns.empty m.groups).cap (rounds (width m.groups) + 7)
 
 theorem costs (jobs) :
     (boot p jobs).2 ≤ (compile p).2 ∧ (compile p).2 ≤ ((resolve p).map limit).getD 0 := by

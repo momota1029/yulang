@@ -8,11 +8,17 @@ open Fresh Fresh.Interval.UnionFlow
 def main : IO Unit := do
   let g : Components.Graph :=
     [(0,1),(1,0),(1,2),(3,2),(3,3),(64,65),(65,64),(65,66),(129,65),(130,1)]
+  -- Five of the ten edges are internal. Repeated external edges still count.
+  unless FlowBatch.crossing g == 5 && FlowBatch.crossing ((1,2)::g) == 6 do
+    throw (IO.userError "incorrect boundary edge count")
+  let cycle := FlowBatch.packed [(0,1),(1,0),(2,2)] (List.range 140)
+  unless cycle.cost == 0 && cycle.test 1 0 && !cycle.test 2 0 do
+    throw (IO.userError "internal edges should require no transfers")
   for n in [0,1,63,64,65,127,128,129,140] do
     let xs := (List.range n).reverse
     let queries := [0,1,2,3,64,65,66,129,130,141]
     let lots := FlowBatch.packed g xs
-    unless lots.cost == FlowBatch.passes n * g.length do
+    unless lots.cost == FlowBatch.passes n * 5 do
       throw (IO.userError "wrong number of transfers")
     let inputs := [0,0,0,0] ++ xs
     let fast := FlowBatch.copies g inputs

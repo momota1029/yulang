@@ -128,7 +128,7 @@ def compute (g : Graph) : State × Nat :=
   (out,top.pops + out.pops)
 
 theorem partitioned (g) :
-    (∃ n, Layers g (compute g).1 n) ∧ nodes g ⊆ (compute g).1.order ∧
+    (∃ n, Layers g (compute g).1 n ∧ n ≤ 3 * g.length) ∧ nodes g ⊆ (compute g).1.order ∧
       (compute g).2 ≤ 7*g.length := by
   let top := first (reverse g) (nodes g)
   obtain ⟨ready,all,short,cost⟩ := ordered (reverse g) (nodes g)
@@ -136,9 +136,10 @@ theorem partitioned (g) :
     fun a b e => all (List.mem_flatMap.mpr ⟨(a,b),e,by simp⟩)
   obtain ⟨final,hit,bound⟩ := ordered_pass ready ends (pre := []) (rest := top.order)
     rfl (start g) (List.nil_subset _)
-  refine ⟨⟨_,final⟩,List.Subset.trans all hit,?_⟩
   have h := potential_le g [] {}
   rw [node_count,show (reverse g).length = g.length by simp [reverse]] at cost
+  refine ⟨⟨_,final,?_⟩,List.Subset.trans all hit,?_⟩
+  · simp only [top]; omega
   simp only [top,compute] at bound ⊢
   omega
 
