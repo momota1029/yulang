@@ -641,6 +641,32 @@ def blockActions (i : Nat) : Returns.Block → List (Nat × Json) → List (Nat 
   | .cases _ _ a,t => blockActions i a t
   | .branch c a b,t => actions i c (blockActions i a (blockActions i b t))
 
+/-- Exercise every address, including private initializers and argument
+    types with no entry. The externally callable entries must agree with
+    both the full image and the source after the same initialization. -/
+def callsAfterStartup (src : String) (p : Returns.Program 0) (c : Tail.Choices 0)
+    (jobs : List Nat) (table : Returns.Table) : IO (Array Json) := do
+  let some file := p.compile | throw (IO.userError src)
+  let full := Returns.load file
+  let mut trials := #[]
+  for i in p.names do
+    for arg in [Value.num 2,.bit true,.text "x"] do
+      let key := Specialize.key i arg.kind
+      let entry := table.read key
+      let keep := !jobs.contains i || arg.kind == .bool
+      if entry.isSome != (keep && (full.read key).isSome) then throw (IO.userError src)
+      for depth in [0,1,3,8] do
+        let mut expected := Json.null
+        if entry.isSome && !jobs.contains i then
+          let v := Returns.Cells.startup (fun h => p.reference c jobs h depth) i arg .empty jobs
+          if v == .stuck ||
+              v != Returns.Cells.startup (Returns.Cells.loaded table depth) i arg .empty jobs ||
+              v != Returns.Cells.startup (Returns.Cells.loaded full depth) i arg .empty jobs then
+            throw (IO.userError src)
+          expected := observation v
+        trials := trials.push (Json.arr #[toJson i,outcome (.ok arg),toJson depth,expected])
+  return trials
+
 def programSample (src : String) (first count : Nat) (p : Returns.Program 0)
     (incomplete : String := "x") : IO Unit := do
   let jobs := List.range' first count
@@ -651,6 +677,7 @@ def programSample (src : String) (first count : Nat) (p : Returns.Program 0)
   let mut signatures := #[]
   let mut handlers : Array (Nat × Json) := #[]
   let mut slots : Array (Nat × Json) := #[]
+  let mut calls := #[]
   let compile (q : Returns.Program 0) :=
     if jobs.isEmpty then q.compile else q.boot jobs
   let alternative := compile {p with names := p.names.reverse}
@@ -659,6 +686,7 @@ def programSample (src : String) (first count : Nat) (p : Returns.Program 0)
   let mut rejection := none
   if let some image := file then
     let table := Returns.load image
+    calls ← callsAfterStartup src p c jobs table
     let other := Returns.load (alternative.getD [])
     let some main := table.read (Specialize.key 0 .bool) | throw (IO.userError src)
     ty := some (title main)
@@ -691,6 +719,7 @@ def programSample (src : String) (first count : Nat) (p : Returns.Program 0)
       rejection := some (Json.mkObj [("BeforeInitialization",.str incomplete)])
   IO.println (Json.mkObj [("source",.str src),("ty",toJson ty),("samples",.arr samples),
     ("entries",.arr #[]),("projections",.arr signatures),("handlers",toJson handlers),
+    ("calls",.arr calls),
     ("rejection",toJson rejection),("captures",toJson (count,slots)),("fuel",toJson 65536)]).compress
 
 def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Function)

@@ -19,6 +19,9 @@ struct Case {
     rejection: Option<Rejection>,
     ty: Option<String>,
     samples: Vec<(usize, Json)>,
+    // A missing result denotes an unavailable argument type or a private slot.
+    #[serde(default)]
+    calls: Vec<(usize, Value, usize, Option<Json>)>,
     entries: Vec<(usize, String, Vec<usize>)>,
     // The tagged compiler exports a vector of masks per input key.
     projections: Option<Vec<Projection>>,
@@ -63,6 +66,7 @@ pub(super) fn check(lib: &Prelude) {
     let (mut accepted, mut rejected, mut executions) = (0, 0, 0);
     let (mut handler_count, mut tokens) = (0, 0);
     let mut projected = 0;
+    let (mut callable, mut unavailable) = (0, 0);
     let mut reads = 0;
     let (mut instances, mut direct, mut switches) = (0, 0, 0);
     for line in io::stdin().lines() {
@@ -74,6 +78,7 @@ pub(super) fn check(lib: &Prelude) {
             rejection,
             ty,
             samples,
+            calls,
             mut entries,
             projections,
         } = serde_json::from_str(&line.unwrap()).unwrap();
@@ -85,6 +90,7 @@ pub(super) fn check(lib: &Prelude) {
                     "{source}"
                 );
                 assert!(projections.is_none_or(|p| p.is_empty()));
+                assert!(calls.is_empty());
                 rejected += 1;
             }
             Ok(p) => {
@@ -152,6 +158,24 @@ pub(super) fn check(lib: &Prelude) {
                     }
                 }
                 let linked = image.link().unwrap();
+                for (entry, arg, depth, expected) in calls {
+                    let actual = p.run(entry, arg.clone(), depth);
+                    assert_eq!(
+                        linked.run(entry, arg.clone(), depth),
+                        actual,
+                        "reloaded {entry}({arg}) at depth {depth}\n{source}"
+                    );
+                    assert_eq!(
+                        actual.map(outcome),
+                        expected,
+                        "{entry}({arg}) at depth {depth}\n{source}"
+                    );
+                    if expected.is_some() {
+                        callable += 1;
+                    } else {
+                        unavailable += 1;
+                    }
+                }
                 for (depth, expected) in samples {
                     let actual = p.run(0, Value::Bit(false), depth).unwrap();
                     assert_eq!(
@@ -169,6 +193,7 @@ pub(super) fn check(lib: &Prelude) {
     assert!(accepted > 0 && rejected > 0 && direct > 0 && switches > 0);
     println!("{reads} captured reads matched Lean");
     println!("{projected} entry signatures matched Lean for enum programs");
+    println!("{callable} calls and {unavailable} unavailable entries matched Lean after startup");
     println!("{handler_count} stored handlers, {tokens} tokens matched Lean");
     println!("{instances} entries, {direct} direct calls, {switches} tag switches matched Lean");
     println!("union programs: {accepted} accepted, {rejected} rejected, {executions} observations");

@@ -1,5 +1,5 @@
 import Fresh.UnionProgramRun
-import Fresh.UnionProgramStartup
+import Fresh.UnionProgramEntries
 
 /-! Selection, heads, shared interval inference, entry generation and
     execution for a single set of names. In particular, a caller returning
@@ -199,6 +199,42 @@ theorem shared {file} (ok : p.compile = some file) :
     have eq := (p.coherent model (b := b) (g := g) (t := t) ⟨pick,lg,cl,ty⟩).2.2 i mem
     exact ⟨mem,eq.symm ▸ use⟩
 
+/-- Public and private images are characterized using the same
+    selection, heads and source relation, for every initialization order.
+    Each individual query still has its own SCC interval witness. -/
+def Entries (c : Choices n) (h : Heads.Env) (r : Rel) (jobs : List Nat) (file : Image) :=
+  ∀ i k a u, (Cells.Kept jobs i a ∧ i ∈ p.names ∧ p.Unified c h r i k (atom a) u) ↔
+    ∃ e, (load file).read (key i a) = some e ∧ e.Offers k u
+
+def Linked (full : Image) (booted : List Nat → Option Image) :=
+  ∃ c h r, p.Model c h r ∧ p.routes.Methods c ∧ (p.lower c).Effects ∧
+    p.Entries c h r [] full ∧
+    ∀ jobs small, booted jobs = some small → Retains jobs full small ∧
+      p.Entries c h r jobs small ∧
+      ∀ i e d (v : Value), (load small).read (key i v.kind) = some e →
+        Cells.Agrees p.catalog e (Cells.startup (fun b => p.reference c jobs b d) i v .empty jobs)
+          (Cells.startup (Cells.loaded (load small) d) i v .empty jobs)
+
+theorem linked {full} (ok : p.compile = some full) : p.Linked full p.boot := by
+  obtain ⟨c,h,r,m,entries⟩ := p.shared ok
+  have all (i k a u) : (i ∈ p.names ∧ p.Unified c h r i k (atom a) u) ↔
+      ∃ e, (load full).read (key i a) = some e ∧ e.Offers k u := by
+    rw [← entries]
+    exact and_congr_right fun mem => (p.unified m mem ..).symm
+  refine ⟨c,h,r,m,p.routes.methods m.1.2,
+    Heads.Source.effects ((p.solution_iff c m.2.1.1 r).mpr m.2.2.2),?_,?_⟩
+  · intro i k a u
+    simpa only [Cells.Kept,List.not_mem_nil,not_false_eq_true,true_or,true_and] using all i k a u
+  · intro jobs small built
+    obtain ⟨file,same,_,_,ret⟩ := p.prune built
+    cases Option.some.inj (same.symm.trans ok)
+    refine ⟨ret,?_,fun _ _ d v => p.initialized built m.1 d v⟩
+    intro i k a u
+    rw [all]
+    by_cases keep : i ∉ jobs ∨ a = .bool
+    · simp only [Cells.Kept,keep,true_and,ret.entry,ite_true]
+    simp only [Cells.Kept,keep,false_and,ret.entry,ite_false,reduceCtorEq,exists_false]
+
 /-- Private initializers and the main entry use the same public relation.
     Each type is instantiated at the private Bool address. -/
 def Together (jobs : List Nat) (k : Kind) (u : Row) :=
@@ -250,6 +286,9 @@ theorem budget (f : Nat) :
 /-- A single choice for the whole program, including unused declarations,
     every exported input kind and the entire initialization sequence. -/
 structure Guarantees (out : Option Image) (booted : List Nat → Option Image) : Prop where
+  linked : ∀ file, out = some file → p.Linked file booted
+  eligible : ∀ jobs, (∃ small, booted jobs = some small) ↔
+    ∃ full, out = some full ∧ p.Available jobs ∧ Cells.Present (load full) (0::jobs)
   selection : ∀ c, p.resolve = some c ↔ p.Selected c
   methods : ∀ c, p.Selected c → p.routes.Methods c
   unified : ∀ {c h r}, p.Model c h r → ∀ i ∈ p.names, ∀ k a u,
@@ -290,6 +329,8 @@ structure Guarantees (out : Option Image) (booted : List Nat → Option Image) :
       (Cells.startup (Cells.loaded (load file) d) i v .empty jobs)
 
 theorem end_to_end : p.Guarantees p.compile p.boot where
+  linked := fun _ => p.linked
+  eligible := p.eligible
   selection := p.resolved
   unified := fun m _ => p.unified m
   demandWork := fun c h prev ids =>

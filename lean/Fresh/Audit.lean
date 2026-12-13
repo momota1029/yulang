@@ -10664,6 +10664,27 @@ def start (fuel : Nat) :=
 #guard start 1 == some .timeout
 #guard start 128 == some (.ok (.tagged 0 1 (.bit true)))
 
+-- The captured payload at 19 is the Bool returned by the recursive
+-- producer after the role and handler chain. Slot 20 holds its Int
+-- argument. The two uses of role 7 become related via the 4 → 5 edge.
+def constrained (ids : List Nat) (shared : Bool) (name : Nat) : Returns.Program 0 :=
+  {captured ids with occurrences := some ⟨fun i => if i == 3 then [0,1,2,3] else [],fun
+    | 0 => ⟨4,[{center := 82,upper := [81]}],[(0,{center := 19})]⟩
+    | 1 => ⟨5,[{center := 83,upper := [if shared then 81 else 84]}],[(0,{center := 20})]⟩
+    | 2 => ⟨7,[{center := 82}],[(0,{center := 19})]⟩
+    | _ => ⟨7,[{center := 83}],[(name,{center := 20})]⟩⟩}
+
+#guard ((constrained [1] false 0).boot [3]).isSome
+#guard (constrained [1] true 0).compile.isNone
+#guard ((constrained [1] true 0).boot [3]).isNone
+#guard ((constrained [1,2] true 1).boot [3]).isNone
+#guard ((constrained [1] true 1).compile.bind fun file =>
+    (Returns.load file).read (Specialize.key 3 .str)).isSome
+#guard ((constrained [1] true 1).boot [3] |>.map fun file =>
+    ((Returns.load file).read (Specialize.key 3 .str)).isNone &&
+    Returns.Cells.startup (Returns.Cells.loaded (Returns.load file) 9) 0 (.bit false) .empty [3]
+      == .ok (.tagged 0 1 (.bit true))) == some true
+
 end Fresh.Interval.UnionFlow.ProgramTests
 
 namespace Fresh.Interval.UnionFlow.Returns.DemandTests
@@ -10737,6 +10758,9 @@ end Fresh.Interval.UnionFlow.Returns.DemandTests
 #print axioms Fresh.RoleDemand.Scope.congr
 #print axioms Fresh.Interval.UnionFlow.Returns.role_work
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.unified
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.prune
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.eligible
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.linked
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.end_to_end
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.simulation
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.solution_iff
