@@ -99,6 +99,10 @@ open Fresh
 #print axioms Fresh.ScriptList.Port.reuse
 #print axioms Fresh.ScriptList.Port.forward
 #print axioms Fresh.ScriptList.Port.replies
+#print axioms Fresh.ScriptCenters.sound
+#print axioms Fresh.ScriptCenters.least
+#print axioms Fresh.ScriptCenters.complete
+#print axioms Fresh.ScriptCenters.bound
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold

@@ -331,6 +331,16 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 `replies` は複数の返答が `Replay.compiled` のリスト入力に必要な対応を満たすことを
 示す。数値変換の丸め、操作の名前解決、Rust の全命令の検証は含まない。
 
+[ScriptCenters](ScriptCenters.lean) は、handler の各腕や値の転送で同じリストの
+型引数を保つ必要がある位置を無向辺でつなぐ。`complete` はすべての型指定と
+辺を満たす割り当てがある場合に限って探索が成功することを示す。`sound` は
+返した割り当てが全制約を満たすこと、`least` は決めた型がすべての解で
+必要になることを示す。型を指定していない連結成分は未確定のまま残す。
+`bound` は、矛盾がある場合も含めた取り出し回数の上界を型指定数と辺数の
+2倍の和とする。隣接リストの構築、検索、ソースからの辺の抽出は含まない。
+[Rust の実装](../../crates/yu-core/src/effect/nominal/syntax/script/centers.rs) は
+スカラーかリストかを確定した後で、リストの位置に限って探索する。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の
