@@ -12,8 +12,13 @@ pub(super) enum Part<T> {
 /// specifiers and escapes here so they can never silently disappear.
 pub(super) fn parse<T>(
     rhs: &Node,
-    mut resolve: impl FnMut(Node) -> Result<T, Node>,
+    resolve: impl FnMut(Node) -> Result<T, Node>,
 ) -> Result<Vec<Part<T>>, Node> {
+    let literal = only(&abort_arg(rhs)?, K::StringLiteral)?;
+    parts(&literal, resolve)
+}
+
+pub(super) fn abort_arg(rhs: &Node) -> Result<Node, Node> {
     let mut expr = rhs.children();
     let (Some(module), Some(op), Some(arg), None) =
         (expr.next(), expr.next(), expr.next(), expr.next())
@@ -28,7 +33,13 @@ pub(super) fn parse<T>(
     {
         return Err(rhs.clone());
     }
-    let literal = only(&only(&arg, K::OperatorChain)?, K::StringLiteral)?;
+    only(&arg, K::OperatorChain)
+}
+
+pub(super) fn parts<T>(
+    literal: &Node,
+    mut resolve: impl FnMut(Node) -> Result<T, Node>,
+) -> Result<Vec<Part<T>>, Node> {
     let mut parts = Vec::new();
     for part in literal.children_with_tokens() {
         match part.kind() {

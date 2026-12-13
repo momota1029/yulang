@@ -14,6 +14,10 @@
 - [run_scalar](../../crates/yu-core/examples/run_scalar.rs) は Yulang で書いた単引数の相互再帰、
   整数と真偽値の束縛、入れ子の呼び出しをこの推論器に渡す。[生成物](ScalarCallsImage.lean) は
   呼び出し側も含む。[Lean との照合](../RunScalar.lean) は保存後に VM と Cranelift で実行する。
+- [run_program](../../crates/yu-core/examples/run_program.rs) は単引数の再帰群で整数、真偽値、文字列の
+  [union と never](UnionInterval.lean) を推論する。`if`、真偽値の `case`、非末尾呼び出し、
+  文字列補間、`builtin::abort` を [VM](../../crates/yu-core/src/recursive/branch/vm.rs) で実行する。
+  [Lean の命令生成](UnionCode.lean) は番号を付けた式を受け取る。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、
   [run_enum](../../crates/yu-core/examples/run_enum.rs) は名前付き enum の構築と一つの
   `case` を VM で実行する。`opt` と `result` の constructor は公開された glob から解決する。
@@ -43,11 +47,11 @@
 | 仕様 | Lean にある判断や計算の例 | Rust で未実装、または単相化まで届かない部分 |
 | --- | --- | --- |
 | [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | モジュールをまたぐ名前解決、一般の演算子定義と優先順位を含む式の型付け、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
-| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 単相化の実行値は整数と真偽値。浮動小数点、文字列、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
+| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 文字列はタグ付き VM で扱う。文字列の単相化、浮動小数点、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
-| §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。一般の条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、再帰群との統合は未接続 |
+| §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。真偽値の分岐を超える条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、handler と再帰群の統合は未接続 |
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean)、[読み出しと再開](ShallowFold.lean) | `for` と制御移動、label、`labeled`、一般の `sub` と `do`、複数の参照や関数に渡した参照、任意の更新式と外部の effect |
-| [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。一般の union・intersection・never、再帰型、多引数の構築子、record 合成と省略可能 field、複合 payload を持つ enum、任意の struct の構築、多相 field と一般の式・辞書との接続が残る |
+| [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。基本型の集合と空集合を超える union・intersection、再帰型、多引数の構築子、record 合成と省略可能 field、複合 payload を持つ enum、任意の struct の構築、多相 field と一般の式・辞書との接続が残る |
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
 | [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、任意の引数と応答の表現、再帰群から残余行と継続を扱う命令への変換 |
 | **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。値と行を同じソースから推論して相互に更新する処理、混在する role・field 制約の解決、handler を含む選択先のコード生成は未接続 |

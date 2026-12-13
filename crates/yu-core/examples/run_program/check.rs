@@ -1,0 +1,51 @@
+use super::{Exit, Outcome, Prelude, Value, io, result};
+use serde::Deserialize;
+use serde_json::{Value as Json, json};
+use yu_core::{effect::nominal::syntax::Cause, recursive::branch::Error};
+
+#[derive(Deserialize)]
+struct Case {
+    source: String,
+    ty: Option<String>,
+    samples: Vec<(usize, Json)>,
+}
+
+fn outcome(exit: Exit<Outcome>) -> Json {
+    match exit {
+        Exit::Return(Outcome::Value(Value::Num(n))) => json!({"Num": n.to_string()}),
+        Exit::Return(Outcome::Value(Value::Text(t))) => json!({"Text": t}),
+        Exit::Return(Outcome::Value(Value::Bit(b))) => json!({"Bit": b}),
+        Exit::Return(Outcome::Timeout) => json!("Timeout"),
+        Exit::Abort(t) => json!({"Abort": t}),
+    }
+}
+
+pub(super) fn check(lib: &Prelude) {
+    let (mut accepted, mut rejected, mut executions) = (0, 0, 0);
+    for line in io::stdin().lines() {
+        let Case {
+            source,
+            ty,
+            samples,
+        } = serde_json::from_str(&line.unwrap()).unwrap();
+        match lib.compile_program(source.as_str().into()) {
+            Err(e) => {
+                assert_eq!(e.cause, Cause::Branch(Error::Inconsistent), "{source}");
+                assert!(ty.is_none() && samples.is_empty(), "{source}");
+                rejected += 1;
+            }
+            Ok(p) => {
+                assert_eq!(Some(result(&p)), ty, "{source}");
+                assert!(!samples.is_empty(), "{source}");
+                for (depth, expected) in samples {
+                    let actual = p.run(0, Value::Bit(false), depth).unwrap();
+                    assert_eq!(outcome(actual), expected, "depth {depth}\n{source}");
+                    executions += 1;
+                }
+                accepted += 1;
+            }
+        }
+    }
+    assert!(accepted > 0 && rejected > 0);
+    println!("union programs: {accepted} accepted, {rejected} rejected, {executions} observations");
+}

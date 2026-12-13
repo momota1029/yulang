@@ -98,7 +98,7 @@ fn boolean(node: &Node) -> Result<Option<Value>, Diagnostic> {
 }
 
 impl Prelude {
-    pub(super) fn literal(&self, chain: &Node) -> Result<Option<Value>, Diagnostic> {
+    pub(in super::super) fn literal(&self, chain: &Node) -> Result<Option<Value>, Diagnostic> {
         let mut parts = chain.children();
         let Some(first) = parts.next() else {
             return Err(unsupported(chain));
@@ -113,7 +113,10 @@ impl Prelude {
         }
     }
 
-    pub(super) fn binary(&self, chain: &Node) -> Result<Option<(Node, Infix, Node)>, Diagnostic> {
+    pub(in super::super) fn binary(
+        &self,
+        chain: &Node,
+    ) -> Result<Option<(Node, Infix, Node)>, Diagnostic> {
         let mut parts = chain.children();
         if let (Some(a), Some(op), Some(b), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())

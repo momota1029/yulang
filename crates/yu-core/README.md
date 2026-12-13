@@ -44,6 +44,31 @@ cargo run -q --locked -p yu-core --no-default-features --features jit --example 
   構文木の変換、JSON と機械語は証明に含まない。
   [照合用の入力](../../lean/RunScalar.lean) で Lean と Rust の出力を比較する。
 
+## 分岐に文字列と never があるとき
+
+[run_program](examples/run_program.rs) は最後の式の型を実行前に表示できる。
+
+```sh
+cargo run -q --locked -p yu-core --features syntax --example run_program -- --type <<'EOF'
+my id x = x
+my check b = if b: id "ok" else: builtin::abort "missing"
+check false
+EOF
+```
+
+結果は `str`。異常終了の枝は値を返さないため、`never | str` は `str` になる。
+`-- --type` を外すと実行し、この入力では標準エラーに `missing` を出して終了する。
+両腕が異常終了なら型は `never`。一方の腕を整数に、もう一方を文字列にすると `int | str` になる。
+
+[Prelude::compile_program](src/effect/nominal/syntax/branch.rs) は単引数関数、相互再帰、
+順に評価する値束縛、非末尾呼び出し、整数の `+`・`-`・`==`、通常の文字列補間、
+`if` と真偽値の二腕の `case` を扱う。関数が外側の計算済みの値を捕捉する場合や、
+ユーザー定義の表示変換は対象外。再帰群をまたぐ呼び出しでは
+[型の上下限と引数から結果への依存](src/recursive/branch/infer.rs) を使う。
+[VM](src/recursive/branch/vm.rs) はタグ付きの値を使い、入口を含む呼び出しの深さを制限する。
+整数・真偽値に特化した上の単相化と Cranelift には未接続。
+[Lean と Rust の照合](../../lean/RunUnion.lean) は拒否、結果の型、値、異常終了、深さ制限を比較する。
+
 ## Yulang の enum と case を試す
 
 `syntax` feature を有効にすると [syntax::compile](src/effect/nominal/syntax.rs) が

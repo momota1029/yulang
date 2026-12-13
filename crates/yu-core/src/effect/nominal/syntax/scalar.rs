@@ -82,7 +82,10 @@ impl Prelude {
         scope.compile(functions, lines, result)
     }
 
-    fn binding(&self, node: &Node) -> Result<(String, Option<String>, Node), Diagnostic> {
+    pub(super) fn binding(
+        &self,
+        node: &Node,
+    ) -> Result<(String, Option<String>, Node), Diagnostic> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         if !tokens(&head).map(|t| t.kind()).eq([K::MyKw, K::Equals]) {
             return Err(unsupported(&head));

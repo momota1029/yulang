@@ -7,6 +7,7 @@ use yu_syntax::{
 };
 
 mod acts;
+mod branch;
 mod callbacks;
 mod case_table;
 pub mod cases;
@@ -54,6 +55,7 @@ pub enum Cause {
     IntegerRange,
     Type(Error),
     Recursive(crate::recursive::Error),
+    Branch(crate::recursive::branch::Error),
 }
 
 pub fn compile(text: Arc<str>) -> Result<Checked, Diagnostic> {

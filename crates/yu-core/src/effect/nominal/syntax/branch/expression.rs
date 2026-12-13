@@ -1,0 +1,134 @@
+use super::super::{
+    children,
+    expressions::{argument, number, strip},
+    identifier,
+    message::{self, Part},
+    operators::Infix,
+    tokens,
+};
+use super::{Diagnostic, Expr, K, Name, Node, Scope, Value, convert, one, unsupported};
+use crate::recursive::branch::Op;
+
+impl Scope<'_> {
+    pub(super) fn expr(&self, node: &Node) -> Result<Expr, Diagnostic> {
+        let chain = strip(node)?;
+        if let Some(v) = self.lib.literal(&chain)? {
+            return Ok(Expr::Literal(convert(v)));
+        }
+        if let Some((a, op, b)) = self.lib.binary(&chain)? {
+            let op = match op {
+                Infix::Add => Op::Add,
+                Infix::Sub => Op::Sub,
+                Infix::Eq => Op::Eq,
+                Infix::Other => return Err(unsupported(&chain)),
+            };
+            return Ok(Expr::Binary(
+                op,
+                Box::new(self.atom(&a)?),
+                Box::new(self.atom(&b)?),
+            ));
+        }
+        let mut parts = chain.children();
+        let first = parts.next().ok_or_else(|| unsupported(&chain))?;
+        let Some(tail) = parts.next() else {
+            return self.atom(&first);
+        };
+        if tail.kind() == K::PathTail {
+            let msg = message::abort_arg(&chain).map_err(|n| unsupported(&n))?;
+            return Ok(Expr::Abort(Box::new(self.expr(&msg)?)));
+        }
+        if first.kind() == K::IdentifierExpression
+            && parts.next().is_none()
+            && let Name::Function(i) = self.resolve(&first)?
+        {
+            return Ok(Expr::Call(i, Box::new(self.expr(&argument(&tail)?)?)));
+        }
+        Err(unsupported(&chain))
+    }
+
+    fn atom(&self, n: &Node) -> Result<Expr, Diagnostic> {
+        match n.kind() {
+            K::ParenthesizedExpression
+                if tokens(n).map(|t| t.kind()).eq([K::LParen, K::RParen]) =>
+            {
+                self.expr(&one(n, K::OperatorChain)?)
+            }
+            K::IntegerLiteral => Ok(Expr::Literal(Value::Num(number(n)?))),
+            K::IdentifierExpression => match identifier(n)?.as_str() {
+                "true" => Ok(Expr::Literal(Value::Bit(true))),
+                "false" => Ok(Expr::Literal(Value::Bit(false))),
+                _ => match self.resolve(n)? {
+                    Name::Slot(i) => Ok(Expr::Read(i)),
+                    Name::Literal(v) => Ok(Expr::Literal(v)),
+                    _ => Err(unsupported(n)),
+                },
+            },
+            K::StringLiteral => self.string(n),
+            K::IfExpression => {
+                let [yes, no] = children(n, [K::IfArm, K::ElseArm])?;
+                let [c, a] = children(&yes, [K::Condition, K::OperatorChain])?;
+                self.branch(&c, &a, &one(&no, K::OperatorChain)?)
+            }
+            K::CaseExpression => self.case(n),
+            _ => Err(unsupported(n)),
+        }
+    }
+
+    fn branch(&self, test: &Node, yes: &Node, no: &Node) -> Result<Expr, Diagnostic> {
+        Ok(Expr::Branch(
+            Box::new(self.expr(&one(test, K::OperatorChain)?)?),
+            Box::new(self.expr(yes)?),
+            Box::new(self.expr(no)?),
+        ))
+    }
+
+    fn case(&self, n: &Node) -> Result<Expr, Diagnostic> {
+        let [test, block] = children(n, [K::CaseScrutinee, K::CaseBlock])?;
+        let mut arms = [None, None];
+        for arm in block.children().filter(|n| n.kind() != K::CaseArmSeparator) {
+            if arm.kind() != K::CaseArm {
+                return Err(unsupported(&arm));
+            }
+            let [pat, b] = children(&arm, [K::Pattern, K::OperatorChain])?;
+            let head = one(&pat, K::IdentifierPattern)?;
+            let index = match identifier(&head)?.as_str() {
+                "false" => 0,
+                "true" => 1,
+                _ => return Err(unsupported(&pat)),
+            };
+            if arms[index].replace(b).is_some() {
+                return Err(unsupported(&arm));
+            }
+        }
+        let [Some(no), Some(yes)] = arms else {
+            return Err(unsupported(&block));
+        };
+        self.branch(&test, &yes, &no)
+    }
+
+    fn string(&self, node: &Node) -> Result<Expr, Diagnostic> {
+        let parts = message::parts(node, Ok).map_err(|n| unsupported(&n))?;
+        let mut chunks = Vec::with_capacity(parts.len());
+        for part in parts {
+            chunks.push(match part {
+                Part::Text(t) => Expr::Literal(Value::Text(t)),
+                Part::Value(e) => Expr::Display(Box::new(self.expr(&e)?)),
+            });
+        }
+        let parts_len = chunks.len();
+        Ok(concat(&mut chunks.into_iter(), parts_len))
+    }
+}
+
+// Preserve left-to-right evaluation and avoid deep left-associated appends.
+fn concat(parts: &mut impl Iterator<Item = Expr>, n: usize) -> Expr {
+    match n {
+        0 => Expr::Literal(Value::Text("".into())),
+        1 => parts.next().unwrap(),
+        _ => Expr::Binary(
+            Op::Append,
+            Box::new(concat(parts, n / 2)),
+            Box::new(concat(parts, n - n / 2)),
+        ),
+    }
+}

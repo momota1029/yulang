@@ -1,0 +1,71 @@
+import Fresh.UnionCode
+import Lean.Data.Json
+
+/-! Compare the two branch syntaxes with the same resolved term. Include
+    rejected declarations and calls as well as observations at several depths. -/
+namespace Fresh.Interval.UnionFlow.Export
+open Lean (Json toJson)
+
+def outcome : Outcome → Json
+  | .ok (.num n) => Json.mkObj [("Num",toJson (toString n))]
+  | .ok (.bit b) => Json.mkObj [("Bit",toJson b)]
+  | .ok (.text t) => Json.mkObj [("Text",toJson t)]
+  | .abort msg => Json.mkObj [("Abort",toJson msg)]
+  | .timeout => .str "Timeout"
+  | .stuck => .str "Stuck"
+
+def label : Base → String
+  | .int => "int"
+  | .str => "str"
+  | .bool => "bool"
+
+def shape (t : Base → Bool) : String :=
+  match (atoms.filter t).map label with
+  | [] => "never"
+  | parts => String.intercalate " | " parts
+
+def sample (src : String) (d : Defs) (gs : Groups) : IO Unit := do
+  let code := compile d gs 0 .bool
+  let mut samples := #[]
+  if let some p := code then
+    for n in [0,1,2,3,4,7,12] do
+      let v := run d n 0 (.bit false)
+      if v != drive p.code n 0 (.bit false) then throw (IO.userError src)
+      samples := samples.push (toJson (n,outcome v))
+  IO.println (Json.mkObj [("source",toJson src),("ty",toJson (code.map fun p => shape p.returns)),
+    ("samples",.arr samples)]).compress
+
+def choices (i : Nat) : List (String × Expr) :=
+  [("\"ok\"",.lit i (.text "ok")), ("1",.lit i (.num 1)),
+   ("id false",.call i 1 (.lit (i+1) (.bit false))),
+   ("builtin::abort \"bad\"",.abort i (.lit (i+1) (.text "bad"))),
+   ("builtin::abort 1",.abort i (.lit (i+1) (.num 1))),
+   ("\"%{b}\"",.display i (.read 5))]
+
+def parity (i f : Nat) (done : Expr) : Def :=
+  ⟨i,.branch (i+1) (.binary (i+2) .eq (.read i) (.lit (i+3) (.num 0))) done
+      (.call (i+4) f (.binary (i+5) .sub (.read i) (.lit (i+6) (.num 1))))⟩
+
+def cases : IO Unit := do
+  for (l,left) in choices 7 do
+    for (r,right) in choices 9 do
+      for (t,test) in [("true",Value.bit true),("false",.bit false),("0",.num 0)] do
+        let d : Defs := fun
+          | 0 => ⟨0,.call 1 1 (.call 2 2 (.lit 3 test))⟩
+          | 1 => ⟨4,.read 4⟩
+          | _ => ⟨5,.branch 6 (.read 5) left right⟩
+        for body in ["if b: " ++ l ++ " else: " ++ r,
+            "case b: false -> " ++ r ++ ", true -> " ++ l] do
+          sample ("my id x = x\nmy pick b = " ++ body ++ "\nid (pick " ++ t ++ ")") d [[1],[2],[0]]
+  for n in [0,1,4,5,12] do
+    let d : Defs := fun
+      | 0 => ⟨0,.call 1 1 (.lit 2 (.num n))⟩
+      | 1 => parity 3 2 (.lit 10 (.text "even"))
+      | _ => parity 11 1 (.abort 18 (.lit 19 (.text "odd")))
+    sample ("my even n = if n == 0: \"even\" else: odd (n - 1)\n" ++
+      "my odd n = if n == 0: builtin::abort \"odd\" else: even (n - 1)\neven " ++ toString n)
+      d [[1,2],[0]]
+
+end Fresh.Interval.UnionFlow.Export
+
+def main := Fresh.Interval.UnionFlow.Export.cases
