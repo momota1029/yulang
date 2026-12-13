@@ -1,4 +1,4 @@
-import Fresh.WordControl
+import Fresh.FlowProgram
 
 /-! The checked executable, including inference and entry selection, is
     the oracle. Generate the corresponding scripts with no precomputed
@@ -24,7 +24,7 @@ def emitCases (expected : Bool) : IO Unit := do
     for (y,j) in numbers.zipIdx do
       let name := s!"test{j}"
       unless expected do IO.println s!"my {name} x = x {symbol} ({y})"
-      let some file := compile (program op y)
+      let some file := (FlowProgram.compile (program op y)).1
         | throw (IO.userError s!"no image for x {symbol} {y}")
       let run := vm (install file) id 1
       for x in numbers do
@@ -74,7 +74,7 @@ def resultOf (f : Returns.Exec) (program : Block) : IO Int := do
   throw (IO.userError "reference loop exceeded test budget")
 
 def emitCases (expected : Bool) : IO Unit := do
-  let some file := WordProgram.compile (WordProgram.Compare.program .add 1)
+  let some file := (FlowProgram.compile (WordProgram.Compare.program .add 1)).1
     | throw (IO.userError "increment missing")
   let f := machine file 1
   for n in [0,1,2,5,20] do
