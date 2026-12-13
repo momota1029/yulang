@@ -113,6 +113,8 @@ impl Prelude {
             methods: HashMap::new(),
             casts: HashMap::new(),
             depth: 0,
+            region: Rc::new(()),
+            next_cell: 0,
             junction: None,
             conditions: Vec::new(),
             labels: Vec::new(),

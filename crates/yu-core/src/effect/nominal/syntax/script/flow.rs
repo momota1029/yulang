@@ -7,6 +7,7 @@ pub(super) struct Env {
     names: HashMap<String, Data>,
     pub exits: HashMap<crate::effect::Mark, usize>,
     pub condition: Option<usize>,
+    pub marker: Option<(Node, Data)>,
     pub loop_label: Option<labels::Loop>,
 }
 
@@ -124,6 +125,17 @@ impl Driver<'_> {
         binder: Option<String>,
         body: &Node,
     ) -> Check<Data> {
+        self.handle(env, mark, binder, body, |d, e| d.expr(e, body))
+    }
+
+    pub(super) fn handle(
+        &mut self,
+        env: &Env,
+        mark: crate::effect::Mark,
+        binder: Option<String>,
+        site: &Node,
+        argument: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
+    ) -> Check<Data> {
         let mut local = env.clone();
         let label = self.open();
         if let Some(name) = binder {
@@ -136,8 +148,8 @@ impl Driver<'_> {
             );
         }
         local.exits.insert(mark, label);
-        let value = self.expr(&mut local, body)?;
-        self.close(label, value, body)
+        let value = argument(self, &mut local)?;
+        self.close(label, value, site)
     }
 
     pub(super) fn for_in(&mut self, env: &mut Env, site: &Node) -> Check<Data> {

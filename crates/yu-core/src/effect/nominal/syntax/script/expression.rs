@@ -51,27 +51,38 @@ impl Driver<'_> {
                 let group = condition::parse(self.lib, &nodes, n)?;
                 self.group(env, group, n)
             }
-            K::LambdaExpression => Ok(Data::Lambda(
-                Rc::new(env.clone()),
-                identifier(n)?,
-                single(n)?,
-            )),
+            K::LambdaExpression => {
+                if let Some(pat) = n.first_child().filter(|p| p.kind() == K::Pattern) {
+                    super::super::binders::distinct(&pat)?;
+                } else {
+                    identifier(n)?;
+                }
+                Ok(Data::Lambda(Rc::new(env.clone()), n.clone()))
+            }
             K::ForStatement => self.for_in(env, n),
             K::MlArgument => self.expr(env, &single(n)?),
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
             K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
             K::StringLiteral => self.string(env, n),
             K::IdentifierExpression | K::NullfixOperatorUse => {
+                if let Some((marker, k)) = &env.marker
+                    && marker == n
+                {
+                    return Ok(k.clone());
+                }
                 if let Some(name) = labels::name(n) {
                     return self.lookup(env, &name, n);
                 }
                 if let Some(t) = tokens(n).next()
                     && t.kind() == K::SigilIdentifier
                 {
+                    if let Some(name) = references::key(n) {
+                        return self.lookup(env, &name, n);
+                    }
                     let Data::Cell(v) = self.lookup(env, t.text(), n)? else {
                         return Err(mismatch(n));
                     };
-                    return self.snapshot(&v, n);
+                    return self.read_cell(&v, n);
                 }
                 let name = identifier(n)?;
                 if tokens(n).count() != 1 {
@@ -128,6 +139,23 @@ impl Driver<'_> {
                 }))
             }
             Group::Operand(xs) => self.apply(env, xs, site),
+            Group::Binary(Infix::Pipe, arg, callee) => {
+                // The same order and callback boundary as ordinary application.
+                // A handler gets the unevaluated left operand.
+                if let Group::Operand([head]) = callee.as_ref()
+                    && head.kind() == K::IdentifierExpression
+                    && let name = identifier(head)?
+                    && let Some(mark) = self.lib.escapes.handlers.get(&name)
+                    && env.get(&name).is_none()
+                    && self.globals.get(&name).is_none()
+                {
+                    return self
+                        .handle(env, mark.clone(), None, site, |d, e| d.group(e, *arg, site));
+                }
+                let f = self.group(env, *callee, site)?;
+                let x = self.group(env, *arg, site)?.protected(env);
+                self.supply(env, f, x, site)
+            }
             Group::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
                 let left = self.condition(env, site, |d, e| d.group(e, *a, site))?;
                 // A single conditional jump skips the entire right operand,
@@ -171,10 +199,20 @@ impl Driver<'_> {
     }
 
     pub(super) fn binary(&mut self, l: Data, op: Infix, r: Data, site: &Node) -> Check<Data> {
-        if op == Infix::Inclusive {
+        if matches!(op, Infix::Inclusive | Infix::HalfOpen) {
+            let end = r.int(site)?;
+            let end = if op == Infix::HalfOpen {
+                Expr::Binary(
+                    Op::Sub,
+                    Box::new(end),
+                    Box::new(Expr::Literal(Value::Num(1.into()))),
+                )
+            } else {
+                end
+            };
             return Ok(Data::Range(flow::Range {
                 start: l.int(site)?,
-                end: Some(r.int(site)?),
+                end: Some(end),
             }));
         }
         let (a, x) = l.scalar(site)?;

@@ -154,8 +154,10 @@ impl Driver<'_> {
             .next()
             .filter(|n| n.kind() == K::IdentifierPattern)
             .ok_or_else(|| unsupported(&pattern))?;
-        let mut name = match tokens(&id).next() {
-            Some(t) if t.kind() == K::SigilIdentifier && t.text().starts_with('$') => {
+        let alias = references::key(&id);
+        let mut name = match (alias.as_ref(), tokens(&id).next()) {
+            (Some(name), _) => name.clone(),
+            (None, Some(t)) if t.kind() == K::SigilIdentifier && t.text().starts_with('$') => {
                 t.text().to_owned()
             }
             _ => identifier(&id)?,
@@ -202,8 +204,12 @@ impl Driver<'_> {
             if let Some(t) = result {
                 v = self.expect(v, &t, &body)?;
             }
-            if name.starts_with('$') {
-                v = Data::Cell(Rc::new(self.snapshot(&v, &id)?));
+            if alias.is_some() {
+                if !matches!(v, Data::Cell(_)) {
+                    return Err(mismatch(&id));
+                }
+            } else if name.starts_with('$') {
+                v = self.cell(&v, &id)?;
             }
             v
         };
@@ -221,14 +227,32 @@ impl Driver<'_> {
     }
 
     pub(super) fn block(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
-        let mut local = env.clone();
+        self.statements(env.clone(), site.first_child())
+    }
+
+    // A continuation stores the cursor just before the suffix. All
+    // invocations share the syntax, and each gets its own lexical frame.
+    pub(super) fn statements(&mut self, local: Env, next: Option<Node>) -> Check<Data> {
+        let outer = std::mem::replace(&mut self.region, Rc::new(()));
+        let result = self.sequence(local, next);
+        self.region = outer;
+        result
+    }
+
+    fn sequence(&mut self, mut local: Env, mut next: Option<Node>) -> Check<Data> {
         let mut value = Data::unit();
-        for stmt in site
-            .children()
-            .filter(|n| n.kind() != K::BlockStatementSeparator)
-        {
+        while let Some(stmt) = next {
+            next = stmt.next_sibling();
+            if stmt.kind() == K::BlockStatementSeparator {
+                continue;
+            }
             let item = single(&stmt)?;
             value = if item.kind() == K::BindingStatement {
+                if let Some((pat, rhs, marker)) = continuation(&item)? {
+                    let k = Data::Continuation(Rc::new(local.clone()), pat, stmt);
+                    local.marker = Some((marker, k));
+                    return self.expr(&mut local, &rhs);
+                }
                 self.statement(&mut local, &item)?;
                 Data::unit()
             } else {
@@ -237,4 +261,45 @@ impl Driver<'_> {
         }
         Ok(value)
     }
+}
+
+// A nested block or lambda owns its own suffix. Search only the call
+// spine of this RHS, including arguments of nested calls (§3c.7).
+fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
+    fn marker(node: Node) -> Option<Node> {
+        match node.kind() {
+            K::IdentifierExpression if tokens(&node).next().is_some_and(|t| t.text() == "do") => {
+                Some(node)
+            }
+            K::OperatorChain
+            | K::ParenthesizedExpression
+            | K::CallTail
+            | K::MlArgument
+            | K::ColonApplicationTail => node.children().find_map(marker),
+            _ => None,
+        }
+    }
+    let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
+    let pat = one(&head, K::Pattern)?;
+    if pat
+        .children()
+        .any(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
+    {
+        return Ok(None);
+    }
+    let rhs = single(&body)?;
+    let Some(mark) = rhs
+        .children()
+        .filter(|n| {
+            matches!(
+                n.kind(),
+                K::MlArgument | K::CallTail | K::ColonApplicationTail | K::ParenthesizedExpression
+            )
+        })
+        .find_map(marker)
+    else {
+        return Ok(None);
+    };
+    binders::distinct(&pat)?;
+    Ok(Some((pat, rhs, mark)))
 }

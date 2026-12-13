@@ -52,9 +52,19 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut part = match callee {
-            Data::Lambda(closure, name, body) => {
+            Data::Continuation(closure, pat, stmt) => {
                 let mut local = Rc::unwrap_or_clone(closure);
-                local.insert(name, arg);
+                self.bind(&mut local, &pat, arg, site)?;
+                return self.statements(local, stmt.next_sibling());
+            }
+            Data::Lambda(closure, lambda) => {
+                let mut local = Rc::unwrap_or_clone(closure);
+                if let Some(pat) = lambda.first_child().filter(|p| p.kind() == K::Pattern) {
+                    self.bind(&mut local, &pat, arg, site)?;
+                } else {
+                    local.insert(identifier(&lambda)?, arg);
+                }
+                let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
                 return self.call_body(&mut local, &body);
             }
             Data::Function(f) => Partial::new(f),
@@ -182,7 +192,7 @@ impl Partial {
 impl Data {
     // Crossing a callback boundary protects the handlers already in
     // scope. Further forwarding cannot replace them with a nearer one.
-    fn protected(self, env: &Env) -> Self {
+    pub(super) fn protected(self, env: &Env) -> Self {
         let mut part = match self {
             Self::Function(f) => Partial::new(f),
             Self::Partial(p) if !p.protected => Rc::unwrap_or_clone(p),

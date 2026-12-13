@@ -151,6 +151,13 @@ impl Driver<'_> {
         }
         match first.kind() {
             K::IdentifierPattern => {
+                if let Some(name) = references::key(&first) {
+                    if !matches!(arg, Data::Cell(_)) {
+                        return Err(mismatch(&first));
+                    }
+                    env.insert(name, arg);
+                    return Ok(());
+                }
                 let name = identifier(&first)?;
                 if matches!(name.as_str(), "true" | "false")
                     || self.lib.exports.resolve(&first, None)?.is_some()

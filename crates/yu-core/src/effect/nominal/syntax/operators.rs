@@ -13,6 +13,8 @@ pub(super) enum Infix {
     Less,
     Greater,
     Inclusive,
+    HalfOpen,
+    Pipe,
     ShortCircuit { stop: bool, close_right: bool },
     Other,
 }
@@ -115,17 +117,32 @@ pub(super) fn load(
             let symbol = tokens(&name)
                 .find(|t| t.kind() == K::Operator)
                 .ok_or_else(|| unsupported(&name))?;
-            if special("..", "range", "inclusive").is_ok() {
-                if table
-                    .insert(symbol.text().into(), Infix::Inclusive)
-                    .is_some()
-                {
+            let range = if special("..", "range", "inclusive").is_ok() {
+                Some(Infix::Inclusive)
+            } else if special("..<", "range", "range").is_ok() {
+                Some(Infix::HalfOpen)
+            } else {
+                None
+            };
+            if let Some(op) = range {
+                if table.insert(symbol.text().into(), op).is_some() {
                     return Err(unsupported(header));
                 }
                 return Ok(());
             }
             let (x, inner) = parameter(rhs)?;
             let (y, body) = parameter(&inner)?;
+            if let Ok([f, arg]) = children(&body, [K::IdentifierExpression, K::MlArgument]) {
+                let arg = one(&one(&arg, K::OperatorChain)?, K::IdentifierExpression)?;
+                if x == y
+                    || identifier(&f)? != y
+                    || identifier(&arg)? != x
+                    || table.insert(symbol.text().into(), Infix::Pipe).is_some()
+                {
+                    return Err(unsupported(&body));
+                }
+                return Ok(());
+            }
             let [recv, field, arg] = children(
                 &body,
                 [K::IdentifierExpression, K::FieldTail, K::MlArgument],

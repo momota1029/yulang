@@ -124,31 +124,23 @@ impl Driver<'_> {
         let [id, between @ .., tail] = nodes else {
             return Err(unsupported(site));
         };
-        let name = tokens(id)
-            .next()
-            .and_then(|t| t.text().strip_prefix('&').map(|s| format!("${s}")))
-            .ok_or_else(|| unsupported(id))?;
+        let name = references::key(id).ok_or_else(|| unsupported(id))?;
         let Data::Cell(slot) = self.lookup(env, &name, id)? else {
             return Err(mismatch(id));
         };
-        let target = match between {
-            [] => slot.as_ref(),
+        let index = match between {
+            [] => None,
             [i] if i.kind() == K::IndexTail => {
                 let key = single(&one(i, K::IndexItem)?)?;
                 let Data::Scalar(_, Expr::Literal(Value::Num(pos))) = self.expr(env, &key)? else {
                     return Err(unsupported(&key));
                 };
-                let Data::List(xs) = slot.as_ref() else {
-                    return Err(mismatch(id));
-                };
-                pos.to_usize()
-                    .and_then(|i| xs.get(i))
-                    .ok_or_else(|| unsupported(&key))?
+                Some(pos.to_usize().ok_or_else(|| unsupported(&key))?)
             }
             _ => return Err(unsupported(site)),
         };
         let new = self.expr(env, &single(tail)?)?;
-        self.write(target, new, site)?;
+        self.update(&slot, index, new, site)?;
         Ok(Data::unit())
     }
 }

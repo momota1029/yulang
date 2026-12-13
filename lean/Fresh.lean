@@ -9,6 +9,7 @@ import Fresh.LinkedBlock
 import Fresh.LinkedPlan
 import Fresh.Initialization
 import Fresh.Binders
+import Fresh.ScriptSurface
 
 -- Structural constraints, methods and roles.
 import Fresh.IntervalNamedSolver

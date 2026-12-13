@@ -1,0 +1,109 @@
+#![cfg(feature = "syntax")]
+//! §3.9 and §3c. Sugar uses ordinary application and control boundaries.
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn run(src: &str) -> (Vec<String>, String) {
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut out = Vec::new();
+    let roots = code.run(&mut out, 100).unwrap();
+    (roots, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn pipe_passes_the_left_computation_to_the_last_argument() {
+    assert_eq!(run("my inc x = x+1\n41 | inc").0, ["42"]);
+    assert_eq!(run("my add x y = x+y\n1+1 | add 20 | add 20").0, ["42"]);
+    assert_eq!(run("my f {a=0} x = a+x\n2 | f(a=40)").0, ["42"]);
+    assert_eq!(run("my f x = if x: 1 else: 0\ntrue and false | f").0, ["0"]);
+    assert_eq!(run("(return 42) | sub").0, ["42"]);
+    assert_eq!(
+        run("my f x y = x+y\n({say 2; 2}) | f ({say 1; 40})").1,
+        "1\n2\n"
+    );
+}
+
+#[test]
+fn a_do_callback_owns_the_remaining_statements() {
+    assert_eq!(run("my give k = k 41\n{my x = give do; x+1}").0, ["42"]);
+    assert_eq!(
+        run("my give k = k 20\nmy double x = x+x\n{my x = double(give do); x+1}").0,
+        ["42"]
+    );
+    assert_eq!(
+        run("my give k = k 3\n{my x = give do; my y = give(do); x+y}").0,
+        ["6"]
+    );
+    assert_eq!(
+        run("my give k = k (1,2)\n{my (x,y) = give do; x+y}").0,
+        ["3"]
+    );
+    let (roots, out) = run("my twice k = (k 1)+(k 2)\n{my x = twice do; say x; x+10}");
+    assert_eq!(roots, ["23"]);
+    assert_eq!(out, "1\n2\n");
+    let (roots, out) = run("my skip k = 42\n{my x = skip do; say 2; x}");
+    assert_eq!(roots, ["42"]);
+    assert_eq!(out, "");
+}
+
+#[test]
+fn range_endpoints_can_be_negative_empty_or_computed_once() {
+    for (range, count) in [
+        ("0..10", "11"),
+        ("0..<10", "10"),
+        ("-3..<0", "3"),
+        ("0..<0", "0"),
+        ("1..<0", "0"),
+    ] {
+        let src = format!("my $n=0\nfor i in {range}: &n = $n+1\n$n");
+        assert_eq!(run(&src).0, ["()", count]);
+    }
+    let src = "my $limit = 3\nmy $n = 0\nfor i in 0..<$limit: {&n = $n+1; &limit=0}\n$n";
+    assert_eq!(run(src).0, ["()", "3"]);
+    let image = |n| {
+        compile(&format!("for i in 0..<{n}: say i"))
+            .unwrap()
+            .control_words()
+    };
+    assert_eq!(image(1), image(1_000_000_000));
+}
+
+const PICK: &str = "my pick c &a &b = if c: &a else: &b\nmy $x = 1\nmy $y = 2\n";
+
+#[test]
+fn aliases_pass_through_functions_and_keep_the_selected_location() {
+    assert_eq!(run("my $a = 1\nmy &b = &a\n&b=42\n$a").0, ["()", "42"]);
+    assert_eq!(run("{my $a=1; my &b = &a; &b=42; $a}").0, ["42"]);
+    assert_eq!(
+        run("my $a=[1,2]\nmy &b = &a\n&b[0]=42\n$a").0,
+        ["()", "[42, 2]"]
+    );
+    assert_eq!(
+        run("my incr &r = &r = $r+1\nmy read = \\&r -> $r\nmy $a=41\nincr &a\nread &a").0,
+        ["()", "42"]
+    );
+    let src = format!("{PICK}my $c=true\nmy &r = pick $c &x &y\n&c=false\n&r=42\n($x,$y,$r)");
+    assert_eq!(run(&src).0, ["()", "()", "(42, 2, 42)"]);
+    let src = format!("{PICK}my &r = pick false &x &y\n&r=42\n($x,$y,$r)");
+    assert_eq!(run(&src).0, ["()", "(1, 42, 42)"]);
+    let src =
+        format!("{PICK}for i in 1..3:\n    my &r = pick (i < 3) &x &y\n    &r = $r+1\n($x,$y)");
+    assert_eq!(run(&src).0, ["()", "(3, 3)"]);
+}
+
+#[test]
+fn using_an_alias_requires_a_live_owner_and_compatible_slots() {
+    for src in [
+        "my &b = {my $a=1; &a}\n$b",
+        "my &b = {my $a=1; &a}\n&b=2",
+        "my $a=1\nmy f = {my $a=2; \\x -> $a+x}\nf 40",
+    ] {
+        assert_eq!(compile(src).err().unwrap().cause, Cause::UnhandledReference);
+    }
+    assert!(compile("my &r = 42\n$r").is_err());
+    assert!(compile("my a = 1\nmy &r = &a\n$r").is_err());
+    assert!(compile(&format!("{PICK}my &r = pick true &x &y\n&r = false")).is_err());
+}

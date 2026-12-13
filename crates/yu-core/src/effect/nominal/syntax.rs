@@ -54,6 +54,7 @@ pub enum Cause {
     InconsistentTypes,
     Unhandled(crate::effect::Mark),
     UnhandledLabel(String),
+    UnhandledReference,
     NonExhaustiveCase,
     InvalidHandler,
     InvalidConstruction,

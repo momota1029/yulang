@@ -10,7 +10,7 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -56,6 +56,15 @@ playground のうち既にパーサーの検証対象になっていたソース
 形の決まったタプル、リスト、レコードの各要素を
 既存の単相化コンパイラに渡す。局所的な可変束縛は VM のスロットに置き、読み出しごとに
 値を保存する。後の書き込みは保存済みの値に影響しない。
+`my &b = &a` で同じ参照を束縛し、関数の引数・戻り値として受け渡せる。
+条件分岐が返す参照は、その時点で選ばれた更新先を保持する。
+局所の参照を作ったブロックの外での読み書きには対応していない。
+
+[script_surface.rs](../crates/yu-core/tests/script_surface.rs) では、これらの参照に加え、
+整数の半開区間 `0..<10`、最後の引数に計算を渡す `|`、ブロック内の
+`my x = f do` を検査する。この形の `do` は、後続の文を本体とする
+コールバックを引数の位置に置く。パイプの右辺では通常の関数適用と
+`sub` を扱う。任意の `catch` への適用は未対応。
 
 [§3.3](../spec/03-expressions.md#L104) の関数と構造体の method は、
 引数を一つずつ適用できる。次の例は `2`、`5`、`10` を順に表示する。
@@ -159,6 +168,6 @@ say: even 10000
 この経路は `my` で定義された名前の重複がない関数に限る。レコードや
 コールバックの特殊化が必要な関数などは適用時に本体を展開する。
 これらの未使用の関数や選択されなかったシンボルの `case` 腕、
-一般の再帰、ユーザー定義の `Fold`、参照の脱出、一般の `labeled` とその暗黙変換、
+一般の再帰、ユーザー定義の `Fold`、参照とその handler を一緒に返す形、一般の `labeled` とその暗黙変換、
 `catch` の `again`、モジュール全体の検査には未対応。
 [Lean の検証範囲](../lean/Fresh/Coverage.md) は別に記載している。

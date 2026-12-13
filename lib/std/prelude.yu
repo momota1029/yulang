@@ -5,6 +5,8 @@ pub nullfix(redo) = loop::redo()
 pub suffix (..) 8.0.0 = range::from_included
 pub suffix (<..) 8.0.0 = range::from_excluded
 pub infix (..) 4.0.0 4.0.0 = range::inclusive
+pub infix (..<) 4.0.0 4.0.0 = range::range
+pub infix (|) 0.0.0 0.0.1 = \x -> \f -> f x
 pub infix (<) 3.0.0 3.0.1 = \x -> \y -> x.lt y
 pub infix (>) 3.0.0 3.0.1 = \x -> \y -> x.gt y
 

@@ -18,6 +18,7 @@ impl Driver<'_> {
         let tuple = matches!(yes, Data::Tuple(_));
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
+            (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
             (Data::Tuple(a), Data::Tuple(b)) | (Data::List(a), Data::List(b)) => {
                 if a.len() != b.len() {

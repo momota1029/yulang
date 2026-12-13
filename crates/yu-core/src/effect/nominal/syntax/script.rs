@@ -18,6 +18,7 @@ mod flow;
 mod junction;
 mod labels;
 mod product;
+mod references;
 mod registers;
 
 pub struct Script {
@@ -210,8 +211,9 @@ enum Data {
     // type never for constraints in an enclosing operand.
     Never(Option<Expr>),
     Label(labels::Label),
-    Cell(Rc<Data>),
-    Lambda(Rc<Env>, String, Node),
+    Cell(Rc<references::Reference>),
+    Lambda(Rc<Env>, Node),
+    Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),
     Function(Rc<bindings::Definition>),
     Partial(Rc<apply::Partial>),
@@ -236,6 +238,8 @@ struct Driver<'a> {
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
     casts: HashMap<(String, String), (String, Node)>,
     depth: usize,
+    region: Rc<()>,
+    next_cell: usize,
     junction: Option<junction::Family>,
     conditions: Vec<junction::Boundary>,
     labels: Vec<flow::Region>,

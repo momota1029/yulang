@@ -24,6 +24,12 @@ open Fresh
 #print axioms Fresh.Binders.exports_cost
 #print axioms Fresh.Binders.Plan.emitted
 #print axioms Fresh.Binders.Plan.exact_binding
+#print axioms Fresh.ScriptSurface.application
+#print axioms Fresh.ScriptSurface.nodes
+#print axioms Fresh.ScriptSurface.half_open
+#print axioms Fresh.ScriptSurface.visits
+#print axioms Fresh.ScriptSurface.assigned
+#print axioms Fresh.ScriptSurface.selected
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count
