@@ -322,8 +322,41 @@ EOF
 この入口では冒頭の型引数のない `act`、真偽値を渡し自然数で再開する操作、
 `[ask] _` または `[_] _` を取る単引数の handler を扱う。操作の列や真偽値リテラルで二つの操作を
 選ぶ `if` も receiver にできる。handler の腕は外側の変数を参照できない。処理後に行が空になり、
-整数か真偽値を返す計算が対象である。role・field 宣言を含む探索は対象外。`compile_program_with_fuel` では一回の計算に使う
+整数か真偽値を返す計算が対象である。実在する field と混在する探索は対象外。`compile_program_with_fuel` では一回の計算に使う
 handler VM のステップ数を指定できる。`compile_program` の既定値は 65,536 である。
+
+### role の関連型と effect method
+
+```yulang
+role Decode 'a:
+    type value
+    our a.decode: value
+impl Decode int:
+    type value = bool
+    our n.decode = n == 0
+act ask:
+    our choose: bool -> int
+    our decode(x: [ask] _) = catch x:
+        choose b, _ -> 42
+    our run(x: [ask] _) = catch x:
+        choose b, k -> k(0)
+    our finish(x: [ask] _) = catch x:
+        choose b, _ -> false
+(ask::choose true).decode.run.finish
+```
+
+この例では `Decode int` の `value` は `bool` になる。`decode` は同名の
+`ask::decode` より先に選ばれ、要求が残る。`run` が `0` で再開すると
+`0 == 0` が評価され、結果は真になる。明示した `ask::decode(ask::choose true)` は
+再開せずに `42` を返す。
+
+[宣言の検査](src/effect/nominal/syntax/branch/methods/role.rs) はファイル冒頭の
+`act`、`role`、`impl` をまとめて読む。ここでは名前なしの入力が一つ、関連型が一つで、
+各メソッドは受け手だけを取ってその関連型の値を返す。具体的な入出力に使える型は
+この VM の `int` と `bool`。関連型の既定値と、`impl Decode(int, value = bool)`
+の書き方にも対応する。実装本体は純粋な式に限る。
+[テスト](tests/union_roles.rs) には複数のメソッドの整合性と再帰関数の出口の例がある。
+型変数のままの receiver に対する一般化、任意の型構築子と `where` の解決は未接続である。
 
 ### 同じ継続を二度試す
 

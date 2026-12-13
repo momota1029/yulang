@@ -36,12 +36,21 @@ pub(in super::super) enum Choice {
     Dot(u64),
 }
 
+#[derive(Clone, Copy)]
+pub(in super::super) enum Pick {
+    Act(u64),
+    Role(usize, u64),
+}
+
 impl Methods {
-    pub(super) fn choose(&self, s: &Summary, step: &Step) -> Result<u64, Diagnostic> {
+    pub(super) fn choose(&self, s: &Summary, step: &Step) -> Result<Pick, Diagnostic> {
         match step.choice {
-            Choice::Explicit(id) => Ok(id),
+            Choice::Explicit(id) => Ok(Pick::Act(id)),
             Choice::Dot(name) => match Action::select(s, &self.scope, name, |_| []) {
-                Selection::Unique(Target::Effect(_, id)) => Ok(id),
+                Selection::Unique(Target::Effect(_, id)) => Ok(Pick::Act(id)),
+                Selection::Unique(Target::Role(r, name)) => {
+                    self.roles.choose(s, r, name, &step.site)
+                }
                 Selection::Ambiguous => {
                     Err(error(&step.site, Cause::Ambiguous(identifier(&step.site)?)))
                 }
@@ -55,13 +64,19 @@ impl Methods {
         mut s: Summary,
         steps: &[Step],
         site: &Node,
-    ) -> Result<Vec<u64>, Diagnostic> {
+    ) -> Result<Vec<Pick>, Diagnostic> {
         let mut ids = Vec::with_capacity(steps.len());
         for step in steps {
             let id = self.choose(&s, step)?;
-            let h = &self.bodies[id as usize];
-            s = infer::apply_handler(s, &h.ops, &h.values, |p| h.permit.allows(p))
-                .map_err(|_| error(&step.site, Cause::InvalidHandler))?;
+            s = match id {
+                Pick::Act(d) => {
+                    let h = &self.bodies[d as usize];
+                    infer::apply_handler(s, &h.ops, &h.values, |p| h.permit.allows(p))
+                        .map_err(|_| error(&step.site, Cause::InvalidHandler))?
+                }
+                Pick::Role(k, name) => infer::apply_value(s, self.roles.body(k, name))
+                    .map_err(|_| error(&step.site, Cause::InconsistentTypes))?,
+            };
             ids.push(id);
         }
         if let Some(m) = s.row.into_iter().min_by_key(|m| (m.parent, m.op)) {
@@ -73,9 +88,17 @@ impl Methods {
     pub(in super::super) fn install(
         &self,
         a: Action,
-        id: u64,
+        id: Pick,
         site: &Node,
     ) -> Result<Action, Diagnostic> {
+        let id = match id {
+            Pick::Role(k, name) => {
+                return a
+                    .then(self.roles.body(k, name))
+                    .map_err(|_| error(site, Cause::InconsistentTypes));
+            }
+            Pick::Act(d) => d,
+        };
         let h = &self.bodies[id as usize];
         a.install(h.ops.clone(), h.values.clone(), &|_, p| h.permit.allows(p))
             .map_err(|_| error(site, Cause::InvalidHandler))

@@ -2,7 +2,7 @@
 //! in each handler and continuation context once, retaining real back edges.
 use super::{
     Cause, Diagnostic, Draft, Function, Node, Program, Value, error,
-    methods::{Choice, Methods, Pending, Step, close},
+    methods::{Choice, Methods, Pending, Pick, Step, close},
     unsupported,
 };
 use crate::{
@@ -88,7 +88,7 @@ pub(super) fn compile(
 struct Job<'a> {
     bodies: Vec<(usize, Body<'a>)>,
     ids: Vec<usize>,
-    handlers: Vec<u64>,
+    handlers: Vec<Pick>,
 }
 
 struct Build<'a> {
@@ -140,7 +140,7 @@ impl Build<'_> {
         &mut self,
         tree: Body<'_>,
         ids: &[usize],
-        handlers: &[u64],
+        handlers: &[Pick],
         site: &Node,
     ) -> Result<Expr, Diagnostic> {
         let mut action = match tree {

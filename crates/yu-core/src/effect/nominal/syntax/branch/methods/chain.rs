@@ -6,7 +6,7 @@ use super::{
 };
 use crate::effect::{
     Instr, Mark, Pattern, Value,
-    nominal::syntax::expressions::{argument, constant, strip},
+    nominal::syntax::expressions::{argument, constant, number, strip},
 };
 use crate::recursive::branch::action::Action;
 
@@ -92,6 +92,20 @@ impl Methods {
                         test => Receiver::Dynamic(mark, test),
                     }
                 }
+            }
+            K::IntegerLiteral => {
+                let n = number(&head)?
+                    .try_into()
+                    .map_err(|_| error(&head, Cause::IntegerRange))?;
+                Receiver::Known(start(Instr::Lit(Value::Int(n)), &head)?)
+            }
+            K::IdentifierExpression
+                if matches!(super::identifier(&head)?.as_str(), "true" | "false") =>
+            {
+                Receiver::Known(start(
+                    Instr::Lit(Value::Bit(super::identifier(&head)? == "true")),
+                    &head,
+                )?)
             }
             K::IdentifierExpression => {
                 let Some(arg) = parts.next() else {

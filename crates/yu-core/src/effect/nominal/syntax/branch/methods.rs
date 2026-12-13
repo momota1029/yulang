@@ -13,8 +13,9 @@ mod chain;
 mod handler;
 mod reply;
 mod resolve;
+mod role;
 
-pub(super) use resolve::{Choice, Pending, Step, close};
+pub(super) use resolve::{Choice, Pending, Pick, Step, close};
 
 #[derive(Default)]
 pub(super) struct Methods {
@@ -23,6 +24,7 @@ pub(super) struct Methods {
     ops: HashMap<(u64, u64), Mark>,
     scope: Scope,
     bodies: Vec<Handler>,
+    roles: role::Catalog,
 }
 
 struct Handler {
@@ -35,13 +37,28 @@ impl Methods {
     pub(super) fn collect(
         lib: &super::Prelude,
         types: &super::super::declarations::Scope,
-        acts: impl Iterator<Item = Node>,
+        declarations: impl Iterator<Item = Node>,
     ) -> Result<Self, Diagnostic> {
         let mut methods = Self::default();
         let mut pending = Vec::new();
-        for act in acts {
+        let mut instances = Vec::new();
+        for act in declarations {
+            match act.kind() {
+                K::RoleDeclaration => {
+                    methods.role(types, &act)?;
+                    continue;
+                }
+                K::ImplDeclaration => {
+                    instances.push(act);
+                    continue;
+                }
+                _ => {}
+            }
             let [head, block] = children(&act, [K::TypeExpression, K::IndentedStatementBlock])?;
             let owner = plain_type(&head)?;
+            if methods.roles.contains(&owner) {
+                return Err(error(&head, Cause::Duplicate(owner)));
+            }
             if matches!(owner.as_str(), "builtin" | "_") {
                 return Err(unsupported(&head));
             }
@@ -86,6 +103,9 @@ impl Methods {
                     op += 1;
                 }
             }
+        }
+        for instance in instances {
+            methods.instance(lib, types, &instance)?;
         }
         for (parent, arg, body) in pending {
             let handler = methods.handler(lib, types, parent, &arg, &body)?;

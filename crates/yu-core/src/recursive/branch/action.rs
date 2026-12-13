@@ -79,6 +79,17 @@ impl Action {
         scope.resolve(name, receiver, visible)
     }
 
+    /// Emit a direct value method without installing a handler. Requests
+    /// made by the operand carry the method in their continuation.
+    #[cfg(feature = "syntax")]
+    pub(crate) fn then(self, body: &Instr) -> Result<Self, Error> {
+        let summary = infer::apply_value(self.summary, body).map_err(Error::Type)?;
+        Ok(Self {
+            code: Instr::Seq(Box::new(self.code), Box::new(body.clone())),
+            summary,
+        })
+    }
+
     pub fn install(
         self,
         ops: Vec<Arm>,

@@ -63,6 +63,11 @@
   型引数のない act と単引数の handler を扱う。
   [腕からの複数回再開](EffectReply.lean) は、局所束縛、分岐、計算した値の受け渡しを含め、
   [型検査と実行](EffectReplyTyping.lean) を示す。名前を変数番号に変換した後の式から始まる。
+  [role と act を含む列](EffectRole.lean) では、入力が具体的な一引数の role について、
+  名前つきの出力を全メソッドで共有し、受け手の行を保ったまま値の本体を継続に積む。
+  `Mixed.Chain.compile_exact` は閉じた列の受理条件、`end_to_end` は型と命令、実行結果を結ぶ。
+  [Rust の宣言の収集](../../crates/yu-core/src/effect/nominal/syntax/branch/methods/role.rs)
+  と再帰群の出口への配置はこの証明の範囲外である。
   [呼び出し側での処理](../../crates/yu-core/src/effect/nominal/syntax/branch/producers.rs) は、
   相互再帰とその呼び出し後の[比較・分岐・操作列](../../crates/yu-core/src/effect/nominal/syntax/branch/producers/frames.rs)
   から要求を集め、そこで選んだ handler を各末尾に置く。
@@ -126,7 +131,7 @@
 | [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、任意の引数と応答の表現、呼び出し元の局所変数を参照する継続、再帰ごとに増えるフレームの動的な捕捉 |
 | **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。閉じた計算と固定の継続を含む呼び出しでは、値と行をともに推論し、選択した handler を命令にする。再帰中の選択が値と行に与える影響の統合、混在する role・field 制約の解決は未接続 |
 | §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean)、[行による挿入とド・モルガンの法則](EffectCondition.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、Rust での条件の型による junction の挿入。標準 API 本体とは区別する |
-| [§6.1–3](../../spec/06-roles.md) | [署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | 可視な role・impl の収集、default、関連型、残余 where の一般化、辞書生成と呼び出し側での選択。任意の再帰規則への停止性の拡張は別途検証が必要 |
+| [§6.1–3](../../spec/06-roles.md) | [署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | ファイル先頭の role・impl、単一の関連型とその既定値を扱う。複数の入力・出力、メソッド本体の既定値、モジュールをまたぐ可視性、残余 where の一般化、辞書生成と呼び出し側での選択が残る。任意の再帰規則への停止性の拡張は別途検証が必要 |
 | §6.4–5 | [union と変換境界](../Yulang/Methods.lean)、[有限な cast 探索](../Yulang/CastGraph.lean) | union 内で選んだ所有型への変換、`ref _ int` などに特化した method の解決、ユーザー定義の純粋な cast と高階 wrapper、期待型に応じた挿入 |
 | [§7](../../spec/07-display.md) | [制約付きの報告](IntervalReport.lean) | 変数の共有、残余制約、保護された行、弱多相、再帰、非公開名の扱いを保つ公開型表示と診断 |
 | [§9](../../spec/09-parser-dsl.md) | 構文の受理はパーサ側 | `rule`・短縮形の型付け、capture、全体照合と prefix 実行。§9.5 には最短反復、途中の `..`、二種類の複数項目の制限もある |

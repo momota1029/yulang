@@ -1,6 +1,6 @@
 import Fresh.UnionReturnBridge
 import Fresh.UnionReturnStartup
-import Fresh.EffectReplyTyping
+import Fresh.EffectRole
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
 import Fresh.Initialization
@@ -267,6 +267,55 @@ def continuations (src : String) (b : Bool) : IO Unit := do
       {c with steps := fun _ => [.dot (scope 0),.explicit finish,.dot (scope 1)]} 80
 
 open Fresh.Effect.Branch (Reply)
+
+namespace Roles
+open Fresh.Effect.Branch.Method.Mixed (Chain Catalog)
+def visible (name : Nat) : Scope 0 :=
+  ⟨name,fun _ _ => [],⟨[0],fun _ m => if m == 0 then some 0 else none⟩,
+    fun _ m => some m,fun d =>
+      [Body.mk (.only [0]) (.cons choose none (.lit (.int 42)) none .nil) .nil,
+       Body.mk (.only [0]) (.cons choose none (.resume 0 0) none .nil) .nil,
+       Body.mk (.only [0]) (.cons choose none (.lit (.bit false)) none .nil) .nil][d]?⟩
+
+def catalog (ids : List Nat) : Catalog 0 :=
+  ⟨(fun | .int _ => 0 | .bit _ => 1 | .tag .. => 2),
+    fun _ a => if a == 0 then ids else [2],
+    fun i => if i == 0 then 1 else 0,
+    fun i _ => match i with
+      | 0 => some (.zero (.var 0))
+      | 1 => some (.var 0)
+      | _ => some (.test (.var 0) (.lit (.int 23)) (.lit (.int 91)))⟩
+
+def role := "role Decode 'a:\n    type value\n    our a.decode: value\n"
+def bitImpl := "impl Decode int:\n    type value = bool\n    our n.decode = n == 0\n"
+def natImpl := "impl Decode(int, value = int):\n    our n.decode = n\n"
+def second := "impl Decode(bool, value = int):\n    our b.decode = if b: 23 else: 91\n"
+def acts := "act ask:\n    our choose: bool -> int\n    our decode(x: [ask] _) = catch x:\n        choose b, _ -> 42\n    our run(x: [ask] _) = catch x:\n        choose b, k -> k(0)\n    our finish(x: [ask] _) = catch x:\n        choose b, _ -> false\n"
+
+def compare : IO Unit := do
+  let step := fun (x : Term 0) => Chain.dot (.start x) (visible 0)
+  let chain := ((step (request true)).dot (visible 1)).dot (visible 2)
+  let src := "(ask::choose true).decode.run.finish"
+  let positives := [(role ++ bitImpl,[0]), (natImpl ++ role,[1])]
+  for fuel in [1,10,21,128] do
+    for (decl,ids) in positives do
+      let some a := chain.compile (catalog ids) fuel | throw (IO.userError decl)
+      sample (decl ++ acts ++ src) (fun _ => ⟨0,.action 1 a⟩) [0] fuel
+      sample (acts ++ decl ++ "my f n = if n == 0: (" ++ src ++ ") else: f (n - 1)\nf 2")
+        (fun | 0 => ⟨0,.call 1 1 (.lit 2 (.num 2))⟩
+             | _ => parity 3 1 (.action 10 a)) [0,1] fuel
+    for i in [0,1] do
+      let some a := ((step (.lit (.int i))).dot (visible 0)).compile (catalog [0]) fuel
+        | throw (IO.userError second)
+      sample (second ++ role ++ bitImpl ++ "(" ++ toString i ++ ").decode.decode")
+        (fun _ => ⟨0,.action 1 a⟩) [0] fuel
+  for (decl,ids,cause) in [("",[],"Unknown"),(bitImpl ++ natImpl,[0,1],"Ambiguous"),
+      (natImpl ++ bitImpl,[1,0],"Ambiguous")] do
+    if (chain.lower (catalog ids)).isSome then throw (IO.userError decl)
+    reportCase (role ++ decl ++ acts ++ src) 128 (some (Json.mkObj [(cause,.str "decode")]))
+      none #[] #[] []
+
+end Roles
 
 def searchSource (reply test : String) :=
   "act ask:\n    our choose: bool -> int\n    our search(x: [ask] _) = catch x:\n" ++
@@ -1013,6 +1062,7 @@ def cases : IO Unit := do
   EnumCalls.caller
   Methods.compare
   Methods.multishot
+  Methods.Roles.compare
   Methods.callers
   for (l,left) in choices 7 do
     for (r,right) in choices 9 do

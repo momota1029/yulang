@@ -118,6 +118,18 @@ pub(crate) fn apply_handler(
     Context::default().handler(input, ops, vals, allows, &|_, _| false)
 }
 
+/// Pure role methods may follow an effectful operand. Check the body
+/// with the operand in slot zero and keep the original row intact.
+#[cfg(feature = "syntax")]
+pub(crate) fn apply_value(mut input: Summary, code: &Instr) -> Result<Summary, Error> {
+    let result = local(code, &input.values, &|_, _| false)?;
+    if !result.row.is_empty() {
+        return Err(Error::BadArm);
+    }
+    input.values = result.values;
+    Ok(input)
+}
+
 pub(super) fn local(
     code: &Instr,
     value: &Domain,

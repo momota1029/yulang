@@ -85,7 +85,13 @@ impl Prelude {
         {
             types.declare(&item)?;
         }
-        if !items.peek().is_some_and(|n| n.kind() == K::ActDeclaration) {
+        let method_decl = |n: &Node| {
+            matches!(
+                n.kind(),
+                K::ActDeclaration | K::RoleDeclaration | K::ImplDeclaration
+            )
+        };
+        if !items.peek().is_some_and(method_decl) {
             // Directly construct closed expressions on the scalar path.
             let (functions, sites, export, captures) = self.functions(
                 entry,
@@ -102,7 +108,7 @@ impl Prelude {
         let methods = methods::Methods::collect(
             self,
             &types,
-            std::iter::from_fn(|| items.next_if(|n| n.kind() == K::ActDeclaration)),
+            std::iter::from_fn(|| items.next_if(method_decl)),
         )?;
         let (functions, sites, export, captures) =
             self.functions(entry, &root, items, &types, &methods, |scope, site| {
