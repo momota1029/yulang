@@ -130,7 +130,7 @@ pub(super) fn constant(node: &Node) -> Result<Value, Diagnostic> {
     }
 }
 
-fn scalar(node: &Node, local: Option<&str>) -> Result<Instr, Diagnostic> {
+pub(super) fn scalar(node: &Node, local: Option<&str>) -> Result<Instr, Diagnostic> {
     let chain = strip(node)?;
     let mut parts = chain.children();
     let head = parts.next().ok_or_else(|| unsupported(&chain))?;

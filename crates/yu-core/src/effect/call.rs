@@ -57,6 +57,16 @@ pub enum Permission {
     Only(Vec<u64>),
 }
 
+impl Permission {
+    pub(crate) fn allows(&self, parent: u64) -> bool {
+        match self {
+            Self::Hidden => false,
+            Self::Glob => true,
+            Self::Only(ids) => ids.contains(&parent),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Rule {
     pub target: Mark,
@@ -92,12 +102,7 @@ impl Factory {
         let mut now = action.row.clone();
         for (i, rule) in self.rules.iter().enumerate() {
             let parent = rule.target.parent;
-            let permitted = match &self.permit {
-                Permission::Hidden => false,
-                Permission::Glob => true,
-                Permission::Only(ids) => ids.contains(&parent),
-            };
-            if !permitted {
+            if !self.permit.allows(parent) {
                 return Err(Error::Denied(parent));
             }
             let slots = first.entry(rule.target.clone()).or_default();

@@ -8,15 +8,28 @@ use crate::{
 use std::{collections::HashMap, sync::Arc};
 
 mod expression;
+mod methods;
 
 impl Prelude {
     /// Infer all declarations, including unused functions. The last
     /// expression runs after the ordered computed bindings.
     pub fn compile_program(&self, text: Arc<str>) -> Result<Program, Diagnostic> {
+        self.compile_program_with_fuel(text, 65_536)
+    }
+
+    /// The per-action VM step budget is independent of call depth.
+    pub fn compile_program_with_fuel(
+        &self,
+        text: Arc<str>,
+        fuel: usize,
+    ) -> Result<Program, Diagnostic> {
         let root = self.parse(text)?;
         let mut names = HashMap::new();
         let mut lines = Vec::new();
         let mut items = root.children().peekable();
+        let methods = methods::Methods::collect(std::iter::from_fn(|| {
+            items.next_if(|n| n.kind() == K::ActDeclaration)
+        }))?;
         let mut next = 1;
         while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
             let (name, param, rhs) = self.binding(&binding)?;
@@ -43,6 +56,8 @@ impl Prelude {
         let mut sites = vec![result.clone()];
         let mut scope = Scope {
             lib: self,
+            methods,
+            fuel,
             names,
             param: None,
         };
@@ -115,6 +130,8 @@ enum Name {
 
 struct Scope<'a> {
     lib: &'a Prelude,
+    methods: methods::Methods,
+    fuel: usize,
     names: HashMap<String, Name>,
     param: Option<String>,
 }

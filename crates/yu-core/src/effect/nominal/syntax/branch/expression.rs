@@ -33,6 +33,13 @@ impl Scope<'_> {
         let Some(tail) = parts.next() else {
             return self.atom(&first);
         };
+        if tail.kind() == K::FieldTail
+            || (tail.kind() == K::PathTail
+                && first.kind() == K::IdentifierExpression
+                && identifier(&first)? != "builtin")
+        {
+            return self.methods.closed(&chain, self.fuel);
+        }
         if tail.kind() == K::PathTail {
             let msg = message::abort_arg(&chain).map_err(|n| unsupported(&n))?;
             return Ok(Expr::Abort(Box::new(self.expr(&msg)?)));

@@ -147,12 +147,19 @@ pub(super) fn statements(block: &Node) -> impl Iterator<Item = Node> {
 }
 
 fn binding_parts(node: &Node) -> Result<(Node, Option<Node>), Diagnostic> {
+    member_parts(node, &[K::PubKw])
+}
+
+pub(super) fn member_parts(
+    node: &Node,
+    visibility: &[K],
+) -> Result<(Node, Option<Node>), Diagnostic> {
     let mut parts = node.children();
     let header = parts
         .next()
         .filter(|n| n.kind() == K::BindingHeader)
         .ok_or_else(|| unsupported(node))?;
-    if !tokens(&header).any(|t| t.kind() == K::PubKw) {
+    if !tokens(&header).any(|t| visibility.contains(&t.kind())) {
         return Err(unsupported(&header));
     }
     let body = parts

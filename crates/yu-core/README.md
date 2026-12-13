@@ -67,6 +67,34 @@ EOF
 [型の上下限と引数から結果への依存](src/recursive/branch/infer.rs) を使う。
 [VM](src/recursive/branch/vm.rs) はタグ付きの値を使い、入口を含む呼び出しの深さを制限する。
 
+### 再帰関数の中で effect 行から method を選ぶ
+
+```sh
+cargo run --locked -q -p yu-core --features syntax --example run_program <<'EOF'
+act ask:
+    our choose: bool -> int
+    our run(x: [ask] _) = catch x:
+        choose true, k -> k 7
+    our finish(x: [ask] _) = catch x:
+        choose b, _ -> 8
+my f n = if n == 0: ({ask::choose true; ask::choose true}.run.finish) else: f (n - 1)
+f 2
+EOF
+```
+
+結果は `8`。最初の要求を `7` で再開すると、二度目の要求は外側の `finish` に届く。
+一回だけの `(ask::choose true).run.finish` なら結果は `7` になる。
+[method の探索](src/effect/nominal/syntax/branch/methods/chain.rs) は各段階で残った行を使う。
+同じ親の複数の操作は一候補にまとめ、同名の候補を持つ異なる親が残ると曖昧エラーになる。
+`ask::run(ask::choose true)` のように明示しても、[捕捉の許可](src/effect/nominal/syntax/branch/methods/handler.rs) は検査する。
+
+この入口では冒頭の型引数のない `act`、真偽値リテラルを渡し自然数で再開する操作、
+`[ask] _` または `[_] _` を取る単引数の handler を扱う。操作の列や真偽値リテラルで二つの操作を
+選ぶ `if` も receiver にできる。各計算は外側の変数を参照せず、残余行が空で、
+整数か真偽値を返す必要がある。通常の関数との間で未処理の要求を受け渡す場合や、
+role・field 宣言を含む探索は対象外。`compile_program_with_fuel` では一回の計算に使う
+handler VM のステップ数を指定できる。`compile_program` の既定値は 65,536 である。
+
 ### 基本型ごとに具体化したプログラムを保存する
 
 ```sh
