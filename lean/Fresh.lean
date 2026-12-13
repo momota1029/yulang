@@ -15,6 +15,7 @@ import Fresh.Rule
 import Fresh.PatternChoice
 import Fresh.WeakCalls
 import Fresh.TypeAlias
+import Fresh.ScriptHandler
 
 -- Structural constraints, methods and roles.
 import Fresh.IntervalNamedSolver

@@ -51,6 +51,12 @@ open Fresh
 #print axioms Fresh.Interval.UnionFlow.TypeAlias.unique
 #print axioms Fresh.Interval.UnionFlow.TypeAlias.exact
 #print axioms Fresh.Interval.UnionFlow.TypeAlias.bound
+#print axioms Fresh.ScriptHandler.first
+#print axioms Fresh.ScriptHandler.stack
+#print axioms Fresh.ScriptHandler.shallow
+#print axioms Fresh.ScriptHandler.wrapped
+#print axioms Fresh.ScriptHandler.windows
+#print axioms Fresh.ScriptHandler.multishot
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count
