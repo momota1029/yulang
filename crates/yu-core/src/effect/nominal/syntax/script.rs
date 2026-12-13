@@ -8,6 +8,7 @@ use crate::{
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
+mod apply;
 mod attached;
 mod bindings;
 mod control;
@@ -179,7 +180,7 @@ enum Data {
     Lambda(Rc<Env>, String, Node),
     Range(flow::Range),
     Function(Rc<bindings::Definition>),
-    Callback(Rc<bindings::Definition>, Rc<Env>),
+    Partial(Rc<apply::Partial>),
     Symbol(String, Option<Rc<Data>>),
 }
 

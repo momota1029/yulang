@@ -1,0 +1,106 @@
+#![cfg(feature = "syntax")]
+//! §3.3. Currying, written argument order and protected callbacks.
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn run(src: &str) -> (Vec<String>, String) {
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut out = Vec::new();
+    let roots = code.run(&mut out, 32).unwrap();
+    (roots, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn higher_order_example_and_reusable_partial_calls() {
+    let source = include_str!("../../../examples/effect-hygiene/01_higher_order_inference.yu");
+    assert_eq!(run(source).1, "22\n");
+    let source = r#"my twice f x = f (f x)
+my add x y = x + y
+my inc = add 1
+twice inc 20
+twice(add(2),3)
+twice(inc)(4)
+(add 3) 4
+add 4: 8"#;
+    assert_eq!(run(source).0, ["22", "7", "6", "7", "12"]);
+}
+
+#[test]
+fn optional_head_only_in_nonempty_c_calls() {
+    let f = "my f {x = 0} y = x + y\n";
+    let src = format!(
+        "{f}f(2)
+f(x=1,2)
+f(2,x=3)
+my g = f(x=9)
+g 1
+my r = {{x: 10,}}
+my h = f(r)
+h(1)
+my x = 7
+f({{x,}},5)
+f({{}},6)"
+    );
+    assert_eq!(run(&src).0, ["2", "3", "5", "10", "11", "12", "6"]);
+    for bad in ["f 2", "f()", "my r = {x: true,}\nf(r,1)", "f(1,x=true)"] {
+        let err = compile(&format!("{f}{bad}")).err().unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{bad}");
+    }
+    assert!(compile("my f {x} y = x+y\nf(2)").is_err());
+    assert_eq!(run("my hello () = 7\nhello()").0, ["7"]);
+}
+
+#[test]
+fn evaluate_written_arguments_then_pack_without_replaying_any_expression() {
+    let src = r#"my f {x=1, y=2} z = x+y+z
+f(({say 1; 3}), y=({say 2; 3}), x=({say 3; 4}))
+f(x=({say 4; 5}), 3, x=({say 5; 6}))"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["10", "10"]);
+    assert_eq!(out, "1\n2\n3\n4\n5\n");
+    // State assignment remains a positional expression.
+    assert_eq!(run("my f x y = y\nmy $n=1\nf(&n = 4,$n)").0, ["4"]);
+}
+
+#[test]
+fn partial_application_runs_defaults_at_the_record_argument_once() {
+    let src = r#"my f {x = ({say 1; 2}), y = x+1} z = y+z
+my g = f {}
+say 9
+g 2
+g 5
+f(({say 3; 2}))
+f(x=4,5)"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["()", "5", "8", "5", "10"]);
+    assert_eq!(out, "1\n9\n3\n1\n");
+}
+
+#[test]
+fn partial_callbacks_keep_the_first_argument_boundary_across_forwarding() {
+    let src = r#"my pick x y = return (x+y)
+my run f = sub: { f 2; 0 }
+my relay f = sub: { run f; 0 }
+sub: { my g = pick 10; my n = relay g; 99 }"#;
+    assert_eq!(run(src).0, ["12"]);
+}
+
+#[test]
+fn curried_methods_retain_the_receiver_and_bound_values() {
+    let src = r#"struct point { x:int } with:
+    our p.add a b = p.x+a+b
+my p = point {x:5,}
+my $n = 1
+my g = p.add $n
+&n = 9
+g 2
+p.add(1,2)"#;
+    assert_eq!(run(src).0, ["()", "8", "8"]);
+    let err = compile("my add (x: int) y=x+y\nmy g = add true\n0")
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}

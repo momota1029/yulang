@@ -14,13 +14,10 @@ impl Env {
     /// Direct callees inherit the invoker's effect handlers, never
     /// its value names. A callback instead retains the handlers visible
     /// at the argument boundary, including the absence of a handler.
-    pub fn handlers(&self) -> Self {
-        Self {
-            names: HashMap::new(),
-            exits: self.exits.clone(),
-            loop_label: self.loop_label,
-            condition: self.condition,
-        }
+    pub fn inherit(&mut self, caller: &Env) {
+        self.exits.clone_from(&caller.exits);
+        self.loop_label = caller.loop_label;
+        self.condition = caller.condition;
     }
     pub fn get(&self, name: &str) -> Option<&Data> {
         self.names.get(name)

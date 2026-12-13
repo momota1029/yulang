@@ -1,0 +1,224 @@
+//! §3.3. Evaluate a C argument list before packing it (Args.Eval.order).
+//! ML and colon application supply just one argument. A partial closure
+//! retains bound values, including evaluated defaults, through later calls.
+use super::{
+    bindings::{Definition, Param},
+    *,
+};
+
+#[derive(Clone)]
+pub(super) struct Partial {
+    def: Rc<Definition>,
+    next: usize,
+    local: Env,
+    protected: bool,
+}
+
+impl Driver<'_> {
+    pub(super) fn c_call(&mut self, env: &mut Env, mut callee: Data, tail: &Node) -> Check<Data> {
+        if tail.first_child().is_none() {
+            return self.supply(env, callee, Data::unit(), tail);
+        }
+        let mut named = Fields::new();
+        let mut positional = Vec::new();
+        for arg in tail.children() {
+            if let Some((key, rhs)) = named_argument(&arg)? {
+                // Args.fields is left-biased. A hidden expression still runs.
+                let value = self.argument_value(env, rhs)?;
+                named.entry(key).or_insert(value);
+            } else {
+                positional.push(self.argument_value(env, arg)?);
+            }
+        }
+        // Only a nonempty C-style call can insert a leading empty record.
+        // Inferred is a deferred scalar, so it cannot become a record.
+        if !named.is_empty()
+            || (callee.optional_head()
+                && !matches!(positional.first(), Some(Data::Record(None, _))))
+        {
+            callee = self.supply(env, callee, Data::Record(None, Rc::new(named)), tail)?;
+        }
+        for x in positional {
+            callee = self.supply(env, callee, x, tail)?;
+        }
+        Ok(callee)
+    }
+
+    pub(super) fn supply(
+        &mut self,
+        env: &Env,
+        callee: Data,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let mut part = match callee {
+            Data::Lambda(closure, name, body) => {
+                let mut local = Rc::unwrap_or_clone(closure);
+                local.insert(name, arg);
+                return self.call_body(&mut local, &body);
+            }
+            Data::Function(f) => Partial::new(f),
+            Data::Partial(p) => Rc::unwrap_or_clone(p),
+            Data::Symbol(s, None) => return Ok(Data::Symbol(s, Some(Rc::new(arg)))),
+            _ => return Err(mismatch(site)),
+        };
+        let f = &part.def;
+        if let Some(entry) = f.entry
+            && f.params.len() == 1
+            && let Data::Scalar(_, e) | Data::Inferred(e) = &arg
+        {
+            return Ok(self.inferred(Expr::Call(entry, Box::new(e.clone()))));
+        }
+        if !part.protected {
+            part.local.inherit(env);
+        }
+        let param = f
+            .params
+            .get(part.next)
+            .ok_or_else(|| error(site, Cause::Arity))?;
+        match param {
+            Param::Unit if !matches!(arg, Data::Tuple(ref t) if t.is_empty()) => {
+                return Err(mismatch(site));
+            }
+            Param::Unit => (),
+            Param::Pattern { node, .. } => self.bind(&mut part.local, node, arg, site)?,
+        }
+        part.next += 1;
+        if part.next < f.params.len() {
+            return Ok(Data::Partial(Rc::new(part)));
+        }
+        self.finish(f, part.local, site)
+    }
+
+    pub(super) fn receiver(
+        &mut self,
+        env: &Env,
+        f: Rc<Definition>,
+        value: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let mut part = Partial::new(f);
+        let name = part
+            .def
+            .receiver
+            .as_ref()
+            .ok_or_else(|| unsupported(site))?;
+        part.local.insert(name.clone(), value);
+        if !part.def.params.is_empty() {
+            return Ok(Data::Partial(Rc::new(part)));
+        }
+        part.local.inherit(env);
+        self.finish(&part.def, part.local, site)
+    }
+
+    fn finish(&mut self, f: &Definition, mut local: Env, site: &Node) -> Check<Data> {
+        let v = self
+            .call_body(&mut local, &f.body)
+            .map_err(|mut diagnostic| {
+                // Imported definitions live in a different source buffer. Keep
+                // their cause, but report the offending use in this source.
+                if f.body.ancestors().last() != site.ancestors().last() {
+                    diagnostic.range = site.text_range().into();
+                }
+                diagnostic
+            })?;
+        match &f.result {
+            Some(t) => self.expect(v, t, site),
+            None => Ok(v),
+        }
+    }
+
+    pub(super) fn argument(
+        &mut self,
+        env: &mut Env,
+        rest: &mut &[Node],
+        site: &Node,
+    ) -> Check<Data> {
+        let Some((node, tail)) = rest.split_first() else {
+            return Err(error(site, Cause::Arity));
+        };
+        *rest = tail;
+        if node.kind() == K::CallTail && node.children().next().is_none() {
+            return Ok(Data::unit());
+        }
+        if !matches!(
+            node.kind(),
+            K::MlArgument | K::CallTail | K::ColonApplicationTail
+        ) {
+            return Err(unsupported(node));
+        }
+        self.argument_value(env, single(node)?)
+    }
+
+    fn argument_value(&mut self, env: &mut Env, arg: Node) -> Check<Data> {
+        if arg.kind() == K::BracedStatementBlockExpression {
+            return self.record(env, &arg);
+        }
+        if let Ok(block) = one(&arg, K::BracedStatementBlockExpression)
+            && block.children().all(|n| {
+                n.kind() == K::BlockStatementSeparator
+                    || n.first_child()
+                        .and_then(|c| c.last_child())
+                        .is_some_and(|c| c.kind() == K::ColonApplicationTail)
+            })
+        {
+            return self.record(env, &block);
+        }
+        Ok(self.expr(env, &arg)?.protected(env))
+    }
+}
+
+impl Partial {
+    fn new(def: Rc<Definition>) -> Self {
+        Self {
+            def,
+            next: 0,
+            local: Env::default(),
+            protected: false,
+        }
+    }
+}
+
+impl Data {
+    // Crossing a callback boundary protects the handlers already in
+    // scope. Further forwarding cannot replace them with a nearer one.
+    fn protected(self, env: &Env) -> Self {
+        let mut part = match self {
+            Self::Function(f) => Partial::new(f),
+            Self::Partial(p) if !p.protected => Rc::unwrap_or_clone(p),
+            _ => return self,
+        };
+        part.local.inherit(env);
+        part.protected = true;
+        Self::Partial(Rc::new(part))
+    }
+
+    fn optional_head(&self) -> bool {
+        let param = match self {
+            Self::Function(f) => f.params.first(),
+            Self::Partial(p) => p.def.params.get(p.next),
+            _ => return false,
+        };
+        matches!(
+            param,
+            Some(Param::Pattern {
+                optional_record: true,
+                ..
+            })
+        )
+    }
+}
+
+fn named_argument(arg: &Node) -> Check<Option<(String, Node)>> {
+    let mut nodes = arg.children();
+    if let (Some(id), Some(assign), None) = (nodes.next(), nodes.next(), nodes.next())
+        && id.kind() == K::IdentifierExpression
+        && assign.kind() == K::AssignmentTail
+        && tokens(&id)
+            .next()
+            .is_some_and(|t| t.kind() == K::Identifier)
+    {
+        return Ok(Some((identifier(&id)?, one(&assign, K::OperatorChain)?)));
+    }
+    Ok(None)
+}

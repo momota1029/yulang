@@ -3,10 +3,44 @@ use super::*;
 
 pub(super) struct Definition {
     pub entry: Option<usize>,
-    pub params: Vec<Node>,
+    pub params: Vec<Param>,
     pub body: Node,
     pub receiver: Option<String>,
     pub result: Option<Node>,
+}
+
+pub(super) enum Param {
+    Unit,
+    Pattern { node: Node, optional_record: bool },
+}
+
+impl Param {
+    fn read(mut node: Node) -> Self {
+        while let Ok(group) = one(&node, K::ParenthesizedPattern) {
+            if group.first_child().is_none() {
+                return Self::Unit;
+            }
+            let Ok(inner) = one(&group, K::Pattern) else {
+                break;
+            };
+            node = inner;
+        }
+        let optional_record = node
+            .first_child()
+            .filter(|n| n.kind() == K::RecordPattern)
+            .is_some_and(|pat| {
+                pat.children().all(|field| {
+                    field.kind() == K::RecordPatternField
+                        && field
+                            .first_child()
+                            .is_some_and(|rhs| rhs.kind() == K::OperatorChain)
+                })
+            });
+        Self::Pattern {
+            node,
+            optional_record,
+        }
+    }
 }
 
 impl Driver<'_> {
@@ -118,8 +152,10 @@ impl Driver<'_> {
         let mut result = None;
         for part in parts {
             match part.kind() {
-                K::PatternCallTail if part.children().next().is_none() => params.push(part),
-                K::PatternCallTail | K::PatternMlApplicationTail => params.extend(part.children()),
+                K::PatternCallTail if part.children().next().is_none() => params.push(Param::Unit),
+                K::PatternCallTail | K::PatternMlApplicationTail => {
+                    params.extend(part.children().map(Param::read))
+                }
                 K::PatternTypeAnnotation => result = Some(one(&part, K::TypeExpression)?),
                 _ => return Err(unsupported(&part)),
             }
@@ -148,51 +184,6 @@ impl Driver<'_> {
             v
         };
         Ok((name, v))
-    }
-
-    pub(super) fn call(
-        &mut self,
-        caller: &Env,
-        f: &Definition,
-        receiver: Option<Data>,
-        args: Vec<Data>,
-        site: &Node,
-    ) -> Check<Data> {
-        if f.params.len() != args.len() {
-            return Err(error(site, Cause::Arity));
-        }
-        if let Some(entry) = f.entry
-            && let [Data::Scalar(_, e) | Data::Inferred(e)] = args.as_slice()
-        {
-            return Ok(self.inferred(Expr::Call(entry, Box::new(e.clone()))));
-        }
-        let mut local = caller.handlers();
-        if let (Some(name), Some(v)) = (&f.receiver, receiver) {
-            local.insert(name.clone(), v);
-        }
-        for (param, x) in f.params.iter().zip(args) {
-            if param.kind() == K::PatternCallTail {
-                if !matches!(x,Data::Tuple(ref t) if t.is_empty()) {
-                    return Err(mismatch(site));
-                }
-            } else {
-                self.bind(&mut local, param, x, site)?;
-            }
-        }
-        let v = self
-            .call_body(&mut local, &f.body)
-            .map_err(|mut diagnostic| {
-                // Imported definitions live in a different source buffer. Keep
-                // their cause, but report the offending use in this source.
-                if f.body.ancestors().last() != site.ancestors().last() {
-                    diagnostic.range = site.text_range().into();
-                }
-                diagnostic
-            })?;
-        match &f.result {
-            Some(t) => self.expect(v, t, site),
-            None => Ok(v),
-        }
     }
 
     pub(super) fn call_body(&mut self, local: &mut Env, body: &Node) -> Check<Data> {

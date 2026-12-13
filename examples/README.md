@@ -7,9 +7,10 @@ cargo build --locked -p yu-core --features syntax --bin yulang
 target/debug/yulang run examples/09_optional_record_args.yu
 target/debug/yulang run examples/07_junction.yu
 target/debug/yulang run examples/11_attached_impl.yu
+target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -29,6 +30,9 @@ playground のうち既にパーサーの検証対象になっていたソース
 [attached_impl.rs](../crates/yu-core/tests/attached_impl.rs) にある。
 [script_blocks.rs](../crates/yu-core/tests/script_blocks.rs) は別途、再帰とクロージャを
 使う playground の構文テスト用ソースも実行する。
+[script_apply.rs](../crates/yu-core/tests/script_apply.rs) は高階関数の例で
+`twice (\x -> x + 1) 20` が `22` を返すことを確かめる。旧版の `dump-poly` が
+表示した公開署名や残余の effect 行の照合は含まない。
 
 ## コンパイラの範囲
 
@@ -36,6 +40,23 @@ playground のうち既にパーサーの検証対象になっていたソース
 閉じたプログラムを特殊化する。形の決まったタプル、リスト、レコードの各要素を
 既存の単相化コンパイラに渡す。局所的な可変束縛は VM のスロットに置き、読み出しごとに
 値を保存する。後の書き込みは保存済みの値に影響しない。
+
+[§3.3](../spec/03-expressions.md#L104) の関数と構造体の method は、
+引数を一つずつ適用できる。次の例は `2`、`5`、`10` を順に表示する。
+
+```yulang
+my f {x = 0} y = x + y
+say: f(2)
+say: f(2, x = 3)
+my g = f(x = 9)
+say: g 1
+```
+
+`f(...)` の引数は記述順に評価し、名前つき引数を先頭の record にまとめる。
+すべての field に既定値があり、先頭の位置引数が record 以外だと分かる場合は
+空の record を補う。`f()` は unit を一つ渡す。明示した record で部分適用すると、
+省略した field の既定値はその時点で評価され、後の呼び出しで再評価されない。
+この特殊化は引数の形が分かっている場合を扱う。
 
 `if` は両腕を検査し、実行時に選んだ腕の値だけを読む。
 たとえば `if true: false else: 1` は `bool | int` として使える。

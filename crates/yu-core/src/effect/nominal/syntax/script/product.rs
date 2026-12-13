@@ -96,10 +96,17 @@ impl Driver<'_> {
             .filter(|n| n.kind() != K::BlockStatementSeparator)
         {
             let chain = one(&stmt, K::OperatorChain)?;
-            let [id, tail] =
-                super::super::children(&chain, [K::IdentifierExpression, K::ColonApplicationTail])?;
+            let (id, v) = if let Ok(id) = one(&chain, K::IdentifierExpression) {
+                let value = self.expr(env, &id)?;
+                (id, value)
+            } else {
+                let [id, tail] = super::super::children(
+                    &chain,
+                    [K::IdentifierExpression, K::ColonApplicationTail],
+                )?;
+                (id, self.expr(env, &single(&tail)?)?)
+            };
             let name = identifier(&id)?;
-            let v = self.expr(env, &single(&tail)?)?;
             if fields.insert(name.clone(), v).is_some() {
                 return Err(error(&id, Cause::Duplicate(name)));
             }
@@ -159,7 +166,7 @@ impl Driver<'_> {
                         Some(v) => v.clone(),
                         None => {
                             let rhs = one(&field, K::OperatorChain).map_err(|_| mismatch(site))?;
-                            self.expr(env, &rhs)?
+                            self.call_body(env, &rhs)?
                         }
                     };
                     env.insert(name, value);

@@ -98,6 +98,15 @@ impl Driver<'_> {
                     Ok(Data::Tuple(xs.into()))
                 }
             }
+            K::BracedStatementBlockExpression
+                if n.first_child().is_none()
+                    || n.children().any(|node| {
+                        node.kind() == K::BlockStatementSeparator
+                            && tokens(&node).any(|t| t.text() == ",")
+                    }) =>
+            {
+                self.record(env, n)
+            }
             K::BracedStatementBlockExpression | K::IndentedStatementBlock => self.block(env, n),
             _ => Err(unsupported(n)),
         }
@@ -315,21 +324,13 @@ impl Driver<'_> {
         };
         while let Some(t) = rest.first() {
             v = match t.kind() {
-                K::MlArgument | K::CallTail | K::ColonApplicationTail => {
+                K::CallTail => {
+                    rest = &rest[1..];
+                    self.c_call(env, v, t)?
+                }
+                K::MlArgument | K::ColonApplicationTail => {
                     let arg = self.argument(env, &mut rest, site)?;
-                    match v {
-                        Data::Lambda(closure, name, body) => {
-                            let mut local = (*closure).clone();
-                            local.insert(name, arg);
-                            self.call_body(&mut local, &body)?
-                        }
-                        Data::Function(f) => self.call(env, &f, None, vec![arg], t)?,
-                        Data::Callback(f, context) => {
-                            self.call(&context, &f, None, vec![arg], t)?
-                        }
-                        Data::Symbol(s, None) => Data::Symbol(s, Some(Rc::new(arg))),
-                        _ => return Err(mismatch(t)),
-                    }
+                    self.supply(env, v, arg, t)?
                 }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
@@ -362,10 +363,7 @@ impl Driver<'_> {
                     } else if let Some(ty) = v.nominal()
                         && let Some(f) = self.methods.get(&(ty.into(), key.clone())).cloned()
                     {
-                        let args = (0..f.params.len())
-                            .map(|_| self.argument(env, &mut rest, site))
-                            .collect::<Check<_>>()?;
-                        self.call(env, &f, Some(v), args, t)?
+                        self.receiver(env, f, v, t)?
                     } else if let Data::Record(Some(owner), fields) = &v
                         && self.attached.has(&key)
                     {
@@ -382,46 +380,12 @@ impl Driver<'_> {
                             .get(&(String::new(), key.clone()))
                             .cloned()
                             .ok_or_else(|| error(t, Cause::Unknown(key)))?;
-                        self.call(env, &f, Some(v), Vec::new(), t)?
+                        self.receiver(env, f, v, t)?
                     }
                 }
                 _ => return Err(unsupported(t)),
             };
         }
         Ok(v)
-    }
-
-    fn argument(&mut self, env: &mut Env, rest: &mut &[Node], site: &Node) -> Check<Data> {
-        let Some((node, tail)) = rest.split_first() else {
-            return Err(error(site, Cause::Arity));
-        };
-        *rest = tail;
-        if node.kind() == K::CallTail && node.children().next().is_none() {
-            return Ok(Data::unit());
-        }
-        if !matches!(
-            node.kind(),
-            K::MlArgument | K::CallTail | K::ColonApplicationTail
-        ) {
-            return Err(unsupported(node));
-        }
-        let arg = single(node)?;
-        if arg.kind() == K::BracedStatementBlockExpression {
-            return self.record(env, &arg);
-        }
-        if let Ok(block) = one(&arg, K::BracedStatementBlockExpression)
-            && block.children().all(|n| {
-                n.kind() == K::BlockStatementSeparator
-                    || n.first_child()
-                        .and_then(|c| c.last_child())
-                        .is_some_and(|c| c.kind() == K::ColonApplicationTail)
-            })
-        {
-            return self.record(env, &block);
-        }
-        match self.expr(env, &arg)? {
-            Data::Function(f) => Ok(Data::Callback(f, Rc::new(env.handlers()))),
-            x => Ok(x),
-        }
     }
 }
