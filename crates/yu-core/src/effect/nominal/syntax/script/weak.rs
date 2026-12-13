@@ -50,7 +50,11 @@ impl Driver<'_> {
         }
         if !matches!(
             v,
-            Data::Lambda(..) | Data::Function(_) | Data::Partial(_) | Data::Callback(_)
+            Data::Lambda(..)
+                | Data::Function(_)
+                | Data::Closure(_)
+                | Data::Partial(_)
+                | Data::Callback(_)
         ) {
             return v;
         }
@@ -92,7 +96,11 @@ impl Driver<'_> {
                 }
                 Data::Record(owner, fields)
             }
-            Data::Lambda(..) | Data::Function(_) | Data::Partial(_) | Data::Callback(_)
+            Data::Lambda(..)
+            | Data::Closure(_)
+            | Data::Function(_)
+            | Data::Partial(_)
+            | Data::Callback(_)
                 if !input =>
             {
                 Data::Restricted(key, Rc::new(value))

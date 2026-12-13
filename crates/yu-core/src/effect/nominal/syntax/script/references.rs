@@ -4,8 +4,9 @@
 use super::*;
 use std::{collections::BTreeMap, rc::Weak};
 
+#[derive(Clone)]
 pub(super) struct Reference {
-    selected: Expr,
+    pub(super) selected: Expr,
     targets: BTreeMap<usize, Rc<Location>>,
 }
 

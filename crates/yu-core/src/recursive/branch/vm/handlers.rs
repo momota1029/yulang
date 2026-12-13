@@ -8,14 +8,21 @@ use crate::{
 };
 use std::{ops::Range, rc::Rc, sync::Arc};
 
+mod closure;
+pub(super) use closure::Closure;
+pub(crate) use closure::{Closing, Kind, Source};
+
 #[derive(Clone)]
 pub(crate) enum Op {
+    Closing(Closing),
     Enter(Code),
     Perform(Send),
     Yield(usize),
     Pass(usize),
     Resume {
         owner: usize,
+        source: Option<usize>,
+        hidden: Arc<[(usize, usize)]>,
         answer: Option<usize>,
         dest: Option<usize>,
         wrap: bool,
@@ -111,18 +118,19 @@ impl Op {
         pc: usize,
         steps: &[Step],
         mask: &impl Fn(usize) -> Option<Union>,
-        list: &impl Fn(usize) -> bool,
+        kind: &impl Fn(usize) -> Kind,
     ) -> bool {
         let port = |i: Option<usize>| i.is_none_or(|s| mask(s).is_some());
         let transfer = |src, dst| match (src, dst) {
             (Some(x), Some(y)) => {
-                list(x) == list(y) && mask(x).zip(mask(y)).is_some_and(|(a, b)| a.subset(b))
+                kind(x) == kind(y) && mask(x).zip(mask(y)).is_some_and(|(a, b)| a.subset(b))
             }
             (None, None) => true,
             _ => false,
         };
         let scope = |id| table(steps, id).filter(|h| id < pc && pc < h.after);
         match self {
+            Self::Closing(op) => op.valid(pc, steps, mask, kind),
             Self::Enter(h) => {
                 pc < h.after
                     && h.after <= steps.len()
@@ -140,12 +148,28 @@ impl Op {
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
             Self::Resume {
                 owner,
+                source,
                 answer,
                 dest,
                 wrap,
-            } => scope(*owner).is_some_and(|h| {
-                port(*answer) && transfer(if *wrap { h.out } else { h.value }, *dest)
-            }),
+                ..
+            } => {
+                let handler = match source {
+                    None => scope(*owner),
+                    Some(i)
+                        if !wrap
+                            && kind(*i) == Kind::Answer(*owner)
+                            && mask(*i).is_some()
+                            && *owner < pc =>
+                    {
+                        table(steps, *owner)
+                    }
+                    _ => None,
+                };
+                handler.is_some_and(|h| {
+                    port(*answer) && transfer(if *wrap { h.out } else { h.value }, *dest)
+                })
+            }
             Self::Finish { owner, result } => {
                 scope(*owner).is_some_and(|h| transfer(*result, h.out))
             }
@@ -170,7 +194,10 @@ enum Mode {
     Active,
     Value,
     Answer(Rc<Capture>),
-    Shallow,
+    Shallow {
+        detached: bool,
+        hidden: Arc<[(usize, usize)]>,
+    },
 }
 
 #[derive(Clone)]
@@ -182,7 +209,8 @@ struct Return {
 }
 
 #[derive(Clone)]
-struct Capture {
+pub(super) struct Capture {
+    owner: usize,
     request: Request,
     next: usize,
     locals: Option<Snapshot>,
@@ -193,6 +221,8 @@ struct Capture {
 struct Request {
     send: usize,
     above: Saved<Frame>,
+    hidden: Vec<usize>,
+    detached: Vec<Snapshot>,
     payload: Option<Slot>,
 }
 
@@ -274,6 +304,13 @@ impl Runtime {
         }
     }
 
+    fn answer(&self, owner: usize) -> Option<Rc<Capture>> {
+        self.frames.frames().find_map(|frame| match &frame.mode {
+            Mode::Answer(k) if frame.owner == owner => Some(k.clone()),
+            _ => None,
+        })
+    }
+
     pub fn execute(
         &mut self,
         op: &Op,
@@ -283,6 +320,7 @@ impl Runtime {
         choices: &mut Choices,
     ) -> Option<usize> {
         match op {
+            Op::Closing(c) => c.execute(self, pc, cells, choices),
             Op::Enter(_) => {
                 self.frames.delimiter(Frame {
                     owner: pc - 1,
@@ -295,6 +333,8 @@ impl Runtime {
                 Request {
                     send: pc - 1,
                     above: Saved::default(),
+                    hidden: Vec::new(),
+                    detached: Vec::new(),
                     payload: read(q.payload, cells),
                 },
                 0,
@@ -319,14 +359,24 @@ impl Runtime {
             }
             Op::Resume {
                 owner,
+                source,
+                hidden,
                 answer,
                 dest,
                 wrap,
             } => {
-                let saved = self.frames.frames().find_map(|frame| match &frame.mode {
-                    Mode::Answer(k) if frame.owner == *owner => Some(k.clone()),
-                    _ => None,
-                })?;
+                let saved = match source {
+                    Some(i) => {
+                        let Slot::Answer(k) = cells.get(*i)? else {
+                            return None;
+                        };
+                        if k.owner != *owner {
+                            return None;
+                        }
+                        k.clone()
+                    }
+                    None => self.answer(*owner)?,
+                };
                 let q = saved.request.operation(steps)?;
                 let reply = read(*answer, cells);
                 let h = table(steps, *owner)?;
@@ -351,7 +401,14 @@ impl Runtime {
                         arm,
                     })
                 };
-                let mode = if *wrap { Mode::Active } else { Mode::Shallow };
+                let mode = if *wrap {
+                    Mode::Active
+                } else {
+                    Mode::Shallow {
+                        detached: source.is_some(),
+                        hidden: hidden.clone(),
+                    }
+                };
                 self.frames.delimiter(Frame {
                     owner: *owner,
                     mode,
@@ -360,6 +417,12 @@ impl Runtime {
                 self.frames.restore(&saved.request.above);
                 if let Some(locals) = &saved.locals {
                     locals.restore(cells, choices);
+                }
+                for other in &saved.request.detached {
+                    other.restore(cells, choices);
+                }
+                if source.is_some() {
+                    choices.enter();
                 }
                 choices.restore(&saved.choices);
                 put(q.reply, reply, cells, choices)?;
@@ -378,13 +441,18 @@ impl Runtime {
                         });
                         Some(pc)
                     }
-                    Mode::Shallow => deliver(
-                        frame,
-                        table(steps, *id)?,
-                        table(steps, *id)?.value,
-                        cells,
-                        choices,
-                    ),
+                    Mode::Shallow { detached, .. } => {
+                        if detached {
+                            choices.leave()?;
+                        }
+                        deliver(
+                            frame,
+                            table(steps, *id)?,
+                            table(steps, *id)?.value,
+                            cells,
+                            choices,
+                        )
+                    }
                     _ => None,
                 }
             }
@@ -415,8 +483,23 @@ impl Runtime {
             let frame = window.first();
             let id = frame.owner;
             let h = table(steps, id)?;
+            if let Mode::Shallow { detached, hidden } = &frame.mode {
+                // The resumed body can lie outside the new delimiter's
+                // register interval. Include it in subsequent captures.
+                if *detached {
+                    request
+                        .detached
+                        .push(Snapshot::take(cells, h.first..h.body_end)?);
+                }
+                request.hidden.extend(
+                    hidden
+                        .iter()
+                        .filter_map(|&(op, id)| (op == q.operation).then_some(id)),
+                );
+            }
             if matches!(frame.mode, Mode::Active)
                 && !q.hidden.contains(&id)
+                && !request.hidden.contains(&id)
                 && let Some((i, clause)) = h
                     .clauses
                     .iter()
@@ -429,9 +512,10 @@ impl Runtime {
                 } else {
                     None
                 };
-                let pending = choices.cut(id);
+                let pending = choices.cut(id, request.detached.len())?;
                 put(clause.payload, request.payload.clone(), cells, choices)?;
                 let capture = Capture {
+                    owner: id,
                     request,
                     next: i + 1,
                     locals,

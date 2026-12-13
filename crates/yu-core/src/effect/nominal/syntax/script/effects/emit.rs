@@ -80,6 +80,7 @@ impl Driver<'_> {
                 Some((
                     k.as_str(),
                     Data::Resume(Rc::new(Resumption {
+                        source: None,
                         spec: spec.clone(),
                         owner,
                         operation: *id,
@@ -168,6 +169,9 @@ impl Driver<'_> {
             } else {
                 Err(mismatch(site))
             };
+        }
+        if values.iter().any(|p| matches!(p, Port::Closure(_))) {
+            return self.join_closures(values, site);
         }
         let mut slots = Vec::with_capacity(values.len());
         for p in values {

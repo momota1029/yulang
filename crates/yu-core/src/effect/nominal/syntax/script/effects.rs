@@ -14,6 +14,7 @@ mod callback;
 pub(super) use callback::{Callback, Visibility};
 mod catalog;
 mod emit;
+mod escape;
 mod graph;
 pub(super) use catalog::{Catalog, Template};
 
@@ -21,6 +22,7 @@ pub(super) use catalog::{Catalog, Template};
 pub(super) struct Effects {
     pub catalog: Catalog,
     active: Vec<usize>,
+    closures: HashMap<usize, Rc<[escape::Alternative]>>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
     routes: HashMap<usize, graph::Routes>,
@@ -47,10 +49,13 @@ enum Port {
     Unit,
     Scalar(usize),
     Sequence(usize),
+    Closure(usize),
     Never,
 }
 
+#[derive(Clone)]
 pub(super) struct Resumption {
+    source: Option<usize>,
     spec: Rc<Template>,
     owner: usize,
     operation: usize,
@@ -104,6 +109,8 @@ impl Driver<'_> {
             Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
             Data::Never(_) => Ok(Port::Never),
             Data::Sequence(i) => Ok(Port::Sequence(i)),
+            Data::Closure(i) => Ok(Port::Closure(i)),
+            f if f.callable() => self.close_value(f, site),
             Data::Scalar(_, e) | Data::Inferred(e) => Ok(Port::Scalar(self.slot(e))),
             _ => Err(unsupported(site)),
         }
@@ -177,6 +184,7 @@ impl Driver<'_> {
 
     pub(super) fn resume(
         &mut self,
+        env: &Env,
         k: &Resumption,
         arg: Data,
         wrap: bool,
@@ -196,8 +204,13 @@ impl Driver<'_> {
                 }
                 next
             }
+            // A recursive join has only its normal-return alternatives
+            // at this point. Do not dispatch an incomplete tag table.
+            Port::Closure(_) if wrap => return Err(unsupported(site)),
+            Port::Closure(i) => Port::Closure(self.copy_closure(i, site)?),
             x => x,
         };
+        let mut hidden = std::collections::BTreeSet::new();
         let pc = self.steps.len();
         if wrap {
             self.effects
@@ -207,12 +220,26 @@ impl Driver<'_> {
                 .wraps
                 .push((pc, k.operation));
         } else {
-            self.effects
-                .sends
-                .extend(k.suffix.iter().cloned().map(|q| Occurrence { pc, ..q }));
+            for q in k.suffix.iter() {
+                let parent = self.effects.catalog.ops[q.operation].mark.parent;
+                let mut skip = q.hidden.to_vec();
+                for &id in &self.effects.active {
+                    if !env.visible.admits(id, parent) && !skip.contains(&id) {
+                        hidden.insert((q.operation, id));
+                        skip.push(id);
+                    }
+                }
+                self.effects.sends.push(Occurrence {
+                    pc,
+                    hidden: skip.into(),
+                    ..q.clone()
+                });
+            }
         }
         self.emit_control(Control::Resume {
             owner: k.owner,
+            source: k.source,
+            hidden: hidden.into_iter().collect(),
             answer: answer.slot(),
             dest: dest.slot(),
             wrap,
@@ -244,12 +271,13 @@ impl Driver<'_> {
             if let (Some(id), Some(actual), None) = (parts.next(), parts.next(), parts.next())
                 && id.kind() == K::IdentifierExpression
                 && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
+                && k.source.is_none()
                 && Rc::ptr_eq(&k.spec, &spec)
             {
                 // Recursive application to the very continuation this
                 // arm received. A runtime edge, never source unrolling.
                 let arg = self.argument(&mut env.clone(), &mut &[actual][..], tail)?;
-                return self.resume(k, arg, true, tail);
+                return self.resume(env, k, arg, true, tail);
             }
         }
         if self.depth >= 64 {
@@ -266,7 +294,7 @@ impl Driver<'_> {
 
 impl Port {
     fn slot(self) -> Option<usize> {
-        if let Self::Scalar(i) | Self::Sequence(i) = self {
+        if let Self::Scalar(i) | Self::Sequence(i) | Self::Closure(i) = self {
             Some(i)
         } else {
             None
@@ -277,6 +305,7 @@ impl Port {
             Self::Unit => Data::unit(),
             Self::Never => Data::Never(None),
             Self::Sequence(i) => Data::Sequence(i),
+            Self::Closure(i) => Data::Closure(i),
             Self::Scalar(i) => match ty {
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
                 _ => Data::Inferred(Expr::Read(i + 1)),

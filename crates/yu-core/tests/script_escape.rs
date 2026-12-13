@@ -1,0 +1,113 @@
+#![cfg(feature = "syntax")]
+//! Escaping §5.2–5.5 continuations use the same script VM as their callers.
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
+
+const SUSPEND: &str = r#"act ask:
+    our get: () -> int
+my suspend (a: [ask] _) = catch a:
+    ask::get(), k -> k
+    v -> \_ -> v
+"#;
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+fn run(src: &str) -> (Vec<String>, String) {
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut buf = Vec::new();
+    let roots = code
+        .run(&mut buf, 16)
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    (roots, String::from_utf8(buf).unwrap())
+}
+
+#[test]
+fn prefix_runs_once_suffix_runs_at_each_call_after_return() {
+    for arm in ["k", r"\x -> k x"] {
+        let handler = SUSPEND.replace("-> k\n", &format!("-> {arm}\n"));
+        let (roots, writes) = run(&format!(
+            "{handler}my later = suspend {{say 1; my n=ask::get(); say n; n+1}}
+say 0
+later 10
+later 20"
+        ));
+        assert_eq!(roots, ["()", "11", "21"]);
+        assert_eq!(writes, "1\n0\n10\n20\n");
+    }
+}
+
+#[test]
+fn locals_are_private_external_references_remain_shared() {
+    let src = "my $shared=0
+my f = suspend {my $local=5; my n=ask::get(); &local=$local+n; &shared=$shared+1; ($local * 10)+$shared}
+f 1
+f 2
+$shared";
+    assert_eq!(run(&format!("{SUSPEND}{src}")).0, ["61", "72", "2"]);
+}
+
+#[test]
+fn returned_functions_capture_values_lists_and_partial_applications() {
+    let src = SUSPEND.replace("-> k\n", "-> offset k\n");
+    let src = src.replace(
+        "my suspend",
+        "my offset (f: int -> [ask] int) x = f (x + 1)\nmy suspend",
+    );
+    assert_eq!(
+        run(&format!("{src}my f = suspend (ask::get()+39)\nf 2")).0,
+        ["42"]
+    );
+    let src = "my f = suspend [ask::get(), 7]\nmy g = suspend [42]\nf 1\ng 9\nf 2";
+    assert_eq!(
+        run(&format!("{SUSPEND}{src}")).0,
+        ["[1, 7]", "[42]", "[2, 7]"]
+    );
+}
+
+#[test]
+fn caller_can_capture_the_remaining_request_and_replay_detached_locals() {
+    let src = "my f = suspend {my $v=ask::get(); my b=ask::get(); &v=$v+b; $v}
+catch (f 10): ask::get(), k -> k 2 + k 3
+my g = suspend (f 10)
+g 5
+g 6";
+    assert_eq!(run(&format!("{SUSPEND}{src}")).0, ["25", "15", "16"]);
+}
+
+#[test]
+fn jumps_in_a_saved_body_preserve_the_callers_junction_choices() {
+    let src = "my f = suspend {my x=ask::get(); if x==1: ask::get() else: 3}
+my g = suspend (f 1)
+if any [1,2] == g 2: 1 else: 0
+if any [1,2] == g 3: 1 else: 0";
+    assert_eq!(run(&format!("{SUSPEND}{src}")).0, ["1", "0"]);
+}
+
+#[test]
+fn protected_and_permitted_resumptions_keep_distinct_visibility() {
+    let src = format!(
+        "{SUSPEND}my later = suspend (ask::get()+ask::get())
+my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outer (a:[ask] _) = catch a: ask::get(), k -> k 42
+my call f = h (f 10)"
+    );
+    let permitted = src.replace("call f", "call (f: int -> [ask] int)");
+    assert_eq!(run(&format!("{src}\nouter (call later)")).0, ["52"]);
+    assert_eq!(run(&format!("{permitted}\nouter (call later)")).0, ["11"]);
+    for expr in ["call later", "later 1"] {
+        let e = compile(&format!("{src}\n{expr}")).err().unwrap();
+        assert!(matches!(e.cause, Cause::Unhandled(_)), "{e:?}");
+    }
+}
+
+#[test]
+fn the_reply_and_all_possible_targets_are_checked_before_execution() {
+    let src = format!("{SUSPEND}my f=suspend (ask::get()+1)\nf true");
+    assert!(matches!(
+        compile(&src).err().unwrap().cause,
+        Cause::Branch(_)
+    ));
+    let bad = SUSPEND.replace(r"\_ -> v", r"\x -> if x: 1 else: 2");
+    let src = format!("{bad}my f=suspend (ask::get()+1)\nf 1");
+    assert!(compile(&src).is_err());
+}

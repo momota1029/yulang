@@ -4,7 +4,9 @@ use super::{Cause, Diagnostic, K, Node, Prelude, error, identifier, one, tokens,
 use crate::{
     fatal::Exit,
     interval::Base,
-    recursive::branch::{Binding, Expr, Function, Op, Outcome, Program, Step, Union, Value},
+    recursive::branch::{
+        Binding, Expr, Function, Op, Outcome, Program, Step, Union, Value, handlers::Kind,
+    },
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
@@ -98,7 +100,7 @@ impl Script {
             Flow::Control { steps, publish } => {
                 self.code.run_script(steps, depth, |index, value| {
                     match publish.get(index)? {
-                        Event::Private | Event::List => (),
+                        Event::Private | Event::List | Event::Opaque(_) => (),
                         Event::Root => roots.push(value.to_string()),
                         Event::ScalarRoot => roots.push(display(value)),
                         Event::Write => {
@@ -226,7 +228,7 @@ impl Prelude {
         d.library.sites.insert(0, root.clone());
         let code = Program::closed(d.library.functions, &slots, d.weak.ties)
             .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
-        if !code.check_steps(&d.steps, |i| matches!(d.publish.get(i), Some(Event::List))) {
+        if !code.check_steps(&d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }
         Ok(Script {
@@ -264,6 +266,7 @@ enum Data {
     Handler(Rc<effects::Template>),
     Callback(Rc<effects::Callback>),
     Resume(Rc<effects::Resumption>),
+    Closure(usize),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     Function(Rc<bindings::Definition>),
     Partial(Rc<apply::Partial>),
@@ -272,6 +275,7 @@ enum Data {
 
 enum Event {
     Private,
+    Opaque(Kind),
     List,
     Root,
     ScalarRoot,
@@ -302,6 +306,15 @@ struct Driver<'a> {
     steps: Vec<Step>,
 }
 
+impl Event {
+    fn kind(events: &[Self], i: usize) -> Kind {
+        match events.get(i) {
+            Some(Event::Opaque(kind)) => *kind,
+            Some(Event::List) => Kind::List,
+            _ => Kind::Scalar,
+        }
+    }
+}
 impl Driver<'_> {
     fn push(&mut self, expr: Expr, event: Event) -> Expr {
         self.steps.push(Step::Eval(self.cells.len()));

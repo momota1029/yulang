@@ -10,7 +10,7 @@ use super::{
 pub(super) struct Partial {
     def: Rc<Definition>,
     next: usize,
-    local: Env,
+    pub(super) local: Env,
     protected: bool,
 }
 
@@ -53,7 +53,12 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let mut part = match callee {
             Data::Callback(f) => return self.callback(env, &f, arg, site),
-            Data::Resume(k) => return self.resume(&k, arg, false, site),
+            Data::Resume(k) => return self.resume(env, &k, arg, false, site),
+            Data::Closure(slot) => {
+                return self.dispatch(slot, site, |d, callee| {
+                    d.supply(env, callee, arg.clone(), site)
+                });
+            }
             Data::Restricted(key, f) => {
                 return self.restricted_call(key, env, Rc::unwrap_or_clone(f), arg, site);
             }

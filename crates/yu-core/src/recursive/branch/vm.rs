@@ -21,6 +21,10 @@ enum Slot {
     Atom(Atom),
     #[cfg(feature = "syntax")]
     List(lists::List),
+    #[cfg(feature = "syntax")]
+    Closure(std::rc::Rc<handlers::Closure>),
+    #[cfg(feature = "syntax")]
+    Answer(std::rc::Rc<handlers::Capture>),
 }
 #[derive(Clone)]
 struct Atom {
@@ -37,7 +41,7 @@ impl Slot {
         match self {
             Self::Atom(v) => Some(v),
             #[cfg(feature = "syntax")]
-            Self::List(_) => None,
+            Self::List(_) | Self::Closure(_) | Self::Answer(_) => None,
         }
     }
 
@@ -45,7 +49,7 @@ impl Slot {
         match self {
             Self::Atom(v) => Some(v),
             #[cfg(feature = "syntax")]
-            Self::List(_) => None,
+            Self::List(_) | Self::Closure(_) | Self::Answer(_) => None,
         }
     }
 
@@ -53,7 +57,7 @@ impl Slot {
         match self {
             Self::Atom(v) => Some(v),
             #[cfg(feature = "syntax")]
-            Self::List(_) => None,
+            Self::List(_) | Self::Closure(_) | Self::Answer(_) => None,
         }
     }
 }
@@ -197,15 +201,23 @@ impl Program {
 
     /// Transfers are outside the scalar graph. Check the representation
     /// masks after inference, including the edges of unexecuted branches.
-    pub(crate) fn check_steps(&self, steps: &[Step], list: impl Fn(usize) -> bool) -> bool {
+    pub(crate) fn check_steps(
+        &self,
+        steps: &[Step],
+        kind: impl Fn(usize) -> handlers::Kind,
+    ) -> bool {
         let image = self.image();
         let mask = |slot: usize| {
             let entry = image.entry(image.public().checked_add(slot)?, super::Base::Bool)?;
             entry.nominal.is_none().then_some(entry.returns)
         };
-        let bit = |i| mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)));
+        let list = |i| kind(i) == handlers::Kind::List;
+        let bit = |i| {
+            kind(i) == handlers::Kind::Scalar
+                && mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)))
+        };
         steps.iter().enumerate().all(|(pc, step)| match *step {
-            Step::Handler(ref op) => op.valid(pc, steps, &mask, &list),
+            Step::Handler(ref op) => op.valid(pc, steps, &mask, &kind),
             Step::List(ref op) => op.valid(&mask, &list),
             Step::Match {
                 input,
@@ -217,9 +229,9 @@ impl Program {
                     && mask(result) == Some(super::Union::atom(super::Base::Bool))
                     && (1..=rule.names.len()).all(|i| mask(result + i) == text)
             }
-            Step::Eval(i) => !list(i) && mask(i).is_some(),
+            Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
             Step::Set { to, from } => {
-                list(from) == list(to) && mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y))
+                kind(from) == kind(to) && mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y))
             }
             Step::Unless { test, target } => target <= steps.len() && bit(test),
             Step::Jump(to) => to <= steps.len(),

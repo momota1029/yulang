@@ -52,11 +52,13 @@ pub(in super::super) struct Callback {
 }
 
 impl Data {
-    fn callable(&self) -> bool {
+    pub(super) fn callable(&self) -> bool {
         matches!(
             self,
             Self::Function(_)
                 | Self::Partial(_)
+                | Self::Closure(_)
+                | Self::Resume(_)
                 | Self::Lambda(..)
                 | Self::Restricted(..)
                 | Self::Callback(_)
