@@ -1,6 +1,38 @@
 # 型推論の核と effect の検証
 
-Draft · 2026-12-13。独立した断片の検証用モデル。言語仕様の追加決定は含まない。
+Draft · 2026-12-13。言語仕様の追加決定は含まない。
+
+## 証明の入口
+
+[`import Fresh`](../Fresh.lean) でこのディレクトリの証明をまとめて読み込める。
+[監査](Audit.lean) も同じ入口を使う。リポジトリ直下から次の順に検証する。
+
+```sh
+cd lean
+lake build Fresh --wfail
+lake env lean --trust=0 Fresh/Audit.lean
+```
+
+一つのプログラムを推論から実行まで追うには、
+[Module.verified](UnionProgram.lean) の結論 `Verified` から読む。
+入力は名前を番号に解決した単引数関数群、入口番号、引数の基本型である。
+[Module.Supports](UnionLaws.lean) が処理順に依存しない型判断を与える。
+入口を閉じた式とする場合は、使わない引数を一つ持つ関数にする。
+[宣言の順序](UnionOrder.lean) と [異常終了時の handler](UnionFatal.lean) は同じ生成物についての帰結である。
+
+| 調べたい入力 | 主な定理 | 適用範囲 |
+| --- | --- | --- |
+| 再帰群、分岐、文字列、`never` | [Module.verified](UnionProgram.lean) | 基本型の union。SCC の決定からタグ付き命令まで |
+| 単相化して保存する関数群と呼び出し側 | [Calls.complete_file、Calls.load_emitted](ScalarCallsImage.lean) | 整数と真偽値。入口表の読み戻しと実行 |
+| effect 行から選ぶ method | [Feedback.solve_exact](EffectMethodScc.lean) | 選択前の依存と監視する呼び出しが入力。確定した辺を SCC に反映 |
+| 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
+| 浅い handler、再開と転送 | [Machine.compile_exact、Machine.compile_safe](EffectMachineCompile.lean) | 操作と印が解決された式から命令へ。探索は [Logic.from_source](LogicTotal.lean) |
+| enum の関数の具体化 | [Instances.emitted、Instances.run](CaseInstances.lean) | 入力型が定まった呼び出しと共有できる入口 |
+
+各行の入力言語は異なる。例えば `Module.verified` の出力をそのまま `Calls.load_emitted` には渡せない。
+[対応範囲](Coverage.md) に、同じ入力を使うために必要な接続を示す。
+
+## 最初の核と拡張
 
 [式 §3](../../spec/03-expressions.md) のリテラルを種類に消去し、変数は単相環境への添字とする。
 ラムダは一引数で、適用、両腕を持つ if、単一フィールドの record と参照を任意に組み合わせられる。
@@ -2844,7 +2876,35 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 [UnionCode](UnionCode.lean) は式をスタック命令に変換する。`compiled` は型付けと命令生成の成否が
 一致すること、`correct` は生成した命令が元の評価結果をメッセージも含めて保存することを示す。
 型の中心は実行時に渡さない。値には種類の区別が残る。ここでの出力は群ごとに共有するコードで、
-全関数の型別の単相化は含まない。ソースからの番号付け、SCC 分割、Rust 実装との対応は証明の外にある。
+全関数の型別の単相化は含まない。
+
+#### 宣言全体から実行までの統合定理
+
+[UnionSchedule](UnionSchedule.lean) は両腕と引数式の呼び出しをすべて集め、
+[既存の SCC 分割](IntervalComponentOrder.lean) から型の表を取り除いた手続きを使う。
+`arrange_eq` は関数番号だけでも同じ群に分かれることを示す。未宣言の呼び出し先や入口は拒否する。
+[UnionLaws](UnionLaws.lean) の `Law` は各宣言について、同じ SCC の全体に型が付くことと、
+その群から得られる全ての入出力の組が公開されることを要求する。群の内外は双方向の到達可能性で決まる。
+`solution` は全宣言が同時にこの条件を満たすことと、順番に群を検査して同じ関係を得ることの同値を示す。
+このため未使用の宣言の誤りも拒否する。
+
+[UnionProgram](UnionProgram.lean) の `build` は命令生成の成否と、実際に処理した群での
+作業リストからの取り出し回数を返す。`verified` は任意の宣言、入口、引数型について次を示す。
+
+- 呼び出し先がすべて宣言されていれば、各宣言はちょうど一つの群に入る。
+- [UnionCost](UnionCost.lean) の上限は群ごとに `24N + K(1 + 4N)` の総和。
+  `N` はその群の式の節点数、`K` は関数の数である。失敗した群も数える。
+  隣接表の探索、SCC 分割、実行時間の上限は含めない。
+- 生成に成功することと許される戻り型が存在することは同値。生成された結果型を含む型がちょうど
+  許される戻り型である。どの深さで実行しても入力の評価結果と一致し、型で行き詰まらない。
+
+[UnionOrder](UnionOrder.lean) の `reorder` は、名前解決後の番号と本体を固定して
+宣言番号の列を並べ替えても、重複を除いても、成否・結果型・生成コードが変わらないことを示す。
+ソース上のシャドーイングや初期化順は変更しない。
+[UnionFatal](UnionFatal.lean) は同じ実行結果を [Fatal](Fatal.lean) のトレースに写す。
+空の結果型なら、深さ切れ以外では継続にも handler の腕にも戻らず、異常終了のメッセージを保存する。
+構文木からの番号付け、Rust 実装の同値性は証明に含まない。
+[RunUnion](../RunUnion.lean) で Yulang の入力例ごとに Lean と Rust を照合する。
 
 #### 入れ子になった単引数の呼び出し
 

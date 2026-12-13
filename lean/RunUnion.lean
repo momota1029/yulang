@@ -1,4 +1,4 @@
-import Fresh.UnionCode
+import Fresh.UnionProgram
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -24,8 +24,11 @@ def shape (t : Base → Bool) : String :=
   | [] => "never"
   | parts => String.intercalate " | " parts
 
-def sample (src : String) (d : Defs) (gs : Groups) : IO Unit := do
-  let code := compile d gs 0 .bool
+def sample (src : String) (d : Defs) (names : List Nat) : IO Unit := do
+  let report := (Module.mk names d).build 0 .bool
+  let code := report.program
+  let other := ((Module.mk names.reverse d).build 0 .bool).program
+  if code.map (shape ·.returns) != other.map (shape ·.returns) then throw (IO.userError src)
   let mut samples := #[]
   if let some p := code then
     for n in [0,1,2,3,4,7,12] do
@@ -56,7 +59,7 @@ def cases : IO Unit := do
           | _ => ⟨5,.branch 6 (.read 5) left right⟩
         for body in ["if b: " ++ l ++ " else: " ++ r,
             "case b: false -> " ++ r ++ ", true -> " ++ l] do
-          sample ("my id x = x\nmy pick b = " ++ body ++ "\nid (pick " ++ t ++ ")") d [[1],[2],[0]]
+          sample ("my id x = x\nmy pick b = " ++ body ++ "\nid (pick " ++ t ++ ")") d [0,1,2]
   for n in [0,1,4,5,12] do
     let d : Defs := fun
       | 0 => ⟨0,.call 1 1 (.lit 2 (.num n))⟩
@@ -64,7 +67,7 @@ def cases : IO Unit := do
       | _ => parity 11 1 (.abort 18 (.lit 19 (.text "odd")))
     sample ("my even n = if n == 0: \"even\" else: odd (n - 1)\n" ++
       "my odd n = if n == 0: builtin::abort \"odd\" else: even (n - 1)\neven " ++ toString n)
-      d [[1,2],[0]]
+      d [0,1,2]
 
 end Fresh.Interval.UnionFlow.Export
 

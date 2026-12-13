@@ -1,0 +1,43 @@
+-- Polymorphism, subtyping, scope and recursive dependencies.
+import Fresh.Poly
+import Fresh.ExtrudeShape
+import Fresh.ExtrudeCost
+import Fresh.CaptureBounds
+import Fresh.CapturedLocal
+import Fresh.SccSolver
+import Fresh.LinkedBlock
+import Fresh.LinkedPlan
+
+-- Structural constraints, methods and roles.
+import Fresh.IntervalNamedSolver
+import Fresh.IntervalProjectionTotal
+import Fresh.IntervalPairDirect
+import Fresh.IntervalPairIncident
+import Fresh.IntervalPairOutputSize
+import Fresh.IntervalPairRowCost
+import Fresh.IntervalPairShallow
+import Fresh.IntervalWhereWitness
+import Fresh.IntervalImplDispatch
+import Fresh.EffectMethodScc
+
+-- Shallow handlers, continuations, references and data.
+import Fresh.LogicFair
+import Fresh.NominalBound
+import Fresh.RefInterval
+import Fresh.CaseInstances
+
+-- Executable program theorems.
+import Fresh.ScalarCallsImage
+import Fresh.UnionOrder
+import Fresh.UnionFatal
+
+/-!
+Public proof entry point. Importing this module runs no examples or audits.
+For resolved unary functions, start with
+`Fresh.Interval.UnionFlow.Module.verified` and
+`Fresh.Interval.UnionFlow.Module.reorder`. See also
+`Fresh.Interval.UnionFlow.Module.never_handled` for the trace semantics.
+For the monomorphic scalar image, see `Fresh.Mono.Calls.complete_file`
+and `Fresh.Mono.Calls.load_emitted`. The boundaries of the different
+source languages are listed in Fresh/Coverage.md.
+-/

@@ -44,12 +44,16 @@ def collect (d : Defs) (t : Table) : List Nat → Graph
 
 def system (d ids prev) := collect d (resolve d ids prev) ids
 
-def inferGroup (d : Defs) (prev : Bank) (ids : List Nat) : Option Bank :=
+def checkGroup (d : Defs) (prev : Bank) (ids : List Nat) : Option Bank × Nat :=
   let g := system d ids prev
   let b := batch atoms g (ids.map fun i => (d i).param)
-  if b.check g then
-    some fun i => if i ∈ ids then some (b.scheme (d i).param (d i).body.slot) else prev i
-  else none
+  let result := if b.check g then
+      some fun i => if i ∈ ids then some (b.scheme (d i).param (d i).body.slot) else prev i
+    else none
+  (result,b.pops)
+
+def inferGroup (d : Defs) (prev : Bank) (ids : List Nat) : Option Bank :=
+  (checkGroup d prev ids).1
 
 def infer (d : Defs) (prev : Bank) : Groups → Option Bank
   | [] => some prev
@@ -77,14 +81,14 @@ theorem group_exact (d ids prev s) :
 
 theorem group_valid (d prev ids) :
     (∃ b, inferGroup d prev ids = some b) ↔ ∃ s, GroupTyped d ids (read prev) s := by
-  simp only [inferGroup,check_exact all,← group_exact,← accepted]
+  simp only [inferGroup,checkGroup,check_exact all,← group_exact,← accepted]
   split
   next h => exact iff_of_true ⟨_,rfl⟩ h
   next h => exact iff_of_false (by rintro ⟨_,e⟩; contradiction) h
 
 theorem projected {d prev ids b} (ok : inferGroup d prev ids = some b) :
     read b = extend d ids (read prev) := by
-  simp only [inferGroup,check_exact all] at ok
+  simp only [inferGroup,checkGroup,check_exact all] at ok
   split at ok
   next valid =>
     cases ok

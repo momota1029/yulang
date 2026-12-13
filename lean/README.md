@@ -10,6 +10,10 @@ lake build --wfail
 lake env lean --trust=0 Audit.lean
 ```
 
+[Fresh の証明の入口](Fresh/README.md#証明の入口) には、再帰群の型推論と命令生成、
+単相化、浅い handler などの統合範囲をまとめた。`lake build Fresh --wfail` で
+[一括して読み込める](Fresh.lean)。上の既定のビルドとは対象が異なる。
+
 ## Core (M0)
 
 [`統合計画の M0`](../notes/design/2026-11-06-integrated-inference-plan.md) に対応する。

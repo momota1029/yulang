@@ -1,67 +1,4 @@
-import Fresh.Solver
-import Fresh.Qualified
-import Fresh.Companion
-import Fresh.Dispatch
-import Fresh.Chain
-import Fresh.Recursive
-import Fresh.Feedback
-import Fresh.UnionInference
-import Fresh.Settlement
-import Fresh.Poly
-import Fresh.ExtrudeShape
-import Fresh.ExtrudeCost
-import Fresh.CaptureBounds
-import Fresh.CapturedLocal
-import Fresh.SccCapture
-import Fresh.SccSolver
-import Fresh.BodySolver
-import Fresh.LinkedBlock
-import Fresh.LinkedPlan
-import Fresh.IntervalNamedSolver
-import Fresh.IntervalIndexed
-import Fresh.IntervalProjectionTotal
-import Fresh.IntervalMemoCost
-import Fresh.IntervalPairRowCost
-import Fresh.IntervalPairIncident
-import Fresh.IntervalPairDirect
-import Fresh.IntervalPairShallow
-import Fresh.IntervalPairQuery
-import Fresh.IntervalPairOutputSize
-import Fresh.IntervalMemoTable
-import Fresh.IntervalReport
-import Fresh.IntervalLetContext
-import Fresh.IntervalMethodSchedule
-import Fresh.IntervalMethodUse
-import Fresh.IntervalComponentLet
-import Fresh.IntervalAmbientSize
-import Fresh.ScalarIndependent
-import Fresh.ScalarTwoPassCost
-import Fresh.ScalarCompact
-import Fresh.IntervalOnlineSolver
-import Fresh.IntervalRoleSolver
-import Fresh.IntervalWhereSolver
-import Fresh.IntervalWhereWitness
-import Fresh.IntervalImplDispatch
-import Fresh.IntervalRankTwoUse
-import Fresh.ScalarExecute
-import Fresh.EffectMethodScc
-import Fresh.EffectStackJump
-import Fresh.NativeExports
-import Fresh.LogicTotal
-import Fresh.EscapeBound
-import Fresh.NominalBound
-import Fresh.RefInterval
-import Fresh.FieldProjection
-import Fresh.FieldScalar
-import Fresh.FoldImage
-import Fresh.Fatal
-import Fresh.CaseImage
-import Fresh.CaseDynamic
-import Fresh.CaseInstances
-import Fresh.ScalarCallsImage
-import Fresh.UnionBatch
-import Fresh.UnionCode
-import Fresh.LogicFair
+import Fresh
 
 open Fresh
 
@@ -9097,3 +9034,65 @@ def resultTypes (d : Defs) := (output d [[0]] 0 .bool).map (fun t => atoms.filte
 #guard drive (lower (sample (failAt 2) hello)) 1 0 (.bit false) == .ok (.text "ok")
 
 end Fresh.Interval.UnionFlow.Tests
+
+#print axioms Fresh.Interval.UnionFlow.uses
+#print axioms Fresh.Interval.UnionFlow.cached
+#print axioms Fresh.Interval.UnionFlow.arrange_eq
+#print axioms Fresh.Interval.UnionFlow.Module.closed
+#print axioms Fresh.Interval.UnionFlow.Module.groups_eq
+#print axioms Fresh.Interval.UnionFlow.Module.once
+#print axioms Fresh.Interval.UnionFlow.Module.group_uses
+#print axioms Fresh.Interval.UnionFlow.append_groups
+#print axioms Fresh.Interval.UnionFlow.Module.local_law
+#print axioms Fresh.Interval.UnionFlow.Module.fresh
+#print axioms Fresh.Interval.UnionFlow.Module.installed
+#print axioms Fresh.Interval.UnionFlow.Module.solution
+#print axioms Fresh.Interval.UnionFlow.Module.unique
+#print axioms Fresh.Interval.UnionFlow.Module.supports_iff
+#print axioms Fresh.Interval.UnionFlow.weight_limit
+#print axioms Fresh.Interval.UnionFlow.weight_seed
+#print axioms Fresh.Interval.UnionFlow.weight_edge
+#print axioms Fresh.Interval.UnionFlow.weight_invalid
+#print axioms Fresh.Interval.UnionFlow.weight_call
+#print axioms Fresh.Interval.UnionFlow.weight_expr
+#print axioms Fresh.Interval.UnionFlow.weight_group
+#print axioms Fresh.Interval.UnionFlow.per_group
+#print axioms Fresh.Interval.UnionFlow.measured
+#print axioms Fresh.Interval.UnionFlow.Module.projection
+#print axioms Fresh.Interval.UnionFlow.Module.bounded
+#print axioms Fresh.Interval.UnionFlow.Module.exact_result
+#print axioms Fresh.Interval.UnionFlow.Module.verified
+#print axioms Fresh.Interval.UnionFlow.Module.edges_mono
+#print axioms Fresh.Interval.UnionFlow.Module.members_mono
+#print axioms Fresh.Interval.UnionFlow.Module.group_congr
+#print axioms Fresh.Interval.UnionFlow.Module.supports_congr
+#print axioms Fresh.Interval.UnionFlow.Module.code_eq
+#print axioms Fresh.Interval.UnionFlow.Module.reorder
+#print axioms Fresh.Interval.UnionFlow.Module.trace
+#print axioms Fresh.Interval.UnionFlow.Module.never_handled
+
+namespace Fresh.Interval.UnionFlow.ScheduleTests
+
+def defs : Defs
+  | 0 => ⟨0,.call 1 3 (.call 2 1 (.lit 3 (.bit false)))⟩
+  | 1 => ⟨4,.branch 5 (.read 4) (.lit 6 (.text "ok")) (.call 7 2 (.lit 8 (.bit true)))⟩
+  | 2 => ⟨9,.branch 10 (.read 9) (.abort 11 (.lit 12 (.text "failed"))) (.call 13 1 (.read 9))⟩
+  | 3 => ⟨14,.read 14⟩
+  | _ => ⟨15,.abort 16 (.lit 17 (.num 1))⟩
+
+def demo : Module := ⟨[0,1,2,3],defs⟩
+def report := demo.build 0 .bool
+
+#guard demo.groups.length == 3
+#guard demo.groups.contains [1,2]
+#guard report.program.map (fun p => atoms.filter p.returns) == some [.str]
+#guard report.program.map (fun p => drive p.code 3 0 (.bit false)) == some (.abort "failed")
+#guard 0 < report.pops && report.pops ≤ budget defs demo.groups
+#guard ((Module.mk [2,0,3,1,2] defs).build 0 .bool).program.map
+  (fun p => atoms.filter p.returns) == some [.str]
+#guard ((Module.mk [0,1,3] defs).build 0 .bool).program.isNone
+#guard ((Module.mk [0,1,2,3,4] defs).build 0 .bool).program.isNone
+#guard (demo.build 2 .int).program.isNone
+#guard (demo.build 99 .bool).program.isNone
+
+end Fresh.Interval.UnionFlow.ScheduleTests

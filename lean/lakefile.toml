@@ -7,6 +7,9 @@ moreLeanArgs = ["--trust=0"]
 name = "Yulang"
 
 [[lean_lib]]
+name = "Fresh"
+
+[[lean_lib]]
 name = "SpecExamples"
 
 [[lean_lib]]

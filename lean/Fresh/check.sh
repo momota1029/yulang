@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
-trap 'rm -f "$out"/Fresh/*.olean "$out"/Yulang/*.olean "$out/mono.jsonl"; rmdir "$out/Fresh" "$out/Yulang" "$out"' EXIT
+trap 'rm -f "$out/Fresh.olean" "$out"/Fresh/*.olean "$out"/Yulang/*.olean "$out/mono.jsonl"; rmdir "$out/Fresh" "$out/Yulang" "$out"' EXIT
 mkdir "$out/Fresh" "$out/Yulang"
 export LEAN_PATH="$out"
 # Rebuild the structural comparison and regular scheme solver from source.
@@ -149,15 +149,18 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   ScalarCalls ScalarCallsCompile ScalarCallsRun ScalarCallsCost ScalarCallsImage \
   UnionReach UnionInterval UnionBatch \
   UnionExpr UnionGroup UnionSafe UnionCode \
+  UnionSchedule UnionLaws UnionCost UnionProgram UnionOrder \
   NativeLoop NativeDrive NativeExports \
   NativeArm NativeReplay NativeCombined LogicSplit LogicFair LogicMachine LogicTotal \
   EscapeInference EscapeSafety EscapeMachine EscapeReplay EscapeCall EscapeDrive EscapePaths EscapeCompile EscapeBound \
   NominalLayout NominalDemand NominalInput NominalCase NominalValue NominalSafety \
   NominalMachine NominalCompile NominalBound \
   RigidRow RefField RefInterval FieldProjection FieldScalar \
-  ShallowFold FoldCode FoldLocal FoldImage Fatal CaseMessage CaseTable CaseImage CaseBundle CaseDynamic CaseInstances; do
+  ShallowFold FoldCode FoldLocal FoldImage Fatal UnionFatal \
+  CaseMessage CaseTable CaseImage CaseBundle CaseDynamic CaseInstances; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
+lean --trust=0 -o "$out/Fresh.olean" Fresh.lean
 lean --trust=0 Fresh/Audit.lean
 if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
   lean --trust=0 -o "$out/Fresh/IntervalExport.olean" Fresh/IntervalExport.lean
