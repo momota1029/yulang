@@ -1,0 +1,201 @@
+//! Fresh.FlowBatch. Keep cheap individual walks, then switch to a
+//! single topological sweep per 64 inputs when walks overlap heavily.
+use super::{Diagnostic, Error, Function, Profile, Range, Shape, Signature, System, graph};
+
+impl System {
+    /// Return the edge work charged by FlowBatch. This excludes building
+    /// the SCC index. Use a double-width sum across all sweeps.
+    pub(super) fn project(
+        &mut self,
+        members: &[usize],
+        functions: &[Function],
+        extra: Range<usize>,
+        work: &mut Vec<usize>,
+        saved: &mut [Option<Profile>],
+    ) -> Result<u128, Diagnostic> {
+        // Role demand variables follow all ordinary declaration ranges.
+        let mut budget = self.validate(extra.clone(), members[0])?;
+        for &i in members {
+            budget += self.validate(functions[i].range.clone(), i)?;
+        }
+
+        let mut visits = 0;
+        for (pos, &i) in members.iter().enumerate() {
+            let f = &functions[i];
+            let input = f.range.start;
+            let spent = self.mark(input, f.outputs(), work);
+            visits += spent as u128;
+            saved[i] = Some(self.profile(f, |j| self.0[j].mark == input));
+            let Some(left) = budget.checked_sub(spent) else {
+                let rest = &members[pos + 1..];
+                if !rest.is_empty() {
+                    let cells = members
+                        .iter()
+                        .flat_map(|&i| functions[i].range.clone())
+                        .chain(extra);
+                    let flow = self.condense(cells);
+                    visits += self.sweep(flow, functions, rest, saved);
+                }
+                break;
+            };
+            budget = left;
+        }
+        Ok(visits)
+    }
+
+    fn validate(&self, cells: Range<usize>, function: usize) -> Result<usize, Diagnostic> {
+        let mut edges = 0;
+        for row in &self.0[cells] {
+            if !row.lower.subset(row.upper) {
+                return Err(Diagnostic {
+                    function,
+                    error: Error::Inconsistent,
+                });
+            }
+            edges += row.successors.len();
+        }
+        Ok(edges)
+    }
+
+    fn profile(&self, f: &Function, forwards: impl Fn(usize) -> bool) -> Profile {
+        let upper = self.0[f.range.start].upper;
+        let column = |j: usize| Signature {
+            lower: self.0[j].lower,
+            upper,
+            forwards: forwards(j),
+        };
+        match f.result.shape {
+            Shape::Named { owner, .. } => Profile::Named(owner, f.outputs().map(column).collect()),
+            Shape::Scalar => Profile::Scalar(column(f.result.first)),
+            Shape::Bottom => Profile::Bottom(column(f.result.first)),
+        }
+    }
+
+    fn mark(&mut self, input: usize, outputs: Range<usize>, work: &mut Vec<usize>) -> usize {
+        // Each inspected successor costs one edge, even if its destination
+        // was previously visited. Stop once every output column is known.
+        let mut spent = 0;
+        let mut left = outputs.len();
+        work.push(input);
+        while let Some(i) = work.pop() {
+            let row = &mut self.0[i];
+            if row.mark == input {
+                continue;
+            }
+            row.mark = input;
+            if outputs.contains(&i) {
+                left -= 1;
+                if left == 0 {
+                    work.clear();
+                    break;
+                }
+            }
+            spent += row.successors.len();
+            work.extend_from_slice(&row.successors);
+        }
+        spent
+    }
+
+    // All constraints of this group are final. Subsequent groups use
+    // only the published signatures, so reuse the successor buffers.
+    fn condense(&mut self, cells: impl Iterator<Item = usize> + Clone) -> Flow {
+        for (local, i) in cells.clone().enumerate() {
+            self.0[i].mark = local;
+        }
+        let edges: Vec<_> = cells
+            .clone()
+            .map(|i| {
+                let mut out = std::mem::take(&mut self.0[i].successors);
+                for j in &mut out {
+                    *j = self.0[*j].mark;
+                }
+                out
+            })
+            .collect();
+        let parts = graph::partition(&edges, std::iter::empty());
+        for (i, &component) in cells.zip(&parts.index) {
+            self.0[i].mark = component;
+        }
+        let mut transfers = Vec::new();
+        // The call scheduler numbers sinks first. Here we push from
+        // sources to sinks, so consume its components in reverse.
+        for (src, group) in parts.members.iter().enumerate().rev() {
+            for &cell in group {
+                for &target in &edges[cell] {
+                    let dst = parts.index[target];
+                    if src != dst {
+                        debug_assert!(src > dst);
+                        transfers.push((src, dst));
+                    }
+                }
+            }
+        }
+        Flow {
+            transfers,
+            bits: vec![0; parts.members.len()],
+            touched: Vec::new(),
+        }
+    }
+
+    fn sweep(
+        &self,
+        mut flow: Flow,
+        functions: &[Function],
+        rest: &[usize],
+        saved: &mut [Option<Profile>],
+    ) -> u128 {
+        let mut visits = 0;
+        for group in rest.chunks(u64::BITS as usize) {
+            for (bit, &i) in group.iter().enumerate() {
+                flow.add(self.0[functions[i].range.start].mark, 1 << bit);
+            }
+            flow.propagate();
+            visits += flow.transfers.len() as u128;
+            for (bit, &i) in group.iter().enumerate() {
+                saved[i] = Some(self.profile(&functions[i], |j| {
+                    flow.bits[self.0[j].mark] & (1 << bit) != 0
+                }));
+            }
+            flow.clear();
+        }
+        visits
+    }
+}
+
+impl Function {
+    fn outputs(&self) -> Range<usize> {
+        self.result.first..self.result.first + self.result.shape.width()
+    }
+}
+
+struct Flow {
+    transfers: Vec<(usize, usize)>,
+    bits: Vec<u64>,
+    touched: Vec<usize>,
+}
+
+impl Flow {
+    fn add(&mut self, i: usize, mask: u64) {
+        if self.bits[i] == 0 {
+            self.touched.push(i);
+        }
+        self.bits[i] |= mask;
+    }
+
+    fn propagate(&mut self) {
+        for i in 0..self.transfers.len() {
+            let (src, dst) = self.transfers[i];
+            let mask = self.bits[src];
+            if mask != 0 {
+                self.add(dst, mask);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        // Isolated cells need no scan between words.
+        for i in self.touched.drain(..) {
+            self.bits[i] = 0;
+        }
+    }
+}

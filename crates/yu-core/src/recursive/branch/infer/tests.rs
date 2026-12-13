@@ -112,3 +112,134 @@ fn directed_transfers_join_inputs_without_equating_sources() {
     assert_eq!(result(2), int.join(text));
     assert!(solve(int).is_err());
 }
+
+fn named_inputs(g: &mut System, n: usize, width: usize) -> Vec<Function> {
+    (0..n)
+        .map(|_| {
+            let input = g.fresh(Union::NEVER);
+            for _ in 0..width {
+                g.fresh(Union::NEVER);
+            }
+            Function {
+                range: input..g.len(),
+                result: Place {
+                    first: input + 1,
+                    shape: Shape::Named { owner: 0, width },
+                },
+                calls: Vec::new(),
+            }
+        })
+        .collect()
+}
+
+// Three port variables follow the ordinary ranges, just as in a role
+// demand. Make all inputs reach a common subgraph, but only some ports.
+// The fourth column is unreachable, so no individual walk exits early.
+#[test]
+fn all_directed_three_center_graphs_preserve_every_output_bit() {
+    for mask in 0..512 {
+        let mut g = System::default();
+        let fs = named_inputs(&mut g, 12, 4);
+        let start = g.len();
+        for _ in 0..3 {
+            g.fresh(Union::NEVER);
+        }
+        for (i, f) in fs.iter().enumerate() {
+            g.edge(f.range.start, start + i % 3);
+            for j in 0..3 {
+                g.edge(start + j, f.result.first + j);
+            }
+        }
+        let mut path = [[false; 3]; 3];
+        for (i, row) in path.iter_mut().enumerate() {
+            row[i] = true;
+            for (j, cell) in row.iter_mut().enumerate() {
+                if mask & (1 << (i * 3 + j)) != 0 {
+                    g.edge(start + i, start + j);
+                    *cell = true;
+                }
+            }
+        }
+        for k in 0..3 {
+            for i in 0..3 {
+                for j in 0..3 {
+                    path[i][j] |= path[i][k] && path[k][j];
+                }
+            }
+        }
+        let members: Vec<_> = (0..fs.len()).rev().collect();
+        let mut saved: Vec<_> = members.iter().map(|_| None).collect();
+        g.project(&members, &fs, start..g.len(), &mut Vec::new(), &mut saved)
+            .unwrap();
+        for (i, p) in saved.into_iter().enumerate() {
+            let flags = p
+                .unwrap()
+                .columns()
+                .iter()
+                .map(|x| x.forwards)
+                .collect::<Vec<_>>();
+            let [x, y, z] = path[i % 3];
+            assert_eq!(flags, [x, y, z, false], "mask {mask}, function {i}");
+        }
+    }
+}
+
+#[test]
+fn repeated_words_and_partial_tail_do_not_reuse_another_inputs_bits() {
+    let mut g = System::default();
+    // Leave unrelated cells before and after this non-contiguous group.
+    let fs = named_inputs(&mut g, 281, 3);
+    let members: Vec<_> = (1..280).step_by(2).rev().collect();
+    let start = g.len();
+    let common = g.fresh(Union::NEVER);
+    let side = g.fresh(Union::NEVER);
+    let mut edges = 0;
+    for (k, &i) in members.iter().enumerate() {
+        let f = &fs[i];
+        g.edge(f.range.start, common);
+        g.edge(common, f.result.first);
+        g.edge(side, f.result.first + 1);
+        edges += 3;
+        if k % 3 == 1 {
+            g.edge(f.range.start, side);
+            edges += 1;
+        }
+    }
+    let mut saved: Vec<_> = fs.iter().map(|_| None).collect();
+    let visits = g
+        .project(&members, &fs, start..g.len(), &mut Vec::new(), &mut saved)
+        .unwrap();
+    assert!(visits <= (2 + members.len().div_ceil(64)) as u128 * edges);
+    for (k, &i) in members.iter().enumerate() {
+        let flags = saved[i]
+            .as_ref()
+            .unwrap()
+            .columns()
+            .iter()
+            .map(|x| x.forwards)
+            .collect::<Vec<_>>();
+        assert_eq!(flags, [true, k % 3 == 1, false], "input {k}");
+        assert!(saved[i - 1].is_none());
+    }
+}
+
+#[test]
+fn shared_cycle_pays_for_only_two_individual_walks() {
+    let mut g = System::default();
+    let n = 1024;
+    let fs = named_inputs(&mut g, n, 1);
+    for i in 0..n {
+        g.edge(fs[i].range.start, fs[(i + 1) % n].range.start);
+    }
+    let members: Vec<_> = (0..n).collect();
+    let mut saved: Vec<_> = fs.iter().map(|_| None).collect();
+    let visits = g
+        .project(&members, &fs, g.len()..g.len(), &mut Vec::new(), &mut saved)
+        .unwrap();
+    assert_eq!(visits, 2 * n as u128);
+    assert!(
+        saved
+            .iter()
+            .all(|p| !p.as_ref().unwrap().columns()[0].forwards)
+    );
+}

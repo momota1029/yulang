@@ -8,6 +8,7 @@ use std::{fmt, ops::Range};
 #[cfg(test)]
 mod tests;
 
+mod forward;
 mod precision;
 pub(super) use precision::Precision;
 
@@ -160,7 +161,8 @@ struct Row {
     upper: Union,
     successors: Vec<usize>,
     predecessors: Vec<usize>,
-    stamp: Option<usize>,
+    // Input stamp during independent walks, then a dense component id.
+    mark: usize,
 }
 
 #[derive(Default)]
@@ -178,7 +180,7 @@ impl System {
             upper: Union::ALL,
             successors: Vec::new(),
             predecessors: Vec::new(),
-            stamp: None,
+            mark: usize::MAX,
         });
         index
     }
@@ -280,43 +282,7 @@ impl System {
             for atom in ATOMS {
                 self.propagate(cells(), atom, &mut work);
             }
-            if extra
-                .clone()
-                .any(|x| !self.0[x].lower.subset(self.0[x].upper))
-            {
-                return Err(Diagnostic {
-                    function: members[0],
-                    error: Error::Inconsistent,
-                });
-            }
-            for &i in members {
-                let f = &functions[i];
-                if f.range
-                    .clone()
-                    .any(|x| !self.0[x].lower.subset(self.0[x].upper))
-                {
-                    return Err(Diagnostic {
-                        function: i,
-                        error: Error::Inconsistent,
-                    });
-                }
-                let input = f.range.start;
-                let first = f.result.first;
-                let outputs = first..first + f.result.shape.width();
-                self.mark(input, outputs.clone(), &mut work);
-                let project = |j: usize| Signature {
-                    lower: self.0[j].lower,
-                    upper: self.0[input].upper,
-                    forwards: self.0[j].stamp == Some(input),
-                };
-                saved[i] = Some(match f.result.shape {
-                    Shape::Named { owner, .. } => {
-                        Profile::Named(owner, outputs.map(project).collect())
-                    }
-                    Shape::Scalar => Profile::Scalar(project(first)),
-                    Shape::Bottom => Profile::Bottom(project(first)),
-                });
-            }
+            self.project(members, functions, extra, &mut work, &mut saved)?;
         }
         Ok(saved
             .into_iter()
@@ -352,26 +318,6 @@ impl System {
                     work.push(j);
                 }
             }
-        }
-    }
-
-    fn mark(&mut self, input: usize, outputs: Range<usize>, work: &mut Vec<usize>) {
-        // Visit once per input, stopping as soon as every result port
-        // is known to forward. A scalar still stops on the first hit.
-        let mut left = outputs.len();
-        work.push(input);
-        while let Some(i) = work.pop() {
-            if self.0[i].stamp.replace(input) == Some(input) {
-                continue;
-            }
-            if outputs.contains(&i) {
-                left -= 1;
-                if left == 0 {
-                    work.clear();
-                    break;
-                }
-            }
-            work.extend_from_slice(&self.0[i].successors);
         }
     }
 }
