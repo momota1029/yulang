@@ -78,3 +78,45 @@ theorem end_to_end : p.Guarantees p.compile where
   visits := p.total_pops
 
 end Fresh.Interval.UnionFlow.Tail.Package
+
+namespace Fresh.Interval.UnionFlow.Module
+variable (m : Module)
+
+/-- Existing scalar and locally handled programs need no caller context.
+    Local actions already carry their own step budget. -/
+def asPackage : Tail.Package 0 where
+  names := m.names
+  decl i := ⟨(m.defs i).param,.scalar (m.defs i).body⟩
+  steps _ := []
+  fuel := 0
+
+theorem scalar_resolve : m.asPackage.resolve = some [] := by
+  have empty : m.asPackage.roots = [] := by
+    change (m.names.filterMap (fun _ => (none : Option Nat))).eraseDups = []
+    induction m.names with
+    | nil => rfl
+    | cons _ _ ih => exact ih
+  have ok : m.asPackage.scopeCheck = true := by
+    rw [Tail.Package.scopeCheck_iff]
+    simp only [Tail.Package.Scoped,empty]
+    simp [Tail.Package.Coherent,Tail.Package.Entry,asPackage,Tail.Part.edges,Tail.Part.root]
+  rw [Tail.Package.resolve,ite_eq_left ok,empty]
+  rfl
+
+theorem scalar_compile : m.asPackage.compile = Specialize.produce m := by
+  rw [Tail.Package.compile,m.scalar_resolve]
+  rfl
+
+theorem scalar_supports (i a r) : m.asPackage.Supports i a r ↔ m.Supports i a r :=
+  m.asPackage.supports_iff ((m.asPackage.resolved []).mp m.scalar_resolve) i a r
+
+theorem scalar_reference (depth) : m.asPackage.reference [] depth = run m.defs depth := by
+  induction depth with
+  | zero => rfl
+  | succ d ih =>
+    funext i v
+    change eval (m.asPackage.reference [] d) (fun _ => v) (m.defs i).body = _
+    rw [ih]
+    rfl
+
+end Fresh.Interval.UnionFlow.Module

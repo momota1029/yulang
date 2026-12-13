@@ -14,11 +14,18 @@ lake env lean --trust=0 Fresh/Audit.lean
 ```
 
 推論から実行までを一つの定理で追うには、
-[Specialize.end_to_end](UnionPacked.lean) の結論 `Guarantees` から読む。
-入力は名前を番号に解決した単引数関数群だけである。
-[Module.Supports](UnionLaws.lean) が処理順に依存しない型判断を与える。
-`produce` は全入口を生成し、本体を共有する形式で保存する。
-`Guarantees.verified` から、読み戻した全入口の[完全性・主性・実行の一致](UnionMono.lean)が得られる。
+[Tail.Package.end_to_end](UnionTailProgram.lean) の結論 `Guarantees` から読む。
+入力は名前と handler の文脈ごとに番号を割り当てた単引数関数群である。
+
+1. [Package.Supports](UnionTailTyping.lean) が、入力型に対して許される戻り型を定める。
+2. [compile](UnionTailProgram.lean) が呼び出し側の method を選び、SCC ごとに推論して
+   全入口を生成し、本体を共有する形式で保存する。
+3. `complete` と `principal` が、読み戻した入口の有無と最小の戻り型を保証する。
+   `execute` は、どの深さでも [参照実行](UnionTailRun.lean) と結果が一致することを示す。
+
+呼び出し側に未処理の操作を渡さない関数群は、`Module.asPackage` で同じ入口に入る。
+[従来の型判断](UnionLaws.lean)、[保存するコード](UnionPacked.lean)、参照実行が
+それぞれ一致することを `scalar_supports`、`scalar_compile`、`scalar_reference` で示す。
 一つの入口と引数型を指定する [Module.verified](UnionProgram.lean) も同じ型判断を使う。
 閉じた式には、使わない引数を一つ持つ関数を割り当てる。
 
@@ -2910,11 +2917,13 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 空の結果型なら、深さ切れ以外では継続にも handler の腕にも戻らず、異常終了のメッセージを保存する。
 構文木からの番号付け、Rust 実装の同値性は証明に含まない。
 [RunUnion](../RunUnion.lean) で Yulang の入力例ごとに Lean と Rust を照合する。
-再帰本体の呼び出し先と戻り型に加え、handler では各命令と腕の並びも照合する。
+全例で `Tail.Package.compile` を使う。再帰本体の呼び出し先と戻り型に加え、
+handler では各命令と腕の並びも照合する。相互再帰をまたぐ例には、明示呼び出し、
+呼び出し元での dot 選択、部分的な捕捉、同名の候補による拒否を含む。
 リポジトリ直下で以下を実行すると、保存前と読み戻し後の結果を複数の深さで比較できる。
 
 ```sh
-(cd lean && lake build Fresh.UnionPacked Fresh.HandlerExport --wfail)
+(cd lean && lake build Fresh.UnionTailProgram Fresh.HandlerExport --wfail)
 (cd lean && lake env lean --trust=0 --run RunUnion.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check
 ```

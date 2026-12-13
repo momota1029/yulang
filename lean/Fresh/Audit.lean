@@ -9379,3 +9379,8 @@ def execute (p : Tail.Package 1) (limit : Nat) :=
 #guard ({loop true 0 with names := [0,1,2]} : Tail.Package 1).compile.packed.isNone
 
 end Fresh.Interval.UnionFlow.TailTests
+
+#print axioms Fresh.Interval.UnionFlow.Module.scalar_resolve
+#print axioms Fresh.Interval.UnionFlow.Module.scalar_compile
+#print axioms Fresh.Interval.UnionFlow.Module.scalar_supports
+#print axioms Fresh.Interval.UnionFlow.Module.scalar_reference

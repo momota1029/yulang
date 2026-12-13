@@ -1,4 +1,4 @@
-import Fresh.UnionPacked
+import Fresh.UnionTailProgram
 import Fresh.HandlerExport
 import Lean.Data.Json
 
@@ -58,16 +58,26 @@ def actions (i : Nat) : Code → List (Nat × Json) → List (Nat × Json)
   | .push _ k,t | .action none k,t | .load _ k,t | .call _ k,t
   | .op _ k,t | .display k,t => actions i k t
 
-def sample (src : String) (d : Defs) (names : List Nat)
-    (fuel : Nat := 65536) (rejection : Option Json := none) : IO Unit := do
-  let report := (Module.mk names d).build 0 .bool
+def compareProgram (src : String) (program : Tail.Package 0) (fuel : Nat)
+    (rejection : Option Json := none) : IO Unit := do
+  let emit (ty : Option String) (samples entries : Array Json) (handlers : List (Nat × Json)) :=
+    IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson ty),
+      ("samples",.arr samples),("handlers",toJson handlers),("fuel",toJson fuel),
+      ("rejection",toJson rejection)]).compress
+  let built := program.compile
+  let some c := program.resolve | do
+    if built.packed.isSome || rejection.isNone then throw (IO.userError src)
+    return ← emit none #[] #[] []
+  let m := program.lower c
+  let d := m.defs
+  let names := m.names
+  let report := m.build 0 .bool
   let code := report.program
   let other := ((Module.mk names.reverse d).build 0 .bool).program
   if code.map (shape ·.returns) != other.map (shape ·.returns) then throw (IO.userError src)
   let mut samples := #[]
   let mut entries := #[]
   let mut handlers := []
-  let built := Specialize.produce ⟨names,d⟩
   if built.pops != report.pops then throw (IO.userError src)
   if let some p := code then
     if rejection.isSome then throw (IO.userError src)
@@ -80,14 +90,18 @@ def sample (src : String) (d : Defs) (names : List Nat)
     let some main := table.read (Specialize.key 0 .bool) | throw (IO.userError src)
     if main.returns != atoms.filter p.returns then throw (IO.userError src)
     for n in [0,1,2,3,4,7,12] do
-      let v := run d n 0 (.bit false)
+      let v := program.reference c n 0 (.bit false)
+      if v != run d n 0 (.bit false) then throw (IO.userError src)
       if v != drive p.code n 0 (.bit false) then throw (IO.userError src)
       if v != Specialize.drive table n (Specialize.key 0 .bool) (.bit false) then
         throw (IO.userError src)
       samples := samples.push (toJson (n,outcome v))
   else if built.packed.isSome then throw (IO.userError src)
-  IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson (code.map fun p => shape p.returns)),
-    ("samples",.arr samples),("handlers",toJson handlers),("fuel",toJson fuel),("rejection",toJson rejection)]).compress
+  emit (code.map fun p => shape p.returns) samples entries handlers
+
+def sample (src : String) (d : Defs) (names : List Nat)
+    (fuel : Nat := 65536) (rejection : Option Json := none) : IO Unit :=
+  compareProgram src (Module.mk names d).asPackage fuel rejection
 
 def choices (i : Nat) : List (String × Expr) :=
   [("\"ok\"",.lit i (.text "ok")), ("1",.lit i (.num 1)),
@@ -181,10 +195,66 @@ def compare : IO Unit := do
     recursive ("(ask::finish " ++ both ++ ").finish")
       ((input.apply (.explicit finish)).apply (.dot (scope 1))) 80
 
+open Fresh.Effect.Branch.Method (Step)
+
+def sequence : List (Step 0) := [.dot (scope 0),.dot (scope 1)]
+
+def payload (i : Nat) (wrap : Term 0 → Term 0 := id) : Tail.Tree 0 :=
+  .split (i+1) (.read i) (.leaf (i+2) (wrap (request true))) (.leaf (i+3) (wrap (request false)))
+
+def loop (b : Bool) (n : Nat) (k : Key) (steps : List (Step 0)) (fuel : Nat) : Tail.Package 0 where
+  names := [0,1,2,3]
+  decl
+    | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.num n)))⟩
+    | 1 => ⟨3,.producer 1 (.split 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+        (.jump 7 3 (.lit 8 (.bit b))) (.jump 9 2 (.binary 10 .sub (.read 3) (.lit 11 (.num 1)))))⟩
+    | 2 => ⟨12,.producer 1 (.split 13 (.binary 14 .eq (.read 12) (.lit 15 (.num 0)))
+        (.leaf 16 (.bind (.send (raw k) true) (request true)))
+        (.jump 17 1 (.binary 18 .sub (.read 12) (.lit 19 (.num 1)))))⟩
+    | _ => ⟨20,.producer 1 (payload 20)⟩
+  steps := fun _ => steps
+  fuel := fuel
+
+def callers : IO Unit := do
+  let src := fun b op => definitions ++
+    "my left n = if n == 0: request " ++ toString (b : Bool) ++ " else: right (n - 1)\n" ++
+    "my right n = if n == 0: ({" ++ op ++ "::choose true; ask::choose true}) else: left (n - 1)\n" ++
+    "my request b = ask::choose b\n"
+  for b in [true,false] do
+    let prefixSrc := src b "ask"
+    for n in [0,1,2,6] do
+      for fuel in [1,80] do
+        compareProgram (prefixSrc ++ "(left " ++ toString n ++ ").run.finish")
+          (loop b n choose sequence fuel) fuel
+    compareProgram (prefixSrc ++ "ask::finish(ask::run(left 2))")
+      (loop b 2 choose [.explicit first,.explicit finish] 80) 80
+    compareProgram (prefixSrc ++ "(left 0).run") (loop b 0 choose [.dot (scope 0)] 80) 80
+      (some (Json.mkObj [("Unhandled",toJson [0,0])]))
+    compareProgram (src b "other" ++ "(left 0).finish")
+      (loop b 0 ⟨1,0⟩ [.dot (scope 1)] 80) 80 (some (Json.mkObj [("Ambiguous",.str "finish")]))
+    compareProgram (definitions ++
+      "my f b = (ask::choose b).run\n(f " ++ toString b ++ ").finish")
+      ⟨[0,1],(fun | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.bit b)))⟩
+                  | _ => ⟨3,.producer 1 (payload 3 first.wrap)⟩),fun _ => [.dot (scope 1)],80⟩ 80
+  -- Two consumers of the same declaration. Equal chains share a body.
+  for same in [true,false] do
+    let second := if same then 1 else 2
+    let expr := Expr.binary 1 .add (.call 2 1 (.lit 3 (.bit true)))
+      (.call 4 second (.lit 5 (.bit false)))
+    let names := if same then [0,1] else [0,1,2]
+    let code := "my f b = ask::choose b\n((f true).run.finish) + ((f false)" ++
+      (if same then ".run.finish)" else ".finish)")
+    compareProgram (definitions ++ code)
+      ⟨names,(fun | 0 => ⟨0,.scalar expr⟩
+                  | 1 => ⟨6,.producer 1 (payload 6)⟩
+                  | _ => ⟨10,.producer 2 (payload 10)⟩),
+        (fun r => if r = 1 then sequence else [.dot (scope 1)]),80⟩ 80
+
 end Methods
 
 def cases : IO Unit := do
   Methods.compare
+  Methods.callers
   for (l,left) in choices 7 do
     for (r,right) in choices 9 do
       for (t,test) in [("true",Value.bit true),("false",.bit false),("0",.num 0)] do

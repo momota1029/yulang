@@ -32,10 +32,11 @@ import Fresh.UnionTailProgram
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
-For resolved unary programs, start with
-`Fresh.Interval.UnionFlow.Specialize.end_to_end`. The theorem covers
-SCC inference, order independence, propagation and storage bounds,
-and execution of all concrete entries after reloading one artifact.
+For resolved unary programs start with
+`Fresh.Interval.UnionFlow.Tail.Package.end_to_end`. It connects caller
+handling to SCC inference, specialization, storage and execution after
+reload. `Module.asPackage` embeds programs with only local actions.
+The scalar compiler's guarantees are in `Specialize.end_to_end`.
 See `Fresh.Interval.UnionFlow.Specialize.never_handled` for fatal exits
 and `Fresh.Interval.UnionFlow.Module.verified` for the single-entry compiler.
 For the monomorphic scalar image, see `Fresh.Mono.Calls.complete_file`
