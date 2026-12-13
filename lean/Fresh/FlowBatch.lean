@@ -145,12 +145,14 @@ theorem split_ok (g xs b) :
 structure Copies where
   test : Nat → Nat → Bool
   cost : Nat
+  setup : Nat
 
 def packed (g : Graph) (is : List Nat) : Copies :=
-  if is = [] then ⟨fun _ _ => false,0⟩ else
-    let q := FlowBits.plan g
+  if is = [] then ⟨fun _ _ => false,0,0⟩ else
+    let data := FlowComponents.compute g
+    let q := FlowBits.fromState g data.1
     let (t,n) := groups q (chunks is)
-    ⟨link q t,n⟩
+    ⟨link q t,n,data.2⟩
 
 theorem pack_exact (g xs) :
     (∀ i j, (packed g xs).test i j ↔ i ∈ xs ∧ Path g i j) ∧
@@ -160,6 +162,7 @@ theorem pack_exact (g xs) :
   next e => simp [e,passes]
   obtain ⟨joined,len,short⟩ := partition xs
   dsimp only
+  rw [← FlowBits.plan.eq_def]
   rw [transfers (FlowBits.planned g),len]
   exact ⟨fun i j => by rw [selected (FlowBits.planned g) _ short,joined],rfl⟩
 
@@ -179,7 +182,13 @@ theorem prior_exact (g xs i j) :
 def copies (g : Graph) (xs : List Nat) : Copies :=
   let s := split g xs g.length
   let tail := packed g s.rest
-  ⟨fun i j => prior s.done i j || tail.test i j,pops s.done + tail.cost⟩
+  ⟨fun i j => prior s.done i j || tail.test i j,pops s.done + tail.cost,tail.setup⟩
+
+theorem setup_bound (g xs) : (copies g xs).setup ≤ 7 * g.length := by
+  simp only [copies,packed]
+  split
+  · exact Nat.zero_le _
+  exact (FlowComponents.partitioned g).2.2
 
 theorem exact_copy (g xs i j) :
     (copies g xs).test i j = prior (individual g xs) i j := by
@@ -270,5 +279,15 @@ theorem cost (as : List α) (sys xs) :
   have h := Interval.UnionFlow.cost as sys []
   rw [List.length_nil,Nat.zero_mul,Nat.add_zero] at h
   exact Nat.add_le_add h (no_worse ..)
+
+/-- Include both DFS passes in addition to worklist pops and edge transfers. -/
+def charged (s : Solved α) := work s + s.links.setup
+
+theorem total (as : List α) (sys xs) :
+    charged (solve as sys xs) ≤ as.length *
+      (sys.seeds.length + sys.bans.length + 2 * sys.edges.length) +
+      (xs.length + (rounds xs.length + 7) * sys.edges.length) := by
+  rw [Nat.add_mul,← Nat.add_assoc xs.length,← Nat.add_assoc]
+  exact Nat.add_le_add (cost as sys xs) (setup_bound sys.edges xs)
 
 end Fresh.FlowBatch

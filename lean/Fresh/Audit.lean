@@ -252,7 +252,16 @@ open Fresh
 #print axioms Fresh.WordControl.trace
 #print axioms Fresh.WordControl.compiled
 #print axioms Fresh.WordControl.end_to_end
-#print axioms Fresh.FlowBits.cached_eq
+#print axioms Fresh.FlowOrder.finished
+#print axioms Fresh.FlowOrder.painted
+#print axioms Fresh.FlowOrder.ordered
+#print axioms Fresh.FlowComponents.sink
+#print axioms Fresh.FlowComponents.extend
+#print axioms Fresh.FlowComponents.ordered_pass
+#print axioms Fresh.FlowComponents.partitioned
+#print axioms Fresh.FlowComponents.equivalent
+#print axioms Fresh.FlowComponents.tied
+#print axioms Fresh.FlowComponents.falls
 #print axioms Fresh.FlowBits.planned
 #print axioms Fresh.FlowBits.seeded
 #print axioms Fresh.FlowBits.frozen
@@ -269,6 +278,8 @@ open Fresh
 #print axioms Fresh.FlowBatch.no_worse
 #print axioms Fresh.FlowBatch.projected
 #print axioms Fresh.FlowBatch.cost
+#print axioms Fresh.FlowBatch.setup_bound
+#print axioms Fresh.FlowBatch.total
 #print axioms Fresh.FlowProgram.same_group
 #print axioms Fresh.FlowProgram.group_bound
 #print axioms Fresh.FlowProgram.same_inference

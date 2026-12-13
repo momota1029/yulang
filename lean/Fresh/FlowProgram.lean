@@ -18,7 +18,7 @@ def group (ds : Catalog) (d : Returns.Defs) (prev : Returns.Bank) (ids : List Na
       some fun i => if i ∈ ids then some ((d i).body.place.kind,
         fun j => FlowBatch.scheme s (d i).param ((d i).body.place.atPort j)) else prev i
     else none
-  (next,FlowBatch.work s)
+  (next,FlowBatch.charged s)
 
 theorem same_group (ds d prev ids) :
     (group ds d prev ids).1 = (Returns.checkGroup ds d prev ids).1 := by
@@ -27,8 +27,8 @@ theorem same_group (ds d prev ids) :
 theorem group_bound (ds d prev ids) :
     let g := Returns.system ds d ids prev
     (group ds d prev ids).2 ≤ atoms.length * weight g +
-      (ids.length + rounds ids.length * g.edges.length) := by
-  have h := FlowBatch.cost atoms (Returns.system ds d ids prev) (ids.map fun i => (d i).param)
+      (ids.length + (rounds ids.length + 7) * g.edges.length) := by
+  have h := FlowBatch.total atoms (Returns.system ds d ids prev) (ids.map fun i => (d i).param)
   rw [List.length_map] at h
   exact h
 
@@ -55,13 +55,13 @@ theorem monotone {x y} (le : x ≤ y) : rounds x ≤ rounds y := by
   omega
 
 theorem bounded (ds d prev gs w) (limit : ∀ g ∈ gs, g.length ≤ w) :
-    (infer ds d prev gs).2 ≤ (volume ds d prev gs).cap (rounds w) := by
+    (infer ds d prev gs).2 ≤ (volume ds d prev gs).cap (rounds w + 7) := by
   induction gs generalizing prev with
   | nil => exact Nat.zero_le _
   | cons ids rest ih =>
     have bound := group_bound ds d prev ids
     have mul := Nat.mul_le_mul_right (Returns.system ds d ids prev).edges.length
-      (monotone (limit ids (.head _)))
+      (Nat.add_le_add_right (monotone (limit ids (.head _))) 7)
     simp only [infer,same_group,WordProgram.volume]
     cases (Returns.checkGroup ds d prev ids).1 with
     | none =>
@@ -82,7 +82,7 @@ theorem analyzed (m) : (analyze m).1 = Returns.analyze m := by
   rfl
 
 theorem work (m) : (analyze m).2 ≤
-    (volume m.catalog m.defs Returns.empty m.groups).cap (rounds (width m.groups)) := by
+    (volume m.catalog m.defs Returns.empty m.groups).cap (rounds (width m.groups) + 7) := by
   unfold analyze
   split
   · exact bounded _ _ _ _ _ (width_bound _)
@@ -142,7 +142,7 @@ theorem initialized (jobs) : (boot p jobs).1 = WordProgram.boot p jobs := by
       · rfl
 
 def limit (m : Returns.Module) :=
-  (volume m.catalog m.defs Returns.empty m.groups).cap (rounds (width m.groups))
+  (volume m.catalog m.defs Returns.empty m.groups).cap (rounds (width m.groups) + 7)
 
 theorem costs (jobs) :
     (boot p jobs).2 ≤ (compile p).2 ∧ (compile p).2 ≤ ((resolve p).map limit).getD 0 := by

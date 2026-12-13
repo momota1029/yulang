@@ -1,12 +1,12 @@
 import Fresh.UnionSchedule
 import Fresh.MonoIndex
+import Fresh.FlowComponents
 
 /-! One machine word per center component, one bit per input in a
     batch. Any SCC numbering in descending topological order works.
-    The reference constructor uses the existing declaration scheduler. -/
+    The two DFS traversals run just once for the entire batch. -/
 namespace Fresh.FlowBits
 open Components
-open Interval.Scc (Program)
 open Mono (Index)
 
 structure Plan where
@@ -21,109 +21,23 @@ structure Valid (p : Plan) (g : Graph) : Prop where
   perm : p.edges.Perm g
   sorted : p.edges.Pairwise fun a b => p.rank b.1 ≤ p.rank a.1
 
-def graph (g : Graph) : Program where
-  names := g.flatMap fun e => [e.1,e.2]
-  calls := g.map fun (i,j) => ⟨i,j,.any,.any⟩
-  variance := fun _ => .invariant
-  captured := []
-  arg := fun _ => .any
-  bounds := fun _ => []
+def fromState (g : Graph) (s : FlowOrder.State) : Plan :=
+  let rank := FlowComponents.number s
+  ⟨FlowComponents.key s,rank,g.mergeSort fun a b => decide (rank b.1 ≤ rank a.1)⟩
 
-theorem graph_eq (g) : (graph g).graph = g := by
-  simp only [graph,Interval.Scc.Program.graph,List.map_map]
-  exact List.map_id g
-
-def root (q : Program) (i : Nat) := (q.members i).head?.getD i
-
-def roots (q : Program) : List Nat → Index Nat
-  | [] => .empty
-  | x::xs => (roots q xs).write x (root q x)
-
-theorem indexed (q xs i) : (roots q xs).read i = if i ∈ xs then some (root q i) else none := by
-  induction xs with
-  | nil => simp [roots]
-  | cons j js ih =>
-    by_cases eq : i = j <;> simp [roots,eq,ih]
-
-def cached (q : Program) : Nat → Nat :=
-  let t := roots q q.names.eraseDups
-  fun i => (t.read i).getD i
-
-theorem cached_eq (g) : cached (graph g) = root (graph g) := by
-  funext i
-  simp only [cached,indexed,List.mem_eraseDups]
-  split
-  · rfl
-  next absent =>
-    unfold root
-    cases h : (graph g).members i with
-    | nil => rfl
-    | cons a l =>
-      have e : a ∈ (graph g).members i := by rw [h]; exact .head _
-      have back := ((graph g).members_exact i a).mp e |>.2.2
-      rw [graph_eq] at back
-      cases back with
-      | refl => rfl
-      | next _ edge => exact False.elim (absent (List.mem_flatMap.mpr ⟨_,edge,by simp⟩))
-
-def plan (g : Graph) : Plan :=
-  let q := graph g
-  ⟨cached q,q.rank,g.mergeSort fun a b => decide (q.rank b.1 ≤ q.rank a.1)⟩
-
-theorem together (q : Program) (i) :
-    Path q.graph i (root q i) ∧ Path q.graph (root q i) i := by
-  unfold root
-  cases h : (q.members i).head? with
-  | none => exact ⟨.refl,.refl⟩
-  | some j =>
-    obtain ⟨ys,eq⟩ := List.head?_eq_some_iff.mp h
-    exact ((q.members_exact i j).mp (by rw [eq]; exact .head _)).2
-
-theorem member {g i j} (h : Path g i j) : i = j ∨ j ∈ (graph g).names := by
-  cases h with
-  | refl => exact .inl rfl
-  | next _ e => exact .inr (List.mem_flatMap.mpr ⟨_,e,by simp⟩)
-
-theorem related {g i j} (a : Path g i j) (b : Path g j i) :
-    root (graph g) i = root (graph g) j ∧ (graph g).rank i = (graph g).rank j := by
-  rcases member a with rfl|m
-  · exact ⟨rfl,rfl⟩
-  have h := ((graph g).members_exact i j).mpr
-    ⟨m,by rw [graph_eq]; exact a,by rw [graph_eq]; exact b⟩
-  refine ⟨?_,(Interval.Scc.Program.same_rank h).symm⟩
-  rw [root,root,Interval.Scc.Program.same_members h]
-  cases e : (graph g).members i with
-  | nil => rw [e] at h; contradiction
-  | cons => rfl
+def plan (g : Graph) := fromState g (FlowComponents.compute g).1
 
 theorem planned (g) : Valid (plan g) g := by
-  have same (i j) : root (graph g) i = root (graph g) j ↔ Path g i j ∧ Path g j i := by
-    constructor
-    · intro eq
-      have a := together (graph g) i
-      have b := together (graph g) j
-      rw [graph_eq,eq] at a
-      rw [graph_eq] at b
-      exact ⟨a.1.trans b.2,b.1.trans a.2⟩
-    · exact fun ⟨a,b⟩ => (related a b).1
-  unfold plan
-  dsimp only
-  rw [cached_eq]
-  refine ⟨same,fun i j h => (related ((same i j).mp h).1 ((same i j).mp h).2).2,
-    ?_,List.mergeSort_perm ..,?_⟩
-  · intro i j edge
-    have fwd : Path g i j := .next .refl edge
-    by_cases eq : root (graph g) i = root (graph g) j
-    · exact .inl eq
-    have decl : i ∈ (graph g).names := List.mem_flatMap.mpr ⟨_,edge,by simp⟩
-    exact .inr (Interval.Scc.Program.shorter decl
-      (by rw [graph_eq]; exact fwd)
-      (by rw [graph_eq]; exact fun h => eq ((same i j).mpr ⟨fwd,h⟩)))
-  · have ord := List.pairwise_mergeSort
-      (le := fun (a b : Nat × Nat) => decide ((graph g).rank b.1 ≤ (graph g).rank a.1))
-      (by simp; exact fun _ _ _ h t => Nat.le_trans t h)
-      (by simp; exact fun _ _ => Nat.le_total ..) g
-    simpa only [decide_eq_true_eq] using ord
+  obtain ⟨⟨_,r⟩,all,_⟩ := FlowComponents.partitioned g
+  refine ⟨FlowComponents.equivalent r all, FlowComponents.tied _,
+    FlowComponents.falls r all, List.mergeSort_perm ..,?_⟩
+  let rank := FlowComponents.number (FlowComponents.compute g).1
+  have ord := List.pairwise_mergeSort
+    (le := fun (a b : Nat × Nat) => decide (rank b.1 ≤ rank a.1))
+    (by simp; exact fun _ _ _ h t => Nat.le_trans t h)
+    (by simp; exact fun _ _ => Nat.le_total ..) g
+  simpa only [plan,fromState,decide_eq_true_eq,rank] using ord
+
 
 abbrev Row := Index (BitVec 64)
 
