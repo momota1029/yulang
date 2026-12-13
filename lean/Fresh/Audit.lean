@@ -9643,7 +9643,7 @@ def opt (x : Nat) : Place := ⟨.named 0,x⟩
 def choice (x : Nat) : Place := ⟨.named 1,x⟩
 
 -- A recursive producer, a let-bound returned value and two consumers.
-def defs : Defs
+def defs : Nat → Def
   | 0 => ⟨0,.branch (opt 1) (.binary 3 .eq (.read 0) (.lit 4 (.num 0)))
       (.make 5 0 0 none)
       (.branch (opt 7) (.binary 9 .eq (.read 0) (.lit 10 (.num 1)))
@@ -9661,7 +9661,7 @@ def defs : Defs
       (.abort (opt 44) (.lit 46 (.text "stop")))⟩
   | _ => ⟨47,.cases (.scalar 48) 0 #[1,2] (.jump (choice 49) 4 (.read 47))⟩
 
-def program : Module := ⟨[3,2,0,1,4,5],defs,layouts⟩
+def program : Module := ⟨[3,2,0,1,4,5],⟨defs,{}⟩,layouts⟩
 def file := (compile program).getD []
 def executeAt := drive (load file)
 def types (i a) := ((load file).read (key i a)).map Entry.outputs
@@ -9806,7 +9806,7 @@ def forward (alt : Raw) : Source :=
   ⟨[0,1,2], fun
     | 0 => ⟨0,.jump 1 1 (.read 0)⟩
     | 1 => ⟨3,.branch 4 (.read 3) (.make 6 0 1 (some (.lit 8 (.text "ok")))) alt⟩
-    | _ => ⟨13,.jump 14 2 (.read 13)⟩, layouts⟩
+    | _ => ⟨13,.jump 14 2 (.read 13)⟩, layouts,{}⟩
 
 def loop := forward (.jump 9 2 (.read 3))
 def stop := forward (.abort 9 (.lit 10 (.text "stop")))
@@ -9826,7 +9826,7 @@ def dispatch (payload : Value) : Source :=
   ⟨[0,1,2],fun
     | 0 => ⟨0,.cases 1 0 #[1,2] (.make 4 0 1 (some (.lit 6 payload)))⟩
     | 1 => ⟨7,.make 8 1 0 (some (.read 7))⟩
-    | _ => ⟨11,.abort 12 (.read 11)⟩, layouts⟩
+    | _ => ⟨11,.abort 12 (.read 11)⟩, layouts,{}⟩
 
 #guard atDepth (dispatch (.text "bad")) false == some (.abort "bad")
 #guard (dispatch (.num 8)).discover.isSome
@@ -9847,7 +9847,7 @@ end Fresh.Interval.UnionFlow.Returns.Heads.Tests
 namespace Fresh.Interval.UnionFlow.Returns.Heads.Tests
 
 def wide (width : Nat) : Source :=
-  ⟨[0,0], fun _ => ⟨0,.make 1 0 0 (some (.read 0))⟩, fun _ => ⟨width,#[1]⟩⟩
+  ⟨[0,0], fun _ => ⟨0,.make 1 0 0 (some (.read 0))⟩, fun _ => ⟨width,#[1]⟩,{}⟩
 
 def footprint (p : Source) :=
   p.discover.bind fun s => p.compile.map fun file =>
@@ -9908,7 +9908,7 @@ def arms : Heads.Source :=
     | 3 => ⟨6,.make 7 1 0 (some (.read 6))⟩
     | 4 => ⟨10,.make 11 1 1 (some (.read 10))⟩
     | 5 => ⟨14,.scalar (.binary 15 .add (.read 14) (.lit 16 (.num 1)))⟩
-    | _ => ⟨17,.jump 18 6 (.read 17)⟩,layouts⟩
+    | _ => ⟨17,.jump 18 6 (.read 17)⟩,layouts,{}⟩
 
 def get : Definition := ⟨0,#[0,1],[]⟩
 def wrap : Definition := ⟨0,#[2,3],[]⟩
@@ -10666,6 +10666,63 @@ def start (fuel : Nat) :=
 
 end Fresh.Interval.UnionFlow.ProgramTests
 
+namespace Fresh.Interval.UnionFlow.Returns.DemandTests
+
+-- One operand of the addition is forced to int, while the first
+-- function may otherwise return its argument at any scalar type.
+def caller (cycle : Bool) : Program 0 where
+  names := [0,1]
+  catalog _ := ⟨0,#[]⟩
+  steps _ := []
+  fuel := 0
+  decl
+    | 0 => ⟨0,.value (.branch 1 (.lit 2 (.bit true)) (.read 0) (.jump 3 1 (.read 0)))⟩
+    | _ => ⟨4,.value (.branch 5 (.lit 6 (.bit true))
+        (.scalar (.binary 7 .add (.lit 8 (.num 1)) (.lit 9 (.num 0))))
+        (if cycle then .jump 10 0 (.read 4) else .scalar (.lit 10 (.num 0))))⟩
+
+def names (cycle : Bool) (upper field : Nat) : Program 0 :=
+  {caller cycle with occurrences := some ⟨fun i => [i],fun
+    | 0 => ⟨5,[{center := 11,upper := [13]}],[(0,{center := 0})]⟩
+    | _ => ⟨5,[{center := 12,upper := [upper]}],[(field,{center := 8})]⟩⟩}
+
+def accepts (p : Program 0) (k : Base) :=
+  (p.compile.bind fun file => (load file).read (Specialize.key 0 k)).isSome
+
+#guard accepts (names true 13 0) .int
+#guard !accepts (names true 13 0) .bool
+#guard accepts (names false 13 0) .bool
+#guard accepts (names true 14 0) .bool
+#guard accepts (names true 13 1) .bool
+#guard !accepts {names true 13 0 with names := [1,0]} .str
+
+def inherited (g : Components.Graph) : Program 0 :=
+  {caller true with roles := {needs := g}, occurrences := some ⟨fun i => [i],fun
+    | 0 => ⟨5,[{center := 0,upper := [11]}],[(0,{center := 2})]⟩
+    | _ => ⟨6,[{center := 8,upper := [11]}],[(0,{center := 9})]⟩⟩}
+
+#guard accepts (inherited []) .str
+#guard !accepts (inherited [(5,7),(7,6)]) .str
+#guard accepts (inherited [(5,7),(7,6)]) .int
+
+-- The same variable is only a term endpoint here, not a witness.
+def terms : Program 0 :=
+  {caller true with occurrences := some ⟨fun i => [i],fun
+    | 0 => ⟨5,[{center := 11,upperTerms := [13]}],[(0,{center := 2})]⟩
+    | _ => ⟨5,[{center := 12,upperTerms := [13]}],[(0,{center := 8})]⟩⟩}
+
+#guard terms.compile.isSome
+#guard ({terms with occurrences := some ⟨fun i => [i],fun
+    | 0 => ⟨5,[],[(0,{center := 2})]⟩
+    | _ => ⟨5,[],[(0,{center := 8})]⟩⟩} : Program 0).compile.isNone
+
+end Fresh.Interval.UnionFlow.Returns.DemandTests
+
+#print axioms Fresh.RoleDemand.Scope.graph_exact
+#print axioms Fresh.RoleDemand.Scope.graph_bound
+#print axioms Fresh.RoleDemand.Scope.congr
+#print axioms Fresh.Interval.UnionFlow.Returns.role_work
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.unified
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.end_to_end
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.simulation
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.solution_iff

@@ -34,6 +34,8 @@ def asProgram : Program 0 where
   names := m.names
   decl i := ⟨(m.defs i).param,.value (m.defs i).body⟩
   catalog := m.catalog
+  occurrences := some ⟨m.demands.sites,m.demands.table⟩
+  roles := { needs := m.demands.needs }
   steps _ := []
   fuel := 0
 
@@ -42,7 +44,7 @@ theorem resolve_program : m.asProgram.resolve = some [] := by
     simp [Program.ready,asProgram,Program.routes,Decl.vertex,Tail.Part.root]
   rw [Program.resolve,ite_eq_left ok]
   exact (UnionFlow.Module.mk m.names fun i =>
-    ⟨(m.defs i).param,.read (m.defs i).param⟩).scalar_resolve
+    ⟨(m.defs i).param,.read (m.defs i).param⟩).scalar_with_roles m.asProgram.roles
 
 theorem compile_program : m.asProgram.compile = m.compile := by
   rw [Program.compile,m.resolve_program]

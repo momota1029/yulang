@@ -146,18 +146,20 @@ def asPackage : Tail.Package 0 where
   steps _ := []
   fuel := 0
 
-theorem scalar_resolve : m.asPackage.resolve = some [] := by
-  have empty : m.asPackage.roots = [] := by
+theorem scalar_with_roles (w : Tail.Roles 0) : ({m.asPackage with roles := w} : Tail.Package 0).resolve = some [] := by
+  have empty : ({m.asPackage with roles := w} : Tail.Package 0).roots = [] := by
     change (m.names.filterMap (fun _ => (none : Option Nat))).eraseDups = []
     induction m.names with
     | nil => rfl
     | cons _ _ ih => exact ih
-  have ok : m.asPackage.scopeCheck = true := by
+  have ok : ({m.asPackage with roles := w} : Tail.Package 0).scopeCheck = true := by
     rw [Tail.Package.scopeCheck_iff]
     simp only [Tail.Package.Scoped,empty]
     simp [Tail.Package.Coherent,Tail.Package.Entry,asPackage,Tail.Part.edges,Tail.Part.links,Tail.Part.root,Tail.Package.Linked]
   rw [Tail.Package.resolve,ite_eq_left ok,empty]
   rfl
+
+theorem scalar_resolve : m.asPackage.resolve = some [] := m.scalar_with_roles {}
 
 theorem scalar_compile : m.asPackage.compile = Specialize.produce m := by
   rw [Tail.Package.compile,m.scalar_resolve]

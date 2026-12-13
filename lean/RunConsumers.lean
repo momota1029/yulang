@@ -32,7 +32,7 @@ def layout : Returns.Catalog
 
 def test (source : String) (d : Definition) (fs : List Heads.Function) : IO Unit := do
   let m : Heads.Source := ⟨List.range fs.length,fun i =>
-    fs[i]?.getD ⟨0,.read 0⟩,layout⟩
+    fs[i]?.getD ⟨0,.read 0⟩,layout,{}⟩
   let compiled := d.compile m
   let mut rows := #[]
   if let some l := compiled then

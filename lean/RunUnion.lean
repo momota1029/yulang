@@ -695,7 +695,7 @@ def programSample (src : String) (first count : Nat) (p : Returns.Program 0)
 
 def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Function)
     (incomplete : String := "x") : IO Unit := do
-  let m : Returns.Heads.Source := ⟨List.range (first + count),d,catalog⟩
+  let m : Returns.Heads.Source := ⟨List.range (first + count),d,catalog,{}⟩
   programSample src first count m.asProgram incomplete
 
 def sample (src : String) (size : Nat) (d : Nat → Returns.Heads.Function) : IO Unit :=

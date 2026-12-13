@@ -112,7 +112,8 @@ def InstanceAt (h : Heads.Env) (s : Env Base) : Rel := fun i k a r =>
 
 def Group (c : Choices n) (h : Heads.Env) (ids : List Nat) (prev : Rel) (s : Env Base) :=
   let use : Rel := fun i => if i ∈ ids then p.InstanceAt h s i else prev i
-  ∀ i ∈ ids, (p.decl i).body.Check p.catalog p.result h c p.frames use s (p.decl i).param
+  (∀ i ∈ ids, (p.decl i).body.Check p.catalog p.result h c p.frames use s (p.decl i).param) ∧
+    p.demands.Holds ids s
 
 def Solution (c : Choices n) (h : Heads.Env) (r : Rel) := ∀ i ∈ p.names,
   let ids := p.deps.members i
@@ -187,6 +188,7 @@ theorem group_iff (c) {h} (ok : p.Rules h) (i prev s) :
     · simp only [localUse,m,↓reduceIte,p.matches_iff c ok (mem m)]
     simp only [localUse,m,↓reduceIte]
   rw [GroupTyped,same]
+  apply and_congr_left'
   exact forall_congr' fun j => forall_congr' fun m => p.body_iff c ok (mem m) _ _
 
 theorem solution_iff (c) {h} (ok : p.Rules h) (r) :

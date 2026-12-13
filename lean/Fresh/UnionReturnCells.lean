@@ -120,7 +120,7 @@ theorem ready_source (heads : p.Rules s) (valid : (p.lower s).Valid)
   | succ n ih =>
     obtain ⟨closed,r,sol⟩ := valid
     obtain ⟨t,group⟩ := (sol i decl).1
-    have typed := group i (Scc.Program.self decl)
+    have typed := group.1 i (Scc.Program.self decl)
     funext v
     rw [source,resolved]
     apply Heads.Raw.simulation (heads i decl).2 typed

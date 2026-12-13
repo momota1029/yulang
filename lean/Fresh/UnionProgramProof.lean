@@ -134,7 +134,9 @@ theorem stable (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) :
       | value => rfl
       | tail t => cases t <;> simp only [Body.lower,Tail.Part.lower,eq]
     have align : ({p with names := ns} : Program n).lower b =
-        {p.lower c with names := ns} := by simp only [lower,body]
+        {p.lower c with names := ns} := by
+      simp only [lower,body]
+      rfl
     rw [compile,compile,x,y,Option.bind_some,Option.bind_some,align]
     exact (p.lower c).stable ns same
 
@@ -142,6 +144,31 @@ theorem stable (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) :
     to all entries and input types. Local interval witnesses may vary. -/
 def Model (c : Choices n) (h : Heads.Env) (r : Rel) :=
   p.Selected c ∧ Heads.Least p.Rules h ∧ p.Closed ∧ p.Solution c h r
+
+/-- One interval witness for the entire SCC, including every input
+    and named output of every demand that contributed to this entry. -/
+def Unified (c : Choices n) (h : Heads.Env) (r : Rel) (i k a u) :=
+  let ids := p.deps.members i
+  let w := p.demands
+  ∃ s, p.Group c h ids r s ∧ p.InstanceAt h s i k a u ∧
+    ∀ x ∈ w.items ids, ∀ y ∈ w.items ids, x.key (w.labels ids) = y.key (w.labels ids) →
+      RoleDemand.Fits s (s x.bound.center) y.bound
+
+theorem unified {c h r} (m : p.Model c h r) {i} (mem : i ∈ p.names) (k a u) :
+    r i k a u ↔ p.Unified c h r i k a u := by
+  rw [(m.2.2.2 i mem).2]
+  exact ⟨fun ⟨s,ok,ty⟩ => ⟨s,ok,ty,fun _ hit => p.demands.common _ ok.2 hit⟩,
+    fun ⟨s,ok,ty,_⟩ => ⟨s,ok,ty⟩⟩
+
+def BoundedDemands :=
+  ∀ c h prev ids,
+    let d := ((p.lower c).lower h).defs
+    let original := collect p.catalog d (Returns.resolve d ids prev) ids
+    let extra := p.demands.size ids
+    let edges := original.edges.length + extra
+    (p.demands.graph ids).length ≤ extra ∧
+    (checkGroup p.catalog d prev ids).2 ≤
+      3 * (original.seeds.length + original.bans.length + 2 * edges) + ids.length * (1 + edges)
 
 theorem coherent {c b h g r t} (x : p.Model c h r) (y : p.Model b g t) :
     c = b ∧ h = g ∧ ∀ i ∈ p.names, r i = t i := by
@@ -220,6 +247,9 @@ theorem budget (f : Nat) :
 structure Guarantees (out : Option Image) (booted : List Nat → Option Image) : Prop where
   selection : ∀ c, p.resolve = some c ↔ p.Selected c
   methods : ∀ c, p.Selected c → p.routes.Methods c
+  unified : ∀ {c h r}, p.Model c h r → ∀ i ∈ p.names, ∀ k a u,
+    r i k a u ↔ p.Unified c h r i k a u
+  demandWork : p.BoundedDemands
   coherent : ∀ {c b h g r t}, p.Model c h r → p.Model b g t →
     c = b ∧ h = g ∧ ∀ i ∈ p.names, r i = t i
   shared : ∀ file, out = some file → ∃ c h r, p.Model c h r ∧ ∀ i k a u,
@@ -256,6 +286,9 @@ structure Guarantees (out : Option Image) (booted : List Nat → Option Image) :
 
 theorem end_to_end : p.Guarantees p.compile p.boot where
   selection := p.resolved
+  unified := fun m _ => p.unified m
+  demandWork := fun c h prev ids =>
+    ⟨p.demands.graph_bound ids,role_work p.catalog ((p.lower c).lower h).defs prev ids⟩
   coherent := p.coherent
   shared := fun _ => p.shared
   budget := p.budget

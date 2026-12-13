@@ -215,7 +215,7 @@ theorem step_safe {m b} (ok : analyze m = some b) {f}
       exact ⟨s,ty,accepted⟩
     exact ih j l u w accepted
   simp only [step,lookup_entry,ite_eq_left mem,called,body_eq called,lowered]
-  apply wider (evaluate_ok calls (ty i (Scc.Program.self mem)) _) eq output
+  apply wider (evaluate_ok calls (ty.1 i (Scc.Program.self mem)) _) eq output
   intro x hx
   cases List.mem_singleton.mp hx
   exact ⟨rfl,input _ rfl⟩

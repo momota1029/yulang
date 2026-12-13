@@ -17,6 +17,12 @@ structure Decl (n : Nat) where
   param : Nat
   body : Body n
 
+/-- A single set of same-input prerequisites is shared by the effect
+    method selector and the component interval solver. -/
+structure Occurrences where
+  sites : Nat → List Nat
+  table : RoleDemand.Table
+
 structure Program (n : Nat) where
   names : List Nat
   decl : Nat → Decl n
@@ -25,6 +31,7 @@ structure Program (n : Nat) where
   fuel : Nat
   frames : Frames n := fun _ => .zero
   roles : Roles n := {}
+  occurrences : Option Occurrences := none
 
 /-- Project the forwarding graph. An ordinary function is an isolated
     vertex here. Its actual calls are checked separately below. -/
@@ -58,6 +65,11 @@ def Body.clients : Body n → List Nat
 namespace Program
 variable (p : Program n)
 
+def demands : RoleDemand.Scope :=
+  match p.occurrences with
+  | none => {}
+  | some w => ⟨w.sites,w.table,p.roles.needs⟩
+
 def routes : Tail.Package n :=
   ⟨p.names,fun i => (p.decl i).vertex,p.steps,p.fuel,p.frames,p.roles⟩
 
@@ -84,6 +96,7 @@ def lower (c : Choices n) : Heads.Source where
   names := p.names
   defs i := ⟨(p.decl i).param,(p.decl i).body.lower p.fuel c p.frames⟩
   catalog := p.catalog
+  demands := p.demands
 
 def compile := p.resolve.bind fun c => (p.lower c).compile
 def boot (jobs : List Nat) := p.resolve.bind fun c => Cells.compile (p.lower c) jobs

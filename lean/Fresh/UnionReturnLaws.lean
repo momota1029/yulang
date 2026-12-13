@@ -98,6 +98,7 @@ theorem once (ok : m.Closed) {i} (mem : i ∈ m.names) :
 theorem group_uses {cs i} (ready : m.deps.Available cs i)
     {r t : Rel} (agree : ∀ j, (fetch cs j).isSome = true → r j = t j) (s) :
     GroupTyped m.catalog m.defs (m.deps.members i) r s ↔ GroupTyped m.catalog m.defs (m.deps.members i) t s := by
+  apply and_congr_left'
   apply forall_congr'
   intro k
   apply forall_congr'

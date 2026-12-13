@@ -10,7 +10,7 @@ variable (m : Module) (ds : Returns.Catalog)
 
 def asReturns : Returns.Module where
   names := m.names
-  defs i := ⟨(m.defs i).param,.scalar (m.defs i).body⟩
+  defs := ⟨fun i => ⟨(m.defs i).param,.scalar (m.defs i).body⟩,{}⟩
   catalog := ds
 
 /-- Keep scalar expressions intact, including their existing slot numbers.
@@ -40,7 +40,7 @@ theorem same_group (g r s) :
     simp [Returns.scalars,Returns.localUse,Returns.matchesAt,asReturns,Returns.Term.place,
       Returns.Place.scalar,Returns.Place.row,Returns.Place.atPort,Returns.ports,localUse]
   unfold Returns.GroupTyped GroupTyped
-  simp only [asReturns,Returns.Term.Check]
+  simp only [asReturns,Returns.Term.Check,RoleDemand.Scope.empty,and_true]
   unfold asReturns at localEq
   rw [localEq]
   rfl

@@ -64,7 +64,7 @@ theorem stable (ns : List Nat) (same : ∀ i, i ∈ m.names ↔ i ∈ ns) :
   have eq (s) : ({m with names := ns} : Source).lower s =
       {m.lower s with names := ns} := by
     unfold lower
-    congr 1
+    congr 2
     funext i
     dsimp only
     rw [Raw.reorder m ns]

@@ -32,6 +32,6 @@ def Source.Effects (m : Source) := ∀ i ∈ m.names, (m.defs i).body.Effects
 theorem Source.effects {m : Source} {s r} (ok : (m.lower s).Solution r) : m.Effects := by
   intro i mem
   obtain ⟨_,typed⟩ := (ok i mem).1
-  exact Raw.effects (m := m) (s := s) (typed i ((m.lower s).deps.self mem))
+  exact Raw.effects (m := m) (s := s) (typed.1 i ((m.lower s).deps.self mem))
 
 end Fresh.Interval.UnionFlow.Returns.Heads

@@ -225,7 +225,7 @@ theorem preserves (ds d ids prev) (base : ∀ n, Implements ds (run d n) prev)
         next mem => exact ih j l u w (by rw [extend,ite_eq_left mem]; exact ⟨s,ok,h⟩)
         exact base n j l u w h
       rw [run]
-      apply wider (evaluate_ok calls (ok _ m) _) eq output
+      apply wider (evaluate_ok calls (ok.1 _ m) _) eq output
       intro x hx
       cases List.mem_singleton.mp hx
       exact ⟨rfl,input _ arg⟩

@@ -25,7 +25,7 @@ theorem group_congr {r s} (same : ∀ k, k ∈ xs ↔ k ∈ ys) :
   have eq : localUse ds d xs r s = localUse ds d ys r s := by
     funext f k a b
     simp only [localUse,same]
-  simp only [GroupTyped,eq,same]
+  simp only [GroupTyped,eq,same,d.demands.congr xs same]
 
 theorem solution_congr (same : ∀ k, k ∈ xs ↔ k ∈ ys) (rel) :
     (mk xs d ds).Solution rel ↔ (mk ys d ds).Solution rel := by

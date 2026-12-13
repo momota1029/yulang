@@ -109,7 +109,7 @@ theorem simulation (sel : p.Selected c) {s} (valid : ((p.lower c).lower s).Valid
     funext v
     obtain ⟨closed,_,sol⟩ := valid
     obtain ⟨_,group⟩ := (sol i mem).1
-    have typed := group i (Scc.Program.self mem)
+    have typed := group.1 i (Scc.Program.self mem)
     have same : Heads.Same
         (Cells.fetch jobs h (p.reference c jobs h d))
         (Cells.fetch jobs h (Cells.source (p.lower c) jobs h d))

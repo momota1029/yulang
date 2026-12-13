@@ -181,7 +181,7 @@ theorem Source.simulation (m : Source) {s} (heads : m.Rules s)
   | succ n ih =>
     obtain ⟨closed,r,valid⟩ := ok
     obtain ⟨t,group⟩ := (valid i mem).1
-    have typed := group i (Scc.Program.self mem)
+    have typed := group.1 i (Scc.Program.self mem)
     funext v
     rw [run,Returns.run]
     apply Raw.simulation (heads i mem).2 typed

@@ -29,6 +29,7 @@ structure Source where
   names : List Nat
   defs : Nat → Function
   catalog : Catalog
+  demands : RoleDemand.Scope := {}
 
 def Source.result (m : Source) (i : Nat) := (m.defs i).body.slot
 
@@ -133,7 +134,7 @@ def Raw.lower (m : Source) (s : Env) : Raw → Term
 
 def Source.lower (m : Source) (s : Env) : Returns.Module where
   names := m.names
-  defs i := ⟨(m.defs i).param,(m.defs i).body.lower m s⟩
+  defs := ⟨fun i => ⟨(m.defs i).param,(m.defs i).body.lower m s⟩,m.demands⟩
   catalog := m.catalog
 
 theorem Raw.placed {m s a} (h : Rule m s a) : (a.lower m s).place = place s a.slot := by

@@ -1,4 +1,5 @@
 import Fresh.UnionReturnTerm
+import Fresh.RoleDemandGraph
 
 /-! One batch per recursive component. Generalization uses a single
     witness for the whole return type, including unused parameters. -/
@@ -8,7 +9,12 @@ structure Def where
   param : Nat
   body : Term
 
-abbrev Defs := Nat → Def
+structure Defs where
+  get : Nat → Def
+  demands : RoleDemand.Scope := {}
+
+instance : CoeFun Defs (fun _ => Nat → Def) := ⟨Defs.get⟩
+
 abbrev Bank := Nat → Option (Kind × (Nat → Scheme Base))
 
 def matchesAt (ds : Catalog) (d : Def) (s : Env Base) (k : Kind) (a : Ty Base) (r : Row) :=
@@ -19,7 +25,8 @@ def localUse (ds : Catalog) (d : Defs) (ids : List Nat) (prev : Rel) (s : Env Ba
   fun i k a r => if i ∈ ids then matchesAt ds (d i) s k a r else prev i k a r
 
 def GroupTyped (ds : Catalog) (d : Defs) (ids : List Nat) (prev : Rel) (s : Env Base) :=
-  ∀ i ∈ ids, (d i).body.Check ds (localUse ds d ids prev s) s [.scalar (d i).param]
+  (∀ i ∈ ids, (d i).body.Check ds (localUse ds d ids prev s) s [.scalar (d i).param]) ∧
+    d.demands.Holds ids s
 
 def extend (ds : Catalog) (d : Defs) (ids : List Nat) (prev : Rel) : Rel :=
   fun i k a r => if i ∈ ids then
@@ -49,7 +56,8 @@ def collect (ds : Catalog) (d : Defs) (t : Tables) : List Nat → Graph
   | [] => {}
   | i :: is => (d i).body.gen ds t [.scalar (d i).param] (collect ds d t is)
 
-def system (ds d ids prev) := collect ds d (resolve d ids prev) ids
+def system (ds : Catalog) (d : Defs) (ids prev) :=
+  d.demands.attach ids (collect ds d (resolve d ids prev) ids)
 
 def checkGroup (ds : Catalog) (d : Defs) (prev : Bank) (ids : List Nat) : Option Bank × Nat :=
   let g := system ds d ids prev
@@ -74,6 +82,25 @@ theorem work (ds d prev ids) :
   have h := cost atoms (system ds d ids prev) (ids.map fun i => (d i).param)
   rw [List.length_map] at h
   exact h
+
+/-- Account for the additional work of propagating all merged role
+    equations, including inherited inputs. The original graph excludes
+    those equations. The cost of finding the partition is separate. -/
+theorem role_work (ds d prev ids) :
+    let g := collect ds d (resolve d ids prev) ids
+    let edges := g.edges.length + d.demands.size ids
+    (checkGroup ds d prev ids).2 ≤
+      3 * (g.seeds.length + g.bans.length + 2 * edges) + ids.length * (1 + edges) := by
+  refine Nat.le_trans (work ds d prev ids) ?_
+  have limit := d.demands.graph_bound ids
+  simp only [system,RoleDemand.Scope.attach,List.length_append]
+  apply Nat.add_le_add
+  · apply Nat.mul_le_mul_left
+    apply Nat.add_le_add_left
+    apply Nat.mul_le_mul_left
+    omega
+  · apply Nat.mul_le_mul_left
+    omega
 
 theorem resolve_exact (ds d ids prev s) :
     call ds (hooks (resolve d ids prev) s) = localUse ds d ids (view ds prev) s := by
@@ -107,7 +134,7 @@ theorem collect_exact (ds d t is s) :
 
 theorem group_exact (ds d ids prev s) :
     Models (system ds d ids prev) s ↔ GroupTyped ds d ids (view ds prev) s := by
-  rw [system,collect_exact,resolve_exact]; rfl
+  rw [system,RoleDemand.Scope.attach_exact,collect_exact,resolve_exact]; rfl
 
 theorem group_valid (ds d prev ids) :
     (∃ b, inferGroup ds d prev ids = some b) ↔ ∃ s, GroupTyped ds d ids (view ds prev) s := by
