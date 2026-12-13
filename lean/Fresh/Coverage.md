@@ -371,6 +371,17 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 注釈の抽出、他の引数と返り値の型検査、単相の再帰型を求める一般の制約解決、
 複数の抽象変数の共有、Rust の命令への変換と推論時間の上界はこの定理に含まない。
 
+[RunScriptPoly](../RunScriptPoly.lean) は `machine (entry p)` の要求を
+[shallow handler](EffectTrace.lean) で処理する。各段の出力の直後に要求を送り、
+同じ継続を二つの応答で再開する。直接再帰と相互再帰、宣言順、呼び出しの深さ、
+引数の形、戻りがけの加算を変えた192本を [通常の実行器](../../crates/yu-core/src/effect/nominal/syntax/script/effects/shared.rs)
+と照合する。比較対象は出力順、二つの入口の戻り値とその合計である。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptPoly.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-poly
+```
+
 ## 操作の引数にある組とレコード
 
 [ScriptPacket](ScriptPacket.lean) は §5.1–5.5 の一つの操作に対し、
