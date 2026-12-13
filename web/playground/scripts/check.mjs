@@ -19,6 +19,12 @@ assert.deepEqual(run("21 * 2").roots, ["42"]);
 const bad = "// 編集 🦋\nunknown";
 const { error } = run(bad);
 assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
+const listen = read("../../../examples/10_effect_handler.yu").toString();
+const log = run(listen);
+assert.equal(log.error, null);
+assert.deepEqual(log.roots, ['(9, "3\\n6\\n")']);
+assert.equal(log.stdout, "");
+assert.deepEqual(JSON.parse(playground.rerun(listen)), {...log, cached: true});
 for (const [file, expected] of [
     ["../examples/yulang2-effects.yu", "42\n"],
     ["../../../examples/playground/list-update.yu", "[2, 6, 4]\n"],

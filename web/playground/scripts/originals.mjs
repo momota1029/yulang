@@ -84,6 +84,7 @@ const roots = new Map([
     ["01", "25"], ["02", "(11, 21)"], ["03", "5"], ["04", "5"],
     ["05", "[5, 6, 7, 6, 7, 8, 7, 8, 9]"],
     ["07", "1"], ["08", "42"], ["09", "6, 2, 12, 12"],
+    ["10", '(9, "3\\n6\\n")'],
     ["11", "(10, false)"], ["12", ""], ["13", "(), ()"],
 ]);
 const scripts = git("ls-tree", "--name-only", tag + ":examples").split("\n")
@@ -92,9 +93,17 @@ assert.equal(scripts.length, 13);
 let checked = 0;
 for (const file of scripts) {
     const number = file.slice(0, 2);
+    const source = original("examples/" + file);
+    if (number === "10") {
+        assert.equal(source, readFileSync(resolve(root, "examples", file), "utf8"));
+        const baseline = old.run(source, "en");
+        assert.equal(baseline.ok, true, file);
+        assert.equal(baseline.stdout, "", file);
+        assert.deepEqual(baseline.results.map(r => r.value), [roots.get(number)], file);
+    }
     const args = roots.has(number) ? ["run", "--print-roots", "-"] : ["check", "-"];
     const result = spawnSync(cli, args, {
-        encoding: "utf8", input: original("examples/" + file), timeout: 5000,
+        encoding: "utf8", input: source, timeout: 5000,
     });
     if (result.error) throw result.error;
     assert.equal(result.signal, null, file);

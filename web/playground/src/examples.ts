@@ -11,6 +11,7 @@ import junction from "../../../examples/playground/junction.yu?raw";
 import types from "../../../examples/playground/types.yu?raw";
 import console from "../../../examples/playground/console.yu?raw";
 import yulang2Effects from "../examples/yulang2-effects.yu?raw";
+import listen from "../../../examples/10_effect_handler.yu?raw";
 import yulang2TypeMismatch from "../examples/yulang2-type-mismatch.yu?raw";
 import yulang2ParameterProvenance from "../examples/yulang2-parameter-provenance.yu?raw";
 import yulang2TupleArity from "../examples/yulang2-tuple-arity.yu?raw";
@@ -46,6 +47,7 @@ export const examples: Example[] = [
     { label: { ja: "型", en: "Types" }, category: "basics", source: types },
     { label: { ja: "console", en: "Console" }, category: "basics", source: console },
     { label: { ja: "effect", en: "Effects" }, category: "effects", source: yulang2Effects },
+    { label: { ja: "ログを集める handler", en: "Collecting a Log" }, category: "effects", source: listen },
     { label: { ja: "型の不一致", en: "Type Mismatch" }, category: "errors", source: yulang2TypeMismatch },
     { label: { ja: "引数の由来", en: "Parameter Provenance" }, category: "errors", source: yulang2ParameterProvenance },
     { label: { ja: "タプルの要素数", en: "Tuple Arity" }, category: "errors", source: yulang2TupleArity },
