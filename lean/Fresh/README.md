@@ -27,6 +27,7 @@ lake env lean --trust=0 Fresh/Audit.lean
 | 再帰群、分岐、文字列、`never` | [Module.verified](UnionProgram.lean) | 基本型の union。SCC の決定からタグ付き命令まで |
 | 単相化、保存、実行 | [Specialize.end_to_end](UnionPacked.lean) | 再帰群の全入口を生成し、宣言順に依存しない呼び出し先と出力量を保証 |
 | 再帰関数内の閉じた handler | [Method.Source.exact](EffectMethodChain.lean)、[Action.safe](UnionAction.lean) | 値と行を同じ式から推論して act の method を選択する。残余行が空になった整数・真偽値の計算を上の統合定理で扱う |
+| 呼び出し側が処理する末尾の操作 | [Tail.Package.end_to_end](UnionTailProgram.lean) | 相互再帰の末尾で返す計算を保留し、呼び出し側の行から選んだ handler のもとで単相化・保存・実行する |
 | 単相化して保存する関数群と呼び出し側 | [Calls.complete_file、Calls.load_emitted](ScalarCallsImage.lean) | 整数と真偽値。入口表の読み戻しと実行 |
 | effect 行から選ぶ method | [Feedback.solve_exact](EffectMethodScc.lean) | 選択前の依存と監視する呼び出しが入力。確定した辺を SCC に反映 |
 | 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
@@ -2971,6 +2972,23 @@ handler 内の腕まで含めた保存要素数と命令木の大きさの一致
   [plan_congr](UnionInstanceExact.lean) は分岐の両腕で各呼び出しの引数が型判断の範囲に収まることを示す。
   その範囲で入出力の関係が一致すれば、内部のスキームの表現に依存せず、直接呼び出しとタグによる
   呼び分けの選択が一致する。
+
+#### 呼び出し側で末尾の操作を処理する
+
+[UnionTail](UnionTail.lean) の入力は、通常の関数と、末尾で計算を返す関数を含む。
+呼び出し側で処理するまとまりごとに入口の番号を一つ与える。入口からの末尾呼び出しをたどり、
+[到達可能な全ての末尾](UnionTailResolve.lean) の値の型と行を合わせてから、各 dot を一度解決する。
+そのため、選択時の候補は実行時の分岐や再帰の深さで変わらない。到達性の探索一回で作業リストから
+取り出す回数は末尾呼び出しの辺数に 1 を足した値以下である。隣接辺の検索や handler の推論の時間は含まない。
+
+[変換](UnionTailCompile.lean) は選んだ handler を各末尾に配置し、関数の呼び出し辺を保存する。
+[元の型判断](UnionTailTyping.lean) と変換後の型判断が一致する。
+[参照実行](UnionTailRun.lean) では途中の関数が計算を保留したまま返し、呼び出し側で初めて実行する。
+各深さでこの結果と変換後の実行が一致する。単相化と読み戻しの保証は同じ `Specialize.end_to_end`
+から得られる。命令数の基準は選択した handler を配置した後の大きさである。
+
+この証明は文脈別の関数番号が割り当てられた入力から始まる。非末尾の未処理の操作によって
+通常の関数のフレームまで捕捉する場合や、ソースから文脈別の番号を割り当てる処理は含まない。
 
 #### 再帰群の式に閉じた handler を組み込む
 

@@ -9308,3 +9308,74 @@ def runAt (b steps depth) :=
 #guard runAt true 1 3 == some .timeout
 
 end Fresh.Interval.UnionFlow.ActionTests
+
+#print axioms Fresh.Interval.UnionFlow.Tail.Tree.slot_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Tree.targets_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Tree.check_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Tree.evaluation
+#print axioms Fresh.Interval.UnionFlow.Tail.Part.slot_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Part.targets_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Part.check_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.gather_exact
+#print axioms Fresh.Interval.UnionFlow.Tail.Gathers.requests
+#print axioms Fresh.Interval.UnionFlow.Tail.select_exact
+#print axioms Fresh.Interval.UnionFlow.Tail.eval_congr
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.graph_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.visited
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.pops
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.total_pops
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.exit_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.coherent_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.same_root
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.requests
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.contexts_exact
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.chosen
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.scopeCheck_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.closed_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.deps_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.resolved
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.group_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.solution_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.supports_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.simulation
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.selected
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.success
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.available
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.end_to_end
+
+namespace Fresh.Interval.UnionFlow.TailTests
+open Fresh.Effect (raw)
+open ActionTests (registry)
+
+-- Two mutually recursive producers share the same caller. Producer 3
+-- forwards its own computed Boolean as the payload.
+def loop (b : Bool) (n : Nat) (k : Fresh.Effect.Key := ActionTests.choose) : Tail.Package 1 where
+  names := [0,1,2,3]
+  decl
+    | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.num n)))⟩
+    | 1 => ⟨3,.producer 1 (.split 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+        (.jump 7 3 (.lit 8 (.bit b))) (.jump 9 2 (.binary 10 .sub (.read 3) (.lit 11 (.num 1)))))⟩
+    | 2 => ⟨12,.producer 1 (.split 13 (.binary 14 .eq (.read 12) (.lit 15 (.num 0)))
+        (.leaf 16 (.bind (.send (raw k) true) (.send (raw ActionTests.choose) true)))
+        (.jump 17 1 (.binary 18 .sub (.read 12) (.lit 19 (.num 1)))))⟩
+    | _ => ⟨20,.producer 1 (.split 21 (.read 20)
+        (.leaf 22 (.send (raw ActionTests.choose) true)) (.leaf 23 (.send (raw ActionTests.choose) false)))⟩
+  steps := fun _ => [.dot (registry 0),.dot (registry 1)]
+  fuel := 80
+
+def execute (p : Tail.Package 1) (limit : Nat) :=
+  p.compile.image.map fun im =>
+    Specialize.drive (Specialize.load im) limit (Specialize.key 0 .bool) (.bit false)
+
+#guard execute (loop true 2) 5 == some (.ok (.num 7))
+#guard execute (loop true 2) 4 == some .timeout
+#guard execute (loop true 1) 5 == some (.ok (.num 8))
+#guard execute (loop false 2) 5 == some (.ok (.num 8))
+#guard execute {loop true 2 with names := [3,2,1,0]} 5 == some (.ok (.num 7))
+#guard execute {loop true 2 with fuel := 1} 5 == some .timeout
+#guard (loop true 0 ⟨1,0⟩).resolve.isNone
+#guard (loop true 0 ⟨0,1⟩).resolve.isNone
+#guard ({loop true 0 with steps := fun _ => [.dot (registry 0)]} : Tail.Package 1).resolve.isNone
+#guard ({loop true 0 with names := [0,1,2]} : Tail.Package 1).compile.packed.isNone
+
+end Fresh.Interval.UnionFlow.TailTests

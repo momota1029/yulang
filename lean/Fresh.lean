@@ -28,7 +28,7 @@ import Fresh.CaseInstances
 
 -- Executable program theorems.
 import Fresh.ScalarCallsImage
-import Fresh.UnionPacked
+import Fresh.UnionTailProgram
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.

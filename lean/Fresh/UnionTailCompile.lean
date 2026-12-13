@@ -1,0 +1,98 @@
+import Fresh.UnionTailResolve
+
+/-! Materialize a selected context at each terminal computation.
+    Recursive jumps stay calls. Scalar expressions may invoke producers
+    at their roots, where the caller consumes the pending computation. -/
+namespace Fresh.Interval.UnionFlow.Tail
+open Fresh.Effect.Branch (Term Summary)
+open Fresh.Effect.Branch.Method (Body Step)
+variable {n : Nat}
+
+def wrap (hs : List (Body n)) (t : Term n) := hs.foldl (fun e h => h.wrap e) t
+
+def Tree.lower (fuel : Nat) (hs : List (Body n)) : Tree n → Expr
+  | .leaf x t => .action x (Action.prepare fuel (.action (wrap hs t)))
+  | .jump x f a => .call x f a
+  | .split x c a b => .branch x c (a.lower fuel hs) (b.lower fuel hs)
+
+def Tree.slot : Tree n → Nat
+  | .leaf x _ | .jump x .. | .split x .. => x
+
+def Tree.targets : Tree n → List Nat
+  | .leaf .. => []
+  | .jump _ f a => f :: a.targets
+  | .split _ c a b => c.targets ++ a.targets ++ b.targets
+
+def Tree.clients : Tree n → List Nat
+  | .leaf .. => []
+  | .jump _ _ a => a.targets
+  | .split _ c a b => c.targets ++ a.clients ++ b.clients
+
+def Part.lower (fuel : Nat) (c : Choices n) : Part n → Expr
+  | .scalar x => x
+  | .producer r t => t.lower fuel (lookup c r)
+
+def Part.slot : Part n → Nat
+  | .scalar x => x.slot
+  | .producer _ t => t.slot
+
+def Part.targets : Part n → List Nat
+  | .scalar x => x.targets
+  | .producer _ t => t.targets
+
+def Part.clients : Part n → List Nat
+  | .scalar x => x.targets
+  | .producer _ t => t.clients
+
+theorem Tree.slot_eq (t : Tree n) (fuel hs) : (t.lower fuel hs).slot = t.slot := by
+  cases t <;> rfl
+
+theorem Tree.targets_eq (t : Tree n) (fuel hs) : (t.lower fuel hs).targets = t.targets := by
+  induction t <;> simp [lower,Expr.targets,targets, *]
+
+theorem Part.slot_eq (t : Part n) (fuel c) : (t.lower fuel c).slot = t.slot := by
+  cases t <;> simp [lower,slot,Tree.slot_eq]
+
+theorem Part.targets_eq (t : Part n) (fuel c) : (t.lower fuel c).targets = t.targets := by
+  cases t <;> simp [lower,targets,Tree.targets_eq]
+
+namespace Package
+variable (p : Package n)
+
+def lower (c : Choices n) : Module :=
+  ⟨p.names,fun i => ⟨(p.decl i).param,(p.decl i).part.lower p.fuel c⟩⟩
+
+def Closed := ∀ i ∈ p.names, ∀ j ∈ (p.decl i).part.targets, j ∈ p.names
+
+def Entry (i : Nat) := (p.decl i).part.root.getD i = i
+
+def Scoped := p.Coherent ∧ (∀ r ∈ p.roots, r ∈ p.names ∧ (p.decl r).part.root = some r) ∧
+  (∀ i ∈ p.names, ∀ j ∈ (p.decl i).part.clients, p.Entry j)
+
+def scopeCheck := p.coherent &&
+  (p.roots.all fun r => decide (r ∈ p.names ∧ (p.decl r).part.root = some r)) &&
+  (p.names.all fun i => (p.decl i).part.clients.all fun j =>
+    decide ((p.decl j).part.root.getD j = j))
+
+theorem scopeCheck_iff : p.scopeCheck = true ↔ p.Scoped := by
+  simp [scopeCheck,Scoped,coherent_iff,Entry,and_assoc]
+
+theorem closed_eq (c) : (p.lower c).Closed ↔ p.Closed := by
+  simp only [Module.Closed,lower,Part.targets_eq,Closed]
+
+/-- The handler context changes neither the declaration graph nor the
+    allocation of type variables. -/
+theorem deps_eq (c) : (p.lower c).deps = (p.lower []).deps := by
+  simp only [lower,Module.deps,Part.targets_eq]
+
+def resolve := if p.scopeCheck then p.contexts p.roots else none
+
+def Selected (c : Choices n) := p.Scoped ∧ p.Resolves p.roots c
+
+theorem resolved (c) : p.resolve = some c ↔ p.Selected c := by
+  simp only [resolve,Selected,← scopeCheck_iff,← contexts_exact]
+  split <;> simp_all
+
+end Package
+
+end Fresh.Interval.UnionFlow.Tail
