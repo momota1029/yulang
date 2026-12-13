@@ -15,7 +15,7 @@ function load(glue) {
 }
 
 const builds = {legacy: load(legacy), candidate: load(candidate)};
-const cases = [
+const standard = [
     ["console", "../../../examples/playground/console.yu", "1 + 2", "hello from Yulang\n3\n"],
     ["list", "../../../examples/playground/list-update.yu", "= 6", "[2, 6, 4]\n"],
     ["effect", "../examples/yulang2-effects.yu", "k 42", "42\n"],
@@ -32,6 +32,32 @@ const cases = [
     });
     return {label, source, expected, edits};
 });
+
+function searchCases() {
+    const inputs = [
+        ["choices", "../examples/yulang2-nondet-list.yu", "2, 3]", n => "2, " + n + "]",
+            n => `[5, 6, 7, 6, 7, 8, ${n+4}, ${n+5}, ${n+6}]\n`],
+        ["tour", "../../../examples/showcase.yu", "x: 3,", n => "x: " + n + ",",
+            n => [
+                n * n + 16,
+                "[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]",
+                "every left dominated",
+                "[[ok] hello, [err 404], ...]",
+                "[111, 11, 101, 1, 110, 10, 100, 0]",
+                "",
+            ].join("\n")],
+    ];
+    return inputs.map(([label, path, before, after, expected]) => {
+        const source = readFileSync(new URL(path, import.meta.url), "utf8");
+        assert.equal(source.split(before).length, 2);
+        const edits = [10, 11, 12, 13, 14].map(n => [source.replace(before, after(n)), expected(n)]);
+        return {label, source, expected: expected(3), edits};
+    });
+}
+
+const search = process.argv[3] === "--search";
+const cases = search ? searchCases() : standard;
+const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
 
@@ -65,18 +91,33 @@ async function measure(build, sample) {
             elapsed += performance.now() - t;
             verify(output, expected);
             if (session) assert.equal(output.cached, false);
+            if (session && search) assert.equal(output.replayed, false);
         }
         record(label + "/edit", edits.length, elapsed);
         const [source, expected] = edits.at(-1);
         elapsed = 0;
-        for (let i = 0; i < 32; i++) {
+        for (let i = 0; i < repeats; i++) {
             const t = performance.now();
             const output = run(source);
             elapsed += performance.now() - t;
             verify(output, expected);
             if (session) assert.equal(output.cached, true);
+            if (session && search) assert.equal(output.replayed, true);
         }
-        record(label + "/repeat", 32, elapsed);
+        record(label + "/repeat", repeats, elapsed);
+        if (session && search) {
+            // The legacy API cannot force a fresh VM on an image hit.
+            elapsed = 0;
+            for (let i = 0; i < repeats; i++) {
+                const t = performance.now();
+                const output = JSON.parse(session.rerun(source));
+                elapsed += performance.now() - t;
+                verify(output, expected);
+                assert.equal(output.cached, true);
+                assert.equal(output.replayed, false);
+            }
+            record(label + "/vm", repeats, elapsed);
+        }
     }
     session?.free();
 }
@@ -94,7 +135,7 @@ for (const label of new Set(records.map(r => r.label))) {
         const [lo, mid, hi] = records
             .filter(r => r.sample > 0 && r.label === label && r.build === build)
             .map(r => r.us).sort((a, b) => a - b).map(n => n.toFixed(2));
-        columns.push(mid + " (" + lo + "–" + hi + ")");
+        columns.push(mid === undefined ? "—" : mid + " (" + lo + "–" + hi + ")");
     }
     console.error(columns.join(" | "));
 }

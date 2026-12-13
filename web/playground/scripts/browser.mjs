@@ -28,6 +28,15 @@ try {
         "[111, 11, 101, 1, 110, 10, 100, 0]",
     ].join("\n");
     assert.ok((await result.textContent()).startsWith(tour));
+    const firstTour = await result.textContent();
+    const again = page.waitForEvent("console", message =>
+        message.type() === "debug" && message.text().startsWith("Yulang "));
+    await button.click();
+    await ready();
+    const timings = await (await again).args()[1].jsonValue();
+    assert.equal(timings.cached, true);
+    assert.equal(timings.replayed, true);
+    assert.equal(await result.textContent(), firstTour);
     const examples = page.locator(".example-button");
     const rejected = new Map([
         ["Type Mismatch", "InconsistentTypes"],

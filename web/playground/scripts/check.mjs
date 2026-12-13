@@ -28,8 +28,19 @@ for (const [file, expected] of [
     for (const cached of [false, true]) {
         const output = run(source);
         assert.equal(output.cached, cached);
+        assert.equal(output.replayed, cached);
         assert.equal(output.error, null);
         assert.equal(output.stdout, expected);
+        if (cached) {
+            assert.deepEqual(JSON.parse(playground.rerun(source)), {...output, replayed: false});
+        }
     }
 }
-console.log("Wasm prelude, nesting, recovery, UTF-8 ranges and repeat runs passed.");
+for (const cached of [false, true]) {
+    const output = run("say 42\nsay: 1 / 0");
+    assert.equal(output.cached, cached);
+    assert.equal(output.replayed, false);
+    assert.equal(output.stdout, "42\n");
+    assert.equal(output.error.message, "division by zero");
+}
+console.log("Wasm prelude, nesting, recovery, UTF-8 ranges, replay and fresh execution passed.");

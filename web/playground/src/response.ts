@@ -1,6 +1,7 @@
 export type Response = {
     failed?: undefined;
     cached: boolean;
+    replayed: boolean;
     stdout: string;
     roots: string[];
     types: [string, string | null][];

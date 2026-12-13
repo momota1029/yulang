@@ -1,5 +1,6 @@
-//! The browser worker owns one checked image. Reusing it never reuses
-//! runtime slots, captured continuations, output or mutable references.
+//! One checked image per worker. The browser VM has no host inputs and
+//! its only external output is captured here. Revisit replay before
+//! exposing clocks, randomness, files or any other host effects.
 use serde::Serialize;
 use std::sync::Arc;
 #[cfg(target_arch = "wasm32")]
@@ -19,6 +20,22 @@ struct Prepared {
     text: Arc<str>,
     script: Script,
     types: Types,
+    success: Option<Success>,
+}
+
+struct Success {
+    roots: Vec<String>,
+    stdout: String,
+}
+
+impl Success {
+    const MAX_BYTES: usize = 256 * 1024;
+
+    fn fits(&self) -> bool {
+        let storage = self.stdout.capacity() + self.roots.capacity() * size_of::<String>();
+        storage <= Self::MAX_BYTES
+            && self.roots.iter().map(String::capacity).sum::<usize>() <= Self::MAX_BYTES - storage
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -29,7 +46,35 @@ impl Playground {
     }
 
     pub fn run(&mut self, source: &str) -> String {
-        serde_json::to_string(&self.evaluate(source)).expect("serializable playground result")
+        if let Some(image) = &self.last
+            && let Some(answer) = &image.success
+            && &*image.text == source
+        {
+            return Output {
+                types: &image.types,
+                cached: true,
+                replayed: true,
+                roots: &answer.roots,
+                stdout: &answer.stdout,
+                error: None,
+            }
+            .encode();
+        }
+        self.rerun(source)
+    }
+
+    /// Always execute in a new VM, even for an identical source.
+    pub fn rerun(&mut self, source: &str) -> String {
+        let out = self.evaluate(source);
+        let wire = out.encode();
+        if out.error.is_none() {
+            let answer = Success {
+                roots: out.roots,
+                stdout: out.stdout,
+            };
+            self.last.as_mut().expect("checked image").success = answer.fits().then_some(answer);
+        }
+        wire
     }
 }
 
@@ -46,9 +91,12 @@ impl Playground {
                 text,
                 script,
                 types,
+                success: None,
             });
         }
-        Ok((self.last.as_ref().expect("checked image"), cached))
+        let image = self.last.as_mut().expect("checked image");
+        image.success = None;
+        Ok((image, cached))
     }
 
     fn evaluate(&mut self, source: &str) -> Output<'_> {
@@ -71,6 +119,7 @@ impl Playground {
         match result {
             Ok(roots) => Output {
                 cached,
+                replayed: false,
                 stdout,
                 roots,
                 types: &image.types,
@@ -96,12 +145,19 @@ impl Playground {
 }
 
 #[derive(Default, Serialize)]
-struct Output<'a> {
+struct Output<'a, R = Vec<String>, S = String> {
     types: &'a [(String, Option<String>)],
     cached: bool,
-    roots: Vec<String>,
-    stdout: String,
+    replayed: bool,
+    roots: R,
+    stdout: S,
     error: Option<Problem>,
+}
+
+impl<R: Serialize, S: Serialize> Output<'_, R, S> {
+    fn encode(&self) -> String {
+        serde_json::to_string(self).expect("serializable playground result")
+    }
 }
 
 #[derive(Serialize)]
@@ -114,6 +170,43 @@ struct Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_only_successful_identical_inputs_and_allow_fresh_execution() {
+        let decode = |json: String| serde_json::from_str::<serde_json::Value>(&json).unwrap();
+        let mut p = Playground::new();
+        let source = "our a = 42\nsay a\na";
+        let mut expected = decode(p.run(source));
+        assert_eq!(expected["cached"], false);
+        assert_eq!(expected["replayed"], false);
+        assert_eq!(expected["stdout"], "42\n");
+        expected["cached"] = true.into();
+        expected["replayed"] = true.into();
+        assert_eq!(decode(p.run(source)), expected);
+        expected["replayed"] = false.into();
+        assert_eq!(decode(p.rerun(source)), expected);
+        let invalid = decode(p.run("unknown_name"));
+        assert!(invalid["error"].is_object());
+        assert_eq!(invalid["stdout"], "");
+        assert_eq!(invalid["replayed"], false);
+        assert_eq!(decode(p.run("say 43"))["stdout"], "43\n");
+        assert_eq!(decode(p.run(source))["cached"], false);
+    }
+
+    #[test]
+    fn large_answers_do_not_stay_in_memory_for_replay() {
+        let mut p = Playground::new();
+        let source = format!("say \"{}\"", "a".repeat(Success::MAX_BYTES));
+        for cached in [false, true] {
+            let out: serde_json::Value = serde_json::from_str(&p.run(&source)).unwrap();
+            assert_eq!(
+                out["stdout"].as_str().unwrap().len(),
+                Success::MAX_BYTES + 1
+            );
+            assert_eq!(out["cached"], cached);
+            assert_eq!(out["replayed"], false);
+        }
+    }
 
     #[test]
     fn types_are_projections_of_the_checked_image() {

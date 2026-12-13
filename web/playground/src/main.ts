@@ -237,7 +237,7 @@ function renderRunOutput(): void {
     types.textContent = output.types.length
         ? output.types.map(([name, ty]) => name + ": " + (ty ?? t("unavailable"))).join("\n")
         : t("noExportedTypes");
-    console.debug("Yulang", {cached: output.cached, workerMs: output.workerMs});
+    console.debug("Yulang", {cached: output.cached, replayed: output.replayed, workerMs: output.workerMs});
 }
 function setupI18n(): void {
     languageButtons.forEach((button) => {
