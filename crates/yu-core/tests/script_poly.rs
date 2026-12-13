@@ -122,3 +122,17 @@ outer (inner (\() -> relay true))"#;
         ["1"]
     );
 }
+
+#[test]
+fn tail_transfer_stages_overlapping_sources_and_retains_the_outer_handler() {
+    let src = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+my swap(x:'a,n:int,a:int,b:int):int =
+    if n==0: a + ask::get()
+    else: swap((x,x),n-1,b,a)
+both (swap(0,10001,1,10))"#;
+    let result = compile(src).unwrap().run(&mut Vec::new(), 2).unwrap();
+    assert_eq!(result, ["25"]);
+}

@@ -11,6 +11,8 @@ use crate::recursive::branch::handlers::Call;
 pub(super) struct Entry {
     owner: usize,
     first: usize,
+    body: Node,
+    depth: usize,
     requests: Option<Rc<[Occurrence]>>,
     recursive: Vec<usize>,
 }
@@ -32,6 +34,8 @@ impl Driver<'_> {
         self.effects.shared.push(Entry {
             owner,
             first,
+            body: f.body.clone(),
+            depth: self.depth + 1,
             requests: None,
             recursive: Vec::new(),
         });
@@ -130,13 +134,30 @@ impl Driver<'_> {
         if requests.is_none() && !self.effects.active.is_empty() {
             return Err(unsupported(site));
         }
+        // ScriptTail.parallel. The projected result still needs a
+        // proof of identity at this call, so only transfer live results.
+        let tail = requests.is_none()
+            && self.depth == entry.depth
+            && matches!(scheme.result, Output::Live(_))
+            && tail::result_position(site, &entry.body);
         let mut args = Vec::new();
         for input in &scheme.args {
             if input.live.is_some() {
                 let x = local.get(&input.name).ok_or_else(|| unsupported(site))?;
-                let e = x.clone().scalar(site)?.1;
-                args.push((first + args.len(), self.slot(e)));
+                let to = first + args.len();
+                let from = if tail {
+                    self.stage_argument(x.clone(), to, site)?
+                } else {
+                    self.slot(x.clone().scalar(site)?.1)
+                };
+                args.push((to, from));
             }
+        }
+        if tail {
+            self.steps
+                .extend(args.into_iter().map(|(to, from)| Step::Set { to, from }));
+            self.steps.push(Step::Jump(owner + 1));
+            return Ok(Data::Never(None));
         }
         let dest = self.cells.len();
         let result = match scheme.result {

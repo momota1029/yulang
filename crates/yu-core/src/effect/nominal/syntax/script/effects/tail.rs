@@ -153,7 +153,7 @@ impl Driver<'_> {
 
     // Use a private occurrence. Widening a loop parameter must not
     // change an earlier binding outside this specialization.
-    fn stage_argument(&mut self, arg: Data, to: usize, site: &Node) -> Check<usize> {
+    pub(super) fn stage_argument(&mut self, arg: Data, to: usize, site: &Node) -> Check<usize> {
         let from = self.cells.len();
         match arg {
             Data::Sequence(_) | Data::Pending(_) => {
