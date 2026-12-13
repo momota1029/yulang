@@ -80,6 +80,11 @@ open Fresh
 #print axioms Fresh.ScriptConfig.step
 #print axioms Fresh.ScriptConfig.walk
 #print axioms Fresh.ScriptConfig.exact
+#print axioms Fresh.Effect.ScriptRows.instantiate
+#print axioms Fresh.Effect.ScriptRows.Graph.exact
+#print axioms Fresh.Effect.ScriptRows.forward
+#print axioms Fresh.Effect.ScriptRows.activate
+#print axioms Fresh.Effect.ScriptRows.twice
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap

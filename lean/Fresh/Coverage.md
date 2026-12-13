@@ -693,6 +693,18 @@ Rust の格納領域の割り当てや共有、配置を作る処理の正当性
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-families
 ```
 
+## スクリプトの開いた行
+
+[ScriptRows](ScriptRows.lean) は §5.5c、§10.3、§10.24 のうち、
+通常の関数の起動と、行をそのまま伝える有限の包含グラフを扱う。
+`Graph.exact` は、操作・仮引数・捕捉した変数を起点に求めた行への所属が、
+すべての解での所属と一致することを示す。行変数への代入は任意の符号付き行でよい。
+`instantiate` は仮引数だけを改名する。`activate` は関数式、引数の計算、
+関数本体の効果を合わせる。`twice` は同じ関数に初期入力と一度目の結果の
+両方を渡す場合の上界を示す。`forward` は新しい境界で保護した出現が
+内側の捕捉を通過し、解除後に元の行に戻ることを示す。
+保護を積み増す再帰辺、構文からの制約生成、Rust 実装との対応はこの定理の範囲外。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の
