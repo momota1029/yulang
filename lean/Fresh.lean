@@ -25,6 +25,7 @@ import Fresh.ScriptLayoutReplay
 import Fresh.ScriptListPort
 import Fresh.ScriptCenters
 import Fresh.ScriptPorts
+import Fresh.ScriptEcho
 import Fresh.ScriptBind
 import Fresh.ScriptEscape
 import Fresh.ScriptDispatch

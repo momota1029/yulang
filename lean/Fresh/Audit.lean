@@ -113,6 +113,10 @@ open Fresh
 #print axioms Fresh.Interval.UnionFlow.Ports.dispatch
 #print axioms Fresh.Interval.UnionFlow.Ports.infer
 #print axioms Fresh.Interval.UnionFlow.Ports.transfer
+#print axioms Fresh.Effect.Echo.Script.rank
+#print axioms Fresh.Effect.Echo.Script.count
+#print axioms Fresh.Effect.Echo.Script.simulate
+#print axioms Fresh.Effect.Echo.Script.compile
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold

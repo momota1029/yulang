@@ -354,6 +354,21 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-ports
 ```
 
+## 操作固有の型変数と再開
+
+[ScriptEcho](ScriptEcho.lean) は §5.1 の `echo : 'a -> 'a` で、
+`'a` を親に宣言しない場合を扱う。呼び出しごとに値の型が変わり得る。
+腕が再開に使う式を payload、リテラル、局所変数、let に限ると、
+[EffectEchoRank](EffectEchoRank.lean) により、各式が rank 2 の検査を
+通ることと payload に由来することが同値になる。
+`Script.rank` は分岐の両側とすべての再開にこの検査を行う。
+
+`Script.compile` は、評価済みの値を呼び出し側に保存し、腕には `()` を
+渡す変換を扱う。任意の共有状態と継続について最終状態が一致し、
+一経路での再開箇所数の上界も変わらない。状態更新と分岐条件は
+抽象値を直接参照しない。任意の Yulang 式からの抽出、複合型の中にある
+局所型、Rust の保存領域の正しさは含まない。
+
 ## パラメータを持つ操作の区間
 
 `ScriptPorts.lean` は §5.1a–b、§10.3.1 の一様な捕捉について、
