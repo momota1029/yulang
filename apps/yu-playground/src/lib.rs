@@ -6,13 +6,19 @@ use std::sync::Arc;
 use wasm_bindgen::prelude::wasm_bindgen;
 use yu_core::effect::nominal::syntax::{
     Diagnostic, Prelude,
-    script::{RunError, Script},
+    script::{RunError, Script, Types},
 };
 
 #[derive(Default)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Playground {
-    last: Option<(Arc<str>, Script)>,
+    last: Option<Prepared>,
+}
+
+struct Prepared {
+    text: Arc<str>,
+    script: Script,
+    types: Types,
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -28,18 +34,25 @@ impl Playground {
 }
 
 impl Playground {
-    fn prepare(&mut self, source: &str) -> Result<(&Script, bool), Diagnostic> {
-        let cached = self.last.as_ref().is_some_and(|(s, _)| &**s == source);
+    fn prepare(&mut self, source: &str) -> Result<(&Prepared, bool), Diagnostic> {
+        let cached = self
+            .last
+            .as_ref()
+            .is_some_and(|image| &*image.text == source);
         if !cached {
             let text = Arc::<str>::from(source);
-            let script = Prelude::standard()?.compile_script(text.clone())?;
-            self.last = Some((text, script));
+            let (script, types) = Prelude::standard()?.inspect_script(text.clone())?;
+            self.last = Some(Prepared {
+                text,
+                script,
+                types,
+            });
         }
-        Ok((&self.last.as_ref().expect("checked image").1, cached))
+        Ok((self.last.as_ref().expect("checked image"), cached))
     }
 
-    fn evaluate(&mut self, source: &str) -> Output {
-        let (script, cached) = match self.prepare(source) {
+    fn evaluate(&mut self, source: &str) -> Output<'_> {
+        let (image, cached) = match self.prepare(source) {
             Ok(entry) => entry,
             Err(d) => {
                 return Output {
@@ -53,13 +66,14 @@ impl Playground {
             }
         };
         let mut bytes = Vec::new();
-        let result = script.run(&mut bytes, 65_536);
+        let result = image.script.run(&mut bytes, 65_536);
         let stdout = String::from_utf8(bytes).expect("VM writes UTF-8");
         match result {
             Ok(roots) => Output {
                 cached,
                 stdout,
                 roots,
+                types: &image.types,
                 error: None,
             },
             Err(e) => Output {
@@ -82,7 +96,8 @@ impl Playground {
 }
 
 #[derive(Default, Serialize)]
-struct Output {
+struct Output<'a> {
+    types: &'a [(String, Option<String>)],
     cached: bool,
     roots: Vec<String>,
     stdout: String,
@@ -99,6 +114,39 @@ struct Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn types_are_projections_of_the_checked_image() {
+        let mut p = Playground::new();
+        let src = include_str!("../../../examples/playground/types.yu");
+        for cached in [false, true] {
+            let out = p.evaluate(src);
+            assert_eq!(out.cached, cached);
+            assert_eq!(
+                out.types,
+                [
+                    ("id".into(), Some("'a -> 'a".into())),
+                    ("answer".into(), Some("int".into())),
+                    ("name".into(), Some("str".into())),
+                    ("pair".into(), Some("(int, str)".into())),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_later_private_binding_cannot_change_the_reported_type() {
+        let mut p = Playground::new();
+        let out = p.evaluate("our id x = x\npub answer = id 42\nmy answer = true\nanswer");
+        assert_eq!(out.roots, ["true"]);
+        assert_eq!(
+            out.types,
+            [
+                ("id".into(), Some("'a -> 'a".into())),
+                ("answer".into(), Some("int".into())),
+            ]
+        );
+    }
 
     #[test]
     fn reuse_code_but_start_with_fresh_state() {

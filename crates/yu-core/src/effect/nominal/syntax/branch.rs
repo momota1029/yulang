@@ -22,7 +22,10 @@ mod methods;
 mod producers;
 pub(super) mod recursion;
 
-use super::script::console::{Console, Observation, relocate};
+use super::script::{
+    console::{Console, Observation, relocate},
+    exports::{self, Projection},
+};
 use annotations::{Annotation, inconsistent};
 
 type Draft = Expr<Box<methods::Pending>>;
@@ -33,12 +36,14 @@ struct Parsed<A> {
     captures: Vec<Binding>,
     initializers: Vec<Node>,
     roots: Vec<Observation>,
+    exposed: Vec<(String, Projection)>,
 }
 
 struct Compiled {
     program: Program,
     export: Option<Export>,
     roots: Vec<Observation>,
+    exposed: Vec<(String, Projection)>,
 }
 
 #[derive(Clone, Copy)]
@@ -48,12 +53,13 @@ enum Entry<'a> {
     Script(
         Option<&'a super::modules::Link>,
         &'a super::aliases::Aliases,
+        bool,
     ),
 }
 
 impl<'a> Entry<'a> {
     fn position(self, position: usize) -> Option<super::modules::At<'a>> {
-        if let Self::Script(Some(link), _) = self {
+        if let Self::Script(Some(link), ..) = self {
             Some(link.at(position))
         } else {
             None
@@ -87,7 +93,7 @@ impl<'a> Entry<'a> {
             };
             let d = error(site, cause);
             match self {
-                Self::Script(Some(link), _) => link.locate(site, d),
+                Self::Script(Some(link), ..) => link.locate(site, d),
                 _ => d,
             }
         })
@@ -142,8 +148,16 @@ impl Prelude {
         root: &Node,
         link: Option<&super::modules::Link>,
         aliases: &super::aliases::Aliases,
+        report: Option<&mut exports::Types>,
     ) -> Result<(Program, Vec<Observation>), Diagnostic> {
-        let c = self.prepare_program(root.clone(), 65_536, Entry::Script(link, aliases))?;
+        let c = self.prepare_program(
+            root.clone(),
+            65_536,
+            Entry::Script(link, aliases, report.is_some()),
+        )?;
+        if let Some(report) = report {
+            exports::finish(report, c.exposed, &c.program);
+        }
         Ok((c.program, c.roots))
     }
 
@@ -159,7 +173,7 @@ impl Prelude {
             .peekable();
         let mut types = super::declarations::Scope::child(self.exports.clone());
         types.aliases = match entry {
-            Entry::Script(_, aliases) => aliases.clone(),
+            Entry::Script(_, aliases, _) => aliases.clone(),
             _ => super::aliases::Aliases::collect(&root)?,
         };
         while let Some(item) =
@@ -190,6 +204,7 @@ impl Prelude {
                 captures,
                 initializers,
                 roots,
+                exposed,
             } = self.functions(
                 entry,
                 &root,
@@ -206,6 +221,7 @@ impl Prelude {
                 program,
                 export,
                 roots,
+                exposed,
             });
         }
         let methods = methods::Methods::collect(
@@ -220,6 +236,7 @@ impl Prelude {
             captures,
             initializers,
             roots,
+            exposed,
         } = self.functions(entry, &root, items, &types, &methods, |scope, site| {
             methods::Methods::expression(scope.methods, scope, site)
         })?;
@@ -235,6 +252,7 @@ impl Prelude {
             )?,
             export,
             roots,
+            exposed,
         })
     }
 
@@ -249,6 +267,8 @@ impl Prelude {
     ) -> Result<Parsed<A>, Diagnostic> {
         let mut names = HashMap::new();
         let mut lines = Vec::new();
+        let inspect = matches!(entry, Entry::Script(None, _, true));
+        let mut public = Vec::new();
         let mut next = entry.first_function();
         let mut has_list_targets = false;
         let mut computed = false;
@@ -266,6 +286,9 @@ impl Prelude {
                 continue;
             }
             let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
+            if inspect && name != "_" && exports::public(&binding) {
+                public.push((lines.len(), name.clone()));
+            }
             let name = entry.position(lines.len()).map_or(name, |at| at.key());
             let (param, annotation) = match params.next() {
                 Some(a) if a.kind() == K::PatternTypeAnnotation => {
@@ -368,6 +391,8 @@ impl Prelude {
             labels: Vec::new(),
             external: None,
         };
+        let mut public = public.into_iter().peekable();
+        let mut exposed = Vec::new();
         for (position, (initial, name, body)) in lines.into_iter().enumerate() {
             scope.at = entry.position(position);
             if let Some(order) = &mut scope.order {
@@ -430,6 +455,15 @@ impl Prelude {
                     scope.names.insert(name, bound);
                 }
             }
+            if let Some((_, key)) = public.next_if(|(at, _)| *at == position) {
+                let projection = match scope.names.get(&key) {
+                    Some(Name::Function(i)) => Projection::Function(*i),
+                    Some(Name::Literal(v)) => Projection::Scalar(v.kind()),
+                    Some(Name::Slot(i, _)) => Projection::Slot(*i),
+                    _ => Projection::Unknown,
+                };
+                exposed.push((key, projection));
+            }
         }
         if let Some(order) = &mut scope.order {
             order.result();
@@ -479,6 +513,7 @@ impl Prelude {
             captures,
             initializers,
             roots,
+            exposed,
         })
     }
 

@@ -18,7 +18,9 @@ pub(super) mod console;
 mod control;
 mod effects;
 use effects::Tag;
+pub(super) mod exports;
 mod expression;
+pub use exports::Types;
 mod flow;
 mod junction;
 mod labels;
@@ -168,6 +170,23 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
     ) -> Result<Script, Diagnostic> {
+        self.compile_reporting(text, file, test, None)
+    }
+
+    /// Render available public types from the same compilation as the image.
+    pub fn inspect_script(&self, text: Arc<str>) -> Result<(Script, Types), Diagnostic> {
+        let mut report = Vec::new();
+        let script = self.compile_reporting(text, None, false, Some(&mut report))?;
+        Ok((script, report))
+    }
+
+    fn compile_reporting(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+        test: bool,
+        mut report: Option<&mut Types>,
+    ) -> Result<Script, Diagnostic> {
         let root = self.parse(text)?;
         let link = root
             .children()
@@ -175,17 +194,18 @@ impl Prelude {
             .then(|| super::modules::Link::collect(self, &root, file, test))
             .transpose()?;
         let aliases = super::aliases::Aliases::collect(&root)?;
-        let unresolved = match self.ordered_program(&root, link.as_ref(), &aliases) {
-            Ok((code, roots)) => {
-                return Ok(Script::new(code, Flow::Ordered(roots)));
-            }
-            Err(Diagnostic {
-                cause: Cause::Unsupported(_),
-                ..
-            }) => None,
-            Err(e) if matches!(e.cause, Cause::Unknown(_)) => Some(e),
-            Err(e) => return Err(e),
-        };
+        let unresolved =
+            match self.ordered_program(&root, link.as_ref(), &aliases, report.as_deref_mut()) {
+                Ok((code, roots)) => {
+                    return Ok(Script::new(code, Flow::Ordered(roots)));
+                }
+                Err(Diagnostic {
+                    cause: Cause::Unsupported(_),
+                    ..
+                }) => None,
+                Err(e) if matches!(e.cause, Cause::Unknown(_)) => Some(e),
+                Err(e) => return Err(e),
+            };
         let mut d = self.driver()?;
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
@@ -237,6 +257,8 @@ impl Prelude {
             d.declare(&structure)?;
         }
         let mut group = Vec::new();
+        let mut public = Vec::new();
+        let inspect = report.is_some() && link.is_none();
         for (i, item) in statements.into_iter().enumerate() {
             let position = d.link.map(|_| i);
             // Install consecutive function headers before checking their
@@ -253,6 +275,9 @@ impl Prelude {
                     group.push(f.clone());
                 }
                 if key != "_" {
+                    if inspect && exports::public(&item) {
+                        public.push((key.clone(), value.clone()));
+                    }
                     d.globals.insert(key, value);
                 }
                 continue;
@@ -271,6 +296,9 @@ impl Prelude {
                 d.globals.insert(link.at(i).key(), value);
             } else {
                 d.declare(&item)?;
+                if inspect && exports::public(&item) {
+                    exports::snapshot(&item, &d.globals, &mut public);
+                }
             }
         }
         d.define_group(&mut group)?;
@@ -279,6 +307,7 @@ impl Prelude {
         d.resolve_layouts()?;
         d.resolve_centers(&root)?;
         d.library.complete()?;
+        let exposed = exports::project(public, &d.library);
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
             bindings: d.cells,
@@ -294,6 +323,9 @@ impl Prelude {
             .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
         if !code.check_steps(&d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
+        }
+        if let Some(report) = report {
+            exports::finish(report, exposed, &code);
         }
         Ok(Script::new(
             code,

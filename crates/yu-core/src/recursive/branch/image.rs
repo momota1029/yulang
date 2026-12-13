@@ -76,6 +76,11 @@ impl Image {
         self.format_result(e.returns, e.nominal.as_ref())
     }
 
+    #[cfg(feature = "syntax")]
+    pub(crate) fn initializer_type(&self, slot: usize) -> Option<String> {
+        self.result_type(self.public().checked_add(slot)?, Base::Bool)
+    }
+
     pub(super) fn format_result(&self, scalar: Union, nominal: Option<&Nominal>) -> Option<String> {
         let Some(n) = nominal else {
             return Some(scalar.to_string());
