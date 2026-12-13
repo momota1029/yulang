@@ -7,8 +7,9 @@ use std::{collections::BTreeMap, sync::Arc};
 pub(super) type Layouts = BTreeMap<usize, Arc<Layout>>;
 use serde::{Deserialize, Serialize};
 
-pub(super) const KINDS: [Base; 3] = [Base::Int, Base::Bool, Base::Str];
-pub(super) const SWITCH: usize = 3;
+pub(super) const KINDS: [Base; 5] = [Base::Int, Base::Bool, Base::Str, Base::Rat, Base::Float];
+pub const SWITCH: usize = KINDS.len();
+pub const STRIDE: usize = SWITCH + 1;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Image {
@@ -23,7 +24,7 @@ pub struct Image {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Body {
     pub code: Vec<Instruction>,
-    pub entries: [Option<Entry>; 3],
+    pub entries: [Option<Entry>; KINDS.len()],
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -58,7 +59,7 @@ impl Image {
             b.entries
                 .iter()
                 .enumerate()
-                .filter_map(move |(a, e)| Some((4 * i + a, e.as_ref()?)))
+                .filter_map(move |(a, e)| Some((STRIDE * i + a, e.as_ref()?)))
         })
     }
 
@@ -83,7 +84,7 @@ impl Image {
         let mut result = layout.name.clone();
         for col in n.columns.get(1..)? {
             result.push(' ');
-            if col.unique().is_none() && *col != Union::NEVER {
+            if col.canonical().unique().is_none() && *col != Union::NEVER {
                 result.push_str(&format!("({col})"));
             } else {
                 result.push_str(&col.to_string());
@@ -111,7 +112,7 @@ impl Image {
         let mut todo = Vec::new();
         for (ready, init) in self.bodies[first..].iter().enumerate() {
             let id = first + ready;
-            if !matches!(init.entries, [None, Some(_), None]) {
+            if !matches!(init.entries, [None, Some(_), None, None, None]) {
                 return Err(bad(id));
             }
             todo.push(id);
@@ -131,10 +132,10 @@ impl Image {
                 }
                 for e in body.entries.iter().flatten() {
                     for &op in &e.calls {
-                        if op / 4 >= first {
+                        if op / STRIDE >= first {
                             return Err(bad(i));
                         }
-                        todo.push(op / 4);
+                        todo.push(op / STRIDE);
                     }
                 }
             }
@@ -164,8 +165,8 @@ impl Image {
             );
         }
         for (pc, e) in self.entries() {
-            let function = pc / 4;
-            let input = KINDS[pc % 4];
+            let function = pc / STRIDE;
+            let input = KINDS[pc % STRIDE];
             let mut used = 0;
             let out = check.scan::<true>(
                 &self.layouts,
@@ -190,8 +191,8 @@ impl Image {
     }
 
     fn result(&self, op: usize, arg: Union) -> Option<Mask> {
-        let body = self.bodies[..self.public()].get(op / 4)?;
-        let tag = op % 4;
+        let body = self.bodies[..self.public()].get(op / STRIDE)?;
+        let tag = op % STRIDE;
         if tag != SWITCH {
             if !arg.subset(Union::atom(KINDS[tag])) {
                 return None;

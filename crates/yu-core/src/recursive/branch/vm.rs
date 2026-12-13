@@ -1,6 +1,6 @@
 //! Dispatch through dense indices. Depth is restored on return so that
 //! sibling calls receive independent budgets, as in UnionFlow.drive.
-use super::{Executable, Instruction as I, Op, Program, Value, image::SWITCH};
+use super::{Executable, Instruction as I, Program, Value, image::SWITCH};
 use crate::{effect, effect::nominal::Key, fatal::Exit};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -97,8 +97,8 @@ impl Executable {
                     frames.push((body, active, pc, base));
                     base = stack.len() - 1;
                     let address = active.calls[slot];
-                    body = &self.0.bodies[address / 4];
-                    let tag = match address % 4 {
+                    body = &self.0.bodies[address / super::STRIDE];
+                    let tag = match address % super::STRIDE {
                         SWITCH => stack[base].value.kind() as usize,
                         direct => direct,
                     };
@@ -177,21 +177,17 @@ impl Executable {
                     };
                     return Some(Exit::Abort(message));
                 }
+                I::Cast(to) => {
+                    let value = stack.pop()?.value.convert(*to)?;
+                    stack.push(Slot::scalar(value));
+                }
                 I::Op(op) => {
                     let right = stack.pop()?.value;
                     let left = stack.pop()?.value;
-                    stack.push(Slot::scalar(match (op, left, right) {
-                        (Op::Add, Value::Num(x), Value::Num(y)) => Value::Num(x + y),
-                        (Op::Sub, Value::Num(x), Value::Num(y)) => Value::Num(x - y),
-                        (Op::Eq, Value::Num(x), Value::Num(y)) => Value::Bit(x == y),
-                        (Op::Append, Value::Text(a), Value::Text(b)) => {
-                            let mut s = String::with_capacity(a.len() + b.len());
-                            s.push_str(&a);
-                            s.push_str(&b);
-                            Value::Text(s.into())
-                        }
-                        _ => return None,
-                    }));
+                    match op.apply(left, right)? {
+                        Exit::Return(value) => stack.push(Slot::scalar(value)),
+                        Exit::Abort(message) => return Some(Exit::Abort(message)),
+                    }
                 }
             }
         }

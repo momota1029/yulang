@@ -177,11 +177,16 @@ impl Prelude {
                 {
                     Name::List(lists::Operand::empty(annotation, &rhs)?)
                 } else if let Some(v) = self.forward(&rhs)? {
-                    if let Some(ann) = annotation
-                        && !matches!(ann, Annotation::Scalar(ty) if ty.contains(v.kind()))
-                    {
-                        return Err(inconsistent(&rhs));
-                    }
+                    let v = match annotation {
+                        None => v,
+                        Some(Annotation::Scalar(ty)) if ty.downward().contains(v.kind()) => {
+                            match ty.widening() {
+                                None => v,
+                                Some(to) => v.convert(to).ok_or_else(|| inconsistent(&rhs))?,
+                            }
+                        }
+                        _ => return Err(inconsistent(&rhs)),
+                    };
                     Name::Literal(v)
                 } else {
                     computed = true;
@@ -303,6 +308,9 @@ impl Prelude {
             .is_some_and(|x| x.kind() == K::PrefixOperatorUse)
         {
             return Ok(None);
+        }
+        if let Ok(node) = one(rhs, K::FloatLiteral) {
+            return Ok(Some(Value::float(super::list::float(&node)?)));
         }
         if let Ok(node) = one(rhs, K::StringLiteral) {
             if node.children().any(|x| x.kind() == K::StringInterpolation) {

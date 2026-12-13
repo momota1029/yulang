@@ -51,6 +51,7 @@ impl Image {
 pub enum Atom {
     Num(BigInt),
     Bit(bool),
+    Rat(crate::interval::Rational),
     Float(f64),
     Text(Arc<str>),
 }
@@ -60,6 +61,7 @@ impl Atom {
         match self {
             Self::Num(_) => "int",
             Self::Bit(_) => "bool",
+            Self::Rat(_) => "rat",
             Self::Float(_) => "float",
             Self::Text(_) => "str",
         }
@@ -70,18 +72,44 @@ pub type Conversion = fn(Atom) -> Exit<Atom>;
 
 /// A table of resolved ground paths keyed by (target, source).
 /// Multiple candidate paths must already have been resolved by the caller.
-#[derive(Default)]
 pub struct Library {
     types: HashMap<String, HashMap<String, Conversion>>,
 }
 
+fn canonical(ty: &str) -> &str {
+    if ty == "frac" { "rat" } else { ty }
+}
+
+impl Default for Library {
+    fn default() -> Self {
+        use crate::interval::Rational;
+        let mut lib = Self {
+            types: HashMap::new(),
+        };
+        lib.link("int", "rat", |v| {
+            let Atom::Num(n) = v else { unreachable!() };
+            Exit::Return(Atom::Rat(Rational::from_integer(n)))
+        });
+        lib.link("int", "float", |v| {
+            let Atom::Num(n) = v else { unreachable!() };
+            Exit::Return(Atom::Float(Rational::from_integer(n).to_f64()))
+        });
+        lib.link("rat", "float", |v| {
+            let Atom::Rat(q) = v else { unreachable!() };
+            Exit::Return(Atom::Float(q.to_f64()))
+        });
+        lib
+    }
+}
+
 impl Library {
     pub fn declare(&mut self, ty: &str) {
-        self.types.entry(ty.to_owned()).or_default();
+        self.types.entry(canonical(ty).to_owned()).or_default();
     }
 
     /// Returns false on a duplicate or an attempt to override identity.
     pub fn link(&mut self, from: &str, to: &str, cast: Conversion) -> bool {
+        let (from, to) = (canonical(from), canonical(to));
         if from == to {
             return false;
         }
@@ -95,7 +123,7 @@ impl Library {
     }
 
     pub(crate) fn known(&self, name: &str) -> bool {
-        matches!(name, "int" | "bool" | "str" | "float") || self.types.contains_key(name)
+        crate::interval::Base::from_name(name).is_some() || self.types.contains_key(name)
     }
 }
 

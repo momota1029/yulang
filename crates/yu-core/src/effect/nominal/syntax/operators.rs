@@ -7,6 +7,8 @@ use std::collections::HashMap;
 pub(super) enum Infix {
     Add,
     Sub,
+    Mul,
+    Div,
     Eq,
     ShortCircuit { stop: bool, close_right: bool },
     Other,
@@ -72,6 +74,8 @@ pub(super) fn load(
             let op = match identifier(&field)?.as_str() {
                 "add" => Infix::Add,
                 "sub" => Infix::Sub,
+                "mul" => Infix::Mul,
+                "div" => Infix::Div,
                 "eq" => Infix::Eq,
                 // An unrelated forwarded method still declares a valid fixity.
                 // Check scalar support at the operator use, keeping duplicate checks here.

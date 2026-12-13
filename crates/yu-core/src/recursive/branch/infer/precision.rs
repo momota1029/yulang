@@ -1,0 +1,105 @@
+//! Choose a numeric operation after recursive calls have been connected
+//! and external schemes instantiated. Precision is a separate dataflow:
+//! adding a float to an int produces a float without making the result
+//! cell forward the int tag to its own callers.
+use super::super::{Arithmetic, Instruction, Op};
+use super::{Base, System, Union};
+
+pub(in super::super) struct Precision {
+    pub left: usize,
+    pub right: usize,
+    pub result: usize,
+    pub pc: usize,
+    pub op: Op,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Rank {
+    #[default]
+    Int,
+    Rat,
+    Float,
+}
+
+impl Rank {
+    fn resolve(self, op: Op) -> Op {
+        let op = match op {
+            Op::Add => Arithmetic::Add,
+            Op::Sub => Arithmetic::Sub,
+            Op::Mul => Arithmetic::Mul,
+            Op::Div => Arithmetic::Div,
+            Op::Eq => Arithmetic::Eq,
+            _ => return op,
+        };
+        match self {
+            Self::Rat => Op::Rational(op),
+            Self::Float => Op::Real(op),
+            Self::Int => unreachable!("integer operations are already resolved"),
+        }
+    }
+}
+
+impl System {
+    pub(super) fn resolve_precision(
+        &mut self,
+        cells: impl Iterator<Item = usize>,
+        members: &[usize],
+        pending: &[Vec<Precision>],
+        code: &mut [(Vec<Instruction>, usize)],
+        ranks: &mut Vec<Rank>,
+        work: &mut Vec<usize>,
+    ) {
+        let sites = || {
+            members
+                .iter()
+                .flat_map(|&i| pending.get(i).into_iter().flatten().map(move |s| (i, s)))
+        };
+        ranks.resize(self.len(), Rank::Int);
+        for i in cells {
+            ranks[i] = match self.0[i].lower.widening() {
+                Some(Base::Float) => Rank::Float,
+                Some(Base::Rat) => Rank::Rat,
+                _ => continue,
+            };
+            work.push(i);
+        }
+        // Only the forward sweep uses these temporary edges. Equality
+        // consumes widened arguments but returns a Boolean.
+        for (_, s) in sites() {
+            if s.op != Op::Eq {
+                self.0[s.left].successors.push(s.result);
+                self.0[s.right].successors.push(s.result);
+            }
+            if s.op == Op::Div && ranks[s.result] == Rank::Int {
+                ranks[s.result] = Rank::Rat;
+                work.push(s.result);
+            }
+        }
+        // Each cell can increase at most twice, even in a recursive SCC.
+        while let Some(i) = work.pop() {
+            for &j in &self.0[i].successors {
+                if ranks[i] > ranks[j] {
+                    ranks[j] = ranks[i];
+                    work.push(j);
+                }
+            }
+        }
+        for (i, s) in sites() {
+            if s.op != Op::Eq {
+                self.0[s.left].successors.pop();
+                self.0[s.right].successors.pop();
+            }
+            let rank = ranks[s.left].max(ranks[s.right]);
+            let op = if rank == Rank::Int {
+                s.op
+            } else {
+                rank.resolve(s.op)
+            };
+            let (input, output) = op.types();
+            self.require(s.left, Union::atom(input).downward());
+            self.require(s.right, Union::atom(input).downward());
+            self.seed(s.result, Union::atom(output));
+            code[i].0[s.pc] = Instruction::Op(op);
+        }
+    }
+}

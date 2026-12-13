@@ -15,6 +15,8 @@ cranelift-frontend = { version = "0.135", optional = true }
 cranelift-jit = { version = "0.135", optional = true }
 cranelift-module = { version = "0.135", optional = true }
 num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
 serde = { version = "1", features = ["derive", "rc"] }
 
 [build-dependencies]

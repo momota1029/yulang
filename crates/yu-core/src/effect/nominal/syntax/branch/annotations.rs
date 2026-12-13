@@ -75,11 +75,10 @@ fn scalar(scope: &Scope, node: &Node) -> Result<Union, Diagnostic> {
         return Err(unsupported(node));
     }
     match nominal(scope, node)?.as_str() {
-        "int" => Ok(Union::atom(Base::Int)),
-        "bool" => Ok(Union::atom(Base::Bool)),
-        "str" => Ok(Union::atom(Base::Str)),
         "never" => Ok(Union::NEVER),
-        _ => Err(unsupported(node)),
+        name => Base::from_name(name)
+            .map(Union::atom)
+            .ok_or_else(|| unsupported(node)),
     }
 }
 

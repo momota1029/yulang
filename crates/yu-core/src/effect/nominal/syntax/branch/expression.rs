@@ -91,12 +91,16 @@ impl<A> Scope<'_, A> {
             }
             Group::Operand([op, n])
                 if op.kind() == K::PrefixOperatorUse
-                    && n.kind() == K::IntegerLiteral
+                    && matches!(n.kind(), K::IntegerLiteral | K::FloatLiteral)
                     && tokens(op)
                         .next()
                         .is_some_and(|t| self.lib.is_negation(t.text())) =>
             {
-                Expr::Literal(Value::Num(-number(n)?))
+                Expr::Literal(if n.kind() == K::FloatLiteral {
+                    Value::float(-super::super::list::float(n)?)
+                } else {
+                    Value::Num(-number(n)?)
+                })
             }
             Group::Operand(_) => return Err(unsupported(site)),
             Group::Not(arg) => {
@@ -133,6 +137,8 @@ impl<A> Scope<'_, A> {
             }
             Infix::Add => Expr::Binary(Op::Add, left, right),
             Infix::Sub => Expr::Binary(Op::Sub, left, right),
+            Infix::Mul => Expr::Binary(Op::Mul, left, right),
+            Infix::Div => Expr::Binary(Op::Div, left, right),
             Infix::Eq => Expr::Binary(Op::Eq, left, right),
             Infix::Other => return Err(unsupported(site)),
         })
@@ -206,6 +212,7 @@ impl<A> Scope<'_, A> {
             {
                 self.expr(&one(n, K::OperatorChain)?)
             }
+            K::FloatLiteral => Ok(Expr::Literal(Value::float(super::super::list::float(n)?))),
             K::IntegerLiteral => Ok(Expr::Literal(Value::Num(number(n)?))),
             K::IdentifierExpression => match identifier(n)?.as_str() {
                 "true" => Ok(Expr::Literal(Value::Bit(true))),

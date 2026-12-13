@@ -1,0 +1,181 @@
+//! Primitive numeric values and resolved operators, corresponding to
+//! Fresh.Number and Fresh.Interval.UnionFlow.Cast.
+use super::{Base, Expr, Op, Union, Value, cases::Input};
+use crate::fatal::Exit;
+use num_rational::BigRational;
+use num_traits::{ToPrimitive, Zero};
+use serde::{Deserialize, Serialize};
+use std::{fmt, sync::Arc};
+
+pub use crate::interval::Rational;
+
+// A finite binary64 has at most 1074 fractional decimal digits.
+// Keep the decimal expansion identical to Fresh.Number.showFloat.
+pub(super) fn display(x: f64, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    if !x.is_finite() {
+        return write!(f, "{x}");
+    }
+    let exact = format!("{x:.1074}");
+    let digits = exact.trim_end_matches('0');
+    f.write_str(digits)?;
+    if digits.ends_with('.') {
+        f.write_str("0")?;
+    }
+    Ok(())
+}
+
+impl Union {
+    pub(crate) fn widening(self) -> Option<Base> {
+        if self.contains(Base::Float) {
+            Some(Base::Float)
+        } else if self.contains(Base::Rat) {
+            Some(Base::Rat)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn converted(self, target: Base) -> Option<Self> {
+        if !matches!(target, Base::Rat | Base::Float) {
+            return None;
+        }
+        let mut result = self;
+        for a in [Base::Int, Base::Rat] {
+            if self.contains(a) && a.below(target) {
+                result = result.without(a).join(Self::atom(target));
+            }
+        }
+        Some(result)
+    }
+}
+
+impl Value {
+    pub fn float(x: f64) -> Self {
+        Self::Float(x.to_bits())
+    }
+
+    fn rational(self) -> Option<BigRational> {
+        match self {
+            Self::Num(n) => Some(BigRational::from_integer(n)),
+            Self::Rat(q) => Some(Arc::unwrap_or_clone(q.0)),
+            _ => None,
+        }
+    }
+
+    fn real(self) -> Option<f64> {
+        match self {
+            Self::Float(bits) => Some(f64::from_bits(bits)),
+            Self::Num(n) => n.to_f64(),
+            Self::Rat(q) => Some(q.to_f64()),
+            _ => None,
+        }
+    }
+
+    /// Union annotations leave unrelated tags alone.
+    pub(crate) fn convert(self, to: Base) -> Option<Self> {
+        match (self, to) {
+            (Self::Num(n), Base::Rat) => Some(Self::Rat(Rational::from_integer(n))),
+            (x @ (Self::Num(_) | Self::Rat(_)), Base::Float) => Some(Self::float(x.real()?)),
+            (x, _) => Some(x),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Arithmetic {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Eq,
+}
+
+impl Arithmetic {
+    pub(super) fn output(self, domain: Base) -> Base {
+        if self == Self::Eq { Base::Bool } else { domain }
+    }
+
+    fn exact(self, x: BigRational, y: BigRational) -> Exit<Value> {
+        let q = match self {
+            Self::Add => x + y,
+            Self::Sub => x - y,
+            Self::Mul => x * y,
+            Self::Div if y.is_zero() => return Exit::Abort("division by zero".into()),
+            Self::Div => x / y,
+            Self::Eq => return Exit::Return(Value::Bit(x == y)),
+        };
+        Exit::Return(Value::Rat(Rational(Arc::new(q))))
+    }
+
+    fn real(self, x: f64, y: f64) -> Value {
+        let z = match self {
+            Self::Add => x + y,
+            Self::Sub => x - y,
+            Self::Mul => x * y,
+            Self::Div => x / y,
+            Self::Eq => return Value::Bit(x == y),
+        };
+        // The reference semantics chooses the positive quiet NaN.
+        Value::float(if z.is_nan() { f64::NAN } else { z })
+    }
+}
+
+// Retain the homogeneous chain optimization when no operator in
+// the program can acquire a rational or floating operand.
+impl Expr {
+    pub(super) fn may_widen(&self) -> bool {
+        match self {
+            Self::Literal(x) => matches!(x, Value::Rat(_) | Value::Float(_)),
+            Self::Read(_) | Self::Capture(_) => false,
+            Self::Action(a) => a.result.widening().is_some(),
+            Self::Binary(op, x, y) => {
+                matches!(op, Op::Div | Op::Real(_) | Op::Rational(_))
+                    || x.may_widen()
+                    || y.may_widen()
+            }
+            Self::Branch(c, x, y) => c.may_widen() || x.may_widen() || y.may_widen(),
+            Self::Make(_, _, arg) => arg.as_deref().is_some_and(Self::may_widen),
+            Self::Case(_, input) => may_widen_input(input),
+            Self::Ascribe(ty, x) => ty.widening().is_some() || x.may_widen(),
+            Self::Call(_, x)
+            | Self::Index(_, x)
+            | Self::CapturedIndex(_, x)
+            | Self::Display(x)
+            | Self::Abort(x) => x.may_widen(),
+        }
+    }
+}
+
+fn may_widen_input(input: &Input<Box<super::action::Closed>>) -> bool {
+    match input {
+        Input::Make(_, x) => x.as_ref().is_some_and(Expr::may_widen),
+        Input::Value(_, x) => x.may_widen(),
+        Input::Branch(c, x, y) => c.may_widen() || may_widen_input(x) || may_widen_input(y),
+    }
+}
+
+impl Op {
+    pub(super) fn apply(self, left: Value, right: Value) -> Option<Exit<Value>> {
+        use Value::{Bit, Num, Text};
+        let result = match (self, left, right) {
+            (Self::Add, Num(x), Num(y)) => Num(x + y),
+            (Self::Sub, Num(x), Num(y)) => Num(x - y),
+            (Self::Mul, Num(x), Num(y)) => Num(x * y),
+            (Self::Div, Num(x), Num(y)) => match Rational::new(x, y) {
+                Some(q) => Value::Rat(q),
+                None => return Some(Exit::Abort("division by zero".into())),
+            },
+            (Self::Eq, Num(x), Num(y)) => Bit(x == y),
+            (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
+            (Self::Rational(op), x, y) => return Some(op.exact(x.rational()?, y.rational()?)),
+            (Self::Append, Text(a), Text(b)) => {
+                let mut s = String::with_capacity(a.len() + b.len());
+                s.push_str(&a);
+                s.push_str(&b);
+                Text(s.into())
+            }
+            _ => return None,
+        };
+        Some(Exit::Return(result))
+    }
+}

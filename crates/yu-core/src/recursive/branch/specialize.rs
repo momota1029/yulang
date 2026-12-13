@@ -41,7 +41,7 @@ pub(super) fn link(
                 let ty = check
                     .scan::<false>(&layouts, &code, a, |slot, arg| {
                         let target = row.calls[slot].target;
-                        calls.push(4 * target + arg.unique().unwrap_or(SWITCH));
+                        calls.push(super::STRIDE * target + arg.unique().unwrap_or(SWITCH));
                         signatures[target].apply(arg)
                     })
                     .expect("resolved call and valid frame for each inferred input");
@@ -125,7 +125,10 @@ impl Check {
     }
 
     fn need(&mut self, ty: Base) -> Option<()> {
-        self.pop()?.scalar()?.subset(Union::atom(ty)).then_some(())
+        self.pop()?
+            .scalar()?
+            .is_subtype_of(Union::atom(ty))
+            .then_some(())
     }
 
     fn merge(&mut self, pc: usize) -> Option<()> {
@@ -186,6 +189,7 @@ impl Check {
                 } => self
                     .pop()?
                     .dispatch(layouts, owner, start, count, &mut call)?,
+                I::Cast(to) => Mask::Scalar(self.pop()?.scalar()?.converted(to)?),
                 I::Op(op) => {
                     let (arg, result) = op.types();
                     self.need(arg)?;

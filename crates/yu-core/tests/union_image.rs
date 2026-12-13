@@ -53,8 +53,8 @@ fn extra_result_columns_do_not_multiply_specializations() {
         if let Some(code) = previous.replace(bodies[0]["code"].clone()) {
             assert_eq!(bodies[0]["code"], code);
         }
-        assert_eq!(image.entries().count(), 3);
-        for a in [Base::Int, Base::Bool, Base::Str] {
+        assert_eq!(image.entries().count(), 5);
+        for a in [Base::Int, Base::Bool, Base::Str, Base::Rat, Base::Float] {
             let entry = image.entry(0, a).unwrap();
             let result = entry.nominal.as_ref().unwrap();
             let mut columns = vec![Union::NEVER; arity + 1];
@@ -79,10 +79,16 @@ fn sample() -> Program {
 fn one_body_has_different_static_calls_for_each_input_and_a_switch_only_at_the_join() {
     let p = sample();
     let image = roundtrip(&p);
-    assert_eq!(image.entries().count(), 8);
-    assert_eq!(image.entry(0, Base::Bool).unwrap().calls, [7]);
+    assert_eq!(image.entries().count(), 12);
+    assert_eq!(image.entry(0, Base::Bool).unwrap().calls, [11]);
     assert!(image.entry(0, Base::Str).is_none());
-    for (k, pc) in [(Base::Int, 8), (Base::Bool, 9), (Base::Str, 10)] {
+    for (k, pc) in [
+        (Base::Int, 12),
+        (Base::Bool, 13),
+        (Base::Str, 14),
+        (Base::Rat, 15),
+        (Base::Float, 16),
+    ] {
         let e = image.entry(1, k).unwrap();
         assert_eq!(e.returns, Union::atom(k));
         assert_eq!(e.calls, [pc]);
@@ -126,7 +132,7 @@ fn compacting_dead_calls_preserves_nested_joins_and_operands_after_the_join() {
         body(Expr::Read(0)),
     ])
     .unwrap();
-    assert_eq!(p.image().entry(0, Base::Bool).unwrap().calls, [6, 6, 6]);
+    assert_eq!(p.image().entry(0, Base::Bool).unwrap().calls, [8, 8, 8]);
     let binary = p.into_image().link().unwrap();
     assert_eq!(
         binary.run(0, Value::Bit(true), 2),
@@ -149,7 +155,7 @@ fn dead_condition_does_not_reopen_its_nested_branches() {
         body(Expr::Read(0)),
     ])
     .unwrap();
-    assert_eq!(p.image().entry(0, Base::Bool).unwrap().calls, [5]);
+    assert_eq!(p.image().entry(0, Base::Bool).unwrap().calls, [7]);
     let binary = p.into_image().link().unwrap();
     assert_eq!(
         binary.run(0, Value::Bit(true), 2),
@@ -184,8 +190,8 @@ fn reject(edit: impl FnOnce(&mut Json)) {
 
 #[test]
 fn reloading_checks_all_arms_targets_slots_and_return_masks() {
-    reject(|b| b[0]["entries"][1]["calls"] = json!([5]));
-    reject(|b| b[0]["entries"][1]["calls"] = json!([7, 7]));
+    reject(|b| b[0]["entries"][1]["calls"] = json!([7]));
+    reject(|b| b[0]["entries"][1]["calls"] = json!([11, 11]));
     reject(|b| b[0]["entries"][1]["calls"] = json!([]));
     reject(|b| b[1]["entries"][2] = Json::Null);
     reject(|b| b[1]["entries"][2]["calls"] = json!([999999]));
@@ -256,7 +262,7 @@ fn annotation_publishes_the_bound_and_specializes_with_the_actual_argument() {
     let image = roundtrip(&p);
     assert_eq!(p.signature(0).unwrap().upper, ty);
     assert!(image.entry(0, Base::Str).is_none());
-    for (k, pc) in [(Base::Int, 4), (Base::Bool, 5)] {
+    for (k, pc) in [(Base::Int, 6), (Base::Bool, 7)] {
         let entry = image.entry(0, k).unwrap();
         assert_eq!(entry.returns, ty);
         assert_eq!(entry.calls, [pc]);
@@ -276,7 +282,7 @@ fn private_initializers_must_be_ordered_even_through_an_indirect_call() {
     let int = Union::atom(Base::Int);
     let body = |code: Json, calls: Vec<usize>| {
         json!({
-            "code": code, "entries": [null, {"returns": int, "calls": calls}, null],
+            "code": code, "entries": [null, {"returns": int, "calls": calls}, null, null, null],
         })
     };
     let source = json!({
@@ -285,7 +291,7 @@ fn private_initializers_must_be_ordered_even_through_an_indirect_call() {
             body(json!([{"Capture":1},"Return"]), vec![]),
             body(json!([{"Capture":0},"Return"]), vec![]),
             body(json!([{"Push":{"Num":"7"}},"Return"]), vec![]),
-            body(json!([{"Push":{"Bit":false}},{"Invoke":0},"Return"]), vec![5]),
+            body(json!([{"Push":{"Bit":false}},{"Invoke":0},"Return"]), vec![7]),
         ],
     });
     let link = |wire| serde_json::from_value::<Image>(wire).unwrap().link();
@@ -304,7 +310,7 @@ fn private_initializers_must_be_ordered_even_through_an_indirect_call() {
     invalid(|w| w["initializers"] = json!(0));
     invalid(|w| w["bodies"][1]["code"][0] = json!({"Capture":1}));
     invalid(|w| w["bodies"][2]["code"][0] = json!({"Capture":0}));
-    invalid(|w| w["bodies"][3]["entries"][1]["calls"] = json!([9]));
+    invalid(|w| w["bodies"][3]["entries"][1]["calls"] = json!([13]));
     invalid(|w| w["bodies"][3]["entries"][1] = Json::Null);
     invalid(|w| w["bodies"][2]["entries"][0] = w["bodies"][2]["entries"][1].clone());
     invalid(|w| {

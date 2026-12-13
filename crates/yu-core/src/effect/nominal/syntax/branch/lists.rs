@@ -150,7 +150,7 @@ impl<A> Scope<'_, A> {
                     Name::Builder(t) => {
                         let arg = parts.next().ok_or_else(|| unsupported(rhs))?;
                         let input = self.expr(&argument(&arg)?)?;
-                        let span = instantiate(&t, input, locals, rhs, target)?;
+                        let span = instantiate(&t, input, locals, target);
                         Operand {
                             span,
                             required,
@@ -176,9 +176,8 @@ fn instantiate<A>(
     t: &Template,
     arg: Expr<A>,
     locals: &mut Vec<Expr<A>>,
-    site: &Node,
     target: Option<Union>,
-) -> Result<ListSpan, Diagnostic> {
+) -> ListSpan {
     locals.push(arg);
     let input = locals.len();
     for v in &t.values {
@@ -187,12 +186,13 @@ fn instantiate<A>(
             Some(Atom::Num(n)) => Expr::Literal(Value::Num(n.clone())),
             Some(Atom::Bit(b)) => Expr::Literal(Value::Bit(*b)),
             Some(Atom::Text(s)) => Expr::Literal(Value::Text(s.clone())),
-            Some(Atom::Float(_)) => return Err(unsupported(site)),
+            Some(Atom::Rat(x)) => Expr::Literal(Value::Rat(x.clone())),
+            Some(Atom::Float(x)) => Expr::Literal(Value::float(*x)),
         };
         locals.push(ascribe(e, target));
     }
-    Ok(ListSpan {
+    ListSpan {
         start: input + 1,
         count: t.values.len(),
-    })
+    }
 }

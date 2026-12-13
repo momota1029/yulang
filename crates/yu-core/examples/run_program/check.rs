@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use yu_core::{
     effect::{Mark, nominal::syntax::Cause},
-    recursive::branch::Error,
+    recursive::branch::{Error, STRIDE, SWITCH},
 };
 
 type Captures = (usize, Vec<(usize, Json)>);
@@ -53,9 +53,7 @@ fn expected(rejection: Option<Rejection>) -> Cause {
 
 pub(super) fn outcome(exit: Exit<Outcome>) -> Json {
     match exit {
-        Exit::Return(Outcome::Value(Value::Num(n))) => json!({"Num": n.to_string()}),
-        Exit::Return(Outcome::Value(Value::Text(t))) => json!({"Text": t}),
-        Exit::Return(Outcome::Value(Value::Bit(b))) => json!({"Bit": b}),
+        Exit::Return(Outcome::Value(v)) => json!(v),
         Exit::Return(Outcome::Tagged { name, payload, .. }) => json!({"Tagged":[name,payload]}),
         Exit::Return(Outcome::Timeout) => json!("Timeout"),
         Exit::Abort(t) => json!({"Abort": t}),
@@ -149,7 +147,7 @@ pub(super) fn check(lib: &Prelude) {
                     instances += entries.len();
                     for (_, _, calls) in entries {
                         for op in calls {
-                            if op % 4 == 3 {
+                            if op % STRIDE == SWITCH {
                                 switches += 1;
                             } else {
                                 direct += 1;

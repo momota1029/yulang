@@ -12,6 +12,8 @@ mod deferred;
 pub mod exports;
 pub mod list;
 pub(crate) mod projection;
+mod rational;
+pub use rational::Rational;
 mod rows;
 mod walk;
 
@@ -30,11 +32,44 @@ pub enum Term {
     Arr(Box<Term>, Box<Term>),
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq, Hash)]
 pub enum Base {
     Int,
     Bool,
     Str,
+    Rat,
+    Float,
+}
+
+impl Base {
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "int" => Self::Int,
+            "bool" => Self::Bool,
+            "str" => Self::Str,
+            "rat" | "frac" => Self::Rat,
+            "float" => Self::Float,
+            _ => return None,
+        })
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Int => "int",
+            Self::Bool => "bool",
+            Self::Str => "str",
+            Self::Rat => "rat",
+            Self::Float => "float",
+        }
+    }
+
+    pub fn below(self, upper: Self) -> bool {
+        self == upper
+            || matches!(
+                (self, upper),
+                (Self::Int, Self::Rat | Self::Float) | (Self::Rat, Self::Float)
+            )
+    }
 }
 
 impl Problem {

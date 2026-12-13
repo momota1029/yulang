@@ -106,7 +106,10 @@ fn target(annotation: &Node, lib: &Library) -> Result<String, Diagnostic> {
     if !lib.known(&name) {
         return Err(error(&arg, Cause::Unknown(name)));
     }
-    Ok(name)
+    Ok(match crate::interval::Base::from_name(&name) {
+        Some(k) => k.name().to_owned(),
+        None => name,
+    })
 }
 
 enum Rhs {

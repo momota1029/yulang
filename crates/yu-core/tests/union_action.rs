@@ -114,7 +114,7 @@ fn partial_arms_forward_and_shallow_resume_keeps_the_original_row() {
             Error::Unhandled(mark(0, 0, 0))
         );
         let image = compile(finish(choose(b)), 80);
-        assert_eq!(image.entry(0, Base::Bool).unwrap().calls, [4]);
+        assert_eq!(image.entry(0, Base::Bool).unwrap().calls, [6]);
         let encoded = serde_json::to_vec(&image).unwrap();
         let program = serde_json::from_slice::<Image>(&encoded)
             .unwrap()
@@ -165,7 +165,7 @@ fn typed_return_union_selects_a_runtime_entry_and_open_or_forged_results_fail() 
         .unwrap();
     let image = compile(x, 80);
     let entry = image.entry(0, Base::Bool).unwrap();
-    assert_eq!(entry.calls, [7]);
+    assert_eq!(entry.calls, [11]);
     assert_eq!(
         entry.returns,
         Union::atom(Base::Int).join(Union::atom(Base::Bool))
@@ -175,7 +175,7 @@ fn typed_return_union_selects_a_runtime_entry_and_open_or_forged_results_fail() 
         image.link().unwrap().run(0, Value::Bit(false), 2),
         Some(Exit::Return(Outcome::Value(Value::Bit(false))))
     );
-    wire["bodies"][0]["entries"][1]["calls"] = json!([4]);
+    wire["bodies"][0]["entries"][1]["calls"] = json!([6]);
     assert!(
         serde_json::from_value::<Image>(wire.clone())
             .unwrap()

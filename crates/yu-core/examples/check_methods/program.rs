@@ -16,7 +16,7 @@ pub(super) struct Sample {
     cycle: bool,
     edges: Vec<(u64, u64)>,
     items: Vec<Demand>,
-    entries: Option<Vec<Option<[bool; 3]>>>,
+    entries: Option<Vec<Option<[bool; 5]>>>,
 }
 
 fn functions(cycle: bool) -> Vec<Function> {
@@ -77,13 +77,15 @@ impl Sample {
             return false;
         };
         let p = result.unwrap();
-        let kinds = [Base::Int, Base::Bool, Base::Str];
+        let kinds = [Base::Int, Base::Bool, Base::Str, Base::Rat, Base::Float];
         let values = [
             Value::Num(7.into()),
             Value::Bit(false),
             Value::Text("x".into()),
+            Value::Rat(yu_core::recursive::branch::Rational::new(1.into(), 2.into()).unwrap()),
+            Value::float(0.5),
         ];
-        assert_eq!(expected.len(), 6);
+        assert_eq!(expected.len(), 2 * kinds.len());
         let vm = serde_json::from_slice::<yu_core::recursive::branch::Image>(
             &serde_json::to_vec(p.image()).unwrap(),
         )
@@ -91,7 +93,7 @@ impl Sample {
         .link()
         .unwrap();
         for (n, want) in expected.into_iter().enumerate() {
-            let (i, a) = (n / 3, n % 3);
+            let (i, a) = (n / kinds.len(), n % kinds.len());
             let entry = p.image().entry(i, kinds[a]);
             assert_eq!(
                 entry.map(|e| kinds.map(|k| e.returns.contains(k))),

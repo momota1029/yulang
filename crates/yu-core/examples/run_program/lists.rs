@@ -15,6 +15,7 @@ fn repr(v: &Atom) -> String {
         Atom::Num(n) => n.to_string(),
         Atom::Bit(b) => b.to_string(),
         Atom::Float(n) => n.to_string(),
+        Atom::Rat(q) => q.to_string(),
         Atom::Text(s) => s.to_string(),
     }
 }
@@ -36,6 +37,7 @@ fn row(image: &Image) -> Json {
                 Atom::Num(_) => "int",
                 Atom::Bit(_) => "bool",
                 Atom::Float(_) => "float",
+                Atom::Rat(_) => "rat",
                 Atom::Text(_) => "str",
             };
             items.push(json!([name, repr(&i.value), i.converts()]));

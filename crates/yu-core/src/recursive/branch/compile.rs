@@ -4,7 +4,7 @@
 use super::{
     Base, Diagnostic, Error, Expr, Function, Instruction as I, Program, Union,
     cases::Layout,
-    infer::{self, Call, System},
+    infer::{self, Call, Precision, System},
     shape::{self, Place, Shape},
     specialize,
 };
@@ -27,6 +27,10 @@ pub(super) fn compile(
         heads
     };
     let mut layouts = std::collections::BTreeMap::new();
+    let widen = functions
+        .iter()
+        .any(|f| f.body.may_widen() || f.bindings.iter().any(Expr::may_widen));
+    let mut pending = Vec::new();
     let mut graph = System::default();
     let mut shared = capture::Spans::default();
     let mut rows = Vec::with_capacity(functions.len());
@@ -44,6 +48,7 @@ pub(super) fn compile(
             graph: &mut graph,
             slots: vec![Place::scalar(arg)],
             lists: Default::default(),
+            precision: widen.then(Vec::new),
             calls: Vec::new(),
             constraints: Vec::new(),
             code: Vec::new(),
@@ -62,6 +67,9 @@ pub(super) fn compile(
         frame.code.push(I::Return);
         // Real operands occupy a dense prefix. Erased calls contribute
         // SCC dependencies and interval bounds, but no VM operands.
+        if let Some(ops) = frame.precision {
+            pending.push(ops);
+        }
         code.push((frame.code, frame.calls.len()));
         frame.calls.extend(frame.constraints);
         rows.push(infer::Function {
@@ -71,7 +79,7 @@ pub(super) fn compile(
         });
     }
     shared.append(&mut graph, &mut rows, public);
-    let mut signatures = graph.solve(&rows, roles)?;
+    let mut signatures = graph.solve(&rows, roles, &pending, &mut code)?;
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());
@@ -93,6 +101,7 @@ struct Frame<'a> {
     graph: &'a mut System,
     slots: Vec<Place>,
     lists: std::collections::HashMap<(bool, super::ListSpan), usize>,
+    precision: Option<Vec<Precision>>,
     calls: Vec<Call>,
     constraints: Vec<Call>,
     code: Vec<I>,
@@ -113,6 +122,13 @@ impl Frame<'_> {
             for j in 0..src.shape.width() {
                 self.graph.edge(src.first + j, dest.first + j);
             }
+        }
+    }
+
+    fn annotate(&mut self, input: usize, ty: Union) {
+        self.graph.require(input, ty.downward());
+        if let Some(to) = ty.widening() {
+            self.code.push(I::Cast(to));
         }
     }
 
@@ -177,9 +193,23 @@ impl Frame<'_> {
                 });
                 out
             }
+            Expr::Binary(op, a, b) if self.precision.is_some() && op.types().0 == Base::Int => {
+                let left = self.scalar(*a)?;
+                let right = self.scalar(*b)?;
+                let result = self.graph.fresh(Union::NEVER);
+                self.precision.as_mut().unwrap().push(Precision {
+                    left,
+                    right,
+                    result,
+                    pc: self.code.len(),
+                    op,
+                });
+                self.code.push(I::Op(op));
+                Place::scalar(result)
+            }
             Expr::Binary(op, a, b) => {
                 let (input, result) = op.types();
-                let ty = Union::atom(input);
+                let ty = Union::atom(input).downward();
                 self.operands(op, ty, *a, *b, input == result)?;
                 Place::scalar(self.graph.fresh(Union::atom(result)))
             }
@@ -198,7 +228,7 @@ impl Frame<'_> {
                 };
                 let result = self.captured_index(span, *key)?;
                 if let Some(ty) = annotation {
-                    self.graph.require(result.input()?, ty);
+                    self.annotate(result.input()?, ty);
                     Place {
                         first: self.graph.fresh(ty),
                         shape: Shape::declared(ty),
@@ -231,7 +261,7 @@ impl Frame<'_> {
             }
             Expr::Ascribe(ty, expr) => {
                 let input = self.scalar(*expr)?;
-                self.graph.require(input, ty);
+                self.annotate(input, ty);
                 Place {
                     first: self.graph.fresh(ty),
                     shape: Shape::declared(ty),

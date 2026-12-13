@@ -8,12 +8,15 @@ use std::{fmt, ops::Range};
 #[cfg(test)]
 mod tests;
 
+mod precision;
+pub(super) use precision::Precision;
+
 /// A closed union of runtime atoms. An unsolved center instead has
 /// both a lower and an upper bound, and may depend on other centers.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Union(u8);
 
-const ATOMS: [Base; 3] = [Base::Int, Base::Str, Base::Bool];
+const ATOMS: [Base; 5] = [Base::Int, Base::Str, Base::Bool, Base::Rat, Base::Float];
 
 impl Union {
     pub const NEVER: Self = Self(0);
@@ -28,6 +31,46 @@ impl Union {
     pub fn join(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
+    /// Tags accepted by the type denoted by this representation mask.
+    pub fn downward(self) -> Self {
+        if self.contains(Base::Float) {
+            self.join(Self::atom(Base::Rat)).join(Self::atom(Base::Int))
+        } else if self.contains(Base::Rat) {
+            self.join(Self::atom(Base::Int))
+        } else {
+            self
+        }
+    }
+
+    /// Keep only maximal tags when publishing a type. Specialization
+    /// still needs the raw mask to decide between direct and dynamic calls.
+    pub fn canonical(self) -> Self {
+        let drop = if self.contains(Base::Float) {
+            Self::atom(Base::Rat).join(Self::atom(Base::Int))
+        } else if self.contains(Base::Rat) {
+            Self::atom(Base::Int)
+        } else {
+            Self::NEVER
+        };
+        Self(self.0 & !drop.0)
+    }
+
+    pub fn is_subtype_of(self, other: Self) -> bool {
+        self.subset(other.downward())
+    }
+
+    pub fn lub(self, other: Self) -> Self {
+        self.join(other).canonical()
+    }
+
+    pub fn meet(self, other: Self) -> Self {
+        self.downward().intersect(other.downward()).canonical()
+    }
+
+    pub(super) fn without(self, a: Base) -> Self {
+        Self(self.0 & !Self::atom(a).0)
+    }
+
     pub(super) fn unique(self) -> Option<usize> {
         self.0
             .is_power_of_two()
@@ -48,13 +91,9 @@ impl fmt::Display for Union {
         }
         let mut sep = "";
         for a in ATOMS {
-            if self.contains(a) {
+            if self.canonical().contains(a) {
                 f.write_str(sep)?;
-                f.write_str(match a {
-                    Base::Int => "int",
-                    Base::Str => "str",
-                    Base::Bool => "bool",
-                })?;
+                f.write_str(a.name())?;
                 sep = " | ";
             }
         }
@@ -161,6 +200,8 @@ impl System {
         mut self,
         functions: &[Function],
         mut roles: Option<super::demands::Plan>,
+        pending: &[Vec<Precision>],
+        code: &mut [(Vec<super::Instruction>, usize)],
     ) -> Result<Vec<Profile>, Diagnostic> {
         let edges: Vec<_> = functions
             .iter()
@@ -169,6 +210,7 @@ impl System {
         let parts = graph::partition(&edges, std::iter::empty());
         let mut saved: Vec<Option<Profile>> = (0..functions.len()).map(|_| None).collect();
         let mut work = Vec::new();
+        let mut ranks = Vec::new();
         for (id, members) in parts.members.iter().enumerate() {
             for &i in members {
                 for &Call { target, arg, out } in &functions[i].calls {
@@ -203,6 +245,12 @@ impl System {
                     .flat_map(|&i| functions[i].range.clone())
                     .chain(extra.clone())
             };
+            if members
+                .iter()
+                .any(|&i| pending.get(i).is_some_and(|ops| !ops.is_empty()))
+            {
+                self.resolve_precision(cells(), members, pending, code, &mut ranks, &mut work);
+            }
             for atom in ATOMS {
                 self.propagate(cells(), atom, &mut work);
             }

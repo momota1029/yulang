@@ -26,17 +26,17 @@ enum Case {
 
 #[derive(Deserialize)]
 struct Row {
-    inputs: Vec<[bool; 3]>,
-    out: Option<(Option<usize>, Vec<[bool; 3]>)>,
+    inputs: Vec<[bool; 5]>,
+    out: Option<(Option<usize>, Vec<[bool; 5]>)>,
     samples: Vec<(usize, Option<Value>, usize, Json)>,
 }
 
-const KINDS: [Base; 3] = [Base::Int, Base::Str, Base::Bool];
-fn bits(u: Union) -> [bool; 3] {
+const KINDS: [Base; 5] = [Base::Int, Base::Str, Base::Bool, Base::Rat, Base::Float];
+fn bits(u: Union) -> [bool; 5] {
     KINDS.map(|k| u.contains(k))
 }
 
-fn mask(bs: [bool; 3]) -> Union {
+fn mask(bs: [bool; 5]) -> Union {
     KINDS
         .into_iter()
         .zip(bs)

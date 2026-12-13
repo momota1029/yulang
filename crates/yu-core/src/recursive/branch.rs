@@ -15,14 +15,16 @@ pub mod demands;
 mod image;
 mod infer;
 mod mask;
+mod numbers;
 mod shape;
 mod specialize;
 mod vm;
 
 pub use consumer::{Consumer, Instance};
-pub use image::{Entry, Executable, Image, LinkError};
+pub use image::{Entry, Executable, Image, LinkError, STRIDE, SWITCH};
 pub use infer::{Signature, Union};
 pub use mask::Nominal;
+pub use numbers::{Arithmetic, Rational};
 pub use vm::Outcome;
 
 /// The syntax reader assigns slots in declaration order. A scalar or
@@ -65,8 +67,7 @@ pub enum Expr<A = Box<action::Closed>> {
     Make(Arc<cases::Layout>, usize, Option<Box<Expr<A>>>),
     Case(Arc<cases::Plan>, Box<cases::Input<A>>),
     Index(ListSpan, Box<Expr<A>>),
-    /// Check the input and publish the declared scalar type. Emission
-    /// erases this node, preserving the operand for specialization.
+    /// Publish the declared type, widening numeric values at the boundary.
     Ascribe(Union, Box<Expr<A>>),
     Display(Box<Expr<A>>),
     Abort(Box<Expr<A>>),
@@ -108,12 +109,19 @@ pub enum Value {
     ),
     Bit(bool),
     Text(Arc<str>),
+    Rat(Rational),
+    /// Raw binary64 for lossless images, including negative zero.
+    Float(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Op {
     Add,
     Sub,
+    Mul,
+    Div,
+    Rational(Arithmetic),
+    Real(Arithmetic),
     Eq,
     Append,
 }
@@ -193,6 +201,8 @@ impl Value {
             Self::Num(_) => Base::Int,
             Self::Bit(_) => Base::Bool,
             Self::Text(_) => Base::Str,
+            Self::Rat(_) => Base::Rat,
+            Self::Float(_) => Base::Float,
         }
     }
 }
@@ -203,6 +213,8 @@ impl fmt::Display for Value {
             Self::Num(n) => n.fmt(f),
             Self::Bit(b) => b.fmt(f),
             Self::Text(s) => s.fmt(f),
+            Self::Rat(q) => q.fmt(f),
+            Self::Float(bits) => numbers::display(f64::from_bits(*bits), f),
         }
     }
 }
@@ -210,7 +222,10 @@ impl fmt::Display for Value {
 impl Op {
     fn types(self) -> (Base, Base) {
         match self {
-            Self::Add | Self::Sub => (Base::Int, Base::Int),
+            Self::Add | Self::Sub | Self::Mul => (Base::Int, Base::Int),
+            Self::Div => (Base::Int, Base::Rat),
+            Self::Rational(op) => (Base::Rat, op.output(Base::Rat)),
+            Self::Real(op) => (Base::Float, op.output(Base::Float)),
             Self::Eq => (Base::Int, Base::Bool),
             Self::Append => (Base::Str, Base::Str),
         }
@@ -236,6 +251,7 @@ enum Instruction {
         count: usize,
     },
     Op(Op),
+    Cast(Base),
     JumpUnless(usize),
     Jump(usize),
     Index(ListSpan),

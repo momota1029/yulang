@@ -52,7 +52,7 @@ pub(super) fn literal(v: &Value) -> Option<Data> {
     match v {
         Value::Num(n) => Some(Data::Int(n.try_into().ok()?)),
         Value::Bit(b) => Some(Data::Bit(*b)),
-        Value::Text(_) => None,
+        Value::Text(_) | Value::Rat(_) | Value::Float(_) => None,
     }
 }
 

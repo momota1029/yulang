@@ -14,6 +14,19 @@ use std::{ops::Range, sync::Arc};
 
 mod file;
 
+pub(super) fn float(f: &Node) -> Result<f64, Diagnostic> {
+    let tok = tokens(f).next().ok_or_else(|| unsupported(f))?;
+    let value = tok
+        .text()
+        .replace('_', "")
+        .parse::<f64>()
+        .map_err(|_| unsupported(f))?;
+    if !value.is_finite() {
+        return Err(error(f, Cause::FloatRange));
+    }
+    Ok(value)
+}
+
 impl Prelude {
     /// Read a literal. Binding this template explicitly instantiates [].
     pub fn list_literal(&self, text: Arc<str>) -> Result<Builder<String>, Diagnostic> {
@@ -72,16 +85,7 @@ impl Prelude {
             }
             Ok(Operand::Input)
         } else if let Ok(f) = one(expr, K::FloatLiteral) {
-            let tok = tokens(&f).next().ok_or_else(|| unsupported(&f))?;
-            let value = tok
-                .text()
-                .replace('_', "")
-                .parse::<f64>()
-                .map_err(|_| unsupported(&f))?;
-            if !value.is_finite() {
-                return Err(error(&f, Cause::FloatRange));
-            }
-            Ok(Operand::Constant(Atom::Float(value)))
+            Ok(Operand::Constant(Atom::Float(float(&f)?)))
         } else if let Ok(s) = one(expr, K::StringLiteral) {
             if s.children().any(|x| x.kind() == K::StringInterpolation) {
                 return Err(unsupported(&s));
