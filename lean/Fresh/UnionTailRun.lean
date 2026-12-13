@@ -140,7 +140,7 @@ theorem simulation {c rel} (ok : p.Scoped) (closed : p.Closed)
       exact eval_congr _ _ _ x calls
     | dispatch a =>
       rw [h] at calls
-      exact (a.val.evaluation a.property _ _).symm.trans (eval_congr _ _ _ a.val.lower calls)
+      exact (a.runs _ _).symm.trans (eval_congr _ _ _ a.code calls)
     | producer r t ks =>
       rw [h] at same calls ty
       exact t.evaluation ty _ _ _ _ _ calls same

@@ -9536,3 +9536,30 @@ def plus : Expr := .binary 7 .add (.read 6) (.lit 8 (.num 1))
 #guard !({same with decl := ⟨5,1,[some 0,some 1]⟩}).validate.isSome
 
 end Fresh.Interval.UnionFlow.Cases.Tests
+
+#print axioms Fresh.Effect.Branch.CaseTable.writes
+#print axioms Fresh.Effect.Branch.CaseTable.fill_cons
+#print axioms Fresh.Interval.UnionFlow.Cases.Index.field_eq
+#print axioms Fresh.Interval.UnionFlow.Cases.Index.arms_eq
+#print axioms Fresh.Interval.UnionFlow.Cases.Index.tree_valid
+#print axioms Fresh.Interval.UnionFlow.Cases.Index.tree_eq
+#print axioms Fresh.Interval.UnionFlow.Cases.Index.scanned
+#print axioms Fresh.Interval.UnionFlow.Cases.Index.checked
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.prepare_eq
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.accepted
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.prepares
+#print axioms Fresh.Interval.UnionFlow.Cases.Site.probe_bound
+#print axioms Fresh.Interval.UnionFlow.Cases.Ready.typed
+#print axioms Fresh.Interval.UnionFlow.Cases.Ready.runs
+#print axioms Fresh.Interval.UnionFlow.Cases.Ready.size
+
+namespace Fresh.Interval.UnionFlow.Cases.Tests
+
+#guard (option true).prepare.probes == 10
+#guard same.prepare.probes == 8
+#guard ({same with rows := same.rows.tail}).prepare.probes == 5
+#guard ({same with rows := same.rows ++ same.rows}).prepare.probes == 12
+#guard ({same with input := .make ⟨5,100⟩ none}).validate.isNone
+#guard ({same with rows := [⟨⟨8,0⟩,1⟩,⟨⟨5,1⟩,2⟩]}).validate.isNone
+
+end Fresh.Interval.UnionFlow.Cases.Tests

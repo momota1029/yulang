@@ -46,33 +46,58 @@ def Definition.Valid (f : Definition) :=
 
 abbrev Table := Array (Option Row)
 
-def fill (n : Nat) : List Row → Table
-  | [] => Array.replicate n none
-  | r :: rs => (fill n rs).setIfInBounds r.key.tag (some r)
+section
+variable {α : Type}
 
-theorem size (n rs) : (fill n rs).size = n := by
-  induction rs <;> simp [fill, *]
+abbrev Slots (α : Type) := Array (Option (Nominal.Arm α))
 
-theorem lookup (n rs) (k : Nominal.Key) (lt : k.tag < n)
+/-- Walk backwards so earlier unguarded patterns win. Count one table
+    write attempt per arm, including duplicate and out-of-bounds keys. -/
+def write (s : Slots α × Nat) (r : Nominal.Arm α) : Slots α × Nat :=
+  (s.1.setIfInBounds r.key.tag (some r),s.2 + 1)
+
+def tabulate (n : Nat) (rs : List (Nominal.Arm α)) :=
+  rs.reverse.foldl write (Array.replicate n none,0)
+
+def fill (n : Nat) (rs : List (Nominal.Arm α)) := (tabulate n rs).1
+
+theorem writes (n) (rs : List (Nominal.Arm α)) : (tabulate n rs).2 = rs.length := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [tabulate,List.reverse_cons,List.foldl_append,List.foldl_cons,
+      List.foldl_nil,write,List.length_cons] at ih ⊢
+    rw [ih]
+
+theorem fill_cons (n) (r : Nominal.Arm α) rs :
+    fill n (r::rs) = (fill n rs).setIfInBounds r.key.tag (some r) := by
+  simp [fill,tabulate,List.foldl_append,write]
+
+theorem size (n) (rs : List (Nominal.Arm α)) : (fill n rs).size = n := by
+  induction rs with
+  | nil => exact Array.size_replicate ..
+  | cons => simp only [fill_cons,Array.size_setIfInBounds, *]
+
+theorem lookup (n) (rs : List (Nominal.Arm α)) (k : Nominal.Key) (lt : k.tag < n)
     (owners : ∀ r ∈ rs, r.key.owner = k.owner) :
     (fill n rs)[k.tag]? = some (select rs k) := by
   induction rs with
-  | nil => simp [fill,lt,select]
+  | nil => simp [fill,tabulate,lt,select]
   | cons r rs ih =>
     have own := owners r (.head _)
     have eq : r.key = k ↔ r.key.tag = k.tag := by
       cases k
       obtain ⟨⟨_,_⟩,_⟩ := r
       simp_all
-    rw [fill,Array.getElem?_setIfInBounds,size]
+    rw [fill_cons,Array.getElem?_setIfInBounds,size]
     by_cases ht : r.key.tag = k.tag
     · simp [lt,select,eq.mpr ht]
     · rw [ite_eq_right ht,ih (fun a h => owners a (.tail _ h))]
       simp [select,mt eq.mp ht]
 
-def full (t : Table) := (List.range t.size).all fun i => (t[i]?.join).isSome
+def full (t : Slots α) := (List.range t.size).all fun i => (t[i]?.join).isSome
 
-theorem full_exact (d : Decl) (rs : List Row)
+theorem full_exact (d : Decl) (rs : List (Nominal.Arm α))
     (owners : ∀ r ∈ rs, r.key.owner = d.owner) :
     full (fill d.layout.length rs) = true ↔ Covers d rs := by
   rw [← covers_exact]
@@ -83,6 +108,8 @@ theorem full_exact (d : Decl) (rs : List Row)
   intro lt
   rw [lookup _ _ ⟨d.owner,i⟩ lt owners]
   rfl
+
+end
 
 def field (owner : Nat) (layout : Array (Option Nat)) (k : Nominal.Key) :=
   if owner = k.owner then layout[k.tag]? else none

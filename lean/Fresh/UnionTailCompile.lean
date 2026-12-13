@@ -30,7 +30,7 @@ def Tree.clients : Tree n → List Nat
 
 def Part.lower (fuel : Nat) (c : Choices n) (fs : Frames n) : Part n → Expr
   | .scalar x => x
-  | .dispatch s => s.val.lower
+  | .dispatch s => s.code
   | .producer r t ks => t.lower fuel (lookup c r) fs ks
 
 def Part.slot : Part n → Nat
@@ -40,12 +40,12 @@ def Part.slot : Part n → Nat
 
 def Part.targets : Part n → List Nat
   | .scalar x => x.targets
-  | .dispatch s => s.val.lower.targets
+  | .dispatch s => s.code.targets
   | .producer _ t _ => t.targets
 
 def Part.clients : Part n → List Nat
   | .scalar x => x.targets
-  | .dispatch s => s.val.lower.targets
+  | .dispatch s => s.code.targets
   | .producer _ t _ => t.clients
 
 theorem Tree.slot_eq (t : Tree n) (fuel hs fs ks) : (t.lower fuel hs fs ks).slot = t.slot := by
@@ -55,7 +55,7 @@ theorem Tree.targets_eq (t : Tree n) (fuel hs fs ks) : (t.lower fuel hs fs ks).t
   induction t <;> simp [lower,Expr.targets,targets, *]
 
 theorem Part.slot_eq (t : Part n) (fuel c fs) : (t.lower fuel c fs).slot = t.slot := by
-  cases t <;> simp [lower,slot,Tree.slot_eq]
+  cases t <;> simp [lower,slot,Tree.slot_eq,Cases.Ready.correct]
   rfl
 
 theorem Part.targets_eq (t : Part n) (fuel c fs) : (t.lower fuel c fs).targets = t.targets := by

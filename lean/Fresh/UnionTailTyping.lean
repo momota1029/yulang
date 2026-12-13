@@ -35,7 +35,7 @@ theorem Tree.check_iff (t : Tree n) (fuel hs fs ks use s ns) :
 theorem Part.check_iff (t : Part n) (fuel c fs use s ns) :
     Typed use s ns (t.lower fuel c fs) ↔ t.Check c fs use s ns := by
   cases t <;> simp only [lower,Check,Tree.check_iff]
-  exact Cases.Site.check_iff _ (Subtype.property _) _ _ _
+  exact Cases.Ready.typed _ _ _ _
 
 namespace Package
 variable (p : Package n)

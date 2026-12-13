@@ -164,12 +164,4 @@ theorem Site.nodes (s : Site) :
     s.lower.nodes = s.input.weight + 2 * s.rows.length + 1 := by
   simp only [lower,Expr.nodes,tree_nodes,List.length_map]
 
-def Site.validate (s : Site) : Option { c : Site // c.Valid } :=
-  if h : s.valid then some ⟨s,s.valid_iff.mp h⟩ else none
-
-theorem Site.validate_iff (s : Site) : s.validate.isSome = true ↔ s.Valid := by
-  unfold validate
-  rw [← s.valid_iff]
-  split <;> simp_all
-
 end Fresh.Interval.UnionFlow.Cases
