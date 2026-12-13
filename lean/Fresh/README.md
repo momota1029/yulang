@@ -2937,6 +2937,11 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 
 [UnionSharing](UnionSharing.lean) の `shared` は、同じ関数の入口から呼び出し先の番号を取り除くと、
 引数の種類によらず同じ命令列が得られることを示す。両腕とその後の継続を含む順序で番号を保存する。
+[UnionBodyTape](UnionBodyTape.lean) は本体を後置記法の命令列に変換する。各 handler も
+[UnionHandlerTape](UnionHandlerTape.lean) で命令列に変換する。腕は末尾の腕から順に保存し、
+読み戻すときに先頭に足す。腕の残りや guard の有無を命令に記録するので、空の表と guard の省略に
+追加の命令は要らない。両方の `roundtrip` が元の命令木の復元を、`count` と `count_write` が
+handler 内の腕まで含めた保存要素数と命令木の大きさの一致を示す。
 [UnionPacked](UnionPacked.lean) の `emitPacked` は関数ごとに本体を一つだけ残し、
 各入口には戻り型と番号の列を保存する。`restored` はこの表から元の全入口の命令列を復元できることを示す。
 `packed_verified` により、読み戻した表についても完全性、主性、実行の一致が成り立つ。

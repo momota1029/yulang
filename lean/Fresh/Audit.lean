@@ -9162,6 +9162,11 @@ def entryAt (m : Module) i a n v :=
 #guard (Specialize.compile ⟨[0,1,3],defs⟩).isNone
 
 #guard (Specialize.emitPacked multi).map (fun p => p.bodies.length) == some 3
+#guard (Specialize.Flat.read [.ret,.ret]).isNone
+#guard (Specialize.Flat.read [.ret,.save 0]).isNone
+#guard (Specialize.unpack ⟨[(0,[.stop,.action (some ⟨0,[.seq],80⟩)])],[]⟩).isNone
+#guard (Action.Tape.read (n := 0) [.read 0,.cases true]).isNone
+#guard (Action.Tape.read (n := 0) [.read 0,.arm none .bind true false]).isNone
 #guard (Specialize.emitPacked multi).map (fun p => p.entries.length) == some 5
 #guard (Specialize.emitPacked multi).map (fun p => p.entries.map (·.calls)) ==
   some [[],[],[],[Specialize.switch 1],[]]
@@ -9173,6 +9178,18 @@ def entryAt (m : Module) i a n v :=
 #print axioms Fresh.Interval.UnionFlow.Specialize.refill_operands
 #print axioms Fresh.Interval.UnionFlow.Specialize.operands_bound
 #print axioms Fresh.Interval.UnionFlow.Specialize.shared
+#print axioms Fresh.Interval.UnionFlow.Action.Tape.pop_push
+#print axioms Fresh.Interval.UnionFlow.Action.Tape.test_push
+#print axioms Fresh.Interval.UnionFlow.Action.Tape.scan_write
+#print axioms Fresh.Interval.UnionFlow.Action.Tape.roundtrip
+#print axioms Fresh.Interval.UnionFlow.Action.Tape.count
+#print axioms Fresh.Interval.UnionFlow.Specialize.Flat.thaw_freeze
+#print axioms Fresh.Interval.UnionFlow.Specialize.Flat.scan_write
+#print axioms Fresh.Interval.UnionFlow.Specialize.Flat.roundtrip
+#print axioms Fresh.Interval.UnionFlow.Specialize.Flat.action_width
+#print axioms Fresh.Interval.UnionFlow.Specialize.Flat.count_cons
+#print axioms Fresh.Interval.UnionFlow.Specialize.Flat.count_write
+#print axioms Fresh.Interval.UnionFlow.Specialize.read_store
 #print axioms Fresh.Interval.UnionFlow.Specialize.indexed
 #print axioms Fresh.Interval.UnionFlow.Specialize.recovers
 #print axioms Fresh.Interval.UnionFlow.Specialize.restored

@@ -1,4 +1,4 @@
-import Fresh.UnionSharing
+import Fresh.UnionBodyTape
 
 /-! Store a body once per declared function and keep only the return
     tags and ordered call operands in each concrete entry. -/
@@ -12,7 +12,7 @@ structure Record where
   deriving Repr
 
 structure Packed where
-  bodies : List (Nat × Code)
+  bodies : List (Nat × List Flat.Cell)
   entries : List Record
   deriving Repr
 
@@ -21,8 +21,10 @@ def record (p : Nat × Entry) : Record :=
 
 def body (d : Defs) (i : Nat) := skeleton (emit (d i).body .ret)
 
+def store (d : Defs) (i : Nat) := (i,Flat.write (body d i) [])
+
 def pack (m : Module) (file : Image) : Packed :=
-  ⟨m.names.eraseDups.map (fun i => (i,body m.defs i)),file.map record⟩
+  ⟨m.names.eraseDups.map (store m.defs),file.map record⟩
 
 def index : List (Nat × Code) → Index Code
   | [] => .empty
@@ -33,7 +35,21 @@ def restore (t : Index Code) (r : Record) : Option (Nat × Entry) := do
   let (u,[]) ← refill c r.calls | none
   return (r.pc,⟨r.returns,u⟩)
 
-def unpack (p : Packed) : Option Image := p.entries.mapM (restore (index p.bodies))
+def readBodies (xs : List (Nat × List Flat.Cell)) :=
+  xs.mapM fun (i,ts) => (Flat.read ts).map (Prod.mk i)
+
+def unpack (p : Packed) : Option Image := do
+  let bodies ← readBodies p.bodies
+  p.entries.mapM (restore (index bodies))
+
+theorem read_store (d : Defs) (ns : List Nat) :
+    readBodies (ns.map (store d)) = some (ns.map fun i => (i,body d i)) := by
+  unfold readBodies
+  induction ns with
+  | nil => rfl
+  | cons i ns ih =>
+    simp only [List.map_cons,List.mapM_cons,ih,store,Flat.roundtrip,Option.map_some]
+    rfl
 
 def emitPacked (m : Module) := (compile m).map (pack m)
 
@@ -64,6 +80,7 @@ theorem restored {m file} (ok : compile m = some file) :
     obtain ⟨⟨i,a⟩,req,made⟩ := List.mem_filterMap.mp h
     obtain ⟨e,hit,rfl⟩ := Option.map_eq_some_iff.mp made
     exact recovers ((request_mem ..).mp req) hit
+  simp only [unpack,pack,read_store,Option.bind_eq_bind,Option.bind_some]
   change List.mapM (restore t) ((build m b).map record) = some (build m b)
   generalize build m b = xs at all ⊢
   induction xs with
@@ -82,7 +99,7 @@ theorem packed_verified (m) : Verified m ((emitPacked m).bind unpack) := by
   rw [unpack_emit]
   exact verified m
 
-def Packed.instructions (p : Packed) := (p.bodies.map fun x => words x.2).sum
+def Packed.instructions (p : Packed) := (p.bodies.map fun x => Flat.count x.2).sum
 def Packed.operands (p : Packed) := (p.entries.map fun e => e.calls.length).sum
 
 theorem body_size (m : Module) (file) :
@@ -94,7 +111,8 @@ theorem body_size (m : Module) (file) :
     | cons i ns ih =>
       simp only [List.map_cons,List.sum_cons,body,skeleton_size] at ih ⊢
       exact Nat.add_le_add (emitted_size _ .ret) ih
-  simp only [Packed.instructions,pack,List.map_map,Function.comp_def]
+  simp only [Packed.instructions,pack,List.map_map,Function.comp_def,store,Flat.count_write,
+    show Flat.count [] = 0 from rfl,Nat.add_zero]
   rw [← weight_sum]
   exact Nat.le_trans (bound _) (Scc.Program.distinct _ _).2
 
@@ -179,7 +197,7 @@ theorem end_to_end (m) : Guarantees m (produce m) where
     rw [produced] at ok
     obtain ⟨file,built,rfl⟩ := Option.map_eq_some_iff.mp ok
     obtain ⟨b,_,rfl⟩ := Option.map_eq_some_iff.mp built
-    refine ⟨by simp [pack,Function.comp_def],?_,body_size ..,operand_size ..⟩
+    refine ⟨by simp [pack,store,Function.comp_def],?_,body_size ..,operand_size ..⟩
     simpa only [pack,List.length_map] using (finite built).2.1
   reload := by
     intro p ok
