@@ -16,6 +16,7 @@ mod catalog;
 mod emit;
 mod escape;
 mod graph;
+mod late;
 mod recursive;
 mod tail;
 mod thunk;
@@ -25,6 +26,7 @@ pub(super) use catalog::{Catalog, Template};
 pub(super) struct Effects {
     pub catalog: Catalog,
     active: Vec<usize>,
+    parents: HashMap<usize, Vec<u64>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,
@@ -180,7 +182,9 @@ impl Driver<'_> {
             .effects
             .active
             .iter()
-            .filter(|id| !env.visible.admits(**id, parent))
+            .filter(|id| {
+                self.effects.parents[id].contains(&parent) && !env.visible.admits(**id, parent)
+            })
             .copied()
             .collect();
         self.effects.sends.push(Occurrence {
@@ -248,7 +252,10 @@ impl Driver<'_> {
                 let parent = self.effects.catalog.ops[q.operation].mark.parent;
                 let mut skip = q.hidden.to_vec();
                 for &id in &self.effects.active {
-                    if !env.visible.admits(id, parent) && !skip.contains(&id) {
+                    if self.effects.parents[&id].contains(&parent)
+                        && !env.visible.admits(id, parent)
+                        && !skip.contains(&id)
+                    {
                         hidden.insert((q.operation, id));
                         skip.push(id);
                     }

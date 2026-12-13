@@ -8,7 +8,8 @@ pub(super) struct Loop {
     body: Node,
     entry: usize,
     depth: usize,
-    active: Vec<usize>,
+    pub(super) active: Vec<usize>,
+    pub(super) table: Option<late::Table>,
     initial: Env,
     params: Vec<(String, usize)>,
     transferable: bool,
@@ -50,14 +51,46 @@ impl Driver<'_> {
                 return Err(unsupported(site));
             }
             let entry = frame.entry;
-            let params = frame.params.clone();
+            let params = frame
+                .params
+                .iter()
+                .map(|(name, to)| {
+                    let value = local.get(name).ok_or_else(|| unsupported(site))?.clone();
+                    let arg = if let Data::Callback(f) = &value {
+                        let Some(Data::Callback(original)) = frame.initial.get(name) else {
+                            return Err(mismatch(site));
+                        };
+                        let Some(table) = &frame.table else {
+                            return Err(unsupported(site));
+                        };
+                        let Data::Closure(i) = f.callee else {
+                            return Err(unsupported(site));
+                        };
+                        if !table.accepts(self.effects.origin(i))
+                            || !original.interchangeable(f, local, &self.effects)
+                        {
+                            return Err(unsupported(site));
+                        }
+                        Data::Closure(i)
+                    } else {
+                        value
+                    };
+                    Ok((arg, *to))
+                })
+                .collect::<Check<Vec<_>>>()?;
             let mut moves = Vec::with_capacity(params.len());
-            for (name, to) in params {
-                let value = local.get(&name).ok_or_else(|| unsupported(site))?.clone();
-                let (_, e) = value.scalar(site)?;
-                let from = self.cells.len();
-                self.push(e, Event::Private);
-                self.weak.ties.push((to, from));
+            for (arg, to) in params {
+                let from = if let Data::Closure(i) = arg {
+                    let tmp = self.copy_closure(i, site)?;
+                    self.steps.push(Step::Set { to: tmp, from: i });
+                    tmp
+                } else {
+                    let (_, e) = arg.scalar(site)?;
+                    let tmp = self.cells.len();
+                    self.push(e, Event::Private);
+                    self.weak.ties.push((to, tmp));
+                    tmp
+                };
                 moves.push(Step::Set { to, from });
             }
             self.steps.extend(moves);
@@ -69,12 +102,19 @@ impl Driver<'_> {
         names.sort_unstable();
         let mut params = Vec::new();
         let mut transferable = true;
+        let table = self.prepare_thunks(local, &names, site)?;
         for name in names {
             let value = local.names.get_mut(&name).unwrap();
             match value {
                 Data::Scalar(_, e) | Data::Inferred(e) => {
                     let slot = self.cells.len();
                     *value = self.inferred(e.clone());
+                    params.push((name, slot));
+                }
+                Data::Callback(cb) if table.is_some() => {
+                    let Data::Closure(slot) = cb.callee else {
+                        return Err(unsupported(site));
+                    };
                     params.push((name, slot));
                 }
                 Data::Tuple(t) if t.is_empty() => (),
@@ -88,6 +128,7 @@ impl Driver<'_> {
             active: self.effects.active.clone(),
             initial: local.clone(),
             transferable,
+            table,
             params,
         });
         let result = self.call_body(local, &f.body);
@@ -99,10 +140,9 @@ impl Driver<'_> {
 impl Effects {
     pub(super) fn same_visibility(&self, a: &Visibility, b: &Visibility) -> bool {
         self.active.iter().all(|&id| {
-            self.catalog.ops.iter().all(|op| {
-                let parent = op.mark.parent;
-                a.admits(id, parent) == b.admits(id, parent)
-            })
+            self.parents[&id]
+                .iter()
+                .all(|&parent| a.admits(id, parent) == b.admits(id, parent))
         })
     }
 }
@@ -130,7 +170,12 @@ pub(super) fn result_position(site: &Node, body: &Node) -> bool {
         };
         match parent.kind() {
             K::OperatorChain if parent.children().count() == 1 => (),
-            K::Statement | K::IndentedStatementBlock | K::IfArm | K::ElseArm | K::CaseArm
+            K::Statement
+            | K::IndentedStatementBlock
+            | K::BracedStatementBlockExpression
+            | K::IfArm
+            | K::ElseArm
+            | K::CaseArm
                 if parent.last_child().as_ref() == Some(&n) => {}
             K::IfExpression if matches!(n.kind(), K::IfArm | K::ElseArm) => (),
             K::CaseBlock if n.kind() == K::CaseArm => (),

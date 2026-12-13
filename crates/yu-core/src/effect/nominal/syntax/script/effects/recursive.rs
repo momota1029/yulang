@@ -18,7 +18,7 @@ impl Driver<'_> {
         seed: usize,
         result: usize,
         site: &Node,
-    ) -> Check<()> {
+    ) -> Check<Vec<usize>> {
         let variants = self.effects.closures[&seed].clone();
         let mut groups = HashMap::<usize, Vec<usize>>::new();
         let mut fields = HashMap::<usize, HashSet<usize>>::new();
@@ -117,8 +117,10 @@ impl Driver<'_> {
             self.effects.families.insert(root);
             updates.push((root, choices.into_values().collect()));
         }
+        let mut families: Vec<_> = fields.into_keys().collect();
+        families.sort_unstable();
         self.effects.closures.extend(updates);
-        Ok(())
+        Ok(families)
     }
 }
 

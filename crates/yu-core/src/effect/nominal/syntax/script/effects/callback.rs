@@ -91,6 +91,29 @@ impl Data {
 }
 
 impl Callback {
+    pub(super) fn unit_thunk(&self) -> bool {
+        matches!(self.checks.as_slice(), [(Some(Ty::Unit), None)])
+    }
+
+    // Forwarding through the same unit signature can repeat a check.
+    // Both the entry scope and permissions for future handlers must agree.
+    pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
+        let scope = |f: &Self| {
+            let mut v = f.origin.clone();
+            v.expose(&env.visible, &f.mask);
+            v
+        };
+        self.unit_thunk()
+            && !other.checks.is_empty()
+            && other.checks.iter().all(|x| *x == (Some(Ty::Unit), None))
+            && effects
+                .catalog
+                .ops
+                .iter()
+                .all(|s| self.mask.allows(s.mark.parent) == other.mask.allows(s.mark.parent))
+            && effects.same_visibility(&scope(self), &scope(other))
+    }
+
     fn cross(caller: &Env, arg: Data, mask: Mask) -> Self {
         if let Data::Callback(f) = arg {
             let mut f = Rc::unwrap_or_clone(f);

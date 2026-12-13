@@ -16,6 +16,14 @@ impl Driver<'_> {
         let first = self.cells.len();
         self.steps.push(Step::Jump(usize::MAX));
         let start = self.effects.sends.len();
+        let mut parents: Vec<_> = spec
+            .operations
+            .iter()
+            .map(|(op, _, _)| self.effects.catalog.ops[*op].mark.parent)
+            .collect();
+        parents.sort_unstable();
+        parents.dedup();
+        self.effects.parents.insert(owner, parents);
         self.effects.active.push(owner);
         let mut inside = caller.clone();
         inside.visible.push(owner);
@@ -24,6 +32,7 @@ impl Driver<'_> {
             Some(ty) => self.typed_port(value, ty, site)?,
             None => self.port(value, site)?,
         };
+        self.note_late_operations(owner, &spec, start);
         self.effects.active.pop();
         let mut action = self.effects.sends.split_off(start);
         let graph = graph::Graph::action(owner, &self.steps, &mut action, &self.effects.routes);
@@ -124,9 +133,10 @@ impl Driver<'_> {
         }
         let closed_arms = arm_start == self.effects.sends.len();
         let out = self.join_arms(&results, site)?;
+        let mut families = Vec::new();
         if let Some(uses) = self.effects.recursive.remove(&owner) {
             if let (Port::Variant(seed), Port::Variant(result)) = (wrapped, out) {
-                self.recursive_cases(owner, seed, result, site)?;
+                families = self.recursive_cases(owner, seed, result, site)?;
             } else {
                 let output = out.slot().ok_or_else(|| mismatch(site))?;
                 self.weak.ties.extend(uses.into_iter().map(|i| (output, i)));
@@ -134,11 +144,15 @@ impl Driver<'_> {
         }
         clauses.sort_unstable_by_key(|(i, _)| *i);
         let clauses = clauses.into_iter().map(|(_, c)| c).collect();
+        let limit = self.cells.len();
+        self.complete_thunks(owner, &families, &action, site)?;
+        self.effects.parents.remove(&owner);
         let mut code = Code {
             snapshot: true,
             first,
             body_end,
-            limit: self.cells.len(),
+            limit,
+            extent: self.cells.len(),
             value: raw.slot(),
             out: out.slot(),
             after: self.steps.len(),

@@ -41,6 +41,7 @@ pub(crate) struct Code {
     pub first: usize,
     pub body_end: usize,
     pub limit: usize,
+    pub extent: usize,
     pub value: Option<usize>,
     pub out: Option<usize>,
     pub after: usize,
@@ -136,7 +137,8 @@ impl Op {
                     && h.after <= steps.len()
                     && h.first <= h.body_end
                     && h.body_end <= h.limit
-                    && (h.limit == 0 || mask(h.limit - 1).is_some())
+                    && h.limit <= h.extent
+                    && (h.extent == 0 || mask(h.extent - 1).is_some())
                     && (h.snapshot || h.tail_only(pc, steps))
                     && port(h.value)
                     && port(h.out)
@@ -206,6 +208,8 @@ struct Return {
     dest: Option<usize>,
     // Only recursive installations can reenter the same arm's code.
     arm: Option<Snapshot>,
+    // A suspended body may call a saved instance of its own code.
+    caller: Option<Body>,
 }
 
 #[derive(Clone)]
@@ -213,7 +217,7 @@ pub(super) struct Capture {
     owner: usize,
     request: Request,
     next: usize,
-    locals: Option<Snapshot>,
+    locals: Option<Body>,
     choices: Choices,
 }
 
@@ -222,8 +226,36 @@ struct Request {
     send: usize,
     above: Saved<Frame>,
     hidden: Vec<usize>,
-    detached: Vec<Snapshot>,
+    detached: Vec<Body>,
     payload: Option<Slot>,
+}
+
+// Late callback alternatives are part of the action, even though their
+// code and registers follow the handler arms in the image.
+#[derive(Clone)]
+struct Body {
+    main: Snapshot,
+    extra: Option<Snapshot>,
+}
+
+impl Body {
+    fn take(h: &Code, cells: &[Slot]) -> Option<Self> {
+        let extra = if h.limit < h.extent {
+            Some(Snapshot::take(cells, h.limit..h.extent)?)
+        } else {
+            None
+        };
+        Some(Self {
+            main: Snapshot::take(cells, h.first..h.body_end)?,
+            extra,
+        })
+    }
+    fn restore(&self, cells: &mut [Slot], choices: &mut Choices) {
+        self.main.restore(cells, choices);
+        if let Some(extra) = &self.extra {
+            extra.restore(cells, choices)
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -395,7 +427,13 @@ impl Runtime {
                     } else {
                         None
                     };
+                    let caller = if source.is_some() && *owner < pc && pc <= h.after {
+                        Some(Body::take(h, cells)?)
+                    } else {
+                        None
+                    };
                     Some(Return {
+                        caller,
                         pc,
                         dest: *dest,
                         arm,
@@ -418,7 +456,8 @@ impl Runtime {
                 if let Some(locals) = &saved.locals {
                     locals.restore(cells, choices);
                 }
-                for other in &saved.request.detached {
+                // ScriptFair.overlap: the innermost copy wins.
+                for other in saved.request.detached.iter().rev() {
                     other.restore(cells, choices);
                 }
                 if source.is_some() {
@@ -487,9 +526,10 @@ impl Runtime {
                 // The resumed body can lie outside the new delimiter's
                 // register interval. Include it in subsequent captures.
                 if *detached {
-                    request
-                        .detached
-                        .push(Snapshot::take(cells, h.first..h.body_end)?);
+                    request.detached.push(Body::take(h, cells)?);
+                    if let Some(parent) = frame.back.as_ref().and_then(|b| b.caller.as_ref()) {
+                        parent.restore(cells, choices);
+                    }
                 }
                 request.hidden.extend(
                     hidden
@@ -507,8 +547,8 @@ impl Runtime {
                     .skip(start)
                     .find(|(_, a)| a.operation == q.operation)
             {
-                let locals = if h.snapshot && h.first < h.body_end {
-                    Some(Snapshot::take(cells, h.first..h.body_end)?)
+                let locals = if h.snapshot && (h.first < h.body_end || h.limit < h.extent) {
+                    Some(Body::take(h, cells)?)
                 } else {
                     None
                 };
@@ -543,6 +583,9 @@ fn deliver(
 ) -> Option<usize> {
     let value = read(result, cells);
     if let Some(back) = frame.back {
+        if let Some(parent) = back.caller {
+            parent.restore(cells, choices);
+        }
         if let Some(arm) = back.arm {
             arm.restore(cells, choices);
         }

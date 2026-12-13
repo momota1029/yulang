@@ -19,6 +19,12 @@ pub(crate) enum Source {
 
 #[derive(Clone)]
 pub(crate) enum Closing {
+    // Forward to code for alternatives discovered at the recursive join.
+    Route {
+        from: usize,
+        tags: Vec<usize>,
+        target: usize,
+    },
     Pack {
         layout: Vec<Source>,
         to: usize,
@@ -47,6 +53,16 @@ impl Closing {
     ) -> bool {
         let closure = |i| kind(i) == Kind::Closure && mask(i).is_some();
         match self {
+            Self::Route { from, tags, target } => {
+                closure(*from)
+                    && pc < *target
+                    && *target < steps.len()
+                    && tags.is_sorted()
+                    && tags.iter().all(|&t| {
+                        matches!(steps.get(t),Some(Step::Handler(c))
+                            if matches!(c.as_ref(),Op::Closing(Self::Pack{..})))
+                    })
+            }
             Self::Pack { layout, to } => {
                 closure(*to)
                     && layout.iter().all(|s| match *s {
@@ -113,6 +129,14 @@ impl Closing {
         choices: &mut Choices,
     ) -> Option<usize> {
         match self {
+            Self::Route { from, tags, target } => {
+                let Slot::Closure(c) = cells.get(*from)? else {
+                    return None;
+                };
+                if tags.binary_search(&c.tag).is_ok() {
+                    return Some(*target);
+                }
+            }
             Self::Pack { layout, to } => {
                 let fields = layout
                     .iter()

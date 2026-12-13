@@ -22,6 +22,14 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let root = self.effects.origin(from);
+        if let Some(index) = self
+            .effects
+            .tails
+            .iter()
+            .rposition(|f| f.table.as_ref().is_some_and(|t| t.root == root))
+        {
+            return self.loop_thunk(index, from, env, arg, site);
+        }
         if !self.effects.families.contains(&root) {
             return self.dispatch(from, site, |d, v| d.supply(env, v, arg.clone(), site));
         }
