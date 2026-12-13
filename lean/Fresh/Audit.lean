@@ -64,6 +64,10 @@ open Fresh
 #print axioms Fresh.ScriptTail.parallel
 #print axioms Fresh.ScriptTail.rotate
 #print axioms Fresh.ScriptTail.cost
+#print axioms Fresh.ScriptFair.exact
+#print axioms Fresh.ScriptFair.fair
+#print axioms Fresh.ScriptFair.overlap
+#print axioms Fresh.ScriptFair.same_code
 #print axioms Fresh.ScriptEscape.exact
 #print axioms Fresh.ScriptEscape.size
 #print axioms Fresh.ScriptEscape.escape

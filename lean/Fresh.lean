@@ -17,6 +17,7 @@ import Fresh.WeakCalls
 import Fresh.TypeAlias
 import Fresh.ScriptHandler
 import Fresh.ScriptTail
+import Fresh.ScriptFair
 import Fresh.ScriptEscape
 import Fresh.ScriptDispatch
 import Fresh.LogicRest
