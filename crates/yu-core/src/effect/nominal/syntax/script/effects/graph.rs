@@ -36,16 +36,71 @@ impl Graph {
         action: &mut [Occurrence],
         routes: &HashMap<usize, Routes>,
     ) -> Self {
+        if action.is_empty() {
+            return Self {
+                owner,
+                end: steps.len(),
+                edges: Vec::new(),
+            };
+        }
+        action.sort_by_key(|q| q.pc);
+        let (g, cyclic) = Self::build(owner, steps, routes);
+        // Keep cycles when a whole suffix is later represented by a
+        // single resume PC. Two different sends do not imply a loop.
+        if cyclic {
+            let parts = partition(&g.edges, std::iter::empty());
+            for q in action {
+                let i = q.pc - owner;
+                q.repeats |= parts.members[parts.index[i]].len() > 1 || g.edges[i].contains(&i);
+            }
+        }
+        g
+    }
+
+    // ScriptCall.once. A repeated summary or two requests at one
+    // instruction already violate the single-event premise. Otherwise
+    // test all sites together, starting at their strict successors.
+    pub fn multiple(
+        owner: usize,
+        steps: &[Step],
+        routes: &HashMap<usize, Routes>,
+        sends: &[Occurrence],
+        calls: impl Iterator<Item = usize>,
+    ) -> bool {
+        if sends.iter().any(|q| q.repeats) {
+            return true;
+        }
+        let mut sites = HashSet::new();
+        for pc in sends.iter().map(|q| q.pc).chain(calls) {
+            if !sites.insert(pc) {
+                return true;
+            }
+        }
+        let (g, _) = Self::build(owner, steps, routes);
+        let start = sites
+            .iter()
+            .flat_map(|pc| g.edges[pc - owner].iter().copied())
+            .collect();
+        let live = g.reach(start);
+        sites.iter().any(|pc| live[pc - owner])
+    }
+
+    fn reach(&self, mut todo: Vec<usize>) -> Vec<bool> {
+        let mut live = vec![false; self.edges.len()];
+        while let Some(i) = todo.pop() {
+            if !std::mem::replace(&mut live[i], true) {
+                todo.extend(&self.edges[i]);
+            }
+        }
+        live
+    }
+
+    fn build(owner: usize, steps: &[Step], routes: &HashMap<usize, Routes>) -> (Self, bool) {
         let mut g = Self {
             owner,
             end: steps.len(),
-            edges: Vec::new(),
+            edges: vec![Vec::new(); steps.len() - owner],
         };
-        if action.is_empty() {
-            return g;
-        }
-        action.sort_by_key(|q| q.pc);
-        g.edges.resize_with(steps.len() - owner, Vec::new);
         let mut returns = HashMap::new();
         let mut cyclic = false;
         for (pc, step) in steps.iter().enumerate().skip(owner + 1) {
@@ -71,8 +126,10 @@ impl Graph {
                     Control::Finish { owner: id, .. } => {
                         if let Some(&ret) = returns.get(id) {
                             g.edges[pc - owner].push(ret);
+                            continue;
                         }
-                        continue;
+                        // A transparent function boundary has just
+                        // one normal exit, with no handler routes.
                     }
                     _ => (),
                 },
@@ -80,16 +137,7 @@ impl Graph {
             }
             g.edge(pc, pc + 1);
         }
-        // Keep cycles when a whole suffix is later represented by a
-        // single resume PC. Two different sends do not imply a loop.
-        if cyclic {
-            let parts = partition(&g.edges, std::iter::empty());
-            for q in action {
-                let i = q.pc - owner;
-                q.repeats |= parts.members[parts.index[i]].len() > 1 || g.edges[i].contains(&i);
-            }
-        }
-        g
+        (g, cyclic)
     }
 
     fn edge(&mut self, from: usize, to: usize) {
@@ -148,12 +196,7 @@ impl Graph {
         if earliest.is_empty() {
             return Rc::from([]);
         }
-        let mut live = vec![false; self.edges.len()];
-        while let Some(i) = todo.pop() {
-            if !std::mem::replace(&mut live[i], true) {
-                todo.extend(&self.edges[i]);
-            }
-        }
+        let live = self.reach(todo);
         // A single resume instruction can stand for several successive
         // requests. Retain their source order at that site.
         action

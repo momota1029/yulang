@@ -1,0 +1,154 @@
+#![cfg(feature = "syntax")]
+//! Recursive callers can be inside a first-class continuation. The
+//! same code may also be active at the point that resumes it.
+use yu_core::effect::nominal::syntax::{
+    Cause, Prelude,
+    script::{RunError, Script},
+};
+
+const PROGRAM: &str = include_str!("../../../examples/playground/fair-bind.yu");
+const SAVE: &str = r"act ask:
+    our get: () -> int
+my add n x = if n==0: ask::get() else: x + add (n-1) (x+1)
+my suspend(action: [ask] _) = catch action:
+    ask::get(), k -> k
+    x -> (\y -> x)
+my again = suspend(add 3 1)
+again 10
+again 100";
+
+fn compile(src: &str) -> Script {
+    Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+}
+
+fn trace(src: &str, depth: usize) -> String {
+    let mut stdout = Vec::new();
+    compile(src).run(&mut stdout, depth).unwrap();
+    String::from_utf8(stdout).unwrap()
+}
+
+#[test]
+fn demand_reaches_new_rows_and_advances_existing_ones() {
+    assert_eq!(
+        trace(PROGRAM, 4),
+        "[0]\n[10]\n[1]\n[20]\n[2]\n[11]\n[3]\n[30]\n"
+    );
+    let nested = PROGRAM.replace(
+        "(naturals 0)",
+        r"(fair_bind (naturals 0) (\n -> naturals (n*100) ()))",
+    );
+    assert_eq!(
+        trace(&nested, 16),
+        "[0]\n[1000]\n[1]\n[10]\n[2]\n[1001]\n[3]\n[2000]\n"
+    );
+}
+
+#[test]
+fn a_finite_input_can_skip_rows_and_exhaust_the_last_one() {
+    let src = PROGRAM
+        .replace(
+            "(naturals 0)",
+            "(append (pure 1) (append (pure 2) (pure 3)))",
+        )
+        .replace("naturals (n * 10) ()", "if n==2: empty() else: n");
+    assert_eq!(trace(&src, 8), "[1]\n[3]\n[]\n[]\n[]\n[]\n[]\n[]\n");
+    let one = PROGRAM.split_once("my b =").unwrap().0.replace(
+        "(naturals 0)",
+        r#"(append (pure 8) (\() -> builtin::abort "too early"))"#,
+    );
+    assert_eq!(trace(&one, 8), "[80]\n");
+}
+
+#[test]
+fn replay_keeps_the_live_recursion_limit_and_restores_parallel_arguments() {
+    let script = compile(SAVE);
+    assert!(matches!(
+        script.run(&mut Vec::new(), 3),
+        Err(RunError::Timeout)
+    ));
+    assert_eq!(script.run(&mut Vec::new(), 4).unwrap(), ["16", "106"]);
+    let swapped = SAVE
+        .replace("n x =", "n x y =")
+        .replace("x + add (n-1) (x+1)", "x + add (n-1) y x")
+        .replace("add 3 1", "add 3 1 20");
+    assert_eq!(
+        compile(&swapped).run(&mut Vec::new(), 4).unwrap(),
+        ["32", "122"]
+    );
+    assert_eq!(
+        script.control_words(),
+        compile(&SAVE.replace("add 3 1", "add 3000 1")).control_words()
+    );
+}
+
+#[test]
+fn replay_restores_the_locals_and_keeps_writes_to_the_shared_cell() {
+    let src = r"act ask:
+    our get: () -> int
+my $count = 0
+my add n x = if n==0: ask::get() else:
+    my v = add (n-1) (x+1)
+    say x
+    &count = $count + 1
+    x+v
+my suspend(action: [ask] _) = catch action:
+    ask::get(), k -> k
+    x -> (\y -> x)
+my again = suspend(add 3 1)
+again 10
+$count
+again 100
+$count";
+    let mut stdout = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut stdout, 4).unwrap(),
+        ["16", "3", "106", "6"]
+    );
+    assert_eq!(stdout, b"3\n2\n1\n3\n2\n1\n");
+}
+
+#[test]
+fn recursive_requests_still_require_reinstallation_if_another_can_follow() {
+    let twice = r"act ask:
+    our get: () -> int
+my add n x = if n==0: ask::get() else: ask::get() + add (n-1) (x+1)
+catch (add 3 1): ask::get(), k -> (k 10)+(k 100)";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(twice.into())
+        .err()
+        .unwrap();
+    assert!(matches!(err.cause, Cause::Unhandled(_)), "{err:?}");
+    let wrapped = twice.split_once("catch (add").unwrap().0.to_owned()
+        + "my h(a:[ask] _) = catch a: ask::get(), k -> h(k 10)\nh(add 3 1)";
+    assert_eq!(compile(&wrapped).run(&mut Vec::new(), 4).unwrap(), ["40"]);
+}
+
+#[test]
+fn reentry_cannot_make_a_protected_callback_visible_to_an_inner_handler() {
+    let src = r"act ask:
+    our get: () -> int
+my add(n, x, f: _ -> _) = if n==0: f x else: x + add (n-1) (x+1) f
+my inside(g: _ -> _) = catch (add 3 1 g): ask::get(), _ -> 111
+catch (inside (\x -> ask::get())): ask::get(), k -> k 100";
+    assert_eq!(compile(src).run(&mut Vec::new(), 4).unwrap(), ["106"]);
+    let exposed = src.replace("-> _", "-> [ask] _");
+    assert_eq!(compile(&exposed).run(&mut Vec::new(), 4).unwrap(), ["111"]);
+}
+
+#[test]
+fn the_outer_handler_observes_exactly_the_rows_and_elements_demanded() {
+    let src = PROGRAM.replace("my naturals", "act log:\n    our put: int -> ()\nmy capture(a: [log] _) = catch a: log::put n, k -> {say n;capture(k())}\nmy naturals")
+        .replace("if search::pick(): n else: naturals (n + 1) ()",
+            "{log::put n; if search::pick(): n else: naturals (n + 1) ()}");
+    let (head, body) = src.split_once("my rows").unwrap();
+    let body = body.trim_end().replace('\n', "\n    ");
+    let src = format!("{head}my test () =\n    my rows{body}\ncapture (test())");
+    assert_eq!(
+        trace(&src, 16),
+        "0\n0\n[0]\n1\n10\n[10]\n1\n[1]\n2\n20\n[20]\n2\n[2]\n11\n[11]\n3\n[3]\n3\n30\n[30]\n"
+    );
+}

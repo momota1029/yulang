@@ -3,7 +3,7 @@
 [§5.2–5.5](../../spec/05-effects.md) の試験例。操作を処理した後、継続は同じ handler に
 自動では包まれない。継続を二度呼べることに加え、後でもう一方を呼べる形で返す必要がある。
 [LogicT の論文](https://okmij.org/ftp/papers/LogicT.pdf) の `msplit`、公平な選択と結合、
-`once`、`ifte` を目標にする。以下は構文解析を通した候補で、言語仕様や標準 API の追加決定は含まない。
+`once`、`ifte` を目標にする。以下は Yulang で書く使用例で、言語仕様や標準 API の追加決定は含まない。
 
 ```yulang
 act search:
@@ -93,7 +93,25 @@ my second = case first:
 [ScriptFair](ScriptFair.lean) の `exact` と `fair` は、引数の位置を入れ替える操作と
 `LogicFair` の列の対応を扱う。[照合の手順](Coverage.md) では、空列や重複を含む
 有限列と無限列を組み合わせ、通常の実行器の出力と比較する。
-この検査では `fair_bind` は呼び出していない。列の公平性の定理から
+
+[fair-bind.yu](../../examples/playground/fair-bind.yu) では `fair_bind` に外側の
+無限列と、各解から別の無限列を作る関数を渡す。先頭8解は
+`0, 10, 1, 20, 2, 11, 3, 30` となる。[ScriptBind](ScriptBind.lean) の
+`stable`、`unfold`、`fair` は各行に少なくとも一つ解がある場合、
+`diagonal` と同じ位置の上界が無限行でも成り立つことを示す。
+空行を含む有限行は `bindRows` で別に照合する。
+
+[再帰呼び出し](../../crates/yu-core/src/effect/nominal/syntax/script/effects/tail/invoke.rs)
+では、同じ定義の同じ引数配置に戻るとき、途中の処理と引数を保存する。
+[復帰処理](../../crates/yu-core/src/recursive/branch/vm/handlers/call.rs) は、
+再開する継続の中に同じ関数が含まれる場合、その関数が復元する範囲も退避する。
+[ScriptCall](ScriptCall.lean) は退避範囲が十分な場合の復元と、呼び出しと要求の
+位置が経路上で互いに排他的な場合の要求回数を扱う。
+
+この再帰呼び出しの戻り値はスカラーに限る。新たな handler をまたぐ場合、
+引数の関数からもその handler が見え、外に出る要求が元の handler で扱う
+親の範囲に収まることを検査する。要求が繰り返される可能性を保守的に残すため、
+実際には一度しか要求しないコードでも拒否することがある。列の公平性の定理から
 高階再帰のコード生成の正しさや評価の停止性は導けない。
 
 ## 実装との境界

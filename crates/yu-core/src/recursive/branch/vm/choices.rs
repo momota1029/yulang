@@ -9,7 +9,14 @@ pub(super) struct Choices {
     pending: Vec<Frame>,
     // A detached resume may jump backwards into an older code region.
     // Lexical PCs are comparable only within one invocation.
-    boundaries: Vec<usize>,
+    boundaries: Vec<Boundary>,
+    calls: usize,
+}
+
+#[derive(Clone)]
+struct Boundary {
+    floor: usize,
+    call: bool,
 }
 
 #[derive(Clone)]
@@ -32,36 +39,56 @@ impl Choices {
     pub fn cut(&mut self, start: usize, detached: usize) -> Option<Self> {
         let split = self.boundaries.len().checked_sub(detached)?;
         let mut boundaries = self.boundaries.split_off(split);
-        let mut i = boundaries.first().copied().unwrap_or(self.pending.len());
+        let mut i = boundaries.first().map_or(self.pending.len(), |b| b.floor);
         while i > self.floor() && self.pending[i - 1].start > start {
             i -= 1;
         }
+        let mut calls = 0;
         for b in &mut boundaries {
-            *b -= i;
+            b.floor -= i;
+            calls += usize::from(b.call);
         }
+        self.calls -= calls;
         Some(Self {
+            calls,
             pending: self.pending.split_off(i),
             boundaries,
         })
     }
 
     fn floor(&self) -> usize {
-        self.boundaries.last().copied().unwrap_or(0)
+        self.boundaries.last().map_or(0, |b| b.floor)
     }
 
-    pub fn enter(&mut self) {
-        self.boundaries.push(self.pending.len());
+    // Suspension transfers the dynamic call depth along with its
+    // pending branches. An escaped resumption itself is not a call.
+    pub fn calls(&self) -> usize {
+        self.calls
+    }
+
+    pub fn enter(&mut self, call: bool) {
+        self.calls += usize::from(call);
+        self.boundaries.push(Boundary {
+            floor: self.pending.len(),
+            call,
+        });
     }
 
     pub fn leave(&mut self) -> Option<()> {
-        self.pending.truncate(self.boundaries.pop()?);
+        let b = self.boundaries.pop()?;
+        self.calls -= usize::from(b.call);
+        self.pending.truncate(b.floor);
         Some(())
     }
 
     pub fn restore(&mut self, inside: &Self) {
         let base = self.pending.len();
+        self.calls += inside.calls;
         self.boundaries
-            .extend(inside.boundaries.iter().map(|offset| base + offset));
+            .extend(inside.boundaries.iter().map(|b| Boundary {
+                floor: base + b.floor,
+                call: b.call,
+            }));
         for pending in &inside.pending {
             let mut frame = pending.clone();
             frame.covered = match self.pending.last() {

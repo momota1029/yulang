@@ -8,6 +8,8 @@ use crate::{
 };
 use std::{ops::Range, rc::Rc, sync::Arc};
 
+mod call;
+pub(crate) use call::Call;
 mod closure;
 pub(super) use closure::Closure;
 pub(crate) use closure::{Closing, Kind, Source};
@@ -16,6 +18,7 @@ pub(crate) use closure::{Closing, Kind, Source};
 pub(crate) enum Op {
     Closing(Closing),
     Enter(Code),
+    Invoke(Call),
     Perform(Send),
     Yield(usize),
     Pass(usize),
@@ -146,6 +149,7 @@ impl Op {
                         .iter()
                         .all(|a| pc < a.entry && a.entry < h.after && port(a.payload))
             }
+            Self::Invoke(call) => scope(call.owner).is_some_and(|h| call.valid(h, transfer)),
             Self::Perform(q) => port(q.payload) && port(q.reply),
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
             Self::Resume {
@@ -209,7 +213,7 @@ struct Return {
     // Only recursive installations can reenter the same arm's code.
     arm: Option<Snapshot>,
     // A suspended body may call a saved instance of its own code.
-    caller: Option<Body>,
+    caller: Option<(usize, Body)>,
 }
 
 #[derive(Clone)]
@@ -361,6 +365,7 @@ impl Runtime {
                 });
                 Some(pc)
             }
+            Op::Invoke(call) => call.execute(self, pc, steps, cells, choices),
             Op::Perform(q) => self.dispatch(
                 Request {
                     send: pc - 1,
@@ -427,8 +432,10 @@ impl Runtime {
                     } else {
                         None
                     };
-                    let caller = if source.is_some() && *owner < pc && pc <= h.after {
-                        Some(Body::take(h, cells)?)
+                    let caller = if source.is_some()
+                        && let Some(id) = saved.conflict(pc, steps)
+                    {
+                        Some((id, Body::take(table(steps, id)?, cells)?))
                     } else {
                         None
                     };
@@ -461,7 +468,7 @@ impl Runtime {
                     other.restore(cells, choices);
                 }
                 if source.is_some() {
-                    choices.enter();
+                    choices.enter(false);
                 }
                 choices.restore(&saved.choices);
                 put(q.reply, reply, cells, choices)?;
@@ -526,9 +533,15 @@ impl Runtime {
                 // The resumed body can lie outside the new delimiter's
                 // register interval. Include it in subsequent captures.
                 if *detached {
-                    request.detached.push(Body::take(h, cells)?);
-                    if let Some(parent) = frame.back.as_ref().and_then(|b| b.caller.as_ref()) {
+                    if let Some((outer, parent)) =
+                        frame.back.as_ref().and_then(|b| b.caller.as_ref())
+                    {
+                        request
+                            .detached
+                            .push(Body::take(table(steps, *outer)?, cells)?);
                         parent.restore(cells, choices);
+                    } else {
+                        request.detached.push(Body::take(h, cells)?);
                     }
                 }
                 request.hidden.extend(
@@ -583,7 +596,7 @@ fn deliver(
 ) -> Option<usize> {
     let value = read(result, cells);
     if let Some(back) = frame.back {
-        if let Some(parent) = back.caller {
+        if let Some((_, parent)) = back.caller {
             parent.restore(cells, choices);
         }
         if let Some(arm) = back.arm {

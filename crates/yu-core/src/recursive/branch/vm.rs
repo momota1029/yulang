@@ -274,6 +274,9 @@ impl Program {
             match *step {
                 Step::Handler(ref op) => {
                     pc = handlers.execute(op, pc, steps, &mut machine.stack, &mut choices)?;
+                    if choices.calls() >= depth {
+                        return Some(Exit::Return(Outcome::Timeout));
+                    }
                 }
                 Step::List(ref op) => {
                     let slot = match op.execute(&machine.stack, &mut walks)? {
@@ -305,7 +308,12 @@ impl Program {
                     }
                 }
                 Step::Eval(i) => {
-                    let x = match machine.eval(exe, first + i, Value::Bit(false), depth)? {
+                    let x = match machine.eval(
+                        exe,
+                        first + i,
+                        Value::Bit(false),
+                        depth - choices.calls(),
+                    )? {
                         Exit::Return(Some(x)) if x.atom()?.tag.is_none() => x,
                         Exit::Return(Some(_)) => return None,
                         Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),

@@ -2,11 +2,16 @@
 //! Keep the identity of the resolved definition and the active delimiters.
 //! ScriptTail.parallel requires staging before rebinding any parameter.
 use super::*;
+
+mod invoke;
 use crate::effect::nominal::syntax::script::bindings::Definition;
 
 pub(super) struct Loop {
     body: Node,
     entry: usize,
+    first: usize,
+    start: usize,
+    returns: Vec<invoke::Use>,
     depth: usize,
     pub(super) active: Vec<usize>,
     pub(super) table: Option<late::Table>,
@@ -20,64 +25,46 @@ impl Driver<'_> {
         &mut self,
         f: &Definition,
         local: &mut Env,
+        bound_at: Option<usize>,
         site: &Node,
     ) -> Check<Data> {
         if !f.self_reference {
             return self.call_body(local, &f.body);
         }
-        if let Some(frame) = self
-            .effects
-            .tails
-            .iter()
-            .rev()
-            .find(|frame| frame.body == f.body)
+        // A partial application already bound before this region is an
+        // input to it, even when it calls the very same definition.
+        if let Some(index) =
+            self.effects.tails.iter().rposition(|frame| {
+                frame.body == f.body && bound_at.is_none_or(|pc| pc >= frame.entry)
+            })
         {
+            let frame = &self.effects.tails[index];
             if !frame.transferable
-                || self.depth != frame.depth + 1
                 || frame.initial.names.len() != local.names.len()
                 || frame.initial.names.iter().any(|(key, x)| {
                     matches!(x,Data::Tuple(t) if t.is_empty())
                         && !matches!(local.get(key),Some(Data::Tuple(t)) if t.is_empty())
                 })
-                || !result_position(site, &f.body)
-                || frame.active != self.effects.active
                 || frame.initial.exits != local.exits
                 || frame.initial.loop_label != local.loop_label
                 || frame.initial.condition != local.condition
-                || !self
-                    .effects
-                    .same_visibility(&frame.initial.visible, &local.visible)
             {
                 return Err(unsupported(site));
             }
             let entry = frame.entry;
-            let params = frame
-                .params
-                .iter()
-                .map(|(name, to)| {
-                    let value = local.get(name).ok_or_else(|| unsupported(site))?.clone();
-                    let arg = if let Data::Callback(f) = &value {
-                        let Some(Data::Callback(original)) = frame.initial.get(name) else {
-                            return Err(mismatch(site));
-                        };
-                        let Some(table) = &frame.table else {
-                            return Err(unsupported(site));
-                        };
-                        let Data::Closure(i) = f.callee else {
-                            return Err(unsupported(site));
-                        };
-                        if !table.accepts(self.effects.origin(i))
-                            || !original.interchangeable(f, local, &self.effects)
-                        {
-                            return Err(unsupported(site));
-                        }
-                        Data::Closure(i)
-                    } else {
-                        value
-                    };
-                    Ok((arg, *to))
-                })
-                .collect::<Check<Vec<_>>>()?;
+            let params = frame.arguments(local, &self.effects, site)?;
+            if self.depth != frame.depth + 1
+                || !result_position(site, &f.body)
+                || frame.active != self.effects.active
+            {
+                return self.invoke_recursive(index, local, params, site);
+            }
+            if !self
+                .effects
+                .same_visibility(&frame.initial.visible, &local.visible)
+            {
+                return Err(unsupported(site));
+            }
             let mut moves = Vec::with_capacity(params.len());
             for (arg, to) in params {
                 let from = if let Data::Closure(i) = arg {
@@ -102,6 +89,7 @@ impl Driver<'_> {
         names.sort_unstable();
         let mut params = Vec::new();
         let mut transferable = true;
+        let first = self.cells.len();
         let table = self.prepare_thunks(local, &names, site)?;
         for name in names {
             let value = local.names.get_mut(&name).unwrap();
@@ -109,6 +97,17 @@ impl Driver<'_> {
                 Data::Scalar(_, e) | Data::Inferred(e) => {
                     let slot = self.cells.len();
                     *value = self.inferred(e.clone());
+                    params.push((name, slot));
+                }
+                Data::Callback(cb) if !cb.unit_thunk() => {
+                    // Unlike the rotating thunks, each other callback
+                    // must retain its original set of entry points.
+                    let Port::Closure(from) = self.port(cb.callee.clone(), site)? else {
+                        return Err(unsupported(site));
+                    };
+                    let slot = self.copy_closure(from, site)?;
+                    self.steps.push(Step::Set { to: slot, from });
+                    Rc::make_mut(cb).callee = Data::Closure(slot);
                     params.push((name, slot));
                 }
                 Data::Callback(cb) if table.is_some() => {
@@ -121,7 +120,14 @@ impl Driver<'_> {
                 _ => transferable = false,
             }
         }
+        if transferable {
+            params.sort_unstable_by_key(|(_, to)| *to);
+            self.steps.push(Step::Jump(self.steps.len() + 1));
+        }
         self.effects.tails.push(Loop {
+            first,
+            start: self.effects.sends.len(),
+            returns: Vec::new(),
             body: f.body.clone(),
             entry: self.steps.len(),
             depth: self.depth,
@@ -132,8 +138,43 @@ impl Driver<'_> {
             params,
         });
         let result = self.call_body(local, &f.body);
-        self.effects.tails.pop();
-        result
+        let frame = self.effects.tails.pop().unwrap();
+        if frame.returns.is_empty() {
+            result
+        } else {
+            self.finish_recursive(frame, result?, site)
+        }
+    }
+}
+
+impl Loop {
+    fn arguments(&self, local: &Env, effects: &Effects, site: &Node) -> Check<Vec<(Data, usize)>> {
+        self.params
+            .iter()
+            .map(|(name, to)| {
+                let arg = local.get(name).ok_or_else(|| unsupported(site))?;
+                let value = match (self.initial.get(name), arg) {
+                    (Some(Data::Callback(original)), Data::Callback(f)) => {
+                        let Data::Closure(i) = f.callee else {
+                            return Err(unsupported(site));
+                        };
+                        let root = effects.origin(i);
+                        let related = if original.unit_thunk() {
+                            self.table.as_ref().is_some_and(|t| t.accepts(root))
+                        } else {
+                            root == effects.origin(*to)
+                        };
+                        if !related || !original.interchangeable(f, local, effects) {
+                            return Err(unsupported(site));
+                        }
+                        Data::Closure(i)
+                    }
+                    (Some(Data::Inferred(_)), Data::Scalar(..) | Data::Inferred(_)) => arg.clone(),
+                    _ => return Err(mismatch(site)),
+                };
+                Ok((value, *to))
+            })
+            .collect()
     }
 }
 

@@ -40,9 +40,10 @@ impl Driver<'_> {
         let mut first: Option<&Callback> = None;
         for name in names {
             if let Some(Data::Callback(f)) = local.get(name) {
-                if !f.unit_thunk()
-                    || first.is_some_and(|a| !a.interchangeable(f, local, &self.effects))
-                {
+                if !f.unit_thunk() {
+                    continue;
+                }
+                if first.is_some_and(|a| !a.interchangeable(f, local, &self.effects)) {
                     return Ok(None);
                 }
                 first = Some(f);

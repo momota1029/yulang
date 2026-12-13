@@ -10,6 +10,7 @@ use super::{
 pub(super) struct Partial {
     def: Rc<Definition>,
     next: usize,
+    bound_at: Option<usize>,
     pub(super) local: Env,
     protected: bool,
 }
@@ -105,9 +106,10 @@ impl Driver<'_> {
         }
         part.next += 1;
         if part.next < f.params.len() {
+            part.bound_at.get_or_insert(self.steps.len());
             return Ok(Data::Partial(Rc::new(part)));
         }
-        self.finish(f, part.local, site)
+        self.finish(f, part.local, part.bound_at, site)
     }
 
     pub(super) fn receiver(
@@ -125,15 +127,22 @@ impl Driver<'_> {
             .ok_or_else(|| unsupported(site))?;
         part.local.insert(name.clone(), value);
         if !part.def.params.is_empty() {
+            part.bound_at = Some(self.steps.len());
             return Ok(Data::Partial(Rc::new(part)));
         }
         part.local.inherit(env);
-        self.finish(&part.def, part.local, site)
+        self.finish(&part.def, part.local, None, site)
     }
 
-    fn finish(&mut self, f: &Definition, mut local: Env, site: &Node) -> Check<Data> {
+    fn finish(
+        &mut self,
+        f: &Definition,
+        mut local: Env,
+        bound_at: Option<usize>,
+        site: &Node,
+    ) -> Check<Data> {
         let v = self
-            .function_body(f, &mut local, site)
+            .function_body(f, &mut local, bound_at, site)
             .map_err(|mut diagnostic| {
                 // Imported definitions live in a different source buffer. Keep
                 // their cause, but report the offending use in this source.
@@ -199,6 +208,7 @@ impl Partial {
             local: Env::at(def.position),
             def,
             next: 0,
+            bound_at: None,
             protected: false,
         }
     }

@@ -13,8 +13,9 @@ target/debug/yulang run examples/playground/all-paths.yu
 target/debug/yulang run examples/playground/step-search.yu
 target/debug/yulang run examples/playground/msplit.yu
 target/debug/yulang run examples/playground/interleave.yu
+target/debug/yulang run examples/playground/fair-bind.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -91,10 +92,22 @@ say (h (ask::get() * 10 + ask::get()))
 自分自身への末尾呼び出しでは、次の引数を全て退避してから引数の位置に書き戻し、
 同じ命令列の先頭へ戻る。基本型の引数と、同じ可視範囲と許可を持つ単位引数の
 関数を扱う。新たに加わる残りの計算については、呼び先の集合が一つに定まり、
-要求が元の計算の行に収まる場合に対応する。任意の高階再帰や
-`fair_bind` の一般的な実行は未対応。実行例の検査は
+要求が元の計算の行に収まる場合に対応する。実行例の検査は
 [script_tail.rs](../crates/yu-core/tests/script_tail.rs) と
 [script_fair.rs](../crates/yu-core/tests/script_fair.rs) にある。
+
+### それぞれの解から新しい探索を始める
+
+[fair-bind.yu](playground/fair-bind.yu) は、外側の探索で得た各自然数 `n` から
+`10 * n` に始まる無限列を作る。`fair_bind` は先頭の列と残りの探索を
+`interleave` で交互に進める。最初の8回は順に `[0]`、`[10]`、`[1]`、
+`[20]`、`[2]`、`[11]`、`[3]`、`[30]` を表示する。いずれの列も終わるのを
+待たずに次の列に進めるが、次の解を探す計算自体が停止しない場合は待ち続ける。
+
+再帰呼び出しの後に処理が残る場合は、戻り先と局所変数を継続と一緒に保存する。
+呼び出しごとに `--depth` の残りが一つ減り、復帰時に戻る。
+[script_bind.rs](../crates/yu-core/tests/script_bind.rs) では、探索の入れ子、
+空の列、同じ継続の再利用、共有変数、要求の可視性も調べる。
 
 ### 探索結果のリスト
 
