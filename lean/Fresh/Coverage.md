@@ -98,6 +98,9 @@
   生成に成功する条件、入口で使える型、実行結果を結ぶ。
   [Returns.Program.end_to_end](UnionProgramProof.lean) は、操作を転送する再帰関数と
   その結果をタグに包む呼び出し側を同じ関数群に入れ、モジュール初期化も扱う。
+  [元の式の型判断](UnionProgramJudgment.lean) は、再帰群とその全入口で method の選択と
+  公開する型の関係を共有する。[初期化の検査](UnionProgramStartup.lean) も同じ式を使う。
+  呼び出し側の handler の実行ステップ数は型付けに影響しない。
   [参照実行](UnionProgramRun.lean) は転送先の要求を呼び出し側で処理し、
   生成した表での実行と任意の呼び出し深さで一致する。
   [入力](UnionProgramSource.lean) は文脈ごとの番号と可視な宣言を受け取る。

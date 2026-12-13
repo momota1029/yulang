@@ -10645,10 +10645,33 @@ def recursive (ids : List Nat) (root : Nat := 1) : Returns.Program 0 where
 #guard ((recursive [1]).compile.map fun file =>
     Returns.drive (Returns.load file) 9 0 (.bit false)) == some (.ok (.tagged 0 1 (.bit true)))
 
+def captured (ids : List Nat) : Returns.Program 0 :=
+  { recursive ids with
+    names := [0,1,2,3]
+    decl := fun
+      | 0 => ⟨0,.value (.jump 1 2 (.lit 3 (.bit false)))⟩
+      | 1 => (recursive ids).decl 1
+      | 2 => ⟨12,.value (Returns.Cells.get 13 15 3)⟩
+      | _ => ⟨16,.value (.make 17 0 1 (some (.call 19 1 (.lit 20 (.num 2)))))⟩ }
+
+def start (fuel : Nat) :=
+  ({captured [1] with fuel} : Returns.Program 0).boot [3] |>.map fun file =>
+    Returns.Cells.startup (Returns.Cells.loaded (Returns.load file) 9) 0 (.bit false) .empty [3]
+
+#guard ((captured []).boot [3]).isNone
+#guard ((captured [1,2]).boot [3]).isNone
+#guard ((captured [1]).boot [3,3]).isNone
+#guard start 1 == some .timeout
+#guard start 128 == some (.ok (.tagged 0 1 (.bit true)))
+
 end Fresh.Interval.UnionFlow.ProgramTests
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.end_to_end
 #print axioms Fresh.Interval.UnionFlow.Returns.Program.simulation
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.solution_iff
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.shared
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.together
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.budget
 #print axioms Fresh.Interval.UnionFlow.Tail.Package.compile_program
 #print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.compile_program
 #print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.boot_program

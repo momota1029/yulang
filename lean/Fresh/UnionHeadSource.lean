@@ -37,14 +37,16 @@ def Source.result (m : Source) (i : Nat) := (m.defs i).body.slot
     nothing. The original interval rules still type all the arguments. -/
 def Flow (s : Env) (x y : Nat) := ∀ k, s x = some k → s y = some k
 
-def Raw.Rule (m : Source) (s : Env) : Raw → Prop
+def Raw.Requires (result : Nat → Nat) (s : Env) : Raw → Prop
   | .scalar e => s e.slot = some .scalar
   | .make x o .. => s x = some (.named o)
   | .read _ | .abort .. => True
-  | .bind a b => a.Rule m s ∧ b.Rule m s
-  | .branch x _ a b => a.Rule m s ∧ b.Rule m s ∧ Flow s a.slot x ∧ Flow s b.slot x
-  | .jump x i _ => Flow s (m.result i) x
-  | .cases x _ fs a => a.Rule m s ∧ ∀ i ∈ fs.toList, Flow s (m.result i) x
+  | .bind a b => a.Requires result s ∧ b.Requires result s
+  | .branch x _ a b => a.Requires result s ∧ b.Requires result s ∧ Flow s a.slot x ∧ Flow s b.slot x
+  | .jump x i _ => Flow s (result i) x
+  | .cases x _ fs a => a.Requires result s ∧ ∀ i ∈ fs.toList, Flow s (result i) x
+
+def Raw.Rule (m : Source) (s : Env) (a : Raw) := a.Requires m.result s
 
 def Source.Rules (m : Source) (s : Env) :=
   ∀ i ∈ m.names, s (m.defs i).param = some .scalar ∧ (m.defs i).body.Rule m s
@@ -95,7 +97,7 @@ theorem arms_eq (m x fs p s) :
 theorem Raw.collect_eq (m a p s) :
     (collect m a p).Model s ↔ a.Rule m s ∧ p.Model s := by
   induction a generalizing p <;>
-    simp only [collect,Rule, *,seed_eq,edge_eq,arms_eq,true_and,and_assoc]
+    simp only [Rule] at * <;> simp only [collect,Requires, *,seed_eq,edge_eq,arms_eq,true_and,and_assoc]
 
 theorem Source.model (m : Source) (s) : m.problem.Model s ↔ m.Rules s := by
   unfold problem Rules
@@ -177,7 +179,7 @@ theorem reorder (ns : List Nat) (h : ∀ i, i ∈ m.names ↔ i ∈ ns) :
   have eq (s) : m.problem.Model s ↔ other.problem.Model s := by
     rw [m.model,other.model]
     have invariant (a : Raw) : a.Rule m s ↔ a.Rule other s := by
-      induction a <;> simp only [Raw.Rule, *] <;> rfl
+      rfl
     unfold Rules
     simp only [invariant]
     simp only [other,h]

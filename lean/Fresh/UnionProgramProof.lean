@@ -1,4 +1,5 @@
 import Fresh.UnionProgramRun
+import Fresh.UnionProgramStartup
 
 /-! Selection, heads, shared interval inference, entry generation and
     execution for a single set of names. In particular, a caller returning
@@ -9,13 +10,8 @@ open Capture (addr)
 open Tail (Choices)
 variable {n : Nat} (p : Program n)
 
-def Valid := ∃ c, p.Selected c ∧ (p.lower c).Valid
-
-def Supports (i k a r) := ∃ c, p.Selected c ∧ (p.lower c).Supports i k a r
-
-def Main (jobs k r) := ∃ c, p.Selected c ∧ Cells.Supports (p.lower c) jobs k r
-
 theorem complete : (∃ file, p.compile = some file) ↔ p.Valid := by
+  rw [p.valid_iff]
   constructor
   · rintro ⟨file,ok⟩
     obtain ⟨c,h,built⟩ := (p.built file).mp ok
@@ -26,6 +22,7 @@ theorem complete : (∃ file, p.compile = some file) ↔ p.Valid := by
 
 theorem principal (i k a r) : p.Supports i k a r ↔
     ∃ file e, p.compile = some file ∧ (load file).read (key i a) = some e ∧ e.Offers k r := by
+  rw [p.supports_iff]
   constructor
   · rintro ⟨c,sel,ty⟩
     obtain ⟨e,hit,out⟩ := ((p.lower c).exact_lookup ..).mp ty
@@ -38,6 +35,7 @@ theorem principal (i k a r) : p.Supports i k a r ↔
 
 theorem main (jobs k r) : p.Main jobs k r ↔
     ∃ file e, p.boot jobs = some file ∧ (load file).read (addr 0) = some e ∧ e.Offers k r := by
+  rw [p.main_iff]
   constructor
   · rintro ⟨c,sel,ty⟩
     obtain ⟨file,e,ok,found,out⟩ := (Cells.complete ..).mp ty
@@ -140,11 +138,97 @@ theorem stable (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) :
     rw [compile,compile,x,y,Option.bind_some,Option.bind_some,align]
     exact (p.lower c).stable ns same
 
+/-- The choices, least result heads and public relation are common
+    to all entries and input types. Local interval witnesses may vary. -/
+def Model (c : Choices n) (h : Heads.Env) (r : Rel) :=
+  p.Selected c ∧ Heads.Least p.Rules h ∧ p.Closed ∧ p.Solution c h r
+
+theorem coherent {c b h g r t} (x : p.Model c h r) (y : p.Model b g t) :
+    c = b ∧ h = g ∧ ∀ i ∈ p.names, r i = t i := by
+  cases p.unique x.1 y.1
+  cases Heads.unique x.2.1 y.2.1
+  refine ⟨rfl,rfl,fun i mem => ?_⟩
+  exact ((p.lower c).lower h).unique ((p.closed_iff c h).mpr x.2.2.1)
+    ((p.solution_iff c x.2.1.1 _).mpr x.2.2.2) ((p.solution_iff c x.2.1.1 _).mpr y.2.2.2) mem
+
+theorem shared {file} (ok : p.compile = some file) :
+    ∃ c h r, p.Model c h r ∧ ∀ i k a u, (i ∈ p.names ∧ r i k (atom a) u) ↔
+      ∃ e, (load file).read (key i a) = some e ∧ e.Offers k u := by
+  obtain ⟨c,sel,h,least,closed,r,sol⟩ := p.complete.mp ⟨file,ok⟩
+  have model : p.Model c h r := ⟨sel,least,closed,sol⟩
+  refine ⟨c,h,r,model,fun i k a u => ?_⟩
+  constructor
+  · rintro ⟨mem,use⟩
+    obtain ⟨f,e,built,hit,out⟩ := (p.principal i k a u).mp ⟨c,sel,h,least,closed,mem,r,sol,use⟩
+    cases Option.some.inj (ok.symm.trans built)
+    exact ⟨e,hit,out⟩
+  · rintro ⟨e,hit,out⟩
+    obtain ⟨b,pick,g,lg,cl,mem,t,ty,use⟩ := (p.principal i k a u).mpr ⟨file,e,ok,hit,out⟩
+    have eq := (p.coherent model (b := b) (g := g) (t := t) ⟨pick,lg,cl,ty⟩).2.2 i mem
+    exact ⟨mem,eq.symm ▸ use⟩
+
+/-- Private initializers and the main entry use the same public relation.
+    Each type is instantiated at the private Bool address. -/
+def Together (jobs : List Nat) (k : Kind) (u : Row) :=
+  p.Available jobs ∧ 0 ∈ p.names ∧ ∃ c h r, p.Model c h r ∧
+    (∀ j ∈ jobs, j ∈ p.names ∧ ∃ l v, r j l (atom .bool) v) ∧ r 0 k (atom .bool) u
+
+theorem together (jobs k u) : p.Together jobs k u ↔ p.Main jobs k u := by
+  constructor
+  · rintro ⟨avail,zero,c,h,r,⟨sel,least,cl,sol⟩,init,main⟩
+    refine ⟨c,sel,h,least,avail,?_,cl,zero,r,sol,main⟩
+    intro j m
+    obtain ⟨mem,l,v,use⟩ := init j m
+    exact ⟨l,v,cl,mem,r,sol,use⟩
+  · rintro ⟨c,sel,h,least,avail,init,cl,zero,r,sol,main⟩
+    have model : p.Model c h r := ⟨sel,least,cl,sol⟩
+    refine ⟨avail,zero,c,h,r,model,?_,main⟩
+    intro j m
+    obtain ⟨l,v,_,mem,t,ty,use⟩ := init j m
+    have eq := (p.coherent model (t := t) (b := c) (g := h) ⟨sel,least,cl,ty⟩).2.2 j mem
+    exact ⟨mem,l,v,eq.symm ▸ use⟩
+
+/-- The caller's machine budget affects execution only. In particular a
+    timeout cannot remove or add an inferred result type. -/
+theorem budget (f : Nat) :
+    let q := {p with fuel := f}
+    ((∃ file, p.compile = some file) ↔ ∃ file, q.compile = some file) ∧
+    (∀ i k a r, p.Supports i k a r ↔ q.Supports i k a r) ∧
+    (∀ jobs k r, p.Main jobs k r ↔ q.Main jobs k r) := by
+  let q := {p with fuel := f}
+  have same (rs c) : p.routes.Resolves rs c ↔ q.routes.Resolves rs c := by
+    induction rs generalizing c with
+    | nil => rfl
+    | cons _ _ ih =>
+      simp only [Tail.Package.Resolves,ih]
+      rfl
+  have selected (c) : p.Selected c ↔ q.Selected c :=
+    and_congr Iff.rfl (and_congr Iff.rfl (same _ _))
+  have order (js) : Capture.Ordered p js ↔ Capture.Ordered q js := by
+    induction js with
+    | nil => rfl
+    | cons _ _ ih => exact and_congr Iff.rfl (and_congr Iff.rfl ih)
+  have avail (js) : p.Available js ↔ q.Available js :=
+    and_congr Iff.rfl (and_congr (order js) Iff.rfl)
+  dsimp only
+  rw [p.complete,q.complete]
+  simp only [Valid,Supports,Main,selected,avail]
+  exact ⟨Iff.rfl,fun _ _ _ _ => Iff.rfl,fun _ _ _ => Iff.rfl⟩
+
 /-- A single choice for the whole program, including unused declarations,
     every exported input kind and the entire initialization sequence. -/
 structure Guarantees (out : Option Image) (booted : List Nat → Option Image) : Prop where
   selection : ∀ c, p.resolve = some c ↔ p.Selected c
   methods : ∀ c, p.Selected c → p.routes.Methods c
+  coherent : ∀ {c b h g r t}, p.Model c h r → p.Model b g t →
+    c = b ∧ h = g ∧ ∀ i ∈ p.names, r i = t i
+  shared : ∀ file, out = some file → ∃ c h r, p.Model c h r ∧ ∀ i k a u,
+    (i ∈ p.names ∧ r i k (atom a) u) ↔
+      ∃ e, (load file).read (key i a) = some e ∧ e.Offers k u
+  budget : ∀ f, let q := {p with fuel := f}
+    ((∃ file, out = some file) ↔ ∃ file, q.compile = some file) ∧
+    (∀ i k a r, p.Supports i k a r ↔ q.Supports i k a r) ∧
+    (∀ jobs k r, p.Main jobs k r ↔ q.Main jobs k r)
   prerequisites : ∀ a, (walk (reverse p.roles.needs) []
     (p.roles.catalog.failures p.roles.needs a)).pops ≤ 2 * p.roles.needs.length
   visits : ∀ c, p.Selected c → (p.routes.roots.map fun r => (p.routes.scan r).pops).sum ≤
@@ -158,7 +242,8 @@ structure Guarantees (out : Option Image) (booted : List Nat → Option Image) :
   success : (∃ file, out = some file) ↔ p.Valid
   principal : ∀ i k a r, p.Supports i k a r ↔
     ∃ file e, out = some file ∧ (load file).read (key i a) = some e ∧ e.Offers k r
-  main : ∀ jobs k r, p.Main jobs k r ↔
+  together : ∀ jobs k r, p.Together jobs k r ↔ p.Main jobs k r
+  main : ∀ jobs k r, p.Together jobs k r ↔
     ∃ file e, booted jobs = some file ∧ (load file).read (addr 0) = some e ∧ e.Offers k r
   execute : ∀ file, out = some file → ∃ c, p.Selected c ∧ ∀ i e d (v : Value),
     (load file).read (key i v.kind) = some e →
@@ -171,6 +256,9 @@ structure Guarantees (out : Option Image) (booted : List Nat → Option Image) :
 
 theorem end_to_end : p.Guarantees p.compile p.boot where
   selection := p.resolved
+  coherent := p.coherent
+  shared := fun _ => p.shared
+  budget := p.budget
   methods := fun _ h => p.routes.methods h.2
   prerequisites := p.routes.end_to_end.prerequisites
   visits := fun _ h => p.routes.end_to_end.scopedVisits h.2.1
@@ -185,7 +273,8 @@ theorem end_to_end : p.Guarantees p.compile p.boot where
   stable := p.stable
   success := p.complete
   principal := p.principal
-  main := p.main
+  together := p.together
+  main := fun jobs k r => (p.together jobs k r).trans (p.main jobs k r)
   execute := by
     intro file ok
     obtain ⟨c,sel,_⟩ := (p.built _).mp ok

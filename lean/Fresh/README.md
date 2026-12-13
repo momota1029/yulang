@@ -36,6 +36,30 @@ role と浅い handler を選び、呼び出し側が結果を包む。この式
 - `visits` は転送先、`prerequisites` は入力型ごとの role の前提について、作業リストから
   取り出す回数を抑える。全体の処理時間の上限は未証明である。
 
+[型判断](UnionProgramJudgment.lean) は元の関数群から直接読める。
+`Rules` は戻り値の親に必要な条件、`Group` は再帰群を一つの型割り当てで検査する条件、
+`Solution` は各関数が公開する引数型と戻り型の関係を定める。未使用の宣言も対象に含む。
+`shared` は一つの選択、一つの最小の親の割り当て、一つの公開関係で全入口を説明できること、
+`coherent` はどの解を取ってもこれらが宣言済みの関数で一致することを示す。
+関数ごとの一般化後は、呼び出しによって異なる型で使える。
+
+[初期化の条件](UnionProgramStartup.lean) は、初期化式を読むための呼び出しと依存順を
+元の式で検査する。`main` の `Together` では全初期化式と主入口が同じ公開関係を使う。
+`budget` は呼び出し側の handler に割り当てる実行ステップ数を変えても型付けが変わらないことを示す。
+実行時にはステップ不足で時間切れになる場合がある。
+
+例えば、元の式で許される戻り型と、読み戻した単相な入口が提供する戻り型は次のように結び付く。
+
+```lean
+import Fresh
+open Fresh.Interval.UnionFlow
+
+example {n : Nat} (p : Returns.Program n) (i k a u) :
+    p.Supports i k a u ↔ ∃ file e, p.compile = some file ∧
+      (Returns.load file).read (Specialize.key i a) = some e ∧ e.Offers k u :=
+  p.end_to_end.principal i k a u
+```
+
 [従来の入力の埋め込み](UnionProgramBridge.lean) は、コンパイル時の失敗も含めて同じ結果を返す。
 スカラー専用の形式とタグ付きの形式の関係は [Tail.Package.compatible](UnionReturnBridge.lean) が示す。
 `original` から [Tail.Package.end_to_end](UnionTailProgram.lean)、
