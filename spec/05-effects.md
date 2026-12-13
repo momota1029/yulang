@@ -301,7 +301,7 @@ use std::control::nondet::*
 
 ## 5.9 junction（effectful な条件）　〔確定, 2026-11-06〕
 
-Raku の junction を effect で再現したもの。`any` / `all` は、要素を非決定的に選ぶ値になり、`if` の条件が「どれか」「すべて」を表せる。実装は標準ライブラリ（`std::control::junction`）にあり、`if` の条件と中置の `and` / `or` のオペランドで使う。
+Raku の junction を effect で再現したもの。`any` / `all` は、要素を非決定的に選ぶ値になり、`if` の条件が「どれか」「すべて」を表せる。実装は標準ライブラリ（`std::control::junction`）にあり、`if` の条件、prefix の `not` のオペランド、中置の `and` / `or` の各オペランドで使う。
 
 ```yulang
 if all [1, 2, 3] < any [2, 3, 4]:
@@ -313,7 +313,8 @@ else:
 - `junction` は `act` で、operation として `or: () -> bool` と `and: () -> bool` を持つ。`any xs` は各要素について `or()` を呼び、真の枝でその要素を値として返す。要素がなければ全体が偽。`all xs` は `and()` で同様に、要素がなければ全体が真。
 - **`if` の条件が effectful（effect 行に `junction` を持つ）のとき、条件は `junction::junction` で包まれる**（確定, 2026-11-06）。条件が pure なら、普通の `bool` として扱う。包む処理は型に依存して挿入される（章6の辞書や cast と同じ elaboration）。
 - 中置の `a and b` と `a or b` は、左辺・右辺をそれぞれ独立した条件として扱う（確定, 2026-12-13）。まず左辺の `junction` を処理する。`and` は左辺が偽なら偽、`or` は左辺が真なら真を返す。それ以外の場合に限って右辺を評価し、右辺の `junction` を処理する。左辺の継続に右辺の評価は含まれない。たとえば左辺が `any []` によって偽を返しても、`or` なら右辺へ進む。
-- 標準の比較演算子はオペランドの `junction` を外へ渡す（確定, 2026-12-13）。比較の結果をさらに加工する式も継続に含まれる。`if` の条件、`and` / `or` の各辺、または明示した handler が処理の境界になる。
+- 標準の prefix 演算子 `not` も条件の境界になる（確定, 2026-12-13）。オペランドの `junction` を処理してから結果の真偽を反転する。このため `not (a and b)` と `(not a) or (not b)`、`not (a or b)` と `(not a) and (not b)` では、それぞれ真偽と右辺を評価する条件が一致する。
+- 標準の比較演算子はオペランドの `junction` を外へ渡す（確定, 2026-12-13）。比較の結果をさらに加工する式も継続に含まれる。`if` の条件、`not` のオペランド、`and` / `or` の各辺、または明示した handler が処理の境界になる。
 - `junction::junction` は handler で、条件の真偽を次のように決める。継続は何度でも呼ぶ（multi-shot）。
   - `or()`: 継続に `true` を渡して全体が真ならそれ。そうでなければ `false` を渡す。
   - `and()`: 継続に `true` を渡して全体が真なら、`false` も試す。そうでなければ偽。
@@ -325,7 +326,7 @@ if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 ```
 
 - これらは普通の effect と handler の組み合わせであり、`junction` を handle する自前の handler も書ける。
-- 出典: `main:lib/std/control/junction.yu`、`main:examples/07_junction.yu`、`main:docs/language/overview.ja.md`「effectful condition」、2026-12-13 のユーザー決定（`and` / `or` の各辺を独立に処理し、右辺は短絡しないときだけ評価。比較は要求を外へ渡す）、[章1 の `lazy infix`](01-lexical.md#L119)。
+- 出典: `main:lib/std/control/junction.yu`、`main:examples/07_junction.yu`、`main:docs/language/overview.ja.md`「effectful condition」、2026-12-13 のユーザー決定（`and` / `or` の各辺を独立に処理し、右辺は短絡しないときだけ評価。比較は要求を外へ渡す。prefix の `not` は処理してから反転する）、[章1 の `lazy infix`](01-lexical.md#L119)。
 
 ## 確認してほしい点
 

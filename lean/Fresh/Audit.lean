@@ -10490,3 +10490,26 @@ end Fresh.Effect.Branch.Reply.Tests
 #print axioms Fresh.Condition.empty_any_or
 #print axioms Fresh.Condition.empty_all_and
 #print axioms Fresh.Condition.no_capture
+
+namespace Fresh.Condition.Tests
+open Yulang.Directed Yulang.SignatureRequests Yulang.JunctionEffects
+
+def ext : Signature Nat := ⟨fun _ => Bool,fun _ => Bool⟩
+def choices : Expr 0 ext Bool := (chooseAny ext [true,false]).map id
+def row : Effects 0 Nat := [raw .disjoin,raw .finish]
+def observe : Expr 0 ext Bool → Option Bool
+  | .pure b => some b
+  | _ => none
+
+#guard observe (negate row choices) == some false
+#guard observe (wrap row (choices.map (!·))) == some true
+#guard observe (lazyInfix .or row row (finish ext false) (fun _ => choices)) == some true
+#guard observe (lazyInfix .and row row (finish ext false) (fun _ => choices)) == some false
+#guard !needs (E := Nat) (n := 1) [⟨.disjoin,fun _ => 1⟩,raw (.external 3)]
+#guard needs (E := Nat) (n := 1) [⟨.disjoin,fun _ => -1⟩,raw .conjoin]
+end Fresh.Condition.Tests
+
+#print axioms Fresh.Condition.negate_row
+#print axioms Fresh.Condition.de_morgan
+#print axioms Fresh.Condition.double_negation
+#print axioms Fresh.Condition.comparison

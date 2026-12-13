@@ -104,4 +104,60 @@ theorem no_capture {row : Effects n E} (hidden : ∀ o ∈ row, ¬ Capturable ha
     obtain ⟨o,mem,h⟩ := (needed row).mp yes
     exact hidden o mem h)
 
+
+def negate (row : Effects n E) (x : Expr n ext Bool) :=
+  (wrap row x).map (!·)
+
+def dual : Op → Op
+  | .and => .or
+  | .or => .and
+
+def remaining (row : Effects n E) := residual handled row
+
+theorem remaining_hidden (row : Effects n E) :
+    ∀ o ∈ remaining row, ¬ Capturable handled o := by
+  intro o mem
+  simpa only [Bool.not_eq_true',decide_eq_false_iff_not] using (List.mem_filter.mp mem).2
+
+theorem negate_row {r : Effects n E} {x : Expr n ext Bool} (ok : Tree.BoundedBy r x) :
+    Tree.BoundedBy (remaining r) (negate r x) :=
+  Tree.allRequests_bind _ _ _ (bounded ok) fun _ => trivial
+
+/-- Equality of the full effect trees. Both sides branch on the same
+    left result and demand the right operand on exactly the same paths.
+    In particular external requests and protected occurrences keep their
+    ordering and continuations. -/
+theorem de_morgan (op : Op) (l r : Effects n E) (x : Expr n ext Bool)
+    (y : Unit → Expr n ext Bool) :
+    negate (remaining l ++ remaining r) (lazyInfix op l r x y) =
+      lazyInfix (dual op) (remaining l) (remaining r) (negate l x)
+        (fun _ => negate r (y ())) := by
+  have hidden : ∀ o ∈ remaining l ++ remaining r, ¬ Capturable handled o := by
+    intro o mem
+    rcases List.mem_append.mp mem with left|right
+    · exact remaining_hidden _ _ left
+    · exact remaining_hidden _ _ right
+  rw [negate,no_capture hidden,lazyInfix,lazyInfix,no_capture (remaining_hidden l),
+    no_capture (remaining_hidden r)]
+  simp only [negate,Tree.map,Tree.bind_assoc,Tree.bind_pure]
+  apply congrArg (Tree.bind _)
+  funext b
+  cases op <;> cases b <;> rfl
+
+theorem double_negation (r : Effects n E) (x : Expr n ext Bool) :
+    negate (remaining r) (negate r x) = wrap r x := by
+  rw [negate,no_capture (remaining_hidden r)]
+  simp [negate,Tree.map,Tree.bind_assoc]
+
+/-- A comparison sequences its operands like an ordinary function.
+    Even a nontrivial predicate outside the comparison remains inside
+    the continuation of each choice. -/
+theorem comparison (xs : List A) (ys : List B) (compare : A → B → Bool) (f : Bool → Bool)
+    (ext : Signature E) :
+    run (n := n) ext (((chooseAll ext xs).bind
+      (fun x => (chooseAny ext ys).map (compare x))).map f) =
+    .pure (xs.all fun x => ys.any fun y => f (compare x y)) := by
+  simpa only [Tree.map,Tree.bind_assoc,Tree.bind_pure] using
+    run_all_any (n := n) ext xs ys (fun x y => f (compare x y))
+
 end Fresh.Condition
