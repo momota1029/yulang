@@ -9416,3 +9416,45 @@ end Fresh.Interval.UnionFlow.TailTests
 #print axioms Fresh.Interval.UnionFlow.Tail.Package.resolves_congr
 #print axioms Fresh.Interval.UnionFlow.Tail.Package.lower_congr
 #print axioms Fresh.Interval.UnionFlow.Tail.Package.reorder
+
+#print axioms Fresh.Interval.UnionFlow.Tail.plug_append
+#print axioms Fresh.Interval.UnionFlow.Tail.Pending.composition
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.linked_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.grows
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.cycle_tail
+
+namespace Fresh.Interval.UnionFlow.TailTests
+open Fresh.Effect (raw)
+
+-- The caller compares the response to zero, across mutually recursive
+-- producers. Handler exits skip this test. Resuming re-enters it.
+def check (b : Bool) (n : Nat) (ks : List Nat := [0]) : Tail.Package 1 :=
+  let p := loop b n
+  { p with
+    names := [0,1,2,3,4]
+    decl := fun
+      | 0 => ⟨0,.scalar (.call 1 4 (.lit 2 (.num n)))⟩
+      | 4 => ⟨24,.producer 4 (.jump 25 1 (.read 24) [0])⟩
+      | i =>
+        let d := p.decl i
+        match d.part with
+        | .producer _ t _ => ⟨d.param,.producer 4 t ks⟩
+        | _ => d }
+
+#guard execute (check true 2) 6 == some (.ok (.bit false))
+#guard execute (check false 2) 6 == some (.ok (.num 8))
+#guard execute (check true 1) 6 == some (.ok (.num 8))
+#guard execute (check true 2) 5 == some .timeout
+#guard execute {check true 2 with frames := fun _ => .next (.send (raw ActionTests.choose) true)}
+  6 == some (.ok (.num 8))
+#guard (check true 2 []).compile.packed.isNone
+#guard (check true 2 [0,0]).compile.packed.isNone
+
+def growing : Tail.Package 1 :=
+  let p := loop true 0
+  { p with decl := fun i =>
+      if i = 2 then ⟨12,.producer 1 (.jump 17 1 (.read 12) [0])⟩ else p.decl i }
+
+#guard !growing.linked && growing.resolve.isNone
+
+end Fresh.Interval.UnionFlow.TailTests

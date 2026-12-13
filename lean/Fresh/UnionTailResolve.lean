@@ -80,7 +80,7 @@ variable (p : Package n)
 
 theorem requests {r s} (h : Gathers (p.exits r) s) (o) :
     o ∈ s.row ↔ ∃ i, Components.Path p.graph r i ∧
-      ∃ t ∈ (p.decl i).part.leaves, ∃ u, t.Typing {} u ∧ o ∈ u.row := by
+      ∃ t ∈ (p.decl i).part.leaves p.frames, ∃ u, t.Typing {} u ∧ o ∈ u.row := by
   simp only [h.requests,exit_iff]
   exact ⟨fun ⟨t,⟨i,m,k⟩,u,ty,e⟩ => ⟨i,m,t,k,u,ty,e⟩,
     fun ⟨i,m,t,k,u,ty,e⟩ => ⟨t,⟨i,m,k⟩,u,ty,e⟩⟩

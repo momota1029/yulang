@@ -235,7 +235,7 @@ def callers : IO Unit := do
     compareProgram (definitions ++
       "my f b = (ask::choose b).run\n(f " ++ toString b ++ ").finish")
       ⟨[0,1],(fun | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.bit b)))⟩
-                  | _ => ⟨3,.producer 1 (payload 3 first.wrap)⟩),fun _ => [.dot (scope 1)],80⟩ 80
+                  | _ => ⟨3,.producer 1 (payload 3 first.wrap)⟩),fun _ => [.dot (scope 1)],80,fun _ => .zero⟩ 80
   -- A handled recursive call decides between a normal string result
   -- and an unrecoverable abort. Both programs have inferred type str.
   for n in [1,2] do
@@ -261,7 +261,7 @@ def callers : IO Unit := do
       ⟨names,(fun | 0 => ⟨0,.scalar expr⟩
                   | 1 => ⟨6,.producer 1 (payload 6)⟩
                   | _ => ⟨10,.producer 2 (payload 10)⟩),
-        (fun r => if r = 1 then sequence else [.dot (scope 1)]),80⟩ 80
+        (fun r => if r = 1 then sequence else [.dot (scope 1)]),80,fun _ => .zero⟩ 80
 
 end Methods
 

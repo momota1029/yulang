@@ -39,7 +39,7 @@ lake env lean --trust=0 Fresh/Audit.lean
 | 再帰群、分岐、文字列、`never` | [Module.verified](UnionProgram.lean) | 基本型の union。SCC の決定からタグ付き命令まで |
 | 単相化、保存、実行 | [Specialize.end_to_end](UnionPacked.lean) | 再帰群の全入口を生成し、宣言順に依存しない呼び出し先と出力量を保証 |
 | 再帰関数内の閉じた handler | [Method.Source.exact](EffectMethodChain.lean)、[Action.safe](UnionAction.lean) | 値と行を同じ式から推論して act の method を選択する。残余行が空になった整数・真偽値の計算を上の統合定理で扱う |
-| 呼び出し側が処理する末尾の操作 | [Tail.Package.end_to_end](UnionTailProgram.lean) | 相互再帰の末尾で返す計算を保留し、呼び出し側の行から選んだ handler のもとで単相化・保存・実行する |
+| 呼び出し側で処理する操作 | [Tail.Package.end_to_end](UnionTailProgram.lean) | 相互再帰から返す計算と呼び出し後の処理を保留し、継続を含む行から選んだ handler のもとで単相化・保存・実行する |
 | 単相化して保存する関数群と呼び出し側 | [Calls.complete_file、Calls.load_emitted](ScalarCallsImage.lean) | 整数と真偽値。入口表の読み戻しと実行 |
 | effect 行から選ぶ method | [Feedback.solve_exact](EffectMethodScc.lean) | 選択前の依存と監視する呼び出しが入力。確定した辺を SCC に反映 |
 | 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
@@ -2987,11 +2987,20 @@ handler 内の腕まで含めた保存要素数と命令木の大きさの一致
   その範囲で入出力の関係が一致すれば、内部のスキームの表現に依存せず、直接呼び出しとタグによる
   呼び分けの選択が一致する。
 
-#### 呼び出し側で末尾の操作を処理する
+#### 呼び出し側で操作と継続を処理する
 
-[UnionTail](UnionTail.lean) の入力は、通常の関数と、末尾で計算を返す関数を含む。
-呼び出し側で処理するまとまりごとに入口の番号を一つ与える。入口からの末尾呼び出しをたどり、
-[到達可能な全ての末尾](UnionTailResolve.lean) の値の型と行を合わせてから、各 dot を一度解決する。
+[UnionTail](UnionTail.lean) の入力は、通常の関数と、呼び出し側で処理する計算を返す関数を含む。
+呼び出し側で処理するまとまりごとに入口の番号を一つ与える。
+例えば `my check n = (walk n) == 0` で `walk` が操作を要求するとき、ゼロとの比較は継続に入る。
+[§5.2–3](../../spec/05-effects.md) の浅い handler が `k 7` を呼べば比較結果は `false`、
+再開せずに `8` を返せば比較を通らず `8` が結果になる。
+
+`Frame` はゼロとの比較、後続の計算、case、handler を表す。各呼び出し辺は、
+戻ったときに実行するフレームの番号列 `post` を持つ。入口の保存列は空であり、
+呼び出し先の保存列が `post ++ 呼び出し元の保存列` に一致することを検査する。
+[cycle_tail](UnionTail.lean) は、呼び出し先から元に戻れる辺では `post` が空になることを示す。
+入口から全ての呼び出しをたどり、[到達可能な各末尾](UnionTailResolve.lean) に
+継続を付けた後の値の型と行を合わせてから、各 dot を一度解決する。
 そのため、選択時の候補は実行時の分岐や再帰の深さで変わらない。
 
 [統合定理](UnionTailProgram.lean) の `stable` は、番号と定義を固定し、method 選択の前に
@@ -3002,17 +3011,18 @@ handler 内の腕まで含めた保存要素数と命令木の大きさの一致
 
 `scopedVisits` は、文脈の検査を通った入力に対して、全入口の探索で作業リストから取り出す回数を
 合計で `R + E` 以下に抑える。`R` は異なる文脈の入口数、`E` は文脈別に番号を割り当てた後の
-末尾呼び出しの辺数である。各入口がたどれる辺の集合が互いに交わらないことを使う。
+計算を受け渡す辺数である。各入口がたどれる辺の集合が互いに交わらないことを使う。
 隣接辺の検索、重複の除去、handler の推論や実行の時間は含めない。
 
 [変換](UnionTailCompile.lean) は選んだ handler を各末尾に配置し、関数の呼び出し辺を保存する。
 [元の型判断](UnionTailTyping.lean) と変換後の型判断が一致する。
-[参照実行](UnionTailRun.lean) では途中の関数が計算を保留したまま返し、呼び出し側で初めて実行する。
+[参照実行](UnionTailRun.lean) では呼び出しから戻るたびに保留中の計算へその場の `post` を付け、
+入口で初めて実行する。生成時に保存列を用いて各末尾へ移した場合との一致を `simulation` で示す。
 各深さでこの結果と変換後の実行が一致する。単相化と読み戻しの保証は同じ `Specialize.end_to_end`
 から得られる。命令数の基準は選択した handler を配置した後の大きさである。
 
-この証明は文脈別の関数番号が割り当てられた入力から始まる。非末尾の未処理の操作によって
-通常の関数のフレームまで捕捉する場合や、ソースから文脈別の番号を割り当てる処理は含まない。
+この証明は文脈別の関数番号とフレーム表を与えた入力から始まる。ソースからの番号割り当て、
+通常の関数の局所変数を捕捉する継続、再帰ごとに長くなる保存列の実行は含まない。
 
 #### 再帰群の式に閉じた handler を組み込む
 

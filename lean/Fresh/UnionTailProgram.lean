@@ -98,10 +98,10 @@ theorem end_to_end : p.Guarantees p.compile where
     have verified := (p.selected sel).verified
     obtain ⟨_,_,mem,_⟩ := (verified.allInputs i a).mp ⟨file,e,ok,hit⟩
     refine ⟨c,sel,fun depth v arg => ?_⟩
-    rw [p.simulation sel.1.1 cl ty depth i mem]
+    rw [p.simulation sel.1 cl ty depth i mem]
     exact verified.execution file ok i a e hit depth v arg
   visits := p.total_pops
-  scopedVisits := fun h => p.linear_pops h.1 (fun r m => (h.2.1 r m).2)
+  scopedVisits := fun h => p.linear_pops h.1 (fun r m => (h.2.1 r m).2.1)
   stable := p.reorder
 
 end Fresh.Interval.UnionFlow.Tail.Package
@@ -126,7 +126,7 @@ theorem scalar_resolve : m.asPackage.resolve = some [] := by
   have ok : m.asPackage.scopeCheck = true := by
     rw [Tail.Package.scopeCheck_iff]
     simp only [Tail.Package.Scoped,empty]
-    simp [Tail.Package.Coherent,Tail.Package.Entry,asPackage,Tail.Part.edges,Tail.Part.root]
+    simp [Tail.Package.Coherent,Tail.Package.Entry,asPackage,Tail.Part.edges,Tail.Part.links,Tail.Part.root,Tail.Package.Linked]
   rw [Tail.Package.resolve,ite_eq_left ok,empty]
   rfl
 

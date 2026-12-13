@@ -8,21 +8,21 @@ open Fresh.Effect.Branch (Term Summary)
 open Fresh.Effect.Branch.Method (Body Step)
 variable {n : Nat}
 
-def Tree.Check (hs : List (Body n)) (use : Accept) (s : Env Base) (ns : List Nat) :
+def Tree.Check (hs : List (Body n)) (fs : Frames n) (ks : List Nat) (use : Accept) (s : Env Base) (ns : List Nat) :
     Tree n → Prop
-  | .leaf x t => ∃ out, (wrap hs t).Typing {} out ∧ out.row = [] ∧
+  | .leaf x t => ∃ out, (wrap hs (plug fs ks t)).Typing {} out ∧ out.row = [] ∧
       ∀ a ∈ out.vals, ∃ k, Action.kind a = some k ∧ s x k
-  | .jump x f a => Typed use s ns a ∧ use f (s a.slot) (s x)
+  | .jump x f a _ => Typed use s ns a ∧ use f (s a.slot) (s x)
   | .split x test a b =>
     Typed use s ns test ∧ Sub (s test.slot) (atom .bool) ∧
-    a.Check hs use s ns ∧ b.Check hs use s ns ∧ Sub (join (s a.slot) (s b.slot)) (s x)
+    a.Check hs fs ks use s ns ∧ b.Check hs fs ks use s ns ∧ Sub (join (s a.slot) (s b.slot)) (s x)
 
-def Part.Check (c : Choices n) (use : Accept) (s : Env Base) (ns : List Nat) : Part n → Prop
+def Part.Check (c : Choices n) (fs : Frames n) (use : Accept) (s : Env Base) (ns : List Nat) : Part n → Prop
   | .scalar x => Typed use s ns x
-  | .producer r t => t.Check (lookup c r) use s ns
+  | .producer r t ks => t.Check (lookup c r) fs ks use s ns
 
-theorem Tree.check_iff (t : Tree n) (fuel hs use s ns) :
-    Typed use s ns (t.lower fuel hs) ↔ t.Check hs use s ns := by
+theorem Tree.check_iff (t : Tree n) (fuel hs fs ks use s ns) :
+    Typed use s ns (t.lower fuel hs fs ks) ↔ t.Check hs fs ks use s ns := by
   induction t with
   | leaf x t =>
     simp only [lower,Typed,Check,Action.Admits,Action.prepare,Fresh.Effect.Branch.Method.Source.Typing]
@@ -31,8 +31,8 @@ theorem Tree.check_iff (t : Tree n) (fuel hs use s ns) :
   | jump => rfl
   | split _ _ _ _ ih jh => simp only [lower,Typed,Check,ih,jh,slot_eq]
 
-theorem Part.check_iff (t : Part n) (fuel c use s ns) :
-    Typed use s ns (t.lower fuel c) ↔ t.Check c use s ns := by
+theorem Part.check_iff (t : Part n) (fuel c fs use s ns) :
+    Typed use s ns (t.lower fuel c fs) ↔ t.Check c fs use s ns := by
   cases t <;> simp only [lower,Check,Tree.check_iff]
 
 namespace Package
@@ -43,7 +43,7 @@ def localCalls (ids : List Nat) (prev : Accept) (s : Env Base) : Accept :=
     else prev f a b
 
 def Group (c : Choices n) (ids : List Nat) (prev : Accept) (s : Env Base) :=
-  ∀ i ∈ ids, (p.decl i).part.Check c (p.localCalls ids prev s) s [(p.decl i).param]
+  ∀ i ∈ ids, (p.decl i).part.Check c p.frames (p.localCalls ids prev s) s [(p.decl i).param]
 
 def Solution (c : Choices n) (r : Accept) := ∀ i ∈ p.names,
   let ids := (p.lower []).deps.members i

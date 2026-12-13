@@ -9,15 +9,38 @@ open Fresh.Effect.Branch (Term Summary)
 open Fresh.Effect.Branch.Method (Body Step)
 variable {n : Nat}
 
+/-- A frame records work left in a caller *inside* the handler.
+    Its code runs only when the inner computation returns a value.
+    Frame ids refer to a single table shared by all callers. -/
+inductive Frame (n : Nat) where
+  | zero
+  | next (body : Term n)
+  | cases (arms : Fresh.Effect.Branch.ValueArms n)
+  | handle (body : Body n)
+
+def Frame.apply (t : Term n) : Frame n → Term n
+  | .zero => .isZero t
+  | .next u => .bind t u
+  | .cases arms => .casesOf t arms
+  | .handle h => h.wrap t
+
+abbrev Frames (n : Nat) := Nat → Frame n
+
+def plug (fs : Frames n) (ks : List Nat) (t : Term n) :=
+  ks.foldl (fun x i => (fs i).apply x) t
+
+theorem plug_append (fs : Frames n) (a b : List Nat) (t) :
+    plug fs (a ++ b) t = plug fs b (plug fs a t) := List.foldl_append
+
 inductive Tree (n : Nat) where
   | leaf (slot : Nat) (code : Term n)
-  | jump (slot target : Nat) (arg : Expr)
+  | jump (slot target : Nat) (arg : Expr) (post : List Nat := [])
   | split (slot : Nat) (cond : Expr) (yes no : Tree n)
 
-def Tree.edges : Tree n → List Nat
+def Tree.links : Tree n → List (Nat × List Nat)
   | .leaf .. => []
-  | .jump _ f _ => [f]
-  | .split _ _ l r => l.edges ++ r.edges
+  | .jump _ f _ post => [(f,post)]
+  | .split _ _ l r => l.links ++ r.links
 
 def Tree.leaves : Tree n → List (Term n)
   | .leaf _ t => [t]
@@ -26,19 +49,25 @@ def Tree.leaves : Tree n → List (Term n)
 
 inductive Part (n : Nat) where
   | scalar (expr : Expr)
-  | producer (root : Nat) (tree : Tree n)
+  | producer (root : Nat) (tree : Tree n) (saved : List Nat := [])
 
 def Part.root : Part n → Option Nat
   | .scalar _ => none
-  | .producer i _ => some i
+  | .producer i _ _ => some i
 
-def Part.edges : Part n → List Nat
+def Part.stack : Part n → List Nat
   | .scalar _ => []
-  | .producer _ t => t.edges
+  | .producer _ _ ks => ks
 
-def Part.leaves : Part n → List (Term n)
+def Part.links : Part n → List (Nat × List Nat)
   | .scalar _ => []
-  | .producer _ t => t.leaves
+  | .producer _ t _ => t.links
+
+def Part.edges (x : Part n) := x.links.map Prod.fst
+
+def Part.leaves (fs : Frames n) : Part n → List (Term n)
+  | .scalar _ => []
+  | .producer _ t ks => t.leaves.map (plug fs ks)
 
 structure UnitDef (n : Nat) where
   param : Nat
@@ -49,6 +78,7 @@ structure Package (n : Nat) where
   decl : Nat → UnitDef n
   steps : Nat → List (Step n)
   fuel : Nat
+  frames : Frames n := fun _ => .zero
 
 namespace Package
 variable (p : Package n)
@@ -83,11 +113,38 @@ theorem total_pops : (p.roots.map fun r => (p.scan r).pops).sum ≤
     omega
 
 def exits (r : Nat) :=
-  (p.scan r).seen.flatMap fun i => (p.decl i).part.leaves
+  (p.scan r).seen.flatMap fun i => (p.decl i).part.leaves p.frames
 
 theorem exit_iff (r t) : t ∈ p.exits r ↔
-    ∃ i, Components.Path p.graph r i ∧ t ∈ (p.decl i).part.leaves := by
+    ∃ i, Components.Path p.graph r i ∧ t ∈ (p.decl i).part.leaves p.frames := by
   simp only [exits,List.mem_flatMap,visited]
+
+def Linked := ∀ i ∈ p.names, ∀ e ∈ (p.decl i).part.links,
+  (p.decl e.1).part.stack = e.2 ++ (p.decl i).part.stack
+
+def linked := p.names.all fun i => (p.decl i).part.links.all fun e =>
+  decide ((p.decl e.1).part.stack = e.2 ++ (p.decl i).part.stack)
+
+theorem linked_iff : p.linked = true ↔ p.Linked := by simp [linked,Linked]
+
+theorem grows (ok : p.Linked) {i j} (h : Components.Path p.graph i j) :
+    (p.decl i).part.stack.length ≤ (p.decl j).part.stack.length := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | next _ e ih =>
+    obtain ⟨m,h⟩ := (p.graph_iff ..).mp e
+    obtain ⟨⟨v,k⟩,l,rfl⟩ := List.mem_map.mp h
+    rw [ok _ m _ l,List.length_append]
+    exact Nat.le_trans ih (Nat.le_add_left ..)
+
+/-- A backward path makes a nonempty pending suffix impossible. -/
+theorem cycle_tail (ok : p.Linked) {i j post} (m : i ∈ p.names)
+    (edge : (j,post) ∈ (p.decl i).part.links) (back : Components.Path p.graph j i) :
+    post = [] := by
+  have h := p.grows ok back
+  rw [ok _ m _ edge,List.length_append] at h
+  change post.length + (p.decl i).part.stack.length ≤ (p.decl i).part.stack.length at h
+  exact List.length_eq_zero_iff.mp (by omega)
 
 def Coherent := ∀ i ∈ p.names, ∀ j ∈ (p.decl i).part.edges,
   (p.decl j).part.root = (p.decl i).part.root
