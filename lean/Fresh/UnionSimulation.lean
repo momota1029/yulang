@@ -103,6 +103,8 @@ theorem simulation {b src dst} (routes : Routes b src dst)
   | display x a ih =>
     apply (ih ty.1 env).step
     exact fun v _ => ⟨rfl,decide_eq_true rfl,ty.2⟩
+  | ascribe _ _ _ ih =>
+    exact (ih ty.1 env).sub (fun k h => ⟨h.1,ty.2.2 k (ty.2.1 k h.2)⟩)
   | cover _ _ _ ih =>
     exact (ih ty.1 env).sub (fun k h => ⟨h.1,ty.2.1 k h.2⟩)
   | abort x a ih =>

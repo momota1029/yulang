@@ -139,6 +139,9 @@ theorem plan_congr {b c : Bank} {use : Accept} {s ns e l}
     exact use.2 k (env j use.1 k v)
   | display _ _ ih =>
     exact ⟨by simp only [plan,(ih typed.1 env).1],atomSub _ _ typed.2⟩
+  | ascribe _ _ _ ih =>
+    obtain ⟨eq,sub⟩ := ih typed.1 env
+    exact ⟨by simp only [plan,eq],fun k h => typed.2.2 k (typed.2.1 k (sub k h))⟩
   | cover _ _ _ ih =>
     obtain ⟨eq,sub⟩ := ih typed.1 env
     exact ⟨by simp only [plan,eq],fun k h => typed.2.1 k (sub k h)⟩

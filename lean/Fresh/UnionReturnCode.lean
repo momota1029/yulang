@@ -66,7 +66,7 @@ theorem scalar_mono {f g : Exec} (h : ∀ i v, Refines .stuck (f i v) (g i v)) (
     Refines .stuck (eval (scalarsOf f) s e) (eval (scalarsOf g) s e) := by
   induction e generalizing s with
   | lit | action | read => exact refl
-  | cover _ _ _ ih => exact ih s
+  | ascribe _ _ _ ih | cover _ _ _ ih => exact ih s
   | index _ _ _ ih | display _ _ ih | abort _ _ ih => exact scalar_step (ih s) fun _ => refl
   | call _ i _ ih =>
     apply scalar_step (ih s)

@@ -32,6 +32,7 @@ import Fresh.UnionConsumerProgram
 import Fresh.UnionOpenSpine
 import Fresh.WeakProgram
 import Fresh.UnionIndexBinding
+import Fresh.UnionAnnotation
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.

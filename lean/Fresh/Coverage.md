@@ -19,7 +19,9 @@
   文字列補間、`builtin::abort` を [VM](../../crates/yu-core/src/recursive/branch/vm.rs) で実行する。
   [リストの添字](UnionIndexBinding.lean) は、構築済みのスカラー束縛の範囲に対する
   読み出しを同じ型判断と命令列に含める。複数の読み出しと一つの不変な型引数の関係、
-  生成した命令による順次評価、範囲外の異常終了を扱う。[Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/lists.rs)
+  生成した命令による順次評価、範囲外の異常終了を扱う。
+  [型注釈](UnionAnnotation.lean) は別名を介した要求と各要素・各読み出しの制約を結ぶ。
+  変換を必要としない注釈を命令列から消せる。[Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/lists.rs)
   は読み出しと別名だけに使うリストを連続したローカル変数に置く。CST からの変換と
   Rust のキャッシュの正しさは未証明である。
   [名前付き enum の構築と分解](UnionCase.lean) では、同じ宣言の型引数を共有するタグを一つの区間で扱う。

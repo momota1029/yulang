@@ -11,6 +11,7 @@ def Expr.nodes : Expr → Nat
   | .bind _ a b | .binary _ _ a b => a.nodes + b.nodes + 1
   | .branch _ c a b => c.nodes + a.nodes + b.nodes + 1
   | .cover _ us a => a.nodes + 2 * us.length + 1
+  | .ascribe _ ks a => a.nodes + ks.length + 1
   | .index _ r a => a.nodes + r.count + 1
   | .call _ _ a | .display _ a | .abort _ a => a.nodes + 1
 
@@ -130,6 +131,13 @@ theorem weight_expr (t ns e g) :
         weight (slotEdges ns x r.slots g) + 3 := weight_limit ..
     have h := weight_slots ns x r.slots g
     have sz : r.slots.length = r.count := by simp [ListSpan.slots]
+    omega
+  | ascribe x ks a ih =>
+    rw [generate,Expr.nodes]
+    refine Nat.le_trans (ih ..) ?_
+    unfold annotate
+    refine Nat.le_trans (Nat.add_le_add_right (weight_limit ..) _) ?_
+    simp only [weight,List.length_append,List.length_map]
     omega
   | display x a ih =>
     rw [generate,Expr.nodes]

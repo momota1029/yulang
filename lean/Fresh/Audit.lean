@@ -10123,7 +10123,8 @@ run_cmd do
       ``Yulang.CastGraph.Registry.find_exact, ``Yulang.Casts.accepts_exact,
       ``Fresh.Weak.Program.infer, ``Fresh.Weak.end_to_end,
       ``Fresh.Interval.UnionFlow.ListSpan.shared_reads, ``Fresh.Interval.UnionFlow.ListSpan.indexed_code,
-      ``Fresh.Interval.UnionFlow.ListSpan.safe] do
+      ``Fresh.Interval.UnionFlow.ListSpan.safe, ``Fresh.Interval.UnionFlow.ListSpan.file_iff,
+      ``Fresh.Interval.UnionFlow.ListSpan.allocation_iff, ``Fresh.Interval.UnionFlow.ListSpan.indexed_as_code] do
     for a in ← collectAxioms name do
       unless a == ``propext || a == ``Quot.sound do
         throwError "{name} depends on unexpected axiom {a}"
@@ -10240,6 +10241,16 @@ end Fresh.Weak.Tests
 #print axioms Fresh.Interval.UnionFlow.weight_slots
 #print axioms Fresh.Interval.UnionFlow.Specialize.elements_exact
 
+#print axioms Fresh.Interval.UnionFlow.annotate_eq
+#print axioms Fresh.Interval.UnionFlow.ListSpan.least
+#print axioms Fresh.Interval.UnionFlow.ListSpan.targets_iff
+#print axioms Fresh.Interval.UnionFlow.ListSpan.point_injective
+#print axioms Fresh.Interval.UnionFlow.ListSpan.lowered_iff
+#print axioms Fresh.Interval.UnionFlow.ListSpan.file_iff
+#print axioms Fresh.Interval.UnionFlow.ListSpan.allocation_iff
+#print axioms Fresh.Interval.UnionFlow.ListSpan.erased
+#print axioms Fresh.Interval.UnionFlow.ListSpan.indexed_as_code
+
 namespace Fresh.Interval.UnionFlow.ListSpan.Tests
 def readTwo (key : Expr) : Expr :=
   allocate 3 (.index 7 ⟨3,2⟩ key) [.lit 1 (.num 9),.lit 2 (.text "s")]
@@ -10256,4 +10267,12 @@ def check (e : Expr) (a : Base) :=
 #guard test (readTwo (.abort 6 (.lit 5 (.text "key")))) == .abort "key"
 #guard test (allocate 3 (.index 7 ⟨3,2⟩ (.lit 6 (.num 0)))
   [.lit 1 (.num 9),.abort 2 (.lit 5 (.text "second"))]) == .abort "second"
+#guard check (.ascribe 3 [.int] (.read 0)) .str == none
+#guard check (.ascribe 3 [.int] (.abort 2 (.lit 1 (.text "stop")))) .bool == some [.int]
+#guard check (indexedAs [.int] 3 7 8 (.read 0) [.lit 1 (.num 1),.lit 2 (.bit true)]) .int == none
+#guard check (indexedAs [.str] 3 7 8 (.read 0) []) .int == some [.str]
+#guard test (indexedAs [.str] 3 7 8 (.lit 1 (.num 0)) []) == .abort "index 0 out of bounds for length 0"
+#guard check (indexedAs [] 3 7 8 (.read 0) []) .int == some []
+#guard check (indexedAs [.bool] 3 7 8 (.read 0) [.abort 2 (.lit 1 (.text "stop"))]) .int == some [.bool]
+#guard test (indexedAs [.bool] 3 7 8 (.lit 6 (.num 0)) [.abort 2 (.lit 1 (.text "stop"))]) == .abort "stop"
 end Fresh.Interval.UnionFlow.ListSpan.Tests

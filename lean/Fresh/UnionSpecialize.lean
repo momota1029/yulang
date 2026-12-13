@@ -108,6 +108,9 @@ def plan (b : Bank) (l : Locals) : Expr → Draft
     ⟨.branch x (plan b l c).body u.body v.body,freeze (fun k => u.out k || v.out k)⟩
   | .index x r a => ⟨.index x r (plan b l a).body,elements l r⟩
   | .display x a => ⟨.display x (plan b l a).body,singleton .str⟩
+  | .ascribe x ks a =>
+    let d := plan b l a
+    ⟨.ascribe x ks d.body,d.out⟩
   | .cover x us a =>
     let d := plan b l a
     ⟨.cover x us d.body,d.out⟩

@@ -42,7 +42,7 @@ theorem emitted_size (e : Expr) (k : Code) :
   | display x a ih =>
     have h := ih (.display k)
     simp only [emit,Expr.nodes,words] at h ⊢; omega
-  | cover _ _ _ ih =>
+  | ascribe _ _ _ ih | cover _ _ _ ih =>
     have := ih k
     simp only [emit,Expr.nodes]; omega
   | abort x a ih =>
