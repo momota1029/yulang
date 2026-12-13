@@ -72,11 +72,7 @@ impl Driver<'_> {
                     self.steps.push(Step::Set { to: tmp, from: i });
                     tmp
                 } else {
-                    let (_, e) = arg.scalar(site)?;
-                    let tmp = self.cells.len();
-                    self.push(e, Event::Private);
-                    self.weak.ties.push((to, tmp));
-                    tmp
+                    self.stage_argument(arg, to, site)?
                 };
                 moves.push(Step::Set { to, from });
             }
@@ -97,6 +93,11 @@ impl Driver<'_> {
                 Data::Scalar(_, e) | Data::Inferred(e) => {
                     let slot = self.cells.len();
                     *value = self.inferred(e.clone());
+                    params.push((name, slot));
+                }
+                Data::Sequence(_) | Data::Pending(_) => {
+                    let slot = self.cells.len();
+                    *value = self.snapshot(value, site)?;
                     params.push((name, slot));
                 }
                 Data::Callback(cb) if !cb.unit_thunk() => {
@@ -148,6 +149,23 @@ impl Driver<'_> {
             self.finish_recursive(frame, result?, site)
         }
     }
+
+    // Use a private occurrence. Widening a loop parameter must not
+    // change an earlier binding outside this specialization.
+    fn stage_argument(&mut self, arg: Data, to: usize, site: &Node) -> Check<usize> {
+        let from = self.cells.len();
+        match arg {
+            Data::Sequence(_) | Data::Pending(_) => {
+                self.snapshot(&arg, site)?;
+            }
+            _ => {
+                self.push(arg.scalar(site)?.1, Event::Private);
+            }
+        }
+        self.same_layout(to, from, site)?;
+        self.weak.ties.push((to, from));
+        Ok(from)
+    }
 }
 
 impl Loop {
@@ -172,7 +190,10 @@ impl Loop {
                         }
                         Data::Closure(i)
                     }
-                    (Some(Data::Inferred(_)), Data::Scalar(..) | Data::Inferred(_)) => arg.clone(),
+                    (
+                        Some(Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_)),
+                        Data::Scalar(..) | Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_),
+                    ) => arg.clone(),
                     _ => return Err(mismatch(site)),
                 };
                 Ok((value, *to))

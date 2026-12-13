@@ -139,7 +139,10 @@ impl Driver<'_> {
                 families = self.recursive_cases(owner, seed, result, site)?;
             } else {
                 let output = out.slot().ok_or_else(|| mismatch(site))?;
-                self.weak.ties.extend(uses.into_iter().map(|i| (output, i)));
+                for i in uses {
+                    self.same_layout(output, i, site)?;
+                    self.weak.ties.push((output, i));
+                }
             }
         }
         clauses.sort_unstable_by_key(|(i, _)| *i);
@@ -210,14 +213,20 @@ impl Driver<'_> {
         {
             return self.join_closures(values, site);
         }
+        let mut kind = *first;
         let mut slots = Vec::with_capacity(values.len());
-        for p in values {
-            if matches!(p, Port::Sequence(_)) != matches!(first, Port::Sequence(_)) {
-                return Err(mismatch(site));
+        let first = first.slot().ok_or_else(|| mismatch(site))?;
+        for &p in values {
+            let slot = p.slot().ok_or_else(|| mismatch(site))?;
+            if first != slot {
+                self.same_layout(first, slot, site)?;
             }
-            slots.push(p.slot().ok_or_else(|| mismatch(site))?);
+            if matches!(kind, Port::Pending(_)) {
+                kind = p;
+            }
+            slots.push(slot);
         }
-        Ok(self.copy_port(*first, super::super::lists::center(&slots)))
+        Ok(self.copy_port(kind, super::super::lists::center(&slots)))
     }
 
     fn arm_gate(

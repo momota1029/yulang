@@ -47,6 +47,7 @@ impl Driver<'_> {
         use super::super::branch::decision::{Case, Dispatch, Import};
         let case = Case::read(n)?;
         let subject = self.expr(env, &case.subject)?;
+        let subject = self.scalar_input(subject, &case.subject);
         if case.label.is_none() && matches!(subject, Data::Tuple(_)) {
             return self.caller_case(env, subject, &case.block, false);
         }
@@ -157,7 +158,8 @@ impl Driver<'_> {
             [] => None,
             [i] if i.kind() == K::IndexTail => {
                 let key = single(&one(i, K::IndexItem)?)?;
-                Some(self.expr(env, &key)?.int(&key)?)
+                let ix = self.expr(env, &key)?;
+                Some(self.scalar_input(ix, &key).int(&key)?)
             }
             _ => return Err(unsupported(site)),
         };

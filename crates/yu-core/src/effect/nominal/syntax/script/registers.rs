@@ -18,7 +18,18 @@ impl Driver<'_> {
         let tuple = matches!(yes, Data::Tuple(_));
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
-            (Data::Sequence(a), Data::Sequence(b)) => {
+            (Data::Pending(a), Data::Pending(b)) => {
+                let Step::Unless { test, .. } = self.steps[branch] else {
+                    unreachable!()
+                };
+                self.delayed_binary(a, b, Some(test), site)
+            }
+            (x @ Data::Sequence(_), y) | (x, y @ Data::Sequence(_)) => {
+                let (Data::Sequence(a), Data::Sequence(b)) =
+                    (self.list_input(x), self.list_input(y))
+                else {
+                    return Err(mismatch(site));
+                };
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
                 };
@@ -42,8 +53,8 @@ impl Driver<'_> {
                 })
             }
             (x, y) => {
-                let (a, left) = x.scalar(site)?;
-                let (b, right) = y.scalar(site)?;
+                let (a, left) = self.scalar_input(x, site).scalar(site)?;
+                let (b, right) = self.scalar_input(y, site).scalar(site)?;
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
                 };
@@ -64,6 +75,7 @@ impl Driver<'_> {
         match v {
             Data::Label(_) => Ok(v.clone()),
             Data::Sequence(i) => Ok(self.copy_list(*i)),
+            Data::Pending(i) => Ok(self.delayed_copy(*i)),
             Data::Inferred(e) => Ok(self.inferred(e.clone())),
             Data::Scalar(ty, e) => Ok(self.store(*ty, e.clone())),
             Data::Tuple(xs) | Data::List(xs) => {
@@ -83,6 +95,23 @@ impl Driver<'_> {
 
     pub(super) fn write(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
         match (target, value) {
+            (Data::Pending(to), v) | (Data::Sequence(to), v @ Data::Pending(_)) => {
+                let from = match v {
+                    Data::Pending(i) | Data::Sequence(i) => i,
+                    _ => self.slot(v.scalar(site)?.1),
+                };
+                self.same_layout(*to, from, site)?;
+                self.weak.ties.push((*to, from));
+                self.steps.push(Step::Set { to: *to, from });
+            }
+            (
+                Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)),
+                v @ Data::Pending(_),
+            ) => {
+                let (_, e) = self.scalar_input(v, site).scalar(site)?;
+                let from = self.slot(e);
+                self.steps.push(Step::Set { to: i - 1, from });
+            }
             (Data::Sequence(to), Data::Sequence(from)) => {
                 self.weak.ties.push((*to, from));
                 self.steps.push(Step::Set { to: *to, from });

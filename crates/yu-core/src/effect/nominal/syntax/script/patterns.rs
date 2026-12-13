@@ -152,7 +152,8 @@ impl Driver<'_> {
                 }
             }
             K::RuleLiteral | K::RuleExpression | K::StringLiteral => {
-                let input = self.slot(subject.clone().require(Base::Str, head)?);
+                let subject = self.scalar_input(subject.clone(), head);
+                let input = self.slot(subject.require(Base::Str, head)?);
                 let rule = self.rule(env, head)?;
                 let (test, captures) = self.recognize(input, rule);
                 result.test = test;
@@ -171,7 +172,7 @@ impl Driver<'_> {
                     } else {
                         Base::Int
                     };
-                    let input = subject.clone().require(ty, head)?;
+                    let input = self.scalar_input(subject.clone(), head).require(ty, head)?;
                     result.test = Data::Scalar(Base::Bool, atom.test(|| input.clone()));
                     result.total = false;
                 }

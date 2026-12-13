@@ -47,13 +47,7 @@ impl Driver<'_> {
         for (arg, to) in params {
             let from = match arg {
                 Data::Closure(i) => i,
-                other => {
-                    let (_, expr) = other.scalar(site)?;
-                    let i = self.cells.len();
-                    self.push(expr, Event::Private);
-                    self.weak.ties.push((to, i));
-                    i
-                }
+                other => self.stage_argument(other, to, site)?,
             };
             args.push((to, from));
         }
@@ -78,7 +72,7 @@ impl Driver<'_> {
                 }
             }
         }
-        let dest = self.transfer_cell(lists::center(&[]));
+        let dest = self.pending(lists::center(&[]));
         self.effects.tails[index]
             .returns
             .push(Use { dest, pc, nested });
@@ -88,7 +82,7 @@ impl Driver<'_> {
             dest,
             between,
         }));
-        Ok(Port::Scalar(dest).data(None))
+        Ok(Data::Pending(dest))
     }
 
     pub(super) fn finish_recursive(
@@ -98,12 +92,14 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         self.recursive_requests(&frame, site)?;
-        let Port::Scalar(value) = self.port(result, site)? else {
+        let out = self.port(result, site)?;
+        let (Port::Scalar(value) | Port::Sequence(value) | Port::Pending(value)) = out else {
             return Err(unsupported(site));
         };
-        self.weak
-            .ties
-            .extend(frame.returns.into_iter().map(|call| (value, call.dest)));
+        for call in frame.returns {
+            self.same_layout(value, call.dest, site)?;
+            self.weak.ties.push((value, call.dest));
+        }
         let owner = frame.entry - 1;
         self.emit_control(Control::Yield(owner));
         self.emit_control(Control::Finish {
@@ -123,7 +119,7 @@ impl Driver<'_> {
             clauses: Vec::new(),
         };
         self.steps[owner] = Step::Handler(Box::new(Control::Enter(code)));
-        Ok(Port::Scalar(value).data(None))
+        Ok(out.data(None))
     }
 
     fn recursive_requests(&mut self, frame: &Loop, site: &Node) -> Check<()> {

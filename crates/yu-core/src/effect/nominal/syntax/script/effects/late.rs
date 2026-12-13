@@ -104,7 +104,7 @@ impl Driver<'_> {
         let value = self.dispatch(from, site, |d, f| d.supply(env, f, arg.clone(), site))?;
         let source = self.port(value, site)?;
         let out = match source {
-            Port::Scalar(i) | Port::Sequence(i) => {
+            Port::Scalar(i) | Port::Sequence(i) | Port::Pending(i) => {
                 let out = self.copy_port(source, Expr::Read(i + 1));
                 self.steps.push(Step::Set {
                     to: out.slot().unwrap(),
@@ -247,7 +247,11 @@ impl Driver<'_> {
         let value = self.call_closure(slot, &c.env, Data::unit(), &c.site)?;
         let from = self.port(value, &c.site)?;
         match (from, c.out) {
-            (Port::Scalar(from), Port::Scalar(to)) | (Port::Sequence(from), Port::Sequence(to)) => {
+            (
+                Port::Scalar(from) | Port::Sequence(from) | Port::Pending(from),
+                Port::Scalar(to) | Port::Sequence(to) | Port::Pending(to),
+            ) => {
+                self.same_layout(from, to, &c.site)?;
                 self.weak.ties.push((from, to));
                 self.steps.push(Step::Set { to, from });
             }

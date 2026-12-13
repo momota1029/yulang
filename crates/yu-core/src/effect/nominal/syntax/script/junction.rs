@@ -130,9 +130,9 @@ impl Driver<'_> {
     // The action may already have transferred control. Its fallthrough
     // slot is unreachable but the remaining source must still be checked.
     fn boolean(&mut self, value: Data, site: &Node) -> Check<Data> {
-        match value {
+        match self.scalar_input(value, site) {
             Data::Never(_) => Ok(Data::literal(Value::Bit(false))),
-            Data::Scalar(Base::Bool, _) => Ok(value),
+            bit @ Data::Scalar(Base::Bool, _) => Ok(bit),
             x => Ok(self.store(Base::Bool, x.require(Base::Bool, site)?)),
         }
     }

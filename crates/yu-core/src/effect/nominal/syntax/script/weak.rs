@@ -45,6 +45,13 @@ impl Groups {
 
 impl Driver<'_> {
     pub(super) fn restrict_binding(&mut self, v: Data, body: &Node) -> Data {
+        if let Data::Pending(i) = v {
+            return if self.list_writers.contains_key(&i) {
+                v
+            } else {
+                self.delayed_copy(i)
+            };
+        }
         if let Data::Sequence(i) = v {
             return self.bind_list(i, body);
         }

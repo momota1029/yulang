@@ -20,6 +20,7 @@ mod expression;
 mod flow;
 mod junction;
 mod labels;
+mod layout;
 mod lists;
 mod patterns;
 mod product;
@@ -100,6 +101,7 @@ impl Script {
             Flow::Control { steps, publish } => {
                 self.code.run_script(steps, depth, |index, value| {
                     match publish.get(index)? {
+                        Event::Pending(_) => return None,
                         Event::Private | Event::List | Event::Opaque(_) => (),
                         Event::Root => roots.push(value.to_string()),
                         Event::ScalarRoot => roots.push(display(value)),
@@ -218,6 +220,7 @@ impl Prelude {
             }
         }
         d.effects.closed()?;
+        d.resolve_layouts()?;
         d.library.complete()?;
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
@@ -253,6 +256,7 @@ enum Data {
     Tuple(Rc<[Data]>),
     List(Rc<[Data]>),
     Sequence(usize),
+    Pending(usize),
     Record(Option<String>, Rc<Fields>),
     // Non-fallthrough. A direct abort also has a scalar expression of
     // type never for constraints in an enclosing operand.
@@ -276,6 +280,7 @@ enum Data {
 
 enum Event {
     Private,
+    Pending(usize),
     Opaque(Kind),
     List,
     Root,
@@ -300,6 +305,7 @@ struct Driver<'a> {
     next_cell: usize,
     weak: weak::Groups,
     effects: effects::Effects,
+    layouts: layout::Layouts,
     list_writers: HashMap<usize, usize>,
     junction: Option<junction::Family>,
     conditions: Vec<junction::Boundary>,

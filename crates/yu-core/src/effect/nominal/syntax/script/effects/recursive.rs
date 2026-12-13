@@ -22,6 +22,7 @@ impl Driver<'_> {
         let variants = self.effects.closures[&seed].clone();
         let mut groups = HashMap::<usize, Vec<usize>>::new();
         let mut fields = HashMap::<usize, HashSet<usize>>::new();
+        let mut pending = Vec::new();
         for v in self.effects.closures[&result].iter() {
             if variants.iter().any(|p| p.tag == v.tag) {
                 if !v.other.is_empty() {
@@ -44,6 +45,12 @@ impl Driver<'_> {
                 let (Source::Cell(a), Source::Cell(b)) = (*a, *b) else {
                     return Err(unsupported(site));
                 };
+                if matches!(self.publish[a], Event::Pending(_))
+                    || matches!(self.publish[b], Event::Pending(_))
+                {
+                    pending.push((a, b));
+                    continue;
+                }
                 if Event::kind(&self.publish, a) != Event::kind(&self.publish, b) {
                     return Err(mismatch(site));
                 }
@@ -59,6 +66,10 @@ impl Driver<'_> {
                     _ => return Err(unsupported(site)),
                 }
             }
+        }
+        for (a, b) in pending {
+            self.same_layout(a, b, site)?;
+            self.weak.ties.push((a, b));
         }
         // The recursive result can carry a thunk to be invoked by the
         // caller after the table is complete. An already emitted call
@@ -143,6 +154,7 @@ fn compatible(a: &Data, b: &Data) -> bool {
         }
         (Data::Closure(x), Data::Closure(y))
         | (Data::Sequence(x), Data::Sequence(y))
+        | (Data::Pending(x), Data::Pending(y))
         | (Data::Inferred(Expr::Read(x)), Data::Inferred(Expr::Read(y))) => x == y,
         (Data::Scalar(t, Expr::Read(x)), Data::Scalar(u, Expr::Read(y))) => t == u && x == y,
         (Data::Never(_), Data::Never(_)) => true,

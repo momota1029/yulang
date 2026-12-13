@@ -206,7 +206,7 @@ impl Driver<'_> {
 
     pub(super) fn binary(&mut self, l: Data, op: Infix, r: Data, site: &Node) -> Check<Data> {
         if matches!(op, Infix::Inclusive | Infix::HalfOpen) {
-            let end = r.int(site)?;
+            let end = self.scalar_input(r, site).int(site)?;
             let end = if op == Infix::HalfOpen {
                 Expr::Binary(
                     Op::Sub,
@@ -217,15 +217,25 @@ impl Driver<'_> {
                 end
             };
             return Ok(Data::Range(flow::Range {
-                start: l.int(site)?,
+                start: self.scalar_input(l, site).int(site)?,
                 end: Some(end),
             }));
         }
-        if let (Infix::Add, Data::Sequence(a), Data::Sequence(b)) = (&op, &l, &r) {
-            return Ok(Data::Sequence(self.append_list(*a, *b)));
+        if matches!(op, Infix::Add) {
+            if let (Data::Pending(a), Data::Pending(b)) = (&l, &r) {
+                return self.delayed_binary(*a, *b, None, site);
+            }
+            if matches!(l, Data::Sequence(_)) || matches!(r, Data::Sequence(_)) {
+                let (Data::Sequence(a), Data::Sequence(b)) =
+                    (self.list_input(l), self.list_input(r))
+                else {
+                    return Err(mismatch(site));
+                };
+                return Ok(Data::Sequence(self.append_list(a, b)));
+            }
         }
-        let (a, x) = l.scalar(site)?;
-        let (b, y) = r.scalar(site)?;
+        let (a, x) = self.scalar_input(l, site).scalar(site)?;
+        let (b, y) = self.scalar_input(r, site).scalar(site)?;
         let domain = match (a, b) {
             (Some(a), Some(b)) if a.below(b) => Some(b),
             (Some(a), Some(b)) if b.below(a) => Some(a),
@@ -356,7 +366,7 @@ impl Driver<'_> {
                     self.sub(env, mark.clone(), binder, &body)?
                 } else {
                     let arg = self.argument(env, &mut rest, site)?;
-                    let e = arg.require(Base::Str, site)?;
+                    let e = self.scalar_input(arg, site).require(Base::Str, site)?;
                     match (name.as_str(), path.as_str()) {
                         ("out", "write") => {
                             self.push(e, Event::Write);
@@ -410,16 +420,17 @@ impl Driver<'_> {
                 }
                 K::IndexTail => {
                     rest = &rest[1..];
-                    let Data::Sequence(xs) = v else {
+                    let Data::Sequence(xs) = self.list_input(v) else {
                         return Err(mismatch(t));
                     };
                     let key = single(&one(t, K::IndexItem)?)?;
-                    let index = self.expr(env, &key)?.int(&key)?;
+                    let ix = self.expr(env, &key)?;
+                    let index = self.scalar_input(ix, &key).int(&key)?;
                     self.list_index(xs, index)
                 }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
-                    let mut start = v.int(t)?;
+                    let mut start = self.scalar_input(v, t).int(t)?;
                     match tokens(t).next().as_ref().map(|t| t.text()) {
                         Some("..") => (),
                         Some("<..") => start = flow::increment(start),

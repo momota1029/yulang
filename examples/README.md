@@ -14,8 +14,9 @@ target/debug/yulang run examples/playground/step-search.yu
 target/debug/yulang run examples/playground/msplit.yu
 target/debug/yulang run examples/playground/interleave.yu
 target/debug/yulang run examples/playground/fair-bind.yu
+target/debug/yulang run examples/playground/recursive-lists.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -108,6 +109,22 @@ say (h (ask::get() * 10 + ask::get()))
 呼び出しごとに `--depth` の残りが一つ減り、復帰時に戻る。
 [script_bind.rs](../crates/yu-core/tests/script_bind.rs) では、探索の入れ子、
 空の列、同じ継続の再利用、共有変数、要求の可視性も調べる。
+
+### 再帰の途中で止めた計算を二度再開する
+
+[recursive-lists.yu](playground/recursive-lists.yu) の `collect 3` は最後の要素を
+`ask::get()` で要求する。`suspend` が返す継続には、呼び出し元に戻って
+`1`、`2`、`3` を順に先頭に足す処理が残っている。`finish 42` と `finish 88`
+はそれぞれ同じ地点から再開し、次の2行を表示する。
+
+```text
+[3, 2, 1, 42]
+[3, 2, 1, 88]
+```
+
+[script_layout.rs](../crates/yu-core/tests/script_layout.rs) は、再帰の戻り値に対する
+`+` が数値の加算かリストの連結か後から分かる例と、末尾呼び出しで二つの
+リストの位置を入れ替える例も含む。
 
 ### 探索結果のリスト
 

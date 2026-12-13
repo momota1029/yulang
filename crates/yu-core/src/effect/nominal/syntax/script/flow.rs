@@ -75,7 +75,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn unless(&mut self, test: Data, site: &Node) -> Check<usize> {
-        let e = test.require(Base::Bool, site)?;
+        let e = self.scalar_input(test, site).require(Base::Bool, site)?;
         let test = self.slot(e);
         let at = self.steps.len();
         self.steps.push(Step::Unless {
@@ -170,7 +170,7 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
-        let (range, sequence) = match source {
+        let (range, sequence) = match self.list_input(source) {
             Data::Range(range) => (range, None),
             Data::Sequence(xs) => (
                 Range {

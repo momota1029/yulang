@@ -65,6 +65,7 @@ impl Driver<'_> {
     pub(super) fn render(&mut self, value: &Data, site: &Node, debug: bool) -> Check<Expr> {
         match value {
             Data::Sequence(i) => Ok(self.list_show(*i, debug)),
+            Data::Pending(i) => Ok(self.delayed_show(*i, debug)),
             Data::Never(_) => Ok(text("")),
             Data::Scalar(Base::Str, e) if debug => {
                 if let Expr::Literal(Value::Text(s)) = e {
@@ -223,6 +224,12 @@ impl Driver<'_> {
     }
 
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        let arg =
+            if matches!(arg, Data::Pending(_)) && identifier(ty).is_ok_and(|name| name == "list") {
+                self.list_input(arg)
+            } else {
+                self.scalar_input(arg, site)
+            };
         if let Data::Sequence(i) = arg {
             return self.demand_list(i, ty, site);
         }

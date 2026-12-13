@@ -42,7 +42,7 @@ impl Driver<'_> {
                 result = Some(self.extend_list(result, seq));
             }
             let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
-            let seq = match spread {
+            let seq = match self.list_input(spread) {
                 // Even [..xs] has a fresh result center. Its initial
                 // contents may still share the immutable backing storage.
                 Data::Sequence(i) if result.is_none() && item.next_sibling().is_none() => {
@@ -63,9 +63,12 @@ impl Driver<'_> {
             result = Some(self.extend_list(result, seq));
         }
         if result.is_none()
-            && pending
-                .iter()
-                .any(|v| !matches!(v, Data::Scalar(..) | Data::Inferred(_) | Data::Never(_)))
+            && pending.iter().any(|v| {
+                !matches!(
+                    v,
+                    Data::Scalar(..) | Data::Inferred(_) | Data::Pending(_) | Data::Never(_)
+                )
+            })
         {
             return Ok(Data::List(pending.into()));
         }
@@ -83,7 +86,10 @@ impl Driver<'_> {
                 // No execution reaches this pack. The list shape still
                 // seeds a recursively reinstalled arm when all paths reject.
                 Data::Never(_) => Ok(self.transfer_cell(center(&[]))),
-                _ => Ok(self.slot(v.scalar(site)?.1)),
+                _ => {
+                    let e = self.scalar_input(v, site).scalar(site)?.1;
+                    Ok(self.slot(e))
+                }
             })
             .collect::<Check<Vec<_>>>()?;
         let ty = center(&ids);
@@ -134,7 +140,7 @@ impl Driver<'_> {
         } else {
             writer.cast = Some(target);
             let init = std::mem::replace(&mut self.cells[i], Expr::Read(0));
-            self.cells[i] = Expr::Ascribe(Union::atom(target), Box::new(init));
+            self.cells[i] = ascribe(init, writer.cast);
         }
         Ok(Data::Sequence(i))
     }
@@ -188,7 +194,8 @@ impl Driver<'_> {
         v: Data,
         site: &Node,
     ) -> Check<()> {
-        let item = self.slot(v.scalar(site)?.1);
+        let e = self.scalar_input(v, site).scalar(site)?.1;
+        let item = self.slot(e);
         let index = self.slot(key);
         self.steps.push(Step::List(Box::new(Instruction {
             to: source,
@@ -200,6 +207,13 @@ impl Driver<'_> {
             },
         })));
         Ok(())
+    }
+}
+
+pub(super) fn ascribe(init: Expr, cast: Option<Base>) -> Expr {
+    match cast {
+        Some(target) => Expr::Ascribe(Union::atom(target), Box::new(init)),
+        None => init,
     }
 }
 

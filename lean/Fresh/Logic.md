@@ -108,7 +108,13 @@ my second = case first:
 [ScriptCall](ScriptCall.lean) は退避範囲が十分な場合の復元と、呼び出しと要求の
 位置が経路上で互いに排他的な場合の要求回数を扱う。
 
-この再帰呼び出しの戻り値はスカラーに限る。新たな handler をまたぐ場合、
+この再帰呼び出しには、スカラーとスカラーを要素とするリストを渡し、返せる。
+[命令の選択](../../crates/yu-core/src/effect/nominal/syntax/script/layout.rs) は
+再帰の復帰先と引数に必要な表現を集め、コピー、分岐、`+`、表示を確定する。
+[ScriptLayoutRun](ScriptLayoutRun.lean) の `compiled` は与えられた有限の操作列を
+扱う。ソースからの経路の抽出と、継続の保存や復元との合成は含まない。
+
+新たな handler をまたぐ場合、
 呼び出し先の本体からその handler が見え、外に出る要求が元の handler で扱う
 親の範囲に収まることを検査する。内側で包んだ callback が持つ許可は別に追跡し、
 再帰の復帰先を越える時点で保護された要求を転送する。要求が繰り返される可能性を保守的に残すため、

@@ -119,6 +119,7 @@ impl Prelude {
             next_cell: 0,
             weak: Default::default(),
             effects: Default::default(),
+            layouts: Default::default(),
             list_writers: Default::default(),
             junction: None,
             conditions: Vec::new(),

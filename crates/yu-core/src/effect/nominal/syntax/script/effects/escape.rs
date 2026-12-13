@@ -145,6 +145,9 @@ impl Driver<'_> {
             };
             for s in layout.clone() {
                 match s {
+                    Source::Cell(i) if matches!(self.publish[i], Event::Pending(_)) => {
+                        self.pending_transfer(i, Expr::Read(i + 1))
+                    }
                     Source::Cell(i) => match Event::kind(&self.publish, i) {
                         Kind::Scalar => self.transfer_cell(Expr::Read(i + 1)),
                         Kind::List => self.list_slot(Expr::Read(i + 1)),
@@ -232,7 +235,9 @@ impl Driver<'_> {
 fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize) -> Check<()> {
     match value {
         Data::Scalar(_, expr) | Data::Inferred(expr) => relocate_expr(expr, site, map)?,
-        Data::Sequence(i) | Data::Closure(i) | Data::Variant(i, _) => *i = map(Source::Cell(*i)),
+        Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
+            *i = map(Source::Cell(*i))
+        }
         Data::Resume(k) => {
             let k = Rc::make_mut(k);
             k.source = Some(map(k.source.map_or(Source::Answer(k.owner), Source::Cell)));

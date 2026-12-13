@@ -58,6 +58,7 @@ enum Port {
     Unit,
     Scalar(usize),
     Sequence(usize),
+    Pending(usize),
     Closure(usize),
     Variant(usize),
     Never,
@@ -119,6 +120,7 @@ impl Driver<'_> {
             Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
             Data::Never(_) => Ok(Port::Never),
             Data::Sequence(i) => Ok(Port::Sequence(i)),
+            Data::Pending(i) => Ok(Port::Pending(i)),
             Data::Closure(i) => Ok(Port::Closure(i)),
             Data::Variant(i, None) => Ok(Port::Variant(i)),
             Data::Variant(i, origin) => {
@@ -142,7 +144,7 @@ impl Driver<'_> {
         match ty {
             Ty::Unit if matches!(value,Data::Tuple(ref t) if t.is_empty()) => Ok(Port::Unit),
             Ty::Scalar(b) => {
-                let (from, expr) = value.scalar(site)?;
+                let (from, expr) = self.scalar_input(value, site).scalar(site)?;
                 let expr = if from == Some(b) {
                     expr
                 } else {
@@ -155,7 +157,9 @@ impl Driver<'_> {
     }
 
     fn copy_port(&mut self, kind: Port, ty: Expr) -> Port {
-        if matches!(kind, Port::Sequence(_)) {
+        if let Port::Pending(i) = kind {
+            Port::Pending(self.pending_transfer(i, ty))
+        } else if matches!(kind, Port::Sequence(_)) {
             Port::Sequence(self.list_slot(ty))
         } else {
             Port::Scalar(self.transfer_cell(ty))
@@ -227,7 +231,7 @@ impl Driver<'_> {
         }
         let expected = if wrap { k.wrapped } else { k.raw };
         let dest = match expected {
-            Port::Scalar(i) | Port::Sequence(i) => {
+            Port::Scalar(i) | Port::Sequence(i) | Port::Pending(i) => {
                 let next = self.copy_port(expected, Expr::Read(i + 1));
                 let id = next.slot().ok_or_else(|| mismatch(site))?;
                 if wrap {
@@ -340,7 +344,12 @@ impl Driver<'_> {
 
 impl Port {
     fn slot(self) -> Option<usize> {
-        if let Self::Scalar(i) | Self::Sequence(i) | Self::Closure(i) | Self::Variant(i) = self {
+        if let Self::Scalar(i)
+        | Self::Sequence(i)
+        | Self::Pending(i)
+        | Self::Closure(i)
+        | Self::Variant(i) = self
+        {
             Some(i)
         } else {
             None
@@ -351,6 +360,7 @@ impl Port {
             Self::Unit => Data::unit(),
             Self::Never => Data::Never(None),
             Self::Sequence(i) => Data::Sequence(i),
+            Self::Pending(i) => Data::Pending(i),
             Self::Closure(i) => Data::Closure(i),
             Self::Variant(i) => Data::Variant(i, None),
             Self::Scalar(i) => match ty {
