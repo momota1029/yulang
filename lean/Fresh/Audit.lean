@@ -10307,3 +10307,41 @@ def init : Fin 3 → Nat
 #guard check cycle init [⟨5,[0]⟩,⟨7,[0,1]⟩] == (true,7)
 #guard check cycle init [⟨4,[0]⟩,⟨7,[0,1]⟩] == (false,7)
 end Fresh.Initialization.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Capture.load_cell
+#print axioms Fresh.Interval.UnionFlow.Capture.checked
+#print axioms Fresh.Interval.UnionFlow.Capture.cost
+#print axioms Fresh.Interval.UnionFlow.Capture.ready_source
+#print axioms Fresh.Interval.UnionFlow.Capture.prepare
+#print axioms Fresh.Interval.UnionFlow.Capture.complete
+#print axioms Fresh.Interval.UnionFlow.Capture.end_to_end
+
+namespace Fresh.Interval.UnionFlow.Capture.Tests
+-- The same private value is read twice at the bottom of a recursive call.
+def sample (init : Expr) : Module := ⟨[0,1,2,3],fun
+  | 0 => ⟨0,get 1 2 3⟩
+  | 1 => ⟨3,.branch 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+      (.binary 7 .add (get 8 9 2) (get 10 11 2))
+      (.call 12 1 (.binary 13 .sub (.read 3) (.lit 14 (.num 1))))⟩
+  | 2 => ⟨15,init⟩
+  | _ => ⟨20,.call 21 1 (.lit 22 (.num 2))⟩⟩
+
+def num := sample (.binary 16 .add (.lit 17 (.num 20)) (.lit 18 (.num 1)))
+def stop := sample (.abort 16 (.lit 17 (.text "stop")))
+def loop := sample (.call 16 1 (.lit 17 (.num 0)))
+
+def test (m : Module) (n : Nat) : Option Outcome := do
+  let (p,_) ← prepare m 0 [2,3]
+  let file ← Specialize.unpack p
+  return startUp (loaded (Specialize.load file) n) 0 .empty [2,3]
+
+#guard (prepare num 0 [2,3]).map Prod.snd == some [.int]
+#guard test num 3 == some .timeout
+#guard test num 4 == some (.ok (.num 42))
+#guard test stop 1 == some (.abort "stop")
+#guard (prepare num 0 [3,2]).isNone
+#guard (prepare num 0 [2,2,3]).isNone
+#guard (prepare num 2 [2,3]).isNone
+#guard (prepare loop 0 [2,3]).isNone
+#guard (prepare (sample (.lit 16 (.text "bad"))) 0 [2,3]).isNone
+end Fresh.Interval.UnionFlow.Capture.Tests

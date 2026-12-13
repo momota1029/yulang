@@ -26,6 +26,8 @@
   Rust のキャッシュの正しさは未証明である。
   [初期化順](Initialization.lean) では計算する束縛から呼び出す関数の探索結果を再利用し、
   `EvaluationOrder.Ordered` との同値と探索回数の上限を示した。
+  [スカラー値の捕捉](UnionCapture.lean) は初期化の順序、各入口の型付け、保存と復元、
+  再帰中も読み出しが初期化式を再実行しないことを扱う。
   [Rust](../../crates/yu-core/src/effect/nominal/syntax/branch/initialization.rs) は
   空リストを返す呼び出しの結果を捕捉した関数を検査する。一般のクロージャは対象外である。
   [名前付き enum の構築と分解](UnionCase.lean) では、同じ宣言の型引数を共有するタグを一つの区間で扱う。

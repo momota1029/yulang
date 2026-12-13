@@ -44,8 +44,9 @@ decreasing_by
 
 def reach (g seeds) := (walk g [] seeds).seen
 
-theorem work (g seen todo) :
-    (walk g seen todo).pops ≤ todo.length + (remaining g seen).length := by
+theorem amortized (g seen todo) :
+    (walk g seen todo).pops + (remaining g (walk g seen todo).seen).length ≤
+      todo.length + (remaining g seen).length := by
   fun_induction walk with
   | case1 => simp
   | case2 => rename_i i more m ih; simp only [Scan.bump,List.length_cons]; omega
@@ -54,6 +55,10 @@ theorem work (g seen todo) :
     have := spend g _ i m
     simp only [List.length_append] at ih
     simp only [Scan.bump,List.length_cons]; omega
+
+theorem work (g seen todo) :
+    (walk g seen todo).pops ≤ todo.length + (remaining g seen).length :=
+  Nat.le_trans (Nat.le_add_right ..) (amortized ..)
 
 theorem linear (g : Graph) (seeds) :
     (walk g [] seeds).pops ≤ seeds.length + g.length := by

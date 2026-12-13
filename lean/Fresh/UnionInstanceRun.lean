@@ -26,27 +26,33 @@ theorem local_instance (sol : m.Solution (read b)) {s}
     exact ⟨s,group,call⟩
   exact call
 
+theorem routes_step (ok : analyze m = some b) {f g} (ih : Routes b f g) :
+    Routes b (fun i v => eval f (fun _ => v) (m.defs i).body)
+      (fun pc v => match (load (build m b)).read pc with
+        | none => .stuck
+        | some e => exec (invoke g) (fun _ => v) e.code []) := by
+  intro i q hit v out allowed
+  have dec := declared ok hit
+  have sol := (import_ok ok).2.2
+  have offer : read b i (atom v.kind) (den out) :=
+    ⟨q,hit,(entry_exact ..).mp ⟨out,allowed,fun _ => id⟩⟩
+  obtain ⟨s,group,input,result⟩ := ((sol i dec).2 _ _).mp offer
+  have env : Fits (start (m.defs i) v.kind) s [(m.defs i).param] (fun _ => v) := by
+    intro j mem
+    rw [List.mem_singleton] at mem
+    subst j
+    exact ⟨by simp [den,start,lookup,singleton],input _ rfl⟩
+  have body := simulation ih (local_instance sol group)
+    (group i (Scc.Program.self dec)) env
+  simp only [lookup_entry,ite_eq_left dec,instanceOf,hit,Option.bind_some,
+    allowed,Option.map_some,emitted,exec,bind_ok]
+  exact body.sub fun k h => result k h.2
+
 theorem routes (ok : analyze m = some b) (n : Nat) :
     Routes b (run m.defs n) (drive (load (build m b)) n) := by
   induction n with
   | zero => intro _ _ _ _ _ _; exact ⟨rfl,trivial⟩
-  | succ n ih =>
-    intro i q hit v out allowed
-    have dec := declared ok hit
-    have sol := (import_ok ok).2.2
-    have offer : read b i (atom v.kind) (den out) :=
-      ⟨q,hit,(entry_exact ..).mp ⟨out,allowed,fun _ => id⟩⟩
-    obtain ⟨s,group,input,result⟩ := ((sol i dec).2 _ _).mp offer
-    have env : Fits (start (m.defs i) v.kind) s [(m.defs i).param] (fun _ => v) := by
-      intro j mem
-      rw [List.mem_singleton] at mem
-      subst j
-      exact ⟨by simp [den,start,lookup,singleton],input _ rfl⟩
-    have body := simulation ih (local_instance sol group)
-      (group i (Scc.Program.self dec)) env
-    simp only [run,drive,lookup_entry,ite_eq_left dec,instanceOf,hit,Option.bind_some,
-      allowed,Option.map_some,emitted,exec,bind_ok]
-    exact body.sub fun k h => result k h.2
+  | succ n ih => exact routes_step ok ih
 
 theorem access {a e}
     (entry : (load (build m b)).read (key i a) = some e) :
