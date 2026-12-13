@@ -97,3 +97,19 @@ fn product_projections_link_by_position_and_field_name() {
         ["42"]
     );
 }
+
+#[test]
+fn a_partially_applied_handler_keeps_one_weak_result_and_argument() {
+    let head = "act ask:\n    our get: () -> int\nmy h(n: int, x: [ask] _) = catch x: ask::get(), k -> k n\n";
+    assert_eq!(
+        run(&format!("{head}if h 1 true: h 1 41 + 1 else: 0")),
+        ["42"]
+    );
+    assert_eq!(
+        run(&format!("{head}my p = h 1\np true\n41 | p")),
+        ["true", "41"]
+    );
+    conflict(&format!(
+        "{head}my p = h 1\nmy q = p\nif p true: (41 | q) + 1 else: 0"
+    ));
+}

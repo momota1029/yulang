@@ -34,6 +34,12 @@ impl Data {
                 Self::Resume(k) if matches!(k.reply, Ty::Local(i) if i >= limit) => return false,
                 Self::Lambda(e, _) | Self::Continuation(e, _, _) => Some(e.as_ref()),
                 Self::Partial(p) => Some(&p.local),
+                Self::Handler(_, Some(bound)) => {
+                    if let Some((_, env)) = &bound.delayed {
+                        todo.extend(env.names.values());
+                    }
+                    Some(&bound.local)
+                }
                 Self::Callback(f) => {
                     todo.push(&f.callee);
                     None

@@ -1,0 +1,169 @@
+#![cfg(feature = "syntax")]
+//! §4.2, §5.2–5.5. Calls across reinstallations of a shallow handler.
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn run(src: &str) -> (Vec<String>, String) {
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut buf = Vec::new();
+    let roots = code
+        .run(&mut buf, 8)
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    (roots, String::from_utf8(buf).unwrap())
+}
+
+#[test]
+fn listen_reinstalls_with_the_log_and_returns_the_action_result() {
+    let (roots, stdout) = run(include_str!("../../../examples/10_effect_handler.yu"));
+    assert_eq!(roots, [r#"(9, "3\n6\n")"#]);
+    assert_eq!(stdout, "");
+}
+
+const ASK: &str = "act ask:\n    our get: () -> int\n";
+
+#[test]
+fn state_arguments_can_swap_and_precede_the_computation() {
+    let src = format!(
+        "{ASK}my h(a: int, body: [ask] _, b: int) = catch body:
+    ask::get(), k -> h(b, k a, a)
+    x -> x*100+a*10+b
+h(2, ask::get()*10 + ask::get(), 3)
+h 4 (ask::get()) 5"
+    );
+    assert_eq!(run(&src).0, ["2323", "454"]);
+}
+
+#[test]
+fn two_shots_restore_the_caller_before_the_next_use_and_after_return() {
+    let src = format!(
+        "{ASK}my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> h(k 1, n*10+1) + h(k 2, n*10+2) + n
+    v -> n
+h(ask::get() + ask::get(), 0)"
+    );
+    // Leaves 11,12,21,22. Each branch then adds its own incoming prefix.
+    assert_eq!(run(&src).0, ["69"]);
+}
+
+#[test]
+fn a_bare_resume_still_skips_the_value_arm_and_forwards_a_second_request() {
+    let src = format!(
+        "{ASK}my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> k n
+    v -> 99
+catch h(ask::get() + ask::get(), 20):
+    ask::get(), j -> j 22"
+    );
+    assert_eq!(run(&src).0, ["42"]);
+}
+
+#[test]
+fn missing_state_and_invalid_initial_or_recursive_arguments_are_rejected() {
+    let src = format!(
+        "{ASK}my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> h(k 1, n+1)
+    v -> n
+h(ask::get(), 0)"
+    );
+    assert_eq!(
+        compile(&src.replace(", 0)", ")")).err().unwrap().cause,
+        Cause::Arity
+    );
+    for bad in [src.replace(", 0)", ", true)"), src.replace("n+1", "false")] {
+        assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn reassignment_of_a_tuple_does_not_move_or_alias_the_argument_source() {
+    let src = format!(
+        "{ASK}my h(x: [ask] _, pair: (int, int)) = catch x:
+    ask::get(), k -> {{my (a, b) = pair; h(k a, (b, a))}}
+    v -> (v, pair)
+my p = (2,3)
+h(ask::get(),p)
+p"
+    );
+    assert_eq!(run(&src).0, ["(2, (3, 2))", "(2, 3)"]);
+}
+
+#[test]
+fn repeated_reinstallation_is_one_body_even_with_a_state_parameter() {
+    let src = |n| {
+        format!(
+            "{ASK}my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> h(k n, n+1)
+    v -> n
+h({{for i in 1..{n}: ask::get(); ()}}, 0)"
+        )
+    };
+    let s = compile(&src(10000)).unwrap();
+    assert_eq!(s.control_words(), compile(&src(1)).unwrap().control_words());
+    assert_eq!(s.run(&mut Vec::new(), 4).unwrap(), ["10000"]);
+}
+
+#[test]
+fn partially_applied_handlers_keep_the_action_and_other_arguments_separate() {
+    let src = format!(
+        "{ASK}my h(n: int, x: [ask] _) = catch x:
+    ask::get(), k -> h(n+1, k n)
+my g(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> g(k n, n+1)
+my start = h {{say 1; 20}}
+my action = g {{say 2; ask::get() + ask::get()}}
+say 3
+ask::get() + ask::get() | start
+start (ask::get())
+ask::get() | h 8
+action 5
+9 | action"
+    );
+    let (roots, stdout) = run(&src);
+    assert_eq!(roots, ["()", "41", "20", "8", "11", "19"]);
+    assert_eq!(stdout, "1\n3\n2\n2\n");
+}
+
+#[test]
+fn a_forwarded_request_restores_the_inner_state_on_every_outer_shot() {
+    let src = format!(
+        "{ASK}act tick:
+    our step: () -> ()
+my count(x: [tick] _, i: int) = catch x:
+    tick::step(), k -> count(k (), i+1)
+    n -> n+i
+catch count({{tick::step(); my a = ask::get(); tick::step(); a}}, 0):
+    ask::get(), k -> k 20 + k 18"
+    );
+    assert_eq!(run(&src).0, ["42"]);
+}
+
+#[test]
+fn strict_arguments_are_visible_to_the_outer_handler_only() {
+    let src = format!(
+        "{ASK}my inner(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> inner(k n, n+1)
+my outer(x: [ask] _) = catch x:
+    ask::get(), k -> k 20
+outer: inner(ask::get()+ask::get(), ask::get())"
+    );
+    assert_eq!(run(&src).0, ["41"]);
+    let unhandled = src.replace("outer: inner", "inner");
+    assert!(matches!(
+        compile(&unhandled).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}
+
+#[test]
+fn lists_can_accumulate_in_a_parameter_across_repeated_sends() {
+    let src = "act log:
+    our add: int -> ()
+my h(x: [log] _, seen: list int) = catch x:
+    log::add n, k -> h(k (), seen + [n])
+    _ -> seen
+h({log::add 3; log::add 4}, [])";
+    assert_eq!(run(src).0, ["[3, 4]"]);
+}

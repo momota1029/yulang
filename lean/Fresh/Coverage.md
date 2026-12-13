@@ -294,16 +294,22 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 深さ2以下の全147通りの探索木から、Yulang の入力、解の列、出力順を生成する。
 [照合器](../../crates/yu-core/examples/run_program/script_lists.rs) が通常の
 スクリプトとして実行し、さらに解の列を `for` で集計した結果も検査する。
+`--state` は同じ木を [ScriptHandlerState](ScriptHandlerState.lean) の
+`run` と通常の実行器に渡す。根を 1 とし、左の枝には `2 * path`、右には
+`2 * path + 1` を渡す。両方の再開から戻ると `100 + path` を出力し、
+解に添えた経路、親の状態の復元、出力順を照合する。
 `--msplit` を付けると、同じ木に [msplit.yu](../../examples/playground/msplit.yu)
 の定義を適用する。最大4解と終了の観測を含む5回分について、各頂点の出力に加え、
 解や終了を観測した位置に印を出して Lean の `Logic.msplit` の順序と照合する。
 これは有限な入力による実装の検査である。
 
 ```sh
-(cd lean && lake build Fresh.ScriptList Fresh.ScriptFair Fresh.ScriptBind --wfail)
+(cd lean && lake build Fresh.ScriptList Fresh.ScriptFair Fresh.ScriptBind Fresh.ScriptHandlerState --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --columns) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --state) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --msplit) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists

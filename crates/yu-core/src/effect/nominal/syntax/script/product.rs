@@ -76,6 +76,7 @@ impl Driver<'_> {
             Data::Sequence(i) => Ok(self.list_show(*i, debug)),
             Data::Pending(i) => Ok(self.delayed_show(*i, debug)),
             Data::Never(_) => Ok(text("")),
+            Data::Handler(_, Some(_)) => Err(error(site, Cause::Arity)),
             Data::Scalar(Base::Str, e) | Data::Inferred(e) if debug => {
                 use crate::recursive::branch::format::{Format, Kind};
                 if let Expr::Literal(Value::Text(s)) = e {

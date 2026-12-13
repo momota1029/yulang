@@ -1,6 +1,7 @@
 import Fresh.ScriptList
 import Fresh.ScriptFair
 import Fresh.ScriptBind
+import Fresh.ScriptHandlerState
 import Lean.Data.Json
 
 /-! All finite search trees through height two, with rejection, two
@@ -177,13 +178,42 @@ def columns : IO Unit := do
     IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
       ("answers",toJson (answers.map fun x => x * 10 + 7))]).compress
 
+/-- Encode the path in a parameter, and write the parent path after
+    both children. This observes both argument passing and restoration
+    of a non-tail caller. Leaf writes are still forwarded unchanged. -/
+def numbered : ScriptHandlerState.Handler 0 1 Nat Nat (List Nat) where
+  accepts op _ _ := op == s.pick || op == s.reject
+  value x args := .ret [args 0 * 10 + x]
+  arm op _ args _ recur :=
+    if op = s.reject then .ret []
+    else (recur 0 (fun _ => 2 * args 0)).bind fun l =>
+      (recur 1 (fun _ => 2 * args 0 + 1)).bind fun r =>
+        .ask output (100 + args 0) fun _ => .ret (l ++ r)
+
+def state : IO Unit := do
+  let prefixCode := "act flip:\n    our coin: () -> bool\n    our reject: () -> never\n" ++
+    "our paths(action: [flip] _, path: int) = catch action:\n" ++
+    "    flip::coin(), k ->\n" ++
+    "        my l = paths(k true, 2*path)\n" ++
+    "        my r = paths(k false, 2*path+1)\n" ++
+    "        say (100+path)\n        l + r\n" ++
+    "    flip::reject(), _ -> []\n    v -> [path*10+v]\n"
+  for plan in plans 2 do
+    let some (writes,answers) := observe (ScriptHandlerState.run numbered plan.trace (fun _ => 1))
+      | throw (IO.userError "unexpected residual operation")
+    let source := prefixCode ++ "my xs = paths(" ++ plan.source ++ ", 1)\n" ++
+      "xs\nmy $total=0\nfor x in xs: &total=$total+x\n$total"
+    IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
+      ("answers",toJson answers)]).compress
+
 end Fresh.ScriptList.Compare
 
 def main (args : List String) : IO Unit :=
   match args with
   | [] => Fresh.ScriptList.Compare.examples
   | ["--columns"] => Fresh.ScriptList.Compare.columns
+  | ["--state"] => Fresh.ScriptList.Compare.state
   | ["--msplit"] => Fresh.ScriptList.Compare.splits
   | ["--interleave"] => Fresh.ScriptList.Compare.fair
   | ["--bind"] => Fresh.ScriptList.Compare.bindings
-  | _ => throw (IO.userError "usage: RunScriptLists.lean [--columns|--msplit|--interleave|--bind]")
+  | _ => throw (IO.userError "usage: RunScriptLists.lean [--columns|--state|--msplit|--interleave|--bind]")

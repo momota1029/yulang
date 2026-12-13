@@ -116,6 +116,7 @@ impl Driver<'_> {
             snapshot: true,
             first: frame.first,
             body_end: limit,
+            initial: Box::default(),
             limit,
             extent: limit,
             value: Some(value),

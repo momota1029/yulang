@@ -63,6 +63,13 @@ impl Driver<'_> {
         if let Data::Sequence(i) = v {
             return self.bind_list(i, body);
         }
+        if let Data::Handler(spec, Some(mut bound)) = v {
+            let limit = self.effects.next_local;
+            if bound.weak.is_none() {
+                Rc::make_mut(&mut bound).weak = Some(self.weak.fresh(limit));
+            }
+            return Data::Handler(spec, Some(bound));
+        }
         if !matches!(
             v,
             Data::Lambda(..)
@@ -124,6 +131,29 @@ impl Driver<'_> {
         }
     }
 
+    // A partially applied handler postpones the computation but must
+    // allocate its weak input position at the same application level.
+    pub(super) fn advance_weak(&mut self, key: &mut Option<usize>) -> Option<usize> {
+        let current = (*key)?;
+        *key = Some(self.weak.project(current, Projection::Result));
+        Some(self.weak.project(current, Projection::Argument))
+    }
+
+    pub(super) fn weak_use(
+        &mut self,
+        key: Option<usize>,
+        input: bool,
+        value: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let Some(key) = key else { return Ok(value) };
+        let limit = self.weak.positions[key].limit;
+        if limit < self.effects.next_local && !value.within_scope(limit) {
+            return Err(mismatch(site));
+        }
+        Ok(self.weak_position(key, input, value))
+    }
+
     pub(super) fn restricted_call(
         &mut self,
         key: usize,
@@ -132,17 +162,10 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
-        let limit = self.weak.positions[key].limit;
-        if limit < self.effects.next_local && !arg.within_scope(limit) {
-            return Err(mismatch(site));
-        }
-        let input = self.weak.project(key, Projection::Argument);
-        let output = self.weak.project(key, Projection::Result);
-        let arg = self.weak_position(input, true, arg);
+        let mut output = Some(key);
+        let input = self.advance_weak(&mut output);
+        let arg = self.weak_use(input, true, arg, site)?;
         let result = self.supply(env, callee, arg, site)?;
-        if limit < self.effects.next_local && !result.within_scope(limit) {
-            return Err(mismatch(site));
-        }
-        Ok(self.weak_position(output, false, result))
+        self.weak_use(output, false, result, site)
     }
 }

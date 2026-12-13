@@ -49,7 +49,7 @@ impl Driver<'_> {
     pub(super) fn finish_action(
         &mut self,
         region: Action,
-        local: Env,
+        mut local: Env,
         spec: Rc<Template>,
         site: &Node,
         value: Data,
@@ -82,6 +82,7 @@ impl Driver<'_> {
         ));
         self.effects.route(owner, &action, &spec);
         let body_end = self.cells.len();
+        let (state, initial) = self.arm_parameters(&mut local, &spec, site)?;
         let mut results = Vec::new();
         let yield_pc = self.steps.len();
         self.emit_control(Control::Yield(owner));
@@ -195,6 +196,13 @@ impl Driver<'_> {
                         raw,
                         wrapped,
                         suffix,
+                        state: state.clone(),
+                        product_tail: match (&arm.body, wrapped) {
+                            (catalog::Body::User(body), Port::Product(_)) => {
+                                state::direct_tail(body)
+                            }
+                            _ => None,
+                        },
                     })),
                 ))
             } else {
@@ -259,6 +267,7 @@ impl Driver<'_> {
             snapshot: true,
             first,
             body_end,
+            initial,
             limit,
             extent: self.cells.len(),
             value: raw.slot(),
@@ -386,6 +395,29 @@ impl Driver<'_> {
 mod tests {
     use super::super::super::Flow;
     use super::*;
+
+    #[test]
+    fn a_tail_call_returning_the_product_keeps_no_arm_frame() {
+        let source = include_str!("../../../../../../../../examples/10_effect_handler.yu");
+        let code = Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .unwrap();
+        let Flow::Control { steps, .. } = code.flow else {
+            panic!("missing handler")
+        };
+        let entry = steps
+            .iter()
+            .find_map(|step| match step {
+                Step::Handler(op) => match op.as_ref() {
+                    Control::Enter(h) if !h.initial.is_empty() => Some(h),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("stateful handler");
+        assert!(!entry.snapshot);
+    }
 
     #[test]
     fn only_straight_tail_reinstallation_omits_the_local_copy() {

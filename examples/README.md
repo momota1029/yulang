@@ -9,6 +9,7 @@ printf '%s\n' 'say: 40 + 2' | target/debug/yulang run
 target/debug/yulang run examples/showcase.yu
 target/debug/yulang run --print-roots examples/05_undet_all.yu
 target/debug/yulang run examples/09_optional_record_args.yu
+target/debug/yulang run --print-roots examples/10_effect_handler.yu
 target/debug/yulang run examples/07_junction.yu
 target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
@@ -91,7 +92,21 @@ say (h (ask::get() * 10 + ask::get()))
 `ask` の要求だけを見せる。行を省くと呼び出し元の要求を保護し、`[_]` なら
 全ての親を許す。別の関数に転送するときは、すでに通った境界の許可も必要になる。
 
-この経路では、直接の `catch` と引数を直接捕捉する単項関数を扱う。
+[ログを集める例](10_effect_handler.yu)は旧版のソースをそのまま使う。
+`listen(x: [_] _, log: str)` は `x` だけを捕捉し、`log` は値として受け取る。
+`out::say o, k -> listen(k (), log + o + "\n")` でログを更新し、
+正常終了時に計算結果とログの組を返す。`--print-roots` で
+`(9, "3\n6\n")` を確認できる。この例で定義した `out` は標準の console
+とは独立している。捕捉した文字列は標準出力には書き込まれない。
+
+この経路では、直接の `catch` と引数を直接捕捉する関数を扱う。
+計算引数の前後に状態を渡せる。状態にはスカラー、スカラーのリスト、
+それらのタプルを使える。再設置の直前に引数をすべて退避するので、
+状態の入れ替えや同じ継続の複数回の再開にも対応する。計算引数が最後なら
+`h(n, action)` と `action | h n` は同じ呼び出しになる。パイプで計算だけを
+先に渡して残りの引数を待つ形は未対応。
+[状態引数のテスト](../crates/yu-core/tests/script_handler_state.rs)には
+部分適用、要求の転送、再設置の例がある。
 操作の入力と返答には基本型、基本型を要素とするリスト、`()` を使える。
 再開できない操作には返答の型として `never` を使える。
 任意の再帰、一般の多相な行推論は扱っていない。

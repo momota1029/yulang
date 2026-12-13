@@ -56,9 +56,19 @@ impl Catalog {
             if self.has_operation(parent, &key) || self.methods.lookup(parent, &key).is_some() {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
-            let arg = one(&args, K::Pattern)?;
+            let arg = bindings::Param::Pattern {
+                node: one(&args, K::Pattern)?,
+                optional_record: false,
+            };
             let spec = self
-                .handler(&arg, &body, result.as_ref(), types, Some(&owner))?
+                .handler(
+                    &[arg],
+                    &body,
+                    result.as_ref(),
+                    types,
+                    Some(&owner),
+                    &Default::default(),
+                )?
                 .ok_or_else(|| unsupported(&body))?;
             let m = &mut self.methods;
             let name = *m.names.entry(key).or_insert_with(|| {
@@ -88,7 +98,7 @@ impl Catalog {
     pub(in super::super) fn method(&self, owner: &str, key: &str, site: &Node) -> Option<Data> {
         self.methods
             .lookup(self.family(owner, site)?.0, key)
-            .map(Data::Handler)
+            .map(|spec| Data::Handler(spec, None))
     }
 }
 

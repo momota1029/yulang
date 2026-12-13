@@ -54,7 +54,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let mut part = match callee {
             Data::Callback(f) => return self.callback(env, &f, arg, site),
-            Data::Resume(k) => return self.resume(env, &k, arg, false, site),
+            Data::Resume(k) => return self.resume(env, &k, arg, None, site),
             Data::Closure(slot) => return self.call_closure(slot, env, arg, site),
             Data::Restricted(key, f) => {
                 return self.restricted_call(key, env, Rc::unwrap_or_clone(f), arg, site);
@@ -192,7 +192,7 @@ impl Driver<'_> {
         self.argument_value(env, single(node)?)
     }
 
-    fn argument_value(&mut self, env: &mut Env, arg: Node) -> Check<Data> {
+    pub(super) fn argument_value(&mut self, env: &mut Env, arg: Node) -> Check<Data> {
         if arg.kind() == K::BracedStatementBlockExpression {
             return self.record(env, &arg);
         }

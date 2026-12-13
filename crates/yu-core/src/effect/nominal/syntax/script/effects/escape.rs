@@ -299,10 +299,17 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             }
         }
         Data::Cell(cell) => relocate_expr(&mut Rc::make_mut(cell).selected, site, map)?,
+        Data::Handler(_, Some(bound)) => {
+            let bound = Rc::make_mut(bound);
+            relocate_env(&mut bound.local, site, map)?;
+            if let Some((_, delayed)) = &mut bound.delayed {
+                relocate_env(Rc::make_mut(delayed), site, map)?;
+            }
+        }
         Data::Function(_)
         | Data::Symbol(_, None)
         | Data::Parser(_)
-        | Data::Handler(_)
+        | Data::Handler(_, None)
         | Data::Never(_)
         | Data::Label(_) => (),
     }

@@ -15,6 +15,7 @@ pub(super) struct Definition {
     pub result: Option<Node>,
 }
 
+#[derive(Clone)]
 pub(super) enum Param {
     Unit,
     Pattern { node: Node, optional_record: bool },
@@ -220,12 +221,15 @@ impl Driver<'_> {
                 return Err(unsupported(&id));
             }
             if receiver.is_none()
-                && let Some(spec) =
-                    self.effects
-                        .catalog
-                        .template(&params, &body, result.as_ref(), &self.types)?
+                && let Some(spec) = self.effects.catalog.template(
+                    &params,
+                    &bound,
+                    &body,
+                    result.as_ref(),
+                    &self.types,
+                )?
             {
-                return Ok((name, Data::Handler(Rc::new(spec))));
+                return Ok((name, Data::Handler(Rc::new(spec), None)));
             }
             let entry = self.library.entry(&name, &body);
             let (self_reference, references) = dependencies::read(&body, &name, &bound);

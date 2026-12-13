@@ -32,6 +32,7 @@ pub(crate) enum Op {
         answer: Option<usize>,
         dest: Option<usize>,
         wrap: bool,
+        args: Box<[usize]>,
     },
     Finish {
         owner: usize,
@@ -46,6 +47,10 @@ pub(crate) struct Code {
     pub snapshot: bool,
     pub first: usize,
     pub body_end: usize,
+    // The arm window begins with one slot per state argument leaf.
+    // An action snapshot stops before these slots. A non-tail caller
+    // saves them with the rest of its arm.
+    pub initial: Box<[usize]>,
     pub limit: usize,
     pub extent: usize,
     pub value: Option<usize>,
@@ -80,6 +85,16 @@ fn table(steps: &[Step], id: usize) -> Option<&Code> {
 }
 
 impl Code {
+    fn install(&self, args: &[usize], cells: &mut [Slot], choices: &mut Choices) -> Option<()> {
+        // ScriptHandlerState.staged. Image validation keeps sources
+        // disjoint, so a swap needs no runtime scratch vector.
+        for (n, &src) in args.iter().enumerate() {
+            let value = cells.get(src)?.clone();
+            put(Some(self.body_end + n), Some(value), cells, choices)?;
+        }
+        Some(())
+    }
+
     // ScriptHandler.elide. A straight-line arm may only exit or transfer
     // to a fresh installation in tail position. Its payload, locals and
     // explicit writes must leave the suspended region unchanged.
@@ -148,6 +163,11 @@ impl Op {
                     && h.after <= steps.len()
                     && h.first <= h.body_end
                     && h.body_end <= h.limit
+                    && h.initial.len() <= h.limit - h.body_end
+                    && h.initial
+                        .iter()
+                        .enumerate()
+                        .all(|(n, &src)| src < h.first && transfer(Some(src), Some(h.body_end + n)))
                     && h.limit <= h.extent
                     && (h.extent == 0 || mask(h.extent - 1).is_some())
                     && (h.snapshot || h.tail_only(pc, steps))
@@ -182,6 +202,7 @@ impl Op {
                 answer,
                 dest,
                 wrap,
+                args,
                 ..
             } => {
                 let handler = match source {
@@ -197,7 +218,18 @@ impl Op {
                     _ => None,
                 };
                 handler.is_some_and(|h| {
-                    port(*answer) && transfer(if *wrap { h.out } else { h.value }, *dest)
+                    port(*answer)
+                        && transfer(if *wrap { h.out } else { h.value }, *dest)
+                        && if *wrap {
+                            args.len() == h.initial.len()
+                                && args.iter().enumerate().all(|(n, &src)| {
+                                    src >= h.body_end + args.len()
+                                        && src < h.limit
+                                        && transfer(Some(src), Some(h.body_end + n))
+                                })
+                        } else {
+                            args.is_empty()
+                        }
                 })
             }
             Self::Finish { owner, result } => {
@@ -381,7 +413,8 @@ impl Runtime {
     ) -> Option<usize> {
         match op {
             Op::Closing(c) => c.execute(self, pc, cells, choices),
-            Op::Enter(_) => {
+            Op::Enter(h) => {
+                h.install(&h.initial, cells, choices)?;
                 self.frames.delimiter(Frame {
                     owner: pc - 1,
                     mode: Mode::Active,
@@ -426,6 +459,7 @@ impl Runtime {
                 answer,
                 dest,
                 wrap,
+                args,
             } => {
                 let saved = match source {
                     Some(i) => {
@@ -472,6 +506,7 @@ impl Runtime {
                     })
                 };
                 let mode = if *wrap {
+                    h.install(args, cells, choices)?;
                     Mode::Active
                 } else {
                     Mode::Shallow {

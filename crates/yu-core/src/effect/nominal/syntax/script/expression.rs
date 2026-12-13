@@ -173,10 +173,9 @@ impl Driver<'_> {
                         .handle(env, mark.clone(), None, site, |d, e| d.group(e, *arg, site));
                 }
                 let f = self.group(env, *callee, site)?;
-                if let Data::Handler(spec) = f {
-                    let mut local = Env::default();
-                    local.inherit(env);
-                    return self.install(env, local, spec, site, |d, e| d.group(e, *arg, site));
+                if let Data::Handler(spec, bound) = f {
+                    return self
+                        .pipe_handler(env, spec, bound, site, |d, e| d.group(e, *arg, site));
                 }
                 let x = self.group(env, *arg, site)?.protected(env);
                 self.supply(env, f, x, site)
@@ -487,14 +486,13 @@ impl Driver<'_> {
             self.expr(env, first)?
         };
         while let Some(t) = rest.first() {
-            if let Data::Handler(spec) = &v
+            if let Data::Handler(spec, bound) = &v
                 && matches!(
                     t.kind(),
                     K::CallTail | K::MlArgument | K::ColonApplicationTail
                 )
             {
-                rest = &rest[1..];
-                v = self.invoke_handler(env, spec.clone(), t)?;
+                v = self.invoke_handler(env, spec.clone(), bound.clone(), &mut rest, t)?;
                 continue;
             }
             v = match t.kind() {

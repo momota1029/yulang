@@ -24,6 +24,7 @@ pub(super) struct Signature {
 
 pub(in super::super) struct Template {
     pub(super) wrap: Option<String>,
+    pub(super) parameters: state::Parameters,
     pub(super) ty: Option<Ty>,
     pub(super) result: Option<Node>,
     pub(super) values: Vec<Arm>,
@@ -233,23 +234,22 @@ impl Catalog {
     pub(in super::super) fn template(
         &self,
         params: &[bindings::Param],
+        bound: &std::collections::HashSet<String>,
         body: &Node,
         result: Option<&Node>,
         types: &declarations::Scope,
     ) -> Check<Option<Template>> {
-        let [bindings::Param::Pattern { node, .. }] = params else {
-            return Ok(None);
-        };
-        self.handler(node, body, result, types, None)
+        self.handler(params, body, result, types, None, bound)
     }
 
     pub(super) fn handler(
         &self,
-        node: &Node,
+        params: &[bindings::Param],
         body: &Node,
         result: Option<&Node>,
         types: &declarations::Scope,
         owner: Option<&str>,
+        bound: &std::collections::HashSet<String>,
     ) -> Check<Option<Template>> {
         let Ok(chain) = condition::body(body.clone()) else {
             return Ok(None);
@@ -264,11 +264,16 @@ impl Catalog {
             return Ok(None);
         };
         let param = identifier(&name)?;
-        if !node.first_child().is_some_and(|n| {
-            n.kind() == K::IdentifierPattern && identifier(&n).ok().as_ref() == Some(&param)
-        }) {
+        let Some((index, node)) = params.iter().enumerate().find_map(|(i, p)| {
+            let bindings::Param::Pattern { node, .. } = p else {
+                return None;
+            };
+            let id = node.first_child()?;
+            (id.kind() == K::IdentifierPattern && identifier(&id).ok()? == param)
+                .then_some((i, node))
+        }) else {
             return Ok(None);
-        }
+        };
         let [_, annotation] = children(node, [K::IdentifierPattern, K::PatternTypeAnnotation])
             .map_err(|_| error(node, Cause::InvalidHandler))?;
         let ty = one(&annotation, K::TypeExpression)?;
@@ -287,6 +292,7 @@ impl Catalog {
             Some(Ty::read(types, &ty, arg)?)
         };
         let mut spec = self.scoped_arms(&block, &permission, owner)?;
+        spec.parameters = state::Parameters::new(params, index, bound, &param);
         spec.ty = ty;
         spec.result = result.cloned();
         Ok(Some(spec))
@@ -379,6 +385,7 @@ impl Catalog {
             ));
         }
         Ok(Template {
+            parameters: Default::default(),
             wrap: None,
             ty: None,
             result: None,

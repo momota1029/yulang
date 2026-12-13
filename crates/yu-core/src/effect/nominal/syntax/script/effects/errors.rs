@@ -164,13 +164,17 @@ impl Catalog {
                 add(id, None);
             }
         }
-        Some(Data::Handler(Rc::new(Template {
-            ty: None,
-            result: None,
-            values: Vec::new(),
-            operations,
-            wrap: wrap.then(|| name.to_owned()),
-        })))
+        Some(Data::Handler(
+            Rc::new(Template {
+                ty: None,
+                parameters: Default::default(),
+                result: None,
+                values: Vec::new(),
+                operations,
+                wrap: wrap.then(|| name.to_owned()),
+            }),
+            None,
+        ))
     }
 
     fn constructor(&self, id: usize, arg: Data) -> Data {

@@ -1,0 +1,319 @@
+//! §5.2–5.5, Fresh.ScriptHandlerState. Only the scrutinee runs inside
+//! the delimiter. All other parameters are arguments of the arms.
+use super::*;
+use bindings::Param;
+
+#[derive(Default)]
+pub(super) struct Parameters {
+    action: usize,
+    others: Vec<Param>,
+    names: Vec<String>,
+}
+
+impl Parameters {
+    pub(super) fn new(
+        params: &[Param],
+        action: usize,
+        bound: &std::collections::HashSet<String>,
+        target: &str,
+    ) -> Self {
+        if params.len() == 1 {
+            return Self::default();
+        }
+        let mut names: Vec<_> = bound
+            .iter()
+            .filter(|k| k.as_str() != target)
+            .cloned()
+            .collect();
+        names.sort_unstable();
+        let mut others = Vec::with_capacity(params.len() - 1);
+        others.extend_from_slice(&params[..action]);
+        others.extend_from_slice(&params[action + 1..]);
+        Self {
+            action,
+            others,
+            names,
+        }
+    }
+}
+
+// Names are in the same order at every call. A tuple argument can
+// contribute several registers, including none for the unit value.
+pub(super) type Layout = Rc<[(String, Data)]>;
+
+// Only a direct call returning the entire product. An operand, a
+// projection or an enclosing expression still needs the opened fields.
+pub(super) fn direct_tail(body: &Node) -> Option<Node> {
+    let body = super::super::super::branch::condition::body(body.clone()).ok()?;
+    let chain = strip(&body).ok()?;
+    let mut parts = chain.children();
+    parts
+        .next()
+        .filter(|n| n.kind() == K::IdentifierExpression)?;
+    let mut end = None;
+    for part in parts {
+        if !matches!(
+            part.kind(),
+            K::PathTail | K::MlArgument | K::CallTail | K::ColonApplicationTail
+        ) {
+            return None;
+        }
+        end = Some(part);
+    }
+    end
+}
+
+// Bound arguments are values. A supplied computation retains its
+// lexical environment until the application is saturated (§3.3, §5.5c).
+#[derive(Clone, Default)]
+pub(in super::super) struct Bound {
+    pub(super) local: Env,
+    pub(super) delayed: Option<(Node, Rc<Env>)>,
+    next: usize,
+    pub(in super::super) weak: Option<usize>,
+    computation: Option<usize>,
+}
+
+impl Bound {
+    fn enter(bound: Option<Rc<Self>>, caller: &Env) -> Self {
+        let mut b = bound.map(Rc::unwrap_or_clone).unwrap_or_default();
+        b.local.inherit(caller);
+        b
+    }
+}
+
+impl Driver<'_> {
+    pub(in super::super) fn pipe_handler(
+        &mut self,
+        env: &mut Env,
+        spec: Rc<Template>,
+        bound: Option<Rc<Bound>>,
+        site: &Node,
+        left: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
+    ) -> Check<Data> {
+        let mut b = Bound::enter(bound, env);
+        if b.next == spec.parameters.action {
+            if b.next != spec.parameters.others.len() {
+                return Err(unsupported(site));
+            }
+            let input = self.advance_weak(&mut b.weak);
+            let value = self.enter_handler(env, b.local, spec, site, |d, e| {
+                let v = left(d, e)?;
+                d.weak_use(input, true, v, site)
+            })?;
+            return self.weak_use(b.weak, false, value, site);
+        }
+        let value = left(self, env)?.protected(env);
+        self.state_argument(&spec, &mut b, value, site)?;
+        if b.next <= spec.parameters.others.len() {
+            return Ok(Data::Handler(spec, Some(Rc::new(b))));
+        }
+        self.finish_handler(env, spec, b, None, site)
+    }
+
+    pub(in super::super) fn invoke_handler(
+        &mut self,
+        env: &mut Env,
+        spec: Rc<Template>,
+        bound: Option<Rc<Bound>>,
+        rest: &mut &[Node],
+        site: &Node,
+    ) -> Check<Data> {
+        let mut b = Bound::enter(bound, env);
+        let mut action = None;
+        let mut end = site;
+        while b.next <= spec.parameters.others.len() {
+            let Some((tail, more)) = rest.split_first().filter(|(n, _)| {
+                matches!(
+                    n.kind(),
+                    K::CallTail | K::MlArgument | K::ColonApplicationTail
+                )
+            }) else {
+                if let Some(node) = action {
+                    b.delayed = Some((node, Rc::new(env.clone())));
+                }
+                return Ok(Data::Handler(spec, Some(Rc::new(b))));
+            };
+            *rest = more;
+            end = tail;
+            let mut args = tail.children().peekable();
+            loop {
+                let arg = args.next();
+                if b.next == spec.parameters.action {
+                    action = arg;
+                    b.computation = self.advance_weak(&mut b.weak);
+                    b.next += 1;
+                } else {
+                    let value = match arg {
+                        Some(n) => self.argument_value(env, n)?,
+                        None => Data::unit(),
+                    };
+                    self.state_argument(&spec, &mut b, value, tail)?;
+                }
+                if args.peek().is_none() {
+                    break;
+                }
+            }
+        }
+        self.finish_handler(env, spec, b, action, end)
+    }
+
+    fn state_argument(
+        &mut self,
+        spec: &Template,
+        b: &mut Bound,
+        value: Data,
+        site: &Node,
+    ) -> Check<()> {
+        let params = &spec.parameters;
+        let param = params
+            .others
+            .get(b.next - usize::from(b.next > params.action))
+            .ok_or_else(|| error(site, Cause::Arity))?;
+        let input = self.advance_weak(&mut b.weak);
+        let value = self.weak_use(input, true, value, site)?;
+        match param {
+            Param::Unit if matches!(&value, Data::Tuple(t) if t.is_empty()) => (),
+            Param::Unit => return Err(mismatch(site)),
+            Param::Pattern { node, .. } => self.parameter(&mut b.local, node, value, site)?,
+        }
+        b.next += 1;
+        Ok(())
+    }
+
+    fn finish_handler(
+        &mut self,
+        caller: &Env,
+        spec: Rc<Template>,
+        b: Bound,
+        action: Option<Node>,
+        site: &Node,
+    ) -> Check<Data> {
+        let mut local = b.local;
+        let (action, env) = match &b.delayed {
+            Some((arg, saved)) => (Some(arg), saved.as_ref()),
+            None => (action.as_ref(), caller),
+        };
+        if let Some(arg) = action
+            && let Ok(chain) = strip(arg)
+        {
+            let mut parts = chain.children();
+            if let (Some(id), Some(actual), None) = (parts.next(), parts.next(), parts.next())
+                && id.kind() == K::IdentifierExpression
+                && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
+                && k.source.is_none()
+                && Rc::ptr_eq(&k.spec, &spec)
+            {
+                // Stage every argument before any of the destinations
+                // are overwritten, even on a tail transfer.
+                let mut args = Vec::new();
+                for (name, dest) in k.state.iter() {
+                    let value = local.names.remove(name).ok_or_else(|| mismatch(site))?;
+                    self.rebind(dest, value, &mut args, site)?;
+                }
+                let reply = self.argument(&mut env.clone(), &mut &[actual][..], site)?;
+                let v = self.resume(env, k, reply, Some(args.into()), site)?;
+                return self.weak_use(b.weak, false, v, site);
+            }
+        }
+        let value = self.enter_handler(env, local, spec, site, |d, e| {
+            let v = match action {
+                Some(arg) => d.expr(e, arg)?,
+                None => Data::unit(),
+            };
+            d.weak_use(b.computation, true, v, site)
+        })?;
+        self.weak_use(b.weak, false, value, site)
+    }
+
+    fn enter_handler(
+        &mut self,
+        env: &Env,
+        mut local: Env,
+        spec: Rc<Template>,
+        site: &Node,
+        action: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
+    ) -> Check<Data> {
+        if self.depth >= 64 {
+            return Err(unsupported(site));
+        }
+        // Stage inputs before the action, even if there is no normal exit.
+        for name in &spec.parameters.names {
+            let v = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
+            *v = self.snapshot(v, site)?;
+        }
+        self.depth += 1;
+        let result = self.install(env, local, spec, site, action);
+        self.depth -= 1;
+        result
+    }
+
+    // Allocate only after the end of the action. These cells belong to
+    // the caller snapshot on non-tail returns, never to the frozen action.
+    pub(super) fn arm_parameters(
+        &mut self,
+        local: &mut Env,
+        spec: &Template,
+        site: &Node,
+    ) -> Check<(Layout, Box<[usize]>)> {
+        if spec.parameters.others.is_empty() {
+            return Ok(Default::default());
+        }
+        let names = &spec.parameters.names;
+        let mut initial = Vec::new();
+        let mut layout = Vec::with_capacity(names.len());
+        for name in names {
+            let value = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
+            self.arm_slots(value, &mut initial, site)?;
+            layout.push((name.clone(), value.clone()));
+        }
+        Ok((layout.into(), initial.into()))
+    }
+
+    fn arm_slots(&mut self, value: &mut Data, initial: &mut Vec<usize>, site: &Node) -> Check<()> {
+        let source = match value {
+            Data::Tuple(items) => {
+                for item in Rc::make_mut(items) {
+                    self.arm_slots(item, initial, site)?;
+                }
+                return Ok(());
+            }
+            Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)) => Port::Scalar(*i - 1),
+            Data::Sequence(i) => Port::Sequence(*i),
+            Data::Pending(i) => Port::Pending(*i),
+            _ => return Err(unsupported(site)),
+        };
+        let from = source.slot().unwrap();
+        initial.push(from);
+        *value = self.copy_port(source, Expr::Read(from + 1)).data(None);
+        Ok(())
+    }
+
+    fn rebind(
+        &mut self,
+        dest: &Data,
+        value: Data,
+        args: &mut Vec<usize>,
+        site: &Node,
+    ) -> Check<()> {
+        let to = match dest {
+            Data::Tuple(items) => {
+                let Data::Tuple(vs) = value else {
+                    return Err(mismatch(site));
+                };
+                if items.len() != vs.len() {
+                    return Err(error(site, Cause::Arity));
+                }
+                for (d, v) in items.iter().zip(vs.iter()) {
+                    self.rebind(d, v.clone(), args, site)?;
+                }
+                return Ok(());
+            }
+            Data::Inferred(Expr::Read(i)) => *i - 1,
+            Data::Sequence(i) | Data::Pending(i) => *i,
+            _ => return Err(unsupported(site)),
+        };
+        args.push(self.stage_argument(value, to, site)?);
+        Ok(())
+    }
+}

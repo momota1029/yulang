@@ -27,6 +27,8 @@ use packet::Payload;
 mod ports;
 mod recursive;
 mod shared;
+mod state;
+pub(super) use state::Bound;
 mod tail;
 mod thunk;
 pub(super) use catalog::{Catalog, Template};
@@ -95,6 +97,8 @@ pub(super) struct Resumption {
     raw: Port,
     wrapped: Port,
     suffix: graph::Suffix,
+    state: state::Layout,
+    product_tail: Option<Node>,
 }
 
 impl Effects {
@@ -306,9 +310,10 @@ impl Driver<'_> {
         env: &Env,
         k: &Resumption,
         arg: Data,
-        wrap: bool,
+        args: Option<Box<[usize]>>,
         site: &Node,
     ) -> Check<Data> {
+        let wrap = args.is_some();
         let answer = self.typed_port(arg, k.reply, site)?;
         if matches!(answer, Port::Never) {
             return Ok(Data::Never(None));
@@ -392,7 +397,18 @@ impl Driver<'_> {
             answer: answer.slot(),
             dest: dest.slot(),
             wrap,
+            args: args.unwrap_or_default(),
         });
+        // The entire arm is the reinstallation. Forward its product
+        // through the existing slot. Opening and repacking it here
+        // would retain an arm snapshot for every tail call.
+        if wrap && k.product_tail.as_ref() == Some(site) {
+            self.emit_control(Control::Finish {
+                owner: k.owner,
+                result: dest.slot(),
+            });
+            return Ok(Data::Never(None));
+        }
         self.open_result(dest, None, site)
     }
 
@@ -401,43 +417,6 @@ impl Driver<'_> {
         let spec = Rc::new(self.effects.catalog.arms(&block, &Permission::Glob)?);
         let body = one(&target, K::OperatorChain)?;
         self.install(env, env.clone(), spec, expr, |d, e| d.expr(e, &body))
-    }
-
-    pub(super) fn invoke_handler(
-        &mut self,
-        env: &Env,
-        spec: Rc<Template>,
-        tail: &Node,
-    ) -> Check<Data> {
-        if tail.kind() == K::CallTail && tail.first_child().is_none() {
-            let mut local = Env::default();
-            local.inherit(env);
-            return self.install(env, local, spec, tail, |_, _| Ok(Data::unit()));
-        }
-        let arg = single(tail)?;
-        if let Ok(chain) = strip(&arg) {
-            let mut parts = chain.children();
-            if let (Some(id), Some(actual), None) = (parts.next(), parts.next(), parts.next())
-                && id.kind() == K::IdentifierExpression
-                && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
-                && k.source.is_none()
-                && Rc::ptr_eq(&k.spec, &spec)
-            {
-                // Recursive application to the very continuation this
-                // arm received. A runtime edge, never source unrolling.
-                let arg = self.argument(&mut env.clone(), &mut &[actual][..], tail)?;
-                return self.resume(env, k, arg, true, tail);
-            }
-        }
-        if self.depth >= 64 {
-            return Err(unsupported(tail));
-        }
-        let mut local = Env::default();
-        local.inherit(env);
-        self.depth += 1;
-        let result = self.install(env, local, spec, tail, |d, e| d.expr(e, &arg));
-        self.depth -= 1;
-        result
     }
 }
 
