@@ -99,6 +99,9 @@ theorem plan_congr {b c : Bank} {use : Accept} {s ns e l}
     exact h
   induction e generalizing ns l with
   | lit => exact ⟨rfl,atomSub _ _ typed⟩
+  | action _ x =>
+    obtain ⟨u,h,sub⟩ := (Action.exact ..).mp typed
+    exact ⟨rfl,by simpa only [Expr.slot,plan,Action.out,h,Option.getD_some,Sub,den] using sub⟩
   | read i => exact ⟨rfl,env i typed⟩
   | bind i x y ix iy =>
     obtain ⟨tx,bound,ty⟩ := typed

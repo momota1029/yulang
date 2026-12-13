@@ -8,7 +8,7 @@ namespace Fresh.Interval.UnionFlow
 open Scc (Cache fetch)
 
 def Expr.targets : Expr → List Nat
-  | .lit .. | .read _ => []
+  | .lit .. | .action .. | .read _ => []
   | .bind _ a b | .binary _ _ a b => a.targets ++ b.targets
   | .branch _ c a b => c.targets ++ a.targets ++ b.targets
   | .call _ f a => f :: a.targets
@@ -18,7 +18,7 @@ theorem uses {r t : Accept} (s ns) (e : Expr)
     (agree : ∀ j ∈ e.targets, r j = t j) :
     Typed r s ns e ↔ Typed t s ns e := by
   induction e generalizing ns with
-  | lit | read => rfl
+  | lit | action | read => rfl
   | call _ f a ih =>
     obtain ⟨h,rest⟩ := List.forall_mem_cons.mp agree
     rw [Typed,Typed,h,ih ns rest]

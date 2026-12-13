@@ -26,6 +26,7 @@ lake env lean --trust=0 Fresh/Audit.lean
 | --- | --- | --- |
 | 再帰群、分岐、文字列、`never` | [Module.verified](UnionProgram.lean) | 基本型の union。SCC の決定からタグ付き命令まで |
 | 単相化、保存、実行 | [Specialize.end_to_end](UnionPacked.lean) | 再帰群の全入口を生成し、宣言順に依存しない呼び出し先と出力量を保証 |
+| 再帰関数内の閉じた handler | [Method.Source.exact](EffectMethodChain.lean)、[Action.safe](UnionAction.lean) | 値と行を同じ式から推論して act の method を選択する。残余行が空になった整数・真偽値の計算を上の統合定理で扱う |
 | 単相化して保存する関数群と呼び出し側 | [Calls.complete_file、Calls.load_emitted](ScalarCallsImage.lean) | 整数と真偽値。入口表の読み戻しと実行 |
 | effect 行から選ぶ method | [Feedback.solve_exact](EffectMethodScc.lean) | 選択前の依存と監視する呼び出しが入力。確定した辺を SCC に反映 |
 | 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
@@ -2929,6 +2930,7 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 [UnionMono](UnionMono.lean) の `verified` は、一つの生成物に対し全ての入口の完全性、主性、
 実行の一致と[出力量](UnionInstanceSize.lean)を保証する。`F` 個の宣言と合計 `N` 個の式の節点に対し、
 入口は重複なく高々 `3F` 個、スタック命令は全部で高々 `9N + 3F` 個。分岐の両腕と復帰命令も数える。
+閉じた handler を含む場合、`N` には各使用箇所に展開した handler の式、腕、guard の節点も含める。
 文字列や多倍長整数のバイト数は数えない。`measured_verified` は同じ生成物について制約伝播の上限も与える。
 これは基本型三つの単引数言語における引数型の単相化であり、結果には union と実行時のタグが残る。
 整数・真偽値専用の `Mono.Image` や Cranelift への変換は含まない。
@@ -2956,6 +2958,28 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
   [plan_congr](UnionInstanceExact.lean) は分岐の両腕で各呼び出しの引数が型判断の範囲に収まることを示す。
   その範囲で入出力の関係が一致すれば、内部のスキームの表現に依存せず、直接呼び出しとタグによる
   呼び分けの選択が一致する。
+
+#### 再帰群の式に閉じた handler を組み込む
+
+[Method.Source](EffectMethodChain.lean) は [case と浅い handler の式](EffectCaseSyntax.lean) に、
+一引数で `catch` を設置する act の method を重ねる。各段で式から推論した値の集合を用いて
+所有型の候補を調べ、role の後に、現在位置で捕捉可能な出現の親を調べる。複数の親が該当すれば
+曖昧となる。先の段で選ばれた field や role の実行は対象外であり、act への再選択は行わない。
+`explicit_call` は選択した定義を明示的に適用した場合と展開結果が一致することを示す。
+次の段には、処理した操作を差し引き、腕と再開の effect を合わせた行を渡す。
+
+[Action.prepare](UnionAction.lean) はこの展開結果を保存する。`Action.Admits` は、展開の型判断、
+空の残余行、整数・真偽値の結果に対する上界を要求する。`addAction_eq` はこれが
+[再帰群の制約](UnionExpr.lean)と同値であることを示す。引数や局所変数を自由変数に持つ
+handler、handler 内からの再帰関数の呼び出し、再帰を経由する method の再選択は含まない。
+
+呼び出しの深さと、各 handler 計算のステップ数の制限は独立である。基準となる式評価は
+handler 部分に [Machine.run](EffectMachine.lean) を使い、保存したプログラムは
+[分割スタック](EffectStackRun.lean)を使う。`Payload.execution` は同じ制限での一致を、
+`Action.safe` は時間切れを含めた型安全性を、`Action.reaches` は十分なステップ数を取れば
+式の意味論が与える結果に到達することを示す。`Action.emitted_nodes` は展開後の節点数と
+handler 命令・腕の総数が一致することを示す。展開前のソースに対する大きさの上限や、
+handler 自体の推論時間は再帰群の制約伝播回数の上限に含まれない。
 
 #### 入れ子になった単引数の呼び出し
 

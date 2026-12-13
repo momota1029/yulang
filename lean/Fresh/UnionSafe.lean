@@ -4,23 +4,6 @@ import Fresh.UnionGroup
     an ordinary string result nor a request with a resumption. -/
 namespace Fresh.Interval.UnionFlow
 
-inductive Outcome where
-  | ok (v : Value)
-  | abort (message : String)
-  | timeout
-  | stuck
-  deriving Repr, DecidableEq
-
-def Outcome.bind (x : Outcome) (k : Value → Outcome) : Outcome :=
-  match x with
-  | .ok v => k v
-  | other => other
-
-def Outcome.Safe (t : Ty Base) : Outcome → Prop
-  | .ok v => t v.kind
-  | .abort _ | .timeout => True
-  | .stuck => False
-
 theorem next_safe {x : Outcome} {a b} {k : Value → Outcome}
     (h : x.Safe a) (step : ∀ v, a v.kind → (k v).Safe b) : (x.bind k).Safe b := by
   cases x with
@@ -61,6 +44,7 @@ def put (s : Store) (x : Nat) (v : Value) : Store := fun y => if y = x then v el
 
 def eval (f : Runner) (s : Store) : Expr → Outcome
   | .lit _ v => .ok v
+  | .action _ x => x.eval
   | .read x => .ok (s x)
   | .bind x a b => (eval f s a).bind fun v => eval f (put s x v) b
   | .call _ i a => (eval f s a).bind (f i)
@@ -87,6 +71,7 @@ theorem eval_safe {f r} (impl : Implements f r) {t ns e} (ty : Typed r t ns e)
     (eval f s e).Safe (t e.slot) := by
   induction e generalizing ns s with
   | lit => exact ty
+  | action => exact widen (Action.safe ty) fun _ h => h.2
   | read i => exact env i ty
   | bind i a b ia ib =>
     obtain ⟨u,bound,w⟩ := ty

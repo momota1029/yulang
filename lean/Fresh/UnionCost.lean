@@ -7,6 +7,7 @@ namespace Fresh.Interval.UnionFlow
 
 def Expr.nodes : Expr → Nat
   | .lit .. | .read _ => 1
+  | .action _ x => 1 + x.volume
   | .bind _ a b | .binary _ _ a b => a.nodes + b.nodes + 1
   | .branch _ c a b => c.nodes + a.nodes + b.nodes + 1
   | .call _ _ a | .display _ a | .abort _ a => a.nodes + 1
@@ -50,6 +51,14 @@ theorem weight_expr (t ns e g) :
     weight (generate t ns e g) ≤ weight g + 8 * e.nodes := by
   induction e generalizing ns g with
   | lit => rw [generate,Expr.nodes,weight_seed]; omega
+  | action i x =>
+    rw [generate,Expr.nodes,addAction]
+    cases x.infer with
+    | none => exact Nat.le_trans (weight_invalid _) (by omega)
+    | some u =>
+      have bound : (atoms.filter u).length ≤ 3 := List.length_filter_le ..
+      simp only [weight,List.length_append,List.length_map]
+      omega
   | read i =>
     rw [generate,Expr.nodes]; split
     · omega

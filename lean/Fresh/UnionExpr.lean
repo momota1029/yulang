@@ -1,21 +1,10 @@
 import Fresh.UnionBatch
-import Fresh.Inference
+import Fresh.UnionAction
 
 /-! Resolved first-order expressions. Numbers name centers, not types.
     Within a recursive component calls share input and output centers.
     Outside it, each use instantiates the projected interval. -/
 namespace Fresh.Interval.UnionFlow
-
-inductive Value where
-  | num (n : Int)
-  | bit (b : Bool)
-  | text (s : String)
-  deriving Repr, DecidableEq
-
-def Value.kind : Value → Base
-  | .num _ => .int
-  | .bit _ => .bool
-  | .text _ => .str
 
 inductive Op where
   | add | sub | eq | append
@@ -32,6 +21,7 @@ def Op.output : Op → Base
 
 inductive Expr where
   | lit (x : Nat) (v : Value)
+  | action (x : Nat) (block : Action)
   | read (x : Nat)
   | bind (x : Nat) (rhs body : Expr)
   | call (x target : Nat) (arg : Expr)
@@ -42,7 +32,7 @@ inductive Expr where
   deriving Repr
 
 def Expr.slot : Expr → Nat
-  | .lit x _ | .read x | .call x .. | .binary x .. | .branch x ..
+  | .lit x _ | .action x _ | .read x | .call x .. | .binary x .. | .branch x ..
   | .display x _ | .abort x _ => x
   | .bind _ _ b => b.slot
 
@@ -64,6 +54,7 @@ def atom (b : Base) : Ty Base := fun a => a = b
 
 def Typed (use : Accept) (s : Env Base) : List Nat → Expr → Prop
   | _, .lit x v => s x v.kind
+  | _, .action x block => block.Admits (s x)
   | ns, .read i => i ∈ ns
   | ns, .bind i a b => Typed use s ns a ∧ Sub (s a.slot) (s i) ∧ Typed use s (i::ns) b
   | ns, .call x f a => Typed use s ns a ∧ use f (s a.slot) (s x)
@@ -95,8 +86,14 @@ def request (t : Target) (x y : Nat) (g : Graph) : Graph :=
     {m with seeds := ((atoms.filter q.lower).map fun a => (y,a)) ++ m.seeds}
   | .missing => invalid g
 
+def addAction (i : Nat) (block : Action) (g : Graph) : Graph :=
+  match block.infer with
+  | none => invalid g
+  | some u => {g with seeds := ((atoms.filter u).map fun a => (i,a)) ++ g.seeds}
+
 def generate (t : Table) : List Nat → Expr → Graph → Graph
   | _, .lit i v, g => seed i v.kind g
+  | _, .action i x, g => addAction i x g
   | ns, .read i, g => if i ∈ ns then g else invalid g
   | ns, .bind i a b, g =>
     generate t ns a (edge a.slot i (generate t (i::ns) b g))
@@ -146,6 +143,15 @@ theorem impossible : ¬Models (invalid g) s := by
   rw [h] at m
   contradiction
 
+theorem addAction_eq (i x) :
+    Models (addAction i x g) s ↔ x.Admits (s i) ∧ Models g s := by
+  rw [Action.exact,addAction]
+  cases x.infer with
+  | none => exact iff_of_false (impossible g s) (by rintro ⟨⟨_,h,_⟩,_⟩; contradiction)
+  | some u =>
+    simp only [models,List.forall_mem_append,List.forall_mem_map,List.mem_filter,
+      all,true_and,Option.some.injEq,exists_eq_left',and_assoc]
+
 theorem request_eq (t f i j) :
     Models (request (t f) i j g) s ↔ accepts t s f (s i) (s j) ∧ Models g s := by
   unfold accepts request
@@ -169,6 +175,6 @@ theorem generate_exact (t ns e) :
     Models (generate t ns e g) s ↔ Typed (accepts t s) s ns e ∧ Models g s := by
   induction e generalizing ns g with
   | read i => by_cases h : i ∈ ns <;> simp [h,generate,Typed,impossible]
-  | _ => simp only [generate,Typed, *,seed_eq,edge_eq,need_eq,request_eq,bottom_eq,join_eq,and_assoc]
+  | _ => simp only [generate,Typed, *,seed_eq,addAction_eq,edge_eq,need_eq,request_eq,bottom_eq,join_eq,and_assoc]
 
 end Fresh.Interval.UnionFlow

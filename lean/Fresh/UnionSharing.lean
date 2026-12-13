@@ -8,6 +8,7 @@ namespace Fresh.Interval.UnionFlow.Specialize
 def skeleton : Code → Code
   | .ret => .ret
   | .stop => .stop
+  | .action p k => .action p (skeleton k)
   | .load i k => .load i (skeleton k)
   | .push v k => .push v (skeleton k)
   | .save i b k => .save i (skeleton b) (skeleton k)
@@ -18,7 +19,7 @@ def skeleton : Code → Code
 
 def operands : Code → List Nat → List Nat
   | .ret,tail | .stop,tail => tail
-  | .load _ k,tail | .push _ k,tail | .op _ k,tail | .display k,tail => operands k tail
+  | .load _ k,tail | .action _ k,tail | .push _ k,tail | .op _ k,tail | .display k,tail => operands k tail
   | .save _ b k,tail => operands b (operands k tail)
   | .call i k,tail => i :: operands k tail
   | .test a b k,tail => operands a (operands b (operands k tail))
@@ -26,6 +27,7 @@ def operands : Code → List Nat → List Nat
 def refill : Code → List Nat → Option (Code × List Nat)
   | .ret,xs => some (.ret,xs)
   | .stop,xs => some (.stop,xs)
+  | .action p k,xs => (refill k xs).map fun (q,r) => (.action p q,r)
   | .load i k,xs => (refill k xs).map fun (q,r) => (.load i q,r)
   | .push v k,xs => (refill k xs).map fun (q,r) => (.push v q,r)
   | .op op k,xs => (refill k xs).map fun (q,r) => (.op op q,r)
@@ -50,6 +52,9 @@ theorem operands_bound (c xs) :
     (operands c xs).length ≤ words c + xs.length := by
   induction c generalizing xs with
   | ret | stop => simp [operands,words]
+  | action p k ih =>
+    have := ih xs
+    simp only [operands,words]; omega
   | load _ k ih | push _ k ih | op _ k ih | display k ih | call _ k ih =>
     have h := ih xs
     simp only [operands,words,List.length_cons]
@@ -69,7 +74,7 @@ theorem operands_bound (c xs) :
 theorem shared (b l e) {k h} (eq : skeleton k = skeleton h) :
     skeleton (emit (plan b l e).body k) = skeleton (emit e h) := by
   induction e generalizing l k h with
-  | lit | read => simp [plan,emit,skeleton,eq]
+  | lit | action | read => simp [plan,emit,skeleton,eq]
   | bind _ _ _ ia ib =>
     apply ia
     simp only [skeleton,eq]
@@ -99,7 +104,7 @@ theorem plan_calls (b l e) :
 theorem call_sites (e : Expr) (k xs) :
     (operands (emit e k) xs).length ≤ e.targets.length + (operands k xs).length := by
   induction e generalizing k xs with
-  | lit | read => simp [operands,emit,Expr.targets]
+  | lit | action | read => simp [operands,emit,Expr.targets]
   | bind i a b ia ib =>
     refine Nat.le_trans (ia (.save i (emit b .ret) k) xs) ?_
     have := ib .ret (operands k xs)
@@ -125,7 +130,7 @@ theorem call_sites (e : Expr) (k xs) :
     have keep (c : Code) (ys : List Nat) : ys.length ≤ (operands c ys).length := by
       induction c generalizing ys with
       | ret | stop => exact Nat.le_refl _
-      | push _ k ik | load _ k ik | op _ k ik | display k ik => exact ik ys
+      | action _ k ik | push _ k ik | load _ k ik | op _ k ik | display k ik => exact ik ys
       | call _ k ik => exact Nat.le_succ_of_le (ik ys)
       | save _ b k ib ik => exact Nat.le_trans (ik ys) (ib _)
       | test p q k ip iq ik => exact Nat.le_trans (ik ys) (Nat.le_trans (iq _) (ip _))

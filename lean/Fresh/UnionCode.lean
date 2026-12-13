@@ -12,6 +12,7 @@ theorem never_never : join (never (α := Base)) never = never := never_join _
 inductive Code where
   | ret
   | push (v : Value) (k : Code)
+  | action (p : Option Payload) (k : Code)
   | load (i : Nat) (k : Code)
   | save (i : Nat) (body k : Code)
   | call (i : Nat) (k : Code)
@@ -23,6 +24,7 @@ inductive Code where
 
 def emit : Expr → Code → Code
   | .lit _ v,k => .push v k
+  | .action _ x,k => .action x.emit k
   | .read x,k => .load x k
   | .bind x a b,k => emit a (.save x (emit b .ret) k)
   | .call _ i a,k => emit a (.call i k)
@@ -34,6 +36,7 @@ def emit : Expr → Code → Code
 def exec (f : Runner) (s : Store) : Code → List Value → Outcome
   | .ret,[v] => .ok v
   | .push v k,vs => exec f s k (v::vs)
+  | .action p k,vs => ((p.map Payload.execute).getD .stuck).bind fun v => exec f s k (v::vs)
   | .load i k,vs => exec f s k (s i::vs)
   | .save i b k,v::vs => (exec f (put s i v) b []).bind fun w => exec f s k (w::vs)
   | .call i k,v::vs => (f i v).bind fun w => exec f s k (w::vs)
@@ -55,6 +58,9 @@ theorem emitted (f s e k vs) :
     exec f s (emit e k) vs = (eval f s e).bind fun w => exec f s k (w::vs) := by
   induction e generalizing s k vs with
   | lit | read => rfl
+  | action _ x =>
+    simp only [emit,exec,eval,Action.eval,show Payload.execute = Payload.reference from
+      funext Payload.execution]
   | call _ _ _ ih => rw [emit,ih,eval,bind_assoc]; rfl
   | binary _ _ _ _ ia ib => simp only [emit,ia,ib,eval,bind_assoc]; rfl
   | bind _ _ _ ia ib =>

@@ -148,7 +148,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   ScalarCandidate ScalarFast ScalarCompactRoute ScalarCompact \
   ScalarCalls ScalarCallsCompile ScalarCallsRun ScalarCallsCost ScalarCallsImage \
   UnionReach UnionInterval UnionBatch \
-  UnionExpr UnionGroup UnionSafe UnionCode \
+  EffectMethodChain UnionAction UnionExpr UnionGroup UnionSafe UnionCode \
   UnionSchedule UnionLaws UnionCost UnionProgram UnionOrder \
   NativeLoop NativeDrive NativeExports \
   NativeArm NativeReplay NativeCombined LogicSplit LogicFair LogicMachine LogicTotal \

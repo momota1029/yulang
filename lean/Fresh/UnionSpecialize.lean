@@ -84,6 +84,7 @@ structure Draft where
 
 def plan (b : Bank) (l : Locals) : Expr → Draft
   | .lit i v => ⟨.lit i v,singleton v.kind⟩
+  | .action i x => ⟨.action i x,x.out⟩
   | .read i => ⟨.read i,lookup l i⟩
   | .bind i a c =>
     let u := plan b l a

@@ -9216,3 +9216,78 @@ def noInput : Module := ⟨[0],fun _ => ⟨0,.branch 1 (.read 0)
   (fun e => Specialize.operands e.code []) == some [Specialize.key 1 .bool,Specialize.key 3 .str]
 
 end Fresh.Interval.UnionFlow.ScheduleTests
+
+#print axioms Fresh.Effect.Branch.Method.Scope.select_exact
+#print axioms Fresh.Effect.Branch.Method.Step.exact
+#print axioms Fresh.Effect.Branch.Method.Source.exact
+#print axioms Fresh.Effect.Branch.Method.Source.expansion
+#print axioms Fresh.Effect.Branch.Method.Source.explicit_call
+#print axioms Fresh.Interval.UnionFlow.Payload.execution
+#print axioms Fresh.Interval.UnionFlow.Action.boundary_exact
+#print axioms Fresh.Interval.UnionFlow.Action.lowered_exact
+#print axioms Fresh.Interval.UnionFlow.Action.exact
+#print axioms Fresh.Interval.UnionFlow.Action.converted
+#print axioms Fresh.Interval.UnionFlow.Action.safe
+#print axioms Fresh.Interval.UnionFlow.Action.reaches
+#print axioms Fresh.Interval.UnionFlow.Action.emitted_nodes
+#print axioms Fresh.Interval.UnionFlow.Action.emitted_size
+#print axioms Fresh.Interval.UnionFlow.addAction_eq
+
+namespace Fresh.Interval.UnionFlow.ActionTests
+open Fresh.Effect
+open Fresh.Effect.Branch.Method
+
+def choose : Key := ⟨0,0⟩
+def resumeTrue : Body 1 :=
+  ⟨.only [0],.cons choose (some true) (.resume 0 7) none .nil,.nil⟩
+def finish : Body 1 :=
+  ⟨.only [0],.cons choose none (.lit (.int 8)) none .nil,.nil⟩
+
+def registry (name : Nat) : Scope 1 :=
+  ⟨name,fun _ _ => [],⟨[],fun _ _ => none⟩,fun p m => some (2*p+m),
+    fun d => if d = 0 then some resumeTrue else some finish⟩
+
+def start (b : Bool) : Source 1 := .action (.send (raw choose) b)
+def first (b : Bool) := (start b).apply (.dot (registry 0))
+def full (b : Bool) := (first b).apply (.dot (registry 1))
+def result (x : Source 1) := (Action.prepare 80 x).infer.map fun u => atoms.filter u
+
+#guard result (first true) == none
+#guard result (full true) == some [.int]
+#guard result ((full true).apply (.dot (registry 0))) == none
+#guard (Action.prepare 80 (full true)).eval == .ok (.num 7)
+#guard (Action.prepare 80 (full false)).eval == .ok (.num 8)
+#guard (Action.prepare 1 (full false)).eval == .timeout
+#guard result ((start true).apply (.explicit {finish with permission := .hidden})) == none
+#guard result ((start true).apply (.explicit {finish with operations := .cons choose none (.lit (.bit false)) none .nil})) == some [.int,.bool]
+
+def visible (o : Mark 1) : Branch.Term 1 :=
+  .bind (.send (raw choose) true) (.send o false)
+
+def selected (o : Mark 1) :=
+  ((Source.action (visible o)).apply (.dot (registry 1))).lower.map fun p => p.summary.row.length
+
+#guard selected (raw ⟨1,0⟩) == none
+#guard selected (raw ⟨0,1⟩) == some 1
+#guard selected ⟨⟨1,0⟩,fun _ => 1⟩ == some 1
+#guard (registry 1).resolve ⟨[.int ()],[⟨choose,fun _ => 1⟩]⟩ == .missing
+#guard ({registry 1 with direct := fun _ _ => [.member 4 8]} : Scope 1).resolve
+  ⟨[.int ()],[raw choose]⟩ == .unique (.direct (.member 4 8))
+#guard ({registry 1 with roles := ⟨[9],fun _ _ => some 7⟩} : Scope 1).resolve
+  ⟨[.int ()],[raw choose]⟩ == .unique (.role 9 7)
+
+def demo (b : Bool) (steps : Nat) : Module := ⟨[0,1],fun
+  | 0 => ⟨0,.call 1 1 (.action 2 (Action.prepare steps (full b)))⟩
+  | _ => ⟨3,.branch 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 7)))
+      (.lit 7 (.text "ok")) (.call 8 1 (.binary 9 .sub (.read 3) (.lit 10 (.num 1))))⟩⟩
+
+def runAt (b steps depth) :=
+  (Specialize.produce (demo b steps)).image.map fun file =>
+    Specialize.drive (Specialize.load file) depth (Specialize.key 0 .bool) (.bit false)
+
+#guard runAt true 80 2 == some (.ok (.text "ok"))
+#guard runAt false 80 2 == some .timeout
+#guard runAt false 80 3 == some (.ok (.text "ok"))
+#guard runAt true 1 3 == some .timeout
+
+end Fresh.Interval.UnionFlow.ActionTests

@@ -60,6 +60,7 @@ theorem simulation {b src dst} (routes : Routes b src dst)
       (Both (plan b l e).out (t e.slot)) := by
   induction e generalizing ns s l with
   | lit => exact ⟨rfl,by simp [Outcome.Safe,eval,Both,den,plan,singleton]; exact ty⟩
+  | action => exact ⟨rfl,Action.safe ty⟩
   | read i => exact ⟨rfl,env i ty⟩
   | bind i a c ia ic =>
     obtain ⟨h,bound,body⟩ := ty

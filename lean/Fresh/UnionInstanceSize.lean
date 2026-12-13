@@ -7,6 +7,7 @@ namespace Fresh.Interval.UnionFlow.Specialize
 
 def words : Code → Nat
   | .ret | .stop => 1
+  | .action p k => 1 + Action.words p + words k
   | .push _ k | .load _ k | .call _ k | .op _ k | .display k => 1 + words k
   | .save _ b k => 1 + words b + words k
   | .test a b k => 1 + words a + words b + words k
@@ -17,6 +18,7 @@ theorem emitted_size (e : Expr) (k : Code) :
     words (emit e k) ≤ 3 * e.nodes + words k := by
   induction e generalizing k with
   | lit | read => simp [words,emit,Expr.nodes]
+  | action => simp only [words,emit,Expr.nodes,Action.emitted_size]; omega
   | bind i a b ia ib =>
     have l := ia (.save i (emit b .ret) k)
     have r := ib .ret
