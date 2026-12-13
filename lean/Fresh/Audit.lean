@@ -10543,7 +10543,26 @@ def done := (decode.dot (methods 1)).dot (methods 2)
 #guard ((done.compile (catalog [1]) 64).map fun a => a.eval) == some (.ok (.num 0))
 #guard (done.lower {catalog [0] with output := fun _ => 7}).isNone
 
+def requiringBase (ids : List Nat) : Catalog 0 :=
+  {catalog [0] with visible := fun r a =>
+    if r == 5 && a == 7 then ids else (catalog [0]).visible r a}
+
+#guard (done.compile ((catalog [0]).requiring [(5,4)]) 64).isSome
+#guard (done.compile ((catalog [0]).requiring [(4,5)]) 64).isNone
+#guard (done.compile ((requiringBase [1,2]).requiring [(4,5)]) 64).isNone
+#guard (done.compile ((requiringBase [1]).requiring [(4,5),(5,6)]) 64).isNone
+#guard ((done.compile ((requiringBase [1]).requiring [(4,5),(5,4)]) 64).map fun a => a.eval)
+  == some (.ok (.bit true))
+
 end Fresh.Effect.Branch.Method.Mixed.Tests
+
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.completeAt_exact
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.unique_iff
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.find_iff
+#print axioms Fresh.Effect.Branch.Method.Mixed.pick_iff
+#print axioms Fresh.Effect.Branch.Method.Mixed.Chain.lower_iff
+#print axioms Fresh.Effect.Branch.Method.Mixed.Chain.compile_iff
+#print axioms Fresh.Effect.Branch.Method.Mixed.Chain.compile_congr
 
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.find_exact
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.agrees

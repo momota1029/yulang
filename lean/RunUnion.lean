@@ -1,6 +1,6 @@
 import Fresh.UnionReturnBridge
 import Fresh.UnionReturnStartup
-import Fresh.EffectRole
+import Fresh.EffectRoleRequirements
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
 import Fresh.Initialization
@@ -292,10 +292,34 @@ def natImpl := "impl Decode(int, value = int):\n    our n.decode = n\n"
 def second := "impl Decode(bool, value = int):\n    our b.decode = if b: 23 else: 91\n"
 def acts := "act ask:\n    our choose: bool -> int\n    our decode(x: [ask] _) = catch x:\n        choose b, _ -> 42\n    our run(x: [ask] _) = catch x:\n        choose b, k -> k(0)\n    our finish(x: [ask] _) = catch x:\n        choose b, _ -> false\n"
 
+def requiring := "role Decode 'a:\n    where 'a: Base\n    type value\n    our a.decode: value\n"
+def base := "role Base 'a:\n    type value\n    our a.identity: value\n"
+def baseImpl := "impl Base int:\n    type value = int\n    our n.identity = n\n"
+
+def withBase (ids : List Nat) : Catalog 0 :=
+  {catalog [0] with visible := fun r a =>
+    if r == 0 then (catalog [0]).visible r a else if r == 1 && a == 0 then ids else []}
+
 def compare : IO Unit := do
   let step := fun (x : Term 0) => Chain.dot (.start x) (visible 0)
   let chain := ((step (request true)).dot (visible 1)).dot (visible 2)
   let src := "(ask::choose true).decode.run.finish"
+  let cycle := base.replace "    type value" "    where 'a: Decode\n    type value"
+  let indirect := base.replace "    type value" "    where 'a: Seed\n    type value"
+  let seed := "role Seed 'a:\n    type value\n    our a.original: value\n"
+  for (decl,edges) in [(requiring ++ base,[(0,1)]), (cycle ++ requiring,[(0,1),(1,0)]),
+      (role ++ cycle,[(1,0)])] do
+    let ids := if edges == [(1,0)] then [] else [1]
+    let impl := if ids.isEmpty then "" else baseImpl
+    for fuel in [1,10,21,128] do
+      let some a := chain.compile ((withBase ids).requiring edges) fuel | throw (IO.userError decl)
+      sample (decl ++ bitImpl ++ impl ++ acts ++ src) (fun _ => ⟨0,.action 1 a⟩) [0] fuel
+  for (decl,edges,ids,cause,label) in [(base,[(0,1)],[],"Unknown","Base"),
+      (base ++ baseImpl ++ baseImpl,[(0,1)],[1,3],"Ambiguous","Base"),
+      (indirect ++ baseImpl ++ seed,[(0,1),(1,2)],[1],"Unknown","Seed")] do
+    if (chain.lower ((withBase ids).requiring edges)).isSome then throw (IO.userError decl)
+    reportCase (requiring ++ bitImpl ++ decl ++ acts ++ src) 128 (some (Json.mkObj [(cause,.str label)]))
+      none #[] #[] []
   let positives := [(role ++ bitImpl,[0]), (natImpl ++ role,[1])]
   for fuel in [1,10,21,128] do
     for (decl,ids) in positives do

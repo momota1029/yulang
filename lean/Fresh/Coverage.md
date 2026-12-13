@@ -66,6 +66,10 @@
   [role と act を含む列](EffectRole.lean) では、入力が具体的な一引数の role について、
   名前つきの出力を全メソッドで共有し、受け手の行を保ったまま値の本体を継続に積む。
   `Mixed.Chain.compile_exact` は閉じた列の受理条件、`end_to_end` は型と命令、実行結果を結ぶ。
+  [同じ入力を取る別の role の前提](EffectRoleRequirements.lean) を足したとき、
+  `Mixed.Chain.compile_iff` は各メソッドが要求する全ての role で同じ入力への
+  `impl` が一意に決まることを追加条件とし、もとの命令列を保つ。
+  `compile_congr` は同じ含意を持つ二つの前提グラフで成否と生成物が一致することを示す。
   [Rust の宣言の収集](../../crates/yu-core/src/effect/nominal/syntax/branch/methods/role.rs)
   と再帰群の出口への配置はこの証明の範囲外である。
   [呼び出し側での処理](../../crates/yu-core/src/effect/nominal/syntax/branch/producers.rs) は、
