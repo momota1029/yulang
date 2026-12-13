@@ -72,6 +72,8 @@ open Fresh
 #print axioms Fresh.ScriptCall.forward
 #print axioms Fresh.ScriptCall.replay
 #print axioms Fresh.ScriptCall.writes_count
+#print axioms Fresh.ScriptCall.enclosing
+#print axioms Fresh.ScriptCall.once
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold

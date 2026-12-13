@@ -1,4 +1,5 @@
 import Fresh.ScriptFair
+import Fresh.ScriptSuffix
 
 /-! A call which still has work to do on return uses a transparent
     return frame. A handler outside that frame may take any number of
@@ -70,5 +71,63 @@ theorem writes_count (first size : Nat) (args : List Move) (dst : Nat) :
     (targets first size args dst).length = 3 * size + args.length + 1 := by
   simp [targets]
   omega
+
+open Components ScriptSuffix
+
+/-- The captured stack can contain a call with a wider private range
+    than the handler. Protect all the caller's cells in that range.
+    Returning through any number of those older frames then has no
+    effect on the caller apart from the result and shared writes. -/
+def unwind (saved : List ((Nat → Bool) × Cells α)) (live : Cells α) :=
+  saved.foldl (fun r p => restore p.1 p.2 r) live
+
+theorem enclosing (window : Nat → Bool) (caller live : Cells α) (dst : Nat) (answer : α)
+    (saved : List ((Nat → Bool) × Cells α))
+    (covers : ∀ p ∈ saved, ∀ i, p.1 i = true → window i = true) :
+    restart window caller (unwind saved live) dst answer =
+      restart window caller live dst answer := by
+  induction saved generalizing live with
+  | nil => rfl
+  | cons p ps ih =>
+    change restart window caller (unwind ps (restore p.1 p.2 live)) dst answer = _
+    rw [ih _ (fun q m => covers q (List.mem_cons_of_mem _ m))]
+    funext i
+    cases h : p.1 i with
+    | true => simp [restart,covers p (by simp) i h]
+    | false => simp [restart,restore,h]
+
+/-- The first list records calls and sends in this invocation only.
+    A call expands to the full list of requests made by its callee.
+    The graph must cover the path between consecutive local events. -/
+inductive Execution (g : Graph) (sites : List Nat) : List Nat → List α → Prop
+  | stop : Execution g sites [] []
+  | send {i rest xs} (here : i ∈ sites) (x : α)
+      (next : ∀ j js, rest = j :: js → Later g [i] j)
+      (more : Execution g sites rest xs) : Execution g sites (i::rest) (x::xs)
+  | call {i rest body xs ys} (here : i ∈ sites)
+      (callee : Execution g sites body xs)
+      (next : ∀ j js, rest = j :: js → Later g [i] j)
+      (more : Execution g sites rest ys) : Execution g sites (i::rest) (xs ++ ys)
+
+theorem once {g : Graph} {sites pcs : List Nat} {xs : List α}
+    (separate : ∀ j ∈ sites, j ∉ after g sites)
+    (run : Execution g sites pcs xs) : xs.length ≤ 1 := by
+  have done : ∀ {i rest} {ys : List α}, i ∈ sites →
+      (∀ j js, rest = j :: js → Later g [i] j) →
+      Execution g sites rest ys → ys = [] := by
+    intro i rest ys here next more
+    have miss : ∀ j js, j ∈ sites → rest = j :: js → False := by
+      intro j js mem eq
+      obtain ⟨k,h,w⟩ := next j js eq
+      cases List.mem_singleton.mp h
+      exact separate j mem ((ScriptSuffix.exact ..).mpr ⟨_,here,w⟩)
+    cases more with
+    | stop => rfl
+    | send m _ _ _ => exact False.elim (miss _ _ m rfl)
+    | call m _ _ _ => exact False.elim (miss _ _ m rfl)
+  induction run with
+  | stop => simp
+  | send m _ n more _ => simp [done m n more]
+  | call m _ n more ih _ => simpa [done m n more] using ih
 
 end Fresh.ScriptCall
