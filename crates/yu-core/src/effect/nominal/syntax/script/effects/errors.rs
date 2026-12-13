@@ -168,6 +168,7 @@ impl Catalog {
         Some(Data::Handler(
             Rc::new(Template {
                 ty: None,
+                queue: None,
                 parameters: Default::default(),
                 result: None,
                 values: Vec::new(),

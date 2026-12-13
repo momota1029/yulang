@@ -9,6 +9,8 @@ pub(crate) enum Kind {
     List,
     Closure,
     Answer(usize),
+    Queue(usize, usize),
+    Queued(usize, usize),
 }
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]

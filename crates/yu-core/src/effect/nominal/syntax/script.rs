@@ -385,6 +385,7 @@ enum Data {
     Handler(Rc<effects::Template>, Option<Rc<effects::Bound>>),
     Callback(Rc<effects::Callback>),
     Resume(Rc<effects::Resumption>),
+    Queue(usize),
     Closure(usize),
     Variant(usize, Option<Rc<effects::Visibility>>),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),

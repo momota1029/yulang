@@ -8,6 +8,7 @@ target/debug/yulang run -e 'say: 40 + 2'
 printf '%s\n' 'say: 40 + 2' | target/debug/yulang run
 target/debug/yulang run examples/showcase.yu
 target/debug/yulang run --print-roots examples/05_undet_all.yu
+target/debug/yulang run --print-roots examples/06_undet_once.yu
 target/debug/yulang run examples/09_optional_record_args.yu
 target/debug/yulang run --print-roots examples/10_effect_handler.yu
 target/debug/yulang run examples/07_junction.yu
@@ -17,6 +18,7 @@ target/debug/yulang run examples/playground/tour.yu
 target/debug/yulang run examples/playground/string-match.yu
 target/debug/yulang run examples/playground/nondet-list.yu
 target/debug/yulang run examples/playground/nondet-once.yu
+target/debug/yulang run examples/playground/nondet-queue.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run examples/playground/all-paths.yu
 target/debug/yulang run examples/playground/step-search.yu
@@ -108,6 +110,19 @@ say (h (ask::get() * 10 + ask::get()))
 `add_and_say()` を実行しない。
 [状態引数のテスト](../crates/yu-core/tests/script_handler_state.rs)には
 部分適用、要求の転送、再設置の例がある。
+
+[最初の解](06_undet_once.yu)では、上限のない三つの範囲から
+`once` で `opt::just (3, 4, 5)` を得る。[同じ探索をメソッドで書いた例](playground/nondet-queue.yu)
+では `.once.say` が `just (3, 4, 5)` と表示する。解を使い切れば `opt::nil` になる。
+[探索順の定義](../lib/std/control/nondet.yu)は、分岐で継続をリストの末尾に足し、
+まず `true` で再開する。失敗したら、先頭の継続を `false` で再開する。
+失敗せずに分岐し続ける計算では、待機中の継続に移らない。
+
+現在このリストを使えるのは、空リストから始める `with` のローカル handler で、
+一つの operation の継続を `queue + [k]` で追加し、別の腕の末尾の `case` で
+`[]` と `[k, ..rest]` に分ける形に限る。
+[ユーザー定義の例](../crates/yu-core/tests/script_queue.rs)では逆に `false` から試す。
+任意の関数を要素とするリストへの一般化は未対応。
 操作の入力と返答には基本型、基本型を要素とするリスト、`()` を使える。
 再開できない操作には返答の型として `never` を使える。
 任意の再帰、一般の多相な行推論は扱っていない。

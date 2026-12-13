@@ -270,6 +270,9 @@ impl Driver<'_> {
             }));
         }
         if matches!(op, Infix::Add) {
+            if let Data::Queue(from) = l {
+                return self.append_shot(from, r, site);
+            }
             self.align_columns(&mut l, &mut r);
             if let (Data::Columns(a), Data::Columns(b)) = (&l, &r) {
                 if a.len() != b.len() {

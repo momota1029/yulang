@@ -301,13 +301,17 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 `--state-pipe` は同じ期待値を使い、左右の再開を `k true | paths` と
 `k false | paths` で先に部分適用する。左の再開から戻った後に、右の再開に
 経路をパイプで渡す。どちらの書き方でも、計算は引数が揃った時点で始まる。
+`--once` は [ScriptQueue](ScriptQueue.lean) の `once` による探索と
+[標準ライブラリ](../../lib/std/control/nondet.yu)を同じ木で照合する。
+外部への書き込みに毎回応答し、最初の解か解なしに至るまでの出力順を検査する。
+深さ 2 では書き込みが最大 7 回なので、終了を含めて 8 回まで観測する。
 `--msplit` を付けると、同じ木に [msplit.yu](../../examples/playground/msplit.yu)
 の定義を適用する。最大4解と終了の観測を含む5回分について、各頂点の出力に加え、
 解や終了を観測した位置に印を出して Lean の `Logic.msplit` の順序と照合する。
 これは有限な入力による実装の検査である。
 
 ```sh
-(cd lean && lake build Fresh.ScriptList Fresh.ScriptFair Fresh.ScriptBind Fresh.ScriptHandlerState --wfail)
+(cd lean && lake build Fresh.ScriptList Fresh.ScriptFair Fresh.ScriptBind Fresh.ScriptHandlerState Fresh.ScriptQueue --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --columns) |
@@ -315,6 +319,8 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --state) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --state-pipe) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --once) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --msplit) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists

@@ -7,6 +7,16 @@ pub act nondet:
         reject(), _ -> []
         v -> [v]
 
+    pub once(x: [nondet] _) = loop(x, []) with:
+        our loop(action: [nondet] _, queue) = catch action:
+            branch(), k -> loop(k true, queue + [k])
+            reject(), _ -> case queue:
+                [] -> opt::nil
+                [next_shot, ..rest] -> loop(next_shot false, rest)
+            v -> opt::just v
+
+pub once = nondet::once
+
 pub each xs = sub::sub:
     for x in xs:
         if nondet::branch(): return x

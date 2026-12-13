@@ -116,11 +116,12 @@ impl Driver<'_> {
         site: &Node,
         left: Group<'_>,
     ) -> Check<Data> {
+        let entry = spec.queue.is_some() && bound.is_none();
         let mut b = Bound::enter(bound, env);
         if b.next == spec.parameters.action {
             b.computation = self.advance_weak(&mut b.weak);
             b.next += 1;
-            if b.next <= spec.parameters.others.len() {
+            if !entry && b.next <= spec.parameters.others.len() {
                 b.delayed = Some((
                     Action::Pipe(Rc::new(left.save()), site.clone()),
                     Rc::new(env.clone()),
@@ -145,10 +146,15 @@ impl Driver<'_> {
         rest: &mut &[Node],
         site: &Node,
     ) -> Check<Data> {
+        let last = if spec.queue.is_some() && bound.is_none() {
+            0
+        } else {
+            spec.parameters.others.len()
+        };
         let mut b = Bound::enter(bound, env);
         let mut action = None;
         let mut end = site;
-        while b.next <= spec.parameters.others.len() {
+        while b.next <= last {
             let Some((tail, more)) = rest.split_first().filter(|(n, _)| {
                 matches!(
                     n.kind(),
@@ -164,6 +170,9 @@ impl Driver<'_> {
             end = tail;
             let mut args = tail.children().peekable();
             loop {
+                if b.next > last {
+                    return Err(error(tail, Cause::Arity));
+                }
                 let arg = args.next();
                 if b.next == spec.parameters.action {
                     action = arg;
@@ -232,7 +241,8 @@ impl Driver<'_> {
                 K::CallTail | K::MlArgument | K::ColonApplicationTail
             )
             && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
-            && k.source.is_none()
+            && k.source
+                .is_none_or(|i| Event::kind(&self.publish, i) == Kind::Queued(k.owner, k.operation))
             && Rc::ptr_eq(&k.spec, &spec)
         {
             // Stage every argument before any of the destinations
@@ -269,7 +279,15 @@ impl Driver<'_> {
             return Err(unsupported(site));
         }
         // Stage inputs before the action, even if there is no normal exit.
-        for name in &spec.parameters.names {
+        if spec.queue.is_some() && !local.names.is_empty() {
+            return Err(unsupported(site));
+        }
+        for name in spec
+            .parameters
+            .names
+            .iter()
+            .filter(|_| spec.queue.is_none())
+        {
             let v = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
             *v = self.snapshot(v, site)?;
         }
@@ -284,9 +302,19 @@ impl Driver<'_> {
     pub(super) fn arm_parameters(
         &mut self,
         local: &mut Env,
-        spec: &Template,
+        spec: &Rc<Template>,
+        owner: usize,
         site: &Node,
-    ) -> Check<(Layout, Box<[usize]>)> {
+    ) -> Check<(Layout, Box<[Option<usize>]>)> {
+        if let Some(entry) = &spec.queue {
+            let state = Data::Queue(self.opaque(Kind::Queue(owner, entry.operation)));
+            local.insert(entry.queue.clone(), state.clone());
+            local.insert(
+                entry.function.clone(),
+                Data::Handler(spec.clone(), Some(Rc::default())),
+            );
+            return Ok((Rc::from([(entry.queue.clone(), state)]), Box::new([None])));
+        }
         if spec.parameters.others.is_empty() {
             return Ok(Default::default());
         }
@@ -301,7 +329,12 @@ impl Driver<'_> {
         Ok((layout.into(), initial.into()))
     }
 
-    fn arm_slots(&mut self, value: &mut Data, initial: &mut Vec<usize>, site: &Node) -> Check<()> {
+    fn arm_slots(
+        &mut self,
+        value: &mut Data,
+        initial: &mut Vec<Option<usize>>,
+        site: &Node,
+    ) -> Check<()> {
         let source = match value {
             Data::Tuple(items) => {
                 for item in Rc::make_mut(items) {
@@ -315,7 +348,7 @@ impl Driver<'_> {
             _ => return Err(unsupported(site)),
         };
         let from = source.slot().unwrap();
-        initial.push(from);
+        initial.push(Some(from));
         *value = self.copy_port(source, Expr::Read(from + 1)).data(None);
         Ok(())
     }
@@ -328,6 +361,19 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<()> {
         let to = match dest {
+            Data::Queue(to) => {
+                let Data::Queue(from) = value else {
+                    return Err(mismatch(site));
+                };
+                let kind = Event::kind(&self.publish, *to);
+                if Event::kind(&self.publish, from) != kind {
+                    return Err(mismatch(site));
+                }
+                let staged = self.opaque(kind);
+                self.steps.push(Step::Set { to: staged, from });
+                args.push(staged);
+                return Ok(());
+            }
             Data::Tuple(items) => {
                 let Data::Tuple(vs) = value else {
                     return Err(mismatch(site));

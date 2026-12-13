@@ -25,6 +25,8 @@ enum Slot {
     Closure(std::rc::Rc<handlers::Closure>),
     #[cfg(feature = "syntax")]
     Answer(std::rc::Rc<handlers::Capture>),
+    #[cfg(feature = "syntax")]
+    Queue(handlers::Queue),
 }
 #[derive(Clone)]
 struct Atom {
@@ -41,7 +43,7 @@ impl Slot {
         match self {
             Self::Atom(v) => Some(v),
             #[cfg(feature = "syntax")]
-            Self::List(_) | Self::Closure(_) | Self::Answer(_) => None,
+            Self::List(_) | Self::Closure(_) | Self::Answer(_) | Self::Queue(_) => None,
         }
     }
 
@@ -49,7 +51,7 @@ impl Slot {
         match self {
             Self::Atom(v) => Some(v),
             #[cfg(feature = "syntax")]
-            Self::List(_) | Self::Closure(_) | Self::Answer(_) => None,
+            Self::List(_) | Self::Closure(_) | Self::Answer(_) | Self::Queue(_) => None,
         }
     }
 
@@ -57,7 +59,7 @@ impl Slot {
         match self {
             Self::Atom(v) => Some(v),
             #[cfg(feature = "syntax")]
-            Self::List(_) | Self::Closure(_) | Self::Answer(_) => None,
+            Self::List(_) | Self::Closure(_) | Self::Answer(_) | Self::Queue(_) => None,
         }
     }
 }

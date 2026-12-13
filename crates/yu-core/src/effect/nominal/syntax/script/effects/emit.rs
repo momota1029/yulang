@@ -82,7 +82,7 @@ impl Driver<'_> {
         ));
         self.effects.route(owner, &action, &spec);
         let body_end = self.cells.len();
-        let (state, initial) = self.arm_parameters(&mut local, &spec, site)?;
+        let (state, initial) = self.arm_parameters(&mut local, &spec, owner, site)?;
         let mut results = Vec::new();
         let yield_pc = self.steps.len();
         self.emit_control(Control::Yield(owner));
@@ -143,7 +143,8 @@ impl Driver<'_> {
         // Seed recursive symbol cases with every nonresuming clause.
         // Dispatch still visits clauses in their original source order.
         let mut order: Vec<_> = spec.operations.iter().enumerate().collect();
-        let mut seed = matches!(wrapped, Port::Variant(_));
+        let mut seed = matches!(wrapped, Port::Variant(_))
+            || (spec.queue.is_some() && matches!(wrapped, Port::Never));
         if seed {
             order.sort_by_key(|(_, (_, _, k))| k != "_");
         }
@@ -216,6 +217,31 @@ impl Driver<'_> {
             let (miss, total) = self.arm_gate(&mut env, arm, &argument, continuation)?;
             if total {
                 covered.insert(*id);
+            }
+            if let Some(entry) = &spec.queue
+                && k == "_"
+                && let catalog::Body::User(body) = &arm.body
+            {
+                if !miss.is_empty() || !total {
+                    return Err(unsupported(body));
+                }
+                let operation = entry.operation;
+                let reply = self.effects.catalog.ops[operation].output;
+                let suffix = reinstall.suffix(&graph, &action, operation);
+                let saved = Resumption {
+                    source: None,
+                    spec: spec.clone(),
+                    owner,
+                    operation,
+                    reply,
+                    raw,
+                    wrapped,
+                    suffix,
+                    state: state.clone(),
+                    product_tail: None,
+                };
+                self.split_shots(&env, body, saved, &mut results)?;
+                continue;
             }
             let value = match &arm.body {
                 catalog::Body::User(body) => self.expr(&mut env, body)?,
@@ -306,7 +332,7 @@ impl Driver<'_> {
         }
     }
 
-    fn finish_arm(&mut self, owner: usize, source: Port, results: &mut Vec<Port>) {
+    pub(super) fn finish_arm(&mut self, owner: usize, source: Port, results: &mut Vec<Port>) {
         if !matches!(source, Port::Never) {
             self.emit_control(Control::Finish {
                 owner,
@@ -316,7 +342,7 @@ impl Driver<'_> {
         }
     }
 
-    fn join_arms(&mut self, values: &[Port], site: &Node) -> Check<Port> {
+    pub(super) fn join_arms(&mut self, values: &[Port], site: &Node) -> Check<Port> {
         let Some(first) = values.first() else {
             return Ok(Port::Never);
         };

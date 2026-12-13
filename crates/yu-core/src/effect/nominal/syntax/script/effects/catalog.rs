@@ -23,6 +23,7 @@ pub(super) struct Signature {
 }
 
 pub(in super::super) struct Template {
+    pub(super) queue: Option<queue::Entry>,
     pub(super) wrap: Option<String>,
     pub(super) parameters: state::Parameters,
     pub(super) ty: Option<Ty>,
@@ -254,6 +255,12 @@ impl Catalog {
         let Ok(chain) = condition::body(body.clone()) else {
             return Ok(None);
         };
+        if chain
+            .last_child()
+            .is_some_and(|n| n.kind() == K::WithBodyTail)
+        {
+            return self.initialized(params, &chain, result, types, owner);
+        }
         let Ok(catch) = strip(&chain).and_then(|n| one(&n, K::CatchExpression)) else {
             return Ok(None);
         };
@@ -276,7 +283,20 @@ impl Catalog {
         };
         let [_, annotation] = children(node, [K::IdentifierPattern, K::PatternTypeAnnotation])
             .map_err(|_| error(node, Cause::InvalidHandler))?;
-        let ty = one(&annotation, K::TypeExpression)?;
+        let (permission, ty) = self.handler_signature(&annotation, types)?;
+        let mut spec = self.scoped_arms(&block, &permission, owner)?;
+        spec.parameters = state::Parameters::new(params, index, bound, &param);
+        spec.ty = ty;
+        spec.result = result.cloned();
+        Ok(Some(spec))
+    }
+
+    pub(super) fn handler_signature(
+        &self,
+        annotation: &Node,
+        types: &declarations::Scope,
+    ) -> Check<(Permission, Option<Ty>)> {
+        let ty = one(annotation, K::TypeExpression)?;
         let mut fields = ty.children().peekable();
         let row = fields
             .next_if(|n| n.kind() == K::BracketRow)
@@ -291,11 +311,7 @@ impl Catalog {
         } else {
             Some(Ty::read(types, &ty, arg)?)
         };
-        let mut spec = self.scoped_arms(&block, &permission, owner)?;
-        spec.parameters = state::Parameters::new(params, index, bound, &param);
-        spec.ty = ty;
-        spec.result = result.cloned();
-        Ok(Some(spec))
+        Ok((permission, ty))
     }
 
     pub(super) fn arms(&self, block: &Node, permission: &Permission) -> Check<Template> {
@@ -385,6 +401,7 @@ impl Catalog {
             ));
         }
         Ok(Template {
+            queue: None,
             parameters: Default::default(),
             wrap: None,
             ty: None,

@@ -11,7 +11,7 @@ pub(super) struct Alternative {
 }
 
 impl Driver<'_> {
-    fn opaque(&mut self, kind: Kind) -> usize {
+    pub(super) fn opaque(&mut self, kind: Kind) -> usize {
         let i = self.transfer_cell(Expr::Literal(Value::Bit(false)));
         self.publish[i] = Event::Opaque(kind);
         i
@@ -270,7 +270,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
                 *i = map(Source::Cell(*i));
             }
         }
-        Data::Abstract(_) => return Err(mismatch(site)),
+        Data::Abstract(_) | Data::Queue(_) => return Err(mismatch(site)),
         Data::Resume(k) => {
             if matches!(k.reply, Ty::Local(_)) {
                 return Err(mismatch(site));

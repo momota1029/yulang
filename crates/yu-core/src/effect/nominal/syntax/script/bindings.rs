@@ -53,18 +53,20 @@ impl Param {
 impl Driver<'_> {
     pub(super) fn load_nondet(&mut self) -> Check<()> {
         let module = self.lib.bundled(super::super::prelude::Module::Nondet)?;
-        for item in module.children() {
-            if item.kind() == K::ActDeclaration {
-                self.effects.catalog.declare(
-                    &item,
-                    &self.types,
-                    self.lib.exports.acts.len() + usize::from(self.junction.is_some()),
-                )?;
-            } else {
-                self.declare(&item)?;
-            }
+        let mut items = module.children().peekable();
+        while let Some(item) = items.next_if(|n| n.kind() == K::ActDeclaration) {
+            self.effects.catalog.declare(
+                &item,
+                &self.types,
+                self.lib.exports.acts.len() + usize::from(self.junction.is_some()),
+            )?;
         }
         self.effects.catalog.publish_imports(&module);
+        // A value in the bundled module can re-export a method.
+        self.effects.catalog.link_methods(&self.types)?;
+        for item in items {
+            self.declare(&item)?;
+        }
         Ok(())
     }
 

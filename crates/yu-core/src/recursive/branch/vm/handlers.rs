@@ -10,6 +10,9 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 mod call;
 pub(crate) use call::Call;
+mod queue;
+pub(crate) use queue::ListStep;
+pub(super) use queue::Queue;
 mod closure;
 pub(super) use closure::Closure;
 pub(crate) use closure::{Closing, Kind, Source};
@@ -17,6 +20,7 @@ pub(crate) use closure::{Closing, Kind, Source};
 #[derive(Clone)]
 pub(crate) enum Op {
     Closing(Closing),
+    List(ListStep),
     Enter(Code),
     // Declaration of a shared procedure. Only an explicit invocation
     // enters the body. Ordinary fall-through skips the definition.
@@ -50,7 +54,7 @@ pub(crate) struct Code {
     // The arm window begins with one slot per state argument leaf.
     // An action snapshot stops before these slots. A non-tail caller
     // saves them with the rest of its arm.
-    pub initial: Box<[usize]>,
+    pub initial: Box<[Option<usize>]>,
     pub limit: usize,
     pub extent: usize,
     pub value: Option<usize>,
@@ -85,11 +89,19 @@ fn table(steps: &[Step], id: usize) -> Option<&Code> {
 }
 
 impl Code {
-    fn install(&self, args: &[usize], cells: &mut [Slot], choices: &mut Choices) -> Option<()> {
+    fn install(
+        &self,
+        args: impl Iterator<Item = Option<usize>>,
+        cells: &mut [Slot],
+        choices: &mut Choices,
+    ) -> Option<()> {
         // ScriptHandlerState.staged. Image validation keeps sources
         // disjoint, so a swap needs no runtime scratch vector.
-        for (n, &src) in args.iter().enumerate() {
-            let value = cells.get(src)?.clone();
+        for (n, src) in args.enumerate() {
+            let value = match src {
+                Some(i) => cells.get(i)?.clone(),
+                None => Slot::Queue(Queue::default()),
+            };
             put(Some(self.body_end + n), Some(value), cells, choices)?;
         }
         Some(())
@@ -153,6 +165,7 @@ impl Op {
         let scope = |id| table(steps, id).filter(|h| id < pc && pc < h.after);
         match self {
             Self::Closing(op) => op.valid(pc, steps, mask, kind),
+            Self::List(op) => op.valid(pc, steps, mask, kind),
             Self::Enter(h) | Self::Procedure(h) => {
                 (!matches!(self, Self::Procedure(_))
                     || (h.snapshot
@@ -164,10 +177,12 @@ impl Op {
                     && h.first <= h.body_end
                     && h.body_end <= h.limit
                     && h.initial.len() <= h.limit - h.body_end
-                    && h.initial
-                        .iter()
-                        .enumerate()
-                        .all(|(n, &src)| src < h.first && transfer(Some(src), Some(h.body_end + n)))
+                    && h.initial.iter().enumerate().all(|(n, &src)| match src {
+                        Some(i) => i < h.first && transfer(src, Some(h.body_end + n)),
+                        None => {
+                            matches!(kind(h.body_end+n),Kind::Queue(id,_) if id==pc) && h.snapshot
+                        }
+                    })
                     && h.limit <= h.extent
                     && (h.extent == 0 || mask(h.extent - 1).is_some())
                     && (h.snapshot || h.tail_only(pc, steps))
@@ -207,6 +222,13 @@ impl Op {
             } => {
                 let handler = match source {
                     None => scope(*owner),
+                    Some(i)
+                        if *wrap
+                            && mask(*i).is_some()
+                            && matches!(kind(*i),Kind::Queued(id,_) if id==*owner) =>
+                    {
+                        scope(*owner)
+                    }
                     Some(i)
                         if !wrap
                             && kind(*i) == Kind::Answer(*owner)
@@ -413,8 +435,12 @@ impl Runtime {
     ) -> Option<usize> {
         match op {
             Op::Closing(c) => c.execute(self, pc, cells, choices),
+            Op::List(op) => {
+                op.execute(self, steps, cells, choices)?;
+                Some(pc)
+            }
             Op::Enter(h) => {
-                h.install(&h.initial, cells, choices)?;
+                h.install(h.initial.iter().copied(), cells, choices)?;
                 self.frames.delimiter(Frame {
                     owner: pc - 1,
                     mode: Mode::Active,
@@ -491,7 +517,8 @@ impl Runtime {
                     } else {
                         None
                     };
-                    let caller = if source.is_some()
+                    let caller = if !wrap
+                        && source.is_some()
                         && let Some(id) = saved.conflict(pc, steps)
                     {
                         Some((id, Body::take(table(steps, id)?, cells)?))
@@ -506,7 +533,7 @@ impl Runtime {
                     })
                 };
                 let mode = if *wrap {
-                    h.install(args, cells, choices)?;
+                    h.install(args.iter().copied().map(Some), cells, choices)?;
                     Mode::Active
                 } else {
                     Mode::Shallow {
@@ -527,7 +554,7 @@ impl Runtime {
                 for other in saved.request.detached.iter().rev() {
                     other.restore(cells, choices);
                 }
-                if source.is_some() {
+                if source.is_some() && !wrap {
                     choices.enter(false);
                 }
                 choices.restore(&saved.choices);

@@ -2,6 +2,7 @@ import Fresh.ScriptList
 import Fresh.ScriptFair
 import Fresh.ScriptBind
 import Fresh.ScriptHandlerState
+import Fresh.ScriptQueue
 import Lean.Data.Json
 
 /-! All finite search trees through height two, with rejection, two
@@ -211,15 +212,40 @@ def state (pipe : Bool) : IO Unit := do
     IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
       ("answers",toJson answers)]).compress
 
+-- The depth-two corpus issues at most seven writes. Observe each
+-- external effect, then reply while preserving the current queue.
+def first : Nat → Trace 0 Nat → Tasks 0 Nat → Option (List Nat × List Nat)
+  | 0, _, _ => none
+  | fuel+1, t, tasks => do
+    match ScriptQueue.once s t tasks with
+    | .done answer => some ([], answer.toList)
+    | .request op x k rest =>
+      if op != output then none else
+        let (writes,answers) ← first fuel (k 0) rest
+        return (x::writes,answers)
+
+def queue : IO Unit := do
+  for plan in plans 2 do
+    let some (writes,answers) := first 8 plan.trace []
+      | throw (IO.userError "unexpected request or depth")
+    let action := (plan.source.replace "flip::coin" "nondet::branch").replace
+      "flip::reject" "nondet::reject"
+    let source := "my item = once " ++ action ++ "\n" ++
+      "my xs = case item: opt::nil -> [], opt::just x -> [x]\n" ++
+      "xs\nmy $total=0\nfor x in xs: &total=$total+x\n$total"
+    IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
+      ("answers",toJson answers)]).compress
+
 end Fresh.ScriptList.Compare
 
 def main (args : List String) : IO Unit :=
   match args with
   | [] => Fresh.ScriptList.Compare.examples
   | ["--columns"] => Fresh.ScriptList.Compare.columns
+  | ["--once"] => Fresh.ScriptList.Compare.queue
   | ["--state"] => Fresh.ScriptList.Compare.state false
   | ["--state-pipe"] => Fresh.ScriptList.Compare.state true
   | ["--msplit"] => Fresh.ScriptList.Compare.splits
   | ["--interleave"] => Fresh.ScriptList.Compare.fair
   | ["--bind"] => Fresh.ScriptList.Compare.bindings
-  | _ => throw (IO.userError "usage: RunScriptLists.lean [--columns|--state|--state-pipe|--msplit|--interleave|--bind]")
+  | _ => throw (IO.userError "usage: RunScriptLists.lean [--columns|--once|--state|--state-pipe|--msplit|--interleave|--bind]")
