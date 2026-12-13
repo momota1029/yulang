@@ -68,6 +68,14 @@ open Fresh
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap
 #print axioms Fresh.ScriptFair.same_code
+#print axioms Fresh.ScriptCall.enter
+#print axioms Fresh.ScriptCall.forward
+#print axioms Fresh.ScriptCall.replay
+#print axioms Fresh.ScriptCall.writes_count
+#print axioms Fresh.ScriptBind.agree
+#print axioms Fresh.ScriptBind.stable
+#print axioms Fresh.ScriptBind.unfold
+#print axioms Fresh.ScriptBind.fair
 #print axioms Fresh.ScriptEscape.exact
 #print axioms Fresh.ScriptEscape.size
 #print axioms Fresh.ScriptEscape.escape
