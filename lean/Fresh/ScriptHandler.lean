@@ -118,4 +118,34 @@ theorem multishot (owns : Nat → Bool) (frozen live : Cells α) (reply : Nat)
       (∀ i, i ≠ reply → owns i = false → again i = after i) := by
   exact ⟨by simp [restart],fun i ne h => by simp [restart,ne,h],
     fun i ne h => by simp [restart,ne,h]⟩
+/-- A straight-line arm performs a sequence of writes before it
+    transfers control. Observation of external writes is preserved. -/
+def writes (cells : Cells α) : List (Nat × α) → Cells α
+  | [] => cells
+  | (i,x) :: tail => writes (fun j => if j = i then x else cells j) tail
+
+theorem unchanged (owns : Nat → Bool) (before : Cells α) (ws : List (Nat × α))
+    (outside : ∀ w ∈ ws, owns w.1 = false) (i : Nat) (localCell : owns i = true) :
+    writes before ws i = before i := by
+  induction ws generalizing before with
+  | nil => rfl
+  | cons w tail ih =>
+    obtain ⟨j,x⟩ := w
+    have ne : i ≠ j := by
+      rintro rfl
+      exact Bool.false_ne_true ((outside (i,x) (by simp)).symm.trans localCell)
+    rw [writes,ih _ (fun w h => outside w (by simp [h]))]
+    simp [ne]
+
+/-- The one transfer in a tail arm needs no local copy. This only
+    covers writes up to the transfer, not later uses of a continuation. -/
+theorem elide (owns : Nat → Bool) (before : Cells α) (ws : List (Nat × α))
+    (outside : ∀ w ∈ ws, owns w.1 = false) (reply : Nat) (v : α) :
+    restart owns before (writes before ws) reply v =
+      restart (fun _ => false) before (writes before ws) reply v := by
+  funext i
+  by_cases h : owns i = true
+  · simp [restart,h,unchanged owns before ws outside i h]
+  · simp [restart,h]
+
 end Fresh.ScriptHandler

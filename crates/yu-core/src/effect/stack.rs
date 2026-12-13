@@ -29,6 +29,11 @@ impl<T> Default for Stack<T> {
 
 impl<T> Stack<T> {
     #[cfg(feature = "syntax")]
+    pub fn is_empty(&self) -> bool {
+        self.fresh.is_empty() && self.old.is_empty()
+    }
+
+    #[cfg(feature = "syntax")]
     pub fn frames(&self) -> impl Iterator<Item = &T> {
         self.fresh.iter().rev().chain(
             self.old

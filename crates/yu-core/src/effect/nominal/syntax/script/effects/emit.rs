@@ -101,24 +101,14 @@ impl Driver<'_> {
                 self.emit_control(Control::Pass(owner));
             }
         }
-        let routes = self.effects.routes.entry(owner).or_default();
-        routes.capture(owner, &action, &clauses);
-        if arm_start == self.effects.sends.len() {
-            routes.collapse_tail(owner, &self.steps, &clauses);
-        }
-        // A partial or guarded operation pattern still has a forwarding
-        // path, even when its actual payload happened to match.
-        self.effects.sends.extend(
-            action
-                .into_iter()
-                .filter(|q| !covered.contains(&q.operation) || q.hidden.contains(&owner)),
-        );
+        let closed_arms = arm_start == self.effects.sends.len();
         let out = self.join_arms(&results, site)?;
         if let Some(uses) = self.effects.recursive.remove(&owner) {
             let output = out.slot().ok_or_else(|| mismatch(site))?;
             self.weak.ties.extend(uses.into_iter().map(|i| (output, i)));
         }
-        let code = Code {
+        let mut code = Code {
+            snapshot: true,
             first,
             body_end,
             limit: self.cells.len(),
@@ -127,6 +117,21 @@ impl Driver<'_> {
             after: self.steps.len(),
             clauses,
         };
+        code.snapshot = !code.tail_only(owner, &self.steps);
+        let routes = self.effects.routes.entry(owner).or_default();
+        routes.capture(owner, &action, &code.clauses);
+        // For a tail reinstall with no arm effects, the direct successor
+        // of each send already represents its continuation. Connecting
+        // all send sites to every other site would invent cycles.
+        if closed_arms && !code.snapshot {
+            routes.wraps.clear();
+        }
+        // A guarded or partial arm still has a forwarding path.
+        self.effects.sends.extend(
+            action
+                .into_iter()
+                .filter(|q| !covered.contains(&q.operation) || q.hidden.contains(&owner)),
+        );
         self.steps[owner] = Step::Handler(Box::new(Control::Enter(code)));
         let result = out.data(None);
         match &spec.result {
@@ -203,5 +208,37 @@ impl Driver<'_> {
             total = false;
         }
         Ok((miss, total))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::super::super::Flow;
+    use super::*;
+
+    #[test]
+    fn only_straight_tail_reinstallation_omits_the_local_copy() {
+        let prelude = Prelude::standard().unwrap();
+        for (body, copy) in [
+            ("h (k 1)", false),
+            ("h (k 1) + h (k 2)", true),
+            ("k 1 + k 2", true),
+            ("{my x = h (k 1); x+1}", true),
+        ] {
+            let text = format!(
+                "act ask:\n    our get: () -> int\nmy h (a:[ask] _) = catch a: ask::get(), k -> {body}\nh (ask::get() + 3)"
+            );
+            let s = prelude.compile_script(text.into()).unwrap();
+            let Flow::Control { steps, .. } = s.flow else {
+                panic!("missing handler")
+            };
+            let mode = steps.iter().find_map(|step| match step {
+                Step::Handler(op) => match op.as_ref() {
+                    Control::Enter(h) => Some(h.snapshot),
+                    _ => None,
+                },
+                _ => None,
+            });
+            assert_eq!(mode, Some(copy), "{body}");
+        }
     }
 }

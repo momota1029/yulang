@@ -30,6 +30,7 @@ pub(crate) enum Op {
 /// inferred register masks before the image becomes executable.
 #[derive(Clone)]
 pub(crate) struct Code {
+    pub snapshot: bool,
     pub first: usize,
     pub body_end: usize,
     pub limit: usize,
@@ -64,8 +65,42 @@ fn table(steps: &[Step], id: usize) -> Option<&Code> {
     Some(code)
 }
 
+impl Code {
+    // ScriptHandler.elide. A straight-line arm may only exit or transfer
+    // to a fresh installation in tail position. Its payload, locals and
+    // explicit writes must leave the suspended region unchanged.
+    pub(crate) fn tail_only(&self, owner: usize, steps: &[Step]) -> bool {
+        let outside = |i| !(self.first..self.body_end).contains(&i);
+        if !self.clauses.iter().all(|a| a.payload.is_none_or(outside)) {
+            return false;
+        }
+        let Some(start) = self.clauses.iter().map(|a| a.entry).min() else {
+            return true;
+        };
+        for (i, step) in steps.iter().enumerate().take(self.after).skip(start) {
+            match step {
+                Step::Eval(i) if outside(*i) => (),
+                Step::Set { to, .. } if outside(*to) => (),
+                Step::Match { result, .. } if *result >= self.body_end => (),
+                Step::Handler(control) => match control.as_ref() {
+                    Op::Finish { owner: id, .. } if *id == owner => (),
+                    Op::Resume {
+                        owner: id,
+                        wrap: true,
+                        dest,
+                        ..
+                    } if *id == owner && Op::finishes(steps, i + 1, owner, *dest) => {}
+                    _ => return false,
+                },
+                _ => return false,
+            }
+        }
+        true
+    }
+}
+
 impl Op {
-    pub(crate) fn finishes(steps: &[Step], next: usize, owner: usize, dest: Option<usize>) -> bool {
+    fn finishes(steps: &[Step], next: usize, owner: usize, dest: Option<usize>) -> bool {
         matches!(steps.get(next), Some(Step::Handler(op))
             if matches!(op.as_ref(), Self::Finish { owner: id, result }
                 if *id == owner && *result == dest))
@@ -91,6 +126,7 @@ impl Op {
                     && h.first <= h.body_end
                     && h.body_end <= h.limit
                     && (h.limit == 0 || mask(h.limit - 1).is_some())
+                    && (h.snapshot || h.tail_only(pc, steps))
                     && port(h.value)
                     && port(h.out)
                     && h.clauses
@@ -146,7 +182,7 @@ struct Return {
 struct Capture {
     request: Request,
     next: usize,
-    locals: Snapshot,
+    locals: Option<Snapshot>,
     choices: Choices,
 }
 
@@ -216,11 +252,14 @@ impl Request {
 
 impl Runtime {
     pub fn empty(&self) -> bool {
-        self.frames.frames().next().is_none()
+        self.frames.is_empty()
     }
 
     // Nonlocal lexical exits also discard bypassed delimiters.
     pub fn jump(&mut self, to: usize, steps: &[Step]) -> Option<()> {
+        if self.empty() {
+            return Some(());
+        }
         loop {
             let Some(id) = self.frames.frames().next().map(|f| f.owner) else {
                 return Some(());
@@ -316,7 +355,9 @@ impl Runtime {
                     back,
                 });
                 self.frames.restore(&saved.request.above);
-                saved.locals.restore(cells, choices);
+                if let Some(locals) = &saved.locals {
+                    locals.restore(cells, choices);
+                }
                 choices.restore(&saved.choices);
                 put(q.reply, reply, cells, choices)?;
                 Some(saved.request.send + 1)
@@ -380,7 +421,11 @@ impl Runtime {
                     .skip(start)
                     .find(|(_, a)| a.operation == q.operation)
             {
-                let locals = Snapshot::take(cells, h.first..h.body_end)?;
+                let locals = if h.snapshot && h.first < h.body_end {
+                    Some(Snapshot::take(cells, h.first..h.body_end)?)
+                } else {
+                    None
+                };
                 let pending = choices.cut(id);
                 put(clause.payload, request.payload.clone(), cells, choices)?;
                 let capture = Capture {

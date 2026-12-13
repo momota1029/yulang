@@ -13,35 +13,6 @@ pub(super) struct Routes {
 }
 
 impl Routes {
-    // If each operation arm can only compute locally and either exit
-    // or tail-reinstall, an escaping request can only come from the
-    // original action or its value arms. The direct successor of each
-    // send already represents this path. Linking an arm back to *all*
-    // other send sites here would invent cycles between distinct calls.
-    pub fn collapse_tail(&mut self, owner: usize, steps: &[Step], clauses: &[Clause]) {
-        let Some(first) = clauses.first() else { return };
-        if self.wraps.is_empty() {
-            return;
-        }
-        for (i, step) in steps.iter().enumerate().skip(first.entry) {
-            match step {
-                Step::Eval(_) | Step::Set { .. } | Step::Match { .. } => (),
-                Step::Handler(control) => match control.as_ref() {
-                    Control::Finish { owner: id, .. } if *id == owner => (),
-                    Control::Resume {
-                        owner: id,
-                        wrap: true,
-                        dest,
-                        ..
-                    } if *id == owner && Control::finishes(steps, i + 1, owner, *dest) => {}
-                    _ => return,
-                },
-                _ => return,
-            }
-        }
-        self.wraps.clear();
-    }
-
     pub fn capture(&mut self, owner: usize, action: &[Occurrence], clauses: &[Clause]) {
         let ops: HashSet<_> = clauses.iter().map(|c| c.operation).collect();
         for q in action {

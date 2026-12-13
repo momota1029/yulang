@@ -57,6 +57,8 @@ open Fresh
 #print axioms Fresh.ScriptHandler.wrapped
 #print axioms Fresh.ScriptHandler.windows
 #print axioms Fresh.ScriptHandler.multishot
+#print axioms Fresh.ScriptHandler.unchanged
+#print axioms Fresh.ScriptHandler.elide
 #print axioms Fresh.ScriptSuffix.exact
 #print axioms Fresh.ScriptSuffix.loop
 #print axioms Fresh.ScriptSuffix.residual
