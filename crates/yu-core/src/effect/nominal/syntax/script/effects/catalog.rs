@@ -10,6 +10,7 @@ pub(in super::super) struct Catalog {
     names: HashMap<String, (u64, usize)>,
     pub(super) methods: super::methods::Methods,
     imports: HashMap<String, (Node, u64, usize)>,
+    pub(in super::super) hosts: HashMap<String, Node>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -129,7 +130,7 @@ impl Catalog {
         base: usize,
         arity: usize,
     ) -> Check<u64> {
-        if matches!(name, "builtin" | "out" | "_") {
+        if matches!(name, "builtin" | "_") {
             return Err(unsupported(site));
         }
         let parent = (base + self.by_parent.len()) as u64;
@@ -152,6 +153,13 @@ impl Catalog {
     }
 
     pub(super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
+        // A host path in its defining module is resolved there even
+        // when the importing script declares a family of the same name.
+        if let Some(module) = self.hosts.get(name)
+            && site.ancestors().last().as_ref() == Some(module)
+        {
+            return None;
+        }
         let local = self.names.get(name).copied();
         if let Some((source, id, arity)) = self.imports.get(name)
             && (local.is_none() || site.ancestors().last().as_ref() == Some(source))

@@ -400,3 +400,19 @@ catch (q::get true):
         Cause::Unhandled(_)
     ));
 }
+
+#[test]
+fn local_family_shadows_a_host_only_in_the_importing_module() {
+    let src = r#"act out:
+    our write: int -> int
+say 1
+catch out::write 20: out::write n, k -> k (n+2)
+say 3"#;
+    let (roots, stdout) = run(src);
+    assert_eq!(roots, ["()", "22", "()"]);
+    assert_eq!(stdout, "1\n3\n");
+    let e = compile("act out:\n    our say: str -> ()\nout::write \"wrong\"")
+        .err()
+        .unwrap();
+    assert_eq!(e.cause, Cause::Unknown("write".into()));
+}

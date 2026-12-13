@@ -130,14 +130,9 @@ impl Prelude {
         };
         let console = self.bundled(super::super::prelude::Module::Console)?;
         for item in console.children() {
-            if item.kind() == K::ActDeclaration
-                && item
-                    .children()
-                    .next()
-                    .and_then(|n| identifier(&n).ok())
-                    .as_deref()
-                    == Some("out")
-            {
+            if item.kind() == K::ActDeclaration && tokens(&item).any(|t| t.text() == "host") {
+                let name = identifier(&item.first_child().ok_or_else(|| unsupported(&item))?)?;
+                d.effects.catalog.hosts.insert(name, console.clone());
                 continue;
             }
             d.declare(&item)?;
