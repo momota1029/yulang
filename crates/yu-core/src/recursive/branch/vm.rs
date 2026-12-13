@@ -33,7 +33,22 @@ impl Program {
     }
 }
 
-type Frame<'a> = (&'a super::image::Body, &'a super::Entry, usize, usize);
+struct Frame<'a> {
+    body: &'a super::image::Body,
+    active: &'a super::Entry,
+    pc: usize,
+    base: usize,
+    depth: usize,
+}
+
+// Only forward, unconditional jumps can separate a tail call from its
+// return in a checked image. Nested true branches can have several.
+fn returns(code: &[I], mut pc: usize) -> bool {
+    while let I::Jump(next) = code[pc] {
+        pc = next;
+    }
+    matches!(code[pc], I::Return)
+}
 
 /// The register prefix and the call stack survive across scalar evaluations.
 /// `eval` restores both heights on success, including in a loop body.
@@ -214,8 +229,22 @@ impl<'a> Machine<'a> {
                     if depth == 1 {
                         return Some(Exit::Return(None));
                     }
-                    frames.push((body, active, pc, base));
-                    base = stack.len() - 1;
+                    if returns(&body.code, pc) {
+                        // Frame.enter: retain the argument and the caller's
+                        // prefix. No other local is live across the jump.
+                        let arg = stack.pop()?;
+                        stack.truncate(base);
+                        stack.push(arg);
+                    } else {
+                        frames.push(Frame {
+                            body,
+                            active,
+                            pc,
+                            base,
+                            depth,
+                        });
+                        base = stack.len() - 1;
+                    }
                     let address = active.calls[slot];
                     body = &exe.0.bodies[address / super::STRIDE];
                     let tag = match address % super::STRIDE {
@@ -233,8 +262,13 @@ impl<'a> Machine<'a> {
                         return Some(Exit::Return(Some(value)));
                     };
                     stack.push(value);
-                    (body, active, pc, base) = frame;
-                    depth += 1;
+                    // A tail chain can consume many logical levels while
+                    // there is only one physical return point to restore.
+                    body = frame.body;
+                    active = frame.active;
+                    pc = frame.pc;
+                    base = frame.base;
+                    depth = frame.depth;
                 }
                 I::JumpUnless(dest) => {
                     let Value::Bit(condition) = stack.pop()?.value else {
@@ -288,3 +322,6 @@ impl<'a> Machine<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

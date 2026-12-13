@@ -385,3 +385,32 @@ fn recursive_abort_and_timeout_publish_only_the_prefix() {
         assert_eq!(out, b"ok");
     }
 }
+
+#[test]
+fn cli_run_depth_bounds_the_calls_and_never_controls_compilation() {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let run = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
+            .args(args)
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{PARITY}\neven 100000").unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let check = run(&["check"]);
+    assert!(check.status.success());
+    assert!(check.stdout.is_empty());
+    let short = run(&["run", "--depth", "20"]);
+    assert!(!short.status.success());
+    assert!(String::from_utf8_lossy(&short.stderr).contains("--depth"));
+    let deep = run(&["run", "--depth", "100002", "--print-roots"]);
+    assert!(deep.status.success());
+    assert_eq!(deep.stdout, b"run roots [true]\n");
+}

@@ -5,16 +5,35 @@ use yu_core::effect::nominal::syntax::{Prelude, script::RunError};
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] FILE | yulang check FILE";
-    let mut path = args.next();
-    let print = path.as_deref() == Some("--print-roots");
-    if print {
-        path = args.next();
+    let usage = "usage: yulang run [--print-roots] [--depth N] FILE | yulang check FILE";
+    let mut args = args.peekable();
+    let mut print = false;
+    let mut depth = None;
+    match mode.as_deref() {
+        Some("run") => loop {
+            match args.peek().map(String::as_str) {
+                Some("--print-roots") if !print => {
+                    args.next();
+                    print = true;
+                }
+                Some("--depth") if depth.is_none() => {
+                    args.next();
+                    depth = Some(
+                        args.next()
+                            .ok_or(usage)?
+                            .parse::<usize>()
+                            .map_err(|_| usage)?,
+                    );
+                }
+                Some(flag) if flag.starts_with("--") => return Err(usage.into()),
+                _ => break,
+            }
+        },
+        Some("check") => (),
+        _ => return Err(usage.into()),
     }
-    let path = path.ok_or(usage)?;
-    if args.next().is_some()
-        || !(mode.as_deref() == Some("run") || mode.as_deref() == Some("check") && !print)
-    {
+    let path = args.next().ok_or(usage)?;
+    if args.next().is_some() {
         return Err(usage.into());
     }
     let text = if path == "-" {
@@ -31,11 +50,11 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let result = script
-        .run(&mut io::stdout().lock(), 65536)
+        .run(&mut io::stdout().lock(), depth.unwrap_or(65_536))
         .map_err(|e| match e {
             RunError::Abort(msg) => msg.to_string(),
             RunError::Io(e) => e.to_string(),
-            RunError::Timeout => "execution budget exceeded".into(),
+            RunError::Timeout => "call depth exceeded (adjust with --depth N)".into(),
             RunError::InvalidImage => "invalid code image".into(),
         })?;
     if print {
