@@ -2,22 +2,36 @@
 use super::{Prelude, io};
 use serde::Deserialize;
 use std::io::BufRead;
+use yu_core::effect::nominal::syntax::Cause;
 
 #[derive(Deserialize)]
 struct Case {
     source: String,
+    #[serde(default)]
+    reject: bool,
     writes: Vec<u32>,
     answers: Vec<u32>,
 }
 
 pub fn check(lib: &Prelude, count: usize) -> Result<(), String> {
+    check_with_rejections(lib, count, 0)
+}
+
+pub fn check_with_rejections(lib: &Prelude, count: usize, rejected: usize) -> Result<(), String> {
+    let mut failures = 0;
     let (mut cases, mut writes, mut answers) = (0, 0, 0);
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let case: Case = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-        let script = lib
-            .compile_script(case.source.as_str().into())
-            .map_err(|e| format!("{}\n{e:?}", case.source))?;
+        let script = match lib.compile_script(case.source.as_str().into()) {
+            Err(e) if case.reject && matches!(e.cause, Cause::InconsistentTypes) => {
+                failures += 1;
+                continue;
+            }
+            Err(e) => return Err(format!("{}\n{e:?}", case.source)),
+            Ok(_) if case.reject => return Err(format!("expected rejection\n{}", case.source)),
+            Ok(script) => script,
+        };
         let mut stdout = Vec::new();
         let roots = script
             .run(&mut stdout, 32)
@@ -47,6 +61,11 @@ pub fn check(lib: &Prelude, count: usize) -> Result<(), String> {
     if cases != count {
         return Err(format!("expected {count} search programs, got {cases}"));
     }
-    println!("{cases} search programs, {writes} writes, {answers} answers matched Lean");
+    if failures != rejected {
+        return Err(format!("expected {rejected} type errors, got {failures}"));
+    }
+    println!(
+        "{cases} programs, {failures} rejected, {writes} writes, {answers} answers matched Lean"
+    );
     Ok(())
 }

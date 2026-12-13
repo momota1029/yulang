@@ -293,6 +293,21 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 各入力に値があると仮定する。スカラーの加算と表示は共通の全域関数で与える。
 呼び出しや継続からこの列を取り出す処理、未初期化の分岐、数値変換は含まない。
 
+[RunScriptLayout](../RunScriptLayout.lean) は、再帰の底で捕捉した継続を2回呼ぶ
+プログラムを生成する。底で返す値は整数か長さ1のリスト、再帰の戻り値への
+型注釈はなし、`int`、`list int` の3通り。深さは0から6までとし、
+値をそのまま返す段を一つ選ぶか、すべての段で `v + v` を返す。
+2種類の入力対を使い、336件で型の矛盾による拒否、表示順、最後のリストと総和を
+[通常の実行器](../../crates/yu-core/examples/run_program/script_lists.rs) と比較する。
+期待値の計算には同じ `specialize` の命令を各段で再利用する。
+この検査では継続を呼ぶ順番と深さを外部で与えている。
+
+```sh
+(cd lean && lake build Fresh.ScriptLayoutRun --wfail)
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLayout.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-layout
+```
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の
