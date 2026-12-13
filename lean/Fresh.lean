@@ -23,6 +23,7 @@ import Fresh.ScriptHandlerState
 import Fresh.ScriptQueue
 import Fresh.ScriptConfig
 import Fresh.ScriptRows
+import Fresh.ScriptRowHandlers
 import Fresh.ScriptLayout
 import Fresh.ScriptLayoutRun
 import Fresh.ScriptLayoutReplay

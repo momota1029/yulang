@@ -85,6 +85,10 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.forward
 #print axioms Fresh.Effect.ScriptRows.activate
 #print axioms Fresh.Effect.ScriptRows.twice
+#print axioms Fresh.Effect.ScriptRows.release_protect
+#print axioms Fresh.Effect.ScriptRows.pass_iff
+#print axioms Fresh.Effect.ScriptRows.Filtered.closed
+#print axioms Fresh.Effect.ScriptRows.Filtered.projected
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap
