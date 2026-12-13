@@ -59,6 +59,7 @@ import Fresh.CaseImage
 import Fresh.CaseDynamic
 import Fresh.CaseInstances
 import Fresh.ScalarCallsImage
+import Fresh.UnionBatch
 import Fresh.LogicFair
 
 open Fresh
@@ -9013,3 +9014,25 @@ end Fresh.Effect.Branch.CaseTable.Instances.Tests
 #print axioms Fresh.Mono.Calls.valid
 #print axioms Fresh.Mono.Calls.complete_file
 #print axioms Fresh.Mono.Calls.load_emitted
+#print axioms Fresh.Interval.UnionFlow.mem_next
+#print axioms Fresh.Interval.UnionFlow.spend
+#print axioms Fresh.Interval.UnionFlow.work
+#print axioms Fresh.Interval.UnionFlow.linear
+#print axioms Fresh.Interval.UnionFlow.least
+#print axioms Fresh.Interval.UnionFlow.finish
+#print axioms Fresh.Interval.UnionFlow.path
+#print axioms Fresh.Interval.UnionFlow.join_never
+#print axioms Fresh.Interval.UnionFlow.Models.push
+#print axioms Fresh.Interval.UnionFlow.reversed
+#print axioms Fresh.Interval.UnionFlow.low_eq
+#print axioms Fresh.Interval.UnionFlow.high_eq
+#print axioms Fresh.Interval.UnionFlow.least_value
+#print axioms Fresh.Interval.UnionFlow.model
+#print axioms Fresh.Interval.UnionFlow.accepted
+#print axioms Fresh.Interval.UnionFlow.copy_eq
+#print axioms Fresh.Interval.UnionFlow.principal
+#print axioms Fresh.Interval.UnionFlow.read_gather
+#print axioms Fresh.Interval.UnionFlow.check_exact
+#print axioms Fresh.Interval.UnionFlow.scheme_exact
+#print axioms Fresh.Interval.UnionFlow.rows_bound
+#print axioms Fresh.Interval.UnionFlow.cost
