@@ -4278,11 +4278,11 @@ Yulang の構造部分型判定・正則再帰型の求解とその依存先、F
 [検証例・公理一覧](Audit.lean) を検査する。
 [スクリプト](check.sh) は一時ディレクトリに [Fresh.lean](../Fresh.lean) の依存関係をビルドし、
 監査と照合用のモジュールを除く `Fresh/*.lean` に読み込み漏れがあれば失敗する。
-監査は読み込んだ Fresh の全定理と公理の宣言を対象にし、推移的に依存する公理を調べる。
-`propext`、`Quot.sound`、`Classical.choice` 以外の公理があると宣言名を出して失敗する。
-`Classical.choice` を使う宣言数も出力する。宣言数には Lean が生成した定理を含む。
-`Weak.Program.infer` と `Weak.end_to_end`、その基盤の経路判定と cast 判定には別に検査をかけ、
-`propext` と `Quot.sound` 以外の公理への依存を拒否する。
+監査は読み込んだ Fresh モジュールの全宣言について、外部モジュールもたどって推移的に依存する公理を調べる。
+実行する定義、私有の補助定義、Lean が生成した宣言も対象である。
+`propext` と `Quot.sound` だけを許し、`Classical.choice` や `sorryAx` などがあれば宣言名と公理名を出して失敗する。
+`Weak.Program.infer` と `Weak.end_to_end`、その基盤の経路判定と cast 判定も名前を指定して検査する。
+この検査は公理への依存を調べるもので、定理の主張と仕様の対応や実行時の計算量は別に確認する。
 
 `sh lean/Fresh/check.sh --rust` を使うと、続いて [yu-core](../../crates/yu-core/README.md) と
 型区間、method と署名の選択、単相化した命令列、実行結果、拒否例を照合する。

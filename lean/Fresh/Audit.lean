@@ -2,25 +2,21 @@ import Fresh
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 
--- Check every imported theorem, including generated declarations and
--- lemmas with no #print entry below. Retain the individual reports as
--- a readable index of the main results and their dependencies.
+-- Check every declaration from Fresh, including executable definitions,
+-- private helpers and generated constants. Each check follows dependencies
+-- into imported libraries. The individual reports index the main results.
 open Lean in
 run_cmd do
   let env ← getEnv
   let mut checked : Nat := 0
-  let mut choice : Nat := 0
   for m in env.header.moduleNames, data in env.header.moduleData do
     unless (`Fresh).isPrefixOf m do continue
     for c in data.constants do
-      unless c.isTheorem || c.isAxiom do continue
       checked := checked + 1
       for a in ← collectAxioms c.name do
-        if a == ``Classical.choice then
-          choice := choice + 1
-        else unless a == ``propext || a == ``Quot.sound do
+        unless a == ``propext || a == ``Quot.sound do
           throwError "{c.name} depends on unexpected axiom {a}"
-  logInfo m!"Checked {checked} theorem and axiom declarations in Fresh ({choice} use Classical.choice)"
+  logInfo m!"Checked {checked} declarations in Fresh (only propext and Quot.sound allowed)"
 
 open Fresh
 
@@ -10116,11 +10112,13 @@ namespace Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
 #guard literal 2 ["int"] == bind [.fixed 0 "int"] [] 2
 end Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
 
--- Check both executable constants and proofs, including imported helpers.
+-- Also check the imported cast primitives directly, even if a future
+-- refactor stops using one of them in Fresh. Keep named integration checks.
 open Lean in
 run_cmd do
   for name in [``Yulang.FiniteReachability.work, ``Yulang.FiniteReachability.reference,
-      ``Yulang.CastGraph.Registry.find_exact, ``Yulang.Casts.accepts_exact,
+      ``Yulang.CastGraph.Registry.find, ``Yulang.CastGraph.Registry.find_exact,
+      ``Yulang.Casts.accepts, ``Yulang.Casts.accepts_exact,
       ``Fresh.Weak.Program.infer, ``Fresh.Weak.end_to_end,
       ``Fresh.Initialization.agrees, ``Fresh.Initialization.cost,
       ``Fresh.Interval.UnionFlow.ListSpan.shared_reads, ``Fresh.Interval.UnionFlow.ListSpan.indexed_code,
