@@ -1,4 +1,5 @@
 import Fresh.ScriptList
+import Fresh.ScriptFair
 import Lean.Data.Json
 
 /-! All finite search trees through height two, with rejection, two
@@ -74,16 +75,17 @@ def observations : Nat → Nat → Tasks 0 Nat → Option (List Nat × List Nat)
         let (ws,xs) ← observations fuel count (k 0)
         return (p::ws,xs)
 
-def splitSource (decls : String) (plan : Plan) : String := Id.run do
-  let action := (plan.source.replace "flip::coin" "search::pick").replace "flip::reject" "search::reject"
+def consumer (decls action : String) (more : Nat) : String := Id.run do
   let mut src := decls ++ "my report item = case item:\n" ++
     "    :none -> {say 4; []}\n    :some (x, _) -> {say (x+10); [x]}\n" ++
     "my part0 = msplit " ++ action ++ "\nmy result0 = report part0\n"
-  for i in [:4] do
+  let mut results := "result0"
+  for i in [:more] do
+    results := results ++ s!" + result{i+1}"
     src := src ++ s!"my part{i+1} = case part{i}:\n" ++
       "    :none -> :none\n    :some (_, rest) -> msplit(rest())\n" ++
       s!"my result{i+1} = report part{i+1}\n"
-  return src ++ "my xs = result0 + result1 + result2 + result3 + result4\n" ++
+  return src ++ "my xs = " ++ results ++ "\n" ++
     "xs\nmy $total=0\nfor x in xs: &total=$total+x\n$total"
 
 def splits : IO Unit := do
@@ -92,8 +94,41 @@ def splits : IO Unit := do
   for plan in plans 2 do
     let some (writes,answers) := observations 12 5 [fun _ => plan.trace]
       | throw (IO.userError "unexpected search observation")
-    IO.println (Json.mkObj [("source",toJson (splitSource decls plan)),("writes",toJson writes),
+    let action := (plan.source.replace "flip::coin" "search::pick").replace "flip::reject" "search::reject"
+    IO.println (Json.mkObj [("source",toJson (consumer decls action 4)),("writes",toJson writes),
       ("answers",toJson answers)]).compress
+
+def finite : Nat → List (List Nat)
+  | 0 => [[]]
+  | d+1 => [] :: [1,2].flatMap (fun x => (finite d).map (x :: ·))
+
+def sequenceSource : List Nat → String
+  | [] => "empty"
+  | [x] => "(leaf " ++ toString x ++ ")"
+  | x::xs => "(append (leaf " ++ toString x ++ ") " ++ sequenceSource xs ++ ")"
+
+def streams : List (String × Logic.Stream Nat) :=
+  (finite 3).map (fun xs => (sequenceSource xs,fun i => xs[i]?)) ++
+  [("(count 3)",fun i => some (i+3)),("(count 30)",fun i => some (i+30))]
+
+/-- Seven observations cover exhaustion of both finite inputs. The
+    producer writes before yielding. The consumer marks every split. -/
+def fair : IO Unit := do
+  let program ← IO.FS.readFile "../examples/playground/interleave.yu"
+  let [decls,_] := program.splitOn "my naturals" | throw (IO.userError "missing interleave")
+  let header := decls ++ "my leaf x () = {say x; x}\n" ++
+    "my count x () = {say x; if search::pick(): x else: count (x+1) ()}\n"
+  for (leftSrc,l) in streams do
+    for (rightSrc,r) in streams do
+      let slots : ScriptHandler.Cells (Logic.Stream Nat) := fun i => if i = 0 then l else r
+      let observed := (List.range 7).map (ScriptFair.observe 0 1 2 slots)
+      let answers := observed.filterMap id
+      let writes := observed.flatMap fun v => match v with
+        | some x => [x,x+10]
+        | none => [4]
+      let source := consumer header ("(interleave " ++ leftSrc ++ " " ++ rightSrc ++ " ())") 6
+      IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
+        ("answers",toJson answers)]).compress
 
 end Fresh.ScriptList.Compare
 
@@ -101,4 +136,5 @@ def main (args : List String) : IO Unit :=
   match args with
   | [] => Fresh.ScriptList.Compare.examples
   | ["--msplit"] => Fresh.ScriptList.Compare.splits
-  | _ => throw (IO.userError "usage: RunScriptLists.lean [--msplit]")
+  | ["--interleave"] => Fresh.ScriptList.Compare.fair
+  | _ => throw (IO.userError "usage: RunScriptLists.lean [--msplit|--interleave]")

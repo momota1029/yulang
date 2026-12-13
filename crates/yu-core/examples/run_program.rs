@@ -57,7 +57,10 @@ fn run() -> Result<(), String> {
 fn compile(mode: Option<String>) -> Result<(), String> {
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
     if mode.as_deref() == Some("--check-script-lists") {
-        return script_lists::check(lib);
+        return script_lists::check(lib, 147);
+    }
+    if mode.as_deref() == Some("--check-script-fair") {
+        return script_lists::check(lib, 289);
     }
     if mode.as_deref() == Some("--check-lists") {
         lists::check(lib);

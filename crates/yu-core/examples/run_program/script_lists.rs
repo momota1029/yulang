@@ -1,4 +1,4 @@
-//! Check ordinary script execution against Lean's Logic.collect.
+//! Check ordinary script execution against Lean's search observations.
 use super::{Prelude, io};
 use serde::Deserialize;
 use std::io::BufRead;
@@ -10,7 +10,7 @@ struct Case {
     answers: Vec<u32>,
 }
 
-pub fn check(lib: &Prelude) -> Result<(), String> {
+pub fn check(lib: &Prelude, count: usize) -> Result<(), String> {
     let (mut cases, mut writes, mut answers) = (0, 0, 0);
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
@@ -44,9 +44,9 @@ pub fn check(lib: &Prelude) -> Result<(), String> {
         writes += case.writes.len();
         answers += case.answers.len();
     }
-    if cases != 147 {
-        return Err(format!("expected the 147 trees of height ≤ 2, got {cases}"));
+    if cases != count {
+        return Err(format!("expected {count} search programs, got {cases}"));
     }
-    println!("{cases} search trees, {writes} writes, {answers} answers matched Lean");
+    println!("{cases} search programs, {writes} writes, {answers} answers matched Lean");
     Ok(())
 }

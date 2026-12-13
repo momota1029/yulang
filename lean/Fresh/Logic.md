@@ -86,6 +86,16 @@ my second = case first:
   `diagonal` は有限個の行に対し、i 行目の j 番目が 2^i × (2j+1) − 1 番目までに現れることを示す。
   行ごとの解は無限でもよい。これは解の位置の上限で、評価時間の上限ではない。
 
+## 通常の CLI での観測
+
+[interleave.yu](../../examples/playground/interleave.yu) は上の `msplit`、
+`interleave`、`naturals` を含み、最初の3解を表示する。
+[ScriptFair](ScriptFair.lean) の `exact` と `fair` は、引数の位置を入れ替える操作と
+`LogicFair` の列の対応を扱う。[照合の手順](Coverage.md) では、空列や重複を含む
+有限列と無限列を組み合わせ、通常の実行器の出力と比較する。
+この検査では `fair_bind` は呼び出していない。列の公平性の定理から
+高階再帰のコード生成の正しさや評価の停止性は導けない。
+
 ## 実装との境界
 
 [検査用の入力](../RunLogic.lean) は bool を送り自然数を返す命令を使う。

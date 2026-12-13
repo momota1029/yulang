@@ -12,8 +12,9 @@ target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run examples/playground/all-paths.yu
 target/debug/yulang run examples/playground/step-search.yu
 target/debug/yulang run examples/playground/msplit.yu
+target/debug/yulang run examples/playground/interleave.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -77,8 +78,23 @@ say (h (ask::get() * 10 + ask::get()))
 再帰的な戻り値を `case` で使うには、通常終了と継続を束縛しない節から、
 各シンボルの引数の配置が決まる必要がある。残りの計算への再帰呼び出しを
 ジャンプに変換できるのは、引数が `()` で、handler の可視範囲が変わらず、
-呼び出しが末尾にあると確認できる場合に限る。任意の高階再帰や
-[無限列の公平な探索](../lean/Fresh/Logic.md) はこの実行例の対象外となる。
+呼び出しが末尾にあると確認できる場合に限る。
+
+### 二つの探索を交互に進める
+
+[interleave.yu](playground/interleave.yu) は 0 から始まる無限列に、99 だけを返す
+計算を組み合わせる。最初の三つの解は `[0]`、`[99]`、`[1]` になる。
+`msplit` で一つ取り出すと、右の計算と左の残りを新しい左右の引数にする。
+一方が尽きたら、もう一方をそのまま呼び出す。次の解を返す前に止まらない計算は
+切り替えられない。[公平性の定理](../lean/Fresh/Logic.md) も同じ前提を置く。
+
+自分自身への末尾呼び出しでは、次の引数を全て退避してから引数の位置に書き戻し、
+同じ命令列の先頭へ戻る。基本型の引数と、同じ可視範囲と許可を持つ単位引数の
+関数を扱う。新たに加わる残りの計算については、呼び先の集合が一つに定まり、
+要求が元の計算の行に収まる場合に対応する。任意の高階再帰や
+`fair_bind` の一般的な実行は未対応。実行例の検査は
+[script_tail.rs](../crates/yu-core/tests/script_tail.rs) と
+[script_fair.rs](../crates/yu-core/tests/script_fair.rs) にある。
 
 ### 探索結果のリスト
 

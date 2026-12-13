@@ -243,11 +243,22 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 これは有限な入力による実装の検査である。
 
 ```sh
-(cd lean && lake build Fresh.ScriptList --wfail)
+(cd lean && lake build Fresh.ScriptList Fresh.ScriptFair --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --msplit) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
+```
+
+さらに `--interleave` は 1 と 2 からなる長さ 0〜3 の全15列と、開始値が異なる
+二つの無限列を左右に選ぶ。各組について最初の7回の観測を
+[ScriptFair](ScriptFair.lean) から計算する。解を生成した時点と呼び出し元が
+解または終了を受け取った時点の出力も照合する。
+
+```sh
+(cd lean && lake build Fresh.ScriptFair Fresh.ScriptList --wfail)
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --interleave) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-fair
 ```
 
 ## スクリプトの shallow handler
