@@ -20,6 +20,11 @@
   [名前付き enum の構築と分解](UnionCase.lean) では、同じ宣言の型引数を共有するタグを一つの区間で扱う。
   [Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/dispatch.rs) は各腕を関数にし、
   構築時に選んだタグから対応する腕を呼ぶ。再帰群と同じ型判断と保存形式を使う。腕の関数への変換は未証明。
+  [タグを保った戻り値](UnionReturnProgram.lean) の定理 `Returns.Module.end_to_end` は、
+  引数がスカラーで、各タグが引数なし、または型引数一つを運ぶ場合を扱う。
+  戻り値の宣言と分岐表を解決した後の式について、再帰群の解の存在・一意性（公開する呼び出し関係）、
+  各入口の最小の戻り値、ロード後の実行と評価の一致を結ぶ。型引数ごとの射影には
+  [全引数に共通の解](UnionReturn.lean) がある。費用の上限は生成したグラフ上の作業リストの取り出し回数。
   再帰本体に置ける [閉じた計算](UnionAction.lean) では、[act の method](EffectMethodChain.lean) が
   操作の真偽値を調べ、自然数で再開するか外側へ転送する。
   [ソースの変換](../../crates/yu-core/src/effect/nominal/syntax/branch/methods.rs) は

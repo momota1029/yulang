@@ -9563,3 +9563,116 @@ namespace Fresh.Interval.UnionFlow.Cases.Tests
 #guard ({same with rows := [⟨⟨8,0⟩,1⟩,⟨⟨5,1⟩,2⟩]}).validate.isNone
 
 end Fresh.Interval.UnionFlow.Cases.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Returns.simultaneous
+#print axioms Fresh.Interval.UnionFlow.Returns.zero_mem
+#print axioms Fresh.Interval.UnionFlow.Returns.field_mem
+#print axioms Fresh.Interval.UnionFlow.Returns.requestAll_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.connect_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.scalar_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Site.add_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Site.gen_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Term.gen_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.work
+#print axioms Fresh.Interval.UnionFlow.Returns.resolve_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.collect_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.group_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.group_valid
+#print axioms Fresh.Interval.UnionFlow.Returns.projected
+#print axioms Fresh.Interval.UnionFlow.Returns.infer_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.interface_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.next_ok
+#print axioms Fresh.Interval.UnionFlow.Returns.bind_ok
+#print axioms Fresh.Interval.UnionFlow.Returns.wider
+#print axioms Fresh.Interval.UnionFlow.Returns.expr_ok
+#print axioms Fresh.Interval.UnionFlow.Returns.dispatch_ok
+#print axioms Fresh.Interval.UnionFlow.Returns.evaluate_ok
+#print axioms Fresh.Interval.UnionFlow.Returns.preserves
+#print axioms Fresh.Interval.UnionFlow.Returns.implements
+#print axioms Fresh.Interval.UnionFlow.Returns.chunk_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.lowered
+#print axioms Fresh.Interval.UnionFlow.Returns.refl
+#print axioms Fresh.Interval.UnionFlow.Returns.scalar_step
+#print axioms Fresh.Interval.UnionFlow.Returns.scalar_mono
+#print axioms Fresh.Interval.UnionFlow.Returns.next_step
+#print axioms Fresh.Interval.UnionFlow.Returns.bind_step
+#print axioms Fresh.Interval.UnionFlow.Returns.mono
+#print axioms Fresh.Interval.UnionFlow.Returns.packed_row
+#print axioms Fresh.Interval.UnionFlow.Returns.admitted
+#print axioms Fresh.Interval.UnionFlow.Returns.body_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.request_mem
+#print axioms Fresh.Interval.UnionFlow.Returns.fetch
+#print axioms Fresh.Interval.UnionFlow.Returns.lookup_entry
+#print axioms Fresh.Interval.UnionFlow.Returns.import_ok
+#print axioms Fresh.Interval.UnionFlow.Returns.assigned
+#print axioms Fresh.Interval.UnionFlow.Returns.declared
+#print axioms Fresh.Interval.UnionFlow.Returns.refines
+#print axioms Fresh.Interval.UnionFlow.Returns.safe
+#print axioms Fresh.Interval.UnionFlow.Returns.measured
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.complete
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.exact_entry
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.executes
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.end_to_end
+#print axioms Fresh.Interval.UnionFlow.Returns.Site.uses
+#print axioms Fresh.Interval.UnionFlow.Returns.Term.uses
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.closed
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.groups_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.once
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.group_uses
+#print axioms Fresh.Interval.UnionFlow.Returns.append_groups
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.local_law
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.fresh
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.installed
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.solution
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.unique
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.supports_iff
+
+namespace Fresh.Interval.UnionFlow.Returns.Tests
+open Specialize (key)
+
+def layouts : Catalog
+  | 0 => ⟨1,#[0,1]⟩
+  | _ => ⟨2,#[1,2]⟩
+
+def opt (x : Nat) : Place := ⟨.named 0,x⟩
+def choice (x : Nat) : Place := ⟨.named 1,x⟩
+
+-- A recursive producer, a let-bound returned value and two consumers.
+def defs : Defs
+  | 0 => ⟨0,.branch (opt 1) (.binary 3 .eq (.read 0) (.lit 4 (.num 0)))
+      (.make 5 0 0 none)
+      (.branch (opt 7) (.binary 9 .eq (.read 0) (.lit 10 (.num 1)))
+        (.make 11 0 1 (some (.read 0)))
+        (.jump (opt 13) 0 (.binary 15 .sub (.read 0) (.lit 16 (.num 1)))))⟩
+  | 1 => ⟨17,.scalar (.lit 18 (.num 0))⟩
+  | 2 => ⟨19,.scalar (.read 19)⟩
+  | 3 => ⟨20,.bind (.jump (opt 21) 0 (.read 20))
+      (.bind (.cases (.scalar 23) 0 #[1,2] (.read (opt 21)))
+      (.bind (.cases (.scalar 24) 0 #[1,2] (.read (opt 21)))
+        (.scalar (.binary 25 .add (.read 23) (.read 24)))))⟩
+  | 4 => ⟨26,.branch (choice 27) (.lit 30 (.bit true))
+      (.make 31 1 0 (some (.read 26))) (.make 34 1 1 (some (.lit 37 (.text "bad"))))⟩
+  | 5 => ⟨38,.branch (opt 39) (.read 38) (.make 41 0 1 (some (.lit 43 (.text "ok"))))
+      (.abort (opt 44) (.lit 46 (.text "stop")))⟩
+  | _ => ⟨47,.cases (.scalar 48) 0 #[1,2] (.jump (choice 49) 4 (.read 47))⟩
+
+def program : Module := ⟨[3,2,0,1,4,5],defs,layouts⟩
+def file := (compile program).getD []
+def executeAt := drive (load file)
+def types (i a) := ((load file).read (key i a)).map Entry.outputs
+
+#guard executeAt 10 0 (.num 3) == .ok (.tagged 0 1 (.num 1))
+#guard executeAt 10 3 (.num 0) == .ok (.scalar (.num 0))
+#guard executeAt 10 3 (.num 3) == .ok (.scalar (.num 2))
+#guard executeAt 2 3 (.num 3) == .timeout
+#guard executeAt 5 5 (.bit false) == .abort "stop"
+#guard types 0 .str == none
+#guard types 0 .int == some [(0,[.bool]),(1,[.int])]
+#guard types 4 .int == some [(0,[]),(1,[.int]),(2,[.str])]
+#guard types 4 .bool == some [(0,[]),(1,[.bool]),(2,[.str])]
+#guard types 5 .bool == some [(0,[]),(1,[.str])]
+#guard (compile {program with names := 6::program.names}).isNone
+#guard (compile {program with names := [3,2,0]}).isNone
+#guard (compile {program with catalog := fun _ => ⟨1,#[0,1]⟩}).isNone
+
+end Fresh.Interval.UnionFlow.Returns.Tests

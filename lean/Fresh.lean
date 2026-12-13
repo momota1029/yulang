@@ -28,7 +28,7 @@ import Fresh.CaseInstances
 
 -- Executable program theorems.
 import Fresh.ScalarCallsImage
-import Fresh.UnionTailProgram
+import Fresh.UnionReturnProgram
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
@@ -36,6 +36,9 @@ For resolved unary programs start with
 `Fresh.Interval.UnionFlow.Tail.Package.end_to_end`. It connects caller
 handling to SCC inference, specialization, storage and execution after
 reload. `Module.asPackage` embeds programs with only local actions.
+For resolved definitions returning tagged values, start with
+`Fresh.Interval.UnionFlow.Returns.Module.end_to_end`. It covers all
+declared result parameters together, including recursive producers.
 The scalar compiler's guarantees are in `Specialize.end_to_end`.
 See `Fresh.Interval.UnionFlow.Specialize.never_handled` for fatal exits
 and `Fresh.Interval.UnionFlow.Module.verified` for the single-entry compiler.
