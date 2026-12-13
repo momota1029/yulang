@@ -3,6 +3,57 @@
 use super::super::{operators::Infix, tokens};
 use super::{Diagnostic, K, Node, Prelude, unsupported};
 
+// §3.5–6. A block containing one expression has that expression's
+// value and introduces no bindings. Preserve every other block for the
+// statement elaborator. Never select just the last expression.
+pub(super) fn body(node: Node) -> Result<Node, Diagnostic> {
+    match node.kind() {
+        K::OperatorChain => Ok(node),
+        K::IndentedStatementBlock | K::BracedStatementBlockExpression => {
+            let mut iter = node
+                .children()
+                .filter(|n| n.kind() != K::BlockStatementSeparator);
+            let statement = iter
+                .next()
+                .filter(|n| n.kind() == K::Statement)
+                .ok_or_else(|| unsupported(&node))?;
+            if iter.next().is_some() {
+                return Err(unsupported(&node));
+            }
+            super::one(&statement, K::OperatorChain)
+        }
+        _ => Err(unsupported(&node)),
+    }
+}
+
+pub(super) fn scalar_block<A>(
+    scope: &mut super::Scope<'_, A>,
+    node: &Node,
+) -> Result<super::Expr<A>, Diagnostic> {
+    let block = super::one(node, K::BracedStatementBlockExpression)?;
+    scope.expr(&body(block)?)
+}
+
+pub(super) fn split_if(node: &Node) -> Result<(Node, Node, Node), Diagnostic> {
+    let [yes, no] = super::super::children(node, [K::IfArm, K::ElseArm])?;
+    let mut parts = yes.children();
+    let (Some(test), Some(left), None) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(unsupported(&yes));
+    };
+    let mut other = no.children();
+    let (Some(right), None) = (other.next(), other.next()) else {
+        return Err(unsupported(&no));
+    };
+    if test.kind() != K::Condition {
+        return Err(unsupported(&test));
+    }
+    Ok((
+        super::one(&test, K::OperatorChain)?,
+        body(left)?,
+        body(right)?,
+    ))
+}
+
 pub(in super::super) enum Group<'a> {
     Operand(&'a [Node]),
     Not(Box<Self>),

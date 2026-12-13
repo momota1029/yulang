@@ -54,7 +54,14 @@ impl Case {
                     return Ok(types.resolve(&id, None)?.is_none());
                 }
                 if std::mem::replace(&mut bits[usize::from(name == "true")], true)
-                    || arm.children().any(|part| part.kind() == K::CaseGuard)
+                    || arm.children().any(|part| {
+                        matches!(
+                            part.kind(),
+                            K::CaseGuard
+                                | K::IndentedStatementBlock
+                                | K::BracedStatementBlockExpression
+                        )
+                    })
                 {
                     return Ok(true);
                 }
@@ -84,9 +91,7 @@ impl Arm {
             .next_if(|x| x.kind() == K::CaseGuard)
             .map(|g| one(&g, K::OperatorChain))
             .transpose()?;
-        let body = ns
-            .next_if(|x| x.kind() == K::OperatorChain)
-            .ok_or_else(|| unsupported(&arm))?;
+        let body = super::condition::body(ns.next().ok_or_else(|| unsupported(&arm))?)?;
         if ns.next().is_some() {
             return Err(unsupported(&arm));
         }
@@ -215,7 +220,7 @@ impl Prelude {
             lifted: Vec::new(),
             base,
             methods: &methods::Methods::default(),
-            read_action: |_, n| Err(unsupported(n)),
+            read_action: super::condition::scalar_block,
             order: None,
             names: HashMap::new(),
             locals: Vec::new(),

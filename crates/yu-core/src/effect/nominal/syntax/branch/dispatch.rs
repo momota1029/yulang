@@ -108,11 +108,9 @@ impl<A> Scope<'_, A> {
         let mut parts = chain.children().peekable();
         let head = parts.next().ok_or_else(|| unsupported(&chain))?;
         if head.kind() == K::IfExpression && parts.peek().is_none() {
-            let [yes, no] = children(&head, [K::IfArm, K::ElseArm])?;
-            let [cond, left] = children(&yes, [K::Condition, K::OperatorChain])?;
-            let right = one(&no, K::OperatorChain)?;
+            let (cond, left, right) = super::condition::split_if(&head)?;
             return Ok(Input::Branch(
-                self.expr(&one(&cond, K::OperatorChain)?)?,
+                self.expr(&cond)?,
                 Box::new(self.input(owner, &left)?),
                 Box::new(self.input(owner, &right)?),
             ));

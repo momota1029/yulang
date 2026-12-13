@@ -239,18 +239,14 @@ impl<A> Scope<'_, A> {
             },
             K::StringLiteral => self.string(n),
             K::IfExpression => {
-                let [yes, no] = children(n, [K::IfArm, K::ElseArm])?;
-                let [c, a] = children(&yes, [K::Condition, K::OperatorChain])?;
-                self.branch(&c, &a, &one(&no, K::OperatorChain)?)
+                let (c, a, b) = super::condition::split_if(n)?;
+                self.branch_expr(&c, &a, &b)
             }
             K::CaseExpression => self.case(n),
             _ => Err(unsupported(n)),
         }
     }
 
-    fn branch(&mut self, test: &Node, yes: &Node, no: &Node) -> Result<Expr<A>, Diagnostic> {
-        self.branch_expr(&one(test, K::OperatorChain)?, yes, no)
-    }
     fn branch_expr(&mut self, test: &Node, yes: &Node, no: &Node) -> Result<Expr<A>, Diagnostic> {
         Ok(Expr::Branch(
             Box::new(self.expr(test)?),

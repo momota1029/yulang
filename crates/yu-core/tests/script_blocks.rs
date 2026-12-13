@@ -1,0 +1,83 @@
+#![cfg(feature = "syntax")]
+use yu_core::{
+    effect::nominal::syntax::Prelude,
+    fatal::Exit,
+    recursive::branch::{Outcome, Value},
+};
+
+#[test]
+fn playground_islands_use_the_same_recursive_entry_as_inline_arms() {
+    let lib = Prelude::standard().unwrap();
+    let src = include_str!("../../../web/playground/examples/yulang2-ordinary-islands.yu");
+    let exe = lib.compile_script(src.into()).unwrap();
+    assert_eq!(
+        exe.run(&mut Vec::new(), 32).unwrap(),
+        ["7", "true", "\"ok\"", "8"]
+    );
+    let id = include_str!("../../../web/playground/examples/yulang2-identity-island.yu");
+    assert_eq!(
+        lib.compile_script(id.into())
+            .unwrap()
+            .run(&mut Vec::new(), 32)
+            .unwrap(),
+        ["7", "true", "\"ok\""]
+    );
+}
+
+#[test]
+fn escaped_closure_preserves_local_identity() {
+    let src = include_str!("../../../web/playground/examples/polymorphic-escaping-closure.yu");
+    let src = format!("{src}\nint_result\nbool_result\nstring_result\nmain");
+    let exe = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap();
+    assert_eq!(
+        exe.run(&mut Vec::new(), 32).unwrap(),
+        ["7", "true", "\"ok\"", "7"]
+    );
+}
+
+#[test]
+fn block_shape_does_not_change_recursion_or_logical_depth() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my f n = if n == 0 { 7 } else { f (n - 1) }\nf 2000",
+        "my f n = if n == 0:\n    7\nelse:\n    f (n - 1)\nf 2000",
+        "case 'c 2000: 0 -> { 7 }, n -> { 'c.again (n - 1) }",
+        "case 'c 2000:\n    0 ->\n        7\n    n ->\n        'c.again (n - 1)",
+    ] {
+        let p = lib
+            .compile_program(src.into())
+            .unwrap()
+            .into_image()
+            .link()
+            .unwrap();
+        assert_eq!(
+            p.run(0, Value::Bit(false), 20),
+            Some(Exit::Return(Outcome::Timeout))
+        );
+        assert_eq!(
+            p.run(0, Value::Bit(false), 2010),
+            Some(Exit::Return(Outcome::Value(Value::Num(7.into()))))
+        );
+        let script = lib.compile_script(src.into()).unwrap();
+        assert_eq!(script.run(&mut Vec::new(), 2010).unwrap(), ["7"]);
+    }
+}
+
+#[test]
+fn statement_blocks_keep_prior_effects() {
+    let lib = Prelude::standard().unwrap();
+    let src = "my pick n = if n == 0 { say 7; 9 } else { n }\npick 0";
+    assert!(lib.compile_program(src.into()).is_err());
+    let mut out = Vec::new();
+    assert_eq!(
+        lib.compile_script(src.into())
+            .unwrap()
+            .run(&mut out, 16)
+            .unwrap(),
+        ["9"]
+    );
+    assert_eq!(out, b"7\n");
+}

@@ -101,7 +101,7 @@ impl Prelude {
                 items,
                 &types,
                 &methods::Methods::default(),
-                |_, site| Err(unsupported(site)),
+                condition::scalar_block,
             )?;
             let program = Program::closed(functions, &captures)
                 .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)))?;

@@ -105,7 +105,7 @@ impl Prelude {
             lifted: Vec::new(),
             base: candidates.len(),
             methods: &methods::Methods::default(),
-            read_action: |_, site| Err(unsupported(site)),
+            read_action: condition::scalar_block,
             order: None,
             names: candidates
                 .iter()
