@@ -28,6 +28,14 @@ impl Driver<'_> {
         let mut inside = caller.clone();
         inside.visible.push(owner);
         let value = action(self, &mut inside)?;
+        let value = if let Some(name) = &spec.wrap {
+            // Keep the success alternative for checking case arms even
+            // when the action cannot return. No instruction can reach
+            // this pack after a non-resumable request or a fatal exit.
+            Data::Symbol(Tag::Ok(Some(name.clone())), Some(Rc::new(value)))
+        } else {
+            value
+        };
         let raw = match spec.ty {
             Some(ty) => self.typed_port(value, ty, site)?,
             None => self.port(value, site)?,
@@ -46,10 +54,13 @@ impl Driver<'_> {
             let mut covered = false;
             for arm in &spec.values {
                 let mut env = local.clone();
-                let (miss, total) = self.arm_gate(&mut env, arm, raw.data(spec.ty), None)?;
+                let (miss, total) = self.arm_gate(&mut env, arm, &raw.data(spec.ty), None)?;
                 covered |= total;
-                let value = self.expr(&mut env, &arm.body)?;
-                let source = self.port(value, &arm.body)?;
+                let catalog::Body::User(body) = &arm.body else {
+                    return Err(unsupported(site));
+                };
+                let value = self.expr(&mut env, body)?;
+                let source = self.port(value, body)?;
                 self.finish_arm(owner, source, &mut results);
                 for jump in miss {
                     self.patch(jump);
@@ -71,6 +82,14 @@ impl Driver<'_> {
         let arm_start = self.effects.sends.len();
         let mut clauses = Vec::new();
         let mut suffixes = HashMap::new();
+        let mut incoming = HashMap::<usize, Vec<_>>::new();
+        if self.effects.catalog.has_errors() {
+            for q in &action {
+                if !q.hidden.contains(&owner) {
+                    incoming.entry(q.operation).or_default().push(q.packet);
+                }
+            }
+        }
         let mut covered = std::collections::HashSet::new();
         // Seed recursive symbol cases with every nonresuming clause.
         // Dispatch still visits clauses in their original source order.
@@ -85,7 +104,23 @@ impl Driver<'_> {
                 seed = false;
             }
             let (input, reply) = self.effects.open_signature(*id);
-            let payload = self.fresh_port(input);
+            let packets = incoming.get(id);
+            // A wrap builds the full result type, even for a pure
+            // action. An up arm may send a new effect only if its
+            // source is present. Missing from payloads are represented
+            // by the corresponding narrow arms in the same wrapper.
+            let generated = matches!(arm.body, catalog::Body::Error(_));
+            if generated
+                && packets.is_none()
+                && (spec.wrap.is_none() || self.effects.catalog.is_link(*id))
+            {
+                continue;
+            }
+            let payload = match (input, packets) {
+                (Ty::Packet(_), Some(ps)) => self.packet_input(ps, site)?,
+                (Ty::Packet(_), None) => Port::Unit,
+                _ => self.fresh_port(input),
+            };
             self.effects.ports.receive(owner, *id, payload);
             clauses.push((
                 index,
@@ -117,13 +152,22 @@ impl Driver<'_> {
             } else {
                 None
             };
-            let (miss, total) =
-                self.arm_gate(&mut env, arm, payload.data(Some(input)), continuation)?;
+            let argument = match (input, packets) {
+                (Ty::Packet(id), Some(_)) => self.open_packet(id, payload.data(None), site)?,
+                (Ty::Packet(id), None) => self.absent_packet(id, site)?,
+                _ => payload.data(Some(input)),
+            };
+            let (miss, total) = self.arm_gate(&mut env, arm, &argument, continuation)?;
             if total {
                 covered.insert(*id);
             }
-            let value = self.expr(&mut env, &arm.body)?;
-            let source = self.port(value, &arm.body)?;
+            let value = match &arm.body {
+                catalog::Body::User(body) => self.expr(&mut env, body)?,
+                catalog::Body::Error(route) => {
+                    self.route_error(&env, *id, route, argument, site)?
+                }
+            };
+            let source = self.port(value, site)?;
             self.finish_arm(owner, source, &mut results);
             if !miss.is_empty() {
                 for jump in miss {
@@ -243,13 +287,13 @@ impl Driver<'_> {
         &mut self,
         env: &mut Env,
         arm: &catalog::Arm,
-        subject: Data,
+        subject: &Data,
         continuation: Option<(&str, Data)>,
     ) -> Check<(Vec<usize>, bool)> {
         let mut miss = Vec::new();
         let mut total = true;
         if let Some(pat) = &arm.pattern {
-            let found = self.match_pattern(env, &subject, pat)?;
+            let found = self.match_pattern(env, subject, pat)?;
             total = found.total;
             for (id, value) in found.bindings {
                 if continuation.as_ref().is_some_and(|(k, _)| id == *k) {

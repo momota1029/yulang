@@ -1,0 +1,314 @@
+//! §4.5 and §8. An error value has a nominal tag. Its throw method
+//! sends the matching operation with the original typed fields.
+use super::super::super::product;
+use super::*;
+
+impl Driver<'_> {
+    pub(in super::super::super) fn error_constructor(
+        &mut self,
+        env: &mut Env,
+        body: &Node,
+        expected: Option<&Node>,
+    ) -> Check<Data> {
+        if let Some(ty) = expected
+            && let Ok(name) = identifier(ty)
+            && self.effects.catalog.errors.families.contains_key(&name)
+            && let Some(v) = self.construct_error(env, body, &name)?
+        {
+            return Ok(v);
+        }
+        self.expr(env, body)
+    }
+
+    fn construct_error(&mut self, env: &mut Env, body: &Node, name: &str) -> Check<Option<Data>> {
+        let nodes: Vec<_> = body.children().collect();
+        let [head, member, args @ ..] = nodes.as_slice() else {
+            return Ok(None);
+        };
+        if head.kind() != K::IdentifierExpression
+            || member.kind() != K::PathTail
+            || identifier(head)? != name
+            || args.len() > 1
+        {
+            return Ok(None);
+        }
+        let label = identifier(member)?;
+        if matches!(label.as_str(), "wrap" | "up") {
+            return Ok(None);
+        }
+        let Some(id) = self.effects.catalog.operation(name, &label, head)? else {
+            return Ok(None);
+        };
+        let value = if args.is_empty() && self.effects.catalog.nullary(id) {
+            Data::unit()
+        } else {
+            self.argument(env, &mut &args[..], body)?
+        };
+        if matches!(value, Data::Never(_)) {
+            return Ok(Some(value));
+        }
+        let arg = self.error_payload(id, value, body)?;
+        Ok(Some(self.effects.catalog.constructor(id, arg)))
+    }
+
+    pub(in super::super::super) fn throw_error(
+        &mut self,
+        env: &Env,
+        value: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        match value {
+            Data::Variant(i, origin) => {
+                self.dispatch_variant(i, origin, site, |d, v| d.throw_error(env, v, site))
+            }
+            Data::Symbol(Tag::Error(id), arg) => self.perform(
+                env,
+                id,
+                arg.map(Rc::unwrap_or_clone).unwrap_or_else(Data::unit),
+                site,
+            ),
+            Data::Never(_) => Ok(value),
+            _ => Err(mismatch(site)),
+        }
+    }
+
+    pub(in super::super::super) fn show_tag(
+        &mut self,
+        tag: &Tag,
+        arg: Option<&Data>,
+        site: &Node,
+        debug: bool,
+    ) -> Check<Expr> {
+        let (owner, label, from) = match tag {
+            Tag::Symbol(_) => return Err(unsupported(site)),
+            Tag::Ok(_) => ("result", "ok", false),
+            Tag::Err => ("result", "err", false),
+            Tag::Error(op) => {
+                let v = &self.effects.catalog.errors.variants[op];
+                (
+                    v.owner.as_str(),
+                    v.label.as_str(),
+                    matches!(v.payload, Payload::From(..)),
+                )
+            }
+        };
+        let name = if debug {
+            format!("{owner}::{label}")
+        } else {
+            label.to_owned()
+        };
+        let Some(arg) = arg else {
+            return Ok(product::text(&name));
+        };
+        let content = if let (Tag::Error(op), Data::Record(_, fields)) = (tag, arg) {
+            let Payload::Record(types) = &self.effects.catalog.errors.variants[op].payload else {
+                return Err(mismatch(site));
+            };
+            let mut parts = vec![product::text("{")];
+            for (i, (field, _)) in types.clone().iter().enumerate() {
+                if i > 0 {
+                    parts.push(product::text(", "));
+                }
+                parts.push(product::text(&format!("{field}: ")));
+                parts.push(self.render(&fields[field], site, debug)?);
+            }
+            parts.push(product::text("}"));
+            product::join(parts.into_iter())
+        } else {
+            self.render(arg, site, debug)?
+        };
+        if !debug && from {
+            return Ok(content);
+        }
+        if matches!(arg, Data::Tuple(_)) {
+            return Ok(product::append(product::text(&name), content));
+        }
+        if debug || matches!(tag, Tag::Ok(_) | Tag::Err) {
+            Ok(product::join(
+                vec![
+                    product::text(&format!("{name}(")),
+                    content,
+                    product::text(")"),
+                ]
+                .into_iter(),
+            ))
+        } else {
+            Ok(product::append(
+                product::text(&format!("{name}: ")),
+                content,
+            ))
+        }
+    }
+
+    pub(in super::super::super) fn check_tag_type(
+        &mut self,
+        value: Data,
+        ty: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let name = identifier(ty)?;
+        if !self.matches_type(&value, &name) {
+            return Err(mismatch(site));
+        }
+        let args = ty
+            .children()
+            .map(|arg| {
+                if arg.kind() != K::TypeApplyArgument {
+                    return Err(unsupported(&arg));
+                }
+                one(&arg, K::TypeExpression)
+            })
+            .collect::<Check<Vec<_>>>()?;
+        let arity = if name == "result" {
+            2
+        } else {
+            self.effects
+                .catalog
+                .arity(&name)
+                .ok_or_else(|| mismatch(site))?
+        };
+        if args.len() != arity {
+            return Err(error(ty, Cause::Arity));
+        }
+        if args.is_empty() {
+            return Ok(value);
+        }
+        let check = |d: &mut Self, v: Data| {
+            let Data::Symbol(tag, payload) = v else {
+                return Err(mismatch(site));
+            };
+            let index = match &tag {
+                Tag::Ok(source) => {
+                    if let Some(source) = source
+                        && !identifier(&args[1]).is_ok_and(|x| x == "_" || x == *source)
+                    {
+                        return Err(mismatch(site));
+                    }
+                    Some(0)
+                }
+                Tag::Err => Some(1),
+                Tag::Error(id) => match d.effects.catalog.ops[*id].input {
+                    Ty::Param(i) => Some(i),
+                    _ => None,
+                },
+                Tag::Symbol(_) => return Err(mismatch(site)),
+            };
+            if let Some(i) = index {
+                let x = payload.ok_or_else(|| error(site, Cause::Arity))?;
+                if identifier(&args[i]).is_ok_and(|n| n == "_") {
+                    return Ok(Data::Symbol(tag, Some(x)));
+                }
+                Ok(tag.build(d.expect(Rc::unwrap_or_clone(x), &args[i], site)?))
+            } else {
+                Ok(Data::Symbol(tag, payload))
+            }
+        };
+        match value {
+            Data::Variant(i, origin) => self.dispatch_variant(i, origin, site, check),
+            _ => check(self, value),
+        }
+    }
+
+    pub(in super::super::super) fn matches_type(&self, arg: &Data, name: &str) -> bool {
+        self.all_tags(arg, |tag| match tag {
+            Tag::Ok(_) | Tag::Err => name == "result",
+            Tag::Error(id) => self.effects.catalog.errors.variants[id].owner == name,
+            Tag::Symbol(_) => false,
+        })
+    }
+
+    pub(in super::super::super) fn nominal_case(
+        &mut self,
+        env: &Env,
+        tag: Tag,
+        payload: Option<Rc<Data>>,
+        arms: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let (owner, label) = match &tag {
+            Tag::Ok(_) => ("result", "ok"),
+            Tag::Err => ("result", "err"),
+            Tag::Error(id) => {
+                let v = &self.effects.catalog.errors.variants[id];
+                (v.owner.as_str(), v.label.as_str())
+            }
+            Tag::Symbol(_) => return Err(mismatch(site)),
+        };
+        let mut selected = None;
+        let mut covered = std::collections::HashSet::new();
+        let mut wild = false;
+        for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
+            let [pat, body] = children(&arm, [K::Pattern, K::OperatorChain])?;
+            let mut fields = pat.children();
+            let head = fields
+                .next()
+                .filter(|n| n.kind() == K::IdentifierPattern)
+                .ok_or_else(|| unsupported(&pat))?;
+            let first = identifier(&head)?;
+            let mut next = fields.next();
+            let key = if let Some(path) = next.as_ref().filter(|n| n.kind() == K::PatternPathTail) {
+                if first != owner {
+                    return Err(error(&pat, Cause::WrongEnum));
+                }
+                let key = identifier(path)?;
+                next = fields.next();
+                key
+            } else if first == "_" && next.is_none() {
+                wild = true;
+                if selected.is_none() {
+                    selected = Some((None, body));
+                }
+                continue;
+            } else if owner == "result" {
+                first
+            } else {
+                return Err(error(&head, Cause::Unknown(first)));
+            };
+            let arg = next.as_ref().map(|n| one(n, K::Pattern)).transpose()?;
+            let takes = if owner == "result" {
+                if !matches!(key.as_str(), "ok" | "err") {
+                    return Err(error(&pat, Cause::Unknown(key)));
+                }
+                true
+            } else {
+                let id = self
+                    .effects
+                    .catalog
+                    .operation(owner, &key, &pat)?
+                    .ok_or_else(|| mismatch(&pat))?;
+                !self.effects.catalog.nullary(id)
+            };
+            if fields.next().is_some() || takes != arg.is_some() {
+                return Err(error(&pat, Cause::Arity));
+            }
+            if key == label && selected.is_none() {
+                selected = Some((arg, body));
+            }
+            covered.insert(key);
+        }
+        let count = if owner == "result" {
+            2
+        } else {
+            self.effects.catalog.errors.families[owner].direct.len()
+        };
+        if !wild && covered.len() != count {
+            return Err(error(site, Cause::NonExhaustiveCase));
+        }
+        let (arg, body) = selected.ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
+        let mut local = env.clone();
+        if let Some(pat) = arg {
+            let value = payload.ok_or_else(|| error(&pat, Cause::Arity))?;
+            self.bind(&mut local, &pat, Rc::unwrap_or_clone(value), &pat)?;
+        }
+        self.expr(&mut local, &body)
+    }
+}
+
+impl Catalog {
+    pub(in super::super::super) fn nullary(&self, id: usize) -> bool {
+        self.errors
+            .variants
+            .get(&id)
+            .is_some_and(|v| matches!(v.payload, Payload::Empty))
+    }
+}

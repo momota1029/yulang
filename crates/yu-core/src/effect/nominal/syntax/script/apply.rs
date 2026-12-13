@@ -78,7 +78,8 @@ impl Driver<'_> {
             }
             Data::Function(f) => Partial::new(f),
             Data::Partial(p) => Rc::unwrap_or_clone(p),
-            Data::Symbol(s, None) => return Ok(Data::Symbol(s, Some(Rc::new(arg)))),
+            Data::Symbol(Tag::Error(_), None) => return Err(error(site, Cause::Arity)),
+            Data::Symbol(s, None) => return Ok(s.build(arg)),
             _ => return Err(mismatch(site)),
         };
         let f = &part.def;

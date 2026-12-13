@@ -6,6 +6,7 @@ use crate::effect::call::Permission;
 
 #[derive(Default)]
 pub(in super::super) struct Catalog {
+    pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
     by_name: HashMap<String, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
@@ -18,6 +19,7 @@ pub(super) struct Signature {
 }
 
 pub(in super::super) struct Template {
+    pub(super) wrap: Option<String>,
     pub(super) ty: Option<Ty>,
     pub(super) result: Option<Node>,
     pub(super) values: Vec<Arm>,
@@ -27,7 +29,12 @@ pub(in super::super) struct Template {
 pub(super) struct Arm {
     pub pattern: Option<Node>,
     pub guard: Option<Node>,
-    pub body: Node,
+    pub body: Body,
+}
+
+pub(super) enum Body {
+    User(Node),
+    Error(errors::Route),
 }
 
 impl Catalog {
@@ -49,17 +56,7 @@ impl Catalog {
             }
         }
         let name = identifier(&head)?;
-        if matches!(name.as_str(), "builtin" | "out" | "_") {
-            return Err(unsupported(&head));
-        }
-        let parent = (base + self.names.len()) as u64;
-        if self
-            .names
-            .insert(name.clone(), (parent, params.len()))
-            .is_some()
-        {
-            return Err(error(&head, Cause::Duplicate(name)));
-        }
+        let parent = self.register(&head, &name, base, params.len())?;
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
             let (pat, body) =
@@ -107,6 +104,35 @@ impl Catalog {
         }
         self.by_name.insert(name, entries);
         Ok(())
+    }
+
+    pub(super) fn register(
+        &mut self,
+        site: &Node,
+        name: &str,
+        base: usize,
+        arity: usize,
+    ) -> Check<u64> {
+        if matches!(name, "builtin" | "out" | "_") {
+            return Err(unsupported(site));
+        }
+        let parent = (base + self.names.len()) as u64;
+        if self
+            .names
+            .insert(name.to_owned(), (parent, arity))
+            .is_some()
+        {
+            return Err(error(site, Cause::Duplicate(name.into())));
+        }
+        Ok(parent)
+    }
+
+    pub(super) fn arity(&self, name: &str) -> Option<usize> {
+        self.names.get(name).map(|x| x.1)
+    }
+
+    pub(super) fn members(&mut self, name: String, entries: HashMap<String, usize>) {
+        self.by_name.insert(name, entries);
     }
 
     pub(in super::super) fn operation(
@@ -234,7 +260,7 @@ impl Catalog {
                 values.push(Arm {
                     pattern: Some(pat),
                     guard,
-                    body,
+                    body: Body::User(body),
                 });
                 continue;
             };
@@ -277,12 +303,13 @@ impl Catalog {
                 Arm {
                     pattern,
                     guard,
-                    body,
+                    body: Body::User(body),
                 },
                 k,
             ));
         }
         Ok(Template {
+            wrap: None,
             ty: None,
             result: None,
             values,

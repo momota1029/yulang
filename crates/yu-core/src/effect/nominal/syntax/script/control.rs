@@ -115,6 +115,9 @@ impl Driver<'_> {
         let Data::Symbol(label, payload) = subject else {
             return Err(mismatch(site));
         };
+        let Tag::Symbol(label) = label else {
+            return self.nominal_case(env, label, payload, arms, site);
+        };
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let mut parts = arm.children();
             let pat = parts.next().ok_or_else(|| unsupported(&arm))?;

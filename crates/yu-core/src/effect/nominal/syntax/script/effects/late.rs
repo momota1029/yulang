@@ -155,6 +155,7 @@ impl Driver<'_> {
                     .chain(external)
                     .filter(|key| seen.insert(key.clone()))
                     .map(|(operation, hidden)| Occurrence {
+                        packet: None,
                         ports: self
                             .effects
                             .ports

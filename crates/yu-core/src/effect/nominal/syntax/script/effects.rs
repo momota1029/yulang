@@ -14,6 +14,8 @@ mod callback;
 pub(super) use callback::{Callback, Visibility};
 mod catalog;
 mod emit;
+mod errors;
+pub(super) use errors::Tag;
 mod escape;
 mod graph;
 mod late;
@@ -43,6 +45,7 @@ pub(super) struct Effects {
 
 #[derive(Clone)]
 struct Occurrence {
+    packet: Option<usize>,
     ports: ports::Ends,
     operation: usize,
     hidden: Arc<[usize]>,
@@ -53,6 +56,7 @@ struct Occurrence {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {
+    Packet(usize),
     Local(usize),
     Param(usize),
     Unit,
@@ -112,6 +116,7 @@ impl Driver<'_> {
 
     fn fresh_port(&mut self, ty: Ty) -> Port {
         let base = match ty {
+            Ty::Packet(_) => unreachable!("packet layouts are selected from visible sends"),
             Ty::Never => return Port::Never,
             Ty::Param(_) => return Port::Pending(self.pending(lists::center(&[]))),
             Ty::Unit | Ty::Local(_) => return Port::Unit,
@@ -161,6 +166,7 @@ impl Driver<'_> {
             return Ok(Port::Never);
         }
         match ty {
+            Ty::Packet(id) => self.packet(id, value, site),
             Ty::Local(i) if matches!(value, Data::Abstract(j) if i == j) => Ok(Port::Unit),
             Ty::Param(_) => match value {
                 Data::Sequence(_) | Data::Pending(_) | Data::Scalar(..) | Data::Inferred(_) => {
@@ -244,6 +250,11 @@ impl Driver<'_> {
                 .ports
                 .request(&self.effects.catalog.ops[operation], payload, reply);
         self.effects.sends.push(Occurrence {
+            packet: if matches!(input, Ty::Packet(_)) {
+                payload.slot()
+            } else {
+                None
+            },
             ports,
             operation,
             hidden: hidden.clone(),

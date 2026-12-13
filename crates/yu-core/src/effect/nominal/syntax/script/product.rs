@@ -64,6 +64,14 @@ pub(super) fn join(mut parts: std::vec::IntoIter<Expr>) -> Expr {
 impl Driver<'_> {
     pub(super) fn render(&mut self, value: &Data, site: &Node, debug: bool) -> Check<Expr> {
         match value {
+            Data::Variant(i, origin) => {
+                let text = self.dispatch_variant(*i, origin.clone(), site, |d, v| {
+                    let e = d.render(&v, site, debug)?;
+                    Ok(d.store(Base::Str, e))
+                })?;
+                text.require(Base::Str, site)
+            }
+            Data::Symbol(tag, payload) => self.show_tag(tag, payload.as_deref(), site, debug),
             Data::Sequence(i) => Ok(self.list_show(*i, debug)),
             Data::Pending(i) => Ok(self.delayed_show(*i, debug)),
             Data::Never(_) => Ok(text("")),
@@ -166,7 +174,11 @@ impl Driver<'_> {
                 }
                 let name = identifier(&first)?;
                 if matches!(name.as_str(), "true" | "false")
-                    || self.lib.exports.resolve(&first, None)?.is_some()
+                    || self
+                        .lib
+                        .exports
+                        .resolve(&first, None)?
+                        .is_some_and(|key| self.lib.exports.layout(key.owner).1[key.tag].is_none())
                 {
                     return Err(unsupported(&first));
                 }
@@ -224,6 +236,12 @@ impl Driver<'_> {
     }
 
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        if matches!(arg, Data::Never(_)) {
+            return Ok(arg);
+        }
+        if matches!(arg, Data::Variant(..) | Data::Symbol(..)) {
+            return self.check_tag_type(arg, ty, site);
+        }
         let arg =
             if matches!(arg, Data::Pending(_)) && identifier(ty).is_ok_and(|name| name == "list") {
                 self.list_input(arg)

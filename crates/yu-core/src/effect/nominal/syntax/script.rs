@@ -17,6 +17,7 @@ mod centers;
 pub(super) mod console;
 mod control;
 mod effects;
+use effects::Tag;
 mod expression;
 mod flow;
 mod junction;
@@ -190,6 +191,11 @@ impl Prelude {
         for item in super::modules::Link::stream(link.as_ref(), &root) {
             match item.kind() {
                 _ if super::aliases::declaration(&item) => continue,
+                K::ErrorDeclaration => d.effects.catalog.error_decl(
+                    &item,
+                    &d.types,
+                    self.exports.acts.len() + usize::from(d.junction.is_some()),
+                )?,
                 K::ActDeclaration => d.effects.catalog.declare(
                     &item,
                     &d.types,
@@ -200,6 +206,7 @@ impl Prelude {
                 _ => statements.push(item),
             }
         }
+        d.effects.catalog.link_errors()?;
         for structure in structures {
             d.declare(&structure)?;
         }
@@ -284,7 +291,7 @@ enum Data {
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     Function(Rc<bindings::Definition>),
     Partial(Rc<apply::Partial>),
-    Symbol(String, Option<Rc<Data>>),
+    Symbol(Tag, Option<Rc<Data>>),
 }
 
 enum Event {

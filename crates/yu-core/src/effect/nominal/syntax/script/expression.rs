@@ -91,10 +91,24 @@ impl Driver<'_> {
                 }
                 match name.as_str() {
                     "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
+                    "ok" | "err"
+                        if env.get(&name).is_none()
+                            && self.globals.get(&name).is_none()
+                            && self.types.resolve(n, None)?.is_some() =>
+                    {
+                        Ok(Data::Symbol(
+                            if name == "ok" {
+                                Tag::Ok(None)
+                            } else {
+                                Tag::Err
+                            },
+                            None,
+                        ))
+                    }
                     _ => self.lookup(env, &name, n),
                 }
             }
-            K::SymbolExpression => Ok(Data::Symbol(identifier(n)?, None)),
+            K::SymbolExpression => Ok(Data::Symbol(Tag::Symbol(identifier(n)?), None)),
             K::CaseExpression => self.case(env, n),
             K::CatchExpression => self.catch(env, n),
             K::IfExpression => self.conditional(env, n),
@@ -342,8 +356,23 @@ impl Driver<'_> {
             } else if rest[0].kind() == K::PathTail {
                 let path = identifier(&rest[0])?;
                 rest = &rest[1..];
-                if let Some(id) = self.effects.catalog.operation(&name, &path, first)? {
-                    let value = self.argument(env, &mut rest, site)?;
+                if let Some(spec) = self.effects.catalog.helper(&name, &path) {
+                    spec
+                } else if name == "result" && matches!(path.as_str(), "ok" | "err") {
+                    Data::Symbol(
+                        if path == "ok" {
+                            Tag::Ok(None)
+                        } else {
+                            Tag::Err
+                        },
+                        None,
+                    )
+                } else if let Some(id) = self.effects.catalog.operation(&name, &path, first)? {
+                    let value = if self.effects.catalog.nullary(id) && rest.is_empty() {
+                        Data::unit()
+                    } else {
+                        self.argument(env, &mut rest, site)?
+                    };
                     self.perform(env, id, value, first)?
                 } else if self.junction.as_ref().is_some_and(|a| a.name == name) {
                     if path == name {
@@ -468,6 +497,13 @@ impl Driver<'_> {
                         let input = self.argument(env, &mut rest, t)?;
                         let field = self.attached.select(owner, &key, input, t)?;
                         fields[field].clone()
+                    } else if key == "throw"
+                        && matches!(
+                            v,
+                            Data::Variant(..) | Data::Symbol(Tag::Error(_), ..) | Data::Never(_)
+                        )
+                    {
+                        self.throw_error(env, v, t)?
                     } else if key == "show" {
                         let display = self.render(&v, t, false)?;
                         self.store(Base::Str, display)

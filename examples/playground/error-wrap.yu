@@ -1,0 +1,20 @@
+error fs_err:
+    not_found str
+    denied str
+
+error app_err:
+    file from fs_err
+    bad_input int
+
+act choice:
+    our pick: () -> bool
+
+my both(action: [choice] _) = catch action:
+    choice::pick(), k -> k true + k false
+
+my read() = if choice::pick(): 42 else: fs_err::not_found "missing"
+my run() = case (app_err::wrap: app_err::up: read()):
+    result::ok x -> [x]
+    result::err e -> {say e.show; []}
+
+say (both (run()))

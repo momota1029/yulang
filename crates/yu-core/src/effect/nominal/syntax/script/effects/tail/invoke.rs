@@ -64,6 +64,7 @@ impl Driver<'_> {
                 {
                     let ports = self.effects.ports.group(owner, operation, sig);
                     self.effects.sends.push(Occurrence {
+                        packet: None,
                         ports,
                         operation,
                         pc,
@@ -143,7 +144,7 @@ impl Driver<'_> {
                 return Err(error(&q.site, Cause::Unhandled(sig.mark.clone())));
             }
             let group = *row
-                .entry((q.operation, q.hidden.clone()))
+                .entry((q.operation, q.hidden.clone(), q.packet))
                 .or_insert_with(|| {
                     if nested {
                         self.effects.ports.group(frame.entry - 1, q.operation, sig)
@@ -168,14 +169,18 @@ impl Driver<'_> {
         for call in &frame.returns {
             self.effects
                 .sends
-                .extend(row.iter().map(|((operation, hidden), ports)| Occurrence {
-                    ports: *ports,
-                    pc: call.pc,
-                    operation: *operation,
-                    hidden: hidden.clone(),
-                    repeats,
-                    site: site.clone(),
-                }));
+                .extend(
+                    row.iter()
+                        .map(|((operation, hidden, packet), ports)| Occurrence {
+                            packet: *packet,
+                            ports: *ports,
+                            pc: call.pc,
+                            operation: *operation,
+                            hidden: hidden.clone(),
+                            repeats,
+                            site: site.clone(),
+                        }),
+                );
         }
         Ok(())
     }

@@ -220,7 +220,7 @@ impl Driver<'_> {
                 result,
             }))
         } else {
-            let mut v = self.expr(env, &body)?;
+            let mut v = self.error_constructor(env, &body, result.as_ref())?;
             v = self.restrict_binding(v, &body);
             if let Some(t) = result {
                 v = self.expect(v, &t, &body)?;

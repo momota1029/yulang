@@ -18,6 +18,7 @@ target/debug/yulang run examples/playground/recursive-lists.yu
 target/debug/yulang run examples/playground/list-ports.yu
 target/debug/yulang run examples/playground/interval-choice.yu
 target/debug/yulang run examples/playground/local-echo.yu
+target/debug/yulang run examples/playground/error-wrap.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
 cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports
 ```
@@ -66,6 +67,22 @@ say (h (ask::get() * 10 + ask::get()))
 再開後の要求は制御フローから保守的に求める。例えば二つの巻き直しが同じ
 操作位置を再訪するとき、外側に二つの単発の handler を置いても、ループと
 区別できず拒否する場合がある。外側も巻き直す形は扱える。
+
+### エラーを値として取り出す
+
+[error-wrap.yu](playground/error-wrap.yu) では、外側の `choice::pick` が同じ
+継続を二度再開する。成功側は `42` を返し、失敗側は `fs_err::not_found` を
+送出する。`app_err::up` がこれを `app_err::file` に変換して投げ直し、
+`app_err::wrap` が `result::err` に包む。画面には `not_found: missing` と
+`[42]` が順に出る。`up` を省いても、`wrap` が直接の `from` を同時に捕捉する。
+
+エラー型を注釈した束縛 `my e: fs_err = fs_err::not_found "missing"` は
+エラー値を作り、`e.throw` でその操作を起こせる。通常の `catch` で
+個別の操作を捕捉してもよい。[回復できない異常終了](../spec/08-errors-std.md#L19)
+は `wrap` を通り抜ける。[script_errors.rs](../crates/yu-core/tests/script_errors.rs)
+はレコードと組の payload、callback の保護、型の不一致、異常終了も検査する。
+この経路の `throw` と標準の `show` は名目タグから選ぶ。任意の role 制約からの
+辞書生成や、ユーザー定義の Display による上書きは未対応。
 
 ### 継続を返して探索を中断する
 
