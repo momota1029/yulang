@@ -6,7 +6,7 @@ use crate::effect::call::Permission;
 
 #[derive(Default)]
 pub(in super::super) struct Catalog {
-    names: HashMap<String, u64>,
+    names: HashMap<String, (u64, usize)>,
     by_name: HashMap<String, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -38,15 +38,26 @@ impl Catalog {
         base: usize,
     ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
-        if head.first_child().is_some() {
-            return Err(unsupported(&head));
+        let mut params = HashMap::new();
+        for arg in head.children() {
+            if arg.kind() != K::TypeApplyArgument {
+                return Err(unsupported(&arg));
+            }
+            let param = acts::variable(&one(&arg, K::TypeExpression)?)?;
+            if params.insert(param.clone(), params.len()).is_some() {
+                return Err(error(&arg, Cause::Duplicate(param)));
+            }
         }
         let name = identifier(&head)?;
         if matches!(name.as_str(), "builtin" | "out" | "_") {
             return Err(unsupported(&head));
         }
         let parent = (base + self.names.len()) as u64;
-        if self.names.insert(name.clone(), parent).is_some() {
+        if self
+            .names
+            .insert(name.clone(), (parent, params.len()))
+            .is_some()
+        {
             return Err(error(&head, Cause::Duplicate(name)));
         }
         let mut entries = HashMap::new();
@@ -68,11 +79,11 @@ impl Catalog {
             if parts.next().is_some() || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
                 return Err(unsupported(&sig));
             }
-            let input = Ty::read(types, &sig, arg)?;
+            let input = Ty::signature(types, &sig, arg, &params)?;
             if input == Ty::Never {
                 return Err(unsupported(&sig));
             }
-            let output = Ty::plain(types, &one(&arrow, K::TypeExpression)?)?;
+            let output = Ty::plain(types, &one(&arrow, K::TypeExpression)?, &params)?;
             let mark = Mark {
                 parent,
                 op: entries.len() as u64,
@@ -110,19 +121,30 @@ impl Catalog {
     pub(super) fn permission(&self, row: &Node) -> Check<Permission> {
         let mut ids = Vec::new();
         for eff in row.children() {
-            if eff.kind() != K::TypeExpression || eff.first_child().is_some() {
+            if eff.kind() != K::TypeExpression {
                 return Err(unsupported(&eff));
             }
             let name = identifier(&eff)?;
-            if name == "_" && row.children().count() == 1 {
+            if name == "_" && eff.first_child().is_none() && row.children().count() == 1 {
                 return Ok(Permission::Glob);
             }
-            ids.push(
-                *self
-                    .names
-                    .get(&name)
-                    .ok_or_else(|| error(&eff, Cause::Unknown(name)))?,
-            );
+            let &(parent, arity) = self
+                .names
+                .get(&name)
+                .ok_or_else(|| error(&eff, Cause::Unknown(name.clone())))?;
+            if eff.children().count() != arity {
+                return Err(unsupported(&eff));
+            }
+            for arg in eff.children() {
+                if arg.kind() != K::TypeApplyArgument {
+                    return Err(unsupported(&arg));
+                }
+                let t = one(&arg, K::TypeExpression)?;
+                if t.first_child().is_some() || identifier(&t)? != "_" {
+                    return Err(unsupported(&t));
+                }
+            }
+            ids.push(parent);
         }
         Ok(Permission::Only(ids))
     }
@@ -267,11 +289,35 @@ impl Ty {
         matches!(n.kind(), K::ParenthesizedTypeGroup | K::TypeApplyArgument)
     }
 
-    fn plain(types: &declarations::Scope, ty: &Node) -> Check<Self> {
+    fn plain(
+        types: &declarations::Scope,
+        ty: &Node,
+        params: &HashMap<String, usize>,
+    ) -> Check<Self> {
         let mut parts = ty.children().peekable();
         let arg = parts.next_if(Self::argument);
         if parts.next().is_some() {
             return Err(unsupported(ty));
+        }
+        Self::signature(types, ty, arg, params)
+    }
+
+    fn signature(
+        types: &declarations::Scope,
+        ty: &Node,
+        arg: Option<Node>,
+        params: &HashMap<String, usize>,
+    ) -> Check<Self> {
+        if arg.is_none()
+            && let Ok(name) = acts::variable(ty)
+        {
+            // A variable local to one operation is abstract to its arm.
+            // Only parent parameters participate in this interval.
+            return params
+                .get(&name)
+                .copied()
+                .map(Self::Param)
+                .ok_or_else(|| unsupported(ty));
         }
         Self::read(types, ty, arg)
     }

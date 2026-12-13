@@ -17,6 +17,7 @@ mod emit;
 mod escape;
 mod graph;
 mod late;
+mod ports;
 mod recursive;
 mod tail;
 mod thunk;
@@ -25,6 +26,7 @@ pub(super) use catalog::{Catalog, Template};
 #[derive(Default)]
 pub(super) struct Effects {
     pub catalog: Catalog,
+    ports: ports::Ports,
     active: Vec<usize>,
     parents: HashMap<usize, Vec<u64>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
@@ -39,6 +41,7 @@ pub(super) struct Effects {
 
 #[derive(Clone)]
 struct Occurrence {
+    ports: ports::Ends,
     operation: usize,
     hidden: Arc<[usize]>,
     pc: usize,
@@ -48,6 +51,7 @@ struct Occurrence {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {
+    Param(usize),
     Unit,
     Scalar(Base),
     List(Base),
@@ -106,6 +110,7 @@ impl Driver<'_> {
     fn fresh_port(&mut self, ty: Ty) -> Port {
         let base = match ty {
             Ty::Never => return Port::Never,
+            Ty::Param(_) => return Port::Pending(self.pending(lists::center(&[]))),
             Ty::Unit => return Port::Unit,
             Ty::Scalar(b) | Ty::List(b) => b,
         };
@@ -152,6 +157,12 @@ impl Driver<'_> {
             return Ok(Port::Never);
         }
         match ty {
+            Ty::Param(_) => match value {
+                Data::Sequence(_) | Data::Pending(_) | Data::Scalar(..) | Data::Inferred(_) => {
+                    self.port(value, site)
+                }
+                _ => Err(unsupported(site)),
+            },
             Ty::Unit if matches!(value,Data::Tuple(ref t) if t.is_empty()) => Ok(Port::Unit),
             Ty::List(b) => {
                 let Data::Sequence(i) = self.list_input(value) else {
@@ -211,7 +222,12 @@ impl Driver<'_> {
             })
             .copied()
             .collect();
+        let ports =
+            self.effects
+                .ports
+                .request(&self.effects.catalog.ops[operation], payload, reply);
         self.effects.sends.push(Occurrence {
+            ports,
             operation,
             hidden: hidden.clone(),
             pc: self.steps.len(),
@@ -249,6 +265,7 @@ impl Driver<'_> {
         if matches!(answer, Port::Never) {
             return Ok(Data::Never(None));
         }
+        self.effects.ports.answer(k, answer);
         let expected = if wrap { k.wrapped } else { k.raw };
         let dest = match expected {
             Port::Scalar(i) | Port::Sequence(i) | Port::Pending(i) => {

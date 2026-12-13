@@ -36,6 +36,7 @@ impl Driver<'_> {
         self.effects.active.pop();
         let mut action = self.effects.sends.split_off(start);
         let graph = graph::Graph::action(owner, &self.steps, &mut action, &self.effects.routes);
+        self.effects.route(owner, &action, &spec);
         let body_end = self.cells.len();
         let mut results = Vec::new();
         self.emit_control(Control::Yield(owner));
@@ -86,6 +87,7 @@ impl Driver<'_> {
             let sig = &self.effects.catalog.ops[*id];
             let (input, reply) = (sig.input, sig.output);
             let payload = self.fresh_port(input);
+            self.effects.ports.receive(owner, *id, payload);
             clauses.push((
                 index,
                 Clause {

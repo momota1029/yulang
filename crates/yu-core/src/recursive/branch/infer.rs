@@ -202,16 +202,22 @@ impl System {
         mut roles: Option<super::demands::Plan>,
         pending: &[Vec<Precision>],
         code: &mut [(Vec<super::Instruction>, usize)],
-        weak: &[(usize, usize)],
+        links: &super::Links,
     ) -> Result<Vec<Profile>, Diagnostic> {
         let mut edges: Vec<Vec<_>> = functions
             .iter()
             .map(|f| f.calls.iter().map(|c| c.target).collect())
             .collect();
-        // WeakCalls.models. Put both cells in one inference component
-        // before projecting signatures. The same two directions on
-        // interval edges carry lower bounds forward and requirements back.
-        for &(i, j) in weak {
+        // WeakCalls.models and Ports.generated. Both endpoints need the
+        // same SCC, even for directed transfers: propagating a lower bound
+        // forward can send a requirement back to the source. Only equal
+        // weak positions also propagate the lower bound in reverse.
+        for (&(i, j), equal) in links
+            .equal
+            .iter()
+            .map(|e| (e, true))
+            .chain(links.flow.iter().map(|e| (e, false)))
+        {
             let output = |function: usize| {
                 functions[function]
                     .result
@@ -221,7 +227,9 @@ impl System {
             let a = output(i)?;
             let b = output(j)?;
             self.edge(a, b);
-            self.edge(b, a);
+            if equal {
+                self.edge(b, a);
+            }
             edges[i].push(j);
             edges[j].push(i);
         }

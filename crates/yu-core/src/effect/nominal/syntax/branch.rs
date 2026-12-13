@@ -68,7 +68,7 @@ impl<'a> Entry<'a> {
         initializers: &[Node],
     ) -> Result<Program, Diagnostic> {
         if !matches!(self, Self::Script(..)) {
-            return Program::closed(functions, captures, Vec::new())
+            return Program::closed(functions, captures, Default::default())
                 .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)));
         }
         let public = functions.len();

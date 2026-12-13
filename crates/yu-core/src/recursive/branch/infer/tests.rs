@@ -34,7 +34,7 @@ fn projection_matches_declarative_models() {
                         None,
                         &[],
                         &mut [],
-                        &[],
+                        &Default::default(),
                     );
                     // Instance in UnionInterval.lean allows widening the argument
                     // at the parameter and widening the result at the caller.
@@ -74,4 +74,41 @@ fn projection_matches_declarative_models() {
             }
         }
     }
+}
+
+#[test]
+fn directed_transfers_join_inputs_without_equating_sources() {
+    let int = Union::atom(Base::Int);
+    let text = Union::atom(Base::Str);
+    let solve = |upper| {
+        let mut graph = System::default();
+        let functions = [int, text, Union::NEVER].map(|seed| {
+            let start = graph.len();
+            graph.fresh(Union::NEVER);
+            graph.fresh(seed);
+            Function {
+                range: start..start + 2,
+                result: Place::scalar(start + 1),
+                calls: vec![],
+            }
+        });
+        graph.require(1, int);
+        graph.require(5, upper);
+        graph.solve(
+            &functions,
+            None,
+            &[],
+            &mut [],
+            &super::super::Links {
+                flow: vec![(0, 2), (1, 2)],
+                ..Default::default()
+            },
+        )
+    };
+    let profiles = solve(Union::ALL).unwrap();
+    let result = |i: usize| profiles[i].scalar().unwrap().apply(Union::NEVER).unwrap();
+    assert_eq!(result(0), int);
+    assert_eq!(result(1), text);
+    assert_eq!(result(2), int.join(text));
+    assert!(solve(int).is_err());
 }

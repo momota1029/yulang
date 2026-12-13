@@ -155,6 +155,10 @@ impl Driver<'_> {
                     .chain(external)
                     .filter(|key| seen.insert(key.clone()))
                     .map(|(operation, hidden)| Occurrence {
+                        ports: self
+                            .effects
+                            .ports
+                            .fresh(&self.effects.catalog.ops[operation]),
                         pc: call.gate,
                         hidden,
                         operation,
@@ -208,19 +212,17 @@ impl Driver<'_> {
             self.effects.active.push(owner);
             for call in calls {
                 let start = self.effects.sends.len();
-                let allowed: HashSet<_> = action
+                let allowed: HashMap<_, _> = action
                     .iter()
                     .filter(|q| q.pc == call.gate)
-                    .map(|q| (q.operation, q.hidden.clone()))
+                    .map(|q| ((q.operation, q.hidden.clone()), q.ports))
                     .collect();
                 self.late_block(*family, call)?;
-                if self
-                    .effects
-                    .sends
-                    .drain(start..)
-                    .any(|q| !allowed.contains(&(q.operation, q.hidden)))
-                {
-                    return Err(unsupported(site));
+                for q in self.effects.sends.drain(start..) {
+                    let to = allowed
+                        .get(&(q.operation, q.hidden))
+                        .ok_or_else(|| unsupported(site))?;
+                    self.effects.ports.link(q.ports, *to);
                 }
             }
             self.effects.active.pop();

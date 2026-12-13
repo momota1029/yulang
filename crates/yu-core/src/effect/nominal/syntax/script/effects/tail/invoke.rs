@@ -62,7 +62,9 @@ impl Driver<'_> {
                     .iter()
                     .any(|id| self.effects.parents[id].contains(&sig.mark.parent))
                 {
+                    let ports = self.effects.ports.group(owner, operation, sig);
                     self.effects.sends.push(Occurrence {
+                        ports,
                         operation,
                         pc,
                         repeats: true,
@@ -128,7 +130,7 @@ impl Driver<'_> {
             return Ok(());
         }
         let nested = frame.returns.iter().any(|call| call.nested);
-        let mut row = std::collections::BTreeSet::new();
+        let mut row = std::collections::BTreeMap::new();
         for q in sends {
             let sig = &self.effects.catalog.ops[q.operation];
             if nested
@@ -140,7 +142,16 @@ impl Driver<'_> {
             {
                 return Err(error(&q.site, Cause::Unhandled(sig.mark.clone())));
             }
-            row.insert((q.operation, q.hidden.clone()));
+            let group = *row
+                .entry((q.operation, q.hidden.clone()))
+                .or_insert_with(|| {
+                    if nested {
+                        self.effects.ports.group(frame.entry - 1, q.operation, sig)
+                    } else {
+                        self.effects.ports.fresh(sig)
+                    }
+                });
+            self.effects.ports.link(q.ports, group);
         }
         // With the original delimiters we can wait for the actual
         // row and rule out a second request by local reachability.
@@ -157,7 +168,8 @@ impl Driver<'_> {
         for call in &frame.returns {
             self.effects
                 .sends
-                .extend(row.iter().map(|(operation, hidden)| Occurrence {
+                .extend(row.iter().map(|((operation, hidden), ports)| Occurrence {
+                    ports: *ports,
                     pc: call.pc,
                     operation: *operation,
                     hidden: hidden.clone(),

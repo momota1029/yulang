@@ -221,6 +221,7 @@ impl Prelude {
             }
         }
         d.effects.closed()?;
+        let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
         d.resolve_centers(&root)?;
         d.library.complete()?;
@@ -231,7 +232,11 @@ impl Prelude {
         };
         d.library.functions.insert(0, f);
         d.library.sites.insert(0, root.clone());
-        let code = Program::closed(d.library.functions, &slots, d.weak.ties)
+        let links = crate::recursive::branch::Links {
+            equal: d.weak.ties,
+            flow,
+        };
+        let code = Program::closed(d.library.functions, &slots, links)
             .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
         if !code.check_steps(&d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));

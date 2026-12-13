@@ -16,6 +16,7 @@ target/debug/yulang run examples/playground/interleave.yu
 target/debug/yulang run examples/playground/fair-bind.yu
 target/debug/yulang run examples/playground/recursive-lists.yu
 target/debug/yulang run examples/playground/list-ports.yu
+target/debug/yulang run examples/playground/interval-choice.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
 cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports
 ```
@@ -57,7 +58,7 @@ say (h (ask::get() * 10 + ask::get()))
 `ask` の要求だけを見せる。行を省くと呼び出し元の要求を保護し、`[_]` なら
 全ての親を許す。別の関数に転送するときは、すでに通った境界の許可も必要になる。
 
-この経路では、型引数のない `act`、直接の `catch` と引数を直接捕捉する単項関数を扱う。
+この経路では、直接の `catch` と引数を直接捕捉する単項関数を扱う。
 操作の入力と返答には基本型、基本型を要素とするリスト、`()` を使える。
 再開できない操作には返答の型として `never` を使える。
 任意の再帰、一般の多相な行推論は扱っていない。
@@ -111,6 +112,18 @@ say (h (ask::get() * 10 + ask::get()))
 呼び出しごとに `--depth` の残りが一つ減り、復帰時に戻る。
 [script_bind.rs](../crates/yu-core/tests/script_bind.rs) では、探索の入れ子、
 空の列、同じ継続の再利用、共有変数、要求の可視性も調べる。
+
+### 型引数を持つ操作を二度再開する
+
+[interval-choice.yu](playground/interval-choice.yu) は `act choice 'a` の
+`pick: 'a -> 'a` を使う。内側が受け取る値は `2`。同じ継続に `2` と `3` を渡すと、
+それぞれ次の `pick` が外側に届き、10倍した値で再開して `[20, 30]` を得る。
+
+[§5.1a](../spec/05-effects.md#L39) に従い、同じ親と操作のうち、その位置から
+捕捉できる要求だけをまとめる。各腕は届き得るすべての入力を扱い、再開値は
+どの要求にも渡せる必要がある。親の型引数を操作の入力や返答に直接書ける。
+現在は基本型とその union、基本型のリストを扱い、許可には `[choice _]` や
+`[_]` を使う。操作に固有の型変数、型引数を含む複合型の署名には未対応。
 
 ### 操作にリストを渡し、継続にリストを返す
 

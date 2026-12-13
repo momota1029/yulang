@@ -10,6 +10,7 @@ pub mod action;
 pub mod cases;
 mod compact;
 mod compile;
+
 mod consumer;
 pub mod demands;
 mod image;
@@ -155,9 +156,17 @@ pub struct Diagnostic {
     pub error: Error,
 }
 
+/// Script cells joined for inference before projecting a component.
+/// Neither kind of constraint introduces an evaluation dependency.
+#[derive(Default)]
+pub(crate) struct Links {
+    pub equal: Vec<(usize, usize)>,
+    pub flow: Vec<(usize, usize)>,
+}
+
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
-        compile::compile(functions, None, None, Vec::new())
+        compile::compile(functions, None, None, Links::default())
     }
 
     /// Compile with the additional interval constraints of role occurrences.
@@ -168,21 +177,21 @@ impl Program {
         scope: demands::Scope,
     ) -> Result<Self, Diagnostic> {
         let plan = demands::Plan::prepare(functions.len(), scope)?;
-        compile::compile(functions, None, plan, Vec::new())
+        compile::compile(functions, None, plan, Links::default())
     }
 
     #[cfg(feature = "syntax")]
     pub(crate) fn closed(
         functions: Vec<Function>,
         bindings: &[Binding],
-        weak: Vec<(usize, usize)>,
+        links: Links,
     ) -> Result<Self, Diagnostic> {
         let count = functions.len();
         compile::compile(
             functions,
             (!bindings.is_empty()).then_some(bindings),
             None,
-            weak,
+            links,
         )
         .map_err(|mut d| {
             if d.function >= count {
@@ -199,7 +208,7 @@ impl Program {
         functions: Vec<Function>,
         bindings: &[Binding],
     ) -> Result<Self, Diagnostic> {
-        compile::compile(functions, Some(bindings), None, Vec::new())
+        compile::compile(functions, Some(bindings), None, Links::default())
     }
 
     pub fn image(&self) -> &Image {
