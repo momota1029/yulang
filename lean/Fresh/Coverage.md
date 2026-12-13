@@ -354,6 +354,21 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-ports
 ```
 
+## エラーの捕捉と再送出
+
+[ScriptError](ScriptError.lean) は §5.7 と §8.1–4 に基づき、`Trace` の
+要求の payload を型付きの値への添字として扱う。通常の戻りは `some`、
+回復不能な終了は `none` で区別する。`Errors.compile` は
+`wrap` の動作が既存の浅い handler による捕捉と一致することを示す。
+`exact` は元の要求列に課す条件と、捕捉後に残る行および戻り値の条件の同値。
+捕捉したエラーの継続に条件は課さない。`forward` は一致しない出現を、
+再開後の捕捉を保ったまま転送する。
+
+`fusion` は各 `from` の変換先が対象表にあるとき、直接の一括捕捉と
+`up` の後の捕捉が一致することを示す。`size` は直接の各操作とリンク元の
+各操作につき一つの腕を数える。型付きの値の格納、宣言からの表の構築、
+実行器の命令ごとの対応、探索時間はこの証明に含まない。
+
 ## 操作固有の型変数と再開
 
 [ScriptEcho](ScriptEcho.lean) は §5.1 の `echo : 'a -> 'a` で、

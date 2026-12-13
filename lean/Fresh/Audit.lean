@@ -117,6 +117,16 @@ open Fresh
 #print axioms Fresh.Effect.Echo.Script.count
 #print axioms Fresh.Effect.Echo.Script.simulate
 #print axioms Fresh.Effect.Echo.Script.compile
+#print axioms Fresh.Effect.Errors.terminal
+#print axioms Fresh.Effect.Errors.request
+#print axioms Fresh.Effect.Errors.compile
+#print axioms Fresh.Effect.Errors.exact
+#print axioms Fresh.Effect.Errors.routes
+#print axioms Fresh.Effect.Errors.member
+#print axioms Fresh.Effect.Errors.fusion
+#print axioms Fresh.Effect.Errors.miss
+#print axioms Fresh.Effect.Errors.forward
+#print axioms Fresh.Effect.Errors.size
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold
