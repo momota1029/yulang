@@ -7,7 +7,7 @@ import Fresh.UnionNumber
 namespace Fresh.Interval.UnionFlow
 
 inductive Op where
-  | add | sub | mul | div | eq | append
+  | add | sub | mul | div | eq | less | greater | append
   | rational (op : Number.Arithmetic)
   | real (op : Number.Arithmetic)
   deriving DecidableEq, Repr
@@ -19,7 +19,8 @@ def Op.input : Op → Base
   | _ => .int
 
 def Op.output : Op → Base
-  | .eq | .rational .eq | .real .eq => .bool
+  | .eq | .less | .greater | .rational .eq | .rational .less | .rational .greater
+  | .real .eq | .real .less | .real .greater => .bool
   | .rational _ | .div => .rat
   | .real _ => .float
   | .append => .str

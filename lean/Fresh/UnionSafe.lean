@@ -30,6 +30,8 @@ def binary : Op → Value → Value → Outcome
     | .float x,.float y => floatOp op x y
     | _,_ => .stuck
   | .eq,.num i,.num j => .ok (.bit (decide (i = j)))
+  | .less,.num i,.num j => .ok (.bit (decide (i < j)))
+  | .greater,.num i,.num j => .ok (.bit (decide (j < i)))
   | .append,.text i,.text j => .ok (.text (i ++ j))
   | _,_,_ => .stuck
 

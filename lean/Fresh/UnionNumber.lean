@@ -46,7 +46,11 @@ def ratResult : Option Rat → Outcome
   | none => .abort "division by zero"
 
 def ratOp (op : Arithmetic) (a b : Rat) : Outcome :=
-  if op = .eq then .ok (.bit (decide (a = b))) else ratResult (Number.ratOp op a b)
+  match op with
+  | .eq => .ok (.bit (decide (a = b)))
+  | .less => .ok (.bit (decide (a < b)))
+  | .greater => .ok (.bit (decide (b < a)))
+  | _ => ratResult (Number.ratOp op a b)
 
 def floatOp (op : Arithmetic) (a b : Yulang.Binary64.Value) : Outcome :=
   match op with
@@ -55,6 +59,8 @@ def floatOp (op : Arithmetic) (a b : Yulang.Binary64.Value) : Outcome :=
   | .mul => .ok (.float (Number.mul a b))
   | .div => .ok (.float (Number.div a b))
   | .eq => .ok (.bit (Yulang.Binary64.eqCheck a b))
+  | .less => .ok (.bit (Number.less a b))
+  | .greater => .ok (.bit (Number.less b a))
 
 theorem rat_safe {t : Ty Base} (v) (h : t .rat) : (ratResult v).Safe t := by
   cases v with

@@ -92,12 +92,14 @@ def choose (r : Rank) : Op → Op
   | .mul => promote r .mul .mul
   | .div => promote r .div .div
   | .eq => promote r .eq .eq
+  | .less => promote r .less .less
+  | .greater => promote r .greater .greater
   | op => op
 
 theorem choice (op : Op) (h : op.input = .int) (a b : Rank) :
     let picked := choose (higher a b) op
     rank picked.input = higher a b ∧
-    rank picked.output = (if op = .eq then 0 else higher (rank op.output) (higher a b)) := by
+    rank picked.output = (if op.output = .bool then 0 else higher (rank op.output) (higher a b)) := by
   have all : ∀ r : Rank, r = 0 ∨ r = 1 ∨ r = 2 := by decide
   have r := all (higher a b)
   dsimp only
@@ -126,7 +128,7 @@ def rewrite (s : Assignment) : Expr → Expr
 def links : Expr → Components.Graph → Components.Graph
   | .bind _ a b, g => links a (links b g)
   | .binary x op a b, g => links a (links b
-      (if op.input = .int ∧ op ≠ .eq then (a.slot,x)::(b.slot,x)::g else g))
+      (if op.input = .int ∧ op.output ≠ .bool then (a.slot,x)::(b.slot,x)::g else g))
   | .branch _ c a b, g => links c (links a (links b g))
   | .call _ _ a, g | .index _ _ a, g | .ascribe _ _ a, g | .display _ a, g
   | .abort _ a, g | .cover _ _ a, g => links a g

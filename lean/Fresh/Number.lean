@@ -56,7 +56,7 @@ theorem decimal_exact (token) : (decimal token).isSome ↔
   cases convert token <;> simp [Except.toOption]
 
 inductive Arithmetic where
-  | add | sub | mul | div | eq
+  | add | sub | mul | div | eq | less | greater
   deriving Repr, DecidableEq
 
 def ratOp (op : Arithmetic) (a b : Rat) : Option Rat :=
@@ -69,11 +69,21 @@ def ratOp (op : Arithmetic) (a b : Rat) : Option Rat :=
   | .sub => some (fraction (x-y) d h)
   | .mul => some (fraction (a.num*b.num) d h)
   | .div => divide x y
-  | .eq => none
+  | .eq | .less | .greater => none
 
 open Yulang.Binary64 (number infinity zero units)
 def nan := Yulang.Binary64.nan false ⟨2^51,by decide⟩ (by decide)
 def negate (x : Value) : Value := {x with negative := !x.negative}
+
+/-- Finite binary64 values share a unit of 2^(-1074). The signs of
+    infinities order them outside all finite values. NaNs are unordered. -/
+def less (a b : Value) : Bool :=
+  match number a, number b with
+  | none,_ | _,none => false
+  | some (.finite x),some (.finite y) => decide (x < y)
+  | some (.infinite x),some (.infinite y) => x && !y
+  | some (.infinite x),_ => x
+  | _,some (.infinite y) => !y
 
 def add (a b : Value) : Value :=
   match number a, number b with

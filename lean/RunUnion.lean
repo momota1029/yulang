@@ -1242,6 +1242,10 @@ def numericCases : IO Unit := do
       ("(1 / 2) * 2.0",.binary 1 .mul half f),
       ("(1 / 2) / 0",.binary 1 .div half zero),
       ("(1 / 2) == 2.0",.binary 1 .eq half f),
+      ("(1 / 2) < 2.0",.binary 1 .less half f),
+      ("(0.0 / 0) < 1",.binary 1 .less (.binary 2 .div (num 6 0) zero) one),
+      ("(2.0 / 0) > 1",.binary 1 .greater (.binary 2 .div f zero) one),
+      ("(-0.0) < 0",.binary 1 .less (.lit 6 (.float (Yulang.Binary64.zero true))) zero),
       ("(1 / 2) + \"s\"",.binary 1 .add half (.lit 5 (.text "s"))),
       ("0.0 / 0",.binary 1 .div (num 6 0) zero),
       ("2.0 / (-0.0)",.binary 1 .div f (.lit 5 (.float (Yulang.Binary64.zero true)))),
@@ -1251,7 +1255,7 @@ def numericCases : IO Unit := do
       ("9007199254740993 as float",.ascribe 1 [.float] (.lit 5 (.num 9007199254740993))),
       ("(1 / 2) as int",.ascribe 1 [.int] half)] do
     numericCase src (fun _ => ⟨0,body⟩)
-  for (src,op) in [("+",Op.add),("-",.sub),("*",.mul),("/",.div),("==",.eq)] do
+  for (src,op) in [("+",Op.add),("-",.sub),("*",.mul),("/",.div),("==",.eq),("<",.less),(">",.greater)] do
     numericCase ("my id x = x\nid (1 / 2) " ++ src ++ " 1")
       (fun | 0 => ⟨0,.binary 1 op (.call 7 1 half) one⟩ | _ => ⟨8,.read 8⟩) [0,1]
   for n in [0,1,3,6] do
