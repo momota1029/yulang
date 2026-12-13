@@ -6,7 +6,14 @@ mod index;
 fn main() {
     const PRELUDE: &str = "../../lib/std/prelude.yu";
     const LIST: &str = "../../lib/std/list.yu";
-    for path in [PRELUDE, LIST, "build.rs", "build/index.rs"] {
+    for path in [
+        PRELUDE,
+        LIST,
+        "build.rs",
+        "build/index.rs",
+        "src/effect/nominal/syntax/case_table.rs",
+        "src/effect/nominal/syntax/message.rs",
+    ] {
         println!("cargo:rerun-if-changed={path}");
     }
     let prelude = std::fs::read_to_string(PRELUDE).expect(PRELUDE);

@@ -1,22 +1,27 @@
 //! Lower the scalar Index implementation. Names are resolved here, not
 //! pasted into Rust. A pattern payload can only be returned in its own
 //! arm. The other possible result is an abort of type never.
-use std::sync::Arc;
+#[path = "../src/effect/nominal/syntax/case_table.rs"]
+mod case_table;
+#[path = "../src/effect/nominal/syntax/message.rs"]
+mod message;
+use case_table::{Action, Context, Fault};
+use std::{collections::HashMap, sync::Arc};
 use yu_syntax::{SyntaxKind as K, SyntaxNode as Node, parse_file, scan_header};
 
 type Check<T> = Result<T, String>;
 
-enum Action {
-    Payload,
-    Abort(String),
-}
-
-impl Action {
-    fn render(&self) -> &str {
-        match self {
-            Self::Payload => "Exit::Return(item)",
-            Self::Abort(code) => code,
-        }
+fn render(action: &Action<String>) -> Check<&str> {
+    match action {
+        Action::Payload => Ok("Exit::Return(item)"),
+        Action::Abort(code) => Ok(code),
+        Action::Int(n) => Err(format!(
+            "fixed integer {n} cannot implement a polymorphic index"
+        )),
+        Action::Bit(b) => Err(format!(
+            "fixed boolean {b} cannot implement a polymorphic index"
+        )),
+        Action::Arg(_) => Err("index must return an element".into()),
     }
 }
 
@@ -85,75 +90,106 @@ pub fn compile(prelude: &str, source: &str) -> Check<String> {
         return Err(bad(&subject));
     }
 
-    let mut choices = [None, None];
-    for arm in arms.children().filter(|n| n.kind() != K::CaseArmSeparator) {
-        if arm.kind() != K::CaseArm {
-            return Err(bad(&arm));
-        }
-        let [pattern, rhs] = parts(&arm, [K::Pattern, K::OperatorChain])?;
-        let pat = words(&pattern);
-        let (slot, binder) = match names(&pat).as_slice() {
-            ["opt", "::", tag] if *tag == tags[0] => (0, None),
-            ["opt", "::", tag, x]
-                if *tag == tags[1]
-                    && *x != xs
-                    && *x != i
-                    && !matches!(*x, "true" | "false" | "builtin") =>
-            {
-                (1, Some(*x))
-            }
-            _ => return Err(bad(&pattern)),
-        };
-        let result = if binder.is_some_and(|x| x != "_" && words(&rhs) == [x]) {
-            Action::Payload
-        } else {
-            Action::Abort(abort(&rhs, xs, i)?)
-        };
-        if choices[slot].replace(result).is_some() {
-            return Err(format!("duplicate arm at {:?}", pattern.text_range()));
-        }
+    let cx = Library { tags, xs, i };
+    let plan = case_table::lower(&cx, &arms, &HashMap::new())?;
+    if !plan.unreachable.is_empty() {
+        return Err("duplicate opt arm".into());
     }
-    let [Some(missing), Some(found)] = choices else {
-        return Err("non-exhaustive opt case".into());
-    };
+    let (missing, found) = (plan.action(0), plan.action(1));
     let payload = if matches!(found, Action::Payload) {
         "item"
     } else {
         "_"
     };
-    let (found, missing) = (found.render(), missing.render());
+    let (found, missing) = (render(found)?, render(missing)?);
     Ok(format!(
         "match list_get(xs, position) {{ Some({payload}) => {found}, None => {missing} }}"
     ))
 }
 
-fn abort(expr: &Node, xs: &str, i: &str) -> Check<String> {
-    let [module, method, arg] = parts(expr, [K::IdentifierExpression, K::PathTail, K::MlArgument])?;
-    if words(&module) != ["builtin"] || words(&method) != ["::", "abort"] {
-        return Err(bad(expr));
+struct Library<'a> {
+    tags: [String; 2],
+    xs: &'a str,
+    i: &'a str,
+}
+
+impl Context for Library<'_> {
+    type Error = String;
+    type Message = String;
+
+    fn fail(&self, node: &Node, fault: Fault) -> String {
+        match fault {
+            Fault::Missing(owner, tag) => format!("missing opt arm {owner}/{tag}"),
+            _ => bad(node),
+        }
     }
-    let literal = only(&only(&arg, K::OperatorChain)?, K::StringLiteral)?;
+
+    fn resolve(&self, head: &Node, path: Option<&Node>) -> Check<(usize, usize)> {
+        if words(head) != ["opt"] {
+            return Err(bad(head));
+        }
+        let tail = path.ok_or_else(|| bad(head))?;
+        let tokens = words(tail);
+        let ["::", tag] = names(&tokens)[..] else {
+            return Err(bad(tail));
+        };
+        self.tags
+            .iter()
+            .position(|t| t == tag)
+            .map(|i| (0, i))
+            .ok_or_else(|| bad(tail))
+    }
+
+    fn layout(&self, _: usize) -> (usize, &[Option<usize>]) {
+        (1, &[None, Some(0)])
+    }
+
+    fn binder(&self, tail: &Node) -> Check<Option<String>> {
+        if !matches!(
+            tail.kind(),
+            K::PatternMlApplicationTail | K::PatternCallTail
+        ) {
+            return Err(bad(tail));
+        }
+        let name = only(&only(tail, K::Pattern)?, K::IdentifierPattern)?;
+        let parts = words(&name);
+        let [x] = names(&parts)[..] else {
+            return Err(bad(tail));
+        };
+        if x == self.xs || x == self.i || matches!(x, "true" | "false" | "builtin") {
+            return Err(bad(tail));
+        }
+        Ok((x != "_").then(|| x.to_owned()))
+    }
+
+    fn abort(&self, expr: &Node, _: Option<&str>, _: &HashMap<String, usize>) -> Check<String> {
+        abort(expr, self.xs, self.i)
+    }
+}
+
+fn abort(expr: &Node, xs: &str, i: &str) -> Check<String> {
+    let parts = message::parse(expr, |field| {
+        let value = words(&field);
+        if value == [i] {
+            Ok(", position")
+        } else if value == ["builtin", "::", "length", xs] {
+            Ok(", xs.len()")
+        } else {
+            Err(field)
+        }
+    })
+    .map_err(|node| bad(&node))?;
     let mut template = String::new();
     let mut args = String::new();
-    for part in literal.children_with_tokens() {
-        match part.kind() {
-            K::StringStart | K::StringEnd if part.to_string() == "\"" => {}
-            K::StringText => {
-                template.push_str(&part.to_string().replace('{', "{{").replace('}', "}}"));
+    for part in parts {
+        match part {
+            message::Part::Text(text) => {
+                template.push_str(&text.replace('{', "{{").replace('}', "}}"));
             }
-            K::StringInterpolation => {
-                let field = only(&part.into_node().unwrap(), K::StringInterpolationBody)?;
-                let value = words(&only(&field, K::Statement)?);
-                if value == [i] {
-                    args.push_str(", position");
-                } else if value == ["builtin", "::", "length", xs] {
-                    args.push_str(", xs.len()");
-                } else {
-                    return Err(bad(&field));
-                }
+            message::Part::Value(arg) => {
+                args.push_str(arg);
                 template.push_str("{}");
             }
-            _ => return Err(bad(&literal)),
         }
     }
     Ok(format!("Exit::Abort(format!({template:?}{args}).into())"))
