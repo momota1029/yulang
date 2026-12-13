@@ -64,6 +64,13 @@ open Fresh
 #print axioms Fresh.ScriptTail.parallel
 #print axioms Fresh.ScriptTail.rotate
 #print axioms Fresh.ScriptTail.cost
+#print axioms Fresh.ScriptHandlerState.outside
+#print axioms Fresh.ScriptHandlerState.field
+#print axioms Fresh.ScriptHandlerState.reload
+#print axioms Fresh.ScriptHandlerState.staged
+#print axioms Fresh.ScriptHandlerState.restart_args
+#print axioms Fresh.ScriptHandlerState.compile
+#print axioms Fresh.ScriptHandlerState.resume
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap
