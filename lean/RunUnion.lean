@@ -236,6 +236,19 @@ def callers : IO Unit := do
       "my f b = (ask::choose b).run\n(f " ++ toString b ++ ").finish")
       ⟨[0,1],(fun | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.bit b)))⟩
                   | _ => ⟨3,.producer 1 (payload 3 first.wrap)⟩),fun _ => [.dot (scope 1)],80⟩ 80
+  -- A handled recursive call decides between a normal string result
+  -- and an unrecoverable abort. Both programs have inferred type str.
+  for n in [1,2] do
+    let program := loop true n choose sequence 80
+    let body := Expr.bind 24 (.call 1 1 (.lit 2 (.num n)))
+      (.branch 25 (.binary 26 .eq (.read 24) (.lit 27 (.num 7)))
+        (.lit 28 (.text "ok")) (.abort 29 (.lit 30 (.text "second request"))))
+    let main := src true "ask" ++ "my reply = (left " ++ toString n ++
+      ").run.finish\nif reply == 7: \"ok\" else: builtin::abort \"second request\""
+    let test := {program with decl := fun i => if i = 0 then ⟨0,.scalar body⟩ else program.decl i}
+    let some e := test.compile.entry 0 .bool | throw (IO.userError main)
+    if e.returns != [.str] then throw (IO.userError main)
+    compareProgram main test 80
   -- Two consumers of the same declaration. Equal chains share a body.
   for same in [true,false] do
     let second := if same then 1 else 2
