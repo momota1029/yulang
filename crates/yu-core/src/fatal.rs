@@ -26,11 +26,13 @@ impl<T> Exit<T> {
     }
 }
 
-/// Checked conversion guards both negative subscripts and positive
-/// integers wider than a host pointer. No formatting on the success path.
+/// The only primitive for list access. Loading an absent item is safe.
+pub fn list_get<'a, T>(xs: &'a [T], position: &BigInt) -> Option<&'a T> {
+    usize::try_from(position).ok().and_then(|i| xs.get(i))
+}
+
+/// The standard library decides what to do when the item is absent.
+#[inline]
 pub fn index<'a, T>(xs: &'a [T], position: &BigInt) -> Exit<&'a T> {
-    let item = usize::try_from(position).ok().and_then(|i| xs.get(i));
-    Exit::require(item, || {
-        format!("index {position} out of bounds for length {}", xs.len()).into()
-    })
+    include!(concat!(env!("OUT_DIR"), "/list_index.rs"))
 }

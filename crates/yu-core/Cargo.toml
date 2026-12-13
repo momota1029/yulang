@@ -17,6 +17,9 @@ cranelift-module = { version = "0.135", optional = true }
 num-bigint = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }
 
+[build-dependencies]
+yu-syntax = { path = "../yu-syntax" }
+
 [dev-dependencies]
 serde_json = "1"
 

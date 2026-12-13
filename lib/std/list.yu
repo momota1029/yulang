@@ -1,0 +1,9 @@
+pub role Index 'container 'key:
+    type value
+    our container.index: 'key -> value
+
+impl Index (list 'a) int:
+    type value = 'a
+    our xs.index i = case builtin::list_get xs i:
+        opt::just x -> x
+        opt::nil -> builtin::abort "index %{i} out of bounds for length %{builtin::length xs}"

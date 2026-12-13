@@ -149,6 +149,32 @@ r.get()
 `--image` は異常終了を `{"Abort":"…"}` と出力する。その場合、実行時にホストが
 メッセージを出して終了コード 1 を返す。Cranelift に渡すのは正常なスカラー命令列だけである。
 
+### リストの添字アクセスを定義する
+
+[標準ライブラリの list.yu](../../lib/std/list.yu) に `Index` の宣言と整数添字の実装がある。
+`builtin::list_get` の戻り値は `opt` である。`case` のどちらの腕で値を返すか、
+どのメッセージで異常終了するかを Yulang で指定する。
+
+```yulang
+impl Index (list 'a) int:
+    type value = 'a
+    our xs.index i = case builtin::list_get xs i:
+        opt::just x -> x
+        opt::nil -> builtin::abort "index %{i} out of bounds for length %{builtin::length xs}"
+```
+
+[ビルド時の変換](build/index.rs) は `yu-syntax` でこのモジュールと prelude を解析し、
+`opt` の二つの constructor、腕の網羅性、引数と束縛を検査する。
+対応するのはこの role と impl の形、要素の返却、整数添字と長さの文字列補間、
+`builtin::abort` に限る。未対応の式はビルドエラーになる。
+[テスト](tests/index_library.rs) は宣言順、腕、補間式を変更して変換を調べる。
+
+[ホストの list_get](src/fatal.rs) は整数を配列の位置に変換し、安全な添字アクセスで
+要素があれば借用して返す。生成した分岐は Rust の `Option<&T>` を直接使い、
+範囲外のメッセージは失敗時だけ組み立てる。`yu-syntax` はビルド時の依存先で、
+実行時にソースを読む機能は引き続き `syntax` で選ぶ。一般の role 辞書の生成や
+この変換器の正しさの証明は含まない。
+
 ## 命令列を出力する
 
 リポジトリのルートから次を実行する。

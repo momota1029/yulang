@@ -19,7 +19,9 @@
   handler と構築関数の指定が必要である。[Lean の命令生成](FoldImage.lean) は解決済みの操作から始まる。
   [VM と Cranelift との比較](../RunLocal.lean) では同じ更新列から Yulang のソースも構成する。
   [異常終了](Fatal.lean) は独自の field のコールバック呼び出し列とリストリテラルへの整数添字で
-  [検査する](../../crates/yu-core/tests/fatal.rs)。任意の `.yu` を推論・実行する入口はない。
+  [検査する](../../crates/yu-core/tests/fatal.rs)。
+  [list の Index 実装](../../lib/std/list.yu) はビルド時に [専用の変換](../../crates/yu-core/build/index.rs)
+  で Rust の分岐にする。任意の `.yu` を推論・実行する入口はない。
 - [effect::Instr::run](../../crates/yu-core/src/effect/vm.rs) は、[Lean が検査・出力した命令](EffectMachineCompile.lean) で
   浅い handler と case を実行する。真偽値を渡し自然数を受け取る操作について、衛生性の印の照合、
   guard の中断と転送、[不変の配列](EffectStackDeck.lean) を共有した複数回の再開に対応する。
