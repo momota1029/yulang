@@ -1,7 +1,11 @@
+pub prefix(not) 8.0.0 = std::bool::not
 pub prefix (-) 8.0.0 = builtin::negate
 pub infix (+) 5.0.0 5.0.1 = \x -> \y -> x.add y
 pub infix (-) 5.0.0 5.0.1 = \x -> \y -> x.sub y
 pub infix (==) 3.0.0 3.0.1 = \x -> \y -> x.eq y
+
+pub lazy infix(and) 2.0.0 2.0.1 = \a -> \b -> if a(): (if b(): true else: false) else: false
+pub lazy infix(or) 1.0.0 1.0.1 = \a -> \b -> if a(): true else: (if b(): true else: false)
 
 pub enum opt 'a = nil | just 'a
 pub use opt::*

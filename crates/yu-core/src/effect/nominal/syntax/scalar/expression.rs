@@ -105,7 +105,10 @@ impl Prelude {
         };
         match (first.kind(), parts.next(), parts.next()) {
             (K::IntegerLiteral, None, None) => Ok(Some(Value::Num(number(&first)?))),
-            (K::PrefixOperatorUse, Some(arg), None) if arg.kind() == K::IntegerLiteral => {
+            (K::PrefixOperatorUse, Some(arg), None)
+                if arg.kind() == K::IntegerLiteral
+                    && !super::super::tokens(&first).any(|t| self.not.contains(t.text())) =>
+            {
                 Ok(Some(Value::Num(self.integer(chain)?)))
             }
             (K::IdentifierExpression, None, None) => boolean(&first),

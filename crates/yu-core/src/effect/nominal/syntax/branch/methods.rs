@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 mod chain;
 mod handler;
+mod reply;
 mod resolve;
 
 pub(super) use resolve::{Choice, Pending, Step, close};
@@ -31,7 +32,11 @@ struct Handler {
 }
 
 impl Methods {
-    pub(super) fn collect(acts: impl Iterator<Item = Node>) -> Result<Self, Diagnostic> {
+    pub(super) fn collect(
+        lib: &super::Prelude,
+        types: &super::super::declarations::Scope,
+        acts: impl Iterator<Item = Node>,
+    ) -> Result<Self, Diagnostic> {
         let mut methods = Self::default();
         let mut pending = Vec::new();
         for act in acts {
@@ -83,7 +88,7 @@ impl Methods {
             }
         }
         for (parent, arg, body) in pending {
-            let handler = methods.handler(parent, &arg, &body)?;
+            let handler = methods.handler(lib, types, parent, &arg, &body)?;
             methods.bodies.push(handler);
         }
         Ok(methods)

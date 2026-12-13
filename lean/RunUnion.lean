@@ -1,5 +1,6 @@
 import Fresh.UnionReturnBridge
 import Fresh.UnionReturnStartup
+import Fresh.EffectReplyTyping
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
 import Fresh.Initialization
@@ -264,6 +265,46 @@ def continuations (src : String) (b : Bool) : IO Unit := do
       (some (Json.mkObj [("Ambiguous",.str "finish")]))
     compareProgram (choice ++ "(ask::finish(" ++ call ++ ".run)).finish")
       {c with steps := fun _ => [.dot (scope 0),.explicit finish,.dot (scope 1)]} 80
+
+open Fresh.Effect.Branch (Reply)
+
+def searchSource (reply test : String) :=
+  "act ask:\n    our choose: bool -> int\n    our search(x: [ask] _) = catch x:\n" ++
+    "        choose b, k -> " ++ reply ++ "\n    our finish(x: [ask] _) = catch x:\n" ++
+    "        choose b, _ -> false\nmy test n = " ++ test ++ "\n(test 0).search.finish"
+
+def withReply (body : Reply 0) (term : Term 0) (fuel : Nat) : Tail.Package 0 :=
+  let search : Body 0 := ⟨.only [0],.cons choose none (body.lower id) none .nil,.nil⟩
+  let final : Body 0 := ⟨.only [0],.cons choose none (.lit (.bit false)) none .nil,.nil⟩
+  let lookup : Scope 0 := {scope 0 with bodies := fun i => [search,final][i]?}
+  ⟨[0,1],(fun | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.num 0)))⟩
+              | _ => ⟨3,.producer 1 (.leaf 4 term)⟩),
+    fun _ => [.dot lookup,.dot {lookup with name := 1}],fuel,fun _ => .zero⟩
+
+def multishot : IO Unit := do
+  let bit := fun b => Reply.lit (n := 0) (.bit b)
+  let force := fun e => Reply.test e (bit true) (bit false)
+  let neg := fun e => Reply.test e (bit false) (bit true)
+  let both := fun a b => Reply.test a (force b) (bit false)
+  let either := fun a b => Reply.test a (bit true) (force b)
+  let l := Reply.resume (n := 0) 0
+  let r := Reply.resume (n := 0) 1
+  let term := Term.casesOf (.isZero (request true)) (Reply.arms (.lit (.bit false)) (.lit (.bit true)))
+  let test := "if (ask::choose true) == 0: false else: true"
+  let examples := [
+    ("if k(0): true else: k(1)",Reply.test l (bit true) r),
+    ("{my x = k(0); if x: true else: k(1)}",Reply.bind l (.test (.var 0) (bit true) r)),
+    ("if k(0): false else: b",Reply.test l (bit false) (.var 0)),
+    ("k(0) or k(1)",either l r), ("k(0) and k(1)",both l r),
+    ("not (k(0) or k(1))",neg (either l r)), ("not k(0) and not k(1)",both (neg l) (neg r)),
+    ("not (k(0) and k(1))",neg (both l r)), ("not k(0) or not k(1)",either (neg l) (neg r))]
+  for fuel in [1,15,31,128] do
+    for (body,e) in examples do
+      compareProgram (searchSource body test) (withReply e term fuel) fuel
+    for (body,e) in [("k(k(3))",Reply.apply (.resume 3)),
+        ("{my v = k(3); k(v)}",Reply.bind (.resume 3) (.apply (.var 0))),
+        ("{k(3); k(7)}",Reply.bind (.resume 3) (.resume 7))] do
+      compareProgram (searchSource body "ask::choose true") (withReply e (request true) fuel) fuel
 
 def callers : IO Unit := do
   let src := fun b op => definitions ++
@@ -971,6 +1012,7 @@ def cases : IO Unit := do
   EnumCalls.nested
   EnumCalls.caller
   Methods.compare
+  Methods.multishot
   Methods.callers
   for (l,left) in choices 7 do
     for (r,right) in choices 9 do

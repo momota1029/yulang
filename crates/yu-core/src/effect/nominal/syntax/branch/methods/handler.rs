@@ -1,16 +1,16 @@
 //! Check the catch parameter and every arm, including unused methods.
+use super::reply::Reply;
 use super::{
     Arm, Cause, Diagnostic, Handler, K, Methods, Node, Permission, children, error, identifier,
     one, plain_type, tokens, unsupported,
 };
-use crate::effect::{
-    Instr, Pattern, Value,
-    nominal::syntax::expressions::{argument, constant, scalar, strip},
-};
+use crate::effect::{Pattern, nominal::syntax::expressions::strip};
 
 impl Methods {
     pub(super) fn handler(
         &self,
+        lib: &super::super::Prelude,
+        types: &super::super::super::declarations::Scope,
         parent: u64,
         args: &Node,
         rhs: &Node,
@@ -38,7 +38,7 @@ impl Methods {
             }
             if let Ok([pat, expr]) = children(&arm, [K::Pattern, K::OperatorChain]) {
                 let x = binder(&one(&pat, K::IdentifierPattern)?)?;
-                let body = self.reply(&expr, &x, None)?;
+                let body = Reply::lower(self, lib, types, &expr, x, None)?;
                 values.push(Arm {
                     target: None,
                     pattern: Pattern::Bind,
@@ -63,7 +63,7 @@ impl Methods {
             if x == k && k != "_" {
                 return Err(error(&pat, Cause::Duplicate(x)));
             }
-            let body = self.reply(&expr, &x, (k != "_").then_some(k.as_str()))?;
+            let body = Reply::lower(self, lib, types, &expr, x, (k != "_").then_some(k.as_str()))?;
             ops.push(Arm {
                 target: Some(target),
                 pattern,
@@ -110,27 +110,6 @@ impl Methods {
         } else {
             Permission::Only(vec![self.parent(&effect)?])
         })
-    }
-
-    fn reply(&self, expr: &Node, x: &str, k: Option<&str>) -> Result<Instr, Diagnostic> {
-        let chain = strip(expr)?;
-        let mut nodes = chain.children();
-        if let (Some(head), Some(tail)) = (nodes.next(), nodes.next()) {
-            if tail.kind() == K::PathTail {
-                return self.request(&chain);
-            }
-            if head.kind() == K::IdentifierExpression
-                && nodes.next().is_none()
-                && Some(identifier(&head)?.as_str()) == k
-            {
-                let Value::Int(n) = constant(&argument(&tail)?)? else {
-                    return Err(error(&tail, Cause::InconsistentTypes));
-                };
-                return Ok(Instr::Resume(0, n));
-            }
-            return Err(unsupported(&chain));
-        }
-        scalar(&chain, Some(x))
     }
 }
 

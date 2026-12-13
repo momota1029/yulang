@@ -11,6 +11,7 @@ use crate::{
 use std::{collections::HashMap, sync::Arc};
 
 mod annotations;
+mod condition;
 mod dispatch;
 mod expression;
 mod initialization;
@@ -98,9 +99,11 @@ impl Prelude {
                 .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)))?;
             return Ok((program, export));
         }
-        let methods = methods::Methods::collect(std::iter::from_fn(|| {
-            items.next_if(|n| n.kind() == K::ActDeclaration)
-        }))?;
+        let methods = methods::Methods::collect(
+            self,
+            &types,
+            std::iter::from_fn(|| items.next_if(|n| n.kind() == K::ActDeclaration)),
+        )?;
         let (functions, sites, export, captures) =
             self.functions(entry, &root, items, &types, &methods, |scope, site| {
                 methods::Methods::expression(scope.methods, scope, site)

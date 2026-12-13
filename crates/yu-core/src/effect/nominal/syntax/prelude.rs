@@ -21,7 +21,8 @@ use yu_syntax::{
 #[derive(Clone, Default)]
 pub struct Prelude {
     pub(super) exports: Arc<Scope>,
-    syntax: Arc<SyntaxEnvironment>,
+    pub(super) syntax: Arc<SyntaxEnvironment>,
+    pub(super) not: Arc<std::collections::HashSet<String>>,
     pub(super) infix: Arc<HashMap<String, Infix>>,
 }
 
@@ -42,6 +43,7 @@ impl Prelude {
         let root = parse(text.clone(), header.clone(), Arc::default())?;
         let mut exports = Scope::default();
         let mut infix = HashMap::new();
+        let mut not = std::collections::HashSet::new();
         let mut items = root.children();
         while let Some(node) = items.next() {
             if !tokens(&node).any(|t| t.kind() == K::PubKw) {
@@ -49,7 +51,7 @@ impl Prelude {
             }
             if node.kind() == K::OperatorHeader {
                 let rhs = items.next().ok_or_else(|| unsupported(&node))?;
-                operators::load(&mut infix, &node, &rhs)?;
+                operators::load(&mut infix, &mut not, &node, &rhs)?;
             } else {
                 exports.declare(&node)?;
             }
@@ -71,6 +73,7 @@ impl Prelude {
         Ok(Self {
             exports: Arc::new(exports),
             infix: Arc::new(infix),
+            not: Arc::new(not),
             syntax: Arc::new(syntax),
         })
     }
@@ -81,10 +84,12 @@ impl Prelude {
     }
 
     pub(super) fn is_negation(&self, spelling: &str) -> bool {
-        self.syntax
-            .operators()
-            .definition(spelling)
-            .is_some_and(|d| d.declaration_site(OperatorFixity::Prefix).is_some())
+        !self.not.contains(spelling)
+            && self
+                .syntax
+                .operators()
+                .definition(spelling)
+                .is_some_and(|d| d.declaration_site(OperatorFixity::Prefix).is_some())
     }
 
     /// Resolve a callback field and substitute just the receiver parameters.

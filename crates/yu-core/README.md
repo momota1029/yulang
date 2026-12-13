@@ -325,6 +325,30 @@ EOF
 整数か真偽値を返す計算が対象である。role・field 宣言を含む探索は対象外。`compile_program_with_fuel` では一回の計算に使う
 handler VM のステップ数を指定できる。`compile_program` の既定値は 65,536 である。
 
+### 同じ継続を二度試す
+
+```yulang
+act ask:
+    our choose: bool -> int
+    our search(x: [ask] _) = catch x:
+        choose b, k -> k(0) or k(1)
+    our finish(x: [ask] _) = catch x:
+        choose b, _ -> false
+my test n = if (ask::choose true) == 0: false else: true
+(test 0).search.finish
+```
+
+最初の再開は偽になるので、同じ継続に `1` を渡して真を得る。`search` 自身は再開後の
+操作を捕捉しない。再開後に残りうる `ask` を外側の `finish` で閉じる。
+[腕の変換](src/effect/nominal/syntax/branch/methods/reply.rs) は、
+`if`、局所的な `my`、逐次実行、計算した値での再開を扱う。
+[テスト](tests/union_methods.rs) では右辺から別の操作を送る場合も調べる。
+
+[標準の演算子](../../lib/std/prelude.yu) の `not` は prefix であり、
+`and` と `or` は左右に独立した条件を置く。右辺の型と行は静的に検査し、
+実行時は左辺だけで答えが決まれば右辺を省く。Rust のこの入口で扱える操作の型は
+`bool -> int` に限られ、標準の `junction` の自動挿入は未接続である。
+
 ### 相互再帰から返ってくる操作を呼び出し側で処理する
 
 ```sh

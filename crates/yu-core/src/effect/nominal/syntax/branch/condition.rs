@@ -1,0 +1,87 @@
+//! The CST keeps an operator chain flat. Group the Boolean conditions
+//! of both ordinary expressions and handler arms using imported fixities.
+use super::super::{operators::Infix, tokens};
+use super::{Diagnostic, K, Node, Prelude, unsupported};
+
+pub(super) enum Group<'a> {
+    Operand(&'a [Node]),
+    Not(Box<Self>),
+    Binary(Infix, Box<Self>, Box<Self>),
+}
+
+// Absent trailing components are zero, including with signed components.
+fn weaker(lhs: &[i8], rhs: &[i8]) -> bool {
+    (0..lhs.len().max(rhs.len()))
+        .map(|i| lhs.get(i).unwrap_or(&0).cmp(rhs.get(i).unwrap_or(&0)))
+        .find(|order| !order.is_eq())
+        .is_some_and(|order| order.is_lt())
+}
+
+pub(super) fn parse<'a>(
+    lib: &Prelude,
+    ns: &'a [Node],
+    site: &Node,
+) -> Result<Group<'a>, Diagnostic> {
+    let mut rest = ns;
+    let g = group(lib, &mut rest, None, site)?;
+    if let Some(n) = rest.first() {
+        return Err(unsupported(n));
+    }
+    Ok(g)
+}
+
+fn group<'a>(
+    lib: &Prelude,
+    rest: &mut &'a [Node],
+    min: Option<&[i8]>,
+    site: &Node,
+) -> Result<Group<'a>, Diagnostic> {
+    let Some((head, tail)) = rest.split_first() else {
+        return Err(unsupported(site));
+    };
+    let mut lhs = if head.kind() == K::PrefixOperatorUse
+        && tokens(head)
+            .next()
+            .is_some_and(|t| lib.not.contains(t.text()))
+    {
+        let t = tokens(head).next().ok_or_else(|| unsupported(head))?;
+        let table = lib.syntax.operators();
+        let op = table
+            .definition(t.text())
+            .ok_or_else(|| unsupported(head))?;
+        let right = op
+            .prefix_right_binding_power()
+            .ok_or_else(|| unsupported(head))?;
+        *rest = tail;
+        Group::Not(Box::new(group(lib, rest, Some(right), head)?))
+    } else {
+        let end = rest
+            .iter()
+            .position(|n| n.kind() == K::InfixOperatorUse)
+            .unwrap_or(rest.len());
+        if end == 0 {
+            return Err(unsupported(head));
+        }
+        let (atom, tail) = rest.split_at(end);
+        *rest = tail;
+        Group::Operand(atom)
+    };
+    while let Some((site, tail)) = rest.split_first() {
+        let token = tokens(site).next().ok_or_else(|| unsupported(site))?;
+        let table = lib.syntax.operators();
+        let def = table
+            .definition(token.text())
+            .ok_or_else(|| unsupported(site))?;
+        let (left, right) = def
+            .infix_binding_powers()
+            .ok_or_else(|| unsupported(site))?;
+        if min.is_some_and(|p| weaker(left, p)) {
+            break;
+        }
+        let op = lib.binary_operator(site)?;
+        *rest = tail;
+        let rhs = group(lib, rest, Some(right), site)?;
+        lhs = Group::Binary(op, Box::new(lhs), Box::new(rhs));
+    }
+    Ok(lhs)
+}

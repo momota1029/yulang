@@ -46,30 +46,96 @@ impl<A> Scope<'_, A> {
     }
 
     fn binary(&mut self, chain: &Node) -> Result<Option<Expr<A>>, Diagnostic> {
-        let mut parts = chain.children().peekable();
-        let Some(a) = parts.next() else {
+        // Keep the common single infix case free of temporary syntax trees.
+        let mut parts = chain.children();
+        let Some(first) = parts.next() else {
             return Ok(None);
         };
-        let left = parts.next_if(|n| n.kind() == K::IndexTail);
-        let Some(op) = parts.next_if(|n| n.kind() == K::InfixOperatorUse) else {
-            return Ok(None);
-        };
-        let b = parts.next().ok_or_else(|| unsupported(chain))?;
-        let right = parts.next_if(|n| n.kind() == K::IndexTail);
-        if parts.next().is_some() {
-            return Err(unsupported(chain));
+        if first.kind() != K::PrefixOperatorUse {
+            let Some(op) = parts.next() else {
+                return Ok(None);
+            };
+            if op.kind() == K::InfixOperatorUse {
+                if let (Some(last), None) = (parts.next(), parts.next()) {
+                    let kind = self.lib.binary_operator(&op)?;
+                    let a = Box::new(self.atom(&first)?);
+                    let b = Box::new(self.atom(&last)?);
+                    return Self::combine(kind, a, b, &op).map(Some);
+                }
+            } else if !parts.any(|n| n.kind() == K::InfixOperatorUse) {
+                return Ok(None);
+            }
         }
-        let op = match self.lib.binary_operator(&op)? {
-            Infix::Add => Op::Add,
-            Infix::Sub => Op::Sub,
-            Infix::Eq => Op::Eq,
-            Infix::Other => return Err(unsupported(chain)),
-        };
-        Ok(Some(Expr::Binary(
-            op,
-            Box::new(self.operand(&a, left)?),
-            Box::new(self.operand(&b, right)?),
-        )))
+        let nodes: Vec<_> = chain.children().collect();
+        let g = super::condition::parse(self.lib, &nodes, chain)?;
+        self.condition(g, chain).map(Some)
+    }
+
+    fn condition(
+        &mut self,
+        g: super::condition::Group<'_>,
+        site: &Node,
+    ) -> Result<Expr<A>, Diagnostic> {
+        use super::condition::Group;
+        let bit = |v| Box::new(Expr::Literal(Value::Bit(v)));
+        Ok(match g {
+            Group::Operand([atom]) => self.atom(atom)?,
+            Group::Operand([a, b]) if b.kind() == K::IndexTail => {
+                self.operand(a, Some(b.clone()))?
+            }
+            Group::Operand([a, b])
+                if a.kind() == K::IdentifierExpression
+                    && matches!(b.kind(), K::CallTail | K::MlArgument) =>
+            {
+                self.apply(a, b)?
+            }
+            Group::Operand([op, n])
+                if op.kind() == K::PrefixOperatorUse
+                    && n.kind() == K::IntegerLiteral
+                    && tokens(op)
+                        .next()
+                        .is_some_and(|t| self.lib.is_negation(t.text())) =>
+            {
+                Expr::Literal(Value::Num(-number(n)?))
+            }
+            Group::Operand(_) => return Err(unsupported(site)),
+            Group::Not(arg) => {
+                Expr::Branch(Box::new(self.condition(*arg, site)?), bit(false), bit(true))
+            }
+            Group::Binary(op, a, b) => {
+                let left = Box::new(self.condition(*a, site)?);
+                let right = Box::new(self.condition(*b, site)?);
+                return Self::combine(op, left, right, site);
+            }
+        })
+    }
+
+    fn combine(
+        op: Infix,
+        left: Box<Expr<A>>,
+        right: Box<Expr<A>>,
+        site: &Node,
+    ) -> Result<Expr<A>, Diagnostic> {
+        let bit = |v| Box::new(Expr::Literal(Value::Bit(v)));
+        Ok(match op {
+            Infix::ShortCircuit { stop, close_right } => {
+                let next = if close_right {
+                    Box::new(Expr::Branch(right, bit(true), bit(false)))
+                } else {
+                    right
+                };
+                let (yes, no) = if stop {
+                    (bit(true), next)
+                } else {
+                    (next, bit(false))
+                };
+                Expr::Branch(left, yes, no)
+            }
+            Infix::Add => Expr::Binary(Op::Add, left, right),
+            Infix::Sub => Expr::Binary(Op::Sub, left, right),
+            Infix::Eq => Expr::Binary(Op::Eq, left, right),
+            Infix::Other => return Err(unsupported(site)),
+        })
     }
 
     fn operand(&mut self, atom: &Node, tail: Option<Node>) -> Result<Expr<A>, Diagnostic> {
@@ -115,18 +181,22 @@ impl<A> Scope<'_, A> {
             return Ok(Expr::Abort(Box::new(self.expr(&msg)?)));
         }
         if first.kind() == K::IdentifierExpression && parts.next().is_none() {
-            let name = self.resolve(&first)?;
-            if tail.kind() == K::IndexTail {
-                return self.indexed(name, &tail);
-            }
-            let arg = argument(&tail)?;
-            match name {
-                Name::Function(i) => return Ok(Expr::Call(i, Box::new(self.expr(&arg)?))),
-                Name::Consumer(f) => return self.dispatch(f, &arg),
-                _ => {}
-            }
+            return self.apply(&first, &tail);
         }
         Err(unsupported(chain))
+    }
+
+    fn apply(&mut self, first: &Node, tail: &Node) -> Result<Expr<A>, Diagnostic> {
+        let name = self.resolve(first)?;
+        if tail.kind() == K::IndexTail {
+            return self.indexed(name, tail);
+        }
+        let arg = argument(tail)?;
+        match name {
+            Name::Function(i) => Ok(Expr::Call(i, Box::new(self.expr(&arg)?))),
+            Name::Consumer(f) => self.dispatch(f, &arg),
+            _ => Err(unsupported(first)),
+        }
     }
 
     fn atom(&mut self, n: &Node) -> Result<Expr<A>, Diagnostic> {

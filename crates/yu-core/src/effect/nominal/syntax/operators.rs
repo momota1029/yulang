@@ -1,5 +1,5 @@
 //! Resolve the method used by a binary operator in the imported prelude.
-//! This fragment only specializes the scalar integer implementations.
+//! Recognize the two lazy Boolean forms by the thunk calls in the body.
 use super::{Diagnostic, K, Node, children, identifier, one, tokens, unsupported};
 use std::collections::HashMap;
 
@@ -8,11 +8,13 @@ pub(super) enum Infix {
     Add,
     Sub,
     Eq,
+    ShortCircuit { stop: bool, close_right: bool },
     Other,
 }
 
 pub(super) fn load(
     table: &mut HashMap<String, Infix>,
+    not: &mut std::collections::HashSet<String>,
     header: &Node,
     rhs: &Node,
 ) -> Result<(), Diagnostic> {
@@ -22,9 +24,33 @@ pub(super) fn load(
     }
     match (kinds.next(), kinds.next(), kinds.next()) {
         (Some(K::PrefixKw), Some(K::Equals), None) => {
+            if let Ok([owner, module, name]) =
+                children(rhs, [K::IdentifierExpression, K::PathTail, K::PathTail])
+                && identifier(&owner)? == "std"
+                && identifier(&module)? == "bool"
+                && identifier(&name)? == "not"
+            {
+                let [name, _] = children(header, [K::OperatorName, K::BindingPower])?;
+                let symbol = tokens(&name)
+                    .find(|t| t.kind() == K::Operator)
+                    .ok_or_else(|| unsupported(header))?;
+                not.insert(symbol.text().into());
+                return Ok(());
+            }
             let [owner, name] = children(rhs, [K::IdentifierExpression, K::PathTail])?;
             if identifier(&owner)? != "builtin" || identifier(&name)? != "negate" {
                 return Err(unsupported(rhs));
+            }
+        }
+        (Some(K::LazyKw), Some(K::InfixKw), Some(K::Equals)) if kinds.next().is_none() => {
+            let [name, _, _] =
+                children(header, [K::OperatorName, K::BindingPower, K::BindingPower])?;
+            let symbol = tokens(&name)
+                .find(|t| t.kind() == K::Operator)
+                .ok_or_else(|| unsupported(&name))?;
+            let op = short_circuit(rhs)?;
+            if table.insert(symbol.text().into(), op).is_some() {
+                return Err(unsupported(header));
             }
         }
         (Some(K::InfixKw), Some(K::Equals), None) => {
@@ -73,4 +99,61 @@ fn parameter(rhs: &Node) -> Result<(String, Node), Diagnostic> {
         return Err(unsupported(&lambda));
     }
     Ok((name, one(&lambda, K::OperatorChain)?))
+}
+
+// Record whether the body forces the second thunk in its own condition
+// or simply returns it. Resolve the operator by its definition.
+fn short_circuit(rhs: &Node) -> Result<Infix, Diagnostic> {
+    let (a, inner) = parameter(rhs)?;
+    let (b, body) = parameter(&inner)?;
+    if a == b {
+        return Err(unsupported(rhs));
+    }
+    let branch = |expr: &Node, name: &str| {
+        let case = one(&super::expressions::strip(expr)?, K::IfExpression)?;
+        let [yes, no] = children(&case, [K::IfArm, K::ElseArm])?;
+        let [cond, left] = children(&yes, [K::Condition, K::OperatorChain])?;
+        let [head, tail] = children(
+            &one(&cond, K::OperatorChain)?,
+            [K::IdentifierExpression, K::CallTail],
+        )?;
+        if identifier(&head)? != name
+            || tail.children().next().is_some()
+            || !tokens(&tail).map(|t| t.kind()).eq([K::LParen, K::RParen])
+        {
+            return Err(unsupported(&cond));
+        }
+        Ok((left, one(&no, K::OperatorChain)?))
+    };
+    let bit = |n: &Node, expected: &str| {
+        one(n, K::IdentifierExpression)
+            .and_then(|x| identifier(&x))
+            .is_ok_and(|x| x == expected)
+    };
+    let (yes, no) = branch(&body, &a)?;
+    let (stop, next) = if bit(&yes, "true") {
+        (true, no)
+    } else if bit(&no, "false") {
+        (false, yes)
+    } else {
+        return Err(unsupported(&body));
+    };
+    if let Ok([head, tail]) = children(&next, [K::IdentifierExpression, K::CallTail])
+        && identifier(&head)? == b
+        && tail.children().next().is_none()
+        && tokens(&tail).map(|t| t.kind()).eq([K::LParen, K::RParen])
+    {
+        return Ok(Infix::ShortCircuit {
+            stop,
+            close_right: false,
+        });
+    }
+    let (yes, no) = branch(&next, &b)?;
+    if !bit(&yes, "true") || !bit(&no, "false") {
+        return Err(unsupported(&next));
+    }
+    Ok(Infix::ShortCircuit {
+        stop,
+        close_right: true,
+    })
 }
