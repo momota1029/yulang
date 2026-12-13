@@ -58,6 +58,7 @@ import Fresh.Fatal
 import Fresh.CaseImage
 import Fresh.CaseDynamic
 import Fresh.CaseInstances
+import Fresh.ScalarCallsCost
 import Fresh.LogicFair
 
 open Fresh
@@ -8989,3 +8990,21 @@ private def inspect (s : Site) :=
 #guard (solveUses [{first with target := .any}]).isSome
 #guard (profile (fun _ => .any) f first).isNone
 end Fresh.Effect.Branch.CaseTable.Instances.Tests
+
+#print axioms Fresh.Mono.Calls.step
+#print axioms Fresh.Mono.Calls.saved
+#print axioms Fresh.Mono.Calls.overwrite
+#print axioms Fresh.Mono.Calls.tail_exact
+#print axioms Fresh.Mono.Calls.put_exact
+#print axioms Fresh.Mono.Calls.exact
+#print axioms Fresh.Mono.Calls.principal
+#print axioms Fresh.Mono.Calls.generated
+#print axioms Fresh.Mono.Calls.complete
+#print axioms Fresh.Mono.Calls.tail_run
+#print axioms Fresh.Mono.Calls.put_run
+#print axioms Fresh.Mono.Calls.lower_run
+#print axioms Fresh.Mono.Calls.execute
+#print axioms Fresh.Mono.Calls.tail_size
+#print axioms Fresh.Mono.Calls.put_size
+#print axioms Fresh.Mono.Calls.size
+#print axioms Fresh.Mono.Calls.cost

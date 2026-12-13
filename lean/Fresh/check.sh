@@ -146,6 +146,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   ScalarLocal ScalarClient ScalarFeasible ScalarSelect ScalarWork ScalarImage ScalarExecute \
   ScalarNeeds ScalarBackward ScalarFirst ScalarForward ScalarTwoPass ScalarTwoPassCost \
   ScalarCandidate ScalarFast ScalarCompactRoute ScalarCompact \
+  ScalarCalls ScalarCallsCompile ScalarCallsRun ScalarCallsCost \
   NativeLoop NativeDrive NativeExports \
   NativeArm NativeReplay NativeCombined LogicSplit LogicFair LogicMachine LogicTotal \
   EscapeInference EscapeSafety EscapeMachine EscapeReplay EscapeCall EscapeDrive EscapePaths EscapeCompile EscapeBound \
