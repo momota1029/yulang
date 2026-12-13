@@ -2,7 +2,7 @@ import Fresh.UnionReturnBridge
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
 import Fresh.Initialization
-import Fresh.UnionCapture
+import Fresh.UnionCapturedProgram
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -62,10 +62,11 @@ def actions (i : Nat) : Code → List (Nat × Json) → List (Nat × Json)
   | .op _ k,t | .index _ k,t | .display k,t => actions i k t
 
 def reportCase (src : String) (fuel : Nat) (rejection : Option Json)
-    (ty : Option String) (samples entries : Array Json) (handlers : List (Nat × Json)) :=
+    (ty : Option String) (samples entries : Array Json) (handlers : List (Nat × Json))
+    (captures : Option (Nat × Array (Nat × Json)) := none) :=
   IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson ty),
     ("samples",.arr samples),("handlers",toJson handlers),("fuel",toJson fuel),
-    ("rejection",toJson rejection)]).compress
+    ("rejection",toJson rejection),("captures",toJson captures)]).compress
 
 def compareProgram (src : String) (program : Tail.Package 0) (fuel : Nat)
     (rejection : Option Json := none) : IO Unit := do
@@ -700,27 +701,119 @@ def initialization : IO Unit := do
               | i => if i = read then ⟨10,ListSpan.indexedAs [.int] 0 11 12 (.read 10) []⟩
                 else ⟨20,.call 21 read (.read 20)⟩) [0,1,2]
 
-/-- Private entries use only the dummy input. The Rust emitter
-    replaces the two instructions of Capture.get by a cell read. -/
-def captures (src : String) (m : Module) (first : Nat) (jobs : List Nat) : IO Unit := do
-  let some (p,result) := Capture.prepare m 0 jobs | do
-    let failure := if Capture.check m jobs then none else
-      some (Json.mkObj [("BeforeInitialization",.str "x")])
+/-- Private entries use only the dummy argument. Check which cell or
+    range each erased call will load in the Rust image. -/
+def captures (src : String) (m : Module) (first : Nat) (jobs : List Nat)
+    (ranges : Array ListSpan := #[]) (incomplete : String := "x") : IO Unit := do
+  let layout : Captured.Layout := ⟨first,jobs.length,ranges⟩
+  if layout.jobs != jobs || m.names != List.range layout.limit || !layout.check then
+    throw (IO.userError src)
+  let result := Captured.produce layout m.defs
+  let scalar := if ranges.isEmpty then Capture.prepare m 0 jobs else none
+  if ranges.isEmpty && scalar.map Prod.snd != result.file.map Captured.File.returns then
+    throw (IO.userError src)
+  let some file := result.file | do
+    let failure := if Capture.check (layout.expand m.defs) jobs then none else
+      some (Json.mkObj [("BeforeInitialization",.str incomplete)])
     return ← reportCase src 65536 failure none #[] #[] []
-  let some file := Specialize.unpack p | throw (IO.userError src)
-  let t := Specialize.load file
   let mut entries := #[]
-  for r in p.entries do
-    if r.pc / 4 < first || r.pc % 4 == Specialize.tag .bool then
+  let mut slots : Array (Nat × Json) := #[]
+  let mut last := none
+  for r in file.code.entries do
+    let i := r.pc / 4
+    if i < first || r.pc % 4 == Specialize.tag .bool then
       entries := entries.push (entry {r with calls := r.calls.filter (· / 4 < first)})
+      if last != some i then
+        for op in r.calls do
+          let j := op / 4
+          if j < first then continue
+          let read := match layout.lookup j with
+            | some span => Json.mkObj [("CapturedIndex",Json.mkObj
+                [("start",toJson (span.start-first)),("count",toJson span.count)])]
+            | none => Json.mkObj [("Capture",toJson (j-first))]
+          slots := slots.push (i,read)
+      last := some i
   let mut samples := #[]
   for n in [0,1,2,3,4,5,7,12] do
-    let x := Capture.startUp (Capture.original m.defs jobs n) 0 .empty jobs
-    if x != Capture.startUp (Capture.loaded t n) 0 .empty jobs || x == .stuck then
-      throw (IO.userError src)
+    let x := Captured.evaluate layout m.defs n
+    if file.execute n != some x || x == .stuck then throw (IO.userError src)
+    if let some (packed,_) := scalar then
+      let some image := Specialize.unpack packed | throw (IO.userError src)
+      if x != Capture.startUp (Capture.original m.defs jobs n) 0 .empty jobs ||
+          x != Capture.startUp (Capture.loaded (Specialize.load image) n) 0 .empty jobs then
+        throw (IO.userError src)
     samples := samples.push (toJson (n,outcome x))
-  let ty := if result.isEmpty then "never" else String.intercalate " | " (result.map label)
-  reportCase src 65536 none (some ty) samples entries []
+  let ty := if file.returns.isEmpty then "never" else String.intercalate " | " (file.returns.map label)
+  reportCase src 65536 none (some ty) samples entries [] (some (jobs.length,slots))
+
+def capturedIndices : IO Unit := do
+  let values := [("7",Expr.lit 8 (.num 7)),("true",.lit 8 (.bit true)),
+    ("\"a\"",.lit 8 (.text "a")),("builtin::abort \"stop\"",.abort 8 (.lit 9 (.text "stop")))]
+  let keys := [("0",Expr.lit 12 (.num 0)),("1",.lit 12 (.num 1)),("2",.lit 12 (.num 2)),
+    ("(0 - 1)",.binary 12 .sub (.lit 13 (.num 0)) (.lit 14 (.num 1))),("true",.lit 12 (.bit true))]
+  for (rhs,e) in values do
+    for (arg,k) in keys do
+      for (reader,body) in [("ys[i]",Expr.call 4 5 (.read 3)),
+          ("ys[i] + 1",Expr.binary 6 .add (.call 4 5 (.read 3)) (.lit 7 (.num 1)))] do
+        let d : Defs := fun
+          | 0 => ⟨0,Capture.get 1 2 4⟩
+          | 1 => ⟨3,body⟩
+          | 2 => ⟨10,e⟩
+          | 3 => ⟨11,.lit 15 (.num 9)⟩
+          | _ => ⟨16,.call 17 1 k⟩
+        let src := "my read i = " ++ reader ++ "\nmy xs = [" ++ rhs ++
+          ", 9]\nmy ys = xs\nmy v = read " ++ arg ++ "\nv"
+        captures src ⟨List.range 5,d⟩ 2 [2,3,4] #[⟨2,2⟩] "ys"
+    let shared : Defs := fun
+      | 0 => ⟨0,.binary 1 .add (Capture.get 2 3 5) (.call 4 2 (.lit 5 (.num 1)))⟩
+      | 1 => ⟨6,.call 7 6 (.read 6)⟩
+      | 2 => ⟨11,.call 12 6 (.read 11)⟩
+      | 3 => ⟨10,e⟩
+      | 4 => ⟨13,.lit 14 (.num 2)⟩
+      | _ => ⟨15,.call 16 1 (.lit 17 (.num 0))⟩
+    captures ("my left i = xs[i]\nmy xs = [" ++ rhs ++
+        ", 2]\nmy ys = xs\nmy right i = ys[i]\nmy z = left 0\nz + (right 1)")
+      ⟨List.range 6,shared⟩ 3 [3,4,5] #[⟨3,2⟩] "xs"
+  let early : Defs := fun
+    | 0 => ⟨0,Capture.get 1 2 2⟩
+    | 1 => ⟨3,.call 4 5 (.read 3)⟩
+    | 2 => ⟨5,.call 6 1 (.lit 7 (.num 0))⟩
+    | 3 => ⟨8,.lit 9 (.num 1)⟩
+    | _ => ⟨10,.lit 11 (.num 2)⟩
+  captures "my v = read 0\nmy read i = xs[i]\nmy xs = [1, 2]\nv"
+    ⟨List.range 5,early⟩ 2 [2,3,4] #[⟨3,2⟩] "xs"
+
+  -- Two ranges, one built by an inlined function. Its argument
+  -- is materialized once, before the two element cells.
+  for (text,value) in [("41",Expr.lit 9 (.num 41)),("\"str\"",.lit 9 (.text "str")),
+      ("builtin::abort \"arg\"",.abort 9 (.lit 10 (.text "arg")))] do
+    for (op,combine) in [("add",true),("choose",false)] do
+      let xs := Expr.call 4 7 (.read 3)
+      let ys := Expr.call 5 8 (.read 3)
+      let body := if combine then Expr.binary 6 .add xs ys
+        else Expr.branch 6 (.binary 11 .eq (.read 3) (.lit 12 (.num 1))) xs ys
+      let src := "my pair x = [1, x]\nmy " ++ op ++ " i = " ++
+        (if combine then "xs[i] + ys[i]" else "if i == 1: xs[i] else: ys[i]") ++
+        "\nmy xs = pair (" ++ text ++ ")\nmy ys = [2, 1]\n" ++ op ++ " 1"
+      let d : Defs := fun
+        | 0 => ⟨0,.call 1 1 (.lit 2 (.num 1))⟩
+        | 1 => ⟨3,body⟩
+        | 2 => ⟨8,value⟩
+        | 3 => ⟨13,.lit 14 (.num 1)⟩
+        | 4 => ⟨15,Capture.get 16 17 2⟩
+        | 5 => ⟨18,.lit 19 (.num 2)⟩
+        | _ => ⟨20,.lit 21 (.num 1)⟩
+      captures src ⟨List.range 7,d⟩ 2 [2,3,4,5,6] #[⟨3,2⟩,⟨5,2⟩]
+  -- A recursive index expression. Lookup adds no depth to the call.
+  for (rhs,value) in [("1",Expr.lit 16 (.num 1)),("read 0",.call 16 1 (.lit 17 (.num 0)))] do
+    let d : Defs := fun
+      | 0 => ⟨0,.call 1 1 (.lit 2 (.num 3))⟩
+      | 1 => ⟨3,.call 4 4 (.branch 5 (.binary 6 .eq (.read 3) (.lit 7 (.num 0)))
+          (.lit 8 (.num 0)) (.call 9 1 (.binary 10 .sub (.read 3) (.lit 11 (.num 1)))))⟩
+      | 2 => ⟨12,.lit 13 (.num 1)⟩
+      | _ => ⟨15,value⟩
+    let src := "my read i = xs[if i == 0: 0 else: read (i - 1)]\nmy xs = [1, " ++ rhs ++ "]\nread 3"
+    captures src ⟨List.range 4,d⟩ 2 [2,3] #[⟨2,2⟩] "xs"
 
 def captureOrders : IO Unit := do
   let lines := #["my down n = if n == 0: x + x else: down (n - 1)",
@@ -754,6 +847,7 @@ def captureOrders : IO Unit := do
       captures ("my f i = " ++ src ++ "\nmy x = " ++ rhs ++ "\nf 3") ⟨[0,1,2],d⟩ 2 [2]
 
 def cases : IO Unit := do
+  capturedIndices
   captureOrders
   initialization
   annotations

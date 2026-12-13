@@ -6,6 +6,7 @@ use yu_core::{
     recursive::branch::Error,
 };
 
+type Captures = (usize, Vec<(usize, Json)>);
 type Projection = (usize, Option<usize>, Vec<String>);
 
 #[derive(Deserialize)]
@@ -13,6 +14,8 @@ struct Case {
     source: String,
     fuel: usize,
     handlers: Vec<(usize, Json)>,
+    // Number of ordered initializers and the erased operands in body order.
+    captures: Option<Captures>,
     rejection: Option<Rejection>,
     ty: Option<String>,
     samples: Vec<(usize, Json)>,
@@ -60,12 +63,14 @@ pub(super) fn check(lib: &Prelude) {
     let (mut accepted, mut rejected, mut executions) = (0, 0, 0);
     let (mut handler_count, mut tokens) = (0, 0);
     let mut projected = 0;
+    let mut reads = 0;
     let (mut instances, mut direct, mut switches) = (0, 0, 0);
     for line in io::stdin().lines() {
         let Case {
             source,
             fuel,
             handlers,
+            captures,
             rejection,
             ty,
             samples,
@@ -89,8 +94,12 @@ pub(super) fn check(lib: &Prelude) {
                 let wire = serde_json::to_vec(p.image()).unwrap();
                 let json: Json = serde_json::from_slice(&wire).unwrap();
                 let mut actual = Vec::new();
+                let mut cells = Vec::new();
                 for (i, body) in json["bodies"].as_array().unwrap().iter().enumerate() {
                     for item in body["code"].as_array().unwrap() {
+                        if item.get("Capture").is_some() || item.get("CapturedIndex").is_some() {
+                            cells.push((i, item.clone()));
+                        }
                         if let Some(h) = item.get("Action") {
                             actual.push((i, h.clone()));
                             handler_count += 1;
@@ -99,6 +108,14 @@ pub(super) fn check(lib: &Prelude) {
                     }
                 }
                 assert_eq!(actual, handlers, "{source}");
+                let (initializers, expected_reads) = captures.unwrap_or_default();
+                assert_eq!(
+                    json.get("initializers").and_then(Json::as_u64).unwrap_or(0),
+                    initializers as u64,
+                    "{source}"
+                );
+                assert_eq!(cells, expected_reads, "{source}");
+                reads += cells.len();
                 let image: Image = serde_json::from_slice(&wire).unwrap();
                 if let Some(mut expected) = projections {
                     assert!(entries.is_empty(), "{source}");
@@ -150,6 +167,7 @@ pub(super) fn check(lib: &Prelude) {
         }
     }
     assert!(accepted > 0 && rejected > 0 && direct > 0 && switches > 0);
+    println!("{reads} captured reads matched Lean");
     println!("{projected} entry signatures matched Lean for enum programs");
     println!("{handler_count} stored handlers, {tokens} tokens matched Lean");
     println!("{instances} entries, {direct} direct calls, {switches} tag switches matched Lean");
