@@ -1,14 +1,41 @@
 use super::{Exit, Image, Outcome, Prelude, Value, io, result};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
-use yu_core::{effect::nominal::syntax::Cause, recursive::branch::Error};
+use yu_core::{
+    effect::{Mark, nominal::syntax::Cause},
+    recursive::branch::Error,
+};
 
 #[derive(Deserialize)]
 struct Case {
     source: String,
+    fuel: usize,
+    rejection: Option<Rejection>,
     ty: Option<String>,
     samples: Vec<(usize, Json)>,
     entries: Vec<(usize, String, Vec<usize>)>,
+}
+
+// The default negative cases still require an inconsistent type. Name
+// the precise earlier diagnostic for rejected action chains.
+#[derive(Deserialize)]
+enum Rejection {
+    Unhandled(u64, u64),
+    Ambiguous(String),
+    Unknown(String),
+}
+
+fn expected(rejection: Option<Rejection>) -> Cause {
+    match rejection {
+        None => Cause::Branch(Error::Inconsistent),
+        Some(Rejection::Unhandled(parent, op)) => Cause::Unhandled(Mark {
+            parent,
+            op,
+            weight: vec![],
+        }),
+        Some(Rejection::Ambiguous(name)) => Cause::Ambiguous(name),
+        Some(Rejection::Unknown(name)) => Cause::Unknown(name),
+    }
 }
 
 fn outcome(exit: Exit<Outcome>) -> Json {
@@ -27,13 +54,15 @@ pub(super) fn check(lib: &Prelude) {
     for line in io::stdin().lines() {
         let Case {
             source,
+            fuel,
+            rejection,
             ty,
             samples,
             mut entries,
         } = serde_json::from_str(&line.unwrap()).unwrap();
-        match lib.compile_program(source.as_str().into()) {
+        match lib.compile_program_with_fuel(source.as_str().into(), fuel) {
             Err(e) => {
-                assert_eq!(e.cause, Cause::Branch(Error::Inconsistent), "{source}");
+                assert_eq!(e.cause, expected(rejection), "{source}");
                 assert!(
                     ty.is_none() && samples.is_empty() && entries.is_empty(),
                     "{source}"
@@ -41,6 +70,7 @@ pub(super) fn check(lib: &Prelude) {
                 rejected += 1;
             }
             Ok(p) => {
+                assert!(rejection.is_none(), "{source}");
                 assert_eq!(Some(result(&p)), ty, "{source}");
                 assert!(!samples.is_empty(), "{source}");
                 let wire = serde_json::to_vec(p.image()).unwrap();

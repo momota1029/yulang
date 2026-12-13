@@ -30,7 +30,8 @@ def entry (r : Specialize.Record) :=
     | types => String.intercalate " | " types
   Json.arr #[toJson r.pc,toJson output,toJson r.calls]
 
-def sample (src : String) (d : Defs) (names : List Nat) : IO Unit := do
+def sample (src : String) (d : Defs) (names : List Nat)
+    (fuel : Nat := 65536) (rejection : Option Json := none) : IO Unit := do
   let report := (Module.mk names d).build 0 .bool
   let code := report.program
   let other := ((Module.mk names.reverse d).build 0 .bool).program
@@ -40,6 +41,7 @@ def sample (src : String) (d : Defs) (names : List Nat) : IO Unit := do
   let built := Specialize.produce ⟨names,d⟩
   if built.pops != report.pops then throw (IO.userError src)
   if let some p := code then
+    if rejection.isSome then throw (IO.userError src)
     let some file := built.packed | throw (IO.userError src)
     let some image := Specialize.unpack file | throw (IO.userError src)
     let table := Specialize.load image
@@ -54,7 +56,7 @@ def sample (src : String) (d : Defs) (names : List Nat) : IO Unit := do
       samples := samples.push (toJson (n,outcome v))
   else if built.packed.isSome then throw (IO.userError src)
   IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson (code.map fun p => shape p.returns)),
-    ("samples",.arr samples)]).compress
+    ("samples",.arr samples),("fuel",toJson fuel),("rejection",toJson rejection)]).compress
 
 def choices (i : Nat) : List (String × Expr) :=
   [("\"ok\"",.lit i (.text "ok")), ("1",.lit i (.num 1)),
@@ -67,7 +69,84 @@ def parity (i f : Nat) (done : Expr) : Def :=
   ⟨i,.branch (i+1) (.binary (i+2) .eq (.read i) (.lit (i+3) (.num 0))) done
       (.call (i+4) f (.binary (i+5) .sub (.read i) (.lit (i+6) (.num 1))))⟩
 
+namespace Methods
+open Fresh.Effect (Key raw)
+open Fresh.Effect.Branch (Term)
+open Fresh.Effect.Branch.Method (Body Source Scope)
+
+def definitions : String :=
+  "act ask:\n    our run(x: [ask] _) = catch x:\n" ++
+  "        ask::choose true, k -> k(7)\n        v -> v\n" ++
+  "    our finish(x: [_] _) = catch x:\n        choose b, _ -> 8\n" ++
+  "    our choose: bool -> int\n    our flag(x: [ask] _) = catch x:\n" ++
+  "        choose b, _ -> b\n" ++
+  "act other:\n    our choose: bool -> int\n" ++
+  "    our finish(x: [other] _) = catch x:\n        choose b, _ -> 9\n"
+
+def choose : Key := ⟨0,0⟩
+def first : Body 0 :=
+  ⟨.only [0],.cons choose (some true) (.resume 0 7) none .nil,
+    .cons .bind (.var 0) none .nil⟩
+def finish : Body 0 := ⟨.glob,.cons choose none (.lit (.int 8)) none .nil,.nil⟩
+def flag : Body 0 := ⟨.only [0],.cons choose none (.var 0) none .nil,.nil⟩
+def outer : Body 0 := ⟨.only [1],.cons ⟨1,0⟩ none (.lit (.int 9)) none .nil,.nil⟩
+
+def scope (name : Nat) : Scope 0 :=
+  ⟨name,fun _ _ => [],⟨[],fun _ _ => none⟩,
+    fun p m => match p,m with
+      | 0,0 => some 0
+      | 0,1 => some 1
+      | 0,2 => some 2
+      | 1,1 => some 3
+      | _,_ => none,
+    fun d => [first,finish,flag,outer][d]?⟩
+
+def request (b : Bool) : Term 0 := .send (raw choose) b
+
+def chain (x : Term 0) :=
+  ((Source.action x).apply (.dot (scope 0))).apply (.dot (scope 1))
+
+def recursive (s : String) (x : Source 0) (steps : Nat) : IO Unit :=
+  sample (definitions ++ "my f n = if n == 0: (" ++ s ++ ") else: f (n - 1)\nf 2")
+    (fun | 0 => ⟨0,.call 1 1 (.lit 2 (.num 2))⟩
+         | _ => parity 3 1 (.action 10 (Action.prepare steps x))) [0,1] steps
+
+def rejected (s : String) (x : Source 0) (cause : Json) : IO Unit :=
+  sample (definitions ++ s) (fun _ => ⟨0,.action 1 (Action.prepare 80 x)⟩) [0] 80 (some cause)
+
+def compare : IO Unit := do
+  for b in [true,false] do
+    let send := "ask::choose " ++ toString b
+    let a := Source.action (request b)
+    let bit := a.apply (.dot (scope 2))
+    for steps in [1,8,80] do
+      recursive ("(" ++ send ++ ").run.finish") (chain (request b)) steps
+      recursive ("ask::finish(ask::run (" ++ send ++ "))")
+        ((a.apply (.explicit first)).apply (.explicit finish)) steps
+      recursive ("{" ++ send ++ "; ask::choose true}.run.finish")
+        (chain (.bind (request b) (request true))) steps
+    sample (definitions ++ "my id y = y\nid ((" ++ send ++ ").flag)") (fun
+      | 0 => ⟨0,.call 1 1 (.action 2 (Action.prepare 80 bit))⟩
+      | _ => ⟨3,.read 3⟩) [0,1] 80
+    sample (definitions ++ "((" ++ send ++ ").flag) + 1")
+      (fun _ => ⟨0,.binary 1 .add (.action 2 (Action.prepare 80 bit)) (.lit 3 (.num 1))⟩) [0] 80
+    rejected ("(" ++ send ++ ").run") (a.apply (.dot (scope 0)))
+      (Json.mkObj [("Unhandled",toJson [0,0])])
+    rejected ("(" ++ send ++ ").run.finish.run") ((chain (request b)).apply (.dot (scope 0)))
+      (Json.mkObj [("Unknown",.str "run")])
+    let both := "(if " ++ toString b ++ ": ask::choose true else: other::choose false)"
+    let input : Source 0 := .action (.casesOf (.lit (.bit b))
+      (.cons (.bit true) (request true) none
+        (.cons (.bit false) (.send (raw ⟨1,0⟩) false) none .nil)))
+    rejected (both ++ ".finish") (input.apply (.dot (scope 1)))
+      (Json.mkObj [("Ambiguous",.str "finish")])
+    recursive ("(ask::finish " ++ both ++ ").finish")
+      ((input.apply (.explicit finish)).apply (.dot (scope 1))) 80
+
+end Methods
+
 def cases : IO Unit := do
+  Methods.compare
   for (l,left) in choices 7 do
     for (r,right) in choices 9 do
       for (t,test) in [("true",Value.bit true),("false",.bit false),("0",.num 0)] do
