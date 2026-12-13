@@ -55,6 +55,7 @@ import Fresh.FieldProjection
 import Fresh.FieldScalar
 import Fresh.FoldImage
 import Fresh.Fatal
+import Fresh.CaseImage
 import Fresh.LogicFair
 
 open Fresh
@@ -8835,3 +8836,48 @@ private def inspect (t : Run 1 Nat) : Nat :=
 #guard inspect (read (raw ⟨0,0⟩) "bad" (invoke [42,7])) == 42
 #guard inspect (read (raw ⟨0,0⟩) "bad" (invoke [])) == 99
 end Fresh.Effect.Fatal.Tests
+
+#print axioms Fresh.Effect.Branch.CaseTable.size
+#print axioms Fresh.Effect.Branch.CaseTable.lookup
+#print axioms Fresh.Effect.Branch.CaseTable.full_exact
+#print axioms Fresh.Effect.Branch.CaseTable.check_exact
+#print axioms Fresh.Effect.Branch.CaseTable.compile_exact
+#print axioms Fresh.Effect.Branch.CaseTable.ports
+#print axioms Fresh.Effect.Branch.CaseTable.bounds
+#print axioms Fresh.Effect.Branch.CaseTable.returns_exact
+#print axioms Fresh.Effect.Branch.CaseTable.constraints
+#print axioms Fresh.Effect.Branch.CaseTable.batch
+#print axioms Fresh.Effect.Branch.CaseTable.principal
+#print axioms Fresh.Effect.Branch.CaseTable.complete
+#print axioms Fresh.Effect.Branch.CaseTable.fits
+#print axioms Fresh.Effect.Branch.CaseTable.eliminate
+#print axioms Fresh.Effect.Branch.CaseTable.emitted
+#print axioms Fresh.Effect.Branch.CaseTable.action
+#print axioms Fresh.Effect.Branch.CaseTable.dispatch_correct
+#print axioms Fresh.Effect.Branch.CaseTable.realize
+#print axioms Fresh.Effect.Branch.CaseTable.compact_size
+#print axioms Fresh.Effect.Branch.CaseTable.compact_exact
+#print axioms Fresh.Effect.Branch.CaseTable.checkCall_exact
+#print axioms Fresh.Effect.Branch.CaseTable.generate_exact
+#print axioms Fresh.Effect.Branch.CaseTable.generate_sound
+#print axioms Fresh.Effect.Branch.CaseTable.index_agrees
+
+namespace Fresh.Effect.Branch.CaseTable.Tests
+private def choose : Definition :=
+  ⟨⟨0,1,[none,some 0]⟩,1,[⟨⟨0,0⟩,.arg 0⟩,⟨⟨0,1⟩,.payload⟩]⟩
+private def run (f c) := generate f c [] (fun _ => .covariant)
+private def someInt : Call := ⟨⟨0,1⟩,some (.int 7),#[.int 9],.atom .int⟩
+private def missing : Call := ⟨⟨0,0⟩,none,#[.bit false],.atom .bool⟩
+#guard (run choose someInt).isSome
+#guard (run choose missing).isSome
+#guard (run choose {someInt with args := #[.bit true]}).isNone
+#guard (run choose {missing with value := some (.int 7)}).isNone
+#guard (run choose {missing with key := ⟨1,0⟩}).isNone
+#guard (run {choose with rows := choose.rows.tail} someInt).isNone
+#guard (run {choose with extra := 0} {someInt with args := #[]}).isNone
+#guard (run {choose with rows := ⟨⟨0,0⟩,.payload⟩ :: choose.rows} someInt).isNone
+#guard (solve choose [site someInt (some 0),site missing none] [] (fun _ => .covariant)).isSome
+#guard match run (indexDef "missing") {missing with args := #[]} with
+  | some (.error msg) => msg == "missing"
+  | _ => false
+end Fresh.Effect.Branch.CaseTable.Tests
