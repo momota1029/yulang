@@ -2,6 +2,7 @@ use super::super::{binders, children};
 use super::*;
 
 pub(super) struct Definition {
+    pub scheme: Option<poly::Scheme>,
     pub self_reference: bool,
     pub position: Option<usize>,
     pub entry: Option<usize>,
@@ -62,7 +63,14 @@ impl Driver<'_> {
             K::BindingStatement => {
                 let mut local = Env::default();
                 self.statement(&mut local, node)?;
+                let shared = local.names.values().find_map(|v| match v {
+                    Data::Function(f) if f.scheme.is_some() => Some(f.clone()),
+                    _ => None,
+                });
                 self.globals.publish(local);
+                if let Some(f) = shared {
+                    self.define_shared(&f)?;
+                }
             }
             K::StructDeclaration => {
                 let name = identifier(node)?;
@@ -210,7 +218,13 @@ impl Driver<'_> {
                 matches!(n.kind(), K::IdentifierExpression | K::PrefixOperatorUse)
                     && tokens(&n).next().is_some_and(|t| t.text() == name)
             });
+            let scheme = if receiver.is_none() {
+                poly::Scheme::read(&params, result.as_ref(), &self.types)?
+            } else {
+                None
+            };
             Data::Function(Rc::new(Definition {
+                scheme,
                 self_reference,
                 position: env.position,
                 entry,

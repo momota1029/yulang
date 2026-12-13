@@ -37,6 +37,7 @@ impl Driver<'_> {
             }
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
+            (Data::Abstract(x), Data::Abstract(y)) if x == y => Ok(Data::Abstract(x)),
             (Data::Tuple(a), Data::Tuple(b)) | (Data::List(a), Data::List(b)) => {
                 if a.len() != b.len() {
                     return Err(mismatch(site));

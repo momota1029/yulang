@@ -8,6 +8,7 @@ pub(crate) struct Call {
     pub args: Vec<(usize, usize)>,
     pub dest: usize,
     pub between: Vec<usize>,
+    pub hidden: Arc<[(usize, usize)]>,
 }
 
 impl Call {
@@ -15,12 +16,13 @@ impl Call {
         &self,
         code: &Code,
         transfer: impl Fn(Option<usize>, Option<usize>) -> bool,
+        external: bool,
     ) -> bool {
         let owned = code.first..code.body_end;
         code.snapshot
             && code.clauses.is_empty()
             && code.body_end == code.extent
-            && owned.contains(&self.dest)
+            && owned.contains(&self.dest) != external
             && transfer(code.value, Some(self.dest))
             && self.args.windows(2).all(|w| w[0].0 < w[1].0)
             && self
@@ -58,7 +60,7 @@ impl Call {
             owner: self.owner,
             mode: Mode::Shallow {
                 detached: true,
-                hidden: Arc::default(),
+                hidden: self.hidden.clone(),
             },
             back: Some(Return {
                 pc,

@@ -18,6 +18,9 @@ pub(crate) use closure::{Closing, Kind, Source};
 pub(crate) enum Op {
     Closing(Closing),
     Enter(Code),
+    // Declaration of a shared procedure. Only an explicit invocation
+    // enters the body. Ordinary fall-through skips the definition.
+    Procedure(Code),
     Invoke(Call),
     Perform(Send),
     Yield(usize),
@@ -70,7 +73,7 @@ fn table(steps: &[Step], id: usize) -> Option<&Code> {
     let Step::Handler(op) = steps.get(id)? else {
         return None;
     };
-    let Op::Enter(code) = op.as_ref() else {
+    let (Op::Enter(code) | Op::Procedure(code)) = op.as_ref() else {
         return None;
     };
     Some(code)
@@ -135,8 +138,13 @@ impl Op {
         let scope = |id| table(steps, id).filter(|h| id < pc && pc < h.after);
         match self {
             Self::Closing(op) => op.valid(pc, steps, mask, kind),
-            Self::Enter(h) => {
-                pc < h.after
+            Self::Enter(h) | Self::Procedure(h) => {
+                (!matches!(self, Self::Procedure(_))
+                    || (h.snapshot
+                        && h.clauses.is_empty()
+                        && h.body_end == h.extent
+                        && h.value.is_some_and(|v| (h.first..h.body_end).contains(&v))))
+                    && pc < h.after
                     && h.after <= steps.len()
                     && h.first <= h.body_end
                     && h.body_end <= h.limit
@@ -150,11 +158,21 @@ impl Op {
                         .all(|a| pc < a.entry && a.entry < h.after && port(a.payload))
             }
             Self::Invoke(call) => {
-                scope(call.owner).is_some_and(|h| call.valid(h, transfer))
-                    && call
-                        .between
-                        .iter()
-                        .all(|&id| call.owner < id && scope(id).is_some())
+                let shared = matches!(
+                    steps.get(call.owner),
+                    Some(Step::Handler(op)) if matches!(op.as_ref(), Self::Procedure(_))
+                );
+                let target = if shared {
+                    table(steps, call.owner)
+                } else {
+                    scope(call.owner)
+                };
+                target.is_some_and(|h| {
+                    call.valid(h, transfer, shared && !(call.owner < pc && pc < h.after))
+                }) && call
+                    .between
+                    .iter()
+                    .all(|&id| call.owner < id && scope(id).is_some())
             }
             Self::Perform(q) => port(q.payload) && port(q.reply),
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
@@ -371,6 +389,7 @@ impl Runtime {
                 });
                 Some(pc)
             }
+            Op::Procedure(h) => Some(h.after),
             Op::Invoke(call) => call.execute(self, pc, steps, cells, choices),
             Op::Perform(q) => self.dispatch(
                 Request {

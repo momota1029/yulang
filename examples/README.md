@@ -20,8 +20,9 @@ target/debug/yulang run examples/playground/interval-choice.yu
 target/debug/yulang run examples/playground/local-echo.yu
 target/debug/yulang run examples/playground/error-wrap.yu
 target/debug/yulang run examples/playground/record-choice.yu
+target/debug/yulang run examples/playground/polymorphic-depth.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports --test script_families --test script_echo --test script_errors --test script_packets
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports --test script_families --test script_echo --test script_errors --test script_packets --test script_poly
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -68,6 +69,18 @@ say (h (ask::get() * 10 + ask::get()))
 再開後の要求は制御フローから保守的に求める。例えば二つの巻き直しが同じ
 操作位置を再訪するとき、外側に二つの単発の handler を置いても、ループと
 区別できず拒否する場合がある。外側も巻き直す形は扱える。
+
+### 再帰呼び出しで型引数を変える
+
+[polymorphic-depth.yu](playground/polymorphic-depth.yu) の `depth` は再帰のたびに
+`x` を組 `(x, x)` に変える。整数、文字列の部分適用、組から始め、順に
+`3`、`5`、`7` を表示する。型引数の形に関係なく一つの本体を使う。
+引数の評価中の出力や操作の要求はそのまま実行する。
+
+現在はトップレベルで全引数と結果に注釈があり、引数が基本型か裸の型変数、
+結果が基本型か一つの引数に由来する型変数の関数を扱う。
+[script_poly.rs](../crates/yu-core/tests/script_poly.rs) では再帰の底で要求を送り、
+同じ継続を二度再開したときに両方の呼び出し元の計算が復元されることも検査する。
 
 ### 組とレコードを操作に渡す
 

@@ -25,6 +25,7 @@ mod labels;
 mod layout;
 mod lists;
 mod patterns;
+mod poly;
 mod product;
 mod references;
 mod registers;
@@ -222,7 +223,12 @@ impl Prelude {
                 }
             } else if let Some(link) = d.link {
                 let (_, value) = d.binding(&mut Env::at(position), &item, None)?;
-                d.globals.insert(link.at(i).key(), value);
+                d.globals.insert(link.at(i).key(), value.clone());
+                if let Data::Function(f) = value
+                    && f.scheme.is_some()
+                {
+                    d.define_shared(&f)?;
+                }
             } else {
                 d.declare(&item)?;
             }
@@ -264,7 +270,7 @@ type Fields = HashMap<String, Data>;
 
 #[derive(Clone)]
 enum Data {
-    // An operation-local type has no inspectable representation in an arm.
+    // An abstract parameter has no inspectable representation in its body.
     Abstract(usize),
     Scalar(Base, Expr),
     // A scalar supplied by a call whose SCC is solved with the whole image.

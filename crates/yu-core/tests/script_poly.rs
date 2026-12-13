@@ -1,0 +1,124 @@
+#![cfg(feature = "syntax")]
+//! §4.7. A recursive use may instantiate a complete signature anew.
+//! §5.2. Shared code retains the caller's prompts and live values.
+use yu_core::effect::nominal::syntax::{
+    Cause, Diagnostic, Prelude,
+    script::{RunError, Script},
+};
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn run(src: &str) -> (Vec<String>, String) {
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut stdout = Vec::new();
+    let roots = code.run(&mut stdout, 32).unwrap();
+    (roots, String::from_utf8(stdout).unwrap())
+}
+
+const DEPTH: &str = r#"my depth(x: 'a, n: int): int =
+    if n == 0: 1
+    else: depth((x, x), n - 1) + 1
+depth(1, 2)
+"#;
+
+#[test]
+fn growing_argument_shapes_share_one_finite_body() {
+    let src = include_str!("../../../examples/playground/polymorphic-depth.yu");
+    assert_eq!(run(src).1, "3\n5\n7\n");
+    assert_eq!(run(DEPTH).0, ["3"]);
+    let longer = DEPTH.replace("1, 2", "true, 20");
+    let code = compile(&longer).unwrap();
+    assert_eq!(
+        code.control_words(),
+        compile(DEPTH).unwrap().control_words()
+    );
+    assert_eq!(run(&longer).0, ["21"]);
+    assert!(matches!(
+        code.run(&mut Vec::new(), 2),
+        Err(RunError::Timeout)
+    ));
+    for incomplete in ["n", "n: _"] {
+        assert!(compile(&DEPTH.replace("n: int", incomplete)).is_err());
+    }
+    assert!(compile(&DEPTH.replace("): int =", ") =")).is_err());
+}
+
+#[test]
+fn a_rigid_result_must_originate_at_the_promised_argument() {
+    assert_eq!(
+        run("my id(x:'a):'a=x\n(id 4,id true,id (4,5))").0,
+        ["(4, true, (4, 5))"]
+    );
+    assert_eq!(
+        run("my f(x:'a,n:int):'a=if n==0: x else: f(x,n-1)\nf([1,2],3)").0,
+        ["[1, 2]"]
+    );
+    assert_eq!(run("my id(x:'a):'a=x\nmy copy=id\ncopy 42").0, ["42"]);
+    for src in [
+        "my wrong(x:'a):int=x\n42",
+        "my wrong(x:'a):int=x\nwrong 42",
+        "my wrong(x:'a):'a=42\nwrong 42",
+        "my wrong(x:'a,y:'b):'a=y\n42",
+        "my f(x:'a,n:int):'a=if n==0: x else: f((x,x),n-1)\nf(42,10)",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn evaluation_survives_erasure_and_skips_uncalled_bodies() {
+    assert_eq!(
+        run("my f(x:'a):int={say 1;42}\n3"),
+        (vec!["3".to_string()], String::new())
+    );
+    assert_eq!(
+        run("my f(x:'a,n:int):int=n+1\nf({say 1;false},{say 2; 42})").1,
+        "1\n2\n"
+    );
+    assert_eq!(run(&DEPTH.replace("(x, x)", "{say n; (x,x)}")).1, "2\n1\n");
+    let fatal = DEPTH.replace("(x, x)", "(builtin::abort \"bad\")");
+    assert!(
+        matches!(compile(&fatal).unwrap().run(&mut Vec::new(),32), Err(RunError::Abort(msg)) if &*msg == "bad")
+    );
+}
+
+#[test]
+fn each_resume_restores_the_recursive_suffix_but_not_the_handler() {
+    let once = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+my depth(x:'a,n:int):int = if n==0: ask::get() else: depth((x,x),n-1)+1
+both (depth("x",2))"#;
+    assert_eq!(run(once).0, ["9"]);
+    let many = once.replace("+1", "+ask::get()");
+    assert!(matches!(
+        compile(&many).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+    let wrapped = many.replace("k 2 + k 3", "both (k 2) + both (k 3)");
+    assert_eq!(run(&wrapped).0, ["60"]);
+}
+
+#[test]
+fn visibility_is_per_invocation_of_the_same_body() {
+    let private = r#"act ask:
+    our get: () -> int
+my relay(x:'a):int=ask::get()
+my inner f=catch f():
+    ask::get(), k -> k 1
+my outer(a:[ask] _) = catch a:
+    ask::get(), k -> k 2
+outer (inner (\() -> relay true))"#;
+    assert_eq!(run(private).0, ["2"]);
+    assert_eq!(
+        run(&private.replace("inner f", "inner (f: () -> [ask] int)")).0,
+        ["1"]
+    );
+}

@@ -84,6 +84,7 @@ impl Driver<'_> {
             args,
             dest,
             between,
+            hidden: Arc::default(),
         }));
         Ok(Data::Pending(dest))
     }

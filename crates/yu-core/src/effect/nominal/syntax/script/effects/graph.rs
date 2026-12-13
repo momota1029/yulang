@@ -117,6 +117,10 @@ impl Graph {
                     g.edge(*end, pc + 1);
                 }
                 Step::Handler(op) => match op.as_ref() {
+                    Control::Procedure(h) => {
+                        g.edge(pc, h.after);
+                        continue;
+                    }
                     Control::Enter(h) => {
                         if let Some(nested) = routes.get(&pc) {
                             cyclic |= !nested.wraps.is_empty();

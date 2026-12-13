@@ -103,6 +103,15 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             }
             Param::Unit => (),
+            Param::Pattern { .. }
+                if f.scheme
+                    .as_ref()
+                    .is_some_and(|s| s.args[part.next].live.is_none()) =>
+            {
+                let s = f.scheme.as_ref().unwrap();
+                let value = self.hidden_callback(&part.local, arg);
+                part.local.insert(s.args[part.next].name.clone(), value);
+            }
             Param::Pattern { node, .. } => self.parameter(&mut part.local, node, arg, site)?,
         }
         part.next += 1;
@@ -142,6 +151,9 @@ impl Driver<'_> {
         bound_at: Option<usize>,
         site: &Node,
     ) -> Check<Data> {
+        if let Some(s) = &f.scheme {
+            return self.abstract_body(s, f, local, bound_at, site);
+        }
         let v = self
             .function_body(f, &mut local, bound_at, site)
             .map_err(|mut diagnostic| {

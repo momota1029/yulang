@@ -118,6 +118,7 @@ impl Driver<'_> {
                     params.push((name, slot));
                 }
                 Data::Tuple(t) if t.is_empty() => (),
+                Data::Abstract(_) if f.scheme.is_some() => (),
                 _ => transferable = false,
             }
         }

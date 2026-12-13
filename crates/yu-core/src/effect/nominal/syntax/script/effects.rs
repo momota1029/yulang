@@ -24,6 +24,7 @@ mod packet;
 use packet::Payload;
 mod ports;
 mod recursive;
+mod shared;
 mod tail;
 mod thunk;
 pub(super) use catalog::{Catalog, Template};
@@ -40,6 +41,7 @@ pub(super) struct Effects {
     families: std::collections::HashSet<usize>,
     calling: Vec<thunk::Call>,
     tails: Vec<tail::Loop>,
+    shared: Vec<shared::Entry>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
     routes: HashMap<usize, graph::Routes>,
