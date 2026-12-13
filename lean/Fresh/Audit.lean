@@ -231,6 +231,11 @@ open Fresh
 #print axioms Fresh.ScriptReinstall.sequence
 #print axioms Fresh.ScriptReinstall.width
 #print axioms Fresh.ScriptReinstall.follows
+#print axioms Fresh.ScriptTransfer.enabled
+#print axioms Fresh.ScriptTransfer.reached
+#print axioms Fresh.ScriptTransfer.restore
+#print axioms Fresh.ScriptTransfer.count
+#print axioms Fresh.ScriptTransfer.work
 #print axioms Fresh.ScriptPermission.meet_allows
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch
