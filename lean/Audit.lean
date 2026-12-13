@@ -5101,6 +5101,12 @@ run_cmd do
 #print axioms Yulang.CommonNominalRegularErasure.state_observe
 #print axioms Yulang.CommonNominalRegularErasure.subtype_monotone
 #print axioms Yulang.CommonNominalRegularErasure.layer_value
+#print axioms Yulang.CommonNominalFullTypingReflection.comp_preserved
+#print axioms Yulang.CommonNominalFullTypingReflection.typing_erased
+#print axioms Yulang.CommonNominalFullTypingReflection.binding_related
+#print axioms Yulang.CommonNominalFullTypingReflection.environment_related
+#print axioms Yulang.CommonNominalFullTypingReflection.core_typing_reflected
+#print axioms Yulang.CommonNominalFullTypingReflection.core_typing_exact
 #print axioms Yulang.CommonInvariantIntervals.holds_merge_exact
 #print axioms Yulang.CommonInvariantIntervals.merge_consistent_exact
 #print axioms Yulang.CommonInvariantIntervals.shared_actual_exact

@@ -19,6 +19,10 @@ abbrev Full := CommonNominalFullCarrier.model
 abbrev comp (result : Comp Full) : Comp Common.model :=
   (CommonNominalRegularErasure.layer result.1, result.2)
 
+theorem comp_preserved (result : Comp Common.model) :
+    comp (CommonNominalFullTypingPreservation.comp result) = result :=
+  Prod.ext (CommonNominalRegularErasure.layer_value result.1) rfl
+
 theorem comp_le {first last : Comp Full} (below : Comp.le Full first last) :
     Comp.le Common.model (comp first) (comp last) :=
   ⟨CommonNominalRegularErasure.subtype_monotone _ _ below.1, below.2⟩
@@ -99,10 +103,10 @@ theorem typing_erased {newEnvironment : List (Core.CommonSyntax.Binding Full)}
   case letValue nonexpansive _ _ ihv ihb =>
     exact .letValue nonexpansive (ihv old related) (ihb _ (.cons (.poly related) related))
   case letComputed _ _ bounded ihv ihb =>
-    exact .letComputed (ihv old related) (ihb _ (.cons (.mono _) related)) (comp_le bounded)
+    exact .letComputed (ihv old related) (ihb _ (.cons (.mono (Comp.pure Full _)) related)) (comp_le bounded)
   case leaf _ ih => exact .leaf (ih old related)
   case caseName _ _ bounded ihs ihb =>
-    exact .caseName (ihs old related) (ihb _ (.cons (.mono _) related)) (comp_le bounded)
+    exact .caseName (ihs old related) (ihb _ (.cons (.mono (Comp.pure Full _)) related)) (comp_le bounded)
   case branch _ _ _ bounded ihg ihy ihn =>
     exact .branch (ihg old related) (ihy old related) (ihn old related) (comp_le bounded)
   case pair _ _ bounded ihf ihl => exact .pair (ihf old related) (ihl old related) (comp_le bounded)
@@ -138,9 +142,7 @@ mutual
       Related binding (CommonNominalFullTypingPreservation.coreBinding binding) := by
     cases binding with
     | mono result =>
-        have same : comp (CommonNominalFullTypingPreservation.comp result) = result := by
-          exact Prod.ext (CommonNominalRegularErasure.layer_value result.1) rfl
-        simpa only [CommonNominalFullTypingPreservation.coreBinding, same] using
+        simpa only [CommonNominalFullTypingPreservation.coreBinding, comp_preserved] using
           (Related.mono (CommonNominalFullTypingPreservation.comp result))
     | poly expression captured =>
         rw [CommonNominalFullTypingPreservation.coreBinding.eq_2]
@@ -150,7 +152,8 @@ mutual
         apply Related.signature
         intro parameters
         refine ⟨fun index => CommonNominalFullModelMap.retract (parameters index), ?_⟩
-        exact (Prod.ext (CommonNominalRegularErasure.layer_value _) rfl).symm
+        exact (comp_preserved (instantiate (fun index =>
+          CommonNominalFullModelMap.retract (parameters index)))).symm
 
   theorem environment_related (environment : List (Core.CommonSyntax.Binding Common.model)) :
       Environments environment (environment.map CommonNominalFullTypingPreservation.coreBinding) := by
@@ -169,8 +172,7 @@ theorem core_typing_reflected (environment : List (Core.CommonSyntax.Binding Com
       (CommonNominalFullTypingPreservation.comp result)) :
     Core.CommonSyntax.Typing Common.model environment expression result := by
   have erased := typing_erased typed environment (environment_related environment)
-  simpa only [comp, CommonNominalFullTypingPreservation.comp,
-    CommonNominalRegularErasure.layer_value] using erased
+  rwa [comp_preserved] at erased
 
 theorem core_typing_exact (environment : List (Core.CommonSyntax.Binding Common.model))
     (expression : Core.CommonSyntax.Term) (result : Comp Common.model) :
