@@ -46,8 +46,9 @@ const invalid = new Map([
     ["Parameter Provenance", "InconsistentTypes"],
     ["Tuple Arity", "Arity"],
 ]);
-const pending = new Set(["Config", "String Match", "Nondet Once"]);
+const pending = new Set(["Config", "String Match"]);
 let matched = 0;
+let displayed = 0;
 let rejected = 0;
 for (const [name, source] of playgroundSources()) {
     if (name === "Tour") {
@@ -62,6 +63,18 @@ for (const [name, source] of playgroundSources()) {
         rejected++;
     } else if (pending.has(name)) {
         console.log("Pending playground:", name, out.error?.message ?? "ran, output unverified");
+    } else if (name === "Nondet Once") {
+        // The compact profile has the search but lacks the display instance.
+        // Compare the actual UI output to the old value before .say.
+        assert.equal(source, readFileSync(resolve(root, "examples/playground/nondet-queue.yu"), "utf8"));
+        assert.equal(out.error, null, name);
+        const value = source.replace(/\.once\.say\s*$/, ".once\n");
+        assert.notEqual(value, source);
+        const baseline = old.run(value, "en");
+        assert.equal(baseline.ok, true, name);
+        assert.deepEqual(baseline.results.map(r => r.value), ["just (3, 4, 5)"], name);
+        assert.equal(out.stdout, baseline.results[0].value + "\n", name);
+        displayed++;
     } else {
         assert.equal(out.error, null, name);
         const baseline = old.run(source, "en");
@@ -75,14 +88,16 @@ for (const [name, source] of playgroundSources()) {
 }
 playground.free();
 assert.equal(rejected, invalid.size);
-assert.equal(matched + rejected + pending.size, 19);
-console.log("Playground:", matched, "matching stdout,", rejected, "expected diagnostics");
+assert.equal(displayed, 1);
+assert.equal(matched + displayed + rejected + pending.size, 19);
+console.log("Playground:", matched, "matching stdout,", displayed, "displayed value,", rejected, "expected diagnostics");
 
-// These standalone scripts need no file imports. Only execute known terminating
-// inputs. A newly accepted pending script still needs an output check.
+// These standalone scripts need no file imports. Require a checked
+// outcome for every original, including the open-ended search.
 const roots = new Map([
     ["01", "25"], ["02", "(11, 21)"], ["03", "5"], ["04", "5"],
     ["05", "[5, 6, 7, 6, 7, 8, 7, 8, 9]"],
+    ["06", "opt::just (3, 4, 5)"],
     ["07", "1"], ["08", "42"], ["09", "6, 2, 12, 12"],
     ["10", '(9, "3\\n6\\n")'],
     ["11", "(10, false)"], ["12", ""], ["13", "(), ()"],
@@ -90,31 +105,25 @@ const roots = new Map([
 const scripts = git("ls-tree", "--name-only", tag + ":examples").split("\n")
     .filter(name => /^\d\d_.*\.yu$/.test(name));
 assert.equal(scripts.length, 13);
-let checked = 0;
+assert.deepEqual(scripts.map(name => name.slice(0, 2)), [...roots.keys()]);
 for (const file of scripts) {
     const number = file.slice(0, 2);
     const source = original("examples/" + file);
-    if (number === "10") {
+    if (number === "06" || number === "10") {
         assert.equal(source, readFileSync(resolve(root, "examples", file), "utf8"));
         const baseline = old.run(source, "en");
         assert.equal(baseline.ok, true, file);
         assert.equal(baseline.stdout, "", file);
-        assert.deepEqual(baseline.results.map(r => r.value), [roots.get(number)], file);
+        const prefix = number === "06" ? "opt::" : "";
+        assert.deepEqual(baseline.results.map(r => prefix + r.value), [roots.get(number)], file);
     }
-    const args = roots.has(number) ? ["run", "--print-roots", "-"] : ["check", "-"];
-    const result = spawnSync(cli, args, {
+    const result = spawnSync(cli, ["run", "--print-roots", "-"], {
         encoding: "utf8", input: source, timeout: 5000,
     });
     if (result.error) throw result.error;
     assert.equal(result.signal, null, file);
-    if (roots.has(number)) {
-        assert.equal(result.status, 0, file + " " + result.stderr);
-        const stdout = number === "13" ? "Hello, World\n3\n" : "";
-        assert.equal(result.stdout, stdout + "run roots [" + roots.get(number) + "]\n", file);
-        checked++;
-    } else {
-        console.log("Pending CLI:", file, result.stderr.trim() || "compiled, output unverified");
-    }
+    assert.equal(result.status, 0, file + " " + result.stderr);
+    const stdout = number === "13" ? "Hello, World\n3\n" : "";
+    assert.equal(result.stdout, stdout + "run roots [" + roots.get(number) + "]\n", file);
 }
-assert.equal(checked, roots.size);
-console.log("CLI:", checked, "checked outputs of", scripts.length, "numbered scripts");
+console.log("CLI: checked outputs of all", scripts.length, "numbered scripts");

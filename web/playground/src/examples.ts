@@ -18,6 +18,7 @@ import yulang2TupleArity from "../examples/yulang2-tuple-arity.yu?raw";
 import nondetList from "../../../examples/playground/nondet-list.yu?raw";
 import yulang2NondetList from "../examples/yulang2-nondet-list.yu?raw";
 import nondetOnce from "../../../examples/playground/nondet-once.yu?raw";
+import nondetQueue from "../../../examples/playground/nondet-queue.yu?raw";
 import allPaths from "../../../examples/playground/all-paths.yu?raw";
 import msplit from "../../../examples/playground/msplit.yu?raw";
 import interleave from "../../../examples/playground/interleave.yu?raw";
@@ -53,6 +54,7 @@ export const examples: Example[] = [
     { label: { ja: "タプルの要素数", en: "Tuple Arity" }, category: "errors", source: yulang2TupleArity },
     { label: { ja: "非決定 list", en: "Nondet List" }, category: "effects", source: yulang2NondetList },
     { label: { ja: "非決定 list（明示）", en: "Nondet List (explicit)" }, category: "effects", source: nondetList },
+    { label: { ja: "非決定 once", en: "Nondet Once" }, category: "effects", source: nondetQueue },
     { label: { ja: "最初の解（対角探索）", en: "First Answer (diagonal search)" }, category: "effects", source: nondetOnce },
     { label: { ja: "すべての経路", en: "All Paths" }, category: "effects", source: allPaths },
     { label: { ja: "探索の分割", en: "Splitting Search" }, category: "effects", source: msplit },

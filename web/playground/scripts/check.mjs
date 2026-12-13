@@ -37,6 +37,7 @@ assert.notEqual(partial, listen);
 assert.deepEqual(run(partial).roots, log.roots);
 for (const [file, expected] of [
     ["../examples/yulang2-effects.yu", "42\n"],
+    ["../../../examples/playground/nondet-queue.yu", "just (3, 4, 5)\n"],
     ["../../../examples/playground/list-update.yu", "[2, 6, 4]\n"],
     ["../../../examples/playground/string-match.yu", "GET color\nSET color = deep-blue\nuser alice\nunknown\n"],
 ]) {
