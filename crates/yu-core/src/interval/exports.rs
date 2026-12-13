@@ -93,8 +93,8 @@ impl<S: Scheme> Table<S> {
                 &mut constraints,
             );
             let arena = &mut source.arena;
-            let arg = arena.intern(Node::Atom(request.input));
-            let result = arena.intern(Node::Atom(request.output));
+            let arg = arena.atom(request.input);
+            let result = arena.atom(request.output);
             let target = arena.intern(Node::Arr(arg, result));
             let provided = arena.intern(Node::Hole(offer));
             constraints.push((provided, target));

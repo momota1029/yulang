@@ -1,4 +1,4 @@
-//! Compare structural acceptance and every input hole with Fresh.Interval.Rigid.
+//! Compare structural acceptance and every input hole with Fresh.Interval.Numeric.
 
 use std::collections::BTreeSet;
 use std::io::{self, BufRead};

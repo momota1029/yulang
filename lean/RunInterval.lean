@@ -1,6 +1,5 @@
 import Fresh.IntervalExport
-import Fresh.IntervalPairWitness
-import Fresh.IntervalMemoSolver
+import Fresh.IntervalNumeric
 
 /-! Differential solver inputs for the Rust interval kernel. -/
 namespace Fresh.Interval.Export
@@ -17,11 +16,10 @@ def witness (cs : Constraints) (solution : Option Assignment) :=
 
 def sample (fixed : List String) (cs : Constraints) : IO Unit := do
   let v := fun k => fixed.contains k
-  let expected := witness cs (Rigid.solve v cs)
-  let plan := Rigid.Pair.prepare v cs
-  unless witness cs (plan.map (Rigid.Pair.decode v)) == expected do
+  let expected := witness cs (Numeric.solve v cs)
+  unless witness cs (Numeric.prepare v cs) == expected do
     throw <| IO.userError s!"inconsistent pair witness on {repr cs}"
-  unless witness cs (Rigid.Memo.solve v cs) == expected do
+  unless witness cs (Numeric.memo v cs) == expected do
     throw <| IO.userError s!"inconsistent solvers on {repr cs}"
   let values := expected.map fun pairs => pairs.map fun (i,t) => (i,termJson t)
   IO.println (toJson (problemJson fixed cs,values)).compress
@@ -36,6 +34,16 @@ def cases : IO Unit := do
   let terms := [x,y,num,bit,I.any,wrap x,wrap y,wrap num,wrap .any,
     fn x num,fn bit y,fn (wrap x) y,fn y (wrap x)]
   sample [] []
+  for a in [num, I.atom .rat, .atom .float, bit, .atom .str, .any] do
+    for b in [num, I.atom .rat, .atom .float, bit, .atom .str, .any] do
+      sample [] [(a,x),(x,b)]
+      sample [] [(x,a),(x,b)]
+      sample [] [(fn a b,fn x y),(x,b),(y,a)]
+      sample [] [(fn a x,fn b y),(x,a),(y,b)]
+      for key in ["","x","xx","型"] do
+        for fixed in [[],[key]] do
+          sample fixed [(.field key a,.field key x),(x,b)]
+          sample fixed [(x,.field key a),(x,.field key b)]
   for fixed in [[],["box"]] do
     for a in terms do
       for b in terms do

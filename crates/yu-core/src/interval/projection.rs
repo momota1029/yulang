@@ -18,7 +18,9 @@ pub(crate) fn heads(bounds: &Bounds) -> HashMap<u64, HashSet<&str>> {
             continue;
         };
         for &j in &graph.lower[i] {
-            if let Node::Field(k, _) = nodes[j] {
+            if let Node::Field(k, _) = nodes[j]
+                && k != super::NUMBER
+            {
                 result
                     .entry(*slot)
                     .or_insert_with(HashSet::new)
@@ -35,7 +37,7 @@ pub(crate) fn heads(bounds: &Bounds) -> HashMap<u64, HashSet<&str>> {
 pub(crate) fn generalize(bounds: &Bounds) -> Option<Bounds> {
     let (source, edges) = lower(bounds);
     let nodes = &source.arena.nodes;
-    let graph = decision::checked(nodes, &edges, &vec![false; source.labels.len()])?;
+    let graph = decision::checked(nodes, &edges, &vec![false; source.labels.len() + 1])?;
     let labels = source.names();
     let mut table = Vec::new();
     for (i, targets) in graph.upper.iter().enumerate() {
@@ -60,7 +62,7 @@ fn lower(bounds: &Bounds) -> (Source<'_>, Vec<(Id, Id)>) {
 
 impl<'a> Source<'a> {
     fn names(&self) -> Vec<&'a str> {
-        let mut names = vec![""; self.labels.len()];
+        let mut names = vec![""; self.labels.len() + 1];
         for (&label, &id) in &self.labels {
             names[id] = label;
         }
@@ -74,6 +76,9 @@ impl<'a> Source<'a> {
             Node::Hole(_) => unreachable!("projection uses one flat namespace"),
             Node::Atom(b) => Term::Atom(b),
             Node::Any => Term::Any,
+            Node::Field(super::NUMBER, a) => {
+                Term::Atom(super::numeric_tag(a, |id| self.arena.nodes[id]))
+            }
             Node::Field(k, a) => Term::Field(names[k].to_owned(), child(a)),
             Node::Arr(a, b) => Term::Arr(child(a), child(b)),
         }
@@ -100,6 +105,23 @@ mod tests {
         assert!(table.contains(&(Hole(1), Hole(2))));
         assert!(table.contains(&(Hole(2), Hole(1))));
         assert!(table.iter().all(|(a, b)| a != b && *b != Any));
+    }
+
+    #[test]
+    fn numeric_labels_are_private_and_exported_bounds_retain_numeric_atoms() {
+        use crate::interval::Base::{Float, Rat};
+        let bounds = vec![
+            (Atom(Rat), Hole(0)),
+            (Hole(0), Atom(Float)),
+            (Field("".into(), Box::new(Atom(Int))), Hole(1)),
+        ];
+        let named = heads(&bounds);
+        assert!(!named.contains_key(&0));
+        assert_eq!(named[&1], HashSet::from([""]));
+        let table = generalize(&bounds).unwrap();
+        for edge in bounds {
+            assert!(table.contains(&edge));
+        }
     }
 
     #[test]

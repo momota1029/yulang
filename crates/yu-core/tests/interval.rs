@@ -102,3 +102,32 @@ fn invariant_child_checks_exact_equality_after_substitution() {
     p.invariant.push("cell".into());
     assert!(p.solve().is_none());
 }
+
+#[test]
+fn primitive_order_respects_function_variance_and_invariant_fields() {
+    use yu_core::interval::Base::{Float, Rat};
+    for (from, to) in [(Int, Rat), (Int, Float), (Rat, Float)] {
+        let p = problem(vec![
+            (Atom(from), Hole(1)),
+            (Hole(1), Atom(to)),
+            (arrow(Atom(to), Atom(from)), arrow(Atom(from), Atom(to))),
+        ]);
+        assert!(p.is_satisfiable());
+        for s in [p.solve(), p.prepare()] {
+            let s = s.unwrap();
+            let View::Atom(b) = s.get(1).view() else {
+                panic!()
+            };
+            assert!(from.below(b) && b.below(to));
+        }
+        assert!(!problem(vec![(arrow(Atom(from), Any), arrow(Atom(to), Any))]).is_satisfiable());
+        for label in ["", "x", "型"] {
+            let mut box_type = problem(vec![(field(label, Atom(from)), field(label, Atom(to)))]);
+            assert!(box_type.solve().is_some());
+            box_type.invariant.push(label.to_owned());
+            assert!(box_type.solve().is_none());
+            assert!(box_type.prepare().is_none());
+            assert!(!box_type.is_satisfiable());
+        }
+    }
+}

@@ -94,3 +94,22 @@ fn repeated_demands_reuse_only_the_same_signature() {
     assert_eq!(actual, entries);
     assert_eq!(ty, Scalar::Bool);
 }
+
+#[test]
+fn numeric_requests_and_scheme_bodies_use_the_same_order() {
+    use yu_core::interval::{
+        Base::{Float, Rat},
+        exports::Demand,
+    };
+    let request = |input, output| Demand {
+        target: 7,
+        input,
+        output,
+    };
+    let id = identity(1);
+    let widening = [request(Int, Rat), request(Rat, Float)];
+    assert!(id.solve(widening).is_some());
+    assert!(id.prepare(widening).is_some());
+    assert!(!id.is_satisfiable([request(Float, Int)]));
+    assert!(!identity(2).is_satisfiable([request(Int, Int), request(Float, Float)]));
+}

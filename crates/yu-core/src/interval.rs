@@ -1,4 +1,4 @@
-//! Finite structural type intervals, following Fresh.Interval.Rigid.
+//! Finite structural type intervals, following Fresh.Interval.Numeric.
 //! Solve simultaneous inequalities and independently check the resulting
 //! assignment. An invariant field forces equality of the complete child.
 
@@ -107,7 +107,7 @@ impl Source<'_> {
     }
 
     fn fixed(&self, invariant: &[String]) -> Vec<bool> {
-        let mut fixed = vec![false; self.labels.len()];
+        let mut fixed = vec![false; self.labels.len() + 1];
         for key in invariant {
             if let Some(&i) = self.labels.get(key.as_str()) {
                 fixed[i] = true;
@@ -163,7 +163,7 @@ impl Source<'_> {
 }
 
 fn owned_labels(names: HashMap<&str, Id>) -> Vec<String> {
-    let mut labels = vec![String::new(); names.len()];
+    let mut labels = vec![String::new(); names.len() + 1];
     for (key, i) in names {
         labels[i] = key.to_owned();
     }
@@ -220,20 +220,39 @@ pub enum View<'a> {
 }
 
 impl<'a> TypeRef<'a> {
-    /// Inspect one node without expanding shared subtrees.
-    pub fn view(self) -> View<'a> {
-        let child = |id| TypeRef(self.0, id);
-        let node = match &self.0.values {
+    fn node(self) -> Node {
+        match &self.0.values {
             Values::Ready(nodes) => nodes[self.1],
             Values::Deferred(plan) => plan.view(self.1),
-        };
-        match node {
+        }
+    }
+
+    /// Inspect one source node. A numeric atom needs at most two
+    /// additional reads of the private chain in the shared graph.
+    pub fn view(self) -> View<'a> {
+        let child = |id| TypeRef(self.0, id);
+        match self.node() {
             Node::Any => View::Any,
             Node::Atom(b) => View::Atom(b),
+            Node::Field(NUMBER, a) => View::Atom(numeric_tag(a, |id| child(id).node())),
             Node::Field(k, a) => View::Field(&self.0.labels[k], child(a)),
             Node::Arr(a, b) => View::Arr(child(a), child(b)),
             Node::Hole(_) => unreachable!("substitution leaves only closed values"),
         }
+    }
+}
+
+// Reserve a label id outside the user namespace, including the empty
+// string. This implements the fresh label of Fresh.Interval.Numeric.
+const NUMBER: usize = 0;
+
+fn numeric_tag(child: Id, read: impl Fn(Id) -> Node) -> Base {
+    match read(child) {
+        Node::Field(_, grandchild) => match read(grandchild) {
+            Node::Field(..) => Base::Int,
+            _ => Base::Rat,
+        },
+        _ => Base::Float,
     }
 }
 
@@ -263,6 +282,22 @@ struct Arena {
 }
 
 impl Arena {
+    /// Each extra covariant layer narrows the allowed precision. All
+    /// occurrences of numeric atoms share the same three interned nodes.
+    fn atom(&mut self, base: Base) -> Id {
+        let levels = match base {
+            Base::Int => 3,
+            Base::Rat => 2,
+            Base::Float => 1,
+            Base::Bool | Base::Str => return self.intern(Node::Atom(base)),
+        };
+        let mut child = self.intern(Node::Any);
+        for _ in 0..levels {
+            child = self.intern(Node::Field(NUMBER, child));
+        }
+        child
+    }
+
     fn intern(&mut self, n: Node) -> Id {
         *self.ids.entry(n).or_insert_with(|| {
             let id = self.nodes.len();
@@ -297,9 +332,9 @@ impl<'a> Source<'a> {
         let n = match t {
             Term::Hole(i) => Node::Hole(slot(*i)),
             Term::Any => Node::Any,
-            Term::Atom(b) => Node::Atom(*b),
+            Term::Atom(b) => return self.arena.atom(*b),
             Term::Field(label, a) => {
-                let next = self.labels.len();
+                let next = self.labels.len() + 1;
                 let key = *self.labels.entry(label).or_insert(next);
                 Node::Field(key, self.lower(a, slot))
             }

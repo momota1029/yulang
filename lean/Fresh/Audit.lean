@@ -10914,3 +10914,23 @@ def evaluate (m : Module) :=
 #guard (evaluate ⟨[0],fun _ => ⟨0,.binary 4 .add (quotient 1 2) (.lit 5 (.text "x"))⟩⟩).isNone
 
 end Fresh.Interval.UnionFlow.NumericTests
+
+namespace Fresh.Interval.Numeric.Tests
+open Refine
+#print axioms complete
+#print axioms sound
+#print axioms prepare_eq
+#print axioms memo_complete
+#print axioms memo_sound
+#print axioms expansion
+
+def cmp (a b : I) (inv := false) := (solve (fun _ => inv) [(a,b)]).isSome
+#guard cmp (.atom .int) (.atom .rat)
+#guard !cmp (.atom .float) (.atom .rat)
+#guard cmp (.arr (.atom .float) (.atom .int)) (.arr (.atom .rat) (.atom .rat))
+#guard !cmp (.arr (.atom .int) .any) (.arr (.atom .float) .any)
+#guard cmp (.field "" (.atom .int)) (.field "" (.atom .float))
+#guard !cmp (.field "" (.atom .int)) (.field "" (.atom .float)) true
+#guard (prepare (fun _ => false) [(.atom .int,.hole 0),(.hole 0,.atom .rat)]).isSome
+#guard !(memo (fun _ => false) [(.atom .float,.hole 0),(.hole 0,.atom .int)]).isSome
+end Fresh.Interval.Numeric.Tests

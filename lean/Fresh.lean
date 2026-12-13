@@ -37,6 +37,7 @@ import Fresh.UnionAnnotation
 import Fresh.UnionCapturedProgram
 import Fresh.UnionProgramBridge
 import Fresh.UnionNumericProgram
+import Fresh.IntervalNumeric
 import Fresh.EffectReplyTyping
 import Fresh.EffectRole
 import Fresh.RoleDemand
