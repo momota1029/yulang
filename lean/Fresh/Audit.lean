@@ -127,6 +127,11 @@ open Fresh
 #print axioms Fresh.Effect.Errors.miss
 #print axioms Fresh.Effect.Errors.forward
 #print axioms Fresh.Effect.Errors.size
+#print axioms Fresh.Effect.Packet.restore
+#print axioms Fresh.Effect.Packet.criterion
+#print axioms Fresh.Effect.Packet.slots
+#print axioms Fresh.Effect.Packet.compile
+#print axioms Fresh.Effect.Packet.exact
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold

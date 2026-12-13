@@ -27,6 +27,7 @@ import Fresh.ScriptCenters
 import Fresh.ScriptPorts
 import Fresh.ScriptEcho
 import Fresh.ScriptError
+import Fresh.ScriptPacket
 import Fresh.ScriptBind
 import Fresh.ScriptEscape
 import Fresh.ScriptDispatch
