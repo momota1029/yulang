@@ -247,6 +247,11 @@ open Fresh
 #print axioms Fresh.WordProgram.work
 #print axioms Fresh.WordProgram.charged
 #print axioms Fresh.WordProgram.end_to_end
+#print axioms Fresh.WordControl.steps
+#print axioms Fresh.WordControl.value
+#print axioms Fresh.WordControl.trace
+#print axioms Fresh.WordControl.compiled
+#print axioms Fresh.WordControl.end_to_end
 #print axioms Fresh.ScriptPermission.meet_allows
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch
