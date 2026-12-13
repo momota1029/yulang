@@ -208,7 +208,7 @@ impl Driver<'_> {
         }
         let counter = Data::Scalar(Base::Int, index.clone());
         let item = match sequence {
-            Some(xs) => self.list_index(xs, index.clone()),
+            Some(xs) => self.list_step(xs, index.clone()),
             None => counter.clone(),
         };
         self.bind(&mut local, &pattern, item, site)?;

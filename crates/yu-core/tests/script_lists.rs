@@ -186,3 +186,23 @@ $ys"
         );
     }
 }
+
+#[test]
+fn a_multi_shot_loop_revisits_the_correct_chunk_on_each_branch() {
+    let roots = search(
+        "all_paths {my $n=0; for i in [1, ..[2,3]]: &n=$n+(if flip::coin(): i else: 0); $n}",
+    );
+    assert_eq!(roots, ["[6, 3, 4, 1, 5, 2, 3, 0]"]);
+}
+
+#[test]
+fn shortened_iteration_can_leave_before_the_other_shared_branches() {
+    let mut src = String::from("my xs0=[10,20]\n");
+    for i in 0..15 {
+        src.push_str(&format!("my xs{}=xs{i}+xs{i}\n", i + 1));
+    }
+    src.push_str("xs15[65535]\nfor n in xs15: {say n; last}");
+    let (roots, out) = run(&src);
+    assert_eq!(roots, ["20", "()"]);
+    assert_eq!(out, "10\n");
+}

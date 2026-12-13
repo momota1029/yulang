@@ -65,6 +65,7 @@ open Fresh
 #print axioms Fresh.ScriptList.Chunk.linear
 #print axioms Fresh.ScriptList.Chunk.flatten_exact
 #print axioms Fresh.ScriptList.Chunk.index
+#print axioms Fresh.ScriptList.Chunk.seek_exact
 #print axioms Fresh.ScriptList.Chunk.append_fits
 #print axioms Fresh.ScriptList.read_merge
 #print axioms Fresh.ScriptList.center

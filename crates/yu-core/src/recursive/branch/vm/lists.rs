@@ -1,6 +1,6 @@
 //! §3.2. Immutable chunks (Fresh.ScriptList). Concatenation shares both
-//! operands. A consumer materializes a contiguous slice at most once per
-//! root, even if aliases or several resumptions traverse the same list.
+//! operands. Indexed reads and loops traverse chunks. Only consumers
+//! requiring the entire array request the shared flat cache.
 use super::{Slot, Value};
 use crate::{
     fatal::{self, Exit},
@@ -9,6 +9,9 @@ use crate::{
 };
 use num_bigint::BigInt;
 use std::{cell::OnceCell, fmt::Write, rc::Rc};
+
+mod walk;
+pub(super) use walk::Walks;
 
 #[derive(Clone)]
 pub(crate) struct Instruction {
@@ -29,6 +32,7 @@ pub(crate) enum Op {
         no: usize,
     },
     Read(usize, usize),
+    Walk(usize, usize),
     Length(usize),
     Show(usize, bool),
     Replace {
@@ -65,7 +69,9 @@ impl Instruction {
         let input = |i, ty| !list(i) && mask(i).is_some_and(|m| m.subset(ty));
         let sequence = |i| list(i) && mask(i).is_some();
         match &self.op {
-            Op::Read(xs, key) => !list(self.to) && feeds(*xs, true) && input(*key, int),
+            Op::Read(xs, key) | Op::Walk(xs, key) => {
+                !list(self.to) && feeds(*xs, true) && input(*key, int)
+            }
             Op::Length(xs) => !list(self.to) && sequence(*xs) && int.subset(out),
             Op::Show(xs, _) => {
                 !list(self.to) && sequence(*xs) && Union::atom(Base::Str).subset(out)
@@ -86,7 +92,7 @@ impl Instruction {
         }
     }
 
-    pub(super) fn execute(&self, cells: &[Slot]) -> Option<Exit<Slot>> {
+    pub(super) fn execute(&self, cells: &[Slot], walks: &mut Walks) -> Option<Exit<Slot>> {
         let values = |i: usize| Some(&cells.get(i)?.atom()?.value);
         let number = |i| match values(i)? {
             Value::Num(n) => Some(n),
@@ -122,9 +128,20 @@ impl Instruction {
             }
             Op::Read(xs, key) => {
                 return Some(
-                    fatal::index(list(*xs)?.slice(), number(*key)?)
+                    fatal::checked_index(list(*xs)?, number(*key)?)
                         .map(|v| Slot::scalar(v.clone())),
                 );
+            }
+            Op::Walk(xs, key) => {
+                let xs = list(*xs)?;
+                let key = number(*key)?;
+                if let Ok(i) = usize::try_from(key)
+                    && i < xs.len()
+                {
+                    Slot::scalar(walks.at(self.to, xs, i)?)
+                } else {
+                    return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
+                }
             }
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
             Op::Show(xs, debug) => {
@@ -146,12 +163,12 @@ impl Instruction {
                 index,
                 item,
             } => {
-                let xs = list(*source)?.slice();
+                let xs = list(*source)?;
                 let key = number(*index)?;
-                if let Exit::Abort(msg) = fatal::index(xs, key) {
+                if let Exit::Abort(msg) = fatal::checked_index(xs, key) {
                     return Some(Exit::Abort(msg));
                 }
-                let mut copy = xs.to_vec();
+                let mut copy = xs.slice().to_vec();
                 copy[usize::try_from(key).ok()?] = values(*item)?.clone();
                 Slot::List(List::leaf(copy))
             }
@@ -248,6 +265,42 @@ impl List {
     }
 }
 
+impl fatal::Indexed for List {
+    type Item = Value;
+
+    fn len(&self) -> usize {
+        List::len(self)
+    }
+
+    // ScriptList.Chunk.seek_exact. Skip an entire left subtree by
+    // subtracting its cached length. A flat cache is optional.
+    fn get(&self, mut i: usize) -> Option<&Value> {
+        let mut tree = self;
+        if i >= tree.len() {
+            return None;
+        }
+        loop {
+            match tree.0.as_deref()? {
+                Node::Leaf(xs) => return xs.get(i),
+                Node::Link {
+                    left, right, flat, ..
+                } => {
+                    if let Some(xs) = flat.get() {
+                        return xs.get(i);
+                    }
+                    let n = left.len();
+                    if i < n {
+                        tree = left
+                    } else {
+                        i -= n;
+                        tree = right
+                    }
+                }
+            }
+        }
+    }
+}
+
 // A long chain of appends must not use the native stack to release it.
 // Stop at a shared subtree. Its last owner will reclaim it later.
 impl Drop for List {
@@ -280,6 +333,28 @@ impl Drop for List {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sparse_lookup_visits_only_one_path_without_populating_the_cache() {
+        let mut xs = List::leaf(vec![Value::Bit(false), Value::Bit(true)]);
+        for _ in 0..28 {
+            xs = xs.append(&xs).unwrap();
+        }
+        let n = xs.len();
+        assert_eq!(n, 1 << 29);
+        for i in [0, 1, 249, n / 2, n - 1] {
+            assert_eq!(
+                fatal::checked_index(&xs, &BigInt::from(i)),
+                Exit::Return(&Value::Bit(i % 2 == 1))
+            );
+        }
+        assert!(matches!(fatal::checked_index(&xs,&BigInt::from(n)),
+            Exit::Abort(m) if m.as_ref()=="index 536870912 out of bounds for length 536870912"));
+        let Node::Link { flat, .. } = xs.0.as_deref().unwrap() else {
+            panic!("missing branch")
+        };
+        assert!(flat.get().is_none());
+    }
+
     #[test]
     fn skewed_shared_chunks_materialize_once_and_release_iteratively() {
         let mut xs = List::default();

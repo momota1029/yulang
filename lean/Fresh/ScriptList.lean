@@ -90,6 +90,34 @@ theorem flatten_exact (todo : List (Chunk α)) :
 theorem index (t : Chunk α) (i : Nat) : (flatten [t])[i]? = t.items[i]? := by
   simp [flatten_exact]
 
+def height : Chunk α → Nat
+  | .leaf _ => 1
+  | .link _ l r => 1 + max l.height r.height
+
+/-- Number of inspected nodes and the result of a single lookup.
+    Stored sizes permit skipping the unused side without flattening it. -/
+def seek : Chunk α → Nat → Nat × Option α
+  | .leaf xs, i => (1,xs[i]?)
+  | .link _ l r, i =>
+    let next := if i < l.count then l.seek i else r.seek (i-l.count)
+    (1+next.1,next.2)
+
+theorem seek_exact (t : Chunk α) (h : t.valid) (i : Nat) :
+    (t.seek i).2 = (flatten [t])[i]? ∧ (t.seek i).1 ≤ t.height := by
+  rw [index]
+  induction t generalizing i with
+  | leaf => exact ⟨rfl,Nat.le_refl _⟩
+  | link n l r a b =>
+    obtain ⟨hl,hr,_⟩ := h
+    have len := length l hl
+    by_cases lt : i < l.count
+    · obtain ⟨read,cost⟩ := a hl i
+      simp only [seek,lt,ite_true,items,List.getElem?_append_left (show i < l.items.length by omega),height]
+      exact ⟨read,by omega⟩
+    · obtain ⟨read,cost⟩ := b hr (i-l.count)
+      simp only [seek,ite_eq_right lt,items,List.getElem?_append_right (show l.items.length ≤ i by omega),len,height]
+      exact ⟨read,by omega⟩
+
 def fits (p : α → Prop) (t : Chunk α) := ∀ x ∈ t.items, p x
 
 theorem append_fits {l r : Chunk α} (a : l.valid) (b : r.valid) (p : α → Prop) :

@@ -255,6 +255,7 @@ impl Program {
             .resize(exe.0.initializers, Slot::scalar(Value::Bit(false)));
         let mut choices = choices::Choices::default();
         let mut handlers = handlers::Runtime::default();
+        let mut walks = lists::Walks::default();
         let mut pc = 0;
         while let Some(step) = steps.get(pc) {
             pc += 1;
@@ -263,7 +264,7 @@ impl Program {
                     pc = handlers.execute(op, pc, steps, &mut machine.stack, &mut choices)?;
                 }
                 Step::List(ref op) => {
-                    let slot = match op.execute(&machine.stack)? {
+                    let slot = match op.execute(&machine.stack, &mut walks)? {
                         Exit::Return(slot) => slot,
                         Exit::Abort(msg) => return Some(Exit::Abort(msg)),
                     };

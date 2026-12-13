@@ -163,6 +163,11 @@ impl Driver<'_> {
         Data::Inferred(self.element(ListOp::Read(xs, key), Expr::Read(xs + 1)))
     }
 
+    pub(super) fn list_step(&mut self, xs: usize, key: Expr) -> Data {
+        let key = self.slot(key);
+        Data::Inferred(self.element(ListOp::Walk(xs, key), Expr::Read(xs + 1)))
+    }
+
     pub(super) fn list_end(&mut self, xs: usize) -> Expr {
         let len = self.element(ListOp::Length(xs), Expr::Literal(Value::Num(0.into())));
         Expr::Binary(
