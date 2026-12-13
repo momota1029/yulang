@@ -59,6 +59,11 @@ open Fresh
 #print axioms Fresh.ScriptHandler.multishot
 #print axioms Fresh.ScriptHandler.unchanged
 #print axioms Fresh.ScriptHandler.elide
+#print axioms Fresh.ScriptTail.outside
+#print axioms Fresh.ScriptTail.install
+#print axioms Fresh.ScriptTail.parallel
+#print axioms Fresh.ScriptTail.rotate
+#print axioms Fresh.ScriptTail.cost
 #print axioms Fresh.ScriptEscape.exact
 #print axioms Fresh.ScriptEscape.size
 #print axioms Fresh.ScriptEscape.escape
