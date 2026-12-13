@@ -17,6 +17,7 @@ pub(super) fn read(
         match n.kind() {
             K::BindingStatement => scope.binding(&n),
             K::LambdaExpression => scope.lambda(&n),
+            K::CaseArm | K::CatchArm => scope.arm(&n),
             K::IdentifierExpression | K::PrefixOperatorUse => {
                 let Some(t) = tokens(&n).next() else { continue };
                 self_reference |= t.text() == name;
@@ -72,6 +73,27 @@ impl Scope {
             for arg in part.children() {
                 self.pattern(&arg, n);
             }
+        }
+    }
+
+    // The guard and body share these bindings. A pattern may itself
+    // refer to the outer scope, so delay hiding until after all patterns.
+    fn arm(&mut self, arm: &Node) {
+        self.advance(arm.text_range().start().into());
+        let mut bound = HashSet::new();
+        let mut start = None;
+        for pat in arm.children().take_while(|n| n.kind() == K::Pattern) {
+            start = Some(pat.text_range().end().into());
+            // Leave malformed patterns to the pattern checker.
+            if binders::arm_names(&pat, &mut bound).is_err() {
+                return;
+            }
+        }
+        if let Some(pc) = start
+            && !bound.is_empty()
+        {
+            self.pending
+                .push((pc, arm.text_range().end().into(), bound));
         }
     }
 

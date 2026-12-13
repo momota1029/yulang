@@ -15,7 +15,7 @@ pub(super) fn exports(root: &Node) -> Result<(), Diagnostic> {
             Some(K::PubKw | K::OurKw)
         ) && let Some(pat) = header.first_child()
         {
-            collect(&pat, &mut public)?;
+            collect::<false>(&pat, &mut public)?;
         }
     }
     Ok(())
@@ -27,27 +27,59 @@ pub(super) fn distinct(pat: &Node) -> Result<(), Diagnostic> {
 
 pub(super) fn names(pat: &Node) -> Result<HashSet<String>, Diagnostic> {
     let mut bound = HashSet::new();
-    collect(pat, &mut bound)?;
+    collect::<false>(pat, &mut bound)?;
     Ok(bound)
 }
 
-fn collect(node: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
+pub(super) fn arm_names(pat: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
+    collect::<true>(pat, seen)
+}
+
+fn collect<const ARM: bool>(node: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
     match node.kind() {
+        K::Pattern if ARM => {
+            // Every alternative must bind the same names. Inspect only
+            // the first alternative and the aliases on the disjunction.
+            // In `owner::op payload, k` the path does not bind owner.
+            let mut parts = node.children();
+            let mut head = parts.next();
+            for tail in parts {
+                match tail.kind() {
+                    K::PatternPathTail => head = None,
+                    K::PatternCallTail | K::PatternMlApplicationTail => {
+                        head = None;
+                        for arg in tail.children() {
+                            arm_names(&arg, seen)?;
+                        }
+                    }
+                    K::PatternAliasTail => {
+                        let id = identifier(&tail)?;
+                        if id != "_" {
+                            seen.insert(id);
+                        }
+                    }
+                    _ => (),
+                }
+            }
+            if let Some(h) = head {
+                arm_names(&h, seen)?;
+            }
+        }
         K::Pattern => {
             // Tails are formal parameters or annotations. They never
             // introduce names in the enclosing scope.
             if let Some(head) = node.first_child() {
-                collect(&head, seen)?;
+                collect::<ARM>(&head, seen)?;
             }
         }
         K::ParenthesizedPattern | K::RecordPattern | K::RecordPatternSpreadItem => {
             for child in node.children() {
-                collect(&child, seen)?;
+                collect::<ARM>(&child, seen)?;
             }
         }
         K::IdentifierPattern | K::RecordPatternField => {
             if let Some(sub) = node.children().find(|n| n.kind() == K::Pattern) {
-                return collect(&sub, seen);
+                return collect::<ARM>(&sub, seen);
             }
             let name = match tokens(node).next() {
                 Some(t) if t.kind() == K::SigilIdentifier => t.text().to_owned(),

@@ -18,6 +18,18 @@ fn run(src: &str) -> Vec<String> {
 }
 
 #[test]
+fn case_imports_resolve_at_the_original_arm() {
+    let src = "my n=100\nmod m:\n    my n=42\n    pub f x=case x: 1 -> n, _ -> 0\nm::f 1";
+    assert_eq!(run(src), ["42"]);
+    let src =
+        "mod a:\n    pub n=42\nmod b:\n    pub n=10\nuse a::*\nuse b::*\ncase 1: 1 -> n, _ -> 0";
+    assert_eq!(
+        compile(src).err().unwrap().cause,
+        Cause::Ambiguous("n".into())
+    );
+}
+
+#[test]
 fn lexical_parents_and_qualified_exports_are_distinct() {
     for src in [
         "my secret=41\nmod inner:\n    pub get=secret+1\ninner::get",

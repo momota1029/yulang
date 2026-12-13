@@ -603,7 +603,9 @@ impl<A> Scope<'_, A> {
             }
             None => self
                 .external
-                .and_then(|read| read(id))
+                .map(|read| read(id, n))
+                .transpose()?
+                .flatten()
                 .map(Name::from)
                 .ok_or_else(|| error(n, Cause::Unknown(id.to_owned()))),
         }

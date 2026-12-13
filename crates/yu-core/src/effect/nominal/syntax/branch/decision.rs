@@ -138,7 +138,9 @@ impl<A> Scope<'_, A> {
             && identifier(head)? == "again"
             && !self.locals.iter().flatten().any(|x| x == "again")
             && !self.names.contains_key("again")
-            && self.external.is_none_or(|read| read("again").is_none())
+            && self
+                .external
+                .is_none_or(|read| matches!(read("again", head), Ok(None)))
             && field.kind() == K::MlArgument
         {
             label_name(&one(&argument(field)?, K::IdentifierExpression)?)
@@ -220,7 +222,7 @@ impl From<Import> for Name {
     }
 }
 
-pub(super) type Lookup<'a> = dyn Fn(&str) -> Option<Import> + 'a;
+pub(super) type Lookup<'a> = dyn Fn(&str, &Node) -> Result<Option<Import>, Diagnostic> + 'a;
 
 pub(in super::super) enum Dispatch {
     Lifted(Vec<(Function, Node)>),
@@ -256,7 +258,7 @@ impl Prelude {
             labels: Vec::new(),
             external: Some(read),
         };
-        // Nested cases can close over the enclosing argument only in
+        // Captured arguments, resumes and effectful procedures can require
         // the caller's frame. Retain the coverage check from scalar_arms.
         match scope.lift_arms(case, arms) {
             Err(d) if in_place(&d) => return Ok(Dispatch::Caller { covered: true }),

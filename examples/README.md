@@ -78,6 +78,24 @@ say (h (ask::get() * 10 + ask::get()))
 相互再帰や、複数の呼び出し経路が同じ送信位置に合流する場合は、
 要求の前後関係を有限の表にまとめる。繰り返しの正確な回数はこの表に残らない。
 
+### case の判定対象、ガード、本体から操作を送る
+
+```yulang
+act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> both (k 2) + both (k 3)
+my wrap(x:'a):int = both (case (send x): 2 if send x == 2 -> send x, _ -> 20)
+my send(x:'b):int = ask::get()
+say (wrap 42)
+```
+
+最初の要求に `3` を返すとパターンが外れ、`20` を得る。
+最初が `2` で次が `3` ならガードが偽になり、やはり `20` を得る。
+どちらも `2` の経路だけが本体の要求に進み、そこで `2` と `3` を得る。
+表示は全経路を合計した `45` になる。各段で `both` を設置し直すので、
+ガードや本体で送る要求にも同じ操作の処理を適用できる。
+
 ### 再帰呼び出しで型引数を変える
 
 [polymorphic-depth.yu](playground/polymorphic-depth.yu) の `depth` は再帰のたびに

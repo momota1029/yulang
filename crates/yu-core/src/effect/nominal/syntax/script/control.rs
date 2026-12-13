@@ -66,24 +66,29 @@ impl Driver<'_> {
                 &case,
                 &self.types,
                 self.library.next_symbol(),
-                &|id| match env.get(id).or_else(|| self.globals.get(id))? {
-                    Data::Scalar(_, Expr::Literal(v)) => Some(Import::Literal(v.clone())),
-                    Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)) => {
-                        Some(Import::Capture(i - 1))
-                    }
-                    Data::Function(f) => self.library.symbol(id, &f.body).map(Import::Function),
-                    _ => None,
+                &|id, site| {
+                    let value = match env.get(id) {
+                        Some(value) => value,
+                        None => match self.lookup_global(env, id, site)? {
+                            Some(value) => value,
+                            None => return Ok(None),
+                        },
+                    };
+                    let import = match value {
+                        Data::Scalar(_, Expr::Literal(v)) => Import::Literal(v.clone()),
+                        Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)) => {
+                            Import::Capture(i - 1)
+                        }
+                        Data::Function(f) => Import::Function(
+                            self.library
+                                .symbol(id, &f.body)
+                                .ok_or_else(|| unsupported(site))?,
+                        ),
+                        _ => return Err(unsupported(site)),
+                    };
+                    Ok(Some(import))
                 },
-            );
-            let defs = match defs {
-                Err(d)
-                    if case.label.is_none()
-                        && matches!(&d.cause,Cause::Unknown(name) if matches!(env.get(name),Some(Data::Resume(_)))) =>
-                {
-                    return self.caller_case(env, subject, &case.block, true);
-                }
-                other => other?,
-            };
+            )?;
             let defs = match defs {
                 Dispatch::Lifted(defs) => defs,
                 Dispatch::Caller { covered } => {

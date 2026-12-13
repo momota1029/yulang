@@ -148,3 +148,74 @@ fn local_names_do_not_create_back_edges_to_the_enclosing_handler() {
         }
     }
 }
+
+fn with_case(caller: &str, callee: &str) -> [String; 2] {
+    let wrap = format!("my wrap(x:'a):int = both ({caller})");
+    let send = format!("my send(x:'b):int = {callee}");
+    [
+        format!("{WRAP}{wrap}\n{send}\nwrap 42"),
+        format!("{WRAP}{send}\n{wrap}\nwrap 42"),
+    ]
+}
+
+#[test]
+fn arm_binders_do_not_introduce_recursive_handler_dependencies() {
+    for body in [
+        "case 1: wrap if wrap == 1 -> ask::get(), _ -> ask::get()",
+        "case (1,2): (wrap, _) -> ask::get()+wrap-1",
+        "case 1: 1 | 2 as wrap -> ask::get()+wrap-1, _ -> ask::get()",
+        "case (:id 1): :id wrap -> ask::get()+wrap-1",
+        "catch ask::get(): ask::get(), wrap -> wrap (ask::get())",
+    ] {
+        for src in with_case("send x", body) {
+            assert_eq!(run(&src), ["5"]);
+        }
+    }
+    let clause = "catch relay::put 1: relay::put wrap, k -> k (ask::get() + wrap - 1)";
+    for src in with_case("send x", clause) {
+        let source = format!("act relay:\n    our put: int -> int\n{src}");
+        assert_eq!(run(&source), ["5"]);
+    }
+}
+
+#[test]
+fn an_effectful_arm_or_guard_runs_in_the_enclosing_frame() {
+    for (caller, expected) in [
+        ("case 1: send if false -> send, _ -> send x", "5"),
+        ("case 1: 0 as send -> send, _ -> send x", "5"),
+        ("{my n=(case 1: send -> send);send x}", "5"),
+        ("case 1: 0 -> send x, _ -> 0", "0"),
+        ("case 1: 1 if send x == 2 -> 10, _ -> 20", "30"),
+    ] {
+        for src in with_case(caller, "ask::get()") {
+            assert_eq!(run(&src), [expected]);
+        }
+    }
+    for src in with_case("case 1: 1 -> send x", "ask::get()") {
+        assert_eq!(compile(&src).err().unwrap().cause, Cause::NonExhaustiveCase);
+    }
+    for src in with_case("case 1: 1 -> send x, _ -> missing x", "ask::get()") {
+        assert_eq!(
+            compile(&src).err().unwrap().cause,
+            Cause::Unknown("missing".into())
+        );
+    }
+}
+
+#[test]
+fn the_scrutinee_guard_and_body_suspend_at_distinct_sites() {
+    let case = "case (send x): 2 if send x == 2 -> send x, _ -> 20";
+    for src in with_case(case, "ask::get()") {
+        let shallow = src.replace("k 2 + k 3", "k 2");
+        unhandled(&shallow);
+        unhandled(&shallow.replace("wrap 42", "both (wrap 42)"));
+        assert_eq!(
+            run(&shallow.replace("wrap 42", "both (both (wrap 42))")),
+            ["2"]
+        );
+        // The two failure branches each contribute 20. The final
+        // successful arm is resumed with both replies, 2 and 3.
+        let all = src.replace("k 2 + k 3", "both (k 2) + both (k 3)");
+        assert_eq!(run(&all), ["45"]);
+    }
+}
