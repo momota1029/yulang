@@ -12,6 +12,7 @@ impl Data {
     pub(super) fn require(self, kind: Base, site: &Node) -> Check<Expr> {
         match self {
             Self::Scalar(b, e) if b == kind => Ok(e),
+            Self::Never(None) => Ok(lists::center(&[])),
             Self::Inferred(e) | Self::Never(Some(e)) => {
                 Ok(Expr::Ascribe(Union::atom(kind), Box::new(e)))
             }
@@ -23,6 +24,9 @@ impl Data {
         match self {
             Self::Scalar(b, e) => Ok((Some(b), e)),
             Self::Inferred(e) | Self::Never(Some(e)) => Ok((None, e)),
+            // A nonresumable operation has no reply register. Its dead
+            // scalar uses impose the same empty union as an empty span.
+            Self::Never(None) => Ok((None, lists::center(&[]))),
             _ => Err(mismatch(site)),
         }
     }

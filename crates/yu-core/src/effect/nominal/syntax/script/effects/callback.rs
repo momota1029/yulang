@@ -78,6 +78,9 @@ impl Data {
                 }
             }
             Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).protect_fields(caller),
+            Self::Variant(_, origin) => {
+                origin.get_or_insert_with(|| Rc::new(caller.visible.clone()));
+            }
             v if v.callable() => {
                 let cb = Callback::cross(caller, v.clone(), Rc::new(Permission::Hidden));
                 *v = Data::Callback(Rc::new(cb));
@@ -105,6 +108,27 @@ impl Callback {
 }
 
 impl Driver<'_> {
+    // The payload is unpacked only after the VM knows its producing
+    // site. Crossing another boundary must preserve the first origin.
+    pub(in super::super) fn dispatch_variant(
+        &mut self,
+        slot: usize,
+        origin: Option<Rc<Visibility>>,
+        site: &Node,
+        mut apply: impl FnMut(&mut Self, Data) -> Check<Data>,
+    ) -> Check<Data> {
+        let caller = origin.map(|v| Env {
+            visible: Rc::unwrap_or_clone(v),
+            ..Env::default()
+        });
+        self.dispatch(slot, site, |d, mut v| {
+            if let Some(env) = &caller {
+                v.protect_fields(env);
+            }
+            apply(d, v)
+        })
+    }
+
     pub(in super::super) fn hidden_callback(&self, env: &Env, mut arg: Data) -> Data {
         if !self.effects.catalog.ops.is_empty() {
             arg.protect_fields(env);

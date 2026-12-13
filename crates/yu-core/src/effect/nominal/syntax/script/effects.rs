@@ -50,6 +50,7 @@ enum Port {
     Scalar(usize),
     Sequence(usize),
     Closure(usize),
+    Variant(usize),
     Never,
 }
 
@@ -110,6 +111,12 @@ impl Driver<'_> {
             Data::Never(_) => Ok(Port::Never),
             Data::Sequence(i) => Ok(Port::Sequence(i)),
             Data::Closure(i) => Ok(Port::Closure(i)),
+            Data::Variant(i, None) => Ok(Port::Variant(i)),
+            Data::Variant(i, origin) => {
+                let value = self.dispatch_variant(i, origin, site, |_, v| Ok(v))?;
+                self.port(value, site)
+            }
+            v @ Data::Symbol(..) => self.close_value(v, site),
             f if f.callable() => self.close_value(f, site),
             Data::Scalar(_, e) | Data::Inferred(e) => Ok(Port::Scalar(self.slot(e))),
             _ => Err(unsupported(site)),
@@ -206,7 +213,8 @@ impl Driver<'_> {
             }
             // A recursive join has only its normal-return alternatives
             // at this point. Do not dispatch an incomplete tag table.
-            Port::Closure(_) if wrap => return Err(unsupported(site)),
+            Port::Closure(_) | Port::Variant(_) if wrap => return Err(unsupported(site)),
+            Port::Variant(i) => Port::Variant(self.copy_closure(i, site)?),
             Port::Closure(i) => Port::Closure(self.copy_closure(i, site)?),
             x => x,
         };
@@ -294,7 +302,7 @@ impl Driver<'_> {
 
 impl Port {
     fn slot(self) -> Option<usize> {
-        if let Self::Scalar(i) | Self::Sequence(i) | Self::Closure(i) = self {
+        if let Self::Scalar(i) | Self::Sequence(i) | Self::Closure(i) | Self::Variant(i) = self {
             Some(i)
         } else {
             None
@@ -306,6 +314,7 @@ impl Port {
             Self::Never => Data::Never(None),
             Self::Sequence(i) => Data::Sequence(i),
             Self::Closure(i) => Data::Closure(i),
+            Self::Variant(i) => Data::Variant(i, None),
             Self::Scalar(i) => match ty {
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
                 _ => Data::Inferred(Expr::Read(i + 1)),

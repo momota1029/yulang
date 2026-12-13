@@ -111,3 +111,69 @@ fn the_reply_and_all_possible_targets_are_checked_before_execution() {
     let src = format!("{bad}my f=suspend (ask::get()+1)\nf 1");
     assert!(compile(&src).is_err());
 }
+
+#[test]
+fn a_saved_symbol_can_be_opened_twice_and_return_another_suspension() {
+    let src = include_str!("../../../examples/playground/step-search.yu");
+    assert_eq!(run(src).1, "[11, 12]\n[21, 22]\n");
+}
+
+#[test]
+fn a_shared_symbol_uses_the_environment_of_the_returning_site() {
+    let src = r#"act search:
+    our pick: () -> bool
+    our reject: () -> never
+my step(action: [search] _) = catch action:
+    search::reject(), _ -> :none
+    search::pick(), k -> :more k
+    x -> :done x
+my empty () = search::reject()
+my split(action: [search] _) = catch action:
+    search::reject(), _ -> :none
+    search::pick(), k -> :some (k true, \() -> k false)
+    x -> :some (x, empty)
+my first = split {say 1; my n=search::pick(); say n; if n: 40 else: 2}
+say 0
+case first:
+    :none -> 0
+    :some (x, rest) -> x + (case step(rest()): :done y -> y, :more k -> 0, :none -> 0)
+"#;
+    let (roots, writes) = run(src);
+    assert_eq!(roots, ["()", "42"]);
+    assert_eq!(writes, "1\ntrue\n0\nfalse\n");
+    let action = "{say 1; my n=search::pick(); say n; if n: 40 else: 2}";
+    assert_eq!(run(&src.replace(action, "8")).0, ["()", "8"]);
+    assert_eq!(
+        run(&src.replace(action, "(search::reject())")).0,
+        ["()", "0"]
+    );
+    let missing = src.replace("    :none -> 0\n", "");
+    assert!(matches!(
+        compile(&missing).err().unwrap().cause,
+        Cause::InconsistentTypes
+    ));
+}
+
+#[test]
+fn a_suspended_callback_inside_a_symbol_is_still_protected() {
+    let src = r#"act ask:
+    our get: () -> int
+my suspend (a: [ask] _) = catch a:
+    ask::get(), k -> :wait k
+    v -> :done v
+my later = suspend (ask::get()+ask::get())
+my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outer (a:[ask] _) = catch a: ask::get(), k -> k 42
+my call data = case data:
+    :wait k -> h (k 10)
+    :done x -> x
+outer (call later)"#;
+    assert_eq!(run(src).0, ["52"]);
+    let forwarded = src.replace("case data:", "case (catch data: x -> x):");
+    assert_eq!(run(&forwarded).0, ["52"]);
+    let unhandled = src.replace("outer (call later)", "call later");
+    assert!(matches!(
+        compile(&unhandled).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}

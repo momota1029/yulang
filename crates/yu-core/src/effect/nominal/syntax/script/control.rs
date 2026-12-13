@@ -102,9 +102,17 @@ impl Driver<'_> {
         if case.label.is_some() {
             return Err(unsupported(n));
         }
-        let arms = case.block;
+        if let Data::Variant(slot, origin) = subject {
+            return self.dispatch_variant(slot, origin, n, |d, v| {
+                d.symbol_case(env, v, &case.block, &case.subject)
+            });
+        }
+        self.symbol_case(env, subject, &case.block, &case.subject)
+    }
+
+    fn symbol_case(&mut self, env: &Env, subject: Data, arms: &Node, site: &Node) -> Check<Data> {
         let Data::Symbol(label, payload) = subject else {
-            return Err(mismatch(&case.subject));
+            return Err(mismatch(site));
         };
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let mut parts = arm.children();
@@ -134,7 +142,7 @@ impl Driver<'_> {
             }
             return self.expr(&mut local, &body);
         }
-        Err(mismatch(&case.subject))
+        Err(mismatch(site))
     }
 
     pub(super) fn assign(&mut self, env: &mut Env, site: &Node, nodes: &[Node]) -> Check<Data> {

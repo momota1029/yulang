@@ -267,6 +267,7 @@ enum Data {
     Callback(Rc<effects::Callback>),
     Resume(Rc<effects::Resumption>),
     Closure(usize),
+    Variant(usize, Option<Rc<effects::Visibility>>),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     Function(Rc<bindings::Definition>),
     Partial(Rc<apply::Partial>),

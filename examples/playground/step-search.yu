@@ -1,0 +1,25 @@
+// Pause on a choice. The original handler is gone when a caller resumes k.
+act search:
+    our pick: () -> bool
+    our reject: () -> never
+my step(action: [search] _) = catch action:
+    search::reject(), _ -> :none
+    search::pick(), k -> :more k
+    x -> :done x
+
+my digit () = if search::pick(): 1 else: 2
+my result = step (digit()*10 + digit())
+
+// Advance only one choice. Both callers retain the first continuation.
+my advance side = case result:
+    :none -> :none
+    :more k -> step(k side)
+    :done x -> :done x
+
+my finish v = case v:
+    :none -> []
+    :more k -> [k true, k false]
+    :done x -> [x]
+
+say (finish (advance true))
+say (finish (advance false))

@@ -17,6 +17,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn close_value(&mut self, mut value: Data, site: &Node) -> Check<Port> {
+        let symbol = matches!(value, Data::Symbol(..));
         let mut indices = HashMap::new();
         let mut layout = Vec::new();
         relocate(&mut value, site, &mut |s| {
@@ -31,7 +32,11 @@ impl Driver<'_> {
         self.effects
             .closures
             .insert(to, Rc::from([Alternative { tag, body: value }]));
-        Ok(Port::Closure(to))
+        Ok(if symbol {
+            Port::Variant(to)
+        } else {
+            Port::Closure(to)
+        })
     }
 
     pub(super) fn copy_closure(&mut self, from: usize, site: &Node) -> Check<usize> {
@@ -47,9 +52,13 @@ impl Driver<'_> {
     }
 
     pub(super) fn join_closures(&mut self, values: &[Port], site: &Node) -> Check<Port> {
+        let symbol = matches!(values.first(), Some(Port::Variant(_)));
         let mut all = std::collections::BTreeMap::new();
         for p in values {
-            let Port::Closure(i) = p else {
+            if matches!(p, Port::Variant(_)) != symbol {
+                return Err(mismatch(site));
+            }
+            let (Port::Closure(i) | Port::Variant(i)) = p else {
                 return Err(mismatch(site));
             };
             let variants = self
@@ -63,7 +72,11 @@ impl Driver<'_> {
         }
         let i = self.opaque(Kind::Closure);
         self.effects.closures.insert(i, all.into_values().collect());
-        Ok(Port::Closure(i))
+        Ok(if symbol {
+            Port::Variant(i)
+        } else {
+            Port::Closure(i)
+        })
     }
 
     // Each argument has been evaluated once. Specialize every possible
@@ -81,6 +94,8 @@ impl Driver<'_> {
             .ok_or_else(|| unsupported(site))?
             .clone();
         let mut arms = Vec::new();
+        let mut outputs = Vec::new();
+        let mut transfers = Vec::new();
         for (n, v) in variants.iter().enumerate() {
             let hit = (n + 1 < variants.len())
                 .then(|| self.transfer_cell(Expr::Literal(Value::Bit(false))));
@@ -115,20 +130,58 @@ impl Driver<'_> {
                 first,
                 hit,
             }));
-            if let Some(flag) = hit {
-                let test = self.unless(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), site)?;
-                let value = apply(self, body)?;
+            let test = hit
+                .map(|flag| self.unless(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), site))
+                .transpose()?;
+            let value = apply(self, body)?;
+            let value = if value.callable() || matches!(value, Data::Symbol(..) | Data::Variant(..))
+            {
+                let port = self.port(value, site)?;
+                outputs.push(port);
+                transfers.push(self.steps.len());
+                self.steps.push(Step::Set {
+                    to: usize::MAX,
+                    from: port.slot().ok_or_else(|| mismatch(site))?,
+                });
+                port.data(None)
+            } else {
+                value
+            };
+            if let Some(test) = test {
                 let skip = self.steps.len();
                 self.steps.push(Step::Jump(usize::MAX));
                 self.patch(test);
                 arms.push((test, skip, value));
-            } else {
-                let mut result = apply(self, body)?;
+            } else if outputs.is_empty() {
+                let mut result = value;
                 for (test, skip, value) in arms.into_iter().rev() {
                     self.patch(skip);
                     result = self.merge(test, value, result, site)?;
                 }
                 return Ok(result);
+            } else {
+                // Set within each producing arm. No unselected slot is
+                // read, and no saved payload is evaluated a second time.
+                let live = arms
+                    .iter()
+                    .map(|(_, _, v)| v)
+                    .chain([&value])
+                    .filter(|v| !matches!(v, Data::Never(_)))
+                    .count();
+                if live != outputs.len() {
+                    return Err(mismatch(site));
+                }
+                let out = self.join_closures(&outputs, site)?;
+                for pc in transfers {
+                    let Step::Set { to, .. } = &mut self.steps[pc] else {
+                        unreachable!()
+                    };
+                    *to = out.slot().ok_or_else(|| mismatch(site))?;
+                }
+                for (_, skip, _) in arms {
+                    self.patch(skip);
+                }
+                return Ok(out.data(None));
             }
         }
         Err(unsupported(site))
@@ -141,7 +194,7 @@ impl Driver<'_> {
 fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize) -> Check<()> {
     match value {
         Data::Scalar(_, expr) | Data::Inferred(expr) => relocate_expr(expr, site, map)?,
-        Data::Sequence(i) | Data::Closure(i) => *i = map(Source::Cell(*i)),
+        Data::Sequence(i) | Data::Closure(i) | Data::Variant(i, _) => *i = map(Source::Cell(*i)),
         Data::Resume(k) => {
             let k = Rc::make_mut(k);
             k.source = Some(map(k.source.map_or(Source::Answer(k.owner), Source::Cell)));

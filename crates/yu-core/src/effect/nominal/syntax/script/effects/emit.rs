@@ -170,7 +170,10 @@ impl Driver<'_> {
                 Err(mismatch(site))
             };
         }
-        if values.iter().any(|p| matches!(p, Port::Closure(_))) {
+        if values
+            .iter()
+            .any(|p| matches!(p, Port::Closure(_) | Port::Variant(_)))
+        {
             return self.join_closures(values, site);
         }
         let mut slots = Vec::with_capacity(values.len());
