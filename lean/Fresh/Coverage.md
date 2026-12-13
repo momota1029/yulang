@@ -341,6 +341,19 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 [Rust の実装](../../crates/yu-core/src/effect/nominal/syntax/script/centers.rs) は
 スカラーかリストかを確定した後で、リストの位置に限って探索する。
 
+[RunScriptListPorts](../RunScriptListPorts.lean) は、5種類の基本型を使う
+リストを送り、`list int` を返す操作を検査する。受け取った値と独立の
+返答、継続への引き渡し、腕からの直接の返却、左右と条件を変えた4通りの
+分岐に4組の整数を使う。各例の辺を与えて `ScriptCenters.solve` で
+受理を判定し、140件について通常の実行器の診断、結果、出力順と照合する。
+表示する `100` は要求より前の処理で、継続を複数回呼んでも1回だけ現れる。
+
+```sh
+(cd lean && lake build Fresh.ScriptCenters Fresh.ScriptListPort --wfail)
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptListPorts.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-ports
+```
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の
