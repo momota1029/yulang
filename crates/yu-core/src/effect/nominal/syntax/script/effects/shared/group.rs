@@ -66,34 +66,52 @@ impl Driver<'_> {
         if group.len() == 1 {
             return vec![0];
         }
-        let ids: HashMap<_, _> = group
+        let mut nodes = group.to_vec();
+        let mut ids: HashMap<_, _> = group
             .iter()
             .enumerate()
             .map(|(i, f)| (Rc::as_ptr(f), i))
             .collect();
-        let edges: Vec<Vec<usize>> = group
-            .iter()
-            .map(|f| {
-                let env = Env::at(f.position);
-                f.body
-                    .descendants()
-                    .filter(|node| node.kind() == K::IdentifierExpression)
-                    .filter_map(|node| {
-                        let name = identifier(&node).ok()?;
-                        let Data::Function(target) =
-                            self.lookup_value(&env, &name, &node).ok()??
-                        else {
-                            return None;
-                        };
-                        ids.get(&Rc::as_ptr(&target)).copied()
-                    })
-                    .collect()
-            })
-            .collect();
+        let mut edges = Vec::with_capacity(nodes.len());
+        // An inline helper still imposes an ordering constraint. Keep
+        // it as an intermediate vertex instead of copying its edges to
+        // each caller or enumerating paths through curried applications.
+        while let Some(f) = nodes.get(edges.len()).cloned() {
+            let env = Env::at(f.position);
+            let mut outgoing = Vec::new();
+            for token in &f.references {
+                let Some(site) = token.parent() else { continue };
+                let Ok(Some(mut value)) = self.lookup_global(&env, token.text(), &site) else {
+                    continue;
+                };
+                while let Data::Restricted(_, underlying) = value {
+                    value = underlying;
+                }
+                let target = match value {
+                    Data::Function(f) => f,
+                    Data::Partial(p) => p.target(),
+                    _ => continue,
+                };
+                if target
+                    .scheme
+                    .as_ref()
+                    .is_some_and(|s| s.entry.get().is_some())
+                {
+                    continue;
+                }
+                let id = *ids.entry(Rc::as_ptr(target)).or_insert_with(|| {
+                    nodes.push(target.clone());
+                    nodes.len() - 1
+                });
+                outgoing.push(id);
+            }
+            edges.push(outgoing);
+        }
         partition(&edges, std::iter::empty())
             .members
             .into_iter()
             .flatten()
+            .filter(|&i| i < group.len())
             .collect()
     }
 

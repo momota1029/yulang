@@ -1,0 +1,112 @@
+//! Candidate edges for the scheduling pass. The actual invocation
+//! graph is assembled later, from resolved calls. Retain the token at
+//! declaration time so scheduling never traverses another function body.
+use super::*;
+use std::collections::HashSet;
+use yu_syntax::SyntaxToken;
+
+pub(super) fn read(
+    body: &Node,
+    name: &str,
+    parameters: &HashSet<String>,
+) -> (bool, Vec<SyntaxToken>) {
+    let mut self_reference = false;
+    let mut references = Vec::new();
+    let mut scope = Scope::default();
+    for n in body.descendants() {
+        match n.kind() {
+            K::BindingStatement => scope.binding(&n),
+            K::LambdaExpression => scope.lambda(&n),
+            K::IdentifierExpression | K::PrefixOperatorUse => {
+                let Some(t) = tokens(&n).next() else { continue };
+                self_reference |= t.text() == name;
+                if !parameters.contains(t.text()) && !scope.local(&t) {
+                    references.push(t);
+                }
+            }
+            _ => (),
+        }
+    }
+    (self_reference, references)
+}
+
+#[derive(Default)]
+struct Scope {
+    until: HashMap<String, u32>,
+    pending: Vec<(u32, u32, HashSet<String>)>,
+}
+
+impl Scope {
+    fn hide(&mut self, name: String, end: u32) {
+        let old = self.until.entry(name).or_default();
+        *old = (*old).max(end);
+    }
+
+    // A value does not bind its own RHS. Ranges of declarations in
+    // preorder are nested or disjoint, so each pending declaration
+    // enters scope exactly once on reaching the next sibling.
+    fn binding(&mut self, n: &Node) {
+        self.advance(n.text_range().start().into());
+        let Some(block) = n.parent().and_then(|s| s.parent()).filter(|b| {
+            matches!(
+                b.kind(),
+                K::BracedStatementBlockExpression | K::IndentedStatementBlock
+            )
+        }) else {
+            return;
+        };
+        let Some(pat) = n.first_child().and_then(|h| h.first_child()) else {
+            return;
+        };
+        if let Ok(names) = binders::names(&pat) {
+            self.pending.push((
+                n.text_range().end().into(),
+                block.text_range().end().into(),
+                names,
+            ));
+        }
+        for part in pat
+            .children()
+            .filter(|p| matches!(p.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
+        {
+            for arg in part.children() {
+                self.pattern(&arg, n);
+            }
+        }
+    }
+
+    fn pattern(&mut self, pat: &Node, body: &Node) {
+        if let Ok(names) = binders::names(pat) {
+            for key in names {
+                self.hide(key, body.text_range().end().into());
+            }
+        }
+    }
+
+    fn lambda(&mut self, n: &Node) {
+        if let Some(pat) = n.first_child().filter(|p| p.kind() == K::Pattern) {
+            self.pattern(&pat, n);
+        } else if let Ok(key) = identifier(n) {
+            self.hide(key, n.text_range().end().into());
+        }
+    }
+
+    fn advance(&mut self, pc: u32) {
+        while self
+            .pending
+            .last()
+            .is_some_and(|(start, _, _)| *start <= pc)
+        {
+            let (_, end, names) = self.pending.pop().unwrap();
+            for key in names {
+                self.hide(key, end);
+            }
+        }
+    }
+
+    fn local(&mut self, t: &SyntaxToken) -> bool {
+        let pc = u32::from(t.text_range().start());
+        self.advance(pc);
+        self.until.get(t.text()).is_some_and(|&end| pc < end)
+    }
+}

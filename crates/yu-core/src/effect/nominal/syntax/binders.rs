@@ -22,7 +22,13 @@ pub(super) fn exports(root: &Node) -> Result<(), Diagnostic> {
 }
 
 pub(super) fn distinct(pat: &Node) -> Result<(), Diagnostic> {
-    collect(pat, &mut HashSet::new())
+    names(pat).map(drop)
+}
+
+pub(super) fn names(pat: &Node) -> Result<HashSet<String>, Diagnostic> {
+    let mut bound = HashSet::new();
+    collect(pat, &mut bound)?;
+    Ok(bound)
 }
 
 fn collect(node: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {

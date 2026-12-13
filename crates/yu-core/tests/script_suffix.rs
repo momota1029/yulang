@@ -95,3 +95,56 @@ fn each_delimiter_consumes_one_occurrence_even_across_procedure_boundaries() {
         }
     }
 }
+
+const WRAP: &str = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+"#;
+
+#[test]
+fn an_inline_helper_does_not_hide_an_operation_dependency() {
+    let defs = [
+        "my wrap(x:'a):int = both (forward x)",
+        "my forward v = send v",
+        "my send(x:'b):int = ask::get()",
+    ];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let body = order.map(|i| defs[i]).join("\n");
+        let src = format!("{WRAP}{body}\nwrap 42");
+        assert_eq!(run(&src), ["5"]);
+        assert_eq!(
+            run(&src.replace(
+                "my forward v = send v",
+                "my forward v = go v\nmy go y = send y"
+            )),
+            ["5"]
+        );
+        unhandled(&src.replace("both (forward x)", "forward x"));
+    }
+}
+
+#[test]
+fn local_names_do_not_create_back_edges_to_the_enclosing_handler() {
+    for callee in [
+        "my send(wrap:'b):int = {my y=wrap; ask::get()}",
+        "my send(x:'b):int = {my wrap=1;my y=wrap; ask::get()}",
+        r"my send(x:'b):int = {my y=(\wrap -> wrap) 1; ask::get()}",
+    ] {
+        for caller in [
+            "my wrap(x:'a):int = both (send x)",
+            "my wrap(x:'a):int = both ({my send=send(x);send})",
+        ] {
+            for body in [format!("{callee}\n{caller}"), format!("{caller}\n{callee}")] {
+                assert_eq!(run(&format!("{WRAP}{body}\nwrap 42")), ["5"]);
+            }
+        }
+    }
+}

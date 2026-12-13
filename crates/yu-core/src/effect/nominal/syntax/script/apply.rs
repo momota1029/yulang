@@ -211,6 +211,10 @@ impl Driver<'_> {
 }
 
 impl Partial {
+    pub(super) fn target(&self) -> &Rc<Definition> {
+        &self.def
+    }
+
     pub(super) fn thunk(&self) -> Option<Node> {
         (self.def.result.is_none() && matches!(&self.def.params[self.next..], [Param::Unit]))
             .then(|| self.def.body.clone())

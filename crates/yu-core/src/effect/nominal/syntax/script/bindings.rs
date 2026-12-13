@@ -1,9 +1,12 @@
 use super::super::{binders, children};
 use super::*;
 
+mod dependencies;
+
 pub(super) struct Definition {
     pub scheme: Option<poly::Scheme>,
     pub self_reference: bool,
+    pub references: Vec<yu_syntax::SyntaxToken>,
     pub position: Option<usize>,
     pub entry: Option<usize>,
     pub params: Vec<Param>,
@@ -179,13 +182,14 @@ impl Driver<'_> {
             None
         };
         let mut params = Vec::new();
+        let mut bound = std::collections::HashSet::new();
         let mut result = None;
         for part in parts {
             match part.kind() {
                 K::PatternCallTail if part.children().next().is_none() => params.push(Param::Unit),
                 K::PatternCallTail | K::PatternMlApplicationTail => {
                     for pat in part.children() {
-                        binders::distinct(&pat)?;
+                        bound.extend(binders::names(&pat)?);
                         params.push(Param::read(pat));
                     }
                 }
@@ -207,10 +211,7 @@ impl Driver<'_> {
                 return Ok((name, Data::Handler(Rc::new(spec))));
             }
             let entry = self.library.entry(&name, &body);
-            let self_reference = body.descendants().any(|n| {
-                matches!(n.kind(), K::IdentifierExpression | K::PrefixOperatorUse)
-                    && tokens(&n).next().is_some_and(|t| t.text() == name)
-            });
+            let (self_reference, references) = dependencies::read(&body, &name, &bound);
             let scheme = if receiver.is_none() {
                 poly::Scheme::read(&params, result.as_ref(), &self.types)?
             } else {
@@ -219,6 +220,7 @@ impl Driver<'_> {
             Data::Function(Rc::new(Definition {
                 scheme,
                 self_reference,
+                references,
                 position: env.position,
                 entry,
                 params,

@@ -392,17 +392,20 @@ impl Driver<'_> {
         if let Some(x) = env.get(name) {
             return Ok(Some(x.clone()));
         }
+        Ok(self.lookup_global(env, name, site)?.cloned())
+    }
+
+    fn lookup_global(&self, env: &Env, name: &str, site: &Node) -> Check<Option<&Data>> {
         if let Some(at) = self.at(env)
             && let Some(key) = at.lookup(name, site)?
         {
             return self
                 .globals
                 .get(&key)
-                .cloned()
                 .map(Some)
                 .ok_or_else(|| error(site, Cause::Unknown(name.into())));
         }
-        Ok(self.globals.get(name).cloned())
+        Ok(self.globals.get(name))
     }
 }
 
