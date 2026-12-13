@@ -2,8 +2,9 @@
 //! occupies local zero. Each completed binding leaves one local below
 //! the temporary operands of the next expression.
 use super::{
-    Base, Diagnostic, Error, Expr, Function, Instruction as I, Op, Program, Union,
+    Base, Diagnostic, Error, Expr, Function, Instruction as I, Program, Union,
     infer::{self, Call, System},
+    specialize,
 };
 
 pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
@@ -36,9 +37,11 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
         });
         code.push(frame.code);
     }
+    let signatures = graph.solve(&rows)?;
+    let executable = specialize::link(code, rows, &signatures);
     Ok(Program {
-        code,
-        signatures: graph.solve(rows)?,
+        executable,
+        signatures,
     })
 }
 
@@ -67,7 +70,7 @@ impl Frame<'_> {
                     return Err(Error::MissingTarget(target));
                 }
                 let arg = self.emit(*a)?;
-                self.code.push(I::Invoke(target));
+                self.code.push(I::Invoke(self.calls.len()));
                 let out = self.graph.fresh(Union::NEVER);
                 self.calls.push(Call { target, arg, out });
                 out
@@ -75,11 +78,7 @@ impl Frame<'_> {
             Expr::Binary(op, a, b) => {
                 let left = self.emit(*a)?;
                 let right = self.emit(*b)?;
-                let (input, result) = match op {
-                    Op::Add | Op::Sub => (Base::Int, Base::Int),
-                    Op::Eq => (Base::Int, Base::Bool),
-                    Op::Append => (Base::Str, Base::Str),
-                };
+                let (input, result) = op.types();
                 self.graph.require(left, Union::atom(input));
                 self.graph.require(right, Union::atom(input));
                 self.code.push(I::Op(op));

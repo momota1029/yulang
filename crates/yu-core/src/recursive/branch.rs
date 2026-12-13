@@ -3,12 +3,17 @@
 //! followed by its ordered value bindings. A read names a frame slot.
 use crate::interval::Base;
 use num_bigint::BigInt;
+use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
+mod compact;
 mod compile;
+mod image;
 mod infer;
+mod specialize;
 mod vm;
 
+pub use image::{Entry, Executable, Image, LinkError};
 pub use infer::{Signature, Union};
 pub use vm::Outcome;
 
@@ -28,14 +33,20 @@ pub enum Expr {
     Abort(Box<Expr>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Value {
-    Num(BigInt),
+    Num(
+        #[serde(
+            deserialize_with = "crate::mono::decimal",
+            serialize_with = "crate::mono::write_decimal"
+        )]
+        BigInt,
+    ),
     Bit(bool),
     Text(Arc<str>),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum Op {
     Add,
     Sub,
@@ -45,7 +56,7 @@ pub enum Op {
 
 #[derive(Debug)]
 pub struct Program {
-    code: Vec<Vec<Instruction>>,
+    executable: Executable,
     signatures: Vec<Signature>,
 }
 
@@ -65,6 +76,14 @@ pub struct Diagnostic {
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
         compile::compile(functions)
+    }
+
+    pub fn image(&self) -> &Image {
+        &self.executable.0
+    }
+
+    pub fn into_image(self) -> Image {
+        self.executable.0
     }
 
     pub fn signature(&self, i: usize) -> Option<Signature> {
@@ -92,10 +111,21 @@ impl fmt::Display for Value {
     }
 }
 
-#[derive(Debug)]
+impl Op {
+    fn types(self) -> (Base, Base) {
+        match self {
+            Self::Add | Self::Sub => (Base::Int, Base::Int),
+            Self::Eq => (Base::Int, Base::Bool),
+            Self::Append => (Base::Str, Base::Str),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 enum Instruction {
     Push(Value),
     Load(usize),
+    /// Index in the current monomorphic entry's ordered call operands.
     Invoke(usize),
     Op(Op),
     JumpUnless(usize),

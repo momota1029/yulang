@@ -22,7 +22,7 @@ fn projection_matches_declarative_models() {
                 for (a, b) in active.clone() {
                     graph.edge(a, b);
                 }
-                let inferred = graph.solve(vec![Function {
+                let inferred = graph.solve(&[Function {
                     range: 0..3,
                     result: 2,
                     calls: vec![],

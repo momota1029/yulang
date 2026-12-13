@@ -7,7 +7,7 @@ mod tests;
 
 /// A closed union of runtime atoms. An unsolved center instead has
 /// both a lower and an upper bound, and may depend on other centers.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Union(u8);
 
 const ATOMS: [Base; 3] = [Base::Int, Base::Str, Base::Bool];
@@ -25,7 +25,12 @@ impl Union {
     pub fn join(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
-    fn subset(self, upper: Self) -> bool {
+    pub(super) fn unique(self) -> Option<usize> {
+        self.0
+            .is_power_of_two()
+            .then(|| self.0.trailing_zeros() as usize)
+    }
+    pub(super) fn subset(self, upper: Self) -> bool {
         self.0 & !upper.0 == 0
     }
     fn intersect(self, other: Self) -> Self {
@@ -122,7 +127,7 @@ impl System {
         self.0[i].upper = self.0[i].upper.intersect(upper);
     }
 
-    pub fn solve(mut self, functions: Vec<Function>) -> Result<Vec<Signature>, Diagnostic> {
+    pub fn solve(mut self, functions: &[Function]) -> Result<Vec<Signature>, Diagnostic> {
         let edges: Vec<_> = functions
             .iter()
             .map(|f| f.calls.iter().map(|c| c.target).collect())

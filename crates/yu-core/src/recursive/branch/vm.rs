@@ -1,6 +1,6 @@
 //! Dispatch through dense indices. Depth is restored on return so that
 //! sibling calls receive independent budgets, as in UnionFlow.drive.
-use super::{Instruction as I, Op, Program, Value};
+use super::{Executable, Instruction as I, Op, Program, Value, image::SWITCH};
 use crate::fatal::Exit;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -10,32 +10,43 @@ pub enum Outcome {
 }
 
 impl Program {
+    pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
+        self.executable.run(entry, v, depth)
+    }
+}
+
+impl Executable {
     /// A missing entry or an incompatible external argument is rejected
     /// before execution. Abort terminates the whole stack without unwinding
     /// into a Yulang continuation.
     pub fn run(&self, entry: usize, v: Value, mut depth: usize) -> Option<Exit<Outcome>> {
-        if !self.signature(entry)?.upper.contains(v.kind()) {
-            return None;
-        }
+        let mut body = self.0.bodies.get(entry)?;
+        let mut active = body.entries[v.kind() as usize].as_ref()?;
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
         }
         let mut stack = vec![v];
         let mut frames = Vec::new();
-        let (mut func, mut pc, mut base) = (entry, 0, 0);
+        let (mut pc, mut base) = (0, 0);
         loop {
-            let instr = &self.code[func][pc];
+            let instr = &body.code[pc];
             pc += 1;
             match instr {
                 I::Push(v) => stack.push(v.clone()),
                 I::Load(i) => stack.push(stack[base + i].clone()),
-                I::Invoke(target) => {
+                I::Invoke(slot) => {
                     if depth == 1 {
                         return Some(Exit::Return(Outcome::Timeout));
                     }
-                    frames.push((func, pc, base));
+                    frames.push((body, active, pc, base));
                     base = stack.len() - 1;
-                    func = *target;
+                    let address = active.calls[*slot];
+                    body = &self.0.bodies[address / 4];
+                    let tag = match address % 4 {
+                        SWITCH => stack[base].kind() as usize,
+                        direct => direct,
+                    };
+                    active = body.entries[tag].as_ref()?;
                     pc = 0;
                     depth -= 1;
                 }
@@ -46,7 +57,7 @@ impl Program {
                         return Some(Exit::Return(Outcome::Value(value)));
                     };
                     stack.push(value);
-                    (func, pc, base) = frame;
+                    (body, active, pc, base) = frame;
                     depth += 1;
                 }
                 I::JumpUnless(dest) => {

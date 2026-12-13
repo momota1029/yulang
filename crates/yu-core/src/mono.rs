@@ -145,11 +145,11 @@ pub enum Scalar {
     Bool,
 }
 
-fn decimal<'de, D: serde::Deserializer<'de>>(de: D) -> Result<BigInt, D::Error> {
+pub(crate) fn decimal<'de, D: serde::Deserializer<'de>>(de: D) -> Result<BigInt, D::Error> {
     let digits = std::borrow::Cow::<'de, str>::deserialize(de)?;
     digits.parse().map_err(serde::de::Error::custom)
 }
 
-fn write_decimal<S: serde::Serializer>(n: &BigInt, out: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn write_decimal<S: serde::Serializer>(n: &BigInt, out: S) -> Result<S::Ok, S::Error> {
     out.collect_str(n)
 }

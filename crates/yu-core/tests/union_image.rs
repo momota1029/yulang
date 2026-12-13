@@ -1,0 +1,166 @@
+//! Use the same public IR and wire format without the syntax feature.
+use serde_json::{Value as Json, json};
+use yu_core::{
+    fatal::Exit,
+    interval::Base,
+    recursive::branch::{Expr, Function, Image, Outcome, Program, Union, Value},
+};
+
+fn body(body: Expr) -> Function {
+    Function {
+        bindings: vec![],
+        body,
+    }
+}
+fn call(i: usize, arg: Expr) -> Expr {
+    Expr::Call(i, Box::new(arg))
+}
+fn bit(b: bool) -> Expr {
+    Expr::Literal(Value::Bit(b))
+}
+fn choose(test: Expr, yes: Expr, no: Expr) -> Expr {
+    Expr::Branch(Box::new(test), Box::new(yes), Box::new(no))
+}
+fn text(s: &str) -> Expr {
+    Expr::Literal(Value::Text(s.into()))
+}
+fn abort(s: &str) -> Expr {
+    Expr::Abort(Box::new(text(s)))
+}
+
+fn roundtrip(p: &Program) -> Image {
+    serde_json::from_slice(&serde_json::to_vec(p.image()).unwrap()).unwrap()
+}
+fn sample() -> Program {
+    Program::compile(vec![
+        body(call(1, choose(Expr::Read(0), bit(false), text("no")))),
+        body(call(2, Expr::Read(0))),
+        body(Expr::Read(0)),
+        body(Expr::Abort(Box::new(Expr::Read(0)))),
+    ])
+    .unwrap()
+}
+
+#[test]
+fn one_body_has_different_static_calls_for_each_input_and_a_switch_only_at_the_join() {
+    let p = sample();
+    let image = roundtrip(&p);
+    assert_eq!(image.entries().count(), 8);
+    assert_eq!(image.entry(0, Base::Bool).unwrap().calls, [7]);
+    assert!(image.entry(0, Base::Str).is_none());
+    for (k, pc) in [(Base::Int, 8), (Base::Bool, 9), (Base::Str, 10)] {
+        let e = image.entry(1, k).unwrap();
+        assert_eq!(e.returns, Union::atom(k));
+        assert_eq!(e.calls, [pc]);
+    }
+    assert_eq!(image.entry(3, Base::Str).unwrap().returns, Union::NEVER);
+    assert!(image.entry(3, Base::Int).is_none());
+    let binary = image.link().unwrap();
+    for (b, v) in [(true, Value::Bit(false)), (false, Value::Text("no".into()))] {
+        assert_eq!(
+            binary.run(0, Value::Bit(b), 3),
+            Some(Exit::Return(Outcome::Value(v)))
+        );
+        assert_eq!(
+            binary.run(0, Value::Bit(b), 2),
+            Some(Exit::Return(Outcome::Timeout))
+        );
+    }
+    assert_eq!(
+        binary.run(3, Value::Text("stop".into()), 1),
+        Some(Exit::Abort("stop".into()))
+    );
+    assert_eq!(binary.run(0, Value::Text("bad".into()), 5), None);
+    let huge = Value::Num((num_bigint::BigInt::from(1) << 150usize) + 4);
+    assert_eq!(
+        binary.run(1, huge.clone(), 2),
+        Some(Exit::Return(Outcome::Value(huge)))
+    );
+}
+
+#[test]
+fn compacting_dead_calls_preserves_nested_joins_and_operands_after_the_join() {
+    let p = Program::compile(vec![
+        body(call(
+            1,
+            choose(
+                Expr::Read(0),
+                choose(bit(false), call(1, abort("unused")), call(1, text("live"))),
+                choose(bit(true), call(1, abort("taken")), call(1, text("unused"))),
+            ),
+        )),
+        body(Expr::Read(0)),
+    ])
+    .unwrap();
+    assert_eq!(p.image().entry(0, Base::Bool).unwrap().calls, [6, 6, 6]);
+    let binary = p.into_image().link().unwrap();
+    assert_eq!(
+        binary.run(0, Value::Bit(true), 2),
+        Some(Exit::Return(Outcome::Value(Value::Text("live".into()))))
+    );
+    assert_eq!(
+        binary.run(0, Value::Bit(false), 2),
+        Some(Exit::Abort("taken".into()))
+    );
+}
+
+#[test]
+fn dead_condition_does_not_reopen_its_nested_branches() {
+    let p = Program::compile(vec![
+        body(choose(
+            Expr::Read(0),
+            choose(abort("test"), call(1, bit(false)), call(1, bit(true))),
+            call(1, bit(false)),
+        )),
+        body(Expr::Read(0)),
+    ])
+    .unwrap();
+    assert_eq!(p.image().entry(0, Base::Bool).unwrap().calls, [5]);
+    let binary = p.into_image().link().unwrap();
+    assert_eq!(
+        binary.run(0, Value::Bit(true), 2),
+        Some(Exit::Abort("test".into()))
+    );
+    assert_eq!(
+        binary.run(0, Value::Bit(false), 2),
+        Some(Exit::Return(Outcome::Value(Value::Bit(false))))
+    );
+}
+
+#[test]
+fn recursive_bottom_is_callable_and_has_no_unrolling_in_the_image() {
+    let p = Program::compile(vec![body(call(0, Expr::Read(0)))]).unwrap();
+    for (pc, e) in p.image().entries() {
+        assert_eq!(e.calls, [pc]);
+        assert_eq!(e.returns, Union::NEVER);
+    }
+    let exec = roundtrip(&p).link().unwrap();
+    assert_eq!(
+        exec.run(0, Value::Text("x".into()), 10000),
+        Some(Exit::Return(Outcome::Timeout))
+    );
+}
+
+fn reject(edit: impl FnOnce(&mut Json)) {
+    let mut file = serde_json::to_value(sample().image()).unwrap();
+    edit(&mut file["bodies"]);
+    let image: Image = serde_json::from_value(file).unwrap();
+    assert!(image.link().is_err());
+}
+
+#[test]
+fn reloading_checks_all_arms_targets_slots_and_return_masks() {
+    reject(|b| b[0]["entries"][1]["calls"] = json!([5]));
+    reject(|b| b[0]["entries"][1]["calls"] = json!([7, 7]));
+    reject(|b| b[0]["entries"][1]["calls"] = json!([]));
+    reject(|b| b[1]["entries"][2] = Json::Null);
+    reject(|b| b[1]["entries"][2]["calls"] = json!([999999]));
+    reject(|b| b[2]["entries"][2]["returns"] = json!(0));
+    reject(|b| b[3]["entries"][2]["returns"] = json!(128));
+    reject(|b| b[0]["code"][0] = json!({"Load":55}));
+    reject(|b| b[0]["code"][1] = json!({"JumpUnless":0}));
+    reject(|b| b[0]["code"][3] = json!({"Jump":100}));
+    reject(|b| b[0]["code"][4] = json!({"Push":{"Num":"1"}}));
+    reject(|b| b[1]["code"][1] = json!({"Invoke":2}));
+    reject(|b| b[0]["code"][0] = json!("Return"));
+}
