@@ -231,3 +231,85 @@ fn escape_specialization_uses_the_declared_operation_and_handler() {
             .is_err()
     );
 }
+
+#[test]
+fn direct_and_callback_returns_have_distinct_handler_boundaries() {
+    let source = "my leave x = return x
+my inside f = sub: { f 5; 2 }
+say: sub: { leave 37; 0 }
+say: sub: { inside leave; 3 }
+say: sub: { inside (\\x -> return x); 4 }";
+    assert_eq!(output(source), "37\n5\n5\n");
+    let unhandled = "my leave x = return x\nmy inside f = sub: { f 5; 2 }\ninside leave";
+    assert!(matches!(
+        compile(unhandled),
+        Err(Diagnostic {
+            cause: Cause::Unhandled(_),
+            ..
+        })
+    ));
+}
+
+#[test]
+fn labeled_sub_uses_the_lexical_binder_in_both_spellings() {
+    let source = r#"say: sub 'outer: { sub 'inner: 'outer.return 31; 32 }
+say: sub 'outer: { sub 'inner: return 'outer 20 + 3; 32 }
+say: sub \'done -> 'done.return 44
+say: sub \('done) -> 'done.return 45
+say: sub 'done: { sub 'done: 'done.return 1; 46 }"#;
+    assert_eq!(output(source), "31\n23\n44\n45\n46\n");
+}
+
+#[test]
+fn a_label_can_escape_but_an_unrelated_handler_cannot_use_it() {
+    let save = "my saved = sub 'done: 'done";
+    assert_eq!(output(&format!("{save}\nsay 7")), "7\n");
+    for body in [
+        "saved.return 1",
+        "sub 'done: saved.return 2",
+        "if false: saved.return 3 else: 0",
+    ] {
+        let bad = compile(&format!("{save}\n{body}")).err().unwrap();
+        assert!(matches!(bad.cause, Cause::Unhandled(_)), "{bad:?}");
+    }
+}
+
+#[test]
+fn loop_labels_target_their_own_iteration_and_exit() {
+    let source = "my $once = true
+for 'outer i in 1..4:
+    for j in 0..3:
+        if i == 2: next 'outer
+        if i == 3: 'outer.last
+        say j
+        if $once:
+            &once = false
+            'outer.redo
+        last
+    say i
+say 9";
+    assert_eq!(output(source), "0\n0\n1\n9\n");
+}
+
+#[test]
+fn explicit_bindings_shadow_the_prelude_glob_in_both_paths() {
+    use yu_core::{
+        fatal::Exit,
+        recursive::branch::{Outcome, Value},
+    };
+    for name in ["next", "last", "redo"] {
+        let src = format!("my {name} x = x - 1\n{name} 8");
+        let program = Prelude::standard()
+            .unwrap()
+            .compile_program(src.as_str().into())
+            .unwrap();
+        assert_eq!(
+            program.run(0, Value::Bit(false), 2),
+            Some(Exit::Return(Outcome::Value(Value::Num(7.into()))))
+        );
+        assert_eq!(
+            compile(&src).unwrap().run(&mut Vec::new(), 2).unwrap(),
+            ["7"]
+        );
+    }
+}

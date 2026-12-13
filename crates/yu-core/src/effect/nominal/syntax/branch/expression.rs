@@ -84,7 +84,7 @@ impl<A> Scope<'_, A> {
                 self.operand(a, Some(b.clone()))?
             }
             Group::Operand([a, b])
-                if a.kind() == K::IdentifierExpression
+                if super::super::value_name(a)
                     && matches!(b.kind(), K::CallTail | K::MlArgument) =>
             {
                 self.apply(a, b)?
@@ -150,7 +150,7 @@ impl<A> Scope<'_, A> {
         let Some(index) = tail else {
             return self.atom(atom);
         };
-        if atom.kind() == K::IdentifierExpression {
+        if super::super::value_name(atom) {
             let name = self.resolve(atom)?;
             return self.indexed(name, &index);
         }
@@ -188,7 +188,7 @@ impl<A> Scope<'_, A> {
             let msg = message::abort_arg(chain).map_err(|n| unsupported(&n))?;
             return Ok(Expr::Abort(Box::new(self.expr(&msg)?)));
         }
-        if first.kind() == K::IdentifierExpression && parts.next().is_none() {
+        if super::super::value_name(&first) && parts.next().is_none() {
             return self.apply(&first, &tail);
         }
         Err(unsupported(chain))
@@ -216,7 +216,7 @@ impl<A> Scope<'_, A> {
             }
             K::FloatLiteral => Ok(Expr::Literal(Value::float(super::super::list::float(n)?))),
             K::IntegerLiteral => Ok(Expr::Literal(Value::Num(number(n)?))),
-            K::IdentifierExpression => match identifier(n)?.as_str() {
+            K::IdentifierExpression | K::NullfixOperatorUse => match identifier(n)?.as_str() {
                 "true" => Ok(Expr::Literal(Value::Bit(true))),
                 "false" => Ok(Expr::Literal(Value::Bit(false))),
                 _ => match self.resolve(n)? {

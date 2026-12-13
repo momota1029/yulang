@@ -6,10 +6,20 @@ use super::*;
 pub(super) struct Env {
     names: HashMap<String, Data>,
     pub exits: HashMap<crate::effect::Mark, usize>,
-    pub stop: Option<usize>,
+    pub loop_label: Option<labels::Loop>,
 }
 
 impl Env {
+    /// Direct callees inherit the invoker's effect handlers, never
+    /// its value names. A callback instead retains the handlers visible
+    /// at the argument boundary, including the absence of a handler.
+    pub fn handlers(&self) -> Self {
+        Self {
+            names: HashMap::new(),
+            exits: self.exits.clone(),
+            loop_label: self.loop_label,
+        }
+    }
     pub fn get(&self, name: &str) -> Option<&Data> {
         self.names.get(name)
     }
@@ -22,7 +32,7 @@ impl Env {
 pub(super) struct Region {
     exits: Vec<usize>,
     result: Option<Data>,
-    closed: bool,
+    pub closed: bool,
 }
 
 #[derive(Clone)]
@@ -110,16 +120,32 @@ impl Driver<'_> {
         Ok(self.labels[id].result.take().unwrap_or(Data::Never))
     }
 
-    pub(super) fn sub(&mut self, env: &Env, mark: crate::effect::Mark, body: &Node) -> Check<Data> {
+    pub(super) fn sub(
+        &mut self,
+        env: &Env,
+        mark: crate::effect::Mark,
+        binder: Option<String>,
+        body: &Node,
+    ) -> Check<Data> {
         let mut local = env.clone();
         let label = self.open();
+        if let Some(name) = binder {
+            local.insert(
+                name,
+                Data::Label(labels::Label::Return {
+                    mark: mark.clone(),
+                    id: label,
+                }),
+            );
+        }
         local.exits.insert(mark, label);
         let value = self.expr(&mut local, body)?;
         self.close(label, value, body)
     }
 
     pub(super) fn for_in(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
-        let mut parts = site.children();
+        let mut parts = site.children().peekable();
+        let binder = parts.next_if(|n| n.kind() == K::ForLabel);
         let (Some(pattern), Some(iterable), Some(body), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())
         else {
@@ -143,10 +169,21 @@ impl Driver<'_> {
             self.patch(skip);
         }
         let mut local = env.clone();
-        local.stop = Some(label);
+        let advance = self.open();
+        let targets = labels::Loop {
+            stop: label,
+            advance,
+            restart: self.steps.len(),
+        };
+        local.loop_label = Some(targets);
+        if let Some(name) = binder {
+            let key = labels::name(&name).ok_or_else(|| unsupported(&name))?;
+            local.insert(key, Data::Label(labels::Label::Loop(targets)));
+        }
         let counter = Data::Scalar(Base::Int, index.clone());
         self.bind(&mut local, &pattern, counter.clone(), site)?;
         self.expr(&mut local, &body)?;
+        self.close(advance, Data::unit(), site)?;
         let next = self.store(Base::Int, increment(index));
         self.write(&counter, next, site)?;
         self.steps.push(Step::Jump(head));

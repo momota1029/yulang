@@ -54,7 +54,7 @@ impl Scope<'_> {
                 _ => return Err(unsupported(&right)),
             });
         }
-        let id = one(chain, K::IdentifierExpression)?;
+        let id = super::super::one_value_name(chain)?;
         self.variable(&id)
     }
 
@@ -62,7 +62,7 @@ impl Scope<'_> {
         match node.kind() {
             K::ParenthesizedExpression => self.term(&strip(&one(node, K::OperatorChain)?)?),
             K::IntegerLiteral => Ok(Expression::Literal(Value::Num(number(node)?))),
-            K::IdentifierExpression => match boolean(node)? {
+            K::IdentifierExpression | K::NullfixOperatorUse => match boolean(node)? {
                 Some(v) => Ok(Expression::Literal(v)),
                 None => self.variable(node),
             },
@@ -81,7 +81,7 @@ impl Scope<'_> {
 pub(super) fn call(chain: &Node) -> Result<Option<(Node, Node)>, Diagnostic> {
     let mut parts = chain.children();
     if let (Some(head), Some(arg), None) = (parts.next(), parts.next(), parts.next())
-        && head.kind() == K::IdentifierExpression
+        && super::super::value_name(&head)
         && matches!(arg.kind(), K::MlArgument | K::CallTail)
     {
         return Ok(Some((head, argument(&arg)?)));

@@ -35,7 +35,7 @@ impl Scope<'_> {
             return Ok(false);
         };
         Ok(kind == op
-            && a.kind() == K::IdentifierExpression
+            && super::super::value_name(&a)
             && identifier(&a)? == param
             && number(&b)? == BigInt::from(n))
     }
@@ -57,7 +57,7 @@ impl Scope<'_> {
         if self.test(param, node, Infix::Sub, 1)? {
             return Ok(Arg::Dec);
         }
-        let atom = one(node, K::IdentifierExpression)?;
+        let atom = super::super::one_value_name(node)?;
         let name = identifier(&atom)?;
         if name == param {
             return Ok(Arg::Input);

@@ -48,7 +48,7 @@ pub(super) fn load(
         {
             return Err(unsupported(rhs));
         }
-        if expected == "last"
+        if matches!(expected, "last" | "next" | "redo")
             && !fields
                 .next()
                 .is_some_and(|t| t.kind() == K::CallTail && t.children().next().is_none())
@@ -61,7 +61,16 @@ pub(super) fn load(
         Ok(())
     };
     match (kinds.next(), kinds.next(), kinds.next()) {
-        (Some(K::NullfixKw), Some(K::Equals), None) => special("last", "loop", "last")?,
+        (Some(K::NullfixKw), Some(K::Equals), None) => {
+            let op = one(header, K::OperatorName)?;
+            let name = tokens(&op)
+                .find(|t| t.kind() == K::Operator)
+                .ok_or_else(|| unsupported(&op))?;
+            if !matches!(name.text(), "last" | "next" | "redo") {
+                return Err(unsupported(&op));
+            }
+            special(name.text(), "loop", name.text())?
+        }
         (Some(K::SuffixKw), Some(K::Equals), None) => special("..", "range", "from_included")
             .or_else(|_| special("<..", "range", "from_excluded"))?,
         (Some(K::PrefixKw), Some(K::Equals), None) => {

@@ -1,5 +1,7 @@
 pub prefix(return) 1.0.0 = sub::return
 pub nullfix(last) = loop::last()
+pub nullfix(next) = loop::next()
+pub nullfix(redo) = loop::redo()
 pub suffix (..) 8.0.0 = range::from_included
 pub suffix (<..) 8.0.0 = range::from_excluded
 pub infix (..) 4.0.0 4.0.0 = range::inclusive

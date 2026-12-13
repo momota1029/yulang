@@ -51,6 +51,7 @@ pub enum Cause {
     Field(FieldError),
     InconsistentTypes,
     Unhandled(crate::effect::Mark),
+    UnhandledLabel(String),
     InvalidHandler,
     InvalidConstruction,
     Arity,
@@ -189,8 +190,29 @@ fn plain_string(literal: &Node) -> Result<Arc<str>, Node> {
     Ok(text.into())
 }
 
+// A nullary word operator and a value occupy the same operand position.
+// §2.4 resolves explicit local bindings before the implicit prelude glob.
+// Keep the CST unchanged so that an unshadowed operator keeps its fixity.
+fn value_name(node: &Node) -> bool {
+    matches!(node.kind(), K::IdentifierExpression | K::NullfixOperatorUse)
+}
+
+fn one_value_name(chain: &Node) -> Result<Node, Diagnostic> {
+    let mut items = chain.children();
+    let id = items
+        .next()
+        .filter(value_name)
+        .ok_or_else(|| unsupported(chain))?;
+    if items.next().is_some() {
+        return Err(unsupported(chain));
+    }
+    Ok(id)
+}
+
 fn identifier(node: &Node) -> Result<String, Diagnostic> {
-    let mut names = tokens(node).filter(|t| t.kind() == K::Identifier);
+    let mut names = tokens(node).filter(|t| {
+        t.kind() == K::Identifier || node.kind() == K::NullfixOperatorUse && t.kind() == K::Operator
+    });
     let name = names.next().ok_or_else(|| unsupported(node))?;
     if names.next().is_some() {
         return Err(unsupported(node));

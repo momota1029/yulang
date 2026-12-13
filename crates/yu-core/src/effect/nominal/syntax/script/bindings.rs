@@ -148,6 +148,7 @@ impl Driver<'_> {
 
     pub(super) fn call(
         &mut self,
+        caller: &Env,
         f: &Definition,
         receiver: Option<Data>,
         args: Vec<Data>,
@@ -156,7 +157,7 @@ impl Driver<'_> {
         if f.params.len() != args.len() {
             return Err(error(site, Cause::Arity));
         }
-        let mut local = Env::default();
+        let mut local = caller.handlers();
         if let (Some(name), Some(v)) = (&f.receiver, receiver) {
             local.insert(name.clone(), v);
         }

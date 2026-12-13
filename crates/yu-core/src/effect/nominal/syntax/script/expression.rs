@@ -21,14 +21,32 @@ impl Driver<'_> {
                         .next()
                         .and_then(|t| self.lib.escapes.operations.get(t.text()))
                 {
+                    let (id, rest) = if let [id, arg, ..] = rest
+                        && arg.kind() == K::MlArgument
+                        && let Some(name) = labels::name(id)
+                    {
+                        let Data::Label(labels::Label::Return {
+                            mark: bound,
+                            id: to,
+                        }) = self.lookup(env, &name, id)?
+                        else {
+                            return Err(mismatch(id));
+                        };
+                        if bound != *mark {
+                            return Err(mismatch(id));
+                        }
+                        (to, &rest[1..])
+                    } else {
+                        (
+                            *env.exits
+                                .get(mark)
+                                .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?,
+                            rest,
+                        )
+                    };
                     let g = condition::parse(self.lib, rest, n)?;
                     let value = self.group(env, g, n)?;
-                    let label = env
-                        .exits
-                        .get(mark)
-                        .copied()
-                        .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?;
-                    return self.leave(Some(label), value, op);
+                    return self.return_to(id, mark, value, op);
                 }
                 let group = condition::parse(self.lib, &nodes, n)?;
                 self.group(env, group, n)
@@ -39,13 +57,14 @@ impl Driver<'_> {
                 single(n)?,
             )),
             K::ForStatement => self.for_in(env, n),
-            K::NullfixOperatorUse if tokens(n).next().is_some_and(|t| t.text() == "last") => {
-                self.leave(env.stop, Data::unit(), n)
-            }
+            K::MlArgument => self.expr(env, &single(n)?),
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
             K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
             K::StringLiteral => self.string(env, n),
-            K::IdentifierExpression => {
+            K::IdentifierExpression | K::NullfixOperatorUse => {
+                if let Some(name) = labels::name(n) {
+                    return self.lookup(env, &name, n);
+                }
                 if let Some(t) = tokens(n).next()
                     && t.kind() == K::SigilIdentifier
                 {
@@ -164,6 +183,27 @@ impl Driver<'_> {
         let Some((first, mut rest)) = nodes.split_first() else {
             return Err(unsupported(site));
         };
+        if first.kind() == K::NullfixOperatorUse
+            && let Some(op) = tokens(first).next()
+            && env.get(op.text()).is_none()
+            && self.globals.get(op.text()).is_none()
+        {
+            let label = if rest.is_empty() {
+                env.loop_label
+                    .ok_or_else(|| error(first, Cause::UnhandledLabel(op.text().into())))?
+            } else {
+                let Data::Label(labels::Label::Loop(label)) =
+                    self.argument(env, &mut rest, site)?
+                else {
+                    return Err(mismatch(site));
+                };
+                if !rest.is_empty() {
+                    return Err(unsupported(site));
+                }
+                label
+            };
+            return self.transfer(label, op.text(), first);
+        }
         let mut v = if first.kind() == K::IdentifierExpression
             && !rest.is_empty()
             && tokens(first)
@@ -198,9 +238,9 @@ impl Driver<'_> {
                     K::MlArgument | K::CallTail | K::ColonApplicationTail
                 )
             {
-                let body = single(&rest[0])?;
-                rest = &rest[1..];
-                self.sub(env, mark.clone(), &body)?
+                let (binder, body, used) = labels::receiver(rest)?;
+                rest = &rest[used..];
+                self.sub(env, mark.clone(), binder, &body)?
             } else if self.shapes.contains_key(&name) {
                 let arg = self.argument(env, &mut rest, site)?;
                 self.construct(name, arg, site)?
@@ -220,7 +260,10 @@ impl Driver<'_> {
                             local.insert(name, arg);
                             self.call_body(&mut local, &body)?
                         }
-                        Data::Function(f) => self.call(&f, None, vec![arg], t)?,
+                        Data::Function(f) => self.call(env, &f, None, vec![arg], t)?,
+                        Data::Callback(f, context) => {
+                            self.call(&context, &f, None, vec![arg], t)?
+                        }
                         Data::Symbol(s, None) => Data::Symbol(s, Some(Rc::new(arg))),
                         _ => return Err(mismatch(t)),
                     }
@@ -238,7 +281,18 @@ impl Driver<'_> {
                 K::FieldTail => {
                     rest = &rest[1..];
                     let key = identifier(t)?;
-                    if let Data::Record(_, fields) = &v
+                    if let Data::Label(label) = v {
+                        match label {
+                            labels::Label::Return { mark, id } => {
+                                if self.lib.escapes.operations.get(&key) != Some(&mark) {
+                                    return Err(error(t, Cause::Unknown(key)));
+                                }
+                                let value = self.argument(env, &mut rest, t)?;
+                                self.return_to(id, &mark, value, t)?
+                            }
+                            labels::Label::Loop(targets) => self.transfer(targets, &key, t)?,
+                        }
+                    } else if let Data::Record(_, fields) = &v
                         && let Some(x) = fields.get(&key)
                     {
                         x.clone()
@@ -248,7 +302,7 @@ impl Driver<'_> {
                         let args = (0..f.params.len())
                             .map(|_| self.argument(env, &mut rest, site))
                             .collect::<Check<_>>()?;
-                        self.call(&f, Some(v), args, t)?
+                        self.call(env, &f, Some(v), args, t)?
                     } else if key == "show" {
                         self.store(Base::Str, v.render(t, false)?)
                     } else {
@@ -257,7 +311,7 @@ impl Driver<'_> {
                             .get(&(String::new(), key.clone()))
                             .cloned()
                             .ok_or_else(|| error(t, Cause::Unknown(key)))?;
-                        self.call(&f, Some(v), Vec::new(), t)?
+                        self.call(env, &f, Some(v), Vec::new(), t)?
                     }
                 }
                 _ => return Err(unsupported(t)),
@@ -294,6 +348,9 @@ impl Driver<'_> {
         {
             return self.record(env, &block);
         }
-        self.expr(env, &arg)
+        match self.expr(env, &arg)? {
+            Data::Function(f) => Ok(Data::Callback(f, Rc::new(env.handlers()))),
+            x => Ok(x),
+        }
     }
 }

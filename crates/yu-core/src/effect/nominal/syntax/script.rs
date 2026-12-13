@@ -12,6 +12,7 @@ mod bindings;
 mod control;
 mod expression;
 mod flow;
+mod labels;
 mod product;
 mod registers;
 
@@ -100,7 +101,7 @@ impl Prelude {
             }
         }
         for item in root.children() {
-            if item.kind() == K::OperatorChain {
+            if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
                 let value = d.expr(&mut Env::default(), &item)?;
                 d.push(value.render(&item, true)?, Event::Root);
             } else {
@@ -133,10 +134,12 @@ enum Data {
     List(Rc<[Data]>),
     Record(Option<String>, Rc<Fields>),
     Never,
+    Label(labels::Label),
     Cell(Rc<Data>),
     Lambda(Rc<Env>, String, Node),
     Range(flow::Range),
     Function(Rc<bindings::Definition>),
+    Callback(Rc<bindings::Definition>, Rc<Env>),
     Symbol(String, Option<Rc<Data>>),
 }
 
