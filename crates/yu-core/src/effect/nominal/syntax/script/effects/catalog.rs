@@ -43,6 +43,36 @@ pub(super) enum Body {
     Error(errors::Route),
 }
 
+impl Ty {
+    fn bound(self) -> Option<rows::Bound> {
+        match self {
+            Self::Unit => Some(rows::Bound::UNIT),
+            Self::Scalar(b) => Some(rows::Bound::scalar(b)),
+            Self::Never => Some(rows::Bound::default()),
+            _ => None,
+        }
+    }
+}
+
+impl Arm {
+    fn simple(&self) -> Option<rows::Arm> {
+        let Body::User(body) = &self.body else {
+            return None;
+        };
+        let binding = match &self.pattern {
+            Some(p) => identifier(&one(p, K::IdentifierPattern).ok()?).ok()?,
+            None => "_".to_owned(),
+        };
+        if self.guard.is_some() || matches!(binding.as_str(), "true" | "false") {
+            return None;
+        }
+        Some(rows::Arm {
+            binding,
+            body: condition::body(body.clone()).ok()?,
+        })
+    }
+}
+
 impl Catalog {
     pub(in super::super) fn declare(
         &mut self,
@@ -200,6 +230,59 @@ impl Catalog {
             .copied()
             .map(Some)
             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
+    }
+
+    pub(in super::super) fn strict_operation(
+        &self,
+        owner: &str,
+        label: &str,
+        site: &Node,
+    ) -> Option<(rows::Operation, rows::Bound, rows::Bound)> {
+        let id = self.operation(owner, label, site).ok()??;
+        let sig = &self.ops[id];
+        if self.family(owner, site)?.1 != 0 {
+            return None;
+        }
+        let op = rows::Operation {
+            parent: sig.mark.parent,
+            op: sig.mark.op,
+            name: owner.to_owned(),
+        };
+        Some((op, sig.input.bound()?, sig.output.bound()?))
+    }
+
+    pub(in super::super) fn simple_handler(&self, t: &Template) -> Option<rows::Handler> {
+        if !t.parameters.unary() || t.wrap.is_some() || t.queue.is_some() || t.result.is_some() {
+            return None;
+        }
+        let value = match t.values.as_slice() {
+            [] => None,
+            [arm] => Some(arm.simple()?),
+            _ => return None,
+        };
+        let mut operations = Vec::new();
+        for (i, arm, k) in &t.operations {
+            let sig = &self.ops[*i];
+            operations.push(rows::Clause {
+                key: (sig.mark.parent, sig.mark.op),
+                arm: arm.simple()?,
+                k: k.clone(),
+                payload: sig.input.bound()?,
+                reply: sig.output.bound()?,
+            });
+        }
+        Some(rows::Handler {
+            input: match t.ty {
+                Some(t) => Some(t.bound()?),
+                None => None,
+            },
+            value,
+            operations,
+        })
+    }
+
+    pub(in super::super) fn inline_handler(&self, block: &Node) -> Option<rows::Handler> {
+        self.simple_handler(&self.arms(block, &Permission::Glob).ok()?)
     }
 
     pub(super) fn permission(&self, row: &Node) -> Check<Permission> {

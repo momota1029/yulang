@@ -34,7 +34,7 @@ pub(super) fn scalar_block<A>(
     scope.expr(&body(block)?)
 }
 
-pub(super) fn split_if(node: &Node) -> Result<(Node, Node, Node), Diagnostic> {
+pub(in super::super) fn split_if(node: &Node) -> Result<(Node, Node, Node), Diagnostic> {
     let [yes, no] = super::super::children(node, [K::IfArm, K::ElseArm])?;
     let mut parts = yes.children();
     let (Some(test), Some(left), None) = (parts.next(), parts.next(), parts.next()) else {

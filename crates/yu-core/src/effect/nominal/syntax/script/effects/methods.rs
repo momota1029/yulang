@@ -36,6 +36,20 @@ impl Methods {
 }
 
 impl Catalog {
+    pub(in super::super) fn inferred_method(
+        &self,
+        name: &str,
+        parents: impl Iterator<Item = u64>,
+    ) -> Option<rows::Handler> {
+        let id = *self.methods.names.get(name)?;
+        match self.methods.scope.resolve(id, Some(&[]), parents) {
+            Selection::Unique(Target::Effect(_, i)) => {
+                self.simple_handler(&self.methods.bodies[i as usize])
+            }
+            _ => None,
+        }
+    }
+
     pub(in super::super) fn link_methods(&mut self, types: &declarations::Scope) -> Check<()> {
         for (parent, owner, pat, body) in std::mem::take(&mut self.methods.pending) {
             let mut parts = pat.children().peekable();

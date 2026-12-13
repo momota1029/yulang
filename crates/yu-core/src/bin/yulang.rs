@@ -10,7 +10,8 @@ use yu_core::effect::nominal::syntax::{Prelude, script::RunError};
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] [--depth N] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check FILE | yulang test FILE";
+    let usage = "usage: yulang run [--print-roots] [--depth N] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types] FILE | yulang test FILE";
+    let mut types = false;
     let mut print = false;
     let mut depth = None;
     let mut path = None;
@@ -47,6 +48,10 @@ fn run() -> Result<(), String> {
         }
         Some("check" | "test") => {
             path = args.next();
+            if mode.as_deref() == Some("check") && path.as_deref() == Some("--types") {
+                types = true;
+                path = args.next();
+            }
             if args.next().is_some() {
                 return Err(usage.into());
             }
@@ -72,13 +77,21 @@ fn run() -> Result<(), String> {
         _ => return Err(usage.into()),
     };
     let prelude = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
-    let script = prelude
-        .compile_at(text.into(), file, mode.as_deref() == Some("test"))
-        .map_err(|e| {
-            let source = e.source.as_deref().unwrap_or(source);
-            format!("{}:{:?}: {:?}", source.display(), e.range, e.cause)
-        })?;
+    let (script, report) = if types {
+        prelude.inspect_at(text.into(), file)
+    } else {
+        prelude
+            .compile_at(text.into(), file, mode.as_deref() == Some("test"))
+            .map(|s| (s, Vec::new()))
+    }
+    .map_err(|e| {
+        let source = e.source.as_deref().unwrap_or(source);
+        format!("{}:{:?}: {:?}", source.display(), e.range, e.cause)
+    })?;
     if mode.as_deref() == Some("check") {
+        for (name, ty) in report {
+            println!("{name}: {}", ty.as_deref().unwrap_or("…"));
+        }
         return Ok(());
     }
     let result = script

@@ -1,0 +1,132 @@
+//! Collapse inclusion cycles before reading multiple signatures from
+//! a recursive component. Keep the original interface variables: two
+//! distinct inputs may feed the same cycle. Visible concrete operations
+//! were already filtered per site and are never merged here.
+use super::*;
+
+fn collapse(edges: &mut [Vec<Id>]) -> Vec<Id> {
+    let parts = partition(edges, std::iter::empty());
+    let roots: Vec<_> = parts.index.iter().map(|&i| parts.members[i][0]).collect();
+    for members in parts.members {
+        let root = members[0];
+        let mut out = Vec::new();
+        for i in members {
+            for k in edges[i].drain(..) {
+                if roots[k] != root {
+                    out.push(roots[k]);
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        edges[root] = out;
+    }
+    roots
+}
+
+impl Graph {
+    pub fn collapse_cycles(&mut self) {
+        let mut edges: Vec<_> = self
+            .ports
+            .iter_mut()
+            .map(|p| std::mem::take(&mut p.before))
+            .collect();
+        self.value_roots = collapse(&mut edges);
+        for (i, before) in edges.into_iter().enumerate() {
+            self.ports[i].before = before;
+            let j = self.value_roots[i];
+            self.ports[j].lower = self.ports[j].lower.join(self.ports[i].lower);
+        }
+        self.row_roots = collapse(&mut self.rows);
+    }
+
+    fn row_root(&self, i: Id) -> Id {
+        self.row_roots.get(i).copied().unwrap_or(i)
+    }
+    fn value_root(&self, i: Id) -> Id {
+        self.value_roots.get(i).copied().unwrap_or(i)
+    }
+
+    pub fn generalize(&self, root: Id) -> Option<Scheme> {
+        let mut env = Boundary::default();
+        let mut left = TREE_LIMIT;
+        env.scan(self, root, true, &mut left, 0)?;
+        let ty = env.read(self, root, true);
+        Some(Scheme { ty })
+    }
+}
+
+// Only the negative leaves of the selected interface supply fresh
+// constants. An internal port of a recursive peer is not an extra input.
+#[derive(Default)]
+struct Boundary {
+    values: HashMap<Id, Vec<Id>>,
+    tails: HashMap<Id, Vec<Id>>,
+}
+
+impl Boundary {
+    fn scan(&mut self, g: &Graph, i: Id, pos: bool, left: &mut usize, depth: usize) -> Option<()> {
+        *left = left.checked_sub(1)?;
+        if depth > 128 {
+            return None;
+        }
+        if let Some(a) = g.ports[i].arrow {
+            if !pos {
+                self.tails
+                    .entry(g.row_root(a.latent))
+                    .or_default()
+                    .push(a.latent);
+            }
+            self.scan(g, a.input, !pos, left, depth + 1)?;
+            self.scan(g, a.output, pos, left, depth + 1)?;
+        } else if !pos {
+            self.values.entry(g.value_root(i)).or_default().push(i);
+        }
+        Some(())
+    }
+
+    fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
+        let p = &g.ports[i];
+        if let Some(a) = p.arrow {
+            let row = if pos {
+                let mut atoms: Vec<_> = g.visible(a.latent).iter().cloned().map(Atom::Op).collect();
+                visit(
+                    g.row_root(a.latent),
+                    |k| &g.rows[k],
+                    |k| {
+                        if let Some(vars) = self.tails.get(&k) {
+                            atoms.extend(vars.iter().copied().map(Atom::Tail));
+                        }
+                    },
+                );
+                atoms.sort();
+                atoms.dedup();
+                atoms
+            } else {
+                vec![Atom::Tail(a.latent)]
+            };
+            Ty::Arrow(
+                Box::new(self.read(g, a.input, !pos)),
+                row,
+                Box::new(self.read(g, a.output, pos)),
+            )
+        } else if pos {
+            let mut vars = Vec::new();
+            let mut lower = Bound::default();
+            visit(
+                g.value_root(i),
+                |k| &g.ports[k].before,
+                |k| {
+                    if let Some(ids) = self.values.get(&k) {
+                        vars.extend_from_slice(ids);
+                    }
+                    lower = lower.join(g.ports[k].lower);
+                },
+            );
+            vars.sort();
+            Ty::Output(vars, lower)
+        } else {
+            Ty::Input(i, p.upper)
+        }
+    }
+}

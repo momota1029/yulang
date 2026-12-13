@@ -4,6 +4,7 @@ use super::*;
 mod dependencies;
 
 pub(super) struct Definition {
+    pub inferred: std::cell::OnceCell<Arc<rows::Scheme>>,
     pub scheme: Option<poly::Scheme>,
     pub self_reference: bool,
     pub references: Vec<yu_syntax::SyntaxToken>,
@@ -243,6 +244,7 @@ impl Driver<'_> {
                 None
             };
             Data::Function(Rc::new(Definition {
+                inferred: Default::default(),
                 scheme,
                 self_reference,
                 references,

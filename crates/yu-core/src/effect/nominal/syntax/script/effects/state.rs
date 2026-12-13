@@ -12,6 +12,10 @@ pub(super) struct Parameters {
 }
 
 impl Parameters {
+    pub(super) fn unary(&self) -> bool {
+        self.others.is_empty()
+    }
+
     pub(super) fn new(
         params: &[Param],
         action: usize,

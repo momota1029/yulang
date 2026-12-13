@@ -31,6 +31,8 @@ mod poly;
 mod product;
 mod references;
 mod registers;
+mod rows;
+pub use rows::{Activation, Scheme};
 mod rule;
 mod text;
 mod weak;
@@ -38,6 +40,7 @@ mod weak;
 mod word_tests;
 
 pub struct Script {
+    schemes: Vec<(String, Arc<Scheme>)>,
     code: Program,
     flow: Flow,
     words: Option<WordPlan>,
@@ -73,7 +76,17 @@ impl Script {
             Flow::Control { steps, .. } => steps.as_slice(),
         };
         let words = WordPlan::prepare(&code, steps);
-        Self { code, flow, words }
+        Self {
+            code,
+            flow,
+            words,
+            schemes: Vec::new(),
+        }
+    }
+
+    /// Generalized strict functions, in declaration order, before specialization.
+    pub fn schemes(&self) -> &[(String, Arc<Scheme>)] {
+        &self.schemes
     }
 
     pub fn control_words(&self) -> usize {
@@ -176,8 +189,16 @@ impl Prelude {
 
     /// Render available public types from the same compilation as the image.
     pub fn inspect_script(&self, text: Arc<str>) -> Result<(Script, Types), Diagnostic> {
+        self.inspect_at(text, None)
+    }
+
+    pub fn inspect_at(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+    ) -> Result<(Script, Types), Diagnostic> {
         let mut report = Vec::new();
-        let script = self.compile_reporting(text, None, false, Some(&mut report))?;
+        let script = self.compile_reporting(text, file, false, Some(&mut report))?;
         Ok((script, report))
     }
 
@@ -276,6 +297,8 @@ impl Prelude {
             d.declare(&structure)?;
         }
         let mut group = Vec::new();
+        let mut open = Vec::new();
+        let mut inferred = Vec::new();
         let mut public = Vec::new();
         let inspect = report.is_some() && link.is_none();
         for (i, item) in statements.into_iter().enumerate() {
@@ -286,7 +309,17 @@ impl Prelude {
                 let (name, value) = d.binding(&mut Env::at(position), &item, None)?;
                 let key = d.link.map_or(name, |link| link.at(i).key());
                 if d.globals.get(&key).is_some() {
+                    d.infer_rows(&mut open)?;
                     d.define_group(&mut group)?;
+                }
+                if link.is_none()
+                    && key != "_"
+                    && let Data::Function(f) = &value
+                {
+                    open.push(f.clone());
+                    if exports::public(&item) {
+                        inferred.push((key.clone(), f.clone()));
+                    }
                 }
                 if let Data::Function(f) = &value
                     && f.scheme.is_some()
@@ -301,6 +334,7 @@ impl Prelude {
                 }
                 continue;
             }
+            d.infer_rows(&mut open)?;
             d.define_group(&mut group)?;
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
                 let value = d.expr(&mut Env::at(position), &item)?;
@@ -320,6 +354,7 @@ impl Prelude {
                 }
             }
         }
+        d.infer_rows(&mut open)?;
         d.define_group(&mut group)?;
         d.effects.closed()?;
         let flow = d.resolve_ports(&root)?;
@@ -346,13 +381,18 @@ impl Prelude {
         if let Some(report) = report {
             exports::finish(report, exposed, &code);
         }
-        Ok(Script::new(
+        let mut script = Script::new(
             code,
             Flow::Control {
                 steps: d.steps,
                 publish: d.publish,
             },
-        ))
+        );
+        script.schemes = inferred
+            .into_iter()
+            .filter_map(|(k, f)| Some((k, f.inferred.get()?.clone())))
+            .collect();
+        Ok(script)
     }
 }
 

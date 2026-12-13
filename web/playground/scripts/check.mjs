@@ -11,6 +11,14 @@ const playground = new Playground();
 const run = (source) => JSON.parse(playground.run(source));
 
 assert.deepEqual(run("6 * 7").roots, ["42"]);
+const open = "our apply f x = f x\nour twice f x = f (f x)";
+const schemes = [
+    ["apply", "('a -> ['e] 'b) -> 'a -> ['e?] 'b"],
+    ["twice", "(('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b"],
+];
+assert.deepEqual(run(open).types, schemes);
+assert.deepEqual(JSON.parse(playground.rerun(open)).types, schemes);
+assert.deepEqual(run(open + "\nmy id x=x\napply id true\ntwice id 3").types, schemes);
 const nested = "(".repeat(12) + "1" + ")".repeat(12);
 assert.deepEqual(run(nested).roots, ["1"]);
 const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);

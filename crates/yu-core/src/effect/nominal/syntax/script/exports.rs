@@ -1,7 +1,7 @@
 //! An optional view of already checked declarations. A projection always
 //! refers to the binding at its declaration, before subsequent shadowing.
-//! An unavailable projection has no printed type, including effects whose
-//! rows are not retained by the closed script compiler.
+//! Open schemes retain correlations before specialization. For declarations
+//! outside this fragment, report only what the closed compiler retained.
 use super::super::{binders, branch::recursion::Library};
 use super::*;
 
@@ -11,6 +11,7 @@ pub(in super::super) enum Projection {
     Scalar(Base),
     Slot(usize),
     Function(usize),
+    Open(Arc<Scheme>),
     Tuple(Vec<Projection>),
     Unknown,
 }
@@ -46,6 +47,7 @@ pub(super) fn project(public: Vec<(String, Data)>, library: &Library) -> Vec<(St
         .into_iter()
         .map(|(name, value)| {
             let p = match &value {
+                Data::Function(f) if let Some(s) = f.inferred.get() => Projection::Open(s.clone()),
                 Data::Function(f) => library
                     .entry(&name, &f.body)
                     .map_or(Projection::Unknown, Projection::Function),
@@ -77,6 +79,7 @@ impl Projection {
     fn render(&self, code: &Program) -> Option<String> {
         match self {
             Self::Unknown => None,
+            Self::Open(s) => Some(s.to_string()),
             Self::Scalar(b) => Some(b.name().to_owned()),
             Self::Slot(i) => code.image().initializer_type(i.checked_sub(1)?),
             Self::Tuple(xs) => {
