@@ -23,6 +23,7 @@ pub struct Prelude {
     pub(super) exports: Arc<Scope>,
     pub(super) standard_junction: bool,
     pub(super) syntax: Arc<SyntaxEnvironment>,
+    pub(super) projections: Arc<HashMap<String, String>>,
     pub(super) not: Arc<std::collections::HashSet<String>>,
     pub(super) escapes: Arc<Escapes>,
     pub(super) infix: Arc<HashMap<String, Infix>>,
@@ -47,6 +48,7 @@ impl Prelude {
         let mut standard_junction = false;
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
+        let mut projections = HashMap::new();
         let mut not = std::collections::HashSet::new();
         let mut items = root.children();
         while let Some(node) = items.next() {
@@ -55,7 +57,14 @@ impl Prelude {
             }
             if node.kind() == K::OperatorHeader {
                 let rhs = items.next().ok_or_else(|| unsupported(&node))?;
-                operators::load(&mut infix, &mut prefixes, &mut not, &node, &rhs)?;
+                operators::load(
+                    &mut infix,
+                    &mut prefixes,
+                    &mut not,
+                    &mut projections,
+                    &node,
+                    &rhs,
+                )?;
             } else if node.kind() == K::UseDeclaration
                 && super::declarations::glob(&node)?.as_str() == "std::control::junction"
             {
@@ -83,6 +92,7 @@ impl Prelude {
             exports: Arc::new(exports),
             standard_junction,
             infix: Arc::new(infix),
+            projections: Arc::new(projections),
             not: Arc::new(not),
             syntax: Arc::new(syntax),
         })
@@ -98,6 +108,7 @@ impl Prelude {
     pub(super) fn is_negation(&self, spelling: &str) -> bool {
         !self.escapes.operations.contains_key(spelling)
             && !self.not.contains(spelling)
+            && !self.projections.contains_key(spelling)
             && self
                 .syntax
                 .operators()

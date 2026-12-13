@@ -57,6 +57,7 @@ pub(super) fn split_if(node: &Node) -> Result<(Node, Node, Node), Diagnostic> {
 pub(in super::super) enum Group<'a> {
     Operand(&'a [Node]),
     Not(Box<Self>),
+    Projection(&'a Node, Box<Self>),
     Binary(Infix, Box<Self>, Box<Self>),
 }
 
@@ -93,7 +94,7 @@ fn group<'a>(
     let mut lhs = if head.kind() == K::PrefixOperatorUse
         && tokens(head)
             .next()
-            .is_some_and(|t| lib.not.contains(t.text()))
+            .is_some_and(|t| lib.not.contains(t.text()) || lib.projections.contains_key(t.text()))
     {
         let t = tokens(head).next().ok_or_else(|| unsupported(head))?;
         let table = lib.syntax.operators();
@@ -104,7 +105,12 @@ fn group<'a>(
             .prefix_right_binding_power()
             .ok_or_else(|| unsupported(head))?;
         *rest = tail;
-        Group::Not(Box::new(group(lib, rest, Some(right), head)?))
+        let argument = Box::new(group(lib, rest, Some(right), head)?);
+        if lib.projections.contains_key(t.text()) {
+            Group::Projection(head, argument)
+        } else {
+            Group::Not(argument)
+        }
     } else {
         let end = rest
             .iter()

@@ -1,3 +1,4 @@
+pub prefix(fail) 1.0.0 = \e -> e.throw
 pub prefix(return) 1.0.0 = sub::return
 pub nullfix(last) = loop::last()
 pub nullfix(next) = loop::next()

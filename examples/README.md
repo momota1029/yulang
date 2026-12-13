@@ -77,7 +77,9 @@ say (h (ask::get() * 10 + ask::get()))
 `[42]` が順に出る。`up` を省いても、`wrap` が直接の `from` を同時に捕捉する。
 
 エラー型を注釈した束縛 `my e: fs_err = fs_err::not_found "missing"` は
-エラー値を作り、`e.throw` でその操作を起こせる。通常の `catch` で
+エラー値を作り、`e.throw` でその操作を起こせる。[prelude](../lib/std/prelude.yu)
+は `fail` を `\e -> e.throw` と定義するので、`fail e` や
+`fail (fs_err::not_found "missing")` とも書ける。通常の `catch` で
 個別の操作を捕捉してもよい。[回復できない異常終了](../spec/08-errors-std.md#L19)
 は `wrap` を通り抜ける。[script_errors.rs](../crates/yu-core/tests/script_errors.rs)
 はレコードと組の payload、callback の保護、型の不一致、異常終了も検査する。

@@ -113,6 +113,7 @@ impl<A> Scope<'_, A> {
                 })
             }
             Group::Operand(nodes) => self.qualified(nodes)?.ok_or_else(|| unsupported(site))?,
+            Group::Projection(op, _) => return Err(unsupported(op)),
             Group::Not(arg) => {
                 Expr::Branch(Box::new(self.condition(*arg, site)?), bit(false), bit(true))
             }

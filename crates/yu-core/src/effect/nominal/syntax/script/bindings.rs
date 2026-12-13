@@ -207,7 +207,7 @@ impl Driver<'_> {
             }
             let entry = self.library.entry(&name, &body);
             let self_reference = body.descendants().any(|n| {
-                n.kind() == K::IdentifierExpression
+                matches!(n.kind(), K::IdentifierExpression | K::PrefixOperatorUse)
                     && tokens(&n).next().is_some_and(|t| t.text() == name)
             });
             Data::Function(Rc::new(Definition {

@@ -206,6 +206,26 @@ impl Driver<'_> {
                 let r = self.group(env, *b, site)?;
                 self.binary(l, op, r, site)
             }
+            Group::Projection(op, arg) => {
+                let word = tokens(op).next().ok_or_else(|| unsupported(op))?;
+                if let Some(f) = env
+                    .get(word.text())
+                    .or_else(|| self.globals.get(word.text()))
+                    .cloned()
+                {
+                    let value = self.group(env, *arg, site)?;
+                    return self.supply(env, f, value, op);
+                }
+                let method = self.lib.projections[word.text()].clone();
+                let value = if let Group::Operand(nodes) = &*arg
+                    && let Some(v) = self.error_operand(env, nodes, site)?
+                {
+                    v
+                } else {
+                    self.group(env, *arg, site)?
+                };
+                self.project(env, value, method, &mut &[][..], op)
+            }
             Group::Not(arg) => {
                 let bit = self.condition(env, site, |d, e| d.group(e, *arg, site))?;
                 let expr = Expr::Branch(
@@ -470,55 +490,65 @@ impl Driver<'_> {
                 K::FieldTail => {
                     rest = &rest[1..];
                     let key = identifier(t)?;
-                    if let Data::Label(label) = v {
-                        match label {
-                            labels::Label::Return { mark, id } => {
-                                if self.lib.escapes.operations.get(&key) != Some(&mark) {
-                                    return Err(error(t, Cause::Unknown(key)));
-                                }
-                                let value = self.argument(env, &mut rest, t)?;
-                                self.return_to(id, &mark, value, t)?
-                            }
-                            labels::Label::Loop(targets) => self.transfer(targets, &key, t)?,
-                        }
-                    } else if let Data::Record(_, fields) = &v
-                        && let Some(x) = fields.get(&key)
-                    {
-                        x.clone()
-                    } else if let Some(ty) = v.nominal()
-                        && let Some(f) = self.methods.get(&(ty.into(), key.clone())).cloned()
-                    {
-                        self.receiver(env, f, v, t)?
-                    } else if let Data::Record(Some(owner), fields) = &v
-                        && self.attached.has(&key)
-                    {
-                        // Elaborate the key exactly once, including any effects,
-                        // even when the specialized body only reads a field.
-                        let input = self.argument(env, &mut rest, t)?;
-                        let field = self.attached.select(owner, &key, input, t)?;
-                        fields[field].clone()
-                    } else if key == "throw"
-                        && matches!(
-                            v,
-                            Data::Variant(..) | Data::Symbol(Tag::Error(_), ..) | Data::Never(_)
-                        )
-                    {
-                        self.throw_error(env, v, t)?
-                    } else if key == "show" {
-                        let display = self.render(&v, t, false)?;
-                        self.store(Base::Str, display)
-                    } else {
-                        let f = self
-                            .methods
-                            .get(&(String::new(), key.clone()))
-                            .cloned()
-                            .ok_or_else(|| error(t, Cause::Unknown(key)))?;
-                        self.receiver(env, f, v, t)?
-                    }
+                    self.project(env, v, key, &mut rest, t)?
                 }
                 _ => return Err(unsupported(t)),
             };
         }
         Ok(v)
+    }
+    fn project(
+        &mut self,
+        env: &mut Env,
+        v: Data,
+        key: String,
+        rest: &mut &[Node],
+        t: &Node,
+    ) -> Check<Data> {
+        Ok(if let Data::Label(label) = v {
+            match label {
+                labels::Label::Return { mark, id } => {
+                    if self.lib.escapes.operations.get(&key) != Some(&mark) {
+                        return Err(error(t, Cause::Unknown(key)));
+                    }
+                    let value = self.argument(env, rest, t)?;
+                    self.return_to(id, &mark, value, t)?
+                }
+                labels::Label::Loop(targets) => self.transfer(targets, &key, t)?,
+            }
+        } else if let Data::Record(_, fields) = &v
+            && let Some(x) = fields.get(&key)
+        {
+            x.clone()
+        } else if let Some(ty) = v.nominal()
+            && let Some(f) = self.methods.get(&(ty.into(), key.clone())).cloned()
+        {
+            self.receiver(env, f, v, t)?
+        } else if let Data::Record(Some(owner), fields) = &v
+            && self.attached.has(&key)
+        {
+            // Elaborate the key exactly once, including any effects,
+            // even when the specialized body only reads a field.
+            let input = self.argument(env, rest, t)?;
+            let field = self.attached.select(owner, &key, input, t)?;
+            fields[field].clone()
+        } else if key == "throw"
+            && matches!(
+                v,
+                Data::Variant(..) | Data::Symbol(Tag::Error(_), ..) | Data::Never(_)
+            )
+        {
+            self.throw_error(env, v, t)?
+        } else if key == "show" {
+            let display = self.render(&v, t, false)?;
+            self.store(Base::Str, display)
+        } else {
+            let f = self
+                .methods
+                .get(&(String::new(), key.clone()))
+                .cloned()
+                .ok_or_else(|| error(t, Cause::Unknown(key)))?;
+            self.receiver(env, f, v, t)?
+        })
     }
 }

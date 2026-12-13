@@ -48,6 +48,33 @@ res"#
 }
 
 #[test]
+fn fail_uses_the_imported_projection_and_can_be_shadowed() {
+    let src = format!(
+        r#"{APP}my read path = case path: "/ok" -> "data", _ -> fail path_err::not_found path
+my res:result str app_err=app_err::wrap: read "/missing"
+case res: ok text -> text, err err -> "error: " + err.show
+my e:path_err=path_err::denied "A"
+path_err::wrap: fail e
+path_err::wrap: fail (path_err::denied "A")"#
+    );
+    let expected = [
+        r#""error: not_found: /missing""#,
+        r#"result::err(path_err::denied("A"))"#,
+        r#"result::err(path_err::denied("A"))"#,
+    ];
+    assert_eq!(run(&src).0, expected);
+    let text = include_str!("../../../lib/std/prelude.yu").replace("prefix(fail)", "prefix(raise)");
+    let other = Prelude::load(text.into()).unwrap();
+    let renamed = other
+        .compile_script(src.replace("fail", "raise").into())
+        .unwrap();
+    assert_eq!(renamed.run(&mut Vec::new(), 32).unwrap(), expected);
+    assert!(other.compile_script(src.into()).is_err());
+    assert_eq!(run("my fail n = n + 1\nfail 41").0, ["42"]);
+    assert!(compile(&format!("{PATH}path_err::wrap: fail 42")).is_err());
+}
+
+#[test]
 fn up_and_direct_wrap_agree_even_below_a_multi_shot_handler() {
     let nested = include_str!("../../../examples/playground/error-wrap.yu");
     let both = run(nested);

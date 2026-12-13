@@ -13,16 +13,45 @@ impl Driver<'_> {
         if let Some(ty) = expected
             && let Ok(name) = identifier(ty)
             && self.effects.catalog.errors.families.contains_key(&name)
-            && let Some(v) = self.construct_error(env, body, &name)?
+            && let Some(v) =
+                self.construct_error(env, body, &name, &body.children().collect::<Vec<_>>())?
         {
             return Ok(v);
         }
         self.expr(env, body)
     }
 
-    fn construct_error(&mut self, env: &mut Env, body: &Node, name: &str) -> Check<Option<Data>> {
-        let nodes: Vec<_> = body.children().collect();
-        let [head, member, args @ ..] = nodes.as_slice() else {
+    pub(in super::super::super) fn error_operand(
+        &mut self,
+        env: &mut Env,
+        nodes: &[Node],
+        site: &Node,
+    ) -> Check<Option<Data>> {
+        if let [group] = nodes
+            && group.kind() == K::ParenthesizedExpression
+            && let Ok(chain) = one(group, K::OperatorChain)
+        {
+            let inner = strip(&chain)?;
+            return self.error_operand(env, &inner.children().collect::<Vec<_>>(), &inner);
+        }
+        if let Some(head) = nodes.first()
+            && head.kind() == K::IdentifierExpression
+            && let Ok(name) = identifier(head)
+            && self.effects.catalog.errors.families.contains_key(&name)
+        {
+            return self.construct_error(env, site, &name, nodes);
+        }
+        Ok(None)
+    }
+
+    fn construct_error(
+        &mut self,
+        env: &mut Env,
+        body: &Node,
+        name: &str,
+        nodes: &[Node],
+    ) -> Check<Option<Data>> {
+        let [head, member, args @ ..] = nodes else {
             return Ok(None);
         };
         if head.kind() != K::IdentifierExpression

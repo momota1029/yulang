@@ -23,6 +23,7 @@ pub(super) fn load(
     table: &mut HashMap<String, Infix>,
     prefixes: &mut Vec<(String, Node, Node)>,
     not: &mut std::collections::HashSet<String>,
+    projections: &mut HashMap<String, String>,
     header: &Node,
     rhs: &Node,
 ) -> Result<(), Diagnostic> {
@@ -76,6 +77,21 @@ pub(super) fn load(
         (Some(K::SuffixKw), Some(K::Equals), None) => special("..", "range", "from_included")
             .or_else(|_| special("<..", "range", "from_excluded"))?,
         (Some(K::PrefixKw), Some(K::Equals), None) => {
+            // A unary projection like the prelude's \e -> e.throw
+            // invokes exactly the method named by the imported body.
+            if let Ok(lambda) = one(rhs, K::LambdaExpression) {
+                let chain = one(&lambda, K::OperatorChain)?;
+                let [arg, field] = children(&chain, [K::IdentifierExpression, K::FieldTail])?;
+                if identifier(&arg)? != identifier(&lambda)? {
+                    return Err(unsupported(&lambda));
+                }
+                let [op, _] = children(header, [K::OperatorName, K::BindingPower])?;
+                let symbol = tokens(&op)
+                    .find(|t| t.kind() == K::Operator)
+                    .ok_or_else(|| unsupported(&op))?;
+                projections.insert(symbol.text().to_owned(), identifier(&field)?);
+                return Ok(());
+            }
             if let Ok([owner, module, name]) =
                 children(rhs, [K::IdentifierExpression, K::PathTail, K::PathTail])
                 && identifier(&owner)? == "std"
