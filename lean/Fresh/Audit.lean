@@ -176,6 +176,11 @@ open Fresh
 #print axioms Fresh.ScriptList.read_merge
 #print axioms Fresh.ScriptList.center
 #print axioms Fresh.ScriptList.all_paths
+#print axioms Fresh.ScriptList.Columns.field
+#print axioms Fresh.ScriptList.Columns.unpack
+#print axioms Fresh.ScriptList.Columns.combine
+#print axioms Fresh.ScriptList.Columns.lookup
+#print axioms Fresh.ScriptList.Columns.all_paths
 #print axioms Fresh.ScriptSuffix.exact
 #print axioms Fresh.ScriptSuffix.loop
 #print axioms Fresh.ScriptSuffix.residual
