@@ -1,4 +1,4 @@
-import Fresh.UnionTailProgram
+import Fresh.UnionReturnProgram
 import Fresh.HandlerExport
 import Lean.Data.Json
 
@@ -435,7 +435,108 @@ def caller : IO Unit := do
 
 end EnumCalls
 
+namespace ReturnCalls
+
+def catalog : Returns.Catalog
+  | 0 => ⟨1,#[0,1]⟩
+  | _ => ⟨2,#[1,2]⟩
+
+def opt (x : Nat) : Returns.Place := ⟨.named 0,x⟩
+def result (x : Nat) : Returns.Place := ⟨.named 1,x⟩
+
+def render (ts : List Base) : String :=
+  if ts.isEmpty then "never" else String.intercalate " | " (ts.map label)
+
+def title (e : Returns.Entry) : String :=
+  match e.kind with
+  | .scalar => render (e.outputs.headD (0,[])).2
+  | .named o =>
+    let args := e.outputs.tail.map fun (_,ts) =>
+      if ts.length > 1 then "(" ++ render ts ++ ")" else render ts
+    String.intercalate " " ((if o = 0 then "opt" else "result")::args)
+
+def observation : Returns.Result → Json
+  | .ok (.scalar v) => outcome (.ok v)
+  | .ok (.tagged o k v) =>
+    let name := if o = 0 then (if k = 0 then "opt::nil" else "opt::just")
+                else if k = 0 then "result::ok" else "result::err"
+    let value := if o = 0 && k = 0 then Json.null else outcome (.ok v)
+    Json.mkObj [("Tagged",.arr #[.str name,value])]
+  | .abort msg => outcome (.abort msg)
+  | .timeout => outcome .timeout
+  | .stuck => outcome .stuck
+
+def sample (src : String) (size : Nat) (d : Returns.Defs) : IO Unit := do
+  let m : Returns.Module := ⟨List.range size,d,catalog⟩
+  let mut ty := none
+  let mut samples := #[]
+  let mut signatures := #[]
+  let alternative := Returns.compile {m with names := m.names.reverse}
+  let file := Returns.compile m
+  if file.isSome != alternative.isSome then throw (IO.userError src)
+  if let some image := file then
+    let table := Returns.load image
+    let other := Returns.load (alternative.getD [])
+    let some main := table.read (Specialize.key 0 .bool) | throw (IO.userError src)
+    ty := some (title main)
+    for (pc,e) in image do
+      let some same := other.read pc | throw (IO.userError src)
+      if same.kind != e.kind || same.outputs != e.outputs then throw (IO.userError src)
+      let owner := match e.kind with | .scalar => none | .named o => some o
+      signatures := signatures.push (Json.arr #[toJson pc,toJson owner,
+        toJson (e.outputs.map fun p => render p.2)])
+    for n in [0,1,2,3,5,9,24] do
+      let v := Returns.run d n 0 (.bit false)
+      if v == .stuck || v != Returns.drive table n 0 (.bit false) then throw (IO.userError src)
+      samples := samples.push (toJson (n,observation v))
+  IO.println (Json.mkObj [("source",.str src),("ty",toJson ty),("samples",.arr samples),
+    ("entries",.arr #[]),("projections",.arr signatures),("handlers",.arr #[]),
+    ("fuel",toJson 65536)]).compress
+
+def compare : IO Unit := do
+  for n in [0,1,2,4,12] do
+    let pick : Returns.Def := ⟨1,.branch (opt 2)
+      (.binary 4 .eq (.read 1) (.lit 5 (.num 0))) (.make 6 0 0 none)
+      (.branch (opt 8) (.binary 10 .eq (.read 1) (.lit 11 (.num 1)))
+        (.make 12 0 1 (some (.read 1)))
+        (.jump (opt 14) 1 (.binary 16 .sub (.read 1) (.lit 17 (.num 1)))))⟩
+    let src := "my pick x = if x == 0: nil else: if x == 1: just x else: pick (x - 1)\n"
+    let call := Returns.Term.jump (opt 21) 1 (.lit 20 (.num n))
+    sample (src ++ "pick " ++ toString n) 2 fun
+      | 0 => ⟨0,call⟩
+      | _ => pick
+    sample (src ++ "my get v = case v: nil -> 0, just x -> x\nmy a = pick " ++
+        toString n ++ "\n(get a) + (get a)") 4 fun
+      | 0 => ⟨0,.bind call
+          (.bind (.cases (.scalar 23) 0 #[2,3] (.read (opt 21)))
+          (.bind (.cases (.scalar 24) 0 #[2,3] (.read (opt 21)))
+            (.scalar (.binary 25 .add (.read 23) (.read 24)))))⟩
+      | 1 => pick
+      | 2 => ⟨26,.scalar (.lit 27 (.num 0))⟩
+      | _ => ⟨28,.scalar (.read 28)⟩
+  for b in [true,false] do
+    for (s,v) in [("1",Value.num 1),("false",.bit false),("\"s\"",.text "s")] do
+      let src := "my wrap x = if " ++ toString b ++ ": ok x else: err \"bad\"\n"
+      let wrap : Returns.Def := ⟨1,.branch (result 2) (.lit 5 (.bit b))
+        (.make 6 1 0 (some (.read 1))) (.make 9 1 1 (some (.lit 12 (.text "bad"))))⟩
+      let input := Returns.Term.jump (result 13) 1 (.lit 16 v)
+      sample (src ++ "wrap " ++ s) 2 fun
+        | 0 => ⟨0,input⟩
+        | _ => wrap
+      sample (src ++ "case wrap " ++ s ++ ": ok x -> x + 1, err e -> e") 4 fun
+        | 0 => ⟨0,.cases (.scalar 17) 1 #[2,3] input⟩
+        | 1 => wrap
+        | 2 => ⟨18,.scalar (.binary 19 .add (.read 18) (.lit 20 (.num 1)))⟩
+        | _ => ⟨21,.scalar (.read 21)⟩
+    sample ("my f b = if b: just \"yes\" else: builtin::abort \"stop\"\nf " ++ toString b) 2 fun
+      | 0 => ⟨0,.jump (opt 1) 1 (.lit 3 (.bit b))⟩
+      | _ => ⟨4,.branch (opt 5) (.read 4) (.make 7 0 1 (some (.lit 9 (.text "yes"))))
+            (.abort (opt 10) (.lit 12 (.text "stop")))⟩
+
+end ReturnCalls
+
 def cases : IO Unit := do
+  ReturnCalls.compare
   EnumCalls.compare
   EnumCalls.recursive
   EnumCalls.nested

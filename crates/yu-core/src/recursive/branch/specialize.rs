@@ -2,15 +2,17 @@
 //! leaves one mask for the pending join and restores its operand height.
 //! The same traversal checks serialized code, without copying the stack.
 use super::{
-    Base, Entry, Executable, Image, Instruction as I, Signature, Union,
-    image::{Body, KINDS, SWITCH},
-    infer::Function,
+    Base, Executable, Image, Instruction as I, Union,
+    image::{Body, KINDS, Layouts, SWITCH},
+    infer::{Function, Profile},
+    mask::Mask,
 };
 
 pub(super) fn link(
     code: Vec<(Vec<I>, usize)>,
     rows: Vec<Function>,
-    signatures: &[Signature],
+    signatures: &[Profile],
+    layouts: Layouts,
 ) -> Executable {
     let mut check = Check::default();
     let mut cuts = super::compact::Cuts::default();
@@ -24,14 +26,14 @@ pub(super) fn link(
                 let returns = signatures[i].apply(Union::atom(a))?;
                 let mut calls = Vec::with_capacity(invocations);
                 let ty = check
-                    .scan::<false>(&code, a, |slot, arg| {
+                    .scan::<false>(&layouts, &code, a, |slot, arg| {
                         let target = row.calls[slot].target;
                         calls.push(4 * target + arg.unique().unwrap_or(SWITCH));
                         signatures[target].apply(arg)
                     })
                     .expect("resolved call and valid frame for each inferred input");
-                debug_assert!(ty.subset(returns));
-                Some(Entry { returns, calls })
+                debug_assert!(ty.subset(&returns));
+                Some(returns.entry(calls))
             });
             let mut body = Body { code, entries };
             if check.has_stop {
@@ -40,24 +42,24 @@ pub(super) fn link(
             body
         })
         .collect();
-    Executable(Image { bodies })
+    Executable(Image { bodies, layouts })
 }
 
 #[derive(Default)]
 pub(super) struct Check {
     has_stop: bool,
-    stack: Vec<Union>,
+    stack: Vec<Mask>,
     branches: Vec<Branch>,
 }
 
 struct Branch {
     base: usize,
     boundary: usize,
-    yes: Option<Union>,
+    yes: Option<Mask>,
 }
 
 impl Check {
-    fn pop(&mut self) -> Option<Union> {
+    fn pop(&mut self) -> Option<Mask> {
         let base = self.branches.last().map_or(1, |b| b.base);
         if self.stack.len() <= base {
             return None;
@@ -66,7 +68,7 @@ impl Check {
     }
 
     fn need(&mut self, ty: Base) -> Option<()> {
-        self.pop()?.subset(Union::atom(ty)).then_some(())
+        self.pop()?.scalar()?.subset(Union::atom(ty)).then_some(())
     }
 
     fn merge(&mut self, pc: usize) -> Option<()> {
@@ -78,7 +80,7 @@ impl Check {
                 return None;
             }
             let top = self.stack.last_mut()?;
-            *top = top.join(branch.yes?);
+            top.join(branch.yes.as_ref()?)?;
             self.branches.pop();
         }
         Some(())
@@ -86,29 +88,38 @@ impl Check {
 
     pub(super) fn scan<const COMPACT: bool>(
         &mut self,
+        layouts: &Layouts,
         code: &[I],
         input: Base,
-        mut call: impl FnMut(usize, Union) -> Option<Union>,
-    ) -> Option<Union> {
+        mut call: impl FnMut(usize, Union) -> Option<Mask>,
+    ) -> Option<Mask> {
         self.stack.clear();
         self.branches.clear();
-        self.stack.push(Union::atom(input));
+        self.stack.push(Mask::Scalar(Union::atom(input)));
         for (pc, op) in code.iter().enumerate() {
             self.merge(pc)?;
             let out = match *op {
-                I::Push(ref v) => Union::atom(v.kind()),
-                I::Action(ref action) => action.result,
-                I::Load(i) => *self.stack.get(i)?,
-                I::Invoke(slot) => call(slot, self.pop()?)?,
+                I::Push(ref v) => Mask::Scalar(Union::atom(v.kind())),
+                I::Action(ref action) => Mask::Scalar(action.result),
+                I::Load(i) => self.stack.get(i)?.clone(),
+                I::Invoke(slot) => call(slot, self.pop()?.scalar()?)?,
+                I::Make { owner, tag } => Mask::make(layouts, owner, tag, self.pop()?.scalar()?)?,
+                I::Dispatch {
+                    owner,
+                    start,
+                    count,
+                } => self
+                    .pop()?
+                    .dispatch(layouts, owner, start, count, &mut call)?,
                 I::Op(op) => {
                     let (arg, result) = op.types();
                     self.need(arg)?;
                     self.need(arg)?;
-                    Union::atom(result)
+                    Mask::Scalar(Union::atom(result))
                 }
                 I::Display => {
-                    self.pop()?;
-                    Union::atom(Base::Str)
+                    self.pop()?.scalar()?;
+                    Mask::Scalar(Union::atom(Base::Str))
                 }
                 I::Stop => {
                     self.need(Base::Str)?;
@@ -119,7 +130,7 @@ impl Check {
                         self.stack
                             .truncate(self.branches.last().map_or(1, |b| b.base));
                     }
-                    Union::NEVER
+                    Mask::Scalar(Union::NEVER)
                 }
                 I::JumpUnless(otherwise) => {
                     self.need(Base::Bool)?;

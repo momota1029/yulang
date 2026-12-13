@@ -6,6 +6,8 @@ use yu_core::{
     recursive::branch::Error,
 };
 
+type Projection = (usize, Option<usize>, Vec<String>);
+
 #[derive(Deserialize)]
 struct Case {
     source: String,
@@ -15,6 +17,8 @@ struct Case {
     ty: Option<String>,
     samples: Vec<(usize, Json)>,
     entries: Vec<(usize, String, Vec<usize>)>,
+    // The tagged compiler exports a vector of masks per input key.
+    projections: Option<Vec<Projection>>,
 }
 
 // The default negative cases still require an inconsistent type. Name
@@ -44,6 +48,7 @@ fn outcome(exit: Exit<Outcome>) -> Json {
         Exit::Return(Outcome::Value(Value::Num(n))) => json!({"Num": n.to_string()}),
         Exit::Return(Outcome::Value(Value::Text(t))) => json!({"Text": t}),
         Exit::Return(Outcome::Value(Value::Bit(b))) => json!({"Bit": b}),
+        Exit::Return(Outcome::Tagged { name, payload, .. }) => json!({"Tagged":[name,payload]}),
         Exit::Return(Outcome::Timeout) => json!("Timeout"),
         Exit::Abort(t) => json!({"Abort": t}),
     }
@@ -52,6 +57,7 @@ fn outcome(exit: Exit<Outcome>) -> Json {
 pub(super) fn check(lib: &Prelude) {
     let (mut accepted, mut rejected, mut executions) = (0, 0, 0);
     let (mut handler_count, mut tokens) = (0, 0);
+    let mut projected = 0;
     let (mut instances, mut direct, mut switches) = (0, 0, 0);
     for line in io::stdin().lines() {
         let Case {
@@ -62,6 +68,7 @@ pub(super) fn check(lib: &Prelude) {
             ty,
             samples,
             mut entries,
+            projections,
         } = serde_json::from_str(&line.unwrap()).unwrap();
         match lib.compile_program_with_fuel(source.as_str().into(), fuel) {
             Err(e) => {
@@ -70,6 +77,7 @@ pub(super) fn check(lib: &Prelude) {
                     ty.is_none() && samples.is_empty() && entries.is_empty() && handlers.is_empty(),
                     "{source}"
                 );
+                assert!(projections.is_none_or(|p| p.is_empty()));
                 rejected += 1;
             }
             Ok(p) => {
@@ -90,19 +98,37 @@ pub(super) fn check(lib: &Prelude) {
                 }
                 assert_eq!(actual, handlers, "{source}");
                 let image: Image = serde_json::from_slice(&wire).unwrap();
-                entries.sort_unstable_by_key(|r| r.0);
-                let actual: Vec<_> = image
-                    .entries()
-                    .map(|(pc, e)| (pc, e.returns.to_string(), e.calls.clone()))
-                    .collect();
-                assert_eq!(actual, entries, "{source}");
-                instances += entries.len();
-                for (_, _, calls) in entries {
-                    for op in calls {
-                        if op % 4 == 3 {
-                            switches += 1;
-                        } else {
-                            direct += 1;
+                if let Some(mut expected) = projections {
+                    assert!(entries.is_empty(), "{source}");
+                    expected.sort_unstable_by_key(|r| r.0);
+                    let actual: Vec<_> = image
+                        .entries()
+                        .map(|(pc, e)| match &e.nominal {
+                            Some(n) => (
+                                pc,
+                                Some(n.owner),
+                                n.columns.iter().map(ToString::to_string).collect(),
+                            ),
+                            None => (pc, None, vec![e.returns.to_string()]),
+                        })
+                        .collect();
+                    assert_eq!(actual, expected, "{source}");
+                    projected += actual.len();
+                } else {
+                    entries.sort_unstable_by_key(|r| r.0);
+                    let actual: Vec<_> = image
+                        .entries()
+                        .map(|(pc, e)| (pc, e.returns.to_string(), e.calls.clone()))
+                        .collect();
+                    assert_eq!(actual, entries, "{source}");
+                    instances += entries.len();
+                    for (_, _, calls) in entries {
+                        for op in calls {
+                            if op % 4 == 3 {
+                                switches += 1;
+                            } else {
+                                direct += 1;
+                            }
                         }
                     }
                 }
@@ -122,6 +148,7 @@ pub(super) fn check(lib: &Prelude) {
         }
     }
     assert!(accepted > 0 && rejected > 0 && direct > 0 && switches > 0);
+    println!("{projected} entry signatures matched Lean for enum programs");
     println!("{handler_count} stored handlers, {tokens} tokens matched Lean");
     println!("{instances} entries, {direct} direct calls, {switches} tag switches matched Lean");
     println!("union programs: {accepted} accepted, {rejected} rejected, {executions} observations");

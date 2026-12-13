@@ -28,6 +28,13 @@ impl<A> Scope<'_, A> {
                 Box::new(self.atom(&b)?),
             ));
         }
+        if let Some((key, arg)) = self.constructor(&chain)? {
+            return Ok(Expr::Make(
+                self.layout(key.owner),
+                key.tag,
+                arg.map(|n| self.expr(&n).map(Box::new)).transpose()?,
+            ));
+        }
         let mut parts = chain.children();
         let first = parts.next().ok_or_else(|| unsupported(&chain))?;
         let Some(tail) = parts.next() else {

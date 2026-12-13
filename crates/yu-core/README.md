@@ -85,13 +85,37 @@ EOF
 `case` で分解する場合と、呼び出し側に直接書いた `case` を扱う。対象は引数なしのタグ、
 型引数を一つ受け取るタグ、その構築式を選ぶ `if`。prelude の `opt` と `result` に加え、
 `enum` と `use` をファイル先頭に置ける。複数の型引数を持つ宣言も使える。
-構築した enum 自体を変数に保持したり関数から返したりする場合、腕で外側の局所変数を捕捉する場合、
-腕の未処理の要求を呼び出し元に渡す場合には対応していない。
+腕で外側の局所変数を捕捉する場合や、腕の未処理の要求を呼び出し元に渡す場合は対象外である。
 
 [各関数の表](src/recursive/branch/cases.rs) はタグごとに先頭の腕を保存し、
 [制約の生成](src/recursive/branch/compile.rs) は全腕を検査する。
 型検査にだけ必要な呼び出しには、保存した命令も呼び出し先の番号も要らない。
 [Lean の型判断](../../lean/Fresh/UnionCase.lean) は腕を関数にして番号を割り当てた後から始まる。
+
+### 再帰関数から enum を返して束縛する
+
+```sh
+cargo run -q --locked -p yu-core --features syntax --example run_program <<'EOF'
+my pick x = if x == 0: nil else: if x == 1: just x else: pick (x - 1)
+my get v = case v: nil -> 0, just n -> n
+my a = pick 4
+(get a) + (get a)
+EOF
+```
+
+結果は `2`。`pick 4` が返す `opt::just 1` を一度だけ計算し、二つの `get` が同じ値を読む。
+最後の式を `a` に変えると、`--type` で `opt int`、実行時に `opt::just 1` を得る。
+
+[戻り値の判定](src/recursive/branch/shape.rs) は、関数と束縛ごとに基本型か enum の親を求める。
+分岐、前方参照、再帰を通じて確定した情報を伝え、各辺を高々一度たどる。続く区間推論では、
+型引数ごとに下界と入力からの依存を保持する。入力からの到達性を関数ごとに一度計算し、
+全ての型引数で共有する。`Program::projections` で各区間、`Image::result_type` で
+入力を一つの基本型に固定したときの戻り型を読める。
+[Lean の定理](../../lean/Fresh/UnionReturnProgram.lean) の入力には既に親が付いている。
+
+関数の通常の引数と各タグの中身はスカラーに限る。enum を引数に取る関数は、上記のように
+直接 `case` で分解する形を扱う。実行時の [分岐](src/recursive/branch/compile/dispatch.rs) は
+タグごとに一つの呼び出し番号を持つ。構築時に分岐先が確定する場合はタグの保存を省く。
 
 ### 再帰関数の中で effect 行から method を選ぶ
 
@@ -191,8 +215,11 @@ cargo run --locked -q -p yu-core --no-default-features --example run_program -- 
 [Image](src/recursive/branch/image.rs) は関数ごとに命令列を一つ持つ。各入口は戻り型と、
 命令列の呼び出し箇所に順に対応する番号を持つ。関数 `i` の入口番号は整数が `4i`、
 真偽値が `4i+1`、文字列が `4i+2`。`4i+3` は値の種類を使う呼び分けを表す。
-JSON の `returns` は整数が 1、真偽値が 2、文字列が 4 のビット集合である。
-`returns: 0` は `never`、入口の `null` はその型の呼び出しを受け付けないことを示す。
+JSON では整数を 1、真偽値を 2、文字列を 4 としてビット集合を作る。
+スカラーの入口は `returns` にこの集合を持ち、空集合は `never` を表す。enum の入口は
+`nominal.owner` が親番号、`nominal.columns` がビット集合の列で、`returns` は 0 に固定する。
+列の先頭は引数なしのタグを扱う内部用の真偽値で、後続は宣言順の型引数である。
+`layouts` がタグと列の対応を保持する。入口の `null` はその引数の型を受け付けないことを示す。
 
 [具体化](src/recursive/branch/specialize.rs) は各本体を許される引数型ごとに一回ずつ、最大三回走査する。
 分岐では片方の戻り型だけを保存し、もう片方を計算してから合流させる。明示的な異常終了の

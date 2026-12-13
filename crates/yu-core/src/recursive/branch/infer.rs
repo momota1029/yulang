@@ -1,4 +1,7 @@
-use super::{Base, Diagnostic, Error};
+use super::{
+    Base, Diagnostic, Error,
+    shape::{Place, Shape},
+};
 use crate::recursive::graph;
 use std::{fmt, ops::Range};
 
@@ -78,9 +81,31 @@ impl Signature {
     }
 }
 
+#[derive(Debug)]
+pub(super) enum Profile {
+    Scalar(Signature),
+    Named(usize, Box<[Signature]>),
+}
+
+impl Profile {
+    pub fn scalar(&self) -> Option<Signature> {
+        match self {
+            Self::Scalar(s) => Some(*s),
+            Self::Named(..) => None,
+        }
+    }
+
+    pub fn columns(&self) -> &[Signature] {
+        match self {
+            Self::Scalar(s) => std::slice::from_ref(s),
+            Self::Named(_, columns) => columns,
+        }
+    }
+}
+
 pub(super) struct Function {
     pub range: Range<usize>,
-    pub result: usize,
+    pub result: Place,
     pub calls: Vec<Call>,
 }
 
@@ -131,26 +156,31 @@ impl System {
         self.0[i].upper = self.0[i].upper.intersect(upper);
     }
 
-    pub fn solve(mut self, functions: &[Function]) -> Result<Vec<Signature>, Diagnostic> {
+    pub fn solve(mut self, functions: &[Function]) -> Result<Vec<Profile>, Diagnostic> {
         let edges: Vec<_> = functions
             .iter()
             .map(|f| f.calls.iter().map(|c| c.target).collect())
             .collect();
         let parts = graph::partition(&edges, std::iter::empty());
-        let mut saved: Vec<Option<Signature>> = vec![None; functions.len()];
+        let mut saved: Vec<Option<Profile>> = (0..functions.len()).map(|_| None).collect();
         let mut work = Vec::new();
         for (id, members) in parts.members.iter().enumerate() {
             for &i in members {
                 for &Call { target, arg, out } in &functions[i].calls {
                     if parts.index[target] == id {
                         self.edge(arg, functions[target].range.start);
-                        self.edge(functions[target].result, out);
+                        let result = functions[target].result;
+                        for j in 0..result.shape.width() {
+                            self.edge(result.first + j, out + j);
+                        }
                     } else {
-                        let callee = saved[target].expect("dependency first");
-                        self.require(arg, callee.upper);
-                        self.seed(out, callee.lower);
-                        if callee.forwards {
-                            self.edge(arg, out);
+                        let callee = saved[target].as_ref().expect("dependency first");
+                        self.require(arg, callee.columns()[0].upper);
+                        for (j, col) in callee.columns().iter().enumerate() {
+                            self.seed(out + j, col.lower);
+                            if col.forwards {
+                                self.edge(arg, out + j);
+                            }
                         }
                     }
                 }
@@ -173,10 +203,19 @@ impl System {
                     });
                 }
                 let input = f.range.start;
-                saved[i] = Some(Signature {
-                    lower: self.0[f.result].lower,
+                let first = f.result.first;
+                let outputs = first..first + f.result.shape.width();
+                self.mark(input, outputs.clone(), &mut work);
+                let project = |j: usize| Signature {
+                    lower: self.0[j].lower,
                     upper: self.0[input].upper,
-                    forwards: self.reaches(input, f.result, &mut work),
+                    forwards: self.0[j].stamp == Some(input),
+                };
+                saved[i] = Some(match f.result.shape {
+                    Shape::Named { owner, .. } => {
+                        Profile::Named(owner, outputs.map(project).collect())
+                    }
+                    _ => Profile::Scalar(project(first)),
                 });
             }
         }
@@ -217,18 +256,23 @@ impl System {
         }
     }
 
-    fn reaches(&mut self, input: usize, output: usize, work: &mut Vec<usize>) -> bool {
-        // Each input is a fresh center and is projected once.
+    fn mark(&mut self, input: usize, outputs: Range<usize>, work: &mut Vec<usize>) {
+        // Visit once per input, stopping as soon as every result port
+        // is known to forward. A scalar still stops on the first hit.
+        let mut left = outputs.len();
         work.push(input);
         while let Some(i) = work.pop() {
-            if i == output {
-                work.clear();
-                return true;
+            if self.0[i].stamp.replace(input) == Some(input) {
+                continue;
             }
-            if self.0[i].stamp.replace(input) != Some(input) {
-                work.extend_from_slice(&self.0[i].successors);
+            if outputs.contains(&i) {
+                left -= 1;
+                if left == 0 {
+                    work.clear();
+                    break;
+                }
             }
+            work.extend_from_slice(&self.0[i].successors);
         }
-        false
     }
 }

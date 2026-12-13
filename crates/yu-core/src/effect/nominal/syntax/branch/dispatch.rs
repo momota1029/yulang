@@ -8,7 +8,7 @@ use super::super::{
 use super::{Cause, Diagnostic, Expr, K, Node, Scope, error, one, unsupported};
 use crate::{
     effect::nominal::{Error, Key},
-    recursive::branch::cases::{Input, Plan},
+    recursive::branch::cases::{Input, Layout, Plan},
 };
 use std::sync::Arc;
 
@@ -114,22 +114,47 @@ impl<A> Scope<'_, A> {
                 Box::new(self.input(owner, &right)?),
             ));
         }
-        if head.kind() != K::IdentifierExpression {
-            return Err(unsupported(&head));
+        if let Some((key, arg)) = self.constructor(&chain)? {
+            if key.owner != owner {
+                return Err(error(&head, Cause::WrongEnum));
+            }
+            let value = arg.map(|n| self.expr(&n)).transpose()?;
+            return Ok(Input::Make(key, value));
         }
+        Ok(Input::Value(self.layout(owner), self.expr(&chain)?))
+    }
+
+    pub(super) fn layout(&mut self, owner: usize) -> Arc<Layout> {
+        self.layouts
+            .entry(owner)
+            .or_insert_with(|| Arc::new(self.types.result_layout(owner)))
+            .clone()
+    }
+
+    pub(super) fn constructor(
+        &self,
+        chain: &Node,
+    ) -> Result<Option<(Key, Option<Node>)>, Diagnostic> {
+        let mut parts = chain.children().peekable();
+        let Some(head) = parts.next().filter(|n| n.kind() == K::IdentifierExpression) else {
+            return Ok(None);
+        };
+        let name = identifier(&head)?;
         let path = parts.next_if(|p| p.kind() == K::PathTail);
-        let key = self
-            .types
-            .resolve(&head, path.as_ref())?
-            .ok_or_else(|| unsupported(&head))?;
-        if key.owner != owner {
-            return Err(error(&head, Cause::WrongEnum));
+        if path.is_some() {
+            if self.types.owner(&name).is_none() {
+                return Ok(None);
+            }
+        } else if self.locals.contains(&name) || self.names.contains_key(&name) {
+            return Ok(None);
         }
+        let Some(key) = self.types.resolve(&head, path.as_ref())? else {
+            return Ok(None);
+        };
         let arg = parts.next();
         if self.types.unary(key) != arg.is_some() || parts.next().is_some() {
-            return Err(error(&chain, Cause::Arity));
+            return Err(error(chain, Cause::Arity));
         }
-        let value = arg.map(|x| self.expr(&argument(&x)?)).transpose()?;
-        Ok(Input::Make(key, value))
+        Ok(Some((key, arg.as_ref().map(argument).transpose()?)))
     }
 }

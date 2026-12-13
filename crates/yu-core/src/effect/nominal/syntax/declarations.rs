@@ -17,7 +17,7 @@ pub(super) struct Scope {
 
 struct Definition {
     name: String,
-    arity: usize,
+    parameters: Vec<String>,
     layout: Vec<Option<usize>>,
     tags: HashMap<String, usize>,
 }
@@ -113,7 +113,13 @@ impl Scope {
             .insert(name.clone(), self.offset() + self.types.len());
         self.types.push(Arc::new(Definition {
             name,
-            arity: params.len(),
+            parameters: {
+                let mut ordered = vec![String::new(); params.len()];
+                for (name, i) in params {
+                    ordered[i] = name;
+                }
+                ordered
+            },
             layout,
             tags,
         }));
@@ -139,7 +145,7 @@ impl Scope {
         }
     }
 
-    fn owner(&self, name: &str) -> Option<usize> {
+    pub(super) fn owner(&self, name: &str) -> Option<usize> {
         if self.structures.contains_key(name) {
             return None;
         }
@@ -210,7 +216,7 @@ impl Scope {
 
     pub(super) fn layout(&self, owner: usize) -> (usize, &[Option<usize>]) {
         let def = self.def(owner);
-        (def.arity, &def.layout)
+        (def.parameters.len(), &def.layout)
     }
 
     pub(super) fn count(&self, owner: usize) -> usize {
@@ -230,11 +236,25 @@ impl Scope {
         Some(format!("{name}::{variant}"))
     }
 
+    pub(super) fn result_layout(&self, owner: usize) -> crate::recursive::branch::cases::Layout {
+        let def = self.def(owner);
+        let mut variants = vec![(String::new(), 0); def.layout.len()];
+        for (name, &tag) in &def.tags {
+            variants[tag] = (name.clone(), def.layout[tag].map_or(0, |i| i + 1));
+        }
+        crate::recursive::branch::cases::Layout {
+            owner,
+            name: def.name.clone(),
+            parameters: def.parameters.clone(),
+            variants,
+        }
+    }
+
     pub(super) fn decl(&self, owner: usize) -> Decl {
         let def = self.def(owner);
         Decl {
             owner,
-            arity: def.arity,
+            arity: def.parameters.len(),
             layout: def.layout.clone(),
         }
     }

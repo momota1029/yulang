@@ -24,7 +24,7 @@ fn projection_matches_declarative_models() {
                 }
                 let inferred = graph.solve(&[Function {
                     range: 0..3,
-                    result: 2,
+                    result: Place::scalar(2),
                     calls: vec![],
                 }]);
                 // Instance in UnionInterval.lean allows widening the argument
@@ -49,7 +49,10 @@ fn projection_matches_declarative_models() {
                 }
                 assert_eq!(inferred.is_ok(), offers.iter().flatten().any(|&x| x));
                 for input in unions() {
-                    let actual = inferred.as_ref().ok().and_then(|s| s[0].apply(input));
+                    let actual = inferred
+                        .as_ref()
+                        .ok()
+                        .and_then(|s| s[0].scalar()?.apply(input));
                     for output in unions() {
                         assert_eq!(
                             actual.is_some_and(|a| a.subset(output)),

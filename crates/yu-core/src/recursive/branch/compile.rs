@@ -3,22 +3,26 @@
 //! the temporary operands of the next expression.
 use super::{
     Base, Diagnostic, Error, Expr, Function, Instruction as I, Program, Union,
-    cases::{Input, Plan},
+    cases::Layout,
     infer::{self, Call, System},
+    shape::{self, Place, Shape},
     specialize,
 };
 
 pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
+    let heads = shape::resolve(&functions)?;
+    let mut layouts = std::collections::BTreeMap::new();
     let mut graph = System::default();
     let mut rows = Vec::with_capacity(functions.len());
     let mut code = Vec::with_capacity(functions.len());
-    let count = functions.len();
+
     for (i, function) in functions.into_iter().enumerate() {
         let arg = graph.fresh(Union::NEVER);
         let mut frame = Frame {
-            count,
+            heads: &heads,
+            layouts: &mut layouts,
             graph: &mut graph,
-            slots: vec![arg],
+            slots: vec![Place::scalar(arg)],
             calls: Vec::new(),
             constraints: Vec::new(),
             code: Vec::new(),
@@ -26,8 +30,8 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
         let diagnostic = |error| Diagnostic { function: i, error };
         for rhs in function.bindings {
             let src = frame.emit(rhs).map_err(diagnostic)?;
-            let dest = frame.graph.fresh(Union::NEVER);
-            frame.graph.edge(src, dest);
+            let dest = frame.alloc(src.shape);
+            frame.connect(src, dest);
             frame.slots.push(dest);
         }
         let result = frame.emit(function.body).map_err(diagnostic)?;
@@ -43,7 +47,7 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
         });
     }
     let signatures = graph.solve(&rows)?;
-    let executable = specialize::link(code, rows, &signatures);
+    let executable = specialize::link(code, rows, &signatures, layouts);
     Ok(Program {
         executable,
         signatures,
@@ -51,70 +55,98 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
 }
 
 struct Frame<'a> {
-    count: usize,
+    heads: &'a [Shape],
+    layouts: &'a mut std::collections::BTreeMap<usize, std::sync::Arc<Layout>>,
     graph: &'a mut System,
-    slots: Vec<usize>,
+    slots: Vec<Place>,
     calls: Vec<Call>,
     constraints: Vec<Call>,
     code: Vec<I>,
 }
 
 impl Frame<'_> {
-    fn emit(&mut self, expr: Expr) -> Result<usize, Error> {
+    fn alloc(&mut self, shape: Shape) -> Place {
+        let first = self.graph.len();
+        for _ in 0..shape.width() {
+            self.graph.fresh(Union::NEVER);
+        }
+        Place { first, shape }
+    }
+
+    fn connect(&mut self, src: Place, dest: Place) {
+        if src.shape != Shape::Bottom {
+            debug_assert_eq!(src.shape, dest.shape);
+            for j in 0..src.shape.width() {
+                self.graph.edge(src.first + j, dest.first + j);
+            }
+        }
+    }
+
+    fn scalar(&mut self, expr: Expr) -> Result<usize, Error> {
+        self.emit(expr)?.input()
+    }
+
+    fn emit(&mut self, expr: Expr) -> Result<Place, Error> {
         Ok(match expr {
             Expr::Literal(v) => {
                 let slot = self.graph.fresh(Union::atom(v.kind()));
                 self.code.push(I::Push(v));
-                slot
+                Place::scalar(slot)
             }
             Expr::Action(action) => {
                 let slot = self.graph.fresh(action.result);
                 self.code.push(I::Action(action));
-                slot
+                Place::scalar(slot)
             }
             Expr::Read(i) => {
                 self.code.push(I::Load(i));
                 *self.slots.get(i).ok_or(Error::Unbound(i))?
             }
             Expr::Call(target, a) => {
-                if target >= self.count {
-                    return Err(Error::MissingTarget(target));
-                }
-                let arg = self.emit(*a)?;
+                let shape = *self.heads.get(target).ok_or(Error::MissingTarget(target))?;
+                let arg = self.scalar(*a)?;
                 self.code.push(I::Invoke(self.calls.len()));
-                let out = self.graph.fresh(Union::NEVER);
-                self.calls.push(Call { target, arg, out });
+                let out = self.alloc(shape);
+                self.calls.push(Call {
+                    target,
+                    arg,
+                    out: out.first,
+                });
                 out
             }
             Expr::Binary(op, a, b) => {
-                let left = self.emit(*a)?;
-                let right = self.emit(*b)?;
+                let left = self.scalar(*a)?;
+                let right = self.scalar(*b)?;
                 let (input, result) = op.types();
                 self.graph.require(left, Union::atom(input));
                 self.graph.require(right, Union::atom(input));
                 self.code.push(I::Op(op));
-                self.graph.fresh(Union::atom(result))
+                Place::scalar(self.graph.fresh(Union::atom(result)))
             }
             Expr::Branch(test, yes, no) => {
                 let (left, right) = self.branch(*test, *yes, *no, |f, a| f.emit(a))?;
-                let out = self.graph.fresh(Union::NEVER);
-                self.graph.edge(left, out);
-                self.graph.edge(right, out);
+                let out = self.alloc(left.shape.join(right.shape)?);
+                self.connect(left, out);
+                self.connect(right, out);
                 out
             }
+            Expr::Make(layout, tag, arg) => self.make(layout, tag, arg)?,
             Expr::Case(plan, input) => self.dispatch(&plan, *input)?,
             Expr::Display(a) => {
-                self.emit(*a)?;
+                self.scalar(*a)?;
                 self.code.push(I::Display);
-                self.graph.fresh(Union::atom(Base::Str))
+                Place::scalar(self.graph.fresh(Union::atom(Base::Str)))
             }
             Expr::Abort(a) => {
-                let msg = self.emit(*a)?;
+                let msg = self.scalar(*a)?;
                 self.graph.require(msg, Union::atom(Base::Str));
                 self.code.push(I::Stop);
                 let out = self.graph.fresh(Union::NEVER);
                 self.graph.require(out, Union::NEVER);
-                out
+                Place {
+                    first: out,
+                    shape: Shape::Bottom,
+                }
             }
         })
     }
@@ -126,7 +158,7 @@ impl Frame<'_> {
         no: T,
         emit: impl Fn(&mut Self, T) -> Result<R, Error>,
     ) -> Result<(R, R), Error> {
-        let cond = self.emit(test)?;
+        let cond = self.scalar(test)?;
         self.graph.require(cond, Union::atom(Base::Bool));
         let guard = self.code.len();
         self.code.push(I::JumpUnless(0));
@@ -138,63 +170,6 @@ impl Frame<'_> {
         self.code[skip] = I::Jump(self.code.len());
         Ok((left, right))
     }
-
-    fn dispatch(
-        &mut self,
-        plan: &Plan,
-        input: Input<Box<super::action::Closed>>,
-    ) -> Result<usize, Error> {
-        let first = self.graph.len();
-        for _ in 0..plan.width {
-            self.graph.fresh(Union::NEVER);
-        }
-        let out = self.graph.fresh(Union::NEVER);
-        for arm in &plan.rows {
-            if arm.target >= self.count {
-                return Err(Error::MissingTarget(arm.target));
-            }
-            let arg = first + arm.slot;
-            if arm.nullary {
-                self.graph.seed(arg, Union::atom(Base::Bool));
-            }
-            self.constraints.push(Call {
-                target: arm.target,
-                arg,
-                out,
-            });
-        }
-        self.input(plan, first, out, input)?;
-        Ok(out)
-    }
-
-    fn input(
-        &mut self,
-        plan: &Plan,
-        first: usize,
-        out: usize,
-        input: Input<Box<super::action::Closed>>,
-    ) -> Result<(), Error> {
-        match input {
-            Input::Make(k, arg) => {
-                let arm = plan.select(k, arg.is_some()).map_err(Error::Case)?;
-                let center = first + arm.slot;
-                if let Some(value) = arg {
-                    let src = self.emit(value)?;
-                    self.graph.edge(src, center);
-                } else {
-                    self.code.push(I::Push(super::Value::Bit(false)));
-                }
-                self.code.push(I::Invoke(self.calls.len()));
-                self.calls.push(Call {
-                    target: arm.target,
-                    arg: center,
-                    out,
-                });
-            }
-            Input::Branch(test, yes, no) => {
-                self.branch(test, *yes, *no, |f, x| f.input(plan, first, out, x))?;
-            }
-        }
-        Ok(())
-    }
 }
+
+mod dispatch;

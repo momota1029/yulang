@@ -14,11 +14,7 @@ mod comparison;
 
 #[cfg(feature = "syntax")]
 fn result(p: &Program) -> String {
-    p.image()
-        .entry(0, Base::Bool)
-        .expect("closed entry")
-        .returns
-        .to_string()
+    p.image().result_type(0, Base::Bool).expect("closed entry")
 }
 
 fn run() -> Result<(), String> {
@@ -78,6 +74,10 @@ fn limit(s: Option<String>) -> Result<usize, String> {
 fn execute(result: Option<Exit<Outcome>>) -> Result<(), String> {
     match result {
         Some(Exit::Return(Outcome::Value(v))) => println!("{v}"),
+        Some(Exit::Return(Outcome::Tagged { name, payload, .. })) => match payload {
+            Some(v) => println!("{name} {v}"),
+            None => println!("{name}"),
+        },
         Some(Exit::Return(Outcome::Timeout)) => {
             return Err("execution limit exceeded (call depth or handler steps)".into());
         }

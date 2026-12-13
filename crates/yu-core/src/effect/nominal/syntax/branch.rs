@@ -102,6 +102,7 @@ impl Prelude {
         let mut scope = Scope {
             lib: self,
             types,
+            layouts: HashMap::new(),
             lifted: Vec::new(),
             base: next,
             methods,
@@ -199,6 +200,7 @@ enum Name {
 struct Scope<'a, A = Box<methods::Pending>> {
     lib: &'a Prelude,
     types: &'a super::declarations::Scope,
+    layouts: HashMap<usize, Arc<crate::recursive::branch::cases::Layout>>,
     lifted: Vec<Option<(Function<A>, Node)>>,
     base: usize,
     methods: &'a methods::Methods,

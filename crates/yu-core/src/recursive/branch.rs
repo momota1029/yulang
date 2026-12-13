@@ -12,11 +12,14 @@ mod compact;
 mod compile;
 mod image;
 mod infer;
+mod mask;
+mod shape;
 mod specialize;
 mod vm;
 
 pub use image::{Entry, Executable, Image, LinkError};
 pub use infer::{Signature, Union};
+pub use mask::Nominal;
 pub use vm::Outcome;
 
 pub struct Function<A = Box<action::Closed>> {
@@ -32,6 +35,7 @@ pub enum Expr<A = Box<action::Closed>> {
     Call(usize, Box<Expr<A>>),
     Binary(Op, Box<Expr<A>>, Box<Expr<A>>),
     Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
+    Make(Arc<cases::Layout>, usize, Option<Box<Expr<A>>>),
     Case(Arc<cases::Plan>, Box<cases::Input<A>>),
     Display(Box<Expr<A>>),
     Abort(Box<Expr<A>>),
@@ -61,7 +65,7 @@ pub enum Op {
 #[derive(Debug)]
 pub struct Program {
     executable: Executable,
-    signatures: Vec<Signature>,
+    signatures: Vec<infer::Profile>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -92,7 +96,13 @@ impl Program {
     }
 
     pub fn signature(&self, i: usize) -> Option<Signature> {
-        self.signatures.get(i).copied()
+        self.signatures.get(i)?.scalar()
+    }
+
+    /// All columns share the same input bound. The first is private
+    /// for nominal results, followed by parameters in declaration order.
+    pub fn projections(&self, i: usize) -> Option<&[Signature]> {
+        Some(self.signatures.get(i)?.columns())
     }
 }
 
@@ -133,6 +143,15 @@ enum Instruction {
     Load(usize),
     /// Index in the current monomorphic entry's ordered call operands.
     Invoke(usize),
+    Make {
+        owner: usize,
+        tag: usize,
+    },
+    Dispatch {
+        owner: usize,
+        start: usize,
+        count: usize,
+    },
     Op(Op),
     JumpUnless(usize),
     Jump(usize),

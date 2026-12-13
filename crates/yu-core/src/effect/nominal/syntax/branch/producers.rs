@@ -164,6 +164,11 @@ impl Build<'_> {
             }
             Draft::Branch(c, a, b) => Expr::Branch(recur(c)?, recur(a)?, recur(b)?),
             Draft::Binary(op, a, b) => Expr::Binary(*op, recur(a)?, recur(b)?),
+            Draft::Make(layout, tag, arg) => Expr::Make(
+                layout.clone(),
+                *tag,
+                arg.as_deref().map(&mut recur).transpose()?,
+            ),
             Draft::Case(plan, input) => {
                 if let Some(i) = plan.targets().find(|&i| self.graph.open(i)) {
                     return Err(self.graph.unhandled(i, site));

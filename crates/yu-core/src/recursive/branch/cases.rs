@@ -3,12 +3,37 @@
 //! See Fresh.Interval.UnionFlow.Cases.Site.
 use super::Expr;
 use crate::effect::nominal::{Decl, Error, Key};
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::Arc};
+
+/// Declaration-order parameter positions. Port zero carries the private
+/// bit for nullary constructors. Names are for output only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Layout {
+    pub owner: usize,
+    pub name: String,
+    pub parameters: Vec<String>,
+    pub variants: Vec<(String, usize)>,
+}
+
+impl Layout {
+    pub(super) fn valid(&self) -> bool {
+        !self.variants.is_empty()
+            && self
+                .variants
+                .iter()
+                .all(|(_, j)| *j <= self.parameters.len())
+    }
+
+    pub(super) fn width(&self) -> usize {
+        1 + self.parameters.len()
+    }
+}
 
 #[derive(Debug)]
 pub struct Plan {
     owner: usize,
-    first: Vec<Arm>,
+    pub(super) first: Vec<Arm>,
     pub(super) rows: Vec<Arm>,
     pub(super) width: usize,
 }
@@ -17,12 +42,14 @@ pub struct Plan {
 pub(super) struct Arm {
     pub target: usize,
     pub slot: usize,
+    pub port: usize,
     pub nullary: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Input<A> {
     Make(Key, Option<Expr<A>>),
+    Value(Arc<Layout>, Expr<A>),
     Branch(Expr<A>, Box<Input<A>>, Box<Input<A>>),
 }
 
@@ -47,6 +74,7 @@ impl Plan {
             let arm = Arm {
                 target,
                 slot: *params.entry(param).or_insert(next),
+                port: param.map_or(0, |i| i + 1),
                 nullary: param.is_none(),
             };
             first[key.tag].get_or_insert(arm);
@@ -94,6 +122,7 @@ impl<A> Input<A> {
     ) -> Result<Input<B>, E> {
         Ok(match self {
             Self::Make(key, value) => Input::Make(*key, value.as_ref().map(convert).transpose()?),
+            Self::Value(layout, e) => Input::Value(layout.clone(), convert(e)?),
             Self::Branch(test, yes, no) => Input::Branch(
                 convert(test)?,
                 Box::new(yes.try_map(convert)?),
