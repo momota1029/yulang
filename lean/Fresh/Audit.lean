@@ -10987,17 +10987,18 @@ end Fresh.Interval.UnionFlow.Again
 namespace Fresh.Interval.UnionFlow.Again.Integer
 #print axioms Fresh.IntegerCoverage.exact_coverage
 #print axioms Fresh.IntegerCoverage.bound
+#print axioms integer_input
 #print axioms no_fallthrough
 #print axioms Program.complete
 #print axioms Program.execute
 private def below : Arm :=
-  ⟨1,⟨none,some 0⟩,none,.term (.lit 13 (.num 0))⟩
+  ⟨1,⟨none,some 0⟩,none,.term (.lit 15 (.num 0))⟩
 private def step : Arm :=
-  ⟨14,⟨some 1,none⟩,none,.again 26 (.term (.binary 27 .sub (.read 0) (.lit 28 (.num 1))))⟩
+  ⟨16,⟨some 1,none⟩,none,.again 30 (.term (.binary 31 .sub (.read 0) (.lit 32 (.num 1))))⟩
 #guard exhaustive [step,below]
-#guard !exhaustive [{step with guard := some (.lit 29 (.bit true))},below]
+#guard !exhaustive [{step with guard := some (.lit 33 (.bit true))},below]
 #guard !exhaustive [below,{step with span := ⟨some 2,none⟩}]
-private def count : Program := ⟨[1],fun _ => ⟨0,30,[step,below]⟩⟩
+private def count : Program := ⟨[1],fun _ => ⟨0,34,[step,below]⟩⟩
 #guard (count.compile.bind fun r => r.image.map fun image =>
   Specialize.Frame.runImage (Specialize.load image) 5 (Specialize.key 1 .int) (.num 4)) ==
     some (.ok (.num 0))

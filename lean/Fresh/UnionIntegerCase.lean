@@ -1,5 +1,6 @@
 import Fresh.IntegerCoverage
 import Fresh.UnionAgain
+import Fresh.UnionPrecision
 
 /-! Integer patterns on a resolved argument. The only copy sorted for
     coverage contains spans, never the source expressions or guards. -/
@@ -12,33 +13,57 @@ theorem inside_iff (r x) : inside r x = true ↔ IntegerCoverage.Within r x := b
   obtain ⟨lo,hi⟩ := r
   cases lo <;> cases hi <;> simp [inside,IntegerCoverage.Within,IntegerCoverage.Above,Int.not_lt]
 
+/-- Require an integer at the match site, even when a recursive call
+    would otherwise promote the comparison to rational or float. -/
 def test (param n : Nat) (r : IntegerCoverage.Span) : Expr :=
   let endTest := match r.hi with
     | none => Expr.lit (n+4) (.bit true)
-    | some b => Expr.branch (n+4) (.binary (n+5) .greater (.read param) (.lit (n+6) (.num b)))
+    | some b => Expr.branch (n+4) (.binary (n+5)
+        .greater (.ascribe (n+12) [.int] (.read param)) (.lit (n+6) (.num b)))
         (.lit (n+7) (.bit false)) (.lit (n+8) (.bit true))
   match r.lo with
   | none => endTest
-  | some a => Expr.branch n (.binary (n+1) .less (.read param) (.lit (n+2) (.num a)))
+  | some a => Expr.branch n (.binary (n+1)
+      .less (.ascribe (n+13) [.int] (.read param)) (.lit (n+2) (.num a)))
       (.lit (n+3) (.bit false)) endTest
+
+/-- A nontrivial span constrains the argument itself. No choice of
+    numeric precision in this SCC can bypass the integer coverage check. -/
+theorem integer_input (q : Precision.Assignment) (use s ns param n r)
+    (bounded : r.lo ≠ none ∨ r.hi ≠ none)
+    (ok : Typed use s ns (Precision.rewrite q (test param n r))) :
+    Sub (s param) (atom .int) := by
+  have bound : Sub (admitted [.int]) (atom .int) := by
+    intro a
+    unfold admitted atom
+    cases a <;> decide
+  suffices h : Sub (s param) (admitted [.int]) from fun a ha => bound a (h a ha)
+  obtain ⟨lo,hi⟩ := r
+  cases lo with
+  | some _ => exact ok.1.1.2.1
+  | none =>
+    cases hi with
+    | some _ => exact ok.1.1.2.1
+    | none => simp at bounded
 
 theorem test_eq (f s param n r x) (h : s param = Value.num x) :
     eval f s (test param n r) = .ok (.bit (inside r x)) := by
   obtain ⟨lo,hi⟩ := r
+  have exactInt : (castTo [.int]).run (.num x) = .num x := by rfl
   cases lo with
   | none =>
     cases hi with
     | none => rfl
     | some b =>
-      simp only [test,inside,eval,Outcome.bind,binary,h,Option.all]
+      simp only [test,inside,eval,Outcome.bind,binary,h,Option.all,exactInt]
       cases decide (b < x) <;> rfl
   | some a =>
     cases hi with
     | none =>
-      simp only [test,inside,eval,Outcome.bind,binary,h,Option.all]
+      simp only [test,inside,eval,Outcome.bind,binary,h,Option.all,exactInt]
       cases decide (x < a) <;> rfl
     | some b =>
-      simp only [test,inside,eval,Outcome.bind,binary,h,Option.all]
+      simp only [test,inside,eval,Outcome.bind,binary,h,Option.all,exactInt]
       cases decide (x < a) <;> cases decide (b < x) <;> rfl
 
 structure Arm where
