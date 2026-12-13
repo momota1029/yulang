@@ -60,6 +60,7 @@ import Fresh.CaseDynamic
 import Fresh.CaseInstances
 import Fresh.ScalarCallsImage
 import Fresh.UnionBatch
+import Fresh.UnionCode
 import Fresh.LogicFair
 
 open Fresh
@@ -9036,3 +9037,63 @@ end Fresh.Effect.Branch.CaseTable.Instances.Tests
 #print axioms Fresh.Interval.UnionFlow.scheme_exact
 #print axioms Fresh.Interval.UnionFlow.rows_bound
 #print axioms Fresh.Interval.UnionFlow.cost
+#print axioms Fresh.Interval.UnionFlow.all
+#print axioms Fresh.Interval.UnionFlow.models
+#print axioms Fresh.Interval.UnionFlow.seed_eq
+#print axioms Fresh.Interval.UnionFlow.edge_eq
+#print axioms Fresh.Interval.UnionFlow.limit_eq
+#print axioms Fresh.Interval.UnionFlow.need_eq
+#print axioms Fresh.Interval.UnionFlow.bottom_eq
+#print axioms Fresh.Interval.UnionFlow.impossible
+#print axioms Fresh.Interval.UnionFlow.request_eq
+#print axioms Fresh.Interval.UnionFlow.join_eq
+#print axioms Fresh.Interval.UnionFlow.generate_exact
+#print axioms Fresh.Interval.UnionFlow.resolve_exact
+#print axioms Fresh.Interval.UnionFlow.collect_exact
+#print axioms Fresh.Interval.UnionFlow.group_exact
+#print axioms Fresh.Interval.UnionFlow.group_valid
+#print axioms Fresh.Interval.UnionFlow.projected
+#print axioms Fresh.Interval.UnionFlow.infer_exact
+#print axioms Fresh.Interval.UnionFlow.interface_exact
+#print axioms Fresh.Interval.UnionFlow.entry_exact
+#print axioms Fresh.Interval.UnionFlow.result
+#print axioms Fresh.Interval.UnionFlow.complete
+#print axioms Fresh.Interval.UnionFlow.next_safe
+#print axioms Fresh.Interval.UnionFlow.widen
+#print axioms Fresh.Interval.UnionFlow.binary_safe
+#print axioms Fresh.Interval.UnionFlow.eval_safe
+#print axioms Fresh.Interval.UnionFlow.preserves
+#print axioms Fresh.Interval.UnionFlow.implements
+#print axioms Fresh.Interval.UnionFlow.safe
+#print axioms Fresh.Interval.UnionFlow.never_returns
+#print axioms Fresh.Interval.UnionFlow.never_join
+#print axioms Fresh.Interval.UnionFlow.never_str
+#print axioms Fresh.Interval.UnionFlow.str_never
+#print axioms Fresh.Interval.UnionFlow.never_never
+#print axioms Fresh.Interval.UnionFlow.bind_assoc
+#print axioms Fresh.Interval.UnionFlow.bind_ok
+#print axioms Fresh.Interval.UnionFlow.stop_no_return
+#print axioms Fresh.Interval.UnionFlow.emitted
+#print axioms Fresh.Interval.UnionFlow.execute
+#print axioms Fresh.Interval.UnionFlow.compiled
+#print axioms Fresh.Interval.UnionFlow.correct
+
+namespace Fresh.Interval.UnionFlow.Tests
+
+def sample (yes no : Expr) : Defs :=
+  fun _ => ⟨0,.branch 1 (.read 0) yes no⟩
+
+def failAt (i : Nat) := Expr.abort i (.lit (i+1) (.text "missing"))
+def hello := Expr.lit 6 (.text "ok")
+
+def resultTypes (d : Defs) := (output d [[0]] 0 .bool).map (fun t => atoms.filter t)
+
+#guard resultTypes (sample (failAt 2) hello) == some [.str]
+#guard resultTypes (sample hello (failAt 2)) == some [.str]
+#guard resultTypes (sample (failAt 2) (failAt 4)) == some []
+#guard resultTypes (sample (.lit 5 (.num 1)) hello) == some [.int,.str]
+#guard resultTypes (sample hello (.abort 2 (.lit 3 (.num 4)))) == none
+#guard drive (lower (sample (failAt 2) hello)) 1 0 (.bit true) == .abort "missing"
+#guard drive (lower (sample (failAt 2) hello)) 1 0 (.bit false) == .ok (.text "ok")
+
+end Fresh.Interval.UnionFlow.Tests

@@ -1,0 +1,174 @@
+import Fresh.UnionBatch
+import Fresh.Inference
+
+/-! Resolved first-order expressions. Numbers name centers, not types.
+    Within a recursive component calls share input and output centers.
+    Outside it, each use instantiates the projected interval. -/
+namespace Fresh.Interval.UnionFlow
+
+inductive Value where
+  | num (n : Int)
+  | bit (b : Bool)
+  | text (s : String)
+  deriving Repr, DecidableEq
+
+def Value.kind : Value → Base
+  | .num _ => .int
+  | .bit _ => .bool
+  | .text _ => .str
+
+inductive Op where
+  | add | sub | eq | append
+  deriving DecidableEq, Repr
+
+def Op.input : Op → Base
+  | .append => .str
+  | _ => .int
+
+def Op.output : Op → Base
+  | .eq => .bool
+  | .append => .str
+  | _ => .int
+
+inductive Expr where
+  | lit (x : Nat) (v : Value)
+  | read (x : Nat)
+  | bind (x : Nat) (rhs body : Expr)
+  | call (x target : Nat) (arg : Expr)
+  | binary (x : Nat) (op : Op) (a b : Expr)
+  | branch (x : Nat) (test yes no : Expr)
+  | display (x : Nat) (arg : Expr)
+  | abort (x : Nat) (message : Expr)
+  deriving Repr
+
+def Expr.slot : Expr → Nat
+  | .lit x _ | .read x | .call x .. | .binary x .. | .branch x ..
+  | .display x _ | .abort x _ => x
+  | .bind _ _ b => b.slot
+
+inductive Target where
+  | localFn (arg result : Nat)
+  | imported (scheme : Scheme Base)
+  | missing
+
+abbrev Table := Nat → Target
+abbrev Accept := Nat → Ty Base → Ty Base → Prop
+
+def accepts (t : Table) (s : Env Base) (f : Nat) (a b : Ty Base) : Prop :=
+  match t f with
+  | .localFn i j => Sub a (s i) ∧ Sub (s j) b
+  | .imported q => q.Offers a b
+  | .missing => False
+
+def atom (b : Base) : Ty Base := fun a => a = b
+
+def Typed (use : Accept) (s : Env Base) : List Nat → Expr → Prop
+  | _, .lit x v => s x v.kind
+  | ns, .read i => i ∈ ns
+  | ns, .bind i a b => Typed use s ns a ∧ Sub (s a.slot) (s i) ∧ Typed use s (i::ns) b
+  | ns, .call x f a => Typed use s ns a ∧ use f (s a.slot) (s x)
+  | ns, .binary x op a b => Typed use s ns a ∧ Typed use s ns b ∧
+    Sub (s a.slot) (atom op.input) ∧ Sub (s b.slot) (atom op.input) ∧ s x op.output
+  | ns, .branch x c a b => Typed use s ns c ∧ Sub (s c.slot) (atom .bool) ∧
+    Typed use s ns a ∧ Typed use s ns b ∧ Sub (join (s a.slot) (s b.slot)) (s x)
+  | ns, .display x a => Typed use s ns a ∧ s x .str
+  | ns, .abort x a => Typed use s ns a ∧ Sub (s a.slot) (atom .str) ∧ s x = never
+
+def atoms : List Base := [.int,.str,.bool]
+theorem all (a : Base) : a ∈ atoms := by cases a <;> decide
+
+abbrev Graph := System Base
+
+def seed (i : Nat) (a : Base) (g : Graph) : Graph := {g with seeds := (i,a)::g.seeds}
+def edge (i j : Nat) (g : Graph) : Graph := {g with edges := (i,j)::g.edges}
+def limit (i : Nat) (f : Base → Bool) (g : Graph) : Graph :=
+  {g with bans := ((atoms.filter fun a => !f a).map fun a => (i,a)) ++ g.bans}
+def need (i : Nat) (a : Base) := limit i (fun k => decide (k = a))
+def bottom (i : Nat) := limit i (fun _ => false)
+def invalid (g : Graph) := seed 0 .bool (bottom 0 g)
+
+def request (t : Target) (x y : Nat) (g : Graph) : Graph :=
+  match t with
+  | .localFn i j => edge x i (edge j y g)
+  | .imported q =>
+    let m := limit x q.upper (if q.copy then edge x y g else g)
+    {m with seeds := ((atoms.filter q.lower).map fun a => (y,a)) ++ m.seeds}
+  | .missing => invalid g
+
+def generate (t : Table) : List Nat → Expr → Graph → Graph
+  | _, .lit i v, g => seed i v.kind g
+  | ns, .read i, g => if i ∈ ns then g else invalid g
+  | ns, .bind i a b, g =>
+    generate t ns a (edge a.slot i (generate t (i::ns) b g))
+  | ns, .call x f a, g => generate t ns a (request (t f) a.slot x g)
+  | ns, .binary x op a b, g =>
+    generate t ns a (generate t ns b (need a.slot op.input (need b.slot op.input
+      (seed x op.output g))))
+  | ns, .branch x c a b, g =>
+    generate t ns c (need c.slot .bool (generate t ns a (generate t ns b
+      (edge a.slot x (edge b.slot x g)))))
+  | ns, .display x a, g => generate t ns a (seed x .str g)
+  | ns, .abort x a, g => generate t ns a (need a.slot .str (bottom x g))
+
+variable (g : Graph) (s : Env Base)
+
+theorem models (g : Graph) : Models g s ↔
+    (∀ x ∈ g.seeds, s x.1 x.2) ∧ (∀ e ∈ g.edges, Sub (s e.1) (s e.2)) ∧
+    (∀ x ∈ g.bans, ¬s x.1 x.2) :=
+  ⟨fun h => ⟨h.seed,h.step,h.cap⟩,fun ⟨a,b,c⟩ => ⟨a,b,c⟩⟩
+
+theorem seed_eq (i a) : Models (seed i a g) s ↔ s i a ∧ Models g s := by
+  simp only [seed,models,List.forall_mem_cons,and_assoc]
+
+theorem edge_eq (i j) : Models (edge i j g) s ↔ Sub (s i) (s j) ∧ Models g s := by
+  simp only [edge,models,List.forall_mem_cons,and_assoc,and_left_comm]
+
+theorem limit_eq (i f) :
+    Models (limit i f g) s ↔ (∀ a, s i a → f a = true) ∧ Models g s := by
+  have eq : (∀ a, f a = false → ¬s i a) ↔ ∀ a, s i a → f a = true := by
+    exact ⟨fun h a m => by cases e : f a; exact False.elim (h a e m); rfl,
+      fun h a n m => by have := h a m; rw [n] at this; contradiction⟩
+  simp only [limit,models,List.forall_mem_append,List.forall_mem_map,List.mem_filter,
+    all,true_and,Bool.not_eq_true',eq,and_left_comm]
+
+theorem need_eq (i a) : Models (need i a g) s ↔ Sub (s i) (atom a) ∧ Models g s := by
+  simp only [need,limit_eq,decide_eq_true_eq,Sub,atom]
+
+theorem bottom_eq (i) : Models (bottom i g) s ↔ s i = never ∧ Models g s := by
+  rw [bottom,limit_eq]
+  apply and_congr_left'
+  exact ⟨fun h => funext fun a => propext ⟨fun m => by have := h a m; contradiction,
+    False.elim⟩,fun e => by simp [e,never]⟩
+
+theorem impossible : ¬Models (invalid g) s := by
+  simp only [invalid,seed_eq,bottom_eq]
+  rintro ⟨m,h,_⟩
+  rw [h] at m
+  contradiction
+
+theorem request_eq (t f i j) :
+    Models (request (t f) i j g) s ↔ accepts t s f (s i) (s j) ∧ Models g s := by
+  unfold accepts request
+  cases t f with
+  | missing => simp [impossible]
+  | localFn => simp only [edge_eq,and_assoc]
+  | imported q =>
+    have prepend (r : Graph) : Models {r with seeds :=
+        ((atoms.filter q.lower).map fun a => (j,a)) ++ r.seeds} s ↔
+        (∀ a, q.lower a = true → s j a) ∧ Models r s := by
+      simp only [models,List.forall_mem_append,List.forall_mem_map,List.mem_filter,
+        all,true_and,and_assoc]
+    simp only [prepend,limit_eq,Scheme.Offers]
+    cases q.copy <;> simp [edge_eq,and_assoc,and_left_comm,and_comm]
+
+theorem join_eq (a b r : Ty Base) : Sub (join a b) r ↔ Sub a r ∧ Sub b r :=
+  ⟨fun h => ⟨fun k x => h k (.inl x),fun k x => h k (.inr x)⟩,
+    fun ⟨l,r⟩ k m => m.elim (l k) (r k)⟩
+
+theorem generate_exact (t ns e) :
+    Models (generate t ns e g) s ↔ Typed (accepts t s) s ns e ∧ Models g s := by
+  induction e generalizing ns g with
+  | read i => by_cases h : i ∈ ns <;> simp [h,generate,Typed,impossible]
+  | _ => simp only [generate,Typed, *,seed_eq,edge_eq,need_eq,request_eq,bottom_eq,join_eq,and_assoc]
+
+end Fresh.Interval.UnionFlow
