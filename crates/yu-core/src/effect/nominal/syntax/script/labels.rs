@@ -16,11 +16,7 @@ pub(super) struct Loop {
     pub restart: usize,
 }
 
-pub(super) fn name(n: &Node) -> Option<String> {
-    let mut ts = tokens(n);
-    let t = ts.next()?;
-    (ts.next().is_none() && t.text().starts_with('\'')).then(|| t.text().to_owned())
-}
+pub(super) use super::super::label_name as name;
 
 pub(super) fn receiver(rest: &[Node]) -> Check<(Option<String>, Node, usize)> {
     let first = single(&rest[0])?;

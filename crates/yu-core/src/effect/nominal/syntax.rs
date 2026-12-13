@@ -52,6 +52,7 @@ pub enum Cause {
     InconsistentTypes,
     Unhandled(crate::effect::Mark),
     UnhandledLabel(String),
+    NonExhaustiveCase,
     InvalidHandler,
     InvalidConstruction,
     Arity,
@@ -207,6 +208,13 @@ fn one_value_name(chain: &Node) -> Result<Node, Diagnostic> {
         return Err(unsupported(chain));
     }
     Ok(id)
+}
+
+fn label_name(n: &Node) -> Option<String> {
+    let mut ts = tokens(n);
+    let t = ts.next()?;
+    (ts.next().is_none() && t.kind() == K::SigilIdentifier && t.text().starts_with('\''))
+        .then(|| t.text().to_owned())
 }
 
 fn identifier(node: &Node) -> Result<String, Diagnostic> {

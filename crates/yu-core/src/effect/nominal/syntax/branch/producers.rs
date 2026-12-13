@@ -175,6 +175,13 @@ impl Build<'_> {
                 Expr::Call(*i, arg)
             }
             Draft::Branch(c, a, b) => Expr::Branch(recur(c)?, recur(a)?, recur(b)?),
+            Draft::Select(rows, fallback) => {
+                let rows = rows
+                    .iter()
+                    .map(|(c, b)| Ok((self.scalar(c, site)?, self.scalar(b, site)?)))
+                    .collect::<Result<_, Diagnostic>>()?;
+                Expr::Select(rows, Box::new(self.scalar(fallback, site)?))
+            }
             Draft::Binary(op, a, b) => Expr::Binary(*op, recur(a)?, recur(b)?),
             Draft::Make(layout, tag, arg) => Expr::Make(
                 layout.clone(),

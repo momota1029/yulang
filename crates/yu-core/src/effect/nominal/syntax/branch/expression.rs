@@ -79,6 +79,7 @@ impl<A> Scope<'_, A> {
         use super::condition::Group;
         let bit = |v| Box::new(Expr::Literal(Value::Bit(v)));
         Ok(match g {
+            Group::Operand([head, field, arg]) => self.again(head, field, arg)?,
             Group::Operand([atom]) => self.atom(atom)?,
             Group::Operand([a, b]) if b.kind() == K::IndexTail => {
                 self.operand(a, Some(b.clone()))?
@@ -177,6 +178,15 @@ impl<A> Scope<'_, A> {
             }
             return self.atom(&first);
         };
+        if (tail.kind() == K::MlArgument
+            || (tail.kind() == K::FieldTail && super::super::label_name(&first).is_some()))
+            && let Some(arg) = parts.next()
+        {
+            if parts.next().is_some() {
+                return Err(unsupported(chain));
+            }
+            return self.again(&first, &tail, &arg);
+        }
         if tail.kind() == K::FieldTail
             || (tail.kind() == K::PathTail
                 && first.kind() == K::IdentifierExpression
@@ -239,16 +249,25 @@ impl<A> Scope<'_, A> {
     }
 
     fn branch(&mut self, test: &Node, yes: &Node, no: &Node) -> Result<Expr<A>, Diagnostic> {
+        self.branch_expr(&one(test, K::OperatorChain)?, yes, no)
+    }
+    fn branch_expr(&mut self, test: &Node, yes: &Node, no: &Node) -> Result<Expr<A>, Diagnostic> {
         Ok(Expr::Branch(
-            Box::new(self.expr(&one(test, K::OperatorChain)?)?),
+            Box::new(self.expr(test)?),
             Box::new(self.expr(yes)?),
             Box::new(self.expr(no)?),
         ))
     }
 
     fn case(&mut self, n: &Node) -> Result<Expr<A>, Diagnostic> {
-        let [test, block] = children(n, [K::CaseScrutinee, K::CaseBlock])?;
-        if let Some(e) = self.inline_case(&test, &block)? {
+        let case = super::decision::Case::read(n)?;
+        if case.ordered(self.types)? {
+            let input = self.expr(&case.subject)?;
+            let address = self.lift_case(&case)?;
+            return Ok(Expr::Call(address, Box::new(input)));
+        }
+        let block = case.block;
+        if let Some(e) = self.inline_case(&case.subject, &block)? {
             return Ok(e);
         }
         let mut arms = [None, None];
@@ -270,7 +289,7 @@ impl<A> Scope<'_, A> {
         let [Some(no), Some(yes)] = arms else {
             return Err(unsupported(&block));
         };
-        self.branch(&test, &yes, &no)
+        self.branch_expr(&case.subject, &yes, &no)
     }
 
     fn string(&mut self, node: &Node) -> Result<Expr<A>, Diagnostic> {

@@ -9,11 +9,69 @@ use std::collections::HashSet;
 pub(in super::super) struct Library {
     pub functions: Vec<Function>,
     pub sites: Vec<Node>,
-    pub entries: HashMap<String, (Node, usize)>,
+    // Logical symbols are stable while parsing. Physical addresses are
+    // assigned only to roots and their closed dependencies.
+    symbols: HashMap<String, (Node, usize)>,
+    objects: Vec<Option<(Function, Node)>>,
+    addresses: Vec<usize>,
+}
+
+impl Library {
+    pub fn symbol(&self, name: &str, body: &Node) -> Option<usize> {
+        let (site, id) = self.symbols.get(name)?;
+        (site == body).then_some(*id)
+    }
+
+    pub fn entry(&self, name: &str, body: &Node) -> Option<usize> {
+        let address = self.addresses[self.symbol(name, body)?];
+        (address != 0).then_some(address)
+    }
+
+    pub fn next_symbol(&self) -> usize {
+        self.objects.len()
+    }
+
+    pub fn add_case(&mut self, group: Vec<(Function, Node)>) -> Result<usize, Diagnostic> {
+        let root = self.next_symbol();
+        self.objects.extend(group.into_iter().map(Some));
+        self.addresses.resize(self.objects.len(), 0);
+        self.link([root])?;
+        Ok(self.addresses[root])
+    }
+
+    // Assign before descending, so back edges use the same address.
+    // Each definition is moved and relocated once, even when multiple
+    // script expressions import the same helper.
+    fn link(&mut self, roots: impl IntoIterator<Item = usize>) -> Result<(), Diagnostic> {
+        let mut queue = Vec::new();
+        let first = self.functions.len() + 1; // zero is the initializer
+        let mut activate = |id: usize, queue: &mut Vec<usize>| {
+            if self.addresses[id] == 0 {
+                self.addresses[id] = first + queue.len();
+                queue.push(id);
+            }
+            self.addresses[id]
+        };
+        for id in roots {
+            activate(id, &mut queue);
+        }
+        let mut cursor = 0;
+        while let Some(&id) = queue.get(cursor) {
+            let (mut f, site) = self.objects[id].take().expect("closed dependency");
+            let linked = calls(&mut f, |target| *target = activate(*target, &mut queue));
+            if !linked {
+                return Err(unsupported(&site));
+            }
+            self.functions.push(f);
+            self.sites.push(site);
+            cursor += 1;
+        }
+        Ok(())
+    }
 }
 
 impl Prelude {
-    pub(in super::super) fn recursive_library(&self, root: &Node) -> Library {
+    pub(in super::super) fn recursive_library(&self, root: &Node) -> Result<Library, Diagnostic> {
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();
@@ -38,7 +96,7 @@ impl Prelude {
         }
         candidates.retain(|(name, ..)| !shadowed.contains(name));
         if candidates.is_empty() {
-            return Library::default();
+            return Ok(Library::default());
         }
         let mut scope = Scope {
             lib: self,
@@ -55,59 +113,75 @@ impl Prelude {
                 .map(|(i, (name, ..))| (name.clone(), Name::Function(i)))
                 .collect(),
             locals: Vec::new(),
+            labels: Vec::new(),
+            external: None,
         };
-        let mut edges = vec![Vec::new(); candidates.len()];
         let mut bodies = Vec::new();
-        for (i, (_, param, rhs)) in candidates.iter().enumerate() {
-            let mut body = scope.function(param.clone(), rhs).ok();
+        let mut sites = Vec::new();
+        for (name, param, rhs) in candidates {
+            let offset = scope.lifted.len();
+            let body = match scope.function(param, &rhs) {
+                Ok(body) => Some(body),
+                // A missing integer or Boolean arm is a source error,
+                // including in an unused declaration.
+                Err(e) if e.cause == Cause::NonExhaustiveCase => return Err(e),
+                Err(_) => None,
+            };
+            if body.is_none() {
+                scope.lifted.truncate(offset);
+            }
             scope.locals.clear();
-            scope.lifted.clear();
+            scope.labels.clear();
             scope.layouts.clear();
-            if let Some(f) = &mut body
+            sites.push((Some(name), rhs));
+            bodies.push(body);
+        }
+        // Nested case collections have their own addresses. Include them
+        // in the same graph before identifying closed recursive components.
+        for lifted in scope.lifted {
+            let (body, site) = lifted.expect("completed lifted body");
+            sites.push((None, site));
+            bodies.push(Some(body));
+        }
+        let mut edges = vec![Vec::new(); bodies.len()];
+        for (i, body) in bodies.iter_mut().enumerate() {
+            if let Some(f) = body
                 && !calls(f, |target| edges[i].push(*target))
             {
-                body = None;
+                *body = None;
             }
-            bodies.push(body);
         }
         let unavailable = bodies
             .iter()
             .enumerate()
             .filter_map(|(i, b)| b.is_none().then_some(i));
         let parts = graph::partition(&edges, unavailable);
-        let mut needed = vec![false; parts.members.len()];
-        // Visit callers first. A selected cycle also needs its ordinary
-        // dependencies, even when one was declared after the cycle.
-        for (g, group) in parts.members.iter().enumerate().rev() {
-            let i = group[0];
-            if !parts.safe[g] || !(needed[g] || group.len() > 1 || edges[i].contains(&i)) {
-                continue;
-            }
-            needed[g] = true;
-            for &v in group {
-                for &to in &edges[v] {
-                    needed[parts.index[to]] = true;
-                }
-            }
-        }
         let mut library = Library::default();
-        let mut addresses = vec![0; candidates.len()];
-        for (i, (name, _, rhs)) in candidates.into_iter().enumerate() {
-            if needed[parts.index[i]] {
-                // Address zero is the module initializer.
-                let entry = library.functions.len() + 1;
-                addresses[i] = entry;
-                library.entries.insert(name, (rhs.clone(), entry));
-                library.sites.push(rhs);
+        let mut roots = Vec::new();
+        for (i, (name, site)) in sites.into_iter().enumerate() {
+            let group = parts.index[i];
+            if parts.safe[group] {
+                if let Some(name) = name {
+                    library.symbols.insert(name, (site.clone(), i));
+                    // Keep the owner of a nested case, even when only
+                    // the lifted declaration calls itself.
+                    if edges[i].iter().any(|&j| j >= scope.base) {
+                        roots.push(i);
+                    }
+                }
+                if parts.members[group].len() > 1 || edges[i].contains(&i) {
+                    roots.push(i);
+                }
                 library
-                    .functions
-                    .push(bodies[i].take().expect("closed dependency"));
+                    .objects
+                    .push(Some((bodies[i].take().expect("closed"), site)));
+            } else {
+                library.objects.push(None);
             }
         }
-        for f in &mut library.functions {
-            calls(f, |target| *target = addresses[*target]);
-        }
-        library
+        library.addresses = vec![0; library.objects.len()];
+        library.link(roots)?;
+        Ok(library)
     }
 }
 
@@ -117,7 +191,7 @@ fn calls(f: &mut Function, mut visit: impl FnMut(&mut usize)) -> bool {
     stack.extend(&mut f.bindings);
     while let Some(e) = stack.pop() {
         match e {
-            Expr::Literal(_) | Expr::Read(_) => (),
+            Expr::Literal(_) | Expr::Read(_) | Expr::Capture(_) => (),
             Expr::Call(i, x) => {
                 visit(i);
                 stack.push(x);
@@ -131,14 +205,19 @@ fn calls(f: &mut Function, mut visit: impl FnMut(&mut usize)) -> bool {
                 stack.push(a);
                 stack.push(b);
             }
+            Expr::Select(rows, fallback) => {
+                stack.push(fallback);
+                for (test, body) in rows {
+                    stack.push(test);
+                    stack.push(body);
+                }
+            }
             Expr::Abort(a) | Expr::Display(a) | Expr::Ascribe(_, a) | Expr::Index(_, a) => {
                 stack.push(a)
             }
-            Expr::Capture(_)
-            | Expr::CapturedIndex(..)
-            | Expr::Action(_)
-            | Expr::Case(..)
-            | Expr::Make(..) => return false,
+            Expr::CapturedIndex(..) | Expr::Action(_) | Expr::Case(..) | Expr::Make(..) => {
+                return false;
+            }
         }
     }
     true

@@ -12,6 +12,7 @@ use std::{collections::HashMap, sync::Arc};
 
 mod annotations;
 pub(super) mod condition;
+pub(super) mod decision;
 mod dispatch;
 mod expression;
 mod initialization;
@@ -230,6 +231,8 @@ impl Prelude {
             order: computed.then(|| initialization::Order::new(next, lines.len())),
             names,
             locals: Vec::new(),
+            labels: Vec::new(),
+            external: None,
         };
         for (position, (initial, name, body)) in lines.into_iter().enumerate() {
             if let Some(order) = &mut scope.order {
@@ -362,6 +365,8 @@ struct Scope<'a, A = Box<methods::Pending>> {
     order: Option<initialization::Order>,
     names: HashMap<String, Name>,
     locals: Vec<String>,
+    labels: Vec<(String, usize)>,
+    external: Option<&'a decision::Lookup<'a>>,
 }
 
 impl<A> Scope<'_, A> {
@@ -397,7 +402,11 @@ impl<A> Scope<'_, A> {
                 }
                 Ok(x.clone())
             }
-            None => Err(error(n, Cause::Unknown(id))),
+            None => self
+                .external
+                .and_then(|read| read(&id))
+                .map(Name::from)
+                .ok_or_else(|| error(n, Cause::Unknown(id))),
         }
     }
 }

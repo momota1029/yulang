@@ -1,4 +1,3 @@
-use super::super::children;
 use super::*;
 use num_traits::ToPrimitive;
 
@@ -35,9 +34,39 @@ impl Driver<'_> {
     }
 
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let [subject, arms] = children(n, [K::CaseScrutinee, K::CaseBlock])?;
-        let Data::Symbol(label, payload) = self.expr(env, &single(&subject)?)? else {
-            return Err(mismatch(&subject));
+        use super::super::branch::decision::{Case, Import};
+        let case = Case::read(n)?;
+        let subject = self.expr(env, &case.subject)?;
+        if matches!(subject, Data::Scalar(..) | Data::Inferred(_) | Data::Never) {
+            let defs = self
+                .lib
+                .script_case(&case, self.library.next_symbol(), &|id| match env
+                    .get(id)
+                    .or_else(|| self.globals.get(id))?
+                {
+                    Data::Scalar(_, Expr::Literal(v)) => Some(Import::Literal(v.clone())),
+                    Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)) => {
+                        Some(Import::Capture(i - 1))
+                    }
+                    Data::Function(f) => self.library.symbol(id, &f.body).map(Import::Function),
+                    _ => None,
+                })?;
+            let address = self.library.add_case(defs)?;
+            return match subject {
+                Data::Scalar(_, arg) | Data::Inferred(arg) => {
+                    Ok(self.inferred(Expr::Call(address, Box::new(arg))))
+                }
+                // The scrutinee already left this path. Still check the arms.
+                Data::Never => Ok(Data::Never),
+                _ => Err(mismatch(&case.subject)),
+            };
+        }
+        if case.label.is_some() {
+            return Err(unsupported(n));
+        }
+        let arms = case.block;
+        let Data::Symbol(label, payload) = subject else {
+            return Err(mismatch(&case.subject));
         };
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let mut parts = arm.children();
@@ -67,7 +96,7 @@ impl Driver<'_> {
             }
             return self.expr(&mut local, &body);
         }
-        Err(mismatch(&subject))
+        Err(mismatch(&case.subject))
     }
 
     pub(super) fn assign(&mut self, env: &mut Env, site: &Node, nodes: &[Node]) -> Check<Data> {

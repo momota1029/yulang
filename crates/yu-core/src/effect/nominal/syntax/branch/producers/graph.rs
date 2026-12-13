@@ -61,6 +61,10 @@ impl Graph {
                 Pending::Sequence { .. } => true,
                 Pending::Consumer { .. } => false,
             },
+            Draft::Select(rows, fallback) => {
+                rows.iter().any(|(t, b)| self.pending(t) || self.pending(b))
+                    || self.pending(fallback)
+            }
             Draft::Branch(c, a, b) => self.pending(c) || self.pending(a) || self.pending(b),
             _ => zero_test(x).is_some_and(|y| self.pending(y)),
         }
@@ -100,6 +104,13 @@ fn include(first: &mut Option<Mark>, m: &Mark) {
 fn collect(x: &Draft, calls: &mut Vec<usize>, first: &mut Option<Mark>) {
     match x {
         Draft::Call(i, _) => calls.push(*i),
+        Draft::Select(rows, fallback) => {
+            for (t, b) in rows {
+                collect(t, calls, first);
+                collect(b, calls, first);
+            }
+            collect(fallback, calls, first);
+        }
         Draft::Branch(c, a, b) => {
             collect(c, calls, first);
             collect(a, calls, first);

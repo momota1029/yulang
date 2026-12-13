@@ -128,12 +128,7 @@ impl Driver<'_> {
             if tokens(&id).count() != 1 {
                 return Err(unsupported(&id));
             }
-            let entry = self
-                .library
-                .entries
-                .get(&name)
-                .filter(|(rhs, _)| rhs == &body)
-                .map(|(_, entry)| *entry);
+            let entry = self.library.entry(&name, &body);
             Data::Function(Rc::new(Definition {
                 entry,
                 params,

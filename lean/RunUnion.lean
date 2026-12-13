@@ -1,5 +1,6 @@
 import Fresh.UnionProgramBridge
 import Fresh.UnionNumericProgram
+import Fresh.UnionIntegerCase
 import Fresh.EffectRoleRequirements
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
@@ -1231,6 +1232,36 @@ def numericCase (src : String) (d : Defs) (names := [0]) : IO Unit := do
     samples := samples.push (toJson (n,outcome v))
   reportCase src 65536 none (some (shape (main.returns.contains ·))) samples entries []
 
+/-- Full arm collection, including the input demand. Check both surface
+    spellings, first-match order, non-tail recursion, and attempts to
+    re-enter with a number in the gap between two consecutive integers. -/
+def compareAgain : IO Unit := do
+  let below : Again.Integer.Arm :=
+    ⟨6,⟨none,some 0⟩,none,.term (.lit 20 (.num 0))⟩
+  let step : Again.Integer.Arm :=
+    ⟨21,⟨some 1,none⟩,none,.binary 35 .add (.term (.read 3))
+      (.again 36 (.term (.binary 37 .sub (.read 3) (.lit 38 (.num 1)))))⟩
+  let defs := fun (x : Int) (arms : List Again.Integer.Arm) => fun
+    | 0 => Def.mk 0 (.call 1 1 (.lit 2 (.num x)))
+    | _ => Def.mk 3 ((Again.Integer.lower 3 4 arms).lower 1)
+  let rest : Again.Integer.Arm := {step with span := ⟨none,none⟩}
+  for n in [0,1,3,8] do
+    for again in ["'c.again","again 'c"] do
+      numericCase ("case 'c " ++ toString n ++ ": ..0 -> 0, n -> n + " ++ again ++ " (n - 1)")
+        (defs n [below,rest]) [0,1]
+  for flag in [true,false] do
+    let guarded : Again.Integer.Arm :=
+      ⟨40,⟨some 0,some 2⟩,some (.lit 54 (.bit flag)),.term (.lit 55 (.num 7))⟩
+    let endRow := {step with body := .term (.lit 56 (.num 8))}
+    for n in [0,1,2,3] do
+      numericCase ("case " ++ toString n ++ ": 0..2 if " ++ toString flag ++
+        " -> 7, 1.. -> 8, ..0 -> 0") (defs n [guarded,endRow,below]) [0,1]
+  for (src,arg) in [("0.5",Expr.lit 54 (.float (Number.toFloat (Number.fraction 1 2 (by decide))))),
+      ("1 / 2",.binary 54 .div (.lit 55 (.num 1)) (.lit 56 (.num 2)))] do
+    let loop := {below with body := .again 57 (.term arg)}
+    numericCase ("case 'c 0: ..0 -> 'c.again (" ++ src ++ "), 1.. -> 0")
+      (defs 0 [loop,{step with body := .term (.lit 58 (.num 0))}]) [0,1]
+
 def numericCases : IO Unit := do
   let half := Expr.binary 2 .div (.lit 3 (.num 1)) (.lit 4 (.num 2))
   let one := Expr.lit 5 (.num 1)
@@ -1269,6 +1300,7 @@ def numericCases : IO Unit := do
 
 def cases : IO Unit := do
   numericCases
+  compareAgain
   capturedIndices
   captureOrders
   initialization

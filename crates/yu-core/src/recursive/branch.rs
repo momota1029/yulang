@@ -66,6 +66,9 @@ pub enum Expr<A = Box<action::Closed>> {
     Call(usize, Box<Expr<A>>),
     Binary(Op, Box<Expr<A>>, Box<Expr<A>>),
     Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
+    /// Ordered (test, result) pairs followed by a fallback. Equivalent to
+    /// right-nested Branch, with constant host stack use per flat block.
+    Select(Vec<(Expr<A>, Expr<A>)>, Box<Expr<A>>),
     Make(Arc<cases::Layout>, usize, Option<Box<Expr<A>>>),
     Case(Arc<cases::Plan>, Box<cases::Input<A>>),
     Index(ListSpan, Box<Expr<A>>),

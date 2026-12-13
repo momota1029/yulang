@@ -23,15 +23,18 @@ pub(super) fn resolve(
     let Ok(case) = one(rhs, K::CaseExpression) else {
         return Ok(None);
     };
-    let [subject, block] = children(&case, [K::CaseScrutinee, K::CaseBlock])?;
-    let chain = strip(&one(&subject, K::OperatorChain)?)?;
+    let case = super::decision::Case::read(&case)?;
+    if case.ordered(types)? {
+        return Ok(None);
+    }
+    let chain = strip(&case.subject)?;
     let Ok(id) = one(&chain, K::IdentifierExpression) else {
         return Ok(None);
     };
     if identifier(&id)? != param {
         return Ok(None);
     }
-    resolve_block(types, &block, start)
+    resolve_block(types, &case.block, start)
 }
 
 fn resolve_block(
@@ -92,7 +95,7 @@ impl<A> Scope<'_, A> {
             let f = self.function(binder.unwrap_or_default(), &rhs)?;
             self.lifted[offset + i] = Some((f, rhs));
         }
-        Ok(Some(self.dispatch(plan, &one(test, K::OperatorChain)?)?))
+        Ok(Some(self.dispatch(plan, test)?))
     }
 
     pub(super) fn dispatch(&mut self, f: Arc<Plan>, arg: &Node) -> Result<Expr<A>, Diagnostic> {
@@ -139,6 +142,12 @@ impl<A> Scope<'_, A> {
         let Some(head) = parts.next().filter(|n| n.kind() == K::IdentifierExpression) else {
             return Ok(None);
         };
+        if super::super::tokens(&head)
+            .next()
+            .is_some_and(|t| t.kind() == K::SigilIdentifier)
+        {
+            return Ok(None);
+        }
         let name = identifier(&head)?;
         let path = parts.next_if(|p| p.kind() == K::PathTail);
         if path.is_some() {

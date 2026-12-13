@@ -172,6 +172,12 @@ impl Flow {
                 self.result(yes, first, out, bindings)?;
                 self.result(no, first, out, bindings)?;
             }
+            Expr::Select(rows, fallback) => {
+                for (_, body) in rows {
+                    self.result(body, first, out, bindings)?;
+                }
+                self.result(fallback, first, out, bindings)?;
+            }
             Expr::Abort(_) => {}
             // A bottom seed cannot refine a head. Sending it around
             // a cycle after a concrete seed would keep requeuing it.

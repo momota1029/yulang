@@ -144,6 +144,9 @@ impl Expr {
                     || y.may_widen()
             }
             Self::Branch(c, x, y) => c.may_widen() || x.may_widen() || y.may_widen(),
+            Self::Select(rows, fallback) => {
+                rows.iter().any(|(c, x)| c.may_widen() || x.may_widen()) || fallback.may_widen()
+            }
             Self::Make(_, _, arg) => arg.as_deref().is_some_and(Self::may_widen),
             Self::Case(_, input) => may_widen_input(input),
             Self::Ascribe(ty, x) => ty.widening().is_some() || x.may_widen(),

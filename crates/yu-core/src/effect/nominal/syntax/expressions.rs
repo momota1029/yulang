@@ -183,7 +183,11 @@ pub(super) fn number(node: &Node) -> Result<BigInt, Diagnostic> {
         return Err(unsupported(node));
     }
     let token = tokens(node).next().ok_or_else(|| unsupported(node))?;
-    let text = token.text().as_bytes();
+    integer_digits(token.text(), node)
+}
+
+pub(super) fn integer_digits(digits: &str, node: &Node) -> Result<BigInt, Diagnostic> {
+    let text = digits.as_bytes();
     let (digits, radix) = match text {
         [b'0', b'x', tail @ ..] => (tail, 16),
         [b'0', b'o', tail @ ..] => (tail, 8),

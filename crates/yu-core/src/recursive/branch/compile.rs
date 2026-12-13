@@ -215,10 +215,21 @@ impl Frame<'_> {
             }
             Expr::Branch(test, yes, no) => {
                 let (left, right) = self.branch(*test, *yes, *no, |f, a| f.emit(a))?;
-                let out = self.alloc(left.shape.join(right.shape)?);
-                self.connect(left, out);
-                self.connect(right, out);
-                out
+                self.join(left, right)?
+            }
+            Expr::Select(rows, fallback) => {
+                // Integer.lower builds a right-associated branch tree.
+                // Emit in source order, then join in exactly its postorder.
+                let mut exits = Vec::with_capacity(rows.len());
+                for (gate, body) in rows {
+                    exits.push(self.guarded(gate, body, Self::emit)?);
+                }
+                let mut rest = self.emit(*fallback)?;
+                for (left, skip) in exits.into_iter().rev() {
+                    self.code[skip] = I::Jump(self.code.len());
+                    rest = self.join(left, rest)?;
+                }
+                rest
             }
             Expr::Make(layout, tag, arg) => self.make(layout, tag, arg)?,
             Expr::Case(plan, input) => self.dispatch(&plan, *input)?,
@@ -286,6 +297,13 @@ impl Frame<'_> {
         })
     }
 
+    fn join(&mut self, left: Place, right: Place) -> Result<Place, Error> {
+        let out = self.alloc(left.shape.join(right.shape)?);
+        self.connect(left, out);
+        self.connect(right, out);
+        Ok(out)
+    }
+
     fn branch<T, R>(
         &mut self,
         test: Expr,
@@ -293,6 +311,18 @@ impl Frame<'_> {
         no: T,
         emit: impl Fn(&mut Self, T) -> Result<R, Error>,
     ) -> Result<(R, R), Error> {
+        let (left, skip) = self.guarded(test, yes, &emit)?;
+        let right = emit(self, no)?;
+        self.code[skip] = I::Jump(self.code.len());
+        Ok((left, right))
+    }
+
+    fn guarded<T, R>(
+        &mut self,
+        test: Expr,
+        yes: T,
+        emit: impl FnOnce(&mut Self, T) -> Result<R, Error>,
+    ) -> Result<(R, usize), Error> {
         let cond = self.scalar(test)?;
         self.graph.require(cond, Union::atom(Base::Bool));
         let guard = self.code.len();
@@ -301,9 +331,7 @@ impl Frame<'_> {
         let skip = self.code.len();
         self.code.push(I::Jump(0));
         self.code[guard] = I::JumpUnless(self.code.len());
-        let right = emit(self, no)?;
-        self.code[skip] = I::Jump(self.code.len());
-        Ok((left, right))
+        Ok((left, skip))
     }
 }
 

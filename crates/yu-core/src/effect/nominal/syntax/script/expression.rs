@@ -105,6 +105,19 @@ impl Driver<'_> {
 
     fn group(&mut self, env: &mut Env, g: Group<'_>, site: &Node) -> Check<Data> {
         match g {
+            Group::Operand([op, n])
+                if op.kind() == K::PrefixOperatorUse
+                    && tokens(op)
+                        .next()
+                        .is_some_and(|t| self.lib.is_negation(t.text()))
+                    && matches!(n.kind(), K::IntegerLiteral | K::FloatLiteral) =>
+            {
+                Ok(Data::literal(if n.kind() == K::IntegerLiteral {
+                    Value::Num(-number(n)?)
+                } else {
+                    Value::float(-list::float(n)?)
+                }))
+            }
             Group::Operand(xs) => self.apply(env, xs, site),
             Group::Binary(op, a, b) => {
                 let l = self.group(env, *a, site)?;

@@ -71,7 +71,7 @@ impl Prelude {
         let root = self.parse(text)?;
         let mut d = Driver {
             lib: self,
-            library: self.recursive_library(&root),
+            library: self.recursive_library(&root)?,
             cells: Vec::new(),
             publish: Vec::new(),
             globals: Env::default(),
