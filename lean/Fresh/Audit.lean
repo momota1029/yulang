@@ -9828,3 +9828,30 @@ def dispatch (payload : Value) : Source :=
 #guard (dispatch (.num 8)).compile.isNone
 
 end Fresh.Interval.UnionFlow.Returns.Heads.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Returns.mask_words
+#print axioms Fresh.Interval.UnionFlow.Returns.infer_kind
+#print axioms Fresh.Interval.UnionFlow.Returns.assembled_keys
+#print axioms Fresh.Interval.UnionFlow.Returns.assembled_words
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.adapt_lower
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Raw.emitted_size
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.entry_size
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.size
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.output
+
+namespace Fresh.Interval.UnionFlow.Returns.Heads.Tests
+
+def wide (width : Nat) : Source :=
+  ⟨[0,0], fun _ => ⟨0,.make 1 0 0 (some (.read 0))⟩, fun _ => ⟨width,#[1]⟩⟩
+
+def footprint (p : Source) :=
+  p.discover.bind fun s => p.compile.map fun file =>
+    (file.length, imageWords file, p.limit s)
+
+-- Each key costs one header, three instructions, one payload bit
+-- and width + 1 column headers. Repeated names add no entries.
+#guard footprint (wide 1) == some (3,3 * (6 + 1),3 * (7 + 4 * 2))
+#guard footprint (wide 19) == some (3,3 * (6 + 19),3 * (7 + 4 * 20))
+#guard (footprint (wide 0)).isNone
+
+end Fresh.Interval.UnionFlow.Returns.Heads.Tests

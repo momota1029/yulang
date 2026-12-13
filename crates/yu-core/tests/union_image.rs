@@ -3,7 +3,7 @@ use serde_json::{Value as Json, json};
 use yu_core::{
     fatal::Exit,
     interval::Base,
-    recursive::branch::{Expr, Function, Image, Outcome, Program, Union, Value},
+    recursive::branch::{Expr, Function, Image, Outcome, Program, Union, Value, cases::Layout},
 };
 
 fn body(body: Expr) -> Function {
@@ -31,6 +31,40 @@ fn abort(s: &str) -> Expr {
 fn roundtrip(p: &Program) -> Image {
     serde_json::from_slice(&serde_json::to_vec(p.image()).unwrap()).unwrap()
 }
+
+// Same source as Returns.Heads.Tests.wide. The number of input keys
+// and the shared instruction body are independent of the result arity.
+#[test]
+fn extra_result_columns_do_not_multiply_specializations() {
+    let mut previous = None;
+    for arity in [1, 19] {
+        let layout = Layout {
+            owner: 0,
+            name: "wide".into(),
+            parameters: (0..arity).map(|i| format!("p{i}")).collect(),
+            variants: vec![("first".into(), 1)],
+        };
+        let make = Expr::Make(layout.into(), 0, Some(Box::new(Expr::Read(0))));
+        let program = Program::compile(vec![body(make)]).unwrap();
+        let image = roundtrip(&program);
+        let wire = serde_json::to_value(&image).unwrap();
+        let bodies = wire["bodies"].as_array().unwrap();
+        assert_eq!(bodies.len(), 1);
+        if let Some(code) = previous.replace(bodies[0]["code"].clone()) {
+            assert_eq!(bodies[0]["code"], code);
+        }
+        assert_eq!(image.entries().count(), 3);
+        for a in [Base::Int, Base::Bool, Base::Str] {
+            let entry = image.entry(0, a).unwrap();
+            let result = entry.nominal.as_ref().unwrap();
+            let mut columns = vec![Union::NEVER; arity + 1];
+            columns[1] = Union::atom(a);
+            assert_eq!(result.columns, columns);
+        }
+        image.link().unwrap();
+    }
+}
+
 fn sample() -> Program {
     Program::compile(vec![
         body(call(1, choose(Expr::Read(0), bit(false), text("no")))),

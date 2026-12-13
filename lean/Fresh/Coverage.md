@@ -30,6 +30,8 @@
   [全引数に共通の解](UnionReturn.lean) がある。番号と本体を固定すれば、宣言の順序を変えても
   [各入口の命令列まで一致する](UnionHeadOrder.lean)。費用は親と区間の伝播で作業リストから取り出す回数、
   および[親の索引の構築と伝播](UnionHeadCost.lean)で読み書きする木の節点数に上限がある。
+  [出力量](UnionHeadSize.lean) は、単相な入口、命令、分岐表の宛先、全ての戻り型の列を含めて
+  式の大きさと結果の列数の和に対して線形である。
   再帰本体に置ける [閉じた計算](UnionAction.lean) では、[act の method](EffectMethodChain.lean) が
   操作の真偽値を調べ、自然数で再開するか外側へ転送する。
   [ソースの変換](../../crates/yu-core/src/effect/nominal/syntax/branch/methods.rs) は

@@ -1,4 +1,4 @@
-import Fresh.UnionHeadOrder
+import Fresh.UnionHeadSize
 
 /-! From the raw unary language to a finite loadable image. Head
     constraints and interval constraints have separate declarative
@@ -30,6 +30,10 @@ theorem complete : (∃ file, m.compile = some file) ↔ m.Valid := by
   · rintro ⟨s,least,valid⟩
     rw [compile,(m.canonical s).mpr least,Option.bind_some]
     exact (m.lower s).complete.mpr valid
+
+theorem output {file} (ok : m.compile = some file) : m.Sized file := by
+  obtain ⟨s,sol,built⟩ := Option.bind_eq_some_iff.mp ok
+  exact m.size (m.discovered sol) built
 
 theorem exact_lookup (i k a r) :
     m.Supports i k a r ↔ ∃ e, m.lookup i a = some e ∧ e.Offers k r := by
@@ -81,6 +85,7 @@ structure Guarantees (out : Option Image) : Prop where
          p.run.probes ≤ 2 * sources p.edges + 3 * (weight p.seeds + destinations p.edges)
   resolved : ∀ s, m.discover = some s → (m.lower s).Guarantees out
   complete : (∃ file, out = some file) ↔ m.Valid
+  output : ∀ file, out = some file → m.Sized file
   principal : ∀ i k a r, m.Supports i k a r ↔
     ∃ e, (out.bind fun file => (load file).read (key i a)) = some e ∧ e.Offers k r
   execute : ∀ file, out = some file → ∀ i e n (v : Value),
@@ -101,6 +106,7 @@ theorem end_to_end : m.Guarantees m.compile where
     rw [compile,h,Option.bind_some]
     exact (m.lower s).end_to_end
   complete := m.complete
+  output := fun _ => m.output
   principal := m.exact_lookup
   execute := fun _ h _ _ => m.executes h
   stable := m.stable
