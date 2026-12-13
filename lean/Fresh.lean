@@ -40,6 +40,7 @@ import Fresh.UnionNumericProgram
 import Fresh.UnionScript
 import Fresh.ControlCode
 import Fresh.UnionTailFrame
+import Fresh.UnionAgain
 import Fresh.IntervalNumeric
 import Fresh.EffectReplyTyping
 import Fresh.EffectRole

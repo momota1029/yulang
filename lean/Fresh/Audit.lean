@@ -10962,3 +10962,24 @@ example (f s i v) : enter f s (.call i .ret) [v] = .jump i v := rfl
 example (f s i) :
     enter f s (.test (.load 0 (.call i .ret)) .stop .ret) [.bit true] = .jump i (s 0) := rfl
 end Fresh.Interval.UnionFlow.Specialize.Frame
+
+namespace Fresh.Interval.UnionFlow.Again
+#print axioms Test.miss
+#print axioms Tree.check
+#print axioms Tree.result
+#print axioms Tree.size
+#print axioms Source.end_to_end
+private def sum : Source where
+  names := [7]
+  decl := fun _ => ⟨0,.arm 1 (.plain (.binary 2 .eq (.read 0) (.lit 3 (.num 0))))
+    (.term (.lit 4 (.num 0)))
+    (.binary 5 .add (.term (.read 0))
+      (.again 6 (.term (.binary 7 .sub (.read 0) (.lit 8 (.num 1))))))⟩
+#guard (sum.compile.entry 7 .int).map (·.returns) == some [.int]
+#guard (sum.compile.entry 7 .bool).isNone
+#guard sum.execute 11 7 (.num 10) == .ok (.num 55)
+#guard sum.execute 10 7 (.num 10) == .timeout
+#guard (sum.compile.image.map fun image =>
+  Specialize.Frame.runImage (Specialize.load image) 11 (Specialize.key 7 .int) (.num 10)) ==
+    some (.ok (.num 55))
+end Fresh.Interval.UnionFlow.Again
