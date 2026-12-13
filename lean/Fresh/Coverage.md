@@ -369,6 +369,15 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 抽象値を直接参照しない。任意の Yulang 式からの抽出、複合型の中にある
 局所型、Rust の保存領域の正しさは含まない。
 
+[RunScriptEcho](../RunScriptEcho.lean) は分岐の両側と初期値を変えた
+150 件について、`check` の判定と `run` での共有変数の更新を通常の実行器と
+照合する。選ばれない枝にリテラルを返す再開がある例も拒否対象に含める。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptEcho.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-echo
+```
+
 ## パラメータを持つ操作の区間
 
 `ScriptPorts.lean` は §5.1a–b、§10.3.1 の一様な捕捉について、

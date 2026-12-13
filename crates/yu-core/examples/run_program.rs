@@ -68,6 +68,9 @@ fn compile(mode: Option<String>) -> Result<(), String> {
     if mode.as_deref() == Some("--check-script-layout") {
         return script_lists::check_with_rejections(lib, 224, 112);
     }
+    if mode.as_deref() == Some("--check-script-echo") {
+        return script_lists::check_with_rejections(lib, 96, 54);
+    }
     if mode.as_deref() == Some("--check-script-families") {
         return script_lists::families(lib);
     }
