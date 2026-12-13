@@ -4,24 +4,34 @@ use num_traits::ToPrimitive;
 
 impl Driver<'_> {
     pub(super) fn conditional(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let [arm, other] = children(n, [K::IfArm, K::ElseArm])?;
+        let mut arms = n.children();
+        let arm = arms
+            .next()
+            .filter(|a| a.kind() == K::IfArm)
+            .ok_or_else(|| unsupported(n))?;
+        let other = arms.next();
+        if other.as_ref().is_some_and(|a| a.kind() != K::ElseArm) || arms.next().is_some() {
+            return Err(unsupported(n));
+        }
         let condition = arm
             .first_child()
             .filter(|c| c.kind() == K::Condition)
             .ok_or_else(|| unsupported(&arm))?;
         let bit = self.expr(env, &single(&condition)?)?;
-        match bit {
-            Data::Scalar(Base::Bool, Expr::Literal(Value::Bit(b))) => {
-                let chosen = if b {
-                    arm.last_child().ok_or_else(|| unsupported(&arm))?
-                } else {
-                    single(&other)?
-                };
-                self.expr(env, &chosen)
-            }
-            Data::Scalar(Base::Bool, _) => Err(unsupported(n)),
-            _ => Err(mismatch(&condition)),
-        }
+        let test = self.unless(bit, &condition)?;
+        let join = self.open();
+        let yes = self.expr(
+            &mut env.clone(),
+            &arm.last_child().ok_or_else(|| unsupported(&arm))?,
+        )?;
+        self.leave(Some(join), yes, n)?;
+        self.patch(test);
+        let no = if let Some(other) = other {
+            self.expr(&mut env.clone(), &single(&other)?)?
+        } else {
+            Data::unit()
+        };
+        self.close(join, no, n)
     }
 
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
@@ -60,8 +70,6 @@ impl Driver<'_> {
         Err(mismatch(&subject))
     }
 
-    // Non-escaping cells can be renamed on each write. A previous
-    // read still denotes the immutable value it captured at that time.
     pub(super) fn assign(&mut self, env: &mut Env, site: &Node, nodes: &[Node]) -> Check<Data> {
         let [id, between @ .., tail] = nodes else {
             return Err(unsupported(site));
@@ -73,27 +81,24 @@ impl Driver<'_> {
         let Data::Cell(slot) = self.lookup(env, &name, id)? else {
             return Err(mismatch(id));
         };
-        let new = self.expr(env, &single(tail)?)?;
-        let mut value = slot.borrow().clone();
-        match between {
-            [] => value = new,
+        let target = match between {
+            [] => slot.as_ref(),
             [i] if i.kind() == K::IndexTail => {
                 let key = single(&one(i, K::IndexItem)?)?;
                 let Data::Scalar(_, Expr::Literal(Value::Num(pos))) = self.expr(env, &key)? else {
                     return Err(unsupported(&key));
                 };
-                let Data::List(xs) = &mut value else {
+                let Data::List(xs) = slot.as_ref() else {
                     return Err(mismatch(id));
                 };
-                let cell = pos
-                    .to_usize()
-                    .and_then(|i| Rc::make_mut(xs).get_mut(i))
-                    .ok_or_else(|| unsupported(&key))?;
-                *cell = new;
+                pos.to_usize()
+                    .and_then(|i| xs.get(i))
+                    .ok_or_else(|| unsupported(&key))?
             }
             _ => return Err(unsupported(site)),
-        }
-        *slot.borrow_mut() = value;
+        };
+        let new = self.expr(env, &single(tail)?)?;
+        self.write(target, new, site)?;
         Ok(Data::unit())
     }
 }

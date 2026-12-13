@@ -1,0 +1,155 @@
+//! Lexical exits and loops. This is the flat form of ControlCode.emit.
+//! Forward jumps are patched once, when the enclosing region closes.
+use super::*;
+
+#[derive(Clone, Default)]
+pub(super) struct Env {
+    names: HashMap<String, Data>,
+    pub exits: HashMap<crate::effect::Mark, usize>,
+    pub stop: Option<usize>,
+}
+
+impl Env {
+    pub fn get(&self, name: &str) -> Option<&Data> {
+        self.names.get(name)
+    }
+    pub fn insert(&mut self, name: String, x: Data) {
+        self.names.insert(name, x);
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Region {
+    exits: Vec<usize>,
+    result: Option<Data>,
+    closed: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Range {
+    pub start: Expr,
+    pub end: Option<Expr>,
+}
+
+impl Data {
+    pub(super) fn int(self, site: &Node) -> Check<Expr> {
+        match self {
+            Data::Scalar(Base::Int, e) => Ok(e),
+            _ => Err(mismatch(site)),
+        }
+    }
+}
+
+pub(super) fn increment(x: Expr) -> Expr {
+    Expr::Binary(
+        Op::Add,
+        Box::new(x),
+        Box::new(Expr::Literal(Value::Num(1.into()))),
+    )
+}
+
+impl Driver<'_> {
+    pub(super) fn open(&mut self) -> usize {
+        let id = self.labels.len();
+        self.labels.push(Region::default());
+        id
+    }
+
+    pub(super) fn unless(&mut self, test: Data, site: &Node) -> Check<usize> {
+        let Data::Scalar(Base::Bool, e) = test else {
+            return Err(mismatch(site));
+        };
+        let test = self.slot(e);
+        let at = self.steps.len();
+        self.steps.push(Step::Unless {
+            test,
+            target: usize::MAX,
+        });
+        Ok(at)
+    }
+
+    pub(super) fn patch(&mut self, at: usize) {
+        let end = self.steps.len();
+        match &mut self.steps[at] {
+            Step::Unless { target, .. } | Step::Jump(target) => *target = end,
+            _ => unreachable!("only branch sites can be patched"),
+        }
+    }
+
+    // A new result location is assigned on every incoming edge.
+    // The producing expression is private to its branch, never replayed.
+    fn join(&mut self, id: usize, value: Data, site: &Node) -> Check<()> {
+        if self.labels[id].closed {
+            return Err(error(site, Cause::InvalidHandler));
+        }
+        if matches!(value, Data::Never) {
+            return Ok(());
+        }
+        if let Some(dst) = self.labels[id].result.clone() {
+            self.write(&dst, value, site)?;
+        } else {
+            self.labels[id].result = Some(self.snapshot(&value, site)?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn leave(&mut self, label: Option<usize>, value: Data, site: &Node) -> Check<Data> {
+        let id = label.ok_or_else(|| error(site, Cause::InvalidHandler))?;
+        self.join(id, value, site)?;
+        self.labels[id].exits.push(self.steps.len());
+        self.steps.push(Step::Jump(usize::MAX));
+        Ok(Data::Never)
+    }
+
+    pub(super) fn close(&mut self, id: usize, fall: Data, site: &Node) -> Check<Data> {
+        self.join(id, fall, site)?;
+        for at in std::mem::take(&mut self.labels[id].exits) {
+            self.patch(at);
+        }
+        self.labels[id].closed = true;
+        Ok(self.labels[id].result.take().unwrap_or(Data::Never))
+    }
+
+    pub(super) fn sub(&mut self, env: &Env, mark: crate::effect::Mark, body: &Node) -> Check<Data> {
+        let mut local = env.clone();
+        let label = self.open();
+        local.exits.insert(mark, label);
+        let value = self.expr(&mut local, body)?;
+        self.close(label, value, body)
+    }
+
+    pub(super) fn for_in(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
+        let mut parts = site.children();
+        let (Some(pattern), Some(iterable), Some(body), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(unsupported(site));
+        };
+        let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
+        let Data::Range(range) = source else {
+            return Err(unsupported(&iterable));
+        };
+        // The range expressions run once. An unbounded range emits no test.
+        let index = self.push(range.start, Event::Private);
+        let label = self.open();
+        let head = self.steps.len();
+        if let Some(end) = range.end {
+            let past = self.store(
+                Base::Bool,
+                Expr::Binary(Op::Greater, Box::new(index.clone()), Box::new(end)),
+            );
+            let skip = self.unless(past, site)?;
+            self.leave(Some(label), Data::unit(), site)?;
+            self.patch(skip);
+        }
+        let mut local = env.clone();
+        local.stop = Some(label);
+        let counter = Data::Scalar(Base::Int, index.clone());
+        self.bind(&mut local, &pattern, counter.clone(), site)?;
+        self.expr(&mut local, &body)?;
+        let next = self.store(Base::Int, increment(index));
+        self.write(&counter, next, site)?;
+        self.steps.push(Step::Jump(head));
+        self.close(label, Data::unit(), site)
+    }
+}

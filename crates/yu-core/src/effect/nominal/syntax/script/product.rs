@@ -18,6 +18,7 @@ impl Data {
 
     pub(super) fn render(&self, site: &Node, debug: bool) -> Check<Expr> {
         match self {
+            Self::Never => Ok(text("")),
             Self::Scalar(Base::Str, e) if debug => {
                 if let Expr::Literal(Value::Text(s)) = e {
                     return Ok(text(&format!("{s:?}")));
@@ -192,7 +193,8 @@ impl Driver<'_> {
             .get(&(from.into(), to.clone()))
             .cloned()
             .ok_or_else(|| mismatch(site))?;
-        let mut local = Env::from([(param, arg)]);
+        let mut local = Env::default();
+        local.insert(param, arg);
         let value = self.call_body(&mut local, &body)?;
         if value.nominal() != Some(&to) {
             return Err(mismatch(site));

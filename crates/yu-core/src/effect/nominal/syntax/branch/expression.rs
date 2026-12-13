@@ -140,7 +140,9 @@ impl<A> Scope<'_, A> {
             Infix::Mul => Expr::Binary(Op::Mul, left, right),
             Infix::Div => Expr::Binary(Op::Div, left, right),
             Infix::Eq => Expr::Binary(Op::Eq, left, right),
-            Infix::Other => return Err(unsupported(site)),
+            Infix::Less => Expr::Binary(Op::Less, left, right),
+            Infix::Greater => Expr::Binary(Op::Greater, left, right),
+            Infix::Inclusive | Infix::Other => return Err(unsupported(site)),
         })
     }
 

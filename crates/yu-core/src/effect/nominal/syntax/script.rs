@@ -4,17 +4,20 @@ use super::{Cause, Diagnostic, K, Node, Prelude, error, identifier, one, tokens,
 use crate::{
     fatal::Exit,
     interval::Base,
-    recursive::branch::{Binding, Expr, Function, Op, Outcome, Program, Union, Value},
+    recursive::branch::{Binding, Expr, Function, Op, Outcome, Program, Step, Union, Value},
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
 mod bindings;
 mod control;
 mod expression;
+mod flow;
 mod product;
+mod registers;
 
 pub struct Script {
     code: Program,
+    steps: Vec<Step>,
     publish: Vec<Event>,
 }
 
@@ -27,11 +30,15 @@ pub enum RunError {
 }
 
 impl Script {
+    pub fn control_words(&self) -> usize {
+        self.steps.len()
+    }
+
     /// Run the complete checked image. No I/O occurs while specializing.
     pub fn run(&self, out: &mut impl io::Write, depth: usize) -> Result<Vec<String>, RunError> {
         let mut roots = Vec::new();
         let mut failure = None;
-        let result = self.code.run_script(depth, |index, value| {
+        let result = self.code.run_script(&self.steps, depth, |index, value| {
             match self.publish.get(index)? {
                 Event::Private => (),
                 Event::Root => roots.push(value.to_string()),
@@ -66,6 +73,8 @@ impl Prelude {
             methods: HashMap::new(),
             casts: HashMap::new(),
             depth: 0,
+            labels: Vec::new(),
+            steps: Vec::new(),
         };
         let console = self.parse(include_str!("../../../../../../lib/std/io/console.yu").into())?;
         for item in console.children() {
@@ -108,12 +117,13 @@ impl Prelude {
         Ok(Script {
             code,
             publish: d.publish,
+            steps: d.steps,
         })
     }
 }
 
 type Check<T> = Result<T, Diagnostic>;
-type Env = HashMap<String, Data>;
+use flow::Env;
 type Fields = HashMap<String, Data>;
 
 #[derive(Clone)]
@@ -122,7 +132,10 @@ enum Data {
     Tuple(Rc<[Data]>),
     List(Rc<[Data]>),
     Record(Option<String>, Rc<Fields>),
-    Cell(Rc<std::cell::RefCell<Data>>),
+    Never,
+    Cell(Rc<Data>),
+    Lambda(Rc<Env>, String, Node),
+    Range(flow::Range),
     Function(Rc<bindings::Definition>),
     Symbol(String, Option<Rc<Data>>),
 }
@@ -142,10 +155,13 @@ struct Driver<'a> {
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
     casts: HashMap<(String, String), (String, Node)>,
     depth: usize,
+    labels: Vec<flow::Region>,
+    steps: Vec<Step>,
 }
 
 impl Driver<'_> {
     fn push(&mut self, expr: Expr, event: Event) -> Expr {
+        self.steps.push(Step::Eval(self.cells.len()));
         self.cells.push(expr);
         self.publish.push(event);
         Expr::Read(self.cells.len())

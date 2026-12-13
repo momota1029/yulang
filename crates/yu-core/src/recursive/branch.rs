@@ -26,6 +26,8 @@ pub use infer::{Signature, Union};
 pub use mask::Nominal;
 pub use numbers::{Arithmetic, Rational};
 pub use vm::Outcome;
+#[cfg(feature = "syntax")]
+pub(crate) use vm::Step;
 
 /// The syntax reader assigns slots in declaration order. A scalar or
 /// named value occupies one slot. Lists share their element storage.
@@ -123,6 +125,8 @@ pub enum Op {
     Rational(Arithmetic),
     Real(Arithmetic),
     Eq,
+    Less,
+    Greater,
     Append,
 }
 
@@ -226,7 +230,7 @@ impl Op {
             Self::Div => (Base::Int, Base::Rat),
             Self::Rational(op) => (Base::Rat, op.output(Base::Rat)),
             Self::Real(op) => (Base::Float, op.output(Base::Float)),
-            Self::Eq => (Base::Int, Base::Bool),
+            Self::Eq | Self::Less | Self::Greater => (Base::Int, Base::Bool),
             Self::Append => (Base::Str, Base::Str),
         }
     }

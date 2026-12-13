@@ -23,6 +23,7 @@ pub struct Prelude {
     pub(super) exports: Arc<Scope>,
     pub(super) syntax: Arc<SyntaxEnvironment>,
     pub(super) not: Arc<std::collections::HashSet<String>>,
+    pub(super) escapes: Arc<Escapes>,
     pub(super) infix: Arc<HashMap<String, Infix>>,
 }
 
@@ -43,6 +44,7 @@ impl Prelude {
         let root = parse(text.clone(), header.clone(), Arc::default())?;
         let mut exports = Scope::default();
         let mut infix = HashMap::new();
+        let mut prefixes = Vec::new();
         let mut not = std::collections::HashSet::new();
         let mut items = root.children();
         while let Some(node) = items.next() {
@@ -51,7 +53,7 @@ impl Prelude {
             }
             if node.kind() == K::OperatorHeader {
                 let rhs = items.next().ok_or_else(|| unsupported(&node))?;
-                operators::load(&mut infix, &mut not, &node, &rhs)?;
+                operators::load(&mut infix, &mut prefixes, &mut not, &node, &rhs)?;
             } else {
                 exports.declare(&node)?;
             }
@@ -71,6 +73,7 @@ impl Prelude {
         )
         .map_err(|_| unsupported(&root))?;
         Ok(Self {
+            escapes: Arc::new(Escapes::resolve(&exports, prefixes)?),
             exports: Arc::new(exports),
             infix: Arc::new(infix),
             not: Arc::new(not),
@@ -84,7 +87,8 @@ impl Prelude {
     }
 
     pub(super) fn is_negation(&self, spelling: &str) -> bool {
-        !self.not.contains(spelling)
+        !self.escapes.operations.contains_key(spelling)
+            && !self.not.contains(spelling)
             && self
                 .syntax
                 .operators()
@@ -114,5 +118,53 @@ pub(super) fn abort_message(expr: &super::Node) -> Result<Arc<str>, Diagnostic> 
         [] => Ok(Arc::from("")),
         [super::message::Part::Text(text)] => Ok(text.clone()),
         _ => Err(unsupported(expr)),
+    }
+}
+
+/// A prefix becomes a lexical exit only when its declaration points to a
+/// non-resuming operation and the exported handler returns that payload.
+#[derive(Default)]
+pub(super) struct Escapes {
+    pub operations: HashMap<String, crate::effect::Mark>,
+    pub handlers: HashMap<String, crate::effect::Mark>,
+}
+
+impl Escapes {
+    fn resolve(
+        scope: &Scope,
+        paths: Vec<(String, super::Node, super::Node)>,
+    ) -> Result<Self, Diagnostic> {
+        use super::{acts::Ty, identifier};
+        use crate::effect::fold::{Arm, Source};
+        let mut names = Self::default();
+        for (op, owner, method) in paths {
+            let family = scope
+                .acts
+                .get(&identifier(&owner)?)
+                .ok_or_else(|| unsupported(&owner))?;
+            let action = family
+                .operations
+                .get(&identifier(&method)?)
+                .ok_or_else(|| unsupported(&method))?;
+            if action.input != Ty::Param || action.output != Ty::Never {
+                return Err(unsupported(&method));
+            }
+            names.operations.insert(op, action.mark.clone());
+            for (name, handler) in &family.handlers {
+                if !handler.has_state
+                    && handler.arms.len() == 1
+                    && handler.arms.get(&action.mark) == Some(&Arm::Finish(Source::Arg))
+                {
+                    let mark = names
+                        .handlers
+                        .entry(name.clone())
+                        .or_insert_with(|| action.mark.clone());
+                    if *mark != action.mark {
+                        return Err(super::error(&owner, super::Cause::Ambiguous(name.clone())));
+                    }
+                }
+            }
+        }
+        Ok(names)
     }
 }

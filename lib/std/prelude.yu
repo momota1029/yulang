@@ -1,3 +1,11 @@
+pub prefix(return) 1.0.0 = sub::return
+pub nullfix(last) = loop::last()
+pub suffix (..) 8.0.0 = range::from_included
+pub suffix (<..) 8.0.0 = range::from_excluded
+pub infix (..) 4.0.0 4.0.0 = range::inclusive
+pub infix (<) 3.0.0 3.0.1 = \x -> \y -> x.lt y
+pub infix (>) 3.0.0 3.0.1 = \x -> \y -> x.gt y
+
 pub prefix(not) 8.0.0 = std::bool::not
 pub prefix (-) 8.0.0 = builtin::negate
 pub infix (*) 6.0.0 6.0.1 = \x -> \y -> x.mul y

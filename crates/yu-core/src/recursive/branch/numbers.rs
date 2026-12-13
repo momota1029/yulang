@@ -88,11 +88,17 @@ pub enum Arithmetic {
     Mul,
     Div,
     Eq,
+    Less,
+    Greater,
 }
 
 impl Arithmetic {
     pub(super) fn output(self, domain: Base) -> Base {
-        if self == Self::Eq { Base::Bool } else { domain }
+        if matches!(self, Self::Eq | Self::Less | Self::Greater) {
+            Base::Bool
+        } else {
+            domain
+        }
     }
 
     fn exact(self, x: BigRational, y: BigRational) -> Exit<Value> {
@@ -103,6 +109,8 @@ impl Arithmetic {
             Self::Div if y.is_zero() => return Exit::Abort("division by zero".into()),
             Self::Div => x / y,
             Self::Eq => return Exit::Return(Value::Bit(x == y)),
+            Self::Less => return Exit::Return(Value::Bit(x < y)),
+            Self::Greater => return Exit::Return(Value::Bit(x > y)),
         };
         Exit::Return(Value::Rat(Rational(Arc::new(q))))
     }
@@ -114,6 +122,8 @@ impl Arithmetic {
             Self::Mul => x * y,
             Self::Div => x / y,
             Self::Eq => return Value::Bit(x == y),
+            Self::Less => return Value::Bit(x < y),
+            Self::Greater => return Value::Bit(x > y),
         };
         // The reference semantics chooses the positive quiet NaN.
         Value::float(if z.is_nan() { f64::NAN } else { z })
@@ -166,6 +176,8 @@ impl Op {
                 None => return Some(Exit::Abort("division by zero".into())),
             },
             (Self::Eq, Num(x), Num(y)) => Bit(x == y),
+            (Self::Less, Num(x), Num(y)) => Bit(x < y),
+            (Self::Greater, Num(x), Num(y)) => Bit(x > y),
             (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
             (Self::Rational(op), x, y) => return Some(op.exact(x.rational()?, y.rational()?)),
             (Self::Append, Text(a), Text(b)) => {

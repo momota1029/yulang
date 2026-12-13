@@ -10,12 +10,16 @@ pub(super) enum Infix {
     Mul,
     Div,
     Eq,
+    Less,
+    Greater,
+    Inclusive,
     ShortCircuit { stop: bool, close_right: bool },
     Other,
 }
 
 pub(super) fn load(
     table: &mut HashMap<String, Infix>,
+    prefixes: &mut Vec<(String, Node, Node)>,
     not: &mut std::collections::HashSet<String>,
     header: &Node,
     rhs: &Node,
@@ -24,7 +28,42 @@ pub(super) fn load(
     if kinds.next() != Some(K::PubKw) {
         return Err(unsupported(header));
     }
+    let special = |expected: &str, receiver: &str, method: &str| -> Result<(), Diagnostic> {
+        let op = header.first_child().ok_or_else(|| unsupported(header))?;
+        let symbol = tokens(&op)
+            .find(|t| t.kind() == K::Operator)
+            .ok_or_else(|| unsupported(&op))?;
+        let mut fields = rhs.children();
+        let Some(head) = fields.next() else {
+            return Err(unsupported(rhs));
+        };
+        let Some(tail) = fields.next() else {
+            return Err(unsupported(rhs));
+        };
+        if symbol.text() != expected
+            || head.kind() != K::IdentifierExpression
+            || identifier(&head)? != receiver
+            || tail.kind() != K::PathTail
+            || identifier(&tail)? != method
+        {
+            return Err(unsupported(rhs));
+        }
+        if expected == "last"
+            && !fields
+                .next()
+                .is_some_and(|t| t.kind() == K::CallTail && t.children().next().is_none())
+        {
+            return Err(unsupported(rhs));
+        }
+        if fields.next().is_some() {
+            return Err(unsupported(rhs));
+        }
+        Ok(())
+    };
     match (kinds.next(), kinds.next(), kinds.next()) {
+        (Some(K::NullfixKw), Some(K::Equals), None) => special("last", "loop", "last")?,
+        (Some(K::SuffixKw), Some(K::Equals), None) => special("..", "range", "from_included")
+            .or_else(|_| special("<..", "range", "from_excluded"))?,
         (Some(K::PrefixKw), Some(K::Equals), None) => {
             if let Ok([owner, module, name]) =
                 children(rhs, [K::IdentifierExpression, K::PathTail, K::PathTail])
@@ -40,7 +79,13 @@ pub(super) fn load(
                 return Ok(());
             }
             let [owner, name] = children(rhs, [K::IdentifierExpression, K::PathTail])?;
-            if identifier(&owner)? != "builtin" || identifier(&name)? != "negate" {
+            if identifier(&owner)? != "builtin" {
+                let [op, _] = children(header, [K::OperatorName, K::BindingPower])?;
+                let symbol = tokens(&op)
+                    .find(|t| t.kind() == K::Operator)
+                    .ok_or_else(|| unsupported(&op))?;
+                prefixes.push((symbol.text().to_owned(), owner, name));
+            } else if identifier(&name)? != "negate" {
                 return Err(unsupported(rhs));
             }
         }
@@ -61,6 +106,15 @@ pub(super) fn load(
             let symbol = tokens(&name)
                 .find(|t| t.kind() == K::Operator)
                 .ok_or_else(|| unsupported(&name))?;
+            if special("..", "range", "inclusive").is_ok() {
+                if table
+                    .insert(symbol.text().into(), Infix::Inclusive)
+                    .is_some()
+                {
+                    return Err(unsupported(header));
+                }
+                return Ok(());
+            }
             let (x, inner) = parameter(rhs)?;
             let (y, body) = parameter(&inner)?;
             let [recv, field, arg] = children(
@@ -77,6 +131,8 @@ pub(super) fn load(
                 "mul" => Infix::Mul,
                 "div" => Infix::Div,
                 "eq" => Infix::Eq,
+                "lt" => Infix::Less,
+                "gt" => Infix::Greater,
                 // An unrelated forwarded method still declares a valid fixity.
                 // Check scalar support at the operator use, keeping duplicate checks here.
                 _ => Infix::Other,

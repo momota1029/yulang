@@ -1,0 +1,7 @@
+// sub gives an expression a local return.
+
+my first_over limit = sub:
+    for x in 0..: if x * x > limit: return x
+    0
+
+first_over 40 .say

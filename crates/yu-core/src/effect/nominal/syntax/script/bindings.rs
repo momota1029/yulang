@@ -11,6 +11,16 @@ pub(super) struct Definition {
 impl Driver<'_> {
     pub(super) fn declare(&mut self, node: &Node) -> Check<()> {
         match node.kind() {
+            K::UseDeclaration => {
+                let path = one(node, K::UseTree)?;
+                let [module, _] = children(&path, [K::UsePath, K::UseGlob])?;
+                let parts = tokens(&module)
+                    .map(|t| t.text().to_owned())
+                    .collect::<String>();
+                if !matches!(parts.as_str(), "std" | "std::control::flow") {
+                    return Err(unsupported(&module));
+                }
+            }
             K::BindingStatement => {
                 let (key, v) = self.binding(&mut Env::default(), node, None)?;
                 self.globals.insert(key, v);
@@ -129,7 +139,7 @@ impl Driver<'_> {
                 v = self.expect(v, &t, &body)?;
             }
             if name.starts_with('$') {
-                v = Data::Cell(Rc::new(std::cell::RefCell::new(v)));
+                v = Data::Cell(Rc::new(self.snapshot(&v, &id)?));
             }
             v
         };

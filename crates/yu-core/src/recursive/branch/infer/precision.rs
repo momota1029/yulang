@@ -29,6 +29,8 @@ impl Rank {
             Op::Mul => Arithmetic::Mul,
             Op::Div => Arithmetic::Div,
             Op::Eq => Arithmetic::Eq,
+            Op::Less => Arithmetic::Less,
+            Op::Greater => Arithmetic::Greater,
             _ => return op,
         };
         match self {
@@ -66,7 +68,7 @@ impl System {
         // Only the forward sweep uses these temporary edges. Equality
         // consumes widened arguments but returns a Boolean.
         for (_, s) in sites() {
-            if s.op != Op::Eq {
+            if s.op.types().1 != Base::Bool {
                 self.0[s.left].successors.push(s.result);
                 self.0[s.right].successors.push(s.result);
             }
@@ -85,7 +87,7 @@ impl System {
             }
         }
         for (i, s) in sites() {
-            if s.op != Op::Eq {
+            if s.op.types().1 != Base::Bool {
                 self.0[s.left].successors.pop();
                 self.0[s.right].successors.pop();
             }

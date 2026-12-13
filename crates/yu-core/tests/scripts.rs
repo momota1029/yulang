@@ -133,3 +133,101 @@ fn free_function_is_not_a_method() {
         })
     ));
 }
+
+example!(for_last, "examples/03_for_last", "5\n");
+example!(sub_return, "examples/04_sub_return", "5\n");
+example!(local_change, "examples/playground/local-change", "15\n");
+example!(first_over, "examples/playground/sub-return", "7\n");
+example!(
+    callback_hygiene,
+    "examples/playground/callback-hygiene",
+    "0\n"
+);
+
+#[test]
+fn iterations_do_not_expand_code_or_consume_call_depth() {
+    let sum = |n: &str| {
+        compile(&format!(
+            "say: {{ my $s = 0; for x in 1..{n}: &s = $s + x; $s }}"
+        ))
+        .unwrap()
+    };
+    let p = sum("100000");
+    assert_eq!(p.control_words(), sum("0").control_words());
+    assert_eq!(
+        p.control_words(),
+        sum("9999999999999999999999999999999").control_words()
+    );
+    let mut out = Vec::new();
+    p.run(&mut out, 1).unwrap();
+    assert_eq!(out, b"5000050000\n");
+}
+
+#[test]
+fn both_branches_are_checked_and_only_the_selected_one_runs() {
+    assert!(compile("if true: 1 else: unknown").is_err());
+    assert!(compile("if false: return 1 else: 2").is_err());
+    assert_eq!(
+        output("say: if true: 42 else: builtin::abort \"stop\""),
+        "42\n"
+    );
+}
+
+#[test]
+fn bound_is_saved_and_earlier_outputs_survive_abort() {
+    let p = compile(
+        "my $n = 3\n{for i in 1..$n: { &n = 0; say i; if i == 2: builtin::abort \"stop\" }}",
+    )
+    .unwrap();
+    let mut out = Vec::new();
+    assert!(matches!(p.run(&mut out,1),Err(RunError::Abort(m)) if &*m=="stop"));
+    assert_eq!(out, b"1\n2\n");
+}
+
+#[test]
+fn nested_control_does_not_capture_an_outer_exit() {
+    let src = "say: sub:\n    for x in 0..:\n        for y in 0..:\n            if y == 3: last\n        if x == 7: return x + 1\n    0";
+    assert_eq!(output(src), "8\n");
+}
+
+#[test]
+fn comparisons_share_the_ordinary_numeric_compiler() {
+    use yu_core::{
+        fatal::Exit,
+        recursive::branch::{Outcome, Value},
+    };
+    for (formula, result) in [
+        ("1 / 2 < 1", true),
+        ("1 > 1.5", false),
+        ("1.5 > 1 / 2", true),
+    ] {
+        let p = Prelude::standard()
+            .unwrap()
+            .compile_program(formula.into())
+            .unwrap();
+        assert_eq!(
+            p.run(0, Value::Bit(false), 3),
+            Some(Exit::Return(Outcome::Value(Value::Bit(result))))
+        );
+        p.into_image().link().unwrap();
+    }
+}
+
+#[test]
+fn escape_specialization_uses_the_declared_operation_and_handler() {
+    let src = include_str!("../../../lib/std/prelude.yu")
+        .replace("sub", "escape")
+        .replace("return", "quit");
+    let module = Prelude::load(src.into()).unwrap();
+    let code = module
+        .compile_script("say: escape: { quit 15; 0 }".into())
+        .unwrap();
+    let mut out = Vec::new();
+    code.run(&mut out, 1).unwrap();
+    assert_eq!(out, b"15\n");
+    assert!(
+        module
+            .compile_script("say: sub: { quit 15; 0 }".into())
+            .is_err()
+    );
+}

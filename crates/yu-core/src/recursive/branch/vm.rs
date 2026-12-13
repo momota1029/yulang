@@ -28,63 +28,137 @@ impl Slot {
 }
 
 impl Program {
-    #[cfg(feature = "syntax")]
-    pub(crate) fn run_script(
-        &self,
-        depth: usize,
-        mut publish: impl FnMut(usize, &Value) -> Option<()>,
-    ) -> Option<Exit<Outcome>> {
-        self.executable
-            .observe(0, Value::Bit(false), depth, |slot, tag, value| {
-                if tag.is_some() {
-                    return None;
-                }
-                publish(slot, value)
-            })
-    }
-
     pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
         self.executable.run(entry, v, depth)
     }
 }
 
-impl Executable {
-    /// A missing entry or an incompatible external argument is rejected
-    /// before execution. Abort terminates the whole stack without unwinding
-    /// into a Yulang continuation.
-    pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
-        self.observe(entry, v, depth, |_, _, _| Some(()))
-    }
+type Frame<'a> = (&'a super::image::Body, &'a super::Entry, usize, usize);
 
-    /// See UnionScript.trace. A slot becomes visible only at outermost return,
-    /// before any later initializer or the public entry can abort.
-    fn observe(
-        &self,
-        entry: usize,
-        v: Value,
-        mut depth: usize,
-        mut publish: impl FnMut(usize, Option<Key>, &Value) -> Option<()>,
-    ) -> Option<Exit<Outcome>> {
+/// The register prefix and the call stack survive across scalar evaluations.
+/// `eval` restores both heights on success, including in a loop body.
+#[derive(Default)]
+struct Machine<'a> {
+    stack: Vec<Slot>,
+    frames: Vec<Frame<'a>>,
+}
+
+impl Executable {
+    pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
         let first = self.0.public();
-        let main = self.0.bodies[..first].get(entry)?;
-        let main_entry = main.entries[v.kind() as usize].as_ref()?;
+        self.0.bodies[..first].get(entry)?.entries[v.kind() as usize].as_ref()?;
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
         }
-        // The completed initializers form an immutable stack prefix.
-        // Reuse the same operand and return stacks for the entire run.
-        let mut stack = Vec::with_capacity(self.0.initializers + 1);
-        let mut input = Some(v);
-        let (mut body, mut active) = if self.0.initializers > 0 {
-            stack.push(Slot::scalar(Value::Bit(false)));
-            let init = &self.0.bodies[first];
-            (init, init.entries[super::Base::Bool as usize].as_ref()?)
-        } else {
-            stack.push(Slot::scalar(input.take()?));
-            (main, main_entry)
+        let mut machine = Machine::default();
+        machine.stack.reserve(self.0.initializers + 1);
+        for slot in 0..self.0.initializers {
+            match machine.eval(self, first + slot, Value::Bit(false), depth)? {
+                Exit::Return(Some(value)) => machine.stack.push(value),
+                Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
+                Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+            }
+        }
+        let value = match machine.eval(self, entry, v, depth)? {
+            Exit::Return(Some(value)) => value,
+            Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
+            Exit::Abort(msg) => return Some(Exit::Abort(msg)),
         };
-        let mut frames = Vec::new();
-        let (mut pc, mut base) = (0, 0);
+        let result = if let Some(key) = value.tag {
+            let layout = self.0.layout(key.owner)?;
+            let (variant, port) = layout.variants.get(key.tag)?;
+            Outcome::Tagged {
+                key,
+                name: format!("{}::{variant}", layout.name),
+                payload: (*port != 0).then_some(value.value),
+            }
+        } else {
+            Outcome::Value(value.value)
+        };
+        Some(Exit::Return(result))
+    }
+}
+
+#[cfg(feature = "syntax")]
+#[derive(Clone, Copy)]
+pub(crate) enum Step {
+    Eval(usize),
+    Set { to: usize, from: usize },
+    Unless { test: usize, target: usize },
+    Jump(usize),
+}
+
+#[cfg(feature = "syntax")]
+impl Program {
+    /// Run a checked control stream. Only the ordinary VM executes scalar
+    /// instructions. Iterations reuse slots and never consume call depth.
+    pub(crate) fn run_script(
+        &self,
+        steps: &[Step],
+        depth: usize,
+        mut publish: impl FnMut(usize, &Value) -> Option<()>,
+    ) -> Option<Exit<Outcome>> {
+        if depth == 0 {
+            return Some(Exit::Return(Outcome::Timeout));
+        }
+        let mut machine = Machine::default();
+        let exe = &self.executable;
+        let first = exe.0.public();
+        machine
+            .stack
+            .resize(exe.0.initializers, Slot::scalar(Value::Bit(false)));
+        let mut pc = 0;
+        while let Some(&step) = steps.get(pc) {
+            pc += 1;
+            match step {
+                Step::Eval(i) => {
+                    let x = match machine.eval(exe, first + i, Value::Bit(false), depth)? {
+                        Exit::Return(Some(x)) if x.tag.is_none() => x,
+                        Exit::Return(Some(_)) => return None,
+                        Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
+                        Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                    };
+                    publish(i, &x.value)?;
+                    *machine.stack.get_mut(i)? = x;
+                }
+                Step::Set { to, from } => {
+                    let x = machine.stack.get(from)?.clone();
+                    let destination = exe.0.bodies.get(first + to)?.entries
+                        [super::Base::Bool as usize]
+                        .as_ref()?;
+                    if !destination.returns.contains(x.value.kind()) {
+                        return None;
+                    }
+                    machine.stack[to] = x;
+                }
+                Step::Unless { test, target } => {
+                    let Value::Bit(b) = machine.stack.get(test)?.value else {
+                        return None;
+                    };
+                    if !b {
+                        pc = target;
+                    }
+                }
+                Step::Jump(to) => pc = to,
+            }
+        }
+        (pc == steps.len()).then_some(Exit::Return(Outcome::Value(Value::Bit(false))))
+    }
+}
+
+impl<'a> Machine<'a> {
+    fn eval(
+        &mut self,
+        exe: &'a Executable,
+        index: usize,
+        v: Value,
+        mut depth: usize,
+    ) -> Option<Exit<Option<Slot>>> {
+        let Self { stack, frames } = self;
+        let mut body = exe.0.bodies.get(index)?;
+        let mut active = body.entries[v.kind() as usize].as_ref()?;
+        let (mut pc, mut base) = (0, stack.len());
+        stack.push(Slot::scalar(v));
         loop {
             let instr = &body.code[pc];
             pc += 1;
@@ -97,7 +171,7 @@ impl Executable {
                     effect::Outcome::Returned(effect::Value::Bit(b)) => {
                         stack.push(Slot::scalar(Value::Bit(b)))
                     }
-                    effect::Outcome::Timeout => return Some(Exit::Return(Outcome::Timeout)),
+                    effect::Outcome::Timeout => return Some(Exit::Return(None)),
                     _ => return None,
                 },
                 I::Load(i) => stack.push(stack[base + i].clone()),
@@ -119,12 +193,12 @@ impl Executable {
                         *start
                     };
                     if depth == 1 {
-                        return Some(Exit::Return(Outcome::Timeout));
+                        return Some(Exit::Return(None));
                     }
                     frames.push((body, active, pc, base));
                     base = stack.len() - 1;
                     let address = active.calls[slot];
-                    body = &self.0.bodies[address / super::STRIDE];
+                    body = &exe.0.bodies[address / super::STRIDE];
                     let tag = match address % super::STRIDE {
                         SWITCH => stack[base].value.kind() as usize,
                         direct => direct,
@@ -137,33 +211,7 @@ impl Executable {
                     let value = stack.pop()?;
                     stack.truncate(base);
                     let Some(frame) = frames.pop() else {
-                        if input.is_some() {
-                            publish(stack.len(), value.tag, &value.value)?;
-                            stack.push(value);
-                            base = stack.len();
-                            pc = 0;
-                            if base < self.0.initializers {
-                                body = &self.0.bodies[first + base];
-                                active = body.entries[super::Base::Bool as usize].as_ref()?;
-                                stack.push(Slot::scalar(Value::Bit(false)));
-                            } else {
-                                (body, active) = (main, main_entry);
-                                stack.push(Slot::scalar(input.take()?));
-                            }
-                            continue;
-                        }
-                        let result = if let Some(key) = value.tag {
-                            let layout = self.0.layout(key.owner)?;
-                            let (variant, port) = layout.variants.get(key.tag)?;
-                            Outcome::Tagged {
-                                key,
-                                name: format!("{}::{variant}", layout.name),
-                                payload: (*port != 0).then_some(value.value),
-                            }
-                        } else {
-                            Outcome::Value(value.value)
-                        };
-                        return Some(Exit::Return(result));
+                        return Some(Exit::Return(Some(value)));
                     };
                     stack.push(value);
                     (body, active, pc, base) = frame;

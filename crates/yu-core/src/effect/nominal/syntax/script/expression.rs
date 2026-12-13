@@ -15,8 +15,32 @@ impl Driver<'_> {
                 if nodes.last().is_some_and(|n| n.kind() == K::AssignmentTail) {
                     return self.assign(env, n, &nodes);
                 }
+                if let Some((op, rest)) = nodes.split_first()
+                    && op.kind() == K::PrefixOperatorUse
+                    && let Some(mark) = tokens(op)
+                        .next()
+                        .and_then(|t| self.lib.escapes.operations.get(t.text()))
+                {
+                    let g = condition::parse(self.lib, rest, n)?;
+                    let value = self.group(env, g, n)?;
+                    let label = env
+                        .exits
+                        .get(mark)
+                        .copied()
+                        .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?;
+                    return self.leave(Some(label), value, op);
+                }
                 let group = condition::parse(self.lib, &nodes, n)?;
                 self.group(env, group, n)
+            }
+            K::LambdaExpression => Ok(Data::Lambda(
+                Rc::new(env.clone()),
+                identifier(n)?,
+                single(n)?,
+            )),
+            K::ForStatement => self.for_in(env, n),
+            K::NullfixOperatorUse if tokens(n).next().is_some_and(|t| t.text() == "last") => {
+                self.leave(env.stop, Data::unit(), n)
             }
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
             K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
@@ -28,7 +52,7 @@ impl Driver<'_> {
                     let Data::Cell(v) = self.lookup(env, t.text(), n)? else {
                         return Err(mismatch(n));
                     };
-                    return Ok(v.borrow().clone());
+                    return self.snapshot(&v, n);
                 }
                 let name = identifier(n)?;
                 if tokens(n).count() != 1 {
@@ -73,6 +97,12 @@ impl Driver<'_> {
     }
 
     pub(super) fn binary(&mut self, l: Data, op: Infix, r: Data, site: &Node) -> Check<Data> {
+        if op == Infix::Inclusive {
+            return Ok(Data::Range(flow::Range {
+                start: l.int(site)?,
+                end: Some(r.int(site)?),
+            }));
+        }
         let (a, x) = l.scalar(site)?;
         let (b, y) = r.scalar(site)?;
         let domain = if a.below(b) {
@@ -86,6 +116,8 @@ impl Driver<'_> {
             (Infix::Add, Base::Str) => (Op::Append, Base::Str),
             (Infix::Eq, Base::Int) => (Op::Eq, Base::Bool),
             (_, Base::Bool | Base::Str) => return Err(mismatch(site)),
+            (Infix::Greater, _) => (Op::Greater, Base::Bool),
+            (Infix::Less, _) => (Op::Less, Base::Bool),
             (Infix::Add, _) => (Op::Add, domain),
             (Infix::Sub, _) => (Op::Sub, domain),
             (Infix::Mul, _) => (Op::Mul, domain),
@@ -152,9 +184,23 @@ impl Driver<'_> {
                         self.push(e, Event::Write);
                         Data::unit()
                     }
-                    ("builtin", "abort") => self.store(Base::Str, Expr::Abort(Box::new(e))),
+                    ("builtin", "abort") => {
+                        self.push(Expr::Abort(Box::new(e)), Event::Private);
+                        Data::Never
+                    }
                     _ => return Err(unsupported(site)),
                 }
+            } else if let Some(mark) = self.lib.escapes.handlers.get(&name)
+                && env.get(&name).is_none()
+                && self.globals.get(&name).is_none()
+                && matches!(
+                    rest[0].kind(),
+                    K::MlArgument | K::CallTail | K::ColonApplicationTail
+                )
+            {
+                let body = single(&rest[0])?;
+                rest = &rest[1..];
+                self.sub(env, mark.clone(), &body)?
             } else if self.shapes.contains_key(&name) {
                 let arg = self.argument(env, &mut rest, site)?;
                 self.construct(name, arg, site)?
@@ -169,10 +215,25 @@ impl Driver<'_> {
                 K::MlArgument | K::CallTail | K::ColonApplicationTail => {
                     let arg = self.argument(env, &mut rest, site)?;
                     match v {
+                        Data::Lambda(closure, name, body) => {
+                            let mut local = (*closure).clone();
+                            local.insert(name, arg);
+                            self.call_body(&mut local, &body)?
+                        }
                         Data::Function(f) => self.call(&f, None, vec![arg], t)?,
                         Data::Symbol(s, None) => Data::Symbol(s, Some(Rc::new(arg))),
                         _ => return Err(mismatch(t)),
                     }
+                }
+                K::SuffixOperatorUse => {
+                    rest = &rest[1..];
+                    let mut start = v.int(t)?;
+                    match tokens(t).next().as_ref().map(|t| t.text()) {
+                        Some("..") => (),
+                        Some("<..") => start = flow::increment(start),
+                        _ => return Err(unsupported(t)),
+                    }
+                    Data::Range(flow::Range { start, end: None })
                 }
                 K::FieldTail => {
                     rest = &rest[1..];

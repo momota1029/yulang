@@ -1,0 +1,8 @@
+// A mutable binding stays local to the surrounding block.
+
+{
+    my $total = 0
+    for x in 1..5:
+        &total = $total + x
+    $total
+}.say
