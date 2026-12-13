@@ -15,8 +15,10 @@ mod expressions;
 mod fields;
 pub mod local;
 mod message;
+mod operators;
 mod patterns;
 mod prelude;
+mod scalar;
 pub use callbacks::Receiver;
 pub use fields::{Argument, FieldError};
 pub use prelude::Prelude;
@@ -41,6 +43,7 @@ pub enum Cause {
     Duplicate(String),
     Ambiguous(String),
     Unknown(String),
+    BeforeInitialization(String),
     WrongEnum,
     Field(FieldError),
     InconsistentTypes,
@@ -50,6 +53,7 @@ pub enum Cause {
     Arity,
     IntegerRange,
     Type(Error),
+    Recursive(crate::recursive::Error),
 }
 
 pub fn compile(text: Arc<str>) -> Result<Checked, Diagnostic> {

@@ -3,7 +3,46 @@
 [Lean で検証した断片](../../lean/Fresh/README.md#再帰関数群の単相化と実行) のうち、
 純粋な再帰関数群とスカラーの呼び出し側を [Definitions::compile](src/recursive.rs) に渡すと、
 Rust で型推論を行い、単相化したプログラムを返す。入力は `Link.Rec.Definitions` と
-`Link.Uses []` に対応する構文木で、Yulang のソーステキストからの変換は含まない。
+`Link.Uses []` に対応する構文木である。Yulang のソースから始める場合は
+[Prelude::compile_scalar](src/effect/nominal/syntax/scalar.rs) を使う。
+
+## Yulang の相互再帰を推論して実行する
+
+[章2.1](../../spec/02-declarations.md) の `even` と `odd` を同じ再帰群として推論する。
+次の例は `id` を整数と真偽値に使う。単相化した二つの入口は同じ `id` の本体を共有する。
+
+```sh
+mkdir -p target
+cargo run -q --locked -p yu-core --features syntax --example run_scalar -- --emit > target/parity.json <<'EOF'
+my even n = if n == 0: true else: odd (n - 1)
+my odd n = if n == 0: false else: even (n - 1)
+my id x = x
+my n = 5
+my r = id (n + 1)
+id (even r)
+EOF
+cargo run -q --locked -p yu-core --no-default-features --features jit --example run_scalar -- --run 7 < target/parity.json
+```
+
+結果は `true`。最後の引数は再帰の深さの上限で、6 にすると `call depth exceeded` で停止する。
+`--features jit` を外すと VM で実行する。[run_scalar](examples/run_scalar.rs) は
+`--emit` と `--run` を使わずにソースを直接実行することもできる。その場合は
+`--features syntax` または `--features syntax,jit` を指定する。
+
+- 単引数の関数とリテラルの最初の束縛は宣言前にも参照できる。計算を伴う値の束縛は
+  上から順に評価する。関数本体は引数、定数、引数から 1 を引いた値を返すか、
+  それを渡す末尾呼び出しを行う。引数が 0 かどうかで二つの腕に分けられる。
+- 呼び出し側は整数と真偽値、加算、整数定数の減算、ゼロ判定、`id (even r)` のような
+  入れ子の呼び出しを扱う。[prelude](../../lib/std/prelude.yu) の二項演算子は宣言の右辺で
+  呼ぶメソッドを調べ、使った位置で整数演算に解決する。一般の role の選択、複数引数、
+  クロージャ、enum や handler を含む式には対応していない。
+- [ModuleImage](src/mono/direct.rs) は呼び出し側、初期値、関数群の命令列、入口列、
+  出力型を保存する。読み戻すときは型推論をやり直さず、各呼び出し先と引数型、結果型を
+  入口列と照合してリンクする。
+- [Lean の証明](../../lean/Fresh/README.md#入れ子になった単引数の呼び出し) は名前解決後の
+  呼び出し側から始まり、型付けの存在とコード生成の同値、生成物の読み戻しと実行を扱う。
+  構文木の変換、JSON と機械語は証明に含まない。
+  [照合用の入力](../../lean/RunScalar.lean) で Lean と Rust の出力を比較する。
 
 ## Yulang の enum と case を試す
 

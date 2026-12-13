@@ -1,9 +1,13 @@
 use super::{
-    Argument, Checked, Diagnostic, FieldError, K, declarations::Scope, entry, parse, scan_header,
-    tokens, unsupported,
+    Argument, Checked, Diagnostic, FieldError, K,
+    declarations::Scope,
+    entry,
+    operators::{self, Infix},
+    parse, scan_header, tokens, unsupported,
 };
 use crate::effect::field::Field;
 use std::{
+    collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
     sync::{Arc, OnceLock},
 };
@@ -18,6 +22,7 @@ use yu_syntax::{
 pub struct Prelude {
     pub(super) exports: Arc<Scope>,
     syntax: Arc<SyntaxEnvironment>,
+    pub(super) infix: Arc<HashMap<String, Infix>>,
 }
 
 impl Prelude {
@@ -36,6 +41,7 @@ impl Prelude {
         let header = Arc::new(scan_header(text.clone()));
         let root = parse(text.clone(), header.clone(), Arc::default())?;
         let mut exports = Scope::default();
+        let mut infix = HashMap::new();
         let mut items = root.children();
         while let Some(node) = items.next() {
             if !tokens(&node).any(|t| t.kind() == K::PubKw) {
@@ -43,13 +49,7 @@ impl Prelude {
             }
             if node.kind() == K::OperatorHeader {
                 let rhs = items.next().ok_or_else(|| unsupported(&node))?;
-                let [module, name] = super::children(&rhs, [K::IdentifierExpression, K::PathTail])?;
-                if !tokens(&node).any(|t| t.kind() == K::PrefixKw)
-                    || super::identifier(&module)? != "builtin"
-                    || super::identifier(&name)? != "negate"
-                {
-                    return Err(unsupported(&rhs));
-                }
+                operators::load(&mut infix, &node, &rhs)?;
             } else {
                 exports.declare(&node)?;
             }
@@ -70,6 +70,7 @@ impl Prelude {
         .map_err(|_| unsupported(&root))?;
         Ok(Self {
             exports: Arc::new(exports),
+            infix: Arc::new(infix),
             syntax: Arc::new(syntax),
         })
     }

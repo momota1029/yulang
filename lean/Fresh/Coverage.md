@@ -11,9 +11,15 @@
 - [yu-core](../../crates/yu-core/README.md) の [Definitions::compile](../../crates/yu-core/src/recursive.rs) は、
   名前を番号に解決した純粋な再帰関数群と [Client](../../crates/yu-core/src/mono/client.rs) を受け取る。
   [入力例](../../crates/yu-core/examples/identity.json) からは真偽値と整数の二つの入口を持つ命令列が得られる。
+- [run_scalar](../../crates/yu-core/examples/run_scalar.rs) は Yulang で書いた単引数の相互再帰、
+  整数と真偽値の束縛、入れ子の呼び出しをこの推論器に渡す。[生成物](ScalarCallsImage.lean) は
+  呼び出し側も含む。[Lean との照合](../RunScalar.lean) は保存後に VM と Cranelift で実行する。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、
   [run_enum](../../crates/yu-core/examples/run_enum.rs) は名前付き enum の構築と一つの
   `case` を VM で実行する。`opt` と `result` の constructor は公開された glob から解決する。
+- [run_dynamic](../../crates/yu-core/examples/run_dynamic.rs) は enum の引数を取る関数を
+  [複数の呼び出しから単相化](CaseInstances.lean) し、実行時のタグで腕を選ぶ。
+  返り値と異常終了のメッセージに引数を使える。
 - [run_local](../../crates/yu-core/examples/run_local.rs) は局所参照一つ、別名、スカラーの更新と
   最後の読み出しを扱う。[定義の照合](../../crates/yu-core/src/effect/nominal/syntax/local.rs) には
   handler と構築関数の指定が必要である。[Lean の命令生成](FoldImage.lean) は解決済みの操作から始まる。
@@ -36,7 +42,7 @@
 
 | 仕様 | Lean にある判断や計算の例 | Rust で未実装、または単相化まで届かない部分 |
 | --- | --- | --- |
-| [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | モジュールをまたぐ名前解決、演算子の宣言、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
+| [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | モジュールをまたぐ名前解決、一般の演算子定義と優先順位を含む式の型付け、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
 | [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 単相化の実行値は整数と真偽値。浮動小数点、文字列、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
 | §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。一般の条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、再帰群との統合は未接続 |

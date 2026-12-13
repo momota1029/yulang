@@ -1,12 +1,13 @@
 use super::{
-    Cause, Diagnostic, K, Node, children, declarations::Scope, error, identifier, one, tokens,
-    unsupported,
+    Cause, Diagnostic, K, Node, Prelude, children, declarations::Scope, error, identifier, one,
+    tokens, unsupported,
 };
 use crate::effect::{
     Instr, Value,
     call::{Factory, Permission},
     nominal::{Body, Subject},
 };
+use num_bigint::BigInt;
 
 impl Scope {
     pub(super) fn subject(&self, node: &Node) -> Result<(usize, Subject), Diagnostic> {
@@ -156,4 +157,38 @@ fn scalar(node: &Node, local: Option<&str>) -> Result<Instr, Diagnostic> {
         }
         _ => Err(unsupported(&head)),
     }
+}
+
+impl Prelude {
+    pub(super) fn integer(&self, pos: &Node) -> Result<BigInt, Diagnostic> {
+        let (negate, literal) =
+            if let Ok([op, literal]) = children(pos, [K::PrefixOperatorUse, K::IntegerLiteral]) {
+                if !tokens(&op)
+                    .next()
+                    .is_some_and(|t| self.is_negation(t.text()))
+                {
+                    return Err(unsupported(&op));
+                }
+                (true, literal)
+            } else {
+                (false, one(pos, K::IntegerLiteral)?)
+            };
+        let n = number(&literal)?;
+        Ok(if negate { -n } else { n })
+    }
+}
+
+pub(super) fn number(node: &Node) -> Result<BigInt, Diagnostic> {
+    if node.kind() != K::IntegerLiteral {
+        return Err(unsupported(node));
+    }
+    let token = tokens(node).next().ok_or_else(|| unsupported(node))?;
+    let text = token.text().as_bytes();
+    let (digits, radix) = match text {
+        [b'0', b'x', tail @ ..] => (tail, 16),
+        [b'0', b'o', tail @ ..] => (tail, 8),
+        [b'0', b'b', tail @ ..] => (tail, 2),
+        _ => (text, 10),
+    };
+    BigInt::parse_bytes(digits, radix).ok_or_else(|| error(node, Cause::IntegerRange))
 }

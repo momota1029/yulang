@@ -1,4 +1,7 @@
 pub prefix (-) 8.0.0 = builtin::negate
+pub infix (+) 5.0.0 5.0.1 = \x -> \y -> x.add y
+pub infix (-) 5.0.0 5.0.1 = \x -> \y -> x.sub y
+pub infix (==) 3.0.0 3.0.1 = \x -> \y -> x.eq y
 
 pub enum opt 'a = nil | just 'a
 pub use opt::*
