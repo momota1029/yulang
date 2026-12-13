@@ -66,8 +66,39 @@ EOF
 ユーザー定義の表示変換は対象外。再帰群をまたぐ呼び出しでは
 [型の上下限と引数から結果への依存](src/recursive/branch/infer.rs) を使う。
 [VM](src/recursive/branch/vm.rs) はタグ付きの値を使い、入口を含む呼び出しの深さを制限する。
-整数・真偽値に特化した上の単相化と Cranelift には未接続。
-[Lean と Rust の照合](../../lean/RunUnion.lean) は拒否、結果の型、値、異常終了、深さ制限を比較する。
+
+### 基本型ごとに具体化したプログラムを保存する
+
+```sh
+mkdir -p target
+cargo run --locked -q -p yu-core --features syntax --example run_program -- --emit > target/union-example.json <<'EOF'
+my id x = x
+my copy x = id x
+my pick b = if b: "ok" else: 123
+copy (pick true)
+EOF
+cargo run --locked -q -p yu-core --no-default-features --example run_program -- --run 3 < target/union-example.json
+```
+
+結果は `ok`。`--run` は構文解析器、ソース、型推論の環境を使わない。
+`pick` は真偽値の入口だけを持つ。戻り型が `int | str` なので、呼び出し側は値の種類を見て
+`copy` の入口を選ぶ。`copy` の中で呼ぶ `id` の入口は引数型ごとに確定している。
+
+[Image](src/recursive/branch/image.rs) は関数ごとに命令列を一つ持つ。各入口は戻り型と、
+命令列の呼び出し箇所に順に対応する番号を持つ。関数 `i` の入口番号は整数が `4i`、
+真偽値が `4i+1`、文字列が `4i+2`。`4i+3` は値の種類を使う呼び分けを表す。
+JSON の `returns` は整数が 1、真偽値が 2、文字列が 4 のビット集合である。
+`returns: 0` は `never`、入口の `null` はその型の呼び出しを受け付けないことを示す。
+
+[具体化](src/recursive/branch/specialize.rs) は各本体を許される引数型ごとに一回ずつ、最大三回走査する。
+分岐では片方の戻り型だけを保存し、もう片方を計算してから合流させる。明示的な異常終了の
+[後続命令の除去](src/recursive/branch/compact.rs) と分岐先の付け替えも線形走査で済む。
+読み戻す際には同じ型の走査で、全入口の呼び出し先、スタック、分岐、戻り型を検査する。
+
+[Lean の証明](../../lean/Fresh/UnionPacked.lean) は具体化した入口と本体の共有を扱う。
+[Lean と Rust の照合](../../lean/RunUnion.lean) は受理・拒否、入口ごとの型と呼び出し先、
+保存前後の値・異常終了・深さ制限を比較する。Rust の平坦な命令表への変換と外部ファイルの検査は
+形式検証の対象外。上の整数・真偽値用の `ModuleImage` と形式が異なり、こちらは VM で実行する。
 
 ## Yulang の enum と case を試す
 

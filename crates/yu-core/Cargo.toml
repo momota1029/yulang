@@ -38,7 +38,3 @@ required-features = ["syntax"]
 [[example]]
 name = "run_cases"
 required-features = ["syntax"]
-
-[[example]]
-name = "run_program"
-required-features = ["syntax"]

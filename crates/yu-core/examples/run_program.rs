@@ -1,28 +1,52 @@
-//! Infer the type of a branching program or execute it with a bounded stack.
+//! Emit a specialized image or load it without parsing or solving again.
 use std::{io, process::ExitCode};
 use yu_core::{
-    effect::nominal::syntax::Prelude,
     fatal::Exit,
-    interval::Base,
-    recursive::branch::{Outcome, Program, Union, Value},
+    recursive::branch::{Image, Outcome, Value},
 };
 
+#[cfg(feature = "syntax")]
+use yu_core::{effect::nominal::syntax::Prelude, interval::Base, recursive::branch::Program};
+
+#[cfg(feature = "syntax")]
 #[path = "run_program/check.rs"]
 mod comparison;
 
+#[cfg(feature = "syntax")]
 fn result(p: &Program) -> String {
-    p.signature(0)
-        .and_then(|s| s.apply(Union::atom(Base::Bool)))
+    p.image()
+        .entry(0, Base::Bool)
         .expect("closed entry")
+        .returns
         .to_string()
 }
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mode = args.next();
-    if args.next().is_some() {
-        return Err("expected --type, --check or a call depth".into());
+    if mode.as_deref() == Some("--run") {
+        let depth = args.next();
+        if args.next().is_some() {
+            return Err("expected --run [depth]".into());
+        }
+        let image: Image =
+            serde_json::from_reader(io::stdin().lock()).map_err(|e| e.to_string())?;
+        let program = image
+            .link()
+            .map_err(|e| format!("invalid image at {e:?}"))?;
+        return execute(program.run(0, Value::Bit(false), limit(depth)?));
     }
+    if args.next().is_some() {
+        return Err("unexpected command arguments".into());
+    }
+    #[cfg(not(feature = "syntax"))]
+    return Err("expected --run [depth]".into());
+    #[cfg(feature = "syntax")]
+    compile(mode)
+}
+
+#[cfg(feature = "syntax")]
+fn compile(mode: Option<String>) -> Result<(), String> {
     let lib = Prelude::standard().map_err(|e| format!("{e:?}"))?;
     if mode.as_deref() == Some("--check") {
         comparison::check(lib);
@@ -36,12 +60,23 @@ fn run() -> Result<(), String> {
         println!("{}", result(&p));
         return Ok(());
     }
-    let depth = mode
-        .as_deref()
+    if mode.as_deref() == Some("--emit") {
+        serde_json::to_writer(io::stdout().lock(), p.image()).map_err(|e| e.to_string())?;
+        println!();
+        return Ok(());
+    }
+    execute(p.run(0, Value::Bit(false), limit(mode)?))
+}
+
+fn limit(s: Option<String>) -> Result<usize, String> {
+    s.as_deref()
         .unwrap_or("65536")
         .parse()
-        .map_err(|_| "expected a call depth")?;
-    match p.run(0, Value::Bit(false), depth) {
+        .map_err(|_| "expected a call depth".into())
+}
+
+fn execute(result: Option<Exit<Outcome>>) -> Result<(), String> {
+    match result {
         Some(Exit::Return(Outcome::Value(v))) => println!("{v}"),
         Some(Exit::Return(Outcome::Timeout)) => return Err("call depth exceeded".into()),
         Some(Exit::Abort(msg)) => return Err(msg.to_string()),

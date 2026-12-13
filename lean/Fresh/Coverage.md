@@ -18,6 +18,8 @@
   [union と never](UnionInterval.lean) を推論する。`if`、真偽値の `case`、非末尾呼び出し、
   文字列補間、`builtin::abort` を [VM](../../crates/yu-core/src/recursive/branch/vm.rs) で実行する。
   [統合定理](UnionProgram.lean) は番号を付けた式から SCC を計算する。
+  同じ入力で[全ての引数型の入口](UnionMono.lean)を生成し、[本体を共有して保存](UnionPacked.lean)する。
+  [Rust の読み込み](../../crates/yu-core/src/recursive/branch/image.rs) には元のソースが要らない。
   [宣言順の独立性](UnionOrder.lean) と [異常終了と handler の関係](UnionFatal.lean) も同じ入力で示す。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、
   [run_enum](../../crates/yu-core/examples/run_enum.rs) は名前付き enum の構築と一つの
@@ -48,7 +50,7 @@
 | 仕様 | Lean にある判断や計算の例 | Rust で未実装、または単相化まで届かない部分 |
 | --- | --- | --- |
 | [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | モジュールをまたぐ名前解決、一般の演算子定義と優先順位を含む式の型付け、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
-| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 文字列はタグ付き VM で扱う。文字列の単相化、浮動小数点、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
+| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 文字列の入口はタグ付き VM で実行する。文字列のネイティブコード生成、浮動小数点、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
 | §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。真偽値の分岐を超える条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、handler と再帰群の統合は未接続 |
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean)、[読み出しと再開](ShallowFold.lean) | `for` と制御移動、label、`labeled`、一般の `sub` と `do`、複数の参照や関数に渡した参照、任意の更新式と外部の effect |

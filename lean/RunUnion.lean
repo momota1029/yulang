@@ -1,4 +1,4 @@
-import Fresh.UnionProgram
+import Fresh.UnionPacked
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -24,18 +24,35 @@ def shape (t : Base → Bool) : String :=
   | [] => "never"
   | parts => String.intercalate " | " parts
 
+def entry (r : Specialize.Record) :=
+  let output := match r.returns.map label with
+    | [] => "never"
+    | types => String.intercalate " | " types
+  Json.arr #[toJson r.pc,toJson output,toJson r.calls]
+
 def sample (src : String) (d : Defs) (names : List Nat) : IO Unit := do
   let report := (Module.mk names d).build 0 .bool
   let code := report.program
   let other := ((Module.mk names.reverse d).build 0 .bool).program
   if code.map (shape ·.returns) != other.map (shape ·.returns) then throw (IO.userError src)
   let mut samples := #[]
+  let mut entries := #[]
+  let packed := Specialize.emitPacked ⟨names,d⟩
   if let some p := code then
+    let some file := packed | throw (IO.userError src)
+    let some image := Specialize.unpack file | throw (IO.userError src)
+    let table := Specialize.load image
+    entries := (file.entries.map entry).toArray
+    let some main := table.read (Specialize.key 0 .bool) | throw (IO.userError src)
+    if main.returns != atoms.filter p.returns then throw (IO.userError src)
     for n in [0,1,2,3,4,7,12] do
       let v := run d n 0 (.bit false)
       if v != drive p.code n 0 (.bit false) then throw (IO.userError src)
+      if v != Specialize.drive table n (Specialize.key 0 .bool) (.bit false) then
+        throw (IO.userError src)
       samples := samples.push (toJson (n,outcome v))
-  IO.println (Json.mkObj [("source",toJson src),("ty",toJson (code.map fun p => shape p.returns)),
+  else if packed.isSome then throw (IO.userError src)
+  IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson (code.map fun p => shape p.returns)),
     ("samples",.arr samples)]).compress
 
 def choices (i : Nat) : List (String × Expr) :=
@@ -68,6 +85,25 @@ def cases : IO Unit := do
     sample ("my even n = if n == 0: \"even\" else: odd (n - 1)\n" ++
       "my odd n = if n == 0: builtin::abort \"odd\" else: even (n - 1)\neven " ++ toString n)
       d [0,1,2]
+  for flag in [true,false] do
+    let d : Defs := fun
+      | 0 => ⟨0,.bind 1 (.call 2 2 (.lit 3 (.bit flag))) (.call 4 2 (.read 1))⟩
+      | 1 => ⟨5,.read 5⟩
+      | _ => ⟨6,.call 7 1 (.read 6)⟩
+    sample ("my id x = x\nmy copy x = id x\nmy n = copy " ++ toString flag ++ "\ncopy n")
+      d [0,1,2]
+
+  for flag in [true,false] do
+    let d : Defs := fun
+      | 0 => ⟨0,.call 1 1 (.branch 2 (.lit 3 (.bit flag))
+          (.call 4 1 (.binary 5 .add (.lit 6 (.num 9)) (.abort 7 (.lit 8 (.text "bad")))))
+          (.call 9 1 (.lit 10 (.text "kept"))))⟩
+      | _ => ⟨11,.read 11⟩
+    sample ("my id x = x\nid (if " ++ toString flag ++
+      ": id (9 + (builtin::abort \"bad\")) else: id \"kept\")") d [0,1]
+  sample "my id x = x\nid (builtin::abort \"bad\")" (fun
+    | 0 => ⟨0,.call 1 1 (.abort 2 (.lit 3 (.text "bad")))⟩
+    | _ => ⟨4,.read 4⟩) [0,1]
 
 end Fresh.Interval.UnionFlow.Export
 
