@@ -4,10 +4,16 @@
 
 ```sh
 cargo build --locked -p yu-core --features syntax --bin yulang
+target/debug/yulang run -e 'say: 40 + 2'
+printf '%s\n' 'say: 40 + 2' | target/debug/yulang run
 target/debug/yulang run examples/09_optional_record_args.yu
 target/debug/yulang run examples/07_junction.yu
 target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
+target/debug/yulang run examples/playground/tour.yu
+target/debug/yulang run examples/playground/string-match.yu
+target/debug/yulang run examples/playground/nondet-list.yu
+target/debug/yulang run examples/playground/nondet-once.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run examples/playground/all-paths.yu
 target/debug/yulang run examples/playground/step-search.yu
@@ -27,6 +33,9 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
 `6`、`2`、`12`、`12` が順番に出る。入力に `-` を指定すると標準入力を読む。
+`run` では `-e SOURCE`、`--eval SOURCE`、`--eval=SOURCE` の形式で直接コードを
+指定できる。入力を省略した場合は標準入力が端末でなければそこから読む。
+ファイル、標準入力、直接指定のうち複数を指定すると実行前にエラーになる。
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
 
@@ -339,6 +348,8 @@ id2 1
 移植元は `yulang2-oracle`（`a58eefc31`）の `examples/` と
 `web/playground/src/main.ts` の 19 例。公開例で REPL の表示に依存した箇所は
 `say` を付けた。変換宣言の例は往復後の値 `7` を表示する。
+[ブラウザーでの実行手順と移植状況](../web/playground/README.md)には、
+明示的な handler への変更と探索順の違いも記載している。
 playground のうち既にパーサーの検証対象になっていたソースは
 [`web/playground/examples/`](../web/playground/examples/) から直接読み込む。
 出力とエラーの照合は [scripts.rs](../crates/yu-core/tests/scripts.rs)、

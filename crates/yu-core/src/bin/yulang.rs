@@ -1,57 +1,81 @@
 //! Execute a checked Yulang source file with the standard prelude.
-use std::{env, fs, io, process::ExitCode};
+use std::{
+    env, fs,
+    io::{self, IsTerminal},
+    path::Path,
+    process::ExitCode,
+};
 use yu_core::effect::nominal::syntax::{Prelude, script::RunError};
 
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
-    let usage =
-        "usage: yulang run [--print-roots] [--depth N] FILE | yulang check FILE | yulang test FILE";
-    let mut args = args.peekable();
+    let usage = "usage: yulang run [--print-roots] [--depth N] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check FILE | yulang test FILE";
     let mut print = false;
     let mut depth = None;
+    let mut path = None;
+    let mut inline = None;
     match mode.as_deref() {
-        Some("run") => loop {
-            match args.peek().map(String::as_str) {
-                Some("--print-roots") if !print => {
-                    args.next();
-                    print = true;
+        Some("run") => {
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--print-roots" if !print => print = true,
+                    "--depth" if depth.is_none() => {
+                        depth = Some(
+                            args.next()
+                                .ok_or(usage)?
+                                .parse::<usize>()
+                                .map_err(|_| usage)?,
+                        );
+                    }
+                    "-e" | "--eval" if inline.is_none() => inline = Some(args.next().ok_or(usage)?),
+                    flag if flag.starts_with("--eval=") && inline.is_none() => {
+                        let text = &flag["--eval=".len()..];
+                        if text.is_empty() {
+                            return Err(usage.into());
+                        }
+                        inline = Some(text.to_owned());
+                    }
+                    flag if flag.starts_with("--") || flag == "-e" => return Err(usage.into()),
+                    _ if path.is_none() => path = Some(arg),
+                    _ => return Err(usage.into()),
                 }
-                Some("--depth") if depth.is_none() => {
-                    args.next();
-                    depth = Some(
-                        args.next()
-                            .ok_or(usage)?
-                            .parse::<usize>()
-                            .map_err(|_| usage)?,
-                    );
-                }
-                Some(flag) if flag.starts_with("--") => return Err(usage.into()),
-                _ => break,
             }
-        },
-        Some("check" | "test") => (),
+            if inline.is_none() && path.is_none() && !io::stdin().is_terminal() {
+                path = Some("-".into());
+            }
+        }
+        Some("check" | "test") => {
+            path = args.next();
+            if args.next().is_some() {
+                return Err(usage.into());
+            }
+        }
         _ => return Err(usage.into()),
     }
-    let path = args.next().ok_or(usage)?;
-    if args.next().is_some() {
-        return Err(usage.into());
-    }
-    let text = if path == "-" {
-        io::read_to_string(io::stdin().lock())
-    } else {
-        fs::read_to_string(&path)
-    }
-    .map_err(|e| format!("{path}: {e}"))?;
+    // Select exactly one input before opening a file or consuming a pipe.
+    let (text, source, file) = match (path.as_deref(), inline) {
+        (None, Some(text)) => (text, Path::new("<eval>.yu"), None),
+        (Some("-"), None) => (
+            io::read_to_string(io::stdin().lock()).map_err(|e| format!("stdin: {e}"))?,
+            Path::new("<stdin>.yu"),
+            None,
+        ),
+        (Some(name), None) => {
+            let file = Path::new(name);
+            (
+                fs::read_to_string(file).map_err(|e| format!("{name}: {e}"))?,
+                file,
+                Some(file),
+            )
+        }
+        _ => return Err(usage.into()),
+    };
     let prelude = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     let script = prelude
-        .compile_at(
-            text.into(),
-            (path != "-").then(|| std::path::Path::new(&path)),
-            mode.as_deref() == Some("test"),
-        )
+        .compile_at(text.into(), file, mode.as_deref() == Some("test"))
         .map_err(|e| {
-            let source = e.source.as_deref().unwrap_or(std::path::Path::new(&path));
+            let source = e.source.as_deref().unwrap_or(source);
             format!("{}:{:?}: {:?}", source.display(), e.range, e.cause)
         })?;
     if mode.as_deref() == Some("check") {
