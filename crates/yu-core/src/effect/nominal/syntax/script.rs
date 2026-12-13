@@ -11,6 +11,7 @@ use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 mod apply;
 mod attached;
 mod bindings;
+pub(super) mod console;
 mod control;
 mod expression;
 mod flow;
@@ -21,8 +22,15 @@ mod registers;
 
 pub struct Script {
     code: Program,
-    steps: Vec<Step>,
-    publish: Vec<Event>,
+    flow: Flow,
+}
+
+enum Flow {
+    Ordered(Vec<console::Observation>),
+    Control {
+        steps: Vec<Step>,
+        publish: Vec<Event>,
+    },
 }
 
 #[derive(Debug)]
@@ -33,33 +41,72 @@ pub enum RunError {
     InvalidImage,
 }
 
+fn display(value: &Value) -> String {
+    match value {
+        Value::Text(t) => format!("{t:?}"),
+        _ => value.to_string(),
+    }
+}
+
 impl Script {
     pub fn control_words(&self) -> usize {
-        self.steps.len()
+        match &self.flow {
+            Flow::Ordered(_) => self.code.initializer_count(),
+            Flow::Control { steps, .. } => steps.len(),
+        }
     }
 
     /// Run the complete checked image. No I/O occurs while specializing.
     pub fn run(&self, out: &mut impl io::Write, depth: usize) -> Result<Vec<String>, RunError> {
         let mut roots = Vec::new();
         let mut failure = None;
-        let result = self.code.run_script(&self.steps, depth, |index, value| {
-            match self.publish.get(index)? {
-                Event::Private => (),
-                Event::Root => roots.push(value.to_string()),
-                Event::ScalarRoot => roots.push(match value {
-                    Value::Text(t) => format!("{t:?}"),
-                    _ => value.to_string(),
-                }),
-                Event::Write => {
-                    let Value::Text(s) = value else { return None };
-                    if let Err(e) = out.write_all(s.as_bytes()) {
-                        failure = Some(RunError::Io(e));
-                        return None;
+        let result = match &self.flow {
+            Flow::Ordered(observed) => {
+                let mut next = observed.iter().peekable();
+                self.code.observe(depth, |index, tag, value| {
+                    if let Some(event) = next.next_if(|e| e.index() == index) {
+                        if matches!(event, console::Observation::Write(_)) {
+                            let Value::Text(s) = value else { return None };
+                            if let Err(e) = out.write_all(s.as_bytes()) {
+                                failure = Some(RunError::Io(e));
+                                return None;
+                            }
+                            roots.push("()".to_owned());
+                            return Some(());
+                        }
+                        roots.push(if let Some(key) = tag {
+                            let layout = self.code.image().layout(key.owner)?;
+                            let (variant, port) = layout.variants.get(key.tag)?;
+                            if *port == 0 {
+                                format!("{}::{variant}", layout.name)
+                            } else {
+                                format!("{}::{variant} {}", layout.name, display(value))
+                            }
+                        } else {
+                            display(value)
+                        });
                     }
-                }
+                    Some(())
+                })
             }
-            Some(())
-        });
+            Flow::Control { steps, publish } => {
+                self.code.run_script(steps, depth, |index, value| {
+                    match publish.get(index)? {
+                        Event::Private => (),
+                        Event::Root => roots.push(value.to_string()),
+                        Event::ScalarRoot => roots.push(display(value)),
+                        Event::Write => {
+                            let Value::Text(s) = value else { return None };
+                            if let Err(e) = out.write_all(s.as_bytes()) {
+                                failure = Some(RunError::Io(e));
+                                return None;
+                            }
+                        }
+                    }
+                    Some(())
+                })
+            }
+        };
         match result {
             Some(Exit::Return(Outcome::Value(_))) => Ok(roots),
             Some(Exit::Return(Outcome::Timeout)) => Err(RunError::Timeout),
@@ -72,47 +119,31 @@ impl Script {
 impl Prelude {
     pub fn compile_script(&self, text: Arc<str>) -> Result<Script, Diagnostic> {
         let root = self.parse(text)?;
-        let mut d = Driver {
-            lib: self,
-            library: self.recursive_library(&root)?,
-            cells: Vec::new(),
-            publish: Vec::new(),
-            globals: Env::default(),
-            shapes: HashMap::new(),
-            attached: attached::Catalog::default(),
-            methods: HashMap::new(),
-            casts: HashMap::new(),
-            depth: 0,
-            junction: None,
-            conditions: Vec::new(),
-            labels: Vec::new(),
-            steps: Vec::new(),
+        let unresolved = match self.ordered_program(&root) {
+            Ok((code, roots)) => {
+                return Ok(Script {
+                    code,
+                    flow: Flow::Ordered(roots),
+                });
+            }
+            Err(Diagnostic {
+                cause: Cause::Unsupported(_),
+                ..
+            }) => None,
+            Err(e) if matches!(e.cause, Cause::Unknown(_)) => Some(e),
+            Err(e) => return Err(e),
         };
+        let mut d = self.driver()?;
+        d.library = self.recursive_library(&root)?;
         if self.standard_junction {
             d.load_junction()?;
         }
-        let console = self.parse(include_str!("../../../../../../lib/std/io/console.yu").into())?;
-        for item in console.children() {
-            if item.kind() == K::ActDeclaration
-                && item
-                    .children()
-                    .next()
-                    .and_then(|n| identifier(&n).ok())
-                    .as_deref()
-                    == Some("out")
-            {
-                continue;
-            }
-            d.declare(&item)?;
-        }
-        let fmt = self.parse(include_str!("../../../../../../lib/std/core/fmt.yu").into())?;
-        let display = one(&fmt, K::RoleDeclaration)?;
-        let body = display.last_child().ok_or_else(|| unsupported(&display))?;
-        for stmt in body.children().filter(|n| n.kind() == K::Statement) {
-            let item = one(&stmt, K::BindingStatement)?;
-            if item.children().any(|n| n.kind() == K::BindingBody) {
-                d.method(&item, "")?;
-            }
+        if let Some(e) = unresolved
+            && let Cause::Unknown(id) = &e.cause
+            && d.globals.get(id).is_none()
+            && !self.escapes.handlers.contains_key(id)
+        {
+            return Err(e);
         }
         // The visible role and companion declarations belong to the entire
         // file. Runtime bindings still execute in their original order.
@@ -140,6 +171,7 @@ impl Prelude {
                 d.declare(&item)?;
             }
         }
+        d.library.complete()?;
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
             bindings: d.cells,
@@ -154,8 +186,10 @@ impl Prelude {
         }
         Ok(Script {
             code,
-            publish: d.publish,
-            steps: d.steps,
+            flow: Flow::Control {
+                steps: d.steps,
+                publish: d.publish,
+            },
         })
     }
 }

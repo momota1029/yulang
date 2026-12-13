@@ -26,7 +26,7 @@ pub(super) fn compile(
     sites: Vec<Node>,
     methods: &Methods,
     fuel: usize,
-    bindings: &[super::Binding],
+    module: (&[super::Binding], &[Node]),
 ) -> Result<Program, Diagnostic> {
     let n = source.len();
     let graph = Graph::new(&source, entry.first_function());
@@ -81,8 +81,7 @@ pub(super) fn compile(
         .enumerate()
         .map(|(i, f)| f.ok_or_else(|| unsupported(&build.sites[i])))
         .collect::<Result<_, _>>()?;
-    Program::closed(functions, bindings)
-        .map_err(|d| error(&build.sites[d.function], Cause::Branch(d.error)))
+    entry.build(functions, module.0, &build.sites, module.1)
 }
 
 struct Job<'a> {

@@ -10,7 +10,7 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -36,8 +36,18 @@ playground のうち既にパーサーの検証対象になっていたソース
 
 ## コンパイラの範囲
 
-[スクリプトの入口](../crates/yu-core/src/effect/nominal/syntax/script.rs) は
-閉じたプログラムを特殊化する。形の決まったタプル、リスト、レコードの各要素を
+[スクリプトの入口](../crates/yu-core/src/effect/nominal/syntax/script.rs) から
+[通常の推論器](../crates/yu-core/src/effect/nominal/syntax/branch.rs) に、
+単引数の関数と値の宣言、途中の式をまとめて渡せる。先頭に置いた `enum` と
+その一括インポート、`role` と `impl`、`act` のうち通常の推論器が扱う形も対象になる。
+関数とリテラルは前方参照できる。計算を伴う値は、関数を経由して読む場合も
+初期化順を検査する。未使用の関数も検査し、各式の評価が成功した順に結果を取り出す。
+[script_order.rs](../crates/yu-core/tests/script_order.rs) が両方の CLI コマンドを検査する。
+単引数の算術式については、入力の種類が既知なら、整数以外の型で使う呼び出しに
+専用の本体を生成できる。一般の演算子制約を伴う多相再帰には対応していない。
+
+ブロックや高階関数を含むスクリプトは、閉じたプログラムを特殊化する。
+形の決まったタプル、リスト、レコードの各要素を
 既存の単相化コンパイラに渡す。局所的な可変束縛は VM のスロットに置き、読み出しごとに
 値を保存する。後の書き込みは保存済みの値に影響しない。
 
@@ -130,8 +140,8 @@ say total
 再帰呼び出しの引数にも整数を要求する。腕はスカラー式に限る。
 外側の腕で束縛した値を内側の再帰関数に持ち込む処理は未対応。
 
-外部の値を取り込まない単引数のスカラー関数では、再帰する関数群とその依存先を
-通常の推論器に渡す。未使用の再帰関数もこの範囲では検査する。
+ブロックなどの特殊化が必要な場合も、外部の値を取り込まない単引数の
+スカラー関数は通常の推論器に渡せる。未使用の関数もこの範囲では検査する。
 たとえば次の二つの関数は一つの強連結成分になり、実行時に互いを呼び出す。
 
 ```yulang

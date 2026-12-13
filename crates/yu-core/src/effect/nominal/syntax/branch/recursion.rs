@@ -27,6 +27,19 @@ impl Library {
         (address != 0).then_some(address)
     }
 
+    /// Check closed definitions even when a script specialized every
+    /// call inline or never used the definition. Do this after expansion
+    /// so it does not turn a polymorphic callback into an early direct call.
+    pub fn complete(&mut self) -> Result<(), Diagnostic> {
+        let rest = self
+            .objects
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.as_ref().map(|_| i))
+            .collect::<Vec<_>>();
+        self.link(rest)
+    }
+
     pub fn next_symbol(&self) -> usize {
         self.objects.len()
     }

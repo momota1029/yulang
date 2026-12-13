@@ -155,7 +155,7 @@ pub struct Diagnostic {
 
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
-        compile::compile(functions, &[], None)
+        compile::compile(functions, None, None)
     }
 
     /// Compile with the additional interval constraints of role occurrences.
@@ -166,7 +166,7 @@ impl Program {
         scope: demands::Scope,
     ) -> Result<Self, Diagnostic> {
         let plan = demands::Plan::prepare(functions.len(), scope)?;
-        compile::compile(functions, &[], plan)
+        compile::compile(functions, None, plan)
     }
 
     #[cfg(feature = "syntax")]
@@ -175,12 +175,24 @@ impl Program {
         bindings: &[Binding],
     ) -> Result<Self, Diagnostic> {
         let count = functions.len();
-        compile::compile(functions, bindings, None).map_err(|mut d| {
-            if d.function >= count {
-                d.function = 0;
-            }
-            d
-        })
+        compile::compile(functions, (!bindings.is_empty()).then_some(bindings), None).map_err(
+            |mut d| {
+                if d.function >= count {
+                    d.function = 0;
+                }
+                d
+            },
+        )
+    }
+
+    /// Split the entry's initializers even in modules with no captures.
+    /// Preserve their private addresses for source diagnostics.
+    #[cfg(feature = "syntax")]
+    pub(crate) fn module(
+        functions: Vec<Function>,
+        bindings: &[Binding],
+    ) -> Result<Self, Diagnostic> {
+        compile::compile(functions, Some(bindings), None)
     }
 
     pub fn image(&self) -> &Image {

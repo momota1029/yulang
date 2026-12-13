@@ -66,13 +66,14 @@ impl Place {
 }
 
 pub(super) fn resolve(functions: &[Function]) -> Result<Vec<Shape>, Diagnostic> {
-    resolve_scoped(functions, &[])
+    resolve_scoped(functions, None)
 }
 
 pub(super) fn resolve_scoped(
     functions: &[Function],
-    bindings: &[super::Binding],
+    module: Option<&[super::Binding]>,
 ) -> Result<Vec<Shape>, Diagnostic> {
+    let bindings = module.unwrap_or_default();
     let count = functions.len();
     let mut flow = Flow {
         count,
@@ -94,7 +95,7 @@ pub(super) fn resolve_scoped(
     let mut heads = flow.propagate(|| {})?;
     // The entry frame's slots already follow the public functions.
     // Keep their heads in exactly this order for the private entries.
-    let private = if bindings.is_empty() {
+    let private = if module.is_none() {
         0
     } else {
         functions[0].bindings.len()

@@ -131,15 +131,15 @@ impl Arithmetic {
 }
 
 // Retain the homogeneous chain optimization when no operator in
-// the program can acquire a rational or floating operand.
+// the program can acquire a rational, floating or text operand.
 impl Expr {
     pub(super) fn may_widen(&self) -> bool {
         match self {
-            Self::Literal(x) => matches!(x, Value::Rat(_) | Value::Float(_)),
+            Self::Literal(x) => matches!(x, Value::Rat(_) | Value::Float(_) | Value::Text(_)),
             Self::Read(_) | Self::Capture(_) => false,
-            Self::Action(a) => a.result.widening().is_some(),
+            Self::Action(a) => a.result.widening().is_some() || a.result.contains(Base::Str),
             Self::Binary(op, x, y) => {
-                matches!(op, Op::Div | Op::Real(_) | Op::Rational(_))
+                matches!(op, Op::Div | Op::Real(_) | Op::Rational(_) | Op::Append)
                     || x.may_widen()
                     || y.may_widen()
             }
@@ -149,12 +149,13 @@ impl Expr {
             }
             Self::Make(_, _, arg) => arg.as_deref().is_some_and(Self::may_widen),
             Self::Case(_, input) => may_widen_input(input),
-            Self::Ascribe(ty, x) => ty.widening().is_some() || x.may_widen(),
-            Self::Call(_, x)
-            | Self::Index(_, x)
-            | Self::CapturedIndex(_, x)
-            | Self::Display(x)
-            | Self::Abort(x) => x.may_widen(),
+            Self::Ascribe(ty, x) => {
+                ty.widening().is_some() || ty.contains(Base::Str) || x.may_widen()
+            }
+            Self::Call(_, x) | Self::Index(_, x) | Self::CapturedIndex(_, x) | Self::Abort(x) => {
+                x.may_widen()
+            }
+            Self::Display(_) => true,
         }
     }
 }

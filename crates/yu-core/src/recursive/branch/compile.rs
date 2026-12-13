@@ -11,14 +11,15 @@ use super::{
 
 pub(super) fn compile(
     mut functions: Vec<Function>,
-    bindings: &[super::Binding],
+    module: Option<&[super::Binding]>,
     mut roles: Option<super::demands::Plan>,
 ) -> Result<Program, Diagnostic> {
     let public = functions.len();
-    let heads = if bindings.is_empty() {
+    let bindings = module.unwrap_or_default();
+    let heads = if module.is_none() {
         shape::resolve(&functions)?
     } else {
-        let heads = shape::resolve_scoped(&functions, bindings)?;
+        let heads = shape::resolve_scoped(&functions, module)?;
         let values = std::mem::take(&mut functions[0].bindings);
         functions.extend(values.into_iter().map(|body| Function {
             bindings: Vec::new(),
@@ -43,7 +44,7 @@ pub(super) fn compile(
             public,
             shared: &mut shared,
             bindings,
-            module_frame: !bindings.is_empty() && (i == 0 || i >= public),
+            module_frame: module.is_some() && (i == 0 || i >= public),
             layouts: &mut layouts,
             graph: &mut graph,
             slots: vec![Place::scalar(arg)],

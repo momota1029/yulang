@@ -60,6 +60,18 @@ struct Machine<'a> {
 
 impl Executable {
     pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
+        self.observe(entry, v, depth, |_, _, _| Some(()))
+    }
+
+    // Returns.Cells.compiled_observe. A module publishes only completed
+    // initializers, once each and in order. Plain calls erase the observer.
+    fn observe(
+        &self,
+        entry: usize,
+        v: Value,
+        depth: usize,
+        mut emit: impl FnMut(usize, Option<Key>, &Value) -> Option<()>,
+    ) -> Option<Exit<Outcome>> {
         let first = self.0.public();
         self.0.bodies[..first].get(entry)?.entries[v.kind() as usize].as_ref()?;
         if depth == 0 {
@@ -69,7 +81,10 @@ impl Executable {
         machine.stack.reserve(self.0.initializers + 1);
         for slot in 0..self.0.initializers {
             match machine.eval(self, first + slot, Value::Bit(false), depth)? {
-                Exit::Return(Some(value)) => machine.stack.push(value),
+                Exit::Return(Some(value)) => {
+                    emit(slot, value.tag, &value.value)?;
+                    machine.stack.push(value);
+                }
                 Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
                 Exit::Abort(msg) => return Some(Exit::Abort(msg)),
             }
@@ -124,6 +139,18 @@ pub(crate) enum Step {
 
 #[cfg(feature = "syntax")]
 impl Program {
+    pub(crate) fn initializer_count(&self) -> usize {
+        self.image().initializers
+    }
+
+    pub(crate) fn observe(
+        &self,
+        depth: usize,
+        emit: impl FnMut(usize, Option<Key>, &Value) -> Option<()>,
+    ) -> Option<Exit<Outcome>> {
+        self.executable.observe(0, Value::Bit(false), depth, emit)
+    }
+
     /// Transfers are outside the scalar graph. Check the representation
     /// masks after inference, including the edges of unexecuted branches.
     pub(crate) fn check_steps(&self, steps: &[Step]) -> bool {

@@ -1,0 +1,175 @@
+#![cfg(feature = "syntax")]
+//! The public script entry must preserve module typing and source order.
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
+use yu_core::effect::nominal::syntax::{
+    Cause, Diagnostic, Prelude,
+    script::{RunError, Script},
+};
+
+fn compile(source: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(source.into())
+}
+
+fn run(source: &str) -> (Vec<String>, String) {
+    let mut output = Vec::new();
+    let roots = compile(source)
+        .unwrap_or_else(|e| panic!("{source}: {e:?}"))
+        .run(&mut output, 100)
+        .unwrap();
+    (roots, String::from_utf8(output).unwrap())
+}
+
+#[test]
+fn forward_declarations_and_lexical_capture_across_observations() {
+    assert_eq!(run("my a = b + 1\nmy b = 2\na").0, ["3"]);
+    assert_eq!(run("my a = f 1\nmy f x = x + 1\na").0, ["2"]);
+    let src = "my x = 3 + 1
+my f i = x + i
+x
+my x = x + 5
+my g x = f x
+say: g x
+g x";
+    let (roots, output) = run(src);
+    assert_eq!(roots, ["4", "()", "13"]);
+    assert_eq!(output, "13\n");
+    assert!(run("my a = 1 + 2\nmy b = a + 1").0.is_empty());
+    assert_eq!(run("my say x = x+1\nsay 41").0, ["42"]);
+}
+
+#[test]
+fn a_root_cannot_run_before_a_transitive_capture_is_available() {
+    let src = "my f x = g x\nmy g x = x + base\nsay: f 0\nmy base = 40+2";
+    let d = compile(src).err().unwrap();
+    assert_eq!(d.cause, Cause::BeforeInitialization("base".into()));
+    assert_eq!(src[d.range].trim(), "base");
+    assert_eq!(
+        run("my f x = g x\nmy g x = x + base\nmy base = 40+2\nf 0").0,
+        ["42"]
+    );
+}
+
+#[test]
+fn check_and_run_both_validate_unused_definitions_before_any_output() {
+    for args in [&["check"][..], &["run", "--print-roots"]] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
+            .args(args)
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "say 41\nmy invalid x = no_such_function x\n42"
+        )
+        .unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("no_such_function"));
+    }
+    for suffix in ["", "\n42", "\nsay 42", "\n{my $a=42; $a}"] {
+        assert!(
+            compile(&format!("my bad x = true+1{suffix}")).is_err(),
+            "{suffix}"
+        );
+    }
+    let src = "my f x = if x: 1 else: 0\n42\nf 22\n0";
+    let d = compile(src).err().unwrap();
+    assert_eq!(d.cause, Cause::InconsistentTypes);
+    assert_eq!(src[d.range].trim(), "f 22");
+}
+
+#[test]
+fn constructors_consumers_roles_and_shallow_actions_use_the_same_entry() {
+    let src = "enum maybe 'a = empty | full 'a
+use maybe::*
+my get v = case v: empty -> 0, full x -> x
+get (full 42)
+get empty
+full 7
+empty";
+    assert_eq!(run(src).0, ["42", "0", "maybe::full 7", "maybe::empty"]);
+    assert_eq!(
+        run("just 7\nnil\nok false").0,
+        ["opt::just 7", "opt::nil", "result::ok false"]
+    );
+    let src = "role Decode 'a:
+    type value
+    our a.decode: value
+impl Decode int:
+    type value = bool
+    our n.decode = n == 0
+(0).decode
+(1).decode";
+    assert_eq!(run(src).0, ["true", "false"]);
+    let src = "act ask:
+    our run(x: [ask] _) = catch x:
+        ask::choose true, k -> k(7)
+        v -> v
+    our finish(x: [_] _) = catch x:
+        choose b, _ -> 8
+    our choose: bool -> int
+(ask::choose true).run.finish
+(ask::choose false).run.finish";
+    assert_eq!(run(src).0, ["7", "8"]);
+}
+
+#[test]
+fn list_demands_flow_back_through_earlier_reads() {
+    assert_eq!(
+        run("my xs = [1,2]\nxs[0]\nmy ys: list rat = xs\nys[1]").0,
+        ["1/1", "2/1"]
+    );
+    let uses = "my b: list int = a\nmy c: list str = a\n42";
+    assert_eq!(run(&format!("my a = []\n{uses}")).0, ["42"]);
+    assert!(compile(&format!("my f x = []\nmy a = f 0\n{uses}")).is_err());
+}
+
+#[test]
+fn output_commits_once_even_if_a_later_initializer_aborts() {
+    let src = r#"print "a"
+say 41
+my x = builtin::abort "done"
+say 42"#;
+    let mut out = Vec::new();
+    assert!(
+        matches!(compile(src).unwrap().run(&mut out, 32), Err(RunError::Abort(msg)) if &*msg == "done")
+    );
+    assert_eq!(out, b"a41\n");
+}
+
+#[test]
+fn primitive_operator_instances_do_not_share_a_default_domain() {
+    let src = r#"my twice x = x + x
+my half x = x / 2
+twice 21
+twice "a"
+twice (half 3.0)
+twice (1 / 3)
+half 3
+twice "b""#;
+    assert_eq!(
+        run(src).0,
+        ["42", r#""aa""#, "3.0", "2/3", "3/2", r#""bb""#]
+    );
+    assert_eq!(
+        run(r#"my f x = x + "!"
+f "hello""#)
+        .0,
+        [r#""hello!""#]
+    );
+    assert!(
+        compile(
+            r#"my f x = x + "!"
+f 1"#
+        )
+        .is_err()
+    );
+    assert!(compile(r#"1 + "s""#).is_err());
+}

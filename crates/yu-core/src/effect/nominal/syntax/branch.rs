@@ -16,25 +16,70 @@ pub(super) mod decision;
 mod dispatch;
 mod expression;
 mod initialization;
+mod instances;
 mod lists;
 mod methods;
 mod producers;
 pub(super) mod recursion;
 
+use super::script::console::{Console, Observation, relocate};
 use annotations::{Annotation, inconsistent};
 
 type Draft = Expr<Box<methods::Pending>>;
-type Parsed<A> = (Vec<Function<A>>, Vec<Node>, Option<Export>, Vec<Binding>);
+struct Parsed<A> {
+    functions: Vec<Function<A>>,
+    sites: Vec<Node>,
+    export: Option<Export>,
+    captures: Vec<Binding>,
+    initializers: Vec<Node>,
+    roots: Vec<Observation>,
+}
+
+struct Compiled {
+    program: Program,
+    export: Option<Export>,
+    roots: Vec<Observation>,
+}
 
 #[derive(Clone, Copy)]
 enum Entry {
     Closed,
     Consumer,
+    Script,
 }
 
 impl Entry {
+    fn build(
+        self,
+        functions: Vec<Function>,
+        captures: &[Binding],
+        sites: &[Node],
+        initializers: &[Node],
+    ) -> Result<Program, Diagnostic> {
+        if !matches!(self, Self::Script) {
+            return Program::closed(functions, captures)
+                .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)));
+        }
+        let public = functions.len();
+        Program::module(functions, captures).map_err(|d| {
+            let site = if d.function < public {
+                &sites[d.function]
+            } else {
+                initializers.get(d.function - public).unwrap_or(&sites[0])
+            };
+            let cause = if (d.function == 0 || d.function >= public)
+                && d.error == crate::recursive::branch::Error::Inconsistent
+            {
+                Cause::InconsistentTypes
+            } else {
+                Cause::Branch(d.error)
+            };
+            error(site, cause)
+        })
+    }
+
     fn first_function(self) -> usize {
-        usize::from(matches!(self, Self::Closed))
+        usize::from(!matches!(self, Self::Consumer))
     }
 }
 
@@ -58,33 +103,52 @@ impl Prelude {
         text: Arc<str>,
         fuel: usize,
     ) -> Result<Program, Diagnostic> {
-        self.prepare_program(text, fuel, Entry::Closed)
-            .map(|(p, _)| p)
+        self.prepare_program(self.parse(text)?, fuel, Entry::Closed)
+            .map(|c| c.program)
     }
 
     /// Compile a library ending with the name of a unary enum consumer.
     /// Top-level computed initializers require an executable entry and
     /// are rejected here. Literal and function declarations are allowed.
     pub fn compile_consumer(&self, text: Arc<str>) -> Result<Consumer, Diagnostic> {
-        let (program, export) = self.prepare_program(text, 65_536, Entry::Consumer)?;
+        let Compiled {
+            program, export, ..
+        } = self.prepare_program(self.parse(text)?, 65_536, Entry::Consumer)?;
         let e = export.expect("consumer mode resolves the exported name");
         program
             .into_consumer(e.layout, &e.plan)
             .map_err(|cause| error(&e.site, Cause::Branch(cause)))
     }
 
+    // A script has zero or more observations interleaved with declarations.
+    // Keep their actual positions for both initialization checking and codegen.
+    pub(super) fn ordered_program(
+        &self,
+        root: &Node,
+    ) -> Result<(Program, Vec<Observation>), Diagnostic> {
+        let c = self.prepare_program(root.clone(), 65_536, Entry::Script)?;
+        Ok((c.program, c.roots))
+    }
+
     fn prepare_program(
         &self,
-        text: Arc<str>,
+        root: Node,
         fuel: usize,
         entry: Entry,
-    ) -> Result<(Program, Option<Export>), Diagnostic> {
-        let root = self.parse(text)?;
+    ) -> Result<Compiled, Diagnostic> {
         let mut items = root.children().peekable();
         let mut types = super::declarations::Scope::child(self.exports.clone());
         while let Some(item) =
             items.next_if(|n| matches!(n.kind(), K::EnumDeclaration | K::UseDeclaration))
         {
+            if matches!(entry, Entry::Script) && item.kind() == K::UseDeclaration {
+                match super::declarations::glob(&item)?.as_str() {
+                    "std" | "std::control::flow" => continue,
+                    "std::control::junction" if self.standard_junction => continue,
+                    "std::control::junction" => return Err(unsupported(&item)),
+                    _ => {}
+                }
+            }
             types.declare(&item)?;
         }
         let method_decl = |n: &Node| {
@@ -95,7 +159,14 @@ impl Prelude {
         };
         if !items.peek().is_some_and(method_decl) {
             // Directly construct closed expressions on the scalar path.
-            let (functions, sites, export, captures) = self.functions(
+            let Parsed {
+                mut functions,
+                mut sites,
+                export,
+                captures,
+                initializers,
+                roots,
+            } = self.functions(
                 entry,
                 &root,
                 items,
@@ -103,31 +174,44 @@ impl Prelude {
                 &methods::Methods::default(),
                 condition::scalar_block,
             )?;
-            let program = Program::closed(functions, &captures)
-                .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)))?;
-            return Ok((program, export));
+            if matches!(entry, Entry::Script) {
+                instances::specialize(&mut functions, &mut sites);
+            }
+            let program = entry.build(functions, &captures, &sites, &initializers)?;
+            return Ok(Compiled {
+                program,
+                export,
+                roots,
+            });
         }
         let methods = methods::Methods::collect(
             self,
             &types,
             std::iter::from_fn(|| items.next_if(method_decl)),
         )?;
-        let (functions, sites, export, captures) =
-            self.functions(entry, &root, items, &types, &methods, |scope, site| {
-                methods::Methods::expression(scope.methods, scope, site)
-            })?;
-        Ok((
-            producers::compile(
+        let Parsed {
+            functions,
+            sites,
+            export,
+            captures,
+            initializers,
+            roots,
+        } = self.functions(entry, &root, items, &types, &methods, |scope, site| {
+            methods::Methods::expression(scope.methods, scope, site)
+        })?;
+        Ok(Compiled {
+            program: producers::compile(
                 entry,
                 export.as_ref(),
                 functions,
                 sites,
                 &methods,
                 fuel,
-                &captures,
+                (&captures, &initializers),
             )?,
             export,
-        ))
+            roots,
+        })
     }
 
     fn functions<A>(
@@ -145,7 +229,18 @@ impl Prelude {
         let mut has_list_targets = false;
         let mut computed = false;
         let mut empty_builder = false;
-        while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
+        let script = matches!(entry, Entry::Script);
+        while let Some(binding) = items
+            .next_if(|n| n.kind() == K::BindingStatement || script && n.kind() == K::OperatorChain)
+        {
+            if binding.kind() == K::OperatorChain {
+                lines.push((
+                    Name::Later(lines.len()),
+                    String::new(),
+                    Body::Observe(binding),
+                ));
+                continue;
+            }
             let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
             let (param, annotation) = match params.next() {
                 Some(a) if a.kind() == K::PatternTypeAnnotation => {
@@ -157,7 +252,12 @@ impl Prelude {
                 None => (None, None),
             };
             if let Some(extra) = params.next() {
-                return Err(error(&extra, Cause::Arity));
+                // A curried definition belongs to the closure elaborator.
+                return Err(if script {
+                    unsupported(&extra)
+                } else {
+                    error(&extra, Cause::Arity)
+                });
             }
             let rhs = strip(&rhs)?;
             let (initial, body) = if let Some(param) = param {
@@ -187,6 +287,7 @@ impl Prelude {
                                 Some(to) => v.convert(to).ok_or_else(|| inconsistent(&rhs))?,
                             }
                         }
+                        _ if script => return Err(error(&rhs, Cause::InconsistentTypes)),
                         _ => return Err(inconsistent(&rhs)),
                     };
                     Name::Literal(v)
@@ -199,10 +300,14 @@ impl Prelude {
             names.entry(name.clone()).or_insert_with(|| initial.clone());
             lines.push((initial, name, body));
         }
-        let result = items
-            .next()
-            .filter(|n| n.kind() == K::OperatorChain)
-            .ok_or_else(|| unsupported(root))?;
+        let result = if script {
+            root.clone()
+        } else {
+            items
+                .next()
+                .filter(|n| n.kind() == K::OperatorChain)
+                .ok_or_else(|| unsupported(root))?
+        };
         if let Some(extra) = items.next() {
             return Err(unsupported(&extra));
         }
@@ -217,7 +322,10 @@ impl Prelude {
         let mut functions = Vec::with_capacity(next);
         let mut bindings = Vec::new();
         let mut sites = Vec::with_capacity(next);
-        if matches!(entry, Entry::Closed) {
+        let mut roots = Vec::new();
+        let mut initializers = Vec::new();
+        let mut console = Console::default();
+        if !matches!(entry, Entry::Consumer) {
             sites.push(result.clone());
         }
         let mut scope = Scope {
@@ -239,6 +347,25 @@ impl Prelude {
                 order.begin(&initial, position);
             }
             match body {
+                Body::Observe(rhs) => {
+                    let rhs = strip(&rhs)?;
+                    if let Some((arg, template)) =
+                        console.output(self, types, &rhs, |name| scope.names.contains_key(name))?
+                    {
+                        let value = scope.result_expr(&arg, &mut bindings)?;
+                        bindings.push(value);
+                        let base = bindings.len();
+                        for expr in template {
+                            bindings.push(relocate(expr, base, &rhs)?);
+                        }
+                        roots.push(Observation::Write(bindings.len() - 1));
+                    } else {
+                        let value = scope.result_expr(&rhs, &mut bindings)?;
+                        roots.push(Observation::Root(bindings.len()));
+                        bindings.push(value);
+                    }
+                    initializers.resize(bindings.len(), rhs);
+                }
                 Body::Function(param, rhs) => {
                     scope.names.insert(name, initial);
                     functions.push(scope.function(param, &rhs)?);
@@ -267,6 +394,9 @@ impl Prelude {
                     if let Some(order) = &mut scope.order {
                         order.publish(position, &bound);
                     }
+                    if script {
+                        initializers.resize(bindings.len(), rhs);
+                    }
                     scope.names.insert(name, bound);
                 }
             }
@@ -275,6 +405,16 @@ impl Prelude {
             order.result();
         }
         let export = match entry {
+            Entry::Script => {
+                functions.insert(
+                    0,
+                    Function {
+                        bindings,
+                        body: Expr::Literal(Value::Bit(false)),
+                    },
+                );
+                None
+            }
             Entry::Closed => {
                 let body = scope.result_expr(&strip(&result)?, &mut bindings)?;
                 functions.insert(0, Function { bindings, body });
@@ -302,7 +442,14 @@ impl Prelude {
             .map(initialization::Order::check)
             .transpose()?
             .unwrap_or_default();
-        Ok((functions, sites, export, captures))
+        Ok(Parsed {
+            functions,
+            sites,
+            export,
+            captures,
+            initializers,
+            roots,
+        })
     }
 
     fn forward(&self, rhs: &Node) -> Result<Option<Value>, Diagnostic> {
@@ -335,6 +482,7 @@ fn convert(v: mono::Value) -> Value {
 }
 
 enum Body {
+    Observe(Node),
     Builder,
     Function(String, Node),
     Arms(String, dispatch::Arms),

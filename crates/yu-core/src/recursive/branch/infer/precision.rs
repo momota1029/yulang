@@ -19,10 +19,14 @@ pub(super) enum Rank {
     Int,
     Rat,
     Float,
+    Text,
 }
 
 impl Rank {
     fn resolve(self, op: Op) -> Op {
+        if self == Self::Text {
+            return if op == Op::Add { Op::Append } else { op };
+        }
         let op = match op {
             Op::Add => Arithmetic::Add,
             Op::Sub => Arithmetic::Sub,
@@ -36,7 +40,7 @@ impl Rank {
         match self {
             Self::Rat => Op::Rational(op),
             Self::Float => Op::Real(op),
-            Self::Int => unreachable!("integer operations are already resolved"),
+            Self::Int | Self::Text => unreachable!("already resolved"),
         }
     }
 }
@@ -58,7 +62,9 @@ impl System {
         };
         ranks.resize(self.len(), Rank::Int);
         for i in cells {
-            ranks[i] = match self.0[i].lower.widening() {
+            let ty = self.0[i].lower;
+            ranks[i] = match ty.widening() {
+                _ if ty.contains(Base::Str) => Rank::Text,
                 Some(Base::Float) => Rank::Float,
                 Some(Base::Rat) => Rank::Rat,
                 _ => continue,
@@ -77,7 +83,9 @@ impl System {
                 work.push(s.result);
             }
         }
-        // Each cell can increase at most twice, even in a recursive SCC.
+        // A text operand selects concatenation at +. The ordinary upper
+        // bounds still reject mixed operands and every other text operator.
+        // Each cell increases at most three times, even in a recursive SCC.
         while let Some(i) = work.pop() {
             for &j in &self.0[i].successors {
                 if ranks[i] > ranks[j] {

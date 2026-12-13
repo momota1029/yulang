@@ -111,7 +111,9 @@ impl Prelude {
         types: &super::declarations::Scope,
     ) -> Result<(String, impl Iterator<Item = Node> + use<>, Node), Diagnostic> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
-        if !tokens(&head).map(|t| t.kind()).eq([K::MyKw, K::Equals]) {
+        let mut header = tokens(&head).map(|t| t.kind());
+        if !matches!(header.next(), Some(K::MyKw | K::OurKw | K::PubKw)) || !header.eq([K::Equals])
+        {
             return Err(unsupported(&head));
         }
         let pattern = one(&head, K::Pattern)?;
