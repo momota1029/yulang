@@ -79,11 +79,18 @@ impl Catalog {
             if parts.next().is_some() || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
                 return Err(unsupported(&sig));
             }
-            let input = Ty::signature(types, &sig, arg, &params)?;
+            let mut locals = HashMap::new();
+            let input = Ty::signature(types, &sig, arg, &params, &mut locals)?;
             if input == Ty::Never {
                 return Err(unsupported(&sig));
             }
-            let output = Ty::plain(types, &one(&arrow, K::TypeExpression)?, &params)?;
+            let result = one(&arrow, K::TypeExpression)?;
+            let mut fields = result.children().peekable();
+            let result_arg = fields.next_if(Ty::argument);
+            if fields.next().is_some() {
+                return Err(unsupported(&result));
+            }
+            let output = Ty::signature(types, &result, result_arg, &params, &mut locals)?;
             let mark = Mark {
                 parent,
                 op: entries.len() as u64,
@@ -289,35 +296,21 @@ impl Ty {
         matches!(n.kind(), K::ParenthesizedTypeGroup | K::TypeApplyArgument)
     }
 
-    fn plain(
-        types: &declarations::Scope,
-        ty: &Node,
-        params: &HashMap<String, usize>,
-    ) -> Check<Self> {
-        let mut parts = ty.children().peekable();
-        let arg = parts.next_if(Self::argument);
-        if parts.next().is_some() {
-            return Err(unsupported(ty));
-        }
-        Self::signature(types, ty, arg, params)
-    }
-
     fn signature(
         types: &declarations::Scope,
         ty: &Node,
         arg: Option<Node>,
         params: &HashMap<String, usize>,
+        locals: &mut HashMap<String, usize>,
     ) -> Check<Self> {
         if arg.is_none()
             && let Ok(name) = acts::variable(ty)
         {
-            // A variable local to one operation is abstract to its arm.
-            // Only parent parameters participate in this interval.
-            return params
-                .get(&name)
-                .copied()
-                .map(Self::Param)
-                .ok_or_else(|| unsupported(ty));
+            if let Some(&i) = params.get(&name) {
+                return Ok(Self::Param(i));
+            }
+            let next = locals.len();
+            return Ok(Self::Local(*locals.entry(name).or_insert(next)));
         }
         Self::read(types, ty, arg)
     }

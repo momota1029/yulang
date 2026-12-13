@@ -7,8 +7,13 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Groups {
     paths: HashMap<(usize, Projection), usize>,
-    first: Vec<Option<usize>>,
+    positions: Vec<Position>,
     pub ties: Vec<(usize, usize)>,
+}
+
+struct Position {
+    first: Option<usize>,
+    limit: usize,
 }
 
 #[derive(Hash, Eq, PartialEq)]
@@ -20,23 +25,26 @@ enum Projection {
 }
 
 impl Groups {
-    fn fresh(&mut self) -> usize {
-        let key = self.first.len();
-        self.first.push(None);
+    fn fresh(&mut self, limit: usize) -> usize {
+        let key = self.positions.len();
+        self.positions.push(Position { first: None, limit });
         key
     }
 
     fn project(&mut self, key: usize, field: Projection) -> usize {
         *self.paths.entry((key, field)).or_insert_with(|| {
-            let id = self.first.len();
-            self.first.push(None);
+            let id = self.positions.len();
+            self.positions.push(Position {
+                first: None,
+                limit: self.positions[key].limit,
+            });
             id
         })
     }
 
     // One edge pair per subsequent use, even when passed through aliases.
     fn record(&mut self, key: usize, slot: usize) {
-        let anchor = *self.first[key].get_or_insert(slot);
+        let anchor = *self.positions[key].first.get_or_insert(slot);
         if anchor != slot {
             self.ties.push((anchor, slot));
         }
@@ -71,7 +79,7 @@ impl Driver<'_> {
         if value {
             v
         } else {
-            Data::Restricted(self.weak.fresh(), Rc::new(v))
+            Data::Restricted(self.weak.fresh(self.effects.next_local), Rc::new(v))
         }
     }
 
@@ -124,10 +132,17 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
+        let limit = self.weak.positions[key].limit;
+        if limit < self.effects.next_local && !arg.within_scope(limit) {
+            return Err(mismatch(site));
+        }
         let input = self.weak.project(key, Projection::Argument);
         let output = self.weak.project(key, Projection::Result);
         let arg = self.weak_position(input, true, arg);
         let result = self.supply(env, callee, arg, site)?;
+        if limit < self.effects.next_local && !result.within_scope(limit) {
+            return Err(mismatch(site));
+        }
         Ok(self.weak_position(output, false, result))
     }
 }

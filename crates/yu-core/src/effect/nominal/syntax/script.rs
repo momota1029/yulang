@@ -257,6 +257,8 @@ type Fields = HashMap<String, Data>;
 
 #[derive(Clone)]
 enum Data {
+    // An operation-local type has no inspectable representation in an arm.
+    Abstract(usize),
     Scalar(Base, Expr),
     // A scalar supplied by a call whose SCC is solved with the whole image.
     Inferred(Expr),

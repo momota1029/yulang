@@ -84,8 +84,7 @@ impl Driver<'_> {
                 wrapped = self.join_arms(&results, site)?;
                 seed = false;
             }
-            let sig = &self.effects.catalog.ops[*id];
-            let (input, reply) = (sig.input, sig.output);
+            let (input, reply) = self.effects.open_signature(*id);
             let payload = self.fresh_port(input);
             self.effects.ports.receive(owner, *id, payload);
             clauses.push((

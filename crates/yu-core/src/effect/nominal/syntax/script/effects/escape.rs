@@ -244,7 +244,11 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
             *i = map(Source::Cell(*i))
         }
+        Data::Abstract(_) => return Err(mismatch(site)),
         Data::Resume(k) => {
+            if matches!(k.reply, Ty::Local(_)) {
+                return Err(mismatch(site));
+            }
             let k = Rc::make_mut(k);
             k.source = Some(map(k.source.map_or(Source::Answer(k.owner), Source::Cell)));
         }

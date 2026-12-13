@@ -17,6 +17,7 @@ target/debug/yulang run examples/playground/fair-bind.yu
 target/debug/yulang run examples/playground/recursive-lists.yu
 target/debug/yulang run examples/playground/list-ports.yu
 target/debug/yulang run examples/playground/interval-choice.yu
+target/debug/yulang run examples/playground/local-echo.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
 cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports
 ```
@@ -123,7 +124,17 @@ say (h (ask::get() * 10 + ask::get()))
 捕捉できる要求だけをまとめる。各腕は届き得るすべての入力を扱い、再開値は
 どの要求にも渡せる必要がある。親の型引数を操作の入力や返答に直接書ける。
 現在は基本型とその union、基本型のリストを扱い、許可には `[choice _]` や
-`[_]` を使う。操作に固有の型変数、型引数を含む複合型の署名には未対応。
+`[_]` を使う。型引数を含む複合型の署名には未対応。
+
+[local-echo.yu](playground/local-echo.yu) の `echo: 'a -> 'a` は親に
+`'a` を宣言しない。呼び出しごとに別の型が選べる。ここでは一回目が
+`int`、二回目が `str` となる。腕は型を知らないまま `branch (k x)` で
+同じ値を返し、handler を設置し直す。どちらの要求でも二度再開するので
+`ok` が四回出力され、最後に `[42, 42, 42, 42]` が表示される。
+
+操作固有の変数は入力や返答に直接現れる形を扱う。再開に使えるのは
+同じ腕の抽象値で、別の腕の値や決め打ちのリテラルは使えない。
+抽象値を閉じ込めたクロージャの持ち出しや、操作ごとの role 制約は未対応。
 
 ### 操作にリストを渡し、継続にリストを返す
 

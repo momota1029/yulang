@@ -17,6 +17,7 @@ mod emit;
 mod escape;
 mod graph;
 mod late;
+mod local;
 mod ports;
 mod recursive;
 mod tail;
@@ -27,6 +28,7 @@ pub(super) use catalog::{Catalog, Template};
 pub(super) struct Effects {
     pub catalog: Catalog,
     ports: ports::Ports,
+    pub(super) next_local: usize,
     active: Vec<usize>,
     parents: HashMap<usize, Vec<u64>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
@@ -51,6 +53,7 @@ struct Occurrence {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {
+    Local(usize),
     Param(usize),
     Unit,
     Scalar(Base),
@@ -111,7 +114,7 @@ impl Driver<'_> {
         let base = match ty {
             Ty::Never => return Port::Never,
             Ty::Param(_) => return Port::Pending(self.pending(lists::center(&[]))),
-            Ty::Unit => return Port::Unit,
+            Ty::Unit | Ty::Local(_) => return Port::Unit,
             Ty::Scalar(b) | Ty::List(b) => b,
         };
         let example = Expr::Literal(match base {
@@ -142,6 +145,7 @@ impl Driver<'_> {
                 let value = self.dispatch_variant(i, origin, site, |_, v| Ok(v))?;
                 self.port(value, site)
             }
+            Data::Abstract(_) => Err(mismatch(site)),
             mut v @ Data::Symbol(..) => {
                 self.box_functions(&mut v, site)?;
                 self.close_value(v, site)
@@ -157,6 +161,7 @@ impl Driver<'_> {
             return Ok(Port::Never);
         }
         match ty {
+            Ty::Local(i) if matches!(value, Data::Abstract(j) if i == j) => Ok(Port::Unit),
             Ty::Param(_) => match value {
                 Data::Sequence(_) | Data::Pending(_) | Data::Scalar(..) | Data::Inferred(_) => {
                     self.port(value, site)
@@ -206,7 +211,19 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let sig = &self.effects.catalog.ops[operation];
         let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
-        let payload = self.typed_port(arg, input, site)?;
+        // ScriptEcho.compile. The only available inhabitant of a fresh
+        // local answer type is the matching payload. Freeze that value
+        // before dispatch. No arm can inspect it or supply a replacement.
+        let mut frozen = None;
+        let payload = if matches!(input, Ty::Local(_)) && !matches!(arg, Data::Never(_)) {
+            let value = self.snapshot(&arg, site)?;
+            if input == output {
+                frozen = Some(value);
+            }
+            Port::Unit
+        } else {
+            self.typed_port(arg, input, site)?
+        };
         if matches!(payload, Port::Never) {
             return Ok(Data::Never(None));
         }
@@ -250,6 +267,10 @@ impl Driver<'_> {
             payload: payload.slot(),
             reply: reply.slot(),
         }));
+        if matches!(output, Ty::Local(_)) {
+            // A local result with no matching input cannot be resumed.
+            return Ok(frozen.unwrap_or(Data::Never(None)));
+        }
         Ok(reply.data(Some(output)))
     }
 
@@ -394,7 +415,10 @@ impl Port {
     }
     fn data(self, ty: Option<Ty>) -> Data {
         match self {
-            Self::Unit => Data::unit(),
+            Self::Unit => match ty {
+                Some(Ty::Local(i)) => Data::Abstract(i),
+                _ => Data::unit(),
+            },
             Self::Never => Data::Never(None),
             Self::Sequence(i) => Data::Sequence(i),
             Self::Pending(i) => Data::Pending(i),

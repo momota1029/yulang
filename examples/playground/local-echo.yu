@@ -1,0 +1,13 @@
+act relay:
+    our echo: 'a -> 'a
+
+my branch(action:[relay] _) = catch action:
+    relay::echo x, k -> branch (k x) + branch (k x)
+
+my work n =
+    my a: int = relay::echo n
+    my b: str = relay::echo "ok"
+    say b
+    [a]
+
+say (branch (work 42))
