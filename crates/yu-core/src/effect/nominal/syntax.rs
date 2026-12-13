@@ -61,6 +61,7 @@ pub enum Cause {
     UnhandledLabel(String),
     UnhandledReference,
     NonExhaustiveCase,
+    AlternativeBindings,
     InvalidHandler,
     InvalidConstruction,
     Arity,

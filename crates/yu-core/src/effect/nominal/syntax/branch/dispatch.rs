@@ -153,7 +153,9 @@ impl<A> Scope<'_, A> {
             if self.types.owner(&name).is_none() {
                 return Ok(None);
             }
-        } else if self.locals.contains(&name) || self.names.contains_key(&name) {
+        } else if self.locals.iter().any(|names| names.contains(&name))
+            || self.names.contains_key(&name)
+        {
             return Ok(None);
         }
         let Some(key) = self.types.resolve(&head, path.as_ref())? else {

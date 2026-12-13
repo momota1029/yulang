@@ -393,7 +393,7 @@ impl Prelude {
                 }
                 Body::Arms(subject, arms) => {
                     scope.names.insert(name, initial);
-                    scope.locals.push(subject);
+                    scope.locals.push(vec![subject]);
                     for (binder, rhs) in arms {
                         functions.push(scope.function(binder.unwrap_or_default(), &rhs)?);
                         sites.push(rhs);
@@ -533,14 +533,14 @@ struct Scope<'a, A = Box<methods::Pending>> {
     read_action: ReadAction<A>,
     order: Option<initialization::Order>,
     names: HashMap<String, Name>,
-    locals: Vec<String>,
+    locals: Vec<Vec<String>>,
     labels: Vec<(String, usize)>,
     external: Option<&'a decision::Lookup<'a>>,
 }
 
 impl<A> Scope<'_, A> {
     fn function(&mut self, param: String, rhs: &Node) -> Result<Function<A>, Diagnostic> {
-        self.locals.push(param);
+        self.locals.push(vec![param]);
         let mut bindings = Vec::new();
         let body = self.result_expr(&strip(rhs)?, &mut bindings)?;
         self.locals.pop();
@@ -549,10 +549,10 @@ impl<A> Scope<'_, A> {
 
     fn resolve(&mut self, n: &Node) -> Result<Name, Diagnostic> {
         let id = super::identifier(n)?;
-        if self.locals.last() == Some(&id) {
+        if self.locals.last().is_some_and(|names| names.contains(&id)) {
             return Ok(Name::Param);
         }
-        if self.locals.contains(&id) {
+        if self.locals.iter().any(|names| names.contains(&id)) {
             return Err(unsupported(n));
         }
         let key = self.key(&id, n)?;

@@ -10,7 +10,7 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -44,7 +44,7 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 [script_rule.rs](../crates/yu-core/tests/script_rule.rs) は `rule { ... }` の
 連接、左からの選択、貪欲な反復、`word` と末尾の `..`、文字列の捕捉と
 ガードを検査する。反復結果をリストや `opt` に束縛する形、異なる捕捉名を
-持つ選択肢、積パターン内の parser、`read_prefix` は未対応。
+持つ選択肢、`read_prefix` は未対応。
 
 ## 移植元と照合
 
@@ -182,6 +182,20 @@ say total
 パターンが合ったときだけガードを評価する。整数パターンがあるときは
 再帰呼び出しの引数にも整数を要求する。腕はスカラー式に限る。
 外側の腕で束縛した値を内側の再帰関数に持ち込む処理は未対応。
+
+[§3b.6](../spec/03b-patterns.md#L144) の `p | q as x` は選択全体に `x` を束縛する。
+左右は同じ名前の集合を束縛し、最初に一致した側の値で一度だけガードを評価する。
+次の例では左側が一致して `x = 1` となり、ガードが偽なので次の腕の `0` を返す。
+
+```yulang
+case (1, 2):
+    (x, _) | (_, x) if x == 2 -> x
+    _ -> 0
+```
+
+ラベルを付けない場合は、内側の `case` から外側の腕の値も参照できる。
+タプルと文字列の網羅性には、現状はガードのない必ず一致する腕が必要となる。
+[script_choice.rs](../crates/yu-core/tests/script_choice.rs) に文字列の捕捉を含む例がある。
 
 ブロックなどの特殊化が必要な場合も、外部の値を取り込まない単引数の
 スカラー関数は通常の推論器に渡せる。未使用の関数もこの範囲では検査する。

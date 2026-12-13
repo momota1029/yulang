@@ -5,7 +5,85 @@ use super::{Cause, Diagnostic, Expr, K, Node, Op, Value, error, one, unsupported
 use crate::{interval::Base, recursive::branch::Union};
 use num_bigint::BigInt;
 
-pub(super) enum Pattern {
+pub(super) struct Pattern {
+    choices: Vec<Atom>,
+    pub binders: Vec<String>,
+}
+
+// §3b.6′. An alias on the tail covers the entire disjunction.
+// Keep tuple components intact; distributing their choices would
+// generate a Cartesian product even before checking a guard.
+pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> {
+    let mut todo = vec![(pat.clone(), Vec::new())];
+    let mut out = Vec::new();
+    while let Some((part, mut names)) = todo.pop() {
+        let mut nodes = part.children().peekable();
+        let head = nodes.next().ok_or_else(|| unsupported(&part))?;
+        let right = nodes.next_if(|n| n.kind() == K::PatternAlternationTail);
+        for tail in nodes {
+            if tail.kind() != K::PatternAliasTail {
+                return Err(unsupported(&tail));
+            }
+            let id = identifier(&tail)?;
+            if id != "_" {
+                names.push(id);
+            }
+        }
+        if let Some(tail) = right {
+            todo.push((one(&tail, K::Pattern)?, names.clone()));
+        }
+        if head.kind() == K::ParenthesizedPattern
+            && let Ok(inner) = one(&head, K::Pattern)
+        {
+            todo.push((inner, names));
+        } else {
+            out.push((head, names));
+        }
+    }
+    Ok(out)
+}
+
+impl Pattern {
+    pub fn read(types: &declarations::Scope, pat: &Node) -> Result<Self, Diagnostic> {
+        let mut choices = Vec::new();
+        let mut binders = Vec::new();
+        for (head, mut names) in alternatives(pat)? {
+            let atom = Atom::read(types, &head)?;
+            if let Atom::Bind(id) = &atom
+                && !id.is_empty()
+            {
+                names.push(id.clone());
+            }
+            names.sort_unstable();
+            if let Some(pair) = names.windows(2).find(|p| p[0] == p[1]) {
+                return Err(error(&head, Cause::Duplicate(pair[0].clone())));
+            }
+            if choices.is_empty() {
+                binders = names;
+            } else if binders != names {
+                return Err(error(&head, Cause::AlternativeBindings));
+            }
+            choices.push(atom);
+        }
+        Ok(Self { choices, binders })
+    }
+
+    // Fresh.PatternChoice.shared. All scalar binders read slot zero.
+    pub fn test<A>(mut self) -> Expr<A> {
+        let read = || Expr::Read(0);
+        if self.choices.len() == 1 {
+            return self.choices.pop().unwrap().test(read);
+        }
+        let rows = self
+            .choices
+            .into_iter()
+            .map(|a| (a.test(read), Expr::Literal(Value::Bit(true))))
+            .collect();
+        Expr::Select(rows, Box::new(Expr::Literal(Value::Bit(false))))
+    }
+}
+
+pub enum Atom {
     Bind(String),
     Bit(bool),
     Int {
@@ -14,29 +92,32 @@ pub(super) enum Pattern {
     },
 }
 
-impl Pattern {
-    pub fn read(types: &declarations::Scope, pat: &Node) -> Result<Self, Diagnostic> {
-        if let Ok(head) = one(pat, K::IdentifierPattern) {
-            let name = identifier(&head)?;
+impl Atom {
+    pub fn read(types: &declarations::Scope, head: &Node) -> Result<Self, Diagnostic> {
+        if head.kind() == K::IdentifierPattern {
+            let name = identifier(head)?;
             return match name.as_str() {
                 "true" | "false" => Ok(Self::Bit(name == "true")),
                 "_" => Ok(Self::Bind(String::new())),
-                _ if types.resolve(&head, None)?.is_none() => Ok(Self::Bind(name)),
-                _ => Err(unsupported(&head)),
+                _ if types.resolve(head, None)?.is_none() => Ok(Self::Bind(name)),
+                _ => Err(unsupported(head)),
             };
         }
-        if let Ok(n) = one(pat, K::IntegerPattern) {
-            let v = number(&n)?;
+        if head.kind() == K::IntegerPattern {
+            let v = number(head)?;
             return Ok(Self::Int {
                 lo: Some(v.clone()),
                 hi: Some(v),
             });
         }
-        let range = one(pat, K::RangePattern)?;
-        let dots = tokens(&range)
+        if head.kind() != K::RangePattern {
+            return Err(unsupported(head));
+        }
+        let range = head;
+        let dots = tokens(range)
             .next()
             .filter(|t| t.text() == "..")
-            .ok_or_else(|| unsupported(&range))?;
+            .ok_or_else(|| unsupported(range))?;
         let mut bounds = range.children().peekable();
         let lo = bounds
             .next_if(|c| c.text_range().start() < dots.text_range().start())
@@ -45,21 +126,13 @@ impl Pattern {
             .transpose()?;
         let hi = bounds.next().as_ref().map(number).transpose()?;
         if bounds.next().is_some() || (lo.is_none() && hi.is_none()) {
-            return Err(unsupported(&range));
+            return Err(unsupported(range));
         }
         Ok(Self::Int { lo, hi })
     }
 
-    pub fn binder(&self) -> String {
-        match self {
-            Self::Bind(n) => n.clone(),
-            _ => String::new(),
-        }
-    }
-
-    pub fn test<A>(self) -> Expr<A> {
+    pub fn test<A>(self, input: impl Fn() -> Expr<A>) -> Expr<A> {
         let bit = |b| Expr::Literal(Value::Bit(b));
-        let input = || Expr::Read(0);
         let reject = |op, bound, next| {
             Expr::Branch(
                 Box::new(Expr::Binary(
@@ -126,14 +199,14 @@ pub(super) fn cover<'a>(
     let mut numeric = false;
     let mut boolean = false;
     let mut intervals = Vec::new();
-    for (pat, guarded) in patterns {
+    for (pat, guarded) in patterns.flat_map(|(p, g)| p.choices.iter().map(move |a| (a, g))) {
         match pat {
-            Pattern::Bind(_) => any |= !guarded,
-            Pattern::Bit(b) => {
+            Atom::Bind(_) => any |= !guarded,
+            Atom::Bit(b) => {
                 boolean = true;
                 bits[*b as usize] |= !guarded;
             }
-            Pattern::Int { lo, hi } => {
+            Atom::Int { lo, hi } => {
                 numeric = true;
                 if !guarded {
                     intervals.push((lo.as_ref(), hi.as_ref()));

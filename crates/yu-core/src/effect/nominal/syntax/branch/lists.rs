@@ -134,7 +134,7 @@ impl<A> Scope<'_, A> {
             }
             K::IdentifierExpression => {
                 let id = identifier(&first)?;
-                if self.locals.contains(&id)
+                if self.locals.iter().any(|names| names.contains(&id))
                     || !matches!(
                         self.names.get(self.key(&id, &first)?.as_ref()),
                         Some(Name::List(_) | Name::Builder(_))

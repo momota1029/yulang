@@ -9,7 +9,7 @@ use super::{
 use crate::recursive::branch::Op;
 use std::collections::HashMap;
 
-mod pattern;
+pub(in super::super) mod pattern;
 use pattern::Pattern;
 
 pub(in super::super) struct Case {
@@ -38,6 +38,20 @@ impl Case {
         })
     }
 
+    fn scalar_arms(&self, types: &declarations::Scope) -> Result<Vec<Arm>, Diagnostic> {
+        let arms = self
+            .block
+            .children()
+            .filter(|n| n.kind() != K::CaseArmSeparator)
+            .map(|n| Arm::read(types, n))
+            .collect::<Result<Vec<_>, _>>()?;
+        pattern::cover(
+            &self.block,
+            arms.iter().map(|a| (&a.pat, a.guard.is_some())),
+        )?;
+        Ok(arms)
+    }
+
     // Preserve the direct two-way Boolean branch and enum dispatch.
     pub(super) fn ordered(&self, types: &declarations::Scope) -> Result<bool, Diagnostic> {
         if self.label.is_some() {
@@ -48,6 +62,14 @@ impl Case {
             let Some(pat) = arm.first_child() else {
                 return Err(unsupported(&arm));
             };
+            if pat.children().any(|n| {
+                matches!(
+                    n.kind(),
+                    K::PatternAlternationTail | K::PatternAliasTail | K::ParenthesizedPattern
+                )
+            }) {
+                return Ok(true);
+            }
             if let Ok(id) = one(&pat, K::IdentifierPattern) {
                 let name = identifier(&id)?;
                 if !matches!(name.as_str(), "true" | "false") {
@@ -91,7 +113,7 @@ impl Arm {
             .next_if(|x| x.kind() == K::CaseGuard)
             .map(|g| one(&g, K::OperatorChain))
             .transpose()?;
-        let body = super::condition::body(ns.next().ok_or_else(|| unsupported(&arm))?)?;
+        let body = ns.next().ok_or_else(|| unsupported(&arm))?;
         if ns.next().is_some() {
             return Err(unsupported(&arm));
         }
@@ -114,7 +136,7 @@ impl<A> Scope<'_, A> {
             label_name(head)
         } else if head.kind() == K::IdentifierExpression
             && identifier(head)? == "again"
-            && !self.locals.iter().any(|x| x == "again")
+            && !self.locals.iter().flatten().any(|x| x == "again")
             && !self.names.contains_key("again")
             && self.external.is_none_or(|read| read("again").is_none())
             && field.kind() == K::MlArgument
@@ -134,16 +156,10 @@ impl<A> Scope<'_, A> {
     }
 
     pub(super) fn lift_case(&mut self, case: &Case) -> Result<usize, Diagnostic> {
-        let arms = case
-            .block
-            .children()
-            .filter(|n| n.kind() != K::CaseArmSeparator)
-            .map(|n| Arm::read(self.types, n))
-            .collect::<Result<Vec<_>, _>>()?;
-        pattern::cover(
-            &case.block,
-            arms.iter().map(|a| (&a.pat, a.guard.is_some())),
-        )?;
+        self.lift_arms(case, case.scalar_arms(self.types)?)
+    }
+
+    fn lift_arms(&mut self, case: &Case, arms: Vec<Arm>) -> Result<usize, Diagnostic> {
         let offset = self.lifted.len();
         let address = self.base + offset;
         self.lifted.push(None);
@@ -154,8 +170,8 @@ impl<A> Scope<'_, A> {
             ));
         }
         let mut rows = Vec::with_capacity(arms.len());
-        for arm in arms {
-            self.locals.push(arm.pat.binder());
+        for mut arm in arms {
+            self.locals.push(std::mem::take(&mut arm.pat.binders));
             let mut gate = arm.pat.test();
             if let Some(condition) = arm.guard {
                 // The failure continuation appears only once, even with a guard.
@@ -165,7 +181,7 @@ impl<A> Scope<'_, A> {
                     Box::new(Expr::Literal(Value::Bit(false))),
                 );
             }
-            rows.push((gate, self.expr(&arm.body)?));
+            rows.push((gate, self.expr(&super::condition::body(arm.body)?)?));
             self.locals.pop();
         }
         if case.label.is_some() {
@@ -206,13 +222,24 @@ impl From<Import> for Name {
 
 pub(super) type Lookup<'a> = dyn Fn(&str) -> Option<Import> + 'a;
 
+pub(in super::super) enum Dispatch {
+    Lifted(Vec<(Function, Node)>),
+    Caller { covered: bool },
+}
+
 impl Prelude {
     pub(in super::super) fn script_case(
         &self,
         case: &Case,
         base: usize,
         read: &Lookup<'_>,
-    ) -> Result<Vec<(Function, Node)>, Diagnostic> {
+    ) -> Result<Dispatch, Diagnostic> {
+        let in_place =
+            |d: &Diagnostic| case.label.is_none() && matches!(d.cause, Cause::Unsupported(_));
+        let arms = match case.scalar_arms(&self.exports) {
+            Err(d) if in_place(&d) => return Ok(Dispatch::Caller { covered: false }),
+            other => other?,
+        };
         let mut scope = Scope {
             at: None,
             lib: self,
@@ -228,11 +255,18 @@ impl Prelude {
             labels: Vec::new(),
             external: Some(read),
         };
-        scope.lift_case(case)?;
-        Ok(scope
-            .lifted
-            .into_iter()
-            .map(|x| x.expect("resolved case body"))
-            .collect())
+        // Nested cases can close over the enclosing argument only in
+        // the caller's frame. Retain the coverage check from scalar_arms.
+        match scope.lift_arms(case, arms) {
+            Err(d) if in_place(&d) => return Ok(Dispatch::Caller { covered: true }),
+            other => other?,
+        };
+        Ok(Dispatch::Lifted(
+            scope
+                .lifted
+                .into_iter()
+                .map(|x| x.expect("resolved case body"))
+                .collect(),
+        ))
     }
 }

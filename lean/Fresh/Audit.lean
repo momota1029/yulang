@@ -38,6 +38,10 @@ open Fresh
 #print axioms Fresh.Rule.suffix
 #print axioms Fresh.Rule.committed
 #print axioms Fresh.Rule.cost
+#print axioms Fresh.PatternChoice.commits
+#print axioms Fresh.PatternChoice.matched
+#print axioms Fresh.PatternChoice.shared
+#print axioms Fresh.PatternChoice.bound
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

@@ -45,11 +45,11 @@ impl Driver<'_> {
     }
 
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        use super::super::branch::decision::{Case, Import};
+        use super::super::branch::decision::{Case, Dispatch, Import};
         let case = Case::read(n)?;
         let subject = self.expr(env, &case.subject)?;
-        if case.label.is_none() && patterns::text_pattern(&case.block) {
-            return self.text_case(env, subject, &case.block);
+        if case.label.is_none() && matches!(subject, Data::Tuple(_)) {
+            return self.caller_case(env, subject, &case.block, false);
         }
         // An ordinary Boolean case does not install a junction handler.
         // Branch in the caller so that lexical exits retain their target.
@@ -74,7 +74,13 @@ impl Driver<'_> {
                     }
                     Data::Function(f) => self.library.symbol(id, &f.body).map(Import::Function),
                     _ => None,
-                })?;
+                });
+            let defs = match defs? {
+                Dispatch::Lifted(defs) => defs,
+                Dispatch::Caller { covered } => {
+                    return self.caller_case(env, subject, &case.block, covered);
+                }
+            };
             let address = self.library.add_case(defs)?;
             return match subject {
                 Data::Scalar(_, arg) | Data::Inferred(arg) => {

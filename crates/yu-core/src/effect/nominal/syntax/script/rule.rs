@@ -116,24 +116,33 @@ impl Driver<'_> {
 
     // Allocate the output types in the scalar graph. Match writes the
     // result and captures directly, before the guard or body runs.
-    pub(super) fn recognize(&mut self, env: &mut Env, input: usize, rule: Arc<Rule>) -> Data {
+    pub(super) fn recognize(
+        &mut self,
+        input: usize,
+        rule: Arc<Rule>,
+    ) -> (Data, Vec<(String, Data)>) {
+        let mut captures = Vec::new();
         let result = self.cells.len();
         self.cells.push(Expr::Literal(Value::Bit(false)));
         self.publish.push(Event::Private);
         for name in &rule.names {
             self.cells.push(Expr::Literal(Value::Text("".into())));
             self.publish.push(Event::Private);
-            env.insert(
-                name.clone(),
-                Data::Scalar(Base::Str, Expr::Read(self.cells.len())),
+            // An enclosing disjunction may merge bindings before
+            // checking the combined gate. A miss wrote no captures.
+            let value = Expr::Branch(
+                Box::new(Expr::Read(result + 1)),
+                Box::new(Expr::Read(self.cells.len())),
+                Box::new(Expr::Literal(Value::Text("".into()))),
             );
+            captures.push((name.clone(), Data::Scalar(Base::Str, value)));
         }
         self.steps.push(Step::Match {
             input,
             result,
             rule,
         });
-        Data::Scalar(Base::Bool, Expr::Read(result + 1))
+        (Data::Scalar(Base::Bool, Expr::Read(result + 1)), captures)
     }
 }
 

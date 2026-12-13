@@ -12,6 +12,7 @@ import Fresh.Binders
 import Fresh.ScriptSurface
 import Fresh.ModuleScope
 import Fresh.Rule
+import Fresh.PatternChoice
 
 -- Structural constraints, methods and roles.
 import Fresh.IntervalNamedSolver

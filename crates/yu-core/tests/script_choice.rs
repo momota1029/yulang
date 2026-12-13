@@ -1,0 +1,99 @@
+#![cfg(feature = "syntax")]
+//! §3b.6. An arm handles a successful choice once, including its guard.
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn run(src: &str) -> (Vec<String>, String) {
+    let mut out = Vec::new();
+    let roots = compile(src)
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+        .run(&mut out, 100)
+        .unwrap();
+    (roots, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn a_guard_observes_the_first_success_only() {
+    let src = "case ({say 9;1},2): (x,_) | (_,x) if {say x; x == 2} -> x, _ -> 0";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["0"]);
+    assert_eq!(out, "9\n1\n");
+    assert_eq!(run("case (0,42): (x,0) | (0,x) -> x, _ -> 0").0, ["42"]);
+    assert_eq!(
+        run("case (3,2): (1 | 2 | 3 as a,b) -> a+b, _ -> 0").0,
+        ["5"]
+    );
+    assert_eq!(
+        run("case (0,3): (x,_) | (_,x) as a -> (x,a)").0,
+        ["(0, (0, 3))"]
+    );
+}
+
+#[test]
+fn scalar_choices_share_the_input_and_keep_range_coverage() {
+    for src in [
+        "case 2: 1 | 2 -> 42, _ -> 0",
+        "case 1: 1 | 2 as x -> x+41, _ -> 0",
+        "case 2: 1..3 as x -> x+40, _ -> 0",
+        "case 2: (1 as x) | (2 as x) -> x+40, _ -> 0",
+        "case 42: (..0 | 1..) as x -> x",
+        "case true: false | true -> 42",
+        "case 'n 10: 0 | 1 -> 42, x -> 'n.again (x-1)",
+    ] {
+        assert_eq!(run(src).0, ["42"]);
+    }
+    for src in [
+        "case 1: 1 | 2 -> 7",
+        "case 1: ..0 | 1.. if true -> 1",
+        "case (1,2): (x,0) | (0,x) -> x",
+    ] {
+        assert_eq!(compile(src).err().unwrap().cause, Cause::NonExhaustiveCase);
+    }
+}
+
+#[test]
+fn incompatible_environments_fail_even_in_dead_arms() {
+    for src in [
+        "case 1: x | y -> 42",
+        "case (1,2): _ -> 42, (x,0) | (_,_) -> 0",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::AlternativeBindings
+        );
+    }
+    for src in [
+        "case (1,2): (x,x) -> x",
+        "case (1,2): (x,_) as x -> x",
+        "case 1: x as x -> x",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::Duplicate("x".into())
+        );
+    }
+}
+
+#[test]
+fn inner_cases_capture_the_lexical_subject() {
+    assert_eq!(
+        run("case 3:\n    x -> case 2:\n        y -> x + y").0,
+        ["5"]
+    );
+    assert_eq!(
+        run("case 10: ..9 -> 0, 10.. as y -> (case 1: a -> y + a)").0,
+        ["11"]
+    );
+    assert_eq!(run("case 3: x -> (case 2: x -> x)").0, ["2"]);
+}
+
+#[test]
+fn parser_captures_are_local_to_the_selected_path() {
+    let src = r#"case "POST users": ~"GET :x" | ~"POST :x" -> x, _ -> "miss"
+case "no": ~"GET :x" | ~"POST :x" -> x, _ -> "miss"
+case ("GET names",4): (~"GET :x",n) -> (x,n), _ -> ("miss",0)"#;
+    assert_eq!(run(src).0, [r#""users""#, r#""miss""#, r#"("names", 4)"#]);
+}

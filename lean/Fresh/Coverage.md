@@ -152,7 +152,7 @@
 | [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | モジュールをまたぐ名前解決、一般の演算子定義と優先順位を含む式の型付け、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
 | [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 文字列の入口はタグ付き VM で実行する。文字列のネイティブコード生成、浮動小数点の演算と実行、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean)、[評価順](EffectArgsEval.lean)、[保留後の再検査](EffectArgsResume.lean) | スクリプトでは形が既知の引数をまとめてカリー化された関数に渡す。一般のラムダ、クロージャ、パイプ、未知の形を保留して再検査する処理の統合、Rust の部分適用と Lean の対応は未検証 |
-| §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | スカラーの `case` は [整数範囲](UnionIntegerCase.lean) と真偽値のパターン、名前、ガードを扱う。handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。真偽値の分岐を超える条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、外側の変数を使う handler と再帰群の統合は未接続 |
+| §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | スカラーの `case` は [整数範囲](UnionIntegerCase.lean) と真偽値のパターン、名前、ガード、[選択と別名](PatternChoice.lean) を扱う。handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。真偽値の分岐を超える条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、外側の変数を使う handler と再帰群の統合は未接続 |
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[反復と脱出のコード生成](ControlCode.lean)、[状態の区間](EffectStorage.lean)、[読み出しと再開](ShallowFold.lean) | [スクリプト](../../examples/README.md) では整数範囲、静的に決まる label と局所変数、[スカラーの `case` の再帰](UnionAgain.lean) を扱う。一般の `Fold`、`labeled` の型推論と cast、`catch` の `again`、一般の `sub` と `do`、参照を渡す関数と外部の effect は未接続 |
 | [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、[数値の順序を持つ基本型](IntervalNumeric.lean)、単一 field、矢印。基本型の集合と空集合を超える union・intersection、再帰型、多引数の構築子、record 合成と省略可能 field、複合 payload を持つ enum、構文木と[親を推論する Rust のグラフ](../../crates/yu-core/src/recursive/branch/shape.rs)の形式的な対応、任意の struct の構築、多相 field と一般の式・辞書との接続が残る |
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
@@ -219,6 +219,14 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 先頭から畳み込んだ結果と一致することを示す。`count` は更新回数の上界を
 初期化の件数で与える。個々の式の評価や更新自体のコストを含まない。
 対象は `Heads.Source` からの変換で、構文の展開、値の表示形式とホストの入出力は範囲外。
+
+## パターンの選択
+
+[PatternChoice](PatternChoice.lean) の `commits` は、各選択肢が入力から束縛を返す
+部分関数であるとき、最初に成功した選択肢の束縛でガードを評価し、偽なら次の腕へ
+進むことを示す。`shared` はすべての選択肢が同じ入力を束縛するとき、条件の論理和と
+一つのガードで結果を計算できることを示す。`bound` は照合関数の呼び出し回数を
+選択肢の数で抑える。照合関数の内部、束縛する名前の検査、VM への変換は含まない。
 
 ## 文字列の照合
 
