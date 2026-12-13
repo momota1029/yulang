@@ -78,6 +78,13 @@ def apply (bank : Bank) (i : Nat) (u : Mask) : Mask :=
 
 def lookup (l : Locals) (i : Nat) : Mask := (l.read i).getD (fun _ => false)
 
+def elements (l : Locals) (r : ListSpan) : Mask :=
+  freeze fun a => r.slots.any fun i => lookup l i a
+
+theorem elements_exact (l r a) :
+    den (elements l r) a ↔ ∃ j ∈ r.slots, den (lookup l j) a := by
+  simp only [elements,frozen,den,List.any_eq_true]
+
 structure Draft where
   body : Expr
   out : Mask
@@ -99,6 +106,7 @@ def plan (b : Bank) (l : Locals) : Expr → Draft
     let u := plan b l a
     let v := plan b l d
     ⟨.branch x (plan b l c).body u.body v.body,freeze (fun k => u.out k || v.out k)⟩
+  | .index x r a => ⟨.index x r (plan b l a).body,elements l r⟩
   | .display x a => ⟨.display x (plan b l a).body,singleton .str⟩
   | .cover x us a =>
     let d := plan b l a

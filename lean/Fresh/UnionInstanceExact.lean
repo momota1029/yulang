@@ -131,6 +131,12 @@ theorem plan_congr {b c : Bank} {use : Accept} {s ns e l}
     intro k h
     simp only [den,plan,frozen,Bool.or_eq_true] at h
     exact bound k (h.imp (sx k) (sy k))
+  | index _ r _ ih =>
+    refine ⟨by simp only [plan,(ih typed.1 env).1],?_⟩
+    intro k h
+    obtain ⟨j,m,v⟩ := (elements_exact ..).mp h
+    have use := typed.2.2 j m
+    exact use.2 k (env j use.1 k v)
   | display _ _ ih =>
     exact ⟨by simp only [plan,(ih typed.1 env).1],atomSub _ _ typed.2⟩
   | cover _ _ _ ih =>

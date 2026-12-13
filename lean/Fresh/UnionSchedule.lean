@@ -13,7 +13,7 @@ def Expr.targets : Expr → List Nat
   | .branch _ c a b => c.targets ++ a.targets ++ b.targets
   | .call _ f a => f :: a.targets
   | .cover _ us a => us.map ArmUse.target ++ a.targets
-  | .display _ a | .abort _ a => a.targets
+  | .index _ _ a | .display _ a | .abort _ a => a.targets
 
 theorem uses {r t : Accept} (s ns) (e : Expr)
     (agree : ∀ j ∈ e.targets, r j = t j) :
@@ -37,7 +37,7 @@ theorem uses {r t : Accept} (s ns) (e : Expr)
     apply and_congr_right'
     exact forall_congr' fun u => forall_congr' fun mem => by
       rw [ArmUse.Check,ArmUse.Check,h _ (List.mem_map_of_mem mem)]
-  | display _ _ ih | abort _ _ ih => rw [Typed,Typed,ih _ agree]
+  | index _ _ _ ih | display _ _ ih | abort _ _ ih => rw [Typed,Typed,ih _ agree]
 
 /-- Only the list of ids is needed to compute the next cache hit. -/
 def arrange (p : Scc.Program) : List Nat → Groups → Groups

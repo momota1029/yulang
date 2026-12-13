@@ -15,11 +15,12 @@ def skeleton : Code → Code
   | .call _ k => .call 0 (skeleton k)
   | .op op k => .op op (skeleton k)
   | .test a b k => .test (skeleton a) (skeleton b) (skeleton k)
+  | .index r k => .index r (skeleton k)
   | .display k => .display (skeleton k)
 
 def operands : Code → List Nat → List Nat
   | .ret,tail | .stop,tail => tail
-  | .load _ k,tail | .action _ k,tail | .push _ k,tail | .op _ k,tail | .display k,tail => operands k tail
+  | .load _ k,tail | .action _ k,tail | .push _ k,tail | .op _ k,tail | .index _ k,tail | .display k,tail => operands k tail
   | .save _ b k,tail => operands b (operands k tail)
   | .call i k,tail => i :: operands k tail
   | .test a b k,tail => operands a (operands b (operands k tail))
@@ -31,6 +32,7 @@ def refill : Code → List Nat → Option (Code × List Nat)
   | .load i k,xs => (refill k xs).map fun (q,r) => (.load i q,r)
   | .push v k,xs => (refill k xs).map fun (q,r) => (.push v q,r)
   | .op op k,xs => (refill k xs).map fun (q,r) => (.op op q,r)
+  | .index view k,xs => (refill k xs).map fun (q,r) => (.index view q,r)
   | .display k,xs => (refill k xs).map fun (q,r) => (.display q,r)
   | .call _ k,i::xs => (refill k xs).map fun (q,r) => (.call i q,r)
   | .call ..,[] => none
@@ -55,7 +57,7 @@ theorem operands_bound (c xs) :
   | action p k ih =>
     have := ih xs
     simp only [operands,words]; omega
-  | load _ k ih | push _ k ih | op _ k ih | display k ih | call _ k ih =>
+  | load _ k ih | push _ k ih | op _ k ih | index _ k ih | display k ih | call _ k ih =>
     have h := ih xs
     simp only [operands,words,List.length_cons]
     omega
@@ -79,7 +81,7 @@ theorem shared (b l e) {k h} (eq : skeleton k = skeleton h) :
     apply ia
     simp only [skeleton,eq]
     rw [ib _ rfl]
-  | call _ _ _ ih | display _ _ ih =>
+  | call _ _ _ ih | index _ _ _ ih | display _ _ ih =>
     apply ih
     simp only [skeleton,eq]
   | binary _ _ _ _ ia ib =>
@@ -128,13 +130,14 @@ theorem call_sites (e : Expr) (k xs) :
   | cover _ _ _ ih =>
     have := ih k xs
     simp only [emit,Expr.targets,List.length_append]; omega
+  | index x r a ih => exact ih (.index r k) xs
   | display x a ih => exact ih (.display k) xs
   | abort x a ih =>
     have := ih .stop xs
     have keep (c : Code) (ys : List Nat) : ys.length ≤ (operands c ys).length := by
       induction c generalizing ys with
       | ret | stop => exact Nat.le_refl _
-      | action _ k ik | push _ k ik | load _ k ik | op _ k ik | display k ik => exact ik ys
+      | action _ k ik | push _ k ik | load _ k ik | op _ k ik | index _ k ik | display k ik => exact ik ys
       | call _ k ik => exact Nat.le_succ_of_le (ik ys)
       | save _ b k ib ik => exact Nat.le_trans (ik ys) (ib _)
       | test p q k ip iq ik => exact Nat.le_trans (ik ys) (Nat.le_trans (iq _) (ip _))

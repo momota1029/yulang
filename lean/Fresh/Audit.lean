@@ -10121,7 +10121,9 @@ open Lean in
 run_cmd do
   for name in [``Yulang.FiniteReachability.work, ``Yulang.FiniteReachability.reference,
       ``Yulang.CastGraph.Registry.find_exact, ``Yulang.Casts.accepts_exact,
-      ``Fresh.Weak.Program.infer, ``Fresh.Weak.end_to_end] do
+      ``Fresh.Weak.Program.infer, ``Fresh.Weak.end_to_end,
+      ``Fresh.Interval.UnionFlow.ListSpan.shared_reads, ``Fresh.Interval.UnionFlow.ListSpan.indexed_code,
+      ``Fresh.Interval.UnionFlow.ListSpan.safe] do
     for a in ← collectAxioms name do
       unless a == ``propext || a == ``Quot.sound do
         throwError "{name} depends on unexpected axiom {a}"
@@ -10221,3 +10223,37 @@ def stop : Machine Nat :=
     | .error msg => msg == "11"
     | _ => false
 end Fresh.Weak.Tests
+
+#print axioms Fresh.Interval.UnionFlow.ListSpan.get_exact
+#print axioms Fresh.Interval.UnionFlow.ListSpan.missing
+#print axioms Fresh.Interval.UnionFlow.ListSpan.obtains
+#print axioms Fresh.Interval.UnionFlow.ListSpan.principal
+#print axioms Fresh.Interval.UnionFlow.ListSpan.abort_iff
+#print axioms Fresh.Interval.UnionFlow.ListSpan.safe
+#print axioms Fresh.Interval.UnionFlow.ListSpan.layout_exact
+#print axioms Fresh.Interval.UnionFlow.ListSpan.shared_reads
+#print axioms Fresh.Interval.UnionFlow.ListSpan.allocation
+#print axioms Fresh.Interval.UnionFlow.ListSpan.read_equiv
+#print axioms Fresh.Interval.UnionFlow.ListSpan.indexed_code
+#print axioms Fresh.Interval.UnionFlow.ListSpan.observed
+#print axioms Fresh.Interval.UnionFlow.slotEdges_eq
+#print axioms Fresh.Interval.UnionFlow.weight_slots
+#print axioms Fresh.Interval.UnionFlow.Specialize.elements_exact
+
+namespace Fresh.Interval.UnionFlow.ListSpan.Tests
+def readTwo (key : Expr) : Expr :=
+  allocate 3 (.index 7 ⟨3,2⟩ key) [.lit 1 (.num 9),.lit 2 (.text "s")]
+def test (e : Expr) := exec (fun _ _ => .stuck) (fun _ => .bit true) (emit e .ret) []
+def check (e : Expr) (a : Base) :=
+  ((Module.mk [0] fun _ => ⟨0,e⟩).build 0 a).program.map fun p => atoms.filter p.returns
+#guard check (readTwo (.read 0)) .int == some [.int,.str]
+#guard check (readTwo (.read 0)) .bool == none
+#guard check (.index 2 ⟨0,2⟩ (.lit 1 (.num 0))) .int == none
+#guard check (.index 2 ⟨1,0⟩ (.lit 1 (.num 0))) .bool == some []
+#guard test (readTwo (.lit 6 (.num 1))) == .ok (.text "s")
+#guard test (readTwo (.lit 6 (.num (-1)))) == .abort "index -1 out of bounds for length 2"
+#guard test (readTwo (.lit 6 (.num 2))) == .abort "index 2 out of bounds for length 2"
+#guard test (readTwo (.abort 6 (.lit 5 (.text "key")))) == .abort "key"
+#guard test (allocate 3 (.index 7 ⟨3,2⟩ (.lit 6 (.num 0)))
+  [.lit 1 (.num 9),.abort 2 (.lit 5 (.text "second"))]) == .abort "second"
+end Fresh.Interval.UnionFlow.ListSpan.Tests

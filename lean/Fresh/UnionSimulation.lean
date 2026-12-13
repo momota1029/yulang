@@ -93,6 +93,13 @@ theorem simulation {b src dst} (routes : Routes b src dst)
         exact ⟨by simpa only [plan,frozen,den,Bool.or_eq_true] using
           (Or.inl h.1 : den (plan b l yes).out k ∨ den (plan b l no).out k),sub _ (.inl h.2)⟩
     | _ => contradiction
+  | index x r a ih =>
+    apply (ih ty.1 env).step
+    intro v hit
+    refine ⟨rfl,ListSpan.safe ?_ (ty.2.1 _ hit.2)⟩
+    intro j m
+    have e := env j (ty.2.2 j m).1
+    exact ⟨(elements_exact ..).mpr ⟨j,m,e.1⟩,(ty.2.2 j m).2 _ e.2⟩
   | display x a ih =>
     apply (ih ty.1 env).step
     exact fun v _ => ⟨rfl,decide_eq_true rfl,ty.2⟩

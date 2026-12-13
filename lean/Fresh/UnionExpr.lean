@@ -27,6 +27,20 @@ structure ArmUse where
   nullary : Bool
   deriving Repr
 
+/-- A list whose elements have already been evaluated into consecutive
+    scalar locals. An alias shares both the range and its element values. -/
+structure ListSpan where
+  start : Nat
+  count : Nat
+  deriving Repr, DecidableEq
+
+def ListSpan.slots (r : ListSpan) := List.range' r.start r.count
+
+/-- The element type must cover every slot, including those not chosen
+    by a particular index. The condition does not depend on the alphabet. -/
+def ListSpan.Fits {α : Type} (r : ListSpan) (ns : List Nat) (s : Env α) (t : Ty α) :=
+  ∀ j ∈ r.slots, j ∈ ns ∧ Sub (s j) t
+
 inductive Expr where
   | lit (x : Nat) (v : Value)
   | action (x : Nat) (block : Action)
@@ -35,6 +49,7 @@ inductive Expr where
   | call (x target : Nat) (arg : Expr)
   | binary (x : Nat) (op : Op) (a b : Expr)
   | branch (x : Nat) (test yes no : Expr)
+  | index (x : Nat) (span : ListSpan) (arg : Expr)
   | display (x : Nat) (arg : Expr)
   | abort (x : Nat) (message : Expr)
   | cover (x : Nat) (arms : List ArmUse) (body : Expr)
@@ -42,7 +57,7 @@ inductive Expr where
 
 def Expr.slot : Expr → Nat
   | .lit x _ | .action x _ | .read x | .call x .. | .binary x .. | .branch x ..
-  | .display x _ | .abort x _ | .cover x .. => x
+  | .index x .. | .display x _ | .abort x _ | .cover x .. => x
   | .bind _ _ b => b.slot
 
 inductive Target where
@@ -74,6 +89,7 @@ def Typed (use : Accept) (s : Env Base) : List Nat → Expr → Prop
     Sub (s a.slot) (atom op.input) ∧ Sub (s b.slot) (atom op.input) ∧ s x op.output
   | ns, .branch x c a b => Typed use s ns c ∧ Sub (s c.slot) (atom .bool) ∧
     Typed use s ns a ∧ Typed use s ns b ∧ Sub (join (s a.slot) (s b.slot)) (s x)
+  | ns, .index x r a => Typed use s ns a ∧ Sub (s a.slot) (atom .int) ∧ r.Fits ns s (s x)
   | ns, .display x a => Typed use s ns a ∧ s x .str
   | ns, .abort x a => Typed use s ns a ∧ Sub (s a.slot) (atom .str) ∧ s x = never
   | ns, .cover x us a => Typed use s ns a ∧ Sub (s a.slot) (s x) ∧ ∀ u ∈ us, u.Check use s x
@@ -110,6 +126,10 @@ def armRequests (t : Table) (x : Nat) : List ArmUse → Graph → Graph
     let tail := armRequests t x us g
     request (t u.target) u.param x (if u.nullary then seed u.param .bool tail else tail)
 
+def slotEdges (ns : List Nat) (x : Nat) : List Nat → Graph → Graph
+  | [], g => g
+  | j::js, g => if j ∈ ns then edge j x (slotEdges ns x js g) else invalid g
+
 def generate (t : Table) : List Nat → Expr → Graph → Graph
   | _, .lit i v, g => seed i v.kind g
   | _, .action i x, g => addAction i x g
@@ -123,6 +143,7 @@ def generate (t : Table) : List Nat → Expr → Graph → Graph
   | ns, .branch x c a b, g =>
     generate t ns c (need c.slot .bool (generate t ns a (generate t ns b
       (edge a.slot x (edge b.slot x g)))))
+  | ns, .index x r a, g => generate t ns a (need a.slot .int (slotEdges ns x r.slots g))
   | ns, .display x a, g => generate t ns a (seed x .str g)
   | ns, .abort x a, g => generate t ns a (need a.slot .str (bottom x g))
   | ns, .cover x us a, g => generate t ns a (edge a.slot x (armRequests t x us g))
@@ -199,10 +220,18 @@ theorem armRequests_eq (t x us) :
     cases h : u.nullary <;>
       simp [armRequests,request_eq,h,seed_eq,ih,ArmUse.Check,and_assoc,and_left_comm,and_comm]
 
+theorem slotEdges_eq (ns x js) :
+    Models (slotEdges ns x js g) s ↔
+      (∀ j ∈ js, j ∈ ns ∧ Sub (s j) (s x)) ∧ Models g s := by
+  induction js with
+  | nil => simp [slotEdges]
+  | cons j js ih =>
+    by_cases h : j ∈ ns <;> simp [slotEdges,h,impossible,edge_eq,ih,and_assoc]
+
 theorem generate_exact (t ns e) :
     Models (generate t ns e g) s ↔ Typed (accepts t s) s ns e ∧ Models g s := by
   induction e generalizing ns g with
   | read i => by_cases h : i ∈ ns <;> simp [h,generate,Typed,impossible]
-  | _ => simp only [generate,Typed, *,seed_eq,addAction_eq,edge_eq,need_eq,request_eq,armRequests_eq,bottom_eq,join_eq,and_assoc]
+  | _ => simp only [generate,Typed, *,ListSpan.Fits,slotEdges_eq,seed_eq,addAction_eq,edge_eq,need_eq,request_eq,armRequests_eq,bottom_eq,join_eq,and_assoc]
 
 end Fresh.Interval.UnionFlow

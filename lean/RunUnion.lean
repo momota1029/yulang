@@ -56,7 +56,7 @@ def actions (i : Nat) : Code → List (Nat × Json) → List (Nat × Json)
   | .test a b k,t => actions i a (actions i b (actions i k t))
   | .ret,t | .stop,t => t
   | .push _ k,t | .action none k,t | .load _ k,t | .call _ k,t
-  | .op _ k,t | .display k,t => actions i k t
+  | .op _ k,t | .index _ k,t | .display k,t => actions i k t
 
 def compareProgram (src : String) (program : Tail.Package 0) (fuel : Nat)
     (rejection : Option Json := none) : IO Unit := do

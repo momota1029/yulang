@@ -89,6 +89,15 @@ theorem scalar_sim {r t f g b mem ns e} (ty : Typed r t ns e)
     obtain ⟨ca,d⟩ := List.forall_mem_append.mp calls
     obtain ⟨c,a⟩ := List.forall_mem_append.mp ca
     simp only [eval,ic ty.1 h c,ia ty.2.2.1 h a,id ty.2.2.2.1 h d]
+  | index _ r _ ih =>
+    have agree : r.slots.map b = r.slots.map mem :=
+      List.map_congr_left fun j m => h j (ty.2.2 j m).1
+    have get (i : Int) : r.get b i = r.get mem i := by
+      rw [ListSpan.get_exact,ListSpan.get_exact,agree]
+    rw [eval,eval,ih ty.1 h calls]
+    apply congrArg (Outcome.bind _)
+    funext v
+    cases v <;> simp only [ListSpan.read,get]
   | display _ _ ih | abort _ _ ih => exact congrArg (fun x : Outcome => x.bind _) (ih ty.1 h calls)
   | cover _ _ _ ih => exact ih ty.1 h (List.forall_mem_append.mp calls).2
 

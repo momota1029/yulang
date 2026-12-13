@@ -11,6 +11,7 @@ def Expr.nodes : Expr → Nat
   | .bind _ a b | .binary _ _ a b => a.nodes + b.nodes + 1
   | .branch _ c a b => c.nodes + a.nodes + b.nodes + 1
   | .cover _ us a => a.nodes + 2 * us.length + 1
+  | .index _ r a => a.nodes + r.count + 1
   | .call _ _ a | .display _ a | .abort _ a => a.nodes + 1
 
 def weight (g : Graph) := g.seeds.length + g.bans.length + 2 * g.edges.length
@@ -58,6 +59,16 @@ theorem weight_arms (t x us g) :
     split
     · rw [weight_seed]; omega
     · omega
+
+theorem weight_slots (ns x js g) :
+    weight (slotEdges ns x js g) ≤ weight g + 4 * js.length := by
+  induction js with
+  | nil => exact Nat.le_refl _
+  | cons j js ih =>
+    rw [slotEdges,List.length_cons]
+    split
+    · rw [weight_edge]; omega
+    · exact Nat.le_trans (weight_invalid _) (by omega)
 
 theorem weight_expr (t ns e g) :
     weight (generate t ns e g) ≤ weight g + 8 * e.nodes := by
@@ -111,6 +122,14 @@ theorem weight_expr (t ns e g) :
     refine Nat.le_trans (ih ..) ?_
     rw [weight_edge]
     have := weight_arms t x us g
+    omega
+  | index x r a ih =>
+    rw [generate,Expr.nodes]
+    refine Nat.le_trans (ih ..) ?_
+    have upper : weight (need a.slot .int (slotEdges ns x r.slots g)) ≤
+        weight (slotEdges ns x r.slots g) + 3 := weight_limit ..
+    have h := weight_slots ns x r.slots g
+    have sz : r.slots.length = r.count := by simp [ListSpan.slots]
     omega
   | display x a ih =>
     rw [generate,Expr.nodes]
