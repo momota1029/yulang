@@ -14,6 +14,7 @@ pub mod cases;
 mod declarations;
 mod expressions;
 mod fields;
+mod list;
 pub mod local;
 mod message;
 mod operators;
@@ -53,6 +54,7 @@ pub enum Cause {
     InvalidConstruction,
     Arity,
     IntegerRange,
+    FloatRange,
     Type(Error),
     Recursive(crate::recursive::Error),
     Branch(crate::recursive::branch::Error),

@@ -44,6 +44,25 @@ cargo run -q --locked -p yu-core --no-default-features --features jit --example 
   構文木の変換、JSON と機械語は証明に含まない。
   [照合用の入力](../../lean/RunScalar.lean) で Lean と Rust の出力を比較する。
 
+## リストの要素型と弱い中心
+
+[Prelude::list_builder と list_literal](src/effect/nominal/syntax/list.rs) は
+`my f x = [1, x]` のような単独の定義と、`[1]` のようなリスト式をそれぞれ解析する。
+[Builder](src/interval/list.rs) は引数を参照するか、引数を使わずに入る型、すべての要素の位置を保持する。
+前者の定義では `copies()` が真、`fixed()` が `["int"]` となる。型は `'a -> list ('a | int)` である。
+
+1. `bind(center, argument)` は末尾の `[]` に由来する中心を一つ持つ。呼び出し側が新しい番号を
+   割り当て、計算した同じ値の使用には一つの `Binding` を共有する。`[1]` の下界は `int` となる。
+2. `require` は期待型が決まった時に、渡された互換性・変換の検査を各要素の元の位置で行う。
+   union の全候補が通れば一つの型に固定する。エラーは呼び出し側で伝播する。
+3. ファイル末尾で `finish` を呼ぶ。未決なら、変換なしで元の型を重複のない列にする。
+   `[]` では列が空になる。これだけで外部に公開できる型が決まるとは限らない。
+
+[テスト](tests/list_builder.rs) には `float`、`frac`、追加の型名、`list user_id` の構築位置がある。
+引数に渡す型の識別子は固定の列挙を持たない。ソースの要素は整数、浮動小数点数、真偽値、
+補間のない文字列、引数の参照に限る。型検査と変換位置の計画までを扱い、任意の式の型推論、
+cast 規則の探索と実行、リストの実行時表現は含まない。
+
 ## 分岐に文字列と never があるとき
 
 [run_program](examples/run_program.rs) は最後の式の型を実行前に表示できる。

@@ -10,6 +10,7 @@ mod closure;
 mod decision;
 mod deferred;
 pub mod exports;
+pub mod list;
 pub(crate) mod projection;
 mod rows;
 mod walk;
