@@ -164,6 +164,15 @@ impl Build<'_> {
             }
             Draft::Branch(c, a, b) => Expr::Branch(recur(c)?, recur(a)?, recur(b)?),
             Draft::Binary(op, a, b) => Expr::Binary(*op, recur(a)?, recur(b)?),
+            Draft::Case(plan, input) => {
+                if let Some(i) = plan.targets().find(|&i| self.graph.open(i)) {
+                    return Err(self.graph.unhandled(i, site));
+                }
+                Expr::Case(
+                    plan.clone(),
+                    Box::new(input.try_map(&mut |x| self.scalar(x, site))?),
+                )
+            }
             Draft::Display(a) => Expr::Display(recur(a)?),
             Draft::Abort(a) => Expr::Abort(recur(a)?),
             Draft::Action(x) => match x.as_ref() {

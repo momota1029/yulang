@@ -62,10 +62,36 @@ EOF
 
 [Prelude::compile_program](src/effect/nominal/syntax/branch.rs) は単引数関数、相互再帰、
 順に評価する値束縛、非末尾呼び出し、整数の `+`・`-`・`==`、通常の文字列補間、
-`if` と真偽値の二腕の `case` を扱う。関数が外側の計算済みの値を捕捉する場合や、
+`if`、真偽値の二腕の `case`、下記の enum の `case` を扱う。関数が外側の計算済みの値を捕捉する場合や、
 ユーザー定義の表示変換は対象外。再帰群をまたぐ呼び出しでは
 [型の上下限と引数から結果への依存](src/recursive/branch/infer.rs) を使う。
 [VM](src/recursive/branch/vm.rs) はタグ付きの値を使い、入口を含む呼び出しの深さを制限する。
+
+### enum の型引数を再帰関数の戻り型から推論する
+
+```sh
+cargo run -q --locked -p yu-core --features syntax --example run_program -- --type <<'EOF'
+my walk n = if n == 0: "done" else: walk (n - 1)
+my get v = case v: nil -> builtin::abort "missing", just x -> x
+get (just (walk 3))
+EOF
+```
+
+推論結果は `str`。実行すると `done` を返す。入力を `get nil` に変えると結果の型は
+`never` となり、実行時に `missing` で異常終了する。各呼び出しでは型引数ごとに新しい区間を作る。
+[同じ型引数を持つタグの例](tests/union_cases.rs) では、選択されない腕からも上界が伝わる。
+
+[構文の変換](src/effect/nominal/syntax/branch/dispatch.rs) は、単引数関数が引数を直ちに
+`case` で分解する場合と、呼び出し側に直接書いた `case` を扱う。対象は引数なしのタグ、
+型引数を一つ受け取るタグ、その構築式を選ぶ `if`。prelude の `opt` と `result` に加え、
+`enum` と `use` をファイル先頭に置ける。複数の型引数を持つ宣言も使える。
+構築した enum 自体を変数に保持したり関数から返したりする場合、腕で外側の局所変数を捕捉する場合、
+腕の未処理の要求を呼び出し元に渡す場合には対応していない。
+
+[各関数の表](src/recursive/branch/cases.rs) はタグごとに先頭の腕を保存し、
+[制約の生成](src/recursive/branch/compile.rs) は全腕を検査する。
+型検査にだけ必要な呼び出しには、保存した命令も呼び出し先の番号も要らない。
+[Lean の型判断](../../lean/Fresh/UnionCase.lean) は腕を関数にして番号を割り当てた後から始まる。
 
 ### 再帰関数の中で effect 行から method を選ぶ
 

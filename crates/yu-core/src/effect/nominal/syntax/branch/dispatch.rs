@@ -1,0 +1,135 @@
+//! Resolve an enum consumer once. Each use shares the arm definitions
+//! and allocates fresh interval centers, including on forward references.
+use super::super::{
+    case_table, children, declarations,
+    expressions::{argument, strip},
+    identifier,
+};
+use super::{Cause, Diagnostic, Expr, K, Node, Scope, error, one, unsupported};
+use crate::{
+    effect::nominal::{Error, Key},
+    recursive::branch::cases::{Input, Plan},
+};
+use std::sync::Arc;
+
+pub(super) type Arms = Vec<(Option<String>, Node)>;
+
+pub(super) fn resolve(
+    types: &declarations::Scope,
+    param: &str,
+    rhs: &Node,
+    start: usize,
+) -> Result<Option<(Arc<Plan>, Arms)>, Diagnostic> {
+    let Ok(case) = one(rhs, K::CaseExpression) else {
+        return Ok(None);
+    };
+    let [subject, block] = children(&case, [K::CaseScrutinee, K::CaseBlock])?;
+    let chain = strip(&one(&subject, K::OperatorChain)?)?;
+    let Ok(id) = one(&chain, K::IdentifierExpression) else {
+        return Ok(None);
+    };
+    if identifier(&id)? != param {
+        return Ok(None);
+    }
+    resolve_block(types, &block, start)
+}
+
+fn resolve_block(
+    types: &declarations::Scope,
+    block: &Node,
+    start: usize,
+) -> Result<Option<(Arc<Plan>, Arms)>, Diagnostic> {
+    let mut owner = None;
+    let mut rows = Vec::new();
+    let mut arms = Vec::new();
+    for arm in block.children().filter(|n| n.kind() != K::CaseArmSeparator) {
+        if owner.is_none() {
+            let [pat, _] = children(&arm, [K::Pattern, K::OperatorChain])?;
+            if let Ok(head) = one(&pat, K::IdentifierPattern)
+                && matches!(identifier(&head)?.as_str(), "true" | "false")
+            {
+                return Ok(None);
+            }
+        }
+        let row = case_table::pattern(types, &arm, owner)?;
+        owner = Some(row.owner);
+        rows.push((
+            Key {
+                owner: row.owner,
+                tag: row.tag,
+            },
+            start + arms.len(),
+        ));
+        arms.push((row.binder, row.rhs));
+    }
+    let owner = owner.ok_or_else(|| unsupported(block))?;
+    let plan = Plan::resolve(&types.decl(owner), rows).map_err(|e| {
+        let name = match &e {
+            Error::Missing(key) => types.qualified(*key),
+            _ => None,
+        };
+        Diagnostic {
+            constructor: name,
+            ..error(block, Cause::Type(e))
+        }
+    })?;
+    Ok(Some((Arc::new(plan), arms)))
+}
+
+impl<A> Scope<'_, A> {
+    pub(super) fn inline_case(
+        &mut self,
+        test: &Node,
+        block: &Node,
+    ) -> Result<Option<Expr<A>>, Diagnostic> {
+        let offset = self.lifted.len();
+        let Some((plan, arms)) = resolve_block(self.types, block, self.base + offset)? else {
+            return Ok(None);
+        };
+        // Reserve the indices before descending into nested cases.
+        self.lifted.resize_with(offset + arms.len(), || None);
+        for (i, (binder, rhs)) in arms.into_iter().enumerate() {
+            let f = self.function(binder.unwrap_or_default(), &rhs)?;
+            self.lifted[offset + i] = Some((f, rhs));
+        }
+        Ok(Some(self.dispatch(plan, &one(test, K::OperatorChain)?)?))
+    }
+
+    pub(super) fn dispatch(&mut self, f: Arc<Plan>, arg: &Node) -> Result<Expr<A>, Diagnostic> {
+        let input = self.input(f.owner(), arg)?;
+        Ok(Expr::Case(f, Box::new(input)))
+    }
+
+    fn input(&mut self, owner: usize, node: &Node) -> Result<Input<A>, Diagnostic> {
+        let chain = strip(node)?;
+        let mut parts = chain.children().peekable();
+        let head = parts.next().ok_or_else(|| unsupported(&chain))?;
+        if head.kind() == K::IfExpression && parts.peek().is_none() {
+            let [yes, no] = children(&head, [K::IfArm, K::ElseArm])?;
+            let [cond, left] = children(&yes, [K::Condition, K::OperatorChain])?;
+            let right = one(&no, K::OperatorChain)?;
+            return Ok(Input::Branch(
+                self.expr(&one(&cond, K::OperatorChain)?)?,
+                Box::new(self.input(owner, &left)?),
+                Box::new(self.input(owner, &right)?),
+            ));
+        }
+        if head.kind() != K::IdentifierExpression {
+            return Err(unsupported(&head));
+        }
+        let path = parts.next_if(|p| p.kind() == K::PathTail);
+        let key = self
+            .types
+            .resolve(&head, path.as_ref())?
+            .ok_or_else(|| unsupported(&head))?;
+        if key.owner != owner {
+            return Err(error(&head, Cause::WrongEnum));
+        }
+        let arg = parts.next();
+        if self.types.unary(key) != arg.is_some() || parts.next().is_some() {
+            return Err(error(&chain, Cause::Arity));
+        }
+        let value = arg.map(|x| self.expr(&argument(&x)?)).transpose()?;
+        Ok(Input::Make(key, value))
+    }
+}

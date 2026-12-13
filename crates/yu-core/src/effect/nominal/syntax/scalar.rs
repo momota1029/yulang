@@ -86,6 +86,14 @@ impl Prelude {
         &self,
         node: &Node,
     ) -> Result<(String, Option<String>, Node), Diagnostic> {
+        self.binding_in(node, &self.exports)
+    }
+
+    pub(super) fn binding_in(
+        &self,
+        node: &Node,
+        types: &super::declarations::Scope,
+    ) -> Result<(String, Option<String>, Node), Diagnostic> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         if !tokens(&head).map(|t| t.kind()).eq([K::MyKw, K::Equals]) {
             return Err(unsupported(&head));
@@ -98,13 +106,13 @@ impl Prelude {
             .ok_or_else(|| unsupported(&pattern))?;
         let name = identifier(&id)?;
         if matches!(name.as_str(), "_" | "true" | "false" | "builtin")
-            || self.exports.resolve(&id, None)?.is_some()
+            || types.resolve(&id, None)?.is_some()
         {
             return Err(unsupported(&id));
         }
         let param = params
             .next()
-            .map(|p| self.exports.binding(&p).map(|x| x.unwrap_or_default()))
+            .map(|p| types.binding(&p).map(|x| x.unwrap_or_default()))
             .transpose()?;
         if let Some(extra) = params.next() {
             return Err(error(&extra, Cause::Arity));

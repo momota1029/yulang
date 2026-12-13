@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
 pub mod action;
+pub mod cases;
 mod compact;
 mod compile;
 mod image;
@@ -31,6 +32,7 @@ pub enum Expr<A = Box<action::Closed>> {
     Call(usize, Box<Expr<A>>),
     Binary(Op, Box<Expr<A>>, Box<Expr<A>>),
     Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
+    Case(Arc<cases::Plan>, Box<cases::Input<A>>),
     Display(Box<Expr<A>>),
     Abort(Box<Expr<A>>),
 }
@@ -65,6 +67,7 @@ pub struct Program {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     MissingTarget(usize),
+    Case(crate::effect::nominal::Error),
     Unbound(usize),
     Inconsistent,
 }

@@ -69,6 +69,51 @@ impl<M> Plan<M> {
     }
 }
 
+pub(super) struct Pattern {
+    pub owner: usize,
+    pub tag: usize,
+    pub field: Option<usize>,
+    pub binder: Option<String>,
+    pub rhs: Node,
+}
+
+pub(super) fn pattern<C: Context>(
+    cx: &C,
+    arm: &Node,
+    expected: Option<usize>,
+) -> Result<Pattern, C::Error> {
+    let mut pair = arm.children();
+    let (Some(pat), Some(rhs), None) = (pair.next(), pair.next(), pair.next()) else {
+        return Err(cx.fail(arm, Fault::Unsupported));
+    };
+    if arm.kind() != K::CaseArm || pat.kind() != K::Pattern || rhs.kind() != K::OperatorChain {
+        return Err(cx.fail(arm, Fault::Unsupported));
+    }
+    let mut parts = pat.children().peekable();
+    let head = parts
+        .next()
+        .filter(|n| n.kind() == K::IdentifierPattern)
+        .ok_or_else(|| cx.fail(&pat, Fault::Unsupported))?;
+    let path = parts.next_if(|n| n.kind() == K::PatternPathTail);
+    let (owner, tag) = cx.resolve(&head, path.as_ref())?;
+    if expected.is_some_and(|i| i != owner) {
+        return Err(cx.fail(&pat, Fault::WrongEnum));
+    }
+    let field = cx.layout(owner).1[tag];
+    let tail = parts.next();
+    if tail.is_some() != field.is_some() || parts.next().is_some() {
+        return Err(cx.fail(&pat, Fault::Arity));
+    }
+    let binder = tail.as_ref().map(|n| cx.binder(n)).transpose()?.flatten();
+    Ok(Pattern {
+        owner,
+        tag,
+        field,
+        binder,
+        rhs,
+    })
+}
+
 pub(super) fn lower<C: Context>(
     cx: &C,
     block: &Node,
@@ -76,31 +121,17 @@ pub(super) fn lower<C: Context>(
 ) -> Result<Plan<C::Message>, C::Error> {
     let mut plan = None;
     for arm in block.children().filter(|n| n.kind() != K::CaseArmSeparator) {
-        let mut pair = arm.children();
-        let (Some(pat), Some(rhs), None) = (pair.next(), pair.next(), pair.next()) else {
-            return Err(cx.fail(&arm, Fault::Unsupported));
-        };
-        if arm.kind() != K::CaseArm || pat.kind() != K::Pattern || rhs.kind() != K::OperatorChain {
-            return Err(cx.fail(&arm, Fault::Unsupported));
-        }
-        let mut parts = pat.children().peekable();
-        let head = parts
-            .next()
-            .filter(|n| n.kind() == K::IdentifierPattern)
-            .ok_or_else(|| cx.fail(&pat, Fault::Unsupported))?;
-        let path = parts.next_if(|n| n.kind() == K::PatternPathTail);
-        let (owner, tag) = cx.resolve(&head, path.as_ref())?;
-        let (arity, layout) = cx.layout(owner);
-        let t = plan.get_or_insert_with(|| Plan::new(owner, arity, layout.len(), args.len()));
-        if t.owner != owner {
-            return Err(cx.fail(&pat, Fault::WrongEnum));
-        }
-        let field = layout[tag];
-        let tail = parts.next();
-        if tail.is_some() != field.is_some() || parts.next().is_some() {
-            return Err(cx.fail(&pat, Fault::Arity));
-        }
-        let binder = tail.as_ref().map(|n| cx.binder(n)).transpose()?.flatten();
+        let Pattern {
+            owner,
+            tag,
+            field,
+            binder,
+            rhs,
+        } = pattern(cx, &arm, plan.as_ref().map(|p: &Plan<_>| p.owner))?;
+        let t = plan.get_or_insert_with(|| {
+            let (arity, layout) = cx.layout(owner);
+            Plan::new(owner, arity, layout.len(), args.len())
+        });
         let action = body(cx, &rhs, binder.as_deref(), args)?;
         match action {
             Action::Payload => t.params[field.expect("payload binder")] = true,

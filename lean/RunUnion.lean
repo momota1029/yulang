@@ -298,7 +298,148 @@ def callers : IO Unit := do
 
 end Methods
 
+namespace EnumCalls
+
+def make (tag : Nat) (e : Expr) : Cases.Input := .make ⟨0,tag⟩ (some e)
+
+def call (layout : List (Option Nat)) (arity : Nat) (input : Cases.Input)
+    (a b : Expr) (src : String) : IO Unit := do
+  let site : Cases.Site := ⟨⟨0,arity,layout⟩,[⟨⟨0,0⟩,1⟩,⟨⟨0,1⟩,2⟩],input,40,44⟩
+  let some c := site.validate | throw (IO.userError src)
+  compareProgram src {
+    names := [0,1,2]
+    decl := fun
+      | 0 => ⟨0,.dispatch c⟩
+      | 1 => ⟨10,.scalar a⟩
+      | _ => ⟨20,.scalar b⟩
+    steps := fun _ => []
+    fuel := 80 } 80
+
+def compare : IO Unit := do
+  let int := Expr.binary 11 .add (.read 10) (.lit 12 (.num 1))
+  for flag in [true,false] do
+    let test := Expr.lit 1 (.bit flag)
+    for (s,v) in [("3",Value.num 3),("false",.bit false),("\"s\"",.text "s")] do
+      let value := Expr.lit 2 v
+      let arg := Cases.Input.branch test (make 1 value) (.make ⟨0,0⟩ none)
+      for (text,exit) in [("0",Expr.lit 11 (.num 0)),("builtin::abort \"nil\"",.abort 11 (.lit 12 (.text "nil")))] do
+        call [none,some 0] 1 arg exit (.read 20)
+          ("my get v = case v: nil -> " ++ text ++ ", just x -> x\nget (if " ++
+            toString flag ++ ": just " ++ s ++ " else: nil)")
+      let both := Cases.Input.branch test (make 1 value) (make 0 (.lit 3 (.num 3)))
+      for shared in [true,false] do
+        let decl := if shared then "enum pair 'a = l 'a | r 'a" else "enum pair 'a 'b = l 'a | r 'b"
+        call [some 0,some (if shared then 0 else 1)] (if shared then 1 else 2)
+          both int (.read 20)
+          (decl ++ "\nmy get v = case v: pair::l x -> x + 1, pair::r x -> x\n" ++
+            "get (if " ++ toString flag ++ ": pair::r " ++ s ++ " else: pair::l 3)")
+      call [some 0,some 1] 2 both int (.read 20)
+        ("my get v = case v: ok x -> x + 1, err y -> y\nget (if " ++
+          toString flag ++ ": err " ++ s ++ " else: ok 3)")
+    let payload := Expr.action 3 (Action.prepare 80 (Methods.chain (Methods.request flag)))
+    call [none,some 0] 1 (make 1 payload)
+      (.abort 11 (.lit 12 (.text "nil"))) (.read 20)
+      (Methods.definitions ++ "my get v = case v: nil -> builtin::abort \"nil\", just x -> x\n" ++
+        "get (just ((ask::choose " ++ toString flag ++ ").run.finish))")
+  -- The unchosen, non-forwarding arm still contributes an int. It is
+  -- checked at never when no value of that parameter is constructed.
+  call [some 0,some 1] 2 (make 1 (.lit 1 (.text "x"))) int (.read 20)
+    "my get v = case v: ok x -> x + 1, err y -> y\nget (err \"x\")"
+  for n in [0,1,3,8] do
+    let arg := make 1 (.call 1 1 (.lit 2 (.num n)))
+    let site : Cases.Site := ⟨⟨0,1,[none,some 0]⟩,[⟨⟨0,0⟩,2⟩,⟨⟨0,1⟩,3⟩],arg,40,42⟩
+    let some c := site.validate | throw (IO.userError "opt")
+    let src := "my rec n = if n == 0: \"done\" else: rec (n - 1)\n" ++
+      "my get v = case v: nil -> false, just x -> x\nget (just (rec " ++ toString n ++ "))"
+    let d := parity 4 1 (.lit 11 (.text "done"))
+    compareProgram src {
+      names := [0,1,2,3]
+      decl := fun
+        | 0 => ⟨0,.dispatch c⟩
+        | 1 => ⟨d.param,.scalar d.body⟩
+        | 2 => ⟨12,.scalar (.lit 13 (.bit false))⟩
+        | _ => ⟨14,.scalar (.read 14)⟩
+      steps := fun _ => []
+      fuel := 80 } 80
+
+def recursive : IO Unit := do
+  let sub := Expr.binary 11 .sub (.read 10) (.lit 12 (.num 1))
+  let test := Expr.binary 13 .eq (.read 10) (.lit 14 (.num 0))
+  let argument := Cases.Input.branch test (.make ⟨0,0⟩ none) (make 1 sub)
+  let opt (i x) : Cases.Site :=
+    ⟨⟨0,1,[none,some 0]⟩,[⟨⟨0,0⟩,1⟩,⟨⟨0,1⟩,2⟩],x,i,i+2⟩
+  let some step := (opt 15 argument).validate | throw (IO.userError "recursive step")
+  for n in [0,1,2,3,5,8] do
+    let some entry := (opt 18 (make 1 (.lit 1 (.num n)))).validate | throw (IO.userError "recursive start")
+    let src := "my again m = case m: nil -> 0, just x -> step x\n" ++
+      "my step x = again (if x == 0: nil else: just (x - 1))\nagain (just " ++ toString n ++ ")"
+    compareProgram src {
+      names := [0,1,2,3]
+      decl := fun
+        | 0 => ⟨0,.dispatch entry⟩
+        | 1 => ⟨2,.scalar (.lit 3 (.num 0))⟩
+        | 2 => ⟨4,.scalar (.call 5 3 (.read 4))⟩
+        | _ => ⟨10,.dispatch step⟩
+      steps := fun _ => []
+      fuel := 80 } 80
+
+def nested : IO Unit := do
+  let top : Cases.Site := ⟨⟨0,1,[none,some 0]⟩,
+    [⟨⟨0,1⟩,1⟩,⟨⟨0,0⟩,2⟩],make 1 (.lit 1 (.num 3)),12,14⟩
+  let inner : Cases.Site := ⟨⟨1,2,[some 0,some 1]⟩,
+    [⟨⟨1,0⟩,3⟩,⟨⟨1,1⟩,4⟩],.make ⟨1,0⟩ (some (.read 2)),15,17⟩
+  let some a := top.validate | throw (IO.userError "opt")
+  let some b := inner.validate | throw (IO.userError "result")
+  compareProgram "case just 3: just x -> (case ok x: ok y -> y, err _ -> false), nil -> 0" {
+    names := [0,1,2,3,4]
+    decl := fun
+      | 0 => ⟨0,.dispatch a⟩
+      | 1 => ⟨2,.dispatch b⟩
+      | 2 => ⟨3,.scalar (.lit 4 (.num 0))⟩
+      | 3 => ⟨5,.scalar (.read 5)⟩
+      | _ => ⟨6,.scalar (.lit 7 (.bit false))⟩
+    steps := fun _ => []
+    fuel := 80 } 80
+  let duplicate := {top with
+    input := .make ⟨0,0⟩ none
+    rows := [⟨⟨0,0⟩,1⟩,⟨⟨0,0⟩,2⟩,⟨⟨0,1⟩,3⟩]}
+  let some c := duplicate.validate | throw (IO.userError "shadowed")
+  compareProgram "case nil: nil -> 7, nil -> false, just x -> x" {
+    names := [0,1,2,3]
+    decl := fun
+      | 0 => ⟨0,.dispatch c⟩
+      | 1 => ⟨1,.scalar (.lit 2 (.num 7))⟩
+      | 2 => ⟨3,.scalar (.lit 4 (.bit false))⟩
+      | _ => ⟨5,.scalar (.read 5)⟩
+    steps := fun _ => []
+    fuel := 80 } 80
+
+def caller : IO Unit := do
+  for b in [true,false] do
+    let top : Cases.Site := ⟨⟨0,1,[none,some 0]⟩,
+      [⟨⟨0,0⟩,2⟩,⟨⟨0,1⟩,3⟩],make 1 (.call 1 1 (.lit 2 (.bit b))),13,15⟩
+    let some c := top.validate | throw (IO.userError "handled")
+    let src := Methods.definitions ++ "my fire b = ask::choose b\n" ++
+      "my get v = case v: nil -> 0, just n -> n + ((fire false).run.finish)\n" ++
+      "get (just ((fire " ++ toString b ++ ").run.finish))"
+    for fuel in [1,80] do
+      compareProgram src {
+        names := [0,1,2,3]
+        decl := fun
+          | 0 => ⟨0,.dispatch c⟩
+          | 1 => ⟨3,.producer 1 (Methods.payload 3)⟩
+          | 2 => ⟨7,.scalar (.lit 8 (.num 0))⟩
+          | _ => ⟨9,.scalar (.binary 10 .add (.read 9) (.call 11 1 (.lit 12 (.bit false))))⟩
+        steps := fun _ => Methods.sequence
+        fuel := fuel } fuel
+
+end EnumCalls
+
 def cases : IO Unit := do
+  EnumCalls.compare
+  EnumCalls.recursive
+  EnumCalls.nested
+  EnumCalls.caller
   Methods.compare
   Methods.callers
   for (l,left) in choices 7 do

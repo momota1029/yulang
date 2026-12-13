@@ -7,18 +7,22 @@ use super::{
     infer::Function,
 };
 
-pub(super) fn link(code: Vec<Vec<I>>, rows: Vec<Function>, signatures: &[Signature]) -> Executable {
+pub(super) fn link(
+    code: Vec<(Vec<I>, usize)>,
+    rows: Vec<Function>,
+    signatures: &[Signature],
+) -> Executable {
     let mut check = Check::default();
     let mut cuts = super::compact::Cuts::default();
     let bodies = code
         .into_iter()
         .zip(rows)
         .enumerate()
-        .map(|(i, (code, row))| {
+        .map(|(i, ((code, invocations), row))| {
             check.has_stop = false;
             let entries = KINDS.map(|a| {
                 let returns = signatures[i].apply(Union::atom(a))?;
-                let mut calls = Vec::with_capacity(row.calls.len());
+                let mut calls = Vec::with_capacity(invocations);
                 let ty = check
                     .scan::<false>(&code, a, |slot, arg| {
                         let target = row.calls[slot].target;

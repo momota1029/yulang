@@ -20,7 +20,7 @@ enum Receiver {
 impl Methods {
     pub(in super::super) fn expression(
         &self,
-        scope: &Scope<'_>,
+        scope: &mut Scope<'_>,
         chain: &Node,
     ) -> Result<Expr, Diagnostic> {
         let mut steps = Vec::new();
@@ -58,7 +58,7 @@ impl Methods {
 
     fn receiver(
         &self,
-        scope: &Scope<'_>,
+        scope: &mut Scope<'_>,
         node: &Node,
         steps: &mut Vec<Step>,
     ) -> Result<Receiver, Diagnostic> {
@@ -149,7 +149,7 @@ impl Methods {
         Ok(Instr::Send(self.operation(parent, name)?, bit(arg)?))
     }
 
-    fn sequence(&self, scope: &Scope<'_>, block: &Node) -> Result<Receiver, Diagnostic> {
+    fn sequence(&self, scope: &mut Scope<'_>, block: &Node) -> Result<Receiver, Diagnostic> {
         let mut lines = super::acts::statements(block);
         let first = one(
             &lines.next().ok_or_else(|| unsupported(block))?,

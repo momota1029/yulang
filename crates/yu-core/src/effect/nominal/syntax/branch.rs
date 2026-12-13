@@ -7,13 +7,14 @@ use crate::{
 };
 use std::{collections::HashMap, sync::Arc};
 
+mod dispatch;
 mod expression;
 mod methods;
 mod producers;
 
 type Draft = Expr<Box<methods::Pending>>;
 type Parsed<A> = (Vec<Function<A>>, Vec<Node>);
-type ReadAction<A> = fn(&Scope<'_, A>, &Node) -> Result<Expr<A>, Diagnostic>;
+type ReadAction<A> = fn(&mut Scope<'_, A>, &Node) -> Result<Expr<A>, Diagnostic>;
 
 impl Prelude {
     /// Infer all declarations, including unused functions. The last
@@ -30,21 +31,31 @@ impl Prelude {
     ) -> Result<Program, Diagnostic> {
         let root = self.parse(text)?;
         let mut items = root.children().peekable();
+        let mut types = super::declarations::Scope::child(self.exports.clone());
+        while let Some(item) =
+            items.next_if(|n| matches!(n.kind(), K::EnumDeclaration | K::UseDeclaration))
+        {
+            types.declare(&item)?;
+        }
         if !items.peek().is_some_and(|n| n.kind() == K::ActDeclaration) {
             // Directly construct closed expressions on the scalar path.
-            let (functions, sites) =
-                self.functions(&root, items, &methods::Methods::default(), |_, site| {
-                    Err(unsupported(site))
-                })?;
+            let (functions, sites) = self.functions(
+                &root,
+                items,
+                &types,
+                &methods::Methods::default(),
+                |_, site| Err(unsupported(site)),
+            )?;
             return Program::compile(functions)
                 .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)));
         }
         let methods = methods::Methods::collect(std::iter::from_fn(|| {
             items.next_if(|n| n.kind() == K::ActDeclaration)
         }))?;
-        let (functions, sites) = self.functions(&root, items, &methods, |scope, site| {
-            scope.methods.expression(scope, site)
-        })?;
+        let (functions, sites) =
+            self.functions(&root, items, &types, &methods, |scope, site| {
+                methods::Methods::expression(scope.methods, scope, site)
+            })?;
         producers::compile(functions, sites, &methods, fuel)
     }
 
@@ -52,6 +63,7 @@ impl Prelude {
         &self,
         root: &Node,
         mut items: std::iter::Peekable<impl Iterator<Item = Node>>,
+        types: &super::declarations::Scope,
         methods: &methods::Methods,
         read_action: ReadAction<A>,
     ) -> Result<Parsed<A>, Diagnostic> {
@@ -59,16 +71,22 @@ impl Prelude {
         let mut lines = Vec::new();
         let mut next = 1;
         while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
-            let (name, param, rhs) = self.binding(&binding)?;
+            let (name, param, rhs) = self.binding_in(&binding, types)?;
             let rhs = strip(&rhs)?;
-            let initial = if param.is_some() {
-                next += 1;
-                Name::Function(next - 1)
+            let (initial, body) = if let Some(param) = param {
+                if let Some((consumer, arms)) = dispatch::resolve(types, &param, &rhs, next)? {
+                    next += arms.len();
+                    (Name::Consumer(consumer), Body::Arms(param, arms))
+                } else {
+                    next += 1;
+                    (Name::Function(next - 1), Body::Function(param, rhs))
+                }
             } else {
-                self.forward(&rhs)?.map_or(Name::Later, Name::Literal)
+                let value = self.forward(&rhs)?.map_or(Name::Later, Name::Literal);
+                (value, Body::Value(rhs))
             };
             names.entry(name.clone()).or_insert_with(|| initial.clone());
-            lines.push((initial, name, param, rhs));
+            lines.push((initial, name, body));
         }
         let result = items
             .next()
@@ -83,26 +101,37 @@ impl Prelude {
         let mut sites = vec![result.clone()];
         let mut scope = Scope {
             lib: self,
+            types,
+            lifted: Vec::new(),
+            base: next,
             methods,
             read_action,
             names,
-            param: None,
+            locals: Vec::new(),
         };
-        for (initial, name, param, rhs) in lines {
-            if let Some(param) = param {
-                scope.names.insert(name, initial);
-                scope.param = Some(param);
-                functions.push(Function {
-                    bindings: vec![],
-                    body: scope.expr(&rhs)?,
-                });
-                scope.param = None;
-                sites.push(rhs);
-            } else if let Name::Literal(_) = initial {
-                scope.names.insert(name, initial);
-            } else {
-                bindings.push(scope.expr(&rhs)?);
-                scope.names.insert(name, Name::Slot(bindings.len()));
+        for (initial, name, body) in lines {
+            match body {
+                Body::Function(param, rhs) => {
+                    scope.names.insert(name, initial);
+                    functions.push(scope.function(param, &rhs)?);
+                    sites.push(rhs);
+                }
+                Body::Arms(subject, arms) => {
+                    scope.names.insert(name, initial);
+                    scope.locals.push(subject);
+                    for (binder, rhs) in arms {
+                        functions.push(scope.function(binder.unwrap_or_default(), &rhs)?);
+                        sites.push(rhs);
+                    }
+                    scope.locals.pop();
+                }
+                Body::Value(_) if matches!(initial, Name::Literal(_)) => {
+                    scope.names.insert(name, initial);
+                }
+                Body::Value(rhs) => {
+                    bindings.push(scope.expr(&rhs)?);
+                    scope.names.insert(name, Name::Slot(bindings.len()));
+                }
             }
         }
         functions.insert(
@@ -112,6 +141,11 @@ impl Prelude {
                 body: scope.expr(&result)?,
             },
         );
+        for def in scope.lifted {
+            let (f, site) = def.expect("all case arms were lowered");
+            functions.push(f);
+            sites.push(site);
+        }
         Ok((functions, sites))
     }
 
@@ -147,8 +181,15 @@ fn convert(v: mono::Value) -> Value {
     }
 }
 
+enum Body {
+    Function(String, Node),
+    Arms(String, dispatch::Arms),
+    Value(Node),
+}
+
 #[derive(Clone)]
 enum Name {
+    Consumer(Arc<crate::recursive::branch::cases::Plan>),
     Function(usize),
     Literal(Value),
     Slot(usize),
@@ -157,21 +198,37 @@ enum Name {
 
 struct Scope<'a, A = Box<methods::Pending>> {
     lib: &'a Prelude,
+    types: &'a super::declarations::Scope,
+    lifted: Vec<Option<(Function<A>, Node)>>,
+    base: usize,
     methods: &'a methods::Methods,
     read_action: ReadAction<A>,
     names: HashMap<String, Name>,
-    param: Option<String>,
+    locals: Vec<String>,
 }
 
 impl<A> Scope<'_, A> {
+    fn function(&mut self, param: String, rhs: &Node) -> Result<Function<A>, Diagnostic> {
+        self.locals.push(param);
+        let body = self.expr(rhs)?;
+        self.locals.pop();
+        Ok(Function {
+            bindings: vec![],
+            body,
+        })
+    }
+
     fn resolve(&self, n: &Node) -> Result<Name, Diagnostic> {
         let id = super::identifier(n)?;
-        if self.param.as_ref() == Some(&id) {
+        if self.locals.last() == Some(&id) {
             return Ok(Name::Slot(0));
+        }
+        if self.locals.contains(&id) {
+            return Err(unsupported(n));
         }
         match self.names.get(&id) {
             Some(Name::Later) => Err(error(n, Cause::BeforeInitialization(id))),
-            Some(Name::Slot(_)) if self.param.is_some() => Err(unsupported(n)),
+            Some(Name::Slot(_)) if !self.locals.is_empty() => Err(unsupported(n)),
             Some(x) => Ok(x.clone()),
             None => Err(error(n, Cause::Unknown(id))),
         }

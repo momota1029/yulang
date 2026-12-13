@@ -40,7 +40,7 @@ struct Slot {
 }
 
 impl Decl {
-    fn field(&self, k: Key) -> Result<Option<usize>, Error> {
+    pub(crate) fn field(&self, k: Key) -> Result<Option<usize>, Error> {
         self.layout
             .get(k.tag)
             .copied()

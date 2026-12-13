@@ -123,6 +123,10 @@ impl System {
         self.0[to].predecessors.push(from);
     }
 
+    pub fn seed(&mut self, i: usize, lower: Union) {
+        self.0[i].lower = self.0[i].lower.join(lower);
+    }
+
     pub fn require(&mut self, i: usize, upper: Union) {
         self.0[i].upper = self.0[i].upper.intersect(upper);
     }
@@ -144,7 +148,7 @@ impl System {
                     } else {
                         let callee = saved[target].expect("dependency first");
                         self.require(arg, callee.upper);
-                        self.0[out].lower = self.0[out].lower.join(callee.lower);
+                        self.seed(out, callee.lower);
                         if callee.forwards {
                             self.edge(arg, out);
                         }

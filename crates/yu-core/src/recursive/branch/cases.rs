@@ -1,0 +1,104 @@
+//! Resolve enum patterns once, specialize the interval centers at each use.
+//! The case result can flow anywhere a scalar expression is accepted.
+//! See Fresh.Interval.UnionFlow.Cases.Site.
+use super::Expr;
+use crate::effect::nominal::{Decl, Error, Key};
+use std::collections::HashMap;
+
+#[derive(Debug)]
+pub struct Plan {
+    owner: usize,
+    first: Vec<Arm>,
+    pub(super) rows: Vec<Arm>,
+    pub(super) width: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Arm {
+    pub target: usize,
+    pub slot: usize,
+    pub nullary: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum Input<A> {
+    Make(Key, Option<Expr<A>>),
+    Branch(Expr<A>, Box<Input<A>>, Box<Input<A>>),
+}
+
+impl Plan {
+    /// The first matching row runs. All rows constrain the instance.
+    /// Compact the parameter numbers to avoid allocating phantom slots.
+    pub fn resolve(
+        decl: &Decl,
+        rows: impl IntoIterator<Item = (Key, usize)>,
+    ) -> Result<Self, Error> {
+        let mut first = vec![None; decl.layout.len()];
+        let mut uses = Vec::new();
+        let mut params = HashMap::new();
+        for (key, target) in rows {
+            let param = decl.field(key)?;
+            if let Some(i) = param
+                && i >= decl.arity
+            {
+                return Err(Error::InvalidParameter(i));
+            }
+            let next = params.len();
+            let arm = Arm {
+                target,
+                slot: *params.entry(param).or_insert(next),
+                nullary: param.is_none(),
+            };
+            first[key.tag].get_or_insert(arm);
+            uses.push(arm);
+        }
+        let owner = decl.owner;
+        let first = first
+            .into_iter()
+            .enumerate()
+            .map(|(tag, arm)| arm.ok_or(Error::Missing(Key { owner, tag })))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            owner,
+            first,
+            rows: uses,
+            width: params.len(),
+        })
+    }
+
+    pub(super) fn select(&self, key: Key, has_value: bool) -> Result<Arm, Error> {
+        let arm = self
+            .first
+            .get(key.tag)
+            .filter(|_| self.owner == key.owner)
+            .ok_or(Error::Unknown(key))?;
+        if arm.nullary == has_value {
+            return Err(Error::Arity(key));
+        }
+        Ok(*arm)
+    }
+
+    pub fn owner(&self) -> usize {
+        self.owner
+    }
+
+    pub fn targets(&self) -> impl Iterator<Item = usize> + '_ {
+        self.rows.iter().map(|r| r.target)
+    }
+}
+
+impl<A> Input<A> {
+    pub fn try_map<B, E>(
+        &self,
+        convert: &mut impl FnMut(&Expr<A>) -> Result<Expr<B>, E>,
+    ) -> Result<Input<B>, E> {
+        Ok(match self {
+            Self::Make(key, value) => Input::Make(*key, value.as_ref().map(convert).transpose()?),
+            Self::Branch(test, yes, no) => Input::Branch(
+                convert(test)?,
+                Box::new(yes.try_map(convert)?),
+                Box::new(no.try_map(convert)?),
+            ),
+        })
+    }
+}
