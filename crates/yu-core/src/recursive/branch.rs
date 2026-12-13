@@ -109,7 +109,7 @@ pub enum Value {
     Text(Arc<str>),
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Op {
     Add,
     Sub,

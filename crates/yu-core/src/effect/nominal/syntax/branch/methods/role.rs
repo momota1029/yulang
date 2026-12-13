@@ -6,7 +6,7 @@ use super::super::Prelude;
 use super::reply::Reply;
 use super::{
     Cause, Diagnostic, K, Methods, Node, Pick, acts, children, error, identifier, one, plain_type,
-    unknown, unsupported,
+    tokens, unknown, unsupported,
 };
 use crate::effect::{
     Instr,
@@ -19,6 +19,8 @@ pub(super) struct Catalog {
     declarations: HashMap<String, Role>,
     visible: HashMap<(u64, Head), Vec<usize>>,
     bodies: Vec<HashMap<u64, Instr>>,
+    needs: HashMap<u64, Vec<u64>>,
+    labels: Vec<String>,
 }
 
 struct Role {
@@ -31,6 +33,25 @@ struct Role {
 impl Catalog {
     pub(super) fn contains(&self, name: &str) -> bool {
         self.declarations.contains_key(name)
+    }
+
+    /// An inherited requirement is directed and preserves the input.
+    /// Resolve after all headers, including forward references.
+    pub(super) fn connect(&mut self, edges: Vec<(u64, Node)>) -> Result<(), Diagnostic> {
+        let mut graph = crate::method::demand::Requirements::default();
+        for (r, target) in edges {
+            let name = plain_type(&target)?;
+            let s = self
+                .declarations
+                .get(&name)
+                .ok_or_else(|| unknown(&target))?;
+            graph.require(r, s.id);
+            self.needs.entry(r).or_default();
+        }
+        for (&r, list) in &mut self.needs {
+            *list = graph.reachable(r);
+        }
+        Ok(())
     }
 
     pub(super) fn choose(
@@ -47,11 +68,35 @@ impl Catalog {
         if !points.all(|p| Head::of(p) == Some(first)) {
             return Err(error(site, Cause::InconsistentTypes));
         }
-        match self.visible.get(&(r, first)).map(Vec::as_slice) {
-            None | Some([]) => Err(unknown(site)),
-            Some([k]) => Ok(Pick::Role(*k, name)),
-            _ => Err(error(site, Cause::Ambiguous(identifier(site)?))),
+        let k = match self.visible.get(&(r, first)).map(Vec::as_slice) {
+            None | Some([]) => return Err(unknown(site)),
+            Some([k]) => *k,
+            _ => return Err(error(site, Cause::Ambiguous(identifier(site)?))),
+        };
+        if let Some(needs) = self.needs.get(&r) {
+            let mut missing = None;
+            for &needed in &needs[1..] {
+                match self.visible.get(&(needed, first)).map(Vec::as_slice) {
+                    Some([_]) => {}
+                    None | Some([]) => {
+                        missing.get_or_insert(needed);
+                    }
+                    _ => {
+                        return Err(error(
+                            site,
+                            Cause::Ambiguous(self.labels[needed as usize].clone()),
+                        ));
+                    }
+                }
+            }
+            if let Some(id) = missing {
+                return Err(error(
+                    site,
+                    Cause::Unknown(self.labels[id as usize].clone()),
+                ));
+            }
         }
+        Ok(Pick::Role(k, name))
     }
 
     pub(super) fn body(&self, k: usize, name: u64) -> &Instr {
@@ -64,6 +109,7 @@ impl Methods {
         &mut self,
         types: &declarations::Scope,
         node: &Node,
+        edges: &mut Vec<(u64, Node)>,
     ) -> Result<(), Diagnostic> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let role = identifier(&head)?;
@@ -84,7 +130,17 @@ impl Methods {
             return Err(unsupported(&arg));
         }
         let id = self.scope.roles.len() as u64;
-        let (output, methods) = members(&block)?;
+        let mut statements = acts::statements(&block).peekable();
+        while let Some(clause) = statements.next_if(|n| n.kind() == K::WhereClause) {
+            let [x, needed] = children(&clause, [K::TypeExpression, K::TypeExpression])?;
+            if !tokens(&clause).map(|t| t.kind()).eq([K::WhereKw, K::Colon])
+                || declarations::parameters(&x)? != params
+            {
+                return Err(unsupported(&clause));
+            }
+            edges.push((id, needed));
+        }
+        let (output, methods) = members(statements)?;
         let output = output.ok_or_else(|| unsupported(&head))?;
         let default = if output.children().next().is_some() {
             Some(Head::read(types, &one(&output, K::TypeExpression)?)?)
@@ -116,6 +172,7 @@ impl Methods {
             }
             self.scope.role_methods.insert((id, name), name);
         }
+        self.roles.labels.push(role.clone());
         self.scope.roles.push(id);
         self.roles.declarations.insert(
             role,
@@ -143,7 +200,7 @@ impl Methods {
             .ok_or_else(|| unknown(&head))?;
         let (input, named) = inputs(&head)?;
         let input = Head::read(types, &input)?;
-        let (output, methods) = members(&block)?;
+        let (output, methods) = members(acts::statements(&block))?;
         if let (Some(_), Some(ty)) = (&named, &output) {
             return Err(error(ty, Cause::Duplicate(role.output.clone())));
         }
@@ -195,10 +252,10 @@ impl Methods {
 
 type Members = (Option<Node>, Vec<(Node, Option<Node>)>);
 
-fn members(block: &Node) -> Result<Members, Diagnostic> {
+fn members(statements: impl Iterator<Item = Node>) -> Result<Members, Diagnostic> {
     let mut output = None;
     let mut methods = vec![];
-    for stmt in acts::statements(block) {
+    for stmt in statements {
         if let Ok(ty) = one(&stmt, K::TypeDeclaration) {
             if let Some(prev) = output.replace(ty) {
                 return Err(error(&prev, Cause::Duplicate(identifier(&prev)?)));

@@ -1,4 +1,5 @@
 import Fresh.EffectMethodScc
+import Fresh.RoleDemand
 import Lean.Data.Json
 
 /-! Exercise Rust lookup on the signed slots of real residual rows.
@@ -105,7 +106,38 @@ def feedbackCases : IO Unit := do
           feedback ds sites
           feedback ds.reverse sites.reverse
 
+open Fresh.RoleDemand in
+def demands (g : Fresh.Components.Graph) (ds : List Fresh.RoleDemand.Demand) : IO Unit := do
+  let d := fun i => ds[i]?.getD {role := 0, inputs := []}
+  let xs := expand g d (List.range ds.length)
+  let part := (group d xs).labels
+  let groups := (xs.map part).eraseDups.map fun c =>
+    (c.2,(xs.filter (fun x => part x == c)).map Prod.fst)
+  let bounds := fun b : Fresh.RoleDemand.Bounds => Json.mkObj [
+    ("center",toJson b.center), ("lower",toJson b.lower), ("upper",toJson b.upper)]
+  let items := ds.map fun x => Json.mkObj [
+    ("role",toJson x.role), ("inputs",toJson (x.inputs.map bounds)),
+    ("outputs",toJson (x.outputs.map fun (k,b) => (k,bounds b)))]
+  IO.println (tagged "Demands" (Json.mkObj [
+    ("edges",toJson g), ("items",toJson items), ("groups",toJson groups)])).compress
+
+open Fresh.RoleDemand in
+def sharedCases : IO Unit := do
+  let vars := fun (n : Nat) => (List.range 3).filter (fun k => n.testBit k)
+  for i in List.range 64 do
+    let ds := (List.range 4).map fun j =>
+      Fresh.RoleDemand.Demand.mk (if j == 3 then 1 else 0)
+        [{center := 20+j,upper := vars (i+j)},
+         {center := 30+j,lower := vars (i/8+j*j)}] [(7,{center := 100})]
+    for g in [[],[(1,0)],[(1,2),(2,0),(0,1)]] do
+      demands g ds
+      demands g ds.reverse
+  for i in List.range 8 do
+    demands [] ((List.range i).map (series 0))
+    demands [] ((List.range i).map fun j => {role := j%2,inputs := []})
+
 def cases : IO Unit := do
+  sharedCases
   blocks
   feedbackCases
   let z := home 2

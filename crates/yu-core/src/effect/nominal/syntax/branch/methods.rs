@@ -42,10 +42,11 @@ impl Methods {
         let mut methods = Self::default();
         let mut pending = Vec::new();
         let mut instances = Vec::new();
+        let mut requirements = Vec::new();
         for act in declarations {
             match act.kind() {
                 K::RoleDeclaration => {
-                    methods.role(types, &act)?;
+                    methods.role(types, &act, &mut requirements)?;
                     continue;
                 }
                 K::ImplDeclaration => {
@@ -104,6 +105,7 @@ impl Methods {
                 }
             }
         }
+        methods.roles.connect(requirements)?;
         for instance in instances {
             methods.instance(lib, types, &instance)?;
         }

@@ -182,3 +182,64 @@ fn neither_output_constraints_nor_an_act_can_rescue_a_failed_role() {
         );
     }
 }
+
+#[test]
+fn inherited_requirements_are_checked_in_the_direction_of_where() {
+    let ring = "role Ring 'x:
+    where 'x: Add
+    type out
+    our x.convert: out
+impl Ring int:
+    type out = bool
+    our n.convert = true
+";
+    let add = "role Add 'a:
+    type out
+    our a.identity: out
+";
+    let imp = "impl Add int:
+    type out = int
+    our n.identity = n
+";
+    reject(
+        &format!("{ring}{add}(1).convert"),
+        Cause::Unknown("Add".into()),
+    );
+    reject(
+        &format!("{ring}{add}{imp}{imp}(1).convert"),
+        Cause::Ambiguous("Add".into()),
+    );
+    check(
+        &format!("{ring}{add}{imp}(1).convert"),
+        Base::Bool,
+        Value::Bit(true),
+    );
+    let other = ring.replace("impl Ring int", "impl Ring bool");
+    check(
+        &format!("{other}{add}{imp}(1).identity"),
+        Base::Int,
+        Value::Num(1.into()),
+    );
+}
+
+#[test]
+fn homogeneous_chain_emits_every_call_in_order() {
+    let p = compile("my f x = x + 1 + 1 + 1\nf 4");
+    let json = serde_json::to_value(p.image()).unwrap();
+    let body = json["bodies"][1]["code"].as_array().unwrap();
+    assert_eq!(body.iter().filter(|i| i["Op"] == "Add").count(), 3);
+    assert_eq!(
+        p.run(0, Value::Bit(false), 12),
+        Some(Exit::Return(Outcome::Value(Value::Num(7.into()))))
+    );
+    check(
+        "my f x = x - 2 - 1 - 3\nf 10",
+        Base::Int,
+        Value::Num(4.into()),
+    );
+    check(
+        "my f x = (x + 1 + 1) == 0\nf (-2)",
+        Base::Bool,
+        Value::Bit(true),
+    );
+}

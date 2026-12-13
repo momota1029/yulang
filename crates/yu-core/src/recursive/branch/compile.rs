@@ -116,6 +116,33 @@ impl Frame<'_> {
         self.emit(expr)?.input()
     }
 
+    // At a specialized homogeneous operator, the next receiver and
+    // previous result share the same demand. Avoid an interval slot
+    // for each private result, retaining every instruction in order.
+    // See Fresh.RoleDemand.chain and Fresh.RoleDemand.project.
+    fn operands(
+        &mut self,
+        op: super::Op,
+        ty: Union,
+        left: Expr,
+        right: Expr,
+        homogeneous: bool,
+    ) -> Result<(), Error> {
+        match left {
+            Expr::Binary(inner, a, b) if homogeneous && inner == op => {
+                self.operands(op, ty, *a, *b, true)?;
+            }
+            e => {
+                let slot = self.scalar(e)?;
+                self.graph.require(slot, ty);
+            }
+        }
+        let slot = self.scalar(right)?;
+        self.graph.require(slot, ty);
+        self.code.push(I::Op(op));
+        Ok(())
+    }
+
     fn emit(&mut self, expr: Expr) -> Result<Place, Error> {
         Ok(match expr {
             Expr::Literal(v) => {
@@ -147,12 +174,9 @@ impl Frame<'_> {
                 out
             }
             Expr::Binary(op, a, b) => {
-                let left = self.scalar(*a)?;
-                let right = self.scalar(*b)?;
                 let (input, result) = op.types();
-                self.graph.require(left, Union::atom(input));
-                self.graph.require(right, Union::atom(input));
-                self.code.push(I::Op(op));
+                let ty = Union::atom(input);
+                self.operands(op, ty, *a, *b, input == result)?;
                 Place::scalar(self.graph.fresh(Union::atom(result)))
             }
             Expr::Branch(test, yes, no) => {

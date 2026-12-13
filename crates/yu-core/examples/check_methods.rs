@@ -12,6 +12,11 @@ enum Sample {
     Row(Query),
     Block(Block),
     Feedback(Feedback),
+    Demands {
+        edges: Vec<(u64, u64)>,
+        items: Vec<yu_core::method::demand::Demand>,
+        groups: Vec<(u64, Vec<usize>)>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -123,12 +128,33 @@ struct Query {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut count = 0;
     let mut waves = 0;
+    let mut partitions = 0;
     let mut accepted = 0;
     let mut rejected = 0;
     let mut kinds = [false; 6];
     for line in io::stdin().lock().lines() {
         let q = match serde_json::from_str(&line?)? {
             Sample::Row(q) => q,
+            Sample::Demands {
+                edges,
+                items,
+                mut groups,
+            } => {
+                let mut graph = yu_core::method::demand::Requirements::default();
+                for (role, need) in edges {
+                    graph.require(role, need);
+                }
+                let mut found: Vec<_> = graph
+                    .group(&items)
+                    .into_iter()
+                    .map(|g| (g.role, g.origins))
+                    .collect();
+                found.sort_unstable();
+                groups.sort_unstable();
+                assert_eq!(found, groups, "{items:?}");
+                partitions += 1;
+                continue;
+            }
             Sample::Feedback(f) => {
                 f.check();
                 waves += 1;
@@ -182,7 +208,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("expected recursive feedback cases".into());
     }
     println!(
-        "{count} method selections, {accepted} accepted and {rejected} rejected row blocks, {waves} feedback blocks matched Lean"
+        "{partitions} demand partitions, {count} method selections, {accepted} accepted and {rejected} rejected row blocks, {waves} feedback blocks matched Lean"
     );
     Ok(())
 }
