@@ -10987,6 +10987,10 @@ end Fresh.Interval.UnionFlow.Again
 namespace Fresh.Interval.UnionFlow.Again.Integer
 #print axioms Fresh.IntegerCoverage.exact_coverage
 #print axioms Fresh.IntegerCoverage.bound
+#print axioms Fresh.MergeWork.comparisons
+#print axioms Fresh.IntegerCoverage.cost
+#print axioms Program.checked
+#print axioms Program.compile_cost
 #print axioms integer_input
 #print axioms no_fallthrough
 #print axioms Program.complete
@@ -10999,6 +11003,12 @@ private def step : Arm :=
 #guard !exhaustive [{step with guard := some (.lit 33 (.bit true))},below]
 #guard !exhaustive [below,{step with span := ⟨some 2,none⟩}]
 private def count : Program := ⟨[1],fun _ => ⟨0,34,[step,below]⟩⟩
+#guard count.inspectRows [1] == (true,10)
+#guard Fresh.MergeWork.measure (fun a b : Nat => decide (a ≤ b)) [2,1,1] == ([1,1,2],3)
+private def missing : Program :=
+  ⟨[1,2],fun i => ⟨0,34,if i == 1 then [below] else [step,below]⟩⟩
+#guard missing.inspectRows [1,2] == (false,5)
+#guard missing.counted.1.isNone
 #guard (count.compile.bind fun r => r.image.map fun image =>
   Specialize.Frame.runImage (Specialize.load image) 5 (Specialize.key 1 .int) (.num 4)) ==
     some (.ok (.num 0))

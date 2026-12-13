@@ -41,6 +41,7 @@ import Fresh.UnionScript
 import Fresh.ControlCode
 import Fresh.UnionTailFrame
 import Fresh.UnionIntegerCase
+import Fresh.IntegerCoverageCost
 import Fresh.UnionAgain
 import Fresh.IntervalNumeric
 import Fresh.EffectReplyTyping

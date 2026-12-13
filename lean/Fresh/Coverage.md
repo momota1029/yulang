@@ -233,4 +233,16 @@
 `integer_input` は、少なくとも一端を指定した整数範囲が、数値演算の精度の選択に
 かかわらず入力を整数に制約することを示す。`..0` と `1..` で分けた腕に
 `again` で有理数や浮動小数点数を渡す例を [照合](../RunUnion.lean) に含める。
-引数は解決済みのスロットである。ソート時間、整数の桁数による比較の費用は含まない。
+引数は解決済みのスロットである。
+
+[IntegerCoverageCost](IntegerCoverageCost.lean) の `MergeWork.comparisons` は
+比較を数えるマージソートが `List.mergeSort` と同じ列を返すことと、要素数を
+`m` として比較が `m × (m.log2 + 1)` 回以下であることを示す。
+`Again.Integer.Program.compile_cost` は、宣言数と腕数の合計を `N` とすると、
+網羅性検査における宣言の訪問、腕から行への変換、ガードによる除外の判定、
+範囲の取り出し、整列時の比較、整列後の走査の合計が `N × (N.log2 + 5)` 以下で、
+計数の有無でコンパイル結果が一致することを示す。検査の途中で失敗する場合も含む。
+リストの分割やコピー、任意精度整数の桁数に応じた費用、後続の型推論の時間は含まない。
+[Rust の網羅性検査](../../crates/yu-core/src/effect/nominal/syntax/branch/decision/pattern.rs)
+は参照の配列を標準ライブラリの `sort_unstable_by_key` で整列するため、この比較回数の
+定理は Rust の整列処理には適用していない。
