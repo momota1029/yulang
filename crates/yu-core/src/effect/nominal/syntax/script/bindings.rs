@@ -2,6 +2,7 @@ use super::super::{binders, children};
 use super::*;
 
 pub(super) struct Definition {
+    pub self_reference: bool,
     pub position: Option<usize>,
     pub entry: Option<usize>,
     pub params: Vec<Param>,
@@ -205,7 +206,12 @@ impl Driver<'_> {
                 return Ok((name, Data::Handler(Rc::new(spec))));
             }
             let entry = self.library.entry(&name, &body);
+            let self_reference = body.descendants().any(|n| {
+                n.kind() == K::IdentifierExpression
+                    && tokens(&n).next().is_some_and(|t| t.text() == name)
+            });
             Data::Function(Rc::new(Definition {
+                self_reference,
                 position: env.position,
                 entry,
                 params,

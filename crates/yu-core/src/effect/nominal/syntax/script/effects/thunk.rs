@@ -30,12 +30,7 @@ impl Driver<'_> {
         }
         if let Some(call) = self.effects.calling.iter().rev().find(|c| c.root == root) {
             let visible = call.active == self.effects.active
-                && call.active.iter().all(|&id| {
-                    self.effects.catalog.ops.iter().all(|op| {
-                        let parent = op.mark.parent;
-                        call.visible.admits(id, parent) == env.visible.admits(id, parent)
-                    })
-                });
+                && self.effects.same_visibility(&call.visible, &env.visible);
             if !visible
                 || self.depth != call.depth + 1
                 || !call.body.as_ref().is_some_and(|body| tail(site, body))
@@ -78,34 +73,5 @@ fn tail(site: &Node, body: &Node) -> bool {
     if site.kind() != K::CallTail || site.first_child().is_some() {
         return false;
     }
-    let Some(mut n) = site.parent() else {
-        return false;
-    };
-    if n.kind() != K::OperatorChain
-        || n.children().count() != 2
-        || n.first_child()
-            .is_none_or(|id| id.kind() != K::IdentifierExpression)
-    {
-        return false;
-    }
-    while &n != body {
-        let Some(parent) = n.parent() else {
-            return false;
-        };
-        if !matches!(
-            parent.kind(),
-            K::Statement
-                | K::IndentedStatementBlock
-                | K::IfArm
-                | K::ElseArm
-                | K::IfExpression
-                | K::OperatorChain
-        ) || (parent.kind() == K::OperatorChain && parent.children().count() != 1)
-            || (parent.kind() != K::IfExpression && parent.last_child().as_ref() != Some(&n))
-        {
-            return false;
-        }
-        n = parent;
-    }
-    true
+    tail::result_position(site, body) && site.parent().is_some_and(|p| p.children().count() == 2)
 }

@@ -17,6 +17,7 @@ mod emit;
 mod escape;
 mod graph;
 mod recursive;
+mod tail;
 mod thunk;
 pub(super) use catalog::{Catalog, Template};
 
@@ -28,6 +29,7 @@ pub(super) struct Effects {
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,
     calling: Vec<thunk::Call>,
+    tails: Vec<tail::Loop>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
     routes: HashMap<usize, graph::Routes>,

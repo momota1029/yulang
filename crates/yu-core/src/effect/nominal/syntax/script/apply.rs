@@ -133,7 +133,7 @@ impl Driver<'_> {
 
     fn finish(&mut self, f: &Definition, mut local: Env, site: &Node) -> Check<Data> {
         let v = self
-            .call_body(&mut local, &f.body)
+            .function_body(f, &mut local, site)
             .map_err(|mut diagnostic| {
                 // Imported definitions live in a different source buffer. Keep
                 // their cause, but report the offending use in this source.
