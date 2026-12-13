@@ -250,13 +250,18 @@ impl Scope {
     }
 
     pub(super) fn qualified(&self, key: Key) -> Option<String> {
+        let (name, variant) = self.variant(key)?;
+        Some(format!("{name}::{variant}"))
+    }
+
+    pub(super) fn variant(&self, key: Key) -> Option<(&str, &str)> {
         let name = &self.def(key.owner).name;
         let (variant, _) = self
             .def(key.owner)
             .tags
             .iter()
             .find(|(_, id)| **id == key.tag)?;
-        Some(format!("{name}::{variant}"))
+        Some((name, variant))
     }
 
     pub(super) fn result_layout(&self, owner: usize) -> crate::recursive::branch::cases::Layout {

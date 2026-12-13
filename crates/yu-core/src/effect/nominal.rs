@@ -29,7 +29,7 @@ pub struct Decl {
     pub layout: Vec<Option<usize>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub struct Key {
     pub owner: usize,
     pub tag: usize,

@@ -125,6 +125,24 @@ impl Driver<'_> {
         debug: bool,
     ) -> Check<Expr> {
         let (owner, label, from) = match tag {
+            Tag::Enum(key) => {
+                let (owner, label) = self.types.variant(*key).ok_or_else(|| mismatch(site))?;
+                let name = if debug {
+                    format!("{owner}::{label}")
+                } else {
+                    label.to_owned()
+                };
+                if self.types.unary(*key) != arg.is_some() {
+                    return Err(error(site, Cause::Arity));
+                }
+                return match arg {
+                    None => Ok(product::text(&name)),
+                    Some(x) => Ok(product::append(
+                        product::text(&(name + " ")),
+                        self.render(x, site, debug)?,
+                    )),
+                };
+            }
             Tag::Symbol(_) => return Err(unsupported(site)),
             Tag::Ok(_) => ("result", "ok", false),
             Tag::Err => ("result", "err", false),
@@ -204,7 +222,9 @@ impl Driver<'_> {
                 one(&arg, K::TypeExpression)
             })
             .collect::<Check<Vec<_>>>()?;
-        let arity = if name == "result" {
+        let arity = if let Some(owner) = self.types.owner(&name) {
+            self.types.layout(owner).0
+        } else if name == "result" {
             2
         } else {
             self.effects
@@ -232,6 +252,7 @@ impl Driver<'_> {
                     Some(0)
                 }
                 Tag::Err => Some(1),
+                Tag::Enum(key) => d.types.layout(key.owner).1[key.tag],
                 Tag::Error(id) => match d.effects.catalog.ops[*id].input {
                     Ty::Param(i) => Some(i),
                     _ => None,
@@ -256,6 +277,7 @@ impl Driver<'_> {
 
     pub(in super::super::super) fn matches_type(&self, arg: &Data, name: &str) -> bool {
         self.all_tags(arg, |tag| match tag {
+            Tag::Enum(key) => self.types.owner(name) == Some(key.owner),
             Tag::Ok(_) | Tag::Err => name == "result",
             Tag::Error(id) => self.effects.catalog.errors.variants[id].owner == name,
             Tag::Symbol(_) => false,
@@ -271,6 +293,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let (owner, label) = match &tag {
+            Tag::Enum(key) => self.types.variant(*key).ok_or_else(|| mismatch(site))?,
             Tag::Ok(_) => ("result", "ok"),
             Tag::Err => ("result", "err"),
             Tag::Error(id) => {
@@ -304,13 +327,28 @@ impl Driver<'_> {
                     selected = Some((None, body));
                 }
                 continue;
+            } else if let Tag::Enum(key) = &tag {
+                let resolved = self
+                    .types
+                    .resolve(&head, None)?
+                    .ok_or_else(|| error(&head, Cause::Unknown(first.clone())))?;
+                if resolved.owner != key.owner {
+                    return Err(error(&head, Cause::WrongEnum));
+                }
+                first
             } else if owner == "result" {
                 first
             } else {
                 return Err(error(&head, Cause::Unknown(first)));
             };
             let arg = next.as_ref().map(|n| one(n, K::Pattern)).transpose()?;
-            let takes = if owner == "result" {
+            let takes = if let Tag::Enum(id) = &tag {
+                self.types.unary(
+                    self.types
+                        .constructor(id.owner, &key)
+                        .ok_or_else(|| error(&pat, Cause::Unknown(key.clone())))?,
+                )
+            } else if owner == "result" {
                 if !matches!(key.as_str(), "ok" | "err") {
                     return Err(error(&pat, Cause::Unknown(key)));
                 }
@@ -331,7 +369,9 @@ impl Driver<'_> {
             }
             covered.insert(key);
         }
-        let count = if owner == "result" {
+        let count = if let Tag::Enum(key) = &tag {
+            self.types.count(key.owner)
+        } else if owner == "result" {
             2
         } else {
             self.effects.catalog.errors.families[owner].direct.len()

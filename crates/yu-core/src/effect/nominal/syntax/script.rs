@@ -235,6 +235,7 @@ impl Prelude {
             && let Cause::Unknown(id) = &e.cause
             && d.globals.get(id).is_none()
             && !self.escapes.handlers.contains_key(id)
+            && !self.exports.opens_constructor(id)
         {
             return Err(e);
         }
@@ -255,6 +256,14 @@ impl Prelude {
                     &d.types,
                     self.exports.acts.len() + usize::from(d.junction.is_some()),
                 )?,
+                K::EnumDeclaration if link.is_none() => d.types.declare(&item)?,
+                K::UseDeclaration
+                    if link.is_none()
+                        && super::declarations::glob(&item)
+                            .is_ok_and(|name| d.types.owner(&name).is_some()) =>
+                {
+                    d.types.declare(&item)?
+                }
                 K::RoleDeclaration => d.attached.declare(&item)?,
                 K::StructDeclaration => structures.push(item),
                 _ => statements.push(item),

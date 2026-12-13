@@ -173,3 +173,38 @@ f 1"#
     );
     assert!(compile(r#"1 + "s""#).is_err());
 }
+
+#[test]
+fn script_enum_payloads_survive_handler_results_and_share_constructor_scope() {
+    let src = "act failer:
+    our miss: () -> never
+my tryit(x: [failer] _) = catch x:
+    failer::miss(), _ -> opt::nil
+    v -> opt::just v
+my a = tryit (3, 4, 5)
+a
+say a
+tryit (failer::miss())
+case a: nil -> 0, just (x,y,z) -> x+y+z";
+    let (roots, stdout) = run(src);
+    assert_eq!(roots, ["opt::just (3, 4, 5)", "()", "opt::nil", "12"]);
+    assert_eq!(stdout, "just (3, 4, 5)\n");
+    let local = src
+        .replace("opt::just", "box::full")
+        .replace("opt::nil", "box::empty")
+        .replace("nil ->", "empty ->")
+        .replace("just (x", "full (x");
+    let user = format!("enum box 'a = empty | full 'a\nuse box::*\n{local}");
+    assert_eq!(
+        run(&user).0,
+        ["box::full (3, 4, 5)", "()", "box::empty", "12"]
+    );
+    for bad in [
+        src.replace("nil -> 0, ", ""),
+        src.replace("opt::nil", "opt::nil 1"),
+        src.replace("just (x,y,z)", "err (x,y,z)"),
+        src.replace("my a =", "my a: opt int ="),
+    ] {
+        assert!(compile(&bad).is_err(), "{bad}");
+    }
+}

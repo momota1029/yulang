@@ -11,6 +11,7 @@ mod value;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(in super::super) enum Tag {
     Symbol(String),
+    Enum(crate::effect::nominal::Key),
     Ok(Option<String>),
     Err,
     Error(usize),

@@ -110,7 +110,16 @@ impl Driver<'_> {
                             None,
                         ))
                     }
-                    _ => self.lookup(env, &name, n),
+                    _ => {
+                        if let Some(value) = self.lookup_value(env, &name, n)? {
+                            return Ok(value);
+                        }
+                        let key = self
+                            .types
+                            .resolve(n, None)?
+                            .ok_or_else(|| error(n, Cause::Unknown(name)))?;
+                        Ok(Data::Symbol(Tag::Enum(key), None))
+                    }
                 }
             }
             K::SymbolExpression => Ok(Data::Symbol(Tag::Symbol(identifier(n)?), None)),
@@ -424,6 +433,12 @@ impl Driver<'_> {
                         },
                         None,
                     )
+                } else if let Some(owner) = self.types.owner(&name) {
+                    let key = self
+                        .types
+                        .constructor(owner, &path)
+                        .ok_or_else(|| error(&nodes[1], Cause::Unknown(path)))?;
+                    Data::Symbol(Tag::Enum(key), None)
                 } else if let Some(id) = self.effects.catalog.operation(&name, &path, first)? {
                     let value = if self.effects.catalog.nullary(id) && rest.is_empty() {
                         Data::unit()

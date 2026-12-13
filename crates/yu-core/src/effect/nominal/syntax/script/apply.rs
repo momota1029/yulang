@@ -79,6 +79,9 @@ impl Driver<'_> {
             Data::Function(f) => Partial::new(f),
             Data::Partial(p) => Rc::unwrap_or_clone(p),
             Data::Symbol(Tag::Error(_), None) => return Err(error(site, Cause::Arity)),
+            Data::Symbol(Tag::Enum(key), None) if !self.types.unary(key) => {
+                return Err(error(site, Cause::Arity));
+            }
             Data::Symbol(s, None) => return Ok(s.build(arg)),
             _ => return Err(mismatch(site)),
         };
