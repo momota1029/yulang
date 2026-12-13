@@ -193,3 +193,71 @@ fn local_entry_accepts_terminal_calls_and_preserves_explicit_handlers() {
         Ok(Exit::Return(_))
     ));
 }
+
+// The dedicated nominal solver uses structural constraints. The recursive
+// compiler projects unions. Compare both upper-bound queries and execution
+// on their common fragment, including unused and shared type parameters.
+#[test]
+fn interval_targets_and_execution_agree_with_recursive_inference() {
+    use yu_core::recursive::branch as rec;
+    let lib = Prelude::standard().unwrap();
+    let programs = [
+        (
+            "my get v = case v: nil -> 7, just n -> n",
+            ["nil", "(just 1)", "(just false)"],
+        ),
+        (
+            "my get v = case v: just a -> a, nil -> builtin::abort \"empty\"",
+            ["nil", "(just 1)", "(just true)"],
+        ),
+        (
+            "my get v = case v: ok a -> a, err b -> b",
+            ["(ok 7)", "(err true)", "(ok false)"],
+        ),
+        (
+            "my get v = case v: nil -> 1, nil -> true, just x -> x",
+            ["nil", "(just false)", "(just 2)"],
+        ),
+        (
+            "enum pair 'a = left 'a | right 'a\nmy get v = case v: pair::left x -> x, pair::right _ -> false",
+            ["(pair::left 3)", "(pair::right 4)", "(pair::right true)"],
+        ),
+        (
+            "enum pair 'a 'b = left 'a | right 'b\nmy get v = case v: pair::left x -> x, pair::right _ -> false",
+            ["(pair::left 3)", "(pair::right 4)", "(pair::right true)"],
+        ),
+    ];
+    for (definition, calls) in programs {
+        for arg in calls {
+            let src = format!("{definition}\nget {arg}");
+            let batch = check(&src, [Any]).unwrap();
+            let program = lib.compile_program(src.as_str().into()).unwrap();
+            let returns = program.image().entry(0, Bool).unwrap().returns;
+            for upper in [Bool, Int] {
+                let accepts = match check(&src, [Atom(upper)]) {
+                    Ok(_) => true,
+                    Err(d) => {
+                        assert_eq!(d.cause, Cause::InconsistentTypes, "{src}");
+                        false
+                    }
+                };
+                assert_eq!(
+                    accepts,
+                    returns == rec::Union::NEVER || returns == rec::Union::atom(upper),
+                    "{src}, upper={upper:?}"
+                );
+            }
+            let expected = run(batch).pop().unwrap().map(|v| {
+                rec::Outcome::Value(match v {
+                    Value::Bit(b) => rec::Value::Bit(b),
+                    Value::Num(n) => rec::Value::Num(n),
+                })
+            });
+            assert_eq!(
+                program.run(0, rec::Value::Bit(false), 2),
+                Some(expected),
+                "{src}"
+            );
+        }
+    }
+}
