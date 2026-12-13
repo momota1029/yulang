@@ -9336,7 +9336,16 @@ end Fresh.Interval.UnionFlow.ActionTests
 #print axioms Fresh.Interval.UnionFlow.Tail.Part.check_iff
 #print axioms Fresh.Interval.UnionFlow.Tail.gather_exact
 #print axioms Fresh.Interval.UnionFlow.Tail.Gathers.requests
+#print axioms Fresh.Interval.UnionFlow.Tail.choose_exact
 #print axioms Fresh.Interval.UnionFlow.Tail.select_exact
+#print axioms Fresh.Interval.UnionFlow.Tail.expansion
+#print axioms Fresh.Interval.UnionFlow.Tail.wrap_size
+#print axioms Fresh.Interval.UnionFlow.Tail.interpret_wrap
+#print axioms Fresh.Interval.UnionFlow.Tail.Gathers.safe
+#print axioms Fresh.Interval.UnionFlow.Tail.apply_safe
+#print axioms Fresh.Interval.UnionFlow.Tail.Selects.closed
+#print axioms Fresh.Interval.UnionFlow.Tail.realizes
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.methods
 #print axioms Fresh.Interval.UnionFlow.Tail.eval_congr
 #print axioms Fresh.Interval.UnionFlow.Tail.Package.graph_iff
 #print axioms Fresh.Interval.UnionFlow.Tail.Package.visited
@@ -10553,6 +10562,29 @@ def requiringBase (ids : List Nat) : Catalog 0 :=
 #guard (done.compile ((requiringBase [1]).requiring [(4,5),(5,6)]) 64).isNone
 #guard ((done.compile ((requiringBase [1]).requiring [(4,5),(5,4)]) 64).map fun a => a.eval)
   == some (.ok (.bit true))
+
+open Fresh.Interval.UnionFlow in
+def mixedProgram (ids : List Nat) (fuel : Nat := 128) : Tail.Package 0 where
+  names := [0,1]
+  decl
+    | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.num 0)))⟩
+    | _ => ⟨3,.producer 1 (.split 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+        (.leaf 7 (.send (raw ask) true)) (.jump 8 1 (.lit 9 (.num 0))))⟩
+  steps _ := [.dot (methods 0),.dot (methods 1),.dot (methods 2)]
+  roles := ⟨requiringBase ids,[(4,5)]⟩
+  fuel := fuel
+
+open Fresh.Interval.UnionFlow in
+def observed (ids : List Nat) (fuel : Nat) :=
+  (mixedProgram ids fuel).compile.image.map fun im =>
+    Specialize.drive (Specialize.load im) 5 (Specialize.key 0 .bool) (.bit false)
+
+#guard (mixedProgram []).compile.packed.isNone
+#guard (mixedProgram [1,2]).compile.packed.isNone
+#guard observed [1] 1 == some .timeout
+#guard observed [1] 128 == some (.ok (.bit true))
+#guard ((mixedProgram [1]).withHeads (fun _ => ⟨0,#[]⟩)).isSome
+#guard ((mixedProgram []).withHeads (fun _ => ⟨0,#[]⟩)).isNone
 
 end Fresh.Effect.Branch.Method.Mixed.Tests
 

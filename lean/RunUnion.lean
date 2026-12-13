@@ -300,9 +300,38 @@ def withBase (ids : List Nat) : Catalog 0 :=
   {catalog [0] with visible := fun r a =>
     if r == 0 then (catalog [0]).visible r a else if r == 1 && a == 0 then ids else []}
 
+def callSteps : List (Step 0) := [.dot (visible 0),.dot (visible 1),.dot (visible 2)]
+
+def leaf (w : Tail.Roles 0) (fuel : Nat) (t := request true)
+    (ks := callSteps) : Tail.Package 0 where
+  names := [0]
+  decl _ := ⟨0,.producer 0 (.leaf 1 t)⟩
+  steps _ := ks
+  roles := w
+  fuel := fuel
+
+def mutualCalls : IO Unit := do
+  let src := "my left n = if n == 0: request true else: right (n - 1)\n" ++
+    "my right n = if n == 0: ({ask::choose true; ask::choose true}) else: left (n - 1)\n" ++
+    "my request b = ask::choose b\n"
+  let decl := acts ++ requiring ++ base ++ bitImpl
+  for i in [0,1,2,5] do
+    let call := "(left " ++ toString i ++ ").decode.run.finish"
+    for fuel in [1,15,80] do
+      let p := loop true i choose callSteps fuel
+      compareProgram (decl ++ baseImpl ++ src ++ call)
+        {p with roles := ⟨withBase [1],[(0,1)]⟩} fuel
+      compareProgram (acts ++ role ++ bitImpl ++ second ++ src ++ call ++ ".decode")
+        {p with roles := ⟨catalog [0],[]⟩,steps := fun _ => callSteps ++ [.dot (visible 0)]} fuel
+    let p := loop true i choose callSteps 80
+    compareProgram (decl ++ src ++ call) {p with roles := ⟨withBase [],[(0,1)]⟩} 80
+      (some (Json.mkObj [("Unknown",.str "Base")]))
+    compareProgram (decl ++ baseImpl ++ baseImpl ++ src ++ call)
+      {p with roles := ⟨withBase [1,3],[(0,1)]⟩} 80 (some (Json.mkObj [("Ambiguous",.str "Base")]))
+
 def compare : IO Unit := do
-  let step := fun (x : Term 0) => Chain.dot (.start x) (visible 0)
-  let chain := ((step (request true)).dot (visible 1)).dot (visible 2)
+  mutualCalls
+  let chain := (((Chain.start (request true)).dot (visible 0)).dot (visible 1)).dot (visible 2)
   let src := "(ask::choose true).decode.run.finish"
   let cycle := base.replace "    type value" "    where 'a: Decode\n    type value"
   let indirect := base.replace "    type value" "    where 'a: Seed\n    type value"
@@ -312,32 +341,27 @@ def compare : IO Unit := do
     let ids := if edges == [(1,0)] then [] else [1]
     let impl := if ids.isEmpty then "" else baseImpl
     for fuel in [1,10,21,128] do
-      let some a := chain.compile ((withBase ids).indexed edges) fuel | throw (IO.userError decl)
-      sample (decl ++ bitImpl ++ impl ++ acts ++ src) (fun _ => ⟨0,.action 1 a⟩) [0] fuel
+      compareProgram (decl ++ bitImpl ++ impl ++ acts ++ src) (leaf ⟨withBase ids,edges⟩ fuel) fuel
   for (decl,edges,ids,cause,label) in [(base,[(0,1)],[],"Unknown","Base"),
       (base ++ baseImpl ++ baseImpl,[(0,1)],[1,3],"Ambiguous","Base"),
       (indirect ++ baseImpl ++ seed,[(0,1),(1,2)],[1],"Unknown","Seed")] do
-    if (chain.lower ((withBase ids).indexed edges)).isSome then throw (IO.userError decl)
-    reportCase (requiring ++ bitImpl ++ decl ++ acts ++ src) 128 (some (Json.mkObj [(cause,.str label)]))
-      none #[] #[] []
+    compareProgram (requiring ++ bitImpl ++ decl ++ acts ++ src)
+      (leaf ⟨withBase ids,edges⟩ 128) 128 (some (Json.mkObj [(cause,.str label)]))
   let positives := [(role ++ bitImpl,[0]), (natImpl ++ role,[1])]
   for fuel in [1,10,21,128] do
     for (decl,ids) in positives do
       let some a := chain.compile (catalog ids) fuel | throw (IO.userError decl)
-      sample (decl ++ acts ++ src) (fun _ => ⟨0,.action 1 a⟩) [0] fuel
+      compareProgram (decl ++ acts ++ src) (leaf ⟨catalog ids,[]⟩ fuel) fuel
       sample (acts ++ decl ++ "my f n = if n == 0: (" ++ src ++ ") else: f (n - 1)\nf 2")
         (fun | 0 => ⟨0,.call 1 1 (.lit 2 (.num 2))⟩
              | _ => parity 3 1 (.action 10 a)) [0,1] fuel
     for i in [0,1] do
-      let some a := ((step (.lit (.int i))).dot (visible 0)).compile (catalog [0]) fuel
-        | throw (IO.userError second)
-      sample (second ++ role ++ bitImpl ++ "(" ++ toString i ++ ").decode.decode")
-        (fun _ => ⟨0,.action 1 a⟩) [0] fuel
+      compareProgram (second ++ role ++ bitImpl ++ "(" ++ toString i ++ ").decode.decode")
+        (leaf ⟨catalog [0],[]⟩ fuel (.lit (.int i)) [.dot (visible 0),.dot (visible 0)]) fuel
   for (decl,ids,cause) in [("",[],"Unknown"),(bitImpl ++ natImpl,[0,1],"Ambiguous"),
       (natImpl ++ bitImpl,[1,0],"Ambiguous")] do
-    if (chain.lower (catalog ids)).isSome then throw (IO.userError decl)
-    reportCase (role ++ decl ++ acts ++ src) 128 (some (Json.mkObj [(cause,.str "decode")]))
-      none #[] #[] []
+    compareProgram (role ++ decl ++ acts ++ src) (leaf ⟨catalog ids,[]⟩ 128) 128
+      (some (Json.mkObj [(cause,.str "decode")]))
 
 end Roles
 
@@ -352,7 +376,7 @@ def withReply (body : Reply 0) (term : Term 0) (fuel : Nat) : Tail.Package 0 :=
   let lookup : Scope 0 := {scope 0 with bodies := fun i => [search,final][i]?}
   ⟨[0,1],(fun | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.num 0)))⟩
               | _ => ⟨3,.producer 1 (.leaf 4 term)⟩),
-    fun _ => [.dot lookup,.dot {lookup with name := 1}],fuel,fun _ => .zero⟩
+    fun _ => [.dot lookup,.dot {lookup with name := 1}],fuel,fun _ => .zero,{}⟩
 
 def multishot : IO Unit := do
   let bit := fun b => Reply.lit (n := 0) (.bit b)
@@ -400,7 +424,7 @@ def callers : IO Unit := do
     compareProgram (definitions ++
       "my f b = (ask::choose b).run\n(f " ++ toString b ++ ").finish")
       ⟨[0,1],(fun | 0 => ⟨0,.scalar (.call 1 1 (.lit 2 (.bit b)))⟩
-                  | _ => ⟨3,.producer 1 (payload 3 first.wrap)⟩),fun _ => [.dot (scope 1)],80,fun _ => .zero⟩ 80
+                  | _ => ⟨3,.producer 1 (payload 3 first.wrap)⟩),fun _ => [.dot (scope 1)],80,fun _ => .zero,{}⟩ 80
   -- A handled recursive call decides between a normal string result
   -- and an unrecoverable abort. Both programs have inferred type str.
   for n in [1,2] do
@@ -426,7 +450,7 @@ def callers : IO Unit := do
       ⟨names,(fun | 0 => ⟨0,.scalar expr⟩
                   | 1 => ⟨6,.producer 1 (payload 6)⟩
                   | _ => ⟨10,.producer 2 (payload 10)⟩),
-        (fun r => if r = 1 then sequence else [.dot (scope 1)]),80,fun _ => .zero⟩ 80
+        (fun r => if r = 1 then sequence else [.dot (scope 1)]),80,fun _ => .zero,{}⟩ 80
 
 end Methods
 

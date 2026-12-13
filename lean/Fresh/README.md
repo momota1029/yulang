@@ -28,7 +28,7 @@ lake env lean --trust=0 Fresh/Audit.lean
 `entries` は利用可能な入口と許される全ての戻り型、`execute` は入口ごとの最小の戻り型と
 任意の呼び出し深さでの結果が一致することを示す。使える入口が一つもない場合も対象に含む。
 
-共通の入力は、呼び出し側で handler を選んだ後にスカラー式に変換できるプログラムである。
+共通の入力は、呼び出し側で role・handler を選んだ後にスカラー式に変換できるプログラムである。
 enum を値として返す関数群には [Returns.Heads.Source.end_to_end](UnionHeadProgram.lean) を直接使う。
 [親の決定から実行まで](#関数から-enum-を返して後から分解する) は同じ入力に対する保証である。
 [対応範囲](Coverage.md) に、他の入力言語との間で残る接続を記す。
@@ -57,6 +57,14 @@ example {n : Nat} (p : Tail.Package n) (ds : Returns.Catalog) :
    全入口を生成し、本体を共有する形式で保存する。
 3. `complete` と `principal` が、読み戻した入口の有無と最小の戻り型を保証する。
    `execute` は、どの深さでも [参照実行](UnionTailRun.lean) と結果が一致することを示す。
+
+例えば `(left 2).decode.run.finish` では、相互再帰先を含む `left` の全出口から
+値の型と操作の行を集める。[選択規則](UnionMethod.lean) は `decode` に対して
+一引数の role の `impl` と同じ入力の前提を調べ、選択した本体の戻り値が関連型に収まるかを検査する。
+行を保ったまま値を変換するので、`run` と `finish` は順に残った操作を扱える。
+[methods](UnionTailEffects.lean) は各出口の計算にこの列を適用した結果と、
+分割スタック上の命令による結果の一致を示す。各出口には十分なステップ数が存在し、
+それ未満でも値を返すなら同じ値になる。再帰関数全体の停止性は仮定しない。
 
 呼び出し側に未処理の操作を渡さない関数群は、`Module.asPackage` で同じ入口に入る。
 [従来の型判断](UnionLaws.lean)、[保存するコード](UnionPacked.lean)、参照実行が

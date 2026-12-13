@@ -1,14 +1,13 @@
 import Fresh.UnionTail
 
 /-! Collect the value domains and rows of every possible tail result.
-    Each dot chooses one handler for the entire receiver, before
+    Each dot chooses one implementation or handler for the entire receiver, before
     examining the next dot. No method contributes to its own input. -/
 namespace Fresh.Interval.UnionFlow.Tail
 open Fresh.Effect.Branch (Term Summary)
-open Fresh.Effect.Branch.Method (Body Step)
 variable {n : Nat}
 
-open Fresh.Effect.Branch (Handler)
+open Fresh.Effect.Branch.Method.Mixed (Pick)
 
 def gather : List (Term n) → Option (Summary n)
   | [] => some .empty
@@ -47,33 +46,9 @@ theorem Gathers.requests {ts : List (Term n)} {s} (h : Gathers ts s) (o) :
       · exact .inl (unique hu ▸ e)
       · exact .inr ⟨_,m,_,hu,e⟩
 
-def select : List (Step n) → Summary n → Option (List (Body n))
-  | [],s => if Action.boundary s then some [] else none
-  | k :: ks,s => do
-    let h ← k.choose s
-    let t ← h.rules.infer {} s
-    return h :: (← select ks t)
+abbrev Choices (n : Nat) := List (Nat × List (Pick n))
 
-def Selects : List (Step n) → Summary n → List (Body n) → Prop
-  | [],s,hs => Action.Closed s ∧ hs = []
-  | k :: ks,s,hs => ∃ h t rest, k.Matches s h ∧ h.rules.Typing {} s t ∧
-    Selects ks t rest ∧ hs = h :: rest
-
-theorem select_exact (ks : List (Step n)) (s hs) :
-    select ks s = some hs ↔ Selects ks s hs := by
-  induction ks generalizing s hs with
-  | nil =>
-    simp only [select,Selects,← Action.boundary_exact]
-    cases e : Action.boundary s <;> simp [eq_comm]
-  | cons k ks ih =>
-    simp only [select,Option.bind_eq_bind,Option.bind_eq_some_iff,pure,Option.some.injEq,
-      Step.exact,Handler.exact,ih,Selects]
-    exact ⟨fun ⟨h,a,t,b,r,c,e⟩ => ⟨h,t,r,a,b,c,e.symm⟩,
-      fun ⟨h,t,r,a,b,c,e⟩ => ⟨h,a,t,b,r,c,e.symm⟩⟩
-
-abbrev Choices (n : Nat) := List (Nat × List (Body n))
-
-def lookup (c : Choices n) (i : Nat) : List (Body n) := (c.lookup i).getD []
+def lookup (c : Choices n) (i : Nat) : List (Pick n) := (c.lookup i).getD []
 
 namespace Package
 variable (p : Package n)
@@ -89,12 +64,12 @@ def contexts (p : Package n) : List Nat → Option (Choices n)
   | [] => some []
   | r :: rs => do
     let s ← gather (p.exits r)
-    let hs ← select (p.steps r) s
+    let hs ← select p.roles (p.steps r) s
     return (r,hs) :: (← contexts p rs)
 
 def Resolves (p : Package n) : List Nat → Choices n → Prop
   | [],c => c = []
-  | r :: rs,c => ∃ s hs rest, Gathers (p.exits r) s ∧ Selects (p.steps r) s hs ∧
+  | r :: rs,c => ∃ s hs rest, Gathers (p.exits r) s ∧ Selects p.roles (p.steps r) s hs ∧
     p.Resolves rs rest ∧ c = (r,hs) :: rest
 
 theorem contexts_exact (rs c) : p.contexts rs = some c ↔ p.Resolves rs c := by
@@ -107,7 +82,7 @@ theorem contexts_exact (rs c) : p.contexts rs = some c ↔ p.Resolves rs c := by
       fun ⟨s,h,t,a,b,k,e⟩ => ⟨s,a,h,b,t,k,e.symm⟩⟩
 
 theorem chosen {rs c} (ok : p.Resolves rs c) {r} (m : r ∈ rs) :
-    ∃ s, Gathers (p.exits r) s ∧ Selects (p.steps r) s (lookup c r) := by
+    ∃ s, Gathers (p.exits r) s ∧ Selects p.roles (p.steps r) s (lookup c r) := by
   induction rs generalizing c with
   | nil => contradiction
   | cons i is ih =>
@@ -126,7 +101,7 @@ theorem chosen {rs c} (ok : p.Resolves rs c) {r} (m : r ∈ rs) :
       exact ih k ((List.mem_cons.mp m).resolve_left same)
 
 theorem resolves_iff (rs) : (∃ c, p.Resolves rs c) ↔
-    ∀ r ∈ rs, ∃ s hs, Gathers (p.exits r) s ∧ Selects (p.steps r) s hs := by
+    ∀ r ∈ rs, ∃ s hs, Gathers (p.exits r) s ∧ Selects p.roles (p.steps r) s hs := by
   constructor
   · rintro ⟨c,h⟩ r m
     obtain ⟨s,a,b⟩ := p.chosen h m

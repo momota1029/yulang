@@ -1,4 +1,5 @@
 import Fresh.UnionCaseIndex
+import Fresh.UnionMethod
 
 /-! A producer returns a computation to its caller. A jump forwards
     that computation without installing another handler. A scalar call
@@ -80,6 +81,7 @@ structure Package (n : Nat) where
   steps : Nat → List (Step n)
   fuel : Nat
   frames : Frames n := fun _ => .zero
+  roles : Roles n := {}
 
 namespace Package
 variable (p : Package n)

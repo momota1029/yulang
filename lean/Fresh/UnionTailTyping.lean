@@ -5,10 +5,10 @@ import Fresh.UnionTailCompile
     scheme or instruction sequence occurs in the source judgment. -/
 namespace Fresh.Interval.UnionFlow.Tail
 open Fresh.Effect.Branch (Term Summary)
-open Fresh.Effect.Branch.Method (Body Step)
+open Fresh.Effect.Branch.Method.Mixed (Pick)
 variable {n : Nat}
 
-def Tree.Check (hs : List (Body n)) (fs : Frames n) (ks : List Nat) (use : Accept) (s : Env Base) (ns : List Nat) :
+def Tree.Check (hs : List (Pick n)) (fs : Frames n) (ks : List Nat) (use : Accept) (s : Env Base) (ns : List Nat) :
     Tree n → Prop
   | .leaf x t => ∃ out, (wrap hs (plug fs ks t)).Typing {} out ∧ out.row = [] ∧
       ∀ a ∈ out.vals, ∃ k, Action.kind a = some k ∧ s x k

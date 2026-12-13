@@ -5,12 +5,10 @@ import Fresh.UnionTailResolve
     at their roots, where the caller consumes the pending computation. -/
 namespace Fresh.Interval.UnionFlow.Tail
 open Fresh.Effect.Branch (Term Summary)
-open Fresh.Effect.Branch.Method (Body Step)
+open Fresh.Effect.Branch.Method.Mixed (Pick)
 variable {n : Nat}
 
-def wrap (hs : List (Body n)) (t : Term n) := hs.foldl (fun e h => h.wrap e) t
-
-def Tree.lower (fuel : Nat) (hs : List (Body n)) (fs : Frames n) (ks : List Nat) : Tree n → Expr
+def Tree.lower (fuel : Nat) (hs : List (Pick n)) (fs : Frames n) (ks : List Nat) : Tree n → Expr
   | .leaf x t => .action x (Action.prepare fuel (.action (wrap hs (plug fs ks t))))
   | .jump x f a _ => .call x f a
   | .split x c a b => .branch x c (a.lower fuel hs fs ks) (b.lower fuel hs fs ks)

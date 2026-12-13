@@ -5,14 +5,14 @@ import Fresh.UnionTailTyping
     the handler budget is duplicated when a tail call forwards it. -/
 namespace Fresh.Interval.UnionFlow.Tail
 open Fresh.Effect.Branch (Term Summary)
-open Fresh.Effect.Branch.Method (Body Step)
+open Fresh.Effect.Branch.Method.Mixed (Pick)
 variable {n : Nat}
 
 inductive Pending (n : Nat) where
   | done (out : Outcome)
   | suspended (code : Term n)
 
-def force (fuel : Nat) (hs : List (Body n)) : Pending n → Outcome
+def force (fuel : Nat) (hs : List (Pick n)) : Pending n → Outcome
   | .done out => out
   | .suspended t =>
       Payload.reference ⟨n,Fresh.Effect.Branch.Machine.emit (wrap hs t),fuel⟩
@@ -43,7 +43,7 @@ def Part.expose (fs : Frames n) (f : Runner) (forward : Producer n) (s : Store) 
   | .dispatch a => .done (a.val.run f s a.val.input)
   | .producer _ t _ => t.expose fs f forward s
 
-def Part.handlers (c : Choices n) (t : Part n) : List (Body n) :=
+def Part.handlers (c : Choices n) (t : Part n) : List (Pick n) :=
   (t.root.map (lookup c)).getD []
 
 theorem eval_congr (f g : Runner) (s : Store) (e : Expr)

@@ -77,10 +77,14 @@
   と再帰群の出口への配置はこの証明の範囲外である。
   [呼び出し側での処理](../../crates/yu-core/src/effect/nominal/syntax/branch/producers.rs) は、
   相互再帰とその呼び出し後の[比較・分岐・操作列](../../crates/yu-core/src/effect/nominal/syntax/branch/producers/frames.rs)
-  から要求を集め、そこで選んだ handler を各末尾に置く。
+  から要求を集め、そこで選んだ role の本体と handler を各末尾に置く。
+  [選択](UnionMethod.lean) は一つの呼び出しに一つの列を決める。
+  [各出口の実行](UnionTailEffects.lean) は、継続を含む操作の列への直接適用、
+  十分なステップ数での分割スタックの結果、出口ごとの命令数の上限を結ぶ。
+  この保証は `Tail.Package.compatible` の `original.methods` に含まれる。
   [文脈の有限性](UnionFrameBound.lean) は、辺ごとに固定の継続を持つグラフで判定できる。
   構文木からのグラフの抽出と文脈別の関数番号の割り当ては Rust で行い、この二段階は未証明である。
-  [統合定理](UnionTailProgram.lean) は文脈別に番号を付けた式から method 選択と SCC 分割を行い、
+  [統合定理](UnionTailProgram.lean) は文脈別に番号を付けた式から role・act の選択と SCC 分割を行い、
   [全ての引数型の入口](UnionMono.lean)を生成して、本体を共有した表からの実行までを扱う。
   [Rust の読み込み](../../crates/yu-core/src/recursive/branch/image.rs) には元のソースが要らない。
   [宣言順の独立性](UnionOrder.lean) と [異常終了と handler の関係](UnionFatal.lean) も同じ入力で示す。
