@@ -1,4 +1,4 @@
-use super::super::children;
+use super::super::{binders, children};
 use super::*;
 
 pub(super) struct Definition {
@@ -32,7 +32,7 @@ impl Param {
                 pat.children().all(|field| {
                     field.kind() == K::RecordPatternField
                         && field
-                            .first_child()
+                            .last_child()
                             .is_some_and(|rhs| rhs.kind() == K::OperatorChain)
                 })
             });
@@ -55,8 +55,9 @@ impl Driver<'_> {
                 }
             }
             K::BindingStatement => {
-                let (key, v) = self.binding(&mut Env::default(), node, None)?;
-                self.globals.insert(key, v);
+                let mut local = Env::default();
+                self.statement(&mut local, node)?;
+                self.globals.publish(local);
             }
             K::StructDeclaration => {
                 let name = identifier(node)?;
@@ -120,7 +121,27 @@ impl Driver<'_> {
         Ok(())
     }
 
-    pub(super) fn binding(
+    fn statement(&mut self, env: &mut Env, node: &Node) -> Check<()> {
+        let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
+        let pat = one(&head, K::Pattern)?;
+        if pat
+            .first_child()
+            .is_some_and(|x| matches!(x.kind(), K::ParenthesizedPattern | K::RecordPattern))
+        {
+            binders::distinct(&pat)?;
+            // Evaluate the complete RHS in the old scope. Only defaults
+            // may observe the bindings to their left within this pattern.
+            let value = self.expr(env, &single(&body)?)?;
+            return self.bind(env, &pat, value, &body);
+        }
+        let (name, v) = self.binding(env, node, None)?;
+        if name != "_" {
+            env.insert(name, v);
+        }
+        Ok(())
+    }
+
+    fn binding(
         &mut self,
         env: &mut Env,
         node: &Node,
@@ -154,7 +175,10 @@ impl Driver<'_> {
             match part.kind() {
                 K::PatternCallTail if part.children().next().is_none() => params.push(Param::Unit),
                 K::PatternCallTail | K::PatternMlApplicationTail => {
-                    params.extend(part.children().map(Param::read))
+                    for pat in part.children() {
+                        binders::distinct(&pat)?;
+                        params.push(Param::read(pat));
+                    }
                 }
                 K::PatternTypeAnnotation => result = Some(one(&part, K::TypeExpression)?),
                 _ => return Err(unsupported(&part)),
@@ -205,8 +229,7 @@ impl Driver<'_> {
         {
             let item = single(&stmt)?;
             value = if item.kind() == K::BindingStatement {
-                let (name, v) = self.binding(&mut local, &item, None)?;
-                local.insert(name, v);
+                self.statement(&mut local, &item)?;
                 Data::unit()
             } else {
                 self.expr(&mut local, &item)?

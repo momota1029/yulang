@@ -7,6 +7,7 @@ use yu_syntax::{
 };
 
 mod acts;
+mod binders;
 mod branch;
 mod callbacks;
 mod case_table;

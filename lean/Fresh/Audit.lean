@@ -20,6 +20,11 @@ run_cmd do
 
 open Fresh
 
+#print axioms Fresh.Binders.exports_exact
+#print axioms Fresh.Binders.exports_cost
+#print axioms Fresh.Binders.Plan.emitted
+#print axioms Fresh.Binders.Plan.exact_binding
+
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.compiled_observe

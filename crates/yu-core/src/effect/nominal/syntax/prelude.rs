@@ -90,7 +90,9 @@ impl Prelude {
 
     pub(super) fn parse(&self, text: Arc<str>) -> Result<super::Node, Diagnostic> {
         let header = Arc::new(scan_header(text.clone()));
-        parse(text, header, self.syntax.clone())
+        let root = parse(text, header, self.syntax.clone())?;
+        super::binders::exports(&root)?;
+        Ok(root)
     }
 
     pub(super) fn is_negation(&self, spelling: &str) -> bool {

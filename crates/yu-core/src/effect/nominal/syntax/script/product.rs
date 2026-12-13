@@ -152,24 +152,57 @@ impl Driver<'_> {
         match first.kind() {
             K::IdentifierPattern => {
                 let name = identifier(&first)?;
+                if matches!(name.as_str(), "true" | "false")
+                    || self.lib.exports.resolve(&first, None)?.is_some()
+                {
+                    return Err(unsupported(&first));
+                }
                 if name != "_" {
                     env.insert(name, arg);
                 }
             }
+            K::ParenthesizedPattern => {
+                if let Ok(inner) = one(&first, K::Pattern) {
+                    return self.bind(env, &inner, arg, site);
+                }
+                let Data::Tuple(items) = arg else {
+                    return Err(mismatch(site));
+                };
+                if first.children().count() != items.len() {
+                    return Err(error(site, Cause::Arity));
+                }
+                for (child, item) in first.children().zip(items.iter()) {
+                    self.bind(env, &child, item.clone(), site)?;
+                }
+            }
             K::RecordPattern => {
-                let Data::Record(None, fields) = arg else {
+                let Data::Record(None, fields) = &arg else {
                     return Err(mismatch(site));
                 };
                 for field in first.children() {
+                    if field.kind() == K::RecordPatternSpreadItem {
+                        self.bind(env, &one(&field, K::Pattern)?, arg.clone(), site)?;
+                        continue;
+                    }
+                    if field.kind() != K::RecordPatternField {
+                        return Err(unsupported(&field));
+                    }
                     let name = identifier(&field)?;
+                    let mut parts = field.children().peekable();
+                    let child = parts.next_if(|n| n.kind() == K::Pattern);
+                    let default = parts.next_if(|n| n.kind() == K::OperatorChain);
+                    if parts.next().is_some() {
+                        return Err(unsupported(&field));
+                    }
                     let value = match fields.get(&name) {
                         Some(v) => v.clone(),
-                        None => {
-                            let rhs = one(&field, K::OperatorChain).map_err(|_| mismatch(site))?;
-                            self.call_body(env, &rhs)?
-                        }
+                        None => self.call_body(env, &default.ok_or_else(|| mismatch(&field))?)?,
                     };
-                    env.insert(name, value);
+                    if let Some(child) = child {
+                        self.bind(env, &child, value, site)?;
+                    } else if name != "_" {
+                        env.insert(name, value);
+                    }
                 }
             }
             _ => return Err(unsupported(&first)),

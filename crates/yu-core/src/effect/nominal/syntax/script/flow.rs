@@ -19,6 +19,9 @@ impl Env {
         self.loop_label = caller.loop_label;
         self.condition = caller.condition;
     }
+    pub fn publish(&mut self, local: Self) {
+        self.names.extend(local.names);
+    }
     pub fn get(&self, name: &str) -> Option<&Data> {
         self.names.get(name)
     }

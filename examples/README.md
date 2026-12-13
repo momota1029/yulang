@@ -10,7 +10,7 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -45,6 +45,12 @@ playground のうち既にパーサーの検証対象になっていたソース
 [script_order.rs](../crates/yu-core/tests/script_order.rs) が両方の CLI コマンドを検査する。
 単引数の算術式については、入力の種類が既知なら、整数以外の型で使う呼び出しに
 専用の本体を生成できる。一般の演算子制約を伴う多相再帰には対応していない。
+
+同じモジュール内で同名の `pub` または `our` の値を二度宣言するとエラーになる。
+間に `my` があっても、先の公開名は重複検査の対象に残る。
+[script_patterns.rs](../crates/yu-core/tests/script_patterns.rs) は、トップレベル、
+ブロック、関数の引数でのタプルとレコードの分割代入を検査する。レコードでは
+別名、先に束縛した名前を使う既定値、全体の束縛にも対応する。
 
 ブロックや高階関数を含むスクリプトは、閉じたプログラムを特殊化する。
 形の決まったタプル、リスト、レコードの各要素を
