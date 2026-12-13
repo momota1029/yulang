@@ -10556,3 +10556,45 @@ end Fresh.Effect.Branch.Method.Mixed.Tests
 #print axioms Fresh.Effect.Branch.Method.Mixed.Chain.exact
 #print axioms Fresh.Effect.Branch.Method.Mixed.Chain.compile_exact
 #print axioms Fresh.Effect.Branch.Method.Mixed.Chain.end_to_end
+
+namespace Fresh.RoleDemand.Tests
+def mul (x y : List Nat) (i : Nat) : Demand :=
+  {role := 0,inputs := [{center := i+20,upper := x},{center := i+50,upper := y}],
+   outputs := [(1,{center := i+70})]}
+
+def ds : Table
+  | 0 => mul [1,2] [3] 0
+  | 1 => mul [2,4] [3,5] 1
+  | 2 => mul [1] [5] 2
+  | 3 => mul [2] [7] 3
+  | i => {mul [1,2] [3] i with role := 1}
+
+def sites := expand [] ds [0,1,2,3,4]
+#guard members ds sites (0,0) == [(0,0),(1,0),(2,0)]
+#guard members ds sites (3,0) == [(3,0)]
+#guard (requests ds sites (0,0) 1).map Bounds.center == [70,71,72]
+#guard members ds (expand [(1,0)] ds [4,0,3]) (0,0) == [(4,0),(0,0)]
+#guard (requests ds (expand [(1,0)] ds [4,0]) (0,0) 1).map Bounds.center == [70]
+#guard members ds (expand [(1,0)] ds [4,0]) (4,1) == [(4,1)]
+#guard (expand [(1,2),(2,0),(0,1)] ds [4]).length == 3
+#guard (group (series 5) [(0,5),(1,5),(2,5)]).merges == 2
+
+def independent (i : Nat) : Demand :=
+  {role := 8,inputs := [{center := i, upperTerms := [7]}],outputs := [(0,{center := 10})]}
+#guard (group independent [(0,8),(1,8)]).merges == 0
+#guard (group (fun _ => {role := 8,inputs := []}) [(0,8),(1,8)]).merges == 1
+end Fresh.RoleDemand.Tests
+
+#print axioms Fresh.RoleDemand.inherited
+#print axioms Fresh.RoleDemand.exact
+#print axioms Fresh.RoleDemand.order
+#print axioms Fresh.RoleDemand.bound
+#print axioms Fresh.RoleDemand.same_role
+#print axioms Fresh.RoleDemand.shared
+#print axioms Fresh.RoleDemand.origins
+#print axioms Fresh.RoleDemand.output_exact
+#print axioms Fresh.RoleDemand.edges_exact
+#print axioms Fresh.RoleDemand.cross
+#print axioms Fresh.RoleDemand.edge_count
+#print axioms Fresh.RoleDemand.chain
+#print axioms Fresh.RoleDemand.project
