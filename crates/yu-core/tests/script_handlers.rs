@@ -358,3 +358,45 @@ outer (h (ask::get() + more::get()))";
         ["10"]
     );
 }
+
+#[test]
+fn normal_returns_use_case_coverage_but_partial_operations_still_forward() {
+    assert_eq!(
+        ask("catch true:
+    ask::get(), _ -> 3
+    true -> 1
+    false -> 2"),
+        ["1"]
+    );
+    assert_eq!(
+        ask("catch (ask::get() == 0):
+    ask::get(), k -> if k 1: 10 else: 20
+    true -> 1
+    false -> 2"),
+        ["20"]
+    );
+    assert_eq!(
+        ask("catch 4:
+    ask::get(), _ -> 3
+    ..0 -> 1
+    1.. -> 2"),
+        ["2"]
+    );
+    let incomplete = "catch true:
+    ask::get(), _ -> 3
+    true -> 1
+    false if true -> 2";
+    assert_eq!(
+        compile(&format!("{ASK}{incomplete}")).err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    );
+    let split = "act q:
+    our get: bool -> int
+catch (q::get true):
+    q::get true, k -> k 1
+    q::get false, k -> k 2";
+    assert!(matches!(
+        compile(split).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}

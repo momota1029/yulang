@@ -46,7 +46,13 @@ impl Driver<'_> {
                 }
             }
             if !covered {
-                return Err(error(site, Cause::NonExhaustiveCase));
+                super::super::super::branch::decision::pattern::cover_returns(
+                    &self.types,
+                    site,
+                    spec.values
+                        .iter()
+                        .filter_map(|arm| Some((arm.pattern.as_ref()?, arm.guard.is_some()))),
+                )?;
             }
         }
         // Seed recursive calls from normal returns. At the final join we
