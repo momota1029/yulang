@@ -49,6 +49,9 @@ pub(super) fn link(
 pub(super) struct Check {
     has_stop: bool,
     stack: Vec<Mask>,
+    // Cache by the last slot, truncating whenever that slot can change.
+    // No storage is allocated for bodies without list reads.
+    lists: Vec<Option<(usize, Union)>>,
     branches: Vec<Branch>,
 }
 
@@ -64,7 +67,37 @@ impl Check {
         if self.stack.len() <= base {
             return None;
         }
-        self.stack.pop()
+        self.drop_top()
+    }
+
+    fn drop_top(&mut self) -> Option<Mask> {
+        let v = self.stack.pop()?;
+        self.lists.truncate(self.stack.len());
+        Some(v)
+    }
+
+    fn elements(&mut self, span: super::ListSpan) -> Option<Union> {
+        if span.count == 0 {
+            return Some(Union::NEVER);
+        }
+        let cells = span.slots(&self.stack)?;
+        let end = span.start + cells.len();
+        if self.lists.len() < end {
+            self.lists.resize(end, None);
+        }
+        let cache = &mut self.lists[end - 1];
+        if let Some((start, ty)) = *cache
+            && start == span.start
+        {
+            return Some(ty);
+        }
+        let mut ty = Union::NEVER;
+        for cell in cells {
+            let Mask::Scalar(u) = cell else { return None };
+            ty = ty.join(*u);
+        }
+        *cache = Some((span.start, ty));
+        Some(ty)
     }
 
     fn need(&mut self, ty: Base) -> Option<()> {
@@ -79,6 +112,7 @@ impl Check {
             if branch.boundary != pc || self.stack.len() != branch.base + 1 {
                 return None;
             }
+            self.lists.truncate(branch.base);
             let top = self.stack.last_mut()?;
             top.join(branch.yes.as_ref()?)?;
             self.branches.pop();
@@ -94,6 +128,7 @@ impl Check {
         mut call: impl FnMut(usize, Union) -> Option<Mask>,
     ) -> Option<Mask> {
         self.stack.clear();
+        self.lists.clear();
         self.branches.clear();
         self.stack.push(Mask::Scalar(Union::atom(input)));
         for (pc, op) in code.iter().enumerate() {
@@ -117,6 +152,10 @@ impl Check {
                     self.need(arg)?;
                     Mask::Scalar(Union::atom(result))
                 }
+                I::Index(span) => {
+                    self.need(Base::Int)?;
+                    Mask::Scalar(self.elements(span)?)
+                }
                 I::Display => {
                     self.pop()?.scalar()?;
                     Mask::Scalar(Union::atom(Base::Str))
@@ -129,6 +168,7 @@ impl Check {
                     if COMPACT {
                         self.stack
                             .truncate(self.branches.last().map_or(1, |b| b.base));
+                        self.lists.truncate(self.stack.len());
                     }
                     Mask::Scalar(Union::NEVER)
                 }
@@ -155,6 +195,7 @@ impl Check {
                         return None;
                     }
                     branch.yes = self.stack.pop();
+                    self.lists.truncate(self.stack.len());
                     branch.boundary = end;
                     continue;
                 }

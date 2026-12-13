@@ -12,6 +12,7 @@ use std::{collections::HashMap, sync::Arc};
 
 mod dispatch;
 mod expression;
+mod lists;
 mod methods;
 mod producers;
 
@@ -122,7 +123,11 @@ impl Prelude {
             let (name, param, rhs) = self.binding_in(&binding, types)?;
             let rhs = strip(&rhs)?;
             let (initial, body) = if let Some(param) = param {
-                if let Some((consumer, arms)) = dispatch::resolve(types, &param, &rhs, next)? {
+                if one(&rhs, K::ListExpression).is_ok() {
+                    let f = self.list_template(&rhs, &param)?;
+                    (Name::Builder(f), Body::Builder)
+                } else if let Some((consumer, arms)) = dispatch::resolve(types, &param, &rhs, next)?
+                {
                     next += arms.len();
                     (Name::Consumer(consumer), Body::Arms(param, arms))
                 } else {
@@ -130,7 +135,13 @@ impl Prelude {
                     (Name::Function(next - 1), Body::Function(param, rhs))
                 }
             } else {
-                let value = self.forward(&rhs)?.map_or(Name::Later, Name::Literal);
+                let value = if one(&rhs, K::ListExpression)
+                    .is_ok_and(|xs| xs.children().next().is_none())
+                {
+                    Name::List(lists::EMPTY)
+                } else {
+                    self.forward(&rhs)?.map_or(Name::Later, Name::Literal)
+                };
                 (value, Body::Value(rhs))
             };
             names.entry(name.clone()).or_insert_with(|| initial.clone());
@@ -177,27 +188,25 @@ impl Prelude {
                     }
                     scope.locals.pop();
                 }
-                Body::Value(_) if matches!(initial, Name::Literal(_)) => {
+                Body::Builder => {
+                    scope.names.insert(name, initial);
+                }
+                Body::Value(_) if matches!(initial, Name::Literal(_) | Name::List(_)) => {
                     scope.names.insert(name, initial);
                 }
                 Body::Value(rhs) => {
                     if matches!(entry, Entry::Consumer) {
                         return Err(unsupported(&rhs));
                     }
-                    bindings.push(scope.expr(&rhs)?);
-                    scope.names.insert(name, Name::Slot(bindings.len()));
+                    let bound = scope.bind_value(&rhs, &mut bindings)?;
+                    scope.names.insert(name, bound);
                 }
             }
         }
         let export = match entry {
             Entry::Closed => {
-                functions.insert(
-                    0,
-                    Function {
-                        bindings,
-                        body: scope.expr(&result)?,
-                    },
-                );
+                let body = scope.result_expr(&strip(&result)?, &mut bindings)?;
+                functions.insert(0, Function { bindings, body });
                 None
             }
             Entry::Consumer => {
@@ -232,14 +241,8 @@ impl Prelude {
             if node.children().any(|x| x.kind() == K::StringInterpolation) {
                 return Ok(None);
             }
-            let parts = super::message::parts::<Node>(&node, Err).map_err(|n| unsupported(&n))?;
-            let mut text = String::new();
-            for part in parts {
-                if let super::message::Part::Text(s) = part {
-                    text.push_str(&s);
-                }
-            }
-            return Ok(Some(Value::Text(text.into())));
+            let text = super::plain_string(&node).map_err(|n| unsupported(&n))?;
+            return Ok(Some(Value::Text(text)));
         }
         Ok(self.literal(rhs)?.map(convert))
     }
@@ -253,6 +256,7 @@ fn convert(v: mono::Value) -> Value {
 }
 
 enum Body {
+    Builder,
     Function(String, Node),
     Arms(String, dispatch::Arms),
     Value(Node),
@@ -260,6 +264,8 @@ enum Body {
 
 #[derive(Clone)]
 enum Name {
+    Builder(Arc<crate::interval::list::program::Template>),
+    List(crate::recursive::branch::ListSpan),
     Consumer(Arc<Plan>),
     Function(usize),
     Literal(Value),
@@ -282,12 +288,10 @@ struct Scope<'a, A = Box<methods::Pending>> {
 impl<A> Scope<'_, A> {
     fn function(&mut self, param: String, rhs: &Node) -> Result<Function<A>, Diagnostic> {
         self.locals.push(param);
-        let body = self.expr(rhs)?;
+        let mut bindings = Vec::new();
+        let body = self.result_expr(&strip(rhs)?, &mut bindings)?;
         self.locals.pop();
-        Ok(Function {
-            bindings: vec![],
-            body,
-        })
+        Ok(Function { bindings, body })
     }
 
     fn resolve(&self, n: &Node) -> Result<Name, Diagnostic> {
@@ -301,6 +305,7 @@ impl<A> Scope<'_, A> {
         match self.names.get(&id) {
             Some(Name::Later) => Err(error(n, Cause::BeforeInitialization(id))),
             Some(Name::Slot(_)) if !self.locals.is_empty() => Err(unsupported(n)),
+            Some(Name::List(r)) if r.count != 0 && !self.locals.is_empty() => Err(unsupported(n)),
             Some(x) => Ok(x.clone()),
             None => Err(error(n, Cause::Unknown(id))),
         }

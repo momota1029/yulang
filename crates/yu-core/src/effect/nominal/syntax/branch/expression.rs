@@ -15,18 +15,8 @@ impl<A> Scope<'_, A> {
         if let Some(v) = self.lib.literal(&chain)? {
             return Ok(Expr::Literal(convert(v)));
         }
-        if let Some((a, op, b)) = self.lib.binary(&chain)? {
-            let op = match op {
-                Infix::Add => Op::Add,
-                Infix::Sub => Op::Sub,
-                Infix::Eq => Op::Eq,
-                Infix::Other => return Err(unsupported(&chain)),
-            };
-            return Ok(Expr::Binary(
-                op,
-                Box::new(self.atom(&a)?),
-                Box::new(self.atom(&b)?),
-            ));
+        if let Some(binary) = self.binary(&chain)? {
+            return Ok(binary);
         }
         if let Some((key, arg)) = self.constructor(&chain)? {
             return Ok(Expr::Make(
@@ -35,11 +25,54 @@ impl<A> Scope<'_, A> {
                 arg.map(|n| self.expr(&n).map(Box::new)).transpose()?,
             ));
         }
+        self.application(&chain)
+    }
+
+    fn binary(&mut self, chain: &Node) -> Result<Option<Expr<A>>, Diagnostic> {
+        let mut parts = chain.children().peekable();
+        let Some(a) = parts.next() else {
+            return Ok(None);
+        };
+        let left = parts.next_if(|n| n.kind() == K::IndexTail);
+        let Some(op) = parts.next_if(|n| n.kind() == K::InfixOperatorUse) else {
+            return Ok(None);
+        };
+        let b = parts.next().ok_or_else(|| unsupported(chain))?;
+        let right = parts.next_if(|n| n.kind() == K::IndexTail);
+        if parts.next().is_some() {
+            return Err(unsupported(chain));
+        }
+        let op = match self.lib.binary_operator(&op)? {
+            Infix::Add => Op::Add,
+            Infix::Sub => Op::Sub,
+            Infix::Eq => Op::Eq,
+            Infix::Other => return Err(unsupported(chain)),
+        };
+        Ok(Some(Expr::Binary(
+            op,
+            Box::new(self.operand(&a, left)?),
+            Box::new(self.operand(&b, right)?),
+        )))
+    }
+
+    fn operand(&mut self, atom: &Node, tail: Option<Node>) -> Result<Expr<A>, Diagnostic> {
+        let Some(index) = tail else {
+            return self.atom(atom);
+        };
+        if atom.kind() == K::IdentifierExpression
+            && let Name::List(span) = self.resolve(atom)?
+        {
+            return self.read_index(span, &index);
+        }
+        Err(unsupported(atom))
+    }
+
+    fn application(&mut self, chain: &Node) -> Result<Expr<A>, Diagnostic> {
         let mut parts = chain.children();
-        let first = parts.next().ok_or_else(|| unsupported(&chain))?;
+        let first = parts.next().ok_or_else(|| unsupported(chain))?;
         let Some(tail) = parts.next() else {
             if first.kind() == K::BracedStatementBlockExpression {
-                return (self.read_action)(self, &chain);
+                return (self.read_action)(self, chain);
             }
             return self.atom(&first);
         };
@@ -48,14 +81,17 @@ impl<A> Scope<'_, A> {
                 && first.kind() == K::IdentifierExpression
                 && identifier(&first)? != "builtin")
         {
-            return (self.read_action)(self, &chain);
+            return (self.read_action)(self, chain);
         }
         if tail.kind() == K::PathTail {
-            let msg = message::abort_arg(&chain).map_err(|n| unsupported(&n))?;
+            let msg = message::abort_arg(chain).map_err(|n| unsupported(&n))?;
             return Ok(Expr::Abort(Box::new(self.expr(&msg)?)));
         }
         if first.kind() == K::IdentifierExpression && parts.next().is_none() {
             let name = self.resolve(&first)?;
+            if let Name::List(span) = name {
+                return self.read_index(span, &tail);
+            }
             let arg = argument(&tail)?;
             match name {
                 Name::Function(i) => return Ok(Expr::Call(i, Box::new(self.expr(&arg)?))),
@@ -63,7 +99,7 @@ impl<A> Scope<'_, A> {
                 _ => {}
             }
         }
-        Err(unsupported(&chain))
+        Err(unsupported(chain))
     }
 
     fn atom(&mut self, n: &Node) -> Result<Expr<A>, Diagnostic> {

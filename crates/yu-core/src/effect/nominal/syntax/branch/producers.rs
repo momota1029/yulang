@@ -186,6 +186,7 @@ impl Build<'_> {
                     Box::new(input.try_map(&mut |x| self.scalar(x, site))?),
                 )
             }
+            Draft::Index(span, arg) => Expr::Index(*span, recur(arg)?),
             Draft::Display(a) => Expr::Display(recur(a)?),
             Draft::Abort(a) => Expr::Abort(recur(a)?),
             Draft::Action(x) => match x.as_ref() {

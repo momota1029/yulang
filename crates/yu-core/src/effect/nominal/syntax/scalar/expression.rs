@@ -122,14 +122,17 @@ impl Prelude {
             (parts.next(), parts.next(), parts.next(), parts.next())
             && op.kind() == K::InfixOperatorUse
         {
-            let token = tokens(&op).next().ok_or_else(|| unsupported(&op))?;
-            let kind = self
-                .infix
-                .get(token.text())
-                .filter(|&&kind| kind != Infix::Other)
-                .ok_or_else(|| unsupported(&op))?;
-            return Ok(Some((a, *kind, b)));
+            return Ok(Some((a, self.binary_operator(&op)?, b)));
         }
         Ok(None)
+    }
+
+    pub(in super::super) fn binary_operator(&self, op: &Node) -> Result<Infix, Diagnostic> {
+        let token = tokens(op).next().ok_or_else(|| unsupported(op))?;
+        self.infix
+            .get(token.text())
+            .copied()
+            .filter(|kind| *kind != Infix::Other)
+            .ok_or_else(|| unsupported(op))
     }
 }

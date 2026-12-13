@@ -130,6 +130,16 @@ impl Executable {
                         _ => Value::Text(value.to_string().into()),
                     }));
                 }
+                I::Index(span) => {
+                    let Value::Num(i) = stack.pop()?.value else {
+                        return None;
+                    };
+                    let elements = span.slots(stack.get(base..)?)?;
+                    match crate::fatal::index(elements, &i) {
+                        Exit::Return(slot) => stack.push(slot.clone()),
+                        Exit::Abort(message) => return Some(Exit::Abort(message)),
+                    }
+                }
                 I::Stop => {
                     let Value::Text(message) = stack.pop()?.value else {
                         return None;

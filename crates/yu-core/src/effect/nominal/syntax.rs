@@ -176,6 +176,18 @@ fn tokens(node: &Node) -> impl Iterator<Item = SyntaxToken> {
         })
 }
 
+/// CST trivia can precede a quoted list element. Walk nodes as well
+/// as tokens so that an escape or interpolation is never dropped.
+fn plain_string(literal: &Node) -> Result<Arc<str>, Node> {
+    let mut text = String::new();
+    for part in message::parts::<Node>(literal, Err)? {
+        if let message::Part::Text(s) = part {
+            text.push_str(&s);
+        }
+    }
+    Ok(text.into())
+}
+
 fn identifier(node: &Node) -> Result<String, Diagnostic> {
     let mut names = tokens(node).filter(|t| t.kind() == K::Identifier);
     let name = names.next().ok_or_else(|| unsupported(node))?;

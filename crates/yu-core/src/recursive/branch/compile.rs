@@ -23,6 +23,7 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
             layouts: &mut layouts,
             graph: &mut graph,
             slots: vec![Place::scalar(arg)],
+            lists: Default::default(),
             calls: Vec::new(),
             constraints: Vec::new(),
             code: Vec::new(),
@@ -59,6 +60,7 @@ struct Frame<'a> {
     layouts: &'a mut std::collections::BTreeMap<usize, std::sync::Arc<Layout>>,
     graph: &'a mut System,
     slots: Vec<Place>,
+    lists: std::collections::HashMap<super::ListSpan, usize>,
     calls: Vec<Call>,
     constraints: Vec<Call>,
     code: Vec<I>,
@@ -132,6 +134,25 @@ impl Frame<'_> {
             }
             Expr::Make(layout, tag, arg) => self.make(layout, tag, arg)?,
             Expr::Case(plan, input) => self.dispatch(&plan, *input)?,
+            Expr::Index(span, key) => {
+                let pos = self.scalar(*key)?;
+                self.graph.require(pos, Union::atom(Base::Int));
+                // Fresh.Interval.UnionFlow.ListSpan.shared_reads. All consumers
+                // see the same lower bound. Add each element edge just once.
+                let center = if let Some(&i) = self.lists.get(&span) {
+                    i
+                } else {
+                    let slots = span.slots(&self.slots).ok_or(Error::Unbound(span.start))?;
+                    let i = self.graph.fresh(Union::NEVER);
+                    for slot in slots {
+                        self.graph.edge(slot.input()?, i);
+                    }
+                    self.lists.insert(span, i);
+                    i
+                };
+                self.code.push(I::Index(span));
+                Place::scalar(center)
+            }
             Expr::Display(a) => {
                 self.scalar(*a)?;
                 self.code.push(I::Display);

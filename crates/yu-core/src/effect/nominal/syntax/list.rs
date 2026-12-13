@@ -30,6 +30,14 @@ impl Prelude {
         Ok(self.elements(&body, Some(&param))?.builder)
     }
 
+    pub(super) fn list_template(
+        &self,
+        body: &Node,
+        arg: &str,
+    ) -> Result<Arc<Template>, Diagnostic> {
+        self.elements(body, Some(arg))?.template()
+    }
+
     fn elements(&self, body: &Node, param: Option<&str>) -> Result<Parsed, Diagnostic> {
         let list = one(&strip(body)?, K::ListExpression)?;
         let mut items = Vec::new();
@@ -123,17 +131,7 @@ impl Operand {
         Ok(Some(Arc::new(match self {
             Self::Input => return Ok(None),
             Self::Constant(a) => a,
-            Self::Text(s) => {
-                let mut text = String::new();
-                for tok in tokens(&s) {
-                    match tok.kind() {
-                        K::StringStart | K::StringEnd if tok.text() == "\"" => {}
-                        K::StringText => text.push_str(tok.text()),
-                        _ => return Err(unsupported(&s)),
-                    }
-                }
-                Atom::Text(text.into())
-            }
+            Self::Text(s) => Atom::Text(super::plain_string(&s).map_err(|n| unsupported(&n))?),
         })))
     }
 }

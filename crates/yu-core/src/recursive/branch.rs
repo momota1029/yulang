@@ -39,8 +39,26 @@ pub enum Expr<A = Box<action::Closed>> {
     Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
     Make(Arc<cases::Layout>, usize, Option<Box<Expr<A>>>),
     Case(Arc<cases::Plan>, Box<cases::Input<A>>),
+    Index(ListSpan, Box<Expr<A>>),
     Display(Box<Expr<A>>),
     Abort(Box<Expr<A>>),
+}
+
+/// Immutable scalar frame slots of a list. Only list construction writes
+/// the elements. All indexed uses and aliases share this range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ListSpan {
+    pub start: usize,
+    pub count: usize,
+}
+
+impl ListSpan {
+    fn slots<T>(self, frame: &[T]) -> Option<&[T]> {
+        if self.count == 0 {
+            return Some(&[]);
+        }
+        frame.get(self.start..self.start.checked_add(self.count)?)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +175,7 @@ enum Instruction {
     Op(Op),
     JumpUnless(usize),
     Jump(usize),
+    Index(ListSpan),
     Display,
     Stop,
     Return,

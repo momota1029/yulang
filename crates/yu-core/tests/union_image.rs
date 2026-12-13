@@ -198,3 +198,49 @@ fn reloading_checks_all_arms_targets_slots_and_return_masks() {
     reject(|b| b[1]["code"][1] = json!({"Invoke":2}));
     reject(|b| b[0]["code"][0] = json!("Return"));
 }
+
+#[test]
+fn index_operands_are_checked_on_every_reload() {
+    use yu_core::recursive::branch::ListSpan;
+    let select = |span| Expr::Index(span, Box::new(Expr::Literal(Value::Num(0.into()))));
+    let span = ListSpan { start: 1, count: 2 };
+    let p = Program::compile(vec![Function {
+        bindings: vec![bit(true), text("other")],
+        body: select(span),
+    }])
+    .unwrap();
+    let expected = Union::atom(Base::Bool).join(Union::atom(Base::Str));
+    let original = serde_json::to_value(p.image()).unwrap();
+    for (_, entry) in p.image().entries() {
+        assert_eq!(entry.returns, expected)
+    }
+    let linked = roundtrip(&p).link().unwrap();
+    assert_eq!(
+        linked.run(0, Value::Num(5.into()), 1),
+        Some(Exit::Return(Outcome::Value(Value::Bit(true))))
+    );
+    for bad in [
+        json!({"start":1,"count":3}),
+        json!({"start":usize::MAX,"count":1}),
+        json!({"start":1,"count":usize::MAX}),
+        json!({"start":0,"count":2}),
+    ] {
+        let mut file = original.clone();
+        file["bodies"][0]["code"][3]["Index"] = bad;
+        assert!(
+            serde_json::from_value::<Image>(file)
+                .unwrap()
+                .link()
+                .is_err()
+        );
+    }
+    let mut file = original;
+    file["bodies"][0]["code"][2] = json!({"Push":{"Bit":true}});
+    assert!(
+        serde_json::from_value::<Image>(file)
+            .unwrap()
+            .link()
+            .is_err()
+    );
+    assert!(Program::compile(vec![body(select(span))]).is_err());
+}

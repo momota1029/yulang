@@ -136,9 +136,11 @@ impl Flow {
                 self.result(no, first, out)?;
             }
             Expr::Abort(_) => {}
-            Expr::Literal(_) | Expr::Action(_) | Expr::Binary(..) | Expr::Display(_) => {
-                self.work.push((out, Shape::Scalar))
-            }
+            Expr::Literal(_)
+            | Expr::Action(_)
+            | Expr::Binary(..)
+            | Expr::Index(..)
+            | Expr::Display(_) => self.work.push((out, Shape::Scalar)),
         }
         Ok(())
     }

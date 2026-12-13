@@ -1,5 +1,6 @@
 import Fresh.UnionReturnBridge
 import Fresh.HandlerExport
+import Fresh.UnionIndexBinding
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -587,7 +588,46 @@ def compare : IO Unit := do
 
 end ReturnCalls
 
+/-- Both normal and aborting reads pass through saved scalar and
+    tagged images, including calls receiving the whole element union. -/
+def indexed : IO Unit := do
+  let keys : List (String × Expr) :=
+    [("-1",.lit 7 (.num (-1))),("0",.lit 7 (.num 0)),("1",.lit 7 (.num 1)),
+     ("2",.lit 7 (.num 2)),("9999999999999999999999",.lit 7 (.num 9999999999999999999999)),
+     ("true",.lit 7 (.bit true)),("builtin::abort \"key\"",.abort 7 (.lit 8 (.text "key")))]
+  for (a,x) in [("1",Expr.lit 1 (.num 1)),("true",.lit 1 (.bit true)),
+      ("\"abc\"",.lit 1 (.text "abc")),("builtin::abort \"first\"",.abort 1 (.lit 9 (.text "first")))] do
+    for (b,y) in [("2",Expr.lit 2 (.num 2)),("\"x\"",.lit 2 (.text "x")),
+        ("builtin::abort \"second\"",.abort 2 (.lit 10 (.text "second")))] do
+      for (i,k) in keys do
+        let src := "my id x = x\nmy xs = [" ++ a ++ ", " ++ b ++ "]\nmy ys = xs\nid ys[" ++ i ++ "]"
+        let body := ListSpan.allocate 3 (.call 6 1 (.index 5 ⟨3,2⟩ k)) [x,y]
+        sample src (fun | 0 => ⟨0,body⟩ | _ => ⟨11,.read 11⟩) [0,1]
+  for (i,k) in keys do
+    sample ("[][" ++ i ++ "]") (fun _ => ⟨0,.index 1 ⟨1,0⟩ k⟩) [0]
+    sample ("my pick i = [1, \"abc\"][i]\npick (" ++ i ++ ")") (fun
+      | 0 => ⟨0,.call 1 1 k⟩
+      | _ => ⟨2,ListSpan.allocate 3 (.index 5 ⟨3,2⟩ (.read 2))
+          [.lit 11 (.num 1),.lit 12 (.text "abc")]⟩) [0,1]
+    sample ("my f x = [1, x, x]\nmy a = f true\na[" ++ i ++ "]")
+      (fun _ => ⟨0,.bind 2 (.lit 1 (.bit true)) (ListSpan.allocate 3 (.index 6 ⟨3,3⟩ k)
+        [.lit 11 (.num 1),.read 2,.read 2])⟩) [0]
+  let get (x : Nat) (j : Int) := Expr.index x ⟨3,2⟩ (.lit (x+1) (.num j))
+  for (t,v) in [("2",Value.num 2),("false",.bit false)] do
+    sample ("my xs = [1, " ++ t ++ "]\nmy ys = xs\nxs[0] + ys[1]")
+      (fun _ => ⟨0,ListSpan.allocate 3 (.binary 5 .add (get 6 0) (get 8 1))
+        [.lit 1 (.num 1),.lit 2 v]⟩) [0]
+  for flag in [true,false] do
+    sample ("my xs = [1, 2]\nif " ++ toString flag ++ ": xs[0] else: xs[-1]")
+      (fun _ => ⟨0,ListSpan.allocate 3 (.branch 5 (.lit 10 (.bit flag)) (get 6 0) (get 8 (-1)))
+        [.lit 1 (.num 1),.lit 2 (.num 2)]⟩) [0]
+  sample "my down n = if n == 0: 1 else: down (n - 1)\nmy xs = [8, down 3]\nxs[down 2]"
+    (fun | 0 => ⟨0,ListSpan.allocate 3 (.index 5 ⟨3,2⟩ (.call 6 1 (.lit 7 (.num 2))))
+        [.lit 1 (.num 8),.call 2 1 (.lit 8 (.num 3))]⟩
+         | _ => parity 12 1 (.lit 20 (.num 1))) [0,1]
+
 def cases : IO Unit := do
+  indexed
   ReturnCalls.compare
   EnumCalls.compare
   EnumCalls.recursive

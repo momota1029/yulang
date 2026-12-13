@@ -115,6 +115,34 @@ EOF
 [型の上下限と引数から結果への依存](src/recursive/branch/infer.rs) を使う。
 [VM](src/recursive/branch/vm.rs) はタグ付きの値を使い、入口を含む呼び出しの深さを制限する。
 
+### リストの添字から分岐や呼び出しへ渡す
+
+```sh
+cargo run -q --locked -p yu-core --features syntax --example run_program <<'EOF'
+my f x = [1, x]
+my down n = if n == 0: 1 else: down (n - 1)
+my xs = f 42
+my ys = xs
+ys[down 3] + xs[0]
+EOF
+```
+
+推論結果は `int` で、実行すると `43` を返す。[ソースからの変換](src/effect/nominal/syntax/branch/lists.rs)
+は要素を順番に評価してフレームに保存する。関数の引数は、使う回数によらず一度評価する。
+別名には同じ開始位置と要素数を渡す。`my pick i = [1, "x"][i]` のように関数の中で
+直接読み出すこともできる。添字が定数の場合も、すべての位置を含む要素型を使う。
+
+[推論](src/recursive/branch/compile.rs) では同じ範囲に対する制約の起点を共有する。
+[読み込み](src/recursive/branch/specialize.rs) は整数添字、範囲、要素の型を再検査する。
+読み出しは添字の整数変換に成功すればフレームへの一度のアクセスと値の複製で済む。
+範囲外なら [標準ライブラリ](../../lib/std/list.yu) のメッセージで異常終了する。
+[実行テスト](tests/union_index.rs) は保存したプログラムも検査する。
+
+ここでリストを作れるのは束縛の右辺と、関数本体または末尾で直接添字を付ける式である。
+構築したリストの用途は別名と添字に限る。要素はこの VM の整数、真偽値、文字列である。
+`compile_lists` の明示的な型注釈や変換、リストを引数や戻り値として渡す一般の呼び出しは
+この入口にまだ接続していない。
+
 ### enum の型引数を再帰関数の戻り型から推論する
 
 ```sh

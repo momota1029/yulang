@@ -17,6 +17,11 @@
 - [run_program](../../crates/yu-core/examples/run_program.rs) は単引数の再帰群で整数、真偽値、文字列の
   [union と never](UnionInterval.lean) を推論する。`if`、真偽値の `case`、非末尾呼び出し、
   文字列補間、`builtin::abort` を [VM](../../crates/yu-core/src/recursive/branch/vm.rs) で実行する。
+  [リストの添字](UnionIndexBinding.lean) は、構築済みのスカラー束縛の範囲に対する
+  読み出しを同じ型判断と命令列に含める。複数の読み出しと一つの不変な型引数の関係、
+  生成した命令による順次評価、範囲外の異常終了を扱う。[Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/lists.rs)
+  は読み出しと別名だけに使うリストを連続したローカル変数に置く。CST からの変換と
+  Rust のキャッシュの正しさは未証明である。
   [名前付き enum の構築と分解](UnionCase.lean) では、同じ宣言の型引数を共有するタグを一つの区間で扱う。
   [Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/dispatch.rs) は各腕を関数にし、
   構築時に選んだタグから対応する腕を呼ぶ。再帰群と同じ型判断と保存形式を使う。腕の関数への変換は未証明。
@@ -52,7 +57,7 @@
   [Consumer.Definition.end_to_end](UnionConsumerProgram.lean) は各腕の関数番号と
   タグ表から始め、型引数ごとの主型、実行時検査、命令列の実行をつなぐ。
   [照合](../RunConsumers.lean) はすべての基本型の部分集合の組を使う。この VM は三つの基本型に限る。
-- [リスト式とそれを返す関数](../../crates/yu-core/src/effect/nominal/syntax/list.rs) は別の入口である。
+- [リストそのものを返すプログラム](../../crates/yu-core/src/effect/nominal/syntax/list.rs) は別の入口である。
   [空リストと要素の追加](UnionOpenSpine.lean) は任意の型名に対して、末尾から一つの中心を引き継ぐ。
   [宣言から得る不変性](UnionOpenVariance.lean) と [構築位置の変換](UnionOpenBoundary.lean) は、
   それぞれ[開いた型名の呼び出し](UnionOpenCall.lean) に接続されている。
@@ -60,7 +65,7 @@
   解決済みの単引数呼び出し、別名、具体型の注釈を含む宣言列の型付けと単相の命令列を結ぶ。
   [Rust の入口](../../crates/yu-core/src/effect/nominal/syntax/list/file.rs) は変換本体を
   呼び出し側から受け取る。[照合](../RunLists.lean) はソースを構文解析して生成した命令と実行結果を比べる。
-  任意の式の弱い中心の割り当て、一般の VM やネイティブ実行系との統合は残る。
+  任意の式の弱い中心の割り当て、注釈と変換を含むリストの一般の VM やネイティブ実行系への統合は残る。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、
   [run_enum](../../crates/yu-core/examples/run_enum.rs) は名前付き enum の構築と一つの
   `case` を VM で実行する。`opt` と `result` の constructor は公開された glob から解決する。

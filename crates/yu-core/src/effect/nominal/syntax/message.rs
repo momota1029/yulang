@@ -41,9 +41,12 @@ pub(super) fn parts<T>(
     mut resolve: impl FnMut(Node) -> Result<T, Node>,
 ) -> Result<Vec<Part<T>>, Node> {
     let mut parts = Vec::new();
+    let mut quoted = false;
     for part in literal.children_with_tokens() {
         match part.kind() {
-            K::StringStart | K::StringEnd if part.to_string() == "\"" => {}
+            K::StringStart if part.to_string() == "\"" => quoted = true,
+            K::StringEnd if part.to_string() == "\"" => quoted = false,
+            K::Whitespace | K::Newline | K::LineComment | K::BlockComment if !quoted => {}
             K::StringText => parts.push(Part::Text(part.to_string().into())),
             K::StringInterpolation => {
                 let expr = part.into_node().unwrap();

@@ -29,7 +29,7 @@ impl Prelude {
                 }
                 Some(p) => {
                     let arg = self.exports.binding(&p)?.unwrap_or_default();
-                    Rhs::Function(self.elements(&body, Some(&arg))?.template()?)
+                    Rhs::Function(self.list_template(&body, &arg)?)
                 }
                 None => self.list_rhs(&body)?,
             };
