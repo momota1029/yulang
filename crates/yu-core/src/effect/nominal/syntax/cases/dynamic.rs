@@ -73,6 +73,22 @@ impl Function {
         &self.plan.unreachable
     }
 
+    pub(super) fn diagnostic(&self, cause: Cause) -> Diagnostic {
+        Diagnostic {
+            range: self.range.clone(),
+            cause,
+            constructor: None,
+        }
+    }
+
+    pub(super) fn check_arity(&self, params: usize, args: usize) -> Result<(), Diagnostic> {
+        if params == self.plan.params.len() && args == self.plan.args.len() {
+            Ok(())
+        } else {
+            Err(self.diagnostic(Cause::Arity))
+        }
+    }
+
     /// Parameters follow declaration order. Arguments exclude the enum.
     /// `target` can contain any ambient interval variables.
     pub fn specialize(
@@ -82,22 +98,23 @@ impl Function {
         target: Term,
         mut problem: Problem,
     ) -> Result<Compiled, Diagnostic> {
-        let fail = |cause| Diagnostic {
-            range: self.range.clone(),
-            cause,
-            constructor: None,
-        };
+        self.check_arity(params.len(), args.len())?;
         let plan = &self.plan;
-        if params.len() != plan.params.len() || args.len() != plan.args.len() {
-            return Err(fail(Cause::Arity));
-        }
         let mut kinds = plan.fixed;
         require(&mut kinds, params, &plan.params);
         require(&mut kinds, args, &plan.args);
         kinds.constrain(&mut problem, target);
         let solution = problem
             .prepare()
-            .ok_or_else(|| fail(Cause::InconsistentTypes))?;
+            .ok_or_else(|| self.diagnostic(Cause::InconsistentTypes))?;
+        Ok(Compiled {
+            solution,
+            image: self.emit(params, args),
+        })
+    }
+
+    pub(super) fn emit(&self, params: &[Scalar], args: &[Scalar]) -> runtime::Image {
+        let plan = &self.plan;
         let layout = self.scope.layout(plan.owner).1;
         let mut tags = Vec::with_capacity(layout.len());
         let mut code = Image {
@@ -120,13 +137,12 @@ impl Function {
             };
             tags.push(Tag { payload, route });
         }
-        let image = runtime::Image {
+        runtime::Image {
             owner: plan.owner,
             args: args.to_vec(),
             tags,
             code,
-        };
-        Ok(Compiled { solution, image })
+        }
     }
 }
 

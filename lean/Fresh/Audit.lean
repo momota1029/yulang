@@ -57,6 +57,7 @@ import Fresh.FoldImage
 import Fresh.Fatal
 import Fresh.CaseImage
 import Fresh.CaseDynamic
+import Fresh.CaseInstances
 import Fresh.LogicFair
 
 open Fresh
@@ -8934,3 +8935,29 @@ private def go (c : Call) (native : Bool) := (make sig).bind fun m => m.link.run
 #guard (go {input with args := #[.int 7]} true).isNone
 #guard (go {input with key := ⟨3,1⟩} true).isNone
 end Fresh.Effect.Branch.CaseTable.Dynamic.Tests
+
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.exact
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.sound
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.scalar_exact
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.available
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.read_exact
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.profile_exact
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.concrete
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.emitted
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.run
+#print axioms Fresh.Effect.Branch.CaseTable.Instances.sharing
+
+namespace Fresh.Effect.Branch.CaseTable.Instances.Tests
+private def first : Site := ⟨fun _ => .var 1, fun _ => .var 2, .atom .int⟩
+private def second : Site := ⟨fun _ => .var 3, fun _ => .var 4, .atom .bool⟩
+private def f : Definition :=
+  ⟨⟨0,1,[none,some 0]⟩,1,[⟨⟨0,0⟩,.arg 0⟩,⟨⟨0,1⟩,.payload⟩]⟩
+private def solveUses sites := Instances.infer f sites [] (fun _ => .covariant)
+private def inspect (s : Site) :=
+  (solveUses [first,second]).bind (fun ρ => (profile ρ f s).map fun b => (b.params,b.args))
+#guard inspect first == some (#[.int],#[.int])
+#guard inspect second == some (#[.bool],#[.bool])
+#guard (solveUses [first,{second with params := first.params}]).isNone
+#guard (solveUses [{first with target := .any}]).isSome
+#guard (profile (fun _ => .any) f first).isNone
+end Fresh.Effect.Branch.CaseTable.Instances.Tests

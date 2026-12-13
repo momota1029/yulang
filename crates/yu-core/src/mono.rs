@@ -139,7 +139,7 @@ struct Export {
     output: Scalar,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 pub enum Scalar {
     Int,
     Bool,

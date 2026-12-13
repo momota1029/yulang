@@ -14,6 +14,9 @@ use yu_core::{
 #[cfg(feature = "syntax")]
 #[path = "run_dynamic/compiler.rs"]
 mod compiler;
+#[cfg(feature = "syntax")]
+#[path = "run_dynamic/instances.rs"]
+mod instances;
 
 #[derive(Deserialize)]
 struct Call {
@@ -39,6 +42,8 @@ fn run() -> Result<(), String> {
         Some("--emit") => return compiler::emit(args),
         #[cfg(feature = "syntax")]
         Some("--check") => return compiler::check(),
+        #[cfg(feature = "syntax")]
+        Some("--check-instances") => return instances::check(),
         Some("--run") if args.next().is_none() => {}
         _ => return Err("expected --run, or --emit PARAMS ARGS with the syntax feature".into()),
     }

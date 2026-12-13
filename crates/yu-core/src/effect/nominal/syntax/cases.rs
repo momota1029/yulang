@@ -25,9 +25,10 @@ use crate::{
 use std::{ops::Range, sync::Arc};
 
 mod definition;
-
 mod dynamic;
+mod instances;
 pub use dynamic::{Compiled, Function};
+pub use instances::{Instances, Site};
 
 type Message = Arc<[Part]>;
 
