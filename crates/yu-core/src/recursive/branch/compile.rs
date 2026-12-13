@@ -12,6 +12,7 @@ use super::{
 pub(super) fn compile(
     mut functions: Vec<Function>,
     bindings: &[super::Binding],
+    mut roles: Option<super::demands::Plan>,
 ) -> Result<Program, Diagnostic> {
     let public = functions.len();
     let heads = if bindings.is_empty() {
@@ -55,6 +56,9 @@ pub(super) fn compile(
             frame.slots.push(dest);
         }
         let result = frame.emit(function.body).map_err(diagnostic)?;
+        if let Some(plan) = &mut roles {
+            plan.record(i, frame.slots);
+        }
         frame.code.push(I::Return);
         // Real operands occupy a dense prefix. Erased calls contribute
         // SCC dependencies and interval bounds, but no VM operands.
@@ -67,7 +71,7 @@ pub(super) fn compile(
         });
     }
     shared.append(&mut graph, &mut rows, public);
-    let mut signatures = graph.solve(&rows)?;
+    let mut signatures = graph.solve(&rows, roles)?;
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());

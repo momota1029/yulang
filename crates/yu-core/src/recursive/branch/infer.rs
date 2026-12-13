@@ -157,7 +157,11 @@ impl System {
         self.0[i].upper = self.0[i].upper.intersect(upper);
     }
 
-    pub fn solve(mut self, functions: &[Function]) -> Result<Vec<Profile>, Diagnostic> {
+    pub(super) fn solve(
+        mut self,
+        functions: &[Function],
+        mut roles: Option<super::demands::Plan>,
+    ) -> Result<Vec<Profile>, Diagnostic> {
         let edges: Vec<_> = functions
             .iter()
             .map(|f| f.calls.iter().map(|c| c.target).collect())
@@ -188,9 +192,28 @@ impl System {
             }
             // Each member's cells occupy a disjoint range. No edge crosses
             // the component after projecting the imported signatures.
-            let cells = || members.iter().flat_map(|&i| functions[i].range.clone());
+            let first = self.len();
+            if let Some(plan) = &mut roles {
+                plan.attach(members, functions, &mut self)?;
+            }
+            let extra = first..self.len();
+            let cells = || {
+                members
+                    .iter()
+                    .flat_map(|&i| functions[i].range.clone())
+                    .chain(extra.clone())
+            };
             for atom in ATOMS {
                 self.propagate(cells(), atom, &mut work);
+            }
+            if extra
+                .clone()
+                .any(|x| !self.0[x].lower.subset(self.0[x].upper))
+            {
+                return Err(Diagnostic {
+                    function: members[0],
+                    error: Error::Inconsistent,
+                });
             }
             for &i in members {
                 let f = &functions[i];

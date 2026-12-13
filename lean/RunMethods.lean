@@ -1,5 +1,5 @@
 import Fresh.EffectMethodScc
-import Fresh.RoleDemand
+import Fresh.UnionProgramBridge
 import Lean.Data.Json
 
 /-! Exercise Rust lookup on the signed slots of real residual rows.
@@ -106,6 +106,62 @@ def feedbackCases : IO Unit := do
           feedback ds sites
           feedback ds.reverse sites.reverse
 
+def demandJSON (x : Fresh.RoleDemand.Demand) : Json :=
+  let bounds := fun b : Fresh.RoleDemand.Bounds => Json.mkObj [
+    ("center",toJson b.center), ("lower",toJson b.lower), ("upper",toJson b.upper),
+    ("lower_terms",toJson b.lowerTerms), ("upper_terms",toJson b.upperTerms)]
+  Json.mkObj [("role",toJson x.role), ("inputs",toJson (x.inputs.map bounds)),
+    ("outputs",toJson (x.outputs.map fun (k,b) => (k,bounds b)))]
+
+namespace ProgramCases
+open Fresh.Interval.UnionFlow
+
+/-- The operands at slots 2 and 8 are forced by the conditional and
+    addition. Neither marker is a user annotation on a parameter. -/
+def source (cycle : Bool) (g : Fresh.Components.Graph) (a b : Fresh.RoleDemand.Demand) : Returns.Program 0 where
+  names := [0,1]
+  catalog _ := ⟨0,#[]⟩
+  steps _ := []
+  fuel := 0
+  roles := {needs := g}
+  occurrences := some ⟨fun i => [i],fun i => if i == 0 then a else b⟩
+  decl
+    | 0 => ⟨0,.value (.bind (.scalar (.lit 2 (.bit true)))
+        (.branch 1 (.read 2) (.read 0) (.jump 3 1 (.read 0))))⟩
+    | _ => ⟨4,.value (.bind (.scalar (.lit 8 (.num 1)))
+        (.branch 5 (.lit 6 (.bit true)) (.scalar (.binary 7 .add (.read 8) (.lit 9 (.num 0))))
+          (if cycle then .jump 10 0 (.read 4) else .scalar (.lit 10 (.num 0)))))⟩
+
+def report (cycle : Bool) (g : Fresh.Components.Graph) (a b : Fresh.RoleDemand.Demand) : IO Unit := do
+  let p := source cycle g a b
+  let entries := p.compile.map fun file =>
+    let table := Returns.load file
+    [0,1].flatMap fun i => [Base.int,.bool,.str].map fun k =>
+      (table.read (Specialize.key i k)).map fun e =>
+        let out := (e.outputs.headD (0,[])).2
+        [Base.int,.bool,.str].map fun v => out.contains v
+  IO.println (tagged "Program" (Json.mkObj [
+    ("cycle",toJson cycle),("edges",toJson g),("items",Json.arr #[demandJSON a,demandJSON b]),
+    ("entries",toJson entries)])).compress
+
+def run : IO Unit := do
+  for cycle in [false,true] do
+    for (r,g) in [(0,[]),(1,[]),(1,[(1,0)]),(1,[(1,2),(2,0),(0,1)])] do
+      for i in List.range 32 do
+        let x := if i.testBit 0 then 2 else 0
+        let y := if i.testBit 1 then 5 else 8
+        let k := if i.testBit 2 then 0 else 1
+        let v := if i.testBit 3 then 13 else 14
+        let m := if i.testBit 4 then 15 else 16
+        report cycle g ⟨0,[{center := 11,upper := [13]},{center := 17,lower := [15]}],
+          [(0,{center := x})]⟩
+          ⟨r,[{center := 12,upper := [v]},{center := 18,lower := [m]}],[(k,{center := y})]⟩
+        report cycle g ⟨0,[{center := x,upper := [13],lowerTerms := [0]}],
+          [(0,{center := 2})]⟩
+          ⟨r,[{center := y,upper := [v],upperTerms := [8]}],[(k,{center := 8})]⟩
+
+end ProgramCases
+
 open Fresh.RoleDemand in
 def demands (g : Fresh.Components.Graph) (ds : List Fresh.RoleDemand.Demand) : IO Unit := do
   let d := fun i => ds[i]?.getD {role := 0, inputs := []}
@@ -113,11 +169,7 @@ def demands (g : Fresh.Components.Graph) (ds : List Fresh.RoleDemand.Demand) : I
   let part := (group d xs).labels
   let groups := (xs.map part).eraseDups.map fun c =>
     (c.2,(xs.filter (fun x => part x == c)).map Prod.fst)
-  let bounds := fun b : Fresh.RoleDemand.Bounds => Json.mkObj [
-    ("center",toJson b.center), ("lower",toJson b.lower), ("upper",toJson b.upper)]
-  let items := ds.map fun x => Json.mkObj [
-    ("role",toJson x.role), ("inputs",toJson (x.inputs.map bounds)),
-    ("outputs",toJson (x.outputs.map fun (k,b) => (k,bounds b)))]
+  let items := ds.map demandJSON
   IO.println (tagged "Demands" (Json.mkObj [
     ("edges",toJson g), ("items",toJson items), ("groups",toJson groups)])).compress
 
@@ -138,6 +190,7 @@ def sharedCases : IO Unit := do
 
 def cases : IO Unit := do
   sharedCases
+  ProgramCases.run
   blocks
   feedbackCases
   let z := home 2

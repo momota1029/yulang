@@ -11,6 +11,7 @@ pub mod cases;
 mod compact;
 mod compile;
 mod consumer;
+pub mod demands;
 mod image;
 mod infer;
 mod mask;
@@ -139,7 +140,18 @@ pub struct Diagnostic {
 
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
-        compile::compile(functions, &[])
+        compile::compile(functions, &[], None)
+    }
+
+    /// Compile with the additional interval constraints of role occurrences.
+    /// Method bodies in the input have already been elaborated. Equalities
+    /// and their effects on the public signatures are inferred per SCC.
+    pub fn compile_with_demands(
+        functions: Vec<Function>,
+        scope: demands::Scope,
+    ) -> Result<Self, Diagnostic> {
+        let plan = demands::Plan::prepare(functions.len(), scope)?;
+        compile::compile(functions, &[], plan)
     }
 
     #[cfg(feature = "syntax")]
@@ -148,7 +160,7 @@ impl Program {
         bindings: &[Binding],
     ) -> Result<Self, Diagnostic> {
         let count = functions.len();
-        compile::compile(functions, bindings).map_err(|mut d| {
+        compile::compile(functions, bindings, None).map_err(|mut d| {
             if d.function >= count {
                 d.function = 0;
             }

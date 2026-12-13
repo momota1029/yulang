@@ -9,19 +9,20 @@ mod fusion;
 /// participate in grouping. Term slots are constraints only.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(default)]
-pub struct Bounds {
-    pub center: u64,
-    pub lower: Vec<u64>,
-    pub upper: Vec<u64>,
-    pub lower_terms: Vec<u64>,
-    pub upper_terms: Vec<u64>,
+pub struct Bounds<S = u64> {
+    pub center: S,
+    pub lower: Vec<S>,
+    pub upper: Vec<S>,
+    pub lower_terms: Vec<S>,
+    pub upper_terms: Vec<S>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]
-pub struct Demand {
+#[serde(bound(deserialize = "Bounds<S>: serde::Deserialize<'de>"))]
+pub struct Demand<S = u64> {
     pub role: u64,
-    pub inputs: Vec<Bounds>,
-    pub outputs: Vec<(u64, Bounds)>,
+    pub inputs: Vec<Bounds<S>>,
+    pub outputs: Vec<(u64, Bounds<S>)>,
 }
 
 /// Keep the source order independently of the union-find representative.
@@ -143,6 +144,63 @@ impl Requirements {
             }
         }
         groups
+    }
+}
+
+impl<S> Demand<S> {
+    /// Resolve every referenced center without changing input position,
+    /// output name or the distinction between terms and variables.
+    pub fn try_map<T, E>(self, mut slot: impl FnMut(S) -> Result<T, E>) -> Result<Demand<T>, E> {
+        let mut bounds = |b: Bounds<S>| -> Result<Bounds<T>, E> {
+            Ok(Bounds {
+                center: slot(b.center)?,
+                lower: b
+                    .lower
+                    .into_iter()
+                    .map(&mut slot)
+                    .collect::<Result<_, _>>()?,
+                upper: b
+                    .upper
+                    .into_iter()
+                    .map(&mut slot)
+                    .collect::<Result<_, _>>()?,
+                lower_terms: b
+                    .lower_terms
+                    .into_iter()
+                    .map(&mut slot)
+                    .collect::<Result<_, _>>()?,
+                upper_terms: b
+                    .upper_terms
+                    .into_iter()
+                    .map(&mut slot)
+                    .collect::<Result<_, _>>()?,
+            })
+        };
+        Ok(Demand {
+            role: self.role,
+            inputs: self
+                .inputs
+                .into_iter()
+                .map(&mut bounds)
+                .collect::<Result<_, _>>()?,
+            outputs: self
+                .outputs
+                .into_iter()
+                .map(|(k, b)| Ok((k, bounds(b)?)))
+                .collect::<Result<_, E>>()?,
+        })
+    }
+}
+
+impl<S> Bounds<S> {
+    pub fn at(center: S) -> Self {
+        Self {
+            center,
+            lower: vec![],
+            upper: vec![],
+            lower_terms: vec![],
+            upper_terms: vec![],
+        }
     }
 }
 

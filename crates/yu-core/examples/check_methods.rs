@@ -1,5 +1,8 @@
 //! Compare one lookup per line against lean/RunMethods.lean.
 
+#[path = "check_methods/program.rs"]
+mod program;
+
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::io::{self, BufRead};
@@ -9,6 +12,7 @@ use yu_core::method::{Direct, Scope, Selection, Slot, Target, parents};
 
 #[derive(Deserialize)]
 enum Sample {
+    Program(Box<program::Sample>),
     Row(Query),
     Block(Block),
     Feedback(Feedback),
@@ -127,6 +131,8 @@ struct Query {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut count = 0;
+    let mut program_ok = 0;
+    let mut program_err = 0;
     let mut waves = 0;
     let mut partitions = 0;
     let mut accepted = 0;
@@ -135,6 +141,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in io::stdin().lock().lines() {
         let q = match serde_json::from_str(&line?)? {
             Sample::Row(q) => q,
+            Sample::Program(p) => {
+                if p.check() {
+                    program_ok += 1;
+                } else {
+                    program_err += 1;
+                }
+                continue;
+            }
             Sample::Demands {
                 edges,
                 items,
@@ -207,6 +221,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if waves == 0 {
         return Err("expected recursive feedback cases".into());
     }
+    if program_ok == 0 || program_err == 0 {
+        return Err("expected accepted and rejected demand programs".into());
+    }
+    println!(
+        "{program_ok} accepted, {program_err} rejected component demand programs matched Lean"
+    );
     println!(
         "{partitions} demand partitions, {count} method selections, {accepted} accepted and {rejected} rejected row blocks, {waves} feedback blocks matched Lean"
     );

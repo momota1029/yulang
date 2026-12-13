@@ -804,6 +804,19 @@ receiver に届いた構築子と method 名で宣言を一つに絞れた箇所
 [Lean](../../lean/Fresh/RoleDemand.lean) は安定な最小の分割、順序独立性、併合回数、
 交差制約、区間から生成する辺の数を扱う。Rust の表操作の実行時間は証明に含まれない。
 
+[Program::compile_with_demands](src/recursive/branch.rs) は単相化前の関数群と
+[関数ごとの需要](src/recursive/branch/demands.rs) を受け取る。`Slot::Local(i,j)` は
+引数（i = 0）または束縛した値の列 j、`Slot::Result(j)` は関数の戻り値の列 j を指す。
+スカラーは列 0、enum の型引数は列 1 以降である。`Slot::Variable(id)` は SCC 内でだけ
+共有する補助変数である。入力の型が分かる前に制約を足せる。別の SCC の束縛は参照できない。
+
+[推論](src/recursive/branch/infer.rs) は関数本体の呼び出し関係から SCC を決め、
+各 SCC で一度だけ需要をまとめて同じ区間グラフに辺を足す。一般化後は通常の単相な入口を
+生成する。需要そのものを命令列に含めない。既存の `Program::compile` は追加の需要を持たない。
+[Lean の統合定理](../../lean/Fresh/UnionProgramProof.lean) の `unified` と `demandWork` が
+この型判断と伝播回数を扱う。[照合](examples/check_methods/program.rs) は
+[RunMethods](../../lean/RunMethods.lean) の結果と各入力型の入口を比較し、保存・復元して実行する。
+
 一般の需要列は解決済みの変数番号を受け取る。別の段で等式が分かった場合は、
 同じ代表番号に正規化して再度入力する。任意のソースから需要を抽出して反復する接続は残る。
 整数に解決済みの同じ演算子が左に連なるときは、[命令生成](src/recursive/branch/compile.rs) で
