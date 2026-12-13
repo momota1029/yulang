@@ -152,7 +152,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   NominalLayout NominalDemand NominalInput NominalCase NominalValue NominalSafety \
   NominalMachine NominalCompile NominalBound \
   RigidRow RefField RefInterval FieldProjection FieldScalar \
-  ShallowFold FoldCode FoldLocal FoldImage Fatal CaseTable CaseImage; do
+  ShallowFold FoldCode FoldLocal FoldImage Fatal CaseTable CaseImage CaseBundle CaseDynamic; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean

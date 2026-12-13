@@ -56,6 +56,7 @@ import Fresh.FieldScalar
 import Fresh.FoldImage
 import Fresh.Fatal
 import Fresh.CaseImage
+import Fresh.CaseDynamic
 import Fresh.LogicFair
 
 open Fresh
@@ -8881,3 +8882,55 @@ private def missing : Call := ⟨⟨0,0⟩,none,#[.bit false],.atom .bool⟩
   | some (.error msg) => msg == "missing"
   | _ => false
 end Fresh.Effect.Branch.CaseTable.Tests
+
+#print axioms Fresh.Effect.Branch.CaseTable.Bundle.distinct
+#print axioms Fresh.Effect.Branch.CaseTable.Bundle.linked
+#print axioms Fresh.Effect.Branch.CaseTable.Bundle.invoke_eq
+#print axioms Fresh.Effect.Branch.CaseTable.Bundle.sizes
+#print axioms Fresh.Effect.Branch.CaseTable.Bundle.pack_at
+#print axioms Fresh.Effect.Branch.CaseTable.Bundle.bound
+#print axioms Fresh.Effect.Branch.CaseTable.Bundle.run_at
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.required_size
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.required_exact
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.shape
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.emit_correct
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.filled
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.present
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.rows_exact
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.items_at
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.compare_exact
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.comparisons
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.accept_exact
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.generate_eq
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.complete
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.bounds
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.run
+#print axioms Fresh.Effect.Branch.CaseTable.Dynamic.rejected
+
+namespace Fresh.Effect.Branch.CaseTable.Dynamic.Tests
+private def exampleDef : Definition :=
+  ⟨⟨3,1,[some 0,none,none]⟩,1,
+   [⟨⟨3,1⟩,.abort "missing"⟩,⟨⟨3,2⟩,.arg 0⟩,⟨⟨3,0⟩,.payload⟩]⟩
+private def sig : Profile := ⟨#[.int],#[.bool],.any⟩
+private def make (s : Profile) := Dynamic.generate exampleDef s [] (fun _ => .covariant)
+private def input : Call := ⟨⟨3,0⟩,some (.int 8),#[.bit true],.any⟩
+private def go (c : Call) (native : Bool) := (make sig).bind fun m => m.link.run native c
+#guard ((make sig).map (·.body.code.code.length)) == some 2
+#guard (make {sig with target := .atom .int}).isNone
+#guard (make {sig with target := .atom .bool}).isNone
+#guard (make {sig with args := #[]}).isNone
+#guard match go input false with
+  | some (.ok (.ok (.num 8))) => true
+  | _ => false
+#guard match go {input with key := ⟨3,2⟩,value := none} true with
+  | some (.ok (.ok (.bit true))) => true
+  | _ => false
+#guard match go {input with key := ⟨3,1⟩,value := none} true with
+  | some (.error msg) => msg == "missing"
+  | _ => false
+#guard (go {input with key := ⟨4,0⟩} false).isNone
+#guard (go {input with key := ⟨3,3⟩,value := none} true).isNone
+#guard (go {input with value := some (.bit false)} false).isNone
+#guard (go {input with args := #[.int 7]} true).isNone
+#guard (go {input with key := ⟨3,1⟩} true).isNone
+end Fresh.Effect.Branch.CaseTable.Dynamic.Tests
