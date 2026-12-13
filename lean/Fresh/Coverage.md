@@ -322,6 +322,15 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-layout
 ```
 
+[ScriptListPort](ScriptListPort.lean) の `infer` は、リストの構築時に各要素を
+目標の基本型にでき、同じ弱型変数に対する要求がすべて一致することと、
+[UnionOpenList](UnionOpenList.lean) の `Weak.use` を満たす割り当ての存在が
+同値であることを示す。空リストを一般化できる場合は使用ごとに別の中心を与える。
+`receives` は要素の型が下界に含まれ、基本型の変換が指定した表現を返す場合に
+全要素がその表現になること、`forward` は同じ型での再転送で共有木を保つことを示す。
+`replies` は複数の返答が `Replay.compiled` のリスト入力に必要な対応を満たすことを
+示す。数値変換の丸め、操作の名前解決、Rust の全命令の検証は含まない。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の

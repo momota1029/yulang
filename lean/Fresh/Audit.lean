@@ -92,6 +92,13 @@ open Fresh
 #print axioms Fresh.ScriptLayout.Replay.many
 #print axioms Fresh.ScriptLayout.Replay.compiled
 #print axioms Fresh.ScriptLayout.Replay.budget
+#print axioms Fresh.ScriptList.Port.invariant
+#print axioms Fresh.ScriptList.Port.infer
+#print axioms Fresh.ScriptList.Port.transfer_read
+#print axioms Fresh.ScriptList.Port.receives
+#print axioms Fresh.ScriptList.Port.reuse
+#print axioms Fresh.ScriptList.Port.forward
+#print axioms Fresh.ScriptList.Port.replies
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold
