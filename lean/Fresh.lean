@@ -29,6 +29,7 @@ import Fresh.CaseInstances
 -- Executable program theorems.
 import Fresh.ScalarCallsImage
 import Fresh.UnionConsumerProgram
+import Fresh.UnionOpenArrow
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
@@ -46,6 +47,9 @@ and arm targets. It includes `Returns.Module.end_to_end` after discovery.
 For a generalized enum consumer, `Returns.Consumer.Definition.end_to_end`
 adds independent type arguments, a bounded specialization pass and checked
 calls to the same recursive image.
+For an open alphabet, see `OpenFlow.Variance.principal` for declaration
+variance and interval constraints through a generalized call. It shares
+`Projection.Storage.principal` with the executable consumer.
 The scalar compiler's guarantees are in `Specialize.end_to_end`.
 See `Fresh.Interval.UnionFlow.Specialize.never_handled` for fatal exits
 and `Fresh.Interval.UnionFlow.Module.verified` for the single-entry compiler.

@@ -79,7 +79,7 @@ theorem projected (ds p e qs xs r) :
     Below xs (projectArm ds p e qs) r ↔
     ∀ j ∈ ports ds (e.getD .scalar), (qs j).Offers (argument xs p).ty (returns e r j) := by
   cases e <;> simp only [Below,projectArm,List.forall_mem_map,cell_exact,returns,
-    Option.map_none,Option.map_some,result]
+    Option.map_none,Option.map_some,result,Projection.result]
 
 def emitArm (ds : Catalog) (d : Layout) (h : Head) (b : Bank) (k : Kind)
     (w : Target) : Option (List Cell) :=

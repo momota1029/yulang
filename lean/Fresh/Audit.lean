@@ -9857,10 +9857,6 @@ def footprint (p : Source) :=
 end Fresh.Interval.UnionFlow.Returns.Heads.Tests
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Consumer.cell_exact
-#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.add_eq
-#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Cell.step
-#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Cell.meter
-#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.scan_exact
 #print axioms Fresh.Interval.UnionFlow.Returns.Consumer.scan_bound
 #print axioms Fresh.Interval.UnionFlow.Returns.Consumer.principal
 #print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.covered
@@ -9943,3 +9939,103 @@ def run (d : Definition) (xs : Args) (v : Argument) :=
 #guard (Definition.compile ⟨0,#[0,99],[]⟩ arms).isNone
 
 end Fresh.Interval.UnionFlow.Returns.Consumer.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Projection.Storage.add_result
+#print axioms Fresh.Interval.UnionFlow.Projection.Storage.accepts_eq
+#print axioms Fresh.Interval.UnionFlow.Projection.Storage.step
+#print axioms Fresh.Interval.UnionFlow.Projection.Storage.meter
+#print axioms Fresh.Interval.UnionFlow.Projection.Storage.scan_exact
+#print axioms Fresh.Interval.UnionFlow.Projection.Storage.scan_bound
+#print axioms Fresh.Interval.UnionFlow.Projection.Storage.principal
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.reaches
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Models.push
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.allowed_eq
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.lower_eq
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.least
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.model
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.accepted
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.embed
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.one
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.principal
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.complete
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.within
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.extend_eq
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.later
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.work
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.projections
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.weaker
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.test_eq
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.accepts_eq
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.complete
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.principal
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.later
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.Call.sound
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.Call.complete
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.Call.principal
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.Call.available
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.Literal.exact
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.Literal.demand
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.singleton_interval
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Named.singleton_all
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Variance.links_exact
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Variance.exact
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Variance.bounded
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Variance.principal
+
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Order.arrow
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.Order.point
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.invariant
+#print axioms Fresh.Interval.UnionFlow.OpenFlow.literal_fixed
+
+namespace Fresh.Interval.UnionFlow.OpenFlow.Tests
+open Fresh.Interval.UnionFlow.OpenFlow.Named
+
+def base : Problem String := { edges := [(0,1),(1,0)] }
+def output (p : Problem String) (values : List String) :=
+  (infer p [⟨0,0,(1,some 0),[]⟩] (fun _ => values)).map fun m => (sparse _).mask m 0
+#guard output base ["float","frac","new::T"] == some ["float","frac","new::T"]
+#guard output {base with guards := [(1,fun a => a == "int")]} ["new::T"] == none
+#guard output {base with guards := [(1,fun a => a == "int")]} ["int"] == some ["int"]
+#guard output {base with guards := [(1,fun a => a == "int")]} [] == some []
+
+def echo (p : Problem (Head String)) : Call String :=
+  {caller := p,body := {edges := [(5,6),(6,5)]},uses := [⟨0,5,(6,some 0),[]⟩]}
+def returned (c : Call String) := c.solve.map fun m => (sparse _).mask m 0
+
+def lists := echo (extend (singleton "list" "float")
+  {seeds := [(0,.app "list" 3),(3,.atom "frac")]})
+#guard returned lists == some [.app "list" 1,.app "list" 3]
+#guard (interval lists.caller (gather lists.caller) 1).lo == [.atom "float"]
+#guard (interval lists.caller (gather lists.caller) 3).lo == [.atom "frac"]
+#guard (interval lists.caller (gather lists.caller) 1).hi.isEmpty
+#guard {lists with expected := [(0,.app "list" (.atom "float"))]}.solve.isNone
+#guard {lists with needs := [(1,.atom "float"),(3,.atom "frac")]}.solve.isSome
+#guard returned (echo (Literal.mk "list" 0 1 []).lower) == some [.app "list" 1]
+#guard returned (echo {}) == some []
+def nested := echo {seeds := [(0,.app "list" 1),(1,.app "list" 2),(2,.atom "float")]}
+#guard {nested with expected := [(0,.app "list" (.app "list" (.atom "float")))]}.solve.isSome
+#guard {nested with expected := [(0,.app "list" (.app "list" (.atom "frac")))]}.solve.isNone
+
+abbrev Node := Yulang.CommonDeclarationVarianceSyntax.Expr Unit Unit
+open Yulang.CommonDeclarationVarianceOccurrences (Universe)
+def pool : Universe Unit Unit := ⟨[()],[()],by simp,by simp⟩
+def decl (e : Node) : Yulang.CommonDeclarationVarianceSyntax.Program Unit Unit := ⟨fun _ => e,id⟩
+def param : Node := .parameter ()
+def recur : Node := .application () param
+def linked (e : Node) :=
+  Variance.constraints (α := String) (decl e) pool [⟨(),1,3⟩]
+#guard (linked (.both param recur)).edges == [(1,3),(3,1)]
+#guard (linked (.both param (.barrier recur))).edges == [(1,3)]
+#guard (linked recur).edges == []
+#guard (linked (.negative param)).edges == [(3,1)]
+
+-- The reverse edge alone carries the later frac into the int-only slot.
+def observed : Call String := {echo (singleton "chain" "int") with
+  caller := extend (singleton "chain" "int") {seeds := [(3,.atom "frac")]},
+  needs := [(1,.atom "int")]}
+def compare (e : Node) := Variance.applyTo (decl e) pool [⟨(),1,3⟩] observed
+#guard observed.solve.isSome
+#guard (compare (.both param recur)).solve.isNone
+#guard (compare (.both param (.barrier recur))).solve.isSome
+
+end Fresh.Interval.UnionFlow.OpenFlow.Tests

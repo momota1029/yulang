@@ -77,6 +77,7 @@ example {n : Nat} (p : Tail.Package n) (ds : Returns.Catalog) :
 | enum を受け取る関数と再帰群 | [Cases.Site.check_iff](UnionCase.lean)、[Tail.Package.end_to_end](UnionTailProgram.lean) | 値を構築して渡す呼び出し。型引数の区間を共有し、各腕は同じ関数群の入口を使う |
 | 宣言済みの enum を返す再帰関数 | [Returns.Heads.Source.end_to_end](UnionHeadProgram.lean) | 親の決定、型引数の同時推論、束縛と分岐、単相な入口の生成と実行、宣言順からの独立性 |
 | 一般化後に型引数を変えて呼ぶ enum 関数 | [Consumer.Definition.end_to_end](UnionConsumerProgram.lean) | 再帰群を一度解き、union・never を含む型引数ごとに戻り型を求め、タグと中身を検査して共有の命令列を実行 |
+| 型名の全列挙を使わない区間推論 | [OpenFlow.Variance.principal](UnionOpenVariance.lean) | 型宣言から引数の向きを計算し、構築位置ごとの中心を保持したまま一般化後の関数の出力を検査 |
 | enum の関数の具体化 | [Instances.emitted、Instances.run](CaseInstances.lean) | 入力型が定まった呼び出しと共有できる入口 |
 
 各行の入力言語は異なる。例えば `Module.verified` の出力をそのまま `Calls.load_emitted` には渡せない。
@@ -3127,6 +3128,46 @@ choose true
 [RunUnion](../RunUnion.lean) の `ReturnCalls` で [Rust の例](../../crates/yu-core/tests/union_returns.rs)
 と共通の入力を照合する。Rust の構文木から番号や辺を得る変換、腕の関数化、重複した腕を含む表の作成、
 命令列の共有と JSON の復号、Rust コードそのものの同値性はこの定理の範囲外である。
+
+#### 型の名前を列挙しない区間推論
+
+[OpenFlow.Variance.principal](UnionOpenVariance.lean) は、解決済みの宣言、呼び出し側の制約、
+一般化の対象になる包含グラフ、実引数と戻り値の対応、戻り値への要求を入力とする。
+型名は等号を判定できる任意の型でよい。宣言の仮引数を調べるための有限表と、
+実引数に現れ得る型の集合を区別する。後者の全列挙は不要である。
+
+- [OpenFlow](UnionOpen.lean) は上限を述語で表す。例えば整数限定なら、届いた値の頭を
+  `int` と比較する。後から追加された型にも同じ判定が働く。以前の個別禁止は `embed` で表せる。
+- [区間](UnionOpenBounds.lean) は中心と下界列と上界列を持つ。辺も保存する。
+  `within` は任意の割り当てについて元の制約との同値を示す。最小解を使って受理を判定しても、
+  未知の中心をその下界で固定する必要はない。
+- [単引数の構築](UnionOpenLiteral.lean) では、構築位置ごとに割り当てた中心を参照する。
+  cast を入れる前の `[1]` は `list(int|?a&any)` で、`singleton_all` は中心が取り得る値の全体を示す。
+  `[]` でも外側の頭と中心の参照は残る。別々の構築で同じ頭が出現しても中心を共有しない。
+- [内側の値への要求](UnionOpenNamed.lean) は個々の中心をたどる。例えば `Need.app` は
+  要素を読み出して要求を調べるための形であり、構築済みの二つの型を比較する規則は別にある。
+  [§6.5](../../spec/06-roles.md) の同じ親の同じ仮引数に対する比較には
+  [宣言の向きの計算](../Yulang/CommonDeclarationVarianceTable.lean) を使う。
+  使われる引数が即時に辿る再帰を通るときは不変となり、実引数の一致を両方向の辺で課す。
+  共変・反変なら一方向、未使用なら辺を作らない。各比較の辺は高々二本である。
+- [Order.arrow](UnionOpenArrow.lean) は、任意の上下界で
+  `(Ua & a → a | La) ≤ (b | Lb → Ub & b)` と、両区間の充足および中心の相互包含が
+  同値だと示す。必要なのは union と intersection の順序法則だけである。
+  `literal_fixed` は `La = Ub = int`、`Ua = any`、`Lb = never` のとき両中心が
+  `int` に決まる例を、任意の型名集合について示す。
+- [呼び出し](UnionOpenCall.lean) は全引数に共通の呼び出し側の解を一つとり、
+  一般化後の各使用に独立な解を許す。同じ使用の各出力には共通の解が必要になる。
+  `principal` は推論が成功して出力が指定した型に収まることと、この判断との同値を示す。
+
+[射影の適用](UnionProjectionScan.lean) は上の三種類用のマスクと[開いた型名の列](UnionOpenApply.lean)
+で同じ定理を使う。後者では包含グラフの辺数 E、下界の出現数 S、使用数 R に対して、準備時の
+キューからの取り出し回数が高々 (S + R) × (1 + E) となる。型引数の具体化時に訪れるセルの数は
+使用ごとの出力列数の和以下である。型名の列の操作、上限の判定、宣言解析、入れ子の要求の検査を
+含む全時間の上界はここからは得られない。
+
+対象は解決済みの中心、型名と一引数の適用、包含辺、有限の要求である。中心を参照する値はその参照を
+保つ。別の中心を参照する任意の再帰型の同値判定、構築時に遡る cast、構文木からの制約生成、
+任意の型名での単相化と VM 実行はこの定理の範囲外である。
 
 #### enum 引数の型を呼び出しごとに選ぶ
 
