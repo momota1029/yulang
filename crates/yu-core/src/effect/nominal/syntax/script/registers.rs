@@ -14,6 +14,7 @@ impl Driver<'_> {
     pub(super) fn snapshot(&mut self, v: &Data, site: &Node) -> Check<Data> {
         match v {
             Data::Label(_) => Ok(v.clone()),
+            Data::Inferred(e) => Ok(self.inferred(e.clone())),
             Data::Scalar(ty, e) => Ok(self.store(*ty, e.clone())),
             Data::Tuple(xs) | Data::List(xs) => {
                 let ys = xs
@@ -33,7 +34,10 @@ impl Driver<'_> {
     pub(super) fn write(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
         match (target, value) {
             (Data::Label(x), Data::Label(y)) if *x == y => (),
-            (Data::Scalar(a, Expr::Read(i)), Data::Scalar(b, x)) if *a == b => {
+            (
+                Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)),
+                Data::Scalar(_, x) | Data::Inferred(x),
+            ) => {
                 let from = self.slot(x);
                 self.steps.push(Step::Set { to: i - 1, from });
             }

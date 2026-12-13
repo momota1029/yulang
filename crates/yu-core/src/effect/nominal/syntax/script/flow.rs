@@ -43,10 +43,7 @@ pub(super) struct Range {
 
 impl Data {
     pub(super) fn int(self, site: &Node) -> Check<Expr> {
-        match self {
-            Data::Scalar(Base::Int, e) => Ok(e),
-            _ => Err(mismatch(site)),
-        }
+        self.require(Base::Int, site)
     }
 }
 
@@ -66,9 +63,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn unless(&mut self, test: Data, site: &Node) -> Check<usize> {
-        let Data::Scalar(Base::Bool, e) = test else {
-            return Err(mismatch(site));
-        };
+        let e = test.require(Base::Bool, site)?;
         let test = self.slot(e);
         let at = self.steps.len();
         self.steps.push(Step::Unless {

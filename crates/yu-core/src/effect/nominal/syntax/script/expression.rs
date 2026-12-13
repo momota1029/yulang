@@ -124,33 +124,33 @@ impl Driver<'_> {
         }
         let (a, x) = l.scalar(site)?;
         let (b, y) = r.scalar(site)?;
-        let domain = if a.below(b) {
-            b
-        } else if b.below(a) {
-            a
-        } else {
-            return Err(mismatch(site));
+        let domain = match (a, b) {
+            (Some(a), Some(b)) if a.below(b) => Some(b),
+            (Some(a), Some(b)) if b.below(a) => Some(a),
+            (Some(_), Some(_)) => return Err(mismatch(site)),
+            _ if a.or(b) == Some(Base::Str) => Some(Base::Str),
+            _ => None,
         };
         let (op, kind) = match (op, domain) {
-            (Infix::Add, Base::Str) => (Op::Append, Base::Str),
-            (Infix::Eq, Base::Int) => (Op::Eq, Base::Bool),
-            (_, Base::Bool | Base::Str) => return Err(mismatch(site)),
-            (Infix::Greater, _) => (Op::Greater, Base::Bool),
-            (Infix::Less, _) => (Op::Less, Base::Bool),
+            (Infix::Add, Some(Base::Str)) => (Op::Append, Some(Base::Str)),
+            (_, Some(Base::Bool | Base::Str)) => return Err(mismatch(site)),
+            (Infix::Eq, Some(Base::Int) | None) => (Op::Eq, Some(Base::Bool)),
+            (Infix::Greater, _) => (Op::Greater, Some(Base::Bool)),
+            (Infix::Less, _) => (Op::Less, Some(Base::Bool)),
             (Infix::Add, _) => (Op::Add, domain),
             (Infix::Sub, _) => (Op::Sub, domain),
             (Infix::Mul, _) => (Op::Mul, domain),
             (Infix::Div, _) => (
                 Op::Div,
-                if domain == Base::Int {
-                    Base::Rat
-                } else {
-                    domain
-                },
+                domain.map(|t| if t == Base::Int { Base::Rat } else { t }),
             ),
             _ => return Err(unsupported(site)),
         };
-        Ok(self.store(kind, Expr::Binary(op, Box::new(x), Box::new(y))))
+        let expr = Expr::Binary(op, Box::new(x), Box::new(y));
+        Ok(match kind {
+            Some(t) => self.store(t, expr),
+            None => self.inferred(expr),
+        })
     }
 
     fn string(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
@@ -215,10 +215,7 @@ impl Driver<'_> {
                 let path = identifier(&rest[0])?;
                 rest = &rest[1..];
                 let arg = self.argument(env, &mut rest, site)?;
-                let (b, e) = arg.scalar(site)?;
-                if b != Base::Str {
-                    return Err(mismatch(site));
-                }
+                let e = arg.require(Base::Str, site)?;
                 match (name.as_str(), path.as_str()) {
                     ("out", "write") => {
                         self.push(e, Event::Write);

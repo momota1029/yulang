@@ -43,6 +43,10 @@ impl Script {
             match self.publish.get(index)? {
                 Event::Private => (),
                 Event::Root => roots.push(value.to_string()),
+                Event::ScalarRoot => roots.push(match value {
+                    Value::Text(t) => format!("{t:?}"),
+                    _ => value.to_string(),
+                }),
                 Event::Write => {
                     let Value::Text(s) = value else { return None };
                     if let Err(e) = out.write_all(s.as_bytes()) {
@@ -67,6 +71,7 @@ impl Prelude {
         let root = self.parse(text)?;
         let mut d = Driver {
             lib: self,
+            library: self.recursive_library(&root),
             cells: Vec::new(),
             publish: Vec::new(),
             globals: Env::default(),
@@ -103,7 +108,11 @@ impl Prelude {
         for item in root.children() {
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
                 let value = d.expr(&mut Env::default(), &item)?;
-                d.push(value.render(&item, true)?, Event::Root);
+                if let Data::Inferred(expr) = value {
+                    d.push(expr, Event::ScalarRoot);
+                } else {
+                    d.push(value.render(&item, true)?, Event::Root);
+                }
             } else {
                 d.declare(&item)?;
             }
@@ -113,8 +122,13 @@ impl Prelude {
             bindings: d.cells,
             body: Expr::Literal(Value::Bit(false)),
         };
-        let code =
-            Program::closed(vec![f], &slots).map_err(|e| error(&root, Cause::Branch(e.error)))?;
+        d.library.functions.insert(0, f);
+        d.library.sites.insert(0, root.clone());
+        let code = Program::closed(d.library.functions, &slots)
+            .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
+        if !code.check_steps(&d.steps) {
+            return Err(mismatch(&root));
+        }
         Ok(Script {
             code,
             publish: d.publish,
@@ -130,6 +144,8 @@ type Fields = HashMap<String, Data>;
 #[derive(Clone)]
 enum Data {
     Scalar(Base, Expr),
+    // A scalar supplied by a call whose SCC is solved with the whole image.
+    Inferred(Expr),
     Tuple(Rc<[Data]>),
     List(Rc<[Data]>),
     Record(Option<String>, Rc<Fields>),
@@ -146,11 +162,13 @@ enum Data {
 enum Event {
     Private,
     Root,
+    ScalarRoot,
     Write,
 }
 
 struct Driver<'a> {
     lib: &'a Prelude,
+    library: super::branch::recursion::Library,
     cells: Vec<Expr>,
     publish: Vec<Event>,
     globals: Env,
@@ -168,6 +186,10 @@ impl Driver<'_> {
         self.cells.push(expr);
         self.publish.push(event);
         Expr::Read(self.cells.len())
+    }
+
+    fn inferred(&mut self, expr: Expr) -> Data {
+        Data::Inferred(self.push(expr, Event::Private))
     }
 
     fn store(&mut self, ty: Base, expr: Expr) -> Data {

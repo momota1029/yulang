@@ -90,6 +90,25 @@ pub(crate) enum Step {
 
 #[cfg(feature = "syntax")]
 impl Program {
+    /// Transfers are outside the scalar graph. Check the representation
+    /// masks after inference, including the edges of unexecuted branches.
+    pub(crate) fn check_steps(&self, steps: &[Step]) -> bool {
+        let image = self.image();
+        let mask = |slot: usize| {
+            let entry = image.entry(image.public().checked_add(slot)?, super::Base::Bool)?;
+            entry.nominal.is_none().then_some(entry.returns)
+        };
+        steps.iter().all(|&step| match step {
+            Step::Eval(i) => mask(i).is_some(),
+            Step::Set { to, from } => mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y)),
+            Step::Unless { test, target } => {
+                target <= steps.len()
+                    && mask(test).is_some_and(|x| x.subset(super::Union::atom(super::Base::Bool)))
+            }
+            Step::Jump(to) => to <= steps.len(),
+        })
+    }
+
     /// Run a checked control stream. Only the ordinary VM executes scalar
     /// instructions. Iterations reuse slots and never consume call depth.
     pub(crate) fn run_script(

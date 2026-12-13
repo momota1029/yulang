@@ -2,6 +2,7 @@ use super::super::children;
 use super::*;
 
 pub(super) struct Definition {
+    pub entry: Option<usize>,
     pub params: Vec<Node>,
     pub body: Node,
     pub receiver: Option<String>,
@@ -127,7 +128,14 @@ impl Driver<'_> {
             if tokens(&id).count() != 1 {
                 return Err(unsupported(&id));
             }
+            let entry = self
+                .library
+                .entries
+                .get(&name)
+                .filter(|(rhs, _)| rhs == &body)
+                .map(|(_, entry)| *entry);
             Data::Function(Rc::new(Definition {
+                entry,
                 params,
                 body,
                 receiver,
@@ -156,6 +164,11 @@ impl Driver<'_> {
     ) -> Check<Data> {
         if f.params.len() != args.len() {
             return Err(error(site, Cause::Arity));
+        }
+        if let Some(entry) = f.entry
+            && let [Data::Scalar(_, e) | Data::Inferred(e)] = args.as_slice()
+        {
+            return Ok(self.inferred(Expr::Call(entry, Box::new(e.clone()))));
         }
         let mut local = caller.handlers();
         if let (Some(name), Some(v)) = (&f.receiver, receiver) {

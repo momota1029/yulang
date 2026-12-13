@@ -4,7 +4,7 @@
 pub(crate) struct Components {
     pub(crate) index: Vec<usize>,
     pub(crate) members: Vec<Vec<usize>>,
-    pub(super) safe: Vec<bool>,
+    pub(crate) safe: Vec<bool>,
 }
 
 pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {

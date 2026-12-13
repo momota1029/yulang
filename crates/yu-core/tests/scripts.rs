@@ -313,3 +313,75 @@ fn explicit_bindings_shadow_the_prelude_glob_in_both_paths() {
         );
     }
 }
+
+const PARITY: &str = "my even n = if n == 0: true else: odd (n - 1)
+my odd n = if n == 0: false else: even (n - 1)";
+
+#[test]
+fn mutual_recursion_uses_runtime_calls_with_a_fixed_control_stream() {
+    let parity = |n| compile(&format!("{PARITY}\nsay: even {n}\nodd {n}")).unwrap();
+    let deep = parity(100_000);
+    assert_eq!(deep.control_words(), parity(1).control_words());
+    let mut out = Vec::new();
+    assert_eq!(deep.run(&mut out, 100_002).unwrap(), ["()", "false"]);
+    assert_eq!(out, b"true\n");
+    assert!(matches!(
+        parity(4).run(&mut Vec::new(), 5),
+        Err(RunError::Timeout)
+    ));
+}
+
+#[test]
+fn recursive_calls_import_later_helpers_and_keep_sibling_budgets() {
+    let code = "my fact n = if n == 0: 1 else: n * (fact (dec n))
+my say_twice x = { say x; say x }
+my dec n = n - 1
+say_twice: (fact 6) + (fact 5)";
+    assert_eq!(output(code), "840\n840\n");
+}
+
+#[test]
+fn recursive_results_cross_guards_registers_and_label_exits() {
+    let src = format!(
+        "{PARITY}
+my $result = false
+say: sub 'done:
+    for i in 1..5:
+        &result = odd i
+        if even i: 'done.return (i, $result)
+    (0, true)"
+    );
+    assert_eq!(output(&src), "(2, false)\n");
+    for wrong in [
+        "even true",
+        "my $n = 0\nif false: &n = odd 42",
+        "if true: even 0 else: 1",
+        "say: (odd 0) + 1",
+    ] {
+        assert!(compile(&format!("{PARITY}\n{wrong}")).is_err(), "{wrong}");
+    }
+}
+
+#[test]
+fn an_unused_recursive_body_is_checked_at_its_declaration() {
+    let src = "my bad n = if n == 0: true + 1 else: bad (n - 1)\nsay 42";
+    let err = compile(src).err().unwrap();
+    assert!(matches!(err.cause, Cause::Branch(_)));
+    assert_eq!(&src[err.range], "if n == 0: true + 1 else: bad (n - 1)");
+}
+
+#[test]
+fn recursive_abort_and_timeout_publish_only_the_prefix() {
+    let f = "my fail n = if n == 0: builtin::abort \"end\" else: fail (n - 1)";
+    let script = compile(&format!("{f}\nprint \"ok\"\nsay: fail 10\nsay 1")).unwrap();
+    for depth in [4, 40] {
+        let mut out = Vec::new();
+        let err = script.run(&mut out, depth).unwrap_err();
+        if depth == 4 {
+            assert!(matches!(err, RunError::Timeout));
+        } else {
+            assert!(matches!(err,RunError::Abort(ref m) if &**m=="end"));
+        }
+        assert_eq!(out, b"ok");
+    }
+}

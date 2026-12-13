@@ -18,6 +18,7 @@ mod initialization;
 mod lists;
 mod methods;
 mod producers;
+pub(super) mod recursion;
 
 use annotations::{Annotation, inconsistent};
 

@@ -9,9 +9,18 @@ impl Data {
     pub(super) fn literal(v: Value) -> Self {
         Self::Scalar(v.kind(), Expr::Literal(v))
     }
-    pub(super) fn scalar(self, site: &Node) -> Check<(Base, Expr)> {
+    pub(super) fn require(self, kind: Base, site: &Node) -> Check<Expr> {
         match self {
-            Self::Scalar(b, e) => Ok((b, e)),
+            Self::Scalar(b, e) if b == kind => Ok(e),
+            Self::Inferred(e) => Ok(Expr::Ascribe(Union::atom(kind), Box::new(e))),
+            _ => Err(mismatch(site)),
+        }
+    }
+
+    pub(super) fn scalar(self, site: &Node) -> Check<(Option<Base>, Expr)> {
+        match self {
+            Self::Scalar(b, e) => Ok((Some(b), e)),
+            Self::Inferred(e) => Ok((None, e)),
             _ => Err(mismatch(site)),
         }
     }
@@ -26,7 +35,7 @@ impl Data {
                 Ok(append(append(text("\""), e.clone()), text("\"")))
             }
             Self::Scalar(Base::Str, e) => Ok(e.clone()),
-            Self::Scalar(_, e) => Ok(Expr::Display(Box::new(e.clone()))),
+            Self::Scalar(_, e) | Self::Inferred(e) => Ok(Expr::Display(Box::new(e.clone()))),
             Self::Tuple(xs) | Self::List(xs) => {
                 let (left, right) = if matches!(self, Self::List(_)) {
                     ("[", "]")
@@ -176,6 +185,9 @@ impl Driver<'_> {
             return Err(unsupported(ty));
         }
         let to = identifier(ty)?;
+        if let (Some(t), Data::Inferred(_)) = (Base::from_name(&to), &arg) {
+            return Ok(self.store(t, arg.require(t, site)?));
+        }
         if let (Some(t), Data::Scalar(b, e)) = (Base::from_name(&to), &arg)
             && b.below(t)
         {
