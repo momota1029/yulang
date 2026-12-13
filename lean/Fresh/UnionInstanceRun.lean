@@ -26,12 +26,13 @@ theorem local_instance (sol : m.Solution (read b)) {s}
     exact ⟨s,group,call⟩
   exact call
 
-theorem routes_step (ok : analyze m = some b) {f g} (ih : Routes b f g) :
-    Routes b (fun i v => eval f (fun _ => v) (m.defs i).body)
+theorem route_step (ok : analyze m = some b) {f g}
+    (ih : ∀ j ∈ (m.defs i).body.targets, Route b f g j) :
+    Route b (fun i v => eval f (fun _ => v) (m.defs i).body)
       (fun pc v => match (load (build m b)).read pc with
         | none => .stuck
-        | some e => exec (invoke g) (fun _ => v) e.code []) := by
-  intro i q hit v out allowed
+        | some e => exec (invoke g) (fun _ => v) e.code []) i := by
+  intro q hit v out allowed
   have dec := declared ok hit
   have sol := (import_ok ok).2.2
   have offer : read b i (atom v.kind) (den out) :=
@@ -42,11 +43,18 @@ theorem routes_step (ok : analyze m = some b) {f g} (ih : Routes b f g) :
     rw [List.mem_singleton] at mem
     subst j
     exact ⟨by simp [den,start,lookup,singleton],input _ rfl⟩
-  have body := simulation ih (local_instance sol group)
-    (group i (Scc.Program.self dec)) env
+  have body := simulation_at (local_instance sol group)
+    (group i (Scc.Program.self dec)) ih env
   simp only [lookup_entry,ite_eq_left dec,instanceOf,hit,Option.bind_some,
     allowed,Option.map_some,emitted,exec,bind_ok]
   exact body.sub fun k h => result k h.2
+
+theorem routes_step (ok : analyze m = some b) {f g} (ih : Routes b f g) :
+    Routes b (fun i v => eval f (fun _ => v) (m.defs i).body)
+      (fun pc v => match (load (build m b)).read pc with
+        | none => .stuck
+        | some e => exec (invoke g) (fun _ => v) e.code []) := by
+  exact fun _ => route_step ok (fun j _ => ih j)
 
 theorem routes (ok : analyze m = some b) (n : Nat) :
     Routes b (run m.defs n) (drive (load (build m b)) n) := by

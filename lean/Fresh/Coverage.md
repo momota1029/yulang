@@ -31,7 +31,9 @@
   [Rust](../../crates/yu-core/src/effect/nominal/syntax/branch/initialization.rs) は
   スカラー、タグ付きの値、リストを参照する関数を検査する。空リストを返す呼び出しも含む。
   [実行時](../../crates/yu-core/src/recursive/branch/vm.rs) に初期化済みの値を共有する。
-  一般のクロージャとリスト・タグ付きの値の捕捉の保存証明は対象外である。
+  [Captured.verified](UnionCapturedProgram.lean) はリストを捕捉した場合について、
+  全要素の下界を共有する読み出し規則、伝播回数、推論専用の宣言を除いた命令列の保存と復元、
+  実行結果の一致を示す。一般のクロージャとタグ付きの値の捕捉の保存証明は対象外である。
   [名前付き enum の構築と分解](UnionCase.lean) では、同じ宣言の型引数を共有するタグを一つの区間で扱う。
   [Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/dispatch.rs) は各腕を関数にし、
   構築時に選んだタグから対応する腕を呼ぶ。再帰群と同じ型判断と保存形式を使う。腕の関数への変換は未証明。

@@ -72,9 +72,8 @@ theorem recovers {b d} {is : List Nat} {i a e} (mem : i ∈ is) (made : instance
   rw [body,← shape,refill_operands]
   rfl
 
-theorem restored {m file} (ok : compile m = some file) :
-    unpack (pack m file) = some file := by
-  obtain ⟨b,_,rfl⟩ := Option.map_eq_some_iff.mp ok
+theorem restored_build (m b) :
+    unpack (pack m (build m b)) = some (build m b) := by
   let t := index (m.names.eraseDups.map fun i => (i,body m.defs i))
   have all (x) (h : x ∈ build m b) : restore t (record x) = some x := by
     obtain ⟨⟨i,a⟩,req,made⟩ := List.mem_filterMap.mp h
@@ -88,6 +87,11 @@ theorem restored {m file} (ok : compile m = some file) :
   | cons x xs ih =>
     obtain ⟨hit,tail⟩ := List.forall_mem_cons.mp all
     simp [List.mapM_cons,hit,ih tail]
+
+theorem restored {m file} (ok : compile m = some file) :
+    unpack (pack m file) = some file := by
+  obtain ⟨b,_,rfl⟩ := Option.map_eq_some_iff.mp ok
+  exact restored_build m b
 
 theorem unpack_emit (m) : (emitPacked m).bind unpack = compile m := by
   unfold emitPacked

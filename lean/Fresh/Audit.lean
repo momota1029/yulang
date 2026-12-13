@@ -10345,3 +10345,55 @@ def test (m : Module) (n : Nat) : Option Outcome := do
 #guard (prepare loop 0 [2,3]).isNone
 #guard (prepare (sample (.lit 16 (.text "bad"))) 0 [2,3]).isNone
 end Fresh.Interval.UnionFlow.Capture.Tests
+
+namespace Fresh.Interval.UnionFlow.Captured.Tests
+
+-- read precedes the list it closes over. The last initializer
+-- invokes read before main consumes the saved result.
+def layout : Layout := ⟨2,3,#[⟨2,2⟩]⟩
+
+def exampleDefs (rhs : Expr) (key : Int) : Defs
+  | 0 => ⟨0,Capture.get 1 2 4⟩
+  | 1 => ⟨3,.call 4 5 (.read 3)⟩
+  | 2 => ⟨5,rhs⟩
+  | 3 => ⟨9,.lit 10 (.text "second")⟩
+  | _ => ⟨11,.call 12 1 (.lit 13 (.num key))⟩
+
+def values (key) := exampleDefs (.lit 6 (.num 7)) key
+
+def run (key : Int) (n : Nat) :=
+  (produce layout (values key)).file.bind (fun f => f.execute n)
+
+#guard (compile layout (values 0)).map File.returns == some [.int,.str]
+#guard (compile layout (values 0)).map (fun f => f.code.bodies.map Prod.fst) == some [0,1,2,3,4]
+#guard run 0 1 == some .timeout
+#guard run 0 2 == some (.ok (.num 7))
+#guard run 1 2 == some (.ok (.text "second"))
+#guard run (-1) 2 == some (.abort "index -1 out of bounds for length 2")
+#guard run 2 2 == some (.abort "index 2 out of bounds for length 2")
+#guard (compile layout (exampleDefs (.call 6 1 (.lit 7 (.num 0))) 1)).isNone
+#guard (compile {layout with ranges := #[⟨2,3⟩]} (values 0)).isNone
+#guard (compile {layout with ranges := #[⟨1,2⟩]} (values 0)).isNone
+#guard (compile {layout with ranges := #[⟨2,4⟩]} (values 0)).isNone
+#guard (compile layout (exampleDefs (.abort 6 (.lit 7 (.text "early"))) 1)).bind
+  (fun f => f.execute 1) == some (.abort "early")
+#guard (compile {layout with ranges := #[⟨2,0⟩]} (values 0)).bind
+  (fun f => f.execute 2) == some (.abort "index 0 out of bounds for length 0")
+end Fresh.Interval.UnionFlow.Captured.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Captured.Layout.checked
+#print axioms Fresh.Interval.UnionFlow.Captured.reader_exact
+#print axioms Fresh.Interval.UnionFlow.Captured.shared
+#print axioms Fresh.Interval.UnionFlow.Captured.index_rule
+#print axioms Fresh.Interval.UnionFlow.Captured.Rules.solution
+#print axioms Fresh.Interval.UnionFlow.Captured.read_bound
+#print axioms Fresh.Interval.UnionFlow.Captured.list_read
+#print axioms Fresh.Interval.UnionFlow.Captured.route
+#print axioms Fresh.Interval.UnionFlow.Captured.startup
+#print axioms Fresh.Interval.UnionFlow.Captured.compile
+#print axioms Fresh.Interval.UnionFlow.Captured.typing_exact
+#print axioms Fresh.Interval.UnionFlow.Captured.end_to_end
+#print axioms Fresh.Interval.UnionFlow.Captured.storage
+#print axioms Fresh.Interval.UnionFlow.Captured.reader_cost
+#print axioms Fresh.Interval.UnionFlow.Captured.measured
+#print axioms Fresh.Interval.UnionFlow.Captured.verified
