@@ -10952,3 +10952,13 @@ private def leaveOuter : Stmt Unit Unit := .repeat (.scope 2 (.leave 1))
 #guard !ready [] (.cond () (.scope 1 leaveOuter) leaveOuter)
 #guard (emit 0 (fun _ => 0) (.scope 1 leaveOuter)).length == 2
 end Fresh.ControlCode
+
+namespace Fresh.Interval.UnionFlow.Specialize.Frame
+#print axioms enter_eq
+#print axioms same
+#print axioms chain
+#print axioms compiled
+example (f s i v) : enter f s (.call i .ret) [v] = .jump i v := rfl
+example (f s i) :
+    enter f s (.test (.load 0 (.call i .ret)) .stop .ret) [.bit true] = .jump i (s 0) := rfl
+end Fresh.Interval.UnionFlow.Specialize.Frame
