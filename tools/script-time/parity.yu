@@ -1,0 +1,3 @@
+my even n = if n == 0: true else: odd (n - 1)
+my odd n = if n == 0: false else: even (n - 1)
+even 4096

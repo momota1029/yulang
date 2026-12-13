@@ -1,0 +1,38 @@
+//! One precompiled script run is the unit of work. Only batch execution
+//! and result verification lie between the two clock reads.
+use std::hint::black_box;
+use std::io::{self, BufRead, Write};
+use std::time::Instant;
+use yu_core::effect::nominal::syntax::Prelude;
+
+fn main() {
+    let lib = Prelude::standard().unwrap();
+    let scripts = [
+        (include_str!("parity.yu"), "true"),
+        (include_str!("poly.yu"), "true"),
+        (include_str!("sum.yu"), "8400"),
+        (include_str!("mix.yu"), "34946"),
+    ]
+    .map(|(source, expected)| (lib.compile_script(source.into()).unwrap(), expected));
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "ready").unwrap();
+    stdout.flush().unwrap();
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let (case, count) = line.split_once(' ').unwrap();
+        let (program, expected) = &scripts[case.parse::<usize>().unwrap()];
+        let count = count.parse::<usize>().unwrap();
+        let mut out = Vec::new();
+        let start = Instant::now();
+        for _ in 0..count {
+            let mut roots = program.run(&mut out, 65536).unwrap();
+            assert_eq!(roots.len(), 1);
+            let result = black_box(roots.pop().unwrap());
+            assert_eq!(&result, expected);
+        }
+        let ns = start.elapsed().as_nanos();
+        assert!(out.is_empty());
+        writeln!(stdout, "{ns}").unwrap();
+        stdout.flush().unwrap();
+    }
+}

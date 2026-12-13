@@ -1,0 +1,4 @@
+my id x = x
+my even n = if id (n == 0): true else: odd (id (n - 1))
+my odd n = if id (n == 0): false else: even (id (n - 1))
+even 4096

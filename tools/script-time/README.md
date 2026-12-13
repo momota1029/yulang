@@ -1,0 +1,79 @@
+# コンパイル済みスクリプトの VM 比較
+
+[計測器](worker.rs) は `Prelude::compile_script` を各入力に一度だけ適用する。
+計測区間は 512 回の `Script::run`、結果文字列の取り出し、期待値の照合である。
+呼び出し深さの予算は 65536。各組で標準出力が空であることも確かめる。
+起動、コンパイル、型推論、通信は計測区間に含めない。
+
+## 2026-12-14 の結果
+
+`df547446b` と `f7da8e800` を同じ条件で再計測した。
+単位は 1 実行あたりの µs。括弧内は最小値と最大値、倍率は中央値の比である。
+
+| 入力 | 変更前 | 変更後 | 高速化 |
+|---|---:|---:|---:|
+| [相互再帰](parity.yu) | 313.862 (309.659–314.309) | 90.651 (90.550–91.607) | 3.46 倍 |
+| [恒等関数を併用する相互再帰](poly.yu) | 428.028 (426.658–428.351) | 176.114 (173.856–178.271) | 2.43 倍 |
+| [単純な和](sum.yu) | 118.102 (117.896–120.439) | 30.804 (30.295–31.739) | 3.83 倍 |
+| [分岐付きループ](mix.yu) | 199.640 (196.677–201.797) | 56.568 (55.242–56.719) | 3.53 倍 |
+
+Core i7-12700、WSL2 Linux 6.18.58.1 x86-64、rustc 1.100.1、
+`yu-core` の release ビルドで `syntax` を有効にした。JIT は使用しない。
+[比較スクリプト](compare.py) と新旧の計測器を論理 CPU 8 に固定し、組ごとに入力順を回転させ、
+組と入力に応じて新旧の順序を反転した。同時には実行しない。予熱 1 組を捨て、3 組を集計した。
+ビルドを除く 3 プロセスの経過時間は 2.895 秒。JSON Lines の `sample=0` は予熱、
+`ns` は各組の合計ナノ秒数である。
+
+相互再帰は 4096 回の減算で両方とも true を返す。処理回数は入力値に比例する。
+二重ループはそれぞれ 20 × 20 回で 8400、34946 を返す。処理回数は範囲の長さの二乗に比例する。
+4 例とも改善幅は観測したばらつきを超えた。計測は各例につき一つのサイズに限る。
+実行中の整数が符号付き 64 ビットに収まる例で、任意精度演算や handler 主体の処理、
+別の処理系との同時計測には外挿できない。
+
+[準備処理](../../crates/yu-core/src/recursive/branch/vm/word/prepare.rs) は制御列と
+元の命令列を定数回走査する。リテラルの複製を含めて入力サイズに線形の追加時間と領域を使う。
+元のイメージと専用の命令列を両方保持する。対象外の命令があれば通常の VM で実行を始める。
+整数があふれた場合はその演算で任意精度に移り、実行済みの出力を繰り返さない。
+この計測から準備時間や追加メモリの実測値は得られない。
+
+## 再現
+
+依存キャッシュのある Linux でリポジトリの直下から実行する。
+CPU 8 を使用できない環境では `--cpu` を変更する。作業ツリーに未反映のソース変更があるときは、
+比較する両リビジョンを別々の worktree に置く。
+
+```sh
+set -eu
+d=$(mktemp -d)
+git worktree add --detach "$d/base" df547446b
+git worktree add --detach "$d/new" f7da8e800
+for v in base new
+do
+    (cd "$d/$v" && cargo build --locked --offline -p yu-core --lib --release --features syntax --target-dir "$d/$v-target" -j2)
+done
+python3 tools/script-time/compare.py "$d/base-target/release" "$d/new-target/release" --cpu 8 > "$d/timing.jsonl"
+git worktree remove "$d/base"
+git worktree remove "$d/new"
+echo "$d/timing.jsonl"
+```
+
+## Lean と通常の CLI の照合
+
+[統合定理](../../lean/Fresh/WordControl.lean)の対象と
+[計算量に含める操作](../../lean/Fresh/Coverage.md)を参照。
+[入力生成器](../../lean/RunWords.lean) は加減乗算と 3 種類の比較について
+11 × 11 組の境界値を使用する。期待値は Lean の推論、単相化、命令列の変換と実行から得る。
+さらに 5 通りの上端で二重ループを 2 種類ずつ実行する。全 736 行の出力を照合する。
+
+```sh
+set -eu
+d=$(mktemp -d)
+(
+    cd lean
+    lake build Fresh.WordControl --wfail
+    lake env lean --trust=0 -DwarningAsError=true --run RunWords.lean > "$d/input.yu"
+    lake env lean --trust=0 -DwarningAsError=true --run RunWords.lean --expected > "$d/expected"
+)
+cargo run --locked --offline -q -p yu-core --features syntax --bin yulang -- run "$d/input.yu" > "$d/actual"
+diff -u "$d/expected" "$d/actual"
+```
