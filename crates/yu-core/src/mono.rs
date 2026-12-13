@@ -71,7 +71,7 @@ pub enum Entry {
 }
 
 impl Entry {
-    fn parts(self) -> (u64, Scalar, Scalar) {
+    pub(crate) fn parts(self) -> (u64, Scalar, Scalar) {
         use Scalar::{Bool, Int};
         match self {
             Self::IntInt(i) => (i, Int, Int),
@@ -89,7 +89,7 @@ pub enum Value {
 }
 
 impl Value {
-    fn scalar(&self) -> Scalar {
+    pub(crate) fn scalar(&self) -> Scalar {
         match self {
             Self::Num(_) => Scalar::Int,
             Self::Bit(_) => Scalar::Bool,
@@ -139,7 +139,7 @@ struct Export {
     output: Scalar,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Scalar {
     Int,
     Bool,

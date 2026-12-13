@@ -6,7 +6,7 @@ use super::super::{
     declarations::Scope,
     error, identifier, message, one, tokens, unsupported,
 };
-use super::{Field, Message};
+use super::{Field, Message, Part};
 use crate::effect::nominal::{Error, Key};
 use std::collections::HashMap;
 
@@ -101,7 +101,7 @@ impl Context for Scope {
         binder: Option<&str>,
         args: &HashMap<String, usize>,
     ) -> Result<Message, Diagnostic> {
-        message::parse(expr, |field| {
+        let parts = message::parse(expr, |field| {
             let head = one(&field, K::IdentifierExpression).map_err(|_| field.clone())?;
             let name = identifier(&head).map_err(|_| head.clone())?;
             if Some(name.as_str()) == binder {
@@ -110,6 +110,13 @@ impl Context for Scope {
                 args.get(&name).copied().map(Field::Arg).ok_or(head)
             }
         })
-        .map_err(|node| unsupported(&node))
+        .map_err(|node| unsupported(&node))?;
+        Ok(parts
+            .into_iter()
+            .map(|part| match part {
+                message::Part::Text(s) => Part::Text(s),
+                message::Part::Value(x) => Part::Value(x),
+            })
+            .collect())
     }
 }

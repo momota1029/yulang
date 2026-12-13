@@ -7,12 +7,17 @@ use super::{
     declarations::Scope,
     error,
     expressions::{argument, constant},
-    identifier,
-    message::Part,
-    unsupported,
+    identifier, unsupported,
 };
 use crate::{
-    effect::{Instr, Value, fold::Atom, nominal::Subject},
+    effect::{
+        Instr, Value,
+        fold::Atom,
+        nominal::{
+            Subject,
+            runtime::{self, Field, Part},
+        },
+    },
     fatal::Exit,
     interval::{Base, Problem, Solution, Term},
     mono,
@@ -21,12 +26,10 @@ use std::{ops::Range, sync::Arc};
 
 mod definition;
 
-type Message = Vec<Part<Field>>;
+mod dynamic;
+pub use dynamic::{Compiled, Function};
 
-pub(super) enum Field {
-    Payload,
-    Arg(usize),
-}
+type Message = Arc<[Part]>;
 
 pub struct Batch {
     pub solution: Solution,
@@ -57,29 +60,17 @@ impl Prelude {
         targets: impl IntoIterator<Item = Term>,
         mut problem: Problem,
     ) -> Result<Batch, Diagnostic> {
-        let mut scope = Scope::child(self.exports.clone());
-        let mut lines = root.children().peekable();
-        while let Some(decl) =
-            lines.next_if(|n| matches!(n.kind(), K::EnumDeclaration | K::UseDeclaration))
-        {
-            scope.declare(&decl)?;
-        }
-        let binding = lines.next().ok_or_else(|| unsupported(root))?;
-        let (name, plan) = definition::resolve(&scope, &binding)?;
+        let mut lines = root.children();
+        let function = self.function_prefix(root, &mut lines)?;
+        let plan = &function.plan;
         let mut targets = targets.into_iter();
         let mut calls = Vec::new();
         let mut args = Vec::with_capacity(plan.args.len());
         for line in lines {
             let target = targets.next().ok_or_else(|| error(&line, Cause::Arity))?;
-            let (kinds, result) = instantiate(&scope, &plan, &name, &line, &mut args)?;
-            if kinds.int {
-                problem
-                    .inequalities
-                    .push((Term::Atom(Base::Int), target.clone()));
-            }
-            if kinds.bit {
-                problem.inequalities.push((Term::Atom(Base::Bool), target));
-            }
+            let (kinds, result) =
+                instantiate(&function.scope, plan, &function.name, &line, &mut args)?;
+            kinds.constrain(&mut problem, target);
             calls.push(result);
         }
         if targets.next().is_some() || calls.is_empty() {
@@ -91,8 +82,22 @@ impl Prelude {
         Ok(Batch {
             solution,
             entries: calls.into_iter().map(|x| x.map(Operand::emit)).collect(),
-            unreachable: plan.unreachable,
+            unreachable: function.plan.unreachable,
         })
+    }
+}
+
+impl Kinds {
+    fn constrain(self, problem: &mut Problem, target: Term) {
+        let add = |base, target| (Term::Atom(base), target);
+        match (self.int, self.bit) {
+            (true, true) => problem
+                .inequalities
+                .extend([add(Base::Int, target.clone()), add(Base::Bool, target)]),
+            (true, false) => problem.inequalities.push(add(Base::Int, target)),
+            (false, true) => problem.inequalities.push(add(Base::Bool, target)),
+            (false, false) => {}
+        }
     }
 }
 
@@ -183,26 +188,17 @@ fn instantiate(
     Ok((kinds, out))
 }
 
-fn render(msg: &[Part<Field>], payload: Option<&Value>, args: &[Value]) -> Arc<str> {
+fn render(msg: &[Part], payload: Option<&Value>, args: &[Value]) -> Arc<str> {
     use std::fmt::Write;
-    if let [Part::Text(text)] = msg {
-        return text.clone();
-    }
-    let mut out = String::new();
-    for part in msg {
-        let value = match part {
-            Part::Text(text) => {
-                out.push_str(text);
-                continue;
-            }
-            Part::Value(Field::Payload) => payload.expect("payload binder"),
-            Part::Value(Field::Arg(i)) => &args[*i],
+    runtime::render(msg, |out, field| {
+        let value = match field {
+            Field::Payload => payload.expect("payload binder"),
+            Field::Arg(i) => &args[i],
         };
         match value {
             Value::Int(i) => write!(out, "{i}").unwrap(),
             Value::Bit(b) => write!(out, "{b}").unwrap(),
             Value::Tag(..) => unreachable!("checked scalar"),
         }
-    }
-    out.into()
+    })
 }

@@ -226,4 +226,9 @@ if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
     exit 1
   }
   cargo run --locked --quiet -p yu-core --features "$features" --example run_cases -- --check < "$out/mono.jsonl"
+  lean --trust=0 --run RunDynamic.lean > "$out/mono.jsonl" || {
+    cat "$out/mono.jsonl" >&2
+    exit 1
+  }
+  cargo run --locked --quiet -p yu-core --features "$features" --example run_dynamic -- --check < "$out/mono.jsonl"
 fi

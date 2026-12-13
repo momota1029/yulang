@@ -2,7 +2,7 @@
 //! Keep the symbolic input separate from each typed constant until
 //! the export ABI has been selected.
 use super::Mark;
-use crate::mono::{Code, Entry, Image, Instr, Operand};
+use crate::mono::{Code, Entry, Image, Instr, Operand, Scalar};
 use std::collections::HashMap;
 
 pub type Table = HashMap<Mark, Arm>;
@@ -99,7 +99,16 @@ impl<'a> Fold<'a> {
 impl Atom {
     /// One value, one return instruction. Unit has no scalar entry.
     pub fn image(self, input: &crate::mono::Value) -> Option<Image> {
-        let bit = matches!(input, crate::mono::Value::Bit(_));
+        let (body, entry) = self.definition(input.scalar(), 0)?;
+        Some(Image {
+            code: vec![(0, body)],
+            entries: vec![entry],
+        })
+    }
+
+    /// Place a typed return instruction into an existing scalar group.
+    pub(crate) fn definition(self, input: Scalar, label: u64) -> Option<(Code, Entry)> {
+        let bit = input == Scalar::Bool;
         let (operand, output_bit) = match self {
             Self::Input => (Operand::Input, bit),
             Self::Int(x) => (Operand::Const(x.into()), false),
@@ -107,14 +116,11 @@ impl Atom {
             Self::Unit => return None,
         };
         let entry = match (bit, output_bit) {
-            (false, false) => Entry::IntInt(0),
-            (false, true) => Entry::IntBool(0),
-            (true, false) => Entry::BoolInt(0),
-            (true, true) => Entry::BoolBool(0),
+            (false, false) => Entry::IntInt(label),
+            (false, true) => Entry::IntBool(label),
+            (true, false) => Entry::BoolInt(label),
+            (true, true) => Entry::BoolBool(label),
         };
-        Some(Image {
-            code: vec![(0, Code::One(Instr::Ret(operand)))],
-            entries: vec![entry],
-        })
+        Some((Code::One(Instr::Ret(operand)), entry))
     }
 }

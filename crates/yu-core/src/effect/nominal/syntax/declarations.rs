@@ -203,6 +203,11 @@ impl Scope {
         Ok(Some(Key { owner, tag }))
     }
 
+    pub(super) fn constructor(&self, owner: usize, name: &str) -> Option<Key> {
+        let tag = *self.def(owner).tags.get(name)?;
+        Some(Key { owner, tag })
+    }
+
     pub(super) fn layout(&self, owner: usize) -> (usize, &[Option<usize>]) {
         let def = self.def(owner);
         (def.arity, &def.layout)

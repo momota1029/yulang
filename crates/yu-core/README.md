@@ -205,6 +205,44 @@ EOF
 隠れた腕も含めて集める。[証明範囲](../../lean/Fresh/README.md#名前付き-enum-に対する関数の特殊化)
 と [ソースからの照合](examples/run_cases.rs) を参照。
 
+### 実行時に値を渡す
+
+[Prelude::case_function](src/effect/nominal/syntax/cases/dynamic.rs) は enum の宣言と
+関数一つを読み、腕の束縛と結果に必要な型引数・追加引数を解決する。
+`Function::specialize` は型引数、追加引数の型、結果の要求型と外側の制約から
+[単相コード](src/effect/nominal/runtime.rs) を生成する。この時点でタグと値は不要である。
+型引数と追加引数の表現は `int` と `bool` に限る。両者は異なる位置に共存できる。
+実行時の整数は多倍長で、JIT が扱える範囲を超えれば VM で実行する。
+
+次の例は `opt int` と `int` を受け取る関数を保存し、別プロセスで一度だけリンクして
+二回呼び出す。最初の呼び出しが `17` を返し、次の呼び出しが `index 2 is missing` を
+出力して終了コード 1 で停止する。
+
+```sh
+cargo run -q --locked -p yu-core --features syntax --example run_dynamic -- --emit int int > target/require.json <<'EOF'
+my require v i = case v:
+    opt::just x -> x
+    opt::nil -> builtin::abort "index %{i} is missing"
+EOF
+{
+    cat target/require.json
+    echo '{"owner":0,"tag":1,"payload":{"Num":"17"},"args":[{"Num":"0"}]}'
+    echo '{"owner":0,"tag":0,"payload":null,"args":[{"Num":"2"}]}'
+} | cargo run -q --locked -p yu-core --features jit --example run_dynamic -- --run
+```
+
+`--emit` には型引数、追加引数の順に、それぞれコンマ区切りの型名を渡す。空の列は
+`-` で指定する。`--run` の最初の行は保存したコードで、以降は一行一呼び出しとなる。
+`owner` と `tag` は読み込んだ宣言の中での番号であり、異なるモジュールに共通する
+永続的な ID ではない。Rust からは `Function::key` で構築子名を解決できる。
+
+[リンク](src/effect/nominal/runtime.rs) の段階でメッセージと戻り値が参照する引数、
+入口、コード中の行き先を検査する。呼び出し時は表を一度引き、引数を検査する。
+追加引数の個数が一致すれば、型の比較は各位置につき最大一回である。
+正常終了する腕は VM または Cranelift の入口を一つ呼ぶ。異常終了する腕は
+ホストが診断文を組み立てる。型の合わない外部入力は実行前に拒否する。
+[証明範囲](../../lean/Fresh/README.md#実行時に構築子を受け取る関数) を参照。
+
 ## 命令列を出力する
 
 リポジトリのルートから次を実行する。
