@@ -59,6 +59,10 @@ open Fresh
 #print axioms Fresh.ScriptHandler.multishot
 #print axioms Fresh.ScriptHandler.unchanged
 #print axioms Fresh.ScriptHandler.elide
+#print axioms Fresh.ScriptEscape.exact
+#print axioms Fresh.ScriptEscape.size
+#print axioms Fresh.ScriptEscape.escape
+#print axioms Fresh.ScriptEscape.twice
 #print axioms Fresh.ScriptList.Chunk.length
 #print axioms Fresh.ScriptList.Chunk.append_valid
 #print axioms Fresh.ScriptList.Chunk.append_items
