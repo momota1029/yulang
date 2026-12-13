@@ -10,9 +10,13 @@ lake build --wfail
 lake env lean --trust=0 Audit.lean
 ```
 
-[Fresh の証明の入口](Fresh/README.md#証明の入口) には、再帰群の型推論と命令生成、
-単相化、浅い handler などの統合範囲をまとめた。`lake build Fresh --wfail` で
-[一括して読み込める](Fresh.lean)。上の既定のビルドとは対象が異なる。
+現在の再帰関数群の型推論、浅い handler、単相化、保存後の実行を追うときは
+[Fresh の証明の入口](Fresh/README.md#証明の入口) を参照する。
+[`import Fresh`](Fresh.lean) でまとめて読み込める。
+[統合定理](Fresh/UnionTailProgram.lean) の入力は、名前と handler の文脈に番号を付けた
+単引数関数群である。上の既定のビルドとは対象が異なる。
+リポジトリ直下で `sh lean/Fresh/check.sh --jit` を実行すると、
+この範囲の再ビルド、公理監査、Rust との照合が順に走る。
 
 ## Core (M0)
 

@@ -1,4 +1,26 @@
 import Fresh
+import Lean.Elab.Command
+import Lean.Util.CollectAxioms
+
+-- Check every imported theorem, including generated declarations and
+-- lemmas with no #print entry below. Retain the individual reports as
+-- a readable index of the main results and their dependencies.
+open Lean in
+run_cmd do
+  let env ← getEnv
+  let mut checked : Nat := 0
+  let mut choice : Nat := 0
+  for m in env.header.moduleNames, data in env.header.moduleData do
+    unless (`Fresh).isPrefixOf m do continue
+    for c in data.constants do
+      unless c.isTheorem || c.isAxiom do continue
+      checked := checked + 1
+      for a in ← collectAxioms c.name do
+        if a == ``Classical.choice then
+          choice := choice + 1
+        else unless a == ``propext || a == ``Quot.sound do
+          throwError "{c.name} depends on unexpected axiom {a}"
+  logInfo m!"Checked {checked} theorem and axiom declarations in Fresh ({choice} use Classical.choice)"
 
 open Fresh
 

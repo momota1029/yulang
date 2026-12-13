@@ -13,6 +13,11 @@ lake build Fresh --wfail
 lake env lean --trust=0 Fresh/Audit.lean
 ```
 
+空のビルド先からまとめて検証する場合は、リポジトリ直下で
+`sh lean/Fresh/check.sh` を実行する。`--rust` で Rust との照合を加え、
+`--jit` で Cranelift に対応する例をネイティブ実行でも照合する。
+`run_program` の単相化したプログラムは VM で照合する。
+
 推論から実行までを一つの定理で追うには、
 [Tail.Package.end_to_end](UnionTailProgram.lean) の結論 `Guarantees` から読む。
 入力は名前と handler の文脈ごとに番号を割り当てた単引数関数群である。
@@ -3914,6 +3919,12 @@ extrude 以下になる（boundary_size）。
 リポジトリのルートで `sh lean/Fresh/check.sh` を実行すると、Lean 4.35.0 で
 Yulang の構造部分型判定・正則再帰型の求解とその依存先、Fresh の各モジュール、
 [検証例・公理一覧](Audit.lean) を検査する。
+[スクリプト](check.sh) は一時ディレクトリに [Fresh.lean](../Fresh.lean) の依存関係をビルドし、
+監査と照合用のモジュールを除く `Fresh/*.lean` に読み込み漏れがあれば失敗する。
+監査は読み込んだ Fresh の全定理と公理の宣言を対象にし、推移的に依存する公理を調べる。
+`propext`、`Quot.sound`、`Classical.choice` 以外の公理があると宣言名を出して失敗する。
+`Classical.choice` を使う宣言数も出力する。宣言数には Lean が生成した定理を含む。
+
 `sh lean/Fresh/check.sh --rust` を使うと、続いて [yu-core](../../crates/yu-core/README.md) と
 型区間、method と署名の選択、単相化した命令列、実行結果、拒否例を照合する。
 [RunMethods.lean](../RunMethods.lean) は残余行の各出現と選択位置を渡し、見える親と
