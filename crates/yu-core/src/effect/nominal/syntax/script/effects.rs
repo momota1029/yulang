@@ -20,6 +20,8 @@ mod escape;
 mod graph;
 mod late;
 mod local;
+mod packet;
+use packet::Payload;
 mod ports;
 mod recursive;
 mod tail;

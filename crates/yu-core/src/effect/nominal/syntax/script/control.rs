@@ -48,7 +48,7 @@ impl Driver<'_> {
         let case = Case::read(n)?;
         let subject = self.expr(env, &case.subject)?;
         let subject = self.scalar_input(subject, &case.subject);
-        if case.label.is_none() && matches!(subject, Data::Tuple(_)) {
+        if case.label.is_none() && matches!(subject, Data::Tuple(_) | Data::Record(None, _)) {
             return self.caller_case(env, subject, &case.block, false);
         }
         // An ordinary Boolean case does not install a junction handler.

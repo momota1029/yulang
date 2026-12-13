@@ -119,21 +119,14 @@ impl Driver<'_> {
             total: true,
         };
         match head.kind() {
-            K::ParenthesizedPattern => {
-                let Data::Tuple(items) = subject else {
-                    return Err(mismatch(head));
-                };
-                if items.len() != head.children().count() {
-                    return Err(error(head, Cause::Arity));
-                }
+            K::ParenthesizedPattern | K::RecordPattern => {
                 let mut tests = Vec::new();
-                for (child, item) in head.children().zip(items.iter()) {
-                    let part = self.match_pattern(env, item, &child)?;
+                let mut add = |result: &mut Match, part: Match, child: &Node| -> Check<()> {
                     for (id, value) in part.bindings {
-                        result.bind(id, value, &child)?;
+                        result.bind(id, value, child)?;
                     }
                     result.total &= part.total;
-                    let test = part.test.require(Base::Bool, &child)?;
+                    let test = part.test.require(Base::Bool, child)?;
                     if !matches!(test, Expr::Literal(Value::Bit(true))) {
                         let failed = Expr::Branch(
                             Box::new(test),
@@ -142,8 +135,44 @@ impl Driver<'_> {
                         );
                         tests.push((failed, Expr::Literal(Value::Bit(false))));
                     }
+                    Ok(())
+                };
+                match (head.kind(), subject) {
+                    (K::ParenthesizedPattern, Data::Tuple(items)) => {
+                        if items.len() != head.children().count() {
+                            return Err(error(head, Cause::Arity));
+                        }
+                        for (child, item) in head.children().zip(items.iter()) {
+                            add(&mut result, self.match_pattern(env, item, &child)?, &child)?;
+                        }
+                    }
+                    (K::RecordPattern, Data::Record(None, fields)) => {
+                        for field in head.children() {
+                            if field.kind() == K::RecordPatternSpreadItem {
+                                let child = one(&field, K::Pattern)?;
+                                add(
+                                    &mut result,
+                                    self.match_pattern(env, subject, &child)?,
+                                    &child,
+                                )?;
+                                continue;
+                            }
+                            if field.kind() != K::RecordPatternField {
+                                return Err(unsupported(&field));
+                            }
+                            let name = identifier(&field)?;
+                            let item = fields.get(&name).ok_or_else(|| mismatch(&field))?;
+                            if field.first_child().is_some() {
+                                let child = one(&field, K::Pattern)?;
+                                add(&mut result, self.match_pattern(env, item, &child)?, &child)?;
+                            } else if name != "_" {
+                                result.bind(name, item.clone(), &field)?;
+                            }
+                        }
+                    }
+                    _ => return Err(mismatch(head)),
                 }
-                // Keep the decision flat even for wide tuples.
+                // Keep the decision flat even for wide products.
                 if !tests.is_empty() {
                     result.test = Data::Scalar(
                         Base::Bool,

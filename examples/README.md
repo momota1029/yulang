@@ -19,8 +19,9 @@ target/debug/yulang run examples/playground/list-ports.yu
 target/debug/yulang run examples/playground/interval-choice.yu
 target/debug/yulang run examples/playground/local-echo.yu
 target/debug/yulang run examples/playground/error-wrap.yu
+target/debug/yulang run examples/playground/record-choice.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports --test script_families --test script_echo --test script_errors --test script_packets
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -67,6 +68,20 @@ say (h (ask::get() * 10 + ask::get()))
 再開後の要求は制御フローから保守的に求める。例えば二つの巻き直しが同じ
 操作位置を再訪するとき、外側に二つの単発の handler を置いても、ループと
 区別できず拒否する場合がある。外側も巻き直す形は扱える。
+
+### 組とレコードを操作に渡す
+
+[record-choice.yu](playground/record-choice.yu) では、内側の `skip_zero` は
+`left` が 0 の場合だけ `right` で再開する。それ以外のときは外側の
+`both` に要求が届き、左と右で一度ずつ再開する。出力は `[2]`、`[4, 6]` の順になる。
+
+操作の入力には組や必須フィールドのレコードも使える。組は位置、
+レコードは名前で照合する。余分なフィールドの式も送信時に一度評価する。
+腕の `..p` は宣言したフィールド全体を束縛する。
+現在は各フィールドが基本型、そのリスト、`()` の場合を扱う。
+組やレコードを返す操作と型変数を含むフィールドには未対応。
+[script_packets.rs](../crates/yu-core/tests/script_packets.rs) は複数の送信箇所、
+コールバックの保護、再開時に共有する変数と送信時の値の違いを検査する。
 
 ### エラーを値として取り出す
 

@@ -4,6 +4,22 @@ use super::super::super::product;
 use super::*;
 
 impl Driver<'_> {
+    pub(in super::super::super) fn all_tags(
+        &self,
+        value: &Data,
+        test: impl Fn(&Tag) -> bool,
+    ) -> bool {
+        let check = |v: &Data| matches!(v,Data::Symbol(tag,_) if test(tag));
+        match value {
+            Data::Variant(i, _) => self
+                .effects
+                .closures
+                .get(&self.effects.origin(*i))
+                .is_some_and(|cases| !cases.is_empty() && cases.iter().all(|v| check(&v.body))),
+            _ => check(value),
+        }
+    }
+
     pub(in super::super::super) fn error_constructor(
         &mut self,
         env: &mut Env,
@@ -76,7 +92,7 @@ impl Driver<'_> {
         if matches!(value, Data::Never(_)) {
             return Ok(Some(value));
         }
-        let arg = self.error_payload(id, value, body)?;
+        let arg = self.checked_payload(id, value, body)?;
         Ok(Some(self.effects.catalog.constructor(id, arg)))
     }
 
@@ -117,7 +133,7 @@ impl Driver<'_> {
                 (
                     v.owner.as_str(),
                     v.label.as_str(),
-                    matches!(v.payload, Payload::From(..)),
+                    self.effects.catalog.is_link(*op),
                 )
             }
         };
@@ -130,7 +146,7 @@ impl Driver<'_> {
             return Ok(product::text(&name));
         };
         let content = if let (Tag::Error(op), Data::Record(_, fields)) = (tag, arg) {
-            let Payload::Record(types) = &self.effects.catalog.errors.variants[op].payload else {
+            let Payload::Record(types) = &self.effects.catalog.ops[*op].payload else {
                 return Err(mismatch(site));
             };
             let mut parts = vec![product::text("{")];
@@ -335,9 +351,6 @@ impl Driver<'_> {
 
 impl Catalog {
     pub(in super::super::super) fn nullary(&self, id: usize) -> bool {
-        self.errors
-            .variants
-            .get(&id)
-            .is_some_and(|v| matches!(v.payload, Payload::Empty))
+        matches!(self.ops[id].payload, Payload::Empty)
     }
 }

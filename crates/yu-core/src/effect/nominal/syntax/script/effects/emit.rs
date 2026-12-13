@@ -83,7 +83,10 @@ impl Driver<'_> {
         let mut clauses = Vec::new();
         let mut suffixes = HashMap::new();
         let mut incoming = HashMap::<usize, Vec<_>>::new();
-        if self.effects.catalog.has_errors() {
+        if spec.operations.iter().any(|(id, arm, _)| {
+            matches!(arm.body, catalog::Body::Error(_))
+                || matches!(self.effects.catalog.ops[*id].input, Ty::Packet(_))
+        }) {
             for q in &action {
                 if !q.hidden.contains(&owner) {
                     incoming.entry(q.operation).or_default().push(q.packet);

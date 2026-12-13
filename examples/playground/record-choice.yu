@@ -1,0 +1,15 @@
+act choose:
+    our pair: {left: int, right: int} -> int
+
+my both(action: [choose] _) = catch action:
+    choose::pair {left: first, right}, k -> k first + k right
+
+my skip_zero(action: [choose] _) = catch action:
+    choose::pair {left, ..p}, k if left == 0 -> k p.right
+
+my work n =
+    my value = choose::pair {right: n + 2, left: n}
+    [value]
+
+say (both (skip_zero (work 0)))
+say (both (skip_zero (work 4)))

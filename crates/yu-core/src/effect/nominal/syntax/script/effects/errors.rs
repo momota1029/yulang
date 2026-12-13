@@ -6,7 +6,6 @@ use super::{
     *,
 };
 
-mod packet;
 mod value;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -36,15 +35,6 @@ pub(super) struct Errors {
 struct Variant {
     owner: String,
     label: String,
-    payload: Payload,
-}
-
-enum Payload {
-    Empty,
-    Single,
-    Tuple(Vec<Node>),
-    Record(Vec<(String, Node)>),
-    From(String, Node),
 }
 
 struct Family {
@@ -58,8 +48,8 @@ pub(super) struct Route {
 }
 
 impl Catalog {
-    pub(super) fn has_errors(&self) -> bool {
-        !self.errors.families.is_empty()
+    pub(super) fn is_link(&self, id: usize) -> bool {
+        matches!(self.ops[id].payload, Payload::From(..))
     }
 
     pub(in super::super) fn error_decl(
@@ -98,7 +88,6 @@ impl Catalog {
                 Variant {
                     owner: owner.clone(),
                     label,
-                    payload,
                 },
             );
             let mark = Mark {
@@ -109,6 +98,7 @@ impl Catalog {
             self.ops.push(Signature {
                 mark,
                 input,
+                payload,
                 output: Ty::Never,
             });
             direct.push(id);
@@ -132,7 +122,7 @@ impl Catalog {
         let mut seen = std::collections::HashSet::new();
         for &via in &self.errors.links {
             let v = &self.errors.variants[&via];
-            let Payload::From(name, site) = &v.payload else {
+            let Payload::From(name, site) = &self.ops[via].payload else {
                 unreachable!()
             };
             if !seen.insert((&v.owner, name)) {
@@ -184,7 +174,7 @@ impl Catalog {
     }
 
     fn constructor(&self, id: usize, arg: Data) -> Data {
-        if matches!(self.errors.variants[&id].payload, Payload::Empty) {
+        if matches!(self.ops[id].payload, Payload::Empty) {
             Data::Symbol(Tag::Error(id), None)
         } else {
             Tag::Error(id).build(arg)
@@ -228,21 +218,7 @@ impl Payload {
             return Ok((Self::From(identifier(&ty)?, ty), Ty::Packet(id)));
         }
         if fields.first().is_some_and(|f| f.kind() == K::StructField) {
-            let mut seen = std::collections::HashSet::new();
-            let mut parts = Vec::new();
-            for field in fields {
-                if field.kind() != K::StructField {
-                    return Err(unsupported(&field));
-                }
-                let name = identifier(&field)?;
-                if !seen.insert(name.clone()) {
-                    return Err(error(&field, Cause::Duplicate(name)));
-                }
-                let ty = one(&field, K::TypeExpression)?;
-                Self::plain(&ty, types)?;
-                parts.push((name, ty));
-            }
-            return Ok((Self::Record(parts), Ty::Packet(id)));
+            return Ok((Self::record(fields, K::StructField, types)?, Ty::Packet(id)));
         }
         if fields.iter().any(|n| n.kind() != K::TypeExpression) {
             return Err(unsupported(item));
@@ -264,22 +240,6 @@ impl Payload {
             }
             _ => fields,
         };
-        for t in &tuple {
-            Self::plain(t, types)?;
-        }
-        Ok((Self::Tuple(tuple), Ty::Packet(id)))
-    }
-
-    fn plain(t: &Node, types: &declarations::Scope) -> Check<Ty> {
-        let mut iter = t.children().peekable();
-        let arg = iter.next_if(Ty::argument);
-        if iter.next().is_some() {
-            return Err(unsupported(t));
-        }
-        let ty = Ty::read(types, t, arg)?;
-        if ty == Ty::Never {
-            return Err(unsupported(t));
-        }
-        Ok(ty)
+        Ok((Self::tuple(tuple, types)?, Ty::Packet(id)))
     }
 }

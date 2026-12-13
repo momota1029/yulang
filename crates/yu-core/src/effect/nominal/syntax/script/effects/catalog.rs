@@ -14,6 +14,7 @@ pub(in super::super) struct Catalog {
 
 pub(super) struct Signature {
     pub mark: Mark,
+    pub payload: Payload,
     pub input: Ty,
     pub output: Ty,
 }
@@ -68,7 +69,7 @@ impl Catalog {
             let key = identifier(&id)?;
             let sig = one(&ann, K::TypeExpression)?;
             let mut parts = sig.children().peekable();
-            let arg = parts.next_if(Ty::argument);
+            let arg = parts.next_if(|n| Ty::argument(n) || n.kind() == K::NamedRecordType);
             let arrow = parts
                 .next()
                 .filter(|c| c.kind() == K::TypeArrowTail)
@@ -77,7 +78,18 @@ impl Catalog {
                 return Err(unsupported(&sig));
             }
             let mut locals = HashMap::new();
-            let input = Ty::signature(types, &sig, arg, &params, &mut locals)?;
+            let (input, payload) = if let Some(group) = &arg
+                && (group.kind() == K::NamedRecordType
+                    || (group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some()))
+                && tokens(&sig).next().is_none()
+            {
+                (Ty::Packet(self.ops.len()), Payload::product(group, types)?)
+            } else {
+                (
+                    Ty::signature(types, &sig, arg, &params, &mut locals)?,
+                    Payload::Single,
+                )
+            };
             if input == Ty::Never {
                 return Err(unsupported(&sig));
             }
@@ -98,6 +110,7 @@ impl Catalog {
             }
             self.ops.push(Signature {
                 mark,
+                payload,
                 input,
                 output,
             });

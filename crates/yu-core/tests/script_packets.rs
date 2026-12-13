@@ -1,0 +1,103 @@
+#![cfg(feature = "syntax")]
+//! §4.3, §5.1–5.5. Packet fields belong to the suspended computation.
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn run(src: &str) -> (Vec<String>, String) {
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut stdout = Vec::new();
+    let roots = code.run(&mut stdout, 32).unwrap();
+    (roots, String::from_utf8(stdout).unwrap())
+}
+
+#[test]
+fn guard_miss_forwards_the_record_and_its_original_continuation() {
+    let src = include_str!("../../../examples/playground/record-choice.yu");
+    assert_eq!(run(src).1, "[2]\n[4, 6]\n");
+    let missed = src.replace("both (skip_zero (work 4))", "skip_zero (work 4)");
+    assert!(matches!(
+        compile(&missed).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+    let duplicate = src.replace("left: first, right", "left: first, right: first");
+    assert_eq!(
+        compile(&duplicate).err().unwrap().cause,
+        Cause::Duplicate("first".into())
+    );
+    let case = "case {a:1,b:5}: {a:0,b} -> 1, {b} -> b";
+    assert_eq!(run(case).0, ["5"]);
+}
+
+#[test]
+fn extra_fields_run_once_and_resumptions_share_only_the_live_cell() {
+    let src = r#"act choose:
+    our pair: {left: int, right: int} -> int
+my $shared=1
+my both(a:[choose] _) = catch a:
+    choose::pair {left, right}, k -> {&shared=10; k left + k right}
+my work() =
+    my r=choose::pair {right: $shared+1, left: $shared, extra: {say 0; true}}
+    &shared=$shared+r
+    [$shared]
+say (both (work()))
+say $shared"#;
+    assert_eq!(run(src).1, "0\n[11, 13]\n13\n");
+}
+
+#[test]
+fn repeated_sends_keep_their_own_field_order() {
+    let src = r#"act choose:
+    our pair: {left: int, right: int} -> int
+my both(a:[choose] _) = catch a:
+    choose::pair {left,right}, k -> both (k left) + both (k right)
+my work() =
+    my a=choose::pair {right:2,left:1}
+    my b=choose::pair {left:a+2, right:a+3}
+    [a*10+b]
+say (both (work()))"#;
+    assert_eq!(run(src).1, "[13, 14, 24, 25]\n");
+    for wrong in ["left:true", "absent:a+2"] {
+        let bad = src.replace("left:a+2", wrong);
+        assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn tuple_patterns_preserve_positions_and_list_representations() {
+    let src = r#"act choose:
+    our pair: (int, int) -> int
+my both(a:[choose] _) = catch a:
+    choose::pair (x,y), k -> both (k x) + both (k y)
+my work() =
+    my a=choose::pair (1, 2)
+    my b=choose::pair (3, 4)
+    [a*10+b]
+say (both (work()))"#;
+    assert_eq!(run(src).1, "[13, 14, 23, 24]\n");
+    let bad = src.replace("pair (3, 4)", "pair (3, true)");
+    assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+    let sequence = r#"act pick:
+    our take: (list int, str) -> int
+my both(a:[pick] _) = catch a:
+    pick::take (xs, name), k -> {say name; k xs[0] + k xs[1]}
+say (both (pick::take ([2,3], "two")))"#;
+    assert_eq!(run(sequence).1, "two\n5\n");
+    assert!(compile(&sequence.replace("[2,3]", "[true,false]")).is_err());
+}
+
+#[test]
+fn the_inner_handler_only_reads_permitted_packets() {
+    let hidden = r#"act choose:
+    our pair: {left: int, right: int} -> int
+my inner f=catch f():
+    choose::pair p,k -> k p.left
+my outer(a:[choose] _)=catch a:
+    choose::pair p,k -> k p.right
+outer (inner (\() -> choose::pair {left:1,right:2}))"#;
+    assert_eq!(run(hidden).0, ["2"]);
+    let visible = hidden.replace("inner f", "inner (f: () -> [choose] int)");
+    assert_eq!(run(&visible).0, ["1"]);
+}
