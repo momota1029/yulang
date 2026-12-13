@@ -9096,3 +9096,69 @@ def report := demo.build 0 .bool
 #guard (demo.build 99 .bool).program.isNone
 
 end Fresh.Interval.UnionFlow.ScheduleTests
+
+#print axioms Fresh.Interval.Scc.Program.distinct
+#print axioms Fresh.Interval.UnionFlow.Specialize.key_eq
+#print axioms Fresh.Interval.UnionFlow.Specialize.direct
+#print axioms Fresh.Interval.UnionFlow.Specialize.dispatch
+#print axioms Fresh.Interval.UnionFlow.Specialize.selected
+#print axioms Fresh.Interval.UnionFlow.Specialize.static
+#print axioms Fresh.Interval.UnionFlow.Specialize.size
+#print axioms Fresh.Interval.UnionFlow.Specialize.Match.step
+#print axioms Fresh.Interval.UnionFlow.Specialize.Match.sub
+#print axioms Fresh.Interval.UnionFlow.Specialize.Fits.write
+#print axioms Fresh.Interval.UnionFlow.Specialize.call
+#print axioms Fresh.Interval.UnionFlow.Specialize.simulation
+#print axioms Fresh.Interval.UnionFlow.Specialize.request_mem
+#print axioms Fresh.Interval.UnionFlow.Specialize.fetch
+#print axioms Fresh.Interval.UnionFlow.Specialize.lookup_entry
+#print axioms Fresh.Interval.UnionFlow.Specialize.import_ok
+#print axioms Fresh.Interval.UnionFlow.Specialize.assigned
+#print axioms Fresh.Interval.UnionFlow.Specialize.declared
+#print axioms Fresh.Interval.UnionFlow.Specialize.local_instance
+#print axioms Fresh.Interval.UnionFlow.Specialize.routes
+#print axioms Fresh.Interval.UnionFlow.Specialize.access
+#print axioms Fresh.Interval.UnionFlow.Specialize.compiled
+#print axioms Fresh.Interval.UnionFlow.Specialize.projection
+#print axioms Fresh.Interval.UnionFlow.Specialize.exact_result
+#print axioms Fresh.Interval.UnionFlow.Specialize.complete
+#print axioms Fresh.Interval.UnionFlow.Specialize.principal
+#print axioms Fresh.Interval.UnionFlow.Specialize.reorder
+#print axioms Fresh.Interval.UnionFlow.Specialize.emitted_size
+#print axioms Fresh.Interval.UnionFlow.Specialize.request_unique
+#print axioms Fresh.Interval.UnionFlow.Specialize.generated_unique
+#print axioms Fresh.Interval.UnionFlow.Specialize.generated_size
+#print axioms Fresh.Interval.UnionFlow.Specialize.requested_size
+#print axioms Fresh.Interval.UnionFlow.Specialize.finite
+#print axioms Fresh.Interval.UnionFlow.Specialize.propagation
+#print axioms Fresh.Interval.UnionFlow.Specialize.verified
+#print axioms Fresh.Interval.UnionFlow.Specialize.measured_verified
+#print axioms Fresh.Interval.UnionFlow.Specialize.never_handled
+
+namespace Fresh.Interval.UnionFlow.ScheduleTests
+
+def multi : Module := ⟨[1,0,2,1],fun
+  | 0 => ⟨0,.call 1 1 (.branch 2 (.read 0) (.lit 3 (.num 5)) (.lit 4 (.text "str")))⟩
+  | 1 => ⟨5,.read 5⟩
+  | _ => ⟨6,.abort 7 (.read 6)⟩⟩
+
+def entryAt (m : Module) i a n v :=
+  (Specialize.compile m).map fun file =>
+    Specialize.drive (Specialize.load file) n (Specialize.key i a) v
+
+#guard (Specialize.compile multi).map List.length == some 5
+#guard (Specialize.query multi 0 .bool).map (·.returns) == some [.int,.str]
+#guard (Specialize.query multi 1 .int).map (·.returns) == some [.int]
+#guard (Specialize.query multi 1 .str).map (·.returns) == some [.str]
+#guard (Specialize.query multi 2 .str).map (·.returns) == some []
+#guard (Specialize.query multi 2 .bool).isNone
+#guard (Specialize.query multi 99 .str).isNone
+#guard entryAt multi 0 .bool 2 (.bit true) == some (.ok (.num 5))
+#guard entryAt multi 0 .bool 2 (.bit false) == some (.ok (.text "str"))
+#guard entryAt multi 2 .str 1 (.text "fatal") == some (.abort "fatal")
+#guard entryAt demo 0 .bool 3 (.bit true) == some (.abort "failed")
+#guard entryAt demo 0 .bool 2 (.bit true) == some .timeout
+#guard (Specialize.compile ⟨[0,1,2,3,4],defs⟩).isNone
+#guard (Specialize.compile ⟨[0,1,3],defs⟩).isNone
+
+end Fresh.Interval.UnionFlow.ScheduleTests

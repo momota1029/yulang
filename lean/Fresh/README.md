@@ -19,10 +19,12 @@ lake env lean --trust=0 Fresh/Audit.lean
 [Module.Supports](UnionLaws.lean) が処理順に依存しない型判断を与える。
 入口を閉じた式とする場合は、使わない引数を一つ持つ関数にする。
 [宣言の順序](UnionOrder.lean) と [異常終了時の handler](UnionFatal.lean) は同じ生成物についての帰結である。
+全入口を一度に出力する [Specialize.verified](UnionMono.lean) も同じ型判断を使う。
 
 | 調べたい入力 | 主な定理 | 適用範囲 |
 | --- | --- | --- |
 | 再帰群、分岐、文字列、`never` | [Module.verified](UnionProgram.lean) | 基本型の union。SCC の決定からタグ付き命令まで |
+| 基本型ごとの入口の生成 | [Specialize.verified](UnionMono.lean) | 同じ再帰群を全ての利用可能な引数型に具体化し、一つの有限な表に保存 |
 | 単相化して保存する関数群と呼び出し側 | [Calls.complete_file、Calls.load_emitted](ScalarCallsImage.lean) | 整数と真偽値。入口表の読み戻しと実行 |
 | effect 行から選ぶ method | [Feedback.solve_exact](EffectMethodScc.lean) | 選択前の依存と監視する呼び出しが入力。確定した辺を SCC に反映 |
 | 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
@@ -2905,6 +2907,30 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 空の結果型なら、深さ切れ以外では継続にも handler の腕にも戻らず、異常終了のメッセージを保存する。
 構文木からの番号付け、Rust 実装の同値性は証明に含まない。
 [RunUnion](../RunUnion.lean) で Yulang の入力例ごとに Lean と Rust を照合する。
+
+#### 同じ型判断から全ての単相な入口を生成する
+
+[UnionSpecialize](UnionSpecialize.lean) は、引数を基本型一つに固定して式を一度たどる。
+局所変数については束縛式の結果を使い、関数を呼ぶときはその引数の型に公開スキームを適用する。
+関数番号を `i` とすると、整数、真偽値、文字列の入口番号は順に `4i`、`4i+1`、`4i+2` である。
+一つに決まれば呼び出し先を直接記録する。複数の候補があるときは `4i+3` を記録して、
+実行時の値の種類で入口を選ぶ。引数が `never` なら値が到着しない。戻り型が `never` の関数は、
+許される引数型のそれぞれに空の戻り型リストを持つ入口を生成する。
+
+[UnionSimulation](UnionSimulation.lean) は具体化で絞った型と型判断の割り当ての両方が実行値を
+含むことを示す。[UnionInstances](UnionInstances.lean) は受理可能な入口だけを列に保存し、
+[単相化の索引](MonoIndex.lean) に読み戻す。表に型変数、元の定義、スキームは残らない。
+[UnionInstanceRun](UnionInstanceRun.lean) は再帰群内の呼び出しも公開スキームの許す使い方であることを示し、
+任意の深さで元の評価と一致することを証明する。
+[UnionInstanceExact](UnionInstanceExact.lean) の `projection` は従来の一入口の推論と
+読み戻した結果型の一致を、不受理の場合も含めて示す。
+
+[UnionMono](UnionMono.lean) の `verified` は、一つの生成物に対し全ての入口の完全性、主性、
+実行の一致と[出力量](UnionInstanceSize.lean)を保証する。`F` 個の宣言と合計 `N` 個の式の節点に対し、
+入口は重複なく高々 `3F` 個、スタック命令は全部で高々 `9N + 3F` 個。分岐の両腕と復帰命令も数える。
+文字列や多倍長整数のバイト数は数えない。`measured_verified` は同じ生成物について制約伝播の上限も与える。
+これは基本型三つの単引数言語における引数型の単相化であり、結果には union と実行時のタグが残る。
+整数・真偽値専用の `Mono.Image` や Cranelift への変換は含まない。
 
 #### 入れ子になった単引数の呼び出し
 

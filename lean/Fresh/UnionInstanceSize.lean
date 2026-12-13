@@ -1,0 +1,135 @@
+import Fresh.UnionInstances
+import Fresh.IntervalAmbientSize
+
+/-! Count actual instructions in a generated file, not source-level
+    function names. Both branch bodies count. Continuations are shared. -/
+namespace Fresh.Interval.UnionFlow.Specialize
+
+def words : Code → Nat
+  | .ret | .stop => 1
+  | .push _ k | .load _ k | .call _ k | .op _ k | .display k => 1 + words k
+  | .save _ b k => 1 + words b + words k
+  | .test a b k => 1 + words a + words b + words k
+
+def count (file : Image) := (file.map fun x => words x.2.code).sum
+
+theorem emitted_size (e : Expr) (k : Code) :
+    words (emit e k) ≤ 3 * e.nodes + words k := by
+  induction e generalizing k with
+  | lit | read => simp [words,emit,Expr.nodes]
+  | bind i a b ia ib =>
+    have l := ia (.save i (emit b .ret) k)
+    have r := ib .ret
+    simp only [emit,Expr.nodes,words] at l r ⊢
+    omega
+  | call x i a ih =>
+    have h := ih (.call i k)
+    simp only [emit,Expr.nodes,words] at h ⊢; omega
+  | binary x op a b ia ib =>
+    have l := ia (emit b (.op op k))
+    have r := ib (.op op k)
+    simp only [emit,Expr.nodes,words] at l r ⊢; omega
+  | branch x c a b ic ia ib =>
+    have h := ic (.test (emit a .ret) (emit b .ret) k)
+    have l := ia .ret
+    have r := ib .ret
+    simp only [emit,Expr.nodes,words] at h l r ⊢; omega
+  | display x a ih =>
+    have h := ih (.display k)
+    simp only [emit,Expr.nodes,words] at h ⊢; omega
+  | abort x a ih =>
+    have h := ih .stop
+    simp only [emit,Expr.nodes,words] at h ⊢; omega
+
+theorem request_unique {names} (h : List.Nodup names) : (requests names).Nodup := by
+  induction names with
+  | nil => simp [requests]
+  | cons i xs ih =>
+    obtain ⟨no,rest⟩ := List.nodup_cons.mp h
+    rw [requests,List.flatMap_cons,List.nodup_append]
+    refine ⟨by simp [atoms],ih rest,?_⟩
+    intro x hx y hy eq
+    obtain ⟨a,_,rfl⟩ := List.mem_map.mp hx
+    subst y
+    exact no ((request_mem ..).mp hy)
+
+theorem generated_unique (b d) {xs : List (Nat × Base)} (h : xs.Nodup) :
+    ((generate b d xs).map Prod.fst).Nodup := by
+  induction xs with
+  | nil => simp [generate]
+  | cons x xs ih =>
+    obtain ⟨i,a⟩ := x
+    obtain ⟨no,rest⟩ := List.nodup_cons.mp h
+    have cons : generate b d ((i,a)::xs) =
+        ((instanceOf b d i a).map (key i a,·)).toList ++ generate b d xs := by
+      simp only [generate,List.filterMap_cons]
+      cases instanceOf b d i a <;> rfl
+    rw [cons]
+    cases instanceOf b d i a with
+    | none => exact ih rest
+    | some e =>
+      apply List.nodup_cons.mpr
+      refine ⟨?_,ih rest⟩
+      intro mem
+      obtain ⟨p,hit,eq⟩ := List.mem_map.mp mem
+      obtain ⟨⟨j,c⟩,fromXs,inst⟩ := List.mem_filterMap.mp hit
+      obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp inst
+      obtain ⟨rfl,rfl⟩ := (key_eq ..).mp eq
+      exact no fromXs
+
+def weightOf (d : Defs) (i : Nat) := 3 * (d i).body.nodes + 1
+
+theorem generated_size (b d xs) :
+    count (generate b d xs) ≤ (xs.map fun x => weightOf d x.1).sum := by
+  induction xs with
+  | nil => simp [count,generate]
+  | cons x xs ih =>
+    obtain ⟨i,a⟩ := x
+    simp only [generate,List.filterMap_cons,count,List.map_cons,List.sum_cons] at ih ⊢
+    cases h : instanceOf b d i a with
+    | none => exact Nat.le_trans ih (Nat.le_add_left ..)
+    | some e =>
+      obtain ⟨out,_,rfl⟩ := Option.map_eq_some_iff.mp h
+      apply Nat.add_le_add _ ih
+      simpa only [size,words,weightOf] using
+        emitted_size (plan b (start (d i) a) (d i).body).body .ret
+
+theorem requested_size (d ns) :
+    ((requests ns).map fun x => weightOf d x.1).sum =
+      3 * (ns.map (weightOf d)).sum ∧ (requests ns).length = 3 * ns.length := by
+  induction ns with
+  | nil => simp [requests]
+  | cons i xs ih =>
+    simp only [requests,List.flatMap_cons,List.map_append,List.sum_append,List.length_append,
+      atoms,List.length_cons,List.length_nil,List.map_cons,List.map_nil,
+      List.sum_cons,List.sum_nil] at ih ⊢
+    constructor <;> omega
+
+theorem finite {m file} (ok : compile m = some file) :
+    (file.map Prod.fst).Nodup ∧ file.length ≤ 3 * m.names.length ∧
+      count file ≤ 9 * volume m.defs m.names + 3 * m.names.length := by
+  obtain ⟨b,_,rfl⟩ := Option.map_eq_some_iff.mp ok
+  obtain ⟨unique,bound⟩ := Scc.Program.distinct (weightOf m.defs) m.names
+  refine ⟨generated_unique _ _ (request_unique unique),?_,?_⟩
+  · refine Nat.le_trans (List.length_filterMap_le ..) ?_
+    rw [(requested_size m.defs _).2]
+    have h := (Scc.Program.distinct (fun _ => 1) m.names).2
+    have ones (xs : List Nat) : (xs.map fun _ => 1).sum = xs.length := by
+      induction xs with
+      | nil => rfl
+      | cons i xs ih => rw [List.map_cons,List.sum_cons,ih,List.length_cons,Nat.add_comm]
+    simp only [ones] at h
+    omega
+  · refine Nat.le_trans (generated_size ..) ?_
+    rw [(requested_size ..).1]
+    have eq (ns : List Nat) : (ns.map (weightOf m.defs)).sum =
+        3 * volume m.defs ns + ns.length := by
+      induction ns with
+      | nil => simp [volume]
+      | cons i xs ih =>
+        simp only [weightOf,volume,List.map_cons,List.sum_cons,List.length_cons] at ih ⊢
+        omega
+    simp only [eq] at bound ⊢
+    omega
+
+end Fresh.Interval.UnionFlow.Specialize

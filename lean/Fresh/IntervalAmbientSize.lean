@@ -46,7 +46,7 @@ private theorem smaller (w : Nat → Nat) (f : Nat → Bool) (xs : List Nat) :
     · rw [List.map_cons,List.sum_cons]; exact Nat.add_le_add_left ih _
     · omega
 
-private theorem distinct (w : Nat → Nat) (xs : List Nat) :
+theorem distinct (w : Nat → Nat) (xs : List Nat) :
     xs.eraseDups.Nodup ∧ (xs.eraseDups.map w).sum ≤ (xs.map w).sum := by
   match xs with
   | [] => simp
