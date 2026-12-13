@@ -1,5 +1,6 @@
 import tour from "../../../examples/showcase.yu?raw";
 import stringMatch from "../../../examples/playground/string-match.yu?raw";
+import config from "../../../examples/playground/config.yu?raw";
 import dataMethods from "../../../examples/playground/data-methods.yu?raw";
 import yulang2NamedDefaults from "../examples/yulang2-named-defaults.yu?raw";
 import yulang2Button from "../examples/yulang2-button.yu?raw";
@@ -37,6 +38,7 @@ type Example = {
 export const examples: Example[] = [
     { label: { ja: "ツアー", en: "Tour" }, category: "basics", source: tour },
     { label: { ja: "文字列マッチ", en: "String Match" }, category: "control", source: stringMatch },
+    { label: { ja: "設定ファイル", en: "Config" }, category: "io", source: config },
     { label: { ja: "データとメソッド", en: "Data & Methods" }, category: "data", source: dataMethods },
     { label: { ja: "名前付き既定値", en: "Named Defaults" }, category: "data", source: yulang2NamedDefaults },
     { label: { ja: "ボタン", en: "Button" }, category: "io", source: yulang2Button },

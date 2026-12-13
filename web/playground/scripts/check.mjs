@@ -40,6 +40,7 @@ for (const [file, expected] of [
     ["../../../examples/playground/nondet-queue.yu", "just (3, 4, 5)\n"],
     ["../../../examples/playground/list-update.yu", "[2, 6, 4]\n"],
     ["../../../examples/playground/string-match.yu", "GET color\nSET color = deep-blue\nuser alice\nunknown\n"],
+    ["../../../examples/playground/config.yu", "(port, just 8080)\n(service, just api)\n"],
 ]) {
     const source = read(file).toString();
     for (const cached of [false, true]) {

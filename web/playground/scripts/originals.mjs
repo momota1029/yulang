@@ -17,23 +17,31 @@ const original = file => git("show", tag + ":" + file);
 
 // Read cooked strings (including the callback lambda and escaped backticks)
 // without executing historical JavaScript or requiring a browser.
-function playgroundSources() {
-    const source = original("web/playground/src/main.ts");
+function playgroundSources(source, imported = false) {
     const file = ts.createSourceFile("main.ts", source, ts.ScriptTarget.Latest);
     const field = (obj, key) => obj.properties.find(p => p.name.getText(file) === key).initializer;
     const result = new Map();
+    const files = new Map();
+    if (imported) {
+        for (const decl of file.statements.filter(ts.isImportDeclaration)) {
+            const path = decl.moduleSpecifier.text;
+            if (!path?.endsWith(".yu?raw")) continue;
+            const data = readFileSync(resolve(root, "web/playground/src", path.slice(0, -4)), "utf8");
+            files.set(decl.importClause.name.text, data);
+        }
+    }
     for (const item of file.statements.filter(ts.isVariableStatement)) {
         for (const decl of item.declarationList.declarations) {
             if (decl.name.getText(file) !== "examples") continue;
             for (const example of decl.initializer.elements) {
                 const name = field(field(example, "label"), "en").text;
                 const text = field(example, "source");
-                assert.ok(ts.isNoSubstitutionTemplateLiteral(text), name);
-                result.set(name, text.text);
+                assert.ok(!result.has(name), name);
+                assert.ok(imported ? ts.isIdentifier(text) : ts.isNoSubstitutionTemplateLiteral(text), name);
+                result.set(name, imported ? files.get(text.text) : text.text);
             }
         }
     }
-    assert.equal(result.size, 19);
     return result;
 }
 
@@ -46,14 +54,21 @@ const invalid = new Map([
     ["Parameter Provenance", "InconsistentTypes"],
     ["Tuple Arity", "Arity"],
 ]);
-const pending = new Set(["Config", "String Match"]);
+// Both require the full historical library. The historical Wasm tests
+// check all four route lines and require 8080 and api for Config.
+const fullLibrary = new Map([
+    ["String Match", ["GET color", "SET color = deep-blue", "user alice", "unknown"]],
+    ["Config", ["(port, just 8080)", "(service, just api)"]],
+]);
+const archived = playgroundSources(original("web/playground/src/main.ts"));
+assert.equal(archived.size, 19);
+const current = playgroundSources(readFileSync(resolve(root, "web/playground/src/examples.ts"), "utf8"), true);
 let matched = 0;
 let displayed = 0;
 let rejected = 0;
-for (const [name, source] of playgroundSources()) {
-    if (name === "Tour") {
-        assert.equal(source, readFileSync(resolve(root, "examples/showcase.yu"), "utf8"));
-    }
+let checked = 0;
+for (const [name, source] of archived) {
+    assert.equal(current.get(name), source, name);
     const out = JSON.parse(playground.run(source));
     if (invalid.has(name)) {
         // The compact legacy profile cannot generate full diagnostics.
@@ -61,12 +76,15 @@ for (const [name, source] of playgroundSources()) {
         assert.ok(out.error.start < out.error.end, name);
         assert.equal(out.stdout, "", name);
         rejected++;
-    } else if (pending.has(name)) {
-        console.log("Pending playground:", name, out.error?.message ?? "ran, output unverified");
+    } else if (fullLibrary.has(name)) {
+        const lines = fullLibrary.get(name);
+        assert.equal(out.error, null, name);
+        assert.equal(out.stdout, lines.join("\n") + "\n", name);
+        assert.deepEqual(out.roots, lines.map(() => "()"), name);
+        checked++;
     } else if (name === "Nondet Once") {
         // The compact profile has the search but lacks the display instance.
         // Compare the actual UI output to the old value before .say.
-        assert.equal(source, readFileSync(resolve(root, "examples/playground/nondet-queue.yu"), "utf8"));
         assert.equal(out.error, null, name);
         const value = source.replace(/\.once\.say\s*$/, ".once\n");
         assert.notEqual(value, source);
@@ -89,8 +107,9 @@ for (const [name, source] of playgroundSources()) {
 playground.free();
 assert.equal(rejected, invalid.size);
 assert.equal(displayed, 1);
-assert.equal(matched + displayed + rejected + pending.size, 19);
-console.log("Playground:", matched, "matching stdout,", displayed, "displayed value,", rejected, "expected diagnostics");
+assert.equal(checked, fullLibrary.size);
+assert.equal(matched + displayed + rejected + checked, 19);
+console.log("Playground:", archived.size, "identical sources,", matched, "matching stdout,", displayed, "displayed value,", checked, "expected outputs,", rejected, "expected diagnostics");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.

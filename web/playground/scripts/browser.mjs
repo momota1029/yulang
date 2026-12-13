@@ -51,7 +51,8 @@ try {
         await choice.click();
         await ready();
         const actual = await result.textContent();
-        if (name === "String Match") assert.match(actual, /GET color/);
+        if (name === "String Match") assert.ok(actual.startsWith("GET color\nSET color = deep-blue\nuser alice\nunknown"), actual);
+        if (name === "Config") assert.ok(actual.startsWith("(port, just 8080)\n(service, just api)"), actual);
         assert.equal(await result.evaluate(e => e.classList.contains("is-error")),
             rejected.has(name), name + " → " + actual);
         if (rejected.has(name)) {
