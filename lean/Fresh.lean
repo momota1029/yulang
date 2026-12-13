@@ -20,6 +20,7 @@ import Fresh.ScriptTail
 import Fresh.ScriptFair
 import Fresh.ScriptCall
 import Fresh.ScriptHandlerState
+import Fresh.ScriptQueue
 import Fresh.ScriptLayout
 import Fresh.ScriptLayoutRun
 import Fresh.ScriptLayoutReplay

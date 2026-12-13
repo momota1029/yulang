@@ -71,6 +71,12 @@ open Fresh
 #print axioms Fresh.ScriptHandlerState.restart_args
 #print axioms Fresh.ScriptHandlerState.compile
 #print axioms Fresh.ScriptHandlerState.resume
+#print axioms Fresh.ScriptQueue.Queue.append
+#print axioms Fresh.ScriptQueue.Queue.oldest
+#print axioms Fresh.ScriptQueue.Queue.charge
+#print axioms Fresh.ScriptQueue.Queue.credit
+#print axioms Fresh.ScriptQueue.weight
+#print axioms Fresh.ScriptQueue.exact
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap
