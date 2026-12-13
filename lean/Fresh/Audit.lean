@@ -194,6 +194,13 @@ open Fresh
 #print axioms Fresh.ScriptOrder.search_exact
 #print axioms Fresh.ScriptOrder.per_op
 #print axioms Fresh.ScriptOrder.compile
+#print axioms Fresh.ScriptOrigin.head
+#print axioms Fresh.ScriptOrigin.child
+#print axioms Fresh.ScriptOrigin.region
+#print axioms Fresh.ScriptOrigin.query
+#print axioms Fresh.ScriptOrigin.exact
+#print axioms Fresh.ScriptOrigin.depth
+#print axioms Fresh.ScriptOrigin.compile
 #print axioms Fresh.ScriptPermission.meet_allows
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch

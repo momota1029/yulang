@@ -369,6 +369,25 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 取り出す回数は 2KE 回以下。制御フローグラフの構築、行の統合、隣接表の検索、
 ガードの同時充足性、具体的なプログラムから実現可能な経路の判定は含まない。
 
+[ScriptOrigin](ScriptOrigin.lean) は再開後に残った出現の位置を、外側から
+内側に向かう命令位置の列で表す。`query` は共通経路上で各領域の到達可能性を
+調べる手順と二つの位置の順序の一致を示す。`exact` は任意の段数の浅い再開後に
+残る要求を特徴付ける。捕捉の根拠は直前の段に残っていた可視の要求に限る。
+`depth` は順序がランクを厳密に増やす場合の段数の上界、`compile` は一つの
+位置を問い合わせるときの探索の取り出し回数が、その経路上の領域の辺数の和の
+2倍以下であることを示す。Rust が元の位置を残すか有限の順序表にまとめるかの
+判定と、入れ子のグラフの構築は証明の範囲に含まない。
+
+[RunScriptOrigin](../RunScriptOrigin.lean) は二種類の操作からなる長さ1〜4の
+全列を、直接、関数内、別の関数からの転送の三通りで試す。操作数と同じ段数の
+handler を置いた90本は出力と戻り値を照合し、一段減らした90本は
+`Unhandled` による拒否を照合する。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptOrigin.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-origin
+```
+
 ## 文字列の埋め込みと整形
 
 [ScriptFormat](ScriptFormat.lean) は §3.1 と `yulang2-oracle:lib/std/core/fmt.yu`

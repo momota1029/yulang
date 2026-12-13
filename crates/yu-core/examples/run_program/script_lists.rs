@@ -18,22 +18,35 @@ pub fn check(lib: &Prelude, count: usize) -> Result<(), String> {
 }
 
 pub fn check_with_rejections(lib: &Prelude, count: usize, rejected: usize) -> Result<(), String> {
-    compare(lib, count, rejected, Cause::InconsistentTypes)
+    compare(lib, count, rejected, |cause| {
+        matches!(cause, Cause::InconsistentTypes)
+    })
 }
 
 pub fn families(lib: &Prelude) -> Result<(), String> {
     use yu_core::recursive::branch::Error;
-    compare(lib, 16, 240, Cause::Branch(Error::Inconsistent))
+    compare(lib, 16, 240, |cause| {
+        matches!(cause, Cause::Branch(Error::Inconsistent))
+    })
 }
 
-fn compare(lib: &Prelude, count: usize, rejected: usize, cause: Cause) -> Result<(), String> {
+pub fn origins(lib: &Prelude) -> Result<(), String> {
+    compare(lib, 90, 90, |cause| matches!(cause, Cause::Unhandled(_)))
+}
+
+fn compare(
+    lib: &Prelude,
+    count: usize,
+    rejected: usize,
+    expected: impl Fn(&Cause) -> bool,
+) -> Result<(), String> {
     let mut failures = 0;
     let (mut cases, mut writes, mut answers) = (0, 0, 0);
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let case: Case = serde_json::from_str(&line).map_err(|e| e.to_string())?;
         let script = match lib.compile_script(case.source.as_str().into()) {
-            Err(e) if case.reject && e.cause == cause => {
+            Err(e) if case.reject && expected(&e.cause) => {
                 failures += 1;
                 continue;
             }
