@@ -57,9 +57,39 @@ git worktree remove "$d/new"
 echo "$d/timing.jsonl"
 ```
 
+## 1,024 関数の推論と単相化
+
+2026-12-14 に `fdc2ce19b` と `96b0c1845` の [区間推論器](../../crates/yu-core/src/recursive/branch/infer/forward.rs)を比較した。
+[計測器](compile.rs) は構築済みの式に対する `Program::compile` 一回の時間を測る。
+関数の SCC 分割、型推論と単相化したコードの生成を含む。
+構文解析、式の構築、出力の検査・破棄、生成したプログラムの実行は計測区間外とした。
+各回の検査で 1,024 個の入出力の型と引数の転送の有無を確認し、生成した入口が
+5,120 個あることも確認した。
+
+| 入力 | 変更前 (µs) | 変更後 (µs) | 中央値の比 |
+|---|---:|---:|---:|
+| 独立した恒等関数 | 312.197 (306.638–313.150) | 312.350 (302.872–325.105) | 1.00 倍 |
+| 定数を返す相互再帰 | 6483.188 (6445.244–6653.582) | 1065.909 (1063.680–1068.498) | 6.08 倍 |
+| 引数を返す相互再帰 | 25299.929 (25187.401–25400.158) | 1019.146 (1004.879–1024.654) | 24.82 倍 |
+
+相互再帰の本体は `if true: 7 else: f_next x` または `if true: x else: f_next x`。
+最後の関数は先頭を参照する。静的には一つの循環があり、入力ごとの探索が重なる。
+新しい推論器は探索した辺の累計がグラフ全体の辺数を超えると、残りの入力を
+64 個ずつ処理する。独立した関数では変更前後の計測範囲が重なる。
+計測したグラフの大きさは一種類であり、他の大きさや形に対する倍率は求めていない。
+
+上記の VM 比較と同じ環境・順序で 1 組 32 回、予熱 1 組の後の 3 組を集計した。
+括弧内は各組の平均時間の最小値と最大値。3 プロセスの経過時間は 4.488 秒。
+再現には上記の手順のリビジョンを順に `fdc2ce19b` と `96b0c1845` に替え、
+計測コマンドを次のようにする。
+
+```sh
+python3 tools/script-time/compare.py --compile --cpu 8 "$d/base-target/release" "$d/new-target/release" > "$d/compile.jsonl"
+```
+
 ## Lean と通常の CLI の照合
 
-[統合定理](../../lean/Fresh/WordControl.lean)の対象と
+[統合定理](../../lean/Fresh/FlowProgram.lean)の対象と
 [計算量に含める操作](../../lean/Fresh/Coverage.md)を参照。
 [入力生成器](../../lean/RunWords.lean) は加減乗算と 3 種類の比較について
 11 × 11 組の境界値を使用する。期待値は Lean の推論、単相化、命令列の変換と実行から得る。
@@ -70,7 +100,8 @@ set -eu
 d=$(mktemp -d)
 (
     cd lean
-    lake build Fresh.WordControl --wfail
+    lake build Fresh.FlowProgram --wfail
+    lake env lean --trust=0 -DwarningAsError=true --run RunFlowBatch.lean
     lake env lean --trust=0 -DwarningAsError=true --run RunWords.lean > "$d/input.yu"
     lake env lean --trust=0 -DwarningAsError=true --run RunWords.lean --expected > "$d/expected"
 )

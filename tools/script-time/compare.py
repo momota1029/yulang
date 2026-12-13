@@ -11,13 +11,13 @@ from contextlib import ExitStack
 from pathlib import Path
 
 CASES = ("parity", "poly", "sum", "mix")
-COUNT = 512
+COMPILE_CASES = ("independent", "constant-cycle", "forward-cycle")
 RUNS = 3
 
 
-def compile_worker(lib, dest):
+def compile_worker(lib, dest, source):
     # Cargo may place dependencies under deps or build/<crate>/<hash>/out.
-    args = ["rustc", "--edition", "2024", "-O", Path(__file__).with_name("worker.rs")]
+    args = ["rustc", "--edition", "2024", "-O", Path(__file__).with_name(source)]
     for directory in [lib / "deps", *sorted(lib.glob("build/*/*/out"))]:
         if directory.is_dir():
             args.extend(["-L", f"dependency={directory}"])
@@ -25,12 +25,12 @@ def compile_worker(lib, dest):
     subprocess.run(args, check=True)
 
 
-def observe(worker, case):
-    print(case, COUNT, file=worker.stdin, flush=True)
+def observe(worker, case, count):
+    print(case, count, file=worker.stdin, flush=True)
     return int(worker.stdout.readline())
 
 
-def collect(binaries, cpu):
+def collect(binaries, cpu, cases, count):
     os.sched_setaffinity(0, {cpu})
     records = []
     start = time.monotonic()
@@ -41,18 +41,18 @@ def collect(binaries, cpu):
                 [path], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
             ))
             if worker.stdout.readline().strip() != "ready":
-                raise RuntimeError(f"{name} failed to compile the scripts")
+                raise RuntimeError(f"{name} failed to initialize")
             workers[name] = worker
         for sample in range(RUNS + 1):
-            for offset in range(len(CASES)):
-                case = (sample + offset) % len(CASES)
+            for offset in range(len(cases)):
+                case = (sample + offset) % len(cases)
                 order = list(workers)
                 if (sample + case) % 2:
                     order.reverse()
                 for name in order:
-                    ns = observe(workers[name], case)
-                    records.append(dict(sample=sample, case=CASES[case], build=name,
-                                        count=COUNT, ns=ns, cpu=cpu))
+                    ns = observe(workers[name], case, count)
+                    records.append(dict(sample=sample, case=cases[case], build=name,
+                                        count=count, ns=ns, cpu=cpu))
     for worker in workers.values():
         if worker.returncode:
             raise RuntimeError(f"worker exited with status {worker.returncode}")
@@ -60,8 +60,8 @@ def collect(binaries, cpu):
     return records
 
 
-def summarize(records):
-    for case in CASES:
+def summarize(records, cases):
+    for case in cases:
         row = [case]
         medians = []
         for build in ("baseline", "candidate"):
@@ -79,16 +79,21 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--cpu", type=int, default=8)
+    parser.add_argument("--compile", action="store_true", help="time Program::compile")
     args = parser.parse_args()
+    if args.compile:
+        source, cases, count = "compile.rs", COMPILE_CASES, 32
+    else:
+        source, cases, count = "worker.rs", CASES, 512
     with tempfile.TemporaryDirectory() as tmp:
         binaries = {}
         for name in ("baseline", "candidate"):
             binaries[name] = Path(tmp) / name
-            compile_worker(getattr(args, name), binaries[name])
-        records = collect(binaries, args.cpu)
+            compile_worker(getattr(args, name), binaries[name], source)
+        records = collect(binaries, args.cpu, cases, count)
     for record in records:
         print(json.dumps(record))
-    summarize(records)
+    summarize(records, cases)
 
 
 if __name__ == "__main__":
