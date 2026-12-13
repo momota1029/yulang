@@ -3,8 +3,8 @@
 //! marks and checked permissions. Run an entry with [Instr::run] and
 //! answer an external operation any number of times with [Request::resume].
 
-use serde::Deserialize;
-use std::rc::Rc;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 pub mod arm;
 pub mod call;
@@ -27,12 +27,12 @@ pub enum Interaction<P> {
     Stuck,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub enum Instr {
     Lit(Value),
     Read(usize),
     Seq(Box<Instr>, Box<Instr>),
-    Tag(Rc<str>, Box<Instr>),
+    Tag(Arc<str>, Box<Instr>),
     Zero(Box<Instr>),
     Send(Mark, bool),
     Resume(usize, u64),
@@ -42,7 +42,7 @@ pub enum Instr {
     Install(Box<Instr>, Vec<Arm>, Vec<Arm>),
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Arm {
     /// Present on operation arms and absent on value arms.
     pub target: Option<Mark>,
@@ -51,21 +51,21 @@ pub struct Arm {
     pub guard: Option<Instr>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct Mark {
     pub parent: u64,
     pub op: u64,
     pub weight: Vec<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 pub enum Value<I = u64> {
     Int(I),
     Bit(bool),
-    Tag(Rc<str>, Rc<Value<I>>),
+    Tag(Arc<str>, Arc<Value<I>>),
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub enum Pattern {
     Bind,
     Bit(bool),

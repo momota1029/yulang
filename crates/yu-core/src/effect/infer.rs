@@ -3,7 +3,7 @@
 //! of each lexical Install, including handlers in unreachable arms.
 use super::{Arm, Instr, Mark, Pattern, Value};
 use serde::Deserialize;
-use std::{borrow::Cow, collections::HashSet, rc::Rc};
+use std::{borrow::Cow, collections::HashSet, sync::Arc};
 
 pub type Point = Value<()>;
 pub type Domain = HashSet<Point>;
@@ -38,12 +38,21 @@ pub(super) fn booleans() -> Domain {
     [Point::Bit(true), Point::Bit(false)].into()
 }
 
+/// Reuse the receiver's summary when resolving a chain of act methods.
+pub(crate) fn install(
+    handler: &Instr,
+    input: Summary,
+    allows: &dyn Fn(&Instr, u64) -> bool,
+) -> Result<Summary, Error> {
+    Context::default().install(handler, input, allows)
+}
+
 impl Value {
     pub fn point(&self) -> Point {
         match self {
             Value::Int(_) => Point::Int(()),
             Value::Bit(x) => Point::Bit(*x),
-            Value::Tag(t, x) => Point::Tag(t.clone(), Rc::new(x.point())),
+            Value::Tag(t, x) => Point::Tag(t.clone(), Arc::new(x.point())),
         }
     }
 
@@ -56,9 +65,9 @@ impl Value {
     }
 }
 
-fn tagged(t: &Rc<str>, xs: Domain) -> Domain {
+fn tagged(t: &Arc<str>, xs: Domain) -> Domain {
     xs.into_iter()
-        .map(|x| Point::Tag(t.clone(), Rc::new(x)))
+        .map(|x| Point::Tag(t.clone(), Arc::new(x)))
         .collect()
 }
 
@@ -182,39 +191,51 @@ impl Context<'_> {
                 out.row.extend(s.row);
                 Ok(out)
             }
-            Install(a, ops, vals) => {
+            Install(a, ..) => {
                 let input = self.infer(a, allows)?;
-                let mut out = Summary::default();
-                let mut handled = HashSet::new();
-                self.slots.push(Cow::Owned(input));
-                for arm in ops {
-                    let key = arm.target.as_ref().ok_or(Error::BadArm)?;
-                    if !allows(x, key.parent) {
-                        return Err(Error::Denied(key.parent));
-                    }
-                    let domain = match arm.pattern {
-                        Pattern::Bind => {
-                            if arm.guard.is_none() {
-                                handled.insert(key);
-                            }
-                            booleans()
-                        }
-                        Pattern::Bit(b) => [Point::Bit(b)].into(),
-                        _ => return Err(Error::BadArm),
-                    };
-                    out.merge(self.arm(arm, domain, allows)?);
-                }
-                let mut input = self.slots.pop().expect("handler slot").into_owned();
-                input.row.retain(|k| !handled.contains(k));
-                out.row.extend(input.row);
-                if vals.is_empty() {
-                    out.values.extend(input.values);
-                } else {
-                    out.merge(self.cases(input.values, vals, allows)?);
-                }
-                Ok(out)
+                self.install(x, input, allows)
             }
         }
+    }
+
+    fn install(
+        &mut self,
+        x: &Instr,
+        input: Summary,
+        allows: &dyn Fn(&Instr, u64) -> bool,
+    ) -> Result<Summary, Error> {
+        let Instr::Install(_, ops, vals) = x else {
+            return Err(Error::BadArm);
+        };
+        let mut out = Summary::default();
+        let mut handled = HashSet::new();
+        self.slots.push(Cow::Owned(input));
+        for arm in ops {
+            let key = arm.target.as_ref().ok_or(Error::BadArm)?;
+            if !allows(x, key.parent) {
+                return Err(Error::Denied(key.parent));
+            }
+            let domain = match arm.pattern {
+                Pattern::Bind => {
+                    if arm.guard.is_none() {
+                        handled.insert(key);
+                    }
+                    booleans()
+                }
+                Pattern::Bit(b) => [Point::Bit(b)].into(),
+                _ => return Err(Error::BadArm),
+            };
+            out.merge(self.arm(arm, domain, allows)?);
+        }
+        let mut input = self.slots.pop().expect("handler slot").into_owned();
+        input.row.retain(|k| !handled.contains(k));
+        out.row.extend(input.row);
+        if vals.is_empty() {
+            out.values.extend(input.values);
+        } else {
+            out.merge(self.cases(input.values, vals, allows)?);
+        }
+        Ok(out)
     }
 
     fn arm(

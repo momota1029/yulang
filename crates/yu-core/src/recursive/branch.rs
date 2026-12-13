@@ -6,6 +6,7 @@ use num_bigint::BigInt;
 use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
+pub mod action;
 mod compact;
 mod compile;
 mod image;
@@ -25,6 +26,7 @@ pub struct Function {
 #[derive(Debug)]
 pub enum Expr {
     Literal(Value),
+    Action(Box<action::Closed>),
     Read(usize),
     Call(usize, Box<Expr>),
     Binary(Op, Box<Expr>, Box<Expr>),
@@ -124,6 +126,7 @@ impl Op {
 #[derive(Debug, Serialize, Deserialize)]
 enum Instruction {
     Push(Value),
+    Action(Box<action::Closed>),
     Load(usize),
     /// Index in the current monomorphic entry's ordered call operands.
     Invoke(usize),

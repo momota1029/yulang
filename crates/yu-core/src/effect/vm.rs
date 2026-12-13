@@ -4,7 +4,7 @@
 use super::chain::Chain;
 use super::stack::{Saved, Stack};
 use super::{Arm, Instr, Mark, Value};
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub enum Outcome<'p> {
@@ -106,7 +106,7 @@ enum Control<'p> {
 #[derive(Clone)]
 enum Frame<'p> {
     Seq(&'p Instr, Env<'p>),
-    Tag(&'p Rc<str>),
+    Tag(&'p Arc<str>),
     Zero,
     Cases(&'p [Arm], Env<'p>),
     Handler(&'p [Arm], &'p [Arm], Env<'p>),
@@ -196,7 +196,7 @@ impl<'p> Frame<'p> {
         let Some(x) = v else { return Ret(None) };
         match self {
             Self::Seq(body, env) => Eval(body, env.put(x)),
-            Self::Tag(k) => Ret(Some(Value::Tag(k.clone(), Rc::new(x)))),
+            Self::Tag(k) => Ret(Some(Value::Tag(k.clone(), Arc::new(x)))),
             Self::Zero => match x {
                 Value::Int(i) => Ret(Some(Value::Bit(i == 0))),
                 _ => Ret(None),

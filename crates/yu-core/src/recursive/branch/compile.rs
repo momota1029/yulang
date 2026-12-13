@@ -61,6 +61,11 @@ impl Frame<'_> {
                 self.code.push(I::Push(v));
                 slot
             }
+            Expr::Action(action) => {
+                let slot = self.graph.fresh(action.result);
+                self.code.push(I::Action(action));
+                slot
+            }
             Expr::Read(i) => {
                 self.code.push(I::Load(i));
                 *self.slots.get(i).ok_or(Error::Unbound(i))?

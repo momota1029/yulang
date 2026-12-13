@@ -93,6 +93,7 @@ impl Check {
             self.merge(pc)?;
             let out = match *op {
                 I::Push(ref v) => Union::atom(v.kind()),
+                I::Action(ref action) => action.result,
                 I::Load(i) => *self.stack.get(i)?,
                 I::Invoke(slot) => call(slot, self.pop()?)?,
                 I::Op(op) => {

@@ -1,7 +1,7 @@
 //! Dispatch through dense indices. Depth is restored on return so that
 //! sibling calls receive independent budgets, as in UnionFlow.drive.
 use super::{Executable, Instruction as I, Op, Program, Value, image::SWITCH};
-use crate::fatal::Exit;
+use crate::{effect, fatal::Exit};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -33,6 +33,14 @@ impl Executable {
             pc += 1;
             match instr {
                 I::Push(v) => stack.push(v.clone()),
+                I::Action(action) => match action.code.run(action.fuel) {
+                    effect::Outcome::Returned(effect::Value::Int(i)) => {
+                        stack.push(Value::Num(i.into()))
+                    }
+                    effect::Outcome::Returned(effect::Value::Bit(b)) => stack.push(Value::Bit(b)),
+                    effect::Outcome::Timeout => return Some(Exit::Return(Outcome::Timeout)),
+                    _ => return None,
+                },
                 I::Load(i) => stack.push(stack[base + i].clone()),
                 I::Invoke(slot) => {
                     if depth == 1 {
