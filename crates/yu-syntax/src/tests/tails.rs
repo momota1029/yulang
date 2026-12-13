@@ -2223,3 +2223,25 @@ fn braced_statement_block_recovers_close_and_keeps_nested_boundaries() {
         2
     );
 }
+
+#[test]
+fn fixed_fields_keep_declared_word_operators_as_identifiers() {
+    for (header, operand, name) in [
+        (
+            "pub prefix(return) 1.0.0 = sub::return",
+            "'done.return 42",
+            "return",
+        ),
+        ("pub nullfix(last) = loop::last()", "'outer.last", "last"),
+        ("pub infix(plus) 5.0.0 5.0.1 = add", "x.plus y", "plus"),
+    ] {
+        let root = clean_file(&format!("{header}\n{operand}"));
+        let tail = root
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::FieldTail)
+            .unwrap();
+        let token = tail.last_token().unwrap();
+        assert_eq!(token.kind(), SyntaxKind::Identifier);
+        assert_eq!(token.text(), name);
+    }
+}

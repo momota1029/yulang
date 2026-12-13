@@ -13,7 +13,7 @@ use crate::lexical::expression_item::{
     scan_expression_item_lexical, scan_expression_payload_with_literals,
 };
 use crate::lexical::item::{Item, LeadingTrivia, TokenKind};
-use crate::lexical::lexer::{scan_integer, scan_path_segment_payload};
+use crate::lexical::lexer::{scan_identifier, scan_integer, scan_path_segment_payload};
 use crate::lexical::observation::{
     is_active_stop, is_active_stop_lex, is_close, is_line_stop, is_separator, token_kind,
 };
@@ -212,9 +212,15 @@ fn scan_field_item_lexical(
             line_entry,
             fence,
             |mut lex, leading, origin, fence, _| {
-                if !leading && let Some(integer) = lex.token(scan_integer) {
+                // A contiguous field is a fixed name. Imported word operators
+                // only participate in expression scanning after the field.
+                if !leading
+                    && let Some(field) = lex
+                        .token(scan_integer)
+                        .or_else(|| lex.token(scan_identifier))
+                {
                     return Some(AcceptedPayload {
-                        payload: CurrentPayload::Token(integer),
+                        payload: CurrentPayload::Token(field),
                         next_line_entry: LineEntry::InLine,
                     });
                 }
