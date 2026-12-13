@@ -9676,3 +9676,31 @@ def types (i a) := ((load file).read (key i a)).map Entry.outputs
 #guard (compile {program with catalog := fun _ => ⟨1,#[0,1]⟩}).isNone
 
 end Fresh.Interval.UnionFlow.Returns.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Module.same_groups
+#print axioms Fresh.Interval.UnionFlow.Module.same_group
+#print axioms Fresh.Interval.UnionFlow.Module.lower_solution
+#print axioms Fresh.Interval.UnionFlow.Module.lift_solution
+#print axioms Fresh.Interval.UnionFlow.Module.valid_returns
+#print axioms Fresh.Interval.UnionFlow.Module.supports_returns
+#print axioms Fresh.Interval.UnionFlow.Module.run_returns
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.same_success
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.principal_returns
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.old_offered
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.same_execution
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.compatible
+
+namespace Fresh.Interval.UnionFlow.TailTests
+
+def viaReturns (p : Tail.Package 1) (depth : Nat) :=
+  (p.withReturns Returns.Tests.layouts).map fun file =>
+    (Returns.drive (Returns.load file) depth 0 (.bit false)).unbox
+
+#guard viaReturns (loop true 2) 5 == some (.ok (.num 7))
+#guard viaReturns (check true 2) 6 == some (.ok (.bit false))
+#guard viaReturns (check false 2) 6 == some (.ok (.num 8))
+#guard viaReturns (check true 2) 5 == some .timeout
+#guard (viaReturns (loop true 0 ⟨1,0⟩) 6).isNone
+#guard (viaReturns (check true 2 [0,0]) 6).isNone
+
+end Fresh.Interval.UnionFlow.TailTests

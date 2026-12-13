@@ -18,8 +18,20 @@ lake env lean --trust=0 Fresh/Audit.lean
 `--jit` で Cranelift に対応する例をネイティブ実行でも照合する。
 `run_program` の単相化したプログラムは VM で照合する。
 
-推論から実行までを一つの定理で追うには、
-[Tail.Package.end_to_end](UnionTailProgram.lean) の結論 `Guarantees` から読む。
+再帰群の型推論から実行までの共通の入口は
+[Tail.Package.compatible](UnionReturnBridge.lean) である。
+`original` から [Tail.Package.end_to_end](UnionTailProgram.lean)、
+`tagged` から [Returns.Module.end_to_end](UnionReturnProgram.lean) を使える。
+二つのコンパイラに同じプログラムを与えたとき、`success` はコンパイルの成否、
+`entries` は利用可能な入口と許される全ての戻り型、`execute` は入口ごとの最小の戻り型と
+任意の呼び出し深さでの結果が一致することを示す。使える入口が一つもない場合も対象に含む。
+
+共通の入力は、呼び出し側で handler を選んだ後にスカラー式に変換できるプログラムである。
+enum を値として返す関数群には [Returns.Module.end_to_end](UnionReturnProgram.lean) を直接使う。
+[対応範囲](Coverage.md) に、他の入力言語との間で残る接続を記す。
+
+### 呼び出し側で handler を選ぶ場合
+
 コンパイルの入力は名前と handler の文脈ごとに番号を割り当てた単引数関数群である。
 番号を分ける前のグラフでも `expansion` の[有限性条件](UnionFrameBound.lean)を調べられる。
 
@@ -46,6 +58,7 @@ lake env lean --trust=0 Fresh/Audit.lean
 | 省略可能な引数と再帰群 | [Module.source_principal](EffectLinkRecSource.lean) | 既定値の effect と関数の利用条件を含む型判断 |
 | 浅い handler、再開と転送 | [Machine.compile_exact、Machine.compile_safe](EffectMachineCompile.lean) | 操作と印が解決された式から命令へ。探索は [Logic.from_source](LogicTotal.lean) |
 | enum を受け取る関数と再帰群 | [Cases.Site.check_iff](UnionCase.lean)、[Tail.Package.end_to_end](UnionTailProgram.lean) | 値を構築して渡す呼び出し。型引数の区間を共有し、各腕は同じ関数群の入口を使う |
+| 宣言済みの enum を返す再帰関数 | [Returns.Module.end_to_end](UnionReturnProgram.lean) | 型引数全体の同時推論、値の束縛、タグによる分岐、単相な入口の生成と実行 |
 | enum の関数の具体化 | [Instances.emitted、Instances.run](CaseInstances.lean) | 入力型が定まった呼び出しと共有できる入口 |
 
 各行の入力言語は異なる。例えば `Module.verified` の出力をそのまま `Calls.load_emitted` には渡せない。
@@ -2924,13 +2937,14 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 空の結果型なら、深さ切れ以外では継続にも handler の腕にも戻らず、異常終了のメッセージを保存する。
 構文木からの番号付け、Rust 実装の同値性は証明に含まない。
 [RunUnion](../RunUnion.lean) で Yulang の入力例ごとに Lean と Rust を照合する。
-全例で `Tail.Package.compile` を使う。再帰本体の呼び出し先と戻り型に加え、
+enum を値として返す例では `Returns.compile` を使い、全入口の親と列ごとの戻り型を比較する。
+他の例では `Tail.Package.compile` を使う。再帰本体の呼び出し先と戻り型に加え、
 handler では各命令と腕の並びも照合する。相互再帰をまたぐ例には、明示呼び出し、
 呼び出し元での dot 選択、部分的な捕捉、同名の候補による拒否を含む。
 リポジトリ直下で以下を実行すると、保存前と読み戻し後の結果を複数の深さで比較できる。
 
 ```sh
-(cd lean && lake build Fresh.UnionTailProgram Fresh.HandlerExport --wfail)
+(cd lean && lake build Fresh.UnionReturnProgram Fresh.HandlerExport --wfail)
 (cd lean && lake env lean --trust=0 --run RunUnion.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check
 ```
@@ -3028,6 +3042,32 @@ handler 内の腕まで含めた保存要素数と命令木の大きさの一致
 
 構築箇所数は、条件分岐の両方をたどって数える。親が違って配列を読む前に失敗する場合も、
 参照を 1 回と数える。初期化、リストの走査、型推論、実行時間はこの表に含めない。
+
+#### 関数から enum を返して後から分解する
+
+[Returns.Module.end_to_end](UnionReturnProgram.lean) の入力は、スカラー引数を一つ取る関数群、
+タグから型引数への対応表、親の解決された式である。例えば `result 'ok 'err` なら
+`ok` の値は第 1 列、`err` の値は第 2 列に流れる。第 0 列は引数のないタグを受ける腕用の
+真偽値である。スカラーだけを返す式では第 0 列がその型を表す。
+
+- [Term.gen_eq](UnionReturnTerm.lean) は型付けと制約の同値を示す。分岐は同じ親の対応する
+  列を合流させる。異常終了する枝は戻り型の下界に何も加えない。
+- [simultaneous](UnionReturn.lean) は各列の射影を同時に使えることを示す。引数から到達できる
+  位置にその引数の型を加えた最小解が、全列で共通の証人になる。
+  [projected](UnionReturnInfer.lean) がこの性質を一般化に使う。
+- [Module.solution](UnionReturnLaws.lean) は宣言全体の規則と、SCC を順に処理して得た
+  呼び出し関係を結ぶ。式の評価順序にかかわらず分岐表の全ての呼び出し先を数える。
+- [evaluate_ok](UnionReturnRun.lean) は一度計算した値を束縛し、後でそのタグに対応する腕に
+  中身を渡す。生成した[命令列](UnionReturnCode.lean)を[入口表](UnionReturnImage.lean)から
+  呼び出すと、値、異常終了、深さ制限による中断のいずれも参照実行と一致する。
+
+`bounded` の単位は制約伝播の作業リストから取り出す項目数である。各 SCC のシード数を S、
+禁止条件数を B、辺数を E、関数数を F とすると、各群の上限は
+`3 × (S + B + 2E) + F × (1 + E)` となる。列ごとの制約はこれらの数に含む。
+名前解決、親の決定、SCC の構築、入出力の費用は含まない。
+[RunUnion](../RunUnion.lean) の `ReturnCalls` で [Rust の例](../../crates/yu-core/tests/union_returns.rs)
+と共通の入力を照合する。Rust の親の決定、腕の関数化、重複した腕を含む表の作成、
+命令列の共有と JSON の復号はこの定理の範囲外である。
 
 #### 呼び出し側で操作と継続を処理する
 
