@@ -107,7 +107,9 @@ impl Prelude {
             (K::IntegerLiteral, None, None) => Ok(Some(Value::Num(number(&first)?))),
             (K::PrefixOperatorUse, Some(arg), None)
                 if arg.kind() == K::IntegerLiteral
-                    && !super::super::tokens(&first).any(|t| self.not.contains(t.text())) =>
+                    && tokens(&first)
+                        .next()
+                        .is_some_and(|t| self.is_negation(t.text())) =>
             {
                 Ok(Some(Value::Num(self.integer(chain)?)))
             }

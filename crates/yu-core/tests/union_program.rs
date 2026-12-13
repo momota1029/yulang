@@ -58,6 +58,18 @@ fn never_is_the_identity_on_either_side_of_a_branch() {
 }
 
 #[test]
+fn a_user_function_can_shadow_a_prelude_projection() {
+    let p = compile("my fail n = n + 1\nfail 41");
+    assert_eq!(run(&p), Exit::Return(Outcome::Value(Value::Num(42.into()))));
+    let p = compile(
+        r#"my fail n = builtin::abort "stop"
+my pick b = if b: "ok" else: fail 1
+pick false"#,
+    );
+    assert_eq!(run(&p), Exit::Abort("stop".into()));
+}
+
+#[test]
 fn joins_are_preserved_through_polymorphic_functions() {
     let src = r#"my id x = x
 my pick b = if b: id 11 else: id "cat"

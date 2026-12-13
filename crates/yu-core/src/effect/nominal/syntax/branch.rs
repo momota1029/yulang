@@ -558,7 +558,10 @@ impl<A> Scope<'_, A> {
     }
 
     fn resolve(&mut self, n: &Node) -> Result<Name, Diagnostic> {
-        let id = super::identifier(n)?;
+        self.resolve_name(super::identifier(n)?, n)
+    }
+
+    fn resolve_name(&mut self, id: String, n: &Node) -> Result<Name, Diagnostic> {
         if self.locals.last().is_some_and(|names| names.contains(&id)) {
             return Ok(Name::Param);
         }

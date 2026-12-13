@@ -113,7 +113,16 @@ impl<A> Scope<'_, A> {
                 })
             }
             Group::Operand(nodes) => self.qualified(nodes)?.ok_or_else(|| unsupported(site))?,
-            Group::Projection(op, _) => return Err(unsupported(op)),
+            Group::Projection(op, arg) => {
+                // A local function can shadow an imported projection.
+                // Leave the actual method call to the script elaborator.
+                let word = tokens(op).next().ok_or_else(|| unsupported(op))?;
+                match self.resolve_name(word.text().to_owned(), op) {
+                    Ok(Name::Function(i)) => Expr::Call(i, Box::new(self.condition(*arg, site)?)),
+                    Err(e) if !matches!(e.cause, super::super::Cause::Unknown(_)) => return Err(e),
+                    _ => return Err(unsupported(op)),
+                }
+            }
             Group::Not(arg) => {
                 Expr::Branch(Box::new(self.condition(*arg, site)?), bit(false), bit(true))
             }
