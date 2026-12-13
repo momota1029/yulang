@@ -111,10 +111,13 @@ impl Op {
         pc: usize,
         steps: &[Step],
         mask: &impl Fn(usize) -> Option<Union>,
+        list: &impl Fn(usize) -> bool,
     ) -> bool {
         let port = |i: Option<usize>| i.is_none_or(|s| mask(s).is_some());
         let transfer = |src, dst| match (src, dst) {
-            (Some(x), Some(y)) => mask(x).zip(mask(y)).is_some_and(|(a, b)| a.subset(b)),
+            (Some(x), Some(y)) => {
+                list(x) == list(y) && mask(x).zip(mask(y)).is_some_and(|(a, b)| a.subset(b))
+            }
             (None, None) => true,
             _ => false,
         };

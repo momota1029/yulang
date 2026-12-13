@@ -1,0 +1,14 @@
+// Explore both answers in order. Reinstall explicitly after each choice.
+act flip:
+    our coin: () -> bool
+our all_paths(action: [flip] _) = catch action:
+    flip::coin(), k -> all_paths(k true) + all_paths(k false)
+    v -> [v]
+
+my digit() = if flip::coin(): 1 else: 2
+my paths = all_paths (digit() * 10 + digit())
+say paths
+
+my $total = 0
+for n in paths: &total = $total + n
+say $total

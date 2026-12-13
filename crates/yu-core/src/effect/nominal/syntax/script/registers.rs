@@ -18,6 +18,12 @@ impl Driver<'_> {
         let tuple = matches!(yes, Data::Tuple(_));
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
+            (Data::Sequence(a), Data::Sequence(b)) => {
+                let Step::Unless { test, .. } = self.steps[branch] else {
+                    unreachable!()
+                };
+                Ok(self.select_list(test, a, b))
+            }
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
             (Data::Tuple(a), Data::Tuple(b)) | (Data::List(a), Data::List(b)) => {
@@ -57,6 +63,7 @@ impl Driver<'_> {
     pub(super) fn snapshot(&mut self, v: &Data, site: &Node) -> Check<Data> {
         match v {
             Data::Label(_) => Ok(v.clone()),
+            Data::Sequence(i) => Ok(self.copy_list(*i)),
             Data::Inferred(e) => Ok(self.inferred(e.clone())),
             Data::Scalar(ty, e) => Ok(self.store(*ty, e.clone())),
             Data::Tuple(xs) | Data::List(xs) => {
@@ -76,6 +83,10 @@ impl Driver<'_> {
 
     pub(super) fn write(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
         match (target, value) {
+            (Data::Sequence(to), Data::Sequence(from)) => {
+                self.weak.ties.push((*to, from));
+                self.steps.push(Step::Set { to: *to, from });
+            }
             (Data::Label(x), Data::Label(y)) if *x == y => (),
             (
                 Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)),

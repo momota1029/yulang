@@ -27,37 +27,6 @@ impl Data {
         }
     }
 
-    pub(super) fn render(&self, site: &Node, debug: bool) -> Check<Expr> {
-        match self {
-            Self::Never(_) => Ok(text("")),
-            Self::Scalar(Base::Str, e) if debug => {
-                if let Expr::Literal(Value::Text(s)) = e {
-                    return Ok(text(&format!("{s:?}")));
-                }
-                Ok(append(append(text("\""), e.clone()), text("\"")))
-            }
-            Self::Scalar(Base::Str, e) => Ok(e.clone()),
-            Self::Scalar(_, e) | Self::Inferred(e) => Ok(Expr::Display(Box::new(e.clone()))),
-            Self::Tuple(xs) | Self::List(xs) => {
-                let (left, right) = if matches!(self, Self::List(_)) {
-                    ("[", "]")
-                } else {
-                    ("(", ")")
-                };
-                let mut parts = vec![text(left)];
-                for (i, x) in xs.iter().enumerate() {
-                    if i > 0 {
-                        parts.push(text(", "))
-                    }
-                    parts.push(x.render(site, debug)?);
-                }
-                parts.push(text(right));
-                Ok(join(parts.into_iter()))
-            }
-            _ => Err(unsupported(site)),
-        }
-    }
-
     pub(super) fn nominal(&self) -> Option<&str> {
         Some(match self {
             Self::Scalar(b, _) => b.name(),
@@ -89,6 +58,38 @@ pub(super) fn join(mut parts: std::vec::IntoIter<Expr>) -> Expr {
 }
 
 impl Driver<'_> {
+    pub(super) fn render(&mut self, value: &Data, site: &Node, debug: bool) -> Check<Expr> {
+        match value {
+            Data::Sequence(i) => Ok(self.list_show(*i, debug)),
+            Data::Never(_) => Ok(text("")),
+            Data::Scalar(Base::Str, e) if debug => {
+                if let Expr::Literal(Value::Text(s)) = e {
+                    return Ok(text(&format!("{s:?}")));
+                }
+                Ok(append(append(text("\""), e.clone()), text("\"")))
+            }
+            Data::Scalar(Base::Str, e) => Ok(e.clone()),
+            Data::Scalar(_, e) | Data::Inferred(e) => Ok(Expr::Display(Box::new(e.clone()))),
+            Data::Tuple(xs) | Data::List(xs) => {
+                let (left, right) = if matches!(value, Data::List(_)) {
+                    ("[", "]")
+                } else {
+                    ("(", ")")
+                };
+                let mut parts = vec![text(left)];
+                for (i, x) in xs.iter().enumerate() {
+                    if i > 0 {
+                        parts.push(text(", "))
+                    }
+                    parts.push(self.render(x, site, debug)?);
+                }
+                parts.push(text(right));
+                Ok(join(parts.into_iter()))
+            }
+            _ => Err(unsupported(site)),
+        }
+    }
+
     pub(super) fn record(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
         let mut fields = Fields::new();
         for stmt in site
@@ -218,6 +219,9 @@ impl Driver<'_> {
     }
 
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        if let Data::Sequence(i) = arg {
+            return self.demand_list(i, ty, site);
+        }
         if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
             let Data::Tuple(xs) = arg else {
                 return Err(mismatch(site));

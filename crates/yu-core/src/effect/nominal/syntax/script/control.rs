@@ -1,5 +1,4 @@
 use super::*;
-use num_traits::ToPrimitive;
 
 impl Driver<'_> {
     pub(super) fn conditional(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
@@ -150,10 +149,7 @@ impl Driver<'_> {
             [] => None,
             [i] if i.kind() == K::IndexTail => {
                 let key = single(&one(i, K::IndexItem)?)?;
-                let Data::Scalar(_, Expr::Literal(Value::Num(pos))) = self.expr(env, &key)? else {
-                    return Err(unsupported(&key));
-                };
-                Some(pos.to_usize().ok_or_else(|| unsupported(&key))?)
+                Some(self.expr(env, &key)?.int(&key)?)
             }
             _ => return Err(unsupported(site)),
         };

@@ -1,0 +1,188 @@
+#![cfg(feature = "syntax")]
+//! Lists with data-dependent length in the ordinary script VM (§3.2,
+//! §4.7, §5.2). Use the same entry for visible I/O, checks and roots.
+use yu_core::effect::nominal::syntax::{
+    Diagnostic, Prelude,
+    script::{RunError, Script},
+};
+
+const FLIP: &str = r#"act flip:
+    our coin: () -> bool
+    our reject: () -> never
+our all_paths(action: [flip] _) = catch action:
+    flip::coin(), k -> all_paths(k true) + all_paths(k false)
+    flip::reject(), _ -> []
+    v -> [v]
+"#;
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+
+fn run(src: &str) -> (Vec<String>, String) {
+    let script = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut out = Vec::new();
+    let roots = script
+        .run(&mut out, 32)
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    (roots, String::from_utf8(out).unwrap())
+}
+
+fn search(src: &str) -> Vec<String> {
+    run(&format!("{FLIP}{src}")).0
+}
+
+#[test]
+fn all_paths_result_feeds_an_ordinary_loop() {
+    let s = include_str!("../../../examples/playground/all-paths.yu");
+    assert_eq!(run(s).1, "[11, 12, 21, 22]\n66\n");
+}
+
+#[test]
+fn alternatives_preserve_order_multiplicity_and_visible_effects() {
+    let (roots, out) = run(&format!(
+        "{FLIP}all_paths {{say 1; my x=flip::coin(); say x; if x: flip::coin() else: false}}"
+    ));
+    assert_eq!(out, "1\ntrue\nfalse\n");
+    assert_eq!(roots, ["[true, false, false]"]);
+    assert_eq!(
+        search("all_paths (if flip::coin(): 1 else: flip::reject())"),
+        ["[1]"]
+    );
+    assert_eq!(
+        search("all_paths (if flip::coin(): flip::reject() else: 1)"),
+        ["[1]"]
+    );
+    assert_eq!(search("all_paths (flip::reject())"), ["[]"]);
+    assert_eq!(
+        search("all_paths (if flip::coin(): flip::reject() else: flip::reject())"),
+        ["[]"]
+    );
+}
+
+#[test]
+fn different_lengths_and_element_tags_do_not_fix_a_runtime_shape() {
+    assert_eq!(run("if true: [1] else: [2,3]").0, ["[1]"]);
+    assert_eq!(run("if false: [1] else: [2,3]").0, ["[2, 3]"]);
+    assert_eq!(
+        search(r#"all_paths (if flip::coin(): "text" else: 2)"#),
+        [r#"["text", 2]"#]
+    );
+    assert!(
+        compile(&format!(
+            r#"{FLIP}my xs=all_paths (if flip::coin(): 1 else: "text")
+xs[0]+1"#
+        ))
+        .is_err()
+    );
+    assert!(
+        compile(&format!(
+            "{FLIP}my h (a:[flip] _) = catch a: flip::coin(), _ -> true, v -> [v]\nh (flip::coin())"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn lists_from_shots_can_be_reused_by_other_shots() {
+    assert_eq!(
+        search(
+            "my xs=all_paths (if flip::coin(): 1 else: 2)
+my rs=all_paths {my i=flip::coin(); if i: xs[1] else: xs[0]}
+rs"
+        ),
+        ["[2, 1]"]
+    );
+    assert_eq!(
+        search(
+            "all_paths {my $xs=[0,0]; my i=if flip::coin(): 0 else: 1; &xs[i]=7; $xs[0]*10+$xs[1]}"
+        ),
+        ["[70, 7]"]
+    );
+}
+
+#[test]
+fn a_computed_empty_result_still_owns_one_center() {
+    let uses = "my a:list bool=xs\nmy b:list int=xs\nb";
+    assert_eq!(search(&format!("my xs=[]\n{uses}")), ["[]"]);
+    for body in ["all_paths (flip::reject())", "{my f x=[]; f 0}"] {
+        let src = format!("{FLIP}my xs={body}\n{uses}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+    assert_eq!(
+        search("my xs=all_paths (flip::reject())\nmy a:list bool=xs\na"),
+        ["[]"]
+    );
+}
+
+#[test]
+fn list_demands_reach_earlier_reads_and_spreads_get_a_fresh_result_center() {
+    assert_eq!(
+        search(
+            "my xs=all_paths (if flip::coin(): 1 else: 2)
+xs[0]
+my ys:list rat=xs
+ys
+xs[1]"
+        ),
+        ["1/1", "[1/1, 2/1]", "2/1"]
+    );
+    assert_eq!(
+        search(
+            "my xs=all_paths (if flip::coin(): 1 else: 2)
+my ys=[..xs]
+my a:list int=xs
+my b:list rat=ys
+xs
+ys"
+        ),
+        ["[1, 2]", "[1/1, 2/1]"]
+    );
+    assert!(
+        compile(&format!(
+            "{FLIP}my xs=all_paths (if flip::coin(): 1 else: 2)\nmy b:list bool=xs\nb"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn a_range_or_list_spread_runs_each_operand_once_in_order() {
+    assert_eq!(run("[0, ..(1..3), 4]").0, ["[0, 1, 2, 3, 4]"]);
+    assert_eq!(run("my xs = [1, 2]\n[0, ..xs, 3]").0, ["[0, 1, 2, 3]"]);
+    let (roots, out) = run("my f x = {say x; x}
+[ f 0, ..(f(1)..f(3)), ..[f 4], f 5 ]");
+    assert_eq!(roots, ["[0, 1, 2, 3, 4, 5]"]);
+    assert_eq!(out, "0\n1\n3\n4\n5\n");
+    assert_eq!(run("[0, ..(3..1), 5]").0, ["[0, 5]"]);
+    let words = |n| compile(&format!("[..(1..{n})]")).unwrap().control_words();
+    assert_eq!(words(1), words(10000000));
+}
+
+#[test]
+fn reference_update_preserves_alias_and_checks_both_index_bounds() {
+    assert_eq!(
+        search(
+            "my xs=all_paths (if flip::coin(): 1 else: 2)
+my $ys=xs
+my $i=1
+&ys[$i]=42
+xs
+$ys"
+        ),
+        ["()", "[1, 2]", "[1, 42]"]
+    );
+    for (expr, index) in [
+        ("xs[-1]", -1),
+        ("xs[2]", 2),
+        ("&ys[-1]=42", -1),
+        ("&ys[2]=42", 2),
+    ] {
+        let src = format!("{FLIP}my xs=all_paths (if flip::coin(): 1 else: 2)\nmy $ys=xs\n{expr}");
+        assert!(
+            matches!(compile(&src).unwrap().run(&mut Vec::new(),16),
+            Err(RunError::Abort(s)) if s.as_ref()==format!("index {index} out of bounds for length 2")),
+            "{src}"
+        );
+    }
+}

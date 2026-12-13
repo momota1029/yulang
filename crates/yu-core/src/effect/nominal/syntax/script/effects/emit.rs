@@ -169,18 +169,14 @@ impl Driver<'_> {
                 Err(mismatch(site))
             };
         }
-        let mut rows = Vec::new();
-        for p in &values[1..] {
-            let i = p.slot().ok_or_else(|| mismatch(site))?;
-            rows.push((Expr::Literal(Value::Bit(false)), Expr::Read(i + 1)));
+        let mut slots = Vec::with_capacity(values.len());
+        for p in values {
+            if matches!(p, Port::Sequence(_)) != matches!(first, Port::Sequence(_)) {
+                return Err(mismatch(site));
+            }
+            slots.push(p.slot().ok_or_else(|| mismatch(site))?);
         }
-        let initial = Expr::Read(first.slot().ok_or_else(|| mismatch(site))? + 1);
-        let expr = if rows.is_empty() {
-            initial
-        } else {
-            Expr::Select(rows, Box::new(initial))
-        };
-        Ok(Port::Scalar(self.transfer_cell(expr)))
+        Ok(self.copy_port(*first, super::super::lists::center(&slots)))
     }
 
     fn arm_gate(

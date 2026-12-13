@@ -9,8 +9,9 @@ target/debug/yulang run examples/07_junction.yu
 target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
+target/debug/yulang run examples/playground/all-paths.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -56,6 +57,20 @@ say (h (ask::get() * 10 + ask::get()))
 再開後の要求は制御フローから保守的に求める。例えば二つの巻き直しが同じ
 操作位置を再訪するとき、外側に二つの単発の handler を置いても、ループと
 区別できず拒否する場合がある。外側も巻き直す形は扱える。
+
+### 探索結果のリスト
+
+[all-paths.yu](playground/all-paths.yu) は [§5.2](../spec/05-effects.md) の
+`all_paths` を使い、`[11, 12, 21, 22]` と `66` を表示する。値の arm で
+解を一つのリストに入れ、操作の arm で左右の継続が返すリストを順に結合する。
+探索を打ち切る操作で `[]` を返す例は [script_lists.rs](../crates/yu-core/tests/script_lists.rs) にある。
+
+通常のスクリプト用 VM は基本型を要素とするリストの結合、添字、`for`、リストと
+有限な整数範囲の spread を扱う。`[0, ..(1..3), 4]` は `[0, 1, 2, 3, 4]` になる。
+リストを結合するときは左右の不変なデータを共有する。最初の走査、表示、添字アクセスで
+配列が必要になると、結合したリストの長さに比例する個数の要素を読み出す。
+同じリストの別名からもその配列を再利用する。現在、添字を指定した参照の更新では
+配列をコピーする。入れ子のリストの動的な結合、任意の `Fold` を使う spread は未対応。
 
 ## 基本型の別名
 

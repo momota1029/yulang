@@ -98,14 +98,13 @@ impl Driver<'_> {
             K::CaseExpression => self.case(env, n),
             K::CatchExpression => self.catch(env, n),
             K::IfExpression => self.conditional(env, n),
-            K::ParenthesizedExpression | K::ListExpression => {
+            K::ListExpression => self.list_literal(env, n),
+            K::ParenthesizedExpression => {
                 let mut xs = n
                     .children()
                     .map(|c| self.expr(env, &c))
                     .collect::<Check<Vec<_>>>()?;
-                if n.kind() == K::ListExpression {
-                    Ok(Data::List(xs.into()))
-                } else if xs.len() == 1 {
+                if xs.len() == 1 {
                     Ok(xs.pop().unwrap())
                 } else {
                     Ok(Data::Tuple(xs.into()))
@@ -222,6 +221,9 @@ impl Driver<'_> {
                 end: Some(end),
             }));
         }
+        if let (Infix::Add, Data::Sequence(a), Data::Sequence(b)) = (&op, &l, &r) {
+            return Ok(Data::Sequence(self.append_list(*a, *b)));
+        }
         let (a, x) = l.scalar(site)?;
         let (b, y) = r.scalar(site)?;
         let domain = match (a, b) {
@@ -269,7 +271,10 @@ impl Driver<'_> {
         for part in parts {
             rendered.push(match part {
                 Part::Text(t) => Expr::Literal(Value::Text(t)),
-                Part::Value(x) => self.expr(env, &x)?.render(&x, false)?,
+                Part::Value(x) => {
+                    let v = self.expr(env, &x)?;
+                    self.render(&v, &x, false)?
+                }
             })
         }
         let e = product::join(rendered.into_iter());
@@ -403,6 +408,15 @@ impl Driver<'_> {
                     let arg = self.argument(env, &mut rest, site)?;
                     self.supply(env, v, arg, t)?
                 }
+                K::IndexTail => {
+                    rest = &rest[1..];
+                    let Data::Sequence(xs) = v else {
+                        return Err(mismatch(t));
+                    };
+                    let key = single(&one(t, K::IndexItem)?)?;
+                    let index = self.expr(env, &key)?.int(&key)?;
+                    self.list_index(xs, index)
+                }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
                     let mut start = v.int(t)?;
@@ -444,7 +458,8 @@ impl Driver<'_> {
                         let field = self.attached.select(owner, &key, input, t)?;
                         fields[field].clone()
                     } else if key == "show" {
-                        self.store(Base::Str, v.render(t, false)?)
+                        let display = self.render(&v, t, false)?;
+                        self.store(Base::Str, display)
                     } else {
                         let f = self
                             .methods

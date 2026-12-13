@@ -18,6 +18,7 @@ mod expression;
 mod flow;
 mod junction;
 mod labels;
+mod lists;
 mod patterns;
 mod product;
 mod references;
@@ -97,7 +98,7 @@ impl Script {
             Flow::Control { steps, publish } => {
                 self.code.run_script(steps, depth, |index, value| {
                     match publish.get(index)? {
-                        Event::Private => (),
+                        Event::Private | Event::List => (),
                         Event::Root => roots.push(value.to_string()),
                         Event::ScalarRoot => roots.push(display(value)),
                         Event::Write => {
@@ -204,7 +205,8 @@ impl Prelude {
                 if let Data::Inferred(expr) = value {
                     d.push(expr, Event::ScalarRoot);
                 } else {
-                    d.push(value.render(&item, true)?, Event::Root);
+                    let text = d.render(&value, &item, true)?;
+                    d.push(text, Event::Root);
                 }
             } else if let Some(link) = d.link {
                 let (_, value) = d.binding(&mut Env::at(position), &item, None)?;
@@ -224,7 +226,7 @@ impl Prelude {
         d.library.sites.insert(0, root.clone());
         let code = Program::closed(d.library.functions, &slots, d.weak.ties)
             .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
-        if !code.check_steps(&d.steps) {
+        if !code.check_steps(&d.steps, |i| matches!(d.publish.get(i), Some(Event::List))) {
             return Err(mismatch(&root));
         }
         Ok(Script {
@@ -248,6 +250,7 @@ enum Data {
     Inferred(Expr),
     Tuple(Rc<[Data]>),
     List(Rc<[Data]>),
+    Sequence(usize),
     Record(Option<String>, Rc<Fields>),
     // Non-fallthrough. A direct abort also has a scalar expression of
     // type never for constraints in an enclosing operand.
@@ -269,6 +272,7 @@ enum Data {
 
 enum Event {
     Private,
+    List,
     Root,
     ScalarRoot,
     Write,
@@ -291,6 +295,7 @@ struct Driver<'a> {
     next_cell: usize,
     weak: weak::Groups,
     effects: effects::Effects,
+    list_writers: HashMap<usize, usize>,
     junction: Option<junction::Family>,
     conditions: Vec<junction::Boundary>,
     labels: Vec<flow::Region>,

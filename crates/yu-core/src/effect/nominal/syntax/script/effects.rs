@@ -46,6 +46,7 @@ enum Ty {
 enum Port {
     Unit,
     Scalar(usize),
+    Sequence(usize),
     Never,
 }
 
@@ -78,7 +79,7 @@ impl Driver<'_> {
 
     // A typed initializer for the solver. Its only writer at execution
     // time is the corresponding VM transfer, so it has no Eval step.
-    fn transfer_cell(&mut self, ty: Expr) -> usize {
+    pub(super) fn transfer_cell(&mut self, ty: Expr) -> usize {
         let id = self.cells.len();
         self.cells.push(ty);
         self.publish.push(Event::Private);
@@ -102,6 +103,7 @@ impl Driver<'_> {
         match value {
             Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
             Data::Never(_) => Ok(Port::Never),
+            Data::Sequence(i) => Ok(Port::Sequence(i)),
             Data::Scalar(_, e) | Data::Inferred(e) => Ok(Port::Scalar(self.slot(e))),
             _ => Err(unsupported(site)),
         }
@@ -123,6 +125,14 @@ impl Driver<'_> {
                 Ok(Port::Scalar(self.slot(expr)))
             }
             _ => Err(mismatch(site)),
+        }
+    }
+
+    fn copy_port(&mut self, kind: Port, ty: Expr) -> Port {
+        if matches!(kind, Port::Sequence(_)) {
+            Port::Sequence(self.list_slot(ty))
+        } else {
+            Port::Scalar(self.transfer_cell(ty))
         }
     }
 
@@ -178,12 +188,13 @@ impl Driver<'_> {
         }
         let expected = if wrap { k.wrapped } else { k.raw };
         let dest = match expected {
-            Port::Scalar(i) => {
-                let id = self.transfer_cell(Expr::Read(i + 1));
+            Port::Scalar(i) | Port::Sequence(i) => {
+                let next = self.copy_port(expected, Expr::Read(i + 1));
+                let id = next.slot().ok_or_else(|| mismatch(site))?;
                 if wrap {
                     self.effects.recursive.entry(k.owner).or_default().push(id);
                 }
-                Port::Scalar(id)
+                next
             }
             x => x,
         };
@@ -255,7 +266,7 @@ impl Driver<'_> {
 
 impl Port {
     fn slot(self) -> Option<usize> {
-        if let Self::Scalar(i) = self {
+        if let Self::Scalar(i) | Self::Sequence(i) = self {
             Some(i)
         } else {
             None
@@ -265,6 +276,7 @@ impl Port {
         match self {
             Self::Unit => Data::unit(),
             Self::Never => Data::Never(None),
+            Self::Sequence(i) => Data::Sequence(i),
             Self::Scalar(i) => match ty {
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
                 _ => Data::Inferred(Expr::Read(i + 1)),

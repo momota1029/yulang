@@ -170,26 +170,15 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
-        let (range, span) = match source {
+        let (range, sequence) = match source {
             Data::Range(range) => (range, None),
-            Data::List(xs) => {
-                // A single captured span links all elements to the index
-                // result. Re-evaluate the index, never the list expression.
-                let span = crate::recursive::branch::ListSpan {
-                    start: self.cells.len() + 1,
-                    count: xs.len(),
-                };
-                for x in xs.iter() {
-                    self.push(x.clone().scalar(&iterable)?.1, Event::Private);
-                }
-                let range = Range {
+            Data::Sequence(xs) => (
+                Range {
                     start: Expr::Literal(Value::Num(0.into())),
-                    end: Some(Expr::Literal(Value::Num(
-                        num_bigint::BigInt::from(xs.len()) - 1,
-                    ))),
-                };
-                (range, Some(span))
-            }
+                    end: Some(self.list_end(xs)),
+                },
+                Some(xs),
+            ),
             _ => return Err(unsupported(&iterable)),
         };
         // The range expressions run once. An unbounded range emits no test.
@@ -218,8 +207,8 @@ impl Driver<'_> {
             local.insert(key, Data::Label(labels::Label::Loop(targets)));
         }
         let counter = Data::Scalar(Base::Int, index.clone());
-        let item = match span {
-            Some(xs) => self.inferred(Expr::Index(xs, Box::new(index.clone()))),
+        let item = match sequence {
+            Some(xs) => self.list_index(xs, index.clone()),
             None => counter.clone(),
         };
         self.bind(&mut local, &pattern, item, site)?;

@@ -14,16 +14,47 @@ pub enum Outcome {
     Timeout,
 }
 
-// Tagging changes a slot in place. The payload does not need a heap box.
+// Nominal tags stay inline. An entire immutable list occupies one slot,
+// including when it crosses a handler return or a saved stack window.
 #[derive(Clone)]
-struct Slot {
+enum Slot {
+    Atom(Atom),
+    #[cfg(feature = "syntax")]
+    List(lists::List),
+}
+#[derive(Clone)]
+struct Atom {
     tag: Option<Key>,
     value: Value,
 }
 
 impl Slot {
     fn scalar(value: Value) -> Self {
-        Self { tag: None, value }
+        Self::Atom(Atom { tag: None, value })
+    }
+
+    fn atom(&self) -> Option<&Atom> {
+        match self {
+            Self::Atom(v) => Some(v),
+            #[cfg(feature = "syntax")]
+            Self::List(_) => None,
+        }
+    }
+
+    fn atom_mut(&mut self) -> Option<&mut Atom> {
+        match self {
+            Self::Atom(v) => Some(v),
+            #[cfg(feature = "syntax")]
+            Self::List(_) => None,
+        }
+    }
+
+    fn take(self) -> Option<Atom> {
+        match self {
+            Self::Atom(v) => Some(v),
+            #[cfg(feature = "syntax")]
+            Self::List(_) => None,
+        }
     }
 }
 
@@ -82,7 +113,8 @@ impl Executable {
         for slot in 0..self.0.initializers {
             match machine.eval(self, first + slot, Value::Bit(false), depth)? {
                 Exit::Return(Some(value)) => {
-                    emit(slot, value.tag, &value.value)?;
+                    let atom = value.atom()?;
+                    emit(slot, atom.tag, &atom.value)?;
                     machine.stack.push(value);
                 }
                 Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
@@ -94,6 +126,7 @@ impl Executable {
             Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
             Exit::Abort(msg) => return Some(Exit::Abort(msg)),
         };
+        let value = value.take()?;
         let result = if let Some(key) = value.tag {
             let layout = self.0.layout(key.owner)?;
             let (variant, port) = layout.variants.get(key.tag)?;
@@ -113,11 +146,14 @@ impl Executable {
 mod choices;
 #[cfg(feature = "syntax")]
 pub(crate) mod handlers;
+#[cfg(feature = "syntax")]
+pub(crate) mod lists;
 
 #[cfg(feature = "syntax")]
 #[derive(Clone)]
 pub(crate) enum Step {
     Handler(Box<handlers::Op>),
+    List(Box<lists::Instruction>),
     Match {
         input: usize,
         result: usize,
@@ -161,7 +197,7 @@ impl Program {
 
     /// Transfers are outside the scalar graph. Check the representation
     /// masks after inference, including the edges of unexecuted branches.
-    pub(crate) fn check_steps(&self, steps: &[Step]) -> bool {
+    pub(crate) fn check_steps(&self, steps: &[Step], list: impl Fn(usize) -> bool) -> bool {
         let image = self.image();
         let mask = |slot: usize| {
             let entry = image.entry(image.public().checked_add(slot)?, super::Base::Bool)?;
@@ -169,7 +205,8 @@ impl Program {
         };
         let bit = |i| mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)));
         steps.iter().enumerate().all(|(pc, step)| match *step {
-            Step::Handler(ref op) => op.valid(pc, steps, &mask),
+            Step::Handler(ref op) => op.valid(pc, steps, &mask, &list),
+            Step::List(ref op) => op.valid(&mask, &list),
             Step::Match {
                 input,
                 result,
@@ -180,8 +217,10 @@ impl Program {
                     && mask(result) == Some(super::Union::atom(super::Base::Bool))
                     && (1..=rule.names.len()).all(|i| mask(result + i) == text)
             }
-            Step::Eval(i) => mask(i).is_some(),
-            Step::Set { to, from } => mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y)),
+            Step::Eval(i) => !list(i) && mask(i).is_some(),
+            Step::Set { to, from } => {
+                list(from) == list(to) && mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y))
+            }
             Step::Unless { test, target } => target <= steps.len() && bit(test),
             Step::Jump(to) => to <= steps.len(),
             Step::Offer { answer, end, .. } => {
@@ -223,12 +262,21 @@ impl Program {
                 Step::Handler(ref op) => {
                     pc = handlers.execute(op, pc, steps, &mut machine.stack, &mut choices)?;
                 }
+                Step::List(ref op) => {
+                    let slot = match op.execute(&machine.stack)? {
+                        Exit::Return(slot) => slot,
+                        Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                    };
+                    let cell = machine.stack.get_mut(op.to)?;
+                    choices.save(op.to, cell);
+                    *cell = slot;
+                }
                 Step::Match {
                     input,
                     result,
                     ref rule,
                 } => {
-                    let Value::Text(text) = machine.stack.get(input)?.value.clone() else {
+                    let Value::Text(text) = machine.stack.get(input)?.atom()?.value.clone() else {
                         return None;
                     };
                     let captures = rule.whole(&text);
@@ -245,12 +293,12 @@ impl Program {
                 }
                 Step::Eval(i) => {
                     let x = match machine.eval(exe, first + i, Value::Bit(false), depth)? {
-                        Exit::Return(Some(x)) if x.tag.is_none() => x,
+                        Exit::Return(Some(x)) if x.atom()?.tag.is_none() => x,
                         Exit::Return(Some(_)) => return None,
                         Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
                         Exit::Abort(msg) => return Some(Exit::Abort(msg)),
                     };
-                    publish(i, &x.value)?;
+                    publish(i, &x.atom()?.value)?;
                     let cell = machine.stack.get_mut(i)?;
                     choices.save(i, cell);
                     *cell = x;
@@ -260,14 +308,16 @@ impl Program {
                     let destination = exe.0.bodies.get(first + to)?.entries
                         [super::Base::Bool as usize]
                         .as_ref()?;
-                    if !destination.returns.contains(x.value.kind()) {
+                    if let Some(a) = x.atom()
+                        && !destination.returns.contains(a.value.kind())
+                    {
                         return None;
                     }
                     choices.save(to, &machine.stack[to]);
                     machine.stack[to] = x;
                 }
                 Step::Unless { test, target } => {
-                    let Value::Bit(b) = machine.stack.get(test)?.value else {
+                    let Value::Bit(b) = machine.stack.get(test)?.atom()?.value else {
                         return None;
                     };
                     if !b {
@@ -288,7 +338,7 @@ impl Program {
                     choices.offer(start, end, first, answer, stop, pc);
                 }
                 Step::Resolve { value, .. } => {
-                    let Value::Bit(b) = machine.stack.get(value)?.value else {
+                    let Value::Bit(b) = machine.stack.get(value)?.atom()?.value else {
                         return None;
                     };
                     if let Some(next) = choices.resolve(pc - 1, b, &mut machine.stack) {
@@ -333,14 +383,14 @@ impl<'a> Machine<'a> {
                 I::Load(i) => stack.push(stack[base + i].clone()),
                 I::Capture(i) => stack.push(stack[*i].clone()),
                 I::Make { owner, tag } => {
-                    stack.last_mut()?.tag = Some(Key {
+                    stack.last_mut()?.atom_mut()?.tag = Some(Key {
                         owner: *owner,
                         tag: *tag,
                     });
                 }
                 I::Invoke(start) | I::Dispatch { start, .. } => {
                     let slot = if let I::Dispatch { owner, count, .. } = instr {
-                        let key = stack.last_mut()?.tag.take()?;
+                        let key = stack.last_mut()?.atom_mut()?.tag.take()?;
                         if key.owner != *owner || key.tag >= *count {
                             return None;
                         }
@@ -370,7 +420,7 @@ impl<'a> Machine<'a> {
                     let address = active.calls[slot];
                     body = &exe.0.bodies[address / super::STRIDE];
                     let tag = match address % super::STRIDE {
-                        SWITCH => stack[base].value.kind() as usize,
+                        SWITCH => stack[base].atom()?.value.kind() as usize,
                         direct => direct,
                     };
                     active = body.entries[tag].as_ref()?;
@@ -393,7 +443,7 @@ impl<'a> Machine<'a> {
                     depth = frame.depth;
                 }
                 I::JumpUnless(dest) => {
-                    let Value::Bit(condition) = stack.pop()?.value else {
+                    let Value::Bit(condition) = stack.pop()?.take()?.value else {
                         return None;
                     };
                     if !condition {
@@ -402,14 +452,14 @@ impl<'a> Machine<'a> {
                 }
                 I::Jump(dest) => pc = *dest,
                 I::Display => {
-                    let value = stack.pop()?.value;
+                    let value = stack.pop()?.take()?.value;
                     stack.push(Slot::scalar(match value {
                         Value::Text(_) => value,
                         _ => Value::Text(value.to_string().into()),
                     }));
                 }
                 I::Index(span) | I::CapturedIndex(span) => {
-                    let Value::Num(i) = stack.pop()?.value else {
+                    let Value::Num(i) = stack.pop()?.take()?.value else {
                         return None;
                     };
                     let elements = if matches!(instr, I::CapturedIndex(_)) {
@@ -423,18 +473,18 @@ impl<'a> Machine<'a> {
                     }
                 }
                 I::Stop => {
-                    let Value::Text(message) = stack.pop()?.value else {
+                    let Value::Text(message) = stack.pop()?.take()?.value else {
                         return None;
                     };
                     return Some(Exit::Abort(message));
                 }
                 I::Cast(to) => {
-                    let value = stack.pop()?.value.convert(*to)?;
+                    let value = stack.pop()?.take()?.value.convert(*to)?;
                     stack.push(Slot::scalar(value));
                 }
                 I::Op(op) => {
-                    let right = stack.pop()?.value;
-                    let left = stack.pop()?.value;
+                    let right = stack.pop()?.take()?.value;
+                    let left = stack.pop()?.take()?.value;
                     match op.apply(left, right)? {
                         Exit::Return(value) => stack.push(Slot::scalar(value)),
                         Exit::Abort(message) => return Some(Exit::Abort(message)),

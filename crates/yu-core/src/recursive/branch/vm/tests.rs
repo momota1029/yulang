@@ -30,9 +30,9 @@ fn tail_chain_retains_only_the_argument_and_existing_prefix() {
         let Exit::Return(Some(slot)) = machine.eval(&exe, 0, input, n + 1).unwrap() else {
             panic!("countdown failed")
         };
-        assert_eq!(slot.value, Value::Num(0.into()));
+        assert_eq!(slot.take().unwrap().value, Value::Num(0.into()));
         assert_eq!(machine.stack.len(), 1);
-        assert_eq!(machine.stack[0].value, Value::Bit(true));
+        assert_eq!(machine.stack[0].atom().unwrap().value, Value::Bit(true));
         assert_eq!(machine.frames.capacity(), 0);
         assert_eq!(
             *space.get_or_insert(machine.stack.capacity()),

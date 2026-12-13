@@ -45,6 +45,9 @@ impl Groups {
 
 impl Driver<'_> {
     pub(super) fn restrict_binding(&mut self, v: Data, body: &Node) -> Data {
+        if let Data::Sequence(i) = v {
+            return self.bind_list(i, body);
+        }
         if !matches!(
             v,
             Data::Lambda(..) | Data::Function(_) | Data::Partial(_) | Data::Callback(_)

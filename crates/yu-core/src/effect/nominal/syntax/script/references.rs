@@ -80,16 +80,32 @@ impl Driver<'_> {
     pub(super) fn update(
         &mut self,
         place: &Reference,
-        index: Option<usize>,
+        index: Option<Expr>,
         rhs: Data,
         site: &Node,
     ) -> Check<()> {
         for (&key, loc) in &place.targets {
             let mut dst = loc.get(site)?;
-            if let Some(i) = index {
+            if let Some(i) = &index {
+                if let Data::Sequence(xs) = dst {
+                    let branch = if place.targets.len() > 1 {
+                        Some(self.selected(place, key, site)?)
+                    } else {
+                        None
+                    };
+                    self.list_update(*xs, i.clone(), rhs.clone(), site)?;
+                    if let Some(id) = branch {
+                        self.patch(id);
+                    }
+                    continue;
+                }
                 let Data::List(items) = dst else {
                     return Err(mismatch(site));
                 };
+                let Expr::Literal(Value::Num(pos)) = i else {
+                    return Err(unsupported(site));
+                };
+                let i = usize::try_from(pos).map_err(|_| unsupported(site))?;
                 dst = items.get(i).ok_or_else(|| unsupported(site))?;
             }
             if place.targets.len() == 1 {

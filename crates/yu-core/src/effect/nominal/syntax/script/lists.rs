@@ -1,0 +1,219 @@
+//! One element center per list register, independent of runtime length.
+//! Only transfer instructions read/write the list value. The scalar
+//! solver sees the flow of element types through that same register.
+use super::*;
+use crate::recursive::branch::{
+    ListSpan,
+    lists::{Instruction, Op as ListOp},
+};
+
+impl Driver<'_> {
+    pub(super) fn list_slot(&mut self, ty: Expr) -> usize {
+        let id = self.transfer_cell(ty);
+        self.publish[id] = Event::List;
+        id
+    }
+
+    fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
+        let to = self.list_slot(ty);
+        self.list_writers.insert(to, self.steps.len());
+        self.steps
+            .push(Step::List(Box::new(Instruction { to, op, cast: None })));
+        to
+    }
+
+    fn element(&mut self, op: ListOp, ty: Expr) -> Expr {
+        let to = self.transfer_cell(ty);
+        self.steps
+            .push(Step::List(Box::new(Instruction { to, op, cast: None })));
+        Expr::Read(to + 1)
+    }
+
+    pub(super) fn list_literal(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
+        let mut pending = Vec::new();
+        let mut result = None;
+        for item in site.children() {
+            if item.kind() != K::ListExpressionSpreadItem {
+                pending.push(self.expr(env, &item)?);
+                continue;
+            }
+            if !pending.is_empty() {
+                let seq = self.pack(std::mem::take(&mut pending), site)?;
+                result = Some(self.extend_list(result, seq));
+            }
+            let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
+            let seq = match spread {
+                // Even [..xs] has a fresh result center. Its initial
+                // contents may still share the immutable backing storage.
+                Data::Sequence(i) if result.is_none() && item.next_sibling().is_none() => {
+                    self.emit_list(ListOp::Alias(i), Expr::Read(i + 1))
+                }
+                Data::Sequence(i) => i,
+                Data::Range(flow::Range {
+                    start,
+                    end: Some(end),
+                }) => {
+                    let a = self.slot(start);
+                    let b = self.slot(end);
+                    self.emit_list(ListOp::Range(a, b), Expr::Read(a + 1))
+                }
+                Data::Never(_) => return Ok(Data::Never(None)),
+                _ => return Err(unsupported(&item)),
+            };
+            result = Some(self.extend_list(result, seq));
+        }
+        if result.is_none()
+            && pending
+                .iter()
+                .any(|v| !matches!(v, Data::Scalar(..) | Data::Inferred(_) | Data::Never(_)))
+        {
+            return Ok(Data::List(pending.into()));
+        }
+        if !pending.is_empty() || result.is_none() {
+            let seq = self.pack(pending, site)?;
+            result = Some(self.extend_list(result, seq));
+        }
+        Ok(Data::Sequence(result.ok_or_else(|| unsupported(site))?))
+    }
+
+    fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
+        let ids = items
+            .into_iter()
+            .map(|v| match v {
+                // No execution reaches this pack. The list shape still
+                // seeds a recursively reinstalled arm when all paths reject.
+                Data::Never(_) => Ok(self.transfer_cell(center(&[]))),
+                _ => Ok(self.slot(v.scalar(site)?.1)),
+            })
+            .collect::<Check<Vec<_>>>()?;
+        let ty = center(&ids);
+        Ok(self.emit_list(ListOp::Pack(ids), ty))
+    }
+
+    fn general_empty(&self, i: usize) -> bool {
+        self.list_writers.get(&i).is_some_and(|&pc| matches!(&self.steps[pc],
+            Step::List(op) if matches!(&op.op, ListOp::Pack(v) if v.is_empty()) && op.cast.is_none()))
+    }
+
+    pub(super) fn bind_list(&mut self, i: usize, body: &Node) -> Data {
+        let literal = super::super::expressions::strip(body)
+            .and_then(|chain| single(&chain))
+            .is_ok_and(|n| matches!(n.kind(), K::ListExpression | K::IdentifierExpression));
+        // Bare [] and its aliases remain schemes. An application returning
+        // an empty list has its own single weak center (§4.7).
+        if !self.list_writers.contains_key(&i) || (!literal && self.general_empty(i)) {
+            self.copy_list(i)
+        } else {
+            Data::Sequence(i)
+        }
+    }
+
+    pub(super) fn demand_list(&mut self, mut i: usize, ty: &Node, site: &Node) -> Check<Data> {
+        if identifier(ty)? != "list" {
+            return Err(mismatch(site));
+        }
+        let arg = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)?;
+        if arg.first_child().is_some() {
+            return Err(unsupported(&arg));
+        }
+        let target = self
+            .types
+            .aliases
+            .primitive(&identifier(&arg)?)
+            .ok_or_else(|| unsupported(&arg))?;
+        if !self.list_writers.contains_key(&i) || self.general_empty(i) {
+            i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
+        }
+        let Step::List(writer) = &mut self.steps[self.list_writers[&i]] else {
+            unreachable!()
+        };
+        if let Some(old) = writer.cast {
+            if old != target {
+                return Err(mismatch(site));
+            }
+        } else {
+            writer.cast = Some(target);
+            let init = std::mem::replace(&mut self.cells[i], Expr::Read(0));
+            self.cells[i] = Expr::Ascribe(Union::atom(target), Box::new(init));
+        }
+        Ok(Data::Sequence(i))
+    }
+
+    fn extend_list(&mut self, left: Option<usize>, right: usize) -> usize {
+        match left {
+            None => right,
+            Some(i) => self.append_list(i, right),
+        }
+    }
+
+    pub(super) fn append_list(&mut self, a: usize, b: usize) -> usize {
+        self.emit_list(ListOp::Append(a, b), center(&[a, b]))
+    }
+
+    pub(super) fn select_list(&mut self, test: usize, yes: usize, no: usize) -> Data {
+        Data::Sequence(self.emit_list(ListOp::Select { test, yes, no }, center(&[yes, no])))
+    }
+
+    pub(super) fn copy_list(&mut self, src: usize) -> Data {
+        Data::Sequence(self.emit_list(ListOp::Alias(src), Expr::Read(src + 1)))
+    }
+
+    pub(super) fn list_index(&mut self, xs: usize, key: Expr) -> Data {
+        let key = self.slot(key);
+        Data::Inferred(self.element(ListOp::Read(xs, key), Expr::Read(xs + 1)))
+    }
+
+    pub(super) fn list_end(&mut self, xs: usize) -> Expr {
+        let len = self.element(ListOp::Length(xs), Expr::Literal(Value::Num(0.into())));
+        Expr::Binary(
+            Op::Sub,
+            Box::new(len),
+            Box::new(Expr::Literal(Value::Num(1.into()))),
+        )
+    }
+
+    pub(super) fn list_show(&mut self, xs: usize, debug: bool) -> Expr {
+        self.element(ListOp::Show(xs, debug), product::text(""))
+    }
+
+    pub(super) fn list_update(
+        &mut self,
+        source: usize,
+        key: Expr,
+        v: Data,
+        site: &Node,
+    ) -> Check<()> {
+        let item = self.slot(v.scalar(site)?.1);
+        let index = self.slot(key);
+        self.steps.push(Step::List(Box::new(Instruction {
+            to: source,
+            cast: None,
+            op: ListOp::Replace {
+                source,
+                index,
+                item,
+            },
+        })));
+        Ok(())
+    }
+}
+
+// The same join used for handler exits. Empty packs start at never.
+// None of these type-only initializers emits a runtime Eval step.
+pub(super) fn center(ids: &[usize]) -> Expr {
+    let Some((&first, rest)) = ids.split_first() else {
+        return Expr::Index(
+            ListSpan { start: 0, count: 0 },
+            Box::new(Expr::Literal(Value::Num(0.into()))),
+        );
+    };
+    let start = Expr::Read(first + 1);
+    if rest.is_empty() {
+        return start;
+    }
+    let rows = rest
+        .iter()
+        .map(|i| (Expr::Literal(Value::Bit(false)), Expr::Read(i + 1)))
+        .collect();
+    Expr::Select(rows, Box::new(start))
+}
