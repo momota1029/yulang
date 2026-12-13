@@ -47,4 +47,15 @@ theorem unpack (sites : List Nat) (symbol : Nat → Nat) (arms : Branches α β)
       some (arm (layout.map (read cells answers))) := by
   simp [selected,pack,m,hit]
 
+/-- A recursive result may have been created at a site not yet visited
+    when the caller was emitted. A representative with the same symbol
+    and the same field interpretation gives the original case result. -/
+theorem recursive (all seed : List Nat) (symbol : Nat → Nat) (arms : Branches α β)
+    (representative : Nat → Nat)
+    (complete : ∀ t ∈ all, representative t ∈ seed)
+    (compatible : ∀ t ∈ all, symbol (representative t) = symbol t)
+    (v : Closure α) (member : v.tag ∈ all) :
+    select seed symbol arms {v with tag := representative v.tag} = select all symbol arms v := by
+  simp [selected,complete _ member,compatible _ member,member]
+
 end Fresh.ScriptEscape.Dispatch

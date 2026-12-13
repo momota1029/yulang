@@ -66,6 +66,10 @@ my second = case first:
 - [LogicSplit](LogicSplit.lean) は要求に対する全ての返答を含む木の上で
   `msplit` を定義する。`msplit_exact` は先頭と残りを再結合した木が、
   初めから全解を集めた木と一致することを示す。順序、重複、外部操作も含む。
+- [LogicRest](LogicRest.lean) は二つの thunk から選択を作る。`split_alternative` は
+  左を分解して右を残りの末尾に置いた結果を再結合すると、元の選択を分解して
+  再結合した結果に等しいことを示す。外部操作の応答ごとの残りも含む。
+  対象は木の上の観測であり、Yulang の closure への変換は含まない。
 - [LogicMachine](LogicMachine.lean) は保留した枝を配列区間の継続、handler の有効・無効、
   返答の組で持つ。`execute_exact` は観測が得られた全予算について、次の解と残り、
   終了、または外部操作と各応答後の探索が対応することを示す。

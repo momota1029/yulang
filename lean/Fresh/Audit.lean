@@ -66,6 +66,7 @@ open Fresh
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack
+#print axioms Fresh.ScriptEscape.Dispatch.recursive
 #print axioms Fresh.ScriptList.Chunk.length
 #print axioms Fresh.ScriptList.Chunk.append_valid
 #print axioms Fresh.ScriptList.Chunk.append_items
@@ -8557,6 +8558,10 @@ end Fresh.Mono.Native
 #print axioms Fresh.Mono.Native.Arm.compiled
 #print axioms Fresh.Effect.Logic.append_assoc
 #print axioms Fresh.Effect.Logic.msplit_exact
+#print axioms Fresh.Effect.Logic.alternative_collect
+#print axioms Fresh.Effect.Logic.all_concat
+#print axioms Fresh.Effect.Logic.extend_restore
+#print axioms Fresh.Effect.Logic.split_alternative
 #print axioms Fresh.Effect.Logic.Found.next
 #print axioms Fresh.Effect.Logic.Found.shift
 #print axioms Fresh.Effect.Logic.exhausted

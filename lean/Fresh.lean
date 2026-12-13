@@ -18,6 +18,7 @@ import Fresh.TypeAlias
 import Fresh.ScriptHandler
 import Fresh.ScriptEscape
 import Fresh.ScriptDispatch
+import Fresh.LogicRest
 import Fresh.ScriptList
 import Fresh.ScriptSuffix
 import Fresh.ScriptPermission
