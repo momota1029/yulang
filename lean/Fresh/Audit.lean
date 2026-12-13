@@ -146,6 +146,13 @@ open Fresh
 #print axioms Fresh.ScriptPoly.count
 #print axioms Fresh.ScriptPoly.fetch
 #print axioms Fresh.ScriptPoly.compile
+#print axioms Fresh.ScriptFormat.instance_exact
+#print axioms Fresh.ScriptFormat.complete
+#print axioms Fresh.ScriptFormat.correct
+#print axioms Fresh.ScriptFormat.allocation
+#print axioms Fresh.ScriptFormat.size
+#print axioms Fresh.ScriptFormat.suffix
+#print axioms Fresh.ScriptFormat.simulate
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold

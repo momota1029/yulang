@@ -354,6 +354,17 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-ports
 ```
 
+## 文字列の埋め込みと整形
+
+[ScriptFormat](ScriptFormat.lean) は §3.1 と `yulang2-oracle:lib/std/core/fmt.yu`
+の基本型を扱う。`complete` は表示の種類ごとに、入力のすべてのタグで
+実装があることと入力型が許容範囲に入ることの同値を示す。`correct`、
+`allocation`、`size` は本文の切り詰め、符号と基数の接頭辞、左・内側・右の
+埋め草の量、出力の文字数を検証する。`simulate` は各式の要求と継続を含め、
+結果を逆順に蓄積して最後に連結する評価と参照評価の一致を示す。
+入力は解析済みの書式と各 role が生成する本文であり、数値から数字列への変換、
+バイト数、任意のユーザー定義の role 解決と Rust の実装自体は対象外。
+
 ## 注釈による多相再帰と抽象引数の消去
 
 [ScriptPoly](ScriptPoly.lean) は §4.2 と §4.7 に従い、抽象引数を一つ持ち、

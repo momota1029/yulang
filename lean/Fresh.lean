@@ -29,6 +29,7 @@ import Fresh.ScriptEcho
 import Fresh.ScriptError
 import Fresh.ScriptPacket
 import Fresh.ScriptPoly
+import Fresh.ScriptFormat
 import Fresh.ScriptBind
 import Fresh.ScriptEscape
 import Fresh.ScriptDispatch
