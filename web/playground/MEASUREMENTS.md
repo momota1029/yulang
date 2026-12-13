@@ -4,6 +4,30 @@
 旧版は `d4c8bc8fc` の playground 用の軽量な標準ライブラリ。
 両方とも release ビルド。単位は 1 回あたりの µs、表は中央値（最小–最大）。
 
+## 状態を渡す shallow handler
+
+新版は `bb7aaf469`。[ログの例](../../examples/10_effect_handler.yu)（347 バイト）
+は `out::say` を 2 回捕捉し、毎回ログ文字列を 1 引数として渡して再設置する。
+再設置時の引数の転送回数は状態を保持するスロット数に比例する。
+この入力で編集と再実行の遅延が旧版を上回るかを調べた。
+
+| 操作 | Yulang2 軽量版 | Yulang3 |
+|---|---:|---:|
+| 編集 | 114030.80 (111605.63–122207.38) | 4492.67 (3557.59–5348.53) |
+| 同じ入力で run | 37.43 (34.43–43.26) | 20.28 (16.78–22.55) |
+| 同じ入力で rerun | — | 88.81 (25.67–118.23) |
+
+最初の呼び出しは元の例をそのまま実行し、計測から除いた。予熱 1 組の後に
+新旧の実行順を入れ替えながら 3 組を計測した。各組で `my a = 1 + 2` の 1 を
+10 から 14 まで 5 回変え、最後のソースで `run` と新版の `rerun` を各 32 回実行。
+すべての呼び出しで標準出力が空であることと、戻り値の整数とログを照合した。
+新版の結果の再利用は同じ入力の `run` に限ることも検査した。
+実行環境と旧版の制約は下記と同じ。1 プロセス、4.24 秒。
+
+編集と同じ入力の `run` で新版の時間が短く、観測範囲は重ならなかった。
+旧版の公開 API では同じ入力で VM の再実行を強制できないため、`rerun` の
+新旧比較はできない。長いログや再設置回数を増やした場合の時間は未計測。
+
 ## 非決定探索とツアー
 
 新版は `db2540174`。旧版の [Nondet List](examples/yulang2-nondet-list.yu)
@@ -99,6 +123,7 @@ cargo install --version '=0.2.125' --locked --root "$d/tools" --bin wasm-bindgen
     echo '{"type":"module"}' > "$d/old-js/package.json"
 )
 timeout 180s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --search > "$d/search.jsonl"
+timeout 180s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state > "$d/state.jsonl"
 ```
 
 基本の 4 例は `--search` を外して実行する。旧計測の再現には

@@ -55,8 +55,20 @@ function searchCases() {
     });
 }
 
+function stateCase() {
+    const source = readFileSync(new URL("../../../examples/10_effect_handler.yu", import.meta.url), "utf8");
+    const before = "my a = 1 + 2";
+    assert.equal(source.split(before).length, 2);
+    const expected = n => `(${2*n+7}, "${n+2}\\n${n+5}\\n")`;
+    const edits = [10, 11, 12, 13, 14].map(n =>
+        [source.replace(before, `my a = ${n} + 2`), expected(n)]);
+    return {label: "listen", source, expected: expected(1), edits};
+}
+
 const search = process.argv[3] === "--search";
-const cases = search ? searchCases() : standard;
+const state = process.argv[3] === "--state";
+const checkReplay = search || state;
+const cases = state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -71,6 +83,11 @@ async function measure(build, sample) {
     }
     function verify(out, expected) {
         assert.ok(session ? !out.error : out.ok, JSON.stringify(out.error ?? out.diagnostics));
+        if (state) {
+            assert.equal(out.stdout, "");
+            assert.deepEqual(session ? out.roots : out.results.map(r => r.value), [expected]);
+            return;
+        }
         // Each example prints exactly one line per write. The old
         // playground numbers writes, while the new worker uses CLI stdout.
         let index = 0;
@@ -91,7 +108,7 @@ async function measure(build, sample) {
             elapsed += performance.now() - t;
             verify(output, expected);
             if (session) assert.equal(output.cached, false);
-            if (session && search) assert.equal(output.replayed, false);
+            if (session && checkReplay) assert.equal(output.replayed, false);
         }
         record(label + "/edit", edits.length, elapsed);
         const [source, expected] = edits.at(-1);
@@ -102,10 +119,10 @@ async function measure(build, sample) {
             elapsed += performance.now() - t;
             verify(output, expected);
             if (session) assert.equal(output.cached, true);
-            if (session && search) assert.equal(output.replayed, true);
+            if (session && checkReplay) assert.equal(output.replayed, true);
         }
         record(label + "/repeat", repeats, elapsed);
-        if (session && search) {
+        if (session && checkReplay) {
             // The legacy API cannot force a fresh VM on an image hit.
             elapsed = 0;
             for (let i = 0; i < repeats; i++) {
