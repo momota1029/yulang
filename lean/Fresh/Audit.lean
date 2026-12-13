@@ -201,6 +201,14 @@ open Fresh
 #print axioms Fresh.ScriptOrigin.exact
 #print axioms Fresh.ScriptOrigin.depth
 #print axioms Fresh.ScriptOrigin.compile
+#print axioms Fresh.ScriptDependencies.member
+#print axioms Fresh.ScriptDependencies.step
+#print axioms Fresh.ScriptDependencies.closed
+#print axioms Fresh.ScriptDependencies.unique
+#print axioms Fresh.ScriptDependencies.before
+#print axioms Fresh.ScriptDependencies.exact
+#print axioms Fresh.ScriptDependencies.visited
+#print axioms Fresh.ScriptDependencies.compile
 #print axioms Fresh.ScriptPermission.meet_allows
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch
