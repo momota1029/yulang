@@ -422,3 +422,15 @@ fn cli_run_depth_bounds_the_calls_and_never_controls_compilation() {
     assert!(deep.status.success());
     assert_eq!(deep.stdout, b"run roots [true]\n");
 }
+
+#[test]
+fn tuple_result_holes_leave_the_other_components_checked() {
+    assert_eq!(output("my a: (_, str) = (1, \"x\")\nsay a"), "(1, x)\n");
+    assert_eq!(
+        compile("my a: (_, str) = (1, true)\na")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}

@@ -237,7 +237,10 @@ impl Driver<'_> {
     }
 
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
-        if matches!(arg, Data::Never(_)) {
+        // §4.2. A hole can also be one component of a tuple annotation.
+        if matches!(arg, Data::Never(_))
+            || (ty.first_child().is_none() && tokens(ty).next().is_some_and(|t| t.text() == "_"))
+        {
             return Ok(arg);
         }
         if matches!(arg, Data::Variant(..) | Data::Symbol(..)) {
