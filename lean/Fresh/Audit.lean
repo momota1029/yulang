@@ -10122,6 +10122,7 @@ run_cmd do
   for name in [``Yulang.FiniteReachability.work, ``Yulang.FiniteReachability.reference,
       ``Yulang.CastGraph.Registry.find_exact, ``Yulang.Casts.accepts_exact,
       ``Fresh.Weak.Program.infer, ``Fresh.Weak.end_to_end,
+      ``Fresh.Initialization.agrees, ``Fresh.Initialization.cost,
       ``Fresh.Interval.UnionFlow.ListSpan.shared_reads, ``Fresh.Interval.UnionFlow.ListSpan.indexed_code,
       ``Fresh.Interval.UnionFlow.ListSpan.safe, ``Fresh.Interval.UnionFlow.ListSpan.file_iff,
       ``Fresh.Interval.UnionFlow.ListSpan.allocation_iff, ``Fresh.Interval.UnionFlow.ListSpan.indexed_as_code] do
@@ -10276,3 +10277,35 @@ def check (e : Expr) (a : Base) :=
 #guard check (indexedAs [.bool] 3 7 8 (.read 0) [.abort 2 (.lit 1 (.text "stop"))]) .int == some [.bool]
 #guard test (indexedAs [.bool] 3 7 8 (.lit 6 (.num 0)) [.abort 2 (.lit 1 (.text "stop"))]) == .abort "stop"
 end Fresh.Interval.UnionFlow.ListSpan.Tests
+
+#print axioms Fresh.Initialization.visit
+#print axioms Fresh.Initialization.project
+#print axioms Fresh.Initialization.remaining
+#print axioms Fresh.Initialization.ready
+#print axioms Fresh.Initialization.containment
+#print axioms Fresh.Initialization.at_site
+#print axioms Fresh.Initialization.sweep_bound
+#print axioms Fresh.Initialization.cost
+#print axioms Fresh.Initialization.sweep_exact
+#print axioms Fresh.Initialization.exact_check
+#print axioms Fresh.Initialization.ordered_at
+#print axioms Fresh.Initialization.sorted_schedule
+#print axioms Fresh.Initialization.ordered_iff
+#print axioms Fresh.Initialization.agrees
+
+namespace Fresh.Initialization.Tests
+open Yulang.EvaluationOrder.Examples
+#guard !(ordered forward []).1
+#guard !(ordered valueCycle []).1
+#guard (ordered laterLiteral []).1
+#guard (ordered functionCycle [⟨3,.reference 1⟩,⟨0,.reference 0⟩]).1
+def cycle : Yulang.FiniteReachability.Adj 3
+  | 0 => [1,1]
+  | 1 => [0,2]
+  | _ => []
+def init : Fin 3 → Nat
+  | 2 => 5
+  | _ => 0
+#guard check cycle init [⟨5,[0]⟩,⟨7,[0,1]⟩] == (true,7)
+#guard check cycle init [⟨4,[0]⟩,⟨7,[0,1]⟩] == (false,7)
+end Fresh.Initialization.Tests

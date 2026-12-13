@@ -24,6 +24,10 @@
   変換を必要としない注釈を命令列から消せる。[Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/lists.rs)
   は読み出しと別名だけに使うリストを連続したローカル変数に置く。CST からの変換と
   Rust のキャッシュの正しさは未証明である。
+  [初期化順](Initialization.lean) では計算する束縛から呼び出す関数の探索結果を再利用し、
+  `EvaluationOrder.Ordered` との同値と探索回数の上限を示した。
+  [Rust](../../crates/yu-core/src/effect/nominal/syntax/branch/initialization.rs) は
+  空リストを返す呼び出しの結果を捕捉した関数を検査する。一般のクロージャは対象外である。
   [名前付き enum の構築と分解](UnionCase.lean) では、同じ宣言の型引数を共有するタグを一つの区間で扱う。
   [Rust の変換](../../crates/yu-core/src/effect/nominal/syntax/branch/dispatch.rs) は各腕を関数にし、
   構築時に選んだタグから対応する腕を呼ぶ。再帰群と同じ型判断と保存形式を使う。腕の関数への変換は未証明。

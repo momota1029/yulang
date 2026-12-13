@@ -7,6 +7,7 @@ import Fresh.CapturedLocal
 import Fresh.SccSolver
 import Fresh.LinkedBlock
 import Fresh.LinkedPlan
+import Fresh.Initialization
 
 -- Structural constraints, methods and roles.
 import Fresh.IntervalNamedSolver
