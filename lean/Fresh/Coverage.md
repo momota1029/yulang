@@ -231,6 +231,17 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 解の個数自体、探索全体の計算量、Rust のキャッシュや参照カウント、ソースの
 型推論から VM への変換は含まない。
 
+[RunScriptLists](../RunScriptLists.lean) は葉を二つの異なる値または失敗とした
+深さ2以下の全147通りの探索木から、Yulang の入力、解の列、出力順を生成する。
+[照合器](../../crates/yu-core/examples/run_program/script_lists.rs) が通常の
+スクリプトとして実行し、さらに解の列を `for` で集計した結果も検査する。
+
+```sh
+(cd lean && lake build Fresh.ScriptList --wfail)
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
+```
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の
