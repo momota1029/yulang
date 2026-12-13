@@ -77,6 +77,9 @@ open Fresh
 #print axioms Fresh.ScriptQueue.Queue.credit
 #print axioms Fresh.ScriptQueue.weight
 #print axioms Fresh.ScriptQueue.exact
+#print axioms Fresh.ScriptConfig.step
+#print axioms Fresh.ScriptConfig.walk
+#print axioms Fresh.ScriptConfig.exact
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap

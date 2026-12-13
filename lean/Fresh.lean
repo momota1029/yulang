@@ -21,6 +21,7 @@ import Fresh.ScriptFair
 import Fresh.ScriptCall
 import Fresh.ScriptHandlerState
 import Fresh.ScriptQueue
+import Fresh.ScriptConfig
 import Fresh.ScriptLayout
 import Fresh.ScriptLayoutRun
 import Fresh.ScriptLayoutReplay

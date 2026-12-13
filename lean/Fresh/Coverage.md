@@ -550,6 +550,24 @@ cargo build --locked -p yu-core --features syntax --bin yulang
 (cd lean && lake env lean --trust=0 --run RunScriptFormat.lean --expected) | diff -u - target/format.out
 ```
 
+## 設定ファイルの検索
+
+[ScriptConfig](ScriptConfig.lean) は `yulang2-oracle:lib/std/text/config.yu` の
+`parse` と `get` を扱う。`exact` は任意の文字列、節名、キーを量化する。
+各節の項目を逆順に調べた結果と、読み込み順の三つ組を前から調べて最後の
+一致を残した結果は等しい。節の再開、空の節名や値、欠けたキーを含む。
+両側は行の分類を共有する。UTF-8 のバイト列からの復号、Rust の文字列命令、
+節一覧の公開表現とファイル入出力は証明の範囲外。
+
+[RunScriptConfig](../RunScriptConfig.lean) は 245 通りの入力を一つのループに渡す。
+各入力を実行時に解析し、7 件ずつの検索結果を節ごとの参照実装と照合する。
+
+```sh
+cargo build --locked -p yu-core --features syntax --bin yulang
+(cd lean && lake env lean --trust=0 --run RunScriptConfig.lean) | target/debug/yulang run - > target/config.out
+(cd lean && lake env lean --trust=0 --run RunScriptConfig.lean --expected) | diff -u - target/config.out
+```
+
 ## 注釈による多相再帰と抽象引数の消去
 
 [ScriptPoly](ScriptPoly.lean) は §4.2 と §4.7 に従い、抽象引数を一つ持ち、
