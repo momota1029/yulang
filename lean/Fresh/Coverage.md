@@ -70,6 +70,9 @@
   `Mixed.Chain.compile_iff` は各メソッドが要求する全ての role で同じ入力への
   `impl` が一意に決まることを追加条件とし、もとの命令列を保つ。
   `compile_congr` は同じ含意を持つ二つの前提グラフで成否と生成物が一致することを示す。
+  `Catalog.indexed_eq` は前提を満たさない role から逆向きに探索する判定との同値性を示す。
+  `reverse_work` によるキューの取り出し回数は、入力型ごとに前提の辺数の 2 倍以下である。
+  隣接先と候補の検索、診断用の走査はこの回数に含めない。
   [Rust の宣言の収集](../../crates/yu-core/src/effect/nominal/syntax/branch/methods/role.rs)
   と再帰群の出口への配置はこの証明の範囲外である。
   [呼び出し側での処理](../../crates/yu-core/src/effect/nominal/syntax/branch/producers.rs) は、

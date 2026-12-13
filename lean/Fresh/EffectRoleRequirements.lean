@@ -46,6 +46,73 @@ theorem find_iff (d r name i) :
   · rintro ⟨⟨a,k,u,v,eq,body⟩,ready⟩
     exact ⟨a,k,u,⟨v,ready a u⟩,eq,body⟩
 
+open Fresh.Interval.UnionFlow (reverse reversed linear walk)
+
+/-- Only a target of an edge can invalidate another role. The original
+    role itself is always checked directly at the method call. -/
+def failures (a : Nat) :=
+  (g.map Prod.snd).filter fun s => (single (w.visible s a)).isNone
+
+def blocked (a : Nat) := reach (reverse g) (w.failures g a)
+
+theorem blocked_iff (r a) :
+    r ∈ w.blocked g a ↔ ∃ s ∈ g.map Prod.snd,
+      Entails g r s ∧ single (w.visible s a) = none := by
+  simp only [blocked,failures,path,List.mem_filter,Option.isNone_iff_eq_none,reversed,entails_iff]
+  constructor
+  · rintro ⟨s,⟨m,bad⟩,h⟩
+    exact ⟨s,m,h,bad⟩
+  · rintro ⟨s,m,h,bad⟩
+    exact ⟨s,⟨m,bad⟩,h⟩
+
+theorem reverse_exact (r a) :
+    w.completeAt g r a = true ↔
+      (single (w.visible r a)).isSome = true ∧ r ∉ w.blocked g a := by
+  rw [completeAt_exact,blocked_iff]
+  constructor
+  · intro h
+    obtain ⟨k,hit⟩ := h r ((entails_iff ..).mpr .refl)
+    refine ⟨by simp [(single_exact ..).mpr hit],?_⟩
+    rintro ⟨s,_,e,bad⟩
+    obtain ⟨j,ok⟩ := h s e
+    rw [(single_exact ..).mpr ok] at bad
+    contradiction
+  · rintro ⟨hit,ok⟩ s e
+    have one : (single (w.visible s a)).isSome = true := by
+      cases (entails_iff ..).mp e with
+      | refl => exact hit
+      | next p m =>
+        cases h : single (w.visible s a) with
+        | some => rfl
+        | none => exact False.elim (ok ⟨s,List.mem_map.mpr ⟨_,m,rfl⟩,e,h⟩)
+    simpa only [Option.isSome_iff_exists,single_exact] using one
+
+/-- Queue removals per distinct input head for the whole catalog,
+    counting duplicate edges. This excludes table and adjacency lookup. -/
+theorem reverse_work (a) :
+    (walk (reverse g) [] (w.failures g a)).pops ≤ 2 * g.length := by
+  have h := linear (reverse g) (w.failures g a)
+  have m : (w.failures g a).length ≤ g.length :=
+    Nat.le_trans (List.length_filter_le ..) (by simp)
+  simp only [reverse,List.length_map] at h ⊢
+  omega
+
+def indexed : Catalog n :=
+  let unavailable := w.blocked g
+  {w with visible := fun r a =>
+    if (single (w.visible r a)).isSome && decide (r ∉ unavailable a)
+    then w.visible r a else []}
+
+theorem indexed_eq : w.indexed g = w.requiring g := by
+  have same : w.completeAt g = fun r a =>
+      (single (w.visible r a)).isSome && decide (r ∉ w.blocked g a) := by
+    funext r a
+    apply Bool.eq_iff_iff.mpr
+    simp only [reverse_exact,Bool.and_eq_true,decide_eq_true_eq]
+  unfold requiring
+  rw [same]
+  rfl
+
 end Catalog
 
 def Available (c : Scope n) (s : Summary n) :=

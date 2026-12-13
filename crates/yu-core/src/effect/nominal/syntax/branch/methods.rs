@@ -109,6 +109,7 @@ impl Methods {
         for instance in instances {
             methods.instance(lib, types, &instance)?;
         }
+        methods.roles.index_requirements();
         for (parent, arg, body) in pending {
             let handler = methods.handler(lib, types, parent, &arg, &body)?;
             methods.bodies.push(handler);

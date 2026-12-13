@@ -223,6 +223,28 @@ impl Ring int:
 }
 
 #[test]
+fn a_cycle_needs_concrete_implementations_for_the_current_input_only() {
+    let decl = "role Decode 'a:
+    where 'a: Base
+    type value
+    our a.decode: value
+role Base 'a:
+    where 'a: Decode
+    type value
+    our a.identity: value
+impl Base int:
+    type value = int
+    our n.identity = n
+";
+    let both = format!("{decl}{TO_BIT}{TO_NUM}");
+    check(&format!("{both}(0).decode"), Base::Bool, Value::Bit(true));
+    reject(
+        &format!("{both}(0).decode.decode"),
+        Cause::Unknown("Base".into()),
+    );
+}
+
+#[test]
 fn homogeneous_chain_emits_every_call_in_order() {
     let p = compile("my f x = x + 1 + 1 + 1\nf 4");
     let json = serde_json::to_value(p.image()).unwrap();

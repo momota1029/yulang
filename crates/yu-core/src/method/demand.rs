@@ -61,6 +61,46 @@ impl Requirements {
         todo
     }
 
+    /// Index failures for a fixed visibility scope, once per distinct head
+    /// with a local implementation. The caller checks the root itself.
+    /// See Fresh.Effect.Branch.Method.Mixed.Catalog.reverse_exact.
+    pub fn blocked<H: Copy + Eq + std::hash::Hash>(
+        &self,
+        heads: impl IntoIterator<Item = H>,
+        mut unique: impl FnMut(u64, H) -> bool,
+    ) -> HashSet<(u64, H)> {
+        let mut blocked = HashSet::new();
+        if self.0.is_empty() {
+            return blocked;
+        }
+        let mut users: HashMap<u64, Vec<u64>> = HashMap::new();
+        for (&role, needs) in &self.0 {
+            for &s in needs {
+                users.entry(s).or_default().push(role);
+            }
+        }
+        let mut todo = Vec::new();
+        for head in heads.into_iter().collect::<HashSet<_>>() {
+            for &s in users.keys() {
+                if !unique(s, head) {
+                    blocked.insert((s, head));
+                    todo.push(s);
+                }
+            }
+            while let Some(s) = todo.pop() {
+                if let Some(parents) = users.get(&s) {
+                    todo.extend(
+                        parents
+                            .iter()
+                            .copied()
+                            .filter(|&p| blocked.insert((p, head))),
+                    );
+                }
+            }
+        }
+        blocked
+    }
+
     /// Partition before asking for implementations. Group constraints can
     /// be fed back to the interval solver even for blocked requests.
     pub fn group(&self, items: &[Demand]) -> Vec<Group> {

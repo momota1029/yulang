@@ -19,7 +19,8 @@ pub(super) struct Catalog {
     declarations: HashMap<String, Role>,
     visible: HashMap<(u64, Head), Vec<usize>>,
     bodies: Vec<HashMap<u64, Instr>>,
-    needs: HashMap<u64, Vec<u64>>,
+    needs: crate::method::demand::Requirements,
+    blocked: HashSet<(u64, Head)>,
     labels: Vec<String>,
 }
 
@@ -38,20 +39,23 @@ impl Catalog {
     /// An inherited requirement is directed and preserves the input.
     /// Resolve after all headers, including forward references.
     pub(super) fn connect(&mut self, edges: Vec<(u64, Node)>) -> Result<(), Diagnostic> {
-        let mut graph = crate::method::demand::Requirements::default();
         for (r, target) in edges {
             let name = plain_type(&target)?;
             let s = self
                 .declarations
                 .get(&name)
                 .ok_or_else(|| unknown(&target))?;
-            graph.require(r, s.id);
-            self.needs.entry(r).or_default();
-        }
-        for (&r, list) in &mut self.needs {
-            *list = graph.reachable(r);
+            self.needs.require(r, s.id);
         }
         Ok(())
+    }
+
+    /// Freeze after collecting every visible instance in this scope.
+    pub(super) fn index_requirements(&mut self) {
+        let heads = self.visible.keys().map(|&(_, head)| head);
+        self.blocked = self.needs.blocked(heads, |r, a| {
+            matches!(self.visible.get(&(r, a)).map(Vec::as_slice), Some([_]))
+        });
     }
 
     pub(super) fn choose(
@@ -73,7 +77,9 @@ impl Catalog {
             Some([k]) => *k,
             _ => return Err(error(site, Cause::Ambiguous(identifier(site)?))),
         };
-        if let Some(needs) = self.needs.get(&r) {
+        if self.blocked.contains(&(r, first)) {
+            // Recover the first witness in declaration order only on failure.
+            let needs = self.needs.reachable(r);
             let mut missing = None;
             for &needed in &needs[1..] {
                 match self.visible.get(&(needed, first)).map(Vec::as_slice) {

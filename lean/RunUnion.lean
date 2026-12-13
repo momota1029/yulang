@@ -312,12 +312,12 @@ def compare : IO Unit := do
     let ids := if edges == [(1,0)] then [] else [1]
     let impl := if ids.isEmpty then "" else baseImpl
     for fuel in [1,10,21,128] do
-      let some a := chain.compile ((withBase ids).requiring edges) fuel | throw (IO.userError decl)
+      let some a := chain.compile ((withBase ids).indexed edges) fuel | throw (IO.userError decl)
       sample (decl ++ bitImpl ++ impl ++ acts ++ src) (fun _ => ⟨0,.action 1 a⟩) [0] fuel
   for (decl,edges,ids,cause,label) in [(base,[(0,1)],[],"Unknown","Base"),
       (base ++ baseImpl ++ baseImpl,[(0,1)],[1,3],"Ambiguous","Base"),
       (indirect ++ baseImpl ++ seed,[(0,1),(1,2)],[1],"Unknown","Seed")] do
-    if (chain.lower ((withBase ids).requiring edges)).isSome then throw (IO.userError decl)
+    if (chain.lower ((withBase ids).indexed edges)).isSome then throw (IO.userError decl)
     reportCase (requiring ++ bitImpl ++ decl ++ acts ++ src) 128 (some (Json.mkObj [(cause,.str label)]))
       none #[] #[] []
   let positives := [(role ++ bitImpl,[0]), (natImpl ++ role,[1])]

@@ -1,5 +1,48 @@
 use yu_core::method::demand::{Bounds, Demand, Requirements};
 
+#[test]
+fn reverse_index_matches_forward_search_for_every_three_role_graph() {
+    // A head's bits say which roles have one visible implementation.
+    let unique = |role: u64, head: u8| head & (1 << role) != 0;
+    for edges in 0..512 {
+        let mut graph = Requirements::default();
+        for i in 0..9 {
+            if edges & (1 << i) != 0 {
+                graph.require(i / 3, i % 3);
+            }
+        }
+        let bad = graph.blocked(0..8, unique);
+        for role in 0..3 {
+            let needs = graph.reachable(role);
+            for head in 0..8 {
+                assert_eq!(
+                    unique(role, head) && !bad.contains(&(role, head)),
+                    needs.iter().all(|&r| unique(r, head)),
+                    "edges={edges} role={role} head={head}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn long_path_checks_each_prerequisite_once_per_distinct_head() {
+    let mut graph = Requirements::default();
+    let n = 4096;
+    for i in 0..n {
+        graph.require(i, i + 1);
+        graph.require(i, i + 1);
+    }
+    let mut checked = 0;
+    let bad = graph.blocked([0, 1, 0], |role, head| {
+        checked += 1;
+        role != n || head == 1
+    });
+    assert_eq!(checked, 2 * n);
+    assert_eq!(bad.len() as u64, n + 1);
+    assert!(bad.contains(&(0, 0)));
+}
+
 fn var(center: u64, upper: &[u64]) -> Bounds {
     Bounds {
         center,

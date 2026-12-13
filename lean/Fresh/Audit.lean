@@ -10557,6 +10557,10 @@ def requiringBase (ids : List Nat) : Catalog 0 :=
 end Fresh.Effect.Branch.Method.Mixed.Tests
 
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.completeAt_exact
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.blocked_iff
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.reverse_exact
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.reverse_work
+#print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.indexed_eq
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.unique_iff
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.find_iff
 #print axioms Fresh.Effect.Branch.Method.Mixed.pick_iff
