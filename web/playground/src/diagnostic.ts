@@ -1,0 +1,167 @@
+export function renderDiagnosticSourceFrame(
+    source: string,
+    start: number,
+    end: number,
+): HTMLElement {
+    const frameData = extractSourceFrame(source, start, end);
+    const frame = diagnosticElement("diagnostic-source-frame");
+    const sourceRow = diagnosticElement("diagnostic-source-row");
+    const lineNumber = diagnosticElement(
+        "diagnostic-source-gutter",
+        String(frameData.lineNumber),
+    );
+    lineNumber.setAttribute("aria-hidden", "true");
+    const sourceText = document.createElement("code");
+    sourceText.className = "diagnostic-source-text";
+    const markedText = frameData.lineText.slice(
+        frameData.startColumn,
+        frameData.endColumn,
+    );
+    sourceText.append(frameData.lineText.slice(0, frameData.startColumn));
+    if (markedText.length > 0) {
+        sourceText.append(
+            diagnosticElement("diagnostic-source-range", markedText),
+        );
+    }
+    sourceText.append(frameData.lineText.slice(frameData.endColumn));
+    sourceRow.append(lineNumber, sourceText);
+    frame.append(sourceRow);
+
+    if (frameData.continuedLineCount > 0) {
+        const truncationRow = diagnosticElement(
+            "diagnostic-source-row diagnostic-source-truncation-row",
+        );
+        const truncationGutter = diagnosticElement("diagnostic-source-gutter");
+        truncationGutter.setAttribute("aria-hidden", "true");
+        const lines = frameData.continuedLineCount === 1 ? "line" : "lines";
+        truncationRow.append(
+            truncationGutter,
+            diagnosticElement(
+                "diagnostic-source-truncation",
+                `+${frameData.continuedLineCount} more ${lines}`,
+            ),
+        );
+        frame.append(truncationRow);
+    }
+
+    return frame;
+}
+
+function diagnosticElement(className: string, text?: string): HTMLSpanElement {
+    const element = document.createElement("span");
+    element.className = className;
+    if (text !== undefined) {
+        element.textContent = text;
+    }
+    return element;
+}
+
+type SourcePosition = {
+    line: number;
+    column: number;
+    index: number;
+};
+
+type SourceFrame = {
+    lineText: string;
+    lineNumber: number;
+    /** Zero-based UTF-16 offsets into lineText, suitable for String#slice. */
+    startColumn: number;
+    endColumn: number;
+    continuedLineCount: number;
+};
+
+function extractSourceFrame(
+    source: string,
+    start: number,
+    end: number,
+): SourceFrame {
+    const startOffset = clampSourceByteOffset(start);
+    const endOffset = Math.max(startOffset, clampSourceByteOffset(end));
+    const startPosition = sourcePositionAtByteOffset(source, startOffset);
+    const endPosition = sourcePositionAtByteOffset(source, endOffset);
+    const previousLineBreak =
+        startPosition.index === 0
+            ? -1
+            : source.lastIndexOf("\n", startPosition.index - 1);
+    const lineStart = previousLineBreak + 1;
+    const nextLineBreak = source.indexOf("\n", startPosition.index);
+    let lineEnd = nextLineBreak === -1 ? source.length : nextLineBreak;
+    if (lineEnd > lineStart && source.charCodeAt(lineEnd - 1) === 0x0d) {
+        lineEnd -= 1;
+    }
+
+    const lineText = source.slice(lineStart, lineEnd);
+    const startColumn = Math.min(
+        Math.max(0, startPosition.index - lineStart),
+        lineText.length,
+    );
+    const endColumn =
+        startPosition.line === endPosition.line
+            ? Math.min(
+                  Math.max(startColumn, endPosition.index - lineStart),
+                  lineText.length,
+              )
+            : lineText.length;
+
+    return {
+        lineText,
+        lineNumber: startPosition.line,
+        startColumn,
+        endColumn,
+        continuedLineCount: Math.max(
+            0,
+            endPosition.line - startPosition.line,
+        ),
+    };
+}
+
+function sourcePositionAtByteOffset(
+    source: string,
+    targetOffset: number,
+): SourcePosition {
+    const clampedTargetOffset = clampSourceByteOffset(targetOffset);
+    let byteOffset = 0;
+    let line = 1;
+    let column = 1;
+    let index = 0;
+    while (index < source.length) {
+        const codePoint = source.codePointAt(index);
+        if (codePoint === undefined) {
+            break;
+        }
+        const byteLength = utf8ByteLengthOfCodePoint(codePoint);
+        if (byteOffset + byteLength > clampedTargetOffset) {
+            break;
+        }
+        byteOffset += byteLength;
+        index += codePoint > 0xffff ? 2 : 1;
+        if (codePoint === 0x0a) {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    return { line, column, index };
+}
+
+function clampSourceByteOffset(offset: number): number {
+    if (!Number.isFinite(offset)) {
+        return 0;
+    }
+    return Math.max(0, offset);
+}
+
+function utf8ByteLengthOfCodePoint(codePoint: number): number {
+    if (codePoint <= 0x7f) {
+        return 1;
+    }
+    if (codePoint <= 0x7ff) {
+        return 2;
+    }
+    if (codePoint <= 0xffff) {
+        return 3;
+    }
+    return 4;
+}

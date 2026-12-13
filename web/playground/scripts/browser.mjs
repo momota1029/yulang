@@ -1,0 +1,76 @@
+// Serve the production bundle on loopback for one browser session.
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { preview } from "vite";
+
+const server = await preview({preview: {host: "127.0.0.1", port: 0}});
+let browser;
+try {
+    browser = await chromium.launch({executablePath: process.env.CHROMIUM});
+    const page = await browser.newPage({locale: "en-US"});
+    page.setDefaultTimeout(10_000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(String(e)));
+    await page.goto(server.resolvedUrls.local[0]);
+    const source = page.locator("#source");
+    const result = page.locator("#result");
+    const button = page.locator("#run-button");
+    const ready = () => page.waitForFunction(() => {
+        const result = document.querySelector("#result");
+        return result && result.textContent && !result.hasAttribute("aria-busy");
+    });
+    await ready();
+    assert.match(await result.textContent(), /GET color/);
+    const examples = page.locator(".example-button");
+    const rejected = new Map([
+        ["Type Mismatch", "InconsistentTypes"],
+        ["Parameter Provenance", "InconsistentTypes"],
+        ["Tuple Arity", "Arity"],
+    ]);
+    const count = await examples.count();
+    assert.ok(count >= 19);
+    for (let i = 0; i < count; i++) {
+        const choice = examples.nth(i);
+        const name = await choice.textContent();
+        await choice.click();
+        await ready();
+        const actual = await result.textContent();
+        assert.equal(await result.evaluate(e => e.classList.contains("is-error")),
+            rejected.has(name), name + " → " + actual);
+        if (rejected.has(name)) {
+            assert.ok(actual.includes(rejected.get(name)), name);
+            assert.equal(await page.locator(".diagnostic-source-range").count(), 1, name);
+            rejected.delete(name);
+        }
+        if (name === "Nondet List (explicit)") assert.ok(actual.startsWith("[5, 6, 7, 6, 7, 8, 7, 8, 9]"));
+        if (name === "All Paths") assert.match(actual, /\[11, 12, 21, 22\]\n66/);
+        if (name === "Types") {
+            assert.equal(await page.locator("#types").textContent(),
+                "id: 'a -> 'a\nanswer: int\nname: str\npair: (int, str)");
+        }
+    }
+    assert.equal(rejected.size, 0);
+    await page.locator('[data-language-choice="ja"]').click();
+    await page.locator('[data-theme-choice="dark"]').click();
+    await page.locator("#example-search").fill("名前付き");
+    assert.equal(await examples.count(), 1);
+    await examples.first().click();
+    await ready();
+    assert.match(await result.textContent(), /^1\n9\n12/);
+    await source.fill("// 日本語 🦋\nbad_name");
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await page.locator(".diagnostic-source-range").textContent(), "bad_name");
+    await source.fill("for i in 1..1000000000:\n    i + 1");
+    await button.click();
+    await page.getByRole("button", {name: "停止", exact: true}).click();
+    await source.fill("21 * 2");
+    await button.click();
+    await ready();
+    assert.equal(await result.textContent(), "評価: 42");
+    assert.deepEqual(errors, []);
+    console.log(count, "examples, language, search, diagnostics, cancellation and rerun passed");
+} finally {
+    await browser?.close();
+    await server.close();
+}

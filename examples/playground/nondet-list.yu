@@ -1,0 +1,16 @@
+// Branch once per candidate. Resume both sides with an explicit shallow handler.
+act nondet:
+    our branch: () -> bool
+    our reject: () -> never
+
+my each xs = sub:
+    for x in xs:
+        if nondet::branch(): return x
+    nondet::reject()
+
+my collect (x: [nondet] _) = catch x:
+    nondet::branch(), k -> collect(k true) + collect(k false)
+    nondet::reject(), _ -> []
+    v -> [v]
+
+say: collect: each [1, 2, 3] + each [4, 5, 6]

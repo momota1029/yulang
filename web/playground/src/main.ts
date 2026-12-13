@@ -1,0 +1,563 @@
+import { examples, type Category, type CategoryFilter } from "./examples";
+import { highlight } from "./highlight";
+import { renderDiagnosticSourceFrame } from "./diagnostic";
+import type { Response } from "./response";
+import "./style.css";
+
+type Lang = "ja" | "en";
+
+type ThemeChoice = "system" | "light" | "dark";
+
+type ResolvedTheme = "light" | "dark";
+
+type MessageKey =
+    | "run"
+    | "stop"
+    | "spec"
+    | "running"
+    | "result"
+    | "types"
+    | "typesAria"
+    | "examples"
+    | "exampleSearchPlaceholder"
+    | "exampleSearchAria"
+    | "exampleCategoriesAria"
+    | "allExamples"
+    | "noMatchingExamples"
+    | "noOutput"
+    | "noExportedTypes"
+    | "unavailable"
+    | "notRunYet"
+    | "resultLine"
+    | "themeSystem"
+    | "themeLight"
+    | "themeDark";
+
+const messages: Record<Lang, Record<MessageKey, string>> = {
+    ja: {
+        run: "実行",
+        stop: "停止",
+        spec: "仕様",
+        running: "実行中",
+        result: "評価",
+        types: "型",
+        typesAria: "型推論",
+        examples: "例",
+        exampleSearchPlaceholder: "例を検索",
+        exampleSearchAria: "例を名前で検索",
+        exampleCategoriesAria: "例のカテゴリ",
+        allExamples: "すべて",
+        noMatchingExamples: "条件に合う例はありません。",
+        noOutput: "(出力なし)",
+        noExportedTypes: "(表示できる公開型なし)",
+        unavailable: "(型の表示は未対応)",
+        notRunYet: "実行すると結果がここに表示されます。",
+        resultLine: "評価",
+        themeSystem: "自動",
+        themeLight: "ライト",
+        themeDark: "ダーク",
+    },
+    en: {
+        run: "Run",
+        stop: "Stop",
+        spec: "Specification",
+        running: "Running",
+        result: "Eval",
+        types: "Types",
+        typesAria: "Type inference",
+        examples: "Examples",
+        exampleSearchPlaceholder: "Search examples",
+        exampleSearchAria: "Search examples by name",
+        exampleCategoriesAria: "Example categories",
+        allExamples: "All",
+        noMatchingExamples: "No examples match these filters.",
+        noOutput: "(no output)",
+        noExportedTypes: "(no public types to display)",
+        unavailable: "(type display unavailable)",
+        notRunYet: "Run the program to show results here.",
+        resultLine: "Eval",
+        themeSystem: "Auto",
+        themeLight: "Light",
+        themeDark: "Dark",
+    },
+};
+
+const CATEGORY_LABELS: Record<Category, Record<Lang, string>> = {
+    basics: { ja: "基礎", en: "Basics" },
+    data: { ja: "データ", en: "Data" },
+    control: { ja: "制御構造", en: "Control Flow" },
+    effects: { ja: "エフェクト", en: "Effects" },
+    io: { ja: "IO・設定", en: "I/O & Config" },
+    errors: { ja: "エラー例", en: "Error Examples" },
+};
+
+const categories: readonly Category[] = [
+    "basics",
+    "data",
+    "control",
+    "effects",
+    "io",
+    "errors",
+];
+
+const sourceInput = requireElement<HTMLTextAreaElement>("#source");
+const runButton = requireElement<HTMLButtonElement>("#run-button");
+const result = requireElement<HTMLPreElement>("#result");
+const types = requireElement<HTMLPreElement>("#types");
+const exampleSearch = requireElement<HTMLInputElement>("#example-search");
+const exampleCategoryButtons = requireElement<HTMLDivElement>(
+    "#example-category-buttons",
+);
+const exampleButtons = requireElement<HTMLDivElement>("#example-buttons");
+const exampleEmpty = requireElement<HTMLParagraphElement>("#example-empty");
+const editorSurface = requireElement<HTMLDivElement>(".editor-surface");
+const editorHighlight = requireElement<HTMLPreElement>("#editor-highlight");
+const editorHighlightContent = requireElement<HTMLElement>(
+    "#editor-highlight-content",
+);
+const languageButtons = document.querySelectorAll<HTMLButtonElement>(
+    "[data-language-choice]",
+);
+const themeButtons = document.querySelectorAll<HTMLButtonElement>(
+    "[data-theme-choice]",
+);
+const themeMediaQuery =
+    typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : undefined;
+const translatableNodes = document.querySelectorAll<HTMLElement>("[data-i18n]");
+const translatableAriaNodes =
+    document.querySelectorAll<HTMLElement>("[data-i18n-aria]");
+let pendingRenderColor = 0;
+let activeExampleIndex = 0;
+let activeExampleCategory: CategoryFilter = "all";
+let exampleSearchQuery = "";
+let activeLang = resolveInitialLang();
+let activeTheme: ThemeChoice = resolveInitialTheme();
+let worker: Worker | undefined;
+let isRunning = false;
+let latestRun: { output: Response; source: string } | undefined;
+
+setupI18n();
+setupTheme();
+setupExampleButtons();
+loadExample(0);
+runSource();
+
+sourceInput.addEventListener("input", () => {
+    invalidateRun();
+    scheduleRenderColor();
+});
+sourceInput.addEventListener("scroll", keepSourceScrollAtOrigin);
+sourceInput.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        runSource();
+    }
+});
+window.addEventListener("resize", syncEditorLayout);
+runButton.addEventListener("click", () => isRunning ? invalidateRun() : runSource());
+
+function invalidateRun(): void {
+    if (isRunning) {
+        worker?.terminate();
+        worker = undefined;
+        isRunning = false;
+        updateRunButton();
+    }
+    if (latestRun || result.hasAttribute("aria-busy")) {
+        latestRun = undefined;
+        renderNotRunYet();
+    }
+}
+
+function runSource(): void {
+    invalidateRun();
+    const source = sourceInput.value;
+    renderColor();
+    showRunLoading();
+    try {
+        const active = worker ??= new Worker(new URL("./run-worker.ts", import.meta.url), {
+            type: "module",
+        });
+        active.onmessage = ({data}: MessageEvent<Response>) => {
+            if (active !== worker) return;
+            if (data.failed) {
+                worker.terminate();
+                worker = undefined;
+            }
+            finish(source, data);
+        };
+        active.onerror = (event) => {
+            if (active !== worker) return;
+            worker.terminate();
+            worker = undefined;
+            finish(source, {failed: event.message || "Worker error"});
+        };
+        active.postMessage(source);
+    } catch (error) {
+        finish(source, {failed: String(error)});
+    }
+}
+
+function finish(source: string, output: Response): void {
+    isRunning = false;
+    latestRun = { source, output };
+    updateRunButton();
+    renderRunOutput();
+}
+
+function renderRunOutput(): void {
+    if (!latestRun || isRunning) return;
+    const {source, output} = latestRun;
+    for (const pane of [result, types]) {
+        pane.classList.remove("is-loading");
+        pane.removeAttribute("aria-busy");
+        pane.classList.toggle("is-error", !!output.failed || !!output.error);
+        pane.replaceChildren();
+    }
+    if (output.failed !== undefined) {
+        result.textContent = output.failed;
+        return;
+    }
+    if (output.error) {
+        const { start, end, message } = output.error;
+        result.textContent = output.stdout + message;
+        if (start !== null && end !== null) {
+            result.append(renderDiagnosticSourceFrame(source, start, end));
+        }
+        return;
+    }
+    const parts = output.stdout.length ? [output.stdout.replace(/\n$/, "")] : [];
+    output.roots.forEach((value, index) => {
+        const number = output.roots.length > 1 ? " " + (index + 1) : "";
+        parts.push(t("resultLine") + number + ": " + value);
+    });
+    result.textContent = parts.length ? parts.join("\n") : t("noOutput");
+    types.textContent = output.types.length
+        ? output.types.map(([name, ty]) => name + ": " + (ty ?? t("unavailable"))).join("\n")
+        : t("noExportedTypes");
+    console.debug("Yulang", {cached: output.cached, workerMs: output.workerMs});
+}
+function setupI18n(): void {
+    languageButtons.forEach((button) => {
+        const lang = button.dataset.languageChoice;
+        if (lang !== "ja" && lang !== "en") {
+            return;
+        }
+        button.addEventListener("click", () => {
+            setLanguage(lang);
+        });
+    });
+    applyLanguage();
+}
+
+function setupTheme(): void {
+    themeButtons.forEach((button) => {
+        const choice = button.dataset.themeChoice;
+        if (!isThemeChoice(choice)) {
+            return;
+        }
+        button.addEventListener("click", () => {
+            setTheme(choice);
+        });
+    });
+    applyTheme();
+    if (themeMediaQuery) {
+        const onChange = () => {
+            if (activeTheme === "system") {
+                applyTheme();
+            }
+        };
+        if (typeof themeMediaQuery.addEventListener === "function") {
+            themeMediaQuery.addEventListener("change", onChange);
+        } else if (
+            typeof (
+                themeMediaQuery as MediaQueryList & {
+                    addListener?: (handler: () => void) => void;
+                }
+            ).addListener === "function"
+        ) {
+            (
+                themeMediaQuery as MediaQueryList & {
+                    addListener: (handler: () => void) => void;
+                }
+            ).addListener(onChange);
+        }
+    }
+}
+
+function setTheme(choice: ThemeChoice): void {
+    if (activeTheme === choice) {
+        return;
+    }
+    activeTheme = choice;
+    try {
+        localStorage.setItem("yulang-playground-theme", choice);
+    } catch (error) {
+        console.warn("Yulang theme persistence failed", error);
+    }
+    applyTheme();
+}
+
+function applyTheme(): void {
+    const resolved = resolveTheme(activeTheme);
+    document.documentElement.dataset.theme = activeTheme;
+    document.documentElement.dataset.resolvedTheme = resolved;
+    themeButtons.forEach((button) => {
+        const choice = button.dataset.themeChoice;
+        const isActive = choice === activeTheme;
+        button.classList.toggle("is-active", isActive);
+        button.setAttribute("aria-pressed", String(isActive));
+    });
+}
+
+function resolveTheme(choice: ThemeChoice): ResolvedTheme {
+    if (choice === "system") {
+        return themeMediaQuery?.matches ? "dark" : "light";
+    }
+    return choice;
+}
+
+function resolveInitialTheme(): ThemeChoice {
+    const stored =
+        typeof localStorage !== "undefined"
+            ? localStorage.getItem("yulang-playground-theme")
+            : null;
+    return isThemeChoice(stored) ? stored : "system";
+}
+
+function isThemeChoice(value: unknown): value is ThemeChoice {
+    return value === "system" || value === "light" || value === "dark";
+}
+
+function setLanguage(lang: Lang): void {
+    if (activeLang === lang) {
+        return;
+    }
+    activeLang = lang;
+    localStorage.setItem("yulang-playground-lang", lang);
+    applyLanguage();
+    renderExamplePicker();
+    renderRunOutput();
+}
+
+function applyLanguage(): void {
+    document.documentElement.lang = activeLang;
+    document.documentElement.dataset.lang = activeLang;
+    translatableNodes.forEach((node) => {
+        const key = node.dataset.i18n;
+        if (isMessageKey(key)) {
+            node.textContent = t(key);
+        }
+    });
+    translatableAriaNodes.forEach((node) => {
+        const key = node.dataset.i18nAria;
+        if (isMessageKey(key)) {
+            node.setAttribute("aria-label", t(key));
+        }
+    });
+    languageButtons.forEach((button) => {
+        const isActive = button.dataset.languageChoice === activeLang;
+        button.classList.toggle("is-active", isActive);
+        button.setAttribute("aria-pressed", String(isActive));
+    });
+    exampleSearch.placeholder = t("exampleSearchPlaceholder");
+    exampleSearch.setAttribute("aria-label", t("exampleSearchAria"));
+    updateRunButton();
+    if (isRunning) {
+        result.textContent = t("running");
+        types.textContent = t("running");
+    } else if (!latestRun) {
+        renderNotRunYet();
+    }
+}
+
+function setupExampleButtons(): void {
+    exampleSearch.addEventListener("input", () => {
+        exampleSearchQuery = exampleSearch.value.trim().toLocaleLowerCase();
+        renderExampleButtons();
+    });
+    renderExamplePicker();
+}
+
+function renderExamplePicker(): void {
+    renderExampleCategoryButtons();
+    renderExampleButtons();
+}
+
+function renderExampleCategoryButtons(): void {
+    const filters: readonly CategoryFilter[] = ["all", ...categories];
+    const fragment = document.createDocumentFragment();
+    filters.forEach((category) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "example-category-button";
+        button.classList.toggle("is-active", category === activeExampleCategory);
+        button.setAttribute(
+            "aria-pressed",
+            String(category === activeExampleCategory),
+        );
+        button.textContent =
+            category === "all"
+                ? t("allExamples")
+                : CATEGORY_LABELS[category][activeLang];
+        button.addEventListener("click", () => {
+            activeExampleCategory = category;
+            renderExamplePicker();
+        });
+        fragment.append(button);
+    });
+    exampleCategoryButtons.replaceChildren(fragment);
+}
+
+function renderExampleButtons(): void {
+    const visibleExamples = examples
+        .map((example, index) => ({ example, index }))
+        .filter(({ example }) => {
+            const matchesCategory =
+                activeExampleCategory === "all" ||
+                example.category === activeExampleCategory;
+            const matchesSearch =
+                exampleSearchQuery === "" ||
+                Object.values(example.label).some((label) =>
+                    label.toLocaleLowerCase().includes(exampleSearchQuery),
+                );
+            return matchesCategory && matchesSearch;
+        });
+    const fragment = document.createDocumentFragment();
+    visibleExamples.forEach(({ example, index }) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "example-button";
+        button.dataset.exampleIndex = String(index);
+        button.textContent = example.label[activeLang];
+        button.classList.toggle("is-active", index === activeExampleIndex);
+        button.addEventListener("click", () => {
+            loadExample(index);
+            runSource();
+            sourceInput.focus();
+        });
+        fragment.append(button);
+    });
+    exampleButtons.replaceChildren(fragment);
+    exampleEmpty.hidden = visibleExamples.length > 0;
+    exampleEmpty.textContent = t("noMatchingExamples");
+}
+
+function loadExample(index: number): void {
+    activeExampleIndex = index;
+    sourceInput.value = examples[index].source;
+    editorSurface.scrollTop = 0;
+    editorSurface.scrollLeft = 0;
+    keepSourceScrollAtOrigin();
+    updateExampleButtonState();
+}
+
+function updateExampleButtonState(): void {
+    exampleButtons.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
+        const index = Number(button.dataset.exampleIndex);
+        const example = examples[index];
+        if (!example) {
+            return;
+        }
+        button.textContent = example.label[activeLang];
+        button.classList.toggle("is-active", index === activeExampleIndex);
+    });
+}
+
+function showRunLoading(): void {
+    isRunning = true;
+    updateRunButton();
+    result.classList.remove("is-error");
+    types.classList.remove("is-error");
+    result.classList.add("is-loading");
+    types.classList.add("is-loading");
+    result.setAttribute("aria-busy", "true");
+    types.setAttribute("aria-busy", "true");
+    result.textContent = t("running");
+    types.textContent = t("running");
+}
+
+function renderNotRunYet(): void {
+    result.classList.remove("is-error", "is-loading");
+    types.classList.remove("is-error", "is-loading");
+    result.removeAttribute("aria-busy");
+    types.removeAttribute("aria-busy");
+    result.textContent = t("notRunYet");
+    types.textContent = "";
+}
+
+function updateRunButton(): void {
+    runButton.textContent = isRunning ? t("stop") : t("run");
+    runButton.classList.toggle("is-loading", isRunning);
+    runButton.setAttribute("aria-busy", String(isRunning));
+}
+
+function scheduleRenderColor(): void {
+    if (pendingRenderColor !== 0) {
+        return;
+    }
+    pendingRenderColor = window.requestAnimationFrame(() => {
+        pendingRenderColor = 0;
+        renderColor();
+    });
+}
+
+function renderColor(): void {
+    highlight(editorHighlightContent, sourceInput.value);
+    syncEditorLayout();
+}
+
+function syncEditorLayout(): void {
+    sourceInput.style.width = "100%";
+    sourceInput.style.height = "auto";
+    editorHighlight.style.width = "100%";
+    editorHighlight.style.minHeight = "100%";
+
+    const width = Math.max(
+        editorSurface.clientWidth,
+        sourceInput.scrollWidth,
+        editorHighlight.scrollWidth,
+    );
+    sourceInput.style.width = `${width}px`;
+    editorHighlight.style.width = `${width}px`;
+
+    const height = Math.max(
+        editorSurface.clientHeight,
+        sourceInput.scrollHeight,
+        editorHighlight.scrollHeight,
+    );
+    sourceInput.style.height = `${height}px`;
+    editorHighlight.style.minHeight = `${height}px`;
+    keepSourceScrollAtOrigin();
+}
+
+function keepSourceScrollAtOrigin(): void {
+    sourceInput.scrollTop = 0;
+    sourceInput.scrollLeft = 0;
+}
+
+function resolveInitialLang(): Lang {
+    const stored = localStorage.getItem("yulang-playground-lang");
+    if (stored === "ja" || stored === "en") {
+        return stored;
+    }
+    return navigator.language.toLowerCase().startsWith("ja") ? "ja" : "en";
+}
+
+function t(key: MessageKey): string {
+    return messages[activeLang][key] ?? messages.en[key];
+}
+
+function isMessageKey(key: string | undefined): key is MessageKey {
+    return key !== undefined && key in messages.en;
+}
+
+function requireElement<T extends Element>(selector: string): T {
+    const element = document.querySelector<T>(selector);
+    if (!element) {
+        throw new Error(`playground DOM is incomplete: ${selector}`);
+    }
+    return element;
+}

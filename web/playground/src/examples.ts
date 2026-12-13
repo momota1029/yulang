@@ -1,0 +1,53 @@
+import stringMatch from "../../../examples/playground/string-match.yu?raw";
+import dataMethods from "../../../examples/playground/data-methods.yu?raw";
+import yulang2NamedDefaults from "../examples/yulang2-named-defaults.yu?raw";
+import yulang2Button from "../examples/yulang2-button.yu?raw";
+import localChange from "../../../examples/playground/local-change.yu?raw";
+import listUpdate from "../../../examples/playground/list-update.yu?raw";
+import subReturn from "../../../examples/playground/sub-return.yu?raw";
+import callbackHygiene from "../../../examples/playground/callback-hygiene.yu?raw";
+import junction from "../../../examples/playground/junction.yu?raw";
+import types from "../../../examples/playground/types.yu?raw";
+import console from "../../../examples/playground/console.yu?raw";
+import yulang2Effects from "../examples/yulang2-effects.yu?raw";
+import yulang2TypeMismatch from "../examples/yulang2-type-mismatch.yu?raw";
+import yulang2ParameterProvenance from "../examples/yulang2-parameter-provenance.yu?raw";
+import yulang2TupleArity from "../examples/yulang2-tuple-arity.yu?raw";
+import nondetList from "../../../examples/playground/nondet-list.yu?raw";
+import allPaths from "../../../examples/playground/all-paths.yu?raw";
+import msplit from "../../../examples/playground/msplit.yu?raw";
+import interleave from "../../../examples/playground/interleave.yu?raw";
+import fairBind from "../../../examples/playground/fair-bind.yu?raw";
+
+export type Category = "basics" | "data" | "control" | "effects" | "io" | "errors";
+
+export type CategoryFilter = Category | "all";
+
+type Example = {
+    label: Record<"ja" | "en", string>;
+    category: Category;
+    source: string;
+};
+
+export const examples: Example[] = [
+    { label: { ja: "文字列マッチ", en: "String Match" }, category: "control", source: stringMatch },
+    { label: { ja: "データとメソッド", en: "Data & Methods" }, category: "data", source: dataMethods },
+    { label: { ja: "名前付き既定値", en: "Named Defaults" }, category: "data", source: yulang2NamedDefaults },
+    { label: { ja: "ボタン", en: "Button" }, category: "io", source: yulang2Button },
+    { label: { ja: "局所的な変更", en: "Local Change" }, category: "data", source: localChange },
+    { label: { ja: "リスト更新", en: "List Update" }, category: "data", source: listUpdate },
+    { label: { ja: "sub return", en: "Sub Return" }, category: "control", source: subReturn },
+    { label: { ja: "callback 衛生性", en: "Callback Hygiene" }, category: "effects", source: callbackHygiene },
+    { label: { ja: "junction", en: "Junction" }, category: "control", source: junction },
+    { label: { ja: "型", en: "Types" }, category: "basics", source: types },
+    { label: { ja: "console", en: "Console" }, category: "basics", source: console },
+    { label: { ja: "effect", en: "Effects" }, category: "effects", source: yulang2Effects },
+    { label: { ja: "型の不一致", en: "Type Mismatch" }, category: "errors", source: yulang2TypeMismatch },
+    { label: { ja: "引数の由来", en: "Parameter Provenance" }, category: "errors", source: yulang2ParameterProvenance },
+    { label: { ja: "タプルの要素数", en: "Tuple Arity" }, category: "errors", source: yulang2TupleArity },
+    { label: { ja: "非決定 list（明示）", en: "Nondet List (explicit)" }, category: "effects", source: nondetList },
+    { label: { ja: "すべての経路", en: "All Paths" }, category: "effects", source: allPaths },
+    { label: { ja: "探索の分割", en: "Splitting Search" }, category: "effects", source: msplit },
+    { label: { ja: "交互探索", en: "Interleaved Search" }, category: "effects", source: interleave },
+    { label: { ja: "公平な探索", en: "Fair Bind" }, category: "effects", source: fairBind },
+];
