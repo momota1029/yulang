@@ -48,7 +48,7 @@ for x in 0..:
         say x
 ```
 
-## 3c.3 label　〔形は確定、`case` / `catch` の再帰の形は未決定〕
+## 3c.3 label　〔操作の形は確定〕
 
 ```yulang
 for 'outer x in 0..:
