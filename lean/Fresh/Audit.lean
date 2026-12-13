@@ -10934,3 +10934,11 @@ def cmp (a b : I) (inv := false) := (solve (fun _ => inv) [(a,b)]).isSome
 #guard (prepare (fun _ => false) [(.atom .int,.hole 0),(.hole 0,.atom .rat)]).isSome
 #guard !(memo (fun _ => false) [(.atom .float,.hole 0),(.hole 0,.atom .int)]).isSome
 end Fresh.Interval.Numeric.Tests
+
+namespace Fresh.Interval.UnionFlow.Returns.Cells
+#print axioms script
+#print axioms erase_trace
+#print axioms trace_prefix
+#guard trace (fun _ i _ => if i == 2 then .abort "stop" else .ok (.scalar (.bit true)))
+  0 (.bit false) .empty [1,2,3] == ([(1,.scalar (.bit true))],.abort "stop")
+end Fresh.Interval.UnionFlow.Returns.Cells
