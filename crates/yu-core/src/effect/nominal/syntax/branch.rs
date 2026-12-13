@@ -11,7 +11,7 @@ use crate::{
 use std::{collections::HashMap, sync::Arc};
 
 mod annotations;
-mod condition;
+pub(super) mod condition;
 mod dispatch;
 mod expression;
 mod initialization;

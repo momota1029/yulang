@@ -38,7 +38,15 @@ pub(super) fn abort_arg(rhs: &Node) -> Result<Node, Node> {
 
 pub(super) fn parts<T>(
     literal: &Node,
+    resolve: impl FnMut(Node) -> Result<T, Node>,
+) -> Result<Vec<Part<T>>, Node> {
+    with_escapes(literal, resolve, |_| None)
+}
+
+pub(super) fn with_escapes<T>(
+    literal: &Node,
     mut resolve: impl FnMut(Node) -> Result<T, Node>,
+    escape: impl Fn(&str) -> Option<&'static str>,
 ) -> Result<Vec<Part<T>>, Node> {
     let mut parts = Vec::new();
     let mut quoted = false;
@@ -47,6 +55,11 @@ pub(super) fn parts<T>(
             K::StringStart if part.to_string() == "\"" => quoted = true,
             K::StringEnd if part.to_string() == "\"" => quoted = false,
             K::Whitespace | K::Newline | K::LineComment | K::BlockComment if !quoted => {}
+            K::StringEscape => parts.push(Part::Text(
+                escape(&part.to_string())
+                    .ok_or_else(|| literal.clone())?
+                    .into(),
+            )),
             K::StringText => parts.push(Part::Text(part.to_string().into())),
             K::StringInterpolation => {
                 let expr = part.into_node().unwrap();

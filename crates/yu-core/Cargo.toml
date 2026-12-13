@@ -25,6 +25,10 @@ yu-syntax = { path = "../yu-syntax" }
 [dev-dependencies]
 serde_json = "1"
 
+[[bin]]
+name = "yulang"
+required-features = ["syntax"]
+
 [[example]]
 name = "time_logic"
 required-features = ["jit"]

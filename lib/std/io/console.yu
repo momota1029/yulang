@@ -1,0 +1,6 @@
+pub host act out:
+    pub write: str -> ()
+
+pub print value = out::write value
+pub println value = out::write: value + "\n"
+pub say value = println value.show

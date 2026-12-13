@@ -1,0 +1,11 @@
+// Child references make nested updates direct.
+
+{
+    my $xs = [
+        2
+        3
+        4
+    ]
+    &xs[1] = 6
+    $xs
+}.say

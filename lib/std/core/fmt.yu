@@ -1,0 +1,3 @@
+pub role Display 'a:
+    pub a.show: str
+    pub a.say = println a.show

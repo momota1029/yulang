@@ -1,0 +1,6 @@
+// Struct methods live next to the data they extend.
+
+struct point { x: int, y: int } with:
+    our p.norm2 = p.x * p.x + p.y * p.y
+
+point { x: 3, y: 4 } .norm2.say

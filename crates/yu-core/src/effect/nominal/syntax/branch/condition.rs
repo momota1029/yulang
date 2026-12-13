@@ -3,7 +3,7 @@
 use super::super::{operators::Infix, tokens};
 use super::{Diagnostic, K, Node, Prelude, unsupported};
 
-pub(super) enum Group<'a> {
+pub(in super::super) enum Group<'a> {
     Operand(&'a [Node]),
     Not(Box<Self>),
     Binary(Infix, Box<Self>, Box<Self>),
@@ -17,7 +17,7 @@ fn weaker(lhs: &[i8], rhs: &[i8]) -> bool {
         .is_some_and(|order| order.is_lt())
 }
 
-pub(super) fn parse<'a>(
+pub(in super::super) fn parse<'a>(
     lib: &Prelude,
     ns: &'a [Node],
     site: &Node,

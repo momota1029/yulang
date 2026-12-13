@@ -1,0 +1,8 @@
+// our and pub bindings appear in the Types pane.
+
+our id x = x
+pub answer = id 42
+pub name = id "Yulang"
+pub pair = (answer, name)
+
+pair.say

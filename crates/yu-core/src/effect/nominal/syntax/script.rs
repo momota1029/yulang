@@ -1,0 +1,177 @@
+//! Specialize closed scripts with known product shapes into ordered
+//! UnionFlow cells. The host only sees committed output and root slots.
+use super::{Cause, Diagnostic, K, Node, Prelude, error, identifier, one, tokens, unsupported};
+use crate::{
+    fatal::Exit,
+    interval::Base,
+    recursive::branch::{Binding, Expr, Function, Op, Outcome, Program, Union, Value},
+};
+use std::{collections::HashMap, io, rc::Rc, sync::Arc};
+
+mod bindings;
+mod control;
+mod expression;
+mod product;
+
+pub struct Script {
+    code: Program,
+    publish: Vec<Event>,
+}
+
+#[derive(Debug)]
+pub enum RunError {
+    Io(io::Error),
+    Abort(Arc<str>),
+    Timeout,
+    InvalidImage,
+}
+
+impl Script {
+    /// Run the complete checked image. No I/O occurs while specializing.
+    pub fn run(&self, out: &mut impl io::Write, depth: usize) -> Result<Vec<String>, RunError> {
+        let mut roots = Vec::new();
+        let mut failure = None;
+        let result = self.code.run_script(depth, |index, value| {
+            match self.publish.get(index)? {
+                Event::Private => (),
+                Event::Root => roots.push(value.to_string()),
+                Event::Write => {
+                    let Value::Text(s) = value else { return None };
+                    if let Err(e) = out.write_all(s.as_bytes()) {
+                        failure = Some(RunError::Io(e));
+                        return None;
+                    }
+                }
+            }
+            Some(())
+        });
+        match result {
+            Some(Exit::Return(Outcome::Value(_))) => Ok(roots),
+            Some(Exit::Return(Outcome::Timeout)) => Err(RunError::Timeout),
+            Some(Exit::Abort(msg)) => Err(RunError::Abort(msg)),
+            _ => Err(failure.unwrap_or(RunError::InvalidImage)),
+        }
+    }
+}
+
+impl Prelude {
+    pub fn compile_script(&self, text: Arc<str>) -> Result<Script, Diagnostic> {
+        let root = self.parse(text)?;
+        let mut d = Driver {
+            lib: self,
+            cells: Vec::new(),
+            publish: Vec::new(),
+            globals: Env::default(),
+            shapes: HashMap::new(),
+            methods: HashMap::new(),
+            casts: HashMap::new(),
+            depth: 0,
+        };
+        let console = self.parse(include_str!("../../../../../../lib/std/io/console.yu").into())?;
+        for item in console.children() {
+            if item.kind() == K::ActDeclaration
+                && item
+                    .children()
+                    .next()
+                    .and_then(|n| identifier(&n).ok())
+                    .as_deref()
+                    == Some("out")
+            {
+                continue;
+            }
+            d.declare(&item)?;
+        }
+        let fmt = self.parse(include_str!("../../../../../../lib/std/core/fmt.yu").into())?;
+        let display = one(&fmt, K::RoleDeclaration)?;
+        let body = display.last_child().ok_or_else(|| unsupported(&display))?;
+        for stmt in body.children().filter(|n| n.kind() == K::Statement) {
+            let item = one(&stmt, K::BindingStatement)?;
+            if item.children().any(|n| n.kind() == K::BindingBody) {
+                d.method(&item, "")?;
+            }
+        }
+        for item in root.children() {
+            if item.kind() == K::OperatorChain {
+                let value = d.expr(&mut Env::default(), &item)?;
+                d.push(value.render(&item, true)?, Event::Root);
+            } else {
+                d.declare(&item)?;
+            }
+        }
+        let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
+        let f = Function {
+            bindings: d.cells,
+            body: Expr::Literal(Value::Bit(false)),
+        };
+        let code =
+            Program::closed(vec![f], &slots).map_err(|e| error(&root, Cause::Branch(e.error)))?;
+        Ok(Script {
+            code,
+            publish: d.publish,
+        })
+    }
+}
+
+type Check<T> = Result<T, Diagnostic>;
+type Env = HashMap<String, Data>;
+type Fields = HashMap<String, Data>;
+
+#[derive(Clone)]
+enum Data {
+    Scalar(Base, Expr),
+    Tuple(Rc<[Data]>),
+    List(Rc<[Data]>),
+    Record(Option<String>, Rc<Fields>),
+    Cell(Rc<std::cell::RefCell<Data>>),
+    Function(Rc<bindings::Definition>),
+    Symbol(String, Option<Rc<Data>>),
+}
+
+enum Event {
+    Private,
+    Root,
+    Write,
+}
+
+struct Driver<'a> {
+    lib: &'a Prelude,
+    cells: Vec<Expr>,
+    publish: Vec<Event>,
+    globals: Env,
+    shapes: HashMap<String, Vec<Node>>,
+    methods: HashMap<(String, String), Rc<bindings::Definition>>,
+    casts: HashMap<(String, String), (String, Node)>,
+    depth: usize,
+}
+
+impl Driver<'_> {
+    fn push(&mut self, expr: Expr, event: Event) -> Expr {
+        self.cells.push(expr);
+        self.publish.push(event);
+        Expr::Read(self.cells.len())
+    }
+
+    fn store(&mut self, ty: Base, expr: Expr) -> Data {
+        Data::Scalar(ty, self.push(expr, Event::Private))
+    }
+
+    fn lookup(&self, env: &Env, name: &str, site: &Node) -> Check<Data> {
+        env.get(name)
+            .or_else(|| self.globals.get(name))
+            .cloned()
+            .ok_or_else(|| error(site, Cause::Unknown(name.into())))
+    }
+}
+
+fn mismatch(site: &Node) -> Diagnostic {
+    error(site, Cause::InconsistentTypes)
+}
+
+fn single(n: &Node) -> Check<Node> {
+    let mut ns = n.children();
+    let x = ns.next().ok_or_else(|| unsupported(n))?;
+    if ns.next().is_some() {
+        return Err(unsupported(n));
+    }
+    Ok(x)
+}

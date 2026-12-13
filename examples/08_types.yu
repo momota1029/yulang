@@ -1,0 +1,7 @@
+// Use a public binding from another declaration.
+
+our twice x = x + x
+
+our answer = twice 21
+
+say answer

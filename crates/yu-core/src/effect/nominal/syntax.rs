@@ -21,6 +21,7 @@ mod operators;
 mod patterns;
 mod prelude;
 mod scalar;
+pub mod script;
 pub use callbacks::Receiver;
 pub use fields::{Argument, FieldError};
 pub use prelude::Prelude;

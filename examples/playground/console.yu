@@ -1,0 +1,4 @@
+// println is a library effect handled by the host.
+
+println "hello from Yulang"
+say: 1 + 2

@@ -28,6 +28,21 @@ impl Slot {
 }
 
 impl Program {
+    #[cfg(feature = "syntax")]
+    pub(crate) fn run_script(
+        &self,
+        depth: usize,
+        mut publish: impl FnMut(usize, &Value) -> Option<()>,
+    ) -> Option<Exit<Outcome>> {
+        self.executable
+            .observe(0, Value::Bit(false), depth, |slot, tag, value| {
+                if tag.is_some() {
+                    return None;
+                }
+                publish(slot, value)
+            })
+    }
+
     pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
         self.executable.run(entry, v, depth)
     }
@@ -37,7 +52,19 @@ impl Executable {
     /// A missing entry or an incompatible external argument is rejected
     /// before execution. Abort terminates the whole stack without unwinding
     /// into a Yulang continuation.
-    pub fn run(&self, entry: usize, v: Value, mut depth: usize) -> Option<Exit<Outcome>> {
+    pub fn run(&self, entry: usize, v: Value, depth: usize) -> Option<Exit<Outcome>> {
+        self.observe(entry, v, depth, |_, _, _| Some(()))
+    }
+
+    /// See UnionScript.trace. A slot becomes visible only at outermost return,
+    /// before any later initializer or the public entry can abort.
+    fn observe(
+        &self,
+        entry: usize,
+        v: Value,
+        mut depth: usize,
+        mut publish: impl FnMut(usize, Option<Key>, &Value) -> Option<()>,
+    ) -> Option<Exit<Outcome>> {
         let first = self.0.public();
         let main = self.0.bodies[..first].get(entry)?;
         let main_entry = main.entries[v.kind() as usize].as_ref()?;
@@ -111,6 +138,7 @@ impl Executable {
                     stack.truncate(base);
                     let Some(frame) = frames.pop() else {
                         if input.is_some() {
+                            publish(stack.len(), value.tag, &value.value)?;
                             stack.push(value);
                             base = stack.len();
                             pc = 0;

@@ -1,0 +1,202 @@
+//! Keep product layout at specialization time. Runtime slots contain
+//! only the leaves. Record patterns evaluate missing defaults left to right.
+use super::*;
+
+impl Data {
+    pub(super) fn unit() -> Self {
+        Self::Tuple(Rc::from([]))
+    }
+    pub(super) fn literal(v: Value) -> Self {
+        Self::Scalar(v.kind(), Expr::Literal(v))
+    }
+    pub(super) fn scalar(self, site: &Node) -> Check<(Base, Expr)> {
+        match self {
+            Self::Scalar(b, e) => Ok((b, e)),
+            _ => Err(mismatch(site)),
+        }
+    }
+
+    pub(super) fn render(&self, site: &Node, debug: bool) -> Check<Expr> {
+        match self {
+            Self::Scalar(Base::Str, e) if debug => {
+                if let Expr::Literal(Value::Text(s)) = e {
+                    return Ok(text(&format!("{s:?}")));
+                }
+                Ok(append(append(text("\""), e.clone()), text("\"")))
+            }
+            Self::Scalar(Base::Str, e) => Ok(e.clone()),
+            Self::Scalar(_, e) => Ok(Expr::Display(Box::new(e.clone()))),
+            Self::Tuple(xs) | Self::List(xs) => {
+                let (left, right) = if matches!(self, Self::List(_)) {
+                    ("[", "]")
+                } else {
+                    ("(", ")")
+                };
+                let mut parts = vec![text(left)];
+                for (i, x) in xs.iter().enumerate() {
+                    if i > 0 {
+                        parts.push(text(", "))
+                    }
+                    parts.push(x.render(site, debug)?);
+                }
+                parts.push(text(right));
+                Ok(join(parts.into_iter()))
+            }
+            _ => Err(unsupported(site)),
+        }
+    }
+
+    pub(super) fn nominal(&self) -> Option<&str> {
+        Some(match self {
+            Self::Scalar(b, _) => b.name(),
+            Self::Record(Some(n), _) => n.as_str(),
+            _ => return None,
+        })
+    }
+}
+
+pub(super) fn text(s: &str) -> Expr {
+    Expr::Literal(Value::Text(s.into()))
+}
+pub(super) fn append(l: Expr, r: Expr) -> Expr {
+    Expr::Binary(Op::Append, Box::new(l), Box::new(r))
+}
+
+pub(super) fn join(mut parts: std::vec::IntoIter<Expr>) -> Expr {
+    fn loop_join(it: &mut std::vec::IntoIter<Expr>, n: usize) -> Expr {
+        if n == 0 {
+            return text("");
+        }
+        if n == 1 {
+            return it.next().unwrap();
+        }
+        append(loop_join(it, n / 2), loop_join(it, n - n / 2))
+    }
+    let n = parts.len();
+    loop_join(&mut parts, n)
+}
+
+impl Driver<'_> {
+    pub(super) fn record(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
+        let mut fields = Fields::new();
+        for stmt in site
+            .children()
+            .filter(|n| n.kind() != K::BlockStatementSeparator)
+        {
+            let chain = one(&stmt, K::OperatorChain)?;
+            let [id, tail] =
+                super::super::children(&chain, [K::IdentifierExpression, K::ColonApplicationTail])?;
+            let name = identifier(&id)?;
+            let v = self.expr(env, &single(&tail)?)?;
+            if fields.insert(name.clone(), v).is_some() {
+                return Err(error(&id, Cause::Duplicate(name)));
+            }
+        }
+        Ok(Data::Record(None, Rc::new(fields)))
+    }
+
+    pub(super) fn construct(&mut self, name: String, arg: Data, site: &Node) -> Check<Data> {
+        let Data::Record(None, fields) = arg else {
+            return Err(mismatch(site));
+        };
+        let mut fields = Rc::unwrap_or_clone(fields);
+        let decls = self.shapes[&name].clone();
+        if fields.len() != decls.len() {
+            return Err(mismatch(site));
+        }
+        for decl in decls {
+            let label = identifier(&decl)?;
+            let value = fields.remove(&label).ok_or_else(|| mismatch(site))?;
+            let v = self.expect(value, &one(&decl, K::TypeExpression)?, site)?;
+            fields.insert(label, v);
+        }
+        Ok(Data::Record(Some(name), Rc::new(fields)))
+    }
+
+    pub(super) fn bind(
+        &mut self,
+        env: &mut Env,
+        pat: &Node,
+        mut arg: Data,
+        site: &Node,
+    ) -> Check<()> {
+        let mut parts = pat.children();
+        let first = parts.next().ok_or_else(|| unsupported(pat))?;
+        if let Some(ty) = parts.next() {
+            if ty.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
+                return Err(unsupported(pat));
+            }
+            arg = self.expect(arg, &one(&ty, K::TypeExpression)?, site)?;
+        }
+        match first.kind() {
+            K::IdentifierPattern => {
+                let name = identifier(&first)?;
+                if name != "_" {
+                    env.insert(name, arg);
+                }
+            }
+            K::RecordPattern => {
+                let Data::Record(None, fields) = arg else {
+                    return Err(mismatch(site));
+                };
+                for field in first.children() {
+                    let name = identifier(&field)?;
+                    let value = match fields.get(&name) {
+                        Some(v) => v.clone(),
+                        None => {
+                            let rhs = one(&field, K::OperatorChain).map_err(|_| mismatch(site))?;
+                            self.expr(env, &rhs)?
+                        }
+                    };
+                    env.insert(name, value);
+                }
+            }
+            _ => return Err(unsupported(&first)),
+        }
+        Ok(())
+    }
+
+    pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
+            let Data::Tuple(xs) = arg else {
+                return Err(mismatch(site));
+            };
+            if xs.len() != group.children().count() {
+                return Err(error(site, Cause::Arity));
+            }
+            let xs = xs
+                .iter()
+                .zip(group.children())
+                .map(|(x, t)| self.expect(x.clone(), &t, site))
+                .collect::<Check<Vec<_>>>()?;
+            return Ok(Data::Tuple(xs.into()));
+        }
+        if ty.children().next().is_some() {
+            return Err(unsupported(ty));
+        }
+        let to = identifier(ty)?;
+        if let (Some(t), Data::Scalar(b, e)) = (Base::from_name(&to), &arg)
+            && b.below(t)
+        {
+            if *b == t {
+                return Ok(arg);
+            }
+            return Ok(self.store(t, Expr::Ascribe(Union::atom(t), Box::new(e.clone()))));
+        }
+        if matches!(arg,Data::Record(Some(ref name),_) if name==&to) {
+            return Ok(arg);
+        }
+        let from = arg.nominal().ok_or_else(|| mismatch(site))?;
+        let (param, body) = self
+            .casts
+            .get(&(from.into(), to.clone()))
+            .cloned()
+            .ok_or_else(|| mismatch(site))?;
+        let mut local = Env::from([(param, arg)]);
+        let value = self.call_body(&mut local, &body)?;
+        if value.nominal() != Some(&to) {
+            return Err(mismatch(site));
+        }
+        Ok(value)
+    }
+}
