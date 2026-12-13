@@ -8,7 +8,7 @@ namespace Fresh.Interval.UnionFlow.Specialize
 def words : Code → Nat
   | .ret | .stop => 1
   | .action p k => 1 + Action.words p + words k
-  | .push _ k | .load _ k | .call _ k | .op _ k | .index _ k | .display k => 1 + words k
+  | .push _ k | .load _ k | .call _ k | .op _ k | .index _ k | .cast _ k | .display k => 1 + words k
   | .save _ b k => 1 + words b + words k
   | .test a b k => 1 + words a + words b + words k
 
@@ -42,7 +42,10 @@ theorem emitted_size (e : Expr) (k : Code) :
   | display x a ih =>
     have h := ih (.display k)
     simp only [emit,Expr.nodes,words] at h ⊢; omega
-  | ascribe _ _ _ ih | cover _ _ _ ih =>
+  | ascribe _ ks _ ih =>
+    have h := ih (.cast (castTo ks) k)
+    simp only [emit,Expr.nodes,words] at h ⊢; omega
+  | cover _ _ _ ih =>
     have := ih k
     simp only [emit,Expr.nodes]; omega
   | abort x a ih =>
@@ -55,7 +58,7 @@ theorem request_unique {names} (h : List.Nodup names) : (requests names).Nodup :
   | cons i xs ih =>
     obtain ⟨no,rest⟩ := List.nodup_cons.mp h
     rw [requests,List.flatMap_cons,List.nodup_append]
-    refine ⟨by simp [atoms],ih rest,?_⟩
+    refine ⟨by simp [atoms,Base.names],ih rest,?_⟩
     intro x hx y hy eq
     obtain ⟨a,_,rfl⟩ := List.mem_map.mp hx
     subst y
@@ -110,18 +113,18 @@ theorem generated_size (b d xs) :
 
 theorem request_weights (w : Nat → Nat) (ns) :
     ((requests ns).map fun x => w x.1).sum =
-      3 * (ns.map w).sum ∧ (requests ns).length = 3 * ns.length := by
+      atoms.length * (ns.map w).sum ∧ (requests ns).length = atoms.length * ns.length := by
   induction ns with
   | nil => simp [requests]
   | cons i xs ih =>
     simp only [requests,List.flatMap_cons,List.map_append,List.sum_append,List.length_append,
-      atoms,List.length_cons,List.length_nil,List.map_cons,List.map_nil,
+      atoms,Base.names,List.length_cons,List.length_nil,List.map_cons,List.map_nil,
       List.sum_cons,List.sum_nil] at ih ⊢
     constructor <;> omega
 
 theorem requested_size (d ns) :
     ((requests ns).map fun x => weightOf d x.1).sum =
-      3 * (ns.map (weightOf d)).sum ∧ (requests ns).length = 3 * ns.length :=
+      atoms.length * (ns.map (weightOf d)).sum ∧ (requests ns).length = atoms.length * ns.length :=
   request_weights _ _
 
 theorem weight_sum (d) (ns : List Nat) : (ns.map (weightOf d)).sum =
@@ -133,8 +136,8 @@ theorem weight_sum (d) (ns : List Nat) : (ns.map (weightOf d)).sum =
     omega
 
 theorem finite {m file} (ok : compile m = some file) :
-    (file.map Prod.fst).Nodup ∧ file.length ≤ 3 * m.names.length ∧
-      count file ≤ 9 * volume m.defs m.names + 3 * m.names.length := by
+    (file.map Prod.fst).Nodup ∧ file.length ≤ atoms.length * m.names.length ∧
+      count file ≤ (atoms.length * 3) * volume m.defs m.names + atoms.length * m.names.length := by
   obtain ⟨b,_,rfl⟩ := Option.map_eq_some_iff.mp ok
   obtain ⟨unique,bound⟩ := Scc.Program.distinct (weightOf m.defs) m.names
   refine ⟨generated_unique _ _ (request_unique unique),?_,?_⟩
@@ -146,10 +149,11 @@ theorem finite {m file} (ok : compile m = some file) :
       | nil => rfl
       | cons i xs ih => rw [List.map_cons,List.sum_cons,ih,List.length_cons,Nat.add_comm]
     simp only [ones] at h
+    rw [show atoms.length = 5 from rfl]
     omega
   · refine Nat.le_trans (generated_size ..) ?_
     rw [(requested_size ..).1]
-    simp only [weight_sum] at bound ⊢
+    simp only [weight_sum,show atoms.length = 5 from rfl] at bound ⊢
     omega
 
 end Fresh.Interval.UnionFlow.Specialize

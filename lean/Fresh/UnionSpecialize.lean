@@ -2,8 +2,8 @@ import Fresh.UnionProgram
 import Fresh.MonoListing
 
 /-! Specialize a body for one concrete input kind. A direct call carries
-    the address of a single instance. Low bits 11 denote a tag switch at
-    a join. Only the three concrete kinds ever occupy entries. -/
+    the address of a single instance. Each function has one address per
+    concrete tag and a final address for dynamic dispatch. -/
 namespace Fresh.Interval.UnionFlow.Specialize
 open Fresh.Mono (Index)
 
@@ -11,11 +11,13 @@ def tag : Base → Nat
   | .int => 0
   | .bool => 1
   | .str => 2
+  | .rat => 3
+  | .float => 4
 
-def key (i : Nat) (a : Base) := 4 * i + tag a
-def switch (i : Nat) := 4 * i + 3
+def key (i : Nat) (a : Base) := 6 * i + tag a
+def switch (i : Nat) := 6 * i + 5
 
-def resolve (op : Nat) (a : Base) := if op % 4 = 3 then op - 3 + tag a else op
+def resolve (op : Nat) (a : Base) := if op % 6 = 5 then op - 5 + tag a else op
 
 theorem key_eq (i j a b) : key i a = key j b ↔ i = j ∧ a = b := by
   constructor
@@ -41,18 +43,29 @@ abbrev Locals := Index Mask
 def singleton (a : Base) : Mask := fun b => decide (b = a)
 def den (u : Mask) : Ty Base := fun a => u a = true
 
-/-- Materialize the three bits so that using a local twice does not
+/-- Materialize the bits so that using a local twice does not
     recursively re-evaluate its predecessors. -/
 def freeze (f : Mask) : Mask :=
   let i := f .int
   let b := f .bool
   let s := f .str
+  let r := f .rat
+  let d := f .float
   fun a => match a with
     | .int => i
     | .bool => b
     | .str => s
+    | .rat => r
+    | .float => d
 
 @[simp] theorem frozen (f) : freeze f = f := by funext a; cases a <;> rfl
+
+def converted (c : Cast) (u : Mask) : Mask :=
+  freeze fun k => atoms.any fun i => u i && decide (c.tag i = k)
+
+theorem converted_iff (c u k) :
+    den (converted c u) k ↔ ∃ i, den u i ∧ c.tag i = k := by
+  simp only [den,converted,frozen,List.any_eq_true,all,true_and,Bool.and_eq_true,decide_eq_true_eq]
 
 def pick (i : Nat) (u : Mask) :=
   match atoms.filter u with
@@ -110,7 +123,7 @@ def plan (b : Bank) (l : Locals) : Expr → Draft
   | .display x a => ⟨.display x (plan b l a).body,singleton .str⟩
   | .ascribe x ks a =>
     let d := plan b l a
-    ⟨.ascribe x ks d.body,d.out⟩
+    ⟨.ascribe x ks d.body,converted (castTo ks) d.out⟩
   | .cover x us a =>
     let d := plan b l a
     ⟨.cover x us d.body,d.out⟩

@@ -98,8 +98,7 @@ theorem scalar_sim {r t f g b mem ns e} (ty : Typed r t ns e)
     apply congrArg (Outcome.bind _)
     funext v
     cases v <;> simp only [ListSpan.read,get]
-  | display _ _ ih | abort _ _ ih => exact congrArg (fun x : Outcome => x.bind _) (ih ty.1 h calls)
-  | ascribe _ _ _ ih => exact ih ty.1 h calls
+  | ascribe _ _ _ ih | display _ _ ih | abort _ _ ih => exact congrArg (fun x : Outcome => x.bind _) (ih ty.1 h calls)
   | cover _ _ _ ih => exact ih ty.1 h (List.forall_mem_append.mp calls).2
 
 theorem dispatch_eq {f g : Exec} {o fs} (h : Same f g (fs : Array Nat).toList) :

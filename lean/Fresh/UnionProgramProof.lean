@@ -1,4 +1,5 @@
 import Fresh.UnionProgramRun
+import Fresh.UnionPrimitiveView
 import Fresh.UnionProgramEntries
 
 /-! Selection, heads, shared interval inference, entry generation and
@@ -32,6 +33,11 @@ theorem principal (i k a r) : p.Supports i k a r ↔
     obtain ⟨c,sel,built⟩ := (p.built _).mp ok
     exact ⟨c,sel,((p.lower c).exact_lookup ..).mpr
       ⟨e,Option.bind_eq_some_iff.mpr ⟨file,built,hit⟩,out⟩⟩
+
+theorem primitive (i k a r) (h : Lower r) : p.Supports i k a r ↔
+    ∃ file e, p.compile = some file ∧ (load file).read (key i a) = some e ∧
+      e.kind = k ∧ ∀ j, Sub (e.publicRow j) (r j) := by
+  simp only [p.principal,Entry.external _ _ h]
 
 theorem main (jobs k r) : p.Main jobs k r ↔
     ∃ file e, p.boot jobs = some file ∧ (load file).read (addr 0) = some e ∧ e.Offers k r := by
@@ -173,7 +179,7 @@ def BoundedDemands :=
     (RoleDemand.group p.demands.table xs).merges + (if xs = [] then 0 else 1) ≤ xs.length ∧
     (p.demands.graph ids).length ≤ extra ∧
     (checkGroup p.catalog d prev ids).2 ≤
-      3 * (original.seeds.length + original.bans.length + 2 * edges) + ids.length * (1 + edges)
+      atoms.length * (original.seeds.length + original.bans.length + 2 * edges) + ids.length * (1 + edges)
 
 theorem coherent {c b h g r t} (x : p.Model c h r) (y : p.Model b g t) :
     c = b ∧ h = g ∧ ∀ i ∈ p.names, r i = t i := by
@@ -314,6 +320,9 @@ structure Guarantees (out : Option Image) (booted : List Nat → Option Image) :
     ∀ i a, (out.bind fun file => (load file).read (key i a)) =
       (({p with names := ns} : Program n).compile.bind fun file => (load file).read (key i a))
   success : (∃ file, out = some file) ↔ p.Valid
+  primitive : ∀ i k a r, Lower r → (p.Supports i k a r ↔
+    ∃ file e, out = some file ∧ (load file).read (key i a) = some e ∧
+      e.kind = k ∧ ∀ j, Sub (e.publicRow j) (r j))
   principal : ∀ i k a r, p.Supports i k a r ↔
     ∃ file e, out = some file ∧ (load file).read (key i a) = some e ∧ e.Offers k r
   together : ∀ jobs k r, p.Together jobs k r ↔ p.Main jobs k r
@@ -352,6 +361,7 @@ theorem end_to_end : p.Guarantees p.compile p.boot where
     exact Cells.end_to_end _ _
   stable := p.stable
   success := p.complete
+  primitive := p.primitive
   principal := p.principal
   together := p.together
   main := fun jobs k r => (p.together jobs k r).trans (p.main jobs k r)

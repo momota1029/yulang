@@ -19,6 +19,7 @@ inductive Code where
   | op (op : Op) (k : Code)
   | test (yes no k : Code)
   | index (r : ListSpan) (k : Code)
+  | cast (c : Cast) (k : Code)
   | display (k : Code)
   | stop
   deriving Repr
@@ -33,7 +34,8 @@ def emit : Expr → Code → Code
   | .branch _ c a b,k => emit c (.test (emit a .ret) (emit b .ret) k)
   | .index _ r a,k => emit a (.index r k)
   | .display _ a,k => emit a (.display k)
-  | .ascribe _ _ a,k | .cover _ _ a,k => emit a k
+  | .ascribe _ ks a,k => emit a (.cast (castTo ks) k)
+  | .cover _ _ a,k => emit a k
   | .abort _ a,_ => emit a .stop
 
 def exec (f : Runner) (s : Store) : Code → List Value → Outcome
@@ -47,6 +49,7 @@ def exec (f : Runner) (s : Store) : Code → List Value → Outcome
   | .test a b k,v::vs => (choose v (fun _ => exec f s a []) (fun _ => exec f s b [])).bind
       fun w => exec f s k (w::vs)
   | .index r k,v::vs => (r.read s v).bind fun w => exec f s k (w::vs)
+  | .cast c k,v::vs => exec f s k (c.run v::vs)
   | .display k,v::vs => exec f s k (.text (showValue v)::vs)
   | .stop,v::_ => stop v
   | _,_ => .stuck
@@ -71,8 +74,8 @@ theorem emitted (f s e k vs) :
     simp only [emit,ia,exec,ib,eval,bind_assoc,bind_ok]
   | branch _ _ _ _ ic ia ib =>
     simp only [emit,ic,exec,ia,ib,eval,bind_assoc,bind_ok]
-  | ascribe _ _ _ ih | cover _ _ _ ih => exact ih ..
-  | index _ _ _ ih | display _ _ ih => rw [emit,ih,eval,bind_assoc]; rfl
+  | cover _ _ _ ih => exact ih ..
+  | ascribe _ _ _ ih | index _ _ _ ih | display _ _ ih => rw [emit,ih,eval,bind_assoc]; rfl
   | abort _ _ ih => simp only [emit,ih,eval,bind_assoc,exec,stop_no_return]
 
 def drive (code : Nat → Code) : Nat → Runner

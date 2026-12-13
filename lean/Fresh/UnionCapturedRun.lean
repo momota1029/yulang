@@ -78,7 +78,7 @@ def via (p : Layout) (h : Cells) (f : Runner) : Runner := fun i v =>
   | none => fetch p.jobs h f i v
 
 def select (p : Layout) (h : Cells) (f : Runner) : Runner := fun pc v =>
-  match p.lookup (pc / 4) with
+  match p.lookup (pc / 6) with
   | some span => direct h span v
   | none => intercept h f pc v
 
@@ -95,7 +95,7 @@ def machine (p : Layout) (table : Specialize.Table) (h : Cells) : Nat → Runner
 
 variable {p : Layout} {d : Defs} {b : Bank} {pending : List Nat} {i : Nat}
 
-theorem owner (i a) : key i a / 4 = i := by cases a <;> simp only [key,Specialize.tag] <;> omega
+theorem owner (i a) : key i a / 6 = i := by cases a <;> simp only [key,Specialize.tag] <;> omega
 
 theorem ready_child {m : Module} (closed : m.Closed)
     (decl : i ∈ m.names) (ready : Ready m i pending) {j}

@@ -46,7 +46,7 @@ theorem reader_cost {p : Layout} {d : Defs} {i : Nat} {r : ListSpan}
     (ok : p.Valid) (order : Capture.Ordered (p.expand d) p.jobs)
     (found : p.lookup i = some r) (hi : i ∈ (p.expand d).names) (prev : Bank) :
     let m := p.expand d
-    (checkGroup m.defs prev (m.deps.members i)).2 ≤ 56 * r.count + 85 := by
+    (checkGroup m.defs prev (m.deps.members i)).2 ≤ 132 * r.count + 199 := by
   let m := p.expand d
   have only := (isolated ok order found hi).2
   have one : m.deps.members i = [i] := by
@@ -81,7 +81,7 @@ structure Guarantees (p : Layout) (d : Defs) (out : Report) : Prop where
   storage : ∀ file, out.file = some file →
     file.layout = p ∧ file.code.bodies.map Prod.fst = List.range p.limit ∧
     file.code.instructions ≤ 3 * volume d (List.range p.limit) + p.limit ∧
-    file.code.operands ≤ 3 * (p.physical d).deps.calls.length
+    file.code.operands ≤ atoms.length * (p.physical d).deps.calls.length
   execution : ∀ file, out.file = some file → ∀ n,
     file.execute n = some (evaluate p d n) ∧
     (evaluate p d n).Safe (fun k => k ∈ file.returns)

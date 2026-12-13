@@ -48,7 +48,8 @@ theorem finiteRounding_iff_below_midpoint (numerator denominator : Nat) :
     FiniteRounding numerator denominator ↔ numerator < midpointUnits * denominator := by
   unfold FiniteRounding
   rw [← midpoint_twice, Nat.mul_assoc]
-  omega
+  exact ⟨fun h => Nat.lt_of_not_ge fun h' => Nat.not_le_of_lt h (Nat.mul_le_mul_left 2 h'),
+    fun h => Nat.mul_lt_mul_of_pos_left h (by decide)⟩
 
 theorem midpoint_overflows (denominator : Nat) :
     ¬ FiniteRounding (midpointUnits * denominator) denominator := by

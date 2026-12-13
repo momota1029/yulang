@@ -10,14 +10,18 @@ structure Bits where
   int : Bool
   str : Bool
   bool : Bool
+  rat : Bool
+  float : Bool
   deriving Repr, DecidableEq
 
-def bitsOf (p : Base → Bool) : Bits := ⟨p .int,p .str,p .bool⟩
+def bitsOf (p : Base → Bool) : Bits := ⟨p .int,p .str,p .bool,p .rat,p .float⟩
 
 def Bits.get (b : Bits) : Base → Bool
   | .int => b.int
   | .str => b.str
   | .bool => b.bool
+  | .rat => b.rat
+  | .float => b.float
 
 @[simp] theorem get_bitsOf (p a) : (bitsOf p).get a = p a := by cases a <;> rfl
 
@@ -29,7 +33,7 @@ def Bits.add (x y : Bits) := bitsOf fun a => x.get a || y.get a
     Nullary arms receive the private Boolean marker. -/
 abbrev Args := Array Bits
 def argument (xs : Args) : Nat → Bits
-  | 0 => ⟨false,false,true⟩
+  | 0 => bitsOf (· == .bool)
   | j+1 => xs[j]?.getD blank
 
 /-- A bounded implementation of the generic set operations. All

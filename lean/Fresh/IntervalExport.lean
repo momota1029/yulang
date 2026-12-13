@@ -15,6 +15,8 @@ def termJson : I → Json
   | .atom .int => tag "Atom" (.str "Int")
   | .atom .str => tag "Atom" (.str "Str")
   | .atom .bool => tag "Atom" (.str "Bool")
+  | .atom .rat => tag "Atom" (.str "Rat")
+  | .atom .float => tag "Atom" (.str "Float")
   | .field k a => tag "Field" (.arr #[toJson k,termJson a])
   | .arr a b => tag "Arr" (.arr #[termJson a,termJson b])
 

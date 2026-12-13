@@ -1,5 +1,5 @@
 import Fresh.UnionBatch
-import Fresh.UnionAction
+import Fresh.UnionNumber
 
 /-! Resolved first-order expressions. Numbers name centers, not types.
     Within a recursive component calls share input and output centers.
@@ -7,15 +7,21 @@ import Fresh.UnionAction
 namespace Fresh.Interval.UnionFlow
 
 inductive Op where
-  | add | sub | eq | append
+  | add | sub | mul | div | eq | append
+  | rational (op : Number.Arithmetic)
+  | real (op : Number.Arithmetic)
   deriving DecidableEq, Repr
 
 def Op.input : Op → Base
+  | .rational _ => .rat
+  | .real _ => .float
   | .append => .str
   | _ => .int
 
 def Op.output : Op → Base
-  | .eq => .bool
+  | .eq | .rational .eq | .real .eq => .bool
+  | .rational _ | .div => .rat
+  | .real _ => .float
   | .append => .str
   | _ => .int
 
@@ -89,17 +95,17 @@ def Typed (use : Accept) (s : Env Base) : List Nat → Expr → Prop
   | ns, .bind i a b => Typed use s ns a ∧ Sub (s a.slot) (s i) ∧ Typed use s (i::ns) b
   | ns, .call x f a => Typed use s ns a ∧ use f (s a.slot) (s x)
   | ns, .binary x op a b => Typed use s ns a ∧ Typed use s ns b ∧
-    Sub (s a.slot) (atom op.input) ∧ Sub (s b.slot) (atom op.input) ∧ s x op.output
+    Sub (s a.slot) (fun k => k.below op.input) ∧ Sub (s b.slot) (fun k => k.below op.input) ∧ s x op.output
   | ns, .branch x c a b => Typed use s ns c ∧ Sub (s c.slot) (atom .bool) ∧
     Typed use s ns a ∧ Typed use s ns b ∧ Sub (join (s a.slot) (s b.slot)) (s x)
   | ns, .index x r a => Typed use s ns a ∧ Sub (s a.slot) (atom .int) ∧ r.Fits ns s (s x)
   | ns, .ascribe x ks a => Typed use s ns a ∧
-    Sub (s a.slot) (listed ks) ∧ Sub (listed ks) (s x)
+    Sub (s a.slot) (admitted ks) ∧ Sub (listed ks) (s x)
   | ns, .display x a => Typed use s ns a ∧ s x .str
   | ns, .abort x a => Typed use s ns a ∧ Sub (s a.slot) (atom .str) ∧ s x = never
   | ns, .cover x us a => Typed use s ns a ∧ Sub (s a.slot) (s x) ∧ ∀ u ∈ us, u.Check use s x
 
-def atoms : List Base := [.int,.str,.bool]
+def atoms := Base.names
 theorem all (a : Base) : a ∈ atoms := by cases a <;> decide
 
 abbrev Graph := System Base
@@ -109,6 +115,7 @@ def edge (i j : Nat) (g : Graph) : Graph := {g with edges := (i,j)::g.edges}
 def limit (i : Nat) (f : Base → Bool) (g : Graph) : Graph :=
   {g with bans := ((atoms.filter fun a => !f a).map fun a => (i,a)) ++ g.bans}
 def need (i : Nat) (a : Base) := limit i (fun k => decide (k = a))
+def numeric (i : Nat) (a : Base) := limit i (Base.principal a)
 def bottom (i : Nat) := limit i (fun _ => false)
 def invalid (g : Graph) := seed 0 .bool (bottom 0 g)
 
@@ -128,7 +135,7 @@ def addAction (i : Nat) (block : Action) (g : Graph) : Graph :=
 /-- A value annotation checks the inferred argument, then publishes
     its declared type even when the argument never returns (§4.2). -/
 def annotate (i x : Nat) (ks : List Base) (g : Graph) : Graph :=
-  limit i (fun a => decide (a ∈ ks)) {g with seeds := (ks.map (x, ·)) ++ g.seeds}
+  limit i (fun a => ks.any (Base.below a)) {g with seeds := (ks.map (x, ·)) ++ g.seeds}
 
 def armRequests (t : Table) (x : Nat) : List ArmUse → Graph → Graph
   | [], g => g
@@ -148,7 +155,7 @@ def generate (t : Table) : List Nat → Expr → Graph → Graph
     generate t ns a (edge a.slot i (generate t (i::ns) b g))
   | ns, .call x f a, g => generate t ns a (request (t f) a.slot x g)
   | ns, .binary x op a b, g =>
-    generate t ns a (generate t ns b (need a.slot op.input (need b.slot op.input
+    generate t ns a (generate t ns b (numeric a.slot op.input (numeric b.slot op.input
       (seed x op.output g))))
   | ns, .branch x c a b, g =>
     generate t ns c (need c.slot .bool (generate t ns a (generate t ns b
@@ -182,6 +189,9 @@ theorem limit_eq (i f) :
 
 theorem need_eq (i a) : Models (need i a g) s ↔ Sub (s i) (atom a) ∧ Models g s := by
   simp only [need,limit_eq,decide_eq_true_eq,Sub,atom]
+
+theorem numeric_eq (i a) : Models (numeric i a g) s ↔
+    Sub (s i) (fun k => k.below a) ∧ Models g s := limit_eq ..
 
 theorem bottom_eq (i) : Models (bottom i g) s ↔ s i = never ∧ Models g s := by
   rw [bottom,limit_eq]
@@ -225,10 +235,10 @@ theorem join_eq (a b r : Ty Base) : Sub (join a b) r ↔ Sub a r ∧ Sub b r :=
 
 theorem annotate_eq (i x ks) :
     Models (annotate i x ks g) s ↔
-    Sub (s i) (listed ks) ∧ Sub (listed ks) (s x) ∧ Models g s := by
+    Sub (s i) (admitted ks) ∧ Sub (listed ks) (s x) ∧ Models g s := by
   rw [annotate,limit_eq]
   simp only [models,List.forall_mem_append,List.forall_mem_map,
-    decide_eq_true_eq,listed,Sub,and_assoc]
+    admitted,listed,Sub,and_assoc]
 
 theorem armRequests_eq (t x us) :
     Models (armRequests t x us g) s ↔ (∀ u ∈ us, u.Check (accepts t s) s x) ∧ Models g s := by
@@ -250,6 +260,6 @@ theorem generate_exact (t ns e) :
     Models (generate t ns e g) s ↔ Typed (accepts t s) s ns e ∧ Models g s := by
   induction e generalizing ns g with
   | read i => by_cases h : i ∈ ns <;> simp [h,generate,Typed,impossible]
-  | _ => simp only [generate,Typed, *,ListSpan.Fits,slotEdges_eq,annotate_eq,seed_eq,addAction_eq,edge_eq,need_eq,request_eq,armRequests_eq,bottom_eq,join_eq,and_assoc]
+  | _ => simp only [generate,Typed, *,ListSpan.Fits,slotEdges_eq,annotate_eq,seed_eq,addAction_eq,edge_eq,need_eq,numeric_eq,request_eq,armRequests_eq,bottom_eq,join_eq,and_assoc]
 
 end Fresh.Interval.UnionFlow

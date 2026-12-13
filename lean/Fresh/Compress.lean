@@ -206,7 +206,7 @@ def pool (L : List String) : Nat → List Input
   | 0 => [.any]
   | n+1 =>
     let p := pool L n
-    [.any, .atom .bool, .atom .int, .atom .str] ++
+    (.any :: Base.names.map Input.atom) ++
       (L.flatMap fun k => p.map (.field k)) ++ (p.flatMap fun a => p.map (.arr a))
 
 theorem active_head {s t} (f : Fit s t) (v : Valid s) (ne : s.2 ≠ []) :
@@ -290,7 +290,7 @@ theorem trim_mem (L : List String) (ok : ∀ a ∈ A, Legal L a)
     simp only [List.isEmpty_iff, empty, ite_false]
     cases x <;> cases t <;> simp [head] at eq nx nt
     · rename_i b _
-      cases b <;> simp [pool]
+      simp [pool,Base.complete]
     · have h := recChild false (by simp [out]; omega)
       simp [Legal] at leg
       simp [out] at h

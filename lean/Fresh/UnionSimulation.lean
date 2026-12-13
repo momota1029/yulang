@@ -116,8 +116,13 @@ theorem simulation_at {b src dst}
   | display x a ih =>
     apply (ih ty.1 routes env).step
     exact fun v _ => ⟨rfl,decide_eq_true rfl,ty.2⟩
-  | ascribe _ _ _ ih =>
-    exact (ih ty.1 routes env).sub (fun k h => ⟨h.1,ty.2.2 k (ty.2.1 k h.2)⟩)
+  | ascribe x ks a ih =>
+    apply (ih ty.1 routes env).step
+    intro v hit
+    refine ⟨rfl,?_⟩
+    change Both (converted (castTo ks) (plan b l a).out) (t x) ((castTo ks).run v).kind
+    rw [Cast.kind]
+    exact ⟨(converted_iff ..).mpr ⟨v.kind,hit.1,rfl⟩,ty.2.2 _ ((cast_exact ..).mp (ty.2.1 _ hit.2))⟩
   | cover _ _ _ ih =>
     exact (ih ty.1 (List.forall_mem_append.mp routes).2 env).sub (fun k h => ⟨h.1,ty.2.1 k h.2⟩)
   | abort x a ih =>

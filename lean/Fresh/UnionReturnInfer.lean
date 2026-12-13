@@ -77,7 +77,7 @@ def infer (ds : Catalog) (d : Defs) (prev : Bank) : Groups → Option Bank
 theorem work (ds d prev ids) :
     let g := system ds d ids prev
     (checkGroup ds d prev ids).2 ≤
-      3 * (g.seeds.length + g.bans.length + 2 * g.edges.length) +
+      atoms.length * (g.seeds.length + g.bans.length + 2 * g.edges.length) +
       ids.length * (1 + g.edges.length) := by
   have h := cost atoms (system ds d ids prev) (ids.map fun i => (d i).param)
   rw [List.length_map] at h
@@ -90,7 +90,7 @@ theorem role_work (ds d prev ids) :
     let g := collect ds d (resolve d ids prev) ids
     let edges := g.edges.length + d.demands.size ids
     (checkGroup ds d prev ids).2 ≤
-      3 * (g.seeds.length + g.bans.length + 2 * edges) + ids.length * (1 + edges) := by
+      atoms.length * (g.seeds.length + g.bans.length + 2 * edges) + ids.length * (1 + edges) := by
   refine Nat.le_trans (work ds d prev ids) ?_
   have limit := d.demands.graph_bound ids
   simp only [system,RoleDemand.Scope.attach,List.length_append]

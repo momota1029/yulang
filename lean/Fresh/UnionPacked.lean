@@ -31,7 +31,7 @@ def index : List (Nat × Code) → Index Code
   | (i,c)::xs => (index xs).write i c
 
 def restore (t : Index Code) (r : Record) : Option (Nat × Entry) := do
-  let c ← t.read (r.pc / 4)
+  let c ← t.read (r.pc / 6)
   let (u,[]) ← refill c r.calls | none
   return (r.pc,⟨r.returns,u⟩)
 
@@ -66,7 +66,7 @@ theorem indexed (d : Defs) (is : List Nat) (i) (m : i ∈ is) :
 theorem recovers {b d} {is : List Nat} {i a e} (mem : i ∈ is) (made : instanceOf b d i a = some e) :
     restore (index (is.map fun j => (j,body d j))) (record (key i a,e)) = some (key i a,e) := by
   obtain ⟨out,_,rfl⟩ := Option.map_eq_some_iff.mp made
-  have addr : key i a / 4 = i := by cases a <;> simp only [key,tag] <;> omega
+  have addr : key i a / 6 = i := by cases a <;> simp only [key,tag] <;> omega
   have shape := shared b (start (d i) a) (d i).body (k := .ret) (h := .ret) rfl
   simp only [restore,record,addr,indexed d is i mem,Option.bind_eq_bind,Option.bind_some]
   rw [body,← shape,refill_operands]
@@ -121,7 +121,7 @@ theorem body_size (m : Module) (file) :
   exact Nat.le_trans (bound _) (Scc.Program.distinct _ _).2
 
 theorem operand_size (m : Module) (b) :
-    (pack m (build m b)).operands ≤ 3 * m.deps.calls.length := by
+    (pack m (build m b)).operands ≤ atoms.length * m.deps.calls.length := by
   let w (i : Nat) := (m.defs i).body.targets.length
   have eq (ns : List Nat) :
       (Module.mk ns m.defs).deps.calls.length = (ns.map w).sum := by
@@ -174,9 +174,9 @@ structure Guarantees (m : Module) (out : Report) : Prop where
     (m.groups.filter fun xs => decide (j ∈ xs)).length = 1
   propagation : out.pops ≤ budget m.defs m.groups
   storage : ∀ p, out.packed = some p →
-    p.bodies.map Prod.fst = m.names.eraseDups ∧ p.entries.length ≤ 3 * m.names.length ∧
+    p.bodies.map Prod.fst = m.names.eraseDups ∧ p.entries.length ≤ atoms.length * m.names.length ∧
     p.instructions ≤ 3 * volume m.defs m.names + m.names.length ∧
-    p.operands ≤ 3 * m.deps.calls.length
+    p.operands ≤ atoms.length * m.deps.calls.length
   reload : ∀ p, out.packed = some p → ∃ file, unpack p = some file ∧ compile m = some file
   verified : Verified m out.image
   stable : ∀ ns, (∀ j, j ∈ m.names ↔ j ∈ ns) →

@@ -24,8 +24,8 @@ structure Verified (m : Module) (file : Option Image) : Prop where
   allInputs : ∀ i a, (∃ image e, file = some image ∧ (load image).read (key i a) = some e) ↔
     ∃ r, m.Supports i a r
   size : ∀ image, file = some image →
-    (image.map Prod.fst).Nodup ∧ image.length ≤ 3 * m.names.length ∧
-      count image ≤ 9 * volume m.defs m.names + 3 * m.names.length
+    (image.map Prod.fst).Nodup ∧ image.length ≤ atoms.length * m.names.length ∧
+      count image ≤ (atoms.length * 3) * volume m.defs m.names + atoms.length * m.names.length
   result : ∀ image, file = some image → ∀ i a e, (load image).read (key i a) = some e →
     ∀ r, m.Supports i a r ↔ ∀ k ∈ e.returns, r k
   execution : ∀ image, file = some image → ∀ i a e, (load image).read (key i a) = some e →

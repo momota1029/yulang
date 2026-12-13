@@ -19,11 +19,11 @@ def Entry.words (e : Entry) :=
 def imageWords (file : Image) := (file.map fun p => p.2.words).sum
 
 theorem mask_words (qs : Nat → Scheme Base) (a : Base) (js : List Nat) :
-    ((js.map fun j => (j,bits (qs j) a)).map fun c => 1 + c.2.length).sum ≤ 4 * js.length := by
+    ((js.map fun j => (j,bits (qs j) a)).map fun c => 1 + c.2.length).sum ≤ 6 * js.length := by
   induction js with
   | nil => simp
   | cons j js ih =>
-    have size : (bits (qs j) a).length ≤ 3 := List.length_filter_le ..
+    have size : (bits (qs j) a).length ≤ 5 := List.length_filter_le ..
     simp only [List.map_cons,List.sum_cons,List.length_cons]
     omega
 
@@ -125,12 +125,12 @@ variable (m : Source)
 /-- The bound uses only the source syntax and the width of its
     discovered head. It is independent of the inferred column contents. -/
 def allowance (s : Env) (i : Nat) :=
-  1 + 3 * (m.defs i).body.nodes + 4 * (ports m.catalog (place s (m.result i)).kind).length
+  1 + 3 * (m.defs i).body.nodes + 6 * (ports m.catalog (place s (m.result i)).kind).length
 
-def limit (s : Env) := 3 * (m.names.eraseDups.map (m.allowance s)).sum
+def limit (s : Env) := atoms.length * (m.names.eraseDups.map (m.allowance s)).sum
 
 def Sized (file : Image) :=
-  (file.map Prod.fst).Nodup ∧ file.length ≤ 3 * m.names.eraseDups.length ∧
+  (file.map Prod.fst).Nodup ∧ file.length ≤ atoms.length * m.names.eraseDups.length ∧
     ∃ s, Least m.Rules s ∧ imageWords file ≤ m.limit s
 
 theorem entry_size {s b} (h : m.Rules s) (ok : analyze (m.lower s) = some b)

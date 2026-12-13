@@ -13,6 +13,8 @@ open Lean (Json toJson)
 
 def outcome : Outcome → Json
   | .ok (.num n) => Json.mkObj [("Num",toJson (toString n))]
+  | .ok (.rat q) => Json.mkObj [("Rat",toJson [toString q.num,toString q.den])]
+  | .ok (.float v) => Json.mkObj [("Float",toJson (Yulang.Binary64.toWord v).val)]
   | .ok (.bit b) => Json.mkObj [("Bit",toJson b)]
   | .ok (.text t) => Json.mkObj [("Text",toJson t)]
   | .abort msg => Json.mkObj [("Abort",toJson msg)]
@@ -22,10 +24,12 @@ def outcome : Outcome → Json
 def label : Base → String
   | .int => "int"
   | .str => "str"
+  | .rat => "rat"
+  | .float => "float"
   | .bool => "bool"
 
 def shape (t : Base → Bool) : String :=
-  match (atoms.filter t).map label with
+  match (canonical (atoms.filter t)).map label with
   | [] => "never"
   | parts => String.intercalate " | " parts
 
@@ -60,7 +64,7 @@ def actions (i : Nat) : Code → List (Nat × Json) → List (Nat × Json)
   | .test a b k,t => actions i a (actions i b (actions i k t))
   | .ret,t | .stop,t => t
   | .push _ k,t | .action none k,t | .load _ k,t | .call _ k,t
-  | .op _ k,t | .index _ k,t | .display k,t => actions i k t
+  | .op _ k,t | .index _ k,t | .cast _ k,t | .display k,t => actions i k t
 
 def reportCase (src : String) (fuel : Nat) (rejection : Option Json)
     (ty : Option String) (samples entries : Array Json) (handlers : List (Nat × Json))
@@ -596,14 +600,14 @@ def catalog : Returns.Catalog
   | _ => ⟨2,#[1,2]⟩
 
 def render (ts : List Base) : String :=
-  if ts.isEmpty then "never" else String.intercalate " | " (ts.map label)
+  if ts.isEmpty then "never" else String.intercalate " | " ((canonical ts).map label)
 
 def title (e : Returns.Entry) : String :=
   match e.kind with
   | .scalar => render (e.outputs.headD (0,[])).2
   | .named o =>
     let args := e.outputs.tail.map fun (_,ts) =>
-      if ts.length > 1 then "(" ++ render ts ++ ")" else render ts
+      if (canonical ts).length > 1 then "(" ++ render ts ++ ")" else render ts
     String.intercalate " " ((if o = 0 then "opt" else "result")::args)
 
 def observation : Returns.Result → Json
@@ -624,7 +628,7 @@ def scalarTargets : Code → List Nat
   | .save _ b k => scalarTargets b ++ scalarTargets k
   | .test a b k => scalarTargets a ++ scalarTargets b ++ scalarTargets k
   | .ret | .stop => []
-  | .push _ k | .action _ k | .load _ k | .op _ k | .index _ k | .display k => scalarTargets k
+  | .push _ k | .action _ k | .load _ k | .op _ k | .index _ k | .cast _ k | .display k => scalarTargets k
 
 def targets : Returns.Block → List Nat
   | .read _ => []
@@ -650,7 +654,8 @@ def callsAfterStartup (src : String) (p : Returns.Program 0) (c : Tail.Choices 0
   let full := Returns.load file
   let mut trials := #[]
   for i in p.names do
-    for arg in [Value.num 2,.bit true,.text "x"] do
+    for arg in [Value.num 2,.bit true,.text "x",.rat (Rat.ofInt 2),
+        .float (Number.toFloat (Rat.ofInt 2))] do
       let key := Specialize.key i arg.kind
       let entry := table.read key
       let keep := !jobs.contains i || arg.kind == .bool
@@ -697,7 +702,7 @@ def programSample (src : String) (first count : Nat) (p : Returns.Program 0)
       let owner := match e.kind with | .scalar => none | .named o => some o
       signatures := signatures.push (Json.arr #[toJson pc,toJson owner,
         toJson (e.outputs.map fun p => render p.2)])
-      let i := pc / 4
+      let i := pc / 6
       if last != some i then
         handlers := handlers ++ (blockActions i e.body []).toArray
         for j in targets e.body do
@@ -730,7 +735,25 @@ def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Fun
 def sample (src : String) (size : Nat) (d : Nat → Returns.Heads.Function) : IO Unit :=
   emitSample src size 0 d
 
+def numericSamples : IO Unit := do
+  let half := Expr.binary 1 .div (.lit 2 (.num 1)) (.lit 3 (.num 2))
+  let value := Expr.lit 4 (.float (Number.toFloat (Rat.ofInt 2)))
+  for (src,e) in [
+      ("1 / 2",half),
+      ("2.0",value),
+      ("(1 / 2) * 2",.binary 5 (.rational .mul) half (.lit 6 (.num 2))),
+      ("2.0 + (1 / 2)",.binary 5 (.real .add) value half),
+      ("(1 / 2) / 0",.binary 5 (.rational .div) half (.lit 6 (.num 0))),
+      ("1 / 0",.binary 5 .div (.lit 6 (.num 1)) (.lit 7 (.num 0))),
+      ("2.0 / 0",.binary 5 (.real .div) value (.lit 6 (.num 0))),
+      ("if true: 1 else: 2.0",.branch 5 (.lit 6 (.bit true)) (.lit 7 (.num 1)) value)] do
+    sample src 1 fun _ => ⟨0,.scalar e⟩
+  for (ty,k) in [("rat",Base.rat),("frac",.rat),("float",.float)] do
+    sample ("my v: " ++ ty ++ " = 1\nv") 1 fun _ =>
+      ⟨0,.bind (.scalar (.ascribe 2 [k] (.lit 3 (.num 1)))) (.scalar (.read 2))⟩
+
 def compare : IO Unit := do
+  numericSamples
   for n in [0,1,2,4,12] do
     let pick : Returns.Heads.Function := ⟨1,.branch 2
       (.binary 4 .eq (.read 1) (.lit 5 (.num 0))) (.make 6 0 0 none)
@@ -1061,12 +1084,12 @@ def captures (src : String) (m : Module) (first : Nat) (jobs : List Nat)
   let mut slots : Array (Nat × Json) := #[]
   let mut last := none
   for r in file.code.entries do
-    let i := r.pc / 4
-    if i < first || r.pc % 4 == Specialize.tag .bool then
-      entries := entries.push (entry {r with calls := r.calls.filter (· / 4 < first)})
+    let i := r.pc / 6
+    if i < first || r.pc % 6 == Specialize.tag .bool then
+      entries := entries.push (entry {r with calls := r.calls.filter (· / 6 < first)})
       if last != some i then
         for op in r.calls do
-          let j := op / 4
+          let j := op / 6
           if j < first then continue
           let read := match layout.lookup j with
             | some span => Json.mkObj [("CapturedIndex",Json.mkObj

@@ -9164,7 +9164,7 @@ def entryAt (m : Module) i a n v :=
   (Specialize.compile m).map fun file =>
     Specialize.drive (Specialize.load file) n (Specialize.key i a) v
 
-#guard (Specialize.compile multi).map List.length == some 5
+#guard (Specialize.compile multi).map List.length == some 7
 #guard (Specialize.query multi 0 .bool).map (·.returns) == some [.int,.str]
 #guard (Specialize.query multi 1 .int).map (·.returns) == some [.int]
 #guard (Specialize.query multi 1 .str).map (·.returns) == some [.str]
@@ -9185,9 +9185,9 @@ def entryAt (m : Module) i a n v :=
 #guard (Specialize.unpack ⟨[(0,[.stop,.action (some ⟨0,[.seq],80⟩)])],[]⟩).isNone
 #guard (Action.Tape.read (n := 0) [.read 0,.cases true]).isNone
 #guard (Action.Tape.read (n := 0) [.read 0,.arm none .bind true false]).isNone
-#guard (Specialize.emitPacked multi).map (fun p => p.entries.length) == some 5
+#guard (Specialize.emitPacked multi).map (fun p => p.entries.length) == some 7
 #guard (Specialize.emitPacked multi).map (fun p => p.entries.map (·.calls)) ==
-  some [[],[],[],[Specialize.switch 1],[]]
+  some [[],[],[],[],[],[Specialize.switch 1],[]]
 #guard ((Specialize.emitPacked demo).bind Specialize.unpack).map
   (fun file => Specialize.drive (Specialize.load file) 3 (Specialize.key 0 .bool) (.bit false)) ==
   some (.abort "failed")
@@ -9855,8 +9855,8 @@ def footprint (p : Source) :=
 
 -- Each key costs one header, three instructions, one payload bit
 -- and width + 1 column headers. Repeated names add no entries.
-#guard footprint (wide 1) == some (3,3 * (6 + 1),3 * (7 + 4 * 2))
-#guard footprint (wide 19) == some (3,3 * (6 + 19),3 * (7 + 4 * 20))
+#guard footprint (wide 1) == some (5,5 * (6 + 1),5 * (7 + 6 * 2))
+#guard footprint (wide 19) == some (5,5 * (6 + 19),5 * (7 + 6 * 20))
 #guard (footprint (wide 0)).isNone
 
 end Fresh.Interval.UnionFlow.Returns.Heads.Tests
@@ -9913,8 +9913,8 @@ def arms : Heads.Source :=
 def get : Definition := ⟨0,#[0,1],[]⟩
 def wrap : Definition := ⟨0,#[2,3],[]⟩
 def swap : Definition := ⟨1,#[4,3],[]⟩
-def num : Bits := ⟨true,false,false⟩
-def text : Bits := ⟨false,true,false⟩
+def num : Bits := ⟨true,false,false,false,false⟩
+def text : Bits := ⟨false,true,false,false,false⟩
 
 def columns (d : Definition) (xs : Args) :=
   (d.bind arms xs).map fun u =>
@@ -10850,3 +10850,38 @@ end Fresh.RoleDemand.Tests
 #print axioms Fresh.RoleDemand.edge_count
 #print axioms Fresh.RoleDemand.chain
 #print axioms Fresh.RoleDemand.project
+
+namespace Fresh.Interval.UnionFlow.NumericTests
+open Returns
+
+#print axioms Base.absorbs
+#print axioms Number.nearest
+#print axioms Number.overflow
+#print axioms Number.decimal_exact
+#print axioms Number.divide_zero
+#print axioms cast_exact
+#print axioms Entry.closed
+#print axioms Program.primitive
+
+def run (e : Expr) : Option Result := do
+  let m : Heads.Source := ⟨[0],fun _ => ⟨0,.scalar e⟩,fun _ => ⟨0,#[]⟩,{}⟩
+  let file ← m.asProgram.compile
+  return Returns.drive (load file) 1 0 (.bit false)
+
+def quotient (i j : Int) : Expr := .binary 1 .div (.lit 2 (.num i)) (.lit 3 (.num j))
+def half := Number.fraction 1 2 (by decide)
+def realHalf := Number.toFloat half
+
+#guard canonical [.int,.float,.str,.rat] == [.float,.str]
+#guard Number.decimal ⟨false,1,309⟩ == none
+#guard (Yulang.Binary64.toWord realHalf).val == 0x3fe0000000000000
+#guard run (quotient 2 4) == some (.ok (.scalar (.rat half)))
+#guard run (quotient 1 0) == some (.abort "division by zero")
+#guard run (.ascribe 4 [.float] (quotient 1 2)) == some (.ok (.scalar (.float realHalf)))
+#guard (run (.ascribe 4 [.rat] (.lit 1 (.float realHalf)))).isNone
+#guard run (.binary 4 (.real .div) (.lit 5 (.num (-1))) (.lit 6 (.num 0))) ==
+  some (.ok (.scalar (.float (Yulang.Binary64.infinity true))))
+#guard run (.binary 4 (.rational .div) (quotient 1 2) (.lit 5 (.num 0))) ==
+  some (.abort "division by zero")
+
+end Fresh.Interval.UnionFlow.NumericTests

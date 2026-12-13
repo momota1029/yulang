@@ -20,9 +20,9 @@ theorem pool_count {L : List String} {x n} (h : x ∈ pool L n) : count x ≤ wi
     simp [pool] at h
     subst x; exact Nat.le_refl _
   | succ n ih =>
-    simp only [pool, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+    simp only [pool, List.mem_append, List.mem_cons,
       List.mem_flatMap, List.mem_map] at h
-    rcases h with ((rfl | rfl | rfl | rfl) | ⟨_, _, _, ha, rfl⟩) | ⟨_, ha, _, hb, rfl⟩
+    rcases h with ((rfl | ⟨_, _, rfl⟩) | ⟨_, _, _, ha, rfl⟩) | ⟨_, ha, _, hb, rfl⟩
     all_goals simp only [count, width]
     all_goals try have := ih ha
     all_goals try have := ih hb

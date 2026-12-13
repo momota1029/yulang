@@ -33,6 +33,7 @@ inductive Cell where
   | op (f : Op)
   | test
   | index (r : ListSpan)
+  | cast (c : Cast)
   | display
   | stop
   deriving Repr
@@ -48,6 +49,7 @@ def write : Code → List Cell → List Cell
   | .op op k,t => write k (.op op :: t)
   | .test a b k,t => write a (write b (write k (.test :: t)))
   | .index r k,t => write k (.index r :: t)
+  | .cast c k,t => write k (.cast c :: t)
   | .display k,t => write k (.display :: t)
 
 def step : Cell → List Code → Option (List Code)
@@ -61,6 +63,7 @@ def step : Cell → List Code → Option (List Code)
   | .op op,k :: s => some (.op op k :: s)
   | .test,k :: b :: a :: s => some (.test a b k :: s)
   | .index r,k :: s => some (.index r k :: s)
+  | .cast c,k :: s => some (.cast c k :: s)
   | .display,k :: s => some (.display k :: s)
   | _,_ => none
 

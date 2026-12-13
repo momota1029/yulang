@@ -68,7 +68,9 @@ theorem nearest_endpoints (grid : Nat → Nat) (target lower : Nat) :
     nearest grid target lower = lower ∨ nearest grid target lower = lower + 1 := by
   unfold nearest
   dsimp only
-  split <;> simp_all
+  split
+  · exact .inl rfl
+  · exact .inr rfl
 
 theorem nearest_correct (grid : Nat → Nat) (strict : ∀ a b, a < b → grid a < grid b)
     (target lower : Nat) (left : grid lower ≤ target) (right : target < grid (lower + 1)) :
@@ -81,16 +83,21 @@ theorem nearest_correct (grid : Nat → Nat) (strict : ∀ a b, a < b → grid a
   dsimp only
   split
   · rename_i choose
+    have closer : distance target (grid lower) ≤ distance target (grid (lower+1)) :=
+      choose.elim Nat.le_of_lt (fun e => Nat.le_of_eq e.1)
     constructor
     · intro candidate
+      clear choose
       by_cases before : candidate ≤ lower
       · have below := monotone candidate lower before
         unfold distance
         omega
       · have above := monotone (lower + 1) candidate (by omega)
-        unfold distance at choose ⊢
+        unfold distance at closer ⊢
         omega
     · intro candidate different tied
+      rcases choose with choose | ⟨_,even⟩
+      case inr => exact even
       by_cases before : candidate < lower
       · have below := strict candidate lower before
         unfold distance at tied
@@ -99,23 +106,33 @@ theorem nearest_correct (grid : Nat → Nat) (strict : ∀ a b, a < b → grid a
         unfold distance at choose tied
         omega
   · rename_i choose
+    have notCloser : distance target (grid (lower+1)) ≤ distance target (grid lower) :=
+      Nat.le_of_not_gt fun lt => choose (.inl lt)
+    have tieOdd (eq : distance target (grid lower) = distance target (grid (lower+1))) :
+        lower % 2 ≠ 0 := fun even => choose (.inr ⟨eq,even⟩)
+    clear choose
     constructor
     · intro candidate
+      clear tieOdd
       by_cases after : lower + 1 ≤ candidate
       · have above := monotone (lower + 1) candidate after
         unfold distance
         omega
       · have below := monotone candidate lower (by omega)
-        unfold distance at choose ⊢
+        unfold distance at notCloser ⊢
         omega
     · intro candidate different tied
+      apply Decidable.byContradiction
+      intro odd
+      apply (tieOdd _) (by clear tieOdd; omega)
+      clear tieOdd
       by_cases after : lower + 1 < candidate
       · have above := strict (lower + 1) candidate after
         unfold distance at tied
         omega
       · have below := monotone candidate lower (by omega)
         have parity := Nat.mod_lt lower (by decide : 0 < 2)
-        unfold distance at choose tied
+        unfold distance at notCloser tied ⊢
         omega
 
 def roundBracket (grid : Nat → Nat) (target lo hi : Nat) : Nat :=

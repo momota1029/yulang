@@ -9,7 +9,8 @@ effect 行の意味（T2・T3）は章5、`role` / `impl` / `where` / `cast` は
 | 型 | 例 | 備考 |
 | --- | --- | --- |
 | `int` | `0`, `42`, `-7` | 任意精度（章3.1） |
-| `float` | `3.14` | |
+| `rat` | `1 / 2` | 正確な有理数。`frac` は同じ型の別名（確定, 2026-12-13） |
+| `float` | `3.14` | IEEE 754 binary64（章3.1） |
 | `bool` | `true`, `false` | |
 | `str` | `"hello"` | |
 | `()` | unit | |
@@ -20,6 +21,7 @@ effect 行の意味（T2・T3）は章5、`role` / `impl` / `where` / `cast` は
 | record | `{x: int, y: int}` | 名前を持つ product（匿名） |
 | 関数 | `int -> int` | `->` は右結合 |
 
+- **数値の部分型関係**（確定, 2026-12-13, ユーザー決定）。基本型に `int <: rat <: float` の順序がある。例えば `int | float` は `float`、`rat & float` は `rat` になる。値の変換は必要な箇所で行う（[章3.1](03-expressions.md)）。
 - `never` は全ての型の部分型（bottom 型）で、注釈にも書ける（確定, 2026-11-04）。`if` の片側が `never` なら、全体の型はもう片側の型になる。`return` や `last` のような返らない式の型にも現れる。
 - **`any` は全ての型の上位型（top 型）で、注釈にも書ける**（確定, 2026-11-06）。TypeScript の `unknown` と同じで、`any` 型の値は何にも使えない。TypeScript の `any`（型検査を抜ける穴）とは別物なので注意。推論で負の位置に残った未知の型は `any` になる。junction の `all` / `any`（章3c）は値の名前で、型の `any` とは名前空間が別である。
 

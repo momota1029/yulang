@@ -17,8 +17,8 @@ def Expr.nodes : Expr → Nat
 
 def weight (g : Graph) := g.seeds.length + g.bans.length + 2 * g.edges.length
 
-theorem weight_limit (i) (f : Base → Bool) (g) : weight (limit i f g) ≤ weight g + 3 := by
-  have h : (atoms.filter fun a => !f a).length ≤ 3 := List.length_filter_le ..
+theorem weight_limit (i) (f : Base → Bool) (g) : weight (limit i f g) ≤ weight g + 5 := by
+  have h : (atoms.filter fun a => !f a).length ≤ 5 := List.length_filter_le ..
   simp only [limit,weight,List.length_append,List.length_map]
   omega
 
@@ -28,12 +28,12 @@ theorem weight_seed (i a g) : weight (seed i a g) = weight g + 1 := by
 theorem weight_edge (i j g) : weight (edge i j g) = weight g + 2 := by
   simp only [weight,edge,List.length_cons]; omega
 
-theorem weight_invalid (g) : weight (invalid g) ≤ weight g + 4 := by
+theorem weight_invalid (g) : weight (invalid g) ≤ weight g + 6 := by
   rw [invalid,weight_seed,bottom]
   have h := weight_limit 0 (fun _ => false) g
   omega
 
-theorem weight_call (t x y g) : weight (request t x y g) ≤ weight g + 8 := by
+theorem weight_call (t x y g) : weight (request t x y g) ≤ weight g + 12 := by
   cases t with
   | missing => exact Nat.le_trans (weight_invalid g) (by omega)
   | localFn => rw [request,weight_edge,weight_edge]; omega
@@ -44,14 +44,14 @@ theorem weight_call (t x y g) : weight (request t x y g) ≤ weight g + 8 := by
       · rw [weight_edge]; exact Nat.le_refl _
       · omega
     have h := weight_limit x q.upper b
-    have sz : (atoms.filter q.lower).length ≤ 3 := List.length_filter_le ..
+    have sz : (atoms.filter q.lower).length ≤ 5 := List.length_filter_le ..
     have eq : weight (request (.imported q) x y g) =
         (atoms.filter q.lower).length + weight (limit x q.upper b) := by
       simp [request,b,weight,limit,Nat.add_assoc]
     rw [eq]; omega
 
 theorem weight_arms (t x us g) :
-    weight (armRequests t x us g) ≤ weight g + 9 * us.length := by
+    weight (armRequests t x us g) ≤ weight g + 13 * us.length := by
   induction us with
   | nil => exact Nat.le_refl _
   | cons u us ih =>
@@ -62,7 +62,7 @@ theorem weight_arms (t x us g) :
     · omega
 
 theorem weight_slots (ns x js g) :
-    weight (slotEdges ns x js g) ≤ weight g + 4 * js.length := by
+    weight (slotEdges ns x js g) ≤ weight g + 6 * js.length := by
   induction js with
   | nil => exact Nat.le_refl _
   | cons j js ih =>
@@ -72,7 +72,7 @@ theorem weight_slots (ns x js g) :
     · exact Nat.le_trans (weight_invalid _) (by omega)
 
 theorem weight_expr (t ns e g) :
-    weight (generate t ns e g) ≤ weight g + 8 * e.nodes := by
+    weight (generate t ns e g) ≤ weight g + 12 * e.nodes := by
   induction e generalizing ns g with
   | lit => rw [generate,Expr.nodes,weight_seed]; omega
   | action i x =>
@@ -80,7 +80,7 @@ theorem weight_expr (t ns e g) :
     cases x.infer with
     | none => exact Nat.le_trans (weight_invalid _) (by omega)
     | some u =>
-      have bound : (atoms.filter u).length ≤ 3 := List.length_filter_le ..
+      have bound : (atoms.filter u).length ≤ 5 := List.length_filter_le ..
       simp only [weight,List.length_append,List.length_map]
       omega
   | read i =>
@@ -101,9 +101,9 @@ theorem weight_expr (t ns e g) :
   | binary x op a b ia ib =>
     rw [generate,Expr.nodes]
     refine Nat.le_trans (ia ..) ?_
-    have h := ib ns (need a.slot op.input (need b.slot op.input (seed x op.output g)))
-    have upper (i k m) : weight (need i k m) ≤ weight m + 3 := weight_limit ..
-    have := upper a.slot op.input (need b.slot op.input (seed x op.output g))
+    have h := ib ns (numeric a.slot op.input (numeric b.slot op.input (seed x op.output g)))
+    have upper (i k m) : weight (numeric i k m) ≤ weight m + 5 := weight_limit ..
+    have := upper a.slot op.input (numeric b.slot op.input (seed x op.output g))
     have := upper b.slot op.input (seed x op.output g)
     have := weight_seed x op.output g
     omega
@@ -116,7 +116,7 @@ theorem weight_expr (t ns e g) :
     have := ib ns u
     have := ia ns (generate t ns b u)
     have upper : weight (need c.slot .bool (generate t ns a (generate t ns b u))) ≤
-        weight (generate t ns a (generate t ns b u)) + 3 := weight_limit ..
+        weight (generate t ns a (generate t ns b u)) + 5 := weight_limit ..
     omega
   | cover x us a ih =>
     rw [generate,Expr.nodes]
@@ -128,7 +128,7 @@ theorem weight_expr (t ns e g) :
     rw [generate,Expr.nodes]
     refine Nat.le_trans (ih ..) ?_
     have upper : weight (need a.slot .int (slotEdges ns x r.slots g)) ≤
-        weight (slotEdges ns x r.slots g) + 3 := weight_limit ..
+        weight (slotEdges ns x r.slots g) + 5 := weight_limit ..
     have h := weight_slots ns x r.slots g
     have sz : r.slots.length = r.count := by simp [ListSpan.slots]
     omega
@@ -146,14 +146,14 @@ theorem weight_expr (t ns e g) :
   | abort x a ih =>
     rw [generate,Expr.nodes]
     refine Nat.le_trans (ih ..) ?_
-    have upper : weight (need a.slot .str (bottom x g)) ≤ weight (bottom x g) + 3 :=
+    have upper : weight (need a.slot .str (bottom x g)) ≤ weight (bottom x g) + 5 :=
       weight_limit ..
-    have lower : weight (bottom x g) ≤ weight g + 3 := weight_limit ..
+    have lower : weight (bottom x g) ≤ weight g + 5 := weight_limit ..
     omega
 
 def volume (d : Defs) (is : List Nat) := (is.map fun i => (d i).body.nodes).sum
 
-theorem weight_group (d t is) : weight (collect d t is) ≤ 8 * volume d is := by
+theorem weight_group (d t is) : weight (collect d t is) ≤ 12 * volume d is := by
   induction is with
   | nil => simp [collect,volume,weight]
   | cons i is ih =>
@@ -163,17 +163,17 @@ theorem weight_group (d t is) : weight (collect d t is) ≤ 8 * volume d is := b
     omega
 
 def allowance (d : Defs) (is : List Nat) :=
-  24 * volume d is + is.length * (1 + 4 * volume d is)
+  60 * volume d is + is.length * (1 + 6 * volume d is)
 
 theorem per_group (d is prev) :
     (batch atoms (system d is prev) (is.map fun i => (d i).param)).pops ≤ allowance d is := by
   refine Nat.le_trans (cost ..) ?_
   rw [List.length_map]
-  have h : weight (system d is prev) ≤ 8 * volume d is := weight_group ..
+  have h : weight (system d is prev) ≤ 12 * volume d is := weight_group ..
   unfold weight at h
   unfold allowance
   apply Nat.add_le_add
-  · rw [show atoms.length = 3 from rfl]; omega
+  · rw [show atoms.length = 5 from rfl]; omega
   · exact Nat.mul_le_mul_left _ (by omega)
 
 /-- The unsuccessful group is charged too. No later group is visited. -/

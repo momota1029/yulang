@@ -162,7 +162,7 @@ def indexedAs (ks : List Base) (i x y : Nat) (arg : Expr) (es : List Expr) : Exp
 def Checks (use : Accept) (s : Env Base) (ks : List Base) (body : Expr) :
     List Nat → Nat → List Expr → Prop
   | ns,_,[] => Typed use s ns body
-  | ns,i,a::es => Typed use s ns a ∧ Sub (s a.slot) (listed ks) ∧
+  | ns,i,a::es => Typed use s ns a ∧ Sub (s a.slot) (admitted ks) ∧
     Sub (listed ks) (s i) ∧ Checks use s ks body (i::ns) (i+1) es
 
 theorem allocation_iff (t s ks ns i es body g) :
@@ -176,19 +176,44 @@ theorem allocation_iff (t s ks ns i es body g) :
     simp only [allocateAs,Typed,Expr.slot,Checks,ih,and_assoc]
     simp [Sub]
 
-theorem erased (ks i es body k) :
-    emit (allocateAs ks i body es) k = emit (allocate i body es) k := by
-  induction es generalizing i k with
+def converted (ks : List Base) (i : Nat) : List Expr → List Expr
+  | [] => []
+  | a::es => .ascribe i ks a :: converted ks (i+1) es
+
+theorem length_converted (ks i es) : (converted ks i es).length = es.length := by
+  induction es generalizing i <;> simp [converted, *]
+
+theorem allocation_cast (ks i es body) :
+    allocateAs ks i body es = allocate i body (converted ks i es) := by
+  induction es generalizing i <;> simp [allocateAs,allocate,converted, *]
+
+theorem erased (ks i es body f s) (id : castTo ks = ⟨false,false⟩) :
+    eval f s (allocateAs ks i body es) = eval f s (allocate i body es) := by
+  induction es generalizing i s with
   | nil => rfl
-  | cons _ _ ih => simp only [allocateAs,allocate,emit,ih]
+  | cons a es ih =>
+    simp only [allocateAs,allocate,eval,id,bind_assoc]
+    apply congrArg (Outcome.bind _)
+    funext v
+    cases v <;> apply ih
 
 theorem indexed_as_code (f s ks i es x y arg k stack) :
     exec f s (emit (indexedAs ks i x y arg es) k) stack =
-      (materialize f s i es fun m vs => (eval f m arg).bind (reference vs)).bind
+      (materialize f s i (converted ks i es) fun m vs => (eval f m arg).bind (reference vs)).bind
         fun v => exec f s k (v::stack) := by
-  rw [indexedAs,erased]
+  rw [indexedAs,allocation_cast]
   cases es with
-  | nil => exact indexed_code f s i [] x arg k stack
-  | cons a es => exact indexed_code f s i (a::es) x arg k stack
+  | nil =>
+    simp only [converted,List.isEmpty_nil,ite_true,allocate,materialize,emitted,eval,read_equiv]
+    cases eval f s arg with
+    | ok v =>
+      cases v with
+      | num n => cases n <;> rfl
+      | _ => rfl
+    | _ => rfl
+  | cons a es =>
+    have h := indexed_code f s i (converted ks i (a::es)) x arg k stack
+    rw [length_converted] at h
+    exact h
 
 end Fresh.Interval.UnionFlow.ListSpan

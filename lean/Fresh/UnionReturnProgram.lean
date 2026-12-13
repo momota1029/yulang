@@ -15,7 +15,7 @@ def measure (ds : Catalog) (d : Defs) (prev : Bank) : Groups → Meter
   | ids::rest =>
     let g := system ds d ids prev
     let batchResult := batch atoms g (ids.map fun i => (d i).param)
-    let cap := 3 * weight g + ids.length * (1 + g.edges.length)
+    let cap := atoms.length * weight g + ids.length * (1 + g.edges.length)
     if batchResult.check g then
       let b : Bank := fun i => if i ∈ ids then some ((d i).body.place.kind,
         fun j => batchResult.scheme (d i).param ((d i).body.place.atPort j)) else prev i

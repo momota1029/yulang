@@ -7,13 +7,16 @@ namespace Fresh.Interval.UnionFlow.Compare
 open Lean (Json toJson)
 open Returns Returns.Consumer
 
-def bits (x : Bits) := #[x.int,x.str,x.bool]
+def bits (x : Bits) := #[x.int,x.str,x.bool,x.rat,x.float]
 def choices : List Bits :=
   let bs := [false,true]
-  bs.flatMap fun i => bs.flatMap fun s => bs.map fun b => ⟨i,s,b⟩
+  bs.flatMap fun i => bs.flatMap fun s => bs.flatMap fun b =>
+    bs.flatMap fun r => bs.map fun f => ⟨i,s,b,r,f⟩
 
 def value : UnionFlow.Value → Json
   | .num n => Json.mkObj [("Num",toJson (toString n))]
+  | .rat q => Json.mkObj [("Rat",toJson [toString q.num,toString q.den])]
+  | .float v => Json.mkObj [("Float",toJson (Yulang.Binary64.toWord v).val)]
   | .bit b => Json.mkObj [("Bit",toJson b)]
   | .text s => Json.mkObj [("Text",toJson s)]
 
@@ -46,7 +49,8 @@ def test (source : String) (d : Definition) (fs : List Heads.Function) : IO Unit
         let o := match u.kind with | .named owner => toJson owner | .scalar => Json.null
         out := .arr #[o,toJson ((ports layout u.kind).map fun j => bits (mask u.outputs j))]
         for tag in [0,1,2] do
-          for v in [none,some (.num 3),some (.text "x"),some (.bit true)] do
+          for v in [none,some (.num 3),some (.text "x"),some (.bit true),
+              some (.rat (Rat.ofInt 2)),some (.float (Number.toFloat (Rat.ofInt 2)))] do
             for n in [0,1,4] do
               let r := u.run n ⟨d.owner,tag,v⟩
               if r == some .stuck then throw (IO.userError source)

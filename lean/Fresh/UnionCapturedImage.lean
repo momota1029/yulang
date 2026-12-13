@@ -132,7 +132,7 @@ theorem end_to_end (ok : compile p d = some file) (n) :
 theorem storage (ok : compile p d = some file) :
     file.layout = p ∧ file.code.bodies.map Prod.fst = List.range p.limit ∧
     file.code.instructions ≤ 3 * volume d (List.range p.limit) + p.limit ∧
-    file.code.operands ≤ 3 * (p.physical d).deps.calls.length := by
+    file.code.operands ≤ atoms.length * (p.physical d).deps.calls.length := by
   obtain ⟨b,e,_,rfl⟩ := (checked ..).mp ok
   refine ⟨rfl,?_,?_,operand_size (p.physical d) b⟩
   · simp [emitFile,pack,Layout.physical,Specialize.store,Function.comp_def]

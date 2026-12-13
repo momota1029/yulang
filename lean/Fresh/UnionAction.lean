@@ -1,6 +1,7 @@
 import Fresh.UnionActionInput
 import Fresh.UnionInterval
 import Fresh.Inference
+import Yulang.Binary64
 
 /-! A closed computation with a scalar result can occur at any point
     in a recursive expression. The independent handler step budget bounds
@@ -11,12 +12,16 @@ inductive Value where
   | num (n : Int)
   | bit (b : Bool)
   | text (s : String)
+  | rat (q : Rat)
+  | float (v : Yulang.Binary64.Value)
   deriving Repr, DecidableEq
 
 def Value.kind : Value → Base
   | .num _ => .int
   | .bit _ => .bool
   | .text _ => .str
+  | .rat _ => .rat
+  | .float _ => .float
 
 inductive Outcome where
   | ok (v : Value)

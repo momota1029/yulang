@@ -56,9 +56,8 @@ theorem eval_congr (f g : Runner) (s : Store) (e : Expr)
   | bind _ _ _ ia ib | binary _ _ _ _ ia ib =>
     obtain ⟨m,h⟩ := List.forall_mem_append.mp eq
     simp only [eval,ia _ m,ib _ h]
-  | ascribe _ _ _ ih => exact ih _ eq
   | cover _ _ _ ih => exact ih _ (List.forall_mem_append.mp eq).2
-  | index _ _ _ ih | display _ _ ih | abort _ _ ih => rw [eval,eval,ih _ eq]
+  | ascribe _ _ _ ih | index _ _ _ ih | display _ _ ih | abort _ _ ih => rw [eval,eval,ih _ eq]
   | branch _ _ _ _ ic ia ib =>
     obtain ⟨ca,h⟩ := List.forall_mem_append.mp eq
     obtain ⟨c,l⟩ := List.forall_mem_append.mp ca

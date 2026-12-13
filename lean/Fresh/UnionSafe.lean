@@ -19,6 +19,16 @@ theorem widen {x : Outcome} {a b} (h : x.Safe a) (sub : Sub a b) : x.Safe b := b
 def binary : Op → Value → Value → Outcome
   | .add,.num i,.num j => .ok (.num (i+j))
   | .sub,.num i,.num j => .ok (.num (i-j))
+  | .mul,.num i,.num j => .ok (.num (i*j))
+  | .div,.num i,.num j => ratResult (Number.divide i j)
+  | .rational op,a,b =>
+    match (Cast.mk false true).run a,(Cast.mk false true).run b with
+    | .rat x,.rat y => ratOp op x y
+    | _,_ => .stuck
+  | .real op,a,b =>
+    match (Cast.mk true false).run a,(Cast.mk true false).run b with
+    | .float x,.float y => floatOp op x y
+    | _,_ => .stuck
   | .eq,.num i,.num j => .ok (.bit (decide (i = j)))
   | .append,.text i,.text j => .ok (.text (i ++ j))
   | _,_,_ => .stuck
@@ -27,6 +37,8 @@ def showValue : Value → String
   | .num n => toString n
   | .bit b => toString b
   | .text t => t
+  | .rat q => toString q.num ++ "/" ++ toString q.den
+  | .float f => Number.showFloat f
 
 def stop : Value → Outcome
   | .text t => .abort t
@@ -54,7 +66,8 @@ def eval (f : Runner) (s : Store) : Expr → Outcome
     choose v (fun _ => eval f s a) (fun _ => eval f s b)
   | .index _ r a => (eval f s a).bind (r.read s)
   | .display _ a => (eval f s a).bind fun v => .ok (.text (showValue v))
-  | .ascribe _ _ a | .cover _ _ a => eval f s a
+  | .ascribe _ ks a => (eval f s a).bind fun v => .ok ((castTo ks).run v)
+  | .cover _ _ a => eval f s a
   | .abort _ a => (eval f s a).bind stop
 
 def run (d : Defs) : Nat → Runner
@@ -65,9 +78,18 @@ def Implements (f : Runner) (r : Accept) :=
   ∀ i a b, r i a b → ∀ v : Value, a v.kind → (f i v).Safe b
 
 theorem binary_safe {a b : Value} {op : Op} {t : Ty Base}
-    (ha : atom op.input a.kind) (hb : atom op.input b.kind) (m : t op.output) :
+    (ha : a.kind.below op.input) (hb : b.kind.below op.input) (m : t op.output) :
     (binary op a b).Safe t := by
-  cases op <;> cases a <;> cases b <;> first | exact m | contradiction
+  have rs (o x y) (h : t (Op.rational o).output) : (ratOp o x y).Safe t := by
+    cases o <;> first | exact h | exact rat_safe _ h
+  have fs (o x y) (h : t (Op.real o).output) : (floatOp o x y).Safe t := by
+    cases o <;> exact h
+  cases op with
+  | rational o =>
+    cases a <;> cases b <;> first | contradiction | apply rs o _ _ m
+  | real o =>
+    cases a <;> cases b <;> first | contradiction | apply fs o _ _ m
+  | _ => cases a <;> cases b <;> first | exact m | contradiction | exact rat_safe _ m
 
 theorem eval_safe {f r} (impl : Implements f r) {t ns e} (ty : Typed r t ns e)
     {s : Store} (env : ∀ i ∈ ns, t i (s i).kind) :
@@ -105,8 +127,12 @@ theorem eval_safe {f r} (impl : Implements f r) {t ns e} (ty : Typed r t ns e)
     exact next_safe (ih u env) fun v hv => ListSpan.safe
       (fun j m => (slots j m).2 _ (env j (slots j m).1)) (idx _ hv)
   | display x a ih => exact next_safe (ih ty.1 env) fun _ _ => ty.2
-  | ascribe _ _ _ ih =>
-    exact widen (ih ty.1 env) fun k h => ty.2.2 k (ty.2.1 k h)
+  | ascribe _ ks _ ih =>
+    apply next_safe (ih ty.1 env)
+    intro v hit
+    change t _ ((castTo ks).run v).kind
+    rw [Cast.kind]
+    exact ty.2.2 _ ((cast_exact ..).mp (ty.2.1 _ hit))
   | cover _ _ _ ih => exact widen (ih ty.1 env) ty.2.1
   | abort x a ih =>
     apply next_safe (ih ty.1 env)

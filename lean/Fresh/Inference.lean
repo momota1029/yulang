@@ -1,10 +1,6 @@
-import Std
+import Fresh.Primitive
 
 namespace Fresh
-
-inductive Base where
-  | int | str | bool
-  deriving DecidableEq, Repr
 
 /-- Closed parameter types in the pure fragment. -/
 inductive Input where

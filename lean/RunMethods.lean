@@ -137,10 +137,10 @@ def reportAll (cycle : Bool) (g : Fresh.Components.Graph) (ds : List Fresh.RoleD
   let p := source cycle g ds
   let entries := p.compile.map fun file =>
     let table := Returns.load file
-    [0,1].flatMap fun i => [Base.int,.bool,.str].map fun k =>
+    [0,1].flatMap fun i => [Base.int,.bool,.str,.rat,.float].map fun k =>
       (table.read (Specialize.key i k)).map fun e =>
         let out := (e.outputs.headD (0,[])).2
-        [Base.int,.bool,.str].map fun v => out.contains v
+        [Base.int,.bool,.str,.rat,.float].map fun v => out.contains v
   IO.println (tagged "Program" (Json.mkObj [
     ("cycle",toJson cycle),("edges",toJson g),("items",toJson (ds.map demandJSON)),
     ("entries",toJson entries)])).compress
