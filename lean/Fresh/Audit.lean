@@ -85,6 +85,13 @@ open Fresh
 #print axioms Fresh.ScriptLayout.Run.infer
 #print axioms Fresh.ScriptLayout.Run.compiled
 #print axioms Fresh.ScriptLayout.Run.cost
+#print axioms Fresh.ScriptLayout.Replay.infer
+#print axioms Fresh.ScriptLayout.Replay.shared
+#print axioms Fresh.ScriptLayout.Replay.build
+#print axioms Fresh.ScriptLayout.Replay.returns
+#print axioms Fresh.ScriptLayout.Replay.many
+#print axioms Fresh.ScriptLayout.Replay.compiled
+#print axioms Fresh.ScriptLayout.Replay.budget
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold

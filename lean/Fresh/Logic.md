@@ -112,7 +112,10 @@ my second = case first:
 [命令の選択](../../crates/yu-core/src/effect/nominal/syntax/script/layout.rs) は
 再帰の復帰先と引数に必要な表現を集め、コピー、分岐、`+`、表示を確定する。
 [ScriptLayoutRun](ScriptLayoutRun.lean) の `compiled` は与えられた有限の操作列を
-扱う。ソースからの経路の抽出と、継続の保存や復元との合成は含まない。
+扱う。[ScriptLayoutReplay](ScriptLayoutReplay.lean) の `compiled` はさらに、
+同一の復帰処理を持つ呼び出し元を順に復元し、任意の有限回の再開で
+返す値と最後のレジスタを比較する。復帰処理と各段の判定結果を与える。
+ソースからの経路の抽出、退避範囲の計算は含まない。
 
 新たな handler をまたぐ場合、
 呼び出し先の本体からその handler が見え、外に出る要求が元の handler で扱う

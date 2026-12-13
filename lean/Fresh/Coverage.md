@@ -293,18 +293,32 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 各入力に値があると仮定する。スカラーの加算と表示は共通の全域関数で与える。
 呼び出しや継続からこの列を取り出す処理、未初期化の分岐、数値変換は含まない。
 
+[ScriptLayoutReplay](ScriptLayoutReplay.lean) は、同じ関数の復帰処理を保存した
+有限の呼び出し列に [ScriptCall](ScriptCall.lean) の `deliver` を適用する。
+`infer` は戻り値の転送元と転送先の表現が等しいという条件を含めて判定する。
+`compiled` は任意の有限回の再開で、各回の結果と最後のレジスタが平らなリストでの
+計算と対応することを示す。各段で保存した局所領域を復元し、共有領域は前回の
+実行から引き継ぐ。`budget` の上界は上の計数に転送の等式1本分の2を足したもの。
+呼び出しの深さと再開回数は命令数にもこの静的な上界にも現れない。
+同じ復帰処理を各段で使い、最内の呼び出しの結果、各段の判定結果、初期化済みの
+退避領域と共有領域を与える。要求の探索、退避領域の切り出し、途中で別の要求を
+発する経路、実行時の総コストは含まない。
+
 [RunScriptLayout](../RunScriptLayout.lean) は、再帰の底で捕捉した継続を2回呼ぶ
 プログラムを生成する。底で返す値は整数か長さ1のリスト、再帰の戻り値への
 型注釈はなし、`int`、`list int` の3通り。深さは0から6までとし、
 値をそのまま返す段を一つ選ぶか、すべての段で `v + v` を返す。
 2種類の入力対を使い、336件で型の矛盾による拒否、表示順、最後のリストと総和を
 [通常の実行器](../../crates/yu-core/examples/run_program/script_lists.rs) と比較する。
-期待値の計算には同じ `specialize` の命令を各段で再利用する。
-この検査では継続を呼ぶ順番と深さを外部で与えている。
+さらに `--shared` では各段で共有変数を2倍し、復元した深さを加える336件を調べる。
+最後の値を結果のリストに追加する。期待値の計算には `Replay.replay` を使い、
+継続を呼ぶ順番と深さを外部で与えている。
 
 ```sh
-(cd lean && lake build Fresh.ScriptLayoutRun --wfail)
+(cd lean && lake build Fresh.ScriptLayoutReplay --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLayout.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-layout
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLayout.lean --shared) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-layout
 ```
 
