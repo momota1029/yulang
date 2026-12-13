@@ -22,12 +22,13 @@ struct Case {
 }
 
 // The default negative cases still require an inconsistent type. Name
-// the precise earlier diagnostic for rejected action chains.
+// the precise earlier diagnostic for rejected action chains and initializers.
 #[derive(Deserialize)]
 enum Rejection {
     Unhandled(u64, u64),
     Ambiguous(String),
     Unknown(String),
+    BeforeInitialization(String),
 }
 
 fn expected(rejection: Option<Rejection>) -> Cause {
@@ -40,6 +41,7 @@ fn expected(rejection: Option<Rejection>) -> Cause {
         }),
         Some(Rejection::Ambiguous(name)) => Cause::Ambiguous(name),
         Some(Rejection::Unknown(name)) => Cause::Unknown(name),
+        Some(Rejection::BeforeInitialization(name)) => Cause::BeforeInitialization(name),
     }
 }
 

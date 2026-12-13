@@ -1,6 +1,7 @@
 import Fresh.UnionReturnBridge
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
+import Fresh.Initialization
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -59,12 +60,15 @@ def actions (i : Nat) : Code → List (Nat × Json) → List (Nat × Json)
   | .push _ k,t | .action none k,t | .load _ k,t | .call _ k,t
   | .op _ k,t | .index _ k,t | .display k,t => actions i k t
 
+def reportCase (src : String) (fuel : Nat) (rejection : Option Json)
+    (ty : Option String) (samples entries : Array Json) (handlers : List (Nat × Json)) :=
+  IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson ty),
+    ("samples",.arr samples),("handlers",toJson handlers),("fuel",toJson fuel),
+    ("rejection",toJson rejection)]).compress
+
 def compareProgram (src : String) (program : Tail.Package 0) (fuel : Nat)
     (rejection : Option Json := none) : IO Unit := do
-  let emit (ty : Option String) (samples entries : Array Json) (handlers : List (Nat × Json)) :=
-    IO.println (Json.mkObj [("entries",.arr entries),("source",toJson src),("ty",toJson ty),
-      ("samples",.arr samples),("handlers",toJson handlers),("fuel",toJson fuel),
-      ("rejection",toJson rejection)]).compress
+  let emit := reportCase src fuel rejection
   let built := program.compile
   let inferred := program.withHeads (fun _ => ⟨0,#[]⟩)
   if inferred.isSome != built.packed.isSome then throw (IO.userError src)
@@ -662,7 +666,41 @@ def annotations : IO Unit := do
       (fun _ => ⟨0,.bind 3 (.lit 1 (.num 1)) (.bind 4
         (ListSpan.indexedAs ks 4 7 8 key []) (.read 4))⟩) [0]
 
+/-- All 120 orders of two initializers and three functions. The
+    dependency calculus sees the references even when the empty list
+    needs no slots. Accepted schedules also check the compiled calls. -/
+def initialization : IO Unit := do
+  let lines := #["my empty x = []", "my read i = xs[i]", "my outer i = read i",
+    "my xs: list int = empty 1", "my v = outer 0"]
+  for a in [0:2] do
+    for b in [0:3] do
+      for c in [0:4] do
+        for d in [0:5] do
+          let ids := ((([0].insertIdx a 1).insertIdx b 2).insertIdx c 3).insertIdx d 4
+          let src := String.intercalate "\n" ((ids.map fun i => lines[i]!) ++ ["v"])
+          let p : Yulang.EvaluationOrder.Program 5 := {
+            position := fun i => ids.idxOf i.val
+            body := fun
+              | 0 => .lam .lit
+              | 1 => .lam (.pair (.reference 3) (.bound 0))
+              | 2 => .lam (.app (.reference 1) (.bound 0))
+              | 3 => .app (.reference 0) .lit
+              | _ => .app (.reference 2) .lit
+          }
+          if !(Fresh.Initialization.ordered p []).1 then
+            reportCase src 65536 (some (Json.mkObj [("BeforeInitialization",.str "xs")]))
+              none #[] #[] []
+          else
+            let read := if p.position 1 < p.position 2 then 1 else 2
+            let outer := 3 - read
+            sample src (fun
+              | 0 => ⟨0,.bind 1 (.lit 2 (.num 1))
+                  (.bind 3 (.call 4 outer (.lit 5 (.num 0))) (.read 3))⟩
+              | i => if i = read then ⟨10,ListSpan.indexedAs [.int] 0 11 12 (.read 10) []⟩
+                else ⟨20,.call 21 read (.read 20)⟩) [0,1,2]
+
 def cases : IO Unit := do
+  initialization
   annotations
   indexed
   ReturnCalls.compare

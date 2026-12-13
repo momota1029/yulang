@@ -13,6 +13,7 @@ use std::{collections::HashMap, sync::Arc};
 mod annotations;
 mod dispatch;
 mod expression;
+mod initialization;
 mod lists;
 mod methods;
 mod producers;
@@ -123,6 +124,7 @@ impl Prelude {
         let mut lines = Vec::new();
         let mut next = entry.first_function();
         let mut has_list_targets = false;
+        let mut may_capture_empty = false;
         while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
             let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
             let (param, annotation) = match params.next() {
@@ -141,6 +143,7 @@ impl Prelude {
             let (initial, body) = if let Some(param) = param {
                 if one(&rhs, K::ListExpression).is_ok() {
                     let f = self.list_template(&rhs, &param)?;
+                    may_capture_empty |= f.values.is_empty();
                     (Name::Builder(f), Body::Builder)
                 } else if let Some((consumer, arms)) = dispatch::resolve(types, &param, &rhs, next)?
                 {
@@ -196,10 +199,16 @@ impl Prelude {
             base: next,
             methods,
             read_action,
+            order: may_capture_empty
+                .then(|| initialization::Order::prepare(next, &mut names, &lines))
+                .transpose()?,
             names,
             locals: Vec::new(),
         };
-        for (initial, name, body) in lines {
+        for (position, (initial, name, body)) in lines.into_iter().enumerate() {
+            if let Some(order) = &mut scope.order {
+                order.begin(&initial, position);
+            }
             match body {
                 Body::Function(param, rhs) => {
                     scope.names.insert(name, initial);
@@ -225,10 +234,13 @@ impl Prelude {
                     if matches!(entry, Entry::Consumer) {
                         return Err(unsupported(&rhs));
                     }
-                    let bound = scope.bind_value(&rhs, &mut bindings, annotation)?;
+                    let bound = scope.bind_value(&rhs, &mut bindings, annotation, position)?;
                     scope.names.insert(name, bound);
                 }
             }
+        }
+        if let Some(order) = scope.order.take() {
+            order.check()?;
         }
         let export = match entry {
             Entry::Closed => {
@@ -308,6 +320,7 @@ struct Scope<'a, A = Box<methods::Pending>> {
     base: usize,
     methods: &'a methods::Methods,
     read_action: ReadAction<A>,
+    order: Option<initialization::Order>,
     names: HashMap<String, Name>,
     locals: Vec<String>,
 }
@@ -321,7 +334,7 @@ impl<A> Scope<'_, A> {
         Ok(Function { bindings, body })
     }
 
-    fn resolve(&self, n: &Node) -> Result<Name, Diagnostic> {
+    fn resolve(&mut self, n: &Node) -> Result<Name, Diagnostic> {
         let id = super::identifier(n)?;
         if self.locals.last() == Some(&id) {
             return Ok(Name::Slot(0));
@@ -335,7 +348,12 @@ impl<A> Scope<'_, A> {
             Some(Name::List(r)) if r.span.count != 0 && !self.locals.is_empty() => {
                 Err(unsupported(n))
             }
-            Some(x) => Ok(x.clone()),
+            Some(x) => {
+                if let Some(order) = &mut self.order {
+                    order.see(x, &id, n)?;
+                }
+                Ok(x.clone())
+            }
             None => Err(error(n, Cause::Unknown(id))),
         }
     }

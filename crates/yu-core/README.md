@@ -110,7 +110,7 @@ EOF
 
 [Prelude::compile_program](src/effect/nominal/syntax/branch.rs) は単引数関数、相互再帰、
 順に評価する値束縛、非末尾呼び出し、整数の `+`・`-`・`==`、通常の文字列補間、
-`if`、真偽値の二腕の `case`、下記の enum の `case` を扱う。関数が外側の計算済みの値を捕捉する場合や、
+`if`、真偽値の二腕の `case`、下記の enum の `case` を扱う。関数が外側の計算済みの値を捕捉する一般の場合や、
 ユーザー定義の表示変換は対象外。再帰群をまたぐ呼び出しでは
 [型の上下限と引数から結果への依存](src/recursive/branch/infer.rs) を使う。
 [VM](src/recursive/branch/vm.rs) はタグ付きの値を使い、入口を含む呼び出しの深さを制限する。
@@ -168,6 +168,28 @@ previous + ys[0]
 [Lean の定理](../../lean/Fresh/UnionAnnotation.lean) は変換のない制約と注釈の消去を扱う。
 `compile_lists` にあるユーザー定義の変換、リストを引数や戻り値として渡す一般の呼び出し、
 関数の引数や戻り値の宣言への注釈はこの入口にまだ接続していない。
+
+### 空リストを返す呼び出しと初期化順
+
+```yulang
+my read i = xs[i]
+my xs = empty 1
+my v = read 0
+my empty x = []
+my a: list int = xs
+v
+```
+
+`xs` の要素が空なら、関数 `read` は外側のフレームを読み出さずに添字を検査できる。
+上の例は型 `int` で実行時に範囲外となる。`my v = read 0` を `xs` の初期化より前に置くと
+`BeforeInitialization("xs")` になる。裸の `my xs = []` なら前方参照してよい。
+
+[初期化順の検査](src/effect/nominal/syntax/branch/initialization.rs) は、
+空リストを返す関数があるファイルで名前解決時に呼び出しを記録する。
+各関数が直接参照する計算のうち最も遅い初期化位置を保持し、計算する束縛の順で
+呼び出し先をたどる。一つの関数の辺を展開するのは最初の一度だけである。
+[Lean の探索回数の上限](../../lean/Fresh/Initialization.lean) は参照関係を与えた後のものである。
+関数から後続の計算を捕捉できるのは、空リストを返す既知の関数の直接の呼び出しに限る。
 
 ### enum の型引数を再帰関数の戻り型から推論する
 

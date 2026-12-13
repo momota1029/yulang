@@ -13,6 +13,7 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(super) struct Operand {
     pub(super) span: ListSpan,
+    pub(super) required: usize,
     // A nonempty span publishes the annotation via the bindings.
     // With zero bindings, publish it at each read instead.
     empty_target: Option<Union>,
@@ -22,6 +23,7 @@ impl Operand {
     fn new(span: ListSpan) -> Self {
         Self {
             span,
+            required: 0,
             empty_target: None,
         }
     }
@@ -31,14 +33,15 @@ impl Operand {
     }
 
     fn publish(mut self, ann: Option<Annotation>, site: &Node) -> Result<Self, Diagnostic> {
-        match ann {
-            Some(Annotation::Scalar(_)) => return Err(inconsistent(site)),
-            Some(Annotation::List(ty)) if self.span.count == 0 => {
-                if self.empty_target.replace(ty).is_some_and(|old| old != ty) {
-                    return Err(inconsistent(site));
-                }
+        let Some(ann) = ann else { return Ok(self) };
+        let Annotation::List(ty) = ann else {
+            return Err(inconsistent(site));
+        };
+        if self.span.count == 0 {
+            if self.empty_target.is_some_and(|old| old != ty) {
+                return Err(inconsistent(site));
             }
-            _ => {}
+            self.empty_target = Some(ty);
         }
         Ok(self)
     }
@@ -57,19 +60,21 @@ impl<A> Scope<'_, A> {
         rhs: &Node,
         locals: &mut Vec<Expr<A>>,
         annotation: Option<Annotation>,
+        position: usize,
     ) -> Result<Name, Diagnostic> {
         let target = match annotation {
             Some(Annotation::List(ty)) => Some(ty),
             _ => None,
         };
-        let expr = if let Some((list, index)) = self.list_operand(rhs, locals, target)? {
-            let Some(tail) = index else {
-                return Ok(Name::List(list.publish(annotation, rhs)?));
+        let expr =
+            if let Some((list, index)) = self.list_operand(rhs, locals, target, position + 1)? {
+                let Some(tail) = index else {
+                    return Ok(Name::List(list.publish(annotation, rhs)?));
+                };
+                self.read_index(list, &tail)?
+            } else {
+                self.expr(rhs)?
             };
-            self.read_index(list, &tail)?
-        } else {
-            self.expr(rhs)?
-        };
         locals.push(match annotation {
             Some(Annotation::Scalar(ty)) => Expr::Ascribe(ty, Box::new(expr)),
             Some(Annotation::List(_)) => return Err(inconsistent(rhs)),
@@ -83,7 +88,7 @@ impl<A> Scope<'_, A> {
         rhs: &Node,
         locals: &mut Vec<Expr<A>>,
     ) -> Result<Expr<A>, Diagnostic> {
-        if let Some((span, index)) = self.list_operand(rhs, locals, None)? {
+        if let Some((span, index)) = self.list_operand(rhs, locals, None, 0)? {
             self.read_index(span, &index.ok_or_else(|| unsupported(rhs))?)
         } else {
             self.expr(rhs)
@@ -104,6 +109,7 @@ impl<A> Scope<'_, A> {
         rhs: &Node,
         locals: &mut Vec<Expr<A>>,
         target: Option<Union>,
+        required: usize,
     ) -> Result<Option<(Operand, Option<Node>)>, Diagnostic> {
         let mut parts = rhs.children();
         let first = parts.next().ok_or_else(|| unsupported(rhs))?;
@@ -139,7 +145,12 @@ impl<A> Scope<'_, A> {
                     Name::Builder(t) => {
                         let arg = parts.next().ok_or_else(|| unsupported(rhs))?;
                         let input = self.expr(&argument(&arg)?)?;
-                        Operand::new(instantiate(&t, input, locals, rhs, target)?)
+                        let span = instantiate(&t, input, locals, rhs, target)?;
+                        Operand {
+                            span,
+                            required,
+                            empty_target: None,
+                        }
                     }
                     _ => unreachable!("list name just resolved"),
                 }

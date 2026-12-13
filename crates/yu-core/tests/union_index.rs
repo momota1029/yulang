@@ -278,3 +278,46 @@ fn scalar_ascriptions_constrain_recursive_entries_and_keep_bottom() {
         );
     }
 }
+
+#[test]
+fn a_captured_empty_call_still_requires_its_initializer_to_run_first() {
+    use yu_core::effect::nominal::syntax::Cause;
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my e x = []\nmy before = read 0\nmy xs = e 1\nmy read i = xs[i]\nbefore",
+        "my read i = xs[i]\nmy before = read 0\nmy xs = e 1\nmy e x = []\nbefore",
+        "my before = xs[0]\nmy xs = e 1\nmy e x = []\nbefore",
+        "my e x = []\nmy xs = e (read 0)\nmy read i = xs[i]\n1",
+        "my e x = []\nmy before = left 0\nmy xs: list str = e 1\nmy left i = right i\nmy right i = if true: left i else: xs[i]\nbefore",
+        "my e x = []\nmy before = read nil\nmy xs = e 1\nmy read v = case v: nil -> 7, just i -> xs[i]\nbefore",
+        "my e x = []\nmy before = if false: read 0 else: 3\nmy xs = e 1\nmy read i = xs[i]\nbefore",
+    ] {
+        let err = lib.compile_program(src.into()).unwrap_err();
+        assert_eq!(err.cause, Cause::BeforeInitialization("xs".into()), "{src}");
+        assert_eq!(&src[err.range], "xs");
+    }
+}
+
+#[test]
+fn an_empty_value_can_be_forward_and_a_computed_capture_can_be_ready() {
+    check(
+        "my read i = xs[i]\nmy xs = e 1\nmy after = read 0\nmy e x = []\nmy ann: list int = xs\nafter",
+        "int",
+        Exit::Abort("index 0 out of bounds for length 0".into()),
+    );
+    check(
+        "my e x = []\nmy before = read 0\nmy xs = []\nmy read i = if true: i else: xs[i]\nbefore",
+        "int",
+        num(0),
+    );
+    check(
+        "my e x = []\nmy xs = e 1\nmy a = read 1\nmy b = read 2\nmy read i = if true: i else: xs[i]\na + b",
+        "int",
+        num(3),
+    );
+    check(
+        "my e x = []\nmy xs = e (builtin::abort \"init\")\nmy ys = xs\nmy read i = ys[i]\nmy later = read 1\nmy a: list str = xs\nlater",
+        "str",
+        Exit::Abort("init".into()),
+    );
+}
