@@ -42,6 +42,7 @@ pub(super) struct Effects {
     calling: Vec<thunk::Call>,
     tails: Vec<tail::Loop>,
     shared: Vec<shared::Entry>,
+    deferred: Vec<(usize, usize)>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
     routes: HashMap<usize, graph::Routes>,

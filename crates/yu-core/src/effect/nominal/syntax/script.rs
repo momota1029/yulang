@@ -211,8 +211,28 @@ impl Prelude {
         for structure in structures {
             d.declare(&structure)?;
         }
+        let mut group = Vec::new();
         for (i, item) in statements.into_iter().enumerate() {
             let position = d.link.map(|_| i);
+            // Install consecutive function headers before checking their
+            // bodies. A value initializer still sees its original scope.
+            if item.kind() == K::BindingStatement && super::modules::function(&item) {
+                let (name, value) = d.binding(&mut Env::at(position), &item, None)?;
+                let key = d.link.map_or(name, |link| link.at(i).key());
+                if d.globals.get(&key).is_some() {
+                    d.define_group(&mut group)?;
+                }
+                if let Data::Function(f) = &value
+                    && f.scheme.is_some()
+                {
+                    group.push(f.clone());
+                }
+                if key != "_" {
+                    d.globals.insert(key, value);
+                }
+                continue;
+            }
+            d.define_group(&mut group)?;
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
                 let value = d.expr(&mut Env::at(position), &item)?;
                 if let Data::Inferred(expr) = value {
@@ -223,16 +243,12 @@ impl Prelude {
                 }
             } else if let Some(link) = d.link {
                 let (_, value) = d.binding(&mut Env::at(position), &item, None)?;
-                d.globals.insert(link.at(i).key(), value.clone());
-                if let Data::Function(f) = value
-                    && f.scheme.is_some()
-                {
-                    d.define_shared(&f)?;
-                }
+                d.globals.insert(link.at(i).key(), value);
             } else {
                 d.declare(&item)?;
             }
         }
+        d.define_group(&mut group)?;
         d.effects.closed()?;
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;

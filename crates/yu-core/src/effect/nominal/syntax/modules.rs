@@ -241,7 +241,7 @@ impl At<'_> {
     }
 }
 
-fn function(item: &Node) -> bool {
+pub(super) fn function(item: &Node) -> bool {
     item.first_child()
         .and_then(|h| h.first_child())
         .is_some_and(|p| {

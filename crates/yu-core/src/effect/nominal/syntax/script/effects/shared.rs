@@ -8,37 +8,27 @@ use super::super::{
 use super::*;
 use crate::recursive::branch::handlers::Call;
 
+mod group;
+use group::Summary;
+
 pub(super) struct Entry {
     owner: usize,
     first: usize,
     body: Node,
     depth: usize,
     requests: Option<Rc<[Occurrence]>>,
-    recursive: Vec<usize>,
 }
 
 impl Driver<'_> {
-    pub(in super::super) fn define_shared(&mut self, f: &Definition) -> Check<()> {
-        let Some(scheme) = &f.scheme else {
-            return Ok(());
-        };
-        // A new name can refer to a previously declared procedure.
-        if scheme.entry.get().is_some() {
-            return Ok(());
-        }
+    fn define_shared(&mut self, f: &Definition) -> Check<Summary> {
+        let scheme = f.scheme.as_ref().unwrap();
+        let index = *scheme.entry.get().unwrap();
         let owner = self.steps.len();
         let first = self.cells.len();
         let start = self.effects.sends.len();
-        let index = self.effects.shared.len();
-        scheme.entry.set(index).map_err(|_| unsupported(&f.body))?;
-        self.effects.shared.push(Entry {
-            owner,
-            first,
-            body: f.body.clone(),
-            depth: self.depth + 1,
-            requests: None,
-            recursive: Vec::new(),
-        });
+        let entry = &mut self.effects.shared[index];
+        entry.owner = owner;
+        entry.first = first;
         self.steps.push(Step::Jump(usize::MAX));
         let mut env = Env::at(f.position);
         let mut projected = None;
@@ -92,25 +82,11 @@ impl Driver<'_> {
             after: self.steps.len(),
             clauses: Vec::new(),
         })));
-        let mut requests = self.effects.sends.split_off(start);
-        let entry = &mut self.effects.shared[index];
-        // A request confined to the base case can occur at most
-        // once even through an unbounded sequence of recursive calls.
-        if !requests.is_empty()
-            && graph::Graph::multiple(
-                owner,
-                &self.steps,
-                &self.effects.routes,
-                &requests,
-                entry.recursive.drain(..),
-            )
-        {
-            for q in &mut requests {
-                q.repeats = true;
-            }
-        }
-        entry.requests = Some(requests.into());
-        Ok(())
+        Ok(Summary {
+            after: self.steps.len(),
+            sends: self.effects.sends.split_off(start),
+            calls: std::mem::take(&mut self.effects.deferred),
+        })
     }
 
     fn live_cell(&mut self, b: Base) -> Data {
@@ -131,7 +107,8 @@ impl Driver<'_> {
         let requests = entry.requests.clone();
         // Under a new delimiter a recursive call needs a row that
         // we haven't finished inferring yet.
-        if requests.is_none() && !self.effects.active.is_empty() {
+        if requests.is_none() && (!self.effects.active.is_empty() || !self.effects.tails.is_empty())
+        {
             return Err(unsupported(site));
         }
         // ScriptTail.parallel. The projected result still needs a
@@ -169,7 +146,7 @@ impl Driver<'_> {
         };
         let mut hidden = std::collections::BTreeSet::new();
         if requests.is_none() {
-            self.effects.shared[index].recursive.push(self.steps.len());
+            self.effects.deferred.push((self.steps.len(), index));
         }
         if let Some(events) = requests {
             for event in events.iter() {

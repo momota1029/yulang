@@ -3,13 +3,13 @@
 //! request. Keep those directions separate even for the same parameter.
 use super::{catalog::Signature, *};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Pin {
     Slot(usize),
     Center(usize),
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(super) struct Ends {
     payload: Option<Pin>,
     reply: Option<Pin>,

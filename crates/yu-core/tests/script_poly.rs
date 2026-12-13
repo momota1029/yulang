@@ -136,3 +136,72 @@ both (swap(0,10001,1,10))"#;
     let result = compile(src).unwrap().run(&mut Vec::new(), 2).unwrap();
     assert_eq!(result, ["25"]);
 }
+
+#[test]
+fn a_group_shares_one_row_in_both_declaration_orders() {
+    let prelude = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+"#;
+    let left = "my even(x:'a,n:int):int = if n==0: 7 else: odd((x,x),n-1)+1";
+    let right = "my odd(x:'b,n:int):int = if n==0: ask::get() else: even((1,x),n-1)+10";
+    for pair in [format!("{left}\n{right}"), format!("{right}\n{left}")] {
+        let src = format!("{prelude}{pair}\n");
+        let both = format!("{src}both (even(0,3))\nboth (odd(true,2))");
+        assert_eq!(run(&both).0, ["29", "27"]);
+        let unhandled = format!("{src}even(0,3)");
+        assert!(matches!(
+            compile(&unhandled).err().unwrap().cause,
+            Cause::Unhandled(_)
+        ));
+        let many = format!("{src}both (even(0,3))")
+            .replace("odd((x,x),n-1)+1", "odd((x,x),n-1)+ask::get()");
+        assert!(matches!(
+            compile(&many).err().unwrap().cause,
+            Cause::Unhandled(_)
+        ));
+        let wrapped = many.replace("k 2 + k 3", "both (k 2) + both (k 3)");
+        assert_eq!(run(&wrapped).0, ["140"]);
+    }
+}
+
+#[test]
+fn forward_calls_use_the_callee_window_and_check_unused_definitions() {
+    let mutual = r#"my even(x:'a,n:int):bool = if n==0: true else: odd((x,x),n-1)
+my odd(x:'b,n:int):bool = if n==0: false else: even((1,x),n-1)
+(even(1,8), odd("x",42))"#;
+    let code = compile(mutual).unwrap();
+    assert!(matches!(
+        code.run(&mut Vec::new(), 32),
+        Err(RunError::Timeout)
+    ));
+    assert_eq!(code.run(&mut Vec::new(), 64).unwrap(), ["(true, false)"]);
+    let forward = r#"my f(x:'a,n:int):int=g(x,n)+2
+my g(x:'a,n:int):int=n
+f(1,3)"#;
+    assert_eq!(run(forward).0, ["5"]);
+    let bad = forward.replace("int=n\nf(1,3)", "int=x\n42");
+    assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn a_callee_row_is_ready_before_an_enclosing_handler() {
+    let src = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+my wrap(x:'a):int = both (send(x))
+my send(x:'b):int=ask::get()
+wrap 42"#;
+    let reverse = r#"act ask:
+    our get: () -> int
+my both(a:[ask] _) = catch a:
+    ask::get(), k -> k 2 + k 3
+my send(x:'b):int=ask::get()
+my wrap(x:'a):int = both (send(x))
+wrap 42"#;
+    for p in [src, reverse] {
+        assert_eq!(run(p).0, ["5"]);
+    }
+}

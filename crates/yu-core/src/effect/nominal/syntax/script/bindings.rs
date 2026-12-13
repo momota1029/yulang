@@ -63,14 +63,7 @@ impl Driver<'_> {
             K::BindingStatement => {
                 let mut local = Env::default();
                 self.statement(&mut local, node)?;
-                let shared = local.names.values().find_map(|v| match v {
-                    Data::Function(f) if f.scheme.is_some() => Some(f.clone()),
-                    _ => None,
-                });
                 self.globals.publish(local);
-                if let Some(f) = shared {
-                    self.define_shared(&f)?;
-                }
             }
             K::StructDeclaration => {
                 let name = identifier(node)?;
