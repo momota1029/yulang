@@ -9161,4 +9161,22 @@ def entryAt (m : Module) i a n v :=
 #guard (Specialize.compile ⟨[0,1,2,3,4],defs⟩).isNone
 #guard (Specialize.compile ⟨[0,1,3],defs⟩).isNone
 
+#guard (Specialize.emitPacked multi).map (fun p => p.bodies.length) == some 3
+#guard (Specialize.emitPacked multi).map (fun p => p.entries.length) == some 5
+#guard (Specialize.emitPacked multi).map (fun p => p.entries.map (·.calls)) ==
+  some [[],[],[],[Specialize.switch 1],[]]
+#guard ((Specialize.emitPacked demo).bind Specialize.unpack).map
+  (fun file => Specialize.drive (Specialize.load file) 3 (Specialize.key 0 .bool) (.bit false)) ==
+  some (.abort "failed")
+
+#print axioms Fresh.Interval.UnionFlow.Specialize.frozen
+#print axioms Fresh.Interval.UnionFlow.Specialize.refill_operands
+#print axioms Fresh.Interval.UnionFlow.Specialize.operands_bound
+#print axioms Fresh.Interval.UnionFlow.Specialize.shared
+#print axioms Fresh.Interval.UnionFlow.Specialize.indexed
+#print axioms Fresh.Interval.UnionFlow.Specialize.recovers
+#print axioms Fresh.Interval.UnionFlow.Specialize.restored
+#print axioms Fresh.Interval.UnionFlow.Specialize.unpack_emit
+#print axioms Fresh.Interval.UnionFlow.Specialize.packed_verified
+
 end Fresh.Interval.UnionFlow.ScheduleTests

@@ -158,7 +158,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   RigidRow RefField RefInterval FieldProjection FieldScalar \
   ShallowFold FoldCode FoldLocal FoldImage Fatal UnionFatal \
   UnionSpecialize UnionSimulation UnionInstances UnionInstanceRun \
-  UnionInstanceExact UnionInstanceSize UnionMono \
+  UnionInstanceExact UnionInstanceSize UnionMono UnionSharing UnionPacked \
   CaseMessage CaseTable CaseImage CaseBundle CaseDynamic CaseInstances; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
