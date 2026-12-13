@@ -175,6 +175,36 @@ impl Index (list 'a) int:
 実行時にソースを読む機能は引き続き `syntax` で選ぶ。一般の role 辞書の生成や
 この変換器の正しさの証明は含まない。
 
+### 自作の関数で異常終了を選ぶ
+
+`run_local` は一つの関数と一回の呼び出しも受け付ける。次の例は標準エラーに
+`index 2 is missing` を出力して終了コード 1 で停止する。最後の行を
+`require (just 7) 2` にすると、標準出力に `7` を出力して正常終了する。
+
+```sh
+cargo run --locked -q -p yu-core --features syntax,jit --example run_local <<'EOF'
+my require v i = case v:
+    opt::just x -> x
+    opt::nil -> builtin::abort "index %{i} is missing"
+require nil 2
+EOF
+```
+
+[腕の変換](src/effect/nominal/syntax/case_table.rs) と
+[異常終了の引数の解析](src/effect/nominal/syntax/message.rs) は標準の `Index` と共有する。
+先頭引数の構築子は呼び出し時に既知とし、構築子の中身と追加の実引数は整数
+（`u64` に収まる非負値）または真偽値に限る。腕は中身、追加の引数、同じ範囲の定数を
+返すか、`builtin::abort` を呼ぶ。補間には腕の束縛と追加の引数を使える。
+書式指定、エスケープ、任意の `Display` 実装には対応していない。
+
+[Prelude::compile_cases](src/effect/nominal/syntax/cases.rs) は同じ関数の独立した呼び出しを
+一括で検査し、呼び出しごとのコードまたは停止結果を返す。各呼び出しには個別の要求型を渡し、
+共通の型変数に対する制約は一度に解く。腕の数に比例する走査は定義時に行い、
+型引数と追加の引数ごとに返り値に使うかを記録する。呼び出し時に調べるのは構築子の
+パラメーターと追加の実引数であり、実行する腕はタグから直接選ぶ。型制約は先行する腕に
+隠れた腕も含めて集める。[証明範囲](../../lean/Fresh/README.md#名前付き-enum-に対する関数の特殊化)
+と [ソースからの照合](examples/run_cases.rs) を参照。
+
 ## 命令列を出力する
 
 リポジトリのルートから次を実行する。

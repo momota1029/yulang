@@ -89,7 +89,7 @@ impl Scope {
         Ok((rows, unreachable))
     }
 
-    fn binding(&self, tail: &Node) -> Result<Option<String>, Diagnostic> {
+    pub(super) fn binding(&self, tail: &Node) -> Result<Option<String>, Diagnostic> {
         if !matches!(
             tail.kind(),
             K::PatternMlApplicationTail | K::PatternCallTail

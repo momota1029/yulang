@@ -203,6 +203,11 @@ impl Scope {
         Ok(Some(Key { owner, tag }))
     }
 
+    pub(super) fn layout(&self, owner: usize) -> (usize, &[Option<usize>]) {
+        let def = self.def(owner);
+        (def.arity, &def.layout)
+    }
+
     pub(super) fn count(&self, owner: usize) -> usize {
         self.def(owner).layout.len()
     }

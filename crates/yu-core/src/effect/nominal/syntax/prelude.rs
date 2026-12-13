@@ -103,26 +103,10 @@ impl Prelude {
 /// The host supplies one non-returning call of type str -> never.
 /// Its message is part of the Yulang body, not chosen by the optimizer.
 pub(super) fn abort_message(expr: &super::Node) -> Result<Arc<str>, Diagnostic> {
-    use super::{children, identifier, one};
-    let [module, op, arg] = children(expr, [K::IdentifierExpression, K::PathTail, K::MlArgument])?;
-    if identifier(&module)? != "builtin" || identifier(&op)? != "abort" {
-        return Err(unsupported(expr));
+    let parts = super::message::parse::<()>(expr, Err).map_err(|n| unsupported(&n))?;
+    match parts.as_slice() {
+        [] => Ok(Arc::from("")),
+        [super::message::Part::Text(text)] => Ok(text.clone()),
+        _ => Err(unsupported(expr)),
     }
-    let literal = one(&one(&arg, K::OperatorChain)?, K::StringLiteral)?;
-    let mut parts = tokens(&literal);
-    let Some(start) = parts.next() else {
-        return Err(unsupported(&literal));
-    };
-    let Some(text) = parts.next() else {
-        return Err(unsupported(&literal));
-    };
-    if start.kind() != K::StringStart
-        || start.text() != "\""
-        || text.kind() != K::StringText
-        || literal.children().next().is_some()
-        || !parts.map(|t| t.kind()).eq([K::StringEnd])
-    {
-        return Err(unsupported(&literal));
-    }
-    Ok(Arc::from(text.text()))
 }

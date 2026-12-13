@@ -148,13 +148,34 @@ impl Scope<'_> {
         if first.kind() == K::BindingStatement && direct::plain(&first) {
             return self.direct(&root, target, problem);
         }
-        if first.kind() == K::OperatorChain
-            && first
-                .children()
-                .next()
-                .is_some_and(|n| n.kind() == K::ListExpression)
+        if first.kind() == K::OperatorChain {
+            match first.children().next().map(|n| n.kind()) {
+                Some(K::ListExpression) => {
+                    return self.prelude.subscript(&root, self.center, target, problem);
+                }
+                Some(K::IdentifierExpression) if root.children().nth(1).is_none() => {
+                    if let Ok(msg) = super::prelude::abort_message(&first) {
+                        return closed(&root, problem, Exit::Abort(msg));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if matches!(first.kind(), K::EnumDeclaration | K::UseDeclaration)
+            || first.kind() == K::BindingStatement
+                && first
+                    .children()
+                    .next()
+                    .and_then(|h| one(&h, K::Pattern).ok())
+                    .is_some_and(|p| p.children().nth(1).is_some())
         {
-            return self.prelude.subscript(&root, self.center, target, problem);
+            let mut batch = self.prelude.case_entries(&root, [target], problem)?;
+            return Ok(batch.entries.pop().unwrap().map(|e| Program {
+                initial: e.input,
+                image: e.image,
+                solution: batch.solution,
+                visits: 1,
+            }));
         }
         self.stateful(&root, target, problem).map(Exit::Return)
     }

@@ -34,3 +34,7 @@ required-features = ["syntax"]
 [[example]]
 name = "run_local"
 required-features = ["syntax"]
+
+[[example]]
+name = "run_cases"
+required-features = ["syntax"]

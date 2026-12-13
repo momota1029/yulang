@@ -8,10 +8,13 @@ use yu_syntax::{
 
 mod acts;
 mod callbacks;
+mod case_table;
+pub mod cases;
 mod declarations;
 mod expressions;
 mod fields;
 pub mod local;
+mod message;
 mod patterns;
 mod prelude;
 pub use callbacks::Receiver;
