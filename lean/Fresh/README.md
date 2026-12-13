@@ -76,6 +76,7 @@ example {n : Nat} (p : Tail.Package n) (ds : Returns.Catalog) :
 | 浅い handler、再開と転送 | [Machine.compile_exact、Machine.compile_safe](EffectMachineCompile.lean) | 操作と印が解決された式から命令へ。探索は [Logic.from_source](LogicTotal.lean) |
 | enum を受け取る関数と再帰群 | [Cases.Site.check_iff](UnionCase.lean)、[Tail.Package.end_to_end](UnionTailProgram.lean) | 値を構築して渡す呼び出し。型引数の区間を共有し、各腕は同じ関数群の入口を使う |
 | 宣言済みの enum を返す再帰関数 | [Returns.Heads.Source.end_to_end](UnionHeadProgram.lean) | 親の決定、型引数の同時推論、束縛と分岐、単相な入口の生成と実行、宣言順からの独立性 |
+| 一般化後に型引数を変えて呼ぶ enum 関数 | [Consumer.Definition.end_to_end](UnionConsumerProgram.lean) | 再帰群を一度解き、union・never を含む型引数ごとに戻り型を求め、タグと中身を検査して共有の命令列を実行 |
 | enum の関数の具体化 | [Instances.emitted、Instances.run](CaseInstances.lean) | 入力型が定まった呼び出しと共有できる入口 |
 
 各行の入力言語は異なる。例えば `Module.verified` の出力をそのまま `Calls.load_emitted` には渡せない。
@@ -3126,6 +3127,40 @@ choose true
 [RunUnion](../RunUnion.lean) の `ReturnCalls` で [Rust の例](../../crates/yu-core/tests/union_returns.rs)
 と共通の入力を照合する。Rust の構文木から番号や辺を得る変換、腕の関数化、重複した腕を含む表の作成、
 命令列の共有と JSON の復号、Rust コードそのものの同値性はこの定理の範囲外である。
+
+#### enum 引数の型を呼び出しごとに選ぶ
+
+[Returns.Consumer.Definition.end_to_end](UnionConsumerProgram.lean) は `case` で引数を分解する関数を扱う。
+各腕の本体を含む単引数関数群、親の番号、タグから腕の関数番号への表、後続の重複する腕が入力である。
+`compiled` から `Heads.Source.end_to_end` の保証を同じ入口表について使える。
+
+```yu
+my get v = case v: nil -> 0, just x -> x
+get
+```
+
+この場合、`opt int`、`opt str`、`opt never` に対して戻り型はそれぞれ
+`int`、`int | str`、`int` になる。最後の例でも定数の下界が残る。
+`result 'a 'b` のように複数の型引数を持つ値では、タグに対応する型引数を選ぶ。
+同じ型引数を運ぶタグは[同じ入力の列](UnionConsumerRows.lean)を使う。
+
+1. [Supports](UnionConsumerSource.lean) は、全ての再帰群について共通の解を一つ取り、
+   各腕がその入力の列を受け取り、指定した戻り型に収まることを求める。
+   SCC 内の単相制約を解いた後で、公開する関数を呼び出しごとに具体化する。
+2. [prepare](UnionConsumerPlan.lean) は各腕の上界、下界、入力を戻り値に含めるかを
+   [有限のマスク](UnionConsumerMask.lean)に固定する。後続の重複する腕も検査する。
+   戻らない腕にも引数の制約があり、出力が空であることを検査する。
+3. `Library.link` で一度読み込み、異なる型引数で `Linked.bind` を呼べる。
+   `complete` は具体化できることと戻り型が存在することの同値、
+   `principal` は許される戻り型が推論結果の上位型全体であることを示す。
+   `stable` は宣言番号の列を並べ替えてもこの関係が変わらないことを示す。
+4. [execute](UnionConsumerRun.lean) は親・タグ・引数の有無・中身の型が不正な呼び出しを拒否し、
+   正しい入力では先頭の腕を選び、任意の深さで元の評価と一致することを示す。
+
+腕数を T、戻り値の列数を P とすると、保存するマスクの組は高々 T × P 個となる。
+[具体化](UnionConsumerApply.lean) は各組を高々一度訪れる。出力先 j がある組ごとに、
+索引で読み書きする木の節点数は合計 `2 × (⌊log₂(j + 1)⌋ + 1)` 以下である。
+この上限は事前の推論、読み込み、腕の実行を含まない。
 
 #### 呼び出し側で操作と継続を処理する
 

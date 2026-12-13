@@ -28,7 +28,7 @@ import Fresh.CaseInstances
 
 -- Executable program theorems.
 import Fresh.ScalarCallsImage
-import Fresh.UnionReturnBridge
+import Fresh.UnionConsumerProgram
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
@@ -43,6 +43,9 @@ For unary functions returning tagged values, start with
 result heads and all parameter columns from resolved slots, tag layouts
 and arm targets. It includes `Returns.Module.end_to_end` after discovery.
 `Tail.Package.compatible` also exposes this theorem via `inferred`.
+For a generalized enum consumer, `Returns.Consumer.Definition.end_to_end`
+adds independent type arguments, a bounded specialization pass and checked
+calls to the same recursive image.
 The scalar compiler's guarantees are in `Specialize.end_to_end`.
 See `Fresh.Interval.UnionFlow.Specialize.never_handled` for fatal exits
 and `Fresh.Interval.UnionFlow.Module.verified` for the single-entry compiler.

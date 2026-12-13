@@ -9855,3 +9855,91 @@ def footprint (p : Source) :=
 #guard (footprint (wide 0)).isNone
 
 end Fresh.Interval.UnionFlow.Returns.Heads.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.cell_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.add_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Cell.step
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Cell.meter
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.scan_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.scan_bound
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.principal
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.covered
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.selected
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Chosen.unique
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.projected
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.agrees
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.emitted
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.rows_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.arm_size
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.rows_size
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.prepared
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.bounded
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Library.typed
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.sound
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.complete
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.principal
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.image
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Argument.checked
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.instanceOfValue
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.safety
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.actual
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.executes
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.rejects
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Library.bind_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.available
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.run
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.stable
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.cost
+#print axioms Fresh.Interval.UnionFlow.Returns.Consumer.Definition.end_to_end
+
+namespace Fresh.Interval.UnionFlow.Returns.Consumer.Tests
+
+def layouts : Catalog
+  | 0 => ⟨1,#[0,1]⟩
+  | _ => ⟨2,#[1,2]⟩
+
+def arms : Heads.Source :=
+  ⟨[0,1,2,3,4,5,6],fun
+    | 0 => ⟨0,.scalar (.lit 1 (.num 0))⟩
+    | 1 => ⟨2,.read 2⟩
+    | 2 => ⟨3,.abort 4 (.lit 5 (.text "missing"))⟩
+    | 3 => ⟨6,.make 7 1 0 (some (.read 6))⟩
+    | 4 => ⟨10,.make 11 1 1 (some (.read 10))⟩
+    | 5 => ⟨14,.scalar (.binary 15 .add (.read 14) (.lit 16 (.num 1)))⟩
+    | _ => ⟨17,.jump 18 6 (.read 17)⟩,layouts⟩
+
+def get : Definition := ⟨0,#[0,1],[]⟩
+def wrap : Definition := ⟨0,#[2,3],[]⟩
+def swap : Definition := ⟨1,#[4,3],[]⟩
+def num : Bits := ⟨true,false,false⟩
+def text : Bits := ⟨false,true,false⟩
+
+def columns (d : Definition) (xs : Args) :=
+  (d.bind arms xs).map fun u =>
+    (u.kind,(ports layouts u.kind).map (mask u.outputs))
+
+def run (d : Definition) (xs : Args) (v : Argument) :=
+  (d.bind arms xs).bind fun u => u.run 5 v
+
+#guard columns get #[num] == some (.scalar,[num])
+#guard columns get #[text] == some (.scalar,[num.add text])
+#guard columns get #[blank] == some (.scalar,[num])
+#guard columns get #[] == none
+#guard columns swap #[num,text] == some (.named 1,[blank,text,num])
+#guard columns wrap #[num.add text] == some (.named 1,[blank,num.add text,blank])
+#guard run wrap #[text] ⟨0,0,none⟩ == some (.abort "missing")
+#guard run wrap #[text] ⟨0,1,some (.text "v")⟩ == some (.ok (.tagged 1 0 (.text "v")))
+#guard run wrap #[text] ⟨1,1,some (.text "v")⟩ == none
+#guard run wrap #[text] ⟨0,1,some (.num 2)⟩ == none
+#guard run wrap #[text] ⟨0,1,none⟩ == none
+#guard run wrap #[text] ⟨0,0,some (.bit false)⟩ == none
+#guard run wrap #[text] ⟨0,2,none⟩ == none
+#guard run ⟨0,#[6,1],[]⟩ #[text] ⟨0,0,none⟩ == some .timeout
+#guard columns {get with extra := [(1,5)]} #[text] == none
+#guard run {get with extra := [(1,5)]} #[num] ⟨0,1,some (.num 2)⟩ == some (.ok (.scalar (.num 2)))
+#guard (Definition.compile ⟨0,#[1],[]⟩ arms).isNone
+#guard (Definition.compile ⟨0,#[0,3],[]⟩ arms).isNone
+#guard (Definition.compile ⟨0,#[0,99],[]⟩ arms).isNone
+
+end Fresh.Interval.UnionFlow.Returns.Consumer.Tests
