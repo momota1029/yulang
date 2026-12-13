@@ -10,10 +10,9 @@ provides every outgoing instance. The shared finite graph closure then decides
 the independent `Path` judgement, including paths of arbitrary finite length.
 There is no user-selected fuel, maximum chain length, or acyclicity assumption.
 
-This executable reference algorithm enumerates bounded types and Boolean graph
-valuations. It establishes decidability, not production complexity. Cycles can
-still be traversed forever by a naive evaluator; this decision procedure does
-not traverse such a chain blindly.
+This executable reference algorithm enumerates bounded types, then explores
+their graph using the finite worklist. The queue bound excludes the cost of
+enumerating types and constructing outgoing instances.
 
 `query` checks endpoint-size admissibility and source groundness before search.
 Pure-body checking and duplicate-direct/overlapping-declaration diagnostics are

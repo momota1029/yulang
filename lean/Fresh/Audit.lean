@@ -10116,6 +10116,28 @@ namespace Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
 #guard literal 2 ["int"] == bind [.fixed 0 "int"] [] 2
 end Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
 
+-- Check both executable constants and proofs, including imported helpers.
+open Lean in
+run_cmd do
+  for name in [``Yulang.FiniteReachability.work, ``Yulang.FiniteReachability.reference,
+      ``Yulang.CastGraph.Registry.find_exact, ``Yulang.Casts.accepts_exact,
+      ``Fresh.Weak.Program.infer, ``Fresh.Weak.end_to_end] do
+    for a in ← collectAxioms name do
+      unless a == ``propext || a == ``Quot.sound do
+        throwError "{name} depends on unexpected axiom {a}"
+
+#print axioms Yulang.FiniteReachability.work
+#print axioms Yulang.FiniteReachability.reference
+#print axioms Fresh.Weak.Program.infer
+
+namespace Fresh.Weak.SearchTests
+open Yulang.FiniteReachability
+def ring : Adj 80 := fun i => [⟨(i.val + 1) % 80, Nat.mod_lt _ (by decide)⟩]
+#guard closure ring [0] 79
+#guard !(closure ring [] 79)
+#guard (walk ring [] [0,0]).pops == 82
+end Fresh.Weak.SearchTests
+
 #print axioms Fresh.Weak.update
 #print axioms Fresh.Weak.route_exact
 #print axioms Fresh.Weak.route_cost

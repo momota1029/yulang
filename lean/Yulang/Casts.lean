@@ -223,7 +223,7 @@ mutual
   termination_by 3 * (source.size + target.size)
   decreasing_by
     all_goals try have smaller := lookup_size _found
-    all_goals simp_all [Ty.size] <;> omega
+    all_goals simp_all only [Ty.size] <;> omega
 end
 
 mutual

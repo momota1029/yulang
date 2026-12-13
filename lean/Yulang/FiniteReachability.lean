@@ -3,15 +3,10 @@ import Yulang.Horn
 /-!
 # Exact reachability on a finite dependency graph
 
-The graph is a finite interface, with a finite adjacency list at every vertex.
-`closure` is executable: it reuses the finite Horn reference solver's model
-intersection. `Reach` is an independent inductive path judgement. Their exact
-correspondence does not assume a path-length cutoff, acyclicity, or successful
-resolution. Cycles alone cannot create a reachable fact.
-
-This reference implementation enumerates Boolean valuations and is exponential.
-It is shared by evaluation-dependency checks and finite ground cast lookup; it
-does not establish that a source-level polymorphic cast graph is finite.
+A worklist explores each reachable vertex's adjacency once. Reach is the
+independent inductive path judgement. The least-model proof relates the
+worklist to the original exhaustive Horn reference. The work bound counts
+queue entries, excluding membership and adjacency lookup costs.
 -/
 
 namespace Yulang.FiniteReachability
@@ -26,8 +21,139 @@ def constraints (adj : Adj n) (seeds : List (Fin n)) : Horn.Problem n :=
   seeds.map Horn.Clause.seed ++
     (List.finRange n).flatMap (fun source => (adj source).map (Horn.Clause.include source))
 
+-- Use decidable equality directly. The ordered Fin membership instance
+-- in Std brings in choice through its linear order package.
+local instance finMem (i : Fin n) (vs : List (Fin n)) : Decidable (i ∈ vs) :=
+  decidable_of_iff (vs.any (fun j => decide (j = i)) = true) (by simp)
+
+/-- Charge each pushed successor to an entry in its source's list.
+    It provides sufficient fuel even with duplicate edges and seeds. -/
+def credits (adj : Adj n) (seen vs : List (Fin n)) :=
+  (vs.map fun v => if v ∈ seen then 0 else (adj v).length).sum
+
+theorem debit (adj : Adj n) (seen : List (Fin n)) (i : Fin n) (fresh : i ∉ seen)
+    (vs : List (Fin n)) :
+    credits adj (i::seen) vs + (if i ∈ vs then (adj i).length else 0) ≤ credits adj seen vs := by
+  induction vs with
+  | nil => simp [credits]
+  | cons v vs ih =>
+    by_cases eq : v = i
+    · subst v
+      simp only [credits,List.map_cons,List.sum_cons,List.mem_cons,eq_self,true_or,
+        ↓reduceIte,fresh] at *
+      split at ih <;> omega
+    · simp [credits,eq,Ne.symm eq] at ih ⊢
+      omega
+
+structure Scan (n : Nat) where
+  seen : List (Fin n)
+  pops : Nat
+
+def Scan.bump (s : Scan n) : Scan n := ⟨s.seen,s.pops + 1⟩
+
+def scan (adj : Adj n) : Nat → List (Fin n) → List (Fin n) → Scan n
+  | 0, seen, _ => ⟨seen,0⟩
+  | _+1, seen, [] => ⟨seen,0⟩
+  | k+1, seen, i :: todo =>
+    if i ∈ seen then (scan adj k seen todo).bump
+    else (scan adj k (i :: seen) (adj i ++ todo)).bump
+
+def budget (adj : Adj n) (seen todo : List (Fin n)) :=
+  todo.length + credits adj seen (List.finRange n)
+
+def walk (adj : Adj n) (seen todo) := scan adj (budget adj seen todo) seen todo
+
+theorem scan_cost (adj : Adj n) (k seen todo) :
+    (scan adj k seen todo).pops ≤ k := by
+  induction k generalizing seen todo with
+  | zero => exact Nat.le_refl _
+  | succ k ih =>
+    cases todo with
+    | nil => exact Nat.zero_le _
+    | cons i todo =>
+      rw [scan]
+      split <;> exact Nat.succ_le_succ (ih ..)
+
+theorem work (adj : Adj n) (seeds) :
+    (walk adj [] seeds).pops ≤ seeds.length +
+      ((List.finRange n).map fun i => (adj i).length).sum := by
+  simpa [walk,budget,credits] using scan_cost adj (budget adj [] seeds) [] seeds
+
 def closure (adj : Adj n) (seeds : List (Fin n)) : Fin n → Bool :=
-  Horn.intersection (Horn.allModels (constraints adj seeds))
+  let seen := (walk adj [] seeds).seen
+  fun i => decide (i ∈ seen)
+
+theorem sound {adj : Adj n} {seeds} (k seen todo)
+    (known : ∀ i ∈ seen, Reach adj seeds i)
+    (queued : ∀ i ∈ todo, Reach adj seeds i) :
+    ∀ i ∈ (scan adj k seen todo).seen, Reach adj seeds i := by
+  induction k generalizing seen todo with
+  | zero => exact known
+  | succ k ih =>
+    cases todo with
+    | nil => exact known
+    | cons i todo =>
+      rw [scan]
+      split
+      · exact ih _ _ known (fun _ h => queued _ (.tail _ h))
+      have hit := queued i (.head _)
+      exact ih _ _ (List.forall_mem_cons.mpr ⟨hit,known⟩)
+        (List.forall_mem_append.mpr ⟨fun _ e => .step hit e,fun _ h => queued _ (.tail _ h)⟩)
+
+/-- On return every seen vertex has all its successors in the result. -/
+theorem finish (adj : Adj n) (k seen todo) (bound : budget adj seen todo ≤ k)
+    (pending : ∀ i ∈ seen, ∀ j ∈ adj i, j ∈ seen ∨ j ∈ todo) :
+    let out := (scan adj k seen todo).seen
+    seen ⊆ out ∧ todo ⊆ out ∧ ∀ i ∈ out, ∀ j ∈ adj i, j ∈ out := by
+  induction k generalizing seen todo with
+  | zero =>
+    cases todo
+    · exact ⟨List.Subset.refl _,List.nil_subset _,by simpa [scan] using pending⟩
+    · simp [budget] at bound
+  | succ k ih =>
+    cases todo with
+    | nil => exact ⟨List.Subset.refl _,List.nil_subset _,by simpa [scan] using pending⟩
+    | cons i more =>
+      rw [scan]
+      simp only [budget,List.length_cons] at bound
+      split
+      next m =>
+        have enough : budget adj seen more ≤ k := by unfold budget; omega
+        obtain ⟨keep,rest,cl⟩ := ih _ _ enough (by
+          intro a ha b e
+          rcases pending a ha b e with h | h
+          · exact .inl h
+          rcases List.mem_cons.mp h with rfl | h
+          · exact .inl m
+          · exact .inr h)
+        exact ⟨keep,List.cons_subset.mpr ⟨keep m,rest⟩,cl⟩
+      next m =>
+        have h := debit adj seen i m (List.finRange n)
+        simp only [List.mem_finRange,↓reduceIte] at h
+        have enough : budget adj (i::seen) (adj i ++ more) ≤ k := by
+          simp only [budget,List.length_append]; omega
+        obtain ⟨keep,rest,cl⟩ := ih _ _ enough (by
+          intro a ha b e
+          rcases List.mem_cons.mp ha with rfl | h
+          · exact .inr (List.mem_append_left _ e)
+          rcases pending a h b e with old | later
+          · exact .inl (.tail _ old)
+          rcases List.mem_cons.mp later with rfl | later
+          · exact .inl (.head _)
+          · exact .inr (List.mem_append_right _ later))
+        exact ⟨fun _ h => keep (.tail _ h),List.cons_subset.mpr
+          ⟨keep (.head _),fun _ h => rest (List.mem_append_right _ h)⟩,cl⟩
+
+theorem closure_exact (adj : Adj n) (seeds : List (Fin n)) (vertex : Fin n) :
+    closure adj seeds vertex = true ↔ Reach adj seeds vertex := by
+  rw [closure,decide_eq_true_eq]
+  constructor
+  · exact sound _ [] seeds (by simp) (fun _ h => .seed h) vertex
+  · obtain ⟨_,start,closed⟩ := finish adj _ [] seeds (Nat.le_refl _) (by simp)
+    intro path
+    induction path with
+    | seed m => exact start m
+    | step _ e ih => exact closed _ ih _ e
 
 @[simp] theorem models_seed (vertex : Fin n) (value : Horn.Valuation n) :
     Horn.ModelsClause (Horn.Clause.seed vertex) value ↔ value vertex = true := by
@@ -74,31 +200,27 @@ theorem allModels_nonempty (adj : Adj n) (seeds : List (Fin n)) :
 theorem closure_least (adj : Adj n) (seeds : List (Fin n)) :
     Horn.IsLeastModel (constraints adj seeds) (closure adj seeds) := by
   constructor
+  · apply (models_iff ..).mpr
+    exact ⟨fun _ h => (closure_exact ..).mpr (.seed h),fun _ _ e h =>
+      (closure_exact ..).mpr (.step ((closure_exact ..).mp h) e)⟩
+  · intro value model v hit
+    have h := (models_iff ..).mp model
+    have path := (closure_exact ..).mp hit
+    clear hit
+    induction path with
+    | seed m => exact h.1 _ m
+    | step _ e ih => exact h.2 _ _ e ih
+
+/-- Agreement with the exhaustive Horn reference, without enumerating
+    valuations in the code used by cast lookup. -/
+theorem reference (adj : Adj n) (seeds : List (Fin n)) :
+    closure adj seeds = Horn.intersection (Horn.allModels (constraints adj seeds)) := by
+  apply Horn.least_unique _ _ _ (closure_least adj seeds)
+  constructor
   · exact Horn.intersection_models _ _ (allModels_nonempty adj seeds)
       (fun value member => (Horn.mem_allModels _ value).mp member)
   · intro value model
     exact Horn.intersection_below _ value ((Horn.mem_allModels _ value).mpr model)
-
-/-- A fact is generated exactly when a finite inductive path reaches it. -/
-theorem closure_exact (adj : Adj n) (seeds : List (Fin n)) (vertex : Fin n) :
-    closure adj seeds vertex = true ↔ Reach adj seeds vertex := by
-  constructor
-  · intro included
-    classical
-    let pathValue : Horn.Valuation n := fun target => decide (Reach adj seeds target)
-    have pathModel : Horn.Models (constraints adj seeds) pathValue := by
-      apply (models_iff adj seeds pathValue).mpr
-      constructor
-      · intro target member
-        exact decide_eq_true (Reach.seed member)
-      · intro source target edge prior
-        exact decide_eq_true (Reach.step (of_decide_eq_true prior) edge)
-    exact of_decide_eq_true ((closure_least adj seeds).2 pathValue pathModel vertex included)
-  · intro path
-    have model := (models_iff adj seeds _).mp (closure_least adj seeds).1
-    induction path with
-    | seed member => exact model.1 _ member
-    | step _ edge ih => exact model.2 _ _ edge ih
 
 theorem Reach.mono {adj other : Adj n} {seeds initial : List (Fin n)}
     (seedSubset : ∀ vertex, vertex ∈ seeds → vertex ∈ initial)

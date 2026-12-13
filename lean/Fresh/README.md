@@ -3223,7 +3223,8 @@ choose true
 
 定理は生成した計画の型付けと、変換後の引数を使う呼び出しの型判断を同時に扱う。
 変換本体の実行、可視規則の収集、型の正規化、未解決の role 制約の終了時検査は含まない。
-この定理が使う `NominalConstructions.finish_exact` は Lean の標準公理 `Classical.choice` に依存する。
+有限の経路判定は [FiniteReachability](../Yulang/FiniteReachability.lean) の探索を使う。
+`reference` は全モデルを調べる旧判定との一致を示す。`work` の上界は取り出し回数に限る。
 
 #### enum 引数の型を呼び出しごとに選ぶ
 
@@ -4219,6 +4220,8 @@ Yulang の構造部分型判定・正則再帰型の求解とその依存先、F
 監査は読み込んだ Fresh の全定理と公理の宣言を対象にし、推移的に依存する公理を調べる。
 `propext`、`Quot.sound`、`Classical.choice` 以外の公理があると宣言名を出して失敗する。
 `Classical.choice` を使う宣言数も出力する。宣言数には Lean が生成した定理を含む。
+`Weak.Program.infer` と `Weak.end_to_end`、その基盤の経路判定と cast 判定には別に検査をかけ、
+`propext` と `Quot.sound` 以外の公理への依存を拒否する。
 
 `sh lean/Fresh/check.sh --rust` を使うと、続いて [yu-core](../../crates/yu-core/README.md) と
 型区間、method と署名の選択、単相化した命令列、実行結果、拒否例を照合する。
