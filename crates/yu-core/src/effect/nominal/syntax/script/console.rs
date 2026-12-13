@@ -128,8 +128,7 @@ impl Prelude {
             labels: Vec::new(),
             steps: Vec::new(),
         };
-        let console =
-            self.parse(include_str!("../../../../../../../lib/std/io/console.yu").into())?;
+        let console = self.bundled(super::super::prelude::Module::Console)?;
         for item in console.children() {
             if item.kind() == K::ActDeclaration
                 && item
@@ -143,7 +142,7 @@ impl Prelude {
             }
             d.declare(&item)?;
         }
-        let fmt = self.parse(include_str!("../../../../../../../lib/std/core/fmt.yu").into())?;
+        let fmt = self.bundled(super::super::prelude::Module::Format)?;
         let display = one(&fmt, K::RoleDeclaration)?;
         let body = display.last_child().ok_or_else(|| unsupported(&display))?;
         for stmt in body.children().filter(|n| n.kind() == K::Statement) {

@@ -53,7 +53,7 @@ impl Catalog {
                 return Err(unsupported(&pat));
             }
             let key = identifier(&id)?;
-            if self.has_operation(&owner, &key) || self.methods.lookup(parent, &key).is_some() {
+            if self.has_operation(parent, &key) || self.methods.lookup(parent, &key).is_some() {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
             let arg = one(&args, K::Pattern)?;
@@ -85,9 +85,9 @@ impl Catalog {
         Ok(())
     }
 
-    pub(in super::super) fn method(&self, owner: &str, key: &str) -> Option<Data> {
+    pub(in super::super) fn method(&self, owner: &str, key: &str, site: &Node) -> Option<Data> {
         self.methods
-            .lookup(self.parent(owner)?, key)
+            .lookup(self.family(owner, site)?.0, key)
             .map(Data::Handler)
     }
 }

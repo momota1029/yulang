@@ -15,6 +15,7 @@ import yulang2TypeMismatch from "../examples/yulang2-type-mismatch.yu?raw";
 import yulang2ParameterProvenance from "../examples/yulang2-parameter-provenance.yu?raw";
 import yulang2TupleArity from "../examples/yulang2-tuple-arity.yu?raw";
 import nondetList from "../../../examples/playground/nondet-list.yu?raw";
+import yulang2NondetList from "../examples/yulang2-nondet-list.yu?raw";
 import nondetOnce from "../../../examples/playground/nondet-once.yu?raw";
 import allPaths from "../../../examples/playground/all-paths.yu?raw";
 import msplit from "../../../examples/playground/msplit.yu?raw";
@@ -48,6 +49,7 @@ export const examples: Example[] = [
     { label: { ja: "型の不一致", en: "Type Mismatch" }, category: "errors", source: yulang2TypeMismatch },
     { label: { ja: "引数の由来", en: "Parameter Provenance" }, category: "errors", source: yulang2ParameterProvenance },
     { label: { ja: "タプルの要素数", en: "Tuple Arity" }, category: "errors", source: yulang2TupleArity },
+    { label: { ja: "非決定 list", en: "Nondet List" }, category: "effects", source: yulang2NondetList },
     { label: { ja: "非決定 list（明示）", en: "Nondet List (explicit)" }, category: "effects", source: nondetList },
     { label: { ja: "最初の解（対角探索）", en: "First Answer (diagonal search)" }, category: "effects", source: nondetOnce },
     { label: { ja: "すべての経路", en: "All Paths" }, category: "effects", source: allPaths },

@@ -113,7 +113,7 @@ impl Catalog {
                 imports: Vec::new(),
             },
         );
-        self.members(owner, entries);
+        self.members(parent, entries);
         Ok(())
     }
 

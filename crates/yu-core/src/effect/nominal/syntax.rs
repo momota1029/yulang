@@ -83,6 +83,15 @@ fn parse(
     header: Arc<yu_syntax::HeaderInfo>,
     env: Arc<SyntaxEnvironment>,
 ) -> Result<Node, Diagnostic> {
+    let file = checked_file(text, header, env)?;
+    Ok(Node::new_root(file.green().clone()))
+}
+
+fn checked_file(
+    text: Arc<str>,
+    header: Arc<yu_syntax::HeaderInfo>,
+    env: Arc<SyntaxEnvironment>,
+) -> Result<yu_syntax::ParsedFile, Diagnostic> {
     let file = parse_file(text.clone(), header, env);
     if let Some(r) = file.structural_recoveries().first() {
         return Err(Diagnostic {
@@ -106,7 +115,7 @@ fn parse(
             source: None,
         });
     }
-    Ok(Node::new_root(file.green().clone()))
+    Ok(file)
 }
 
 fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnostic> {

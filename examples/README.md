@@ -6,6 +6,7 @@
 cargo build --locked -p yu-core --features syntax --bin yulang
 target/debug/yulang run -e 'say: 40 + 2'
 printf '%s\n' 'say: 40 + 2' | target/debug/yulang run
+target/debug/yulang run --print-roots examples/05_undet_all.yu
 target/debug/yulang run examples/09_optional_record_args.yu
 target/debug/yulang run examples/07_junction.yu
 target/debug/yulang run examples/11_attached_impl.yu
@@ -38,6 +39,20 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 ファイル、標準入力、直接指定のうち複数を指定すると実行前にエラーになる。
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
+
+## effect 行による method の選択
+
+標準 prelude は [nondet](../lib/std/control/nondet.yu) を開く。
+`(each [1, 2, 3] + each [4, 5, 6]).list` では、二つの `each` が使う
+`branch` と `reject` の親は同じなので、`nondet::list` が一つに決まる。
+結果は `[5, 6, 7, 6, 7, 8, 7, 8, 9]` となる。重複を残し、左の選択を先に固定する。
+分岐で継続を二度再開する順序、失敗時の空リスト、成功時の単一要素リストは
+すべて Yulang の handler 本体で定める。
+
+通常のスクリプトで扱うのは `act` にある単引数の `list(x: [nondet] _) = catch x: …`
+の形。値の field や method、role の後に、処理済みの要求と保護された要求を
+除いた行で親を選ぶ。同名の候補が複数の親に残れば、`p::run(expr)` のように
+呼ぶ側で明示する。再帰中の呼び出し辺自体が未確定なときの選択には制限がある。
 
 ## ユーザー定義の shallow handler
 

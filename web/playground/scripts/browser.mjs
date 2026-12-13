@@ -50,7 +50,9 @@ try {
             assert.equal(await page.locator(".diagnostic-source-range").count(), 1, name);
             rejected.delete(name);
         }
-        if (name === "Nondet List (explicit)") assert.ok(actual.startsWith("[5, 6, 7, 6, 7, 8, 7, 8, 9]"));
+        if (name === "Nondet List" || name === "Nondet List (explicit)") {
+            assert.ok(actual.startsWith("[5, 6, 7, 6, 7, 8, 7, 8, 9]"));
+        }
         if (name === "First Answer (diagonal search)") assert.ok(actual.startsWith("(3, 4, 5)"));
         if (name === "All Paths") assert.match(actual, /\[11, 12, 21, 22\]\n66/);
         if (name === "Types") {

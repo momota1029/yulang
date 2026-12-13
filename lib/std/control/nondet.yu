@@ -1,0 +1,15 @@
+// §5.8. The order of resumptions determines the order of answers.
+pub act nondet:
+    pub branch: () -> bool
+    pub reject: () -> never
+    pub list(x: [nondet] _) = catch x:
+        branch(), k -> nondet::list(k true) + nondet::list(k false)
+        reject(), _ -> []
+        v -> [v]
+
+pub each xs = sub::sub:
+    for x in xs:
+        if nondet::branch(): return x
+    nondet::reject()
+
+pub guard ok = if ok: () else: nondet::reject()

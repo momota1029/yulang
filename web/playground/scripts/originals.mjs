@@ -46,7 +46,7 @@ const invalid = new Map([
     ["Parameter Provenance", "InconsistentTypes"],
     ["Tuple Arity", "Arity"],
 ]);
-const pending = new Set(["Config", "String Match", "Tour", "Nondet List", "Nondet Once"]);
+const pending = new Set(["Config", "String Match", "Tour", "Nondet Once"]);
 let matched = 0;
 let rejected = 0;
 for (const [name, source] of playgroundSources()) {
@@ -79,6 +79,7 @@ console.log("Playground:", matched, "matching stdout,", rejected, "expected diag
 // inputs. A newly accepted pending script still needs an output check.
 const roots = new Map([
     ["01", "25"], ["02", "(11, 21)"], ["03", "5"], ["04", "5"],
+    ["05", "[5, 6, 7, 6, 7, 8, 7, 8, 9]"],
     ["07", "1"], ["08", "42"], ["09", "6, 2, 12, 12"],
     ["11", "(10, false)"], ["12", ""], ["13", "(), ()"],
 ]);

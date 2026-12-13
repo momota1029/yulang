@@ -74,9 +74,7 @@ impl Driver<'_> {
         if self.junction.is_some() {
             return Ok(());
         }
-        let module = self
-            .lib
-            .parse(include_str!("../../../../../../../lib/std/control/junction.yu").into())?;
+        let module = self.lib.bundled(super::super::prelude::Module::Junction)?;
         let mut items = module.children();
         let act = items
             .next()

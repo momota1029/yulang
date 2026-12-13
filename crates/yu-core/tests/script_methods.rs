@@ -122,3 +122,66 @@ say 42"
         Cause::Duplicate("run".into())
     );
 }
+
+#[test]
+fn standard_nondet_matches_the_original_cli_and_playground_sources() {
+    let script = compile(include_str!("../../../examples/05_undet_all.yu")).unwrap();
+    for _ in 0..2 {
+        let mut bytes = Vec::new();
+        let roots = script.run(&mut bytes, 256).unwrap();
+        assert!(bytes.is_empty());
+        assert_eq!(roots, ["[5, 6, 7, 6, 7, 8, 7, 8, 9]"]);
+    }
+    assert_eq!(
+        output(include_str!(
+            "../../../web/playground/examples/yulang2-nondet-list.yu"
+        )),
+        "[5, 6, 7, 6, 7, 8, 7, 8, 9]\n"
+    );
+}
+
+#[test]
+fn collection_preserves_repetition_and_rejection_for_different_element_types() {
+    let src = r#"say: (each []).list
+say: (each [true, false, true]).list
+say: nondet::list(each ["hello", "world"])
+say: {my x = each 1..5; guard: x > 2; x}.list
+say: {my x = each 1..5; guard: x > 6; x}.list"#;
+    assert_eq!(
+        output(src),
+        "[]\n[true, false, true]\n[hello, world]\n[3, 4, 5]\n[]\n"
+    );
+    assert!(matches!(
+        compile("say: each 1..3").err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+    assert_eq!(
+        compile("say: 3.list").err().unwrap().cause,
+        Cause::Unknown("list".into())
+    );
+}
+
+#[test]
+fn local_homonyms_do_not_rebind_paths_inside_the_library() {
+    let src = r#"act nondet:
+    our branch: () -> str
+say: (each [1, 3]).list
+say: catch nondet::branch(): nondet::branch(), k -> k "ok"
+my each x = x + 1
+say: each 41"#;
+    assert_eq!(output(src), "[1, 3]\nok\n42\n");
+}
+
+#[test]
+fn an_explicit_import_works_without_the_implicit_one() {
+    let text =
+        include_str!("../../../lib/std/prelude.yu").replace("pub use std::control::nondet::*", "");
+    let p = Prelude::load(text.into()).unwrap();
+    assert!(p.compile_script("(each [1]).list".into()).is_err());
+    let src = include_str!("../../../examples/05_undet_all.yu");
+    let code = p.compile_script(src.into()).unwrap();
+    assert_eq!(
+        code.run(&mut Vec::new(), 256).unwrap(),
+        ["[5, 6, 7, 6, 7, 8, 7, 8, 9]"]
+    );
+}

@@ -50,6 +50,23 @@ impl Param {
 }
 
 impl Driver<'_> {
+    pub(super) fn load_nondet(&mut self) -> Check<()> {
+        let module = self.lib.bundled(super::super::prelude::Module::Nondet)?;
+        for item in module.children() {
+            if item.kind() == K::ActDeclaration {
+                self.effects.catalog.declare(
+                    &item,
+                    &self.types,
+                    self.lib.exports.acts.len() + usize::from(self.junction.is_some()),
+                )?;
+            } else {
+                self.declare(&item)?;
+            }
+        }
+        self.effects.catalog.publish_imports(&module);
+        Ok(())
+    }
+
     pub(super) fn declare(&mut self, node: &Node) -> Check<()> {
         match node.kind() {
             K::UseDeclaration => {
@@ -58,7 +75,7 @@ impl Driver<'_> {
                     self.load_junction()?;
                 } else if !matches!(
                     parts.as_str(),
-                    "std" | "std::control::flow" | "std::text::parse"
+                    "std" | "std::control::flow" | "std::text::parse" | "std::control::nondet"
                 ) {
                     return Err(unsupported(node));
                 }

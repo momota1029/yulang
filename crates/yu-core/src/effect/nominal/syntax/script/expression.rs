@@ -395,7 +395,7 @@ impl Driver<'_> {
                 if let Some(spec) = self
                     .effects
                     .catalog
-                    .method(&name, &path)
+                    .method(&name, &path, first)
                     .or_else(|| self.effects.catalog.helper(&name, &path))
                 {
                     spec

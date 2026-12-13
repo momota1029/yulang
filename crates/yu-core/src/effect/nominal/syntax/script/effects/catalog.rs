@@ -9,7 +9,8 @@ pub(in super::super) struct Catalog {
     pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
     pub(super) methods: super::methods::Methods,
-    by_name: HashMap<String, HashMap<String, usize>>,
+    imports: HashMap<String, (Node, u64, usize)>,
+    by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
 
@@ -117,7 +118,7 @@ impl Catalog {
                 output,
             });
         }
-        self.by_name.insert(name, entries);
+        self.members(parent, entries);
         Ok(())
     }
 
@@ -131,7 +132,7 @@ impl Catalog {
         if matches!(name, "builtin" | "out" | "_") {
             return Err(unsupported(site));
         }
-        let parent = (base + self.names.len()) as u64;
+        let parent = (base + self.by_parent.len()) as u64;
         if self
             .names
             .insert(name.to_owned(), (parent, arity))
@@ -142,20 +143,37 @@ impl Catalog {
         Ok(parent)
     }
 
-    pub(super) fn parent(&self, name: &str) -> Option<u64> {
-        self.names.get(name).map(|x| x.0)
+    // Called after collecting a bundled module, before collecting user acts.
+    // A local homonym shadows the import only outside the defining module.
+    pub(in super::super) fn publish_imports(&mut self, module: &Node) {
+        for (name, (parent, arity)) in self.names.drain() {
+            self.imports.insert(name, (module.clone(), parent, arity));
+        }
     }
 
-    pub(super) fn has_operation(&self, owner: &str, key: &str) -> bool {
-        self.by_name[owner].contains_key(key)
+    pub(super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
+        let local = self.names.get(name).copied();
+        if let Some((source, id, arity)) = self.imports.get(name)
+            && (local.is_none() || site.ancestors().last().as_ref() == Some(source))
+        {
+            return Some((*id, *arity));
+        }
+        local
+    }
+
+    pub(super) fn has_operation(&self, parent: u64, key: &str) -> bool {
+        self.by_parent[&parent].contains_key(key)
     }
 
     pub(super) fn arity(&self, name: &str) -> Option<usize> {
-        self.names.get(name).map(|x| x.1)
+        self.names
+            .get(name)
+            .map(|x| x.1)
+            .or_else(|| self.imports.get(name).map(|x| x.2))
     }
 
-    pub(super) fn members(&mut self, name: String, entries: HashMap<String, usize>) {
-        self.by_name.insert(name, entries);
+    pub(super) fn members(&mut self, parent: u64, entries: HashMap<String, usize>) {
+        self.by_parent.insert(parent, entries);
     }
 
     pub(in super::super) fn operation(
@@ -164,10 +182,10 @@ impl Catalog {
         label: &str,
         site: &Node,
     ) -> Check<Option<usize>> {
-        let Some(table) = self.by_name.get(owner) else {
+        let Some((parent, _)) = self.family(owner, site) else {
             return Ok(None);
         };
-        table
+        self.by_parent[&parent]
             .get(label)
             .copied()
             .map(Some)
@@ -184,9 +202,8 @@ impl Catalog {
             if name == "_" && eff.first_child().is_none() && row.children().count() == 1 {
                 return Ok(Permission::Glob);
             }
-            let &(parent, arity) = self
-                .names
-                .get(&name)
+            let (parent, arity) = self
+                .family(&name, &eff)
                 .ok_or_else(|| error(&eff, Cause::Unknown(name.clone())))?;
             if eff.children().count() != arity {
                 return Err(unsupported(&eff));

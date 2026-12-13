@@ -23,6 +23,7 @@ pub lazy infix(and) 2.0.0 2.0.1 = \a -> \b -> if a(): (if b(): true else: false)
 pub lazy infix(or) 1.0.0 1.0.1 = \a -> \b -> if a(): true else: (if b(): true else: false)
 
 pub use std::control::junction::*
+pub use std::control::nondet::*
 
 pub enum opt 'a = nil | just 'a
 pub use opt::*

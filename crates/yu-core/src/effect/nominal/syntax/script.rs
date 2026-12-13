@@ -223,6 +223,14 @@ impl Prelude {
         if self.standard_junction {
             d.load_junction()?;
         }
+        if self.standard_nondet
+            || root.children().any(|item| {
+                item.kind() == K::UseDeclaration
+                    && super::declarations::glob(&item).as_deref() == Ok("std::control::nondet")
+            })
+        {
+            d.load_nondet()?;
+        }
         if let Some(e) = unresolved
             && let Cause::Unknown(id) = &e.cause
             && d.globals.get(id).is_none()

@@ -22,11 +22,30 @@ use yu_syntax::{
 pub struct Prelude {
     pub(super) exports: Arc<Scope>,
     pub(super) standard_junction: bool,
+    pub(super) standard_nondet: bool,
+    modules: Arc<Bundled>,
     pub(super) syntax: Arc<SyntaxEnvironment>,
     pub(super) projections: Arc<HashMap<String, String>>,
     pub(super) not: Arc<std::collections::HashSet<String>>,
     pub(super) escapes: Arc<Escapes>,
     pub(super) infix: Arc<HashMap<String, Infix>>,
+}
+
+// A parsed library depends on the importing prelude's operators.
+// Share only immutable syntax. Bindings, IDs and VM cells are per image.
+#[derive(Default)]
+struct Bundled {
+    console: OnceLock<yu_syntax::ParsedFile>,
+    format: OnceLock<yu_syntax::ParsedFile>,
+    junction: OnceLock<yu_syntax::ParsedFile>,
+    nondet: OnceLock<yu_syntax::ParsedFile>,
+}
+
+pub(super) enum Module {
+    Console,
+    Format,
+    Junction,
+    Nondet,
 }
 
 impl Prelude {
@@ -46,6 +65,7 @@ impl Prelude {
         let root = parse(text.clone(), header.clone(), Arc::default())?;
         let mut exports = Scope::default();
         let mut standard_junction = false;
+        let mut standard_nondet = false;
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
         let mut projections = HashMap::new();
@@ -65,10 +85,12 @@ impl Prelude {
                     &node,
                     &rhs,
                 )?;
-            } else if node.kind() == K::UseDeclaration
-                && super::declarations::glob(&node)?.as_str() == "std::control::junction"
-            {
-                standard_junction = true;
+            } else if node.kind() == K::UseDeclaration {
+                match super::declarations::glob(&node)?.as_str() {
+                    "std::control::junction" => standard_junction = true,
+                    "std::control::nondet" => standard_nondet = true,
+                    _ => exports.declare(&node)?,
+                }
             } else {
                 exports.declare(&node)?;
             }
@@ -91,6 +113,8 @@ impl Prelude {
             escapes: Arc::new(Escapes::resolve(&exports, prefixes)?),
             exports: Arc::new(exports),
             standard_junction,
+            standard_nondet,
+            modules: Arc::default(),
             infix: Arc::new(infix),
             projections: Arc::new(projections),
             not: Arc::new(not),
@@ -102,6 +126,37 @@ impl Prelude {
         let header = Arc::new(scan_header(text.clone()));
         let root = parse(text, header, self.syntax.clone())?;
         super::binders::exports(&root)?;
+        Ok(root)
+    }
+
+    pub(super) fn bundled(&self, module: Module) -> Result<super::Node, Diagnostic> {
+        let (cache, source) = match module {
+            Module::Console => (
+                &self.modules.console,
+                include_str!("../../../../../../lib/std/io/console.yu"),
+            ),
+            Module::Format => (
+                &self.modules.format,
+                include_str!("../../../../../../lib/std/core/fmt.yu"),
+            ),
+            Module::Junction => (
+                &self.modules.junction,
+                include_str!("../../../../../../lib/std/control/junction.yu"),
+            ),
+            Module::Nondet => (
+                &self.modules.nondet,
+                include_str!("../../../../../../lib/std/control/nondet.yu"),
+            ),
+        };
+        if let Some(file) = cache.get() {
+            return Ok(super::Node::new_root(file.green().clone()));
+        }
+        let text: Arc<str> = source.into();
+        let header = Arc::new(scan_header(text.clone()));
+        let file = super::checked_file(text, header, self.syntax.clone())?;
+        let root = super::Node::new_root(file.green().clone());
+        super::binders::exports(&root)?;
+        cache.get_or_init(|| file);
         Ok(root)
     }
 
