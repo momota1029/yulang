@@ -190,6 +190,18 @@ impl Link {
 }
 
 impl At<'_> {
+    pub fn has_module(self, name: &str) -> bool {
+        let mut scope = Some(self.link.owners[self.position]);
+        while let Some(i) = scope {
+            let frame = &self.link.scopes[i];
+            if frame.children.contains_key(name) {
+                return true;
+            }
+            scope = frame.parent;
+        }
+        false
+    }
+
     // Internal keys never become part of a user-facing identifier.
     pub fn key(self) -> String {
         format!("@{}", self.position)

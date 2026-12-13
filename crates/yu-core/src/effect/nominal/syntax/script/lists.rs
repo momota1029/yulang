@@ -175,6 +175,42 @@ impl Driver<'_> {
         self.pin_list(i, target, site).map(Data::Sequence)
     }
 
+    pub(super) fn demand_columns(
+        &mut self,
+        mut value: Data,
+        group: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let fields = group.children().collect::<Vec<_>>();
+        if fields.is_empty() {
+            return Err(unsupported(group));
+        }
+        if let Data::Sequence(i) = value
+            && self.general_empty(i)
+        {
+            value = self.empty_columns(fields.len());
+        }
+        let Data::Columns(cols) = value else {
+            return Err(mismatch(site));
+        };
+        if cols.len() != fields.len() {
+            return Err(error(site, Cause::Arity));
+        }
+        let mut result = Vec::with_capacity(cols.len());
+        for (&i, ty) in cols.iter().zip(fields) {
+            if ty.first_child().is_some() {
+                return Err(unsupported(&ty));
+            }
+            let target = self
+                .types
+                .aliases
+                .primitive(&identifier(&ty)?)
+                .ok_or_else(|| unsupported(&ty))?;
+            result.push(self.pin_list(i, target, site)?);
+        }
+        Ok(Data::Columns(result.into()))
+    }
+
     pub(super) fn fixed_list(&self, i: usize) -> Option<Base> {
         match *self.list_writers.get(&i)? {
             Writer::Fixed(base) => Some(base),

@@ -88,29 +88,7 @@ impl Driver<'_> {
                 self.statement(&mut local, node)?;
                 self.globals.publish(local);
             }
-            K::StructDeclaration => {
-                let name = identifier(node)?;
-                let shape = Rc::new(attached::Shape::read(node)?);
-                if self.shapes.insert(name.clone(), shape.clone()).is_some() {
-                    return Err(error(node, Cause::Duplicate(name)));
-                }
-                for companion in node
-                    .children()
-                    .filter(|n| n.kind() == K::DeclarationCompanion)
-                {
-                    for stmt in single(&companion)?
-                        .children()
-                        .filter(|n| n.kind() == K::Statement)
-                    {
-                        let item = single(&stmt)?;
-                        match item.kind() {
-                            K::BindingStatement => self.method(&item, &name)?,
-                            K::ImplDeclaration => self.attached.attach(&name, &shape, &item)?,
-                            _ => return Err(unsupported(&item)),
-                        }
-                    }
-                }
-            }
+            K::StructDeclaration => self.structure(node, identifier(node)?)?,
             K::CastDeclaration => {
                 let [pat, target, body] =
                     children(node, [K::CastPattern, K::CastTarget, K::CastBody])?;
@@ -132,6 +110,30 @@ impl Driver<'_> {
                 }
             }
             _ => return Err(unsupported(node)),
+        }
+        Ok(())
+    }
+
+    pub(super) fn structure(&mut self, node: &Node, name: String) -> Check<()> {
+        let shape = Rc::new(attached::Shape::read(node)?);
+        if self.shapes.insert(name.clone(), shape.clone()).is_some() {
+            return Err(error(node, Cause::Duplicate(name)));
+        }
+        for companion in node
+            .children()
+            .filter(|n| n.kind() == K::DeclarationCompanion)
+        {
+            for stmt in single(&companion)?
+                .children()
+                .filter(|n| n.kind() == K::Statement)
+            {
+                let item = single(&stmt)?;
+                match item.kind() {
+                    K::BindingStatement => self.method(&item, &name)?,
+                    K::ImplDeclaration => self.attached.attach(&name, &shape, &item)?,
+                    _ => return Err(unsupported(&item)),
+                }
+            }
         }
         Ok(())
     }

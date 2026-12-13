@@ -1,0 +1,26 @@
+-- Text operations and public result types from Yulang2 std::text::str.
+pub type str with:
+    pub s.eq t = std::text::str::eq s t
+    pub s.len = std::text::str::len s
+    pub s.trim = std::text::str::trim s
+    pub s.starts_with prefix = std::text::str::starts_with s prefix
+    pub s.ends_with suffix = std::text::str::ends_with s suffix
+    pub s.split sep = std::text::str::split s sep
+    pub s.split_once sep = std::text::str::split_once s sep
+    pub s.to_int = std::text::str::to_int s
+
+pub eq(s: str, t: str) = s == t
+pub len s = builtin::str_len s
+pub index_range_raw s start end = builtin::str_index_range_raw s start end
+pub trim s = builtin::str_trim s
+pub starts_with s prefix = builtin::str_starts_with s prefix
+pub ends_with s suffix = builtin::str_ends_with s suffix
+pub split s sep = builtin::str_split s sep
+
+pub split_once s sep =
+    my (found, left, right) = builtin::str_partition s sep
+    if found: opt::just (left, right) else: opt::nil
+
+pub to_int s =
+    my (valid, n) = builtin::str_decimal s
+    if valid: opt::just n else: opt::nil

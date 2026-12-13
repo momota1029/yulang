@@ -232,7 +232,7 @@ enum Node {
 }
 
 impl List {
-    fn leaf(items: Vec<Value>) -> Self {
+    pub(super) fn leaf(items: Vec<Value>) -> Self {
         Self((!items.is_empty()).then(|| Rc::new(Node::Leaf(items.into_boxed_slice()))))
     }
 

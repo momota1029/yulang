@@ -1,0 +1,29 @@
+-- Simple key/value files, following Yulang2 std::text::config.
+-- Keep entries in source order. Reopening a section preserves its keys.
+pub type config with:
+    struct self:
+        entries: list (str, str, str)
+    pub c.get section key = std::text::config::get c section key
+
+pub parse(source: str) =
+    my $section = ""
+    my $entries: list (str, str, str) = []
+    for line in source.split "\n":
+        my clean = line.trim
+        if clean.starts_with "#": next
+        if clean.starts_with "[" and clean.ends_with "]":
+            &section = (std::text::str::index_range_raw clean 1 (clean.len - 1)).trim
+        else:
+            case clean.split_once "=":
+                just (key, value) -> &entries = $entries + [($section, key.trim, value.trim)]
+                nil -> ()
+    std::text::config::config { entries: $entries }
+
+pub get(c: config, section: str, key: str) =
+    my $found = false
+    my $text = ""
+    for (name, candidate, value) in c.entries:
+        if name == section and candidate == key:
+            &found = true
+            &text = value
+    if $found: opt::just $text else: opt::nil

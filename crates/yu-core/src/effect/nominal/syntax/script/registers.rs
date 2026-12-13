@@ -25,6 +25,10 @@ impl Driver<'_> {
         let tuple = matches!(yes, Data::Tuple(_));
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
+            (
+                a @ (Data::Symbol(..) | Data::Variant(..)),
+                b @ (Data::Symbol(..) | Data::Variant(..)),
+            ) => self.join_tags(branch, a, b, site),
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.len() != b.len() {
                     return Err(mismatch(site));

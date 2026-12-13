@@ -1,0 +1,162 @@
+//! UTF-8 primitives for the bundled string library. A call writes one
+//! scalar, a fixed product of scalars, or one immutable list. The Yulang
+//! wrappers own the public option constructors and branch on success.
+use super::{Exit, Slot, Value, choices::Choices, handlers::Kind, lists::List};
+use crate::{interval::Base, recursive::branch::Union};
+use num_bigint::BigInt;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub(crate) struct Call {
+    pub op: Op,
+    pub args: [usize; 3],
+    pub result: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Op {
+    Length,
+    Slice,
+    Trim,
+    Starts,
+    Ends,
+    Split,
+    Partition,
+    Decimal,
+}
+
+impl Op {
+    pub fn resolve(name: &str) -> Option<Self> {
+        Some(match name {
+            "str_len" => Self::Length,
+            "str_index_range_raw" => Self::Slice,
+            "str_trim" => Self::Trim,
+            "str_starts_with" => Self::Starts,
+            "str_ends_with" => Self::Ends,
+            "str_split" => Self::Split,
+            "str_partition" => Self::Partition,
+            "str_decimal" => Self::Decimal,
+            _ => return None,
+        })
+    }
+
+    pub fn signature(self) -> (&'static [Base], &'static [Base]) {
+        use Base::{Bool, Int, Str};
+        match self {
+            Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
+            Self::Length => (&[Str], &[Int]),
+            Self::Slice => (&[Str, Int, Int], &[Str]),
+            Self::Trim => (&[Str], &[Str]),
+            Self::Split => (&[Str, Str], &[Str]),
+            Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
+            Self::Decimal => (&[Str], &[Bool, Int]),
+        }
+    }
+}
+
+impl Call {
+    pub(super) fn valid(
+        &self,
+        mask: &impl Fn(usize) -> Option<Union>,
+        kind: &impl Fn(usize) -> Kind,
+    ) -> bool {
+        let (inputs, outputs) = self.op.signature();
+        let result_kind = if self.op == Op::Split {
+            Kind::List
+        } else {
+            Kind::Scalar
+        };
+        inputs.iter().zip(self.args).all(|(&ty, i)| {
+            i < self.result
+                && kind(i) == Kind::Scalar
+                && mask(i).is_some_and(|m| m.subset(Union::atom(ty)))
+        }) && outputs.iter().enumerate().all(|(offset, &ty)| {
+            let slot = self.result + offset;
+            kind(slot) == result_kind && mask(slot).is_some_and(|m| Union::atom(ty).subset(m))
+        })
+    }
+
+    pub(super) fn execute(&self, cells: &mut [Slot], choices: &mut Choices) -> Option<Exit<()>> {
+        let (inputs, outputs) = cells.split_at_mut_checked(self.result)?;
+        let val = |k: usize| Some(&inputs.get(self.args[k])?.atom()?.value);
+        let text = |k| match val(k)? {
+            Value::Text(s) => Some(s),
+            _ => None,
+        };
+        let index = |k| match val(k)? {
+            Value::Num(n) => usize::try_from(n).ok(),
+            _ => None,
+        };
+        let mut put = |i: usize, slot| {
+            let cell = outputs.get_mut(i)?;
+            choices.save(self.result + i, cell);
+            *cell = slot;
+            Some(())
+        };
+        let s = text(0)?;
+        let result = match self.op {
+            Op::Length => Value::Num(s.chars().count().into()),
+            Op::Starts => Value::Bit(s.starts_with(&**text(1)?)),
+            Op::Ends => Value::Bit(s.ends_with(&**text(1)?)),
+            Op::Trim => {
+                let t = s.trim();
+                Value::Text(if t.len() == s.len() {
+                    s.clone()
+                } else {
+                    t.into()
+                })
+            }
+            Op::Slice => {
+                let range = index(1).zip(index(2)).and_then(|(lo, hi)| slice(s, lo, hi));
+                let Some(t) = range else {
+                    return Some(Exit::Abort("string range out of bounds".into()));
+                };
+                Value::Text(t.into())
+            }
+            Op::Split => {
+                let sep = text(1)?;
+                let items = if sep.is_empty() {
+                    vec![Value::Text(s.clone())]
+                } else {
+                    s.split(&**sep).map(|x| Value::Text(x.into())).collect()
+                };
+                put(0, Slot::List(List::leaf(items)))?;
+                return Some(Exit::Return(()));
+            }
+            Op::Partition => {
+                let parts = s.split_once(&**text(1)?);
+                let (left, right) = parts.unwrap_or_default();
+                put(1, Slot::scalar(Value::Text(Arc::from(left))))?;
+                put(2, Slot::scalar(Value::Text(Arc::from(right))))?;
+                Value::Bit(parts.is_some())
+            }
+            Op::Decimal => {
+                // BigInt also accepts underscores. Yulang2 digit_value only
+                // accepts ASCII digits, with one optional leading sign.
+                let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+                let n = if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                    s.parse::<BigInt>().ok()
+                } else {
+                    None
+                };
+                let ok = n.is_some();
+                put(1, Slot::scalar(Value::Num(n.unwrap_or_default())))?;
+                Value::Bit(ok)
+            }
+        };
+        put(0, Slot::scalar(result))?;
+        Some(Exit::Return(()))
+    }
+}
+
+fn slice(s: &str, lo: usize, hi: usize) -> Option<&str> {
+    let width = hi.checked_sub(lo)?;
+    let mut edges = s.char_indices().map(|(i, _)| i).chain([s.len()]);
+    let start = edges.nth(lo)?;
+    let end = if width == 0 {
+        start
+    } else {
+        edges.nth(width - 1)?
+    };
+    s.get(start..end)
+}

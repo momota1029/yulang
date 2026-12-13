@@ -114,6 +114,7 @@ impl Prelude {
             shapes: HashMap::new(),
             attached: attached::Catalog::default(),
             methods: HashMap::new(),
+            bundled: Default::default(),
             casts: HashMap::new(),
             depth: 0,
             region: Rc::new(()),

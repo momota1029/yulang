@@ -2,12 +2,10 @@
 
 use std::text::parse::*
 
-my starts_with_a s = case s: ~"a{tail = ..}" -> true, _ -> false
-
 my route line = case line:
-    ~"get :key" -> "GET " + key,
-    ~"set :key {v = ..}" -> "SET " + key + " = " + v,
-    rule { id = word } if starts_with_a id -> "user " + id
+    ~"get :key" -> "GET " + key
+    ~"set :key {v = ..}" -> "SET " + key + " = " + v
+    rule { id = word } if id.starts_with "a" -> "user " + id
     _ -> "unknown"
 
 route "get color" .say

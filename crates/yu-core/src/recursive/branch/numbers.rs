@@ -139,8 +139,10 @@ impl Expr {
             Self::Read(_) | Self::Capture(_) => false,
             Self::Action(a) => a.result.widening().is_some() || a.result.contains(Base::Str),
             Self::Binary(op, x, y) => {
-                matches!(op, Op::Div | Op::Real(_) | Op::Rational(_) | Op::Append)
-                    || x.may_widen()
+                matches!(
+                    op,
+                    Op::Div | Op::Real(_) | Op::Rational(_) | Op::Append | Op::TextEq
+                ) || x.may_widen()
                     || y.may_widen()
             }
             Self::Branch(c, x, y) => c.may_widen() || x.may_widen() || y.may_widen(),
@@ -180,6 +182,7 @@ impl Op {
                 None => return Some(Exit::Abort("division by zero".into())),
             },
             (Self::Eq, Num(x), Num(y)) => Bit(x == y),
+            (Self::TextEq, Text(x), Text(y)) => Bit(x == y),
             (Self::Less, Num(x), Num(y)) => Bit(x < y),
             (Self::Greater, Num(x), Num(y)) => Bit(x > y),
             (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),

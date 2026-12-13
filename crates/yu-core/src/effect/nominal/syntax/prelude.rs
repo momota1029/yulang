@@ -39,6 +39,8 @@ struct Bundled {
     format: OnceLock<yu_syntax::ParsedFile>,
     junction: OnceLock<yu_syntax::ParsedFile>,
     nondet: OnceLock<yu_syntax::ParsedFile>,
+    strings: OnceLock<yu_syntax::ParsedFile>,
+    config: OnceLock<yu_syntax::ParsedFile>,
 }
 
 pub(super) enum Module {
@@ -46,6 +48,8 @@ pub(super) enum Module {
     Format,
     Junction,
     Nondet,
+    Strings,
+    Config,
 }
 
 impl Prelude {
@@ -146,6 +150,14 @@ impl Prelude {
             Module::Nondet => (
                 &self.modules.nondet,
                 include_str!("../../../../../../lib/std/control/nondet.yu"),
+            ),
+            Module::Strings => (
+                &self.modules.strings,
+                include_str!("../../../../../../lib/std/text/str.yu"),
+            ),
+            Module::Config => (
+                &self.modules.config,
+                include_str!("../../../../../../lib/std/text/config.yu"),
             ),
         };
         if let Some(file) = cache.get() {

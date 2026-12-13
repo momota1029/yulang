@@ -329,7 +329,7 @@ impl Driver<'_> {
                 continue;
             } else if let Tag::Enum(key) = &tag {
                 let resolved = self
-                    .types
+                    .types_at(&head)
                     .resolve(&head, None)?
                     .ok_or_else(|| error(&head, Cause::Unknown(first.clone())))?;
                 if resolved.owner != key.owner {

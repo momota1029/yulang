@@ -158,12 +158,15 @@ pub(crate) use word::WordPlan;
 pub(crate) mod handlers;
 #[cfg(feature = "syntax")]
 pub(crate) mod lists;
+#[cfg(feature = "syntax")]
+pub(crate) mod text;
 
 #[cfg(feature = "syntax")]
 #[derive(Clone)]
 pub(crate) enum Step {
     Handler(Box<handlers::Op>),
     List(Box<lists::Instruction>),
+    Text(Box<text::Call>),
     Match {
         input: usize,
         result: usize,
@@ -225,6 +228,7 @@ impl Program {
         steps.iter().enumerate().all(|(pc, step)| match *step {
             Step::Handler(ref op) => op.valid(pc, steps, &mask, &kind),
             Step::List(ref op) => op.valid(&mask, &list),
+            Step::Text(ref call) => call.valid(&mask, &kind),
             Step::Match {
                 input,
                 result,
@@ -282,6 +286,11 @@ impl Program {
                     pc = handlers.execute(op, pc, steps, &mut machine.stack, &mut choices)?;
                     if choices.calls() >= depth {
                         return Some(Exit::Return(Outcome::Timeout));
+                    }
+                }
+                Step::Text(ref call) => {
+                    if let Exit::Abort(msg) = call.execute(&mut machine.stack, &mut choices)? {
+                        return Some(Exit::Abort(msg));
                     }
                 }
                 Step::List(ref op) => {

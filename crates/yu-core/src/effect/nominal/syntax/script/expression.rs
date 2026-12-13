@@ -307,6 +307,7 @@ impl Driver<'_> {
             _ => None,
         };
         let (op, kind) = match (op, domain) {
+            (Infix::Eq, Some(Base::Str)) => (Op::TextEq, Some(Base::Bool)),
             (Infix::Add, Some(Base::Str)) => (Op::Append, Some(Base::Str)),
             (_, Some(Base::Bool | Base::Str)) => return Err(mismatch(site)),
             (Infix::Eq, _) => (Op::Eq, Some(Base::Bool)),
@@ -405,6 +406,12 @@ impl Driver<'_> {
         {
             let name = identifier(first)?;
             if rest[0].kind() == K::PathTail
+                && name == "std"
+                && identifier(&rest[0])? == "text"
+                && !self.at(env).is_some_and(|at| at.has_module(&name))
+            {
+                self.text_path(env, &mut rest, site)?
+            } else if rest[0].kind() == K::PathTail
                 && name != "builtin"
                 && let Some(at) = self.at(env)
             {
@@ -420,7 +427,11 @@ impl Driver<'_> {
             } else if rest[0].kind() == K::PathTail {
                 let path = identifier(&rest[0])?;
                 rest = &rest[1..];
-                if let Some(spec) = self
+                if name == "builtin"
+                    && let Some(op) = crate::recursive::branch::text::Op::resolve(&path)
+                {
+                    self.text_builtin(env, op, &mut rest, site)?
+                } else if let Some(spec) = self
                     .effects
                     .catalog
                     .method(&name, &path, first)
@@ -436,7 +447,7 @@ impl Driver<'_> {
                         },
                         None,
                     )
-                } else if let Some(owner) = self.types.owner(&name) {
+                } else if let Some(owner) = self.types_at(first).owner(&name) {
                     let key = self
                         .types
                         .constructor(owner, &path)
@@ -584,7 +595,10 @@ impl Driver<'_> {
         }
         let member = if let Data::Label(label) = &v {
             Some(Member::Label(label.clone()))
-        } else if let Data::Record(_, fields) = &v
+        } else if let Data::Record(owner, fields) = &v
+            && owner
+                .as_deref()
+                .is_none_or(|name| self.bundled.visible(name, t))
             && let Some(x) = fields.get(&key)
         {
             Some(Member::Field(x.clone()))
@@ -605,11 +619,10 @@ impl Driver<'_> {
             Some(Member::Throw)
         } else if key == "show" {
             Some(Member::Show)
+        } else if let Some(f) = self.methods.get(&(String::new(), key.clone())) {
+            Some(Member::Function(f.clone()))
         } else {
-            self.methods
-                .get(&(String::new(), key.clone()))
-                .cloned()
-                .map(Member::Function)
+            self.string_method(&v, &key)?.map(Member::Function)
         };
         if let Some(r) = receiver {
             v = self.end_receiver(env, r, member.is_some(), v, t)?;

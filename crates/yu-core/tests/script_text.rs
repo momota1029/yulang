@@ -1,0 +1,190 @@
+#![cfg(feature = "syntax")]
+//! Yulang2 std::text, public methods, typed rows and run-time option joins.
+use yu_core::effect::nominal::syntax::{
+    Diagnostic, Prelude,
+    script::{RunError, Script},
+};
+
+fn compile(source: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(source.into())
+}
+
+fn run(source: &str) -> (Vec<String>, String) {
+    let script = compile(source).unwrap_or_else(|err| panic!("{source}\n{err:?}"));
+    let mut out = vec![];
+    let roots = script.run(&mut out, 32).unwrap();
+    (roots, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn unmodified_playground_sources() {
+    assert_eq!(
+        run(include_str!("../../../examples/playground/config.yu")).1,
+        "(port, just 8080)\n(service, just api)\n"
+    );
+    assert_eq!(
+        run(include_str!("../../../examples/playground/string-match.yu")).1,
+        "GET color\nSET color = deep-blue\nuser alice\nunknown\n"
+    );
+}
+
+#[test]
+fn independent_string_methods_and_function_calls() {
+    let source = r#"my x = "　林🍎あ  ".trim
+my prefix = x.starts_with
+my split = std::text::str::split_once "a==b"
+(x.len, prefix "林", x.ends_with "🍎あ", x.eq "林🍎あ")
+std::text::str::index_range_raw(x, 1, 2)
+split "="
+"a".split_once ""
+"missing".split_once "="
+"a".split ""
+"🍎x🍎".split "🍎""#;
+    assert_eq!(
+        run(source).0,
+        [
+            "(3, true, true, true)",
+            "\"🍎\"",
+            "opt::just (\"a\", \"=b\")",
+            "opt::just (\"\", \"a\")",
+            "opt::nil",
+            "[\"a\"]",
+            "[\"\", \"x\", \"\"]"
+        ]
+    );
+    assert!(matches!(
+        compile(r#"std::text::str::index_range_raw "🍎" 0 2"#)
+            .unwrap()
+            .run(&mut vec![], 32),
+        Err(RunError::Abort(_))
+    ));
+}
+
+#[test]
+fn decimal_is_exact_and_rejects_non_digit_separators() {
+    let source = r#"for s in ["", "-", "+", "+001", "-0", " 3", "３", "1_0", "12x", "-123456789012345678901234567890"]:
+    say s.to_int"#;
+    assert_eq!(
+        run(source).1,
+        "nil\nnil\nnil\njust 1\njust 0\nnil\nnil\nnil\nnil\njust -123456789012345678901234567890\n"
+    );
+    for bad in [
+        r#""s".split 1"#,
+        r#"my n: opt str = "1".to_int"#,
+        r#"my xs: list int = "a".split " ""#,
+        r#"std::text::str::len 1"#,
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn string_equality_checks_both_operands_in_both_entry_paths() {
+    assert_eq!(
+        run("my same x = x == \"a\"\nsame \"a\"\n\"a\" == \"b\"").0,
+        ["true", "false"]
+    );
+    assert_eq!(
+        run("my $s = \"x\"\n$s == \"x\"\n$s == \"X\"").0,
+        ["true", "false"]
+    );
+    assert!(compile("\"a\" == 1").is_err());
+    assert!(compile("my $s = \"x\"\n1 == $s").is_err());
+}
+
+#[test]
+fn non_selected_payload_slots_stay_lazy_and_repeated_joins_keep_their_tags() {
+    let source = r#"enum box 'a = none | some 'a
+for i in 1..3:
+    my v = if i == 1: box::some (i+1) else: if i == 2: box::none else: box::some (i+2)
+    say (case v: box::some n -> n, box::none -> 0)"#;
+    assert_eq!(run(source).1, "2\n0\n5\n");
+    let aborted = r#"my $ok = false
+my x = if $ok {builtin::abort "bad"; just 1} else {nil}
+say x"#;
+    assert_eq!(run(aborted).1, "nil\n");
+}
+
+#[test]
+fn lists_of_tuples_check_every_mutable_column() {
+    let s = r#"my $rows: list (int, str) = []
+&rows = $rows + [(1,"a")]
+&rows[0] = (2,"b")
+$rows"#;
+    assert_eq!(run(s).0, ["()", "()", "[(2, \"b\")]"]);
+    for invalid in ["(1,2)", "(true,\"a\")", "(1,2,3)"] {
+        assert!(
+            compile(&s.replace("(1,\"a\")", invalid)).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn config_lookup_keeps_section_scope_and_the_last_duplicate() {
+    let source = r##"my c = std::text::config::parse "#start
+a = global
+[x]
+a = first
+[y]
+a = other
+ [ x ]
+bad
+# a = ignored
+ a = red=blue
+empty =  "
+my get_x = c.get "x"
+(c.get "" "a", get_x "a", get_x "empty", get_x "absent", std::text::config::get c "y" "a")"##;
+    assert_eq!(
+        run(source).0,
+        [
+            r#"(opt::just "global", opt::just "red=blue", opt::just "", opt::nil, opt::just "other")"#
+        ]
+    );
+}
+
+#[test]
+fn bundled_structure_is_private_and_does_not_alias_a_local_type() {
+    let src = r#"struct config { n: int } with:
+    our c.get = c.n
+my local = config { n: 9 }
+my c = std::text::config::parse "a=2"
+"#;
+    assert_eq!(
+        run(&format!("{src}(local.get, c.get \"\" \"a\")")).0,
+        ["(9, opt::just \"2\")"]
+    );
+    for bad in [
+        "c.entries",
+        "std::text::config::config { entries: [] }",
+        "std::text::config::get local \"\" \"a\"",
+    ] {
+        assert!(compile(&format!("{src}{bad}")).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn library_constructors_and_annotations_keep_their_defining_scope() {
+    let body = "my c = std::text::config::parse \"k=v\"\nsay (c.get \"\" \"k\")";
+    for decl in [
+        "type config = int",
+        "enum opt 'a = nope | okay 'a",
+        "enum choice = just | foo\nuse choice::*",
+    ] {
+        assert_eq!(run(&format!("{decl}\n{body}")).1, "just v\n");
+    }
+}
+
+#[test]
+fn long_configuration_uses_a_fixed_loop_image() {
+    let config = |n| {
+        compile(&format!(
+            "my c = std::text::config::parse \"{}k=end\"\nc.get \"\" \"k\"",
+            "k=x\\n".repeat(n)
+        ))
+        .unwrap()
+    };
+    let long = config(4096);
+    assert_eq!(long.control_words(), config(1).control_words());
+    assert_eq!(long.run(&mut Vec::new(), 8).unwrap(), ["opt::just \"end\""]);
+}

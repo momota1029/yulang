@@ -32,6 +32,7 @@ mod product;
 mod references;
 mod registers;
 mod rule;
+mod text;
 mod weak;
 #[cfg(test)]
 mod word_tests;
@@ -415,6 +416,7 @@ struct Driver<'a> {
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
+    bundled: text::Modules,
     casts: HashMap<(String, String), (String, Node)>,
     depth: usize,
     region: Rc<()>,

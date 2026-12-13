@@ -1,0 +1,183 @@
+//! Bundled text modules use the same specialization, call conventions
+//! and projection rules as script definitions. Keep their qualified keys
+//! separate from local names and load each module only on demand.
+use super::super::prelude::Module;
+use super::*;
+use crate::recursive::branch::text::{Call, Op as TextOp};
+
+#[derive(Default)]
+pub(super) struct Modules {
+    loaded: HashMap<&'static str, Node>,
+    exports: HashMap<String, Data>,
+    private: HashMap<String, Node>,
+}
+
+impl Modules {
+    pub fn visible(&self, owner: &str, site: &Node) -> bool {
+        self.private
+            .get(owner)
+            .is_none_or(|root| site.ancestors().last().as_ref() == Some(root))
+    }
+
+    pub fn annotation<'a>(&'a self, name: &'a str, ty: &Node) -> &'a str {
+        self.private
+            .keys()
+            .find(|key| key.rsplit("::").next() == Some(name) && self.visible(key, ty))
+            .map_or(name, String::as_str)
+    }
+}
+
+const STRINGS: &str = "std::text::str";
+const CONFIG: &str = "std::text::config";
+
+impl Driver<'_> {
+    // Imported bodies retain their defining type environment. In
+    // particular a caller's enum glob cannot capture a library pattern.
+    pub(super) fn types_at(&self, site: &Node) -> &super::super::declarations::Scope {
+        if !self.bundled.loaded.is_empty()
+            && let Some(root) = site.ancestors().last()
+            && self.bundled.loaded.values().any(|n| *n == root)
+        {
+            &self.lib.exports
+        } else {
+            &self.types
+        }
+    }
+
+    fn load_text(&mut self, path: &'static str, module: Module) -> Check<()> {
+        if self.bundled.loaded.contains_key(path) {
+            return Ok(());
+        }
+        let root = self.lib.bundled(module)?;
+        self.bundled.loaded.insert(path, root.clone());
+        for item in root.children() {
+            match item.kind() {
+                K::DocCommentDeclaration => continue,
+                K::BindingStatement if exports::public(&item) => {
+                    let (name, value) = self.binding(&mut Env::default(), &item, None)?;
+                    self.bundled
+                        .exports
+                        .insert(format!("{path}::{name}"), value);
+                }
+                K::TypeDeclaration => {
+                    let mut ty = identifier(&item)?;
+                    let block = single(&one(&item, K::DeclarationCompanion)?)?;
+                    let mut members = block
+                        .children()
+                        .filter(|n| n.kind() == K::Statement)
+                        .peekable();
+                    if let Some(first) = members.next_if(|stmt| {
+                        stmt.first_child()
+                            .is_some_and(|n| n.kind() == K::StructDeclaration)
+                    }) {
+                        let inner = one(&first, K::StructDeclaration)?;
+                        if identifier(&inner)? != "self" {
+                            return Err(unsupported(&inner));
+                        }
+                        ty = format!("{path}::{ty}");
+                        self.structure(&inner, ty.clone())?;
+                        self.bundled.private.insert(ty.clone(), root.clone());
+                    }
+                    for stmt in members {
+                        self.method(&one(&stmt, K::BindingStatement)?, &ty)?;
+                    }
+                }
+                K::StructDeclaration => {
+                    self.structure(&item, format!("{path}::{}", identifier(&item)?))?
+                }
+                _ => return Err(unsupported(&item)),
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn text_path(
+        &mut self,
+        env: &mut Env,
+        rest: &mut &[Node],
+        site: &Node,
+    ) -> Check<Data> {
+        let [text, module, item, args @ ..] = *rest else {
+            return Err(unsupported(site));
+        };
+        if [text, module, item].iter().any(|x| x.kind() != K::PathTail)
+            || identifier(text)? != "text"
+        {
+            return Err(unsupported(site));
+        }
+        let (path, source) = match identifier(module)?.as_str() {
+            "str" => (STRINGS, Module::Strings),
+            "config" => (CONFIG, Module::Config),
+            _ => return Err(error(module, Cause::Unknown(identifier(module)?))),
+        };
+        self.load_text(path, source)?;
+        let name = identifier(item)?;
+        let key = format!("{path}::{name}");
+        *rest = args;
+        if self.shapes.contains_key(&key) && self.bundled.visible(&key, site) {
+            let arg = self.argument(env, rest, site)?;
+            self.construct(key, arg, site)
+        } else {
+            self.bundled
+                .exports
+                .get(&key)
+                .cloned()
+                .ok_or_else(|| error(item, Cause::Unknown(name)))
+        }
+    }
+
+    pub(super) fn string_method(
+        &mut self,
+        value: &Data,
+        key: &str,
+    ) -> Check<Option<Rc<bindings::Definition>>> {
+        if !matches!(
+            value,
+            Data::Scalar(Base::Str, _) | Data::Inferred(_) | Data::Pending(_)
+        ) {
+            return Ok(None);
+        }
+        self.load_text(STRINGS, Module::Strings)?;
+        Ok(self.methods.get(&("str".into(), key.into())).cloned())
+    }
+
+    pub(super) fn text_builtin(
+        &mut self,
+        env: &mut Env,
+        op: TextOp,
+        rest: &mut &[Node],
+        site: &Node,
+    ) -> Check<Data> {
+        let mut args = [0; 3];
+        for (&ty, slot) in op.signature().0.iter().zip(&mut args) {
+            let value = self.argument(env, rest, site)?;
+            let expr = self.scalar_input(value, site).require(ty, site)?;
+            *slot = self.slot(expr);
+        }
+        Ok(self.text_call(op, args))
+    }
+
+    fn text_call(&mut self, op: TextOp, args: [usize; 3]) -> Data {
+        let result = self.cells.len();
+        self.steps
+            .push(Step::Text(Box::new(Call { op, args, result })));
+        if op == TextOp::Split {
+            let i = self.list_slot(product::text(""));
+            self.list_writers.insert(i, lists::Writer::Fixed(Base::Str));
+            return Data::Sequence(i);
+        }
+        let mut allocate = |&ty: &Base| {
+            let slot = self.transfer_cell(match ty {
+                Base::Str => product::text(""),
+                Base::Bool => Expr::Literal(Value::Bit(false)),
+                Base::Int => Expr::Literal(Value::Num(0.into())),
+                _ => unreachable!(),
+            });
+            Data::Scalar(ty, Expr::Read(slot + 1))
+        };
+        match op.signature().1 {
+            [one] => allocate(one),
+            fields => Data::Tuple(fields.iter().map(allocate).collect()),
+        }
+    }
+}

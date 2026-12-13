@@ -258,6 +258,13 @@ impl Driver<'_> {
             } else {
                 self.scalar_input(arg, site)
             };
+        if matches!(arg, Data::Sequence(_) | Data::Columns(_))
+            && identifier(ty).as_deref() == Ok("list")
+            && let Ok(item) = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)
+            && let Ok(group) = one(&item, K::ParenthesizedTypeGroup)
+        {
+            return self.demand_columns(arg, &group, site);
+        }
         if let Data::Sequence(i) = arg {
             return self.demand_list(i, ty, site);
         }
@@ -278,7 +285,11 @@ impl Driver<'_> {
         if ty.children().next().is_some() {
             return Err(unsupported(ty));
         }
-        let to = self.types.aliases.canonical(&identifier(ty)?).to_owned();
+        let name = identifier(ty)?;
+        let to = self
+            .bundled
+            .annotation(self.types_at(ty).aliases.canonical(&name), ty)
+            .to_owned();
         if let (Some(t), Data::Inferred(_)) = (Base::from_name(&to), &arg) {
             return Ok(self.store(t, arg.require(t, site)?));
         }

@@ -11,6 +11,48 @@ pub(super) struct Alternative {
 }
 
 impl Driver<'_> {
+    // The merge point can also be inside a tuple or a chain of case
+    // guards. Only the selected branch has initialized its payload.
+    // Reuse the saved test without re-evaluating either expression.
+    pub(in super::super) fn join_tags(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let Step::Unless { test, .. } = self.steps[branch] else {
+            return Err(unsupported(site));
+        };
+        let gate = self.steps.len();
+        self.steps.push(Step::Unless {
+            test,
+            target: usize::MAX,
+        });
+        let left = self.port(yes, site)?;
+        let a = self.steps.len();
+        self.steps.push(Step::Set {
+            to: usize::MAX,
+            from: left.slot().ok_or_else(|| mismatch(site))?,
+        });
+        let skip = self.steps.len();
+        self.steps.push(Step::Jump(usize::MAX));
+        self.patch(gate);
+        let right = self.port(no, site)?;
+        let out = self.join_closures(&[left, right], site)?;
+        let to = out.slot().ok_or_else(|| mismatch(site))?;
+        self.steps.push(Step::Set {
+            to,
+            from: right.slot().ok_or_else(|| mismatch(site))?,
+        });
+        self.patch(skip);
+        let Step::Set { to: dest, .. } = &mut self.steps[a] else {
+            unreachable!()
+        };
+        *dest = to;
+        Ok(out.data(None))
+    }
+
     pub(super) fn opaque(&mut self, kind: Kind) -> usize {
         let i = self.transfer_cell(Expr::Literal(Value::Bit(false)));
         self.publish[i] = Event::Opaque(kind);

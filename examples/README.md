@@ -16,6 +16,7 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/tour.yu
 target/debug/yulang run examples/playground/string-match.yu
+target/debug/yulang run examples/playground/config.yu
 target/debug/yulang run examples/playground/nondet-list.yu
 target/debug/yulang run examples/playground/nondet-once.yu
 target/debug/yulang run examples/playground/nondet-queue.yu
@@ -386,13 +387,29 @@ id2 1
 `case` の文字列リテラルは全文の一致を調べる。たとえば `":tag"` はコロンを
 含む文字列そのものに一致する。`~"GET :resource"` は `GET users` から
 `users` を取り出す。入力が余る `GET users now` は次の腕に進む。
-`~"…"` の腕が続く場合はコンマで区切る。関数に短縮形の parser を渡すときは
+`case` と `catch` で同じ字下げに `~"…"` の腕が続く場合は、改行で区切れる。
+関数に短縮形の parser を渡すときは
 `matches (~"GET :resource") "GET users"` のように括弧で囲める。
 
 [script_rule.rs](../crates/yu-core/tests/script_rule.rs) は `rule { ... }` の
 連接、左からの選択、貪欲な反復、`word` と末尾の `..`、文字列の捕捉と
 ガードを検査する。反復結果をリストや `opt` に束縛する形、異なる捕捉名を
 持つ選択肢、`read_prefix` は未対応。
+
+## 文字列と設定ファイル
+
+[設定ファイルの例](playground/config.yu)は、文字列を
+[`std::text::config::parse`](../lib/std/text/config.yu) に渡す。
+`c.get "" "port"` は最初の節の前にある `port` の値を `opt str` で返す。
+同じ節の同じキーには最後の値を使う。空白を除いた後で `#` から始まる行と、
+節名にも代入にもならない行は読み飛ばす。最初の `=` より後ろにある `=` は値に残す。
+節一覧を返す `sections` とファイルを読む `load` は未移植。
+
+[`std::text::str`](../lib/std/text/str.yu) の `s.to_int` は先頭の符号と十進数字を読み、
+整数に変換できないときは `nil` を返す。空白を許す場合は先に `s.trim` を使う。
+`s.len` と `index_range_raw` は Unicode スカラー値を単位とする。
+[script_text.rs](../crates/yu-core/tests/script_text.rs) では、空の区切り文字や
+符号だけの入力、構造体の非公開フィールド、型注釈を付けた組のリストも検査する。
 
 ## 移植元と照合
 

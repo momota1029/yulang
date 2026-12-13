@@ -25,7 +25,11 @@ pub(super) enum Rank {
 impl Rank {
     fn resolve(self, op: Op) -> Op {
         if self == Self::Text {
-            return if op == Op::Add { Op::Append } else { op };
+            return match op {
+                Op::Add => Op::Append,
+                Op::Eq => Op::TextEq,
+                _ => op,
+            };
         }
         let op = match op {
             Op::Add => Arithmetic::Add,
@@ -83,8 +87,8 @@ impl System {
                 work.push(s.result);
             }
         }
-        // A text operand selects concatenation at +. The ordinary upper
-        // bounds still reject mixed operands and every other text operator.
+        // Text selects concatenation at + and scalar string equality at ==.
+        // The ordinary upper bounds still reject mixed operands.
         // Each cell increases at most three times, even in a recursive SCC.
         while let Some(i) = work.pop() {
             for &j in &self.0[i].successors {
