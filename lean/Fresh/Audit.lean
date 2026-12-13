@@ -236,6 +236,17 @@ open Fresh
 #print axioms Fresh.ScriptTransfer.restore
 #print axioms Fresh.ScriptTransfer.count
 #print axioms Fresh.ScriptTransfer.work
+#print axioms Fresh.WordMachine.roundtrip
+#print axioms Fresh.WordMachine.checked_exact
+#print axioms Fresh.WordMachine.fast_exact
+#print axioms Fresh.WordMachine.prepared
+#print axioms Fresh.WordMachine.bounded
+#print axioms Fresh.WordProgram.lowered
+#print axioms Fresh.WordProgram.compact
+#print axioms Fresh.WordProgram.lookup
+#print axioms Fresh.WordProgram.work
+#print axioms Fresh.WordProgram.charged
+#print axioms Fresh.WordProgram.end_to_end
 #print axioms Fresh.ScriptPermission.meet_allows
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch

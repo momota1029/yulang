@@ -42,6 +42,7 @@ import Fresh.ScriptDependencies
 import Fresh.ScriptSlice
 import Fresh.ScriptReinstall
 import Fresh.ScriptTransfer
+import Fresh.WordProgram
 import Fresh.ScriptPermission
 
 -- Structural constraints, methods and roles.
