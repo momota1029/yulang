@@ -10,13 +10,43 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
 `6`、`2`、`12`、`12` が順番に出る。入力に `-` を指定すると標準入力を読む。
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
+
+## ユーザー定義の shallow handler
+
+```sh
+target/debug/yulang run web/playground/examples/yulang2-effects.yu
+{ cat web/playground/examples/repeated-choice.yu; printf '\nmain\n'; } | target/debug/yulang run --print-roots -
+```
+
+前者は `42` を表示する。後者では同じ継続を `true`、`false` の順に再開し、
+変数 `main` を最後に読み出すと `23` になる。次の例は二つの要求にそれぞれ
+`1` と `2` を返す全経路をたどり、`11 + 12 + 21 + 22` の合計 `66` を表示する。
+
+```yulang
+act ask:
+    our get: () -> int
+my h (a:[ask] _) = catch a:
+    ask::get(), k -> h (k 1) + h (k 2)
+say (h (ask::get() * 10 + ask::get()))
+```
+
+裸の `k 1` では、再開した部分での次の要求が外へ渡る。上の `h (k 1)` は明示的に
+同じ handler を設置し直す。いずれも既存のスクリプト用 VM で実行し、前半の
+入出力をやり直さない。捕捉した計算のローカル領域は再開ごとに復元し、外側の
+参照への書き込みは残す。操作の guard が偽なら次の arm を試し、一致する arm が
+なければ元の引数と継続を外へ転送する。実行例と拒否例は
+[script_handlers.rs](../crates/yu-core/tests/script_handlers.rs) にある。
+
+この経路の対象は型引数のない `act`、単一の基本型か `()` を入力とし、基本型、
+`()` または `never` を返す操作、直接の `catch` と引数を直接捕捉する単項関数。
+継続を外へ返す形、任意の再帰、一般の多相な行推論は扱っていない。
 
 ## 基本型の別名
 
@@ -171,8 +201,9 @@ if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 左の各要素について、それより大きい要素を右から探す。比較は選択の要求を
 外へ渡す。`if` の条件、`not` の引数、`and` と `or` の各辺が個別に要求を処理する。
 右辺の評価は短絡しなかったときに限る。手動で囲むには `junction::junction` を使う。
-現在のスクリプト用 VM はこの標準 handler 専用の命令を使う。ユーザーが定義した
-一般の `act` と `catch`、内側の条件越しに外の条件に要求を転送する処理には未対応。
+この標準 handler には専用の命令を使う。ユーザー定義の操作を捕捉したときは、
+継続の範囲に含まれる選択肢も一緒に保存する。内側の条件越しに外の条件へ
+`junction` の要求を転送する処理には未対応。
 
 [§6.2](../spec/06-roles.md#L45) の `with:` に置く `impl` では、外側の構造体が
 role の第1引数になる。`11_attached_impl.yu` の `p.pick 0` と `p.pick true` は、

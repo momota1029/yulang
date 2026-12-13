@@ -57,6 +57,10 @@ open Fresh
 #print axioms Fresh.ScriptHandler.wrapped
 #print axioms Fresh.ScriptHandler.windows
 #print axioms Fresh.ScriptHandler.multishot
+#print axioms Fresh.ScriptSuffix.exact
+#print axioms Fresh.ScriptSuffix.loop
+#print axioms Fresh.ScriptSuffix.residual
+#print axioms Fresh.ScriptSuffix.cost
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

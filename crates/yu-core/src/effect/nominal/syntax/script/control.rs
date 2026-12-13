@@ -75,7 +75,16 @@ impl Driver<'_> {
                     _ => None,
                 },
             );
-            let defs = match defs? {
+            let defs = match defs {
+                Err(d)
+                    if case.label.is_none()
+                        && matches!(&d.cause,Cause::Unknown(name) if matches!(env.get(name),Some(Data::Resume(_)))) =>
+                {
+                    return self.caller_case(env, subject, &case.block, true);
+                }
+                other => other?,
+            };
+            let defs = match defs {
                 Dispatch::Lifted(defs) => defs,
                 Dispatch::Caller { covered } => {
                     return self.caller_case(env, subject, &case.block, covered);

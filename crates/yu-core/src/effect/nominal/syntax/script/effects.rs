@@ -1,0 +1,257 @@
+//! Ordinary script control flow, §5.2–5.5. The argument of a handler
+//! runs inside the delimiter. Its arms and unwrapped continuations do not.
+use super::super::{children, declarations, expressions::strip};
+use super::*;
+use crate::{
+    effect::{Mark, call::Permission},
+    recursive::branch::{
+        Rational,
+        handlers::{Clause, Code, Op as Control, Send},
+    },
+};
+
+mod catalog;
+mod emit;
+pub(super) use catalog::{Catalog, Template};
+
+#[derive(Default)]
+pub(super) struct Effects {
+    pub catalog: Catalog,
+    active: Vec<usize>,
+    sends: Vec<Occurrence>,
+    recursive: HashMap<usize, Vec<usize>>,
+}
+
+#[derive(Clone)]
+struct Occurrence {
+    operation: usize,
+    hidden: Arc<[usize]>,
+    pc: usize,
+    repeats: bool,
+    site: Node,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ty {
+    Unit,
+    Scalar(Base),
+    Never,
+}
+
+#[derive(Clone, Copy)]
+enum Port {
+    Unit,
+    Scalar(usize),
+    Never,
+}
+
+pub(super) struct Resumption {
+    spec: Rc<Template>,
+    owner: usize,
+    reply: Ty,
+    raw: Port,
+    wrapped: Port,
+    suffix: Rc<[Occurrence]>,
+}
+
+impl Effects {
+    pub fn closed(&self) -> Check<()> {
+        if let Some(q) = self.sends.first() {
+            return Err(error(
+                &q.site,
+                Cause::Unhandled(self.catalog.ops[q.operation].mark.clone()),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Driver<'_> {
+    fn emit_control(&mut self, op: Control) {
+        self.steps.push(Step::Handler(Box::new(op)));
+    }
+
+    // A typed initializer for the solver. Its only writer at execution
+    // time is the corresponding VM transfer, so it has no Eval step.
+    fn transfer_cell(&mut self, ty: Expr) -> usize {
+        let id = self.cells.len();
+        self.cells.push(ty);
+        self.publish.push(Event::Private);
+        id
+    }
+
+    fn fresh_port(&mut self, ty: Ty) -> Port {
+        let example = match ty {
+            Ty::Never => return Port::Never,
+            Ty::Unit => return Port::Unit,
+            Ty::Scalar(Base::Bool) => Value::Bit(false),
+            Ty::Scalar(Base::Int) => Value::Num(0.into()),
+            Ty::Scalar(Base::Rat) => Value::Rat(Rational::from_integer(0.into())),
+            Ty::Scalar(Base::Float) => Value::float(0.0),
+            Ty::Scalar(Base::Str) => Value::Text("".into()),
+        };
+        Port::Scalar(self.transfer_cell(Expr::Literal(example)))
+    }
+
+    fn port(&mut self, value: Data, site: &Node) -> Check<Port> {
+        match value {
+            Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
+            Data::Never(_) => Ok(Port::Never),
+            Data::Scalar(_, e) | Data::Inferred(e) => Ok(Port::Scalar(self.slot(e))),
+            _ => Err(unsupported(site)),
+        }
+    }
+
+    fn typed_port(&mut self, value: Data, ty: Ty, site: &Node) -> Check<Port> {
+        if matches!(value, Data::Never(_)) {
+            return Ok(Port::Never);
+        }
+        match ty {
+            Ty::Unit if matches!(value,Data::Tuple(ref t) if t.is_empty()) => Ok(Port::Unit),
+            Ty::Scalar(b) => {
+                let (from, expr) = value.scalar(site)?;
+                let expr = if from == Some(b) {
+                    expr
+                } else {
+                    Expr::Ascribe(Union::atom(b), Box::new(expr))
+                };
+                Ok(Port::Scalar(self.slot(expr)))
+            }
+            _ => Err(mismatch(site)),
+        }
+    }
+
+    pub(super) fn perform(
+        &mut self,
+        env: &Env,
+        operation: usize,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let sig = &self.effects.catalog.ops[operation];
+        let (input, output) = (sig.input, sig.output);
+        let payload = self.typed_port(arg, input, site)?;
+        if matches!(payload, Port::Never) {
+            return Ok(Data::Never(None));
+        }
+        let reply = self.fresh_port(output);
+        // A callback preserves the delimiters visible at its argument
+        // boundary. An inner handler with the same parent cannot steal it.
+        let hidden: Arc<[_]> = self
+            .effects
+            .active
+            .iter()
+            .filter(|id| !env.visible.contains(id))
+            .copied()
+            .collect();
+        self.effects.sends.push(Occurrence {
+            operation,
+            hidden: hidden.clone(),
+            pc: self.steps.len(),
+            repeats: false,
+            site: site.clone(),
+        });
+        self.emit_control(Control::Perform(Send {
+            operation,
+            hidden,
+            payload: payload.slot(),
+            reply: reply.slot(),
+        }));
+        Ok(reply.data(Some(output)))
+    }
+
+    pub(super) fn resume(
+        &mut self,
+        k: &Resumption,
+        arg: Data,
+        wrap: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        let answer = self.typed_port(arg, k.reply, site)?;
+        if matches!(answer, Port::Never) {
+            return Ok(Data::Never(None));
+        }
+        let expected = if wrap { k.wrapped } else { k.raw };
+        let dest = match expected {
+            Port::Scalar(i) => {
+                let id = self.transfer_cell(Expr::Read(i + 1));
+                if wrap {
+                    self.effects.recursive.entry(k.owner).or_default().push(id);
+                }
+                Port::Scalar(id)
+            }
+            x => x,
+        };
+        if !wrap {
+            let pc = self.steps.len();
+            self.effects
+                .sends
+                .extend(k.suffix.iter().cloned().map(|q| Occurrence { pc, ..q }));
+        }
+        self.emit_control(Control::Resume {
+            owner: k.owner,
+            answer: answer.slot(),
+            dest: dest.slot(),
+            wrap,
+        });
+        Ok(dest.data(None))
+    }
+
+    pub(super) fn catch(&mut self, env: &Env, expr: &Node) -> Check<Data> {
+        let [target, block] = children(expr, [K::CatchScrutinee, K::CatchBlock])?;
+        let spec = Rc::new(self.effects.catalog.arms(&block, &Permission::Glob)?);
+        let body = one(&target, K::OperatorChain)?;
+        self.install(env, env.clone(), spec, expr, |d, e| d.expr(e, &body))
+    }
+
+    pub(super) fn invoke_handler(
+        &mut self,
+        env: &Env,
+        spec: Rc<Template>,
+        tail: &Node,
+    ) -> Check<Data> {
+        let arg = single(tail)?;
+        if let Ok(chain) = strip(&arg) {
+            let mut parts = chain.children();
+            if let (Some(id), Some(actual), None) = (parts.next(), parts.next(), parts.next())
+                && id.kind() == K::IdentifierExpression
+                && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
+                && Rc::ptr_eq(&k.spec, &spec)
+            {
+                // Recursive application to the very continuation this
+                // arm received. A runtime edge, never source unrolling.
+                let arg = self.argument(&mut env.clone(), &mut &[actual][..], tail)?;
+                return self.resume(k, arg, true, tail);
+            }
+        }
+        if self.depth >= 64 {
+            return Err(unsupported(tail));
+        }
+        let mut local = Env::default();
+        local.inherit(env);
+        self.depth += 1;
+        let result = self.install(env, local, spec, tail, |d, e| d.expr(e, &arg));
+        self.depth -= 1;
+        result
+    }
+}
+
+impl Port {
+    fn slot(self) -> Option<usize> {
+        if let Self::Scalar(i) = self {
+            Some(i)
+        } else {
+            None
+        }
+    }
+    fn data(self, ty: Option<Ty>) -> Data {
+        match self {
+            Self::Unit => Data::unit(),
+            Self::Never => Data::Never(None),
+            Self::Scalar(i) => match ty {
+                Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
+                _ => Data::Inferred(Expr::Read(i + 1)),
+            },
+        }
+    }
+}

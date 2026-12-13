@@ -52,6 +52,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut part = match callee {
+            Data::Resume(k) => return self.resume(&k, arg, false, site),
             Data::Restricted(key, f) => {
                 return self.restricted_call(key, env, Rc::unwrap_or_clone(f), arg, site);
             }

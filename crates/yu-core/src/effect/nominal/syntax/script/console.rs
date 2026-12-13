@@ -118,6 +118,7 @@ impl Prelude {
             region: Rc::new(()),
             next_cell: 0,
             weak: Default::default(),
+            effects: Default::default(),
             junction: None,
             conditions: Vec::new(),
             labels: Vec::new(),

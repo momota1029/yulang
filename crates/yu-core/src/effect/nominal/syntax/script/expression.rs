@@ -96,6 +96,7 @@ impl Driver<'_> {
             }
             K::SymbolExpression => Ok(Data::Symbol(identifier(n)?, None)),
             K::CaseExpression => self.case(env, n),
+            K::CatchExpression => self.catch(env, n),
             K::IfExpression => self.conditional(env, n),
             K::ParenthesizedExpression | K::ListExpression => {
                 let mut xs = n
@@ -154,6 +155,11 @@ impl Driver<'_> {
                         .handle(env, mark.clone(), None, site, |d, e| d.group(e, *arg, site));
                 }
                 let f = self.group(env, *callee, site)?;
+                if let Data::Handler(spec) = f {
+                    let mut local = Env::default();
+                    local.inherit(env);
+                    return self.install(env, local, spec, site, |d, e| d.group(e, *arg, site));
+                }
                 let x = self.group(env, *arg, site)?.protected(env);
                 self.supply(env, f, x, site)
             }
@@ -321,7 +327,10 @@ impl Driver<'_> {
             } else if rest[0].kind() == K::PathTail {
                 let path = identifier(&rest[0])?;
                 rest = &rest[1..];
-                if self.junction.as_ref().is_some_and(|a| a.name == name) {
+                if let Some(id) = self.effects.catalog.operation(&name, &path, first)? {
+                    let value = self.argument(env, &mut rest, site)?;
+                    self.perform(env, id, value, first)?
+                } else if self.junction.as_ref().is_some_and(|a| a.name == name) {
                     if path == name {
                         self.condition(env, site, |d, e| d.argument(e, &mut rest, site))?
                     } else {
@@ -375,6 +384,16 @@ impl Driver<'_> {
             self.expr(env, first)?
         };
         while let Some(t) = rest.first() {
+            if let Data::Handler(spec) = &v
+                && matches!(
+                    t.kind(),
+                    K::CallTail | K::MlArgument | K::ColonApplicationTail
+                )
+            {
+                rest = &rest[1..];
+                v = self.invoke_handler(env, spec.clone(), t)?;
+                continue;
+            }
             v = match t.kind() {
                 K::CallTail => {
                     rest = &rest[1..];

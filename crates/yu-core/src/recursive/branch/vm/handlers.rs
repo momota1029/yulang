@@ -1,0 +1,418 @@
+//! §5.2–5.5. Delimiters are control frames in the ordinary script VM.
+//! Each cut retains the unmatched inner windows, but never the matching
+//! active delimiter. A new return address replaces it on each resume.
+use super::{Slot, Step, choices::Choices};
+use crate::{
+    effect::stack::{Saved, Stack},
+    recursive::branch::Union,
+};
+use std::{ops::Range, rc::Rc, sync::Arc};
+
+#[derive(Clone)]
+pub(crate) enum Op {
+    Enter(Code),
+    Perform(Send),
+    Yield(usize),
+    Pass(usize),
+    Resume {
+        owner: usize,
+        answer: Option<usize>,
+        dest: Option<usize>,
+        wrap: bool,
+    },
+    Finish {
+        owner: usize,
+        result: Option<usize>,
+    },
+}
+
+/// A missing port carries unit. Scalar transfers are checked against
+/// inferred register masks before the image becomes executable.
+#[derive(Clone)]
+pub(crate) struct Code {
+    pub first: usize,
+    pub body_end: usize,
+    pub limit: usize,
+    pub value: Option<usize>,
+    pub out: Option<usize>,
+    pub after: usize,
+    pub clauses: Vec<Clause>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Clause {
+    pub operation: usize,
+    pub payload: Option<usize>,
+    pub entry: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct Send {
+    pub operation: usize,
+    pub payload: Option<usize>,
+    pub reply: Option<usize>,
+    pub hidden: Arc<[usize]>,
+}
+
+fn table(steps: &[Step], id: usize) -> Option<&Code> {
+    let Step::Handler(op) = steps.get(id)? else {
+        return None;
+    };
+    let Op::Enter(code) = op.as_ref() else {
+        return None;
+    };
+    Some(code)
+}
+
+impl Op {
+    pub(super) fn valid(
+        &self,
+        pc: usize,
+        steps: &[Step],
+        mask: &impl Fn(usize) -> Option<Union>,
+    ) -> bool {
+        let port = |i: Option<usize>| i.is_none_or(|s| mask(s).is_some());
+        let transfer = |src, dst| match (src, dst) {
+            (Some(x), Some(y)) => mask(x).zip(mask(y)).is_some_and(|(a, b)| a.subset(b)),
+            (None, None) => true,
+            _ => false,
+        };
+        let scope = |id| table(steps, id).filter(|h| id < pc && pc < h.after);
+        match self {
+            Self::Enter(h) => {
+                pc < h.after
+                    && h.after <= steps.len()
+                    && h.first <= h.body_end
+                    && h.body_end <= h.limit
+                    && (h.limit == 0 || mask(h.limit - 1).is_some())
+                    && port(h.value)
+                    && port(h.out)
+                    && h.clauses
+                        .iter()
+                        .all(|a| pc < a.entry && a.entry < h.after && port(a.payload))
+            }
+            Self::Perform(q) => port(q.payload) && port(q.reply),
+            Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
+            Self::Resume {
+                owner,
+                answer,
+                dest,
+                wrap,
+            } => scope(*owner).is_some_and(|h| {
+                port(*answer) && transfer(if *wrap { h.out } else { h.value }, *dest)
+            }),
+            Self::Finish { owner, result } => {
+                scope(*owner).is_some_and(|h| transfer(*result, h.out))
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Runtime {
+    frames: Stack<Frame>,
+}
+
+#[derive(Clone)]
+struct Frame {
+    owner: usize,
+    mode: Mode,
+    back: Option<Return>,
+}
+
+#[derive(Clone)]
+enum Mode {
+    Active,
+    Value,
+    Answer(Rc<Capture>),
+    Shallow,
+}
+
+#[derive(Clone)]
+struct Return {
+    pc: usize,
+    dest: Option<usize>,
+    // Only recursive installations can reenter the same arm's code.
+    arm: Option<Snapshot>,
+}
+
+#[derive(Clone)]
+struct Capture {
+    request: Request,
+    next: usize,
+    locals: Snapshot,
+    choices: Choices,
+}
+
+#[derive(Clone)]
+struct Request {
+    send: usize,
+    above: Saved<Frame>,
+    payload: Option<Slot>,
+}
+
+#[derive(Clone)]
+struct Snapshot {
+    first: usize,
+    data: Rc<[Slot]>,
+}
+
+impl Snapshot {
+    fn take(cells: &[Slot], range: Range<usize>) -> Option<Self> {
+        Some(Self {
+            first: range.start,
+            data: Rc::from(cells.get(range)?),
+        })
+    }
+
+    fn restore(&self, cells: &mut [Slot], choices: &mut Choices) {
+        for (i, x) in self.data.iter().enumerate() {
+            let target = self.first + i;
+            choices.save(target, &cells[target]);
+            cells[target] = x.clone();
+        }
+    }
+}
+
+fn read(slot: Option<usize>, cells: &[Slot]) -> Option<Slot> {
+    slot.map(|i| cells[i].clone())
+}
+
+fn put(
+    dst: Option<usize>,
+    value: Option<Slot>,
+    cells: &mut [Slot],
+    choices: &mut Choices,
+) -> Option<()> {
+    match (dst, value) {
+        (None, None) => Some(()),
+        (Some(i), Some(v)) => {
+            let cell = cells.get_mut(i)?;
+            choices.save(i, cell);
+            *cell = v;
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+impl Request {
+    fn operation<'a>(&self, steps: &'a [Step]) -> Option<&'a Send> {
+        let Step::Handler(op) = steps.get(self.send)? else {
+            return None;
+        };
+        let Op::Perform(q) = op.as_ref() else {
+            return None;
+        };
+        Some(q)
+    }
+}
+
+impl Runtime {
+    pub fn empty(&self) -> bool {
+        self.frames.frames().next().is_none()
+    }
+
+    // Nonlocal lexical exits also discard bypassed delimiters.
+    pub fn jump(&mut self, to: usize, steps: &[Step]) -> Option<()> {
+        loop {
+            let Some(id) = self.frames.frames().next().map(|f| f.owner) else {
+                return Some(());
+            };
+            if id < to && to < table(steps, id)?.after {
+                return Some(());
+            }
+            self.frames.pop()?;
+        }
+    }
+
+    pub fn execute(
+        &mut self,
+        op: &Op,
+        pc: usize,
+        steps: &[Step],
+        cells: &mut [Slot],
+        choices: &mut Choices,
+    ) -> Option<usize> {
+        match op {
+            Op::Enter(_) => {
+                self.frames.delimiter(Frame {
+                    owner: pc - 1,
+                    mode: Mode::Active,
+                    back: None,
+                });
+                Some(pc)
+            }
+            Op::Perform(q) => self.dispatch(
+                Request {
+                    send: pc - 1,
+                    above: Saved::default(),
+                    payload: read(q.payload, cells),
+                },
+                0,
+                steps,
+                cells,
+                choices,
+            ),
+            Op::Pass(id) => {
+                let frame = self.frames.pop()?;
+                if frame.owner != *id {
+                    return None;
+                }
+                let Mode::Answer(k) = frame.mode else {
+                    return None;
+                };
+                choices.restore(&k.choices);
+                self.frames.delimiter(Frame {
+                    mode: Mode::Active,
+                    ..frame
+                });
+                self.dispatch(k.request.clone(), k.next, steps, cells, choices)
+            }
+            Op::Resume {
+                owner,
+                answer,
+                dest,
+                wrap,
+            } => {
+                let saved = self.frames.frames().find_map(|frame| match &frame.mode {
+                    Mode::Answer(k) if frame.owner == *owner => Some(k.clone()),
+                    _ => None,
+                })?;
+                let q = saved.request.operation(steps)?;
+                let reply = read(*answer, cells);
+                let h = table(steps, *owner)?;
+                let tail = *wrap
+                    && matches!(steps.get(pc),Some(Step::Handler(op))
+                    if matches!(op.as_ref(),Op::Finish{owner:id,result} if owner==id && result==dest))
+                    && self
+                        .frames
+                        .frames()
+                        .next()
+                        .is_some_and(|f| f.owner == *owner);
+                let back = if tail {
+                    self.frames.pop()?.back
+                } else {
+                    let arm = if *wrap {
+                        Some(Snapshot::take(cells, h.body_end..h.limit)?)
+                    } else {
+                        None
+                    };
+                    Some(Return {
+                        pc,
+                        dest: *dest,
+                        arm,
+                    })
+                };
+                let mode = if *wrap { Mode::Active } else { Mode::Shallow };
+                self.frames.delimiter(Frame {
+                    owner: *owner,
+                    mode,
+                    back,
+                });
+                self.frames.restore(&saved.request.above);
+                saved.locals.restore(cells, choices);
+                choices.restore(&saved.choices);
+                put(q.reply, reply, cells, choices)?;
+                Some(saved.request.send + 1)
+            }
+            Op::Yield(id) => {
+                let frame = self.frames.pop()?;
+                if frame.owner != *id {
+                    return None;
+                }
+                match frame.mode {
+                    Mode::Active => {
+                        self.frames.delimiter(Frame {
+                            mode: Mode::Value,
+                            ..frame
+                        });
+                        Some(pc)
+                    }
+                    Mode::Shallow => deliver(
+                        frame,
+                        table(steps, *id)?,
+                        table(steps, *id)?.value,
+                        cells,
+                        choices,
+                    ),
+                    _ => None,
+                }
+            }
+            Op::Finish { owner, result } => {
+                let frame = self.frames.pop()?;
+                if frame.owner != *owner || !matches!(frame.mode, Mode::Answer(_) | Mode::Value) {
+                    return None;
+                }
+                deliver(frame, table(steps, *owner)?, *result, cells, choices)
+            }
+        }
+    }
+
+    // Each handler owns a separate immutable stack window. Failed
+    // payload tests restart the search at the next arm with the same
+    // request. A skipped window is reinstated in full on resumption.
+    fn dispatch(
+        &mut self,
+        mut request: Request,
+        mut start: usize,
+        steps: &[Step],
+        cells: &mut [Slot],
+        choices: &mut Choices,
+    ) -> Option<usize> {
+        let q = request.operation(steps)?;
+        loop {
+            let window = self.frames.cut()?;
+            let frame = window.first();
+            let id = frame.owner;
+            let h = table(steps, id)?;
+            if matches!(frame.mode, Mode::Active)
+                && !q.hidden.contains(&id)
+                && let Some((i, clause)) = h
+                    .clauses
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .find(|(_, a)| a.operation == q.operation)
+            {
+                let locals = Snapshot::take(cells, h.first..h.body_end)?;
+                let pending = choices.cut(id);
+                put(clause.payload, request.payload.clone(), cells, choices)?;
+                let capture = Capture {
+                    request,
+                    next: i + 1,
+                    locals,
+                    choices: pending,
+                };
+                self.frames.delimiter(Frame {
+                    owner: id,
+                    mode: Mode::Answer(Rc::new(capture)),
+                    back: frame.back.clone(),
+                });
+                return Some(clause.entry);
+            }
+            start = 0;
+            request.above = request.above.cons(window);
+        }
+    }
+}
+
+fn deliver(
+    frame: Frame,
+    code: &Code,
+    result: Option<usize>,
+    cells: &mut [Slot],
+    choices: &mut Choices,
+) -> Option<usize> {
+    let value = read(result, cells);
+    if let Some(back) = frame.back {
+        if let Some(arm) = back.arm {
+            arm.restore(cells, choices);
+        }
+        put(back.dest, value, cells, choices)?;
+        Some(back.pc)
+    } else {
+        put(code.out, value, cells, choices)?;
+        Some(code.after)
+    }
+}

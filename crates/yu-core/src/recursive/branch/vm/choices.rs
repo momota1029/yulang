@@ -4,9 +4,10 @@
 use super::{Slot, Value};
 use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Choices(Vec<Frame>);
 
+#[derive(Clone)]
 struct Frame {
     start: usize,
     end: usize,
@@ -21,6 +22,27 @@ struct Frame {
 }
 
 impl Choices {
+    /// Keep the caller's pending junction alternatives in place. Choices
+    /// above a delimiter travel with the suspended computation.
+    pub fn cut(&mut self, start: usize) -> Self {
+        let mut i = self.0.len();
+        while i > 0 && self.0[i - 1].start > start {
+            i -= 1;
+        }
+        Self(self.0.split_off(i))
+    }
+
+    pub fn restore(&mut self, inside: &Self) {
+        for pending in &inside.0 {
+            let mut frame = pending.clone();
+            frame.covered = match self.0.last() {
+                Some(f) => f.covered.start.min(frame.first)..f.covered.end.max(frame.answer),
+                None => frame.first..frame.answer,
+            };
+            self.0.push(frame);
+        }
+    }
+
     pub fn offer(
         &mut self,
         start: usize,

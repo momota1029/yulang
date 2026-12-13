@@ -111,10 +111,13 @@ impl Executable {
 
 #[cfg(feature = "syntax")]
 mod choices;
+#[cfg(feature = "syntax")]
+pub(crate) mod handlers;
 
 #[cfg(feature = "syntax")]
 #[derive(Clone)]
 pub(crate) enum Step {
+    Handler(Box<handlers::Op>),
     Match {
         input: usize,
         result: usize,
@@ -166,6 +169,7 @@ impl Program {
         };
         let bit = |i| mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)));
         steps.iter().enumerate().all(|(pc, step)| match *step {
+            Step::Handler(ref op) => op.valid(pc, steps, &mask),
             Step::Match {
                 input,
                 result,
@@ -211,10 +215,14 @@ impl Program {
             .stack
             .resize(exe.0.initializers, Slot::scalar(Value::Bit(false)));
         let mut choices = choices::Choices::default();
+        let mut handlers = handlers::Runtime::default();
         let mut pc = 0;
         while let Some(step) = steps.get(pc) {
             pc += 1;
             match *step {
+                Step::Handler(ref op) => {
+                    pc = handlers.execute(op, pc, steps, &mut machine.stack, &mut choices)?;
+                }
                 Step::Match {
                     input,
                     result,
@@ -263,11 +271,13 @@ impl Program {
                         return None;
                     };
                     if !b {
+                        handlers.jump(target, steps)?;
                         choices.jump(target);
                         pc = target;
                     }
                 }
                 Step::Jump(to) => {
+                    handlers.jump(to, steps)?;
                     choices.jump(to);
                     pc = to;
                 }
@@ -287,7 +297,8 @@ impl Program {
                 }
             }
         }
-        (pc == steps.len()).then_some(Exit::Return(Outcome::Value(Value::Bit(false))))
+        (pc == steps.len() && handlers.empty())
+            .then_some(Exit::Return(Outcome::Value(Value::Bit(false))))
     }
 }
 

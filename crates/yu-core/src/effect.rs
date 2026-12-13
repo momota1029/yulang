@@ -14,7 +14,7 @@ pub mod fold;
 pub mod infer;
 pub mod logic;
 pub mod nominal;
-mod stack;
+pub(crate) mod stack;
 mod vm;
 
 pub use vm::{Outcome, Request};

@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-pub(super) struct Chain<T>(Option<Rc<(T, Self)>>);
+pub(crate) struct Chain<T>(Option<Rc<(T, Self)>>);
 
 impl<T> Default for Chain<T> {
     fn default() -> Self {

@@ -13,6 +13,7 @@ mod attached;
 mod bindings;
 pub(super) mod console;
 mod control;
+mod effects;
 mod expression;
 mod flow;
 mod junction;
@@ -183,6 +184,11 @@ impl Prelude {
         for item in super::modules::Link::stream(link.as_ref(), &root) {
             match item.kind() {
                 _ if super::aliases::declaration(&item) => continue,
+                K::ActDeclaration => d.effects.catalog.declare(
+                    &item,
+                    &d.types,
+                    self.exports.acts.len() + usize::from(d.junction.is_some()),
+                )?,
                 K::RoleDeclaration => d.attached.declare(&item)?,
                 K::StructDeclaration => structures.push(item),
                 _ => statements.push(item),
@@ -207,6 +213,7 @@ impl Prelude {
                 d.declare(&item)?;
             }
         }
+        d.effects.closed()?;
         d.library.complete()?;
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
@@ -251,6 +258,8 @@ enum Data {
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),
+    Handler(Rc<effects::Template>),
+    Resume(Rc<effects::Resumption>),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     Function(Rc<bindings::Definition>),
     Partial(Rc<apply::Partial>),
@@ -280,6 +289,7 @@ struct Driver<'a> {
     region: Rc<()>,
     next_cell: usize,
     weak: weak::Groups,
+    effects: effects::Effects,
     junction: Option<junction::Family>,
     conditions: Vec<junction::Boundary>,
     labels: Vec<flow::Region>,

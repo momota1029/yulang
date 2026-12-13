@@ -1,0 +1,295 @@
+//! Read operations before any handler or call site. The mark is stable
+//! for the declaration, independent of the position of its first use.
+use super::super::super::{acts, branch::condition, children, expressions::strip};
+use super::*;
+use crate::effect::call::Permission;
+
+#[derive(Default)]
+pub(in super::super) struct Catalog {
+    names: HashMap<String, u64>,
+    by_name: HashMap<String, HashMap<String, usize>>,
+    pub(super) ops: Vec<Signature>,
+}
+
+pub(super) struct Signature {
+    pub mark: Mark,
+    pub input: Ty,
+    pub output: Ty,
+}
+
+pub(in super::super) struct Template {
+    pub(super) ty: Option<Ty>,
+    pub(super) result: Option<Node>,
+    pub(super) values: Vec<Arm>,
+    pub(super) operations: Vec<(usize, Arm, String)>,
+}
+
+pub(super) struct Arm {
+    pub pattern: Option<Node>,
+    pub guard: Option<Node>,
+    pub body: Node,
+}
+
+impl Catalog {
+    pub(in super::super) fn declare(
+        &mut self,
+        node: &Node,
+        types: &declarations::Scope,
+        base: usize,
+    ) -> Check<()> {
+        let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
+        if head.first_child().is_some() {
+            return Err(unsupported(&head));
+        }
+        let name = identifier(&head)?;
+        if matches!(name.as_str(), "builtin" | "out" | "_") {
+            return Err(unsupported(&head));
+        }
+        let parent = (base + self.names.len()) as u64;
+        if self.names.insert(name.clone(), parent).is_some() {
+            return Err(error(&head, Cause::Duplicate(name)));
+        }
+        let mut entries = HashMap::new();
+        for stmt in acts::statements(&block) {
+            let (pat, body) =
+                acts::member_parts(&one(&stmt, K::BindingStatement)?, &[K::OurKw, K::PubKw])?;
+            if body.is_some() {
+                return Err(unsupported(&stmt));
+            }
+            let [id, ann] = children(&pat, [K::IdentifierPattern, K::PatternTypeAnnotation])?;
+            let key = identifier(&id)?;
+            let sig = one(&ann, K::TypeExpression)?;
+            let mut parts = sig.children().peekable();
+            let unit = parts.next_if(|c| c.kind() == K::ParenthesizedTypeGroup);
+            let arrow = parts
+                .next()
+                .filter(|c| c.kind() == K::TypeArrowTail)
+                .ok_or_else(|| unsupported(&sig))?;
+            if parts.next().is_some() || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
+                return Err(unsupported(&sig));
+            }
+            let input = Ty::read(types, &sig, unit)?;
+            if input == Ty::Never {
+                return Err(unsupported(&sig));
+            }
+            let output = Ty::plain(types, &one(&arrow, K::TypeExpression)?)?;
+            let mark = Mark {
+                parent,
+                op: entries.len() as u64,
+                weight: Vec::new(),
+            };
+            if entries.insert(key.clone(), self.ops.len()).is_some() {
+                return Err(error(&id, Cause::Duplicate(key)));
+            }
+            self.ops.push(Signature {
+                mark,
+                input,
+                output,
+            });
+        }
+        self.by_name.insert(name, entries);
+        Ok(())
+    }
+
+    pub(in super::super) fn operation(
+        &self,
+        owner: &str,
+        label: &str,
+        site: &Node,
+    ) -> Check<Option<usize>> {
+        let Some(table) = self.by_name.get(owner) else {
+            return Ok(None);
+        };
+        table
+            .get(label)
+            .copied()
+            .map(Some)
+            .ok_or_else(|| error(site, Cause::Unknown(label.into())))
+    }
+
+    fn permission(&self, row: &Node) -> Check<Permission> {
+        let mut ids = Vec::new();
+        for eff in row.children() {
+            if eff.kind() != K::TypeExpression || eff.first_child().is_some() {
+                return Err(unsupported(&eff));
+            }
+            let name = identifier(&eff)?;
+            if name == "_" && row.children().count() == 1 {
+                return Ok(Permission::Glob);
+            }
+            ids.push(
+                *self
+                    .names
+                    .get(&name)
+                    .ok_or_else(|| error(&eff, Cause::Unknown(name)))?,
+            );
+        }
+        Ok(Permission::Only(ids))
+    }
+
+    pub(in super::super) fn template(
+        &self,
+        params: &[bindings::Param],
+        body: &Node,
+        result: Option<&Node>,
+        types: &declarations::Scope,
+    ) -> Check<Option<Template>> {
+        let [bindings::Param::Pattern { node, .. }] = params else {
+            return Ok(None);
+        };
+        let Ok(chain) = condition::body(body.clone()) else {
+            return Ok(None);
+        };
+        let Ok(catch) = strip(&chain).and_then(|n| one(&n, K::CatchExpression)) else {
+            return Ok(None);
+        };
+        let [target, block] = children(&catch, [K::CatchScrutinee, K::CatchBlock])?;
+        let Ok(name) =
+            strip(&one(&target, K::OperatorChain)?).and_then(|n| one(&n, K::IdentifierExpression))
+        else {
+            return Ok(None);
+        };
+        let param = identifier(&name)?;
+        if !node.first_child().is_some_and(|n| {
+            n.kind() == K::IdentifierPattern && identifier(&n).ok().as_ref() == Some(&param)
+        }) {
+            return Ok(None);
+        }
+        let [_, annotation] = children(node, [K::IdentifierPattern, K::PatternTypeAnnotation])
+            .map_err(|_| error(node, Cause::InvalidHandler))?;
+        let ty = one(&annotation, K::TypeExpression)?;
+        let mut fields = ty.children().peekable();
+        let row = fields
+            .next_if(|n| n.kind() == K::BracketRow)
+            .ok_or_else(|| error(&ty, Cause::InvalidHandler))?;
+        let permission = self.permission(&row)?;
+        let unit = fields.next_if(|n| n.kind() == K::ParenthesizedTypeGroup);
+        if fields.next().is_some() {
+            return Err(unsupported(&ty));
+        }
+        let ty = if unit.is_none() && identifier(&ty)? == "_" {
+            None
+        } else {
+            Some(Ty::read(types, &ty, unit)?)
+        };
+        let mut spec = self.arms(&block, &permission)?;
+        spec.ty = ty;
+        spec.result = result.cloned();
+        Ok(Some(spec))
+    }
+
+    pub(super) fn arms(&self, block: &Node, permission: &Permission) -> Check<Template> {
+        let mut values = Vec::new();
+        let mut operations = Vec::new();
+        for arm in block
+            .children()
+            .filter(|n| n.kind() != K::CatchArmSeparator)
+        {
+            if arm.kind() != K::CatchArm {
+                return Err(unsupported(&arm));
+            }
+            let mut nodes = arm.children().peekable();
+            let pat = nodes
+                .next_if(|c| c.kind() == K::Pattern)
+                .ok_or_else(|| unsupported(&arm))?;
+            let k = nodes.next_if(|c| c.kind() == K::Pattern);
+            let guard = nodes
+                .next_if(|c| c.kind() == K::CatchGuard)
+                .map(|n| one(&n, K::OperatorChain))
+                .transpose()?;
+            let body = nodes.next().ok_or_else(|| unsupported(&arm))?;
+            if nodes.next().is_some() {
+                return Err(unsupported(&arm));
+            }
+            let Some(k) = k else {
+                values.push(Arm {
+                    pattern: Some(pat),
+                    guard,
+                    body,
+                });
+                continue;
+            };
+            let k = identifier(&one(&k, K::IdentifierPattern)?)?;
+            let mut path = pat.children();
+            let owner = path
+                .next()
+                .filter(|n| n.kind() == K::IdentifierPattern)
+                .ok_or_else(|| unsupported(&pat))?;
+            let op = path
+                .next()
+                .filter(|n| n.kind() == K::PatternPathTail)
+                .ok_or_else(|| unsupported(&pat))?;
+            let arg = path
+                .next()
+                .filter(|n| matches!(n.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
+                .ok_or_else(|| unsupported(&pat))?;
+            if path.next().is_some() {
+                return Err(unsupported(&pat));
+            }
+            let owner_id = identifier(&owner)?;
+            let id = self
+                .operation(&owner_id, &identifier(&op)?, &op)?
+                .ok_or_else(|| error(&owner, Cause::Unknown(owner_id)))?;
+            let sig = &self.ops[id];
+            if !permission.allows(sig.mark.parent) {
+                return Err(error(&pat, Cause::InvalidHandler));
+            }
+            let pattern = if arg.first_child().is_none() {
+                acts::empty_call(&arg)?;
+                if sig.input != Ty::Unit {
+                    return Err(mismatch(&arg));
+                }
+                None
+            } else {
+                Some(one(&arg, K::Pattern)?)
+            };
+            operations.push((
+                id,
+                Arm {
+                    pattern,
+                    guard,
+                    body,
+                },
+                k,
+            ));
+        }
+        Ok(Template {
+            ty: None,
+            result: None,
+            values,
+            operations,
+        })
+    }
+}
+
+impl Ty {
+    fn plain(types: &declarations::Scope, ty: &Node) -> Check<Self> {
+        let unit = if ty.first_child().is_some() {
+            Some(one(ty, K::ParenthesizedTypeGroup)?)
+        } else {
+            None
+        };
+        Self::read(types, ty, unit)
+    }
+    fn read(types: &declarations::Scope, ty: &Node, unit: Option<Node>) -> Check<Self> {
+        if let Some(group) = unit {
+            acts::empty_call(&group)?;
+            if tokens(ty).next().is_some() {
+                return Err(unsupported(ty));
+            }
+            return Ok(Ty::Unit);
+        }
+        if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) {
+            return Err(unsupported(ty));
+        }
+        let name = identifier(ty)?;
+        if name == "never" {
+            return Ok(Ty::Never);
+        }
+        types
+            .aliases
+            .primitive(&name)
+            .map(Ty::Scalar)
+            .ok_or_else(|| unsupported(ty))
+    }
+}

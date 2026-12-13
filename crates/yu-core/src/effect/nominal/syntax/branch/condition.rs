@@ -6,7 +6,7 @@ use super::{Diagnostic, K, Node, Prelude, unsupported};
 // §3.5–6. A block containing one expression has that expression's
 // value and introduces no bindings. Preserve every other block for the
 // statement elaborator. Never select just the last expression.
-pub(super) fn body(node: Node) -> Result<Node, Diagnostic> {
+pub(in super::super) fn body(node: Node) -> Result<Node, Diagnostic> {
     match node.kind() {
         K::OperatorChain => Ok(node),
         K::IndentedStatementBlock | K::BracedStatementBlockExpression => {

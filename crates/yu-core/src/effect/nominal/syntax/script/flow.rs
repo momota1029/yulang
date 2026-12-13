@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone, Default)]
 pub(super) struct Env {
     names: HashMap<String, Data>,
+    pub visible: Vec<usize>,
     pub position: Option<usize>,
     pub exits: HashMap<crate::effect::Mark, usize>,
     pub condition: Option<usize>,
@@ -26,6 +27,7 @@ impl Env {
         self.exits.clone_from(&caller.exits);
         self.loop_label = caller.loop_label;
         self.condition = caller.condition;
+        self.visible.clone_from(&caller.visible);
     }
     pub fn publish(&mut self, local: Self) {
         self.names.extend(local.names);

@@ -1,0 +1,245 @@
+#![cfg(feature = "syntax")]
+//! §5.2–5.5. Exercise the ordinary CLI image, including stores and I/O.
+use yu_core::effect::nominal::syntax::{
+    Cause, Diagnostic, Prelude,
+    script::{RunError, Script},
+};
+
+const ASK: &str = "act ask:\n    our get: () -> int\n";
+
+fn compile(src: &str) -> Result<Script, Diagnostic> {
+    Prelude::standard().unwrap().compile_script(src.into())
+}
+fn run(src: &str) -> (Vec<String>, String) {
+    let code = compile(src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    let mut buf = Vec::new();
+    let roots = code
+        .run(&mut buf, 16)
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    (roots, String::from_utf8(buf).unwrap())
+}
+fn ask(src: &str) -> Vec<String> {
+    run(&format!("{ASK}{src}")).0
+}
+fn unhandled(src: &str) {
+    let error = compile(&format!("{ASK}{src}")).err().unwrap();
+    assert!(
+        matches!(error.cause, Cause::Unhandled(_)),
+        "{src}: {error:?}"
+    );
+}
+
+#[test]
+fn playground_examples_use_the_script_entry() {
+    let repeated = include_str!("../../../web/playground/examples/repeated-choice.yu");
+    assert_eq!(run(&format!("{repeated}\nmain")).0, ["23"]);
+    let console = include_str!("../../../web/playground/examples/yulang2-effects.yu");
+    assert_eq!(run(console).1, "42\n");
+}
+
+#[test]
+fn a_plain_resume_returns_the_raw_value_and_consumes_the_delimiter() {
+    assert_eq!(
+        ask("catch (ask::get() + 1):\n    ask::get(), k -> k 1\n    x -> x + 100"),
+        ["2"]
+    );
+    assert_eq!(
+        ask("catch 3:\n    ask::get(), k -> k 1\n    x -> x + 100"),
+        ["103"]
+    );
+    assert_eq!(
+        ask(
+            "catch (catch (ask::get() + ask::get()): ask::get(), k -> k 10): ask::get(), k -> k 32"
+        ),
+        ["42"]
+    );
+    unhandled("catch (ask::get() + ask::get()): ask::get(), k -> k 1");
+    assert_eq!(
+        ask("my run (x:[ask] _) = catch x: ask::get(), k -> k 42\nask::get() | run"),
+        ["42"]
+    );
+}
+
+#[test]
+fn a_nested_delimiter_can_intercept_a_request_after_resumption() {
+    let body = "my h (a:[ask] _) = catch a:
+    ask::get(), k -> (catch (k 2): ask::get(), j -> j 40)
+h (ask::get() + ask::get())";
+    assert_eq!(ask(body), ["42"]);
+    let src = "my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+my r (a:[ask] _) = catch a: ask::get(), k -> k 2";
+    unhandled(&format!("{src}\nr (h (ask::get()+ask::get()+ask::get()))"));
+    assert_eq!(
+        ask(&format!(
+            "{src}\nh (r (h (ask::get()+ask::get()+ask::get())))"
+        )),
+        ["4"]
+    );
+}
+
+#[test]
+fn each_shot_restores_private_registers_and_preserves_external_updates() {
+    let source = format!(
+        "{ASK}my h (a:[ask] _) = catch a:
+    ask::get(), k -> k 10 + k 20
+my $x=0
+h {{say 1; my $y=100; my n=ask::get(); say n; &x=$x+1; &y=$y+1; n+$x+$y}}
+$x"
+    );
+    let (roots, stdout) = run(&source);
+    assert_eq!(roots, ["235", "2"]);
+    assert_eq!(stdout, "1\n10\n20\n");
+}
+
+#[test]
+fn reinstallation_reenters_the_value_arm_and_preserves_non_tail_callers() {
+    assert_eq!(
+        ask("my h (a:[ask] _) = catch a:
+    ask::get(), k -> h (k 1) + h (k 2)
+    v -> v*10
+h (ask::get()+ask::get())"),
+        ["120"]
+    );
+    // Sum all four two-digit paths (11+12+21+22).
+    assert_eq!(
+        ask("my h (a:[ask] _) = catch a:
+    ask::get(), k -> h (k 1) + h (k 2)
+h (ask::get() * 10 + ask::get())"),
+        ["66"]
+    );
+}
+
+#[test]
+fn repeated_tail_reinstallation_uses_one_static_body() {
+    let source = |n| {
+        format!(
+            "{ASK}my h (a:[ask] _) = catch a:
+    ask::get(), k -> h (k 1)
+h {{my $x=0; for n in 1..{n}: &x=$x+ask::get(); $x}}"
+        )
+    };
+    let code = compile(&source(10000)).unwrap();
+    assert_eq!(
+        code.control_words(),
+        compile(&source(1)).unwrap().control_words()
+    );
+    assert_eq!(code.run(&mut Vec::new(), 4).unwrap(), ["10000"]);
+    unhandled(
+        "my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+h {my $x=0; for n in 1..3: &x=$x+ask::get(); $x}",
+    );
+}
+
+#[test]
+fn protected_callback_skips_the_same_parent_inside_a_callee() {
+    let src = "my h (a:[ask] _) = catch a: ask::get(), k -> k 1
+my call f = h (f 1)";
+    unhandled(&format!("{src}\ncall (\\_ -> ask::get())"));
+    assert_eq!(
+        ask(&format!(
+            "{src}\nmy outer (a:[ask] _) = catch a: ask::get(), k -> k 42\nouter (call (\\_ -> ask::get()))"
+        )),
+        ["42"]
+    );
+}
+
+#[test]
+fn forwarding_restores_skipped_handlers_and_uses_the_original_payload() {
+    let src = "act a:
+    our x: () -> int
+act b:
+    our y: () -> int
+my inner (c:[a] _) = catch c:
+    a::x(), k -> k 2
+    v -> v + 1000
+my outer (c:[b] _) = catch c:
+    b::y(), k -> k 40
+outer (inner (b::y() + a::x()))";
+    assert_eq!(run(src).0, ["42"]);
+    let src = "act query:
+    our get: bool -> int
+my h (a:[query] _) = catch a:
+    query::get x, k if x -> k 7
+my rest (a:[query] _) = catch a:
+    query::get b, k -> if b: k 0 else: k 35
+rest (h (query::get false + 7))";
+    assert_eq!(run(src).0, ["42"]);
+}
+
+#[test]
+fn unit_and_never_have_distinct_resumption_rules() {
+    let src = r#"act log:
+    our tell: str -> ()
+my h (a:[log] _) = catch a:
+    log::tell x, k -> {say x; k()}
+h {log::tell "hi"; 42}"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["42"]);
+    assert_eq!(out, "hi\n");
+    let stop = "act e:
+    our die: str -> never
+my h (a:[e] _) = catch a:
+    e::die x, _ -> x
+h (e::die \"boom\")";
+    assert_eq!(run(stop).0, ["\"boom\""]);
+    assert!(compile(&stop.replace("x, _ -> x", "x, k -> k()")).is_err());
+}
+
+#[test]
+fn permissions_and_port_types_are_checked_before_running() {
+    let no_permission = compile(&format!("{ASK}my h x = catch x: ask::get(), k -> k 1\n0"))
+        .err()
+        .unwrap();
+    assert_eq!(no_permission.cause, Cause::InvalidHandler);
+    for bad in [
+        "catch ask::get(): ask::get(), k -> k true",
+        "catch ask::get(1): ask::get(), k -> k 1",
+        "my h (a:[ask] bool) = catch a: ask::get(), k -> k 1\nh (ask::get())",
+    ] {
+        assert!(compile(&format!("{ASK}{bad}")).is_err(), "{bad}");
+    }
+    assert_eq!(
+        ask(
+            "my h (a:[_] _) = catch a: ask::get(), k -> k 1\nh (if true: ask::get() else: ask::get())"
+        ),
+        ["1"]
+    );
+}
+
+#[test]
+fn a_junction_retries_only_the_suffix_of_the_comparison() {
+    let prefix = "my h (a:[ask] _) = catch a: ask::get(), k -> k 10 + k 20";
+    assert_eq!(
+        ask(&format!(
+            "{prefix}\nh (if ask::get() == any [10,20]: 1 else: 3)"
+        )),
+        ["2"]
+    );
+    unhandled(&format!(
+        "{prefix}\nh (if any [10,20] == ask::get(): 1 else: 3)"
+    ));
+    assert_eq!(
+        ask(
+            "my h (a:[ask] _) = catch a: ask::get(), k -> h (k 10) + h (k 20)
+h (if any [10,20] == ask::get(): 1 else: 3)"
+        ),
+        ["5"]
+    );
+}
+
+#[test]
+fn discarded_continuations_do_not_execute_and_abort_never_returns_to_the_arm() {
+    let src =
+        format!("{ASK}my h (a:[ask] _) = catch a: ask::get(), _ -> 20\nh {{ask::get(); say 5; 9}}");
+    let (roots, out) = run(&src);
+    assert_eq!(roots, ["20"]);
+    assert_eq!(out, "");
+    let src = format!(
+        "{ASK}my h (a:[ask] _) = catch a: ask::get(), k -> k 1 + k 2\nh {{say 7; my n=ask::get(); say n; builtin::abort \"stop\"; n}}"
+    );
+    let mut out = Vec::new();
+    assert!(
+        matches!(compile(&src).unwrap().run(&mut out,16),Err(RunError::Abort(t)) if t.as_ref()=="stop")
+    );
+    assert_eq!(out, b"7\n1\n");
+}

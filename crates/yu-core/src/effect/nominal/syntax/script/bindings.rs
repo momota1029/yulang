@@ -196,6 +196,14 @@ impl Driver<'_> {
             if tokens(&id).count() != 1 {
                 return Err(unsupported(&id));
             }
+            if receiver.is_none()
+                && let Some(spec) =
+                    self.effects
+                        .catalog
+                        .template(&params, &body, result.as_ref(), &self.types)?
+            {
+                return Ok((name, Data::Handler(Rc::new(spec))));
+            }
             let entry = self.library.entry(&name, &body);
             Data::Function(Rc::new(Definition {
                 position: env.position,

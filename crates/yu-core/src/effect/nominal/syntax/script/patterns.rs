@@ -5,10 +5,10 @@ use super::*;
 use super::super::branch::decision::pattern::{Atom, alternatives};
 use std::collections::BTreeMap;
 
-struct Match {
-    test: Data,
-    bindings: BTreeMap<String, Data>,
-    total: bool,
+pub(super) struct Match {
+    pub test: Data,
+    pub bindings: BTreeMap<String, Data>,
+    pub total: bool,
 }
 
 fn bit(b: bool) -> Data {
@@ -80,7 +80,7 @@ impl Driver<'_> {
 
     // Fresh.PatternChoice.commits. The success edge skips all remaining
     // tests. Only the chosen path can supply the values read by the guard.
-    fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
+    pub(super) fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
         let mut pending = Vec::new();
         let mut choices = alternatives(pat)?.into_iter().peekable();
         let mut result = loop {

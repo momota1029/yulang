@@ -5,18 +5,18 @@
 use super::chain::Chain;
 use std::rc::Rc;
 
-pub(super) struct Stack<T> {
+pub(crate) struct Stack<T> {
     fresh: Vec<T>,
     old: Vec<Window<T>>,
 }
 
-pub(super) struct Window<T> {
+pub(crate) struct Window<T> {
     frames: Rc<Vec<T>>,
     lo: usize,
     hi: usize,
 }
 
-pub(super) type Saved<T> = Chain<Window<T>>;
+pub(crate) type Saved<T> = Chain<Window<T>>;
 
 impl<T> Default for Stack<T> {
     fn default() -> Self {
@@ -28,6 +28,16 @@ impl<T> Default for Stack<T> {
 }
 
 impl<T> Stack<T> {
+    #[cfg(feature = "syntax")]
+    pub fn frames(&self) -> impl Iterator<Item = &T> {
+        self.fresh.iter().rev().chain(
+            self.old
+                .iter()
+                .rev()
+                .flat_map(|w| w.frames[w.lo..w.hi].iter().rev()),
+        )
+    }
+
     pub fn push(&mut self, frame: T) {
         self.fresh.push(frame);
     }
