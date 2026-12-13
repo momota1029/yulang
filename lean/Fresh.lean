@@ -36,6 +36,7 @@ import Fresh.ScriptDispatch
 import Fresh.LogicRest
 import Fresh.ScriptList
 import Fresh.ScriptSuffix
+import Fresh.ScriptOrder
 import Fresh.ScriptPermission
 
 -- Structural constraints, methods and roles.
