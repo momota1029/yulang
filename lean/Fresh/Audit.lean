@@ -79,6 +79,12 @@ open Fresh
 #print axioms Fresh.ScriptLayout.complete
 #print axioms Fresh.ScriptLayout.exact
 #print axioms Fresh.ScriptLayout.bound
+#print axioms Fresh.ScriptLayout.Run.step
+#print axioms Fresh.ScriptLayout.Run.simulate
+#print axioms Fresh.ScriptLayout.Run.generated
+#print axioms Fresh.ScriptLayout.Run.infer
+#print axioms Fresh.ScriptLayout.Run.compiled
+#print axioms Fresh.ScriptLayout.Run.cost
 #print axioms Fresh.ScriptBind.agree
 #print axioms Fresh.ScriptBind.stable
 #print axioms Fresh.ScriptBind.unfold
