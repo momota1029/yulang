@@ -26,6 +26,11 @@ structure Guarantees (out : Report) : Prop where
       Specialize.drive (load file) depth (key i a) v = p.reference c depth i v ∧
       (Specialize.drive (load file) depth (key i a) v).Safe (fun k => k ∈ e.returns)
   visits : (p.roots.map fun r => (p.scan r).pops).sum ≤ p.roots.length * (1 + p.graph.length)
+  scopedVisits : p.Scoped → (p.roots.map fun r => (p.scan r).pops).sum ≤
+    p.roots.length + p.graph.length
+  stable : ∀ ns, (∀ i, i ∈ p.names ↔ i ∈ ns) →
+    out.packed.isSome = ({p with names := ns} : Package n).compile.packed.isSome ∧
+    ∀ i a, out.entry i a = ({p with names := ns} : Package n).compile.entry i a
 
 theorem selected {c} (h : p.Selected c) : Specialize.Guarantees (p.lower c) p.compile := by
   rw [compile,(p.resolved c).mpr h]
@@ -43,6 +48,26 @@ theorem success : (∃ file, p.compile.packed = some file) ↔ p.Valid := by
 theorem available {file} (ok : p.compile.image = some file) : p.Valid := by
   obtain ⟨_,h,_⟩ := Option.bind_eq_some_iff.mp ok
   exact p.success.mp ⟨_,h⟩
+
+theorem reorder (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) :
+    p.compile.packed.isSome = ({p with names := ns} : Package n).compile.packed.isSome ∧
+    ∀ i a, p.compile.entry i a = ({p with names := ns} : Package n).compile.entry i a := by
+  cases h : p.resolve with
+  | none =>
+    have no : ({p with names := ns} : Package n).resolve = none := by
+      cases y : ({p with names := ns} : Package n).resolve with
+      | none => rfl
+      | some c =>
+        obtain ⟨_,x⟩ := (p.resolves_congr ns same).mpr ⟨c,y⟩
+        rw [h] at x
+        contradiction
+    rw [compile,compile,h,no]
+    exact ⟨rfl,fun _ _ => rfl⟩
+  | some c =>
+    obtain ⟨b,y⟩ := (p.resolves_congr ns same).mp ⟨c,h⟩
+    rw [compile,compile,h,y]
+    simp only [p.lower_congr ns same h y]
+    exact (Specialize.end_to_end _).stable ns same
 
 theorem end_to_end : p.Guarantees p.compile where
   success := p.success
@@ -76,6 +101,8 @@ theorem end_to_end : p.Guarantees p.compile where
     rw [p.simulation sel.1.1 cl ty depth i mem]
     exact verified.execution file ok i a e hit depth v arg
   visits := p.total_pops
+  scopedVisits := fun h => p.linear_pops h.1 (fun r m => (h.2.1 r m).2)
+  stable := p.reorder
 
 end Fresh.Interval.UnionFlow.Tail.Package
 

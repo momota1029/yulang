@@ -9384,3 +9384,13 @@ end Fresh.Interval.UnionFlow.TailTests
 #print axioms Fresh.Interval.UnionFlow.Module.scalar_compile
 #print axioms Fresh.Interval.UnionFlow.Module.scalar_supports
 #print axioms Fresh.Interval.UnionFlow.Module.scalar_reference
+
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.scan_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.linear_pops
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.resolves_iff
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.roots_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.exits_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.choices_eq
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.resolves_congr
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.lower_congr
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.reorder

@@ -125,6 +125,55 @@ theorem chosen {rs c} (ok : p.Resolves rs c) {r} (m : r ∈ rs) :
       simp only [lookup,List.lookup_cons,e]
       exact ih k ((List.mem_cons.mp m).resolve_left same)
 
+theorem resolves_iff (rs) : (∃ c, p.Resolves rs c) ↔
+    ∀ r ∈ rs, ∃ s hs, Gathers (p.exits r) s ∧ Selects (p.steps r) s hs := by
+  constructor
+  · rintro ⟨c,h⟩ r m
+    obtain ⟨s,a,b⟩ := p.chosen h m
+    exact ⟨s,_,a,b⟩
+  · induction rs with
+    | nil => exact fun _ => ⟨[],rfl⟩
+    | cons r rs ih =>
+      intro ready
+      obtain ⟨⟨s,hs,g,h⟩,rest⟩ := List.forall_mem_cons.mp ready
+      obtain ⟨c,t⟩ := ih rest
+      exact ⟨_,s,hs,c,g,h,t,rfl⟩
+
+private theorem missing {rs c} (ok : p.Resolves rs c) {r} (m : r ∉ rs) : lookup c r = [] := by
+  induction rs generalizing c with
+  | nil => rw [show c = [] from ok]; rfl
+  | cons i is ih =>
+    obtain ⟨_,_,t,_,_,a,rfl⟩ := ok
+    have ne : r ≠ i := fun e => m (List.mem_cons.mpr (.inl e))
+    have fresh : r ∉ is := fun h => m (.tail _ h)
+    have eq : (r == i) = false := by
+      cases h : r == i
+      · rfl
+      · exact False.elim (ne (of_decide_eq_true h))
+    simpa only [lookup,List.lookup_cons,eq] using ih a fresh
+
+theorem roots_eq (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) (r) :
+    r ∈ p.roots ↔ r ∈ ({p with names := ns} : Package n).roots := by
+  simp only [roots,List.mem_eraseDups,List.mem_filterMap,same]
+
+theorem exits_eq (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) (r) :
+    p.exits r = ({p with names := ns} : Package n).exits r := by
+  rw [exits,exits,p.scan_eq ns same]
+
+theorem choices_eq (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns)
+    {a b} (x : p.Resolves p.roots a)
+    (y : ({p with names := ns} : Package n).Resolves ({p with names := ns} : Package n).roots b) :
+    lookup a = lookup b := by
+  funext r
+  by_cases m : r ∈ p.roots
+  · obtain ⟨s,g,h⟩ := p.chosen x m
+    obtain ⟨u,j,k⟩ := chosen _ y ((p.roots_eq ns same r).mp m)
+    rw [p.exits_eq ns same] at g
+    have eq := Option.some.inj (((gather_exact ..).mpr g).symm.trans ((gather_exact ..).mpr j))
+    subst u
+    exact Option.some.inj (((select_exact ..).mpr h).symm.trans ((select_exact ..).mpr k))
+  · exact (p.missing x m).trans (missing _ y (mt (p.roots_eq ns same r).mpr m)).symm
+
 end Package
 
 end Fresh.Interval.UnionFlow.Tail

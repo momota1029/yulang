@@ -93,6 +93,24 @@ theorem resolved (c) : p.resolve = some c ↔ p.Selected c := by
   simp only [resolve,Selected,← scopeCheck_iff,← contexts_exact]
   split <;> simp_all
 
+theorem resolves_congr (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) :
+    (∃ c, p.resolve = some c) ↔ ∃ c, ({p with names := ns} : Package n).resolve = some c := by
+  have split (q : Package n) : (∃ c, q.resolve = some c) ↔
+      q.Scoped ∧ (∃ c, q.Resolves q.roots c) := by
+    simp only [resolved,Selected]
+    exact ⟨fun ⟨c,h,k⟩ => ⟨h,c,k⟩,fun ⟨h,c,k⟩ => ⟨c,h,k⟩⟩
+  simp only [split,resolves_iff,Scoped,Coherent,
+    same,p.roots_eq ns same,p.exits_eq ns same]
+  rfl
+
+theorem lower_congr (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns)
+    {a b} (x : p.resolve = some a) (y : ({p with names := ns} : Package n).resolve = some b) :
+    ({p with names := ns} : Package n).lower b = ⟨ns,(p.lower a).defs⟩ := by
+  have eq := p.choices_eq ns same ((p.resolved a).mp x).2 ((resolved _ b).mp y).2
+  have part (t : Part n) : t.lower p.fuel b = t.lower p.fuel a := by
+    cases t <;> simp only [Part.lower,eq]
+  simp only [lower,part]
+
 end Package
 
 end Fresh.Interval.UnionFlow.Tail

@@ -56,7 +56,7 @@ variable (p : Package n)
 def roots := (p.names.filterMap fun i => (p.decl i).part.root).eraseDups
 
 def graph : Components.Graph :=
-  p.names.flatMap fun i => (p.decl i).part.edges.map (i,·)
+  p.names.eraseDups.flatMap fun i => (p.decl i).part.edges.map (i,·)
 
 theorem graph_iff (i j) :
     (i,j) ∈ p.graph ↔ i ∈ p.names ∧ j ∈ (p.decl i).part.edges := by
@@ -105,6 +105,121 @@ theorem same_root (ok : p.Coherent) {r i} (h : Components.Path p.graph r i) :
   | next _ e ih =>
     obtain ⟨m,a⟩ := (p.graph_iff ..).mp e
     exact (ok _ m _ a).trans ih
+
+private theorem walk_eq {g h : Components.Graph} {P : Nat → Prop}
+    (step : ∀ i, P i → next g i = next h i)
+    (closed : ∀ i j, (i,j) ∈ g → P i → P j)
+    (seen todo : List Nat) (start : ∀ i ∈ todo, P i) :
+    walk g seen todo = walk h seen todo := by
+  fun_induction walk g seen todo with
+  | case1 => rw [walk]
+  | case2 =>
+    rename_i i more mem ih
+    rw [walk,ih (fun j m => start _ (.tail _ m))]
+    simp only [mem,↓reduceDIte]
+  | case3 =>
+    rename_i i more fresh ih
+    have pi := start i (.head _)
+    rw [walk]
+    simp only [fresh,↓reduceDIte,← step i pi]
+    rw [ih]
+    exact List.forall_mem_append.mpr ⟨fun j m => closed _ _ ((mem_next ..).mp m) pi,
+      fun j m => start _ (.tail _ m)⟩
+
+private theorem outgoing (d : Nat → List Nat) (i : Nat) {ns : List Nat} (unique : ns.Nodup) :
+    next (ns.flatMap fun j => (d j).map (j,·)) i = if i ∈ ns then d i else [] := by
+  induction ns with
+  | nil => simp [next]
+  | cons j js ih =>
+    obtain ⟨ne,nd⟩ := List.nodup_cons.mp unique
+    specialize ih nd
+    unfold next at ih ⊢
+    rw [List.flatMap_cons,List.filter_append,List.map_append,ih,List.filter_map]
+    by_cases eq : j = i
+    · subst j
+      simp [Function.comp_def,ne]
+    · have empty (xs : List Nat) :
+          xs.filter ((fun (e : Nat × Nat) => decide (e.1 = i)) ∘ Prod.mk j) = [] := by
+        induction xs with
+        | nil => rfl
+        | cons _ _ tail => rw [List.filter_cons,ite_eq_right (by simp [eq])]; exact tail
+      rw [empty]
+      simp [Ne.symm eq]
+
+/-- Reordering declarations leaves each definition's own list of
+    outgoing calls intact, hence even the order of the visited exits. -/
+theorem scan_eq (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) (r : Nat) :
+    p.scan r = ({p with names := ns} : Package n).scan r := by
+  have eq (i) : next p.graph i = next ({p with names := ns} : Package n).graph i := by
+    have h (xs : List Nat) : xs.eraseDups.Nodup := (Scc.Program.distinct (fun _ => 1) xs).1
+    unfold graph
+    rw [outgoing _ _ (h p.names),outgoing _ _ (h ns)]
+    simp only [List.mem_eraseDups,same]
+  exact walk_eq (P := fun _ => True) (fun i _ => eq i) (by simp) _ _ (by simp)
+
+/-- Charge each pop after the seed to an edge owned by this context. -/
+private def block (p : Package n) (g : Components.Graph) (r : Nat) :=
+  g.filter fun e => decide ((p.decl e.1).part.root = some r)
+
+private theorem block_pops (ok : p.Coherent) {r} (root : (p.decl r).part.root = some r) :
+    (p.scan r).pops ≤ 1 + (p.block p.graph r).length := by
+  let P := fun i => (p.decl i).part.root = some r
+  have step (i) (hi : P i) : next p.graph i = next (p.block p.graph r) i := by
+    rw [next,next,block,List.filter_filter]
+    congr 1
+    apply List.filter_congr
+    rintro ⟨j,k⟩ _
+    by_cases eq : j = i
+    · subst j; simp [show (p.decl i).part.root = some r from hi]
+    · simp [eq]
+  have closed (i j) (e : (i,j) ∈ p.graph) (hi : P i) : P j := by
+    obtain ⟨m,h⟩ := (p.graph_iff ..).mp e
+    exact (ok i m j h).trans hi
+  rw [scan,walk_eq step closed [] [r] (by simpa using root)]
+  exact linear _ [r]
+
+private theorem split_len (g : Components.Graph) (r : Nat) :
+    (p.block g r).length +
+      (g.filter fun e => !decide ((p.decl e.1).part.root = some r)).length = g.length := by
+  unfold block
+  induction g with
+  | nil => rfl
+  | cons e es ih =>
+    by_cases eq : (p.decl e.1).part.root = some r <;> simp [eq] at ih ⊢ <;> omega
+
+private theorem blocks_bound (rs : List Nat) (unique : rs.Nodup) (g : Components.Graph) :
+    (rs.map fun r => (p.block g r).length).sum ≤ g.length := by
+  induction rs generalizing g with
+  | nil => exact Nat.zero_le _
+  | cons r rs ih =>
+    obtain ⟨fresh,nd⟩ := List.nodup_cons.mp unique
+    let rest := g.filter fun e => !decide ((p.decl e.1).part.root = some r)
+    have same : (rs.map fun i => (p.block g i).length) = rs.map fun i => (p.block rest i).length := by
+      apply List.map_congr_left
+      intro i m
+      have ne : i ≠ r := fun h => fresh (h ▸ m)
+      unfold block rest
+      rw [List.filter_filter]
+      congr 1
+      apply List.filter_congr
+      intro e _
+      by_cases hit : (p.decl e.1).part.root = some i <;> simp [hit,ne]
+    rw [List.map_cons,List.sum_cons,same]
+    exact Nat.le_trans (Nat.add_le_add_left (ih nd rest) _) (Nat.le_of_eq (p.split_len g r))
+
+theorem linear_pops (ok : p.Coherent) (valid : ∀ r ∈ p.roots, (p.decl r).part.root = some r) :
+    (p.roots.map fun r => (p.scan r).pops).sum ≤ p.roots.length + p.graph.length := by
+  have unique : p.roots.Nodup := (Scc.Program.distinct (fun _ => 1) _).1
+  refine Nat.le_trans ?_ (Nat.add_le_add_left (p.blocks_bound _ unique p.graph) _)
+  generalize p.roots = rs at valid ⊢
+  induction rs with
+  | nil => exact Nat.zero_le _
+  | cons r rs ih =>
+    obtain ⟨yes,tail⟩ := List.forall_mem_cons.mp valid
+    specialize ih tail
+    have := p.block_pops ok yes
+    simp only [List.map_cons,List.sum_cons,List.length_cons]
+    omega
 
 end Package
 
