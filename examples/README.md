@@ -10,13 +10,28 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
 `6`、`2`、`12`、`12` が順番に出る。入力に `-` を指定すると標準入力を読む。
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
+
+### モジュールとテスト
+
+`mod helper;` で入力ファイルと同じ場所の `helper.yu` または `helper/mod.yu` を
+読み込む。両方がある場合はエラーとなる。標準入力からの実行では
+ファイル形式の子モジュールを読み込まない。
+同じ band 内の値と関数について、インラインの子モジュール、修飾した名前、
+単独の `use`、別名、一括の `use` を扱う。子からは親の `my` が見える。
+親から子を通して見える値は `our` と `pub` に限られる。
+
+`yulang run FILE` と `yulang check FILE` ではテストモジュールを飛ばす。
+`yulang test FILE` は名前付きと無名のテストモジュールも含めて実行する。
+[テスト用のライブラリ](../lib/std/testing.yu) の `assert` は偽の場合に実行を中断する。
+[script_modules.rs](../crates/yu-core/tests/script_modules.rs) に実行例がある。
+別 band、再公開、グループでのインポート、子モジュール内の型宣言は未対応。
 
 ## 移植元と照合
 

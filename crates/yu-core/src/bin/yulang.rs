@@ -5,7 +5,8 @@ use yu_core::effect::nominal::syntax::{Prelude, script::RunError};
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] [--depth N] FILE | yulang check FILE";
+    let usage =
+        "usage: yulang run [--print-roots] [--depth N] FILE | yulang check FILE | yulang test FILE";
     let mut args = args.peekable();
     let mut print = false;
     let mut depth = None;
@@ -29,7 +30,7 @@ fn run() -> Result<(), String> {
                 _ => break,
             }
         },
-        Some("check") => (),
+        Some("check" | "test") => (),
         _ => return Err(usage.into()),
     }
     let path = args.next().ok_or(usage)?;
@@ -44,8 +45,15 @@ fn run() -> Result<(), String> {
     .map_err(|e| format!("{path}: {e}"))?;
     let prelude = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     let script = prelude
-        .compile_script(text.into())
-        .map_err(|e| format!("{path}:{:?}: {:?}", e.range, e.cause))?;
+        .compile_at(
+            text.into(),
+            (path != "-").then(|| std::path::Path::new(&path)),
+            mode.as_deref() == Some("test"),
+        )
+        .map_err(|e| {
+            let source = e.source.as_deref().unwrap_or(std::path::Path::new(&path));
+            format!("{}:{:?}: {:?}", source.display(), e.range, e.cause)
+        })?;
     if mode.as_deref() == Some("check") {
         return Ok(());
     }

@@ -304,7 +304,20 @@ impl Driver<'_> {
                 .is_some_and(|t| t.kind() == K::Identifier)
         {
             let name = identifier(first)?;
-            if rest[0].kind() == K::PathTail {
+            if rest[0].kind() == K::PathTail
+                && name != "builtin"
+                && let Some(at) = self.at(env)
+            {
+                let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
+                let key = at.path(first, &rest[..n])?;
+                let value = self
+                    .globals
+                    .get(&key)
+                    .cloned()
+                    .ok_or_else(|| error(first, Cause::BeforeInitialization(name)))?;
+                rest = &rest[n..];
+                value
+            } else if rest[0].kind() == K::PathTail {
                 let path = identifier(&rest[0])?;
                 rest = &rest[1..];
                 if self.junction.as_ref().is_some_and(|a| a.name == name) {

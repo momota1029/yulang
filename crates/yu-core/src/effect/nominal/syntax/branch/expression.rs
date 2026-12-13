@@ -35,6 +35,15 @@ impl<A> Scope<'_, A> {
         if let Some(binary) = self.binary(&chain)? {
             return Ok(binary);
         }
+        if self.at.is_some()
+            && chain
+                .children()
+                .nth(1)
+                .is_some_and(|n| n.kind() == K::PathTail)
+            && let Some(x) = self.qualified(&chain.children().collect::<Vec<_>>())?
+        {
+            return Ok(x);
+        }
         if let Some((key, arg)) = self.constructor(&chain)? {
             return Ok(Expr::Make(
                 self.layout(key.owner),
@@ -103,7 +112,7 @@ impl<A> Scope<'_, A> {
                     Value::Num(-number(n)?)
                 })
             }
-            Group::Operand(_) => return Err(unsupported(site)),
+            Group::Operand(nodes) => self.qualified(nodes)?.ok_or_else(|| unsupported(site))?,
             Group::Not(arg) => {
                 Expr::Branch(Box::new(self.condition(*arg, site)?), bit(false), bit(true))
             }
@@ -206,8 +215,43 @@ impl<A> Scope<'_, A> {
         Err(unsupported(chain))
     }
 
+    fn qualified(&mut self, nodes: &[Node]) -> Result<Option<Expr<A>>, Diagnostic> {
+        let (Some(at), [head, tail @ ..]) = (self.at, nodes) else {
+            return Ok(None);
+        };
+        if head.kind() != K::IdentifierExpression || identifier(head)? == "builtin" {
+            return Ok(None);
+        }
+        let n = tail.iter().take_while(|x| x.kind() == K::PathTail).count();
+        if n == 0 {
+            return Ok(None);
+        }
+        let key = at.path(head, &tail[..n])?;
+        let site = &tail[n - 1];
+        let name = self.lookup(&key, &identifier(site)?, site)?;
+        Ok(Some(match &tail[n..] {
+            [] => Self::read_name(name, site)?,
+            [arg] => self.applied(name, site, arg)?,
+            _ => return Err(unsupported(site)),
+        }))
+    }
+
+    fn read_name(name: Name, n: &Node) -> Result<Expr<A>, Diagnostic> {
+        match name {
+            Name::Param => Ok(Expr::Read(0)),
+            Name::Slot(i, _) => Ok(Expr::Read(i)),
+            Name::Capture(pos) => Ok(Expr::Capture(pos)),
+            Name::Literal(v) => Ok(Expr::Literal(v)),
+            _ => Err(unsupported(n)),
+        }
+    }
+
     fn apply(&mut self, first: &Node, tail: &Node) -> Result<Expr<A>, Diagnostic> {
         let name = self.resolve(first)?;
+        self.applied(name, first, tail)
+    }
+
+    fn applied(&mut self, name: Name, first: &Node, tail: &Node) -> Result<Expr<A>, Diagnostic> {
         if tail.kind() == K::IndexTail {
             return self.indexed(name, tail);
         }
@@ -231,13 +275,7 @@ impl<A> Scope<'_, A> {
             K::IdentifierExpression | K::NullfixOperatorUse => match identifier(n)?.as_str() {
                 "true" => Ok(Expr::Literal(Value::Bit(true))),
                 "false" => Ok(Expr::Literal(Value::Bit(false))),
-                _ => match self.resolve(n)? {
-                    Name::Param => Ok(Expr::Read(0)),
-                    Name::Slot(i, _) => Ok(Expr::Read(i)),
-                    Name::Capture(pos) => Ok(Expr::Capture(pos)),
-                    Name::Literal(v) => Ok(Expr::Literal(v)),
-                    _ => Err(unsupported(n)),
-                },
+                _ => Self::read_name(self.resolve(n)?, n),
             },
             K::StringLiteral => self.string(n),
             K::IfExpression => {

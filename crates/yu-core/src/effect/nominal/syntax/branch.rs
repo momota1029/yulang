@@ -42,13 +42,21 @@ struct Compiled {
 }
 
 #[derive(Clone, Copy)]
-enum Entry {
+enum Entry<'a> {
     Closed,
     Consumer,
-    Script,
+    Script(Option<&'a super::modules::Link>),
 }
 
-impl Entry {
+impl<'a> Entry<'a> {
+    fn position(self, position: usize) -> Option<super::modules::At<'a>> {
+        if let Self::Script(Some(link)) = self {
+            Some(link.at(position))
+        } else {
+            None
+        }
+    }
+
     fn build(
         self,
         functions: Vec<Function>,
@@ -56,7 +64,7 @@ impl Entry {
         sites: &[Node],
         initializers: &[Node],
     ) -> Result<Program, Diagnostic> {
-        if !matches!(self, Self::Script) {
+        if !matches!(self, Self::Script(_)) {
             return Program::closed(functions, captures)
                 .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)));
         }
@@ -74,7 +82,11 @@ impl Entry {
             } else {
                 Cause::Branch(d.error)
             };
-            error(site, cause)
+            let d = error(site, cause);
+            match self {
+                Self::Script(Some(link)) => link.locate(site, d),
+                _ => d,
+            }
         })
     }
 
@@ -125,8 +137,9 @@ impl Prelude {
     pub(super) fn ordered_program(
         &self,
         root: &Node,
+        link: Option<&super::modules::Link>,
     ) -> Result<(Program, Vec<Observation>), Diagnostic> {
-        let c = self.prepare_program(root.clone(), 65_536, Entry::Script)?;
+        let c = self.prepare_program(root.clone(), 65_536, Entry::Script(link))?;
         Ok((c.program, c.roots))
     }
 
@@ -134,14 +147,15 @@ impl Prelude {
         &self,
         root: Node,
         fuel: usize,
-        entry: Entry,
+        entry: Entry<'_>,
     ) -> Result<Compiled, Diagnostic> {
-        let mut items = root.children().peekable();
+        let linked = entry.position(0).map(|at| at.link);
+        let mut items = super::modules::Link::stream(linked, &root).peekable();
         let mut types = super::declarations::Scope::child(self.exports.clone());
         while let Some(item) =
             items.next_if(|n| matches!(n.kind(), K::EnumDeclaration | K::UseDeclaration))
         {
-            if matches!(entry, Entry::Script) && item.kind() == K::UseDeclaration {
+            if matches!(entry, Entry::Script(_)) && item.kind() == K::UseDeclaration {
                 match super::declarations::glob(&item)?.as_str() {
                     "std" | "std::control::flow" => continue,
                     "std::control::junction" if self.standard_junction => continue,
@@ -174,7 +188,7 @@ impl Prelude {
                 &methods::Methods::default(),
                 condition::scalar_block,
             )?;
-            if matches!(entry, Entry::Script) {
+            if matches!(entry, Entry::Script(_)) {
                 instances::specialize(&mut functions, &mut sites);
             }
             let program = entry.build(functions, &captures, &sites, &initializers)?;
@@ -216,7 +230,7 @@ impl Prelude {
 
     fn functions<A>(
         &self,
-        entry: Entry,
+        entry: Entry<'_>,
         root: &Node,
         mut items: std::iter::Peekable<impl Iterator<Item = Node>>,
         types: &super::declarations::Scope,
@@ -229,7 +243,7 @@ impl Prelude {
         let mut has_list_targets = false;
         let mut computed = false;
         let mut empty_builder = false;
-        let script = matches!(entry, Entry::Script);
+        let script = matches!(entry, Entry::Script(_));
         while let Some(binding) = items
             .next_if(|n| n.kind() == K::BindingStatement || script && n.kind() == K::OperatorChain)
         {
@@ -242,6 +256,7 @@ impl Prelude {
                 continue;
             }
             let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
+            let name = entry.position(lines.len()).map_or(name, |at| at.key());
             let (param, annotation) = match params.next() {
                 Some(a) if a.kind() == K::PatternTypeAnnotation => {
                     let ann = Annotation::read(types, &a)?;
@@ -329,6 +344,7 @@ impl Prelude {
             sites.push(result.clone());
         }
         let mut scope = Scope {
+            at: None,
             lib: self,
             types,
             layouts: HashMap::new(),
@@ -343,15 +359,19 @@ impl Prelude {
             external: None,
         };
         for (position, (initial, name, body)) in lines.into_iter().enumerate() {
+            scope.at = entry.position(position);
             if let Some(order) = &mut scope.order {
                 order.begin(&initial, position);
             }
             match body {
                 Body::Observe(rhs) => {
                     let rhs = strip(&rhs)?;
-                    if let Some((arg, template)) =
-                        console.output(self, types, &rhs, |name| scope.names.contains_key(name))?
-                    {
+                    if let Some((arg, template)) = console.output(self, types, &rhs, |name| {
+                        scope.names.contains_key(name)
+                            || scope
+                                .at
+                                .is_some_and(|at| !matches!(at.lookup(name, &rhs), Ok(None)))
+                    })? {
                         let value = scope.result_expr(&arg, &mut bindings)?;
                         bindings.push(value);
                         let base = bindings.len();
@@ -405,7 +425,7 @@ impl Prelude {
             order.result();
         }
         let export = match entry {
-            Entry::Script => {
+            Entry::Script(_) => {
                 functions.insert(
                     0,
                     Function {
@@ -503,6 +523,7 @@ enum Name {
 }
 
 struct Scope<'a, A = Box<methods::Pending>> {
+    at: Option<super::modules::At<'a>>,
     lib: &'a Prelude,
     types: &'a super::declarations::Scope,
     layouts: HashMap<usize, Arc<Layout>>,
@@ -534,10 +555,27 @@ impl<A> Scope<'_, A> {
         if self.locals.contains(&id) {
             return Err(unsupported(n));
         }
-        match self.names.get(&id) {
+        let key = self.key(&id, n)?;
+        self.lookup(&key, &id, n).map_err(|d| match self.at {
+            Some(at) => at.link.locate(n, d),
+            None => d,
+        })
+    }
+
+    fn key<'i>(&self, id: &'i str, n: &Node) -> Result<std::borrow::Cow<'i, str>, Diagnostic> {
+        if let Some(at) = self.at
+            && let Some(name) = at.lookup(id, n)?
+        {
+            return Ok(name.into());
+        }
+        Ok(id.into())
+    }
+
+    fn lookup(&mut self, key: &str, id: &str, n: &Node) -> Result<Name, Diagnostic> {
+        match self.names.get(key) {
             Some(x) => {
                 if let Some(order) = &mut self.order {
-                    order.see(x, &id, n)?;
+                    order.see(x, id, n)?;
                     if !self.locals.is_empty() {
                         match x {
                             Name::Slot(_, pos) | Name::Later(pos) => return Ok(order.capture(*pos)),
@@ -552,9 +590,9 @@ impl<A> Scope<'_, A> {
             }
             None => self
                 .external
-                .and_then(|read| read(&id))
+                .and_then(|read| read(id))
                 .map(Name::from)
-                .ok_or_else(|| error(n, Cause::Unknown(id))),
+                .ok_or_else(|| error(n, Cause::Unknown(id.to_owned()))),
         }
     }
 }

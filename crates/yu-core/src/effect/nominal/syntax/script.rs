@@ -119,8 +119,22 @@ impl Script {
 
 impl Prelude {
     pub fn compile_script(&self, text: Arc<str>) -> Result<Script, Diagnostic> {
+        self.compile_at(text, None, false)
+    }
+
+    pub fn compile_at(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+        test: bool,
+    ) -> Result<Script, Diagnostic> {
         let root = self.parse(text)?;
-        let unresolved = match self.ordered_program(&root) {
+        let link = root
+            .children()
+            .any(|n| n.kind() == K::ModDeclaration)
+            .then(|| super::modules::Link::collect(self, &root, file, test))
+            .transpose()?;
+        let unresolved = match self.ordered_program(&root, link.as_ref()) {
             Ok((code, roots)) => {
                 return Ok(Script {
                     code,
@@ -135,7 +149,17 @@ impl Prelude {
             Err(e) => return Err(e),
         };
         let mut d = self.driver()?;
-        d.library = self.recursive_library(&root)?;
+        if link.is_none() {
+            d.library = self.recursive_library(&root)?;
+        }
+        if test {
+            let testing =
+                self.parse(include_str!("../../../../../../lib/std/testing.yu").into())?;
+            for item in testing.children() {
+                d.declare(&item)?;
+            }
+        }
+        d.link = link.as_ref();
         if self.standard_junction {
             d.load_junction()?;
         }
@@ -150,7 +174,7 @@ impl Prelude {
         // file. Runtime bindings still execute in their original order.
         let mut structures = Vec::new();
         let mut statements = Vec::new();
-        for item in root.children() {
+        for item in super::modules::Link::stream(link.as_ref(), &root) {
             match item.kind() {
                 K::RoleDeclaration => d.attached.declare(&item)?,
                 K::StructDeclaration => structures.push(item),
@@ -160,14 +184,18 @@ impl Prelude {
         for structure in structures {
             d.declare(&structure)?;
         }
-        for item in statements {
+        for (i, item) in statements.into_iter().enumerate() {
+            let position = d.link.map(|_| i);
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
-                let value = d.expr(&mut Env::default(), &item)?;
+                let value = d.expr(&mut Env::at(position), &item)?;
                 if let Data::Inferred(expr) = value {
                     d.push(expr, Event::ScalarRoot);
                 } else {
                     d.push(value.render(&item, true)?, Event::Root);
                 }
+            } else if let Some(link) = d.link {
+                let (_, value) = d.binding(&mut Env::at(position), &item, None)?;
+                d.globals.insert(link.at(i).key(), value);
             } else {
                 d.declare(&item)?;
             }
@@ -230,6 +258,7 @@ enum Event {
 struct Driver<'a> {
     lib: &'a Prelude,
     library: super::branch::recursion::Library,
+    link: Option<&'a super::modules::Link>,
     cells: Vec<Expr>,
     publish: Vec<Event>,
     globals: Env,
@@ -262,9 +291,21 @@ impl Driver<'_> {
         Data::Scalar(ty, self.push(expr, Event::Private))
     }
 
+    fn at(&self, env: &Env) -> Option<super::modules::At<'_>> {
+        Some(self.link?.at(env.position?))
+    }
+
     fn lookup(&self, env: &Env, name: &str, site: &Node) -> Check<Data> {
-        env.get(name)
-            .or_else(|| self.globals.get(name))
+        if let Some(x) = env.get(name) {
+            return Ok(x.clone());
+        }
+        let key = self
+            .at(env)
+            .map(|at| at.lookup(name, site))
+            .transpose()?
+            .flatten();
+        self.globals
+            .get(key.as_deref().unwrap_or(name))
             .cloned()
             .ok_or_else(|| error(site, Cause::Unknown(name.into())))
     }

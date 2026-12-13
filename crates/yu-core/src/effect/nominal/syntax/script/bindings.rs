@@ -2,6 +2,7 @@ use super::super::{binders, children};
 use super::*;
 
 pub(super) struct Definition {
+    pub position: Option<usize>,
     pub entry: Option<usize>,
     pub params: Vec<Param>,
     pub body: Node,
@@ -141,7 +142,7 @@ impl Driver<'_> {
         Ok(())
     }
 
-    fn binding(
+    pub(super) fn binding(
         &mut self,
         env: &mut Env,
         node: &Node,
@@ -193,6 +194,7 @@ impl Driver<'_> {
             }
             let entry = self.library.entry(&name, &body);
             Data::Function(Rc::new(Definition {
+                position: env.position,
                 entry,
                 params,
                 body,

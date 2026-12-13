@@ -1,0 +1,379 @@
+//! §2.2–4. Collect module boundaries before resolving any value.
+//! Each value is identified by a declaration position in the linked
+//! stream. Qualification cannot accidentally expose a later private
+//! shadow of an exported value. See Fresh.ModuleScope.
+use super::{Cause, Diagnostic, K, Node, Prelude, error, identifier, one, tokens, unsupported};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Default)]
+pub(super) struct Link {
+    items: Vec<Node>,
+    sources: Vec<(Node, std::sync::Arc<Path>)>,
+    owners: Vec<usize>,
+    scopes: Vec<Scope>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ModuleError {
+    NoDirectory(String),
+    Missing(PathBuf, PathBuf),
+    Conflict(PathBuf, PathBuf),
+    Cycle(PathBuf),
+    Io(PathBuf, std::io::ErrorKind),
+}
+
+#[derive(Default)]
+struct Scope {
+    parent: Option<usize>,
+    children: HashMap<String, (usize, bool)>,
+    local: HashMap<String, Vec<usize>>,
+    exported: HashMap<String, usize>,
+    imports: HashMap<String, usize>,
+    opened: HashMap<String, Option<usize>>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct At<'a> {
+    pub link: &'a Link,
+    pub position: usize,
+}
+
+impl Link {
+    pub fn collect(
+        lib: &Prelude,
+        root: &Node,
+        path: Option<&Path>,
+        test: bool,
+    ) -> Result<Self, Diagnostic> {
+        let mut link = Link::default();
+        let mut pending = Vec::new();
+        let mut active = HashSet::new();
+        let folder = path.and_then(Path::parent);
+        if let Some(file) = path.and_then(|p| p.canonicalize().ok()) {
+            active.insert(file);
+        }
+        let mut loader = Loader {
+            lib,
+            test,
+            link: &mut link,
+            pending: &mut pending,
+            active,
+        };
+        loader.collect(None, root, folder)?;
+        for (owner, node) in pending {
+            link.import(owner, &node)?;
+        }
+        Ok(link)
+    }
+
+    pub fn stream<'a>(link: Option<&'a Link>, root: &'a Node) -> impl Iterator<Item = Node> + 'a {
+        root.children()
+            .filter(move |_| link.is_none())
+            .chain(link.into_iter().flat_map(|l| l.items.iter().cloned()))
+    }
+
+    pub fn locate(&self, site: &Node, mut d: Diagnostic) -> Diagnostic {
+        if d.source.is_none() && !self.sources.is_empty() {
+            let root = site.ancestors().last().expect("syntax root");
+            d.source = self
+                .sources
+                .iter()
+                .find(|(n, _)| *n == root)
+                .map(|(_, f)| f.clone());
+        }
+        d
+    }
+
+    pub fn at(&self, position: usize) -> At<'_> {
+        At {
+            link: self,
+            position,
+        }
+    }
+
+    fn namespace(
+        &self,
+        mut owner: usize,
+        path: &[String],
+        site: &Node,
+    ) -> Result<usize, Diagnostic> {
+        let Some((head, rest)) = path.split_first() else {
+            return Err(unsupported(site));
+        };
+        let mut current = loop {
+            let frame = &self.scopes[owner];
+            if let Some(&(i, _)) = frame.children.get(head) {
+                break i;
+            }
+            owner = frame
+                .parent
+                .ok_or_else(|| error(site, Cause::Unknown(head.clone())))?;
+        };
+        for name in rest {
+            let Some(&(next, true)) = self.scopes[current].children.get(name) else {
+                return Err(error(site, Cause::Unknown(name.clone())));
+            };
+            current = next;
+        }
+        Ok(current)
+    }
+
+    fn import(&mut self, owner: usize, node: &Node) -> Result<(), Diagnostic> {
+        if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
+            return Err(unsupported(node));
+        }
+        let tree = one(node, K::UseTree)?;
+        let mut parts = tree.children();
+        let path = parts
+            .next()
+            .filter(|x| x.kind() == K::UsePath)
+            .ok_or_else(|| unsupported(node))?;
+        let mut names: Vec<_> = tokens(&path)
+            .filter(|t| t.kind() == K::Identifier)
+            .map(|t| t.text().to_owned())
+            .collect();
+        let end = parts.next();
+        if parts.next().is_some() {
+            return Err(unsupported(node));
+        }
+        if let Some(glob) = &end
+            && glob.kind() == K::UseGlob
+        {
+            if glob.first_child().is_some() {
+                return Err(unsupported(glob));
+            }
+            if names == ["std"]
+                || names == ["std", "control", "flow"]
+                || names == ["std", "control", "junction"]
+            {
+                return Ok(());
+            }
+            let from = self.namespace(owner, &names, node)?;
+            let exports = self.scopes[from].exported.clone();
+            for (name, id) in exports {
+                let open = self.scopes[owner].opened.entry(name).or_insert(Some(id));
+                if *open != Some(id) {
+                    *open = None;
+                }
+            }
+            return Ok(());
+        }
+        let name = names.pop().ok_or_else(|| unsupported(node))?;
+        let from = self.namespace(owner, &names, node)?;
+        let id = self.scopes[from]
+            .exported
+            .get(&name)
+            .copied()
+            .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
+        let alias = match end {
+            None => name,
+            Some(a) if a.kind() == K::UseAlias => identifier(&a)?,
+            Some(a) => return Err(unsupported(&a)),
+        };
+        if self.scopes[owner]
+            .imports
+            .insert(alias.clone(), id)
+            .is_some_and(|i| i != id)
+        {
+            return Err(error(node, Cause::Duplicate(alias)));
+        }
+        Ok(())
+    }
+}
+
+impl At<'_> {
+    // Internal keys never become part of a user-facing identifier.
+    pub fn key(self) -> String {
+        format!("@{}", self.position)
+    }
+
+    pub fn lookup(self, name: &str, site: &Node) -> Result<Option<String>, Diagnostic> {
+        let mut scope = Some(self.link.owners[self.position]);
+        while let Some(i) = scope {
+            let frame = &self.link.scopes[i];
+            if let Some(ids) = frame.local.get(name) {
+                let k = ids.partition_point(|&id| id <= self.position);
+                let id = ids[k.saturating_sub(1)];
+                if id != self.position || function(&self.link.items[id]) {
+                    return Ok(Some(self.link.at(id).key()));
+                }
+                if k > 1 {
+                    return Ok(Some(self.link.at(ids[k - 2]).key()));
+                }
+                // A value does not bind its own RHS. Continue looking
+                // through explicit imports, globs and lexical parents.
+            }
+            if let Some(&id) = frame.imports.get(name) {
+                return Ok(Some(self.link.at(id).key()));
+            }
+            if let Some(id) = frame.opened.get(name) {
+                return id
+                    .map(|id| Some(self.link.at(id).key()))
+                    .ok_or_else(|| error(site, Cause::Ambiguous(name.into())));
+            }
+            scope = frame.parent;
+        }
+        Ok(None)
+    }
+
+    pub fn path(self, head: &Node, tails: &[Node]) -> Result<String, Diagnostic> {
+        let (last, rest) = tails.split_last().ok_or_else(|| unsupported(head))?;
+        let mut path = vec![identifier(head)?];
+        for n in rest {
+            path.push(identifier(n)?);
+        }
+        let i = self
+            .link
+            .namespace(self.link.owners[self.position], &path, head)?;
+        let name = identifier(last)?;
+        let id = self.link.scopes[i]
+            .exported
+            .get(&name)
+            .ok_or_else(|| error(last, Cause::Unknown(name)))?;
+        Ok(self.link.at(*id).key())
+    }
+}
+
+fn function(item: &Node) -> bool {
+    item.first_child()
+        .and_then(|h| h.first_child())
+        .is_some_and(|p| {
+            p.children()
+                .any(|c| matches!(c.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
+        })
+}
+
+struct Loader<'a> {
+    lib: &'a Prelude,
+    test: bool,
+    link: &'a mut Link,
+    pending: &'a mut Vec<(usize, Node)>,
+    active: HashSet<PathBuf>,
+}
+
+impl Loader<'_> {
+    fn collect(
+        &mut self,
+        parent: Option<usize>,
+        root: &Node,
+        folder: Option<&Path>,
+    ) -> Result<usize, Diagnostic> {
+        let id = self.link.scopes.len();
+        self.link.scopes.push(Scope {
+            parent,
+            ..Default::default()
+        });
+        for n in root.children() {
+            let node = match n.kind() {
+                K::Statement => n.first_child().ok_or_else(|| unsupported(&n))?,
+                K::BlockStatementSeparator => continue,
+                _ => n,
+            };
+            match node.kind() {
+                K::ModDeclaration => {
+                    let is_test = node.children().any(|n| n.kind() == K::TestModuleMarker);
+                    if is_test && !self.test {
+                        continue;
+                    }
+                    let name = if is_test {
+                        None
+                    } else {
+                        Some(identifier(&node)?)
+                    };
+                    let child = if let Some(block) = node
+                        .children()
+                        .find(|n| n.kind() == K::IndentedStatementBlock)
+                    {
+                        let next = folder.map(|base| base.join(name.as_deref().unwrap_or("")));
+                        self.collect(Some(id), &block, next.as_deref())?
+                    } else if let Some(name) = &name {
+                        self.file(id, folder, name, &node)?
+                    } else {
+                        return Err(unsupported(&node));
+                    };
+                    if let Some(name) = name {
+                        let exported =
+                            tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
+                        if self.link.scopes[id]
+                            .children
+                            .insert(name.clone(), (child, exported))
+                            .is_some()
+                        {
+                            return Err(error(&node, Cause::Duplicate(name)));
+                        }
+                    }
+                    continue;
+                }
+                K::UseDeclaration => {
+                    self.pending.push((id, node));
+                    continue;
+                }
+                K::BindingStatement => {
+                    let head = node.first_child().ok_or_else(|| unsupported(&node))?;
+                    let pat = one(&head, K::Pattern)?;
+                    let binder = pat
+                        .first_child()
+                        .filter(|n| n.kind() == K::IdentifierPattern)
+                        .ok_or_else(|| unsupported(&pat))?;
+                    let name = identifier(&binder)?;
+                    let index = self.link.items.len();
+                    let scope = &mut self.link.scopes[id];
+                    scope.local.entry(name.clone()).or_default().push(index);
+                    if tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw))
+                        && scope.exported.insert(name.clone(), index).is_some()
+                    {
+                        return Err(error(&binder, Cause::Duplicate(name)));
+                    }
+                }
+                K::OperatorChain => {}
+                _ => return Err(unsupported(&node)),
+            }
+            self.link.owners.push(id);
+            self.link.items.push(node);
+        }
+        Ok(id)
+    }
+
+    fn file(
+        &mut self,
+        id: usize,
+        folder: Option<&Path>,
+        name: &str,
+        node: &Node,
+    ) -> Result<usize, Diagnostic> {
+        let failure = |e| error(node, Cause::ModuleLoad(Box::new(e)));
+        let dir = folder.ok_or_else(|| failure(ModuleError::NoDirectory(name.into())))?;
+        let base = dir.join(name);
+        let flat = base.with_extension("yu");
+        let nested = base.join("mod.yu");
+        let file = match (flat.is_file(), nested.is_file()) {
+            (true, false) => flat,
+            (false, true) => nested,
+            (true, true) => return Err(failure(ModuleError::Conflict(flat, nested))),
+            (false, false) => return Err(failure(ModuleError::Missing(flat, nested))),
+        };
+        let io = |e: std::io::Error| failure(ModuleError::Io(file.clone(), e.kind()));
+        let path = file.canonicalize().map_err(io)?;
+        if !self.active.insert(path.clone()) {
+            return Err(failure(ModuleError::Cycle(file)));
+        }
+        let text = fs::read_to_string(&path).map_err(io)?;
+        let locate = |mut d: Diagnostic| {
+            if d.source.is_none() {
+                d.source = Some(file.as_path().into());
+            }
+            d
+        };
+        let root = self.lib.parse(text.into()).map_err(locate)?;
+        self.link
+            .sources
+            .push((root.clone(), file.as_path().into()));
+        let child = self.collect(Some(id), &root, Some(&base)).map_err(locate)?;
+        self.active.remove(&path);
+        Ok(child)
+    }
+}

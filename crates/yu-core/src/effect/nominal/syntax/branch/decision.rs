@@ -214,6 +214,7 @@ impl Prelude {
         read: &Lookup<'_>,
     ) -> Result<Vec<(Function, Node)>, Diagnostic> {
         let mut scope = Scope {
+            at: None,
             lib: self,
             types: &self.exports,
             layouts: HashMap::new(),

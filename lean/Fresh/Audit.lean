@@ -30,6 +30,9 @@ open Fresh
 #print axioms Fresh.ScriptSurface.visits
 #print axioms Fresh.ScriptSurface.assigned
 #print axioms Fresh.ScriptSurface.selected
+#print axioms Fresh.ModuleScope.allowed
+#print axioms Fresh.ModuleScope.nearest
+#print axioms Fresh.ModuleScope.frames
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

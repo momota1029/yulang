@@ -20,7 +20,7 @@ use plan::Body;
 type Source = Function<Box<Pending>>;
 
 pub(super) fn compile(
-    entry: super::Entry,
+    entry: super::Entry<'_>,
     export: Option<&super::Export>,
     source: Vec<Source>,
     sites: Vec<Node>,

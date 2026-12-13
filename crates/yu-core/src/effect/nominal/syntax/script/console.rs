@@ -105,6 +105,7 @@ impl Prelude {
         let mut d = Driver {
             lib: self,
             library: Default::default(),
+            link: None,
             cells: Vec::new(),
             publish: Vec::new(),
             globals: Env::default(),

@@ -73,6 +73,7 @@ fn resolve_block(
         };
         Diagnostic {
             constructor: name,
+            source: None,
             ..error(block, Cause::Type(e))
         }
     })?;

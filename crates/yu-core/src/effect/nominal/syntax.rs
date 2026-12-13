@@ -18,6 +18,7 @@ mod fields;
 mod list;
 pub mod local;
 mod message;
+mod modules;
 mod operators;
 mod patterns;
 mod prelude;
@@ -26,6 +27,7 @@ mod scalar;
 pub mod script;
 pub use callbacks::Receiver;
 pub use fields::{Argument, FieldError};
+pub use modules::ModuleError;
 pub use prelude::Prelude;
 
 pub struct Checked {
@@ -36,6 +38,8 @@ pub struct Checked {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Diagnostic {
+    /// Set for diagnostics originating in an out-of-line child module.
+    pub source: Option<Arc<std::path::Path>>,
     pub range: Range<usize>,
     pub cause: Cause,
     pub constructor: Option<String>,
@@ -44,6 +48,7 @@ pub struct Diagnostic {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cause {
     Syntax,
+    ModuleLoad(Box<ModuleError>),
     Unsupported(K),
     Duplicate(String),
     Ambiguous(String),
@@ -81,18 +86,21 @@ fn parse(
             range: r.range().clone(),
             cause: Cause::Syntax,
             constructor: None,
+            source: None,
         });
     }
     let issues = file.syntax_diagnostics().map_err(|_| Diagnostic {
         range: 0..text.len(),
         cause: Cause::Syntax,
         constructor: None,
+        source: None,
     })?;
     if let Some(issue) = issues.first() {
         return Err(Diagnostic {
             range: issue.primary().clone(),
             cause: Cause::Syntax,
             constructor: None,
+            source: None,
         });
     }
     Ok(Node::new_root(file.green().clone()))
@@ -145,6 +153,7 @@ fn error(node: &Node, cause: Cause) -> Diagnostic {
         range: usize::from(r.start())..usize::from(r.end()),
         cause,
         constructor: None,
+        source: None,
     }
 }
 

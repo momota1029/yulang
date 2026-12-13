@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone, Default)]
 pub(super) struct Env {
     names: HashMap<String, Data>,
+    pub position: Option<usize>,
     pub exits: HashMap<crate::effect::Mark, usize>,
     pub condition: Option<usize>,
     pub marker: Option<(Node, Data)>,
@@ -12,6 +13,12 @@ pub(super) struct Env {
 }
 
 impl Env {
+    pub fn at(position: Option<usize>) -> Self {
+        Self {
+            position,
+            ..Default::default()
+        }
+    }
     /// Direct callees inherit the invoker's effect handlers, never
     /// its value names. A callback instead retains the handlers visible
     /// at the argument boundary, including the absence of a handler.

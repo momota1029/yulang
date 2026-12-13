@@ -1,0 +1,1 @@
+pub assert condition = if condition: () else: builtin::abort "assertion failed"

@@ -69,6 +69,7 @@ impl Prelude {
             range,
             cause: Cause::InconsistentTypes,
             constructor: None,
+            source: None,
         })
     }
 

@@ -10,6 +10,7 @@ import Fresh.LinkedPlan
 import Fresh.Initialization
 import Fresh.Binders
 import Fresh.ScriptSurface
+import Fresh.ModuleScope
 
 -- Structural constraints, methods and roles.
 import Fresh.IntervalNamedSolver

@@ -181,9 +181,9 @@ impl Driver<'_> {
 impl Partial {
     fn new(def: Rc<Definition>) -> Self {
         Self {
+            local: Env::at(def.position),
             def,
             next: 0,
-            local: Env::default(),
             protected: false,
         }
     }
