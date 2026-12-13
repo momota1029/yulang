@@ -140,6 +140,39 @@ catch (inside (\x -> ask::get())): ask::get(), k -> k 100";
 }
 
 #[test]
+fn repeated_delimiters_respect_the_original_permission_inside_a_wrapper() {
+    let src = r"act ask:
+    our get: () -> int
+my walk(n, f: _ -> [ask] _) = if n==0: f 0 else: catch (walk (n-1) f): ask::get(), _ -> 1
+my outer(g: _ -> _) = walk 1 (\n -> g n)
+catch (outer (\n -> ask::get())): ask::get(), _ -> 2";
+    // The same boundary also applies to requests inside a continuation
+    // captured before entering the recursive function.
+    let saved = src
+        .replace(
+            "my walk",
+            r"my suspend(a:[ask] _) = catch a:
+    ask::get(), k -> k
+    x -> (\y -> x)
+my later = suspend (ask::get()+ask::get())
+my walk",
+        )
+        .replace(r"outer (\n -> ask::get())", "outer later");
+    for src in [src, saved.as_str()] {
+        let exposed = src.replace("g: _ -> _", "g: _ -> [ask] _");
+        for n in [0, 1, 2, 12] {
+            let run = |text: &str| {
+                let program = text.replace("walk 1", &format!("walk {n}"));
+                compile(&program).run(&mut Vec::new(), 16).unwrap()
+            };
+            assert_eq!(run(src), ["2"]);
+            assert_eq!(run(&exposed), [if n == 0 { "2" } else { "1" }]);
+            assert_eq!(run(&exposed.replace("f: _ -> [ask] _", "f: _ -> _")), ["2"]);
+        }
+    }
+}
+
+#[test]
 fn the_outer_handler_observes_exactly_the_rows_and_elements_demanded() {
     let src = PROGRAM.replace("my naturals", "act log:\n    our put: int -> ()\nmy capture(a: [log] _) = catch a: log::put n, k -> {say n;capture(k())}\nmy naturals")
         .replace("if search::pick(): n else: naturals (n + 1) ()",

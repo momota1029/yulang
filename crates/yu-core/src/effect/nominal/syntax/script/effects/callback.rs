@@ -95,10 +95,6 @@ impl Callback {
         matches!(self.checks.as_slice(), [(Some(Ty::Unit), None)])
     }
 
-    pub(super) fn allows(&self, parent: u64) -> bool {
-        self.mask.allows(parent)
-    }
-
     // Forwarding through the same signature can repeat a check.
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {

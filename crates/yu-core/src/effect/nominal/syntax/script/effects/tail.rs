@@ -122,6 +122,9 @@ impl Driver<'_> {
         }
         if transferable {
             params.sort_unstable_by_key(|(_, to)| *to);
+            // Probe a future recursive caller before its intervening
+            // handlers exist. This address never names a user handler.
+            local.visible.push(self.steps.len());
             self.steps.push(Step::Jump(self.steps.len() + 1));
         }
         self.effects.tails.push(Loop {
@@ -179,6 +182,18 @@ impl Loop {
 }
 
 impl Effects {
+    pub(super) fn denied_callers<'a>(
+        &'a self,
+        env: &'a Env,
+        parent: u64,
+    ) -> impl Iterator<Item = usize> + 'a {
+        self.tails
+            .iter()
+            .filter(|frame| frame.transferable)
+            .map(|frame| frame.entry - 1)
+            .filter(move |id| !env.visible.admits(*id, parent))
+    }
+
     pub(super) fn same_visibility(&self, a: &Visibility, b: &Visibility) -> bool {
         self.active.iter().all(|&id| {
             self.parents[&id]

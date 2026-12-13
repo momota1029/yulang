@@ -105,6 +105,8 @@ open Fresh
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch
 #print axioms Fresh.ScriptPermission.protected_remains
+#print axioms Fresh.ScriptPermission.recursive
+#print axioms Fresh.ScriptPermission.recursive_layers
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

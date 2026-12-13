@@ -335,7 +335,9 @@ handler 探索、`replay` は再開ごとの戻り値と局所変数の復元を
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
 が同値であることを示す。`protected_remains` は後から任意の経路を付けても
-一度拒否された親を見せない。ソースからの経路の抽出は含まない。
+一度拒否された親を見せない。`recursive` と `recursive_layers` は、保護された要求が
+再帰の復帰先を越えるとき、経由した呼び出しが追加した handler だけを既存の
+除外集合に加えることを示す。ソースからの経路と handler の位置の抽出は含まない。
 
 ## 基本型の別名
 

@@ -149,7 +149,13 @@ impl Op {
                         .iter()
                         .all(|a| pc < a.entry && a.entry < h.after && port(a.payload))
             }
-            Self::Invoke(call) => scope(call.owner).is_some_and(|h| call.valid(h, transfer)),
+            Self::Invoke(call) => {
+                scope(call.owner).is_some_and(|h| call.valid(h, transfer))
+                    && call
+                        .between
+                        .iter()
+                        .all(|&id| call.owner < id && scope(id).is_some())
+            }
             Self::Perform(q) => port(q.payload) && port(q.reply),
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
             Self::Resume {
@@ -542,6 +548,20 @@ impl Runtime {
                         parent.restore(cells, choices);
                     } else {
                         request.detached.push(Body::take(h, cells)?);
+                    }
+                }
+                // ScriptPermission.recursive. A protected callback
+                // skips the handlers introduced by this invocation,
+                // without concealing handlers in its original scope.
+                if (q.hidden.contains(&id) || request.hidden.contains(&id))
+                    && let Some(back) = &frame.back
+                    && let Some(Step::Handler(op)) = steps.get(back.pc.checked_sub(1)?)
+                    && let Op::Invoke(call) = op.as_ref()
+                {
+                    for &handler in &call.between {
+                        if !request.hidden.contains(&handler) {
+                            request.hidden.push(handler);
+                        }
                     }
                 }
                 request.hidden.extend(

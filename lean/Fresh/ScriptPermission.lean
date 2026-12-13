@@ -44,4 +44,29 @@ theorem protected_remains (path more : Effect.Path n) (k : Key)
   change (through (through .glob path) more).allows k = false
   exact Bool.eq_false_iff.mpr fun h =>
     Bool.false_ne_true (denied.symm.trans ((through_allows ..).mp h).1)
+
+/-- At a recursive call the callback's code predates these handler
+    addresses. Expand the recorded denial at the return frame, after
+    searching the callee, and leave all older addresses alone. -/
+def cross (denied : Bool) (between hidden : List Nat) :=
+  if denied then between ++ hidden else hidden
+
+theorem recursive (path : Effect.Path n) (k : Key) (between hidden : List Nat) (id : Nat) :
+    let blocked := cross (!(through .glob path).allows k) between hidden
+    id ∉ blocked ↔ id ∉ hidden ∧ (id ∈ between → Exposed path k) := by
+  have agreement : (through .glob path).allows k = true ↔ Exposed path k := by
+    rw [through_allows]
+    simp [Permission.allows]
+  simp only [← agreement]
+  cases h : (through .glob path).allows k <;> simp [cross,and_comm]
+
+theorem recursive_layers (path : Effect.Path n) (k : Key) (layers : List (List Nat))
+    (hidden : List Nat) (denied : (through .glob path).allows k = false) (id : Nat) :
+    id ∈ layers.foldl (fun h ids => cross (!(through .glob path).allows k) ids h) hidden ↔
+      id ∈ hidden ∨ ∃ ids ∈ layers, id ∈ ids := by
+  induction layers generalizing hidden with
+  | nil => simp
+  | cons ids layers ih =>
+    rw [List.foldl_cons,ih]
+    simp [cross,denied,or_assoc,or_left_comm]
 end Fresh.ScriptPermission

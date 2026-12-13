@@ -194,6 +194,16 @@ impl Driver<'_> {
             repeats: false,
             site: site.clone(),
         });
+        // Only the runtime crosses recursive return frames. Keep
+        // their addresses out of the static handler row.
+        let hidden = {
+            let mut denied = self.effects.denied_callers(env, parent).peekable();
+            if denied.peek().is_some() {
+                hidden.iter().copied().chain(denied).collect()
+            } else {
+                hidden
+            }
+        };
         self.emit_control(Control::Perform(Send {
             operation,
             hidden,
@@ -250,6 +260,11 @@ impl Driver<'_> {
         } else {
             for q in k.suffix.iter() {
                 let parent = self.effects.catalog.ops[q.operation].mark.parent;
+                hidden.extend(
+                    self.effects
+                        .denied_callers(env, parent)
+                        .map(|id| (q.operation, id)),
+                );
                 let mut skip = q.hidden.to_vec();
                 for &id in &self.effects.active {
                     if self.effects.parents[&id].contains(&parent)

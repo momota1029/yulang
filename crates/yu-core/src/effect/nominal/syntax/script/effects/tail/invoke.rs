@@ -26,8 +26,8 @@ impl Driver<'_> {
         {
             return Err(unsupported(site));
         }
-        // Reuse is safe only when all intervening handlers are visible
-        // to the body and each callback, and the original scope agrees.
+        // The body must see each intervening handler. A callback
+        // may hide it using the permission recorded at entry.
         for (i, id) in self.effects.active.iter().enumerate() {
             for &parent in &self.effects.parents[id] {
                 let visible = local.visible.admits(*id, parent);
@@ -35,18 +35,14 @@ impl Driver<'_> {
                     if visible != frame.initial.visible.admits(*id, parent) {
                         return Err(unsupported(site));
                     }
-                } else if !visible
-                    || local
-                        .names
-                        .values()
-                        .any(|v| matches!(v,Data::Callback(f) if !f.allows(parent)))
-                {
+                } else if !visible {
                     return Err(unsupported(site));
                 }
             }
         }
         let owner = frame.entry - 1;
-        let nested = self.effects.active.len() != frame.active.len();
+        let between = self.effects.active[frame.active.len()..].to_vec();
+        let nested = !between.is_empty();
         let mut args = Vec::with_capacity(params.len());
         for (arg, to) in params {
             let from = match arg {
@@ -86,7 +82,12 @@ impl Driver<'_> {
         self.effects.tails[index]
             .returns
             .push(Use { dest, pc, nested });
-        self.emit_control(Control::Invoke(Call { owner, args, dest }));
+        self.emit_control(Control::Invoke(Call {
+            owner,
+            args,
+            dest,
+            between,
+        }));
         Ok(Port::Scalar(dest).data(None))
     }
 
@@ -155,7 +156,9 @@ impl Driver<'_> {
                 sends,
                 frame.returns.iter().map(|c| c.pc),
             );
-        for call in frame.returns.iter().filter(|c| !c.nested) {
+        // A callback inside another callback can bypass the new
+        // handlers altogether. Include that route at the outer join.
+        for call in &frame.returns {
             self.effects
                 .sends
                 .extend(row.iter().map(|(operation, hidden)| Occurrence {
