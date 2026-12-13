@@ -25,6 +25,16 @@ assert.equal(log.error, null);
 assert.deepEqual(log.roots, ['(9, "3\\n6\\n")']);
 assert.equal(log.stdout, "");
 assert.deepEqual(JSON.parse(playground.rerun(listen)), {...log, cached: true});
+const piped = run(`act ask:
+    our get: () -> int
+my h(n: int, x: [ask] _) = catch x:
+    ask::get(), k -> k n | h (n+1)
+ask::get() + ask::get() | h 20`);
+assert.equal(piped.error, null);
+assert.deepEqual(piped.roots, ["41"]);
+const partial = listen.replace('listen add_and_say() ""', 'my start = add_and_say() | listen\nstart ""');
+assert.notEqual(partial, listen);
+assert.deepEqual(run(partial).roots, log.roots);
 for (const [file, expected] of [
     ["../examples/yulang2-effects.yu", "42\n"],
     ["../../../examples/playground/list-update.yu", "[2, 6, 4]\n"],

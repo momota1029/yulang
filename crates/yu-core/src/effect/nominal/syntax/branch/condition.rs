@@ -54,11 +54,40 @@ pub(super) fn split_if(node: &Node) -> Result<(Node, Node, Node), Diagnostic> {
     ))
 }
 
-pub(in super::super) enum Group<'a> {
-    Operand(&'a [Node]),
+pub(in super::super) type Group<'a> = Tree<&'a [Node], &'a Node>;
+pub(in super::super) type SavedGroup = Tree<Box<[Node]>, Node>;
+
+pub(in super::super) enum Tree<Nodes, Op> {
+    Operand(Nodes),
     Not(Box<Self>),
-    Projection(&'a Node, Box<Self>),
+    Projection(Op, Box<Self>),
     Binary(Infix, Box<Self>, Box<Self>),
+}
+
+// A pipe can outlive the operator chain only in a partial application.
+// Keep the resolved operators and just the left subtree in that case.
+impl<N, P> Tree<N, P> {
+    fn map<'a, S, T>(&'a self, nodes: fn(&'a N) -> S, op: fn(&'a P) -> T) -> Tree<S, T> {
+        let child = |g: &'a Self| Box::new(g.map(nodes, op));
+        match self {
+            Self::Operand(ns) => Tree::Operand(nodes(ns)),
+            Self::Not(a) => Tree::Not(child(a)),
+            Self::Projection(p, a) => Tree::Projection(op(p), child(a)),
+            Self::Binary(f, a, b) => Tree::Binary(*f, child(a), child(b)),
+        }
+    }
+}
+
+impl Group<'_> {
+    pub(in super::super) fn save(&self) -> SavedGroup {
+        self.map(|ns| (*ns).into(), |op| (*op).clone())
+    }
+}
+
+impl SavedGroup {
+    pub(in super::super) fn view(&self) -> Group<'_> {
+        self.map(|ns| ns, |op| op)
+    }
 }
 
 // Absent trailing components are zero, including with signed components.

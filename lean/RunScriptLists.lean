@@ -190,18 +190,23 @@ def numbered : ScriptHandlerState.Handler 0 1 Nat Nat (List Nat) where
       (recur 1 (fun _ => 2 * args 0 + 1)).bind fun r =>
         .ask output (100 + args 0) fun _ => .ret (l ++ r)
 
-def state : IO Unit := do
+def state (pipe : Bool) : IO Unit := do
+  let arms := if pipe then
+    "        my left = k true | paths\n        my right = k false | paths\n" ++
+    "        my l = left (2*path)\n        my r = 2*path+1 | right\n"
+  else
+    "        my l = paths(k true, 2*path)\n        my r = paths(k false, 2*path+1)\n"
   let prefixCode := "act flip:\n    our coin: () -> bool\n    our reject: () -> never\n" ++
     "our paths(action: [flip] _, path: int) = catch action:\n" ++
-    "    flip::coin(), k ->\n" ++
-    "        my l = paths(k true, 2*path)\n" ++
-    "        my r = paths(k false, 2*path+1)\n" ++
+    "    flip::coin(), k ->\n" ++ arms ++
     "        say (100+path)\n        l + r\n" ++
     "    flip::reject(), _ -> []\n    v -> [path*10+v]\n"
   for plan in plans 2 do
     let some (writes,answers) := observe (ScriptHandlerState.run numbered plan.trace (fun _ => 1))
       | throw (IO.userError "unexpected residual operation")
-    let source := prefixCode ++ "my xs = paths(" ++ plan.source ++ ", 1)\n" ++
+    let start := if pipe then "my start = " ++ plan.source ++ " | paths\nmy xs = start 1\n"
+      else "my xs = paths(" ++ plan.source ++ ", 1)\n"
+    let source := prefixCode ++ start ++
       "xs\nmy $total=0\nfor x in xs: &total=$total+x\n$total"
     IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
       ("answers",toJson answers)]).compress
@@ -212,8 +217,9 @@ def main (args : List String) : IO Unit :=
   match args with
   | [] => Fresh.ScriptList.Compare.examples
   | ["--columns"] => Fresh.ScriptList.Compare.columns
-  | ["--state"] => Fresh.ScriptList.Compare.state
+  | ["--state"] => Fresh.ScriptList.Compare.state false
+  | ["--state-pipe"] => Fresh.ScriptList.Compare.state true
   | ["--msplit"] => Fresh.ScriptList.Compare.splits
   | ["--interleave"] => Fresh.ScriptList.Compare.fair
   | ["--bind"] => Fresh.ScriptList.Compare.bindings
-  | _ => throw (IO.userError "usage: RunScriptLists.lean [--columns|--state|--msplit|--interleave|--bind]")
+  | _ => throw (IO.userError "usage: RunScriptLists.lean [--columns|--state|--state-pipe|--msplit|--interleave|--bind]")

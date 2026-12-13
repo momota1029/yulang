@@ -1,5 +1,6 @@
 //! §5.2–5.5, Fresh.ScriptHandlerState. Only the scrutinee runs inside
 //! the delimiter. All other parameters are arguments of the arms.
+use super::super::super::branch::condition::{Group, SavedGroup};
 use super::*;
 use bindings::Param;
 
@@ -63,12 +64,36 @@ pub(super) fn direct_tail(body: &Node) -> Option<Node> {
     end
 }
 
+#[derive(Clone)]
+pub(super) enum Action<G> {
+    Argument(Node),
+    Pipe(G, Node),
+}
+
+impl Action<Group<'_>> {
+    // Both forms of §3.9 must recognize a direct call of the
+    // continuation before opening another copy of the handler.
+    fn call(&self) -> Option<(Node, Node)> {
+        let chain = match self {
+            Self::Argument(n) => strip(n).ok()?,
+            Self::Pipe(Group::Operand([f, x]), _) => return Some((f.clone(), x.clone())),
+            Self::Pipe(Group::Operand([n]), _) if n.kind() == K::ParenthesizedExpression => {
+                strip(&single(n).ok()?).ok()?
+            }
+            _ => return None,
+        };
+        let mut parts = chain.children();
+        let pair = (parts.next()?, parts.next()?);
+        parts.next().is_none().then_some(pair)
+    }
+}
+
 // Bound arguments are values. A supplied computation retains its
 // lexical environment until the application is saturated (§3.3, §5.5c).
 #[derive(Clone, Default)]
 pub(in super::super) struct Bound {
     pub(super) local: Env,
-    pub(super) delayed: Option<(Node, Rc<Env>)>,
+    pub(super) delayed: Option<(Action<Rc<SavedGroup>>, Rc<Env>)>,
     next: usize,
     pub(in super::super) weak: Option<usize>,
     computation: Option<usize>,
@@ -89,21 +114,22 @@ impl Driver<'_> {
         spec: Rc<Template>,
         bound: Option<Rc<Bound>>,
         site: &Node,
-        left: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
+        left: Group<'_>,
     ) -> Check<Data> {
         let mut b = Bound::enter(bound, env);
         if b.next == spec.parameters.action {
-            if b.next != spec.parameters.others.len() {
-                return Err(unsupported(site));
+            b.computation = self.advance_weak(&mut b.weak);
+            b.next += 1;
+            if b.next <= spec.parameters.others.len() {
+                b.delayed = Some((
+                    Action::Pipe(Rc::new(left.save()), site.clone()),
+                    Rc::new(env.clone()),
+                ));
+                return Ok(Data::Handler(spec, Some(Rc::new(b))));
             }
-            let input = self.advance_weak(&mut b.weak);
-            let value = self.enter_handler(env, b.local, spec, site, |d, e| {
-                let v = left(d, e)?;
-                d.weak_use(input, true, v, site)
-            })?;
-            return self.weak_use(b.weak, false, value, site);
+            return self.finish_handler(env, spec, b, Some(Action::Pipe(left, site.clone())), site);
         }
-        let value = left(self, env)?.protected(env);
+        let value = self.group(env, left, site)?.protected(env);
         self.state_argument(&spec, &mut b, value, site)?;
         if b.next <= spec.parameters.others.len() {
             return Ok(Data::Handler(spec, Some(Rc::new(b))));
@@ -130,7 +156,7 @@ impl Driver<'_> {
                 )
             }) else {
                 if let Some(node) = action {
-                    b.delayed = Some((node, Rc::new(env.clone())));
+                    b.delayed = Some((Action::Argument(node), Rc::new(env.clone())));
                 }
                 return Ok(Data::Handler(spec, Some(Rc::new(b))));
             };
@@ -155,7 +181,7 @@ impl Driver<'_> {
                 }
             }
         }
-        self.finish_handler(env, spec, b, action, end)
+        self.finish_handler(env, spec, b, action.map(Action::Argument), end)
     }
 
     fn state_argument(
@@ -186,39 +212,44 @@ impl Driver<'_> {
         caller: &Env,
         spec: Rc<Template>,
         b: Bound,
-        action: Option<Node>,
+        action: Option<Action<Group<'_>>>,
         site: &Node,
     ) -> Check<Data> {
         let mut local = b.local;
-        let (action, env) = match &b.delayed {
-            Some((arg, saved)) => (Some(arg), saved.as_ref()),
-            None => (action.as_ref(), caller),
-        };
-        if let Some(arg) = action
-            && let Ok(chain) = strip(arg)
-        {
-            let mut parts = chain.children();
-            if let (Some(id), Some(actual), None) = (parts.next(), parts.next(), parts.next())
-                && id.kind() == K::IdentifierExpression
-                && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
-                && k.source.is_none()
-                && Rc::ptr_eq(&k.spec, &spec)
-            {
-                // Stage every argument before any of the destinations
-                // are overwritten, even on a tail transfer.
-                let mut args = Vec::new();
-                for (name, dest) in k.state.iter() {
-                    let value = local.names.remove(name).ok_or_else(|| mismatch(site))?;
-                    self.rebind(dest, value, &mut args, site)?;
-                }
-                let reply = self.argument(&mut env.clone(), &mut &[actual][..], site)?;
-                let v = self.resume(env, k, reply, Some(args.into()), site)?;
-                return self.weak_use(b.weak, false, v, site);
+        let (action, env) = match b.delayed {
+            Some((Action::Argument(arg), ref saved)) => {
+                (Some(Action::Argument(arg)), saved.as_ref())
             }
+            Some((Action::Pipe(ref group, node), ref saved)) => {
+                (Some(Action::Pipe(group.view(), node)), saved.as_ref())
+            }
+            None => (action, caller),
+        };
+        if let Some((id, actual)) = action.as_ref().and_then(Action::call)
+            && id.kind() == K::IdentifierExpression
+            && matches!(
+                actual.kind(),
+                K::CallTail | K::MlArgument | K::ColonApplicationTail
+            )
+            && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
+            && k.source.is_none()
+            && Rc::ptr_eq(&k.spec, &spec)
+        {
+            // Stage every argument before any of the destinations
+            // are overwritten, even on a tail transfer.
+            let mut args = Vec::new();
+            for (name, dest) in k.state.iter() {
+                let value = local.names.remove(name).ok_or_else(|| mismatch(site))?;
+                self.rebind(dest, value, &mut args, site)?;
+            }
+            let reply = self.argument(&mut env.clone(), &mut &[actual][..], site)?;
+            let v = self.resume(env, k, reply, Some(args.into()), site)?;
+            return self.weak_use(b.weak, false, v, site);
         }
         let value = self.enter_handler(env, local, spec, site, |d, e| {
             let v = match action {
-                Some(arg) => d.expr(e, arg)?,
+                Some(Action::Argument(arg)) => d.expr(e, &arg)?,
+                Some(Action::Pipe(group, node)) => d.group(e, group, &node)?,
                 None => Data::unit(),
             };
             d.weak_use(b.computation, true, v, site)

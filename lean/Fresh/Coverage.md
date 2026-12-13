@@ -298,6 +298,9 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 `run` と通常の実行器に渡す。根を 1 とし、左の枝には `2 * path`、右には
 `2 * path + 1` を渡す。両方の再開から戻ると `100 + path` を出力し、
 解に添えた経路、親の状態の復元、出力順を照合する。
+`--state-pipe` は同じ期待値を使い、左右の再開を `k true | paths` と
+`k false | paths` で先に部分適用する。左の再開から戻った後に、右の再開に
+経路をパイプで渡す。どちらの書き方でも、計算は引数が揃った時点で始まる。
 `--msplit` を付けると、同じ木に [msplit.yu](../../examples/playground/msplit.yu)
 の定義を適用する。最大4解と終了の観測を含む5回分について、各頂点の出力に加え、
 解や終了を観測した位置に印を出して Lean の `Logic.msplit` の順序と照合する。
@@ -310,6 +313,8 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --columns) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --state) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --state-pipe) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --msplit) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists

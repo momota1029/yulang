@@ -143,7 +143,7 @@ impl Driver<'_> {
         }
     }
 
-    fn group(&mut self, env: &mut Env, g: Group<'_>, site: &Node) -> Check<Data> {
+    pub(super) fn group(&mut self, env: &mut Env, g: Group<'_>, site: &Node) -> Check<Data> {
         match g {
             Group::Operand([op, n])
                 if op.kind() == K::PrefixOperatorUse
@@ -174,8 +174,7 @@ impl Driver<'_> {
                 }
                 let f = self.group(env, *callee, site)?;
                 if let Data::Handler(spec, bound) = f {
-                    return self
-                        .pipe_handler(env, spec, bound, site, |d, e| d.group(e, *arg, site));
+                    return self.pipe_handler(env, spec, bound, site, *arg);
                 }
                 let x = self.group(env, *arg, site)?.protected(env);
                 self.supply(env, f, x, site)

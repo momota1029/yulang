@@ -127,6 +127,52 @@ action 5
 }
 
 #[test]
+fn a_piped_computation_waits_for_the_state_and_runs_under_the_handler_each_time() {
+    let src = format!(
+        "{ASK}my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> h(k n, n+1)
+my g = {{say 1; ask::get()}} + ask::get() | h
+say 2
+g 20
+6 | g"
+    );
+    let (roots, stdout) = run(&src);
+    assert_eq!(roots, ["()", "41", "13"]);
+    assert_eq!(stdout, "2\n1\n1\n");
+}
+
+#[test]
+fn the_piped_operand_keeps_its_bindings_and_precedence_when_a_parameter_shadows_them() {
+    let src = format!(
+        "{ASK}my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> k n
+my offset = 2
+my start = offset + 10 * ask::get() | h
+my apply offset = start offset
+apply 4"
+    );
+    assert_eq!(run(&src).0, ["42"]);
+}
+
+#[test]
+fn piping_a_resume_to_its_handler_uses_the_same_runtime_edge_as_application() {
+    for arm in ["k n | h (n+1)", "(k n) | h (n+1)", "h(n+1, k n)"] {
+        let src = format!(
+            "{ASK}my h(n: int, x: [ask] _) = catch x:
+    ask::get(), k -> {arm}
+h(20, ask::get() + ask::get())"
+        );
+        assert_eq!(run(&src).0, ["41"]);
+    }
+    let src = format!(
+        "{ASK}my g(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> {{my f = k n | g; f (n+1)}}
+g(ask::get() + ask::get(), 20)"
+    );
+    assert_eq!(run(&src).0, ["41"]);
+}
+
+#[test]
 fn a_forwarded_request_restores_the_inner_state_on_every_outer_shot() {
     let src = format!(
         "{ASK}act tick:
