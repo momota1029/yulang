@@ -117,6 +117,7 @@ struct Reads {
     i: String,
     first: Option<u64>,
     item: Option<u64>,
+    message: Option<String>,
 }
 
 fn check_fatal(scope: &Scope<'_>) {
@@ -144,6 +145,7 @@ fn check_fatal(scope: &Scope<'_>) {
             .unwrap();
         match (plan, index(&r.xs, &r.i.parse().unwrap()), r.item) {
             (Exit::Return(p), Exit::Return(v), Some(expected)) => {
+                assert!(r.message.is_none(), "unexpected diagnostic {n}");
                 assert_eq!(
                     execute(p.image, p.initial),
                     Value::Num(expected.into()),
@@ -154,6 +156,7 @@ fn check_fatal(scope: &Scope<'_>) {
             }
             (Exit::Abort(actual), Exit::Abort(expected), None) => {
                 assert_eq!(actual, expected, "index failure {n}");
+                assert_eq!(r.message.as_deref(), Some(&*actual), "index message {n}");
                 counts[3] += 1;
             }
             _ => panic!("wrong index outcome at {n}"),

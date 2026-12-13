@@ -1,5 +1,4 @@
 import Fresh.CaseTable
-import Fresh.Fatal
 
 /-! Specialization at a closed, known constructor. Each absent parameter
     occurs only to the left of a comparison to the same target. Taking
@@ -15,6 +14,21 @@ structure Call where
 
 def Call.Shape (c : Call) (f : Definition) (p : Option Nat) :=
   f.decl.field c.key = some p ∧ p.isSome = c.value.isSome ∧ c.args.size = f.extra
+
+def display : ScalarValue → String
+  | .int i => toString i
+  | .bit b => toString b
+
+def Call.frame (c : Call) : Message.Frame :=
+  ⟨c.value.map display,fun i => c.args[i]?.map display⟩
+
+theorem readable {f : Definition} {c : Call} {p} (shape : c.Shape f p) (m : Message) :
+    (∃ text, Message.expand c.frame m.parts = some text) ↔ m.Bound p.isSome f.extra := by
+  have args (i) : (c.frame.arg i).isSome = decide (i < f.extra) := by
+    rw [← shape.2.2]
+    by_cases h : i < c.args.size <;> simp [Call.frame,h]
+  rw [← Option.isSome_iff_exists,Message.available _ _ args,shape.2.1]
+  simp [Call.frame]
 
 def Call.Fits (c : Call) (p : Option Nat) (s : Site) (d ρ) :=
   s.target = c.target ∧
@@ -101,13 +115,13 @@ def eval (c : Call) : Action → Option Result
   | .payload => c.value.map Except.ok
   | .arg i => c.args[i]?.map Except.ok
   | .lit x => some (.ok x)
-  | .abort msg => some (.error msg)
+  | .abort msg => (Message.expand c.frame msg.parts).map Except.error
 
 def lower (c : Call) : Action → Option Output
   | .payload => c.value.map fun x => .ok (emit false x)
   | .arg i => c.args[i]?.map fun x => .ok (emit false x)
   | .lit x => some (.ok (emit true x))
-  | .abort msg => some (.error msg)
+  | .abort msg => (msg.render c.frame).map Except.error
 
 def source (f : Definition) (c : Call) :=
   (select f.rows c.key).bind fun r => eval c r.body
@@ -125,10 +139,14 @@ def Correct (d : Center.Declarations) (ρ : Named.Env) (target : Named.Term) :
 theorem action {f : Definition} {c : Call} {p s d ρ} (shape : c.Shape f p)
     (fit : c.Fits p s d ρ) (a) (bound : Bound p f.extra a) (ty : Returns s d ρ p a) :
     ∃ v o, eval c a = some v ∧ lower c a = some o ∧ Correct d ρ c.target v o := by
+  have ok := readable shape
   obtain ⟨_,arity,sz⟩ := shape
   obtain ⟨e,arg,more⟩ := fit
   cases a with
-  | abort msg => exact ⟨_,_,rfl,rfl,rfl⟩
+  | abort msg =>
+    obtain ⟨text,h⟩ := (ok msg).mpr bound
+    simp only [eval,lower,Message.render_eq,h,Option.map_some]
+    exact ⟨_,_,rfl,rfl,rfl⟩
   | lit x => exact ⟨_,_,rfl,rfl,e ▸ ty,emitted true x⟩
   | payload =>
     obtain ⟨i,rfl⟩ := bound
@@ -279,6 +297,19 @@ theorem index_agrees {n : Nat} (msg) (xs : List ScalarValue) (i) (target) :
     let c : Call := ⟨⟨0,if x.isSome then 1 else 0⟩,x,#[],target⟩
     (source (indexDef msg) c).map (outcome (n := n)) = some (Fatal.index msg xs i) := by
   unfold Fatal.index
-  cases integerIndex xs i <;> rfl
+  cases integerIndex xs i with
+  | some => rfl
+  | none =>
+    change ((some (msg ++ "")).map Except.error : Option Result).map outcome = _
+    rw [String.append_empty]
+    rfl
+
+theorem index_formatted {n : Nat} (xs : List ScalarValue) (i) (target) :
+    let x := integerIndex xs i
+    let c : Call := ⟨⟨0,if x.isSome then 1 else 0⟩,x,#[],target⟩
+    (source (indexDef (Message.diagnostic i xs.length)) c).map (outcome (n := n)) =
+      Message.index xs i := by
+  rw [Message.index_eq]
+  exact index_agrees ..
 
 end Fresh.Effect.Branch.CaseTable

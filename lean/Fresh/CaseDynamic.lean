@@ -85,7 +85,9 @@ theorem emit_correct {f : Definition} {b : Profile} {c : Call} {p}
   rw [frame.1] at hq
   cases hq
   cases a with
-  | abort => exact ⟨_,rfl,rfl⟩
+  | abort msg =>
+    obtain ⟨text,h⟩ := (readable frame msg).mpr bound
+    exact ⟨.error text,by rw [CaseTable.eval,h]; rfl,(msg.render_eq c.frame).trans h⟩
   | lit x => exact ⟨_,rfl,.int 0,rfl,rfl,(Fold.Local.encode x).symm⟩
   | payload =>
     obtain ⟨i,rfl⟩ := bound

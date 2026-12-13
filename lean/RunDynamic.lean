@@ -1,4 +1,5 @@
 import Fresh.CaseDynamic
+import Fresh.CaseExport
 import Fresh.RecursiveExport
 
 /-! Export one function at a time, then exercise its linked image
@@ -17,12 +18,7 @@ def sample (k : Scalar) (n : Nat) : ScalarValue :=
   | .int => .int n
   | .bool => .bit (n % 2 == 0)
 
-def body : Action → String
-  | .payload => "x"
-  | .arg _ => "fallback"
-  | .lit (.int i) => toString i
-  | .lit (.bit b) => toString b
-  | .abort msg => "builtin::abort \"" ++ msg ++ "\""
+open Fixture
 
 def request (m : Executable) (c : Call) : Json :=
   let expected := match m.run true c with
@@ -73,6 +69,8 @@ def cases : IO Unit := do
           report (.arg 0) (.lit (.int 8)) stop a b arg target
           report (.lit (.bit true)) (.arg 0) .payload a b arg target
           report stop stop stop a b arg target
+          report values missing .payload a b arg target
+          report .payload missing values a b arg target
 
 end Fresh.Effect.Branch.CaseTable.Dynamic.Export
 

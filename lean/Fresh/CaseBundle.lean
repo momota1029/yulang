@@ -79,8 +79,8 @@ theorem invoke_eq {ks : List Kernel} {i k} (atK : ks[i]? = some k) (native x)
   simp only [fetch]
   cases k.op <;> rfl
 
-abbrev Item := Except String (Slot × Kernel)
-abbrev Route := Except String (Slot × Nat)
+abbrev Item := Except Message (Slot × Kernel)
+abbrev Route := Except Message (Slot × Nat)
 
 def pack : List Item → Nat → List Route × List Kernel
   | [], _ => ([],[])
@@ -164,7 +164,7 @@ abbrev Observation := Except String (Link.Outcome Regular.Nested.Args.Source.Val
 def Loaded.run (m : Loaded) (native : Bool) (c : Call) : Option Observation :=
   match m.tags[c.key.tag]? with
   | none => none
-  | some (.error msg) => some (.error msg)
+  | some (.error msg) => (msg.render c.frame).map Except.error
   | some (.ok (s,i)) =>
     (s.read c).map fun x => .ok (invoke native m.code i x.toValue)
 
@@ -173,7 +173,7 @@ def observe : CaseTable.Result → Observation
   | .ok x => .ok (.ok x.toValue)
 
 def Executes (c : Call) : Item → CaseTable.Result → Prop
-  | .error msg, .error msg' => msg = msg'
+  | .error msg, .error msg' => msg.render c.frame = some msg'
   | .ok (s,k), .ok y => ∃ x, s.read c = some x ∧ k.sig = ⟨x.kind,y.kind⟩ ∧
       word (Mono.encode x.toValue) k.op = Mono.encode y.toValue
   | _, _ => False
@@ -188,9 +188,9 @@ theorem run_at {xs : List Item} {c : Call} {a v} (hit : xs[c.key.tag]? = some a)
     cases v with
     | ok => contradiction
     | error other =>
-      change msg = other at ok
+      change msg.render c.frame = some other at ok
       change (pack xs 0).1[c.key.tag]? = some (.error msg) at found
-      rw [found,ok]
+      simp only [found,ok,Option.map_some]
       rfl
   | ok pair =>
     obtain ⟨s,k⟩ := pair

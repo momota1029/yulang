@@ -152,7 +152,7 @@ for module in Inference Search Scheme Compress Transport Bound Reference Refine 
   NominalLayout NominalDemand NominalInput NominalCase NominalValue NominalSafety \
   NominalMachine NominalCompile NominalBound \
   RigidRow RefField RefInterval FieldProjection FieldScalar \
-  ShallowFold FoldCode FoldLocal FoldImage Fatal CaseTable CaseImage CaseBundle CaseDynamic CaseInstances; do
+  ShallowFold FoldCode FoldLocal FoldImage Fatal CaseMessage CaseTable CaseImage CaseBundle CaseDynamic CaseInstances; do
   lean --trust=0 -o "$out/Fresh/$module.olean" "Fresh/$module.lean"
 done
 lean --trust=0 Fresh/Audit.lean
@@ -221,6 +221,7 @@ if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
     exit 1
   }
   cargo run --locked --quiet -p yu-core --features "$features" --example run_local -- --check-fatal < "$out/mono.jsonl"
+  lean --trust=0 -o "$out/Fresh/CaseExport.olean" Fresh/CaseExport.lean
   lean --trust=0 --run RunCases.lean > "$out/mono.jsonl" || {
     cat "$out/mono.jsonl" >&2
     exit 1

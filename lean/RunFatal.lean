@@ -1,4 +1,4 @@
-import Fresh.Fatal
+import Fresh.CaseMessage
 import Lean.Data.Json
 
 /-! Compare the two uses of a nonrecoverable failure. A forwarded
@@ -10,6 +10,12 @@ def observe : Run 1 Nat → Json
   | .ret (.ok x) => toJson x
   | .ret (.error _) => .null
   | .ask .. => .str "unexpected request"
+
+def diagnostic (xs : List Nat) (i : Int) : Json :=
+  match Branch.CaseTable.Message.index (k := 1) xs i with
+  | some (.ret (.ok _)) => .null
+  | some (.ret (.error msg)) => toJson msg
+  | _ => .str "invalid terminal outcome"
 
 def source (xs : List Nat) :=
   let calls := String.join (xs.map fun x => "f " ++ toString x ++ "; ")
@@ -23,4 +29,4 @@ def main : IO Unit := do
       IO.println (Json.mkObj [
         ("source",toJson (source xs)),("xs",toJson xs),("i",toJson (toString i)),
         ("first",observe (read (raw ⟨0,0⟩) "missing" (invoke xs))),
-        ("item",observe (index "bounds" xs i))]).compress
+        ("message",diagnostic xs i),("item",observe (index "bounds" xs i))]).compress

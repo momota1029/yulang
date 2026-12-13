@@ -8839,6 +8839,14 @@ private def inspect (t : Run 1 Nat) : Nat :=
 #guard inspect (read (raw ⟨0,0⟩) "bad" (invoke [])) == 99
 end Fresh.Effect.Fatal.Tests
 
+#print axioms Fresh.Effect.Branch.CaseTable.Message.write_eq
+#print axioms Fresh.Effect.Branch.CaseTable.Message.render_eq
+#print axioms Fresh.Effect.Branch.CaseTable.Message.available
+#print axioms Fresh.Effect.Branch.CaseTable.Message.bounds_eq
+#print axioms Fresh.Effect.Branch.CaseTable.Message.index_eq
+#print axioms Fresh.Effect.Branch.CaseTable.Message.index_stop
+#print axioms Fresh.Effect.Branch.CaseTable.readable
+#print axioms Fresh.Effect.Branch.CaseTable.index_formatted
 #print axioms Fresh.Effect.Branch.CaseTable.size
 #print axioms Fresh.Effect.Branch.CaseTable.lookup
 #print axioms Fresh.Effect.Branch.CaseTable.full_exact
@@ -8934,6 +8942,26 @@ private def go (c : Call) (native : Bool) := (make sig).bind fun m => m.link.run
 #guard (go {input with value := some (.bit false)} false).isNone
 #guard (go {input with args := #[.int 7]} true).isNone
 #guard (go {input with key := ⟨3,1⟩} true).isNone
+
+private def formatted (parts : List MessagePart) (tag : Nat) : Definition :=
+  {exampleDef with rows := ⟨⟨3,tag⟩,.abort ⟨parts⟩⟩ :: exampleDef.rows}
+
+private def report (native : Bool) (i : Nat) (b : Bool) :=
+  let f := formatted [.arg 0,.text " / ",.payload,.text " / ",.arg 0] 0
+  (Dynamic.generate f sig [] (fun _ => .covariant)).bind fun m =>
+    m.link.run native {input with value := some (.int i),args := #[.bit b]}
+
+#guard (compile (formatted [.payload] 1)).isNone
+#guard (compile (formatted [.arg 1] 0)).isNone
+#guard (compile {exampleDef with
+  rows := exampleDef.rows ++ [⟨⟨3,1⟩,.abort ⟨[.payload]⟩⟩]}).isNone
+#guard match report true 17 false with
+  | some (.error msg) => msg == "false / 17 / false"
+  | _ => false
+#guard match report false 99 true with
+  | some (.error msg) => msg == "true / 99 / true"
+  | _ => false
+#guard Message.bounds.render (Message.fields (-4) 2) == some "index -4 out of bounds for length 2"
 end Fresh.Effect.Branch.CaseTable.Dynamic.Tests
 
 #print axioms Fresh.Effect.Branch.CaseTable.Instances.exact

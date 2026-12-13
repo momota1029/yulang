@@ -1,5 +1,6 @@
 import Fresh.NominalLayout
 import Fresh.FoldImage
+import Fresh.CaseMessage
 
 /-! An exhaustive, flat case over a named enum. The same table is
     reused at every instantiation. All arms constrain the result,
@@ -11,7 +12,7 @@ inductive Action where
   | payload
   | arg (i : Nat)
   | lit (x : ScalarValue)
-  | abort (message : String)
+  | abort (message : Message)
 
 abbrev Row := Nominal.Arm Action
 
@@ -36,7 +37,8 @@ def port (p : Option Nat) : Action → Option Port
 def Bound (p : Option Nat) (n : Nat) : Action → Prop
   | .payload => ∃ i, p = some i
   | .arg i => i < n
-  | _ => True
+  | .abort m => m.Bound p.isSome n
+  | .lit _ => True
 
 def Definition.Valid (f : Definition) :=
   f.decl.Valid ∧ Covers f.decl f.rows ∧
@@ -88,7 +90,8 @@ def field (owner : Nat) (layout : Array (Option Nat)) (k : Nominal.Key) :=
 def bound (p : Option Nat) (n : Nat) : Action → Bool
   | .payload => p.isSome
   | .arg i => decide (i < n)
-  | _ => true
+  | .abort m => m.parts.all (Message.allows p.isSome n)
+  | .lit _ => true
 
 def check (owner n : Nat) (layout : Array (Option Nat)) (r : Row) : Bool :=
   (field owner layout r.key).any fun p => bound p n r.body
@@ -101,7 +104,7 @@ theorem check_exact (d : Decl) (n) (r : Row) :
   cases d.field r.key with
   | none => simp
   | some p =>
-    cases r.body <;> simp [bound,Bound,Option.isSome_iff_exists]
+    cases r.body <;> simp [bound,Bound,Message.Bound,Option.isSome_iff_exists]
 
 structure Plan where
   table : Table
