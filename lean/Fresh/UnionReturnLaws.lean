@@ -12,11 +12,12 @@ def Term.targets : Term → List Nat
   | .bind a b => a.targets ++ b.targets
   | .branch _ c a b => c.targets ++ a.targets ++ b.targets
   | .jump _ i e => i :: e.targets
-  | .cases _ _ fs a => fs.toList ++ a.targets
+  | .cases _ _ fs a _ => fs.toList ++ a.targets
+  | .absurd _ a => a.targets
 
 theorem Site.uses (z : Site) (ds s) {r t : Rel} (h : ∀ i ∈ z.arms.toList, r i = t i) :
     z.Check ds r s ↔ z.Check ds t s := by
-  unfold Check Arm
+  unfold Check Arm scalars
   apply and_congr_right'
   apply and_congr_right'
   refine forall_congr' fun tag => forall_congr' fun _ => exists_congr fun j =>
@@ -46,9 +47,10 @@ theorem Term.uses {r t : Rel} (ds s ns) (e : Term)
   | jump _ _ e =>
     obtain ⟨h,m⟩ := List.forall_mem_cons.mp agree
     rw [Check,Check,h,sub ns e m]
-  | cases x o fs a ia =>
+  | absurd _ _ ia => exact and_congr (ia ns agree) Iff.rfl
+  | cases x o fs a dead ia =>
     obtain ⟨h,m⟩ := List.forall_mem_append.mp agree
-    exact and_congr (ia ns m) ((Site.mk x o fs a.place).uses ds s (t := t) h)
+    exact and_congr (ia ns m) ((Site.mk x o fs a.place dead).uses ds s (t := t) h)
 
 structure Module where
   names : List Nat

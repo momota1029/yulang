@@ -24,7 +24,8 @@ def lower : Term → Block
   | .make _ o tag (some e) => .make o tag (emit e .ret)
   | .branch _ c a b => .branch (emit c .ret) (lower a) (lower b)
   | .jump _ i a => .jump i (emit a .ret)
-  | .cases _ o fs a => .cases o fs (lower a)
+  | .cases _ o fs a _ => .cases o fs (lower a)
+  | .absurd _ a => lower a
   | .abort _ e => .abort (emit e .ret)
 
 def chunk (f : Exec) (s : Memory) (e : Code) := exec (scalarsOf f) (projectStore s) e []
@@ -111,7 +112,8 @@ theorem mono {f g : Exec} (h : ∀ i v, Refines .stuck (f i v) (g i v)) (s e) :
     | some e => exact next_step (step s e) fun _ => refl
   | jump _ i e => exact next_step (step s e) (h i)
   | bind _ _ ia ib => exact bind_step (ia s) fun _ => ib _
-  | cases _ o fs _ ih =>
+  | absurd _ _ ih => exact ih s
+  | cases _ o fs _ _ ih =>
     apply bind_step (ih s)
     intro v
     cases v with

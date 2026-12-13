@@ -1,4 +1,4 @@
-import Fresh.UnionReturnBridge
+import Fresh.UnionReturnProgram
 
 /-! Propagate the outer result constructor before numbering its
     parameter columns. No evidence is the least head (bottom). Crossing

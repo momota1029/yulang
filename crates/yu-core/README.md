@@ -111,7 +111,12 @@ EOF
 型引数ごとに下界と入力からの依存を保持する。入力からの到達性を関数ごとに一度計算し、
 全ての型引数で共有する。`Program::projections` で各区間、`Image::result_type` で
 入力を一つの基本型に固定したときの戻り型を読める。
-[Lean の定理](../../lean/Fresh/UnionReturnProgram.lean) の入力には既に親が付いている。
+[Lean の定理](../../lean/Fresh/UnionHeadProgram.lean) は、番号とタグの分岐先が解決された式から
+戻り値の親を推論し、型引数の推論と実行までを扱う。親を決める情報が S 個、伝播の辺が E 本なら、
+作業リストからの取り出しは [S + E 回以下](../../lean/Fresh/UnionHeadCost.lean) となる。
+[Rust のテスト](src/recursive/branch/shape/tests.rs) は、三つの位置の間の全ての有向グラフについて、
+各位置の初期情報を未確定、スカラー、二種類の親から選び、到達可能性による解とこの上限を検査する。
+Rust の構文木からグラフへの変換と Lean との同値性は未証明である。
 
 関数の通常の引数と各タグの中身はスカラーに限る。enum を引数に取る関数は、上記のように
 直接 `case` で分解する形を扱う。実行時の [分岐](src/recursive/branch/compile/dispatch.rs) は

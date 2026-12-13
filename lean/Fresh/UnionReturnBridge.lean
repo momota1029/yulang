@@ -1,4 +1,4 @@
-import Fresh.UnionReturnProgram
+import Fresh.UnionHeadProgram
 
 /-! Embed every resolved scalar program in the tagged compiler. Neither
     availability nor the principal result may depend on which compiler
@@ -12,6 +12,21 @@ def asReturns : Returns.Module where
   names := m.names
   defs i := ⟨(m.defs i).param,.scalar (m.defs i).body⟩
   catalog := ds
+
+/-- Keep scalar expressions intact, including their existing slot numbers.
+    Every result rule has only a scalar seed, so discovery always succeeds
+    even if interval constraints later reject this module. -/
+def asSource : Returns.Heads.Source where
+  names := m.names
+  defs i := ⟨(m.defs i).param,.scalar (m.defs i).body⟩
+  catalog := ds
+
+theorem compile_source :
+    (m.asSource ds).compile = Returns.compile (m.asReturns ds) := by
+  have rules : (m.asSource ds).Rules (fun _ => some .scalar) := fun _ _ => ⟨rfl,rfl⟩
+  obtain ⟨s,h⟩ := (m.asSource ds).discovery.mpr ⟨_,rules⟩
+  rw [Returns.Heads.Source.compile,h,Option.bind_some]
+  rfl
 
 theorem same_groups : (m.asReturns ds).groups = m.groups := rfl
 
@@ -109,6 +124,12 @@ variable {n : Nat} (p : Package n) (ds : Returns.Catalog)
 def withReturns : Option Returns.Image :=
   p.resolve.bind fun c => Returns.compile ((p.lower c).asReturns ds)
 
+def withHeads : Option Returns.Image :=
+  p.resolve.bind fun c => ((p.lower c).asSource ds).compile
+
+theorem same_image : p.withHeads ds = p.withReturns ds := by
+  simp only [withHeads,withReturns,Module.compile_source]
+
 theorem same_success :
     (∃ file, p.withReturns ds = some file) ↔ ∃ old, p.compile.packed = some old := by
   rw [p.success]
@@ -182,6 +203,8 @@ theorem same_execution {old i a entry} (built : p.compile.image = some old)
     reject a module, or accept it and export no usable key. -/
 structure Compatible (other : Option Returns.Image) : Prop where
   original : p.Guarantees p.compile
+  sameImage : p.withHeads ds = other
+  inferred : ∀ c, p.Selected c → ((p.lower c).asSource ds).Guarantees other
   tagged : ∀ c, p.Selected c → ((p.lower c).asReturns ds).Guarantees other
   success : (∃ image, other = some image) ↔ ∃ packed, p.compile.packed = some packed
   entries : ∀ i a (r : Ty Base),
@@ -199,6 +222,11 @@ structure Compatible (other : Option Returns.Image) : Prop where
 
 theorem compatible : p.Compatible ds (p.withReturns ds) where
   original := p.end_to_end
+  sameImage := p.same_image ds
+  inferred := by
+    intro c chosen
+    rw [← p.same_image ds,withHeads,(p.resolved c).mpr chosen,Option.bind_some]
+    exact Returns.Heads.Source.end_to_end _
   tagged := by
     intro c chosen
     rw [withReturns,(p.resolved c).mpr chosen,Option.bind_some]

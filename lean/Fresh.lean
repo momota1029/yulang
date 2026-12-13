@@ -28,7 +28,7 @@ import Fresh.CaseInstances
 
 -- Executable program theorems.
 import Fresh.ScalarCallsImage
-import Fresh.UnionHeadCost
+import Fresh.UnionReturnBridge
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
@@ -38,9 +38,11 @@ For resolved unary programs start with
 specialization, and shows agreement of both compilers on input keys,
 return types and execution after reload. `Module.asPackage` embeds
 programs with only local actions.
-For resolved definitions returning tagged values, start with
-`Fresh.Interval.UnionFlow.Returns.Module.end_to_end`. It covers all
-declared result parameters together, including recursive producers.
+For unary functions returning tagged values, start with
+`Fresh.Interval.UnionFlow.Returns.Heads.Source.end_to_end`. It infers
+result heads and all parameter columns from resolved slots, tag layouts
+and arm targets. It includes `Returns.Module.end_to_end` after discovery.
+`Tail.Package.compatible` also exposes this theorem via `inferred`.
 The scalar compiler's guarantees are in `Specialize.end_to_end`.
 See `Fresh.Interval.UnionFlow.Specialize.never_handled` for fatal exits
 and `Fresh.Interval.UnionFlow.Module.verified` for the single-entry compiler.

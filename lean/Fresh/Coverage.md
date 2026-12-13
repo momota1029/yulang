@@ -22,11 +22,14 @@
   構築時に選んだタグから対応する腕を呼ぶ。再帰群と同じ型判断と保存形式を使う。腕の関数への変換は未証明。
   [Rust の実行器](../../crates/yu-core/src/recursive/branch/vm.rs) は関数から返すタグを保持し、
   一度束縛した値を複数の `case` で使える。[照合](../RunUnion.lean) は保存前後の実行に加えて各入口の全列を比較する。
-  [タグを保った戻り値](UnionReturnProgram.lean) の定理 `Returns.Module.end_to_end` は、
-  引数がスカラーで、各タグが引数なし、または型引数一つを運ぶ場合を扱う。
-  戻り値の宣言と分岐表を解決した後の式について、再帰群の解の存在・一意性（公開する呼び出し関係）、
-  各入口の最小の戻り値、ロード後の実行と評価の一致を結ぶ。型引数ごとの射影には
-  [全引数に共通の解](UnionReturn.lean) がある。費用の上限は生成したグラフ上の作業リストの取り出し回数。
+  [Returns.Heads.Source.end_to_end](UnionHeadProgram.lean) は、位置の番号、タグの宣言、
+  各腕の呼び出し先を与えた式から戻り値の親を推論する。引数はスカラーで、各タグは引数なし、
+  または型引数一つを運ぶ。各位置でスカラーの集合か一つの enum の親を扱える。
+  その範囲で親の最小解、[再帰群の公開する呼び出し関係の一意性](UnionReturnProgram.lean)、
+  各入口の最小の戻り型、ロード後の実行と評価の一致を結ぶ。型引数ごとの射影には
+  [全引数に共通の解](UnionReturn.lean) がある。番号と本体を固定すれば、宣言の順序を変えても
+  [各入口の命令列まで一致する](UnionHeadOrder.lean)。費用は親と区間の伝播で作業リストから取り出す回数、
+  および[親の索引の構築と伝播](UnionHeadCost.lean)で読み書きする木の節点数に上限がある。
   再帰本体に置ける [閉じた計算](UnionAction.lean) では、[act の method](EffectMethodChain.lean) が
   操作の真偽値を調べ、自然数で再開するか外側へ転送する。
   [ソースの変換](../../crates/yu-core/src/effect/nominal/syntax/branch/methods.rs) は
@@ -40,6 +43,8 @@
   [全ての引数型の入口](UnionMono.lean)を生成して、本体を共有した表からの実行までを扱う。
   [Rust の読み込み](../../crates/yu-core/src/recursive/branch/image.rs) には元のソースが要らない。
   [宣言順の独立性](UnionOrder.lean) と [異常終了と handler の関係](UnionFatal.lean) も同じ入力で示す。
+  [Tail.Package.compatible](UnionReturnBridge.lean) は handler 選択後のスカラー式を同じ親の推論に渡し、
+  生成に成功する条件、入口で使える型、実行結果を結ぶ。呼び出し側の handler が enum を返す一般の場合は残る。
 - `syntax` feature では [prelude](../../lib/std/prelude.yu) を構文木から読み、
   [run_enum](../../crates/yu-core/examples/run_enum.rs) は名前付き enum の構築と一つの
   `case` を VM で実行する。`opt` と `result` の constructor は公開された glob から解決する。
@@ -73,7 +78,7 @@
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
 | §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。真偽値の分岐を超える条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、外側の変数を使う handler と再帰群の統合は未接続 |
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean)、[読み出しと再開](ShallowFold.lean) | `for` と制御移動、label、`labeled`、一般の `sub` と `do`、複数の参照や関数に渡した参照、任意の更新式と外部の effect |
-| [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。基本型の集合と空集合を超える union・intersection、再帰型、多引数の構築子、record 合成と省略可能 field、複合 payload を持つ enum、enum の親の[判定](../../crates/yu-core/src/recursive/branch/shape.rs)の証明、任意の struct の構築、多相 field と一般の式・辞書との接続が残る |
+| [§4.1–6](../../spec/04-types.md) | [正則な型](../Yulang/RegularSchemeInference.lean)、[型構築子](IntervalNamedSolver.lean)、[rank 2](IntervalRankTwoUse.lean) | [有限木の区間](../../crates/yu-core/src/interval.rs) は変数、any、基本型、単一 field、矢印。基本型の集合と空集合を超える union・intersection、再帰型、多引数の構築子、record 合成と省略可能 field、複合 payload を持つ enum、構文木と[親を推論する Rust のグラフ](../../crates/yu-core/src/recursive/branch/shape.rs)の形式的な対応、任意の struct の構築、多相 field と一般の式・辞書との接続が残る |
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
 | [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、任意の引数と応答の表現、呼び出し元の局所変数を参照する継続、再帰ごとに増えるフレームの動的な捕捉 |
 | **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。閉じた計算と固定の継続を含む呼び出しでは、値と行をともに推論し、選択した handler を命令にする。再帰中の選択が値と行に与える影響の統合、混在する role・field 制約の解決は未接続 |

@@ -1,4 +1,4 @@
-import Fresh.UnionReturnProgram
+import Fresh.UnionReturnBridge
 import Fresh.HandlerExport
 import Lean.Data.Json
 
@@ -65,6 +65,8 @@ def compareProgram (src : String) (program : Tail.Package 0) (fuel : Nat)
       ("samples",.arr samples),("handlers",toJson handlers),("fuel",toJson fuel),
       ("rejection",toJson rejection)]).compress
   let built := program.compile
+  let inferred := program.withHeads (fun _ => ⟨0,#[]⟩)
+  if inferred.isSome != built.packed.isSome then throw (IO.userError src)
   let some c := program.resolve | do
     if built.packed.isSome || rejection.isNone then throw (IO.userError src)
     return ← emit none #[] #[] []
@@ -84,6 +86,13 @@ def compareProgram (src : String) (program : Tail.Package 0) (fuel : Nat)
     let some file := built.packed | throw (IO.userError src)
     let some image := Specialize.unpack file | throw (IO.userError src)
     let table := Specialize.load image
+    let tagged := Returns.load (inferred.getD [])
+    for i in names do
+      for a in atoms do
+        let k := Specialize.key i a
+        let expected := (table.read k).map fun x => (Returns.Kind.scalar,[(0,x.returns)])
+        if (tagged.read k).map (fun x => (x.kind,x.outputs)) != expected then
+          throw (IO.userError src)
     entries := (file.entries.map entry).toArray
     let some bodies := Specialize.readBodies file.bodies | throw (IO.userError src)
     handlers := bodies.flatMap fun (i,c) => actions i c []
@@ -93,6 +102,7 @@ def compareProgram (src : String) (program : Tail.Package 0) (fuel : Nat)
       let v := program.reference c n 0 (.bit false)
       if v != run d n 0 (.bit false) then throw (IO.userError src)
       if v != drive p.code n 0 (.bit false) then throw (IO.userError src)
+      if v != (Returns.drive tagged n 0 (.bit false)).unbox then throw (IO.userError src)
       if v != Specialize.drive table n (Specialize.key 0 .bool) (.bit false) then
         throw (IO.userError src)
       samples := samples.push (toJson (n,outcome v))
@@ -441,9 +451,6 @@ def catalog : Returns.Catalog
   | 0 => ⟨1,#[0,1]⟩
   | _ => ⟨2,#[1,2]⟩
 
-def opt (x : Nat) : Returns.Place := ⟨.named 0,x⟩
-def result (x : Nat) : Returns.Place := ⟨.named 1,x⟩
-
 def render (ts : List Base) : String :=
   if ts.isEmpty then "never" else String.intercalate " | " (ts.map label)
 
@@ -466,13 +473,13 @@ def observation : Returns.Result → Json
   | .timeout => outcome .timeout
   | .stuck => outcome .stuck
 
-def sample (src : String) (size : Nat) (d : Returns.Defs) : IO Unit := do
-  let m : Returns.Module := ⟨List.range size,d,catalog⟩
+def sample (src : String) (size : Nat) (d : Nat → Returns.Heads.Function) : IO Unit := do
+  let m : Returns.Heads.Source := ⟨List.range size,d,catalog⟩
   let mut ty := none
   let mut samples := #[]
   let mut signatures := #[]
-  let alternative := Returns.compile {m with names := m.names.reverse}
-  let file := Returns.compile m
+  let alternative := ({m with names := m.names.reverse} : Returns.Heads.Source).compile
+  let file := m.compile
   if file.isSome != alternative.isSome then throw (IO.userError src)
   if let some image := file then
     let table := Returns.load image
@@ -486,7 +493,7 @@ def sample (src : String) (size : Nat) (d : Returns.Defs) : IO Unit := do
       signatures := signatures.push (Json.arr #[toJson pc,toJson owner,
         toJson (e.outputs.map fun p => render p.2)])
     for n in [0,1,2,3,5,9,24] do
-      let v := Returns.run d n 0 (.bit false)
+      let v := m.run n 0 (.bit false)
       if v == .stuck || v != Returns.drive table n 0 (.bit false) then throw (IO.userError src)
       samples := samples.push (toJson (n,observation v))
   IO.println (Json.mkObj [("source",.str src),("ty",toJson ty),("samples",.arr samples),
@@ -495,21 +502,21 @@ def sample (src : String) (size : Nat) (d : Returns.Defs) : IO Unit := do
 
 def compare : IO Unit := do
   for n in [0,1,2,4,12] do
-    let pick : Returns.Def := ⟨1,.branch (opt 2)
+    let pick : Returns.Heads.Function := ⟨1,.branch 2
       (.binary 4 .eq (.read 1) (.lit 5 (.num 0))) (.make 6 0 0 none)
-      (.branch (opt 8) (.binary 10 .eq (.read 1) (.lit 11 (.num 1)))
+      (.branch 8 (.binary 10 .eq (.read 1) (.lit 11 (.num 1)))
         (.make 12 0 1 (some (.read 1)))
-        (.jump (opt 14) 1 (.binary 16 .sub (.read 1) (.lit 17 (.num 1)))))⟩
+        (.jump 14 1 (.binary 16 .sub (.read 1) (.lit 17 (.num 1)))))⟩
     let src := "my pick x = if x == 0: nil else: if x == 1: just x else: pick (x - 1)\n"
-    let call := Returns.Term.jump (opt 21) 1 (.lit 20 (.num n))
+    let call := Returns.Heads.Raw.jump 21 1 (.lit 20 (.num n))
     sample (src ++ "pick " ++ toString n) 2 fun
       | 0 => ⟨0,call⟩
       | _ => pick
     sample (src ++ "my get v = case v: nil -> 0, just x -> x\nmy a = pick " ++
         toString n ++ "\n(get a) + (get a)") 4 fun
       | 0 => ⟨0,.bind call
-          (.bind (.cases (.scalar 23) 0 #[2,3] (.read (opt 21)))
-          (.bind (.cases (.scalar 24) 0 #[2,3] (.read (opt 21)))
+          (.bind (.cases 23 0 #[2,3] (.read 21))
+          (.bind (.cases 24 0 #[2,3] (.read 21))
             (.scalar (.binary 25 .add (.read 23) (.read 24)))))⟩
       | 1 => pick
       | 2 => ⟨26,.scalar (.lit 27 (.num 0))⟩
@@ -517,21 +524,66 @@ def compare : IO Unit := do
   for b in [true,false] do
     for (s,v) in [("1",Value.num 1),("false",.bit false),("\"s\"",.text "s")] do
       let src := "my wrap x = if " ++ toString b ++ ": ok x else: err \"bad\"\n"
-      let wrap : Returns.Def := ⟨1,.branch (result 2) (.lit 5 (.bit b))
+      let wrap : Returns.Heads.Function := ⟨1,.branch 2 (.lit 5 (.bit b))
         (.make 6 1 0 (some (.read 1))) (.make 9 1 1 (some (.lit 12 (.text "bad"))))⟩
-      let input := Returns.Term.jump (result 13) 1 (.lit 16 v)
+      let input := Returns.Heads.Raw.jump 13 1 (.lit 16 v)
       sample (src ++ "wrap " ++ s) 2 fun
         | 0 => ⟨0,input⟩
         | _ => wrap
       sample (src ++ "case wrap " ++ s ++ ": ok x -> x + 1, err e -> e") 4 fun
-        | 0 => ⟨0,.cases (.scalar 17) 1 #[2,3] input⟩
+        | 0 => ⟨0,.cases 17 1 #[2,3] input⟩
         | 1 => wrap
         | 2 => ⟨18,.scalar (.binary 19 .add (.read 18) (.lit 20 (.num 1)))⟩
         | _ => ⟨21,.scalar (.read 21)⟩
     sample ("my f b = if b: just \"yes\" else: builtin::abort \"stop\"\nf " ++ toString b) 2 fun
-      | 0 => ⟨0,.jump (opt 1) 1 (.lit 3 (.bit b))⟩
-      | _ => ⟨4,.branch (opt 5) (.read 4) (.make 7 0 1 (some (.lit 9 (.text "yes"))))
-            (.abort (opt 10) (.lit 12 (.text "stop")))⟩
+      | 0 => ⟨0,.jump 1 1 (.lit 3 (.bit b))⟩
+      | _ => ⟨4,.branch 5 (.read 4) (.make 7 0 1 (some (.lit 9 (.text "yes"))))
+            (.abort 10 (.lit 12 (.text "stop")))⟩
+    -- A nonreturning arm must not force a scalar result on the other arm.
+    sample ("my make b = if b: just 8 else: nil\n" ++
+        "my next x = case x: nil -> builtin::abort \"missing\", just y -> ok y\n" ++
+        "next (make " ++ toString b ++ ")") 4 fun
+      | 0 => ⟨0,.cases 1 0 #[2,3] (.jump 4 1 (.lit 6 (.bit b)))⟩
+      | 1 => ⟨7,.branch 8 (.read 7) (.make 10 0 1 (some (.lit 12 (.num 8)))) (.make 13 0 0 none)⟩
+      | 2 => ⟨15,.abort 16 (.lit 17 (.text "missing"))⟩
+      | _ => ⟨18,.make 19 1 0 (some (.read 18))⟩
+    -- The same bottom-returning definition works with two owners.
+    sample ("my fail n = builtin::abort \"stop\"\n" ++
+        "my first b = if b: just true else: fail 1\n" ++
+        "my second b = if b: fail 2 else: ok 1\n" ++
+        "my a = first true\nsecond " ++ toString b) 4 fun
+      | 0 => ⟨0,.bind (.jump 1 2 (.lit 3 (.bit true))) (.jump 4 3 (.lit 7 (.bit b)))⟩
+      | 1 => ⟨8,.abort 9 (.lit 10 (.text "stop"))⟩
+      | 2 => ⟨11,.branch 12 (.read 11) (.make 14 0 1 (some (.lit 16 (.bit true))))
+          (.jump 17 1 (.lit 18 (.num 1)))⟩
+      | _ => ⟨19,.branch 20 (.read 19) (.jump 23 1 (.lit 24 (.num 2)))
+          (.make 25 1 0 (some (.lit 28 (.num 1))))⟩
+    -- No head comes from this cycle. The value branch fixes the join.
+    sample ("my a n = b n\nmy b n = a n\nif " ++ toString b ++ ": a 1 else: just 4") 3 fun
+      | 0 => ⟨0,.branch 1 (.lit 3 (.bit b)) (.jump 4 1 (.lit 5 (.num 1)))
+          (.make 6 0 1 (some (.lit 8 (.num 4))))⟩
+      | 1 => ⟨9,.jump 10 2 (.read 9)⟩
+      | _ => ⟨11,.jump 12 1 (.read 11)⟩
+  -- Both paths in a returning cycle must propagate to every member.
+  for n in [0,3,8] do
+    sample ("my a x = b x\nmy b x = if x == 0: just x else: a (x - 1)\na " ++
+        toString n) 3 fun
+      | 0 => ⟨0,.jump 1 1 (.lit 3 (.num n))⟩
+      | 1 => ⟨4,.jump 5 2 (.read 4)⟩
+      | _ => ⟨7,.branch 8 (.binary 10 .eq (.read 7) (.lit 11 (.num 0)))
+          (.make 12 0 1 (some (.read 7))) (.jump 14 1 (.binary 16 .sub (.read 7) (.lit 17 (.num 1))))⟩
+  sample ("my a x = if x: b x else: just 1\n" ++
+      "my b y = if y: a y else: ok 2\na true") 3 fun
+    | 0 => ⟨0,.jump 1 1 (.lit 4 (.bit true))⟩
+    | 1 => ⟨5,.branch 6 (.read 5) (.jump 9 2 (.read 5))
+        (.make 12 0 1 (some (.lit 14 (.num 1))))⟩
+    | _ => ⟨15,.branch 16 (.read 15) (.jump 19 1 (.read 15))
+        (.make 22 1 0 (some (.lit 25 (.num 2))))⟩
+  sample "my spin x = spin x\ncase spin true: nil -> false, just x -> x" 4 fun
+    | 0 => ⟨0,.cases 1 0 #[2,3] (.jump 4 1 (.lit 5 (.bit true)))⟩
+    | 1 => ⟨6,.jump 7 1 (.read 6)⟩
+    | 2 => ⟨8,.scalar (.lit 9 (.bit false))⟩
+    | _ => ⟨10,.scalar (.read 10)⟩
 
 end ReturnCalls
 

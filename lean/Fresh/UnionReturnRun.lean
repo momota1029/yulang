@@ -102,7 +102,8 @@ def evaluate (f : Exec) (s : Memory) : Term → Result
   | .make _ o k (some e) => next (expr f s e) fun v => .ok (.tagged o k v)
   | .branch _ c a b => next (expr f s c) (test (fun _ => evaluate f s a) (fun _ => evaluate f s b))
   | .jump _ i e => next (expr f s e) (f i)
-  | .cases _ o fs a => (evaluate f s a).bind (dispatch f o fs)
+  | .cases _ o fs a _ => (evaluate f s a).bind (dispatch f o fs)
+  | .absurd _ a => evaluate f s a
   | .abort _ e => next (expr f s e) die
 
 def run (d : Defs) : Nat → Exec
@@ -134,6 +135,15 @@ theorem expr_ok {ds f r} (impl : Implements ds f r) {t ns s} (env : Scoped ds t 
     | ok w => cases w <;> simp [Result.Safe,Matches] at ok <;> exact ok
     | _ => exact ok
 
+theorem never_ok {x : Result} {ds r} (ok : x.Safe ds .scalar r)
+    (empty : r 0 = never) (k u) : x.Safe ds k u := by
+  cases x with
+  | ok v =>
+    cases v with
+    | scalar => exact False.elim (by have h := ok.2; rw [empty] at h; exact h)
+    | tagged => exact False.elim (by cases ok.1)
+  | _ => exact ok
+
 theorem dispatch_ok {ds f r} (impl : Implements ds f r) {t z}
     (ty : Site.Check z ds r t) {v} (ok : Matches ds z.input.kind (z.input.row t) v) :
     (dispatch f z.owner z.arms v).Safe ds z.out.kind (z.out.row t) := by
@@ -151,7 +161,9 @@ theorem dispatch_ok {ds f r} (impl : Implements ds f r) {t z}
     rw [m] at field
     cases field
     simp only [dispatch,↓reduceIte,arm]
-    exact impl _ _ _ _ call w a
+    split at call
+    · exact never_ok (impl i .scalar _ (fun _ => never) call w a) rfl _ _
+    · exact impl _ _ _ _ call w a
 
 theorem evaluate_ok {ds f r} (impl : Implements ds f r) {t ns e}
     (ty : Term.Check ds r t ns e) {s} (env : Scoped ds t ns s) :
@@ -185,7 +197,11 @@ theorem evaluate_ok {ds f r} (impl : Implements ds f r) {t ns e}
                · exact wider (ia at' env) ae as
     | _ => contradiction
   | jump => exact next_ok (expr_ok impl env ty.1) (impl _ _ _ _ ty.2)
-  | cases _ _ _ _ ia => exact bind_ok (ia ty.1 env) fun _ h => dispatch_ok impl ty.2 h
+  | absurd _ a ia =>
+    have h := ia ty.1 env
+    rw [ty.2.1] at h
+    exact never_ok h ty.2.2 _ _
+  | cases _ _ _ _ _ ia => exact bind_ok (ia ty.1 env) fun _ h => dispatch_ok impl ty.2 h
   | abort =>
     apply next_ok (expr_ok impl env ty.1)
     intro v m

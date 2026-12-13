@@ -9747,3 +9747,84 @@ def observed (p : Problem) (i : Nat) := p.run.marks.bind fun t => t.read i
 #guard observed ⟨[(9,.scalar)],[(9,9000000)]⟩ 9000000 == some .scalar
 
 end Fresh.Interval.UnionFlow.Returns.Heads.Tests
+
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.seed_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.edge_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.arms_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Raw.collect_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.model
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Raw.placed
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.discovered
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.discovery
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.canonical
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.reorder
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Agree.add
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Agree.scalar
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.scalar_sim
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.dispatch_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.adapt_check
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.adapt_targets
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.adapt_eval
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Raw.simulation
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.simulation
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.edges_mono
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.members_mono
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.group_congr
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.solution_congr
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.supports_congr
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.lookup_exact
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.lookup_form
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.pack_equal
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.reorder
+#print axioms Fresh.Interval.UnionFlow.Returns.Module.valid_congr
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Raw.reorder
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.complete
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.exact_lookup
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.executes
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.stable
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.end_to_end
+
+#print axioms Fresh.Interval.UnionFlow.Returns.requestEmpty_eq
+#print axioms Fresh.Interval.UnionFlow.Returns.empty_iff
+#print axioms Fresh.Interval.UnionFlow.Returns.never_ok
+
+#print axioms Fresh.Interval.UnionFlow.Module.compile_source
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.same_image
+
+namespace Fresh.Interval.UnionFlow.Returns.Heads.Tests
+
+def layouts : Catalog
+  | 0 => ⟨1,#[0,1]⟩
+  | _ => ⟨2,#[1,2]⟩
+
+def forward (alt : Raw) : Source :=
+  ⟨[0,1,2], fun
+    | 0 => ⟨0,.jump 1 1 (.read 0)⟩
+    | 1 => ⟨3,.branch 4 (.read 3) (.make 6 0 1 (some (.lit 8 (.text "ok")))) alt⟩
+    | _ => ⟨13,.jump 14 2 (.read 13)⟩, layouts⟩
+
+def loop := forward (.jump 9 2 (.read 3))
+def stop := forward (.abort 9 (.lit 10 (.text "stop")))
+def atDepth (m : Source) (b : Bool) :=
+  m.compile.map fun file => drive (load file) 6 0 (.bit b)
+
+#guard (loop.discover.map (· 14)) == some none
+#guard (loop.discover.map (· 1)) == some (some (.named 0))
+#guard (loop.lookup 0 .bool).map Entry.outputs == some [(0,[]),(1,[.str])]
+#guard atDepth loop false == some .timeout
+#guard atDepth stop false == some (.abort "stop")
+#guard atDepth {stop with names := [2,1,0,1]} true == some (.ok (.tagged 0 1 (.text "ok")))
+#guard (forward (.make 9 1 1 (some (.read 3)))).discover.isNone
+
+-- Even an arm with no result must accept its own payload.
+def dispatch (payload : Value) : Source :=
+  ⟨[0,1,2],fun
+    | 0 => ⟨0,.cases 1 0 #[1,2] (.make 4 0 1 (some (.lit 6 payload)))⟩
+    | 1 => ⟨7,.make 8 1 0 (some (.read 7))⟩
+    | _ => ⟨11,.abort 12 (.read 11)⟩, layouts⟩
+
+#guard atDepth (dispatch (.text "bad")) false == some (.abort "bad")
+#guard (dispatch (.num 8)).discover.isSome
+#guard (dispatch (.num 8)).compile.isNone
+
+end Fresh.Interval.UnionFlow.Returns.Heads.Tests
