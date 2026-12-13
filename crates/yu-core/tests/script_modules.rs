@@ -75,6 +75,22 @@ fn imports_preserve_identity_and_report_ambiguity_at_use() {
 }
 
 #[test]
+fn prelude_constructors_participate_in_globs_after_local_and_explicit_names() {
+    let src = "mod names:\n    pub ok=1\n    pub err=2\nuse names::*\n";
+    assert_eq!(run(&format!("{src}my answer=42\nanswer")), ["42"]);
+    for name in ["ok", "err"] {
+        assert_eq!(
+            compile(&format!("{src}{name}")).err().unwrap().cause,
+            Cause::Ambiguous(name.into())
+        );
+    }
+    assert_eq!(run(&format!("{src}use names::ok\nok")), ["1"]);
+    assert_eq!(run(&format!("{src}my err=4\nerr")), ["4"]);
+    assert_eq!(run(&format!("{src}names::err")), ["2"]);
+    assert_eq!(run(&format!("{src}my fail n=n+1\nfail 41")), ["42"]);
+}
+
+#[test]
 fn ordinary_execution_skips_test_modules_and_test_execution_runs_both() {
     let lib = Prelude::standard().unwrap();
     let src = "mod test named:\n    my t = say 1\n    my passing = assert true\nmod test:\n    my t = say 2\n    my anon = assert true\n42";

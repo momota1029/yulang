@@ -199,6 +199,10 @@ impl Scope {
         Ok(())
     }
 
+    pub(super) fn opens_constructor(&self, name: &str) -> bool {
+        self.open.contains_key(name)
+    }
+
     pub(super) fn resolve(
         &self,
         base: &Node,

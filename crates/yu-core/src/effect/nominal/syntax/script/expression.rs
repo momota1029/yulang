@@ -91,11 +91,16 @@ impl Driver<'_> {
                 }
                 match name.as_str() {
                     "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
-                    "ok" | "err"
-                        if env.get(&name).is_none()
-                            && self.globals.get(&name).is_none()
-                            && self.types.resolve(n, None)?.is_some() =>
-                    {
+                    "ok" | "err" => {
+                        if let Some(x) = self.lookup_value(env, &name, n)? {
+                            return Ok(x);
+                        }
+                        let resolved = self.types.resolve(n, None)?;
+                        if !resolved
+                            .is_some_and(|key| self.types.owner("result") == Some(key.owner))
+                        {
+                            return Err(error(n, Cause::Unknown(name)));
+                        }
                         Ok(Data::Symbol(
                             if name == "ok" {
                                 Tag::Ok(None)
@@ -208,11 +213,7 @@ impl Driver<'_> {
             }
             Group::Projection(op, arg) => {
                 let word = tokens(op).next().ok_or_else(|| unsupported(op))?;
-                if let Some(f) = env
-                    .get(word.text())
-                    .or_else(|| self.globals.get(word.text()))
-                    .cloned()
-                {
+                if let Some(f) = self.lookup_value(env, word.text(), op)? {
                     let value = self.group(env, *arg, site)?;
                     return self.supply(env, f, value, op);
                 }

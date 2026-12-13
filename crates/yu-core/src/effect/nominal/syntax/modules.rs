@@ -65,7 +65,7 @@ impl Link {
         };
         loader.collect(None, root, folder)?;
         for (owner, node) in pending {
-            link.import(owner, &node)?;
+            link.import(lib, owner, &node)?;
         }
         Ok(link)
     }
@@ -122,7 +122,7 @@ impl Link {
         Ok(current)
     }
 
-    fn import(&mut self, owner: usize, node: &Node) -> Result<(), Diagnostic> {
+    fn import(&mut self, lib: &Prelude, owner: usize, node: &Node) -> Result<(), Diagnostic> {
         if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
             return Err(unsupported(node));
         }
@@ -155,8 +155,11 @@ impl Link {
             let from = self.namespace(owner, &names, node)?;
             let exports = self.scopes[from].exported.clone();
             for (name, id) in exports {
+                // §2.4. The prelude is an implicit glob. Mark collisions
+                // here, but report them only if lookup reaches this tier.
+                let implicit = lib.exports.opens_constructor(&name);
                 let open = self.scopes[owner].opened.entry(name).or_insert(Some(id));
-                if *open != Some(id) {
+                if implicit || *open != Some(id) {
                     *open = None;
                 }
             }

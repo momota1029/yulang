@@ -360,18 +360,27 @@ impl Driver<'_> {
     }
 
     fn lookup(&self, env: &Env, name: &str, site: &Node) -> Check<Data> {
-        if let Some(x) = env.get(name) {
-            return Ok(x.clone());
-        }
-        let key = self
-            .at(env)
-            .map(|at| at.lookup(name, site))
-            .transpose()?
-            .flatten();
-        self.globals
-            .get(key.as_deref().unwrap_or(name))
-            .cloned()
+        self.lookup_value(env, name, site)?
             .ok_or_else(|| error(site, Cause::Unknown(name.into())))
+    }
+
+    // Consult lexical bindings and resolved module keys before considering
+    // implicit constructors or prefix projections from the prelude.
+    fn lookup_value(&self, env: &Env, name: &str, site: &Node) -> Check<Option<Data>> {
+        if let Some(x) = env.get(name) {
+            return Ok(Some(x.clone()));
+        }
+        if let Some(at) = self.at(env)
+            && let Some(key) = at.lookup(name, site)?
+        {
+            return self
+                .globals
+                .get(&key)
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| error(site, Cause::Unknown(name.into())));
+        }
+        Ok(self.globals.get(name).cloned())
     }
 }
 
