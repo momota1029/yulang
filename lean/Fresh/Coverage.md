@@ -369,6 +369,16 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 各操作につき一つの腕を数える。型付きの値の格納、宣言からの表の構築、
 実行器の命令ごとの対応、探索時間はこの証明に含まない。
 
+[RunScriptErrors](../RunScriptErrors.lean) は外側の `choice` から同じ継続を
+二度再開する。各枝の正常終了、二つの `from` 元の操作、変換先の操作を
+組み合わせ、直接捕捉と `up` を経る場合をそれぞれ三つの初期値で比べる。
+96 件で、入れ子の `case` が選ぶ腕の出力順、答えのリストとその合計を照合する。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptErrors.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-errors
+```
+
 ## 操作固有の型変数と再開
 
 [ScriptEcho](ScriptEcho.lean) は §5.1 の `echo : 'a -> 'a` で、
