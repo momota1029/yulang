@@ -53,9 +53,12 @@ pub fn compile(text: Arc<str>) -> Result<Checked, Diagnostic> {
     Prelude::standard()?.compile(text)
 }
 
-fn parse(text: Arc<str>) -> Result<Node, Diagnostic> {
-    let header = Arc::new(scan_header(text.clone()));
-    let file = parse_file(text.clone(), header, Arc::new(SyntaxEnvironment::empty()));
+fn parse(
+    text: Arc<str>,
+    header: Arc<yu_syntax::HeaderInfo>,
+    env: Arc<SyntaxEnvironment>,
+) -> Result<Node, Diagnostic> {
+    let file = parse_file(text.clone(), header, env);
     if let Some(r) = file.structural_recoveries().first() {
         return Err(Diagnostic {
             range: r.range().clone(),

@@ -87,6 +87,31 @@ theorem read_valid (d) : Preserves (n := n) d (fun _ => False) (fun v => point v
 theorem get_exact (o : Mark n) (v) : get o (make o) v = .ret (some v) := by
   simp [get,handle,make,read,Trace.bind,finish,sub]
 
+/-- Reading the old value requires a stronger property than preservation
+    of its type. A normal unit result cannot supply the payload of a read. -/
+theorem get_iff (o : Mark n) (r : Reference n) (v) :
+    get o r v = .ret (some v) ↔
+      (r.run read).target = o ∧ (r.run read).update v = .ret (.error v) := by
+  unfold get handle
+  by_cases eq : (r.run read).target = o
+  · rw [ite_eq_left eq, and_iff_right eq]
+    cases (r.run read).update v with
+    | ask => simp [Trace.bind]
+    | ret a =>
+      cases a with
+      | error => simp [Trace.bind,finish,sub]
+      | ok a => cases a <;> simp [Trace.bind,finish,sub]
+  · simp [eq,Trace.bind,sub]
+
+/-- A field may ignore the supplied function and preserve the old
+    value. Even quantifying over every row and exit permits this. -/
+theorem valid_without_read (o : Mark n) :
+    ∃ r : Reference n, (∀ d, r.Valid [o] d) ∧ ∀ v, get o r v = .ret none := by
+  refine ⟨⟨fun _ => ⟨o,fun x => .ret (.ok (some x))⟩⟩,?_,?_⟩
+  · exact fun _ _ _ _ _ => ⟨List.mem_singleton_self _,fun _ m => ⟨_,rfl,m⟩⟩
+  · intro v
+    simp [get,handle,Trace.bind,finish,sub]
+
 def wrap (f : Value → Run n) : Callback n :=
   fun v => (f v).bind fun a => .ret (.ok a)
 

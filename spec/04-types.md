@@ -235,10 +235,16 @@ type ref 'e 'a with:                     // companion を伴う nominal 型
 
   例は上の `ref` の `run`: `'f` は struct の引数 `'e 'a` に無いので、`run` の中で `∀'f` になる。
 
-  `ref` の field は `run` **だけ**である（確定, 2026-11-07, ユーザーの決定）。`get` は field にせず、`run` から作る。`sub:` で包み、更新の関数の中で値を `return` で取り出して、後ろを `...`（YadaYada）で埋める（`sub` は要る: `return` を受け取るのは直近の `sub:` だけ。3c.4）。
+  `ref` の field は `run` **だけ**である（確定、2026-11-07、ユーザーの決定）。`get` は `run` を使う method である。更新関数が最初の値を受け取ったら、`return` で直近の `sub` から抜ける（3c.4）。後続の呼び出しや書き戻しは実行しない。
+
+  利用者も独自の `ref` を作れる。`run` の型は、渡した更新関数を呼ぶことまでは保証しない。`run` が値を一度も渡さずに正常終了したときは、その呼び出しの直後でプログラムを異常終了させる。これは章3.2 の範囲外アクセスと同じく effect 行に現れず、`catch` や `wrap` では回復できない（確定、2026-12-13、ユーザーの決定）。`run` 自体の effect は残る。
+
+  次は [prelude](../lib/std/prelude.yu) の例である。`builtin::abort` はこの実装でメッセージを付けて異常終了する、戻り型 `never` の呼び出しである。
 
   ```yulang
-  sub: r.run \a -> { return a; ... }
+  pub r.get() = sub::sub:
+      r.run \a -> sub::return a
+      builtin::abort "ref.get: run returned without calling the callback"
   ```
 
   旧世代の `update_effect` と補助の `act ref_update` は持ち込まない。

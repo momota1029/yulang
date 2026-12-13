@@ -18,7 +18,8 @@
   最後の読み出しを扱う。[定義の照合](../../crates/yu-core/src/effect/nominal/syntax/local.rs) には
   handler と構築関数の指定が必要である。[Lean の命令生成](FoldImage.lean) は解決済みの操作から始まる。
   [VM と Cranelift との比較](../RunLocal.lean) では同じ更新列から Yulang のソースも構成する。
-  二つのソース入力は別々の断片で、任意の `.yu` を推論・実行する入口はない。
+  [異常終了](Fatal.lean) は独自の field のコールバック呼び出し列とリストリテラルへの整数添字で
+  [検査する](../../crates/yu-core/tests/fatal.rs)。任意の `.yu` を推論・実行する入口はない。
 - [effect::Instr::run](../../crates/yu-core/src/effect/vm.rs) は、[Lean が検査・出力した命令](EffectMachineCompile.lean) で
   浅い handler と case を実行する。真偽値を渡し自然数を受け取る操作について、衛生性の印の照合、
   guard の中断と転送、[不変の配列](EffectStackDeck.lean) を共有した複数回の再開に対応する。
@@ -34,7 +35,7 @@
 | 仕様 | Lean にある判断や計算の例 | Rust で未実装、または単相化まで届かない部分 |
 | --- | --- | --- |
 | [§1](../../spec/01-lexical.md)・[§2](../../spec/02-declarations.md) | [呼び出し側の impl 可視性](../Yulang/RoleVisibility.lean) | モジュールをまたぐ名前解決、演算子の宣言、`mod`・`use`・companion・可視性を反映した環境、ファイル間の初期化順 |
-| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 単相化の実行値は整数と真偽値。浮動小数点、文字列、文字、タプル、リスト、spread、Index と範囲外の effect、修飾した dot の展開 |
+| [§3.1–2](../../spec/03-expressions.md) | [literal](../Yulang/LiteralValues.lean)、[Fold](../Yulang/FoldTraversal.lean) | 単相化の実行値は整数と真偽値。浮動小数点、文字列、文字、タプル、一般のリスト、spread、Index 辞書の選択、修飾した dot の展開 |
 | §3.3–5、§3.9 | [引数の判定](EffectArgsCall.lean)、[既定値](EffectArgsDefault.lean)、[部分適用](EffectArgsApply.lean) | 一般のラムダ、クロージャ、カリー化、パイプ、名前つき引数の評価順、先頭の省略可能な record の補完と判定保留 |
 | §3.6–8・[§3b](../../spec/03b-patterns.md) | [case と catch](EffectCasePrincipal.lean)、[開いた variant](EffectOpenSolve.lean)、[pattern の束縛](../Yulang/ScopedCasePatterns.lean) | handler 用の命令では tag、真偽値、束縛、or、guard、操作の転送を実行できる。一般の条件式、同じ tag の payload の合流と網羅性の推論、分割代入、pattern default、再帰群との統合は未接続 |
 | [§3c](../../spec/03c-control.md) | [ループの有限実行](../Yulang/LoopEffects.lean)、[状態の区間](EffectStorage.lean)、[読み出しと再開](ShallowFold.lean) | `for` と制御移動、label、`labeled`、一般の `sub` と `do`、複数の参照や関数に渡した参照、任意の更新式と外部の effect |

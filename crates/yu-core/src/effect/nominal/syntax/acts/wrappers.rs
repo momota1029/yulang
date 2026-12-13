@@ -8,6 +8,7 @@ pub(in crate::effect::nominal::syntax) struct Reader {
     pub family: String,
     pub handler: String,
     pub escape: String,
+    pub abort: std::sync::Arc<str>,
 }
 
 impl Reader {
@@ -33,7 +34,20 @@ impl Reader {
                 K::ColonApplicationTail,
             ],
         )?;
-        let call = one(&action, K::OperatorChain)?;
+        let block = one(&action, K::IndentedStatementBlock)?;
+        let mut body = statements(&block);
+        let call = one(
+            &body.next().ok_or_else(|| unsupported(&block))?,
+            K::OperatorChain,
+        )?;
+        let stop = one(
+            &body.next().ok_or_else(|| unsupported(&block))?,
+            K::OperatorChain,
+        )?;
+        if body.next().is_some() {
+            return Err(unsupported(&block));
+        }
+        let abort = super::super::prelude::abort_message(&stop)?;
         let [obj, field, arg] = children(
             &call,
             [K::IdentifierExpression, K::FieldTail, K::MlArgument],
@@ -41,9 +55,10 @@ impl Reader {
         if identifier(&r)? != identifier(&obj)? {
             return Err(unsupported(&obj));
         }
-        let (x, body) = lambda(&strip(&argument(&arg)?)?)?;
+        let (param, body) = lambda(&strip(&argument(&arg)?)?)?;
+        let x = identifier(&param)?;
         let [p, op, v] = children(&body, [K::IdentifierExpression, K::PathTail, K::MlArgument])?;
-        if identifier(&p)? != identifier(&parent)? || local(&argument(&v)?)? != x {
+        if x == "_" || identifier(&p)? != identifier(&parent)? || local(&argument(&v)?)? != x {
             return Err(unsupported(&body));
         }
         Ok((
@@ -53,24 +68,51 @@ impl Reader {
                 family: identifier(&parent)?,
                 handler: identifier(&handler)?,
                 escape: identifier(&op)?,
+                abort,
             },
         ))
     }
 }
 
-pub(super) fn factory(act: &Act, expr: &Node) -> Result<Factory, Diagnostic> {
+pub(in crate::effect::nominal::syntax) struct Construction {
+    pub owner: Node,
+    pub field: Node,
+    pub lambda: Node,
+    pub body: Node,
+}
+
+pub(in crate::effect::nominal::syntax) fn construction(
+    expr: &Node,
+) -> Result<Construction, Diagnostic> {
     let [owner, arg] = children(expr, [K::IdentifierExpression, K::MlArgument])?;
     let record = one(&argument(&arg)?, K::BracedStatementBlockExpression)?;
     let init = one(&one(&record, K::Statement)?, K::OperatorChain)?;
     let [label, rhs] = children(&init, [K::IdentifierExpression, K::ColonApplicationTail])?;
-    let (f, body) = lambda(&one(&rhs, K::OperatorChain)?)?;
+    let expr = one(&rhs, K::OperatorChain)?;
+    let (lambda, body) = lambda(&expr)?;
+    Ok(Construction {
+        owner,
+        field: label,
+        lambda,
+        body,
+    })
+}
+
+pub(super) fn factory(act: &Act, expr: &Node) -> Result<Factory, Diagnostic> {
+    let Construction {
+        owner,
+        field: label,
+        lambda,
+        body,
+    } = construction(expr)?;
+    let f = identifier(&lambda)?;
     let [save, operand] = children(&body, [K::IdentifierExpression, K::MlArgument])?;
     let invoke = strip(&argument(&operand)?)?;
     let [callee, payload] = children(&invoke, [K::IdentifierExpression, K::MlArgument])?;
     let read = strip(&argument(&payload)?)?;
     let [load, unit] = children(&read, [K::IdentifierExpression, K::CallTail])?;
     empty_call(&unit)?;
-    if identifier(&callee)? != f || act.operations.contains_key(&f) {
+    if f == "_" || identifier(&callee)? != f || act.operations.contains_key(&f) {
         return Err(unsupported(&callee));
     }
     let load = act.operation(&load)?;
@@ -88,14 +130,14 @@ pub(super) fn factory(act: &Act, expr: &Node) -> Result<Factory, Diagnostic> {
     })
 }
 
-fn lambda(expr: &Node) -> Result<(String, Node), Diagnostic> {
+fn lambda(expr: &Node) -> Result<(Node, Node), Diagnostic> {
     let f = one(expr, K::LambdaExpression)?;
     if !tokens(&f)
         .map(|t| t.kind())
         .eq([K::Backslash, K::Identifier, K::Arrow])
-        || identifier(&f)? == "_"
     {
         return Err(unsupported(&f));
     }
-    Ok((identifier(&f)?, one(&f, K::OperatorChain)?))
+    let body = one(&f, K::OperatorChain)?;
+    Ok((f, body))
 }

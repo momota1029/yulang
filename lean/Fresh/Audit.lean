@@ -54,6 +54,7 @@ import Fresh.RefInterval
 import Fresh.FieldProjection
 import Fresh.FieldScalar
 import Fresh.FoldImage
+import Fresh.Fatal
 import Fresh.LogicFair
 
 open Fresh
@@ -8683,6 +8684,8 @@ end Fresh.Effect.Branch.Nominal
 #print axioms Fresh.Effect.Branch.Ref.handled
 #print axioms Fresh.Effect.Branch.Ref.read_valid
 #print axioms Fresh.Effect.Branch.Ref.get_exact
+#print axioms Fresh.Effect.Branch.Ref.get_iff
+#print axioms Fresh.Effect.Branch.Ref.valid_without_read
 #print axioms Fresh.Effect.Branch.Ref.wrap_valid
 #print axioms Fresh.Effect.Branch.Ref.update_exact
 #print axioms Fresh.Effect.Branch.Ref.Call.interval
@@ -8757,6 +8760,7 @@ end Fresh.Effect.Branch.FieldScalar
 #print axioms Fresh.Effect.Fold.shallow
 #print axioms Fresh.Effect.Fold.escape_exact
 #print axioms Fresh.Effect.Fold.escape_read
+#print axioms Fresh.Effect.Fold.read_no_fallthrough
 #print axioms Fresh.Effect.Fold.read_exact
 #print axioms Fresh.Effect.Fold.read_handled
 #print axioms Fresh.Effect.Fold.read_then
@@ -8803,3 +8807,31 @@ private def emitAs (bs : List Branch.FieldScalar.Body) (t : Interval.Named.Term)
 #guard emitAs [.bit true,.arg] .any =
   some ⟨[(0,.one (.ret (.const 1)))],[.intBool 0]⟩
 end Fresh.Effect.Fold.Tests
+
+#print axioms Fresh.Effect.Fatal.no_continuation
+#print axioms Fresh.Effect.Fatal.no_handler
+#print axioms Fresh.Effect.Fatal.no_wrap
+#print axioms Fresh.Effect.Fatal.no_effect
+#print axioms Fresh.Effect.Fatal.index_exact
+#print axioms Fresh.Effect.Fatal.index_stop
+#print axioms Fresh.Effect.Fatal.index_pure
+#print axioms Fresh.Effect.Fatal.stored
+#print axioms Fresh.Effect.Fatal.supplied
+#print axioms Fresh.Effect.Fatal.ignored
+#print axioms Fresh.Effect.Fatal.first
+#print axioms Fresh.Effect.Fatal.same_fault
+#print axioms Fresh.Effect.Fatal.safe_field_can_stop
+
+namespace Fresh.Effect.Fatal.Tests
+private def inspect (t : Run 1 Nat) : Nat :=
+  match t with
+  | .ret (.ok x) => x
+  | .ret (.error _) => 99
+  | .ask .. => 100
+#guard inspect (index "bad" [10,20] 1) == 20
+#guard inspect (index "bad" [10,20] (-1)) == 99
+#guard inspect (index "bad" [10,20] 2) == 99
+#guard inspect (index "bad" [] 0) == 99
+#guard inspect (read (raw ⟨0,0⟩) "bad" (invoke [42,7])) == 42
+#guard inspect (read (raw ⟨0,0⟩) "bad" (invoke [])) == 99
+end Fresh.Effect.Fatal.Tests

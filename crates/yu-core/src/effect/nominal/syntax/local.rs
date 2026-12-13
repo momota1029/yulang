@@ -2,11 +2,11 @@
 //! explicitly. The callable field, operation marks, arm code and escape
 //! are obtained from declarations, never selected by spelling here.
 use super::{
-    Cause, Diagnostic, K, Prelude,
+    Cause, Diagnostic, K, Node, Prelude,
     acts::{Factory, Ty},
     error,
     expressions::constant,
-    one, parse, unsupported,
+    one, unsupported,
 };
 use crate::{
     effect::{
@@ -14,11 +14,14 @@ use crate::{
         field::{Field, Return, callbacks::Body},
         fold::{Arm, Atom, Fold, Source, Table},
     },
+    fatal::Exit,
     interval::{Base, Problem, Solution, Term},
     mono,
 };
 use std::{collections::HashSet, sync::Arc};
 
+mod direct;
+mod index;
 mod surface;
 use surface::{binding, lookup};
 
@@ -45,6 +48,7 @@ pub struct Scope<'a> {
     factory: &'a Factory,
     field: Field,
     reader: &'a str,
+    abort: &'a Arc<str>,
     center: u64,
 }
 
@@ -124,12 +128,37 @@ impl Prelude {
             factory,
             field,
             reader: name,
+            abort: &reader.abort,
             center,
         })
     }
 }
 
 impl Scope<'_> {
+    /// Specialize a closed local program. An abort is generated code,
+    /// never a type diagnostic or a request to a surrounding handler.
+    pub fn specialize(
+        &self,
+        text: Arc<str>,
+        target: Term,
+        problem: Problem,
+    ) -> Result<Exit<Program>, Diagnostic> {
+        let root = self.prelude.parse(text)?;
+        let first = root.children().next().ok_or_else(|| unsupported(&root))?;
+        if first.kind() == K::BindingStatement && direct::plain(&first) {
+            return self.direct(&root, target, problem);
+        }
+        if first.kind() == K::OperatorChain
+            && first
+                .children()
+                .next()
+                .is_some_and(|n| n.kind() == K::ListExpression)
+        {
+            return self.prelude.subscript(&root, self.center, target, problem);
+        }
+        self.stateful(&root, target, problem).map(Exit::Return)
+    }
+
     /// Collect the initializer, every callback and the final read in
     /// one problem. Emission is conditional on a common solution and
     /// on the absence of a forwarded request.
@@ -137,15 +166,23 @@ impl Scope<'_> {
         &self,
         text: Arc<str>,
         target: Term,
+        problem: Problem,
+    ) -> Result<Program, Diagnostic> {
+        self.stateful(&self.prelude.parse(text)?, target, problem)
+    }
+
+    fn stateful(
+        &self,
+        root: &Node,
+        target: Term,
         mut problem: Problem,
     ) -> Result<Program, Diagnostic> {
-        let root = parse(text)?;
         let mut rest = root.children();
-        let first = rest.next().ok_or_else(|| unsupported(&root))?;
+        let first = rest.next().ok_or_else(|| unsupported(root))?;
         let mut single = None;
         let (name, expr) = if first.kind() == K::OperatorChain {
             if rest.next().is_some() {
-                return Err(unsupported(&root));
+                return Err(unsupported(root));
             }
             let (name, expr, body) = self.explicit(&first)?;
             if let Ok(block) = one(&body, K::BracedStatementBlockExpression) {
@@ -194,7 +231,7 @@ impl Scope<'_> {
                     .map_err(|e| error(&line, Cause::Unhandled(e.mark)))?;
                 let solution = problem
                     .prepare()
-                    .ok_or_else(|| error(&root, Cause::InconsistentTypes))?;
+                    .ok_or_else(|| error(root, Cause::InconsistentTypes))?;
                 let image = result.image(&initial).ok_or_else(|| unsupported(&line))?;
                 return Ok(Program {
                     initial,
@@ -223,6 +260,32 @@ impl Scope<'_> {
                 },
             );
         }
-        Err(unsupported(&root))
+        Err(unsupported(root))
     }
+}
+
+fn literal(expr: &Node, expected: Term, problem: &mut Problem) -> Result<Atom, Diagnostic> {
+    let (base, value) = match constant(expr)? {
+        Value::Int(x) => (Base::Int, Atom::Int(x)),
+        Value::Bit(x) => (Base::Bool, Atom::Bit(x)),
+        _ => return Err(unsupported(expr)),
+    };
+    problem.inequalities.push((Term::Atom(base), expected));
+    Ok(value)
+}
+
+fn closed(root: &Node, problem: Problem, result: Exit<Atom>) -> Result<Exit<Program>, Diagnostic> {
+    let solution = problem
+        .prepare()
+        .ok_or_else(|| error(root, Cause::InconsistentTypes))?;
+    Ok(result.map(|atom| {
+        let initial = mono::Value::Num(0.into());
+        let image = atom.image(&initial).expect("scalar literal");
+        Program {
+            initial,
+            image,
+            solution,
+            visits: 1,
+        }
+    }))
 }

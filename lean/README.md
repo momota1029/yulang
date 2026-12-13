@@ -1046,10 +1046,13 @@ Indexの内部lookupとFold用cursorが同じ順序の要素を観測する。`l
 回答済みQ9・Q10に対応する `NominalListIndex` は任意精度整数を受け取り、
 `integerIndex_some_iff` により成功と `0 ≤ i < length` を同値にする。
 負数は末尾相対にせず、`integerIndex_cursor` が非負indexと同じFold cursorの観測を保つ。
+現行の [章3.2](../spec/03-expressions.md) で無効な添字が引き起こす異常終了は
+[Fresh.Fatal](Fresh/Fatal.lean) が扱う。以下の error 変換は旧仕様を明示的に選んだ場合の定理である。
+
 `effectIndex` は無効indexを既存の非再開error要求に変え、`wrap_effectIndex` が通常の
 error wrapperで成功値または指定された範囲外errorが得られることを示す。
 汎用定理は任意の `ErrorEffects.Encoding` と `Int → Error` を引数に取る。
-回答済みQ12は `error index_err: out_of_range int` と無効だったindexのpayloadを確定した。
+旧 Q12 の例では `error index_err: out_of_range int` と無効だった index の payload を使った。
 `NominalListIndexError` は任意の外部signatureと直和を取り、PayloadがInt・ResponseがEmptyの
 一つの解決済みoperation、`Cases`、正しい `Encoding` を具体化する。
 `invalid_index` は任意の無効indexについて、負・空list・上限超過のいずれも同じoperationへ
@@ -1620,7 +1623,7 @@ lake env lean --trust=0 --run RunRegularInference.lean
 | `Yulang.FoldListSpread` / `FoldListSpreadFinite` | source評価と辞書走査の順序付け、各partのitem型とsource/走査行のunion、局所契約と独立型判断から全有限prefixの安全性/progress、返る場合の要素型、任意の途中走査で後続source保持、独立data型判断・環境・変換契約から旧/新の同一返却列・同順同回数のsource trace | 高階source Foldからの意味保存・method table検証、source推論/辞書elaboration、観測signatureからsource effectへの翻訳、Q14のcast境界 |
 | `Yulang.FoldListSpreadRoles` | acceptedなrigid container/item slotから実spread型判断へ、型付きregistryの選択bodyによるitem型・source/走査行union、任意の同goal Dictionaryとのdriver/行の一致 | source Fold goal/associated typeのencoding、source methodから型付きregistryへの生成・意味保存、既存evidenceの再利用、source for_inと全推論器への接続 |
 | `Yulang.FoldListSpreadDivergence` | 局所Safe・有効stateでdoneにならない条件から全有限prefixで後続source保持・行保存・非返却、型付き非空literal内の無限repeatと安全性の共存 | 任意のsource Fold本体の非停止判定、source method/protocol対応、停止性を含む全sourceの主張 |
-| `Yulang.NominalListViews` / `NominalListIndex` | 同じlistに対するcursor・index・foldの一致、整数indexの成功と有効区間の同値、無効indexの非再開error要求、既存wrapとの一致 | sourceのFold/Index辞書の選択・署名と本文の対応、source名/宣言identityから解決済みerror familyへのelaboration |
+| `Yulang.NominalListViews` / `NominalListIndex` | 同じlistに対するcursor・index・foldの一致、整数indexの成功と有効区間の同値、旧モデルでの無効indexの非再開error要求、既存wrapとの一致 | sourceのFold/Index辞書の選択・署名と本文の対応、source名/宣言identityから解決済みerror familyへのelaboration |
 | `Yulang.NominalListIndexError` | Q12の解決済みInt/Empty宣言・Cases・Encoding、任意Intの成功区間、全無効原因で同一operation/原index payload、abortiveなbind、wrap/catchとの完全等式と残余行上界 | source名と宣言identityの解決、source Index辞書・本文へのelaboration、統一推論器への行の組込み |
 | `Yulang.NominalDataConstructionExamples` | 解決済みnominal構築式、任意整数から計算するstruct/enum/list payloadの型付けと実評価・全訪問列 | 宣言のlookup・型引数・payload宣言型の検査、source constructor default・castの挿入 |
 | `Yulang.MultiOperationHandlers` / `MultiOperationHandlerTyping` / `MultiOperationHandlerInference` / `MultiOperationHandlerExamples` | 有限の複数operation表と1つのvalue arm、shallow/multi-shot、重みを保つdispatch、incoming maskの静的拒否、独立型判断とcheckerの同値、型付けから全request/returnの安全性、入れ子化で意味が変わる反例 | 一様Atom以外のoperation署名、operation-local多相、source patternから束縛付きarm表への翻訳、sourceからmaskを求めるelaboration、全言語の主型推論・再帰の安全性 |

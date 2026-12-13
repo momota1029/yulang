@@ -9,6 +9,7 @@ use yu_core::{
         Cause, Prelude,
         local::{Bindings, Scope},
     },
+    fatal::{Exit, index},
     interval::{Problem, Term},
     mono::{Image, Outcome, Value},
 };
@@ -29,6 +30,10 @@ fn main() -> ExitCode {
         check(&scope);
         return ExitCode::SUCCESS;
     }
+    if arg.as_deref() == Some("--check-fatal") {
+        check_fatal(&scope);
+        return ExitCode::SUCCESS;
+    }
     let text = match io::read_to_string(io::stdin().lock()) {
         Ok(src) => src,
         Err(e) => {
@@ -36,8 +41,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let program = match scope.compile(text.into(), Term::Any, Problem::default()) {
-        Ok(program) => program,
+    let program = match scope.specialize(text.into(), Term::Any, Problem::default()) {
+        Ok(Exit::Return(program)) => program,
+        Ok(Exit::Abort(message)) => {
+            if arg.as_deref() == Some("--image") {
+                println!("{}", serde_json::json!({"Abort": message}));
+                return ExitCode::SUCCESS;
+            }
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
         Err(e) => {
             eprintln!("{:?} at {:?}", e.cause, e.range);
             return ExitCode::FAILURE;
@@ -94,5 +107,61 @@ fn check(scope: &Scope<'_>) {
     println!(
         "local handlers: {} images and results, {} rejections matched Lean",
         counts[0], counts[1]
+    );
+}
+
+#[derive(Deserialize)]
+struct Reads {
+    source: String,
+    xs: Vec<u64>,
+    i: String,
+    first: Option<u64>,
+    item: Option<u64>,
+}
+
+fn check_fatal(scope: &Scope<'_>) {
+    let mut counts = [0usize; 4];
+    for (n, line) in io::stdin().lock().lines().enumerate() {
+        let r: Reads = serde_json::from_str(&line.unwrap()).unwrap();
+        let code = scope
+            .specialize(r.source.into(), Term::Any, Problem::default())
+            .unwrap();
+        match (code, r.first) {
+            (Exit::Return(p), Some(v)) => {
+                assert_eq!(
+                    execute(p.image, p.initial),
+                    Value::Num(v.into()),
+                    "field {n}"
+                );
+                counts[0] += 1;
+            }
+            (Exit::Abort(_), None) => counts[1] += 1,
+            _ => panic!("wrong field outcome at {n}"),
+        }
+        let source = format!("{:?}[{}]", r.xs, r.i);
+        let plan = scope
+            .specialize(source.into(), Term::Any, Problem::default())
+            .unwrap();
+        match (plan, index(&r.xs, &r.i.parse().unwrap()), r.item) {
+            (Exit::Return(p), Exit::Return(v), Some(expected)) => {
+                assert_eq!(
+                    execute(p.image, p.initial),
+                    Value::Num(expected.into()),
+                    "compiled index {n}"
+                );
+                assert_eq!(*v, expected, "index {n}");
+                counts[2] += 1;
+            }
+            (Exit::Abort(actual), Exit::Abort(expected), None) => {
+                assert_eq!(actual, expected, "index failure {n}");
+                counts[3] += 1;
+            }
+            _ => panic!("wrong index outcome at {n}"),
+        }
+    }
+    assert!(counts.iter().all(|n| *n > 0));
+    println!(
+        "reads: {} returned, {} aborted; indices: {} returned, {} aborted matched Lean",
+        counts[0], counts[1], counts[2], counts[3]
     );
 }

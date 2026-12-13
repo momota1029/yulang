@@ -73,6 +73,15 @@ theorem escape_read (load save exit : Mark n) (apart : load ≠ exit)
     escape exit (modify load save (fun v => (send exit v).bind (rest v))) = send load 0 := by
   simp [escape,modify,send,Trace.bind,Trace.handle,apart]
 
+/-- The producer invokes the callback before returning unit. Even an
+    arbitrary computation following the field call and an arbitrary
+    normal arm of the enclosing catch cannot affect the read. -/
+theorem read_no_fallthrough (load save exit : Mark n) (apart : load ≠ exit)
+    (after normal : Nat → Trace n Nat) :
+    ((modify load save (send exit)).bind after).handle exit (fun _ => true) normal
+      (fun a _ => .ret a) = send load 0 := by
+  simp [modify,send,Trace.bind,Trace.handle,apart]
+
 def read (load save exit : Mark n) :=
   escape exit (modify load save (fun v => send exit v))
 

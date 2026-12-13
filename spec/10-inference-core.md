@@ -1724,10 +1724,10 @@ registryに受理されたground boundaryからそのcodeを合成・検証す�
 
 **残る義務:** source nominal宣言の存在・型引数・payload宣言型の検査、固定field/default/castのelaboration、
 sourceから保留siteと具体構築ASTを導出するpass、ground boundaryから型付きpure conversionの合成、
-Fold/Indexのsource辞書解決と本文の対応、sourceのindex error宣言identityから内部familyへの接続。
+Fold/Indexのsource辞書解決と本文の対応。
 内部の `Nat → Option Value` はsourceのAPIを選ぶための決定ではない。
 
-### 10.36.1 回答済みQ9・Q10：整数indexとerror effect
+### 10.36.1 整数indexと異常終了
 
 `NominalListIndex` は既存のNat lookupを任意精度Intへ接続する。
 任意の値型・有限list・整数位置について、`integerIndex_some_iff` は成功値の存在を
@@ -1736,35 +1736,20 @@ Fold/Indexのsource辞書解決と本文の対応、sourceのindex error宣言id
 `negative_index_invalid` はすべての負数を拒否し、機械整数の上限は導入しない。
 `integerIndex_cursor` は任意の自然数位置で同じFold cursorの次要素・残りsuffixと一致する。
 
-任意のoperation署名、非再開error宣言 `Cases` とその正しい `Encoding`、
-`outOfRange : Int → Error`、有限list、整数位置について、`effectIndex` は
-成功時に要素を返し、失敗時に指定されたerror要求を起こす。
-`effectIndex_returns_iff`、`effectIndex_invalid`、`effectIndex_bounded` は
-成功の必要十分条件、無効時の実際の要求木等号、error行による全要求の上界を示す。
-`wrap_effectIndex` は既存のerror wrapperによる観測を
-`ok value` または `error (outOfRange i)` に一致させる。
+[Fresh.Effect.Fatal](../lean/Fresh/Fatal.lean) はこの判定から値を返すか異常終了する。
+`index_stop` は異常終了と有効区間の外にあることの同値を示す。`index_pure` は
+読み出しが operation を起こさないことを示す。`no_continuation`、`no_handler`、`no_wrap`
+により、異常終了したプログラムは後続も handler の腕も実行せず、結果値も作らない。
+内部の Option は source の返り値に現れない。章3.2、章4.6、章8.1 の規則による
+（2026-12-13、ユーザーの決定）。
 
-回答済みQ12により、3.2の宣言は `error index_err: out_of_range int`、payloadは無効だったindexで確定した。
-ここまでの汎用定理は任意の正しいencodingとerror構成を扱うため、その主張は保つ。
-`NominalListIndexError` は任意の外部operation署名を保った直和familyに、PayloadがInt・ResponseがEmptyの
-`outOfRange` を加え、`Cases` と正しい `Encoding` を具体構成する。
-`encoded_operation`・`encoded_payload`・`encoding_roundtrip` は任意の外部署名と任意の整数/errorについて
-同じoperation、元の整数、宣言との往復を示す。
-任意の座標数・外部署名・有限list・整数に対し、`index_success_iff` は成功と有効区間を同値にする。
-`invalid_index` は有効区間の否定だけから、同じraw operation・元のInt payload・Empty responseの要求木等号を導く。
-`negative_index`・`empty_index`・`upper_index` はそれぞれの原因の全称的な系であり、
-`invalid_bind` は任意の後続が失敗後に実行されないことを示す。
+旧 Q10・Q12 のうち失敗を `index_err::out_of_range` で扱った箇所はこの決定で置き換えた。
+旧モデルの関数 `NominalListViews.effectIndex` と
+`NominalListIndexError` の定理は、明示的に error effect に変換した計算に関する結果である。
+現行の添字アクセスにはこの変換を挿入しない。
 
-外部keyがdecidable equalityを持つとき、`wrap_index` は任意のlistとIntについて通常要素か
-`error (outOfRange i)` への完全等式を、`catch_index` は任意のreturn arm・範囲外armについて
-通常要素をreturn armへ渡すか元のiを範囲外armへ渡す完全等式を示す。
-`catch_index_via_wrap` は同じ観測をwrapとresultの分岐でも得ることを示す。
-`index_bounded` はsourceの要求を単一のraw error行で抑え、`wrap_index_bounded_empty` は捕捉後の空行を示す。
-`catch_index_bounded` は両armが共通行で有界という全値・全整数の前提から、捕捉結果もその行で有界と示す。
-
-**残る義務:** source文字列と宣言identityからこのlocal familyへの意味保存、
-sourceのIndex辞書・本文のelaboration、全型推論器へのeffect行の組込み。
-内部Optionをsourceの返り値にはしていない。
+**残る義務**は source の Index 辞書の選択と本体の elaboration、
+および任意の式を含むプログラムからこの判断への意味保存である。
 
 ### 10.36.2 保留siteの実行から具体構築ASTへの接続
 
@@ -1808,7 +1793,7 @@ source評価器・変換・部分列・chunk列について、この判断から
 `data_typed_views` は同じdata型判断・環境適合性・変換契約と任意の解決済みnominal metadataから、
 具体list評価とnominal構築結果が同一の要素列を持つこと、Foldがその順を保つこと、
 全自然数位置でcursorの次要素と内部Indexおよび残りsuffixが一致することを導く。
-公開Int indexの無効時errorは10.36.1の契約を保ち、この内部lookupへ置き換えない。
+公開Int indexの無効時の異常終了は10.36.1の契約を保ち、この内部lookupへ置き換えない。
 
 回答済みQ13・決定45により、sourceのspread対象は任意のFoldであり、forと同じ辞書・effectを使う。
 ここでの核は既に有限listへ解決された特別な場合であり、一般のFoldの有限性は要求しない。

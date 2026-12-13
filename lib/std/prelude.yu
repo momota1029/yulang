@@ -1,3 +1,5 @@
+pub prefix (-) 8.0.0 = builtin::negate
+
 pub enum opt 'a = nil | just 'a
 pub use opt::*
 
@@ -13,7 +15,9 @@ pub act sub 'a:
 pub type ref 'e 'a with:
     struct self:
         run: ('a -> ['f] 'a) -> ['e, 'f] ()
-    pub r.get() = sub::sub: r.run \a -> sub::return a
+    pub r.get() = sub::sub:
+        r.run \a -> sub::return a
+        builtin::abort "ref.get: run returned without calling the callback"
 
 pub act var 'a:
     pub get: () -> 'a

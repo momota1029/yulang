@@ -90,8 +90,8 @@ xs[0]
 - 存在しない field を読む（`{x: 1}.y`）のはコンパイル時の型エラーで、実行時エラーにはしない（確定, 2026-11-04）。
 - `p.x` は field selection、または method。まず receiver の型に結びついた field と method を探し、次に role の method と effect 行の method を探す。
 - `xs[0]` は index で、`xs.index 0` のように field selection と application に落ちる。`[ ]` は `Index` role の `index` への糖衣で、`Index` を実装した型なら何でも使える（list・map・`str` など）。
-  list の index が有効なのは `0 ≤ i < length` のときだけで、**負の index は無効**である（末尾相対にはしない。確定, 2026-11-06）。`[10, 20][-1]` は有効な位置を指さない。無効な index（範囲外、空の list、負）は、**名前つきの error effect** として起こる（確定, 2026-11-06）。`xs[i]` の型の effect 行にその error が載り、`catch` で捕まえられ、`wrap` で `result` に戻せる（章5.7）。型は重くなるが、利用者が書かなければならない型は少ない。error が増えたときにまとめて扱う仕組み（`errors` のようなもの）は、将来の拡張として検討する。
-  effect の名前と payload は確定（確定, 2026-11-06）: `error index_err: out_of_range int`。payload は無効だった index で、負の index・空の list・上限超過のどれも、同じ operation で扱う。
+  list の index が有効なのは `0 ≤ i < length` のときだけで、**負の index は無効**である（末尾相対にはしない。確定, 2026-11-06）。`[10, 20][-1]` は有効な位置を指さない。無効な index（負、空の list、上限以上）での読み出しはプログラムを異常終了させる。範囲外アクセス自体は effect 行に何も加えない。`catch` で捕捉できず、`wrap` で `result` に変換できない。対象や添字の式を評価するときの effect は通常どおり残る。
+  この規則は旧 `index_err::out_of_range` の扱いを置き換える（確定、2026-12-13、ユーザーの決定。章4.6 の読み出し失敗も同じ異常終了になる）。
   `xs [0]` と空白を空けると、`xs` に list literal `[0]` を適用する裸 application になり、index にはならない（`f(x)` と `f (x)` の区別と同じ。確定, 2026-11-04）。
 - `x.foo::bar` は「`foo::bar` を `x` に適用する」method の糖衣（`foo::bar x`）で、field を取ってから path を進む意味ではない（確定, 2026-11-04）。
   field を取ってから path を進みたいときは `(x.foo)::bar` と括弧で包む。同名の method が複数あるときに、path で指定して呼ぶ用途が想定される（用途は推測）。

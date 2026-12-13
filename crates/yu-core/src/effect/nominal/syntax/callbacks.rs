@@ -3,7 +3,7 @@
 use super::{
     Argument, Cause, Diagnostic, FieldError, K, Node, Prelude, error,
     expressions::{argument, strip},
-    identifier, one, parse, tokens, unsupported,
+    identifier, one, tokens, unsupported,
 };
 use crate::{
     effect::{
@@ -40,7 +40,7 @@ impl Prelude {
         receiver: Receiver<'_>,
         problem: Problem,
     ) -> Result<Calls, Diagnostic> {
-        let root = parse(text)?;
+        let root = self.parse(text)?;
         let owner = self
             .exports
             .structures

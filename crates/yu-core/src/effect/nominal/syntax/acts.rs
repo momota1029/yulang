@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 mod handlers;
 mod wrappers;
-pub(super) use wrappers::Reader;
+pub(super) use wrappers::{Reader, construction};
 
 #[derive(Default)]
 pub(super) struct Act {

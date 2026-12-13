@@ -16,6 +16,14 @@ my read_text_or_label path = catch read_text path:
 - 型を消去した catch-all（`catch _ -> ...`）や、任意の `Display` を実行時に dispatch する仕組みは**ない**。anyhow 風の境界は意図的に提供しない。
 - 各エラーは effect 行の中で具体的な型を保つので、発火元と handler を型から特定できる。
 
+### 回復できない異常終了　〔確定〕
+
+[範囲外アクセス](03-expressions.md) と [値を受け取れなかった参照の読み出し](04-types.md) は、
+プログラムを異常終了させる。どちらも operation を起こさず、継続は再開できない。
+`catch` の操作の腕にも通常終了の腕にも入らず、`wrap` で値を取り出すこともできない。
+
+出典は 2026-12-13 のユーザーの決定。
+
 ## 8.2 `fail`　〔仮採用〕
 
 ```yulang
