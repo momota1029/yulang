@@ -26,6 +26,7 @@ pub(super) fn compile(
     sites: Vec<Node>,
     methods: &Methods,
     fuel: usize,
+    bindings: &[super::Binding],
 ) -> Result<Program, Diagnostic> {
     let n = source.len();
     let graph = Graph::new(&source, entry.first_function());
@@ -80,7 +81,8 @@ pub(super) fn compile(
         .enumerate()
         .map(|(i, f)| f.ok_or_else(|| unsupported(&build.sites[i])))
         .collect::<Result<_, _>>()?;
-    Program::compile(functions).map_err(|d| error(&build.sites[d.function], Cause::Branch(d.error)))
+    Program::closed(functions, bindings)
+        .map_err(|d| error(&build.sites[d.function], Cause::Branch(d.error)))
 }
 
 struct Job<'a> {
@@ -163,6 +165,8 @@ impl Build<'_> {
         Ok(match e {
             Draft::Literal(x) => Expr::Literal(x.clone()),
             Draft::Read(i) => Expr::Read(*i),
+            Draft::Capture(pos) => Expr::Capture(*pos),
+            Draft::CapturedIndex(pos, key) => Expr::CapturedIndex(*pos, recur(key)?),
             Draft::Call(i, a) => {
                 let arg = recur(a)?;
                 if self.graph.open(*i) {

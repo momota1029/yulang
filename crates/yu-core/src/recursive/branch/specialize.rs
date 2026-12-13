@@ -13,8 +13,18 @@ pub(super) fn link(
     rows: Vec<Function>,
     signatures: &[Profile],
     layouts: Layouts,
-) -> Executable {
+    public: usize,
+) -> Result<Executable, super::Diagnostic> {
     let mut check = Check::default();
+    for (i, sig) in signatures.iter().enumerate().skip(public) {
+        check.globals.push(
+            sig.apply(Union::atom(Base::Bool))
+                .ok_or(super::Diagnostic {
+                    function: i,
+                    error: super::Error::Inconsistent,
+                })?,
+        );
+    }
     let mut cuts = super::compact::Cuts::default();
     let bodies = code
         .into_iter()
@@ -23,6 +33,9 @@ pub(super) fn link(
         .map(|(i, ((code, invocations), row))| {
             check.has_stop = false;
             let entries = KINDS.map(|a| {
+                if i >= public && a != Base::Bool {
+                    return None;
+                }
                 let returns = signatures[i].apply(Union::atom(a))?;
                 let mut calls = Vec::with_capacity(invocations);
                 let ty = check
@@ -42,11 +55,22 @@ pub(super) fn link(
             body
         })
         .collect();
-    Executable(Image { bodies, layouts })
+    let image = Image {
+        bodies,
+        layouts,
+        initializers: signatures.len() - public,
+    };
+    image.ordered().map_err(|e| super::Diagnostic {
+        function: e.function,
+        error: super::Error::Inconsistent,
+    })?;
+    Ok(Executable(image))
 }
 
 #[derive(Default)]
 pub(super) struct Check {
+    pub(super) globals: Vec<Mask>,
+    shared: std::collections::HashMap<super::ListSpan, Union>,
     has_stop: bool,
     stack: Vec<Mask>,
     // Cache by the last slot, truncating whenever that slot can change.
@@ -137,6 +161,22 @@ impl Check {
                 I::Push(ref v) => Mask::Scalar(Union::atom(v.kind())),
                 I::Action(ref action) => Mask::Scalar(action.result),
                 I::Load(i) => self.stack.get(i)?.clone(),
+                I::Capture(i) => self.globals.get(i)?.clone(),
+                I::CapturedIndex(span) => {
+                    self.need(Base::Int)?;
+                    let elements = if let Some(&ty) = self.shared.get(&span) {
+                        ty
+                    } else {
+                        let mut ty = Union::NEVER;
+                        for cell in span.slots(&self.globals)? {
+                            let Mask::Scalar(u) = cell else { return None };
+                            ty = ty.join(*u);
+                        }
+                        self.shared.insert(span, ty);
+                        ty
+                    };
+                    Mask::Scalar(elements)
+                }
                 I::Invoke(slot) => call(slot, self.pop()?.scalar()?)?,
                 I::Make { owner, tag } => Mask::make(layouts, owner, tag, self.pop()?.scalar()?)?,
                 I::Dispatch {

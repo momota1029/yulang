@@ -76,12 +76,22 @@ impl<A> Scope<'_, A> {
         let Some(index) = tail else {
             return self.atom(atom);
         };
-        if atom.kind() == K::IdentifierExpression
-            && let Name::List(span) = self.resolve(atom)?
-        {
-            return self.read_index(span, &index);
+        if atom.kind() == K::IdentifierExpression {
+            let name = self.resolve(atom)?;
+            return self.indexed(name, &index);
         }
         Err(unsupported(atom))
+    }
+
+    fn indexed(&mut self, name: Name, tail: &Node) -> Result<Expr<A>, Diagnostic> {
+        match name {
+            Name::List(span) => self.read_index(span, tail),
+            Name::Capture(pos) if tail.kind() == K::IndexTail => {
+                let key = one(&one(tail, K::IndexItem)?, K::OperatorChain)?;
+                Ok(Expr::CapturedIndex(pos, Box::new(self.expr(&key)?)))
+            }
+            _ => Err(unsupported(tail)),
+        }
     }
 
     fn application(&mut self, chain: &Node) -> Result<Expr<A>, Diagnostic> {
@@ -106,8 +116,8 @@ impl<A> Scope<'_, A> {
         }
         if first.kind() == K::IdentifierExpression && parts.next().is_none() {
             let name = self.resolve(&first)?;
-            if let Name::List(span) = name {
-                return self.read_index(span, &tail);
+            if tail.kind() == K::IndexTail {
+                return self.indexed(name, &tail);
             }
             let arg = argument(&tail)?;
             match name {
@@ -131,7 +141,9 @@ impl<A> Scope<'_, A> {
                 "true" => Ok(Expr::Literal(Value::Bit(true))),
                 "false" => Ok(Expr::Literal(Value::Bit(false))),
                 _ => match self.resolve(n)? {
-                    Name::Slot(i) => Ok(Expr::Read(i)),
+                    Name::Param => Ok(Expr::Read(0)),
+                    Name::Slot(i, _) => Ok(Expr::Read(i)),
+                    Name::Capture(pos) => Ok(Expr::Capture(pos)),
                     Name::Literal(v) => Ok(Expr::Literal(v)),
                     _ => Err(unsupported(n)),
                 },

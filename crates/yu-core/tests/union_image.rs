@@ -270,3 +270,49 @@ fn annotation_publishes_the_bound_and_specializes_with_the_actual_argument() {
     }
     assert_eq!(binary.run(0, Value::Text("s".into()), 2), None);
 }
+
+#[test]
+fn private_initializers_must_be_ordered_even_through_an_indirect_call() {
+    let int = Union::atom(Base::Int);
+    let body = |code: Json, calls: Vec<usize>| {
+        json!({
+            "code": code, "entries": [null, {"returns": int, "calls": calls}, null],
+        })
+    };
+    let source = json!({
+        "initializers": 2,
+        "bodies": [
+            body(json!([{"Capture":1},"Return"]), vec![]),
+            body(json!([{"Capture":0},"Return"]), vec![]),
+            body(json!([{"Push":{"Num":"7"}},"Return"]), vec![]),
+            body(json!([{"Push":{"Bit":false}},{"Invoke":0},"Return"]), vec![5]),
+        ],
+    });
+    let link = |wire| serde_json::from_value::<Image>(wire).unwrap().link();
+    let image = link(source.clone()).unwrap();
+    assert_eq!(
+        image.run(0, Value::Bit(false), 2),
+        Some(Exit::Return(Outcome::Value(Value::Num(7.into()))))
+    );
+    assert!(image.run(3, Value::Bit(false), 2).is_none());
+    let invalid = |edit: fn(&mut Json)| {
+        let mut wire = source.clone();
+        edit(&mut wire);
+        assert!(link(wire).is_err());
+    };
+    invalid(|w| w["initializers"] = json!(usize::MAX));
+    invalid(|w| w["initializers"] = json!(0));
+    invalid(|w| w["bodies"][1]["code"][0] = json!({"Capture":1}));
+    invalid(|w| w["bodies"][2]["code"][0] = json!({"Capture":0}));
+    invalid(|w| w["bodies"][3]["entries"][1]["calls"] = json!([9]));
+    invalid(|w| w["bodies"][3]["entries"][1] = Json::Null);
+    invalid(|w| w["bodies"][2]["entries"][0] = w["bodies"][2]["entries"][1].clone());
+    invalid(|w| {
+        w["bodies"][1]["code"] =
+            json!([{"Push":{"Num":"0"}},{"CapturedIndex":{"start":0,"count":2}},"Return"])
+    });
+    invalid(|w| {
+        w["bodies"][0]["code"] =
+            json!([{"Push":{"Num":"0"}},{"CapturedIndex":{"start":usize::MAX,"count":1}},"Return"])
+    });
+}

@@ -38,12 +38,24 @@ impl Executable {
     /// before execution. Abort terminates the whole stack without unwinding
     /// into a Yulang continuation.
     pub fn run(&self, entry: usize, v: Value, mut depth: usize) -> Option<Exit<Outcome>> {
-        let mut body = self.0.bodies.get(entry)?;
-        let mut active = body.entries[v.kind() as usize].as_ref()?;
+        let first = self.0.public();
+        let main = self.0.bodies[..first].get(entry)?;
+        let main_entry = main.entries[v.kind() as usize].as_ref()?;
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
         }
-        let mut stack = vec![Slot::scalar(v)];
+        // The completed initializers form an immutable stack prefix.
+        // Reuse the same operand and return stacks for the entire run.
+        let mut stack = Vec::with_capacity(self.0.initializers + 1);
+        let mut input = Some(v);
+        let (mut body, mut active) = if self.0.initializers > 0 {
+            stack.push(Slot::scalar(Value::Bit(false)));
+            let init = &self.0.bodies[first];
+            (init, init.entries[super::Base::Bool as usize].as_ref()?)
+        } else {
+            stack.push(Slot::scalar(input.take()?));
+            (main, main_entry)
+        };
         let mut frames = Vec::new();
         let (mut pc, mut base) = (0, 0);
         loop {
@@ -62,6 +74,7 @@ impl Executable {
                     _ => return None,
                 },
                 I::Load(i) => stack.push(stack[base + i].clone()),
+                I::Capture(i) => stack.push(stack[*i].clone()),
                 I::Make { owner, tag } => {
                     stack.last_mut()?.tag = Some(Key {
                         owner: *owner,
@@ -97,6 +110,20 @@ impl Executable {
                     let value = stack.pop()?;
                     stack.truncate(base);
                     let Some(frame) = frames.pop() else {
+                        if input.is_some() {
+                            stack.push(value);
+                            base = stack.len();
+                            pc = 0;
+                            if base < self.0.initializers {
+                                body = &self.0.bodies[first + base];
+                                active = body.entries[super::Base::Bool as usize].as_ref()?;
+                                stack.push(Slot::scalar(Value::Bit(false)));
+                            } else {
+                                (body, active) = (main, main_entry);
+                                stack.push(Slot::scalar(input.take()?));
+                            }
+                            continue;
+                        }
                         let result = if let Some(key) = value.tag {
                             let layout = self.0.layout(key.owner)?;
                             let (variant, port) = layout.variants.get(key.tag)?;
@@ -130,11 +157,15 @@ impl Executable {
                         _ => Value::Text(value.to_string().into()),
                     }));
                 }
-                I::Index(span) => {
+                I::Index(span) | I::CapturedIndex(span) => {
                     let Value::Num(i) = stack.pop()?.value else {
                         return None;
                     };
-                    let elements = span.slots(stack.get(base..)?)?;
+                    let elements = if matches!(instr, I::CapturedIndex(_)) {
+                        span.slots(&stack[..base])?
+                    } else {
+                        span.slots(stack.get(base..)?)?
+                    };
                     match crate::fatal::index(elements, &i) {
                         Exit::Return(slot) => stack.push(slot.clone()),
                         Exit::Abort(message) => return Some(Exit::Abort(message)),

@@ -47,7 +47,7 @@ pub(super) fn route(lines: &mut [(Name, String, Body)]) -> Result<(), Diagnostic
         let mut origin = if let Ok(id) = one(rhs, K::IdentifierExpression) {
             origins.get(identifier(&id)?.as_str()).copied()
         } else {
-            matches!(initial, Name::Later).then_some(i)
+            matches!(initial, Name::Later(_)).then_some(i)
         };
         if let Some(Annotation::List(ty)) = ann {
             // A concrete use of a generalized [] gets its own instance.

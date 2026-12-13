@@ -4,7 +4,7 @@ use super::{Cause, Diagnostic, K, Node, Prelude, error, expressions::strip, one,
 use crate::{
     mono,
     recursive::branch::{
-        Consumer, Expr, Function, Program, Value,
+        Binding, Consumer, Expr, Function, Program, Value,
         cases::{Layout, Plan},
     },
 };
@@ -21,7 +21,7 @@ mod producers;
 use annotations::{Annotation, inconsistent};
 
 type Draft = Expr<Box<methods::Pending>>;
-type Parsed<A> = (Vec<Function<A>>, Vec<Node>, Option<Export>);
+type Parsed<A> = (Vec<Function<A>>, Vec<Node>, Option<Export>, Vec<Binding>);
 
 #[derive(Clone, Copy)]
 enum Entry {
@@ -86,7 +86,7 @@ impl Prelude {
         }
         if !items.peek().is_some_and(|n| n.kind() == K::ActDeclaration) {
             // Directly construct closed expressions on the scalar path.
-            let (functions, sites, export) = self.functions(
+            let (functions, sites, export, captures) = self.functions(
                 entry,
                 &root,
                 items,
@@ -94,19 +94,27 @@ impl Prelude {
                 &methods::Methods::default(),
                 |_, site| Err(unsupported(site)),
             )?;
-            let program = Program::compile(functions)
+            let program = Program::closed(functions, &captures)
                 .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)))?;
             return Ok((program, export));
         }
         let methods = methods::Methods::collect(std::iter::from_fn(|| {
             items.next_if(|n| n.kind() == K::ActDeclaration)
         }))?;
-        let (functions, sites, export) =
+        let (functions, sites, export, captures) =
             self.functions(entry, &root, items, &types, &methods, |scope, site| {
                 methods::Methods::expression(scope.methods, scope, site)
             })?;
         Ok((
-            producers::compile(entry, export.as_ref(), functions, sites, &methods, fuel)?,
+            producers::compile(
+                entry,
+                export.as_ref(),
+                functions,
+                sites,
+                &methods,
+                fuel,
+                &captures,
+            )?,
             export,
         ))
     }
@@ -124,7 +132,8 @@ impl Prelude {
         let mut lines = Vec::new();
         let mut next = entry.first_function();
         let mut has_list_targets = false;
-        let mut may_capture_empty = false;
+        let mut computed = false;
+        let mut empty_builder = false;
         while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
             let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
             let (param, annotation) = match params.next() {
@@ -143,7 +152,7 @@ impl Prelude {
             let (initial, body) = if let Some(param) = param {
                 if one(&rhs, K::ListExpression).is_ok() {
                     let f = self.list_template(&rhs, &param)?;
-                    may_capture_empty |= f.values.is_empty();
+                    empty_builder |= f.values.is_empty();
                     (Name::Builder(f), Body::Builder)
                 } else if let Some((consumer, arms)) = dispatch::resolve(types, &param, &rhs, next)?
                 {
@@ -166,7 +175,8 @@ impl Prelude {
                     }
                     Name::Literal(v)
                 } else {
-                    Name::Later
+                    computed = true;
+                    Name::Later(lines.len())
                 };
                 (value, Body::Value(rhs, annotation))
             };
@@ -185,6 +195,9 @@ impl Prelude {
             annotations::route(&mut lines)?;
         }
 
+        if computed && empty_builder {
+            initialization::prepare_empty(&mut names, &lines)?;
+        }
         let mut functions = Vec::with_capacity(next);
         let mut bindings = Vec::new();
         let mut sites = Vec::with_capacity(next);
@@ -199,9 +212,7 @@ impl Prelude {
             base: next,
             methods,
             read_action,
-            order: may_capture_empty
-                .then(|| initialization::Order::prepare(next, &mut names, &lines))
-                .transpose()?,
+            order: computed.then(|| initialization::Order::new(next, lines.len())),
             names,
             locals: Vec::new(),
         };
@@ -235,12 +246,15 @@ impl Prelude {
                         return Err(unsupported(&rhs));
                     }
                     let bound = scope.bind_value(&rhs, &mut bindings, annotation, position)?;
+                    if let Some(order) = &mut scope.order {
+                        order.publish(position, &bound);
+                    }
                     scope.names.insert(name, bound);
                 }
             }
         }
-        if let Some(order) = scope.order.take() {
-            order.check()?;
+        if let Some(order) = &mut scope.order {
+            order.result();
         }
         let export = match entry {
             Entry::Closed => {
@@ -265,7 +279,12 @@ impl Prelude {
             functions.push(f);
             sites.push(site);
         }
-        Ok((functions, sites, export))
+        let captures = scope
+            .order
+            .map(initialization::Order::check)
+            .transpose()?
+            .unwrap_or_default();
+        Ok((functions, sites, export, captures))
     }
 
     fn forward(&self, rhs: &Node) -> Result<Option<Value>, Diagnostic> {
@@ -308,8 +327,10 @@ enum Name {
     Consumer(Arc<Plan>),
     Function(usize),
     Literal(Value),
-    Slot(usize),
-    Later,
+    Param,
+    Slot(usize, usize),
+    Later(usize),
+    Capture(usize),
 }
 
 struct Scope<'a, A = Box<methods::Pending>> {
@@ -337,20 +358,24 @@ impl<A> Scope<'_, A> {
     fn resolve(&mut self, n: &Node) -> Result<Name, Diagnostic> {
         let id = super::identifier(n)?;
         if self.locals.last() == Some(&id) {
-            return Ok(Name::Slot(0));
+            return Ok(Name::Param);
         }
         if self.locals.contains(&id) {
             return Err(unsupported(n));
         }
         match self.names.get(&id) {
-            Some(Name::Later) => Err(error(n, Cause::BeforeInitialization(id))),
-            Some(Name::Slot(_)) if !self.locals.is_empty() => Err(unsupported(n)),
-            Some(Name::List(r)) if r.span.count != 0 && !self.locals.is_empty() => {
-                Err(unsupported(n))
-            }
             Some(x) => {
                 if let Some(order) = &mut self.order {
                     order.see(x, &id, n)?;
+                    if !self.locals.is_empty() {
+                        match x {
+                            Name::Slot(_, pos) | Name::Later(pos) => return Ok(order.capture(*pos)),
+                            Name::List(r) if r.span.count > 0 => {
+                                return Ok(order.capture(r.required - 1));
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 Ok(x.clone())
             }

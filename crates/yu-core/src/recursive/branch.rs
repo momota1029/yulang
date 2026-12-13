@@ -24,6 +24,26 @@ pub use infer::{Signature, Union};
 pub use mask::Nominal;
 pub use vm::Outcome;
 
+/// The syntax reader assigns slots in declaration order. A scalar or
+/// named value occupies one slot. Lists share their element storage.
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(not(feature = "syntax"), allow(dead_code))]
+pub(crate) enum Binding {
+    #[default]
+    Missing,
+    Value(usize),
+    List(ListSpan, Option<Union>),
+}
+
+impl Binding {
+    fn value(bindings: &[Self], pos: usize) -> Result<usize, Error> {
+        match bindings.get(pos) {
+            Some(Self::Value(slot)) => Ok(*slot),
+            _ => Err(Error::Unbound(pos)),
+        }
+    }
+}
+
 pub struct Function<A = Box<action::Closed>> {
     pub bindings: Vec<Expr<A>>,
     pub body: Expr<A>,
@@ -34,6 +54,10 @@ pub enum Expr<A = Box<action::Closed>> {
     Literal(Value),
     Action(A),
     Read(usize),
+    /// A module binding by declaration position, resolved after all
+    /// initializers have assigned their slots.
+    Capture(usize),
+    CapturedIndex(usize, Box<Expr<A>>),
     Call(usize, Box<Expr<A>>),
     Binary(Op, Box<Expr<A>>, Box<Expr<A>>),
     Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
@@ -56,6 +80,14 @@ pub struct ListSpan {
 }
 
 impl ListSpan {
+    fn fits(self, available: usize) -> bool {
+        self.count == 0
+            || self
+                .start
+                .checked_add(self.count)
+                .is_some_and(|end| end <= available)
+    }
+
     fn slots<T>(self, frame: &[T]) -> Option<&[T]> {
         if self.count == 0 {
             return Some(&[]);
@@ -107,7 +139,21 @@ pub struct Diagnostic {
 
 impl Program {
     pub fn compile(functions: Vec<Function>) -> Result<Self, Diagnostic> {
-        compile::compile(functions)
+        compile::compile(functions, &[])
+    }
+
+    #[cfg(feature = "syntax")]
+    pub(crate) fn closed(
+        functions: Vec<Function>,
+        bindings: &[Binding],
+    ) -> Result<Self, Diagnostic> {
+        let count = functions.len();
+        compile::compile(functions, bindings).map_err(|mut d| {
+            if d.function >= count {
+                d.function = 0;
+            }
+            d
+        })
     }
 
     pub fn image(&self) -> &Image {
@@ -164,6 +210,8 @@ enum Instruction {
     Push(Value),
     Action(Box<action::Closed>),
     Load(usize),
+    Capture(usize),
+    CapturedIndex(ListSpan),
     /// Index in the current monomorphic entry's ordered call operands.
     Invoke(usize),
     Make {

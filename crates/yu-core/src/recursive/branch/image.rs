@@ -13,6 +13,9 @@ pub(super) const SWITCH: usize = 3;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Image {
     pub(super) bodies: Vec<Body>,
+    /// The suffix of private bodies evaluated in order before an entry.
+    #[serde(default, skip_serializing_if = "no_initializers")]
+    pub(super) initializers: usize,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) layouts: Layouts,
 }
@@ -41,7 +44,15 @@ pub struct LinkError {
     pub input: Base,
 }
 
+fn no_initializers(count: &usize) -> bool {
+    *count == 0
+}
+
 impl Image {
+    pub(super) fn public(&self) -> usize {
+        self.bodies.len() - self.initializers
+    }
+
     pub fn entries(&self) -> impl Iterator<Item = (usize, &Entry)> {
         self.bodies.iter().enumerate().flat_map(|(i, b)| {
             b.entries
@@ -81,6 +92,56 @@ impl Image {
         Some(result)
     }
 
+    /// Check all transitive reads before publishing a loaded image.
+    /// Each body is visited once, at its earliest possible use. Calls
+    /// can only enter public bodies. See Capture.sweep_exact.
+    pub(super) fn ordered(&self) -> Result<(), LinkError> {
+        if self.initializers == 0 {
+            return Ok(());
+        }
+        let bad = |function| LinkError {
+            function,
+            input: Base::Bool,
+        };
+        if self.initializers >= self.bodies.len() {
+            return Err(bad(0));
+        }
+        let first = self.public();
+        let mut seen = vec![false; self.bodies.len()];
+        let mut todo = Vec::new();
+        for (ready, init) in self.bodies[first..].iter().enumerate() {
+            let id = first + ready;
+            if !matches!(init.entries, [None, Some(_), None]) {
+                return Err(bad(id));
+            }
+            todo.push(id);
+            while let Some(i) = todo.pop() {
+                if std::mem::replace(&mut seen[i], true) {
+                    continue;
+                }
+                let body = &self.bodies[i];
+                for op in &body.code {
+                    match op {
+                        Instruction::Capture(n) if *n >= ready => return Err(bad(i)),
+                        Instruction::CapturedIndex(span) if !span.fits(ready) => {
+                            return Err(bad(i));
+                        }
+                        _ => {}
+                    }
+                }
+                for e in body.entries.iter().flatten() {
+                    for &op in &e.calls {
+                        if op / 4 >= first {
+                            return Err(bad(i));
+                        }
+                        todo.push(op / 4);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn link(self) -> Result<Executable, LinkError> {
         if self
             .layouts
@@ -92,7 +153,16 @@ impl Image {
                 input: Base::Bool,
             });
         }
+        self.ordered()?;
         let mut check = Check::default();
+        for body in &self.bodies[self.public()..] {
+            check.globals.push(
+                body.entries[Base::Bool as usize]
+                    .as_ref()
+                    .expect("validated initializer")
+                    .mask(),
+            );
+        }
         for (pc, e) in self.entries() {
             let function = pc / 4;
             let input = KINDS[pc % 4];
@@ -120,7 +190,7 @@ impl Image {
     }
 
     fn result(&self, op: usize, arg: Union) -> Option<Mask> {
-        let body = self.bodies.get(op / 4)?;
+        let body = self.bodies[..self.public()].get(op / 4)?;
         let tag = op % 4;
         if tag != SWITCH {
             if !arg.subset(Union::atom(KINDS[tag])) {

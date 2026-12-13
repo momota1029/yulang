@@ -9,10 +9,25 @@ use super::{
     specialize,
 };
 
-pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
-    let heads = shape::resolve(&functions)?;
+pub(super) fn compile(
+    mut functions: Vec<Function>,
+    bindings: &[super::Binding],
+) -> Result<Program, Diagnostic> {
+    let public = functions.len();
+    let heads = if bindings.is_empty() {
+        shape::resolve(&functions)?
+    } else {
+        let heads = shape::resolve_scoped(&functions, bindings)?;
+        let values = std::mem::take(&mut functions[0].bindings);
+        functions.extend(values.into_iter().map(|body| Function {
+            bindings: Vec::new(),
+            body,
+        }));
+        heads
+    };
     let mut layouts = std::collections::BTreeMap::new();
     let mut graph = System::default();
+    let mut shared = capture::Spans::default();
     let mut rows = Vec::with_capacity(functions.len());
     let mut code = Vec::with_capacity(functions.len());
 
@@ -20,6 +35,10 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
         let arg = graph.fresh(Union::NEVER);
         let mut frame = Frame {
             heads: &heads,
+            public,
+            shared: &mut shared,
+            bindings,
+            module_frame: !bindings.is_empty() && (i == 0 || i >= public),
             layouts: &mut layouts,
             graph: &mut graph,
             slots: vec![Place::scalar(arg)],
@@ -47,8 +66,13 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
             calls: frame.calls,
         });
     }
-    let signatures = graph.solve(&rows)?;
-    let executable = specialize::link(code, rows, &signatures, layouts);
+    shared.append(&mut graph, &mut rows, public);
+    let mut signatures = graph.solve(&rows)?;
+    // Span summaries have no runtime bodies or public signatures.
+    signatures.truncate(code.len());
+    rows.truncate(code.len());
+    let executable = specialize::link(code, rows, &signatures, layouts, public)?;
+    signatures.truncate(public);
     Ok(Program {
         executable,
         signatures,
@@ -57,10 +81,14 @@ pub(super) fn compile(functions: Vec<Function>) -> Result<Program, Diagnostic> {
 
 struct Frame<'a> {
     heads: &'a [Shape],
+    shared: &'a mut capture::Spans,
+    public: usize,
+    bindings: &'a [super::Binding],
+    module_frame: bool,
     layouts: &'a mut std::collections::BTreeMap<usize, std::sync::Arc<Layout>>,
     graph: &'a mut System,
     slots: Vec<Place>,
-    lists: std::collections::HashMap<super::ListSpan, usize>,
+    lists: std::collections::HashMap<(bool, super::ListSpan), usize>,
     calls: Vec<Call>,
     constraints: Vec<Call>,
     code: Vec<I>,
@@ -100,6 +128,8 @@ impl Frame<'_> {
                 self.code.push(I::Action(action));
                 Place::scalar(slot)
             }
+            Expr::Read(i) if self.module_frame && i > 0 => self.capture(i - 1)?,
+            Expr::Capture(pos) => self.capture(super::Binding::value(self.bindings, pos)?)?,
             Expr::Read(i) => {
                 self.code.push(I::Load(i));
                 *self.slots.get(i).ok_or(Error::Unbound(i))?
@@ -134,12 +164,30 @@ impl Frame<'_> {
             }
             Expr::Make(layout, tag, arg) => self.make(layout, tag, arg)?,
             Expr::Case(plan, input) => self.dispatch(&plan, *input)?,
+            Expr::CapturedIndex(pos, key) => {
+                let Some(&super::Binding::List(span, annotation)) = self.bindings.get(pos) else {
+                    return Err(Error::Unbound(pos));
+                };
+                let result = self.captured_index(span, *key)?;
+                if let Some(ty) = annotation {
+                    self.graph.require(result.input()?, ty);
+                    Place {
+                        first: self.graph.fresh(ty),
+                        shape: Shape::declared(ty),
+                    }
+                } else {
+                    result
+                }
+            }
+            Expr::Index(span, key) if self.module_frame && span.count > 0 => {
+                self.captured_index(span, *key)?
+            }
             Expr::Index(span, key) => {
                 let pos = self.scalar(*key)?;
                 self.graph.require(pos, Union::atom(Base::Int));
                 // Fresh.Interval.UnionFlow.ListSpan.shared_reads. All consumers
                 // see the same lower bound. Add each element edge just once.
-                let center = if let Some(&i) = self.lists.get(&span) {
+                let center = if let Some(&i) = self.lists.get(&(false, span)) {
                     i
                 } else {
                     let slots = span.slots(&self.slots).ok_or(Error::Unbound(span.start))?;
@@ -147,7 +195,7 @@ impl Frame<'_> {
                     for slot in slots {
                         self.graph.edge(slot.input()?, i);
                     }
-                    self.lists.insert(span, i);
+                    self.lists.insert((false, span), i);
                     i
                 };
                 self.code.push(I::Index(span));
@@ -201,4 +249,5 @@ impl Frame<'_> {
     }
 }
 
+mod capture;
 mod dispatch;

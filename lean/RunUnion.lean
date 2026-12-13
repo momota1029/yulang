@@ -2,6 +2,7 @@ import Fresh.UnionReturnBridge
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
 import Fresh.Initialization
+import Fresh.UnionCapture
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -699,7 +700,61 @@ def initialization : IO Unit := do
               | i => if i = read then ⟨10,ListSpan.indexedAs [.int] 0 11 12 (.read 10) []⟩
                 else ⟨20,.call 21 read (.read 20)⟩) [0,1,2]
 
+/-- Private entries use only the dummy input. The Rust emitter
+    replaces the two instructions of Capture.get by a cell read. -/
+def captures (src : String) (m : Module) (first : Nat) (jobs : List Nat) : IO Unit := do
+  let some (p,result) := Capture.prepare m 0 jobs | do
+    let failure := if Capture.check m jobs then none else
+      some (Json.mkObj [("BeforeInitialization",.str "x")])
+    return ← reportCase src 65536 failure none #[] #[] []
+  let some file := Specialize.unpack p | throw (IO.userError src)
+  let t := Specialize.load file
+  let mut entries := #[]
+  for r in p.entries do
+    if r.pc / 4 < first || r.pc % 4 == Specialize.tag .bool then
+      entries := entries.push (entry {r with calls := r.calls.filter (· / 4 < first)})
+  let mut samples := #[]
+  for n in [0,1,2,3,4,5,7,12] do
+    let x := Capture.startUp (Capture.original m.defs jobs n) 0 .empty jobs
+    if x != Capture.startUp (Capture.loaded t n) 0 .empty jobs || x == .stuck then
+      throw (IO.userError src)
+    samples := samples.push (toJson (n,outcome x))
+  let ty := if result.isEmpty then "never" else String.intercalate " | " (result.map label)
+  reportCase src 65536 none (some ty) samples entries []
+
+def captureOrders : IO Unit := do
+  let lines := #["my down n = if n == 0: x + x else: down (n - 1)",
+    "my outer n = down n","my x = 20 + 1","my answer = outer 2"]
+  for a in [0:2] do
+    for b in [0:3] do
+      for c in [0:4] do
+        let ids := (([0].insertIdx a 1).insertIdx b 2).insertIdx c 3
+        let src := String.intercalate "\n" ((ids.map fun i => lines[i]!) ++ ["answer"])
+        let down := if ids.idxOf 0 < ids.idxOf 1 then 1 else 2
+        let x := if ids.idxOf 2 < ids.idxOf 3 then 3 else 4
+        let defs : Defs := fun
+          | 0 => ⟨0,Capture.get 1 2 (7-x)⟩
+          | i => if i = down then ⟨3,.branch 4 (.binary 5 .eq (.read 3) (.lit 6 (.num 0)))
+              (.binary 7 .add (Capture.get 8 9 x) (Capture.get 10 11 x))
+              (.call 12 down (.binary 13 .sub (.read 3) (.lit 14 (.num 1))))⟩
+            else if i < 3 then ⟨15,.call 16 down (.read 15)⟩
+            else if i = x then ⟨17,.binary 18 .add (.lit 19 (.num 20)) (.lit 20 (.num 1))⟩
+            else ⟨21,.call 22 (3-down) (.lit 23 (.num 2))⟩
+        captures src ⟨[0,1,2,3,4],defs⟩ 3 [3,4]
+  let values := [("1 + 2",Expr.binary 9 .add (.lit 10 (.num 1)) (.lit 11 (.num 2))),
+    ("if true: 4 else: \"s\"",.branch 9 (.lit 10 (.bit true)) (.lit 11 (.num 4)) (.lit 12 (.text "s"))),
+    ("builtin::abort \"stop\"",.abort 9 (.lit 10 (.text "stop"))),
+    ("f 0",.call 9 1 (.lit 10 (.num 0)))]
+  for (rhs,v) in values do
+    for (src,body) in [("x",Capture.get 5 6 2),("x + i",Expr.binary 7 .add (Capture.get 5 6 2) (.read 4))] do
+      let d : Defs := fun
+        | 0 => ⟨0,.call 1 1 (.lit 2 (.num 3))⟩
+        | 1 => ⟨4,body⟩
+        | _ => ⟨8,v⟩
+      captures ("my f i = " ++ src ++ "\nmy x = " ++ rhs ++ "\nf 3") ⟨[0,1,2],d⟩ 2 [2]
+
 def cases : IO Unit := do
+  captureOrders
   initialization
   annotations
   indexed

@@ -16,7 +16,7 @@ pub(super) struct Operand {
     pub(super) required: usize,
     // A nonempty span publishes the annotation via the bindings.
     // With zero bindings, publish it at each read instead.
-    empty_target: Option<Union>,
+    pub(super) empty_target: Option<Union>,
 }
 
 impl Operand {
@@ -69,7 +69,11 @@ impl<A> Scope<'_, A> {
         let expr =
             if let Some((list, index)) = self.list_operand(rhs, locals, target, position + 1)? {
                 let Some(tail) = index else {
-                    return Ok(Name::List(list.publish(annotation, rhs)?));
+                    let mut published = list.publish(annotation, rhs)?;
+                    if published.span.count > 0 {
+                        published.required = position + 1;
+                    }
+                    return Ok(Name::List(published));
                 };
                 self.read_index(list, &tail)?
             } else {
@@ -80,7 +84,7 @@ impl<A> Scope<'_, A> {
             Some(Annotation::List(_)) => return Err(inconsistent(rhs)),
             None => expr,
         });
-        Ok(Name::Slot(locals.len()))
+        Ok(Name::Slot(locals.len(), position))
     }
 
     pub(super) fn result_expr(
@@ -136,6 +140,7 @@ impl<A> Scope<'_, A> {
                     return Ok(None);
                 }
                 match self.resolve(&first)? {
+                    Name::Capture(_) => return Ok(None),
                     Name::List(r) => {
                         if parts.clone().nth(1).is_some() {
                             return Ok(None);

@@ -66,6 +66,13 @@ impl Place {
 }
 
 pub(super) fn resolve(functions: &[Function]) -> Result<Vec<Shape>, Diagnostic> {
+    resolve_scoped(functions, &[])
+}
+
+pub(super) fn resolve_scoped(
+    functions: &[Function],
+    bindings: &[super::Binding],
+) -> Result<Vec<Shape>, Diagnostic> {
     let count = functions.len();
     let mut flow = Flow {
         count,
@@ -78,13 +85,21 @@ pub(super) fn resolve(functions: &[Function]) -> Result<Vec<Shape>, Diagnostic> 
         // first is the local frame, with no separate array of indices.
         let first = flow.slots.len();
         for e in &f.bindings {
-            flow.result(e, first, flow.slots.len()).map_err(report)?;
+            flow.result(e, first, flow.slots.len(), bindings)
+                .map_err(report)?;
             flow.slots.push(Slot::new(i));
         }
-        flow.result(&f.body, first, i).map_err(report)?;
+        flow.result(&f.body, first, i, bindings).map_err(report)?;
     }
     let mut heads = flow.propagate(|| {})?;
-    heads.truncate(count);
+    // The entry frame's slots already follow the public functions.
+    // Keep their heads in exactly this order for the private entries.
+    let private = if bindings.is_empty() {
+        0
+    } else {
+        functions[0].bindings.len()
+    };
+    heads.truncate(count + private);
     Ok(heads)
 }
 
@@ -117,7 +132,13 @@ impl Flow {
         Ok(())
     }
 
-    fn result(&mut self, e: &Expr, first: usize, out: usize) -> Result<(), Error> {
+    fn result(
+        &mut self,
+        e: &Expr,
+        first: usize,
+        out: usize,
+        bindings: &[super::Binding],
+    ) -> Result<(), Error> {
         match e {
             Expr::Read(0) => self.work.push((out, Shape::Scalar)),
             Expr::Read(n) => {
@@ -125,6 +146,14 @@ impl Flow {
                     .get_mut(n - 1)
                     .ok_or(Error::Unbound(*n))?;
                 slot.users.push(out);
+            }
+            Expr::Capture(pos) => {
+                let slot = super::Binding::value(bindings, *pos)?;
+                self.slots[self.count..]
+                    .get_mut(slot)
+                    .ok_or(Error::Unbound(*pos))?
+                    .users
+                    .push(out);
             }
             Expr::Call(i, _) => self.target(*i, out)?,
             Expr::Make(layout, ..) => self.work.push((
@@ -140,8 +169,8 @@ impl Flow {
                 }
             }
             Expr::Branch(_, yes, no) => {
-                self.result(yes, first, out)?;
-                self.result(no, first, out)?;
+                self.result(yes, first, out, bindings)?;
+                self.result(no, first, out, bindings)?;
             }
             Expr::Abort(_) => {}
             // A bottom seed cannot refine a head. Sending it around
@@ -152,6 +181,7 @@ impl Flow {
             | Expr::Action(_)
             | Expr::Binary(..)
             | Expr::Index(..)
+            | Expr::CapturedIndex(..)
             | Expr::Display(_) => self.work.push((out, Shape::Scalar)),
         }
         Ok(())

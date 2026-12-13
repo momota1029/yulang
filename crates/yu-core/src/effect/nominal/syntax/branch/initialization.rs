@@ -1,12 +1,14 @@
-//! §2. A call returning [] evaluates its argument even though no
-//! element needs storage. Keep its initialization dependency when
-//! another function captures the result. See Fresh.Initialization.
+//! §2. Resolve a capture by declaration position before its frame slot
+//! is known. Even a call returning [] has an initialization dependency.
+//! See Fresh.Initialization and Fresh.Interval.UnionFlow.Capture.
 use super::super::identifier;
-use super::{Body, Cause, Diagnostic, K, Name, Node, error, lists::Operand};
+use super::{Binding, Body, Cause, Diagnostic, K, Name, Node, error, lists::Operand};
 use std::collections::HashMap;
 
 pub(super) struct Order {
     current: Context,
+    published: Vec<Binding>,
+    captured: bool,
     calls: Vec<Vec<usize>>,
     reads: Vec<Option<Read>>,
     roots: Vec<(usize, usize)>,
@@ -33,46 +35,45 @@ fn function(name: &Name) -> Option<usize> {
     }
 }
 
-impl Order {
-    /// Only a known call returning [] can be captured without
-    /// accessing another frame. Advertise its type to earlier functions,
-    /// keeping the initializer in place. Track lexical shadowing of the
-    /// builder, including a later declaration used by a forward call.
-    pub(super) fn prepare(
-        count: usize,
-        names: &mut HashMap<String, Name>,
-        lines: &[(Name, String, Body)],
-    ) -> Result<Self, Diagnostic> {
-        let mut visible: HashMap<&str, &Name> = HashMap::new();
-        for (pos, (initial, name, body)) in lines.iter().enumerate() {
-            if !visible.contains_key(name.as_str())
-                && let Body::Value(rhs, annotation) = body
-                && matches!(initial, Name::Later)
+/// A known call returning [] needs no slots. Advertise its type to
+/// earlier functions while keeping its initialization dependency.
+pub(super) fn prepare_empty(
+    names: &mut HashMap<String, Name>,
+    lines: &[(Name, String, Body)],
+) -> Result<(), Diagnostic> {
+    let mut visible: HashMap<&str, &Name> = HashMap::new();
+    for (pos, (initial, name, body)) in lines.iter().enumerate() {
+        if !visible.contains_key(name.as_str())
+            && let Body::Value(rhs, annotation) = body
+            && matches!(initial, Name::Later(_))
+        {
+            let mut parts = rhs.children();
+            if let (Some(id), Some(arg), None) = (parts.next(), parts.next(), parts.next())
+                && id.kind() == K::IdentifierExpression
+                && matches!(arg.kind(), K::MlArgument | K::CallTail)
             {
-                let mut parts = rhs.children();
-                if let (Some(id), Some(arg), None) = (parts.next(), parts.next(), parts.next())
-                    && id.kind() == K::IdentifierExpression
-                    && matches!(arg.kind(), K::MlArgument | K::CallTail)
-                {
-                    let callee = identifier(&id)?;
-                    let target = visible
-                        .get(callee.as_str())
-                        .copied()
-                        .or_else(|| names.get(&callee));
-                    if matches!(target, Some(Name::Builder(t)) if t.values.is_empty()) {
-                        let mut value = Operand::empty(*annotation, rhs)?;
-                        value.required = pos + 1;
-                        names.insert(name.clone(), Name::List(value));
-                    }
+                let callee = identifier(&id)?;
+                let target = visible
+                    .get(callee.as_str())
+                    .copied()
+                    .or_else(|| names.get(&callee));
+                if matches!(target, Some(Name::Builder(t)) if t.values.is_empty()) {
+                    let mut value = Operand::empty(*annotation, rhs)?;
+                    value.required = pos + 1;
+                    names.insert(name.clone(), Name::List(value));
                 }
             }
-            visible.insert(name, initial);
         }
-        Ok(Self::new(count))
+        visible.insert(name, initial);
     }
+    Ok(())
+}
 
-    fn new(count: usize) -> Self {
+impl Order {
+    pub(super) fn new(count: usize, lines: usize) -> Self {
         Self {
+            published: vec![Binding::Missing; lines],
+            captured: false,
             current: Context::Initializer(0),
             calls: vec![vec![]; count],
             reads: (0..count).map(|_| None).collect(),
@@ -80,18 +81,44 @@ impl Order {
         }
     }
 
+    pub(super) fn capture(&mut self, pos: usize) -> Name {
+        self.captured = true;
+        Name::Capture(pos)
+    }
+
+    pub(super) fn publish(&mut self, pos: usize, name: &Name) {
+        self.published[pos] = match name {
+            Name::Slot(i, _) => Binding::Value(i - 1),
+            Name::List(list) => Binding::List(list.span, list.empty_target),
+            _ => unreachable!("only computed bindings are published"),
+        };
+    }
+
+    pub(super) fn result(&mut self) {
+        self.current = Context::Initializer(self.published.len());
+    }
+
     pub(super) fn begin(&mut self, name: &Name, ready: usize) {
         self.current = function(name).map_or(Context::Initializer(ready), Context::Function);
     }
 
     pub(super) fn see(&mut self, name: &Name, id: &str, site: &Node) -> Result<(), Diagnostic> {
+        // The final expression runs after all values are available.
+        // Its lifted arms can still use capture() for slot resolution.
+        if matches!(self.current, Context::Initializer(t) if t == self.published.len()) {
+            return Ok(());
+        }
         if let Some(j) = function(name) {
             match self.current {
                 Context::Function(i) => self.calls[i].push(j),
                 Context::Initializer(ready) => self.roots.push((ready, j)),
             }
-        } else if let Name::List(list) = name {
-            let required = list.required;
+        } else {
+            let required = match name {
+                Name::List(list) => list.required,
+                Name::Later(pos) | Name::Slot(_, pos) => *pos + 1,
+                _ => return Ok(()),
+            };
             let i = match self.current {
                 Context::Function(i) => i,
                 Context::Initializer(ready) if required > ready => {
@@ -111,7 +138,7 @@ impl Order {
         Ok(())
     }
 
-    pub(super) fn check(self) -> Result<(), Diagnostic> {
+    pub(super) fn check(self) -> Result<Vec<Binding>, Diagnostic> {
         let mut seen = vec![false; self.calls.len()];
         let mut todo = Vec::new();
         // The number of earlier bindings only increases. Once a function
@@ -133,6 +160,10 @@ impl Order {
                 todo.extend_from_slice(&self.calls[i]);
             }
         }
-        Ok(())
+        Ok(if self.captured {
+            self.published
+        } else {
+            Vec::new()
+        })
     }
 }
