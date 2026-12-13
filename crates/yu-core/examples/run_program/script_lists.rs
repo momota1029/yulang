@@ -18,13 +18,22 @@ pub fn check(lib: &Prelude, count: usize) -> Result<(), String> {
 }
 
 pub fn check_with_rejections(lib: &Prelude, count: usize, rejected: usize) -> Result<(), String> {
+    compare(lib, count, rejected, Cause::InconsistentTypes)
+}
+
+pub fn families(lib: &Prelude) -> Result<(), String> {
+    use yu_core::recursive::branch::Error;
+    compare(lib, 16, 240, Cause::Branch(Error::Inconsistent))
+}
+
+fn compare(lib: &Prelude, count: usize, rejected: usize, cause: Cause) -> Result<(), String> {
     let mut failures = 0;
     let (mut cases, mut writes, mut answers) = (0, 0, 0);
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let case: Case = serde_json::from_str(&line).map_err(|e| e.to_string())?;
         let script = match lib.compile_script(case.source.as_str().into()) {
-            Err(e) if case.reject && matches!(e.cause, Cause::InconsistentTypes) => {
+            Err(e) if case.reject && e.cause == cause => {
                 failures += 1;
                 continue;
             }

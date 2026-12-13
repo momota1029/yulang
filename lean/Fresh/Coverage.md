@@ -368,6 +368,16 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 `bound` は一つの原子について上下界の作業列から取り出す回数を抑える。
 要求の抽出、腕の選択、VM 全体の保存、処理時間全体はこの定理の対象外。
 
+[RunScriptFamilies](../RunScriptFamilies.lean) は、内側に見せる許可、
+入力を制限する腕、二つの要求の入力と戻り型、二度の再開値を変えた 256 件で
+`valid (generate …)` と通常のスクリプトの判定を照合する。
+受理 16 件では出力順と結果、拒否 240 件では区間の矛盾という診断を比較する。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptFamilies.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-families
+```
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の
