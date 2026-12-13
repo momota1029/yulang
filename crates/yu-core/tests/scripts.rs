@@ -434,3 +434,14 @@ fn tuple_result_holes_leave_the_other_components_checked() {
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn tuple_roots_quote_computed_strings_and_say_emits_the_raw_text() {
+    let src = r#"my s = "a" + "\n" + "\"" + "b"
+("a\n\"" + "b", s)
+say s"#;
+    let mut stdout = Vec::new();
+    let roots = compile(src).unwrap().run(&mut stdout, 16).unwrap();
+    assert_eq!(roots, [r#"("a\n\"b", "a\n\"b")"#, "()"]);
+    assert_eq!(stdout, b"a\n\"b\n");
+}

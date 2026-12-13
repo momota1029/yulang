@@ -76,11 +76,16 @@ impl Driver<'_> {
             Data::Sequence(i) => Ok(self.list_show(*i, debug)),
             Data::Pending(i) => Ok(self.delayed_show(*i, debug)),
             Data::Never(_) => Ok(text("")),
-            Data::Scalar(Base::Str, e) if debug => {
+            Data::Scalar(Base::Str, e) | Data::Inferred(e) if debug => {
+                use crate::recursive::branch::format::{Format, Kind};
                 if let Expr::Literal(Value::Text(s)) = e {
                     return Ok(text(&format!("{s:?}")));
                 }
-                Ok(append(append(text("\""), e.clone()), text("\"")))
+                let spec = Format {
+                    kind: Kind::Debug,
+                    ..Default::default()
+                };
+                Ok(Expr::Format(Box::new(spec), Box::new(e.clone())))
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
             Data::Scalar(_, e) | Data::Inferred(e) => Ok(Expr::Display(Box::new(e.clone()))),
