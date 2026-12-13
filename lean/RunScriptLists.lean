@@ -163,12 +163,27 @@ def bindings : IO Unit := do
     let rows := fun (i j : Nat) => some ((i+base)*10+j)
     bindCase header s!"(inputs {base})" "count (n*10) ()" (ScriptBind.infinite rows)
 
+/-- Evaluate the computation once, store a pair per result, and read
+    the two fields back through the library iterator and pattern binder. -/
+def columns : IO Unit := do
+  for plan in plans 2 do
+    let some (writes,answers) := observe (Logic.collect s plan.trace)
+      | throw (IO.userError "unexpected residual operation")
+    let action := (plan.source.replace "flip::coin" "nondet::branch").replace
+      "flip::reject" "nondet::reject"
+    let source := "my pairs = nondet::list: {my n = " ++ action ++ "; (n, 7)}\n" ++
+      "my xs = {my (a,b) = each pairs; a*10+b}.list\n" ++
+      "xs\nmy $total=0\nfor x in xs: &total=$total+x\n$total"
+    IO.println (Json.mkObj [("source",toJson source),("writes",toJson writes),
+      ("answers",toJson (answers.map fun x => x * 10 + 7))]).compress
+
 end Fresh.ScriptList.Compare
 
 def main (args : List String) : IO Unit :=
   match args with
   | [] => Fresh.ScriptList.Compare.examples
+  | ["--columns"] => Fresh.ScriptList.Compare.columns
   | ["--msplit"] => Fresh.ScriptList.Compare.splits
   | ["--interleave"] => Fresh.ScriptList.Compare.fair
   | ["--bind"] => Fresh.ScriptList.Compare.bindings
-  | _ => throw (IO.userError "usage: RunScriptLists.lean [--msplit|--interleave|--bind]")
+  | _ => throw (IO.userError "usage: RunScriptLists.lean [--columns|--msplit|--interleave|--bind]")

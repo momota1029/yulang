@@ -88,10 +88,11 @@ impl Driver<'_> {
         if spec.values.is_empty() {
             self.finish_arm(owner, raw, &mut results);
         } else {
+            let returned = self.open_result(raw, spec.ty, site)?;
             let mut covered = false;
             for arm in &spec.values {
                 let mut env = local.clone();
-                let (miss, total) = self.arm_gate(&mut env, arm, &raw.data(spec.ty), None)?;
+                let (miss, total) = self.arm_gate(&mut env, arm, &returned, None)?;
                 covered |= total;
                 let catalog::Body::User(body) = &arm.body else {
                     return Err(unsupported(site));
@@ -214,6 +215,16 @@ impl Driver<'_> {
                     self.route_error(&env, *id, route, argument, site)?
                 }
             };
+            // A bare [] has no element layout of its own. Instantiate
+            // it at the row width established by the normal return arm.
+            let value = if let Data::Sequence(i) = value
+                && self.general_empty(i)
+                && let Some(width) = self.column_width(wrapped)
+            {
+                self.empty_columns(width)
+            } else {
+                value
+            };
             let source = self.port(value, site)?;
             self.finish_arm(owner, source, &mut results);
             if !miss.is_empty() {
@@ -227,7 +238,9 @@ impl Driver<'_> {
         let out = self.join_arms(&results, site)?;
         let mut families = Vec::new();
         if let Some(uses) = self.effects.recursive.remove(&owner) {
-            if let (Port::Variant(seed), Port::Variant(result)) = (wrapped, out) {
+            if let (Port::Variant(seed), Port::Variant(result))
+            | (Port::Product(seed), Port::Product(result)) = (wrapped, out)
+            {
                 families = self.recursive_cases(owner, seed, result, site)?;
             } else {
                 let output = out.slot().ok_or_else(|| mismatch(site))?;
@@ -275,7 +288,7 @@ impl Driver<'_> {
                 .filter(|q| !covered.contains(&q.operation) || q.hidden.contains(&owner)),
         );
         self.steps[owner] = Step::Handler(Box::new(Control::Enter(code)));
-        let result = out.data(None);
+        let result = self.open_result(out, None, site)?;
         match &spec.result {
             Some(ty) if identifier(ty).ok().as_deref() != Some("_") => {
                 self.expect(result, ty, site)
@@ -307,7 +320,7 @@ impl Driver<'_> {
         }
         if values
             .iter()
-            .any(|p| matches!(p, Port::Closure(_) | Port::Variant(_)))
+            .any(|p| matches!(p, Port::Closure(_) | Port::Variant(_) | Port::Product(_)))
         {
             return self.join_closures(values, site);
         }

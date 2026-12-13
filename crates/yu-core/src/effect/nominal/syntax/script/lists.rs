@@ -90,6 +90,31 @@ impl Driver<'_> {
             result = Some(self.extend_list(result, seq));
         }
         if result.is_none()
+            && let Some(Data::Tuple(first)) = pending.first()
+            && !first.is_empty()
+            && pending.iter().all(|row| {
+                matches!(row, Data::Tuple(xs)
+                if xs.len() == first.len() && xs.iter().all(|v| matches!(v,
+                    Data::Scalar(..) | Data::Inferred(_) | Data::Never(_))))
+            })
+        {
+            // ScriptList.Columns.pack transposes values only after all
+            // elements have been evaluated in source order.
+            let mut columns = vec![Vec::with_capacity(pending.len()); first.len()];
+            for row in pending {
+                let Data::Tuple(xs) = row else { unreachable!() };
+                for (column, value) in columns.iter_mut().zip(xs.iter()) {
+                    column.push(value.clone());
+                }
+            }
+            return Ok(Data::Columns(
+                columns
+                    .into_iter()
+                    .map(|column| self.pack(column, site))
+                    .collect::<Check<_>>()?,
+            ));
+        }
+        if result.is_none()
             && pending.iter().any(|v| {
                 !matches!(
                     v,
@@ -136,7 +161,7 @@ impl Driver<'_> {
         // Bare [] and its aliases remain schemes. An application returning
         // an empty list has its own single weak center (§4.7).
         if !self.list_writers.contains_key(&i) || (!literal && self.general_empty(i)) {
-            self.copy_list(i)
+            Data::Sequence(self.copy_list(i))
         } else {
             Data::Sequence(i)
         }
@@ -198,22 +223,22 @@ impl Driver<'_> {
         self.emit_list(ListOp::Append(a, b), center(&[a, b]))
     }
 
-    pub(super) fn select_list(&mut self, test: usize, yes: usize, no: usize) -> Data {
+    pub(super) fn select_list(&mut self, test: usize, yes: usize, no: usize) -> usize {
         // Both branches still execute under their original guards.
         // Preserve a polymorphic empty result across the return boundary.
         // A computed binding will restrict its own copy in bind_list.
         if self.general_empty(yes) && self.general_empty(no) {
-            return Data::Sequence(self.emit_list(ListOp::Pack(Vec::new()), center(&[])));
+            return self.emit_list(ListOp::Pack(Vec::new()), center(&[]));
         }
         let to = self.emit_list(ListOp::Select { test, yes, no }, center(&[yes, no]));
         self.list_links.extend([(to, yes), (to, no)]);
-        Data::Sequence(to)
+        to
     }
 
-    pub(super) fn copy_list(&mut self, src: usize) -> Data {
+    pub(super) fn copy_list(&mut self, src: usize) -> usize {
         let to = self.emit_list(ListOp::Alias(src), Expr::Read(src + 1));
         self.list_links.push((src, to));
-        Data::Sequence(to)
+        to
     }
 
     pub(super) fn list_index(&mut self, xs: usize, key: Expr) -> Data {
@@ -232,6 +257,32 @@ impl Driver<'_> {
             Op::Sub,
             Box::new(len),
             Box::new(Expr::Literal(Value::Num(1.into()))),
+        )
+    }
+
+    pub(super) fn show_columns(&mut self, columns: &[usize], debug: bool) -> Expr {
+        self.element(ListOp::ShowRows(columns.into(), debug), product::text(""))
+    }
+
+    // An unpinned literal [] can be instantiated independently at
+    // each use. Never expand a computed list that happens to be empty.
+    pub(super) fn align_columns(&mut self, a: &mut Data, b: &mut Data) {
+        match (&*a, &*b) {
+            (Data::Sequence(i), Data::Columns(xs)) if self.general_empty(*i) => {
+                *a = self.empty_columns(xs.len());
+            }
+            (Data::Columns(xs), Data::Sequence(i)) if self.general_empty(*i) => {
+                *b = self.empty_columns(xs.len());
+            }
+            _ => (),
+        }
+    }
+
+    pub(super) fn empty_columns(&mut self, width: usize) -> Data {
+        Data::Columns(
+            (0..width)
+                .map(|_| self.emit_list(ListOp::Pack(Vec::new()), center(&[])))
+                .collect(),
         )
     }
 

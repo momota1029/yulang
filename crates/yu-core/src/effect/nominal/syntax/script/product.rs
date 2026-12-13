@@ -72,6 +72,7 @@ impl Driver<'_> {
                 text.require(Base::Str, site)
             }
             Data::Symbol(tag, payload) => self.show_tag(tag, payload.as_deref(), site, debug),
+            Data::Columns(cols) => Ok(self.show_columns(cols, debug)),
             Data::Sequence(i) => Ok(self.list_show(*i, debug)),
             Data::Pending(i) => Ok(self.delayed_show(*i, debug)),
             Data::Never(_) => Ok(text("")),

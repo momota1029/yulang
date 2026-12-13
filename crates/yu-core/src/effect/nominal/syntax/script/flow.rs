@@ -172,13 +172,20 @@ impl Driver<'_> {
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
         let (range, sequence) = match self.list_input(source) {
             Data::Range(range) => (range, None),
-            Data::Sequence(xs) => (
-                Range {
-                    start: Expr::Literal(Value::Num(0.into())),
-                    end: Some(self.list_end(xs)),
-                },
-                Some(xs),
-            ),
+            src @ (Data::Sequence(_) | Data::Columns(_)) => {
+                let first = match &src {
+                    Data::Sequence(xs) => *xs,
+                    Data::Columns(cols) => cols[0],
+                    _ => unreachable!(),
+                };
+                (
+                    Range {
+                        start: Expr::Literal(Value::Num(0.into())),
+                        end: Some(self.list_end(first)),
+                    },
+                    Some(src),
+                )
+            }
             _ => return Err(unsupported(&iterable)),
         };
         // The range expressions run once. An unbounded range emits no test.
@@ -208,7 +215,13 @@ impl Driver<'_> {
         }
         let counter = Data::Scalar(Base::Int, index.clone());
         let item = match sequence {
-            Some(xs) => self.list_step(xs, index.clone()),
+            Some(Data::Sequence(xs)) => self.list_step(xs, index.clone()),
+            Some(Data::Columns(cols)) => Data::Tuple(
+                cols.iter()
+                    .map(|&xs| self.list_step(xs, index.clone()))
+                    .collect(),
+            ),
+            Some(_) => unreachable!(),
             None => counter.clone(),
         };
         self.bind(&mut local, &pattern, item, site)?;

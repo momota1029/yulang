@@ -286,6 +286,9 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 行からの射影の一致を範囲外も含めて示す。`all_paths` は一つの探索で全列を作り、
 他の要求を転送した場合の継続を含めて `Logic.collect` と同じ結果になることを示す。
 フィールド数と要素の集合は任意。Rust のレジスター割り当てや文字列への表示は範囲外。
+通常の実行器ではスカラーの組を対象にする。`--columns` では下記の探索木で
+各解 `n` を `(n, 7)` として収集し、`each` と分割代入で両列を取り出す。
+二つの列から計算した整数列、総和、探索中の書き込みを照合する。
 
 [RunScriptLists](../RunScriptLists.lean) は葉を二つの異なる値または失敗とした
 深さ2以下の全147通りの探索木から、Yulang の入力、解の列、出力順を生成する。
@@ -299,6 +302,8 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 ```sh
 (cd lean && lake build Fresh.ScriptList Fresh.ScriptFair Fresh.ScriptBind --wfail)
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --columns) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists
 (cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptLists.lean --msplit) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-lists

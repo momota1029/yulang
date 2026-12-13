@@ -360,6 +360,8 @@ enum Data {
     Tuple(Rc<[Data]>),
     List(Rc<[Data]>),
     Sequence(usize),
+    // A nonempty, statically known product of equal-length list registers.
+    Columns(Rc<[usize]>),
     Pending(usize),
     Record(Option<String>, Rc<Fields>),
     // Non-fallthrough. A direct abort also has a scalar expression of

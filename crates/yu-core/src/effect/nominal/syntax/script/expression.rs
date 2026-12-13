@@ -239,7 +239,13 @@ impl Driver<'_> {
         }
     }
 
-    pub(super) fn binary(&mut self, l: Data, op: Infix, r: Data, site: &Node) -> Check<Data> {
+    pub(super) fn binary(
+        &mut self,
+        mut l: Data,
+        op: Infix,
+        mut r: Data,
+        site: &Node,
+    ) -> Check<Data> {
         if matches!(op, Infix::Inclusive | Infix::HalfOpen) {
             let end = self.scalar_input(r, site).int(site)?;
             let end = if op == Infix::HalfOpen {
@@ -257,6 +263,18 @@ impl Driver<'_> {
             }));
         }
         if matches!(op, Infix::Add) {
+            self.align_columns(&mut l, &mut r);
+            if let (Data::Columns(a), Data::Columns(b)) = (&l, &r) {
+                if a.len() != b.len() {
+                    return Err(mismatch(site));
+                }
+                return Ok(Data::Columns(
+                    a.iter()
+                        .zip(b.iter())
+                        .map(|(&a, &b)| self.append_list(a, b))
+                        .collect(),
+                ));
+            }
             if let (Data::Pending(a), Data::Pending(b)) = (&l, &r) {
                 return self.delayed_binary(*a, *b, None, site);
             }
@@ -490,13 +508,22 @@ impl Driver<'_> {
                 }
                 K::IndexTail => {
                     rest = &rest[1..];
-                    let Data::Sequence(xs) = self.list_input(v) else {
-                        return Err(mismatch(t));
-                    };
+                    let source = self.list_input(v);
                     let key = single(&one(t, K::IndexItem)?)?;
                     let ix = self.expr(env, &key)?;
                     let index = self.scalar_input(ix, &key).int(&key)?;
-                    self.list_index(xs, index)
+                    match source {
+                        Data::Sequence(xs) => self.list_index(xs, index),
+                        Data::Columns(cols) => {
+                            let key = self.slot(index);
+                            Data::Tuple(
+                                cols.iter()
+                                    .map(|&xs| self.list_index(xs, Expr::Read(key + 1)))
+                                    .collect(),
+                            )
+                        }
+                        _ => return Err(mismatch(t)),
+                    }
                 }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];

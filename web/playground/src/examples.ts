@@ -1,4 +1,4 @@
-import tour from "../../../examples/playground/tour.yu?raw";
+import tour from "../../../examples/showcase.yu?raw";
 import stringMatch from "../../../examples/playground/string-match.yu?raw";
 import dataMethods from "../../../examples/playground/data-methods.yu?raw";
 import yulang2NamedDefaults from "../examples/yulang2-named-defaults.yu?raw";

@@ -206,3 +206,71 @@ fn shortened_iteration_can_leave_before_the_other_shared_branches() {
     assert_eq!(roots, ["20", "()"]);
     assert_eq!(out, "10\n");
 }
+
+#[test]
+fn unpacking_products_keeps_the_fields_of_each_shot_together() {
+    let src = r#"my xs = {my a=each [1,2]; my b=each ["u","v"]; say a; (a,b)}.list
+my (n,s) = xs[2]
+say: (n+40,s+"!")
+for (i,t) in xs: say: (i,t)
+xs"#;
+    let (roots, writes) = run(src);
+    assert_eq!(
+        writes,
+        "1\n1\n2\n2\n(42, u!)\n(1, u)\n(1, v)\n(2, u)\n(2, v)\n"
+    );
+    assert_eq!(
+        roots.last().unwrap(),
+        r#"[(1, "u"), (1, "v"), (2, "u"), (2, "v")]"#
+    );
+    let bad = r#"my (x,y) = (each [(1,"a"),(2,"b")]).list[0]
+y + 1"#;
+    assert!(compile(bad).is_err());
+}
+
+#[test]
+fn tuple_columns_support_empty_alternatives_and_reusable_empty_literals() {
+    let src = r#"my empty = []
+my xs = if true: [(1,"a")] else: empty
+my ys = if false: empty else: [(2,"b"),(3,"c")]
+empty + xs + ys
+empty + [4]
+{my n=each 1..3; guard: n > 10; (n,n+1)}.list"#;
+    assert_eq!(
+        run(src).0,
+        [r#"[(1, "a"), (2, "b"), (3, "c")]"#, "[4]", "[]"]
+    );
+    assert!(compile("[(1,2)] + [(1,2,3)]").is_err());
+}
+
+#[test]
+fn updating_one_tuple_preserves_prior_snapshots_and_checks_the_row_index() {
+    let src = r#"my xs = {my x=each 1..3; (x,x*x)}.list
+my $ys = xs
+&ys[1] = (40,2)
+my (a,b) = $ys[1]
+say: a+b
+say xs
+say $ys
+&ys = []
+say $ys"#;
+    assert_eq!(
+        run(src).1,
+        "42\n[(1, 1), (2, 4), (3, 9)]\n[(1, 1), (40, 2), (3, 9)]\n[]\n"
+    );
+    for code in ["[(1,2)][1]", "my $xs = [(1,2)]\n&xs[1] = (3,4)"] {
+        assert!(matches!(compile(code).unwrap().run(&mut Vec::new(),32),
+            Err(RunError::Abort(msg)) if &*msg == "index 1 out of bounds for length 1"));
+    }
+}
+
+#[test]
+fn original_showcase_collects_tuples_before_display() {
+    let code = compile(include_str!("../../../examples/showcase.yu")).unwrap();
+    let mut bytes = Vec::new();
+    code.run(&mut bytes, 65536).unwrap();
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        "25\n[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]\nevery left dominated\n[[ok] hello, [err 404], ...]\n[111, 11, 101, 1, 110, 10, 100, 0]\n"
+    );
+}

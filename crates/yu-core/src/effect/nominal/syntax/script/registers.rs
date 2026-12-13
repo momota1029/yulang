@@ -14,10 +14,30 @@ impl Driver<'_> {
     // §6.5 and Fresh.Interval.UnionFlow.ScriptJoin. The test is a stable
     // slot. Only the selected branch has populated its result cells.
     // Emit a lazy read for each leaf; do not force either tag on the other.
-    pub(super) fn merge(&mut self, branch: usize, yes: Data, no: Data, site: &Node) -> Check<Data> {
+    pub(super) fn merge(
+        &mut self,
+        branch: usize,
+        mut yes: Data,
+        mut no: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        self.align_columns(&mut yes, &mut no);
         let tuple = matches!(yes, Data::Tuple(_));
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
+            (Data::Columns(a), Data::Columns(b)) => {
+                if a.len() != b.len() {
+                    return Err(mismatch(site));
+                }
+                let Step::Unless { test, .. } = self.steps[branch] else {
+                    unreachable!()
+                };
+                let mut cols = Vec::with_capacity(a.len());
+                for (&x, &y) in a.iter().zip(b.iter()) {
+                    cols.push(self.select_list(test, x, y));
+                }
+                Ok(Data::Columns(cols.into()))
+            }
             (Data::Pending(a), Data::Pending(b)) => {
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
@@ -33,7 +53,7 @@ impl Driver<'_> {
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
                 };
-                Ok(self.select_list(test, a, b))
+                Ok(Data::Sequence(self.select_list(test, a, b)))
             }
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
@@ -75,7 +95,10 @@ impl Driver<'_> {
     pub(super) fn snapshot(&mut self, v: &Data, site: &Node) -> Check<Data> {
         match v {
             Data::Label(_) => Ok(v.clone()),
-            Data::Sequence(i) => Ok(self.copy_list(*i)),
+            Data::Sequence(i) => Ok(Data::Sequence(self.copy_list(*i))),
+            Data::Columns(xs) => Ok(Data::Columns(
+                xs.iter().map(|&x| self.copy_list(x)).collect(),
+            )),
             Data::Pending(i) => Ok(self.delayed_copy(*i)),
             Data::Inferred(e) => Ok(self.inferred(e.clone())),
             Data::Scalar(ty, e) => Ok(self.store(*ty, e.clone())),
@@ -112,6 +135,15 @@ impl Driver<'_> {
                 let (_, e) = self.scalar_input(v, site).scalar(site)?;
                 let from = self.slot(e);
                 self.steps.push(Step::Set { to: i - 1, from });
+            }
+            (Data::Columns(to), Data::Sequence(i)) if self.general_empty(i) => {
+                let empty = self.empty_columns(to.len());
+                self.write(target, empty, site)?;
+            }
+            (Data::Columns(to), Data::Columns(from)) if to.len() == from.len() => {
+                for (&to, &from) in to.iter().zip(from.iter()) {
+                    self.write(&Data::Sequence(to), Data::Sequence(from), site)?;
+                }
             }
             (Data::Sequence(to), Data::Sequence(from)) => {
                 self.weak.ties.push((*to, from));

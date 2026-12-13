@@ -72,15 +72,36 @@ impl Driver<'_> {
         Ok(to)
     }
 
+    // ScriptPacket.restore. Unlike a tagged sum, a product is projected
+    // as soon as it crosses the one-slot handler interface.
+    pub(super) fn open_result(&mut self, value: Port, ty: Option<Ty>, site: &Node) -> Check<Data> {
+        if let Port::Product(from) = value {
+            self.dispatch(from, site, |_, value| Ok(value))
+        } else {
+            Ok(value.data(ty))
+        }
+    }
+
+    pub(super) fn column_width(&self, value: Port) -> Option<usize> {
+        let Port::Product(slot) = value else {
+            return None;
+        };
+        let cases = self.effects.closures.get(&self.effects.origin(slot))?;
+        let Data::Columns(xs) = &cases.first()?.body else {
+            return None;
+        };
+        Some(xs.len())
+    }
+
     pub(super) fn join_closures(&mut self, values: &[Port], site: &Node) -> Check<Port> {
-        let symbol = matches!(values.first(), Some(Port::Variant(_)));
+        let first = values.first().ok_or_else(|| mismatch(site))?;
         let mut all = std::collections::BTreeMap::new();
         let mut empty = HashMap::new();
         for p in values {
-            if matches!(p, Port::Variant(_)) != symbol {
+            if std::mem::discriminant(p) != std::mem::discriminant(first) {
                 return Err(mismatch(site));
             }
-            let (Port::Closure(i) | Port::Variant(i)) = p else {
+            let (Port::Closure(i) | Port::Variant(i) | Port::Product(i)) = p else {
                 return Err(mismatch(site));
             };
             let variants = self
@@ -109,10 +130,10 @@ impl Driver<'_> {
         }
         let i = self.opaque(Kind::Closure);
         self.effects.closures.insert(i, all.into_values().collect());
-        Ok(if symbol {
-            Port::Variant(i)
-        } else {
-            Port::Closure(i)
+        Ok(match first {
+            Port::Variant(_) => Port::Variant(i),
+            Port::Product(_) => Port::Product(i),
+            _ => Port::Closure(i),
         })
     }
 
@@ -243,6 +264,11 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         Data::Scalar(_, expr) | Data::Inferred(expr) => relocate_expr(expr, site, map)?,
         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
             *i = map(Source::Cell(*i))
+        }
+        Data::Columns(xs) => {
+            for i in Rc::make_mut(xs) {
+                *i = map(Source::Cell(*i));
+            }
         }
         Data::Abstract(_) => return Err(mismatch(site)),
         Data::Resume(k) => {

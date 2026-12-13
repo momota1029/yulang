@@ -6,6 +6,7 @@
 cargo build --locked -p yu-core --features syntax --bin yulang
 target/debug/yulang run -e 'say: 40 + 2'
 printf '%s\n' 'say: 40 + 2' | target/debug/yulang run
+target/debug/yulang run examples/showcase.yu
 target/debug/yulang run --print-roots examples/05_undet_all.yu
 target/debug/yulang run examples/09_optional_record_args.yu
 target/debug/yulang run examples/07_junction.yu
@@ -48,6 +49,10 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 結果は `[5, 6, 7, 6, 7, 8, 7, 8, 9]` となる。重複を残し、左の選択を先に固定する。
 分岐で継続を二度再開する順序、失敗時の空リスト、成功時の単一要素リストは
 すべて Yulang の handler 本体で定める。
+
+[ツアー](showcase.yu)では `(a, b, c)` のリストを得る。スカラーの組の
+リストは列ごとに持つため、収集した後でも添字でタプルを取り出したり、
+`for (a,b,c) in xs: …` で分割したりできる。
 
 通常のスクリプトで扱うのは `act` にある単引数の `list(x: [nondet] _) = catch x: …`
 の形。値の field や method、role の後に、処理済みの要求と保護された要求を

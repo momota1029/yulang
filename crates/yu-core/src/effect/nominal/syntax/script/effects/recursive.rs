@@ -149,6 +149,7 @@ fn compatible(a: &Data, b: &Data) -> bool {
     match (a, b) {
         (Data::Symbol(x, None), Data::Symbol(y, None)) => x == y,
         (Data::Symbol(x, Some(l)), Data::Symbol(y, Some(r))) => x == y && compatible(l, r),
+        (Data::Columns(x), Data::Columns(y)) => x == y,
         (Data::Tuple(x), Data::Tuple(y)) => {
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(l, r)| compatible(l, r))
         }

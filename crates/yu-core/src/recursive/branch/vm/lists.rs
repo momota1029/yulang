@@ -35,6 +35,7 @@ pub(crate) enum Op {
     Walk(usize, usize),
     Length(usize),
     Show(usize, bool),
+    ShowRows(Box<[usize]>, bool),
     Replace {
         source: usize,
         index: usize,
@@ -73,6 +74,12 @@ impl Instruction {
                 !list(self.to) && feeds(*xs, true) && input(*key, int)
             }
             Op::Length(xs) => !list(self.to) && sequence(*xs) && int.subset(out),
+            Op::ShowRows(columns, _) => {
+                !list(self.to)
+                    && !columns.is_empty()
+                    && columns.iter().copied().all(sequence)
+                    && Union::atom(Base::Str).subset(out)
+            }
             Op::Show(xs, _) => {
                 !list(self.to) && sequence(*xs) && Union::atom(Base::Str).subset(out)
             }
@@ -144,16 +151,39 @@ impl Instruction {
                 }
             }
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
+            Op::ShowRows(columns, debug) => {
+                let fields = columns
+                    .iter()
+                    .map(|&i| Some(list(i)?.slice()))
+                    .collect::<Option<Vec<_>>>()?;
+                let rows = fields.first()?.len();
+                if fields.iter().any(|column| column.len() != rows) {
+                    return None;
+                }
+                let mut out = String::from("[");
+                for row in 0..rows {
+                    if row > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push('(');
+                    for (i, column) in fields.iter().enumerate() {
+                        if i > 0 {
+                            out.push_str(", ");
+                        }
+                        show(&mut out, &column[row], *debug)?;
+                    }
+                    out.push(')');
+                }
+                out.push(']');
+                Slot::scalar(Value::Text(out.into()))
+            }
             Op::Show(xs, debug) => {
                 let mut out = String::from("[");
                 for (i, x) in list(*xs)?.slice().iter().enumerate() {
                     if i > 0 {
                         out.push_str(", ")
                     }
-                    match x {
-                        Value::Text(s) if *debug => write!(out, "{s:?}").ok()?,
-                        _ => write!(out, "{x}").ok()?,
-                    }
+                    show(&mut out, x, *debug)?;
                 }
                 out.push(']');
                 Slot::scalar(Value::Text(out.into()))
@@ -178,6 +208,13 @@ impl Instruction {
             (_, result) => result,
         };
         Some(Exit::Return(result))
+    }
+}
+
+fn show(out: &mut String, value: &Value, debug: bool) -> Option<()> {
+    match value {
+        Value::Text(s) if debug => write!(out, "{s:?}").ok(),
+        _ => write!(out, "{value}").ok(),
     }
 }
 

@@ -88,13 +88,24 @@ impl Driver<'_> {
         for (&key, loc) in &place.targets {
             let mut dst = loc.get(site)?;
             if let Some(i) = &index {
-                if let Data::Sequence(xs) = self.list_input(dst.clone()) {
+                if let seq @ (Data::Sequence(_) | Data::Columns(_)) = self.list_input(dst.clone()) {
                     let branch = if place.targets.len() > 1 {
                         Some(self.selected(place, key, site)?)
                     } else {
                         None
                     };
-                    self.list_update(xs, i.clone(), rhs.clone(), site)?;
+                    match (seq, &rhs) {
+                        (Data::Sequence(xs), v) => {
+                            self.list_update(xs, i.clone(), v.clone(), site)?
+                        }
+                        (Data::Columns(cols), Data::Tuple(row)) if row.len() == cols.len() => {
+                            let index = self.slot(i.clone());
+                            for (&xs, v) in cols.iter().zip(row.iter()) {
+                                self.list_update(xs, Expr::Read(index + 1), v.clone(), site)?;
+                            }
+                        }
+                        _ => return Err(mismatch(site)),
+                    }
                     if let Some(id) = branch {
                         self.patch(id);
                     }

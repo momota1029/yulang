@@ -46,10 +46,13 @@ const invalid = new Map([
     ["Parameter Provenance", "InconsistentTypes"],
     ["Tuple Arity", "Arity"],
 ]);
-const pending = new Set(["Config", "String Match", "Tour", "Nondet Once"]);
+const pending = new Set(["Config", "String Match", "Nondet Once"]);
 let matched = 0;
 let rejected = 0;
 for (const [name, source] of playgroundSources()) {
+    if (name === "Tour") {
+        assert.equal(source, readFileSync(resolve(root, "examples/showcase.yu"), "utf8"));
+    }
     const out = JSON.parse(playground.run(source));
     if (invalid.has(name)) {
         // The compact legacy profile cannot generate full diagnostics.

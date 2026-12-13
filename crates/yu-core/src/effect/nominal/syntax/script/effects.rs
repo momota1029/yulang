@@ -81,6 +81,7 @@ enum Port {
     Pending(usize),
     Closure(usize),
     Variant(usize),
+    Product(usize),
     Never,
 }
 
@@ -149,6 +150,12 @@ impl Driver<'_> {
     fn port(&mut self, value: Data, site: &Node) -> Check<Port> {
         match value {
             Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
+            v @ (Data::Tuple(_) | Data::Columns(_)) => {
+                let Port::Closure(i) = self.close_value(v, site)? else {
+                    return Err(mismatch(site));
+                };
+                Ok(Port::Product(i))
+            }
             Data::Never(_) => Ok(Port::Never),
             Data::Sequence(i) => Ok(Port::Sequence(i)),
             Data::Pending(i) => Ok(Port::Pending(i)),
@@ -320,12 +327,16 @@ impl Driver<'_> {
             // A recursive join has only its normal-return alternatives
             // at this point. Do not dispatch an incomplete tag table.
             Port::Closure(_) if wrap => return Err(unsupported(site)),
-            Port::Variant(i) => {
+            Port::Product(i) | Port::Variant(i) => {
                 let to = self.copy_closure(i, site)?;
                 if wrap {
                     self.effects.recursive.entry(k.owner).or_default().push(to);
                 }
-                Port::Variant(to)
+                if matches!(expected, Port::Product(_)) {
+                    Port::Product(to)
+                } else {
+                    Port::Variant(to)
+                }
             }
             Port::Closure(i) => Port::Closure(self.copy_closure(i, site)?),
             x => x,
@@ -382,7 +393,7 @@ impl Driver<'_> {
             dest: dest.slot(),
             wrap,
         });
-        Ok(dest.data(None))
+        self.open_result(dest, None, site)
     }
 
     pub(super) fn catch(&mut self, env: &Env, expr: &Node) -> Check<Data> {
@@ -436,7 +447,8 @@ impl Port {
         | Self::Sequence(i)
         | Self::Pending(i)
         | Self::Closure(i)
-        | Self::Variant(i) = self
+        | Self::Variant(i)
+        | Self::Product(i) = self
         {
             Some(i)
         } else {
@@ -453,7 +465,7 @@ impl Port {
             Self::Sequence(i) => Data::Sequence(i),
             Self::Pending(i) => Data::Pending(i),
             Self::Closure(i) => Data::Closure(i),
-            Self::Variant(i) => Data::Variant(i, None),
+            Self::Variant(i) | Self::Product(i) => Data::Variant(i, None),
             Self::Scalar(i) => match ty {
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
                 _ => Data::Inferred(Expr::Read(i + 1)),
