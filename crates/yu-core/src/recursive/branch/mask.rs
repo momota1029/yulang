@@ -142,7 +142,7 @@ impl Profile {
                     columns,
                 }))
             }
-            Self::Scalar(s) => Some(Mask::Scalar(s.apply(arg)?)),
+            Self::Scalar(s) | Self::Bottom(s) => Some(Mask::Scalar(s.apply(arg)?)),
         }
     }
 }

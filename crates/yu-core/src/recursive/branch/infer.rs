@@ -83,6 +83,7 @@ impl Signature {
 
 #[derive(Debug)]
 pub(super) enum Profile {
+    Bottom(Signature),
     Scalar(Signature),
     Named(usize, Box<[Signature]>),
 }
@@ -90,14 +91,14 @@ pub(super) enum Profile {
 impl Profile {
     pub fn scalar(&self) -> Option<Signature> {
         match self {
-            Self::Scalar(s) => Some(*s),
+            Self::Scalar(s) | Self::Bottom(s) => Some(*s),
             Self::Named(..) => None,
         }
     }
 
     pub fn columns(&self) -> &[Signature] {
         match self {
-            Self::Scalar(s) => std::slice::from_ref(s),
+            Self::Scalar(s) | Self::Bottom(s) => std::slice::from_ref(s),
             Self::Named(_, columns) => columns,
         }
     }
@@ -215,7 +216,8 @@ impl System {
                     Shape::Named { owner, .. } => {
                         Profile::Named(owner, outputs.map(project).collect())
                     }
-                    _ => Profile::Scalar(project(first)),
+                    Shape::Scalar => Profile::Scalar(project(first)),
+                    Shape::Bottom => Profile::Bottom(project(first)),
                 });
             }
         }

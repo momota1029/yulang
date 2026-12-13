@@ -20,13 +20,21 @@ use plan::Body;
 type Source = Function<Box<Pending>>;
 
 pub(super) fn compile(
+    entry: super::Entry,
+    export: Option<&super::Export>,
     source: Vec<Source>,
     sites: Vec<Node>,
     methods: &Methods,
     fuel: usize,
 ) -> Result<Program, Diagnostic> {
     let n = source.len();
-    let graph = Graph::new(&source);
+    let graph = Graph::new(&source, entry.first_function());
+    // Exported arms have no enclosing Case expression in the closed entry.
+    if let Some(e) = export
+        && let Some(i) = e.plan.targets().find(|&i| graph.open(i))
+    {
+        return Err(graph.unhandled(i, &sites[i]));
+    }
     let mut build = Build {
         source: &source,
         graph,

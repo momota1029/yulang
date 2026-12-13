@@ -33,6 +33,7 @@ impl Layout {
 #[derive(Debug)]
 pub struct Plan {
     owner: usize,
+    pub(super) arity: usize,
     pub(super) first: Vec<Arm>,
     pub(super) rows: Vec<Arm>,
     pub(super) width: usize,
@@ -88,6 +89,7 @@ impl Plan {
             .collect::<Result<_, _>>()?;
         Ok(Self {
             owner,
+            arity: decl.arity,
             first,
             rows: uses,
             width: params.len(),

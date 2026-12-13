@@ -61,8 +61,12 @@ impl Image {
 
     pub fn result_type(&self, i: usize, a: Base) -> Option<String> {
         let e = self.entry(i, a)?;
-        let Some(n) = &e.nominal else {
-            return Some(e.returns.to_string());
+        self.format_result(e.returns, e.nominal.as_ref())
+    }
+
+    pub(super) fn format_result(&self, scalar: Union, nominal: Option<&Nominal>) -> Option<String> {
+        let Some(n) = nominal else {
+            return Some(scalar.to_string());
         };
         let layout = self.layout(n.owner)?;
         let mut result = layout.name.clone();

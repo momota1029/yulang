@@ -10,6 +10,7 @@ pub mod action;
 pub mod cases;
 mod compact;
 mod compile;
+mod consumer;
 mod image;
 mod infer;
 mod mask;
@@ -17,6 +18,7 @@ mod shape;
 mod specialize;
 mod vm;
 
+pub use consumer::{Consumer, Instance};
 pub use image::{Entry, Executable, Image, LinkError};
 pub use infer::{Signature, Union};
 pub use mask::Nominal;

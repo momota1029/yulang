@@ -14,10 +14,10 @@ pub(super) struct Graph {
 }
 
 impl Graph {
-    pub fn new(source: &[Source]) -> Self {
+    pub fn new(source: &[Source], first_function: usize) -> Self {
         let mut edges = vec![vec![]; source.len()];
         let mut first = vec![None; source.len()];
-        for (i, f) in source.iter().enumerate().skip(1) {
+        for (i, f) in source.iter().enumerate().skip(first_function) {
             collect(&f.body, &mut edges[i], &mut first[i]);
         }
         let parts = partition(&edges, std::iter::empty());

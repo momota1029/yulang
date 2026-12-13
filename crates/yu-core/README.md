@@ -92,6 +92,25 @@ EOF
 型検査にだけ必要な呼び出しには、保存した命令も呼び出し先の番号も要らない。
 [Lean の型判断](../../lean/Fresh/UnionCase.lean) は腕を関数にして番号を割り当てた後から始まる。
 
+### enum を受け取る関数を別々の型で使う
+
+[Prelude::compile_consumer](src/effect/nominal/syntax/branch.rs) は単引数関数の名前で終わるソースを受け取る。
+
+```yu
+my get v = case v: nil -> 0, just x -> x
+get
+```
+
+[Consumer](src/recursive/branch/consumer.rs) を一度作ると、`bind(&[Union])` で型引数を選べる。
+`int` では結果が `int`、`str` では `int | str`、`never` では `int` となる。
+`result 'a 'b` には宣言順に二つの型を渡す。使われない引数も個数に数える。
+`Instance::run` は親、タグ、値の有無と型を検査する。各腕の本体や入口はすべての使用で共有する。
+`Consumer::image` は各腕を含む関数群の命令列で、具体化に使う表の保存は含まない。
+
+最初に引数を `case` で分解する関数が対象である。この入口ではトップレベルの計算を伴う
+初期化や、処理されていない effect を持つ腕を拒否する。
+[使用例](tests/union_consumer.rs) には、呼び出し側で handler を選択する腕と再帰する腕もある。
+
 ### 再帰関数から enum を返して束縛する
 
 ```sh

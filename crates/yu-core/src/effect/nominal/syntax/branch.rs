@@ -3,7 +3,10 @@
 use super::{Cause, Diagnostic, K, Node, Prelude, error, expressions::strip, one, unsupported};
 use crate::{
     mono,
-    recursive::branch::{Expr, Function, Program, Value},
+    recursive::branch::{
+        Consumer, Expr, Function, Program, Value,
+        cases::{Layout, Plan},
+    },
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -13,7 +16,25 @@ mod methods;
 mod producers;
 
 type Draft = Expr<Box<methods::Pending>>;
-type Parsed<A> = (Vec<Function<A>>, Vec<Node>);
+type Parsed<A> = (Vec<Function<A>>, Vec<Node>, Option<Export>);
+
+#[derive(Clone, Copy)]
+enum Entry {
+    Closed,
+    Consumer,
+}
+
+impl Entry {
+    fn first_function(self) -> usize {
+        usize::from(matches!(self, Self::Closed))
+    }
+}
+
+struct Export {
+    site: Node,
+    plan: Arc<Plan>,
+    layout: Arc<Layout>,
+}
 type ReadAction<A> = fn(&mut Scope<'_, A>, &Node) -> Result<Expr<A>, Diagnostic>;
 
 impl Prelude {
@@ -29,6 +50,27 @@ impl Prelude {
         text: Arc<str>,
         fuel: usize,
     ) -> Result<Program, Diagnostic> {
+        self.prepare_program(text, fuel, Entry::Closed)
+            .map(|(p, _)| p)
+    }
+
+    /// Compile a library ending with the name of a unary enum consumer.
+    /// Top-level computed initializers require an executable entry and
+    /// are rejected here. Literal and function declarations are allowed.
+    pub fn compile_consumer(&self, text: Arc<str>) -> Result<Consumer, Diagnostic> {
+        let (program, export) = self.prepare_program(text, 65_536, Entry::Consumer)?;
+        let e = export.expect("consumer mode resolves the exported name");
+        program
+            .into_consumer(e.layout, &e.plan)
+            .map_err(|cause| error(&e.site, Cause::Branch(cause)))
+    }
+
+    fn prepare_program(
+        &self,
+        text: Arc<str>,
+        fuel: usize,
+        entry: Entry,
+    ) -> Result<(Program, Option<Export>), Diagnostic> {
         let root = self.parse(text)?;
         let mut items = root.children().peekable();
         let mut types = super::declarations::Scope::child(self.exports.clone());
@@ -39,28 +81,34 @@ impl Prelude {
         }
         if !items.peek().is_some_and(|n| n.kind() == K::ActDeclaration) {
             // Directly construct closed expressions on the scalar path.
-            let (functions, sites) = self.functions(
+            let (functions, sites, export) = self.functions(
+                entry,
                 &root,
                 items,
                 &types,
                 &methods::Methods::default(),
                 |_, site| Err(unsupported(site)),
             )?;
-            return Program::compile(functions)
-                .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)));
+            let program = Program::compile(functions)
+                .map_err(|d| error(&sites[d.function], Cause::Branch(d.error)))?;
+            return Ok((program, export));
         }
         let methods = methods::Methods::collect(std::iter::from_fn(|| {
             items.next_if(|n| n.kind() == K::ActDeclaration)
         }))?;
-        let (functions, sites) =
-            self.functions(&root, items, &types, &methods, |scope, site| {
+        let (functions, sites, export) =
+            self.functions(entry, &root, items, &types, &methods, |scope, site| {
                 methods::Methods::expression(scope.methods, scope, site)
             })?;
-        producers::compile(functions, sites, &methods, fuel)
+        Ok((
+            producers::compile(entry, export.as_ref(), functions, sites, &methods, fuel)?,
+            export,
+        ))
     }
 
     fn functions<A>(
         &self,
+        entry: Entry,
         root: &Node,
         mut items: std::iter::Peekable<impl Iterator<Item = Node>>,
         types: &super::declarations::Scope,
@@ -69,7 +117,7 @@ impl Prelude {
     ) -> Result<Parsed<A>, Diagnostic> {
         let mut names = HashMap::new();
         let mut lines = Vec::new();
-        let mut next = 1;
+        let mut next = entry.first_function();
         while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
             let (name, param, rhs) = self.binding_in(&binding, types)?;
             let rhs = strip(&rhs)?;
@@ -98,7 +146,10 @@ impl Prelude {
 
         let mut functions = Vec::with_capacity(next);
         let mut bindings = Vec::new();
-        let mut sites = vec![result.clone()];
+        let mut sites = Vec::with_capacity(next);
+        if matches!(entry, Entry::Closed) {
+            sites.push(result.clone());
+        }
         let mut scope = Scope {
             lib: self,
             types,
@@ -130,24 +181,43 @@ impl Prelude {
                     scope.names.insert(name, initial);
                 }
                 Body::Value(rhs) => {
+                    if matches!(entry, Entry::Consumer) {
+                        return Err(unsupported(&rhs));
+                    }
                     bindings.push(scope.expr(&rhs)?);
                     scope.names.insert(name, Name::Slot(bindings.len()));
                 }
             }
         }
-        functions.insert(
-            0,
-            Function {
-                bindings,
-                body: scope.expr(&result)?,
-            },
-        );
+        let export = match entry {
+            Entry::Closed => {
+                functions.insert(
+                    0,
+                    Function {
+                        bindings,
+                        body: scope.expr(&result)?,
+                    },
+                );
+                None
+            }
+            Entry::Consumer => {
+                let name = one(&strip(&result)?, K::IdentifierExpression)?;
+                let Name::Consumer(plan) = scope.resolve(&name)? else {
+                    return Err(unsupported(&name));
+                };
+                Some(Export {
+                    site: name,
+                    layout: scope.layout(plan.owner()),
+                    plan,
+                })
+            }
+        };
         for def in scope.lifted {
             let (f, site) = def.expect("all case arms were lowered");
             functions.push(f);
             sites.push(site);
         }
-        Ok((functions, sites))
+        Ok((functions, sites, export))
     }
 
     fn forward(&self, rhs: &Node) -> Result<Option<Value>, Diagnostic> {
@@ -190,7 +260,7 @@ enum Body {
 
 #[derive(Clone)]
 enum Name {
-    Consumer(Arc<crate::recursive::branch::cases::Plan>),
+    Consumer(Arc<Plan>),
     Function(usize),
     Literal(Value),
     Slot(usize),
@@ -200,7 +270,7 @@ enum Name {
 struct Scope<'a, A = Box<methods::Pending>> {
     lib: &'a Prelude,
     types: &'a super::declarations::Scope,
-    layouts: HashMap<usize, Arc<crate::recursive::branch::cases::Layout>>,
+    layouts: HashMap<usize, Arc<Layout>>,
     lifted: Vec<Option<(Function<A>, Node)>>,
     base: usize,
     methods: &'a methods::Methods,
