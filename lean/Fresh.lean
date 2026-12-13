@@ -19,6 +19,7 @@ import Fresh.IntervalPairRowCost
 import Fresh.IntervalPairShallow
 import Fresh.IntervalWhereWitness
 import Fresh.IntervalImplDispatch
+import Fresh.IntervalImplAttached
 import Fresh.EffectMethodScc
 
 -- Shallow handlers, continuations, references and data.

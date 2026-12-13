@@ -3872,6 +3872,9 @@ end Fresh.Interval.RankTwo.Tests
 #print axioms Fresh.Interval.Impl.Program.provides
 #print axioms Fresh.Interval.Impl.Program.hasBody
 #print axioms Fresh.Interval.Impl.Program.dispatch
+#print axioms Fresh.Interval.Impl.Program.attached_exact
+#print axioms Fresh.Interval.Impl.Program.Projection.check_exact
+#print axioms Fresh.Interval.Impl.Program.Projection.read
 #print axioms Fresh.Interval.RankTwo.fixed
 #print axioms Fresh.Interval.RankTwo.recover
 #print axioms Fresh.Interval.RankTwo.separate
