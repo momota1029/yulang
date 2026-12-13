@@ -39,15 +39,63 @@ theorem expand_exact (g d sites i r) :
 def mentions (d : Table) (x : Id) (k : Nat) :=
   ((d x.1).inputs[k]?.map Bounds.vars).getD []
 
-def Shares (d : Table) (xs : List Id) (c : Labels) (x y : Id) :=
+inductive Column where
+  | input (position : Nat)
+  | output (name : Nat)
+  deriving DecidableEq
+
+structure Item where
+  origin : Id
+  column : Column
+  bound : Bounds
+
+def fields (d : Table) (x : Id) : List Item :=
+  let a := (d x.1).inputs.zipIdx.map fun p => Item.mk x (.input p.2) p.1
+  if x.2 = (d x.1).role then
+    a ++ (d x.1).outputs.map fun p => Item.mk x (.output p.1) p.2
+  else a
+
+theorem from_site {d x v} (m : v ∈ fields d x) : v.origin = x := by
+  simp only [fields] at m
+  split at m <;> simp only [List.mem_append,List.mem_map] at m
+  · rcases m with (⟨_,_,rfl⟩|⟨_,_,rfl⟩) <;> rfl
+  · obtain ⟨_,_,rfl⟩ := m
+    rfl
+
+/-- The only new variable equalities in this step come from columns
+    that already share a label. Equal concrete endpoints, subtyping
+    edges, or a guess about the next impl cannot trigger a merge. -/
+def ties (d : Table) (xs : List Id) (c : Labels) : Graph :=
+  let cols := xs.flatMap (fields d)
+  cols.flatMap fun a => cols.filterMap fun b =>
+    if c a.origin = c b.origin ∧ a.column = b.column then
+      some (a.bound.center,b.bound.center)
+    else none
+
+theorem tied {d xs c e} : e ∈ ties d xs c ↔
+    ∃ a ∈ xs.flatMap (fields d), ∃ b ∈ xs.flatMap (fields d),
+      (c a.origin = c b.origin ∧ a.column = b.column) ∧
+      (a.bound.center,b.bound.center) = e := by
+  simp only [ties,List.mem_flatMap,List.mem_filterMap]
+  simp
+
+def Related (g : Graph) (u v : Nat) := Path g u v
+
+instance (g u v) : Decidable (Related g u v) :=
+  if h : u = v then isTrue (h ▸ Path.refl) else
+    decidable_of_iff (v ∈ reach g [u]) (by simp [path,Related])
+
+def SharesVia (g : Graph) (d : Table) (xs : List Id) (c : Labels) (x y : Id) :=
   x.2 = y.2 ∧ (d x.1).inputs.length = (d y.1).inputs.length ∧
     ∀ k ∈ List.range (d x.1).inputs.length,
     ∃ a ∈ xs, c a = c x ∧ ∃ b ∈ xs, c b = c y ∧
-      ∃ v ∈ mentions d a k, v ∈ mentions d b k
+      ∃ v ∈ mentions d a k, ∃ u ∈ mentions d b k, Related g v u
 
-instance (d xs c x y) : Decidable (Shares d xs c x y) := by
-  unfold Shares
+instance (g d xs c x y) : Decidable (SharesVia g d xs c x y) := by
+  unfold SharesVia
   infer_instance
+
+abbrev Shares (d : Table) (xs : List Id) (c : Labels) := SharesVia (ties d xs c) d xs c
 
 def Closed (d : Table) (xs : List Id) (c : Labels) :=
   ∀ x ∈ xs, ∀ y ∈ xs, Shares d xs c x y → c x = c y
@@ -57,21 +105,35 @@ def Finer (xs : List Id) (c t : Labels) :=
 
 variable {d : Table} {xs : List Id} {c t : Labels} {x y : Id}
 
+theorem ties_mono {ys} (sub : xs ⊆ ys) (fine : Finer xs c t) :
+    ties d xs c ⊆ ties d ys t := by
+  intro e m
+  obtain ⟨a,ma,b,mb,⟨eq,col⟩,rfl⟩ := tied.mp m
+  have part {v} (h : v ∈ xs.flatMap (fields d)) :
+      v ∈ ys.flatMap (fields d) ∧ v.origin ∈ xs := by
+    obtain ⟨z,m,f⟩ := List.mem_flatMap.mp h
+    exact ⟨List.mem_flatMap.mpr ⟨z,sub m,f⟩,from_site f ▸ m⟩
+  exact tied.mpr ⟨a,(part ma).1,b,(part mb).1,
+    ⟨fine _ (part ma).2 _ (part mb).2 eq,col⟩,rfl⟩
+
 theorem Shares.mono (h : Shares d xs c x y) (fine : Finer xs c t)
     (hx : x ∈ xs) (hy : y ∈ xs) : Shares d xs t x y := by
   refine ⟨h.1,h.2.1,fun k m => ?_⟩
-  obtain ⟨a,ma,e,b,mb,f,r⟩ := h.2.2 k m
-  exact ⟨a,ma,fine _ ma _ hx e,b,mb,fine _ mb _ hy f,r⟩
+  obtain ⟨a,ma,e,b,mb,f,v,mv,u,mu,r⟩ := h.2.2 k m
+  exact ⟨a,ma,fine _ ma _ hx e,b,mb,fine _ mb _ hy f,v,mv,u,mu,
+    Path.mono r (ties_mono (fun _ i => i) fine)⟩
 
-def fuse (c : Labels) (x y : Id) : Labels :=
-  fun i => if c i = c y then c x else c i
+/-- Capture the two representatives once at the time of merging. -/
+@[noinline] def fuse (c : Labels) (fromId toId i : Id) : Id :=
+  let here := c i
+  if here = fromId then toId else here
 
 theorem fuse_least (closed : Closed d xs t) (fine : Finer xs c t)
     (hx : x ∈ xs) (hy : y ∈ xs) (s : Shares d xs c x y) :
-    Finer xs (fuse c x y) t := by
-  have eq := closed x hx y hy (s.mono fine hx hy)
+    Finer xs (fuse c (c y) (c x)) t := by
+  have eq := closed x hx y hy (Shares.mono s fine hx hy)
   intro a ma b mb h
-  unfold fuse at h
+  simp only [fuse] at h
   split at h <;> split at h
   · exact (fine a ma y hy (by assumption)).trans (fine b mb y hy (by assumption)).symm
   · exact (fine a ma y hy (by assumption)).trans (eq.symm.trans (fine x hx b mb h))
@@ -83,10 +145,10 @@ def pairs (xs : List Id) := xs.flatMap fun a => xs.map (fun b => (a,b))
 theorem pair (x y xs) : (x,y) ∈ pairs xs ↔ x ∈ xs ∧ y ∈ xs := by
   simp [pairs]
 
-def enabled (d : Table) (xs : List Id) (c : Labels) (p : Id × Id) :=
-  decide (c p.1 ≠ c p.2 ∧ Shares d xs c p.1 p.2)
+def enabled (d : Table) (xs : List Id) (c : Labels) (g : Graph) (p : Id × Id) :=
+  decide (c p.1 ≠ c p.2 ∧ SharesVia g d xs c p.1 p.2)
 
-theorem enabled_iff (d xs c a b) : enabled d xs c (a,b) = true ↔
+theorem enabled_iff (d xs c a b) : enabled d xs c (ties d xs c) (a,b) = true ↔
     c a ≠ c b ∧ Shares d xs c a b := decide_eq_true_iff
 
 structure Result where
@@ -97,15 +159,15 @@ def Result.bump (r : Result) : Result := {r with merges := r.merges+1}
 
 /-- Each successful merge retires a label. No iteration cap is needed. -/
 def run (d : Table) (xs live : List Id) (c : Labels) (ok : ∀ x ∈ xs, c x ∈ live) : Result :=
-  match hit : (pairs xs).find? (enabled d xs c) with
+  match hit : (pairs xs).find? (enabled d xs c (ties d xs c)) with
   | none => ⟨c,0⟩
   | some (a,b) =>
     have m := (pair a b xs).mp (List.mem_of_find?_eq_some hit)
     have ne := ((enabled_iff ..).mp (List.find?_some hit)).1
-    (run d xs (live.filter (· != c b)) (fuse c a b) (by
+    (run d xs (live.filter (· != c b)) (fuse c (c b) (c a)) (by
       intro i mi
       rw [List.mem_filter]
-      unfold fuse
+      simp only [fuse]
       split
       · exact ⟨ok _ m.1,by simpa using ne⟩
       · exact ⟨ok _ mi,by simp [*]⟩)).bump
@@ -162,9 +224,13 @@ theorem bound (d xs) :
 
 theorem Closed.congr {ys : List Id} (h : Closed d xs t)
     (same : ∀ i, i ∈ xs ↔ i ∈ ys) : Closed d ys t := by
-  unfold Closed Shares at *
-  simp only [same] at h
-  exact h
+  have sub : ys ⊆ xs := fun _ m => (same _).mpr m
+  intro a ha b hb s
+  apply h a (sub ha) b (sub hb)
+  refine ⟨s.1,s.2.1,fun k m => ?_⟩
+  obtain ⟨i,mi,e,j,mj,f,v,mv,u,mu,r⟩ := s.2.2 k m
+  exact ⟨i,sub mi,e,j,sub mj,f,v,mv,u,mu,
+    Path.mono r (ties_mono sub (fun _ _ _ _ => id))⟩
 
 theorem order {ys} (same : ∀ i, i ∈ xs ↔ i ∈ ys) (hx : x ∈ xs) (hy : y ∈ xs) :
     (group d xs).labels x = (group d xs).labels y ↔
@@ -236,7 +302,9 @@ theorem shared (hx : x ∈ xs) (hy : y ∈ xs) (role : x.2 = y.2)
     (vars : ∀ k ∈ List.range (d x.1).inputs.length,
       ∃ v ∈ mentions d x k, v ∈ mentions d y k) :
     (group d xs).labels x = (group d xs).labels y :=
-  stable d xs x hx y hy ⟨role,arity,fun k m => ⟨x,hx,rfl,y,hy,rfl,vars k m⟩⟩
+  stable d xs x hx y hy ⟨role,arity,fun k m => by
+    obtain ⟨v,left,right⟩ := vars k m
+    exact ⟨x,hx,rfl,y,hy,rfl,v,left,v,right,Path.refl⟩⟩
 
 open Interval.UnionFlow (Sub Env Ty)
 

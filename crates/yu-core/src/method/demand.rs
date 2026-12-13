@@ -1,6 +1,6 @@
 //! §6.3, Fresh.RoleDemand. Work on one scope at a time. Slot ids
-//! already reflect known equalities. A caller that discovers more
-//! equalities presents the new representatives on the next pass.
+//! already reflect external equalities. Identifications discovered
+//! while grouping inputs and outputs feed back within the same call.
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod fusion;

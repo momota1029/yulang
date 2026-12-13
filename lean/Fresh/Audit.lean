@@ -10716,6 +10716,20 @@ def terms : Program 0 :=
     | 0 => ⟨5,[],[(0,{center := 2})]⟩
     | _ => ⟨5,[],[(0,{center := 8})]⟩⟩} : Program 0).compile.isNone
 
+-- Both final outputs are linked only after the two earlier pairs merge.
+def pipeline (seed : Bool) : Program 0 :=
+  {caller true with occurrences := some ⟨fun i => [i,2+i,4+i],fun j =>
+    let k := j / 2
+    let side := j % 2
+    let arg := if k == 0 then (if seed then 20 else 30+side) else 20+2*k+side
+    let out := if k == 2 then (if side == 0 then 0 else 8) else 22+2*k+side
+    ⟨k,[{center := arg}],[(0,{center := out})]⟩⟩}
+
+#guard accepts (pipeline false) .str
+#guard accepts (pipeline true) .int
+#guard !accepts (pipeline true) .str
+#guard !accepts {pipeline true with names := [1,0]} .bool
+
 end Fresh.Interval.UnionFlow.Returns.DemandTests
 
 #print axioms Fresh.RoleDemand.Scope.graph_exact
@@ -10782,7 +10796,22 @@ def independent (i : Nat) : Demand :=
   {role := 8,inputs := [{center := i, upperTerms := [7]}],outputs := [(0,{center := 10})]}
 #guard (group independent [(0,8),(1,8)]).merges == 0
 #guard (group (fun _ => {role := 8,inputs := []}) [(0,8),(1,8)]).merges == 1
+
+-- Without the seed the last role would have to justify the first merge.
+def loop (seed : Bool) : Table := fun i =>
+  let k := i / 2
+  let side := i % 2
+  let arg := if k == 0 then (if seed then 0 else 6+side) else 2*k+side
+  ⟨k,[{center := arg}],[(0,{center := 2*(k+1)+side})]⟩
+
+def stages := (List.range 6).map fun i => (i,i/2)
+#guard members (loop true) stages (4,2) == [(4,2),(5,2)]
+#guard members (loop true) stages.reverse (4,2) == [(5,2),(4,2)]
+#guard (group (loop false) stages).merges == 0
 end Fresh.RoleDemand.Tests
+
+#print axioms Fresh.RoleDemand.ties_mono
+#print axioms Fresh.RoleDemand.Scope.related
 
 #print axioms Fresh.RoleDemand.inherited
 #print axioms Fresh.RoleDemand.exact

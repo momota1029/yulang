@@ -148,3 +148,61 @@ fn unary_chain_shares_one_role_and_keeps_all_sites() {
     assert!(groups[0].origins.iter().copied().eq(0..plus.len()));
     assert!(groups[0].constraints.len() <= 3 * plus.len());
 }
+
+#[test]
+fn equal_associated_results_propagate_only_from_a_seed() {
+    let graph = Requirements::default();
+    let n = 1024;
+    // Closing the chain into a cycle does not justify any of the pairs.
+    let mut ds: Vec<_> = (0..2 * n)
+        .map(|i| Demand {
+            role: i / 2,
+            inputs: vec![var(i, &[])],
+            outputs: vec![(0, var((i + 2) % (2 * n), &[]))],
+        })
+        .collect();
+    assert_eq!(graph.group(&ds).len(), ds.len());
+    ds[1].inputs[0].center = 0;
+    for _ in 0..2 {
+        let groups = graph.group(&ds);
+        assert_eq!(groups.len(), n as usize);
+        for (i, g) in groups.iter().enumerate() {
+            assert_eq!(g.origins, [2 * i, 2 * i + 1]);
+        }
+        ds.reverse();
+    }
+}
+
+#[test]
+fn input_identification_can_complete_another_roles_partial_match() {
+    let mut ds = [
+        mul(0, &[7], &[8]),
+        mul(1, &[7], &[8]),
+        mul(2, &[20], &[50]),
+        mul(3, &[21], &[51]),
+    ];
+    for d in &mut ds[2..] {
+        d.role = 1;
+    }
+    let graph = Requirements::default();
+    assert_eq!(graph.group(&ds).len(), 2);
+    ds[3].inputs[1].upper.clear();
+    assert_eq!(graph.group(&ds).len(), 3);
+}
+
+#[test]
+fn a_repeated_output_within_one_site_links_inputs_but_an_unrelated_name_does_not() {
+    let mut ds = [
+        mul(0, &[1], &[3]),
+        mul(1, &[2], &[3]),
+        Demand {
+            role: 1,
+            inputs: vec![],
+            outputs: vec![(7, var(1, &[])), (7, var(2, &[]))],
+        },
+    ];
+    let graph = Requirements::default();
+    assert_eq!(graph.group(&ds).len(), 2);
+    ds[2].outputs[1].0 = 8;
+    assert_eq!(graph.group(&ds).len(), 3);
+}

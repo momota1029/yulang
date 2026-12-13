@@ -13,29 +13,6 @@ structure Scope where
   table : Table := fun _ => ⟨0,[],[]⟩
   needs : Components.Graph := []
 
-inductive Column where
-  | input (position : Nat)
-  | output (name : Nat)
-  deriving DecidableEq
-
-structure Item where
-  origin : Id
-  column : Column
-  bound : Bounds
-
-def fields (d : Table) (x : Id) : List Item :=
-  let a := (d x.1).inputs.zipIdx.map fun p => Item.mk x (.input p.2) p.1
-  if x.2 = (d x.1).role then
-    a ++ (d x.1).outputs.map fun p => Item.mk x (.output p.1) p.2
-  else a
-
-theorem from_site {d x v} (m : v ∈ fields d x) : v.origin = x := by
-  simp only [fields] at m
-  split at m <;> simp only [List.mem_append,List.mem_map] at m
-  · rcases m with (⟨_,_,rfl⟩|⟨_,_,rfl⟩) <;> rfl
-  · obtain ⟨_,_,rfl⟩ := m
-    rfl
-
 namespace Scope
 variable (w : Scope) (ids : List Nat)
 
@@ -216,6 +193,21 @@ theorem common {α} {s : Env α} (ok : w.Holds ids s) {x} (mem : x ∈ w.items i
   intro y n eq
   rw [(ok x mem).2 y n ((w.key_iff ids mem n).mp eq)]
   exact (ok y n).1
+
+/-- Every chain of variable identifications used to justify further
+    coalescing is valid in the very same assignment as the interval edges. -/
+theorem related {α} {s : Env α} (ok : w.Holds ids s) {i j}
+    (p : Related (ties w.table (w.expanded ids) (w.labels ids)) i j) :
+    s i = s j := by
+  unfold Related at p
+  induction p with
+  | refl => rfl
+  | next _ m ih =>
+    obtain ⟨x,hx,y,hy,⟨same,col⟩,e⟩ := tied.mp m
+    have key : x.key (w.labels ids) = y.key (w.labels ids) := Prod.ext same col
+    have eq := (w.common ids ok hx y hy key).1.symm
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj e
+    exact ih.trans eq
 
 end Scope
 end Fresh.RoleDemand

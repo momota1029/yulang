@@ -15,7 +15,7 @@ use yu_core::{
 pub(super) struct Sample {
     cycle: bool,
     edges: Vec<(u64, u64)>,
-    items: [Demand; 2],
+    items: Vec<Demand>,
     entries: Option<Vec<Option<[bool; 3]>>>,
 }
 
@@ -53,7 +53,9 @@ impl Sample {
         for (r, s) in self.edges {
             scope.needs.require(r, s);
         }
-        for (i, item) in self.items.into_iter().enumerate() {
+        scope.sites.resize_with(2, Vec::new);
+        for (p, item) in self.items.into_iter().enumerate() {
+            let i = p % 2;
             let bound = item
                 .try_map(|k| {
                     Ok::<_, ()>(match (i, k) {
@@ -65,7 +67,7 @@ impl Sample {
                     })
                 })
                 .unwrap();
-            scope.sites.push(vec![bound]);
+            scope.sites[i].push(bound);
         }
         let result = Program::compile_with_demands(functions(self.cycle), scope);
         let Some(expected) = self.entries else {

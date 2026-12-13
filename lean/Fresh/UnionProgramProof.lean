@@ -151,13 +151,16 @@ def Unified (c : Choices n) (h : Heads.Env) (r : Rel) (i k a u) :=
   let ids := p.deps.members i
   let w := p.demands
   ∃ s, p.Group c h ids r s ∧ p.InstanceAt h s i k a u ∧
+    (∀ i j, RoleDemand.Related (RoleDemand.ties w.table (w.expanded ids) (w.labels ids)) i j →
+      s i = s j) ∧
     ∀ x ∈ w.items ids, ∀ y ∈ w.items ids, x.key (w.labels ids) = y.key (w.labels ids) →
       RoleDemand.Fits s (s x.bound.center) y.bound
 
 theorem unified {c h r} (m : p.Model c h r) {i} (mem : i ∈ p.names) (k a u) :
     r i k a u ↔ p.Unified c h r i k a u := by
   rw [(m.2.2.2 i mem).2]
-  exact ⟨fun ⟨s,ok,ty⟩ => ⟨s,ok,ty,fun _ hit => p.demands.common _ ok.2 hit⟩,
+  exact ⟨fun ⟨s,ok,ty⟩ => ⟨s,ok,ty,fun _ _ => p.demands.related _ ok.2,
+      fun _ hit => p.demands.common _ ok.2 hit⟩,
     fun ⟨s,ok,ty,_⟩ => ⟨s,ok,ty⟩⟩
 
 def BoundedDemands :=
@@ -166,6 +169,8 @@ def BoundedDemands :=
     let original := collect p.catalog d (Returns.resolve d ids prev) ids
     let extra := p.demands.size ids
     let edges := original.edges.length + extra
+    let xs := p.demands.expanded ids
+    (RoleDemand.group p.demands.table xs).merges + (if xs = [] then 0 else 1) ≤ xs.length ∧
     (p.demands.graph ids).length ≤ extra ∧
     (checkGroup p.catalog d prev ids).2 ≤
       3 * (original.seeds.length + original.bans.length + 2 * edges) + ids.length * (1 + edges)
@@ -288,7 +293,8 @@ theorem end_to_end : p.Guarantees p.compile p.boot where
   selection := p.resolved
   unified := fun m _ => p.unified m
   demandWork := fun c h prev ids =>
-    ⟨p.demands.graph_bound ids,role_work p.catalog ((p.lower c).lower h).defs prev ids⟩
+    ⟨RoleDemand.bound _ _,p.demands.graph_bound ids,
+      role_work p.catalog ((p.lower c).lower h).defs prev ids⟩
   coherent := p.coherent
   shared := fun _ => p.shared
   budget := p.budget

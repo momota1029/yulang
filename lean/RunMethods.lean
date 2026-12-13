@@ -118,13 +118,14 @@ open Fresh.Interval.UnionFlow
 
 /-- The operands at slots 2 and 8 are forced by the conditional and
     addition. Neither marker is a user annotation on a parameter. -/
-def source (cycle : Bool) (g : Fresh.Components.Graph) (a b : Fresh.RoleDemand.Demand) : Returns.Program 0 where
+def source (cycle : Bool) (g : Fresh.Components.Graph) (ds : List Fresh.RoleDemand.Demand) : Returns.Program 0 where
   names := [0,1]
   catalog _ := ⟨0,#[]⟩
   steps _ := []
   fuel := 0
   roles := {needs := g}
-  occurrences := some ⟨fun i => [i],fun i => if i == 0 then a else b⟩
+  occurrences := some ⟨fun i => (List.range (ds.length/2)).map fun j => 2*j+i,
+    fun i => ds[i]?.getD ⟨0,[],[]⟩⟩
   decl
     | 0 => ⟨0,.value (.bind (.scalar (.lit 2 (.bit true)))
         (.branch 1 (.read 2) (.read 0) (.jump 3 1 (.read 0))))⟩
@@ -132,8 +133,8 @@ def source (cycle : Bool) (g : Fresh.Components.Graph) (a b : Fresh.RoleDemand.D
         (.branch 5 (.lit 6 (.bit true)) (.scalar (.binary 7 .add (.read 8) (.lit 9 (.num 0))))
           (if cycle then .jump 10 0 (.read 4) else .scalar (.lit 10 (.num 0)))))⟩
 
-def report (cycle : Bool) (g : Fresh.Components.Graph) (a b : Fresh.RoleDemand.Demand) : IO Unit := do
-  let p := source cycle g a b
+def reportAll (cycle : Bool) (g : Fresh.Components.Graph) (ds : List Fresh.RoleDemand.Demand) : IO Unit := do
+  let p := source cycle g ds
   let entries := p.compile.map fun file =>
     let table := Returns.load file
     [0,1].flatMap fun i => [Base.int,.bool,.str].map fun k =>
@@ -141,11 +142,23 @@ def report (cycle : Bool) (g : Fresh.Components.Graph) (a b : Fresh.RoleDemand.D
         let out := (e.outputs.headD (0,[])).2
         [Base.int,.bool,.str].map fun v => out.contains v
   IO.println (tagged "Program" (Json.mkObj [
-    ("cycle",toJson cycle),("edges",toJson g),("items",Json.arr #[demandJSON a,demandJSON b]),
+    ("cycle",toJson cycle),("edges",toJson g),("items",toJson (ds.map demandJSON)),
     ("entries",toJson entries)])).compress
+
+def report (cycle : Bool) (g : Fresh.Components.Graph) (a b : Fresh.RoleDemand.Demand) : IO Unit :=
+  reportAll cycle g [a,b]
 
 def run : IO Unit := do
   for cycle in [false,true] do
+    for n in [1,2,3,4] do
+      for seed in [true,false] do
+        for end₀ in [0,2] do
+          let chain := (List.range n).map fun k => [0,1].map fun side =>
+            let x := if k == 0 && seed then 11 else 12+2*k+side
+            let y := if k+1 == n then (if side == 0 then end₀ else 8) else 14+2*k+side
+            Fresh.RoleDemand.Demand.mk k [{center := x}] [(0,{center := y})]
+          reportAll cycle [] chain.flatten
+          reportAll cycle [] chain.reverse.flatten
     for (r,g) in [(0,[]),(1,[]),(1,[(1,0)]),(1,[(1,2),(2,0),(0,1)])] do
       for i in List.range 32 do
         let x := if i.testBit 0 then 2 else 0
@@ -184,6 +197,21 @@ def sharedCases : IO Unit := do
     for g in [[],[(1,0)],[(1,2),(2,0),(0,1)]] do
       demands g ds
       demands g ds.reverse
+  -- Variable equality may transfer across roles and across positions.
+  -- Include cycles without a first step, and seeds solely in upper bounds.
+  for i in List.range 32 do
+    let ds := (List.range 6).map fun j =>
+      let k := j/2
+      let side := j%2
+      let init := if k == 0 && i.testBit 0 then 20 else 30+2*k+side
+      let z := 30+2*((k+1)%3)+side
+      let extra := if i.testBit 1 then 0 else side
+      let name := if k == 1 && i.testBit 2 then side else 0
+      let inp := if i.testBit 3 then [{center := 50+j,upper := [init]}] else [{center := init}]
+      let args := if i.testBit 4 then inp ++ [{center := 90+extra}] else inp
+      Fresh.RoleDemand.Demand.mk k args [(name,{center := z})]
+    demands [] ds
+    demands [] ds.reverse
   for i in List.range 8 do
     demands [] ((List.range i).map (series 0))
     demands [] ((List.range i).map fun j => {role := j%2,inputs := []})
