@@ -40,6 +40,9 @@ pub enum Expr<A = Box<action::Closed>> {
     Make(Arc<cases::Layout>, usize, Option<Box<Expr<A>>>),
     Case(Arc<cases::Plan>, Box<cases::Input<A>>),
     Index(ListSpan, Box<Expr<A>>),
+    /// Check the input and publish the declared scalar type. Emission
+    /// erases this node, preserving the operand for specialization.
+    Ascribe(Union, Box<Expr<A>>),
     Display(Box<Expr<A>>),
     Abort(Box<Expr<A>>),
 }

@@ -244,3 +244,29 @@ fn index_operands_are_checked_on_every_reload() {
     );
     assert!(Program::compile(vec![body(select(span))]).is_err());
 }
+
+#[test]
+fn annotation_publishes_the_bound_and_specializes_with_the_actual_argument() {
+    let ty = Union::atom(Base::Int).join(Union::atom(Base::Bool));
+    let p = Program::compile(vec![
+        body(call(1, Expr::Ascribe(ty, Box::new(Expr::Read(0))))),
+        body(Expr::Read(0)),
+    ])
+    .unwrap();
+    let image = roundtrip(&p);
+    assert_eq!(p.signature(0).unwrap().upper, ty);
+    assert!(image.entry(0, Base::Str).is_none());
+    for (k, pc) in [(Base::Int, 4), (Base::Bool, 5)] {
+        let entry = image.entry(0, k).unwrap();
+        assert_eq!(entry.returns, ty);
+        assert_eq!(entry.calls, [pc]);
+    }
+    let binary = image.link().unwrap();
+    for v in [Value::Bit(false), Value::Num(42.into())] {
+        assert_eq!(
+            binary.run(0, v.clone(), 2),
+            Some(Exit::Return(Outcome::Value(v)))
+        );
+    }
+    assert_eq!(binary.run(0, Value::Text("s".into()), 2), None);
+}

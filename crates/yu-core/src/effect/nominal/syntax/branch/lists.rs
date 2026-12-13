@@ -2,28 +2,79 @@
 //! Only the whole RHS or function result may allocate new locals here.
 //! Nested expressions (including conditional arms) read existing spans.
 use super::super::{expressions::argument, identifier};
-use super::{Diagnostic, Expr, K, Name, Node, Scope, Value, one, unsupported};
+use super::{
+    Annotation, Diagnostic, Expr, K, Name, Node, Scope, Value, inconsistent, one, unsupported,
+};
 use crate::{
     interval::list::program::{Atom, Template},
-    recursive::branch::ListSpan,
+    recursive::branch::{ListSpan, Union},
 };
 
-pub(super) const EMPTY: ListSpan = ListSpan { start: 0, count: 0 };
+#[derive(Clone, Copy)]
+pub(super) struct Operand {
+    pub(super) span: ListSpan,
+    // A nonempty span publishes the annotation via the bindings.
+    // With zero bindings, publish it at each read instead.
+    empty_target: Option<Union>,
+}
+
+impl Operand {
+    fn new(span: ListSpan) -> Self {
+        Self {
+            span,
+            empty_target: None,
+        }
+    }
+
+    pub(super) fn empty(ann: Option<Annotation>, site: &Node) -> Result<Self, Diagnostic> {
+        Self::new(ListSpan { start: 0, count: 0 }).publish(ann, site)
+    }
+
+    fn publish(mut self, ann: Option<Annotation>, site: &Node) -> Result<Self, Diagnostic> {
+        match ann {
+            Some(Annotation::Scalar(_)) => return Err(inconsistent(site)),
+            Some(Annotation::List(ty)) if self.span.count == 0 => {
+                if self.empty_target.replace(ty).is_some_and(|old| old != ty) {
+                    return Err(inconsistent(site));
+                }
+            }
+            _ => {}
+        }
+        Ok(self)
+    }
+}
+
+fn ascribe<A>(e: Expr<A>, ty: Option<Union>) -> Expr<A> {
+    match ty {
+        Some(ty) => Expr::Ascribe(ty, Box::new(e)),
+        None => e,
+    }
+}
 
 impl<A> Scope<'_, A> {
     pub(super) fn bind_value(
         &mut self,
         rhs: &Node,
         locals: &mut Vec<Expr<A>>,
+        annotation: Option<Annotation>,
     ) -> Result<Name, Diagnostic> {
-        if let Some((span, index)) = self.list_operand(rhs, locals)? {
+        let target = match annotation {
+            Some(Annotation::List(ty)) => Some(ty),
+            _ => None,
+        };
+        let expr = if let Some((list, index)) = self.list_operand(rhs, locals, target)? {
             let Some(tail) = index else {
-                return Ok(Name::List(span));
+                return Ok(Name::List(list.publish(annotation, rhs)?));
             };
-            locals.push(self.read_index(span, &tail)?);
+            self.read_index(list, &tail)?
         } else {
-            locals.push(self.expr(rhs)?);
-        }
+            self.expr(rhs)?
+        };
+        locals.push(match annotation {
+            Some(Annotation::Scalar(ty)) => Expr::Ascribe(ty, Box::new(expr)),
+            Some(Annotation::List(_)) => return Err(inconsistent(rhs)),
+            None => expr,
+        });
         Ok(Name::Slot(locals.len()))
     }
 
@@ -32,30 +83,28 @@ impl<A> Scope<'_, A> {
         rhs: &Node,
         locals: &mut Vec<Expr<A>>,
     ) -> Result<Expr<A>, Diagnostic> {
-        if let Some((span, index)) = self.list_operand(rhs, locals)? {
+        if let Some((span, index)) = self.list_operand(rhs, locals, None)? {
             self.read_index(span, &index.ok_or_else(|| unsupported(rhs))?)
         } else {
             self.expr(rhs)
         }
     }
 
-    pub(super) fn read_index(
-        &mut self,
-        span: ListSpan,
-        tail: &Node,
-    ) -> Result<Expr<A>, Diagnostic> {
+    pub(super) fn read_index(&mut self, list: Operand, tail: &Node) -> Result<Expr<A>, Diagnostic> {
         if tail.kind() != K::IndexTail {
             return Err(unsupported(tail));
         }
         let key = one(&one(tail, K::IndexItem)?, K::OperatorChain)?;
-        Ok(Expr::Index(span, Box::new(self.expr(&key)?)))
+        let read = Expr::Index(list.span, Box::new(self.expr(&key)?));
+        Ok(ascribe(read, list.empty_target))
     }
 
     fn list_operand(
         &mut self,
         rhs: &Node,
         locals: &mut Vec<Expr<A>>,
-    ) -> Result<Option<(ListSpan, Option<Node>)>, Diagnostic> {
+        target: Option<Union>,
+    ) -> Result<Option<(Operand, Option<Node>)>, Diagnostic> {
         let mut parts = rhs.children();
         let first = parts.next().ok_or_else(|| unsupported(rhs))?;
         let span = match first.kind() {
@@ -66,12 +115,12 @@ impl<A> Scope<'_, A> {
                         return Err(unsupported(&arg));
                     }
                     let expr = self.expr(&arg)?;
-                    locals.push(expr);
+                    locals.push(ascribe(expr, target));
                 }
-                ListSpan {
+                Operand::new(ListSpan {
                     start,
                     count: locals.len() + 1 - start,
-                }
+                })
             }
             K::IdentifierExpression => {
                 let id = identifier(&first)?;
@@ -90,7 +139,7 @@ impl<A> Scope<'_, A> {
                     Name::Builder(t) => {
                         let arg = parts.next().ok_or_else(|| unsupported(rhs))?;
                         let input = self.expr(&argument(&arg)?)?;
-                        instantiate(&t, input, locals, rhs)?
+                        Operand::new(instantiate(&t, input, locals, rhs, target)?)
                     }
                     _ => unreachable!("list name just resolved"),
                 }
@@ -112,6 +161,7 @@ fn instantiate<A>(
     arg: Expr<A>,
     locals: &mut Vec<Expr<A>>,
     site: &Node,
+    target: Option<Union>,
 ) -> Result<ListSpan, Diagnostic> {
     locals.push(arg);
     let input = locals.len();
@@ -123,7 +173,7 @@ fn instantiate<A>(
             Some(Atom::Text(s)) => Expr::Literal(Value::Text(s.clone())),
             Some(Atom::Float(_)) => return Err(unsupported(site)),
         };
-        locals.push(e);
+        locals.push(ascribe(e, target));
     }
     Ok(ListSpan {
         start: input + 1,

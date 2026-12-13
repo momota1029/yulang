@@ -153,6 +153,14 @@ impl Frame<'_> {
                 self.code.push(I::Index(span));
                 Place::scalar(center)
             }
+            Expr::Ascribe(ty, expr) => {
+                let input = self.scalar(*expr)?;
+                self.graph.require(input, ty);
+                Place {
+                    first: self.graph.fresh(ty),
+                    shape: Shape::declared(ty),
+                }
+            }
             Expr::Display(a) => {
                 self.scalar(*a)?;
                 self.code.push(I::Display);

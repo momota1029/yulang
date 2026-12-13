@@ -10,11 +10,14 @@ use crate::{
 };
 use std::{collections::HashMap, sync::Arc};
 
+mod annotations;
 mod dispatch;
 mod expression;
 mod lists;
 mod methods;
 mod producers;
+
+use annotations::{Annotation, inconsistent};
 
 type Draft = Expr<Box<methods::Pending>>;
 type Parsed<A> = (Vec<Function<A>>, Vec<Node>, Option<Export>);
@@ -119,8 +122,21 @@ impl Prelude {
         let mut names = HashMap::new();
         let mut lines = Vec::new();
         let mut next = entry.first_function();
+        let mut has_list_targets = false;
         while let Some(binding) = items.next_if(|n| n.kind() == K::BindingStatement) {
-            let (name, param, rhs) = self.binding_in(&binding, types)?;
+            let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
+            let (param, annotation) = match params.next() {
+                Some(a) if a.kind() == K::PatternTypeAnnotation => {
+                    let ann = Annotation::read(types, &a)?;
+                    has_list_targets |= matches!(ann, Annotation::List(_));
+                    (None, Some(ann))
+                }
+                Some(p) => (Some(types.binding(&p)?.unwrap_or_default()), None),
+                None => (None, None),
+            };
+            if let Some(extra) = params.next() {
+                return Err(error(&extra, Cause::Arity));
+            }
             let rhs = strip(&rhs)?;
             let (initial, body) = if let Some(param) = param {
                 if one(&rhs, K::ListExpression).is_ok() {
@@ -138,11 +154,18 @@ impl Prelude {
                 let value = if one(&rhs, K::ListExpression)
                     .is_ok_and(|xs| xs.children().next().is_none())
                 {
-                    Name::List(lists::EMPTY)
+                    Name::List(lists::Operand::empty(annotation, &rhs)?)
+                } else if let Some(v) = self.forward(&rhs)? {
+                    if let Some(ann) = annotation
+                        && !matches!(ann, Annotation::Scalar(ty) if ty.contains(v.kind()))
+                    {
+                        return Err(inconsistent(&rhs));
+                    }
+                    Name::Literal(v)
                 } else {
-                    self.forward(&rhs)?.map_or(Name::Later, Name::Literal)
+                    Name::Later
                 };
-                (value, Body::Value(rhs))
+                (value, Body::Value(rhs, annotation))
             };
             names.entry(name.clone()).or_insert_with(|| initial.clone());
             lines.push((initial, name, body));
@@ -153,6 +176,10 @@ impl Prelude {
             .ok_or_else(|| unsupported(root))?;
         if let Some(extra) = items.next() {
             return Err(unsupported(&extra));
+        }
+
+        if has_list_targets {
+            annotations::route(&mut lines)?;
         }
 
         let mut functions = Vec::with_capacity(next);
@@ -191,14 +218,14 @@ impl Prelude {
                 Body::Builder => {
                     scope.names.insert(name, initial);
                 }
-                Body::Value(_) if matches!(initial, Name::Literal(_) | Name::List(_)) => {
+                Body::Value(..) if matches!(initial, Name::Literal(_) | Name::List(_)) => {
                     scope.names.insert(name, initial);
                 }
-                Body::Value(rhs) => {
+                Body::Value(rhs, annotation) => {
                     if matches!(entry, Entry::Consumer) {
                         return Err(unsupported(&rhs));
                     }
-                    let bound = scope.bind_value(&rhs, &mut bindings)?;
+                    let bound = scope.bind_value(&rhs, &mut bindings, annotation)?;
                     scope.names.insert(name, bound);
                 }
             }
@@ -259,13 +286,13 @@ enum Body {
     Builder,
     Function(String, Node),
     Arms(String, dispatch::Arms),
-    Value(Node),
+    Value(Node, Option<Annotation>),
 }
 
 #[derive(Clone)]
 enum Name {
     Builder(Arc<crate::interval::list::program::Template>),
-    List(crate::recursive::branch::ListSpan),
+    List(lists::Operand),
     Consumer(Arc<Plan>),
     Function(usize),
     Literal(Value),
@@ -305,7 +332,9 @@ impl<A> Scope<'_, A> {
         match self.names.get(&id) {
             Some(Name::Later) => Err(error(n, Cause::BeforeInitialization(id))),
             Some(Name::Slot(_)) if !self.locals.is_empty() => Err(unsupported(n)),
-            Some(Name::List(r)) if r.count != 0 && !self.locals.is_empty() => Err(unsupported(n)),
+            Some(Name::List(r)) if r.span.count != 0 && !self.locals.is_empty() => {
+                Err(unsupported(n))
+            }
             Some(x) => Ok(x.clone()),
             None => Err(error(n, Cause::Unknown(id))),
         }

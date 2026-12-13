@@ -15,6 +15,14 @@ pub(super) enum Shape {
 }
 
 impl Shape {
+    pub fn declared(ty: super::Union) -> Self {
+        if ty == super::Union::NEVER {
+            Self::Bottom
+        } else {
+            Self::Scalar
+        }
+    }
+
     pub fn join(self, other: Self) -> Result<Self, Error> {
         match (self, other) {
             (Self::Bottom, x) | (x, Self::Bottom) => Ok(x),
@@ -136,7 +144,11 @@ impl Flow {
                 self.result(no, first, out)?;
             }
             Expr::Abort(_) => {}
-            Expr::Literal(_)
+            // A bottom seed cannot refine a head. Sending it around
+            // a cycle after a concrete seed would keep requeuing it.
+            Expr::Ascribe(ty, _) if Shape::declared(*ty) == Shape::Bottom => {}
+            Expr::Ascribe(..)
+            | Expr::Literal(_)
             | Expr::Action(_)
             | Expr::Binary(..)
             | Expr::Index(..)

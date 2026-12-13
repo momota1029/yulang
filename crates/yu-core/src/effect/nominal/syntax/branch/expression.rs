@@ -6,12 +6,29 @@ use super::super::{
     operators::Infix,
     tokens,
 };
-use super::{Diagnostic, Expr, K, Name, Node, Scope, Value, convert, one, unsupported};
+use super::{Annotation, Diagnostic, Expr, K, Name, Node, Scope, Value, convert, one, unsupported};
 use crate::recursive::branch::Op;
 
 impl<A> Scope<'_, A> {
     pub(super) fn expr(&mut self, node: &Node) -> Result<Expr<A>, Diagnostic> {
         let chain = strip(node)?;
+        if let Some(tail) = chain
+            .last_child()
+            .filter(|n| n.kind() == K::TypeAnnotationTail)
+        {
+            let Annotation::Scalar(ty) = Annotation::read(self.types, &tail)? else {
+                return Err(unsupported(&tail));
+            };
+            let mut parts = chain.children().peekable();
+            let atom = parts.next().ok_or_else(|| unsupported(&chain))?;
+            let index = parts.next_if(|n| n.kind() == K::IndexTail);
+            // Parentheses give a compound expression its own chain.
+            // Never drop an unprocessed operator or call before "as".
+            if parts.next().as_ref() != Some(&tail) {
+                return Err(unsupported(&chain));
+            }
+            return Ok(Expr::Ascribe(ty, Box::new(self.operand(&atom, index)?)));
+        }
         if let Some(v) = self.lib.literal(&chain)? {
             return Ok(Expr::Literal(convert(v)));
         }

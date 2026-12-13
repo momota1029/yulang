@@ -152,3 +152,129 @@ fn reject_noninteger_indices_and_invalid_uses_of_union_members() {
         assert!(prelude.compile_program(src.into()).is_err(), "{src}");
     }
 }
+
+#[test]
+fn annotations_pin_a_computation_but_each_empty_value_use_is_fresh() {
+    let bounds = || Exit::Abort("index 0 out of bounds for length 0".into());
+    check(
+        "my e = []\nmy copy = e\nmy a: list int = copy\nmy b: list str = copy\nb[0]",
+        "str",
+        bounds(),
+    );
+    check(
+        "my f x = []\nmy a: list int = f true\nmy b: list str = f true\na[0]",
+        "int",
+        bounds(),
+    );
+    check(
+        "my f x = []\nmy e = f 0\nmy y = e[0]\nmy a: list bool = e\ny",
+        "bool",
+        bounds(),
+    );
+    check(
+        "my e: list str = []\nmy f i = e[i]\nif false: f 0 else: 1",
+        "int | str",
+        num(1),
+    );
+    check(
+        "my a: list never = []\nmy v: int = a[0]\nv",
+        "int",
+        bounds(),
+    );
+}
+
+#[test]
+fn annotations_reach_earlier_reads_and_survive_shadowing_without_copying_values() {
+    check(
+        "my xs = [builtin::abort \"first\"]\nmy old = xs\nmy v = xs[0]\nmy xs = [true]\nmy old: list str = old\nmy b: list bool = xs\nv",
+        "str",
+        Exit::Abort("first".into()),
+    );
+    check(
+        "my id x = x\nmy f x = [1, x, x]\nmy xs = f (id 42)\nmy v = xs[1]\nmy a = xs\nmy b: list int = a\nmy c: list int = b\nv + c[0]",
+        "int",
+        num(43),
+    );
+    let plain = compile("my xs = [1, 2]\nxs[1]");
+    let typed = compile("my xs: list int = [1, 2]\nmy ys: list int = xs\nys[1]");
+    assert_eq!(
+        serde_json::to_value(plain.image()).unwrap(),
+        serde_json::to_value(typed.image()).unwrap()
+    );
+}
+
+#[test]
+fn incompatible_uses_fail_even_when_no_index_runs() {
+    use yu_core::{effect::nominal::syntax::Cause, recursive::branch::Error};
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my a: list int = []\nmy b: list str = a\n1",
+        "my f x = []\nmy a = f 0\nmy b: list bool = a\nmy c: list str = a\n1",
+        "my f x = [x, x]\nmy a = f 2\nmy b: list str = a\n1",
+        "my a = [0, true]\nmy b: list int = a\n1",
+        "my a = [0]\nmy b: list never = a\n1",
+        "my a: list int = []\nmy b: str = a[0]\n1",
+        "my f x = []\nmy xs = f 0\nmy b = xs[0] + 1\nmy c: list str = xs\nb",
+        "my a: int = builtin::abort \"no\"\nmy b: str = a\n1",
+        "my a = [builtin::abort \"x\"]\nmy b: list str = a\nmy c: list int = a\n0",
+    ] {
+        let e = lib.compile_program(src.into()).unwrap_err();
+        assert_eq!(e.cause, Cause::Branch(Error::Inconsistent), "{src}");
+    }
+}
+
+#[test]
+fn annotations_cannot_reinterpret_an_unrelated_nominal_type() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "enum int = custom\nmy a: int = 1\na",
+        "enum list 'a = item 'a\nmy xs: list int = [1]\nxs[0]",
+        "my a: list int str = [1]\na[0]",
+        "my a: list (int | str) = [1]\na[0]",
+    ] {
+        assert!(lib.compile_program(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn scalar_ascriptions_constrain_recursive_entries_and_keep_bottom() {
+    check("my f x = x as int\nf 3", "int", num(3));
+    check(
+        "my f x = if x: ((builtin::abort \"dead\") as never) else: (if x: f x else: 1)\nf false",
+        "int",
+        num(1),
+    );
+    check(
+        "my down n = (if n == 0: n else: down (n - 1)) as int\ndown 3",
+        "int",
+        num(0),
+    );
+    check(
+        "my e = []\nif true: 0 else: (e[0] as str)",
+        "int | str",
+        num(0),
+    );
+    check(
+        "my e: list never = []\nmy a: never = e[0]\nif true: just 3 else: a",
+        "opt int",
+        Exit::Abort("index 0 out of bounds for length 0".into()),
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my f x = x as int\nf false",
+        "my xs = [true, 2]\nxs[1] as int",
+        "my xs: list str = []\nxs[0] as int",
+        "my f x = (if true: 1 else: x) as int\nf \"s\"",
+        "false as int",
+    ] {
+        assert!(
+            matches!(
+                lib.compile_program(src.into()).unwrap_err().cause,
+                yu_core::effect::nominal::syntax::Cause::Branch(
+                    yu_core::recursive::branch::Error::Inconsistent
+                )
+            ),
+            "{src}"
+        );
+    }
+}

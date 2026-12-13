@@ -145,6 +145,16 @@ impl Scope {
         }
     }
 
+    pub(super) fn declared_type(&self, name: &str) -> bool {
+        self.owners.contains_key(name)
+            || self.structures.contains_key(name)
+            || self.acts.contains_key(name)
+            || self
+                .parent
+                .as_ref()
+                .is_some_and(|parent| parent.declared_type(name))
+    }
+
     pub(super) fn owner(&self, name: &str) -> Option<usize> {
         if self.structures.contains_key(name) {
             return None;

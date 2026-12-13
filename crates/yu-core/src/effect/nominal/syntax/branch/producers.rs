@@ -187,6 +187,7 @@ impl Build<'_> {
                 )
             }
             Draft::Index(span, arg) => Expr::Index(*span, recur(arg)?),
+            Draft::Ascribe(ty, a) => Expr::Ascribe(*ty, recur(a)?),
             Draft::Display(a) => Expr::Display(recur(a)?),
             Draft::Abort(a) => Expr::Abort(recur(a)?),
             Draft::Action(x) => match x.as_ref() {

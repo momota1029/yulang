@@ -1,6 +1,6 @@
 import Fresh.UnionReturnBridge
 import Fresh.HandlerExport
-import Fresh.UnionIndexBinding
+import Fresh.UnionAnnotation
 import Lean.Data.Json
 
 /-! Compare the two branch syntaxes with the same resolved term. Include
@@ -626,7 +626,44 @@ def indexed : IO Unit := do
         [.lit 1 (.num 8),.call 2 1 (.lit 8 (.num 3))]⟩
          | _ => parity 12 1 (.lit 20 (.num 1))) [0,1]
 
+/-- Include late demands that change a prior read's public type, even
+    when the computation aborts or the index is invalid. -/
+def annotations : IO Unit := do
+  let values := [("1",Expr.lit 1 (.num 1)),("true",.lit 1 (.bit true)),
+    ("\"y\"",.lit 1 (.text "y")),("builtin::abort \"x\"",.abort 1 (.lit 2 (.text "x")))]
+  let key := Expr.lit 9 (.num 0)
+  let calls (body : Expr) : Defs
+    | 0 => ⟨0,body⟩
+    | _ => ⟨20,.read 20⟩
+  for (name,ks) in [("int",[Base.int]),("str",[.str]),("bool",[.bool]),("never",[])] do
+    for (src,e) in values do
+      sample ("my v: " ++ name ++ " = " ++ src ++ "\nv")
+        (fun _ => ⟨0,.bind 3 (.ascribe 3 ks e) (.read 3)⟩) [0]
+      sample ("my narrow x = x as " ++ name ++ "\nnarrow (" ++ src ++ ")")
+        (fun | 0 => ⟨0,.call 3 1 e⟩ | _ => ⟨10,.ascribe 11 ks (.read 10)⟩) [0,1]
+      sample ("my xs = [" ++ src ++ "]\nxs[0] as " ++ name)
+        (fun _ => ⟨0,ListSpan.allocate 3 (.ascribe 5 ks (.index 6 ⟨3,1⟩ key)) [e]⟩) [0]
+      let fixed := "my ys: list " ++ name ++ " = zs\n"
+      let start := "my id x = x\nmy xs = [" ++ src ++ "]\nmy zs = xs\n"
+      sample (start ++ "my v = id xs[0]\n" ++ fixed ++ "v")
+        (calls (ListSpan.allocateAs ks 3
+          (.bind 4 (.call 5 1 (.index 6 ⟨3,1⟩ key)) (.read 4)) [e])) [0,1]
+      sample (start ++ fixed ++ "id ys[0]")
+        (calls (ListSpan.allocateAs ks 3 (.call 5 1 (.index 6 ⟨3,1⟩ key)) [e])) [0,1]
+      sample ("my xs: list " ++ name ++ " = [" ++ src ++ ", 2]\n0")
+        (fun _ => ⟨0,ListSpan.allocateAs ks 3 (.lit 6 (.num 0)) [e,.lit 5 (.num 2)]⟩) [0]
+      sample ("my f x = [x, x]\nmy xs = f (" ++ src ++ ")\nmy ys: list " ++ name ++
+          " = xs\nxs[1]")
+        (fun _ => ⟨0,.bind 3 e (ListSpan.indexedAs ks 4 7 8 (.lit 9 (.num 1))
+          [.read 3,.read 3])⟩) [0]
+    sample ("my e = []\nmy a: list int = e\nmy b: list " ++ name ++ " = e\nb[0]")
+      (fun _ => ⟨0,ListSpan.indexedAs ks 3 7 8 key []⟩) [0]
+    sample ("my f x = []\nmy xs = f 1\nmy v = xs[0]\nmy a: list " ++ name ++ " = xs\nv")
+      (fun _ => ⟨0,.bind 3 (.lit 1 (.num 1)) (.bind 4
+        (ListSpan.indexedAs ks 4 7 8 key []) (.read 4))⟩) [0]
+
 def cases : IO Unit := do
+  annotations
   indexed
   ReturnCalls.compare
   EnumCalls.compare
