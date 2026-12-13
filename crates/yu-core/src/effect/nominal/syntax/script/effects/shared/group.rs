@@ -169,10 +169,8 @@ impl Driver<'_> {
                 &self.steps[..item.after],
                 &self.effects.routes,
             ));
-            if members.len() == 1
-                && recursive.is_empty()
-                && graph::Origin::preserve(graph.clone(), &mut item.sends)
-            {
+            if members.len() == 1 && recursive.is_empty() {
+                graph::Origin::publish(graph, &mut item.sends);
                 row.append(&mut item.sends);
                 continue;
             }

@@ -219,3 +219,55 @@ fn the_scrutinee_guard_and_body_suspend_at_distinct_sites() {
         assert_eq!(run(&all), ["45"]);
     }
 }
+
+const CALLS: &str = r#"act ask:
+    our get: () -> int
+my once(a:[ask] _) = catch a:
+    ask::get(), k -> k 2
+my send(x:'a):int = ask::get()
+my twice(x:'b):int = send x + send(x)
+"#;
+
+#[test]
+fn shared_senders_keep_the_number_of_sequential_calls() {
+    let defs = format!(
+        "{CALLS}my four(x:'c):int = twice x + twice x\nmy eight(x:'d):int = four x + four x\n"
+    );
+    for (name, n) in [("twice", 2), ("four", 4), ("eight", 8)] {
+        let surround = |k| format!("{defs}{}{name} 1{}", "once(".repeat(k), ")".repeat(k));
+        unhandled(&surround(n - 1));
+        assert_eq!(run(&surround(n)), [(n * 2).to_string()]);
+    }
+}
+
+#[test]
+fn alternative_calls_share_a_suffix_without_becoming_sequential() {
+    let mut defs = format!("{CALLS}my f0(x:'a,b:bool):int = twice x\n");
+    for i in 0..10 {
+        defs.push_str(&format!(
+            "my f{}(x:'a,b:bool):int = if b: f{i}(x,false) else: f{i}(x,true)\n",
+            i + 1,
+        ));
+    }
+    for b in [true, false] {
+        unhandled(&format!("{defs}once(f10(1,{b}))"));
+        assert_eq!(run(&format!("{defs}once(once(f10(1,{b})))")), ["4"]);
+    }
+}
+
+#[test]
+fn two_resumes_copy_only_the_one_remaining_request() {
+    let mut defs = format!("{CALLS}my fan(a:[ask] _) = catch a:\n    ask::get(), k -> k 3 + k 5\n");
+    let mut prev = "twice".to_owned();
+    // Each stage catches one of two requests and emits the other twice.
+    for (i, value) in [12, 28, 60, 124].into_iter().enumerate() {
+        let name = format!("step{i}");
+        defs.push_str(&format!("my {name}(x:'a):int = fan({prev} x)\n"));
+        unhandled(&format!("{defs}once({name} 1)"));
+        assert_eq!(
+            run(&format!("{defs}once(once({name} 1))")),
+            [value.to_string()]
+        );
+        prev = name;
+    }
+}

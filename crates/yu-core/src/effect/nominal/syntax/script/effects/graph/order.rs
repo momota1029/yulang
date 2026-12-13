@@ -83,7 +83,7 @@ impl Graph {
             if calls.iter().any(|pc| live[pc - self.owner]) {
                 before_call.insert(op);
             } else {
-                let within = Origin::following(sends, op, None, |pc| seeded[pc - self.owner]);
+                let within = Origin::following(sends, op, |pc| seeded[pc - self.owner]);
                 for ((p, q), later) in prior.iter_mut().zip(sends).zip(within) {
                     let i = q.pc - self.owner;
                     if live[i] || later {

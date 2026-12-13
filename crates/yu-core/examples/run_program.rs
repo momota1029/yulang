@@ -69,7 +69,10 @@ fn compile(mode: Option<String>) -> Result<(), String> {
         return script_lists::check_with_rejections(lib, 224, 112);
     }
     if mode.as_deref() == Some("--check-script-origin") {
-        return script_lists::origins(lib);
+        return script_lists::origins(lib, 90);
+    }
+    if mode.as_deref() == Some("--check-script-slice") {
+        return script_lists::origins(lib, 78);
     }
     if mode.as_deref() == Some("--check-script-poly") {
         return script_lists::check(lib, 192);

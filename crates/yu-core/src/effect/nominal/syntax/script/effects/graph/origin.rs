@@ -1,124 +1,165 @@
-//! A bare resume puts all the remaining sends at one instruction. Keep
-//! their old coordinates so the next handler can restrict the graph to
-//! *remaining* sites before computing a second suffix (ScriptSuffix.exact).
+//! A row exports one slot per distinct interface, not one copy per path.
+//! A route keeps the call position and the child's original slot. Several
+//! routes can feed the same slot even after taking a shallow suffix.
 use super::*;
 
+mod slice;
+use slice::Frame;
+
+#[derive(Clone)]
 pub(in super::super) struct Origin {
+    row: Rc<Row>,
+    slot: usize,
+}
+
+struct Row {
     region: Rc<Graph>,
-    leaf: usize,
+    routes: Vec<Route>,
+    width: usize,
+}
+
+#[derive(Clone)]
+struct Route {
     pc: usize,
-    inner: Option<Rc<Origin>>,
+    slot: usize,
+    inner: Option<Origin>,
+    prior: Before,
 }
 
-struct Region<'a> {
-    graph: &'a Graph,
-    sites: Vec<(usize, usize, Option<&'a Origin>)>,
-}
-
-#[derive(Default)]
-struct Traversal<'a> {
-    pending: Vec<Region<'a>>,
-    groups: HashMap<usize, usize>,
-}
-
-impl<'a> Traversal<'a> {
-    fn descend(&mut self, index: usize, pc: usize, old: &'a Origin) {
-        let group = *self.groups.entry(pc).or_insert_with(|| {
-            self.pending.push(Region {
-                graph: &old.region,
-                sites: Vec::new(),
-            });
-            self.pending.len() - 1
-        });
-        let target = &mut self.pending[group];
-        debug_assert!(std::ptr::eq(target.graph, old.region.as_ref()));
-        target.sites.push((index, old.pc, old.inner.as_deref()));
+impl Route {
+    fn new(slot: usize, q: &Occurrence) -> Self {
+        Self {
+            pc: q.pc,
+            slot,
+            inner: q.origin.clone(),
+            prior: q.before.clone(),
+        }
     }
 }
 
 impl Origin {
-    pub(super) fn save(region: &Rc<Graph>, q: &Occurrence) -> Self {
-        Self {
-            region: region.clone(),
-            leaf: Self::leaf(q),
-            pc: q.pc,
-            inner: q.origin.clone(),
-        }
-    }
-
-    fn leaf(q: &Occurrence) -> usize {
-        q.origin.as_ref().map_or(q.pc, |o| o.leaf)
-    }
-
-    // For a nonrecursive call retain distinct send sites. Repeated
-    // expansion of one leaf through a diamond would enumerate paths.
-    // At such joins use the finite component summary instead.
-    pub(in super::super) fn preserve(region: Rc<Graph>, sends: &mut [Occurrence]) -> bool {
-        let Some(first) = sends.first() else {
-            return true;
-        };
-        if sends.iter().all(|q| q.pc == first.pc) {
-            // Pure forwarding needs no new layer unless the site loops.
-            return !region.successors([first.pc])[first.pc - region.owner];
-        }
-        let mut seen = HashSet::new();
-        if !sends
-            .iter()
-            .all(|q| seen.insert((Self::leaf(q), q.operation, q.packet, q.ports)))
+    // Nonrecursive callers can share a row even through a diamond.
+    // Keep different type constraints in separate slots. The visibility
+    // of a published procedure is established at each invocation.
+    pub(in super::super) fn publish(region: Rc<Graph>, sends: &mut Vec<Occurrence>) {
+        let Some(first) = sends.first() else { return };
+        if sends.iter().all(|q| q.pc == first.pc)
+            && !region.successors([first.pc])[first.pc - region.owner]
         {
-            return false;
+            // A pure forwarder adds neither order nor multiplicity.
+            return;
         }
-        for q in sends {
-            q.origin = Some(Rc::new(Self::save(&region, q)));
-        }
-        true
+        let routes = sends
+            .iter()
+            .enumerate()
+            .map(|(i, q)| Route::new(i, q))
+            .collect();
+        *sends = Self::pack(region, sends, routes);
     }
 
-    // Never seed the traversal from a previously consumed site.
-    // Distinct calls to the same continuation have different outer PCs.
+    // Contract slots only when *all* their external observations agree.
+    // This applies at both call and resume boundaries. Otherwise two
+    // uses of k at every layer would double the next exported row.
+    fn pack(region: Rc<Graph>, sends: &[Occurrence], mut routes: Vec<Route>) -> Vec<Occurrence> {
+        if routes.is_empty() {
+            return Vec::new();
+        }
+        let mut slots = HashMap::new();
+        let mut remap = vec![None; sends.len()];
+        for r in &routes {
+            remap[r.slot] = Some(0);
+        }
+        let mut representatives = Vec::new();
+        for (i, q) in sends.iter().enumerate() {
+            if let Some(target) = &mut remap[i] {
+                let key = (q.operation, q.packet, q.ports, q.hidden.as_ref());
+                *target = *slots.entry(key).or_insert_with(|| {
+                    representatives.push(q);
+                    representatives.len() - 1
+                });
+            }
+        }
+        for r in &mut routes {
+            r.slot = remap[r.slot].unwrap();
+        }
+        let row = Rc::new(Row {
+            region,
+            routes,
+            width: representatives.len(),
+        });
+        representatives
+            .into_iter()
+            .enumerate()
+            .map(|(slot, q)| Occurrence {
+                origin: Some(Self {
+                    row: row.clone(),
+                    slot,
+                }),
+                before: Before::Empty,
+                ..q.clone()
+            })
+            .collect()
+    }
+
+    pub(super) fn suffix(
+        graph: &Rc<Graph>,
+        sends: &[Occurrence],
+        op: usize,
+        starts: &HashSet<usize>,
+        live: &[bool],
+    ) -> Rc<[Occurrence]> {
+        let routes = Frame::new(
+            op,
+            sends.iter().enumerate().map(|(i, q)| Route::new(i, q)),
+            |i| sends[i].operation == op && !sends[i].hidden.contains(&graph.owner),
+            |pc| starts.contains(&pc),
+            |pc| live[pc - graph.owner],
+        )
+        .resolve(op);
+        Self::pack(graph.clone(), sends, routes).into()
+    }
+
+    // Recursive components keep only the operation order. Here the
+    // enclosing CFG has already been scanned by Graph::collapse.
     pub(super) fn following(
         sends: &[Occurrence],
         op: usize,
-        owner: Option<usize>,
         active: impl Fn(usize) -> bool,
     ) -> Vec<bool> {
-        let visible = |i: usize| {
-            let q = &sends[i];
-            q.operation == op && !owner.is_some_and(|h| q.hidden.contains(&h))
-        };
+        let routes = Frame::new(
+            op,
+            sends.iter().enumerate().map(|(i, q)| Route::new(i, q)),
+            |i| sends[i].operation == op,
+            active,
+            |_| false,
+        )
+        .resolve(op);
         let mut later = vec![false; sends.len()];
-        // Most sites represent individual sends. Only a collapsed
-        // resumption or procedure needs to visit an earlier graph.
-        let mut visit = Traversal::default();
-        for (i, q) in sends.iter().enumerate() {
-            if active(q.pc) {
-                match q.origin.as_deref() {
-                    Some(origin) => visit.descend(i, q.pc, origin),
-                    None => later[i] = q.before.has(op),
-                }
-            }
-        }
-        while let Some(Region { graph, sites }) = visit.pending.pop() {
-            let starts: HashSet<_> = sites
-                .iter()
-                .filter(|(i, _, _)| visible(*i))
-                .map(|(_, pc, _)| *pc)
-                .collect();
-            if starts.is_empty() {
-                continue;
-            }
-            let live = graph.successors(starts.iter().copied());
-            visit.groups.clear();
-            for (i, pc, origin) in sites {
-                later[i] |= live[pc - graph.owner];
-                if starts.contains(&pc) {
-                    match origin {
-                        Some(inner) => visit.descend(i, pc, inner),
-                        None => later[i] |= sends[i].before.has(op),
-                    }
-                }
-            }
+        for route in routes {
+            later[route.slot] = true;
         }
         later
+    }
+}
+
+struct Cut {
+    row: Rc<Row>,
+    kept: Vec<bool>,
+}
+
+impl Cut {
+    fn new(region: Rc<Graph>, width: usize, routes: Vec<Route>) -> Self {
+        let mut kept = vec![false; width];
+        for r in &routes {
+            kept[r.slot] = true;
+        }
+        Self {
+            row: Rc::new(Row {
+                region,
+                routes,
+                width,
+            }),
+            kept,
+        }
     }
 }

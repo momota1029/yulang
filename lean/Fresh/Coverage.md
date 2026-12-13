@@ -416,6 +416,17 @@ handler を置いた90本は出力と戻り値を照合し、一段減らした9
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-origin
 ```
 
+[RunScriptSlice](../RunScriptSlice.lean) は二種類の操作を組み合わせ、
+同じ関数を二度呼ぶ場合と、同じ継続を二度再開する場合を比較する。
+どちらも直接の呼び出しと分岐の左右を試す。各入力について実際に送られる順で
+切り出した行が空になる段数と、一段足りない場合の残りを検査する。
+通常の実行器では78本の出力324回・結果78個と、78本の未処理要求による拒否を照合する。
+
+```sh
+(cd lean && lake env lean --trust=0 -DwarningAsError=true --run RunScriptSlice.lean) |
+  cargo run --locked -q -p yu-core --features syntax --example run_program -- --check-script-slice
+```
+
 ## 文字列の埋め込みと整形
 
 [ScriptFormat](ScriptFormat.lean) は §3.1 と `yulang2-oracle:lib/std/core/fmt.yu`

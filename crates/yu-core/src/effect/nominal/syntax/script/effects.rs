@@ -56,7 +56,7 @@ struct Occurrence {
     hidden: Arc<[usize]>,
     pc: usize,
     before: graph::Before,
-    origin: Option<Rc<graph::Origin>>,
+    origin: Option<graph::Origin>,
     site: Node,
 }
 

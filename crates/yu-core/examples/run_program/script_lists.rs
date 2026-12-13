@@ -30,8 +30,10 @@ pub fn families(lib: &Prelude) -> Result<(), String> {
     })
 }
 
-pub fn origins(lib: &Prelude) -> Result<(), String> {
-    compare(lib, 90, 90, |cause| matches!(cause, Cause::Unhandled(_)))
+pub fn origins(lib: &Prelude, count: usize) -> Result<(), String> {
+    compare(lib, count, count, |cause| {
+        matches!(cause, Cause::Unhandled(_))
+    })
 }
 
 fn compare(

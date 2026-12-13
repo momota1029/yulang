@@ -167,3 +167,17 @@ h (walk 4)"#;
     assert_eq!(run(&later).0, ["4"]);
     conflict(&later.replace("n==0: 0", "n==0: \"bad\""));
 }
+
+#[test]
+fn packed_calls_still_constrain_each_original_reply_port() {
+    let src = r#"act ask 'a:
+    our get: () -> 'a
+my h(a:[ask _] _) = catch a:
+    ask::get(), k -> h(k 2)
+my work(x:'b):int = {my n:int=ask::get(); my s:str=ask::get(); n}
+my twice(x:'a):int = work x + work x
+h (twice 1)"#;
+    conflict(src);
+    conflict(&src.replace("k 2", "k \"s\""));
+    assert_eq!(run(&src.replace("s:str", "s:int")).0, ["4"]);
+}

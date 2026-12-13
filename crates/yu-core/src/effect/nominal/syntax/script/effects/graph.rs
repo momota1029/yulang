@@ -161,16 +161,6 @@ impl Graph {
             return Rc::from([]);
         }
         let live = self.reach(todo);
-        let within =
-            Origin::following(action, id, Some(self.owner), |pc| intercepted.contains(&pc));
-        action
-            .iter()
-            .enumerate()
-            .filter(|(i, q)| live[q.pc - self.owner] || within[*i])
-            .map(|(_, q)| Occurrence {
-                origin: Some(Rc::new(Origin::save(self, q))),
-                ..q.clone()
-            })
-            .collect()
+        Origin::suffix(self, action, id, &intercepted, &live)
     }
 }
