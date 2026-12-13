@@ -1,0 +1,16 @@
+// Parser patterns turn strings into structured branches.
+
+use std::text::parse::*
+
+my starts_with_a s = case s: ~"a{tail = ..}" -> true, _ -> false
+
+my route line = case line:
+    ~"get :key" -> "GET " + key,
+    ~"set :key {v = ..}" -> "SET " + key + " = " + v,
+    rule { id = word } if starts_with_a id -> "user " + id
+    _ -> "unknown"
+
+route "get color" .say
+route "set color deep-blue" .say
+route "alice" .say
+route "???" .say

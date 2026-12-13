@@ -1,0 +1,132 @@
+//! The browser worker owns one checked image. Reusing it never reuses
+//! runtime slots, captured continuations, output or mutable references.
+use serde::Serialize;
+use std::sync::Arc;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::wasm_bindgen;
+use yu_core::effect::nominal::syntax::{
+    Diagnostic, Prelude,
+    script::{RunError, Script},
+};
+
+#[derive(Default)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub struct Playground {
+    last: Option<(Arc<str>, Script)>,
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+impl Playground {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn run(&mut self, source: &str) -> String {
+        serde_json::to_string(&self.evaluate(source)).expect("serializable playground result")
+    }
+}
+
+impl Playground {
+    fn prepare(&mut self, source: &str) -> Result<(&Script, bool), Diagnostic> {
+        let cached = self.last.as_ref().is_some_and(|(s, _)| &**s == source);
+        if !cached {
+            let text = Arc::<str>::from(source);
+            let script = Prelude::standard()?.compile_script(text.clone())?;
+            self.last = Some((text, script));
+        }
+        Ok((&self.last.as_ref().expect("checked image").1, cached))
+    }
+
+    fn evaluate(&mut self, source: &str) -> Output {
+        let (script, cached) = match self.prepare(source) {
+            Ok(entry) => entry,
+            Err(d) => {
+                return Output {
+                    error: Some(Problem {
+                        message: format!("{:?}", d.cause),
+                        start: Some(d.range.start),
+                        end: Some(d.range.end),
+                    }),
+                    ..Output::default()
+                };
+            }
+        };
+        let mut bytes = Vec::new();
+        let result = script.run(&mut bytes, 65_536);
+        let stdout = String::from_utf8(bytes).expect("VM writes UTF-8");
+        match result {
+            Ok(roots) => Output {
+                cached,
+                stdout,
+                roots,
+                error: None,
+            },
+            Err(e) => Output {
+                cached,
+                stdout,
+                error: Some(Problem {
+                    message: match e {
+                        RunError::Io(e) => e.to_string(),
+                        RunError::Abort(message) => message.to_string(),
+                        RunError::Timeout => "call depth exceeded".into(),
+                        RunError::InvalidImage => "invalid code image".into(),
+                    },
+                    start: None,
+                    end: None,
+                }),
+                ..Output::default()
+            },
+        }
+    }
+}
+
+#[derive(Default, Serialize)]
+struct Output {
+    cached: bool,
+    roots: Vec<String>,
+    stdout: String,
+    error: Option<Problem>,
+}
+
+#[derive(Serialize)]
+struct Problem {
+    message: String,
+    start: Option<usize>,
+    end: Option<usize>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reuse_code_but_start_with_fresh_state() {
+        let mut engine = Playground::new();
+        let src = include_str!("../../../examples/playground/list-update.yu");
+        for cached in [false, true] {
+            let out = engine.evaluate(src);
+            assert_eq!(out.cached, cached);
+            assert!(out.error.is_none());
+            assert_eq!(out.stdout, "[2, 6, 4]\n");
+        }
+        let out = engine.evaluate("6 * 7");
+        assert!(!out.cached);
+        assert_eq!(out.roots, ["42"]);
+    }
+
+    #[test]
+    fn invalid_edits_cannot_execute_a_previous_image() {
+        let mut engine = Playground::new();
+        assert_eq!(engine.evaluate("say 42").stdout, "42\n");
+        let src = "// 編集\nunknown_name";
+        let out = engine.evaluate(src);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let error = out.error.unwrap();
+        assert_eq!(
+            &src[error.start.unwrap()..error.end.unwrap()],
+            "unknown_name"
+        );
+        assert_eq!(engine.evaluate("say 43").stdout, "43\n");
+    }
+}

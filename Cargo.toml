@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "apps/yu-playground",
     "crates/chasa-recover",
     "crates/yu-core",
     "crates/yu-syntax",

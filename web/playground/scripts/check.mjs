@@ -1,0 +1,35 @@
+// Run the release binary in a real WebAssembly engine without a web server.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { initSync, Playground } from "../src/wasm/yu_playground.js";
+
+function read(path) {
+    return readFileSync(new URL(path, import.meta.url));
+}
+initSync({ module: read("../src/wasm/yu_playground_bg.wasm") });
+const playground = new Playground();
+const run = (source) => JSON.parse(playground.run(source));
+
+assert.deepEqual(run("6 * 7").roots, ["42"]);
+const nested = "(".repeat(12) + "1" + ")".repeat(12);
+assert.deepEqual(run(nested).roots, ["1"]);
+const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);
+assert.equal(run(tooDeep).error.message, "Syntax");
+assert.deepEqual(run("21 * 2").roots, ["42"]);
+const bad = "// 編集 🦋\nunknown";
+const { error } = run(bad);
+assert.equal(Buffer.from(bad).subarray(error.start, error.end).toString(), "unknown");
+for (const [file, expected] of [
+    ["../examples/yulang2-effects.yu", "42\n"],
+    ["../../../examples/playground/list-update.yu", "[2, 6, 4]\n"],
+    ["../../../examples/playground/string-match.yu", "GET color\nSET color = deep-blue\nuser alice\nunknown\n"],
+]) {
+    const source = read(file).toString();
+    for (const cached of [false, true]) {
+        const output = run(source);
+        assert.equal(output.cached, cached);
+        assert.equal(output.error, null);
+        assert.equal(output.stdout, expected);
+    }
+}
+console.log("Wasm prelude, nesting, recovery, UTF-8 ranges and repeat runs passed.");

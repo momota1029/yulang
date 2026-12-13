@@ -21,7 +21,13 @@ pub(crate) const STACK_BUDGET: usize = 256 * 1024;
 // On targets without a native stack-address model, bound *all* active grammar
 // entries together. Eight segments plus four segments of recovery reserve
 // fit 512 KiB with the measured debug guard gaps (see the audit).
-const FALLBACK_DEPTH: usize = 8;
+// The browser worker links a 16 MiB linear stack. Keep a separate cap on
+// grammar entries because the engine also has its own call stack.
+const FALLBACK_DEPTH: usize = if cfg!(all(target_arch = "wasm32", feature = "playground-stack")) {
+    64
+} else {
+    8
+};
 // Heap-driven Yumark frames need no native stack per level. Keep their existing
 // 10,000-level contract while bounding recovery/diagnostic output for hostile
 // documents (in particular an unclosed frame at every level).
