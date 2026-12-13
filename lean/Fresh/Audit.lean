@@ -10115,3 +10115,87 @@ namespace Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
 #guard literal 2 ["int","frac","float"] == ⟨2,["int","frac","float"]⟩
 #guard literal 2 ["int"] == bind [.fixed 0 "int"] [] 2
 end Fresh.Interval.UnionFlow.OpenFlow.Builder.Tests
+
+#print axioms Fresh.Weak.update
+#print axioms Fresh.Weak.route_exact
+#print axioms Fresh.Weak.route_cost
+#print axioms Fresh.Weak.File.resolved
+#print axioms Fresh.Weak.jobs
+#print axioms Fresh.Weak.Earlier.write
+#print axioms Fresh.Weak.asked
+#print axioms Fresh.Weak.valid
+#print axioms Fresh.Weak.File.layout
+#print axioms Fresh.Weak.unique
+#print axioms Fresh.Weak.insert
+#print axioms Fresh.Weak.repeated
+#print axioms Fresh.Weak.exact_from
+#print axioms Fresh.Weak.targets_exact
+#print axioms Fresh.Weak.stable
+#print axioms Fresh.Weak.cost
+#print axioms Fresh.Weak.Build.original
+#print axioms Fresh.Weak.emit_exact
+#print axioms Fresh.Weak.assemble_exact
+#print axioms Fresh.Weak.exact
+#print axioms Fresh.Weak.sequence_map
+#print axioms Fresh.Weak.Machine.executes
+#print axioms Fresh.Weak.Machine.same_code
+#print axioms Fresh.Weak.preserves
+#print axioms Fresh.Weak.size
+#print axioms Fresh.Weak.values
+#print axioms Fresh.Weak.position
+#print axioms Fresh.Weak.Machine.typed
+#print axioms Fresh.Weak.Each.position
+#print axioms Fresh.Weak.nil_universal
+#print axioms Fresh.Weak.restricted
+#print axioms Fresh.Weak.scope_write
+#print axioms Fresh.Weak.specializes
+#print axioms Fresh.Weak.special_unique
+#print axioms Fresh.Weak.lower_exact
+#print axioms Fresh.Weak.expanded
+#print axioms Fresh.Weak.safe
+#print axioms Fresh.Weak.certify
+#print axioms Fresh.Weak.program_exact
+#print axioms Fresh.Weak.end_to_end
+
+namespace Fresh.Weak.Tests
+open Fresh.Interval.UnionFlow.OpenFlow.Boundary (Ground)
+def num : Ground := .base .int
+def txt : Ground := .base .str
+def uid : Ground := .nominal 70 []
+def casts : Yulang.CastGraph.Registry 2 := ⟨fun i => if i = 0 then num else uid,[(0,1)]⟩
+def check (ds : List Decl) (result : Nat) :=
+  Program.infer Yulang.Casts.equalityCompatibility casts ⟨ds,result⟩
+def nilValue : Decl := ⟨0,.build (.literal 1 []),none⟩
+def one : Decl := ⟨0,.build (.literal 3 [(4,num)]),none⟩
+def alias : Decl := ⟨1,.alias 0,none⟩
+def ints : Decl := ⟨2,.alias 0,some num⟩
+def strings : Decl := ⟨3,.alias 0,some txt⟩
+def ids : Decl := ⟨4,.alias 1,some uid⟩
+def app (x site : Nat) (a : Ground) : Decl :=
+  ⟨x,.build (.call ⟨site,[.fixed 5 num,.input 6],a⟩),none⟩
+def emptyCall : Decl := ⟨0,.build (.call (emptyAt 9)),none⟩
+def types (ds : List Decl) (r : Nat) :=
+  (check ds r).map fun img => (img.code.map Yulang.LiteralCasts.Plan.elementType,img.result)
+
+#guard types [nilValue,ints,strings] 3 == some ([.expected num,.expected txt],1)
+#guard types [nilValue,strings,ints] 3 == some ([.expected txt,.expected num],0)
+#guard types [nilValue,alias,ints,ids] 4 == some ([.expected num,.expected uid],1)
+#guard (check [emptyCall,ints,strings] 3).isNone
+#guard (check [one,alias,ids,ints] 4).isNone
+#guard (check [one,alias,ints,ids] 4).isNone
+#guard (check [alias] 1).isNone
+#guard (check [one,strings] 3).isNone
+#guard types [one,alias,ids] 0 == some ([.expected uid],0)
+#guard types [one,alias,nilValue,strings,ids] 0 ==
+  some ([.expected uid,.expected txt,.unionOf []],2)
+#guard types [app 0 10 txt,app 1 11 num,ids] 0 ==
+  some ([.unionOf [num,txt],.expected uid],0)
+#guard types [one,⟨0,.alias 0,some uid⟩] 0 == some ([.expected uid],0)
+def stop : Machine Nat :=
+  ⟨fun x _ => x,fun a t v => if a = t then .ok v else .error (toString v)⟩
+#guard match check [nilValue,ints,app 1 11 num,ids] 2 with
+  | none => false
+  | some img => match stop.drive img with
+    | .error msg => msg == "11"
+    | _ => false
+end Fresh.Weak.Tests

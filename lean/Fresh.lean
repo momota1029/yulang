@@ -30,10 +30,12 @@ import Fresh.CaseInstances
 import Fresh.ScalarCallsImage
 import Fresh.UnionConsumerProgram
 import Fresh.UnionOpenSpine
+import Fresh.WeakProgram
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
-For resolved unary programs start with
+For generalized empty lists, computed lists and aliases, see
+`Fresh.Weak.end_to_end`. For resolved unary programs start with
 `Fresh.Interval.UnionFlow.Tail.Package.compatible`. It includes
 `Tail.Package.end_to_end` for caller handling, SCC inference and
 specialization, and shows agreement of both compilers on input keys,
