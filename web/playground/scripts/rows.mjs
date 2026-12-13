@@ -1,0 +1,52 @@
+// Compare type inspection before and after open row inference. The
+// initial build has no scheme, so also compare two equivalent solvers.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const builds = process.argv.slice(2);
+assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
+const count = 256;
+const names = Array.from({length: count}, (_, i) => "step" + i);
+const cycle = names.map((name, i) =>
+    `our ${name} f x = if true: f x else: ${names[(i+1)%count]} f x`).join("\n");
+const expected = "('a -> ['e] 'b) -> 'a -> ['e?] 'b";
+const modules = await Promise.all(builds.map(async path => {
+    const wrapper = pathToFileURL(resolve(path, "yu_playground.js"));
+    const bytes = readFileSync(resolve(path, "yu_playground_bg.wasm"));
+    return {wrapper, module: await WebAssembly.compile(bytes)};
+}));
+
+const start = performance.now();
+const samples = builds.map(() => []);
+for (let sample = 0; sample <= 3; sample++) {
+    for (let pos = 0; pos < builds.length; pos++) {
+        const i = (sample + pos) % builds.length;
+        const {wrapper, module} = modules[i];
+        const {initSync, Playground} = await import(wrapper.href + "?sample=" + sample);
+        initSync({module});
+        const pg = new Playground();
+        assert.equal(JSON.parse(pg.run("say 0")).stdout, "0\n");
+        let elapsed = 0;
+        for (let edit = 1; edit <= 5; edit++) {
+            const source = cycle + "\nsay " + edit;
+            const t = performance.now();
+            const result = JSON.parse(pg.run(source));
+            elapsed += performance.now() - t;
+            assert.equal(result.error, null);
+            assert.equal(result.cached, false);
+            assert.equal(result.stdout, edit + "\n");
+            assert.deepEqual(result.types, names.map(name => [name, i === 0 ? null : expected]));
+        }
+        pg.free();
+        const ms = elapsed / 5;
+        console.log(JSON.stringify({build: builds[i], sample, count, ms}));
+        if (sample) samples[i].push(ms);
+    }
+}
+console.error("wall ms", performance.now() - start);
+for (const [i, times] of samples.entries()) {
+    const [low, median, high] = times.sort((a,b) => a-b);
+    console.error(builds[i], {median,low,high});
+}
