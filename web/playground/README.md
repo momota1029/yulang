@@ -22,6 +22,10 @@ CHROMIUM="$(command -v chromium)" npm test
 インストール済みの場合は省略できる。`npm test` はビルド済みの Wasm と
 `dist/` を検査する。開発用サーバーは `npm run dev` で起動する。
 Rust の変更後は `npm run build:wasm` で再生成する。
+playground 用の Wasm は 16 MiB のスタックを確保し、構文解析で同時に入れる
+文法規則の深さを 64 に制限する。`playground-stack` を有効にした wasm32 が
+対象で、CLI のスタック検査は従来どおり。テストでは標準 prelude の読み込み、
+12 重の括弧の受理、2,048 重の拒否、その直後の実行を検査する。
 [Wasm の計測結果と再現手順](MEASUREMENTS.md)では編集と再実行を分けている。
 
 Worker は直前にコンパイルできたソースと実行イメージを一組だけ保持する。
