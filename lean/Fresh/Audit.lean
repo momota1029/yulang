@@ -10623,6 +10623,35 @@ def localResult (ids : List Nat) : Returns.Heads.Source where
 
 end Fresh.Interval.UnionFlow.TailTests
 
+namespace Fresh.Interval.UnionFlow.ProgramTests
+open Fresh.Effect.Branch.Method.Mixed.Tests (ask methods requiringBase)
+
+def recursive (ids : List Nat) (root : Nat := 1) : Returns.Program 0 where
+  names := [0,1,2]
+  decl
+    | 0 => ⟨0,.value (.jump 1 2 (.lit 3 (.num 2)))⟩
+    | 1 => ⟨4,.tail (.producer root (.split 5 (.binary 6 .eq (.read 4) (.lit 7 (.num 0)))
+        (.leaf 8 (.send (Fresh.Effect.raw ask) true))
+        (.jump 9 1 (.binary 10 .sub (.read 4) (.lit 11 (.num 1))))))⟩
+    | _ => ⟨12,.value (.make 13 0 1 (some (.call 15 1 (.read 12))))⟩
+  catalog _ := ⟨1,#[0,1]⟩
+  steps _ := [.dot (methods 0),.dot (methods 1),.dot (methods 2)]
+  roles := ⟨requiringBase ids,[(4,5)]⟩
+  fuel := 128
+
+#guard (recursive []).compile.isNone
+#guard (recursive [1,2]).compile.isNone
+#guard !(recursive [1] 2).ready
+#guard ((recursive [1]).compile.map fun file =>
+    Returns.drive (Returns.load file) 9 0 (.bit false)) == some (.ok (.tagged 0 1 (.bit true)))
+
+end Fresh.Interval.UnionFlow.ProgramTests
+
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.end_to_end
+#print axioms Fresh.Interval.UnionFlow.Returns.Program.simulation
+#print axioms Fresh.Interval.UnionFlow.Tail.Package.compile_program
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.compile_program
+#print axioms Fresh.Interval.UnionFlow.Returns.Heads.Source.boot_program
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.completeAt_exact
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.blocked_iff
 #print axioms Fresh.Effect.Branch.Method.Mixed.Catalog.reverse_exact

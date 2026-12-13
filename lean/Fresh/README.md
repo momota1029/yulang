@@ -19,7 +19,25 @@ lake env lean --trust=0 Fresh/Audit.lean
 `run_program` の単相化したプログラムは VM で照合する。
 
 再帰群の型推論から実行までの共通の入口は
-[Tail.Package.compatible](UnionReturnBridge.lean) である。
+[Returns.Program.end_to_end](UnionProgramProof.lean) である。
+[入力](UnionProgramSource.lean) は単引数関数群で、名前、式の位置、handler の文脈に番号を付け、
+操作の印、可視候補、タグの宣言、各腕の呼び出し先を与える。dot の選択結果や戻り値の親は与えない。
+例えば `just ((fire n).decode.run.finish)` では、再帰する `fire` の全出口を使って
+role と浅い handler を選び、呼び出し側が結果を包む。この式を初期化式にも置ける。
+
+- `selection` と `methods` は、要求を転送する辺をたどった選択と各出口の実行を扱う。
+  [参照実行](UnionProgramRun.lean) は末尾呼び出しで未処理の計算を渡し、呼び出し側で処理する。
+- `inferred` は選択後に親と各型引数の区間を推論する。`success` はコンパイルの成否、
+  `principal` は各入力で許される戻り型を入口表と結ぶ。`stable` は番号と定義を固定して
+  宣言を並べ替えた場合の成否と各入口の一致を示す。
+- `execute` は任意の深さでの参照実行とロード後の結果を結ぶ。
+  初期化順を指定する場合は `startup`、`main`、`initialized` を使う。
+  初期化後の読み出しでは保存した値を使う。
+- `visits` は転送先、`prerequisites` は入力型ごとの role の前提について、作業リストから
+  取り出す回数を抑える。全体の処理時間の上限は未証明である。
+
+[従来の入力の埋め込み](UnionProgramBridge.lean) は、コンパイル時の失敗も含めて同じ結果を返す。
+スカラー専用の形式とタグ付きの形式の関係は [Tail.Package.compatible](UnionReturnBridge.lean) が示す。
 `original` から [Tail.Package.end_to_end](UnionTailProgram.lean)、
 `tagged` から [Returns.Module.end_to_end](UnionReturnProgram.lean) を使える。
 `inferred` は [Returns.Heads.Source.end_to_end](UnionHeadProgram.lean) を使い、
@@ -28,8 +46,8 @@ lake env lean --trust=0 Fresh/Audit.lean
 `entries` は利用可能な入口と許される全ての戻り型、`execute` は入口ごとの最小の戻り型と
 任意の呼び出し深さでの結果が一致することを示す。使える入口が一つもない場合も対象に含む。
 
-共通の入力は、呼び出し側で role・handler を選んだ後にスカラー式に変換できるプログラムである。
-enum を値として返す関数群には [Returns.Heads.Source.end_to_end](UnionHeadProgram.lean) を直接使う。
+両形式で比較できるのは、呼び出し側で role・handler を選んだ後にスカラー式に変換できるプログラムである。
+操作の転送を含まない関数群には [Returns.Heads.Source.end_to_end](UnionHeadProgram.lean) も直接使える。
 [親の決定から実行まで](#関数から-enum-を返して後から分解する) は同じ入力に対する保証である。
 [対応範囲](Coverage.md) に、他の入力言語との間で残る接続を記す。
 
@@ -2964,7 +2982,8 @@ union に含まれることを示す。`never_returns` は出力が空のとき�
 空の結果型なら、深さ切れ以外では継続にも handler の腕にも戻らず、異常終了のメッセージを保存する。
 構文木からの番号付け、Rust 実装の同値性は証明に含まない。
 [RunUnion](../RunUnion.lean) で Yulang の入力例ごとに Lean と Rust を照合する。
-enum を値として返す例では `Returns.Heads.Source.compile` で親を推論し、全入口の親と列ごとの戻り型を比較する。
+enum を値として返す例では `Returns.Program.compile` または初期化を含む `boot` で親を推論し、
+全入口の親と列ごとの戻り型を比較する。参照実行、末尾に handler を配置した後の評価、ロード後の結果を照合する。
 他の例では `Tail.Package.compile` と `withHeads` の成否、入口の型、実行結果も Lean 内で照合する。
 Rust とは再帰本体の呼び出し先と戻り型に加え、
 handler では各命令と腕の並びも照合する。相互再帰をまたぐ例には、明示呼び出し、
@@ -2972,7 +2991,7 @@ handler では各命令と腕の並びも照合する。相互再帰をまたぐ
 リポジトリ直下で以下を実行すると、保存前と読み戻し後の結果を複数の深さで比較できる。
 
 ```sh
-(cd lean && lake build Fresh.UnionReturnBridge Fresh.HandlerExport --wfail)
+(cd lean && lake build Fresh Fresh.HandlerExport --wfail)
 (cd lean && lake env lean --trust=0 --run RunUnion.lean) |
   cargo run --locked -q -p yu-core --features syntax --example run_program -- --check
 ```

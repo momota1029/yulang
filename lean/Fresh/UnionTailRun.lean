@@ -97,6 +97,18 @@ theorem Tree.evaluation (t : Tree n) {hs fs ks use env ns} (ty : t.Check hs fs k
       | _ => rfl
     | _ => rfl
 
+theorem Part.evaluation (t : Part n) {c fs use env ns} (ty : t.Check c fs use env ns)
+    (fuel) (f g : Runner) (forward : Producer n) (s : Store)
+    (calls : ∀ i ∈ t.targets, f i = g i)
+    (same : ∀ e ∈ t.links, ∀ v,
+      force fuel (t.handlers c) ((forward e.1 v).extend fs (e.2 ++ t.stack)) = f e.1 v) :
+    force fuel (t.handlers c) ((t.expose fs f forward s).extend fs t.stack) =
+      eval g s (t.lower fuel c fs) := by
+  cases t with
+  | scalar x => exact eval_congr _ _ _ x calls
+  | dispatch a => exact (a.runs _ _).symm.trans (eval_congr _ _ _ a.code calls)
+  | producer _ t _ => exact t.evaluation ty _ _ _ _ _ calls same
+
 namespace Package
 variable (p : Package n)
 
@@ -135,16 +147,7 @@ theorem simulation {c rel} (ok : p.Scoped) (closed : p.Closed)
         (((p.decl i).part.expose p.frames (p.consume c (p.raw c depth)) (p.raw c depth)
           (fun _ => v)).extend p.frames (p.decl i).part.stack) =
       eval (run (p.lower c).defs depth) (fun _ => v) ((p.decl i).part.lower p.fuel c p.frames)
-    cases h : (p.decl i).part with
-    | scalar x =>
-      rw [h] at calls
-      exact eval_congr _ _ _ x calls
-    | dispatch a =>
-      rw [h] at calls
-      exact (a.runs _ _).symm.trans (eval_congr _ _ _ a.code calls)
-    | producer r t ks =>
-      rw [h] at same calls ty
-      exact t.evaluation ty _ _ _ _ _ calls same
+    exact Part.evaluation _ ty _ _ _ _ _ calls same
 
 end Package
 

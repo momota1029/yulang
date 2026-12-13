@@ -1,0 +1,198 @@
+import Fresh.UnionProgramRun
+
+/-! Selection, heads, shared interval inference, entry generation and
+    execution for a single set of names. In particular, a caller returning
+    a tagged result can consume the computation of a recursive producer. -/
+namespace Fresh.Interval.UnionFlow.Returns.Program
+open Specialize (key)
+open Capture (addr)
+open Tail (Choices)
+variable {n : Nat} (p : Program n)
+
+def Valid := ∃ c, p.Selected c ∧ (p.lower c).Valid
+
+def Supports (i k a r) := ∃ c, p.Selected c ∧ (p.lower c).Supports i k a r
+
+def Main (jobs k r) := ∃ c, p.Selected c ∧ Cells.Supports (p.lower c) jobs k r
+
+theorem complete : (∃ file, p.compile = some file) ↔ p.Valid := by
+  constructor
+  · rintro ⟨file,ok⟩
+    obtain ⟨c,h,built⟩ := (p.built file).mp ok
+    exact ⟨c,h,(p.lower c).complete.mp ⟨file,built⟩⟩
+  · rintro ⟨c,h,valid⟩
+    obtain ⟨file,ok⟩ := (p.lower c).complete.mpr valid
+    exact ⟨file,(p.built file).mpr ⟨c,h,ok⟩⟩
+
+theorem principal (i k a r) : p.Supports i k a r ↔
+    ∃ file e, p.compile = some file ∧ (load file).read (key i a) = some e ∧ e.Offers k r := by
+  constructor
+  · rintro ⟨c,sel,ty⟩
+    obtain ⟨e,hit,out⟩ := ((p.lower c).exact_lookup ..).mp ty
+    obtain ⟨file,ok,found⟩ := Option.bind_eq_some_iff.mp hit
+    exact ⟨file,e,(p.built _).mpr ⟨c,sel,ok⟩,found,out⟩
+  · rintro ⟨file,e,ok,hit,out⟩
+    obtain ⟨c,sel,built⟩ := (p.built _).mp ok
+    exact ⟨c,sel,((p.lower c).exact_lookup ..).mpr
+      ⟨e,Option.bind_eq_some_iff.mpr ⟨file,built,hit⟩,out⟩⟩
+
+theorem main (jobs k r) : p.Main jobs k r ↔
+    ∃ file e, p.boot jobs = some file ∧ (load file).read (addr 0) = some e ∧ e.Offers k r := by
+  constructor
+  · rintro ⟨c,sel,ty⟩
+    obtain ⟨file,e,ok,found,out⟩ := (Cells.complete ..).mp ty
+    exact ⟨file,e,(p.started ..).mpr ⟨c,sel,ok⟩,found,out⟩
+  · rintro ⟨file,e,ok,hit,out⟩
+    obtain ⟨c,sel,built⟩ := (p.started ..).mp ok
+    exact ⟨c,sel,(Cells.complete ..).mpr ⟨file,e,built,hit,out⟩⟩
+
+private theorem empty (m : Heads.Source) (d) : Cells.source m [] .empty d = m.run d := by
+  induction d with
+  | zero => rfl
+  | succ d ih =>
+    have eq : Cells.fetch [] .empty (Cells.source m [] .empty d) = m.run d := by
+      funext i v
+      simp [Cells.fetch,ih]
+    funext i v
+    rw [Cells.source,Heads.Source.run,eq]
+
+theorem executes {file c} (ok : p.compile = some file) (sel : p.Selected c)
+    {i e} (d) (v : Value) (hit : (load file).read (key i v.kind) = some e) :
+    drive (load file) d i v = p.reference c [] .empty d i v ∧
+      (drive (load file) d i v).Safe p.catalog e.kind e.row := by
+  obtain ⟨b,h,built⟩ := (p.built _).mp ok
+  cases p.unique sel h
+  have use := ((p.lower c).exact_lookup i e.kind v.kind e.row).mpr
+    ⟨e,Option.bind_eq_some_iff.mpr ⟨_,built,hit⟩,rfl,fun _ _ => id⟩
+  obtain ⟨s,_,valid⟩ := (p.lower c).complete.mp ⟨file,built⟩
+  obtain ⟨_,_,_,mem,_⟩ := use
+  rw [p.simulation c [] .empty sel valid d i mem,empty]
+  exact (p.lower c).executes built d v hit
+
+private theorem sequence {c jobs s} (sel : p.Selected c)
+    (valid : ((p.lower c).lower s).Valid) (d i) (v : Value) (mem : i ∈ p.names)
+    (h rest) (inside : ∀ j ∈ rest, j ∈ p.names) :
+    Cells.startup (fun b => p.reference c jobs b d) i v h rest =
+    Cells.startup (Cells.original (p.lower c) jobs d) i v h rest := by
+  induction rest generalizing h with
+  | nil => exact congrFun (p.simulation c jobs h sel valid d i mem) v
+  | cons j js ih =>
+    obtain ⟨m,tail⟩ := List.forall_mem_cons.mp inside
+    rw [Cells.startup,Cells.startup,p.simulation c jobs h sel valid d j m]
+    exact congrArg (Result.bind _) (funext fun x => ih _ tail)
+
+theorem initialized {jobs file c} (ok : p.boot jobs = some file) (sel : p.Selected c)
+    {i e} (d) (v : Value) (hit : (load file).read (key i v.kind) = some e) :
+    Cells.Agrees p.catalog e (Cells.startup (fun h => p.reference c jobs h d) i v .empty jobs)
+      (Cells.startup (Cells.loaded (load file) d) i v .empty jobs) := by
+  obtain ⟨b,h,built⟩ := (p.started ..).mp ok
+  cases p.unique sel h
+  obtain ⟨s,_,out⟩ := (Cells.compiled ..).mp built
+  have named (j : Nat) (a : Base) {f : Entry}
+      (present : (load file).read (key j a) = some f) : j ∈ p.names :=
+    ((Cells.principal out j f.kind a f.row).mpr ⟨f,present,rfl,fun _ _ => id⟩).2.2.1
+  have mem := named i v.kind hit
+  have inside : ∀ j ∈ jobs, j ∈ p.names := by
+    obtain ⟨_,_,_,has⟩ := out.2
+    intro j m
+    obtain ⟨_,present⟩ := has j (.tail _ m)
+    exact named j .bool present
+  obtain ⟨_,b,check,_⟩ := out
+  have valid : ((p.lower c).lower s).Valid := ⟨(import_ok check).1,_,(import_ok check).2.2⟩
+  rw [p.sequence sel valid d i v mem _ jobs inside]
+  exact Cells.executes built v hit d
+
+theorem resolves_congr (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) :
+    (∃ c, p.resolve = some c) ↔ ∃ c, ({p with names := ns} : Program n).resolve = some c := by
+  have split (q : Program n) : (∃ c, q.resolve = some c) ↔
+      q.Accessible ∧ (∃ c, q.routes.resolve = some c) := by
+    simp only [resolved,Selected,Tail.Package.resolved]
+    exact ⟨fun ⟨c,h,k⟩ => ⟨h,c,k⟩,fun ⟨h,c,k⟩ => ⟨c,h,k⟩⟩
+  rw [split,split,p.routes.resolves_congr ns same]
+  simp only [Accessible,same]
+  rfl
+
+theorem stable (ns : List Nat) (same : ∀ i, i ∈ p.names ↔ i ∈ ns) :
+    p.compile.isSome = ({p with names := ns} : Program n).compile.isSome ∧
+    ∀ i a, (p.compile.bind fun file => (load file).read (key i a)) =
+      (({p with names := ns} : Program n).compile.bind fun file => (load file).read (key i a)) := by
+  cases x : p.resolve with
+  | none =>
+    have no : ({p with names := ns} : Program n).resolve = none := by
+      cases y : ({p with names := ns} : Program n).resolve with
+      | none => rfl
+      | some c =>
+        obtain ⟨_,h⟩ := (p.resolves_congr ns same).mpr ⟨c,y⟩
+        rw [x] at h
+        contradiction
+    rw [compile,compile,x,no]
+    exact ⟨rfl,fun _ _ => rfl⟩
+  | some c =>
+    obtain ⟨b,y⟩ := (p.resolves_congr ns same).mp ⟨c,x⟩
+    have eq := p.routes.choices_eq ns same ((p.resolved c).mp x).2.2
+      ((resolved _ b).mp y).2.2
+    have body (t : Body n) : t.lower p.fuel b p.frames = t.lower p.fuel c p.frames := by
+      cases t with
+      | value => rfl
+      | tail t => cases t <;> simp only [Body.lower,Tail.Part.lower,eq]
+    have align : ({p with names := ns} : Program n).lower b =
+        {p.lower c with names := ns} := by simp only [lower,body]
+    rw [compile,compile,x,y,Option.bind_some,Option.bind_some,align]
+    exact (p.lower c).stable ns same
+
+/-- A single choice for the whole program, including unused declarations,
+    every exported input kind and the entire initialization sequence. -/
+structure Guarantees (out : Option Image) (booted : List Nat → Option Image) : Prop where
+  selection : ∀ c, p.resolve = some c ↔ p.Selected c
+  methods : ∀ c, p.Selected c → p.routes.Methods c
+  prerequisites : ∀ a, (walk (reverse p.roles.needs) []
+    (p.roles.catalog.failures p.roles.needs a)).pops ≤ 2 * p.roles.needs.length
+  visits : ∀ c, p.Selected c → (p.routes.roots.map fun r => (p.routes.scan r).pops).sum ≤
+    p.routes.roots.length + p.routes.graph.length
+  inferred : ∀ c, p.Selected c → (p.lower c).Guarantees out
+  startup : ∀ c, p.Selected c → ∀ jobs, Cells.Guarantees (p.lower c) jobs (booted jobs)
+  stable : ∀ ns : List Nat, (∀ i, i ∈ p.names ↔ i ∈ ns) →
+    out.isSome = ({p with names := ns} : Program n).compile.isSome ∧
+    ∀ i a, (out.bind fun file => (load file).read (key i a)) =
+      (({p with names := ns} : Program n).compile.bind fun file => (load file).read (key i a))
+  success : (∃ file, out = some file) ↔ p.Valid
+  principal : ∀ i k a r, p.Supports i k a r ↔
+    ∃ file e, out = some file ∧ (load file).read (key i a) = some e ∧ e.Offers k r
+  main : ∀ jobs k r, p.Main jobs k r ↔
+    ∃ file e, booted jobs = some file ∧ (load file).read (addr 0) = some e ∧ e.Offers k r
+  execute : ∀ file, out = some file → ∃ c, p.Selected c ∧ ∀ i e d (v : Value),
+    (load file).read (key i v.kind) = some e →
+    drive (load file) d i v = p.reference c [] .empty d i v ∧
+      (drive (load file) d i v).Safe p.catalog e.kind e.row
+  initialized : ∀ jobs file, booted jobs = some file → ∃ c, p.Selected c ∧ ∀ i e d (v : Value),
+    (load file).read (key i v.kind) = some e →
+    Cells.Agrees p.catalog e (Cells.startup (fun h => p.reference c jobs h d) i v .empty jobs)
+      (Cells.startup (Cells.loaded (load file) d) i v .empty jobs)
+
+theorem end_to_end : p.Guarantees p.compile p.boot where
+  selection := p.resolved
+  methods := fun _ h => p.routes.methods h.2
+  prerequisites := p.routes.end_to_end.prerequisites
+  visits := fun _ h => p.routes.end_to_end.scopedVisits h.2.1
+  inferred := by
+    intro c sel
+    rw [compile,(p.resolved _).mpr sel,Option.bind_some]
+    exact Heads.Source.end_to_end _
+  startup := by
+    intro c sel jobs
+    rw [boot,(p.resolved _).mpr sel,Option.bind_some]
+    exact Cells.end_to_end _ _
+  stable := p.stable
+  success := p.complete
+  principal := p.principal
+  main := p.main
+  execute := by
+    intro file ok
+    obtain ⟨c,sel,_⟩ := (p.built _).mp ok
+    exact ⟨c,sel,fun _ _ => p.executes ok sel⟩
+  initialized := by
+    intro jobs file ok
+    obtain ⟨c,sel,_⟩ := (p.started ..).mp ok
+    exact ⟨c,sel,fun _ _ => p.initialized ok sel⟩
+
+end Fresh.Interval.UnionFlow.Returns.Program

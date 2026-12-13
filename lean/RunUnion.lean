@@ -1,5 +1,4 @@
-import Fresh.UnionReturnBridge
-import Fresh.UnionReturnStartup
+import Fresh.UnionProgramBridge
 import Fresh.EffectRoleRequirements
 import Fresh.HandlerExport
 import Fresh.UnionAnnotation
@@ -642,19 +641,20 @@ def blockActions (i : Nat) : Returns.Block → List (Nat × Json) → List (Nat 
   | .cases _ _ a,t => blockActions i a t
   | .branch c a b,t => actions i c (blockActions i a (blockActions i b t))
 
-def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Function)
+def programSample (src : String) (first count : Nat) (p : Returns.Program 0)
     (incomplete : String := "x") : IO Unit := do
   let jobs := List.range' first count
-  let m : Returns.Heads.Source := ⟨List.range (first + count),d,catalog⟩
+  let some c := p.resolve | throw (IO.userError src)
+  let m := p.lower c
   let mut ty := none
   let mut samples := #[]
   let mut signatures := #[]
   let mut handlers : Array (Nat × Json) := #[]
   let mut slots : Array (Nat × Json) := #[]
-  let compile (p : Returns.Heads.Source) :=
-    if jobs.isEmpty then p.compile else Returns.Cells.compile p jobs
-  let alternative := compile {m with names := m.names.reverse}
-  let file := compile m
+  let compile (q : Returns.Program 0) :=
+    if jobs.isEmpty then q.compile else q.boot jobs
+  let alternative := compile {p with names := p.names.reverse}
+  let file := compile p
   if file.isSome != alternative.isSome then throw (IO.userError src)
   let mut rejection := none
   if let some image := file then
@@ -678,7 +678,9 @@ def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Fun
       last := some i
     let depths := if jobs.isEmpty then [0,1,2,3,5,9,24] else [0,1,2,3,4,5,6,9,24]
     for n in depths do
-      let v := Returns.Cells.startup (Returns.Cells.original m jobs n) 0 (.bit false) .empty jobs
+      let v := Returns.Cells.startup (fun h => p.reference c jobs h n) 0 (.bit false) .empty jobs
+      if v != Returns.Cells.startup (Returns.Cells.original m jobs n) 0 (.bit false) .empty jobs then
+        throw (IO.userError src)
       let x := Returns.Cells.startup (Returns.Cells.loaded table n) 0 (.bit false) .empty jobs
       if v == .stuck || v != x then throw (IO.userError src)
       if jobs.isEmpty && (v != m.run n 0 (.bit false) || v != Returns.drive table n 0 (.bit false))
@@ -690,6 +692,11 @@ def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Fun
   IO.println (Json.mkObj [("source",.str src),("ty",toJson ty),("samples",.arr samples),
     ("entries",.arr #[]),("projections",.arr signatures),("handlers",toJson handlers),
     ("rejection",toJson rejection),("captures",toJson (count,slots)),("fuel",toJson 65536)]).compress
+
+def emitSample (src : String) (first count : Nat) (d : Nat → Returns.Heads.Function)
+    (incomplete : String := "x") : IO Unit := do
+  let m : Returns.Heads.Source := ⟨List.range (first + count),d,catalog⟩
+  programSample src first count m.asProgram incomplete
 
 def sample (src : String) (size : Nat) (d : Nat → Returns.Heads.Function) : IO Unit :=
   emitSample src size 0 d
@@ -802,6 +809,29 @@ def methods : IO Unit := do
         | 0 => ⟨0,.jump 1 1 (.lit 3 (.bit false))⟩
         | 1 => ⟨4,Returns.Cells.get 5 7 2⟩
         | _ => ⟨8,body⟩
+      let fire := decl ++ "my fire n = if n == 0: ask::choose " ++ toString flag ++
+        " else: fire (n - 1)\n"
+      let producer : Returns.Decl 0 := ⟨4,.tail (.producer 1
+        (.split 5 (.binary 6 .eq (.read 4) (.lit 7 (.num 0))) (.leaf 8 (Methods.request flag))
+          (.jump 9 1 (.binary 10 .sub (.read 4) (.lit 11 (.num 1))))))⟩
+      let wrap (arg : String) := "just ((fire " ++ arg ++ ").decode.run.finish" ++
+        (if more then ".decode" else "") ++ ")"
+      for count in [0,2,4] do
+        let joint : Returns.Program 0 := {
+          names := [0,1,2], catalog := catalog, steps := fun _ => ks, roles := w, fuel := 65536
+          decl := fun
+            | 0 => ⟨0,.value (.jump 1 2 (.lit 3 (.num count)))⟩
+            | 1 => producer
+            | _ => ⟨12,.value (.make 13 0 1 (some (.call 15 1 (.read 12))))⟩ }
+        programSample (fire ++ "my wrap n = " ++ wrap "n" ++ "\nwrap " ++ toString count) 3 0 joint
+      let init : Returns.Program 0 := {
+        names := [0,1,2,3], catalog := catalog, steps := fun _ => ks, roles := w, fuel := 65536
+        decl := fun
+          | 0 => ⟨0,.value (.jump 1 2 (.lit 3 (.bit false)))⟩
+          | 1 => producer
+          | 2 => ⟨12,.value (Returns.Cells.get 13 15 3)⟩
+          | _ => ⟨16,.value (.make 17 0 1 (some (.call 19 1 (.lit 20 (.num 2)))))⟩ }
+      programSample (fire ++ "my a = " ++ wrap "2" ++ "\nmy read y = a\nread false") 3 1 init
 
 def captured : IO Unit := do
   for flag in [true,false] do

@@ -35,7 +35,7 @@ import Fresh.WeakProgram
 import Fresh.UnionIndexBinding
 import Fresh.UnionAnnotation
 import Fresh.UnionCapturedProgram
-import Fresh.UnionReturnStartup
+import Fresh.UnionProgramBridge
 import Fresh.EffectReplyTyping
 import Fresh.EffectRole
 import Fresh.RoleDemand
@@ -47,10 +47,13 @@ import Fresh.EffectCondition
 Public proof entry point. Importing this module runs no examples or audits.
 For generalized empty lists, computed lists and aliases, see
 `Fresh.Weak.end_to_end`. For resolved unary programs start with
-`Fresh.Interval.UnionFlow.Tail.Package.compatible`. It includes
+`Fresh.Interval.UnionFlow.Returns.Program.end_to_end`. It covers mixed
+role and handler chains on recursive producer calls, tagged callers and
+private initializers together. The embeddings `Tail.Package.compile_program`
+and `Returns.Heads.Source.compile_program` preserve both older inputs.
+For the scalar image see `Tail.Package.compatible`. It includes
 `Tail.Package.end_to_end` for mixed role and shallow handler selection,
-SCC inference and
-specialization, and shows agreement of both compilers on input keys,
+SCC inference and specialization, and shows agreement of both compilers on input keys,
 return types and execution after reload. `Module.asPackage` embeds
 programs with only local actions.
 For unary functions returning tagged values, start with

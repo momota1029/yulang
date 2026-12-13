@@ -95,7 +95,13 @@
   [Rust の読み込み](../../crates/yu-core/src/recursive/branch/image.rs) には元のソースが要らない。
   [宣言順の独立性](UnionOrder.lean) と [異常終了と handler の関係](UnionFatal.lean) も同じ入力で示す。
   [Tail.Package.compatible](UnionReturnBridge.lean) は handler 選択後のスカラー式を同じ親の推論に渡し、
-  生成に成功する条件、入口で使える型、実行結果を結ぶ。呼び出し側の handler が enum を返す一般の場合は残る。
+  生成に成功する条件、入口で使える型、実行結果を結ぶ。
+  [Returns.Program.end_to_end](UnionProgramProof.lean) は、操作を転送する再帰関数と
+  その結果をタグに包む呼び出し側を同じ関数群に入れ、モジュール初期化も扱う。
+  [参照実行](UnionProgramRun.lean) は転送先の要求を呼び出し側で処理し、
+  生成した表での実行と任意の呼び出し深さで一致する。
+  [入力](UnionProgramSource.lean) は文脈ごとの番号と可視な宣言を受け取る。
+  handler 自体の結果は整数か真偽値であり、腕から任意の enum を直接返す場合は未接続である。
 - [Prelude::compile_consumer](../../crates/yu-core/src/effect/nominal/syntax/branch.rs) は、
   単引数の enum 関数を一度推論して複数の型で呼べる。
   [Consumer.Definition.end_to_end](UnionConsumerProgram.lean) は各腕の関数番号と
