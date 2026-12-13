@@ -16,6 +16,8 @@ mod image;
 mod infer;
 mod mask;
 mod numbers;
+#[cfg(feature = "syntax")]
+pub(crate) mod recognizer;
 mod shape;
 mod specialize;
 mod vm;

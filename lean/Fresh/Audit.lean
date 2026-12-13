@@ -33,6 +33,11 @@ open Fresh
 #print axioms Fresh.ModuleScope.allowed
 #print axioms Fresh.ModuleScope.nearest
 #print axioms Fresh.ModuleScope.frames
+#print axioms Fresh.Rule.seq_exact
+#print axioms Fresh.Rule.exact
+#print axioms Fresh.Rule.suffix
+#print axioms Fresh.Rule.committed
+#print axioms Fresh.Rule.cost
 
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.streaming
 #print axioms Fresh.Interval.UnionFlow.Returns.Cells.count

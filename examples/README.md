@@ -10,7 +10,7 @@ target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -18,7 +18,7 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
 
-### モジュールとテスト
+## モジュールとテスト
 
 `mod helper;` で入力ファイルと同じ場所の `helper.yu` または `helper/mod.yu` を
 読み込む。両方がある場合はエラーとなる。標準入力からの実行では
@@ -32,6 +32,19 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 [テスト用のライブラリ](../lib/std/testing.yu) の `assert` は偽の場合に実行を中断する。
 [script_modules.rs](../crates/yu-core/tests/script_modules.rs) に実行例がある。
 別 band、再公開、グループでのインポート、子モジュール内の型宣言は未対応。
+
+## 文字列の照合
+
+`case` の文字列リテラルは全文の一致を調べる。たとえば `":tag"` はコロンを
+含む文字列そのものに一致する。`~"GET :resource"` は `GET users` から
+`users` を取り出す。入力が余る `GET users now` は次の腕に進む。
+`~"…"` の腕が続く場合はコンマで区切る。関数に短縮形の parser を渡すときは
+`matches (~"GET :resource") "GET users"` のように括弧で囲める。
+
+[script_rule.rs](../crates/yu-core/tests/script_rule.rs) は `rule { ... }` の
+連接、左からの選択、貪欲な反復、`word` と末尾の `..`、文字列の捕捉と
+ガードを検査する。反復結果をリストや `opt` に束縛する形、異なる捕捉名を
+持つ選択肢、積パターン内の parser、`read_prefix` は未対応。
 
 ## 移植元と照合
 

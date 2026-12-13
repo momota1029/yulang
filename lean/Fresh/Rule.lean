@@ -1,0 +1,128 @@
+import Std
+
+/-! §9. Sequence, first successful prefix and whole-input checks.
+    A primitive consumes one prefix or rejects it. Captures here
+    contain the consumed strings, in sequence order. -/
+namespace Fresh.Rule
+abbrev Text := List Char
+abbrev Captures := List (Nat × Text)
+abbrev Result := Text × Captures
+
+structure Item where
+  take : Text → Option (Text × Text)
+  name : Option Nat
+
+def Item.valid (op : Item) :=
+  ∀ input word rest, op.take input = some (word,rest) → word ++ rest = input
+
+def Item.save (op : Item) (w : Text) : Captures :=
+  match op.name with
+  | some k => [(k,w)]
+  | none => []
+
+inductive Parses : List Item → Text → Text → Captures → Prop
+  | nil (s) : Parses [] s s []
+  | cons (op ops s w t u cs) (ok : Item.take op s = some (w,t))
+      (tail : Parses ops t u cs) : Parses (op::ops) s u (op.save w ++ cs)
+
+theorem suffix {ops s t cs} (h : Parses ops s t cs) (valid : ∀ i ∈ ops, Item.valid i) :
+    ∃ pre, pre ++ t = s := by
+  induction h with
+  | nil => exact ⟨[],rfl⟩
+  | cons op ops s w t u cs ok tail ih =>
+    obtain ⟨pre,hp⟩ := ih (fun i m => valid i (by simp [m]))
+    exact ⟨w ++ pre,by rw [List.append_assoc,hp, valid op (by simp) _ _ _ ok]⟩
+
+def seq : List Item → Text → Option Result
+  | [],s => some (s,[])
+  | op::ops,s => do
+    let (w,t) ← op.take s
+    let (u,cs) ← seq ops t
+    return (u,op.save w ++ cs)
+
+theorem seq_exact (ops s t cs) : seq ops s = some (t,cs) ↔ Parses ops s t cs := by
+  constructor
+  · induction ops generalizing s cs with
+    | nil => intro h; simp [seq] at h; obtain ⟨rfl,rfl⟩ := h; exact .nil _
+    | cons op ops ih =>
+      intro h
+      cases a : op.take s with
+      | none => simp [seq,a] at h
+      | some wt =>
+        obtain ⟨w,u⟩ := wt
+        cases b : seq ops u with
+        | none => simp [seq,a,b] at h
+        | some tc =>
+          obtain ⟨v,tail⟩ := tc
+          simp [seq,a,b] at h
+          obtain ⟨rfl,rfl⟩ := h
+          exact .cons _ _ _ _ _ _ _ a (ih _ _ b)
+  · intro h
+    induction h with
+    | nil => rfl
+    | cons _ _ _ _ _ _ _ ok _ ih => simp [seq,ok,ih]
+
+/-- No residual input or partial capture escapes a failed alternative. -/
+def first (s : Text) : List (List Item) → Option Result
+  | [] => none
+  | p::ps => match seq p s with
+    | none => first s ps
+    | some r => some r
+
+def whole (s : Text) (ps : List (List Item)) : Option Captures :=
+  match first s ps with
+  | some ([],cs) => some cs
+  | _ => none
+
+theorem committed (s ps p cs c rest) (h : Parses p s (c::rest) cs) :
+    whole s (p::ps) = none := by
+  simp [whole,first,(seq_exact _ _ _ _).mpr h]
+
+theorem exact (s ps cs) : whole s ps = some cs ↔
+    ∃ before p after, ps = before ++ p::after ∧
+      (∀ q ∈ before, seq q s = none) ∧ Parses p s [] cs := by
+  constructor
+  · induction ps with
+    | nil => simp [whole,first]
+    | cons p ps ih =>
+      intro h
+      cases a : seq p s with
+      | none =>
+        obtain ⟨bs,q,tail,e,all,ok⟩ := ih (by simpa [whole,first,a] using h)
+        exact ⟨p::bs,q,tail,by simp [e],by simp [a]; exact all,ok⟩
+      | some r =>
+        obtain ⟨t,found⟩ := r
+        cases t with
+        | cons => simp [whole,first,a] at h
+        | nil =>
+          simp [whole,first,a] at h
+          exact ⟨[],p,ps,rfl,by simp,(seq_exact _ _ _ _).mp (h ▸ a)⟩
+  · rintro ⟨bs,p,tail,rfl,all,ok⟩
+    induction bs with
+    | nil => simp [whole,first,(seq_exact _ _ _ _).mpr ok]
+    | cons q qs ih =>
+      have h := all q (by simp)
+      simpa [whole,first,h] using ih (fun x m => all x (by simp [m]))
+
+def checks : List Item → Text → Nat
+  | [],_ => 0
+  | op::ops,s => match op.take s with
+    | none => 1
+    | some (_,t) => checks ops t + 1
+
+def work (s : Text) : List (List Item) → Nat
+  | [] => 0
+  | p::ps => checks p s + if (seq p s).isSome then 0 else work s ps
+
+/-- Counts primitive calls. Reading and matching a string is not unit cost. -/
+theorem cost (s ps) : work s ps ≤ (ps.map List.length).sum := by
+  have row (p : List Item) (t) : checks p t ≤ p.length := by
+    induction p generalizing t with
+    | nil => exact Nat.le_refl _
+    | cons op ops ih => cases h : op.take t <;> simp [checks,h,ih]
+  induction ps with
+  | nil => exact Nat.le_refl _
+  | cons p ps ih =>
+    simp only [work,List.map_cons,List.sum_cons]
+    exact Nat.add_le_add (row _ _) (by split; exact Nat.zero_le _; exact ih)
+end Fresh.Rule

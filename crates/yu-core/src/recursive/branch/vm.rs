@@ -113,8 +113,13 @@ impl Executable {
 mod choices;
 
 #[cfg(feature = "syntax")]
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Step {
+    Match {
+        input: usize,
+        result: usize,
+        rule: std::sync::Arc<super::recognizer::Rule>,
+    },
     Eval(usize),
     Set {
         to: usize,
@@ -160,7 +165,17 @@ impl Program {
             entry.nominal.is_none().then_some(entry.returns)
         };
         let bit = |i| mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)));
-        steps.iter().enumerate().all(|(pc, &step)| match step {
+        steps.iter().enumerate().all(|(pc, step)| match *step {
+            Step::Match {
+                input,
+                result,
+                ref rule,
+            } => {
+                let text = Some(super::Union::atom(super::Base::Str));
+                mask(input) == text
+                    && mask(result) == Some(super::Union::atom(super::Base::Bool))
+                    && (1..=rule.names.len()).all(|i| mask(result + i) == text)
+            }
             Step::Eval(i) => mask(i).is_some(),
             Step::Set { to, from } => mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y)),
             Step::Unless { test, target } => target <= steps.len() && bit(test),
@@ -197,9 +212,29 @@ impl Program {
             .resize(exe.0.initializers, Slot::scalar(Value::Bit(false)));
         let mut choices = choices::Choices::default();
         let mut pc = 0;
-        while let Some(&step) = steps.get(pc) {
+        while let Some(step) = steps.get(pc) {
             pc += 1;
-            match step {
+            match *step {
+                Step::Match {
+                    input,
+                    result,
+                    ref rule,
+                } => {
+                    let Value::Text(text) = machine.stack.get(input)?.value.clone() else {
+                        return None;
+                    };
+                    let captures = rule.whole(&text);
+                    let mut put = |i: usize, v| {
+                        choices.save(i, &machine.stack[i]);
+                        machine.stack[i] = Slot::scalar(v);
+                    };
+                    put(result, Value::Bit(captures.is_some()));
+                    if let Some(fields) = captures {
+                        for (i, s) in fields.into_iter().enumerate() {
+                            put(result + 1 + i, Value::Text(s.into()));
+                        }
+                    }
+                }
                 Step::Eval(i) => {
                     let x = match machine.eval(exe, first + i, Value::Bit(false), depth)? {
                         Exit::Return(Some(x)) if x.tag.is_none() => x,

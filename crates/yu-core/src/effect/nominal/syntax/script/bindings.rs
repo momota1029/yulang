@@ -51,7 +51,10 @@ impl Driver<'_> {
                 let parts = super::super::declarations::glob(node)?;
                 if parts == "std::control::junction" {
                     self.load_junction()?;
-                } else if !matches!(parts.as_str(), "std" | "std::control::flow") {
+                } else if !matches!(
+                    parts.as_str(),
+                    "std" | "std::control::flow" | "std::text::parse"
+                ) {
                     return Err(unsupported(node));
                 }
             }

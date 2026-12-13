@@ -17,9 +17,11 @@ mod expression;
 mod flow;
 mod junction;
 mod labels;
+mod patterns;
 mod product;
 mod references;
 mod registers;
+mod rule;
 
 pub struct Script {
     code: Program,
@@ -243,6 +245,7 @@ enum Data {
     Lambda(Rc<Env>, Node),
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),
+    Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     Function(Rc<bindings::Definition>),
     Partial(Rc<apply::Partial>),
     Symbol(String, Option<Rc<Data>>),

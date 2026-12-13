@@ -48,6 +48,9 @@ impl Driver<'_> {
         use super::super::branch::decision::{Case, Import};
         let case = Case::read(n)?;
         let subject = self.expr(env, &case.subject)?;
+        if case.label.is_none() && patterns::text_pattern(&case.block) {
+            return self.text_case(env, subject, &case.block);
+        }
         // An ordinary Boolean case does not install a junction handler.
         // Branch in the caller so that lexical exits retain their target.
         if case.label.is_none()
