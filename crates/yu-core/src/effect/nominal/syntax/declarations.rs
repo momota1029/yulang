@@ -38,6 +38,14 @@ pub(super) fn parameters(node: &Node) -> Result<HashMap<String, usize>, Diagnost
     Ok(params)
 }
 
+pub(super) fn glob(node: &Node) -> Result<String, Diagnostic> {
+    let [path, glob] = children(&one(node, K::UseTree)?, [K::UsePath, K::UseGlob])?;
+    if glob.children().next().is_some() || path.children().next().is_some() {
+        return Err(unsupported(node));
+    }
+    Ok(tokens(&path).map(|t| t.text().to_owned()).collect())
+}
+
 impl Scope {
     pub(super) fn declare(&mut self, node: &Node) -> Result<(), Diagnostic> {
         if node.kind() == K::UseDeclaration {

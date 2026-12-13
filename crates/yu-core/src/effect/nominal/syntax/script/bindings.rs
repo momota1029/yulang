@@ -13,13 +13,11 @@ impl Driver<'_> {
     pub(super) fn declare(&mut self, node: &Node) -> Check<()> {
         match node.kind() {
             K::UseDeclaration => {
-                let path = one(node, K::UseTree)?;
-                let [module, _] = children(&path, [K::UsePath, K::UseGlob])?;
-                let parts = tokens(&module)
-                    .map(|t| t.text().to_owned())
-                    .collect::<String>();
-                if !matches!(parts.as_str(), "std" | "std::control::flow") {
-                    return Err(unsupported(&module));
+                let parts = super::super::declarations::glob(node)?;
+                if parts == "std::control::junction" {
+                    self.load_junction()?;
+                } else if !matches!(parts.as_str(), "std" | "std::control::flow") {
+                    return Err(unsupported(node));
                 }
             }
             K::BindingStatement => {
@@ -178,7 +176,16 @@ impl Driver<'_> {
                 self.bind(&mut local, param, x, site)?;
             }
         }
-        let v = self.call_body(&mut local, &f.body)?;
+        let v = self
+            .call_body(&mut local, &f.body)
+            .map_err(|mut diagnostic| {
+                // Imported definitions live in a different source buffer. Keep
+                // their cause, but report the offending use in this source.
+                if f.body.ancestors().last() != site.ancestors().last() {
+                    diagnostic.range = site.text_range().into();
+                }
+                diagnostic
+            })?;
         match &f.result {
             Some(t) => self.expect(v, t, site),
             None => Ok(v),

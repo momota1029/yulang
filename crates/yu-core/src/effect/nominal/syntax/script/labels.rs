@@ -69,7 +69,7 @@ impl Driver<'_> {
             "next" => self.leave(Some(targets.advance), Data::unit(), site),
             "redo" => {
                 self.steps.push(Step::Jump(targets.restart));
-                Ok(Data::Never)
+                Ok(Data::Never(None))
             }
             _ => Err(error(site, Cause::Unknown(op.into()))),
         }

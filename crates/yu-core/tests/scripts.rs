@@ -352,10 +352,18 @@ say: sub 'done:
     (0, true)"
     );
     assert_eq!(output(&src), "(2, false)\n");
+    // §6.5. A join is a union until a consumer constrains it.
+    let joined = format!("{PARITY}\nif true: even 0 else: 1\nif false: even 0 else: 1");
+    assert_eq!(
+        compile(&joined).unwrap().run(&mut Vec::new(), 100).unwrap(),
+        ["true", "1"]
+    );
     for wrong in [
         "even true",
         "my $n = 0\nif false: &n = odd 42",
-        "if true: even 0 else: 1",
+        "my n: int = if true: even 0 else: 1\nn",
+        "my n: int = if false: 1 else: even 0\nn",
+        "my n: int = if true: 1 else: even 0\nn",
         "say: (odd 0) + 1",
     ] {
         assert!(compile(&format!("{PARITY}\n{wrong}")).is_err(), "{wrong}");

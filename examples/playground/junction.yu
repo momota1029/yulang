@@ -1,0 +1,7 @@
+// all and any lift comparison into many choices.
+
+say:
+    if all [1, 2, 3] < any [2, 3, 4]:
+        1
+    else:
+        0

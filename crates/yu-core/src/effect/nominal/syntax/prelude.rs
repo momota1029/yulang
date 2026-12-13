@@ -21,6 +21,7 @@ use yu_syntax::{
 #[derive(Clone, Default)]
 pub struct Prelude {
     pub(super) exports: Arc<Scope>,
+    pub(super) standard_junction: bool,
     pub(super) syntax: Arc<SyntaxEnvironment>,
     pub(super) not: Arc<std::collections::HashSet<String>>,
     pub(super) escapes: Arc<Escapes>,
@@ -43,6 +44,7 @@ impl Prelude {
         let header = Arc::new(scan_header(text.clone()));
         let root = parse(text.clone(), header.clone(), Arc::default())?;
         let mut exports = Scope::default();
+        let mut standard_junction = false;
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
         let mut not = std::collections::HashSet::new();
@@ -54,6 +56,10 @@ impl Prelude {
             if node.kind() == K::OperatorHeader {
                 let rhs = items.next().ok_or_else(|| unsupported(&node))?;
                 operators::load(&mut infix, &mut prefixes, &mut not, &node, &rhs)?;
+            } else if node.kind() == K::UseDeclaration
+                && super::declarations::glob(&node)?.as_str() == "std::control::junction"
+            {
+                standard_junction = true;
             } else {
                 exports.declare(&node)?;
             }
@@ -75,6 +81,7 @@ impl Prelude {
         Ok(Self {
             escapes: Arc::new(Escapes::resolve(&exports, prefixes)?),
             exports: Arc::new(exports),
+            standard_junction,
             infix: Arc::new(infix),
             not: Arc::new(not),
             syntax: Arc::new(syntax),

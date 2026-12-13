@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct Env {
     names: HashMap<String, Data>,
     pub exits: HashMap<crate::effect::Mark, usize>,
+    pub condition: Option<usize>,
     pub loop_label: Option<labels::Loop>,
 }
 
@@ -18,6 +19,7 @@ impl Env {
             names: HashMap::new(),
             exits: self.exits.clone(),
             loop_label: self.loop_label,
+            condition: self.condition,
         }
     }
     pub fn get(&self, name: &str) -> Option<&Data> {
@@ -31,7 +33,7 @@ impl Env {
 #[derive(Default)]
 pub(super) struct Region {
     exits: Vec<usize>,
-    result: Option<Data>,
+    pub result: Option<Data>,
     pub closed: bool,
 }
 
@@ -87,7 +89,7 @@ impl Driver<'_> {
         if self.labels[id].closed {
             return Err(error(site, Cause::InvalidHandler));
         }
-        if matches!(value, Data::Never) {
+        if matches!(value, Data::Never(_)) {
             return Ok(());
         }
         if let Some(dst) = self.labels[id].result.clone() {
@@ -103,7 +105,7 @@ impl Driver<'_> {
         self.join(id, value, site)?;
         self.labels[id].exits.push(self.steps.len());
         self.steps.push(Step::Jump(usize::MAX));
-        Ok(Data::Never)
+        Ok(Data::Never(None))
     }
 
     pub(super) fn close(&mut self, id: usize, fall: Data, site: &Node) -> Check<Data> {
@@ -112,7 +114,7 @@ impl Driver<'_> {
             self.patch(at);
         }
         self.labels[id].closed = true;
-        Ok(self.labels[id].result.take().unwrap_or(Data::Never))
+        Ok(self.labels[id].result.take().unwrap_or(Data::Never(None)))
     }
 
     pub(super) fn sub(
@@ -147,8 +149,27 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
-        let Data::Range(range) = source else {
-            return Err(unsupported(&iterable));
+        let (range, span) = match source {
+            Data::Range(range) => (range, None),
+            Data::List(xs) => {
+                // A single captured span links all elements to the index
+                // result. Re-evaluate the index, never the list expression.
+                let span = crate::recursive::branch::ListSpan {
+                    start: self.cells.len() + 1,
+                    count: xs.len(),
+                };
+                for x in xs.iter() {
+                    self.push(x.clone().scalar(&iterable)?.1, Event::Private);
+                }
+                let range = Range {
+                    start: Expr::Literal(Value::Num(0.into())),
+                    end: Some(Expr::Literal(Value::Num(
+                        num_bigint::BigInt::from(xs.len()) - 1,
+                    ))),
+                };
+                (range, Some(span))
+            }
+            _ => return Err(unsupported(&iterable)),
         };
         // The range expressions run once. An unbounded range emits no test.
         let index = self.push(range.start, Event::Private);
@@ -176,7 +197,11 @@ impl Driver<'_> {
             local.insert(key, Data::Label(labels::Label::Loop(targets)));
         }
         let counter = Data::Scalar(Base::Int, index.clone());
-        self.bind(&mut local, &pattern, counter.clone(), site)?;
+        let item = match span {
+            Some(xs) => self.inferred(Expr::Index(xs, Box::new(index.clone()))),
+            None => counter.clone(),
+        };
+        self.bind(&mut local, &pattern, item, site)?;
         self.expr(&mut local, &body)?;
         self.close(advance, Data::unit(), site)?;
         let next = self.store(Base::Int, increment(index));

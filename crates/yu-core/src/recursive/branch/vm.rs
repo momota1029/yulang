@@ -95,12 +95,31 @@ impl Executable {
 }
 
 #[cfg(feature = "syntax")]
+mod choices;
+
+#[cfg(feature = "syntax")]
 #[derive(Clone, Copy)]
 pub(crate) enum Step {
     Eval(usize),
-    Set { to: usize, from: usize },
-    Unless { test: usize, target: usize },
+    Set {
+        to: usize,
+        from: usize,
+    },
+    Unless {
+        test: usize,
+        target: usize,
+    },
     Jump(usize),
+    Offer {
+        answer: usize,
+        stop: bool,
+        end: usize,
+    },
+    Resolve {
+        start: usize,
+        first: usize,
+        value: usize,
+    },
 }
 
 #[cfg(feature = "syntax")]
@@ -113,14 +132,22 @@ impl Program {
             let entry = image.entry(image.public().checked_add(slot)?, super::Base::Bool)?;
             entry.nominal.is_none().then_some(entry.returns)
         };
-        steps.iter().all(|&step| match step {
+        let bit = |i| mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)));
+        steps.iter().enumerate().all(|(pc, &step)| match step {
             Step::Eval(i) => mask(i).is_some(),
             Step::Set { to, from } => mask(from).zip(mask(to)).is_some_and(|(x, y)| x.subset(y)),
-            Step::Unless { test, target } => {
-                target <= steps.len()
-                    && mask(test).is_some_and(|x| x.subset(super::Union::atom(super::Base::Bool)))
-            }
+            Step::Unless { test, target } => target <= steps.len() && bit(test),
             Step::Jump(to) => to <= steps.len(),
+            Step::Offer { answer, end, .. } => {
+                matches!(steps.get(end), Some(Step::Resolve { start,first,value })
+                    if *start <= pc && pc < end && *first <= answer && answer < *value)
+                    && mask(answer) == Some(super::Union::atom(super::Base::Bool))
+            }
+            Step::Resolve {
+                start,
+                first,
+                value,
+            } => start <= pc && first <= value && bit(value),
         })
     }
 
@@ -141,6 +168,7 @@ impl Program {
         machine
             .stack
             .resize(exe.0.initializers, Slot::scalar(Value::Bit(false)));
+        let mut choices = choices::Choices::default();
         let mut pc = 0;
         while let Some(&step) = steps.get(pc) {
             pc += 1;
@@ -153,7 +181,9 @@ impl Program {
                         Exit::Abort(msg) => return Some(Exit::Abort(msg)),
                     };
                     publish(i, &x.value)?;
-                    *machine.stack.get_mut(i)? = x;
+                    let cell = machine.stack.get_mut(i)?;
+                    choices.save(i, cell);
+                    *cell = x;
                 }
                 Step::Set { to, from } => {
                     let x = machine.stack.get(from)?.clone();
@@ -163,6 +193,7 @@ impl Program {
                     if !destination.returns.contains(x.value.kind()) {
                         return None;
                     }
+                    choices.save(to, &machine.stack[to]);
                     machine.stack[to] = x;
                 }
                 Step::Unless { test, target } => {
@@ -170,10 +201,28 @@ impl Program {
                         return None;
                     };
                     if !b {
+                        choices.jump(target);
                         pc = target;
                     }
                 }
-                Step::Jump(to) => pc = to,
+                Step::Jump(to) => {
+                    choices.jump(to);
+                    pc = to;
+                }
+                Step::Offer { answer, stop, end } => {
+                    let Step::Resolve { start, first, .. } = steps[end] else {
+                        return None;
+                    };
+                    choices.offer(start, end, first, answer, stop, pc);
+                }
+                Step::Resolve { value, .. } => {
+                    let Value::Bit(b) = machine.stack.get(value)?.value else {
+                        return None;
+                    };
+                    if let Some(next) = choices.resolve(pc - 1, b, &mut machine.stack) {
+                        pc = next;
+                    }
+                }
             }
         }
         (pc == steps.len()).then_some(Exit::Return(Outcome::Value(Value::Bit(false))))

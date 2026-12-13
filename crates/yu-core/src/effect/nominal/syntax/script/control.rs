@@ -16,28 +16,49 @@ impl Driver<'_> {
             .first_child()
             .filter(|c| c.kind() == K::Condition)
             .ok_or_else(|| unsupported(&arm))?;
-        let bit = self.expr(env, &single(&condition)?)?;
-        let test = self.unless(bit, &condition)?;
-        let join = self.open();
-        let yes = self.expr(
-            &mut env.clone(),
-            &arm.last_child().ok_or_else(|| unsupported(&arm))?,
-        )?;
-        self.leave(Some(join), yes, n)?;
+        let bit = self.condition(env, &condition, |d, env| d.expr(env, &single(&condition)?))?;
+        let yes = arm.last_child().ok_or_else(|| unsupported(&arm))?;
+        let no = other.as_ref().map(single).transpose()?;
+        self.choose(env, bit, n, &yes, no.as_ref())
+    }
+
+    fn choose(
+        &mut self,
+        env: &Env,
+        bit: Data,
+        n: &Node,
+        yes: &Node,
+        no: Option<&Node>,
+    ) -> Check<Data> {
+        let test = self.unless(bit, n)?;
+        let yes = self.expr(&mut env.clone(), yes)?;
+        let skip = self.steps.len();
+        self.steps.push(Step::Jump(usize::MAX));
         self.patch(test);
-        let no = if let Some(other) = other {
-            self.expr(&mut env.clone(), &single(&other)?)?
+        let no = if let Some(other) = no {
+            self.expr(&mut env.clone(), other)?
         } else {
             Data::unit()
         };
-        self.close(join, no, n)
+        self.patch(skip);
+        self.merge(test, yes, no, n)
     }
 
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         use super::super::branch::decision::{Case, Import};
         let case = Case::read(n)?;
         let subject = self.expr(env, &case.subject)?;
-        if matches!(subject, Data::Scalar(..) | Data::Inferred(_) | Data::Never) {
+        // An ordinary Boolean case does not install a junction handler.
+        // Branch in the caller so that lexical exits retain their target.
+        if case.label.is_none()
+            && let Some([no, yes]) = boolean_arms(&case.block)
+        {
+            return self.choose(env, subject, n, &yes, Some(&no));
+        }
+        if matches!(
+            subject,
+            Data::Scalar(..) | Data::Inferred(_) | Data::Never(_)
+        ) {
             let defs = self
                 .lib
                 .script_case(&case, self.library.next_symbol(), &|id| match env
@@ -57,7 +78,7 @@ impl Driver<'_> {
                     Ok(self.inferred(Expr::Call(address, Box::new(arg))))
                 }
                 // The scrutinee already left this path. Still check the arms.
-                Data::Never => Ok(Data::Never),
+                Data::Never(_) => Ok(subject),
                 _ => Err(mismatch(&case.subject)),
             };
         }
@@ -130,4 +151,24 @@ impl Driver<'_> {
         self.write(target, new, site)?;
         Ok(Data::unit())
     }
+}
+
+fn boolean_arms(block: &Node) -> Option<[Node; 2]> {
+    let mut bits = [None, None];
+    for arm in block.children().filter(|n| n.kind() != K::CaseArmSeparator) {
+        let [pat, body] = super::super::children(&arm, [K::Pattern, K::OperatorChain]).ok()?;
+        let bit = match identifier(&one(&pat, K::IdentifierPattern).ok()?)
+            .ok()?
+            .as_str()
+        {
+            "true" => 1,
+            "false" => 0,
+            _ => return None,
+        };
+        if bits[bit].replace(body).is_some() {
+            return None;
+        }
+    }
+    let [no, yes] = bits;
+    Some([no?, yes?])
 }

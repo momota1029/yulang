@@ -12,6 +12,7 @@ mod bindings;
 mod control;
 mod expression;
 mod flow;
+mod junction;
 mod labels;
 mod product;
 mod registers;
@@ -79,9 +80,14 @@ impl Prelude {
             methods: HashMap::new(),
             casts: HashMap::new(),
             depth: 0,
+            junction: None,
+            conditions: Vec::new(),
             labels: Vec::new(),
             steps: Vec::new(),
         };
+        if self.standard_junction {
+            d.load_junction()?;
+        }
         let console = self.parse(include_str!("../../../../../../lib/std/io/console.yu").into())?;
         for item in console.children() {
             if item.kind() == K::ActDeclaration
@@ -149,7 +155,9 @@ enum Data {
     Tuple(Rc<[Data]>),
     List(Rc<[Data]>),
     Record(Option<String>, Rc<Fields>),
-    Never,
+    // Non-fallthrough. A direct abort also has a scalar expression of
+    // type never for constraints in an enclosing operand.
+    Never(Option<Expr>),
     Label(labels::Label),
     Cell(Rc<Data>),
     Lambda(Rc<Env>, String, Node),
@@ -176,6 +184,8 @@ struct Driver<'a> {
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
     casts: HashMap<(String, String), (String, Node)>,
     depth: usize,
+    junction: Option<junction::Family>,
+    conditions: Vec<junction::Boundary>,
     labels: Vec<flow::Region>,
     steps: Vec<Step>,
 }

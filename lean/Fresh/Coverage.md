@@ -158,7 +158,7 @@
 | §4.7–8 | [入れ子の let](IntervalLetContext.lean)、[SCC 再分割](IntervalOnlineSolver.lean) | 関数群の一般化とスカラーの単相束縛はある。一般の値制限、弱多相、計算値の循環検査、全注釈のある多相再帰とそのコード表現 |
 | [§5.1–5](../../spec/05-effects.md) | [親と出現](EffectOpen.lean)、[起動と衛生性](EffectActivation.lean)、[多相操作](EffectTwiceSolver.lean)、[一般化前の行検査](EffectBlock.lean) | `act` 署名補完、operation ごとの多相性と辞書、行の推論と許可、通常関数の起動時の変換、任意の引数と応答の表現、呼び出し元の局所変数を参照する継続、再帰ごとに増えるフレームの動的な捕捉 |
 | **§5.8・[§6.4](../../spec/06-roles.md)** | [三段の選択](EffectMethodExact.lean)、[明示呼び出しとの一致](EffectMethodCall.lean)、[再帰中の選択と一般化](EffectMethodScc.lean) | [行を使う探索と参照の固定](../../crates/yu-core/src/method/feedback.rs)、[一引数の再帰群の型検査](../../crates/yu-core/src/recursive/effects.rs) は、先行する段の候補と行制約が入力。閉じた計算と固定の継続を含む呼び出しでは、値と行をともに推論し、選択した handler を命令にする。再帰中の選択が値と行に与える影響の統合、混在する role・field 制約の解決は未接続 |
-| §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean)、[行による挿入とド・モルガンの法則](EffectCondition.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、Rust での条件の型による junction の挿入。標準 API 本体とは区別する |
+| §5.6–7、§5.9・[§8](../../spec/08-errors-std.md) | [error の変換](../Yulang/ErrorEffects.lean)、[junction の短絡](../Yulang/JunctionEffects.lean)、[行による挿入とド・モルガンの法則](EffectCondition.lean)、[選択のスタック](ConditionStack.lean) | `act` の copy と private helper の参照の付け替え、`error` 宣言からの生成、`from`・`wrap`・`up`、一般の effect 行に基づく Rust の handler 挿入 |
 | [§6.1–3](../../spec/06-roles.md) | [共有変数による需要の併合と同じ入力の前提](RoleDemand.lean)、[署名と関連型](IntervalRoleSolver.lean)、[再帰する where](IntervalWhereSolver.lean)、[辞書](IntervalImplDictionary.lean) | ファイル先頭の role・impl、単一の関連型とその既定値、同じ入力の前提を扱う。複数入力・出力の[併合](RoleDemandGraph.lean)は変数番号を受け取り、`Returns.Program.end_to_end` で SCC ごとに入力と関連型の制約を区間推論に渡す。併合で分かった入力・出力の等式は同じ SCC の他の入力の判定に使う。ソースからの一般の需要生成と外部の等式解決との反復、メソッド本体の既定値、モジュールをまたぐ可視性、残余 where の一般化、辞書生成と呼び出し側での選択が残る。任意の再帰規則への停止性の拡張は別途検証が必要 |
 | §6.4–5 | [union と変換境界](../Yulang/Methods.lean)、[有限な cast 探索](../Yulang/CastGraph.lean) | union 内で選んだ所有型への変換、`ref _ int` などに特化した method の解決、ユーザー定義の純粋な cast と高階 wrapper、期待型に応じた挿入 |
 | [§7](../../spec/07-display.md) | [制約付きの報告](IntervalReport.lean) | 変数の共有、残余制約、保護された行、弱多相、再帰、非公開名の扱いを保つ公開型表示と診断 |
@@ -185,6 +185,18 @@
 選択だけ、または解決済みの式の評価だけを検査した場合は、その範囲を区別する。
 
 ## スクリプトの順序と中断
+
+[UnionScriptJoin](UnionScriptJoin.lean) の `ScriptJoin.demand` は、分岐結果の
+union が要求を満たすことと、両腕の型がそれぞれ要求を満たすことが同値だと示す。
+`live` は条件と選択側のスロットの値が分かれば、他方のスロットの値を仮定せずに
+結果を決められることを示す。
+
+[ConditionStack](ConditionStack.lean) の `Stack.equivalence` は一つの条件について、
+捕捉対象の三操作と通常の戻りだけからなる整礎な計算木で、保留中の選択を積む
+機械の結果と `wrap` の結果が一致することを示す。`Stack.all_any` は任意の二つの
+有限リストと比較関数を扱う。`Backup.snapshot` は区間内の最初の書き換え時だけ
+旧値を記録すれば、その区間の値を復元でき、区間外の変更は残ることを示す。
+これらは Rust の構文からの変換や、ジャンプを含む VM 全体の正しさまでは含まない。
 
 [UnionScript](UnionScript.lean) の `Returns.Cells.script` は、コンパイルに成功して
 指定の入口があるとき、各初期化が成功した時点の値の列と最終結果が、元の式と

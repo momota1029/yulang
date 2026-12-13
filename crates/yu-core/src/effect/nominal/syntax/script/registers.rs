@@ -11,6 +11,48 @@ impl Driver<'_> {
         self.cells.len() - 1
     }
 
+    // §6.5 and Fresh.Interval.UnionFlow.ScriptJoin. The test is a stable
+    // slot. Only the selected branch has populated its result cells.
+    // Emit a lazy read for each leaf; do not force either tag on the other.
+    pub(super) fn merge(&mut self, branch: usize, yes: Data, no: Data, site: &Node) -> Check<Data> {
+        let tuple = matches!(yes, Data::Tuple(_));
+        match (yes, no) {
+            (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
+            (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
+            (Data::Tuple(a), Data::Tuple(b)) | (Data::List(a), Data::List(b)) => {
+                if a.len() != b.len() {
+                    return Err(mismatch(site));
+                }
+                let items = a
+                    .iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| self.merge(branch, x.clone(), y.clone(), site))
+                    .collect::<Check<Vec<_>>>()?;
+                Ok(if tuple {
+                    Data::Tuple(items.into())
+                } else {
+                    Data::List(items.into())
+                })
+            }
+            (x, y) => {
+                let (a, left) = x.scalar(site)?;
+                let (b, right) = y.scalar(site)?;
+                let Step::Unless { test, .. } = self.steps[branch] else {
+                    unreachable!()
+                };
+                let expr = Expr::Branch(
+                    Box::new(Expr::Read(test + 1)),
+                    Box::new(left),
+                    Box::new(right),
+                );
+                Ok(match (a, b) {
+                    (Some(a), Some(b)) if a == b => self.store(a, expr),
+                    _ => self.inferred(expr),
+                })
+            }
+        }
+    }
+
     pub(super) fn snapshot(&mut self, v: &Data, site: &Node) -> Check<Data> {
         match v {
             Data::Label(_) => Ok(v.clone()),

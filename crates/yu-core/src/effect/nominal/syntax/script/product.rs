@@ -12,7 +12,9 @@ impl Data {
     pub(super) fn require(self, kind: Base, site: &Node) -> Check<Expr> {
         match self {
             Self::Scalar(b, e) if b == kind => Ok(e),
-            Self::Inferred(e) => Ok(Expr::Ascribe(Union::atom(kind), Box::new(e))),
+            Self::Inferred(e) | Self::Never(Some(e)) => {
+                Ok(Expr::Ascribe(Union::atom(kind), Box::new(e)))
+            }
             _ => Err(mismatch(site)),
         }
     }
@@ -20,14 +22,14 @@ impl Data {
     pub(super) fn scalar(self, site: &Node) -> Check<(Option<Base>, Expr)> {
         match self {
             Self::Scalar(b, e) => Ok((Some(b), e)),
-            Self::Inferred(e) => Ok((None, e)),
+            Self::Inferred(e) | Self::Never(Some(e)) => Ok((None, e)),
             _ => Err(mismatch(site)),
         }
     }
 
     pub(super) fn render(&self, site: &Node, debug: bool) -> Check<Expr> {
         match self {
-            Self::Never => Ok(text("")),
+            Self::Never(_) => Ok(text("")),
             Self::Scalar(Base::Str, e) if debug => {
                 if let Expr::Literal(Value::Text(s)) = e {
                     return Ok(text(&format!("{s:?}")));

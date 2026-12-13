@@ -5,9 +5,10 @@
 ```sh
 cargo build --locked -p yu-core --features syntax --bin yulang
 target/debug/yulang run examples/09_optional_record_args.yu
+target/debug/yulang run examples/07_junction.yu
 target/debug/yulang run examples/playground/list-update.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -22,7 +23,10 @@ cargo test --locked -p yu-core --features syntax --test scripts
 `say` を付けた。変換宣言の例は往復後の値 `7` を表示する。
 playground のうち既にパーサーの検証対象になっていたソースは
 [`web/playground/examples/`](../web/playground/examples/) から直接読み込む。
-出力とエラーの照合は [scripts.rs](../crates/yu-core/tests/scripts.rs) にある。
+出力とエラーの照合は [scripts.rs](../crates/yu-core/tests/scripts.rs)、
+[junction.rs](../crates/yu-core/tests/junction.rs) にある。
+[script_blocks.rs](../crates/yu-core/tests/script_blocks.rs) は別途、再帰とクロージャを
+使う playground の構文テスト用ソースも実行する。
 
 ## コンパイラの範囲
 
@@ -31,8 +35,10 @@ playground のうち既にパーサーの検証対象になっていたソース
 既存の単相化コンパイラに渡す。局所的な可変束縛は VM のスロットに置き、読み出しごとに
 値を保存する。後の書き込みは保存済みの値に影響しない。
 
-`if` は両腕を検査し、実行時に条件を判定する。
-整数の範囲を渡した `for` は両端を一度だけ評価し、本体を繰り返し実行する。
+`if` は両腕を検査し、実行時に選んだ腕の値だけを読む。
+たとえば `if true: false else: 1` は `bool | int` として使える。
+`int` が必要な位置に置くと、どちらの腕が実行されるかによらず型エラーになる。
+整数の範囲やスカラーのリストを渡した `for` は反復対象を一度だけ評価し、本体を繰り返し実行する。
 `0..` のような開いた範囲は終了条件を持たない。
 `last` と `sub` の `return` は対応するスコープの末尾へ移る。
 `Script::run` の深さはスカラー関数の呼び出しに適用する。
@@ -40,6 +46,20 @@ playground のうち既にパーサーの検証対象になっていたソース
 末尾呼び出しではスタック上の領域を再利用し、論理上の深さは通常の呼び出しと
 同じだけ消費する。
 反復回数には上限を設けていないので、停止しない入力もある。
+
+[§5.9](../spec/05-effects.md#L302) の `any` と `all` は
+[標準ライブラリ](../lib/std/control/junction.yu) で定義する。
+`07_junction.yu` は次の条件を評価し、`1` を表示する。
+
+```yulang
+if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
+```
+
+左の各要素について、それより大きい要素を右から探す。比較は選択の要求を
+外へ渡す。`if` の条件、`not` の引数、`and` と `or` の各辺が個別に要求を処理する。
+右辺の評価は短絡しなかったときに限る。手動で囲むには `junction::junction` を使う。
+現在のスクリプト用 VM はこの標準 handler 専用の命令を使う。ユーザーが定義した
+一般の `act` と `catch`、内側の条件越しに外の条件に要求を転送する処理には未対応。
 
 [§3c.3](../spec/03c-control.md#L51) の label のうち、束縛先が静的に決まる
 `sub` と整数範囲の `for` に対応する。次の例では `'done.return` が両方の

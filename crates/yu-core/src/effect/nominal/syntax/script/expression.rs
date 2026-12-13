@@ -119,12 +119,45 @@ impl Driver<'_> {
                 }))
             }
             Group::Operand(xs) => self.apply(env, xs, site),
+            Group::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
+                let left = self.condition(env, site, |d, e| d.group(e, *a, site))?;
+                // A single conditional jump skips the entire right operand,
+                // including its side effects and nested handler.
+                let bit = left.require(Base::Bool, site)?;
+                let test = self.slot(bit);
+                let gate = if stop {
+                    let inverted = Expr::Branch(
+                        Box::new(Expr::Read(test + 1)),
+                        Box::new(Expr::Literal(Value::Bit(false))),
+                        Box::new(Expr::Literal(Value::Bit(true))),
+                    );
+                    self.store(Base::Bool, inverted)
+                } else {
+                    Data::Scalar(Base::Bool, Expr::Read(test + 1))
+                };
+                let skip = self.unless(gate, site)?;
+                let right = if close_right {
+                    self.condition(env, site, |d, e| d.group(e, *b, site))?
+                } else {
+                    self.group(env, *b, site)?
+                };
+                self.patch(skip);
+                self.merge(skip, right, Data::literal(Value::Bit(stop)), site)
+            }
             Group::Binary(op, a, b) => {
                 let l = self.group(env, *a, site)?;
                 let r = self.group(env, *b, site)?;
                 self.binary(l, op, r, site)
             }
-            Group::Not(_) => Err(unsupported(site)),
+            Group::Not(arg) => {
+                let bit = self.condition(env, site, |d, e| d.group(e, *arg, site))?;
+                let expr = Expr::Branch(
+                    Box::new(bit.require(Base::Bool, site)?),
+                    Box::new(Expr::Literal(Value::Bit(false))),
+                    Box::new(Expr::Literal(Value::Bit(true))),
+                );
+                Ok(self.store(Base::Bool, expr))
+            }
         }
     }
 
@@ -147,7 +180,7 @@ impl Driver<'_> {
         let (op, kind) = match (op, domain) {
             (Infix::Add, Some(Base::Str)) => (Op::Append, Some(Base::Str)),
             (_, Some(Base::Bool | Base::Str)) => return Err(mismatch(site)),
-            (Infix::Eq, Some(Base::Int) | None) => (Op::Eq, Some(Base::Bool)),
+            (Infix::Eq, _) => (Op::Eq, Some(Base::Bool)),
             (Infix::Greater, _) => (Op::Greater, Some(Base::Bool)),
             (Infix::Less, _) => (Op::Less, Some(Base::Bool)),
             (Infix::Add, _) => (Op::Add, domain),
@@ -227,18 +260,38 @@ impl Driver<'_> {
             if rest[0].kind() == K::PathTail {
                 let path = identifier(&rest[0])?;
                 rest = &rest[1..];
-                let arg = self.argument(env, &mut rest, site)?;
-                let e = arg.require(Base::Str, site)?;
-                match (name.as_str(), path.as_str()) {
-                    ("out", "write") => {
-                        self.push(e, Event::Write);
-                        Data::unit()
+                if self.junction.as_ref().is_some_and(|a| a.name == name) {
+                    if path == name {
+                        self.condition(env, site, |d, e| d.argument(e, &mut rest, site))?
+                    } else {
+                        let arg = self.argument(env, &mut rest, site)?;
+                        self.operation(env, &path, arg, site)?
                     }
-                    ("builtin", "abort") => {
-                        self.push(Expr::Abort(Box::new(e)), Event::Private);
-                        Data::Never
+                } else if !rest.is_empty()
+                    && let Some(mark) = self.lib.escapes.handlers.get(&path)
+                    && self
+                        .lib
+                        .exports
+                        .acts
+                        .get(&name)
+                        .is_some_and(|a| a.handlers.contains_key(&path))
+                {
+                    let (binder, body, used) = labels::receiver(rest)?;
+                    rest = &rest[used..];
+                    self.sub(env, mark.clone(), binder, &body)?
+                } else {
+                    let arg = self.argument(env, &mut rest, site)?;
+                    let e = arg.require(Base::Str, site)?;
+                    match (name.as_str(), path.as_str()) {
+                        ("out", "write") => {
+                            self.push(e, Event::Write);
+                            Data::unit()
+                        }
+                        ("builtin", "abort") => {
+                            Data::Never(Some(self.push(Expr::Abort(Box::new(e)), Event::Private)))
+                        }
+                        _ => return Err(unsupported(site)),
                     }
-                    _ => return Err(unsupported(site)),
                 }
             } else if let Some(mark) = self.lib.escapes.handlers.get(&name)
                 && env.get(&name).is_none()

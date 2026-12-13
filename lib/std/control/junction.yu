@@ -1,0 +1,20 @@
+// §5.9. The standard condition handler tries true first.
+// Keep the loop and the empty-input result in the library.
+pub act junction:
+    our or: () -> bool
+    our and: () -> bool
+    our ret: bool -> never
+
+pub any xs = sub::sub:
+    for x in xs:
+        case junction::or():
+            true -> return x
+            false -> ()
+    junction::ret false
+
+pub all xs = sub::sub:
+    for x in xs:
+        case junction::and():
+            true -> return x
+            false -> ()
+    junction::ret true
