@@ -464,7 +464,9 @@ my q: (int, str) = p              // 成分ごとに cast: (int, str)
 my e = []
 my a: list int = e
 my b: list str = e             // OK。e の二つの使用は独立
+```
 
+```yulang
 my xs = [1]                    // list (int | '_a)。'_a は弱多相
 my ys: list user_id = xs       // '_a := user_id。要素 1 に int → user_id の cast が入り、xs は list user_id として作られる
 ```

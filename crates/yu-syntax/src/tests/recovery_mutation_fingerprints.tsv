@@ -144,6 +144,7 @@ spec/03-expressions.md:82	ccbef67828401885	78eb15bbf47f24bb
 spec/03-expressions.md:106	eda39b5e7a7304d6	9d846b78019e5d38
 spec/03-expressions.md:115	50d69b1cac839b29	e0ff6ca428511891
 spec/03-expressions.md:131	74422cf2222aaa75	bd3ea090f81184d5
+spec/03-expressions.md:132	bb73111b0a1a0e44	cd75d78e49359671
 spec/03-expressions.md:144	0f92b5bed7345c79	6542f1c7cdd44a75
 spec/03-expressions.md:153	43b3c4b8477d9a34	1390d4b64252288d
 spec/03-expressions.md:177	2f3f4a46800d51ee	0866616e2256336b
@@ -228,6 +229,7 @@ spec/06-roles.md:348	f910e5e69b5979ac	76f2fa7b19b579cf
 spec/06-roles.md:377	36be6ee40e85ae00	2626eaf816541e40
 spec/06-roles.md:385	97029c11730d32fb	ef2439152efe8b12
 spec/06-roles.md:454	8843204455ad6129	129a5cab9745f03e
+spec/06-roles.md:464	dc064523cae0d60d	334b65887b7b311c
 spec/06-roles.md:465	0b3468df44046a59	b1ba1f819b331c3a
 spec/07-display.md:74	116e98ab1e853606	7d9fdcbed1438430
 spec/08-errors-std.md:9	e5e36d1c1b0fc269	0c842d795f18e355
