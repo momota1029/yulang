@@ -2,7 +2,10 @@
 //! call can run the action suffix, value arms and operation arms again.
 //! Keep return addresses separate from the normal fall-through edge.
 use super::*;
-use crate::recursive::graph::partition;
+mod origin;
+pub(super) use origin::Origin;
+mod order;
+pub(super) use order::Before;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -44,45 +47,7 @@ impl Graph {
             };
         }
         action.sort_by_key(|q| q.pc);
-        let (g, cyclic) = Self::build(owner, steps, routes);
-        // Keep cycles when a whole suffix is later represented by a
-        // single resume PC. Two different sends do not imply a loop.
-        if cyclic {
-            let parts = partition(&g.edges, std::iter::empty());
-            for q in action {
-                let i = q.pc - owner;
-                q.repeats |= parts.members[parts.index[i]].len() > 1 || g.edges[i].contains(&i);
-            }
-        }
-        g
-    }
-
-    // ScriptCall.once. A repeated summary or two requests at one
-    // instruction already violate the single-event premise. Otherwise
-    // test all sites together, starting at their strict successors.
-    pub fn multiple(
-        owner: usize,
-        steps: &[Step],
-        routes: &HashMap<usize, Routes>,
-        sends: &[Occurrence],
-        calls: impl Iterator<Item = usize>,
-    ) -> bool {
-        if sends.iter().any(|q| q.repeats) {
-            return true;
-        }
-        let mut sites = HashSet::new();
-        for pc in sends.iter().map(|q| q.pc).chain(calls) {
-            if !sites.insert(pc) {
-                return true;
-            }
-        }
-        let (g, _) = Self::build(owner, steps, routes);
-        let start = sites
-            .iter()
-            .flat_map(|pc| g.edges[pc - owner].iter().copied())
-            .collect();
-        let live = g.reach(start);
-        sites.iter().any(|pc| live[pc - owner])
+        Self::build(owner, steps, routes)
     }
 
     fn reach(&self, mut todo: Vec<usize>) -> Vec<bool> {
@@ -95,25 +60,22 @@ impl Graph {
         live
     }
 
-    fn build(owner: usize, steps: &[Step], routes: &HashMap<usize, Routes>) -> (Self, bool) {
+    pub(super) fn build(owner: usize, steps: &[Step], routes: &HashMap<usize, Routes>) -> Self {
         let mut g = Self {
             owner,
             end: steps.len(),
             edges: vec![Vec::new(); steps.len() - owner],
         };
         let mut returns = HashMap::new();
-        let mut cyclic = false;
         for (pc, step) in steps.iter().enumerate().skip(owner + 1) {
             match step {
                 Step::Jump(dst) => {
-                    cyclic |= *dst <= pc;
                     g.edge(pc, *dst);
                     continue;
                 }
                 Step::Unless { target, .. } => g.edge(pc, *target),
                 // A junction retries strictly after the offer.
                 Step::Offer { end, .. } if *end < steps.len() => {
-                    cyclic = true;
                     g.edge(*end, pc + 1);
                 }
                 Step::Handler(op) => match op.as_ref() {
@@ -123,7 +85,6 @@ impl Graph {
                     }
                     Control::Enter(h) => {
                         if let Some(nested) = routes.get(&pc) {
-                            cyclic |= !nested.wraps.is_empty();
                             returns.insert(pc, g.link(nested, h));
                         }
                     }
@@ -141,7 +102,7 @@ impl Graph {
             }
             g.edge(pc, pc + 1);
         }
-        (g, cyclic)
+        g
     }
 
     fn edge(&mut self, from: usize, to: usize) {
@@ -185,34 +146,31 @@ impl Graph {
 
     // ScriptSuffix.exact. Start strictly after each intercepted request.
     // Share this traversal across all arms of a given operation.
-    pub fn residual(&self, action: &[Occurrence], id: usize) -> Rc<[Occurrence]> {
+    pub fn residual(self: &Rc<Self>, action: &[Occurrence], id: usize) -> Rc<[Occurrence]> {
         let mut todo = Vec::new();
-        let mut earliest = HashMap::new();
-        for (i, q) in action.iter().enumerate() {
-            if q.operation == id && !q.hidden.contains(&self.owner) {
+        let mut intercepted = HashSet::new();
+        for q in action {
+            if q.operation == id && !q.hidden.contains(&self.owner) && intercepted.insert(q.pc) {
                 let next = q.pc + 1;
                 if next < self.end {
                     todo.push(next - self.owner);
                 }
-                earliest.entry(q.pc).or_insert(i);
             }
         }
-        if earliest.is_empty() {
+        if intercepted.is_empty() {
             return Rc::from([]);
         }
         let live = self.reach(todo);
-        // A single resume instruction can stand for several successive
-        // requests. Retain their source order at that site.
+        let within =
+            Origin::following(action, id, Some(self.owner), |pc| intercepted.contains(&pc));
         action
             .iter()
             .enumerate()
-            .filter(|(i, q)| {
-                live[q.pc - self.owner]
-                    || earliest
-                        .get(&q.pc)
-                        .is_some_and(|first| i > first || q.repeats)
+            .filter(|(i, q)| live[q.pc - self.owner] || within[*i])
+            .map(|(_, q)| Occurrence {
+                origin: Some(Rc::new(Origin::save(self, q))),
+                ..q.clone()
             })
-            .map(|(_, q)| q.clone())
             .collect()
     }
 }

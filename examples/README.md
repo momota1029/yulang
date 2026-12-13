@@ -22,7 +22,7 @@ target/debug/yulang run examples/playground/error-wrap.yu
 target/debug/yulang run examples/playground/record-choice.yu
 target/debug/yulang run examples/playground/polymorphic-depth.yu
 target/debug/yulang run web/playground/examples/yulang2-button.yu
-cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports --test script_families --test script_echo --test script_errors --test script_packets --test script_poly
+cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports --test script_families --test script_echo --test script_errors --test script_packets --test script_poly --test script_suffix
 ```
 
 `run` は標準出力に書かれた内容を表示する。例えば既定引数の例では
@@ -69,6 +69,14 @@ say (h (ask::get() * 10 + ask::get()))
 再開後の要求は制御フローから保守的に求める。例えば二つの巻き直しが同じ
 操作位置を再訪するとき、外側に二つの単発の handler を置いても、ループと
 区別できず拒否する場合がある。外側も巻き直す形は扱える。
+
+関数内で `if b: ask::one() else: ask::two()` と選ぶだけなら、一方の
+継続にもう一方の要求は残らない。`ask::one() + ask::two()` では一方を
+捕捉して裸の継続を再開すると、次の要求が外側に届く。
+[script_suffix.rs](../crates/yu-core/tests/script_suffix.rs) では同じ操作を
+連続して送る例についても、再開ごとにどの要求が残るかを検査する。
+相互再帰や、複数の呼び出し経路が同じ送信位置に合流する場合は、
+要求の前後関係を有限の表にまとめる。繰り返しの正確な回数はこの表に残らない。
 
 ### 再帰呼び出しで型引数を変える
 

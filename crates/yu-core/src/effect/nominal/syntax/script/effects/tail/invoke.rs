@@ -68,7 +68,8 @@ impl Driver<'_> {
                         ports,
                         operation,
                         pc,
-                        repeats: true,
+                        before: graph::Before::Any,
+                        origin: None,
                         hidden: Arc::from([]),
                         site: site.clone(),
                     });
@@ -133,7 +134,17 @@ impl Driver<'_> {
         }
         let nested = frame.returns.iter().any(|call| call.nested);
         let mut row = std::collections::BTreeMap::new();
-        for q in sends {
+        // A new delimiter was compiled with a conservative upper row.
+        // Otherwise a finite reachability calculation suffices.
+        let mut before_call = graph::Before::default();
+        let prior = if nested {
+            vec![graph::Before::Any; sends.len()]
+        } else {
+            let graph = graph::Graph::build(frame.entry - 1, &self.steps, &self.effects.routes);
+            let calls: Vec<_> = frame.returns.iter().map(|c| c.pc).collect();
+            graph.collapse(sends, &calls, &mut before_call)
+        };
+        for (q, before) in sends.iter().zip(prior) {
             let sig = &self.effects.catalog.ops[q.operation];
             if nested
                 && (!q.hidden.is_empty()
@@ -144,44 +155,37 @@ impl Driver<'_> {
             {
                 return Err(error(&q.site, Cause::Unhandled(sig.mark.clone())));
             }
-            let group = *row
+            let (group, order) = row
                 .entry((q.operation, q.hidden.clone(), q.packet))
                 .or_insert_with(|| {
-                    if nested {
+                    let ports = if nested {
                         self.effects.ports.group(frame.entry - 1, q.operation, sig)
                     } else {
                         self.effects.ports.fresh(sig)
-                    }
+                    };
+                    (ports, graph::Before::default())
                 });
-            self.effects.ports.link(q.ports, group);
+            order.include(&before);
+            self.effects.ports.link(q.ports, *group);
         }
-        // With the original delimiters we can wait for the actual
-        // row and rule out a second request by local reachability.
-        let repeats = nested
-            || graph::Graph::multiple(
-                frame.entry - 1,
-                &self.steps,
-                &self.effects.routes,
-                sends,
-                frame.returns.iter().map(|c| c.pc),
-            );
+        for (_, order) in row.values_mut() {
+            order.include(&before_call);
+        }
         // A callback inside another callback can bypass the new
         // handlers altogether. Include that route at the outer join.
         for call in &frame.returns {
-            self.effects
-                .sends
-                .extend(
-                    row.iter()
-                        .map(|((operation, hidden, packet), ports)| Occurrence {
-                            packet: *packet,
-                            ports: *ports,
-                            pc: call.pc,
-                            operation: *operation,
-                            hidden: hidden.clone(),
-                            repeats,
-                            site: site.clone(),
-                        }),
-                );
+            self.effects.sends.extend(row.iter().map(
+                |((operation, hidden, packet), (ports, before))| Occurrence {
+                    packet: *packet,
+                    ports: *ports,
+                    pc: call.pc,
+                    operation: *operation,
+                    hidden: hidden.clone(),
+                    before: before.clone(),
+                    origin: None,
+                    site: site.clone(),
+                },
+            ));
         }
         Ok(())
     }

@@ -55,7 +55,8 @@ struct Occurrence {
     operation: usize,
     hidden: Arc<[usize]>,
     pc: usize,
-    repeats: bool,
+    before: graph::Before,
+    origin: Option<Rc<graph::Origin>>,
     site: Node,
 }
 
@@ -264,7 +265,8 @@ impl Driver<'_> {
             operation,
             hidden: hidden.clone(),
             pc: self.steps.len(),
-            repeats: false,
+            before: graph::Before::default(),
+            origin: None,
             site: site.clone(),
         });
         // Only the runtime crosses recursive return frames. Keep

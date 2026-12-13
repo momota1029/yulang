@@ -163,7 +163,8 @@ impl Driver<'_> {
                         pc: call.gate,
                         hidden,
                         operation,
-                        repeats: true,
+                        before: graph::Before::Any,
+                        origin: None,
                         site: call.site.clone(),
                     })
                     .collect();

@@ -3,7 +3,6 @@
 //! including partial applications. Merely mentioning a name adds no edge.
 use super::*;
 use crate::recursive::graph::partition;
-use std::collections::HashSet;
 
 pub(super) struct Summary {
     pub after: usize,
@@ -113,9 +112,9 @@ impl Driver<'_> {
     }
 
     fn publish_row(&mut self, base: usize, rows: &mut [Summary], members: &[usize]) {
-        let mut row = Vec::new();
-        let mut repeats = false;
-        let mut seen = HashSet::new();
+        let mut row: Vec<Occurrence> = Vec::new();
+        let mut before_call = graph::Before::default();
+        let mut seen = HashMap::new();
         for &i in members {
             let item = &mut rows[i];
             let mut recursive = Vec::new();
@@ -144,29 +143,38 @@ impl Driver<'_> {
                     recursive.push(pc);
                 }
             }
-            // Two sends or recursive calls must be reachable *in sequence*.
-            // A request confined to a base case can still be one-shot.
-            if !repeats && (!item.sends.is_empty() || !recursive.is_empty()) {
-                repeats = graph::Graph::multiple(
-                    self.effects.shared[base + i].owner,
-                    &self.steps[..item.after],
-                    &self.effects.routes,
-                    &item.sends,
-                    recursive.into_iter(),
-                );
+            if item.sends.is_empty() && recursive.is_empty() {
+                continue;
             }
-            // Do not enumerate paths through a diamond of callers. Retain
-            // distinct payload and reply constraints for the same operation.
-            row.extend(
-                item.sends
-                    .drain(..)
-                    .filter(|q| seen.insert((q.operation, q.packet, q.ports))),
-            );
+            let graph = Rc::new(graph::Graph::build(
+                self.effects.shared[base + i].owner,
+                &self.steps[..item.after],
+                &self.effects.routes,
+            ));
+            if members.len() == 1
+                && recursive.is_empty()
+                && graph::Origin::preserve(graph.clone(), &mut item.sends)
+            {
+                row.append(&mut item.sends);
+                continue;
+            }
+            let prior = graph.collapse(&item.sends, &recursive, &mut before_call);
+            for (mut q, before) in item.sends.drain(..).zip(prior) {
+                // Retain distinct payload and reply constraints, union
+                // predecessors when two paths carry the same constraint.
+                let key = (q.operation, q.packet, q.ports);
+                let index = *seen.entry(key).or_insert(row.len());
+                if index == row.len() {
+                    q.origin = None;
+                    q.before = before;
+                    row.push(q);
+                } else {
+                    row[index].before.include(&before);
+                }
+            }
         }
-        if repeats {
-            for q in &mut row {
-                q.repeats = true;
-            }
+        for q in &mut row {
+            q.before.include(&before_call);
         }
         let row: Rc<[_]> = row.into();
         for &i in members {

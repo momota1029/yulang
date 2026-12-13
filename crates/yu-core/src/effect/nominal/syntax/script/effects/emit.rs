@@ -43,7 +43,12 @@ impl Driver<'_> {
         self.note_late_operations(owner, &spec, start);
         self.effects.active.pop();
         let mut action = self.effects.sends.split_off(start);
-        let graph = graph::Graph::action(owner, &self.steps, &mut action, &self.effects.routes);
+        let graph = Rc::new(graph::Graph::action(
+            owner,
+            &self.steps,
+            &mut action,
+            &self.effects.routes,
+        ));
         self.effects.route(owner, &action, &spec);
         let body_end = self.cells.len();
         let mut results = Vec::new();
