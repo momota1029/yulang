@@ -659,7 +659,8 @@ pub(crate) fn tail_normalized(
                 | crate::sequence::SequenceOwner::CatchIndented
         )
     ) && indentation_after_newline(item.leading_view()) == Some(baseline)
-        && pattern_start_after_expression_item(&i, &item, item_origin, fence, 0).is_some()
+        && pattern_start_after_expression_item(&i, &item, item_origin, fence, 0, Some(baseline))
+            .is_some()
     {
         return complete(handoff(item), line_entry);
     }

@@ -802,7 +802,7 @@ impl Item {
     pub(crate) fn promote_pattern_start(&mut self, token: Token) {
         debug_assert!(matches!(
             self.payload_view().spelling(),
-            Some("." | ".." | "-")
+            Some("." | ".." | "-" | "~")
         ));
         self.payload = Payload::Token(token);
     }

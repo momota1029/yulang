@@ -1155,10 +1155,20 @@ impl ArmSequencePolicy {
         line_entry: LineEntry,
         fence: Option<&FenceBoundary>,
     ) -> Result<(Item, LineEntry), NormalizedExit> {
+        let indent = match self {
+            Self::Indented { arm_indent, .. } => Some(arm_indent),
+            _ => None,
+        };
         if !matches!(self, Self::CatchInline)
             && self.accepts_arm_entry(i.rb(), &item, outer_stops)
-            && let Some(token) =
-                pattern_start_after_expression_item(&i, &item, item_origin, fence, first_stops)
+            && let Some(token) = pattern_start_after_expression_item(
+                &i,
+                &item,
+                item_origin,
+                fence,
+                first_stops,
+                indent,
+            )
         {
             let additional = token.text.len() - item.payload_view().spelling().unwrap().len();
             item.promote_pattern_start(token);

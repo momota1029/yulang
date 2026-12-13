@@ -480,8 +480,20 @@ pub(crate) fn pattern_start_after_expression_item(
     origin: usize,
     fence: Option<&FenceBoundary>,
     stops: crate::pattern::PatternStops,
+    arm_indent: Option<usize>,
 ) -> Option<Token> {
     let (suffix, additional) = match item.payload_view().spelling()? {
+        // Expression LED scanning has consumed only '~'. At an indented
+        // arm boundary the adjacent quote completes the Pattern NUD token.
+        "~" if arm_indent.is_some_and(|indent| {
+            item.leading_view().indentation_after_newline() == Some(indent)
+        }) && i.remainder().starts_with('"') =>
+        {
+            return Some(Token {
+                kind: TokenKind::Unknown,
+                text: "~\"".into(),
+            });
+        }
         "-" if item.leading_view().indentation_after_newline().is_some() => {
             // Use the same integer scanner as first-arm patterns, without
             // skipping trivia: only an adjacent negative integer is a pattern.

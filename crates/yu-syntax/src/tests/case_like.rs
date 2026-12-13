@@ -4,6 +4,7 @@ use crate::{ambient_claim::AmbientClaimView, handoff::MlMode, statement::Stateme
 use std::ops::Range;
 
 mod catch_without_target;
+mod rule_arm_layout;
 mod signed_arm_layout;
 
 #[test]
