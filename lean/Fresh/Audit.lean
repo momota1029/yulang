@@ -82,6 +82,12 @@ open Fresh
 #print axioms Fresh.ScriptConfig.exact
 #print axioms Fresh.Effect.ScriptRows.instantiate
 #print axioms Fresh.Effect.ScriptRows.Graph.exact
+#print axioms Fresh.Effect.ScriptRows.Products.first
+#print axioms Fresh.Effect.ScriptRows.Products.width
+#print axioms Fresh.Effect.ScriptRows.Products.linked
+#print axioms Fresh.Effect.ScriptRows.Products.models
+#print axioms Fresh.Effect.ScriptRows.Products.exact
+#print axioms Fresh.Effect.ScriptRows.Products.call
 #print axioms Fresh.Effect.ScriptRows.forward
 #print axioms Fresh.Effect.ScriptRows.activate
 #print axioms Fresh.Effect.ScriptRows.twice
