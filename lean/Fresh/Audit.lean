@@ -250,6 +250,12 @@ open Fresh
 #print axioms Fresh.Effect.Packet.slots
 #print axioms Fresh.Effect.Packet.compile
 #print axioms Fresh.Effect.Packet.exact
+#print axioms Fresh.Effect.Packet.FieldMatch.miss
+#print axioms Fresh.Effect.Packet.FieldMatch.present
+#print axioms Fresh.Effect.Packet.FieldMatch.sound
+#print axioms Fresh.Effect.Packet.FieldMatch.dispatch
+#print axioms Fresh.Effect.Packet.FieldMatch.restored
+#print axioms Fresh.Effect.Packet.FieldMatch.compiled
 #print axioms Fresh.ScriptPoly.exact
 #print axioms Fresh.ScriptPoly.argument
 #print axioms Fresh.ScriptPoly.sequence

@@ -42,7 +42,7 @@ import Fresh.ScriptCenters
 import Fresh.ScriptPorts
 import Fresh.ScriptEcho
 import Fresh.ScriptError
-import Fresh.ScriptPacket
+import Fresh.ScriptFieldMatch
 import Fresh.ScriptPoly
 import Fresh.ScriptFormat
 import Fresh.ScriptBind
