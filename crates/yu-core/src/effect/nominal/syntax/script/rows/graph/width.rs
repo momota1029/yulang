@@ -74,6 +74,20 @@ impl Width {
         if self.before.is_empty() && g.defaults.is_empty() {
             return true;
         }
+        // An index projection requires the complete tuple. Its arity
+        // may only become known through a recursive call. Keep it for
+        // the projection probe; the final solve gets an ordinary demand
+        // with the selected output connected by the dot resolver.
+        for id in std::mem::take(&mut g.tuple_reads) {
+            if let Some(items) = g.products.get(&id)
+                && product::tuple(items)
+            {
+                g.required
+                    .entry(id)
+                    .or_default()
+                    .extend(items.keys().cloned());
+            }
+        }
         // A pattern {} still requires a record, even without any keys.
         let mut records: Vec<_> = g.required.keys().copied().collect();
         while let Some(id) = records.pop() {

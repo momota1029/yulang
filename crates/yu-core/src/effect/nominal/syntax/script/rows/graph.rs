@@ -39,6 +39,7 @@ pub(super) struct Graph {
     pub general_empty: HashSet<Id>,
     additions: Vec<Id>,
     pub products: HashMap<Id, Product<Id>>,
+    pub tuple_reads: Vec<Id>,
     product_inputs: HashMap<Id, Vec<Id>>,
     pub provided: HashSet<Id>,
     pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,

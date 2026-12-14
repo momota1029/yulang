@@ -13,6 +13,22 @@ my outside(a: [ask] _) = catch a: ask::get(), k -> 2
 const RUN: &str = "{run: 'a -> ['e] 'b} -> 'a -> ['e] 'b";
 
 #[test]
+fn recursive_tuple_reads_keep_the_demand_until_the_width_is_known() {
+    check(
+        "our swap p b = if b: p.0 else: swap (p.1,p.0) true",
+        &[("swap", "('a, 'b) -> bool -> ('a | 'b)")],
+    );
+    let bad = "our swap p b = if b: p.2 else: swap (p.1,p.0) true
+our bad () = swap (1,2) true";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn opening_a_product_connects_only_the_selected_callback() {
     let src = format!(
         "{EFFECTS}our pack f g = (f,g)

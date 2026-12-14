@@ -426,6 +426,11 @@ pub(super) fn resolve(
             break;
         }
         let mut solved = g.probe();
+        for dot in &dots {
+            if matches!(dot.key, Field::Index(_)) {
+                solved.tuple_reads.push(dot.value);
+            }
+        }
         if !solved.solve()? {
             return Some(false);
         }
