@@ -100,6 +100,20 @@ our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + 
     return {label: "captured", source, expected: "(9, 31)", edits};
 }
 
+function replyCase() {
+    const source = `act ask:
+    our get: () -> int
+    our next_value: () -> int
+my h (x:[ask] _) = catch x:
+    ask::get(), k -> h (k (ask::next_value()))
+    ask::next_value(), j -> h (j 2) + h (j 3)
+our run () = h (ask::get() + ask::get())
+run ()`;
+    // Four leaves choose each response twice per position.
+    const edits = [10, 11, 12, 13, 14].map(n => [source.replace("j 3", "j " + n), String(4 * (2 + n))]);
+    return {label: "reply", source, expected: "20", edits};
+}
+
 function foldCase() {
     const source = n => `our total xs = xs.fold 0 (\\s x -> s+x)\ntotal (1..${n})`;
     const sum = n => String(n * (n + 1) / 2);
@@ -151,8 +165,10 @@ const fold = process.argv[3] === "--fold";
 const loop = process.argv[3] === "--loop";
 const captured = process.argv[3] === "--captured";
 const consoleHandler = process.argv[3] === "--console-handler";
-const checkReplay = search || state || once || text || fold || loop || captured || consoleHandler;
-const cases = consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const reply = process.argv[3] === "--reply";
+const roots = state || once || fold || loop || captured || consoleHandler || reply;
+const checkReplay = search || text || roots;
+const cases = reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -180,7 +196,10 @@ async function measure(build, sample) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]),
                 [["log", "'a -> [out] () where 'a: Display"], ["main", "() -> str"]]);
         }
-        if (state || once || fold || loop || captured || consoleHandler) {
+        if (reply) {
+            assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "() -> int"]]);
+        }
+        if (roots) {
             assert.equal(out.stdout, "");
             const prefix = once && session ? "opt::" : "";
             assert.deepEqual(session ? out.roots : out.results.map(r => r.value), [prefix + expected]);
