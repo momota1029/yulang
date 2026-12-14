@@ -328,6 +328,13 @@ impl Arguments {
 }
 
 fn named_argument(arg: &Node) -> Check<Option<(String, Node)>> {
+    if let Some((id, assign)) = named_parts(arg) {
+        return Ok(Some((identifier(&id)?, one(&assign, K::OperatorChain)?)));
+    }
+    Ok(None)
+}
+
+pub(super) fn named_parts(arg: &Node) -> Option<(Node, Node)> {
     let mut nodes = arg.children();
     if let (Some(id), Some(assign), None) = (nodes.next(), nodes.next(), nodes.next())
         && id.kind() == K::IdentifierExpression
@@ -336,7 +343,7 @@ fn named_argument(arg: &Node) -> Check<Option<(String, Node)>> {
             .next()
             .is_some_and(|t| t.kind() == K::Identifier)
     {
-        return Ok(Some((identifier(&id)?, one(&assign, K::OperatorChain)?)));
+        return Some((id, assign));
     }
-    Ok(None)
+    None
 }

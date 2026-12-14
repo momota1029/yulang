@@ -15,7 +15,7 @@ pub(super) fn exports(root: &Node) -> Result<(), Diagnostic> {
             Some(K::PubKw | K::OurKw)
         ) && let Some(pat) = header.first_child()
         {
-            collect::<false>(&pat, &mut public)?;
+            collect::<false>(&pat, &mut public, &mut |_, _| {})?;
         }
     }
     Ok(())
@@ -26,16 +26,29 @@ pub(super) fn distinct(pat: &Node) -> Result<(), Diagnostic> {
 }
 
 pub(super) fn names(pat: &Node) -> Result<HashSet<String>, Diagnostic> {
+    with_defaults(pat, |_, _| {})
+}
+
+// A default sees the bindings already introduced by this pattern,
+// before the subpattern on its own field binds anything.
+pub(super) fn with_defaults(
+    pat: &Node,
+    mut default: impl FnMut(&Node, &HashSet<String>),
+) -> Result<HashSet<String>, Diagnostic> {
     let mut bound = HashSet::new();
-    collect::<false>(pat, &mut bound)?;
+    collect::<false>(pat, &mut bound, &mut default)?;
     Ok(bound)
 }
 
 pub(super) fn arm_names(pat: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
-    collect::<true>(pat, seen)
+    collect::<true>(pat, seen, &mut |_, _| {})
 }
 
-fn collect<const ARM: bool>(node: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
+fn collect<const ARM: bool>(
+    node: &Node,
+    seen: &mut HashSet<String>,
+    default: &mut dyn FnMut(&Node, &HashSet<String>),
+) -> Result<(), Diagnostic> {
     match node.kind() {
         K::Pattern if ARM => {
             // Every alternative must bind the same names. Inspect only
@@ -69,17 +82,22 @@ fn collect<const ARM: bool>(node: &Node, seen: &mut HashSet<String>) -> Result<(
             // Tails are formal parameters or annotations. They never
             // introduce names in the enclosing scope.
             if let Some(head) = node.first_child() {
-                collect::<ARM>(&head, seen)?;
+                collect::<ARM>(&head, seen, default)?;
             }
         }
         K::ParenthesizedPattern | K::RecordPattern | K::RecordPatternSpreadItem => {
             for child in node.children() {
-                collect::<ARM>(&child, seen)?;
+                collect::<ARM>(&child, seen, default)?;
             }
         }
         K::IdentifierPattern | K::RecordPatternField => {
+            if node.kind() == K::RecordPatternField
+                && let Some(rhs) = node.last_child().filter(|n| n.kind() == K::OperatorChain)
+            {
+                default(&rhs, seen);
+            }
             if let Some(sub) = node.children().find(|n| n.kind() == K::Pattern) {
-                return collect::<ARM>(&sub, seen);
+                return collect::<ARM>(&sub, seen, default);
             }
             let name = match tokens(node).next() {
                 Some(t) if t.kind() == K::SigilIdentifier => t.text().to_owned(),

@@ -417,26 +417,30 @@ our hidden x = invoke {child:{run:pure,},} x
 outside (local 0)
 outside (protected 0)
 outside (hidden 0)"#;
-    check(
-        src,
-        &[
-            (
-                "pick",
-                "{child?: 'a, ..} -> {child: ('a | {run: any -> [ask] int}), ..}",
-            ),
-            (
-                "invoke",
-                "{child?: {run: 'a -> ['e] 'b}, ..} -> 'a -> ['e] ('b | int)",
-            ),
-            ("local", "any -> int"),
-            ("protected", "any -> [ask] int"),
-            ("hidden", "any -> int"),
-        ],
-    );
-    assert_eq!(
-        compile(src).run(&mut Vec::new(), 128).unwrap(),
-        ["1", "2", "9"]
-    );
+    // Naming the consumer after a field cannot introduce a cycle.
+    for name in ["invoke", "run"] {
+        let src = &src.replace("invoke", name);
+        check(
+            src,
+            &[
+                (
+                    "pick",
+                    "{child?: 'a, ..} -> {child: ('a | {run: any -> [ask] int}), ..}",
+                ),
+                (
+                    name,
+                    "{child?: {run: 'a -> ['e] 'b}, ..} -> 'a -> ['e] ('b | int)",
+                ),
+                ("local", "any -> int"),
+                ("protected", "any -> [ask] int"),
+                ("hidden", "any -> int"),
+            ],
+        );
+        assert_eq!(
+            compile(src).run(&mut Vec::new(), 128).unwrap(),
+            ["1", "2", "9"]
+        );
+    }
 }
 
 #[test]

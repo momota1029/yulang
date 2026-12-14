@@ -298,7 +298,7 @@ impl Driver<'_> {
                 let members: Vec<_> = component.iter().map(|&i| group[i].as_ref()).collect();
                 // The emitter must close a back edge even when it goes
                 // through a peer and no body mentions its own name.
-                if members.len() > 1 {
+                if members.len() > 1 || schedule.edges[component[0]].contains(&component[0]) {
                     for f in &members {
                         f.recursive.set(true);
                     }

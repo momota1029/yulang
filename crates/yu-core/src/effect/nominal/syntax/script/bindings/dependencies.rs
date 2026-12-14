@@ -3,7 +3,7 @@
 //! declaration time so scheduling never traverses another function body.
 use super::*;
 use std::collections::HashSet;
-use yu_syntax::SyntaxToken;
+use yu_syntax::{SyntaxToken, WalkEvent};
 
 impl Driver<'_> {
     // Both the row solver and the shared-code scheduler must use the
@@ -15,9 +15,6 @@ impl Driver<'_> {
         token: &SyntaxToken,
     ) -> Option<&Data> {
         let name = token.text();
-        if f.position.is_none() {
-            return self.globals.get(name);
-        }
         let site = token.parent()?;
         if let Some(first) = site.next_sibling().filter(|n| n.kind() == K::PathTail) {
             let at = self.module_path(f.position, name, &first)?;
@@ -31,39 +28,118 @@ impl Driver<'_> {
     }
 }
 
-pub(super) fn read(
-    body: &Node,
-    name: &str,
-    parameters: &HashSet<String>,
-) -> (bool, Vec<SyntaxToken>) {
-    let mut self_reference = false;
-    let mut references = Vec::new();
-    let mut scope = Scope::default();
-    for n in body.descendants() {
-        match n.kind() {
-            K::BindingStatement => scope.binding(&n),
-            K::LambdaExpression => scope.lambda(&n),
-            K::CaseArm | K::CatchArm => scope.arm(&n),
-            K::IdentifierExpression | K::PrefixOperatorUse => {
-                let Some(t) = tokens(&n).next() else { continue };
-                self_reference |= t.text() == name;
-                if !parameters.contains(t.text()) && !scope.local(&t) {
-                    references.push(t);
+#[derive(Default)]
+pub(super) struct Reads {
+    pub references: Vec<SyntaxToken>,
+    pub recursive: bool,
+}
+
+impl Reads {
+    pub fn scan(&mut self, body: &Node, name: &str, bound: &dyn Fn(&str) -> bool) {
+        let mut scope = Scope {
+            reads: self,
+            name,
+            bound,
+            until: HashMap::new(),
+            pending: Vec::new(),
+            records: Vec::new(),
+        };
+        let mut walk = body.preorder();
+        while let Some(event) = walk.next() {
+            let WalkEvent::Enter(n) = event else { continue };
+            match n.kind() {
+                K::BindingHeader => {
+                    // The pattern visitor scans each default in its own
+                    // environment, before introducing its bindings.
+                    walk.skip_subtree();
+                    if let Some(binding) = n.parent() {
+                        scope.binding(&binding);
+                    }
                 }
+                K::LambdaExpression => scope.lambda(&n),
+                K::Pattern if n.parent().is_some_and(|p| p.kind() == K::LambdaExpression) => {
+                    walk.skip_subtree();
+                }
+                K::CaseArm | K::CatchArm => scope.arm(&n),
+                K::BracedStatementBlockExpression => scope.braces(&n),
+                K::IdentifierExpression | K::PrefixOperatorUse => {
+                    let Some(t) = tokens(&n).next() else { continue };
+                    let tail = n.next_sibling();
+                    if tail.as_ref().is_some_and(|tail| tail.kind() == K::PathTail) {
+                        // Qualified paths have their own namespace.
+                        scope.reads.references.push(t);
+                    } else if !bound(t.text())
+                        && !scope.local(&t)
+                        && !tail.as_ref().is_some_and(|tail| scope.label(tail))
+                    {
+                        scope.reads.recursive |= t.text() == name;
+                        scope.reads.references.push(t);
+                    }
+                }
+                _ => (),
             }
-            _ => (),
         }
     }
-    (self_reference, references)
 }
 
-#[derive(Default)]
-struct Scope {
+struct Scope<'a> {
+    reads: &'a mut Reads,
+    name: &'a str,
+    bound: &'a dyn Fn(&str) -> bool,
     until: HashMap<String, u32>,
     pending: Vec<(u32, u32, HashSet<String>)>,
+    records: Vec<u32>,
 }
 
-impl Scope {
+impl Scope<'_> {
+    // Recognize each record once. A bare {x: f} can be a colon
+    // application, even inside a different record's right hand side.
+    fn braces(&mut self, block: &Node) {
+        self.advance(block.text_range().start().into());
+        if product::record_literal(block) || self.argument_record(block) {
+            self.records.push(block.text_range().end().into());
+        }
+    }
+
+    fn argument_record(&self, block: &Node) -> bool {
+        let Some(arg) = block.parent().filter(|n| n.kind() == K::OperatorChain) else {
+            return false;
+        };
+        let Some(owner) = arg.parent() else {
+            return false;
+        };
+        let argument = match owner.kind() {
+            K::CallTail | K::MlArgument => true,
+            K::ColonApplicationTail => !self.label(&owner),
+            K::AssignmentTail => self.label(&owner),
+            _ => false,
+        };
+        argument && product::argument_record(&arg).is_some()
+    }
+
+    fn label(&self, tail: &Node) -> bool {
+        match tail.kind() {
+            K::AssignmentTail => tail.parent().is_some_and(|arg| {
+                arg.parent().is_some_and(|p| p.kind() == K::CallTail)
+                    && apply::named_parts(&arg).is_some()
+            }),
+            K::ColonApplicationTail => {
+                let Some(&end) = self.records.last() else {
+                    return false;
+                };
+                tail.parent()
+                    .and_then(|chain| chain.parent())
+                    .filter(|stmt| stmt.kind() == K::Statement)
+                    .and_then(|stmt| stmt.parent())
+                    .is_some_and(|block| {
+                        block.kind() == K::BracedStatementBlockExpression
+                            && u32::from(block.text_range().end()) == end
+                    })
+            }
+            _ => false,
+        }
+    }
+
     fn hide(&mut self, name: String, end: u32) {
         let old = self.until.entry(name).or_default();
         *old = (*old).max(end);
@@ -85,7 +161,7 @@ impl Scope {
         let Some(pat) = n.first_child().and_then(|h| h.first_child()) else {
             return;
         };
-        if let Ok(names) = binders::names(&pat) {
+        if let Ok(names) = self.names(&pat) {
             self.pending.push((
                 n.text_range().end().into(),
                 block.text_range().end().into(),
@@ -123,8 +199,20 @@ impl Scope {
         }
     }
 
+    fn names(&mut self, pat: &Node) -> Check<HashSet<String>> {
+        let pc = pat.text_range().start().into();
+        self.advance(pc);
+        binders::with_defaults(pat, |rhs, earlier| {
+            self.reads.scan(rhs, self.name, &|key| {
+                earlier.contains(key)
+                    || self.until.get(key).is_some_and(|&end| pc < end)
+                    || (self.bound)(key)
+            });
+        })
+    }
+
     fn pattern(&mut self, pat: &Node, body: &Node) {
-        if let Ok(names) = binders::names(pat) {
+        if let Ok(names) = self.names(pat) {
             for key in names {
                 self.hide(key, body.text_range().end().into());
             }
@@ -140,6 +228,9 @@ impl Scope {
     }
 
     fn advance(&mut self, pc: u32) {
+        while self.records.last().is_some_and(|&end| end <= pc) {
+            self.records.pop();
+        }
         while self
             .pending
             .last()

@@ -43,6 +43,7 @@ pub use full_parse::{
 pub use operator_table::{
     OperatorDeclarationProvenance, OperatorDefinition, OperatorOrigin, OperatorTable,
 };
+pub use rowan::WalkEvent;
 pub use syntax_diagnostic::{OperatorConflictDiagnostic, SyntaxDiagnostic, SyntaxDiagnosticCause};
 pub use syntax_environment::{
     SourceRevision, SyntaxDependencyProvenance, SyntaxDependencySlot, SyntaxEnvironment,

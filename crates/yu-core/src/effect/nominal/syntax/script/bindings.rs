@@ -220,13 +220,19 @@ impl Driver<'_> {
         };
         let mut params = Vec::new();
         let mut bound = std::collections::HashSet::new();
+        let mut reads = dependencies::Reads::default();
         let mut result = None;
         for part in parts {
             match part.kind() {
                 K::PatternCallTail if part.children().next().is_none() => params.push(Param::Unit),
                 K::PatternCallTail | K::PatternMlApplicationTail => {
                     for pat in part.children() {
-                        bound.extend(binders::names(&pat)?);
+                        let names = binders::with_defaults(&pat, |rhs, earlier| {
+                            reads.scan(rhs, &name, &|key| {
+                                bound.contains(key) || earlier.contains(key)
+                            });
+                        })?;
+                        bound.extend(names);
                         params.push(Param::read(pat));
                     }
                 }
@@ -251,7 +257,7 @@ impl Driver<'_> {
                 None
             };
             let entry = self.library.entry(&name, &body);
-            let (self_reference, references) = dependencies::read(&body, &name, &bound);
+            reads.scan(&body, &name, &|key| bound.contains(key));
             let scheme = if receiver.is_none() && handler.is_none() {
                 poly::Scheme::read(&params, result.as_ref(), &self.types)?
             } else {
@@ -260,8 +266,8 @@ impl Driver<'_> {
             let definition = Rc::new(Definition {
                 inferred: Default::default(),
                 scheme,
-                recursive: std::cell::Cell::new(self_reference),
-                references,
+                recursive: std::cell::Cell::new(reads.recursive),
+                references: reads.references,
                 position: env.position,
                 entry,
                 params,
