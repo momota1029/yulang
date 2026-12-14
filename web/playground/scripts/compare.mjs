@@ -82,6 +82,23 @@ function foldCase() {
     return {label: "fold", source: source(1000), expected: sum(1000), edits};
 }
 
+function loopCase() {
+    const source = n => `our visit xs (f: _ -> [loop] _) = loop::for_in xs f
+my go n =
+    my $count = 0
+    my step x =
+        &count = $count + 1
+        if $count < 5: redo
+        if x == n: last
+        next
+    visit (1..2000) step
+    $count
+go ${n}`;
+    const visits = n => String(n + 4);
+    const edits = [101, 102, 103, 104, 105].map(n => [source(n), visits(n)]);
+    return {label: "loop", source: source(100), expected: visits(100), edits};
+}
+
 function textCases() {
     // Both profiles have scalar string indexing, length, and equality.
     const section = n => `my section(s: str) = std::text::str::index_range_raw s 1 (s.len - 1)
@@ -106,8 +123,9 @@ const state = process.argv[3] === "--state";
 const once = process.argv[3] === "--once";
 const text = process.argv[3] === "--text";
 const fold = process.argv[3] === "--fold";
-const checkReplay = search || state || once || text || fold;
-const cases = fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const loop = process.argv[3] === "--loop";
+const checkReplay = search || state || once || text || fold || loop;
+const cases = loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -125,7 +143,10 @@ async function measure(build, sample) {
         if (fold && session) {
             assert.deepEqual(out.types, [["total", "'a -> ('b | int) where 'a: Fold(item = ('b & float))"]]);
         }
-        if (state || once || fold) {
+        if (loop && session) {
+            assert.deepEqual(out.types, [["visit", "'a -> ('b -> ['e[loop]] any) -> ['e] () where 'a: Fold(item = 'b)"]]);
+        }
+        if (state || once || fold || loop) {
             assert.equal(out.stdout, "");
             const prefix = once && session ? "opt::" : "";
             assert.deepEqual(session ? out.roots : out.results.map(r => r.value), [prefix + expected]);

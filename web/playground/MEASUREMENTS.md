@@ -881,11 +881,59 @@ release ビルドで各 1 組の予熱後、順序を交代して 3 組測った
 `$before` に変更前の Wasm と JS を置き、リポジトリのルートから実行する。
 
 ```sh
-timeout 180s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "crates/yu-core/src/effect/nominal/syntax/script/old-js" --fold
+timeout 180s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "$d/old-js" --fold
 for edit in 1 0
 do
     ROWS_EACH=1 ROWS_TYPED=1 ROWS_EDIT=$edit timeout 80s taskset -c 8 \
         node --no-liftoff web/playground/scripts/rows.mjs "$before" web/playground/src/wasm
+done
+```
+
+## `loop::for_in` の再試行と脱出
+
+[`--loop` の入力](scripts/compare.mjs)は範囲 `1..2000` を走査し、
+最初の要素を 4 回やり直す。以降は `next` で進み、要素が指定値に達すると
+`last` で抜ける。入力を 100 から 105 まで 1 ずつ変え、局所関数が更新した
+訪問回数が指定値に 4 を足した値になることを毎回検査した。
+Yulang3 では `visit` の公開型の `Fold` 制約と `[loop]` の許可も検査した。
+
+| 操作 1 回の経過時間 (µs) | Yulang2 軽量版 (`d4c8bc8fc`) | Yulang3 (`4f5b72c6f`) |
+|---|---:|---:|
+| 編集後にコンパイルして実行 | 1068375.30 (1052938.51–1104303.00) | 1227.06 (848.30–1353.63) |
+| 同じ入力で `run` | 74.36 (72.60–81.62) | 25.94 (25.27–27.36) |
+| 新しい VM で `rerun` | — | 134.91 (92.46–191.44) |
+
+旧版の API では新しい VM による再実行を指定できない。
+新版の `run` は同じ入力の結果を再利用する。実行器同士の速度差は不明。
+入力を決める際、旧版の Wasm は 500 と 1000 で呼び出しスタックを使い切った。
+この表は両版が実行できた短い走査だけを扱う。
+
+既存の `each` への影響は、直前の節と同じ 32 呼び出しのプログラムで調べた。
+共有ホストで経過時間のばらつきが大きかったため、呼び出しスレッドの
+CPU 時間も計測した。両指標とも測定範囲が重なり、差の方向は確定できない。
+
+| 32 呼び出しを含むプログラム 1 回の時間 (ms) | `73fc4ee6f` | `4f5b72c6f` |
+|---|---:|---:|
+| 編集後の経過時間 | 6.568 (6.172–6.618) | 7.564 (5.222–8.765) |
+| 再実行の経過時間 | 0.280 (0.234–0.305) | 0.274 (0.240–0.371) |
+| 編集後の CPU 時間 | 5.058 (4.514–5.361) | 4.612 (4.288–5.376) |
+| 再実行の CPU 時間 | 0.308 (0.236–0.329) | 0.280 (0.209–0.352) |
+
+2026-12-14、Node.js 26.14.0。各組の初回を除き、経過時間は 3 組、
+CPU 時間は 5 組の中央値と範囲。各組で編集は 5 回、`--loop` の再実行と
+同一入力の実行は各 32 回、`each` の再実行は 50 回の平均を取った。
+5 プロセスの計測区間は計 64.24 秒。旧版は[再現手順](#再現)で用意し、
+`$before` に変更前の Yulang3 の Wasm と JS を置く。
+
+```sh
+timeout 150s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "$d/old-js" --loop
+for cpu in 0 1
+do
+    for edit in 1 0
+    do
+        ROWS_CPU=$cpu ROWS_EACH=1 ROWS_TYPED=1 ROWS_EDIT=$edit timeout 90s taskset -c 8 \
+            node --no-liftoff web/playground/scripts/rows.mjs "$before" web/playground/src/wasm
+    done
 done
 ```
 

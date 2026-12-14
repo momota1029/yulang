@@ -180,7 +180,43 @@ f 9`, [["f", "'a -> list 'a"]]],
     [reduce + "our alias xs z f = reduce xs z f\nour run () = reduce [1,2,3] 0 (\\s x -> s + x)\nrun()",
         [["reduce", reduction], ["alias", reduction], ["run", "() -> int"]]],
 ];
-const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds];
+const visit = ["visit", "'a -> ('b -> ['e[loop]] any) -> ['e] () where 'a: Fold(item = 'b)"];
+const control = [
+    ...["loop::for_in xs f", "\n    for x in xs: f x"].map(body => [
+        `our visit xs (f: _ -> [loop] _) = ${body}
+our stop x = last
+my go () =
+    visit [1] stop
+    7
+go()`, [visit, ["stop", "any -> [loop] never"]]]),
+    ...["loop::for_in (1..5): \\x ->", "for x in 1..5:"].map(head => [
+        `my go () =
+    my $count = 0
+    ${head}
+        &count = $count + 1
+        if $count < 5: redo
+        if x == 2: next
+        if x == 4: last
+    $count
+go()`, []]),
+    [`my go () =
+    my $n = 0
+    my step x =
+        &n = $n + 1
+        if $n < 5: redo
+        if x == 2: next
+        if x == 4: last
+    loop::for_in (1..5) step
+    $n
+go()`, []],
+    [`my go () =
+    my $n = 0
+    for i in 1..1:
+        if ({ my x = any [1,2]; &n = $n + 1; if $n == 1: redo; false }): 7
+    $n
+go()`, []],
+];
+const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control];
 for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
