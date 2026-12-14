@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 import { familySource, familyTypes } from "./family-rows.mjs";
-import { choiceTypes, guardCase, guardTypes, multiplicityCase, shotsCase, shotsTypes } from "./multiplicity.mjs";
+import { armCase, armTypes, choiceTypes, guardCase, guardTypes, multiplicityCase, shotsCase, shotsTypes } from "./multiplicity.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 if (!process.argv[2]) throw new Error("Expected the Yulang2 wasm-bindgen output directory");
@@ -248,11 +248,12 @@ const listPorts = process.argv[3] === "--list-ports";
 const familyRows = process.argv[3] === "--family-rows";
 const multiplicity = process.argv[3] === "--multiplicity";
 const guard = process.argv[3] === "--guard-replay";
+const armBody = process.argv[3] === "--arm-body";
 const shots = process.argv[3] === "--user-shots";
 const localEcho = process.argv[3] === "--local-echo";
-const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState || indexing || listPorts || localEcho || familyRows || multiplicity || guard || shots;
+const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState || indexing || listPorts || localEcho || familyRows || multiplicity || guard || shots || armBody;
 const checkReplay = search || text || roots;
-const cases = shots ? [shotsCase()] : guard ? [guardCase()] : multiplicity ? [multiplicityCase()] : familyRows ? [familyRowsCase()] : localEcho ? [localEchoCase()] : listPorts ? [listPortsCase()] : indexing ? [indexCase()] : freshState ? [freshStateCase(payloadState)] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const cases = armBody ? [armCase()] : shots ? [shotsCase()] : guard ? [guardCase()] : multiplicity ? [multiplicityCase()] : familyRows ? [familyRowsCase()] : localEcho ? [localEchoCase()] : listPorts ? [listPortsCase()] : indexing ? [indexCase()] : freshState ? [freshStateCase(payloadState)] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -291,6 +292,9 @@ async function measure(build, sample) {
         }
         if (multiplicity) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), choiceTypes(!!session));
+        }
+        if (armBody) {
+            assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), armTypes(!!session));
         }
         if (shots) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), shotsTypes(!!session));

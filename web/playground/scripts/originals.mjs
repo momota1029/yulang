@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
 import { familySource, familyTypes } from "./family-rows.mjs";
-import { choiceSource, choiceTypes, guardSource, guardTypes, shotsSource, shotsTypes } from "./multiplicity.mjs";
+import { armSource, armTypes, choiceSource, choiceTypes, guardSource, guardTypes, shotsSource, shotsTypes } from "./multiplicity.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
@@ -507,7 +507,7 @@ our use_it n=h (work n)
 use_it 7`;
 const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
     ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
-const probes = [[shotsSource, shotsTypes(true)], [guardSource, guardTypes(true)], [choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+const probes = [[armSource, armTypes(true)], [shotsSource, shotsTypes(true)], [guardSource, guardTypes(true)], [choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ["our end x={my y=x}\nend 3", null], ["our end x={my y:int=x}\nend 3", null],
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
@@ -524,6 +524,10 @@ for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
     const values = baseline.results.map(r => prefix + r.value);
+    if (source === armSource) {
+        assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), armTypes(false));
+        assert.deepEqual(values, ["25"]);
+    }
     if (source === shotsSource) {
         assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), shotsTypes(false));
         assert.deepEqual(values, ["14"]);

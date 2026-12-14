@@ -59,3 +59,24 @@ export function shotsCase() {
     const edits = [10, 11, 12, 13, 14].map(n => [shotsSource.replace("k 7", "k " + n), String(2*n)]);
     return {label: "user-shots", source: shotsSource, expected: "14", edits};
 }
+
+// Each pick enters the arm once. Two resumptions of the first
+// continuation each reach the second pick, producing three reads.
+export const armSource = `act channel 'a:
+    our ask: () -> 'a
+act choice:
+    our pick: () -> bool
+my handle (a:[choice] _) = catch a: choice::pick(),k -> {my y:int=channel::ask();y + handle(k true) + handle(k false)}
+our work ()=handle({my x=choice::pick();my z=choice::pick();1})
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
+outer(work())`;
+
+export function armTypes(current) {
+    return [["work", current ? "() -> [channel('a & int)] int"
+        : "() -> [channel('b & 'a & int)] 'a | 'b | int where Add('b | int | 'a)"]];
+}
+
+export function armCase() {
+    const edits = [10, 11, 12, 13, 14].map(n => [armSource.replace("k 7", "k " + n), String(3*n+4)]);
+    return {label: "arm-body", source: armSource, expected: "25", edits};
+}
