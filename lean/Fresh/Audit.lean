@@ -95,6 +95,11 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Defaults.models
 #print axioms Fresh.Effect.ScriptRows.Defaults.exact
 #print axioms Fresh.Effect.ScriptRows.Defaults.positional
+#print axioms Fresh.Effect.ScriptRows.Spreads.lookup
+#print axioms Fresh.Effect.ScriptRows.Spreads.accepts_tail
+#print axioms Fresh.Effect.ScriptRows.Spreads.split
+#print axioms Fresh.Effect.ScriptRows.Spreads.strict_model
+#print axioms Fresh.Effect.ScriptRows.Spreads.exact
 #print axioms Fresh.Effect.ScriptRows.forward
 #print axioms Fresh.Effect.ScriptRows.activate
 #print axioms Fresh.Effect.ScriptRows.twice
