@@ -68,7 +68,7 @@ pub(super) struct Dot {
 }
 
 impl Dot {
-    fn select_index(&self, g: &mut Graph) {
+    fn select_keyed(&self, g: &mut Graph, declaration: Option<Arc<attached::Signature>>) {
         let (key, item) = if let Some((key, row)) = self.index {
             if let Some(row) = row {
                 g.include(row, self.now);
@@ -79,8 +79,15 @@ impl Dot {
             g.include(self.action, self.now);
             (method.input, method.output)
         };
-        g.index_sites.push(self.node.clone());
-        g.elements.push((self.value, Some(key), item));
+        g.keyed_sites.push(self.node.clone());
+        g.elements.push((
+            self.value,
+            Some(Selector {
+                port: key,
+                declaration,
+            }),
+            item,
+        ));
     }
 }
 
@@ -525,13 +532,14 @@ pub(super) fn resolve(
             // no product shape. Avoid cloning the graph just for [].
             if dot.index.is_some() {
                 if g.products.is_empty() {
-                    dot.select_index(g);
+                    dot.select_keyed(g, None);
                     return false;
                 }
                 return true;
             }
             if let Field::Name(name) = &dot.key
                 && !value_method(d, name)
+                && !d.attached.projected_fields.contains(name)
                 && !d.effects.catalog.has_method(name)
             {
                 g.require_field(dot.value, name.clone(), dot.result);
@@ -596,8 +604,21 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
+            if let Some((head, column)) = solved.declared_field(dot.value, name) {
+                if let Some((index, row)) = dot.index {
+                    let field = g.port();
+                    g.project_field(dot.value, head, column, field)?;
+                    let value = g.call(field, index, row, dot.now);
+                    g.flow(value, dot.result);
+                } else {
+                    g.project_field(dot.value, head, column, dot.result)?;
+                    g.include(dot.action, dot.now);
+                }
+                projected = true;
+                continue;
+            }
             if dot.index.is_some() {
-                dot.select_index(g);
+                dot.select_keyed(g, None);
                 projected = true;
                 continue;
             }
@@ -635,8 +656,21 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
-            if d.attached.index_method(name) && !d.methods.keys().any(|(_, field)| field == name) {
-                dot.select_index(g);
+            if !d.methods.keys().any(|(_, field)| field == name)
+                && (d.attached.index_method(name) || d.attached.has(name))
+            {
+                let signature = if d.attached.index_method(name) {
+                    None
+                } else {
+                    let Some(role) = d.attached.signature(name) else {
+                        schedule.invalid = Some(
+                            d.locate(&dot.node, error(&dot.node, Cause::Ambiguous(name.clone()))),
+                        );
+                        return None;
+                    };
+                    Some(role.clone())
+                };
+                dot.select_keyed(g, signature);
                 projected = true;
                 continue;
             }
@@ -715,7 +749,11 @@ pub(super) fn resolve(
     }
     // A concrete list supplies its own implementation. An open
     // requirement needs a visible role to name in the scheme (§6.3).
-    if g.elements.iter().any(|(_, key, _)| key.is_some()) && !d.attached.index_method("index") {
+    if g.elements
+        .iter()
+        .any(|(_, key, _)| key.as_ref().is_some_and(|k| k.declaration.is_none()))
+        && !d.attached.index_method("index")
+    {
         return None;
     }
     Some(true)

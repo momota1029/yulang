@@ -130,7 +130,9 @@ impl Store {
             return Err(error(site, Cause::Ambiguous(op.role().into())));
         }
         if let Some((_, key, _)) = weak_elements.iter().find(|d| elements.contains(d)) {
-            let role = if key.is_some() { "Index" } else { "Fold" };
+            let role = key.as_ref().map_or("Fold", |k| {
+                k.declaration.as_ref().map_or("Index", |d| d.name.as_str())
+            });
             return Err(error(site, Cause::Ambiguous(role.into())));
         }
         if !g.resolve_weak_displays(weak_displays) {

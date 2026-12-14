@@ -1,0 +1,174 @@
+//! §6.2–3, ScriptAttachedRole. The tuple inside a nominal receiver
+//! carries the declaration's parameters in order, never the field order.
+use super::*;
+use crate::effect::nominal::syntax::script::attached::{Column, Layout as Receiver};
+
+impl Graph {
+    // Only copy the declaration from the probe. A probe's fresh
+    // parameter ports do not exist in the live component.
+    pub(in super::super) fn declared_field(
+        &self,
+        source: Id,
+        field: &str,
+    ) -> Option<(Head, Column)> {
+        let (head, _) = self.variants.get(&source)?;
+        let fields = head.layout.as_ref()?.fields.as_ref()?;
+        let (_, column) = fields.iter().find(|(name, _)| name == field)?;
+        Some((head.clone(), *column))
+    }
+
+    pub(in super::super) fn project_field(
+        &mut self,
+        source: Id,
+        head: Head,
+        column: Column,
+        result: Id,
+    ) -> Option<()> {
+        let arity = head.layout.as_ref()?.arity;
+        let tuple = self.port();
+        let mut params = Product::new();
+        for i in 0..arity {
+            let port = if matches!(column, Column::Parameter(n) if i == n) {
+                result
+            } else {
+                self.port()
+            };
+            params.insert(Field::Index(i), port);
+        }
+        if let Column::Fixed(base) = column {
+            self.supply(result, Bound::scalar(base));
+        }
+        self.product(tuple, params, false);
+        let demand = self.variant(head, tuple, false);
+        self.flow(source, demand);
+        Some(())
+    }
+
+    pub(in super::super) fn projected_receiver(
+        &mut self,
+        name: &str,
+        layout: &Arc<Receiver>,
+        record: Id,
+    ) -> Option<Id> {
+        let fields = layout.fields.as_ref()?;
+        let params: Vec<_> = (0..layout.arity).map(|_| self.port()).collect();
+        let mut required = Product::new();
+        for (name, ty) in fields {
+            let value = match ty {
+                Column::Parameter(i) => params[*i],
+                Column::Fixed(base) => {
+                    let value = self.port();
+                    self.require(value, Bound::scalar(*base));
+                    value
+                }
+            };
+            required.insert(Field::Name(name.clone()), value);
+        }
+        let input = self.port();
+        self.product(input, required, false);
+        self.flow(record, input);
+        let tuple = self.port();
+        self.product(
+            tuple,
+            params
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| (Field::Index(i), v))
+                .collect(),
+            true,
+        );
+        let head = Head {
+            owner: Nominal::Projected(layout.id),
+            name: name.into(),
+            layout: Some(layout.clone()),
+        };
+        Some(self.variant(head, tuple, true))
+    }
+
+    // Each successful wave removes at least one demand. Open inputs,
+    // including earlier associated variables, cannot select an impl.
+    pub(super) fn discharge_projections(&mut self) -> Option<bool> {
+        self.selection_error = None;
+        if self.elements.is_empty() || !self.variants.values().any(|(h, _)| h.layout.is_some()) {
+            return Some(false);
+        }
+        let mut inputs: HashSet<_> = self.elements.iter().map(|d| d.2).collect();
+        self.interface(
+            self.members.iter().chain(&self.projections).copied(),
+            |id, pos| {
+                if !pos {
+                    inputs.insert(id);
+                }
+            },
+        );
+        let mut picked = Vec::new();
+        for (source, key, item) in std::mem::take(&mut self.elements) {
+            if let Some(selector) = &key
+                && let Some((head, tuple)) = self.variants.get(&source)
+                && let Some(layout) = &head.layout
+            {
+                let mut lower = Bound::NEVER;
+                let mut open = false;
+                visit(
+                    selector.port,
+                    |i| &self.ports[i].before,
+                    |i| {
+                        lower = lower.join(self.ports[i].lower);
+                        open |= inputs.contains(&i) && !self.ports[i].annotated;
+                    },
+                );
+                if !open
+                    && !lower.unit
+                    && !lower.range
+                    && let Some(base) = lower.scalars.sole_atom()
+                {
+                    let role = selector
+                        .declaration
+                        .as_ref()
+                        .map_or(attached::INDEX, |r| r.id);
+                    match layout.output(role, base) {
+                        Ok(column) => {
+                            picked.push((*tuple, column, item));
+                            continue;
+                        }
+                        Err(issue) => {
+                            let name = selector
+                                .declaration
+                                .as_ref()
+                                .map_or("Index", |r| r.name.as_str());
+                            self.selection_error
+                                .get_or_insert_with(|| (name.into(), issue));
+                        }
+                    }
+                }
+            }
+            self.elements.push((source, key, item));
+        }
+        let changed = !picked.is_empty();
+        let mut structural = false;
+        for (tuple, column, item) in picked {
+            match column {
+                Column::Parameter(i) => {
+                    let actual = *self.products.get(&tuple)?.get(&Field::Index(i))?;
+                    structural |= !self.leaf(actual) || !self.leaf(item);
+                    self.flow(actual, item);
+                }
+                Column::Fixed(base) => {
+                    if !self.leaf(item) {
+                        return None;
+                    }
+                    self.supply(item, Bound::scalar(base));
+                }
+            }
+        }
+        // Previously unshaped aliases of this output may themselves
+        // become nominal receivers or functions. Reopen those edges.
+        if structural {
+            for (to, port) in self.ports.iter_mut().enumerate() {
+                self.pending
+                    .extend(port.before.drain(..).map(|from| (from, to)));
+            }
+        }
+        Some(changed)
+    }
+}

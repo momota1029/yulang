@@ -10,14 +10,19 @@ impl Graph {
         root: Id,
         elements: &[Element],
     ) -> Option<Box<str>> {
-        let ([(owner, Some(arg), item)], [demand]) = (self.elements.as_slice(), elements) else {
+        let ([(owner, Some(selector), item)], [demand]) = (self.elements.as_slice(), elements)
+        else {
             return None;
         };
+        let arg = selector.port;
         let first = self.ports[root].arrow?;
         let last = self.ports[first.output].arrow?;
         let xs = self.ports[first.input].arrow?;
         let key = self.ports[last.input].arrow?;
         let input = demand.key.as_ref()?;
+        if input.declaration != selector.declaration {
+            return None;
+        }
         let unit = |id: Id| {
             self.ports[id]
                 .before
@@ -193,4 +198,70 @@ theorem again{i} : outside mark{i} (Index.twice mark{i}
 #print axioms read{i}").unwrap();
     }
     proof.push_str("end IndexChecks\n");
+    attached_calls(prelude, proof);
+}
+
+fn attached_calls(prelude: &Prelude, proof: &mut String) {
+    proof.push_str("namespace AttachedChecks\nopen Fresh.Effect Fresh.Interval Impl.Program\n");
+    for (i, source) in [
+        "our via f g=(f()).pick (g())",
+        "my at x k=x.pick k\nour via f g=at (f()) (g())",
+        "mod methods:\n    pub via f g=(f()).pick (g())\nuse methods::via",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let src = format!(
+            "role Pick 'r 'k:
+    type answer
+    our r.pick: 'k -> answer
+{source}"
+        );
+        let open = prelude.compile_script(src.as_str().into()).unwrap();
+        let scheme = &open.schemes()[0].1;
+        assert_eq!(
+            scheme.to_string(),
+            "(() -> ['e] 'a) -> (() -> ['e1] 'b) -> ['e, 'e1] 'c where 'a: Pick('b, answer = 'c)"
+        );
+        let graph = scheme.index_report.as_deref().expect(&src);
+        let closed = prelude
+            .compile_script(
+                format!(
+                    "{src}
+struct pair 'a 'b {{right:'b,left:'a}} with:
+    impl Pick int:
+        type answer='a
+        our p.pick _=p.left
+    impl Pick bool:
+        type answer='b
+        our p.pick _=p.right
+my nums ()=pair {{left:7,right:false}}
+my ix ()=1
+my yes ()=true
+our run ()=(via nums ix,via nums yes)
+run()"
+                )
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(closed.schemes()[0].1.index_report.as_deref(), Some(graph));
+        assert_eq!(closed.schemes()[1].1.to_string(), "() -> (int, bool)");
+        assert_eq!(closed.run(&mut Vec::new(), 64).unwrap(), ["(7, false)"]);
+        writeln!(proof,"def g{i} : Index.Report := {graph}
+theorem valid{i} : g{i}.check = true := by decide +kernel
+theorem field{i} {{n : Nat}} {{A : Type}} {{p : Impl.Program}} {{v : Center.Declarations}}
+    {{r k j : Nat}} {{owner key : Named.Value}} {{m : Impl.Method}} {{d : Where.Dictionary}}
+    {{xs arg out : Named.Value → Prop}} {{left right target : Row n}}
+    {{fields : Nat → Option Named.Term}} {{slots : Nat → Option A}} {{typed : A → Named.Value → Prop}}
+    (mem : m ∈ (p.roles r).methods) (sig : m.ty = signature k)
+    (call : g{i}.Call p v r k owner key d xs arg out left right target)
+    (ok : Projection.check (p.registry.rule d.impl) k (fields j) = true)
+    (ready : ∀ σ, (p.registry.rule d.impl).head.apply σ = attached r owner key →
+      Projection.Fits typed fields slots σ) :
+    (∃ x t, slots j = some x ∧ typed x t ∧ out t) ∧
+    (∀ o, join left right o → target o) :=
+  Index.Report.read_field valid{i} mem sig call ok ready
+#print axioms field{i}").unwrap();
+    }
+    proof.push_str("end AttachedChecks\n");
 }

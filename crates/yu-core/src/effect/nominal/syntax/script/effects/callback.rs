@@ -217,7 +217,7 @@ impl Data {
             Self::Function(_)
                 | Self::Partial(_)
                 | Self::Fold(_)
-                | Self::Index(_)
+                | Self::Keyed(_, _)
                 | Self::Closure(_)
                 | Self::Resume(_)
                 | Self::Lambda(..)

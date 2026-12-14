@@ -1477,6 +1477,8 @@ our relay f x = invoke f x
 複数のモジュールにまたがる相互再帰も、依存関係に従ってまとめて推論する。
 親の `act` の操作は子の関数や handler からも使える。
 子から呼び出した effect method の腕では、`act` の宣言位置で見えていた名前を使う。
+ルートに宣言した `role` と `struct` の組み合わせは、インラインの子モジュールでも、
+別ファイルに置いた子モジュールでも使える。下記の `Pick` がその例である。
 [行と公開型のテスト](../crates/yu-core/tests/script_rows/modules.rs) に使用例がある。
 
 `yulang run FILE` と `yulang check FILE` ではテストモジュールを飛ばす。
@@ -1655,11 +1657,35 @@ role の第1引数になる。`11_attached_impl.yu` の `p.pick 0` と `p.pick t
 それぞれ `pair` の左と右の値を返す。出力は `(10, false)` になる。
 同じ入力に複数の候補がある場合、結果に型注釈を付けても曖昧さは解消しない。
 
-この経路では、特殊化時に分かる構造体と primitive のキーを入力とし、
-一つの関連型を持ち、本体がフィールドを直接返す method を扱う。
-型引数はそれぞれ一つのフィールドにそのまま使える。キーの式は本体で使わなくても
-一度評価する。一般の `where`、型変数を複数のフィールドで共有する場合、
-キーの判定に再帰関数の推論結果が必要な場合には未対応。
+[11_attached_impl.yu](11_attached_impl.yu) の `role Pick` と `struct pair` の
+宣言に次のコードを続けると、`methods::at` は二つの入力と関連型の関係を
+公開型に残す。`left` と `right` は同じ関数を別々のキーで使う。
+
+```yulang
+mod methods:
+    pub at x k = x.pick k
+use methods::at
+our left x = at (pair {left:x, right:false}) 0
+our right x = at (pair {left:x, right:false}) true
+(left 42, right 5)
+```
+
+```text
+methods::at: 'a -> 'b -> 'c where 'a: Pick('b, value = 'c)
+left: 'a -> 'a
+right: any -> bool
+```
+
+最後の式は `(42, false)` を返す。受け手の型から同名のフィールドが分かる場合は
+そのフィールドを優先する。`at` の定義で `Pick` を選択した場合、呼び出し時に
+同名のフィールドが見つかっても `Pick` の実装を使う。キーの式は本体で使わなくても
+一度評価する。[型と実行のテスト](../crates/yu-core/tests/script_rows/attached.rs)
+では関連型を次の呼び出しの受け手やキーに使う場合も検査する。
+
+この経路で辞書を選べるのは、構造体と primitive のキーを入力とし、関連型を
+一つ持ち、本体がフィールドを直接返す method である。一般の `where`、
+型変数を複数のフィールドで共有する場合、キーの判定に再帰関数の推論結果が
+必要な場合には未対応。
 
 [§3c.3](../spec/03c-control.md#L51) の label のうち、束縛先が静的に決まる
 `sub` と整数範囲の `for` に対応する。次の例では `'done.return` が両方の

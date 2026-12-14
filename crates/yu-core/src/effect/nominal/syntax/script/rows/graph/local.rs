@@ -50,10 +50,10 @@ impl Graph {
             sinks[i] = true;
             sources[j] = true;
         }
-        for &(i, key, j) in &self.elements {
+        for &(i, ref key, j) in &self.elements {
             sinks[i] = true;
             if let Some(k) = key {
-                sinks[k] = true;
+                sinks[k.port] = true;
             }
             sources[j] = true;
         }

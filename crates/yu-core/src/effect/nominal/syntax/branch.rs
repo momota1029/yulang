@@ -151,7 +151,7 @@ impl Prelude {
         report: Option<&mut exports::Types>,
         schemes: &mut Vec<(String, Arc<super::script::Scheme>)>,
     ) -> Result<(Program, Vec<Observation>), Diagnostic> {
-        if let Some(action) = link.and_then(|l| l.first_action.as_ref()) {
+        if let Some(action) = link.and_then(|l| l.first_action.as_ref().or(l.headers.first())) {
             return Err(unsupported(action));
         }
         let c = self.prepare_program(

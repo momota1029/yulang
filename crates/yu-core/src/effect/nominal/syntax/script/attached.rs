@@ -16,6 +16,8 @@ pub(in super::super) use fold::fold_contract;
 pub(super) struct Catalog {
     pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
+    pub layouts: HashMap<String, Arc<Layout>>,
+    pub projected_fields: HashSet<String>,
     // None records a collision, to be diagnosed at the method use.
     methods: HashMap<String, Option<String>>,
     fold: bool,
@@ -26,15 +28,73 @@ pub(super) struct Catalog {
 
 type Projections = HashMap<String, String>;
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Column {
+    Parameter(usize),
+    Fixed(Base),
+}
+
+#[derive(Clone, Debug)]
+struct Dictionary {
+    output: Column,
+    bodies: Projections,
+}
+
+// The same selected entry supplies the associated type to the solver
+// and the projection to the specializer. A collision poisons just one key.
+#[derive(Clone, Debug)]
+pub(super) struct Layout {
+    pub id: usize,
+    pub arity: usize,
+    pub fields: Option<Vec<(String, Column)>>,
+    entries: HashMap<(u64, Base), Option<Dictionary>>,
+}
+
+impl Layout {
+    pub fn output(&self, role: u64, key: Base) -> Result<Column, Selection> {
+        self.entries
+            .get(&(role, key))
+            .ok_or(Selection::Missing)?
+            .as_ref()
+            .map(|e| e.output)
+            .ok_or(Selection::Ambiguous)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Selection {
+    Missing,
+    Ambiguous,
+}
+
+// One identity per declaration, shared by all of its methods. The first
+// two demand identifiers are reserved for the standard Fold and Index.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub(super) struct Signature {
+    pub id: u64,
+    pub name: String,
+    pub output: String,
+}
+
+pub(super) const FOLD: u64 = 0;
+pub(super) const INDEX: u64 = 1;
+
 struct Role {
-    output: String,
+    signature: Arc<Signature>,
     default: Option<Base>,
     methods: HashSet<String>,
-    // Only the owner and key select an impl. Outputs cannot break ties.
-    instances: HashMap<String, HashMap<Base, Option<Projections>>>,
 }
 
 impl Catalog {
+    pub fn signature(&self, method: &str) -> Option<&Arc<Signature>> {
+        Some(
+            &self
+                .roles
+                .get(self.methods.get(method)?.as_ref()?)?
+                .signature,
+        )
+    }
+
     pub fn index_method(&self, name: &str) -> bool {
         self.index
             && name == "index"
@@ -93,13 +153,17 @@ impl Catalog {
                 .and_modify(|slot| *slot = None)
                 .or_insert_with(|| Some(name.clone()));
         }
+        let signature = Arc::new(Signature {
+            id: INDEX + 1 + self.roles.len() as u64,
+            name: name.clone(),
+            output,
+        });
         self.roles.insert(
             name,
             Role {
-                output,
+                signature,
                 default,
                 methods,
-                instances: HashMap::new(),
             },
         );
         Ok(())
@@ -121,9 +185,12 @@ impl Catalog {
                 name.clone(),
                 Role {
                     methods: HashSet::from(["index".into()]),
-                    output: "value".into(),
+                    signature: Arc::new(Signature {
+                        id: INDEX,
+                        name: name.clone(),
+                        output: "value".into(),
+                    }),
                     default: None,
-                    instances: HashMap::new(),
                 },
             );
         }
@@ -135,18 +202,21 @@ impl Catalog {
         let key = primitive(&self.aliases, &input)?;
         let (decl, members) = roles::members(acts::statements(&block))?;
         if named.is_some() && decl.is_some() {
-            return Err(error(&head, Cause::Duplicate(role.output.clone())));
+            return Err(error(
+                &head,
+                Cause::Duplicate(role.signature.output.clone()),
+            ));
         }
         let out = if let Some(ty) = named.or(decl) {
             let label = identifier(&ty)?;
-            if label != role.output {
+            if label != role.signature.output {
                 return Err(error(&ty, Cause::Unknown(label)));
             }
             result_type(&self.aliases, &one(&ty, K::TypeExpression)?)?
         } else {
             ResultType::Atom(
                 role.default
-                    .ok_or_else(|| error(&head, Cause::Unknown(role.output.clone())))?,
+                    .ok_or_else(|| error(&head, Cause::Unknown(role.signature.output.clone())))?,
             )
         };
         let mut bodies = Projections::new();
@@ -188,12 +258,36 @@ impl Catalog {
         if bodies.len() != role.methods.len() {
             return Err(error(&head, Cause::InvalidConstruction));
         }
-        role.instances
-            .entry(owner.to_owned())
-            .or_default()
-            .entry(key)
+        let column = |ty| match ty {
+            ResultType::Atom(b) => Column::Fixed(b),
+            ResultType::Param(name) => Column::Parameter(fields.vars[&name]),
+        };
+        let id = self.layouts.len();
+        let layout = self.layouts.entry(owner.to_owned()).or_insert_with(|| {
+            self.projected_fields
+                .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
+            Arc::new(Layout {
+                id,
+                arity: fields.vars.len(),
+                fields: fields
+                    .ordered
+                    .iter()
+                    .map(|(name, _)| {
+                        let ty = result_type(&self.aliases, &fields.types[name]).ok()?;
+                        Some((name.clone(), column(ty)))
+                    })
+                    .collect(),
+                entries: HashMap::new(),
+            })
+        });
+        Arc::make_mut(layout)
+            .entries
+            .entry((role.signature.id, key))
             .and_modify(|slot| *slot = None)
-            .or_insert(Some(bodies));
+            .or_insert(Some(Dictionary {
+                output: column(out),
+                bodies,
+            }));
         Ok(())
     }
 
@@ -215,17 +309,21 @@ impl Catalog {
         let Data::Scalar(base, _) = key else {
             return Err(unsupported(site));
         };
-        let bodies = self
+        let id = self
             .roles
             .get(role)
             .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
-            .instances
+            .signature
+            .id;
+        let selected = self
+            .layouts
             .get(owner)
-            .and_then(|entries| entries.get(&base))
+            .and_then(|layout| layout.entries.get(&(id, base)))
             .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
             .as_ref()
             .ok_or_else(ambiguous)?;
-        bodies
+        selected
+            .bodies
             .get(method)
             .map(String::as_str)
             .ok_or_else(|| error(site, Cause::Unknown(method.into())))

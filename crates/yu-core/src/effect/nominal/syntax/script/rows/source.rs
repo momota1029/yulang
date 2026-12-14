@@ -140,7 +140,7 @@ impl Driver<'_> {
         self.call_plans.extend(g.plans);
         self.method_plans.extend(g.methods);
         self.display_plans.extend(g.display_sites);
-        self.index_plans.extend(g.index_sites);
+        self.keyed_plans.extend(g.keyed_sites);
         self.buffered_plans.extend(
             g.buffered
                 .into_iter()
@@ -332,6 +332,14 @@ pub(super) fn component(
         return Some(Err(d.locate(site, issue)));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
+    if let Some((name, issue)) = g.selection_error.take() {
+        let site = &fs[0].body;
+        let cause = match issue {
+            attached::Selection::Missing => Cause::Unknown(name),
+            attached::Selection::Ambiguous => Cause::Ambiguous(name),
+        };
+        return Some(Err(d.locate(site, error(site, cause))));
+    }
     for (now, row, allowed) in checks {
         if g.known(now, &d.effects.catalog)
             .iter()
@@ -690,6 +698,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(self.g.arrow(value, out, latent))
             }
             Data::Record(Some(name), fields) => {
+                if let Some(layout) = self.d.attached.layouts.get(name)
+                    && self.d.attached.fold_item(name).is_none()
+                {
+                    let record = self.g.constant(&Data::Record(None, fields.clone()))?;
+                    return self.g.projected_receiver(name, layout, record);
+                }
                 let (id, item) = self.d.attached.fold_item(name)?;
                 let payload = match item {
                     attached::Item::Fixed(b) => self.g.literal(Bound::scalar(*b)),
@@ -955,6 +969,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && self.d.globals.get(&name).is_none()
                 {
                     return self.sub((mark.parent, mark.op), parts, now);
+                }
+                if let Some(layout) = self.d.attached.layouts.get(&name)
+                    && self.d.attached.fold_item(&name).is_none()
+                    && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
+                {
+                    let arg = parts.next()?;
+                    if !matches!(
+                        arg.kind(),
+                        K::MlArgument | K::CallTail | K::ColonApplicationTail
+                    ) {
+                        return None;
+                    }
+                    let record = self.actual(&single(&arg).ok()?, now)?;
+                    let receiver = self.g.projected_receiver(&name, layout, record)?;
+                    return self.arguments(receiver, parts, now);
                 }
                 if let Some((id, item)) = self.d.attached.fold_item(&name)
                     && matches!(self.d.global_at(self.position, &name, &head), Ok(None))

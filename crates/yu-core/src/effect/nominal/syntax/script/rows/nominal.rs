@@ -36,6 +36,7 @@ impl Scheme {
         };
         let head = Head {
             owner: Nominal::Enum(owner),
+            layout: None,
             name: types.enum_name(owner).into(),
         };
         let input = Ty::Input(

@@ -72,6 +72,7 @@ impl Source<'_, '_> {
             let owner = just.owner;
             let head = Head {
                 owner: Nominal::Enum(owner),
+                layout: None,
                 name: self.d.types.enum_name(owner).into(),
             };
             result = self.g.variant(head, result, true);

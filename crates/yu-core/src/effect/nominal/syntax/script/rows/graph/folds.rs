@@ -14,6 +14,7 @@ impl Graph {
         let unary = matches!(item, attached::Item::Parameter(_));
         let head = Head {
             owner: Nominal::Struct { id, unary },
+            layout: None,
             name: name.into(),
         };
         self.variant(head, payload, true)
@@ -58,8 +59,7 @@ pub(super) fn group(
     }
     // A concrete key adds no variable to the sharing test. Give the
     // two input positions distinct, private centers even in that case.
-    const FOLD: u64 = 0;
-    const INDEX: u64 = 1;
+    use attached::{FOLD, INDEX};
     const ITEM: u64 = 0;
     let variable = |i: Id| 2 * (i as u64);
     let requests: Vec<_> = demands
@@ -72,7 +72,10 @@ pub(super) fn group(
             };
             let (role, inputs) = match &d.key {
                 None => (FOLD, vec![arg(&d.inputs, 0)]),
-                Some(k) => (INDEX, vec![arg(&d.inputs, 0), arg(&k.vars, 1)]),
+                Some(k) => (
+                    k.declaration.as_ref().map_or(INDEX, |role| role.id),
+                    vec![arg(&d.inputs, 0), arg(&k.vars, 1)],
+                ),
             };
             Demand {
                 role,
@@ -113,7 +116,10 @@ pub(super) fn group(
         let mut key = None;
         for &j in &group.origins {
             if let Some(k) = &demands[j].key {
-                let joined = key.get_or_insert_with(IndexKey::default);
+                let joined = key.get_or_insert_with(|| IndexKey {
+                    declaration: k.declaration.clone(),
+                    ..IndexKey::default()
+                });
                 joined.vars.extend(k.vars.iter().copied().map(alias));
                 joined.lower = joined.lower.join(k.lower);
             }

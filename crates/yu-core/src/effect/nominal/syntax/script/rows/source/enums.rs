@@ -37,6 +37,7 @@ impl Source<'_, '_> {
                 let expected = self.g.variant(
                     Head {
                         owner: Nominal::Enum(pat.owner),
+                        layout: None,
                         name,
                     },
                     item,
@@ -75,6 +76,7 @@ impl Source<'_, '_> {
         }
         let head = Head {
             owner: Nominal::Enum(key.owner),
+            layout: None,
             name: types.enum_name(key.owner).into(),
         };
         let item = self.g.port();
@@ -104,6 +106,7 @@ pub(super) fn annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Bound)> {
     Some((
         Head {
             owner: Nominal::Enum(owner),
+            layout: None,
             name: name.into(),
         },
         item,

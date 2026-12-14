@@ -131,7 +131,7 @@ struct CallbackState {
     payload_source: Option<String>,
 }
 
-// §6.3. Fold has one input, Index has a second independent input.
+// §6.3. Fold has one input, keyed roles have a second independent input.
 // The associated item is a value variable in the same scheme.
 #[derive(Debug)]
 struct Element {
@@ -143,8 +143,16 @@ struct Element {
 
 #[derive(Debug, Default)]
 struct IndexKey {
+    declaration: Option<Arc<attached::Signature>>,
     vars: Vec<Id>,
     lower: Bound,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Selector {
+    port: Id,
+    // None denotes the built-in Index contract.
+    declaration: Option<Arc<attached::Signature>>,
 }
 
 #[derive(Debug)]
@@ -172,12 +180,14 @@ enum Ty {
 enum Nominal {
     Enum(usize),
     Struct { id: usize, unary: bool },
+    Projected(usize),
 }
 
 #[derive(Debug, Clone)]
 struct Head {
     owner: Nominal,
     name: Arc<str>,
+    layout: Option<Arc<attached::Layout>>,
 }
 
 // Independent causes of repetition. Resuming twice can repeat a
@@ -473,18 +483,22 @@ impl Scheme {
         }
         for demand in &self.elements {
             let container = instance.join(g, &demand.inputs);
-            let key = demand.key.as_ref().map(|k| {
-                if k.lower == Bound::NEVER {
-                    return instance.join(g, &k.vars);
-                }
-                // A concrete alternative belongs to the key expression,
-                // not to the variable that supplied its other branch.
-                let key = g.literal(k.lower);
-                for &id in &k.vars {
-                    let source = instance.value(g, id);
-                    g.flow(source, key);
-                }
-                key
+            let key = demand.key.as_ref().map(|k| Selector {
+                declaration: k.declaration.clone(),
+                port: {
+                    if k.lower == Bound::NEVER {
+                        instance.join(g, &k.vars)
+                    } else {
+                        // A concrete alternative belongs to the key expression,
+                        // not to the variable that supplied its other branch.
+                        let key = g.literal(k.lower);
+                        for &id in &k.vars {
+                            let source = instance.value(g, id);
+                            g.flow(source, key);
+                        }
+                        key
+                    }
+                },
             });
             let element = instance.value(g, demand.item);
             if let Some(bound) = demand.upper {

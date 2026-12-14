@@ -12,6 +12,8 @@ mod annotations;
 mod arithmetic;
 #[path = "script_rows/arm_conditions.rs"]
 mod arm_conditions;
+#[path = "script_rows/attached.rs"]
+mod attached;
 #[path = "script_rows/callback_routes.rs"]
 mod callback_routes;
 #[path = "script_rows/clauses.rs"]

@@ -62,7 +62,11 @@ impl fmt::Display for Scheme {
             write!(f, "{}: ", names.ty(&receiver))?;
             if let Some(key) = &demand.key {
                 let arg = Ty::Output(key.vars.clone(), key.lower);
-                write!(f, "Index({}, value = ", names.ty(&arg))?;
+                let (role, output) = key
+                    .declaration
+                    .as_ref()
+                    .map_or(("Index", "value"), |d| (d.name.as_str(), d.output.as_str()));
+                write!(f, "{role}({}, {output} = ", names.ty(&arg))?;
             } else {
                 f.write_str("Fold(item = ")?;
             }
@@ -370,6 +374,26 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
+            Ty::Enum(head, args) if head.layout.is_some() => {
+                let Ty::Product(items, _) = args.as_ref() else {
+                    return head.name.to_string();
+                };
+                if items.len() > 1 {
+                    let params = items.values().map(|arg| self.ty(arg)).collect::<Vec<_>>();
+                    return format!("{}({})", head.name, params.join(", "));
+                }
+                let mut text = head.name.to_string();
+                for arg in items.values() {
+                    let part = self.ty(arg);
+                    text.push(' ');
+                    if matches!(arg, Ty::Arrow(..) | Ty::Enum(..) | Ty::List(..)) {
+                        text.push_str(&format!("({part})"));
+                    } else {
+                        text.push_str(&part);
+                    }
+                }
+                text
+            }
             Ty::Enum(head, _) if matches!(head.owner, Nominal::Struct { unary: false, .. }) => {
                 head.name.to_string()
             }

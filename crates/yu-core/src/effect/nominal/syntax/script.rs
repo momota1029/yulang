@@ -319,7 +319,8 @@ impl Prelude {
         let mut structures = Vec::new();
         let mut implementations = Vec::new();
         let mut statements = Vec::new();
-        for item in super::modules::Link::stream(link.as_ref(), &root) {
+        let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
+        for item in headers.chain(super::modules::Link::stream(link.as_ref(), &root)) {
             match item.kind() {
                 _ if super::aliases::declaration(&item) => continue,
                 K::ErrorDeclaration => {
@@ -542,7 +543,8 @@ enum Data {
     Cell(Rc<references::Reference>),
     Lambda(Rc<Env>, Node, usize),
     Fold(Rc<fold::Partial>),
-    Index(Rc<Data>),
+    // The receiver can be supplied before the key that selects the impl.
+    Keyed(Rc<Data>, Option<Node>),
     Arithmetic(Arithmetic, Rc<Data>),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
@@ -582,7 +584,7 @@ struct Driver<'a> {
     buffered_plans: HashMap<Node, bool>,
     method_plans: HashMap<Node, usize>,
     display_plans: std::collections::HashSet<Node>,
-    index_plans: std::collections::HashSet<Node>,
+    keyed_plans: std::collections::HashSet<Node>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,

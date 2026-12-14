@@ -48,11 +48,12 @@ pub(super) struct Graph {
     lists: HashMap<Id, Id>,
     variants: HashMap<Id, (Head, Id)>,
     enum_sites: HashMap<Id, bool>,
-    // Receiver, optional Index key (absent for Fold), associated result.
-    pub elements: Vec<(Id, Option<Id>, Id)>,
+    // Receiver, optional role key (absent for Fold), associated result.
+    pub elements: Vec<(Id, Option<Selector>, Id)>,
+    pub selection_error: Option<(String, attached::Selection)>,
     pub displays: Vec<Id>,
     pub display_sites: Vec<Node>,
-    pub index_sites: Vec<Node>,
+    pub keyed_sites: Vec<Node>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
     early_results: Vec<(Id, Id)>,
@@ -521,6 +522,11 @@ impl Graph {
     }
 
     fn finish_values(&mut self) -> Option<bool> {
+        while self.discharge_projections()? {
+            if !self.pending.is_empty() && !self.prepare_shapes()? {
+                return Some(false);
+            }
+        }
         if !self.check_locals() {
             return Some(false);
         }
@@ -743,6 +749,7 @@ mod lists;
 mod local;
 mod operators;
 mod project;
+mod projections;
 mod replay;
 mod routes;
 pub(super) mod shared;

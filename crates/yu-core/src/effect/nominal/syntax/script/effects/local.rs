@@ -49,7 +49,7 @@ impl Data {
                     todo.push(&f.callee);
                     None
                 }
-                Self::Index(v) | Self::Restricted(_, v) | Self::Symbol(_, Some(v)) => {
+                Self::Keyed(v, _) | Self::Restricted(_, v) | Self::Symbol(_, Some(v)) => {
                     todo.push(v);
                     None
                 }

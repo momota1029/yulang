@@ -537,7 +537,7 @@ impl Driver<'_> {
                     rest = &rest[1..];
                     let key = single(&one(t, K::IndexItem)?)?;
                     if let Data::Record(_, fields) = &v
-                        && !self.index_plans.contains(t)
+                        && !self.keyed_plans.contains(t)
                         && let Some(field) = fields.get("index")
                     {
                         self.single_argument(env, field.clone(), key, t)?
@@ -591,7 +591,7 @@ impl Driver<'_> {
             Label(labels::Label),
             Field(Data),
             Function(Rc<bindings::Definition>),
-            Attached(String, Rc<Fields>),
+            Attached,
             Fold,
             Index,
             Arithmetic(Arithmetic),
@@ -601,8 +601,12 @@ impl Driver<'_> {
         // A polymorphic body selected Display before its receiver was
         // specialized. A field of a later actual cannot replace that role.
         let display = self.display_plans.contains(t) || key == "show" && self.bundled.in_console(t);
-        let member = if key == "index" && self.index_plans.contains(t) {
-            Some(Member::Index)
+        let member = if self.keyed_plans.contains(t) {
+            if self.attached.has(&key) {
+                Some(Member::Attached)
+            } else {
+                Some(Member::Index)
+            }
         } else if display && key == "show" {
             Some(Member::Show)
         } else if display {
@@ -632,10 +636,10 @@ impl Driver<'_> {
             Some(Member::Index)
         } else if let Some(op) = self.attached.arithmetic(&key) {
             Some(Member::Arithmetic(op))
-        } else if let Data::Record(Some(owner), fields) = &v
+        } else if let Data::Record(Some(_), _) = &v
             && self.attached.has(&key)
         {
-            Some(Member::Attached(owner.clone(), fields.clone()))
+            Some(Member::Attached)
         } else if key == "throw"
             && matches!(
                 v,
@@ -672,7 +676,7 @@ impl Driver<'_> {
             Member::Field(x) => Ok(x),
             Member::Function(f) => self.receiver(env, f, v, t),
             Member::Arithmetic(op) => Ok(Data::Arithmetic(op, Rc::new(v))),
-            Member::Index => Ok(Data::Index(Rc::new(v))),
+            Member::Index => Ok(Data::Keyed(Rc::new(v), None)),
             Member::Fold => {
                 match &v {
                     Data::Sequence(_) | Data::Columns(_) | Data::Range(_) | Data::Pending(_) => (),
@@ -686,12 +690,7 @@ impl Driver<'_> {
                     seed: None,
                 })))
             }
-            Member::Attached(owner, fields) => {
-                // Evaluate the key exactly once, even if the selected body only reads a field.
-                let input = self.argument(env, rest, t)?;
-                let field = self.attached.select(&owner, &key, input, t)?;
-                Ok(fields[field].clone())
-            }
+            Member::Attached => Ok(Data::Keyed(Rc::new(v), Some(t.clone()))),
             Member::Throw => self.throw_error(env, v, t),
             Member::Show => {
                 let display = self.render(&v, t, false)?;

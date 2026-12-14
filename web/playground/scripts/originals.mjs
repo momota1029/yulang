@@ -575,6 +575,30 @@ for (const [source, types, prefix = ""] of probes) {
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
 }
+// Y2 also publishes the struct constructor. Compare every function
+// scheme and both input heads across the CLI and the two playgrounds.
+const pickSource = `role Pick 'container 'key:
+    type value
+    our container.pick: 'key -> value
+struct pair 'left 'right { left: 'left, right: 'right } with:
+    impl Pick int:
+        type value = 'left
+        our p.pick _ = p.left
+    impl Pick bool:
+        type value = 'right
+        our p.pick _ = p.right
+our at x k=x.pick k
+our left x=at (pair {left:x,right:false}) 0
+our right x=at (pair {left:x,right:false}) true
+our nested x=at (at (pair {left:pair {left:0,right:x},right:false}) 0) true
+(left 42, right 5, nested "text")`;
+const originalPick = old.run(pickSource, "en");
+assert.equal(originalPick.ok, true);
+const [constructorType, ...picked] = originalPick.types.map(({name, ty}) => [name, ty]);
+assert.equal(constructorType[0], "pair");
+assert.deepEqual(originalPick.results.map(r => r.value), ['(42, false, "text")']);
+checkCurrent(pickSource, ['(42, false, "text")'], picked);
+console.log("Attached Pick: four function schemes and the nested projection agree");
 // The light Y2 build traps on h (k 1 + 2). Exercise delayed work
 // separately and distinguish the two orders of the mixed shots.
 checkCurrent(resumedSum.replace("h (k 1) + h (k 3)", "h (k 1 + 2)").replace("x * 2 + 1", "x * 10"),

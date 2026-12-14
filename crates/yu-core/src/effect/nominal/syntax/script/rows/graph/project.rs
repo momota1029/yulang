@@ -383,7 +383,7 @@ impl Boundary {
                 .push(item);
         }
         let mut demands = Vec::with_capacity(g.elements.len());
-        for &(source, key, item) in &g.elements {
+        for &(source, ref key, item) in &g.elements {
             if !g.leaf(source) {
                 return None;
             }
@@ -393,14 +393,19 @@ impl Boundary {
             if inputs.is_empty() || lower != Bound::default() {
                 return None;
             }
-            let key = if let Some(i) = key {
+            let key = if let Some(selector) = key {
+                let i = selector.port;
                 if !g.leaf(i) {
                     return None;
                 }
                 let Ty::Output(vars, lower) = self.read(g, i, true) else {
                     return None;
                 };
-                Some(IndexKey { vars, lower })
+                Some(IndexKey {
+                    declaration: selector.declaration.clone(),
+                    vars,
+                    lower,
+                })
             } else {
                 None
             };

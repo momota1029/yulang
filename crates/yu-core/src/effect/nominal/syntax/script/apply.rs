@@ -247,7 +247,20 @@ impl Driver<'_> {
                 return self.statements(local, stmt.next_sibling());
             }
             Data::Fold(f) => return self.fold_arg(env, f, arg, site),
-            Data::Index(xs) => return self.index_value(Rc::unwrap_or_clone(xs), arg, site, site),
+            Data::Keyed(xs, None) => {
+                return self.index_value(Rc::unwrap_or_clone(xs), arg, site, site);
+            }
+            Data::Keyed(xs, Some(method)) => {
+                let Data::Record(Some(owner), fields) = xs.as_ref() else {
+                    return Err(mismatch(site));
+                };
+                // The strict key has been evaluated exactly once, even
+                // when the selected dictionary ignores its value.
+                let field = self
+                    .attached
+                    .select(owner, &identifier(&method)?, arg, &method)?;
+                return Ok(fields[field].clone());
+            }
             Data::Arithmetic(op, left) => {
                 return self.binary(Rc::unwrap_or_clone(left), op.infix(), arg, site);
             }

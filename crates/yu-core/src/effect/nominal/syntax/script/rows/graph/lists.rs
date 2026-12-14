@@ -81,9 +81,14 @@ impl Graph {
             for (source, key, item) in std::mem::take(&mut self.elements) {
                 if let Some(element) = shapes.list(source) {
                     if let Some(key) = key {
-                        self.require(key, Bound::scalar(Base::Int));
+                        // The list's Index impl cannot discharge an unrelated role.
+                        if key.declaration.is_some() {
+                            self.elements.push((source, Some(key), item));
+                            continue;
+                        }
+                        self.require(key.port, Bound::scalar(Base::Int));
                         #[cfg(test)]
-                        self.reads.push((source, key, item));
+                        self.reads.push((source, key.port, item));
                     }
                     equations.push_back((element, item));
                     // The skeleton only determines the shape. Attach
