@@ -88,6 +88,7 @@ impl Graph {
                 let grant = self.action_grant(path);
                 let input = self.row();
                 self.grants.insert(input, grant);
+                self.forwarded_slot(input);
                 self.add_action(a.input, input);
                 self.include(input, path);
             }

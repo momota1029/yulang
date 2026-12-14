@@ -360,6 +360,7 @@ impl Source<'_, '_> {
             self.value_arms(&h.values, value, result, now, position, context)?;
         }
         let mut handled = Vec::new();
+        let mut shots = Vec::new();
         for clause in h.operations {
             let payload_port = clause.payload.position().map(|i| (i, self.g.port()));
             let reply_port = clause.reply.position().map(|i| (i, self.g.port()));
@@ -428,8 +429,11 @@ impl Source<'_, '_> {
                 let raw = if payload_port.is_some() || reply_port.is_some() {
                     self.g.suffix(action, Resume::Arm(clause.key))
                 } else {
-                    action
+                    let raw = self.g.row();
+                    self.g.include(action, raw);
+                    raw
                 };
+                shots.push((raw, clause.key));
                 env.insert(clause.k, self.g.arrow(reply, value, raw));
             }
             let out = self.arm(&env, &clause.arm, now, position, None)?;
@@ -442,7 +446,8 @@ impl Source<'_, '_> {
         if matches!(site, Site::Function) {
             self.g.handlers.insert(now, (action, handled.clone()));
         }
-        self.g.residual(action, handled, now);
+        let residual = self.g.residual(action, handled, now);
+        self.g.shots(action, residual, now, shots);
         Some(())
     }
 

@@ -1116,6 +1116,39 @@ else:
 `for` の本体に要求が一つしかなくても、二周目以降の応答を受け取れない
 型注釈があれば、関数を呼ぶ前に拒否する。
 
+### ユーザー定義の handler が再開する範囲
+
+```yulang
+act channel 'a:
+    our ask: () -> 'a
+act choice:
+    our pick: () -> bool
+my handle (a:[choice] _) = catch a: choice::pick(),k -> handle (k true) + handle (k false)
+our work ()=handle({my b=choice::pick();my n=channel::ask(); n})
+my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
+our run ()=outer(inner(work()))
+run ()
+```
+
+`handle` は `pick` の直後から二度、同じ handler で包み直して計算を続ける。
+どちらの再開にも `ask` が含まれる。最初は `inner` が `1` で再開する。
+この再開は裸なので、次の `ask` は `outer` が受け取る。結果は `1+7` で `8` になる。
+Yulang2 軽量版ではどちらも外側に届いて `14` になる違いを
+[比較スクリプト](../web/playground/scripts/originals.mjs)で検査する。
+
+`work` の本体で二つの束縛を入れ替えると、`ask` は `pick` より前に一度だけ起きる。
+この場合は `1` を二度使うので結果は `2` になる。たとえば外側の応答を文字列に
+変え、受け手を `my n:int=channel::ask()` にした場合、上の順では `run` の定義が
+型エラーになり、入れ替えた順では受理される。
+
+計算引数から直接転送される行と、継続から戻る行には、同じ要求が現れることが
+ある。回数を数えるとき、同じ継続を一度使うだけの経路は一回分とする。
+二度使う腕があるときは、その腕の操作が捕捉できる位置から先を調べる。
+この区別は [直接の catch、別の関数を通した呼び出し、保護された要求](../crates/yu-core/tests/script_rows/shots.rs)
+でも検査する。独立した要求を含む再帰や、式の内部の順序を復元できない場合は、
+実際には一度しか起きない要求にも外側の応答の型が必要になることがある。
+
 ### 条件の途中から計算をやり直すとき
 
 ```yulang

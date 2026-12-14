@@ -171,9 +171,11 @@ struct Head {
 
 #[derive(Debug)]
 struct ArrowRows {
-    // In a closed computation every external request precedes any
-    // junction offer. This order survives calls through a helper.
-    offers_last: bool,
+    // Order evidence for a closed computation used in a handler.
+    last: Option<Last>,
+    // Repeating a continuation duplicates only the suffix after a
+    // matching, visible trigger. Preserve that test until application.
+    replay: Option<Arc<[Key]>>,
     // An explicit computation is available at this stage. It may be
     // consumed at a later one, or never occur in the result.
     arguments: Box<[(Id, Grant)]>,
@@ -222,6 +224,12 @@ enum Atom {
 }
 
 type Key = (u64, u64);
+
+#[derive(Clone, Copy, Debug)]
+enum Last {
+    Junction,
+    Operation(Key),
+}
 
 pub(super) struct Callback {
     pub input: Option<Payload>,
@@ -666,22 +674,24 @@ impl Instance {
                 let input = self.open(g, dom, !pos);
                 let output = self.open(g, cod, pos);
                 let latent = g.row();
-                if row.offers_last {
-                    g.offers_last.insert(latent);
+                if let Some(last) = row.last {
+                    g.last.insert(latent, last);
                 }
                 for (i, grant) in &row.arguments {
                     let r = self.tail(g, *i);
                     g.add_action(input, r);
                     g.opened.insert(r, grant.clone());
                 }
-                self.open_row(
-                    g,
-                    &row.result,
-                    Some(input),
-                    latent,
-                    &row.suffixes,
-                    &row.repeated,
-                );
+                let repeat = if let Some(keys) = &row.replay
+                    && let [Atom::Return(source, ..)] = row.result.as_slice()
+                {
+                    let action = self.tail(g, *source);
+                    g.replay_after(action, latent, keys.clone());
+                    &[][..]
+                } else {
+                    &row.repeated
+                };
+                self.open_row(g, &row.result, Some(input), latent, &row.suffixes, repeat);
                 for site in &row.families {
                     self.open_exchange(g, site, latent);
                 }

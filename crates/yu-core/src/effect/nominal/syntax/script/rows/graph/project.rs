@@ -202,9 +202,10 @@ impl Graph {
             #[cfg(test)]
             family_report: self.family_report(root, &ty),
             #[cfg(test)]
-            multiplicity_report: env
-                .counts
-                .get()
+            multiplicity_report: self
+                .before_collapse
+                .as_deref()
+                .or_else(|| env.counts.get())
                 .and_then(|counts| counts.report(self, root, &ty)),
             #[cfg(test)]
             callback_state: self.callback_state(root, &ty),
@@ -576,8 +577,12 @@ impl Boundary {
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),
                 ArrowRows {
-                    offers_last: g.offers_last.contains(&a.latent)
-                        && result.iter().all(|x| matches!(x, Atom::Op(_))),
+                    last: g
+                        .last
+                        .get(&a.latent)
+                        .copied()
+                        .filter(|_| result.iter().all(|x| matches!(x, Atom::Op(_)))),
+                    replay: g.replay_contract(a.latent, &result),
                     arguments,
                     suffixes: g.project_suffixes(a.latent, &result),
                     repeated: self.repeated(g, a.latent, &result),

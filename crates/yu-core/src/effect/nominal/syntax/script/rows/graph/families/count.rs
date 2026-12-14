@@ -18,6 +18,8 @@ pub(in super::super) struct Projection {
     operations: HashSet<(Id, Key)>,
     #[cfg(test)]
     pub(in super::super) witness: Option<(Key, Counts)>,
+    #[cfg(test)]
+    pub(in super::super) inputs: Vec<Vec<Id>>,
 }
 
 impl Projection {
@@ -68,6 +70,9 @@ impl Graph {
         };
         while let Some((i, n)) = pending.pop() {
             for &to in &next[i] {
+                if self.duplicate_shot(i, to) {
+                    continue;
+                }
                 let old = counts.values[to];
                 if old == 2 {
                     continue;
@@ -116,6 +121,17 @@ impl Graph {
                 #[cfg(test)]
                 if single {
                     result.witness = Some((key, counts));
+                    result.inputs = self
+                        .rows
+                        .iter()
+                        .enumerate()
+                        .map(|(i, xs)| {
+                            xs.iter()
+                                .copied()
+                                .filter(|&from| !self.duplicate_shot(from, i))
+                                .collect()
+                        })
+                        .collect();
                 }
             }
         }

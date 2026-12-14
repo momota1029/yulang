@@ -83,7 +83,8 @@ pub(super) struct Graph {
     // and all following expressions use separate, additive edges.
     choices: HashSet<Id>,
     conditions: Option<Box<replay::Conditions>>,
-    pub(super) offers_last: HashSet<Id>,
+    shots: Option<Box<shots::Shots>>,
+    pub(super) last: HashMap<Id, Last>,
     pub(super) repeated_emissions: HashSet<(Id, Key)>,
     before_collapse: Option<Box<families::count::Projection>>,
     operations: Vec<(Id, Operation)>,
@@ -362,11 +363,12 @@ impl Graph {
         }
     }
 
-    pub fn residual(&mut self, action: Id, handled: Vec<(u64, u64)>, to: Id) {
+    pub fn residual(&mut self, action: Id, handled: Vec<(u64, u64)>, to: Id) -> Id {
         let r = self.row();
         self.handled.insert(r, handled);
         self.include(action, r);
         self.include(r, to);
+        r
     }
 
     pub fn visible(&self, row: Id) -> &[Operation] {
@@ -442,6 +444,9 @@ impl Graph {
         self.flow(x, a.input);
         if a.latent == now {
             self.repeated.insert(now);
+            if self.computations.contains_key(&a.input) {
+                self.self_call(now);
+            }
         }
         self.include(a.latent, now);
         // The receiver can be a handler. Preserve the dependency until
@@ -706,6 +711,7 @@ impl Graph {
             }
         }
         self.propagate();
+        self.resolve_shots();
         self.replay_conditions();
     }
 
@@ -737,6 +743,7 @@ mod project;
 mod replay;
 mod routes;
 pub(super) mod shared;
+mod shots;
 mod width;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {

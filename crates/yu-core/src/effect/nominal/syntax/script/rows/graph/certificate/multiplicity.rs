@@ -4,6 +4,7 @@ use super::super::families::count::Projection;
 use super::*;
 use std::fmt::Write;
 mod replay;
+mod shots;
 
 impl Projection {
     pub(in super::super) fn report(&self, g: &Graph, root: Id, ty: &Ty) -> Option<Box<str>> {
@@ -16,15 +17,14 @@ impl Projection {
             .result
             .iter()
             .position(|atom| matches!(atom,Atom::Op(op) if (op.parent,op.op)==*key))?;
-        if !g.row_roots.is_empty()
-            || g.members != [root]
+        if g.members != [root]
             || g.handled.values().any(|ops| ops.contains(key))
             || !g.exits.is_empty()
         {
             return None;
         }
         let mut gates = String::new();
-        for (i, xs) in g.rows.iter().enumerate() {
+        for (i, xs) in self.inputs.iter().enumerate() {
             if i != 0 {
                 gates.push(',');
             }
@@ -172,6 +172,7 @@ theorem shown{i} (s : Display.Site) (mem : s ∈ display{i}.sites)
     }
     clients(prelude, proof);
     replay::check(prelude, prefix, proof);
+    shots::check(prelude, prefix, proof);
     proof.push_str("end MultiplicityChecks\n");
 }
 

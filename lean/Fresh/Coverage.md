@@ -1818,6 +1818,26 @@ Rust がソースから作るグラフの忠実性や、任意の VM 命令列�
 任意の callback の結果型が最小であること、Rust の構文解析やソースからの
 順序の抽出が常に正しいことは、これらの定理に含まない。
 
+[ScriptShots](ScriptShots.lean) は任意の署名の符号付き要求木で、通常終了時には
+値をそのまま返す handler を扱う。`Plan` は再開せずに値を返すか、裸または再設置した
+継続を一度呼んで、その結果に応じて次を決める。腕自身が独立に要求を発行する場合は
+含まない。`Shots.shallow` はこの実行と `Tree.shallowHandle` の一致を示す。
+操作ごとに、複数回呼べるか、一回以下である証拠を持つかを区別する。
+`Shots.isolated` はある種類の要求が捕捉時の一回しかない場合、腕が継続を
+何度呼んでも残りの回数は 0 であることを示す。`Shots.preserve` は捕捉可能で
+複数回再開し得る地点の後だけ、上界が 2 未満なら残りの負担を 0 とする。
+`Shots.checked` は各部分の上界と捕捉可能性を示す `Ordered`、グラフの検査成功、
+およびその解が順序から得た上界を覆うことを仮定して、実行後の回数を保証する。
+
+[ScriptShotSource](ScriptShotSource.lean) では `ask` の応答を記録し、`pick` の腕で
+一度または二度再開する。二度なら結果を足す。`Source.accepted` は解に沿って
+内側と外側の応答を型検査すると、観測した全応答がその型に入ることを示す。
+[照合テスト](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/multiplicity/shots.rs)
+は腕 6 通りと要求列 3 通りを組み合わせ、呼び出し前のグラフ、求解中の更新、
+一般化した反復情報、VM の出力と返り値を照合する。テストは元の式と命令列を対で
+生成する。任意の Rust 構文木からこの対応を構成する証明や、任意の行グラフで
+継続の経路を重複と判定する処理の正しさは含まない。
+
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
 が同値であることを示す。`later_argument` は、先に渡した関数と後から渡した引数が

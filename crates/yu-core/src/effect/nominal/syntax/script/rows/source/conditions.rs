@@ -9,12 +9,10 @@ impl Source<'_, '_> {
         now: Id,
         part: impl FnOnce(&mut Self, Id) -> Option<Id>,
     ) -> Option<Id> {
-        let Some(family) = &self.d.junction else {
-            return part(self, now);
-        };
         let (v, row) = self.computation(part)?;
         if let Some(r) = row {
-            self.g.stage(now, r, family.offers);
+            self.g
+                .stage(now, r, self.d.junction.as_ref().map(|f| f.offers));
         }
         Some(v)
     }
