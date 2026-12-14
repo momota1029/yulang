@@ -142,6 +142,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
         state: Some(state),
         action,
         k: &op.k,
+        unit_reply: false,
         action_first: *a,
     };
     let value = env.chain(&condition::body(val.body.clone()).ok()?, false)?;
@@ -155,6 +156,7 @@ struct ArmScope<'a, 'lib> {
     state: Option<String>,
     action: String,
     k: &'a str,
+    unit_reply: bool,
     action_first: bool,
 }
 
@@ -258,6 +260,12 @@ impl ArmScope<'_, '_> {
             || !matches!(arg.kind(), K::MlArgument | K::CallTail)
         {
             return None;
+        }
+        if self.unit_reply {
+            // This fragment uses 0 for the unique unit reply. Accept
+            // only an actual empty argument list on the continuation.
+            return (arg.kind() == K::CallTail && arg.first_child().is_none())
+                .then(|| "(.lit 0)".into());
         }
         self.chain(&one(arg, K::OperatorChain).ok()?, false)
     }

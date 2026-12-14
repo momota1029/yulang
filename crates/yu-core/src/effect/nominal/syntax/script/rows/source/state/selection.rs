@@ -90,11 +90,22 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
     }
     let mut arms = Vec::new();
     for op in &h.operations {
-        if op.arm.pattern.is_some()
-            || op.arm.guard.is_some()
+        if op.arm.guard.is_some() || op.k == action {
+            return None;
+        }
+        // The model never inspects the payload. A wildcard accepts
+        // every string without introducing a binding in the arm.
+        let unit_reply = op.reply == Bound::UNIT;
+        if unit_reply {
+            let pat = one(op.arm.pattern.as_ref()?, K::IdentifierPattern).ok()?;
+            if tokens(&pat).next()?.text() != "_"
+                || op.payload != Payload::Scalar(Bound::scalar(Base::Str))
+            {
+                return None;
+            }
+        } else if op.arm.pattern.is_some()
             || op.payload != Payload::Scalar(Bound::UNIT)
             || op.reply != Bound::scalar(Base::Int)
-            || op.k == action
         {
             return None;
         }
@@ -104,6 +115,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
             action: action.clone(),
             state: None,
             k: &op.k,
+            unit_reply,
             action_first: true,
         };
         let code = scope.chain(&condition::body(op.arm.body.clone()).ok()?, true)?;

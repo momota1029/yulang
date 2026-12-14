@@ -4,6 +4,7 @@ use super::*;
 use crate::effect::{infer::Row, nominal::syntax::script::Flow};
 use crate::recursive::branch::{Step, handlers::Op};
 use std::fmt::Write;
+mod choice;
 
 pub(super) fn check(prelude: &Prelude, proof: &mut String) {
     proof.push_str(
@@ -120,5 +121,6 @@ theorem result{i} : listen out{i} (raw out{i}) (fun _ => true) Trace.ret arm{i}
         )
         .unwrap();
     }
+    choice::check(prelude, proof);
     proof.push_str("end HostChecks\n");
 }
