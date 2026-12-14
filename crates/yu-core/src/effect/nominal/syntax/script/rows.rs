@@ -34,6 +34,13 @@ pub(super) use stored::Store;
 const TREE_LIMIT: usize = 4096;
 
 #[derive(Debug)]
+pub(super) struct FreshCallback {
+    pub name: String,
+    pub start: u32,
+    pub captures: Vec<String>,
+}
+
+#[derive(Debug)]
 pub struct Scheme {
     #[cfg(test)]
     collector_report: Option<Box<str>>,
@@ -62,6 +69,7 @@ pub struct Scheme {
     #[cfg(test)]
     arithmetic_report: Option<Box<str>>,
     pub(super) callback_sources: Box<[CallbackRoute]>,
+    pub(super) fresh_callbacks: Box<[FreshCallback]>,
     stored: Option<usize>,
     captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,

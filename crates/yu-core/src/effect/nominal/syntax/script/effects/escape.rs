@@ -76,16 +76,21 @@ impl Driver<'_> {
         Ok(())
     }
 
-    pub(super) fn close_value(&mut self, mut value: Data, site: &Node) -> Check<Port> {
-        let symbol = matches!(value, Data::Symbol(..));
+    pub(super) fn capture_layout(value: &mut Data, site: &Node) -> Check<Vec<Source>> {
         let mut indices = HashMap::new();
         let mut layout = Vec::new();
-        relocate(&mut value, site, &mut |s| {
+        relocate(value, site, &mut |s| {
             *indices.entry(s).or_insert_with(|| {
                 layout.push(s);
                 layout.len() - 1
             })
         })?;
+        Ok(layout)
+    }
+
+    pub(super) fn close_value(&mut self, mut value: Data, site: &Node) -> Check<Port> {
+        let symbol = matches!(value, Data::Symbol(..));
+        let layout = Self::capture_layout(&mut value, site)?;
         let to = self.opaque(Kind::Closure);
         let tag = self.steps.len();
         self.emit_control(Control::Closing(Closing::Pack { layout, to }));
@@ -229,7 +234,9 @@ impl Driver<'_> {
             let Some(Step::Handler(op)) = self.steps.get(v.tag) else {
                 return Err(unsupported(site));
             };
-            let Control::Closing(Closing::Pack { layout, .. }) = op.as_ref() else {
+            let Control::Closing(Closing::Pack { layout, .. } | Closing::Recipe { layout }) =
+                op.as_ref()
+            else {
                 return Err(unsupported(site));
             };
             for s in layout.clone() {

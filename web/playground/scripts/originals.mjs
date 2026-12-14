@@ -244,6 +244,15 @@ const secondGranted = "f,g: () -> [ask] int";
 const exchanged = (a, b) => [["h", `(() -> ['e${a}] int) -> (() -> ['e1${b}] int) -> 'a [ask, 'r] -> ['e, 'r, 'e1] 'a`],
     ["run", "() -> [ask] int"]];
 const handlers = [
+    ...["n", "f () + n", "f () * 10 + n"].map(body => [askState + `my one ()=1
+our h(f,n:int,x:[ask] _)=catch x:
+    ask::get(), k -> h((\\_ -> ${body}),n+1,k (f ()))
+our run n=h(one,n,ask::get()*10000+ask::get()*100+ask::get())
+run 4`, [["h", "(() -> ['e] int) -> int -> 'a [ask, 'r] -> ['e, 'r] 'a"], ["run", "int -> int"]]]),
+    [askState + `my one ()=1
+my h(f,n:int,x:[ask] _)=catch x:
+    ask::get(), k -> h((\\_ -> f () + n),n+1,k (f ()))+h((\\_ -> f () + n*10),n+2,k (f ()))
+h(one,4,ask::get()*100+ask::get())`, []],
     [exchange(firstGranted, "ask::get()"), exchanged("[ask]", "")],
     ...["f: int -> [ask] int,g", "f,g: int -> [ask] int"].map(params => [askState + `my h(${params},x:[ask] _)=catch x:
     ask::get(), k -> h(g,f,k (f 5))
@@ -582,6 +591,25 @@ for (const [params, types] of [[firstGranted, exchanged("[ask]", "")], [secondGr
         "my outer (x:[ask] _)=catch x: ask::more(),j -> outer (j 42)\nouter (run ())");
     checkCurrent(resumed, [params === firstGranted ? "84443" : "434443"], types);
 }
+// A new lambda is also an argument at the reinstallation boundary.
+const fresh = askState + `    our more: () -> int
+my one ()=1
+our h(f,n:int,x:[ask] _)=catch x:
+    ask::get(), k -> h((\\_ -> f () + ask::more()),n+1,k (f ()))
+    ask::more(), m -> h(f,n,m 2)
+our run n=h(one,n,ask::get()*100+ask::get())
+catch run 4: ask::more(), k -> 70`;
+const oldFresh = old.run(fresh, "en");
+assert.equal(oldFresh.ok, true, fresh);
+assert.deepEqual(oldFresh.results.map(r => r.value), ["103"]);
+assert.equal(oldFresh.types.find(t => t.name === "run").ty, "int -> int");
+const freshTypes = [["h", "(() -> ['e] int) -> int -> 'a [ask, 'r] -> ['e, 'r, ask] 'a"],
+    ["run", "int -> [ask] int"]];
+checkCurrent(fresh, ["70"], freshTypes);
+checkCurrent(fresh.replace("catch run 4: ask::more(), k -> 70",
+    "my out (x:[ask] _)=catch x: ask::more(), k -> out(k 7)\nout (run 4)"), ["108"], freshTypes);
+checkCurrent(fresh.replace("h(f,n:int", "h(f: () -> [ask] int,n:int"), ["103"],
+    [["h", "(() -> ['e[ask]] int) -> int -> 'a [ask, 'r] -> ['e, 'r] 'a"], ["run", "int -> int"]]);
 const protectedCall = JSON.parse(playground.run(hygiene));
 assert.equal(protectedCall.error, null);
 assert.deepEqual(protectedCall.roots, ["(1, 42)"]);
@@ -602,7 +630,7 @@ for (const flag of [true, false]) {
         {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
 }
 playground.free();
-console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 5 §5.4 hygiene differences");
+console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 6 §5.4 hygiene differences");
 console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
 console.log("Mixed choice: matching [a] rows and positional order, §5.5 runtime difference in both call styles");
 

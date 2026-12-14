@@ -504,7 +504,7 @@ impl Runtime {
         publish: &mut impl FnMut(Option<usize>, &super::Value) -> Option<()>,
     ) -> Option<usize> {
         match op {
-            Op::Closing(c) => c.execute(self, pc, cells, choices),
+            Op::Closing(c) => c.execute(self, pc, steps, cells, choices),
             Op::List(op) => {
                 op.execute(self, steps, cells, choices)?;
                 Some(pc)

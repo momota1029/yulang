@@ -298,6 +298,24 @@ impl Bound {
 }
 
 impl Callback {
+    pub(super) fn boundary(&self) -> Mask {
+        self.window
+            .annotation
+            .clone()
+            .unwrap_or_else(|| Rc::new(Permission::Hidden))
+    }
+
+    // A new lambda crosses only this parameter. The older callback
+    // captured in its environment retains its own earlier boundaries.
+    pub(super) fn fresh(&self, at: &Env, lambda: Data, next: &mut usize) -> Data {
+        let mut f = Self::cross(at, lambda, self.boundary(), next);
+        if self.window.annotation.is_some() {
+            f.window.annotation.clone_from(&self.window.annotation);
+            f.checks.extend(self.checks.last().cloned());
+        }
+        Data::Callback(Rc::new(f))
+    }
+
     pub(super) fn unit_thunk(&self) -> bool {
         matches!(self.checks.as_slice(), [(Some(Ty::Unit), None)])
     }

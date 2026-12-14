@@ -19,6 +19,7 @@ mod emit;
 mod errors;
 pub(super) use errors::Tag;
 mod escape;
+mod fresh;
 mod graph;
 mod late;
 mod local;
@@ -52,6 +53,7 @@ pub(super) struct Effects {
     replies: HashMap<usize, reply::Sites>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
+    fresh: HashMap<usize, fresh::Family>,
     callbacks: callback::Transfers,
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,

@@ -38,6 +38,15 @@ pub(crate) enum Closing {
         layout: Vec<Source>,
         to: usize,
     },
+    // A recursive arm may call its current callback before creating
+    // its successor. Declare the tag here, read the slots only at Make.
+    Recipe {
+        layout: Vec<Source>,
+    },
+    Make {
+        tag: usize,
+        to: usize,
+    },
     Open {
         from: usize,
         tag: usize,
@@ -52,7 +61,32 @@ pub(in super::super) struct Closure {
     fields: Box<[Slot]>,
 }
 
+impl Drop for Closure {
+    fn drop(&mut self) {
+        // A discarded history can be arbitrarily deep, even if never
+        // invoked. Leave shared parents to the remaining shots.
+        let mut fields = std::mem::take(&mut self.fields).into_vec();
+        while let Some(field) = fields.pop() {
+            if let Slot::Closure(parent) = field
+                && let Some(mut owned) = Rc::into_inner(parent)
+            {
+                fields.extend(std::mem::take(&mut owned.fields).into_vec());
+            }
+        }
+    }
+}
+
 impl Closing {
+    fn recipe(steps: &[Step], tag: usize) -> Option<&[Source]> {
+        let Step::Handler(op) = steps.get(tag)? else {
+            return None;
+        };
+        let Op::Closing(Self::Recipe { layout }) = op.as_ref() else {
+            return None;
+        };
+        Some(layout)
+    }
+
     pub(super) fn valid(
         &self,
         pc: usize,
@@ -84,6 +118,12 @@ impl Closing {
                             if matches!(c.as_ref(),Op::Closing(Self::Pack{..})))
                     })
             }
+            Self::Recipe { layout } => layout
+                .iter()
+                .all(|s| matches!(s,Source::Cell(i) if mask(*i).is_some())),
+            Self::Make { tag, to } => {
+                *tag < pc && closure(*to) && Self::recipe(steps, *tag).is_some()
+            }
             Self::Pack { layout, to } => {
                 closure(*to)
                     && layout.iter().all(|s| match *s {
@@ -104,7 +144,9 @@ impl Closing {
                     let Step::Handler(op) = steps.get(tag)? else {
                         return None;
                     };
-                    let Op::Closing(Self::Pack { layout, .. }) = op.as_ref() else {
+                    let Op::Closing(Self::Pack { layout, .. } | Self::Recipe { layout }) =
+                        op.as_ref()
+                    else {
                         return None;
                     };
                     Some(layout.as_slice())
@@ -146,6 +188,7 @@ impl Closing {
         &self,
         runtime: &Runtime,
         pc: usize,
+        steps: &[Step],
         cells: &mut [Slot],
         choices: &mut Choices,
     ) -> Option<usize> {
@@ -173,7 +216,13 @@ impl Closing {
                     return Some(*target);
                 }
             }
-            Self::Pack { layout, to } => {
+            Self::Recipe { .. } => (),
+            Self::Pack { to, .. } | Self::Make { to, .. } => {
+                let (tag, layout) = match self {
+                    Self::Pack { layout, .. } => (pc - 1, layout.as_slice()),
+                    Self::Make { tag, .. } => (*tag, Self::recipe(steps, *tag)?),
+                    _ => unreachable!(),
+                };
                 let fields = layout
                     .iter()
                     .map(|s| match *s {
@@ -181,10 +230,7 @@ impl Closing {
                         Source::Answer(owner) => runtime.answer(owner).map(Slot::Answer),
                     })
                     .collect::<Option<Box<[_]>>>()?;
-                let value = Slot::Closure(Rc::new(Closure {
-                    tag: pc - 1,
-                    fields,
-                }));
+                let value = Slot::Closure(Rc::new(Closure { tag, fields }));
                 put(Some(*to), Some(value), cells, choices)?;
             }
             Self::Open {

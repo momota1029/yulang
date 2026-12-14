@@ -422,13 +422,20 @@ impl Driver<'_> {
         }
         let names = &spec.parameters.names;
         let mut initial = Vec::new();
-        let mut layout = Vec::with_capacity(names.len());
         for name in names {
             let value = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
             self.arm_slots(value, &mut initial, site)?;
-            layout.push((name.clone(), value.clone()));
         }
-        Ok((layout.into(), initial.into()))
+        if let Some(f) = spec.definition.as_ref()
+            && let Some(scheme) = f.inferred.get()
+        {
+            self.prepare_fresh(local, &f.body, &scheme.fresh_callbacks, site)?;
+        }
+        let layout = names
+            .iter()
+            .map(|name| (name.clone(), local.names[name].clone()))
+            .collect();
+        Ok((layout, initial.into()))
     }
 
     fn arm_slots(
@@ -477,6 +484,10 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<()> {
         let to = match dest {
+            Data::Closure(to) if self.effects.fresh.contains_key(&self.effects.origin(*to)) => {
+                args.push(self.fresh_argument(*to, value, env, site)?);
+                return Ok(());
+            }
             Data::Closure(to) if self.effects.routed(*to) => {
                 args.push(self.route_argument(*to, value, site)?);
                 return Ok(());

@@ -477,6 +477,10 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.CallbackState.Routing.Table.dispatch
 #print axioms Fresh.Effect.ScriptRows.CallbackState.Routing.Table.residual
 #print axioms Fresh.Effect.ScriptRows.CallbackState.Routing.Table.exact
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.execute
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.principal
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Layout.replay
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Layout.invoke
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

@@ -334,9 +334,11 @@ pub(super) fn component(
     }
     let schemes = bodies
         .into_iter()
-        .map(|(params, _, _, root, _)| {
+        .zip(fs)
+        .map(|((params, _, _, root, _), f)| {
             let mut scheme = g.generalize(root)?;
             scheme.callback_sources = g.callback_sources(&params);
+            scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
             #[cfg(test)]
             if !scheme.callback_sources.is_empty() {
                 scheme.transfers = g.transfers(&params, &scheme.callback_sources);
@@ -489,6 +491,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 // values keep their original ports through partial calls.
                 let names = apply::lambda_names(n).ok()?;
                 let body = single(n).ok()?;
+                let track = self.in_arm && self.g.begin_lambda();
                 let mut env = self.params.clone();
                 let mut params = Vec::new();
                 for name in names {
@@ -504,6 +507,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let mut output = closure.expr(&body, latent)?;
                 for (input, row) in params.into_iter().rev() {
                     output = self.g.arrow(input, output, row);
+                }
+                if track {
+                    self.g.end_lambda(output, n);
                 }
                 Some(output)
             }
@@ -587,6 +593,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
         if let Some(p) = self.params.get(name) {
+            self.g.mention(name, *p);
             if self.g.general_empty.contains(p) {
                 let center = self.g.port();
                 return Some(self.g.list(center, true));

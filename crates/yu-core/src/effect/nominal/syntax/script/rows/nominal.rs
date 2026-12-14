@@ -69,6 +69,7 @@ impl Scheme {
             #[cfg(test)]
             state_report: None,
             callback_sources: Box::default(),
+            fresh_callbacks: Box::default(),
             #[cfg(test)]
             reply_report: None,
             #[cfg(test)]

@@ -41,6 +41,23 @@ impl Driver<'_> {
             return self.loop_thunk(index, from, scope, arg, site);
         }
         if !self.effects.families.contains(&root) {
+            if let Some(family) = self.effects.fresh.get(&root) {
+                // Compare recursive calls after their common parameter
+                // boundary. Each alternative still restores its own origin.
+                let mut body = Env::default();
+                body.inherit(env);
+                body.visible = Visibility::default();
+                body.visible.expose(&env.visible, &family.grant);
+                return self.call_returned(
+                    from,
+                    apply::CallScope {
+                        body: &body,
+                        ..scope
+                    },
+                    arg,
+                    site,
+                );
+            }
             if self.effects.returns.linked(root) {
                 return self.call_returned(from, scope, arg, site);
             }
