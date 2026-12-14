@@ -79,6 +79,26 @@ theorem accepted_iff :
 
 def graph := OpenRecord.generate e need src (extend ts p).rows p.now p.handlers
 
+/-- The least rows satisfy every clause table. The observation bounds
+    the released result independently of the representation of payloads. -/
+theorem projected
+    {x y : Interval.UnionFlow.Ty α} {upper : Row n} {report : Report α}
+    (built : infer ts p e need src allow = some report)
+    (offer : report.Offers x y ρ upper)
+    (t : Table) (mem : t ∈ ts) (out : t.result = p.observe) :
+    let r := (graph ts p e need src).trace allow ρ
+    t.Holds r ∧ ∀ z, r t.result z → upper (release z) := by
+  obtain ⟨possible,_,s,model,bound⟩ :=
+    (principal ts p e need src allow ρ x y upper).mp ⟨report,built,offer⟩
+  let g := graph ts p e need src
+  have eq (r) : g.Admissible allow ρ r ↔
+      Rows e need src p.rows p.now p.handlers allow ρ r ∧ ∀ t ∈ ts, t.Holds r :=
+    (OpenRecord.generated e need src (extend ts p).rows p.now p.handlers allow ρ
+      ((feasible e need src).mpr possible) r).trans (rows ..)
+  refine ⟨((eq _).mp (g.admissible allow ρ)).2 t mem,?_⟩
+  rw [out]
+  exact fun z m => bound z (g.minimal allow ρ ((eq s).mpr model) p.observe z m)
+
 /-- Bound the observable behavior after substitution of the external
     rows. The local hypotheses concern the action, guards and bodies
     separately. In particular no bound on the whole catch is assumed. -/
@@ -91,17 +111,8 @@ theorem handled {β γ : Type} {P : β → Prop} {Q : γ → Prop}
     let r := (graph ts p e need src).trace allow ρ
     code.Checked t r P Q → input.Fits (r t.action) P →
     (code.run t input).Fits (fun z => upper (release z)) Q := by
-  obtain ⟨possible,_,s,model,bound⟩ :=
-    (principal ts p e need src allow ρ x y upper).mp ⟨report,built,offer⟩
-  let g := graph ts p e need src
-  have eq (r) : g.Admissible allow ρ r ↔
-      Rows e need src p.rows p.now p.handlers allow ρ r ∧ ∀ t ∈ ts, t.Holds r :=
-    (OpenRecord.generated e need src (extend ts p).rows p.now p.handlers allow ρ
-      ((feasible e need src).mpr possible) r).trans (rows ..)
   intro r checked action
-  have localRows := (eq _).mp (g.admissible allow ρ)
-  apply (code.sound t r P Q (localRows.2 t mem) checked input action).mono _ (fun _ => id)
-  rw [out]
-  exact fun z m => bound z (g.minimal allow ρ ((eq s).mpr model) p.observe z m)
+  obtain ⟨holds,bound⟩ := projected ts p e need src allow ρ built offer t mem out
+  exact (code.sound t r P Q holds checked input action).mono bound (fun _ => id)
 
 end Fresh.Effect.ScriptRows.Clauses

@@ -43,6 +43,7 @@ import Fresh.ScriptPorts
 import Fresh.ScriptEcho
 import Fresh.ScriptError
 import Fresh.ScriptFieldMatch
+import Fresh.ScriptFieldExamples
 import Fresh.ProductCoverage
 import Fresh.ScriptPoly
 import Fresh.ScriptFormat

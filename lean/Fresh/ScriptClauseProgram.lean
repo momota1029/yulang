@@ -137,6 +137,18 @@ theorem residual_exact (summary : List (Atom × List Key)) (upper : Row n) :
 
 def operations := (p.infer ts base e need src allow).map fun report => residualKeys report.rows
 
+theorem localOffer {report : Report α}
+    (found : Clauses.infer ts base e need src allow = some report) :
+    ∃ x y, report.Offers x y (localRows (n := n))
+      (fun z => ∃ k ∈ residualKeys report.rows, z = raw k) := by
+  have some : (Clauses.infer ts base e need src allow).isSome = true := by rw [found]; rfl
+  obtain ⟨x,y,_,typed⟩ :=
+    (accepted_iff ts base e need src allow (localRows (n := n))).mp some
+  obtain ⟨r,eq,offers⟩ := (principal _ _ _ _ _ _ _ _ _ _).mpr typed
+  have same : report = r := Option.some.inj (found.symm.trans eq)
+  subst r
+  exact ⟨x,y,offers.1,(residual_exact ..).mpr fun k m => ⟨k,m,rfl⟩⟩
+
 /-- Read the upper bound directly from the public inference result,
     without an assignment of auxiliary value or row variables. -/
 theorem bound {keys : List Key}
@@ -144,16 +156,8 @@ theorem bound {keys : List Key}
     (built : p.operations ts base e need src allow = some keys) (env : Γ) :
     (p.run (n := n+1) env).Fits (fun z => ∃ k ∈ keys, release z = raw k) (fun _ => True) := by
   obtain ⟨report,found,rfl⟩ := Option.map_eq_some_iff.mp built
-  let inputs : Atom → Row n := localRows
-  have some : (p.infer ts base e need src allow).isSome = true := by rw [found]; rfl
-  obtain ⟨x,y,_,typed⟩ := (accepted_iff (p.table :: ts) (p.attach base) e need src allow inputs).mp some
-  obtain ⟨r,eq,offers⟩ := (principal _ _ _ _ _ _ _ _ _ _).mpr typed
-  have same : report = r := Option.some.inj (found.symm.trans eq)
-  subst r
-  have upper : report.Offers x y inputs
-      (fun z => ∃ k ∈ residualKeys report.rows, z = raw k) :=
-    ⟨offers.1,(residual_exact ..).mpr fun k m => ⟨k,m,rfl⟩⟩
-  exact p.inferred ts base e need src allow inputs localOp (fun _ => rfl) found upper env
+  obtain ⟨_,_,upper⟩ := localOffer (n := n) _ _ _ _ _ _ found
+  exact p.inferred ts base e need src allow localRows localOp (fun _ => rfl) found upper env
 
 /-- No hypotheses about action, guard, value or operation body behavior.
     A successful empty residual rules out any first request. -/
