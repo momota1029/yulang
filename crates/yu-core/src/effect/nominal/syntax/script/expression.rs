@@ -55,9 +55,9 @@ impl Driver<'_> {
                 if let Some(pat) = n.first_child().filter(|p| p.kind() == K::Pattern) {
                     super::super::binders::distinct(&pat)?;
                 } else {
-                    identifier(n)?;
+                    apply::lambda_names(n)?;
                 }
-                Ok(Data::Lambda(Rc::new(env.clone()), n.clone()))
+                Ok(Data::Lambda(Rc::new(env.clone()), n.clone(), 0))
             }
             K::ForStatement => self.for_in(env, n),
             K::MlArgument => self.expr(env, &single(n)?),
@@ -591,6 +591,7 @@ impl Driver<'_> {
             Field(Data),
             Function(Rc<bindings::Definition>),
             Attached(String, Rc<Fields>),
+            Fold,
             Throw,
             Show,
         }
@@ -610,6 +611,8 @@ impl Driver<'_> {
             && let Some(f) = self.methods.get(&(ty.into(), key.clone()))
         {
             Some(Member::Function(f.clone()))
+        } else if self.attached.fold_method(&key) {
+            Some(Member::Fold)
         } else if let Data::Record(Some(owner), fields) = &v
             && self.attached.has(&key)
         {
@@ -648,6 +651,19 @@ impl Driver<'_> {
             Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, &key, t),
             Member::Field(x) => Ok(x),
             Member::Function(f) => self.receiver(env, f, v, t),
+            Member::Fold => {
+                match &v {
+                    Data::Sequence(_) | Data::Columns(_) | Data::Range(_) | Data::Pending(_) => (),
+                    Data::Record(Some(name), _) => {
+                        self.attached.projections(name, t)?;
+                    }
+                    _ => return Err(mismatch(t)),
+                }
+                Ok(Data::Fold(Rc::new(fold::Partial {
+                    source: v,
+                    seed: None,
+                })))
+            }
             Member::Attached(owner, fields) => {
                 // Evaluate the key exactly once, even if the selected body only reads a field.
                 let input = self.argument(env, rest, t)?;

@@ -42,7 +42,9 @@ impl Driver<'_> {
         {
             root
         } else if chain.descendants().any(|n| match n.kind() {
-            K::FieldTail => identifier(&n).is_ok_and(|k| self.effects.catalog.has_method(&k)),
+            K::FieldTail => identifier(&n).is_ok_and(|k| {
+                self.effects.catalog.has_method(&k) || self.attached.fold_method(&k)
+            }),
             K::CallTail => n.first_child().is_some(),
             _ => false,
         }) {
@@ -410,19 +412,27 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(self.g.list(center, true))
             }
             K::LambdaExpression => {
-                // A strict unary lambda delays its entire body, including
-                // a first-stage default in \x -> h({}, x). Captures keep
-                // their original ports and the binder shadows only here.
-                let name = identifier(n).ok()?;
+                // Only the final application enters the body. Captured
+                // values keep their original ports through partial calls.
+                let names = apply::lambda_names(n).ok()?;
                 let body = single(n).ok()?;
-                let input = self.g.port();
-                let latent = self.g.row();
                 let mut env = self.params.clone();
-                env.insert(name, input);
+                let mut params = Vec::new();
+                for name in names {
+                    let input = self.g.port();
+                    if name != "_" {
+                        env.insert(name, input);
+                    }
+                    params.push((input, self.g.row()));
+                }
+                let latent = params.last()?.1;
                 let mut closure = self.scoped(&env);
                 closure.exit = None;
-                let output = closure.expr(&body, latent)?;
-                Some(self.g.arrow(input, output, latent))
+                let mut output = closure.expr(&body, latent)?;
+                for (input, row) in params.into_iter().rev() {
+                    output = self.g.arrow(input, output, row);
+                }
+                Some(output)
             }
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
@@ -546,6 +556,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.g.opened.insert(action, grant);
                 let out = self.handle(h, action, value, latent, handler::Site::Function)?;
                 Some(self.g.arrow(value, out, latent))
+            }
+            Data::Record(Some(name), fields) => {
+                let (id, item) = self.d.attached.fold_item(name)?;
+                let payload = match item {
+                    attached::Item::Fixed(b) => self.g.literal(Bound::scalar(*b)),
+                    attached::Item::Parameter(keys) => {
+                        let payload = self.g.port();
+                        for name in keys {
+                            let lower = self.g.constant(fields.get(name)?)?;
+                            self.g.flow(lower, payload);
+                        }
+                        payload
+                    }
+                };
+                Some(self.g.fold_receiver(name, id, item, payload))
             }
             value => self.g.constant(value),
         }
@@ -757,6 +782,32 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && self.d.globals.get(&name).is_none()
                 {
                     return self.sub((mark.parent, mark.op), parts, now);
+                }
+                if let Some((id, item)) = self.d.attached.fold_item(&name)
+                    && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
+                {
+                    let arg = parts.next()?;
+                    if !matches!(
+                        arg.kind(),
+                        K::MlArgument | K::CallTail | K::ColonApplicationTail
+                    ) {
+                        return None;
+                    }
+                    let value = self.actual(&single(&arg).ok()?, now)?;
+                    let payload = match item {
+                        attached::Item::Fixed(b) => self.g.literal(Bound::scalar(*b)),
+                        attached::Item::Parameter(keys) => {
+                            let out = self.g.port();
+                            for name in keys {
+                                let lower = self.g.port();
+                                self.g.require_field(value, name.clone(), lower);
+                                self.g.flow(lower, out);
+                            }
+                            out
+                        }
+                    };
+                    let receiver = self.g.fold_receiver(&name, id, item, payload);
+                    return self.arguments(receiver, parts, now);
                 }
                 return match self.resolve(&name, &head)? {
                     Reference::Global(value) => self.global_call(value, parts, now),

@@ -43,7 +43,7 @@ impl Source<'_, '_> {
             let [just, _] = self.d.lib.option_tags()?;
             let owner = just.owner;
             let head = Head {
-                owner,
+                owner: Nominal::Enum(owner),
                 name: self.d.types.enum_name(owner).into(),
             };
             result = self.g.variant(head, result, true);

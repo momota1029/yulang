@@ -470,6 +470,12 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
+            if d.attached.fold_method(name) {
+                g.fold_method(dot.value, dot.result);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             if dot.in_arm || value_method(d, name) || !solved.effect_receiver(dot.value) {
                 pending.push(dot);
                 continue;
@@ -545,6 +551,7 @@ fn product_arm(arm: &Arm) -> bool {
 
 fn value_method(d: &Driver<'_>, name: &str) -> bool {
     matches!(name, "show" | "throw")
+        || d.attached.fold_method(name)
         || d.attached.has(name)
         || d.methods.keys().any(|(_, key)| key == name)
 }

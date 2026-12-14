@@ -37,7 +37,7 @@ pub(super) struct Graph {
     pub folds: Vec<(Id, Id)>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
-    additions: Vec<Id>,
+    operators: Vec<(Id, Id, Infix)>,
     pub products: HashMap<Id, Product<Id>>,
     pub tuple_reads: Vec<Id>,
     product_inputs: HashMap<Id, Vec<Id>>,
@@ -218,14 +218,11 @@ impl Graph {
     pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix) -> Option<Id> {
         let (x, y) = (self.ports[a].lower, self.ports[b].lower);
         if x == Bound::default() || y == Bound::default() {
-            if op == Infix::Add {
-                let out = self.port();
-                self.flow(a, out);
-                self.flow(b, out);
-                self.additions.push(out);
-                return Some(out);
-            }
-            return None;
+            let out = self.port();
+            self.flow(a, out);
+            self.flow(b, out);
+            self.operators.push((a, out, op));
+            return Some(out);
         }
         let numeric = Bound::scalar(Base::Float);
         let text = Bound::scalar(Base::Str);
@@ -417,7 +414,7 @@ impl Graph {
     // list witness. Check the obligation on the final graph only.
     pub fn probe(&self) -> Self {
         let mut snapshot = self.clone();
-        snapshot.additions.clear();
+        snapshot.operators.clear();
         snapshot
     }
 
@@ -431,7 +428,10 @@ impl Graph {
         if !width.finish(self) {
             return Some(false);
         }
-        self.resolve_ranges()?;
+        if !self.resolve_scalar_folds()? {
+            return Some(false);
+        }
+        self.resolve_operators()?;
         let ok = self.solve_bounds()?;
         // Another default may have introduced a demand since the cut.
         if ok && self.product_bounds.keys().any(|&to| !self.free_leaf(to)) {
@@ -455,9 +455,14 @@ impl Graph {
         self.resolve_folds(&mut shapes)?;
         // ListFlow.forced. Once an independent witness fixes + as
         // append, both transfers share the result's invariant center.
-        if self.additions.iter().any(|&out| shapes.list(out).is_none()) {
-            return None;
-        }
+        self.operators.retain(|&(_, out, op)| {
+            if op == Infix::Add && shapes.list(out).is_some() {
+                self.list_sites.entry(out).or_insert(false);
+                false
+            } else {
+                true
+            }
+        });
         let mut class = (0..self.ports.len()).collect::<Vec<_>>();
         if !self.spreads.is_empty() {
             width.spreads(self, &shapes, &mut class)?;
@@ -619,6 +624,7 @@ mod certificate;
 mod computation;
 mod folds;
 mod lists;
+mod operators;
 mod project;
 mod routes;
 mod width;

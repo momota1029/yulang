@@ -273,9 +273,35 @@ from_list()
 間に発生した要求のうち、見える `nondet` も捕捉する。保護された出現は
 `'r` に残る。[型と実行のテスト](../crates/yu-core/tests/script_rows/each.rs)
 では、同じ関数をリストと整数範囲に適用し、共有する型変数を持つ複数の
-`Fold` の要素型も照合する。現時点の Yulang3 は `for` からこの制約を生成し、
-リストと整数範囲の走査を直接コンパイルする。旧版の `std::data::fold` の
-role 宣言と、ユーザー定義の `impl Fold` を選んで実行する機能は未移植。
+`Fold` の要素型も照合する。
+
+標準 prelude は [`std::data::fold`](../lib/std/data/fold.yu) の role を開く。
+`.fold` と `for` は同じ実装を選ぶ。次の例では右、左、右の順に要素を渡す。
+
+```yulang
+struct duo 'a { left: 'a, right: 'a } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f (f (f z p.right) p.left) p.right
+
+my p = duo {left:1,right:2}
+say: p.fold 0 (\s x -> s*10+x)    // 212
+say: (each p).list                // [2, 1, 2]
+```
+
+`our reduce xs z f = xs.fold z f` の公開型は
+`'a -> 'b -> (('b | 'c) -> ['e] 'd -> ['e1] 'c) -> ['e, 'e1] ('b | 'c) where 'a: Fold(item = 'd)`。
+空の走査では初期値を返す。次の反復には初期値か前回の結果を渡すため、
+累積値は `'b | 'c` になる。`xs.fold z` は部分適用であり、`f` を渡した段階で
+`f s` と `(f s) x` の両方の行が現れる。[再開のテスト](../crates/yu-core/tests/script_rows/fold.rs)
+ではどちらの段階で分岐しても、分岐ごとの累積値を復元することを確認している。
+
+リストと整数範囲はループにコンパイルする。構造体の `impl Fold` は、初期値を
+そのまま返すか、上の例のようにフィールドを順に渡す形を扱う。構造体の外で
+`impl Fold (duo 'a): …` とも書ける。公開型の要素型を推論できるのは
+型引数のない構造体で要素が基本型の場合と、型引数が一つでそれが要素型の場合。
+旧版の `find` や `contains` などの既定メソッド、`loop::for_in` 自体の
+標準ライブラリへの移植は残っている。
 
 [ツアー](showcase.yu)では `(a, b, c)` のリストを得る。スカラーの組の
 リストは列ごとに持つため、収集した後でも添字でタプルを取り出したり、
@@ -1102,6 +1128,6 @@ say: even 10000
 この経路は `my` で定義された名前の重複がない関数に限る。レコードや
 コールバックの特殊化が必要な関数などは適用時に本体を展開する。
 行推論の対象外にある未使用の関数や選択されなかったシンボルの `case` 腕、
-一般の再帰、ユーザー定義の `Fold`、参照とその handler を一緒に返す形、一般の `labeled` とその暗黙変換、
+一般の再帰、任意の本体を持つ `impl Fold`、参照とその handler を一緒に返す形、一般の `labeled` とその暗黙変換、
 `catch` の `again`、モジュール全体の検査には未対応。
 [Lean の検証範囲](../lean/Fresh/Coverage.md) は別に記載している。

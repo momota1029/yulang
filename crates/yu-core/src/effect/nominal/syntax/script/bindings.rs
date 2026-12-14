@@ -106,7 +106,11 @@ impl Driver<'_> {
                     self.load_junction()?;
                 } else if !matches!(
                     parts.as_str(),
-                    "std" | "std::control::flow" | "std::text::parse" | "std::control::nondet"
+                    "std"
+                        | "std::control::flow"
+                        | "std::text::parse"
+                        | "std::control::nondet"
+                        | "std::data::fold"
                 ) {
                     return Err(unsupported(node));
                 }

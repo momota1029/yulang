@@ -332,7 +332,14 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             let k = Rc::make_mut(k);
             k.source = Some(map(k.source.map_or(Source::Answer(k.owner), Source::Cell)));
         }
-        Data::Lambda(local, _) | Data::Continuation(local, _, _) => {
+        Data::Fold(part) => {
+            let part = Rc::make_mut(part);
+            relocate(&mut part.source, site, map)?;
+            if let Some(seed) = &mut part.seed {
+                relocate(seed, site, map)?;
+            }
+        }
+        Data::Lambda(local, ..) | Data::Continuation(local, _, _) => {
             relocate_env(Rc::make_mut(local), site, map)?
         }
         Data::Partial(p) => relocate_env(&mut Rc::make_mut(p).local, site, map)?,

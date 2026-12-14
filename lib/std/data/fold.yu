@@ -1,0 +1,4 @@
+// §3c.1. Both applications of the step can suspend.
+pub role Fold 'container:
+    type item
+    pub container.fold: 'acc -> ('acc -> ['e] item -> ['e] 'acc) -> ['e] 'acc

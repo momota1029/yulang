@@ -8,7 +8,7 @@ impl Graph {
     // Use the list implementation only after the shape is known. A
     // resolved item can itself determine the next loop's receiver.
     pub(super) fn resolve_folds(&mut self, shapes: &mut shape::Classes) -> Option<()> {
-        while !self.folds.is_empty() && !self.lists.is_empty() {
+        while !self.folds.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
             let mut equations = VecDeque::new();
             let mut open = Vec::new();
             for (source, item) in std::mem::take(&mut self.folds) {
@@ -19,6 +19,16 @@ impl Graph {
                     // and value flow select its own actual center.
                     let center = *self.lists.entry(source).or_insert(item);
                     self.flow(center, item);
+                } else if let Some((head, child)) = shapes.variant(source)
+                    && matches!(head.owner, Nominal::Struct { .. })
+                {
+                    equations.push_back((*child, item));
+                    let actual = self
+                        .variants
+                        .entry(source)
+                        .or_insert_with(|| (head.clone(), item))
+                        .1;
+                    self.flow(actual, item);
                 } else {
                     open.push((source, item));
                 }
@@ -32,11 +42,12 @@ impl Graph {
         Some(())
     }
 
-    // std::data::range implements Fold with item = int. Only use a
-    // concrete producer, never a shared skeleton or an expected type.
-    pub(super) fn resolve_ranges(&mut self) -> Option<()> {
-        if self.folds.is_empty() || !self.ports.iter().any(|p| p.lower.range) {
-            return Some(());
+    // §6.2, Qualified.unique_exact. A missing implementation on a
+    // closed receiver is an error even if the function is never used.
+    // Only a concrete producer can close the demand, never an upper bound.
+    pub(super) fn resolve_scalar_folds(&mut self) -> Option<bool> {
+        if self.folds.is_empty() || !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
+            return Some(true);
         }
         let mut inputs: HashSet<_> = self.folds.iter().map(|&(_, item)| item).collect();
         self.interface(self.members.iter().copied(), |id, pos| {
@@ -52,7 +63,7 @@ impl Graph {
                 |i| &self.ports[i].before,
                 |i| {
                     lower = lower.join(self.ports[i].lower);
-                    open |= inputs.contains(&i);
+                    open |= inputs.contains(&i) && !self.ports[i].annotated;
                 },
             );
             if !open && lower == Bound::RANGE {
@@ -64,11 +75,19 @@ impl Graph {
                     return None;
                 }
                 self.ports[item].lower = self.ports[item].lower.join(Bound::scalar(Base::Int));
+            } else if !open
+                && lower != Bound::NEVER
+                && !lower.range
+                && !lower.scalars.contains(Base::Str)
+            {
+                // In this catalog the only scalar traversal is range.
+                // Leave str to §3c.1's still unprojected string iterator.
+                return Some(false);
             } else {
                 self.folds.push((source, item));
             }
         }
-        Some(())
+        Some(true)
     }
 
     pub fn list(&mut self, center: Id, provided: bool) -> Id {

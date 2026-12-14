@@ -4,6 +4,41 @@
 use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
+impl Graph {
+    pub(in super::super) fn fold_receiver(
+        &mut self,
+        name: &str,
+        id: usize,
+        item: &attached::Item,
+        payload: Id,
+    ) -> Id {
+        let unary = matches!(item, attached::Item::Parameter(_));
+        let head = Head {
+            owner: Nominal::Struct { id, unary },
+            name: name.into(),
+        };
+        self.variant(head, payload, true)
+    }
+
+    // Fresh.Effect.ScriptRows.Fold.principal. The old and new accumulator
+    // both reach the next call. The receiver is evaluated before the
+    // seed, and only supplying the callback invokes either stage.
+    pub(in super::super) fn fold_method(&mut self, source: Id, result: Id) {
+        let item = self.port();
+        self.folds.push((source, item));
+        let seed = self.callable(result);
+        let step = self.callable(seed.output);
+        let first = self.callable(step.input);
+        let last = self.callable(first.output);
+        self.flow(seed.input, step.output);
+        self.flow(last.output, step.output);
+        self.flow(step.output, first.input);
+        self.flow(item, last.input);
+        self.include(first.latent, step.latent);
+        self.include(last.latent, step.latent);
+    }
+}
+
 pub(super) fn group(demands: Vec<Fold>, values: &mut HashMap<Id, Vec<Id>>) -> Option<Vec<Fold>> {
     // A single acyclic demand already has the desired representation.
     if let [fold] = demands.as_slice() {

@@ -320,7 +320,7 @@ impl Graph {
         enum Shape {
             Scalar,
             List,
-            Enum(usize),
+            Enum(Nominal),
             Record,
             Tuple(usize),
         }
@@ -343,12 +343,11 @@ impl Graph {
                 .iter()
                 .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List))),
         );
-        let mut list_demands: HashSet<_> = self
+        let list_demands: HashSet<_> = self
             .list_sites
             .iter()
             .filter_map(|(&i, &provided)| (!provided).then_some(i))
             .collect();
-        list_demands.extend(&self.additions);
         work.extend(
             self.ports
                 .iter()

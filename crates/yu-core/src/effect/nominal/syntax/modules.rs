@@ -153,6 +153,7 @@ impl Link {
             if names == ["std"]
                 || names == ["std", "control", "flow"]
                 || names == ["std", "control", "junction"]
+                || names == ["std", "data", "fold"]
                 || (lib.standard_nondet && names == ["std", "control", "nondet"])
             {
                 return Ok(());

@@ -12,6 +12,7 @@ use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
 mod apply;
 mod attached;
+pub(super) use attached::fold_contract;
 mod bindings;
 mod centers;
 pub(super) mod console;
@@ -22,6 +23,7 @@ pub(super) mod exports;
 mod expression;
 pub use exports::Types;
 mod flow;
+mod fold;
 mod junction;
 mod labels;
 mod layout;
@@ -259,6 +261,10 @@ impl Prelude {
                     && super::declarations::glob(&item).as_deref() == Ok(path)
             })
         };
+        if self.standard_fold || imports("std::data::fold") {
+            self.fold_contract()?;
+            d.attached.open_fold();
+        }
         if self.standard_junction || imports("std::control::junction") {
             d.load_junction()?;
         }
@@ -277,6 +283,7 @@ impl Prelude {
         // The visible role and companion declarations belong to the entire
         // file. Runtime bindings still execute in their original order.
         let mut structures = Vec::new();
+        let mut implementations = Vec::new();
         let mut statements = Vec::new();
         for item in super::modules::Link::stream(link.as_ref(), &root) {
             match item.kind() {
@@ -307,6 +314,7 @@ impl Prelude {
                 }
                 K::RoleDeclaration => d.attached.declare(&item)?,
                 K::StructDeclaration => structures.push(item),
+                K::ImplDeclaration if link.is_none() => implementations.push(item),
                 _ => statements.push(item),
             }
         }
@@ -322,6 +330,9 @@ impl Prelude {
         d.effects.catalog.link_methods(&d.types)?;
         for structure in structures {
             d.declare(&structure)?;
+        }
+        for item in implementations {
+            d.attached.implement(&d.shapes, &item)?;
         }
         let mut group = Vec::new();
         let mut open = Vec::new();
@@ -498,7 +509,8 @@ enum Data {
     Never(Option<Expr>),
     Label(labels::Label),
     Cell(Rc<references::Reference>),
-    Lambda(Rc<Env>, Node),
+    Lambda(Rc<Env>, Node, usize),
+    Fold(Rc<fold::Partial>),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),

@@ -35,7 +35,7 @@ impl Scheme {
             _ => return None,
         };
         let head = Head {
-            owner,
+            owner: Nominal::Enum(owner),
             name: types.enum_name(owner).into(),
         };
         let input = Ty::Input(
@@ -62,6 +62,8 @@ impl Scheme {
             collector_report: None,
             #[cfg(test)]
             guard_report: None,
+            #[cfg(test)]
+            fold_report: None,
             ty: Ty::Arrow(
                 Box::new(a),
                 ArrowRows {

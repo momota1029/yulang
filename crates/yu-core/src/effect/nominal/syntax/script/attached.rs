@@ -5,12 +5,18 @@ use super::super::{acts, children, declarations, roles};
 use super::*;
 use std::collections::HashSet;
 
+mod fold;
+pub(super) use fold::Item;
+pub(in super::super) use fold::fold_contract;
+
 #[derive(Default)]
 pub(super) struct Catalog {
     pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
     // None records a collision, to be diagnosed at the method use.
     methods: HashMap<String, Option<String>>,
+    fold: bool,
+    traversals: HashMap<String, Option<fold::Plan>>,
 }
 
 type Projections = HashMap<String, String>;
@@ -87,6 +93,12 @@ impl Catalog {
     pub fn attach(&mut self, owner: &str, fields: &Shape, node: &Node) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let name = identifier(&head)?;
+        if self.fold && name == "Fold" && !self.roles.contains_key(&name) {
+            if head.first_child().is_some() {
+                return Err(unsupported(&head));
+            }
+            return self.attach_fold(owner, fields, &block, &fields.vars);
+        }
         let role = self
             .roles
             .get_mut(&name)
@@ -178,10 +190,10 @@ impl Catalog {
     }
 }
 
-// Keep declaration order for field checks and conversions. A plain
-// parameter used at one position is represented by that field's own
-// specialized data, including a deferred scalar read.
+// Keep declaration order for field checks and conversions. Several
+// bare occurrences of a parameter contribute to the same lower bound.
 pub(super) struct Shape {
+    vars: HashMap<String, usize>,
     pub ordered: Vec<(String, Option<Node>)>,
     types: HashMap<String, Node>,
 }
@@ -194,7 +206,6 @@ impl Shape {
             .map(|n| declarations::parameters(&n))
             .transpose()?
             .unwrap_or_default();
-        let mut used = HashSet::new();
         let mut ordered = Vec::new();
         let mut types = HashMap::new();
         for field in node.children().filter(|n| n.kind() == K::StructField) {
@@ -209,20 +220,21 @@ impl Shape {
                 if !vars.contains_key(&id) {
                     return Err(error(&ty, Cause::Unknown(id)));
                 }
-                if !used.insert(id) {
-                    return Err(unsupported(&ty));
-                }
                 None
             } else {
                 Some(ty)
             };
             ordered.push((name, check));
         }
-        Ok(Self { ordered, types })
+        Ok(Self {
+            ordered,
+            types,
+            vars,
+        })
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum ResultType {
     Param(String),
     Atom(Base),

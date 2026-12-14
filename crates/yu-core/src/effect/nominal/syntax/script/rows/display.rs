@@ -195,6 +195,9 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
+            Ty::Enum(head, _) if matches!(head.owner, Nominal::Struct { unary: false, .. }) => {
+                head.name.to_string()
+            }
             Ty::List(_, item, _) | Ty::Enum(_, item) => {
                 let name = match t {
                     Ty::Enum(head, _) => &*head.name,

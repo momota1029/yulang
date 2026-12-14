@@ -3,6 +3,7 @@
 use super::*;
 use crate::effect::nominal::syntax::Prelude;
 
+mod fold;
 mod guard;
 mod once;
 
@@ -114,7 +115,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -217,6 +218,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     check_iteration(prelude, &mut proof);
     once::check(prelude, &mut proof);
     guard::check(prelude, &mut proof);
+    fold::check(prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_COLLECTOR_REPORT") {
         std::fs::write(path, proof).unwrap();
     }

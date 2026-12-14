@@ -222,8 +222,10 @@ impl Scope<'_> {
     fn lambda(&mut self, n: &Node) {
         if let Some(pat) = n.first_child().filter(|p| p.kind() == K::Pattern) {
             self.pattern(&pat, n);
-        } else if let Ok(key) = identifier(n) {
-            self.hide(key, n.text_range().end().into());
+        } else {
+            for token in tokens(n).filter(|t| t.kind() == K::Identifier) {
+                self.hide(token.text().to_owned(), n.text_range().end().into());
+            }
         }
     }
 

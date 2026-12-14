@@ -184,6 +184,44 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
+        self.traverse(source, site, |driver, item, label| {
+            let mut local = env.clone();
+            let advance = driver.open();
+            let targets = labels::Loop {
+                stop: label,
+                advance,
+                restart: driver.steps.len(),
+            };
+            local.loop_label = Some(targets);
+            if let Some(name) = &binder {
+                let key = labels::name(name).ok_or_else(|| unsupported(name))?;
+                local.insert(key, Data::Label(labels::Label::Loop(targets)));
+            }
+            driver.bind(&mut local, &pattern, item, site)?;
+            driver.expr(&mut local, &body)?;
+            driver.close(advance, Data::unit(), site)?;
+            Ok(())
+        })
+    }
+
+    // Both syntactic for and Fold.fold use this traversal. A projected
+    // dictionary has one call site per application in its source body.
+    // List and range instances have a back edge independent of length.
+    pub(super) fn traverse(
+        &mut self,
+        source: Data,
+        site: &Node,
+        mut step: impl FnMut(&mut Self, Data, usize) -> Check<()>,
+    ) -> Check<Data> {
+        let label = self.open();
+        if let Data::Record(Some(name), fields) = &source {
+            let order = self.attached.projections(name, site)?;
+            for key in order.iter() {
+                let item = fields.get(key).ok_or_else(|| mismatch(site))?;
+                step(self, item.clone(), label)?;
+            }
+            return self.close(label, Data::unit(), site);
+        }
         let (range, sequence) = match self.list_input(source) {
             Data::Range(range) => (range, None),
             src @ (Data::Sequence(_) | Data::Columns(_)) => {
@@ -200,11 +238,10 @@ impl Driver<'_> {
                     Some(src),
                 )
             }
-            _ => return Err(unsupported(&iterable)),
+            _ => return Err(unsupported(site)),
         };
         // The range expressions run once. An unbounded range emits no test.
         let index = self.push(range.start, Event::Private);
-        let label = self.open();
         let head = self.steps.len();
         if let Some(end) = range.end {
             let past = self.store(
@@ -214,18 +251,6 @@ impl Driver<'_> {
             let skip = self.unless(past, site)?;
             self.leave(Some(label), Data::unit(), site)?;
             self.patch(skip);
-        }
-        let mut local = env.clone();
-        let advance = self.open();
-        let targets = labels::Loop {
-            stop: label,
-            advance,
-            restart: self.steps.len(),
-        };
-        local.loop_label = Some(targets);
-        if let Some(name) = binder {
-            let key = labels::name(&name).ok_or_else(|| unsupported(&name))?;
-            local.insert(key, Data::Label(labels::Label::Loop(targets)));
         }
         let counter = Data::Scalar(Base::Int, index.clone());
         let item = match sequence {
@@ -238,9 +263,7 @@ impl Driver<'_> {
             Some(_) => unreachable!(),
             None => counter.clone(),
         };
-        self.bind(&mut local, &pattern, item, site)?;
-        self.expr(&mut local, &body)?;
-        self.close(advance, Data::unit(), site)?;
+        step(self, item, label)?;
         let next = self.store(Base::Int, increment(index));
         self.write(&counter, next, site)?;
         self.steps.push(Step::Jump(head));

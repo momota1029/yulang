@@ -24,6 +24,8 @@ mod dependencies;
 mod each;
 #[path = "script_rows/fields.rs"]
 mod fields;
+#[path = "script_rows/fold.rs"]
+mod fold;
 #[path = "script_rows/joined_callbacks.rs"]
 mod joined_callbacks;
 #[path = "script_rows/joins.rs"]

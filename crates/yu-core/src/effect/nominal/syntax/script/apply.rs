@@ -131,14 +131,23 @@ impl Driver<'_> {
                 self.bind(&mut local, &pat, arg, site)?;
                 return self.statements(local, stmt.next_sibling());
             }
-            Data::Lambda(closure, lambda) => {
+            Data::Fold(f) => return self.fold_arg(env, f, arg, site),
+            Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 local.visible.clone_from(&env.visible);
                 if let Some(pat) = lambda.first_child().filter(|p| p.kind() == K::Pattern) {
                     self.parameter(&mut local, &pat, arg, site)?;
                 } else {
                     let arg = self.hidden_callback(&local, arg);
-                    local.insert(identifier(&lambda)?, arg);
+                    let mut names = tokens(&lambda).filter(|t| t.kind() == K::Identifier);
+                    let name = names.nth(index).ok_or_else(|| unsupported(&lambda))?;
+                    if name.text() != "_" {
+                        local.insert(name.text().to_owned(), arg);
+                    }
+                    if names.next().is_some() {
+                        drop(names);
+                        return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
+                    }
                 }
                 let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
                 return self.call_body(&mut local, &body);
@@ -273,6 +282,22 @@ impl Driver<'_> {
         }
         Ok(self.expr(env, &arg)?.protected(env))
     }
+}
+
+pub(super) fn lambda_names(node: &Node) -> Check<Vec<String>> {
+    let names = tokens(node)
+        .filter(|t| t.kind() == K::Identifier)
+        .map(|t| t.text().to_owned())
+        .collect::<Vec<_>>();
+    if names.is_empty() || tokens(node).any(|t| t.kind() == K::SigilIdentifier) {
+        return Err(unsupported(node));
+    }
+    for (i, name) in names.iter().enumerate() {
+        if name != "_" && names[..i].contains(name) {
+            return Err(error(node, Cause::Duplicate(name.clone())));
+        }
+    }
+    Ok(names)
 }
 
 impl Partial {

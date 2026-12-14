@@ -33,6 +33,8 @@ pub struct Scheme {
     collector_report: Option<Box<str>>,
     #[cfg(test)]
     guard_report: Option<Box<str>>,
+    #[cfg(test)]
+    fold_report: Option<Box<str>>,
     ty: Ty,
     folds: Vec<Fold>,
     has_origins: bool,
@@ -59,11 +61,17 @@ enum Ty {
     Product(Product<Ty>, Box<Layout>),
 }
 
-// §4. The declarations accepted by Scope have only bare parameters
-// in their payloads. Such unary enums have a covariant parameter.
+// §4. A bare payload parameter and a projected Fold item are both
+// covariant. Keep the two declaration spaces disjoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Nominal {
+    Enum(usize),
+    Struct { id: usize, unary: bool },
+}
+
 #[derive(Debug, Clone)]
 struct Head {
-    owner: usize,
+    owner: Nominal,
     name: Arc<str>,
 }
 

@@ -24,6 +24,7 @@ pub lazy infix(or) 1.0.0 1.0.1 = \a -> \b -> if a(): true else: (if b(): true el
 
 pub use std::control::junction::*
 pub use std::control::nondet::*
+pub use std::data::fold::*
 
 pub enum opt 'a = nil | just 'a
 pub use opt::*

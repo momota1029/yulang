@@ -76,6 +76,7 @@ impl Driver<'_> {
                 | Data::Function(_)
                 | Data::Closure(_)
                 | Data::Partial(_)
+                | Data::Fold(_)
                 | Data::Callback(_)
         ) {
             return v;
@@ -122,6 +123,7 @@ impl Driver<'_> {
             | Data::Closure(_)
             | Data::Function(_)
             | Data::Partial(_)
+            | Data::Fold(_)
             | Data::Callback(_)
                 if !input =>
             {
