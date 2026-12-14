@@ -265,7 +265,7 @@ impl Source<'_, '_> {
                             frame.optional.push((site, Missing::Possible));
                         }
                     } else {
-                        if input != id && frame.mode == Mode::Collective {
+                        if frame.mode == Mode::Collective {
                             frame.optional.push((site, Missing::Inferred));
                         }
                         frame.open.push((demand, key, site));

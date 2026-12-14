@@ -213,11 +213,13 @@ f {{flag:5,}} {{child:{{flag:7,}},}}"
 #[test]
 fn optional_children_only_become_required_when_the_arms_need_them() {
     let src = "our f r = catch r:
-    {child:{flag:true,n} = {flag:true,n:4}} -> n
+    {child:{flag:true,n} = {flag:true,n:4},z:_} -> n
     {z:true} -> 1
     {z:false} -> 2
 f {child:{}, z:true}
 f {child:{flag:true,n:6},z:false}";
+    // Omitting z from the first arm makes it optional in all arms.
+    gap(&src.replace(",z:_}", "}"));
     verify(
         src,
         &[(

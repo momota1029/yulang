@@ -119,13 +119,15 @@ fn overlapping_ranges_keep_their_tail_until_the_last_end() {
             "our f r = {form} r:
     {{a:(..0 | 0..2 | 1..3 | 5..4), z:true}} -> 1
     {{a:(4..), z:true}} -> 2
-    {{z:false}} -> 3
+    {{a:_, z:false}} -> 3
 f {{a:1,z:true}}
 f {{a:3,z:true}}
 f {{a:4,z:true}}
 f {{a:{edge},z:false}}"
         );
         check(&src, &[("f", "{a: int, z: bool} -> int")]);
+        // Without the wildcard, a is optional and {z:true} misses.
+        gap(&src.replace("{a:_, z:false}", "{z:false}"));
         assert_eq!(
             compile(&src).run(&mut Vec::new(), 128).unwrap(),
             ["1", "1", "2", "3"]
@@ -134,7 +136,7 @@ f {{a:{edge},z:false}}"
             "our f r = {form} r:
     {{a:(..0 | 0..2 | 1..3 | 5..4), z:true}} -> 1
     {{a:(5..), z:true}} -> 2
-    {{z:false}} -> 3"
+    {{a:_, z:false}} -> 3"
         ));
     }
 }

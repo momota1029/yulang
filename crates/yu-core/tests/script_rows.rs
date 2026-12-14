@@ -22,6 +22,8 @@ mod fields;
 mod modules;
 #[path = "script_rows/nested.rs"]
 mod nested;
+#[path = "script_rows/presence.rs"]
+mod presence;
 #[path = "script_rows/product_defaults.rs"]
 mod product_defaults;
 #[path = "script_rows/products.rs"]

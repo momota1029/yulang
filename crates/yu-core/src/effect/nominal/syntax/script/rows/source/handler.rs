@@ -131,7 +131,7 @@ impl Source<'_, '_> {
         if !covered {
             let first = arms.first()?.pattern.as_ref()?;
             let coverage = if products {
-                candidates.check(self.d, first)
+                candidates.infer(self.d, first, arms.len())
             } else {
                 pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
                     .map(|()| Default::default())

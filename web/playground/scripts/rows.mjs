@@ -59,8 +59,8 @@ const fieldCases = [
 // Both builds can type these nested defaults. The other value
 // arms already cover z, so neither n nor flag is required there.
 const nestedCases = [
-    ["r = case r:\n    {child:{flag:true,n} = {flag:true,n:4}} -> n\n    {z:true} -> 1\n    {z:false} -> 2", "{child?: {flag?: bool, n?: 'a}, z: bool} -> ('a | int)"],
-    ["r = catch r:\n    {child:{flag:true,n} = {flag:true,n:log::emit()}} -> n\n    {z:true} -> 1\n    {z:false} -> 2", "{child?: {flag?: bool, n?: 'a}, z: bool} -> [log] ('a | int)"],
+    ["r = case r:\n    {child:{flag:true,n} = {flag:true,n:4},z:_} -> n\n    {z:true} -> 1\n    {z:false} -> 2", "{child?: {flag?: bool, n?: 'a}, z: bool} -> ('a | int)"],
+    ["r = catch r:\n    {child:{flag:true,n} = {flag:true,n:log::emit()},z:_} -> n\n    {z:true} -> 1\n    {z:false} -> 2", "{child?: {flag?: bool, n?: 'a}, z: bool} -> [log] ('a | int)"],
     ["r = catch ask::take r:\n    ask::take {child:{flag:true,n} = {flag:true,n:4}}, k -> n", "{child?: {flag: bool, n: int}} -> [ask] int"],
     ["r = catch ask::take r:\n    ask::take {child:{flag:true,n} = {flag:true,n:log::emit()}}, k -> n\n    ask::take _, k -> 0", "{child?: {flag: bool, n: int}} -> [log] int"],
 ];
@@ -71,7 +71,7 @@ function classifier(name, form) {
         const range = i === 0 ? "(..0)" : i === 511 ? "(511..)" : i;
         return `    {a:${range}, z:true} -> ${i}`;
     });
-    return [`our ${name} r = ${form} r:`, ...intervals, "    {z:false} -> 0"].join("\n");
+    return [`our ${name} r = ${form} r:`, ...intervals, "    {a:_, z:false} -> 0"].join("\n");
 }
 const program = ranges ? classifier(names[0], "case") + "\n" + classifier(names[1], "catch")
     : resume ? `act q:

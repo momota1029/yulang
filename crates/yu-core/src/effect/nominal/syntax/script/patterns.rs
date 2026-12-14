@@ -9,8 +9,8 @@ pub(super) use coverage::Candidates;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Missing {
-    // An open child below a default. Only require it on the
-    // supplied path if the other arms cannot handle its absence.
+    // An open path is mandatory exactly when every arm reads it
+    // without a default. Explicit declarations take precedence.
     Inferred,
     Possible,
     Certain,

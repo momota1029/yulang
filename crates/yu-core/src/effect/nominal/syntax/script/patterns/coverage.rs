@@ -29,12 +29,24 @@ impl Candidates {
         self.optional.extend(optional);
     }
 
-    // Report the field sites which the open input must supply. A
-    // column checked at absence imposes no presence requirement.
-    pub(in super::super) fn check(self, d: &Driver<'_>, site: &Node) -> Check<HashSet<u32>> {
+    // A concrete input or declared packet already has its own shape.
+    pub(in super::super) fn check(self, d: &Driver<'_>, site: &Node) -> Check<()> {
+        let arms = self.arms.len();
+        self.infer(d, site, arms).map(drop)
+    }
+
+    // Fresh.ProductCoverage.Presence.counted. Count every arm,
+    // including guarded arms and wildcards with no column of their
+    // own. Only unguarded arms contribute to the coverage proof.
+    pub(in super::super) fn infer(
+        self,
+        d: &Driver<'_>,
+        site: &Node,
+        arms: usize,
+    ) -> Check<HashSet<u32>> {
         let mut rows = Vec::new();
         let mut missing = HashMap::new();
-        let mut inferred = false;
+        let mut mentions = HashMap::new();
         for (arm, guarded) in self.arms {
             let mut row = Vec::new();
             if !collect::tests(d, &arm, &mut Vec::new(), &mut row)? {
@@ -47,8 +59,11 @@ impl Candidates {
             for test in &row {
                 if let Some(&kind) = test.site.and_then(|i| self.optional.get(&i)) {
                     if kind == Missing::Inferred {
-                        inferred = true;
-                        missing.entry(test.path.clone()).or_insert(kind);
+                        if let Some(count) = mentions.get_mut(&test.path) {
+                            *count += 1;
+                        } else {
+                            mentions.insert(test.path.clone(), 1usize);
+                        }
                     } else {
                         missing.insert(test.path.clone(), kind);
                     }
@@ -58,28 +73,12 @@ impl Candidates {
                 rows.push(row);
             }
         }
-        let mut required = HashSet::new();
-        if inferred {
-            // First try leaving every open child under a replacement
-            // optional. This is only possible if some arm can match
-            // with all those children absent and their parents present.
-            // One extra check suffices, without enumerating subsets.
-            if rows.iter().any(|row| {
-                row.iter()
-                    .all(|t| missing.get(&t.path) != Some(&Missing::Inferred))
-            }) && cover(site, &rows, &missing).is_ok()
-            {
-                for t in rows.iter().flatten() {
-                    if let Some(i) = t.site
-                        && !missing.contains_key(&t.path)
-                    {
-                        required.insert(i);
-                    }
-                }
-                return Ok(required);
+        for (path, count) in mentions {
+            if count < arms {
+                missing.entry(path).or_insert(Missing::Possible);
             }
-            missing.retain(|_, kind| *kind != Missing::Inferred);
         }
+        let mut required = HashSet::new();
         for row in &mut rows {
             row.retain(|test| {
                 if missing.contains_key(&test.path) {
