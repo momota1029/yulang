@@ -200,6 +200,14 @@ impl Driver<'_> {
         }
         let (name, v) = self.binding(env, node, None)?;
         if name != "_" {
+            let v = match v {
+                Data::Function(f)
+                    if !env.names.is_empty() && super::super::modules::function(node) =>
+                {
+                    apply::Partial::capture(f, env, &name)
+                }
+                v => v,
+            };
             env.insert(name, v);
         }
         Ok(())

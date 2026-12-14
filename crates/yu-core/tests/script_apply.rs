@@ -14,6 +14,26 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn local_functions_keep_definition_values_and_reference_identity() {
+    for src in [
+        r#"my go x =
+    my step a b = x+a+b
+    my f = step 3
+    my x = 100
+    f 4
+go 2"#,
+        r#"my run () =
+    my $n = 4
+    my set x = &n = x
+    set 9
+    $n
+run()"#,
+    ] {
+        assert_eq!(run(src).0, ["9"]);
+    }
+}
+
+#[test]
 fn higher_order_example_and_reusable_partial_calls() {
     let source = include_str!("../../../examples/effect-hygiene/01_higher_order_inference.yu");
     assert_eq!(run(source).1, "22\n");

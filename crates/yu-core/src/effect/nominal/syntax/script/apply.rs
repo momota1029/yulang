@@ -301,6 +301,35 @@ pub(super) fn lambda_names(node: &Node) -> Check<Vec<String>> {
 }
 
 impl Partial {
+    // Local definitions have the same value environment as lambdas.
+    // Reuse the partial closure at argument zero, capturing only lexical
+    // reads. Dynamic handlers enter separately when the function is
+    // called or passed across a callback boundary.
+    pub(super) fn capture(def: Rc<Definition>, env: &Env, name: &str) -> Data {
+        let mut part = Self::new(def);
+        for token in &part.def.references {
+            let key = token.text();
+            if key == name
+                || token
+                    .parent()
+                    .and_then(|n| n.next_sibling())
+                    .is_some_and(|n| n.kind() == K::PathTail)
+            {
+                continue;
+            }
+            let alias = key.strip_prefix('&').map(|s| format!("${s}"));
+            let key = alias.as_deref().unwrap_or(key);
+            if let Some(value) = env.get(key) {
+                part.local.insert(key.to_owned(), value.clone());
+            }
+        }
+        if part.local.names.is_empty() {
+            Data::Function(part.def)
+        } else {
+            Data::Partial(Rc::new(part))
+        }
+    }
+
     pub(super) fn target(&self) -> &Rc<Definition> {
         &self.def
     }
