@@ -247,6 +247,18 @@ our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; id}), 3)
 assert.equal(reentered.error, null);
 assert.deepEqual(reentered.types, [["run", "bool -> [a] int"]]);
 assert.deepEqual(reentered.roots, ["(13, 7)"]);
+const captured = run(`act log:
+    our note: () -> int
+act ask:
+    our get: () -> int
+my h (a:[ask] _) = catch a:
+    ask::get(), k -> {my f=h(k 4); \\x -> f (x+2) + log::note()}
+our run ()=h(({my n=ask::get()+ask::get(); \\x -> n+x}),3)
+my outer (a:[log] _) = catch a: log::note(), k -> outer(k 10)+outer(k 20)
+outer (run())`);
+assert.equal(captured.error, null);
+assert.deepEqual(captured.types, [["run", "() -> [log] int"]]);
+assert.deepEqual(captured.roots, ["180"]);
 const nested = "(".repeat(12) + "1" + ")".repeat(12);
 assert.deepEqual(run(nested).roots, ["1"]);
 const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);

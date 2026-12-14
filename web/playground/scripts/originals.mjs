@@ -224,6 +224,8 @@ const handlers = [
     // whether to call it again, forward it or return a new function.
     ...[
         ["my n=f 7; \\x -> n+x", "_", "(\\x -> x*10)", "ask::get()"],
+        ["\\x -> f x + 1", "_", "(\\x -> x*10)", "ask::get()"],
+        ["\\x -> f x + f x", "_", "(\\x -> x*10)", "ask::get()"],
         ["my n=(f 7)+(f 5); \\x -> n+x", "_", "(\\x -> x*10)", "ask::get()"],
         ["my n=7 | f; \\x -> n+x", "_", "(\\x -> x*10)", "ask::get()+ask::get()"],
         ["if f 2 == 20: h(k 6) else: f", "_", "(\\x -> x*10)", "ask::get()"],
