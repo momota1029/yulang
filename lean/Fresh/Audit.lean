@@ -652,6 +652,11 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.loop
 #print axioms Fresh.ScriptSuffix.residual
 #print axioms Fresh.ScriptSuffix.cost
+#print axioms Fresh.ScriptSuffix.Multiplicity.sound
+#print axioms Fresh.ScriptSuffix.Multiplicity.justified
+#print axioms Fresh.ScriptSuffix.Multiplicity.exact
+#print axioms Fresh.ScriptSuffix.Multiplicity.shallow
+#print axioms Fresh.ScriptSuffix.Multiplicity.execute
 #print axioms Fresh.ScriptOrder.site
 #print axioms Fresh.ScriptOrder.prefix_path
 #print axioms Fresh.ScriptOrder.suffix_path
