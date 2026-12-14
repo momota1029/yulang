@@ -5,7 +5,7 @@ use super::*;
 
 impl Graph {
     pub(super) fn propagate(&mut self) {
-        if self.operations.is_empty() && self.grants.is_empty() {
+        if self.operations.is_empty() && self.grants.is_empty() && self.opened.is_empty() {
             return;
         }
         self.next = vec![Vec::new(); self.rows.len()];
@@ -82,11 +82,7 @@ impl Graph {
                 continue;
             }
             if let Some(exits) = self.exits.get(&i)
-                && !self
-                    .grants
-                    .get(&i)
-                    .or_else(|| self.opened.get(&i))
-                    .is_some_and(|g| g.permission.allows(key.0))
+                && !self.contract(i).is_some_and(|g| g.permission.allows(key.0))
             {
                 work.extend_from_slice(exits);
                 continue;
@@ -118,7 +114,7 @@ impl Graph {
             }
         }
         let mut removed = Vec::new();
-        if let Some(grant) = self.grants.get(&from) {
+        if let Some(grant) = self.contract(from) {
             removed.extend(
                 self.handled
                     .values()

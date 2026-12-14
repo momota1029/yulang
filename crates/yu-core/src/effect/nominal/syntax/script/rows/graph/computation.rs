@@ -4,6 +4,19 @@ use super::*;
 use project::Boundary;
 
 impl Graph {
+    // Reopening an arrow preserves its argument contract even inside
+    // a record origin or a default template. Only local grants are
+    // evidence for method lookup (Graph::known).
+    pub(super) fn contract(&self, row: Id) -> Option<&Grant> {
+        self.grants.get(&row).or_else(|| self.opened.get(&row))
+    }
+
+    pub(super) fn action_grant(&self, row: Id) -> Grant {
+        self.contract(row)
+            .expect("a computation row is declared, forwarded or reopened")
+            .clone()
+    }
+
     // A partial application can return an arrow before its computation
     // argument is supplied. Follow the solved value-flow edges, including
     // aliases, and route the remaining argument contravariantly.
@@ -28,11 +41,7 @@ impl Graph {
             if !origins.iter().all(|i| actions.get(i) == Some(&r)) {
                 continue;
             }
-            let grant = self
-                .grants
-                .get(&r)
-                .unwrap_or_else(|| &self.opened[&r])
-                .clone();
+            let grant = self.action_grant(r);
             let input = self.row();
             self.grants.insert(input, grant);
             self.computations.insert(a.input, input);
@@ -187,7 +196,7 @@ impl Boundary {
             return None;
         }
         let hidden = Permission::Hidden;
-        let mask = g.grants.get(&from).map_or(&hidden, |a| &a.permission);
+        let mask = g.contract(from).map_or(&hidden, |a| &a.permission);
         let mut cuts = HashMap::new();
         let mut dynamic = false;
         visit(

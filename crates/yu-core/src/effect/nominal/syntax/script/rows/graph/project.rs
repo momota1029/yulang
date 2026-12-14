@@ -84,7 +84,9 @@ impl Graph {
         }
         // Removing an operation can break an otherwise strongly
         // connected component. Keep the edges for the per-key probes.
-        if self.calls.is_empty() && (self.grants.is_empty() || self.handled.is_empty()) {
+        if self.calls.is_empty()
+            && (self.grants.is_empty() && self.opened.is_empty() || self.handled.is_empty())
+        {
             self.row_roots = collapse(&mut self.rows, &tails);
         }
     }
@@ -264,7 +266,7 @@ impl Boundary {
             let result = if pos {
                 let mut atoms: Vec<_> = g.visible(a.latent).iter().cloned().map(Atom::Op).collect();
                 if let Some(&action) = g.computations.get(&a.input) {
-                    argument = Some(Box::new((action, g.grants[&action].clone())));
+                    argument = Some(Box::new((action, g.action_grant(action))));
                 }
                 visit(
                     g.row_root(a.latent),
