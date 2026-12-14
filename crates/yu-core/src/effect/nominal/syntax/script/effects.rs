@@ -24,7 +24,7 @@ mod late;
 mod local;
 mod methods;
 pub(super) use methods::Receiver;
-mod packet;
+pub(super) mod packet;
 use packet::Payload;
 mod ports;
 mod queue;

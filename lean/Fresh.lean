@@ -44,6 +44,7 @@ import Fresh.ScriptEcho
 import Fresh.ScriptError
 import Fresh.ScriptFieldMatch
 import Fresh.ScriptFieldExamples
+import Fresh.ScriptNestedFields
 import Fresh.ProductCoverage
 import Fresh.ScriptPoly
 import Fresh.ScriptFormat

@@ -38,29 +38,13 @@ impl Frame {
 
 impl Source<'_, '_> {
     pub(super) fn packet(&mut self, op: usize, provided: bool) -> Option<Id> {
-        let mut fields = Product::new();
         let record = self.g.port();
-        self.d
-            .effects
-            .catalog
-            .packet_bounds(op, |key, bound, optional| {
-                if optional {
-                    self.g
-                        .optional
-                        .entry(record)
-                        .or_default()
-                        .insert(key.clone());
-                }
-                let id = if provided {
-                    self.g.literal(bound)
-                } else {
-                    let id = self.g.port();
-                    self.g.require(id, bound);
-                    id
-                };
-                fields.insert(key, id);
-            })?;
-        self.g.product(record, fields, provided);
+        products::shape(
+            self.g,
+            record,
+            self.d.effects.catalog.signature(op),
+            provided,
+        )?;
         Some(record)
     }
 

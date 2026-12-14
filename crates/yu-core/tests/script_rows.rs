@@ -16,6 +16,8 @@ mod dependencies;
 mod fields;
 #[path = "script_rows/modules.rs"]
 mod modules;
+#[path = "script_rows/nested.rs"]
+mod nested;
 #[path = "script_rows/products.rs"]
 mod products;
 #[path = "script_rows/spreads.rs"]

@@ -309,13 +309,32 @@ catch (test {flag:true,opt:7}): log::emit(), k -> 0
 既定値はそれより左で束縛した値を参照できる。必須と宣言したフィールドに
 既定値を付けると型エラーになる。
 
-操作のレコード引数はフィールドごとに存在を保存する。行推論で扱うフィールドは
-スカラーと unit に限る。一般の入れ子のレコードを操作の型に書くことには未対応。
-通常終了の値は入れ子のレコードや組も分解できる。
+操作のレコード引数はフィールドごとに存在を保存する。操作の引数にも通常終了の
+値にも、レコードと組を入れ子にできる。操作の引数で行推論が扱う末端の型は
+スカラーと unit に限る。
 [CLI のテスト](../crates/yu-core/tests/script_rows/fields.rs) と
 [Lean の実行例](../lean/Fresh/ScriptFieldExamples.lean)で上の三つの結果を検査する。
 [Lean の定理](../lean/Fresh/ScriptFieldHandler.lean)は型の付いた式から
 既定値・guard・腕・再開の行を集め、実行で外に出る要求をその推論結果で抑える。
+
+```yulang
+act q:
+    our take: {child?: {x?: int}} -> int
+act ask:
+    our get: () -> int
+our pick b = catch (if b: q::take {child:{},} else: q::take {}):
+    q::take {child:{x=ask::get()}}, k -> x
+    q::take _, k -> 31
+catch (pick false): ask::get(), k -> 0
+catch (pick true): ask::get(), k -> k 2 + k 4
+```
+
+`pick` は `bool -> [ask] int`。親の `child` がなければ二番目の腕が 31 を返す。
+親があって `x` がなければ既定値の要求が出て、外側で二度再開した和の 6 を返す。
+宣言を `{child?: {x: int}}` とすると、`{}` は渡せるが `{child:{},}` は渡せない。
+この場合は `x` への既定値も書けない。
+[入れ子のテスト](../crates/yu-core/tests/script_rows/nested.rs)と
+[Lean の定理と実行例](../lean/Fresh/ScriptNestedFields.lean)を参照。
 
 ## ユーザー定義の shallow handler
 

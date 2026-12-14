@@ -10,43 +10,60 @@ pub(super) fn annotate(
     group: Node,
     input: bool,
 ) -> Option<()> {
+    let signature = effects::packet::Payload::product(&group, d.types_at(&group)).ok()?;
+    shape(g, id, &signature, false)?;
+    if input {
+        // The body must admit every well-typed value, including all
+        // combinations of missing fields at each level.
+        let sample = g.port();
+        shape(g, sample, &signature, true)?;
+        g.flow(sample, id);
+    }
+    Some(())
+}
+
+// Senders must supply every required path. A handler may assume only
+// the declared shape, including when the syntactic arm has no sender.
+pub(super) fn shape(
+    g: &mut Graph,
+    id: Id,
+    signature: &effects::packet::Payload,
+    provided: bool,
+) -> Option<()> {
+    use effects::packet::{Column, Payload};
     let mut fields = Product::new();
-    let sample = input.then(|| g.port());
-    let mut actual = Product::new();
-    for field in group.children() {
-        if field.kind() == K::NamedRecordTypeClose {
-            continue;
+    let mut visit = |key: Field, col: &Column| {
+        if col.optional {
+            g.optional.entry(id).or_default().insert(key.clone());
         }
-        if field.kind() != K::TypeRecordField {
-            return None;
-        }
-        let (name, optional) = syntax::field_name(&field).ok()?;
-        let key = Field::Name(name);
-        let bound = primitive(d, &one(&field, K::TypeExpression).ok()?)?;
-        let item = g.port();
-        g.require(item, bound);
-        if fields.insert(key.clone(), item).is_some() {
-            return None;
-        }
-        if let Some(s) = sample {
-            // When present, the field must be handled at its declared
-            // type. An incompatible test cannot silently force absence.
-            actual.insert(key.clone(), g.literal(bound));
-            if optional {
-                g.optional.entry(s).or_default().insert(key.clone());
+        let item = if let Some(nested) = col.nested() {
+            let port = g.port();
+            shape(g, port, nested, provided)?;
+            port
+        } else if provided {
+            g.literal(col.bound()?)
+        } else {
+            let port = g.port();
+            g.require(port, col.bound()?);
+            port
+        };
+        fields.insert(key, item);
+        Some(())
+    };
+    match signature {
+        Payload::Tuple(items) => {
+            for (index, col) in items.iter().enumerate() {
+                visit(Field::Index(index), col)?;
             }
         }
-        if optional {
-            g.optional.entry(id).or_default().insert(key);
+        Payload::Record(items) => {
+            for (name, col) in items.iter() {
+                visit(Field::Name(name.clone()), col)?;
+            }
         }
+        _ => return None,
     }
-    g.product(id, fields, false);
-    // The body must accept every instance of the annotated record,
-    // including one where none of the optional keys are present.
-    if let Some(s) = sample {
-        g.product(s, actual, true);
-        g.flow(s, id);
-    }
+    g.product(id, fields, provided);
     Some(())
 }
 
