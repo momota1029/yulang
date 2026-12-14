@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const resume = process.env.ROWS_RESUME === "1";
+const state = process.env.ROWS_STATE === "1";
 const reinstall = process.env.ROWS_REINSTALL === "1";
 const first = process.env.ROWS_ONCE === "1";
 const iterate = first || process.env.ROWS_EACH === "1";
@@ -17,9 +18,10 @@ if (typedBaseline) assert.ok(iterate);
 const collect = iterate || process.env.ROWS_COLLECT === "1";
 const joins = process.env.ROWS_JOINS === "1";
 const conditions = process.env.ROWS_CONDITIONS === "1";
-const rerun = (resume || reinstall || collect || joins || conditions) && process.env.ROWS_EDIT !== "1";
+const executable = resume || state || reinstall || collect || joins || conditions;
+const rerun = executable && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
-const count = joins ? 16 : resume || reinstall || collect || conditions ? 32 : ranges ? 2 : 256;
+const count = joins ? 16 : executable ? 32 : ranges ? 2 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 // Mode 1 compares pre-inference and presence-sensitive builds.
 // Mode 2 compares the latter against the arrow contract.
@@ -31,7 +33,7 @@ const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
 const nested = process.env.ROWS_NESTED === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, ranges, nested, joins, conditions].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, state, reinstall, collect, ranges, nested, joins, conditions].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -103,6 +105,13 @@ both false false
     : collect ? "our gather (x:[nondet] _) = nondet::list x\n"
     + names.map(name => `our ${name} () = gather (if nondet::branch(): 1 else: 2)`).join("\n")
     + "\n" + names.map(name => name + "()").join("\n")
+    : state ? `act ask:
+    our get: () -> int
+my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> k n
+    v -> 99
+` + names.map(name => `our ${name} () = h(ask::get() + ask::get(), 20)`).join("\n")
+    + "\n" + names.map(name => `catch ${name}(): ask::get(), j -> j 22`).join("\n")
     : reinstall ? `act ask:
     our get: () -> int
 our loop (x:[ask] _) = catch x:
@@ -174,7 +183,9 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         assert.equal(JSON.parse(pg.run("say 0")).stdout, "0\n");
         // Compile once outside the timer. rerun executes the image again
         // even when the input matches the preceding successful execution.
-        const repeats = rerun ? 50 : 5;
+        // The state case only takes tens of microseconds once optimized.
+        // Give it a longer batch to amortize timer and compilation noise.
+        const repeats = rerun ? (state ? 1000 : 50) : 5;
         if (rerun) assert.equal(JSON.parse(pg.run(program)).error, null);
         let elapsed = 0;
         for (let edit = 1; edit <= repeats; edit++) {
@@ -184,14 +195,16 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
             elapsed += now() - t;
             assert.equal(result.error, null);
             assert.equal(result.cached, rerun);
-            if (resume || reinstall || collect || joins || conditions) {
+            if (executable) {
                 assert.equal(result.replayed, false);
                 const roots = conditions ? Array(count).fill("7") : joins ? Array(count).fill(["4", "9", "3"]).flat()
-                    : Array(count).fill(first ? "opt::just 1" : collect ? "[1, 2]" : reinstall ? "14" : "5");
+                    : Array(count).fill(first ? "opt::just 1" : collect ? "[1, 2]" : reinstall ? "14" : state ? "42" : "5");
                 if (!rerun) roots.push("()");
                 assert.deepEqual(result.roots, roots);
                 assert.equal(result.stdout, rerun ? "" : edit + "\n");
-                assert.deepEqual(result.types, conditions ? [
+                assert.deepEqual(result.types, state
+                    ? names.map(name => [name, i === 0 ? null : "() -> [ask] int"])
+                    : conditions ? [
                     ["choose", i === 0 ? null : "'a -> int where 'a: Fold(item = ('b & float))"],
                 ] : collect ? [
                     ["gather", i === 0 && !typedBaseline ? null : first
@@ -226,7 +239,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, iterate, first, ranges, nested, joins, conditions, rerun, cpu, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, state, reinstall, collect, iterate, first, ranges, nested, joins, conditions, rerun, cpu, ms}));
         if (sample) samples[i].push(ms);
     }
 }

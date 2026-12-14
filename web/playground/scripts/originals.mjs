@@ -216,7 +216,35 @@ go()`, []],
     $n
 go()`, []],
 ];
-const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control];
+const askState = "act ask:\n    our get: () -> int\n";
+const shallow = "'a ['r[ask]] -> int -> ['r] ('a | int)";
+const closed = "any [ask, 'r] -> int -> ['r] int";
+const handlers = [
+    ...[
+        ["k n", "99", shallow, "() -> [ask] int"],
+        ["h(k 1, n*10+1) + h(k 2, n*10+2) + n", "n", closed, "() -> int"],
+        ["ask::get()", "99", "any [ask, 'r] -> int -> ['r, ask] int", "() -> [ask] int"],
+        ["n", "99", closed, "() -> int"],
+    ].map(([arm, value, ty, run]) => [askState + `our h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> ${arm}
+    v -> ${value}
+our run () = h(ask::get()+ask::get(), 2)
+catch run(): ask::get(), j -> j 22`, [["h", ty], ["run", run]]]),
+    [askState + `my h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> k n
+    v -> 99
+our delay (x: [ask] _) = h x
+our relay (x: [ask] _) = delay x 20
+catch relay(ask::get() + ask::get()): ask::get(), j -> j 22`,
+        [["delay", shallow], ["relay", "'a ['r[ask]] -> ['r] ('a | int)"]]],
+    [askState + `our h(n: int, x: [ask] _) = catch x:
+    ask::get(), k -> h(n+1, k n)
+    v -> (v,n)
+our visit (x: [ask] _) = h(4,x)
+visit (ask::get()+ask::get())`,
+        [["h", "int -> 'a [ask, 'r] -> ['r] ('a, int)"], ["visit", "'a [ask, 'r] -> ['r] ('a, int)"]]],
+];
+const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers];
 for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
@@ -243,7 +271,7 @@ for (const flag of [true, false]) {
         {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
 }
 playground.free();
-console.log("Iteration, enums, conditions and folds:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
+console.log("Iteration, enums, conditions, folds and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.
