@@ -111,6 +111,7 @@ import Fresh.ScriptColumns
 import Fresh.ScriptSuffix
 import Fresh.ScriptMultiplicity
 import Fresh.ScriptShallowClient
+import Fresh.ScriptReplaySource
 import Fresh.ScriptOrder
 import Fresh.ScriptOrigin
 import Fresh.ScriptDependencies

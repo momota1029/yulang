@@ -661,6 +661,12 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.Multiplicity.Client.safe
 #print axioms Fresh.ScriptSuffix.Multiplicity.Client.exact
 #print axioms Fresh.ScriptSuffix.Multiplicity.Client.published
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.iteration
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.guard
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.checked
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Block.verified
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Block.observed
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Block.accepted
 #print axioms Fresh.ScriptOrder.site
 #print axioms Fresh.ScriptOrder.prefix_path
 #print axioms Fresh.ScriptOrder.suffix_path
