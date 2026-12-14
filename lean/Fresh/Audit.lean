@@ -447,6 +447,12 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Each.Iteration.residual
 #print axioms Fresh.Effect.ScriptRows.Each.Iteration.execution
 #print axioms Fresh.Effect.ScriptRows.Each.Iteration.full
+#print axioms Fresh.Effect.ScriptRows.Once.safe
+#print axioms Fresh.Effect.ScriptRows.Once.bind
+#print axioms Fresh.Effect.ScriptRows.Once.exact
+#print axioms Fresh.Effect.ScriptRows.Once.execution
+#print axioms Fresh.Effect.ScriptRows.Once.first
+#print axioms Fresh.Effect.ScriptRows.Once.iteration
 #print axioms Fresh.ScriptList.Columns.field
 #print axioms Fresh.ScriptList.Columns.unpack
 #print axioms Fresh.ScriptList.Columns.combine

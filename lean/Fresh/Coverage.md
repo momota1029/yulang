@@ -1139,6 +1139,15 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 同じ継続の複数回の利用では経路ごとに費用が発生する。
 無限木全般の停止性、外部要求への応答、Rust の命令列への変換は含まない。
 
+[ScriptOnce](ScriptOnce.lean) の `safe` は、外部要求へのすべての応答に
+同じ待機列を渡し、任意の有限回の転送の後でも行と値の上界を保つ。
+`execution` は [ScriptCollectorCheck](ScriptCollectorCheck.lean) の検査を
+通った制約について、その上界が必要十分であることを示す。直接の計算引数には
+値型の元を一つ仮定する。`iteration` は `(each xs).once` で引数の計算が
+自然数の有限列を返す場合を扱い、空列が使えるため要素型は空でもよい。
+分岐で先に試す応答は 0 とする。`first` は純粋な列に対する結果を
+`List.head?` に結び付ける。ソースからの制約生成と VM の実装は仮定に残る。
+
 [ScriptFair](ScriptFair.lean) の `exact` と `fair` は、解の列を引数の位置で
 入れ替えたときの各観測を [LogicFair](LogicFair.lean) の `interleave` に結び付け、
 各解の出現位置の上界を与える。`overlap` と `same_code` は、同じコードを再開して
