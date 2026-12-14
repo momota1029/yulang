@@ -51,7 +51,7 @@ fn selector(node: &Node) -> Option<String> {
     (name != "_").then_some(name)
 }
 
-fn binder(node: &Node) -> Option<String> {
+pub(super) fn binder(node: &Node) -> Option<String> {
     let id = node
         .first_child()
         .filter(|p| p.kind() == K::IdentifierPattern)?;
@@ -59,7 +59,7 @@ fn binder(node: &Node) -> Option<String> {
     (name != "_" && tokens(&id).count() == 1).then_some(name)
 }
 
-fn reference(node: &Node) -> Option<String> {
+pub(super) fn reference(node: &Node) -> Option<String> {
     identifier(&one(&strip(node).ok()?, K::IdentifierExpression).ok()?).ok()
 }
 

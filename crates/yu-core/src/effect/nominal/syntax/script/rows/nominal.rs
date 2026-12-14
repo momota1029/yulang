@@ -69,6 +69,8 @@ impl Scheme {
             #[cfg(test)]
             state_report: None,
             #[cfg(test)]
+            context_report: None,
+            #[cfg(test)]
             sequence: None,
             #[cfg(test)]
             shared_report: None,

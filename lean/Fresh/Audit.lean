@@ -432,6 +432,15 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Sequence.link
 #print axioms Fresh.Effect.ScriptRows.Sequence.least
 #print axioms Fresh.Effect.ScriptRows.Sequence.principal
+#print axioms Fresh.Effect.ScriptRows.Context.unfold_request
+#print axioms Fresh.Effect.ScriptRows.Context.simulate
+#print axioms Fresh.Effect.ScriptRows.Context.correspondence
+#print axioms Fresh.Effect.ScriptRows.Context.sound
+#print axioms Fresh.Effect.ScriptRows.Context.principal
+#print axioms Fresh.Effect.ScriptRows.Context.Source.Expr.compile
+#print axioms Fresh.Effect.ScriptRows.Context.Source.Report.request
+#print axioms Fresh.Effect.ScriptRows.Context.Source.Report.principal
+#print axioms Fresh.Effect.ScriptRows.Context.Source.Report.link
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

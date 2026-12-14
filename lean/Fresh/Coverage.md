@@ -1226,6 +1226,23 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 できる。`Expr.correct` と `Decl.correspondence` は直接評価と `Code` への変換後の
 実行の一致を示す。`Decl.execution` は式と行グラフの検査から直接評価の行を導く。
 
+[ScriptContext](ScriptContext.lean) は `h (k a + 2)` のように、再開の後に
+純粋な計算を行う引数を扱う。`unfold_request` は、浅い継続と、その結果に
+関数を適用する計算全体の再設置を区別する。`correspondence` は、各回の
+関数を捕捉済みの列の末尾に積む `ScriptHandlerState.execute` と要求木が
+一致することを示す。通常の腕は列を適用し終えた値を一度だけ受け取る。
+`sound` は腕からの送信も含む上界を与える。`principal` が最小性を示すのは、
+腕が新たな要求を出さず、許可したのに行から引かなかった操作には腕から
+外れる引数がある場合である。保護された要求はそのまま残る。
+
+[ScriptContextSource](ScriptContextSource.lean) の照合では、
+[Rust の宣言](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state/context.rs)
+から許可、操作、再開の応答、自然数の加算と乗算を取り出す。
+[検査](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/context.rs)
+は特殊化前の各宣言で行の最小性を調べ、同じ操作を二度呼ぶ計算を Lean で評価する。
+Rust の構文木からの取り出し、VM の命令への変換、整数型の選択と演算の
+正しさはこの証明に含まれない。
+
 [ScriptStored](ScriptStored.lean) は、計算で得た一つの handler を複数の箇所で
 使う場合に、各箇所の入力行を共有する。`Report.shared_exact` は、共有後の結果が
 各箇所の結果と腕で発生する要求の和であることを示す。使う箇所が空でも腕の要求は

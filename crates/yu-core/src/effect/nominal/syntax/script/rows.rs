@@ -44,6 +44,8 @@ pub struct Scheme {
     #[cfg(test)]
     state_report: Option<Box<str>>,
     #[cfg(test)]
+    context_report: Option<Box<str>>,
+    #[cfg(test)]
     sequence: Option<Box<sequence::Source>>,
     #[cfg(test)]
     shared_report: Option<Box<str>>,
