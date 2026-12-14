@@ -33,6 +33,64 @@ a() 0"
 }
 
 #[test]
+fn a_record_default_keeps_its_effect_at_the_binding_stage_only_on_absence() {
+    let src = &format!(
+        r#"{ASK}our pick {{child={{x:ask::get(),}}}} y = child
+our skip () = pick(child=true)
+our part () = pick {{}}
+our relay r y = pick r y
+our missing () = (relay(0)).x
+our supplied () = relay(1, child="ok")
+outer (missing())
+supplied()
+skip() 0"#
+    );
+    check(
+        src,
+        &[
+            ("pick", "{child?: 'a} -> [ask] any -> ('a | {x: int})"),
+            ("skip", "() -> any -> bool"),
+            ("part", "() -> [ask] any -> {x: int}"),
+            ("relay", "{child?: 'a} -> any -> [ask] ('a | {x: int})"),
+            ("missing", "() -> [ask] int"),
+            ("supplied", "() -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["99", "\"ok\"", "true"]
+    );
+}
+
+#[test]
+fn projecting_a_pattern_default_keeps_the_requirement_on_both_sources() {
+    let src = r#"our read s {child=s} = child.name
+our left () = read {name:"ok",} {child:{name:true,},}
+our right () = read {name:"ok",} {}
+left()
+right()"#;
+    check(
+        src,
+        &[
+            ("read", "{name: 'a} -> {child?: {name: 'b}} -> ('a | 'b)"),
+            ("left", "() -> bool"),
+            ("right", "() -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "\"ok\""]
+    );
+    let bad = "our read s {child=s} = child.name\nour bad () = read {} {child:{name:true,},}";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn omission_and_named_packing_are_fresh_per_application() {
     let src = &format!(
         "{ASK}our pick {{x=ask::get()}} y = x

@@ -62,14 +62,40 @@ pub(super) struct Graph {
 }
 
 impl Graph {
+    // The open definition imposed this demand on both payloads.
+    // Keep that requirement even if the field is supplied. Neither
+    // the fallback's result nor its effects flow to the caller here.
+    pub(super) fn check_default(&mut self, link: &Choice<Ty>, from: Id) {
+        let (value, demand) = match (&link.to, self.ports[from].arrow) {
+            (Ty::Arrow(_, _, out), Some(a)) if link.thunk => (a.output, out.as_ref()),
+            _ => (from, &link.to),
+        };
+        if matches!(demand, Ty::Product(..) | Ty::Input(_, Some(_))) {
+            let check = Instance::default().open(self, demand, false);
+            self.flow(value, check);
+        }
+    }
+
     // With a field or scalar demand, both alternatives still have to
     // meet it. Only defer choices whose target is a free output leaf.
     pub(super) fn include_default(&mut self, open: &Graph, d: &Choice<Id>) {
-        if d.missing.is_some() && open.products.contains_key(&d.from) && open.free_leaf(d.to) {
-            self.product_bounds.entry(d.to).or_default().push(d.from);
+        let thunks = if d.thunk {
+            self.ports[d.from].arrow.zip(self.ports[d.to].arrow)
         } else {
+            None
+        };
+        let (source, target) = thunks.map_or((d.from, d.to), |(a, b)| (a.output, b.output));
+        if d.missing.is_none() || !open.products.contains_key(&source) || !open.free_leaf(target) {
             self.flow(d.from, d.to);
+            return;
         }
+        if let Some((a, b)) = thunks {
+            // Decompose the private arrow as in align_products, keeping
+            // the structural lower bound separate from its activation.
+            self.flow(b.input, a.input);
+            self.forward(a.latent, b.latent);
+        }
+        self.product_bounds.entry(target).or_default().push(source);
     }
 
     fn free_leaf(&self, id: Id) -> bool {

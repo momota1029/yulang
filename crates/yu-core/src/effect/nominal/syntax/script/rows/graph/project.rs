@@ -128,6 +128,7 @@ impl Graph {
                 .defaults
                 .iter()
                 .map(|d| Choice {
+                    thunk: d.thunk,
                     // Other SCC members are internal to this signature.
                     // Only this root's negative inputs are substituted.
                     missing: d.missing.as_ref().map(|keys| {

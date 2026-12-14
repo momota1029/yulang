@@ -21,6 +21,9 @@ pub(super) enum Origin {
 
 #[derive(Clone, Debug)]
 pub(super) struct Choice<T> {
+    // Pattern defaults carry their immediate row on a private arrow.
+    // A spread can have a function payload without this extra layer.
+    pub thunk: bool,
     // None: some path definitely lacks the field. An empty disjunction
     // means every path supplies it. Otherwise retain the open sources.
     pub missing: Option<Vec<(Id, Field)>>,
@@ -52,13 +55,8 @@ impl Template {
         for link in &self.defaults {
             let from = instance.open(g, &link.from, true);
             let to = instance.open(g, &link.to, false);
-            // The open definition imposed this demand on both payloads.
-            // Recheck the fallback even when a supplied field wins here.
-            // Its type and latent rows must not enter the selected result.
-            if link.missing.is_some() && matches!(link.to, Ty::Product(..) | Ty::Input(_, Some(_)))
-            {
-                let check = Instance::default().open(g, &link.to, false);
-                g.flow(from, check);
+            if link.missing.is_some() {
+                g.check_default(link, from);
             }
             edges.push((from, to));
         }
@@ -71,7 +69,12 @@ impl Template {
             if missing.is_none() {
                 g.flow(from, to);
             } else {
-                g.defaults.push(Choice { missing, from, to });
+                g.defaults.push(Choice {
+                    thunk: link.thunk,
+                    missing,
+                    from,
+                    to,
+                });
             }
         }
         root
@@ -122,6 +125,7 @@ impl Graph {
         self.flow(result, value);
         self.optional.entry(record).or_default().insert(key.clone());
         self.defaults.push(Choice {
+            thunk: conditional_row.is_some(),
             missing: Some(vec![(record, key)]),
             from,
             to,
