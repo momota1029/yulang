@@ -107,6 +107,14 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Omission.wait
 #print axioms Fresh.Effect.ScriptRows.Omission.positions
 #print axioms Fresh.Effect.ScriptRows.Omission.inferred
+#print axioms Fresh.Effect.ScriptRows.Contract.exact
+#print axioms Fresh.Effect.ScriptRows.Contract.pattern
+#print axioms Fresh.Effect.ScriptRows.Contract.domain
+#print axioms Fresh.Effect.ScriptRows.Contract.strict
+#print axioms Fresh.Effect.ScriptRows.Contract.universal
+#print axioms Fresh.Effect.ScriptRows.Contract.inferred
+#print axioms Fresh.Effect.Dot.conflict_exact
+#print axioms Fresh.Effect.Dot.conflict_ambiguous
 #print axioms Fresh.Effect.ScriptRows.Spreads.lookup
 #print axioms Fresh.Effect.ScriptRows.Spreads.accepts_tail
 #print axioms Fresh.Effect.ScriptRows.Spreads.split

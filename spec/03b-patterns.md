@@ -73,6 +73,7 @@ case config:
 - default（`port = 80`）は、その field が型の上で省略可能（`port?: int`）なときだけ書ける。必須の field に default を書いたらエラー（欠けることがないため）。
   pattern に default を書くと、推論が自動的にその field を省略可能（`port?: int`）にする（確定, 2026-11-04）。省略可能な field の型表記は章4.3・章7.5 で扱う。
 - default は field が欠けているときに評価される。そのため pattern の照合そのものが effect を持ちうる。
+- **引数の default と関数の型**（確定、2026-12-14、ユーザーの設計判断）。関数の型を推論するときは、省略可能な field の値と default の値の両方を束縛先へ流し、default の effect をこの record を受け取る段の行に含める。呼び出し側では関数の矢印を具体化する。field を明示しても、関数の実装に立ち戻って default 由来の値型や effect を消さない。例えば `my h {n=ask::get()} x = n` で `get` が `int` を返すとき、`h` の型は `{n?: 'a} -> [ask] any -> ('a | int)` である。`h(2,n=true)` の型は `[ask] (bool | int)` であり、実行時には `get` を呼ばずに `true` を返す。部分適用 `h(n=true)` でもこの段で `[ask]` を数え、得られた関数の適用時には再び数えない。
 - **default の式からは、同じ pattern でそれまでに照合して束縛した名前が見える**（確定, 2026-11-06）。照合は field の記述順（左から右）に進み、先に束縛された名前は、後ろの default の式で使える。同名なら、pattern の束縛が外側の名前を隠す。field の記述順が名前解決にも影響するが、未使用の束縛の警告や型エラーで気づける。or pattern の各枝は、それぞれ自分の枝の束縛だけを見る。 **pattern は記述順に照合され、先行する部分が合わなければ、その arm の残りは打ち切られる**（確定, 2026-11-06）。後ろの default の式は評価されず、その effect も起きない。
 
 必須の意味の例（optional な入力に、default なしの field で照合する）:
