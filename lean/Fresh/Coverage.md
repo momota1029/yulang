@@ -806,6 +806,14 @@ spread がある位置の spread にだけエラーが付くことを示し、`c
 `integers` は各テストがこれらの境界との比較だけに依存することを仮定して、
 全整数についての網羅性と有限個の部分問題の同値を示す。構文からのテスト抽出は含まない。
 
+[ProductMatrix](ProductMatrix.lean) はこの分割を任意の有限個の列に適用する。
+各列は真偽値または整数区間の選言を検査し、省略可能な列には欠損時の判定を
+腕ごとに与える。`coverage` は検査の成功と、全ての列の値の組に対して
+少なくとも一つの guard なしの腕が合うことの同値を示す。整数では比較に
+必要な境界を各腕から集める。`balance` と `selected` は境界で開始・終了する
+区間の本数をまとめて反映すると、同じ腕の区間が重なってもその腕の選択が
+区間の選言と一致することを示す。Rust の走査順、疎な表や重複排除の実装は含まない。
+
 [ScriptFieldMatch](ScriptFieldMatch.lean) は §3b.3 と §5.2 の record の腕を
 記述順に照合する。存在する field では既定値を評価せず、欠けた field に
 既定値がなければ以降の照合を打ち切る。既定値の式はそれまでの束縛を使う。
@@ -814,6 +822,18 @@ field を反駁不能な形で読む腕は成功することを示す。`dispatc
 次の腕への経路を上界から省けることを示す。`compiled` は存在ビットと値を
 格納した packet の復元前後で、既定値の要求と再開を含む照合の trace が等しい
 ことを示す。field の型、純粋なテストと束縛、送信元ごとの正しい配置を仮定する。
+
+[ScriptNormalArms](ScriptNormalArms.lean) は通常終了の複数の腕を、後述の
+`Handler.value` に置ける式に変換する。既定値と guard は要求を発生させうる。
+`independent` は網羅性の検査に成功すると、全腕を通過した先で返す値をどう
+変えても handler の trace が等しいことを示す。`inferred` はその一方で推論した
+上界がもう一方の実行でも成立することを示す。列上で合う腕の各 field が実入力で
+成功する条件 `Reflects` を仮定する。値が未知の既定値はどの再開値でも
+テストが成功するときに限り、欠損を覆う根拠にできる。
+[ScriptBooleanCoverage](ScriptBooleanCoverage.lean) の `checked` は、全 field 名を
+列挙した真偽値のレコードでこの対応も導く。束縛環境は unit で、純粋な既定値は
+その唯一の環境で調べる。整数や入れ子の列を構文から抽出する証明は含まない。
+いずれも操作の腕から key を引く §5.2 の条件は変えない。
 
 [ScriptFieldHandler](ScriptFieldHandler.lean) はこの照合を操作の腕に組み込み、
 [ScriptClauseInference](ScriptClauseInference.lean) の値型・符号付き行の同時推論に渡す。

@@ -297,6 +297,17 @@ open Fresh
 #print axioms Fresh.ProductCoverage.bits
 #print axioms Fresh.ProductCoverage.representative
 #print axioms Fresh.ProductCoverage.integers
+#print axioms Fresh.ProductCoverage.Matrix.hit_iff
+#print axioms Fresh.ProductCoverage.Matrix.balance
+#print axioms Fresh.ProductCoverage.Matrix.selected
+#print axioms Fresh.ProductCoverage.Matrix.exhaustive
+#print axioms Fresh.ProductCoverage.Matrix.coverage
+#print axioms Fresh.Effect.Packet.FieldMatch.Normal.passes
+#print axioms Fresh.Effect.Packet.FieldMatch.Normal.independent
+#print axioms Fresh.Effect.Packet.FieldMatch.Normal.inferred
+#print axioms Fresh.Effect.Packet.FieldMatch.Normal.Boolean.checked
+#print axioms Fresh.Effect.Packet.FieldMatch.Normal.Boolean.total
+#print axioms Fresh.Effect.Packet.FieldMatch.Normal.Boolean.hole
 #print axioms Fresh.ScriptPoly.exact
 #print axioms Fresh.ScriptPoly.argument
 #print axioms Fresh.ScriptPoly.sequence

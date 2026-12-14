@@ -6,7 +6,7 @@ import Std
     inclusive upper bound. None denotes the region below all cuts. -/
 namespace Fresh.ProductCoverage
 
-variable {A B C : Type}
+variable {A C : Type} {B : Type u}
 
 def Covers (rows : List B) (matchesAt : B → A → Bool) (rest : B → C → Prop) :=
   ∀ x y, ∃ row ∈ rows, matchesAt row x ∧ rest row y
