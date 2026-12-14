@@ -349,7 +349,31 @@ our ratio x y = x/y
 our show x = x.add
 (plus 1 3,same "abc",square 2,ratio 1 2,show 3 4)`,
 ];
-const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers, ...stored,
+const consoleHandlers = [
+    [`our listen (a:[out] _) = catch a:
+    out::write s,k -> s
+    _ -> ""
+our writer () = say 42
+our main () = listen (writer ())
+main ()`,
+        [["listen", "any [out, 'r] -> ['r] str"], ["writer", "() -> [out] ()"], ["main", "() -> str"]]],
+    [`our write ()=say 7
+our relay (x:[out] _)=catch x: out::write s,k -> relay (k ())
+our main () = relay {write ();say 8}
+main ()`,
+        [["write", "() -> [out] ()"], ["relay", "'a [out, 'r] -> ['r] 'a"], ["main", "() -> ()"]]],
+    [`our log x=say x
+our write s=out::write s
+our line s=println s
+our plain s=print s`, null],
+    [`our log x=x.say
+our show_it x=x.show
+my listen (a:[out] _) = catch a:
+    out::write s,k -> s
+    _ -> ""
+(listen (log true),show_it 7)`, null],
+];
+const probes = [...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers, ...stored,
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
     const result = JSON.parse(playground.run(source));
@@ -365,6 +389,8 @@ for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
     const values = baseline.results.map(r => prefix + r.value);
+    // The console cases capture every write before it reaches the host.
+    if (consoleHandlers.some(([s]) => s === source)) assert.equal(baseline.stdout, "", source);
     // For unanchored arithmetic the two versions agree on the complete
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));

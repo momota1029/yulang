@@ -302,6 +302,36 @@ for (const [file, expected] of [
         }
     }
 }
+// The named selector suspends first. Resuming it in opposite branches
+// changes which side of the marker contains the forwarded write.
+for (const [choice, expected] of [["silent else: id", "9\n7\n"], ["id else: silent", "7\n9\n"]]) {
+    const output = run(`act sel:
+    our pick: () -> bool
+my silent (x:[out] _)=catch x: out::write _,k -> silent(k())
+my id x=x
+our h {on=true}=if on: ${choice}
+our log ()=h(say 7,on=sel::pick())
+my both(x:[sel] _)=catch x: sel::pick(),k -> {k true; say 9; k false}
+both (log ())`);
+    assert.equal(output.error, null);
+    assert.deepEqual(output.types, [["h", "{on?: bool} -> 'a ['e[out, 'e]] -> ['e] 'a"],
+        ["log", "() -> [out, sel] ()"]]);
+    assert.equal(output.stdout, expected);
+    assert.deepEqual(output.roots, ["()"]);
+}
+const shallowConsole = `our log x=say x
+our relay (a:[out] _)=catch a: out::write s,k -> {k ();k ()}
+our main ()=relay {log 1; log 2}
+main ()`;
+for (const cached of [false, true]) {
+    const output = run(shallowConsole);
+    assert.equal(output.cached, cached);
+    assert.equal(output.error, null);
+    assert.deepEqual(output.types, [["log", "'a -> [out] () where 'a: Display"],
+        ["relay", "'a ['r[out]] -> ['r] 'a"], ["main", "() -> [out] ()"]]);
+    assert.equal(output.stdout, "2\n2\n");
+    assert.deepEqual(output.roots, ["()"]);
+}
 for (const cached of [false, true]) {
     const output = run("say 42\nsay: 1 / 0");
     assert.equal(output.cached, cached);

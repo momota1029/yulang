@@ -1263,7 +1263,52 @@ Yulang3 の「同じ入力」は結果を再利用する。VM の再実行はコ
 3 組の中央値と範囲を示した。計測器の経過時間は 9.14 秒。
 
 ```sh
-timeout 145s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "crates/yu-core/src/effect/nominal/syntax/script/old-js" --captured
+timeout 145s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "$d/old-js" --captured
+```
+
+### 標準出力を捕捉する handler
+
+[`--console-handler` の例](scripts/compare.mjs)では `log x = say x` が送る
+`out::write` を捕捉し、文字列をそのまま返す。両版とも `log` の型は
+`'a -> [out] () where 'a: Display`、`main` は `() -> str` である。
+引数を 42 から 10–14 に変え、改行を含む各文字列が返り、標準出力に
+書き込まれないことを測定ごとに検査した。
+
+| release Wasm | 編集 (µs) | 同じ入力 (µs) | VM の再実行 (µs) |
+|---|---:|---:|---:|
+| Yulang2 軽量版 | 17,556.72 (16,493.14–17,825.30) | 32.77 (32.31–39.56) | 測定不可 |
+| Yulang3 `62180228c` | 458.39 (454.10–485.45) | 22.41 (17.67–23.12) | 5.32 (5.19–6.81) |
+
+編集には型検査と実行を含む。同じ入力では新版は結果を再利用する。
+旧版では VM だけの再実行を指定できない。各組で Wasm インスタンスを
+新しくし、編集 5 回、同じ入力 32 回、再実行 32 回の各平均を取った。
+予熱 1 組を除く 3 組の中央値と範囲を示す。経過時間は 6.73 秒。
+
+出力を捕捉しない場合の負荷は、関数を返す handler を 32 個使う
+[`ROWS_RETURN` の例](scripts/rows.mjs)で比較した。呼び出しスレッドの
+CPU 時間を測り、編集は 5 回、コンパイル済みの再実行は 1,000 回の平均を
+取った。表の各値は予熱 1 組を除く 5 組の中央値と範囲である。
+
+| release Wasm | 編集 (ms) | VM の再実行 (µs) |
+|---|---:|---:|
+| 変更前 `3d37e4c60` | 5.90 (5.65–6.66) | 42.39 (40.19–49.76) |
+| 出力関数を動的に呼ぶ試作 | 6.23 (5.85–6.79) | 41.13 (32.25–53.61) |
+| 変更後 `62180228c` | 5.90 (5.49–6.56) | 40.35 (34.09–46.54) |
+
+最初の変更前と試作だけの比較では再実行が 40.98 µs と 46.28 µs だった。
+出力関数を直接渡す版を加えて順序を入れ替えるとその差は再現せず、三者の
+範囲は重なった。変更後の Wasm は 5,332,248 バイトで、変更前から 69,381
+バイト増えた。三者の計測時間は 2 プロセスで計 4.57 秒。以下は公開した
+変更前と変更後のビルドで同じ入力を測る手順である。
+
+2026-12-15 JST、Core i7-12700 の論理 CPU 8、Node.js v26.14.0。
+どちらの計測器も応答の JSON の読み取りを含む。
+
+```sh
+timeout 145s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "$d/old-js" --console-handler
+for edit in 1 0; do
+  ROWS_CPU=1 ROWS_RETURN=1 ROWS_EDIT="$edit" timeout 95s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$current"
+done
 ```
 
 ## 非決定探索とツアー

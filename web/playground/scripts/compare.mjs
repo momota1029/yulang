@@ -75,6 +75,18 @@ function onceCase() {
     return {label: "once", source, expected: "just (3, 4, 5)", edits};
 }
 
+function consoleCase() {
+    const source = `our log x=say x
+my listen (a:[out] _) = catch a:
+    out::write s,k -> s
+    _ -> ""
+our main ()=listen (log 42)
+main ()`;
+    const edits = Array.from({length: 5}, (_, i) =>
+        [source.replace("42", String(i + 10)), JSON.stringify((i + 10) + "\n")]);
+    return {label: "console-handler", source, expected: JSON.stringify("42\n"), edits};
+}
+
 function capturedCase() {
     const source = `act ask:
     our get: () -> int
@@ -138,8 +150,9 @@ const text = process.argv[3] === "--text";
 const fold = process.argv[3] === "--fold";
 const loop = process.argv[3] === "--loop";
 const captured = process.argv[3] === "--captured";
-const checkReplay = search || state || once || text || fold || loop || captured;
-const cases = captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const consoleHandler = process.argv[3] === "--console-handler";
+const checkReplay = search || state || once || text || fold || loop || captured || consoleHandler;
+const cases = consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -163,7 +176,11 @@ async function measure(build, sample) {
         if (captured) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "bool -> int"]]);
         }
-        if (state || once || fold || loop || captured) {
+        if (consoleHandler) {
+            assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]),
+                [["log", "'a -> [out] () where 'a: Display"], ["main", "() -> str"]]);
+        }
+        if (state || once || fold || loop || captured || consoleHandler) {
             assert.equal(out.stdout, "");
             const prefix = once && session ? "opt::" : "";
             assert.deepEqual(session ? out.roots : out.results.map(r => r.value), [prefix + expected]);
