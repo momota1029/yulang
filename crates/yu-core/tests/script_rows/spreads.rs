@@ -281,6 +281,55 @@ our c () = right {}"#,
 }
 
 #[test]
+fn optional_callbacks_vary_independently_beside_fixed_and_required_fields() {
+    let src = r#"act ask:
+    our get: () -> int
+act log:
+    our emit: () -> int
+my fetch x = ask::get()
+my send x = log::emit()
+my yes x = true
+my txt x = "ok"
+my handle(a:[ask] _) = catch a: ask::get(), k -> k 1
+my audit(a:[log] _) = catch a: log::emit(), k -> k 2
+my merge r = {fix:true,..r,first:fetch,second:send,fix:txt}
+our invoke r x = ((merge r).first x,(merge r).second x,(merge r).fix,(merge r).key)
+our neither x = invoke {key:0,} x
+our left x = invoke {key:1,first:yes} x
+our right x = invoke {key:2,second:txt} x
+our both x = invoke {fix:fetch,key:3,first:yes,second:txt} x
+handle (audit (neither 0))
+audit (left 0)
+handle (right 0)
+both 0"#;
+    check(
+        src,
+        &[
+            (
+                "invoke",
+                concat!(
+                    "{first?: 'a -> ['e] 'b, key: 'c, second?: 'a -> ['e1] 'd, ..} -> ",
+                    "'a -> ['e, 'e1, ask, log] (('b | int), ('d | int), bool, 'c)"
+                ),
+            ),
+            ("neither", "any -> [ask, log] (int, int, bool, int)"),
+            ("left", "any -> [log] (bool, int, bool, int)"),
+            ("right", "any -> [ask] (int, str, bool, int)"),
+            ("both", "any -> (bool, str, bool, int)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        [
+            "(1, 2, true, 0)",
+            "(true, 2, true, 1)",
+            r#"(1, "ok", true, 2)"#,
+            r#"(true, "ok", true, 3)"#,
+        ]
+    );
+}
+
+#[test]
 fn a_recursive_consumer_requires_only_the_unmasked_key() {
     let src = "my set r = {flag:true,..r}
 our call r b = if b: (set r).extra else: call r true

@@ -15,7 +15,7 @@ pub(super) type Product<T> = BTreeMap<Field, T>;
 // following the tail has already been turned into an optional lookup.
 #[derive(Clone, Debug)]
 pub(super) struct Spread<T> {
-    pub tails: Vec<T>,
+    pub tail: T,
     pub fixed: std::collections::BTreeSet<Field>,
 }
 
@@ -23,17 +23,26 @@ pub(super) fn tuple<T>(fields: &Product<T>) -> bool {
     matches!(fields.keys().next(), Some(Field::Index(_)))
 }
 
-// A field only competes with the open fragments to its left. Keep
-// their count until all RHSs have been evaluated, then fold right.
+// §3.1 permits one direct spread. The first explicit occurrence
+// either wins outright or supplies a default for that one base.
+enum FieldSource {
+    Fixed(Id),
+    Default(Id),
+}
+
 #[derive(Default)]
 pub(super) struct Record {
-    fields: Product<(usize, Id)>,
-    bases: Vec<Id>,
+    fields: Product<FieldSource>,
+    base: Option<Id>,
 }
 
 impl Record {
     pub fn field(&mut self, key: Field, value: Id) {
-        self.fields.entry(key).or_insert((self.bases.len(), value));
+        self.fields.entry(key).or_insert(if self.base.is_some() {
+            FieldSource::Default(value)
+        } else {
+            FieldSource::Fixed(value)
+        });
     }
 
     pub fn extend(&mut self, g: &Graph, base: Id) -> Option<()> {
@@ -46,63 +55,61 @@ impl Record {
                 self.field(k.clone(), v);
             }
         } else {
-            self.bases.push(base);
+            self.base = Some(base);
         }
         Some(())
     }
 
     pub fn finish(self, g: &mut Graph, id: Id) -> Option<()> {
-        let count = self.fields.values().map(|&(n, _)| n).max().unwrap_or(0);
-        let demands: Vec<_> = self.bases[..count]
-            .iter()
-            .map(|&base| {
-                let demand = g.port();
-                g.flow(base, demand);
-                demand
-            })
-            .collect();
-        let mut checks = vec![Product::new(); count];
+        let mut demand = None;
+        let mut checks = Product::new();
         let mut items = Product::new();
-        let mut left = TREE_LIMIT;
-        for (key, (count, mut value)) in self.fields {
-            left = left.checked_sub(count)?;
-            for i in (0..count).rev() {
-                let supplied = g.port();
-                checks[i].insert(key.clone(), supplied);
-                // Unlike a pattern default, no immediate effect is
-                // conditional here. Only the payload and its latent rows are.
-                value = g.or_else(demands[i], key.clone(), supplied, value, None);
-            }
+        for (key, source) in self.fields {
+            let value = match source {
+                FieldSource::Fixed(value) => value,
+                FieldSource::Default(value) => {
+                    if checks.len() >= TREE_LIMIT {
+                        return None;
+                    }
+                    let base = self.base?;
+                    let record = *demand.get_or_insert_with(|| {
+                        let port = g.port();
+                        g.flow(base, port);
+                        port
+                    });
+                    let supplied = g.port();
+                    checks.insert(key.clone(), supplied);
+                    // Every RHS has run. Only the payload and latent rows
+                    // depend on presence, unlike a pattern default.
+                    g.or_else(record, key.clone(), supplied, value, None)
+                }
+            };
             items.insert(key, value);
         }
-        for (demand, fields) in demands.into_iter().zip(checks) {
-            g.product(demand, fields, false);
+        if let Some(port) = demand {
+            g.product(port, checks, false);
         }
-        g.spread(id, self.bases, items);
+        if let Some(base) = self.base {
+            g.spread(id, base, items);
+        } else {
+            g.product(id, items, true);
+        }
         Some(())
     }
 }
 
 impl Graph {
-    pub fn spread(&mut self, id: Id, bases: Vec<Id>, fields: Product<Id>) {
-        if !bases.is_empty() {
-            let tails = bases
-                .into_iter()
-                .map(|base| {
-                    let tail = self.port();
-                    self.product(tail, Product::new(), false);
-                    self.flow(base, tail);
-                    tail
-                })
-                .collect();
-            self.spreads.insert(
-                id,
-                Spread {
-                    tails,
-                    fixed: fields.keys().cloned().collect(),
-                },
-            );
-        }
+    pub fn spread(&mut self, id: Id, base: Id, fields: Product<Id>) {
+        let tail = self.port();
+        self.product(tail, Product::new(), false);
+        self.flow(base, tail);
+        self.spreads.insert(
+            id,
+            Spread {
+                tail,
+                fixed: fields.keys().cloned().collect(),
+            },
+        );
         self.product(id, fields, true);
     }
 

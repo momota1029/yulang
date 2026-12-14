@@ -9,7 +9,7 @@ pub(super) struct Layout {
     pub optional: std::collections::BTreeSet<Field>,
     pub auto: bool,
     pub sources: Vec<Origin>,
-    pub spread: Option<product::Spread<Ty>>,
+    pub spread: Option<Box<product::Spread<Ty>>>,
     pub open: bool,
 }
 
@@ -147,14 +147,6 @@ impl Graph {
     }
 
     fn solve_defaults(&mut self) -> Option<bool> {
-        // The extra shape probe can only discover a closed supplier
-        // when at least one literal is present in this component.
-        if self.provided.len() > self.spreads.len()
-            && self.spreads.values().any(|s| s.tails.len() > 1)
-            && !self.resolve_spreads()?
-        {
-            return Some(false);
-        }
         if self.defaults.is_empty() {
             return self.solve_inner();
         }

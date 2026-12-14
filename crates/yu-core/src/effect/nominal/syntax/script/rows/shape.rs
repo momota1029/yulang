@@ -85,10 +85,7 @@ impl Classes {
         let mut links = HashMap::<_, Vec<_>>::new();
         for (&result, s) in spreads {
             let a = self.parent[result];
-            let &[tail] = s.tails.as_slice() else {
-                continue;
-            };
-            let b = self.parent[tail];
+            let b = self.parent[s.tail];
             if a != b {
                 links.entry(a).or_default().push((b, &s.fixed));
                 links.entry(b).or_default().push((a, &s.fixed));

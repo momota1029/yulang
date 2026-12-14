@@ -162,13 +162,13 @@ impl Instance {
                     return id;
                 }
                 if let Some(spread) = &layout.spread {
-                    let bases = spread.tails.iter().map(|t| self.open(g, t, true)).collect();
+                    let base = self.open(g, &spread.tail, true);
                     let fixed = spread
                         .fixed
                         .iter()
                         .map(|k| (k.clone(), self.open(g, &fields[k], true)))
                         .collect();
-                    g.spread(id, bases, fixed);
+                    g.spread(id, base, fixed);
                     return id;
                 }
                 if !layout.optional.is_empty() {

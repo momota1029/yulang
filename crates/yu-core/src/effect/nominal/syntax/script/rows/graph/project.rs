@@ -213,9 +213,7 @@ impl Boundary {
                 }
             }
             if pos && let Some(spread) = g.spreads.get(&i) {
-                for &tail in &spread.tails {
-                    self.scan(g, tail, true, left, depth + 1)?;
-                }
+                self.scan(g, spread.tail, true, left, depth + 1)?;
             }
             for (key, &item) in fields {
                 if pos || g.exposes(i, key) {
@@ -271,13 +269,11 @@ impl Boundary {
                 Box::new(Layout {
                     id: i,
                     open: g.open_records.contains(&i),
-                    spread: g.spreads.get(&i).filter(|_| pos).map(|s| product::Spread {
-                        tails: s
-                            .tails
-                            .iter()
-                            .map(|&tail| self.read(g, tail, true))
-                            .collect(),
-                        fixed: s.fixed.clone(),
+                    spread: g.spreads.get(&i).filter(|_| pos).map(|s| {
+                        Box::new(product::Spread {
+                            tail: self.read(g, s.tail, true),
+                            fixed: s.fixed.clone(),
+                        })
                     }),
                     sources: self
                         .origins

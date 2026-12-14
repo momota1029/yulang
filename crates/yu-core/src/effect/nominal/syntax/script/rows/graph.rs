@@ -254,9 +254,6 @@ impl Graph {
         if !self.align_products(&mut width)? {
             return Some(false);
         }
-        if width.unresolved() {
-            return None;
-        }
         if !width.finish(self) {
             return Some(false);
         }

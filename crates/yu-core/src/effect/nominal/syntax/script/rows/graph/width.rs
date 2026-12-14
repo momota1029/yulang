@@ -10,14 +10,9 @@ pub(super) struct Width {
     before: HashMap<Id, Vec<Id>>,
     after: HashMap<Id, Vec<Id>>,
     absent: Vec<(Id, Field)>,
-    unresolved: bool,
 }
 
 impl Width {
-    pub(super) fn unresolved(&self) -> bool {
-        self.unresolved
-    }
-
     pub(super) fn new(g: &mut Graph) -> Self {
         for (&i, fields) in &g.products {
             if !g.provided.contains(&i) {
