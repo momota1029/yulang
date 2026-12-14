@@ -127,6 +127,12 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.principal
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.accepted_iff
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.handled
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.allowed
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.binds
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.possible
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.charged
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.principal
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.accepted_iff
 #print axioms Fresh.Effect.ScriptRows.forward
 #print axioms Fresh.Effect.ScriptRows.activate
 #print axioms Fresh.Effect.ScriptRows.twice

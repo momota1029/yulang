@@ -28,6 +28,7 @@ import Fresh.ScriptRowDefaults
 import Fresh.ScriptRowSpreads
 import Fresh.ScriptRowRecords
 import Fresh.ScriptRecordDefault
+import Fresh.ScriptPatternDefaults
 import Fresh.ScriptRowModules
 import Fresh.ScriptRowHandlers
 import Fresh.ScriptRowPermissions

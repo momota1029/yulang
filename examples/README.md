@@ -186,7 +186,37 @@ our overridden () = (merge {child: true,} {}).child
 引数のパターン `{child = {x: ask::get(),}}` でも同じ型の分解を使う。
 この場合、既定値の `ask::get()` を実行するのは `child` がないときだけである。
 
-任意の構造型の union、任意の再帰型、保護が増え続ける再帰は未対応。
+同じ値を優先しても、式とパターンでは評価する範囲が異なる。
+
+```yulang
+act ask:
+    our get: () -> int
+our get {width=ask::get()} = width
+our make r = {..r, width:ask::get()}
+our p () = get {width:7,}
+our q () = (make {width:7,}).width
+p()
+catch q(): ask::get(), k -> 99
+catch q(): ask::get(), k -> k 99
+```
+
+`p` は `() -> int` で、結果は `7` になる。
+`q` は `() -> [ask] int` で、レコードの構築中に `ask::get()` を呼ぶ。
+最初の `catch` では腕が継続を再開せず `99` を返す。
+最後の `catch` では `99` で再開する。構築を終えると先に渡した `width` が
+残るため、結果は `7` になる。
+[既定値の行の証明](../lean/Fresh/ScriptPatternDefaults.lean)を参照。
+
+依存関係を調べるとき、`{run: f,}` で読む名前は `f`、`{run,}` では `run` である。
+引数や分割代入の `{run, child = {z: run,}}` では、既定値は先に束縛した
+`run` を読む。同名の関数と誤って再帰グループを作ると、利用側の制約で
+公開型が狭くなる。[名前と既定値のテスト](../crates/yu-core/tests/script_rows/dependencies.rs)
+でこの違いを検査している。
+
+以上はパターンや式から推論する型である。通常のスクリプトでは、
+`r: {width?: int}` と直接書く引数の型検査や、`case` で必須の field が
+ないときに次の腕へ進む処理はまだ使えない。
+任意の構造型の union、任意の再帰型、保護が増え続ける再帰も未対応。
 表示できる型がない場合は `…` を出す。
 この場合、スクリプトを実行できても、その宣言の一般的な型が求まったとは限らない。
 
