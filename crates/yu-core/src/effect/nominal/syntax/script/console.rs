@@ -112,6 +112,7 @@ impl Prelude {
             publish: Vec::new(),
             globals: Env::default(),
             call_plans: Default::default(),
+            buffered_plans: Default::default(),
             method_plans: Default::default(),
             shapes: HashMap::new(),
             attached: attached::Catalog::default(),

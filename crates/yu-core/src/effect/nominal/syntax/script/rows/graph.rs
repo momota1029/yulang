@@ -55,6 +55,9 @@ pub(super) struct Graph {
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
     pub plans: Vec<(Node, bool)>,
+    // Positions before the last named field. The final arrow input
+    // determines which of them can run only after packing the record.
+    pub buffered: Vec<(Node, Id)>,
     pub methods: Vec<(Node, usize)>,
     required: HashMap<Id, HashSet<Field>>,
     value_roots: Vec<Id>,

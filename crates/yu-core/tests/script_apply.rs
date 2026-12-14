@@ -74,6 +74,16 @@ f({{}},6)"
 }
 
 #[test]
+fn a_returned_function_can_perform_before_the_next_positional_argument() {
+    let src = r#"my h x={say x; \y -> y}
+h(1,({say 2;3}))
+h 4 ({say 5;6})"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["3", "6"]);
+    assert_eq!(out, "1\n2\n4\n5\n");
+}
+
+#[test]
 fn evaluate_written_arguments_then_pack_without_replaying_any_expression() {
     let src = r#"my f {x=1, y=2} z = x+y+z
 f(({say 1; 3}), y=({say 2; 3}), x=({say 3; 4}))

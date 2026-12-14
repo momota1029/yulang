@@ -9,19 +9,31 @@ impl Source<'_, '_> {
         let optional = self.g.automatic.contains(&input);
         let mut fields = Product::new();
         let mut args = Vec::new();
-        for (key, arg) in call.items {
+        let mut buffered = Vec::new();
+        for (index, (key, arg)) in call.items.into_iter().enumerate() {
             if let Some(name) = key {
                 let value = self.actual(&arg, now)?;
                 fields.entry(Field::Name(name)).or_insert(value);
             } else {
                 args.push(self.computation(|s, r| s.actual(&arg, r))?);
+                if index < call.named_end {
+                    buffered.push(arg);
+                }
             }
         }
-        if call.named {
+        if call.named_end != 0 {
             let record = self.g.port();
             self.g.product(record, fields, true);
             f = self.g.call(f, record, None, now);
-            return Some(self.g.positions(f, args, now, false));
+            let mut early = buffered.into_iter();
+            for (value, row) in args {
+                if let Some(site) = early.next() {
+                    let formal = self.g.callable(f).input;
+                    self.g.buffered.push((site, formal));
+                }
+                f = self.g.call(f, value, row, now);
+            }
+            return Some(f);
         }
         // A projection or a join need not have its producer's domain
         // yet. An explicit record always settles the plan immediately.
@@ -90,6 +102,37 @@ impl Driver<'_> {
         env: &Env,
         query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,
     ) -> Option<bool> {
+        let (g, value) = self.probe(env, query)?;
+        g.record_kind(value)
+    }
+
+    // When the enclosing function has no open scheme we can still
+    // specialize the known callee with the shapes of the named fields.
+    // Run once per such call, outside the public inference graph.
+    pub(in super::super::super) fn probe_buffered(
+        &self,
+        env: &Env,
+        callee: &Data,
+        tail: &Node,
+    ) -> Option<std::collections::HashSet<Node>> {
+        let (g, _) = self.probe(env, |src, now| {
+            src.schedule.shape_only = true;
+            let f = src.global(callee)?;
+            src.c_call(f, tail, now)
+        })?;
+        Some(
+            g.buffered
+                .into_iter()
+                .filter_map(|(site, formal)| g.computations.contains_key(&formal).then_some(site))
+                .collect(),
+        )
+    }
+
+    fn probe(
+        &self,
+        env: &Env,
+        query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,
+    ) -> Option<(Graph, Id)> {
         let mut g = Graph::default();
         let now = g.row();
         let mut schedule = Schedule::default();
@@ -119,6 +162,6 @@ impl Driver<'_> {
         if !handler::resolve(self, &locals, &mut g, dots, &mut schedule)? || !g.solve()? {
             return None;
         }
-        g.record_kind(value)
+        Some((g, value))
     }
 }

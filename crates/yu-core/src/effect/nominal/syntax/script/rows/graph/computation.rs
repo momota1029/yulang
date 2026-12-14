@@ -61,13 +61,26 @@ impl Graph {
         }
         for a in pending {
             let origins = self.origins(a.latent);
-            // A possible strict alternative keeps the strict bypass.
-            if origins.is_empty() || origins.iter().any(|i| !actions.contains_key(i)) {
-                continue;
-            }
+            let mut strict = false;
             let mut paths = Vec::new();
             for i in origins {
-                paths.extend_from_slice(self.paths(&actions[&i]));
+                if let Some(action) = actions.get(&i) {
+                    paths.extend_from_slice(self.paths(action));
+                } else {
+                    strict = true;
+                }
+            }
+            if paths.is_empty() {
+                continue;
+            }
+            // §5.5c. A strict target executes the whole argument at this
+            // stage. Keep its bypass alongside the handler contracts so
+            // that a later call can still defer the computation.
+            if strict {
+                let input = self.row();
+                self.grants.insert(input, Grant::default());
+                self.add_action(a.input, input);
+                self.include(input, a.latent);
             }
             paths.sort_unstable();
             paths.dedup();

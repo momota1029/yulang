@@ -1,6 +1,5 @@
-//! §3.3. Evaluate strict C arguments before packing them (Args.Eval.order).
-//! ML and colon application supply just one argument. A partial closure
-//! retains bound values, including evaluated defaults, through later calls.
+//! §3.3. Pack the named record in written order (Args.Eval.order).
+//! Supply positional arguments one stage at a time (Application.order).
 use super::super::branch::condition::Group;
 use super::{
     bindings::{Definition, Param},
@@ -54,62 +53,103 @@ impl Driver<'_> {
             return self.supply(env, callee, Data::unit(), tail);
         }
         let call = Arguments::read(tail)?;
+        let mut args = call.items.into_iter();
+        if call.named_end != 0 {
+            // Later named fields must still run after preceding strict
+            // arguments. Only buffer up to the last such field.
+            callee = self.pack_named(env, callee, args.by_ref().take(call.named_end), tail)?;
+        } else {
+            // Insertion is a property of this call's first domain, even
+            // when an alternative also accepts arbitrary first arguments.
+            let plan = self.call_plans.get(tail).copied();
+            if plan == Some(true) {
+                callee = self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
+            } else if plan.is_none() && callee.optional_head() {
+                let (_, first) = args.next().ok_or_else(|| unsupported(tail))?;
+                if callee.computation(1).is_some() || callee.param(1).is_none() {
+                    if !self
+                        .record_argument(env, &first)
+                        .ok_or_else(|| unsupported(&first))?
+                    {
+                        callee =
+                            self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
+                    }
+                    callee = self.single_argument(env, callee, first, tail)?;
+                } else {
+                    let v = self.argument_value(env, first)?;
+                    if !matches!(v, Data::Record(None, _)) {
+                        callee =
+                            self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
+                    }
+                    callee = self.supply(env, callee, v, tail)?;
+                }
+            }
+        }
+        // A strict arrow in the public upper bound may return a handler,
+        // even through an identity function or a mixed closure family.
+        for (_, node) in args {
+            callee = self.single_argument(env, callee, node, tail)?;
+        }
+        Ok(callee)
+    }
+
+    fn pack_named(
+        &mut self,
+        env: &mut Env,
+        callee: Data,
+        items: impl Iterator<Item = (Option<String>, Node)>,
+        tail: &Node,
+    ) -> Check<Data> {
         let mut named = Fields::new();
         let mut positional = Vec::new();
-        let plan = self.call_plans.get(tail).copied();
-        let optional = plan.is_none() && callee.optional_head();
-        // The inferred domain belongs to the whole call, even when a
-        // particular target also accepts arbitrary first arguments.
-        let mut inserted = call.named || plan == Some(true);
         {
+            let mut probe = None;
             let mut returned = callee.definition().and_then(|(def, start)| {
                 let arity = def.params.len();
                 let stages = def.inferred.get()?.computation_stages().skip(arity);
                 Some((arity - start, stages))
             });
-            for (key, arg) in call.items {
+            for (key, arg) in items {
                 if let Some(key) = key {
                     // Args.fields is left-biased. A hidden expression still runs.
                     let value = self.argument_value(env, arg)?;
                     named.entry(key).or_insert(value);
-                } else {
-                    // Decide the formal slot before forcing a computation.
-                    // Even a later named argument shifts the first position.
-                    if optional
-                        && !inserted
-                        && positional.is_empty()
-                        && callee.computation(1).is_some()
-                    {
-                        inserted = !self
-                            .record_argument(env, &arg)
-                            .ok_or_else(|| unsupported(&arg))?;
-                    }
-                    let index = positional.len() + usize::from(inserted);
-                    if let Some((declared, stages)) = &mut returned
-                        && index >= *declared
-                        && stages.next() == Some(true)
-                    {
-                        positional.push(Actual::Computation(arg));
-                        continue;
-                    }
-                    let value = if let Some(ann) = callee.computation(index) {
-                        self.defer_argument(env, arg, &ann)?
-                    } else {
-                        self.argument_value(env, arg)?
-                    };
-                    if optional && positional.is_empty() && !matches!(value, Data::Record(None, _))
-                    {
-                        inserted = true;
-                    }
-                    positional.push(Actual::Value(value));
+                    continue;
                 }
+                let index = positional.len() + 1;
+                // The returned arrow can be known only after substituting
+                // the named fields, as in pick {run} = run.
+                let deferred = returned.as_mut().and_then(|(declared, stages)| {
+                    if index < *declared {
+                        Some(false)
+                    } else {
+                        stages.next()
+                    }
+                });
+                let delay = self
+                    .buffered_plans
+                    .get(&arg)
+                    .copied()
+                    .or(deferred)
+                    .unwrap_or_else(|| {
+                        probe
+                            .get_or_insert_with(|| self.probe_buffered(env, &callee, tail))
+                            .as_ref()
+                            .is_some_and(|args| args.contains(&arg))
+                    });
+                if delay {
+                    positional.push(Actual::Computation(arg));
+                    continue;
+                }
+                let value = if let Some(ann) = callee.computation(index) {
+                    self.defer_argument(env, arg, &ann)?
+                } else {
+                    self.argument_value(env, arg)?
+                };
+                positional.push(Actual::Value(value));
             }
         }
-        // Only a nonempty C-style call can insert a leading empty record.
-        // Inferred is a deferred scalar, so it cannot become a record.
-        if inserted {
-            callee = self.supply(env, callee, Data::Record(None, Rc::new(named)), tail)?;
-        }
+        let mut callee = self.supply(env, callee, Data::Record(None, Rc::new(named)), tail)?;
         for x in positional {
             callee = match x {
                 Actual::Value(v) => self.supply(env, callee, v, tail)?,
@@ -123,7 +163,13 @@ impl Driver<'_> {
         self.single_argument(env, f, single(tail)?, tail)
     }
 
-    fn single_argument(&mut self, env: &mut Env, f: Data, node: Node, tail: &Node) -> Check<Data> {
+    pub(super) fn single_argument(
+        &mut self,
+        env: &mut Env,
+        f: Data,
+        node: Node,
+        tail: &Node,
+    ) -> Check<Data> {
         if let Data::Handler(spec, bound) = f {
             return self.handler_argument(env, spec, bound, tail, node);
         }
@@ -527,23 +573,23 @@ impl Data {
 // §3.3 and ScriptRows.Defaults.positional. Classify the entire list
 // once, preserving source order for both checking and execution.
 pub(super) struct Arguments {
-    pub named: bool,
+    pub named_end: usize,
     pub items: Vec<(Option<String>, Node)>,
 }
 
 impl Arguments {
     pub fn read(tail: &Node) -> Check<Self> {
-        let mut named = false;
+        let mut named_end = 0;
         let mut items = Vec::new();
         for arg in tail.children() {
             if let Some((key, rhs)) = named_argument(&arg)? {
-                named = true;
+                named_end = items.len() + 1;
                 items.push((Some(key), rhs));
             } else {
                 items.push((None, arg));
             }
         }
-        Ok(Self { named, items })
+        Ok(Self { named_end, items })
     }
 }
 

@@ -569,6 +569,7 @@ struct Driver<'a> {
     publish: Vec<Event>,
     globals: Env,
     call_plans: HashMap<Node, bool>,
+    buffered_plans: HashMap<Node, bool>,
     method_plans: HashMap<Node, usize>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,

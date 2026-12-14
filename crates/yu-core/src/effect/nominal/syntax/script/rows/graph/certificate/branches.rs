@@ -8,7 +8,6 @@ impl Graph {
     pub(in super::super) fn branches_report(&self, root: Id, ty: &Ty) -> Option<Box<str>> {
         if self.members != [root]
             || !self.row_roots.is_empty()
-            || !self.operations.is_empty()
             || !self.calls.is_empty()
             || !self.boundaries.is_empty()
         {
@@ -26,15 +25,27 @@ impl Graph {
         if paths.len() < 2
             || !choose.result.is_empty()
             || !choose.arguments.is_empty()
-            || paths.len() != row.result.len()
             || paths.len() != row.arguments.len()
         {
             return None;
         }
+        let mut emitted = Vec::new();
+        for atom in &row.result {
+            match atom {
+                Atom::Op(op) => emitted.push((op.parent, op.op)),
+                Atom::Return(_, Transport::Call, _, None) => (),
+                _ => return None,
+            }
+        }
+        if paths.len() + emitted.len() != row.result.len() {
+            return None;
+        }
         let mut reports = Vec::new();
         for (&path, (id, grant)) in paths.iter().zip(&row.arguments) {
-            let Permission::Only(allowed) = &grant.permission else {
-                return None;
+            let allowed: &[u64] = match &grant.permission {
+                Permission::Only(ids) => ids,
+                Permission::Hidden => &[],
+                Permission::Glob => return None,
             };
             if id != &path || self.contract(path) != Some(grant) {
                 return None;
@@ -46,10 +57,16 @@ impl Graph {
             reports.push(format!("⟨{path},{allowed:?},{removed:?}⟩"));
         }
         let result = selected.latent;
+        let selector = self.ports[root].arrow?.latent;
+        let starts: Vec<_> = self
+            .operations
+            .iter()
+            .map(|(i, op)| (*i, (op.parent, op.op)))
+            .collect();
         let edges = self.report_edges();
         Some(
             format!(
-                "⟨{result},{edges:?},{},[{}]⟩",
+                "⟨⟨{result},{edges:?},{},[{}]⟩,{selector},{starts:?},{emitted:?}⟩",
                 reports[0],
                 reports[1..].join(",")
             )
@@ -127,7 +144,9 @@ my run c d = catch h c (if d: ra () else: rb ()):
             .map(|x| x.parse::<u64>().unwrap())
             .collect();
         let (second, reply) = if i == 0 { (kb, 5) } else { (ka, 4) };
-        writeln!(proof,"def b{i} : Shared.Branches := {graph}
+        writeln!(proof,"def c{i} : Selected.Choice := {graph}
+theorem valid{i} : c{i}.check = true := by decide +kernel
+def b{i} := c{i}.family.paths
 theorem checked{i} : b{i}.check = true := by decide +kernel
 example : ({{b{i} with first := {{b{i}.first with allowed := []}}}}).check = false := by decide +kernel
 example : ({{b{i} with edges := []}}).check = false := by decide +kernel

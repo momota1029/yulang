@@ -4,19 +4,23 @@
 //! enter the report. An unsupported expression invalidates the report.
 use super::*;
 use crate::effect::nominal::syntax::{children, expressions::strip};
+mod selection;
 
 pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
-    if let ([scheme], [f]) = (schemes.as_mut_slice(), fs)
-        && let Some(graph) = scheme.state_report.take()
-    {
-        scheme.state_report = if f.params.len() == 1 {
-            scheme.arithmetic_report.as_deref().and_then(|vars| {
-                let source = two(d, f)?;
-                Some(format!("{{{vars}, rows := {graph}, {source}}}").into_boxed_str())
-            })
-        } else {
-            declaration(d, f).map(|source| format!("({graph},{source})").into_boxed_str())
-        };
+    if let ([scheme], [f]) = (schemes.as_mut_slice(), fs) {
+        if let Some(graph) = scheme.branches_report.take() {
+            scheme.branches_report = selection::attach(d, f, &graph);
+        }
+        scheme.state_report = scheme.state_report.take().and_then(|graph| {
+            if f.params.len() == 1 {
+                scheme.arithmetic_report.as_deref().and_then(|vars| {
+                    let source = two(d, f)?;
+                    Some(format!("{{{vars}, rows := {graph}, {source}}}").into_boxed_str())
+                })
+            } else {
+                declaration(d, f).map(|source| format!("({graph},{source})").into_boxed_str())
+            }
+        });
     }
     schemes
 }
@@ -135,7 +139,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
     let env = ArmScope {
         d,
         f,
-        state,
+        state: Some(state),
         action,
         k: &op.k,
         action_first: *a,
@@ -148,7 +152,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
 struct ArmScope<'a, 'lib> {
     d: &'a Driver<'lib>,
     f: &'a Definition,
-    state: String,
+    state: Option<String>,
     action: String,
     k: &'a str,
     action_first: bool,
@@ -178,7 +182,7 @@ impl ArmScope<'_, '_> {
                     let v = tokens(n).next()?.text().parse::<u64>().ok()?;
                     Some(scalar(format!("(.lit {v})")))
                 }
-                K::IdentifierExpression if identifier(n).ok()? == self.state => {
+                K::IdentifierExpression if self.state.as_ref() == Some(&identifier(n).ok()?) => {
                     Some(scalar(".state".into()))
                 }
                 K::ParenthesizedExpression => self.chain(&one(n, K::OperatorChain).ok()?, effects),
@@ -189,7 +193,10 @@ impl ArmScope<'_, '_> {
                 if name == self.k {
                     return Some(format!("(.bare {})", self.reply(head, tail)?));
                 }
-                if name == self.action || name == self.state || tail.kind() != K::CallTail {
+                if name == self.action
+                    || self.state.as_ref() == Some(&name)
+                    || !matches!(tail.kind(), K::CallTail | K::MlArgument)
+                {
                     return None;
                 }
                 let target = self
@@ -200,6 +207,12 @@ impl ArmScope<'_, '_> {
                     return None;
                 }
                 let args = apply::Arguments::read(tail).ok()?;
+                if self.state.is_none() {
+                    let [(None, resume)] = args.items.as_slice() else {
+                        return None;
+                    };
+                    return Some(format!("(.again {} (.lit 0))", self.resumption(resume)?));
+                }
                 let [(None, first), (None, second)] = args.items.as_slice() else {
                     return None;
                 };
@@ -208,11 +221,9 @@ impl ArmScope<'_, '_> {
                 } else {
                     (second, first)
                 };
-                let ns = strip(resume).ok()?.children().collect::<Vec<_>>();
-                let [k, arg] = ns.as_slice() else { return None };
                 Some(format!(
                     "(.again {} {})",
-                    self.reply(k, arg)?,
+                    self.resumption(resume)?,
                     self.chain(state, false)?
                 ))
             }
@@ -233,6 +244,12 @@ impl ArmScope<'_, '_> {
             }
             _ => None,
         }
+    }
+
+    fn resumption(&self, resume: &Node) -> Option<String> {
+        let ns = strip(resume).ok()?.children().collect::<Vec<_>>();
+        let [k, arg] = ns.as_slice() else { return None };
+        self.reply(k, arg)
     }
 
     fn reply(&self, head: &Node, arg: &Node) -> Option<String> {

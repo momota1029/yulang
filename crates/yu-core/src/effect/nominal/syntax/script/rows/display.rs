@@ -268,10 +268,28 @@ impl Names {
                 self.cooccur.insert(*id, *same);
             }
         }
-        let mut parts: Vec<_> = ordered
-            .into_iter()
-            .map(|(id, g)| self.argument(*id, g))
-            .collect();
+        // The strict path demands the entire row. It heads the list of
+        // filters just as _ does when there is no such demand.
+        let mut heads = Vec::new();
+        let mut parts = Vec::new();
+        for (id, grant) in ordered {
+            if grant.permission == Permission::Hidden {
+                heads.push(self.tail(*id));
+            } else {
+                parts.push(self.argument(*id, grant));
+            }
+        }
+        heads.sort();
+        heads.dedup();
+        if let [head] = heads.as_slice() {
+            if parts.is_empty() {
+                return head.clone();
+            }
+            parts.sort();
+            parts.dedup();
+            return format!("{head}[{}]", parts.join("]["));
+        }
+        parts.extend(heads);
         parts.sort();
         parts.dedup();
         if parts.len() == 1 {

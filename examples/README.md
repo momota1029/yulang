@@ -971,6 +971,27 @@ our saved = h 1
 `h c (if d: a::get() else: b::get())` に残る行は `[a, b]` である。
 実行時は選んだ handler の内側で計算引数を評価する。
 
+普通の関数と handler を選ぶ場合は、普通の関数を通る経路で入力の行全体が残る。
+
+```yulang
+act a:
+    our get: () -> int
+act sel:
+    our pick: () -> bool
+my ha(x:[a] _) = catch x: a::get(), k -> ha(k 4)
+my id x = x
+our h {on=true} = if on: ha else: id
+our g () = h(a::get(), on=sel::pick())
+my outside(x:[a] _) = catch x: a::get(), k -> k 10
+my both(x:[sel] _) = catch x: sel::pick(), k -> k true * 100 + k false
+both (outside (g ()))
+```
+
+`h` の型は `{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a`、`g` の型は
+`() -> [a, sel] int` となる。`sel::pick()` の継続を `true` で再開すると
+`ha` が要求を捕捉して `4` を返す。`false` で再開すると `id` に渡す引数を
+評価する際に `outside` が捕捉して `10` を返す。式全体の値は `410` となる。
+
 ## モジュールとテスト
 
 `mod helper;` で入力ファイルと同じ場所の `helper.yu` または `helper/mod.yu` を

@@ -50,6 +50,123 @@ fn conditional_choice_precedes_evaluation_of_the_computation() {
 }
 
 #[test]
+fn positional_arguments_wait_for_the_selected_callee() {
+    for call in [
+        "h c (a::get())",
+        "h(c, a::get())",
+        "id(h, c, a::get())",
+        "(\\x -> x)(h, c, a::get())",
+    ] {
+        let src = format!(
+            "{DEFS}my id x=x
+our h c=if c: ha else: id
+our g c={call}
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+(outside (g true),outside (g false))"
+        );
+        check(
+            &src,
+            &[
+                ("h", "bool -> 'a ['e[a, 'e]] -> ['e] 'a"),
+                ("g", "bool -> [a] int"),
+            ],
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["(4, 10)"]
+        );
+    }
+}
+
+#[test]
+fn the_named_field_can_supply_the_entire_returned_arrow() {
+    let src = format!(
+        "{DEFS}my id x=x
+our pick {{y}}=y
+our f ()=pick(a::get(),y=ha)
+our g c=pick(a::get(),y=(if c: ha else: id))
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+(f(),outside(g true),outside(g false))"
+    );
+    check(
+        &src,
+        &[
+            ("pick", "{y: 'a} -> 'a"),
+            ("f", "() -> int"),
+            ("g", "bool -> [a] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["(4, 4, 10)"]
+    );
+}
+
+#[test]
+fn discarded_output_does_not_hide_a_named_fields_calling_convention() {
+    for (value, order, roots) in [
+        ("if c: ha else: id", "2\n1\n2\n1\n", "(4, 10)"),
+        ("id", "1\n2\n1\n2\n", "(10, 10)"),
+    ] {
+        let src = format!(
+            "{DEFS}my id x=x
+my pick {{y}}=y
+my g c=pick(({{say 1; a::get()}}), y=({{say 2; {value}}}))
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+(outside(g true),outside(g false))"
+        );
+        let mut log = Vec::new();
+        assert_eq!(compile(&src).run(&mut log, 128).unwrap(), [roots]);
+        assert_eq!(log, order.as_bytes());
+    }
+}
+
+#[test]
+fn a_later_named_selector_can_resume_with_each_kind_of_target() {
+    for (choice, roots) in [
+        ("if on: ha else: id", "410"),
+        ("if on: id else: ha", "1004"),
+    ] {
+        for call in ["h(a::get(), on=sel::pick())", "h(on=sel::pick(), a::get())"] {
+            let src = format!(
+                "{DEFS}my id x=x
+act sel:
+    our pick: () -> bool
+our h {{on=true}}={choice}
+our g ()={call}
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+my both(x:[sel] _)=catch x: sel::pick(),k -> k true * 100 + k false
+both (outside (g ()))"
+            );
+            check(
+                &src,
+                &[
+                    ("h", "{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a"),
+                    ("g", "() -> [a, sel] int"),
+                ],
+            );
+            assert_eq!(compile(&src).run(&mut Vec::new(), 256).unwrap(), [roots]);
+        }
+    }
+}
+
+#[test]
+fn an_argument_can_follow_a_handler_in_the_same_call() {
+    let src = "act a:
+    our get: () -> int
+my h(x:[a] _)=catch x: a::get(),k -> k 4
+my id x=x
+our g ()=h(id,42)
+our f ()=id(h,id,23)
+(g(),f())";
+    check(src, &[("g", "() -> int"), ("f", "() -> int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(42, 23)"]
+    );
+}
+
+#[test]
 fn constant_tests_do_not_change_the_join() {
     let src = format!(
         "{DEFS}our f ()=(if true: ha else: hb) (if true: a::get() else: b::get())

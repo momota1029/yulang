@@ -216,7 +216,12 @@ impl Driver<'_> {
             let mut args = tail.children().peekable();
             loop {
                 if b.next > last {
-                    return Err(error(tail, Cause::Arity));
+                    let mut result =
+                        self.finish_handler(env, spec, b, action.map(Action::Argument), tail)?;
+                    for arg in args {
+                        result = self.single_argument(env, result, arg, tail)?;
+                    }
+                    return Ok(result);
                 }
                 let arg = args.next();
                 if b.next == spec.parameters.action {

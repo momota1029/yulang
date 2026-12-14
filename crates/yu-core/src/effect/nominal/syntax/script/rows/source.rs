@@ -128,11 +128,22 @@ impl Driver<'_> {
                 self.stored.initializer(item, scheme);
             }
             if output.is_some() {
-                self.call_plans.extend(g.plans);
-                self.method_plans.extend(g.methods);
+                self.publish_plans(g);
             }
         }
         Ok(())
+    }
+
+    // Publish decisions only for a solved graph. Probes of optional
+    // arguments or method candidates must not alter evaluation order.
+    fn publish_plans(&mut self, g: Graph) {
+        self.call_plans.extend(g.plans);
+        self.method_plans.extend(g.methods);
+        self.buffered_plans.extend(
+            g.buffered
+                .into_iter()
+                .map(|(site, formal)| (site, g.computations.contains_key(&formal))),
+        );
     }
 }
 
@@ -321,10 +332,7 @@ pub(super) fn component(
         .collect::<Option<Vec<_>>>()?;
     #[cfg(test)]
     let schemes = state::attach(schemes, fs, d);
-    // Publish only decisions of the completed SCC, never those of
-    // speculative method or shape probes.
-    d.call_plans.extend(g.plans);
-    d.method_plans.extend(g.methods);
+    d.publish_plans(g);
     Some(Ok(schemes))
 }
 
@@ -506,10 +514,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
         use super::super::super::{children, expressions::strip};
         let mut env = self.params.clone();
         let mut result = None;
-        for stmt in block
+        let mut statements = block
             .children()
             .filter(|s| s.kind() != K::BlockStatementSeparator)
-        {
+            .peekable();
+        while let Some(stmt) = statements.next() {
             if stmt.kind() != K::Statement {
                 return None;
             }
@@ -550,7 +559,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 products::bind(self.g, &mut env, &pattern, id, now, &mut defaults)?;
                 self.defaults(&defaults)?;
                 result = None;
-            } else {
+            } else if !self.schedule.shape_only || statements.peek().is_none() {
+                // Discarded statements can have opaque effects, e.g. host
+                // output. Only the shape query can ignore their values.
                 result = Some(self.scoped(&env).expr(&item, now)?);
             }
         }
