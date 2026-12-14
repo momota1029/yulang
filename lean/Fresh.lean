@@ -85,6 +85,7 @@ import Fresh.ScriptFoldCheck
 import Fresh.ScriptForIn
 import Fresh.ScriptStateRows
 import Fresh.ScriptListExchange
+import Fresh.ScriptLocal
 import Fresh.ScriptContext
 import Fresh.ScriptContextSource
 import Fresh.ScriptContextWindows

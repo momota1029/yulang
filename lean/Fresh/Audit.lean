@@ -568,6 +568,13 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Exchange.exact
 #print axioms Fresh.Effect.ScriptRows.Exchange.activation
 #print axioms Fresh.Effect.ScriptRows.Exchange.call
+#print axioms Fresh.Effect.ScriptRows.Local.Scope.paths
+#print axioms Fresh.Effect.ScriptRows.Local.Scope.universal
+#print axioms Fresh.Effect.ScriptRows.Local.Scope.minimal
+#print axioms Fresh.Effect.ScriptRows.Local.Scope.reply
+#print axioms Fresh.Effect.ScriptRows.Local.Scope.simultaneous
+#print axioms Fresh.Effect.ScriptRows.Local.erase
+#print axioms Fresh.Effect.ScriptRows.Local.inference
 #print axioms Fresh.ScriptList.Port.spread
 #print axioms Fresh.Effect.ScriptRows.StateRows.Code.sound
 #print axioms Fresh.Effect.ScriptRows.StateRows.Program.execution
