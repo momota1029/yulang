@@ -62,8 +62,12 @@ impl Tables {
         self.roots.contains_key(&root)
     }
 
+    pub fn linked(&self, root: usize) -> bool {
+        self.linked.contains(&root)
+    }
+
     pub fn enter(&mut self, root: usize, site: &Node) -> Check<bool> {
-        if !self.linked.contains(&root) {
+        if !self.linked(root) {
             return Ok(false);
         }
         // A new function may itself call a captured result. Expanding

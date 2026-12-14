@@ -47,6 +47,48 @@ fn a_call_inside_an_arm_can_reach_a_later_closure_or_the_same_arm_again() {
 }
 
 #[test]
+fn recursive_calls_of_a_captured_result_restore_the_callers_argument() {
+    let captured = REENTER.replace(r"my n=f 7; \x -> n+x", r"\x -> f x + 1");
+    assert_eq!(run(&captured).0, ["(9, 31)"]);
+    let twice = captured.replace("f x + 1", "(f x) + (f x)");
+    assert_eq!(run(&twice).0, ["(16, 60)"]);
+    let nested = captured.replace("n=ask::get()", "n=ask::get()+ask::get()");
+    assert_eq!(run(&nested).0, ["(14, 32)"]);
+    let live = nested.replace("f x + 1", "f (x+1) + x");
+    assert_eq!(run(&live).0, ["(21, 57)"]);
+}
+
+#[test]
+fn a_request_after_each_captured_call_can_be_resumed_twice() {
+    let src = r#"act log:
+    our note: () -> int
+act ask:
+    our get: () -> int
+my h (a:[ask] _) = catch a:
+    ask::get(), k -> {my f=h(k 4); \x -> f (x+2) + log::note()}
+our run ()=h(({my n=ask::get()+ask::get(); \x -> n+x}),3)
+my outer (a:[log] _) = catch a: log::note(), k -> outer(k 10)+outer(k 20)
+outer (run())"#;
+    let script = compile(src).unwrap();
+    assert_eq!(script.schemes()[0].1.to_string(), "() -> [log] int");
+    // Two choices at each depth. The four branches give 35,45,45,55.
+    assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["180"]);
+}
+
+#[test]
+fn captured_calls_support_unit_and_list_arguments() {
+    let src = r#"act ask:
+    our get: () -> int
+my h (a:[ask] _) = catch a:
+    ask::get(), k -> {my f=h(k 4); \x -> f x}
+our run ()=h(({my n=ask::get()+ask::get(); \x -> [n] + x}),[3])
+run()"#;
+    assert_eq!(run(src).0, ["[8, 3]"]);
+    let unit = src.replace("[n] + x", "n").replace(",[3]", ",()");
+    assert_eq!(run(&unit).0, ["8"]);
+}
+
+#[test]
 fn forwarding_a_weak_alias_does_not_pack_a_recursive_dispatch_target() {
     let src = REENTER.replace(r"my n=f 7; \x -> n+x", "say (f 7); f");
     let (roots, stdout) = run(&src);

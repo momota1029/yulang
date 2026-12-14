@@ -41,6 +41,9 @@ impl Driver<'_> {
             return self.loop_thunk(index, from, scope, arg, site);
         }
         if !self.effects.families.contains(&root) {
+            if self.effects.returns.linked(root) {
+                return self.call_returned(from, scope, arg, site);
+            }
             return self.dispatch(from, site, |d, v| d.supply_in(scope, v, arg.clone(), site));
         }
         if !matches!(&arg, Data::Tuple(v) if v.is_empty()) {

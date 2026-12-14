@@ -6,10 +6,16 @@ use super::*;
 
 mod invoke;
 mod products;
+mod returned;
 use crate::effect::nominal::syntax::script::bindings::Definition;
 
+enum Target {
+    Definition(Node),
+    Returned { root: usize, unit: bool },
+}
+
 pub(super) struct Loop {
-    body: Node,
+    target: Target,
     entry: usize,
     first: usize,
     start: usize,
@@ -36,11 +42,10 @@ impl Driver<'_> {
         }
         // A partial application already bound before this region is an
         // input to it, even when it calls the very same definition.
-        if let Some(index) =
-            self.effects.tails.iter().rposition(|frame| {
-                frame.body == f.body && bound_at.is_none_or(|pc| pc >= frame.entry)
-            })
-        {
+        if let Some(index) = self.effects.tails.iter().rposition(|frame| {
+            matches!(&frame.target, Target::Definition(body) if *body == f.body)
+                && bound_at.is_none_or(|pc| pc >= frame.entry)
+        }) {
             let frame = &self.effects.tails[index];
             if !frame.transferable
                 || frame.initial.names.len() != local.names.len()
@@ -165,7 +170,7 @@ impl Driver<'_> {
             first,
             start: self.effects.sends.len(),
             returns: Vec::new(),
-            body: f.body.clone(),
+            target: Target::Definition(f.body.clone()),
             entry: self.steps.len(),
             depth: self.depth,
             active: self.effects.active.clone(),
@@ -176,6 +181,10 @@ impl Driver<'_> {
             products,
         });
         let result = self.call_body(local, &f.body);
+        self.end_loop(result, site)
+    }
+
+    fn end_loop(&mut self, result: Check<Data>, site: &Node) -> Check<Data> {
         let frame = self.effects.tails.pop().unwrap();
         if frame.returns.is_empty() {
             result

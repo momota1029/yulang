@@ -415,6 +415,9 @@ open Fresh
 #print axioms Fresh.ScriptEscape.Reentry.selected
 #print axioms Fresh.ScriptEscape.Reentry.Contract.arm
 #print axioms Fresh.ScriptEscape.Reentry.execution
+#print axioms Fresh.ScriptEscape.CapturedCall.inputs
+#print axioms Fresh.ScriptEscape.CapturedCall.bound
+#print axioms Fresh.ScriptEscape.CapturedCall.contract
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack
