@@ -8,13 +8,17 @@ import { pathToFileURL } from "node:url";
 const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const count = 256;
+const products = process.env.ROWS_PRODUCTS === "1";
 const names = Array.from({length: count}, (_, i) => "step" + i);
+const callee = products ? "f.run" : "f";
 const cycle = names.map((name, i) =>
-    `our ${name} f x = if true: f x else: ${names[(i+1)%count]} f x`).join("\n");
+    `our ${name} f x = if true: ${callee} x else: ${names[(i+1)%count]} f x`).join("\n");
 // Builds through 76622d3fb printed a marker even for direct returns.
 const legacy = Number(process.env.ROWS_LEGACY ?? 0);
 assert.ok(Number.isInteger(legacy) && legacy >= 0 && legacy < builds.length);
-const expected = builds.map((_, i) => i === 0 ? null : i <= legacy
+const expected = builds.map((_, i) => i === 0 ? null : products
+    ? "{run: 'a -> ['e] 'b} -> 'a -> ['e] 'b"
+    : i <= legacy
     ? "('a -> ['e] 'b) -> 'a -> ['e?] 'b"
     : "('a -> ['e] 'b) -> 'a -> ['e] 'b");
 const modules = await Promise.all(builds.map(async path => {
@@ -46,7 +50,7 @@ for (let sample = 0; sample <= 3; sample++) {
         }
         pg.free();
         const ms = elapsed / 5;
-        console.log(JSON.stringify({build: builds[i], sample, count, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, ms}));
         if (sample) samples[i].push(ms);
     }
 }
