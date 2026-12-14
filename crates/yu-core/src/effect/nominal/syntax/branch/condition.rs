@@ -31,6 +31,11 @@ pub(super) fn scalar_block<A>(
     node: &Node,
 ) -> Result<super::Expr<A>, Diagnostic> {
     let block = super::one(node, K::BracedStatementBlockExpression)?;
+    // §3.1. Discarding a trailing comma would turn {x: 1,} into
+    // the call x 1 before the product elaborator sees the record.
+    if super::super::script::record_literal(&block) {
+        return Err(unsupported(&block));
+    }
     scope.expr(&body(block)?)
 }
 

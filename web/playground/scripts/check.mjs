@@ -93,6 +93,13 @@ assert.deepEqual(spread.types, [
     ["first", "() -> bool"],
 ]);
 assert.deepEqual(spread.roots, ["true", "8080", '"ok"', "true"]);
+const nestedSpread = run(`my a = {x: 1,}
+my b = {y: 3,}
+my c = {child: {..b}, ..a}
+(c.x, c.child.y)
+[..[1], ..[2]]`);
+assert.equal(nestedSpread.error, null);
+assert.deepEqual(nestedSpread.roots, ["(1, 3)", "[1, 2]"]);
 const linked = run(`act ask:
     our get: () -> int
 act log:

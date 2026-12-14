@@ -6,7 +6,7 @@ pub(super) fn comma(n: &Node) -> bool {
     tokens(n).any(|t| t.text() == ",")
 }
 
-pub(super) fn record_literal(n: &Node) -> bool {
+pub(in super::super) fn record_literal(n: &Node) -> bool {
     n.first_child().is_none()
         || n.children().any(|item| {
             item.kind() == K::RecordExpressionSpreadItem

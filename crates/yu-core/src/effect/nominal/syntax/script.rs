@@ -30,6 +30,7 @@ mod lists;
 mod patterns;
 mod poly;
 mod product;
+pub(super) use product::record_literal;
 mod references;
 mod registers;
 mod rows;

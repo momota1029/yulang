@@ -134,6 +134,21 @@ ok()"#;
 }
 
 #[test]
+fn a_single_field_record_keeps_its_comma_before_a_later_spread() {
+    for (src, expected) in [
+        (
+            "my a = {x: 1,}\nmy b = {y: 3,}\nmy c = {child: {..b}, ..a}\n(c.x, c.child.y)",
+            "(1, 3)",
+        ),
+        ("my x n = n + 10\nmy a = {x: 1,}\na.x", "1"),
+        ("my x n = n + 10\nmy a = {x: 1}\na", "11"),
+        ("my x = 4\nmy a = {x,}\na.x", "4"),
+    ] {
+        assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), [expected]);
+    }
+}
+
+#[test]
 fn two_open_fragments_keep_their_order_through_a_relay() {
     let src = r#"our merge r s = {..r,..s}
 our both () = merge {x:1,y:true} {x:"str", z:1}
