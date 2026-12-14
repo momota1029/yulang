@@ -2,13 +2,16 @@
 //! skips the guard, and a failing guard skips the entire body.
 use super::*;
 
-use super::super::branch::decision::pattern::{Atom, alternatives};
+use super::super::branch::decision::pattern::{Atom, Pattern, alternatives};
 use std::collections::BTreeMap;
 mod coverage;
 pub(super) use coverage::Candidates;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Missing {
+    // An open child below a default. Only require it on the
+    // supplied path if the other arms cannot handle its absence.
+    Inferred,
     Possible,
     Certain,
 }
@@ -131,6 +134,7 @@ impl Driver<'_> {
             self.patch(test);
             pending.push((test, skip, found.bindings, found.total, found.optional));
         };
+        let disjunction = !pending.is_empty();
         for (test, skip, bindings, total, optional) in pending.into_iter().rev() {
             self.patch(skip);
             if result.impossible() {
@@ -155,6 +159,15 @@ impl Driver<'_> {
             result.test = self.merge(test, bit(true), result.test, pat)?;
             result.total |= total;
             result.optional.extend(optional);
+        }
+        // Keep the tests for binding and control flow. Coverage of
+        // this single arm also controls forwarding at the handler.
+        if disjunction
+            && !result.total
+            && !result.impossible()
+            && let Ok(p) = Pattern::read(&self.lib.exports, pat)
+        {
+            result.total = p.covers_alternatives(pat);
         }
         Ok(result)
     }

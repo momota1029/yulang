@@ -1,6 +1,5 @@
 //! Flatten a product without distributing choices in separate fields.
-//! Only a scalar default can decide absence for a single column.
-use super::super::super::super::expressions::strip;
+//! Each default is checked against its own descendant tests.
 use super::*;
 
 pub(super) fn tests(
@@ -41,23 +40,19 @@ pub(super) fn tests(
                     {
                         return Ok(false);
                     }
-                    // A required parent and its nested fields can miss
-                    // independently. A default for a whole product cannot
-                    // be attributed to one of its leaves.
-                    if row.len() == before || row[before].path != *path {
-                        if row.len() != before && default.is_some() {
-                            return Ok(false);
+                    let scalar = row.len() == before + 1 && row[before].path == *path;
+                    let absent = default.as_ref().is_some_and(|rhs| {
+                        if row.len() == before {
+                            return true;
                         }
+                        builder::covers(d, rhs, path.len(), &row[before..])
+                    });
+                    if !scalar {
                         row.push(Test::new(path, None));
                     }
                     let test = row.last_mut().unwrap();
                     test.site = Some(field.text_range().start().into());
-                    if let Some(rhs) = default {
-                        test.absent = test
-                            .pattern
-                            .as_ref()
-                            .is_none_or(|p| accepts_default(d, p, &rhs));
-                    }
+                    test.absent = absent;
                     path.pop();
                 }
                 return Ok(true);
@@ -85,22 +80,4 @@ impl Test {
             absent: false,
         }
     }
-}
-
-// Never evaluate a user expression during coverage. Even identical
-// calls in two arms may be resumed with different values.
-fn accepts_default(d: &Driver<'_>, p: &Pattern, rhs: &Node) -> bool {
-    if let Ok(chain) = strip(rhs) {
-        if let Ok(n) = d.lib.integer(&chain) {
-            return Probe::Int(&n).accepts(p);
-        }
-        if let Ok(id) = one(&chain, K::IdentifierExpression)
-            && tokens(&id).count() == 1
-            && let Ok(name) = identifier(&id)
-            && matches!(name.as_str(), "true" | "false")
-        {
-            return Probe::Bit(name == "true").accepts(p);
-        }
-    }
-    pattern::cover(rhs, std::iter::once((p, false))).is_ok()
 }

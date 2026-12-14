@@ -7,25 +7,34 @@ use super::*;
 
 type Bindings = std::collections::HashSet<String>;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mode {
+    Operation,
+    Sole,
+    Collective,
+}
+
 pub(super) struct Frame {
     pub scope: HashMap<String, Id>,
     bound: Bindings,
     now: Id,
     position: Option<usize>,
-    pub sole: bool,
+    mode: Mode,
+    packet_may_miss: bool,
     pub impossible: bool,
     pub optional: Optional,
     pub open: Vec<(Id, Field, u32)>,
 }
 
 impl Frame {
-    pub fn new(scope: HashMap<String, Id>, now: Id, position: Option<usize>) -> Self {
+    pub fn new(scope: HashMap<String, Id>, now: Id, position: Option<usize>, mode: Mode) -> Self {
         Self {
             scope,
             bound: Bindings::new(),
             now,
             position,
-            sole: false,
+            mode,
+            packet_may_miss: false,
             impossible: false,
             optional: Vec::new(),
             open: Vec::new(),
@@ -53,12 +62,35 @@ impl Source<'_, '_> {
     // instead receives a demand. The coverage check determines
     // which open fields must be present after considering all arms.
     pub(super) fn payload_part(&mut self, pat: &Node, id: Id, frame: &mut Frame) -> Option<bool> {
+        let total = self.part(pat, id, id, frame)?;
+        if total
+            || frame.mode != Mode::Operation
+            || frame.packet_may_miss
+            || frame.impossible
+            || frame.optional.is_empty()
+            || !frame.open.is_empty()
+        {
+            return Some(total);
+        }
+        // §5.2. One operation arm must suffice on the declared
+        // packet, including its own replacements. Never add a demand
+        // for a missing field or combine two clauses for this proof.
+        let mut proof = super::super::super::patterns::Candidates::default();
+        proof.add(pat, std::mem::take(&mut frame.optional), false);
+        Some(proof.check(self.d, pat).is_ok())
+    }
+
+    // Tree.obligations. The bound value includes this arm's default.
+    // A demand for presence belongs to the original input only. A
+    // default is allowed to miss and continue with another arm.
+    fn part(&mut self, pat: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
         match single(pat).ok().map(|head| (head.kind(), head)) {
-            Some((K::RecordPattern, head)) => self.record_part(&head, id, frame),
+            Some((K::RecordPattern, head)) => self.record_part(&head, id, input, frame),
             Some((K::ParenthesizedPattern, head)) if syntax::comma(&head) => {
                 let mut total = true;
                 let demand = self.g.port();
                 let mut fields = Product::new();
+                let mut supplied = Product::new();
                 for (i, child) in head.children().enumerate() {
                     let key = Field::Index(i);
                     let item = self
@@ -68,16 +100,41 @@ impl Source<'_, '_> {
                         .and_then(|f| f.get(&key))
                         .copied()
                         .unwrap_or_else(|| self.g.port());
-                    total &= self.payload_part(&child, item, frame)?;
+                    let original = if input == id {
+                        item
+                    } else {
+                        let raw = self
+                            .g
+                            .products
+                            .get(&input)
+                            .and_then(|xs| xs.get(&key))
+                            .copied()
+                            .unwrap_or_else(|| self.g.port());
+                        supplied.insert(key.clone(), raw);
+                        raw
+                    };
+                    total &= self.part(&child, item, original, frame)?;
                     fields.insert(key, item);
                 }
                 self.g.product(demand, fields, false);
                 self.g.flow(id, demand);
+                if input != id {
+                    let raw = self.g.port();
+                    self.g.product(raw, supplied, false);
+                    self.g.flow(input, raw);
+                }
                 Some(total)
             }
             _ => {
                 let p = Pattern::read(&self.d.lib.exports, pat).ok()?;
-                let total = self.constrain_pattern(&p, id);
+                let mut total = self.constrain_pattern(&p, id);
+                if frame.mode == Mode::Operation && !total && !frame.packet_may_miss {
+                    // An operation argument can be supplied in full.
+                    // A gap in any such scalar position cannot be
+                    // repaired by the default of an enclosing field.
+                    total = p.covers_alternatives(pat);
+                    frame.packet_may_miss = !total;
+                }
                 for name in p.binders {
                     self.bind_payload(frame, name, id, pat)?;
                 }
@@ -86,7 +143,7 @@ impl Source<'_, '_> {
         }
     }
 
-    fn record_part(&mut self, head: &Node, id: Id, frame: &mut Frame) -> Option<bool> {
+    fn record_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
         let mut total = true;
         let known = self.g.products.contains_key(&id) && !self.g.spreads.contains_key(&id);
         if known && product::tuple(&self.g.products[&id]) {
@@ -94,10 +151,19 @@ impl Source<'_, '_> {
         }
         let mut fields = Product::new();
         let source = if known { id } else { self.g.port() };
+        let declared = self.g.products.contains_key(&input) && !self.g.spreads.contains_key(&input);
+        let mut supplied = Product::new();
+        let demand = if input == id {
+            source
+        } else if declared {
+            input
+        } else {
+            self.g.port()
+        };
         for field in head.children() {
             if field.kind() == K::RecordPatternSpreadItem {
                 let child = one(&field, K::Pattern).ok()?;
-                total &= self.payload_part(&child, id, frame)?;
+                total &= self.part(&child, id, input, frame)?;
                 continue;
             }
             if field.kind() != K::RecordPatternField {
@@ -120,12 +186,13 @@ impl Source<'_, '_> {
             // With only one unguarded value arm, no other arm
             // can account for a missing field.
             let optional = if known {
-                self.g
-                    .optional
-                    .get(&id)
-                    .is_some_and(|keys| keys.contains(&key))
+                self.g.is_optional(id, &key)
             } else {
-                fallback.is_some() || !frame.sole
+                fallback.is_some()
+                    || frame.mode != Mode::Sole
+                    || (declared
+                        && (self.g.is_optional(input, &key)
+                            || !self.g.products[&input].contains_key(&key)))
             };
             if known && present.is_none() && fallback.is_none() {
                 frame.impossible = true;
@@ -145,6 +212,20 @@ impl Source<'_, '_> {
                 }
             }
             let site = field.text_range().start().into();
+            let original = if input == id {
+                item
+            } else if declared {
+                self.g.products[&input].get(&key).copied().unwrap_or(item)
+            } else {
+                let raw = self.g.port();
+                supplied.insert(key.clone(), raw);
+                self.g
+                    .optional
+                    .entry(demand)
+                    .or_default()
+                    .insert(key.clone());
+                raw
+            };
             let value = if let Some(body) = fallback {
                 if known && present.is_some() && !optional {
                     self.schedule.invalid = Some(self.d.locate(&field, mismatch(&field)));
@@ -177,16 +258,32 @@ impl Source<'_, '_> {
             } else {
                 total &= !optional;
                 if optional {
-                    if known {
-                        frame.optional.push((site, Missing::Possible));
+                    if declared {
+                        if !self.g.products[&input].contains_key(&key) {
+                            frame.optional.push((site, Missing::Certain));
+                        } else if self.g.is_optional(input, &key) {
+                            frame.optional.push((site, Missing::Possible));
+                        }
                     } else {
-                        frame.open.push((source, key, site));
+                        if input != id && frame.mode == Mode::Collective {
+                            frame.optional.push((site, Missing::Inferred));
+                        }
+                        frame.open.push((demand, key, site));
                     }
                 }
                 item
             };
             if let Some(child) = nested {
-                total &= self.payload_part(&child, value, frame)?;
+                // A sole unguarded arm may demand a field from both
+                // producers together. Still respect declared optionality.
+                let raw = if (known && present.is_none())
+                    || (frame.mode == Mode::Sole && !self.g.products.contains_key(&original))
+                {
+                    value
+                } else {
+                    original
+                };
+                total &= self.part(&child, value, raw, frame)?;
             } else {
                 self.bind_payload(frame, name, value, &field)?;
             }
@@ -197,6 +294,10 @@ impl Source<'_, '_> {
         if !known {
             self.g.product(source, fields, false);
             self.g.flow(id, source);
+        }
+        if input != id && !declared {
+            self.g.product(demand, supplied, false);
+            self.g.flow(input, demand);
         }
         Some(total)
     }

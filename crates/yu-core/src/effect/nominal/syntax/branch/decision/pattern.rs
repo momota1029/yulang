@@ -68,6 +68,13 @@ impl Pattern {
         Ok(Self { choices, binders })
     }
 
+    // One scalar pattern can be exhaustive even if none of its
+    // alternatives binds the input. A single literal or one-sided
+    // interval still has a gap.
+    pub fn covers_alternatives(&self, site: &Node) -> bool {
+        self.choices.len() > 1 && cover(site, std::iter::once((self, false))).is_ok()
+    }
+
     // Fresh.PatternChoice.shared. All scalar binders read slot zero.
     pub fn test<A>(mut self) -> Expr<A> {
         let read = || Expr::Read(0);

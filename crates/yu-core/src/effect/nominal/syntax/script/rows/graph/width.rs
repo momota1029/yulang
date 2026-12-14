@@ -305,7 +305,7 @@ impl Graph {
             .is_some_and(|needs| needs.contains(key))
     }
 
-    pub(super) fn is_optional(&self, id: Id, key: &Field) -> bool {
+    pub(in super::super) fn is_optional(&self, id: Id, key: &Field) -> bool {
         self.optional
             .get(&id)
             .is_some_and(|fields| fields.contains(key))

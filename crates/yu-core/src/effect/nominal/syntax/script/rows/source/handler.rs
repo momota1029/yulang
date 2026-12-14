@@ -100,8 +100,12 @@ impl Source<'_, '_> {
             let mut env = context.cloned().unwrap_or_default();
             if product_arm(arm) {
                 products = true;
-                let mut frame = packets::Frame::new(env, now, position);
-                frame.sole = arms.len() == 1 && arm.guard.is_none();
+                let mode = if arms.len() == 1 && arm.guard.is_none() {
+                    packets::Mode::Sole
+                } else {
+                    packets::Mode::Collective
+                };
+                let mut frame = packets::Frame::new(env, now, position, mode);
                 let total = self.payload_part(node, value, &mut frame)?;
                 if frame.impossible {
                     continue;
@@ -186,8 +190,12 @@ impl Source<'_, '_> {
         }
         let mut handled = Vec::new();
         for clause in h.operations {
-            let mut frame =
-                packets::Frame::new(context.cloned().unwrap_or_default(), now, position);
+            let mut frame = packets::Frame::new(
+                context.cloned().unwrap_or_default(),
+                now,
+                position,
+                packets::Mode::Operation,
+            );
             let total = if let Some(node) = &clause.arm.pattern {
                 let value = match clause.payload {
                     Payload::Scalar(b) => self.g.literal(b),

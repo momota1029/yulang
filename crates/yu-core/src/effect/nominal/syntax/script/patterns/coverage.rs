@@ -1,11 +1,12 @@
 //! §3b.3–4. Fresh.ProductCoverage.Matrix. One column per field
 //! path, including an independent absence probe for optional fields.
-//! Operation arms never participate in this check.
+//! Each operation arm is checked separately on its declared packet.
 use super::super::super::branch::decision::pattern::{self, Pattern};
 use super::*;
 use num_bigint::BigInt;
 use rows::Field;
 use std::collections::HashSet;
+mod builder;
 mod collect;
 mod sweep;
 
@@ -33,6 +34,7 @@ impl Candidates {
     pub(in super::super) fn check(self, d: &Driver<'_>, site: &Node) -> Check<HashSet<u32>> {
         let mut rows = Vec::new();
         let mut missing = HashMap::new();
+        let mut inferred = false;
         for (arm, guarded) in self.arms {
             let mut row = Vec::new();
             if !collect::tests(d, &arm, &mut Vec::new(), &mut row)? {
@@ -44,7 +46,12 @@ impl Candidates {
             }
             for test in &row {
                 if let Some(&kind) = test.site.and_then(|i| self.optional.get(&i)) {
-                    missing.insert(test.path.clone(), kind);
+                    if kind == Missing::Inferred {
+                        inferred = true;
+                        missing.entry(test.path.clone()).or_insert(kind);
+                    } else {
+                        missing.insert(test.path.clone(), kind);
+                    }
                 }
             }
             if !guarded {
@@ -52,6 +59,27 @@ impl Candidates {
             }
         }
         let mut required = HashSet::new();
+        if inferred {
+            // First try leaving every open child under a replacement
+            // optional. This is only possible if some arm can match
+            // with all those children absent and their parents present.
+            // One extra check suffices, without enumerating subsets.
+            if rows.iter().any(|row| {
+                row.iter()
+                    .all(|t| missing.get(&t.path) != Some(&Missing::Inferred))
+            }) && cover(site, &rows, &missing).is_ok()
+            {
+                for t in rows.iter().flatten() {
+                    if let Some(i) = t.site
+                        && !missing.contains_key(&t.path)
+                    {
+                        required.insert(i);
+                    }
+                }
+                return Ok(required);
+            }
+            missing.retain(|_, kind| *kind != Missing::Inferred);
+        }
         for row in &mut rows {
             row.retain(|test| {
                 if missing.contains_key(&test.path) {
@@ -98,10 +126,17 @@ fn cover(site: &Node, rows: &[Vec<Test>], missing: &HashMap<Vec<Field>, Missing>
                 if &row[0].path != key {
                     next.push((i, j));
                 } else if probe.hit(&row[0]) {
-                    if row.len() == 1 {
+                    // A default replaces the entire subtree. Only
+                    // siblings after that subtree still read the input.
+                    let used = if matches!(probe, Probe::Missing) {
+                        row.partition_point(|t| t.path.starts_with(key))
+                    } else {
+                        1
+                    };
+                    if row.len() == used {
                         return;
                     }
-                    next.push((i, j + 1));
+                    next.push((i, j + used));
                 }
             }
             work.push(Group::from(next));
