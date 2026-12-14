@@ -231,6 +231,22 @@ assert.deepEqual(mixed.types, [
     ["g", "() -> [a, sel] int"],
 ]);
 assert.deepEqual(mixed.roots, ["410"]);
+const reentered = run(`act a:
+    our get: () -> int
+my ha(x:[a] _) = catch x: a::get(), k -> ha(k 4)
+my id x=x
+my outside(x:[a] _) = catch x: a::get(), k -> outside(k 10)
+act ask:
+    our get: () -> int
+    our stop: () -> int
+my h (x:[ask] _) = catch x:
+    ask::get(), k -> {my f=h(k 4); my n=f (a::get()); \\x -> n+x}
+    ask::stop(), _ -> ha
+our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; id}), 3)
+(outside (run false), outside (run true))`);
+assert.equal(reentered.error, null);
+assert.deepEqual(reentered.types, [["run", "bool -> [a] int"]]);
+assert.deepEqual(reentered.roots, ["(13, 7)"]);
 const nested = "(".repeat(12) + "1" + ")".repeat(12);
 assert.deepEqual(run(nested).roots, ["1"]);
 const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);

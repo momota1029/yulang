@@ -220,6 +220,20 @@ const askState = "act ask:\n    our get: () -> int\n";
 const shallow = "'a ['r[ask]] -> int -> ['r] ('a | int)";
 const closed = "any [ask, 'r] -> int -> ['r] int";
 const handlers = [
+    // Within the arm, open the returned function before deciding
+    // whether to call it again, forward it or return a new function.
+    ...[
+        ["my n=f 7; \\x -> n+x", "_", "(\\x -> x*10)", "ask::get()"],
+        ["my n=(f 7)+(f 5); \\x -> n+x", "_", "(\\x -> x*10)", "ask::get()"],
+        ["my n=7 | f; \\x -> n+x", "_", "(\\x -> x*10)", "ask::get()+ask::get()"],
+        ["if f 2 == 20: h(k 6) else: f", "_", "(\\x -> x*10)", "ask::get()"],
+        ["if f 2 == 20: h(k 6) else: f", "j", "j 7", "ask::get()"],
+    ].map(([body, resume, stop, request]) => [askState + `    our stop: () -> int
+my h (a:[ask] _) = catch a:
+    ask::get(), k -> {my f=h(k 4); ${body}}
+    ask::stop(), ${resume} -> ${stop}
+our run c = h(({my n=${request}; my m=if c: ask::stop() else: 1; \\x -> n + m + x}), 3)
+(run false,run true)`, null]),
     // The recursive arm forwards the closure without unpacking it.
     // The other two exits each have their own tag and captures.
     [askState + `    our stop: () -> int
