@@ -403,6 +403,47 @@ ROWS_CHILDREN=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$
 ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$defaultsBase" "$before" "$current"
 ```
 
+### 省略可能フィールドを照合する case と catch
+
+公開関数 256 個を一つも呼び出さずに末尾の `say` を編集した。操作の引数に
+既定値を持つ腕、フィールドがなければ次へ進む腕、整数区間と真偽値を組み合わせた
+網羅性検査、通常終了のレコードの分解を各 64 個とした。各編集で全ての公開型と
+出力を検査した。変更前は 256 個とも型が未表示だった。下の二つの対照では
+両版が同じ型を返す。網羅性の検査はフィールドごとに区間の境界で分割し、残る
+テストの組が同じ場合は一度だけ調べる。異なる組の数は入力で変わる。
+
+| 編集 1 回の中央値と範囲 (ms) | 変更前 `d63de6a61` | 変更後 `41f68a512` |
+|---|---:|---:|
+| レコードパターン | 20.41 (17.53–23.89) | 33.98 (29.27–37.98) |
+| guard と複数の腕 | 24.64 (21.61–27.77) | 28.74 (21.50–32.04) |
+| レコードを既定値に持つ関数 | 26.01 (20.62–30.53) | 27.35 (20.02–29.27) |
+
+実行は別に測った。必須フィールドを持つ同一の引数を 32 個の `catch` でそれぞれ
+照合し、一つの要求を 2 と 3 で再開する。コンパイル済みのイメージを `rerun` で
+実行し、毎回 `cached = true`、`replayed = false` と 32 個の結果が全て 5 である
+ことを検査した。時間は JSON の読み取りを含む。
+
+| 再実行 1 回の中央値と範囲 (ms) | 変更前 | 変更後 |
+|---|---:|---:|
+| 32 回の照合と 64 回の再開 | 0.304 (0.243–0.644) | 0.297 (0.218–0.349) |
+
+release Wasm、Node.js v26.14.0、論理 CPU 8。予熱 1 組、順を入れ替えた測定 3 組。
+各組で編集 5 回または再実行 50 回の平均を取った。4 プロセスで計 7.95 秒。
+入れ子のフィールドの修正前の予備測定も含めて 8 プロセス、計 16.46 秒。
+Wasm は 4,732,388 バイトから 4,841,763 バイトに増えた。
+新たに型を返す例では編集の中央値が 13.58 ms 増えた。対照の編集と再実行は
+測定範囲が重なる。既定値自体が要求を出した場合の再開コストは測っていない。
+
+`$before` と `$current` は表の両版、`$clausesBase` は `80fff61e2`、
+`$childrenBase` は `2edcdf0ea` の Wasm ディレクトリ。
+
+```sh
+ROWS_FIELDS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$current"
+ROWS_CLAUSES=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$clausesBase" "$before" "$current"
+ROWS_CHILDREN=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$childrenBase" "$before" "$current"
+ROWS_RESUME=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$current"
+```
+
 ## 文字列の切り出しと設定ファイル
 
 新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。

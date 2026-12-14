@@ -278,10 +278,44 @@ shallow: bool -> [ask] int
 
 [テスト](../crates/yu-core/tests/script_rows/clauses.rs)では、第一級の handler、
 effect method、組と必須フィールドのレコードを渡す操作も扱う。
-省略可能フィールドを持つ操作引数と、通常終了時のレコードの分解には制限がある。
 [Lean の実行例](../lean/Fresh/ScriptClauseExamples.lean)も guard を二度再開する。
 [推論と実行を結ぶ定理](../lean/Fresh/ScriptClauseProgram.lean)の前提と範囲は
 [証明の一覧](../lean/Fresh/Coverage.md)を参照。
+
+### 操作の引数と通常終了のレコードパターン
+
+```yulang
+act q:
+    our take: {flag: bool, opt?: int} -> int
+act log:
+    our emit: () -> int
+our test r = catch q::take r:
+    q::take {flag:true, opt=log::emit()}, k -> opt
+    q::take _, k -> 99
+catch (test {flag:false,}): log::emit(), k -> 0
+catch (test {flag:true,}): log::emit(), k -> k 2 + k 3
+catch (test {flag:true,opt:7}): log::emit(), k -> 0
+```
+
+`test` の公開型は `{flag: bool, opt?: int} -> [log] int`。
+最初の呼び出しは `flag` が合わず、既定値を評価せずに 99 を返す。
+二番目は `opt` が欠けている。外側が既定値の要求を 2 と 3 で再開し、和は 5 となる。
+最後は送信した 7 をそのまま使う。二番目の操作の腕を除くと、照合が外れた
+要求が継続とともに外へ渡るため、行には `q` も残る。
+
+`case` と `catch` の通常終了の腕も同じ順に照合する。
+`our pick r = case r: {n} -> n, _ -> 2` は `{n?: 'a} -> ('a | int)`。
+既定値のない `{n}` では、`n` がなければ次の腕へ進む。
+既定値はそれより左で束縛した値を参照できる。必須と宣言したフィールドに
+既定値を付けると型エラーになる。
+
+操作のレコード引数はフィールドごとに存在を保存する。行推論で扱うフィールドは
+スカラーと unit に限る。一般の入れ子のレコードを操作の型に書くことには未対応。
+通常終了の値は入れ子のレコードや組も分解できる。
+[CLI のテスト](../crates/yu-core/tests/script_rows/fields.rs) と
+[Lean の実行例](../lean/Fresh/ScriptFieldExamples.lean)で上の三つの結果を検査する。
+[Lean の定理](../lean/Fresh/ScriptFieldHandler.lean)は型の付いた式から
+既定値・guard・腕・再開の行を集め、実行で外に出る要求をその推論結果で抑える。
 
 ## ユーザー定義の shallow handler
 
@@ -797,7 +831,8 @@ case (1, 2):
 ```
 
 ラベルを付けない場合は、内側の `case` から外側の腕の値も参照できる。
-タプルと文字列の網羅性には、現状はガードのない必ず一致する腕が必要となる。
+タプルやレコードでは、複数の腕に分かれた真偽値と整数区間の網羅性も調べる。
+文字列や積全体の選択、腕ごとに異なりうる既定値へのテストは、この分割に使わない。
 [script_choice.rs](../crates/yu-core/tests/script_choice.rs) に文字列の捕捉を含む例がある。
 
 ブロックなどの特殊化が必要な場合も、外部の値を取り込まない単引数の

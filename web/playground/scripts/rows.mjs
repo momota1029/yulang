@@ -7,14 +7,16 @@ import { pathToFileURL } from "node:url";
 
 const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
-const count = 256;
+const resume = process.env.ROWS_RESUME === "1";
+const count = resume ? 32 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 const defaults = process.env.ROWS_DEFAULTS === "1";
 const spreads = process.env.ROWS_SPREADS === "1";
 const children = process.env.ROWS_CHILDREN === "1";
 const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses].filter(Boolean).length <= 1);
+const fields = process.env.ROWS_FIELDS === "1";
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -45,7 +47,25 @@ const clauseCases = [
     ["r = catch ask::pair r:\n    ask::pair {flag:true, n}, k -> n\n    ask::pair {n}, k -> 0", "{flag: bool, n: int} -> int"],
     ["x = catch ask::choose x:\n    ask::choose true, k -> k 1\n    ask::choose _, k -> 2", "bool -> [ask] int"],
 ];
-const program = clauses ? `act ask:
+// No caller supplies the missing keys, Boolean cases or range bounds.
+const fieldCases = [
+    ["r = catch ask::take r:\n    ask::take {flag:true,opt=log::emit()}, k -> opt\n    ask::take _, k -> 0", "{flag: bool, opt?: int} -> [log] int"],
+    ["r = case r: {n} -> n, _ -> 2", "{n?: 'a} -> ('a | int)"],
+    ["r = case r:\n    {flag:true,n:(..0)} -> 0\n    {flag:true,n:(1..)} -> 1\n    {flag:false,n:_} -> 2", "{flag: bool, n: int} -> int"],
+    ["x = catch ({key:x,}): {key} -> key", "'a -> 'a"],
+];
+const program = resume ? `act q:
+    our take: {flag:bool,n:int} -> int
+` + `catch (q::take {flag:true,n:2}):
+    q::take {flag:true,n}, k -> k n + k 3
+    q::take _, k -> 0
+`.repeat(count)
+    : fields ? `act ask:
+    our take: {flag: bool, opt?: int} -> int
+act log:
+    our emit: () -> int
+` + names.map((name, i) => `our ${name} ${fieldCases[i % fieldCases.length][0]}`).join("\n")
+    : clauses ? `act ask:
     our choose: bool -> int
     our pair: {flag: bool, n: int} -> int
 act log:
@@ -86,14 +106,24 @@ for (let sample = 0; sample <= 3; sample++) {
         initSync({module});
         const pg = new Playground();
         assert.equal(JSON.parse(pg.run("say 0")).stdout, "0\n");
+        // Compile once outside the timer. rerun executes the image again
+        // even when the input matches the preceding successful execution.
+        const repeats = resume ? 50 : 5;
+        if (resume) assert.equal(JSON.parse(pg.run(program)).error, null);
         let elapsed = 0;
-        for (let edit = 1; edit <= 5; edit++) {
-            const source = program + "\nsay " + edit;
+        for (let edit = 1; edit <= repeats; edit++) {
+            const source = resume ? program : program + "\nsay " + edit;
             const t = performance.now();
-            const result = JSON.parse(pg.run(source));
+            const result = JSON.parse(resume ? pg.rerun(source) : pg.run(source));
             elapsed += performance.now() - t;
             assert.equal(result.error, null);
-            assert.equal(result.cached, false);
+            assert.equal(result.cached, resume);
+            if (resume) {
+                assert.equal(result.replayed, false);
+                assert.deepEqual(result.roots, Array(count).fill("5"));
+                assert.equal(result.stdout, "");
+                continue;
+            }
             assert.equal(result.stdout, edit + "\n");
             // Before linked inference, even the public labels were absent.
             assert.deepEqual(result.types, linked && i === 0 ? [] : labels.map((name, j) => [name, spreads && i > 0
@@ -104,11 +134,13 @@ for (let sample = 0; sample <= 3; sample++) {
                 ? (j % 2 ? "() -> bool" : "() -> [ask] int")
                 : clauses && i > 0
                 ? clauseCases[j % clauseCases.length][1]
+                : fields && i > 0
+                ? fieldCases[j % fieldCases.length][1]
                 : expected[i]]));
         }
         pg.free();
-        const ms = elapsed / 5;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, ms}));
+        const ms = elapsed / repeats;
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, ms}));
         if (sample) samples[i].push(ms);
     }
 }
