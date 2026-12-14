@@ -25,6 +25,7 @@ import Fresh.ScriptConfig
 import Fresh.ScriptRows
 import Fresh.ScriptRowProducts
 import Fresh.ScriptRowDefaults
+import Fresh.ScriptCallOmission
 import Fresh.ScriptRowSpreads
 import Fresh.ScriptRowRecords
 import Fresh.ScriptRecordDefault
