@@ -288,8 +288,7 @@ pub(super) fn result_position(site: &Node, body: &Node) -> bool {
     };
     if n.kind() != K::OperatorChain
         || n.last_child().as_ref() != Some(site)
-        || n.first_child()
-            .is_none_or(|id| id.kind() != K::IdentifierExpression)
+        || !n.first_child().is_some_and(|id| value_name(&id))
         || !n
             .children()
             .skip(1)

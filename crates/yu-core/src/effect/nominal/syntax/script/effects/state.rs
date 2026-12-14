@@ -1,6 +1,6 @@
 //! §5.2–5.5, Fresh.ScriptHandlerState. Only the scrutinee runs inside
 //! the delimiter. All other parameters are arguments of the arms.
-use super::super::super::branch::condition::{Group, SavedGroup};
+use super::super::super::branch::condition::{self, Group, SavedGroup};
 use super::*;
 use bindings::Param;
 
@@ -50,12 +50,10 @@ pub(super) type Layout = Rc<[(String, Data)]>;
 // Count arguments, since a single C tail can also apply the result.
 pub(super) fn direct_tail(body: &Node, params: &Parameters) -> Option<Node> {
     let mut arity = params.others.len() + 1;
-    let body = super::super::super::branch::condition::body(body.clone()).ok()?;
+    let body = condition::body(body.clone()).ok()?;
     let chain = strip(&body).ok()?;
     let mut parts = chain.children();
-    parts
-        .next()
-        .filter(|n| n.kind() == K::IdentifierExpression)?;
+    parts.next().filter(value_name)?;
     let mut end = None;
     for part in parts {
         let supplied = match part.kind() {
@@ -80,14 +78,35 @@ impl Action<Group<'_>> {
     // Both forms of §3.9 must recognize a direct call of the
     // continuation before opening another copy of the handler.
     fn call(&self) -> Option<(Node, Node)> {
-        let chain = match self {
-            Self::Argument(n) => strip(n).ok()?,
+        let (head, arg) = self.operands()?;
+        // A locally bound nullfix operator is a value too. Look it up
+        // before deciding to compile another copy of the handler.
+        let name = if head.kind() == K::ParenthesizedExpression {
+            one_value_name(&strip(&single(&head).ok()?).ok()?).ok()?
+        } else {
+            head
+        };
+        (value_name(&name) && tokens(&name).count() == 1).then_some((name, arg))
+    }
+
+    fn operands(&self) -> Option<(Node, Node)> {
+        let mut chain = match self {
+            Self::Argument(n) => strip(&condition::body(n.clone()).ok()?).ok()?,
             Self::Pipe(Group::Operand([f, x]), _) => return Some((f.clone(), x.clone())),
             Self::Pipe(Group::Operand([n]), _) if n.kind() == K::ParenthesizedExpression => {
                 strip(&single(n).ok()?).ok()?
             }
             _ => return None,
         };
+        while let Some(block) = chain
+            .first_child()
+            .filter(|n| n.kind() == K::BracedStatementBlockExpression && n.next_sibling().is_none())
+        {
+            if record_literal(&block) {
+                return None;
+            }
+            chain = strip(&condition::body(block).ok()?).ok()?;
+        }
         let mut parts = chain.children();
         let pair = (parts.next()?, parts.next()?);
         parts.next().is_none().then_some(pair)
@@ -291,7 +310,6 @@ impl Driver<'_> {
             None => (action, caller),
         };
         if let Some((id, actual)) = action.as_ref().and_then(Action::call)
-            && id.kind() == K::IdentifierExpression
             && matches!(
                 actual.kind(),
                 K::CallTail | K::MlArgument | K::ColonApplicationTail

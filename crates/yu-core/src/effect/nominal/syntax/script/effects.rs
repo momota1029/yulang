@@ -1,6 +1,6 @@
 //! Ordinary script control flow, §5.2–5.5. The argument of a handler
 //! runs inside the delimiter. Its arms and unwrapped continuations do not.
-use super::super::{children, declarations, expressions::strip};
+use super::super::{children, declarations, expressions::strip, one_value_name, value_name};
 use super::*;
 use crate::{
     effect::{Mark, call::Permission},
@@ -47,6 +47,7 @@ pub(super) struct Effects {
     pub(super) next_local: usize,
     pub(super) crossings: usize,
     active: Vec<usize>,
+    emitting_arms: Vec<(Rc<Template>, Node)>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
     origins: HashMap<usize, usize>,

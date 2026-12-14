@@ -705,6 +705,13 @@ run()
 [継続のテスト](../crates/yu-core/tests/script_escape.rs)では、異なる生成位置の
 関数を選ぶ例と、呼び出し時の要求を外側で捕捉する例も扱う。
 
+[浅い handler のテスト](../crates/yu-core/tests/script_handlers.rs)では、
+`ask::get(), next -> h (next 1)` のように継続に `next` と名付けても、
+その束縛を使って `h` を設置し直す。`h ((k) 1)` や `h {k 1}` も同じ扱いになる。
+`h (k 1 + 2)` のように、継続の結果を加工する計算全体を同じ handler の
+腕から再帰的に包む形には未対応。コンパイラは同じ呼び出し位置で同じ腕の
+生成を繰り返すと、そこで `Unsupported` を返す。
+
 計算引数を先に渡すと、handler 本体の行は最後の矢印に現れる。
 次の `h` は `'a [ask, 'r] -> int -> ['r] ('a, int)` と推論される。
 

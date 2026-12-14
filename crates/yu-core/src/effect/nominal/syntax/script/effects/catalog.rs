@@ -435,8 +435,7 @@ impl Catalog {
             return Ok(None);
         };
         let [target, block] = children(&catch, [K::CatchScrutinee, K::CatchBlock])?;
-        let Ok(name) =
-            strip(&one(&target, K::OperatorChain)?).and_then(|n| one(&n, K::IdentifierExpression))
+        let Ok(name) = strip(&one(&target, K::OperatorChain)?).and_then(|n| one_value_name(&n))
         else {
             return Ok(None);
         };

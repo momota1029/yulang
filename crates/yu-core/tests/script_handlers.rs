@@ -110,6 +110,43 @@ h (ask::get() * 10 + ask::get())"),
 }
 
 #[test]
+fn reinstallation_uses_lexical_bindings_even_for_nullfix_names() {
+    for (parameter, continuation, action) in [
+        ("x", "next", "next 1"),
+        ("x", "redo", "redo(1)"),
+        ("x", "last", "(last) 1"),
+        ("next", "k", "{k 1}"),
+    ] {
+        let src = format!(
+            "{ASK}our h ({parameter}:[ask] _)=catch {parameter}: ask::get(), {continuation} -> h ({action})
+h (ask::get() + ask::get())"
+        );
+        let code = compile(&src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        assert_eq!(code.schemes()[0].1.to_string(), "'a [ask, 'r] -> ['r] 'a");
+        assert_eq!(code.run(&mut Vec::new(), 4).unwrap(), ["2"]);
+    }
+}
+
+#[test]
+fn recursive_installation_without_a_direct_resume_stops_at_the_cycle() {
+    for body in ["h (k 1 + 2)", "h 1", "h (ask::get())"] {
+        let src = format!(
+            "{ASK}my h (x:[ask] _)=catch x: ask::get(), k -> {{say 1; {body}}}
+h (ask::get())"
+        );
+        let err = compile(&src)
+            .err()
+            .expect("requires recursive handler code");
+        assert!(matches!(err.cause, Cause::Unsupported(_)), "{src}: {err:?}");
+    }
+    assert_eq!(
+        ask("my h (x:[ask] _)=catch x: ask::get(), k -> k 3
+h (h (ask::get()+ask::get()))"),
+        ["6"]
+    );
+}
+
+#[test]
 fn repeated_tail_reinstallation_uses_one_static_body() {
     let source = |n| {
         format!(

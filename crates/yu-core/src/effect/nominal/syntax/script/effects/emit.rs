@@ -84,6 +84,34 @@ impl Driver<'_> {
     pub(super) fn finish_action(
         &mut self,
         region: Action,
+        local: Env,
+        spec: Rc<Template>,
+        site: &Node,
+        value: Data,
+    ) -> Check<Data> {
+        // Only arms generate recursive handler code. Nested actions like
+        // h (h x) have already finished here. Direct reinstalls emitted a
+        // Resume instead. A repeated installation edge on this path needs
+        // a recursive procedure, not another inline copy of these arms.
+        if self
+            .effects
+            .emitting_arms
+            .iter()
+            .any(|(handler, call)| Rc::ptr_eq(handler, &spec) && call == site)
+        {
+            return Err(unsupported(site));
+        }
+        self.effects
+            .emitting_arms
+            .push((spec.clone(), site.clone()));
+        let result = self.emit_arms(region, local, spec, site, value);
+        self.effects.emitting_arms.pop();
+        result
+    }
+
+    fn emit_arms(
+        &mut self,
+        region: Action,
         mut local: Env,
         spec: Rc<Template>,
         site: &Node,
