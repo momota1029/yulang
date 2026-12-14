@@ -262,6 +262,54 @@ timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$before" 
 ROWS_PRODUCTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$productsBase" "$before" "$current"
 ```
 
+### モジュールをまたぐ循環と入れ子のレコード
+
+`ROWS_MODULES=1` は、相互再帰する 256 関数を `left` と `right` に 128 個ずつ置く。
+すべての呼び出し先に修飾名を使い、二つの境界を越えて一つの循環を作る。
+末尾の `say` だけを編集する。関数は実行しない。
+編集のたびに、変更前には公開型が空、変更後には修飾名と
+`('a -> ['e] 'b) -> 'a -> ['e] 'b` の組が宣言順に 256 件あることを検査した。
+
+`ROWS_SPREADS=1` は `{..a, x: ({..b, x: 0}).x}` で各レコード式に展開を 1 個ずつ書く。
+両版に同じ入力を渡し、前節と同じ 4 通りの引数と 256 件の公開型を検査した。
+循環のほかの 2 例も、変更前後で同じ型を返す。
+
+| 編集 1 回 (ms) | 変更前 `dfc0fdfef` | 変更後 `ccc4e4bc8` |
+|---|---:|---:|
+| 2 モジュールの循環 | 11.23 (11.05–14.36) | 19.45 (16.70–21.76) |
+| 入れ子のレコード | 31.93 (27.00–33.13) | 29.51 (25.98–32.96) |
+| 直接呼び出す循環 | 16.80 (14.05–20.44) | 17.71 (16.26–18.14) |
+| レコード経由の循環 | 21.20 (16.71–26.55) | 20.27 (18.24–26.53) |
+
+モジュールを使う例の中央値は 8.23 ms 増えた。ここには依存先の照合、行の求解、
+公開型の文字列化と JS への転送が含まれる。個々の処理に要した時間は分離していない。
+ほかの 3 例は変更前後の範囲が重なり、この測定では明確な差を検出できなかった。
+Wasm は 4,685,095 バイトから 4,703,498 バイトになった。
+
+状態を渡す handler の例も同じ環境で測定した。旧版で VM を強制的に再実行する
+時間は測れない。入力を変えない場合は試行間のばらつきが大きい。
+
+| 操作 | Yulang2 軽量版 (µs) | `ccc4e4bc8` (µs) |
+|---|---:|---:|
+| 編集 | 155878.77 (153500.45–183964.41) | 2616.68 (2495.54–4571.24) |
+| 同じ入力で run | 41.62 (37.92–53.04) | 24.75 (23.11–139.41) |
+| 同じ入力で rerun | — | 38.45 (13.55–141.09) |
+
+Core i7-12700 の論理 CPU 8、WSL2、Node.js 26.14.0、release Wasm を使用した。
+別の Lean プロセスも稼働していた。予熱 1 組の後に順を変えて 3 組を測定した。
+各組で編集 5 回、handler は同じ入力で各 32 回。計 5 プロセス、実時間の合計は 13.83 秒。
+`$before` と `$current` は表の両版の Wasm ディレクトリ。
+型の追加前を検査するための `$spreadsBase` は `b07043c6c`、
+`$base` は `911ef13f9`、`$productsBase` は `148726512`。
+
+```sh
+ROWS_MODULES=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$current"
+ROWS_SPREADS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$spreadsBase" "$before" "$current"
+timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$before" "$current"
+ROWS_PRODUCTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$productsBase" "$before" "$current"
+timeout 80s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state
+```
+
 ## 文字列の切り出しと設定ファイル
 
 新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。

@@ -11,11 +11,17 @@ const count = 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 const defaults = process.env.ROWS_DEFAULTS === "1";
 const spreads = process.env.ROWS_SPREADS === "1";
-assert.ok([products, defaults, spreads].filter(Boolean).length <= 1);
+const linked = process.env.ROWS_MODULES === "1";
+assert.ok([products, defaults, spreads, linked].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
+const owner = i => i < count / 2 ? "left" : "right";
+const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
 const callee = products ? "f.run" : "f";
-const cycle = names.map((name, i) =>
-    `our ${name} f x = if true: ${callee} x else: ${names[(i+1)%count]} f x`).join("\n");
+const cycle = names.map((name, i) => {
+    const header = linked && i % (count / 2) === 0 ? `mod ${owner(i)}:\n` : "";
+    const prefix = linked ? "    pub" : "our";
+    return `${header}${prefix} ${name} f x = if true: ${callee} x else: ${labels[(i+1)%count]} f x`;
+}).join("\n");
 // Each use opens the same scheme afresh. No top-level call may specialize it.
 const records = [
     ["{} {}", "() -> int"],
@@ -65,7 +71,8 @@ for (let sample = 0; sample <= 3; sample++) {
             assert.equal(result.error, null);
             assert.equal(result.cached, false);
             assert.equal(result.stdout, edit + "\n");
-            assert.deepEqual(result.types, names.map((name, j) => [name, spreads && i > 0
+            // Before linked inference, even the public labels were absent.
+            assert.deepEqual(result.types, linked && i === 0 ? [] : labels.map((name, j) => [name, spreads && i > 0
                 ? records[j % records.length][1]
                 : defaults && i > 0
                 ? (j % 2 ? "() -> bool" : "() -> [ask] int")
@@ -73,7 +80,7 @@ for (let sample = 0; sample <= 3; sample++) {
         }
         pg.free();
         const ms = elapsed / 5;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, linked, ms}));
         if (sample) samples[i].push(ms);
     }
 }
