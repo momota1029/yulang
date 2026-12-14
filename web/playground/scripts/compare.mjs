@@ -100,7 +100,19 @@ our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + 
     return {label: "captured", source, expected: "(9, 31)", edits};
 }
 
-function freshStateCase() {
+function freshStateCase(payload) {
+    if (payload) {
+        const source = `act feed:
+    our push: int -> int
+my one ()=1
+my h(f,x:[feed] _)=catch x:
+    feed::push n, k -> h((\\_ -> f () * 10 + n),k (f ()))
+our run n=h(one,feed::push(n)*10000+feed::push(n+1)*100+feed::push(n+2))
+run 4`;
+        const edits = [10, 11, 12, 13, 14].map(n =>
+            [source.replace("run 4", "run " + n), String(11101 + 111*n)]);
+        return {label: "payload-state", source, expected: "11545", edits};
+    }
     const source = `act ask:
     our get: () -> int
 my one ()=1
@@ -193,11 +205,12 @@ const captured = process.argv[3] === "--captured";
 const consoleHandler = process.argv[3] === "--console-handler";
 const reply = process.argv[3] === "--reply";
 const mixedState = process.argv[3] === "--mixed-state";
-const freshState = process.argv[3] === "--fresh-state";
+const payloadState = process.argv[3] === "--payload-state";
+const freshState = payloadState || process.argv[3] === "--fresh-state";
 const callbackState = mixedState || process.argv[3] === "--callback-state";
 const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState;
 const checkReplay = search || text || roots;
-const cases = freshState ? [freshStateCase()] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const cases = freshState ? [freshStateCase(payloadState)] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
