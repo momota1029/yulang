@@ -133,6 +133,15 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.charged
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.principal
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.Binding.accepted_iff
+#print axioms Fresh.Effect.ScriptRows.Clauses.removed
+#print axioms Fresh.Effect.ScriptRows.Clauses.shielded
+#print axioms Fresh.Effect.ScriptRows.Clauses.compiled
+#print axioms Fresh.Effect.ScriptRows.Clauses.Code.invisible
+#print axioms Fresh.Effect.ScriptRows.Clauses.Code.shallow
+#print axioms Fresh.Effect.ScriptRows.Clauses.Code.sound
+#print axioms Fresh.Effect.ScriptRows.Clauses.principal
+#print axioms Fresh.Effect.ScriptRows.Clauses.accepted_iff
+#print axioms Fresh.Effect.ScriptRows.Clauses.handled
 #print axioms Fresh.Effect.ScriptRows.forward
 #print axioms Fresh.Effect.ScriptRows.activate
 #print axioms Fresh.Effect.ScriptRows.twice
