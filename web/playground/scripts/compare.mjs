@@ -100,6 +100,19 @@ our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + 
     return {label: "captured", source, expected: "(9, 31)", edits};
 }
 
+function freshStateCase() {
+    const source = `act ask:
+    our get: () -> int
+my one ()=1
+my h(f,n:int,x:[ask] _)=catch x:
+    ask::get(), k -> h((\\_ -> f () + n),n+1,k (f ()))
+our run n=h(one,n,ask::get()*10000+ask::get()*100+ask::get())
+run 4`;
+    const edits = [10, 11, 12, 13, 14].map(n =>
+        [source.replace("run 4", "run " + n), String(10102 + 102*n)]);
+    return {label: "fresh-state", source, expected: "10510", edits};
+}
+
 function callbackStateCase(mixed) {
     const params = mixed ? "f: int -> [ask] int,g" : "f,g";
     const source = `act ask:
@@ -180,10 +193,11 @@ const captured = process.argv[3] === "--captured";
 const consoleHandler = process.argv[3] === "--console-handler";
 const reply = process.argv[3] === "--reply";
 const mixedState = process.argv[3] === "--mixed-state";
+const freshState = process.argv[3] === "--fresh-state";
 const callbackState = mixedState || process.argv[3] === "--callback-state";
-const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState;
+const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState;
 const checkReplay = search || text || roots;
-const cases = callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const cases = freshState ? [freshStateCase()] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -216,6 +230,9 @@ async function measure(build, sample) {
         }
         if (callbackState) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "int -> int -> int"]]);
+        }
+        if (freshState) {
+            assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "int -> int"]]);
         }
         if (roots) {
             assert.equal(out.stdout, "");
