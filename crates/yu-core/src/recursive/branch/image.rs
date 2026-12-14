@@ -50,6 +50,20 @@ fn no_initializers(count: &usize) -> bool {
 }
 
 impl Image {
+    // Determine the inputs from the actual initializer, after linking.
+    // Calls, control flow and reads from any other slot keep the snapshot.
+    #[cfg(feature = "syntax")]
+    pub(super) fn raw_only(&self, slot: usize, raw: usize) -> bool {
+        use Instruction::*;
+        self.bodies.get(self.public() + slot).is_some_and(|body| {
+            body.code.iter().all(|i| match i {
+                Capture(j) => *j == raw,
+                Push(_) | Op(_) | Cast(_) | Return => true,
+                _ => false,
+            })
+        })
+    }
+
     // The scalar fragment of Fresh.Effect.ScriptRows.Context.Code. Every
     // initializer ends at a single Return, with no branches or calls.
     #[cfg(all(test, feature = "syntax"))]

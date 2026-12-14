@@ -496,7 +496,7 @@ impl Prelude {
         };
         let code = Program::closed(d.library.functions, &slots, links)
             .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
-        if !code.check_steps(&d.steps, |i| Event::kind(&d.publish, i)) {
+        if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }
         if let Some(report) = report {

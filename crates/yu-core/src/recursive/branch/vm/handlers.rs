@@ -10,6 +10,7 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 mod call;
 mod context;
+pub(crate) use context::After;
 mod reply;
 pub(crate) use call::Call;
 mod queue;
@@ -44,7 +45,7 @@ pub(crate) enum Op {
         wrap: bool,
         // End of a pure block to run on the raw return, before the
         // value clause. The installed call itself returns past it.
-        after: Option<usize>,
+        after: Option<After>,
         args: Box<[usize]>,
     },
     Finish {
@@ -271,11 +272,11 @@ impl Op {
                 };
                 handler.is_some_and(|h| {
                     port(*answer)
-                        && after.is_none_or(|end| {
+                        && after.is_none_or(|block| {
                             *wrap
                                 && source.is_none()
                                 && hidden.is_empty()
-                                && h.valid_context(*owner, steps, pc, end, kind)
+                                && h.valid_context(*owner, steps, pc, block.end, kind)
                         })
                         && transfer(if *wrap { h.out } else { h.value }, *dest)
                         && if *wrap {
@@ -317,6 +318,10 @@ enum Mode {
     Active,
     Value,
     Pending(context::Pending),
+    Repeat {
+        pc: usize,
+        count: usize,
+    },
     Reply(Rc<reply::Reply>),
     Answer(Rc<Capture>),
     Shallow {
@@ -580,8 +585,8 @@ impl Runtime {
                 let q = saved.request.operation(steps)?;
                 let reply = read(*answer, cells);
                 let h = table(steps, *owner)?;
-                let next = after.unwrap_or(pc);
-                let window = if after.is_some() {
+                let next = after.map_or(pc, |block| block.end);
+                let window = if after.is_some_and(|block| !block.raw_only) {
                     Some(Snapshot::take(cells, h.body_end..h.limit)?)
                 } else {
                     None
@@ -633,8 +638,8 @@ impl Runtime {
                     mode,
                     back,
                 });
-                if let Some(snapshot) = window {
-                    self.restore_context(*owner, pc, snapshot, &saved.request.above);
+                if after.is_some() {
+                    self.restore_context(*owner, pc, window, &saved.request.above)?;
                 } else {
                     self.restore_reply(*owner, h, &saved.request.above, cells)?;
                 }
@@ -661,6 +666,18 @@ impl Runtime {
                     frame = pending.expand(*id, table(steps, *id)?, &mut self.frames)?;
                 }
                 match frame.mode {
+                    Mode::Repeat { pc, count } => {
+                        if count > 1 {
+                            self.frames.push(Frame {
+                                mode: Mode::Repeat {
+                                    pc,
+                                    count: count - 1,
+                                },
+                                ..frame
+                            });
+                        }
+                        Some(pc)
+                    }
                     Mode::Active => {
                         self.frames.delimiter(Frame {
                             mode: Mode::Value,

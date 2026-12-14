@@ -209,10 +209,11 @@ impl Program {
     }
 
     /// Transfers are outside the scalar graph. Check the representation
-    /// masks after inference, including the edges of unexecuted branches.
+    /// masks after inference, including the edges of unexecuted branches,
+    /// and mark continuations that can run without their arm registers.
     pub(crate) fn check_steps(
         &self,
-        steps: &[Step],
+        steps: &mut [Step],
         kind: impl Fn(usize) -> handlers::Kind,
     ) -> bool {
         let image = self.image();
@@ -225,8 +226,19 @@ impl Program {
             kind(i) == handlers::Kind::Scalar
                 && mask(i).is_some_and(|m| m.subset(super::Union::atom(super::Base::Bool)))
         };
-        steps.iter().enumerate().all(|(pc, step)| match *step {
-            Step::Handler(ref op) => op.valid(pc, steps, &mask, &kind),
+        (0..steps.len()).all(|pc| match steps[pc] {
+            Step::Handler(ref op) => {
+                if !op.valid(pc, steps, &mask, &kind) {
+                    return false;
+                }
+                if let handlers::Op::Resume {
+                    after: Some(block), ..
+                } = op.as_ref()
+                {
+                    block.prepare(pc, steps, image);
+                }
+                true
+            }
             Step::List(ref op) => op.valid(&mask, &list),
             Step::Text(ref call) => call.valid(&mask, &kind),
             Step::Match {

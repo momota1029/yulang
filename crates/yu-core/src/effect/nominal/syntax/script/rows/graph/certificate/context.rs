@@ -101,6 +101,18 @@ theorem least{i} {{n : Nat}} (s : Context.Code.Saved) (q r : Row n) :
     (∀ t, StateRows.safe q t → StateRows.safe r (Context.Windows.run (ordinary{i}.decl s) c{i}.rows t)) ↔
       ∀ o, c{i}.rows.forced c{i}.rows.result q o → r o :=
   ordinary{i}.principal c{i} valid{i} s q r
+theorem counted{i} (live : Context.Code.Counted.Live) (cells : Context.Code.Cells Nat)
+    (fallback : Nat) :
+    Context.Code.Counted.run (n := 0) ordinary{i} live c{i}.rows
+      ((Context.Code.action ordinary{i}.value.raw arg{i} cells).bind fun x => .ret (x.getD fallback)) =
+        .ret {result} :=
+  (Context.Code.Counted.program _ _ live valid{i} arg{i} cells _ (argument{i} cells) fallback).trans result{i}
+theorem countedLeast{i} {{n : Nat}} (live : Context.Code.Counted.Live) (q r : Row n) :
+    (∀ t, StateRows.safe q t → StateRows.safe r (Context.Code.Counted.run ordinary{i} live c{i}.rows t)) ↔
+      ∀ o, c{i}.rows.forced c{i}.rows.result q o → r o :=
+  Context.Code.Counted.principal _ _ live valid{i} q r
+#print axioms counted{i}
+#print axioms countedLeast{i}
 #print axioms least{i}
 #print axioms executed{i}").unwrap();
         }

@@ -268,10 +268,10 @@ impl Graph {
 fn successor(pc: usize, step: &Step) -> usize {
     if let Step::Handler(op) = step
         && let Control::Resume {
-            after: Some(end), ..
+            after: Some(block), ..
         } = op.as_ref()
     {
-        return *end;
+        return block.end;
     }
     pc + 1
 }

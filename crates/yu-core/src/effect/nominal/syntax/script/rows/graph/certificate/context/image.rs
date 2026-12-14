@@ -4,7 +4,7 @@ use super::super::super::super::context::{Report, Scalar, Shots};
 use crate::fatal::Exit;
 use crate::recursive::branch::{
     Binding, Expr, Function, Op, Outcome, Program, Step, Value,
-    handlers::{Clause, Code, Kind, Op as Control, Send},
+    handlers::{After, Clause, Code, Kind, Op as Control, Send},
 };
 
 struct Image {
@@ -72,7 +72,7 @@ impl Image {
                     answer: Some(answer),
                     dest: Some(dest),
                     wrap: true,
-                    after: Some(self.steps.len()),
+                    after: Some(After::new(self.steps.len())),
                     args: Box::new([]),
                 }));
                 dest
@@ -147,7 +147,7 @@ impl Image {
 }
 
 pub(super) fn compile(report: &Report, count: u64) -> (Program, Vec<Step>, usize, usize) {
-    let (Image { cells, steps }, root, value) = Image::new(report, count);
+    let (Image { cells, mut steps }, root, value) = Image::new(report, count);
     let slots = (0..cells.len()).map(Binding::Value).collect::<Vec<_>>();
     let code = Program::module(
         vec![Function {
@@ -157,7 +157,7 @@ pub(super) fn compile(report: &Report, count: u64) -> (Program, Vec<Step>, usize
         &slots,
     )
     .unwrap();
-    assert!(code.check_steps(&steps, |_| Kind::Scalar));
+    assert!(code.check_steps(&mut steps, |_| Kind::Scalar));
     (code, steps, root, value)
 }
 
@@ -213,7 +213,7 @@ fn context_boundaries_are_checked_before_execution() {
     let invalid = |at: usize, step| {
         let mut bad = steps.clone();
         bad[at] = step;
-        assert!(!code.check_steps(&bad, |_| Kind::Scalar));
+        assert!(!code.check_steps(&mut bad, |_| Kind::Scalar));
     };
     invalid(pc + 1, Step::Handler(Box::new(Control::Pass(0))));
     invalid(pc + 1, Step::Eval(0));

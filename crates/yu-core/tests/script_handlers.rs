@@ -196,6 +196,19 @@ h (p::ask 3 + p::ask 4)";
 }
 
 #[test]
+fn consecutive_blocks_keep_their_position_between_payload_captures() {
+    let src = "act p:
+    our scale: int -> int
+    our shift: () -> int
+our h (a:[p] _) = catch a:
+    p::scale n, k -> h (k 1 * n)
+    p::shift(), k -> h (k 1 + 2)
+h (p::shift() + p::shift() + p::scale 3 + p::shift() + p::shift() + p::scale 4)";
+    // The first two shifts see 6, then scale 3 sees 10, and scale 4 sees 34.
+    assert_eq!(run(src).0, ["136"]);
+}
+
+#[test]
 fn an_interrupted_reply_only_runs_the_delayed_work_when_resumed() {
     for (arm, expected) in [
         ("h (j 7)", "9"),

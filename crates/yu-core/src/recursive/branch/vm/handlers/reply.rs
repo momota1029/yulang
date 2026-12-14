@@ -94,7 +94,7 @@ impl Runtime {
             mode: Mode::Active,
             back: Some(Return {
                 charged: true,
-                pc: after.unwrap_or(end + 1),
+                pc: after.map_or(end + 1, |block| block.end),
                 dest: *dest,
                 arm: Some(arm),
                 caller: None,
@@ -133,11 +133,17 @@ impl Runtime {
         // A discarded reply never enters the work following k. Once
         // the reply returns, its saved continuation owns that work.
         let h = table(steps, owner)?;
-        if matches!(&steps[p.end], Step::Handler(op)
-            if matches!(op.as_ref(),Op::Resume {after: Some(_),..}))
+        if let Step::Handler(op) = &steps[p.end]
+            && let Op::Resume {
+                after: Some(block), ..
+            } = op.as_ref()
         {
-            let snapshot = Snapshot::take(cells, h.body_end..h.limit)?;
-            self.restore_context(owner, p.end + 1, snapshot, &k.request.above);
+            let snapshot = if block.raw_only {
+                None
+            } else {
+                Some(Snapshot::take(cells, h.body_end..h.limit)?)
+            };
+            self.restore_context(owner, p.end + 1, snapshot, &k.request.above)?;
         } else {
             self.restore_reply(owner, h, &k.request.above, cells)?;
         }

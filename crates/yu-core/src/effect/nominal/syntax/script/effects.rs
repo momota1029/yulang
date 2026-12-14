@@ -6,7 +6,7 @@ use crate::{
     effect::{Mark, call::Permission},
     recursive::branch::{
         Rational,
-        handlers::{Clause, Code, Op as Control, Send},
+        handlers::{After, Clause, Code, Op as Control, Send},
     },
 };
 
@@ -475,7 +475,7 @@ impl Driver<'_> {
             let from = self.slot(expr);
             self.steps.push(Step::Set { to, from });
             self.steps.push(Step::Jump(k.yield_pc));
-            Some(self.steps.len())
+            Some(After::new(self.steps.len()))
         } else {
             None
         };

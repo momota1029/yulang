@@ -125,7 +125,7 @@ pub(super) fn read(program: &Program, steps: &[Step], keys: &[Key]) -> String {
             };
             assert!(*a == slot && args.is_empty() && hidden.is_empty());
             pc += 1;
-            let post = if let Some(end) = *after {
+            let post = if let Some(end) = after.map(|block| block.end) {
                 let [body @ .., Step::Set { to, from }, Step::Jump(yield_pc)] = &steps[pc..end]
                 else {
                     panic!("missing transfer to value arm")
