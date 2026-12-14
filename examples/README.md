@@ -238,6 +238,50 @@ catch q(): ask::get(), k -> k 99
 除いた行で親を選ぶ。同名の候補が複数の親に残れば、`p::run(expr)` のように
 呼ぶ側で明示する。再帰中の呼び出し辺自体が未確定なときの選択には制限がある。
 
+## guard を持つ handler の型
+
+```yulang
+act ask:
+    our choose: bool -> int
+act log:
+    our guard: bool -> bool
+our partial x = catch ask::choose x:
+    ask::choose true, k -> 1
+our decide x = catch ask::choose x:
+    ask::choose b, k if log::guard b -> 5
+    ask::choose _, k -> 6
+our shallow x = catch ask::choose x:
+    ask::choose true, k -> k 7
+    ask::choose _, k -> 8
+catch decide false: log::guard _, k -> k true + k false
+```
+
+末尾の呼び出しを取り除いても、`check --types` で次の公開型を得る。
+
+```text
+partial: bool -> [ask] int
+decide: bool -> [log] int
+shallow: bool -> [ask] int
+```
+
+`partial` は `false` を転送する。`decide` は二つ目の腕で残りの
+`choose` を捕まえる。guard の `log` は外に届く。最後の式はこの guard を
+二度再開し、最初の腕の 5 と次の腕の 6 を足して 11 を返す。
+`shallow` の裸の `k` は同じ handler を設置し直さない。
+再開する計算の元の行を上界に含めるので、ここでは `[ask]` が残る。
+
+通常終了の腕では `case` と同様に複数の腕で網羅性を調べる。
+操作を行から除くには、同じ操作に guard のない反駁不能な腕が必要になる。
+`true` と `false` を別々の操作の腕に書いた場合も、行にはその操作を残す。
+呼び出し元から保護された要求は、内側の guard を評価せずに外へ転送する。
+行の上界には実行されない guard の効果も含みうる。
+
+[テスト](../crates/yu-core/tests/script_rows/clauses.rs)では、第一級の handler、
+effect method、組と必須フィールドのレコードを渡す操作も扱う。
+省略可能フィールドを持つ操作引数と、通常終了時のレコードの分解には制限がある。
+[Lean の定理](../lean/Fresh/ScriptClauseInference.lean)の前提と範囲は
+[証明の一覧](../lean/Fresh/Coverage.md)を参照。
+
 ## ユーザー定義の shallow handler
 
 ```sh

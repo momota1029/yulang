@@ -374,6 +374,35 @@ ROWS_SPREADS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$s
 ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$defaultsBase" "$before" "$current"
 ```
 
+### guard と複数の腕を持つ handler
+
+公開関数 256 個を定義し、一つも呼び出さずに末尾の `say` を編集した。
+部分的な捕捉、効果のある guard、レコードの照合、裸の継続の再開を各 64 個とした。
+変更前は 256 個とも型が未表示だった。変更後は各腕のパターンと式を調べ、
+一つの `catch` につき一度、元の計算から捕捉した操作を引く。
+全ての公開型と出力を照合し、同じ型を返すレコードの例も対照として測った。
+
+| 編集 1 回の中央値と範囲 (ms) | 変更前 `80fff61e2` | 変更後 `afddd271a` |
+|---|---:|---:|
+| handler | 19.62 (15.19–21.93) | 26.78 (20.77–32.35) |
+| レコードを既定値に持つ関数 | 25.06 (21.67–30.05) | 29.10 (21.23–30.82) |
+| 引数の省略と明示 | 21.39 (16.73–24.54) | 19.23 (18.46–22.89) |
+
+release Wasm、Node.js v26.14.0、論理 CPU 8。予熱 1 組、順を入れ替えた測定 3 組、
+各組で編集 5 回。3 プロセスの実時間は計 6.49 秒。Wasm は 4,672,782 バイトから
+4,732,388 バイトになった。handler の編集時間の中央値は約 7.15 ms 増えた。
+変更前後で推論の仕事量が異なり、対照例も測定範囲が重なる。
+同じ推論を行う場合の速度差や、継続の再開自体の速度はこの測定から判断できない。
+
+`$before` と `$current` は表の両版、`$childrenBase` は `2edcdf0ea`、
+`$defaultsBase` は `068fc057f` の Wasm ディレクトリ。
+
+```sh
+ROWS_CLAUSES=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$current"
+ROWS_CHILDREN=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$childrenBase" "$before" "$current"
+ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$defaultsBase" "$before" "$current"
+```
+
 ## 文字列の切り出しと設定ファイル
 
 新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。

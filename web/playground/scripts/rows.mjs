@@ -13,7 +13,8 @@ const defaults = process.env.ROWS_DEFAULTS === "1";
 const spreads = process.env.ROWS_SPREADS === "1";
 const children = process.env.ROWS_CHILDREN === "1";
 const linked = process.env.ROWS_MODULES === "1";
-assert.ok([products, defaults, spreads, children, linked].filter(Boolean).length <= 1);
+const clauses = process.env.ROWS_CLAUSES === "1";
+assert.ok([products, defaults, spreads, children, linked, clauses].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -36,7 +37,21 @@ const childCases = [
     ["r = {..r,child:{name:1,}}", "{child?: 'a, ..} -> {child: ('a | {name: int}), ..}"],
     ["{child={name:1,}} = child", "{child?: 'a} -> ('a | {name: int})"],
 ];
-const program = children ? names.map((name, i) =>
+// The handler definitions have no callers. Check the residual operation,
+// the guard's own row, product bindings and an unwrapped continuation.
+const clauseCases = [
+    ["x = catch ask::choose x:\n    ask::choose true, k -> 1", "bool -> [ask] int"],
+    ["x = catch ask::choose x:\n    ask::choose b, k if log::guard b -> 1\n    ask::choose _, k -> 2", "bool -> [log] int"],
+    ["r = catch ask::pair r:\n    ask::pair {flag:true, n}, k -> n\n    ask::pair {n}, k -> 0", "{flag: bool, n: int} -> int"],
+    ["x = catch ask::choose x:\n    ask::choose true, k -> k 1\n    ask::choose _, k -> 2", "bool -> [ask] int"],
+];
+const program = clauses ? `act ask:
+    our choose: bool -> int
+    our pair: {flag: bool, n: int} -> int
+act log:
+    our guard: bool -> bool
+` + names.map((name, i) => `our ${name} ${clauseCases[i % clauseCases.length][0]}`).join("\n")
+    : children ? names.map((name, i) =>
     `our ${name} ${childCases[i % childCases.length][0]}`).join("\n")
     : spreads ? `my merged a b = {..a,x:({..b,x:0}).x}
 my relay r s = merged r s
@@ -87,11 +102,13 @@ for (let sample = 0; sample <= 3; sample++) {
                 ? childCases[j % childCases.length][1]
                 : defaults && i > 0
                 ? (j % 2 ? "() -> bool" : "() -> [ask] int")
+                : clauses && i > 0
+                ? clauseCases[j % clauseCases.length][1]
                 : expected[i]]));
         }
         pg.free();
         const ms = elapsed / 5;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, ms}));
         if (sample) samples[i].push(ms);
     }
 }
