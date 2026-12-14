@@ -101,6 +101,11 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Covariant.strict
 #print axioms Fresh.Effect.ScriptRows.Composition.conditional
 #print axioms Fresh.Effect.ScriptRows.Composition.exact
+#print axioms Fresh.Effect.ScriptRows.Composition.apply_value
+#print axioms Fresh.Effect.ScriptRows.Composition.glob
+#print axioms Fresh.Effect.ScriptRows.Composition.bypass
+#print axioms Fresh.Effect.ScriptRows.Composition.staged
+#print axioms Fresh.Effect.ScriptRows.Composition.glob_staged
 #print axioms Fresh.Effect.ScriptRows.Composition.strict
 #print axioms Fresh.Effect.ScriptRows.Composition.handler
 #print axioms Fresh.Effect.ScriptRows.Composition.captured
