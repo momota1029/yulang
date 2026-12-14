@@ -635,6 +635,7 @@ done
 ## 再帰する handler の再開
 
 `ace0ba188` から `2da165907` までの変更をまとめて測った。
+この計測の再現には、残りの行の表示変更前の `fb386b377` の `rows.mjs` を使う。
 [掛け直しの例](../../examples/README.md)の `loop (ask::get() + ask::get())`
 を別々の 32 関数で使い、全ての結果が `14` になることを検査した。
 旧版では 33 宣言とも型が未確定で、新版では `loop` と 32 関数の型が得られる。
@@ -655,6 +656,43 @@ script=web/playground/scripts/rows.mjs
 ROWS_REINSTALL=1 ROWS_EDIT=1 timeout 56s taskset -c 8 node "$script" "$before" "$current"
 ROWS_REINSTALL=1 timeout 56s taskset -c 8 node "$script" "$before" "$current"
 ```
+
+## 再帰してリストを返す handler
+
+`fb386b377` と `1ff696dff` の release Wasm で、`nondet::list` を使う
+`gather` と 32 個の呼び出し元を比較した。変更前の 33 宣言は型が未確定で、
+変更後は `'a [nondet, 'r] -> ['r] list 'a` と 32 個の `() -> list int` を得る。
+各回で型と 32 個の `[1, 2]` を検査した。
+
+| 経過時間の中央値と範囲 (ms) | 変更前 | 変更後 |
+|---|---:|---:|
+| 編集 | 14.83 (9.89–23.94) | 16.44 (9.96–27.75) |
+| 再実行 | 0.223 (0.208–0.303) | 0.315 (0.268–0.388) |
+| release Wasm のバイト数 | 4,775,480 | 4,810,140 |
+
+中央値は両方で増加した。範囲が重なるため、差の大きさは確定できない。
+上の再開の計測と同じ条件で 2 プロセス、計 1.94 秒。ほかのビルドと
+同時に稼働しているホストでの経過時間である。
+
+```sh
+script=web/playground/scripts/rows.mjs
+ROWS_COLLECT=1 ROWS_EDIT=1 timeout 56s taskset -c 8 node "$script" "$before" "$current"
+ROWS_COLLECT=1 timeout 56s taskset -c 8 node "$script" "$before" "$current"
+```
+
+次の表は下記「非決定探索とツアー」と同じ `compare.mjs --search` を
+`1ff696dff` で再測定した結果である。1 プロセス、17.04 秒。
+同じ入力の `run` は結果を再利用する。`rerun` は VM を動かす。
+旧版の軽量ビルドでは同条件で VM だけを再実行する方法がない。
+
+| プログラム | 操作 | Yulang2 軽量版 (µs) | Yulang3 (µs) |
+|---|---|---:|---:|
+| Nondet List | 編集 | 106612.63 (102471.40–110116.54) | 1539.12 (775.69–1885.05) |
+| Tour | 編集 | 558145.11 (529560.05–600561.09) | 9554.23 (8555.18–10155.95) |
+| Nondet List | 同じ入力で run | 16.21 (15.52–20.77) | 4.70 (3.39–29.63) |
+| Tour | 同じ入力で run | 29.61 (24.29–82.50) | 13.44 (7.41–16.05) |
+| Nondet List | 同じ入力で rerun | — | 62.78 (52.79–707.91) |
+| Tour | 同じ入力で rerun | — | 4619.26 (4071.60–4699.10) |
 
 ## 文字列の切り出しと設定ファイル
 

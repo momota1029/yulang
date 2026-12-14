@@ -9,10 +9,11 @@ const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const resume = process.env.ROWS_RESUME === "1";
 const reinstall = process.env.ROWS_REINSTALL === "1";
+const collect = process.env.ROWS_COLLECT === "1";
 const joins = process.env.ROWS_JOINS === "1";
-const rerun = (resume || reinstall || joins) && process.env.ROWS_EDIT !== "1";
+const rerun = (resume || reinstall || collect || joins) && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
-const count = joins ? 16 : resume || reinstall ? 32 : ranges ? 2 : 256;
+const count = joins ? 16 : resume || reinstall || collect ? 32 : ranges ? 2 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 // Mode 1 compares pre-inference and presence-sensitive builds.
 // Mode 2 compares the latter against the arrow contract.
@@ -24,7 +25,7 @@ const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
 const nested = process.env.ROWS_NESTED === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, ranges, nested, joins].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, ranges, nested, joins].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -88,6 +89,9 @@ my both a b = read (again a b)
 both true false
 both false false
 `.repeat(count)
+    : collect ? "our gather (x:[nondet] _) = nondet::list x\n"
+    + names.map(name => `our ${name} () = gather (if nondet::branch(): 1 else: 2)`).join("\n")
+    + "\n" + names.map(name => name + "()").join("\n")
     : reinstall ? `act ask:
     our get: () -> int
 our loop (x:[ask] _) = catch x:
@@ -169,14 +173,18 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
             elapsed += now() - t;
             assert.equal(result.error, null);
             assert.equal(result.cached, rerun);
-            if (resume || reinstall || joins) {
+            if (resume || reinstall || collect || joins) {
                 assert.equal(result.replayed, false);
-                const roots = joins ? Array(count).fill(["4", "9", "3"]).flat() : Array(count).fill(reinstall ? "14" : "5");
+                const roots = joins ? Array(count).fill(["4", "9", "3"]).flat()
+                    : Array(count).fill(collect ? "[1, 2]" : reinstall ? "14" : "5");
                 if (!rerun) roots.push("()");
                 assert.deepEqual(result.roots, roots);
                 assert.equal(result.stdout, rerun ? "" : edit + "\n");
-                assert.deepEqual(result.types, reinstall ? [
-                    ["loop", i === 0 ? null : "'a ['r[ask]] -> ['r] 'a"],
+                assert.deepEqual(result.types, collect ? [
+                    ["gather", i === 0 ? null : "'a [nondet, 'r] -> ['r] list 'a"],
+                    ...names.map(name => [name, i === 0 ? null : "() -> list int"]),
+                ] : reinstall ? [
+                    ["loop", i === 0 ? null : "'a [ask, 'r] -> ['r] 'a"],
                     ...names.map(name => [name, i === 0 ? null : "() -> int"]),
                 ] : []);
                 continue;
