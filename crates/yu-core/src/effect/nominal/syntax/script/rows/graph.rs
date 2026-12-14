@@ -52,6 +52,29 @@ pub(super) struct Graph {
 }
 
 impl Graph {
+    // The same exposed positions determine width, visibility and the
+    // variables which must survive projection of a recursive component.
+    fn interface(&self, roots: impl IntoIterator<Item = Id>, mut each: impl FnMut(Id, bool)) {
+        let mut work: Vec<_> = roots.into_iter().map(|i| (i, true)).collect();
+        let mut seen = HashSet::new();
+        while let Some((i, pos)) = work.pop() {
+            if !seen.insert((i, pos)) {
+                continue;
+            }
+            each(i, pos);
+            if let Some(a) = self.ports[i].arrow {
+                work.extend([(a.input, !pos), (a.output, pos)]);
+            } else if let Some(fields) = self.products.get(&i) {
+                work.extend(
+                    fields
+                        .iter()
+                        .filter(|(k, _)| pos || self.requires(i, k))
+                        .map(|(_, &child)| (child, pos)),
+                );
+            }
+        }
+    }
+
     pub fn port(&mut self) -> Id {
         let i = self.ports.len();
         self.ports.push(Port::default());

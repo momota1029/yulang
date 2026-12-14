@@ -89,24 +89,17 @@ impl Width {
         }
         // Products.guaranteed. An input only guarantees the fields of
         // its public contract, even if another branch provides more.
-        let mut work: Vec<_> = g.members.iter().map(|&id| (id, true)).collect();
-        let mut seen = HashSet::new();
-        while let Some((id, pos)) = work.pop() {
-            if !seen.insert((id, pos)) {
-                continue;
+        g.interface(g.members.iter().copied(), |id, pos| {
+            if !pos && let Some(fields) = g.products.get(&id) {
+                self.absent.extend(
+                    fields
+                        .keys()
+                        .filter(|k| !g.requires(id, k))
+                        .map(|k| (id, k.clone())),
+                );
             }
-            if let Some(a) = g.ports[id].arrow {
-                work.extend([(a.input, !pos), (a.output, pos)]);
-            } else if let Some(fields) = g.products.get(&id) {
-                for (key, &item) in fields {
-                    if pos || g.requires(id, key) {
-                        work.push((item, pos));
-                    } else {
-                        self.absent.push((id, key.clone()));
-                    }
-                }
-            }
-        }
+        });
+
         while let Some((id, k)) = self.absent.pop() {
             if g.requires(id, &k) {
                 return false;

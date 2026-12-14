@@ -47,6 +47,29 @@ theorem guaranteed (g : Graph) (missing : List Nat) (i : Nat) :
       exact fun hv => premise u (.head _) (step u v e hv)
     · exact fun j mem hj => seed j hj mem
 
+/-- After condensing inclusion cycles, an intermediate row with no
+    seed is just the union of its predecessors. In particular zero
+    predecessors give the empty row and one gives an alias. -/
+theorem unseeded (g : Graph) (ρ : Atom → Row n) (i : Nat)
+    (empty : ∀ a, (i,a) ∉ g.seeds) (x : Mark n) :
+    g.result ρ i x ↔ ∃ j, (j,i) ∈ g.edges ∧ g.result ρ j x := by
+  let p : Nat → Row n := fun j y =>
+    g.result ρ j y ∧ (j = i → ∃ k, (k,i) ∈ g.edges ∧ g.result ρ k y)
+  have model : g.Model ρ p := by
+    constructor
+    · rintro j a seed y h
+      refine ⟨(g.closed ρ).1 j a seed y h, ?_⟩
+      rintro rfl
+      exact absurd seed (empty a)
+    · rintro j k edge y ⟨h,_⟩
+      refine ⟨(g.closed ρ).2 j k edge y h, ?_⟩
+      rintro rfl
+      exact ⟨j,edge,h⟩
+  constructor
+  · exact fun h => (g.least model i x h).2 rfl
+  · rintro ⟨j,edge,h⟩
+    exact (g.closed ρ).2 j i edge x h
+
 def links : List (Nat × Nat) :=
   need.filterMap fun item => (field item.1 src).map fun i => (i,item.2)
 

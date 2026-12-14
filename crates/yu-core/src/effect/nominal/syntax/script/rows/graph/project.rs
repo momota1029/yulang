@@ -4,21 +4,39 @@
 //! were already filtered per site and are never merged here.
 use super::*;
 
-fn collapse(edges: &mut [Vec<Id>]) -> Vec<Id> {
+fn collapse(edges: &mut [Vec<Id>], seeded: &[bool]) -> Vec<Id> {
     let parts = partition(edges, std::iter::empty());
-    let roots: Vec<_> = parts.index.iter().map(|&i| parts.members[i][0]).collect();
+    let mut roots: Vec<_> = parts.index.iter().map(|&i| parts.members[i][0]).collect();
+    let mut empty = vec![false; edges.len()];
     for members in parts.members {
         let root = members[0];
         let mut out = Vec::new();
-        for i in members {
+        let mut has_input = false;
+        for &i in &members {
+            has_input |= seeded[i];
             for k in edges[i].drain(..) {
-                if roots[k] != root {
+                if roots[k] != root && !empty[roots[k]] {
                     out.push(roots[k]);
                 }
             }
         }
         out.sort_unstable();
         out.dedup();
+        // Products.unseeded. Components arrive dependency-first. Skip
+        // empty inputs and redirect aliases once, before reading a scheme
+        // per member. Otherwise N projections on a cycle can cost N².
+        if !has_input {
+            match out.as_slice() {
+                [] => empty[root] = true,
+                &[only] => {
+                    for i in members {
+                        roots[i] = only;
+                    }
+                    continue;
+                }
+                _ => (),
+            }
+        }
         edges[root] = out;
     }
     roots
@@ -26,12 +44,29 @@ fn collapse(edges: &mut [Vec<Id>]) -> Vec<Id> {
 
 impl Graph {
     pub fn collapse_cycles(&mut self) {
+        let mut values: Vec<_> = self
+            .ports
+            .iter()
+            .map(|p| p.lower != Bound::default())
+            .collect();
+        let mut tails = vec![false; self.rows.len()];
+        self.interface(self.members.iter().copied(), |i, pos| {
+            if let Some(a) = self.ports[i].arrow {
+                if !pos {
+                    tails[a.latent] = true;
+                } else if let Some(&r) = self.computations.get(&a.input) {
+                    tails[r] = true;
+                }
+            } else if !pos {
+                values[i] = true;
+            }
+        });
         let mut edges: Vec<_> = self
             .ports
             .iter_mut()
             .map(|p| std::mem::take(&mut p.before))
             .collect();
-        self.value_roots = collapse(&mut edges);
+        self.value_roots = collapse(&mut edges, &values);
         for (i, before) in edges.into_iter().enumerate() {
             self.ports[i].before = before;
             let j = self.value_roots[i];
@@ -40,7 +75,7 @@ impl Graph {
         // Removing an operation can break an otherwise strongly
         // connected component. Keep the edges for the per-key probes.
         if self.calls.is_empty() && (self.grants.is_empty() || self.handled.is_empty()) {
-            self.row_roots = collapse(&mut self.rows);
+            self.row_roots = collapse(&mut self.rows, &tails);
         }
     }
 

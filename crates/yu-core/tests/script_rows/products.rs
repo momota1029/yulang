@@ -211,6 +211,17 @@ field true";
 }
 
 #[test]
+fn condensing_a_cycle_keeps_each_incoming_field_and_row() {
+    let left = "our left_call r x b = if b: r.first x else: right_call r x true";
+    let right = "our right_call r x b = if b: r.second x else: left_call r x true";
+    let ty = "{first: 'a -> ['e] 'b, second: 'a -> ['e1] 'c} -> 'a -> bool -> ['e, 'e1] ('b | 'c)";
+    let l = ("left_call", ty);
+    let r = ("right_call", ty);
+    check(&format!("{left}\n{right}"), &[l, r]);
+    check(&format!("{right}\n{left}"), &[r, l]);
+}
+
+#[test]
 fn products_cross_recursive_edges_without_losing_visibility() {
     let src = format!(
         "{EFFECTS}our left r x b = if b: r.run x else: right r x

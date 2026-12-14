@@ -35,12 +35,7 @@ impl Graph {
     fn boundary(&mut self, root: Id) {
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
-        let mut work = vec![(root, true)];
-        let mut seen = HashSet::new();
-        while let Some((i, pos)) = work.pop() {
-            if !seen.insert((i, pos)) {
-                continue;
-            }
+        self.interface([root], |i, pos| {
             if let Some(a) = self.ports[i].arrow {
                 if pos {
                     outputs.push(a.latent);
@@ -50,16 +45,9 @@ impl Graph {
                 } else if !self.rows[a.latent].is_empty() {
                     inputs.push(a.latent);
                 }
-                work.extend([(a.input, !pos), (a.output, pos)]);
-            } else if let Some(fields) = self.products.get(&i) {
-                work.extend(
-                    fields
-                        .iter()
-                        .filter(|(k, _)| pos || self.requires(i, k))
-                        .map(|(_, &child)| (child, pos)),
-                );
             }
-        }
+        });
+
         for src in inputs {
             let mut exits = Vec::new();
             visit(
