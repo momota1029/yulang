@@ -92,7 +92,7 @@ impl Test {
 fn accepts_default(d: &Driver<'_>, p: &Pattern, rhs: &Node) -> bool {
     if let Ok(chain) = strip(rhs) {
         if let Ok(n) = d.lib.integer(&chain) {
-            return Probe::Int(Some(&n)).accepts(p);
+            return Probe::Int(&n).accepts(p);
         }
         if let Ok(id) = one(&chain, K::IdentifierExpression)
             && tokens(&id).count() == 1

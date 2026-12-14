@@ -8,7 +8,8 @@ import { pathToFileURL } from "node:url";
 const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const resume = process.env.ROWS_RESUME === "1";
-const count = resume ? 32 : 256;
+const ranges = process.env.ROWS_RANGES === "1";
+const count = resume ? 32 : ranges ? 2 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 const defaults = process.env.ROWS_DEFAULTS === "1";
 const spreads = process.env.ROWS_SPREADS === "1";
@@ -16,7 +17,7 @@ const children = process.env.ROWS_CHILDREN === "1";
 const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, ranges].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -54,7 +55,17 @@ const fieldCases = [
     ["r = case r:\n    {flag:true,n:(..0)} -> 0\n    {flag:true,n:(1..)} -> 1\n    {flag:false,n:_} -> 2", "{flag: bool, n: int} -> int"],
     ["x = catch ({key:x,}): {key} -> key", "'a -> 'a"],
 ];
-const program = resume ? `act q:
+// Both builds infer these types. At each cut one range and the
+// wildcard survive to test z. No call specializes either function.
+function classifier(name, form) {
+    const intervals = Array.from({length: 512}, (_, i) => {
+        const range = i === 0 ? "(..0)" : i === 511 ? "(511..)" : i;
+        return `    {a:${range}, z:true} -> ${i}`;
+    });
+    return [`our ${name} r = ${form} r:`, ...intervals, "    {z:false} -> 0"].join("\n");
+}
+const program = ranges ? classifier(names[0], "case") + "\n" + classifier(names[1], "catch")
+    : resume ? `act q:
     our take: {flag:bool,n:int} -> int
 ` + `catch (q::take {flag:true,n:2}):
     q::take {flag:true,n}, k -> k n + k 3
@@ -126,7 +137,9 @@ for (let sample = 0; sample <= 3; sample++) {
             }
             assert.equal(result.stdout, edit + "\n");
             // Before linked inference, even the public labels were absent.
-            assert.deepEqual(result.types, linked && i === 0 ? [] : labels.map((name, j) => [name, spreads && i > 0
+            assert.deepEqual(result.types, linked && i === 0 ? [] : labels.map((name, j) => [name, ranges
+                ? "{a: int, z: bool} -> int"
+                : spreads && i > 0
                 ? records[j % records.length][1]
                 : children && i > 0
                 ? childCases[j % childCases.length][1]
@@ -140,7 +153,7 @@ for (let sample = 0; sample <= 3; sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, ranges, ms}));
         if (sample) samples[i].push(ms);
     }
 }

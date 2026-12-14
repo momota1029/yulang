@@ -5,8 +5,9 @@ use super::super::super::branch::decision::pattern::{self, Pattern};
 use super::*;
 use num_bigint::BigInt;
 use rows::Field;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 mod collect;
+mod sweep;
 
 #[derive(Default)]
 pub(in super::super) struct Candidates {
@@ -122,7 +123,6 @@ fn cover(site: &Node, rows: &[Vec<Test>], missing: &HashMap<Vec<Field>, Missing>
         }
         let mut bits = false;
         let mut integers = false;
-        let mut cuts = BTreeSet::new();
         for row in tails() {
             if &row[0].path != key {
                 continue;
@@ -131,15 +131,7 @@ fn cover(site: &Node, rows: &[Vec<Test>], missing: &HashMap<Vec<Field>, Missing>
             for atom in &p.choices {
                 match atom {
                     Atom::Bit(_) => bits = true,
-                    Atom::Int { lo, hi } => {
-                        integers = true;
-                        if let Some(n) = lo {
-                            cuts.insert(n.clone());
-                        }
-                        if let Some(n) = hi {
-                            cuts.insert(n + 1);
-                        }
-                    }
+                    Atom::Int { .. } => integers = true,
                     Atom::Bind(_) => unreachable!(),
                 }
             }
@@ -147,13 +139,13 @@ fn cover(site: &Node, rows: &[Vec<Test>], missing: &HashMap<Vec<Field>, Missing>
         if bits && integers {
             return Err(mismatch(site));
         }
-        if bits {
-            split(Probe::Bit(false));
-            split(Probe::Bit(true));
+        if integers {
+            sweep::split(rows, &group, key, &mut work);
         } else {
-            split(Probe::Int(None));
-            for cut in &cuts {
-                split(Probe::Int(Some(cut)));
+            // A presence-only column has just one present region.
+            split(Probe::Bit(false));
+            if bits {
+                split(Probe::Bit(true));
             }
         }
     }
@@ -163,7 +155,7 @@ fn cover(site: &Node, rows: &[Vec<Test>], missing: &HashMap<Vec<Field>, Missing>
 enum Probe<'a> {
     Missing,
     Bit(bool),
-    Int(Option<&'a BigInt>),
+    Int(&'a BigInt),
 }
 
 impl Probe<'_> {
@@ -178,7 +170,7 @@ impl Probe<'_> {
         p.choices.iter().any(|atom| match (self, atom) {
             (Self::Bit(x), Atom::Bit(y)) => x == y,
             (Self::Int(x), Atom::Int { lo, hi }) => {
-                lo.as_ref() <= *x && (hi.is_none() || *x <= hi.as_ref())
+                lo.as_ref().is_none_or(|l| l <= *x) && hi.as_ref().is_none_or(|h| *x <= h)
             }
             _ => false,
         })
