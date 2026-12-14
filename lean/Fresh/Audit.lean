@@ -105,6 +105,11 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Spreads.split
 #print axioms Fresh.Effect.ScriptRows.Spreads.strict_model
 #print axioms Fresh.Effect.ScriptRows.Spreads.exact
+#print axioms Fresh.Effect.ScriptRows.Records.marker
+#print axioms Fresh.Effect.ScriptRows.Records.clean
+#print axioms Fresh.Effect.ScriptRows.Records.routed
+#print axioms Fresh.Effect.ScriptRows.Records.accepted
+#print axioms Fresh.Effect.ScriptRows.Records.exact
 #print axioms Fresh.Effect.ScriptRows.forward
 #print axioms Fresh.Effect.ScriptRows.activate
 #print axioms Fresh.Effect.ScriptRows.twice
