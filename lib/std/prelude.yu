@@ -26,6 +26,7 @@ pub use std::control::flow::*
 pub use std::control::junction::*
 pub use std::control::nondet::*
 pub use std::data::fold::*
+pub use std::num::*
 
 pub enum opt 'a = nil | just 'a
 pub use opt::*

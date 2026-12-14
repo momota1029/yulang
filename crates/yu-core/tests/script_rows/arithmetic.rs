@@ -3,6 +3,201 @@
 use super::*;
 
 #[test]
+fn arithmetic_roles_survive_both_unary_and_curried_calls() {
+    let ty = "'a -> 'a where 'a: Add";
+    for expr in ["x + x", "x.add x"] {
+        let src = format!("our twice x = {expr}");
+        check(&src, &[("twice", ty)]);
+        let src = format!("{src}\nour relay x = twice x\nrelay 3\nrelay \"ha\"");
+        check(&src, &[("twice", ty), ("relay", ty)]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["6", "\"haha\""]
+        );
+    }
+    let src = "our plus x y = x+y
+our partial x = x.add
+our sub x y = x.sub y
+our square x = x * x
+our ratio x y = x.div y
+our ratios () = (ratio 1 2, ratio 1 2.0)
+(plus [1] [2], partial 2 3, sub 9 2, square 4, ratios ())";
+    let add = "'a -> 'a -> 'a where 'a: Add";
+    check(
+        src,
+        &[
+            ("plus", add),
+            ("partial", add),
+            ("sub", "'a -> 'a -> 'a where 'a: Sub"),
+            ("square", "'a -> 'a where 'a: Mul"),
+            ("ratio", "'a -> 'a -> 'b where 'a: Div(out = 'b)"),
+            ("ratios", "() -> (rat, float)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["([1, 2], 5, 7, 16, (1/2, 0.5))"]
+    );
+}
+
+#[test]
+fn ordered_calls_open_nested_demands_and_preserve_forward_declarations() {
+    let src = "my first = twice 3
+our repeat x = twice (twice x)
+our twice x = x + x
+first
+repeat \"a\"
+repeat 2";
+    let ty = "'a -> 'a where 'a: Add";
+    check(src, &[("repeat", ty), ("twice", ty)]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["6", "\"aaaa\"", "8"]
+    );
+}
+
+#[test]
+fn nested_calls_keep_distinct_roles_and_fresh_associated_results() {
+    let src = "our twice x=x+x
+our square x=x*x
+our mix x=twice (square x)
+our ratio x=x/x
+our again x=ratio (ratio x)
+mix 2
+again 2
+again 3.0";
+    check(
+        src,
+        &[
+            ("twice", "'a -> 'a where 'a: Add"),
+            ("square", "'a -> 'a where 'a: Mul"),
+            ("mix", "'a -> 'a where 'a: Mul, 'a: Add"),
+            ("ratio", "'a -> 'b where 'a: Div(out = 'b)"),
+            (
+                "again",
+                "'a -> 'b where 'a: Div(out = 'c), 'c: Div(out = 'b)",
+            ),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["8", "1/1", "1.0"]
+    );
+    let direct = "my half x=x/2\nmy t=half 3\nhalf (half 2)\nhalf t";
+    assert_eq!(
+        compile(direct).run(&mut Vec::new(), 128).unwrap(),
+        ["1/2", "3/4"]
+    );
+}
+
+#[test]
+fn anchored_arithmetic_does_not_default_to_int_in_a_unary_caller() {
+    let ty = "('a & float) -> ('a | rat)";
+    for body in ["x / 2", "x.div 2"] {
+        let src = format!("our half x = {body}\nour relay x = half x\nrelay 3.0");
+        check(&src, &[("half", ty), ("relay", ty)]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["1.5"]);
+    }
+}
+
+#[test]
+fn sharing_depends_on_variables_and_preserves_the_separate_operands() {
+    check(
+        "our both x y = (x+y,x)
+our separate x y = (x+x, y+y)
+our triple x y z = (x+y, y+z)
+our joined x y z = (x/y, y/z)
+our chain x y z = x+y+z",
+        &[
+            ("both", "'a -> 'b -> (('a | 'b), 'a) where ('a | 'b): Add"),
+            ("separate", "'a -> 'b -> ('a, 'b) where 'a: Add, 'b: Add"),
+            (
+                "triple",
+                "'a -> 'b -> 'c -> (('a | 'b | 'c), ('a | 'b | 'c)) where ('a | 'b | 'c): Add",
+            ),
+            (
+                "joined",
+                "'a -> 'b -> 'c -> ('d, 'd) where ('a | 'b | 'c): Div(out = 'd)",
+            ),
+            ("chain", "'a -> 'a -> 'a -> 'a where 'a: Add"),
+        ],
+    );
+    for expr in ["x/y + x/y", "x.div y + x.div y"] {
+        let src = format!("our h x y = {expr}\nh 2 3");
+        check(
+            &src,
+            &[("h", "'a -> 'a -> 'b where 'a: Div(out = 'b), 'b: Add")],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["4/3"]);
+    }
+}
+
+#[test]
+fn open_shots_require_add_and_forward_the_unhandled_suffix() {
+    let src = "act ask:
+    our get: () -> int
+our h(x:[ask] _) = catch x:
+    ask::get(), k -> k 10 + k 20
+    v -> v
+our run () = h (ask::get() + ask::get())
+our words () = h \"ha\"
+my outer(x:[ask] _) = catch x: ask::get(), k -> outer (k 3)
+outer (run ())
+words ()";
+    check(
+        src,
+        &[
+            ("h", "'a ['r[ask]] -> ['r] 'a where 'a: Add"),
+            ("run", "() -> [ask] int"),
+            ("words", "() -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["36", "\"ha\""]
+    );
+}
+
+#[test]
+fn reinstallation_supplies_the_numeric_bound_for_the_value_arm() {
+    let src = "act ask:
+    our get: () -> int
+our state(x:[ask] _,n:int) = catch x:
+    ask::get(),k -> state(k n,n+1)
+    v -> v+n
+our run () = state(ask::get()+ask::get(),2)
+run ()";
+    check(
+        src,
+        &[
+            ("state", "('a & float) [ask, 'r] -> int -> ['r] ('a | int)"),
+            ("run", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["9"]);
+}
+
+#[test]
+fn concrete_conflicts_fail_even_in_an_unused_specialization() {
+    for src in [
+        "our bad (x: bool) = x + x",
+        "our twice x = x+x\nour bad () = twice true",
+        "our plus x y = x+y\nour bad () = plus 1 \"a\"",
+        "our ratio x y = x.div y\nour bad () = ratio \"a\" \"b\"",
+        "our bad () = [1].sub [2]",
+        "our ratio x y = x/y\nour bad () = ratio [1] [2]",
+        "our ratio x y = x/y\nour bad():int = ratio 1 2",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
 fn two_resumptions_read_the_same_nested_field() {
     let src = r#"act q:
     our take: {child?: {x?:int}} -> int

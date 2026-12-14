@@ -132,6 +132,9 @@ impl Driver<'_> {
                 return self.statements(local, stmt.next_sibling());
             }
             Data::Fold(f) => return self.fold_arg(env, f, arg, site),
+            Data::Arithmetic(op, left) => {
+                return self.binary(Rc::unwrap_or_clone(left), op.infix(), arg, site);
+            }
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 local.visible.clone_from(&env.visible);

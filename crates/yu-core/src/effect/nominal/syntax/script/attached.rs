@@ -5,7 +5,10 @@ use super::super::{acts, children, declarations, roles};
 use super::*;
 use std::collections::HashSet;
 
+mod arithmetic;
 mod fold;
+pub(super) use arithmetic::Arithmetic;
+pub(in super::super) use arithmetic::num_contract;
 pub(super) use fold::Item;
 pub(in super::super) use fold::fold_contract;
 
@@ -16,6 +19,7 @@ pub(super) struct Catalog {
     // None records a collision, to be diagnosed at the method use.
     methods: HashMap<String, Option<String>>,
     fold: bool,
+    num: bool,
     traversals: HashMap<String, Option<fold::Plan>>,
 }
 

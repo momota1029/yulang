@@ -59,7 +59,7 @@ impl Graph {
         let (action, allowed) = formal?;
         let (id, excluded) = returned?;
         let result = stages.pop()?;
-        if id != action || stages.is_empty() {
+        if id != action {
             return None;
         }
         let starts: Vec<_> = self

@@ -481,6 +481,16 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
+            if let Some(op) = d.attached.arithmetic(name)
+                && !d.methods.keys().any(|(_, field)| field == name)
+            {
+                let method = g.callable(dot.result);
+                let output = g.arithmetic(dot.value, method.input, op.infix())?;
+                g.flow(output, method.output);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             if dot.in_arm || value_method(d, name) || !solved.effect_receiver(dot.value) {
                 pending.push(dot);
                 continue;
@@ -557,6 +567,7 @@ fn product_arm(arm: &Arm) -> bool {
 fn value_method(d: &Driver<'_>, name: &str) -> bool {
     matches!(name, "show" | "throw")
         || d.attached.fold_method(name)
+        || d.attached.arithmetic(name).is_some()
         || d.attached.has(name)
         || d.methods.keys().any(|(_, key)| key == name)
 }

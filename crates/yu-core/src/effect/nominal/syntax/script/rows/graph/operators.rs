@@ -1,19 +1,66 @@
 //! §3.1. Resolve a scalar receiver after application, Fold and
 //! accumulator edges are present. A cycle cannot supply its own tag.
 use super::*;
+use crate::method::demand::{Bounds, Demand, Requirements};
+
+// Associated results must be introduced before their uses, including
+// when delayed dot resolution discovered the producer last.
+pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
+    if roles.len() < 2 || !roles.iter().any(|d| d.output.is_some()) {
+        return Some(roles);
+    }
+    let producer: HashMap<_, _> = roles
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| d.output.map(|(out, _)| (out, i)))
+        .collect();
+    let edges = roles
+        .iter()
+        .map(|d| {
+            d.inputs
+                .iter()
+                .filter_map(|x| producer.get(x).copied())
+                .collect()
+        })
+        .collect::<Vec<_>>();
+    if edges.iter().all(Vec::is_empty) {
+        return Some(roles);
+    }
+    let mut parts = partition(&edges, std::iter::empty());
+    if parts.members.len() != roles.len() {
+        return None;
+    }
+    for i in 0..roles.len() {
+        while parts.index[i] != i {
+            let j = parts.index[i];
+            roles.swap(i, j);
+            parts.index.swap(i, j);
+        }
+    }
+    Some(roles)
+}
 
 impl Graph {
-    pub(super) fn resolve_operators(&mut self) -> Option<()> {
+    pub(in super::super) fn request(&mut self, carrier: Id, result: Id, op: Arithmetic) {
+        self.operators.push((carrier, result, op));
+    }
+
+    pub(super) fn resolve_operators(&mut self) -> Option<bool> {
         if self.operators.is_empty() {
-            return Some(());
+            return Some(true);
         }
         // Collect lower evidence once per component. Never add the
         // precision floor of division as evidence for its own receiver.
-        let edges = self
+        let mut edges = self
             .ports
             .iter_mut()
             .map(|p| std::mem::take(&mut p.before))
             .collect::<Vec<_>>();
+        for &(carrier, out, op) in &self.operators {
+            if op == Arithmetic::Div {
+                edges[out].push(carrier);
+            }
+        }
         let scc = partition(&edges, std::iter::empty());
         let mut bounds = vec![Bound::default(); scc.members.len()];
         for (i, members) in scc.members.iter().enumerate() {
@@ -26,6 +73,11 @@ impl Graph {
             }
             bounds[i] = lower;
         }
+        for &(_, out, op) in &self.operators {
+            if op == Arithmetic::Div {
+                edges[out].pop();
+            }
+        }
         for (port, before) in self.ports.iter_mut().zip(edges) {
             port.before = before;
         }
@@ -33,24 +85,120 @@ impl Graph {
         let text = Bound::scalar(Base::Str);
         for (receiver, out, op) in std::mem::take(&mut self.operators) {
             let lower = bounds[scc.index[receiver]];
-            if lower == Bound::default() || !self.leaf(out) {
+            // List append was discharged by shape alignment. The
+            // standard catalog has no other arithmetic on lists.
+            if op != Arithmetic::Add && self.lists.contains_key(&receiver) {
+                return Some(false);
+            }
+            if !self.leaf(receiver) || !self.leaf(out) {
                 return None;
             }
+            if lower == Bound::default() {
+                self.request(receiver, out, op);
+                continue;
+            }
             let domain = if lower.meet(numeric) == lower {
-                if op == Infix::Div {
+                if op == Arithmetic::Div {
                     let p = &mut self.ports[out];
+                    p.before.push(receiver);
                     p.lower = p.lower.join(Bound::scalar(Base::Rat));
                 }
                 numeric
-            } else if op == Infix::Add && lower == text {
+            } else if op == Arithmetic::Add && lower == text {
                 text
             } else {
-                return None;
+                return Some(false);
             };
             // Both operand flows already reach the result. Its upper
             // bound propagates backwards through the same cycle.
             self.require(out, domain);
         }
-        Some(())
+        if self.operators.len() > 1 {
+            // Only paths carrying a variable witness sharing. The
+            // temporary edges into unresolved Div outputs don't change
+            // this test, since those outputs are seeds themselves.
+            let mut live = vec![false; scc.members.len()];
+            self.interface(self.members.iter().copied(), |i, pos| {
+                if !pos && !self.ports[i].annotated {
+                    live[scc.index[i]] = true;
+                }
+            });
+            for &(_, item) in &self.folds {
+                live[scc.index[item]] = true;
+            }
+            for &(_, out, op) in &self.operators {
+                if op == Arithmetic::Div {
+                    live[scc.index[out]] = true;
+                }
+            }
+            for (i, members) in scc.members.iter().enumerate() {
+                live[i] |= members
+                    .iter()
+                    .any(|&j| self.ports[j].before.iter().any(|&k| live[scc.index[k]]));
+            }
+            self.group_operators(|i| live[scc.index[i]]);
+        }
+        Some(true)
+    }
+
+    // §6.3. Share a dictionary only through variables, never because
+    // the same literal occurs twice. Equate the carriers and associated
+    // results, leaving the original operands independently observable.
+    fn group_operators(&mut self, live: impl Fn(Id) -> bool) {
+        // Joining two carriers can expose another shared input to a
+        // downstream role. Every further round removes a demand.
+        while self.operators.len() > 1 {
+            let mut owners = HashMap::new();
+            let mut work = Vec::new();
+            let demands: Vec<_> = self
+                .operators
+                .iter()
+                .map(|&(carrier, out, op)| {
+                    let mut input = Bounds::at(2 * carrier as u64 + 1);
+                    // Follow each edge at most once per role in this
+                    // round. A shared upstream path is already covered
+                    // by its first demand, even in a long chain of +.
+                    work.push(carrier);
+                    while let Some(i) = work.pop() {
+                        if !live(i) {
+                            continue;
+                        }
+                        let owner = owners.entry((op, i)).or_insert_with(|| {
+                            work.extend_from_slice(&self.ports[i].before);
+                            carrier
+                        });
+                        if *owner != carrier {
+                            input.lower.push(2 * *owner as u64 + 1);
+                        }
+                    }
+                    Demand {
+                        role: op as u64,
+                        inputs: vec![input],
+                        outputs: (op == Arithmetic::Div)
+                            .then(|| (0, Bounds::at(2 * out as u64)))
+                            .into_iter()
+                            .collect(),
+                    }
+                })
+                .collect();
+            let groups = Requirements::default().group(&demands);
+            if groups.len() == demands.len() {
+                return;
+            }
+            let old = std::mem::take(&mut self.operators);
+            for group in groups {
+                let (a, b, op) = old[group.origins[0]];
+                for &n in &group.origins[1..] {
+                    let (x, y, _) = old[n];
+                    self.ports[a].before.push(x);
+                    self.ports[x].before.push(a);
+                    if op == Arithmetic::Div {
+                        self.ports[b].before.push(y);
+                        self.ports[y].before.push(b);
+                    }
+                }
+                self.request(a, b, op);
+            }
+        }
     }
 }

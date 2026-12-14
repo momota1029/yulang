@@ -56,6 +56,11 @@ impl Graph {
         for &(_, item) in &self.folds {
             values[item] = true;
         }
+        for &(_, result, op) in &self.operators {
+            if op == Arithmetic::Div {
+                values[result] = true;
+            }
+        }
         self.interface(self.members.iter().copied(), |i, pos| {
             if let Some(a) = self.ports[i].arrow {
                 if !pos {
@@ -106,6 +111,7 @@ impl Graph {
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
         let folds = env.folds(self)?;
+        let arithmetic = env.arithmetic(self)?;
         env.correlate(self);
         let ty = env.read(self, root, true);
         let template = match &self.template {
@@ -123,8 +129,11 @@ impl Graph {
             loop_report: self.loop_report(root, &ty, &folds),
             #[cfg(test)]
             state_report: self.state_report(root, &ty),
+            #[cfg(test)]
+            arithmetic_report: self.arithmetic_report(root, &ty, &arithmetic),
             ty,
             folds,
+            arithmetic: super::operators::ordered(arithmetic)?,
             has_origins: !env.origins.is_empty(),
             template,
         })
@@ -139,6 +148,7 @@ impl Graph {
             env.scan(self, default.to, false, &mut left, 0)?;
         }
         env.folds(self)?;
+        env.arithmetic(self)?;
         env.correlate(self);
         Some(Template {
             body: env.read(self, root, true),
@@ -178,6 +188,36 @@ pub(super) struct Boundary {
 }
 
 impl Boundary {
+    fn arithmetic(&mut self, g: &Graph) -> Option<Vec<Requirement>> {
+        for &(_, result, op) in &g.operators {
+            if op == Arithmetic::Div {
+                self.values
+                    .entry(g.value_root(result))
+                    .or_default()
+                    .push(result);
+            }
+        }
+        g.operators
+            .iter()
+            .map(|&(carrier, result, op)| {
+                let Ty::Output(inputs, lower) = self.read(g, carrier, true) else {
+                    return None;
+                };
+                if inputs.is_empty()
+                    || lower != Bound::default()
+                    || (op == Arithmetic::Div && inputs.contains(&result))
+                {
+                    return None;
+                }
+                Some(Requirement {
+                    op,
+                    inputs,
+                    output: (op == Arithmetic::Div).then_some((result, g.ports[result].upper)),
+                })
+            })
+            .collect()
+    }
+
     // Include each associated item before examining any receiver.
     // Otherwise a union can silently lose an input that comes from a
     // later demand, depending on the order of applications.

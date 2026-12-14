@@ -1,0 +1,14 @@
+// §6.3. The two arguments share one implementation. Division can
+// return a different type, including rat for two integers.
+pub role Add 'a:
+    pub a.add: 'a -> 'a
+
+pub role Sub 'a:
+    pub a.sub: 'a -> 'a
+
+pub role Mul 'a:
+    pub a.mul: 'a -> 'a
+
+pub role Div 'a:
+    type out
+    pub a.div: 'a -> out

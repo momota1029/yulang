@@ -8,11 +8,82 @@ use crate::effect::nominal::syntax::{children, expressions::strip};
 pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
     if let ([scheme], [f]) = (schemes.as_mut_slice(), fs)
         && let Some(graph) = scheme.state_report.take()
-        && let Some(source) = declaration(d, f)
     {
-        scheme.state_report = Some(format!("({graph},{source})").into_boxed_str());
+        scheme.state_report = if f.params.len() == 1 {
+            scheme.arithmetic_report.as_deref().and_then(|vars| {
+                let source = two(d, f)?;
+                Some(format!("{{{vars}, rows := {graph}, {source}}}").into_boxed_str())
+            })
+        } else {
+            declaration(d, f).map(|source| format!("({graph},{source})").into_boxed_str())
+        };
     }
     schemes
+}
+
+// ScriptArithmetic.Two. Read the two arguments of the actual k. A
+// shadowed name or a different return arm cannot certify this shape.
+fn two(d: &Driver<'_>, f: &Definition) -> Option<String> {
+    let [
+        Param::Pattern {
+            node,
+            computation: true,
+            ..
+        },
+    ] = f.params.as_slice()
+    else {
+        return None;
+    };
+    let name = identifier(&node.first_child()?).ok()?;
+    let chain = condition::body(f.body.clone()).ok()?;
+    let catch = one(&strip(&chain).ok()?, K::CatchExpression).ok()?;
+    let [target, block] = children(&catch, [K::CatchScrutinee, K::CatchBlock]).ok()?;
+    let target = strip(&one(&target, K::OperatorChain).ok()?).ok()?;
+    let h = d.effects.catalog.inline_handler(&block).ok()??;
+    let ([op], [val]) = (h.operations.as_slice(), h.values.as_slice()) else {
+        return None;
+    };
+    let v = identifier(&one(val.pattern.as_ref()?, K::IdentifierPattern).ok()?).ok()?;
+    let ret = strip(&condition::body(val.body.clone()).ok()?).ok()?;
+    if identifier(&one(&target, K::IdentifierExpression).ok()?).ok()? != name
+        || op.arm.guard.is_some()
+        || op.arm.pattern.is_some()
+        || val.guard.is_some()
+        || op.reply != Bound::scalar(Base::Int)
+        || v == "_"
+        || op.k == "_"
+        || identifier(&one(&ret, K::IdentifierExpression).ok()?).ok()? != v
+    {
+        return None;
+    }
+    let arm = strip(&condition::body(op.arm.body.clone()).ok()?).ok()?;
+    let nodes = arm.children().collect::<Vec<_>>();
+    let Group::Binary(Infix::Add, l, r) = condition::parse(d.lib, &nodes, &arm).ok()? else {
+        return None;
+    };
+    let reply = |g| {
+        let Group::Operand([head, arg]) = g else {
+            return None;
+        };
+        if head.kind() != K::IdentifierExpression
+            || identifier(head).ok()? != op.k
+            || !matches!(arg.kind(), K::MlArgument | K::CallTail)
+        {
+            return None;
+        }
+        let x = strip(&one(arg, K::OperatorChain).ok()?).ok()?;
+        tokens(&one(&x, K::IntegerLiteral).ok()?)
+            .next()?
+            .text()
+            .parse::<u64>()
+            .ok()
+    };
+    Some(format!(
+        "target := {:?}, left := {}, right := {}",
+        op.key,
+        reply(*l)?,
+        reply(*r)?
+    ))
 }
 
 fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {

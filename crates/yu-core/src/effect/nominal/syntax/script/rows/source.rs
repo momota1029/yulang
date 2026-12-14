@@ -45,7 +45,9 @@ impl Driver<'_> {
             root
         } else if chain.descendants().any(|n| match n.kind() {
             K::FieldTail => identifier(&n).is_ok_and(|k| {
-                self.effects.catalog.has_method(&k) || self.attached.fold_method(&k)
+                self.effects.catalog.has_method(&k)
+                    || self.attached.fold_method(&k)
+                    || self.attached.arithmetic(&k).is_some()
             }),
             K::CallTail => n.first_child().is_some(),
             _ => false,

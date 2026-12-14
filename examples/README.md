@@ -112,6 +112,33 @@ our local x = expose stop read x
 再帰する組の中では、同じ計算引数を同じ許可と可視範囲で渡し直す場合に、
 実行器が既存の呼び出し先を再利用できる。再帰ごとに新しい計算を組み立てる場合には制限がある。
 
+算術の role は [std::num](../lib/std/num.yu) で宣言する。次の例では
+二回の再開が返す値に同じ `Add` が必要になる。
+
+```yulang
+act ask:
+    our get: () -> int
+our h(x: [ask] _) = catch x:
+    ask::get(), k -> k 10 + k 20
+    v -> v
+our ratio x y = x.div y
+our twice x = x + x
+```
+
+| 関数 | 呼び出す前の公開型 |
+| --- | --- |
+| `h` | `'a ['r[ask]] -> ['r] 'a where 'a: Add` |
+| `ratio` | `'a -> 'a -> 'b where 'a: Div(out = 'b)` |
+| `twice` | `'a -> 'a where 'a: Add` |
+
+`h (ask::get() + 3)` は `13 + 23` を計算する。再開後の `ask` は外側に
+届きうるため、結果の行には入力の行全体が残る。
+`ratio 1 2` は `rat`、`ratio 1 2.0` は `float` になる。
+[検査例](../crates/yu-core/tests/script_rows/arithmetic.rs)では、`+` と
+`.add` の両方について、数値、文字列、リストへの具体化を扱う。
+標準の四則演算の実行には既存の命令を使う。任意のユーザー定義の
+`impl Add` などを同じ経路で選択する機能は未対応。
+
 タプルと匿名レコードでは、要素ごとに関数の潜在行を保持する。
 
 ```yulang

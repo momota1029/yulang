@@ -223,7 +223,7 @@ impl Prelude {
                 condition::scalar_block,
             )?;
             if matches!(entry, Entry::Script(..)) {
-                instances::specialize(&mut functions, &mut sites);
+                instances::specialize(&mut functions, &mut sites, &mut exposed);
             }
             let program = entry.build(functions, &captures, &sites, &initializers)?;
             for (_, projection) in &mut exposed {

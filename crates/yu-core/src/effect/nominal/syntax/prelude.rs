@@ -24,6 +24,7 @@ pub struct Prelude {
     pub(super) standard_junction: bool,
     pub(super) standard_nondet: bool,
     pub(super) standard_fold: bool,
+    pub(super) standard_num: bool,
     pub(super) standard_flow: bool,
     modules: Arc<Bundled>,
     pub(super) syntax: Arc<SyntaxEnvironment>,
@@ -44,6 +45,8 @@ struct Bundled {
     fold: OnceLock<yu_syntax::ParsedFile>,
     flow: OnceLock<yu_syntax::ParsedFile>,
     fold_contract: OnceLock<()>,
+    num: OnceLock<yu_syntax::ParsedFile>,
+    num_contract: OnceLock<()>,
     strings: OnceLock<yu_syntax::ParsedFile>,
     config: OnceLock<yu_syntax::ParsedFile>,
 }
@@ -54,6 +57,7 @@ pub(super) enum Module {
     Junction,
     Nondet,
     Fold,
+    Num,
     Flow,
     Strings,
     Config,
@@ -89,6 +93,7 @@ impl Prelude {
         let mut standard_junction = false;
         let mut standard_nondet = false;
         let mut standard_fold = false;
+        let mut standard_num = false;
         let mut standard_flow = false;
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
@@ -114,6 +119,7 @@ impl Prelude {
                     "std::control::junction" => standard_junction = true,
                     "std::control::nondet" => standard_nondet = true,
                     "std::data::fold" => standard_fold = true,
+                    "std::num" => standard_num = true,
                     "std::control::flow" => standard_flow = true,
                     _ => exports.declare(&node)?,
                 }
@@ -141,6 +147,7 @@ impl Prelude {
             standard_junction,
             standard_nondet,
             standard_fold,
+            standard_num,
             standard_flow,
             modules: Arc::default(),
             infix: Arc::new(infix),
@@ -155,6 +162,15 @@ impl Prelude {
         let root = parse(text, header, self.syntax.clone())?;
         super::binders::exports(&root)?;
         Ok(root)
+    }
+
+    pub(super) fn num_contract(&self) -> Result<(), Diagnostic> {
+        if self.modules.num_contract.get().is_none() {
+            let root = self.bundled(Module::Num)?;
+            super::script::num_contract(&root)?;
+            self.modules.num_contract.get_or_init(|| ());
+        }
+        Ok(())
     }
 
     pub(super) fn fold_contract(&self) -> Result<(), Diagnostic> {
@@ -183,6 +199,10 @@ impl Prelude {
             Module::Nondet => (
                 &self.modules.nondet,
                 include_str!("../../../../../../lib/std/control/nondet.yu"),
+            ),
+            Module::Num => (
+                &self.modules.num,
+                include_str!("../../../../../../lib/std/num.yu"),
             ),
             Module::Fold => (
                 &self.modules.fold,

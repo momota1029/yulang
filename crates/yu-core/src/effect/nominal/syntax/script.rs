@@ -12,7 +12,9 @@ use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
 mod apply;
 mod attached;
+use attached::Arithmetic;
 pub(super) use attached::fold_contract;
+pub(super) use attached::num_contract;
 mod bindings;
 mod centers;
 pub(super) mod console;
@@ -264,6 +266,10 @@ impl Prelude {
                     && super::declarations::glob(&item).as_deref() == Ok(path)
             })
         };
+        if self.standard_num || imports("std::num") {
+            self.num_contract()?;
+            d.attached.open_num();
+        }
         if self.standard_fold || imports("std::data::fold") {
             self.fold_contract()?;
             d.attached.open_fold();
@@ -531,6 +537,7 @@ enum Data {
     Cell(Rc<references::Reference>),
     Lambda(Rc<Env>, Node, usize),
     Fold(Rc<fold::Partial>),
+    Arithmetic(Arithmetic, Rc<Data>),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),

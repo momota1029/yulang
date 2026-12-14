@@ -68,6 +68,8 @@ impl Scheme {
             loop_report: None,
             #[cfg(test)]
             state_report: None,
+            #[cfg(test)]
+            arithmetic_report: None,
             ty: Ty::Arrow(
                 Box::new(a),
                 ArrowRows {
@@ -77,6 +79,7 @@ impl Scheme {
                 Box::new(b),
             ),
             folds: vec![],
+            arithmetic: vec![],
             has_origins: false,
             template: None,
         })

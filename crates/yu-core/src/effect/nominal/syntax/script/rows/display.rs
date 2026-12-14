@@ -10,6 +10,33 @@ impl fmt::Display for Scheme {
             ..Names::default()
         };
         names.observe(&self.ty);
+        for demand in &self.arithmetic {
+            names.live.extend(&demand.inputs);
+            if let Some((out, _)) = demand.output {
+                names.live.insert(out);
+                if let Some(public) = &mut names.parameters {
+                    public.insert(out);
+                }
+            }
+        }
+        // For a plain binary method whose arguments only appear
+        // together in the result, name their common carrier once.
+        // Keep the two variables in e.g. (x + y, x).
+        if self.folds.is_empty() {
+            for d in &self.arithmetic {
+                if d.inputs.len() > 1
+                    && common_carrier(&self.ty, &d.inputs)
+                    && self
+                        .arithmetic
+                        .iter()
+                        .all(|r| together(&r.inputs, &d.inputs))
+                {
+                    for &v in &d.inputs[1..] {
+                        names.aliases.insert(v, d.inputs[0]);
+                    }
+                }
+            }
+        }
         for fold in &self.folds {
             names.live.extend(&fold.inputs);
             names.live.insert(fold.item);
@@ -28,12 +55,47 @@ impl fmt::Display for Scheme {
                 names.ty(&Ty::Input(fold.item, fold.upper))
             )?;
         }
+        for (i, d) in self.arithmetic.iter().enumerate() {
+            f.write_str(if i == 0 && self.folds.is_empty() {
+                " where "
+            } else {
+                ", "
+            })?;
+            let receiver = Ty::Output(d.inputs.clone(), Bound::default());
+            write!(f, "{}: {}", names.ty(&receiver), d.op.role())?;
+            if let Some((out, upper)) = d.output {
+                write!(f, "(out = {})", names.ty(&Ty::Input(out, upper)))?;
+            }
+        }
         Ok(())
     }
 }
 
+fn common_carrier(mut t: &Ty, inputs: &[Id]) -> bool {
+    let mut count = 0;
+    while let Ty::Arrow(arg, _, tail) = t {
+        let Ty::Input(i, upper) = arg.as_ref() else {
+            return false;
+        };
+        if inputs.binary_search(i).is_ok() {
+            if upper.is_some() {
+                return false;
+            }
+            count += 1;
+        }
+        t = tail;
+    }
+    count == inputs.len() && matches!(t, Ty::Output(ids,_) if together(ids, inputs))
+}
+
+fn together(ids: &[Id], inputs: &[Id]) -> bool {
+    inputs.iter().all(|i| ids.binary_search(i).is_err())
+        || inputs.iter().all(|i| ids.binary_search(i).is_ok())
+}
+
 #[derive(Default)]
 struct Names {
+    aliases: HashMap<Id, Id>,
     live: HashSet<Id>,
     parameters: Option<HashSet<Id>>,
     values: HashMap<Id, String>,
@@ -110,6 +172,7 @@ impl Names {
     }
 
     fn value(&mut self, i: Id) -> String {
+        let i = self.aliases.get(&i).copied().unwrap_or(i);
         let n = self.values.len();
         self.values
             .entry(i)
@@ -275,7 +338,10 @@ impl Names {
                         .as_ref()
                         .is_none_or(|public| public.contains(&i))
                     {
-                        parts.push(self.value(i));
+                        let name = self.value(i);
+                        if self.aliases.is_empty() || !parts.contains(&name) {
+                            parts.push(name);
+                        }
                     }
                 }
                 if *b != Bound::default() || parts.is_empty() {

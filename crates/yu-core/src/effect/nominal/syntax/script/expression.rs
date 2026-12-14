@@ -603,6 +603,7 @@ impl Driver<'_> {
             Function(Rc<bindings::Definition>),
             Attached(String, Rc<Fields>),
             Fold,
+            Arithmetic(Arithmetic),
             Throw,
             Show,
         }
@@ -624,6 +625,8 @@ impl Driver<'_> {
             Some(Member::Function(f.clone()))
         } else if self.attached.fold_method(&key) {
             Some(Member::Fold)
+        } else if let Some(op) = self.attached.arithmetic(&key) {
+            Some(Member::Arithmetic(op))
         } else if let Data::Record(Some(owner), fields) = &v
             && self.attached.has(&key)
         {
@@ -663,6 +666,7 @@ impl Driver<'_> {
             Member::Label(labels::Label::Retry(_)) => Err(unsupported(t)),
             Member::Field(x) => Ok(x),
             Member::Function(f) => self.receiver(env, f, v, t),
+            Member::Arithmetic(op) => Ok(Data::Arithmetic(op, Rc::new(v))),
             Member::Fold => {
                 match &v {
                     Data::Sequence(_) | Data::Columns(_) | Data::Range(_) | Data::Pending(_) => (),

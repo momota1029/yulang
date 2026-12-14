@@ -39,8 +39,11 @@ pub struct Scheme {
     loop_report: Option<Box<str>>,
     #[cfg(test)]
     state_report: Option<Box<str>>,
+    #[cfg(test)]
+    arithmetic_report: Option<Box<str>>,
     ty: Ty,
     folds: Vec<Fold>,
+    arithmetic: Vec<Requirement>,
     has_origins: bool,
     template: Option<Box<Template>>,
 }
@@ -52,6 +55,14 @@ struct Fold {
     inputs: Vec<Id>,
     item: Id,
     upper: Option<Bound>,
+}
+
+#[derive(Debug)]
+struct Requirement {
+    op: Arithmetic,
+    inputs: Vec<Id>,
+    // Only Div introduces an independent associated result.
+    output: Option<(Id, Option<Bound>)>,
 }
 
 #[derive(Debug)]
@@ -192,6 +203,75 @@ impl Bound {
 }
 
 impl Scheme {
+    // Composition of a pure 'a -> 'a repeats exactly the same
+    // requirements on 'a. An associated output, bound or row would
+    // need a fresh instance. This only shares the inferred type.
+    pub(in super::super) fn preserves_parameter(&self) -> bool {
+        let Ty::Arrow(input, row, result) = &self.ty else {
+            return false;
+        };
+        let (Ty::Input(i, None), Ty::Output(vars, Bound::NEVER)) = (&**input, &**result) else {
+            return false;
+        };
+        vars == &[*i]
+            && row.argument.is_none()
+            && row.result.is_empty()
+            && self.template.is_none()
+            && self.folds.is_empty()
+            && self
+                .arithmetic
+                .iter()
+                .all(|d| d.inputs == [*i] && d.output.is_none())
+    }
+
+    // The first-order reader already resolved the parameter and
+    // operators. Project this IR before any integer default or cloning.
+    pub(in super::super) fn arithmetic_body(
+        body: &Expr,
+        lookup: &mut dyn FnMut(Id) -> Option<Arc<Self>>,
+    ) -> Option<Self> {
+        fn lower(
+            g: &mut Graph,
+            x: Id,
+            row: Id,
+            e: &Expr,
+            lookup: &mut dyn FnMut(Id) -> Option<Arc<Scheme>>,
+        ) -> Option<Id> {
+            match e {
+                Expr::Read(0) => Some(x),
+                Expr::Literal(v) => Some(g.literal(Bound::scalar(v.kind()))),
+                Expr::Call(f, arg) => {
+                    let value = lower(g, x, row, arg, lookup)?;
+                    let callee = lookup(*f)?.instantiate(g);
+                    Some(g.call(callee, value, None, row))
+                }
+                Expr::Binary(op, a, b) => {
+                    let op = match op {
+                        Op::Add => Arithmetic::Add,
+                        Op::Sub => Arithmetic::Sub,
+                        Op::Mul => Arithmetic::Mul,
+                        Op::Div => Arithmetic::Div,
+                        _ => return None,
+                    };
+                    let a = lower(g, x, row, a, lookup)?;
+                    let b = lower(g, x, row, b, lookup)?;
+                    g.arithmetic(a, b, op.infix())
+                }
+                _ => None,
+            }
+        }
+        let mut g = Graph::default();
+        let x = g.port();
+        let row = g.row();
+        let y = lower(&mut g, x, row, body, lookup)?;
+        let root = g.arrow(x, y, row);
+        g.members.push(root);
+        if !g.solve()? {
+            return None;
+        }
+        g.generalize(root)
+    }
+
     pub(super) fn optional_at(&self, index: usize) -> bool {
         let mut current = &self.ty;
         for _ in 0..index {
@@ -205,17 +285,25 @@ impl Scheme {
 
     fn instantiate(&self, g: &mut Graph) -> Id {
         let mut instance = Instance::default();
-        for fold in &self.folds {
-            let container = if let &[receiver] = fold.inputs.as_slice() {
-                *instance.values.entry(receiver).or_insert_with(|| g.port())
-            } else {
-                let join = g.port();
-                for &id in &fold.inputs {
-                    let value = *instance.values.entry(id).or_insert_with(|| g.port());
-                    g.flow(value, join);
+        for demand in &self.arithmetic {
+            let carrier = g.port();
+            for &i in &demand.inputs {
+                let value = *instance.values.entry(i).or_insert_with(|| g.port());
+                g.flow(value, carrier);
+            }
+            let result = if let Some((i, cap)) = demand.output {
+                let slot = *instance.values.entry(i).or_insert_with(|| g.port());
+                if let Some(b) = cap {
+                    g.require(slot, b);
                 }
-                join
+                slot
+            } else {
+                carrier
             };
+            g.request(carrier, result, demand.op);
+        }
+        for fold in &self.folds {
+            let container = instance.join(g, &fold.inputs);
             let element = *instance.values.entry(fold.item).or_insert_with(|| g.port());
             if let Some(bound) = fold.upper {
                 g.require(element, bound);
@@ -239,6 +327,18 @@ struct Instance {
 }
 
 impl Instance {
+    fn join(&mut self, g: &mut Graph, inputs: &[Id]) -> Id {
+        if let &[id] = inputs {
+            return *self.values.entry(id).or_insert_with(|| g.port());
+        }
+        let joined = g.port();
+        for &i in inputs {
+            let value = *self.values.entry(i).or_insert_with(|| g.port());
+            g.flow(value, joined);
+        }
+        joined
+    }
+
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
             Ty::Enum(head, item) => {

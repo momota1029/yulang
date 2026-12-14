@@ -37,7 +37,7 @@ pub(super) struct Graph {
     pub folds: Vec<(Id, Id)>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
-    operators: Vec<(Id, Id, Infix)>,
+    operators: Vec<(Id, Id, Arithmetic)>,
     pub products: HashMap<Id, Product<Id>>,
     pub tuple_reads: Vec<Id>,
     product_inputs: HashMap<Id, Vec<Id>>,
@@ -217,26 +217,34 @@ impl Graph {
     // numeric or text overload for operands with no known scalar tag.
     pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix) -> Option<Id> {
         let (x, y) = (self.ports[a].lower, self.ports[b].lower);
-        if x == Bound::default() || y == Bound::default() {
-            let out = self.port();
-            self.flow(a, out);
-            self.flow(b, out);
-            self.operators.push((a, out, op));
-            return Some(out);
-        }
         let numeric = Bound::scalar(Base::Float);
         let text = Bound::scalar(Base::Str);
         let mut result = x.join(y);
         let domain = if result.meet(numeric) == result {
-            if op == Infix::Div {
-                result = result.join(Bound::scalar(Base::Rat));
-            }
             numeric
         } else if op == Infix::Add && result == text {
             text
         } else {
-            return None;
+            // Leave a concrete conflict for the same diagnostic as
+            // a conflict discovered after opening a polymorphic call.
+            Bound::default()
         };
+        if x == Bound::default() || y == Bound::default() || domain == Bound::default() {
+            let op = Arithmetic::read(op)?;
+            let carrier = self.port();
+            self.flow(a, carrier);
+            self.flow(b, carrier);
+            let out = if op == Arithmetic::Div {
+                self.port()
+            } else {
+                carrier
+            };
+            self.request(carrier, out, op);
+            return Some(out);
+        }
+        if op == Infix::Div {
+            result = result.join(Bound::scalar(Base::Rat));
+        }
         self.require(a, domain);
         self.require(b, domain);
         let out = self.literal(result);
@@ -431,7 +439,9 @@ impl Graph {
         if !self.resolve_scalar_folds()? {
             return Some(false);
         }
-        self.resolve_operators()?;
+        if !self.resolve_operators()? {
+            return Some(false);
+        }
         let ok = self.solve_bounds()?;
         // Another default may have introduced a demand since the cut.
         if ok && self.product_bounds.keys().any(|&to| !self.free_leaf(to)) {
@@ -456,7 +466,7 @@ impl Graph {
         // ListFlow.forced. Once an independent witness fixes + as
         // append, both transfers share the result's invariant center.
         self.operators.retain(|&(_, out, op)| {
-            if op == Infix::Add && shapes.list(out).is_some() {
+            if op == Arithmetic::Add && shapes.list(out).is_some() {
                 self.list_sites.entry(out).or_insert(false);
                 false
             } else {
