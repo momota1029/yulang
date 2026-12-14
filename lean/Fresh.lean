@@ -31,7 +31,7 @@ import Fresh.ScriptRecordDefault
 import Fresh.ScriptPatternDefaults
 import Fresh.ScriptRowModules
 import Fresh.ScriptRowHandlers
-import Fresh.ScriptClauseInference
+import Fresh.ScriptClauseExamples
 import Fresh.ScriptRowPermissions
 import Fresh.ScriptRowComposition
 import Fresh.ScriptLayout

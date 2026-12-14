@@ -279,7 +279,8 @@ shallow: bool -> [ask] int
 [テスト](../crates/yu-core/tests/script_rows/clauses.rs)では、第一級の handler、
 effect method、組と必須フィールドのレコードを渡す操作も扱う。
 省略可能フィールドを持つ操作引数と、通常終了時のレコードの分解には制限がある。
-[Lean の定理](../lean/Fresh/ScriptClauseInference.lean)の前提と範囲は
+[Lean の実行例](../lean/Fresh/ScriptClauseExamples.lean)も guard を二度再開する。
+[推論と実行を結ぶ定理](../lean/Fresh/ScriptClauseProgram.lean)の前提と範囲は
 [証明の一覧](../lean/Fresh/Coverage.md)を参照。
 
 ## ユーザー定義の shallow handler

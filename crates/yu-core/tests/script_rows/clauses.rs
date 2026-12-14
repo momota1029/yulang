@@ -75,6 +75,23 @@ catch classified false: log::guard b, k -> k true + k false"
 }
 
 #[test]
+fn guard_can_resume_the_action_without_reinstalling_its_handler() {
+    // ScriptClauseExamples.next. The request after k 7 carries that
+    // reply to the outer handler, which can resume the guard twice.
+    let src = "act ask:
+    our choose: int -> int
+our shallow x = catch ({my n = ask::choose x; ask::choose n}):
+    ask::choose _, k if k 7 > 0 -> 5
+    ask::choose _, k -> 6
+catch shallow 0:
+    ask::choose 7, k -> k 1 + k 0
+    ask::choose _, k -> 99
+catch shallow 1: ask::choose n, k -> n";
+    check(src, &[("shallow", "int -> [ask] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["11", "7"]);
+}
+
+#[test]
 fn a_guard_on_normal_return_can_resume_twice_or_skip_its_body() {
     let src = &format!(
         "{OPS}our pass x = catch (if x: true else: false):
