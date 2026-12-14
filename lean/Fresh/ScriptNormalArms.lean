@@ -112,7 +112,7 @@ theorem passes (get : A → F → Option V) (env : Γ) (x : A) (fs : List (Field
     exact ih _ ok.2
 
 
-private theorem bind_eq {p : C → Prop} {t : Trace n C} (ok : Always t p)
+theorem Always.bind_eq {p : C → Prop} {t : Trace n C} (ok : Always t p)
     {l r : C → Trace n B} (eq : ∀ c, p c → l c = r c) : t.bind l = t.bind r := by
   induction t with
   | ret v => exact eq v ok
@@ -135,7 +135,7 @@ theorem no_miss (get : A → F → Option V) (env : Γ) (x : A)
         exact Trace.Fits.mono (passes get env x a.fields h) (fun _ => id) fun _ t => .inl t
       · exact Trace.Fits.mono (everything _) (fun _ => id) fun _ _ => .inr ⟨b,mem,g,h⟩
     rw [compile,compile]
-    apply bind_eq ok
+    apply ok.bind_eq
     intro m good
     simp only [Term.run,pull_run]
     split
@@ -152,13 +152,13 @@ variable (get : A → F → Option V) (arms : List (Arm F V Γ B))
     (cols : List (Axis (Arm F V Γ B))) (encode : A → ProductCoverage.Matrix.Input cols)
     (reflects : Reflects get arms cols encode)
     (covered : unguarded cols arms (fun a => a.guard.isSome) = true)
-theorem exhaustive_run
+theorem exhaustive_run {K W : Type}
     (witness : ∀ x, ∃ a ∈ arms, a.guard = none ∧ ∀ f ∈ a.fields, Covered (get x) f)
-    (p : Handler F V Γ A B) (l r : Γ × A → B) (env : Γ) :
+    (p : Handler K W Γ A B) (l r : Γ × A → B) (env : Γ) :
     ({p with value := compile get l arms}).run (n := n) env =
       ({p with value := compile get r arms}).run env := by
   have choose (v : Expr (Γ × A) B) (o : Mark n) (x : Nat) (k : Kont n A)
-      (next : Trace n B) (ops : List (FieldMatch.Arm F V Γ A B)) :
+      (next : Trace n B) (ops : List (FieldMatch.Arm K W Γ A B)) :
       ({p with value := v}).choose env o x k next ops = p.choose env o x k next ops := by
     induction ops with
     | nil => rfl

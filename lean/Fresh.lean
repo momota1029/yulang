@@ -51,6 +51,7 @@ import Fresh.ProductMatrix
 import Fresh.ProductTree
 import Fresh.ScriptNormalArms
 import Fresh.ScriptProductArms
+import Fresh.ScriptProductOperation
 import Fresh.ScriptBooleanCoverage
 import Fresh.ScriptPoly
 import Fresh.ScriptFormat

@@ -855,6 +855,18 @@ field を反駁不能な形で読む腕は成功することを示す。`dispatc
 積の内側のテストは純粋で、内側で効果のある既定値を順次評価する証明や、
 Rust の構文木からこの型付き表現への変換は含まない。
 
+[ScriptProductOperation](ScriptProductOperation.lean) は操作の payload の
+省略可能な積に既定値を付けた場合を扱う。入力で必須な子が既定値では欠ける
+場合がある。`Supply.exact` が宣言された入力での照合を、`Build.sound` が
+その腕の既定値での照合を保証する。両方で成功する検査を取り除いても、
+操作を外へ転送したときの継続を含めて実行結果は変わらない（`same_trace`）。
+操作を引くにはさらに guard がないことが必要で、複数の操作の腕は合算しない。
+`both` は通常終了と操作の payload が別の形を持てる同一の handler について、
+通常終了の網羅性検査と操作ごとの判定を推論した行の上界へつなぐ。
+`closed` は通常終了の網羅性検査が成功し、局所操作を許可し、推論器が空の
+残余を返した場合に、検査を残した実行も値を返すことを示す。対象は
+この trace 体系の項で、任意再帰の停止性や Rust 実行器の正しさは含まない。
+
 [ScriptFieldHandler](ScriptFieldHandler.lean) はこの照合を操作の腕に組み込み、
 [ScriptClauseInference](ScriptClauseInference.lean) の値型・符号付き行の同時推論に渡す。
 反駁可能な照合を行の制約では guard として扱う。照合、明示的な guard、本体が

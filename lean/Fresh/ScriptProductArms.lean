@@ -87,7 +87,7 @@ theorem witness (arms : List (Arm Γ B s)) (ok : check arms = true) (x : Option 
   | some v => exact (ProductCoverage.Tree.compiled s Arm.test v a).symm.trans yes
 
 variable (arms : List (Arm Γ B s)) (ok : check arms = true)
-    (p : Handler Unit (Value s) Γ (Option (Value s)) B)
+    {F V : Type} (p : Handler F V Γ (Option (Value s)) B)
     (l r : Γ × Option (Value s) → B)
 
 def withArms := {p with value := compile get l (arms.map Arm.lower)}
