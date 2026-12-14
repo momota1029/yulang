@@ -68,14 +68,22 @@ impl Source<'_, '_> {
             return None;
         }
         let source = self.expr(&iterable, now)?;
+        let inside = if self.d.loops.is_some() {
+            self.g.row()
+        } else {
+            now
+        };
         let item = self.g.port();
         self.g.folds.push((source, item));
         let mut scope = self.params.clone();
         let mut defaults = Vec::new();
-        products::bind(self.g, &mut scope, &pattern, item, now, &mut defaults)?;
+        products::bind(self.g, &mut scope, &pattern, item, inside, &mut defaults)?;
         let mut nested = self.scoped(&scope);
         nested.defaults(&defaults)?;
-        nested.expr(&body, now)?;
+        nested.expr(&body, inside)?;
+        if let Some(ops) = &self.d.loops {
+            self.g.residual(inside, ops.keys(), now);
+        }
         Some(self.g.literal(Bound::UNIT))
     }
 }

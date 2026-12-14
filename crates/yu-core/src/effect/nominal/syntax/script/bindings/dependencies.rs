@@ -17,7 +17,12 @@ impl Driver<'_> {
         let name = token.text();
         let site = token.parent()?;
         if let Some(first) = site.next_sibling().filter(|n| n.kind() == K::PathTail) {
-            let at = self.module_path(f.position, name, &first)?;
+            let Some(at) = self.module_path(f.position, name, &first) else {
+                return self
+                    .effects
+                    .catalog
+                    .companion(name, &identifier(&first).ok()?, &site);
+            };
             let path = std::iter::successors(Some(first), Node::next_sibling)
                 .take_while(|n| n.kind() == K::PathTail)
                 .collect::<Vec<_>>();

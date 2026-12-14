@@ -6,6 +6,7 @@ use crate::effect::call::Permission;
 
 #[derive(Default)]
 pub(in super::super) struct Catalog {
+    pub(super) functions: Vec<(u64, Node, Option<usize>)>,
     pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
     pub(super) methods: super::methods::Methods,
@@ -100,9 +101,16 @@ impl Catalog {
         let parent = self.register(&head, &name, base, params.len())?;
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
-            let (pat, body) =
-                acts::member_parts(&one(&stmt, K::BindingStatement)?, &[K::OurKw, K::PubKw])?;
+            let binding = one(&stmt, K::BindingStatement)?;
+            let (pat, body) = acts::member_parts(&binding, &[K::OurKw, K::PubKw])?;
             if let Some(body) = body {
+                if pat
+                    .children()
+                    .any(|p| p.kind() == K::PatternCallTail && p.children().nth(1).is_some())
+                {
+                    self.functions.push((parent, binding, position));
+                    continue;
+                }
                 self.methods.defer(parent, &name, pat, body, position);
                 continue;
             }

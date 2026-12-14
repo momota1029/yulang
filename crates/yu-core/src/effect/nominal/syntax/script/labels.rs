@@ -7,6 +7,58 @@ use crate::effect::Mark;
 pub(super) enum Label {
     Return { mark: Mark, id: usize },
     Loop(Loop),
+    Retry(usize),
+}
+
+// §3c.5. A labelled case with constant unit input and a single wildcard
+// arm has no arguments to move on a tail call. Keep the arm in the caller
+// so external effects and lexical captures survive a restart.
+pub(super) fn unit_arm(case: &super::super::branch::decision::Case) -> Option<(String, Node)> {
+    let name = name(case.label.as_ref()?)?;
+    let unit = one(&case.subject, K::ParenthesizedExpression).ok()?;
+    if unit.first_child().is_some() {
+        return None;
+    }
+    let arm = one(&case.block, K::CaseArm).ok()?;
+    let pat = arm.first_child()?;
+    let body = pat.next_sibling()?;
+    (body.next_sibling().is_none()
+        && identifier(&one(&pat, K::IdentifierPattern).ok()?).ok()? == "_")
+        .then_some((name, body))
+}
+
+pub(super) fn retry(chain: &Node, nodes: &[Node]) -> Option<String> {
+    let [id, field, arg] = nodes else { return None };
+    if field.kind() != K::FieldTail || id.kind() != K::IdentifierExpression {
+        return None;
+    }
+    let label = name(id)?;
+    if identifier(field).ok()? != "again" {
+        return None;
+    }
+    match arg.kind() {
+        K::MlArgument
+            if one(&single(arg).ok()?, K::ParenthesizedExpression)
+                .ok()?
+                .first_child()
+                .is_none() => {}
+        K::CallTail if arg.first_child().is_none() => (),
+        _ => return None,
+    }
+    let mut tail = chain.clone();
+    while let Some(parent) = tail.parent() {
+        match parent.kind() {
+            K::CatchArm | K::CaseArm if parent.last_child().as_ref() == Some(&tail) => (),
+            K::CatchBlock | K::CatchExpression | K::CaseBlock => (),
+            K::OperatorChain if parent.children().count() == 1 => (),
+            K::CaseExpression => {
+                return (name(&parent.first_child()?)? == label).then_some(label);
+            }
+            _ => break,
+        }
+        tail = parent;
+    }
+    None
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

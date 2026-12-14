@@ -578,6 +578,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
         let nodes: Vec<_> = n.children().collect();
+        if let Some(label) = labels::retry(n, &nodes) {
+            return self.params.get(&label).copied();
+        }
         if let [op, rest @ ..] = nodes.as_slice()
             && op.kind() == K::PrefixOperatorUse
             && let Some(mark) = self.d.lib.escapes.operations.get(tokens(op).next()?.text())
@@ -762,6 +765,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
         let mut parts = nodes.into_iter().peekable();
         let head = parts.next()?;
+        if head.kind() == K::NullfixOperatorUse {
+            let name = identifier(&head).ok()?;
+            if self.params.contains_key(&name) || self.d.globals.get(&name).is_some() {
+                let f = self.name(&name, &head, now)?;
+                return self.arguments(f, parts, now);
+            }
+            if parts.len() != 0 {
+                return None;
+            }
+            let (_, op) = self.d.loops.as_ref()?.operation(&name)?;
+            self.g.emit(op.clone(), now);
+            return Some(self.g.literal(Bound::default()));
+        }
         if head.kind() == K::IdentifierExpression && tokens(&head).count() == 1 {
             let name = identifier(&head).ok()?;
             if let Some(path) = parts.peek().filter(|p| p.kind() == K::PathTail) {
@@ -867,6 +883,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
         for arg in parts {
             match arg.kind() {
+                K::SuffixOperatorUse if matches!(tokens(&arg).next()?.text(), ".." | "<..") => {
+                    self.g.require(f, Bound::scalar(Base::Int));
+                    f = self.g.literal(Bound::RANGE);
+                }
                 K::MlArgument | K::ColonApplicationTail => {
                     f = self.argument(f, &single(&arg).ok()?, now)?;
                 }

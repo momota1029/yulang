@@ -1095,6 +1095,15 @@ payload の照合は全域か個別のテストかを入力とする。通常終
 ない要求も残りの行に入る。停止性、label の同一性、構文から機械への
 変換、VM の制御命令との同値は含めない。
 
+[`for_in.rs`](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/for_in.rs)
+は標準の `loop::for_in` 本体と、直接呼び出す場合と `for` に展開する場合の
+各2通りの許可から、計5件の制約グラフを出力する。
+`ForChecks.residual0` から `residual4` はそれぞれ任意の入力行を扱う。
+後者の4件では、同じコンパイル結果を実行して出力列と戻り値を採取する。
+`ForChecks.answer1` から `answer4` は、これらが手で与えた機械の30ステップ以内の
+観測に一致することを検査する。保護された `redo` を外側で受ける場合の戻り値は
+0とし、観測の打ち切りは照合に失敗する。
+
 [ConditionOptional](ConditionOptional.lean) は §3.6、§5.9 の `else` を
 持たない条件式を扱う。各条件の行から捕捉可能な標準 `junction` だけを除き、
 各本体の行をそのまま足す。`local_result` は条件内で完結する選択のスタックを

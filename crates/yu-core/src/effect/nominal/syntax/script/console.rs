@@ -127,6 +127,7 @@ impl Prelude {
             list_writers: Default::default(),
             list_links: Vec::new(),
             junction: None,
+            loops: None,
             conditions: Vec::new(),
             labels: Vec::new(),
             steps: Vec::new(),

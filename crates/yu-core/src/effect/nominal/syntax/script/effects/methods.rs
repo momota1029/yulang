@@ -15,6 +15,7 @@ struct Pending {
 #[derive(Default)]
 pub(super) struct Methods {
     pending: Vec<Pending>,
+    functions: HashMap<u64, HashMap<String, Data>>,
     names: HashMap<String, u64>,
     scope: Scope,
     // Include parents caught by arms of a different act. They also need
@@ -141,13 +142,49 @@ impl Catalog {
     }
 
     pub(in super::super) fn method(&self, owner: &str, key: &str, site: &Node) -> Option<Data> {
+        let parent = self.family(owner, site)?.0;
         self.methods
-            .lookup(self.family(owner, site)?.0, key)
+            .lookup(parent, key)
             .map(|spec| Data::Handler(spec, None))
+            .or_else(|| self.methods.functions.get(&parent)?.get(key).cloned())
+    }
+
+    pub(in super::super) fn companion(&self, owner: &str, key: &str, site: &Node) -> Option<&Data> {
+        let parent = self.family(owner, site)?.0;
+        self.methods.functions.get(&parent)?.get(key)
     }
 }
 
 impl Driver<'_> {
+    // An ordinary function in an act companion can take several strict
+    // arguments. It has its own SCC and may install several different
+    // handlers in its body. Only computation methods enter dot lookup.
+    pub(in super::super) fn link_companions(&mut self) -> Check<()> {
+        self.effects.catalog.link_methods(&self.types)?;
+        let mut group = Vec::new();
+        for (parent, binding, position) in std::mem::take(&mut self.effects.catalog.functions) {
+            let (key, data) = self.binding(&mut Env::at(position), &binding, None)?;
+            let Data::Function(def) = &data else {
+                return Err(unsupported(&binding));
+            };
+            group.push(def.clone());
+            let cat = &mut self.effects.catalog;
+            if cat.has_operation(parent, &key)
+                || cat.methods.lookup(parent, &key).is_some()
+                || cat
+                    .methods
+                    .functions
+                    .entry(parent)
+                    .or_default()
+                    .insert(key.clone(), data)
+                    .is_some()
+            {
+                return Err(error(&binding, Cause::Duplicate(key)));
+            }
+        }
+        self.infer_rows(&mut group)
+    }
+
     // In a.b.c the outer region belongs to .c. The .b arms run outside
     // their own region but inside .c, so forwarded requests remain visible.
     pub(in super::super) fn receivers(

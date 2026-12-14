@@ -1,0 +1,18 @@
+// §3c.1–2. A redo starts a new handler for the same element. A last
+// escapes the entire traversal, even when the range has no upper end.
+pub act loop:
+    pub last: () -> never
+    pub next: () -> never
+    pub redo: () -> never
+
+    pub for_in(xs, f: _ -> [loop] _) = {
+        my step = \_ x ->
+            case 'retry ():
+                _ -> catch f x:
+                    loop::next(), _ -> ()
+                    loop::redo(), _ -> 'retry.again ()
+                    _ -> ()
+        catch xs.fold () step:
+            loop::last(), _ -> ()
+            _ -> ()
+    }

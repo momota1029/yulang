@@ -119,6 +119,8 @@ impl Graph {
             guard_report: self.guard_report(root, &ty),
             #[cfg(test)]
             fold_report: self.fold_report(root, &folds),
+            #[cfg(test)]
+            loop_report: self.loop_report(root, &ty, &folds),
             ty,
             folds,
             has_origins: !env.origins.is_empty(),

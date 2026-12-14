@@ -300,8 +300,31 @@ say: (each p).list                // [2, 1, 2]
 そのまま返すか、上の例のようにフィールドを順に渡す形を扱う。構造体の外で
 `impl Fold (duo 'a): …` とも書ける。公開型の要素型を推論できるのは
 型引数のない構造体で要素が基本型の場合と、型引数が一つでそれが要素型の場合。
-旧版の `find` や `contains` などの既定メソッド、`loop::for_in` 自体の
-標準ライブラリへの移植は残っている。
+旧版の `find` や `contains` などの既定メソッドの移植は残っている。
+
+[`std::control::flow`](../lib/std/control/flow.yu) の `loop::for_in` は
+`xs.fold` に渡す関数で `next` と `redo` を処理し、走査の外側で `last` を受ける。
+次の例では最初の要素を4回やり直し、4番目の要素で走査を終える。
+最後の `$count` はラムダの外で読み、結果は `8` になる。
+
+```yulang
+my go () =
+    my $count = 0
+    loop::for_in (1..5): \x ->
+        &count = $count + 1
+        if $count < 5: redo
+        if x == 2: next
+        if x == 4: last
+    $count
+go()
+```
+
+`our visit xs (f: _ -> [loop] _) = loop::for_in xs f` の公開型は
+`'a -> ('b -> ['e[loop]] any) -> ['e] () where 'a: Fold(item = 'b)` になる。
+`f` の許可を省くと、呼び出し元から渡された `last` は保護されて外側に届く。
+[行と実行のテスト](../crates/yu-core/tests/script_rows/loops.rs)は、
+`for x in xs: f x` でも両方の経路を検査する。
+制御操作を使わない場合と label 付きの `for` には直接のループ命令を使う。
 
 [ツアー](showcase.yu)では `(a, b, c)` のリストを得る。スカラーの組の
 リストは列ごとに持つため、収集した後でも添字でタプルを取り出したり、

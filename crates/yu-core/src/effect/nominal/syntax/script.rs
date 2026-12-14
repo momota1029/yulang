@@ -214,6 +214,9 @@ impl Prelude {
         mut report: Option<&mut Types>,
     ) -> Result<Script, Diagnostic> {
         let may_intercept = text.contains("catch") && text.contains("junction");
+        let may_use_control = ["loop", "last", "next", "redo"]
+            .iter()
+            .any(|s| text.contains(s));
         let root = self.parse(text)?;
         let link = root
             .children()
@@ -271,6 +274,22 @@ impl Prelude {
         if self.standard_nondet || imports("std::control::nondet") {
             d.load_nondet()?;
         }
+        if (self.standard_flow || imports("std::control::flow"))
+            && (link.is_some()
+                || may_use_control
+                    && root
+                        .descendants_with_tokens()
+                        .filter_map(|e| e.into_token())
+                        .any(|t| match t.text() {
+                            "loop" => t.kind() == K::Identifier,
+                            "last" | "next" | "redo" => t
+                                .parent()
+                                .is_some_and(|p| p.kind() == K::NullfixOperatorUse),
+                            _ => false,
+                        }))
+        {
+            d.load_flow()?;
+        }
         if let Some(e) = unresolved
             && let Cause::Unknown(id) = &e.cause
             && d.globals.get(id).is_none()
@@ -327,7 +346,7 @@ impl Prelude {
             );
         }
         d.effects.catalog.link_errors()?;
-        d.effects.catalog.link_methods(&d.types)?;
+        d.link_companions()?;
         for structure in structures {
             d.declare(&structure)?;
         }
@@ -561,6 +580,7 @@ struct Driver<'a> {
     list_writers: HashMap<usize, lists::Writer>,
     list_links: Vec<(usize, usize)>,
     junction: Option<junction::Family>,
+    loops: Option<flow::Family>,
     conditions: Vec<junction::Boundary>,
     labels: Vec<flow::Region>,
     steps: Vec<Step>,

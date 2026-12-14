@@ -67,6 +67,11 @@ impl Source<'_, '_> {
     pub(super) fn case(&mut self, n: &Node, now: Id) -> Option<Id> {
         use super::super::super::super::branch::decision::Case;
         let case = Case::read(n).ok()?;
+        if let Some((name, body)) = labels::unit_arm(&case) {
+            let mut locals = self.params.clone();
+            locals.insert(name, self.g.literal(Bound::default()));
+            return self.scoped(&locals).expr(&body, now);
+        }
         if case.label.is_some() {
             return None;
         }

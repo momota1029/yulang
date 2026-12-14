@@ -64,6 +64,8 @@ impl Scheme {
             guard_report: None,
             #[cfg(test)]
             fold_report: None,
+            #[cfg(test)]
+            loop_report: None,
             ty: Ty::Arrow(
                 Box::new(a),
                 ArrowRows {

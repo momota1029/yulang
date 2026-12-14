@@ -24,6 +24,7 @@ pub struct Prelude {
     pub(super) standard_junction: bool,
     pub(super) standard_nondet: bool,
     pub(super) standard_fold: bool,
+    pub(super) standard_flow: bool,
     modules: Arc<Bundled>,
     pub(super) syntax: Arc<SyntaxEnvironment>,
     pub(super) projections: Arc<HashMap<String, String>>,
@@ -41,6 +42,7 @@ struct Bundled {
     junction: OnceLock<yu_syntax::ParsedFile>,
     nondet: OnceLock<yu_syntax::ParsedFile>,
     fold: OnceLock<yu_syntax::ParsedFile>,
+    flow: OnceLock<yu_syntax::ParsedFile>,
     fold_contract: OnceLock<()>,
     strings: OnceLock<yu_syntax::ParsedFile>,
     config: OnceLock<yu_syntax::ParsedFile>,
@@ -52,6 +54,7 @@ pub(super) enum Module {
     Junction,
     Nondet,
     Fold,
+    Flow,
     Strings,
     Config,
 }
@@ -86,6 +89,7 @@ impl Prelude {
         let mut standard_junction = false;
         let mut standard_nondet = false;
         let mut standard_fold = false;
+        let mut standard_flow = false;
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
         let mut projections = HashMap::new();
@@ -110,6 +114,7 @@ impl Prelude {
                     "std::control::junction" => standard_junction = true,
                     "std::control::nondet" => standard_nondet = true,
                     "std::data::fold" => standard_fold = true,
+                    "std::control::flow" => standard_flow = true,
                     _ => exports.declare(&node)?,
                 }
             } else {
@@ -136,6 +141,7 @@ impl Prelude {
             standard_junction,
             standard_nondet,
             standard_fold,
+            standard_flow,
             modules: Arc::default(),
             infix: Arc::new(infix),
             projections: Arc::new(projections),
@@ -181,6 +187,10 @@ impl Prelude {
             Module::Fold => (
                 &self.modules.fold,
                 include_str!("../../../../../../lib/std/data/fold.yu"),
+            ),
+            Module::Flow => (
+                &self.modules.flow,
+                include_str!("../../../../../../lib/std/control/flow.yu"),
             ),
             Module::Strings => (
                 &self.modules.strings,

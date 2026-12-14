@@ -12,6 +12,12 @@ impl Driver<'_> {
         match n.kind() {
             K::OperatorChain => {
                 let nodes = n.children().collect::<Vec<_>>();
+                if let Some(name) = labels::retry(n, &nodes)
+                    && let Some(Data::Label(labels::Label::Retry(target))) = env.get(&name)
+                {
+                    self.steps.push(Step::Jump(*target));
+                    return Ok(Data::Never(None));
+                }
                 if nodes.last().is_some_and(|n| n.kind() == K::AssignmentTail) {
                     return self.assign(env, n, &nodes);
                 }
@@ -377,6 +383,11 @@ impl Driver<'_> {
             && self.globals.get(op.text()).is_none()
         {
             let label = if rest.is_empty() {
+                if env.loop_label.is_none()
+                    && let Some(&(id, _)) = self.loops.as_ref().and_then(|s| s.operation(op.text()))
+                {
+                    return self.perform(env, id, Data::unit(), first);
+                }
                 env.loop_label
                     .ok_or_else(|| error(first, Cause::UnhandledLabel(op.text().into())))?
             } else {
@@ -649,6 +660,7 @@ impl Driver<'_> {
                 self.return_to(id, &mark, value, t)
             }
             Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, &key, t),
+            Member::Label(labels::Label::Retry(_)) => Err(unsupported(t)),
             Member::Field(x) => Ok(x),
             Member::Function(f) => self.receiver(env, f, v, t),
             Member::Fold => {

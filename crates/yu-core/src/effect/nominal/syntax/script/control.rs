@@ -101,6 +101,11 @@ impl Driver<'_> {
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         use super::super::branch::decision::{Case, Dispatch, Import};
         let case = Case::read(n)?;
+        if let Some((name, body)) = labels::unit_arm(&case) {
+            let mut local = env.clone();
+            local.insert(name, Data::Label(labels::Label::Retry(self.steps.len())));
+            return self.expr(&mut local, &body);
+        }
         let subject = self.expr(env, &case.subject)?;
         let subject = self.scalar_input(subject, &case.subject);
         if case.label.is_none() && matches!(subject, Data::Tuple(_) | Data::Record(None, _)) {

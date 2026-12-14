@@ -2,6 +2,30 @@
 //! Forward jumps are patched once, when the enclosing region closes.
 use super::*;
 
+pub(super) struct Family {
+    pub(super) runner: Data,
+    operations: [(usize, rows::Operation); 3],
+}
+
+impl Family {
+    pub(super) fn operation(&self, name: &str) -> Option<&(usize, rows::Operation)> {
+        let index = match name {
+            "last" => 0,
+            "next" => 1,
+            "redo" => 2,
+            _ => return None,
+        };
+        Some(&self.operations[index])
+    }
+
+    pub(super) fn keys(&self) -> Vec<(u64, u64)> {
+        self.operations
+            .iter()
+            .map(|(_, op)| (op.parent, op.op))
+            .collect()
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Env {
     pub(super) names: HashMap<String, Data>,
@@ -68,6 +92,39 @@ pub(super) fn increment(x: Expr) -> Expr {
 }
 
 impl Driver<'_> {
+    pub(super) fn load_flow(&mut self) -> Check<()> {
+        let module = self.lib.bundled(super::super::prelude::Module::Flow)?;
+        let act = one(&module, K::ActDeclaration)?;
+        let catalog = &mut self.effects.catalog;
+        catalog.declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
+        catalog.publish_imports(&module);
+        self.link_companions()?;
+        let catalog = &self.effects.catalog;
+        let lookup = |name| {
+            let id = catalog
+                .operation("loop", name, &act)?
+                .ok_or_else(|| unsupported(&act))?;
+            let (op, rows::Payload::Scalar(input), output) = catalog
+                .strict_operation(id, "loop", &act)
+                .ok_or_else(|| unsupported(&act))?
+            else {
+                return Err(unsupported(&act));
+            };
+            if input != rows::Bound::UNIT || output != rows::Bound::default() {
+                return Err(unsupported(&act));
+            }
+            Ok((id, op))
+        };
+        let runner = catalog
+            .method("loop", "for_in", &act)
+            .ok_or_else(|| unsupported(&act))?;
+        self.loops = Some(Family {
+            runner,
+            operations: [lookup("last")?, lookup("next")?, lookup("redo")?],
+        });
+        Ok(())
+    }
+
     pub(super) fn open(&mut self) -> usize {
         let id = self.labels.len();
         self.labels.push(Region::default());
@@ -184,6 +241,17 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let source = self.expr(env, &one(&iterable, K::OperatorChain)?)?;
+        // §3c.2. Control in the iterable belongs to the caller. A plain
+        // for body is the single-pattern lambda passed to the library.
+        if binder.is_none()
+            && let Some(family) = &self.loops
+        {
+            let runner = self.supply(env, family.runner.clone(), source, site)?;
+            let mut captures = env.clone();
+            captures.loop_label = None;
+            let step = Data::Lambda(Rc::new(captures), site.clone(), 0);
+            return self.supply(env, runner, step, site);
+        }
         self.traverse(source, site, |driver, item, label| {
             let mut local = env.clone();
             let advance = driver.open();
