@@ -424,6 +424,13 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Collect.sound
 #print axioms Fresh.Effect.ScriptRows.Collect.exact
 #print axioms Fresh.Effect.ScriptRows.Collect.open_tail
+#print axioms Fresh.Effect.ScriptRows.ListFlow.forced
+#print axioms Fresh.Effect.ScriptRows.ListFlow.invariant
+#print axioms Fresh.Effect.ScriptRows.ListFlow.append_forced
+#print axioms Fresh.Effect.ScriptRows.ListFlow.projection
+#print axioms Fresh.Effect.ScriptRows.ListFlow.execution
+#print axioms Fresh.Effect.ScriptRows.ListFlow.unique_tail
+#print axioms Fresh.Effect.ScriptRows.ListFlow.empty_tail
 #print axioms Fresh.ScriptList.Columns.field
 #print axioms Fresh.ScriptList.Columns.unpack
 #print axioms Fresh.ScriptList.Columns.combine
