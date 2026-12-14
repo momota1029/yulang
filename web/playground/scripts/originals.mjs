@@ -220,6 +220,16 @@ const askState = "act ask:\n    our get: () -> int\n";
 const shallow = "'a ['r[ask]] -> int -> ['r] ('a | int)";
 const closed = "any [ask, 'r] -> int -> ['r] int";
 const handlers = [
+    // The recursive arm forwards the closure without unpacking it.
+    // The other two exits each have their own tag and captures.
+    [askState + `    our stop: () -> int
+my h (a:[ask] _) = catch a:
+    ask::get(), k -> h(k 4)
+    ask::stop(), _ -> (\\x -> x * 10)
+our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + x}), 3)
+(run false,run true)`, null],
+    [askState + `my h(n:int,a:[ask] _) = catch a: ask::get(), k -> h(n+1,k n)
+h(19,({my x=ask::get(); my y=ask::get(); \\v -> x+y+v}),3)`, null],
     [askState + `our state(x:[ask] _,n:int) = catch x:
     ask::get(), k -> state(k n,n+1)
     v -> v+n

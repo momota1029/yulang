@@ -408,6 +408,9 @@ open Fresh
 #print axioms Fresh.ScriptEscape.size
 #print axioms Fresh.ScriptEscape.escape
 #print axioms Fresh.ScriptEscape.twice
+#print axioms Fresh.ScriptEscape.Direct.exact
+#print axioms Fresh.ScriptEscape.Direct.covered
+#print axioms Fresh.ScriptEscape.Direct.dispatch
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

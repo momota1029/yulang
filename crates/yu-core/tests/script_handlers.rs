@@ -131,6 +131,65 @@ h {my $x=0; for n in 1..3: &x=$x+ask::get(); $x}",
 }
 
 #[test]
+fn tail_reinstallation_forwards_the_tag_and_captured_environment() {
+    for arm in ["h (k 4)", "h(k 4)"] {
+        let src = format!(
+            "{ASK}my h(a:[ask] _) = catch a: ask::get(), k -> {arm}
+my f=h {{
+    my $x=0
+    for n in 1..10000: &x=$x+ask::get()
+    my z = $x
+    \\v -> z+v
+}}
+(f 1,f 2)"
+        );
+        let code = compile(&src).unwrap();
+        assert_eq!(
+            code.control_words(),
+            compile(&src.replace("10000", "1")).unwrap().control_words()
+        );
+        assert_eq!(code.run(&mut Vec::new(), 4).unwrap(), ["(40001, 40002)"]);
+    }
+    assert_eq!(
+        ask(
+            "my h(n:int,a:[ask] _) = catch a: ask::get(), k -> h(n+1,k n)
+h(19,({my x=ask::get(); my y=ask::get(); \\v -> x+y+v}),3)"
+        ),
+        ["42"]
+    );
+}
+
+#[test]
+fn a_later_terminal_arm_contributes_a_distinct_function() {
+    let get = "ask::get(), k -> h(k 4)";
+    let stop = "ask::stop(), _ -> (\\x -> x * 10)";
+    for (first, second) in [(get, stop), (stop, get)] {
+        let src = format!(
+            "{ASK}    our stop: () -> int
+my h (a:[ask] _) = catch a:
+    {first}
+    {second}
+our run c = h(({{my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + x}}), 3)
+(run false,run true)"
+        );
+        assert_eq!(run(&src).0, ["(8, 30)"]);
+    }
+}
+
+#[test]
+fn applying_the_returned_function_inside_the_arm_is_not_a_tail_transfer() {
+    // The arm would return an integer where the value branch returns
+    // a function. Forwarding the slot would silently discard the 2.
+    for call in ["h(k 4, 2)", "h (k 4) 2"] {
+        let src = format!(
+            "{ASK}my h(a:[ask] _) = catch a: ask::get(), k -> {call}
+h(({{my n=ask::get(); \\x -> n+x}}),38)"
+        );
+        assert!(compile(&src).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn protected_callback_skips_the_same_parent_inside_a_callee() {
     let src = "my h (a:[ask] _) = catch a: ask::get(), k -> k 1
 my call f = h (f 1)";

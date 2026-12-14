@@ -103,7 +103,7 @@ pub(super) struct Resumption {
     wrapped: Port,
     suffix: graph::Suffix,
     state: state::Layout,
-    product_tail: Option<Node>,
+    forward_tail: Option<Node>,
 }
 
 impl Effects {
@@ -355,6 +355,7 @@ impl Driver<'_> {
         }
         self.effects.ports.answer(k, answer);
         let expected = if wrap { k.wrapped } else { k.raw };
+        let forward = wrap && k.forward_tail.as_ref() == Some(site);
         let dest = match expected {
             Port::Scalar(i) | Port::Sequence(i) | Port::Pending(i) => {
                 let next = self.copy_port(expected, Expr::Read(i + 1));
@@ -364,9 +365,10 @@ impl Driver<'_> {
                 }
                 next
             }
-            // A recursive join has only its normal-return alternatives
-            // at this point. Do not dispatch an incomplete tag table.
-            Port::Closure(_) if wrap => return Err(unsupported(site)),
+            // Only terminal sites contribute tags (ScriptEscape.Direct).
+            // A tail transfer can carry the closed value unchanged, but
+            // an in-arm call would dispatch an incomplete tag table.
+            Port::Closure(_) if wrap && !forward => return Err(unsupported(site)),
             Port::Product(i) | Port::Variant(i) => {
                 let to = self.copy_closure(i, site)?;
                 if wrap {
@@ -434,10 +436,9 @@ impl Driver<'_> {
             wrap,
             args: args.unwrap_or_default(),
         });
-        // The entire arm is the reinstallation. Forward its product
-        // through the existing slot. Opening and repacking it here
-        // would retain an arm snapshot for every tail call.
-        if wrap && k.product_tail.as_ref() == Some(site) {
+        // Forward the whole slot without opening the product or closure.
+        // The caller opens it after the final join of all returning arms.
+        if forward {
             self.emit_control(Control::Finish {
                 owner: k.owner,
                 result: dest.slot(),

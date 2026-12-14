@@ -647,6 +647,18 @@ say (h (ask::get() * 10 + ask::get()))
 [状態引数のテスト](../crates/yu-core/tests/script_handler_state.rs)には
 部分適用、要求の転送、再設置の例がある。
 
+腕が再設置の結果をそのまま返す場合、関数とその捕捉した値も呼び出し元に渡せる。
+次の例では一度目の `get` を `19`、二度目を `20` で再開する。返された関数に
+最後の引数 `3` を渡すと `42` になる。再設置の結果の関数を同じ腕の中で
+さらに呼ぶ形には未対応である。
+
+```yulang
+act ask:
+    our get: () -> int
+my h(n:int,a:[ask] _) = catch a: ask::get(), k -> h(n+1,k n)
+h(19,({my x=ask::get(); my y=ask::get(); \v -> x+y+v}),3)
+```
+
 計算引数を先に渡すと、handler 本体の行は最後の矢印に現れる。
 次の `h` は `'a [ask, 'r] -> int -> ['r] ('a, int)` と推論される。
 

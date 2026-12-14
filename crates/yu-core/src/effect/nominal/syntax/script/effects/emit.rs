@@ -238,9 +238,9 @@ impl Driver<'_> {
                         wrapped,
                         suffix,
                         state: state.clone(),
-                        product_tail: match (&arm.body, wrapped) {
-                            (catalog::Body::User(body), Port::Product(_)) => {
-                                state::direct_tail(body)
+                        forward_tail: match (&arm.body, wrapped) {
+                            (catalog::Body::User(body), Port::Product(_) | Port::Closure(_)) => {
+                                state::direct_tail(body, &spec.parameters)
                             }
                             _ => None,
                         },
@@ -283,7 +283,7 @@ impl Driver<'_> {
                     wrapped,
                     suffix,
                     state: state.clone(),
-                    product_tail: None,
+                    forward_tail: None,
                 };
                 self.split_shots(&env, body, saved, &mut results)?;
                 continue;

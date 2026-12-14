@@ -46,9 +46,10 @@ impl Parameters {
 // contribute several registers, including none for the unit value.
 pub(super) type Layout = Rc<[(String, Data)]>;
 
-// Only a direct call returning the entire product. An operand, a
-// projection or an enclosing expression still needs the opened fields.
-pub(super) fn direct_tail(body: &Node) -> Option<Node> {
+// A whole result can pass through a tail call without opening it.
+// Count arguments, since a single C tail can also apply the result.
+pub(super) fn direct_tail(body: &Node, params: &Parameters) -> Option<Node> {
+    let mut arity = params.others.len() + 1;
     let body = super::super::super::branch::condition::body(body.clone()).ok()?;
     let chain = strip(&body).ok()?;
     let mut parts = chain.children();
@@ -57,15 +58,16 @@ pub(super) fn direct_tail(body: &Node) -> Option<Node> {
         .filter(|n| n.kind() == K::IdentifierExpression)?;
     let mut end = None;
     for part in parts {
-        if !matches!(
-            part.kind(),
-            K::PathTail | K::MlArgument | K::CallTail | K::ColonApplicationTail
-        ) {
-            return None;
-        }
+        let supplied = match part.kind() {
+            K::PathTail => continue,
+            K::MlArgument | K::ColonApplicationTail => 1,
+            K::CallTail => part.children().count().max(1),
+            _ => return None,
+        };
+        arity = arity.checked_sub(supplied)?;
         end = Some(part);
     }
-    end
+    end.filter(|_| arity == 0)
 }
 
 #[derive(Clone)]
