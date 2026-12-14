@@ -9,7 +9,8 @@ const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const resume = process.env.ROWS_RESUME === "1";
 const reinstall = process.env.ROWS_REINSTALL === "1";
-const collect = process.env.ROWS_COLLECT === "1";
+const iterate = process.env.ROWS_EACH === "1";
+const collect = iterate || process.env.ROWS_COLLECT === "1";
 const joins = process.env.ROWS_JOINS === "1";
 const rerun = (resume || reinstall || collect || joins) && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
@@ -89,6 +90,9 @@ my both a b = read (again a b)
 both true false
 both false false
 `.repeat(count)
+    : iterate ? "our gather (xs:[nondet] _) = (each xs).list\n"
+    + names.map((name, i) => `our ${name} () = gather ${i % 2 ? "[1,2]" : "(1..2)"}`).join("\n")
+    + "\n" + names.map(name => name + "()").join("\n")
     : collect ? "our gather (x:[nondet] _) = nondet::list x\n"
     + names.map(name => `our ${name} () = gather (if nondet::branch(): 1 else: 2)`).join("\n")
     + "\n" + names.map(name => name + "()").join("\n")
@@ -181,7 +185,9 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
                 assert.deepEqual(result.roots, roots);
                 assert.equal(result.stdout, rerun ? "" : edit + "\n");
                 assert.deepEqual(result.types, collect ? [
-                    ["gather", i === 0 ? null : "'a [nondet, 'r] -> ['r] list 'a"],
+                    ["gather", i === 0 ? null : iterate
+                        ? "'a [nondet, 'r] -> ['r] list 'b where 'a: Fold(item = 'b)"
+                        : "'a [nondet, 'r] -> ['r] list 'a"],
                     ...names.map(name => [name, i === 0 ? null : "() -> list int"]),
                 ] : reinstall ? [
                     ["loop", i === 0 ? null : "'a [ask, 'r] -> ['r] 'a"],
@@ -209,7 +215,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, ranges, nested, joins, rerun, cpu, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, iterate, ranges, nested, joins, rerun, cpu, ms}));
         if (sample) samples[i].push(ms);
     }
 }

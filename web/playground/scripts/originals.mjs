@@ -104,12 +104,34 @@ for (const [name, source] of archived) {
         matched++;
     }
 }
-playground.free();
 assert.equal(rejected, invalid.size);
 assert.equal(displayed, 1);
 assert.equal(checked, fullLibrary.size);
 assert.equal(matched + displayed + rejected + checked, 19);
 console.log("Playground:", archived.size, "identical sources,", matched, "matching stdout,", displayed, "displayed value,", checked, "expected outputs,", rejected, "expected diagnostics");
+
+// Additional cross-version probes. Separately check the public type
+// in Yulang3 so a successful specialized call alone cannot pass.
+const gather = "our results xs = (each xs).list\n";
+const scheme = ["results", "'a -> list 'b where 'a: Fold(item = 'b)"];
+const iterations = ["[3,1,3]", "(2..4)", "(2..<4)", "[]", "[true,false]"].map(
+    xs => [gather + "results " + xs, [scheme]]);
+iterations.push([gather + "our pair xs ys = (results xs, results ys)\npair [1] [false]",
+    [scheme, ["pair", "'a -> 'b -> (list 'c, list 'd) where 'a: Fold(item = 'c), 'b: Fold(item = 'd)"]]]);
+for (const [source, types] of iterations) {
+    const baseline = old.run(source, "en");
+    assert.equal(baseline.ok, true, source);
+    const values = baseline.results.map(r => r.value);
+    const result = JSON.parse(playground.run(source));
+    assert.equal(result.error, null, source);
+    assert.deepEqual(result.roots, values, source);
+    assert.deepEqual(result.types, types, source);
+    const run = args => execFileSync(cli, [...args, "-"], {encoding: "utf8", input: source, timeout: 5000});
+    assert.equal(run(["run", "--print-roots"]), "run roots [" + values.join(", ") + "]\n", source);
+    assert.equal(run(["check", "--types"]), types.map(([k, v]) => k + ": " + v + "\n").join(""), source);
+}
+playground.free();
+console.log("Iteration:", iterations.length, "Yulang2 values and Yulang3 public schemes checked");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.
