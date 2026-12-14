@@ -2,6 +2,7 @@
 //! sees exactly those fields, in the declaration's order, even if no
 //! request reaches it. See Fresh.Effect.Packet and ScriptRows.Clauses.
 use super::super::super::super::branch::decision::pattern::Pattern;
+use super::super::super::patterns::{Missing, Optional};
 use super::*;
 
 type Bindings = std::collections::HashSet<String>;
@@ -11,22 +12,22 @@ pub(super) struct Frame {
     bound: Bindings,
     now: Id,
     position: Option<usize>,
-    demand: bool,
+    pub sole: bool,
     pub impossible: bool,
-    pub conditional: bool,
-    pub open: Vec<(Id, Field)>,
+    pub optional: Optional,
+    pub open: Vec<(Id, Field, u32)>,
 }
 
 impl Frame {
-    pub fn new(scope: HashMap<String, Id>, now: Id, position: Option<usize>, demand: bool) -> Self {
+    pub fn new(scope: HashMap<String, Id>, now: Id, position: Option<usize>) -> Self {
         Self {
             scope,
             bound: Bindings::new(),
             now,
             position,
-            demand,
+            sole: false,
             impossible: false,
-            conditional: false,
+            optional: Vec::new(),
             open: Vec::new(),
         }
     }
@@ -49,8 +50,8 @@ impl Source<'_, '_> {
     }
 
     // A packet has a declared shape. A scrutinee with unknown shape
-    // instead receives a demand. A fallthrough pattern only inspects a
-    // field if it exists. A last irrefutable pattern can require it.
+    // instead receives a demand. The coverage check determines
+    // which open fields must be present after considering all arms.
     pub(super) fn payload_part(&mut self, pat: &Node, id: Id, frame: &mut Frame) -> Option<bool> {
         match single(pat).ok().map(|head| (head.kind(), head)) {
             Some((K::RecordPattern, head)) => self.record_part(&head, id, frame),
@@ -116,13 +117,15 @@ impl Source<'_, '_> {
                 .get(&source)
                 .and_then(|fs| fs.get(&key))
                 .copied();
+            // With only one unguarded value arm, no other arm
+            // can account for a missing field.
             let optional = if known {
                 self.g
                     .optional
                     .get(&id)
                     .is_some_and(|keys| keys.contains(&key))
             } else {
-                fallback.is_some() || !frame.demand
+                fallback.is_some() || !frame.sole
             };
             if known && present.is_none() && fallback.is_none() {
                 frame.impossible = true;
@@ -141,6 +144,7 @@ impl Source<'_, '_> {
                         .insert(key.clone());
                 }
             }
+            let site = field.text_range().start().into();
             let value = if let Some(body) = fallback {
                 if known && present.is_some() && !optional {
                     self.schedule.invalid = Some(self.d.locate(&field, mismatch(&field)));
@@ -160,9 +164,11 @@ impl Source<'_, '_> {
                 };
                 let default = nested.expr(&body, effects)?;
                 if known && present.is_none() {
+                    frame.optional.push((site, Missing::Certain));
                     self.g.include(effects, frame.now);
                     default
                 } else if optional {
+                    frame.optional.push((site, Missing::Possible));
                     self.g
                         .or_else(source, key, item, default, Some((effects, frame.now)))
                 } else {
@@ -172,9 +178,9 @@ impl Source<'_, '_> {
                 total &= !optional;
                 if optional {
                     if known {
-                        frame.conditional = true;
+                        frame.optional.push((site, Missing::Possible));
                     } else {
-                        frame.open.push((source, key));
+                        frame.open.push((source, key, site));
                     }
                 }
                 item

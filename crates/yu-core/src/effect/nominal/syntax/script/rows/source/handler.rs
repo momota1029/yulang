@@ -93,22 +93,22 @@ impl Source<'_, '_> {
         let mut covered = false;
         let mut patterns = Vec::new();
         let mut products = false;
-        let mut candidates = Vec::new();
+        let mut candidates = super::super::super::patterns::Candidates::default();
         let mut open = Vec::new();
-        for (index, arm) in arms.iter().enumerate() {
+        for arm in arms {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
             if product_arm(arm) {
                 products = true;
-                let demand = index + 1 == arms.len() && arm.guard.is_none();
-                let mut frame = packets::Frame::new(env, now, position, demand);
+                let mut frame = packets::Frame::new(env, now, position);
+                frame.sole = arms.len() == 1 && arm.guard.is_none();
                 let total = self.payload_part(node, value, &mut frame)?;
                 if frame.impossible {
                     continue;
                 }
                 covered |= total && arm.guard.is_none();
-                if !covered && !frame.conditional && arm.guard.is_none() {
-                    candidates.push(node.clone());
+                if !covered {
+                    candidates.add(node, frame.optional, arm.guard.is_some());
                     open.extend(frame.open);
                 }
                 env = frame.scope;
@@ -127,18 +127,20 @@ impl Source<'_, '_> {
         if !covered {
             let first = arms.first()?.pattern.as_ref()?;
             let coverage = if products {
-                super::super::super::patterns::cover(&self.d.types, first, &candidates)
+                candidates.check(self.d, first)
             } else {
                 pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
+                    .map(|()| Default::default())
             };
-            if let Err(err) = coverage {
-                self.schedule.invalid = Some(self.d.locate(first, err));
-                return None;
-            }
-            // These structural tests supplied the collective proof.
-            // Their open input must supply the fields they test.
-            for (id, key) in open {
-                self.g.optional.get_mut(&id)?.remove(&key);
+            let required = coverage
+                .map_err(|err| {
+                    self.schedule.invalid = Some(self.d.locate(first, err));
+                })
+                .ok()?;
+            for (id, key, site) in open {
+                if required.contains(&site) {
+                    self.g.optional.get_mut(&id)?.remove(&key);
+                }
             }
         }
         Some(())
@@ -185,7 +187,7 @@ impl Source<'_, '_> {
         let mut handled = Vec::new();
         for clause in h.operations {
             let mut frame =
-                packets::Frame::new(context.cloned().unwrap_or_default(), now, position, false);
+                packets::Frame::new(context.cloned().unwrap_or_default(), now, position);
             let total = if let Some(node) = &clause.arm.pattern {
                 let value = match clause.payload {
                     Payload::Scalar(b) => self.g.literal(b),

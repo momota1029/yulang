@@ -1,0 +1,157 @@
+//! §3b.3–4 and §5.2. Missing is a separate input, and every
+//! default is evaluated in its own arm. Operations keep their key.
+use super::*;
+
+fn gap(source: &str) {
+    let e = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .err()
+        .unwrap_or_else(|| panic!("accepted {source}"));
+    assert_eq!(e.cause, Cause::NonExhaustiveCase, "{source}");
+}
+
+#[test]
+fn distinct_defaults_can_cover_or_miss_the_same_absence() {
+    for form in ["case", "catch"] {
+        for (first, second) in [
+            ("{a:true = true}", "{a:false = true}"),
+            ("{a:true = true}", "{a:false}"),
+            ("{a:true = true}", "{a:false = false}"),
+        ] {
+            let src = format!(
+                "our pick r = {form} r:
+    {first} -> 1
+    {second} -> 0
+pick {{}}
+pick {{a:true,}}
+pick {{a:false,}}"
+            );
+            check(&src, &[("pick", "{a?: bool} -> int")]);
+            assert_eq!(
+                compile(&src).run(&mut Vec::new(), 128).unwrap(),
+                ["1", "1", "0"]
+            );
+        }
+        gap(&format!(
+            "our pick r = {form} r:
+    {{a:true = false}} -> 1
+    {{a:false = true}} -> 0"
+        ));
+        gap(&format!(
+            "our pick r = {form} r:
+    {{a:true = true}} if true -> 1
+    {{a:true = false}} -> 2
+    {{a:false = true}} -> 0"
+        ));
+    }
+}
+
+#[test]
+fn a_conditional_arm_can_cover_the_present_part_only() {
+    for form in ["case", "catch"] {
+        gap(&format!(
+            "our guarded r = {form} r:
+    {{a:true = true}} if false -> 3
+    {{a:true}} -> 1
+    {{a:false}} -> 0"
+        ));
+        let src = format!(
+            "our pick (r:{{a?:bool}}) = {form} r:
+    {{a:true}} -> 1
+    {{a:false = false}} -> 0
+pick {{}}
+pick {{a:true,}}
+pick {{a:false,}}"
+        );
+        check(&src, &[("pick", "{a?: bool} -> int")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["0", "1", "0"]
+        );
+        gap(&format!(
+            "our f (r:{{a?:bool,b?:bool}}) = {form} r:
+    {{a, b:true = true}} -> 1
+    {{b:false = true}} -> 0"
+        ));
+    }
+}
+
+#[test]
+fn effectful_defaults_are_independent_across_arms() {
+    let decl = "act q:
+    our ask: () -> bool";
+    let src = format!(
+        "{decl}
+our pick r = catch r:
+    {{flag:(true | false) = q::ask()}} -> 3
+catch (pick {{}}): q::ask(), k -> k true + k false
+catch (pick {{flag:false,}}): q::ask(), k -> 0"
+    );
+    check(&src, &[("pick", "{flag?: bool} -> [q] int")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["6", "3"]);
+    gap(&format!(
+        "{decl}
+our f r = catch r:
+    {{flag:true = q::ask()}} -> 1
+    {{flag:false = q::ask()}} -> 0"
+    ));
+}
+
+#[test]
+fn normal_coverage_does_not_discharge_a_refutable_operation() {
+    let src = "act q:
+    our take: {a?:bool} -> int
+our f r = catch q::take r:
+    q::take {a:true = false}, k -> 1
+    q::take {a:false = true}, k -> 2
+catch (f {}): q::take _, k -> k 33
+catch (f {a:true,}): q::take _, k -> 0";
+    check(src, &[("f", "{a?: bool} -> [q] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["33", "1"]);
+}
+
+#[test]
+fn overlapping_ranges_keep_their_tail_until_the_last_end() {
+    let edge = "100000000000000000000000000000000000";
+    for form in ["case", "catch"] {
+        let src = format!(
+            "our f r = {form} r:
+    {{a:(..0 | 0..2 | 1..3 | 5..4), z:true}} -> 1
+    {{a:(4..), z:true}} -> 2
+    {{z:false}} -> 3
+f {{a:1,z:true}}
+f {{a:3,z:true}}
+f {{a:4,z:true}}
+f {{a:{edge},z:false}}"
+        );
+        check(&src, &[("f", "{a: int, z: bool} -> int")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["1", "1", "2", "3"]
+        );
+        gap(&format!(
+            "our f r = {form} r:
+    {{a:(..0 | 0..2 | 1..3 | 5..4), z:true}} -> 1
+    {{a:(5..), z:true}} -> 2
+    {{z:false}} -> 3"
+        ));
+    }
+}
+
+#[test]
+fn a_missing_integer_is_neither_minus_infinity_nor_zero() {
+    let src = "our f r = catch r:
+    {n:(..0) = 4, flag:true} -> 1
+    {n:(1..) = 2, flag:true} -> 2
+    {flag:false} -> 3
+f {flag:true,}
+f {flag:true,n:0}
+f {flag:false,}";
+    check(src, &[("f", "{flag: bool, n?: int} -> int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["2", "1", "3"]
+    );
+    gap(&src.replace("(1..) = 2", "(1..) = 0"));
+}

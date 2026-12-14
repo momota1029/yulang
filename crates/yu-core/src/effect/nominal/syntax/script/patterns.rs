@@ -5,13 +5,21 @@ use super::*;
 use super::super::branch::decision::pattern::{Atom, alternatives};
 use std::collections::BTreeMap;
 mod coverage;
-pub(super) use coverage::cover;
+pub(super) use coverage::Candidates;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Missing {
+    Possible,
+    Certain,
+}
+
+pub(super) type Optional = Vec<(u32, Missing)>;
 
 pub(super) struct Match {
     pub test: Data,
     pub bindings: BTreeMap<String, Data>,
     pub total: bool,
-    pub conditional: bool,
+    pub optional: Optional,
     // A missing key has no value to bind on this producer. A literal
     // test that happens to be false still participates in coverage.
     missing: bool,
@@ -43,7 +51,7 @@ impl Driver<'_> {
         mut covered: bool,
     ) -> Check<Data> {
         let mut rows = Vec::new();
-        let mut candidates = Vec::new();
+        let mut candidates = Candidates::default();
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let mut parts = arm.children().peekable();
             let pat = parts
@@ -60,8 +68,8 @@ impl Driver<'_> {
             if found.impossible() {
                 continue;
             }
-            if !covered && guard.is_none() && !found.conditional && !found.total {
-                candidates.push(pat.clone());
+            if !covered && (!found.total || guard.is_some()) {
+                candidates.add(&pat, found.optional, guard.is_some());
             }
             let Match {
                 mut test,
@@ -90,7 +98,7 @@ impl Driver<'_> {
             if !matches!(subject, Data::Record(..) | Data::Tuple(_)) {
                 return Err(error(block, Cause::NonExhaustiveCase));
             }
-            cover(&self.types, block, &candidates)?;
+            candidates.check(self, block)?;
         }
         let mut result = Data::Never(None);
         for (test, skip, value) in rows.into_iter().rev() {
@@ -121,9 +129,9 @@ impl Driver<'_> {
             let skip = self.steps.len();
             self.steps.push(Step::Jump(usize::MAX));
             self.patch(test);
-            pending.push((test, skip, found.bindings, found.total, found.conditional));
+            pending.push((test, skip, found.bindings, found.total, found.optional));
         };
-        for (test, skip, bindings, total, conditional) in pending.into_iter().rev() {
+        for (test, skip, bindings, total, optional) in pending.into_iter().rev() {
             self.patch(skip);
             if result.impossible() {
                 let Step::Unless { test: slot, .. } = self.steps[test] else {
@@ -133,7 +141,7 @@ impl Driver<'_> {
                     test: Data::Scalar(Base::Bool, Expr::Read(slot + 1)),
                     bindings,
                     total,
-                    conditional,
+                    optional,
                     missing: false,
                 };
                 continue;
@@ -146,7 +154,7 @@ impl Driver<'_> {
             }
             result.test = self.merge(test, bit(true), result.test, pat)?;
             result.total |= total;
-            result.conditional |= conditional;
+            result.optional.extend(optional);
         }
         Ok(result)
     }
@@ -159,7 +167,7 @@ impl Driver<'_> {
             test: bit(true),
             bindings: BTreeMap::new(),
             total: true,
-            conditional: false,
+            optional: Vec::new(),
             missing: false,
         };
         let mut local = env.clone();
@@ -193,17 +201,21 @@ impl Driver<'_> {
                 if parts.next().is_some() {
                     return Err(unsupported(&field));
                 }
-                let Some(item) =
-                    self.field_or(&mut local, fields.get(&name), rhs.as_ref(), &field)?
-                else {
+                let source = fields.get(&name);
+                let Some(item) = self.field_or(&mut local, source, rhs.as_ref(), &field)? else {
                     result.test = bit(false);
                     result.missing = true;
                     result.total = false;
                     break;
                 };
+                let site = field.text_range().start().into();
+                match source {
+                    None => result.optional.push((site, Missing::Certain)),
+                    Some(Data::Optional(_)) => result.optional.push((site, Missing::Possible)),
+                    _ => {}
+                }
                 let item = if let Data::Optional(pair) = item {
                     result.total = false;
-                    result.conditional = true;
                     gates.push(self.unless(pair.0.clone(), &field)?);
                     pair.1.clone()
                 } else {
@@ -230,7 +242,7 @@ impl Driver<'_> {
                 result.bind(id, value, &field)?;
             }
             result.total &= part.total;
-            result.conditional |= part.conditional;
+            result.optional.extend(part.optional);
             if !matches!(part.test, Data::Scalar(_, Expr::Literal(Value::Bit(true)))) {
                 gates.push(self.unless(part.test, &field)?);
             }
@@ -262,7 +274,7 @@ impl Driver<'_> {
             test: bit(true),
             bindings: BTreeMap::new(),
             total: true,
-            conditional: false,
+            optional: Vec::new(),
             missing: false,
         };
         match head.kind() {

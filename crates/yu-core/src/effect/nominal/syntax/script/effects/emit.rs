@@ -9,6 +9,12 @@ pub(super) struct Action {
     first: usize,
 }
 
+struct Gate {
+    miss: Vec<usize>,
+    total: bool,
+    optional: patterns::Optional,
+}
+
 impl Driver<'_> {
     pub(super) fn begin_action(&mut self, env: &mut Env, parents: Rc<Vec<u64>>) -> Action {
         let owner = self.steps.len();
@@ -91,21 +97,20 @@ impl Driver<'_> {
         } else {
             let returned = self.open_result(raw, spec.ty, site)?;
             let mut covered = false;
-            let mut candidates = Vec::new();
+            let mut candidates = patterns::Candidates::default();
             for arm in &spec.values {
                 let mut env = local.clone();
-                let Some((miss, total, conditional)) =
-                    self.arm_gate(&mut env, arm, &returned, None)?
+                let Some(Gate {
+                    miss,
+                    total,
+                    optional,
+                }) = self.arm_gate(&mut env, arm, &returned, None)?
                 else {
                     continue;
                 };
                 covered |= total;
-                if !covered
-                    && !conditional
-                    && arm.guard.is_none()
-                    && let Some(pat) = &arm.pattern
-                {
-                    candidates.push(pat.clone());
+                if !covered && let Some(pat) = &arm.pattern {
+                    candidates.add(pat, optional, arm.guard.is_some());
                 }
                 let catalog::Body::User(body) = &arm.body else {
                     return Err(unsupported(site));
@@ -118,7 +123,7 @@ impl Driver<'_> {
                 }
             }
             if !covered {
-                patterns::cover(&self.types, site, &candidates)?;
+                candidates.check(self, site)?;
             }
         }
         // Seed recursive calls from normal returns. At the final join we
@@ -220,7 +225,8 @@ impl Driver<'_> {
                 (Ty::Packet(id), None) => self.absent_packet(id, site)?,
                 _ => payload.data(Some(input)),
             };
-            let Some((miss, total, _)) = self.arm_gate(&mut env, arm, &argument, continuation)?
+            let Some(Gate { miss, total, .. }) =
+                self.arm_gate(&mut env, arm, &argument, continuation)?
             else {
                 self.emit_control(Control::Pass(owner));
                 continue;
@@ -400,17 +406,17 @@ impl Driver<'_> {
         arm: &catalog::Arm,
         subject: &Data,
         continuation: Option<(&str, Data)>,
-    ) -> Check<Option<(Vec<usize>, bool, bool)>> {
+    ) -> Check<Option<Gate>> {
         let mut miss = Vec::new();
         let mut total = true;
-        let mut conditional = false;
+        let mut optional = Vec::new();
         if let Some(pat) = &arm.pattern {
             let found = self.match_pattern(env, subject, pat)?;
             if found.impossible() {
                 return Ok(None);
             }
             total = found.total;
-            conditional = found.conditional;
+            optional = found.optional;
             for (id, value) in found.bindings {
                 if continuation.as_ref().is_some_and(|(k, _)| id == *k) {
                     return Err(error(pat, Cause::Duplicate(id)));
@@ -429,7 +435,11 @@ impl Driver<'_> {
             miss.push(self.unless(gate, guard)?);
             total = false;
         }
-        Ok(Some((miss, total, conditional)))
+        Ok(Some(Gate {
+            miss,
+            total,
+            optional,
+        }))
     }
 }
 #[cfg(test)]

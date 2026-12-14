@@ -1,56 +1,134 @@
-//! §3b.4, Fresh.ProductCoverage. Only needed if no individual value
-//! arm covers the input. A row is a conjunction of scalar tests on
-//! paths. Keep alternatives in each column instead of distributing them.
+//! §3b.3–4. Fresh.ProductCoverage.Matrix. One column per field
+//! path, including an independent absence probe for optional fields.
+//! Operation arms never participate in this check.
 use super::super::super::branch::decision::pattern::{self, Pattern};
-use super::super::super::declarations::Scope;
 use super::*;
 use num_bigint::BigInt;
 use rows::Field;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+mod collect;
 
-type Test = (Vec<Field>, Pattern);
+#[derive(Default)]
+pub(in super::super) struct Candidates {
+    arms: Vec<(Node, bool)>,
+    // Offsets are local to one match. Specialization can supply a
+    // record where a field is already known to be absent.
+    optional: HashMap<u32, Missing>,
+}
 
-pub(in super::super) fn cover(types: &Scope, site: &Node, arms: &[Node]) -> Check<()> {
-    let mut rows = Vec::new();
-    for arm in arms {
-        let mut row = Vec::new();
-        if !collect(types, arm, &mut Vec::new(), &mut row)? {
-            continue;
+impl Candidates {
+    pub(in super::super) fn add(&mut self, pat: &Node, optional: Optional, guarded: bool) {
+        // A default constrains the input even in a guarded arm.
+        // The arm itself cannot discharge a coverage obligation.
+        if guarded && optional.is_empty() {
+            return;
         }
-        row.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        if !row.windows(2).any(|w| w[0].0 == w[1].0) {
-            rows.push(row);
-        }
+        self.arms.push((pat.clone(), guarded));
+        self.optional.extend(optional);
     }
+
+    // Report the field sites which the open input must supply. A
+    // column checked at absence imposes no presence requirement.
+    pub(in super::super) fn check(self, d: &Driver<'_>, site: &Node) -> Check<HashSet<u32>> {
+        let mut rows = Vec::new();
+        let mut missing = HashMap::new();
+        for (arm, guarded) in self.arms {
+            let mut row = Vec::new();
+            if !collect::tests(d, &arm, &mut Vec::new(), &mut row)? {
+                continue;
+            }
+            row.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+            if row.windows(2).any(|w| w[0].path == w[1].path) {
+                continue;
+            }
+            for test in &row {
+                if let Some(&kind) = test.site.and_then(|i| self.optional.get(&i)) {
+                    missing.insert(test.path.clone(), kind);
+                }
+            }
+            if !guarded {
+                rows.push(row);
+            }
+        }
+        let mut required = HashSet::new();
+        for row in &mut rows {
+            row.retain(|test| {
+                if missing.contains_key(&test.path) {
+                    return true;
+                }
+                if let Some(i) = test.site {
+                    required.insert(i);
+                }
+                test.pattern.is_some()
+            });
+        }
+        cover(site, &rows, &missing)?;
+        Ok(required)
+    }
+}
+
+struct Test {
+    path: Vec<Field>,
+    pattern: Option<Pattern>,
+    site: Option<u32>,
+    absent: bool,
+}
+
+type Group = Rc<[(usize, usize)]>;
+
+fn cover(site: &Node, rows: &[Vec<Test>], missing: &HashMap<Vec<Field>, Missing>) -> Check<()> {
     if rows.iter().any(Vec::is_empty) {
         return Ok(());
     }
-    // Probe regions that select exactly the same remaining tails
-    // describe one subproblem, even with many independent disjunctions.
-    type Group = Rc<[(usize, usize)]>;
     let mut work = vec![(0..rows.len()).map(|i| (i, 0)).collect::<Group>()];
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     while let Some(group) = work.pop() {
         if !seen.insert(group.clone()) {
             continue;
         }
         let tails = || group.iter().map(|&(i, j)| &rows[i][j..]);
         let key = tails()
-            .map(|r| &r[0].0)
+            .map(|r| &r[0].path)
             .min()
             .ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
-        if tails().all(|r| r.len() == 1 && &r[0].0 == key) {
-            pattern::cover(site, tails().map(|r| (&r[0].1, false)))?;
+        let mut split = |probe: Probe<'_>| {
+            let mut next = Vec::new();
+            for (&(i, j), row) in group.iter().zip(tails()) {
+                if &row[0].path != key {
+                    next.push((i, j));
+                } else if probe.hit(&row[0]) {
+                    if row.len() == 1 {
+                        return;
+                    }
+                    next.push((i, j + 1));
+                }
+            }
+            work.push(Group::from(next));
+        };
+        if let Some(kind) = missing.get(key) {
+            split(Probe::Missing);
+            if *kind == Missing::Certain {
+                continue;
+            }
+        }
+        if tails().all(|r| r.len() == 1 && &r[0].path == key) {
+            if !tails().any(|r| r[0].pattern.is_none()) {
+                pattern::cover(
+                    site,
+                    tails().filter_map(|r| r[0].pattern.as_ref().map(|p| (p, false))),
+                )?;
+            }
             continue;
         }
         let mut bits = false;
         let mut integers = false;
         let mut cuts = BTreeSet::new();
         for row in tails() {
-            if &row[0].0 != key {
+            if &row[0].path != key {
                 continue;
             }
-            for atom in &row[0].1.choices {
+            let Some(p) = &row[0].pattern else { continue };
+            for atom in &p.choices {
                 match atom {
                     Atom::Bit(_) => bits = true,
                     Atom::Int { lo, hi } => {
@@ -69,20 +147,6 @@ pub(in super::super) fn cover(types: &Scope, site: &Node, arms: &[Node]) -> Chec
         if bits && integers {
             return Err(mismatch(site));
         }
-        let mut split = |probe: Probe<'_>| {
-            let mut next = Vec::new();
-            for (&(i, j), row) in group.iter().zip(tails()) {
-                if &row[0].0 != key {
-                    next.push((i, j));
-                } else if row[0].1.choices.iter().any(|a| probe.hit(a)) {
-                    if row.len() == 1 {
-                        return;
-                    }
-                    next.push((i, j + 1));
-                }
-            }
-            work.push(Group::from(next));
-        };
         if bits {
             split(Probe::Bit(false));
             split(Probe::Bit(true));
@@ -97,75 +161,26 @@ pub(in super::super) fn cover(types: &Scope, site: &Node, arms: &[Node]) -> Chec
 }
 
 enum Probe<'a> {
+    Missing,
     Bit(bool),
     Int(Option<&'a BigInt>),
 }
 
 impl Probe<'_> {
-    fn hit(&self, atom: &Atom) -> bool {
-        match (self, atom) {
+    fn hit(&self, test: &Test) -> bool {
+        if matches!(self, Self::Missing) {
+            return test.absent;
+        }
+        test.pattern.as_ref().is_none_or(|p| self.accepts(p))
+    }
+
+    fn accepts(&self, p: &Pattern) -> bool {
+        p.choices.iter().any(|atom| match (self, atom) {
             (Self::Bit(x), Atom::Bit(y)) => x == y,
             (Self::Int(x), Atom::Int { lo, hi }) => {
                 lo.as_ref() <= *x && (hi.is_none() || *x <= hi.as_ref())
             }
             _ => false,
-        }
+        })
     }
-}
-
-fn collect(types: &Scope, pat: &Node, path: &mut Vec<Field>, row: &mut Vec<Test>) -> Check<bool> {
-    if let Ok(head) = single(pat) {
-        match head.kind() {
-            K::ParenthesizedPattern if product::comma(&head) => {
-                for (i, child) in head.children().enumerate() {
-                    path.push(Field::Index(i));
-                    if !collect(types, &child, path, row)? {
-                        return Ok(false);
-                    }
-                    path.pop();
-                }
-                return Ok(true);
-            }
-            K::RecordPattern => {
-                for field in head.children() {
-                    let Some(child) = field.children().find(|n| n.kind() == K::Pattern) else {
-                        continue;
-                    };
-                    let before = row.len();
-                    if field.kind() == K::RecordPatternSpreadItem {
-                        if !collect(types, &child, path, row)? {
-                            return Ok(false);
-                        }
-                    } else {
-                        path.push(Field::Name(identifier(&field)?));
-                        if !collect(types, &child, path, row)? {
-                            return Ok(false);
-                        }
-                        path.pop();
-                    }
-                    // Different defaults can produce different values for
-                    // the same absent field. Do not identify those tests.
-                    if row.len() != before
-                        && field
-                            .last_child()
-                            .is_some_and(|n| n.kind() == K::OperatorChain)
-                    {
-                        return Ok(false);
-                    }
-                }
-                return Ok(true);
-            }
-            _ => {}
-        }
-    }
-    // The matcher already checked bindings and lowered these tests.
-    // A disjunction of whole products (or a string rule) is not a
-    // column of scalar choices. It cannot certify coverage here.
-    let Ok(p) = Pattern::read(types, pat) else {
-        return Ok(false);
-    };
-    if !p.choices.iter().any(|a| matches!(a, Atom::Bind(_))) {
-        row.push((path.clone(), p));
-    }
-    Ok(true)
 }
