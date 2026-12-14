@@ -460,6 +460,13 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Context.Windows.principal
 #print axioms Fresh.Effect.ScriptRows.Context.Windows.accumulate
 #print axioms Fresh.Effect.ScriptRows.Context.Windows.link
+#print axioms Fresh.Effect.ScriptRows.Context.Code.execute_eval
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Block.correct
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Body.correct
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Image.correct
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Image.correspondence
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Image.principal
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Image.program
 #print axioms Fresh.Effect.ScriptRows.Reply.install
 #print axioms Fresh.Effect.ScriptRows.Reply.immediate
 #print axioms Fresh.Effect.ScriptRows.Reply.move_bind
