@@ -66,13 +66,16 @@ quiet (outside (use_it 7))"
         let (batch, other) = (op(&a), op(&b));
         assert_ne!(batch, other);
         let output = raw(2);
-        let results: Vec<_> = output
+        let mut results: Vec<_> = output
             .iter()
             .map(|m| {
                 assert!(m.weight.is_empty());
                 (m.parent, m.op)
             })
             .collect();
+        // The theorem describes a set. Hash iteration order must not
+        // change the Lean file when another build checks the same row.
+        results.sort_unstable();
         assert_eq!(
             h.activate(&[], std::slice::from_ref(&a)).unwrap().steps,
             std::slice::from_ref(&output)
