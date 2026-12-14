@@ -256,6 +256,10 @@ open Fresh
 #print axioms Fresh.Effect.Packet.FieldMatch.dispatch
 #print axioms Fresh.Effect.Packet.FieldMatch.restored
 #print axioms Fresh.Effect.Packet.FieldMatch.compiled
+#print axioms Fresh.ProductCoverage.split
+#print axioms Fresh.ProductCoverage.bits
+#print axioms Fresh.ProductCoverage.representative
+#print axioms Fresh.ProductCoverage.integers
 #print axioms Fresh.ScriptPoly.exact
 #print axioms Fresh.ScriptPoly.argument
 #print axioms Fresh.ScriptPoly.sequence
