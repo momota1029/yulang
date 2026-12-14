@@ -69,7 +69,7 @@ impl Catalog {
         let id = *self.methods.names.get(name)?;
         match self.methods.scope.resolve(id, Some(&[]), parents) {
             Selection::Unique(Target::Effect(_, i)) => {
-                self.simple_handler(&self.methods.bodies[i as usize])
+                self.row_handler(&self.methods.bodies[i as usize])
             }
             _ => None,
         }

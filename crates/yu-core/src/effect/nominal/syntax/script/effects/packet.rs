@@ -3,11 +3,18 @@
 //! chosen packet, even when several sites send in different field order.
 use super::*;
 
+// Resolve the leaf in the declaration's scope. The row checker and
+// absent-arm emitter need the same type before there is a sender.
+pub(super) struct Column {
+    node: Node,
+    ty: Ty,
+}
+
 pub(super) enum Payload {
     Empty,
     Single,
-    Tuple(Rc<[Node]>),
-    Record(Rc<[(String, Node)]>),
+    Tuple(Rc<[Column]>),
+    Record(Rc<[(String, Column)]>),
     From(String, Node),
 }
 
@@ -32,9 +39,15 @@ impl Payload {
     }
 
     pub(super) fn tuple(fields: Vec<Node>, types: &declarations::Scope) -> Check<Self> {
-        for field in &fields {
-            Self::plain(field, types)?;
-        }
+        let fields = fields
+            .into_iter()
+            .map(|node| {
+                Ok(Column {
+                    ty: Self::plain(&node, types)?,
+                    node,
+                })
+            })
+            .collect::<Check<Vec<_>>>()?;
         Ok(Self::Tuple(fields.into()))
     }
 
@@ -54,9 +67,9 @@ impl Payload {
             if !seen.insert(name.clone()) {
                 return Err(error(&field, Cause::Duplicate(name)));
             }
-            let ty = one(&field, K::TypeExpression)?;
-            Self::plain(&ty, types)?;
-            parts.push((name, ty));
+            let node = one(&field, K::TypeExpression)?;
+            let ty = Self::plain(&node, types)?;
+            parts.push((name, Column { node, ty }));
         }
         Ok(Self::Record(parts.into()))
     }
@@ -75,12 +88,32 @@ impl Payload {
     }
 }
 
+impl catalog::Catalog {
+    pub(in super::super) fn packet_bounds(
+        &self,
+        id: usize,
+        mut visit: impl FnMut(rows::Field, rows::Bound),
+    ) -> Option<()> {
+        match &self.ops[id].payload {
+            Payload::Tuple(fields) => {
+                for (i, field) in fields.iter().enumerate() {
+                    visit(rows::Field::Index(i), field.ty.bound()?);
+                }
+            }
+            Payload::Record(fields) => {
+                for (key, field) in fields.iter() {
+                    visit(rows::Field::Name(key.clone()), field.ty.bound()?);
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
 impl Driver<'_> {
     pub(super) fn absent_packet(&mut self, id: usize, site: &Node) -> Check<Data> {
-        let fresh = |d: &mut Self, node: &Node| -> Check<Data> {
-            let t = Payload::plain(node, &d.types)?;
-            Ok(d.fresh_port(t).data(Some(t)))
-        };
+        let fresh = |d: &mut Self, field: &Column| d.fresh_port(field.ty).data(Some(field.ty));
         match &self.effects.catalog.ops[id].payload {
             Payload::Tuple(fields) => {
                 let fields = fields.clone();
@@ -88,7 +121,7 @@ impl Driver<'_> {
                     fields
                         .iter()
                         .map(|t| fresh(self, t))
-                        .collect::<Check<Vec<_>>>()?
+                        .collect::<Vec<_>>()
                         .into(),
                 ))
             }
@@ -96,8 +129,8 @@ impl Driver<'_> {
                 let fields = fields.clone();
                 let values = fields
                     .iter()
-                    .map(|(k, t)| Ok((k.clone(), fresh(self, t)?)))
-                    .collect::<Check<Fields>>()?;
+                    .map(|(k, t)| (k.clone(), fresh(self, t)))
+                    .collect::<Fields>();
                 Ok(Data::Record(None, Rc::new(values)))
             }
             _ => Err(unsupported(site)),
@@ -170,7 +203,7 @@ impl Driver<'_> {
                 let items = xs
                     .iter()
                     .zip(types.iter())
-                    .map(|(x, t)| self.expect(x.clone(), t, site))
+                    .map(|(x, t)| self.expect(x.clone(), &t.node, site))
                     .collect::<Check<Vec<_>>>()?;
                 Ok(Data::Tuple(items.into()))
             }
@@ -183,7 +216,7 @@ impl Driver<'_> {
                 let types = types.clone();
                 for (name, t) in types.iter() {
                     let value = fields.get(name).ok_or_else(|| mismatch(site))?;
-                    out.insert(name.clone(), self.expect(value.clone(), t, site)?);
+                    out.insert(name.clone(), self.expect(value.clone(), &t.node, site)?);
                 }
                 Ok(Data::Record(None, Rc::new(out)))
             }

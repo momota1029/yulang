@@ -6,6 +6,8 @@ use std::{
 };
 use yu_core::effect::nominal::syntax::{Cause, Prelude, script::Script};
 
+#[path = "script_rows/clauses.rs"]
+mod clauses;
 #[path = "script_rows/defaults.rs"]
 mod defaults;
 #[path = "script_rows/dependencies.rs"]

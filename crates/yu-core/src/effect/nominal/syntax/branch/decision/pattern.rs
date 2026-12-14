@@ -5,8 +5,8 @@ use super::{Cause, Diagnostic, Expr, K, Node, Op, Value, error, one, unsupported
 use crate::{interval::Base, recursive::branch::Union};
 use num_bigint::BigInt;
 
-pub(super) struct Pattern {
-    choices: Vec<Atom>,
+pub(in super::super::super) struct Pattern {
+    pub(in super::super::super) choices: Vec<Atom>,
     pub binders: Vec<String>,
 }
 
@@ -203,7 +203,7 @@ pub(in super::super::super) fn cover_returns<'a>(
     cover(site, patterns.iter().map(|(p, guarded)| (p, *guarded)))
 }
 
-pub(super) fn cover<'a>(
+pub(in super::super::super) fn cover<'a>(
     block: &Node,
     patterns: impl Iterator<Item = (&'a Pattern, bool)>,
 ) -> Result<(), Diagnostic> {

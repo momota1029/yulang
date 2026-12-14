@@ -138,6 +138,25 @@ impl Graph {
         i
     }
 
+    // A declared scalar payload or literal can fix the comparison's
+    // domain. Preserve the upper bound through every subsequent flow.
+    // With no such evidence, leave overloaded operations unresolved.
+    pub fn comparison(&mut self, a: Id, b: Id, equality: bool) -> Option<Id> {
+        let numeric = Bound::scalar(Base::Float);
+        let text = Bound::scalar(Base::Str);
+        let lower = self.ports[a].lower.join(self.ports[b].lower);
+        let domain = if lower != Bound::default() && lower.meet(numeric) == lower {
+            numeric
+        } else if equality && lower == text {
+            text
+        } else {
+            return None;
+        };
+        self.require(a, domain);
+        self.require(b, domain);
+        Some(self.literal(Bound::scalar(Base::Bool)))
+    }
+
     pub fn record_kind(&self, id: Id) -> Option<bool> {
         if let Some(fields) = self.products.get(&id) {
             return Some(!product::tuple(fields));

@@ -16,7 +16,8 @@ mod display;
 use computation::{Plan, Transfer};
 mod graph;
 mod product;
-use product::{Field, Product};
+pub(super) use product::Field;
+use product::Product;
 mod shape;
 mod signed;
 mod source;
@@ -96,6 +97,12 @@ pub(super) struct Operation {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Bound(Union, bool);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Payload {
+    Scalar(Bound),
+    Packet(usize),
+}
 
 impl Default for Bound {
     fn default() -> Self {

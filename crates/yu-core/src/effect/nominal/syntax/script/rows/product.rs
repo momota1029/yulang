@@ -4,7 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub(super) enum Field {
+pub(in super::super) enum Field {
     Index(usize),
     Name(String),
 }

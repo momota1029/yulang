@@ -7,6 +7,7 @@ use super::super::super::{
 use super::*;
 mod calls;
 mod handler;
+mod packets;
 mod products;
 use super::super::product as syntax;
 pub(in super::super) use handler::{Arm, Clause, Handler};
@@ -355,13 +356,11 @@ impl<'a> Source<'a, '_> {
                 }
             }
             Data::Handler(spec, None) if !self.in_arm => {
-                let h = self.d.effects.catalog.simple_handler(spec)?;
-                let keys = h.operations.iter().map(|op| op.key).collect();
+                let h = self.d.effects.catalog.row_handler(spec)?;
                 let value = self.g.port();
                 let action = self.g.row();
                 let latent = self.g.row();
-                let out = self.handle(h, action, value, latent, false)?;
-                self.g.handlers.insert(latent, (action, keys));
+                let out = self.handle(h, action, value, latent, handler::Site::Function)?;
                 Some(self.g.arrow(value, out, latent))
             }
             value => self.g.constant(value),
@@ -382,6 +381,11 @@ impl<'a> Source<'a, '_> {
             Group::Binary(Infix::Pipe, arg, callee) => {
                 let f = self.group(*callee, now)?;
                 self.application(f, now, |source, row| source.group(*arg, row))
+            }
+            Group::Binary(op @ (Infix::Eq | Infix::Less | Infix::Greater), left, right) => {
+                let a = self.group(*left, now)?;
+                let b = self.group(*right, now)?;
+                self.g.comparison(a, b, op == Infix::Eq)
             }
             _ => None,
         }
@@ -459,7 +463,7 @@ impl<'a> Source<'a, '_> {
             && parts.len() == 1
             && let Data::Handler(spec, None) = value
         {
-            let h = self.d.effects.catalog.simple_handler(spec)?;
+            let h = self.d.effects.catalog.row_handler(spec)?;
             let arg = parts.next()?;
             if !matches!(
                 arg.kind(),
@@ -469,7 +473,7 @@ impl<'a> Source<'a, '_> {
             }
             let action = self.g.row();
             let value = self.expr(&single(&arg).ok()?, action)?;
-            return self.handle(h, action, value, now, false);
+            return self.handle(h, action, value, now, handler::Site::Named);
         }
         let f = self.global(value)?;
         self.arguments(f, parts, now)
@@ -526,12 +530,18 @@ impl<'a> Source<'a, '_> {
                         K::MlArgument | K::CallTail | K::ColonApplicationTail
                     ) =>
                 {
-                    self.expr(&single(&arg).ok()?, now)?
+                    self.actual(&single(&arg).ok()?, now)?
                 }
-                None if input == Bound::UNIT => self.g.literal(Bound::UNIT),
+                None if input == Payload::Scalar(Bound::UNIT) => self.g.literal(Bound::UNIT),
                 _ => return None,
             };
-            self.g.require(x, input);
+            match input {
+                Payload::Scalar(bound) => self.g.require(x, bound),
+                Payload::Packet(i) => {
+                    let demand = self.packet(i, false)?;
+                    self.g.flow(x, demand);
+                }
+            }
             self.g.emit(op, now);
             self.g.literal(output)
         } else {

@@ -1,10 +1,19 @@
-//! Total, unguarded arms. Only the action flows through subtraction.
-//! The ambient parameters are in scope for an inline catch only.
+//! §5.2–5.5, Fresh.Effect.ScriptRows.Clauses. One subtraction on the action
+//! per catch. Guards, bodies and bare resumptions bypass this edge.
+use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum Site {
+    Inline,
+    Named,
+    Function,
+}
 
 #[derive(Clone)]
 pub(in super::super::super) struct Arm {
-    pub binding: String,
+    pub pattern: Option<Node>,
+    pub guard: Option<Node>,
     pub body: Node,
 }
 #[derive(Clone)]
@@ -12,14 +21,14 @@ pub(in super::super::super) struct Clause {
     pub key: (u64, u64),
     pub arm: Arm,
     pub k: String,
-    pub payload: Bound,
+    pub payload: Payload,
     pub reply: Bound,
 }
 #[derive(Clone)]
 pub(in super::super::super) struct Handler {
     pub position: Option<usize>,
     pub input: Option<Bound>,
-    pub value: Option<Arm>,
+    pub values: Vec<Arm>,
     pub operations: Vec<Clause>,
 }
 
@@ -41,7 +50,7 @@ impl Source<'_, '_> {
         let h = self.d.effects.catalog.inline_handler(&block)?;
         let action = self.g.row();
         let value = self.expr(&one(&target, K::OperatorChain).ok()?, action)?;
-        self.handle(h, action, value, now, true)
+        self.handle(h, action, value, now, Site::Inline)
     }
 
     pub(super) fn handle(
@@ -50,52 +59,97 @@ impl Source<'_, '_> {
         action: Id,
         value: Id,
         now: Id,
-        inline: bool,
+        site: Site,
     ) -> Option<Id> {
         if let Some(b) = h.input {
             self.g.require(value, b);
         }
         let result = self.g.port();
-        let context = if inline {
-            self.params.clone()
-        } else {
-            HashMap::new()
-        };
+        let inline = matches!(site, Site::Inline);
         // A named handler closes over its declaration's module.
         // Only an inline catch uses the surrounding lexical names.
         let position = if inline { self.position } else { h.position };
-        if let Some(arm) = h.value {
-            let mut env = context.clone();
-            bind(&mut env, arm.binding, value);
-            let v = self.arm(&env, &arm.body, now, position)?;
-            self.g.flow(v, result);
-        } else {
+        let context = if inline { Some(self.params) } else { None };
+        if h.values.is_empty() {
             self.g.flow(value, result);
+        } else {
+            // A normal return must be covered, just like a case.
+            let mut patterns = Vec::with_capacity(h.values.len());
+            for arm in &h.values {
+                let mut env = context.cloned().unwrap_or_default();
+                let pat = Pattern::read(&self.d.types, arm.pattern.as_ref()?).ok()?;
+                self.constrain_pattern(&pat, value);
+                for name in &pat.binders {
+                    env.insert(name.clone(), value);
+                }
+                patterns.push((pat, arm.guard.is_some()));
+                let v = self.arm(&env, arm, now, position)?;
+                self.g.flow(v, result);
+            }
+            let first = h.values[0].pattern.as_ref()?;
+            if let Err(err) = pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g))) {
+                self.schedule.invalid = Some(self.d.locate(first, err));
+                return None;
+            }
         }
         let mut handled = Vec::new();
         for clause in h.operations {
-            if handled.contains(&clause.key) {
-                return None;
+            let mut env = context.cloned().unwrap_or_default();
+            let total = if let Some(node) = &clause.arm.pattern {
+                let value = match clause.payload {
+                    Payload::Scalar(b) => self.g.literal(b),
+                    Payload::Packet(i) => self.packet(i, true)?,
+                };
+                let (bindings, total) = self.payload_pattern(node, value)?;
+                for (name, id) in bindings {
+                    if name == clause.k {
+                        self.schedule.invalid =
+                            Some(self.d.locate(node, error(node, Cause::Duplicate(name))));
+                        return None;
+                    }
+                    env.insert(name, id);
+                }
+                total
+            } else {
+                true
+            };
+            if total && clause.arm.guard.is_none() {
+                handled.push(clause.key);
             }
-            handled.push(clause.key);
-            let mut env = context.clone();
-            bind(&mut env, clause.arm.binding, self.g.literal(clause.payload));
-            let reply = self.g.port();
-            self.g.require(reply, clause.reply);
             // k returns the raw result. Reapplying the handler here
             // would incorrectly erase a second request of the same key.
-            bind(&mut env, clause.k, self.g.arrow(reply, value, action));
-            let out = self.arm(&env, &clause.arm.body, now, position)?;
+            if clause.k != "_" {
+                let reply = self.g.port();
+                self.g.require(reply, clause.reply);
+                env.insert(clause.k, self.g.arrow(reply, value, action));
+            }
+            let out = self.arm(&env, &clause.arm, now, position)?;
             self.g.flow(out, result);
+        }
+        // Higher-order calls use exactly the same coverage as direct ones.
+        if matches!(site, Site::Function) {
+            self.g.handlers.insert(now, (action, handled.clone()));
         }
         self.g.residual(action, handled, now);
         Some(result)
     }
 
+    pub(super) fn constrain_pattern(&mut self, pat: &Pattern, value: Id) -> bool {
+        let mut total = false;
+        for atom in &pat.choices {
+            match atom {
+                Atom::Bind(_) => total = true,
+                Atom::Int { .. } => self.g.require(value, Bound::scalar(Base::Int)),
+                Atom::Bit(_) => self.g.require(value, Bound::scalar(Base::Bool)),
+            }
+        }
+        total
+    }
+
     fn arm(
         &mut self,
         params: &HashMap<String, Id>,
-        body: &Node,
+        arm: &Arm,
         now: Id,
         position: Option<usize>,
     ) -> Option<Id> {
@@ -110,13 +164,11 @@ impl Source<'_, '_> {
             owner: self.owner,
             schedule: self.schedule,
         };
-        nested.expr(body, now)
-    }
-}
-
-fn bind(env: &mut HashMap<String, Id>, name: String, id: Id) {
-    if name != "_" {
-        env.insert(name, id);
+        if let Some(guard) = &arm.guard {
+            let gate = nested.expr(guard, now)?;
+            nested.g.require(gate, Bound::scalar(Base::Bool));
+        }
+        nested.expr(&arm.body, now)
     }
 }
 
@@ -231,7 +283,7 @@ pub(super) fn resolve(
                 owner: dot.owner,
                 schedule,
             };
-            let out = source.handle(h, dot.action, dot.value, dot.now, false)?;
+            let out = source.handle(h, dot.action, dot.value, dot.now, Site::Named)?;
             g.flow(out, dot.result);
         }
         dots = pending;

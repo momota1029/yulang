@@ -1,0 +1,319 @@
+//! §5.2–5.5. Compare the open scheme before specialization with
+//! the behavior of the ordinary VM on concrete requests.
+use super::*;
+
+const OPS: &str = "act ask:
+    our choose: bool -> int
+    our other: () -> int
+act log:
+    our guard: bool -> bool
+    our mark: int -> int
+";
+
+#[test]
+fn operation_coverage_is_per_arm_and_normal_coverage_is_collective() {
+    let src = &format!(
+        "{OPS}our part x = catch ask::choose x:
+    ask::choose true, k -> 1
+our both x = catch ask::choose x:
+    ask::choose true, k -> 1
+    ask::choose false, k -> 2
+our full x = catch ask::choose x:
+    ask::choose true, k -> 1
+    ask::choose _, k -> 2
+our guard x = catch ask::choose x:
+    ask::choose y, k if y -> 1
+    ask::choose _, k -> 2
+our echo x = catch ask::choose x:
+    ask::choose y, k if log::guard y -> 1
+our val x = catch (if x: true else: false):
+    true -> 1
+    false -> 0
+our mixed x = catch (if x: true else: false):
+    ask::choose true, k -> 5
+    true -> 1
+    false -> 0
+full true
+full false
+guard false"
+    );
+    check(
+        src,
+        &[
+            ("part", "bool -> [ask] int"),
+            ("both", "bool -> [ask] int"),
+            ("full", "bool -> int"),
+            ("guard", "bool -> int"),
+            ("echo", "bool -> [ask, log] int"),
+            ("val", "bool -> int"),
+            ("mixed", "bool -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["1", "2", "2"]
+    );
+}
+
+#[test]
+fn guard_resumption_uses_the_original_payload_and_remaining_clause_order() {
+    let src = &format!(
+        "{OPS}our classified x = catch ask::choose x:
+    ask::choose true, k -> 4
+    ask::choose b, k if log::guard b -> 5
+    ask::choose b, k -> 6
+catch classified false: log::guard b, k -> k true
+catch classified false: log::guard b, k -> k false
+catch classified true: log::guard b, k -> 99
+catch classified false: log::guard b, k -> k true + k false"
+    );
+    check(src, &[("classified", "bool -> [log] int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["5", "6", "4", "11"]
+    );
+}
+
+#[test]
+fn a_guard_on_normal_return_can_resume_twice_or_skip_its_body() {
+    let src = &format!(
+        "{OPS}our pass x = catch (if x: true else: false):
+    true if log::guard x -> 10
+    true -> 11
+    false -> 12
+catch pass true: log::guard _, k -> k true + k false
+catch pass false: log::guard _, k -> 99"
+    );
+    check(src, &[("pass", "bool -> [log] int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["21", "12"]
+    );
+}
+
+#[test]
+fn hidden_payload_skips_the_guard_and_a_granted_request_enters_it() {
+    let src = &format!(
+        "{OPS}my shield f x = catch f x:
+    ask::choose b, k if log::guard b -> 1
+    ask::choose _, k -> 2
+my expose (f: _ -> [ask] _) x = catch f x:
+    ask::choose b, k if log::guard b -> 1
+    ask::choose _, k -> 2
+my request b = ask::choose b
+our local b = expose request b
+our hidden b = shield request b
+catch hidden true:
+    ask::choose _, k -> 3
+    log::guard _, k -> 4
+catch local true:
+    log::guard _, k -> k true"
+    );
+    check(
+        src,
+        &[
+            ("local", "bool -> [log] int"),
+            ("hidden", "bool -> [ask, log] int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3", "1"]);
+}
+
+#[test]
+fn rethrow_and_shallow_resume_bypass_the_coverage_edge() {
+    let src = &format!(
+        "{OPS}our shallow x = catch ask::choose x:
+    ask::choose true, k -> k 7
+    ask::choose _, k -> 8
+our repeated b = catch ({{my n=ask::choose b; ask::choose false}}):
+    ask::choose true, k -> k 7
+    ask::choose _, k -> 8
+catch repeated true: ask::choose _, k -> 9
+catch repeated false: ask::choose _, k -> 9
+our cycle b = catch ask::choose b:
+    ask::choose true, k -> ask::choose false
+    ask::choose false, k -> 2
+    ask::choose _, k -> 3
+catch cycle true: ask::choose x, k -> 7
+catch cycle false: ask::choose x, k -> 7"
+    );
+    check(
+        src,
+        &[
+            ("shallow", "bool -> [ask] int"),
+            ("repeated", "bool -> [ask] int"),
+            ("cycle", "bool -> [ask] int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["9", "8", "7", "2"]
+    );
+}
+
+#[test]
+fn first_class_handler_subtracts_only_a_total_clause() {
+    for (arg, ty, result) in [
+        ("true, k", "bool -> [ask] int", "4"),
+        ("b, k if b", "bool -> [ask] int", "4"),
+        ("_, k", "bool -> int", "1"),
+    ] {
+        let src = &format!(
+            "{OPS}my fold (a: [ask] _) = catch a:
+    ask::choose {arg} -> 1
+my relay (a: [ask] _) h = h a
+our p x = relay (ask::choose x) fold
+catch p false: ask::choose b, k -> 4
+catch p true: ask::choose b, k -> 4"
+        );
+        check(src, &[("p", ty)]);
+        assert_eq!(
+            compile(src).run(&mut Vec::new(), 128).unwrap(),
+            [result, "1"]
+        );
+    }
+}
+
+#[test]
+fn effect_methods_follow_the_residual_of_a_partial_handler() {
+    let src = "act ask:
+    our choose: bool -> int
+    our partial(a: [ask] _) = catch a:
+        choose true, k -> 7
+    our finish(a: [ask] _) = catch a:
+        choose b, k if b -> 10
+        choose _, k -> 20
+our via x = (ask::choose x).partial
+our go x = (via x).finish
+go false
+go true";
+    check(src, &[("via", "bool -> [ask] int"), ("go", "bool -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["20", "7"]);
+}
+
+#[test]
+fn request_packet_fields_constrain_senders_and_replies() {
+    let src = "act pick:
+    our item: {flag: bool, n: int} -> int
+    our pair: (bool, int) -> int
+our send r = pick::item r
+our first r = catch send r:
+    pick::item {flag:true,n}, k -> n
+our handle r = catch send r:
+    pick::item {flag:true,n}, k -> n
+    pick::item {n: x}, k -> 0
+our second x = catch pick::pair (x, 3):
+    pick::pair (true,n), k -> n
+    pick::pair (_,n), k -> 0
+our pass x = catch (pick::item {flag:x,n:4}):
+    pick::item {flag, n}, k if flag -> n
+our again x = catch (pick::item {flag:x,n:4}):
+    pick::item {..all}, k -> k all.n
+handle {n:2,flag:true}
+handle {n:3,flag:false}
+second true
+second false
+catch pass false: pick::item r, k -> k r.n
+again true";
+    check(
+        src,
+        &[
+            ("send", "{flag: bool, n: int} -> [pick] int"),
+            ("first", "{flag: bool, n: int} -> [pick] int"),
+            ("handle", "{flag: bool, n: int} -> int"),
+            ("second", "bool -> int"),
+            ("pass", "bool -> [pick] int"),
+            ("again", "bool -> [pick] int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["2", "0", "3", "0", "4", "4"]
+    );
+}
+
+#[test]
+fn guards_can_compare_declared_fields_and_match_integer_ranges() {
+    let src = "act choose:
+    our pair: {left: int, right: int} -> int
+our test p = catch choose::pair p:
+    choose::pair {left, right}, k if left == 0 -> right
+    choose::pair {left, right}, k if left < right -> left
+    choose::pair {right}, k -> right
+test {left:0,right:2}
+test {left:3,right:5}
+test {left:5,right:1}
+act ping:
+    our get: int -> int
+our f v = catch ping::get v:
+    ping::get (..0), k -> 10
+    ping::get n, k if n > 1 -> 20
+    ping::get n, k -> n
+f 0
+f 1
+f 4";
+    check(
+        src,
+        &[
+            ("test", "{left: int, right: int} -> int"),
+            ("f", "int -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["2", "3", "1", "10", "1", "20"]
+    );
+}
+
+#[test]
+fn reject_bad_arms_and_packets_before_any_call() {
+    for src in [
+        "act pick:
+    our item: {n: int, flag: bool} -> int
+our rejected x = catch (pick::item {n:true,flag:x}): pick::item _, k -> 1",
+        "act pick:
+    our item: {n: int, flag: bool} -> int
+our rejected x = catch (pick::item {flag:x,}): pick::item _, k -> 1",
+        "act pick:
+    our item: {n: int, flag: bool} -> int
+our rejected x = catch pick::item x: pick::item {flag}, k -> k flag",
+        "act ask:
+    our choose: bool -> int
+    our other: () -> int
+act log:
+    our guard: bool -> bool
+    our mark: int -> int
+our foo x = catch ask::choose x:
+    ask::choose b, k if 3 -> 9",
+        "act ask:
+    our choose: bool -> int
+    our other: () -> int
+act log:
+    our guard: bool -> bool
+    our mark: int -> int
+our foo x = catch ask::choose x:
+    ask::choose 1, k -> 9",
+    ] {
+        let e = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{src}");
+    }
+    let incomplete = "act ask:
+    our choose: bool -> int
+    our other: () -> int
+act log:
+    our guard: bool -> bool
+    our mark: int -> int
+our foo x = catch (if x: true else: false):
+    true -> 1
+    false if true -> 2";
+    let e = Prelude::standard()
+        .unwrap()
+        .compile_script(incomplete.into())
+        .err()
+        .unwrap();
+    assert_eq!(e.cause, Cause::NonExhaustiveCase);
+}

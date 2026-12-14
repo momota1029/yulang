@@ -46,6 +46,13 @@ pub(super) enum Body {
 }
 
 impl Ty {
+    fn payload(self) -> Option<rows::Payload> {
+        match self {
+            Self::Packet(id) => Some(rows::Payload::Packet(id)),
+            _ => Some(rows::Payload::Scalar(self.bound()?)),
+        }
+    }
+
     pub(in super::super) fn bound(self) -> Option<rows::Bound> {
         match self {
             Self::Unit => Some(rows::Bound::UNIT),
@@ -57,20 +64,14 @@ impl Ty {
 }
 
 impl Arm {
-    fn simple(&self) -> Option<rows::Arm> {
+    fn row_arm(&self) -> Option<rows::Arm> {
         let Body::User(body) = &self.body else {
             return None;
         };
-        let binding = match &self.pattern {
-            Some(p) => identifier(&one(p, K::IdentifierPattern).ok()?).ok()?,
-            None => "_".to_owned(),
-        };
-        if self.guard.is_some() || matches!(binding.as_str(), "true" | "false") {
-            return None;
-        }
         Some(rows::Arm {
-            binding,
-            body: condition::body(body.clone()).ok()?,
+            pattern: self.pattern.clone(),
+            guard: self.guard.clone(),
+            body: body.clone(),
         })
     }
 }
@@ -240,7 +241,7 @@ impl Catalog {
         owner: &str,
         label: &str,
         site: &Node,
-    ) -> Option<(rows::Operation, rows::Bound, rows::Bound)> {
+    ) -> Option<(rows::Operation, rows::Payload, rows::Bound)> {
         let id = self.operation(owner, label, site).ok()??;
         let sig = &self.ops[id];
         if self.family(owner, site)?.1 != 0 {
@@ -251,26 +252,22 @@ impl Catalog {
             op: sig.mark.op,
             name: owner.to_owned(),
         };
-        Some((op, sig.input.bound()?, sig.output.bound()?))
+        Some((op, sig.input.payload()?, sig.output.bound()?))
     }
 
-    pub(in super::super) fn simple_handler(&self, t: &Template) -> Option<rows::Handler> {
+    pub(in super::super) fn row_handler(&self, t: &Template) -> Option<rows::Handler> {
         if !t.parameters.unary() || t.wrap.is_some() || t.queue.is_some() || t.result.is_some() {
             return None;
         }
-        let value = match t.values.as_slice() {
-            [] => None,
-            [arm] => Some(arm.simple()?),
-            _ => return None,
-        };
-        let mut operations = Vec::new();
+        let values = t.values.iter().map(Arm::row_arm).collect::<Option<_>>()?;
+        let mut operations = Vec::with_capacity(t.operations.len());
         for (i, arm, k) in &t.operations {
             let sig = &self.ops[*i];
             operations.push(rows::Clause {
                 key: (sig.mark.parent, sig.mark.op),
-                arm: arm.simple()?,
+                arm: arm.row_arm()?,
                 k: k.clone(),
-                payload: sig.input.bound()?,
+                payload: sig.input.payload()?,
                 reply: sig.output.bound()?,
             });
         }
@@ -280,13 +277,13 @@ impl Catalog {
                 Some(t) => Some(t.bound()?),
                 None => None,
             },
-            value,
+            values,
             operations,
         })
     }
 
     pub(in super::super) fn inline_handler(&self, block: &Node) -> Option<rows::Handler> {
-        self.simple_handler(&self.arms(block, &Permission::Glob).ok()?)
+        self.row_handler(&self.arms(block, &Permission::Glob).ok()?)
     }
 
     pub(in super::super) fn keys(&self, parent: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
