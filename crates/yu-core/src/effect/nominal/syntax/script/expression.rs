@@ -535,21 +535,15 @@ impl Driver<'_> {
                 }
                 K::IndexTail => {
                     rest = &rest[1..];
-                    let source = self.list_input(v);
                     let key = single(&one(t, K::IndexItem)?)?;
-                    let ix = self.expr(env, &key)?;
-                    let index = self.scalar_input(ix, &key).int(&key)?;
-                    match source {
-                        Data::Sequence(xs) => self.list_index(xs, index),
-                        Data::Columns(cols) => {
-                            let key = self.slot(index);
-                            Data::Tuple(
-                                cols.iter()
-                                    .map(|&xs| self.list_index(xs, Expr::Read(key + 1)))
-                                    .collect(),
-                            )
-                        }
-                        _ => return Err(mismatch(t)),
+                    if let Data::Record(_, fields) = &v
+                        && !self.index_plans.contains(t)
+                        && let Some(field) = fields.get("index")
+                    {
+                        self.single_argument(env, field.clone(), key, t)?
+                    } else {
+                        let ix = self.expr(env, &key)?;
+                        self.index_value(v, ix, t, &key)?
                     }
                 }
                 K::SuffixOperatorUse => {
@@ -599,6 +593,7 @@ impl Driver<'_> {
             Function(Rc<bindings::Definition>),
             Attached(String, Rc<Fields>),
             Fold,
+            Index,
             Arithmetic(Arithmetic),
             Throw,
             Show,
@@ -606,7 +601,9 @@ impl Driver<'_> {
         // A polymorphic body selected Display before its receiver was
         // specialized. A field of a later actual cannot replace that role.
         let display = self.display_plans.contains(t) || key == "show" && self.bundled.in_console(t);
-        let member = if display && key == "show" {
+        let member = if key == "index" && self.index_plans.contains(t) {
+            Some(Member::Index)
+        } else if display && key == "show" {
             Some(Member::Show)
         } else if display {
             self.methods
@@ -631,6 +628,8 @@ impl Driver<'_> {
             Some(Member::Function(f.clone()))
         } else if self.attached.fold_method(&key) {
             Some(Member::Fold)
+        } else if self.attached.index_method(&key) {
+            Some(Member::Index)
         } else if let Some(op) = self.attached.arithmetic(&key) {
             Some(Member::Arithmetic(op))
         } else if let Data::Record(Some(owner), fields) = &v
@@ -673,6 +672,7 @@ impl Driver<'_> {
             Member::Field(x) => Ok(x),
             Member::Function(f) => self.receiver(env, f, v, t),
             Member::Arithmetic(op) => Ok(Data::Arithmetic(op, Rc::new(v))),
+            Member::Index => Ok(Data::Index(Rc::new(v))),
             Member::Fold => {
                 match &v {
                     Data::Sequence(_) | Data::Columns(_) | Data::Range(_) | Data::Pending(_) => (),

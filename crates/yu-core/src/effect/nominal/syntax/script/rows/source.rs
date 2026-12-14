@@ -49,6 +49,7 @@ impl Driver<'_> {
             K::FieldTail => identifier(&n).is_ok_and(|k| {
                 self.effects.catalog.has_method(&k)
                     || self.attached.fold_method(&k)
+                    || self.attached.index_method(&k)
                     || self.attached.arithmetic(&k).is_some()
             }),
             K::CallTail => {
@@ -110,8 +111,7 @@ impl Driver<'_> {
         {
             g.require(result, bound);
         }
-        let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule)
-            .and_then(|ok| if ok { g.solve() } else { Some(false) });
+        let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if required && let Some(err) = schedule.invalid {
             return Err(err);
         }
@@ -140,6 +140,7 @@ impl Driver<'_> {
         self.call_plans.extend(g.plans);
         self.method_plans.extend(g.methods);
         self.display_plans.extend(g.display_sites);
+        self.index_plans.extend(g.index_sites);
         self.buffered_plans.extend(
             g.buffered
                 .into_iter()
@@ -317,7 +318,7 @@ pub(super) fn component(
         };
         g.flow(out, *result);
     }
-    if !handler::resolve(d, &locals, &mut g, dots, schedule)? || !g.solve()? {
+    if !handler::resolve(d, &locals, &mut g, dots, schedule)? {
         return Some(Err(d.locate(&fs[0].body, mismatch(&fs[0].body))));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
@@ -765,6 +766,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 site: (self.owner, field.text_range().start().into()),
                 node: field.clone(),
                 key,
+                index: None,
                 in_arm: self.in_arm,
                 action,
                 value,
@@ -999,11 +1001,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
                 K::CallTail => f = self.c_call(f, &arg, now)?,
                 K::IndexTail => {
-                    // §3.2. Both operands run in the current row.
                     let key = single(&one(&arg, K::IndexItem).ok()?).ok()?;
-                    let key = self.expr(&key, now)?;
                     let out = self.g.port();
-                    self.g.indices.push((f, key, out));
+                    let key = self.computation(|source, row| source.expr(&key, row))?;
+                    self.dots.push(handler::Dot {
+                        owner: self.owner,
+                        site: (self.owner, arg.text_range().start().into()),
+                        node: arg,
+                        key: Field::Name("index".into()),
+                        index: Some(key),
+                        in_arm: self.in_arm,
+                        action: now,
+                        value: f,
+                        now,
+                        result: out,
+                    });
                     f = out;
                 }
                 _ => return None,

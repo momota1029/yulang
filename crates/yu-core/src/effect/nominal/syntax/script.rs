@@ -280,6 +280,9 @@ impl Prelude {
             self.fold_contract()?;
             d.attached.open_fold();
         }
+        // The declaration and list implementation are validated together
+        // by build/index.rs, including the associated type and failure arm.
+        d.attached.index = self.standard_index || imports("std::list");
         if self.standard_junction || imports("std::control::junction") {
             d.load_junction()?;
         }
@@ -539,6 +542,7 @@ enum Data {
     Cell(Rc<references::Reference>),
     Lambda(Rc<Env>, Node, usize),
     Fold(Rc<fold::Partial>),
+    Index(Rc<Data>),
     Arithmetic(Arithmetic, Rc<Data>),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
@@ -578,6 +582,7 @@ struct Driver<'a> {
     buffered_plans: HashMap<Node, bool>,
     method_plans: HashMap<Node, usize>,
     display_plans: std::collections::HashSet<Node>,
+    index_plans: std::collections::HashSet<Node>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,

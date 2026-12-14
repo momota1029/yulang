@@ -159,7 +159,7 @@ impl Driver<'_> {
             exit: None,
         };
         let value = query(&mut src, now)?;
-        if !handler::resolve(self, &locals, &mut g, dots, &mut schedule)? || !g.solve()? {
+        if !handler::resolve(self, &locals, &mut g, dots, &mut schedule)? {
             return None;
         }
         Some((g, value))

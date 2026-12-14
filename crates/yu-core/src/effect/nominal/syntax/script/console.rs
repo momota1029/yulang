@@ -115,6 +115,7 @@ impl Prelude {
             buffered_plans: Default::default(),
             method_plans: Default::default(),
             display_plans: Default::default(),
+            index_plans: Default::default(),
             shapes: HashMap::new(),
             attached: attached::Catalog::default(),
             methods: HashMap::new(),

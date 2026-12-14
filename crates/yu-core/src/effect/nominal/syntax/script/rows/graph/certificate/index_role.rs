@@ -1,0 +1,196 @@
+//! §3.2 and §6.3. Compare a two-input demand before and after a use.
+//! Render only the plain inclusion fragment of ScriptIndexRole.
+use super::*;
+use crate::effect::infer::Row;
+use std::fmt::Write;
+
+impl Graph {
+    pub(in super::super) fn index_report(
+        &self,
+        root: Id,
+        elements: &[Element],
+    ) -> Option<Box<str>> {
+        let ([(owner, Some(arg), item)], [demand]) = (self.elements.as_slice(), elements) else {
+            return None;
+        };
+        let first = self.ports[root].arrow?;
+        let last = self.ports[first.output].arrow?;
+        let xs = self.ports[first.input].arrow?;
+        let key = self.ports[last.input].arrow?;
+        let input = demand.key.as_ref()?;
+        let unit = |id: Id| {
+            self.ports[id]
+                .before
+                .iter()
+                .any(|&from| self.ports[from].lower == Bound::UNIT)
+        };
+        if demand.inputs != [xs.output]
+            || input.vars != [key.output]
+            || input.lower != Bound::NEVER
+            || demand.item != *item
+            || demand.upper.is_some()
+            || self.members != [root]
+            || !self.products.is_empty()
+            || !self.lists.is_empty()
+            || !self.variants.is_empty()
+            || !self.computations.is_empty()
+            || !self.operations.is_empty()
+            || !self.grants.is_empty()
+            || !self.handled.is_empty()
+            || !self.product_bounds.is_empty()
+            || self.template.is_some()
+            || !self.value_roots.is_empty()
+            || !self.row_roots.is_empty()
+            || !self.operators.is_empty()
+            || !self.displays.is_empty()
+            || self
+                .calls
+                .values()
+                .any(|(_, mask)| *mask != Permission::Glob)
+            || !unit(xs.input)
+            || !unit(key.input)
+            || self
+                .ports
+                .iter()
+                .any(|p| p.upper.is_some() || !matches!(p.lower, Bound::NEVER | Bound::UNIT))
+        {
+            return None;
+        }
+        let values = self
+            .ports
+            .iter()
+            .enumerate()
+            .flat_map(|(to, p)| p.before.iter().map(move |&from| (from, to)))
+            .collect::<Vec<_>>();
+        let rows = self
+            .rows
+            .iter()
+            .enumerate()
+            .flat_map(|(to, p)| p.iter().map(move |&from| (from, to)))
+            .collect::<Vec<_>>();
+        Some(
+            format!(
+                "⟨{values:?},{rows:?},{},{},{owner},{arg},{item},{},{},{},{},{}⟩",
+                xs.output,
+                key.output,
+                last.output,
+                xs.latent,
+                key.latent,
+                first.latent,
+                last.latent
+            )
+            .into_boxed_str(),
+        )
+    }
+}
+
+pub(super) fn check(prelude: &Prelude, proof: &mut String) {
+    proof.push_str(
+        "namespace IndexChecks
+open Fresh.Effect
+def outside (op : Mark 0) : Fatal.Run 0 Nat → Option Nat
+  | .ret (.ok x) => some x
+  | .ret (.error _) => none
+  | .ask o _ k => if o = op then outside op (k 1) else none
+def once (op : Mark 0) : Fatal.Run 0 Int :=
+  .ask op 0 fun i => Fatal.value (Int.ofNat i)
+",
+    );
+    for (i, src) in [
+        "our via f g=(f())[g()]",
+        "our via f g=(f()).index (g())",
+        "my at xs i=xs[i]\nour via f g=at (f ()) (g ())",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let src = format!("use std::list::*\n{src}");
+        let open = prelude.compile_script(src.as_str().into()).unwrap();
+        let scheme = &open.schemes()[0].1;
+        assert_eq!(
+            scheme.to_string(),
+            "(() -> ['e] 'a) -> (() -> ['e1] 'b) -> ['e, 'e1] 'c where 'a: Index('b, value = 'c)"
+        );
+        let graph = scheme.index_report.as_deref().expect(&src);
+        let script = prelude
+            .compile_script(
+                format!(
+                    "{src}
+act get:
+    our key: () -> int
+my nums ()=[7,9]
+my ix ()=get::key()
+my ix2 ()={{my _=get::key();get::key()}}
+our h (x:[get] int)=catch x: get::key(), k -> k 0 + k 1
+our run ()=h (via nums ix)
+our again ()=h (via nums ix2)
+my outside(x:[get] int)=catch x: get::key(),k -> outside (k 1)
+run()
+outside (again())"
+                )
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(script.schemes()[0].1.index_report.as_deref(), Some(graph));
+        let schemes = script.schemes();
+        assert_eq!(schemes[1].1.to_string(), "int ['r[get]] -> ['r] int");
+        let result = |j: usize| {
+            schemes[j]
+                .1
+                .activate(&[], &[Row::new()])
+                .unwrap()
+                .steps
+                .remove(0)
+        };
+        let row = result(2);
+        assert_eq!(row.len(), 1);
+        assert_eq!(row, result(3));
+        assert_eq!(
+            schemes[1]
+                .1
+                .activate(&[], std::slice::from_ref(&row))
+                .unwrap()
+                .steps,
+            std::slice::from_ref(&row)
+        );
+        let mark = row.iter().next().unwrap();
+        let pair = (mark.parent, mark.op);
+        let roots = script.run(&mut Vec::new(), 256).unwrap();
+        assert_eq!(roots, ["16", "18"]);
+        let first = roots[0].parse::<u64>().unwrap();
+        let second = roots[1].parse::<u64>().unwrap();
+        writeln!(proof,"def g{i} : Index.Report := {graph}
+theorem valid{i} : g{i}.check = true := by decide +kernel
+example : ({{g{i} with key := g{i}.xs}}).check = false := by decide +kernel
+example : ({{g{i} with partialRow := g{i}.finalRow}}).check = false := by decide +kernel
+theorem eligible{i} {{α : Type}} (catalog : (α → Prop) → (α → Prop) → (α → Prop) → Prop)
+    (xs key out : α → Prop) :
+    (∃ u k v, catalog u k v ∧ g{i}.accepts xs key u k v out) ↔
+    ∃ u k v, catalog u k v ∧ Index.Report.Sub xs u ∧ Index.Report.Sub key k ∧ Index.Report.Sub v out :=
+  g{i}.reopen valid{i} catalog xs key out
+theorem read{i} {{α : Type}} {{n : Nat}} (xs key owner arg item out : α → Prop)
+    (left right target : Fresh.Effect.Row n) :
+    (g{i}.accepts xs key owner arg item out ∧
+      (∀ o, g{i}.forced left right g{i}.finalRow o → target o)) ↔
+    Index.Report.Sub xs owner ∧ Index.Report.Sub key arg ∧ ListFlow.Reads item left right target out :=
+  g{i}.list valid{i} xs key owner arg item out left right target
+theorem shallow{i} {{n : Nat}} (op : Mark n) (left right target : Row n) (item out : Nat → Prop) :
+    Index.Observes op left right target item out ↔
+      (∀ o, g{i}.forced left right g{i}.finalRow o → target o) ∧
+      Index.Report.Sub item out ∧
+      (g{i}.forced left right g{i}.finalRow op → ∀ x y, item x → item y → out (x+y)) :=
+  g{i}.twoShot valid{i} op left right target item out
+def mark{i} : Mark 0 := raw (key {pair:?})
+theorem answer{i} : Index.twice mark{i} (ListFlow.read (Fatal.value [7,9]) (once mark{i})) =
+    Fatal.value {first} := by rfl
+theorem again{i} : outside mark{i} (Index.twice mark{i}
+    (ListFlow.read (Fatal.value [7,9]) (.ask mark{i} 0 fun _ => once mark{i}))) =
+    some {second} := by rfl
+#print axioms shallow{i}
+#print axioms answer{i}
+#print axioms again{i}
+#print axioms eligible{i}
+#print axioms read{i}").unwrap();
+    }
+    proof.push_str("end IndexChecks\n");
+}

@@ -1065,9 +1065,26 @@ say (wrap 42)
 `collect: 'a [nd, 'r] -> ['r] list 'a` なら、
 `our first (x:[nd] _)=(collect x)[0]` から `'a [nd, 'r] -> ['r] 'a` を推論する。
 空のリストでは実行が異常終了する。受け手と添字の評価で発生する effect は
-ともに残る。受け手がリストと判明した場合を扱い、一般の `xs[i]` から
-`Index` 制約を公開型に残す処理は未対応である。
+ともに残る。
 [推論と評価順のテスト](../crates/yu-core/tests/script_rows/lists.rs) を参照。
+
+`use std::list::*` で `Index` を開くと、受け手が未確定のときに
+[§6.3](../spec/06-roles.md) の関連型を使える。
+
+```yu
+use std::list::*
+our at xs i=xs[i]
+our go x=at [x] 0
+(go true, go "hello")
+```
+
+`at` の型は `'a -> 'b -> 'c where 'a: Index('b, value = 'c)` となる。
+`go` では list の実装を選び、添字が整数で結果が要素型と分かるため、
+型は `'a -> 'a` となる。受け手に `index` field があると既に分かっていれば、
+`r[i]` は `r.index i` と同じくその field を呼ぶ。
+[添字のテスト](../crates/yu-core/tests/script_rows/index.rs) では、field に入れた
+関数に応じて添字の計算を捕捉する場合と転送する場合も扱う。
+ユーザー定義の全ての `impl` について公開型を推論できるわけではない。
 
 先頭が決まっても後ろの枝まで評価する。左の枝が `42` を返し、右の枝が
 `later::observe()` を要求する場合、外側の handler が継続を二度再開して

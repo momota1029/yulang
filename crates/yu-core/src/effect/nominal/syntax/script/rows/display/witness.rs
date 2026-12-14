@@ -6,7 +6,7 @@ impl Scheme {
     pub(in super::super) fn display_witness(&self) -> Option<String> {
         if self.stored.is_some()
             || !self.arithmetic.is_empty()
-            || !self.folds.is_empty()
+            || !self.elements.is_empty()
             || !self.displays.is_empty()
         {
             return None;

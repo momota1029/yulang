@@ -65,6 +65,8 @@ impl Scheme {
             #[cfg(test)]
             fold_report: None,
             #[cfg(test)]
+            index_report: None,
+            #[cfg(test)]
             loop_report: None,
             #[cfg(test)]
             state_report: None,
@@ -94,7 +96,7 @@ impl Scheme {
                 },
                 Box::new(b),
             ),
-            folds: vec![],
+            elements: vec![],
             displays: vec![],
             arithmetic: vec![],
             stored: None,

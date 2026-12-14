@@ -7,17 +7,9 @@ impl Graph {
     // Neither for nor Index fixes a receiver's constructor. A resolved
     // element may supply a list witness for a subsequent demand.
     pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {
-        while (!self.folds.is_empty() || !self.indices.is_empty())
-            && (!self.lists.is_empty() || !self.variants.is_empty())
-        {
+        while !self.elements.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
             let mut equations = VecDeque::new();
-            let folds = std::mem::take(&mut self.folds)
-                .into_iter()
-                .map(|(xs, x)| (xs, None, x));
-            let reads = std::mem::take(&mut self.indices)
-                .into_iter()
-                .map(|(xs, i, x)| (xs, Some(i), x));
-            for (source, key, item) in folds.chain(reads) {
+            for (source, key, item) in std::mem::take(&mut self.elements) {
                 if let Some(element) = shapes.list(source) {
                     if let Some(key) = key {
                         self.require(key, Bound::scalar(Base::Int));
@@ -31,7 +23,7 @@ impl Graph {
                     let center = *self.lists.entry(source).or_insert(item);
                     self.flow(center, item);
                 } else if let Some(key) = key {
-                    self.indices.push((source, key, item));
+                    self.elements.push((source, Some(key), item));
                 } else if let Some((head, child)) = shapes.variant(source)
                     && matches!(head.owner, Nominal::Struct { .. })
                 {
@@ -43,7 +35,7 @@ impl Graph {
                         .1;
                     self.flow(actual, item);
                 } else {
-                    self.folds.push((source, item));
+                    self.elements.push((source, None, item));
                 }
             }
             if equations.is_empty() {
@@ -57,11 +49,19 @@ impl Graph {
     // §6.2, Qualified.unique_exact. A missing implementation on a
     // closed receiver is an error even if the function is never used.
     // Only a concrete producer can close the demand, never an upper bound.
-    pub(super) fn resolve_scalar_folds(&mut self) -> Option<bool> {
-        if self.folds.is_empty() || !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
+    pub(super) fn resolve_scalar_elements(&mut self) -> Option<bool> {
+        // A later instantiation cannot replace an Index dictionary with
+        // an unrelated structural field of the same name (§6.4).
+        if self.elements.iter().any(|(source, key, _)| {
+            key.is_some()
+                && (self.products.contains_key(source) || self.ports[*source].arrow.is_some())
+        }) {
+            return Some(false);
+        }
+        if self.elements.is_empty() || !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
             return Some(true);
         }
-        let mut inputs: HashSet<_> = self.folds.iter().map(|&(_, item)| item).collect();
+        let mut inputs: HashSet<_> = self.elements.iter().map(|&(_, _, item)| item).collect();
         self.interface(
             self.members.iter().chain(&self.projections).copied(),
             |id, pos| {
@@ -70,7 +70,7 @@ impl Graph {
                 }
             },
         );
-        for (source, item) in std::mem::take(&mut self.folds) {
+        for (source, key, item) in std::mem::take(&mut self.elements) {
             let mut lower = Bound::default();
             let mut open = false;
             visit(
@@ -81,7 +81,12 @@ impl Graph {
                     open |= inputs.contains(&i) && !self.ports[i].annotated;
                 },
             );
-            if !open && lower == Bound::RANGE {
+            if key.is_some() {
+                if !open && lower != Bound::NEVER && !lower.scalars.contains(Base::Str) {
+                    return Some(false);
+                }
+                self.elements.push((source, key, item));
+            } else if !open && lower == Bound::RANGE {
                 if self.ports[item].arrow.is_some()
                     || self.products.contains_key(&item)
                     || self.lists.contains_key(&item)
@@ -99,7 +104,7 @@ impl Graph {
                 // Leave str to §3c.1's still unprojected string iterator.
                 return Some(false);
             } else {
-                self.folds.push((source, item));
+                self.elements.push((source, None, item));
             }
         }
         Some(true)

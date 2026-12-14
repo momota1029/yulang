@@ -42,7 +42,7 @@ impl Graph {
             || self.computations.get(&input) != Some(action)
             || self.members.as_slice() != [root]
             || !self.operations.is_empty()
-            || !self.folds.is_empty()
+            || !self.elements.is_empty()
             || !self.value_roots.is_empty()
             || !self.row_roots.is_empty()
             || self.template.is_some()

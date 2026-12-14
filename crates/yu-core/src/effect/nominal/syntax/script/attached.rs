@@ -19,6 +19,7 @@ pub(super) struct Catalog {
     // None records a collision, to be diagnosed at the method use.
     methods: HashMap<String, Option<String>>,
     fold: bool,
+    pub index: bool,
     num: bool,
     traversals: HashMap<String, Option<fold::Plan>>,
 }
@@ -34,6 +35,16 @@ struct Role {
 }
 
 impl Catalog {
+    pub fn index_method(&self, name: &str) -> bool {
+        self.index
+            && name == "index"
+            && !self.methods.contains_key(name)
+            && self
+                .roles
+                .get("Index")
+                .is_none_or(|role| role.methods.contains(name))
+    }
+
     pub fn declare(&mut self, node: &Node) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let name = identifier(&head)?;
@@ -102,6 +113,19 @@ impl Catalog {
                 return Err(unsupported(&head));
             }
             return self.attach_fold(owner, fields, &block, &fields.vars);
+        }
+        // Use the standard Index signature checked in build/index.rs
+        // unless a declaration in this module already owns the name.
+        if self.index && name == "Index" && !self.roles.contains_key(&name) {
+            self.roles.insert(
+                name.clone(),
+                Role {
+                    methods: HashSet::from(["index".into()]),
+                    output: "value".into(),
+                    default: None,
+                    instances: HashMap::new(),
+                },
+            );
         }
         let role = self
             .roles
@@ -179,18 +203,32 @@ impl Catalog {
 
     pub fn select(&self, owner: &str, method: &str, key: Data, site: &Node) -> Check<&str> {
         let ambiguous = || error(site, Cause::Ambiguous(method.into()));
-        let role = self.methods[method].as_ref().ok_or_else(ambiguous)?;
+        let role = if self.index_method(method) {
+            "Index"
+        } else {
+            self.methods
+                .get(method)
+                .ok_or_else(|| error(site, Cause::Unknown(method.into())))?
+                .as_deref()
+                .ok_or_else(ambiguous)?
+        };
         let Data::Scalar(base, _) = key else {
             return Err(unsupported(site));
         };
-        let bodies = self.roles[role]
+        let bodies = self
+            .roles
+            .get(role)
+            .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
             .instances
             .get(owner)
             .and_then(|entries| entries.get(&base))
-            .ok_or_else(|| error(site, Cause::Unknown(role.clone())))?
+            .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
             .as_ref()
             .ok_or_else(ambiguous)?;
-        Ok(&bodies[method])
+        bodies
+            .get(method)
+            .map(String::as_str)
+            .ok_or_else(|| error(site, Cause::Unknown(method.into())))
     }
 }
 

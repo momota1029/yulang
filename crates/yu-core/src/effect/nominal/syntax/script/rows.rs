@@ -61,6 +61,8 @@ pub struct Scheme {
     #[cfg(test)]
     fold_report: Option<Box<str>>,
     #[cfg(test)]
+    index_report: Option<Box<str>>,
+    #[cfg(test)]
     loop_report: Option<Box<str>>,
     #[cfg(test)]
     state_report: Option<Box<str>>,
@@ -85,7 +87,7 @@ pub struct Scheme {
     stored: Option<usize>,
     captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,
-    folds: Vec<Fold>,
+    elements: Vec<Element>,
     displays: Vec<Ty>,
     arithmetic: Vec<Requirement>,
     has_origins: bool,
@@ -110,13 +112,20 @@ struct CallbackState {
     payload_source: Option<String>,
 }
 
-// §6.3. The receiver is the join of the indicated values. The
-// associated item is also a value variable in the same scheme.
+// §6.3. Fold has one input, Index has a second independent input.
+// The associated item is a value variable in the same scheme.
 #[derive(Debug)]
-struct Fold {
+struct Element {
     inputs: Vec<Id>,
+    key: Option<IndexKey>,
     item: Id,
     upper: Option<Bound>,
+}
+
+#[derive(Debug, Default)]
+struct IndexKey {
+    vars: Vec<Id>,
+    lower: Bound,
 }
 
 #[derive(Debug)]
@@ -279,7 +288,7 @@ impl Scheme {
             && row.arguments.is_empty()
             && row.result.is_empty()
             && self.template.is_none()
-            && self.folds.is_empty()
+            && self.elements.is_empty()
             && self.displays.is_empty()
             && self
                 .arithmetic
@@ -387,13 +396,26 @@ impl Scheme {
             };
             g.request(carrier, result, demand.op);
         }
-        for fold in &self.folds {
-            let container = instance.join(g, &fold.inputs);
-            let element = instance.value(g, fold.item);
-            if let Some(bound) = fold.upper {
+        for demand in &self.elements {
+            let container = instance.join(g, &demand.inputs);
+            let key = demand.key.as_ref().map(|k| {
+                if k.lower == Bound::NEVER {
+                    return instance.join(g, &k.vars);
+                }
+                // A concrete alternative belongs to the key expression,
+                // not to the variable that supplied its other branch.
+                let key = g.literal(k.lower);
+                for &id in &k.vars {
+                    let source = instance.value(g, id);
+                    g.flow(source, key);
+                }
+                key
+            });
+            let element = instance.value(g, demand.item);
+            if let Some(bound) = demand.upper {
                 g.require(element, bound);
             }
-            g.folds.push((container, element));
+            g.elements.push((container, key, element));
         }
         for receiver in &self.displays {
             let id = instance.open(g, receiver, true);

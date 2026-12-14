@@ -1,6 +1,5 @@
-//! §6.3. Each loop needs one Fold dictionary. Use the same role
-//! solver as an explicit method demand, including transitive sharing
-//! through associated outputs. See Fresh.RoleDemand.order.
+//! §6.3. Project the associated output of Fold or Index. Include
+//! transitive sharing through those outputs. See Fresh.RoleDemand.order.
 use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
@@ -25,7 +24,7 @@ impl Graph {
     // seed, and only supplying the callback invokes either stage.
     pub(in super::super) fn fold_method(&mut self, source: Id, result: Id) {
         let item = self.port();
-        self.folds.push((source, item));
+        self.elements.push((source, None, item));
         let seed = self.callable(result);
         let step = self.callable(seed.output);
         let first = self.callable(step.input);
@@ -39,26 +38,39 @@ impl Graph {
     }
 }
 
-pub(super) fn group(demands: Vec<Fold>, values: &mut HashMap<Id, Vec<Id>>) -> Option<Vec<Fold>> {
+pub(super) fn group(
+    demands: Vec<Element>,
+    values: &mut HashMap<Id, Vec<Id>>,
+) -> Option<Vec<Element>> {
     // A single acyclic demand already has the desired representation.
-    if let [fold] = demands.as_slice() {
-        return (!fold.inputs.contains(&fold.item)).then_some(demands);
+    if let [d] = demands.as_slice() {
+        return (!d.inputs.contains(&d.item)
+            && !d.key.as_ref().is_some_and(|k| k.vars.contains(&d.item)))
+        .then_some(demands);
     }
-    // Local signature with one role and one output. Even identifiers
-    // are graph variables, odd ones are the private argument centers.
+    // A concrete key adds no variable to the sharing test. Give the
+    // two input positions distinct, private centers even in that case.
     const FOLD: u64 = 0;
+    const INDEX: u64 = 1;
     const ITEM: u64 = 0;
     let variable = |i: Id| 2 * (i as u64);
     let requests: Vec<_> = demands
         .iter()
         .enumerate()
-        .map(|(index, d)| Demand {
-            role: FOLD,
-            inputs: vec![Bounds {
-                lower: d.inputs.iter().copied().map(variable).collect(),
-                ..Bounds::at(variable(index) + 1)
-            }],
-            outputs: vec![(ITEM, Bounds::at(variable(d.item)))],
+        .map(|(index, d)| {
+            let arg = |vars: &[Id], pos: u64| Bounds {
+                lower: vars.iter().copied().map(variable).collect(),
+                ..Bounds::at(4 * index as u64 + 1 + 2 * pos)
+            };
+            let (role, inputs) = match &d.key {
+                None => (FOLD, vec![arg(&d.inputs, 0)]),
+                Some(k) => (INDEX, vec![arg(&d.inputs, 0), arg(&k.vars, 1)]),
+            };
+            Demand {
+                role,
+                inputs,
+                outputs: vec![(ITEM, Bounds::at(variable(d.item)))],
+            }
         })
         .collect();
     let groups = Requirements::default().group(&requests);
@@ -90,28 +102,42 @@ pub(super) fn group(demands: Vec<Fold>, values: &mut HashMap<Id, Vec<Id>>) -> Op
             .collect();
         inputs.sort_unstable();
         inputs.dedup();
-        for v in &inputs {
+        let mut key = None;
+        for &j in &group.origins {
+            if let Some(k) = &demands[j].key {
+                let joined = key.get_or_insert_with(IndexKey::default);
+                joined.vars.extend(k.vars.iter().copied().map(alias));
+                joined.lower = joined.lower.join(k.lower);
+            }
+        }
+        if let Some(k) = &mut key {
+            k.vars.sort_unstable();
+            k.vars.dedup();
+        }
+        for v in inputs.iter().chain(key.iter().flat_map(|k| k.vars.iter())) {
             if let Some(&parent) = owners.get(v) {
                 children[parent].push(i);
                 pending[i] += 1;
             }
         }
-        arguments.push(inputs);
+        arguments.push((inputs, key));
         if pending[i] == 0 {
             ready.push_back(i);
         }
     }
     let mut result = Vec::with_capacity(groups.len());
     while let Some(i) = ready.pop_front() {
-        // The receiver determines sharing. Only afterwards does the
+        // The inputs determine sharing. Only afterwards does the
         // associated item acquire all its uses' bounds (RoleDemand.associated).
         let upper = groups[i]
             .origins
             .iter()
             .filter_map(|&j| demands[j].upper)
             .reduce(Bound::meet);
-        result.push(Fold {
-            inputs: std::mem::take(&mut arguments[i]),
+        let (inputs, key) = std::mem::take(&mut arguments[i]);
+        result.push(Element {
+            inputs,
+            key,
             item: item(i),
             upper,
         });

@@ -8,7 +8,7 @@ impl Graph {
     pub(in super::super) fn state_report(&self, root: Id, mut ty: &Ty) -> Option<Box<str>> {
         if self.members != [root]
             || self.template.is_some()
-            || !self.folds.is_empty()
+            || !self.elements.is_empty()
             || !self.value_roots.is_empty()
             || !self.row_roots.is_empty()
         {

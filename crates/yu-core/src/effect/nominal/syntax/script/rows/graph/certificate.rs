@@ -14,6 +14,7 @@ mod for_in;
 mod fresh;
 mod guard;
 mod host;
+mod index_role;
 mod indexed;
 mod once;
 mod payload;
@@ -33,7 +34,12 @@ impl Graph {
         rows
     }
 
-    pub(super) fn collector_report(&self, root: Id, ty: &Ty, folds: &[Fold]) -> Option<Box<str>> {
+    pub(super) fn collector_report(
+        &self,
+        root: Id,
+        ty: &Ty,
+        elements: &[Element],
+    ) -> Option<Box<str>> {
         let Ty::Arrow(input, row, output) = ty else {
             return None;
         };
@@ -60,7 +66,7 @@ impl Graph {
                 };
                 let item = *self.lists.get(&xs)?;
                 let int = Bound::scalar(Base::Int);
-                if !folds.is_empty()
+                if !elements.is_empty()
                     || self.ports[key].lower != int
                     || self.ports[key].upper != Some(int)
                     || (item != read && self.ports[read].before != [item])
@@ -86,9 +92,9 @@ impl Graph {
         };
         // Check either the computation's value or its sole Fold item.
         // In the latter case all locally seeded requests are exported.
-        let source = match (folds, self.folds.as_slice()) {
+        let source = match (elements, self.elements.as_slice()) {
             ([], []) if self.operations.is_empty() => *value,
-            ([fold], [(_, actual)])
+            ([fold], [(_, None, actual)])
                 if fold.inputs == [*value] && fold.item == *actual && fold.upper.is_none() =>
             {
                 fold.item
@@ -132,7 +138,7 @@ impl Graph {
             let report = format!(
                 "⟨{action},{result},{rows:?},{source},{item},{values:?},{allowed:?},{excluded:?}⟩"
             );
-            if folds.is_empty() {
+            if elements.is_empty() {
                 return report.into_boxed_str();
             }
             let starts: Vec<_> = self
@@ -151,7 +157,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptCollectorIndex\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptIndexResume\nimport Fresh.ScriptCollectorIndex\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -258,6 +264,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     once::check(prelude, &mut proof);
     guard::check(prelude, &mut proof);
     fold::check(prelude, &mut proof);
+    index_role::check(prelude, &mut proof);
     for_in::check(prelude, &mut proof);
     state::check(prelude, &mut proof);
     context::check(prelude, &mut proof);

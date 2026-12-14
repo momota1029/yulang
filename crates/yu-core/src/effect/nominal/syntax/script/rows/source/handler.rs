@@ -54,6 +54,9 @@ pub(in super::super) struct Reentry {
 pub(super) struct Dot {
     pub node: Node,
     pub key: Field,
+    // Brackets supply an argument. Keep its computation separate
+    // until we know whether a field or the strict role receives it.
+    pub index: Option<(Id, Option<Id>)>,
     pub in_arm: bool,
     pub owner: usize,
     pub site: (usize, u32),
@@ -61,6 +64,23 @@ pub(super) struct Dot {
     pub value: Id,
     pub now: Id,
     pub result: Id,
+}
+
+impl Dot {
+    fn select_index(&self, g: &mut Graph) {
+        let (key, item) = if let Some((key, row)) = self.index {
+            if let Some(row) = row {
+                g.include(row, self.now);
+            }
+            (key, self.result)
+        } else {
+            let method = g.callable(self.result);
+            g.include(self.action, self.now);
+            (method.input, method.output)
+        };
+        g.index_sites.push(self.node.clone());
+        g.elements.push((self.value, Some(key), item));
+    }
 }
 
 impl Source<'_, '_> {
@@ -417,6 +437,15 @@ pub(super) fn resolve(
         // A name with no possible competing method already determines a
         // projection. Feed this demand into the same solve as the patterns.
         dots.retain(|dot| {
+            // No structural field can compete if this component has
+            // no product shape. Avoid cloning the graph just for [].
+            if dot.index.is_some() {
+                if g.products.is_empty() {
+                    dot.select_index(g);
+                    return false;
+                }
+                return true;
+            }
             if let Field::Name(name) = &dot.key
                 && !value_method(d, name)
                 && !d.effects.catalog.has_method(name)
@@ -436,7 +465,7 @@ pub(super) fn resolve(
                 solved.tuple_reads.push(dot.value);
             }
         }
-        if !solved.solve_calls()? {
+        if !solved.solve()? {
             return Some(false);
         }
         let mut pending = Vec::new();
@@ -451,6 +480,14 @@ pub(super) fn resolve(
             if let Some(items) = solved.products.get(&dot.value)
                 && items.contains_key(&dot.key)
             {
+                if let Some((index, row)) = dot.index {
+                    let field = g.port();
+                    g.require_field(dot.value, "index".into(), field);
+                    let value = g.call(field, index, row, dot.now);
+                    g.flow(value, dot.result);
+                    projected = true;
+                    continue;
+                }
                 match dot.key {
                     Field::Name(name) => g.require_field(dot.value, name, dot.result),
                     Field::Index(i) => {
@@ -475,6 +512,11 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
+            if dot.index.is_some() {
+                dot.select_index(g);
+                projected = true;
+                continue;
+            }
             // A field wins above. A nominal override still needs its
             // own receiver before we can use the default method.
             if !d
@@ -506,6 +548,11 @@ pub(super) fn resolve(
             if d.attached.fold_method(name) {
                 g.fold_method(dot.value, dot.result);
                 g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
+            if d.attached.index_method(name) && !d.methods.keys().any(|(_, field)| field == name) {
+                dot.select_index(g);
                 projected = true;
                 continue;
             }
@@ -579,6 +626,14 @@ pub(super) fn resolve(
         }
         dots = pending;
     }
+    if !g.solve()? {
+        return Some(false);
+    }
+    // A concrete list supplies its own implementation. An open
+    // requirement needs a visible role to name in the scheme (§6.3).
+    if g.elements.iter().any(|(_, key, _)| key.is_some()) && !d.attached.index_method("index") {
+        return None;
+    }
     Some(true)
 }
 
@@ -595,6 +650,7 @@ fn product_arm(arm: &Arm) -> bool {
 fn value_method(d: &Driver<'_>, name: &str) -> bool {
     matches!(name, "show" | "throw")
         || d.attached.fold_method(name)
+        || d.attached.index_method(name)
         || d.attached.arithmetic(name).is_some()
         || d.attached.has(name)
         || d.methods.keys().any(|(_, key)| key == name)

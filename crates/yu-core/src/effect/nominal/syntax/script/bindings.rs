@@ -111,6 +111,7 @@ impl Driver<'_> {
                         | "std::text::parse"
                         | "std::control::nondet"
                         | "std::data::fold"
+                        | "std::list"
                         | "std::num"
                 ) {
                     return Err(unsupported(node));

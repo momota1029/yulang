@@ -9,9 +9,9 @@ impl Graph {
         &self,
         root: Id,
         ty: &Ty,
-        folds: &[Fold],
+        elements: &[Element],
     ) -> Option<Box<str>> {
-        let [fold] = folds else { return None };
+        let [fold] = elements else { return None };
         let Ty::Arrow(_, _, tail) = ty else {
             return None;
         };
@@ -35,7 +35,8 @@ impl Graph {
         let xs = self.ports[root].arrow?;
         let second = self.ports[xs.output].arrow?;
         let cb = self.ports[second.input].arrow?;
-        if id != action
+        if fold.key.is_some()
+            || id != action
             || fold.inputs != [xs.input]
             || fold.upper.is_some()
             || self.members != [root]

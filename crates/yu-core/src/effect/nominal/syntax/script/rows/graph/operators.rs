@@ -126,7 +126,7 @@ impl Graph {
                     }
                 },
             );
-            for &(_, item) in &self.folds {
+            for &(_, _, item) in &self.elements {
                 live[scc.index[item]] = true;
             }
             for &(_, out, op) in &self.operators {

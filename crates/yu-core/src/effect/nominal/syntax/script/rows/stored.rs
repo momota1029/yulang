@@ -75,17 +75,17 @@ impl Store {
         let mut g = Graph::default();
         let mut exports = Vec::new();
         let mut weak_ops = Vec::new();
-        let mut weak_folds = Vec::new();
+        let mut weak_elements = Vec::new();
         let mut weak_displays = Vec::new();
         for s in &self.uses {
             let ops = g.operators.len();
-            let folds = g.folds.len();
+            let elements = g.elements.len();
             let displays = g.displays.len();
             // Only the obligations of a closed expression escape.
             // Its result is consumed in the original graph.
             if !matches!(s.ty, Ty::Arrow(..))
                 && s.arithmetic.is_empty()
-                && s.folds.is_empty()
+                && s.elements.is_empty()
                 && s.displays.is_empty()
                 && let Some(captures) = &s.captures
             {
@@ -96,7 +96,7 @@ impl Store {
             g.projections.push(root);
             if s.stored.is_some() {
                 weak_ops.extend_from_slice(&g.operators[ops..]);
-                weak_folds.extend_from_slice(&g.folds[folds..]);
+                weak_elements.extend_from_slice(&g.elements[elements..]);
                 weak_displays.extend_from_slice(&g.displays[displays..]);
             }
             if wanted.contains(&Arc::as_ptr(s)) {
@@ -106,7 +106,7 @@ impl Store {
                     s,
                     root,
                     g.operators[ops..].to_vec(),
-                    g.folds[folds..].to_vec(),
+                    g.elements[elements..].to_vec(),
                     g.displays[displays..].to_vec(),
                 ));
             }
@@ -123,23 +123,24 @@ impl Store {
             .into_iter()
             .map(|(id, _, _)| id)
             .collect();
-        let folds: HashSet<_> = std::mem::take(&mut g.folds).into_iter().collect();
+        let elements: HashSet<_> = std::mem::take(&mut g.elements).into_iter().collect();
         // §6.3. A dictionary on a weak variable must be fixed by
         // module end, even if the binding is private.
         if let Some((_, _, op)) = weak_ops.iter().find(|(id, _, _)| operators.contains(id)) {
             return Err(error(site, Cause::Ambiguous(op.role().into())));
         }
-        if weak_folds.iter().any(|d| folds.contains(d)) {
-            return Err(error(site, Cause::Ambiguous("Fold".into())));
+        if let Some((_, key, _)) = weak_elements.iter().find(|d| elements.contains(d)) {
+            let role = if key.is_some() { "Index" } else { "Fold" };
+            return Err(error(site, Cause::Ambiguous(role.into())));
         }
         if !g.resolve_weak_displays(weak_displays) {
             return Err(error(site, Cause::Ambiguous("Display".into())));
         }
-        for (s, root, mut local_ops, mut local_folds, mut displays) in exports {
+        for (s, root, mut local_ops, mut local_elements, mut displays) in exports {
             local_ops.retain(|(id, _, _)| operators.contains(id));
-            local_folds.retain(|d| folds.contains(d));
+            local_elements.retain(|d| elements.contains(d));
             g.operators = local_ops;
-            g.folds = local_folds;
+            g.elements = local_elements;
             if s.stored.is_some() {
                 displays.clear();
             }

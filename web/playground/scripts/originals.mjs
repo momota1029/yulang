@@ -246,6 +246,13 @@ const exchanged = (a, b) => [["h", `(() -> ['e${a}] int) -> (() -> ['e1${b}] int
 const feedPayload = "act feed:\n    our push: int -> int\nmy one ()=1\n";
 const feedRun = "our run n=h(one,feed::push(n)*10000+feed::push(n+1)*100+feed::push(n+2))\nrun 4";
 const feedTypes = [["h", "(() -> ['e] int) -> 'a [feed, 'r] -> ['e, 'r] 'a"], ["run", "int -> int"]];
+const indices = [
+    "our at xs i=xs[i]\nour run (n:int)=at [n,n+1] 1\nrun 4",
+    "our first xs=xs[0]\nfirst [23]",
+    "our at xs i=xs.index i\n(at [true] 0,at [1] 0)",
+    "our read xs i=(xs[i],xs[i])\nread [1] 0",
+    "our at xs i=xs[i]\nour go x=at [x] 0\ngo 7",
+].map(source => ["use std::list::*\n" + source]);
 const handlers = [
     ...["f () * 10 + n", "n"].map(body => [feedPayload + `our h(f,x:[feed] _)=catch x:
     feed::push n, k -> h((\\_ -> ${body}),k (f ()))
@@ -489,7 +496,7 @@ my listen (a:[out] _) = catch a:
     _ -> ""
 (listen (log true),show_it 7)`, null],
 ];
-const probes = [...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers, ...stored,
+const probes = [...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
     const result = JSON.parse(playground.run(source));

@@ -334,6 +334,14 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 再開先から同じ操作が再び外へ出るため、出力行は両方の入力行を含む必要がある。
 値のモデルは自然数で、固定幅整数のオーバーフローは含まない。
 
+[Rust からの照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/index_role.rs)
+では、`(f())[g()]`、`(f()).index (g())`、別の関数で添字を取る式の三通りで、
+呼び出しを加える前後のグラフが等しいことを調べる。各グラフで上の定理を適用し、
+受け手と添字を取り違えたものと、部分適用の行を最終行に置き換えたものを拒否する。
+リスト `[7,9]` の添字を一度要求したときの `16` と、再開先の二度目の要求に
+外側が `1` と答えたときの `18` を、VM と Lean で照合する。構文からの抽出、
+任意の `impl` の選択や VM の実装全体の正しさはこの検査の対象外である。
+
 [ScriptCollectorCheck](ScriptCollectorCheck.lean) は、Rust の
 [制約の出力](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate.rs)
 を Lean で検査する。対象は計算引数が一つで独立した発生源のない行と、

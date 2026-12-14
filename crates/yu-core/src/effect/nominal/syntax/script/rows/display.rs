@@ -28,7 +28,7 @@ impl fmt::Display for Scheme {
         // For a plain binary method whose arguments only appear
         // together in the result, name their common carrier once.
         // Keep the two variables in e.g. (x + y, x).
-        if self.folds.is_empty() && self.displays.is_empty() {
+        if self.elements.is_empty() && self.displays.is_empty() {
             for d in &self.arithmetic {
                 if d.inputs.len() > 1
                     && common_carrier(&self.ty, &d.inputs)
@@ -43,26 +43,31 @@ impl fmt::Display for Scheme {
                 }
             }
         }
-        for fold in &self.folds {
-            names.live.extend(&fold.inputs);
-            names.live.insert(fold.item);
+        for demand in &self.elements {
+            names.live.extend(&demand.inputs);
+            if let Some(key) = &demand.key {
+                names.live.extend(&key.vars);
+            }
+            names.live.insert(demand.item);
             if let Some(public) = &mut names.parameters {
-                public.insert(fold.item);
+                public.insert(demand.item);
             }
         }
         f.write_str(&names.ty(&self.ty))?;
-        for (i, fold) in self.folds.iter().enumerate() {
+        for (i, demand) in self.elements.iter().enumerate() {
             f.write_str(if i == 0 { " where " } else { ", " })?;
-            let receiver = Ty::Output(fold.inputs.clone(), Bound::default());
-            write!(
-                f,
-                "{}: Fold(item = {})",
-                names.ty(&receiver),
-                names.ty(&Ty::Input(fold.item, fold.upper))
-            )?;
+            let receiver = Ty::Output(demand.inputs.clone(), Bound::default());
+            write!(f, "{}: ", names.ty(&receiver))?;
+            if let Some(key) = &demand.key {
+                let arg = Ty::Output(key.vars.clone(), key.lower);
+                write!(f, "Index({}, value = ", names.ty(&arg))?;
+            } else {
+                f.write_str("Fold(item = ")?;
+            }
+            write!(f, "{})", names.ty(&Ty::Input(demand.item, demand.upper)))?;
         }
         for (i, d) in self.arithmetic.iter().enumerate() {
-            f.write_str(if i == 0 && self.folds.is_empty() {
+            f.write_str(if i == 0 && self.elements.is_empty() {
                 " where "
             } else {
                 ", "
@@ -75,7 +80,7 @@ impl fmt::Display for Scheme {
         }
         for (i, receiver) in self.displays.iter().enumerate() {
             f.write_str(
-                if i == 0 && self.folds.is_empty() && self.arithmetic.is_empty() {
+                if i == 0 && self.elements.is_empty() && self.arithmetic.is_empty() {
                     " where "
                 } else {
                     ", "

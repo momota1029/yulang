@@ -281,6 +281,35 @@ impl Driver<'_> {
         to
     }
 
+    pub(super) fn index_value(
+        &mut self,
+        value: Data,
+        key: Data,
+        site: &Node,
+        arg: &Node,
+    ) -> Check<Data> {
+        if let Data::Record(Some(owner), fields) = &value
+            && self.attached.index_method("index")
+        {
+            let field = self.attached.select(owner, "index", key, site)?;
+            return Ok(fields[field].clone());
+        }
+        let source = self.list_input(value);
+        let index = self.scalar_input(key, arg).int(arg)?;
+        match source {
+            Data::Sequence(xs) => Ok(self.list_index(xs, index)),
+            Data::Columns(cols) => {
+                let key = self.slot(index);
+                Ok(Data::Tuple(
+                    cols.iter()
+                        .map(|&xs| self.list_index(xs, Expr::Read(key + 1)))
+                        .collect(),
+                ))
+            }
+            _ => Err(mismatch(site)),
+        }
+    }
+
     pub(super) fn list_index(&mut self, xs: usize, key: Expr) -> Data {
         let key = self.slot(key);
         Data::Inferred(self.element(ListOp::Read(xs, key), Expr::Read(xs + 1)))

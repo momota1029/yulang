@@ -24,6 +24,7 @@ pub struct Prelude {
     pub(super) standard_junction: bool,
     pub(super) standard_nondet: bool,
     pub(super) standard_fold: bool,
+    pub(super) standard_index: bool,
     pub(super) standard_num: bool,
     pub(super) standard_flow: bool,
     modules: Arc<Bundled>,
@@ -100,6 +101,7 @@ impl Prelude {
         let mut standard_junction = false;
         let mut standard_nondet = false;
         let mut standard_fold = false;
+        let mut standard_index = false;
         let mut standard_num = false;
         let mut standard_flow = false;
         let mut infix = HashMap::new();
@@ -126,6 +128,7 @@ impl Prelude {
                     "std::control::junction" => standard_junction = true,
                     "std::control::nondet" => standard_nondet = true,
                     "std::data::fold" => standard_fold = true,
+                    "std::list" => standard_index = true,
                     "std::num" => standard_num = true,
                     "std::control::flow" => standard_flow = true,
                     _ => exports.declare(&node)?,
@@ -154,6 +157,7 @@ impl Prelude {
             standard_junction,
             standard_nondet,
             standard_fold,
+            standard_index,
             standard_num,
             standard_flow,
             modules: Arc::default(),

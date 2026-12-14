@@ -53,7 +53,7 @@ impl Graph {
         for &target in self.product_bounds.keys() {
             values[target] = true;
         }
-        for &(_, item) in &self.folds {
+        for &(_, _, item) in &self.elements {
             values[item] = true;
         }
         for &(_, result, op) in &self.operators {
@@ -154,7 +154,7 @@ impl Graph {
         let mut env = Boundary::new(self, root);
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
-        let folds = env.folds(self)?;
+        let elements = env.elements(self)?;
         let arithmetic = env.arithmetic(self)?;
         let displays = env.displays(self, &mut left)?;
         env.correlate(self);
@@ -170,13 +170,15 @@ impl Graph {
             stored: None,
             captures,
             #[cfg(test)]
-            collector_report: self.collector_report(root, &ty, &folds),
+            collector_report: self.collector_report(root, &ty, &elements),
             #[cfg(test)]
             guard_report: self.guard_report(root, &ty),
             #[cfg(test)]
-            fold_report: self.fold_report(root, &folds),
+            fold_report: self.fold_report(root, &elements),
             #[cfg(test)]
-            loop_report: self.loop_report(root, &ty, &folds),
+            index_report: self.index_report(root, &elements),
+            #[cfg(test)]
+            loop_report: self.loop_report(root, &ty, &elements),
             #[cfg(test)]
             state_report: self.state_report(root, &ty),
             #[cfg(test)]
@@ -196,7 +198,7 @@ impl Graph {
             #[cfg(test)]
             arithmetic_report: self.arithmetic_report(root, &ty, &arithmetic),
             ty,
-            folds,
+            elements,
             displays,
             arithmetic: super::operators::ordered(arithmetic)?,
             has_origins: !env.origins.is_empty(),
@@ -212,7 +214,7 @@ impl Graph {
             env.scan(self, default.from, true, &mut left, 0)?;
             env.scan(self, default.to, false, &mut left, 0)?;
         }
-        env.folds(self)?;
+        env.elements(self)?;
         env.arithmetic(self)?;
         env.correlate(self);
         Some(Template {
@@ -323,11 +325,11 @@ impl Boundary {
     // Include each associated item before examining any receiver.
     // Otherwise a union can silently lose an input that comes from a
     // later demand, depending on the order of applications.
-    fn folds(&mut self, g: &Graph) -> Option<Vec<Fold>> {
-        if g.folds.is_empty() {
+    fn elements(&mut self, g: &Graph) -> Option<Vec<Element>> {
+        if g.elements.is_empty() {
             return Some(Vec::new());
         }
-        for &(_, item) in &g.folds {
+        for &(_, _, item) in &g.elements {
             if !g.leaf(item) {
                 return None;
             }
@@ -336,16 +338,31 @@ impl Boundary {
                 .or_default()
                 .push(item);
         }
-        let mut demands = Vec::with_capacity(g.folds.len());
-        for &(source, item) in &g.folds {
+        let mut demands = Vec::with_capacity(g.elements.len());
+        for &(source, key, item) in &g.elements {
+            if !g.leaf(source) {
+                return None;
+            }
             let Ty::Output(inputs, lower) = self.read(g, source, true) else {
                 return None;
             };
             if inputs.is_empty() || lower != Bound::default() {
                 return None;
             }
-            demands.push(Fold {
+            let key = if let Some(i) = key {
+                if !g.leaf(i) {
+                    return None;
+                }
+                let Ty::Output(vars, lower) = self.read(g, i, true) else {
+                    return None;
+                };
+                Some(IndexKey { vars, lower })
+            } else {
+                None
+            };
+            demands.push(Element {
                 inputs,
+                key,
                 item,
                 upper: g.ports[item].upper,
             });

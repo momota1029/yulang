@@ -14,7 +14,7 @@ impl Graph {
             || roles.len() != self.operators.len()
             || self.members != [root]
             || self.template.is_some()
-            || !self.folds.is_empty()
+            || !self.elements.is_empty()
             || !self.value_roots.is_empty()
             || !self.product_bounds.is_empty()
         {

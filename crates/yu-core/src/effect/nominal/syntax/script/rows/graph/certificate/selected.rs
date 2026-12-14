@@ -200,6 +200,20 @@ both (outside (g ()))"
         assert_eq!(roots, [expected.to_string()]);
         let value = roots[0].parse::<u64>().unwrap();
         let display = schemes[0].1.display_witness().expect("selected rows");
+        // A known field wins over the Index role. Its argument must
+        // run under the permission selected by each resumption.
+        for read in ["r[a::get()]", "r.index (a::get())"] {
+            let via_record = src.replace(
+                "h(a::get(), on=sel::pick())",
+                &format!("{{my r={{index:h({{on:sel::pick(),}}),}};{read}}}"),
+            );
+            let other = prelude.compile_script(via_record.into()).unwrap();
+            let h = &other.schemes()[0].1;
+            assert_eq!(h.branches_report.as_deref(), Some(graph));
+            assert_eq!(h.display_witness().as_deref(), Some(display.as_str()));
+            assert_eq!(other.schemes()[3].1.to_string(), "() -> [a, sel] int");
+            assert_eq!(other.run(&mut Vec::new(), 256).unwrap(), roots);
+        }
         writeln!(
             proof,
             "def named{i} : Selected.Choice := {graph}

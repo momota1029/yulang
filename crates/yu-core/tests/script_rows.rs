@@ -32,6 +32,8 @@ mod fields;
 mod fold;
 #[path = "script_rows/fresh_callbacks.rs"]
 mod fresh_callbacks;
+#[path = "script_rows/index.rs"]
+mod index;
 #[path = "script_rows/joined_callbacks.rs"]
 mod joined_callbacks;
 #[path = "script_rows/joined_handlers.rs"]

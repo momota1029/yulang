@@ -40,10 +40,11 @@ pub(super) struct Graph {
     lists: HashMap<Id, Id>,
     variants: HashMap<Id, (Head, Id)>,
     enum_sites: HashMap<Id, bool>,
-    pub folds: Vec<(Id, Id)>,
-    pub indices: Vec<(Id, Id, Id)>,
+    // Receiver, optional Index key (absent for Fold), associated result.
+    pub elements: Vec<(Id, Option<Id>, Id)>,
     pub displays: Vec<Id>,
     pub display_sites: Vec<Node>,
+    pub index_sites: Vec<Node>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
     pub operators: Vec<(Id, Id, Arithmetic)>,
@@ -466,7 +467,7 @@ impl Graph {
         if !width.finish(self) {
             return Some(false);
         }
-        if !self.resolve_scalar_folds()? {
+        if !self.resolve_scalar_elements()? {
             return Some(false);
         }
         if !self.resolve_operators()? {

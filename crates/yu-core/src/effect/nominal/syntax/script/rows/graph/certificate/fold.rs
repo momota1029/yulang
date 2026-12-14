@@ -4,8 +4,8 @@ use super::*;
 use std::fmt::Write;
 
 impl Graph {
-    pub(in super::super) fn fold_report(&self, root: Id, folds: &[Fold]) -> Option<Box<str>> {
-        let ([(source, item)], [fold]) = (self.folds.as_slice(), folds) else {
+    pub(in super::super) fn fold_report(&self, root: Id, elements: &[Element]) -> Option<Box<str>> {
+        let ([(source, None, item)], [fold]) = (self.elements.as_slice(), elements) else {
             return None;
         };
         let receiver = self.ports[root].arrow?;
