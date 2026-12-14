@@ -348,6 +348,7 @@ open Fresh
 #print axioms Fresh.FlowProgram.charged
 #print axioms Fresh.FlowProgram.end_to_end
 #print axioms Fresh.ScriptPermission.meet_allows
+#print axioms Fresh.ScriptPermission.forward_same
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch
 #print axioms Fresh.ScriptPermission.protected_remains

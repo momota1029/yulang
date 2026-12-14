@@ -36,6 +36,33 @@ theorem dispatch (p : Zone n) (path : Effect.Path n) (k target : Key) :
   rw [capture_exact, through_allows]
   simp [Permission.allows]
 
+/-- A forwarded variable can reuse its original capture test at a new
+    delimiter. This only identifies visibility, never the signed marks.
+    The intervening recursive edges need not be at the same site. -/
+theorem forward_same (zone : Zone n) (pre post : Effect.Path n)
+    (site : Fin n) (mask : Permission) (hops : List (Fin n)) (k target : Key) :
+    let once := pre ++ [(site, mask)]
+    let repeated := hops.map fun i => (i, mask)
+    move root (descend zone (once ++ repeated ++ post)) (origin zone k) = raw target ↔
+      move root (descend zone (once ++ post)) (origin zone k) = raw target := by
+  dsimp only
+  rw [capture_exact, capture_exact]
+  apply and_congr_right
+  intro _
+  constructor
+  · intro h edge mem
+    apply h
+    rcases List.mem_append.mp mem with a | a
+    · exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inl a)))
+    · exact List.mem_append.mpr (.inr a)
+  · intro h edge mem
+    rcases List.mem_append.mp mem with a | a
+    · rcases List.mem_append.mp a with b | b
+      · exact h edge (List.mem_append.mpr (.inl b))
+      · obtain ⟨i, _, rfl⟩ := List.mem_map.mp b
+        exact h (site, mask) (by simp)
+    · exact h edge (List.mem_append.mpr (.inr a))
+
 theorem protected_remains (path more : Effect.Path n) (k : Key)
     (denied : (through .glob path).allows k = false) :
     (through .glob (path ++ more)).allows k = false := by

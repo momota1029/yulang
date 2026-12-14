@@ -818,7 +818,10 @@ handler 探索、`replay` は再開ごとの戻り値と局所変数の復元を
 
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
-が同値であることを示す。`protected_remains` は後から任意の経路を付けても
+が同値であることを示す。`forward_same` は同じ許可で計算引数を何度渡し直しても、
+前後の経路を保つと、その先での捕捉判定が同じであることを示す。重みそのものの
+一致や、呼び出しごとに異なる計算を渡す場合は含まない。
+`protected_remains` は後から任意の経路を付けても
 一度拒否された親を見せない。`recursive` と `recursive_layers` は、保護された要求が
 再帰の復帰先を越えるとき、経由した呼び出しが追加した handler だけを既存の
 除外集合に加えることを示す。ソースからの経路と handler の位置の抽出は含まない。
