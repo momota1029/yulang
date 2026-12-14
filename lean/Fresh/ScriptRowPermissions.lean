@@ -106,6 +106,21 @@ theorem route_exact (p : Permission) (src dst : Nat) (x : Mark n) :
       · exact g.untested _ _ seen h
     · exact h
 
+/-- If an intervening function protects this key, then inside that
+    function only the unfiltered dependency matters. On return it
+    forwards the original occurrence, with the outer permission intact. -/
+theorem nested_forward (p q : Permission) (src dst : Nat) (x : Mark n)
+    (denied : q.allows x.key = false) :
+    (dst ∈ g.routes (probe (admit q (admit p x))) src ∧
+      release (admit q (admit p x)) = admit p x) ↔
+        dst ∈ g.routes (.formal 0) src := by
+  have ne : admit q (admit p x) ≠ raw (admit q (admit p x)).key := by
+    intro eq
+    have h : q.allows x.key = true := ((admit_raw _ _ _).mp eq).2
+    rw [denied] at h
+    contradiction
+  simp [probe,ne,release_admit]
+
 variable (allow : Atom → Permission) (ρ : Atom → Row n)
 
 def Admissible (r : Nat → Row (n+1)) : Prop :=

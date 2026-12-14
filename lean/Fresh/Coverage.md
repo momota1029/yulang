@@ -720,6 +720,16 @@ Rust の格納領域の割り当てや共有、配置を作る処理の正当性
 一つずつ含む例で、逆包含が成立せず、全域の捕捉後にも保護側が残ることを示す。
 経路ごとの行を構文から求める処理や、別の境界間の比較は対象外。
 
+`Filtered.nested_forward` は途中の境界で保護された操作が、その内側の
+減算の影響を受けず、元の重みで外に戻ることを示す。
+[ScriptRowComposition](ScriptRowComposition.lean) は計算引数の出現と
+消費側自身の出現を区別する。`Composition.conditional` は結果に届いた出現だけを
+解除する。`exact` は入力ごとの転送条件を与えた場合の結果を、
+`strict` は全て転送する通常関数への具体化を示す。`handler` と `captured` は
+捕捉済みの出現が復活せず、消費側自身の同じ操作が消えないことを示す。
+`twice` は両者が同じ行であれば上界がその行になることを示す。
+任意の関数本体からの転送条件の構成や実行器との対応は含まない。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の
