@@ -21,7 +21,8 @@ if (typedBaseline) assert.ok(iterate);
 const collect = iterate || process.env.ROWS_COLLECT === "1";
 const joins = process.env.ROWS_JOINS === "1";
 const conditions = process.env.ROWS_CONDITIONS === "1";
-const executable = resume || state || arithmetic || reinstall || collect || joins || conditions;
+const selection = process.env.ROWS_SELECTION === "1";
+const executable = resume || state || arithmetic || reinstall || collect || joins || conditions || selection;
 const rerun = executable && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
 const count = joins ? 16 : executable ? 32 : ranges ? 2 : 256;
@@ -36,7 +37,7 @@ const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
 const nested = process.env.ROWS_NESTED === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, state, arithmetic, reinstall, collect, ranges, nested, joins, conditions].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, state, arithmetic, reinstall, collect, ranges, nested, joins, conditions, selection].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -92,6 +93,14 @@ function classifier(name, form) {
     return [`our ${name} r = ${form} r:`, ...intervals, "    {a:_, z:false} -> 0"].join("\n");
 }
 const program = ranges ? classifier(names[0], "case") + "\n" + classifier(names[1], "catch")
+    : selection ? `act a:
+    our get: () -> int
+my ha(x:[a] _) = catch x: a::get(), k -> ha(k 4)
+my id x=x
+our h c=if c: ha else: id
+my outside(x:[a] _) = catch x: a::get(), k -> k 10
+` + names.map(name => `our ${name} c=h c (a::get())`).join("\n")
+    + "\n" + names.map((name, i) => `outside (${name} ${i % 2 === 0})`).join("\n")
     : arithmetic ? "my twice x = x+x\n"
     + names.map(name => `our ${name} x = twice (twice x)`).join("\n")
     + "\n" + names.map(name => name + " 2").join("\n")
@@ -206,7 +215,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         // even when the input matches the preceding successful execution.
         // These small images take tens of microseconds once optimized.
         // Give it a longer batch to amortize timer and compilation noise.
-        const repeats = rerun ? (state || arithmetic ? 1000 : 50) : 5;
+        const repeats = rerun ? (state || arithmetic || selection ? 1000 : 50) : 5;
         if (rerun) assert.equal(JSON.parse(pg.run(program)).error, null);
         let elapsed = 0;
         for (let edit = 1; edit <= repeats; edit++) {
@@ -219,6 +228,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
             if (executable) {
                 assert.equal(result.replayed, false);
                 const roots = arithmetic ? Array(count).fill("8")
+                    : selection ? names.map((_, j) => j % 2 ? "10" : "4")
                     : conditions ? Array(count).fill("7") : joins ? Array(count).fill(["4", "9", "3"]).flat()
                     : Array(count).fill(first ? "opt::just 1" : collect ? "[1, 2]" : reinstall ? "14" : state ? "42" : "5");
                 if (!rerun) roots.push("()");
@@ -228,7 +238,10 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
                     ? names.map(name => [name, i === 0 ? "int -> int" : "'a -> 'a where 'a: Add"])
                     : state
                     ? names.map(name => [name, i === 0 ? null : "() -> [ask] int"])
-                    : conditions ? [
+                    : selection ? [
+                    ["h", i === 0 ? "bool -> 'a -> 'a" : "bool -> 'a ['e[a, 'e]] -> ['e] 'a"],
+                    ...names.map(name => [name, "bool -> [a] int"]),
+                ] : conditions ? [
                     ["choose", i === 0 ? null : "'a -> int where 'a: Fold(item = ('b & float))"],
                 ] : collect ? [
                     ["gather", i === 0 && !typedBaseline ? null : first
@@ -263,7 +276,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, state, stored, structured, arithmetic, reinstall, collect, iterate, first, ranges, nested, joins, conditions, rerun, cpu, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, state, stored, structured, arithmetic, reinstall, collect, iterate, first, ranges, nested, joins, conditions, selection, rerun, cpu, ms}));
         if (sample) samples[i].push(ms);
     }
 }

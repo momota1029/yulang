@@ -214,6 +214,23 @@ assert.deepEqual(alternatives.types, [
     ["use_it", "bool -> bool -> [a, b] int"],
 ]);
 assert.deepEqual(alternatives.roots, ["(4, 20, 10, 5)"]);
+const mixed = run(`act a:
+    our get: () -> int
+my ha(x:[a] _)=catch x: a::get(),k -> ha(k 4)
+my id x=x
+act sel:
+    our pick: () -> bool
+our h {on=true}=if on: ha else: id
+our g ()=h(a::get(), on=sel::pick())
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+my both(x:[sel] _)=catch x: sel::pick(),k -> k true * 100 + k false
+both (outside (g ()))`);
+assert.equal(mixed.error, null);
+assert.deepEqual(mixed.types, [
+    ["h", "{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a"],
+    ["g", "() -> [a, sel] int"],
+]);
+assert.deepEqual(mixed.roots, ["410"]);
 const nested = "(".repeat(12) + "1" + ")".repeat(12);
 assert.deepEqual(run(nested).roots, ["1"]);
 const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);

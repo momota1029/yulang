@@ -325,13 +325,14 @@ our show x = x.add
 ];
 const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers, ...stored,
     ...structured, ...arithmetic.map(source => [source, null])];
-function checkCurrent(source, values, expected) {
+function checkCurrent(source, values, expected, stdout = "") {
     const result = JSON.parse(playground.run(source));
     assert.equal(result.error, null, source);
     assert.deepEqual(result.roots, values, source);
     assert.deepEqual(result.types, expected, source);
+    assert.equal(result.stdout, stdout, source);
     const run = args => execFileSync(cli, [...args, "-"], {encoding: "utf8", input: source, timeout: 5000});
-    assert.equal(run(["run", "--print-roots"]), "run roots [" + values.join(", ") + "]\n", source);
+    assert.equal(run(["run", "--print-roots"]), stdout + "run roots [" + values.join(", ") + "]\n", source);
     assert.equal(run(["check", "--types"]), expected.map(([k, v]) => k + ": " + v + "\n").join(""), source);
 }
 for (const [source, types, prefix = ""] of probes) {
@@ -374,6 +375,28 @@ my run c d=catch_b (catch_a (use_it c d))
     assert.deepEqual(baseline.results.map(r => r.value), [oldValue]);
     checkCurrent(source, [value], [["h", "bool -> 'a [_[a, 'e][b, 'e]] -> ['e] 'a"], use]);
 }
+// A strict alternative keeps the entire row. Only the chosen target
+// evaluates the computation, in a single C call or by juxtaposition.
+for (const call of ["h(c, a::get())", "h c (a::get())"]) {
+    const source = choices + `my id x=x
+our h c=if c: ha else: id
+our g c=${call}
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+(outside (g true),outside(g false))`;
+    const use = ["g", "bool -> [a] int"];
+    const baseline = old.run(source, "en");
+    assert.equal(baseline.ok, true, source);
+    assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), [["h", "bool -> 'a -> 'a"], use]);
+    assert.deepEqual(baseline.results.map(r => r.value), ["(10, 10)"]);
+    checkCurrent(source, ["(4, 10)"], [["h", "bool -> 'a ['e[a, 'e]] -> ['e] 'a"], use]);
+}
+const stages = `my h x={say 1; \\y -> y}
+h(1,({say 2;3}))`;
+const stageOrder = old.run(stages, "en");
+assert.equal(stageOrder.ok, true);
+assert.equal(stageOrder.stdout, "Out 1: 1\nOut 2: 2\n");
+assert.deepEqual(stageOrder.results.map(r => r.value), ["3"]);
+checkCurrent(stages, ["3"], [], "1\n2\n");
 // §5.4. The older implementation lets a stored handler capture
 // both callbacks. Only the explicitly granted one is visible in Yulang3.
 const hygiene = askState + `my h(n:int,x:[ask] _) = catch x: ask::get(), k -> h(n,k n)
@@ -407,6 +430,7 @@ for (const flag of [true, false]) {
 playground.free();
 console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 1 §5.4 hygiene difference");
 console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
+console.log("Mixed choice: matching [a] rows and positional order, §5.5 runtime difference in both call styles");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.
