@@ -52,6 +52,8 @@ mod local;
 mod loops;
 #[path = "script_rows/modules.rs"]
 mod modules;
+#[path = "script_rows/multiplicity.rs"]
+mod multiplicity;
 #[path = "script_rows/nested.rs"]
 mod nested;
 #[path = "script_rows/once.rs"]

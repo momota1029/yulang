@@ -1083,6 +1083,39 @@ run: 'a -> 'b -> list ('a | 'b)
 次の操作が外に届き得る。公開型の行に同じ項目が一つしかなくても、
 実行回数を一回に限定することはできない。
 
+### 分岐と繰り返しで応答の型が変わる例
+
+```yulang
+act channel 'a:
+    our ask: () -> 'a
+my inner n (a:[channel _] _) = catch a: channel::ask(),k -> k n
+my outer x (a:[channel _] _) = catch a: channel::ask(),k -> outer x (k x)
+our work b=if b: channel::ask()
+else: channel::ask()
+our run n x b=outer x (inner n (work b))
+```
+
+どちらの枝でも要求は一回なので、応答は常に `n` である。
+`work` の型は `bool -> [channel 'a] 'a`、`run` の型は
+`'a -> any -> bool -> 'a` になる。二つの応答変数は、行と結果で常に
+一緒に現れるので一つの名前で表示する。組 `(channel::ask(), channel::ask())`
+にすると、各要素が別の応答を指すため `('a, 'b)` と表示する。
+
+`else` の本体を次の二行にすると、二度目の要求は外側に届く。
+
+```yulang
+else:
+    channel::ask()
+    channel::ask()
+```
+
+`run` の型は `'a -> 'b -> bool -> ('a | 'b)` となる。
+`run 1 7 true` は `1`、`run 1 7 false` は `7` を返す。
+この区別は応答の型に使う。再開後に起こり得る操作の行は上界のまま残す。
+[繰り返しのテスト](../crates/yu-core/tests/script_rows/multiplicity.rs) では、
+`for` の本体に要求が一つしかなくても、二周目以降の応答を受け取れない
+型注釈があれば、関数を呼ぶ前に拒否する。
+
 ### 操作にリストを渡し、継続にリストを返す
 
 [list-ports.yu](playground/list-ports.yu) は `list int -> list int` の操作を

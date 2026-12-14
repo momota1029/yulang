@@ -10,7 +10,7 @@ const HANDLER: &str = "our h n (a:[state _] _) = catch a:
     state::get(),k -> h n (k n)";
 const H: &str = "'a -> 'b [state('a | 'c), 'r] -> ['r] 'b";
 
-fn conflict(src: &str) {
+pub(super) fn conflict(src: &str) {
     reject(src, Cause::Branch(Error::Inconsistent));
 }
 

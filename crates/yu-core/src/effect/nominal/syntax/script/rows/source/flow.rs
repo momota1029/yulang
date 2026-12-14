@@ -68,11 +68,10 @@ impl Source<'_, '_> {
             return None;
         }
         let source = self.expr(&iterable, now)?;
-        let inside = if self.d.loops.is_some() {
-            self.g.row()
-        } else {
-            now
-        };
+        // The iterable is evaluated once. Only the pattern defaults
+        // and the body can run again on a later item.
+        let inside = self.g.row();
+        self.g.repeated.insert(inside);
         let item = self.g.fold_item(source);
         let mut scope = self.params.clone();
         let mut defaults = Vec::new();
@@ -82,6 +81,8 @@ impl Source<'_, '_> {
         nested.expr(&body, inside)?;
         if let Some(ops) = &self.d.loops {
             self.g.residual(inside, ops.keys(), now);
+        } else {
+            self.g.include(inside, now);
         }
         Some(self.g.literal(Bound::UNIT))
     }

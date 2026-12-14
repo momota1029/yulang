@@ -3,6 +3,7 @@
 use super::*;
 use std::{collections::HashSet, fmt};
 mod families;
+mod replies;
 #[cfg(test)]
 mod witness;
 
@@ -13,7 +14,7 @@ impl fmt::Display for Scheme {
             parameters: self.has_origins.then(HashSet::new),
             ..Names::default()
         };
-        names.observe(&self.ty);
+        self.observe_scheme(&mut names);
         for receiver in &self.displays {
             names.observe(receiver);
         }
@@ -118,6 +119,7 @@ fn together(ids: &[Id], inputs: &[Id]) -> bool {
 #[derive(Default)]
 struct Names {
     weak: bool,
+    multiple_replies: bool,
     aliases: HashMap<Id, Id>,
     live: HashSet<Id>,
     parameters: Option<HashSet<Id>>,

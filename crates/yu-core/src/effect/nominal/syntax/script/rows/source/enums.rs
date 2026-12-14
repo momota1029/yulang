@@ -12,6 +12,7 @@ impl Source<'_, '_> {
         let item = self.g.port();
         let result = self.g.port();
         let value = self.expr(subject, now)?;
+        let mut join = None;
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let pat = case_table::pattern(types, &arm, owner).ok()?;
             if owner.is_none() {
@@ -35,7 +36,7 @@ impl Source<'_, '_> {
             if let Some(binding) = pat.binder {
                 scope.insert(binding, item);
             }
-            let out = self.scoped(&scope).expr(&pat.rhs, now)?;
+            let out = self.scoped(&scope).branch(&pat.rhs, now, &mut join)?;
             self.g.flow(out, result);
         }
         if covered.len() != types.count(owner?) {

@@ -106,7 +106,16 @@ impl Graph {
             && !self.has_suffixes()
             && (self.grants.is_empty() && self.opened.is_empty() || self.handled.is_empty())
         {
-            self.mark_repeated(&tails);
+            if self.families.is_some() || tails.contains(&true) {
+                self.before_collapse = Some(Box::new(
+                    self.projected_counts(
+                        tails
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, &tail)| tail.then_some(i)),
+                    ),
+                ));
+            }
             self.row_roots = collapse(&mut self.rows, &tails);
         }
     }
@@ -193,6 +202,11 @@ impl Graph {
             #[cfg(test)]
             family_report: self.family_report(root, &ty),
             #[cfg(test)]
+            multiplicity_report: env
+                .counts
+                .get()
+                .and_then(|counts| counts.report(self, root, &ty)),
+            #[cfg(test)]
             callback_state: self.callback_state(root, &ty),
             #[cfg(test)]
             transfers: None,
@@ -254,6 +268,7 @@ impl Graph {
 #[derive(Default)]
 pub(super) struct Boundary {
     pub(super) shared: shared::Ports,
+    counts: std::cell::OnceCell<families::count::Projection>,
     records: HashSet<Id>,
     origins: HashMap<Id, Vec<Id>>,
     alternatives: HashMap<Id, Vec<Id>>,
@@ -265,6 +280,17 @@ pub(super) struct Boundary {
 }
 
 impl Boundary {
+    pub(super) fn repeated(&self, g: &Graph, row: Id, atoms: &[Atom]) -> Box<[usize]> {
+        if atoms.is_empty() || matches!(atoms, [Atom::Import(..)]) {
+            return Box::default();
+        }
+        let counts = g.before_collapse.as_deref().unwrap_or_else(|| {
+            self.counts
+                .get_or_init(|| g.projected_counts(self.tails.keys().copied()))
+        });
+        counts.repeated(row, atoms)
+    }
+
     // A receiver may depend on an associated item or the result of
     // division. Project it after those variables have been introduced.
     fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Ty>> {
@@ -552,7 +578,7 @@ impl Boundary {
                 ArrowRows {
                     arguments,
                     suffixes: g.project_suffixes(a.latent, &result),
-                    repeated: pos && !result.is_empty() && g.may_repeat(a.latent),
+                    repeated: self.repeated(g, a.latent, &result),
                     result,
                     families: self.read_families(g, a, pos),
                 },

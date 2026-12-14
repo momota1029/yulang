@@ -81,6 +81,8 @@ impl Scheme {
             #[cfg(test)]
             family_report: None,
             #[cfg(test)]
+            multiplicity_report: None,
+            #[cfg(test)]
             callback_state: None,
             #[cfg(test)]
             transfers: None,
@@ -100,7 +102,7 @@ impl Scheme {
                     arguments: Box::default(),
                     result: vec![],
                     families: Box::default(),
-                    repeated: false,
+                    repeated: Box::default(),
                     suffixes: Box::default(),
                 },
                 Box::new(b),

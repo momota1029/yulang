@@ -2,6 +2,17 @@
 use super::*;
 
 impl Source<'_, '_> {
+    // Only the selected body runs. Allocate the common join lazily,
+    // keeping a pure decision free of incoming row edges.
+    pub(super) fn branch(&mut self, body: &Node, now: Id, join: &mut Option<Id>) -> Option<Id> {
+        let (value, row) = self.computation(|s, r| s.expr(body, r))?;
+        if let Some(row) = row {
+            let target = *join.get_or_insert_with(|| self.g.choice(now));
+            self.g.include(row, target);
+        }
+        Some(value)
+    }
+
     // §5.9. Only a test is inside this delimiter. Use the ordinary
     // signed residual so that protection survives specialization.
     pub(super) fn condition(
@@ -25,15 +36,17 @@ impl Source<'_, '_> {
     }
 
     pub(super) fn conditional(&mut self, n: &Node, now: Id) -> Option<Id> {
+        let mut join = None;
         let (values, fallback) = control::branches(n, |test, body| {
             self.condition(now, |s, r| s.expr(&test, r))
                 .ok_or_else(|| unsupported(&test))?;
-            self.expr(&body, now).ok_or_else(|| unsupported(&body))
+            self.branch(&body, now, &mut join)
+                .ok_or_else(|| unsupported(&body))
         })
         .ok()?;
         let mut values = values.rev();
         let mut result = match &fallback {
-            Some(other) => self.expr(other, now)?,
+            Some(other) => self.branch(other, now, &mut join)?,
             None => values.next()?,
         };
         for v in values {

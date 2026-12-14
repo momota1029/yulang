@@ -3,6 +3,57 @@
 use super::*;
 
 impl Scheme {
+    // One reply-only operation, observed in a scalar or a tuple.
+    // Read the positions from the raw scheme, the names from the text.
+    pub(in super::super) fn reply_witness(&self) -> Option<String> {
+        let Ty::Arrow(_, row, out) = &self.ty else {
+            return None;
+        };
+        let mut names = Names::default();
+        self.observe_scheme(&mut names);
+        let text = names.ty(&self.ty);
+        assert_eq!(text, self.to_string());
+        let (_, range) = text.split_once(" -> [")?;
+        let (action, result) = range.split_once("] ")?;
+        let key = row.families.first()?.key;
+        let mut labels = vec![];
+        let mut ports = vec![];
+        for s in &row.families {
+            let Some((0, Ty::Input(id, None))) = &s.reply else {
+                return None;
+            };
+            if s.key != key || s.action.is_some() || s.payload.is_some() || s.consumed {
+                return None;
+            }
+            labels.push((*id, names.value(*id)));
+            ports.push(*id);
+        }
+        let mut sites = vec![site(&ports, action)];
+        let mut observe = |t: &Ty, text: &str| {
+            let Ty::Output(ids, bound) = t else {
+                return None;
+            };
+            if *bound != Bound::NEVER {
+                return None;
+            }
+            sites.push(site(ids, text));
+            Some(())
+        };
+        match out.as_ref() {
+            Ty::Product(fields, _) if product::tuple(fields) => {
+                let mut parts = result.strip_prefix('(')?.strip_suffix(')')?.split(", ");
+                for field in fields.values() {
+                    observe(field, parts.next()?)?;
+                }
+                if parts.next().is_some() {
+                    return None;
+                }
+            }
+            t => observe(t, result)?,
+        }
+        Some(format!("⟨{labels:?},[{}]⟩", sites.join(",")))
+    }
+
     pub(in super::super) fn display_witness(&self) -> Option<String> {
         if self.stored.is_some()
             || !self.arithmetic.is_empty()
@@ -15,7 +66,7 @@ impl Scheme {
             parameters: self.has_origins.then(HashSet::new),
             ..Names::default()
         };
-        names.observe(&self.ty);
+        self.observe_scheme(&mut names);
         let text = names.ty(&self.ty);
         assert_eq!(text, self.to_string());
         let mut rest = text.as_str();
@@ -76,7 +127,7 @@ impl Scheme {
 
 fn site(ids: &[Id], printed: &str) -> String {
     let labels: Vec<_> = printed
-        .split(['[', ']', ',', ' '])
+        .split(['[', ']', '(', ')', '|', ',', ' '])
         .filter(|s| s.starts_with('\''))
         .collect();
     format!("⟨{ids:?},{labels:?}⟩")

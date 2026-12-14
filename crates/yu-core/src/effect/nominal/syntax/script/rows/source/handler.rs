@@ -100,8 +100,9 @@ impl Source<'_, '_> {
             // A Boolean case scrutinizes its subject without handling it.
             let subject = self.expr(&case.subject, now)?;
             self.g.require(subject, Bound::scalar(Base::Bool));
-            let yes = self.expr(&yes, now)?;
-            let no = self.expr(&no, now)?;
+            let mut join = None;
+            let yes = self.branch(&yes, now, &mut join)?;
+            let no = self.branch(&no, now, &mut join)?;
             return Some(self.g.join_values(yes, no));
         }
         let first = case.block.children().find(|n| n.kind() == K::CaseArm)?;
@@ -137,8 +138,11 @@ impl Source<'_, '_> {
             products::bind(self.g, &mut scope, &split.head, head, now, &mut defaults)?;
             products::bind(self.g, &mut scope, &split.tail, list, now, &mut defaults)?;
             self.defaults(&defaults)?;
-            let empty = self.expr(&split.nil, now)?;
-            let more = self.scoped(&scope).expr(&split.nonempty, now)?;
+            let mut join = None;
+            let empty = self.branch(&split.nil, now, &mut join)?;
+            let more = self
+                .scoped(&scope)
+                .branch(&split.nonempty, now, &mut join)?;
             return Some(self.g.join_values(empty, more));
         }
         let arms = case
@@ -186,6 +190,7 @@ impl Source<'_, '_> {
         let mut products = false;
         let mut candidates = super::super::super::patterns::Candidates::default();
         let mut open = Vec::new();
+        let mut join = None;
         for arm in arms {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
@@ -216,7 +221,13 @@ impl Source<'_, '_> {
                 }
                 patterns.push((pat, arm.guard.is_some()));
             }
-            let v = self.arm(&env, arm, now, position)?;
+            let v = self.arm(
+                &env,
+                arm,
+                now,
+                position,
+                (arms.len() > 1).then_some(&mut join),
+            )?;
             self.g.flow(v, result);
         }
         if !covered {
@@ -404,13 +415,13 @@ impl Source<'_, '_> {
                     payload => self.payload_port(payload, false)?,
                 };
                 let raw = if payload_port.is_some() || reply_port.is_some() {
-                    self.g.suffix(action, clause.key)
+                    self.g.suffix(action, Resume::Arm(clause.key))
                 } else {
                     action
                 };
                 env.insert(clause.k, self.g.arrow(reply, value, raw));
             }
-            let out = self.arm(&env, &clause.arm, now, position)?;
+            let out = self.arm(&env, &clause.arm, now, position, None)?;
             for id in local.into_iter().flatten() {
                 self.g.close_rigid(id, out);
             }
@@ -442,6 +453,7 @@ impl Source<'_, '_> {
         arm: &Arm,
         now: Id,
         position: Option<usize>,
+        join: Option<&mut Option<Id>>,
     ) -> Option<Id> {
         let mut nested = Source {
             d: self.d,
@@ -459,7 +471,11 @@ impl Source<'_, '_> {
             let gate = nested.expr(guard, now)?;
             nested.g.require(gate, Bound::scalar(Base::Bool));
         }
-        nested.expr(&arm.body, now)
+        if let Some(join) = join {
+            nested.branch(&arm.body, now, join)
+        } else {
+            nested.expr(&arm.body, now)
+        }
     }
 }
 

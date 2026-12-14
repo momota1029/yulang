@@ -2,6 +2,7 @@
 //! sender's payload and the continuation's demand as separate positions.
 //! Fresh.Interval.UnionFlow.FamilyRows.links and .reopen.
 use super::*;
+pub(super) mod count;
 mod suffix;
 
 impl Payload {
@@ -21,7 +22,7 @@ pub(super) struct Routes {
     // producers must keep both, even when its visible key is unique.
     outgoing: HashMap<Id, Vec<(usize, bool)>>,
     incoming: HashMap<Id, Vec<usize>>,
-    suffixes: HashMap<Id, Key>,
+    suffixes: HashMap<Id, Resume>,
 }
 
 impl Graph {

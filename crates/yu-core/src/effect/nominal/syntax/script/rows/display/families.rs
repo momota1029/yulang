@@ -65,6 +65,12 @@ impl<'a> Interval<'a> {
 
 impl Names {
     pub(super) fn observe_families(&mut self, sites: &[Exchange<Ty>]) {
+        self.multiple_replies |= sites.len() > 1
+            && sites
+                .iter()
+                .filter_map(Exchange::free_reply)
+                .nth(1)
+                .is_some();
         for site in sites {
             for (_, ty) in site.payload.iter().chain(&site.reply) {
                 self.observe(ty);

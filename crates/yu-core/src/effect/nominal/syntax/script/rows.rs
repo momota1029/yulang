@@ -75,6 +75,8 @@ pub struct Scheme {
     #[cfg(test)]
     family_report: Option<Box<str>>,
     #[cfg(test)]
+    multiplicity_report: Option<Box<str>>,
+    #[cfg(test)]
     callback_state: Option<Box<CallbackState>>,
     #[cfg(test)]
     transfers: Option<Box<str>>,
@@ -174,8 +176,19 @@ struct ArrowRows {
     arguments: Box<[(Id, Grant)]>,
     result: Vec<Atom>,
     families: Box<[Exchange<Ty>]>,
-    repeated: bool,
-    suffixes: Box<[(Id, Key)]>,
+    // Indices into result. A different operation on this row does
+    // not supply a second instance of the one being intercepted.
+    repeated: Box<[usize]>,
+    suffixes: Box<[(Id, Resume)]>,
+}
+
+// An arm can resume the whole suffix. After projection, the evidence
+// concerns one particular result key. It can require a joint bound
+// across several possible triggering operations.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Resume {
+    Arm(Key),
+    Projected(Key, Option<Arc<[Key]>>),
 }
 
 #[derive(Debug)]
@@ -477,11 +490,18 @@ impl Instance {
         atoms: &[Atom],
         input: Option<Id>,
         latent: Id,
-        suffixes: &[(Id, Key)],
+        suffixes: &[(Id, Resume)],
+        repeated: &[usize],
     ) {
-        for atom in atoms {
+        for (index, atom) in atoms.iter().enumerate() {
+            let many = repeated.binary_search(&index).is_ok();
             match atom {
-                Atom::Op(op) => g.emit(op.clone(), latent),
+                Atom::Op(op) => {
+                    g.emit(op.clone(), latent);
+                    if many {
+                        g.repeated_emissions.insert((latent, (op.parent, op.op)));
+                    }
+                }
                 Atom::Import(i, grant, _) => {
                     if self.preserve_boundary {
                         g.opened.insert(latent, grant.clone());
@@ -505,10 +525,20 @@ impl Instance {
                             .or_insert_with(|| (*action, removed.clone()));
                     }
                     let mut r = r;
-                    for &(source, key) in suffixes {
-                        if source == *i {
-                            r = g.suffix(r, key);
+                    for (source, cut) in suffixes {
+                        if source == i {
+                            r = g.suffix(r, cut.clone());
                         }
+                    }
+                    if many {
+                        let repeated = g.row();
+                        if *view == Transport::Forward {
+                            g.forward(r, repeated);
+                        } else {
+                            g.include(r, repeated);
+                        }
+                        g.repeated.insert(repeated);
+                        r = repeated;
                     }
                     if let Some(plan) = plan {
                         self.replay(g, plan, r, latent);
@@ -638,10 +668,14 @@ impl Instance {
                     g.add_action(input, r);
                     g.opened.insert(r, grant.clone());
                 }
-                self.open_row(g, &row.result, Some(input), latent, &row.suffixes);
-                if row.repeated {
-                    g.repeated.insert(latent);
-                }
+                self.open_row(
+                    g,
+                    &row.result,
+                    Some(input),
+                    latent,
+                    &row.suffixes,
+                    &row.repeated,
+                );
                 for site in &row.families {
                     self.open_exchange(g, site, latent);
                 }

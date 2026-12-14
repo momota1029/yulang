@@ -11,7 +11,7 @@ pub(in super::super) struct Captures {
     shapes: Vec<(Id, Shape)>,
     values: Vec<(Id, Ty, Option<Bound>)>,
     tails: Vec<(Id, Option<Grant>, Vec<Atom>)>,
-    repeated: Vec<Id>,
+    repeated: HashMap<Id, Box<[usize]>>,
 }
 
 #[derive(Default)]
@@ -153,18 +153,17 @@ impl Boundary {
                 (id, input, g.ports[id].upper)
             })
             .collect();
-        let repeated = ports
-            .rows
-            .iter()
-            .copied()
-            .filter(|&r| g.may_repeat(r))
-            .collect();
+        let mut repeated = HashMap::new();
         let tails = ports
             .rows
             .into_iter()
             .map(|id| {
                 let mut atoms = self.row(g, id);
                 atoms.retain(|a| !matches!(a, Atom::Return(i,..) if *i == id));
+                let indices = self.repeated(g, id, &atoms);
+                if !indices.is_empty() {
+                    repeated.insert(id, indices);
+                }
                 (id, g.contract(id).cloned(), atoms)
             })
             .collect();
@@ -299,9 +298,6 @@ impl Captures {
                 g.flow(source, target);
             }
         }
-        for local in &self.repeated {
-            g.repeated.insert(instance.tails[local]);
-        }
         for (local, _, atoms) in &self.tails {
             instance.open_row(
                 g,
@@ -309,6 +305,7 @@ impl Captures {
                 inputs.get(local).copied(),
                 instance.tails[local],
                 &[],
+                self.repeated.get(local).map_or(&[], AsRef::as_ref),
             );
         }
     }

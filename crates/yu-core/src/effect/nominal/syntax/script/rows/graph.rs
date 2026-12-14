@@ -79,6 +79,11 @@ pub(super) struct Graph {
     row_roots: Vec<Id>,
     rows: Vec<Vec<Id>>,
     pub(super) repeated: HashSet<Id>,
+    // Inputs of a choice row are mutually exclusive. Tests, guards,
+    // and all following expressions use separate, additive edges.
+    choices: HashSet<Id>,
+    pub(super) repeated_emissions: HashSet<(Id, Key)>,
+    before_collapse: Option<Box<families::count::Projection>>,
     operations: Vec<(Id, Operation)>,
     families: Option<Box<families::Routes>>,
     visible: HashMap<Id, Vec<Operation>>,
@@ -360,6 +365,13 @@ impl Graph {
         if from != to {
             self.rows[to].push(from);
         }
+    }
+
+    pub fn choice(&mut self, to: Id) -> Id {
+        let row = self.row();
+        self.choices.insert(row);
+        self.include(row, to);
+        row
     }
 
     pub fn emit(&mut self, op: Operation, to: Id) {
