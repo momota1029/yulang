@@ -608,6 +608,10 @@ open Fresh
 #print axioms Fresh.Condition.Stack.preserved
 #print axioms Fresh.Condition.Stack.equivalence
 #print axioms Fresh.Condition.Stack.all_any
+#print axioms Fresh.Condition.Optional.taken
+#print axioms Fresh.Condition.Optional.local_result
+#print axioms Fresh.Condition.Optional.sound
+#print axioms Fresh.Condition.Optional.principal
 #print axioms Fresh.Condition.Backup.snapshot
 #print axioms Fresh.Interval.UnionFlow.ScriptJoin.typed
 #print axioms Fresh.Interval.UnionFlow.ScriptJoin.demand

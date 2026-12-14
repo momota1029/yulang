@@ -129,6 +129,7 @@ import Fresh.EffectRoleRequirements
 import Fresh.EffectRoleCompile
 import Fresh.EffectCondition
 import Fresh.ConditionStack
+import Fresh.ConditionOptional
 
 /-!
 Public proof entry point. Importing this module runs no examples or audits.
