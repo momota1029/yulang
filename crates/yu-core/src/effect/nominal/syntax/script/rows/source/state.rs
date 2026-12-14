@@ -6,12 +6,16 @@ use super::*;
 use crate::effect::nominal::syntax::{children, expressions::strip};
 mod callback;
 mod exchange;
+mod family;
 mod installs;
 mod reply;
 mod selection;
 
 pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
     if let ([scheme], [f]) = (schemes.as_mut_slice(), fs) {
+        if let Some(report) = scheme.family_report.take() {
+            scheme.family_report = family::read(d, f, &report);
+        }
         if let Some(report) = &mut scheme.callback_state {
             if scheme.fresh_callbacks.is_empty() {
                 report.source = callback::read(d, f, report, false);

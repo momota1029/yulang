@@ -95,7 +95,7 @@ struct Scope<'a, 'lib> {
     body: Vec<String>,
 }
 
-fn argument(tail: &Node) -> Option<Node> {
+pub(super) fn argument(tail: &Node) -> Option<Node> {
     if !matches!(tail.kind(), K::MlArgument | K::CallTail) {
         return None;
     }

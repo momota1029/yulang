@@ -256,6 +256,9 @@ open Fresh
 #print axioms Fresh.Interval.UnionFlow.FamilyRows.principal
 #print axioms Fresh.Interval.UnionFlow.FamilyRows.State.scheme
 #print axioms Fresh.Interval.UnionFlow.FamilyRows.State.execution
+#print axioms Fresh.Interval.UnionFlow.FamilyRows.State.exact
+#print axioms Fresh.Interval.UnionFlow.FamilyRows.State.uniform
+#print axioms Fresh.Interval.UnionFlow.FamilyRows.State.evaluate
 #print axioms Fresh.Interval.UnionFlow.Ports.transfer
 #print axioms Fresh.Effect.Echo.Script.rank
 #print axioms Fresh.Effect.Echo.Script.count
