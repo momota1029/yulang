@@ -8,8 +8,10 @@ import { pathToFileURL } from "node:url";
 const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const resume = process.env.ROWS_RESUME === "1";
+const joins = process.env.ROWS_JOINS === "1";
+const rerun = (resume || joins) && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
-const count = resume ? 32 : ranges ? 2 : 256;
+const count = joins ? 16 : resume ? 32 : ranges ? 2 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 const defaults = process.env.ROWS_DEFAULTS === "1";
 const spreads = process.env.ROWS_SPREADS === "1";
@@ -18,7 +20,7 @@ const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
 const nested = process.env.ROWS_NESTED === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, ranges, nested].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, ranges, nested, joins].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -74,6 +76,14 @@ function classifier(name, form) {
     return [`our ${name} r = ${form} r:`, ...intervals, "    {a:_, z:false} -> 0"].join("\n");
 }
 const program = ranges ? classifier(names[0], "case") + "\n" + classifier(names[1], "catch")
+    : joins ? `my make b = if b: ({child:{x:4,},}) else: ({})
+my again a b = if a: make b else: ({child:{x:3,},})
+my read {child={x:9,}} = child.x
+my both a b = read (again a b)
+` + `both true true
+both true false
+both false false
+`.repeat(count)
     : resume ? `act q:
     our take: {flag:bool,n:int} -> int
 ` + `catch (q::take {flag:true,n:2}):
@@ -122,8 +132,14 @@ const modules = await Promise.all(builds.map(async path => {
 }));
 
 const start = performance.now();
+// Under host contention compare CPU consumed on the calling thread.
+const cpu = process.env.ROWS_CPU === "1";
+const now = cpu ? () => {
+    const usage = process.threadCpuUsage();
+    return (usage.user + usage.system) / 1000;
+} : () => performance.now();
 const samples = builds.map(() => []);
-for (let sample = 0; sample <= 3; sample++) {
+for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
     for (let pos = 0; pos < builds.length; pos++) {
         const i = (sample + pos) % builds.length;
         const {wrapper, module} = modules[i];
@@ -133,20 +149,23 @@ for (let sample = 0; sample <= 3; sample++) {
         assert.equal(JSON.parse(pg.run("say 0")).stdout, "0\n");
         // Compile once outside the timer. rerun executes the image again
         // even when the input matches the preceding successful execution.
-        const repeats = resume ? 50 : 5;
-        if (resume) assert.equal(JSON.parse(pg.run(program)).error, null);
+        const repeats = rerun ? 50 : 5;
+        if (rerun) assert.equal(JSON.parse(pg.run(program)).error, null);
         let elapsed = 0;
         for (let edit = 1; edit <= repeats; edit++) {
-            const source = resume ? program : program + "\nsay " + edit;
-            const t = performance.now();
-            const result = JSON.parse(resume ? pg.rerun(source) : pg.run(source));
-            elapsed += performance.now() - t;
+            const source = rerun ? program : program + "\nsay " + edit;
+            const t = now();
+            const result = JSON.parse(rerun ? pg.rerun(source) : pg.run(source));
+            elapsed += now() - t;
             assert.equal(result.error, null);
-            assert.equal(result.cached, resume);
-            if (resume) {
+            assert.equal(result.cached, rerun);
+            if (resume || joins) {
                 assert.equal(result.replayed, false);
-                assert.deepEqual(result.roots, Array(count).fill("5"));
-                assert.equal(result.stdout, "");
+                const roots = joins ? Array(count).fill(["4", "9", "3"]).flat() : Array(count).fill("5");
+                if (!rerun) roots.push("()");
+                assert.deepEqual(result.roots, roots);
+                assert.equal(result.stdout, rerun ? "" : edit + "\n");
+                assert.deepEqual(result.types, []);
                 continue;
             }
             assert.equal(result.stdout, edit + "\n");
@@ -169,12 +188,13 @@ for (let sample = 0; sample <= 3; sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, ranges, nested, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, ranges, nested, joins, rerun, cpu, ms}));
         if (sample) samples[i].push(ms);
     }
 }
 console.error("wall ms", performance.now() - start);
 for (const [i, times] of samples.entries()) {
-    const [low, median, high] = times.sort((a,b) => a-b);
+    times.sort((a,b) => a-b);
+    const low = times[0], median = times[Math.floor(times.length / 2)], high = times.at(-1);
     console.error(builds[i], {median,low,high});
 }
