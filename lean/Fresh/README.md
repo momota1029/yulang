@@ -18,6 +18,25 @@ lake env lean --trust=0 Fresh/Audit.lean
 `--jit` で Cranelift に対応する例をネイティブ実行でも照合する。
 `run_program` の単相化したプログラムは VM で照合する。
 
+リストを返す浅い handler については、Rust がソースから作った制約を
+[Lean で再検査](ScriptCollectorCheck.lean)する。上の `--rust` と `--jit` の
+どちらにも含まれる。この検査だけを実行するには、`lake build Fresh --wfail`
+の後、リポジトリ直下で次を実行する。
+
+```sh
+(
+    set -eu
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    YULANG_COLLECTOR_REPORT="$work/Collector.lean" cargo test --locked -p yu-core \
+        --features syntax --lib check_collector_graphs
+    cd lean
+    lake env lean --trust=0 -DwarningAsError=true "$work/Collector.lean"
+)
+```
+
+出力された制約表と実行結果の検査範囲は[証明の一覧](Coverage.md)に記載する。
+
 再帰群の型推論から実行までの共通の入口は
 [Returns.Program.end_to_end](UnionProgramProof.lean) である。
 [入力](UnionProgramSource.lean) は単引数関数群で、名前、式の位置、handler の文脈に番号を付け、

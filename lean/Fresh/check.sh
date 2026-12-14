@@ -82,6 +82,11 @@ if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
   }
   features=syntax
   if [ "$1" = "--jit" ]; then features=syntax,jit; fi
+  # In the other direction, verify the actual inferred row and value
+  # edges from the compiler and the answers returned by the Rust VM.
+  YULANG_COLLECTOR_REPORT="$out/Collector.lean" cargo test --locked --quiet -p yu-core \
+    --lib --features "$features" check_collector_graphs
+  lean --trust=0 -DwarningAsError=true "$out/Collector.lean"
   cargo run --locked --quiet -p yu-core --features "$features" --example run_local -- --check < "$out/mono.jsonl"
   lean --trust=0 --run RunFatal.lean > "$out/mono.jsonl" || {
     cat "$out/mono.jsonl" >&2

@@ -528,6 +528,8 @@ impl Graph {
         )
     }
 }
+#[cfg(test)]
+mod certificate;
 mod computation;
 mod lists;
 mod project;

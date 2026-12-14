@@ -109,6 +109,8 @@ impl Graph {
             Some(g) => Some(Box::new(g.read_defaults(root)?)),
         };
         Some(Scheme {
+            #[cfg(test)]
+            collector_report: self.collector_report(root, &ty),
             ty,
             has_origins: !env.origins.is_empty(),
             template,
