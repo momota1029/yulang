@@ -75,6 +75,13 @@ function onceCase() {
     return {label: "once", source, expected: "just (3, 4, 5)", edits};
 }
 
+function foldCase() {
+    const source = n => `our total xs = xs.fold 0 (\\s x -> s+x)\ntotal (1..${n})`;
+    const sum = n => String(n * (n + 1) / 2);
+    const edits = [1001, 1002, 1003, 1004, 1005].map(n => [source(n), sum(n)]);
+    return {label: "fold", source: source(1000), expected: sum(1000), edits};
+}
+
 function textCases() {
     // Both profiles have scalar string indexing, length, and equality.
     const section = n => `my section(s: str) = std::text::str::index_range_raw s 1 (s.len - 1)
@@ -98,8 +105,9 @@ const search = process.argv[3] === "--search";
 const state = process.argv[3] === "--state";
 const once = process.argv[3] === "--once";
 const text = process.argv[3] === "--text";
-const checkReplay = search || state || once || text;
-const cases = text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const fold = process.argv[3] === "--fold";
+const checkReplay = search || state || once || text || fold;
+const cases = fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -114,7 +122,10 @@ async function measure(build, sample) {
     }
     function verify(out, expected) {
         assert.ok(session ? !out.error : out.ok, JSON.stringify(out.error ?? out.diagnostics));
-        if (state || once) {
+        if (fold && session) {
+            assert.deepEqual(out.types, [["total", "'a -> ('b | int) where 'a: Fold(item = ('b & float))"]]);
+        }
+        if (state || once || fold) {
             assert.equal(out.stdout, "");
             const prefix = once && session ? "opt::" : "";
             assert.deepEqual(session ? out.roots : out.results.map(r => r.value), [prefix + expected]);

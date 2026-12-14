@@ -143,7 +143,44 @@ const conditions = [
     ["use std::control::junction::*\njunction::junction: any [true,false]", []],
     ["if all [1,2] < any [1,2,3]: 1 else: 0", []],
 ];
-const probes = [...iterations, ...saved, ...constructors, ...conditions];
+const reduce = "our reduce xs z f = xs.fold z f\n";
+const reduction = "'a -> 'b -> (('b | 'c) -> ['e] 'd -> ['e1] 'c) -> ['e, 'e1] ('b | 'c) where 'a: Fold(item = 'd)";
+const numeric = "'a -> ('b | int) where 'a: Fold(item = ('b & float))";
+const branch = "our f x = (x.fold 0 (\\s x -> if nondet::branch(): s+x else: s))";
+const folds = [
+    [search + reduce + "our run () = reduce [1,2,3] 0 (\\s x -> if nondet::branch(): x else: s)\nrun().list",
+        [["reduce", reduction], ["run", "() -> [nondet] int"]]],
+    [search + branch + ".list\nf (1..3)", [["f", "'a -> list ('b | int) where 'a: Fold(item = ('b & float))"]]],
+    [search + branch + ".once\nf [1,2,3]", [["f", "'a -> opt ('b | int) where 'a: Fold(item = ('b & float))"]], "opt::"],
+    [search + `our t xs = (xs.fold 0 (\\s x -> if nondet::branch(): x else: s)).list
+struct box 'a { value: 'a } with:
+    impl Fold:
+        type item = 'a
+        our xs.fold z f = f z xs.value
+t (box {value:2})`, [["t", "'a -> list ('b | int) where 'a: Fold(item = 'b)"]]],
+    [`struct duo 'a { left: 'a, right: 'a } with:
+    impl Fold:
+        type item = 'a
+        our p.fold z f = f (f (f z p.right) p.left) p.right
+our gather a b = (each (duo {left:a,right:b})).list
+our visit () = (duo {left:1,right:2}).fold 0 (\\s x -> s*10+x)
+visit()`, [["gather", "'a -> 'b -> list ('a | 'b)"], ["visit", "() -> int"]]],
+    [`struct box 'a { value: 'a }
+impl Fold (box 'v):
+    type item = 'v
+    our xs.fold z f = f z xs.value
+our f x = (each (box {value:x})).list
+f 9`, [["f", "'a -> list 'a"]]],
+    ["my f a b = a + b\n[1,2,3].fold(0,f)", []],
+    ["my z = [1,2,3].fold 1\nz (\\a b -> a*b)", []],
+    ["our total xs = xs.fold 0: \\a b -> a + b\ntotal [1,2,3]", [["total", numeric]]],
+    ["our gather xs = xs.fold [] (\\s x -> s + [x])\ngather (1..3)",
+        [["gather", "'a -> list 'b where 'a: Fold(item = 'b)"]]],
+    ["our result xs = xs.fold 1 (\\s x -> s * x)\nresult [2,3,5]", [["result", numeric]]],
+    [reduce + "our alias xs z f = reduce xs z f\nour run () = reduce [1,2,3] 0 (\\s x -> s + x)\nrun()",
+        [["reduce", reduction], ["alias", reduction], ["run", "() -> int"]]],
+];
+const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds];
 for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
@@ -170,7 +207,7 @@ for (const flag of [true, false]) {
         {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
 }
 playground.free();
-console.log("Iteration, enums and conditions:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
+console.log("Iteration, enums, conditions and folds:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.

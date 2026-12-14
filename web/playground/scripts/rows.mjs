@@ -11,6 +11,9 @@ const resume = process.env.ROWS_RESUME === "1";
 const reinstall = process.env.ROWS_REINSTALL === "1";
 const first = process.env.ROWS_ONCE === "1";
 const iterate = first || process.env.ROWS_EACH === "1";
+// The pre-Fold baseline already infers the signatures of each and gather.
+const typedBaseline = process.env.ROWS_TYPED === "1";
+if (typedBaseline) assert.ok(iterate);
 const collect = iterate || process.env.ROWS_COLLECT === "1";
 const joins = process.env.ROWS_JOINS === "1";
 const conditions = process.env.ROWS_CONDITIONS === "1";
@@ -191,12 +194,12 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
                 assert.deepEqual(result.types, conditions ? [
                     ["choose", i === 0 ? null : "'a -> int where 'a: Fold(item = ('b & float))"],
                 ] : collect ? [
-                    ["gather", i === 0 ? null : first
+                    ["gather", i === 0 && !typedBaseline ? null : first
                         ? "'a [nondet, 'r] -> ['r] opt 'b where 'a: Fold(item = 'b)"
                         : iterate
                         ? "'a [nondet, 'r] -> ['r] list 'b where 'a: Fold(item = 'b)"
                         : "'a [nondet, 'r] -> ['r] list 'a"],
-                    ...names.map(name => [name, i === 0 ? null : first ? "() -> opt int" : "() -> list int"]),
+                    ...names.map(name => [name, i === 0 && !typedBaseline ? null : first ? "() -> opt int" : "() -> list int"]),
                 ] : reinstall ? [
                     ["loop", i === 0 ? null : "'a [ask, 'r] -> ['r] 'a"],
                     ...names.map(name => [name, i === 0 ? null : "() -> int"]),
