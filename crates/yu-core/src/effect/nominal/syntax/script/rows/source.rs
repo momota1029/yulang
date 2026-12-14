@@ -998,6 +998,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = self.g.call(f, x, None, now);
                 }
                 K::CallTail => f = self.c_call(f, &arg, now)?,
+                K::IndexTail => {
+                    // §3.2. Both operands run in the current row.
+                    let key = single(&one(&arg, K::IndexItem).ok()?).ok()?;
+                    let key = self.expr(&key, now)?;
+                    let out = self.g.port();
+                    self.g.indices.push((f, key, out));
+                    f = out;
+                }
                 _ => return None,
             }
         }

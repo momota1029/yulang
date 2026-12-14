@@ -312,6 +312,13 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 `[nd, 'r]` の残りの行を一意に定めることを示す。`empty_tail` は残りが空になる
 必要十分条件を示す。Rust の構文からの変換と表示器の正しさは対象外である。
 
+[ScriptListIndex](ScriptListIndex.lean) の `read_exact` は、リスト用の
+`Index` が選ばれた後の読み出しを扱う。全ての許された受け手と整数の添字で
+結果の上界が成立する必要十分条件は、通常終了の上界が要素型を含み、行の上界が
+両方の評価の行を含むことである。受け手が先に異常終了すれば添字は評価されない。
+負の添字と範囲外は [Fatal](Fatal.lean) の回復不能な失敗に従う。
+一般の role の選択、Rust のリスト表現との対応は含まない。
+
 [ScriptCollectorCheck](ScriptCollectorCheck.lean) は、Rust の
 [制約の出力](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate.rs)
 を Lean で検査する。対象は計算引数が一つで独立した発生源のない行と、

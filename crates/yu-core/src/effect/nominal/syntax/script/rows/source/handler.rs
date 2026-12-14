@@ -436,7 +436,7 @@ pub(super) fn resolve(
                 solved.tuple_reads.push(dot.value);
             }
         }
-        if !solved.solve()? {
+        if !solved.solve_calls()? {
             return Some(false);
         }
         let mut pending = Vec::new();

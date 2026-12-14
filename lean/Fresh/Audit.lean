@@ -518,6 +518,7 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.ListFlow.execution
 #print axioms Fresh.Effect.ScriptRows.ListFlow.unique_tail
 #print axioms Fresh.Effect.ScriptRows.ListFlow.empty_tail
+#print axioms Fresh.Effect.ScriptRows.ListFlow.read_exact
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.agrees_iff
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.rows_exact
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.elements_exact

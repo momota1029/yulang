@@ -152,6 +152,13 @@ impl Graph {
     }
 
     pub fn solve(&mut self) -> Option<bool> {
+        let ok = self.solve_calls()?;
+        // An unresolved Index has no projected role demand yet. Never
+        // publish an independent result variable for such a read.
+        (!ok || self.indices.is_empty()).then_some(ok)
+    }
+
+    pub(super) fn solve_calls(&mut self) -> Option<bool> {
         let mut pending = std::mem::take(&mut self.pending_calls);
         if self.products.is_empty() && self.automatic.is_empty() {
             for call in pending {

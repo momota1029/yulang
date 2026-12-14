@@ -12,6 +12,62 @@ our collect(x: [nd] _) = catch x:
 const TYPE: &str = "'a [nd, 'r] -> ['r] list 'a";
 
 #[test]
+fn indexing_a_collector_preserves_its_residual_and_element() {
+    let src = format!("{COLLECT}\nour first (x:[nd] _)=(collect x)[0]");
+    check(
+        &src,
+        &[("collect", TYPE), ("first", "'a [nd, 'r] -> ['r] 'a")],
+    );
+    assert_eq!(
+        compile(&format!("{src}\nfirst (nd::branch())"))
+            .run(&mut Vec::new(), 128)
+            .unwrap(),
+        ["true"]
+    );
+    check("our read x=[[x]][0][0]", &[("read", "'a -> 'a")]);
+}
+
+#[test]
+fn an_index_evaluates_both_operands_in_order() {
+    let src = "act ask:
+    our get: () -> int
+act key:
+    our at: () -> int
+our read ()=[ask::get()][key::at()]";
+    check(src, &[("read", "() -> [ask, key] int")]);
+    let run = format!("{src}\ncatch (catch read(): ask::get(),k->k 42): key::at(),k->k 0");
+    assert_eq!(compile(&run).run(&mut Vec::new(), 128).unwrap(), ["42"]);
+    let stop = format!("{src}\ncatch (catch read(): ask::get(),_ -> 7): key::at(),_ -> 8");
+    assert_eq!(compile(&stop).run(&mut Vec::new(), 128).unwrap(), ["7"]);
+}
+
+#[test]
+fn only_a_known_list_requires_an_integer_index_and_bounds_failure_is_fatal() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let src = "our read (xs:list int) i=xs[i]";
+    check(src, &[("read", "list int -> int -> int")]);
+    let bad = "our bad (xs:list int)=xs[false]";
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+    assert!(
+        matches!(compile(&format!("{src}\nread [3] 1")).run(&mut Vec::new(), 128),
+        Err(RunError::Abort(msg)) if &*msg=="index 1 out of bounds for length 1")
+    );
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script("our at xs i=xs[i]".into())
+        .unwrap();
+    assert_eq!(types, [("at".to_owned(), None)]);
+}
+
+#[test]
 fn residual_is_determined_before_any_call_and_only_strips_raw_operations() {
     use yu_core::effect::{Mark, infer::Row};
     check(COLLECT, &[("collect", TYPE)]);

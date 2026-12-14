@@ -4,21 +4,32 @@
 use super::*;
 
 impl Graph {
-    // A for loop gives no evidence for the receiver's constructor.
-    // Use the list implementation only after the shape is known. A
-    // resolved item can itself determine the next loop's receiver.
-    pub(super) fn resolve_folds(&mut self, shapes: &mut shape::Classes) -> Option<()> {
-        while !self.folds.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
+    // Neither for nor Index fixes a receiver's constructor. A resolved
+    // element may supply a list witness for a subsequent demand.
+    pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {
+        while (!self.folds.is_empty() || !self.indices.is_empty())
+            && (!self.lists.is_empty() || !self.variants.is_empty())
+        {
             let mut equations = VecDeque::new();
-            let mut open = Vec::new();
-            for (source, item) in std::mem::take(&mut self.folds) {
+            let folds = std::mem::take(&mut self.folds)
+                .into_iter()
+                .map(|(xs, x)| (xs, None, x));
+            let reads = std::mem::take(&mut self.indices)
+                .into_iter()
+                .map(|(xs, i, x)| (xs, Some(i), x));
+            for (source, key, item) in folds.chain(reads) {
                 if let Some(element) = shapes.list(source) {
+                    if let Some(key) = key {
+                        self.require(key, Bound::scalar(Base::Int));
+                    }
                     equations.push_back((element, item));
                     // The skeleton only determines the shape. Attach
                     // the demand at this particular receiver, so width
                     // and value flow select its own actual center.
                     let center = *self.lists.entry(source).or_insert(item);
                     self.flow(center, item);
+                } else if let Some(key) = key {
+                    self.indices.push((source, key, item));
                 } else if let Some((head, child)) = shapes.variant(source)
                     && matches!(head.owner, Nominal::Struct { .. })
                 {
@@ -30,10 +41,9 @@ impl Graph {
                         .1;
                     self.flow(actual, item);
                 } else {
-                    open.push((source, item));
+                    self.folds.push((source, item));
                 }
             }
-            self.folds = open;
             if equations.is_empty() {
                 break;
             }

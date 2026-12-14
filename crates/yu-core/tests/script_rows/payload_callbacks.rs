@@ -15,6 +15,7 @@ fn the_payload_can_outlive_the_arm_and_its_previous_caller() {
         (r"h((\_ -> f () * 10 + n),k (f ()))", "11545"),
         (r"{my y=n+2;h((\_ -> f () + y),k (f ()))}", "10714"),
         (r"{my y=(n,n);h((\_ -> f () + y.0),k (f ()))}", "10510"),
+        (r"{my y=[n];h((\_ -> f () + y[0]),k (f ()))}", "10510"),
     ] {
         let src =
             format!("{FEED}our h(f,x:[feed] _)=catch x:\n    feed::push n, k -> {arm}\n{RUN}");

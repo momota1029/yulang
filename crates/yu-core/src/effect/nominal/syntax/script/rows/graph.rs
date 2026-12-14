@@ -39,6 +39,7 @@ pub(super) struct Graph {
     variants: HashMap<Id, (Head, Id)>,
     enum_sites: HashMap<Id, bool>,
     pub folds: Vec<(Id, Id)>,
+    pub indices: Vec<(Id, Id, Id)>,
     pub displays: Vec<Id>,
     pub display_sites: Vec<Node>,
     list_sites: HashMap<Id, bool>,
@@ -489,7 +490,7 @@ impl Graph {
         if shapes.close(self.pending.clone(), &self.spreads).is_none() {
             return self.product_conflict(&self.pending).then_some(false);
         }
-        self.resolve_folds(&mut shapes)?;
+        self.resolve_elements(&mut shapes)?;
         // ListFlow.forced. Once an independent witness fixes + as
         // append, both transfers share the result's invariant center.
         self.operators.retain(|&(_, out, op)| {
