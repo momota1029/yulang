@@ -15,3 +15,26 @@ export function multiplicityCase() {
     const edits = [10, 11, 12, 13, 14].map(n => [choiceSource.replace("k 7", "k " + n), `(${n}, ${n})`]);
     return {label: "multiplicity", source: choiceSource, expected: "(7, 7)", edits};
 }
+
+// The first comparison fails. The standard condition handler must
+// resume the suffix, including ask, to reach the second element.
+export const guardSource = `act channel 'a:
+    our ask: () -> 'a
+our answer(a:[channel _] _) = catch a: channel::ask(),k -> answer(k 3)
+our work ()=if any [2,3] == channel::ask():1 else:0
+answer(work())`;
+
+export function guardTypes(current) {
+    return current ? [
+        ["answer", "'a [channel int, 'r] -> ['r] 'a"],
+        ["work", "() -> [channel('a & float)] int"],
+    ] : [
+        ["answer", "'a [channel(int | 'b); 'c] -> ['c] 'a"],
+        ["work", "() -> [channel 'a, junction] int where Eq('a | int)"],
+    ];
+}
+
+export function guardCase() {
+    const edits = [10, 11, 12, 13, 14].map(n => [guardSource.replace("k 3", "k " + n), "0"]);
+    return {label: "guard-replay", source: guardSource, expected: "1", edits};
+}
