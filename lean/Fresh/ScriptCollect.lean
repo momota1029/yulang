@@ -99,6 +99,38 @@ private theorem append {a b : Trace (n+1) (List α)} {row : Row n} {P : α → P
     | ask o x k ih => exact ⟨hb.1,fun i => ih i (hb.2 i)⟩
   | ask o x k ih => exact ⟨ha.1,fun i => ih i (ha.2 i)⟩
 
+/-- When the argument itself is a computation, a shallow resumption
+    runs its remaining effects before the consumer. No assumption about
+    the consumer's internal requests is needed. -/
+theorem bind_exact {β : Type} (f : β → Trace n α) (P : β → Prop) (Q : α → Prop)
+    (inhabited : ∃ b, P b) (target : Row n) :
+    (∀ t : Trace n β, t.Fits input P → (run s p (t.bind f)).Fits target (items Q)) ↔
+      (∀ x, infer s p input x → target x) ∧
+      (∀ b, P b → (run s p (f b)).Fits target (items Q)) := by
+  constructor
+  · intro all
+    refine ⟨?_,fun b hb => all (.ret b) hb⟩
+    intro x hx
+    obtain ⟨mem,miss,fail⟩ := (residual ..).mp hx
+    obtain ⟨b,ok⟩ := inhabited
+    have witness := all (.ask x 0 (fun _ => .ret b)) ⟨mem,fun _ => ok⟩
+    simp only [Trace.bind,run,ScriptList.all_paths,moveMarks,Logic.collect,search,
+      miss,fail,ite_false,release_admit,Trace.Fits] at witness
+    exact witness.1
+  · rintro ⟨row,leaf⟩ t typed
+    simp only [run,ScriptList.all_paths] at leaf ⊢
+    induction t with
+    | ret b => exact leaf b typed
+    | ask o x k ih =>
+      rw [Trace.bind,moveMarks,Logic.collect]
+      split
+      · exact append (ih 0 (typed.2 0)) (ih 1 (typed.2 1))
+      split
+      · simp [moveMarks,Trace.Fits,items]
+      · rename_i miss fail
+        rw [moveMarks,release_admit]
+        exact ⟨row _ ((residual ..).mpr ⟨typed.1,miss,fail⟩),fun i => ih i (typed.2 i)⟩
+
 /-- The returned elements and the inferred residual are simultaneously
     sound. Both resumptions run under a fresh copy of the handler. -/
 theorem sound {P : α → Prop} {t : Trace n α} (h : t.Fits input P) :
@@ -122,21 +154,8 @@ theorem sound {P : α → Prop} {t : Trace n α} (h : t.Fits input P) :
 theorem exact (P Q : α → Prop) (inhabited : ∃ a, P a) (target : Row n) :
     (∀ t : Trace n α, t.Fits input P → (run s p t).Fits target (items Q)) ↔
       (∀ x, infer s p input x → target x) ∧ (∀ a, P a → Q a) := by
-  constructor
-  · intro all
-    constructor
-    · intro x hx
-      obtain ⟨mem,miss,fail⟩ := (residual ..).mp hx
-      obtain ⟨a,ok⟩ := inhabited
-      have witness := all (.ask x 0 (fun _ => .ret a)) ⟨mem,fun _ => ok⟩
-      simp only [run,ScriptList.all_paths,moveMarks,Logic.collect,search,miss,fail,
-        ite_false,release_admit,Trace.Fits] at witness
-      exact witness.1
-    · intro a ok
-      have witness := all (.ret a) ok
-      simpa [run,ScriptList.all_paths,moveMarks,Logic.collect,Trace.Fits,items] using witness
-  · rintro ⟨row,values⟩ t typed
-    exact (sound s p input typed).mono row (fun _ h v m => values v (h v m))
+  simpa [Trace.bind_ret,run,ScriptList.all_paths,moveMarks,Logic.collect,
+    Trace.Fits,items] using bind_exact s p input Trace.ret P Q inhabited target
 
 /-- For a two-operation act, instantiate the argument with both
     visible keys and an open tail. No disjointness premise is imposed

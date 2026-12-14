@@ -77,5 +77,25 @@ theorem execution (ok : r.check s = true) (exit : Key)
   · intro all v hv
     exact all [v] (by simp [Collect.items,hv]) v (.head _)
 
+/-- The input may itself branch, fail, or send requests that must be
+    forwarded. Empty lists give a witness even for an empty item type. -/
+theorem full (ok : r.check s = true) (exit : Key)
+    (pick : s.pick ≠ exit) (reject : s.reject ≠ exit) (input target : Row n)
+    (P Q : Nat → Prop) :
+    ((∀ x, r.forced input x → target x) ∧ r.graph.elements P Q) ↔
+    ∀ t : Trace n (List Nat), t.Fits input (Collect.items P) →
+      (Collect.run s r.graph.mask (t.bind fun xs => sub exit (loop exit s xs))).Fits
+        target (Collect.items Q) := by
+  have checked := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
+  obtain ⟨split,element⟩ := r.execution s ok exit pick reject input P Q
+  have facts := checked
+  simp only [Report.checksCollector,Bool.and_eq_true,decide_eq_true_eq] at facts
+  have eq : r.forced input = Collect.infer s r.graph.mask input := by
+    rw [Report.mask,facts.1.1.2]
+    exact (ListFlow.unique_tail s facts.1.2 ..).mp split
+  rw [Collect.bind_exact s r.graph.mask input _ _ Q
+       ⟨[],by simp [Collect.items]⟩ target,element,eq]
+  simp only [Each.run exit s r.graph checked pick reject,Trace.Fits]
+
 end Iteration
 end Fresh.Effect.ScriptRows.Each
