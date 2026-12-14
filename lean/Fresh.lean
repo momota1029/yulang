@@ -49,6 +49,7 @@ import Fresh.ScriptResumeJoin
 import Fresh.ProductCoverage
 import Fresh.ProductMatrix
 import Fresh.ProductTree
+import Fresh.ProductPresence
 import Fresh.ScriptNormalArms
 import Fresh.ScriptProductArms
 import Fresh.ScriptProductOperation
