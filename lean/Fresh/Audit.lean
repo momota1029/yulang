@@ -560,6 +560,12 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.checked
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.drive_safe
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.handlers
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.upper
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.active
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.shared_live
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.least
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.handled
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.joint
 #print axioms Fresh.Effect.ScriptRows.Index.Report.twoShot
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.agrees_iff
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.rows_exact

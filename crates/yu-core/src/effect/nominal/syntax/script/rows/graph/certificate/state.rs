@@ -223,6 +223,11 @@ example : ({{g{i} with earlier := [g{i}.result]}}).check = false := by decide +k
 example : ({{g{i} with excluded := if g{i}.excluded.isEmpty then [{get:?}] else []}}).check = false := by decide +kernel
 example : ({{g{i} with emitted := if g{i}.emitted.isEmpty then [{get:?}] else []}}).check = false := by decide +kernel
 theorem arms{i} : h{i}.check g{i} = true := by decide +kernel
+theorem precise{i} : h{i}.precise g{i} = true := by decide +kernel
+theorem minimal{i} {{n : Nat}} (input target : Row n) (s : Nat) :
+    (∀ x, h{i}.live g{i} input x → target x) ↔
+      ∀ t, safe input t → safe target (h{i}.interpret g{i} s t) :=
+  h{i}.least g{i} graph{i} precise{i} input target s
 theorem run{i} {{n : Nat}} (q : Row n) (t : Trace n Nat) (s : Nat) (ht : safe q t) :
     safe (g{i}.forced g{i}.result q) (h{i}.interpret g{i} s t) :=
   h{i}.execution g{i} graph{i} arms{i} q s t ht
@@ -252,6 +257,7 @@ theorem residual{i} (x : Mark 0) :
 theorem savedAnswer{i} : observe get{i} (saved{i}.2.interpret saved{i}.1 2 (twice get{i})) =
     some ({forwarded},{v}) := by rfl
 #print axioms use{i}
+#print axioms minimal{i}
 #print axioms residual{i}
 #print axioms savedAnswer{i}
 #print axioms run{i}
@@ -261,6 +267,23 @@ theorem savedAnswer{i} : observe get{i} (saved{i}.2.interpret saved{i}.1 2 (twic
     proof.push_str(
         "example : ({h1 with arm := .bare .state}).check g1 = false := by decide +kernel
 example : ({h3 with arm := .send h3.op}).check g3 = false := by decide +kernel
+-- h2 sends get from its arm. A protected get cannot activate it.
+def hidden : Mark 1 := protect (raw get2)
+theorem shield :
+    let input : Row 1 := fun x => x = hidden
+    g2.forced g2.result input (raw get2) ∧
+    (∀ x, h2.live g2 input x ↔ x = hidden) := by
+  dsimp only
+  have miss (j : Key) : hidden ≠ raw j :=
+    protected_ne (s := fun _ _ => True) (a := 0) ⟨_,True.intro,rfl⟩ j
+  rw [StateRows.Report.exact _ graph2]
+  refine ⟨.inr ⟨get2,by decide +kernel,rfl⟩,fun x => ⟨?_,?_⟩⟩
+  · rintro (⟨hx,_⟩ | ⟨⟨hx,_⟩,_⟩)
+    · exact hx
+    · exact False.elim (miss _ hx.symm)
+  · rintro rfl
+    exact .inl ⟨rfl,fun j _ => miss j⟩
+#print axioms shield
 end StateChecks\n",
     );
 }

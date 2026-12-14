@@ -1,4 +1,5 @@
 import Fresh.ScriptShared
+import Fresh.ScriptArmRows
 import Fresh.ScriptMethodBody
 
 /-! §5.5 and §6.3. Several calls use one associated row. Each occurrence
@@ -263,30 +264,34 @@ private def witness (c : Use) : Program 0 Nat Nat Nat where
   value x _ := x
   arm _ _ _ := .done 0
 
-private theorem necessary (target : Row n) (x : Mark n) (cs : List Use)
-    (visible : ∃ c ∈ cs, c.passes x)
-    (h : safe target (r.drive witness 0 (fun _ => 0) (fun _ => .ask x 0 .ret) cs)) :
-    target x := by
+private theorem witness_valid (c : Use) : (witness c).Valid (r.stage c) :=
+  ⟨fun _ m _ _ => decide_eq_true m,fun _ _ _ _ => True.intro⟩
+
+private theorem doubled (x : Mark n) (cs : List Use) (visible : ∃ c ∈ cs, c.passes x) :
+    ∃ f : Nat → Nat → Trace n (List Nat),
+      r.drive witness 0 (fun _ => 0) (fun _ => Source.Decl.twice x (fun _ => .ret)) cs =
+        .ask x 0 (fun i => .ask x 0 (f i)) := by
   induction cs with
   | nil => simp at visible
   | cons c cs ih =>
-    rw [drive,Program.execute,Collect.moveMarks,ScriptHandlerState.execute] at h
-    split at h
+    rw [drive,Program.execute]
+    unfold Source.Decl.twice
+    rw [Collect.moveMarks,ScriptHandlerState.execute]
+    split
     · rename_i hit
       obtain ⟨rawEq,covered⟩ := Bool.and_eq_true_iff.mp hit
       obtain ⟨i,mem,pass⟩ := visible
       rcases List.mem_cons.mp mem with rfl | tail
       · exact False.elim (pass _ (of_decide_eq_true covered)
           ((admit_raw ..).mp (of_decide_eq_true rawEq)).1)
-      · apply ih ⟨i,tail,pass⟩
-        change safe target ((r.drive witness 0 (fun _ => 0) (fun _ => .ask x 0 .ret) cs).bind
-          fun xs => .ret (0 :: xs)) at h
-        generalize r.drive witness 0 (fun _ => 0) (fun _ => Trace.ask x 0 .ret) cs = t at h
-        induction t with
-        | ret => exact True.intro
-        | ask _ _ _ later => exact ⟨h.1,fun j => later j (h.2 j)⟩
-    · rw [Collect.moveMarks,release_admit] at h
-      exact h.1
+      obtain ⟨f,eq⟩ := ih ⟨i,tail,pass⟩
+      unfold Source.Decl.twice at eq
+      rw [eq]
+      exact ⟨_,rfl⟩
+    · rename_i miss
+      simp only [Collect.moveMarks,ScriptHandlerState.execute,ite_eq_right miss,release_admit,
+        Trace.bind]
+      exact ⟨_,rfl⟩
 
 /-- Exact for all valid programs taken together. A specific program
     can of course be quieter. Arms in this fragment create no fresh sends. -/
@@ -301,10 +306,60 @@ theorem handlers (ok : r.check = true) (input target : Row n) :
   · intro upper w p valid base cells body fits
     exact (r.drive_safe ok p valid base cells input body fits).mono upper (fun _ => id)
   · rintro all x ⟨hx,visible⟩
-    exact r.necessary target x r.calls visible
-      (all 0 witness (fun _ _ => ⟨fun _ m _ _ => decide_eq_true m,
-        fun _ _ _ _ => True.intro⟩) 0 (fun _ => 0) (fun _ => .ask x 0 .ret)
-        (fun _ _ => ⟨hx,fun _ => True.intro⟩))
+    have h := all 0 witness (fun c _ => r.witness_valid c) 0 (fun _ => 0)
+      (fun _ => Source.Decl.twice x (fun _ => .ret)) (fun _ _ => ⟨hx,fun _ => ⟨hx,fun _ => True.intro⟩⟩)
+    obtain ⟨_,eq⟩ := r.doubled x r.calls visible
+    rw [eq] at h
+    exact h.1
+
+/-- One fixed outer source handler consumes the sequence. It can send
+    new requests, resume directly, or reinstall itself on any shot.
+    The intermediate row is the least projection of the dictionary graph. -/
+theorem handled (ok : r.check = true) (d : StateRows.Source.Decl) (g : StateRows.Report)
+    (graph : g.check = true) (arms : d.precise g = true)
+    (input target : Row n) (s : Nat) (finish : List Nat → Nat) :
+    Sub (d.live g (r.output input)) target ↔
+    ∀ (w : Nat) (p : Use → Program w Nat Nat Nat),
+      (∀ c ∈ r.calls, (p c).Valid (r.stage c)) →
+      ∀ base cells body, (∀ c ∈ r.calls, safe input (body c)) →
+        safe target (d.interpret g s
+          ((r.drive p base cells body r.calls).bind fun xs => .ret (finish xs))) := by
+  constructor
+  · intro upper w p valid base cells body fits
+    apply (d.least g graph arms _ _ s).mp upper
+    exact StateRows.sequence (r.drive_safe ok p valid base cells input body fits)
+      fun _ => True.intro
+  · intro all
+    refine d.necessary g arms (r.output input) target s ?_
+    rintro x ⟨hx,visible⟩
+    have h := all 0 witness (fun c _ => r.witness_valid c) 0 (fun _ => 0)
+      (fun _ => Source.Decl.twice x (fun _ => .ret)) (fun _ _ => ⟨hx,fun _ => ⟨hx,fun _ => True.intro⟩⟩)
+    obtain ⟨_,eq⟩ := r.doubled x r.calls visible
+    rw [eq] at h
+    exact ⟨_,h⟩
+
+/-- One intermediate solution suffices for all the calls and all
+    resumptions of the fixed outer arm. -/
+theorem joint (ok : r.check = true) (d : StateRows.Source.Decl) (g : StateRows.Report)
+    (graph : g.check = true) (arms : d.precise g = true)
+    (input target : Row n) (s : Nat) (finish : List Nat → Nat) :
+    (∃ m, r.Models input m ∧
+      Sub (d.live g (fun x => ∃ y, m r.result y ∧ release y = x)) target) ↔
+    ∀ (w : Nat) (p : Use → Program w Nat Nat Nat),
+      (∀ c ∈ r.calls, (p c).Valid (r.stage c)) →
+      ∀ base cells body, (∀ c ∈ r.calls, safe input (body c)) →
+        safe target (d.interpret g s
+          ((r.drive p base cells body r.calls).bind fun xs => .ret (finish xs))) := by
+  rw [← r.handled ok d g graph arms input target s finish]
+  constructor
+  · rintro ⟨m,adm,cover⟩ x h
+    refine cover x (d.mono g (input := r.output input) ?_ x h)
+    intro y hy
+    obtain ⟨z,hit,rfl⟩ := (r.projection ok input y).mp hy
+    exact ⟨z,r.graph.minimal _ _ adm _ _ hit,rfl⟩
+  · intro upper
+    exact ⟨_,r.graph.admissible _ _,fun x h =>
+      upper x (d.mono g (fun y => (r.projection ok input y).mpr) x h)⟩
 
 end Report
 

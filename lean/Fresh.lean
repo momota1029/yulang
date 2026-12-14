@@ -81,6 +81,7 @@ import Fresh.ScriptIndexRole
 import Fresh.ScriptAttachedRole
 import Fresh.ScriptMethodBody
 import Fresh.ScriptDictionaryRows
+import Fresh.ScriptArmRows
 import Fresh.ScriptIndexResume
 import Fresh.ScriptCollectorCheck
 import Fresh.ScriptEach
