@@ -108,6 +108,11 @@ impl Plan {
 
 impl Ty {
     fn formals<'a>(&'a self, vars: &mut HashMap<Id, (usize, &'a Permission)>) {
+        if let Self::Product(fields) = self {
+            for item in fields.values() {
+                item.formals(vars);
+            }
+        }
         if let Self::Arrow(a, row, b) = self {
             a.formals(vars);
             for atom in &row.result {

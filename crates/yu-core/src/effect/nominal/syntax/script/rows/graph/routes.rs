@@ -51,6 +51,13 @@ impl Graph {
                     inputs.push(a.latent);
                 }
                 work.extend([(a.input, !pos), (a.output, pos)]);
+            } else if let Some(fields) = self.products.get(&i) {
+                work.extend(
+                    fields
+                        .iter()
+                        .filter(|(k, _)| pos || self.requires(i, k))
+                        .map(|(_, &child)| (child, pos)),
+                );
             }
         }
         for src in inputs {

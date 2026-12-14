@@ -16,6 +16,7 @@ pub(super) struct Arrow {
 #[derive(Clone, Default)]
 struct Port {
     arrow: Option<Arrow>,
+    needs_arrow: bool,
     lower: Bound,
     upper: Option<Bound>,
     before: Vec<Id>,
@@ -24,6 +25,9 @@ struct Port {
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     ports: Vec<Port>,
+    pub products: HashMap<Id, Product<Id>>,
+    pub provided: HashSet<Id>,
+    required: HashMap<Id, HashSet<Field>>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
     rows: Vec<Vec<Id>>,
@@ -122,6 +126,11 @@ impl Graph {
     }
 
     pub fn callable(&mut self, i: Id) -> Arrow {
+        self.ports[i].needs_arrow = true;
+        self.materialize(i)
+    }
+
+    fn materialize(&mut self, i: Id) -> Arrow {
         if let Some(a) = self.ports[i].arrow {
             return a;
         }
@@ -142,6 +151,10 @@ impl Graph {
 
     pub fn emissions(&self) -> usize {
         self.operations.len()
+    }
+
+    pub fn empty_receiver(&self, row: Id) -> bool {
+        self.rows[row].is_empty() && !self.operations.iter().any(|(id, _)| *id == row)
     }
 
     // A fresh argument sink with no incoming edges, no local emissions
@@ -190,8 +203,11 @@ impl Graph {
     pub fn solve(&mut self) -> Option<bool> {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
-        let mut shapes = shape::Classes::new(self.ports.iter().map(|p| p.arrow));
-        shapes.close(self.pending.clone())?;
+        let mut shapes = shape::Classes::new(self.ports.iter().map(|p| p.arrow), &self.products);
+        let mut width = width::Width::new(self);
+        if shapes.close(self.pending.clone()).is_none() {
+            return self.product_conflict(&self.pending).then_some(false);
+        }
         let mut class = (0..self.ports.len()).collect::<Vec<_>>();
         let mut seen = HashSet::new();
         while let Some((s, t)) = self.pending.pop_front() {
@@ -206,7 +222,7 @@ impl Graph {
                         if class.len() > shapes.len() + super::TREE_LIMIT {
                             return None;
                         }
-                        self.callable(v);
+                        self.materialize(v);
                         class.extend([skeleton.input, skeleton.output]);
                     }
                 }
@@ -215,16 +231,23 @@ impl Graph {
                 self.flow(b.input, a.input);
                 self.flow(a.output, b.output);
                 self.forward(a.latent, b.latent);
+            } else if let Some(fields) = shapes.product(class[s]) {
+                width.align(self, s, t, fields, &mut class, shapes.len())?;
             } else {
                 self.ports[t].before.push(s);
             }
         }
         // Reject concrete shape conflicts in this fragment. An arbitrary
         // unknown value still accepts any lower, including an arrow.
-        for p in &self.ports {
-            if p.arrow.is_some() && (p.lower != Bound::default() || p.upper.is_some()) {
-                return None;
+        for (i, p) in self.ports.iter().enumerate() {
+            if (p.arrow.is_some() || self.products.contains_key(&i))
+                && (p.lower != Bound::default() || p.upper.is_some())
+            {
+                return self.product_conflict(&seen).then_some(false);
             }
+        }
+        if !width.finish(self) {
+            return Some(false);
         }
         let mut work: VecDeque<_> = self
             .ports
@@ -255,6 +278,7 @@ impl Graph {
 mod computation;
 mod project;
 mod routes;
+mod width;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {
     let mut seen = HashSet::new();

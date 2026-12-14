@@ -1,0 +1,274 @@
+//! Structural value flow and latent effect rows share one SCC solver.
+use super::*;
+
+const EFFECTS: &str = "act ask:
+    our get: () -> int
+act log:
+    our emit: () -> int
+my fetch x = ask::get()
+my send x = log::emit()
+my inside(a: [ask] _) = catch a: ask::get(), k -> 1
+my outside(a: [ask] _) = catch a: ask::get(), k -> 2
+";
+const RUN: &str = "{run: 'a -> ['e] 'b} -> 'a -> ['e] 'b";
+
+#[test]
+fn opening_a_product_connects_only_the_selected_callback() {
+    let src = format!(
+        "{EFFECTS}our pack f g = (f,g)
+our unpack ((f,g)) x = f x
+our through x = unpack (pack fetch send) x
+our store f g = {{run: f, other: g}}
+our use_run r x = r.run x
+our selected x = use_run (store fetch send) x
+our via_pattern {{run}} x = inside (run x)
+our local r x = {{
+    my {{run}} = r
+    run x
+}}
+our chosen x = via_pattern (store fetch send) x
+our caught x = outside (chosen x)
+outside (through 1)
+outside (selected 1)
+caught 1
+outside (local (store fetch send) 1)"
+    );
+    check(
+        &src,
+        &[
+            ("pack", "'a -> 'b -> ('a, 'b)"),
+            ("unpack", "('a -> ['e] 'b, any) -> 'a -> ['e] 'b"),
+            ("through", "any -> [ask] int"),
+            ("store", "'a -> 'b -> {other: 'b, run: 'a}"),
+            ("use_run", RUN),
+            ("selected", "any -> [ask] int"),
+            (
+                "via_pattern",
+                "{run: 'a -> ['e] 'b} -> 'a -> ['e] ('b | int)",
+            ),
+            ("local", RUN),
+            ("chosen", "any -> [ask] int"),
+            ("caught", "any -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["2", "2", "2", "2"]
+    );
+}
+
+#[test]
+fn callback_positions_keep_independent_signed_inputs() {
+    use yu_core::effect::{Mark, infer::Row};
+    let src = "our both r x = (r.right x, r.left x)";
+    check(
+        src,
+        &[(
+            "both",
+            "{left: 'a -> ['e] 'b, right: 'a -> ['e1] 'c} -> 'a -> ['e, 'e1] ('c, 'b)",
+        )],
+    );
+    let script = compile(src);
+    let left: Row = [Mark {
+        parent: 5,
+        op: 7,
+        weight: vec![-2],
+    }]
+    .into();
+    let right: Row = [Mark {
+        parent: 5,
+        op: 7,
+        weight: vec![3],
+    }]
+    .into();
+    let out = script.schemes()[0]
+        .1
+        .activate(&[left.clone(), right.clone()], &[Row::new(), Row::new()])
+        .unwrap();
+    assert_eq!(out.steps, [Row::new(), &left | &right]);
+    assert_eq!(out.protected[0].iter().next().unwrap().weight, [1, -2]);
+    assert_eq!(out.protected[1].iter().next().unwrap().weight, [1, 3]);
+}
+
+#[test]
+fn nested_fields_and_computation_arguments_are_distinct() {
+    check(
+        "our nest {inner: {run}} x = run x
+our call r x = r.inner.run x
+our pair ((f,g)) x = f (g x)
+our chain r x = r.run (r.fetch x)",
+        &[
+            ("nest", "{inner: {run: 'a -> ['e] 'b}} -> 'a -> ['e] 'b"),
+            ("call", "{inner: {run: 'a -> ['e] 'b}} -> 'a -> ['e] 'b"),
+            (
+                "pair",
+                "('a ['e] -> ['d] 'b, 'c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b",
+            ),
+            (
+                "chain",
+                "{fetch: 'a -> ['e] 'b, run: 'b ['e] -> ['d] 'c} -> 'a -> ['d, 'e?] 'c",
+            ),
+        ],
+    );
+    let src = format!(
+        "{EFFECTS}our staged(f, g: _ -> [_] _, x: [_] _) = {{run: f,}}.run g(x)
+my id x = x
+staged(id, inside, ask::get())
+staged(inside, id, ask::get())"
+    );
+    check(&src, &[("staged", STAGED)]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["1", "1"]);
+}
+
+#[test]
+fn discarded_fields_are_strict_but_the_leftmost_callback_wins() {
+    let src = format!(
+        "{EFFECTS}our strict x = {{run: fetch, run: log::emit(),}}.run x
+our ordered x = {{..{{run: fetch,}}, run: send}}.run x
+my handle_log(a: [log] _) = catch a: log::emit(), k -> 99
+handle_log (outside (strict 0))
+outside (ordered 0)"
+    );
+    check(
+        &src,
+        &[
+            ("strict", "any -> [ask, log] int"),
+            ("ordered", "any -> [ask] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["99", "2"]
+    );
+}
+
+#[test]
+fn joins_only_promise_fields_present_on_every_path() {
+    check(
+        "our maybe r b = (r.a, if b: r else: ({a: 1, extra: true}))
+our direct r b = (if b: r else: ({a: 1, extra: true})).extra
+our both b = if b: ({x: true, a: 1}) else: ({b: 2, x: false})",
+        &[
+            ("maybe", "{a: 'a} -> bool -> ('a, {a: ('a | int)})"),
+            ("direct", "{extra: 'a} -> bool -> ('a | bool)"),
+            ("both", "bool -> {x: bool}"),
+        ],
+    );
+    let src = "our read r = r.a
+our bad b = read (if b: ({a: 1, x: 2}) else: ({x: 3,}))";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn explicit_mismatches_in_unused_bodies_are_not_opaque_schemes() {
+    for source in [
+        "our pair ((x,y)) = x\nour bad x = pair (x,)",
+        "our get r = r.run 0\nour bad x = get {run:1,}",
+        "our foo x = {x:1,}\nour bad x = (foo x).x 0",
+        "our wrong x = (x,).1",
+        "our get r = r.run\nour bad x = get 1",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+    }
+}
+
+#[test]
+fn fields_precede_methods_and_the_call_belongs_to_the_next_receiver() {
+    let src = "act p:
+    our get: () -> int
+    our stop(a: [p] _) = catch a:
+        get(), k -> 42
+        v -> v
+my fetch x = p::get()
+my mk x = {run: fetch,}
+our field x = {stop: x,}.stop
+our lookup r = r.stop
+our method x = (mk x).run(x).stop
+method 1
+field true";
+    check(
+        src,
+        &[
+            ("field", "'a -> 'a"),
+            ("lookup", "{stop: 'a} -> 'a"),
+            ("method", "any -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["42", "true"]
+    );
+}
+
+#[test]
+fn products_cross_recursive_edges_without_losing_visibility() {
+    let src = format!(
+        "{EFFECTS}our left r x b = if b: r.run x else: right r x
+our right r x = left r x true
+our done x = right {{run: fetch,}} x
+outside (done 0)"
+    );
+    check(
+        &src,
+        &[
+            ("left", "{run: 'a -> ['e] 'b} -> 'a -> bool -> ['e] 'b"),
+            ("right", RUN),
+            ("done", "any -> [ask] int"),
+        ],
+    );
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["2"]);
+    let protected = format!(
+        "{EFFECTS}our alt r n = if n == 0: inside (r.run 1) else: alt r (n - 1)
+outside (alt {{run:fetch,}} 3)"
+    );
+    assert_eq!(
+        compile(&protected).run(&mut Vec::new(), 128).unwrap(),
+        ["2"]
+    );
+}
+
+#[test]
+fn recursive_moves_read_all_fields_before_writing_any_destination() {
+    let src = "our countdown p = if p.n == 0: p.x - p.y else: countdown {x:p.y, y:p.x, n:p.n - 1}
+countdown {x: 10, y: 3, n: 10001}
+our swap p b = if b: p.0 - p.1 else: swap (p.1,p.0) true
+swap (10, 3) false
+our test p = if p.a == 0: p.b else: 1 + test {a: p.a - 1, b: p.b}
+test {a:3, b:6}";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["-7", "-7", "9"]
+    );
+}
+
+#[test]
+fn singleton_tuple_is_distinct_from_grouping_even_in_an_export() {
+    let src = "our one x = (x,)
+our unwrap ((x,)) = x
+our project f x = (f,).0 x
+our data = {z: (true,), a: 1}
+one 1
+unwrap data.z";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("'a -> ('a,)"));
+    assert_eq!(types[1].1.as_deref(), Some("('a,) -> 'a"));
+    assert_eq!(types[2].1.as_deref(), Some(APPLY));
+    assert_eq!(types[3].1.as_deref(), Some("{a: int, z: (bool,)}"));
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(1,)", "true"]
+    );
+}

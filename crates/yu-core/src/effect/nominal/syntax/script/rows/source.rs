@@ -6,6 +6,8 @@ use super::super::super::{
 };
 use super::*;
 mod handler;
+mod products;
+use super::super::product as syntax;
 pub(in super::super) use handler::{Arm, Clause, Handler};
 
 pub(super) fn component(
@@ -24,6 +26,11 @@ pub(super) fn component(
             let id = g.port();
             match param {
                 Param::Unit => g.require(id, Bound::UNIT),
+                Param::Pattern { node, .. }
+                    if node.first_child()?.kind() != K::IdentifierPattern =>
+                {
+                    products::bind(&mut g, &mut params, node, id)?;
+                }
                 Param::Pattern { node, .. } => {
                     let mut parts = node.children();
                     let head = parts.next().filter(|h| h.kind() == K::IdentifierPattern)?;
@@ -129,8 +136,7 @@ pub(super) fn component(
         let out = source.expr(&f.body, *now)?;
         g.flow(out, *result);
     }
-    handler::resolve(d, &locals, &mut g, dots, schedule)?;
-    if !g.solve()? {
+    if !handler::resolve(d, &locals, &mut g, dots, schedule)? || !g.solve()? {
         return Some(Err(mismatch(&fs[0].body)));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
@@ -197,13 +203,12 @@ struct Source<'a, 'lib> {
 impl Source<'_, '_> {
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
         match n.kind() {
+            K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),
             K::OperatorChain => self.chain(n, now),
-            K::ParenthesizedExpression if n.first_child().is_none() => {
-                Some(self.g.literal(Bound::UNIT))
-            }
-            K::ParenthesizedExpression | K::MlArgument => self.expr(&single(n).ok()?, now),
+            K::ParenthesizedExpression => self.parens(n, now),
+            K::MlArgument => self.expr(&single(n).ok()?, now),
             K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
             K::FloatLiteral => Some(self.g.literal(Bound::scalar(Base::Float))),
             K::StringLiteral if n.first_child().is_none() => {
@@ -254,9 +259,7 @@ impl Source<'_, '_> {
             };
             if item.kind() == K::BindingStatement {
                 let [header, body] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
-                let name =
-                    identifier(&one(&one(&header, K::Pattern).ok()?, K::IdentifierPattern).ok()?)
-                        .ok()?;
+                let pattern = one(&header, K::Pattern).ok()?;
                 let rhs = single(&body).ok()?;
                 if let Ok(head) = strip(&rhs).and_then(|c| one(&c, K::IdentifierExpression))
                     && let Ok(key) = identifier(&head)
@@ -266,9 +269,7 @@ impl Source<'_, '_> {
                     return None;
                 }
                 let id = local.expr(&rhs, now)?;
-                if name != "_" {
-                    env.insert(name, id);
-                }
+                products::bind(self.g, &mut env, &pattern, id)?;
                 result = None;
             } else {
                 result = Some(local.expr(&item, now)?);
@@ -333,38 +334,47 @@ impl Source<'_, '_> {
         }
     }
 
-    fn operand(&mut self, mut nodes: Vec<Node>, now: Id) -> Option<Id> {
-        if nodes.last().is_some_and(|node| node.kind() == K::FieldTail) {
-            if self.in_arm {
-                return None;
-            }
-            let field = nodes.pop()?;
-            let name = identifier(&field).ok()?;
-            if name == "show"
-                || self.d.attached.has(&name)
-                || self.d.methods.keys().any(|(_, key)| key == &name)
-            {
-                return None;
-            }
-            let action = self.g.row();
-            let value = self.apply(nodes, action)?;
+    fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
+        // Each dot delimits exactly its receiver. In r.run(x).stop the
+        // invocation contributes to the second receiver, never the first.
+        let mut actions: Vec<_> = nodes
+            .iter()
+            .filter(|n| n.kind() == K::FieldTail)
+            .map(|_| self.g.row())
+            .collect();
+        let Some(mut action) = actions.pop() else {
+            return self.apply(nodes, now);
+        };
+        let mut parts = nodes.into_iter().peekable();
+        let head = std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail)).collect();
+        let mut value = self.apply(head, action)?;
+        while let Some(field) = parts.next() {
+            let out = actions.pop().unwrap_or(now);
+            let key = if let Some(index) = syntax::index(&field) {
+                Field::Index(index)
+            } else {
+                Field::Name(identifier(&field).ok()?)
+            };
             let result = self.g.port();
             self.dots.push(handler::Dot {
                 owner: self.owner,
                 site: field.text_range().start().into(),
-                name,
+                key,
+                in_arm: self.in_arm,
                 action,
                 value,
-                now,
+                now: out,
                 result,
             });
-            return Some(result);
+            let args = std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail));
+            value = self.arguments(result, args, out)?;
+            action = out;
         }
-        self.apply(nodes, now)
+        Some(value)
     }
 
     fn argument(&mut self, f: Id, node: &Node, now: Id) -> Option<Id> {
-        self.application(f, now, |source, row| source.expr(node, row))
+        self.application(f, now, |source, row| source.actual(node, row))
     }
 
     fn application(
@@ -402,7 +412,7 @@ impl Source<'_, '_> {
                 return self.handle(h, action, value, now, false);
             }
         }
-        let mut f = if let Some(path) = parts.next_if(|p| p.kind() == K::PathTail) {
+        let f = if let Some(path) = parts.next_if(|p| p.kind() == K::PathTail) {
             if head.kind() != K::IdentifierExpression {
                 return None;
             }
@@ -444,6 +454,10 @@ impl Source<'_, '_> {
         } else {
             self.expr(&head, now)?
         };
+        self.arguments(f, parts, now)
+    }
+
+    fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
         for arg in parts {
             match arg.kind() {
                 K::MlArgument | K::ColonApplicationTail => {

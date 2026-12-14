@@ -23,7 +23,8 @@ pub(in super::super::super) struct Handler {
 }
 
 pub(super) struct Dot {
-    pub name: String,
+    pub key: Field,
+    pub in_arm: bool,
     pub owner: usize,
     pub site: u32,
     pub action: Id,
@@ -116,37 +117,96 @@ pub(super) fn resolve(
     g: &mut Graph,
     mut dots: Vec<Dot>,
     schedule: &mut Schedule,
-) -> Option<()> {
+) -> Option<bool> {
     while !dots.is_empty() {
+        // A name with no possible competing method already determines a
+        // projection. Feed this demand into the same solve as the patterns.
+        dots.retain(|dot| {
+            if let Field::Name(name) = &dot.key
+                && !value_method(d, name)
+                && !d.effects.catalog.has_method(name)
+            {
+                g.require_field(dot.value, name.clone(), dot.result);
+                g.include(dot.action, dot.now);
+                return false;
+            }
+            true
+        });
+        if dots.is_empty() {
+            break;
+        }
         let mut solved = g.clone();
         if !solved.solve()? {
-            return None;
+            return Some(false);
         }
         let mut pending = Vec::new();
         let mut selected = Vec::new();
+        let mut projected = false;
         for dot in dots {
             if let Some(h) = schedule.frozen.get(&dot.site) {
                 selected.push((dot, h.clone()));
                 continue;
             }
-            if !solved.effect_receiver(dot.value) {
+            if let Some(items) = solved.products.get(&dot.value)
+                && items.contains_key(&dot.key)
+            {
+                match dot.key {
+                    Field::Name(name) => g.require_field(dot.value, name, dot.result),
+                    Field::Index(i) => {
+                        // The arity comes from the solved receiver. Port
+                        // numbers created by the snapshot are private to it.
+                        let fields = (0..items.len())
+                            .map(|k| (Field::Index(k), if k == i { dot.result } else { g.port() }))
+                            .collect();
+                        let demand = g.port();
+                        g.product(demand, fields, false);
+                        g.flow(dot.value, demand);
+                    }
+                }
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
+            let Field::Name(name) = &dot.key else {
+                if solved.products.contains_key(&dot.value) {
+                    return Some(false);
+                }
+                pending.push(dot);
+                continue;
+            };
+            if dot.in_arm || value_method(d, name) || !solved.effect_receiver(dot.value) {
                 pending.push(dot);
                 continue;
             }
             let parents = solved.known(dot.action, &d.effects.catalog);
-            if let Some(h) = d
-                .effects
-                .catalog
-                .inferred_method(&dot.name, parents.into_iter())
-            {
+            if let Some(h) = d.effects.catalog.inferred_method(name, parents.into_iter()) {
                 schedule.frozen.insert(dot.site, h.clone());
                 selected.push((dot, h));
             } else {
                 pending.push(dot);
             }
         }
-        if selected.is_empty() {
-            return None;
+        if !projected && selected.is_empty() {
+            // A plain value has no receiver computation to supply a
+            // competing effect method. An open callback is different:
+            // lack of a visible parent is not a proof of an empty row.
+            let waiting: std::collections::HashSet<_> = pending.iter().map(|d| d.now).collect();
+            pending.retain(|dot| {
+                if let Field::Name(name) = &dot.key
+                    && !value_method(d, name)
+                    && !waiting.contains(&dot.action)
+                    && solved.empty_receiver(dot.action)
+                {
+                    g.require_field(dot.value, name.clone(), dot.result);
+                    g.include(dot.action, dot.now);
+                    projected = true;
+                    return false;
+                }
+                true
+            });
+            if !projected {
+                return None;
+            }
         }
         for (dot, h) in selected {
             let mut source = Source {
@@ -164,5 +224,11 @@ pub(super) fn resolve(
         }
         dots = pending;
     }
-    Some(())
+    Some(true)
+}
+
+fn value_method(d: &Driver<'_>, name: &str) -> bool {
+    matches!(name, "show" | "throw")
+        || d.attached.has(name)
+        || d.methods.keys().any(|(_, key)| key == name)
 }

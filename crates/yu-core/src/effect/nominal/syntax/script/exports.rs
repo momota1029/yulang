@@ -13,6 +13,7 @@ pub(in super::super) enum Projection {
     Function(usize),
     Open(Arc<Scheme>),
     Tuple(Vec<Projection>),
+    Record(Vec<(String, Projection)>),
     Unknown,
 }
 
@@ -71,6 +72,16 @@ impl Projection {
             Data::Tuple(items) if items.len() <= *remaining => {
                 Self::Tuple(items.iter().map(|x| Self::value(x, remaining)).collect())
             }
+            Data::Record(None, items) if items.len() <= *remaining => {
+                let mut fields: Vec<_> = items.iter().collect();
+                fields.sort_unstable_by_key(|(key, _)| *key);
+                Self::Record(
+                    fields
+                        .into_iter()
+                        .map(|(key, v)| (key.clone(), Self::value(v, remaining)))
+                        .collect(),
+                )
+            }
             Data::Restricted(_, x) => Self::value(x, remaining),
             _ => Self::Unknown,
         }
@@ -87,7 +98,15 @@ impl Projection {
                     .iter()
                     .map(|x| x.render(code))
                     .collect::<Option<Vec<_>>>()?;
-                Some(format!("({})", types.join(", ")))
+                let comma = if types.len() == 1 { "," } else { "" };
+                Some(format!("({}{comma})", types.join(", ")))
+            }
+            Self::Record(fields) => {
+                let items = fields
+                    .iter()
+                    .map(|(k, x)| Some(format!("{k}: {}", x.render(code)?)))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(format!("{{{}}}", items.join(", ")))
             }
             Self::Function(i) => {
                 let s = code.signature(*i)?;

@@ -6,6 +6,9 @@ use std::{
 };
 use yu_core::effect::nominal::syntax::{Cause, Prelude, script::Script};
 
+#[path = "script_rows/products.rs"]
+mod products;
+
 fn compile(source: &str) -> Script {
     Prelude::standard()
         .unwrap()

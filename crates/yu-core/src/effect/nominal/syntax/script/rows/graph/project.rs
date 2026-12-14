@@ -92,6 +92,17 @@ impl Boundary {
             }
             self.scan(g, a.input, !pos, left, depth + 1)?;
             self.scan(g, a.output, pos, left, depth + 1)?;
+        } else if let Some(fields) = g.products.get(&i) {
+            // Sharing a skeleton with the other branch of a join
+            // does not itself constrain a parameter to be a product.
+            if !pos && !g.required.contains_key(&i) {
+                return None;
+            }
+            for (key, &item) in fields {
+                if pos || g.requires(i, key) {
+                    self.scan(g, item, pos, left, depth + 1)?;
+                }
+            }
         } else if !pos {
             self.values.entry(g.value_root(i)).or_default().push(i);
         }
@@ -130,6 +141,14 @@ impl Boundary {
                 Box::new(self.read(g, a.input, !pos)),
                 ArrowRows { argument, result },
                 Box::new(self.read(g, a.output, pos)),
+            )
+        } else if let Some(fields) = g.products.get(&i) {
+            Ty::Product(
+                fields
+                    .iter()
+                    .filter(|(key, _)| pos || g.requires(i, key))
+                    .map(|(key, &item)| (key.clone(), self.read(g, item, pos)))
+                    .collect(),
             )
         } else if pos {
             let mut vars = Vec::new();

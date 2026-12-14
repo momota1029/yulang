@@ -2,6 +2,57 @@
 //! only the leaves. Record patterns evaluate missing defaults left to right.
 use super::*;
 
+pub(super) fn comma(n: &Node) -> bool {
+    tokens(n).any(|t| t.text() == ",")
+}
+
+pub(super) fn record_literal(n: &Node) -> bool {
+    n.first_child().is_none()
+        || n.children().any(|item| {
+            item.kind() == K::RecordExpressionSpreadItem
+                || item.kind() == K::BlockStatementSeparator && comma(&item)
+        })
+}
+
+pub(super) fn argument_record(arg: &Node) -> Option<Node> {
+    if arg.kind() == K::BracedStatementBlockExpression {
+        return Some(arg.clone());
+    }
+    let block = one(arg, K::BracedStatementBlockExpression).ok()?;
+    block
+        .children()
+        .all(|n| {
+            n.kind() == K::BlockStatementSeparator
+                || n.first_child()
+                    .and_then(|c| c.last_child())
+                    .is_some_and(|c| c.kind() == K::ColonApplicationTail)
+        })
+        .then_some(block)
+}
+
+// A missing key denotes a spread. Both passes must evaluate a hidden
+// field's expression before applying the left-biased merge (§4.3).
+pub(super) fn entry(stmt: &Node) -> Check<(Option<String>, Node)> {
+    if stmt.kind() == K::RecordExpressionSpreadItem {
+        return Ok((None, one(stmt, K::OperatorChain)?));
+    }
+    let chain = one(stmt, K::OperatorChain)?;
+    if let Ok(id) = one(&chain, K::IdentifierExpression) {
+        return Ok((Some(identifier(&id)?), id));
+    }
+    let [id, tail] =
+        super::super::children(&chain, [K::IdentifierExpression, K::ColonApplicationTail])?;
+    Ok((Some(identifier(&id)?), single(&tail)?))
+}
+
+pub(super) fn index(field: &Node) -> Option<usize> {
+    tokens(field)
+        .find(|t| t.kind() == K::Integer)?
+        .text()
+        .parse()
+        .ok()
+}
+
 impl Data {
     pub(super) fn unit() -> Self {
         Self::Tuple(Rc::from([]))
@@ -103,6 +154,9 @@ impl Driver<'_> {
                     }
                     parts.push(self.render(x, site, debug)?);
                 }
+                if xs.len() == 1 && matches!(value, Data::Tuple(_)) {
+                    parts.push(text(","));
+                }
                 parts.push(text(right));
                 Ok(join(parts.into_iter()))
             }
@@ -116,20 +170,16 @@ impl Driver<'_> {
             .children()
             .filter(|n| n.kind() != K::BlockStatementSeparator)
         {
-            let chain = one(&stmt, K::OperatorChain)?;
-            let (id, v) = if let Ok(id) = one(&chain, K::IdentifierExpression) {
-                let value = self.expr(env, &id)?;
-                (id, value)
+            let (name, rhs) = entry(&stmt)?;
+            let value = self.expr(env, &rhs)?;
+            if let Some(name) = name {
+                fields.entry(name).or_insert(value);
+            } else if let Data::Record(None, rest) = value {
+                for (key, item) in Rc::unwrap_or_clone(rest) {
+                    fields.entry(key).or_insert(item);
+                }
             } else {
-                let [id, tail] = super::super::children(
-                    &chain,
-                    [K::IdentifierExpression, K::ColonApplicationTail],
-                )?;
-                (id, self.expr(env, &single(&tail)?)?)
-            };
-            let name = identifier(&id)?;
-            if fields.insert(name.clone(), v).is_some() {
-                return Err(error(&id, Cause::Duplicate(name)));
+                return Err(mismatch(&rhs));
             }
         }
         Ok(Data::Record(None, Rc::new(fields)))
@@ -194,7 +244,9 @@ impl Driver<'_> {
                 }
             }
             K::ParenthesizedPattern => {
-                if let Ok(inner) = one(&first, K::Pattern) {
+                if !comma(&first)
+                    && let Ok(inner) = one(&first, K::Pattern)
+                {
                     return self.bind(env, &inner, arg, site);
                 }
                 let Data::Tuple(items) = arg else {

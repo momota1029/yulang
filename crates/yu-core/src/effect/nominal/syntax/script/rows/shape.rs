@@ -1,19 +1,25 @@
-//! Acyclic arrow skeletons. Unite only the shape of related ports.
+//! Acyclic value skeletons. Unite only the shape of related ports.
 //! Their scalar bounds and effect variables remain directional.
 use super::graph::{Arrow, Id};
-use std::collections::VecDeque;
+use super::{Product, product};
+use std::collections::{HashMap, VecDeque};
 
 pub(super) struct Classes {
     parent: Vec<Id>,
     shape: Vec<Option<Arrow>>,
+    products: HashMap<Id, Product<Id>>,
 }
 
 impl Classes {
-    pub fn new(shapes: impl Iterator<Item = Option<Arrow>>) -> Self {
+    pub fn new(
+        shapes: impl Iterator<Item = Option<Arrow>>,
+        products: &HashMap<Id, Product<Id>>,
+    ) -> Self {
         let shape: Vec<_> = shapes.collect();
         Self {
             parent: (0..shape.len()).collect(),
             shape,
+            products: products.clone(),
         }
     }
 
@@ -33,6 +39,22 @@ impl Classes {
         self.shape[self.parent[i]]
     }
 
+    pub fn product(&self, i: Id) -> Option<&Product<Id>> {
+        self.products.get(&self.parent[i])
+    }
+
+    fn children(&self, i: Id) -> impl Iterator<Item = Id> + '_ {
+        self.shape[i]
+            .into_iter()
+            .flat_map(|a| [a.input, a.output])
+            .chain(
+                self.products
+                    .get(&i)
+                    .into_iter()
+                    .flat_map(|p| p.values().copied()),
+            )
+    }
+
     pub fn close(&mut self, mut work: VecDeque<(Id, Id)>) -> Option<()> {
         while let Some((x, y)) = work.pop_front() {
             let (x, y) = (self.root(x), self.root(y));
@@ -48,6 +70,24 @@ impl Classes {
                 (None, b) => self.shape[x] = b,
                 _ => {}
             }
+            if let Some(right) = self.products.remove(&y) {
+                if let Some(left) = self.products.get_mut(&x) {
+                    if product::tuple(left) != product::tuple(&right)
+                        || product::tuple(left) && left.len() != right.len()
+                    {
+                        return None;
+                    }
+                    for (key, v) in right {
+                        if let Some(&u) = left.get(&key) {
+                            work.push_back((u, v));
+                        } else {
+                            left.insert(key, v);
+                        }
+                    }
+                } else {
+                    self.products.insert(x, right);
+                }
+            }
         }
         for i in 0..self.len() {
             self.parent[i] = self.root(i);
@@ -56,24 +96,24 @@ impl Classes {
         // walking all paths in their tree expansion.
         let mut degree = vec![0; self.len()];
         for i in 0..self.len() {
-            if self.parent[i] == i
-                && let Some(a) = self.shape[i]
-            {
-                degree[self.parent[a.input]] += 1;
-                degree[self.parent[a.output]] += 1;
+            if self.parent[i] == i {
+                if self.shape[i].is_some() && self.products.contains_key(&i) {
+                    return None;
+                }
+                for k in self.children(i) {
+                    degree[self.parent[k]] += 1;
+                }
             }
         }
         let mut stack: Vec<_> = (0..self.len())
             .filter(|&i| self.parent[i] == i && degree[i] == 0)
             .collect();
         while let Some(i) = stack.pop() {
-            if let Some(a) = self.shape[i] {
-                for k in [a.input, a.output] {
-                    let j = self.parent[k];
-                    degree[j] -= 1;
-                    if degree[j] == 0 {
-                        stack.push(j);
-                    }
+            for k in self.children(i) {
+                let j = self.parent[k];
+                degree[j] -= 1;
+                if degree[j] == 0 {
+                    stack.push(j);
                 }
             }
         }

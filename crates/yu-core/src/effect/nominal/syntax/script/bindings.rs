@@ -32,6 +32,9 @@ impl Param {
             if group.first_child().is_none() {
                 return Self::Unit;
             }
+            if product::comma(&group) {
+                break;
+            }
             let Ok(inner) = one(&group, K::Pattern) else {
                 break;
             };

@@ -34,6 +34,24 @@ assert.deepEqual(staged.types, [
     ["named", "('a ['e] -> ['d] 'b) -> ('c -> ['e[ask]] 'a) -> 'c -> ['d, 'e?] 'b"],
 ]);
 assert.deepEqual(staged.roots, ["10", "10"]);
+const products = run(`act ask:
+    our get: () -> int
+act log:
+    our emit: () -> int
+my fetch x = ask::get()
+my send x = log::emit()
+my outside(a: [ask] _) = catch a: ask::get(), k -> 2
+our call r x = r.run x
+our pair ((f,g)) x = f (g x)
+our selected x = call {run: fetch, other: send} x
+outside (selected 0)`);
+assert.equal(products.error, null);
+assert.deepEqual(products.types, [
+    ["call", "{run: 'a -> ['e] 'b} -> 'a -> ['e] 'b"],
+    ["pair", "('a ['e] -> ['d] 'b, 'c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b"],
+    ["selected", "any -> [ask] int"],
+]);
+assert.deepEqual(products.roots, ["2"]);
 const recursive = run(`act ask:
     our get: () -> int
 my inner(x: [ask] _) = catch x: ask::get(), k -> 10

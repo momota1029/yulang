@@ -210,17 +210,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn argument_value(&mut self, env: &mut Env, arg: Node) -> Check<Data> {
-        if arg.kind() == K::BracedStatementBlockExpression {
-            return self.record(env, &arg);
-        }
-        if let Ok(block) = one(&arg, K::BracedStatementBlockExpression)
-            && block.children().all(|n| {
-                n.kind() == K::BlockStatementSeparator
-                    || n.first_child()
-                        .and_then(|c| c.last_child())
-                        .is_some_and(|c| c.kind() == K::ColonApplicationTail)
-            })
-        {
+        if let Some(block) = product::argument_record(&arg) {
             return self.record(env, &block);
         }
         Ok(self.expr(env, &arg)?.protected(env))

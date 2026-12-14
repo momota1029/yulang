@@ -13,6 +13,8 @@ mod computation;
 mod display;
 use computation::{Plan, Transfer};
 mod graph;
+mod product;
+use product::{Field, Product};
 mod shape;
 mod signed;
 mod source;
@@ -31,6 +33,7 @@ enum Ty {
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
     Arrow(Box<Ty>, ArrowRows, Box<Ty>),
+    Product(Product<Ty>),
 }
 
 #[derive(Debug)]
@@ -110,7 +113,7 @@ impl Bound {
 
 impl Scheme {
     fn instantiate(&self, g: &mut Graph) -> Id {
-        Instance::default().open(g, &self.ty)
+        Instance::default().open(g, &self.ty, true)
     }
 }
 
@@ -121,8 +124,17 @@ struct Instance {
 }
 
 impl Instance {
-    fn open(&mut self, g: &mut Graph, ty: &Ty) -> Id {
+    fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
+            Ty::Product(fields) => {
+                let id = g.port();
+                let items = fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.open(g, v, pos)))
+                    .collect();
+                g.product(id, items, pos);
+                id
+            }
             Ty::Input(i, upper) => {
                 let id = *self.values.entry(*i).or_insert_with(|| g.port());
                 if let Some(b) = upper {
@@ -139,8 +151,8 @@ impl Instance {
                 id
             }
             Ty::Arrow(dom, row, cod) => {
-                let input = self.open(g, dom);
-                let output = self.open(g, cod);
+                let input = self.open(g, dom, !pos);
+                let output = self.open(g, cod, pos);
                 let latent = g.row();
                 if let Some((i, grant)) = row.argument.as_deref() {
                     let r = *self.tails.entry(*i).or_insert_with(|| g.row());
@@ -173,7 +185,11 @@ impl Instance {
                         }
                     }
                 }
-                g.arrow(input, output, latent)
+                let id = g.arrow(input, output, latent);
+                if !pos {
+                    g.callable(id);
+                }
+                id
             }
         }
     }

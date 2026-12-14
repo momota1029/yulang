@@ -36,6 +36,10 @@ impl Methods {
 }
 
 impl Catalog {
+    pub(in super::super) fn has_method(&self, name: &str) -> bool {
+        self.methods.names.contains_key(name)
+    }
+
     pub(in super::super) fn inferred_method(
         &self,
         name: &str,

@@ -1,0 +1,121 @@
+//! Construct products strictly and keep the latent ports on each
+//! component. Destructuring a value imposes a demand on that value.
+use super::super::super::product as syntax;
+use super::*;
+
+pub(super) fn bind(
+    g: &mut Graph,
+    names: &mut HashMap<String, Id>,
+    pat: &Node,
+    value: Id,
+) -> Option<()> {
+    let head = single(pat).ok()?;
+    let mut fields = Product::new();
+    match head.kind() {
+        K::IdentifierPattern if tokens(&head).count() == 1 => {
+            let name = identifier(&head).ok()?;
+            if matches!(name.as_str(), "true" | "false") {
+                return None;
+            }
+            if name != "_" {
+                names.insert(name, value);
+            }
+            return Some(());
+        }
+        K::ParenthesizedPattern => {
+            if head.first_child().is_none() {
+                g.require(value, Bound::UNIT);
+                return Some(());
+            }
+            if !syntax::comma(&head)
+                && let Ok(p) = one(&head, K::Pattern)
+            {
+                return bind(g, names, &p, value);
+            }
+            for (i, p) in head.children().enumerate() {
+                let item = g.port();
+                bind(g, names, &p, item)?;
+                fields.insert(Field::Index(i), item);
+            }
+        }
+        K::RecordPattern => {
+            for field in head.children() {
+                if field.kind() != K::RecordPatternField {
+                    return None;
+                }
+                let key = identifier(&field).ok()?;
+                let item = g.port();
+                if field.first_child().is_some() {
+                    let p = one(&field, K::Pattern).ok()?;
+                    bind(g, names, &p, item)?;
+                } else if key != "_" {
+                    names.insert(key.clone(), item);
+                }
+                if fields.insert(Field::Name(key), item).is_some() {
+                    return None;
+                }
+            }
+        }
+        _ => return None,
+    }
+    let demand = g.port();
+    g.product(demand, fields, false);
+    g.flow(value, demand);
+    Some(())
+}
+
+impl Source<'_, '_> {
+    pub(super) fn parens(&mut self, n: &Node, now: Id) -> Option<Id> {
+        if n.first_child().is_none() {
+            return Some(self.g.literal(Bound::UNIT));
+        }
+        if !syntax::comma(n)
+            && let Ok(inner) = single(n)
+        {
+            return self.expr(&inner, now);
+        }
+        let mut items = Product::new();
+        for (i, field) in n.children().enumerate() {
+            items.insert(Field::Index(i), self.expr(&field, now)?);
+        }
+        let id = self.g.port();
+        self.g.product(id, items, true);
+        Some(id)
+    }
+
+    pub(super) fn record(&mut self, n: &Node, now: Id) -> Option<Id> {
+        let mut items = Product::new();
+        for stmt in n
+            .children()
+            .filter(|s| s.kind() != K::BlockStatementSeparator)
+        {
+            let (key, rhs) = syntax::entry(&stmt).ok()?;
+            let item = self.expr(&rhs, now)?;
+            if let Some(name) = key {
+                items.entry(Field::Name(name)).or_insert(item);
+            } else {
+                if !self.g.provided.contains(&item) {
+                    return None;
+                }
+                let source = self.g.products.get(&item)?;
+                if product::tuple(source) {
+                    return None;
+                }
+                for (k, &id) in source {
+                    items.entry(k.clone()).or_insert(id);
+                }
+            }
+        }
+        let id = self.g.port();
+        self.g.product(id, items, true);
+        Some(id)
+    }
+
+    pub(super) fn actual(&mut self, node: &Node, now: Id) -> Option<Id> {
+        if let Some(record) = syntax::argument_record(node) {
+            self.record(&record, now)
+        } else {
+            self.expr(node, now)
+        }
+    }
+}

@@ -5,6 +5,7 @@
 use super::*;
 
 mod invoke;
+mod products;
 use crate::effect::nominal::syntax::script::bindings::Definition;
 
 pub(super) struct Loop {
@@ -18,6 +19,7 @@ pub(super) struct Loop {
     pub(super) table: Option<late::Table>,
     initial: Env,
     params: Vec<(String, usize)>,
+    products: Vec<String>,
     transferable: bool,
 }
 
@@ -100,6 +102,8 @@ impl Driver<'_> {
         let mut names: Vec<_> = local.names.keys().cloned().collect();
         names.sort_unstable();
         let mut params = Vec::new();
+        let mut products = Vec::new();
+        let mut leaves = 4096;
         let mut transferable = true;
         let first = self.cells.len();
         let table = self.prepare_thunks(local, &names, site)?;
@@ -134,6 +138,13 @@ impl Driver<'_> {
                     params.push((name, slot));
                 }
                 Data::Tuple(t) if t.is_empty() => (),
+                Data::Tuple(_) | Data::Record(None, _) => {
+                    if self.prepare_product(value, &mut leaves, 0) {
+                        products.push(name);
+                    } else {
+                        transferable = false;
+                    }
+                }
                 // Static captures are reused only after checking their
                 // identity and permissions at each recursive call.
                 Data::Computation(_) => (),
@@ -162,6 +173,7 @@ impl Driver<'_> {
             transferable,
             table,
             params,
+            products,
         });
         let result = self.call_body(local, &f.body);
         let frame = self.effects.tails.pop().unwrap();
@@ -192,7 +204,8 @@ impl Driver<'_> {
 
 impl Loop {
     fn arguments(&self, local: &Env, effects: &Effects, site: &Node) -> Check<Vec<(Data, usize)>> {
-        self.params
+        let mut moves = self
+            .params
             .iter()
             .map(|(name, to)| {
                 let arg = local.get(name).ok_or_else(|| unsupported(site))?;
@@ -220,7 +233,18 @@ impl Loop {
                 };
                 Ok((value, *to))
             })
-            .collect()
+            .collect::<Check<Vec<_>>>()?;
+        if !self.products.is_empty() {
+            for name in &self.products {
+                let initial = self.initial.get(name).ok_or_else(|| unsupported(site))?;
+                let actual = local.get(name).ok_or_else(|| unsupported(site))?;
+                if !products::collect(initial, actual, local, effects, &mut moves) {
+                    return Err(unsupported(site));
+                }
+            }
+            moves.sort_unstable_by_key(|(_, to)| *to);
+        }
+        Ok(moves)
     }
 }
 

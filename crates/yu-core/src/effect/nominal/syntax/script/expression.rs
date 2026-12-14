@@ -132,21 +132,13 @@ impl Driver<'_> {
                     .children()
                     .map(|c| self.expr(env, &c))
                     .collect::<Check<Vec<_>>>()?;
-                if xs.len() == 1 {
+                if xs.len() == 1 && !product::comma(n) {
                     Ok(xs.pop().unwrap())
                 } else {
                     Ok(Data::Tuple(xs.into()))
                 }
             }
-            K::BracedStatementBlockExpression
-                if n.first_child().is_none()
-                    || n.children().any(|node| {
-                        node.kind() == K::BlockStatementSeparator
-                            && tokens(&node).any(|t| t.text() == ",")
-                    }) =>
-            {
-                self.record(env, n)
-            }
+            K::BracedStatementBlockExpression if product::record_literal(n) => self.record(env, n),
             K::BracedStatementBlockExpression | K::IndentedStatementBlock => self.block(env, n),
             _ => Err(unsupported(n)),
         }
@@ -577,6 +569,13 @@ impl Driver<'_> {
                         None
                     };
                     rest = &rest[1..];
+                    if let Some(i) = product::index(t) {
+                        let Data::Tuple(items) = v else {
+                            return Err(mismatch(t));
+                        };
+                        v = items.get(i).cloned().ok_or_else(|| mismatch(t))?;
+                        continue;
+                    }
                     let key = identifier(t)?;
                     self.project(env, v, key, &mut rest, t, receiver)?
                 }
