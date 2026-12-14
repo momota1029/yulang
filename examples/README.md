@@ -336,6 +336,24 @@ catch (pick true): ask::get(), k -> k 2 + k 4
 [入れ子のテスト](../crates/yu-core/tests/script_rows/nested.rs)と
 [Lean の定理と実行例](../lean/Fresh/ScriptNestedFields.lean)を参照。
 
+```yulang
+act q:
+    our take: {child?: {x?:int}} -> int
+our test r = catch q::take r:
+    q::take {child:{x}}, k -> k x + k x
+    q::take _, k -> 50
+catch (test {}): q::take _, k -> 0
+catch (test {child:{x:3,},}): q::take _, k -> 0
+```
+
+公開型は `{child?: {x?: int}} -> [q] int`、結果は順に 50 と 6 になる。
+この例の実行で外へ要求が出ることはない。裸の再開は元の計算の行を取り込むため、
+推論した上界には `q` が残る。両項の型が分かれば、数値演算の結果には両項の型の
+合流を使い、除算ではさらに `rat` を含める。文字列同士の `+` は連結となる。
+両項の型が未知の `x + y` から一般の role 制約を推論する処理は含まない。
+[算術式のテスト](../crates/yu-core/tests/script_rows/arithmetic.rs) と
+[再開の定理](../lean/Fresh/ScriptResumeJoin.lean)を参照。
+
 ## ユーザー定義の shallow handler
 
 ```sh

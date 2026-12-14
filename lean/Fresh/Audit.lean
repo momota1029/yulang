@@ -284,6 +284,15 @@ open Fresh
 #print axioms Fresh.Effect.Packet.FieldMatch.Nested.Examples.effects
 #print axioms Fresh.Effect.Packet.FieldMatch.Nested.Examples.skip
 #print axioms Fresh.Effect.Packet.FieldMatch.Nested.Examples.twice
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.exact
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.closed
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.integers
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.calls
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.retained
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.Examples.effects
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.Examples.bound
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.Examples.skip
+#print axioms Fresh.Effect.Packet.FieldMatch.Combine.Examples.sum
 #print axioms Fresh.ProductCoverage.split
 #print axioms Fresh.ProductCoverage.bits
 #print axioms Fresh.ProductCoverage.representative

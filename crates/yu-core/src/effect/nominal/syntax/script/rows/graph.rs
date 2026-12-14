@@ -1,6 +1,7 @@
 //! One constraint system per SCC. An application connects its argument
 //! to the input port and reads the result and the latent row together.
 //! Value flow reverses in arrow inputs. Row flow is covariant.
+use super::super::super::operators::Infix;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
@@ -155,6 +156,36 @@ impl Graph {
         self.require(a, domain);
         self.require(b, domain);
         Some(self.literal(Bound::scalar(Base::Bool)))
+    }
+
+    // §3.1, Fresh.UnionPrecision. A declared operation result can
+    // supply both operands through separate calls of the same k.
+    // Preserve later widening through ordinary edges. Do not choose a
+    // numeric or text overload for operands with no known scalar tag.
+    pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix) -> Option<Id> {
+        let (x, y) = (self.ports[a].lower, self.ports[b].lower);
+        if x == Bound::default() || y == Bound::default() {
+            return None;
+        }
+        let numeric = Bound::scalar(Base::Float);
+        let text = Bound::scalar(Base::Str);
+        let mut result = x.join(y);
+        let domain = if result.meet(numeric) == result {
+            if op == Infix::Div {
+                result = result.join(Bound::scalar(Base::Rat));
+            }
+            numeric
+        } else if op == Infix::Add && result == text {
+            text
+        } else {
+            return None;
+        };
+        self.require(a, domain);
+        self.require(b, domain);
+        let out = self.literal(result);
+        self.flow(a, out);
+        self.flow(b, out);
+        Some(out)
     }
 
     pub fn record_kind(&self, id: Id) -> Option<bool> {

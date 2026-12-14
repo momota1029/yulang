@@ -450,6 +450,15 @@ impl<'a> Source<'a, '_> {
                 let b = self.group(*right, now)?;
                 self.g.comparison(a, b, op == Infix::Eq)
             }
+            Group::Binary(
+                op @ (Infix::Add | Infix::Sub | Infix::Mul | Infix::Div),
+                left,
+                right,
+            ) => {
+                let a = self.group(*left, now)?;
+                let b = self.group(*right, now)?;
+                self.g.arithmetic(a, b, op)
+            }
             _ => None,
         }
     }
