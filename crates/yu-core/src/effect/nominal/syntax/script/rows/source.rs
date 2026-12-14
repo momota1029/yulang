@@ -10,6 +10,7 @@ mod conditions;
 mod enums;
 mod flow;
 mod handler;
+mod methods;
 mod packets;
 mod products;
 #[cfg(test)]

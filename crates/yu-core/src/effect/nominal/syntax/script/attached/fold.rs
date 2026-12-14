@@ -40,41 +40,6 @@ impl Catalog {
             .ok_or_else(|| error(site, Cause::Ambiguous("Fold".into())))
     }
 
-    // Standalone impl heads may rename the enclosing type parameters.
-    // Map the fresh variables by position, never by spelling.
-    pub(in super::super) fn implement(
-        &mut self,
-        shapes: &HashMap<String, Rc<Shape>>,
-        node: &Node,
-    ) -> Check<()> {
-        let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
-        if !self.fold || identifier(&head)? != "Fold" || self.roles.contains_key("Fold") {
-            return Err(unsupported(node));
-        }
-        let mut ty = one(&one(&head, K::TypeApplyArgument)?, K::TypeExpression)?;
-        if let Ok(group) = one(&ty, K::ParenthesizedTypeGroup) {
-            ty = one(&group, K::TypeExpression)?;
-        }
-        let owner = identifier(&ty)?;
-        let fields = shapes
-            .get(&owner)
-            .ok_or_else(|| error(&ty, Cause::Unknown(owner.clone())))?;
-        let mut vars = HashMap::new();
-        for arg in ty.children() {
-            if arg.kind() != K::TypeApplyArgument {
-                return Err(unsupported(&arg));
-            }
-            let name = parameter(&arg)?;
-            if vars.insert(name, vars.len()).is_some() {
-                return Err(unsupported(&arg));
-            }
-        }
-        if vars.len() != fields.vars.len() {
-            return Err(error(&ty, Cause::Arity));
-        }
-        self.attach_fold(&owner, fields, &block, &vars)
-    }
-
     pub(super) fn attach_fold(
         &mut self,
         owner: &str,

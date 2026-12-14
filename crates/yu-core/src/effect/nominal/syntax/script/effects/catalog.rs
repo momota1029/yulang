@@ -242,7 +242,7 @@ impl Catalog {
         }
     }
 
-    pub(super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
+    pub(in super::super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
         let local = self.names.get(name).copied();
         if let Some((source, id, arity)) = self.imports.get(name)
             && (local.is_none() || site.ancestors().last().as_ref() == Some(source))

@@ -121,12 +121,15 @@ pub(super) fn group(
                     ..IndexKey::default()
                 });
                 joined.vars.extend(k.vars.iter().copied().map(alias));
+                joined.rows.extend_from_slice(&k.rows);
                 joined.lower = joined.lower.join(k.lower);
             }
         }
         if let Some(k) = &mut key {
             k.vars.sort_unstable();
             k.vars.dedup();
+            k.rows.sort_unstable();
+            k.rows.dedup();
         }
         for v in inputs.iter().chain(key.iter().flat_map(|k| k.vars.iter())) {
             if let Some(&parent) = owners.get(v) {
@@ -151,6 +154,7 @@ pub(super) fn group(
         let (inputs, key) = std::mem::take(&mut arguments[i]);
         result.push(Element {
             inputs,
+            receiver: None,
             key,
             item: item(i),
             upper,

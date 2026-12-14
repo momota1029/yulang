@@ -4,6 +4,18 @@ use super::*;
 use crate::effect::nominal::syntax::script::attached::{Column, Layout as Receiver};
 
 impl Graph {
+    // Associated effects are produced here. They are visible to a local
+    // catch and provide no evidence for selecting the dictionary itself.
+    pub(in super::super) fn dictionary_row(&mut self, id: Id) {
+        self.opened.insert(
+            id,
+            Grant {
+                permission: Permission::Glob,
+                ..Grant::default()
+            },
+        );
+    }
+
     // Only copy the declaration from the probe. A probe's fresh
     // parameter ports do not exist in the live component.
     pub(in super::super) fn declared_field(
@@ -126,9 +138,14 @@ impl Graph {
                         .declaration
                         .as_ref()
                         .map_or(attached::INDEX, |r| r.id);
-                    match layout.output(role, base) {
-                        Ok(column) => {
-                            picked.push((*tuple, column, item));
+                    match layout.dictionary(role, base) {
+                        Ok(dictionary) => {
+                            for &(slot, row) in &selector.rows {
+                                self.operations.extend(
+                                    dictionary.rows[slot].iter().cloned().map(|op| (row, op)),
+                                );
+                            }
+                            picked.push((*tuple, dictionary.output, item));
                             continue;
                         }
                         Err(issue) => {

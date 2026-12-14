@@ -54,8 +54,13 @@ impl Graph {
         for &target in self.product_bounds.keys() {
             values[target] = true;
         }
-        for &(_, _, item) in &self.elements {
+        for &(_, ref key, item) in &self.elements {
             values[item] = true;
+            if let Some(key) = key {
+                for &(_, id) in &key.rows {
+                    tails[id] = true;
+                }
+            }
         }
         for &(_, result, op) in &self.operators {
             if op == Arithmetic::Div {
@@ -166,7 +171,7 @@ impl Graph {
         let mut env = Boundary::new(self, root);
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
-        let elements = env.elements(self)?;
+        let elements = env.elements(self, &mut left)?;
         let arithmetic = env.arithmetic(self)?;
         let displays = env.displays(self, &mut left)?;
         env.correlate(self);
@@ -222,6 +227,8 @@ impl Graph {
             #[cfg(test)]
             branches_report: self.branches_report(root, &ty),
             #[cfg(test)]
+            dictionary_report: self.dictionary_report(root, &ty, &elements),
+            #[cfg(test)]
             arithmetic_report: self.arithmetic_report(root, &ty, &arithmetic),
             ty,
             elements,
@@ -240,7 +247,7 @@ impl Graph {
             env.scan(self, default.from, true, &mut left, 0)?;
             env.scan(self, default.to, false, &mut left, 0)?;
         }
-        env.elements(self)?;
+        env.elements(self, &mut left)?;
         env.arithmetic(self)?;
         env.correlate(self);
         Some(Template {
@@ -369,7 +376,7 @@ impl Boundary {
     // Include each associated item before examining any receiver.
     // Otherwise a union can silently lose an input that comes from a
     // later demand, depending on the order of applications.
-    fn elements(&mut self, g: &Graph) -> Option<Vec<Element>> {
+    fn elements(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Element>> {
         if g.elements.is_empty() {
             return Some(Vec::new());
         }
@@ -384,16 +391,31 @@ impl Boundary {
         }
         let mut demands = Vec::with_capacity(g.elements.len());
         for &(source, ref key, item) in &g.elements {
-            if !g.leaf(source) {
-                return None;
-            }
-            let Ty::Output(inputs, lower) = self.read(g, source, true) else {
-                return None;
+            let inputs = if key.is_some()
+                && g.variants
+                    .get(&source)
+                    .is_some_and(|(head, _)| head.layout.is_some())
+            {
+                // Group by the owner port. A parameter of the owner
+                // does not identify the entire receiver.
+                self.scan(g, source, true, left, 0)?;
+                vec![source]
+            } else {
+                if !g.leaf(source) {
+                    return None;
+                }
+                let Ty::Output(inputs, lower) = self.read(g, source, true) else {
+                    return None;
+                };
+                if inputs.is_empty() || lower != Bound::default() {
+                    return None;
+                }
+                inputs
             };
-            if inputs.is_empty() || lower != Bound::default() {
-                return None;
-            }
             let key = if let Some(selector) = key {
+                for &(_, id) in &selector.rows {
+                    self.tails.entry(g.row_root(id)).or_default().push(id);
+                }
                 let i = selector.port;
                 if !g.leaf(i) {
                     return None;
@@ -403,6 +425,7 @@ impl Boundary {
                 };
                 Some(IndexKey {
                     declaration: selector.declaration.clone(),
+                    rows: selector.rows.clone(),
                     vars,
                     lower,
                 })
@@ -411,12 +434,24 @@ impl Boundary {
             };
             demands.push(Element {
                 inputs,
+                receiver: None,
                 key,
                 item,
                 upper: g.ports[item].upper,
             });
         }
-        super::folds::group(demands, &mut self.values)
+        let mut grouped = super::folds::group(demands, &mut self.values)?;
+        // Read type arguments after grouping has identified common
+        // associated outputs, including those of preceding demands.
+        for demand in &mut grouped {
+            if let [source] = demand.inputs.as_slice()
+                && g.variants.contains_key(source)
+            {
+                demand.receiver = Some(Box::new(self.read(g, *source, true)));
+                demand.inputs.clear();
+            }
+        }
+        Some(grouped)
     }
 
     fn new(g: &Graph, root: Id) -> Self {

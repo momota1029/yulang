@@ -40,7 +40,7 @@ pub(super) struct Graph {
     rigid: Vec<(Id, Id)>,
     comparisons: Vec<(Id, Id, bool)>,
     #[cfg(test)]
-    local_report: Option<Box<str>>,
+    pub(super) local_report: Option<Box<str>>,
     #[cfg(test)]
     family_graph: Option<Box<str>>,
     // A list port owns an invariant element center. An unresolved +
@@ -161,7 +161,7 @@ impl Graph {
         self.leaf(id) && self.ports[id].upper.is_none()
     }
 
-    fn leaf(&self, id: Id) -> bool {
+    pub(super) fn leaf(&self, id: Id) -> bool {
         !self.products.contains_key(&id)
             && !self.lists.contains_key(&id)
             && !self.variants.contains_key(&id)
@@ -522,10 +522,16 @@ impl Graph {
     }
 
     fn finish_values(&mut self) -> Option<bool> {
+        let sent = self.operations.len();
         while self.discharge_projections()? {
             if !self.pending.is_empty() && !self.prepare_shapes()? {
                 return Some(false);
             }
+        }
+        if self.families.is_some() && self.operations.len() != sent {
+            // Family constraints may have fixed a dictionary key after
+            // the first pass. Closed associated rows have no payload ports.
+            self.propagate();
         }
         if !self.check_locals() {
             return Some(false);

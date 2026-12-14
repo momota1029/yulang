@@ -1682,10 +1682,53 @@ right: any -> bool
 一度評価する。[型と実行のテスト](../crates/yu-core/tests/script_rows/attached.rs)
 では関連型を次の呼び出しの受け手やキーに使う場合も検査する。
 
-この経路で辞書を選べるのは、構造体と primitive のキーを入力とし、関連型を
-一つ持ち、本体がフィールドを直接返す method である。一般の `where`、
-型変数を複数のフィールドで共有する場合、キーの判定に再帰関数の推論結果が
-必要な場合には未対応。
+[§6.1](../spec/06-roles.md) の関連行を使うと、同じ関数を通して
+純粋な実装と操作を要求する実装を呼び分けられる。
+次の例で整数のキーを渡すと、`pick` は右の値を返す。
+真偽値のキーを渡すと、どちらを返すかを `ask::get` で問い合わせる。
+
+```yulang
+act ask:
+    our get: () -> bool
+role Pick 'container 'key:
+    type value
+    type effects
+    our container.pick: 'key -> [effects] value
+struct duo 'a {left:'a, right:'a} with:
+    impl Pick bool:
+        type value = 'a
+        type effects = '[ask]
+        our p.pick i = if ask::get(): p.left else: p.right
+    impl Pick int:
+        type value = 'a
+        type effects = []
+        our p.pick i = p.right
+our at x k = x.pick k
+my pair () = duo {left:4, right:5}
+our pure () = at (pair()) 1
+our work () = at (pair()) false
+our run (a:[ask] int) = catch a: ask::get(), k -> k true + k false
+(pure(), run (work()))
+```
+
+```text
+at: 'a -> 'b -> ['e] 'c where 'a: Pick('b, value = 'c, effects = 'e)
+pure: () -> int
+work: () -> [ask] int
+run: int ['r[ask]] -> ['r] int
+```
+
+`at` の `'e` は辞書を選んだ時点で決まる。
+`run` は継続を `true` と `false` で再開し、二つの値を足す。結果は `(5, 9)` になる。
+`type effects = '[ask]` は `type effects = [ask]` とも書ける。
+署名で `'key [effects] -> value` と書くと、捕捉許可が辞書に依存するためエラーになる。
+
+[型と実行のテスト](../crates/yu-core/tests/script_rows/method_bodies.rs) は
+独立した `impl` と `with:` 内の `impl`、複数の method での行の共有、
+呼び出しごとの捕捉、使われない実装の検査を含む。
+現在この経路で扱うのは、構造体と primitive のキーを入力とし、
+値の関連型を一つ持つ role である。辞書に登録できる行は空行か、型引数のない
+effect の列である。一般の `where`、任意の再帰的な method 本体には未対応。
 
 [§3c.3](../spec/03c-control.md#L51) の label のうち、束縛先が静的に決まる
 `sub` と整数範囲の `for` に対応する。次の例では `'done.return` が両方の

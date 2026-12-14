@@ -353,7 +353,9 @@ impl Loader<'_> {
                 K::ActDeclaration if parent.is_none() => {
                     self.link.first_action.get_or_insert_with(|| node.clone());
                 }
-                K::RoleDeclaration | K::StructDeclaration if parent.is_none() => {
+                K::RoleDeclaration | K::StructDeclaration | K::ImplDeclaration
+                    if parent.is_none() =>
+                {
                     self.link.headers.push(node);
                     continue;
                 }

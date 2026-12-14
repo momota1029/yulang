@@ -199,6 +199,7 @@ theorem again{i} : outside mark{i} (Index.twice mark{i}
     }
     proof.push_str("end IndexChecks\n");
     attached_calls(prelude, proof);
+    associated_rows(prelude, proof);
 }
 
 fn attached_calls(prelude: &Prelude, proof: &mut String) {
@@ -264,4 +265,89 @@ theorem field{i} {{n : Nat}} {{A : Type}} {{p : Impl.Program}} {{v : Center.Decl
 #print axioms field{i}").unwrap();
     }
     proof.push_str("end AttachedChecks\n");
+}
+
+// Check the two graphs independently. The declaration is verified before
+// and without any knowledge of the chosen instantiation at the call site.
+fn associated_rows(prelude: &Prelude, proof: &mut String) {
+    proof.push_str("namespace MethodChecks\nopen Fresh.Effect Fresh.Interval Impl.Program\n");
+    for (i, source) in [
+        "our via f g=(f()).pick (g())",
+        "my at x k=x.pick k\nour via f g=at (f()) (g())",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let src = format!(
+            "act ask:
+    our get: () -> bool
+role Pick 'c 'k:
+    type answer
+    type effects
+    our c.pick: 'k -> [effects] answer
+{source}"
+        );
+        let open = prelude.compile_script(src.as_str().into()).unwrap();
+        let scheme = &open.schemes()[0].1;
+        let report = scheme.index_report.as_deref().expect(&src);
+        let [(0, origin)] = scheme.elements[0].key.as_ref().unwrap().rows.as_slice() else {
+            panic!("{src}");
+        };
+        let closed = prelude
+            .compile_script(
+                format!(
+                    "{src}
+struct duo 'a {{left:'a,right:'a}} with:
+    impl Pick bool:
+        type answer='a
+        type effects=[ask]
+        our p.pick flag=if ask::get(): p.left else: p.right
+my pair ()=duo {{left:4,right:5}}
+my flag ()=false
+our work ()=via pair flag
+our h (a:[ask] int)=catch a: ask::get(), k -> k true + k false
+h (work())"
+                )
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(closed.schemes()[0].1.index_report.as_deref(), Some(report));
+        assert_eq!(closed.schemes()[1].1.to_string(), "() -> [ask] int");
+        assert_eq!(closed.run(&mut Vec::new(), 128).unwrap(), ["9"]);
+        let [body] = closed.method_reports.as_slice() else {
+            panic!("reports: {:?}", closed.method_reports);
+        };
+        writeln!(proof,"def g{i} : Index.Report := {report}
+def b{i} : MethodBody := {body}
+theorem body{i} : b{i}.check = true := by decide +kernel
+example : ({{b{i} with declared := []}}).check = false := by decide +kernel
+theorem valid{i} : MethodBody.rowCheck g{i} {origin} = true := by decide +kernel
+example : MethodBody.rowCheck g{i} g{i}.partialRow = false := by decide +kernel
+theorem stage{i} {{n : Nat}} (left right : Row n) :
+    (∀ o, ¬MethodBody.forced g{i} {origin} left right (MethodBody.offers b{i}.declared) g{i}.partialRow o) ∧
+    MethodBody.forced g{i} {origin} left right (MethodBody.offers b{i}.declared) g{i}.finalRow =
+      join (join left right) (MethodBody.offers b{i}.declared) :=
+  MethodBody.row_exact valid{i} left right _
+theorem call{i} {{n : Nat}} {{A : Type}} {{p : Impl.Program}} {{v : Center.Declarations}}
+    {{r k label : Nat}} {{owner key : Named.Value}} {{m : Impl.Method}} {{d : Where.Dictionary}}
+    {{xs arg out : Named.Value → Prop}} {{left right target : Row n}}
+    {{typed : A → Named.Value → Prop}} {{f h : Trace n A}} {{body : A → A → Trace n A}}
+    (table : Nat → Nat → Option (List Key))
+    (mem : m ∈ (p.roles r).methods) (sig : m.ty = signature k)
+    (call : g{i}.Call p v r k owner key d xs arg out left right target)
+    (entry : table d.impl label = some b{i}.declared)
+    (upper : Index.Report.Sub (MethodBody.forced g{i} {origin} left right
+      (MethodBody.offers b{i}.declared) g{i}.finalRow) target)
+    (receiver : f.Fits left (fun x => ∃ t, xs t ∧ typed x t))
+    (argument : h.Fits right (fun x => ∃ t, arg t ∧ typed x t))
+    (run : ∀ x y t, typed x owner → typed y key → d.answer k = some t →
+      ∃ other port, b{i}.scope.Solution b{i}.edges (fun a => typed a t) other port ∧
+        (body x y).Fits (MethodBody.offers b{i}.sent) (port b{i}.result)) :
+    (f.bind fun x => h.bind (body x)).Fits target (fun a => ∃ t, out t ∧ typed a t) :=
+  b{i}.invoke body{i} (by decide +kernel) mem sig call
+    ((b{i}.registered table valid{i} mem sig call entry).2.mp upper) receiver argument run
+#print axioms stage{i}
+#print axioms call{i}").unwrap();
+    }
+    proof.push_str("end MethodChecks\n");
 }

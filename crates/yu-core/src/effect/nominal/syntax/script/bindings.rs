@@ -164,7 +164,10 @@ impl Driver<'_> {
                 let item = single(&stmt)?;
                 match item.kind() {
                     K::BindingStatement => self.method(&item, &name)?,
-                    K::ImplDeclaration => self.attached.attach(&name, &shape, &item)?,
+                    K::ImplDeclaration => {
+                        self.attached
+                            .attach(&name, &shape, &item, &self.effects.catalog)?
+                    }
                     _ => return Err(unsupported(&item)),
                 }
             }

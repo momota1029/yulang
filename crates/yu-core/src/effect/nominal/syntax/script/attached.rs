@@ -1,12 +1,15 @@
 //! §6.2–4. An attached impl supplies the receiver implicitly. Check
-//! field projections against the generic declaration once, before
-//! substituting any concrete arguments (Impl.Program.Projection).
+//! each member against the open signature before substituting the
+//! caller’s concrete arguments (ScriptMethodBody, Impl.Program.Projection).
 use super::super::{acts, children, declarations, roles};
 use super::*;
 use std::collections::HashSet;
 
 mod arithmetic;
+mod contract;
+pub(super) use contract::Contract;
 mod fold;
+mod implementation;
 pub(super) use arithmetic::Arithmetic;
 pub(in super::super) use arithmetic::num_contract;
 pub(super) use fold::Item;
@@ -16,6 +19,7 @@ pub(in super::super) use fold::fold_contract;
 pub(super) struct Catalog {
     pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
+    pub bodies: Vec<Rc<Body>>,
     pub layouts: HashMap<String, Arc<Layout>>,
     pub projected_fields: HashSet<String>,
     // None records a collision, to be diagnosed at the method use.
@@ -26,18 +30,36 @@ pub(super) struct Catalog {
     traversals: HashMap<String, Option<fold::Plan>>,
 }
 
-type Projections = HashMap<String, String>;
+#[derive(Clone, Debug)]
+enum Method {
+    Field(String),
+    Computed(usize),
+}
 
-#[derive(Clone, Copy, Debug)]
+// Syntax belongs to the compile-time catalog only. Exported layouts
+// contain plain indices so a scheme never retains a source buffer.
+pub(super) struct Body {
+    pub owner: String,
+    pub receiver: String,
+    pub argument: String,
+    pub key: Base,
+    pub output: Column,
+    pub declared: Arc<[rows::Operation]>,
+    pub expr: Node,
+    pub checked: std::cell::Cell<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Column {
     Parameter(usize),
     Fixed(Base),
 }
 
 #[derive(Clone, Debug)]
-struct Dictionary {
-    output: Column,
-    bodies: Projections,
+pub(super) struct Dictionary {
+    pub output: Column,
+    pub rows: Vec<Arc<[rows::Operation]>>,
+    bodies: HashMap<String, Method>,
 }
 
 // The same selected entry supplies the associated type to the solver
@@ -51,12 +73,11 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub fn output(&self, role: u64, key: Base) -> Result<Column, Selection> {
+    pub fn dictionary(&self, role: u64, key: Base) -> Result<&Dictionary, Selection> {
         self.entries
             .get(&(role, key))
             .ok_or(Selection::Missing)?
             .as_ref()
-            .map(|e| e.output)
             .ok_or(Selection::Ambiguous)
     }
 }
@@ -74,6 +95,7 @@ pub(super) struct Signature {
     pub id: u64,
     pub name: String,
     pub output: String,
+    pub rows: Vec<String>,
 }
 
 pub(super) const FOLD: u64 = 0;
@@ -82,17 +104,18 @@ pub(super) const INDEX: u64 = 1;
 struct Role {
     signature: Arc<Signature>,
     default: Option<Base>,
-    methods: HashSet<String>,
+    methods: HashMap<String, Contract>,
 }
 
 impl Catalog {
-    pub fn signature(&self, method: &str) -> Option<&Arc<Signature>> {
-        Some(
-            &self
-                .roles
-                .get(self.methods.get(method)?.as_ref()?)?
-                .signature,
-        )
+    pub fn signature(&self, method: &str) -> Option<(&Arc<Signature>, &Contract)> {
+        let role = self.roles.get(self.methods.get(method)?.as_ref()?)?;
+        Some((&role.signature, role.methods.get(method)?))
+    }
+
+    pub fn explicit_index(&self) -> Option<(&Arc<Signature>, &Contract)> {
+        self.signature("index")
+            .filter(|(role, _)| role.name == "Index")
     }
 
     pub fn index_method(&self, name: &str) -> bool {
@@ -102,10 +125,10 @@ impl Catalog {
             && self
                 .roles
                 .get("Index")
-                .is_none_or(|role| role.methods.contains(name))
+                .is_none_or(|role| role.methods.contains_key(name))
     }
 
-    pub fn declare(&mut self, node: &Node) -> Check<()> {
+    pub fn declare(&mut self, node: &Node, effects: &effects::Catalog) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let name = identifier(&head)?;
         if self.roles.contains_key(&name) {
@@ -117,14 +140,34 @@ impl Catalog {
         if key == owner {
             return Err(error(&head, Cause::Duplicate(key)));
         }
-        let (output, members) = roles::members(acts::statements(&block))?;
-        let output = output.ok_or_else(|| unsupported(&head))?;
+        let (mut outputs, members) = roles::declarations(acts::statements(&block))?;
+        let (pat, _) = members.first().ok_or_else(|| unsupported(&head))?;
+        let annotation = pat
+            .children()
+            .find(|n| n.kind() == K::PatternTypeAnnotation)
+            .ok_or_else(|| unsupported(pat))?;
+        let first = one(&annotation, K::TypeExpression)?;
+        let value = identifier(&one(&one(&first, K::TypeArrowTail)?, K::TypeExpression)?)?;
+        let pos = outputs
+            .iter()
+            .position(|t| identifier(t).is_ok_and(|s| s == value))
+            .ok_or_else(|| unsupported(&head))?;
+        let output = outputs.remove(pos);
+        let rows = outputs
+            .iter()
+            .map(|decl| {
+                if decl.first_child().is_some() {
+                    return Err(unsupported(decl));
+                }
+                identifier(decl)
+            })
+            .collect::<Check<Vec<_>>>()?;
         let default = output
             .first_child()
             .map(|_| primitive(&self.aliases, &one(&output, K::TypeExpression)?))
             .transpose()?;
         let output = identifier(&output)?;
-        let mut methods = HashSet::new();
+        let mut methods = HashMap::new();
         for (pat, body) in members {
             let [x, field, anno] = children(
                 &pat,
@@ -139,13 +182,13 @@ impl Catalog {
             if body.is_some()
                 || owner.strip_prefix('\'') != Some(&identifier(&x)?)
                 || acts::variable(&sig)? != key
-                || result.first_child().is_some()
                 || identifier(&result)? != output
             {
                 return Err(unsupported(&pat));
             }
             let method = identifier(&field)?;
-            if !methods.insert(method.clone()) {
+            let declared = Contract::signature(effects, &result, &rows)?;
+            if methods.insert(method.clone(), declared).is_some() {
                 return Err(error(&field, Cause::Duplicate(method)));
             }
             self.methods
@@ -153,10 +196,16 @@ impl Catalog {
                 .and_modify(|slot| *slot = None)
                 .or_insert_with(|| Some(name.clone()));
         }
+        for (i, decl) in outputs.iter().enumerate() {
+            if !methods.values().any(|c| c.slots.contains(&i)) {
+                return Err(unsupported(decl));
+            }
+        }
         let signature = Arc::new(Signature {
             id: INDEX + 1 + self.roles.len() as u64,
             name: name.clone(),
             output,
+            rows,
         });
         self.roles.insert(
             name,
@@ -169,133 +218,11 @@ impl Catalog {
         Ok(())
     }
 
-    pub fn attach(&mut self, owner: &str, fields: &Shape, node: &Node) -> Check<()> {
-        let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
-        let name = identifier(&head)?;
-        if self.fold && name == "Fold" && !self.roles.contains_key(&name) {
-            if head.first_child().is_some() {
-                return Err(unsupported(&head));
-            }
-            return self.attach_fold(owner, fields, &block, &fields.vars);
-        }
-        // Use the standard Index signature checked in build/index.rs
-        // unless a declaration in this module already owns the name.
-        if self.index && name == "Index" && !self.roles.contains_key(&name) {
-            self.roles.insert(
-                name.clone(),
-                Role {
-                    methods: HashSet::from(["index".into()]),
-                    signature: Arc::new(Signature {
-                        id: INDEX,
-                        name: name.clone(),
-                        output: "value".into(),
-                    }),
-                    default: None,
-                },
-            );
-        }
-        let role = self
-            .roles
-            .get_mut(&name)
-            .ok_or_else(|| error(&head, Cause::Unknown(name)))?;
-        let (input, named) = roles::inputs(&head)?;
-        let key = primitive(&self.aliases, &input)?;
-        let (decl, members) = roles::members(acts::statements(&block))?;
-        if named.is_some() && decl.is_some() {
-            return Err(error(
-                &head,
-                Cause::Duplicate(role.signature.output.clone()),
-            ));
-        }
-        let out = if let Some(ty) = named.or(decl) {
-            let label = identifier(&ty)?;
-            if label != role.signature.output {
-                return Err(error(&ty, Cause::Unknown(label)));
-            }
-            result_type(&self.aliases, &one(&ty, K::TypeExpression)?)?
-        } else {
-            ResultType::Atom(
-                role.default
-                    .ok_or_else(|| error(&head, Cause::Unknown(role.signature.output.clone())))?,
-            )
-        };
-        let mut bodies = Projections::new();
-        for (pat, rhs) in members {
-            let [this, method, arg] = children(
-                &pat,
-                [
-                    K::IdentifierPattern,
-                    K::PatternFieldTail,
-                    K::PatternMlApplicationTail,
-                ],
-            )?;
-            let receiver = identifier(&this)?;
-            let arg = one(&one(&arg, K::Pattern)?, K::IdentifierPattern)?;
-            if identifier(&arg)? == receiver || receiver == "_" {
-                return Err(unsupported(&pat));
-            }
-            let label = identifier(&method)?;
-            if !role.methods.contains(&label) {
-                return Err(error(&method, Cause::Unknown(label)));
-            }
-            let body = rhs.ok_or_else(|| unsupported(&pat))?;
-            let [base, field] = children(&body, [K::IdentifierExpression, K::FieldTail])?;
-            if identifier(&base)? != receiver {
-                return Err(unsupported(&body));
-            }
-            let name = identifier(&field)?;
-            let ty = fields
-                .types
-                .get(&name)
-                .ok_or_else(|| error(&field, Cause::Unknown(name.clone())))?;
-            if result_type(&self.aliases, ty)? != out {
-                return Err(mismatch(&field));
-            }
-            if bodies.insert(label.clone(), name).is_some() {
-                return Err(error(&method, Cause::Duplicate(label)));
-            }
-        }
-        if bodies.len() != role.methods.len() {
-            return Err(error(&head, Cause::InvalidConstruction));
-        }
-        let column = |ty| match ty {
-            ResultType::Atom(b) => Column::Fixed(b),
-            ResultType::Param(name) => Column::Parameter(fields.vars[&name]),
-        };
-        let id = self.layouts.len();
-        let layout = self.layouts.entry(owner.to_owned()).or_insert_with(|| {
-            self.projected_fields
-                .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
-            Arc::new(Layout {
-                id,
-                arity: fields.vars.len(),
-                fields: fields
-                    .ordered
-                    .iter()
-                    .map(|(name, _)| {
-                        let ty = result_type(&self.aliases, &fields.types[name]).ok()?;
-                        Some((name.clone(), column(ty)))
-                    })
-                    .collect(),
-                entries: HashMap::new(),
-            })
-        });
-        Arc::make_mut(layout)
-            .entries
-            .entry((role.signature.id, key))
-            .and_modify(|slot| *slot = None)
-            .or_insert(Some(Dictionary {
-                output: column(out),
-                bodies,
-            }));
-        Ok(())
-    }
-
     pub fn has(&self, method: &str) -> bool {
         self.methods.contains_key(method)
     }
 
-    pub fn select(&self, owner: &str, method: &str, key: Data, site: &Node) -> Check<&str> {
+    fn select(&self, owner: &str, method: &str, key: &Data, site: &Node) -> Check<&Method> {
         let ambiguous = || error(site, Cause::Ambiguous(method.into()));
         let role = if self.index_method(method) {
             "Index"
@@ -318,14 +245,13 @@ impl Catalog {
         let selected = self
             .layouts
             .get(owner)
-            .and_then(|layout| layout.entries.get(&(id, base)))
+            .and_then(|layout| layout.entries.get(&(id, *base)))
             .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
             .as_ref()
             .ok_or_else(ambiguous)?;
         selected
             .bodies
             .get(method)
-            .map(String::as_str)
             .ok_or_else(|| error(site, Cause::Unknown(method.into())))
     }
 }

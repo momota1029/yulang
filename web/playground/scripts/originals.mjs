@@ -599,6 +599,56 @@ assert.equal(constructorType[0], "pair");
 assert.deepEqual(originalPick.results.map(r => r.value), ['(42, false, "text")']);
 checkCurrent(pickSource, ['(42, false, "text")'], picked);
 console.log("Attached Pick: four function schemes and the nested projection agree");
+const computedSource = `role Pick 'c 'k:
+    type answer
+    our c.pick: 'k -> answer
+struct duo 'a {left:'a, right:'a}
+impl Pick (duo 'b) bool:
+    type answer = 'b
+    our p.pick flag = if flag: p.left else: p.right
+our at x k = x.pick k
+our read x k = at (duo {left:x,right:x}) k
+our use_it x = read x true
+(use_it 4, read "text" false)`;
+const computed = old.run(computedSource, "en");
+assert.equal(computed.ok, true);
+assert.equal(computed.types[0].name, "duo");
+assert.deepEqual(computed.results.map(r => r.value), ['(4, "text")']);
+checkCurrent(computedSource, ['(4, "text")'], computed.types.slice(1).map(({name, ty}) => [name, ty]));
+console.log("Standalone Pick: the computed method and three function schemes agree");
+// §6.1 explicitly records a dictionary's result row in Y3.
+const associatedSource = `act ask:
+    our get: () -> bool
+role Pick 'container 'key:
+    type value
+    type effects
+    our container.pick: 'key -> [effects] value
+struct duo 'a {left:'a, right:'a} with:
+    impl Pick bool:
+        type value = 'a
+        type effects = '[ask]
+        our p.pick i = if ask::get(): p.left else: p.right
+    impl Pick int:
+        type value = 'a
+        type effects = []
+        our p.pick i = p.right
+our at x k = x.pick k
+my pair () = duo {left:4, right:5}
+our pure () = at (pair()) 1
+our work () = at (pair()) false
+our run (a:[ask] int) = catch a: ask::get(), k -> k true + k false
+(pure(), run (work()))`;
+const associatedTypes = [
+    ["at", "'a -> 'b -> ['e] 'c where 'a: Pick('b, value = 'c, effects = 'e)"],
+    ["pure", "() -> int"],
+    ["work", "() -> [ask] int"],
+    ["run", "int ['r[ask]] -> ['r] int"],
+];
+checkCurrent(associatedSource, ["(5, 9)"], associatedTypes);
+checkCurrent(associatedSource.replace("'[ask]", "[ask]").replace("= []", "= '[]"), ["(5, 9)"], associatedTypes);
+const denied = associatedSource.replace("'key ->", "'key [effects] ->");
+assert.equal(JSON.parse(playground.run(denied)).error?.message, "InvalidHandler");
+console.log("Y3: both associated row spellings agree and capture permissions stay independent");
 // The light Y2 build traps on h (k 1 + 2). Exercise delayed work
 // separately and distinguish the two orders of the mixed shots.
 checkCurrent(resumedSum.replace("h (k 1) + h (k 3)", "h (k 1 + 2)").replace("x * 2 + 1", "x * 10"),

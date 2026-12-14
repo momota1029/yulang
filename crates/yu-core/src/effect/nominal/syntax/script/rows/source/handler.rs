@@ -68,23 +68,43 @@ pub(super) struct Dot {
 }
 
 impl Dot {
-    fn select_keyed(&self, g: &mut Graph, declaration: Option<Arc<attached::Signature>>) {
-        let (key, item) = if let Some((key, row)) = self.index {
+    fn select_keyed(
+        &self,
+        g: &mut Graph,
+        signature: Option<(&Arc<attached::Signature>, &attached::Contract)>,
+    ) {
+        let (key, item, latent) = if let Some((key, row)) = self.index {
             if let Some(row) = row {
                 g.include(row, self.now);
             }
-            (key, self.result)
+            (key, self.result, self.now)
         } else {
             let method = g.callable(self.result);
             g.include(self.action, self.now);
-            (method.input, method.output)
+            (method.input, method.output, method.latent)
         };
+        // A dot captures the receiver. Brackets also supply the key,
+        // so they run the same contract in the current computation.
+        let mut rows = Vec::new();
+        let declaration = signature.map(|(role, contract)| {
+            for op in &contract.fixed {
+                g.emit(op.clone(), latent);
+            }
+            for &slot in &contract.slots {
+                let row = g.row();
+                g.dictionary_row(row);
+                g.include(row, latent);
+                rows.push((slot, row));
+            }
+            role.clone()
+        });
         g.keyed_sites.push(self.node.clone());
         g.elements.push((
             self.value,
             Some(Selector {
                 port: key,
                 declaration,
+                rows,
             }),
             item,
         ));
@@ -532,7 +552,7 @@ pub(super) fn resolve(
             // no product shape. Avoid cloning the graph just for [].
             if dot.index.is_some() {
                 if g.products.is_empty() {
-                    dot.select_keyed(g, None);
+                    dot.select_keyed(g, d.attached.explicit_index());
                     return false;
                 }
                 return true;
@@ -618,7 +638,7 @@ pub(super) fn resolve(
                 continue;
             }
             if dot.index.is_some() {
-                dot.select_keyed(g, None);
+                dot.select_keyed(g, d.attached.explicit_index());
                 projected = true;
                 continue;
             }
@@ -668,7 +688,7 @@ pub(super) fn resolve(
                         );
                         return None;
                     };
-                    Some(role.clone())
+                    Some(role)
                 };
                 dot.select_keyed(g, signature);
                 projected = true;

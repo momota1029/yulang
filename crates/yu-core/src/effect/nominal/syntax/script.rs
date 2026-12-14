@@ -46,6 +46,8 @@ mod weak;
 mod word_tests;
 
 pub struct Script {
+    #[cfg(test)]
+    method_reports: Vec<Box<str>>,
     schemes: Vec<(String, Arc<Scheme>)>,
     code: Program,
     flow: Flow,
@@ -87,6 +89,8 @@ impl Script {
             flow,
             words,
             schemes: Vec::new(),
+            #[cfg(test)]
+            method_reports: Vec::new(),
         }
     }
 
@@ -316,6 +320,7 @@ impl Prelude {
         }
         // The visible role and companion declarations belong to the entire
         // file. Runtime bindings still execute in their original order.
+        let mut roles = Vec::new();
         let mut structures = Vec::new();
         let mut implementations = Vec::new();
         let mut statements = Vec::new();
@@ -347,9 +352,9 @@ impl Prelude {
                 {
                     d.types.declare(&item)?
                 }
-                K::RoleDeclaration => d.attached.declare(&item)?,
+                K::RoleDeclaration => roles.push(item),
                 K::StructDeclaration => structures.push(item),
-                K::ImplDeclaration if link.is_none() => implementations.push(item),
+                K::ImplDeclaration => implementations.push(item),
                 _ => statements.push(item),
             }
         }
@@ -363,11 +368,14 @@ impl Prelude {
         }
         d.effects.catalog.link_errors()?;
         d.link_companions()?;
+        for role in roles {
+            d.attached.declare(&role, &d.effects.catalog)?;
+        }
         for structure in structures {
             d.declare(&structure)?;
         }
         for item in implementations {
-            d.attached.implement(&d.shapes, &item)?;
+            d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
         }
         let mut group = Vec::new();
         let mut open = Vec::new();
@@ -469,6 +477,11 @@ impl Prelude {
             // Retry only components which could not yet be generalized.
             d.infer_rows(&mut deferred)?;
         }
+        // Calls check the open body before specialization. Check every
+        // remaining member, including unused or overlapping instances.
+        for body in std::mem::take(&mut d.attached.bodies) {
+            d.check_method_body(&body)?;
+        }
         d.effects.closed()?;
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
@@ -511,6 +524,10 @@ impl Prelude {
             },
         );
         script.schemes = inferred;
+        #[cfg(test)]
+        {
+            script.method_reports = d.method_reports;
+        }
         Ok(script)
     }
 }
@@ -573,6 +590,8 @@ enum Event {
 }
 
 struct Driver<'a> {
+    #[cfg(test)]
+    method_reports: Vec<Box<str>>,
     lib: &'a Prelude,
     library: super::branch::recursion::Library,
     types: super::declarations::Scope,

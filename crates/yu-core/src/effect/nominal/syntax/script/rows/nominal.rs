@@ -98,6 +98,8 @@ impl Scheme {
             #[cfg(test)]
             branches_report: None,
             #[cfg(test)]
+            dictionary_report: None,
+            #[cfg(test)]
             arithmetic_report: None,
             ty: Ty::Arrow(
                 Box::new(a),

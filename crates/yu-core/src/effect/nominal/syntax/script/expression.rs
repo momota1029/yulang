@@ -543,7 +543,7 @@ impl Driver<'_> {
                         self.single_argument(env, field.clone(), key, t)?
                     } else {
                         let ix = self.expr(env, &key)?;
-                        self.index_value(v, ix, t, &key)?
+                        self.index_value(env, v, ix, t, &key)?
                     }
                 }
                 K::SuffixOperatorUse => {

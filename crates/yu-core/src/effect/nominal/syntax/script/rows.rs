@@ -100,6 +100,8 @@ pub struct Scheme {
     #[cfg(test)]
     branches_report: Option<Box<str>>,
     #[cfg(test)]
+    dictionary_report: Option<Box<str>>,
+    #[cfg(test)]
     arithmetic_report: Option<Box<str>>,
     pub(super) callback_sources: Box<[CallbackRoute]>,
     pub(super) fresh_callbacks: Box<[FreshCallback]>,
@@ -136,6 +138,9 @@ struct CallbackState {
 #[derive(Debug)]
 struct Element {
     inputs: Vec<Id>,
+    // A constructor can already be known while its key is still
+    // polymorphic. Reopen its arguments in the caller's instance.
+    receiver: Option<Box<Ty>>,
     key: Option<IndexKey>,
     item: Id,
     upper: Option<Bound>,
@@ -144,6 +149,7 @@ struct Element {
 #[derive(Debug, Default)]
 struct IndexKey {
     declaration: Option<Arc<attached::Signature>>,
+    rows: Vec<(usize, Id)>,
     vars: Vec<Id>,
     lower: Bound,
 }
@@ -151,6 +157,9 @@ struct IndexKey {
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Selector {
     port: Id,
+    // Each method occurrence has a separate origin for handler subtraction.
+    // Equal slots in the same demand read the same dictionary entry.
+    rows: Vec<(usize, Id)>,
     // None denotes the built-in Index contract.
     declaration: Option<Arc<attached::Signature>>,
 }
@@ -482,9 +491,21 @@ impl Scheme {
             g.request(carrier, result, demand.op);
         }
         for demand in &self.elements {
-            let container = instance.join(g, &demand.inputs);
+            let container = match &demand.receiver {
+                Some(owner) => instance.open(g, owner, true),
+                None => instance.join(g, &demand.inputs),
+            };
             let key = demand.key.as_ref().map(|k| Selector {
                 declaration: k.declaration.clone(),
+                rows: k
+                    .rows
+                    .iter()
+                    .map(|&(slot, row)| {
+                        let id = instance.tail(g, row);
+                        g.dictionary_row(id);
+                        (slot, id)
+                    })
+                    .collect(),
                 port: {
                     if k.lower == Bound::NEVER {
                         instance.join(g, &k.vars)

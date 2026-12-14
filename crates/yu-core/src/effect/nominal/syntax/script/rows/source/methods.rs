@@ -1,0 +1,109 @@
+//! §6.1–4. Verify the implementation once using the ordinary expression
+//! graph. A receiver parameter is universally quantified in this check.
+//! The only permitted exit for an abstract value is its declared result.
+use super::*;
+use attached::{Body, Column};
+
+impl Driver<'_> {
+    pub(in super::super::super) fn check_method_body(&mut self, body: &Body) -> Check<()> {
+        if body.checked.get() {
+            return Ok(());
+        }
+        let layout = &self.attached.layouts[&body.owner];
+        let mut g = Graph::default();
+        let mut schedule = Schedule::default();
+        let mut dots = Vec::new();
+        let locals = HashMap::new();
+        let now = g.row();
+        // Each type parameter can occur in several fields. Its output
+        // obligation below is a flow *into* the same rigid port. No
+        // method-local type is exported through a generalized scheme.
+        let boundary = g.port();
+        let parameters: Vec<_> = (0..layout.arity).map(|_| g.rigid(boundary)).collect();
+        let tuple = g.port();
+        g.product(
+            tuple,
+            parameters
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| (Field::Index(i), v))
+                .collect(),
+            true,
+        );
+        let receiver = g.variant(
+            Head {
+                owner: Nominal::Projected(layout.id),
+                name: body.owner.as_str().into(),
+                layout: Some(layout.clone()),
+            },
+            tuple,
+            true,
+        );
+        let mut params = HashMap::from([(body.receiver.clone(), receiver)]);
+        if body.argument != "_" {
+            params.insert(body.argument.clone(), g.literal(Bound::scalar(body.key)));
+        }
+        let mut source = Source {
+            d: self,
+            position: None,
+            params: &params,
+            locals: &locals,
+            g: &mut g,
+            dots: &mut dots,
+            in_arm: false,
+            exit: None,
+            owner: 0,
+            schedule: &mut schedule,
+        };
+        let expr = &body.expr;
+        let Some(out) = source.expr(expr, now) else {
+            return Err(schedule
+                .invalid
+                .or(schedule.missing)
+                .unwrap_or_else(|| unsupported(expr)));
+        };
+        match body.output {
+            Column::Parameter(i) => g.flow(out, parameters[i]),
+            Column::Fixed(base) => g.require(out, Bound::scalar(base)),
+        }
+        let solved = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
+        if let Some(e) = schedule.invalid.or(schedule.missing) {
+            return Err(e);
+        }
+        match solved {
+            None => return Err(unsupported(expr)),
+            Some(false) => return Err(mismatch(expr)),
+            Some(true) => (),
+        }
+        if !g.leaf(out)
+            || g.selection_error.is_some()
+            || !g.elements.is_empty()
+            || g.visible(now).iter().any(|op| {
+                !body
+                    .declared
+                    .iter()
+                    .any(|x| (x.parent, x.op) == (op.parent, op.op))
+            })
+        {
+            return Err(mismatch(expr));
+        }
+        #[cfg(test)]
+        if matches!(body.output, Column::Parameter(_))
+            && let Some(report) = &g.local_report
+        {
+            let keys = |ops: &[Operation]| {
+                ops.iter()
+                    .map(|o| format!("⟨{},{}⟩", o.parent, o.op))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            let sent = keys(g.visible(now));
+            let allowed = keys(&body.declared);
+            self.method_reports
+                .push(format!("⟨{report},{out},[{sent}],[{allowed}]⟩").into_boxed_str());
+        }
+        self.publish_plans(g);
+        body.checked.set(true);
+        Ok(())
+    }
+}

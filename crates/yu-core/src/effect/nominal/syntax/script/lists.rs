@@ -283,16 +283,16 @@ impl Driver<'_> {
 
     pub(super) fn index_value(
         &mut self,
+        env: &Env,
         value: Data,
         key: Data,
         site: &Node,
         arg: &Node,
     ) -> Check<Data> {
-        if let Data::Record(Some(owner), fields) = &value
-            && self.attached.index_method("index")
+        if matches!(&value, Data::Record(Some(_), _))
+            && (self.attached.index_method("index") || self.attached.explicit_index().is_some())
         {
-            let field = self.attached.select(owner, "index", key, site)?;
-            return Ok(fields[field].clone());
+            return self.call_dictionary(env, value, "index", key, site);
         }
         let source = self.list_input(value);
         let index = self.scalar_input(key, arg).int(arg)?;

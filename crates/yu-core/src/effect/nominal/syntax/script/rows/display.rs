@@ -46,9 +46,17 @@ impl fmt::Display for Scheme {
             }
         }
         for demand in &self.elements {
+            if let Some(ty) = &demand.receiver {
+                names.observe(ty);
+            }
             names.live.extend(&demand.inputs);
             if let Some(key) = &demand.key {
                 names.live.extend(&key.vars);
+                for group in key.rows.chunk_by(|a, b| a.0 == b.0) {
+                    for &(_, id) in &group[1..] {
+                        names.cooccur.insert(id, group[0].1);
+                    }
+                }
             }
             names.live.insert(demand.item);
             if let Some(public) = &mut names.parameters {
@@ -58,19 +66,35 @@ impl fmt::Display for Scheme {
         f.write_str(&names.ty(&self.ty))?;
         for (i, demand) in self.elements.iter().enumerate() {
             f.write_str(if i == 0 { " where " } else { ", " })?;
-            let receiver = Ty::Output(demand.inputs.clone(), Bound::default());
-            write!(f, "{}: ", names.ty(&receiver))?;
+            let receiver = match demand.receiver.as_deref() {
+                Some(t) => names.ty(t),
+                None => names.ty(&Ty::Output(demand.inputs.clone(), Bound::default())),
+            };
             if let Some(key) = &demand.key {
                 let arg = Ty::Output(key.vars.clone(), key.lower);
                 let (role, output) = key
                     .declaration
                     .as_ref()
                     .map_or(("Index", "value"), |d| (d.name.as_str(), d.output.as_str()));
-                write!(f, "{role}({}, {output} = ", names.ty(&arg))?;
+                if matches!(demand.receiver.as_deref(),Some(Ty::Enum(h,_)) if h.layout.as_ref().is_some_and(|l|l.arity>0))
+                {
+                    write!(f, "{role}({receiver}, {}, {output} = ", names.ty(&arg))?;
+                } else {
+                    write!(f, "{receiver}: {role}({}, {output} = ", names.ty(&arg))?;
+                }
             } else {
-                f.write_str("Fold(item = ")?;
+                write!(f, "{receiver}: Fold(item = ")?;
             }
-            write!(f, "{})", names.ty(&Ty::Input(demand.item, demand.upper)))?;
+            f.write_str(&names.ty(&Ty::Input(demand.item, demand.upper)))?;
+            if let Some(key) = &demand.key
+                && let Some(role) = &key.declaration
+            {
+                for group in key.rows.chunk_by(|a, b| a.0 == b.0) {
+                    let (slot, id) = group[0];
+                    write!(f, ", {} = {}", role.rows[slot], names.tail(id))?;
+                }
+            }
+            f.write_str(")")?;
         }
         for (i, d) in self.arithmetic.iter().enumerate() {
             f.write_str(if i == 0 && self.elements.is_empty() {
