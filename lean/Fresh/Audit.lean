@@ -84,6 +84,7 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Graph.exact
 #print axioms Fresh.Effect.ScriptRows.Products.first
 #print axioms Fresh.Effect.ScriptRows.Products.width
+#print axioms Fresh.Effect.ScriptRows.Products.guaranteed
 #print axioms Fresh.Effect.ScriptRows.Products.linked
 #print axioms Fresh.Effect.ScriptRows.Products.models
 #print axioms Fresh.Effect.ScriptRows.Products.exact

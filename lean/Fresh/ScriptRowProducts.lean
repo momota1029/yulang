@@ -24,6 +24,29 @@ theorem width :
     accepts src need = true ↔ ∀ k j, (k,j) ∈ need → ∃ i, field k src = some i := by
   simp [accepts, List.all_eq_true, Option.isSome_iff_exists]
 
+/-- For one key, seed every producer which cannot promise that field.
+    A formal parameter promises only the fields demanded at its boundary.
+    At a join the guarantee has to hold on every incoming path. -/
+def Guaranteed (g : Graph) (missing : List Nat) (p : Nat → Prop) : Prop :=
+  (∀ i, p i → i ∉ missing) ∧ (∀ i j, (i,j) ∈ g.edges → p j → p i)
+
+theorem guaranteed (g : Graph) (missing : List Nat) (i : Nat) :
+    i ∉ Horn.close g.rules missing ↔ ∃ p, Guaranteed g missing p ∧ p i := by
+  constructor
+  · intro ok
+    refine ⟨fun j => j ∉ Horn.close g.rules missing, ⟨?_,?_⟩, ok⟩
+    · exact fun j absent h => absent (Horn.keep _ _ h)
+    · intro a b edge absent here
+      apply absent
+      apply Horn.closed _ _ ⟨b,[a]⟩ (List.mem_map.mpr ⟨_,edge,rfl⟩)
+      simpa [Graph.rules] using here
+  · rintro ⟨p,⟨seed,step⟩,h⟩ here
+    refine Horn.least (P := fun j => ¬ p j) ?_ ?_ i here h
+    · intro c hit premise
+      obtain ⟨⟨u,v⟩,e,rfl⟩ := List.mem_map.mp hit
+      exact fun hv => premise u (.head _) (step u v e hv)
+    · exact fun j mem hj => seed j hj mem
+
 def links : List (Nat × Nat) :=
   need.filterMap fun item => (field item.1 src).map fun i => (i,item.2)
 
