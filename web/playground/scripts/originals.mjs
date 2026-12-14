@@ -496,7 +496,15 @@ my listen (a:[out] _) = catch a:
     _ -> ""
 (listen (log true),show_it 7)`, null],
 ];
-const probes = [...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+const listExchange = `act batch:
+    our change: list int -> list int
+our h (a:[batch] list int) = catch a: batch::change xs,k -> h (k (xs + [1])) + h (k (xs + [2]))
+our work n={my xs=batch::change [n]; batch::change xs}
+our use_it n=h (work n)
+use_it 7`;
+const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
+    ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
+const probes = [[listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
     const result = JSON.parse(playground.run(source));
@@ -518,6 +526,14 @@ for (const [source, types, prefix = ""] of probes) {
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
 }
+// The lightweight Y2 build sends both requests to the outer handler.
+// §5.3 gives the first one to branch and only the resumed ones to outer.
+const listBranch = readFileSync(resolve(root, "examples/playground/list-ports.yu"), "utf8").replaceAll("my ", "our ");
+const oldBranch = old.run(listBranch, "en");
+assert.equal(oldBranch.ok, true);
+assert.equal(oldBranch.stdout, "Out 1: [7, 9, 9]\n");
+checkCurrent(listBranch, ["()"], [["branch", "list int ['r[batch]] -> ['r] list int"],
+    ["outer", exchangeTypes[0][1]], exchangeTypes[1]], "[7, 1, 9, 7, 2, 9]\n");
 // §3.2. The lightweight Y2 build loses the receiver row on a direct
 // index. Use its let-bound form for the value comparison. Running the
 // direct form with the outer resumption can trap that Wasm instance.
@@ -699,6 +715,7 @@ console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", pro
 console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
 console.log("Mixed choice: matching [a] rows and positional order, §5.5 runtime difference in both call styles");
 console.log("Collector index: 3 Y2 let-bound results match both Y3 forms, checked §3.2 receiver row difference");
+console.log("List operations: two reinstalls agree, checked §5.3 nested handler difference");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.

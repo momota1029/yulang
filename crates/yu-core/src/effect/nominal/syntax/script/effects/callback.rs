@@ -524,13 +524,13 @@ impl Driver<'_> {
 
     pub(in super::super) fn open_callback(&self, ty: &Node, arrow: Node) -> Check<rows::Callback> {
         let sig = self.callback_signature(ty, arrow)?;
-        let bound = |v: Option<Ty>| {
-            v.map(|t| t.bound().ok_or_else(|| unsupported(ty)))
+        let payload = |v: Option<Ty>| {
+            v.map(|t| t.payload().ok_or_else(|| unsupported(ty)))
                 .transpose()
         };
         Ok(rows::Callback {
-            input: bound(sig.input)?,
-            output: bound(sig.output)?,
+            input: payload(sig.input)?,
+            output: payload(sig.output)?,
             grant: Self::grant(sig.permission, sig.row)?,
         })
     }

@@ -73,8 +73,7 @@ impl Source<'_, '_> {
         } else {
             now
         };
-        let item = self.g.port();
-        self.g.elements.push((source, None, item));
+        let item = self.g.fold_item(source);
         let mut scope = self.params.clone();
         let mut defaults = Vec::new();
         products::bind(self.g, &mut scope, &pattern, item, inside, &mut defaults)?;

@@ -1034,10 +1034,28 @@ say (wrap 42)
 次の要求はどちらも外側に届く。外側が両方の末尾に `9` を足し、最終的な
 出力は `[7, 1, 9, 7, 2, 9]` となる。
 
+同じ定義を `our` で公開すると、呼び出しのない段階で次の型が付く。
+
+```text
+branch: list int ['r[batch]] -> ['r] list int
+outer: list int [batch, 'r] -> ['r] list int
+work: int -> [batch] list int
+```
+
+`branch` は再開後の要求を外に渡すため、結果の行に `batch` が残り得る。
+`outer` は再開先を再び包むので、見えている `change` を取り除ける。
+同じ腕に両方の再開があるときは、外に渡す経路の要求を残す。
+[両版の比較](../web/playground/scripts/originals.mjs) では、Yulang2 軽量版が
+この例で二度とも外側へ渡し、`[7, 9, 9]` を出力する違いも検査する。
+Yulang3 の捕捉と再開は [§5.2–5.4](../spec/05-effects.md) に従う。
+
 [§6.5](../spec/06-roles.md#L398) に従い、型が決まった `xs: list int` は
 `list float` を要求する継続にそのまま渡せない。`[..xs]` で新しく構築すると、
 構築時に各要素を変換できる。[script_list_ports.rs](../crates/yu-core/tests/script_list_ports.rs)
 で操作の転送、保存した継続、各腕とコールバックの型を検査する。
+[定義時の検査](../crates/yu-core/tests/script_rows/list_ports.rs) は
+操作の引数と返答を別々に扱い、使用箇所がなくても不正な再開を拒否する。
+`our copy xs = [..xs]` では `'a -> list 'b where 'a: Fold(item = 'b)` を推論する。
 
 ### 再帰の途中で止めた計算を二度再開する
 

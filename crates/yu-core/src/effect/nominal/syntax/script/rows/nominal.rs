@@ -75,6 +75,8 @@ impl Scheme {
             #[cfg(test)]
             reply_report: None,
             #[cfg(test)]
+            exchange_report: None,
+            #[cfg(test)]
             callback_state: None,
             #[cfg(test)]
             transfers: None,

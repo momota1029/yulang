@@ -32,7 +32,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<st
             op.arm.guard.is_some()
                 || op.arm.pattern.is_some()
                 || op.payload != Payload::Scalar(Bound::UNIT)
-                || op.reply != Bound::scalar(Base::Int)
+                || op.reply != Payload::Scalar(Bound::scalar(Base::Int))
                 || op.k == action
         })
         || first.k == "_"
@@ -68,7 +68,8 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<st
         .operation(&family, &identifier(path).ok()?, owner)
         .ok()??;
     let (request, payload, reply) = catalog.strict_operation(id, &family, owner)?;
-    if payload != Payload::Scalar(Bound::UNIT) || reply != Bound::scalar(Base::Int) {
+    if payload != Payload::Scalar(Bound::UNIT) || reply != Payload::Scalar(Bound::scalar(Base::Int))
+    {
         return None;
     }
     let scope = ArmScope {

@@ -47,15 +47,31 @@ impl Frame {
 }
 
 impl Source<'_, '_> {
-    pub(super) fn packet(&mut self, op: usize, provided: bool) -> Option<Id> {
-        let record = self.g.port();
-        products::shape(
-            self.g,
-            record,
-            self.d.effects.catalog.signature(op),
-            provided,
-        )?;
-        Some(record)
+    // The sender and k must supply the declared types. The arm and
+    // the operation result may rely on them even with no concrete use.
+    pub(super) fn payload_port(&mut self, ty: Payload, provided: bool) -> Option<Id> {
+        if let Payload::Packet(op) = ty {
+            let record = self.g.port();
+            products::shape(
+                self.g,
+                record,
+                self.d.effects.catalog.signature(op),
+                provided,
+            )?;
+            Some(record)
+        } else {
+            products::leaf(self.g, ty, provided)
+        }
+    }
+
+    pub(super) fn require_payload(&mut self, actual: Id, ty: Payload) -> Option<()> {
+        if let Payload::Scalar(bound) = ty {
+            self.g.require(actual, bound);
+        } else {
+            let demand = self.payload_port(ty, false)?;
+            self.g.flow(actual, demand);
+        }
+        Some(())
     }
 
     // A packet has a declared shape. A scrutinee with unknown shape

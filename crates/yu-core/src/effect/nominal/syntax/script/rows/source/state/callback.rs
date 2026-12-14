@@ -75,7 +75,7 @@ pub(super) fn read(
         || selection::reference(&one(&target, K::OperatorChain).ok()?)? != action
         || h.operations.iter().any(|op| {
             op.arm.guard.is_some()
-                || op.reply != Bound::scalar(Base::Int)
+                || op.reply != Payload::Scalar(Bound::scalar(Base::Int))
                 || op.k == "_"
                 || op.k == action
                 || op.k == callback

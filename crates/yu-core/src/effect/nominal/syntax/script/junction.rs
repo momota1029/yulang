@@ -45,7 +45,7 @@ impl Family {
             let (op, input, output) = catalog
                 .strict_operation(id, &name, decl)
                 .ok_or_else(|| unsupported(decl))?;
-            if input != rows::Payload::Scalar(arg) || output != ret {
+            if input != rows::Payload::Scalar(arg) || output != rows::Payload::Scalar(ret) {
                 return Err(unsupported(decl));
             }
             Ok((id, (op.parent, op.op)))

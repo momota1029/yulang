@@ -49,6 +49,32 @@ enum Mode {
     Annotation,
 }
 
+pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) -> Option<()> {
+    match ty {
+        Payload::Scalar(b) => g.annotate(id, b),
+        Payload::List(item) => g.pin_list(id, item, provided),
+        Payload::Packet(_) => return None,
+    }
+    Some(())
+}
+
+pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
+    match ty {
+        Payload::Scalar(b) if provided => Some(g.literal(b)),
+        Payload::Scalar(b) => {
+            let id = g.port();
+            g.require(id, b);
+            Some(id)
+        }
+        Payload::List(item) => {
+            let id = g.port();
+            g.pin_list(id, item, provided);
+            Some(id)
+        }
+        Payload::Packet(_) => None,
+    }
+}
+
 fn columns(g: &mut Graph, id: Id, signature: &effects::packet::Payload, mode: Mode) -> Option<()> {
     use effects::packet::{Column, Payload};
     let provided = matches!(mode, Mode::Provided);
@@ -61,16 +87,12 @@ fn columns(g: &mut Graph, id: Id, signature: &effects::packet::Payload, mode: Mo
             let port = g.port();
             columns(g, port, nested, mode)?;
             port
-        } else if provided {
-            g.literal(col.bound()?)
-        } else {
+        } else if matches!(mode, Mode::Annotation) {
             let port = g.port();
-            if matches!(mode, Mode::Annotation) {
-                g.annotate(port, col.bound()?);
-            } else {
-                g.require(port, col.bound()?);
-            }
+            annotate_leaf(g, port, col.leaf()?, false)?;
             port
+        } else {
+            leaf(g, col.leaf()?, provided)?
         };
         fields.insert(key, item);
         Some(())

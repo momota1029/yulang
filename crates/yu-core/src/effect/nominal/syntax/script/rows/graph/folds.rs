@@ -19,12 +19,17 @@ impl Graph {
         self.variant(head, payload, true)
     }
 
+    pub(in super::super) fn fold_item(&mut self, source: Id) -> Id {
+        let item = self.port();
+        self.elements.push((source, None, item));
+        item
+    }
+
     // Fresh.Effect.ScriptRows.Fold.principal. The old and new accumulator
     // both reach the next call. The receiver is evaluated before the
     // seed, and only supplying the callback invokes either stage.
     pub(in super::super) fn fold_method(&mut self, source: Id, result: Id) {
-        let item = self.port();
-        self.elements.push((source, None, item));
+        let item = self.fold_item(source);
         let seed = self.callable(result);
         let step = self.callable(seed.output);
         let first = self.callable(step.input);

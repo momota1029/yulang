@@ -100,6 +100,18 @@ our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + 
     return {label: "captured", source, expected: "(9, 31)", edits};
 }
 
+function listPortsCase() {
+    const source = `act batch:
+    our change: list int -> list int
+our h (a:[batch] list int) = catch a: batch::change xs,k -> h (k (xs + [1])) + h (k (xs + [2]))
+our work n={my xs=batch::change [n]; batch::change xs}
+our use_it n=h (work n)
+use_it 7`;
+    const expected = n => `[${n}, 1, 1, ${n}, 1, 2, ${n}, 2, 1, ${n}, 2, 2]`;
+    const edits = [10, 11, 12, 13, 14].map(n => [source.replace("use_it 7", "use_it " + n), expected(n)]);
+    return {label: "list-ports", source, expected: expected(7), edits};
+}
+
 function indexCase() {
     const source = `use std::list::*
 our at xs i=xs[i]
@@ -218,9 +230,10 @@ const payloadState = process.argv[3] === "--payload-state";
 const freshState = payloadState || process.argv[3] === "--fresh-state";
 const callbackState = mixedState || process.argv[3] === "--callback-state";
 const indexing = process.argv[3] === "--index";
-const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState || indexing;
+const listPorts = process.argv[3] === "--list-ports";
+const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState || indexing || listPorts;
 const checkReplay = search || text || roots;
-const cases = indexing ? [indexCase()] : freshState ? [freshStateCase(payloadState)] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const cases = listPorts ? [listPortsCase()] : indexing ? [indexCase()] : freshState ? [freshStateCase(payloadState)] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -256,6 +269,11 @@ async function measure(build, sample) {
         }
         if (freshState) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "int -> int"]]);
+        }
+        if (listPorts) {
+            const h = session ? "list int [batch, 'r] -> ['r] list int" : "list int [batch; 'a] -> ['a] list int";
+            assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]),
+                [["h", h], ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]]);
         }
         if (indexing) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]),

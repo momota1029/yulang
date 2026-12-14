@@ -22,20 +22,20 @@ pub(in super::super::super) struct Clause {
     pub arm: Arm,
     pub k: String,
     pub payload: Payload,
-    pub reply: Bound,
+    pub reply: Payload,
 }
 #[derive(Clone)]
 pub(in super::super::super) struct Queue {
     pub function: String,
     pub state: String,
-    pub reply: Bound,
+    pub reply: Payload,
 }
 #[derive(Clone)]
 pub(in super::super::super) struct Handler {
     pub origin: Option<Rc<effects::Template>>,
     pub queue: Option<Queue>,
     pub position: Option<usize>,
-    pub input: Option<Bound>,
+    pub input: Option<Payload>,
     pub values: Vec<Arm>,
     pub operations: Vec<Clause>,
 }
@@ -299,7 +299,7 @@ impl Source<'_, '_> {
         site: Site,
     ) -> Option<()> {
         if let Some(b) = h.input {
-            self.g.require(value, b);
+            self.require_payload(value, b)?;
         }
         let inline = matches!(site, Site::Inline);
         // A named handler closes over its declaration's module.
@@ -315,8 +315,7 @@ impl Source<'_, '_> {
         // Evaluating the state argument belongs to the arm itself.
         let scope;
         let context = if let Some(q) = h.queue {
-            let reply = self.g.port();
-            self.g.require(reply, q.reply);
+            let reply = self.payload_port(q.reply, false)?;
             let shot = self.g.arrow(reply, value, action);
             let state = self.g.list(shot, true);
             let tail = self.g.arrow(state, result, now);
@@ -346,10 +345,7 @@ impl Source<'_, '_> {
                 packets::Mode::Operation,
             );
             let total = if let Some(node) = &clause.arm.pattern {
-                let value = match clause.payload {
-                    Payload::Scalar(b) => self.g.literal(b),
-                    Payload::Packet(i) => self.packet(i, true)?,
-                };
+                let value = self.payload_port(clause.payload, true)?;
                 let total = self.payload_part(node, value, &mut frame)?;
                 if frame.impossible {
                     continue;
@@ -370,8 +366,7 @@ impl Source<'_, '_> {
             // k returns the raw result. Reapplying the handler here
             // would incorrectly erase a second request of the same key.
             if clause.k != "_" {
-                let reply = self.g.port();
-                self.g.require(reply, clause.reply);
+                let reply = self.payload_port(clause.reply, false)?;
                 env.insert(clause.k, self.g.arrow(reply, value, action));
             }
             let out = self.arm(&env, &clause.arm, now, position)?;

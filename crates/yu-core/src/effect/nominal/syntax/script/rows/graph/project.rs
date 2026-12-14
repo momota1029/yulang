@@ -184,6 +184,8 @@ impl Graph {
             #[cfg(test)]
             reply_report: None,
             #[cfg(test)]
+            exchange_report: None,
+            #[cfg(test)]
             callback_state: self.callback_state(root, &ty),
             #[cfg(test)]
             transfers: None,

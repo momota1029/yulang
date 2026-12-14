@@ -69,6 +69,8 @@ pub struct Scheme {
     #[cfg(test)]
     reply_report: Option<Box<str>>,
     #[cfg(test)]
+    exchange_report: Option<Box<str>>,
+    #[cfg(test)]
     callback_state: Option<Box<CallbackState>>,
     #[cfg(test)]
     transfers: Option<Box<str>>,
@@ -179,8 +181,8 @@ enum Atom {
 type Key = (u64, u64);
 
 pub(super) struct Callback {
-    pub input: Option<Bound>,
-    pub output: Option<Bound>,
+    pub input: Option<Payload>,
+    pub output: Option<Payload>,
     pub grant: Grant,
 }
 
@@ -228,6 +230,7 @@ pub(super) struct Bound {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Payload {
     Scalar(Bound),
+    List(Bound),
     Packet(usize),
 }
 

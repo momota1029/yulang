@@ -209,10 +209,10 @@ pub(super) fn component(
                             };
                             let f = g.callable(id);
                             if let Some(input) = cb.input {
-                                g.annotate(f.input, input);
+                                products::annotate_leaf(&mut g, f.input, input, false)?;
                             }
                             if let Some(output) = cb.output {
-                                g.annotate(f.output, output);
+                                products::annotate_leaf(&mut g, f.output, output, true)?;
                             }
                             if !matches!(cb.grant.permission, Permission::Hidden) {
                                 g.grants.insert(f.latent, cb.grant);
@@ -482,7 +482,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::ListExpression => {
                 let center = self.g.port();
                 for item in n.children() {
-                    let value = self.expr(&item, now)?;
+                    // §3.2. Fold contributes a lower bound to a fresh
+                    // center, never an equality with the source list.
+                    let value = if item.kind() == K::ListExpressionSpreadItem {
+                        let source = self.expr(&one(&item, K::OperatorChain).ok()?, now)?;
+                        self.g.fold_item(source)
+                    } else {
+                        self.expr(&item, now)?
+                    };
                     self.g.flow(value, center);
                 }
                 Some(self.g.list(center, true))
@@ -970,15 +977,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 None if input == Payload::Scalar(Bound::UNIT) => self.g.literal(Bound::UNIT),
                 _ => return None,
             };
-            match input {
-                Payload::Scalar(bound) => self.g.require(x, bound),
-                Payload::Packet(i) => {
-                    let demand = self.packet(i, false)?;
-                    self.g.flow(x, demand);
-                }
-            }
+            self.require_payload(x, input)?;
             self.g.emit(op, now);
-            self.g.literal(output)
+            self.payload_port(output, true)?
         } else {
             self.expr(&head, now)?
         };

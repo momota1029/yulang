@@ -110,7 +110,8 @@ impl Driver<'_> {
             else {
                 return Err(unsupported(&act));
             };
-            if input != rows::Bound::UNIT || output != rows::Bound::default() {
+            if input != rows::Bound::UNIT || output != rows::Payload::Scalar(rows::Bound::default())
+            {
                 return Err(unsupported(&act));
             }
             Ok((id, op))

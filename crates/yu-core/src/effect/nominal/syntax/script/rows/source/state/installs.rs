@@ -32,7 +32,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<Re
         || op.arm.guard.is_some()
         || op.arm.pattern.is_some()
         || op.payload != Payload::Scalar(Bound::UNIT)
-        || op.reply != Bound::scalar(Base::Int)
+        || op.reply != Payload::Scalar(Bound::scalar(Base::Int))
     {
         return None;
     }

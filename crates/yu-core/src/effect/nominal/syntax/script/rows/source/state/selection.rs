@@ -95,7 +95,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
         }
         // The model never inspects the payload. A wildcard accepts
         // every string without introducing a binding in the arm.
-        let unit_reply = op.reply == Bound::UNIT;
+        let unit_reply = op.reply == Payload::Scalar(Bound::UNIT);
         if unit_reply {
             let pat = one(op.arm.pattern.as_ref()?, K::IdentifierPattern).ok()?;
             if tokens(&pat).next()?.text() != "_"
@@ -105,7 +105,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
             }
         } else if op.arm.pattern.is_some()
             || op.payload != Payload::Scalar(Bound::UNIT)
-            || op.reply != Bound::scalar(Base::Int)
+            || op.reply != Payload::Scalar(Bound::scalar(Base::Int))
         {
             return None;
         }

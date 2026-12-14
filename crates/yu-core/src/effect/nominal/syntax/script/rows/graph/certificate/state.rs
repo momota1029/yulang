@@ -46,7 +46,7 @@ impl Graph {
                     Permission::Glob => return None,
                 };
                 formal = Some((*id, allowed));
-            } else if !matches!(arg.as_ref(), Ty::Input(..)) {
+            } else if !matches!(arg.as_ref(), Ty::Input(..) | Ty::List(..)) {
                 return None;
             } else if let Some((id, grant)) = row.arguments.first() {
                 let Permission::Only(allowed) = &grant.permission else {

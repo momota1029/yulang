@@ -40,6 +40,8 @@ mod joined_callbacks;
 mod joined_handlers;
 #[path = "script_rows/joins.rs"]
 mod joins;
+#[path = "script_rows/list_ports.rs"]
+mod list_ports;
 #[path = "script_rows/lists.rs"]
 mod lists;
 #[path = "script_rows/loops.rs"]

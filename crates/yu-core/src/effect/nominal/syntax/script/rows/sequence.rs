@@ -85,7 +85,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: Option<&str>) -> Optio
     let ([op], []) = (handler.operations.as_slice(), handler.values.as_slice()) else {
         return None;
     };
-    if op.arm.guard.is_some() || op.reply != Bound::UNIT || op.k == name {
+    if op.arm.guard.is_some() || op.reply != Payload::Scalar(Bound::UNIT) || op.k == name {
         return None;
     }
     match &op.arm.pattern {
@@ -182,8 +182,9 @@ impl Scope<'_, '_> {
                 .operation(&name, &identifier(path).ok()?, head)
                 .ok()??;
             let (op, payload, reply) = catalog.strict_operation(id, &name, head)?;
-            return (payload == Payload::Scalar(Bound::UNIT) && reply == Bound::UNIT)
-                .then_some(Event::Send((op.parent, op.op), None));
+            return (payload == Payload::Scalar(Bound::UNIT)
+                && reply == Payload::Scalar(Bound::UNIT))
+            .then_some(Event::Send((op.parent, op.op), None));
         }
         let [_, tail] = ns.as_slice() else {
             return None;

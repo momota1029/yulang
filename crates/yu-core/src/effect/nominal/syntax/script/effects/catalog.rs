@@ -50,19 +50,15 @@ pub(super) enum Body {
 }
 
 impl Ty {
-    fn payload(self) -> Option<rows::Payload> {
+    pub(super) fn payload(self) -> Option<rows::Payload> {
+        use rows::{Bound, Payload};
         match self {
-            Self::Packet(id) => Some(rows::Payload::Packet(id)),
-            _ => Some(rows::Payload::Scalar(self.bound()?)),
-        }
-    }
-
-    pub(in super::super) fn bound(self) -> Option<rows::Bound> {
-        match self {
-            Self::Unit => Some(rows::Bound::UNIT),
-            Self::Scalar(b) => Some(rows::Bound::scalar(b)),
-            Self::Never => Some(rows::Bound::default()),
-            _ => None,
+            Self::Packet(id) => Some(Payload::Packet(id)),
+            Self::List(b) => Some(Payload::List(Bound::scalar(b))),
+            Self::Unit => Some(Payload::Scalar(Bound::UNIT)),
+            Self::Scalar(b) => Some(Payload::Scalar(Bound::scalar(b))),
+            Self::Never => Some(Payload::Scalar(Bound::default())),
+            Self::Param(_) | Self::Local(_) => None,
         }
     }
 }
@@ -313,7 +309,7 @@ impl Catalog {
         id: usize,
         owner: &str,
         site: &Node,
-    ) -> Option<(rows::Operation, rows::Payload, rows::Bound)> {
+    ) -> Option<(rows::Operation, rows::Payload, rows::Payload)> {
         let sig = &self.ops[id];
         if self.family(owner, site)?.1 != 0 {
             return None;
@@ -323,7 +319,7 @@ impl Catalog {
             op: sig.mark.op,
             name: owner.to_owned(),
         };
-        Some((op, sig.input.payload()?, sig.output.bound()?))
+        Some((op, sig.input.payload()?, sig.output.payload()?))
     }
 
     pub(in super::super) fn row_handler(&self, t: &Rc<Template>) -> Option<rows::Handler> {
@@ -350,7 +346,7 @@ impl Catalog {
                 arm: arm.row_arm()?,
                 k: k.clone(),
                 payload: sig.input.payload()?,
-                reply: sig.output.bound()?,
+                reply: sig.output.payload()?,
             });
         }
         Some(rows::Handler {
@@ -359,13 +355,13 @@ impl Catalog {
                 Some(entry) => Some(rows::Queue {
                     function: entry.function.clone(),
                     state: entry.queue.clone(),
-                    reply: self.ops[entry.operation].output.bound()?,
+                    reply: self.ops[entry.operation].output.payload()?,
                 }),
                 None => None,
             },
             position: t.position,
             input: match t.ty {
-                Some(t) => Some(t.bound()?),
+                Some(t) => Some(t.payload()?),
                 None => None,
             },
             values,

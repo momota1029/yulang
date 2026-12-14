@@ -5,6 +5,7 @@
 use super::*;
 use crate::effect::nominal::syntax::{children, expressions::strip};
 mod callback;
+mod exchange;
 mod installs;
 mod reply;
 mod selection;
@@ -18,6 +19,10 @@ pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_
                 report.payload_source = callback::read(d, f, report, true);
             }
         }
+        scheme.exchange_report = scheme
+            .state_report
+            .as_deref()
+            .and_then(|g| exchange::read(d, f, g));
         scheme.reply_report = scheme
             .state_report
             .as_deref()
@@ -72,7 +77,7 @@ fn two(d: &Driver<'_>, f: &Definition) -> Option<String> {
         || op.arm.guard.is_some()
         || op.arm.pattern.is_some()
         || val.guard.is_some()
-        || op.reply != Bound::scalar(Base::Int)
+        || op.reply != Payload::Scalar(Bound::scalar(Base::Int))
         || v == "_"
         || op.k == "_"
         || identifier(&one(&ret, K::IdentifierExpression).ok()?).ok()? != v
@@ -151,7 +156,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
         || state == op.k
         || state == "_"
         || action == state
-        || op.reply != Bound::scalar(Base::Int)
+        || op.reply != Payload::Scalar(Bound::scalar(Base::Int))
     {
         return None;
     }
@@ -260,7 +265,7 @@ impl ArmScope<'_, '_> {
                     .operation(&name, &identifier(path).ok()?, owner)
                     .ok()??;
                 let (op, _, reply) = catalog.strict_operation(id, &name, owner)?;
-                (reply == Bound::scalar(Base::Int))
+                (reply == Payload::Scalar(Bound::scalar(Base::Int)))
                     .then(|| format!("(.send ({},{}))", op.parent, op.op))
             }
             _ => None,

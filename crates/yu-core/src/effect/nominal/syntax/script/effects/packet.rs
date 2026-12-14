@@ -37,9 +37,9 @@ impl Column {
         }
     }
 
-    pub(in super::super) fn bound(&self) -> Option<rows::Bound> {
+    pub(in super::super) fn leaf(&self) -> Option<rows::Payload> {
         match self.ty {
-            ColumnType::Leaf(ty) => ty.bound(),
+            ColumnType::Leaf(ty) => ty.payload(),
             _ => None,
         }
     }
