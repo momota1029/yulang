@@ -19,6 +19,7 @@ pub(in super::super) struct Catalog {
 }
 
 pub(super) struct Signature {
+    pub family: Option<Arc<rows::Family>>,
     pub mark: Mark,
     pub payload: Payload,
     pub input: Ty,
@@ -59,7 +60,7 @@ impl Ty {
             Self::Scalar(b) => Some(Payload::Scalar(Bound::scalar(b))),
             Self::Never => Some(Payload::Scalar(Bound::default())),
             Self::Local(i) => Some(Payload::Local(i)),
-            Self::Param(_) => None,
+            Self::Param(i) => Some(Payload::Parameter(i)),
         }
     }
 }
@@ -109,6 +110,12 @@ impl Catalog {
         }
         let name = identifier(&head)?;
         let parent = self.register(&head, &name, base, params.len())?;
+        let family = (!params.is_empty()).then(|| {
+            Arc::new(rows::Family {
+                name: name.clone(),
+                arity: params.len(),
+            })
+        });
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
@@ -168,6 +175,7 @@ impl Catalog {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
             self.ops.push(Signature {
+                family: family.clone(),
                 mark,
                 payload,
                 input,
@@ -312,7 +320,7 @@ impl Catalog {
         site: &Node,
     ) -> Option<(rows::Operation, rows::Payload, rows::Payload)> {
         let sig = &self.ops[id];
-        if self.family(owner, site)?.1 != 0 {
+        if self.family(owner, site)?.1 != 0 && sig.family.is_none() {
             return None;
         }
         let op = rows::Operation {
@@ -329,6 +337,10 @@ impl Catalog {
         Some(handler)
     }
 
+    pub(in super::super) fn row_family(&self, id: usize) -> Option<Arc<rows::Family>> {
+        self.ops[id].family.clone()
+    }
+
     pub(in super::super) fn local_loop(&self, t: &Template) -> Option<Box<rows::Handler>> {
         t.queue.as_ref()?;
         self.row_arms(t).map(Box::new)
@@ -343,6 +355,7 @@ impl Catalog {
         for (i, arm, k) in &t.operations {
             let sig = &self.ops[*i];
             operations.push(rows::Clause {
+                family: sig.family.clone(),
                 key: (sig.mark.parent, sig.mark.op),
                 arm: arm.row_arm()?,
                 k: k.clone(),

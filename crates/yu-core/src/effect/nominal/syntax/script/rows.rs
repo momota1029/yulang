@@ -73,6 +73,8 @@ pub struct Scheme {
     #[cfg(test)]
     local_report: Option<Box<str>>,
     #[cfg(test)]
+    family_report: Option<Box<str>>,
+    #[cfg(test)]
     callback_state: Option<Box<CallbackState>>,
     #[cfg(test)]
     transfers: Option<Box<str>>,
@@ -171,6 +173,29 @@ struct ArrowRows {
     // consumed at a later one, or never occur in the result.
     arguments: Box<[(Id, Grant)]>,
     result: Vec<Atom>,
+    families: Box<[Exchange<Ty>]>,
+    repeated: bool,
+    suffixes: Box<[(Id, Key)]>,
+}
+
+#[derive(Debug)]
+pub(super) struct Family {
+    pub name: String,
+    pub arity: usize,
+}
+
+// §5.1a. None identifies a request on this result row. Some(r)
+// identifies an arm that can see operations from input row r.
+#[derive(Clone, Debug)]
+struct Exchange<T> {
+    family: Arc<Family>,
+    key: Key,
+    action: Option<Id>,
+    // The open row may still mention a shallow suffix even after
+    // specialization proved this particular request was consumed.
+    consumed: bool,
+    payload: Option<(usize, T)>,
+    reply: Option<(usize, T)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -235,6 +260,7 @@ pub(super) enum Payload {
     List(Bound),
     Packet(usize),
     Local(usize),
+    Parameter(usize),
 }
 
 impl Default for Bound {
@@ -445,7 +471,14 @@ struct Instance {
 }
 
 impl Instance {
-    fn open_row(&mut self, g: &mut Graph, atoms: &[Atom], input: Option<Id>, latent: Id) {
+    fn open_row(
+        &mut self,
+        g: &mut Graph,
+        atoms: &[Atom],
+        input: Option<Id>,
+        latent: Id,
+        suffixes: &[(Id, Key)],
+    ) {
         for atom in atoms {
             match atom {
                 Atom::Op(op) => g.emit(op.clone(), latent),
@@ -470,6 +503,12 @@ impl Instance {
                                 keys.retain(|k| removed.binary_search(k).is_ok());
                             })
                             .or_insert_with(|| (*action, removed.clone()));
+                    }
+                    let mut r = r;
+                    for &(source, key) in suffixes {
+                        if source == *i {
+                            r = g.suffix(r, key);
+                        }
                     }
                     if let Some(plan) = plan {
                         self.replay(g, plan, r, latent);
@@ -599,7 +638,13 @@ impl Instance {
                     g.add_action(input, r);
                     g.opened.insert(r, grant.clone());
                 }
-                self.open_row(g, &row.result, Some(input), latent);
+                self.open_row(g, &row.result, Some(input), latent, &row.suffixes);
+                if row.repeated {
+                    g.repeated.insert(latent);
+                }
+                for site in &row.families {
+                    self.open_exchange(g, site, latent);
+                }
                 let id = g.arrow(input, output, latent);
                 if !pos {
                     g.callable(id);

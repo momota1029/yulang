@@ -551,10 +551,9 @@ impl Driver<'_> {
         let mut names = Vec::new();
         if let Some(row) = row {
             for item in row.children() {
-                if item.first_child().is_some() {
-                    return Err(unsupported(&item));
-                }
-                names.push(identifier(&item)?);
+                // Catalog::permission checked the family arity and
+                // each wildcard. Preserve unobserved positions too.
+                names.push(identifier(&item)? + &" _".repeat(item.children().count()));
             }
             names.sort();
             names.dedup();

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
+import { familySource, familyTypes } from "./family-rows.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 if (!process.argv[2]) throw new Error("Expected the Yulang2 wasm-bindgen output directory");
@@ -99,6 +100,11 @@ our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + 
 (run false,run true)`;
     const edits = [10, 11, 12, 13, 14].map(n => [source.replace("k 4", "k " + n), `(${n+5}, 31)`]);
     return {label: "captured", source, expected: "(9, 31)", edits};
+}
+
+function familyRowsCase() {
+    const edits = [10, 11, 12, 13, 14].map(n => [familySource.replace("run 2 7", "run 2 " + n), "[" + n + ", 2]"]);
+    return {label: "family-rows", source: familySource, expected: "[7, 2]", edits};
 }
 
 function localEchoCase() {
@@ -238,10 +244,11 @@ const freshState = payloadState || process.argv[3] === "--fresh-state";
 const callbackState = mixedState || process.argv[3] === "--callback-state";
 const indexing = process.argv[3] === "--index";
 const listPorts = process.argv[3] === "--list-ports";
+const familyRows = process.argv[3] === "--family-rows";
 const localEcho = process.argv[3] === "--local-echo";
-const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState || indexing || listPorts || localEcho;
+const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState || freshState || indexing || listPorts || localEcho || familyRows;
 const checkReplay = search || text || roots;
-const cases = localEcho ? [localEchoCase()] : listPorts ? [listPortsCase()] : indexing ? [indexCase()] : freshState ? [freshStateCase(payloadState)] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const cases = familyRows ? [familyRowsCase()] : localEcho ? [localEchoCase()] : listPorts ? [listPortsCase()] : indexing ? [indexCase()] : freshState ? [freshStateCase(payloadState)] : callbackState ? [callbackStateCase(mixedState)] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -277,6 +284,9 @@ async function measure(build, sample) {
         }
         if (freshState) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "int -> int"]]);
+        }
+        if (familyRows) {
+            assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), familyTypes(!!session));
         }
         if (localEcho) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), localEchoTypes(!!session));

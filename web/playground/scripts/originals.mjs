@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
+import { familySource, familyTypes } from "./family-rows.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
@@ -505,7 +506,7 @@ our use_it n=h (work n)
 use_it 7`;
 const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
     ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
-const probes = [[localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+const probes = [[familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
     const result = JSON.parse(playground.run(source));
@@ -521,6 +522,10 @@ for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
     const values = baseline.results.map(r => prefix + r.value);
+    if (source === familySource) {
+        assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), familyTypes(false));
+        assert.deepEqual(values, ["[7, 2]"]);
+    }
     if (source === localEchoSource) {
         assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), localEchoTypes(false));
         assert.deepEqual(values, ["[7, 7, 7, 7]"]);

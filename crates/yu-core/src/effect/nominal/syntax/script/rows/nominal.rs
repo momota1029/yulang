@@ -79,6 +79,8 @@ impl Scheme {
             #[cfg(test)]
             local_report: None,
             #[cfg(test)]
+            family_report: None,
+            #[cfg(test)]
             callback_state: None,
             #[cfg(test)]
             transfers: None,
@@ -97,6 +99,9 @@ impl Scheme {
                 ArrowRows {
                     arguments: Box::default(),
                     result: vec![],
+                    families: Box::default(),
+                    repeated: false,
+                    suffixes: Box::default(),
                 },
                 Box::new(b),
             ),

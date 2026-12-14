@@ -115,7 +115,7 @@ impl Driver<'_> {
         if required && let Some(err) = schedule.invalid {
             return Err(err);
         }
-        if valid == Some(false) && !g.shared.is_empty() {
+        if valid == Some(false) && (!g.shared.is_empty() || g.has_family()) {
             return Err(self.locate(&root, stored::inconsistent(&root)));
         }
         if required && valid == Some(false) {
@@ -323,7 +323,13 @@ pub(super) fn component(
     }
     g.finish_results(bodies.iter().map(|body| body.1));
     if !handler::resolve(d, &locals, &mut g, dots, schedule)? {
-        return Some(Err(d.locate(&fs[0].body, mismatch(&fs[0].body))));
+        let site = &fs[0].body;
+        let issue = if g.has_family() {
+            stored::inconsistent(site)
+        } else {
+            mismatch(site)
+        };
+        return Some(Err(d.locate(site, issue)));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
     for (now, row, allowed) in checks {
@@ -1010,18 +1016,33 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 None if input == Payload::Scalar(Bound::UNIT) => self.g.literal(Bound::UNIT),
                 _ => return None,
             };
-            if !matches!(input, Payload::Local(_)) {
+            if !matches!(input, Payload::Local(_) | Payload::Parameter(_)) {
                 self.require_payload(x, input)?;
             }
-            self.g.emit(op, now);
             // §5.1. The caller chooses an independent instance at each
             // send. A matching reply is the original frozen value. A
             // local result without a producer cannot be resumed.
-            match output {
+            let reply = match output {
                 Payload::Local(_) if input == output => x,
                 Payload::Local(_) => self.g.literal(Bound::NEVER),
+                Payload::Parameter(_) => self.g.port(),
                 _ => self.payload_port(output, true)?,
+            };
+            if let Some(family) = catalog.row_family(id) {
+                self.g.exchange(
+                    now,
+                    Exchange {
+                        family,
+                        key: (op.parent, op.op),
+                        action: None,
+                        consumed: false,
+                        payload: input.position().map(|i| (i, x)),
+                        reply: output.position().map(|i| (i, reply)),
+                    },
+                );
             }
+            self.g.emit(op, now);
+            reply
         } else {
             self.expr(&head, now)?
         };

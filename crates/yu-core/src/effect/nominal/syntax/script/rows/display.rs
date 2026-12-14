@@ -2,6 +2,7 @@
 //! operation index, or the coordinates of a hygiene boundary.
 use super::*;
 use std::{collections::HashSet, fmt};
+mod families;
 #[cfg(test)]
 mod witness;
 
@@ -139,6 +140,7 @@ impl Names {
         // result arrows, starting a fresh scope for callbacks and fields.
         let mut grants = HashMap::new();
         while let Ty::Arrow(a, row, b) = t {
+            self.observe_families(&row.families);
             self.site += 1;
             if let [(_, first), rest @ ..] = &*row.arguments
                 && rest.iter().any(|(_, g)| g != first)
@@ -256,28 +258,28 @@ impl Names {
             .clone()
     }
 
-    fn granted(&mut self, i: Id, grant: &Grant) -> String {
+    fn granted(&mut self, i: Id, grant: &Grant, sites: &[Exchange<Ty>]) -> String {
         let name = self.tail(i);
         if grant.names.is_empty() {
             name
         } else {
-            format!("{name}[{}]", grant.names.join(", "))
+            format!("{name}[{}]", self.families(i, grant, sites))
         }
     }
 
     // §7.3. Keep the full input when another stage or callback also reads it.
-    fn argument(&mut self, i: Id, grant: &Grant) -> String {
+    fn argument(&mut self, i: Id, grant: &Grant, sites: &[Exchange<Ty>]) -> String {
         if !self.inputs.contains(&i) && self.residual.get(&i) == Some(&true) {
-            return format!("{}, {}", grant.names.join(", "), self.tail(i));
+            return format!("{}, {}", self.families(i, grant, sites), self.tail(i));
         }
-        self.granted(i, grant)
+        self.granted(i, grant, sites)
     }
 
     // §7.3. Compare the positions of the residuals only for display.
     // The masks, subtraction edges and activation slots stay independent.
-    fn alternatives(&mut self, args: &[(Id, Grant)]) -> String {
+    fn alternatives(&mut self, args: &[(Id, Grant)], sites: &[Exchange<Ty>]) -> String {
         if let [(i, grant)] = args {
-            return self.argument(*i, grant);
+            return self.argument(*i, grant, sites);
         }
         let mut ordered: Vec<_> = args.iter().collect();
         ordered.sort_by_key(|(i, grant)| (&grant.names, &self.uses[i]));
@@ -296,7 +298,7 @@ impl Names {
             if grant.permission == Permission::Hidden {
                 heads.push(self.tail(*id));
             } else {
-                parts.push(self.argument(*id, grant));
+                parts.push(self.argument(*id, grant, sites));
             }
         }
         heads.sort();
@@ -318,7 +320,7 @@ impl Names {
         format!("_[{}]", parts.join("]["))
     }
 
-    fn row(&mut self, row: &[Atom]) -> String {
+    fn row(&mut self, row: &[Atom], sites: &[Exchange<Ty>]) -> String {
         if row.is_empty() {
             return String::new();
         }
@@ -326,7 +328,7 @@ impl Names {
         let mut concrete = Vec::new();
         for atom in row {
             match atom {
-                Atom::Import(i, grant, _) => items.push(self.granted(*i, grant)),
+                Atom::Import(i, grant, _) => items.push(self.granted(*i, grant, sites)),
                 Atom::Return(i, _, _, plan) => {
                     if let Some(p) = plan
                         && p.conditional(*i)
@@ -338,7 +340,19 @@ impl Names {
                         items.push(self.tail(*i));
                     }
                 }
-                Atom::Op(op) => concrete.push(op.name.clone()),
+                Atom::Op(op) => {
+                    let name = if sites.is_empty() {
+                        op.name.clone()
+                    } else {
+                        self.family(
+                            &op.name,
+                            sites
+                                .iter()
+                                .filter(|q| q.action.is_none() && q.key.0 == op.parent),
+                        )
+                    };
+                    concrete.push(name);
+                }
             }
         }
         items.sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
@@ -450,7 +464,7 @@ impl Names {
                 };
                 let arg = match (&*r.arguments, r.result.as_slice()) {
                     (args, _) if !args.is_empty() => {
-                        format!("{arg} [{}]", self.alternatives(args))
+                        format!("{arg} [{}]", self.alternatives(args, &r.families))
                     }
                     (_, [Atom::Import(_, _, inputs)]) if !inputs.is_empty() => {
                         let mut names: Vec<_> = inputs.iter().map(|&i| self.tail(i)).collect();
@@ -459,7 +473,7 @@ impl Names {
                     }
                     _ => arg,
                 };
-                let row = self.row(&r.result);
+                let row = self.row(&r.result, &r.families);
                 let result = self.ty(b);
                 format!("{arg} -> {row}{result}")
             }

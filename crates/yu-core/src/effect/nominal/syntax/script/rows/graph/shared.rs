@@ -11,6 +11,7 @@ pub(in super::super) struct Captures {
     shapes: Vec<(Id, Shape)>,
     values: Vec<(Id, Ty, Option<Bound>)>,
     tails: Vec<(Id, Option<Grant>, Vec<Atom>)>,
+    repeated: Vec<Id>,
 }
 
 #[derive(Default)]
@@ -152,6 +153,12 @@ impl Boundary {
                 (id, input, g.ports[id].upper)
             })
             .collect();
+        let repeated = ports
+            .rows
+            .iter()
+            .copied()
+            .filter(|&r| g.may_repeat(r))
+            .collect();
         let tails = ports
             .rows
             .into_iter()
@@ -164,6 +171,7 @@ impl Boundary {
         Box::new(Captures {
             roots: g.shared.clone(),
             shapes: ports.shapes,
+            repeated,
             values,
             tails,
         })
@@ -291,8 +299,17 @@ impl Captures {
                 g.flow(source, target);
             }
         }
+        for local in &self.repeated {
+            g.repeated.insert(instance.tails[local]);
+        }
         for (local, _, atoms) in &self.tails {
-            instance.open_row(g, atoms, inputs.get(local).copied(), instance.tails[local]);
+            instance.open_row(
+                g,
+                atoms,
+                inputs.get(local).copied(),
+                instance.tails[local],
+                &[],
+            );
         }
     }
 }

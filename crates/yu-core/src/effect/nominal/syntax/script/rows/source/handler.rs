@@ -18,6 +18,7 @@ pub(in super::super::super) struct Arm {
 }
 #[derive(Clone)]
 pub(in super::super::super) struct Clause {
+    pub family: Option<Arc<Family>>,
     pub key: (u64, u64),
     pub arm: Arm,
     pub k: String,
@@ -338,6 +339,23 @@ impl Source<'_, '_> {
         }
         let mut handled = Vec::new();
         for clause in h.operations {
+            let payload_port = clause.payload.position().map(|i| (i, self.g.port()));
+            let reply_port = clause.reply.position().map(|i| (i, self.g.port()));
+            if let Some(family) = clause.family {
+                self.g.exchange(
+                    action,
+                    Exchange {
+                        family,
+                        key: clause.key,
+                        action: Some(action),
+                        consumed: false,
+                        payload: payload_port,
+                        reply: reply_port,
+                    },
+                );
+            } else if payload_port.is_some() || reply_port.is_some() {
+                return None;
+            }
             // Each arm opens its own scope. Only two positions in a
             // unary signature can mention an operation-local variable.
             let mut local = [None; 2];
@@ -349,6 +367,7 @@ impl Source<'_, '_> {
             );
             let total = if let Some(node) = &clause.arm.pattern {
                 let value = match clause.payload {
+                    Payload::Parameter(_) => payload_port?.1,
                     Payload::Local(i) => *local[i].get_or_insert_with(|| self.g.rigid(result)),
                     payload => self.payload_port(payload, true)?,
                 };
@@ -373,6 +392,7 @@ impl Source<'_, '_> {
             // would incorrectly erase a second request of the same key.
             if clause.k != "_" {
                 let reply = match clause.reply {
+                    Payload::Parameter(_) => reply_port?.1,
                     Payload::Local(i) => {
                         let ty = *local[i].get_or_insert_with(|| self.g.rigid(result));
                         // The upper bound on k's input does not make
@@ -383,7 +403,12 @@ impl Source<'_, '_> {
                     }
                     payload => self.payload_port(payload, false)?,
                 };
-                env.insert(clause.k, self.g.arrow(reply, value, action));
+                let raw = if payload_port.is_some() || reply_port.is_some() {
+                    self.g.suffix(action, clause.key)
+                } else {
+                    action
+                };
+                env.insert(clause.k, self.g.arrow(reply, value, raw));
             }
             let out = self.arm(&env, &clause.arm, now, position)?;
             for id in local.into_iter().flatten() {

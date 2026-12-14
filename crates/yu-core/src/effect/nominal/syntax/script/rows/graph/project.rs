@@ -50,6 +50,7 @@ impl Graph {
             .map(|p| p.lower != Bound::default())
             .collect();
         let mut tails = vec![false; self.rows.len()];
+        self.family_roots(|i| values[i] = true);
         for &target in self.product_bounds.keys() {
             values[target] = true;
         }
@@ -102,8 +103,10 @@ impl Graph {
         // Removing an operation can break an otherwise strongly
         // connected component. Keep the edges for the per-key probes.
         if self.calls.is_empty()
+            && !self.has_suffixes()
             && (self.grants.is_empty() && self.opened.is_empty() || self.handled.is_empty())
         {
+            self.mark_repeated(&tails);
             self.row_roots = collapse(&mut self.rows, &tails);
         }
     }
@@ -187,6 +190,8 @@ impl Graph {
             exchange_report: None,
             #[cfg(test)]
             local_report: self.local_report.clone(),
+            #[cfg(test)]
+            family_report: self.family_report(root, &ty),
             #[cfg(test)]
             callback_state: self.callback_state(root, &ty),
             #[cfg(test)]
@@ -401,6 +406,20 @@ impl Boundary {
             return None;
         }
         if let Some(a) = g.ports[i].arrow {
+            for site in g.family_sites(a, pos) {
+                let send = site.action.is_none();
+                for (end, positive) in [(site.payload, send), (site.reply, !send || site.consumed)]
+                {
+                    if let Some((_, id)) = end {
+                        // The current runtime represents family parameters
+                        // by scalar slots and invariant list slots.
+                        if !g.leaf(id) && !g.lists.get(&id).is_some_and(|&c| g.leaf(c)) {
+                            return None;
+                        }
+                        self.scan(g, id, positive, left, depth + 1)?;
+                    }
+                }
+            }
             if !pos {
                 self.tails
                     .entry(g.row_root(a.latent))
@@ -530,7 +549,13 @@ impl Boundary {
             };
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),
-                ArrowRows { arguments, result },
+                ArrowRows {
+                    arguments,
+                    suffixes: g.project_suffixes(a.latent, &result),
+                    repeated: pos && !result.is_empty() && g.may_repeat(a.latent),
+                    result,
+                    families: self.read_families(g, a, pos),
+                },
                 Box::new(self.read(g, a.output, pos)),
             )
         } else if let Some((head, item)) = g.variants.get(&i) {

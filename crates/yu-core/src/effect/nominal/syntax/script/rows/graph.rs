@@ -41,6 +41,8 @@ pub(super) struct Graph {
     opaque_comparisons: Vec<Id>,
     #[cfg(test)]
     local_report: Option<Box<str>>,
+    #[cfg(test)]
+    family_graph: Option<Box<str>>,
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
     lists: HashMap<Id, Id>,
@@ -76,7 +78,9 @@ pub(super) struct Graph {
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
     rows: Vec<Vec<Id>>,
+    pub(super) repeated: HashSet<Id>,
     operations: Vec<(Id, Operation)>,
+    families: Option<Box<families::Routes>>,
     visible: HashMap<Id, Vec<Operation>>,
     handled: HashMap<Id, Vec<Key>>,
     // Subgraph of value forwarding. Calling the value releases its
@@ -447,6 +451,9 @@ impl Graph {
     pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
         let a = self.callable(f);
         self.flow(x, a.input);
+        if a.latent == now {
+            self.repeated.insert(now);
+        }
         self.include(a.latent, now);
         // The receiver can be a handler. Preserve the dependency until
         // we know how much of the argument computation it forwards.
@@ -478,13 +485,48 @@ impl Graph {
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
     pub(super) fn solve_inner(&mut self) -> Option<bool> {
+        // A family may transfer a list from a producer to an as yet
+        // unshaped receiver. Only in this case can new value edges
+        // require another structural closure.
+        let original = self.family_shapes().then(|| self.clone());
+        if !self.prepare_shapes()? {
+            return Some(false);
+        }
+        if self.families.is_some() {
+            self.route_rows();
+            let links = self.route_families();
+            if links.iter().any(|&(s, t)| !self.leaf(s) || !self.leaf(t)) {
+                *self = original?;
+                for &(s, t) in &links {
+                    self.flow(s, t);
+                }
+                if !self.prepare_shapes()? {
+                    return Some(false);
+                }
+                self.route_rows();
+                if self.route_families() != links {
+                    return None;
+                }
+            } else {
+                for (s, t) in links {
+                    if s != t {
+                        self.ports[t].before.push(s);
+                    }
+                }
+            }
+        }
+        self.finish_values()
+    }
+
+    fn prepare_shapes(&mut self) -> Option<bool> {
         let mut width = width::Width::new(self);
         if !self.align_products(&mut width)? {
             return Some(false);
         }
-        if !width.finish(self) {
-            return Some(false);
-        }
+        Some(width.finish(self))
+    }
+
+    fn finish_values(&mut self) -> Option<bool> {
         if !self.check_locals() {
             return Some(false);
         }
@@ -648,6 +690,13 @@ impl Graph {
                 }
             }
         }
+        if self.families.is_none() {
+            self.route_rows();
+        }
+        self.check_bounds()
+    }
+
+    fn route_rows(&mut self) {
         self.forward_arguments();
         self.resolve_consumers();
         // A cut introduced for a default is not a protection boundary.
@@ -671,6 +720,9 @@ impl Graph {
             }
         }
         self.propagate();
+    }
+
+    fn check_bounds(&mut self) -> Option<bool> {
         for p in &mut self.ports {
             if p.upper.is_some_and(|u| p.lower.meet(u) != p.lower) {
                 return Some(false);
@@ -689,6 +741,7 @@ impl Graph {
 mod certificate;
 mod closures;
 mod computation;
+mod families;
 mod folds;
 mod lists;
 mod local;

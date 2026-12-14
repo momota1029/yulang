@@ -26,6 +26,8 @@ mod defaults;
 mod dependencies;
 #[path = "script_rows/each.rs"]
 mod each;
+#[path = "script_rows/families.rs"]
+mod families;
 #[path = "script_rows/fields.rs"]
 mod fields;
 #[path = "script_rows/fold.rs"]

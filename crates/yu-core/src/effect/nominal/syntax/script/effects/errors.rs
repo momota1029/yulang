@@ -97,6 +97,7 @@ impl Catalog {
                 weight: Vec::new(),
             };
             self.ops.push(Signature {
+                family: None,
                 mark,
                 input,
                 payload,

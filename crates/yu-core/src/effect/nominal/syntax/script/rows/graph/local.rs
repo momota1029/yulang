@@ -61,6 +61,24 @@ impl Graph {
             sinks[i] = true;
         }
         self.interface(self.members.iter().copied(), |id, pos| {
+            if let Some(a) = self.ports[id].arrow {
+                for site in self.family_sites(a, pos) {
+                    for (end, positive) in [
+                        (site.payload, site.action.is_none()),
+                        (site.reply, site.action.is_some() || site.consumed),
+                    ] {
+                        if let Some((_, value)) = end {
+                            self.interface([value], |i, direct| {
+                                if direct == positive {
+                                    sinks[i] = true;
+                                } else {
+                                    sources[i] = true;
+                                }
+                            });
+                        }
+                    }
+                }
+            }
             if pos {
                 sinks[id] = true;
             } else {

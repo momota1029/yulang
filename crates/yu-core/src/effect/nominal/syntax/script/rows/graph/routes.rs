@@ -77,7 +77,11 @@ impl Graph {
     }
 
     pub(super) fn propagate(&mut self) {
-        if self.operations.is_empty() && self.grants.is_empty() && self.opened.is_empty() {
+        if self.operations.is_empty()
+            && self.grants.is_empty()
+            && self.opened.is_empty()
+            && self.families.is_none()
+        {
             return;
         }
         self.next = vec![Vec::new(); self.rows.len()];
@@ -141,16 +145,30 @@ impl Graph {
         }
     }
 
-    fn walk(
+    pub(super) fn walk(
         &self,
         from: Id,
         key: Key,
         seen: &mut HashSet<(Id, Key)>,
+        hit: impl FnMut(Id) -> bool,
+    ) -> bool {
+        self.filtered(from, key, seen, |_| false, hit)
+    }
+
+    pub(super) fn filtered(
+        &self,
+        from: Id,
+        key: Key,
+        seen: &mut HashSet<(Id, Key)>,
+        skip: impl Fn(Id) -> bool,
         mut hit: impl FnMut(Id) -> bool,
     ) -> bool {
         let mut work = vec![from];
         while let Some(i) = work.pop() {
-            if !seen.insert((i, key)) || self.handled.get(&i).is_some_and(|xs| xs.contains(&key)) {
+            if !seen.insert((i, key))
+                || self.handled.get(&i).is_some_and(|xs| xs.contains(&key))
+                || skip(i)
+            {
                 continue;
             }
             if let Some(exits) = self.exits.get(&i)
