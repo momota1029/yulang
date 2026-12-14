@@ -110,6 +110,7 @@ import Fresh.ScriptCollectorIndex
 import Fresh.ScriptColumns
 import Fresh.ScriptSuffix
 import Fresh.ScriptMultiplicity
+import Fresh.ScriptShallowClient
 import Fresh.ScriptOrder
 import Fresh.ScriptOrigin
 import Fresh.ScriptDependencies

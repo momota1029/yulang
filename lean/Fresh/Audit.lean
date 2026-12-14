@@ -624,6 +624,7 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Selected.Choice.mixed
 #print axioms Fresh.Effect.ScriptRows.Selected.Choice.principal
 #print axioms Fresh.Effect.ScriptRows.Display.Report.exact
+#print axioms Fresh.Effect.ScriptRows.Display.Report.unionExact
 #print axioms Fresh.Effect.ScriptRows.Display.Report.together
 #print axioms Fresh.Effect.ScriptRows.Display.Report.projection
 #print axioms Fresh.Effect.ScriptRows.Display.Report.principal
@@ -657,6 +658,9 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.Multiplicity.exact
 #print axioms Fresh.ScriptSuffix.Multiplicity.shallow
 #print axioms Fresh.ScriptSuffix.Multiplicity.execute
+#print axioms Fresh.ScriptSuffix.Multiplicity.Client.safe
+#print axioms Fresh.ScriptSuffix.Multiplicity.Client.exact
+#print axioms Fresh.ScriptSuffix.Multiplicity.Client.published
 #print axioms Fresh.ScriptOrder.site
 #print axioms Fresh.ScriptOrder.prefix_path
 #print axioms Fresh.ScriptOrder.suffix_path

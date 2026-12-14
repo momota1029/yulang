@@ -34,9 +34,11 @@ def denotation (rows : Nat → Row n) (a : String) : Row n :=
 def read (rows : Nat → Row n) (s : Site) : Row n :=
   fun x => ∃ a ∈ s.names, d.denotation rows a x
 
-theorem exact (ok : d.check = true) (s : Site) (mem : s ∈ d.sites)
-    (rows : Nat → Row n) (x : Mark n) :
-    d.read rows s x ↔ ∃ i ∈ s.ports, rows i x := by
+/-- The same name can describe a union of response types. Every
+    occurrence, including one in a result field, must be checked. -/
+theorem unionExact (ok : d.check = true) (s : Site) (mem : s ∈ d.sites)
+    {α : Type} (types : Nat → α → Prop) (x : α) :
+    (∃ a ∈ s.names, ∃ i, (i,a) ∈ d.labels ∧ types i x) ↔ ∃ i ∈ s.ports, types i x := by
   simp only [check,List.all_eq_true,Bool.and_eq_true,List.any_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨cover,_⟩,sites⟩ := ok s mem
   constructor
@@ -45,6 +47,11 @@ theorem exact (ok : d.check = true) (s : Site) (mem : s ∈ d.sites)
   · rintro ⟨i,m,hit⟩
     obtain ⟨⟨j,a⟩,hp,rfl⟩ := cover i m
     exact ⟨a,(sites _ hp).mp m,j,hp,hit⟩
+
+theorem exact (ok : d.check = true) (s : Site) (mem : s ∈ d.sites)
+    (rows : Nat → Row n) (x : Mark n) :
+    d.read rows s x ↔ ∃ i ∈ s.ports, rows i x :=
+  d.unionExact ok s mem rows x
 
 /-- With maximal compression, two labels agree iff no observation
     separates the ports. Nothing here equates the rows on the ports. -/
