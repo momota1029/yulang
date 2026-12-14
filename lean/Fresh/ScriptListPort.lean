@@ -16,6 +16,13 @@ theorem invariant (a b : Base) : target a = target b ↔ a = b := by
   · exact show target b a from eq ▸ Base.refl a
   · exact show target a b from eq.symm ▸ Base.refl b
 
+/-- §3.2. Spreading a list reads its elements into a new center.
+    Even an empty source contributes its declared element bound. -/
+theorem spread (a b : Base) :
+    (∀ xs : List Base, (∀ x ∈ xs, target a x) → ∀ x ∈ xs, target b x) ↔ a.below b := by
+  exact ⟨fun h => h [a] (by simp [target]) a (.head _),
+    fun ab _ ha x m => Base.trans (ha x m) ab⟩
+
 def accepts (lo : List Base) (ports : List Base) (b : Base) :=
   lo.all (fun a => a.below b) && ports.all (fun a => a == b)
 

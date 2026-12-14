@@ -560,6 +560,14 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.StateRows.Report.paths
 #print axioms Fresh.Effect.ScriptRows.StateRows.Report.partial_empty
 #print axioms Fresh.Effect.ScriptRows.StateRows.Report.exact
+#print axioms Fresh.Effect.ScriptRows.Exchange.Tree.append_iff
+#print axioms Fresh.Effect.ScriptRows.Exchange.sound
+#print axioms Fresh.Effect.ScriptRows.Exchange.principal
+#print axioms Fresh.Effect.ScriptRows.Exchange.untouched
+#print axioms Fresh.Effect.ScriptRows.Exchange.exact
+#print axioms Fresh.Effect.ScriptRows.Exchange.activation
+#print axioms Fresh.Effect.ScriptRows.Exchange.call
+#print axioms Fresh.ScriptList.Port.spread
 #print axioms Fresh.Effect.ScriptRows.StateRows.Code.sound
 #print axioms Fresh.Effect.ScriptRows.StateRows.Program.execution
 #print axioms Fresh.Effect.ScriptRows.StateRows.Source.Expr.correct
