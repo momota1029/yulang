@@ -21,57 +21,71 @@ impl Scope {
             return;
         }
         let mut paths = Vec::new();
-        let mut hits = HashMap::<Id, Key>::new();
+        let mut hits = HashSet::new();
         let mut multi = Vec::new();
         let mut back = false;
         let mut again = false;
         let mut separate =
             !local.contains(&self.out) && !local.contains(&input) && g.contract(self.out).is_none();
         let mut emissions = false;
-        let mut ends = vec![input, self.out];
-        if let Some((_, bodies)) = &self.bodies {
-            for &(row, _) in bodies {
-                g.stages(row, local, |part| ends.push(part));
+        let mut repeat_test = false;
+        let mut ends = vec![(input, false), (self.out, false)];
+        let d = &self.dispatch;
+        for c in &d.clauses {
+            if let Some(test) = c.attempt {
+                // After a complete miss the outside resumption
+                // reinstates this search. A total fallback ends it.
+                let forward = !g.handled[&self.residual].contains(&c.key);
+                g.stages(test, local, |part| ends.push((part, forward)));
             }
+            g.stages(c.body, local, |part| ends.push((part, false)));
         }
-        for end in ends {
+        for (end, forward) in ends {
             let body = end != input && end != self.out;
             if body && g.repeated.contains(&end) {
                 return;
             }
             emissions |= body && local.contains(&end);
+            repeat_test |= forward && local.contains(&end);
             for &from in &g.rows[end] {
-                if end == self.out
-                    && (from == self.residual
-                        || self.bodies.as_ref().is_some_and(|(join, _)| from == *join))
-                {
+                if end == self.out && (from == self.residual || from == d.join) {
                     continue;
                 }
                 let wire = self.wire(g, local, from);
                 if end != input && wire == Some(self.out) {
                     back = true;
-                } else if let Some((raw, key)) = self.arms.iter().find(|(r, _)| Some(*r) == wire) {
+                } else if let Some(raw) = wire
+                    && let Some(key) = d.key(raw)
+                {
                     again |= end == input;
-                    if hits.insert(*raw, *key).is_some() {
-                        multi.push(*key);
+                    if !hits.insert(raw) {
+                        multi.push(key);
                     }
                 } else if body && self.independent(g, input, from) {
                     emissions = true;
+                    repeat_test |= forward;
                     continue;
                 } else {
                     // No subtraction from an opaque path. Such paths
                     // can also carry independent requests from the arm.
                     separate = false;
+                    repeat_test |= forward;
                     continue;
                 }
                 paths.push((from, end));
             }
         }
+        d.multiple(&hits, &mut multi);
         let recursive = shots.self_calls.contains(&self.out) || back || again;
+        let revisit = (recursive && emissions) || repeat_test;
+        // On recursive queue steps the next shot can have been
+        // saved by a different request. Keep every route in that case.
+        if self.queued && recursive {
+            g.repeated.insert(self.out);
+            return;
+        }
         if recursive && (!separate || !again) {
-            if let Some((join, _)) = self.bodies {
-                g.repeated.insert(join);
-            }
+            g.repeated.insert(d.join);
             return;
         }
         if g.repeated.contains(&self.out) && !shots.self_calls.contains(&self.out) {
@@ -81,7 +95,7 @@ impl Scope {
             g.repeated.remove(&self.out);
         }
         shots.duplicate.extend(paths);
-        if multi.is_empty() && !(recursive && emissions) {
+        if multi.is_empty() && !revisit {
             return;
         }
         multi.sort_unstable();
@@ -92,18 +106,14 @@ impl Scope {
             multi.retain(|k| grant.permission.allows(k.0));
             let mut enter = Vec::new();
             let mut arms = Vec::new();
-            if let Some((join, bodies)) = self.bodies {
-                for (row, key) in bodies {
-                    arms.push(row);
-                    if recursive && emissions && grant.permission.allows(key.0) {
-                        enter.push(key);
-                    }
+            for &(key, row) in &d.entries {
+                arms.push(row);
+                if revisit && grant.permission.allows(key.0) {
+                    enter.push(key);
                 }
-                if !enter.is_empty() {
-                    enter.sort_unstable();
-                    enter.dedup();
-                    g.repeated.insert(join);
-                }
+            }
+            if !enter.is_empty() {
+                g.repeated.insert(d.join);
             }
             if !multi.is_empty() {
                 g.repeated.insert(self.residual);
@@ -119,11 +129,16 @@ impl Scope {
                 );
             }
         } else {
-            if recursive
-                && emissions
-                && let Some((join, _)) = self.bodies
-            {
-                g.repeated.insert(join);
+            if revisit {
+                let enter = d.entries.iter().map(|&(key, _)| key).collect();
+                shots.visits.push(Visit {
+                    action: self.action,
+                    gate: d.join,
+                    plan: Arc::new(Replay {
+                        multi: Vec::new(),
+                        enter,
+                    }),
+                });
             }
             if !multi.is_empty() {
                 g.replay_user(self.action, &multi, local);
@@ -145,7 +160,7 @@ impl Scope {
                 || i == self.out
                 || g.grants.contains_key(&i)
                 || g.exits.contains_key(&i)
-                || self.arms.iter().any(|&(r, _)| i == r)
+                || self.dispatch.key(i).is_some()
             {
                 return false;
             }
@@ -161,7 +176,7 @@ impl Scope {
         let mut target = None;
         let mut row = start;
         for _ in 0..g.rows.len() {
-            if row == self.out || self.arms.iter().any(|(r, _)| *r == row) {
+            if row == self.out || self.dispatch.key(row).is_some() {
                 if row != self.out
                     && (g.rows[row] != [self.action]
                         || local.contains(&row)

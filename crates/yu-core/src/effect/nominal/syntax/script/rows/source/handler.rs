@@ -221,9 +221,13 @@ impl Source<'_, '_> {
                 }
                 patterns.push((pat, arm.guard.is_some()));
             }
-            let v = self.arm(
+            if let Some(guard) = &arm.guard {
+                let test = self.arm_expr(&env, guard, now, position, None)?;
+                self.g.require(test, Bound::scalar(Base::Bool));
+            }
+            let v = self.arm_expr(
                 &env,
-                arm,
+                &arm.body,
                 now,
                 position,
                 (arms.len() > 1).then_some(&mut join),
@@ -336,12 +340,7 @@ impl Source<'_, '_> {
         // The local handler and all saved shots share their action,
         // answer and result ports. Only the action crosses the catch.
         // Evaluating the state argument belongs to the arm itself.
-        // One dispatch executes at most one unguarded body. Failed
-        // guards and queue processing can perform additional work.
-        let group = (h.queue.is_none()
-            && !h.operations.is_empty()
-            && h.operations.iter().all(|op| op.arm.guard.is_none()))
-        .then(|| self.g.choice(now));
+        let queued = h.queue.is_some();
         let scope;
         let context = if let Some(q) = h.queue {
             let reply = self.payload_port(q.reply, false)?;
@@ -366,8 +365,7 @@ impl Source<'_, '_> {
             self.value_arms(&h.values, value, result, now, position, context)?;
         }
         let mut handled = Vec::new();
-        let mut shots = Vec::new();
-        let mut bodies = Vec::new();
+        let mut paths = Vec::new();
         for clause in h.operations {
             let payload_port = clause.payload.position().map(|i| (i, self.g.port()));
             let reply_port = clause.reply.position().map(|i| (i, self.g.port()));
@@ -389,9 +387,13 @@ impl Source<'_, '_> {
             // Each arm opens its own scope. Only two positions in a
             // unary signature can mention an operation-local variable.
             let mut local = [None; 2];
+            // A failed pattern can have evaluated a record default.
+            // Keep this work with the guard, apart from the body.
+            let attempt =
+                (clause.arm.guard.is_some() || clause.arm.pattern.is_some()).then(|| self.g.row());
             let mut frame = packets::Frame::new(
                 context.cloned().unwrap_or_default(),
-                now,
+                attempt.unwrap_or(now),
                 position,
                 packets::Mode::Operation,
             );
@@ -415,12 +417,13 @@ impl Source<'_, '_> {
                 true
             };
             let mut env = frame.scope;
-            if total && clause.arm.guard.is_none() {
+            let total = total && clause.arm.guard.is_none();
+            if total {
                 handled.push(clause.key);
             }
             // k returns the raw result. Reapplying the handler here
             // would incorrectly erase a second request of the same key.
-            if clause.k != "_" {
+            let reply = if clause.k != "_" {
                 let reply = match clause.reply {
                     Payload::Parameter(_) => reply_port?.1,
                     Payload::Local(i) => {
@@ -433,25 +436,45 @@ impl Source<'_, '_> {
                     }
                     payload => self.payload_port(payload, false)?,
                 };
-                let raw = if payload_port.is_some() || reply_port.is_some() {
-                    self.g.suffix(action, Resume::Arm(clause.key))
-                } else {
-                    let raw = self.g.row();
-                    self.g.include(action, raw);
-                    raw
-                };
-                shots.push((raw, clause.key));
-                env.insert(clause.k, self.g.arrow(reply, value, raw));
-            }
-            let body = if let Some(join) = group {
-                let row = self.g.row();
-                self.g.include(row, join);
-                bodies.push((row, clause.key));
-                row
+                Some(reply)
             } else {
-                now
+                None
             };
-            let out = self.arm(&env, &clause.arm, body, position, None)?;
+            // Both views of k share their argument and return types.
+            // Distinct use sites let dispatch sum a failed test with
+            // the next alternative, even across a recursive call.
+            let bind = |g: &mut Graph, env: &mut HashMap<String, Id>| {
+                reply.map(|reply| {
+                    let raw = if payload_port.is_some() || reply_port.is_some() {
+                        g.suffix(action, Resume::Arm(clause.key))
+                    } else {
+                        let raw = g.row();
+                        g.include(action, raw);
+                        raw
+                    };
+                    env.insert(clause.k.clone(), g.arrow(reply, value, raw));
+                    raw
+                })
+            };
+            let test_k = if let Some(guard) = &clause.arm.guard {
+                let test_k = bind(self.g, &mut env);
+                let test = self.arm_expr(&env, guard, attempt.unwrap_or(now), position, None)?;
+                self.g.require(test, Bound::scalar(Base::Bool));
+                test_k
+            } else {
+                None
+            };
+            let body_k = bind(self.g, &mut env);
+            let body = self.g.row();
+            paths.push(graph::ClausePath {
+                key: clause.key,
+                attempt,
+                body,
+                test_k,
+                body_k,
+                total,
+            });
+            let out = self.arm_expr(&env, &clause.arm.body, body, position, None)?;
             for id in local.into_iter().flatten() {
                 self.g.close_rigid(id, out);
             }
@@ -462,13 +485,7 @@ impl Source<'_, '_> {
             self.g.handlers.insert(now, (action, handled.clone()));
         }
         let residual = self.g.residual(action, handled, now);
-        self.g.shots(
-            action,
-            residual,
-            now,
-            shots,
-            group.map(|join| (join, bodies)),
-        );
+        self.g.shots(action, residual, now, queued, paths);
         Some(())
     }
 
@@ -484,10 +501,10 @@ impl Source<'_, '_> {
         total
     }
 
-    fn arm(
+    fn arm_expr(
         &mut self,
         params: &HashMap<String, Id>,
-        arm: &Arm,
+        expr: &Node,
         now: Id,
         position: Option<usize>,
         join: Option<&mut Option<Id>>,
@@ -504,14 +521,10 @@ impl Source<'_, '_> {
             owner: self.owner,
             schedule: self.schedule,
         };
-        if let Some(guard) = &arm.guard {
-            let gate = nested.expr(guard, now)?;
-            nested.g.require(gate, Bound::scalar(Base::Bool));
-        }
         if let Some(join) = join {
-            nested.branch(&arm.body, now, join)
+            nested.branch(expr, now, join)
         } else {
-            nested.expr(&arm.body, now)
+            nested.expr(expr, now)
         }
     }
 }

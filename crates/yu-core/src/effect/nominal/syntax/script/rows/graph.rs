@@ -745,6 +745,7 @@ mod replay;
 mod routes;
 pub(super) mod shared;
 mod shots;
+pub(super) use shots::ClausePath;
 mod width;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {

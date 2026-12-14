@@ -1860,6 +1860,25 @@ VM の応答列と返り値を Lean の実行と照合する。入力は同じ�
 ソースと要求列の組に限る。任意の構文木の変換、guard の失敗後に進む次の腕、
 キューに保存した再開、任意の Rust の実行列への対応はこの照合に含まない。
 
+[ScriptGuardDispatch](ScriptGuardDispatch.lean) は一つの操作に対する腕の列を扱う。
+`Table.correct` と `Search.shallow` は、上から順に guard を試し、最後まで
+失敗した場合は外に要求を送り、外からの応答で handler を再設置する実行を
+`Tree.shallowHandle` に対応付ける。腕自身の発行回数と継続の再開回数について、
+それぞれ guard の上界に、本体と残りの腕の上界の大きい方を足す。転送先には
+再開一回分を見込む。`Search.checked` は `Search.Valid`（各部分の上界、
+転送する操作の費用が 0、複数回の再開の記録など）と、二つのグラフの
+検査成功、`Ordered`、入力の捕捉回数と出力の費用を解が覆うことを仮定する。
+
+[ScriptGuardSource](ScriptGuardSource.lean) は任意の `pick` と `ask` の列と、
+定数、再開結果の比較、`ask` 後の失敗を guard とする任意長の腕の列を扱う。
+転送先は捕捉できる `pick` に `true` を返す。`Source.accepted` は、
+捕捉回数の上界と、計算した費用を覆うグラフの解を与えたとき、その解で
+許可した応答だけが観測されることを示す。
+[照合テスト](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/multiplicity/guards.rs)
+は 12 例で公開型に保持した再開と再訪の判定、グラフの解、VM の応答列と
+返り値を検査する。ソースと Lean の式は対で生成しており、任意の構文木の変換、
+キューに保存した継続、任意の VM 実行との対応は証明していない。
+
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
 が同値であることを示す。`later_argument` は、先に渡した関数と後から渡した引数が

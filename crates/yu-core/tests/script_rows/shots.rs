@@ -1,5 +1,7 @@
 //! §5.3. Continuation use is distinct from forwarding the same action.
 use super::*;
+#[path = "shots/guards.rs"]
+mod guards;
 
 const DEFS: &str = r#"act channel 'a:
     our ask: () -> 'a

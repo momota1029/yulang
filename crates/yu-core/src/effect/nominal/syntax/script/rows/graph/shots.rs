@@ -3,7 +3,10 @@
 //! while counting the action once plus any repeated suffix.
 use super::*;
 
+mod dispatch;
 mod scope;
+pub(in super::super) use dispatch::ClausePath;
+use dispatch::Dispatch;
 
 #[derive(Clone, Default)]
 pub(super) struct Shots {
@@ -13,11 +16,9 @@ pub(super) struct Shots {
     contracts: HashMap<Id, Contract>,
     self_calls: HashSet<Id>,
     pending: Vec<Pending>,
-    visits: Vec<Pending>,
+    visits: Vec<Visit>,
     aliases: HashSet<Id>,
 }
-
-type Bodies = (Id, Vec<(Id, Key)>);
 
 #[derive(Clone)]
 pub(super) struct Contract {
@@ -37,12 +38,19 @@ struct Pending {
 }
 
 #[derive(Clone)]
+struct Visit {
+    action: Id,
+    gate: Id,
+    plan: Arc<Replay>,
+}
+
+#[derive(Clone)]
 struct Scope {
     action: Id,
     residual: Id,
     out: Id,
-    arms: Vec<(Id, Key)>,
-    bodies: Option<Bodies>,
+    queued: bool,
+    dispatch: Dispatch,
 }
 
 impl Graph {
@@ -51,16 +59,16 @@ impl Graph {
         action: Id,
         residual: Id,
         out: Id,
-        arms: Vec<(Id, Key)>,
-        bodies: Option<Bodies>,
+        queued: bool,
+        clauses: Vec<ClausePath>,
     ) {
-        if !arms.is_empty() {
+        if let Some(dispatch) = Dispatch::compile(self, out, clauses) {
             self.shots.get_or_insert_default().handlers.push(Scope {
                 action,
                 residual,
                 out,
-                arms,
-                bodies,
+                queued,
+                dispatch,
             });
         }
     }
@@ -165,7 +173,11 @@ impl Graph {
                 }
             }
             if !p.plan.enter.is_empty() {
-                shots.visits.push(p);
+                shots.visits.push(Visit {
+                    action,
+                    gate: p.gate,
+                    plan: p.plan,
+                });
             }
         }
         // Keep the contract across aliases before SCC compression drops

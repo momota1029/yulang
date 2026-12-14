@@ -1174,6 +1174,38 @@ outer(inner(two()))
 腕の計算から再開する部分を分離できない場合には、実際には一度しか起きない
 要求にも外側の応答の型が必要になることがある。
 
+### guard で再開してから次の腕を探すとき
+
+一つの要求に対して、実行する腕の本体は高々一つだが、そこに至るまでに
+複数の guard を評価することがある。どの腕も選ばれなければ、要求を外へ転送する。
+
+```yulang
+act channel 'a:
+    our ask: () -> 'a
+my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
+act choice:
+    our pick: () -> bool
+our handle(a:[choice] _)=catch a:
+    choice::pick(),k if k false -> true
+our work ()=handle({my b=choice::pick();my n:int=channel::ask();say n;b})
+our run ()=outer(inner(work()))
+my more(x:[choice] _)=catch x: choice::pick(),k -> more(k true)
+more(run())
+```
+
+`k false` は `pick` の先を実行する。`inner` が `ask` に `1` と答え、
+`say n` が `1` を表示して `false` が guard に戻る。腕を選べなかったので、
+`more` が同じ `pick` を受け取り、今度は `true` で再開する。二度目の
+`ask` に答えるのは `outer` で、`7` を表示して `true` を返す。
+
+`outer` の応答を `"s"` に変えると、二度目の応答が `n:int` に合わない。
+`more` と最後の呼び出しを省いても `run` の定義で型エラーになる。
+一方、`ask` と `say n` を `pick` の前に移すと、どちらも一度しか実行しない。
+この順なら `outer` の応答が文字列でも `1` を一度表示して `true` を返す。
+[次の腕が再開する場合や、保護された要求を渡す場合](../crates/yu-core/tests/script_rows/shots/guards.rs)
+も検査する。
+
 ### 条件の途中から計算をやり直すとき
 
 ```yulang

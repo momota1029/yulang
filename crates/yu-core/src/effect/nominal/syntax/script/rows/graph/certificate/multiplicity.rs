@@ -4,6 +4,7 @@ use super::super::families::count::Projection;
 use super::*;
 use std::fmt::Write;
 mod bodies;
+mod guards;
 mod replay;
 mod shots;
 
@@ -198,6 +199,7 @@ theorem shown{i} (s : Display.Site) (mem : s ∈ display{i}.sites)
     replay::check(prelude, prefix, proof);
     shots::check(prelude, prefix, proof);
     bodies::check(prelude, prefix, proof);
+    guards::check(prelude, prefix, proof);
     proof.push_str("end MultiplicityChecks\n");
 }
 
