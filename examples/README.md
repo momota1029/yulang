@@ -637,6 +637,23 @@ say (h (ask::get() * 10 + ask::get()))
 `(9, "3\n6\n")` を確認できる。この例で定義した `out` は標準の console
 とは独立している。捕捉した文字列は標準出力には書き込まれない。
 
+標準の `say` が送る `out::write` も捕捉できる。次の例の `log` の型は
+`'a -> [out] () where 'a: Display`、`main` の型は `() -> str` になる。
+`main ()` は改行を含む文字列 `"42\n"` を返し、標準出力には何も書かない。
+
+```yulang
+our log x=say x
+my listen (a:[out] _) = catch a:
+    out::write s,k -> s
+    _ -> ""
+our main ()=listen (log 42)
+main ()
+```
+
+`out::write s,k -> k ()` で再開すると、次の書き込みはこの腕の外へ届く。
+[標準出力のテスト](../crates/yu-core/tests/script_rows/console.rs)では
+同じ継続を二度呼ぶ場合と、handler を巻き直す場合の出力と行を比較する。
+
 この経路では、直接の `catch` と引数を直接捕捉する関数を扱う。
 計算引数の前後に状態を渡せる。状態にはスカラー、スカラーのリスト、
 それらのタプルを使える。再設置の直前に引数をすべて退避するので、

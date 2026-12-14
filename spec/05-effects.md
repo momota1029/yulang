@@ -74,6 +74,21 @@ union を取り、複数の読み出しは上側で intersection を取る。中
 
 出典: 2026-12-12 のユーザー決定（`state` の `put`、`get` の型区間）、[章6.5 の型区間の表記](06-roles.md#L436)。
 
+### 5.1c 標準出力の捕捉　〔仮採用、Yulang2 互換〕
+
+標準ライブラリの `host act out` は `write: str -> ()` を宣言する。
+`print`、`println`、`say` からの書き込みも `out::write` の要求となり、
+呼び出す関数の行に `out` が現れる。例えば `our log x = say x` の型は
+`'a -> [out] () where 'a: Display` となる。
+
+書き込みを捕捉できるかどうかは 5.2–5.5 の規則で決まる。捕捉した要求の
+文字列はその腕にだけ渡る。外まで転送された要求ごとに、実行環境がその
+文字列を一度書き出して `()` で再開する。利用者が同名の `act out` を
+宣言しても、実行環境が扱うのは標準ライブラリで宣言した操作に限る。
+
+出典は `yulang2-oracle:lib/std/io/console.yu`、[標準の宣言](../lib/std/io/console.yu)、
+[Yulang2 と Yulang3 の捕捉例の照合](../web/playground/scripts/originals.mjs)。
+
 ## 5.2 `catch`（handler）　〔仮採用〕
 
 ```yulang

@@ -73,6 +73,7 @@ pub(crate) struct Clause {
 #[derive(Clone)]
 pub(crate) struct Send {
     pub operation: usize,
+    pub write: bool,
     pub payload: Option<usize>,
     pub reply: Option<usize>,
     pub hidden: Arc<[usize]>,
@@ -209,7 +210,18 @@ impl Op {
                     .iter()
                     .all(|&id| call.owner < id && scope(id).is_some())
             }
-            Self::Perform(q) => port(q.payload) && port(q.reply),
+            Self::Perform(q) => {
+                port(q.payload)
+                    && port(q.reply)
+                    && (!q.write
+                        || q.reply.is_none()
+                            && q.payload.is_some_and(|i| {
+                                kind(i) == Kind::Scalar
+                                    && mask(i).is_some_and(|m| {
+                                        m.subset(Union::atom(crate::interval::Base::Str))
+                                    })
+                            }))
+            }
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
             Self::Resume {
                 owner,
@@ -459,6 +471,7 @@ impl Runtime {
         steps: &[Step],
         cells: &mut [Slot],
         choices: &mut Choices,
+        publish: &mut impl FnMut(Option<usize>, &super::Value) -> Option<()>,
     ) -> Option<usize> {
         match op {
             Op::Closing(c) => c.execute(self, pc, cells, choices),
@@ -489,6 +502,7 @@ impl Runtime {
                 steps,
                 cells,
                 choices,
+                publish,
             ),
             Op::Pass(id) => {
                 let frame = self.frames.pop()?;
@@ -503,7 +517,7 @@ impl Runtime {
                     mode: Mode::Active,
                     ..frame
                 });
-                self.dispatch(k.request.clone(), k.next, steps, cells, choices)
+                self.dispatch(k.request.clone(), k.next, steps, cells, choices, publish)
             }
             Op::Resume {
                 owner,
@@ -636,10 +650,24 @@ impl Runtime {
         steps: &[Step],
         cells: &mut [Slot],
         choices: &mut Choices,
+        publish: &mut impl FnMut(Option<usize>, &super::Value) -> Option<()>,
     ) -> Option<usize> {
         let q = request.operation(steps)?;
         loop {
-            let window = self.frames.cut()?;
+            let Some(window) = self.frames.cut() else {
+                // ScriptHost.dispatch. After all guards and protection
+                // boundaries have forwarded the write, the host returns
+                // unit to the continuation with every skipped frame intact.
+                if !q.write {
+                    return None;
+                }
+                self.frames.restore(&request.above);
+                for other in request.detached.iter().rev() {
+                    other.restore(cells, choices);
+                }
+                publish(None, &request.payload.as_ref()?.atom()?.value)?;
+                return Some(request.send + 1);
+            };
             let frame = window.first();
             let id = frame.owner;
             let h = table(steps, id)?;

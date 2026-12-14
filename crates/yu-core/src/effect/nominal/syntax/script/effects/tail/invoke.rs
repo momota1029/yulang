@@ -147,7 +147,10 @@ impl Driver<'_> {
         };
         for (q, before) in sends.iter().zip(prior) {
             let sig = &self.effects.catalog.ops[q.operation];
+            // A terminal write may cross every recursive delimiter.
+            // Still link its payload below for any intervening handler.
             if nested
+                && self.effects.catalog.writer != Some(q.operation)
                 && (!q.hidden.is_empty()
                     || !frame
                         .active

@@ -11,6 +11,9 @@ impl fmt::Display for Scheme {
             ..Names::default()
         };
         names.observe(&self.ty);
+        for receiver in &self.displays {
+            names.observe(receiver);
+        }
         for demand in &self.arithmetic {
             names.live.extend(&demand.inputs);
             if let Some((out, _)) = demand.output {
@@ -23,7 +26,7 @@ impl fmt::Display for Scheme {
         // For a plain binary method whose arguments only appear
         // together in the result, name their common carrier once.
         // Keep the two variables in e.g. (x + y, x).
-        if self.folds.is_empty() {
+        if self.folds.is_empty() && self.displays.is_empty() {
             for d in &self.arithmetic {
                 if d.inputs.len() > 1
                     && common_carrier(&self.ty, &d.inputs)
@@ -67,6 +70,16 @@ impl fmt::Display for Scheme {
             if let Some((out, upper)) = d.output {
                 write!(f, "(out = {})", names.ty(&Ty::Input(out, upper)))?;
             }
+        }
+        for (i, receiver) in self.displays.iter().enumerate() {
+            f.write_str(
+                if i == 0 && self.folds.is_empty() && self.arithmetic.is_empty() {
+                    " where "
+                } else {
+                    ", "
+                },
+            )?;
+            write!(f, "{}: Display", names.ty(receiver))?;
         }
         Ok(())
     }

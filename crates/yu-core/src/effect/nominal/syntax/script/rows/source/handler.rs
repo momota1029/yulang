@@ -475,6 +475,34 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
+            // A field wins above. A nominal override still needs its
+            // own receiver before we can use the default method.
+            if !d
+                .methods
+                .keys()
+                .any(|(owner, key)| !owner.is_empty() && key == name)
+                && !d.attached.has(name)
+            {
+                if name == "show" {
+                    g.display_sites.push(dot.node);
+                    g.displays.push(dot.value);
+                    g.supply(dot.result, Bound::scalar(Base::Str));
+                    g.include(dot.action, dot.now);
+                    projected = true;
+                    continue;
+                }
+                if let Some(f) = d.methods.get(&(String::new(), name.clone()))
+                    && let Some(scheme) = f.inferred.get()
+                {
+                    let method = scheme.instantiate(g);
+                    g.display_sites.push(dot.node);
+                    let output = g.call(method, dot.value, None, dot.now);
+                    g.flow(output, dot.result);
+                    g.include(dot.action, dot.now);
+                    projected = true;
+                    continue;
+                }
+            }
             if d.attached.fold_method(name) {
                 g.fold_method(dot.value, dot.result);
                 g.include(dot.action, dot.now);

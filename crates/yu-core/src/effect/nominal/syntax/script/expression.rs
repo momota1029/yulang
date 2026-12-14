@@ -488,10 +488,6 @@ impl Driver<'_> {
                     let arg = self.argument(env, &mut rest, site)?;
                     let e = self.scalar_input(arg, site).require(Base::Str, site)?;
                     match (name.as_str(), path.as_str()) {
-                        ("out", "write") => {
-                            self.push(e, Event::Write);
-                            Data::unit()
-                        }
                         ("builtin", "abort") => {
                             Data::Never(Some(self.push(Expr::Abort(Box::new(e)), Event::Private)))
                         }
@@ -607,7 +603,17 @@ impl Driver<'_> {
             Throw,
             Show,
         }
-        let member = if let Data::Label(label) = &v {
+        // A polymorphic body selected Display before its receiver was
+        // specialized. A field of a later actual cannot replace that role.
+        let display = self.display_plans.contains(t) || key == "show" && self.bundled.in_console(t);
+        let member = if display && key == "show" {
+            Some(Member::Show)
+        } else if display {
+            self.methods
+                .get(&(String::new(), key.clone()))
+                .cloned()
+                .map(Member::Function)
+        } else if let Data::Label(label) = &v {
             Some(Member::Label(label.clone()))
         } else if let Data::Record(owner, fields) = &v
             && owner

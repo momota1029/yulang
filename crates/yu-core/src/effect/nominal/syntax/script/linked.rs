@@ -9,9 +9,7 @@ pub(super) type Headers = Vec<Option<(Option<String>, Data)>>;
 
 impl Driver<'_> {
     pub(super) fn implicit_namespace(&self, name: &str) -> bool {
-        self.effects.catalog.arity(name).is_some()
-            || self.effects.catalog.hosts.contains_key(name)
-            || self.types.declared_type(name)
+        self.effects.catalog.arity(name).is_some() || self.types.declared_type(name)
     }
 
     // A module may shadow an implicit path. Otherwise let constructors,

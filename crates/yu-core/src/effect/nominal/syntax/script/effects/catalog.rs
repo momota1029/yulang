@@ -11,7 +11,9 @@ pub(in super::super) struct Catalog {
     names: HashMap<String, (u64, usize)>,
     pub(super) methods: super::methods::Methods,
     imports: HashMap<String, (Node, u64, usize)>,
-    pub(in super::super) hosts: HashMap<String, Node>,
+    // Only this nominal operation has a terminal interpreter. A local
+    // declaration with the same spelling is an ordinary effect.
+    pub(super) writer: Option<usize>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -189,6 +191,33 @@ impl Catalog {
         Ok(parent)
     }
 
+    pub(in super::super) fn console(
+        &mut self,
+        module: &Node,
+        types: &declarations::Scope,
+        base: usize,
+    ) -> Check<()> {
+        let act = module
+            .first_child()
+            .filter(|item| {
+                item.kind() == K::ActDeclaration && tokens(item).any(|t| t.text() == "host")
+            })
+            .ok_or_else(|| unsupported(module))?;
+        self.declare(&act, types, base, None)?;
+        let id = self
+            .operation("out", "write", &act)?
+            .ok_or_else(|| unsupported(&act))?;
+        if !matches!(
+            (self.ops[id].input, self.ops[id].output),
+            (Ty::Scalar(Base::Str), Ty::Unit)
+        ) {
+            return Err(unsupported(&act));
+        }
+        self.writer = Some(id);
+        self.publish_imports(module);
+        Ok(())
+    }
+
     // Called after collecting a bundled module, before collecting user acts.
     // A local homonym shadows the import only outside the defining module.
     pub(in super::super) fn publish_imports(&mut self, module: &Node) {
@@ -198,13 +227,6 @@ impl Catalog {
     }
 
     pub(super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
-        // A host path in its defining module is resolved there even
-        // when the importing script declares a family of the same name.
-        if let Some(module) = self.hosts.get(name)
-            && site.ancestors().last().as_ref() == Some(module)
-        {
-            return None;
-        }
         let local = self.names.get(name).copied();
         if let Some((source, id, arity)) = self.imports.get(name)
             && (local.is_none() || site.ancestors().last().as_ref() == Some(source))

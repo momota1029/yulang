@@ -264,7 +264,7 @@ impl Program {
         &self,
         steps: &[Step],
         depth: usize,
-        mut publish: impl FnMut(usize, &Value) -> Option<()>,
+        mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
@@ -283,7 +283,14 @@ impl Program {
             pc += 1;
             match *step {
                 Step::Handler(ref op) => {
-                    pc = handlers.execute(op, pc, steps, &mut machine.stack, &mut choices)?;
+                    pc = handlers.execute(
+                        op,
+                        pc,
+                        steps,
+                        &mut machine.stack,
+                        &mut choices,
+                        &mut publish,
+                    )?;
                     if choices.calls() >= depth {
                         return Some(Exit::Return(Outcome::Timeout));
                     }
@@ -334,7 +341,7 @@ impl Program {
                         Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
                         Exit::Abort(msg) => return Some(Exit::Abort(msg)),
                     };
-                    publish(i, &x.atom()?.value)?;
+                    publish(Some(i), &x.atom()?.value)?;
                     let cell = machine.stack.get_mut(i)?;
                     choices.save(i, cell);
                     *cell = x;

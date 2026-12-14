@@ -139,6 +139,7 @@ impl Driver<'_> {
     fn publish_plans(&mut self, g: Graph) {
         self.call_plans.extend(g.plans);
         self.method_plans.extend(g.methods);
+        self.display_plans.extend(g.display_sites);
         self.buffered_plans.extend(
             g.buffered
                 .into_iter()
@@ -161,6 +162,11 @@ pub(super) fn component(
         let mut args = Vec::new();
         let mut defaults = Vec::new();
         let now = g.row();
+        if let Some(receiver) = &f.receiver {
+            let id = g.port();
+            params.insert(receiver.clone(), id);
+            args.push((id, if f.params.is_empty() { now } else { g.row() }));
+        }
         for (index, param) in f.params.iter().enumerate() {
             let id = g.port();
             let stage = if index + 1 == f.params.len() {
@@ -496,7 +502,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
             K::FloatLiteral => Some(self.g.literal(Bound::scalar(Base::Float))),
-            K::StringLiteral if n.first_child().is_none() => {
+            K::StringLiteral if n.children().all(|p| p.kind() == K::StringEscape) => {
                 Some(self.g.literal(Bound::scalar(Base::Str)))
             }
             K::IdentifierExpression if tokens(n).count() == 1 => {
@@ -821,8 +827,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return self.handle(h, action, value, now, handler::Site::Named);
         }
         let Some(f) = self.global(value) else {
-            // The outer function may have no open signature (e.g. host
-            // I/O). Its actuals still constrain stored bindings. Keep
+            // The outer function may have no open signature.
+            // Its actuals still constrain stored bindings. Keep
             // those obligations without inferring a result for the call.
             if self.schedule.ids.is_empty() && self.schedule.waiting && self.d.stored.active() {
                 for part in parts {

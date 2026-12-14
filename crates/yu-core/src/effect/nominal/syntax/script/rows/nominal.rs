@@ -83,6 +83,7 @@ impl Scheme {
                 Box::new(b),
             ),
             folds: vec![],
+            displays: vec![],
             arithmetic: vec![],
             stored: None,
             captures: None,

@@ -14,6 +14,8 @@ mod arithmetic;
 mod clauses;
 #[path = "script_rows/conditions.rs"]
 mod conditions;
+#[path = "script_rows/console.rs"]
+mod console;
 #[path = "script_rows/coverage.rs"]
 mod coverage;
 #[path = "script_rows/defaults.rs"]

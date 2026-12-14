@@ -76,14 +76,17 @@ impl Store {
         let mut exports = Vec::new();
         let mut weak_ops = Vec::new();
         let mut weak_folds = Vec::new();
+        let mut weak_displays = Vec::new();
         for s in &self.uses {
             let ops = g.operators.len();
             let folds = g.folds.len();
+            let displays = g.displays.len();
             // Only the obligations of a closed expression escape.
             // Its result is consumed in the original graph.
             if !matches!(s.ty, Ty::Arrow(..))
                 && s.arithmetic.is_empty()
                 && s.folds.is_empty()
+                && s.displays.is_empty()
                 && let Some(captures) = &s.captures
             {
                 captures.open(&mut g, &mut Instance::default());
@@ -94,6 +97,7 @@ impl Store {
             if s.stored.is_some() {
                 weak_ops.extend_from_slice(&g.operators[ops..]);
                 weak_folds.extend_from_slice(&g.folds[folds..]);
+                weak_displays.extend_from_slice(&g.displays[displays..]);
             }
             if wanted.contains(&Arc::as_ptr(s)) {
                 // Each SCC already grouped its own demands. Share their
@@ -103,6 +107,7 @@ impl Store {
                     root,
                     g.operators[ops..].to_vec(),
                     g.folds[folds..].to_vec(),
+                    g.displays[displays..].to_vec(),
                 ));
             }
         }
@@ -127,11 +132,18 @@ impl Store {
         if weak_folds.iter().any(|d| folds.contains(d)) {
             return Err(error(site, Cause::Ambiguous("Fold".into())));
         }
-        for (s, root, mut local_ops, mut local_folds) in exports {
+        if !g.resolve_weak_displays(weak_displays) {
+            return Err(error(site, Cause::Ambiguous("Display".into())));
+        }
+        for (s, root, mut local_ops, mut local_folds, mut displays) in exports {
             local_ops.retain(|(id, _, _)| operators.contains(id));
             local_folds.retain(|d| folds.contains(d));
             g.operators = local_ops;
             g.folds = local_folds;
+            if s.stored.is_some() {
+                displays.clear();
+            }
+            g.displays = displays;
             if let Some(mut solved) = g.generalize(root) {
                 solved.stored = s.stored;
                 self.resolved.insert(Arc::as_ptr(s), Arc::new(solved));

@@ -51,6 +51,7 @@ pub struct Scheme {
     captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,
     folds: Vec<Fold>,
+    displays: Vec<Ty>,
     arithmetic: Vec<Requirement>,
     has_origins: bool,
     template: Option<Box<Template>>,
@@ -226,6 +227,7 @@ impl Scheme {
             && row.result.is_empty()
             && self.template.is_none()
             && self.folds.is_empty()
+            && self.displays.is_empty()
             && self
                 .arithmetic
                 .iter()
@@ -339,6 +341,10 @@ impl Scheme {
                 g.require(element, bound);
             }
             g.folds.push((container, element));
+        }
+        for receiver in &self.displays {
+            let id = instance.open(g, receiver, true);
+            g.displays.push(id);
         }
         match self.template.as_deref() {
             Some(t) => t.instantiate(g, &mut instance),

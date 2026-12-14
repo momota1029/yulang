@@ -85,6 +85,14 @@ impl Source<'_, '_> {
     // default is allowed to miss and continue with another arm.
     fn part(&mut self, pat: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
         match single(pat).ok().map(|head| (head.kind(), head)) {
+            Some((K::StringLiteral, head))
+                if head.children().all(|p| p.kind() == K::StringEscape) =>
+            {
+                // A literal can reject the payload. Its arm cannot
+                // discharge the operation on the strength of this test.
+                self.g.require(id, Bound::scalar(Base::Str));
+                Some(false)
+            }
             Some((K::RecordPattern, head)) => self.record_part(&head, id, input, frame),
             Some((K::ParenthesizedPattern, head)) if syntax::comma(&head) => {
                 let mut total = true;

@@ -114,6 +114,7 @@ impl Prelude {
             call_plans: Default::default(),
             buffered_plans: Default::default(),
             method_plans: Default::default(),
+            display_plans: Default::default(),
             shapes: HashMap::new(),
             attached: attached::Catalog::default(),
             methods: HashMap::new(),
@@ -135,12 +136,10 @@ impl Prelude {
             steps: Vec::new(),
         };
         let console = self.bundled(super::super::prelude::Module::Console)?;
-        for item in console.children() {
-            if item.kind() == K::ActDeclaration && tokens(&item).any(|t| t.text() == "host") {
-                let name = identifier(&item.first_child().ok_or_else(|| unsupported(&item))?)?;
-                d.effects.catalog.hosts.insert(name, console.clone());
-                continue;
-            }
+        d.effects
+            .catalog
+            .console(&console, &d.types, self.exports.acts.len())?;
+        for item in console.children().skip(1) {
             d.declare(&item)?;
         }
         let fmt = self.bundled(super::super::prelude::Module::Format)?;
@@ -152,6 +151,33 @@ impl Prelude {
                 d.method(&item, "")?;
             }
         }
+        // Only bundled definitions exist at this point. Reuse their
+        // immutable schemes in source order, never the per-image nodes.
+        let mut definitions: Vec<_> = d
+            .globals
+            .names
+            .values()
+            .filter_map(Data::row_definition)
+            .chain(d.methods.values())
+            .cloned()
+            .collect();
+        definitions.sort_unstable_by_key(|f| (f.receiver.is_some(), f.body.text_range().start()));
+        let cache = self.console_schemes();
+        if let Some(schemes) = cache.get() {
+            for (f, scheme) in definitions.iter().zip(schemes) {
+                let _ = f.inferred.set(scheme.clone());
+            }
+        } else {
+            d.infer_rows(&mut definitions.clone())?;
+            if let Some(schemes) = definitions
+                .iter()
+                .map(|f| f.inferred.get().cloned())
+                .collect::<Option<_>>()
+            {
+                let _ = cache.set(schemes);
+            }
+        }
+        d.bundled.import_console(console, fmt, &d.globals);
         Ok(d)
     }
 }

@@ -42,6 +42,7 @@ pub(super) use catalog::{Catalog, Template};
 #[derive(Default)]
 pub(super) struct Effects {
     pub catalog: Catalog,
+    pub intercept_output: bool,
     ports: ports::Ports,
     pub(super) next_local: usize,
     pub(super) crossings: usize,
@@ -134,7 +135,11 @@ impl Effects {
     }
 
     pub fn closed(&self) -> Check<()> {
-        if let Some(q) = self.sends.first() {
+        if let Some(q) = self
+            .sends
+            .iter()
+            .find(|q| Some(q.operation) != self.catalog.writer)
+        {
             return Err(error(
                 &q.site,
                 Cause::Unhandled(self.catalog.ops[q.operation].mark.clone()),
@@ -273,6 +278,13 @@ impl Driver<'_> {
         if let Some((index, action)) = self.junction_target(env, operation) {
             return self.junction_operation(index, action, arg, site);
         }
+        let write = self.effects.catalog.writer == Some(operation);
+        if write && !self.effects.intercept_output {
+            // ScriptHost.direct. The only possible consumer is the host.
+            let e = self.scalar_input(arg, site).require(Base::Str, site)?;
+            self.push(e, Event::Write);
+            return Ok(Data::unit());
+        }
         let sig = &self.effects.catalog.ops[operation];
         let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
         // ScriptEcho.compile. The only available inhabitant of a fresh
@@ -333,6 +345,7 @@ impl Driver<'_> {
         };
         self.emit_control(Control::Perform(Send {
             operation,
+            write,
             hidden,
             payload: payload.slot(),
             reply: reply.slot(),

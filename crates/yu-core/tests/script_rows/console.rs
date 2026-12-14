@@ -1,0 +1,195 @@
+//! The terminal boundary is outside all user-installed handlers.
+use super::*;
+use yu_core::effect::infer::Row;
+
+fn outputs(src: &str, expected: &[&str], stdout: &str) {
+    let mut buf = Vec::new();
+    assert_eq!(compile(src).run(&mut buf, 128).unwrap(), expected, "{src}");
+    assert_eq!(buf, stdout.as_bytes(), "{src}");
+}
+
+#[test]
+fn the_bundled_definitions_have_open_schemes_even_when_unused() {
+    check(
+        r#"our write s=out::write s
+our plain s=print s
+our line s=println s
+our log x=say x
+our show_it x=x.show
+our method x=x.say
+our twice x={log x; x.say; x}
+our mapped xs=xs.fold () (\s x -> say x)
+our choose c x=say (if c: x else: 2)
+our fixed (x:int)=say x"#,
+        &[
+            ("write", "str -> [out] ()"),
+            ("plain", "str -> [out] ()"),
+            ("line", "str -> [out] ()"),
+            ("log", "'a -> [out] () where 'a: Display"),
+            ("show_it", "'a -> str where 'a: Display"),
+            ("method", "'a -> [out] () where 'a: Display"),
+            ("twice", "'a -> [out] 'a where 'a: Display"),
+            (
+                "mapped",
+                "'a -> [out] () where 'a: Fold(item = 'b), 'b: Display",
+            ),
+            ("choose", "bool -> 'a -> [out] () where ('a | int): Display"),
+            ("fixed", "int -> [out] ()"),
+        ],
+    );
+}
+
+#[test]
+fn a_local_printing_function_or_field_cannot_replace_a_resolved_dependency() {
+    let src = "our log x=say x
+our pp x=x.say
+our println x=9
+(log 1,pp 2,println 3,{show:5,}.show)";
+    outputs(src, &["((), (), 9, 5)"], "1\n2\n");
+    // A generic selection of Display must never return 1 as a str.
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script("our f x=x.show\nf {show:1,}".into())
+            .is_err()
+    );
+}
+
+#[test]
+fn stored_display_waits_for_the_whole_module() {
+    let decl = "my id x=x\nour p=id say";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(decl.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::Ambiguous("Display".into()));
+    let src = format!("{decl}\np 123");
+    check(&src, &[("p", "int -> [out] ()")]);
+    outputs(&src, &["()"], "123\n");
+}
+
+#[test]
+fn a_shallow_resume_exposes_the_second_write_to_the_host() {
+    for (body, row, main, stdout) in [
+        ("k ()", "'a ['r[out]] -> ['r] 'a", "() -> [out] ()", "8\n"),
+        (
+            "{k ();k ()}",
+            "'a ['r[out]] -> ['r] 'a",
+            "() -> [out] ()",
+            "8\n8\n",
+        ),
+        ("relay (k ())", "'a [out, 'r] -> ['r] 'a", "() -> ()", ""),
+    ] {
+        let src = format!(
+            "our write ()=say 7
+our relay (x:[out] _)=catch x: out::write s,k -> {body}
+our main ()=relay {{write (); say 8}}
+main ()"
+        );
+        check(
+            &src,
+            &[("write", "() -> [out] ()"), ("relay", row), ("main", main)],
+        );
+        outputs(&src, &["()"], stdout);
+        let script = compile(&src);
+        let schemes = script.schemes();
+        let input = schemes[0]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0);
+        let residual = schemes[1].1.activate(&[], &[input]).unwrap().steps;
+        assert_eq!(
+            residual,
+            schemes[2].1.activate(&[], &[Row::new()]).unwrap().steps
+        );
+        assert_eq!(residual[0].is_empty(), stdout.is_empty());
+    }
+}
+
+#[test]
+fn a_failed_guard_restores_the_delimiter_and_a_write_in_an_arm_escapes() {
+    let relay = r#"our relay (x:[out] _)=catch x:
+    out::write s,k if s == "a" -> k ()"#;
+    let src =
+        format!("{relay}\nour main ()=relay {{print \"b\";print \"a\";print \"c\"}}\nmain ()");
+    check(
+        &src,
+        &[
+            ("relay", "'a ['r[out]] -> ['r] 'a"),
+            ("main", "() -> [out] ()"),
+        ],
+    );
+    outputs(&src, &["()"], "bc");
+    let literal = src.replace("s,k if s == \"a\"", "\"a\",k");
+    check(
+        &literal,
+        &[
+            ("relay", "'a ['r[out]] -> ['r] 'a"),
+            ("main", "() -> [out] ()"),
+        ],
+    );
+    outputs(&literal, &["()"], "bc");
+    let outer = format!(
+        "{relay}
+my listen (x:[out] _)=catch x:
+    out::write s,k -> s
+    _ -> \"\"
+listen (relay (print \"b\"))"
+    );
+    outputs(&outer, &["\"b\""], "");
+    outputs(
+        r#"our echo (a:[out] _) = catch a: out::write s,k -> {print s; echo (k ())}
+echo {print "a";print "b"}"#,
+        &["()"],
+        "ab",
+    );
+}
+
+#[test]
+fn protected_writes_only_reach_the_host_and_other_requests_still_need_handlers() {
+    for (arg, main, result, stdout) in [
+        ("f", "() -> [out] str", "\"\"", "4\n"),
+        ("(f: _ -> [out] _)", "() -> str", "\"4\\n\"", ""),
+    ] {
+        let src = format!(
+            "my listen {arg}=catch f():
+    out::write s,k -> s
+    _ -> \"\"
+my log ()=say 4
+our main ()=listen log
+main ()"
+        );
+        check(&src, &[("main", main)]);
+        outputs(&src, &[result], stdout);
+    }
+    let src = "act ping:
+    our ask: () -> int
+my lib (a:[out] _)=catch a: out::write s,k -> ()
+lib {ping::ask();say 1}";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .err()
+        .unwrap();
+    assert!(matches!(err.cause, Cause::Unhandled(_)));
+}
+
+#[test]
+fn a_terminal_write_can_cross_recursive_frames_and_resume_at_the_original_call() {
+    for (guard, log) in [("", ""), (" if false", "0\n")] {
+        let src = format!(
+            "my h(x:[out] _)=catch x: out::write s,k{guard} -> k ()
+our f(n:int):int=if n==0: ({{say 0; 0}}) else: h(f(n-1))+1
+f 4"
+        );
+        check(&src, &[("f", "int -> [out] int")]);
+        outputs(&src, &["4"], log);
+    }
+    let src = "my h(x:[out] _)=catch x: out::write s,k -> k () + k ()
+our f(n:int):int=if n==0: 0 else: ({say n; f(n-1)+1})
+h(f 4)";
+    outputs(src, &["8"], "3\n2\n1\n3\n2\n1\n");
+}

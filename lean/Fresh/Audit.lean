@@ -418,6 +418,12 @@ open Fresh
 #print axioms Fresh.ScriptEscape.CapturedCall.inputs
 #print axioms Fresh.ScriptEscape.CapturedCall.bound
 #print axioms Fresh.ScriptEscape.CapturedCall.contract
+#print axioms Fresh.ScriptHost.terminal
+#print axioms Fresh.ScriptHost.checked
+#print axioms Fresh.ScriptHost.final_output
+#print axioms Fresh.ScriptHost.dispatch
+#print axioms Fresh.ScriptHost.direct
+#print axioms Fresh.ScriptHost.execution
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

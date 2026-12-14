@@ -39,6 +39,8 @@ pub(super) struct Graph {
     variants: HashMap<Id, (Head, Id)>,
     enum_sites: HashMap<Id, bool>,
     pub folds: Vec<(Id, Id)>,
+    pub displays: Vec<Id>,
+    pub display_sites: Vec<Node>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
     pub operators: Vec<(Id, Id, Arithmetic)>,

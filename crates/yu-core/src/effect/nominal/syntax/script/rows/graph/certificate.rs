@@ -9,6 +9,7 @@ mod captured;
 mod fold;
 mod for_in;
 mod guard;
+mod host;
 mod once;
 mod reentry;
 mod selected;
@@ -125,7 +126,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelected\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelected\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptHost\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -236,6 +237,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     selected::check(prelude, &mut proof);
     reentry::check(prelude, &mut proof);
     captured::check(prelude, &mut proof);
+    host::check(prelude, &mut proof);
     arithmetic::check(prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_COLLECTOR_REPORT") {
         std::fs::write(path, proof).unwrap();

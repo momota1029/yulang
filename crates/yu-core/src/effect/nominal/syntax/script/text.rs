@@ -8,11 +8,37 @@ use crate::recursive::branch::text::{Call, Op as TextOp};
 #[derive(Default)]
 pub(super) struct Modules {
     loaded: HashMap<&'static str, Node>,
+    console: Option<ConsoleScope>,
     exports: HashMap<String, Data>,
     private: HashMap<String, Node>,
 }
 
+struct ConsoleScope {
+    sources: [Node; 2],
+    names: HashMap<String, Data>,
+}
+
 impl Modules {
+    pub(super) fn import_console(&mut self, console: Node, fmt: Node, globals: &Env) {
+        self.console = Some(ConsoleScope {
+            sources: [console, fmt],
+            names: globals.names.clone(),
+        });
+    }
+
+    pub(super) fn in_console(&self, site: &Node) -> bool {
+        self.console.as_ref().is_some_and(|c| {
+            site.ancestors()
+                .last()
+                .is_some_and(|root| c.sources.contains(&root))
+        })
+    }
+
+    pub(super) fn console_value(&self, name: &str, site: &Node) -> Option<&Data> {
+        let value = self.console.as_ref()?.names.get(name)?;
+        self.in_console(site).then_some(value)
+    }
+
     pub fn visible(&self, owner: &str, site: &Node) -> bool {
         self.private
             .get(owner)

@@ -35,10 +35,13 @@ pub struct Prelude {
 }
 
 // A parsed library depends on the importing prelude's operators.
-// Share only immutable syntax. Bindings, IDs and VM cells are per image.
+// Share immutable syntax and the closed console interfaces. The console
+// is always declared first, after this prelude's fixed export table.
+// Bindings, user operation IDs and VM cells are per image.
 #[derive(Default)]
 struct Bundled {
     console: OnceLock<yu_syntax::ParsedFile>,
+    console_schemes: OnceLock<Box<[Arc<super::script::Scheme>]>>,
     format: OnceLock<yu_syntax::ParsedFile>,
     junction: OnceLock<yu_syntax::ParsedFile>,
     nondet: OnceLock<yu_syntax::ParsedFile>,
@@ -64,6 +67,10 @@ pub(super) enum Module {
 }
 
 impl Prelude {
+    pub(super) fn console_schemes(&self) -> &OnceLock<Box<[Arc<super::script::Scheme>]>> {
+        &self.modules.console_schemes
+    }
+
     // The qualified operation and all its prefix aliases have one
     // nominal identity, even when their spellings differ.
     pub(super) fn exit_operation(&self, owner: &str, name: &str) -> Option<&crate::effect::Mark> {

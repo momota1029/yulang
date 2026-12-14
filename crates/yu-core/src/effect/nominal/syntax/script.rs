@@ -141,8 +141,12 @@ impl Script {
                 }
             }
             Flow::Control { steps, publish } => {
-                let emit = |index, value: &Value| {
-                    match publish.get(index)? {
+                let mut emit = |index: Option<usize>, value: &Value| {
+                    let event = match index {
+                        Some(i) => publish.get(i)?,
+                        None => &Event::Write,
+                    };
+                    match event {
                         Event::Pending(_) => return None,
                         Event::Private | Event::List | Event::Opaque(_) => (),
                         Event::Root => roots.push(value.to_string()),
@@ -163,7 +167,7 @@ impl Script {
                         Some(steps),
                         depth,
                         |i| !matches!(publish[i], Event::Private | Event::List | Event::Opaque(_)),
-                        emit,
+                        |i, v| emit(Some(i), v),
                     )
                 } else {
                     self.code.run_script(steps, depth, emit)
@@ -216,6 +220,7 @@ impl Prelude {
         mut report: Option<&mut Types>,
     ) -> Result<Script, Diagnostic> {
         let may_intercept = text.contains("catch") && text.contains("junction");
+        let may_intercept_output = text.contains("catch") && text.contains("out");
         let may_use_control = ["loop", "last", "next", "redo"]
             .iter()
             .any(|s| text.contains(s));
@@ -247,6 +252,7 @@ impl Prelude {
             Err(e) => return Err(e),
         };
         let mut d = self.driver()?;
+        d.effects.intercept_output = may_intercept_output || link.is_some();
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
         if link.is_none() {
@@ -571,6 +577,7 @@ struct Driver<'a> {
     call_plans: HashMap<Node, bool>,
     buffered_plans: HashMap<Node, bool>,
     method_plans: HashMap<Node, usize>,
+    display_plans: std::collections::HashSet<Node>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
@@ -647,6 +654,9 @@ impl Driver<'_> {
     }
 
     fn global_at(&self, position: Option<usize>, name: &str, site: &Node) -> Check<Option<&Data>> {
+        if let Some(value) = self.bundled.console_value(name, site) {
+            return Ok(Some(value));
+        }
         if let Some(at) = position.and_then(|p| self.link.map(|l| l.at(p)))
             && let Some(key) = at.lookup(name, site)?
         {

@@ -60,22 +60,24 @@ impl Driver<'_> {
             // Insertion is a property of this call's first domain, even
             // when an alternative also accepts arbitrary first arguments.
             let plan = self.call_plans.get(tail).copied();
-            if plan == Some(true) {
-                callee = self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
-            } else if plan.is_none() && callee.optional_head() {
+            if plan.unwrap_or_else(|| callee.optional_head()) {
                 let (_, first) = args.next().ok_or_else(|| unsupported(tail))?;
                 if callee.computation(1).is_some() || callee.param(1).is_none() {
-                    if !self
-                        .record_argument(env, &first)
-                        .ok_or_else(|| unsupported(&first))?
+                    if plan == Some(true)
+                        || !self
+                            .record_argument(env, &first)
+                            .ok_or_else(|| unsupported(&first))?
                     {
                         callee =
                             self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
                     }
                     callee = self.single_argument(env, callee, first, tail)?;
                 } else {
+                    // A solved omission plan decides where the written
+                    // argument goes. A strict argument still runs before
+                    // any defaults of the inserted record.
                     let v = self.argument_value(env, first)?;
-                    if !matches!(v, Data::Record(None, _)) {
+                    if plan == Some(true) || !matches!(v, Data::Record(None, _)) {
                         callee =
                             self.supply(env, callee, Data::Record(None, Rc::default()), tail)?;
                     }

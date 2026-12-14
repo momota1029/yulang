@@ -115,12 +115,48 @@ impl Graph {
         self.value_roots.get(i).copied().unwrap_or(i)
     }
 
+    // §6.3. A stored receiver has one dictionary for the whole module.
+    // Look through joins and structural arguments after all uses have
+    // supplied their bounds, including calls in later SCCs.
+    pub(in super::super) fn resolve_weak_displays(&mut self, roots: Vec<Id>) -> bool {
+        if roots.is_empty() {
+            return true;
+        }
+        let mut leaves = Vec::new();
+        self.interface(roots, |id, _| {
+            if self.leaf(id) || self.ports[id].arrow.is_some() {
+                leaves.push(id);
+            }
+        });
+        for id in leaves {
+            let mut sources = Vec::new();
+            let mut lower = Bound::default();
+            visit(
+                self.value_root(id),
+                |i| &self.ports[i].before,
+                |i| {
+                    sources.push(i);
+                    lower = lower.join(self.ports[i].lower);
+                },
+            );
+            let domain = self.ports[id].upper.unwrap_or(lower);
+            if domain == Bound::default() {
+                return false;
+            }
+            for source in sources {
+                self.require(source, domain);
+            }
+        }
+        true
+    }
+
     pub fn generalize(&self, root: Id) -> Option<Scheme> {
         let mut env = Boundary::new(self, root);
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
         let folds = env.folds(self)?;
         let arithmetic = env.arithmetic(self)?;
+        let displays = env.displays(self, &mut left)?;
         env.correlate(self);
         let ty = env.read(self, root, true);
         let template = match &self.template {
@@ -149,6 +185,7 @@ impl Graph {
             arithmetic_report: self.arithmetic_report(root, &ty, &arithmetic),
             ty,
             folds,
+            displays,
             arithmetic: super::operators::ordered(arithmetic)?,
             has_origins: !env.origins.is_empty(),
             template,
@@ -205,6 +242,42 @@ pub(super) struct Boundary {
 }
 
 impl Boundary {
+    // A receiver may depend on an associated item or the result of
+    // division. Project it after those variables have been introduced.
+    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Ty>> {
+        fn open(t: &Ty) -> bool {
+            match t {
+                Ty::Output(ids, _) => !ids.is_empty(),
+                Ty::List(_, item, _) | Ty::Enum(_, item) => open(item),
+                Ty::Union(parts) => parts.iter().any(open),
+                Ty::Product(fields, _) => fields.values().any(open),
+                Ty::Arrow(..) | Ty::Input(..) => true,
+            }
+        }
+        // A function with many independent receivers should not scan
+        // all earlier demands at each use. Keep source order separately.
+        let mut seen = HashMap::<Vec<Id>, Vec<Bound>>::new();
+        let mut demands = Vec::new();
+        for &id in &g.displays {
+            self.scan(g, id, true, left, 0)?;
+            let receiver = self.read(g, id, true);
+            if !open(&receiver) {
+                continue;
+            }
+            if let Ty::Output(ids, b) = &receiver
+                && g.displays.len() > 1
+            {
+                let bounds = seen.entry(ids.clone()).or_default();
+                if bounds.contains(b) {
+                    continue;
+                }
+                bounds.push(*b);
+            }
+            demands.push(receiver);
+        }
+        Some(demands)
+    }
+
     fn arithmetic(&mut self, g: &Graph) -> Option<Vec<Requirement>> {
         for &(_, result, op) in &g.operators {
             if op == Arithmetic::Div {
