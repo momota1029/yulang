@@ -336,6 +336,12 @@ impl Source<'_, '_> {
         // The local handler and all saved shots share their action,
         // answer and result ports. Only the action crosses the catch.
         // Evaluating the state argument belongs to the arm itself.
+        // One dispatch executes at most one unguarded body. Failed
+        // guards and queue processing can perform additional work.
+        let group = (h.queue.is_none()
+            && !h.operations.is_empty()
+            && h.operations.iter().all(|op| op.arm.guard.is_none()))
+        .then(|| self.g.choice(now));
         let scope;
         let context = if let Some(q) = h.queue {
             let reply = self.payload_port(q.reply, false)?;
@@ -361,6 +367,7 @@ impl Source<'_, '_> {
         }
         let mut handled = Vec::new();
         let mut shots = Vec::new();
+        let mut bodies = Vec::new();
         for clause in h.operations {
             let payload_port = clause.payload.position().map(|i| (i, self.g.port()));
             let reply_port = clause.reply.position().map(|i| (i, self.g.port()));
@@ -436,7 +443,15 @@ impl Source<'_, '_> {
                 shots.push((raw, clause.key));
                 env.insert(clause.k, self.g.arrow(reply, value, raw));
             }
-            let out = self.arm(&env, &clause.arm, now, position, None)?;
+            let body = if let Some(join) = group {
+                let row = self.g.row();
+                self.g.include(row, join);
+                bodies.push((row, clause.key));
+                row
+            } else {
+                now
+            };
+            let out = self.arm(&env, &clause.arm, body, position, None)?;
             for id in local.into_iter().flatten() {
                 self.g.close_rigid(id, out);
             }
@@ -447,7 +462,13 @@ impl Source<'_, '_> {
             self.g.handlers.insert(now, (action, handled.clone()));
         }
         let residual = self.g.residual(action, handled, now);
-        self.g.shots(action, residual, now, shots);
+        self.g.shots(
+            action,
+            residual,
+            now,
+            shots,
+            group.map(|join| (join, bodies)),
+        );
         Some(())
     }
 

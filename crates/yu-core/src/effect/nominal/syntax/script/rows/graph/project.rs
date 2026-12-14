@@ -106,7 +106,7 @@ impl Graph {
             && !self.has_suffixes()
             && (self.grants.is_empty() && self.opened.is_empty() || self.handled.is_empty())
         {
-            if self.families.is_some() || tails.contains(&true) {
+            if !self.operations.is_empty() || self.families.is_some() || tails.contains(&true) {
                 self.before_collapse = Some(Box::new(
                     self.projected_counts(
                         tails
@@ -281,7 +281,13 @@ pub(super) struct Boundary {
 }
 
 impl Boundary {
-    pub(super) fn repeated(&self, g: &Graph, row: Id, atoms: &[Atom]) -> Box<[usize]> {
+    pub(super) fn repeated(
+        &self,
+        g: &Graph,
+        row: Id,
+        atoms: &[Atom],
+        arms: Option<&[Id]>,
+    ) -> Box<[usize]> {
         if atoms.is_empty() || matches!(atoms, [Atom::Import(..)]) {
             return Box::default();
         }
@@ -289,7 +295,7 @@ impl Boundary {
             self.counts
                 .get_or_init(|| g.projected_counts(self.tails.keys().copied()))
         });
-        counts.repeated(row, atoms)
+        counts.repeated(row, atoms, arms)
     }
 
     // A receiver may depend on an associated item or the result of
@@ -574,6 +580,7 @@ impl Boundary {
                     self.inputs.get(&a.latent).cloned().unwrap_or_default(),
                 )]
             };
+            let replay = g.replay_contract(a.latent, &result);
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),
                 ArrowRows {
@@ -582,10 +589,10 @@ impl Boundary {
                         .get(&a.latent)
                         .copied()
                         .filter(|_| result.iter().all(|x| matches!(x, Atom::Op(_)))),
-                    replay: g.replay_contract(a.latent, &result),
+                    replay: replay.map(|c| c.plan.clone()),
                     arguments,
                     suffixes: g.project_suffixes(a.latent, &result),
-                    repeated: self.repeated(g, a.latent, &result),
+                    repeated: self.repeated(g, a.latent, &result, replay.map(|c| c.arms.as_ref())),
                     result,
                     families: self.read_families(g, a, pos),
                 },

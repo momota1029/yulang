@@ -160,7 +160,7 @@ impl Boundary {
             .map(|id| {
                 let mut atoms = self.row(g, id);
                 atoms.retain(|a| !matches!(a, Atom::Return(i,..) if *i == id));
-                let indices = self.repeated(g, id, &atoms);
+                let indices = self.repeated(g, id, &atoms, None);
                 if !indices.is_empty() {
                     repeated.insert(id, indices);
                 }
@@ -303,7 +303,7 @@ impl Captures {
                 g,
                 atoms,
                 inputs.get(local).copied(),
-                instance.tails[local],
+                (instance.tails[local], instance.tails[local]),
                 &[],
                 self.repeated.get(local).map_or(&[], AsRef::as_ref),
             );

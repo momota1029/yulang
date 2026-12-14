@@ -19,18 +19,28 @@ pub(in super::super) struct Projection {
     #[cfg(test)]
     pub(in super::super) witness: Option<(Key, Counts)>,
     #[cfg(test)]
+    pub(in super::super) visit: Option<(Id, Id, Counts)>,
+    #[cfg(test)]
     pub(in super::super) inputs: Vec<Vec<Id>>,
 }
 
 impl Projection {
-    pub(in super::super) fn repeated(&self, row: Id, atoms: &[Atom]) -> Box<[usize]> {
+    pub(in super::super) fn repeated(
+        &self,
+        row: Id,
+        atoms: &[Atom],
+        arms: Option<&[Id]>,
+    ) -> Box<[usize]> {
         atoms
             .iter()
             .enumerate()
             .filter_map(|(index, a)| {
                 let many = match a {
-                    Atom::Return(..) => self.tails.get(row) == Some(&2),
-                    Atom::Op(op) => self.operations.contains(&(row, (op.parent, op.op))),
+                    Atom::Return(..) => arms.is_none() && self.tails.get(row) == Some(&2),
+                    Atom::Op(op) => arms
+                        .unwrap_or(std::slice::from_ref(&row))
+                        .iter()
+                        .any(|&i| self.operations.contains(&(i, (op.parent, op.op)))),
                     Atom::Import(..) => false,
                 };
                 many.then_some(index)
@@ -102,37 +112,45 @@ impl Graph {
             }
             result.tails = self.counts(seeds).values;
         }
-        if let Some(family) = &self.families {
-            let keys: HashSet<_> = family
+        // A later handler can use even a monomorphic operation as
+        // the trigger for an arm that emits a polymorphic request.
+        let keys: HashSet<_> = self
+            .operations
+            .iter()
+            .map(|(_, op)| (op.parent, op.op))
+            .collect();
+        #[cfg(test)]
+        let observed = self.families.as_ref().and_then(|family| {
+            let mut requests = family
                 .requests
                 .iter()
                 .filter(|(_, q)| !q.consumed)
-                .map(|(_, q)| q.key)
-                .collect();
+                .map(|(_, q)| q.key);
+            let key = requests.next()?;
+            requests.all(|other| other == key).then_some(key)
+        });
+        for key in keys {
+            let counts = self.counts(self.emissions_of(&[key]));
+            for (row, &n) in counts.values.iter().enumerate() {
+                if n == 2 {
+                    result.operations.insert((row, key));
+                }
+            }
             #[cfg(test)]
-            let single = keys.len() == 1;
-            for key in keys {
-                let counts = self.counts(self.emissions_of(&[key]));
-                for (row, &n) in counts.values.iter().enumerate() {
-                    if n == 2 {
-                        result.operations.insert((row, key));
-                    }
-                }
-                #[cfg(test)]
-                if single {
-                    result.witness = Some((key, counts));
-                    result.inputs = self
-                        .rows
-                        .iter()
-                        .enumerate()
-                        .map(|(i, xs)| {
-                            xs.iter()
-                                .copied()
-                                .filter(|&from| !self.duplicate_shot(from, i))
-                                .collect()
-                        })
-                        .collect();
-                }
+            if observed == Some(key) {
+                result.visit = self.visit_witness();
+                result.witness = Some((key, counts));
+                result.inputs = self
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, xs)| {
+                        xs.iter()
+                            .copied()
+                            .filter(|&from| !self.duplicate_shot(from, i))
+                            .collect()
+                    })
+                    .collect();
             }
         }
         result
@@ -157,9 +175,21 @@ impl Graph {
     // multiple requests. Do not erase the effect row on this evidence:
     // the bound is used only for the value flow of a resumed suffix.
     pub(super) fn occurrence_counts(&self, keys: &[Key], formal: Option<Id>) -> Counts {
+        self.open_counts(keys, formal, |_| true)
+    }
+
+    pub(in super::super) fn visit_counts(&self, keys: &[Key], aliases: &HashSet<Id>) -> Counts {
+        // A local forwarding slot gets all its requests from incoming
+        // arguments. Only a public slot can receive more from a caller.
+        self.open_counts(keys, None, |i| {
+            !aliases.contains(&i) || self.exits.contains_key(&i)
+        })
+    }
+
+    fn open_counts(&self, keys: &[Key], formal: Option<Id>, open: impl Fn(Id) -> bool) -> Counts {
         let mut seeds = self.emissions_of(keys);
         for &i in self.grants.keys().chain(self.exits.keys()) {
-            if Some(i) != formal {
+            if Some(i) != formal && open(i) {
                 seeds[i] = 2;
             }
         }

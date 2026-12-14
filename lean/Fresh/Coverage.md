@@ -1838,6 +1838,28 @@ Rust がソースから作るグラフの忠実性や、任意の VM 命令列�
 生成する。任意の Rust 構文木からこの対応を構成する証明や、任意の行グラフで
 継続の経路を重複と判定する処理の正しさは含まない。
 
+[ScriptArmEffects](ScriptArmEffects.lean) は、腕自身が要求を発行してから
+再開したり、再開の結果を受け取ってから別の要求を出したりする場合を扱う。
+`Effects.shallow` はこの実行と `Tree.shallowHandle` の一致を示す。
+`Effects.visit` は、一回の腕の実行が出す要求の上界と、引数の計算から
+届く要求の上界を別々に扱う。腕が handler を再設置しても、引数から
+捕捉できる要求が高々一つなら、腕自身の上界は一回分で足りる。
+再設置と二回以上の捕捉が両方あり得る場合は、正の上界を 2 で飽和させる。
+2 は任意回を許す。捕捉がなくても腕の一回分は上界に残す。
+`Effects.checked` は二つのグラフの検査成功、各腕の制約 `Local`、引数の
+順序の証拠 `Ordered`、入力側の解が捕捉回数を覆うこと、出力側の解が
+これらの上界の和を覆うことを仮定して、処理後の要求回数を保証する。
+
+[ScriptArmSource](ScriptArmSource.lean) では `pick` の腕に入るたびに一度
+`ask` を発行する。任意の `pick` と `ask` の列について、`Source.accepted`
+は上記の二つのグラフを使い、型検査で許した応答だけを観測することを示す。
+[Rust との照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/multiplicity/bodies.rs)
+は一度または二度の再開と要求列 5 通りを組み合わせる。型推論が出した二種類の
+初期値、更新列、腕を繰り返す判定、公開型に保存した反復情報を検査し、
+VM の応答列と返り値を Lean の実行と照合する。入力は同じテストが生成する
+ソースと要求列の組に限る。任意の構文木の変換、guard の失敗後に進む次の腕、
+キューに保存した再開、任意の Rust の実行列への対応はこの照合に含まない。
+
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
 が同値であることを示す。`later_argument` は、先に渡した関数と後から渡した引数が

@@ -3,15 +3,37 @@
 //! while counting the action once plus any repeated suffix.
 use super::*;
 
+mod scope;
+
 #[derive(Clone, Default)]
 pub(super) struct Shots {
     handlers: Vec<Scope>,
     // Edges omitted only from the multiplicity recurrence.
     duplicate: HashSet<(Id, Id)>,
-    contracts: HashMap<Id, (Id, Arc<[Key]>)>,
+    contracts: HashMap<Id, Contract>,
     self_calls: HashSet<Id>,
-    pending: Vec<(Id, Id, Arc<[Key]>)>,
+    pending: Vec<Pending>,
+    visits: Vec<Pending>,
     aliases: HashSet<Id>,
+}
+
+type Bodies = (Id, Vec<(Id, Key)>);
+
+#[derive(Clone)]
+pub(super) struct Contract {
+    source: Id,
+    pub(super) plan: Arc<Replay>,
+    // Before the join and any repetition due to reinstallation.
+    pub(super) arms: Arc<[Id]>,
+}
+
+#[derive(Clone)]
+struct Pending {
+    action: Id,
+    out: Id,
+    plan: Arc<Replay>,
+    body: Id,
+    gate: Id,
 }
 
 #[derive(Clone)]
@@ -20,6 +42,7 @@ struct Scope {
     residual: Id,
     out: Id,
     arms: Vec<(Id, Key)>,
+    bodies: Option<Bodies>,
 }
 
 impl Graph {
@@ -29,6 +52,7 @@ impl Graph {
         residual: Id,
         out: Id,
         arms: Vec<(Id, Key)>,
+        bodies: Option<Bodies>,
     ) {
         if !arms.is_empty() {
             self.shots.get_or_insert_default().handlers.push(Scope {
@@ -36,6 +60,7 @@ impl Graph {
                 residual,
                 out,
                 arms,
+                bodies,
             });
         }
     }
@@ -56,19 +81,40 @@ impl Graph {
             .is_some_and(|s| s.duplicate.contains(&(from, to)))
     }
 
-    pub(super) fn replay_contract(&self, latent: Id, atoms: &[Atom]) -> Option<Arc<[Key]>> {
-        let (from, keys) = self.shots.as_ref()?.contracts.get(&latent)?;
-        let [Atom::Return(id, _, _, None)] = atoms else {
+    pub(super) fn replay_contract(&self, latent: Id, atoms: &[Atom]) -> Option<&Contract> {
+        let c = self.shots.as_ref()?.contracts.get(&latent)?;
+        if self.repeated.contains(&latent) {
             return None;
-        };
-        (from == id).then(|| keys.clone())
+        }
+        let mut found = false;
+        for a in atoms {
+            match a {
+                Atom::Return(id, _, _, None) if !found && c.source == *id => found = true,
+                Atom::Op(_) if !c.arms.is_empty() => (),
+                _ => return None,
+            }
+        }
+        found.then_some(c)
     }
 
-    pub(in super::super) fn replay_after(&mut self, action: Id, out: Id, keys: Arc<[Key]>) {
-        self.shots
-            .get_or_insert_default()
-            .pending
-            .push((action, out, keys));
+    pub(in super::super) fn replay_after(&mut self, action: Id, out: Id, plan: Arc<Replay>) -> Id {
+        let (body, gate) = if plan.enter.is_empty() {
+            (out, out)
+        } else {
+            let body = self.row();
+            let gate = self.row();
+            self.include(body, gate);
+            self.include(gate, out);
+            (body, gate)
+        };
+        self.shots.get_or_insert_default().pending.push(Pending {
+            action,
+            out,
+            plan,
+            body,
+            gate,
+        });
+        body
     }
 
     pub(super) fn resolve_shots(&mut self) {
@@ -79,26 +125,47 @@ impl Graph {
         for scope in std::mem::take(&mut shots.handlers) {
             scope.resolve(self, &local, &mut shots);
         }
-        for (action, out, keys) in std::mem::take(&mut shots.pending) {
+        for p in std::mem::take(&mut shots.pending) {
+            let action = p.action;
+            let keys = p.plan.multi.as_slice();
             if let Some(formal) = self.forwarded_action(action, &local) {
-                self.repeated.insert(action);
-                shots.contracts.insert(out, (formal, keys));
-            } else if !self.rows[action].is_empty()
-                && !local.contains(&action)
-                && self.rows[action]
-                    .iter()
-                    .all(|id| shots.aliases.contains(id) && !self.exits.contains_key(id))
-            {
-                // Each forwarding slot represents separate applications,
-                // never two adjacent parts of the same continuation.
-                for i in 0..self.rows[action].len() {
-                    let alias = self.rows[action][i];
-                    for j in 0..self.rows[alias].len() {
-                        self.replay_user(self.rows[alias][j], &keys, &local);
-                    }
+                if !keys.is_empty() {
+                    self.repeated.insert(action);
                 }
-            } else {
-                self.replay_user(action, &keys, &local);
+                if !p.plan.enter.is_empty() {
+                    self.repeated.insert(p.gate);
+                }
+                shots.contracts.insert(
+                    p.out,
+                    Contract {
+                        source: formal,
+                        plan: p.plan,
+                        arms: Arc::from([p.body]),
+                    },
+                );
+                continue;
+            }
+            if !keys.is_empty() {
+                if !self.rows[action].is_empty()
+                    && !local.contains(&action)
+                    && self.rows[action]
+                        .iter()
+                        .all(|id| shots.aliases.contains(id) && !self.exits.contains_key(id))
+                {
+                    // Each forwarding slot represents separate applications,
+                    // never two adjacent parts of the same continuation.
+                    for i in 0..self.rows[action].len() {
+                        let alias = self.rows[action][i];
+                        for j in 0..self.rows[alias].len() {
+                            self.replay_user(self.rows[alias][j], keys, &local);
+                        }
+                    }
+                } else {
+                    self.replay_user(action, keys, &local);
+                }
+            }
+            if !p.plan.enter.is_empty() {
+                shots.visits.push(p);
             }
         }
         // Keep the contract across aliases before SCC compression drops
@@ -120,6 +187,54 @@ impl Graph {
         self.shots = Some(shots);
     }
 
+    #[cfg(test)]
+    pub(super) fn visit_witness(&self) -> Option<(Id, Id, families::count::Counts)> {
+        let shots = self.shots.as_ref()?;
+        let [p] = shots.visits.as_slice() else {
+            return None;
+        };
+        Some((
+            p.action,
+            p.gate,
+            self.visit_counts(&p.plan.enter, &shots.aliases),
+        ))
+    }
+
+    // A repeated arm may itself supply a second trigger to an outer
+    // handler. Each gate can be added at most once in this component.
+    pub(super) fn resolve_visits(&mut self) {
+        let Some(shots) = self.shots.as_ref() else {
+            return;
+        };
+        if shots.visits.is_empty() {
+            return;
+        }
+        let mut groups = HashMap::<&[Key], Vec<(Id, Id)>>::new();
+        for p in &shots.visits {
+            groups
+                .entry(&p.plan.enter)
+                .or_default()
+                .push((p.action, p.gate));
+        }
+        loop {
+            let mut changed = false;
+            for (keys, sites) in &groups {
+                if sites.iter().all(|(_, gate)| self.repeated.contains(gate)) {
+                    continue;
+                }
+                let counts = self.visit_counts(keys, &shots.aliases);
+                for &(action, gate) in sites {
+                    if counts.values[action] == 2 {
+                        changed |= self.repeated.insert(gate);
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
     fn forwarded_action(&self, mut row: Id, local: &HashSet<Id>) -> Option<Id> {
         for _ in 0..self.rows.len() {
             if local.contains(&row)
@@ -135,129 +250,6 @@ impl Graph {
                 break;
             };
             row = *from;
-        }
-        None
-    }
-}
-
-impl Scope {
-    fn resolve(self, g: &mut Graph, local: &HashSet<Id>, shots: &mut Shots) {
-        // An inline catch of a formal computation can have an extra
-        // input edge. Reinstallation feeds the formal, not this alias.
-        let input = match g.rows[self.action].as_slice() {
-            [r] if g.grants.contains_key(r)
-                && g.contract(self.action).is_none()
-                && !local.contains(&self.action)
-                && !g.handled.contains_key(&self.action)
-                && !g.repeated.contains(&self.action) =>
-            {
-                *r
-            }
-            _ => self.action,
-        };
-        if input == self.out || self.action == self.out {
-            return;
-        }
-        let mut paths = Vec::new();
-        let mut hits = HashMap::<Id, Key>::new();
-        let mut multi = Vec::new();
-        let mut back = false;
-        let mut again = false;
-        let mut pure =
-            !local.contains(&self.out) && !local.contains(&input) && g.contract(self.out).is_none();
-        for end in [input, self.out] {
-            for &from in &g.rows[end] {
-                if end == self.out && from == self.residual {
-                    continue;
-                }
-                let wire = self.wire(g, local, from);
-                if end == self.out && wire == Some(self.out) {
-                    back = true;
-                } else if let Some((raw, key)) = self.arms.iter().find(|(r, _)| Some(*r) == wire) {
-                    again |= end == input;
-                    if hits.insert(*raw, *key).is_some() {
-                        multi.push(*key);
-                    }
-                } else {
-                    // No subtraction from an opaque path. Such paths
-                    // can also carry independent requests from the arm.
-                    pure = false;
-                    continue;
-                }
-                paths.push((from, end));
-            }
-        }
-        let recursive = shots.self_calls.contains(&self.out) || back || again;
-        if recursive && (!pure || !again) {
-            return;
-        }
-        if g.repeated.contains(&self.out) && !shots.self_calls.contains(&self.out) {
-            return;
-        }
-        if recursive {
-            g.repeated.remove(&self.out);
-        }
-        shots.duplicate.extend(paths);
-        if multi.is_empty() {
-            return;
-        }
-        multi.sort_unstable();
-        multi.dedup();
-        if pure && let Some(grant) = g.grants.get(&input) {
-            // Any use in this component sees the conservative bound.
-            // A fresh instance will know where these operations occur.
-            multi.retain(|k| grant.permission.allows(k.0));
-            if !multi.is_empty() {
-                g.repeated.insert(self.residual);
-                shots.contracts.insert(self.out, (input, multi.into()));
-            }
-        } else {
-            g.replay_user(self.action, &multi, local);
-        }
-    }
-
-    // Only one branch of a choice is taken. It is a single use if
-    // every incoming path leads to the same continuation exactly once.
-    fn wire(&self, g: &Graph, local: &HashSet<Id>, start: Id) -> Option<Id> {
-        let mut more = Vec::new();
-        let mut target = None;
-        let mut row = start;
-        for _ in 0..g.rows.len() {
-            if row == self.out || self.arms.iter().any(|(r, _)| *r == row) {
-                if row != self.out
-                    && (g.rows[row] != [self.action]
-                        || local.contains(&row)
-                        || g.contract(row).is_some()
-                        || g.repeated.contains(&row))
-                {
-                    return None;
-                }
-                if target.is_some_and(|r| r != row) {
-                    return None;
-                }
-                target = Some(row);
-                let Some(next) = more.pop() else {
-                    return target;
-                };
-                row = next;
-                continue;
-            }
-            if local.contains(&row)
-                || g.contract(row).is_some()
-                || g.repeated.contains(&row)
-                || g.handled.contains_key(&row)
-                || row == self.action
-            {
-                return None;
-            }
-            let (source, rest) = g.rows[row].split_first()?;
-            if !rest.is_empty() {
-                if !g.choices.contains(&row) {
-                    return None;
-                }
-                more.extend_from_slice(rest);
-            }
-            row = *source;
         }
         None
     }

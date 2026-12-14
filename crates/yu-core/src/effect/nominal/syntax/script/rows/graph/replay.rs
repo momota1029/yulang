@@ -81,7 +81,19 @@ impl Graph {
         let [from] = self.rows[stage].as_slice() else {
             return false;
         };
-        if local.contains(&stage) || !self.rows[*from].is_empty() {
+        if local.contains(&stage) {
+            return false;
+        }
+        // A choice of single requests has no suffix to copy either.
+        // Inspect the arms separately, before visible union merges them.
+        if self.choices.contains(from) {
+            return self.rows[*from].iter().all(|&arm| {
+                lone(arm)
+                    || (!local.contains(&arm)
+                        && matches!(self.rows[arm].as_slice(), [source] if lone(*source)))
+            });
+        }
+        if !self.rows[*from].is_empty() {
             return false;
         }
         if lone(*from) {
@@ -117,7 +129,7 @@ impl Graph {
         last
     }
 
-    fn stages(&self, root: Id, local: &HashSet<Id>, mut emit: impl FnMut(Id)) {
+    pub(super) fn stages(&self, root: Id, local: &HashSet<Id>, mut emit: impl FnMut(Id)) {
         let mut pending = vec![root];
         while let Some(id) = pending.pop() {
             if !local.contains(&id)

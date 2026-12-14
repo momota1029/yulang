@@ -713,6 +713,7 @@ impl Graph {
         self.propagate();
         self.resolve_shots();
         self.replay_conditions();
+        self.resolve_visits();
     }
 
     fn check_bounds(&mut self) -> Option<bool> {

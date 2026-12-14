@@ -3,6 +3,7 @@
 use super::super::families::count::Projection;
 use super::*;
 use std::fmt::Write;
+mod bodies;
 mod replay;
 mod shots;
 
@@ -23,23 +24,21 @@ impl Projection {
         {
             return None;
         }
-        let mut gates = String::new();
-        for (i, xs) in self.inputs.iter().enumerate() {
-            if i != 0 {
-                gates.push(',');
-            }
-            write!(
-                gates,
-                "⟨{i},{},{},{},{xs:?}⟩",
-                w.seeds[i],
-                g.choices.contains(&i),
-                g.repeated.contains(&i)
-            )
-            .unwrap();
-        }
+        let gates = self.gates(g, &w.seeds);
+        let visit = self.visit.as_ref().map_or_else(
+            || "none".to_owned(),
+            |(i, gate, v)| {
+                format!(
+                    "some ⟨[{}],{:?},{i},{gate},{}⟩",
+                    self.gates(g, &v.seeds),
+                    v.steps,
+                    g.repeated.contains(gate)
+                )
+            },
+        );
         Some(
             format!(
-                "⟨[{gates}],{:?},{},{},{}⟩",
+                "⟨[{gates}],{:?},{},{},{},{visit}⟩",
                 w.steps,
                 a.latent,
                 w.values[a.latent],
@@ -48,6 +47,24 @@ impl Projection {
             .into(),
         )
     }
+
+    fn gates(&self, g: &Graph, seeds: &[u8]) -> String {
+        let mut gates = String::new();
+        for (i, xs) in self.inputs.iter().enumerate() {
+            if i != 0 {
+                gates.push(',');
+            }
+            write!(
+                gates,
+                "⟨{i},{},{},{},{xs:?}⟩",
+                seeds[i],
+                g.choices.contains(&i),
+                g.repeated.contains(&i)
+            )
+            .unwrap();
+        }
+        gates
+    }
 }
 
 pub(super) fn check(prelude: &Prelude, proof: &mut String) {
@@ -55,12 +72,19 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
         "
 namespace MultiplicityChecks
 open Fresh.ScriptSuffix.Multiplicity
+structure Visit where
+  gates : List Gate
+  steps : List (Nat × Nat)
+  action : Nat
+  gate : Nat
+  repeated : Bool
 structure Report where
   gates : List Gate
   steps : List (Nat × Nat)
   row : Nat
   count : Nat
   many : Bool
+  visit : Option Visit
 ",
     );
     let prefix = "act channel 'a:
@@ -173,6 +197,7 @@ theorem shown{i} (s : Display.Site) (mem : s ∈ display{i}.sites)
     clients(prelude, proof);
     replay::check(prelude, prefix, proof);
     shots::check(prelude, prefix, proof);
+    bodies::check(prelude, prefix, proof);
     proof.push_str("end MultiplicityChecks\n");
 }
 

@@ -32,6 +32,101 @@ fn accepts(src: &str, types: &[(&str, &str)]) {
     assert_eq!(compile(&called).run(&mut Vec::new(), 128).unwrap(), ["0"]);
 }
 
+const PICK: &str = "{my x=choice::pick();0}";
+const TWICE: &str = "{my x=choice::pick();my y=choice::pick();0}";
+const READ: &str = "my y:int=channel::ask()";
+
+#[test]
+fn entering_an_arm_and_copying_its_continuation_are_independent() {
+    for (shots, types) in [
+        ("handle(k true)", &AGAIN),
+        ("handle(k true) + handle(k false)", &AGAIN),
+        ("k true + handle(k false)", &BARE),
+        ("handle(k true) + k false", &BARE),
+    ] {
+        let arm = format!("{{{READ};{shots}}}");
+        accepts(&named(&arm, "0"), &AGAIN);
+        accepts(&named(&arm, PICK), types);
+        accepts(
+            &named(
+                &arm,
+                "{my b=if true: choice::pick() else: choice::pick();0}",
+            ),
+            types,
+        );
+        families::conflict(&named(&arm, TWICE));
+        families::conflict(&named(&arm, LATE));
+        families::conflict(&named(
+            &format!("{{my z:int=channel::ask();{READ};{shots}}}"),
+            PICK,
+        ));
+    }
+    let after = format!("{{my v=handle(k true);{READ};v+handle(k false)}}");
+    accepts(&named(&after, PICK), &AGAIN);
+    families::conflict(&named(&after, TWICE));
+    // Both bare shots leave the next pick to an enclosing handler.
+    check(
+        &named(&format!("{{{READ};k true + k false}}"), TWICE),
+        &BARE,
+    );
+}
+
+#[test]
+fn generalization_keeps_the_number_of_monomorphic_triggers() {
+    for shots in ["handle(k true)", "handle(k true) + handle(k false)"] {
+        let arm = format!("{{{READ};{shots}}}");
+        for (defs, call) in [
+            ("my keep x=x", "(keep handle)"),
+            ("my wrap (a:[choice] _) = handle a", "wrap"),
+        ] {
+            let source = |body| {
+                named(&arm, body)
+                    .replace("our work ()=handle", &format!("{defs}\nour work ()={call}"))
+            };
+            accepts(&source(PICK), &AGAIN);
+            families::conflict(&source(TWICE));
+        }
+        let helper = |body: &str| {
+            named(&arm, "helper()").replace("our work", &format!("my helper ()={body}\nour work"))
+        };
+        accepts(&helper(PICK), &AGAIN);
+        families::conflict(&helper(TWICE));
+    }
+}
+
+#[test]
+fn dispatch_chooses_one_body_but_a_later_dispatch_can_choose_another() {
+    let source = format!(
+        "{DEFS}
+    our skip: () -> bool
+my handle (a:[choice] _) = catch a:
+    choice::pick(),k -> {{{READ};handle(k true) + handle(k false)}}
+    choice::skip(),k -> {{{READ};handle(k false)}}
+our work ()=handle({PICK})
+{CLIENT}"
+    );
+    accepts(
+        &source,
+        &[("work", "() -> [channel('a | 'b & int)] int"), AGAIN[1]],
+    );
+    families::conflict(&source.replace(PICK, "{my x=choice::pick();my z=choice::skip();0}"));
+}
+
+#[test]
+fn one_handlers_arms_can_trigger_another_handlers_arms() {
+    let source = format!(
+        "{DEFS}
+act other:
+    our next: () -> bool
+my more(a:[other] _)=catch a: other::next(),k -> {{my b=choice::pick();more(k b)}}
+my handle(a:[choice] _)=catch a: choice::pick(),k -> {{{READ};handle(k true)}}
+our work ()=handle(more({{my b=other::next();0}}))
+{CLIENT}"
+    );
+    accepts(&source, &AGAIN);
+    families::conflict(&source.replace(";0}", ";my c=other::next();0}"));
+}
+
 #[test]
 fn a_single_shot_and_the_residual_share_one_execution() {
     for (arm, types) in [

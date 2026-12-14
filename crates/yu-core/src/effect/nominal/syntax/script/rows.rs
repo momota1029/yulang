@@ -169,13 +169,21 @@ struct Head {
     name: Arc<str>,
 }
 
+// Independent causes of repetition. Resuming twice can repeat a
+// suffix, but another arm visit requires another captured request.
+#[derive(Debug)]
+struct Replay {
+    multi: Vec<Key>,
+    enter: Vec<Key>,
+}
+
 #[derive(Debug)]
 struct ArrowRows {
     // Order evidence for a closed computation used in a handler.
     last: Option<Last>,
     // Repeating a continuation duplicates only the suffix after a
     // matching, visible trigger. Preserve that test until application.
-    replay: Option<Arc<[Key]>>,
+    replay: Option<Arc<Replay>>,
     // An explicit computation is available at this stage. It may be
     // consumed at a later one, or never occur in the result.
     arguments: Box<[(Id, Grant)]>,
@@ -500,7 +508,7 @@ impl Instance {
         g: &mut Graph,
         atoms: &[Atom],
         input: Option<Id>,
-        latent: Id,
+        (latent, emissions): (Id, Id),
         suffixes: &[(Id, Resume)],
         repeated: &[usize],
     ) {
@@ -508,9 +516,9 @@ impl Instance {
             let many = repeated.binary_search(&index).is_ok();
             match atom {
                 Atom::Op(op) => {
-                    g.emit(op.clone(), latent);
+                    g.emit(op.clone(), emissions);
                     if many {
-                        g.repeated_emissions.insert((latent, (op.parent, op.op)));
+                        g.repeated_emissions.insert((emissions, (op.parent, op.op)));
                     }
                 }
                 Atom::Import(i, grant, _) => {
@@ -682,16 +690,24 @@ impl Instance {
                     g.add_action(input, r);
                     g.opened.insert(r, grant.clone());
                 }
-                let repeat = if let Some(keys) = &row.replay
-                    && let [Atom::Return(source, ..)] = row.result.as_slice()
-                {
-                    let action = self.tail(g, *source);
-                    g.replay_after(action, latent, keys.clone());
-                    &[][..]
+                let emissions = if let Some(plan) = &row.replay
+                    && let Some(source) = row.result.iter().find_map(|a| match a {
+                        Atom::Return(i, ..) => Some(*i),
+                        _ => None,
+                    }) {
+                    let action = self.tail(g, source);
+                    g.replay_after(action, latent, plan.clone())
                 } else {
-                    &row.repeated
+                    latent
                 };
-                self.open_row(g, &row.result, Some(input), latent, &row.suffixes, repeat);
+                self.open_row(
+                    g,
+                    &row.result,
+                    Some(input),
+                    (latent, emissions),
+                    &row.suffixes,
+                    &row.repeated,
+                );
                 for site in &row.families {
                     self.open_exchange(g, site, latent);
                 }
