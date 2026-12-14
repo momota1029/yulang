@@ -220,6 +220,11 @@ const askState = "act ask:\n    our get: () -> int\n";
 const shallow = "'a ['r[ask]] -> int -> ['r] ('a | int)";
 const closed = "any [ask, 'r] -> int -> ['r] int";
 const handlers = [
+    [askState + `our state(x:[ask] _,n:int) = catch x:
+    ask::get(), k -> state(k n,n+1)
+    v -> v+n
+our run () = state(ask::get()+ask::get(),2)
+run ()`, [["state", "('a & float) [ask, 'r] -> int -> ['r] ('a | int)"], ["run", "() -> int"]]],
     ...[
         ["k n", "99", shallow, "() -> [ask] int"],
         ["h(k 1, n*10+1) + h(k 2, n*10+2) + n", "n", closed, "() -> int"],
@@ -244,7 +249,27 @@ our visit (x: [ask] _) = h(4,x)
 visit (ask::get()+ask::get())`,
         [["h", "int -> 'a [ask, 'r] -> ['r] ('a, int)"], ["visit", "'a [ask, 'r] -> ['r] ('a, int)"]]],
 ];
-const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers];
+const arithmetic = [
+    `our twice x = x+x
+our repeat x = twice (twice x)
+repeat "a"`,
+    `our twice x = x+x
+our relay x = twice x
+(relay 3,relay "ab",relay [1])`,
+    `our sum x y = x.add y
+our diff x y = x.sub y
+our product x y = x.mul y
+our ratio x y = x.div y
+(sum "a" "b",diff 5 3,product 3 2,ratio 1 3)`,
+    `our plus x y = x+y
+our same x = x.add x
+our square x = x*x
+our ratio x y = x/y
+our show x = x.add
+(plus 1 3,same "abc",square 2,ratio 1 2,show 3 4)`,
+];
+const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers,
+    ...arithmetic.map(source => [source, null])];
 for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
@@ -252,10 +277,13 @@ for (const [source, types, prefix = ""] of probes) {
     const result = JSON.parse(playground.run(source));
     assert.equal(result.error, null, source);
     assert.deepEqual(result.roots, values, source);
-    assert.deepEqual(result.types, types, source);
+    // For unanchored arithmetic the two versions agree on the complete
+    // schemes, including the name and result of the associated type.
+    const expected = types ?? baseline.types.map(({name, ty}) => [name, ty]);
+    assert.deepEqual(result.types, expected, source);
     const run = args => execFileSync(cli, [...args, "-"], {encoding: "utf8", input: source, timeout: 5000});
     assert.equal(run(["run", "--print-roots"]), "run roots [" + values.join(", ") + "]\n", source);
-    assert.equal(run(["check", "--types"]), types.map(([k, v]) => k + ": " + v + "\n").join(""), source);
+    assert.equal(run(["check", "--types"]), expected.map(([k, v]) => k + ": " + v + "\n").join(""), source);
 }
 // §3.6 explicitly changed the no-else result on 2026-11-04.
 for (const flag of [true, false]) {
@@ -271,7 +299,7 @@ for (const flag of [true, false]) {
         {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
 }
 playground.free();
-console.log("Iteration, enums, conditions, folds and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
+console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.
