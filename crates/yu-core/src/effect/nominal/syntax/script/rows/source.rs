@@ -471,6 +471,11 @@ impl<'a> Source<'a, '_> {
     }
 
     fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
+        if let [op, n] = nodes.as_slice()
+            && self.d.negated_literal(op, n)
+        {
+            return self.expr(n, now);
+        }
         // Each dot delimits exactly its receiver. In r.run(x).stop the
         // invocation contributes to the second receiver, never the first.
         let mut actions: Vec<_> = nodes

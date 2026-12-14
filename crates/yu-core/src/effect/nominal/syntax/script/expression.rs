@@ -144,15 +144,19 @@ impl Driver<'_> {
         }
     }
 
+    // Inference and lowering must recognize exactly the same prefix
+    // operands. In particular, a label escape is not a numeric sign.
+    pub(super) fn negated_literal(&self, op: &Node, n: &Node) -> bool {
+        op.kind() == K::PrefixOperatorUse
+            && matches!(n.kind(), K::IntegerLiteral | K::FloatLiteral)
+            && tokens(op)
+                .next()
+                .is_some_and(|t| self.lib.is_negation(t.text()))
+    }
+
     pub(super) fn group(&mut self, env: &mut Env, g: Group<'_>, site: &Node) -> Check<Data> {
         match g {
-            Group::Operand([op, n])
-                if op.kind() == K::PrefixOperatorUse
-                    && tokens(op)
-                        .next()
-                        .is_some_and(|t| self.lib.is_negation(t.text()))
-                    && matches!(n.kind(), K::IntegerLiteral | K::FloatLiteral) =>
-            {
+            Group::Operand([op, n]) if self.negated_literal(op, n) => {
                 Ok(Data::literal(if n.kind() == K::IntegerLiteral {
                     Value::Num(-number(n)?)
                 } else {

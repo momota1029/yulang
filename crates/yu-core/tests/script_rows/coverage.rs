@@ -140,6 +140,30 @@ f {{a:{edge},z:false}}"
 }
 
 #[test]
+fn defaults_with_a_sign_infer_before_a_call() {
+    for form in ["case", "catch"] {
+        let src = format!(
+            "our read r = {form} r:
+    {{a:(..0) = -2}} -> 1
+    {{a:(1..)}} -> 0
+read {{}}
+read {{a:2,}}"
+        );
+        check(&src, &[("read", "{a?: int} -> int")]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["1", "0"]);
+        gap(&format!(
+            "our bad r = {form} r:
+    {{a:(..0) = 2}} -> 1
+    {{a:(1..) = -2}} -> 0"
+        ));
+    }
+    check(
+        "our neg r = catch r: {x = -1.25} -> x",
+        &[("neg", "{x?: 'a} -> ('a | float)")],
+    );
+}
+
+#[test]
 fn a_missing_integer_is_neither_minus_infinity_nor_zero() {
     let src = "our f r = catch r:
     {n:(..0) = 4, flag:true} -> 1
