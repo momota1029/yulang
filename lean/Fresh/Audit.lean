@@ -90,6 +90,11 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Products.models
 #print axioms Fresh.Effect.ScriptRows.Products.exact
 #print axioms Fresh.Effect.ScriptRows.Products.call
+#print axioms Fresh.Effect.ScriptRows.Defaults.opened
+#print axioms Fresh.Effect.ScriptRows.Defaults.compose
+#print axioms Fresh.Effect.ScriptRows.Defaults.models
+#print axioms Fresh.Effect.ScriptRows.Defaults.exact
+#print axioms Fresh.Effect.ScriptRows.Defaults.positional
 #print axioms Fresh.Effect.ScriptRows.forward
 #print axioms Fresh.Effect.ScriptRows.activate
 #print axioms Fresh.Effect.ScriptRows.twice
