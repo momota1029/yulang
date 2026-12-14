@@ -100,6 +100,18 @@ our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \\x -> n + m + 
     return {label: "captured", source, expected: "(9, 31)", edits};
 }
 
+function callbackStateCase() {
+    const source = `act ask:
+    our get: () -> int
+my h(f,g,x:[ask] _)=catch x:
+    ask::get(), k -> h(g,f,k (f 5))
+our run a b=h((\\x -> x+a),(\\x -> x+b),ask::get()*100+ask::get())
+(run 1 2, run 3 4)`;
+    const edits = [10, 11, 12, 13, 14].map(n =>
+        [source.replace("f 5", "f " + n), `(${101*n+102}, ${101*n+304})`]);
+    return {label: "callback-state", source, expected: "(607, 809)", edits};
+}
+
 function replyCase() {
     const source = `act ask:
     our get: () -> int
@@ -166,9 +178,10 @@ const loop = process.argv[3] === "--loop";
 const captured = process.argv[3] === "--captured";
 const consoleHandler = process.argv[3] === "--console-handler";
 const reply = process.argv[3] === "--reply";
-const roots = state || once || fold || loop || captured || consoleHandler || reply;
+const callbackState = process.argv[3] === "--callback-state";
+const roots = state || once || fold || loop || captured || consoleHandler || reply || callbackState;
 const checkReplay = search || text || roots;
-const cases = reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
+const cases = callbackState ? [callbackStateCase()] : reply ? [replyCase()] : consoleHandler ? [consoleCase()] : captured ? [capturedCase()] : loop ? [loopCase()] : fold ? [foldCase()] : text ? textCases() : once ? [onceCase()] : state ? [stateCase()] : search ? searchCases() : standard;
 const repeats = search ? 5 : 32;
 const records = [];
 const start = performance.now();
@@ -198,6 +211,9 @@ async function measure(build, sample) {
         }
         if (reply) {
             assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "() -> int"]]);
+        }
+        if (callbackState) {
+            assert.deepEqual(session ? out.types : out.types.map(({name, ty}) => [name, ty]), [["run", "int -> int -> int"]]);
         }
         if (roots) {
             assert.equal(out.stdout, "");
