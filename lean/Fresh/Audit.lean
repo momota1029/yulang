@@ -443,6 +443,8 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Each.exact
 #print axioms Fresh.Effect.ScriptRows.Each.forwarded
 #print axioms Fresh.Effect.ScriptRows.Each.run
+#print axioms Fresh.Effect.ScriptRows.Each.Iteration.residual
+#print axioms Fresh.Effect.ScriptRows.Each.Iteration.execution
 #print axioms Fresh.ScriptList.Columns.field
 #print axioms Fresh.ScriptList.Columns.unpack
 #print axioms Fresh.ScriptList.Columns.combine
