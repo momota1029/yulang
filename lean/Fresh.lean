@@ -115,7 +115,7 @@ import Fresh.ScriptReplaySource
 import Fresh.ScriptReplyFold
 import Fresh.ScriptShotSource
 import Fresh.ScriptArmSource
-import Fresh.ScriptGuardSource
+import Fresh.ScriptGuardSyntax
 import Fresh.ScriptOrder
 import Fresh.ScriptOrigin
 import Fresh.ScriptDependencies
