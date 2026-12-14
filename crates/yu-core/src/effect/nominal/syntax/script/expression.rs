@@ -181,12 +181,7 @@ impl Driver<'_> {
                 if let Data::Handler(spec, bound) = f {
                     return self.pipe_handler(env, spec, bound, site, *arg);
                 }
-                let x = if let Some(ann) = f.computation(0) {
-                    self.defer_pipe(env, *arg, site, &ann)?
-                } else {
-                    self.group(env, *arg, site)?.protected(env)
-                };
-                self.supply(env, f, x, site)
+                self.pipe_call(env, f, *arg, site)
             }
             Group::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
                 let left = self.condition(env, site, |d, e| d.group(e, *a, site))?;
@@ -528,13 +523,8 @@ impl Driver<'_> {
                     self.c_call(env, v, t)?
                 }
                 K::MlArgument | K::ColonApplicationTail => {
-                    let arg = if let Some(ann) = v.computation(0) {
-                        rest = &rest[1..];
-                        self.defer_argument(env, single(t)?, &ann)?
-                    } else {
-                        self.argument(env, &mut rest, site)?
-                    };
-                    self.supply(env, v, arg, t)?
+                    rest = &rest[1..];
+                    self.single_call(env, v, t)?
                 }
                 K::IndexTail => {
                     rest = &rest[1..];

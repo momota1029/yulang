@@ -335,7 +335,12 @@ impl Driver<'_> {
         for (name, t) in types {
             let value = match fields.get(name) {
                 Some(Data::Optional(pair)) if t.optional => {
-                    Data::optional(pair.0.clone(), t.check(self, pair.1.clone(), site)?)
+                    // The check still contributes constraints, but any
+                    // runtime conversion needs a live source register.
+                    let gate = self.unless(pair.0.clone(), site)?;
+                    let value = t.check(self, pair.1.clone(), site)?;
+                    self.patch(gate);
+                    Data::optional(pair.0.clone(), value)
                 }
                 Some(Data::Optional(_)) => return Err(mismatch(site)),
                 Some(value) => {

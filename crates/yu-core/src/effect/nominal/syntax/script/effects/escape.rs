@@ -14,7 +14,7 @@ impl Driver<'_> {
     // The merge point can also be inside a tuple or a chain of case
     // guards. Only the selected branch has initialized its payload.
     // Reuse the saved test without re-evaluating either expression.
-    pub(in super::super) fn join_tags(
+    pub(in super::super) fn join_boxed(
         &mut self,
         branch: usize,
         yes: Data,
@@ -179,8 +179,9 @@ impl Driver<'_> {
         })
     }
 
-    // Each argument has been evaluated once. Specialize every possible
-    // target for inference, then join just the result of the selected one.
+    // Specialize every possible target for inference. A strict argument
+    // can be shared. Computation arguments need their target's contract
+    // before evaluation, so only the selected arm may force them.
     pub(in super::super) fn dispatch(
         &mut self,
         from: usize,

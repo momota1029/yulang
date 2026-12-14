@@ -323,8 +323,8 @@ impl Driver<'_> {
         Ok(())
     }
 
-    // Only the absent branch evaluates the default. Some(false, pad)
-    // can be compiled away without reading the padding.
+    // Only the absent branch evaluates the default. If absent, the
+    // payload may be unwritten and must never be evaluated.
     pub(super) fn field_or(
         &mut self,
         env: &mut Env,

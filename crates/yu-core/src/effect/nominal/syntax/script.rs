@@ -469,8 +469,8 @@ enum Data {
     Columns(Rc<[usize]>),
     Pending(usize),
     Record(Option<String>, Rc<Fields>),
-    // A field of a structural record. The payload can be inspected
-    // only after its presence flag succeeds (ScriptFieldMatch).
+    // A field of a structural record. Its payload may be unwritten
+    // until its presence flag succeeds (ScriptFieldJoin).
     Optional(Rc<(Data, Data)>),
     // Non-fallthrough. A direct abort also has a scalar expression of
     // type never for constraints in an enclosing operand.

@@ -20,6 +20,8 @@ mod dependencies;
 mod fields;
 #[path = "script_rows/joined_callbacks.rs"]
 mod joined_callbacks;
+#[path = "script_rows/joins.rs"]
+mod joins;
 #[path = "script_rows/modules.rs"]
 mod modules;
 #[path = "script_rows/nested.rs"]

@@ -55,7 +55,31 @@ pub(in super::super) struct Callback {
 }
 
 impl Data {
-    pub(super) fn callable(&self) -> bool {
+    fn target_slot(&self) -> Option<usize> {
+        match self {
+            Self::Restricted(_, f) => f.target_slot(),
+            Self::Callback(c) => c.callee.target_slot(),
+            Self::Closure(slot) => Some(*slot),
+            _ => None,
+        }
+    }
+
+    // Replace only the dispatch slot. The lexical visibility, input
+    // checks and weak positions still belong to the enclosing callback.
+    pub(in super::super) fn selected_target(&self, target: Data) -> Data {
+        match self {
+            Self::Restricted(k, f) => Self::Restricted(*k, Rc::new(f.selected_target(target))),
+            Self::Callback(c) => {
+                let mut next = (**c).clone();
+                next.callee = c.callee.selected_target(target);
+                Self::Callback(Rc::new(next))
+            }
+            Self::Closure(_) => target,
+            _ => unreachable!("target_slot only descends through callable wrappers"),
+        }
+    }
+
+    pub(in super::super) fn callable(&self) -> bool {
         matches!(
             self,
             Self::Function(_)
@@ -166,6 +190,23 @@ struct Signature {
 }
 
 impl Driver<'_> {
+    // Normally evaluate strict arguments once before dispatch. Select
+    // first if an alternative binds a computation or inserts a record.
+    // A nested closure's slot is relative until the outer one is opened.
+    pub(in super::super) fn before_arguments(&self, f: &Data, c_style: bool) -> Option<usize> {
+        let slot = f.target_slot()?;
+        let root = self.effects.origin(slot);
+        if self.effects.families.contains(&root) {
+            return None; // recursive thunk calls have a unit argument
+        }
+        self.effects
+            .closures
+            .get(&root)?
+            .iter()
+            .any(|v| v.body.target_slot().is_some() || v.body.needs_syntax(c_style))
+            .then_some(slot)
+    }
+
     // The payload is unpacked only after the VM knows its producing
     // site. Crossing another boundary must preserve the first origin.
     pub(in super::super) fn dispatch_variant(

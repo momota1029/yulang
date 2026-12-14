@@ -4,7 +4,7 @@ use super::*;
 
 impl Driver<'_> {
     // A branch or a handler return may supply different keys on each
-    // path. Join presence separately and initialize every frozen slot.
+    // path. Only keys present on both sides need a payload join.
     fn merge_records(
         &mut self,
         branch: usize,
@@ -17,65 +17,45 @@ impl Driver<'_> {
         keys.sort_unstable();
         keys.dedup();
         for key in keys {
-            let x = a.get(key);
-            let y = b.get(key);
-            let value = match (x, y) {
-                (Some(x), Some(y))
-                    if !matches!(x, Data::Optional(_)) && !matches!(y, Data::Optional(_)) =>
-                {
-                    self.merge(branch, x.clone(), y.clone(), site)?
-                }
-                _ => {
-                    let split = |v: Option<&Data>| match v {
-                        Some(Data::Optional(pair)) => (pair.0.clone(), Some(pair.1.clone())),
-                        _ => (Data::literal(Value::Bit(v.is_some())), v.cloned()),
-                    };
-                    let (p, x) = split(x);
-                    let (q, y) = split(y);
-                    let (x, y) = match (x, y) {
-                        (Some(x), Some(y)) => (x, y),
-                        (Some(x), None) => (x.clone(), self.padding(&x, site)?),
-                        (None, Some(y)) => (self.padding(&y, site)?, y),
-                        _ => unreachable!(),
-                    };
-                    Data::optional(
-                        self.merge(branch, p, q, site)?,
-                        self.merge(branch, x, y, site)?,
-                    )
-                }
+            let value = match (a.get(key), b.get(key)) {
+                (Some(x), Some(y)) => self.merge(branch, x.clone(), y.clone(), site)?,
+                (x, y) => self.merge_optional(branch, x, y, site)?,
             };
             fields.insert(key.clone(), value);
         }
         Ok(Data::Record(None, Rc::new(fields)))
     }
 
-    fn padding(&mut self, v: &Data, site: &Node) -> Check<Data> {
-        Ok(match v {
-            Data::Scalar(b, _) => Data::literal(Self::filler(*b)),
-            Data::Sequence(_) => Data::Sequence(self.pack(Vec::new(), site)?),
-            Data::Tuple(items) => Data::Tuple(
-                items
-                    .iter()
-                    .map(|x| self.padding(x, site))
-                    .collect::<Check<_>>()?,
-            ),
-            // Absence belongs to the outer field only. A dummy empty
-            // record would make every required child optional at merge.
-            Data::Record(None, items) => {
-                let mut keys: Vec<_> = items.keys().collect();
-                keys.sort_unstable();
-                let mut fields = Fields::with_capacity(items.len());
-                for key in keys {
-                    fields.insert(key.clone(), self.padding(&items[key], site)?);
-                }
-                Data::Record(None, Rc::new(fields))
+    // ScriptFieldJoin.transfer. A field with just one producer keeps its
+    // original storage. The other path has no payload to copy or inspect.
+    // A later join can have two producers but still select an absent field.
+    fn merge_optional(
+        &mut self,
+        branch: usize,
+        x: Option<&Data>,
+        y: Option<&Data>,
+        site: &Node,
+    ) -> Check<Data> {
+        fn split(v: Option<&Data>) -> (Data, Option<&Data>) {
+            match v {
+                Some(Data::Optional(pair)) => (pair.0.clone(), Some(&pair.1)),
+                _ => (Data::literal(Value::Bit(v.is_some())), v),
             }
-            Data::Optional(pair) => Data::optional(
-                Data::literal(Value::Bit(false)),
-                self.padding(&pair.1, site)?,
-            ),
-            _ => return Err(unsupported(site)),
-        })
+        }
+        let (p, x) = split(x);
+        let (q, y) = split(y);
+        let present = self.merge(branch, p, q, site)?;
+        let value = match (x, y) {
+            (Some(x), Some(y)) => {
+                let gate = self.unless(present.clone(), site)?;
+                let value = self.merge(branch, x.clone(), y.clone(), site)?;
+                self.patch(gate);
+                value
+            }
+            (Some(v), None) | (None, Some(v)) => v.clone(),
+            (None, None) => unreachable!("key from the union of both records"),
+        };
+        Ok(Data::optional(present, value))
     }
 
     pub(super) fn slot(&mut self, e: Expr) -> usize {
@@ -100,17 +80,17 @@ impl Driver<'_> {
         let tuple = matches!(yes, Data::Tuple(_));
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
-            (Data::Optional(a), Data::Optional(b)) => Ok(Data::optional(
-                self.merge(branch, a.0.clone(), b.0.clone(), site)?,
-                self.merge(branch, a.1.clone(), b.1.clone(), site)?,
-            )),
+            (x @ Data::Optional(_), y) | (x, y @ Data::Optional(_)) => {
+                self.merge_optional(branch, Some(&x), Some(&y), site)
+            }
             (Data::Record(None, a), Data::Record(None, b)) => {
                 self.merge_records(branch, a, b, site)
             }
             (
                 a @ (Data::Symbol(..) | Data::Variant(..)),
                 b @ (Data::Symbol(..) | Data::Variant(..)),
-            ) => self.join_tags(branch, a, b, site),
+            ) => self.join_boxed(branch, a, b, site),
+            (a, b) if a.callable() && b.callable() => self.join_boxed(branch, a, b, site),
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.len() != b.len() {
                     return Err(mismatch(site));

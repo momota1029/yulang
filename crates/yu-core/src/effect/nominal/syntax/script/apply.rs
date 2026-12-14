@@ -1,6 +1,7 @@
 //! §3.3. Evaluate strict C arguments before packing them (Args.Eval.order).
 //! ML and colon application supply just one argument. A partial closure
 //! retains bound values, including evaluated defaults, through later calls.
+use super::super::branch::condition::Group;
 use super::{
     bindings::{Definition, Param},
     *,
@@ -19,6 +20,11 @@ impl Driver<'_> {
     pub(super) fn c_call(&mut self, env: &mut Env, mut callee: Data, tail: &Node) -> Check<Data> {
         if tail.first_child().is_none() {
             return self.supply(env, callee, Data::unit(), tail);
+        }
+        if let Some(slot) = self.before_arguments(&callee, true) {
+            return self.dispatch(slot, tail, |d, f| {
+                d.c_call(&mut env.clone(), callee.selected_target(f), tail)
+            });
         }
         let call = Arguments::read(tail)?;
         let mut named = Fields::new();
@@ -60,6 +66,47 @@ impl Driver<'_> {
             callee = self.supply(env, callee, x, tail)?;
         }
         Ok(callee)
+    }
+
+    pub(super) fn single_call(&mut self, env: &mut Env, f: Data, tail: &Node) -> Check<Data> {
+        if let Some(slot) = self.before_arguments(&f, false) {
+            return self.dispatch(slot, tail, |d, target| {
+                d.single_call(&mut env.clone(), f.selected_target(target), tail)
+            });
+        }
+        let node = single(tail)?;
+        let arg = if let Some(ann) = f.computation(0) {
+            self.defer_argument(env, node, &ann)?
+        } else {
+            self.argument_value(env, node)?
+        };
+        self.supply(env, f, arg, tail)
+    }
+
+    pub(super) fn pipe_call(
+        &mut self,
+        env: &mut Env,
+        f: Data,
+        left: Group<'_>,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Some(slot) = self.before_arguments(&f, false) {
+            let saved = left.save();
+            return self.dispatch(slot, site, |d, target| {
+                d.pipe_call(
+                    &mut env.clone(),
+                    f.selected_target(target),
+                    saved.view(),
+                    site,
+                )
+            });
+        }
+        let arg = if let Some(ann) = f.computation(0) {
+            self.defer_pipe(env, left, site, &ann)?
+        } else {
+            self.group(env, left, site)?.protected(env)
+        };
+        self.supply(env, f, arg, site)
     }
 
     pub(super) fn supply(
@@ -285,6 +332,30 @@ impl Data {
             } => node.last_child(),
             _ => None,
         }
+    }
+
+    pub(super) fn needs_syntax(&self, c_style: bool) -> bool {
+        if !c_style {
+            return matches!(
+                self.param(0),
+                Some(Param::Pattern {
+                    computation: true,
+                    ..
+                })
+            );
+        }
+        self.optional_head()
+            || self.definition().is_some_and(|(def, start)| {
+                def.params[start..].iter().any(|p| {
+                    matches!(
+                        p,
+                        Param::Pattern {
+                            computation: true,
+                            ..
+                        }
+                    )
+                })
+            })
     }
 
     fn optional_head(&self) -> bool {
