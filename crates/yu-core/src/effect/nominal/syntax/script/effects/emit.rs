@@ -130,10 +130,19 @@ impl Driver<'_> {
         } else {
             value
         };
-        let raw = match spec.ty {
+        let mut raw = match spec.ty {
             Some(ty) => self.typed_port(value, ty, site)?,
             None => self.port(value, site)?,
         };
+        // A pending computation writes its result back to the Yield
+        // slot. Never overwrite a captured register outside the action.
+        if let Port::Scalar(i) = raw
+            && i < first
+            && !spec.operations.is_empty()
+        {
+            self.push(Expr::Read(i + 1), Event::Private);
+            raw = Port::Scalar(self.cells.len() - 1);
+        }
         self.note_late_operations(owner, &spec, start);
         self.effects.active.pop();
         let mut action = self.effects.sends.split_off(start);
@@ -263,6 +272,7 @@ impl Driver<'_> {
                         operation: *id,
                         reply,
                         raw,
+                        yield_pc,
                         wrapped,
                         suffix,
                         state: state.clone(),
@@ -308,6 +318,7 @@ impl Driver<'_> {
                     operation,
                     reply,
                     raw,
+                    yield_pc,
                     wrapped,
                     suffix,
                     state: state.clone(),

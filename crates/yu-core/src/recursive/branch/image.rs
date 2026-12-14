@@ -50,6 +50,27 @@ fn no_initializers(count: &usize) -> bool {
 }
 
 impl Image {
+    // The scalar fragment of Fresh.Effect.ScriptRows.Context.Code. Every
+    // initializer ends at a single Return, with no branches or calls.
+    #[cfg(all(test, feature = "syntax"))]
+    pub(crate) fn scalar_block(&self, slot: usize) -> Option<Vec<String>> {
+        use Instruction::*;
+        let [body @ .., Return] = self.bodies.get(self.public() + slot)?.code.as_slice() else {
+            return None;
+        };
+        body.iter()
+            .map(|op| {
+                Some(match op {
+                    Push(super::Value::Num(n)) => format!(".lit {}", u64::try_from(n).ok()?),
+                    Capture(i) => format!(".read {i}"),
+                    Op(super::Op::Add) => ".add".into(),
+                    Op(super::Op::Mul) => ".mul".into(),
+                    _ => return None,
+                })
+            })
+            .collect()
+    }
+
     #[cfg(all(test, feature = "syntax"))]
     pub(crate) fn index_literal(&self, slot: usize) -> Option<usize> {
         match self.bodies.get(self.public() + slot)?.code.as_slice() {

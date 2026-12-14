@@ -7,6 +7,7 @@ use std::fmt;
 pub(super) struct Report {
     pub graph: Box<str>,
     pub allowed: Vec<u64>,
+    pub keys: Vec<Key>,
     pub target: Key,
     pub expr: Shots,
     pub value: Scalar,

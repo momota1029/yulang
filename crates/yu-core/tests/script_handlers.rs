@@ -128,8 +128,8 @@ h (ask::get() + ask::get())"
 }
 
 #[test]
-fn recursive_installation_without_a_direct_resume_stops_at_the_cycle() {
-    for body in ["h (k 1 + 2)", "h 1", "h (ask::get())"] {
+fn recursive_installation_without_a_resume_stops_at_the_cycle() {
+    for body in ["h 1", "h (ask::get())"] {
         let src = format!(
             "{ASK}my h (x:[ask] _)=catch x: ask::get(), k -> {{say 1; {body}}}
 h (ask::get())"
@@ -144,6 +144,104 @@ h (ask::get())"
 h (h (ask::get()+ask::get()))"),
         ["6"]
     );
+}
+
+#[test]
+fn wrapped_resumption_returns_to_the_expression_before_the_value_arm() {
+    let src = format!(
+        "{ASK}my h (x:[ask] _)=catch x: ask::get(), k -> {{say 1; h (k 1 + 2)}}
+h (ask::get())"
+    );
+    assert_eq!(run(&src), (vec!["3".into()], "1\n".into()));
+    for body in [
+        "h ((next) 1 + 2)",
+        "h(next(1) + 2)",
+        "(next 1 + 2) | h",
+        "2 + next 1 | h",
+    ] {
+        let src = format!(
+            "{ASK}our h (a:[ask] _) = catch a:
+    ask::get(), next -> {body}
+    x -> x * 10
+h (ask::get() + ask::get())"
+        );
+        assert_eq!(run(&src).0, ["60"], "{src}");
+    }
+    // The original value can be a register outside the delimiter.
+    assert_eq!(
+        ask("my h (a:[ask] _) = catch a: ask::get(), k -> h (k 1 + 2)
+my n = 10
+h {my x=ask::get();n}
+n"),
+        ["12", "10"]
+    );
+}
+
+#[test]
+fn every_shot_has_its_own_ordered_arithmetic_and_lexical_payload() {
+    let src = format!(
+        "{ASK}my h (x:[ask] _)=catch x:
+    ask::get(), k -> h (k 1 * 3) + h (k 2 + 4)
+    x -> {{say x;x}}
+h (ask::get()+ask::get())"
+    );
+    // The two mixed paths have the same raw result. The order of
+    // their captured computations distinguishes 3*3+4 and (3+4)*3.
+    assert_eq!(run(&src), (vec!["64".into()], "18\n13\n21\n12\n".into()));
+    let payload = "act p:
+    our ask: int -> int
+our h (a:[p] _) = catch a: p::ask n,k -> h (k 1 * n + 2)
+h (p::ask 3 + p::ask 4)";
+    assert_eq!(run(payload).0, ["34"]);
+}
+
+#[test]
+fn an_interrupted_reply_only_runs_the_delayed_work_when_resumed() {
+    for (arm, expected) in [
+        ("h (j 7)", "9"),
+        ("h (j 7) + h (j 2)", "13"),
+        ("h (j 7 * 2)", "18"),
+        ("j 7", "9"),
+        ("99", "99"),
+    ] {
+        let src = format!(
+            "{ASK}    our extra: () -> int
+our h (x:[ask] _)=catch x:
+    ask::get(), k -> h (k (ask::extra()) + 2)
+    ask::extra(), j -> {arm}
+h (ask::get())"
+        );
+        assert_eq!(run(&src).0, [expected], "{src}");
+    }
+}
+
+#[test]
+fn pending_work_survives_forwarding_and_multiple_outer_shots() {
+    let src = format!(
+        "{ASK}my h (x:[ask] _)=catch x: ask::get(), k -> h (k 1 + 2)
+our work f=h(ask::get() + f())
+my read ()=ask::get()
+catch work read: ask::get(),j -> j 6 + j 3"
+    );
+    assert_eq!(run(&src).0, ["15"]);
+    assert_eq!(
+        run(&src.replace("work f", "work (f: () -> [ask] int)")).0,
+        ["6"]
+    );
+}
+
+#[test]
+fn delayed_arithmetic_uses_one_static_body_with_a_runtime_trip_count() {
+    let build = |n| {
+        compile(&format!(
+            "{ASK}my h (x:[ask] _)=catch x: ask::get(), k -> h (k 1 + 2)
+h {{my $x=0;for n in 1..{n}: &x=$x+ask::get(); $x}}"
+        ))
+        .unwrap()
+    };
+    let code = build(10000);
+    assert_eq!(code.control_words(), build(1).control_words());
+    assert_eq!(code.run(&mut Vec::new(), 4).unwrap(), ["30000"]);
 }
 
 #[test]

@@ -110,6 +110,7 @@ pub(super) struct Resumption {
     operation: usize,
     reply: Ty,
     raw: Port,
+    yield_pc: usize,
     wrapped: Port,
     suffix: graph::Suffix,
     state: state::Layout,
@@ -372,7 +373,11 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let wrap = install.is_some();
-        let reply::Install { args, begin } = install.unwrap_or_default();
+        let reply::Install {
+            args,
+            begin,
+            context,
+        } = install.unwrap_or_default();
         let answer = self.typed_port(arg, k.reply, site)?;
         if matches!(answer, Port::Never) && begin.is_none() {
             return Ok(Data::Never(None));
@@ -460,16 +465,35 @@ impl Driver<'_> {
                 });
             }
         }
-        self.emit_control(Control::Resume {
+        // On a normal return visit the scalar block before Yield.
+        // After the wrapped call returns, skip the entire block.
+        let after = if let Some(expr) = context {
+            let Port::Scalar(to) = k.raw else {
+                return Err(unsupported(site));
+            };
+            self.steps.push(Step::Jump(pc));
+            let from = self.slot(expr);
+            self.steps.push(Step::Set { to, from });
+            self.steps.push(Step::Jump(k.yield_pc));
+            Some(self.steps.len())
+        } else {
+            None
+        };
+        let control = Control::Resume {
             owner: k.owner,
             source: k.source,
             hidden: hidden.into_iter().collect(),
             answer: answer.slot(),
             dest: dest.slot(),
             wrap,
-            after: None,
+            after,
             args,
-        });
+        };
+        if after.is_some() {
+            self.steps[pc] = Step::Handler(Box::new(control));
+        } else {
+            self.emit_control(control);
+        }
         // Forward the whole slot without opening the product or closure.
         // The caller opens it after the final join of all returning arms.
         if forward {

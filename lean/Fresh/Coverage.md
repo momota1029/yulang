@@ -1411,9 +1411,22 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 を通常の VM で実行し、戻り値を Lean と照合する。
 [VM の再開命令](../../crates/yu-core/src/recursive/branch/vm/handlers/context.rs)
 は保留する計算をスカラーの評価、代入、同じ handler の通常出口への移動に限る。
-CLI の通常のコード生成では、この形式の再設置はまだ使えない。
-Rust の構文木からの取り出し、VM の命令への変換、整数型の選択と演算の
-正しさはこの証明に含まれない。
+
+[ScriptContextCode](ScriptContextCode.lean) は、保留した式と通常終了の腕の
+初期化命令を記号実行する。`Block.correct` は、生の結果以外のレジスタが
+任意の値を持つ場合でも、検査した命令列が元の式の値を返すことを示す。
+`Image.correspondence` は各再開の応答と保留する計算、和の順序、通常終了の腕を
+照合し、任意の要求木で `Windows.run` と直接評価が一致することを示す。
+`Image.principal` はこの実行に対して宣言の行制約の最小性を引き継ぐ。
+
+[通常のコンパイラ](../../crates/yu-core/src/effect/nominal/syntax/script/effects/state/context.rs)
+が出力した [命令の読み取り](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/context/project.rs)
+では、実際の操作番号、応答、レジスタ、再開後の移動先を使う。
+9 例で、呼び出しの追加前後の報告を比較し、二回の要求に対する任意の応答に
+ついて引数の命令列と要求木の一致を調べる。`Image.program` により、これを
+通常の VM で観測した結果と照合する。数値は自然数の加算と乗算に限る。
+Rust の構文木・命令列からの取り出し、VM の全ステップ、減算、整数以外の数値、
+応答式が別の要求を出す場合と保留した計算との組み合わせは証明に含まれない。
 
 [ScriptReply](ScriptReply.lean) は `h (k e)` の応答 `e` を評価中に操作が起きる場合を扱う。
 `install` は任意の要求木について、応答の残りを `k` につないでから処理することと、

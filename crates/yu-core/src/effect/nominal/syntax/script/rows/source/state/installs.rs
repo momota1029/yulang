@@ -63,6 +63,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<Re
     Some(Box::new(Report {
         graph: graph.into(),
         allowed,
+        keys: d.effects.catalog.sequence_keys()?.1,
         target: op.key,
         expr,
         value,

@@ -67,7 +67,11 @@ impl Runtime {
             return None;
         };
         let Op::Resume {
-            owner, dest, args, ..
+            owner,
+            dest,
+            args,
+            after,
+            ..
         } = op.as_ref()
         else {
             return None;
@@ -90,7 +94,7 @@ impl Runtime {
             mode: Mode::Active,
             back: Some(Return {
                 charged: true,
-                pc: end + 1,
+                pc: after.unwrap_or(end + 1),
                 dest: *dest,
                 arm: Some(arm),
                 caller: None,
@@ -126,7 +130,17 @@ impl Runtime {
         choices.leave()?;
         p.activate(cells, choices);
         let k = &p.resume;
-        self.restore_reply(owner, table(steps, owner)?, &k.request.above, cells)?;
+        // A discarded reply never enters the work following k. Once
+        // the reply returns, its saved continuation owns that work.
+        let h = table(steps, owner)?;
+        if matches!(&steps[p.end], Step::Handler(op)
+            if matches!(op.as_ref(),Op::Resume {after: Some(_),..}))
+        {
+            let snapshot = Snapshot::take(cells, h.body_end..h.limit)?;
+            self.restore_context(owner, p.end + 1, snapshot, &k.request.above);
+        } else {
+            self.restore_reply(owner, h, &k.request.above, cells)?;
+        }
         if let Some(locals) = &k.locals {
             locals.restore(cells, choices);
         }

@@ -3,6 +3,7 @@
 use super::super::super::branch::condition::{self, Group, SavedGroup};
 use super::*;
 use bindings::Param;
+mod context;
 
 #[derive(Default)]
 pub(super) struct Parameters {
@@ -79,6 +80,10 @@ impl Action<Group<'_>> {
     // continuation before opening another copy of the handler.
     fn call(&self) -> Option<(Node, Node)> {
         let (head, arg) = self.operands()?;
+        Self::resume_call(head, arg)
+    }
+
+    fn resume_call(head: Node, arg: Node) -> Option<(Node, Node)> {
         // A locally bound nullfix operator is a value too. Look it up
         // before deciding to compile another copy of the handler.
         let name = if head.kind() == K::ParenthesizedExpression {
@@ -309,16 +314,11 @@ impl Driver<'_> {
             }
             None => (action, caller),
         };
-        if let Some((id, actual)) = action.as_ref().and_then(Action::call)
-            && matches!(
-                actual.kind(),
-                K::CallTail | K::MlArgument | K::ColonApplicationTail
-            )
-            && let Some(Data::Resume(k)) = env.get(&identifier(&id)?)
-            && k.source
-                .is_none_or(|i| Event::kind(&self.publish, i) == Kind::Queued(k.owner, k.operation))
-            && Rc::ptr_eq(&k.spec, &spec)
+        if let Some(call) = action
+            .as_ref()
+            .and_then(|a| a.reinstallation(self, env, &spec))
         {
+            let k = call.k;
             // Stage every argument before any of the destinations
             // are overwritten, even on a tail transfer.
             let mut args = Vec::new();
@@ -326,10 +326,11 @@ impl Driver<'_> {
                 let value = local.names.remove(name).ok_or_else(|| mismatch(site))?;
                 self.rebind(dest, value, &mut args, env, site)?;
             }
-            let (reply, begin) = self.reply(env, k, actual, site)?;
+            let (reply, begin) = self.reply(env, k, call.argument, site)?;
             let install = reply::Install {
                 args: args.into(),
                 begin,
+                context: call.context,
             };
             let v = self.resume(env, k, reply, Some(install), site)?;
             return self.weak_use(b.weak, false, v, site);

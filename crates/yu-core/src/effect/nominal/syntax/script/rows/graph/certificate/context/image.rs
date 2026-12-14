@@ -146,7 +146,7 @@ impl Image {
     }
 }
 
-fn compile(report: &Report, count: u64) -> (Program, Vec<Step>, usize, usize) {
+pub(super) fn compile(report: &Report, count: u64) -> (Program, Vec<Step>, usize, usize) {
     let (Image { cells, steps }, root, value) = Image::new(report, count);
     let slots = (0..cells.len()).map(Binding::Value).collect::<Vec<_>>();
     let code = Program::module(
@@ -193,6 +193,7 @@ pub(super) fn run(report: &Report, count: u64) -> (u64, Vec<u64>) {
 fn context_boundaries_are_checked_before_execution() {
     let report = Report {
         target: (0, 0),
+        keys: vec![(0, 0)],
         allowed: vec![0],
         graph: "".into(),
         value: Scalar::Hole,

@@ -68,6 +68,7 @@ impl Effects {
 pub(in super::super) struct Install {
     pub args: Box<[usize]>,
     pub begin: Option<usize>,
+    pub context: Option<Expr>,
 }
 
 impl Driver<'_> {

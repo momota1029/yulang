@@ -237,7 +237,7 @@ impl Op {
                 let Some(Step::Handler(op)) = steps.get(*end) else {
                     return false;
                 };
-                matches!(op.as_ref(), Self::Resume { owner, wrap: true, source: None, after: None, .. }
+                matches!(op.as_ref(), Self::Resume { owner, wrap: true, source: None, .. }
                     if pc < *end && scope(*owner).is_some_and(|h| *end < h.after && h.snapshot))
             }
             Self::Resume {

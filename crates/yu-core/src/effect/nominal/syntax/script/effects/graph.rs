@@ -148,7 +148,7 @@ impl Graph {
                     }
                     Control::Enter(h) => {
                         if let Some(nested) = routes.get(&pc) {
-                            returns.insert(pc, g.link(nested, h, &mut entries));
+                            returns.insert(pc, g.link(nested, h, &mut entries, steps));
                         }
                     }
                     // A value arm returning to the delimiter outside
@@ -166,7 +166,7 @@ impl Graph {
                 },
                 _ => (),
             }
-            g.edge(pc, pc + 1);
+            g.edge(pc, successor(pc, step));
         }
         // A path from another instruction reaches the entrance.
         // A strict suffix starting at this PC starts past that entrance.
@@ -197,7 +197,13 @@ impl Graph {
 
     // Factor fan-out through one vertex per (owner, operation, direction),
     // and one common return vertex. Avoid a product of sites and arms.
-    fn link(&mut self, routes: &Routes, h: &Code, entries: &mut HashMap<usize, usize>) -> usize {
+    fn link(
+        &mut self,
+        routes: &Routes,
+        h: &Code,
+        entries: &mut HashMap<usize, usize>,
+        steps: &[Step],
+    ) -> usize {
         let mut hubs = HashMap::new();
         for arm in &h.clauses {
             let (handle, _) = *hubs
@@ -218,7 +224,11 @@ impl Graph {
             };
             self.edges[from].push(handle);
             // A wrapped call may continue *inside* the procedure.
-            self.edges[resume].push(if site.packed { pc } else { pc + 1 });
+            self.edges[resume].push(if site.packed {
+                pc
+            } else {
+                successor(site.pc, &steps[site.pc]) - self.owner
+            });
         }
         let ret = self.vertex();
         if h.after < self.end {
@@ -227,7 +237,7 @@ impl Graph {
         for &(call, op) in &routes.wraps {
             let (_, resume) = hubs[&op];
             self.edges[call - self.owner].push(resume);
-            self.edges[ret].push(call + 1 - self.owner);
+            self.edges[ret].push(successor(call, &steps[call]) - self.owner);
         }
         ret
     }
@@ -251,4 +261,17 @@ impl Graph {
         let live = self.successors(intercepted.iter().copied());
         Origin::suffix(self, action, id, handler, &intercepted, &live)
     }
+}
+
+// A pending scalar block runs on raw return, before the value arm.
+// Both the caller and a captured continuation skip the block itself.
+fn successor(pc: usize, step: &Step) -> usize {
+    if let Step::Handler(op) = step
+        && let Control::Resume {
+            after: Some(end), ..
+        } = op.as_ref()
+    {
+        return *end;
+    }
+    pc + 1
 }
