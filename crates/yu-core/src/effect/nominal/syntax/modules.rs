@@ -370,7 +370,7 @@ impl Loader<'_> {
                         return Err(error(&binder, Cause::Duplicate(name)));
                     }
                 }
-                K::OperatorChain => {}
+                K::OperatorChain | K::PostfixIfExpression => {}
                 _ => return Err(unsupported(&node)),
             }
             self.link.owners.push(id);

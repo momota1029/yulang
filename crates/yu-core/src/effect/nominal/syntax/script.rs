@@ -382,7 +382,10 @@ impl Prelude {
             d.infer_before_initializers(&mut open, &mut deferred)?;
             d.define_group(&mut group)?;
             d.check_root(&item, position)?;
-            if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
+            if matches!(
+                item.kind(),
+                K::OperatorChain | K::ForStatement | K::PostfixIfExpression
+            ) {
                 let value = d.expr(&mut Env::at(position), &item)?;
                 if let Data::Inferred(expr) = value {
                     d.push(expr, Event::ScalarRoot);

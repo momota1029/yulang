@@ -300,7 +300,15 @@ pub(super) fn result_position(site: &Node, body: &Node) -> bool {
             | K::ElseArm
             | K::CaseArm
                 if parent.last_child().as_ref() == Some(&n) => {}
-            K::IfExpression if matches!(n.kind(), K::IfArm | K::ElseArm) => (),
+            // Without an else a successful branch still owes a just.
+            K::IfExpression
+                if matches!(n.kind(), K::IfArm | K::ElseArm)
+                    && parent
+                        .last_child()
+                        .is_some_and(|arm| arm.kind() == K::ElseArm) =>
+            {
+                ()
+            }
             K::CaseBlock if n.kind() == K::CaseArm => (),
             K::CaseExpression if n.kind() == K::CaseBlock => (),
             _ => return false,

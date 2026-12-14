@@ -125,7 +125,7 @@ impl Driver<'_> {
             K::SymbolExpression => Ok(Data::Symbol(Tag::Symbol(identifier(n)?), None)),
             K::CaseExpression => self.case(env, n),
             K::CatchExpression => self.catch(env, n),
-            K::IfExpression => self.conditional(env, n),
+            K::IfExpression | K::PostfixIfExpression => self.conditional(env, n),
             K::ListExpression => self.list_literal(env, n),
             K::ParenthesizedExpression => {
                 let mut xs = n

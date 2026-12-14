@@ -6,6 +6,7 @@ use super::super::super::{
 };
 use super::*;
 mod calls;
+mod conditions;
 mod enums;
 mod flow;
 mod handler;
@@ -25,7 +26,7 @@ impl Driver<'_> {
         position: Option<usize>,
     ) -> Check<()> {
         let chain = match item.kind() {
-            K::OperatorChain => item.clone(),
+            K::OperatorChain | K::PostfixIfExpression => item.clone(),
             K::BindingStatement => {
                 let Some(body) = item.last_child().and_then(|n| n.first_child()) else {
                     return Ok(());
@@ -432,17 +433,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::IdentifierExpression if tokens(n).count() == 1 => {
                 self.name(&identifier(n).ok()?, n, now)
             }
-            K::IfExpression => {
-                let (test, left, right) = control::branches(n).ok()?;
-                let bit = self.expr(&single(&test).ok()?, now)?;
-                self.g.require(bit, Bound::scalar(Base::Bool));
-                let left = self.expr(&left, now)?;
-                let right = match right {
-                    Some(other) => self.expr(&other, now)?,
-                    None => self.g.literal(Bound::UNIT),
-                };
-                Some(self.g.join_values(left, right))
-            }
+            K::IfExpression | K::PostfixIfExpression => self.conditional(n, now),
             _ => None,
         }
     }

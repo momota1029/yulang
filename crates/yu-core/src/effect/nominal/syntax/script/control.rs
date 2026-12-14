@@ -1,51 +1,101 @@
 use super::*;
 
-pub(super) fn branches(n: &Node) -> Check<(Node, Node, Option<Node>)> {
-    let mut arms = n.children();
-    let arm = arms
-        .next()
-        .filter(|a| a.kind() == K::IfArm)
-        .ok_or_else(|| unsupported(n))?;
-    let other = arms.next();
-    if other.as_ref().is_some_and(|a| a.kind() != K::ElseArm) || arms.next().is_some() {
-        return Err(unsupported(n));
+// Keep the first arm inline. Only an elsif chain needs a buffer.
+type Arms<T> = std::iter::Chain<std::iter::Once<T>, std::vec::IntoIter<T>>;
+
+/// §3.6. Prefix and postfix use the same evaluation order. Only
+/// the absence of the final else introduces an option.
+pub(super) fn branches<T>(
+    n: &Node,
+    mut arm: impl FnMut(Node, Node) -> Check<T>,
+) -> Check<(Arms<T>, Option<Node>)> {
+    let mut parts = n.children();
+    let mut rest = Vec::new();
+    let (first, fallback) = if n.kind() == K::PostfixIfExpression {
+        let (Some(body), Some(test), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(unsupported(n));
+        };
+        (arm(single(&test)?, body)?, None)
+    } else {
+        let mut visit = |a: Node| {
+            let mut children = a.children();
+            let (Some(test), Some(body), None) =
+                (children.next(), children.next(), children.next())
+            else {
+                return Err(unsupported(&a));
+            };
+            arm(single(&test)?, body)
+        };
+        let first = visit(
+            parts
+                .next()
+                .filter(|a| a.kind() == K::IfArm)
+                .ok_or_else(|| unsupported(n))?,
+        )?;
+        let mut fallback = None;
+        for a in parts {
+            match a.kind() {
+                K::IfArm if fallback.is_none() => rest.push(visit(a)?),
+                K::ElseArm if fallback.is_none() => fallback = Some(single(&a)?),
+                _ => return Err(unsupported(&a)),
+            }
+        }
+        (first, fallback)
+    };
+    Ok((std::iter::once(first).chain(rest), fallback))
+}
+
+impl Prelude {
+    // Use the declaration exported by the prelude even under a
+    // shadowing local binding of just or nil.
+    pub(super) fn option_tags(&self) -> Option<[crate::effect::nominal::Key; 2]> {
+        let owner = self.exports.owner("opt")?;
+        let just = self.exports.constructor(owner, "just")?;
+        let nil = self.exports.constructor(owner, "nil")?;
+        (self.exports.layout(owner).0 == 1 && self.exports.unary(just) && !self.exports.unary(nil))
+            .then_some([just, nil])
     }
-    let condition = arm
-        .first_child()
-        .filter(|c| c.kind() == K::Condition)
-        .ok_or_else(|| unsupported(&arm))?;
-    let yes = arm.last_child().ok_or_else(|| unsupported(&arm))?;
-    let no = other.as_ref().map(single).transpose()?;
-    Ok((condition, yes, no))
 }
 
 impl Driver<'_> {
     pub(super) fn conditional(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let (condition, yes, no) = branches(n)?;
-        let bit = self.condition(env, &condition, |d, env| d.expr(env, &single(&condition)?))?;
-        self.choose(env, bit, n, &yes, no.as_ref())
+        // Keep a flat sequence even for a long elsif chain. A taken
+        // arm skips all the remaining tests and their merge code.
+        let (pending, fallback) = branches(n, |condition, body| {
+            let bit = self.condition(env, &condition, |d, env| d.expr(env, &condition))?;
+            self.begin_choice(env, bit, n, &body)
+        })?;
+        let (just, mut value) = match fallback {
+            Some(other) => (None, self.expr(&mut env.clone(), &other)?),
+            None => {
+                let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(n))?;
+                (Some(just), Data::Symbol(Tag::Enum(nil), None))
+            }
+        };
+        for (test, skip, yes) in pending.rev() {
+            self.patch(skip);
+            let yes = match just {
+                Some(key) => Tag::Enum(key).build(yes),
+                None => yes,
+            };
+            value = self.merge(test, yes, value, n)?;
+        }
+        Ok(value)
     }
 
-    fn choose(
+    fn begin_choice(
         &mut self,
         env: &Env,
         bit: Data,
         n: &Node,
         yes: &Node,
-        no: Option<&Node>,
-    ) -> Check<Data> {
+    ) -> Check<(usize, usize, Data)> {
         let test = self.unless(bit, n)?;
         let yes = self.expr(&mut env.clone(), yes)?;
         let skip = self.steps.len();
         self.steps.push(Step::Jump(usize::MAX));
         self.patch(test);
-        let no = if let Some(other) = no {
-            self.expr(&mut env.clone(), other)?
-        } else {
-            Data::unit()
-        };
-        self.patch(skip);
-        self.merge(test, yes, no, n)
+        Ok((test, skip, yes))
     }
 
     pub(super) fn case(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
@@ -61,7 +111,10 @@ impl Driver<'_> {
         if case.label.is_none()
             && let Some([no, yes]) = boolean_arms(&case.block)
         {
-            return self.choose(env, subject, n, &yes, Some(&no));
+            let (test, skip, yes) = self.begin_choice(env, subject, n, &yes)?;
+            let no = self.expr(&mut env.clone(), &no)?;
+            self.patch(skip);
+            return self.merge(test, yes, no, n);
         }
         if matches!(
             subject,

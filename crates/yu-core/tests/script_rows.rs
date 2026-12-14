@@ -12,6 +12,8 @@ mod annotations;
 mod arithmetic;
 #[path = "script_rows/clauses.rs"]
 mod clauses;
+#[path = "script_rows/conditions.rs"]
+mod conditions;
 #[path = "script_rows/coverage.rs"]
 mod coverage;
 #[path = "script_rows/defaults.rs"]
