@@ -481,6 +481,12 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.FreshCallback.principal
 #print axioms Fresh.Effect.ScriptRows.FreshCallback.Layout.replay
 #print axioms Fresh.Effect.ScriptRows.FreshCallback.Layout.invoke
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Payload.correspondence
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Payload.sound
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Payload.principal
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Payload.Image.restore
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Payload.Image.add_eq
+#print axioms Fresh.Effect.ScriptRows.FreshCallback.Payload.Image.exact
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

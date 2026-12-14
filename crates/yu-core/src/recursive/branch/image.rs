@@ -50,6 +50,18 @@ fn no_initializers(count: &usize) -> bool {
 }
 
 impl Image {
+    #[cfg(all(test, feature = "syntax"))]
+    pub(crate) fn addition_operand(&self, slot: usize, left: usize) -> Option<usize> {
+        use Instruction::*;
+        let code = &self.bodies.get(self.public() + slot)?.code;
+        let mut reads = code.windows(3).filter_map(|w| match w {
+            [Capture(a), Capture(b), Op(super::Op::Add)] if *a == left => Some(*b),
+            _ => None,
+        });
+        let b = reads.next()?;
+        reads.next().is_none().then_some(b)
+    }
+
     /// Read only closed literal formatting in the sequence certificate.
     /// A capture must come from a preceding Eval, never an arm's payload.
     #[cfg(all(test, feature = "syntax"))]

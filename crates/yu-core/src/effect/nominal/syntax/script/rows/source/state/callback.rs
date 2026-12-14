@@ -1,8 +1,13 @@
 //! Read the two direct reinstallation calls independently of the row
-//! graph. Check that each carries the original callback, in its own slot.
+//! graph. The first can wrap its previous callback with a payload addition.
 use super::*;
 
-pub(super) fn read(d: &Driver<'_>, f: &Definition, r: &CallbackState) -> Option<String> {
+pub(super) fn read(
+    d: &Driver<'_>,
+    f: &Definition,
+    r: &CallbackState,
+    fresh: bool,
+) -> Option<String> {
     let [first, second] = f.params.as_slice() else {
         return None;
     };
@@ -49,12 +54,27 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, r: &CallbackState) -> Option<
     let [trigger, answer] = h.operations.as_slice() else {
         return None;
     };
-    if !h.values.is_empty()
+    let payload = if fresh {
+        let name = selection::binder(trigger.arm.pattern.as_ref()?)?;
+        if name == action
+            || name == callback
+            || name == trigger.k
+            || trigger.payload != Payload::Scalar(Bound::scalar(Base::Int))
+        {
+            return None;
+        }
+        Some(name)
+    } else {
+        if !unit(trigger) {
+            return None;
+        }
+        None
+    };
+    if !unit(answer)
+        || !h.values.is_empty()
         || selection::reference(&one(&target, K::OperatorChain).ok()?)? != action
         || h.operations.iter().any(|op| {
             op.arm.guard.is_some()
-                || op.arm.pattern.is_some()
-                || op.payload != Payload::Scalar(Bound::UNIT)
                 || op.reply != Bound::scalar(Base::Int)
                 || op.k == "_"
                 || op.k == action
@@ -63,7 +83,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, r: &CallbackState) -> Option<
     {
         return None;
     }
-    let resume = |op: &Clause| {
+    let resume = |op: &Clause, payload: Option<&str>| {
         let body = condition::body(op.arm.body.clone()).ok()?;
         let parts = strip(&body).ok()?.children().collect::<Vec<_>>();
         let [head, tail] = parts.as_slice() else {
@@ -73,6 +93,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, r: &CallbackState) -> Option<
         if head.kind() != K::IdentifierExpression
             || tail.kind() != K::CallTail
             || [action.as_str(), callback.as_str(), op.k.as_str()].contains(&name.as_str())
+            || payload == Some(name.as_str())
             || !std::ptr::eq(
                 f,
                 d.dependency(f, &tokens(head).next()?)?
@@ -87,13 +108,15 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, r: &CallbackState) -> Option<
             return None;
         };
         let (kept, call) = if r.callback_first { (a, b) } else { (b, a) };
-        if selection::reference(kept)? != callback {
+        if let Some(x) = payload {
+            addition(d, kept, &callback, x)?;
+        } else if selection::reference(kept)? != callback {
             return None;
         }
         let (k, value) = reply::call(call)?;
         (identifier(&k).ok()? == op.k).then_some(value)
     };
-    let call = strip(&resume(trigger)?)
+    let call = strip(&resume(trigger, payload.as_deref())?)
         .ok()?
         .children()
         .collect::<Vec<_>>();
@@ -106,7 +129,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, r: &CallbackState) -> Option<
     {
         return None;
     }
-    let value = one(&strip(&resume(answer)?).ok()?, K::IntegerLiteral).ok()?;
+    let value = one(&strip(&resume(answer, None)?).ok()?, K::IntegerLiteral).ok()?;
     let n = tokens(&value).next()?.text().parse::<u64>().ok()?;
     Some(format!(
         "⟨{},{},{:?},{:?},{n}⟩",
@@ -115,6 +138,32 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, r: &CallbackState) -> Option<
         trigger.key,
         answer.key
     ))
+}
+
+fn unit(op: &Clause) -> bool {
+    op.arm.pattern.is_none() && op.payload == Payload::Scalar(Bound::UNIT)
+}
+
+fn addition(d: &Driver<'_>, arg: &Node, callback: &str, payload: &str) -> Option<()> {
+    let lambda = one(&strip(arg).ok()?, K::LambdaExpression).ok()?;
+    if apply::lambda_names(&lambda).ok()? != ["_"] {
+        return None;
+    }
+    let body = strip(&single(&lambda).ok()?).ok()?;
+    let nodes: Vec<_> = body.children().collect();
+    let Group::Binary(Infix::Add, left, right) = condition::parse(d.lib, &nodes, &body).ok()?
+    else {
+        return None;
+    };
+    let (Group::Operand([head, call]), Group::Operand([value])) = (*left, *right) else {
+        return None;
+    };
+    (head.kind() == K::IdentifierExpression
+        && identifier(head).ok()? == callback
+        && sequence::unit_arg(call)
+        && value.kind() == K::IdentifierExpression
+        && identifier(value).ok()? == payload)
+        .then_some(())
 }
 
 fn permission(p: &Permission) -> String {

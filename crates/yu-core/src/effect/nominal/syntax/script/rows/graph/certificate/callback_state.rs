@@ -96,6 +96,7 @@ impl Graph {
             action: grant.permission.clone(),
             graph,
             source: None,
+            payload_source: None,
         }))
     }
 }

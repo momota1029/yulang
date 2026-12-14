@@ -4,9 +4,17 @@
 use super::*;
 use crate::recursive::branch::handlers::Closing;
 
+mod binding;
+
 pub(super) struct Family {
-    recipes: Vec<(Node, usize)>,
+    recipes: Vec<Recipe>,
     pub(super) grant: Rc<Permission>,
+}
+
+struct Recipe {
+    node: Node,
+    tag: usize,
+    bindings: Rc<[(String, Data)]>,
 }
 
 impl Driver<'_> {
@@ -52,11 +60,16 @@ impl Driver<'_> {
             for plan in group {
                 let mut env = Env::at(local.position);
                 env.inherit(local);
-                for name in &plan.captures {
-                    env.insert(
-                        name.clone(),
-                        local.get(name).ok_or_else(|| unsupported(site))?.clone(),
-                    );
+                let mut bindings = Vec::new();
+                for (name, shape) in &plan.captures {
+                    let value = if matches!(shape, rows::Capture::Parameter) {
+                        local.get(name).ok_or_else(|| unsupported(site))?.clone()
+                    } else {
+                        let value = self.capture_slots(shape);
+                        bindings.push((name.clone(), value.clone()));
+                        value
+                    };
+                    env.insert(name.clone(), value);
                 }
                 let node = definition
                     .token_at_offset(plan.start.into())
@@ -73,7 +86,11 @@ impl Driver<'_> {
                 let layout = Self::capture_layout(&mut body, site)?;
                 let tag = self.steps.len();
                 self.emit_control(Control::Closing(Closing::Recipe { layout }));
-                family.recipes.push((node, tag));
+                family.recipes.push(Recipe {
+                    node,
+                    tag,
+                    bindings: bindings.into(),
+                });
                 choices.push(escape::Alternative {
                     tag,
                     other: Vec::new(),
@@ -99,12 +116,13 @@ impl Driver<'_> {
         let root = self.effects.origin(to);
         let staged = self.copy_closure(to, site)?;
         match &cb.callee {
-            Data::Lambda(_, node, 0) => {
-                let &(_, tag) = self.effects.fresh[&root]
+            Data::Lambda(closure, node, 0) => {
+                let recipe = self.effects.fresh[&root]
                     .recipes
                     .iter()
-                    .find(|(n, _)| n == node)
+                    .find(|r| &r.node == node)
                     .ok_or_else(|| unsupported(site))?;
+                let tag = recipe.tag;
                 // A forwarding helper can have narrowed the permission
                 // on the way here. Never silently replace such a path.
                 let choices = &self.effects.closures[&root];
@@ -116,6 +134,10 @@ impl Driver<'_> {
                 };
                 if !planned.interchangeable(&cb, env, &self.effects) {
                     return Err(unsupported(site));
+                }
+                for (name, slots) in recipe.bindings.clone().iter() {
+                    let actual = closure.get(name).ok_or_else(|| unsupported(site))?;
+                    self.capture_binding(slots, actual, site)?;
                 }
                 self.emit_control(Control::Closing(Closing::Make { tag, to: staged }));
             }

@@ -71,7 +71,7 @@ pub(super) struct Graph {
     // Subgraph of value forwarding. Calling the value releases its
     // latent effects, while passing the value on preserves protection.
     forwarded: HashMap<Id, Vec<Id>>,
-    closures: routes::Closures,
+    closures: closures::Closures,
     pub grants: HashMap<Id, Grant>,
     // Formal value port -> row of the computation that produces it.
     pub computations: HashMap<Id, Id>,
@@ -658,6 +658,7 @@ impl Graph {
 }
 #[cfg(test)]
 mod certificate;
+mod closures;
 mod computation;
 mod folds;
 mod lists;

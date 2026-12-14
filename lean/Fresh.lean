@@ -87,6 +87,7 @@ import Fresh.ScriptContextWindows
 import Fresh.ScriptReply
 import Fresh.ScriptCallbackState
 import Fresh.ScriptFreshCallback
+import Fresh.ScriptPayloadCallback
 import Fresh.ScriptCallbackTransfer
 import Fresh.ScriptStateSource
 import Fresh.ScriptStored

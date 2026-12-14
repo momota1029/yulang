@@ -243,7 +243,32 @@ const firstGranted = "f: () -> [ask] int,g";
 const secondGranted = "f,g: () -> [ask] int";
 const exchanged = (a, b) => [["h", `(() -> ['e${a}] int) -> (() -> ['e1${b}] int) -> 'a [ask, 'r] -> ['e, 'r, 'e1] 'a`],
     ["run", "() -> [ask] int"]];
+const feedPayload = "act feed:\n    our push: int -> int\nmy one ()=1\n";
+const feedRun = "our run n=h(one,feed::push(n)*10000+feed::push(n+1)*100+feed::push(n+2))\nrun 4";
+const feedTypes = [["h", "(() -> ['e] int) -> 'a [feed, 'r] -> ['e, 'r] 'a"], ["run", "int -> int"]];
 const handlers = [
+    ...["f () * 10 + n", "n"].map(body => [feedPayload + `our h(f,x:[feed] _)=catch x:
+    feed::push n, k -> h((\\_ -> ${body}),k (f ()))
+` + feedRun, feedTypes]),
+    [feedPayload + `our h(f,x:[feed] _)=catch x:
+    feed::push n, k -> {my y=n+2;h((\\_ -> f () + y),k (f ()))}
+` + feedRun, feedTypes],
+    [feedPayload + `our h(f,x:[feed] _)=catch x:
+    feed::push n, k -> h((\\_ -> f () * 10 + n),k (f ()))
+    v -> (v, f ())
+` + feedRun, [["h", "(() -> ['e] ('a & int)) -> 'b [feed, 'r] -> ['e, 'r] ('b, ('a | int))"],
+        ["run", "int -> (int, int)"]]],
+    [feedPayload + `our h(f,x:[feed] _)=catch x:
+    feed::push n, k -> h((\\_ -> f () + n),k (f ()))+h((\\_ -> f () + n*10),k (f ()))
+our run n=h(one,feed::push(n+1)*100+feed::push(n+2))
+run 4`, [["h", feedTypes[0][1] + " where 'a: Add"], feedTypes[1]]],
+    [`act feed:
+    our push: (int,int) -> int
+my one ()=1
+our h(f,x:[feed] _)=catch x:
+    feed::push (n,m), k -> h((\\_ -> f () * 10 + n + m),k (f ()))
+our run n=h(one,(feed::push (n,1))*10000+(feed::push (n+1,1))*100+(feed::push (n+2,1)))
+run 4`, feedTypes],
     ...["n", "f () + n", "f () * 10 + n"].map(body => [askState + `my one ()=1
 our h(f,n:int,x:[ask] _)=catch x:
     ask::get(), k -> h((\\_ -> ${body}),n+1,k (f ()))

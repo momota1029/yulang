@@ -1333,6 +1333,24 @@ handler 全体の行の最小性、VM の実行との一般の対応は未証明
 引数になることを示す。抽出処理、制御経路の選択、Rust のメモリ管理、
 任意のソースに対する推論と実行の対応は未証明である。
 
+[ScriptPayloadCallback](ScriptPayloadCallback.lean) では、操作の引数を一つずつ
+保存し、前の関数から戻るたびにその引数を用いて後処理する。
+`Payload.correspondence` は、要求の途中でさらに要求が届く場合も含め、
+任意の有限の観測で履歴をたどる機械と関数を入れ子にした評価が一致することを示す。
+後処理の行が callback の行に収まれば、`sound` は計算引数と callback の
+それぞれに許可を適用した行を上界とする。計算引数の行が最初の操作を
+許す場合、`principal` は検査済みのグラフの解が最小であることも示す。
+
+[宣言の読み取り](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state/callback.rs)
+と [VM 命令の読み取り](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/payload.rs)
+は、`h((\_ -> f () + n),k (f ()))` と、別の操作に定数で応答する腕を対象とする。
+無注釈、親の指定、全許可の三つの宣言で、行グラフとレジスタ配置を取り出す。
+`Image.restore` は前の関数の受け渡しと、再帰呼び出しから戻った後の二つの
+オペランドを検査する。`Image.exact` はその配置による自然数加算を使い、
+任意の行と任意の残りのレジスタ内容について行の最小性と評価の一致を示す。
+Rust の抽出処理そのもの、符号付き整数全体、任意の命令列の制御の正しさ、
+タプルやレコードを捕捉する場合の一般の対応は対象外である。
+
 [ScriptStored](ScriptStored.lean) は、計算で得た一つの handler を複数の箇所で
 使う場合に、各箇所の入力行を共有する。`Report.shared_exact` は、共有後の結果が
 各箇所の結果と腕で発生する要求の和であることを示す。使う箇所が空でも腕の要求は

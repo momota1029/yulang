@@ -37,7 +37,19 @@ const TREE_LIMIT: usize = 4096;
 pub(super) struct FreshCallback {
     pub name: String,
     pub start: u32,
-    pub captures: Vec<String>,
+    pub captures: Vec<(String, Capture)>,
+}
+
+// An arm parameter has an assigned register before the first clause.
+// Bindings introduced later need a slot per runtime leaf at Make.
+#[derive(Debug)]
+pub(super) enum Capture {
+    Parameter,
+    Unit,
+    Value,
+    Tuple(Vec<Self>),
+    Record(Vec<(String, Self)>),
+    Optional(Box<Self>),
 }
 
 #[derive(Debug)]
@@ -95,6 +107,7 @@ struct CallbackState {
     action: Permission,
     graph: String,
     source: Option<String>,
+    payload_source: Option<String>,
 }
 
 // §6.3. The receiver is the join of the indicated values. The

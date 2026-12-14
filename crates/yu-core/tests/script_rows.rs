@@ -48,6 +48,8 @@ mod modules;
 mod nested;
 #[path = "script_rows/once.rs"]
 mod once;
+#[path = "script_rows/payload_callbacks.rs"]
+mod payload_callbacks;
 #[path = "script_rows/presence.rs"]
 mod presence;
 #[path = "script_rows/product_defaults.rs"]

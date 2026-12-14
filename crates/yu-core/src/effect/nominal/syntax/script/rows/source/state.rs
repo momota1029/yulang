@@ -12,7 +12,11 @@ mod selection;
 pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
     if let ([scheme], [f]) = (schemes.as_mut_slice(), fs) {
         if let Some(report) = &mut scheme.callback_state {
-            report.source = callback::read(d, f, report);
+            if scheme.fresh_callbacks.is_empty() {
+                report.source = callback::read(d, f, report, false);
+            } else {
+                report.payload_source = callback::read(d, f, report, true);
+            }
         }
         scheme.reply_report = scheme
             .state_report
