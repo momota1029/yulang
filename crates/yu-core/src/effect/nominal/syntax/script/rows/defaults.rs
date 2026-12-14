@@ -162,7 +162,7 @@ impl Graph {
         while !pending.is_empty() {
             // Solve the formal and actual independently. Adding the
             // ordinary argument edge first could rule out omission.
-            let mut probe = self.clone();
+            let mut probe = self.probe();
             if !probe.solve_defaults()? {
                 return Some(false);
             }

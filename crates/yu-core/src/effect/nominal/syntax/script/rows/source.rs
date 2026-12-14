@@ -10,6 +10,7 @@ mod handler;
 mod packets;
 mod products;
 use super::super::product as syntax;
+pub(super) use handler::Reentry;
 pub(in super::super) use handler::{Arm, Clause, Handler};
 
 impl Driver<'_> {
@@ -151,7 +152,9 @@ pub(super) fn component(
                                 Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
                                 Err(e) => return Some(Err(e)),
                             };
-                            if let Some(b) = result_bound(d, &ty)? {
+                            if let Some(item) = list_item(d, &ty) {
+                                g.pin_list(id, item, true);
+                            } else if let Some(b) = result_bound(d, &ty)? {
                                 g.require(id, b);
                             }
                             let r = g.row();
@@ -159,6 +162,8 @@ pub(super) fn component(
                             g.grants.insert(r, grant);
                         } else if let Ok(group) = one(&ty, K::NamedRecordType) {
                             products::annotate(d, &mut g, id, group, true)?;
+                        } else if let Some(item) = list_item(d, &ty) {
+                            g.pin_list(id, item, true);
                         } else {
                             g.require(id, primitive(d, &ty)?);
                         }
@@ -179,11 +184,15 @@ pub(super) fn component(
                     Err(e) => return Some(Err(e)),
                 };
                 checks.push((now, row, permission));
-                if let Some(b) = result_bound(d, ty)? {
+                if let Some(item) = list_item(d, ty) {
+                    g.pin_list(result, item, false);
+                } else if let Some(b) = result_bound(d, ty)? {
                     g.require(result, b);
                 }
             } else if let Ok(group) = one(ty, K::NamedRecordType) {
                 products::annotate(d, &mut g, result, group, false)?;
+            } else if let Some(item) = list_item(d, ty) {
+                g.pin_list(result, item, false);
             } else {
                 g.require(result, primitive(d, ty)?);
             }
@@ -271,6 +280,18 @@ fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
     Some(Some(Bound::scalar(d.types.aliases.primitive(&name)?)))
 }
 
+fn list_item(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
+    let mut parts = ty.children().peekable();
+    parts.next_if(|p| p.kind() == K::BracketRow);
+    let arg = parts.next().filter(|p| p.kind() == K::TypeApplyArgument)?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(Bound::scalar(
+        super::super::lists::element_type(&d.types, ty, &arg).ok()?,
+    ))
+}
+
 fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     if ty.first_child().is_some() || tokens(ty).count() != 1 {
         return None;
@@ -345,6 +366,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::CaseExpression => self.product_case(n, now),
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
+            K::ListExpression => {
+                let center = self.g.port();
+                for item in n.children() {
+                    let value = self.expr(&item, now)?;
+                    self.g.flow(value, center);
+                }
+                Some(self.g.list(center, true))
+            }
             K::LambdaExpression => {
                 // A strict unary lambda delays its entire body, including
                 // a first-stage default in \x -> h({}, x). Captures keep
@@ -414,6 +443,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return None;
                 }
                 let id = self.scoped(&env).expr(&rhs, now)?;
+                // §4.7. Only a bare [] or its alias can supply a new
+                // center at each use. A call returning [] is expansive.
+                if let Ok(head) = strip(&rhs).and_then(|c| single(&c))
+                    && (head.kind() == K::ListExpression && head.first_child().is_none()
+                        || head.kind() == K::IdentifierExpression
+                            && identifier(&head)
+                                .ok()
+                                .and_then(|key| env.get(&key))
+                                .is_some_and(|p| self.g.general_empty.contains(p)))
+                {
+                    self.g.general_empty.insert(id);
+                }
                 let mut defaults = Vec::new();
                 products::bind(self.g, &mut env, &pattern, id, now, &mut defaults)?;
                 self.defaults(&defaults)?;
@@ -430,8 +471,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
         if let Some(p) = self.params.get(name) {
+            if self.g.general_empty.contains(p) {
+                let center = self.g.port();
+                return Some(self.g.list(center, true));
+            }
             if let Some(&r) = self.g.computations.get(p) {
                 self.g.include(r, now);
+                return Some(self.g.forced_value(*p));
             }
             return Some(*p);
         }
@@ -458,9 +504,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
         match value {
             Data::Handler(spec, None) if !self.in_arm => {
                 let h = self.d.effects.catalog.row_handler(spec)?;
+                let grant = self.d.computation_grant(spec.argument_row.clone()?).ok()?;
                 let value = self.g.port();
                 let action = self.g.row();
                 let latent = self.g.row();
+                // A returned or stored handler still accepts a computation.
+                // Keep that port on the arrow when it escapes this SCC.
+                self.g.computations.insert(value, action);
+                self.g.opened.insert(action, grant);
                 let out = self.handle(h, action, value, latent, handler::Site::Function)?;
                 Some(self.g.arrow(value, out, latent))
             }
@@ -575,12 +626,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
         mut parts: impl ExactSizeIterator<Item = Node>,
         now: Id,
     ) -> Option<Id> {
-        if !self.in_arm
-            && parts.len() == 1
+        if parts.len() == 1
             && let Data::Handler(spec, None) = value
             && !spec.definition.as_ref().is_some_and(|f| f.recursive.get())
         {
-            let h = self.d.effects.catalog.row_handler(spec)?;
             let arg = parts.next()?;
             if !matches!(
                 arg.kind(),
@@ -590,6 +639,17 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             let action = self.g.row();
             let value = self.expr(&single(&arg).ok()?, action)?;
+            if self.in_arm {
+                let frame = self.schedule.reentry.as_ref()?;
+                if !Rc::ptr_eq(spec, &frame.origin) {
+                    return None;
+                }
+                self.g.flow(value, frame.value);
+                self.g.include(action, frame.action);
+                self.g.include(frame.latent, now);
+                return Some(frame.result);
+            }
+            let h = self.d.effects.catalog.row_handler(spec)?;
             return self.handle(h, action, value, now, handler::Site::Named);
         }
         let f = self.global(value)?;

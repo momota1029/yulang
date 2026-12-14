@@ -38,6 +38,7 @@ enum Ty {
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
     Union(Vec<Ty>),
+    List(Id, Box<Ty>, Option<Bound>),
     Arrow(Box<Ty>, ArrowRows, Box<Ty>),
     Product(Product<Ty>, Box<Layout>),
 }
@@ -69,6 +70,9 @@ pub(super) struct Callback {
 pub(super) struct Grant {
     pub permission: Permission,
     pub names: Vec<String>,
+    // All declared operations, including those absent from the arms.
+    // A computation can advertise a residual only after removing all.
+    pub keys: Box<[Key]>,
 }
 
 impl Default for Grant {
@@ -76,6 +80,7 @@ impl Default for Grant {
         Self {
             permission: Permission::Hidden,
             names: vec![],
+            keys: Box::default(),
         }
     }
 }
@@ -147,6 +152,7 @@ impl Scheme {
 #[derive(Default)]
 struct Instance {
     values: HashMap<Id, Id>,
+    lists: HashMap<Id, Id>,
     tails: HashMap<Id, Id>,
     records: HashMap<Id, Id>,
     preserve_boundary: bool,
@@ -155,6 +161,19 @@ struct Instance {
 impl Instance {
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
+            Ty::List(i, item, upper) => {
+                let center = if let Some(&id) = self.lists.get(i) {
+                    id
+                } else {
+                    let id = self.open(g, item, true);
+                    if let Some(b) = upper {
+                        g.require(id, *b);
+                    }
+                    self.lists.insert(*i, id);
+                    id
+                };
+                g.list(center, pos)
+            }
             Ty::Union(parts) => {
                 let result = g.port();
                 for part in parts {
@@ -366,6 +385,7 @@ impl Driver<'_> {
 // depend on any suspended definition. Each retry adds a new edge.
 #[derive(Default)]
 struct Schedule {
+    reentry: Option<source::Reentry>,
     invalid: Option<Diagnostic>,
     missing: Option<Diagnostic>,
     waiting: bool,

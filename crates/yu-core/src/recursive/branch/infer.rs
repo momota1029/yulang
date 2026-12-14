@@ -60,6 +60,11 @@ impl Union {
         self.subset(other.downward())
     }
 
+    #[cfg(feature = "syntax")]
+    pub(crate) fn has_alternatives(self) -> bool {
+        self.canonical().0.count_ones() > 1
+    }
+
     pub fn lub(self, other: Self) -> Self {
         self.join(other).canonical()
     }

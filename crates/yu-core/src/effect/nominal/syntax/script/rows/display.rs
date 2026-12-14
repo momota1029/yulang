@@ -23,6 +23,7 @@ struct Names {
     consumers: HashSet<Id>,
     inputs: HashSet<Id>,
     arguments: HashSet<Id>,
+    returns: HashMap<Id, usize>,
     next: [usize; 3],
 }
 
@@ -34,6 +35,9 @@ impl Names {
                     self.arguments.insert(*i);
                 }
                 for atom in &row.result {
+                    if let Atom::Return(i, ..) = atom {
+                        *self.returns.entry(*i).or_default() += 1;
+                    }
                     if let Atom::Import(i, _, args) = atom
                         && !args.is_empty()
                     {
@@ -45,6 +49,12 @@ impl Names {
                 self.observe(b);
             }
             Ty::Output(ids, _) => self.live.extend(ids),
+            Ty::List(center, item, _) => {
+                if let Some(public) = &mut self.parameters {
+                    public.insert(*center);
+                }
+                self.observe(item);
+            }
             Ty::Union(parts) => {
                 for part in parts {
                     self.observe(part);
@@ -114,6 +124,23 @@ impl Names {
         }
     }
 
+    // §7.3. Only this direct result can bind 'r as the remainder.
+    // Keep the full input when another stage or callback also reads it.
+    fn argument(&mut self, i: Id, grant: &Grant, row: &[Atom]) -> String {
+        if !grant.keys.is_empty()
+            && !self.inputs.contains(&i)
+            && self.returns.get(&i) == Some(&1)
+            && row.iter().any(|a| {
+                matches!(a,
+                Atom::Return(j, Transport::Call, removed, None)
+                    if *j == i && removed.as_slice() == grant.keys.as_ref())
+            })
+        {
+            return format!("{}, {}", grant.names.join(", "), self.tail(i));
+        }
+        self.granted(i, grant)
+    }
+
     fn row(&mut self, row: &[Atom]) -> String {
         if row.is_empty() {
             return String::new();
@@ -149,6 +176,17 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
+            Ty::List(_, item, _) => {
+                let text = self.ty(item);
+                if matches!(item.as_ref(), Ty::Arrow(..) | Ty::List(..))
+                    || matches!(item.as_ref(), Ty::Output(vars, Bound(u, false))
+                        if vars.is_empty() && u.has_alternatives())
+                {
+                    format!("list ({text})")
+                } else {
+                    format!("list {text}")
+                }
+            }
             Ty::Union(parts) => {
                 let mut names: Vec<_> = parts.iter().map(|part| self.ty(part)).collect();
                 if names.len() == 1 {
@@ -224,7 +262,7 @@ impl Names {
                 };
                 let arg = match (r.argument.as_deref(), r.result.as_slice()) {
                     (Some((i, grant)), _) => {
-                        format!("{arg} [{}]", self.granted(*i, grant))
+                        format!("{arg} [{}]", self.argument(*i, grant, &r.result))
                     }
                     (_, [Atom::Import(_, _, inputs)]) if !inputs.is_empty() => {
                         let mut names: Vec<_> = inputs.iter().map(|&i| self.tail(i)).collect();

@@ -26,10 +26,22 @@ pub(in super::super::super) struct Clause {
 }
 #[derive(Clone)]
 pub(in super::super::super) struct Handler {
+    pub origin: Option<Rc<effects::Template>>,
     pub position: Option<usize>,
     pub input: Option<Bound>,
     pub values: Vec<Arm>,
     pub operations: Vec<Clause>,
+}
+
+// Act methods have no standalone Definition in the ordinary SCC.
+// Within one application, explicit calls to the same declaration
+// re-enter its ports. Separate applications get fresh ports.
+pub(in super::super) struct Reentry {
+    pub origin: Rc<effects::Template>,
+    pub action: Id,
+    pub value: Id,
+    pub result: Id,
+    pub latent: Id,
 }
 
 pub(super) struct Dot {
@@ -169,21 +181,59 @@ impl Source<'_, '_> {
 
     pub(super) fn handle(
         &mut self,
-        h: Handler,
+        mut h: Handler,
         action: Id,
         value: Id,
         now: Id,
         site: Site,
     ) -> Option<Id> {
+        let result = self.g.port();
+        let Some(origin) = h.origin.take() else {
+            self.clauses(h, action, value, now, result, site)?;
+            return Some(result);
+        };
+        let latent = if matches!(site, Site::Function) {
+            now
+        } else {
+            self.g.row()
+        };
+        let frame = Reentry {
+            origin,
+            action,
+            value,
+            result,
+            latent,
+        };
+        let previous = self.schedule.reentry.replace(frame);
+        let solved = self.clauses(h, action, value, latent, result, site);
+        self.schedule.reentry = previous;
+        solved?;
+        self.g.include(latent, now);
+        Some(result)
+    }
+
+    fn clauses(
+        &mut self,
+        h: Handler,
+        action: Id,
+        value: Id,
+        now: Id,
+        result: Id,
+        site: Site,
+    ) -> Option<()> {
         if let Some(b) = h.input {
             self.g.require(value, b);
         }
-        let result = self.g.port();
         let inline = matches!(site, Site::Inline);
         // A named handler closes over its declaration's module.
         // Only an inline catch uses the surrounding lexical names.
         let position = if inline { self.position } else { h.position };
         let context = if inline { Some(self.params) } else { None };
+        let value = if matches!(site, Site::Function) {
+            self.g.forced_value(value)
+        } else {
+            value
+        };
         if h.values.is_empty() {
             self.g.flow(value, result);
         } else {
@@ -234,7 +284,7 @@ impl Source<'_, '_> {
             self.g.handlers.insert(now, (action, handled.clone()));
         }
         self.g.residual(action, handled, now);
-        Some(result)
+        Some(())
     }
 
     pub(super) fn constrain_pattern(&mut self, pat: &Pattern, value: Id) -> bool {
@@ -301,7 +351,7 @@ pub(super) fn resolve(
         if dots.is_empty() {
             break;
         }
-        let mut solved = g.clone();
+        let mut solved = g.probe();
         if !solved.solve()? {
             return Some(false);
         }

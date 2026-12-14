@@ -22,6 +22,8 @@ mod fields;
 mod joined_callbacks;
 #[path = "script_rows/joins.rs"]
 mod joins;
+#[path = "script_rows/lists.rs"]
+mod lists;
 #[path = "script_rows/modules.rs"]
 mod modules;
 #[path = "script_rows/nested.rs"]

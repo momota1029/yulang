@@ -193,6 +193,12 @@ impl Boundary {
             }
             self.scan(g, a.input, !pos, left, depth + 1)?;
             self.scan(g, a.output, pos, left, depth + 1)?;
+        } else if let Some(&item) = g.lists.get(&i) {
+            // A fixed element type contributes its lower bound, never
+            // a free parameter in the result of concatenation.
+            if pos || g.ports[item].upper != Some(g.ports[item].lower) {
+                self.scan(g, item, pos, left, depth + 1)?;
+            }
         } else if let Some(fields) = g.products.get(&i) {
             // Sharing a skeleton with the other branch of a join
             // does not itself constrain a parameter to be a product.
@@ -292,6 +298,19 @@ impl Boundary {
                 ArrowRows { argument, result },
                 Box::new(self.read(g, a.output, pos)),
             )
+        } else if let Some(&center) = g.lists.get(&i) {
+            let upper = g.ports[center].upper;
+            let mut item = self.read(g, center, true);
+            if let Ty::Output(vars, lower) = &mut item {
+                if upper == Some(*lower) {
+                    vars.clear();
+                } else if vars.is_empty() && *lower == Bound::default() {
+                    // Even with no elements, [] has a fresh parameter
+                    // at every use of the generalized function.
+                    vars.push(center);
+                }
+            }
+            Ty::List(center, Box::new(item), upper)
         } else if let Some(fields) = g.products.get(&i) {
             Ty::Product(
                 fields

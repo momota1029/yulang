@@ -8,18 +8,21 @@ pub(super) struct Classes {
     parent: Vec<Id>,
     shape: Vec<Option<Arrow>>,
     products: HashMap<Id, Product<Id>>,
+    lists: HashMap<Id, Id>,
 }
 
 impl Classes {
     pub fn new(
         shapes: impl Iterator<Item = Option<Arrow>>,
         products: &HashMap<Id, Product<Id>>,
+        lists: &HashMap<Id, Id>,
     ) -> Self {
         let shape: Vec<_> = shapes.collect();
         Self {
             parent: (0..shape.len()).collect(),
             shape,
             products: products.clone(),
+            lists: lists.clone(),
         }
     }
 
@@ -43,10 +46,15 @@ impl Classes {
         self.products.get(&self.parent[i])
     }
 
+    pub fn list(&self, i: Id) -> Option<Id> {
+        self.lists.get(&self.parent[i]).copied()
+    }
+
     fn children(&self, i: Id) -> impl Iterator<Item = Id> + '_ {
         self.shape[i]
             .into_iter()
             .flat_map(|a| [a.input, a.output])
+            .chain(self.lists.get(&i).copied())
             .chain(
                 self.products
                     .get(&i)
@@ -132,6 +140,13 @@ impl Classes {
                 (None, b) => self.shape[x] = b,
                 _ => {}
             }
+            if let Some(right) = self.lists.remove(&y) {
+                if let Some(&left) = self.lists.get(&x) {
+                    work.push_back((left, right));
+                } else {
+                    self.lists.insert(x, right);
+                }
+            }
             if let Some(right) = self.products.remove(&y) {
                 if let Some(left) = self.products.get_mut(&x) {
                     if product::tuple(left) != product::tuple(&right)
@@ -163,7 +178,9 @@ impl Classes {
         let mut degree = vec![0; self.len()];
         for i in 0..self.len() {
             if self.parent[i] == i {
-                if self.shape[i].is_some() && self.products.contains_key(&i) {
+                let product = self.products.contains_key(&i);
+                let arrow = self.shape[i].is_some();
+                if (arrow && product) || ((arrow || product) && self.lists.contains_key(&i)) {
                     return None;
                 }
                 for k in self.children(i) {

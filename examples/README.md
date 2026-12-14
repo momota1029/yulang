@@ -313,14 +313,39 @@ catch a(): ask::get(), k -> k 2
 b()
 ```
 
-`once` と `loop` はどちらも `'a ['r[ask]] -> ['r] 'a` と表示する。
-捕捉済みの操作は型スキーム内に残る。`a` は `() -> [ask] int` で、二度目の
+`once` の型は `'a ['r[ask]] -> ['r] 'a`、`loop` の型は `'a [ask, 'r] -> ['r] 'a`。
+後者の `'r` は捕捉後の残りの行である。`a` は `() -> [ask] int` で、二度目の
 `get` が外側に届くので結果は `9` になる。`b` は `() -> int` で、掛け直した
 `loop` が二度目も受け取り `14` になる。どちらも保護された `get` は転送する。
-再帰の戻り値をリストとして連結する `nondet::list` 型の handler は
-実行できるが、一般のソースからその公開型を推論する部分は未対応。
-[二択と失敗を扱う制約表の証明](../lean/Fresh/ScriptCollect.lean)は
-この表からの行推論とリストの要素型を扱う。
+
+同じ区別は、再開した二つの計算の結果を連結する handler にも適用する。
+次の三つは呼び出し例がなくても型が決まる。
+
+```yulang
+act nd:
+    our branch: () -> bool
+    our reject: () -> never
+our collect(x: [nd] _) = catch x:
+    nd::branch(), k -> collect(k true) + collect(k false)
+    nd::reject(), _ -> []
+    v -> [v]
+// 'a [nd, 'r] -> ['r] list 'a
+our gather (x:[nondet] _) = nondet::list x
+our dot (x:[nondet] _) = x.list
+// いずれも 'a [nondet, 'r] -> ['r] list 'a
+```
+
+`[nd, 'r]` は、入力行から見える `nd` の操作を除いた行が `'r` になるという
+[§7.3 の略記](../spec/07-display.md)。`collect 4` も使える。
+`collect (if nd::branch(): 1 else: 2)` の結果は `[1, 2]` で、残りの行は空になる。
+外から保護された `nd` や別の親の操作は残る。親の一部の操作しか捕捉しない
+場合は、型スキームに操作別の情報を保持し、公開型には許可を表示する。
+
+[テスト](../crates/yu-core/tests/script_rows/lists.rs)は関数が返した handler の
+呼び出しも含む。[Lean の証明](../lean/Fresh/ScriptListFlow.lean)は二択と失敗の
+制約表から残りの行とリストの要素型を求め、実行に結び付ける。
+この推論では、連結にリストの根拠が必要になる。`collect` では通常終了の腕に
+`[v]` がある。単独の `x + y` からリストを仮定することはない。
 
 [テスト](../crates/yu-core/tests/script_rows/clauses.rs)では、第一級の handler、
 effect method、組と必須フィールドのレコードを渡す操作も扱う。

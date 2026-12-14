@@ -132,7 +132,7 @@ outer (omit())"
     check(
         src,
         &[
-            ("accept", "{x?: any} -> 'a ['r[ask]] -> ['r] ('a | int)"),
+            ("accept", "{x?: any} -> 'a [ask, 'r] -> ['r] ('a | int)"),
             ("head", "() -> int"),
             ("tail", "() -> int"),
             ("omit", "() -> int"),
@@ -353,8 +353,8 @@ outer (explicit())"
     check(
         src,
         &[
-            ("accept", "{x?: any} -> 'a ['r[ask]] -> ['r] ('a | int)"),
-            ("relay", "('a & int) ['r[ask]] -> ['r] ('a | int)"),
+            ("accept", "{x?: any} -> 'a [ask, 'r] -> ['r] ('a | int)"),
+            ("relay", "('a & int) [ask, 'r] -> ['r] ('a | int)"),
             ("explicit", "() -> int"),
         ],
     );

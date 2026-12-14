@@ -26,6 +26,12 @@ struct Port {
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     ports: Vec<Port>,
+    // A list port owns an invariant element center. An unresolved +
+    // supplies shape equalities, never evidence that the shape is list.
+    lists: HashMap<Id, Id>,
+    list_sites: HashMap<Id, bool>,
+    pub general_empty: HashSet<Id>,
+    additions: Vec<Id>,
     pub products: HashMap<Id, Product<Id>>,
     product_inputs: HashMap<Id, Vec<Id>>,
     pub provided: HashSet<Id>,
@@ -73,7 +79,10 @@ impl Graph {
             (Ty::Arrow(_, _, out), Some(a)) if link.thunk => (a.output, out.as_ref()),
             _ => (from, &link.to),
         };
-        if matches!(demand, Ty::Product(..) | Ty::Input(_, Some(_))) {
+        if matches!(
+            demand,
+            Ty::Product(..) | Ty::List(..) | Ty::Input(_, Some(_))
+        ) {
             let check = Instance::default().open(self, demand, false);
             self.flow(value, check);
         }
@@ -103,7 +112,10 @@ impl Graph {
 
     fn free_leaf(&self, id: Id) -> bool {
         let target = &self.ports[id];
-        !self.products.contains_key(&id) && target.arrow.is_none() && target.upper.is_none()
+        !self.products.contains_key(&id)
+            && !self.lists.contains_key(&id)
+            && target.arrow.is_none()
+            && target.upper.is_none()
     }
 
     // The same exposed positions determine width, visibility and the
@@ -118,6 +130,8 @@ impl Graph {
             each(i, pos);
             if let Some(a) = self.ports[i].arrow {
                 work.extend([(a.input, !pos), (a.output, pos)]);
+            } else if let Some(&child) = self.lists.get(&i) {
+                work.push((child, pos));
             } else if let Some(fields) = self.products.get(&i) {
                 work.extend(
                     fields
@@ -139,6 +153,15 @@ impl Graph {
         let i = self.port();
         self.ports[i].lower = x;
         i
+    }
+
+    // Forcing yields a value. Its aliases must not force it again,
+    // but C-style omission still needs the declared domain (§3.3).
+    pub fn forced_value(&mut self, input: Id) -> Id {
+        let value = self.port();
+        self.ports[value].upper = self.ports[input].upper;
+        self.flow(input, value);
+        value
     }
 
     // As for a reopened 'a | int, keep a possible structural branch
@@ -183,6 +206,13 @@ impl Graph {
     pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix) -> Option<Id> {
         let (x, y) = (self.ports[a].lower, self.ports[b].lower);
         if x == Bound::default() || y == Bound::default() {
+            if op == Infix::Add {
+                let out = self.port();
+                self.flow(a, out);
+                self.flow(b, out);
+                self.additions.push(out);
+                return Some(out);
+            }
             return None;
         }
         let numeric = Bound::scalar(Base::Float);
@@ -211,7 +241,11 @@ impl Graph {
             return Some(!product::tuple(fields));
         }
         let p = &self.ports[id];
-        if p.arrow.is_some() || p.upper.is_some() || p.lower != Bound::default() {
+        if p.arrow.is_some()
+            || p.upper.is_some()
+            || p.lower != Bound::default()
+            || self.lists.contains_key(&id)
+        {
             return Some(false);
         }
         let mut concrete = false;
@@ -357,6 +391,14 @@ impl Graph {
         self.include(r, to);
     }
 
+    // Resolving a pending call or method can itself supply the first
+    // list witness. Check the obligation on the final graph only.
+    pub fn probe(&self) -> Self {
+        let mut snapshot = self.clone();
+        snapshot.additions.clear();
+        snapshot
+    }
+
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
     pub(super) fn solve_inner(&mut self) -> Option<bool> {
@@ -378,15 +420,25 @@ impl Graph {
     fn align_products(&mut self, width: &mut width::Width) -> Option<bool> {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
-        let mut shapes = shape::Classes::new(self.ports.iter().map(|p| p.arrow), &self.products);
+        let mut shapes = shape::Classes::new(
+            self.ports.iter().map(|p| p.arrow),
+            &self.products,
+            &self.lists,
+        );
         if shapes.close(self.pending.clone(), &self.spreads).is_none() {
             return self.product_conflict(&self.pending).then_some(false);
+        }
+        // ListFlow.forced. Once an independent witness fixes + as
+        // append, both transfers share the result's invariant center.
+        if self.additions.iter().any(|&out| shapes.list(out).is_none()) {
+            return None;
         }
         let mut class = (0..self.ports.len()).collect::<Vec<_>>();
         if !self.spreads.is_empty() {
             width.spreads(self, &shapes, &mut class)?;
         }
         let mut seen = HashSet::new();
+        let mut centers = lists::Centers::default();
         while let Some((s, t)) = self.pending.pop_front() {
             if !seen.insert((s, t)) {
                 continue;
@@ -408,16 +460,19 @@ impl Graph {
                 self.flow(b.input, a.input);
                 self.flow(a.output, b.output);
                 self.forward(a.latent, b.latent);
+            } else if let Some(element) = shapes.list(class[s]) {
+                centers.align(self, s, t, element, &mut class, shapes.len())?;
             } else if let Some(fields) = shapes.product(class[s]) {
                 width.align(self, s, t, fields, &mut class, shapes.len())?;
             } else {
                 self.ports[t].before.push(s);
             }
         }
+        centers.finish(self);
         // Reject concrete shape conflicts in this fragment. An arbitrary
         // unknown value still accepts any lower, including an arrow.
         for (i, p) in self.ports.iter().enumerate() {
-            if (p.arrow.is_some() || self.products.contains_key(&i))
+            if (p.arrow.is_some() || self.products.contains_key(&i) || self.lists.contains_key(&i))
                 && (p.lower != Bound::default() || p.upper.is_some())
             {
                 return self.product_conflict(&seen).then_some(false);
@@ -460,7 +515,7 @@ impl Graph {
                     latent,
                     Grant {
                         permission: Permission::Glob,
-                        names: vec![],
+                        ..Grant::default()
                     },
                 );
             }
@@ -474,6 +529,7 @@ impl Graph {
     }
 }
 mod computation;
+mod lists;
 mod project;
 mod routes;
 mod width;

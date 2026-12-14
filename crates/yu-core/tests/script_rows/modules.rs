@@ -79,7 +79,7 @@ local 0";
     check(
         src,
         &[
-            ("m::inner", "'a ['r[ask]] -> ['r] ('a | int)"),
+            ("m::inner", "'a [ask, 'r] -> ['r] ('a | int)"),
             ("m::apply", APPLY),
             ("m::fetch", "any -> [ask] int"),
             ("local", "any -> int"),

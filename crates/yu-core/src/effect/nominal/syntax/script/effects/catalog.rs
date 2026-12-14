@@ -23,6 +23,7 @@ pub(super) struct Signature {
 }
 
 pub(in super::super) struct Template {
+    pub(in super::super) argument_row: Option<Node>,
     pub(in super::super) position: Option<usize>,
     pub(in super::super) definition: Option<Rc<bindings::Definition>>,
     pub(super) queue: Option<queue::Entry>,
@@ -255,7 +256,13 @@ impl Catalog {
         Some((op, sig.input.payload()?, sig.output.bound()?))
     }
 
-    pub(in super::super) fn row_handler(&self, t: &Template) -> Option<rows::Handler> {
+    pub(in super::super) fn row_handler(&self, t: &Rc<Template>) -> Option<rows::Handler> {
+        let mut handler = self.row_arms(t)?;
+        handler.origin = Some(t.clone());
+        Some(handler)
+    }
+
+    fn row_arms(&self, t: &Template) -> Option<rows::Handler> {
         if !t.parameters.unary() || t.wrap.is_some() || t.queue.is_some() || t.result.is_some() {
             return None;
         }
@@ -272,6 +279,7 @@ impl Catalog {
             });
         }
         Some(rows::Handler {
+            origin: None,
             position: t.position,
             input: match t.ty {
                 Some(t) => Some(t.bound()?),
@@ -283,7 +291,7 @@ impl Catalog {
     }
 
     pub(in super::super) fn inline_handler(&self, block: &Node) -> Check<Option<rows::Handler>> {
-        Ok(self.row_handler(&self.arms(block, &Permission::Glob)?))
+        Ok(self.row_arms(&self.arms(block, &Permission::Glob)?))
     }
 
     pub(in super::super) fn keys(&self, parent: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
@@ -391,6 +399,7 @@ impl Catalog {
         let annotation = annotation.ok_or_else(|| error(node, Cause::InvalidHandler))?;
         let (permission, ty) = self.handler_signature(&annotation, types)?;
         let mut spec = self.scoped_arms(&block, &permission, owner)?;
+        spec.argument_row = rows::annotation(&one(&annotation, K::TypeExpression)?);
         spec.parameters = state::Parameters::new(params, index, bound, &param);
         spec.ty = ty;
         spec.result = result.cloned();
@@ -509,6 +518,7 @@ impl Catalog {
             ));
         }
         Ok(Template {
+            argument_row: None,
             position: None,
             definition: None,
             queue: None,

@@ -22,12 +22,12 @@ our a () = once (ask::get() + ask::get())
 our b () = loop (ask::get() + ask::get())
 catch a(): ask::get(), k -> k 2
 b()";
-    let handler = "'a ['r[ask]] -> ['r] 'a";
+    let reinstalled = "'a [ask, 'r] -> ['r] 'a";
     check(
         src,
         &[
-            ("once", handler),
-            ("loop", handler),
+            ("once", "'a ['r[ask]] -> ['r] 'a"),
+            ("loop", reinstalled),
             ("a", "() -> [ask] int"),
             ("b", "() -> int"),
         ],
@@ -41,7 +41,7 @@ our loop (x:[ask] _) = catch x:
     ask::get(), k -> ({my _ = loop (k 7); loop (k 3)})
 our test () = loop (ask::get() + ask::get())
 test()";
-    check(src, &[("loop", handler), ("test", "() -> int")]);
+    check(src, &[("loop", reinstalled), ("test", "() -> int")]);
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["6"]);
 }
 

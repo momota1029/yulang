@@ -34,6 +34,21 @@ assert.deepEqual(staged.types, [
     ["named", "('a ['e] -> ['d] 'b) -> ('c -> ['e[ask]] 'a) -> 'c -> ['d, 'e?] 'b"],
 ]);
 assert.deepEqual(staged.roots, ["10", "10"]);
+const collector = `our gather (x:[nondet] _) = x.list
+our closed () = gather (if nondet::branch(): 1 else: 2)
+our open () = [1] + [true]
+closed()
+open()`;
+const collected = run(collector);
+assert.equal(collected.error, null);
+assert.deepEqual(collected.types, [
+    ["gather", "'a [nondet, 'r] -> ['r] list 'a"],
+    ["closed", "() -> list int"],
+    ["open", "() -> list (int | bool)"],
+]);
+assert.deepEqual(collected.roots, ["[1, 2]", "[1, true]"]);
+assert.deepEqual(JSON.parse(playground.rerun(collector)).types, collected.types);
+assert.ok(run("my a:list int = [1]\nmy b:list rat = [1/2]\na + b").error);
 const products = run(`act ask:
     our get: () -> int
 act log:

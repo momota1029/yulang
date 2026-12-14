@@ -332,7 +332,15 @@ impl Driver<'_> {
     }
 
     pub(in super::super) fn computation_grant(&self, row: Node) -> Check<rows::Grant> {
-        Self::grant(self.effects.catalog.permission(&row)?, Some(row))
+        let catalog = &self.effects.catalog;
+        let mut grant = Self::grant(catalog.permission(&row)?, Some(row))?;
+        if let Permission::Only(ids) = &grant.permission {
+            let mut keys: Vec<_> = ids.iter().flat_map(|&p| catalog.keys(p)).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            grant.keys = keys.into_boxed_slice();
+        }
+        Ok(grant)
     }
 
     fn grant(permission: Permission, row: Option<Node>) -> Check<rows::Grant> {
@@ -347,7 +355,11 @@ impl Driver<'_> {
             names.sort();
             names.dedup();
         }
-        Ok(rows::Grant { permission, names })
+        Ok(rows::Grant {
+            permission,
+            names,
+            keys: Box::default(),
+        })
     }
 
     fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Ty>> {

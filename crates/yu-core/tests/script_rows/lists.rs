@@ -1,0 +1,288 @@
+//! §4.7, §5.2 and §7.3. The input computation and the remainder
+//! after reinstalling a shallow handler are different rows.
+use super::*;
+
+const COLLECT: &str = "act nd:
+    our branch: () -> bool
+    our reject: () -> never
+our collect(x: [nd] _) = catch x:
+    nd::branch(), k -> collect(k true) + collect(k false)
+    nd::reject(), _ -> []
+    v -> [v]";
+const TYPE: &str = "'a [nd, 'r] -> ['r] list 'a";
+
+#[test]
+fn residual_is_determined_before_any_call_and_only_strips_raw_operations() {
+    use yu_core::effect::{Mark, infer::Row};
+    check(COLLECT, &[("collect", TYPE)]);
+    let src = &format!(
+        "{COLLECT}
+our pick () = nd::branch()
+our fail () = nd::reject()
+our plain () = collect 4
+plain()"
+    );
+    check(
+        src,
+        &[
+            ("collect", TYPE),
+            ("pick", "() -> [nd] bool"),
+            ("fail", "() -> [nd] never"),
+            ("plain", "() -> list int"),
+        ],
+    );
+    let script = compile(src);
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["[4]"]);
+    let schemes = script.schemes();
+    let op = |i: usize| {
+        schemes[i]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0)
+            .into_iter()
+            .next()
+            .unwrap()
+    };
+    let raw = [op(1), op(2)];
+    let tail = |marks| {
+        schemes[0]
+            .1
+            .activate(&[], &[marks])
+            .unwrap()
+            .steps
+            .remove(0)
+    };
+    assert_eq!(tail(Row::new()), Row::new());
+    assert_eq!(tail(Row::from(raw.clone())), Row::new());
+    let mut all = Row::new();
+    for m in &raw {
+        for w in [-1, 0, 1] {
+            all.insert(Mark {
+                weight: vec![0, w],
+                ..m.clone()
+            });
+        }
+    }
+    let mut residual = all.clone();
+    residual.retain(|m| m.weight != [0, 0]);
+    assert_eq!(tail(all), residual);
+}
+
+#[test]
+fn two_shots_preserve_protected_callbacks_and_forward_an_unrelated_request() {
+    let src = &format!(
+        r#"{COLLECT}
+act ask:
+    our get: () -> int
+our forward f = collect (f())
+our offered (f: _ -> [nd] _) = collect (f())
+our raw () = forward (\x -> nd::branch())
+our allowed () = offered (\x -> nd::branch())
+our other () = collect (if nd::branch(): ask::get() else: 0)
+catch raw(): nd::branch(), k -> k false
+allowed()
+my answer (x:[ask] _) = catch x: ask::get(), k -> answer (k 5)
+answer (other())"#
+    );
+    check(
+        src,
+        &[
+            ("collect", TYPE),
+            ("forward", "(() -> ['e] 'a) -> ['e] list 'a"),
+            ("offered", "(() -> ['e[nd]] 'a) -> ['e] list 'a"),
+            ("raw", "() -> [nd] list bool"),
+            ("allowed", "() -> list bool"),
+            ("other", "() -> [ask] list int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[false]", "[true, false]", "[5, 0]"]
+    );
+}
+
+#[test]
+fn both_explicit_and_selected_recursive_methods_get_a_scheme_without_callers() {
+    let defs = "our gather (x:[nondet] _) = nondet::list x
+our dot (x:[nondet] _) = x.list";
+    let ty = "'a [nondet, 'r] -> ['r] list 'a";
+    check(defs, &[("gather", ty), ("dot", ty)]);
+    let src = &format!(
+        r#"{defs}
+our first () = gather (if nondet::branch(): 1 else: 2)
+our second () = dot (if nondet::branch(): "one" else: nondet::reject())
+first()
+second()"#
+    );
+    check(
+        src,
+        &[
+            ("gather", ty),
+            ("dot", ty),
+            ("first", "() -> list int"),
+            ("second", "() -> list str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[1, 2]", r#"["one"]"#]
+    );
+
+    let src = "act nd:
+    our pick: () -> bool
+    our reject: () -> never
+    our list(x:[nd] _) = catch x:
+        pick(), k -> nd::list(k true) + nd::list(k false)
+        reject(), _ -> []
+        v -> [v]
+our relay (x:[nd] _) = nd::list x
+our collected () = (nd::pick()).list
+collected()";
+    check(src, &[("relay", TYPE), ("collected", "() -> list bool")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[true, false]"]
+    );
+    let pair = "our pair () = (nondet::branch()).list + (nondet::branch()).list
+pair()";
+    check(pair, &[("pair", "() -> list bool")]);
+    assert_eq!(
+        compile(pair).run(&mut Vec::new(), 128).unwrap(),
+        ["[true, false, true, false]"]
+    );
+}
+
+#[test]
+fn each_activation_has_one_fresh_list_center_and_both_resumptions_share_it() {
+    let src = &format!(
+        r#"{COLLECT}
+our a () = collect (if nd::branch(): 1 else: 2)
+our b () = collect (if nd::branch(): true else: nd::reject())
+our c () = collect (if nd::branch(): "text" else: 2)
+a()
+b()
+c()"#
+    );
+    check(
+        src,
+        &[
+            ("collect", TYPE),
+            ("a", "() -> list int"),
+            ("b", "() -> list bool"),
+            ("c", "() -> list (int | str)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[1, 2]", "[true]", r#"["text", 2]"#]
+    );
+    let src = "act q:
+    our get: () -> int
+our collect (x:[q] _) = catch x:
+    q::get(), k -> collect(k 1) + collect(k 2)
+    v -> [v]
+our both () = collect (q::get() * 10 + q::get())
+both()";
+    check(
+        src,
+        &[
+            ("collect", "'a [q, 'r] -> ['r] list 'a"),
+            ("both", "() -> list int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[11, 12, 21, 22]"]
+    );
+}
+
+#[test]
+fn returning_a_handler_preserves_the_computation_port_and_residual() {
+    let src = "our grab () = nondet::list
+our f () = (grab()) (nondet::branch())
+f()";
+    check(
+        src,
+        &[
+            ("grab", "() -> 'a [nondet, 'r] -> ['r] list 'a"),
+            ("f", "() -> list bool"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[true, false]"]
+    );
+}
+
+#[test]
+fn append_shares_one_center_and_only_open_bounds_can_widen() {
+    let src = "our add () = [1] + [true]
+add()";
+    check(src, &[("add", "() -> list (int | bool)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[1, true]"]
+    );
+    check(
+        "our add (xs:list int) (ys:list int) = xs + ys",
+        &[("add", "list int -> list int -> list int")],
+    );
+    let open = "our label (xs:list float) = [0] + xs\nlabel [7]";
+    check(open, &[("label", "list float -> list float")]);
+    assert_eq!(
+        compile(open).run(&mut Vec::new(), 128).unwrap(),
+        ["[0.0, 7.0]"]
+    );
+    for ty in ["bool", "rat", "float"] {
+        for bad in [
+            format!("our add (xs:list int) (ys:list {ty}) = xs + ys"),
+            format!("our add (xs:list {ty}) (ys:list int) = xs + ys"),
+            format!("my xs:list int = [1]\nmy ys:list {ty} = []\nxs + ys"),
+            format!("my xs:list int = [1]\nmy ys:list {ty} = xs + []\nys"),
+        ] {
+            let err = Prelude::standard()
+                .unwrap()
+                .compile_script(bad.clone().into())
+                .err()
+                .unwrap_or_else(|| panic!("{bad}"));
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{bad}");
+        }
+    }
+}
+
+#[test]
+fn constraints_reach_list_elements_and_reject_inconsistent_unused_definitions() {
+    check(
+        "our mix x = [1,x]\nour empty () = []",
+        &[("mix", "'a -> list ('a | int)"), ("empty", "() -> list 'a")],
+    );
+    let src = "my want (x:list int) = x
+my also (x:list bool) = x
+our split () = {my e = []; my f = e; my _ = want e; also f}
+split()";
+    check(src, &[("split", "() -> list bool")]);
+    for bad in [
+        "my nil () = []
+my want (x:list int) = x
+my also (x:list bool) = x
+our split () = {my e = nil(); my f = e; my _ = want e; also f}
+split()",
+        "our raw f = nondet::list (f())
+our wrong () : [] list bool = raw (\\x -> nondet::branch())",
+        "our bad () : [] list int = [true]",
+        "our bad () : int = [1]",
+        "our bad () : list int = 1",
+        "our bad () = [true] + 1",
+        "my want (xs:list int) = 0\nour bad () = want false",
+        "my want (xs:list int) = xs\nour bad (v:list rat) = want v",
+    ] {
+        let e = Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap_or_else(|| panic!("{bad}"));
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{bad}");
+    }
+}
