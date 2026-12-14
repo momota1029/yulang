@@ -674,6 +674,7 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Plan.bound
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.preserve
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.prefixBound
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.isolated
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.ordered
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.checked
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Source.typed

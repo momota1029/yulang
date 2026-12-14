@@ -142,6 +142,26 @@ theorem free {t : Tree n sig A} {ss} (src : Ordered h cost ss t)
     exact Tree.allRequests_bind _ _ _ ((zero cost _).mp (bound.resolve_left (by decide)))
       fun x => ih x (by omega)
 
+theorem clean (u : Tree n sig A) (quiet : u.AllRequests (fun o => cost o = 0)) (m : Nat) :
+    Safe h cost u m := by
+  induction u generalizing m with
+  | pure => trivial
+  | request o p f ih =>
+    exact ⟨Nat.le_trans (Nat.le_of_eq quiet.1) (Nat.zero_le _),fun x => ih x (quiet.2 x) _⟩
+
+/-- Capturing the only occurrence in this class consumes it. Arbitrary
+    fanout in the arm cannot make it reappear in its own suffix. -/
+theorem isolated (o : Occurrence n K) (p : sig.Payload o.key)
+    (k : sig.Response o.key → Tree n sig A) (cap : Capturable h.keys o)
+    (one : cost o = 1) (rest : ∀ x, (k x).AllRequests (fun u => cost u = 0)) :
+    Fits cost (.request o p k) 1 ∧ Fits cost (run h (.request o p k)) 0 := by
+  have both (x) := preserve h cost _ 0 (clean h cost _ (rest x) 0)
+  constructor
+  · right
+    exact ⟨Nat.le_of_eq one,fun x => by rw [one]; exact (zero cost _).mpr (rest x)⟩
+  · rw [run,ite_eq_left cap]
+    exact Plan.bound cost _ _ _ _ (fun x => (both x).1) (fun x => (both x).2) (.inl rfl)
+
 theorem ordered {ss} {t : Tree n sig A} (src : Ordered h cost ss t)
     (low : charge false ss < 2) : Safe h cost t (charge false ss) := by
   induction src with
@@ -150,14 +170,7 @@ theorem ordered {ss} {t : Tree n sig A} (src : Ordered h cost ss t)
     by_cases trigger : s.offers = true
     · have eq : charge false (s::ss) = charge true (s::ss) := by simp [charge,trigger]
       rw [eq] at low
-      have clean := free h cost (t := t.bind k) (.seq t k bound quiet rest) low
-      suffices z : ∀ u : Tree n sig A, u.AllRequests (fun o => cost o = 0) →
-          ∀ m, Safe h cost u m from z _ clean _
-      intro u
-      induction u with
-      | pure => exact fun _ _ => trivial
-      | request o p f rec =>
-        exact fun e _ => ⟨Nat.le_trans (Nat.le_of_eq e.1) (Nat.zero_le _), fun x => rec x (e.2 x) _⟩
+      exact clean h cost _ (free h cost (t := t.bind k) (.seq t k bound quiet rest) low) _
     · have no := Bool.eq_false_iff.mpr trigger
       simp only [charge,no,Bool.false_or,Bool.false_eq_true,↓reduceIte,Nat.one_mul] at low ⊢
       exact prefixBound h cost _ _ _ _ (quiet no) (bound.resolve_left (by omega))
