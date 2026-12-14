@@ -65,6 +65,7 @@ import Fresh.ScriptEscape
 import Fresh.ScriptDispatch
 import Fresh.LogicRest
 import Fresh.ScriptList
+import Fresh.ScriptCollect
 import Fresh.ScriptColumns
 import Fresh.ScriptSuffix
 import Fresh.ScriptOrder

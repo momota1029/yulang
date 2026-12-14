@@ -419,6 +419,11 @@ open Fresh
 #print axioms Fresh.ScriptList.read_merge
 #print axioms Fresh.ScriptList.center
 #print axioms Fresh.ScriptList.all_paths
+#print axioms Fresh.Effect.ScriptRows.Collect.residual
+#print axioms Fresh.Effect.ScriptRows.Collect.shielded
+#print axioms Fresh.Effect.ScriptRows.Collect.sound
+#print axioms Fresh.Effect.ScriptRows.Collect.exact
+#print axioms Fresh.Effect.ScriptRows.Collect.open_tail
 #print axioms Fresh.ScriptList.Columns.field
 #print axioms Fresh.ScriptList.Columns.unpack
 #print axioms Fresh.ScriptList.Columns.combine
