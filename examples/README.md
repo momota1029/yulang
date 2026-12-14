@@ -626,6 +626,25 @@ say (h (ask::get() * 10 + ask::get()))
 なければ元の引数と継続を外へ転送する。実行例と拒否例は
 [script_handlers.rs](../crates/yu-core/tests/script_handlers.rs) にある。
 
+`h (k e)` では、応答 `e` の評価を始める前に `h` を設置する。
+次の例で `next_value` が受け取る継続 `j` には、`k` に応答を渡して
+元の足し算を続けるところまでが含まれる。
+
+```yulang
+act ask:
+    our get: () -> int
+    our next_value: () -> int
+our h (x:[ask] _) = catch x:
+    ask::get(), k -> h (k (ask::next_value()))
+    ask::next_value(), j -> h (j 7)
+h (ask::get() + ask::get())
+```
+
+`h` の型は `'a [ask, 'r] -> ['r] 'a` で、二度とも `7` が返り、和は `14` になる。
+二つ目の腕を `j 7` に変えると、最初の `get` に応答した後の `get` は外へ出る。
+末尾の式を `catch h (ask::get() + ask::get()): ask::get(), k -> k 100`
+に変えると `107` が得られる。
+
 高階引数 `f: int -> [ask] int` を呼んだときは、呼び出し先の handler に
 `ask` の要求だけを見せる。行を省くと呼び出し元の要求を保護し、`[_]` なら
 全ての親を許す。別の関数に転送するときは、すでに通った境界の許可も必要になる。

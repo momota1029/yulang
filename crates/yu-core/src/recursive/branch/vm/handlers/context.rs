@@ -79,6 +79,7 @@ impl Pending {
                 owner,
                 mode: mode.clone(),
                 back: Some(Return {
+                    charged: false,
                     pc: *pc,
                     dest: h.value,
                     arm: Some(arm.clone()),

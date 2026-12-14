@@ -32,6 +32,7 @@ pub(super) use queue::QueueCase;
 mod recursive;
 mod reentry;
 pub(super) use reentry::Invocation;
+mod reply;
 mod shared;
 mod state;
 pub(super) use state::Bound;
@@ -48,6 +49,7 @@ pub(super) struct Effects {
     pub(super) crossings: usize,
     active: Vec<usize>,
     emitting_arms: Vec<(Rc<Template>, Node)>,
+    replies: HashMap<usize, reply::Sites>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
     origins: HashMap<usize, usize>,
@@ -363,12 +365,13 @@ impl Driver<'_> {
         env: &Env,
         k: &Resumption,
         arg: Data,
-        args: Option<Box<[usize]>>,
+        install: Option<reply::Install>,
         site: &Node,
     ) -> Check<Data> {
-        let wrap = args.is_some();
+        let wrap = install.is_some();
+        let reply::Install { args, begin } = install.unwrap_or_default();
         let answer = self.typed_port(arg, k.reply, site)?;
-        if matches!(answer, Port::Never) {
+        if matches!(answer, Port::Never) && begin.is_none() {
             return Ok(Data::Never(None));
         }
         self.effects.ports.answer(k, answer);
@@ -406,6 +409,9 @@ impl Driver<'_> {
         };
         let mut hidden = std::collections::BTreeSet::new();
         let pc = self.steps.len();
+        if let Some(entry) = begin {
+            self.steps[entry] = Step::Handler(Box::new(Control::BeginReply { end: pc }));
+        }
         if wrap {
             if let Some(sends) = &k.suffix.wrapped {
                 // Reinstallation restores the original visibility masks.
@@ -424,6 +430,9 @@ impl Driver<'_> {
                     .push((pc, k.operation));
             }
         } else {
+            if k.source.is_none() && self.effects.parents.contains_key(&k.owner) {
+                self.effects.note_shot(k, env, pc);
+            }
             for q in k.suffix.bare.iter() {
                 let parent = self.effects.catalog.ops[q.operation].mark.parent;
                 hidden.extend(
@@ -456,7 +465,7 @@ impl Driver<'_> {
             dest: dest.slot(),
             wrap,
             after: None,
-            args: args.unwrap_or_default(),
+            args,
         });
         // Forward the whole slot without opening the product or closure.
         // The caller opens it after the final join of all returning arms.

@@ -456,6 +456,107 @@ outer (h (ask::get() + more::get()))";
 }
 
 #[test]
+fn a_reinstalled_handler_starts_before_the_argument_of_the_resumption() {
+    let src = format!(
+        "{ASK}    our next_value: () -> int
+my h (x:[ask] _)=catch x:
+    ask::get(), k -> h (k (ask::next_value()))
+    ask::next_value(), j -> h (j 2) + h (j 3)
+h (ask::get()+ask::get())"
+    );
+    assert_eq!(run(&src).0, ["20"]);
+    let stop = src.replace("h (j 2) + h (j 3)", "9");
+    assert_eq!(run(&stop).0, ["9"]);
+    let abortive = stop
+        .replace("next_value: () -> int", "next_value: () -> never")
+        .replace("j -> 9", "_ -> 9");
+    assert_eq!(run(&abortive).0, ["9"]);
+    let one = src.replace("h (j 2) + h (j 3)", "h (j 7)");
+    assert_eq!(run(&one).0, ["14"]);
+    let cycle = one.replace("k (ask::next_value())", "k (ask::get())");
+    assert!(matches!(
+        compile(&cycle).unwrap().run(&mut Vec::new(), 8192),
+        Err(RunError::Timeout)
+    ));
+}
+
+#[test]
+fn a_bare_shot_in_the_reply_forwards_the_remainder_of_both_computations() {
+    let first = "    ask::get(), k -> h (k (ask::next_value()))";
+    let second = "    ask::next_value(), j -> j 7";
+    for arms in [format!("{first}\n{second}"), format!("{second}\n{first}")] {
+        let src = format!(
+            "{ASK}    our next_value: () -> int
+my h (x:[ask] _)=catch x:
+{arms}
+h (ask::get())"
+        );
+        assert_eq!(run(&src).0, ["7"]);
+        for (twice, op) in [
+            (
+                src.replace("h (ask::get())", "h (ask::get()+ask::get())"),
+                "get",
+            ),
+            (
+                src.replace(
+                    "k (ask::next_value())",
+                    "k (ask::next_value()+ask::next_value())",
+                ),
+                "next_value",
+            ),
+        ] {
+            assert!(matches!(
+                compile(&twice).err().unwrap().cause,
+                Cause::Unhandled(_)
+            ));
+            let outside = twice.replace("\nh (ask::", "\ncatch h (ask::");
+            assert_eq!(
+                run(&format!("{outside}: ask::{op}(), f -> f 100")).0,
+                ["107"]
+            );
+        }
+    }
+}
+
+#[test]
+fn each_interruption_in_a_chain_passes_the_original_suffix_to_a_nested_catch() {
+    let src = format!(
+        "{ASK}    our next_value: () -> int
+    our again: () -> int
+my h (x:[ask] _)=catch x:
+    ask::again(), z -> catch z 8: ask::get(), u -> u 3
+    ask::get(), k -> h (k (ask::next_value()))
+    ask::next_value(), j -> h (j (ask::again()))
+h (ask::get()+ask::get())"
+    );
+    assert_eq!(run(&src).0, ["11"]);
+    let third = src.replace("+ask::get()", "+ask::get()+ask::get()");
+    assert!(matches!(
+        compile(&third).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+}
+
+#[test]
+fn another_parent_can_resume_on_either_side_of_the_local_request() {
+    for expression in [
+        "more::get()+ask::next_value()",
+        "ask::next_value()+more::get()",
+    ] {
+        let src = format!(
+            "{ASK}    our next_value: () -> int
+act more:
+    our get: () -> int
+my h (x:[ask] _)=catch x:
+    ask::get(), k -> h (k ({expression}))
+    ask::next_value(), j -> h (j 7)
+catch h (ask::get()): more::get(), t -> t 1 + t 2"
+        );
+        assert_eq!(run(&src).0, ["17"]);
+    }
+}
+
+#[test]
 fn normal_returns_use_case_coverage_but_partial_operations_still_forward() {
     assert_eq!(
         ask("catch true:

@@ -40,7 +40,7 @@ impl Reinstall {
         action: &[Occurrence],
         op: usize,
     ) -> Suffix {
-        let bare = graph.residual(action, op);
+        let bare = graph.residual(action, op, graph.owner);
         let reenters = bare
             .iter()
             .any(|q| self.handled.contains(&q.operation) && !q.hidden.contains(&graph.owner));

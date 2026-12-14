@@ -13,6 +13,7 @@ mod guard;
 mod host;
 mod once;
 mod reentry;
+mod reply;
 mod selected;
 mod shared;
 mod state;
@@ -127,7 +128,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -234,6 +235,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     for_in::check(prelude, &mut proof);
     state::check(prelude, &mut proof);
     context::check(prelude, &mut proof);
+    reply::check(prelude, &mut proof);
     shared::check(prelude, &mut proof);
     branches::check(prelude, &mut proof);
     selected::check(prelude, &mut proof);

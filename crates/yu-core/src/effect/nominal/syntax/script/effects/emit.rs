@@ -364,6 +364,8 @@ impl Driver<'_> {
         } else {
             Vec::new()
         };
+        self.close_replies(owner, &spec, &mut action, &suffixes, arm_start);
+        self.defer_shots(owner, &action, yield_pc, &covered);
         let arm_end = self.effects.sends.len();
         let mut families = Vec::new();
         if let Some(uses) = self.effects.recursive.remove(&owner) {

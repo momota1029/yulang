@@ -97,6 +97,10 @@ impl Effects {
         for &(op, _, _) in &spec.operations {
             self.ports.group(owner, op, &self.catalog.ops[op]);
         }
+        self.link_action(owner, action);
+    }
+
+    pub(super) fn link_action(&mut self, owner: usize, action: &[Occurrence]) {
         for q in action {
             if let Some(&group) = self.ports.groups.get(&(owner, q.operation))
                 && !q.hidden.contains(&owner)

@@ -450,6 +450,17 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Context.Windows.principal
 #print axioms Fresh.Effect.ScriptRows.Context.Windows.accumulate
 #print axioms Fresh.Effect.ScriptRows.Context.Windows.link
+#print axioms Fresh.Effect.ScriptRows.Reply.install
+#print axioms Fresh.Effect.ScriptRows.Reply.immediate
+#print axioms Fresh.Effect.ScriptRows.Reply.move_bind
+#print axioms Fresh.Effect.ScriptRows.Reply.correspondence
+#print axioms Fresh.Effect.ScriptRows.Reply.sound
+#print axioms Fresh.Effect.ScriptRows.Reply.Source.step
+#print axioms Fresh.Effect.ScriptRows.Reply.Source.solves
+#print axioms Fresh.Effect.ScriptRows.Reply.Source.unique
+#print axioms Fresh.Effect.ScriptRows.Reply.Source.execution
+#print axioms Fresh.Effect.ScriptRows.Reply.Source.principal
+#print axioms Fresh.Effect.ScriptRows.Reply.Source.source_principal
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

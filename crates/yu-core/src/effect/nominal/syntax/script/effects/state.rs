@@ -326,8 +326,12 @@ impl Driver<'_> {
                 let value = local.names.remove(name).ok_or_else(|| mismatch(site))?;
                 self.rebind(dest, value, &mut args, site)?;
             }
-            let reply = self.argument(&mut env.clone(), &mut &[actual][..], site)?;
-            let v = self.resume(env, k, reply, Some(args.into()), site)?;
+            let (reply, begin) = self.reply(env, k, actual, site)?;
+            let install = reply::Install {
+                args: args.into(),
+                begin,
+            };
+            let v = self.resume(env, k, reply, Some(install), site)?;
             return self.weak_use(b.weak, false, v, site);
         }
         let value = self.enter_handler(env, local, spec, site, |d, e| {

@@ -220,6 +220,26 @@ const askState = "act ask:\n    our get: () -> int\n";
 const shallow = "'a ['r[ask]] -> int -> ['r] ('a | int)";
 const closed = "any [ask, 'r] -> int -> ['r] int";
 const handlers = [
+    // The delimiter around k starts before the reply is computed.
+    ...[
+        ["h (j 7)", "ask::get()", "g ()", "'a [ask, 'r] -> ['r] 'a", "() -> int"],
+        ["h (j 7)", "ask::get()+ask::get()", "g ()", "'a [ask, 'r] -> ['r] 'a", "() -> int"],
+        ["h (j 2) + h (j 3)", "ask::get()+ask::get()", "g ()", "'a [ask, 'r] -> ['r] 'a where 'a: Add", "() -> int"],
+        ["j 7", "ask::get()+ask::get()", "catch g(): ask::get(), k -> k 100", "'a ['r[ask]] -> ['r, ask] 'a", "() -> [ask] int"],
+        ["catch j 7: ask::get(), m -> m 12", "ask::get()+ask::get()", "g ()", "'a ['r[ask]] -> ['r, ask] 'a", "() -> [ask] int"],
+    ].map(([arm, action, run, h, g]) => [askState + `    our next_value: () -> int
+our h (x:[ask] _)=catch x:
+    ask::get(), k -> h (k (ask::next_value()))
+    ask::next_value(), j -> ${arm}
+our g ()=h (${action})
+${run}`, [["h", h], ["g", g]]]),
+    [askState + `    our next_value: () -> int
+our h(x:[ask] _,n:int)=catch x:
+    ask::get(), k -> h(k (ask::next_value()+n), n+1)
+    ask::next_value(), j -> h(j n,n+1)
+    v -> v*10+n
+our g ()=h(ask::get(),2)
+g ()`, [["h", "('a & float) [ask, 'r] -> int -> ['r] ('a | int)"], ["g", "() -> int"]]],
     // Within the arm, open the returned function before deciding
     // whether to call it again, forward it or return a new function.
     ...[

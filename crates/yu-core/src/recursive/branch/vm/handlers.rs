@@ -10,6 +10,7 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 mod call;
 mod context;
+mod reply;
 pub(crate) use call::Call;
 mod queue;
 pub(crate) use queue::ListStep;
@@ -30,6 +31,10 @@ pub(crate) enum Op {
     Perform(Send),
     Yield(usize),
     Pass(usize),
+    // Install the target of a wrapped resume before its answer is evaluated.
+    BeginReply {
+        end: usize,
+    },
     Resume {
         owner: usize,
         source: Option<usize>,
@@ -228,6 +233,13 @@ impl Op {
                             }))
             }
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
+            Self::BeginReply { end } => {
+                let Some(Step::Handler(op)) = steps.get(*end) else {
+                    return false;
+                };
+                matches!(op.as_ref(), Self::Resume { owner, wrap: true, source: None, after: None, .. }
+                    if pc < *end && scope(*owner).is_some_and(|h| *end < h.after && h.snapshot))
+            }
             Self::Resume {
                 owner,
                 source,
@@ -305,6 +317,7 @@ enum Mode {
     Active,
     Value,
     Pending(context::Pending),
+    Reply(Rc<reply::Reply>),
     Answer(Rc<Capture>),
     Shallow {
         detached: bool,
@@ -314,6 +327,7 @@ enum Mode {
 
 #[derive(Clone)]
 struct Return {
+    charged: bool,
     pc: usize,
     dest: Option<usize>,
     // Only recursive installations can reenter the same arm's code.
@@ -334,6 +348,7 @@ pub(super) struct Capture {
 #[derive(Clone)]
 struct Request {
     send: usize,
+    calls: usize,
     restores_arm: bool,
     above: Saved<Frame>,
     hidden: Vec<usize>,
@@ -474,6 +489,7 @@ impl Runtime {
     fn answer(&self, owner: usize) -> Option<Rc<Capture>> {
         self.frames.frames().find_map(|frame| match &frame.mode {
             Mode::Answer(k) if frame.owner == owner => Some(k.clone()),
+            Mode::Reply(p) if frame.owner == owner => Some(p.resume.clone()),
             _ => None,
         })
     }
@@ -503,10 +519,12 @@ impl Runtime {
                 Some(pc)
             }
             Op::Procedure(h) => Some(h.after),
+            Op::BeginReply { end } => self.begin_reply(*end, pc, steps, cells, choices),
             Op::Invoke(call) => call.execute(self, pc, steps, cells, choices),
             Op::Perform(q) => self.dispatch(
                 Request {
                     send: pc - 1,
+                    calls: 0,
                     restores_arm: false,
                     above: Saved::default(),
                     hidden: Vec::new(),
@@ -544,6 +562,9 @@ impl Runtime {
                 after,
                 args,
             } => {
+                if *wrap && self.is_reply(*owner, pc) {
+                    return self.finish_reply(*owner, *answer, steps, cells, choices);
+                }
                 let saved = match source {
                     Some(i) => {
                         let Slot::Answer(k) = cells.get(*i)? else {
@@ -591,6 +612,7 @@ impl Runtime {
                         None
                     };
                     Some(Return {
+                        charged: false,
                         caller,
                         pc: next,
                         dest: *dest,
@@ -614,7 +636,7 @@ impl Runtime {
                 if let Some(snapshot) = window {
                     self.restore_context(*owner, pc, snapshot, &saved.request.above);
                 } else {
-                    self.frames.restore(&saved.request.above);
+                    self.restore_reply(*owner, h, &saved.request.above, cells)?;
                 }
                 if let Some(locals) = &saved.locals {
                     locals.restore(cells, choices);
@@ -702,6 +724,9 @@ impl Runtime {
             let frame = window.first();
             let id = frame.owner;
             let h = table(steps, id)?;
+            if let Mode::Reply(p) = &frame.mode {
+                p.suspend(h, &mut request, cells, choices)?;
+            }
             if matches!(frame.mode, Mode::Pending(_)) {
                 request.restores_arm = true;
             }
@@ -757,7 +782,7 @@ impl Runtime {
                 } else {
                     None
                 };
-                let pending = choices.cut(id, request.detached.len())?;
+                let pending = choices.cut(id, request.detached.len() + request.calls)?;
                 put(clause.payload, request.payload.clone(), cells, choices)?;
                 let capture = Capture {
                     owner: id,
@@ -772,6 +797,9 @@ impl Runtime {
                     back: frame.back.clone(),
                 });
                 return Some(clause.entry);
+            }
+            if frame.back.as_ref().is_some_and(|b| b.charged) {
+                request.calls += 1;
             }
             start = 0;
             request.above = request.above.cons(window);
@@ -788,6 +816,9 @@ fn deliver(
 ) -> Option<usize> {
     let value = read(result, cells);
     if let Some(back) = frame.back {
+        if back.charged {
+            choices.leave()?;
+        }
         if let Some((_, parent)) = back.caller {
             parent.restore(cells, choices);
         }

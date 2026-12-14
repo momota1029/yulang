@@ -1257,6 +1257,28 @@ CLI の通常のコード生成では、この形式の再設置はまだ使え�
 Rust の構文木からの取り出し、VM の命令への変換、整数型の選択と演算の
 正しさはこの証明に含まれない。
 
+[ScriptReply](ScriptReply.lean) は `h (k e)` の応答 `e` を評価中に操作が起きる場合を扱う。
+`install` は任意の要求木について、応答の残りを `k` につないでから処理することと、
+先に `h` を設置して応答から処理することの一致を示す。`sound` は
+`StateRows.Program` の検査を前提に、応答と再開先の行の和に対する上界を与える。
+
+`Reply.Source` が扱うのは引数が unit、応答が自然数の二つの操作と、
+通常の値をそのまま返す handler である。第一の腕は `h (k (p::op()))`、
+第二の腕は `p::op` を受けて `StateRows.Source.Expr` を実行する。
+`solves` と `unique` はこの再帰的な評価規則の解の存在と一意性を示す。
+両方の操作を行から除き、腕が外へ出す操作がない場合、`source_principal` は
+任意の入力行と評価規則の解について、結果を覆う最小の行が制約の最小解と一致することを示す。
+保護された操作は残る。
+
+[宣言の取り出し](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state/reply.rs)
+は要求先と腕の操作を別々に記録する。
+[照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/reply.rs)
+は、呼び出しの有無で宣言と行の報告が変わらないことを調べ、通常の VM で
+一回の再開、二回の再開、継続の破棄を試す。各結果を Lean でも検査する。
+Rust の抽出処理、[再開の後に残る行の計算](../../crates/yu-core/src/effect/nominal/syntax/script/effects/reply.rs)、
+[VM のフレーム操作](../../crates/yu-core/src/recursive/branch/vm/handlers/reply.rs)
+と要求木の一般の対応は未証明である。
+
 [ScriptStored](ScriptStored.lean) は、計算で得た一つの handler を複数の箇所で
 使う場合に、各箇所の入力行を共有する。`Report.shared_exact` は、共有後の結果が
 各箇所の結果と腕で発生する要求の和であることを示す。使う箇所が空でも腕の要求は

@@ -258,15 +258,19 @@ impl Loop {
 }
 
 impl Effects {
+    pub(super) fn callers(&self) -> impl Iterator<Item = usize> + '_ {
+        self.tails
+            .iter()
+            .filter(|frame| frame.transferable)
+            .map(|frame| frame.entry - 1)
+    }
+
     pub(super) fn denied_callers<'a>(
         &'a self,
         env: &'a Env,
         parent: u64,
     ) -> impl Iterator<Item = usize> + 'a {
-        self.tails
-            .iter()
-            .filter(|frame| frame.transferable)
-            .map(|frame| frame.entry - 1)
+        self.callers()
             .filter(move |id| !env.visible.admits(*id, parent))
     }
 

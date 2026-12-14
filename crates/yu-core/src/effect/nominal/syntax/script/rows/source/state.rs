@@ -5,10 +5,15 @@
 use super::*;
 use crate::effect::nominal::syntax::{children, expressions::strip};
 mod installs;
+mod reply;
 mod selection;
 
 pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
     if let ([scheme], [f]) = (schemes.as_mut_slice(), fs) {
+        scheme.reply_report = scheme
+            .state_report
+            .as_deref()
+            .and_then(|g| reply::read(d, f, g));
         scheme.context_report = scheme
             .state_report
             .as_deref()

@@ -37,6 +37,24 @@ h 4 (ask::get()) 5"
 }
 
 #[test]
+fn an_interrupted_reply_reads_the_old_state_and_reinstalls_the_new_one_per_shot() {
+    let src = format!(
+        "{ASK}    our next_value: () -> int
+my h(x:[ask] _,n:int)=catch x:
+    ask::get(), k -> h(k (ask::next_value()+n), n+1)
+    ask::next_value(), j -> h(j n,n+1) + h(j (n+1),n+2)
+    v -> v*10+n
+h(ask::get(),2)"
+    );
+    // The two reply values are 3+2 and 4+2. The final states are 4 and 5.
+    assert_eq!(run(&src).0, ["119"]);
+    assert_eq!(
+        run(&src.replace("h(j n,n+1) + h(j (n+1),n+2)", "j n")).0,
+        ["5"]
+    );
+}
+
+#[test]
 fn two_shots_restore_the_caller_before_the_next_use_and_after_return() {
     let src = format!(
         "{ASK}my h(x: [ask] _, n: int) = catch x:

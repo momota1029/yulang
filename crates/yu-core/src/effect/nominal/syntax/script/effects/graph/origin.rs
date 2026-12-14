@@ -105,13 +105,14 @@ impl Origin {
         graph: &Rc<Graph>,
         sends: &[Occurrence],
         op: usize,
+        handler: usize,
         starts: &HashSet<usize>,
         live: &[bool],
     ) -> Rc<[Occurrence]> {
         let routes = Frame::new(
             op,
             sends.iter().enumerate().map(|(i, q)| Route::new(i, q)),
-            |i| sends[i].operation == op && !sends[i].hidden.contains(&graph.owner),
+            |i| sends[i].operation == op && !sends[i].hidden.contains(&handler),
             |pc| starts.contains(&pc),
             |pc| live[pc - graph.owner],
             Some(graph),

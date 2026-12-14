@@ -35,6 +35,7 @@ impl Routes {
         clauses: &[Clause],
         covered: &HashSet<usize>,
     ) {
+        self.intercepted.clear();
         let ops: HashSet<_> = clauses.iter().map(|c| c.operation).collect();
         let hit = |q: &Occurrence| ops.contains(&q.operation) && !q.hidden.contains(&owner);
         let escapes = |q: &Occurrence| !covered.contains(&q.operation) || q.hidden.contains(&owner);
@@ -76,6 +77,18 @@ pub(super) struct Graph {
 }
 
 impl Graph {
+    // Each vertex stands for one already published suffix. Keep the
+    // alternatives at separate PCs so cuts can still see their order.
+    pub(super) fn publish_suffixes(edges: Vec<Vec<usize>>, sends: &mut Vec<Occurrence>) {
+        let g = Self {
+            owner: 0,
+            end: edges.len(),
+            edges,
+            gates: HashMap::new(),
+        };
+        Origin::publish(Rc::new(g), sends);
+    }
+
     pub fn action(
         owner: usize,
         steps: &[Step],
@@ -221,16 +234,21 @@ impl Graph {
 
     // ScriptSuffix.exact. Start strictly after each intercepted request.
     // Share this traversal across all arms of a given operation.
-    pub fn residual(self: &Rc<Self>, action: &[Occurrence], id: usize) -> Rc<[Occurrence]> {
+    pub fn residual(
+        self: &Rc<Self>,
+        action: &[Occurrence],
+        id: usize,
+        handler: usize,
+    ) -> Rc<[Occurrence]> {
         let intercepted: HashSet<_> = action
             .iter()
-            .filter(|q| q.operation == id && !q.hidden.contains(&self.owner))
+            .filter(|q| q.operation == id && !q.hidden.contains(&handler))
             .map(|q| q.pc)
             .collect();
         if intercepted.is_empty() {
             return Rc::from([]);
         }
         let live = self.successors(intercepted.iter().copied());
-        Origin::suffix(self, action, id, &intercepted, &live)
+        Origin::suffix(self, action, id, handler, &intercepted, &live)
     }
 }
