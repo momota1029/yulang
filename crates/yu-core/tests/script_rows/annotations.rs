@@ -1,0 +1,88 @@
+//! §4.2. Declared value types survive generalization and reopening.
+//! T3 checks the body without fixing the effect row.
+use super::*;
+
+#[test]
+fn both_sides_of_an_arrow_expose_the_converted_value() {
+    let src = "our constant x: float = 1
+our identity (x:float) = x
+our widen (x:int):float = x
+our a () = constant true
+our b () = identity 2
+our c () = widen 3
+a()
+b()
+c()";
+    check(
+        src,
+        &[
+            ("constant", "any -> float"),
+            ("identity", "float -> float"),
+            ("widen", "int -> float"),
+            ("a", "() -> float"),
+            ("b", "() -> float"),
+            ("c", "() -> float"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["1.0", "2.0", "3.0"]
+    );
+}
+
+#[test]
+fn a_record_result_checks_its_fields_and_hides_the_extra_width() {
+    let src = "our wrap x: {x:float} = {x:x,y:2}
+our out () = (wrap 1).x
+out()";
+    check(
+        src,
+        &[("wrap", "float -> {x: float}"), ("out", "() -> float")],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["1.0"]);
+}
+
+#[test]
+fn computation_and_callback_rows_survive_a_scalar_cast() {
+    let src = "act ask:
+    our get: () -> int
+our lift (a: [ask] int): [ask] float = a
+our via () = lift (ask::get())
+our call (g: int -> [ask] float) = g 1
+our get x = ask::get()
+our invoked () = call get
+our pure () = call (\\x -> x)
+catch via(): ask::get(), k -> k 1
+catch invoked(): ask::get(), k -> k 2
+pure()";
+    check(
+        src,
+        &[
+            ("lift", "int ['r[ask]] -> ['r] float"),
+            ("via", "() -> [ask] float"),
+            ("call", "(int -> ['e[ask]] float) -> ['e] float"),
+            ("get", "any -> [ask] int"),
+            ("invoked", "() -> [ask] float"),
+            ("pure", "() -> float"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["1.0", "2.0", "1.0"]
+    );
+}
+
+#[test]
+fn the_check_survives_removing_the_alias_from_the_result() {
+    let prelude = Prelude::standard().unwrap();
+    for src in [
+        "our bad (x:float): int = x",
+        "our bad (x:float) = if x: 1 else: 0",
+        "our widen x:float = x\nour bad () = widen true",
+        "our widen x:float = 1\nour narrow (n:int) = n\nour bad () = narrow (widen true)",
+        "our widen x:{x:float} = {x:x,}\nour bad () = widen true",
+    ] {
+        let e = prelude.compile_script(src.into()).err().expect(src);
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{src}");
+    }
+}

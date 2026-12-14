@@ -234,9 +234,7 @@ impl Boundary {
             if !pos && !g.enum_sites.contains_key(&i) {
                 return None;
             }
-            if pos || g.ports[*item].upper != Some(g.ports[*item].lower) {
-                self.scan(g, *item, pos, left, depth + 1)?;
-            }
+            self.scan(g, *item, pos, left, depth + 1)?;
         } else if let Some(&item) = g.lists.get(&i) {
             // A fixed element type contributes its lower bound, never
             // a free parameter in the result of concatenation.
@@ -285,7 +283,9 @@ impl Boundary {
                 }
             }
         } else if !pos {
-            self.values.entry(g.value_root(i)).or_default().push(i);
+            if !g.ports[i].annotated {
+                self.values.entry(g.value_root(i)).or_default().push(i);
+            }
         } else if !g.product_bounds.is_empty() {
             let mut products = Vec::new();
             visit(
@@ -343,13 +343,7 @@ impl Boundary {
                 Box::new(self.read(g, a.output, pos)),
             )
         } else if let Some((head, item)) = g.variants.get(&i) {
-            let payload = &g.ports[*item];
-            let ty = if pos && payload.upper == Some(payload.lower) {
-                Ty::Output(Vec::new(), payload.lower)
-            } else {
-                self.read(g, *item, pos)
-            };
-            Ty::Enum(head.clone(), Box::new(ty))
+            Ty::Enum(head.clone(), Box::new(self.read(g, *item, pos)))
         } else if let Some(&center) = g.lists.get(&i) {
             let upper = g.ports[center].upper;
             let mut item = self.read(g, center, true);

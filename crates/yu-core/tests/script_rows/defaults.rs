@@ -354,7 +354,7 @@ outer (explicit())"
         src,
         &[
             ("accept", "{x?: any} -> 'a [ask, 'r] -> ['r] ('a | int)"),
-            ("relay", "('a & int) [ask, 'r] -> ['r] ('a | int)"),
+            ("relay", "int [ask, 'r] -> ['r] int"),
             ("explicit", "() -> int"),
         ],
     );

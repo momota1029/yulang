@@ -238,7 +238,7 @@ fn explicit_optional_type_allows_absence_in_case_and_catch() {
 read_port {{}}
 read_port {{port:12,}}"
         );
-        check(&src, &[("read_port", "{port?: ('a & int)} -> ('a | int)")]);
+        check(&src, &[("read_port", "{port?: int} -> int")]);
         assert_eq!(
             compile(&src).run(&mut Vec::new(), 128).unwrap(),
             ["80", "12"]

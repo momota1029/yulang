@@ -93,10 +93,7 @@ fn annotated_value_matches_share_the_record_shape() {
 f {}
 f {child:{x:4,},}";
     let (definition, _) = src.split_once("\nf ").unwrap();
-    check(
-        definition,
-        &[("f", "{child?: {x: ('a & int)}} -> ('a | int)")],
-    );
+    check(definition, &[("f", "{child?: {x: int}} -> int")]);
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["99", "4"]);
 }
 

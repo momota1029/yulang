@@ -139,12 +139,10 @@ pub(super) fn component(
                             };
                             let f = g.callable(id);
                             if let Some(input) = cb.input {
-                                g.require(f.input, input);
-                                let sample = g.literal(input);
-                                g.flow(sample, f.input);
+                                g.annotate(f.input, input);
                             }
                             if let Some(output) = cb.output {
-                                g.require(f.output, output);
+                                g.annotate(f.output, output);
                             }
                             if !matches!(cb.grant.permission, Permission::Hidden) {
                                 g.grants.insert(f.latent, cb.grant);
@@ -160,7 +158,7 @@ pub(super) fn component(
                             } else if let Some(item) = list_item(d, &ty) {
                                 g.pin_list(id, item, true);
                             } else if let Some(b) = result_bound(d, &ty)? {
-                                g.require(id, b);
+                                g.annotate(id, b);
                             }
                             let r = g.row();
                             g.computations.insert(id, r);
@@ -172,7 +170,7 @@ pub(super) fn component(
                         } else if let Some(item) = list_item(d, &ty) {
                             g.pin_list(id, item, true);
                         } else {
-                            g.require(id, primitive(d, &ty)?);
+                            g.annotate(id, primitive(d, &ty)?);
                         }
                     }
                     if name != "_" && params.insert(name, id).is_some() {
@@ -196,7 +194,7 @@ pub(super) fn component(
                 } else if let Some(item) = list_item(d, ty) {
                     g.pin_list(result, item, false);
                 } else if let Some(b) = result_bound(d, ty)? {
-                    g.require(result, b);
+                    g.annotate(result, b);
                 }
             } else if let Ok(group) = one(ty, K::NamedRecordType) {
                 products::annotate(d, &mut g, result, group, false)?;
@@ -205,7 +203,7 @@ pub(super) fn component(
             } else if let Some(item) = list_item(d, ty) {
                 g.pin_list(result, item, false);
             } else {
-                g.require(result, primitive(d, ty)?);
+                g.annotate(result, primitive(d, ty)?);
             }
         }
         let mut root = result;

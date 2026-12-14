@@ -11,7 +11,7 @@ pub(super) fn annotate(
     input: bool,
 ) -> Option<()> {
     let signature = effects::packet::Payload::product(&group, d.types_at(&group)).ok()?;
-    shape(g, id, &signature, false)?;
+    columns(g, id, &signature, Mode::Annotation)?;
     if input {
         // The body must admit every well-typed value, including all
         // combinations of missing fields at each level.
@@ -30,7 +30,28 @@ pub(super) fn shape(
     signature: &effects::packet::Payload,
     provided: bool,
 ) -> Option<()> {
+    columns(
+        g,
+        id,
+        signature,
+        if provided {
+            Mode::Provided
+        } else {
+            Mode::Demand
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Provided,
+    Demand,
+    Annotation,
+}
+
+fn columns(g: &mut Graph, id: Id, signature: &effects::packet::Payload, mode: Mode) -> Option<()> {
     use effects::packet::{Column, Payload};
+    let provided = matches!(mode, Mode::Provided);
     let mut fields = Product::new();
     let mut visit = |key: Field, col: &Column| {
         if col.optional {
@@ -38,13 +59,17 @@ pub(super) fn shape(
         }
         let item = if let Some(nested) = col.nested() {
             let port = g.port();
-            shape(g, port, nested, provided)?;
+            columns(g, port, nested, mode)?;
             port
         } else if provided {
             g.literal(col.bound()?)
         } else {
             let port = g.port();
-            g.require(port, col.bound()?);
+            if matches!(mode, Mode::Annotation) {
+                g.annotate(port, col.bound()?);
+            } else {
+                g.require(port, col.bound()?);
+            }
             port
         };
         fields.insert(key, item);

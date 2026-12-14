@@ -48,6 +48,20 @@ assert.deepEqual(collected.types, [
 ]);
 assert.deepEqual(collected.roots, ["[1, 2]", "[1, true]"]);
 assert.deepEqual(JSON.parse(playground.rerun(collector)).types, collected.types);
+const annotated = `our first (x:[nondet] int): opt float = x.once
+our success () = first (if nondet::branch(): 3 else: 4)
+our empty () = first (nondet::reject())
+success()
+empty()`;
+for (const result of [run(annotated), JSON.parse(playground.rerun(annotated))]) {
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["first", "int [nondet, 'r] -> ['r] opt float"],
+        ["success", "() -> opt float"],
+        ["empty", "() -> opt float"],
+    ]);
+    assert.deepEqual(result.roots, ["opt::just 3.0", "opt::nil"]);
+}
 assert.ok(run("my a:list int = [1]\nmy b:list rat = [1/2]\na + b").error);
 const products = run(`act ask:
     our get: () -> int

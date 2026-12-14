@@ -18,6 +18,7 @@ pub(super) struct Arrow {
 struct Port {
     arrow: Option<Arrow>,
     needs_arrow: bool,
+    annotated: bool,
     lower: Bound,
     upper: Option<Bound>,
     before: Vec<Id>,
@@ -267,6 +268,15 @@ impl Graph {
     pub fn require(&mut self, i: Id, b: Bound) {
         let p = &mut self.ports[i];
         p.upper = Some(p.upper.map_or(b, |a| a.meet(b)));
+    }
+
+    // §4.2. Every caller sees the declared value type. Unlike an
+    // inferred demand it is also a source, including in a cycle.
+    pub fn annotate(&mut self, i: Id, b: Bound) {
+        self.require(i, b);
+        let port = &mut self.ports[i];
+        port.lower = port.lower.join(b);
+        port.annotated = true;
     }
 
     pub fn effect_receiver(&self, i: Id) -> bool {
@@ -539,8 +549,8 @@ impl Graph {
     pub fn enum_bound(&mut self, id: Id, head: Head, bound: Bound) {
         // §4.2. The payload is checked against the annotation and
         // exported at that type, even for a nullary alternative.
-        let item = self.literal(bound);
-        self.require(item, bound);
+        let item = self.port();
+        self.annotate(item, bound);
         self.variants.insert(id, (head, item));
         self.enum_sites.insert(id, false);
     }
@@ -585,11 +595,18 @@ impl Graph {
             }
         }
         self.propagate();
-        Some(
-            self.ports
-                .iter()
-                .all(|p| p.upper.is_none_or(|u| p.lower.meet(u) == p.lower)),
-        )
+        for p in &mut self.ports {
+            if p.upper.is_some_and(|u| p.lower.meet(u) != p.lower) {
+                return Some(false);
+            }
+            if p.annotated {
+                // Annotations.models. All producers already received
+                // the cap. Project the converted value, keeping the
+                // signed row graph and the producers' checks intact.
+                p.before.clear();
+            }
+        }
+        Some(true)
     }
 }
 #[cfg(test)]
