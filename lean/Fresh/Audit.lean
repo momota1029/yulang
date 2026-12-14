@@ -473,6 +473,10 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.CallbackState.Transfer.reinstall
 #print axioms Fresh.Effect.ScriptRows.CallbackState.Transfer.Report.holds_iff
 #print axioms Fresh.Effect.ScriptRows.CallbackState.Transfer.Report.resume
+#print axioms Fresh.Effect.ScriptRows.CallbackState.Routing.Table.step
+#print axioms Fresh.Effect.ScriptRows.CallbackState.Routing.Table.dispatch
+#print axioms Fresh.Effect.ScriptRows.CallbackState.Routing.Table.residual
+#print axioms Fresh.Effect.ScriptRows.CallbackState.Routing.Table.exact
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

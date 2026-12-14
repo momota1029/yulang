@@ -229,7 +229,26 @@ our h(f${grant}, x:[ask] _)=catch x:
 ${relay ? "my relay f=h(f,ask::get())\nour g ()=relay ask_more" : "our g ()=h(ask_more,ask::get())"}
 catch g (): ask::next_value(), j -> j 42`;
 }
+function exchange(params, action) {
+    return askState + `    our more: () -> int
+my left ()=ask::more()+1
+my right ()=ask::more()+2
+our h(${params},x:[ask] _)=catch x:
+    ask::get(), k -> h(g,f,k (f ()))
+    ask::more(), j -> h(f,g,j 7)
+our run ()=h(left,right,${action})
+catch run(): ask::more(),j -> 42`;
+}
+const firstGranted = "f: () -> [ask] int,g";
+const secondGranted = "f,g: () -> [ask] int";
+const exchanged = (a, b) => [["h", `(() -> ['e${a}] int) -> (() -> ['e1${b}] int) -> 'a [ask, 'r] -> ['e, 'r, 'e1] 'a`],
+    ["run", "() -> [ask] int"]];
 const handlers = [
+    [exchange(firstGranted, "ask::get()"), exchanged("[ask]", "")],
+    ...["f: int -> [ask] int,g", "f,g: int -> [ask] int"].map(params => [askState + `my h(${params},x:[ask] _)=catch x:
+    ask::get(), k -> h(g,f,k (f 5))
+our run a b=h((\\x -> x+a),(\\x -> x+b),ask::get()*100+ask::get())
+(run 1 2, run 3 4)`, [["run", "int -> int -> int"]]]),
     ...["[ask]", "[_]"].map(mask => [callbackReply(": () -> " + mask + " int"),
         [["h", callbackType(mask)], ["g", "() -> int"]]]),
     [askState + `    our next_value: () -> int
@@ -550,6 +569,19 @@ for (const [source, mask] of [[callbackReply(""), ""], [callbackReply(": () -> [
     assert.deepEqual(baseline.results.map(r => r.value), ["7"]);
     checkCurrent(source, ["42"], [["h", callbackType(mask)], ["g", "() -> [ask] int"]]);
 }
+// A swap crosses both contracts. The original implementation loses
+// the denial, and even reports the closed call as pure.
+for (const [params, types] of [[firstGranted, exchanged("[ask]", "")], [secondGranted, exchanged("", "[ask]")]]) {
+    const source = exchange(params, "ask::get()*10000+ask::get()*100+ask::get()");
+    const baseline = old.run(source, "en");
+    assert.equal(baseline.ok, true, source);
+    assert.deepEqual(baseline.results.map(r => r.value), ["80908"]);
+    assert.equal(baseline.types.find(t => t.name === "run").ty, "() -> int");
+    checkCurrent(source, ["42"], types);
+    const resumed = source.replace("catch run(): ask::more(),j -> 42",
+        "my outer (x:[ask] _)=catch x: ask::more(),j -> outer (j 42)\nouter (run ())");
+    checkCurrent(resumed, [params === firstGranted ? "84443" : "434443"], types);
+}
 const protectedCall = JSON.parse(playground.run(hygiene));
 assert.equal(protectedCall.error, null);
 assert.deepEqual(protectedCall.roots, ["(1, 42)"]);
@@ -570,7 +602,7 @@ for (const flag of [true, false]) {
         {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
 }
 playground.free();
-console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 3 §5.4 hygiene differences");
+console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 5 §5.4 hygiene differences");
 console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
 console.log("Mixed choice: matching [a] rows and positional order, §5.5 runtime difference in both call styles");
 

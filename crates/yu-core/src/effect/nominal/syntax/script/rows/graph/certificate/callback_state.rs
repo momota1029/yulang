@@ -7,7 +7,7 @@ impl Graph {
     pub(in super::super::super) fn transfers(
         &self,
         params: &HashMap<String, Id>,
-        actual: &[(String, Vec<String>)],
+        actual: &[CallbackRoute],
     ) -> Option<Box<str>> {
         let port = |name: &String| Some(self.ports[*params.get(name)?].arrow?.latent);
         let mut ports: Vec<_> = params.keys().filter_map(port).collect();
@@ -19,9 +19,9 @@ impl Graph {
             .collect();
         edges.sort_unstable();
         let mut moves = Vec::new();
-        for (dest, sources) in actual {
-            for src in sources {
-                moves.push((port(dest)?, port(src)?));
+        for route in actual {
+            for src in &route.sources {
+                moves.push((port(&route.name)?, port(src)?));
             }
         }
         Some(format!("⟨{edges:?},{ports:?},{moves:?}⟩").into_boxed_str())

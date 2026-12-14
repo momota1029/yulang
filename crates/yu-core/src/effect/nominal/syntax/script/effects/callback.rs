@@ -1,6 +1,8 @@
 //! §5.4–5.5. The permissions on the path of a callback apply only
 //! to new delimiters. Its original callers keep their own visibility.
 use super::*;
+mod routing;
+pub(super) use routing::Transfers;
 
 type Mask = Rc<Permission>;
 
@@ -29,11 +31,15 @@ impl Driver<'_> {
     pub(super) fn callback_layout(
         &mut self,
         local: &mut Env,
-        routes: &[(String, Vec<String>)],
+        routes: &[rows::CallbackRoute],
         site: &Node,
     ) -> Check<()> {
+        if self.route_callbacks(local, routes, site)? {
+            return Ok(());
+        }
         let mut replacements = Vec::new();
-        for (name, sources) in routes {
+        for route in routes {
+            let name = &route.name;
             let Some(Data::Callback(target)) = local.get(name) else {
                 continue;
             };
@@ -41,7 +47,7 @@ impl Driver<'_> {
                 continue;
             };
             let mut choices = vec![Port::Closure(slot)];
-            for source in sources {
+            for source in &route.sources {
                 if let Some(Data::Callback(cb)) = local.get(source)
                     && let Data::Closure(from) = cb.callee
                     && target.interchangeable(cb, local, &self.effects)
@@ -152,6 +158,9 @@ struct Window {
     at: usize,
     origin: Visibility,
     mask: Mask,
+    // This one boundary, before meeting earlier permissions. A new
+    // callback at the same formal parameter has a different prefix.
+    annotation: Option<Mask>,
     previous: Option<Rc<Window>>,
 }
 
@@ -326,6 +335,7 @@ impl Callback {
                 at: *next,
                 origin,
                 mask: meet(&f.window.mask, &mask),
+                annotation: None,
                 previous: Some(Rc::new(f.window)),
             };
             return f;
@@ -336,6 +346,7 @@ impl Callback {
                 at: *next,
                 origin: caller.visible.clone(),
                 mask,
+                annotation: None,
                 previous: None,
             },
             checks: Vec::new(),
@@ -438,12 +449,14 @@ impl Driver<'_> {
                         Data::Handler(spec, bound)
                     }
                     arg if arg.callable() => {
+                        let grant = Rc::new(permission);
                         let mut f = Callback::cross(
                             origin,
                             arg,
-                            Rc::new(permission),
+                            grant.clone(),
                             &mut self.effects.crossings,
                         );
+                        f.window.annotation = Some(grant);
                         f.checks.push((input, output));
                         Data::Callback(Rc::new(f))
                     }

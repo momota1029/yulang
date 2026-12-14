@@ -1301,6 +1301,22 @@ Rust の抽出処理、[再開の後に残る行の計算](../../crates/yu-core/
 到達可能性を照合する。任意の Rust 構文木の抽出、複数の関数を入れ替える
 handler 全体の行の最小性、VM の実行との一般の対応は未証明である。
 
+[ScriptCallbackTransfer](ScriptCallbackTransfer.lean) は、関数が異なる許可を
+持つ引数を通って戻る場合を扱う。`Routing.Table.dispatch` は、検査に通った
+選択表の任意の有限経路について、元の関数が保たれ、経路上のすべての許可が
+認める操作だけが見えることを示す。`residual` はこれを二つの腕の操作の差し引きに
+適用する。各引数に呼び出し箇所があるとき、`exact` は、ある経路で外へ届く
+要求を、保護済みの要求と到達可能な許可のいずれかが隠す要求で特徴付ける。
+グラフ上の経路を対象とし、特定の計算がどの腕を何回起動するかは仮定しない。
+
+[VM 命令との照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/callback_routes.rs)
+は、二つの関数を交換する三つの宣言を対象とする。`Pack` の捕捉元、
+`Select` の選択表、`Resume` の引数の順、`Open` に続く `Perform` の転送先を
+取り出す。対象の親一つへの可視性を真偽に射影し、各引数の行に単独で
+操作を代入した結果と、選択表から得た上記の条件を Lean で照合する。
+任意のソースの抽出、値の変換、VM の二分探索やメモリ配置自体の正しさは
+この照合からは導けない。
+
 [ScriptStored](ScriptStored.lean) は、計算で得た一つの handler を複数の箇所で
 使う場合に、各箇所の入力行を共有する。`Report.shared_exact` は、共有後の結果が
 各箇所の結果と腕で発生する要求の和であることを示す。使う箇所が空でも腕の要求は

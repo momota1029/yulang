@@ -438,6 +438,11 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<()> {
         let source = match value {
+            Data::Closure(from) if self.effects.routed(*from) => {
+                initial.push(Some(*from));
+                *from = self.copy_closure(*from, site)?;
+                return Ok(());
+            }
             Data::Callback(f) => {
                 let Data::Closure(from) = f.callee else {
                     return Err(unsupported(site));
@@ -472,6 +477,10 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<()> {
         let to = match dest {
+            Data::Closure(to) if self.effects.routed(*to) => {
+                args.push(self.route_argument(*to, value, site)?);
+                return Ok(());
+            }
             Data::Callback(original) => {
                 let Data::Callback(next) = value else {
                     return Err(mismatch(site));

@@ -10,7 +10,7 @@ impl Graph {
     pub(in super::super) fn callback_sources(
         &self,
         params: &HashMap<String, Id>,
-    ) -> Box<[(String, Vec<String>)]> {
+    ) -> Box<[CallbackRoute]> {
         if params.len() < 3
             || self.forwarded.is_empty()
             || !params.values().any(|i| self.computations.contains_key(i))
@@ -24,29 +24,55 @@ impl Graph {
         if functions.len() < 2 {
             return Box::default();
         }
-        let mut routes = Vec::new();
-        for (&to, &name) in &functions {
+        // Keep the immediate predecessors too. Jumping across a formal
+        // parameter during dispatch would skip its protection boundary.
+        let mut direct = HashMap::new();
+        for &to in functions.keys() {
             if !self.forwarded.contains_key(&to) {
                 continue;
             }
             let mut inputs = Vec::new();
             visit(
                 to,
-                |i| self.forwarded.get(&i).map_or(&[], Vec::as_slice),
                 |i| {
-                    if i != to
-                        && let Some(&source) = functions.get(&i)
-                    {
-                        inputs.push(source.clone());
+                    if i != to && functions.contains_key(&i) {
+                        &[]
+                    } else {
+                        self.forwarded.get(&i).map_or(&[], Vec::as_slice)
+                    }
+                },
+                |i| {
+                    if i != to && functions.contains_key(&i) {
+                        inputs.push(i);
                     }
                 },
             );
             if !inputs.is_empty() {
-                inputs.sort_unstable();
-                routes.push((name.clone(), inputs));
+                direct.insert(to, inputs);
             }
         }
-        routes.sort_unstable();
+        let mut routes = Vec::with_capacity(direct.len());
+        for (&to, edges) in &direct {
+            let mut sources = Vec::new();
+            visit(
+                to,
+                |i| direct.get(&i).map_or(&[], Vec::as_slice),
+                |i| {
+                    if i != to {
+                        sources.push(functions[&i].clone());
+                    }
+                },
+            );
+            sources.sort_unstable();
+            let mut adjacent: Vec<_> = edges.iter().map(|i| functions[i].clone()).collect();
+            adjacent.sort_unstable();
+            routes.push(CallbackRoute {
+                name: functions[&to].clone(),
+                direct: adjacent,
+                sources,
+            });
+        }
+        routes.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         routes.into()
     }
 

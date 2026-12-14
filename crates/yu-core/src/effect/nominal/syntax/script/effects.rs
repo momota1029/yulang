@@ -52,6 +52,7 @@ pub(super) struct Effects {
     replies: HashMap<usize, reply::Sites>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
+    callbacks: callback::Transfers,
     origins: HashMap<usize, usize>,
     families: std::collections::HashSet<usize>,
     calling: Vec<thunk::Call>,

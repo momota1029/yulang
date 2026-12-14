@@ -61,7 +61,7 @@ pub struct Scheme {
     branches_report: Option<Box<str>>,
     #[cfg(test)]
     arithmetic_report: Option<Box<str>>,
-    pub(super) callback_sources: Box<[(String, Vec<String>)]>,
+    pub(super) callback_sources: Box<[CallbackRoute]>,
     stored: Option<usize>,
     captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,
@@ -70,6 +70,13 @@ pub struct Scheme {
     arithmetic: Vec<Requirement>,
     has_origins: bool,
     template: Option<Box<Template>>,
+}
+
+#[derive(Debug)]
+pub(super) struct CallbackRoute {
+    pub name: String,
+    pub direct: Vec<String>,
+    pub sources: Vec<String>,
 }
 
 #[cfg(test)]

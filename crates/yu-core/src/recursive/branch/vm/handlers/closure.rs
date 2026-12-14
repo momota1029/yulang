@@ -21,6 +21,13 @@ pub(crate) enum Source {
 
 #[derive(Clone)]
 pub(crate) enum Closing {
+    // Entries are packed before the action. Reinstallation changes
+    // the selected permission history without copying its captures.
+    Select {
+        from: usize,
+        cases: Rc<[(usize, usize)]>,
+        to: usize,
+    },
     // Forward to code for alternatives discovered at the recursive join.
     Route {
         from: usize,
@@ -55,6 +62,18 @@ impl Closing {
     ) -> bool {
         let closure = |i| kind(i) == Kind::Closure && mask(i).is_some();
         match self {
+            Self::Select { from, cases, to } => {
+                closure(*from)
+                    && closure(*to)
+                    && !cases.is_empty()
+                    && cases.windows(2).all(|w| w[0].0 < w[1].0)
+                    && cases.iter().all(|&(tag, slot)| {
+                        tag < pc
+                            && closure(slot)
+                            && matches!(steps.get(tag), Some(Step::Handler(c))
+                                if matches!(c.as_ref(),Op::Closing(Self::Pack{..})))
+                    })
+            }
             Self::Route { from, tags, target } => {
                 closure(*from)
                     && pc < *target
@@ -131,6 +150,21 @@ impl Closing {
         choices: &mut Choices,
     ) -> Option<usize> {
         match self {
+            Self::Select { from, cases, to } => {
+                let Slot::Closure(current) = cells.get(*from)? else {
+                    return None;
+                };
+                let index = cases.binary_search_by_key(&current.tag, |p| p.0).ok()?;
+                let Slot::Closure(selected) = cells.get(cases[index].1)? else {
+                    return None;
+                };
+                put(
+                    Some(*to),
+                    Some(Slot::Closure(selected.clone())),
+                    cells,
+                    choices,
+                )?;
+            }
             Self::Route { from, tags, target } => {
                 let Slot::Closure(c) = cells.get(*from)? else {
                     return None;
