@@ -115,6 +115,11 @@ impl Plan {
     pub fn targets(&self) -> impl Iterator<Item = usize> + '_ {
         self.rows.iter().map(|r| r.target)
     }
+
+    #[cfg(feature = "syntax")]
+    pub(crate) fn payloads(&self) -> impl Iterator<Item = (usize, bool)> + '_ {
+        self.rows.iter().map(|r| (r.target, !r.nullary))
+    }
 }
 
 impl<A> Input<A> {

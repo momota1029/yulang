@@ -25,8 +25,15 @@ pub(in super::super::super) struct Clause {
     pub reply: Bound,
 }
 #[derive(Clone)]
+pub(in super::super::super) struct Queue {
+    pub function: String,
+    pub state: String,
+    pub reply: Bound,
+}
+#[derive(Clone)]
 pub(in super::super::super) struct Handler {
     pub origin: Option<Rc<effects::Template>>,
+    pub queue: Option<Queue>,
     pub position: Option<usize>,
     pub input: Option<Bound>,
     pub values: Vec<Arm>,
@@ -57,11 +64,48 @@ pub(super) struct Dot {
 }
 
 impl Source<'_, '_> {
-    pub(super) fn product_case(&mut self, n: &Node, now: Id) -> Option<Id> {
+    pub(super) fn case(&mut self, n: &Node, now: Id) -> Option<Id> {
         use super::super::super::super::branch::decision::Case;
         let case = Case::read(n).ok()?;
         if case.label.is_some() {
             return None;
+        }
+        let first = case.block.children().find(|n| n.kind() == K::CaseArm)?;
+        let head = first.first_child()?.first_child()?;
+        if head.kind() == K::IdentifierPattern
+            && (head
+                .next_sibling()
+                .is_some_and(|n| n.kind() == K::PatternPathTail)
+                || self
+                    .d
+                    .types_at(&head)
+                    .resolve(&head, None)
+                    .ok()
+                    .flatten()
+                    .is_some())
+        {
+            return self.enum_case(&case.block, &case.subject, now);
+        }
+        if head.kind() == K::ListPattern {
+            let split = effects::QueueCase::read(&case.block)
+                .map_err(|e| {
+                    if !matches!(e.cause, Cause::Unsupported(_)) {
+                        self.schedule.invalid = Some(self.d.locate(&case.block, e));
+                    }
+                })
+                .ok()?;
+            let subject = self.expr(&case.subject, now)?;
+            let head = self.g.port();
+            let list = self.g.list(head, false);
+            self.g.flow(subject, list);
+            let mut scope = self.params.clone();
+            let mut defaults = Vec::new();
+            products::bind(self.g, &mut scope, &split.head, head, now, &mut defaults)?;
+            products::bind(self.g, &mut scope, &split.tail, list, now, &mut defaults)?;
+            self.defaults(&defaults)?;
+            let empty = self.expr(&split.nil, now)?;
+            let more = self.scoped(&scope).expr(&split.nonempty, now)?;
+            return Some(self.g.join_values(empty, more));
         }
         let arms = case
             .block
@@ -228,11 +272,32 @@ impl Source<'_, '_> {
         // A named handler closes over its declaration's module.
         // Only an inline catch uses the surrounding lexical names.
         let position = if inline { self.position } else { h.position };
-        let context = if inline { Some(self.params) } else { None };
         let value = if matches!(site, Site::Function) {
             self.g.forced_value(value)
         } else {
             value
+        };
+        // The local handler and all saved shots share their action,
+        // answer and result ports. Only the action crosses the catch.
+        // Evaluating the state argument belongs to the arm itself.
+        let scope;
+        let context = if let Some(q) = h.queue {
+            let reply = self.g.port();
+            self.g.require(reply, q.reply);
+            let shot = self.g.arrow(reply, value, action);
+            let state = self.g.list(shot, true);
+            let tail = self.g.arrow(state, result, now);
+            let input = self.g.port();
+            self.g.computations.insert(input, action);
+            self.g.flow(input, value);
+            let stage = self.g.row();
+            let function = self.g.arrow(input, tail, stage);
+            scope = HashMap::from([(q.state, state), (q.function, function)]);
+            Some(&scope)
+        } else if inline {
+            Some(self.params)
+        } else {
+            None
         };
         if h.values.is_empty() {
             self.g.flow(value, result);

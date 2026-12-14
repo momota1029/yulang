@@ -295,7 +295,7 @@ impl Graph {
         &self,
         edges: impl IntoIterator<Item = &'a (Id, Id)>,
     ) -> bool {
-        if self.products.is_empty() && self.list_sites.is_empty() {
+        if self.products.is_empty() && self.list_sites.is_empty() && self.enum_sites.is_empty() {
             return false;
         }
         let mut after = vec![vec![]; self.ports.len()];
@@ -306,6 +306,7 @@ impl Graph {
         enum Shape {
             Scalar,
             List,
+            Enum(usize),
             Record,
             Tuple(usize),
         }
@@ -318,6 +319,9 @@ impl Graph {
             }
         };
         let mut work: Vec<_> = self.provided.iter().map(|&i| (i, shape(i))).collect();
+        work.extend(self.enum_sites.iter().filter_map(|(&i, &provided)| {
+            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner)))
+        }));
         // Only actual list producers supply evidence. Alignment also
         // materializes list ports on e.g. a mixed union's scalar arm.
         work.extend(
@@ -345,6 +349,8 @@ impl Graph {
             }
             let p = &self.ports[i];
             if p.needs_arrow
+                || (self.enum_sites.get(&i) == Some(&false)
+                    && actual != Shape::Enum(self.variants[&i].0.owner))
                 || (actual != Shape::List && list_demands.contains(&i))
                 || (actual != Shape::Scalar && p.upper.is_some())
                 || (self.required.contains_key(&i) && actual != shape(i))

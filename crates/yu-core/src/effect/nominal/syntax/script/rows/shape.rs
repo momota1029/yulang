@@ -1,7 +1,7 @@
 //! Acyclic value skeletons. Unite only the shape of related ports.
 //! Their scalar bounds and effect variables remain directional.
 use super::graph::{Arrow, Id};
-use super::{Product, TREE_LIMIT, product};
+use super::{Head, Product, TREE_LIMIT, product};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 pub(super) struct Classes {
@@ -9,6 +9,7 @@ pub(super) struct Classes {
     shape: Vec<Option<Arrow>>,
     products: HashMap<Id, Product<Id>>,
     lists: HashMap<Id, Id>,
+    variants: HashMap<Id, (Head, Id)>,
 }
 
 impl Classes {
@@ -16,6 +17,7 @@ impl Classes {
         shapes: impl Iterator<Item = Option<Arrow>>,
         products: &HashMap<Id, Product<Id>>,
         lists: &HashMap<Id, Id>,
+        variants: &HashMap<Id, (Head, Id)>,
     ) -> Self {
         let shape: Vec<_> = shapes.collect();
         Self {
@@ -23,6 +25,7 @@ impl Classes {
             shape,
             products: products.clone(),
             lists: lists.clone(),
+            variants: variants.clone(),
         }
     }
 
@@ -50,11 +53,16 @@ impl Classes {
         self.lists.get(&self.parent[i]).copied()
     }
 
+    pub fn variant(&self, i: Id) -> Option<&(Head, Id)> {
+        self.variants.get(&self.parent[i])
+    }
+
     fn children(&self, i: Id) -> impl Iterator<Item = Id> + '_ {
         self.shape[i]
             .into_iter()
             .flat_map(|a| [a.input, a.output])
             .chain(self.lists.get(&i).copied())
+            .chain(self.variants.get(&i).map(|v| v.1))
             .chain(
                 self.products
                     .get(&i)
@@ -147,6 +155,16 @@ impl Classes {
                     self.lists.insert(x, right);
                 }
             }
+            if let Some((head, right)) = self.variants.remove(&y) {
+                if let Some((other, left)) = self.variants.get(&x) {
+                    if head.owner != other.owner {
+                        return None;
+                    }
+                    work.push_back((*left, right));
+                } else {
+                    self.variants.insert(x, (head, right));
+                }
+            }
             if let Some(right) = self.products.remove(&y) {
                 if let Some(left) = self.products.get_mut(&x) {
                     if product::tuple(left) != product::tuple(&right)
@@ -180,7 +198,11 @@ impl Classes {
             if self.parent[i] == i {
                 let product = self.products.contains_key(&i);
                 let arrow = self.shape[i].is_some();
-                if (arrow && product) || ((arrow || product) && self.lists.contains_key(&i)) {
+                let list = self.lists.contains_key(&i);
+                if (arrow && product)
+                    || ((arrow || product) && list)
+                    || ((arrow || product || list) && self.variants.contains_key(&i))
+                {
                     return None;
                 }
                 for k in self.children(i) {

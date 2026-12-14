@@ -29,6 +29,8 @@ pub(super) struct Graph {
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
     lists: HashMap<Id, Id>,
+    variants: HashMap<Id, (Head, Id)>,
+    enum_sites: HashMap<Id, bool>,
     pub folds: Vec<(Id, Id)>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
@@ -82,7 +84,7 @@ impl Graph {
         };
         if matches!(
             demand,
-            Ty::Product(..) | Ty::List(..) | Ty::Input(_, Some(_))
+            Ty::Product(..) | Ty::List(..) | Ty::Enum(..) | Ty::Input(_, Some(_))
         ) {
             let check = Instance::default().open(self, demand, false);
             self.flow(value, check);
@@ -115,6 +117,7 @@ impl Graph {
         let target = &self.ports[id];
         !self.products.contains_key(&id)
             && !self.lists.contains_key(&id)
+            && !self.variants.contains_key(&id)
             && target.arrow.is_none()
             && target.upper.is_none()
     }
@@ -133,6 +136,8 @@ impl Graph {
                 work.extend([(a.input, !pos), (a.output, pos)]);
             } else if let Some(&child) = self.lists.get(&i) {
                 work.push((child, pos));
+            } else if let Some((_, child)) = self.variants.get(&i) {
+                work.push((*child, pos));
             } else if let Some(fields) = self.products.get(&i) {
                 work.extend(
                     fields
@@ -246,6 +251,7 @@ impl Graph {
             || p.upper.is_some()
             || p.lower != Bound::default()
             || self.lists.contains_key(&id)
+            || self.variants.contains_key(&id)
         {
             return Some(false);
         }
@@ -426,6 +432,7 @@ impl Graph {
             self.ports.iter().map(|p| p.arrow),
             &self.products,
             &self.lists,
+            &self.variants,
         );
         if shapes.close(self.pending.clone(), &self.spreads).is_none() {
             return self.product_conflict(&self.pending).then_some(false);
@@ -442,6 +449,7 @@ impl Graph {
         }
         let mut seen = HashSet::new();
         let mut centers = lists::Centers::default();
+        let mut enum_sources = HashMap::<Id, Vec<Id>>::new();
         while let Some((s, t)) = self.pending.pop_front() {
             if !seen.insert((s, t)) {
                 continue;
@@ -465,6 +473,21 @@ impl Graph {
                 self.forward(a.latent, b.latent);
             } else if let Some(element) = shapes.list(class[s]) {
                 centers.align(self, s, t, element, &mut class, shapes.len())?;
+            } else if let Some((head, item)) = shapes.variant(class[s]) {
+                // A missing endpoint gets its own payload. Sharing the
+                // center here would silently make the parameter invariant.
+                for i in [s, t] {
+                    if !self.variants.contains_key(&i) {
+                        if class.len() >= shapes.len() + TREE_LIMIT {
+                            return None;
+                        }
+                        let child = self.port();
+                        class.push(*item);
+                        self.variants.insert(i, (head.clone(), child));
+                    }
+                }
+                enum_sources.entry(t).or_default().push(s);
+                self.flow(self.variants[&s].1, self.variants[&t].1);
             } else if let Some(fields) = shapes.product(class[s]) {
                 width.align(self, s, t, fields, &mut class, shapes.len())?;
             } else {
@@ -472,16 +495,54 @@ impl Graph {
             }
         }
         centers.finish(self);
+        // An input is forced to be an enum only by a demand downstream.
+        // A sibling alternative sharing its shape supplies no such proof.
+        if !enum_sources.is_empty() {
+            let mut work: Vec<_> = self
+                .enum_sites
+                .iter()
+                .filter_map(|(&id, &provided)| (!provided).then_some(id))
+                .collect();
+            while let Some(to) = work.pop() {
+                for from in enum_sources.remove(&to).into_iter().flatten() {
+                    if let std::collections::hash_map::Entry::Vacant(e) =
+                        self.enum_sites.entry(from)
+                    {
+                        e.insert(false);
+                        work.push(from);
+                    }
+                }
+            }
+        }
         // Reject concrete shape conflicts in this fragment. An arbitrary
         // unknown value still accepts any lower, including an arrow.
         for (i, p) in self.ports.iter().enumerate() {
-            if (p.arrow.is_some() || self.products.contains_key(&i) || self.lists.contains_key(&i))
+            if (p.arrow.is_some()
+                || self.products.contains_key(&i)
+                || self.lists.contains_key(&i)
+                || self.variants.contains_key(&i))
                 && (p.lower != Bound::default() || p.upper.is_some())
             {
                 return self.product_conflict(&seen).then_some(false);
             }
         }
         Some(true)
+    }
+
+    pub fn variant(&mut self, head: Head, item: Id, provided: bool) -> Id {
+        let id = self.port();
+        self.variants.insert(id, (head, item));
+        self.enum_sites.insert(id, provided);
+        id
+    }
+
+    pub fn enum_bound(&mut self, id: Id, head: Head, bound: Bound) {
+        // §4.2. The payload is checked against the annotation and
+        // exported at that type, even for a nullary alternative.
+        let item = self.literal(bound);
+        self.require(item, bound);
+        self.variants.insert(id, (head, item));
+        self.enum_sites.insert(id, false);
     }
 
     fn solve_bounds(&mut self) -> Option<bool> {

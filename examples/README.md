@@ -279,8 +279,9 @@ from_list()
 リストは列ごとに持つため、収集した後でも添字でタプルを取り出したり、
 `for (a,b,c) in xs: …` で分割したりできる。
 
-通常のスクリプトで扱うのは `act` にある単引数の `list(x: [nondet] _) = catch x: …`
-の形。値の field や method、role の後に、処理済みの要求と保護された要求を
+通常のスクリプトでは、`act` にある単引数の `list(x: [nondet] _) = catch x: …`
+の形と、後述する `once` のように継続を保存する形を扱う。
+値の field や method、role の後に、処理済みの要求と保護された要求を
 除いた行で親を選ぶ。同名の候補が複数の親に残れば、`p::run(expr)` のように
 呼ぶ側で明示する。再帰中の呼び出し辺自体が未確定なときの選択には制限がある。
 
@@ -582,7 +583,29 @@ say (h (ask::get() * 10 + ask::get()))
 任意の関数を要素とするリストへの一般化は未対応。
 操作の入力と返答には基本型、基本型を要素とするリスト、`()` を使える。
 再開できない操作には返答の型として `never` を使える。
-前述の高階関数の行推論は、継続のキューを操作する handler の本体には未対応。
+
+この形の局所再帰では、保存した継続と直ちに呼ぶ継続が同じ計算の行と
+戻り値の型を共有する。局所関数の呼び出しで再び handler が設置され、
+保護された要求と別の親の要求は呼び出し元へ届く。
+
+```yulang
+our first (x:[nondet] _) = x.once
+// 'a [nondet, 'r] -> ['r] opt 'a
+our front (xs:[nondet] _) = (each xs).once
+// 'a [nondet, 'r] -> ['r] opt 'b where 'a: Fold(item = 'b)
+our read xs = case (each xs).once: nil -> 0, just x -> x
+// 'a -> ('b | int) where 'a: Fold(item = 'b)
+first (nondet::reject())
+front (if nondet::branch(): [] else: [7,8])
+read []
+```
+
+結果は順に `opt::nil`、`opt::just 7`、`0` となる。最後の例では
+`just` の中身と `nil` の腕の `int` が結果型に入る。
+[`opt` とユーザー定義の enum のテスト](../crates/yu-core/tests/script_rows/once.rs)
+では、型引数が一つで再帰せず、その引数を直接 payload とする場合を扱う。
+継続を保存できる operation の返答はスカラーまたは `()` に限る。
+
 再開後の要求は制御フローから保守的に求める。巻き直しの後に同じ handler が
 捕捉する要求が残っていないときは、再開部分に続いて値の腕を実行する。
 例えば `h (k 1) + h (k 2)` で再開部分と値の腕がそれぞれ一度ずつ外に

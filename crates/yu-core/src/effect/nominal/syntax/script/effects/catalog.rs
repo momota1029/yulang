@@ -261,8 +261,13 @@ impl Catalog {
         Some(handler)
     }
 
+    pub(in super::super) fn local_loop(&self, t: &Template) -> Option<Box<rows::Handler>> {
+        t.queue.as_ref()?;
+        self.row_arms(t).map(Box::new)
+    }
+
     fn row_arms(&self, t: &Template) -> Option<rows::Handler> {
-        if !t.parameters.unary() || t.wrap.is_some() || t.queue.is_some() || t.result.is_some() {
+        if (!t.parameters.unary() && t.queue.is_none()) || t.wrap.is_some() || t.result.is_some() {
             return None;
         }
         let values = t.values.iter().map(Arm::row_arm).collect::<Option<_>>()?;
@@ -279,6 +284,14 @@ impl Catalog {
         }
         Some(rows::Handler {
             origin: None,
+            queue: match &t.queue {
+                Some(entry) => Some(rows::Queue {
+                    function: entry.function.clone(),
+                    state: entry.queue.clone(),
+                    reply: self.ops[entry.operation].output.bound()?,
+                }),
+                None => None,
+            },
             position: t.position,
             input: match t.ty {
                 Some(t) => Some(t.bound()?),

@@ -3,6 +3,8 @@
 use super::*;
 use crate::effect::nominal::syntax::Prelude;
 
+mod once;
+
 impl Graph {
     pub(super) fn collector_report(&self, root: Id, ty: &Ty, folds: &[Fold]) -> Option<Box<str>> {
         let Ty::Arrow(input, row, output) = ty else {
@@ -11,8 +13,19 @@ impl Graph {
         let Ty::Input(value, None) = &**input else {
             return None;
         };
-        let Ty::List(item, element, None) = &**output else {
-            return None;
+        let a = self.ports[root].arrow?;
+        let (item, element) = match &**output {
+            Ty::List(item, element, None) if self.lists.get(&a.output) == Some(item) => {
+                (item, element)
+            }
+            Ty::Enum(head, element) => {
+                let (actual, id) = self.variants.get(&a.output)?;
+                if actual.owner != head.owner {
+                    return None;
+                }
+                (id, element)
+            }
+            _ => return None,
         };
         let Ty::Output(vars, lower) = &**element else {
             return None;
@@ -24,7 +37,6 @@ impl Graph {
         let [Atom::Return(id, Transport::Call, excluded, None)] = row.result.as_slice() else {
             return None;
         };
-        let a = self.ports[root].arrow?;
         // Check either the computation's value or its sole Fold item.
         // In the latter case all locally seeded requests are exported.
         let source = match (folds, self.folds.as_slice()) {
@@ -37,7 +49,6 @@ impl Graph {
             || vars != &[source]
             || *lower != Bound::default()
             || self.computations.get(value) != Some(action)
-            || self.lists.get(&a.output) != Some(item)
             || self.members.as_slice() != [root]
             || !self.value_roots.is_empty()
             || !self.row_roots.is_empty()
@@ -64,6 +75,7 @@ impl Graph {
                     && p.arrow.is_none()
                     && !self.products.contains_key(&to)
                     && !self.lists.contains_key(&to)
+                    && !self.variants.contains_key(&to)
                     && !self.product_bounds.contains_key(&to);
                 values.extend(p.before.iter().map(|&from| (from, to)));
             },
@@ -92,7 +104,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptIteration\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptOnce\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -193,6 +205,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
         }
     }
     check_iteration(prelude, &mut proof);
+    once::check(prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_COLLECTOR_REPORT") {
         std::fs::write(path, proof).unwrap();
     }

@@ -59,6 +59,7 @@ impl Graph {
                 if self.ports[item].arrow.is_some()
                     || self.products.contains_key(&item)
                     || self.lists.contains_key(&item)
+                    || self.variants.contains_key(&item)
                 {
                     return None;
                 }

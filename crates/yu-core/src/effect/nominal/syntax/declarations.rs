@@ -245,6 +245,9 @@ impl Scope {
     pub(super) fn count(&self, owner: usize) -> usize {
         self.def(owner).layout.len()
     }
+    pub(super) fn enum_name(&self, owner: usize) -> &str {
+        &self.def(owner).name
+    }
     pub(super) fn unary(&self, key: Key) -> bool {
         self.def(key.owner).layout[key.tag].is_some()
     }

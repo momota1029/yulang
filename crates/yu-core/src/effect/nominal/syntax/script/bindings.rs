@@ -14,6 +14,7 @@ pub(super) struct Definition {
     pub body: Node,
     pub receiver: Option<String>,
     pub result: Option<Node>,
+    pub local_loop: Option<Box<rows::Handler>>,
 }
 
 #[derive(Clone)]
@@ -256,7 +257,7 @@ impl Driver<'_> {
             if tokens(&id).count() != 1 {
                 return Err(unsupported(&id));
             }
-            let handler = if receiver.is_none() {
+            let mut handler = if receiver.is_none() {
                 self.effects.catalog.template(
                     &params,
                     &bound,
@@ -267,6 +268,14 @@ impl Driver<'_> {
             } else {
                 None
             };
+            let local_loop = handler.as_mut().and_then(|spec| {
+                spec.position = env.position;
+                self.effects.catalog.local_loop(spec)
+            });
+            if let Some(queue) = local_loop.as_ref().and_then(|h| h.queue.as_ref()) {
+                bound.insert(queue.function.clone());
+                bound.insert(queue.state.clone());
+            }
             let entry = self.library.entry(&name, &body);
             reads.scan(&body, &name, &|key| bound.contains(key));
             let scheme = if receiver.is_none() && handler.is_none() {
@@ -275,6 +284,7 @@ impl Driver<'_> {
                 None
             };
             let definition = Rc::new(Definition {
+                local_loop,
                 inferred: Default::default(),
                 scheme,
                 recursive: std::cell::Cell::new(reads.recursive),
@@ -287,7 +297,6 @@ impl Driver<'_> {
                 result,
             });
             if let Some(mut spec) = handler {
-                spec.position = definition.position;
                 spec.definition = Some(definition);
                 Data::Handler(Rc::new(spec), None)
             } else {

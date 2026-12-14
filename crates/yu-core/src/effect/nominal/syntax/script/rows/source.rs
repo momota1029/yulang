@@ -6,13 +6,14 @@ use super::super::super::{
 };
 use super::*;
 mod calls;
+mod enums;
 mod flow;
 mod handler;
 mod packets;
 mod products;
 use super::super::product as syntax;
 pub(super) use handler::Reentry;
-pub(in super::super) use handler::{Arm, Clause, Handler};
+pub(in super::super) use handler::{Arm, Clause, Handler, Queue};
 
 impl Driver<'_> {
     // Closed expressions and value initializers have no SCC. Fix
@@ -154,7 +155,9 @@ pub(super) fn component(
                                 Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
                                 Err(e) => return Some(Err(e)),
                             };
-                            if let Some(item) = list_item(d, &ty) {
+                            if let Some((head, bound)) = enums::annotation(d, &ty) {
+                                g.enum_bound(id, head, bound);
+                            } else if let Some(item) = list_item(d, &ty) {
                                 g.pin_list(id, item, true);
                             } else if let Some(b) = result_bound(d, &ty)? {
                                 g.require(id, b);
@@ -164,6 +167,8 @@ pub(super) fn component(
                             g.grants.insert(r, grant);
                         } else if let Ok(group) = one(&ty, K::NamedRecordType) {
                             products::annotate(d, &mut g, id, group, true)?;
+                        } else if let Some((head, bound)) = enums::annotation(d, &ty) {
+                            g.enum_bound(id, head, bound);
                         } else if let Some(item) = list_item(d, &ty) {
                             g.pin_list(id, item, true);
                         } else {
@@ -186,13 +191,17 @@ pub(super) fn component(
                     Err(e) => return Some(Err(e)),
                 };
                 checks.push((now, row, permission));
-                if let Some(item) = list_item(d, ty) {
+                if let Some((head, bound)) = enums::annotation(d, ty) {
+                    g.enum_bound(result, head, bound);
+                } else if let Some(item) = list_item(d, ty) {
                     g.pin_list(result, item, false);
                 } else if let Some(b) = result_bound(d, ty)? {
                     g.require(result, b);
                 }
             } else if let Ok(group) = one(ty, K::NamedRecordType) {
                 products::annotate(d, &mut g, result, group, false)?;
+            } else if let Some((head, bound)) = enums::annotation(d, ty) {
+                g.enum_bound(result, head, bound);
             } else if let Some(item) = list_item(d, ty) {
                 g.pin_list(result, item, false);
             } else {
@@ -218,7 +227,7 @@ pub(super) fn component(
         bodies.push((params, result, now, root, defaults));
     }
     let mut dots = Vec::new();
-    for (f, (params, result, now, _, defaults)) in fs.iter().zip(&bodies) {
+    for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
         let mut source = Source {
             d,
             position: f.position,
@@ -232,7 +241,13 @@ pub(super) fn component(
             schedule,
         };
         source.defaults(defaults)?;
-        let out = source.expr(&f.body, *now)?;
+        let out = if let Some(h) = f.local_loop.as_deref() {
+            let input = source.g.callable(*root).input;
+            let action = *source.g.computations.get(&input)?;
+            source.handle(h.clone(), action, input, *now, handler::Site::Function)?
+        } else {
+            source.expr(&f.body, *now)?
+        };
         g.flow(out, *result);
     }
     if !handler::resolve(d, &locals, &mut g, dots, schedule)? || !g.solve()? {
@@ -304,6 +319,11 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     ))
 }
 
+enum Reference<'a> {
+    Global(&'a Data),
+    Constructor(Id),
+}
+
 struct Source<'a, 'lib> {
     d: &'a Driver<'lib>,
     params: &'a HashMap<String, Id>,
@@ -335,14 +355,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     // A missing computed value may become available in source order.
     // A failed path or ambiguous import cannot become a valid scheme.
-    fn resolve(&mut self, name: &str, site: &Node) -> Option<&'a Data> {
+    fn resolve(&mut self, name: &str, site: &Node) -> Option<Reference<'a>> {
         match self.d.global_at(self.position, name, site) {
-            Ok(Some(value)) => Some(value),
+            Ok(Some(value)) => Some(Reference::Global(value)),
             Ok(None) => {
+                let key = self
+                    .d
+                    .types_at(site)
+                    .resolve(site, None)
+                    .map_err(|e| {
+                        self.schedule.invalid = Some(self.d.locate(site, e));
+                    })
+                    .ok()?;
+                if let Some(key) = key {
+                    return self.constructor(key).map(Reference::Constructor);
+                }
                 if !self.d.lib.exports.opens_constructor(name)
                     && !self.d.lib.escapes.handlers.contains_key(name)
                     && !self.d.shapes.contains_key(name)
-                    && self.d.types.resolve(site, None).ok().flatten().is_none()
                 {
                     let missing = self
                         .d
@@ -368,7 +398,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),
-            K::CaseExpression => self.product_case(n, now),
+            K::CaseExpression => self.case(n, now),
             K::ForStatement => self.for_in(n, now),
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
@@ -492,8 +522,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return Some(*p);
         }
-        let v = self.resolve(name, site)?;
-        self.global(v)
+        match self.resolve(name, site)? {
+            Reference::Global(v) => self.global(v),
+            Reference::Constructor(f) => Some(f),
+        }
     }
 
     fn global(&mut self, value: &Data) -> Option<Id> {
@@ -708,8 +740,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     return self.sub((mark.parent, mark.op), parts, now);
                 }
-                let value = self.resolve(&name, &head)?;
-                return self.global_call(value, parts, now);
+                return match self.resolve(&name, &head)? {
+                    Reference::Global(value) => self.global_call(value, parts, now),
+                    Reference::Constructor(ctor) => self.arguments(ctor, parts, now),
+                };
             }
         }
 
@@ -719,8 +753,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             let owner = identifier(&head).ok()?;
             let name = identifier(&path).ok()?;
-            if self.d.types.owner(&owner).is_some() {
-                return None;
+            if let Some(id) = self.d.types_at(&head).owner(&owner) {
+                let ctor = self.constructor(self.d.types.constructor(id, &name)?)?;
+                return self.arguments(ctor, parts, now);
             }
             if let Some(method) = self.d.effects.catalog.method(&owner, &name, &head) {
                 return self.global_call(&method, parts, now);

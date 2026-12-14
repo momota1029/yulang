@@ -145,23 +145,12 @@ impl Driver<'_> {
         if Event::kind(&self.publish, from) != Kind::Queue(owner, op) {
             return Err(mismatch(&subject));
         }
-        let mut nil = None;
-        let mut cons = None;
-        for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
-            let [pat, rhs] = children(&arm, [K::Pattern, K::OperatorChain])?;
-            let list = one(&pat, K::ListPattern)?;
-            if list.first_child().is_none() && nil.is_none() {
-                nil = Some(rhs);
-            } else if cons.is_none() {
-                let [head, tail] = children(&list, [K::Pattern, K::ListPatternSpreadItem])?;
-                cons = Some((head, one(&tail, K::Pattern)?, rhs));
-            } else {
-                return Err(unsupported(&arm));
-            }
-        }
-        let (Some(nil), Some((head, tail, nonempty))) = (nil, cons) else {
-            return Err(error(&block, Cause::NonExhaustiveCase));
-        };
+        let QueueCase {
+            nil,
+            head,
+            tail,
+            nonempty,
+        } = QueueCase::read(&block)?;
         let answer = self.opaque(Kind::Queued(owner, op));
         let rest = self.opaque(Kind::Queue(owner, op));
         let empty = self.transfer_cell(Expr::Literal(Value::Bit(false)));
@@ -192,5 +181,42 @@ impl Driver<'_> {
         let source = self.port(result, &nonempty)?;
         self.finish_arm(owner, source, results);
         Ok(())
+    }
+}
+
+// Both inference and emission must bind the head to a saved shot
+// and the remaining list to the same operation's queue.
+pub(in super::super) struct QueueCase {
+    pub nil: Node,
+    pub head: Node,
+    pub tail: Node,
+    pub nonempty: Node,
+}
+
+impl QueueCase {
+    pub(in super::super) fn read(block: &Node) -> Check<Self> {
+        let mut nil = None;
+        let mut cons = None;
+        for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
+            let [pat, rhs] = children(&arm, [K::Pattern, K::OperatorChain])?;
+            let list = one(&pat, K::ListPattern)?;
+            if list.first_child().is_none() && nil.is_none() {
+                nil = Some(rhs);
+            } else if cons.is_none() {
+                let [head, tail] = children(&list, [K::Pattern, K::ListPatternSpreadItem])?;
+                cons = Some((head, one(&tail, K::Pattern)?, rhs));
+            } else {
+                return Err(unsupported(&arm));
+            }
+        }
+        let (Some(nil), Some((head, tail, nonempty))) = (nil, cons) else {
+            return Err(error(block, Cause::NonExhaustiveCase));
+        };
+        Ok(Self {
+            nil,
+            head,
+            tail,
+            nonempty,
+        })
     }
 }

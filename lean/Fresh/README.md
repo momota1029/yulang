@@ -18,7 +18,8 @@ lake env lean --trust=0 Fresh/Audit.lean
 `--jit` で Cranelift に対応する例をネイティブ実行でも照合する。
 `run_program` の単相化したプログラムは VM で照合する。
 
-リストを返す[浅い handler](ScriptCollectorCheck.lean) と
+リストを返す[浅い handler](ScriptCollectorCheck.lean)、
+[保存した継続で最初の解を探す handler](ScriptOnce.lean) と
 [`each` を使った走査](ScriptIteration.lean) については、Rust がソースから
 作った制約と VM の実行例を Lean で再検査する。上の `--rust` と `--jit` の
 どちらにも含まれる。この検査だけを実行するには、`lake build Fresh --wfail`

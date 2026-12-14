@@ -226,6 +226,14 @@ impl Program {
         self.signatures.get(i)?.scalar()
     }
 
+    #[cfg(feature = "syntax")]
+    pub(crate) fn named_result(&self, i: usize) -> Option<(usize, &[Signature])> {
+        let infer::Profile::Named(owner, columns) = self.signatures.get(i)? else {
+            return None;
+        };
+        Some((*owner, columns))
+    }
+
     /// All columns share the same input bound. The first is private
     /// for nominal results, followed by parameters in declaration order.
     pub fn projections(&self, i: usize) -> Option<&[Signature]> {

@@ -30,6 +30,8 @@ mod lists;
 mod modules;
 #[path = "script_rows/nested.rs"]
 mod nested;
+#[path = "script_rows/once.rs"]
+mod once;
 #[path = "script_rows/presence.rs"]
 mod presence;
 #[path = "script_rows/product_defaults.rs"]

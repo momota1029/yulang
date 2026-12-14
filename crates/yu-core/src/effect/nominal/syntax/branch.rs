@@ -149,6 +149,7 @@ impl Prelude {
         link: Option<&super::modules::Link>,
         aliases: &super::aliases::Aliases,
         report: Option<&mut exports::Types>,
+        schemes: &mut Vec<(String, Arc<super::script::Scheme>)>,
     ) -> Result<(Program, Vec<Observation>), Diagnostic> {
         if let Some(action) = link.and_then(|l| l.first_action.as_ref()) {
             return Err(unsupported(action));
@@ -158,6 +159,11 @@ impl Prelude {
             65_536,
             Entry::Script(link, aliases, report.is_some()),
         )?;
+        for (label, projection) in &c.exposed {
+            if let Projection::Open(s) = projection {
+                schemes.push((label.clone(), s.clone()));
+            }
+        }
         if let Some(report) = report {
             exports::finish(report, c.exposed, &c.program);
         }
@@ -207,7 +213,7 @@ impl Prelude {
                 captures,
                 initializers,
                 roots,
-                exposed,
+                mut exposed,
             } = self.functions(
                 entry,
                 &root,
@@ -220,6 +226,9 @@ impl Prelude {
                 instances::specialize(&mut functions, &mut sites);
             }
             let program = entry.build(functions, &captures, &sites, &initializers)?;
+            for (_, projection) in &mut exposed {
+                projection.open_nominal(&types, &program);
+            }
             return Ok(Compiled {
                 program,
                 export,
@@ -289,14 +298,6 @@ impl Prelude {
                 continue;
             }
             let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
-            let at = entry.position(lines.len());
-            let label = inspect
-                .then(|| exports::public_name(&binding, &name, at))
-                .flatten();
-            let name = at.map_or(name, |at| at.key());
-            if let Some(label) = label {
-                public.push((lines.len(), name.clone(), label));
-            }
             let (param, annotation) = match params.next() {
                 Some(a) if a.kind() == K::PatternTypeAnnotation => {
                     let ann = Annotation::read(types, &a)?;
@@ -313,6 +314,14 @@ impl Prelude {
                 } else {
                     error(&extra, Cause::Arity)
                 });
+            }
+            let at = entry.position(lines.len());
+            let label = (inspect || script && param.is_some())
+                .then(|| exports::public_name(&binding, &name, at))
+                .flatten();
+            let name = at.map_or(name, |at| at.key());
+            if let Some(label) = label {
+                public.push((lines.len(), name.clone(), label));
             }
             let rhs = strip(&rhs)?;
             let (initial, body) = if let Some(param) = param {
@@ -465,6 +474,7 @@ impl Prelude {
             if let Some((_, key, label)) = public.next_if(|(at, _, _)| *at == position) {
                 let projection = match scope.names.get(&key) {
                     Some(Name::Function(i)) => Projection::Function(*i),
+                    Some(Name::Consumer(plan)) => Projection::Consumer(plan.clone()),
                     Some(Name::Literal(v)) => Projection::Scalar(v.kind()),
                     Some(Name::Slot(i, _)) => Projection::Slot(*i),
                     _ => Projection::Unknown,

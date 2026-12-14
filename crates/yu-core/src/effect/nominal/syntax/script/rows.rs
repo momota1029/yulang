@@ -15,6 +15,7 @@ use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{Plan, Transfer};
 mod graph;
+mod nominal;
 mod product;
 pub(super) use product::Field;
 use product::Product;
@@ -22,7 +23,7 @@ mod shape;
 mod signed;
 mod source;
 pub use signed::Activation;
-pub(super) use source::{Arm, Clause, Handler, annotation};
+pub(super) use source::{Arm, Clause, Handler, Queue, annotation};
 
 const TREE_LIMIT: usize = 4096;
 
@@ -50,8 +51,17 @@ enum Ty {
     Output(Vec<Id>, Bound),
     Union(Vec<Ty>),
     List(Id, Box<Ty>, Option<Bound>),
+    Enum(Head, Box<Ty>),
     Arrow(Box<Ty>, ArrowRows, Box<Ty>),
     Product(Product<Ty>, Box<Layout>),
+}
+
+// §4. The declarations accepted by Scope have only bare parameters
+// in their payloads. Such unary enums have a covariant parameter.
+#[derive(Debug, Clone)]
+struct Head {
+    owner: usize,
+    name: Arc<str>,
 }
 
 #[derive(Debug)]
@@ -213,6 +223,10 @@ struct Instance {
 impl Instance {
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
+            Ty::Enum(head, item) => {
+                let value = self.open(g, item, pos);
+                g.variant(head.clone(), value, pos)
+            }
             Ty::List(i, item, upper) => {
                 let center = if let Some(&id) = self.lists.get(i) {
                     id

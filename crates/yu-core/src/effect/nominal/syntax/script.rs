@@ -218,18 +218,26 @@ impl Prelude {
             .then(|| super::modules::Link::collect(self, &root, file, test))
             .transpose()?;
         let aliases = super::aliases::Aliases::collect(&root)?;
-        let unresolved =
-            match self.ordered_program(&root, link.as_ref(), &aliases, report.as_deref_mut()) {
-                Ok((code, roots)) => {
-                    return Ok(Script::new(code, Flow::Ordered(roots)));
-                }
-                Err(Diagnostic {
-                    cause: Cause::Unsupported(_),
-                    ..
-                }) => None,
-                Err(e) if matches!(e.cause, Cause::Unknown(_)) => Some(e),
-                Err(e) => return Err(e),
-            };
+        let mut schemes = Vec::new();
+        let unresolved = match self.ordered_program(
+            &root,
+            link.as_ref(),
+            &aliases,
+            report.as_deref_mut(),
+            &mut schemes,
+        ) {
+            Ok((code, roots)) => {
+                let mut script = Script::new(code, Flow::Ordered(roots));
+                script.schemes = schemes;
+                return Ok(script);
+            }
+            Err(Diagnostic {
+                cause: Cause::Unsupported(_),
+                ..
+            }) => None,
+            Err(e) if matches!(e.cause, Cause::Unknown(_)) => Some(e),
+            Err(e) => return Err(e),
+        };
         let mut d = self.driver()?;
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;

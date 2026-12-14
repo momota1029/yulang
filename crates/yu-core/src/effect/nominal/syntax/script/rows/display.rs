@@ -66,6 +66,7 @@ impl Names {
                 self.observe(b);
             }
             Ty::Output(ids, _) => self.live.extend(ids),
+            Ty::Enum(_, item) => self.observe(item),
             Ty::List(center, item, _) => {
                 if let Some(public) = &mut self.parameters {
                     public.insert(*center);
@@ -193,15 +194,19 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
-            Ty::List(_, item, _) => {
+            Ty::List(_, item, _) | Ty::Enum(_, item) => {
+                let name = match t {
+                    Ty::Enum(head, _) => &*head.name,
+                    _ => "list",
+                };
                 let text = self.ty(item);
-                if matches!(item.as_ref(), Ty::Arrow(..) | Ty::List(..))
+                if matches!(item.as_ref(), Ty::Arrow(..) | Ty::List(..) | Ty::Enum(..))
                     || matches!(item.as_ref(), Ty::Output(vars, Bound { scalars: u, unit: false, range: false })
                         if vars.is_empty() && u.has_alternatives())
                 {
-                    format!("list ({text})")
+                    format!("{name} ({text})")
                 } else {
-                    format!("list {text}")
+                    format!("{name} {text}")
                 }
             }
             Ty::Union(parts) => {

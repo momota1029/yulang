@@ -1,0 +1,76 @@
+//! Recover the same unary scheme on the ordered compiler path.
+//! The private tag column and nullary dummy arguments are never
+//! evidence for the payload's lower or upper bound.
+use super::super::super::declarations;
+use super::*;
+use exports::Projection;
+
+impl Scheme {
+    pub(in super::super) fn nominal(
+        projection: &Projection,
+        types: &declarations::Scope,
+        code: &Program,
+    ) -> Option<Self> {
+        let (owner, producer, upper, lower, forwards) = match projection {
+            Projection::Function(i) => {
+                let (owner, [_, item]) = code.named_result(*i)? else {
+                    return None;
+                };
+                (owner, true, item.upper, item.lower, item.forwards)
+            }
+            Projection::Consumer(plan) if types.layout(plan.owner()).0 == 1 => {
+                let mut upper = Union::ALL;
+                let mut lower = Union::NEVER;
+                let mut forwards = false;
+                for (target, payload) in plan.payloads() {
+                    let arm = code.signature(target)?;
+                    lower = lower.join(arm.lower);
+                    if payload {
+                        upper = upper.meet(arm.upper);
+                        forwards |= arm.forwards;
+                    }
+                }
+                (plan.owner(), false, upper, lower, forwards)
+            }
+            _ => return None,
+        };
+        let head = Head {
+            owner,
+            name: types.enum_name(owner).into(),
+        };
+        let input = Ty::Input(
+            0,
+            (upper.canonical() != Union::ALL.canonical()).then_some(Bound {
+                scalars: upper,
+                ..Bound::default()
+            }),
+        );
+        let output = Ty::Output(
+            if forwards { vec![0] } else { vec![] },
+            Bound {
+                scalars: lower,
+                ..Bound::default()
+            },
+        );
+        let (a, b) = if producer {
+            (input, Ty::Enum(head, Box::new(output)))
+        } else {
+            (Ty::Enum(head, Box::new(input)), output)
+        };
+        Some(Self {
+            #[cfg(test)]
+            collector_report: None,
+            ty: Ty::Arrow(
+                Box::new(a),
+                ArrowRows {
+                    argument: None,
+                    result: vec![],
+                },
+                Box::new(b),
+            ),
+            folds: vec![],
+            has_origins: false,
+            template: None,
+        })
+    }
+}

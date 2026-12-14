@@ -37,6 +37,7 @@ pub(in super::super) enum Projection {
     Scalar(Base),
     Slot(usize),
     Function(usize),
+    Consumer(Arc<crate::recursive::branch::cases::Plan>),
     Open(Arc<Scheme>),
     Tuple(Vec<Projection>),
     Record(Vec<(String, Projection)>),
@@ -88,6 +89,20 @@ pub(super) fn project(public: Vec<(String, Data)>, library: &Library) -> Vec<(St
 }
 
 impl Projection {
+    // The first-order path already solved these declarations. Project
+    // the same payload bounds without revisiting the syntax or using
+    // any of the particular calls which specialized the image.
+    pub(in super::super) fn open_nominal(
+        &mut self,
+        types: &super::super::declarations::Scope,
+        code: &Program,
+    ) {
+        let Some(scheme) = Scheme::nominal(self, types, code) else {
+            return;
+        };
+        *self = Self::Open(Arc::new(scheme));
+    }
+
     fn value(v: &Data, remaining: &mut usize) -> Self {
         // A shared product can describe exponentially many displayed leaves.
         if *remaining == 0 {
@@ -117,7 +132,7 @@ impl Projection {
 
     fn render(&self, code: &Program) -> Option<String> {
         match self {
-            Self::Unknown => None,
+            Self::Unknown | Self::Consumer(_) => None,
             Self::Open(s) => Some(s.to_string()),
             Self::Scalar(b) => Some(b.name().to_owned()),
             Self::Slot(i) => code.image().initializer_type(i.checked_sub(1)?),
