@@ -102,6 +102,7 @@ pub(super) fn read(script: &Script, keys: &[Key], writer: usize) -> Projection {
                     answer: None,
                     dest: None,
                     wrap,
+                    after: None,
                     args,
                 } if arm && args.is_empty() && hidden.is_empty() => {
                     result.arm.push(Event::Resume(*wrap))

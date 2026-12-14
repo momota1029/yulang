@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 pub mod arm;
 pub mod call;
-mod chain;
+pub(crate) mod chain;
 pub mod field;
 pub mod fold;
 pub mod infer;

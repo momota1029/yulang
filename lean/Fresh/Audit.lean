@@ -441,6 +441,15 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Context.Source.Report.request
 #print axioms Fresh.Effect.ScriptRows.Context.Source.Report.principal
 #print axioms Fresh.Effect.ScriptRows.Context.Source.Report.link
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.expand_view
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.capture
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.resume_block
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.simulation
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.correspondence
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.sound
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.principal
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.accumulate
+#print axioms Fresh.Effect.ScriptRows.Context.Windows.link
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

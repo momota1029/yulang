@@ -1236,10 +1236,24 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 外れる引数がある場合である。保護された要求はそのまま残る。
 
 [ScriptContextSource](ScriptContextSource.lean) の照合では、
-[Rust の宣言](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state/context.rs)
+[Rust の宣言](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state/installs.rs)
 から許可、操作、再開の応答、自然数の加算と乗算を取り出す。
+
+[ScriptContextWindows](ScriptContextWindows.lean) は再設置ごとに計算を
+逆順の列の先頭へ加え、通常の値が返ったときだけ新しい配列に展開する。
+`capture` は内側が要求を転送するときに新しい設置で捕捉できることと、
+保留した計算を一つの区間にまとめたときの復元量を示す。`simulation` は
+展開後の実行と要求木の意味の一致、`principal` はこの実行に関する行の
+最小性を示す。`link` は任意回の要求に対し、ループで応答を加算する場合と
+元の要求木の評価が一致することを示す。
+
 [検査](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/context.rs)
-は特殊化前の各宣言で行の最小性を調べ、同じ操作を二度呼ぶ計算を Lean で評価する。
+は特殊化前の各宣言で行の最小性を調べる。操作を二度呼ぶ例では、同じ宣言から
+[テスト用に組み立てた命令列](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/context/image.rs)
+を通常の VM で実行し、戻り値を Lean と照合する。
+[VM の再開命令](../../crates/yu-core/src/recursive/branch/vm/handlers/context.rs)
+は保留する計算をスカラーの評価、代入、同じ handler の通常出口への移動に限る。
+CLI の通常のコード生成では、この形式の再設置はまだ使えない。
 Rust の構文木からの取り出し、VM の命令への変換、整数型の選択と演算の
 正しさはこの証明に含まれない。
 

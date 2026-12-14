@@ -9,6 +9,7 @@ use crate::{
 use std::{ops::Range, rc::Rc, sync::Arc};
 
 mod call;
+mod context;
 pub(crate) use call::Call;
 mod queue;
 pub(crate) use queue::ListStep;
@@ -36,6 +37,9 @@ pub(crate) enum Op {
         answer: Option<usize>,
         dest: Option<usize>,
         wrap: bool,
+        // End of a pure block to run on the raw return, before the
+        // value clause. The installed call itself returns past it.
+        after: Option<usize>,
         args: Box<[usize]>,
     },
     Finish {
@@ -129,6 +133,7 @@ impl Code {
                     Op::Resume {
                         owner: id,
                         wrap: true,
+                        after: None,
                         dest,
                         ..
                     } if *id == owner && Op::finishes(steps, i + 1, owner, *dest) => {}
@@ -229,8 +234,9 @@ impl Op {
                 answer,
                 dest,
                 wrap,
+                after,
                 args,
-                ..
+                hidden,
             } => {
                 let handler = match source {
                     None => scope(*owner),
@@ -253,6 +259,12 @@ impl Op {
                 };
                 handler.is_some_and(|h| {
                     port(*answer)
+                        && after.is_none_or(|end| {
+                            *wrap
+                                && source.is_none()
+                                && hidden.is_empty()
+                                && h.valid_context(*owner, steps, pc, end, kind)
+                        })
                         && transfer(if *wrap { h.out } else { h.value }, *dest)
                         && if *wrap {
                             args.len() == h.initial.len()
@@ -292,6 +304,7 @@ struct Frame {
 enum Mode {
     Active,
     Value,
+    Pending(context::Pending),
     Answer(Rc<Capture>),
     Shallow {
         detached: bool,
@@ -321,6 +334,7 @@ pub(super) struct Capture {
 #[derive(Clone)]
 struct Request {
     send: usize,
+    restores_arm: bool,
     above: Saved<Frame>,
     hidden: Vec<usize>,
     detached: Vec<Body>,
@@ -493,6 +507,7 @@ impl Runtime {
             Op::Perform(q) => self.dispatch(
                 Request {
                     send: pc - 1,
+                    restores_arm: false,
                     above: Saved::default(),
                     hidden: Vec::new(),
                     detached: Vec::new(),
@@ -526,6 +541,7 @@ impl Runtime {
                 answer,
                 dest,
                 wrap,
+                after,
                 args,
             } => {
                 let saved = match source {
@@ -543,8 +559,14 @@ impl Runtime {
                 let q = saved.request.operation(steps)?;
                 let reply = read(*answer, cells);
                 let h = table(steps, *owner)?;
+                let next = after.unwrap_or(pc);
+                let window = if after.is_some() {
+                    Some(Snapshot::take(cells, h.body_end..h.limit)?)
+                } else {
+                    None
+                };
                 let tail = *wrap
-                    && Op::finishes(steps, pc, *owner, *dest)
+                    && Op::finishes(steps, next, *owner, *dest)
                     && self
                         .frames
                         .frames()
@@ -553,7 +575,9 @@ impl Runtime {
                 let back = if tail {
                     self.frames.pop()?.back
                 } else {
-                    let arm = if *wrap {
+                    let arm = if let Some(snapshot) = &window {
+                        Some(snapshot.clone())
+                    } else if *wrap || saved.request.restores_arm {
                         Some(Snapshot::take(cells, h.body_end..h.limit)?)
                     } else {
                         None
@@ -568,7 +592,7 @@ impl Runtime {
                     };
                     Some(Return {
                         caller,
-                        pc,
+                        pc: next,
                         dest: *dest,
                         arm,
                     })
@@ -587,7 +611,11 @@ impl Runtime {
                     mode,
                     back,
                 });
-                self.frames.restore(&saved.request.above);
+                if let Some(snapshot) = window {
+                    self.restore_context(*owner, pc, snapshot, &saved.request.above);
+                } else {
+                    self.frames.restore(&saved.request.above);
+                }
                 if let Some(locals) = &saved.locals {
                     locals.restore(cells, choices);
                 }
@@ -603,9 +631,12 @@ impl Runtime {
                 Some(saved.request.send + 1)
             }
             Op::Yield(id) => {
-                let frame = self.frames.pop()?;
+                let mut frame = self.frames.pop()?;
                 if frame.owner != *id {
                     return None;
+                }
+                if let Mode::Pending(pending) = frame.mode {
+                    frame = pending.expand(*id, table(steps, *id)?, &mut self.frames)?;
                 }
                 match frame.mode {
                     Mode::Active => {
@@ -671,7 +702,12 @@ impl Runtime {
             let frame = window.first();
             let id = frame.owner;
             let h = table(steps, id)?;
+            if matches!(frame.mode, Mode::Pending(_)) {
+                request.restores_arm = true;
+            }
             if let Mode::Shallow { detached, hidden } = &frame.mode {
+                // A bare shot may itself be cut before its return.
+                request.restores_arm |= frame.back.as_ref().is_some_and(|back| back.arm.is_some());
                 // The resumed body can lie outside the new delimiter's
                 // register interval. Include it in subsequent captures.
                 if *detached {

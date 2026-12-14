@@ -10,6 +10,8 @@ use crate::recursive::graph::partition;
 use graph::{Graph, Id};
 
 mod computation;
+#[cfg(test)]
+mod context;
 mod defaults;
 use defaults::{Choice, Layout, Template};
 mod display;
@@ -44,7 +46,7 @@ pub struct Scheme {
     #[cfg(test)]
     state_report: Option<Box<str>>,
     #[cfg(test)]
-    context_report: Option<Box<str>>,
+    context_report: Option<Box<context::Report>>,
     #[cfg(test)]
     sequence: Option<Box<sequence::Source>>,
     #[cfg(test)]

@@ -455,6 +455,7 @@ impl Driver<'_> {
             answer: answer.slot(),
             dest: dest.slot(),
             wrap,
+            after: None,
             args: args.unwrap_or_default(),
         });
         // Forward the whole slot without opening the product or closure.

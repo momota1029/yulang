@@ -1,8 +1,9 @@
 //! Project a sum of reinstalls. The hole in each numeric expression
 //! must be a single application of the lexical continuation.
+use super::super::super::context::{Report, Scalar, Shots};
 use super::*;
 
-pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<str>> {
+pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<Report>> {
     let [
         Param::Pattern {
             node,
@@ -48,27 +49,32 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<st
     let nodes = arm.children().collect::<Vec<_>>();
     let expr = env.installs(condition::parse(d.lib, &nodes, &arm).ok()?)?;
     let value = match h.values.as_slice() {
-        [] => ".state".to_string(),
+        [] => Scalar::Hole,
         [val] if val.guard.is_none() => {
             let v = identifier(&one(val.pattern.as_ref()?, K::IdentifierPattern).ok()?).ok()?;
             if v == "_" {
                 return None;
             }
             env.state = Some(v);
-            env.chain(&condition::body(val.body.clone()).ok()?, false)?
+            env.context_chain(&condition::body(val.body.clone()).ok()?, &mut None)?
         }
         _ => return None,
     };
-    Some(format!("⟨{graph},{allowed:?},{:?},{expr},{value}⟩", op.key).into_boxed_str())
+    Some(Box::new(Report {
+        graph: graph.into(),
+        allowed,
+        target: op.key,
+        expr,
+        value,
+    }))
 }
 
 impl ArmScope<'_, '_> {
-    fn installs(&self, group: Group<'_>) -> Option<String> {
+    fn installs(&self, group: Group<'_>) -> Option<Shots> {
         match group {
-            Group::Binary(Infix::Add, a, b) => Some(format!(
-                "(.add {} {})",
-                self.installs(*a)?,
-                self.installs(*b)?
+            Group::Binary(Infix::Add, a, b) => Some(Shots::Add(
+                Box::new(self.installs(*a)?),
+                Box::new(self.installs(*b)?),
             )),
             Group::Operand([head, tail])
                 if head.kind() == K::IdentifierExpression
@@ -91,33 +97,45 @@ impl ArmScope<'_, '_> {
                 };
                 let mut reply = None;
                 let after = self.context_chain(action, &mut reply)?;
-                Some(format!("(.install {} {after})", reply?))
+                Some(Shots::Install(reply?, after))
             }
             _ => None,
         }
     }
 
-    fn context_chain(&self, n: &Node, reply: &mut Option<u64>) -> Option<String> {
+    fn context_chain(&self, n: &Node, reply: &mut Option<u64>) -> Option<Scalar> {
         let nodes = strip(n).ok()?.children().collect::<Vec<_>>();
         self.context_group(condition::parse(self.d.lib, &nodes, n).ok()?, reply)
     }
 
-    fn context_group(&self, g: Group<'_>, reply: &mut Option<u64>) -> Option<String> {
+    fn context_group(&self, g: Group<'_>, reply: &mut Option<u64>) -> Option<Scalar> {
         match g {
             Group::Binary(op @ (Infix::Add | Infix::Mul), a, b) => {
-                let name = if op == Infix::Add { "add" } else { "mul" };
-                Some(format!(
-                    "(.{name} {} {})",
-                    self.context_group(*a, reply)?,
-                    self.context_group(*b, reply)?
+                let make = if op == Infix::Add {
+                    Scalar::Add
+                } else {
+                    Scalar::Mul
+                };
+                Some(make(
+                    Box::new(self.context_group(*a, reply)?),
+                    Box::new(self.context_group(*b, reply)?),
                 ))
             }
             Group::Operand([n]) if n.kind() == K::ParenthesizedExpression => {
                 self.context_chain(&one(n, K::OperatorChain).ok()?, reply)
             }
-            Group::Operand([n]) if n.kind() == K::IntegerLiteral => self.group(g, false),
+            Group::Operand([n]) if n.kind() == K::IntegerLiteral => {
+                Some(Scalar::Lit(tokens(n).next()?.text().parse().ok()?))
+            }
+            Group::Operand([n])
+                if n.kind() == K::IdentifierExpression
+                    && self.state.as_ref() == Some(&identifier(n).ok()?) =>
+            {
+                Some(Scalar::Hole)
+            }
             Group::Operand([head, arg])
-                if reply.is_none()
+                if self.state.is_none()
+                    && reply.is_none()
                     && head.kind() == K::IdentifierExpression
                     && identifier(head).ok()? == self.k
                     && matches!(arg.kind(), K::MlArgument | K::CallTail) =>
@@ -128,7 +146,7 @@ impl ArmScope<'_, '_> {
                 };
                 let v = one(&strip(value).ok()?, K::IntegerLiteral).ok()?;
                 *reply = Some(tokens(&v).next()?.text().parse().ok()?);
-                Some(".state".into())
+                Some(Scalar::Hole)
             }
             _ => None,
         }

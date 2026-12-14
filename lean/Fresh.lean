@@ -83,6 +83,7 @@ import Fresh.ScriptForIn
 import Fresh.ScriptStateRows
 import Fresh.ScriptContext
 import Fresh.ScriptContextSource
+import Fresh.ScriptContextWindows
 import Fresh.ScriptStateSource
 import Fresh.ScriptStored
 import Fresh.ScriptShared
