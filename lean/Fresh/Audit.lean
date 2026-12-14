@@ -467,6 +467,12 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Context.Code.Image.correspondence
 #print axioms Fresh.Effect.ScriptRows.Context.Code.Image.principal
 #print axioms Fresh.Effect.ScriptRows.Context.Code.Image.program
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Counted.push_correct
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Counted.shots_correct
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Counted.simulation
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Counted.correspondence
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Counted.program
+#print axioms Fresh.Effect.ScriptRows.Context.Code.Counted.principal
 #print axioms Fresh.Effect.ScriptRows.Reply.install
 #print axioms Fresh.Effect.ScriptRows.Reply.immediate
 #print axioms Fresh.Effect.ScriptRows.Reply.move_bind

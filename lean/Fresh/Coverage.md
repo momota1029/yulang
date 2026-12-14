@@ -1419,12 +1419,21 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 照合し、任意の要求木で `Windows.run` と直接評価が一致することを示す。
 `Image.principal` はこの実行に対して宣言の行制約の最小性を引き継ぐ。
 
+[ScriptContextRuns](ScriptContextRuns.lean) は、同じ命令列と入力スロットを持つ
+計算が続くときに回数を記録し、通常終了時に一回ずつ実行する。
+`push_correct` は、各回で生の結果以外のレジスタの値が変わっても、
+回数を一つ増やすことが計算を一つ積むことに等しいと示す。
+`Counted.correspondence` と `Counted.principal` は、検査を通った命令列について
+任意の要求木での評価の一致と結果行の最小性を示す。Rust の VM は同じ
+再開位置で、演算が生の結果と定数だけを使う場合にこの表現を使う。
+腕の引数を読む場合は引き続き各回のレジスタを保存する。
+
 [通常のコンパイラ](../../crates/yu-core/src/effect/nominal/syntax/script/effects/state/context.rs)
 が出力した [命令の読み取り](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/context/project.rs)
 では、実際の操作番号、応答、レジスタ、再開後の移動先を使う。
 9 例で、呼び出しの追加前後の報告を比較し、二回の要求に対する任意の応答に
-ついて引数の命令列と要求木の一致を調べる。`Image.program` により、これを
-通常の VM で観測した結果と照合する。数値は自然数の加算と乗算に限る。
+ついて引数の命令列と要求木の一致を調べる。`Image.program` と `Counted.program`
+により、両方の評価を通常の VM で観測した結果と照合する。数値は自然数の加算と乗算に限る。
 Rust の構文木・命令列からの取り出し、VM の全ステップ、減算、整数以外の数値、
 応答式が別の要求を出す場合と保留した計算との組み合わせは証明に含まれない。
 
