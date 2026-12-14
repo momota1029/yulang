@@ -748,6 +748,9 @@ spread がある位置の spread にだけエラーが付くことを示し、`c
 全ての名前を含む形の二つで、全ての許された展開元から生じる接続を尽くすことを示す。
 例えば `{..r, x: 1}` の `x` を要求すると、不在時の `1` と存在時の `r.x`
 の両方を含む上界が必要になる。展開元が既知なら選ばれる一方だけを使う。
+[ScriptRecordPlan](ScriptRecordPlan.lean) の `selected` は、二つの形を作らずに
+各要求から直接生成した辺が同じ関係を表すことを示す。`size` は生成する射影辺の
+本数が要求数の 2 倍以下であることを示す。計算全体の時間の上限は扱わない。
 
 [ScriptRecordHandlers](ScriptRecordHandlers.lean) と
 [ScriptRecordInference](ScriptRecordInference.lean) は同じ接続を値と潜在行に使う。
@@ -760,6 +763,14 @@ spread がある位置の spread にだけエラーが付くことを示し、`c
 推論した行に従うとき、観測する handler の実行トレースが解除後の上界に従うことを示す。
 対象は一つの record 式と所与の制約グラフ。要求する field、各式の番号、共有群、
 捕捉許可と腕の被覆情報を構文から導く処理、任意の構造型、Rust との対応は含めない。
+
+[ScriptRecordDefault](ScriptRecordDefault.lean) の `default_exact` は
+`{..r, child: s} <: {child: t}` で、`child` の有無が未確定のときの
+要求を取り出す。両方の場合に共通する上界を求めると、`r <: {child?: t}` と
+`s <: t` になる。`least` は最小の上界が二つの値の型の union であることを、
+`nested` は `t` 自体が field を要求する場合にも同じ分解が成立することを示す。
+既知の引数には `supplied` の選択を使う。常に存在する field のために
+隠れる既定値の型まで制限することは、この定理からは導けない。
 
 [ScriptRowHandlers](ScriptRowHandlers.lean) の `Filtered.projected` は、
 全域の腕が捕捉する操作だけを除く辺を加えた場合も、任意の行を代入した解が

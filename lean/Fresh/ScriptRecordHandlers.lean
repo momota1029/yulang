@@ -1,4 +1,4 @@
-import Fresh.ScriptRecordWidth
+import Fresh.ScriptRecordPlan
 import Fresh.ScriptRowPermissions
 
 /-! §4.3, §5.5. Use the same field choices for all payloads.

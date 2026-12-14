@@ -113,6 +113,13 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.represent
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.accepted
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.minimum
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.selected
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.size
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.split
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.least
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.supplied
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.default_exact
+#print axioms Fresh.Effect.ScriptRows.OpenRecord.nested
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.feasible
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.routes
 #print axioms Fresh.Effect.ScriptRows.OpenRecord.Handler.exact

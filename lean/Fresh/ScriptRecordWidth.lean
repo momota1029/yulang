@@ -101,6 +101,7 @@ def bounds (e : Form κ) (need : Products.Layout κ) : Input κ → List (Produc
   | .known a => [a]
   | .unknown f => [sample e need f false,sample e need f true]
 
+namespace Samples
 variable (src : Input κ)
 
 def check := (bounds e need src).all (prepare e need).width
@@ -154,4 +155,5 @@ theorem routes (ok : check e need src = true) (i j : Nat) :
         rw [found] at hit
         exact hit
 
+end Samples
 end Fresh.Effect.ScriptRows.OpenRecord
