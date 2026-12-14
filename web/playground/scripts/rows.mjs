@@ -10,14 +10,23 @@ assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESS
 const count = 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 const defaults = process.env.ROWS_DEFAULTS === "1";
-assert.ok(!products || !defaults);
+const spreads = process.env.ROWS_SPREADS === "1";
+assert.ok([products, defaults, spreads].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const callee = products ? "f.run" : "f";
 const cycle = names.map((name, i) =>
     `our ${name} f x = if true: ${callee} x else: ${names[(i+1)%count]} f x`).join("\n");
-// Alternate omission and a later named field at independent uses of
-// the same forwarded scheme. No top-level call may specialize it.
-const program = defaults ? `act ask:
+// Each use opens the same scheme afresh. No top-level call may specialize it.
+const records = [
+    ["{} {}", "() -> int"],
+    ["{} {x:true,}", "() -> bool"],
+    ['{x:"a",} {x:true,}', "() -> str"],
+    ["{x:1,} {x:true,}", "() -> int"],
+];
+const program = spreads ? `my merged a b = {..a,..b,x:0}
+my relay r s = merged r s
+` + names.map((name, i) => `our ${name} () = (relay ${records[i % records.length][0]}).x`).join("\n")
+    : defaults ? `act ask:
     our get: () -> int
 my pick {x=ask::get()} y = x
 my relay r y = pick r y
@@ -56,13 +65,15 @@ for (let sample = 0; sample <= 3; sample++) {
             assert.equal(result.error, null);
             assert.equal(result.cached, false);
             assert.equal(result.stdout, edit + "\n");
-            assert.deepEqual(result.types, names.map((name, j) => [name, defaults && i > 0
+            assert.deepEqual(result.types, names.map((name, j) => [name, spreads && i > 0
+                ? records[j % records.length][1]
+                : defaults && i > 0
                 ? (j % 2 ? "() -> bool" : "() -> [ask] int")
                 : expected[i]]));
         }
         pg.free();
         const ms = elapsed / 5;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, ms}));
         if (sample) samples[i].push(ms);
     }
 }

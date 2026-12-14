@@ -198,6 +198,66 @@ timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$before" 
 timeout 80s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state
 ```
 
+### 未知のレコードの展開
+
+`ROWS_SPREADS=1` では `{..a, ..b, x: 0}` を作る関数をもう一つの関数で包み、
+公開関数 256 個から使う。両方に `x` がない場合、右だけにある場合、
+左右の型が異なる 2 通りを 64 件ずつ用意した。公開関数は呼び出さず、
+編集のたびに 256 件の型、標準出力とキャッシュの状態を検査した。
+追加前は全件 `null`、追加後は `() -> int` が 128 件、
+`() -> bool` と `() -> str` が 64 件ずつとなる。
+
+| 編集 1 回 (ms) | 追加前 `b07043c6c` | 追加直後 `65d6d88de` | 検査を絞った `9aa69b6b3` |
+|---|---:|---:|---:|
+| 2 レコードの展開 | 14.69 (11.54–15.95) | 29.23 (26.01–32.36) | 30.51 (26.64–34.19) |
+| 直接呼び出す循環 | 15.19 (13.34–16.49) | — | 15.37 (13.43–15.70) |
+| レコード経由の循環 | 18.89 (15.81–28.03) | — | 18.64 (13.74–27.70) |
+
+展開の例で追加前と最終版の差は約 16 ms。型を求める作業が増えた分を含む。
+型を返す 2 ビルドの範囲は重なる。循環の 2 例では、追加前と最終版の
+公開型は一致し、中央値の差はいずれも 0.3 ms 未満だった。
+Wasm は順に 4,620,348、4,684,996、4,685,095 バイト。追加前から約 1.4% 増えた。
+
+初回は追加前と追加直後を比較した。直接呼び出す循環では 3 組とも遅くなったので、
+公開型に残らない変数を除く処理を、別途保持したレコードの供給元がある場合に絞った。
+具体的なレコードがないときは展開前の追加の検査も省いた。上表は修正後の再比較で、
+初回の値は次のとおり。初回と再比較の間の変動もあり、修正単独の効果は分からない。
+
+| 編集 1 回 (ms) | 追加前 | 追加直後 |
+|---|---:|---:|
+| 2 レコードの展開 | 15.49 (13.29–18.66) | 32.86 (26.11–37.98) |
+| 省略と明示 | 21.32 (17.62–24.58) | 20.90 (18.33–22.86) |
+| レコード経由の循環 | 24.53 (17.94–28.49) | 19.87 (18.19–26.65) |
+| 直接呼び出す循環 | 16.58 (15.16–19.82) | 20.36 (15.73–23.10) |
+
+状態を渡す handler も初回に測った。旧版では VM の再実行を強制できない。
+省略と明示、handler は最終版では再計測していない。
+
+| 操作 | Yulang2 軽量版 (µs) | 追加直後 (µs) |
+|---|---:|---:|
+| 編集 | 152201.73 (132559.57–169432.48) | 3325.84 (2196.67–3444.49) |
+| 同じ入力で run | 51.91 (44.57–53.28) | 25.44 (24.98–154.46) |
+| 同じ入力で rerun | — | 43.21 (36.47–108.81) |
+
+前節と同じ Core i7-12700 の論理 CPU 8、Node.js 26.14.0、release Wasm を使用した。
+予熱 1 組の後に順を変えて 3 組を測定し、各組で編集 5 回、handler は再実行を各 32 回行った。
+初回 5 プロセスと再比較 3 プロセスで合計 19.70 秒。
+`$before`、`$initial`、`$current` は最初の表の各列に対応する Wasm ディレクトリ。
+`$defaultsBase` は `068fc057f`、`$productsBase` と `$base` は前節と同じ。
+初回の `compare.mjs` は追加直後の Wasm を `web/playground/src/wasm` に置いて実行する。
+
+```sh
+ROWS_SPREADS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$initial"
+ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$defaultsBase" "$before" "$initial"
+ROWS_PRODUCTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$productsBase" "$before" "$initial"
+timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$before" "$initial"
+timeout 80s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state
+
+ROWS_SPREADS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$initial" "$current"
+timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$before" "$current"
+ROWS_PRODUCTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$productsBase" "$before" "$current"
+```
+
 ## 文字列の切り出しと設定ファイル
 
 新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。
