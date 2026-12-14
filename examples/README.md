@@ -1116,6 +1116,49 @@ else:
 `for` の本体に要求が一つしかなくても、二周目以降の応答を受け取れない
 型注釈があれば、関数を呼ぶ前に拒否する。
 
+### 条件の途中から計算をやり直すとき
+
+```yulang
+act channel 'a:
+    our ask: () -> 'a
+my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k "s")
+our work ()=if channel::ask() == any [2,3]: 1 else: 0
+our run ()=outer(inner(work()))
+run ()
+```
+
+最初に `inner` が `1` を返す。その後で `any` が比較を二度試す。
+どちらの比較でも左辺はすでに `1` なので、結果は `0` になる。
+比較の左右を入れ替えると、最初の比較が失敗した後に `channel::ask()` も
+やり直す。二度目に応答するのは `outer` で、`"s"` を数値と比較できない。
+この場合は末尾の `run ()` を消しても、`run` の定義で型エラーになる。
+
+標準の `if`、`not`、`and` と `or` の各辺、明示した `junction::junction`
+が再開の範囲を区切る。保護中の要求はその場所での再開を起こさない。
+順序の分からない部分に選択と別の要求が両方ある場合、推論器はその部分で
+要求が繰り返される可能性を残す。
+
+### fold の初期値と二つの応答
+
+```yulang
+act channel 'a:
+    our ask: () -> 'a
+my inner n (a:[channel _] _) = catch a: channel::ask(),k -> k n
+my outer x (a:[channel _] _) = catch a: channel::ask(),k -> outer x (k x)
+our work {xs,z}=xs.fold z (\s x -> channel::ask())
+our run n x z xs=outer x (inner n (work {xs,z}))
+run true "s" 0 []
+run true "s" 0 [1]
+run true "s" 0 [1,2]
+```
+
+`fold` は初期値を一度だけ評価し、要素ごとに累積値を応答で置き換える。
+空なら初期値の `0`、一つなら `inner` の `true`、二つ以上なら `outer` の
+`"s"` が最後に残る。`run` の結果型には引数 `n`、`x`、`z` の型の union が現れる。
+要求を一段目に移して `\s -> {my v=channel::ask(); \x -> v}` と書いても同じである。
+[条件と fold のテスト](../crates/yu-core/tests/script_rows/replay.rs)も参照。
+
 ### 操作にリストを渡し、継続にリストを返す
 
 [list-ports.yu](playground/list-ports.yu) は `list int -> list int` の操作を

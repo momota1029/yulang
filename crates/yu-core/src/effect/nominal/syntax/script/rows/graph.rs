@@ -38,7 +38,7 @@ pub(super) struct Graph {
     ports: Vec<Port>,
     // (abstract type, arm result to check for escaping variables).
     rigid: Vec<(Id, Id)>,
-    opaque_comparisons: Vec<Id>,
+    comparisons: Vec<(Id, Id, bool)>,
     #[cfg(test)]
     local_report: Option<Box<str>>,
     #[cfg(test)]
@@ -82,6 +82,8 @@ pub(super) struct Graph {
     // Inputs of a choice row are mutually exclusive. Tests, guards,
     // and all following expressions use separate, additive edges.
     choices: HashSet<Id>,
+    conditions: Option<Box<replay::Conditions>>,
+    pub(super) offers_last: HashSet<Id>,
     pub(super) repeated_emissions: HashSet<(Id, Key)>,
     before_collapse: Option<Box<families::count::Projection>>,
     operations: Vec<(Id, Operation)>,
@@ -231,31 +233,6 @@ impl Graph {
             }
         }
         out
-    }
-
-    // A declared scalar payload or literal can fix the comparison's
-    // domain. Preserve the upper bound through every subsequent flow.
-    // With no such evidence, leave overloaded operations unresolved.
-    pub fn comparison(&mut self, a: Id, b: Id, equality: bool) -> Option<Id> {
-        let numeric = Bound::scalar(Base::Float);
-        let text = Bound::scalar(Base::Str);
-        let lower = self.ports[a].lower.join(self.ports[b].lower);
-        let domain = if lower != Bound::default() && lower.meet(numeric) == lower {
-            numeric
-        } else if equality && lower == text {
-            text
-        } else {
-            // Even when the scalar overload is unresolved, inspection
-            // of an arm-local type is a definite error after aliasing.
-            if !self.rigid.is_empty() {
-                self.opaque_comparisons.extend([a, b]);
-                return Some(self.literal(Bound::scalar(Base::Bool)));
-            }
-            return None;
-        };
-        self.require(a, domain);
-        self.require(b, domain);
-        Some(self.literal(Bound::scalar(Base::Bool)))
     }
 
     // §3.1, Fresh.UnionPrecision. A declared operation result can
@@ -542,9 +519,6 @@ impl Graph {
         if !self.check_locals() {
             return Some(false);
         }
-        if !self.opaque_comparisons.is_empty() {
-            return None;
-        }
         if !self.resolve_scalar_elements()? {
             return Some(false);
         }
@@ -732,6 +706,7 @@ impl Graph {
             }
         }
         self.propagate();
+        self.replay_conditions();
     }
 
     fn check_bounds(&mut self) -> Option<bool> {
@@ -759,6 +734,7 @@ mod lists;
 mod local;
 mod operators;
 mod project;
+mod replay;
 mod routes;
 pub(super) mod shared;
 mod width;

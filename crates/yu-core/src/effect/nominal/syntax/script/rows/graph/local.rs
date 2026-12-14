@@ -57,8 +57,12 @@ impl Graph {
             }
             sources[j] = true;
         }
-        for &i in self.displays.iter().chain(&self.opaque_comparisons) {
+        for &i in &self.displays {
             sinks[i] = true;
+        }
+        for &(a, b, _) in &self.comparisons {
+            sinks[a] = true;
+            sinks[b] = true;
         }
         self.interface(self.members.iter().copied(), |id, pos| {
             if let Some(a) = self.ports[id].arrow {

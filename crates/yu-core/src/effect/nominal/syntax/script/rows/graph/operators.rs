@@ -41,12 +41,37 @@ pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
 }
 
 impl Graph {
+    // A literal can select the comparison domain immediately. A Fold
+    // item (e.g. any xs) can supply the same evidence after shape closure.
+    pub(in super::super) fn comparison(&mut self, a: Id, b: Id, equality: bool) -> Id {
+        let lower = self.ports[a].lower.join(self.ports[b].lower);
+        if self.comparison_bound(a, b, equality, lower).is_none() {
+            self.comparisons.push((a, b, equality));
+        }
+        self.literal(Bound::scalar(Base::Bool))
+    }
+
+    fn comparison_bound(&mut self, a: Id, b: Id, equality: bool, lower: Bound) -> Option<()> {
+        let numeric = Bound::scalar(Base::Float);
+        let text = Bound::scalar(Base::Str);
+        let domain = if lower != Bound::NEVER && lower.meet(numeric) == lower {
+            numeric
+        } else if equality && lower == text {
+            text
+        } else {
+            return None;
+        };
+        self.require(a, domain);
+        self.require(b, domain);
+        Some(())
+    }
+
     pub(in super::super) fn request(&mut self, carrier: Id, result: Id, op: Arithmetic) {
         self.operators.push((carrier, result, op));
     }
 
     pub(super) fn resolve_operators(&mut self) -> Option<bool> {
-        if self.operators.is_empty() {
+        if self.operators.is_empty() && self.comparisons.is_empty() {
             return Some(true);
         }
         // Collect lower evidence once per component. Never add the
@@ -80,6 +105,13 @@ impl Graph {
         }
         for (port, before) in self.ports.iter_mut().zip(edges) {
             port.before = before;
+        }
+        for (a, b, equality) in std::mem::take(&mut self.comparisons) {
+            if !self.leaf(a) || !self.leaf(b) {
+                return None;
+            }
+            let lower = bounds[scc.index[a]].join(bounds[scc.index[b]]);
+            self.comparison_bound(a, b, equality, lower)?;
         }
         let numeric = Bound::scalar(Base::Float);
         let text = Bound::scalar(Base::Str);

@@ -2,6 +2,23 @@
 use super::*;
 
 impl Source<'_, '_> {
+    // A later use can place this expression in a condition. Record
+    // evaluation order before generalization drops duplicate row atoms.
+    pub(super) fn ordered(
+        &mut self,
+        now: Id,
+        part: impl FnOnce(&mut Self, Id) -> Option<Id>,
+    ) -> Option<Id> {
+        let Some(family) = &self.d.junction else {
+            return part(self, now);
+        };
+        let (v, row) = self.computation(part)?;
+        if let Some(r) = row {
+            self.g.stage(now, r, family.offers);
+        }
+        Some(v)
+    }
+
     // Only the selected body runs. Allocate the common join lazily,
     // keeping a pure decision free of incoming row edges.
     pub(super) fn branch(&mut self, body: &Node, now: Id, join: &mut Option<Id>) -> Option<Id> {
@@ -23,7 +40,7 @@ impl Source<'_, '_> {
         let value = if let Some(family) = &self.d.junction {
             let (value, row) = self.computation(test)?;
             if let Some(row) = row {
-                self.g.residual(row, family.keys.to_vec(), now);
+                self.g.close_condition(row, family, now);
             }
             value
         } else {

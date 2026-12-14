@@ -44,7 +44,13 @@ impl Driver<'_> {
     // Freeze a tuple before any updates (the callback can swap slots).
     fn update_accumulator(&mut self, state: &Data, result: Data, site: &Node) -> Check<()> {
         match (state, result) {
-            (Data::Inferred(Expr::Read(i)), Data::Scalar(_, e) | Data::Inferred(e)) => {
+            (
+                Data::Inferred(Expr::Read(i)),
+                value @ (Data::Scalar(..) | Data::Inferred(_) | Data::Pending(_)),
+            ) => {
+                // A polymorphic reply can still be awaiting its layout.
+                // Include it in the back edge before checking Step::Set.
+                let (_, e) = self.scalar_input(value, site).scalar(site)?;
                 let from = self.slot(e);
                 self.exit_flow(from, i - 1);
                 self.steps.push(Step::Set { to: i - 1, from });

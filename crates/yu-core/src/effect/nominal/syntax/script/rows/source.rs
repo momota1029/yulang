@@ -583,7 +583,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     return None;
                 }
-                let id = self.scoped(&env).expr(&rhs, now)?;
+                let id = self.scoped(&env).ordered(now, |s, r| s.expr(&rhs, r))?;
                 self.g.bind_value(id);
                 if let Ok([head, ann]) =
                     children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
@@ -630,7 +630,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             } else if !self.schedule.shape_only || statements.peek().is_none() {
                 // Discarded statements can have opaque effects, e.g. host
                 // output. Only the shape query can ignore their values.
-                result = Some(self.scoped(&env).expr(&item, now)?);
+                result = Some(self.scoped(&env).ordered(now, |s, r| s.expr(&item, r))?);
             }
         }
         // Like Driver::sequence, an empty block or a final binding
@@ -759,27 +759,31 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             Group::Binary(Infix::Inclusive | Infix::HalfOpen, start, end) => {
                 for endpoint in [*start, *end] {
-                    let value = self.group(endpoint, now)?;
+                    let value = self.ordered(now, |s, r| s.group(endpoint, r))?;
                     self.g.require(value, Bound::scalar(Base::Int));
                 }
                 Some(self.g.literal(Bound::RANGE))
             }
             Group::Binary(op @ (Infix::Eq | Infix::Less | Infix::Greater), left, right) => {
-                let a = self.group(*left, now)?;
-                let b = self.group(*right, now)?;
-                self.g.comparison(a, b, op == Infix::Eq)
+                let (a, b) = self.operands(*left, *right, now)?;
+                Some(self.g.comparison(a, b, op == Infix::Eq))
             }
             Group::Binary(
                 op @ (Infix::Add | Infix::Sub | Infix::Mul | Infix::Div),
                 left,
                 right,
             ) => {
-                let a = self.group(*left, now)?;
-                let b = self.group(*right, now)?;
+                let (a, b) = self.operands(*left, *right, now)?;
                 self.g.arithmetic(a, b, op)
             }
             _ => None,
         }
+    }
+
+    fn operands(&mut self, left: Group<'_>, right: Group<'_>, now: Id) -> Option<(Id, Id)> {
+        let x = self.ordered(now, |s, r| s.group(left, r))?;
+        let y = self.ordered(now, |s, r| s.group(right, r))?;
+        Some((x, y))
     }
 
     fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {

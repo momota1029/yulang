@@ -576,6 +576,8 @@ impl Boundary {
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),
                 ArrowRows {
+                    offers_last: g.offers_last.contains(&a.latent)
+                        && result.iter().all(|x| matches!(x, Atom::Op(_))),
                     arguments,
                     suffixes: g.project_suffixes(a.latent, &result),
                     repeated: self.repeated(g, a.latent, &result),

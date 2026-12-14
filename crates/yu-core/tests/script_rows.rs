@@ -66,6 +66,8 @@ mod presence;
 mod product_defaults;
 #[path = "script_rows/products.rs"]
 mod products;
+#[path = "script_rows/replay.rs"]
+mod replay;
 #[path = "script_rows/spreads.rs"]
 mod spreads;
 #[path = "script_rows/state.rs"]

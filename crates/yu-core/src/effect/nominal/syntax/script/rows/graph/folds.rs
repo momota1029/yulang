@@ -38,6 +38,9 @@ impl Graph {
         self.flow(last.output, step.output);
         self.flow(step.output, first.input);
         self.flow(item, last.input);
+        // The receiver and seed are outside the loop. The final
+        // application may run both stages again for every item.
+        self.repeated.insert(step.latent);
         self.include(first.latent, step.latent);
         self.include(last.latent, step.latent);
     }

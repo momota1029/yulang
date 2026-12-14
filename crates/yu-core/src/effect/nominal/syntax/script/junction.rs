@@ -8,6 +8,7 @@ pub(super) struct Family {
     mixed: bool,
     operations: [usize; 3],
     pub keys: [(u64, u64); 3],
+    pub offers: [(u64, u64); 2],
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +34,10 @@ impl Boundary {
 }
 
 impl Family {
+    pub(super) fn owns(&self, handler: &Rc<effects::Template>) -> bool {
+        Rc::ptr_eq(handler, &self.handler)
+    }
+
     // The catalog owns the signatures and nominal identities. Only
     // enable the specialized control instructions for the standard act.
     fn resolve(catalog: &effects::Catalog, decl: &Node) -> Check<Self> {
@@ -68,6 +73,7 @@ impl Family {
             mixed: false,
             operations: [or, and, ret],
             keys,
+            offers: [a, b],
         })
     }
 

@@ -171,6 +171,9 @@ struct Head {
 
 #[derive(Debug)]
 struct ArrowRows {
+    // In a closed computation every external request precedes any
+    // junction offer. This order survives calls through a helper.
+    offers_last: bool,
     // An explicit computation is available at this stage. It may be
     // consumed at a later one, or never occur in the result.
     arguments: Box<[(Id, Grant)]>,
@@ -663,6 +666,9 @@ impl Instance {
                 let input = self.open(g, dom, !pos);
                 let output = self.open(g, cod, pos);
                 let latent = g.row();
+                if row.offers_last {
+                    g.offers_last.insert(latent);
+                }
                 for (i, grant) in &row.arguments {
                     let r = self.tail(g, *i);
                     g.add_action(input, r);

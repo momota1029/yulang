@@ -3,6 +3,7 @@
 use super::super::families::count::Projection;
 use super::*;
 use std::fmt::Write;
+mod replay;
 
 impl Projection {
     pub(in super::super) fn report(&self, g: &Graph, root: Id, ty: &Ty) -> Option<Box<str>> {
@@ -17,7 +18,7 @@ impl Projection {
             .position(|atom| matches!(atom,Atom::Op(op) if (op.parent,op.op)==*key))?;
         if !g.row_roots.is_empty()
             || g.members != [root]
-            || !g.handled.is_empty()
+            || g.handled.values().any(|ops| ops.contains(key))
             || !g.exits.is_empty()
         {
             return None;
@@ -77,6 +78,12 @@ my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
         ),
         (format!("{{{read}; {read}}}"), "false", 2),
         (format!("\n    for x in b: {read}\n    ()"), "[1,2,3]", 3),
+        (format!("b.fold () (\\s x -> {read})"), "[1,2,3]", 3),
+        (
+            format!("b.fold () (\\s -> {{ {read}; \\x -> ()}})"),
+            "[1,2,3]",
+            3,
+        ),
         (
             format!("if b==0: () else:\n    {read}\n    work (b-1)"),
             "3",
@@ -164,15 +171,16 @@ theorem shown{i} (s : Display.Site) (mem : s ∈ display{i}.sites)
         .unwrap();
     }
     clients(prelude, proof);
+    replay::check(prelude, prefix, proof);
     proof.push_str("end MultiplicityChecks\n");
 }
 
-// Read the two classes of answers from the open result, independently
-// of the request counter on work. Neither class has a fixed scalar type.
-fn published(s: &Scheme) -> (bool, bool) {
+// Read the classes of answers (and, for a fold, its seed) from the
+// open result, independently of the request counter on work.
+fn published<const N: usize>(s: &Scheme) -> [bool; N] {
     let mut ty = &s.ty;
     let mut inputs = vec![];
-    for _ in 0..2 {
+    for _ in 0..N {
         let Ty::Arrow(input, row, next) = ty else {
             panic!("{s}")
         };
@@ -180,10 +188,10 @@ fn published(s: &Scheme) -> (bool, bool) {
             panic!("{s}")
         };
         assert!(row.result.is_empty());
+        assert!(!inputs.contains(&i));
         inputs.push(i);
         ty = next;
     }
-    assert_ne!(inputs[0], inputs[1]);
     let Ty::Arrow(_, row, result) = ty else {
         panic!("{s}")
     };
@@ -192,7 +200,7 @@ fn published(s: &Scheme) -> (bool, bool) {
         panic!("{s}")
     };
     assert!(ids.iter().all(|i| inputs.contains(i)));
-    (ids.contains(&inputs[0]), ids.contains(&inputs[1]))
+    std::array::from_fn(|i| ids.contains(&inputs[i]))
 }
 
 fn clients(prelude: &Prelude, proof: &mut String) {
@@ -217,11 +225,11 @@ our run n x b=outer x (inner n (work b))"
         );
         let open = prelude.compile_script(src.as_str().into()).unwrap();
         let graph = open.schemes()[0].1.multiplicity_report.as_deref().unwrap();
-        let (inner, outer) = published(&open.schemes()[1].1);
+        let [inner, outer] = published(&open.schemes()[1].1);
         let code = prelude
             .compile_script(format!("{src}\nrun 1 7 true\nrun 1 7 false").into())
             .unwrap();
-        assert_eq!(published(&code.schemes()[1].1), (inner, outer));
+        assert_eq!(published(&code.schemes()[1].1), [inner, outer]);
         let roots: Vec<u64> = code
             .run(&mut Vec::new(), 128)
             .unwrap()

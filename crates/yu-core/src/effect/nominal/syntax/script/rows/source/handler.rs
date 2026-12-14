@@ -281,6 +281,17 @@ impl Source<'_, '_> {
             self.clauses(h, action, value, now, result, site)?;
             return Some(result);
         };
+        // The explicit library method and implicit conditions use
+        // the same ordered resumptions. Match the declaration itself.
+        if matches!(site, Site::Named)
+            && let Some(family) = &self.d.junction
+            && family.owns(&origin)
+        {
+            self.g.require(value, Bound::scalar(Base::Bool));
+            self.g.close_condition(action, family, now);
+            self.g.supply(result, Bound::scalar(Base::Bool));
+            return Some(result);
+        }
         let latent = if matches!(site, Site::Function) {
             now
         } else {

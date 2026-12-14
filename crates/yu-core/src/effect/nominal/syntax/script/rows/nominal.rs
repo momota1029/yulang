@@ -99,6 +99,7 @@ impl Scheme {
             ty: Ty::Arrow(
                 Box::new(a),
                 ArrowRows {
+                    offers_last: false,
                     arguments: Box::default(),
                     result: vec![],
                     families: Box::default(),

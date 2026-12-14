@@ -1785,12 +1785,38 @@ VM の標準出力と一致することを検査する。
 
 [Rust の照合テスト](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/multiplicity.rs)
 は、単一の操作を数えた一般化前のグラフ、求解中の更新列、一般化した行の反復情報を
-渡す。分岐、逐次実行、ループ、再帰を含む 7 例で、検査した解と VM の応答列を照合する。
+渡す。分岐、逐次実行、ループ、再帰、fold の両段を含む 9 例で、検査した解と VM の応答列を照合する。
 別の 4 例では両枝で要求を 1 回または 2 回行う。呼び出しのない関数の公開型から
 内外の応答に対応する入力変数を取り出し、結果に残った変数について
 `Client.published` を適用する。両枝を実行した結果も検査する。
 Rust がソースから作るグラフの忠実性や、任意の VM 命令列と実行モデルの対応、
 複数の操作や保護を含む行についての回数の最小性は対象外。
+
+[ScriptReplay](ScriptReplay.lean) は、符号付きの要求木に対する標準の
+`JunctionEffects.run` を扱う。`Fits` は 0 と 1 では経路ごとの回数の上界を表し、
+2 以上は回数を制限しない。`Replay.guard` は、順序付きの各部分に上界と
+選択を起こし得るかの証拠があるとき、最初に選択し得る部分以降を反復として
+数えれば十分だと示す。捕捉できない操作と `ret` だけなら反復を始めない。
+`Replay.checked` は求解の検査が成功し、解がこの上界を覆うことを仮定する。
+`Replay.iteration` は fold の初期値を一回分、カリー化された関数の
+両段を反復として数える。各段の上界は仮定する。
+
+[ScriptReplaySource](ScriptReplaySource.lean) では、外部への一種類の要求、
+`or`、`and`、`ret`、何もしない命令を並べ、最後に真偽値を返す。
+応答の値を記録し、その値には分岐しない。`Block.accepted` は上のグラフ検査と
+上界の条件から、内側と外側の応答について必要な型を検査すれば実際の応答も
+すべてその型に入ることを示す。[照合テスト](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/multiplicity/replay.rs)
+は 9 例の命令列と Yulang の式を組にして生成し、Rust のグラフから求めた上界、
+行での反復の有無、VM の応答列と真偽値を Lean で照合する。
+
+[ScriptReplyFold](ScriptReplyFold.lean) の `LastReply.projected` は、毎回の応答を
+次の累積値にする fold を扱う。内側が一度以上再開し、外側が毎回再設置され、
+要素型に値がある場合、任意長の入力全体で得られる値は、初期値、内側の応答、
+外側の応答の和集合にちょうど一致する。二度の要求がグラフで可能であり、
+公開型の変数が検査済みの回数に対応することを仮定する。照合テストは要求を
+一段目と二段目に置く二例でこの仮定を検査し、長さ 0、1、2 の実行結果も比較する。
+任意の callback の結果型が最小であること、Rust の構文解析やソースからの
+順序の抽出が常に正しいことは、これらの定理に含まない。
 
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
