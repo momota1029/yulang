@@ -346,7 +346,7 @@ impl Prelude {
                 let label = exports::public_name(&item, &name, None);
                 let key = name;
                 if d.globals.get(&key).is_some() {
-                    d.infer_rows(&mut open)?;
+                    d.infer_before_initializers(&mut open, &mut deferred)?;
                     d.define_group(&mut group)?;
                 }
                 if key != "_"
@@ -371,7 +371,7 @@ impl Prelude {
                 }
                 continue;
             }
-            d.infer_rows(&mut open)?;
+            d.infer_before_initializers(&mut open, &mut deferred)?;
             d.define_group(&mut group)?;
             d.check_match_root(&item, position)?;
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
@@ -397,7 +397,14 @@ impl Prelude {
                 }
             }
         }
-        d.infer_rows(&mut open)?;
+        if link.is_none() && !deferred.is_empty() {
+            // A deferred component can have callers after the last
+            // initializer. Resolve the remaining dependency graph once.
+            deferred.append(&mut open);
+            d.infer_rows(&mut deferred)?;
+        } else {
+            d.infer_rows(&mut open)?;
+        }
         d.define_group(&mut group)?;
         if initialized {
             // A computed capture can supply a type after its initializer.

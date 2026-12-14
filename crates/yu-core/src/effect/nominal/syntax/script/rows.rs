@@ -271,6 +271,22 @@ impl Instance {
 
 impl Driver<'_> {
     pub(super) fn infer_rows(&self, group: &mut Vec<Rc<Definition>>) -> Check<()> {
+        self.infer_group(group, None)
+    }
+
+    pub(super) fn infer_before_initializers(
+        &self,
+        group: &mut Vec<Rc<Definition>>,
+        deferred: &mut Vec<Rc<Definition>>,
+    ) -> Check<()> {
+        self.infer_group(group, Some(deferred))
+    }
+
+    fn infer_group(
+        &self,
+        group: &mut Vec<Rc<Definition>>,
+        deferred: Option<&mut Vec<Rc<Definition>>>,
+    ) -> Check<()> {
         if group.is_empty() {
             return Ok(());
         }
@@ -323,6 +339,15 @@ impl Driver<'_> {
                 break;
             }
         }
+        if let Some(queue) = deferred {
+            if schedule.missing.is_some() || schedule.waiting && !queue.is_empty() {
+                // Keep the unsolved peers and later callers of pending
+                // declarations together for one final SCC pass.
+                queue.extend(group.iter().filter(|f| f.inferred.get().is_none()).cloned());
+            }
+        } else if let Some(missing) = schedule.missing {
+            return Err(missing);
+        }
         group.clear();
         Ok(())
     }
@@ -334,6 +359,8 @@ impl Driver<'_> {
 #[derive(Default)]
 struct Schedule {
     invalid: Option<Diagnostic>,
+    missing: Option<Diagnostic>,
+    waiting: bool,
     ids: HashMap<*const Definition, usize>,
     edges: Vec<Vec<usize>>,
     changed: bool,
@@ -343,9 +370,11 @@ struct Schedule {
 
 impl Schedule {
     fn defer(&mut self, owner: usize, target: *const Definition) {
-        if let Some(&to) = self.ids.get(&target)
-            && !self.edges[owner].contains(&to)
-        {
+        let Some(&to) = self.ids.get(&target) else {
+            self.waiting = true;
+            return;
+        };
+        if !self.edges[owner].contains(&to) {
             self.edges[owner].push(to);
             self.changed = true;
         }

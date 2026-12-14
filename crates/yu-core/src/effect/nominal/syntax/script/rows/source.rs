@@ -282,20 +282,22 @@ impl<'a> Source<'a, '_> {
     // A missing computed value may become available in source order.
     // A failed path or ambiguous import cannot become a valid scheme.
     fn resolve(&mut self, name: &str, site: &Node) -> Option<&'a Data> {
-        if self.position.is_none() {
-            return self.d.globals.get(name);
-        }
         match self.d.global_at(self.position, name, site) {
             Ok(Some(value)) => Some(value),
             Ok(None) => {
                 if !self.d.lib.exports.opens_constructor(name)
                     && !self.d.lib.escapes.handlers.contains_key(name)
                     && !self.d.shapes.contains_key(name)
+                    && self.d.types.resolve(site, None).ok().flatten().is_none()
                 {
-                    self.schedule.invalid = Some(
-                        self.d
-                            .locate(site, error(site, Cause::Unknown(name.into()))),
-                    );
+                    let missing = self
+                        .d
+                        .locate(site, error(site, Cause::Unknown(name.into())));
+                    if self.position.is_some() {
+                        self.schedule.invalid = Some(missing);
+                    } else {
+                        self.schedule.missing.get_or_insert(missing);
+                    }
                 }
                 None
             }
@@ -366,6 +368,11 @@ impl<'a> Source<'a, '_> {
                 schedule: self.schedule,
             };
             if item.kind() == K::BindingStatement {
+                // A local function has its own parameter scope. Its
+                // body cannot be resolved as a value initializer.
+                if super::super::super::modules::function(&item) {
+                    return None;
+                }
                 let [header, body] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
                 let pattern = one(&header, K::Pattern).ok()?;
                 let rhs = single(&body).ok()?;

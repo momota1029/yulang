@@ -3,6 +3,73 @@
 use super::*;
 
 #[test]
+fn deferred_default_schemes_reach_callers_after_initialization() {
+    let src = "our pick r = case r: {x=later} -> x
+our take () = pick {}
+my later = 22
+take ()";
+    check(
+        src,
+        &[("pick", "{x?: 'a} -> ('a | int)"), ("take", "() -> int")],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["22"]);
+
+    let src = "act q:
+    our take: {x?:int} -> int
+our pick r = catch q::take r: q::take {x=fallback}, k -> x
+my fallback = 40 + 2
+pick {}
+pick {x:12,}";
+    check(src, &[("pick", "{x?: int} -> int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["42", "12"]
+    );
+}
+
+#[test]
+fn a_late_value_does_not_split_consumers_of_a_pending_default() {
+    for middle in ["", "my between = 88\n"] {
+        let src = format!(
+            "our pick r = case r: {{x=later}} -> x
+my later = 22
+our take () = pick {{}}
+{middle}our call () = take ()"
+        );
+        check(
+            &src,
+            &[
+                ("pick", "{x?: 'a} -> ('a | int)"),
+                ("take", "() -> int"),
+                ("call", "() -> int"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn missing_defaults_report_the_use_even_without_a_caller() {
+    let prelude = Prelude::standard().unwrap();
+    for src in [
+        "our f r = case r: {x=missing} -> x",
+        "our f r = case r: {x=missing ()} -> x",
+        "our f r = case r: {x=missing,missing=1} -> x",
+        "our f r = case r: {x=later,y=missing} -> y\nmy later = 3",
+        "act q:
+    our take: {child?:{x:int}} -> int
+our f r = catch q::take r: q::take {child=missing}, k -> 1",
+    ] {
+        let err = prelude
+            .compile_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+        assert_eq!(err.range.start, src.find("missing").unwrap(), "{src}");
+        assert_eq!(&src[err.range], "missing", "{src}");
+    }
+}
+
+#[test]
 fn argument_keys_do_not_link_the_caller_to_a_global() {
     for call in ["row(run=1)", "row {run:1}", "row({run:1})"] {
         let src = format!(
