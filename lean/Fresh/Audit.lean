@@ -256,6 +256,14 @@ open Fresh
 #print axioms Fresh.Effect.Packet.FieldMatch.dispatch
 #print axioms Fresh.Effect.Packet.FieldMatch.restored
 #print axioms Fresh.Effect.Packet.FieldMatch.compiled
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.selected
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.Plan.safe
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.Plan.exact
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.Plan.restored
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.Plan.matched
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.same
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.handler
+#print axioms Fresh.Effect.Packet.FieldMatch.Join.inferred
 #print axioms Fresh.Effect.ScriptRows.Clauses.projected
 #print axioms Fresh.Effect.ScriptRows.Clauses.Program.localOffer
 #print axioms Fresh.Effect.Packet.FieldMatch.Arm.selected

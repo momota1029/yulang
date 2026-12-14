@@ -43,6 +43,7 @@ import Fresh.ScriptPorts
 import Fresh.ScriptEcho
 import Fresh.ScriptError
 import Fresh.ScriptFieldMatch
+import Fresh.ScriptFieldJoin
 import Fresh.ScriptFieldExamples
 import Fresh.ScriptNestedFields
 import Fresh.ScriptResumeJoin
