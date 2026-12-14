@@ -38,3 +38,24 @@ export function guardCase() {
     const edits = [10, 11, 12, 13, 14].map(n => [guardSource.replace("k 3", "k " + n), "0"]);
     return {label: "guard-replay", source: guardSource, expected: "1", edits};
 }
+
+// The choice handler explicitly reinstalls itself on each shot.
+// Both resumes perform the external request in the suffix.
+export const shotsSource = `act channel 'a:
+    our ask: () -> 'a
+act choice:
+    our pick: () -> bool
+my handle (a:[choice] _) = catch a: choice::pick(),k -> handle (k true) + handle (k false)
+our work ()=handle({my b=choice::pick();my n=channel::ask(); n})
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
+outer(work())`;
+
+export function shotsTypes(current) {
+    return [["work", current ? "() -> [channel 'a] 'a where 'a: Add"
+        : "() -> [channel('b & 'a)] 'a | 'b where Add('b | 'a)"]];
+}
+
+export function shotsCase() {
+    const edits = [10, 11, 12, 13, 14].map(n => [shotsSource.replace("k 7", "k " + n), String(2*n)]);
+    return {label: "user-shots", source: shotsSource, expected: "14", edits};
+}

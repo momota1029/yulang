@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
 import { familySource, familyTypes } from "./family-rows.mjs";
-import { choiceSource, choiceTypes, guardSource, guardTypes } from "./multiplicity.mjs";
+import { choiceSource, choiceTypes, guardSource, guardTypes, shotsSource, shotsTypes } from "./multiplicity.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
@@ -507,7 +507,7 @@ our use_it n=h (work n)
 use_it 7`;
 const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
     ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
-const probes = [[guardSource, guardTypes(true)], [choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+const probes = [[shotsSource, shotsTypes(true)], [guardSource, guardTypes(true)], [choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ["our end x={my y=x}\nend 3", null], ["our end x={my y:int=x}\nend 3", null],
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
@@ -524,6 +524,10 @@ for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
     const values = baseline.results.map(r => prefix + r.value);
+    if (source === shotsSource) {
+        assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), shotsTypes(false));
+        assert.deepEqual(values, ["14"]);
+    }
     if (source === choiceSource) {
         assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), choiceTypes(false));
         assert.deepEqual(values, ["(7, 7)"]);
@@ -546,6 +550,15 @@ for (const [source, types, prefix = ""] of probes) {
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
 }
+// §5.3. The first ask is caught by the inner handler. Its bare
+// resumption sends the next ask to the outer one. Y2 bypasses inner.
+const nestedShots = shotsSource.replace("my outer", "my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1\nmy outer")
+    .replace("outer(work())", "our run ()=outer(inner(work()))\nrun ()");
+const legacyShots = old.run(nestedShots, "en");
+assert.equal(legacyShots.ok, true);
+assert.deepEqual(legacyShots.results.map(r => r.value), ["14"]);
+assert.deepEqual(legacyShots.types.map(({name, ty}) => [name, ty]), [...shotsTypes(false), ["run", "() -> int"]]);
+checkCurrent(nestedShots, ["8"], [...shotsTypes(true), ["run", "() -> int"]]);
 const echoExample = readFileSync(resolve(root, "examples/playground/local-echo.yu"), "utf8")
     .replace(/^my (branch|work)/gm, "our $1");
 const oldEcho = old.run(echoExample, "en");
