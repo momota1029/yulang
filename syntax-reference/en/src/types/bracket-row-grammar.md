@@ -8,8 +8,8 @@ bracket-arrow current-Item recovery authorities, the bracket-row recovery
 authority, and the BracketRow close-error CST topology supersession govern
 this page.
 
-It covers a leading row before a required ordinary type head and a trailing row
-before a required arrow. It does not define an effectful-type wrapper, row-tail
+It covers leading rows, trailing rows and rows used as the entire RHS of an
+associated type in an `impl`. It does not define an effectful-type wrapper, row-tail
 meaning, effect inference, lowering, or diagnostic wording.
 
 ## 2. Accepted syntax
@@ -17,13 +17,16 @@ meaning, effect inference, lowering, or diagnostic wording.
 ```text
 TypeExpression := [ LeadingBracketRow TypeChainTrivia ] TypePrimary { TypeTightTail | TypeApplyArgument } [ TypeArrowTail ]
 LeadingBracketRow := BracketRow
+ImplAssociatedTypeRhs := TypeExpression | BracketRow
 TypeArrowTail := [ BracketRow TypeChainTrivia ] "->" TypeChainTrivia TypeExpression
 BracketRow := "[" G* [ TypeExpression { BracketRowDelimiter TypeExpression } [ BracketRowDelimiter ] ] "]"
 BracketRowDelimiter := comma | semicolon | qualifying newline
 ```
 
-The head after a leading row and the arrow after a trailing row are mandatory
-recoverable slots. `TypeChainTrivia` permits empty, same-line, or deeper
+In a [`type` declaration directly inside an `impl`](../statements/equality-type.md),
+the RHS can end with its initial row if a declaration boundary follows the
+closing bracket. Elsewhere a leading row requires a type head. A trailing
+row always requires an arrow. `TypeChainTrivia` permits empty, same-line, or deeper
 continuation trivia, but not an equal-or-shallower newline.
 
 ## 3. Admission and boundaries
@@ -57,7 +60,7 @@ acquisition.
 
 ## 5. Recovery CST
 
-A leading row without a head recovers the existing primary slot with
+When a leading row requires a head, a missing head recovers the primary slot with
 `LeadingEffectTypeHead`. A trailing row without an arrow but with an RHS
 candidate recovers `BracketRowArrow` and retries the RHS at the same position.
 At EOF, an outer boundary, or a newline it emits only the missing arrow, not a

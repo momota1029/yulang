@@ -23,9 +23,9 @@ use crate::{
         yumark::FenceBoundary,
     },
     statement::{
-        StatementAdmission, StatementLineHandoff, braced_statement_block_normalized,
+        StatementAdmission, StatementLineHandoff, braced_owner_field_block_normalized,
         canonical_statement_from_admission_normalized, classify_statement_item_normalized,
-        indented_declaration_body_normalized, is_where_clause_keyword, where_clause_normalized,
+        indented_owner_field_body_normalized, is_where_clause_keyword, where_clause_normalized,
     },
     type_expr::{
         RequiredTypeFreshPrimaryPolicy, TypeOuterBoundary, is_type_caller_boundary,
@@ -288,6 +288,7 @@ fn description_normalized(
             TypeOuterBoundary::VARIANT_BODY,
             RequiredTypeFreshPrimaryPolicy {
                 owns_bare_left_brace: true,
+                ..Default::default()
             },
             item_origin,
             line_entry,
@@ -399,7 +400,7 @@ fn braced_body_normalized(
     ambient: AmbientClaimContext<'_>,
 ) -> NormalizedExit {
     let child_entry = suffix_marker(i.rb());
-    let exit = braced_statement_block_normalized(
+    let exit = braced_owner_field_block_normalized(
         i.rb(),
         item,
         baseline,
@@ -407,6 +408,7 @@ fn braced_body_normalized(
         line_entry,
         fence,
         ambient,
+        crate::sequence::SequenceOwner::ImplMember,
     );
     let item_origin = advanced_origin(item_origin, child_entry, i.rb());
     match exit {
@@ -473,7 +475,7 @@ fn colon_body_normalized(
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
     match introduced_body_indentation_normalized(i.rb(), item_origin, fence) {
-        Some(indentation) if indentation > baseline => indented_declaration_body_normalized(
+        Some(indentation) if indentation > baseline => indented_owner_field_body_normalized(
             i,
             baseline,
             stops,
@@ -481,6 +483,8 @@ fn colon_body_normalized(
             line_entry,
             fence,
             ambient,
+            crate::sequence::SequenceOwner::ImplMember,
+            true,
         ),
         Some(_) => {
             let (item, origin, line_entry) = impl_item_normalized(
@@ -649,7 +653,11 @@ fn inline_statement_normalized(
         line_entry,
         fence,
         ambient,
-        sequence,
+        Some(
+            crate::sequence::SequenceOwner::ImplMember.with_declaration_doc(
+                sequence.and_then(crate::sequence::SequenceOwner::declaration_doc),
+            ),
+        ),
     );
     let item_origin = advanced_origin(item_origin, child_entry, i.rb());
     match exit {

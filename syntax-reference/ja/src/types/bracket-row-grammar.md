@@ -7,7 +7,7 @@ bracket-row section、leading-row-head/bracket-arrow current-Item recovery
 authority、bracket-row recovery authority、BracketRow close-error CST topology
 supersessionに従う。
 
-leading row後のrequired ordinary type headと、trailing row後のrequired arrowを対象とする。
+型の前後に置く行と、`impl`の関連型の右辺を占める行を対象とする。
 effectful-type wrapper、row-tail meaning、effect inference、lowering、diagnostic wordingは
 対象外である。
 
@@ -16,12 +16,15 @@ effectful-type wrapper、row-tail meaning、effect inference、lowering、diagno
 ```text
 TypeExpression := [ LeadingBracketRow TypeChainTrivia ] TypePrimary { TypeTightTail | TypeApplyArgument } [ TypeArrowTail ]
 LeadingBracketRow := BracketRow
+ImplAssociatedTypeRhs := TypeExpression | BracketRow
 TypeArrowTail := [ BracketRow TypeChainTrivia ] "->" TypeChainTrivia TypeExpression
 BracketRow := "[" G* [ TypeExpression { BracketRowDelimiter TypeExpression } [ BracketRowDelimiter ] ] "]"
 BracketRowDelimiter := comma | semicolon | qualifying newline
 ```
 
-leading row後のheadとtrailing row後のarrowはmandatory recoverable slotである。
+[`impl`直下の`type`宣言](../statements/equality-type.md)では、右辺の先頭の行が閉じた直後に宣言の境界があれば、そこで右辺が終わる。
+それ以外の位置では、先頭の行には型が続く。
+型の後に置いた行には矢印が続く。
 `TypeChainTrivia`はempty/same-line/deeper continuation triviaを許すが、equal-or-shallower
 newlineを許さない。
 
@@ -51,7 +54,7 @@ accepted `]`、returned Item、nested type、caller/outer close、fence、succes
 
 ## 5. Recovery CST
 
-leading row後にheadがなければexisting primary slotを`LeadingEffectTypeHead`でrecoverする。
+先頭の行に続く型が必要な位置で型が欠けた場合、`LeadingEffectTypeHead`で回復する。
 trailing row後にarrowがなくRHS candidateがあれば`BracketRowArrow`をrecoverし、同位置で
 RHSをretryする。EOF/outer boundary/newlineではmissing arrowだけを置き、RHS Missingを
 cascadeしない。

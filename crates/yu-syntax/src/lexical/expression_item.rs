@@ -110,6 +110,7 @@ fn scan_expression_item_lexical_with_doc_boundary(
                 | SequenceOwner::VirtualStatement
                 | SequenceOwner::IndentedStatement
                 | SequenceOwner::BracedStatement
+                | SequenceOwner::ImplMember
         )
     );
     let is_doc_marker = |source: &str, leading: LeadingView<'_>, origin: usize| {

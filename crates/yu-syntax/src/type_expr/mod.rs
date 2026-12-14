@@ -225,6 +225,14 @@ impl TypeMlContext {
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(super) struct RequiredTypeFreshPrimaryPolicy {
     pub(super) owns_bare_left_brace: bool,
+    pub(super) standalone_row: bool,
+}
+
+// Separators between impl members can also separate entries inside
+// a row. The closing bracket and enclosing block keep their own stops.
+fn associated_row_stops(stops: Stops) -> Stops {
+    use crate::lexical::stops::{STOP_COMMA, STOP_SEMICOLON};
+    stops & !(STOP_COMMA | STOP_SEMICOLON)
 }
 
 /// Isolated ordinary Type ingress; nested owners use the carrier-bearing entry.
@@ -698,7 +706,7 @@ fn required_type_expr_inner_normalized(
     }
     if is_type_nud(&primary) {
         return (
-            type_expr_from_nud_normalized(
+            type_expr_from_fresh_nud_normalized(
                 i,
                 primary,
                 baseline,
@@ -713,6 +721,7 @@ fn required_type_expr_inner_normalized(
                 line_entry,
                 fence,
                 ambient,
+                fresh_primary_policy.standalone_row,
             ),
             true,
         );
@@ -779,7 +788,7 @@ fn required_type_expr_inner_normalized(
 
 #[allow(clippy::too_many_arguments)]
 fn type_expr_from_nud_normalized(
-    mut i: SyntaxIn,
+    i: SyntaxIn,
     primary: Item,
     baseline: usize,
     type_ml: TypeMlContext,
@@ -794,6 +803,43 @@ fn type_expr_from_nud_normalized(
     fence: Option<&FenceBoundary>,
     ambient: AmbientClaimContext<'_>,
 ) -> NormalizedExit {
+    type_expr_from_fresh_nud_normalized(
+        i,
+        primary,
+        baseline,
+        type_ml,
+        apply_boundary,
+        outer_separators,
+        outer_closes,
+        caller_stops,
+        outer_boundary,
+        pipe_lexical,
+        item_origin,
+        line_entry,
+        fence,
+        ambient,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn type_expr_from_fresh_nud_normalized(
+    mut i: SyntaxIn,
+    primary: Item,
+    baseline: usize,
+    type_ml: TypeMlContext,
+    apply_boundary: Option<TypeApplyBoundary>,
+    outer_separators: bool,
+    outer_closes: u8,
+    caller_stops: Stops,
+    outer_boundary: TypeOuterBoundary,
+    pipe_lexical: bool,
+    item_origin: usize,
+    line_entry: LineEntry,
+    fence: Option<&FenceBoundary>,
+    ambient: AmbientClaimContext<'_>,
+    standalone_row: bool,
+) -> NormalizedExit {
     let nesting = crate::nesting::Guard::enter();
     if nesting.exhausted() && crate::nesting::may_descend(&primary) {
         return i.recover_nesting(primary, item_origin, line_entry, fence);
@@ -802,7 +848,8 @@ fn type_expr_from_nud_normalized(
     if primary.payload_view().is_boundary() {
         return complete(handoff(primary), line_entry);
     }
-    if token_kind(&primary) == Some(TokenKind::LBracket) {
+    let kind = token_kind(&primary);
+    if kind == Some(TokenKind::LBracket) {
         i.state.start_node(SyntaxKind::TypeExpression.into());
         let exit = type_leading_bracket_row_normalized(
             i.rb(),
@@ -819,10 +866,18 @@ fn type_expr_from_nud_normalized(
             line_entry,
             fence,
             ambient,
+            standalone_row,
         );
         i.state.finish_node();
         return exit;
     }
+    // A quoted row already supplies its own head. Its commas, like the
+    // ones in a bare associated row, belong to the inner list.
+    let caller_stops = if standalone_row && kind == Some(TokenKind::EffectRowApostrophe) {
+        associated_row_stops(caller_stops)
+    } else {
+        caller_stops
+    };
     type_expr_from_primary_normalized(
         i,
         primary,
@@ -1426,6 +1481,7 @@ fn type_leading_bracket_row_normalized(
     mut line_entry: LineEntry,
     fence: Option<&FenceBoundary>,
     ambient: AmbientClaimContext<'_>,
+    standalone_row: bool,
 ) -> NormalizedExit {
     let entry = suffix_marker(i.rb());
     let exit = type_bracket_row_normalized(
@@ -1434,7 +1490,11 @@ fn type_leading_bracket_row_normalized(
         baseline,
         type_ml.dormant(),
         outer_closes,
-        caller_stops,
+        if standalone_row {
+            associated_row_stops(caller_stops)
+        } else {
+            caller_stops
+        },
         pipe_lexical,
         item_origin,
         line_entry,
@@ -1464,6 +1524,11 @@ fn type_leading_bracket_row_normalized(
     );
     let mut at_boundary =
         is_leading_type_head_boundary(&head, baseline, caller_stops, outer_boundary, None);
+    // §6.1. Only the first row of an impl's associated RHS can
+    // stand alone. A following head still forms a computation type.
+    if standalone_row && at_boundary {
+        return complete(handoff(head), line_entry);
+    }
     let recovered = !at_boundary && !is_type_primary(&head);
     if recovered {
         head.emit_all_remaining_leading(&mut *i.state);

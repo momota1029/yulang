@@ -17,6 +17,7 @@ pub(crate) enum SequenceOwner {
     Colon,
     IndentedStatement,
     BracedStatement,
+    ImplMember,
     CaseInline,
     CaseIndented,
     CatchInline,
@@ -70,6 +71,7 @@ impl SequenceOwner {
             Self::Colon => &Self::Colon,
             Self::IndentedStatement => &Self::IndentedStatement,
             Self::BracedStatement => &Self::BracedStatement,
+            Self::ImplMember => &Self::ImplMember,
             Self::CaseInline => &Self::CaseInline,
             Self::CaseIndented => &Self::CaseIndented,
             Self::CatchInline => &Self::CatchInline,
@@ -108,6 +110,7 @@ impl SequenceOwner {
                 | Self::VirtualStatement
                 | Self::IndentedStatement
                 | Self::BracedStatement
+                | Self::ImplMember
                 | Self::CaseInline
                 | Self::CatchInline
                 | Self::If

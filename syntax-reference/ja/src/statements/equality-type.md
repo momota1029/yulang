@@ -33,6 +33,14 @@ RHSはfull TypeExpression一つである。
 outer episodeはdeclarationの`Semicolon`と`With` stopを認識し、nested type episodeはそれらをsuspendする。
 outer separator、close、equal-or-shallower newline、ambient boundaryはRHSの外に残る。
 
+`impl`直下の`type`宣言では、右辺の先頭にある[角括弧の行](../types/bracket-row-grammar.md)だけで右辺を終えられる。
+`type effects = []`と`type effects = [ask, log]`では、`TypeExpression`の子は`BracketRow`だけである。
+`'[]`と`'[ask, log]`は従来どおり`EffectRowType`を作る。
+どちらの表記でも、角括弧の内側のコンマとセミコロンは行の要素を区切る。
+
+`[ask] int`のように型が続けば、`int`までが一つの型式になる。
+矢印の後では型が必要なため、`int -> [ask]`は不完全な型式である。
+
 ## 4. Source-order Rowan schema
 
 ```text

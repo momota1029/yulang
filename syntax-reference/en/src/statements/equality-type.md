@@ -34,6 +34,15 @@ episode recognizes declaration `Semicolon` and `With` stops; nested type
 episodes suspend them. Outer separators, closes, equal-or-shallower newlines,
 and ambient boundaries remain outside the RHS.
 
+In a `type` declaration directly inside an `impl`, a [bracket row](../types/bracket-row-grammar.md)
+can occupy the entire RHS. In `type effects = []` and `type effects = [ask, log]`,
+the only child node of `TypeExpression` is `BracketRow`. The forms `'[]` and
+`'[ask, log]` still produce `EffectRowType`. Commas and semicolons inside
+either form separate row entries.
+
+A following type head completes the same expression, as in `[ask] int`.
+An arrow still requires a result type, so `int -> [ask]` is incomplete.
+
 ## 4. Source-order Rowan schema
 
 ```text

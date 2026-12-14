@@ -32,7 +32,7 @@ use crate::{
     statement::StatementLineHandoff,
     type_expr::{
         TypeOuterBoundary, is_type_caller_boundary,
-        required_type_expr_with_caller_stops_and_outer_boundary_normalized_with_ambient,
+        required_type_expr_with_caller_stops_and_outer_boundary_and_fresh_primary_policy_normalized,
     },
 };
 
@@ -477,17 +477,24 @@ fn rhs_item_normalized(
         emit_item_leading(&mut i, &mut primary);
     }
     let child_entry = suffix_marker(i.rb());
-    let (exit, _) = required_type_expr_with_caller_stops_and_outer_boundary_normalized_with_ambient(
-        i.rb(),
-        primary,
-        baseline,
-        caller_stops,
-        TypeOuterBoundary::DERIVES.with(TypeOuterBoundary::WITH),
-        item_origin,
-        line_entry,
-        fence,
-        ambient,
-    );
+    let (exit, _) =
+        required_type_expr_with_caller_stops_and_outer_boundary_and_fresh_primary_policy_normalized(
+            i.rb(),
+            primary,
+            baseline,
+            caller_stops,
+            TypeOuterBoundary::DERIVES.with(TypeOuterBoundary::WITH),
+            crate::type_expr::RequiredTypeFreshPrimaryPolicy {
+                standalone_row: sequence.is_some_and(|s| {
+                    s.without_declaration_doc() == crate::sequence::SequenceOwner::ImplMember
+                }),
+                ..Default::default()
+            },
+            item_origin,
+            line_entry,
+            fence,
+            ambient,
+        );
     let item_origin = advanced_origin(item_origin, child_entry, i.rb());
     trailing_after_type_normalized(
         i,

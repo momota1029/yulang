@@ -1,6 +1,59 @@
 use crate::tests::support::*;
 
 #[test]
+fn associated_row_can_complete_only_an_impl_member_rhs() {
+    use std::sync::Arc;
+    let root = |source: &str| {
+        let text: Arc<crate::SourceText> = source.into();
+        let parsed = crate::parse_file(
+            text.clone(),
+            Arc::new(crate::scan_header(text)),
+            Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        assert_eq!(root.to_string(), source);
+        root
+    };
+    for source in [
+        "impl Pick bool:\n    type effects = []\n    our p.pick k = 1",
+        "impl Pick bool { type effects = [ask, log]; type value = int }",
+        "impl Pick bool { type effects = '[ask, log], type value = int }",
+        "impl Pick bool { type effects = '[ask; log]; type value = int }",
+        "impl Pick bool { type effects = [ask; log], type value = int }",
+        "impl Pick bool { type effects = [ask], type value = int }",
+        "impl Pick bool:\n    type effects = '[ask]",
+        "impl Pick bool:\n    type effects = '[]",
+        "impl Pick bool:\n    type value = [ask] int",
+    ] {
+        let tree = root(source);
+        let kind = if source.contains("'[") {
+            SyntaxKind::EffectRowType
+        } else {
+            SyntaxKind::BracketRow
+        };
+        assert_eq!(count(&tree, kind), 1, "{tree:#?}");
+        assert!(
+            !tree
+                .descendants_with_tokens()
+                .any(|n| matches!(n.kind(), SyntaxKind::Missing | SyntaxKind::Error)),
+            "{tree:#?}"
+        );
+    }
+    for source in [
+        "type Bad = [ask]",
+        "impl Pick bool:\n    type Bad = int -> [ask]",
+        "impl Pick bool:\n    type Bad = [ask",
+    ] {
+        let tree = root(source);
+        assert!(
+            tree.descendants_with_tokens()
+                .any(|n| matches!(n.kind(), SyntaxKind::Missing | SyntaxKind::Error)),
+            "{tree:#?}"
+        );
+    }
+}
+
+#[test]
 fn type_schema_attachment_continuation_composes_direct_rowan_phases() {
     use SyntaxKind::{
         DeclarationCompanion, DerivesClause, DerivesKw, Equals, Error, Identifier, Missing,
