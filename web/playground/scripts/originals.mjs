@@ -135,7 +135,15 @@ const constructors = [
     ["enum maybe 'a = gone | present 'a\nour f x = maybe::present x\nour g x = if x: f 7 else: maybe::gone\ng true",
         [["f", "'a -> maybe 'a"], ["g", "bool -> maybe int"]], "maybe::"],
 ];
-const probes = [...iterations, ...saved, ...constructors];
+const conditions = [
+    ["our test b = if b: 7 elsif true: 4 else: 3\ntest false", [["test", "bool -> int"]]],
+    ["if any [false,true]: 7 else: 8", []],
+    ["our f xs = if any xs == 2: 7 else: 8\nf [1,2]",
+        [["f", "'a -> int where 'a: Fold(item = ('b & float))"]]],
+    ["use std::control::junction::*\njunction::junction: any [true,false]", []],
+    ["if all [1,2] < any [1,2,3]: 1 else: 0", []],
+];
+const probes = [...iterations, ...saved, ...constructors, ...conditions];
 for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
@@ -148,8 +156,21 @@ for (const [source, types, prefix = ""] of probes) {
     assert.equal(run(["run", "--print-roots"]), "run roots [" + values.join(", ") + "]\n", source);
     assert.equal(run(["check", "--types"]), types.map(([k, v]) => k + ": " + v + "\n").join(""), source);
 }
+// §3.6 explicitly changed the no-else result on 2026-11-04.
+for (const flag of [true, false]) {
+    const source = "our test b = if b: 7\ntest " + flag;
+    const baseline = old.run(source, "en");
+    assert.equal(baseline.ok, true);
+    assert.deepEqual(baseline.results.map(r => r.value), ["()"]);
+    const result = JSON.parse(playground.run(source));
+    const value = flag ? "opt::just 7" : "opt::nil";
+    assert.deepEqual(result.roots, [value]);
+    assert.deepEqual(result.types, [["test", "bool -> opt int"]]);
+    assert.equal(execFileSync(cli, ["run", "--print-roots", "-"],
+        {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
+}
 playground.free();
-console.log("Iteration and enums:", probes.length, "Yulang2 values and Yulang3 public schemes checked");
+console.log("Iteration, enums and conditions:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.

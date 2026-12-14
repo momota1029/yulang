@@ -13,9 +13,10 @@ const first = process.env.ROWS_ONCE === "1";
 const iterate = first || process.env.ROWS_EACH === "1";
 const collect = iterate || process.env.ROWS_COLLECT === "1";
 const joins = process.env.ROWS_JOINS === "1";
-const rerun = (resume || reinstall || collect || joins) && process.env.ROWS_EDIT !== "1";
+const conditions = process.env.ROWS_CONDITIONS === "1";
+const rerun = (resume || reinstall || collect || joins || conditions) && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
-const count = joins ? 16 : resume || reinstall || collect ? 32 : ranges ? 2 : 256;
+const count = joins ? 16 : resume || reinstall || collect || conditions ? 32 : ranges ? 2 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 // Mode 1 compares pre-inference and presence-sensitive builds.
 // Mode 2 compares the latter against the arrow contract.
@@ -27,7 +28,7 @@ const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
 const nested = process.env.ROWS_NESTED === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, ranges, nested, joins].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, ranges, nested, joins, conditions].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -83,6 +84,8 @@ function classifier(name, form) {
     return [`our ${name} r = ${form} r:`, ...intervals, "    {a:_, z:false} -> 0"].join("\n");
 }
 const program = ranges ? classifier(names[0], "case") + "\n" + classifier(names[1], "catch")
+    : conditions ? "our choose xs = if any xs == 2: 7 else: 8\n"
+    + "choose [1,2,3]\n".repeat(count)
     : joins ? `my make b = if b: ({child:{x:4,},}) else: ({})
 my again a b = if a: make b else: ({child:{x:3,},})
 my read {child={x:9,}} = child.x
@@ -178,14 +181,16 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
             elapsed += now() - t;
             assert.equal(result.error, null);
             assert.equal(result.cached, rerun);
-            if (resume || reinstall || collect || joins) {
+            if (resume || reinstall || collect || joins || conditions) {
                 assert.equal(result.replayed, false);
-                const roots = joins ? Array(count).fill(["4", "9", "3"]).flat()
+                const roots = conditions ? Array(count).fill("7") : joins ? Array(count).fill(["4", "9", "3"]).flat()
                     : Array(count).fill(first ? "opt::just 1" : collect ? "[1, 2]" : reinstall ? "14" : "5");
                 if (!rerun) roots.push("()");
                 assert.deepEqual(result.roots, roots);
                 assert.equal(result.stdout, rerun ? "" : edit + "\n");
-                assert.deepEqual(result.types, collect ? [
+                assert.deepEqual(result.types, conditions ? [
+                    ["choose", i === 0 ? null : "'a -> int where 'a: Fold(item = ('b & float))"],
+                ] : collect ? [
                     ["gather", i === 0 ? null : first
                         ? "'a [nondet, 'r] -> ['r] opt 'b where 'a: Fold(item = 'b)"
                         : iterate
@@ -218,7 +223,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, iterate, first, ranges, nested, joins, rerun, cpu, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, reinstall, collect, iterate, first, ranges, nested, joins, conditions, rerun, cpu, ms}));
         if (sample) samples[i].push(ms);
     }
 }
