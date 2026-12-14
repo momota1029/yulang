@@ -188,6 +188,17 @@ impl Driver<'_> {
         site: &Node,
         mut apply: impl FnMut(&mut Self, Data) -> Check<Data>,
     ) -> Check<Data> {
+        self.dispatch_cases(from, site, &mut apply)
+    }
+
+    // Share the layout and control-flow emitter across call syntaxes.
+    // The indirect call occurs once per alternative at compile time.
+    fn dispatch_cases(
+        &mut self,
+        from: usize,
+        site: &Node,
+        apply: &mut dyn FnMut(&mut Self, Data) -> Check<Data>,
+    ) -> Check<Data> {
         let variants = self
             .effects
             .closures
