@@ -548,6 +548,15 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Index.Report.list
 #print axioms Fresh.Effect.ScriptRows.Index.Report.call_exact
 #print axioms Fresh.Effect.ScriptRows.Index.Report.read_field
+#print axioms Fresh.Effect.ScriptRows.MethodBody.exact_check
+#print axioms Fresh.Effect.ScriptRows.MethodBody.invoke
+#print axioms Fresh.Effect.ScriptRows.MethodBody.row_exact
+#print axioms Fresh.Effect.ScriptRows.MethodBody.registered
+#print axioms Fresh.Effect.ScriptRows.MethodPermission.exact_check
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.principal
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.shared
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.compression_iff
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.execution
 #print axioms Fresh.Effect.ScriptRows.Index.Report.twoShot
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.agrees_iff
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.rows_exact
