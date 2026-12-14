@@ -711,8 +711,10 @@ impl Graph {
             }
         }
         self.propagate();
-        self.resolve_shots();
+        // A guard can resume its arm's k after a junction offer.
+        // Mark replayed stages before deduplicating uses of k.
         self.replay_conditions();
+        self.resolve_shots();
         self.resolve_visits();
     }
 

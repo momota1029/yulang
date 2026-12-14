@@ -188,6 +188,12 @@ impl Driver<'_> {
         }
     }
 
+    // §5.9. Resolve the complete test before compiling either
+    // continuation. A pattern miss must jump past this boundary.
+    pub(super) fn condition_expr(&mut self, env: &mut Env, test: &Node) -> Check<Data> {
+        self.condition(env, test, |d, env| d.expr(env, test))
+    }
+
     pub(super) fn condition(
         &mut self,
         env: &mut Env,

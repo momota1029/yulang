@@ -89,20 +89,31 @@ pub(super) fn pattern<C: Context>(
     if arm.kind() != K::CaseArm || pat.kind() != K::Pattern || rhs.kind() != K::OperatorChain {
         return Err(cx.fail(arm, Fault::Unsupported));
     }
+    constructor(cx, &pat, rhs, expected)
+}
+
+// The fixed table only accepts an unguarded body. Ordered dispatch
+// resolves the same constructor after separating the guard.
+pub(super) fn constructor<C: Context>(
+    cx: &C,
+    pat: &Node,
+    rhs: Node,
+    expected: Option<usize>,
+) -> Result<Pattern, C::Error> {
     let mut parts = pat.children().peekable();
     let head = parts
         .next()
         .filter(|n| n.kind() == K::IdentifierPattern)
-        .ok_or_else(|| cx.fail(&pat, Fault::Unsupported))?;
+        .ok_or_else(|| cx.fail(pat, Fault::Unsupported))?;
     let path = parts.next_if(|n| n.kind() == K::PatternPathTail);
     let (owner, tag) = cx.resolve(&head, path.as_ref())?;
     if expected.is_some_and(|i| i != owner) {
-        return Err(cx.fail(&pat, Fault::WrongEnum));
+        return Err(cx.fail(pat, Fault::WrongEnum));
     }
     let field = cx.layout(owner).1[tag];
     let tail = parts.next();
     if tail.is_some() != field.is_some() || parts.next().is_some() {
-        return Err(cx.fail(&pat, Fault::Arity));
+        return Err(cx.fail(pat, Fault::Arity));
     }
     let binder = tail.as_ref().map(|n| cx.binder(n)).transpose()?.flatten();
     Ok(Pattern {

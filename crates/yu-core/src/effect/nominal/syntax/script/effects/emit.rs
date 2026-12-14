@@ -515,7 +515,7 @@ impl Driver<'_> {
             env.insert(k.to_owned(), value);
         }
         if let Some(guard) = &arm.guard {
-            let gate = self.expr(env, guard)?;
+            let gate = self.condition_expr(env, guard)?;
             miss.push(self.unless(gate, guard)?);
             total = false;
         }

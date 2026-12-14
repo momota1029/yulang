@@ -84,7 +84,7 @@ impl Dot {
     }
 }
 
-impl Source<'_, '_> {
+impl<'lib> Source<'_, 'lib> {
     pub(super) fn case(&mut self, n: &Node, now: Id) -> Option<Id> {
         use super::super::super::super::branch::decision::Case;
         let case = Case::read(n).ok()?;
@@ -150,16 +150,7 @@ impl Source<'_, '_> {
             .children()
             .filter(|n| n.kind() == K::CaseArm)
             .map(|arm| {
-                let mut parts = arm.children().peekable();
-                let pattern = parts.next().filter(|n| n.kind() == K::Pattern)?;
-                let guard = match parts.next_if(|n| n.kind() == K::CaseGuard) {
-                    Some(n) => Some(single(&n).ok()?),
-                    None => None,
-                };
-                let body = parts.next()?;
-                if parts.next().is_some() {
-                    return None;
-                }
+                let (pattern, guard, body) = control::case_arm(&arm).ok()?;
                 Some(Arm {
                     pattern: Some(pattern),
                     guard,
@@ -167,7 +158,10 @@ impl Source<'_, '_> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        if !arms.iter().any(product_arm) {
+        if !arms
+            .iter()
+            .any(|arm| product_arm(arm) || arm.guard.is_some())
+        {
             return None;
         }
         let value = self.expr(&case.subject, now)?;
@@ -221,17 +215,15 @@ impl Source<'_, '_> {
                 }
                 patterns.push((pat, arm.guard.is_some()));
             }
+            let mut nested = self.arm_scope(&env, position);
             if let Some(guard) = &arm.guard {
-                let test = self.arm_expr(&env, guard, now, position, None)?;
-                self.g.require(test, Bound::scalar(Base::Bool));
+                nested.condition(now, |s, r| s.expr(guard, r))?;
             }
-            let v = self.arm_expr(
-                &env,
-                &arm.body,
-                now,
-                position,
-                (arms.len() > 1).then_some(&mut join),
-            )?;
+            let v = if arms.len() > 1 {
+                nested.branch(&arm.body, now, &mut join)?
+            } else {
+                nested.expr(&arm.body, now)?
+            };
             self.g.flow(v, result);
         }
         if !covered {
@@ -458,8 +450,8 @@ impl Source<'_, '_> {
             };
             let test_k = if let Some(guard) = &clause.arm.guard {
                 let test_k = bind(self.g, &mut env);
-                let test = self.arm_expr(&env, guard, attempt.unwrap_or(now), position, None)?;
-                self.g.require(test, Bound::scalar(Base::Bool));
+                self.arm_scope(&env, position)
+                    .condition(attempt.unwrap_or(now), |s, r| s.expr(guard, r))?;
                 test_k
             } else {
                 None
@@ -474,7 +466,9 @@ impl Source<'_, '_> {
                 body_k,
                 total,
             });
-            let out = self.arm_expr(&env, &clause.arm.body, body, position, None)?;
+            let out = self
+                .arm_scope(&env, position)
+                .expr(&clause.arm.body, body)?;
             for id in local.into_iter().flatten() {
                 self.g.close_rigid(id, out);
             }
@@ -501,31 +495,16 @@ impl Source<'_, '_> {
         total
     }
 
-    fn arm_expr(
-        &mut self,
-        params: &HashMap<String, Id>,
-        expr: &Node,
-        now: Id,
+    fn arm_scope<'a>(
+        &'a mut self,
+        params: &'a HashMap<String, Id>,
         position: Option<usize>,
-        join: Option<&mut Option<Id>>,
-    ) -> Option<Id> {
-        let mut nested = Source {
-            d: self.d,
-            position,
-            params,
-            locals: self.locals,
-            g: self.g,
-            dots: self.dots,
-            in_arm: true,
-            exit: None,
-            owner: self.owner,
-            schedule: self.schedule,
-        };
-        if let Some(join) = join {
-            nested.branch(expr, now, join)
-        } else {
-            nested.expr(expr, now)
-        }
+    ) -> Source<'a, 'lib> {
+        let mut nested = self.scoped(params);
+        nested.position = position;
+        nested.in_arm = true;
+        nested.exit = None;
+        nested
     }
 }
 

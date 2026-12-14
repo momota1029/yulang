@@ -1,5 +1,5 @@
 //! Export the value path to the Boolean test and the residual row
-//! from the same invocation as the optional results observed below.
+//! from the same invocation as the selected arm or optional result.
 use super::*;
 use crate::effect::infer::Row;
 use std::fmt::Write;
@@ -12,8 +12,12 @@ impl Graph {
         let Ty::Arrow(domain, row, out) = ty else {
             return None;
         };
-        let Ty::Enum(head, item) = &**out else {
-            return None;
+        let item = match &**out {
+            Ty::Enum(head, item) if head.name.as_ref() == "opt" && self.operations.is_empty() => {
+                item
+            }
+            Ty::Output(..) => out,
+            _ => return None,
         };
         let Ty::Output(vars, bound) = &**item else {
             return None;
@@ -32,8 +36,7 @@ impl Graph {
         };
         let a = self.ports[root].arrow?;
         let bit = Bound::scalar(Base::Bool);
-        if head.name.as_ref() != "opt"
-            || !vars.is_empty()
+        if !vars.is_empty()
             || *bound != Bound::scalar(Base::Int)
             || a.input != input
             || upper != bit
@@ -41,7 +44,7 @@ impl Graph {
             || id != action
             || self.computations.get(&input) != Some(action)
             || self.members.as_slice() != [root]
-            || !self.operations.is_empty()
+            || !self.visible(a.latent).is_empty()
             || !self.elements.is_empty()
             || !self.value_roots.is_empty()
             || !self.row_roots.is_empty()
@@ -75,16 +78,26 @@ impl Graph {
 
 pub(super) fn check(prelude: &Prelude, proof: &mut String) {
     proof.push_str("\nnamespace GuardChecks\nopen Fresh.Effect.ScriptRows.Guard\n");
-    for (i, (permission, body)) in [
-        ("junction", "if x: 7"),
-        ("junction", "7 if x"),
-        ("noise", "if x: 7"),
+    for (i, (permission, body, arm)) in [
+        ("junction", "if x: 7", false),
+        ("junction", "7 if x", false),
+        ("noise", "if x: 7", false),
+        ("junction", "case true: _ if x -> 7, _ -> 9", true),
+        ("junction", "catch true:\n    _ if x -> 7\n    _ -> 9", true),
+        (
+            "junction",
+            "catch noise::go():\n    noise::go(),k if x -> 7\n    noise::go(),k -> 9",
+            true,
+        ),
+        ("noise", "case true: _ if x -> 7, _ -> 9", true),
+        ("noise", "catch true:\n    _ if x -> 7\n    _ -> 9", true),
     ]
     .into_iter()
     .enumerate()
     {
+        let result = if arm { "int" } else { "bool" };
         let mut src = format!(
-            "act noise:\n    our go: () -> bool
+            "act noise:\n    our go: () -> {result}
 our test (x:[{permission}] bool) = {body}
 our disj () = junction::or()
 our conj () = junction::and()
@@ -137,6 +150,16 @@ theorem residual{i} {{n : Nat}} (xs : List (Fresh.Effect.Mark n)) (y) :
         for (j, actual) in roots.iter().enumerate() {
             let all = j >= cases.len();
             let bs = cases[j % cases.len()];
+            if arm {
+                let value = actual.parse::<u64>().unwrap();
+                writeln!(proof, "theorem selection{i}_{j} (ext : Yulang.SignatureRequests.Signature Fresh.Effect.Key) :
+    Fresh.Condition.ArmGate.select true (Guard.test g{i} j{i} (Guard.inputs (n := 0) j{i}))
+      (Guard.choices ext {all} {bs:?}) (.pure (7 : Nat)) (.pure 9) = .pure {value} := by
+  rw [Guard.arm g{i} j{i} valid{i} (by decide +kernel)]
+  rfl
+#print axioms selection{i}_{j}").unwrap();
+                continue;
+            }
             let value = match actual.as_str() {
                 "opt::nil" => "none",
                 "opt::just 7" => "(some 7)",

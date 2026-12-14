@@ -29,20 +29,24 @@ impl Scope {
             !local.contains(&self.out) && !local.contains(&input) && g.contract(self.out).is_none();
         let mut emissions = false;
         let mut repeat_test = false;
-        let mut ends = vec![(input, false), (self.out, false)];
+        let mut ends = vec![(input, false, false), (self.out, false, false)];
         let d = &self.dispatch;
         for c in &d.clauses {
             if let Some(test) = c.attempt {
                 // After a complete miss the outside resumption
                 // reinstates this search. A total fallback ends it.
                 let forward = !g.handled[&self.residual].contains(&c.key);
-                g.stages(test, local, |part| ends.push((part, forward)));
+                let guard = g.guard_source(test, local);
+                g.stages(guard.unwrap_or(test), local, |part| {
+                    ends.push((part, forward, guard.is_some()))
+                });
             }
-            g.stages(c.body, local, |part| ends.push((part, false)));
+            g.stages(c.body, local, |part| ends.push((part, false, false)));
         }
-        for (end, forward) in ends {
+        for (end, forward, guard) in ends {
             let body = end != input && end != self.out;
-            if body && g.repeated.contains(&end) {
+            let repeated = body && g.repeated.contains(&end);
+            if repeated && !guard {
                 return;
             }
             emissions |= body && local.contains(&end);
@@ -53,12 +57,17 @@ impl Scope {
                 }
                 let wire = self.wire(g, local, from);
                 if end != input && wire == Some(self.out) {
+                    if repeated {
+                        return;
+                    }
                     back = true;
                 } else if let Some(raw) = wire
                     && let Some(key) = d.key(raw)
                 {
                     again |= end == input;
-                    if !hits.insert(raw) {
+                    // Each retry of a guard containing k can replay
+                    // the suffix of this operation, never its prefix.
+                    if !hits.insert(raw) || repeated {
                         multi.push(key);
                     }
                 } else if body && self.independent(g, input, from) {

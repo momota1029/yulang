@@ -54,6 +54,30 @@ fn a_guard_shares_the_suffix_with_another_clause_or_the_forwarded_request() {
 }
 
 #[test]
+fn junction_in_a_guard_only_repeats_the_suffix_of_the_resumed_operation() {
+    for guard in [
+        "choice::pick(),k if k (any [false,true]) -> true",
+        "choice::pick(),k if ({my b=any [false,true];k b}) -> true",
+    ] {
+        let table = [guard, "choice::pick(),_ -> false"];
+        let before = search(&table, EARLY_READ);
+        check(&before, &SCHEMES);
+        observed(
+            &before.replace("ask();my b", "ask();say n;my b"),
+            "true",
+            "1\n",
+        );
+        let after = search(&table, LATE_READ);
+        families::conflict(&after);
+        observed(
+            &after.replace("k \"s\"", "k 7").replace(";b}", ";say n;b}"),
+            "true",
+            "1\n7\n",
+        );
+    }
+}
+
+#[test]
 fn inline_and_queue_entry_keep_the_order_of_the_trigger() {
     for queue in [false, true] {
         let source = |action| {

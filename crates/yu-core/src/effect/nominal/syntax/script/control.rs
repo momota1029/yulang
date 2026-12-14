@@ -3,6 +3,23 @@ use super::*;
 // Keep the first arm inline. Only an elsif chain needs a buffer.
 type Arms<T> = std::iter::Chain<std::iter::Once<T>, std::vec::IntoIter<T>>;
 
+pub(super) fn case_arm(arm: &Node) -> Check<(Node, Option<Node>, Node)> {
+    let mut parts = arm.children().peekable();
+    let pattern = parts
+        .next_if(|n| n.kind() == K::Pattern)
+        .ok_or_else(|| unsupported(arm))?;
+    let guard = parts
+        .next_if(|n| n.kind() == K::CaseGuard)
+        .as_ref()
+        .map(single)
+        .transpose()?;
+    let body = parts.next().ok_or_else(|| unsupported(arm))?;
+    if parts.next().is_some() {
+        return Err(unsupported(arm));
+    }
+    Ok((pattern, guard, body))
+}
+
 /// §3.6. Prefix and postfix use the same evaluation order. Only
 /// the absence of the final else introduces an option.
 pub(super) fn branches<T>(
@@ -62,7 +79,7 @@ impl Driver<'_> {
         // Keep a flat sequence even for a long elsif chain. A taken
         // arm skips all the remaining tests and their merge code.
         let (pending, fallback) = branches(n, |condition, body| {
-            let bit = self.condition(env, &condition, |d, env| d.expr(env, &condition))?;
+            let bit = self.condition_expr(env, &condition)?;
             self.begin_choice(env, bit, n, &body)
         })?;
         let (just, mut value) = match fallback {
@@ -186,35 +203,75 @@ impl Driver<'_> {
         let Tag::Symbol(label) = label else {
             return self.nominal_case(env, label, payload, arms, site);
         };
+        let mut guarded = Vec::new();
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
-            let mut parts = arm.children();
-            let pat = parts.next().ok_or_else(|| unsupported(&arm))?;
+            let (pat, guard, body) = case_arm(&arm)?;
             let mut fields = pat.children();
-            let tag = fields
-                .next()
-                .filter(|t| t.kind() == K::SymbolPattern)
-                .ok_or_else(|| unsupported(&pat))?;
-            if identifier(&tag)? != label {
+            let tag = fields.next().ok_or_else(|| unsupported(&pat))?;
+            let arg = if tag.kind() == K::IdentifierPattern && identifier(&tag)? == "_" {
+                None
+            } else if tag.kind() != K::SymbolPattern {
+                return Err(unsupported(&pat));
+            } else if identifier(&tag)? != label {
                 continue;
-            }
-            let mut local = env.clone();
-            match (payload.as_ref(), fields.next()) {
-                (Some(x), Some(field)) => self.bind(
-                    &mut local,
-                    &one(&field, K::Pattern)?,
-                    x.as_ref().clone(),
-                    &pat,
-                )?,
-                (None, None) => (),
-                _ => return Err(error(&pat, Cause::Arity)),
-            }
-            let body = parts.next().ok_or_else(|| unsupported(&arm))?;
-            if fields.next().is_some() || parts.next().is_some() {
+            } else {
+                let arg = fields
+                    .next()
+                    .map(|field| one(&field, K::Pattern))
+                    .transpose()?;
+                if payload.is_some() != arg.is_some() {
+                    return Err(error(&pat, Cause::Arity));
+                }
+                arg
+            };
+            if fields.next().is_some() {
                 return Err(unsupported(&arm));
             }
-            return self.expr(&mut local, &body);
+            if let Some(test) = guard {
+                guarded.push((arg, test, body));
+            } else {
+                return self.tag_arms(env, payload, guarded, (arg, body), site);
+            }
         }
-        Err(mismatch(site))
+        if guarded.is_empty() {
+            // No arm admits this tag in the inferred symbol type.
+            Err(mismatch(site))
+        } else {
+            Err(error(site, Cause::NonExhaustiveCase))
+        }
+    }
+
+    // The tag is already known on this path. Test only matching arms,
+    // binding the payload separately before each guard.
+    pub(super) fn tag_arms(
+        &mut self,
+        env: &Env,
+        payload: Option<Rc<Data>>,
+        guarded: Vec<(Option<Node>, Node, Node)>,
+        fallback: (Option<Node>, Node),
+        site: &Node,
+    ) -> Check<Data> {
+        let bind = |d: &mut Self, arg: Option<Node>, payload: Option<Rc<Data>>| -> Check<Env> {
+            let mut local = env.clone();
+            if let Some(pat) = arg {
+                let value = payload.ok_or_else(|| error(&pat, Cause::Arity))?;
+                d.bind(&mut local, &pat, Rc::unwrap_or_clone(value), &pat)?;
+            }
+            Ok(local)
+        };
+        let mut pending = Vec::with_capacity(guarded.len());
+        for (arg, test, body) in guarded {
+            let mut local = bind(self, arg, payload.clone())?;
+            let bit = self.condition_expr(&mut local, &test)?;
+            pending.push(self.begin_choice(&local, bit, &test, &body)?);
+        }
+        let mut local = bind(self, fallback.0, payload)?;
+        let mut value = self.expr(&mut local, &fallback.1)?;
+        for (test, skip, yes) in pending.into_iter().rev() {
+            self.patch(skip);
+            value = self.merge(test, yes, value, site)?;
+        }
+        Ok(value)
     }
 
     pub(super) fn assign(&mut self, env: &mut Env, site: &Node, nodes: &[Node]) -> Check<Data> {

@@ -6,7 +6,7 @@ use super::*;
 #[derive(Clone)]
 pub(super) struct Conditions {
     offers: Option<[Key; 2]>,
-    roots: Vec<Id>,
+    roots: Vec<(Id, Id)>,
     parts: HashMap<Id, Vec<Id>>,
 }
 
@@ -38,8 +38,22 @@ impl Graph {
         family: &junction::Family,
         to: Id,
     ) {
-        self.order(Some(family.offers)).roots.push(action);
-        self.residual(action, family.keys.to_vec(), to);
+        let filter = self.residual(action, family.keys.to_vec(), to);
+        self.order(Some(family.offers)).roots.push((filter, action));
+    }
+
+    // Only unwrap a guard's own delimiter. Pattern defaults or other
+    // work on the same row must still be accounted for separately.
+    pub(super) fn guard_source(&self, test: Id, local: &HashSet<Id>) -> Option<Id> {
+        let [filter] = self.rows[test].as_slice() else {
+            return None;
+        };
+        let roots = &self.conditions.as_ref()?.roots;
+        // Residual rows are allocated in increasing order.
+        let i = roots.binary_search_by_key(filter, |&(f, _)| f).ok()?;
+        let (_, action) = roots[i];
+        (!local.contains(&test) && !self.repeated.contains(&test) && self.rows[*filter] == [action])
+            .then_some(action)
     }
 
     pub(super) fn replay_user(&mut self, mut action: Id, keys: &[Key], local: &HashSet<Id>) {
@@ -203,7 +217,7 @@ impl Graph {
         for (root, close) in c
             .roots
             .iter()
-            .map(|&i| (i, true))
+            .map(|&(_, i)| (i, true))
             .chain(helpers.into_iter().map(|i| (i, false)))
         {
             if !close && let Some(key) = self.last_key(root, &locals) {

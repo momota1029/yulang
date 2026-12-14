@@ -11,6 +11,8 @@ my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k "s")"#;
 fn the_same_two_operations_in_opposite_orders_have_different_clients() {
     for (expr, result) in [
         ("if GUARD: 1 else: 0", "0"),
+        ("case true: _ if GUARD -> 1, _ -> 0", "0"),
+        ("catch true:\n    _ if GUARD -> 1\n    _ -> 0", "0"),
         ("not GUARD", "true"),
         ("true and GUARD", "false"),
         ("GUARD or false", "false"),

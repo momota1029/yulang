@@ -1580,7 +1580,7 @@ say: g 1
 同じだけ消費する。
 反復回数には上限を設けていないので、停止しない入力もある。
 
-[§5.9](../spec/05-effects.md#L320) の `junction`、`any`、`all` は
+[§5.9](../spec/05-effects.md#L356) の `junction`、`any`、`all` は
 [標準ライブラリ](../lib/std/control/junction.yu) で定義する。
 `07_junction.yu` は次の条件を評価し、`1` を表示する。
 
@@ -1589,13 +1589,28 @@ if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 ```
 
 左の各要素について、それより大きい要素を右から探す。比較は選択の要求を
-外へ渡す。`if` の条件、`not` の引数、`and` と `or` の各辺が個別に要求を処理する。
+外へ渡す。`if` の条件、`case` と `catch` の各 guard、`not` の引数、
+`and` と `or` の各辺が個別に要求を処理する。
 右辺の評価は短絡しなかったときに限る。手動で囲むには `junction::junction` を使う。
 明示した呼び出しと `.junction` は標準ライブラリの `catch` を実行する。
 浅い継続を再開するたびに同じ handler で包み直す。自動捕捉には VM の選択用の
 命令を使う。標準 `junction` を捕捉するユーザー定義の腕があれば、そのプログラムでは
 自動捕捉にもライブラリの handler を使う。腕のパターンやガードが外れた後の
 転送と、裸の継続を再開した先の要求も外側の条件に届く。
+
+```yulang
+our f x = case x:
+    b if b == any [2, 3] -> 1
+    _ -> 2
+f 3
+```
+
+この例では `b == 2` が偽でも、`b == 3` を試してから最初の腕を選び、`1` を返す。
+`catch` の通常終了と operation の腕にも同じ規則を使う。パターンが外れた腕の
+guard は評価しない。照合対象や選ばれた本体の `junction`、呼び出し元が保護した
+要求は guard では捕捉しない。
+[回帰テスト](../crates/yu-core/tests/script_rows/arm_conditions.rs) では、
+guard の中で `k (any [false,true])` が二度再開しても本体を一度だけ実行することを検査する。
 
 ```yulang
 our choose xs = if any xs == 2: 7 else: 8

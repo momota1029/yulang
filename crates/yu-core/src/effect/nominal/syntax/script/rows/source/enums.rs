@@ -9,12 +9,26 @@ impl Source<'_, '_> {
         let types = self.d.types_at(block);
         let mut owner = None;
         let mut covered = std::collections::HashSet::new();
+        let mut wildcard = false;
         let item = self.g.port();
         let result = self.g.port();
         let value = self.expr(subject, now)?;
         let mut join = None;
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
-            let pat = case_table::pattern(types, &arm, owner).ok()?;
+            let (pattern, guard, body) = control::case_arm(&arm).ok()?;
+            if one(&pattern, K::IdentifierPattern)
+                .is_ok_and(|n| identifier(&n).is_ok_and(|x| x == "_"))
+            {
+                if let Some(test) = guard {
+                    self.condition(now, |s, r| s.expr(&test, r))?;
+                } else {
+                    wildcard = true;
+                }
+                let out = self.branch(&body, now, &mut join)?;
+                self.g.flow(out, result);
+                continue;
+            }
+            let pat = case_table::constructor(types, &pattern, body, owner).ok()?;
             if owner.is_none() {
                 if types.layout(pat.owner).0 != 1 {
                     return None;
@@ -31,15 +45,20 @@ impl Source<'_, '_> {
                 self.g.flow(value, expected);
                 owner = Some(pat.owner);
             }
-            covered.insert(pat.tag);
             let mut scope = self.params.clone();
             if let Some(binding) = pat.binder {
                 scope.insert(binding, item);
             }
-            let out = self.scoped(&scope).branch(&pat.rhs, now, &mut join)?;
+            let mut nested = self.scoped(&scope);
+            if let Some(test) = guard {
+                nested.condition(now, |s, r| s.expr(&test, r))?;
+            } else {
+                covered.insert(pat.tag);
+            }
+            let out = nested.branch(&pat.rhs, now, &mut join)?;
             self.g.flow(out, result);
         }
-        if covered.len() != types.count(owner?) {
+        if !wildcard && covered.len() != types.count(owner?) {
             self.schedule.invalid = Some(
                 self.d
                     .locate(subject, error(subject, Cause::NonExhaustiveCase)),

@@ -302,11 +302,12 @@ impl Driver<'_> {
             }
             Tag::Symbol(_) => return Err(mismatch(site)),
         };
+        let mut guarded = Vec::new();
         let mut selected = None;
         let mut covered = std::collections::HashSet::new();
         let mut wild = false;
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
-            let [pat, body] = children(&arm, [K::Pattern, K::OperatorChain])?;
+            let (pat, guard, body) = control::case_arm(&arm)?;
             let mut fields = pat.children();
             let head = fields
                 .next()
@@ -322,9 +323,13 @@ impl Driver<'_> {
                 next = fields.next();
                 key
             } else if first == "_" && next.is_none() {
-                wild = true;
+                wild |= guard.is_none();
                 if selected.is_none() {
-                    selected = Some((None, body));
+                    if let Some(test) = guard {
+                        guarded.push((None, test, body));
+                    } else {
+                        selected = Some((None, body));
+                    }
                 }
                 continue;
             } else if let Tag::Enum(key) = &tag {
@@ -364,6 +369,12 @@ impl Driver<'_> {
             if fields.next().is_some() || takes != arg.is_some() {
                 return Err(error(&pat, Cause::Arity));
             }
+            if let Some(test) = guard {
+                if key == label && selected.is_none() {
+                    guarded.push((arg, test, body));
+                }
+                continue;
+            }
             if key == label && selected.is_none() {
                 selected = Some((arg, body));
             }
@@ -379,13 +390,8 @@ impl Driver<'_> {
         if !wild && covered.len() != count {
             return Err(error(site, Cause::NonExhaustiveCase));
         }
-        let (arg, body) = selected.ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
-        let mut local = env.clone();
-        if let Some(pat) = arg {
-            let value = payload.ok_or_else(|| error(&pat, Cause::Arity))?;
-            self.bind(&mut local, &pat, Rc::unwrap_or_clone(value), &pat)?;
-        }
-        self.expr(&mut local, &body)
+        let fallback = selected.ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
+        self.tag_arms(env, payload, guarded, fallback, site)
     }
 }
 

@@ -56,16 +56,7 @@ impl Driver<'_> {
         let mut rows = Vec::new();
         let mut candidates = Candidates::default();
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
-            let mut parts = arm.children().peekable();
-            let pat = parts
-                .next()
-                .filter(|n| n.kind() == K::Pattern)
-                .ok_or_else(|| unsupported(&arm))?;
-            let guard = parts.next_if(|n| n.kind() == K::CaseGuard);
-            let body = parts.next().ok_or_else(|| unsupported(&arm))?;
-            if parts.next().is_some() {
-                return Err(unsupported(&arm));
-            }
+            let (pat, guard, body) = control::case_arm(&arm)?;
             let mut local = env.clone();
             let found = self.match_pattern(env, &subject, &pat)?;
             if found.impossible() {
@@ -86,7 +77,7 @@ impl Driver<'_> {
             covered |= total && guard.is_none();
             if let Some(condition) = guard {
                 let matched = self.unless(test, &pat)?;
-                let gate = self.expr(&mut local, &single(&condition)?)?;
+                let gate = self.condition_expr(&mut local, &condition)?;
                 self.patch(matched);
                 test = self.merge(matched, gate, Data::literal(Value::Bit(false)), &condition)?;
             }
