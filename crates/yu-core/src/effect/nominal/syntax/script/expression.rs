@@ -608,6 +608,9 @@ impl Driver<'_> {
                 .is_none_or(|name| self.bundled.visible(name, t))
             && let Some(x) = fields.get(&key)
         {
+            if matches!(x, Data::Optional(_)) {
+                return Err(mismatch(t));
+            }
             Some(Member::Field(x.clone()))
         } else if let Some(ty) = v.nominal()
             && let Some(f) = self.methods.get(&(ty.into(), key.clone()))

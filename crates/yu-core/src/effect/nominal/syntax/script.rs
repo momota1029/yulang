@@ -373,6 +373,7 @@ impl Prelude {
             }
             d.infer_rows(&mut open)?;
             d.define_group(&mut group)?;
+            d.check_match_root(&item, position)?;
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
                 let value = d.expr(&mut Env::at(position), &item)?;
                 if let Data::Inferred(expr) = value {
@@ -461,6 +462,9 @@ enum Data {
     Columns(Rc<[usize]>),
     Pending(usize),
     Record(Option<String>, Rc<Fields>),
+    // A field of a structural record. The payload can be inspected
+    // only after its presence flag succeeds (ScriptFieldMatch).
+    Optional(Rc<(Data, Data)>),
     // Non-fallthrough. A direct abort also has a scalar expression of
     // type never for constraints in an enclosing operand.
     Never(Option<Expr>),

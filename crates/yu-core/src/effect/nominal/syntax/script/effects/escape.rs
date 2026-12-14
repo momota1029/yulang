@@ -335,6 +335,11 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             }
         }
         Data::Record(_, fields) => relocate_fields(Rc::make_mut(fields), site, map)?,
+        Data::Optional(pair) => {
+            let (present, value) = Rc::make_mut(pair);
+            relocate(present, site, map)?;
+            relocate(value, site, map)?;
+        }
         Data::Range(r) => {
             relocate_expr(&mut r.start, site, map)?;
             if let Some(end) = &mut r.end {

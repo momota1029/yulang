@@ -4,11 +4,17 @@ use super::*;
 
 use super::super::branch::decision::pattern::{Atom, alternatives};
 use std::collections::BTreeMap;
+mod coverage;
+pub(super) use coverage::cover;
 
 pub(super) struct Match {
     pub test: Data,
     pub bindings: BTreeMap<String, Data>,
     pub total: bool,
+    pub conditional: bool,
+    // A missing key has no value to bind on this producer. A literal
+    // test that happens to be false still participates in coverage.
+    missing: bool,
 }
 
 fn bit(b: bool) -> Data {
@@ -16,6 +22,10 @@ fn bit(b: bool) -> Data {
 }
 
 impl Match {
+    pub(super) fn impossible(&self) -> bool {
+        self.missing
+    }
+
     fn bind(&mut self, id: String, value: Data, site: &Node) -> Check<()> {
         if self.bindings.insert(id.clone(), value).is_some() {
             return Err(error(site, Cause::Duplicate(id)));
@@ -33,6 +43,7 @@ impl Driver<'_> {
         mut covered: bool,
     ) -> Check<Data> {
         let mut rows = Vec::new();
+        let mut candidates = Vec::new();
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let mut parts = arm.children().peekable();
             let pat = parts
@@ -45,11 +56,19 @@ impl Driver<'_> {
                 return Err(unsupported(&arm));
             }
             let mut local = env.clone();
+            let found = self.match_pattern(env, &subject, &pat)?;
+            if found.impossible() {
+                continue;
+            }
+            if !covered && guard.is_none() && !found.conditional && !found.total {
+                candidates.push(pat.clone());
+            }
             let Match {
                 mut test,
                 bindings,
                 total,
-            } = self.match_pattern(env, &subject, &pat)?;
+                ..
+            } = found;
             for (id, value) in bindings {
                 local.insert(id, value);
             }
@@ -68,7 +87,10 @@ impl Driver<'_> {
             rows.push((branch, skip, value));
         }
         if !covered {
-            return Err(error(block, Cause::NonExhaustiveCase));
+            if !matches!(subject, Data::Record(..) | Data::Tuple(_)) {
+                return Err(error(block, Cause::NonExhaustiveCase));
+            }
+            cover(&self.types, block, &candidates)?;
         }
         let mut result = Data::Never(None);
         for (test, skip, value) in rows.into_iter().rev() {
@@ -86,6 +108,9 @@ impl Driver<'_> {
         let mut result = loop {
             let (head, aliases) = choices.next().ok_or_else(|| unsupported(pat))?;
             let mut found = self.match_head(env, subject, &head)?;
+            if found.impossible() && choices.peek().is_some() {
+                continue;
+            }
             for name in aliases {
                 found.bind(name, subject.clone(), &head)?;
             }
@@ -96,10 +121,23 @@ impl Driver<'_> {
             let skip = self.steps.len();
             self.steps.push(Step::Jump(usize::MAX));
             self.patch(test);
-            pending.push((test, skip, found.bindings, found.total));
+            pending.push((test, skip, found.bindings, found.total, found.conditional));
         };
-        for (test, skip, bindings, total) in pending.into_iter().rev() {
+        for (test, skip, bindings, total, conditional) in pending.into_iter().rev() {
             self.patch(skip);
+            if result.impossible() {
+                let Step::Unless { test: slot, .. } = self.steps[test] else {
+                    unreachable!()
+                };
+                result = Match {
+                    test: Data::Scalar(Base::Bool, Expr::Read(slot + 1)),
+                    bindings,
+                    total,
+                    conditional,
+                    missing: false,
+                };
+                continue;
+            }
             if !bindings.keys().eq(result.bindings.keys()) {
                 return Err(error(pat, Cause::AlternativeBindings));
             }
@@ -108,6 +146,113 @@ impl Driver<'_> {
             }
             result.test = self.merge(test, bit(true), result.test, pat)?;
             result.total |= total;
+            result.conditional |= conditional;
+        }
+        Ok(result)
+    }
+
+    // ScriptFieldMatch.run. Each failed test skips the remaining
+    // fields, including any effectful defaults. Read the saved tests
+    // in the same order, so uninitialized later slots are never forced.
+    fn match_product(&mut self, env: &Env, subject: &Data, head: &Node) -> Check<Match> {
+        let mut result = Match {
+            test: bit(true),
+            bindings: BTreeMap::new(),
+            total: true,
+            conditional: false,
+            missing: false,
+        };
+        let mut local = env.clone();
+        let mut gates = Vec::new();
+        let tuple = match (head.kind(), subject) {
+            (K::ParenthesizedPattern, Data::Tuple(xs)) => {
+                if xs.len() != head.children().count() {
+                    return Err(error(head, Cause::Arity));
+                }
+                Some(xs)
+            }
+            (K::RecordPattern, Data::Record(None, _)) => None,
+            _ => return Err(mismatch(head)),
+        };
+        for (i, field) in head.children().enumerate() {
+            let part = if let Some(xs) = tuple {
+                self.match_pattern(&local, &xs[i], &field)?
+            } else if field.kind() == K::RecordPatternSpreadItem {
+                self.match_pattern(&local, subject, &one(&field, K::Pattern)?)?
+            } else {
+                if field.kind() != K::RecordPatternField {
+                    return Err(unsupported(&field));
+                }
+                let Data::Record(_, fields) = subject else {
+                    unreachable!()
+                };
+                let name = identifier(&field)?;
+                let mut parts = field.children().peekable();
+                let child = parts.next_if(|n| n.kind() == K::Pattern);
+                let rhs = parts.next_if(|n| n.kind() == K::OperatorChain);
+                if parts.next().is_some() {
+                    return Err(unsupported(&field));
+                }
+                let Some(item) =
+                    self.field_or(&mut local, fields.get(&name), rhs.as_ref(), &field)?
+                else {
+                    result.test = bit(false);
+                    result.missing = true;
+                    result.total = false;
+                    break;
+                };
+                let item = if let Data::Optional(pair) = item {
+                    result.total = false;
+                    result.conditional = true;
+                    gates.push(self.unless(pair.0.clone(), &field)?);
+                    pair.1.clone()
+                } else {
+                    item
+                };
+                if let Some(child) = child {
+                    self.match_pattern(&local, &item, &child)?
+                } else {
+                    if name != "_" {
+                        local.insert(name.clone(), item.clone());
+                        result.bind(name, item, &field)?;
+                    }
+                    continue;
+                }
+            };
+            if part.impossible() {
+                result.test = bit(false);
+                result.missing = true;
+                result.total = false;
+                break;
+            }
+            for (id, value) in part.bindings {
+                local.insert(id.clone(), value.clone());
+                result.bind(id, value, &field)?;
+            }
+            result.total &= part.total;
+            result.conditional |= part.conditional;
+            if !matches!(part.test, Data::Scalar(_, Expr::Literal(Value::Bit(true)))) {
+                gates.push(self.unless(part.test, &field)?);
+            }
+        }
+        let mut tests = Vec::with_capacity(gates.len());
+        for gate in gates {
+            self.patch(gate);
+            let Step::Unless { test, .. } = self.steps[gate] else {
+                unreachable!()
+            };
+            let fail = Expr::Branch(
+                Box::new(Expr::Read(test + 1)),
+                Box::new(Expr::Literal(Value::Bit(false))),
+                Box::new(Expr::Literal(Value::Bit(true))),
+            );
+            tests.push((fail, Expr::Literal(Value::Bit(false))));
+        }
+        if !result.impossible() && !tests.is_empty() {
+            result.test = Data::Scalar(
+                Base::Bool,
+                Expr::Select(tests, Box::new(Expr::Literal(Value::Bit(true)))),
+            );
         }
         Ok(result)
     }
@@ -117,68 +262,12 @@ impl Driver<'_> {
             test: bit(true),
             bindings: BTreeMap::new(),
             total: true,
+            conditional: false,
+            missing: false,
         };
         match head.kind() {
             K::ParenthesizedPattern | K::RecordPattern => {
-                let mut tests = Vec::new();
-                let mut add = |result: &mut Match, part: Match, child: &Node| -> Check<()> {
-                    for (id, value) in part.bindings {
-                        result.bind(id, value, child)?;
-                    }
-                    result.total &= part.total;
-                    let test = part.test.require(Base::Bool, child)?;
-                    if !matches!(test, Expr::Literal(Value::Bit(true))) {
-                        let failed = Expr::Branch(
-                            Box::new(test),
-                            Box::new(Expr::Literal(Value::Bit(false))),
-                            Box::new(Expr::Literal(Value::Bit(true))),
-                        );
-                        tests.push((failed, Expr::Literal(Value::Bit(false))));
-                    }
-                    Ok(())
-                };
-                match (head.kind(), subject) {
-                    (K::ParenthesizedPattern, Data::Tuple(items)) => {
-                        if items.len() != head.children().count() {
-                            return Err(error(head, Cause::Arity));
-                        }
-                        for (child, item) in head.children().zip(items.iter()) {
-                            add(&mut result, self.match_pattern(env, item, &child)?, &child)?;
-                        }
-                    }
-                    (K::RecordPattern, Data::Record(None, fields)) => {
-                        for field in head.children() {
-                            if field.kind() == K::RecordPatternSpreadItem {
-                                let child = one(&field, K::Pattern)?;
-                                add(
-                                    &mut result,
-                                    self.match_pattern(env, subject, &child)?,
-                                    &child,
-                                )?;
-                                continue;
-                            }
-                            if field.kind() != K::RecordPatternField {
-                                return Err(unsupported(&field));
-                            }
-                            let name = identifier(&field)?;
-                            let item = fields.get(&name).ok_or_else(|| mismatch(&field))?;
-                            if field.first_child().is_some() {
-                                let child = one(&field, K::Pattern)?;
-                                add(&mut result, self.match_pattern(env, item, &child)?, &child)?;
-                            } else if name != "_" {
-                                result.bind(name, item.clone(), &field)?;
-                            }
-                        }
-                    }
-                    _ => return Err(mismatch(head)),
-                }
-                // Keep the decision flat even for wide products.
-                if !tests.is_empty() {
-                    result.test = Data::Scalar(
-                        Base::Bool,
-                        Expr::Select(tests, Box::new(Expr::Literal(Value::Bit(true)))),
-                    );
-                }
+                return self.match_product(env, subject, head);
             }
             K::RuleLiteral | K::RuleExpression | K::StringLiteral => {
                 let subject = self.scalar_input(subject.clone(), head);

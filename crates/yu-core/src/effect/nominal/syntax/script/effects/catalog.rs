@@ -282,8 +282,8 @@ impl Catalog {
         })
     }
 
-    pub(in super::super) fn inline_handler(&self, block: &Node) -> Option<rows::Handler> {
-        self.row_handler(&self.arms(block, &Permission::Glob).ok()?)
+    pub(in super::super) fn inline_handler(&self, block: &Node) -> Check<Option<rows::Handler>> {
+        Ok(self.row_handler(&self.arms(block, &Permission::Glob)?))
     }
 
     pub(in super::super) fn keys(&self, parent: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
@@ -371,8 +371,24 @@ impl Catalog {
         }) else {
             return Ok(None);
         };
-        let [_, annotation] = children(node, [K::IdentifierPattern, K::PatternTypeAnnotation])
-            .map_err(|_| error(node, Cause::InvalidHandler))?;
+        // A value-only catch on an ordinary parameter is a match. It
+        // cannot intercept a computation passed by the caller (§5.5).
+        let annotation = node.children().nth(1);
+        let computation = annotation
+            .as_ref()
+            .and_then(|ann| one(ann, K::TypeExpression).ok())
+            .and_then(|ty| rows::annotation(&ty))
+            .is_some();
+        if !computation
+            && !block.children().any(|arm| {
+                arm.children()
+                    .nth(1)
+                    .is_some_and(|k| k.kind() == K::Pattern)
+            })
+        {
+            return Ok(None);
+        }
+        let annotation = annotation.ok_or_else(|| error(node, Cause::InvalidHandler))?;
         let (permission, ty) = self.handler_signature(&annotation, types)?;
         let mut spec = self.scoped_arms(&block, &permission, owner)?;
         spec.parameters = state::Parameters::new(params, index, bound, &param);
@@ -478,7 +494,9 @@ impl Catalog {
                 }
                 None
             } else {
-                Some(one(&arg, K::Pattern)?)
+                let pattern = one(&arg, K::Pattern)?;
+                sig.payload.check_defaults(&pattern)?;
+                Some(pattern)
             };
             operations.push((
                 id,

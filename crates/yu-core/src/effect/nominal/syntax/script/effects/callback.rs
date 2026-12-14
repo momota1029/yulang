@@ -81,6 +81,7 @@ impl Data {
                 }
             }
             Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).protect_fields(caller),
+            Self::Optional(pair) => Rc::make_mut(pair).1.protect_fields(caller),
             Self::Variant(_, origin) => {
                 origin.get_or_insert_with(|| Rc::new(caller.visible.clone()));
             }

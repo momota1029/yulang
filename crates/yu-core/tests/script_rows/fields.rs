@@ -1,0 +1,454 @@
+//! §3b.3, §4.3, §5.2. A presence test can miss before the guard,
+//! a default can suspend and the handler sees the selected packet.
+use super::*;
+
+#[test]
+fn normal_return_preserves_nested_products() {
+    let src = "our f x = catch ({child:{n:x,},}):
+    {child:{n}} -> n
+f 9";
+    check(src, &[("f", "'a -> 'a")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["9"]);
+}
+
+#[test]
+fn a_missing_field_skips_the_arm() {
+    let src = "our f x = catch ({width:x,}):
+    {other} -> other
+    {width} -> width
+f 4";
+    check(src, &[("f", "'a -> 'a")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["4"]);
+}
+
+#[test]
+fn defaults_see_the_prefix_of_a_normal_arm() {
+    let src = "our recover r = catch r:
+    {first, second=first} -> second
+recover {first:10,}
+recover {first:9,second:20}";
+    check(src, &[("recover", "{first: 'a, second?: 'b} -> ('a | 'b)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["10", "20"]
+    );
+}
+
+#[test]
+fn different_action_results_preserve_presence() {
+    let src = "our f b = catch (if b: ({n:3,}) else: ({})):
+    {n} -> n
+    _ -> 9
+f true
+f false";
+    check(src, &[("f", "bool -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3", "9"]);
+}
+
+#[test]
+fn senders_share_a_signature_but_keep_presence_separate() {
+    let src = "act q:
+    our take: {opt?:int} -> int
+our fire r = q::take r
+our f b = catch (if b: fire {} else: fire {opt:1,}):
+    q::take {opt}, k -> opt
+    q::take _, k -> 0
+f true
+f false";
+    check(
+        src,
+        &[("fire", "{opt?: int} -> [q] int"), ("f", "bool -> int")],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["0", "1"]);
+}
+
+#[test]
+fn missing_fields_do_not_match_padding() {
+    let src = "act q:
+    our take: {opt?: int} -> int
+our f r = catch q::take r:
+    q::take {opt:0}, k -> k 5
+    q::take {opt=9}, k -> opt
+f {}
+f {opt:0,}
+f {opt:1,}";
+    check(src, &[("f", "{opt?: int} -> [q] int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["9", "5", "1"]
+    );
+}
+
+#[test]
+fn an_optional_pattern_keeps_the_unhandled_operation() {
+    let src = "act q:
+    our take: {opt?: int} -> int
+our partial r = catch q::take r:
+    q::take {opt}, k -> opt
+catch (partial {}): q::take {opt=2}, k -> k opt
+catch (partial {opt:4,}): q::take _, k -> 0";
+    check(src, &[("partial", "{opt?: int} -> [q] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["2", "4"]);
+}
+
+#[test]
+fn a_missed_prefix_skips_defaults_and_a_resumed_default_returns_to_the_arm() {
+    let src = "act q:
+    our take: {flag: bool,opt?: int} -> int
+act log:
+    our emit: () -> int
+our test r = catch q::take r:
+    q::take {flag:true, opt=log::emit()}, k -> opt
+    q::take _, k -> 99
+catch (test {flag:false,}): log::emit(),k -> 0
+catch (test {flag:true,}): log::emit(),k -> k 2 + k 3
+catch (test {flag:true,opt:7}): log::emit(),k -> 0";
+    check(src, &[("test", "{flag: bool, opt?: int} -> [log] int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["99", "5", "7"]
+    );
+}
+
+#[test]
+fn mixed_senders_evaluate_only_the_selected_default() {
+    let src = "act q:
+    our take: {opt?:int} -> int
+act log:
+    our emit: () -> int
+our test b = catch (if b: q::take {opt:1,} else: q::take {}):
+    q::take {opt=log::emit()}, k -> opt
+catch test true: log::emit(),k -> k 42
+catch test false: log::emit(),k -> k 42";
+    check(src, &[("test", "bool -> [log] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["1", "42"]);
+}
+
+#[test]
+fn raw_resume_returns_the_original_record() {
+    let src = "act q:
+    our take: {opt?: int} -> int
+our f x = catch ({my y = q::take x; {res:y,}}):
+    {res} -> res
+    q::take {opt=22}, k -> (k opt).res
+f {}
+f {opt:5,}";
+    check(src, &[("f", "{opt?: int} -> [q] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["22", "5"]);
+}
+
+#[test]
+fn both_kinds_of_arms_can_return_records() {
+    let src = "act q:
+    our take: {opt?: int} -> int
+our f x = catch ({my y = q::take x; {res:y,}}):
+    {res} -> {value:res,}
+    q::take {opt=22}, k -> {value:opt,}
+(f {}).value
+(f {opt:5,}).value";
+    check(src, &[("f", "{opt?: int} -> {value: int}")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["22", "5"]);
+}
+
+#[test]
+fn record_case_default_is_conditional_at_instantiation() {
+    let src = "act ask:
+    our get: () -> int
+our f r = case r: {x = ask::get()} -> x
+our g () = f {x:7,}
+our h () = f {}
+g ()
+catch h (): ask::get(),k -> k 8";
+    check(
+        src,
+        &[
+            ("f", "{x?: 'a} -> [ask] ('a | int)"),
+            ("g", "() -> int"),
+            ("h", "() -> [ask] int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["7", "8"]);
+}
+
+#[test]
+fn caller_permissions_protect_optional_packets() {
+    let src = r#"act q:
+    our take: {opt?: int} -> int
+my inner f = catch f():
+    q::take {opt=23}, k -> opt
+my outer(a:[q] _) = catch a:
+    q::take {opt=42}, k -> k opt
+outer (inner (\() -> q::take {}))
+outer (inner (\() -> q::take {opt:4,}))"#;
+    check(src, &[]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["42", "4"]);
+}
+
+#[test]
+fn integer_and_bool_fields_cover_a_record_together() {
+    let src = "our classify r = case r:
+    {flag:true,n:(..0)} -> 0
+    {flag:true,n:(1..)} -> 1
+    {flag:false,n:_} -> 2
+classify {n:0,flag:true}
+classify {flag:true,n:4}
+classify {n:0,flag:false}";
+    check(src, &[("classify", "{flag: bool, n: int} -> int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["0", "1", "2"]
+    );
+}
+
+#[test]
+fn normal_tuple_arms_use_collective_coverage() {
+    let src = "our classify x y = catch (x,y):
+    (true,true) -> 0
+    (true,false) -> 1
+    (false,_) -> 2
+classify true true
+classify true false
+classify false true";
+    check(src, &[("classify", "bool -> bool -> int")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["0", "1", "2"]
+    );
+}
+
+#[test]
+fn defaults_can_refer_to_a_required_payload_field() {
+    let src = "act q:
+    our take: {n:int,opt?:int} -> int
+our read x = catch q::take x:
+    q::take {n,opt=n}, k -> opt
+read {n:4,}
+read {opt:5,n:7}";
+    check(src, &[("read", "{n: int, opt?: int} -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["4", "5"]);
+}
+
+#[test]
+fn explicit_optional_type_allows_absence_in_case_and_catch() {
+    for keyword in ["case", "catch"] {
+        let src = format!(
+            "our read_port(config: {{port?: int}}): int = {keyword} config:
+    {{port: p}} -> p
+    _ -> 80
+read_port {{}}
+read_port {{port:12,}}"
+        );
+        check(&src, &[("read_port", "{port?: ('a & int)} -> ('a | int)")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["80", "12"]
+        );
+    }
+}
+
+#[test]
+fn closed_matches_check_presence_at_the_source_type() {
+    let prelude = Prelude::standard().unwrap();
+    for form in ["case", "catch"] {
+        for src in [
+            format!("{form} ({{x:1,}}): {{x=2}} -> x"),
+            format!("my r = {{x:1,}}\nmy answer = {form} r: {{x=2}} -> x\nanswer"),
+            format!("our f (r:{{x:int}}) = {form} r: {{x=2}} -> x"),
+        ] {
+            let error = prelude
+                .compile_script(src.as_str().into())
+                .err()
+                .unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
+        }
+        let src = format!(
+            "my r:{{x?:int}} = {{x:1,}}
+our pick a = {form} a: {{x=2}} -> x
+{form} r: {{x=2}} -> x
+pick {{x:1,}}
+pick {{}}"
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["1", "1", "2"]
+        );
+    }
+}
+
+#[test]
+fn reject_bad_patterns_and_sends_without_callers() {
+    let prelude = Prelude::standard().unwrap();
+    for (src, cause) in [
+        (
+            "our f (r:{flag?:bool}) = case r:
+    {flag:true} -> 1
+    {flag:false} -> 0",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "our f r = case r:
+    {flag:true} -> 1
+    {flag:false} if true -> 0",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "our f x = catch ({flag:x,}):
+    {flag:true} -> 1
+    {flag:false} if true -> 0",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "our f (r:{x?: int}) = case r:
+    {x} -> x",
+            Cause::NonExhaustiveCase,
+        ),
+        ("our f (r:{x?: int}) = r.x", Cause::InconsistentTypes),
+        (
+            "act q:
+    our take: {opt?: int} -> int
+our bad () = q::take {opt:true,}",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "act q:
+    our take: {opt?: int} -> int
+our send x = q::take x
+our bad () = send {opt:true,}",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "act q:
+    our take: {opt: int} -> int
+our foo x = catch q::take x: q::take {opt=3}, k -> opt",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "our f (r:{x?: int}) = case r: {x: true} -> 1, _ -> 2",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "act q:
+    our take: {opt?: int} -> int
+our foo x = catch q::take x:
+    q::take {opt: true}, k -> 1
+    q::take _, k -> 2",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "act q:
+    our take: {opt?: int} -> int
+our foo x = catch q::take x: q::take r, k -> r.opt",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "our classify r = case r:
+    {flag:true,n:(..0)} -> 0
+    {flag:true,n:(2..)} -> 1
+    {flag:false,n:_} -> 2",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        let e = prelude
+            .compile_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(e.cause, cause, "{src}");
+    }
+}
+
+#[test]
+fn an_effect_method_handles_optional_payloads() {
+    let src = "act q:
+    our take: {opt?: int} -> int
+    our read(a:[q] _) = catch a:
+        take {opt=33},k -> opt
+our exec x = (q::take x).read
+exec {}
+exec {opt:1,}";
+    check(src, &[("exec", "{opt?: int} -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["33", "1"]);
+}
+
+#[test]
+fn record_spread_fills_a_dynamic_absence() {
+    let src = "act q:
+    our take: {opt?:int} -> int
+our foo b = catch (if b: q::take {} else: q::take {opt:0,}):
+    q::take {..r},k -> ({..r,opt:99}).opt
+foo true
+foo false";
+    check(src, &[("foo", "bool -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["99", "0"]);
+}
+
+#[test]
+fn nested_products_across_different_layouts() {
+    let src = "our f b = catch (if b: ({n:{x:8,},}) else: ({})):
+    {n:{x}} -> x
+    _ -> 9
+f true
+f false";
+    check(src, &[("f", "bool -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["8", "9"]);
+}
+
+#[test]
+fn missing_parent_does_not_make_its_child_optional() {
+    for form in ["case", "catch"] {
+        for arms in ["{n} -> n.x\n    _ -> 2", "{n={x:2,}} -> n.x"] {
+            let src = format!(
+                "our f b = {form} (if b: ({{n:{{x:8,}},}}) else: ({{}})):\n    {arms}\nf true\nf false"
+            );
+            check(&src, &[("f", "bool -> int")]);
+            assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["8", "2"]);
+        }
+    }
+}
+
+#[test]
+fn two_literal_operation_arms_still_forward_absence() {
+    let src = "act q:
+    our take: {opt?: bool} -> int
+our read b = catch (if b: q::take {} else: q::take {opt:false,}):
+    q::take {opt:false}, k -> 1
+    q::take {opt:true}, k -> 2
+catch read true: q::take _, k -> 33
+catch read false: q::take _, k -> 44";
+    check(src, &[("read", "bool -> [q] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["33", "1"]);
+}
+
+#[test]
+fn reinstallation_preserves_the_next_layout() {
+    let src = "act q:
+    our take: {opt?: int} -> int
+my work () =
+    my a = q::take {}
+    q::take {opt:a,}
+my h(a:[q] _) = catch a:
+    q::take {opt=5}, k -> h (k opt)
+h (work ())";
+    check(src, &[]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["5"]);
+}
+
+#[test]
+fn independent_field_choices_share_coverage_subproblems() {
+    let fields = |value: &str| {
+        (0..64)
+            .map(|i| format!("a{i}:{value}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let src = format!(
+        "our f r = case r:\n    {{{}}} -> 1\nf {{{}}}",
+        fields("(true | false)"),
+        fields("true")
+    );
+    let script = compile(&src);
+    assert_eq!(
+        script.schemes()[0].1.to_string().split(": bool").count(),
+        65
+    );
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["1"]);
+}

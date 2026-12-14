@@ -44,10 +44,117 @@ pub(super) struct Dot {
 }
 
 impl Source<'_, '_> {
+    pub(super) fn product_case(&mut self, n: &Node, now: Id) -> Option<Id> {
+        use super::super::super::super::branch::decision::Case;
+        let case = Case::read(n).ok()?;
+        if case.label.is_some() {
+            return None;
+        }
+        let arms = case
+            .block
+            .children()
+            .filter(|n| n.kind() == K::CaseArm)
+            .map(|arm| {
+                let mut parts = arm.children().peekable();
+                let pattern = parts.next().filter(|n| n.kind() == K::Pattern)?;
+                let guard = match parts.next_if(|n| n.kind() == K::CaseGuard) {
+                    Some(n) => Some(single(&n).ok()?),
+                    None => None,
+                };
+                let body = parts.next()?;
+                if parts.next().is_some() {
+                    return None;
+                }
+                Some(Arm {
+                    pattern: Some(pattern),
+                    guard,
+                    body,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        if !arms.iter().any(product_arm) {
+            return None;
+        }
+        let value = self.expr(&case.subject, now)?;
+        let result = self.g.port();
+        self.value_arms(&arms, value, result, now, self.position, Some(self.params))?;
+        Some(result)
+    }
+
+    fn value_arms(
+        &mut self,
+        arms: &[Arm],
+        value: Id,
+        result: Id,
+        now: Id,
+        position: Option<usize>,
+        context: Option<&HashMap<String, Id>>,
+    ) -> Option<()> {
+        let mut covered = false;
+        let mut patterns = Vec::new();
+        let mut products = false;
+        let mut candidates = Vec::new();
+        let mut open = Vec::new();
+        for (index, arm) in arms.iter().enumerate() {
+            let node = arm.pattern.as_ref()?;
+            let mut env = context.cloned().unwrap_or_default();
+            if product_arm(arm) {
+                products = true;
+                let demand = index + 1 == arms.len() && arm.guard.is_none();
+                let mut frame = packets::Frame::new(env, now, position, demand);
+                let total = self.payload_part(node, value, &mut frame)?;
+                if frame.impossible {
+                    continue;
+                }
+                covered |= total && arm.guard.is_none();
+                if !covered && !frame.conditional && arm.guard.is_none() {
+                    candidates.push(node.clone());
+                    open.extend(frame.open);
+                }
+                env = frame.scope;
+            } else {
+                let pat = Pattern::read(&self.d.types, node).ok()?;
+                let total = self.constrain_pattern(&pat, value);
+                covered |= total && arm.guard.is_none();
+                for name in &pat.binders {
+                    env.insert(name.clone(), value);
+                }
+                patterns.push((pat, arm.guard.is_some()));
+            }
+            let v = self.arm(&env, arm, now, position)?;
+            self.g.flow(v, result);
+        }
+        if !covered {
+            let first = arms.first()?.pattern.as_ref()?;
+            let coverage = if products {
+                super::super::super::patterns::cover(&self.d.types, first, &candidates)
+            } else {
+                pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
+            };
+            if let Err(err) = coverage {
+                self.schedule.invalid = Some(self.d.locate(first, err));
+                return None;
+            }
+            // These structural tests supplied the collective proof.
+            // Their open input must supply the fields they test.
+            for (id, key) in open {
+                self.g.optional.get_mut(&id)?.remove(&key);
+            }
+        }
+        Some(())
+    }
+
     pub(super) fn catch(&mut self, n: &Node, now: Id) -> Option<Id> {
         let [target, block] =
             super::super::super::super::children(n, [K::CatchScrutinee, K::CatchBlock]).ok()?;
-        let h = self.d.effects.catalog.inline_handler(&block)?;
+        let h = match self.d.effects.catalog.inline_handler(&block) {
+            Ok(h) => h?,
+            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+            Err(e) => {
+                self.schedule.invalid = Some(self.d.locate(&block, e));
+                return None;
+            }
+        };
         let action = self.g.row();
         let value = self.expr(&one(&target, K::OperatorChain).ok()?, action)?;
         self.handle(h, action, value, now, Site::Inline)
@@ -73,46 +180,31 @@ impl Source<'_, '_> {
         if h.values.is_empty() {
             self.g.flow(value, result);
         } else {
-            // A normal return must be covered, just like a case.
-            let mut patterns = Vec::with_capacity(h.values.len());
-            for arm in &h.values {
-                let mut env = context.cloned().unwrap_or_default();
-                let pat = Pattern::read(&self.d.types, arm.pattern.as_ref()?).ok()?;
-                self.constrain_pattern(&pat, value);
-                for name in &pat.binders {
-                    env.insert(name.clone(), value);
-                }
-                patterns.push((pat, arm.guard.is_some()));
-                let v = self.arm(&env, arm, now, position)?;
-                self.g.flow(v, result);
-            }
-            let first = h.values[0].pattern.as_ref()?;
-            if let Err(err) = pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g))) {
-                self.schedule.invalid = Some(self.d.locate(first, err));
-                return None;
-            }
+            self.value_arms(&h.values, value, result, now, position, context)?;
         }
         let mut handled = Vec::new();
         for clause in h.operations {
-            let mut env = context.cloned().unwrap_or_default();
+            let mut frame =
+                packets::Frame::new(context.cloned().unwrap_or_default(), now, position, false);
             let total = if let Some(node) = &clause.arm.pattern {
                 let value = match clause.payload {
                     Payload::Scalar(b) => self.g.literal(b),
                     Payload::Packet(i) => self.packet(i, true)?,
                 };
-                let (bindings, total) = self.payload_pattern(node, value)?;
-                for (name, id) in bindings {
-                    if name == clause.k {
-                        self.schedule.invalid =
-                            Some(self.d.locate(node, error(node, Cause::Duplicate(name))));
-                        return None;
-                    }
-                    env.insert(name, id);
+                let total = self.payload_part(node, value, &mut frame)?;
+                if frame.impossible {
+                    continue;
+                }
+                if frame.bound(&clause.k) {
+                    self.schedule.invalid =
+                        Some(self.d.locate(node, error(node, Cause::Duplicate(clause.k))));
+                    return None;
                 }
                 total
             } else {
                 true
             };
+            let mut env = frame.scope;
             if total && clause.arm.guard.is_none() {
                 handled.push(clause.key);
             }
@@ -289,6 +381,16 @@ pub(super) fn resolve(
         dots = pending;
     }
     Some(true)
+}
+
+fn product_arm(arm: &Arm) -> bool {
+    arm.pattern
+        .as_ref()
+        .and_then(|p| single(p).ok())
+        .is_some_and(|head| {
+            head.kind() == K::RecordPattern
+                || head.kind() == K::ParenthesizedPattern && syntax::comma(&head)
+        })
 }
 
 fn value_method(d: &Driver<'_>, name: &str) -> bool {

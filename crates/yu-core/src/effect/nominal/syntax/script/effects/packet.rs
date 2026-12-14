@@ -8,6 +8,7 @@ use super::*;
 pub(super) struct Column {
     node: Node,
     ty: Ty,
+    optional: bool,
 }
 
 pub(super) enum Payload {
@@ -19,6 +20,30 @@ pub(super) enum Payload {
 }
 
 impl Payload {
+    // §3b.3. Here the declaration has already fixed the field's presence.
+    pub(super) fn check_defaults(&self, pattern: &Node) -> Check<()> {
+        let Self::Record(fields) = self else {
+            return Ok(());
+        };
+        for head in pattern.children().filter(|n| n.kind() == K::RecordPattern) {
+            for field in head
+                .children()
+                .filter(|f| f.kind() == K::RecordPatternField)
+            {
+                if field
+                    .last_child()
+                    .is_some_and(|n| n.kind() == K::OperatorChain)
+                {
+                    let key = identifier(&field)?;
+                    if fields.iter().any(|(name, t)| name == &key && !t.optional) {
+                        return Err(mismatch(&field));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn product(group: &Node, types: &declarations::Scope) -> Check<Self> {
         if group.kind() == K::NamedRecordType {
             let mut fields = group.children().collect::<Vec<_>>();
@@ -44,6 +69,7 @@ impl Payload {
             .map(|node| {
                 Ok(Column {
                     ty: Self::plain(&node, types)?,
+                    optional: false,
                     node,
                 })
             })
@@ -63,13 +89,13 @@ impl Payload {
             {
                 return Err(unsupported(&field));
             }
-            let name = identifier(&field)?;
+            let (name, optional) = product::field_name(&field)?;
             if !seen.insert(name.clone()) {
                 return Err(error(&field, Cause::Duplicate(name)));
             }
             let node = one(&field, K::TypeExpression)?;
             let ty = Self::plain(&node, types)?;
-            parts.push((name, Column { node, ty }));
+            parts.push((name, Column { node, ty, optional }));
         }
         Ok(Self::Record(parts.into()))
     }
@@ -92,17 +118,21 @@ impl catalog::Catalog {
     pub(in super::super) fn packet_bounds(
         &self,
         id: usize,
-        mut visit: impl FnMut(rows::Field, rows::Bound),
+        mut visit: impl FnMut(rows::Field, rows::Bound, bool),
     ) -> Option<()> {
         match &self.ops[id].payload {
             Payload::Tuple(fields) => {
                 for (i, field) in fields.iter().enumerate() {
-                    visit(rows::Field::Index(i), field.ty.bound()?);
+                    visit(rows::Field::Index(i), field.ty.bound()?, false);
                 }
             }
             Payload::Record(fields) => {
                 for (key, field) in fields.iter() {
-                    visit(rows::Field::Name(key.clone()), field.ty.bound()?);
+                    visit(
+                        rows::Field::Name(key.clone()),
+                        field.ty.bound()?,
+                        field.optional,
+                    );
                 }
             }
             _ => return None,
@@ -113,7 +143,14 @@ impl catalog::Catalog {
 
 impl Driver<'_> {
     pub(super) fn absent_packet(&mut self, id: usize, site: &Node) -> Check<Data> {
-        let fresh = |d: &mut Self, field: &Column| d.fresh_port(field.ty).data(Some(field.ty));
+        let fresh = |d: &mut Self, field: &Column| {
+            let v = d.fresh_port(field.ty).data(Some(field.ty));
+            if field.optional {
+                Data::optional(Data::literal(Value::Bit(false)), v)
+            } else {
+                v
+            }
+        };
         match &self.effects.catalog.ops[id].payload {
             Payload::Tuple(fields) => {
                 let fields = fields.clone();
@@ -208,17 +245,8 @@ impl Driver<'_> {
                 Ok(Data::Tuple(items.into()))
             }
             Payload::Record(types) => {
-                let Data::Record(_, fields) = arg else {
-                    return Err(mismatch(site));
-                };
-                // §4.3. The required fields determine the view in the arm.
-                let mut out = Fields::new();
                 let types = types.clone();
-                for (name, t) in types.iter() {
-                    let value = fields.get(name).ok_or_else(|| mismatch(site))?;
-                    out.insert(name.clone(), self.expect(value.clone(), &t.node, site)?);
-                }
-                Ok(Data::Record(None, Rc::new(out)))
+                self.record_view(arg, &types, site)
             }
             Payload::From(name, _) => {
                 if !self.matches_type(&arg, name) {
@@ -231,5 +259,54 @@ impl Driver<'_> {
                 Ok(self.typed_port(arg, input, site)?.data(Some(input)))
             }
         }
+    }
+
+    pub(in super::super) fn annotated_record(
+        &mut self,
+        arg: Data,
+        group: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let Payload::Record(fields) = Payload::product(group, self.types_at(group))? else {
+            return Err(unsupported(group));
+        };
+        self.record_view(arg, &fields, site)
+    }
+
+    // Give each producer the same declared shape. The bit and its
+    // payload travel together through packing, forwarding and resume.
+    fn record_view(&mut self, arg: Data, types: &[(String, Column)], site: &Node) -> Check<Data> {
+        let Data::Record(None, fields) = arg else {
+            return Err(mismatch(site));
+        };
+        let mut out = Fields::with_capacity(types.len());
+        for (name, t) in types {
+            let value = match fields.get(name) {
+                Some(Data::Optional(pair)) if t.optional => {
+                    Data::optional(pair.0.clone(), self.expect(pair.1.clone(), &t.node, site)?)
+                }
+                Some(Data::Optional(_)) => return Err(mismatch(site)),
+                Some(value) => {
+                    let v = self.expect(value.clone(), &t.node, site)?;
+                    if t.optional {
+                        Data::optional(Data::literal(Value::Bit(true)), v)
+                    } else {
+                        v
+                    }
+                }
+                None if t.optional => {
+                    let pad = match t.ty {
+                        Ty::Scalar(b) => Data::literal(Self::filler(b)),
+                        Ty::List(_) => Data::Sequence(self.pack(Vec::new(), site)?),
+                        Ty::Unit => Data::unit(),
+                        _ => return Err(unsupported(&t.node)),
+                    };
+                    Data::optional(Data::literal(Value::Bit(false)), pad)
+                }
+                None => return Err(mismatch(site)),
+            };
+            out.insert(name.clone(), value);
+        }
+        Ok(Data::Record(None, Rc::new(out)))
     }
 }

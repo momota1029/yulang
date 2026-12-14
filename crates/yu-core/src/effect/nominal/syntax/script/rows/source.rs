@@ -12,6 +12,64 @@ mod products;
 use super::super::product as syntax;
 pub(in super::super) use handler::{Arm, Clause, Handler};
 
+impl Driver<'_> {
+    // Closed matches and value initializers have no SCC of their own.
+    // Check record patterns at the source type, before specialization
+    // can make an optional field appear mandatory at one particular call.
+    pub(in super::super) fn check_match_root(
+        &self,
+        item: &Node,
+        position: Option<usize>,
+    ) -> Check<()> {
+        let chain = match item.kind() {
+            K::OperatorChain => item.clone(),
+            K::BindingStatement => {
+                let Some(body) = item.last_child().and_then(|n| n.first_child()) else {
+                    return Ok(());
+                };
+                body
+            }
+            _ => return Ok(()),
+        };
+        let Ok(root) = super::super::super::expressions::strip(&chain).and_then(|n| single(&n))
+        else {
+            return Ok(());
+        };
+        if !matches!(root.kind(), K::CaseExpression | K::CatchExpression)
+            || !root.descendants().any(|n| n.kind() == K::RecordPattern)
+        {
+            return Ok(());
+        }
+        let mut g = Graph::default();
+        let now = g.row();
+        let mut schedule = Schedule::default();
+        let locals = HashMap::new();
+        let mut dots = Vec::new();
+        let mut source = Source {
+            d: self,
+            position,
+            params: &HashMap::new(),
+            locals: &locals,
+            g: &mut g,
+            dots: &mut dots,
+            in_arm: false,
+            owner: 0,
+            schedule: &mut schedule,
+        };
+        let valid = source
+            .expr(&root, now)
+            .and_then(|_| handler::resolve(self, &locals, &mut g, dots, &mut schedule))
+            .and_then(|ok| if ok { g.solve() } else { Some(false) });
+        if let Some(err) = schedule.invalid {
+            return Err(err);
+        }
+        if valid == Some(false) {
+            return Err(self.locate(&root, mismatch(&root)));
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn component(
     d: &Driver<'_>,
     fs: &[&Definition],
@@ -89,6 +147,8 @@ pub(super) fn component(
                             let r = g.row();
                             g.computations.insert(id, r);
                             g.grants.insert(r, grant);
+                        } else if let Ok(group) = one(&ty, K::NamedRecordType) {
+                            products::annotate(d, &mut g, id, group, true)?;
                         } else {
                             g.require(id, primitive(d, &ty)?);
                         }
@@ -112,6 +172,8 @@ pub(super) fn component(
                 if let Some(b) = result_bound(d, ty)? {
                     g.require(result, b);
                 }
+            } else if let Ok(group) = one(ty, K::NamedRecordType) {
+                products::annotate(d, &mut g, result, group, false)?;
             } else {
                 g.require(result, primitive(d, ty)?);
             }
@@ -250,6 +312,7 @@ impl<'a> Source<'a, '_> {
             K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),
+            K::CaseExpression => self.product_case(n, now),
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
             K::MlArgument => self.expr(&single(n).ok()?, now),

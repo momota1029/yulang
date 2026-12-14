@@ -192,17 +192,6 @@ fn number(n: &Node) -> Result<BigInt, Diagnostic> {
 
 /// Normal returns in a catch use case exhaustiveness. Operation arms
 /// instead require an irrefutable pattern to remove their key (§5.2).
-pub(in super::super::super) fn cover_returns<'a>(
-    types: &declarations::Scope,
-    site: &Node,
-    arms: impl Iterator<Item = (&'a Node, bool)>,
-) -> Result<(), Diagnostic> {
-    let patterns = arms
-        .map(|(p, guarded)| Ok((Pattern::read(types, p)?, guarded)))
-        .collect::<Result<Vec<_>, Diagnostic>>()?;
-    cover(site, patterns.iter().map(|(p, guarded)| (p, *guarded)))
-}
-
 pub(in super::super::super) fn cover<'a>(
     block: &Node,
     patterns: impl Iterator<Item = (&'a Pattern, bool)>,

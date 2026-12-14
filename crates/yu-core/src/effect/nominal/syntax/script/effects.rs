@@ -117,6 +117,16 @@ impl Effects {
 }
 
 impl Driver<'_> {
+    pub(super) fn filler(base: Base) -> Value {
+        match base {
+            Base::Bool => Value::Bit(false),
+            Base::Int => Value::Num(0.into()),
+            Base::Rat => Value::Rat(Rational::from_integer(0.into())),
+            Base::Float => Value::float(0.0),
+            Base::Str => Value::Text("".into()),
+        }
+    }
+
     fn emit_control(&mut self, op: Control) {
         self.steps.push(Step::Handler(Box::new(op)));
     }
@@ -138,13 +148,7 @@ impl Driver<'_> {
             Ty::Unit | Ty::Local(_) => return Port::Unit,
             Ty::Scalar(b) | Ty::List(b) => b,
         };
-        let example = Expr::Literal(match base {
-            Base::Bool => Value::Bit(false),
-            Base::Int => Value::Num(0.into()),
-            Base::Rat => Value::Rat(Rational::from_integer(0.into())),
-            Base::Float => Value::float(0.0),
-            Base::Str => Value::Text("".into()),
-        });
+        let example = Expr::Literal(Self::filler(base));
         if matches!(ty, Ty::List(_)) {
             let i = self.list_slot(example);
             self.list_writers.insert(i, lists::Writer::Fixed(base));
@@ -157,7 +161,7 @@ impl Driver<'_> {
     fn port(&mut self, value: Data, site: &Node) -> Check<Port> {
         match value {
             Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
-            v @ (Data::Tuple(_) | Data::Columns(_)) => {
+            v @ (Data::Tuple(_) | Data::Columns(_) | Data::Record(None, _)) => {
                 let Port::Closure(i) = self.close_value(v, site)? else {
                     return Err(mismatch(site));
                 };

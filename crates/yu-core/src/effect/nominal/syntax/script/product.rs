@@ -2,6 +2,17 @@
 //! only the leaves. Record patterns evaluate missing defaults left to right.
 use super::*;
 
+// In a type field the lexer includes the optional marker in the
+// identifier. Term names ending in '?' are otherwise left untouched.
+pub(super) fn field_name(field: &Node) -> Check<(String, bool)> {
+    let mut name = identifier(field)?;
+    let optional = field.kind() == K::TypeRecordField && name.ends_with('?');
+    if optional {
+        name.pop();
+    }
+    Ok((name, optional))
+}
+
 pub(super) fn comma(n: &Node) -> bool {
     tokens(n).any(|t| t.text() == ",")
 }
@@ -54,6 +65,10 @@ pub(super) fn index(field: &Node) -> Option<usize> {
 }
 
 impl Data {
+    pub(super) fn optional(flag: Data, value: Data) -> Self {
+        Self::Optional(Rc::new((flag, value)))
+    }
+
     pub(super) fn unit() -> Self {
         Self::Tuple(Rc::from([]))
     }
@@ -173,7 +188,19 @@ impl Driver<'_> {
             let (name, rhs) = entry(&stmt)?;
             let value = self.expr(env, &rhs)?;
             if let Some(name) = name {
-                fields.entry(name).or_insert(value);
+                match fields.entry(name) {
+                    std::collections::hash_map::Entry::Vacant(v) => {
+                        v.insert(value);
+                    }
+                    std::collections::hash_map::Entry::Occupied(mut v) => {
+                        if let Data::Optional(pair) = v.get() {
+                            let gate = self.unless(pair.0.clone(), &rhs)?;
+                            self.patch(gate);
+                            let joined = self.merge(gate, pair.1.clone(), value, &rhs)?;
+                            v.insert(joined);
+                        }
+                    }
+                }
             } else if let Data::Record(None, rest) = value {
                 for (key, item) in Rc::unwrap_or_clone(rest) {
                     fields.entry(key).or_insert(item);
@@ -278,10 +305,12 @@ impl Driver<'_> {
                     if parts.next().is_some() {
                         return Err(unsupported(&field));
                     }
-                    let value = match fields.get(&name) {
-                        Some(v) => v.clone(),
-                        None => self.call_body(env, &default.ok_or_else(|| mismatch(&field))?)?,
-                    };
+                    let value = self
+                        .field_or(env, fields.get(&name), default.as_ref(), &field)?
+                        .ok_or_else(|| mismatch(&field))?;
+                    if matches!(value, Data::Optional(_)) {
+                        return Err(mismatch(&field));
+                    }
                     if let Some(child) = child {
                         self.bind(env, &child, value, site)?;
                     } else if name != "_" {
@@ -294,6 +323,39 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // Only the absent branch evaluates the default. Some(false, pad)
+    // can be compiled away without reading the padding.
+    pub(super) fn field_or(
+        &mut self,
+        env: &mut Env,
+        item: Option<&Data>,
+        default: Option<&Node>,
+        site: &Node,
+    ) -> Check<Option<Data>> {
+        let Some(rhs) = default else {
+            return Ok(item.cloned());
+        };
+        match item {
+            None => self.call_body(env, rhs).map(Some),
+            Some(Data::Optional(pair)) => match pair.0 {
+                Data::Scalar(_, Expr::Literal(Value::Bit(true))) => Ok(Some(pair.1.clone())),
+                Data::Scalar(_, Expr::Literal(Value::Bit(false))) => {
+                    self.call_body(env, rhs).map(Some)
+                }
+                _ => {
+                    let gate = self.unless(pair.0.clone(), site)?;
+                    let skip = self.steps.len();
+                    self.steps.push(Step::Jump(usize::MAX));
+                    self.patch(gate);
+                    let fallback = self.call_body(env, rhs)?;
+                    self.patch(skip);
+                    self.merge(gate, pair.1.clone(), fallback, site).map(Some)
+                }
+            },
+            Some(value) => Ok(Some(value.clone())),
+        }
+    }
+
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
         if matches!(arg, Data::Never(_))
@@ -303,6 +365,9 @@ impl Driver<'_> {
         }
         if matches!(arg, Data::Variant(..) | Data::Symbol(..)) {
             return self.check_tag_type(arg, ty, site);
+        }
+        if let Ok(group) = one(ty, K::NamedRecordType) {
+            return self.annotated_record(arg, &group, site);
         }
         let arg =
             if matches!(arg, Data::Pending(_)) && identifier(ty).is_ok_and(|name| name == "list") {

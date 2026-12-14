@@ -3,6 +3,53 @@
 use super::super::super::product as syntax;
 use super::*;
 
+pub(super) fn annotate(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    id: Id,
+    group: Node,
+    input: bool,
+) -> Option<()> {
+    let mut fields = Product::new();
+    let sample = input.then(|| g.port());
+    let mut actual = Product::new();
+    for field in group.children() {
+        if field.kind() == K::NamedRecordTypeClose {
+            continue;
+        }
+        if field.kind() != K::TypeRecordField {
+            return None;
+        }
+        let (name, optional) = syntax::field_name(&field).ok()?;
+        let key = Field::Name(name);
+        let bound = primitive(d, &one(&field, K::TypeExpression).ok()?)?;
+        let item = g.port();
+        g.require(item, bound);
+        if fields.insert(key.clone(), item).is_some() {
+            return None;
+        }
+        if let Some(s) = sample {
+            // When present, the field must be handled at its declared
+            // type. An incompatible test cannot silently force absence.
+            actual.insert(key.clone(), g.literal(bound));
+            if optional {
+                g.optional.entry(s).or_default().insert(key.clone());
+            }
+        }
+        if optional {
+            g.optional.entry(id).or_default().insert(key);
+        }
+    }
+    g.product(id, fields, false);
+    // The body must accept every instance of the annotated record,
+    // including one where none of the optional keys are present.
+    if let Some(s) = sample {
+        g.product(s, actual, true);
+        g.flow(s, id);
+    }
+    Some(())
+}
+
 // Bind patterns left to right while allocating the recursive group.
 // Lower each expression after all peer functions have an entry.
 pub(super) struct Fallback {

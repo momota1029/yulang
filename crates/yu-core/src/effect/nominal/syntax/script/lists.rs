@@ -131,7 +131,7 @@ impl Driver<'_> {
         Ok(Data::Sequence(result.ok_or_else(|| unsupported(site))?))
     }
 
-    fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
+    pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
         let ids = items
             .into_iter()
             .map(|v| match v {

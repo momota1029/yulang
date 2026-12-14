@@ -12,6 +12,8 @@ mod clauses;
 mod defaults;
 #[path = "script_rows/dependencies.rs"]
 mod dependencies;
+#[path = "script_rows/fields.rs"]
+mod fields;
 #[path = "script_rows/modules.rs"]
 mod modules;
 #[path = "script_rows/products.rs"]

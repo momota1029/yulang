@@ -146,12 +146,20 @@ impl Graph {
             Data::Record(None, items) => {
                 let mut keys: Vec<_> = items.keys().collect();
                 keys.sort_unstable();
+                let id = self.port();
                 for key in keys {
-                    fields.insert(
-                        Field::Name(key.clone()),
-                        self.constant_inner(&items[key], left, depth + 1)?,
-                    );
+                    let field = Field::Name(key.clone());
+                    let value = match &items[key] {
+                        Data::Optional(pair) => {
+                            self.optional.entry(id).or_default().insert(field.clone());
+                            &pair.1
+                        }
+                        value => value,
+                    };
+                    fields.insert(field, self.constant_inner(value, left, depth + 1)?);
                 }
+                self.product(id, fields, true);
+                return Some(id);
             }
             _ => return None,
         }
