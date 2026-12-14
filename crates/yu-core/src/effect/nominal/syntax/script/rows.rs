@@ -28,6 +28,7 @@ const TREE_LIMIT: usize = 4096;
 #[derive(Debug)]
 pub struct Scheme {
     ty: Ty,
+    has_origins: bool,
     template: Option<Box<Template>>,
 }
 

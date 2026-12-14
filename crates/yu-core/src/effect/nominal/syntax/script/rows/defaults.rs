@@ -147,7 +147,12 @@ impl Graph {
     }
 
     fn solve_defaults(&mut self) -> Option<bool> {
-        if self.spreads.values().any(|s| s.tails.len() > 1) && !self.resolve_spreads()? {
+        // The extra shape probe can only discover a closed supplier
+        // when at least one literal is present in this component.
+        if self.provided.len() > self.spreads.len()
+            && self.spreads.values().any(|s| s.tails.len() > 1)
+            && !self.resolve_spreads()?
+        {
             return Some(false);
         }
         if self.defaults.is_empty() {

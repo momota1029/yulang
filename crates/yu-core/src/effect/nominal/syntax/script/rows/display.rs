@@ -5,7 +5,10 @@ use std::{collections::HashSet, fmt};
 
 impl fmt::Display for Scheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut names = Names::default();
+        let mut names = Names {
+            parameters: self.has_origins.then(HashSet::new),
+            ..Names::default()
+        };
         names.observe(&self.ty);
         f.write_str(&names.ty(&self.ty))
     }
@@ -14,7 +17,7 @@ impl fmt::Display for Scheme {
 #[derive(Default)]
 struct Names {
     live: HashSet<Id>,
-    parameters: HashSet<Id>,
+    parameters: Option<HashSet<Id>>,
     values: HashMap<Id, String>,
     tails: HashMap<Id, String>,
     consumers: HashSet<Id>,
@@ -48,7 +51,9 @@ impl Names {
                 }
             }
             Ty::Input(i, _) => {
-                self.parameters.insert(*i);
+                if let Some(public) = &mut self.parameters {
+                    public.insert(*i);
+                }
             }
         }
     }
@@ -180,7 +185,11 @@ impl Names {
                 // Only negative leaves of the public tree bind names.
                 let mut parts = Vec::with_capacity(vars.len());
                 for &i in vars {
-                    if self.parameters.contains(&i) {
+                    if self
+                        .parameters
+                        .as_ref()
+                        .is_none_or(|public| public.contains(&i))
+                    {
                         parts.push(self.value(i));
                     }
                 }

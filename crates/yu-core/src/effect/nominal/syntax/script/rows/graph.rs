@@ -271,7 +271,9 @@ impl Graph {
             return self.product_conflict(&self.pending).then_some(false);
         }
         let mut class = (0..self.ports.len()).collect::<Vec<_>>();
-        width.spreads(self, &shapes, &mut class)?;
+        if !self.spreads.is_empty() {
+            width.spreads(self, &shapes, &mut class)?;
+        }
         let mut seen = HashSet::new();
         while let Some((s, t)) = self.pending.pop_front() {
             if !seen.insert((s, t)) {

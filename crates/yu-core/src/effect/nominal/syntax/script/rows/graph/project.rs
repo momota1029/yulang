@@ -96,7 +96,11 @@ impl Graph {
             None => None,
             Some(g) => Some(Box::new(g.read_defaults(root)?)),
         };
-        Some(Scheme { ty, template })
+        Some(Scheme {
+            ty,
+            has_origins: !env.origins.is_empty(),
+            template,
+        })
     }
 
     fn read_defaults(&self, root: Id) -> Option<Template> {
