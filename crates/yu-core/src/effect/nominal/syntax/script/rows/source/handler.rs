@@ -338,6 +338,9 @@ impl Source<'_, '_> {
         }
         let mut handled = Vec::new();
         for clause in h.operations {
+            // Each arm opens its own scope. Only two positions in a
+            // unary signature can mention an operation-local variable.
+            let mut local = [None; 2];
             let mut frame = packets::Frame::new(
                 context.cloned().unwrap_or_default(),
                 now,
@@ -345,7 +348,10 @@ impl Source<'_, '_> {
                 packets::Mode::Operation,
             );
             let total = if let Some(node) = &clause.arm.pattern {
-                let value = self.payload_port(clause.payload, true)?;
+                let value = match clause.payload {
+                    Payload::Local(i) => *local[i].get_or_insert_with(|| self.g.rigid(result)),
+                    payload => self.payload_port(payload, true)?,
+                };
                 let total = self.payload_part(node, value, &mut frame)?;
                 if frame.impossible {
                     continue;
@@ -366,10 +372,23 @@ impl Source<'_, '_> {
             // k returns the raw result. Reapplying the handler here
             // would incorrectly erase a second request of the same key.
             if clause.k != "_" {
-                let reply = self.payload_port(clause.reply, false)?;
+                let reply = match clause.reply {
+                    Payload::Local(i) => {
+                        let ty = *local[i].get_or_insert_with(|| self.g.rigid(result));
+                        // The upper bound on k's input does not make
+                        // that input another producer of the payload.
+                        let demand = self.g.port();
+                        self.g.flow(demand, ty);
+                        demand
+                    }
+                    payload => self.payload_port(payload, false)?,
+                };
                 env.insert(clause.k, self.g.arrow(reply, value, action));
             }
             let out = self.arm(&env, &clause.arm, now, position)?;
+            for id in local.into_iter().flatten() {
+                self.g.close_rigid(id, out);
+            }
             self.g.flow(out, result);
         }
         // Higher-order calls use exactly the same coverage as direct ones.

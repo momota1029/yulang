@@ -19,10 +19,16 @@ pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_
                 report.payload_source = callback::read(d, f, report, true);
             }
         }
-        scheme.exchange_report = scheme
+        let local = scheme.local_report.take();
+        let exchange = scheme
             .state_report
             .as_deref()
-            .and_then(|g| exchange::read(d, f, g));
+            .and_then(|g| exchange::read(d, f, g, local.as_deref()));
+        if local.is_some() {
+            scheme.local_report = exchange;
+        } else {
+            scheme.exchange_report = exchange;
+        }
         scheme.reply_report = scheme
             .state_report
             .as_deref()

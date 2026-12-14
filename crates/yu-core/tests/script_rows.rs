@@ -44,6 +44,8 @@ mod joins;
 mod list_ports;
 #[path = "script_rows/lists.rs"]
 mod lists;
+#[path = "script_rows/local.rs"]
+mod local;
 #[path = "script_rows/loops.rs"]
 mod loops;
 #[path = "script_rows/modules.rs"]

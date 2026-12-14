@@ -2,7 +2,12 @@
 //! values entering Lean are resolved keys, permissions and naturals.
 use super::*;
 
-pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<str>> {
+pub(super) fn read(
+    d: &Driver<'_>,
+    f: &Definition,
+    graph: &str,
+    local: Option<&str>,
+) -> Option<Box<str>> {
     let [
         Param::Pattern {
             node,
@@ -35,8 +40,12 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<st
         || op.k == action
         || xs == action
         || xs == op.k
-        || op.payload != Payload::List(int)
-        || op.reply != Payload::List(int)
+        || op.payload != op.reply
+        || if local.is_some() {
+            !matches!(op.payload, Payload::Local(_))
+        } else {
+            op.payload != Payload::List(int)
+        }
     {
         return None;
     }
@@ -46,6 +55,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<st
         action,
         xs,
         k: &op.k,
+        local: local.is_some(),
         body: Vec::new(),
     };
     let arm = strip(&condition::body(op.arm.body.clone()).ok()?).ok()?;
@@ -64,9 +74,10 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<st
     };
     let nodes = last.children().collect::<Vec<_>>();
     scope.shots(condition::parse(d.lib, &nodes, &last).ok()?)?;
+    let ports = local.map(|s| format!("{s},")).unwrap_or_default();
     Some(
         format!(
-            "⟨{graph},{:?},{allowed:?},[{}]⟩",
+            "⟨{ports}{graph},{:?},{allowed:?},[{}]⟩",
             op.key,
             scope.body.join(",")
         )
@@ -80,6 +91,7 @@ struct Scope<'a, 'lib> {
     action: String,
     xs: String,
     k: &'a str,
+    local: bool,
     body: Vec<String>,
 }
 
@@ -96,6 +108,9 @@ fn argument(tail: &Node) -> Option<Node> {
 
 impl Scope<'_, '_> {
     fn send(&mut self, node: &Node) -> Option<()> {
+        if self.local {
+            return None;
+        }
         let chain = strip(node).ok()?;
         let [head, path, tail] = chain.children().collect::<Vec<_>>().try_into().ok()?;
         if head.kind() != K::IdentifierExpression
@@ -151,7 +166,11 @@ impl Scope<'_, '_> {
         } else {
             arg
         };
-        let transform = if selection::reference(&reply).as_ref() == Some(&self.xs) {
+        let identity = selection::reference(&reply).as_ref() == Some(&self.xs);
+        if self.local {
+            return identity.then(|| self.body.push(install.to_string()));
+        }
+        let transform = if identity {
             "id".to_owned()
         } else {
             let nodes = reply.children().collect::<Vec<_>>();

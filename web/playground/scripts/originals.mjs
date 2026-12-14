@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
+import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
 if (!legacyPath || !cli) throw new Error("Expected the old wasm-bindgen directory and yulang binary");
@@ -504,7 +505,7 @@ our use_it n=h (work n)
 use_it 7`;
 const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
     ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
-const probes = [[listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+const probes = [[localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
     const result = JSON.parse(playground.run(source));
@@ -520,11 +521,42 @@ for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
     const values = baseline.results.map(r => prefix + r.value);
+    if (source === localEchoSource) {
+        assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), localEchoTypes(false));
+        assert.deepEqual(values, ["[7, 7, 7, 7]"]);
+    }
     // The console cases capture every write before it reaches the host.
     if (consoleHandlers.some(([s]) => s === source)) assert.equal(baseline.stdout, "", source);
     // For unanchored arithmetic the two versions agree on the complete
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
+}
+const echoExample = readFileSync(resolve(root, "examples/playground/local-echo.yu"), "utf8")
+    .replace(/^my (branch|work)/gm, "our $1");
+const oldEcho = old.run(echoExample, "en");
+assert.equal(oldEcho.ok, true);
+assert.equal(oldEcho.stdout, "Out 1: ok\nOut 2: ok\nOut 3: ok\nOut 4: ok\nOut 5: [42, 42, 42, 42]\n");
+checkCurrent(echoExample, ["()"], [["branch", "'a [relay, 'r] -> ['r] 'a where 'a: Add"],
+    ["work", "int -> [out, relay] list int"]], "ok\nok\nok\nok\n[42, 42, 42, 42]\n");
+// §5.1. Even an unused handler must answer at the caller's type.
+const wrongEcho = `act relay:
+    our echo: 'x -> 'x
+our h(a:[relay] _) = catch a: relay::echo x,k -> h(k 1)`;
+assert.equal(old.run(wrongEcho, "en").ok, true);
+assert.equal(JSON.parse(playground.run(wrongEcho)).error?.message, "InconsistentTypes");
+// §7.3. The residual and the ordinary path co-occur. The chosen
+// function controls evaluation even when the selector is written last.
+const selectedEcho = `act a:
+    our echo: 'x -> 'x
+my ha (z:[a] _) = catch z: a::echo x,k -> ha(k x)
+my id x=x
+our h {on=true} = if on: ha else: id
+our run c v = h(a::echo v,on=c)
+my outside(a:[a] _) = catch a: a::echo x,k -> 10
+(outside (run true 7),outside (run false 7),outside (run true "ok"),outside (run false "ok"))`;
+for (const call of ["a::echo v,on=c", "on=c,a::echo v"]) {
+    checkCurrent(selectedEcho.replace("a::echo v,on=c", call), ['(7, 10, "ok", 10)'],
+        [["h", "{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a"], ["run", "bool -> 'a -> [a] 'a"]]);
 }
 // The lightweight Y2 build sends both requests to the outer handler.
 // §5.3 gives the first one to branch and only the resumed ones to outer.

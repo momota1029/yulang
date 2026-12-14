@@ -17,6 +17,7 @@ mod guard;
 mod host;
 mod index_role;
 mod indexed;
+mod local;
 mod once;
 mod payload;
 mod reentry;
@@ -158,7 +159,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptListExchange\nimport Fresh.ScriptIndexResume\nimport Fresh.ScriptCollectorIndex\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptLocal\nimport Fresh.ScriptIndexResume\nimport Fresh.ScriptCollectorIndex\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -271,6 +272,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     context::check(prelude, &mut proof);
     reply::check(prelude, &mut proof);
     exchange::check(prelude, &mut proof);
+    local::check(prelude, &mut proof);
     callback_state::check(prelude, &mut proof);
     callback_routes::check(prelude, &mut proof);
     fresh::check(prelude, &mut proof);

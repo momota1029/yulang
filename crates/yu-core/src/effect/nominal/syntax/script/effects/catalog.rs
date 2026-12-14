@@ -58,7 +58,8 @@ impl Ty {
             Self::Unit => Some(Payload::Scalar(Bound::UNIT)),
             Self::Scalar(b) => Some(Payload::Scalar(Bound::scalar(b))),
             Self::Never => Some(Payload::Scalar(Bound::default())),
-            Self::Param(_) | Self::Local(_) => None,
+            Self::Local(i) => Some(Payload::Local(i)),
+            Self::Param(_) => None,
         }
     }
 }

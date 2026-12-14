@@ -186,6 +186,8 @@ impl Graph {
             #[cfg(test)]
             exchange_report: None,
             #[cfg(test)]
+            local_report: self.local_report.clone(),
+            #[cfg(test)]
             callback_state: self.callback_state(root, &ty),
             #[cfg(test)]
             transfers: None,

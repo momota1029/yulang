@@ -16,7 +16,7 @@ struct Scope {
 
 impl Graph {
     pub(in super::super) fn begin_lambda(&mut self) -> bool {
-        if self.computations.is_empty() {
+        if self.computations.is_empty() && self.rigid.is_empty() {
             return false;
         }
         self.closures.scopes.push(Scope {
@@ -41,6 +41,21 @@ impl Graph {
         let scope = self.closures.scopes.pop().unwrap();
         let latent = self.ports[output].arrow.unwrap().latent;
         self.closures.bodies.insert(latent, (node.clone(), scope));
+    }
+
+    pub(super) fn captured_ports(&self, latent: Id, work: &mut Vec<Id>) {
+        if self.closures.bodies.is_empty() {
+            return;
+        }
+        visit(
+            latent,
+            |id| self.forwarded.get(&id).map_or(&[], Vec::as_slice),
+            |id| {
+                if let Some((_, scope)) = self.closures.bodies.get(&id) {
+                    work.extend(scope.captures.values().copied());
+                }
+            },
+        );
     }
 
     // Follow only value forwarding. An occurrence of an effect in

@@ -71,6 +71,8 @@ pub struct Scheme {
     #[cfg(test)]
     exchange_report: Option<Box<str>>,
     #[cfg(test)]
+    local_report: Option<Box<str>>,
+    #[cfg(test)]
     callback_state: Option<Box<CallbackState>>,
     #[cfg(test)]
     transfers: Option<Box<str>>,
@@ -232,6 +234,7 @@ pub(super) enum Payload {
     Scalar(Bound),
     List(Bound),
     Packet(usize),
+    Local(usize),
 }
 
 impl Default for Bound {

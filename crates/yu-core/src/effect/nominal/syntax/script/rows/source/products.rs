@@ -53,7 +53,7 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
     match ty {
         Payload::Scalar(b) => g.annotate(id, b),
         Payload::List(item) => g.pin_list(id, item, provided),
-        Payload::Packet(_) => return None,
+        Payload::Packet(_) | Payload::Local(_) => return None,
     }
     Some(())
 }
@@ -71,7 +71,7 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
             g.pin_list(id, item, provided);
             Some(id)
         }
-        Payload::Packet(_) => None,
+        Payload::Packet(_) | Payload::Local(_) => None,
     }
 }
 

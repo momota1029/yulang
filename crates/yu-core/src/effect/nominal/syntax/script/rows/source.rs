@@ -1010,9 +1010,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 None if input == Payload::Scalar(Bound::UNIT) => self.g.literal(Bound::UNIT),
                 _ => return None,
             };
-            self.require_payload(x, input)?;
+            if !matches!(input, Payload::Local(_)) {
+                self.require_payload(x, input)?;
+            }
             self.g.emit(op, now);
-            self.payload_port(output, true)?
+            // §5.1. The caller chooses an independent instance at each
+            // send. A matching reply is the original frozen value. A
+            // local result without a producer cannot be resumed.
+            match output {
+                Payload::Local(_) if input == output => x,
+                Payload::Local(_) => self.g.literal(Bound::NEVER),
+                _ => self.payload_port(output, true)?,
+            }
         } else {
             self.expr(&head, now)?
         };

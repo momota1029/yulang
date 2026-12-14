@@ -36,6 +36,11 @@ pub(super) struct Graph {
     #[cfg(test)]
     reads: Vec<(Id, Id, Id)>,
     ports: Vec<Port>,
+    // (abstract type, arm result to check for escaping variables).
+    rigid: Vec<(Id, Id)>,
+    opaque_comparisons: Vec<Id>,
+    #[cfg(test)]
+    local_report: Option<Box<str>>,
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
     lists: HashMap<Id, Id>,
@@ -231,6 +236,12 @@ impl Graph {
         } else if equality && lower == text {
             text
         } else {
+            // Even when the scalar overload is unresolved, inspection
+            // of an arm-local type is a definite error after aliasing.
+            if !self.rigid.is_empty() {
+                self.opaque_comparisons.extend([a, b]);
+                return Some(self.literal(Bound::scalar(Base::Bool)));
+            }
             return None;
         };
         self.require(a, domain);
@@ -474,6 +485,12 @@ impl Graph {
         if !width.finish(self) {
             return Some(false);
         }
+        if !self.check_locals() {
+            return Some(false);
+        }
+        if !self.opaque_comparisons.is_empty() {
+            return None;
+        }
         if !self.resolve_scalar_elements()? {
             return Some(false);
         }
@@ -498,7 +515,8 @@ impl Graph {
             &self.variants,
         );
         if shapes.close(self.pending.clone(), &self.spreads).is_none() {
-            return self.product_conflict(&self.pending).then_some(false);
+            return (self.local_conflict() || self.product_conflict(&self.pending))
+                .then_some(false);
         }
         self.resolve_elements(&mut shapes)?;
         // ListFlow.forced. Once an independent witness fixes + as
@@ -673,6 +691,7 @@ mod closures;
 mod computation;
 mod folds;
 mod lists;
+mod local;
 mod operators;
 mod project;
 mod routes;

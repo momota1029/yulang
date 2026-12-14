@@ -1,0 +1,167 @@
+//! §5.1, ScriptRows.Local.Scope.universal. Test both directions of
+//! flow after decomposing products, before projecting annotations.
+//! No local variable is ever put into a generalized scheme.
+use super::*;
+
+impl Graph {
+    pub(in super::super) fn rigid(&mut self, result: Id) -> Id {
+        let id = self.port();
+        self.rigid.push((id, result));
+        id
+    }
+
+    pub(in super::super) fn close_rigid(&mut self, id: Id, out: Id) {
+        // Check the actual arm before its result joins other paths.
+        let slot = self.rigid.binary_search_by_key(&id, |&(i, _)| i).unwrap();
+        self.rigid[slot].1 = out;
+    }
+
+    // A recursive or conflicting skeleton may already contain a
+    // definite local type error (e.g. k [x] for x : α, k : α → t).
+    // Preserve the directed constraints when shape closure stops.
+    pub(super) fn local_conflict(&mut self) -> bool {
+        if self.rigid.is_empty() {
+            return false;
+        }
+        for &(from, to) in &self.pending {
+            self.ports[to].before.push(from);
+        }
+        !self.check_locals()
+    }
+
+    pub(super) fn check_locals(&mut self) -> bool {
+        if self.rigid.is_empty() {
+            return true;
+        }
+        let mut sources = vec![false; self.ports.len()];
+        let mut sinks = vec![false; self.ports.len()];
+        let mut next = vec![Vec::new(); self.ports.len()];
+        for (i, p) in self.ports.iter().enumerate() {
+            for &j in &p.before {
+                next[j].push(i);
+            }
+            let structured = !self.leaf(i);
+            sources[i] = p.lower != Bound::NEVER || structured;
+            sinks[i] = p.upper.is_some() || structured;
+        }
+        // A role dictionary is an observation of its receiver. An
+        // unresolved result cannot stand in for a caller-chosen type.
+        for &(i, j, _) in &self.operators {
+            sinks[i] = true;
+            sources[j] = true;
+        }
+        for &(i, key, j) in &self.elements {
+            sinks[i] = true;
+            if let Some(k) = key {
+                sinks[k] = true;
+            }
+            sources[j] = true;
+        }
+        for &i in self.displays.iter().chain(&self.opaque_comparisons) {
+            sinks[i] = true;
+        }
+        self.interface(self.members.iter().copied(), |id, pos| {
+            if pos {
+                sinks[id] = true;
+            } else {
+                sources[id] = true;
+            }
+        });
+        for i in shared::Ports::new(self).leaves {
+            sources[i] = true;
+            sinks[i] = true;
+        }
+        for &(id, _) in &self.rigid {
+            if sources[id] || sinks[id] {
+                return false;
+            }
+            sources[id] = true;
+        }
+
+        // An inner catch may legitimately return an enclosing arm's
+        // parameter. Close only the variables introduced by this catch.
+        let mut seen = vec![None; self.ports.len()];
+        let mut work = Vec::new();
+        for &(id, result) in &self.rigid {
+            let mut returns = Vec::new();
+            let mut arguments = Vec::new();
+            self.interface([result], |i, pos| {
+                if pos {
+                    returns.push(i);
+                    if let Some(a) = self.ports[i].arrow {
+                        self.captured_ports(a.latent, &mut work);
+                    }
+                } else {
+                    arguments.push(i);
+                }
+            });
+            if !work.is_empty() {
+                self.interface(work.drain(..), |i, _| {
+                    returns.push(i);
+                    arguments.push(i);
+                });
+            }
+            sources[id] = false;
+            work.push(id);
+            while let Some(i) = work.pop() {
+                if sources[i] {
+                    return false;
+                }
+                if seen[i] != Some((id, false)) {
+                    seen[i] = Some((id, false));
+                    work.extend_from_slice(&self.ports[i].before);
+                }
+            }
+            if arguments.iter().any(|&i| seen[i] == Some((id, false))) {
+                return false;
+            }
+            work.push(id);
+            while let Some(i) = work.pop() {
+                if sinks[i] {
+                    return false;
+                }
+                if seen[i] != Some((id, true)) {
+                    seen[i] = Some((id, true));
+                    work.extend_from_slice(&next[i]);
+                }
+            }
+            if returns.iter().any(|&i| seen[i] == Some((id, true))) {
+                return false;
+            }
+
+            #[cfg(test)]
+            if self.rigid.len() == 1 {
+                self.local_report =
+                    Some(self.scope_report(id, &sources, &sinks, arguments, returns));
+            }
+            sources[id] = true;
+        }
+        true
+    }
+
+    #[cfg(test)]
+    fn scope_report(
+        &self,
+        id: Id,
+        sources: &[bool],
+        sinks: &[bool],
+        mut arguments: Vec<Id>,
+        mut returns: Vec<Id>,
+    ) -> Box<str> {
+        let mut edges = Vec::new();
+        for (i, p) in self.ports.iter().enumerate() {
+            edges.extend(p.before.iter().map(|&j| (j, i)));
+            if sources[i] {
+                arguments.push(i);
+            }
+            if sinks[i] {
+                returns.push(i);
+            }
+        }
+        arguments.sort_unstable();
+        arguments.dedup();
+        returns.sort_unstable();
+        returns.dedup();
+        format!("⟨{id},{arguments:?},{returns:?}⟩,{edges:?}").into_boxed_str()
+    }
+}

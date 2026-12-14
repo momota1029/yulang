@@ -110,6 +110,14 @@ impl Source<'_, '_> {
                 Some(false)
             }
             Some((K::RecordPattern, head)) => self.record_part(&head, id, input, frame),
+            // An ML-style op () has an explicit unit pattern. The
+            // C-style op() has already checked the same signature.
+            Some((K::ParenthesizedPattern, head))
+                if frame.mode == Mode::Operation && head.first_child().is_none() =>
+            {
+                self.g.require(id, Bound::UNIT);
+                Some(true)
+            }
             Some((K::ParenthesizedPattern, head)) if syntax::comma(&head) => {
                 let mut total = true;
                 let demand = self.g.port();
