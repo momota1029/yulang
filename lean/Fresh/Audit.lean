@@ -155,6 +155,10 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Clauses.Code.shallow
 #print axioms Fresh.Effect.ScriptRows.Clauses.Code.sound
 #print axioms Fresh.Effect.ScriptRows.Clauses.principal
+#print axioms Fresh.Effect.ScriptRows.Annotations.models
+#print axioms Fresh.Effect.ScriptRows.Annotations.many
+#print axioms Fresh.Effect.ScriptRows.Annotations.principal
+#print axioms Fresh.Effect.ScriptRows.Annotations.handled
 #print axioms Fresh.Effect.ScriptRows.Clauses.accepted_iff
 #print axioms Fresh.Effect.ScriptRows.Clauses.handled
 #print axioms Fresh.Effect.ScriptRows.Clauses.Term.sound
