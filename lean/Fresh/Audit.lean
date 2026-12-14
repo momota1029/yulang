@@ -427,6 +427,7 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.ListFlow.forced
 #print axioms Fresh.Effect.ScriptRows.ListFlow.invariant
 #print axioms Fresh.Effect.ScriptRows.ListFlow.append_forced
+#print axioms Fresh.Effect.ScriptRows.ListFlow.append_bound
 #print axioms Fresh.Effect.ScriptRows.ListFlow.projection
 #print axioms Fresh.Effect.ScriptRows.ListFlow.execution
 #print axioms Fresh.Effect.ScriptRows.ListFlow.unique_tail

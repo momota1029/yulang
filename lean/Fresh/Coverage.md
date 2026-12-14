@@ -300,7 +300,8 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 [ScriptListFlow](ScriptListFlow.lean) は同じ表にリストの形と要素の制約を加える。
 `forced` は独立した根拠から辺を両向きに辿って到達できる位置と、全ての解で
 リストになる位置の一致を示す。`append_forced` は呼び出し例を仮定せずに、
-通常終了の腕から再帰的な連結の形を決める。`invariant` と `projection` は
+通常終了の腕から再帰的な連結の形を決める。`append_bound` は左右の要素型が
+新たな結果の下界を与えることを示す。`invariant` と `projection` は
 中心の制約を消去し、`execution` は上記の `exact` と同じ条件で行と要素の
 制約を実行に結ぶ。`unique_tail` は同じ親の二操作について、任意の入力行から
 見えている二操作だけを除くという条件が [§7.3](../../spec/07-display.md) の

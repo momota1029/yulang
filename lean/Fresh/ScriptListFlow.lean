@@ -3,8 +3,8 @@ import Fresh.ScriptClauseInference
 
 /-! §4.7, §5.2 and §6.5. A list constructor supplies a shape witness.
     A recursive use or an unresolved addition can propagate such a
-    witness, but does not produce one. List transfers and append share
-    one invariant center. Individual elements contribute lower bounds. -/
+    witness, but does not produce one. List transfers share one invariant
+    center. Elements and operands of append contribute lower bounds. -/
 namespace Fresh.Effect.ScriptRows.ListFlow
 open Components Interval.UnionFlow
 variable {α : Type} {n : Nat}
@@ -76,15 +76,26 @@ theorem append_forced : 2 ∈ heads (equations s) [1,3] := by
   have out := (h.2 1 4 (by simp [equations,Collect.table,Clauses.Table.join])).mp v
   exact (h.2 4 2 (by simp [equations,Collect.table,Clauses.Table.join])).mp out
 
+/-- Append builds a fresh result. The two operand centers can be fixed
+    independently. Only transfer of an existing list is invariant. -/
+theorem append_bound (A B Q : α → Prop) :
+    (Interval.UnionFlow.Sub A Q ∧ Interval.UnionFlow.Sub B Q) ↔
+      Interval.UnionFlow.Sub (fun x => A x ∨ B x) Q := by
+  exact ⟨fun h x m => m.elim (h.1 x) (h.2 x),
+    fun h => ⟨fun x m => h x (.inl m),fun x m => h x (.inr m)⟩⟩
+
 def Elements (P Q : α → Prop) :=
-  ∃ c : Interval.UnionFlow.Env α, Interval.UnionFlow.Sub P (c 1) ∧ (∀ e ∈ links (equations s), Interval.UnionFlow.Sub (c e.1) (c e.2)) ∧ c 4 = Q
+  ∃ c : Interval.UnionFlow.Env α, Interval.UnionFlow.Sub P (c 1) ∧
+    (∀ e ∈ links (Collect.table s).join, Interval.UnionFlow.Sub (c e.1) (c e.2)) ∧
+    Interval.UnionFlow.Sub (fun x => c 4 x ∨ c 4 x) (c 2) ∧ c 4 = Q
 
 theorem projection (P Q : α → Prop) : Elements s P Q ↔ Interval.UnionFlow.Sub P Q := by
   constructor
-  · rintro ⟨c,lower,flow,rfl⟩
-    rw [← (invariant ..).mp flow (1,4) (by simp [equations,Collect.table,Clauses.Table.join])]
+  · rintro ⟨c,lower,flow,_,rfl⟩
+    rw [← (invariant ..).mp flow (1,4) (by simp [Collect.table,Clauses.Table.join])]
     exact lower
-  · exact fun h => ⟨fun _ => Q,h,fun _ _ _ => id,rfl⟩
+  · exact fun h => ⟨fun _ => Q,h,fun _ _ _ => id,
+      (append_bound ..).mp ⟨fun _ => id,fun _ => id⟩,rfl⟩
 
 /-- Eliminate the recursive center equations together with the signed
     row constraints. The target is the chunk-based execution, including
