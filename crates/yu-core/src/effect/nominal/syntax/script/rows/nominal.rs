@@ -60,6 +60,8 @@ impl Scheme {
         Some(Self {
             #[cfg(test)]
             collector_report: None,
+            #[cfg(test)]
+            guard_report: None,
             ty: Ty::Arrow(
                 Box::new(a),
                 ArrowRows {

@@ -461,13 +461,6 @@ impl Driver<'_> {
                         .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
                     let value = self.argument(env, &mut rest, site)?;
                     self.return_to(id, mark, value, first)?
-                } else if self.junction.as_ref().is_some_and(|a| a.name == name) {
-                    if path == name {
-                        self.condition(env, site, |d, e| d.argument(e, &mut rest, site))?
-                    } else {
-                        let arg = self.argument(env, &mut rest, site)?;
-                        self.operation(env, &path, arg, site)?
-                    }
                 } else if !rest.is_empty()
                     && let Some(mark) = self.lib.escapes.handlers.get(&path)
                     && self

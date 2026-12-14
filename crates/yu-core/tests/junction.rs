@@ -179,3 +179,59 @@ fn joined_tags_only_read_the_selected_arm() {
         "3\n1\n"
     );
 }
+
+#[test]
+fn library_reinstallation_and_specialized_choices_agree() {
+    let mut src = String::new();
+    for test in [
+        "junction::or()",
+        "junction::and()",
+        "junction::ret true",
+        "junction::ret false",
+        "any []",
+        "all []",
+        "any [false,true]",
+        "all [true,false]",
+        "all [1,2] < any [1,2,3]",
+        "any [2,3] < all [1,2]",
+    ] {
+        src.push_str(&format!(
+            "junction::junction: {test}\nif {test}: true else: false\n"
+        ));
+    }
+    let code = compile(&src);
+    for _ in 0..2 {
+        let actual = code.run(&mut Vec::new(), 64).unwrap();
+        assert_eq!(actual.len(), 20);
+        for [library, implicit] in actual.as_chunks::<2>().0 {
+            assert_eq!(library, implicit, "{src}");
+        }
+    }
+    // Only an inner arm for this very operation intercepts the send.
+    assert_eq!(
+        roots(
+            "our f () = if (catch junction::or(): junction::or(), k -> k false): 1 else: 2
+our g () = if (catch junction::or(): junction::and(), k -> k true): 1 else: 2
+f()
+g()"
+        ),
+        ["2", "1"]
+    );
+}
+
+#[test]
+fn a_missed_clause_and_a_shallow_suffix_return_to_the_enclosing_test() {
+    let src = "if (catch junction::or(): junction::or(), k if false -> k false): 1 else: 2
+if (catch junction::ret true: junction::ret false, _ -> false): 1 else: 2
+if (catch junction::or(): junction::or(), k -> junction::or()): 1 else: 2
+if (catch ({ my a = junction::or(); junction::or() }): junction::or(), k -> k true): 1 else: 2
+if (catch junction::ret true: junction::or(), k -> k false): 1 else: 2
+if (catch junction::or(): junction::or(), k -> k false): 1 else: 2
+if (catch junction::ret false: junction::ret true, _ -> true): 1 else: 2";
+    assert_eq!(roots(src), ["1", "1", "1", "1", "1", "2", "2"]);
+    // A nested explicit method handles the choice before the negation.
+    assert_eq!(
+        roots("not ((junction::or()).junction)\nnot (junction::junction: junction::or())"),
+        ["false", "false"]
+    );
+}

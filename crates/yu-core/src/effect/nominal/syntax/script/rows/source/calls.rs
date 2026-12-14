@@ -14,17 +14,7 @@ impl Source<'_, '_> {
                 let value = self.actual(&arg, now)?;
                 fields.entry(Field::Name(name)).or_insert(value);
             } else {
-                let before = self.g.emissions();
-                let dots = self.dots.len();
-                let waiting = self.g.pending_calls.len();
-                let r = self.g.row();
-                let x = self.actual(&arg, r)?;
-                let row = self.g.argument(
-                    r,
-                    before,
-                    dots != self.dots.len() || waiting != self.g.pending_calls.len(),
-                );
-                args.push((x, row));
+                args.push(self.computation(|s, r| s.actual(&arg, r))?);
             }
         }
         if call.named {

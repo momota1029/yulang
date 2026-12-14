@@ -273,7 +273,9 @@ from_list()
 間に発生した要求のうち、見える `nondet` も捕捉する。保護された出現は
 `'r` に残る。[型と実行のテスト](../crates/yu-core/tests/script_rows/each.rs)
 では、同じ関数をリストと整数範囲に適用し、共有する型変数を持つ複数の
-`Fold` の要素型も照合する。ユーザー定義の `Fold` を選んで実行する機能は未対応。
+`Fold` の要素型も照合する。現時点の Yulang3 は `for` からこの制約を生成し、
+リストと整数範囲の走査を直接コンパイルする。旧版の `std::data::fold` の
+role 宣言と、ユーザー定義の `impl Fold` を選んで実行する機能は未移植。
 
 [ツアー](showcase.yu)では `(a, b, c)` のリストを得る。スカラーの組の
 リストは列ごとに持つため、収集した後でも添字でタプルを取り出したり、
@@ -975,6 +977,11 @@ say: g 1
 `if` は両腕を検査し、実行時に選んだ腕の値だけを読む。
 たとえば `if true: false else: 1` は `bool | int` として使える。
 `int` が必要な位置に置くと、どちらの腕が実行されるかによらず型エラーになる。
+`else` のない条件式は [§3.6](../spec/03-expressions.md#L214) の `opt` を返す。
+`if b: 7` と `7 if b` は、真なら `opt::just 7`、偽なら `opt::nil` になる。
+`elsif` でつないだ場合は最初に成立した腕だけを一度包む。
+`x if a if b` は `(x if a) if b` と読むため、`b` から評価して二重の `opt` を返す。
+
 整数の範囲やスカラーのリストを渡した `for` は反復対象を一度だけ評価し、本体を繰り返し実行する。
 `0..` のような開いた範囲は終了条件を持たない。
 `last` と `sub` の `return` は対応するスコープの末尾へ移る。
@@ -984,7 +991,7 @@ say: g 1
 同じだけ消費する。
 反復回数には上限を設けていないので、停止しない入力もある。
 
-[§5.9](../spec/05-effects.md#L302) の `any` と `all` は
+[§5.9](../spec/05-effects.md#L320) の `junction`、`any`、`all` は
 [標準ライブラリ](../lib/std/control/junction.yu) で定義する。
 `07_junction.yu` は次の条件を評価し、`1` を表示する。
 
@@ -995,9 +1002,31 @@ if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 左の各要素について、それより大きい要素を右から探す。比較は選択の要求を
 外へ渡す。`if` の条件、`not` の引数、`and` と `or` の各辺が個別に要求を処理する。
 右辺の評価は短絡しなかったときに限る。手動で囲むには `junction::junction` を使う。
-この標準 handler には専用の命令を使う。ユーザー定義の操作を捕捉したときは、
-継続の範囲に含まれる選択肢も一緒に保存する。内側の条件越しに外の条件へ
-`junction` の要求を転送する処理には未対応。
+明示した呼び出しと `.junction` は標準ライブラリの `catch` を実行する。
+浅い継続を再開するたびに同じ handler で包み直す。自動捕捉には VM の選択用の
+命令を使う。標準 `junction` を捕捉するユーザー定義の腕があれば、そのプログラムでは
+自動捕捉にもライブラリの handler を使う。腕のパターンやガードが外れた後の
+転送と、裸の継続を再開した先の要求も外側の条件に届く。
+
+```yulang
+our choose xs = if any xs == 2: 7 else: 8
+// 'a -> int where 'a: Fold(item = ('b & float))
+our test (x:[junction] bool) = 7 if x
+// bool [junction, 'r] -> ['r] opt int
+our inner f = if f(): false else: true
+our pick () = junction::or()
+our via () = inner pick
+// () -> [junction] bool
+if via(): 7 else: 8
+```
+
+`choose` の結果は整数でも、要素の型には比較のための上界が残る。
+`test` は捕捉可能な三操作だけを除き、保護済みの出現を `'r` に残す。
+`inner` にはコールバックを捕捉する許可がないため、`pick` の要求が外側に届く。
+最後の式は真の選択で失敗し、偽を試して `7` を返す。
+`inner (f: () -> [junction] bool)` と許可を付けた場合は、内側で真が選ばれて
+`inner` が偽を返し、最後の式は `8` になる。[型と実行のテスト](../crates/yu-core/tests/script_rows/conditions.rs)
+でこの違いを検査する。
 
 [§6.2](../spec/06-roles.md#L45) の `with:` に置く `impl` では、外側の構造体が
 role の第1引数になる。`11_attached_impl.yu` の `p.pick 0` と `p.pick true` は、

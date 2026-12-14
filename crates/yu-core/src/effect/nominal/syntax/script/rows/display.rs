@@ -12,6 +12,7 @@ impl fmt::Display for Scheme {
         names.observe(&self.ty);
         for fold in &self.folds {
             names.live.extend(&fold.inputs);
+            names.live.insert(fold.item);
             if let Some(public) = &mut names.parameters {
                 public.insert(fold.item);
             }
@@ -24,7 +25,7 @@ impl fmt::Display for Scheme {
                 f,
                 "{}: Fold(item = {})",
                 names.ty(&receiver),
-                names.value(fold.item)
+                names.ty(&Ty::Input(fold.item, fold.upper))
             )?;
         }
         Ok(())

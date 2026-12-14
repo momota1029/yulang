@@ -235,7 +235,7 @@ impl Driver<'_> {
     }
 }
 
-fn boolean_arms(block: &Node) -> Option<[Node; 2]> {
+pub(super) fn boolean_arms(block: &Node) -> Option<[Node; 2]> {
     let mut bits = [None, None];
     for arm in block.children().filter(|n| n.kind() != K::CaseArmSeparator) {
         let [pat, body] = super::super::children(&arm, [K::Pattern, K::OperatorChain]).ok()?;

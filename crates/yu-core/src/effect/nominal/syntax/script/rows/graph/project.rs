@@ -115,6 +115,8 @@ impl Graph {
         Some(Scheme {
             #[cfg(test)]
             collector_report: self.collector_report(root, &ty, &folds),
+            #[cfg(test)]
+            guard_report: self.guard_report(root, &ty),
             ty,
             folds,
             has_origins: !env.origins.is_empty(),
@@ -178,7 +180,7 @@ impl Boundary {
             return Some(Vec::new());
         }
         for &(_, item) in &g.folds {
-            if !g.free_leaf(item) {
+            if !g.leaf(item) {
                 return None;
             }
             self.values
@@ -194,7 +196,11 @@ impl Boundary {
             if inputs.is_empty() || lower != Bound::default() {
                 return None;
             }
-            demands.push(Fold { inputs, item });
+            demands.push(Fold {
+                inputs,
+                item,
+                upper: g.ports[item].upper,
+            });
         }
         super::folds::group(demands, &mut self.values)
     }

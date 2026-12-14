@@ -15,23 +15,51 @@ fn meet(a: &Mask, b: &Mask) -> Mask {
     }
 }
 
+// Handler owners are instruction offsets. A condition label is from
+// a separate namespace and can have the same numeric value.
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum Delimiter {
+    Handler(usize),
+    Condition(usize, u64),
+}
+
 #[derive(Default, Clone)]
-pub(in super::super) struct Visibility(Vec<(usize, Mask)>);
+pub(in super::super) struct Visibility(Vec<(Delimiter, Mask)>);
 
 impl Visibility {
     pub(super) fn push(&mut self, owner: usize) {
-        self.0.push((owner, Rc::new(Permission::Glob)));
+        self.0
+            .push((Delimiter::Handler(owner), Rc::new(Permission::Glob)));
     }
 
     pub(super) fn pop(&mut self, owner: usize) {
         let frame = self.0.pop();
-        debug_assert!(frame.is_some_and(|(id, _)| id == owner));
+        debug_assert!(frame.is_some_and(|(id, _)| id == Delimiter::Handler(owner)));
     }
 
     pub(super) fn admits(&self, owner: usize, parent: u64) -> bool {
         self.0
             .iter()
-            .any(|(id, mask)| *id == owner && mask.allows(parent))
+            .any(|(id, mask)| *id == Delimiter::Handler(owner) && mask.allows(parent))
+    }
+
+    pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64) {
+        self.0.push((
+            Delimiter::Condition(label, parent),
+            Rc::new(Permission::Glob),
+        ));
+    }
+
+    pub(in super::super) fn leave_condition(&mut self, label: usize) {
+        let frame = self.0.pop();
+        debug_assert!(matches!(frame, Some((Delimiter::Condition(id, _), _)) if id == label));
+    }
+
+    pub(in super::super) fn conditions(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        self.0.iter().filter_map(|(id, mask)| match id {
+            Delimiter::Condition(label, parent) if mask.allows(*parent) => Some(*label),
+            _ => None,
+        })
     }
 
     pub(super) fn expose(&mut self, caller: &Self, mask: &Mask) {

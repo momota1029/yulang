@@ -136,3 +136,224 @@ catch pick():
         assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+#[test]
+fn only_condition_boundaries_remove_visible_junctions() {
+    let src = "our raw () = case junction::or(): true -> true, false -> false
+our bare () = if true: raw() else: false
+our a () = true and raw()
+our b () = false or raw()
+our c () = not raw()
+our d () = 23 if raw()
+our e () = if false: 0 elsif raw(): 1
+our f () = if raw(): raw() else: false
+a()
+b()
+c()
+d()
+e()";
+    check(
+        src,
+        &[
+            ("raw", "() -> [junction] bool"),
+            ("bare", "() -> [junction] bool"),
+            ("a", "() -> bool"),
+            ("b", "() -> bool"),
+            ("c", "() -> bool"),
+            ("d", "() -> opt int"),
+            ("e", "() -> opt int"),
+            ("f", "() -> [junction] bool"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "true", "false", "opt::just 23", "opt::just 1"]
+    );
+}
+
+#[test]
+fn only_a_permitted_callback_enters_the_inner_test() {
+    for (param, latent, result, answer) in [
+        ("f", "'e", "[junction] ", "7"),
+        ("(f: () -> [junction] bool)", "'e[junction]", "", "8"),
+        ("(f: () -> [_] bool)", "'e[_]", "", "8"),
+    ] {
+        let src = format!(
+            "our inner {param} = if f(): false else: true
+our choose () = junction::or()
+our via () = inner choose
+if via(): 7 else: 8"
+        );
+        check(
+            &src,
+            &[
+                ("inner", &format!("(() -> [{latent}] bool) -> ['e] bool")),
+                ("choose", "() -> [junction] bool"),
+                ("via", &format!("() -> {result}bool")),
+            ],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), [answer]);
+    }
+    let hidden = "our inner f = if f(): false else: true
+our choose () = junction::or()
+inner choose";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(hidden.into())
+        .err()
+        .unwrap();
+    assert!(matches!(err.cause, Cause::Unhandled(_)));
+    let caught = "our inner f = if f(): false else: true
+our choose () = junction::or()
+our via () = inner choose
+if via(): 7 else: 8
+catch via(): junction::or(), k -> k false";
+    assert_eq!(
+        compile(caught).run(&mut Vec::new(), 128).unwrap(),
+        ["7", "true"]
+    );
+}
+
+#[test]
+fn explicit_handler_and_dot_supply_the_same_residual_as_a_guard() {
+    let src = "our drive (x:[junction] bool) = junction::junction x
+our dot (x:[junction] bool) = x.junction
+our test (x:[junction] bool) = if x: 7
+our send () = test (junction::or())
+our finish () = test (junction::ret false)
+drive (junction::or())
+dot (junction::and())
+send()
+finish()";
+    check(
+        src,
+        &[
+            ("drive", "bool [junction, 'r] -> ['r] bool"),
+            ("dot", "bool [junction, 'r] -> ['r] bool"),
+            ("test", "bool [junction, 'r] -> ['r] opt int"),
+            ("send", "() -> opt int"),
+            ("finish", "() -> opt int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "false", "opt::just 7", "opt::nil"]
+    );
+}
+
+#[test]
+fn a_distinct_family_named_junction_remains_an_ordinary_effect() {
+    let src = "act junction:
+    our or: () -> bool
+our shadow () = if junction::or(): 2 else: 3
+catch shadow(): junction::or(), k -> k false
+if any [true]: 1 else: 0";
+    check(src, &[("shadow", "() -> [junction] int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3", "1"]);
+}
+
+#[test]
+fn fold_items_keep_their_domain_even_when_the_result_is_constant() {
+    let src = "our pick xs = any xs
+our test xs = any xs == 2
+our has xs = if test xs: 7
+our both xs = if any xs == 2: all xs
+our some xs = (any xs) and (all xs)
+our use_one () = has [1,2]
+our use_two () = has (3..5)
+our exact () = has [3.0,2.0]
+use_one()
+use_two()
+exact()
+some [true,false]";
+    check(
+        src,
+        &[
+            ("pick", "'a -> [junction] 'b where 'a: Fold(item = 'b)"),
+            (
+                "test",
+                "'a -> [junction] bool where 'a: Fold(item = ('b & float))",
+            ),
+            ("has", "'a -> opt int where 'a: Fold(item = ('b & float))"),
+            (
+                "both",
+                "'a -> [junction] opt 'b where 'a: Fold(item = ('b & float))",
+            ),
+            ("some", "'a -> bool where 'a: Fold(item = ('b & bool))"),
+            ("use_one", "() -> opt int"),
+            ("use_two", "() -> opt int"),
+            ("exact", "() -> opt int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["opt::just 7", "opt::nil", "opt::just 7", "false"]
+    );
+    let disjoint = "'a -> opt int where 'a: Fold(item = ('b & never))";
+    check(
+        "our first xs = if any xs: 1 elsif any xs == 1: 2
+our second xs = if any xs == 1: 2 elsif any xs: 1",
+        &[("first", disjoint), ("second", disjoint)],
+    );
+    for bad in [
+        "our f xs = if any xs == 2: 7 else: 0
+our bad () = f [true]",
+        "our have xs = if any xs: 7 else: 0
+our lifted xs = have xs
+our bad () = lifted [1]",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn negative_and_positive_weights_survive_the_same_guard_and_handler() {
+    use yu_core::effect::infer::Row;
+    let src = "act other:
+    our ask: () -> bool
+our use_arg (x:[junction] bool) = 7 if x
+our use_dot (x:[junction] bool) = x.junction
+our hide f = if f(): 7
+our allow (f: () -> [junction] bool) = if f(): 7
+our a () = junction::or()
+our b () = junction::and()
+our c () = junction::ret false
+our d () = other::ask()";
+    let script = compile(src);
+    let schemes = script.schemes();
+    assert_eq!(schemes.len(), 8);
+    let mut incoming = Row::new();
+    let mut kept = Row::new();
+    for (name, scheme) in &schemes[4..] {
+        let row = scheme.activate(&[], &[Row::new()]).unwrap().steps.remove(0);
+        assert_eq!(row.len(), 1);
+        let mut m = row.into_iter().next().unwrap();
+        incoming.insert(m.clone());
+        if name == "d" {
+            kept.insert(m.clone());
+        }
+        for balance in [[-1, 1], [0, -2], [2, 0]] {
+            m.weight = balance.into();
+            kept.insert(m.clone());
+            incoming.insert(m.clone());
+        }
+    }
+    for (_, scheme) in &schemes[..2] {
+        let active = scheme
+            .activate(&[], std::slice::from_ref(&incoming))
+            .unwrap();
+        assert_eq!(active.steps[0], kept);
+    }
+    for (index, expected) in [(2, &incoming), (3, &kept)] {
+        let active = schemes[index]
+            .1
+            .activate(std::slice::from_ref(&incoming), &[Row::new()])
+            .unwrap();
+        assert_eq!(&active.steps[0], expected);
+    }
+}

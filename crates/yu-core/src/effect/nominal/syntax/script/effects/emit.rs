@@ -31,6 +31,35 @@ impl Driver<'_> {
         }
     }
 
+    // A user catch can decline a request or re-emit it when a bare
+    // resumption runs. Let the ordinary handler consume that residual.
+    // A pure test still has no handler frame at run time.
+    pub(in super::super) fn library_condition(
+        &mut self,
+        env: &mut Env,
+        parent: u64,
+        spec: Rc<Template>,
+        site: &Node,
+        run: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
+    ) -> Check<Data> {
+        let region = self.begin_action(env, Rc::new(vec![parent]));
+        let value = run(self, env)?;
+        let owner = region.owner;
+        env.visible.pop(owner);
+        let needed = self.effects.sends[region.start..].iter().any(|q| {
+            self.effects.catalog.ops[q.operation].mark.parent == parent
+                && !q.hidden.contains(&owner)
+        });
+        if !needed {
+            self.effects.active.pop();
+            self.effects.parents.remove(&owner);
+            return Ok(value);
+        }
+        let mut local = Env::at(spec.position);
+        local.inherit(env);
+        self.finish_action(region, local, spec, site, value)
+    }
+
     pub(in super::super) fn install(
         &mut self,
         caller: &Env,
@@ -151,11 +180,11 @@ impl Driver<'_> {
             }
         }
         let mut covered = std::collections::HashSet::new();
-        // Seed recursive symbol cases with every nonresuming clause.
+        // Seed recursive cases with every nonresuming clause. An
+        // abortive action can leave no normal return as a seed.
         // Dispatch still visits clauses in their original source order.
         let mut order: Vec<_> = spec.operations.iter().enumerate().collect();
-        let mut seed = matches!(wrapped, Port::Variant(_))
-            || (spec.queue.is_some() && matches!(wrapped, Port::Never));
+        let mut seed = matches!(wrapped, Port::Variant(_) | Port::Never);
         if seed {
             order.sort_by_key(|(_, (_, _, k))| k != "_");
         }

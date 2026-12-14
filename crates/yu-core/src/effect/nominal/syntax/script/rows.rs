@@ -31,6 +31,8 @@ const TREE_LIMIT: usize = 4096;
 pub struct Scheme {
     #[cfg(test)]
     collector_report: Option<Box<str>>,
+    #[cfg(test)]
+    guard_report: Option<Box<str>>,
     ty: Ty,
     folds: Vec<Fold>,
     has_origins: bool,
@@ -43,6 +45,7 @@ pub struct Scheme {
 struct Fold {
     inputs: Vec<Id>,
     item: Id,
+    upper: Option<Bound>,
 }
 
 #[derive(Debug)]
@@ -202,6 +205,9 @@ impl Scheme {
                 join
             };
             let element = *instance.values.entry(fold.item).or_insert_with(|| g.port());
+            if let Some(bound) = fold.upper {
+                g.require(element, bound);
+            }
             g.folds.push((container, element));
         }
         match self.template.as_deref() {

@@ -26,6 +26,8 @@ struct Port {
 
 #[derive(Clone, Default)]
 pub(super) struct Graph {
+    #[cfg(test)]
+    pub guards: Vec<Id>,
     ports: Vec<Port>,
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
@@ -115,12 +117,14 @@ impl Graph {
     }
 
     fn free_leaf(&self, id: Id) -> bool {
-        let target = &self.ports[id];
+        self.leaf(id) && self.ports[id].upper.is_none()
+    }
+
+    fn leaf(&self, id: Id) -> bool {
         !self.products.contains_key(&id)
             && !self.lists.contains_key(&id)
             && !self.variants.contains_key(&id)
-            && target.arrow.is_none()
-            && target.upper.is_none()
+            && self.ports[id].arrow.is_none()
     }
 
     // The same exposed positions determine width, visibility and the

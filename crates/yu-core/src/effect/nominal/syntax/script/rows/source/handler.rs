@@ -70,6 +70,14 @@ impl Source<'_, '_> {
         if case.label.is_some() {
             return None;
         }
+        if let Some([no, yes]) = control::boolean_arms(&case.block) {
+            // A Boolean case scrutinizes its subject without handling it.
+            let subject = self.expr(&case.subject, now)?;
+            self.g.require(subject, Bound::scalar(Base::Bool));
+            let yes = self.expr(&yes, now)?;
+            let no = self.expr(&no, now)?;
+            return Some(self.g.join_values(yes, no));
+        }
         let first = case.block.children().find(|n| n.kind() == K::CaseArm)?;
         let head = first.first_child()?.first_child()?;
         if head.kind() == K::IdentifierPattern

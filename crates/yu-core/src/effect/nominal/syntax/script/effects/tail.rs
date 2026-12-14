@@ -262,11 +262,12 @@ impl Effects {
     }
 
     pub(super) fn same_visibility(&self, a: &Visibility, b: &Visibility) -> bool {
-        self.active.iter().all(|&id| {
-            self.parents[&id]
-                .iter()
-                .all(|&parent| a.admits(id, parent) == b.admits(id, parent))
-        })
+        a.conditions().eq(b.conditions())
+            && self.active.iter().all(|&id| {
+                self.parents[&id]
+                    .iter()
+                    .all(|&parent| a.admits(id, parent) == b.admits(id, parent))
+            })
     }
 }
 
@@ -305,10 +306,7 @@ pub(super) fn result_position(site: &Node, body: &Node) -> bool {
                 if matches!(n.kind(), K::IfArm | K::ElseArm)
                     && parent
                         .last_child()
-                        .is_some_and(|arm| arm.kind() == K::ElseArm) =>
-            {
-                ()
-            }
+                        .is_some_and(|arm| arm.kind() == K::ElseArm) => {}
             K::CaseBlock if n.kind() == K::CaseArm => (),
             K::CaseExpression if n.kind() == K::CaseBlock => (),
             _ => return false,

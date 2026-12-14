@@ -1,9 +1,17 @@
-// §5.9. The standard condition handler tries true first.
-// Keep the loop and the empty-input result in the library.
+// §5.9. Try true first. A shallow resumption needs a fresh handler.
 pub act junction:
     our or: () -> bool
     our and: () -> bool
     our ret: bool -> never
+
+    pub junction(x: [_] bool) = catch x:
+        junction::or(), k -> case junction::junction(k true):
+            true -> true
+            false -> junction::junction(k false)
+        junction::and(), k -> case junction::junction(k true):
+            true -> junction::junction(k false)
+            false -> false
+        junction::ret b, _ -> b
 
 pub any xs = sub::sub:
     for x in xs:

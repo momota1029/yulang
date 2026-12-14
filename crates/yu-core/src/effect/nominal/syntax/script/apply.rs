@@ -224,6 +224,7 @@ impl Driver<'_> {
         if let Some(s) = &f.scheme {
             return self.abstract_body(s, f, local, bound_at, site);
         }
+        let first = self.effects.pending();
         let v = self
             .function_body(f, &mut local, bound_at, site)
             .map_err(|mut diagnostic| {
@@ -234,6 +235,7 @@ impl Driver<'_> {
                 }
                 diagnostic
             })?;
+        self.effects.locate_sends(first, &f.body, site);
         match &f.result {
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
                 self.checked_result(v, t, site)

@@ -106,6 +106,29 @@ pub(super) struct Resumption {
 }
 
 impl Effects {
+    pub(super) fn pending(&self) -> usize {
+        self.sends.len()
+    }
+
+    // An unhandled request is diagnosed after the caller's handler
+    // has had a chance to catch it. Keep its range in the caller's
+    // source, just as for immediate diagnostics from imported bodies.
+    pub(super) fn locate_sends(&mut self, first: usize, body: &Node, site: &Node) {
+        if first < self.sends.len() && body.ancestors().last() != site.ancestors().last() {
+            for send in &mut self.sends[first..] {
+                send.site = site.clone();
+            }
+        }
+    }
+
+    pub(super) fn shadows_condition(&self, env: &Env, start: usize, parent: u64) -> bool {
+        self.active
+            .iter()
+            .rev()
+            .take_while(|&&pc| pc >= start)
+            .any(|&pc| self.parents[&pc].contains(&parent) && env.visible.admits(pc, parent))
+    }
+
     pub fn closed(&self) -> Check<()> {
         if let Some(q) = self.sends.first() {
             return Err(error(
@@ -242,6 +265,9 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
+        if let Some((index, action)) = self.junction_target(env, operation) {
+            return self.junction_operation(index, action, arg, site);
+        }
         let sig = &self.effects.catalog.ops[operation];
         let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
         // ScriptEcho.compile. The only available inhabitant of a fresh

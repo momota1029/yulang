@@ -70,18 +70,19 @@ impl Driver<'_> {
         let module = self.lib.bundled(super::super::prelude::Module::Nondet)?;
         let mut items = module.children().peekable();
         while let Some(item) = items.next_if(|n| n.kind() == K::ActDeclaration) {
-            self.effects.catalog.declare(
-                &item,
-                &self.types,
-                self.lib.exports.acts.len() + usize::from(self.junction.is_some()),
-                None,
-            )?;
+            self.effects
+                .catalog
+                .declare(&item, &self.types, self.lib.exports.acts.len(), None)?;
         }
         self.effects.catalog.publish_imports(&module);
         // A value in the bundled module can re-export a method.
         self.effects.catalog.link_methods(&self.types)?;
-        // Library functions need open interfaces too. Run the same
-        // dependency pass before making their schemes available to users.
+        self.load_functions(items)
+    }
+
+    // Library functions need open interfaces too. Run the same
+    // dependency pass before making their schemes available to users.
+    pub(super) fn load_functions(&mut self, items: impl Iterator<Item = Node>) -> Check<()> {
         let mut functions = Vec::new();
         for item in items {
             if item.kind() == K::BindingStatement && super::super::modules::function(&item) {

@@ -563,7 +563,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let value = self.group(condition::parse(self.d.lib, rest, n).ok()?, now)?;
             return self.leave((mark.parent, mark.op), value);
         }
-        if nodes.iter().any(|n| n.kind() == K::InfixOperatorUse) {
+        if nodes.iter().any(|n| n.kind() == K::InfixOperatorUse)
+            || nodes.first().is_some_and(|n| {
+                n.kind() == K::PrefixOperatorUse
+                    && tokens(n)
+                        .next()
+                        .is_some_and(|t| self.d.lib.not.contains(t.text()))
+            })
+        {
             return self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now);
         }
         self.operand(nodes, now)
@@ -572,6 +579,20 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn group(&mut self, group: Group<'_>, now: Id) -> Option<Id> {
         match group {
             Group::Operand(nodes) => self.operand(nodes.to_vec(), now),
+            Group::Not(arg) => {
+                self.condition(now, |s, r| s.group(*arg, r))?;
+                Some(self.g.literal(Bound::scalar(Base::Bool)))
+            }
+            Group::Binary(Infix::ShortCircuit { close_right, .. }, a, b) => {
+                self.condition(now, |s, r| s.group(*a, r))?;
+                if close_right {
+                    self.condition(now, |s, r| s.group(*b, r))?;
+                } else {
+                    let bit = self.group(*b, now)?;
+                    self.g.require(bit, Bound::scalar(Base::Bool));
+                }
+                Some(self.g.literal(Bound::scalar(Base::Bool)))
+            }
             Group::Binary(Infix::Pipe, arg, callee) => {
                 let f = self.group(*callee, now)?;
                 self.application(f, now, |source, row| source.group(*arg, row))
@@ -656,6 +677,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
         now: Id,
         argument: impl FnOnce(&mut Self, Id) -> Option<Id>,
     ) -> Option<Id> {
+        let (x, arg) = self.computation(argument)?;
+        Some(self.g.call(f, x, arg, now))
+    }
+
+    fn computation(
+        &mut self,
+        argument: impl FnOnce(&mut Self, Id) -> Option<Id>,
+    ) -> Option<(Id, Option<Id>)> {
         let before = self.g.emissions();
         let pending = self.dots.len();
         let calls = self.g.pending_calls.len();
@@ -666,7 +695,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             before,
             self.dots.len() != pending || self.g.pending_calls.len() != calls,
         );
-        Some(self.g.call(f, x, arg, now))
+        Some((x, arg))
     }
 
     fn global_call(

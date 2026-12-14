@@ -68,9 +68,17 @@ pub(super) fn group(demands: Vec<Fold>, values: &mut HashMap<Id, Vec<Id>>) -> Op
     }
     let mut result = Vec::with_capacity(groups.len());
     while let Some(i) = ready.pop_front() {
+        // The receiver determines sharing. Only afterwards does the
+        // associated item acquire all its uses' bounds (RoleDemand.associated).
+        let upper = groups[i]
+            .origins
+            .iter()
+            .filter_map(|&j| demands[j].upper)
+            .reduce(Bound::meet);
         result.push(Fold {
             inputs: std::mem::take(&mut arguments[i]),
             item: item(i),
+            upper,
         });
         for &j in &children[i] {
             pending[j] -= 1;

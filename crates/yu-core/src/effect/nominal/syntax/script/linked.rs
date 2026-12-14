@@ -12,7 +12,6 @@ impl Driver<'_> {
         self.effects.catalog.arity(name).is_some()
             || self.effects.catalog.hosts.contains_key(name)
             || self.types.declared_type(name)
-            || self.junction.as_ref().is_some_and(|a| a.name == name)
     }
 
     // A module may shadow an implicit path. Otherwise let constructors,

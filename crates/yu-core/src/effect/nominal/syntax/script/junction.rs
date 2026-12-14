@@ -1,71 +1,96 @@
-//! The standard shallow junction handler, §5.9. Only the three operation
-//! signatures are intrinsic. Quantification and iteration live in Yulang.
-use super::super::{acts, children};
+//! §5.9. Explicit calls use the library handler. Condition boundaries
+//! specialize its ordered resumptions to the VM's choice stack.
 use super::*;
-use crate::effect::Mark;
 
 pub(super) struct Family {
-    pub name: String,
-    operations: HashMap<String, (Mark, Action)>,
+    parent: u64,
+    handler: Rc<effects::Template>,
+    mixed: bool,
+    operations: [usize; 3],
+    pub keys: [(u64, u64); 3],
 }
 
 #[derive(Clone, Copy)]
-enum Action {
+pub(super) enum Action {
     Offer(bool),
     Finish,
 }
 
 pub(super) struct Boundary {
     id: usize,
+    start: usize,
     offers: Vec<usize>,
 }
 
 impl Family {
-    fn resolve(decl: &Node, parent: u64) -> Check<Self> {
-        let [name, body] = children(decl, [K::TypeExpression, K::IndentedStatementBlock])?;
-        let mut operations = HashMap::new();
-        for stmt in acts::statements(&body) {
-            let (pat, rhs) = acts::member_parts(&one(&stmt, K::BindingStatement)?, &[K::OurKw])?;
-            if rhs.is_some() {
-                return Err(unsupported(&stmt));
+    // The catalog owns the signatures and nominal identities. Only
+    // enable the specialized control instructions for the standard act.
+    fn resolve(catalog: &effects::Catalog, decl: &Node) -> Check<Self> {
+        let name = identifier(&decl.first_child().ok_or_else(|| unsupported(decl))?)?;
+        let bit = rows::Bound::scalar(Base::Bool);
+        let lookup = |label, arg, ret| {
+            let id = catalog
+                .operation(&name, label, decl)?
+                .ok_or_else(|| unsupported(decl))?;
+            let (op, input, output) = catalog
+                .strict_operation(id, &name, decl)
+                .ok_or_else(|| unsupported(decl))?;
+            if input != rows::Payload::Scalar(arg) || output != ret {
+                return Err(unsupported(decl));
             }
-            let [id, ann] = children(&pat, [K::IdentifierPattern, K::PatternTypeAnnotation])?;
-            let op = identifier(&id)?;
-            let sig = one(&ann, K::TypeExpression)?;
-            let mut parts = sig.children().peekable();
-            let unit = parts.next_if(|t| t.kind() == K::ParenthesizedTypeGroup);
-            let arrow = parts
-                .next()
-                .filter(|t| t.kind() == K::TypeArrowTail)
-                .ok_or_else(|| unsupported(&sig))?;
-            if parts.next().is_some() {
-                return Err(unsupported(&sig));
-            }
-            let ret = one(&arrow, K::TypeExpression)?;
-            let action = match (op.as_str(), unit, identifier(&ret)?.as_str()) {
-                ("or" | "and", Some(u), "bool") if tokens(&sig).next().is_none() => {
-                    acts::empty_call(&u)?;
-                    Action::Offer(op == "or")
-                }
-                ("ret", None, "never") if identifier(&sig)? == "bool" => Action::Finish,
-                _ => return Err(unsupported(&sig)),
-            };
-            let mark = Mark {
-                parent,
-                op: operations.len() as u64,
-                weight: Vec::new(),
-            };
-            if operations.insert(op.clone(), (mark, action)).is_some() {
-                return Err(error(&id, Cause::Duplicate(op)));
-            }
-        }
-        if operations.len() != 3 {
+            Ok((id, (op.parent, op.op)))
+        };
+        let (or, a) = lookup("or", rows::Bound::UNIT, bit)?;
+        let (and, b) = lookup("and", rows::Bound::UNIT, bit)?;
+        let (ret, c) = lookup("ret", bit, rows::Bound::default())?;
+        let parent = a.0;
+        let Some(Data::Handler(handler, None)) = catalog.method(&name, &name, decl) else {
+            return Err(unsupported(decl));
+        };
+        if catalog.keys(parent).count() != 3 {
             return Err(unsupported(decl));
         }
+        let mut keys = [a, b, c];
+        keys.sort_unstable();
         Ok(Self {
-            name: identifier(&name)?,
-            operations,
+            parent,
+            handler,
+            mixed: false,
+            operations: [or, and, ret],
+            keys,
         })
+    }
+
+    // A user arm can be reached through a call or a method. Only
+    // specialize the operation when all possible inner handlers of
+    // this family are the total standard handler. Local homonyms have
+    // a different nominal identity.
+    pub(super) fn check_arms(
+        &mut self,
+        catalog: &effects::Catalog,
+        items: impl Iterator<Item = Node>,
+    ) {
+        self.mixed = items
+            .flat_map(|n| n.descendants())
+            .filter(|n| n.kind() == K::CatchArm)
+            .filter_map(|arm| arm.first_child())
+            .filter(|pat| pat.next_sibling().is_some_and(|k| k.kind() == K::Pattern))
+            .any(|pat| {
+                catalog
+                    .operation_pattern(&pat, None)
+                    .is_ok_and(|(id, _)| self.operations.contains(&id))
+            });
+    }
+
+    fn action(&self, op: usize) -> Option<Action> {
+        let [or, and, ret] = self.operations;
+        if op == ret {
+            Some(Action::Finish)
+        } else if op == or || op == and {
+            Some(Action::Offer(op == or))
+        } else {
+            None
+        }
     }
 }
 
@@ -80,26 +105,39 @@ impl Driver<'_> {
             .next()
             .filter(|n| n.kind() == K::ActDeclaration)
             .ok_or_else(|| unsupported(&module))?;
-        self.junction = Some(Family::resolve(&act, self.lib.exports.acts.len() as u64)?);
-        for item in items {
-            self.declare(&item)?;
-        }
-        Ok(())
+        let catalog = &mut self.effects.catalog;
+        catalog.declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
+        catalog.publish_imports(&module);
+        catalog.link_methods(&self.types)?;
+        self.junction = Some(Family::resolve(catalog, &act)?);
+        self.load_functions(items)
     }
 
-    pub(super) fn operation(&mut self, env: &Env, op: &str, arg: Data, site: &Node) -> Check<Data> {
-        let (mark, action) = self
-            .junction
-            .as_ref()
-            .and_then(|f| f.operations.get(op))
-            .ok_or_else(|| error(site, Cause::Unknown(op.into())))?;
-        let Some(id) = env.condition else {
-            return Err(error(site, Cause::Unhandled(mark.clone())));
-        };
-        if self.conditions.last().is_none_or(|b| b.id != id) {
-            return Err(unsupported(site));
+    // A protected request skips the inner test. It may reach an
+    // enclosing test, an explicit catch, or the caller.
+    pub(super) fn junction_target(&self, env: &Env, op: usize) -> Option<(usize, Action)> {
+        let family = self.junction.as_ref()?;
+        let action = family.action(op)?;
+        let index = self
+            .conditions
+            .iter()
+            .rposition(|b| env.visible.conditions().rev().any(|id| id == b.id))?;
+        let start = self.conditions[index].start;
+        (!self.effects.shadows_condition(env, start, family.parent)).then_some((index, action))
+    }
+
+    pub(super) fn junction_operation(
+        &mut self,
+        index: usize,
+        action: Action,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        if matches!(arg, Data::Never(_)) {
+            return Ok(arg);
         }
-        match *action {
+        let id = self.conditions[index].id;
+        match action {
             Action::Finish => {
                 let v = self.boolean(arg, site)?;
                 self.leave(Some(id), v, site)
@@ -110,11 +148,7 @@ impl Driver<'_> {
                 }
                 let answer = self.cells.len();
                 let bit = self.store(Base::Bool, Expr::Literal(Value::Bit(true)));
-                self.conditions
-                    .last_mut()
-                    .unwrap()
-                    .offers
-                    .push(self.steps.len());
+                self.conditions[index].offers.push(self.steps.len());
                 self.steps.push(Step::Offer {
                     answer,
                     stop,
@@ -141,16 +175,30 @@ impl Driver<'_> {
         site: &Node,
         run: impl FnOnce(&mut Self, &mut Env) -> Check<Data>,
     ) -> Check<Data> {
+        if let Some(family) = &self.junction
+            && family.mixed
+        {
+            let v =
+                self.library_condition(env, family.parent, family.handler.clone(), site, run)?;
+            return self.boolean(v, site);
+        }
         let id = self.open();
         let start = self.steps.len();
         let first = self.cells.len();
         let outer = env.condition.replace(id);
+        if let Some(family) = &self.junction {
+            env.visible.enter_condition(id, family.parent);
+        }
         self.conditions.push(Boundary {
             id,
+            start,
             offers: Vec::new(),
         });
         let value = run(self, env)?;
         let boundary = self.conditions.pop().unwrap();
+        if self.junction.is_some() {
+            env.visible.leave_condition(id);
+        }
         env.condition = outer;
         let bit = self.boolean(value, site)?;
         let result = if self.labels[id].result.is_some() {

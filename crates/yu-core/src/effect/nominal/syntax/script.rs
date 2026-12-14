@@ -211,6 +211,7 @@ impl Prelude {
         test: bool,
         mut report: Option<&mut Types>,
     ) -> Result<Script, Diagnostic> {
+        let may_intercept = text.contains("catch") && text.contains("junction");
         let root = self.parse(text)?;
         let link = root
             .children()
@@ -252,15 +253,16 @@ impl Prelude {
             }
         }
         d.link = link.as_ref();
-        if self.standard_junction {
+        let imports = |path: &str| {
+            root.children().any(|item| {
+                item.kind() == K::UseDeclaration
+                    && super::declarations::glob(&item).as_deref() == Ok(path)
+            })
+        };
+        if self.standard_junction || imports("std::control::junction") {
             d.load_junction()?;
         }
-        if self.standard_nondet
-            || root.children().any(|item| {
-                item.kind() == K::UseDeclaration
-                    && super::declarations::glob(&item).as_deref() == Ok("std::control::nondet")
-            })
-        {
+        if self.standard_nondet || imports("std::control::nondet") {
             d.load_nondet()?;
         }
         if let Some(e) = unresolved
@@ -279,16 +281,16 @@ impl Prelude {
         for item in super::modules::Link::stream(link.as_ref(), &root) {
             match item.kind() {
                 _ if super::aliases::declaration(&item) => continue,
-                K::ErrorDeclaration => d.effects.catalog.error_decl(
-                    &item,
-                    &d.types,
-                    self.exports.acts.len() + usize::from(d.junction.is_some()),
-                )?,
+                K::ErrorDeclaration => {
+                    d.effects
+                        .catalog
+                        .error_decl(&item, &d.types, self.exports.acts.len())?
+                }
                 K::ActDeclaration => {
                     d.effects.catalog.declare(
                         &item,
                         &d.types,
-                        self.exports.acts.len() + usize::from(d.junction.is_some()),
+                        self.exports.acts.len(),
                         d.link.map(|_| statements.len()),
                     )?;
                     if d.link.is_some() {
@@ -307,6 +309,14 @@ impl Prelude {
                 K::StructDeclaration => structures.push(item),
                 _ => statements.push(item),
             }
+        }
+        if let Some(family) = &mut d.junction
+            && (may_intercept || link.is_some())
+        {
+            family.check_arms(
+                &d.effects.catalog,
+                super::modules::Link::stream(link.as_ref(), &root),
+            );
         }
         d.effects.catalog.link_errors()?;
         d.effects.catalog.link_methods(&d.types)?;

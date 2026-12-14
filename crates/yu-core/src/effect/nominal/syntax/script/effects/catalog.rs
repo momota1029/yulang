@@ -221,6 +221,36 @@ impl Catalog {
         self.by_parent.insert(parent, entries);
     }
 
+    pub(in super::super) fn operation_pattern(
+        &self,
+        pat: &Node,
+        owner: Option<&str>,
+    ) -> Check<(usize, Node)> {
+        let mut path = pat.children().peekable();
+        let head = path
+            .next()
+            .filter(|n| n.kind() == K::IdentifierPattern)
+            .ok_or_else(|| unsupported(pat))?;
+        let (owner_id, op) = match path.next_if(|n| n.kind() == K::PatternPathTail) {
+            Some(tail) => (identifier(&head)?, tail),
+            None => (
+                owner.ok_or_else(|| unsupported(pat))?.to_owned(),
+                head.clone(),
+            ),
+        };
+        let arg = path
+            .next()
+            .filter(|n| matches!(n.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
+            .ok_or_else(|| unsupported(pat))?;
+        if path.next().is_some() {
+            return Err(unsupported(pat));
+        }
+        let id = self
+            .operation(&owner_id, &identifier(&op)?, &op)?
+            .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?;
+        Ok((id, arg))
+    }
+
     pub(in super::super) fn operation(
         &self,
         owner: &str,
@@ -482,28 +512,7 @@ impl Catalog {
                 continue;
             };
             let k = identifier(&one(&k, K::IdentifierPattern)?)?;
-            let mut path = pat.children().peekable();
-            let head = path
-                .next()
-                .filter(|n| n.kind() == K::IdentifierPattern)
-                .ok_or_else(|| unsupported(&pat))?;
-            let (owner_id, op) = match path.next_if(|n| n.kind() == K::PatternPathTail) {
-                Some(tail) => (identifier(&head)?, tail),
-                None => (
-                    owner.ok_or_else(|| unsupported(&pat))?.to_owned(),
-                    head.clone(),
-                ),
-            };
-            let arg = path
-                .next()
-                .filter(|n| matches!(n.kind(), K::PatternCallTail | K::PatternMlApplicationTail))
-                .ok_or_else(|| unsupported(&pat))?;
-            if path.next().is_some() {
-                return Err(unsupported(&pat));
-            }
-            let id = self
-                .operation(&owner_id, &identifier(&op)?, &op)?
-                .ok_or_else(|| error(&head, Cause::Unknown(owner_id)))?;
+            let (id, arg) = self.operation_pattern(&pat, owner)?;
             let sig = &self.ops[id];
             if !permission.allows(sig.mark.parent) {
                 return Err(error(&pat, Cause::InvalidHandler));

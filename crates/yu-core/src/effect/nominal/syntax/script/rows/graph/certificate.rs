@@ -3,9 +3,19 @@
 use super::*;
 use crate::effect::nominal::syntax::Prelude;
 
+mod guard;
 mod once;
 
 impl Graph {
+    fn report_edges(&self) -> Vec<(Id, Id, &[Key])> {
+        let mut rows = Vec::new();
+        for (to, sources) in self.rows.iter().enumerate() {
+            let keys = self.handled.get(&to).map(Vec::as_slice).unwrap_or_default();
+            rows.extend(sources.iter().map(|&from| (from, to, keys)));
+        }
+        rows
+    }
+
     pub(super) fn collector_report(&self, root: Id, ty: &Ty, folds: &[Fold]) -> Option<Box<str>> {
         let Ty::Arrow(input, row, output) = ty else {
             return None;
@@ -41,7 +51,11 @@ impl Graph {
         // In the latter case all locally seeded requests are exported.
         let source = match (folds, self.folds.as_slice()) {
             ([], []) if self.operations.is_empty() => *value,
-            ([fold], [(_, actual)]) if fold.inputs == [*value] && fold.item == *actual => fold.item,
+            ([fold], [(_, actual)])
+                if fold.inputs == [*value] && fold.item == *actual && fold.upper.is_none() =>
+            {
+                fold.item
+            }
             _ => return None,
         };
         if id != action
@@ -56,11 +70,7 @@ impl Graph {
         {
             return None;
         }
-        let mut rows = Vec::new();
-        for (to, sources) in self.rows.iter().enumerate() {
-            let keys = self.handled.get(&to).map(Vec::as_slice).unwrap_or_default();
-            rows.extend(sources.iter().map(|&from| (from, to, keys)));
-        }
+        let rows = self.report_edges();
         // Project the backward slice from the result element, preserving
         // all cycles. Reject constrained leaves outside this fragment.
         let mut values = Vec::new();
@@ -104,7 +114,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptOnce\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -206,6 +216,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     }
     check_iteration(prelude, &mut proof);
     once::check(prelude, &mut proof);
+    guard::check(prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_COLLECTOR_REPORT") {
         std::fs::write(path, proof).unwrap();
     }
