@@ -73,6 +73,26 @@ assert.deepEqual(defaults.types, [
     ["explicit", "() -> bool"],
 ]);
 assert.deepEqual(defaults.roots, ["99", "true", "1", "1"]);
+const spread = run(`our with_port r = {..r, port:8080}
+our merged a b = {..a,..b}
+our supplied () = (with_port {port:true,}).port
+our missing () = (with_port {}).port
+our extra () = (with_port {other:"ok",}).other
+our first () = (merged {x:true,} {x:12,}).x
+supplied()
+missing()
+extra()
+first()`);
+assert.equal(spread.error, null);
+assert.deepEqual(spread.types, [
+    ["with_port", "{port?: 'a, ..} -> {port: ('a | int), ..}"],
+    ["merged", "{..} -> {..} -> {..}"],
+    ["supplied", "() -> bool"],
+    ["missing", "() -> int"],
+    ["extra", "() -> str"],
+    ["first", "() -> bool"],
+]);
+assert.deepEqual(spread.roots, ["true", "8080", '"ok"', "true"]);
 const recursive = run(`act ask:
     our get: () -> int
 my inner(x: [ask] _) = catch x: ask::get(), k -> 10

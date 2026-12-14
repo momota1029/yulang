@@ -1,8 +1,8 @@
 //! Acyclic value skeletons. Unite only the shape of related ports.
 //! Their scalar bounds and effect variables remain directional.
 use super::graph::{Arrow, Id};
-use super::{Product, product};
-use std::collections::{HashMap, VecDeque};
+use super::{Product, TREE_LIMIT, product};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 pub(super) struct Classes {
     parent: Vec<Id>,
@@ -55,7 +55,72 @@ impl Classes {
             )
     }
 
-    pub fn close(&mut self, mut work: VecDeque<(Id, Id)>) -> Option<()> {
+    pub fn close(
+        &mut self,
+        mut work: VecDeque<(Id, Id)>,
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<()> {
+        let mut left = TREE_LIMIT;
+        loop {
+            self.unite(&mut work)?;
+            if spreads.is_empty() {
+                break;
+            }
+            // A new equality between child ports can in turn connect
+            // nested spread endpoints. Each repeat merges classes.
+            self.relay(spreads, &mut work, &mut left)?;
+            if work.is_empty() {
+                break;
+            }
+        }
+        self.acyclic()
+    }
+
+    fn relay(
+        &mut self,
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+        work: &mut VecDeque<(Id, Id)>,
+        left: &mut usize,
+    ) -> Option<()> {
+        let mut links = HashMap::<_, Vec<_>>::new();
+        for (&result, s) in spreads {
+            let a = self.parent[result];
+            let &[tail] = s.tails.as_slice() else {
+                continue;
+            };
+            let b = self.parent[tail];
+            if a != b {
+                links.entry(a).or_default().push((b, &s.fixed));
+                links.entry(b).or_default().push((a, &s.fixed));
+            }
+        }
+        let mut todo = Vec::new();
+        for &a in links.keys() {
+            for (field, &child) in &self.products[&a] {
+                todo.push((a, field.clone(), child));
+            }
+        }
+        while let Some((a, key, i)) = todo.pop() {
+            for &(b, fixed) in &links[&a] {
+                if fixed.contains(&key) {
+                    continue;
+                }
+                let fields = self.products.get_mut(&b)?;
+                if let Some(&j) = fields.get(&key) {
+                    if self.parent[i] != self.parent[j] {
+                        work.push_back((i, j));
+                    }
+                } else {
+                    *left = left.checked_sub(1)?;
+                    fields.insert(key.clone(), i);
+                    todo.push((b, key.clone(), i));
+                }
+            }
+        }
+        Some(())
+    }
+
+    fn unite(&mut self, work: &mut VecDeque<(Id, Id)>) -> Option<()> {
         while let Some((x, y)) = work.pop_front() {
             let (x, y) = (self.root(x), self.root(y));
             if x == y {
@@ -92,6 +157,10 @@ impl Classes {
         for i in 0..self.len() {
             self.parent[i] = self.root(i);
         }
+        Some(())
+    }
+
+    fn acyclic(&self) -> Option<()> {
         // Kahn's algorithm also handles shared function types without
         // walking all paths in their tree expansion.
         let mut degree = vec![0; self.len()];

@@ -52,6 +52,18 @@ pub(super) fn bind(
         K::RecordPattern => {
             let demand = g.port();
             for field in head.children() {
+                if field.kind() == K::RecordPatternSpreadItem {
+                    // §3b.3 binds the whole record, including named fields.
+                    bind(
+                        g,
+                        names,
+                        &one(&field, K::Pattern).ok()?,
+                        value,
+                        stage,
+                        defaults,
+                    )?;
+                    continue;
+                }
                 if field.kind() != K::RecordPatternField {
                     return None;
                 }
@@ -68,7 +80,13 @@ pub(super) fn bind(
                         value: result,
                         effects: row,
                     });
-                    g.fallback(demand, Field::Name(key.clone()), item, result, row, stage)
+                    g.or_else(
+                        demand,
+                        Field::Name(key.clone()),
+                        item,
+                        result,
+                        Some((row, stage)),
+                    )
                 } else {
                     item
                 };
@@ -134,30 +152,22 @@ impl Source<'_, '_> {
     }
 
     pub(super) fn record(&mut self, n: &Node, now: Id) -> Option<Id> {
-        let mut items = Product::new();
+        let mut record = product::Record::default();
         for stmt in n
             .children()
             .filter(|s| s.kind() != K::BlockStatementSeparator)
         {
             let (key, rhs) = syntax::entry(&stmt).ok()?;
+            // Evaluate every RHS, including hidden fields, in source order.
             let item = self.expr(&rhs, now)?;
             if let Some(name) = key {
-                items.entry(Field::Name(name)).or_insert(item);
+                record.field(Field::Name(name), item);
             } else {
-                if !self.g.provided.contains(&item) {
-                    return None;
-                }
-                let source = self.g.products.get(&item)?;
-                if product::tuple(source) {
-                    return None;
-                }
-                for (k, &id) in source {
-                    items.entry(k.clone()).or_insert(id);
-                }
+                record.extend(self.g, item)?;
             }
         }
         let id = self.g.port();
-        self.g.product(id, items, true);
+        record.finish(self.g, id)?;
         Some(id)
     }
 

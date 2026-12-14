@@ -1,0 +1,280 @@
+//! §4.3. The first field wins, even across an open scheme. A
+//! fragment's immediate effects and selected callback are independent.
+use super::*;
+
+#[test]
+fn open_port_and_extra_fields_are_fresh_at_each_use() {
+    let src = r#"our with_port r = {..r,port:8080}
+our supplied () = (with_port {port:true,}).port
+our missing () = (with_port {}).port
+our extra () = (with_port {other:"ok",}).other
+supplied()
+missing()
+extra()"#;
+    check(
+        src,
+        &[
+            ("with_port", "{port?: 'a, ..} -> {port: ('a | int), ..}"),
+            ("supplied", "() -> bool"),
+            ("missing", "() -> int"),
+            ("extra", "() -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "8080", "\"ok\""]
+    );
+}
+
+#[test]
+fn shadowing_masks_only_the_overridden_key() {
+    check(
+        r#"our force r = {port:true,..r}
+our via r = force r
+our read r = (via r).other
+our both () = via {port:{bad:0,},other:"ok"}
+our nested r = (via r).other.name"#,
+        &[
+            ("force", "{..} -> {port: bool, ..}"),
+            ("via", "{..} -> {port: bool, ..}"),
+            ("read", "{other: 'a, ..} -> 'a"),
+            ("both", "() -> {other: str, port: bool}"),
+            ("nested", "{other: {name: 'a}, ..} -> 'a"),
+        ],
+    );
+}
+
+#[test]
+fn immediate_requests_survive_shadowing_but_latent_rows_follow_the_winner() {
+    let src = r#"act ask:
+    our get: () -> int
+act log:
+    our emit: () -> int
+my fetch x = ask::get()
+my send x = log::emit()
+my inside(a: [ask] _) = catch a: ask::get(), k -> 1
+my outside(a: [ask] _) = catch a: ask::get(), k -> 2
+
+my audit(a:[log] _) = catch a: log::emit(), k -> 7
+our eager r = {..r, val:ask::get(), val:log::emit()}
+our out () = (eager {val:true,}).val
+our invoke r x = {..r,run:fetch}.run x
+our call x = invoke {run:send,} x
+our hidden r = {run:fetch,..r}
+our go x = (hidden {run:send,}).run x
+outside (audit (out()))
+audit (call 1)
+outside (go 1)"#;
+    check(
+        src,
+        &[
+            (
+                "eager",
+                "{val?: 'a, ..} -> [ask, log] {val: ('a | int), ..}",
+            ),
+            ("out", "() -> [ask, log] bool"),
+            (
+                "invoke",
+                "{run?: 'a -> ['e] 'b, ..} -> 'a -> ['e, ask] ('b | int)",
+            ),
+            ("call", "any -> [log] int"),
+            ("hidden", "{..} -> {run: any -> [ask] int, ..}"),
+            ("go", "any -> [ask] int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["2", "7", "2"]
+    );
+}
+
+#[test]
+fn reopening_a_callback_does_not_bind_internal_arrow_inputs() {
+    check(
+        "act ask:
+    our get: () -> int
+act log:
+    our emit: () -> int
+my fetch x = ask::get()
+my send x = log::emit()
+my inside(a: [ask] _) = catch a: ask::get(), k -> 1
+my outside(a: [ask] _) = catch a: ask::get(), k -> 2
+
+our with_run r = {..r, run:fetch}
+our wrapped r x = (with_run r).run x
+our w x = wrapped {} x
+our z x = wrapped {run:send,} x
+our t x = wrapped {run:fetch,} x",
+        &[
+            (
+                "with_run",
+                "{run?: 'a -> ['e] 'b, ..} -> {run: 'a -> ['e, ask] ('b | int), ..}",
+            ),
+            (
+                "wrapped",
+                "{run?: 'a -> ['e] 'b, ..} -> 'a -> ['e, ask] ('b | int)",
+            ),
+            ("w", "any -> [ask] int"),
+            ("z", "any -> [log] int"),
+            ("t", "any -> [ask] int"),
+        ],
+    );
+}
+
+#[test]
+fn spread_pattern_binds_the_original_record() {
+    let src = r#"our first {x, ..r} = (r.x,r)
+our ok () = (first {x:1,extra:"ok"}).1.extra
+ok()"#;
+    check(
+        src,
+        &[("first", "{x: 'a} -> ('a, {x: 'a})"), ("ok", "() -> str")],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["\"ok\""]);
+}
+
+#[test]
+fn two_open_fragments_keep_their_order_through_a_relay() {
+    let src = r#"our merge r s = {..r,..s}
+our both () = merge {x:1,y:true} {x:"str", z:1}
+our via r s = merge r s
+our a () = (via {} {y:"hello",}).y
+our b () = (via {y:true,} {y:1,}).y
+a()
+b()"#;
+    check(
+        src,
+        &[
+            ("merge", "{..} -> {..} -> {..}"),
+            ("both", "() -> {x: int, y: bool, z: int}"),
+            ("via", "{..} -> {..} -> {..}"),
+            ("a", "() -> str"),
+            ("b", "() -> bool"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["\"hello\"", "true"]
+    );
+}
+
+#[test]
+fn fallback_requires_all_preceding_fragments_to_lack_the_field() {
+    let src = r#"our mix a b = {..a,..b,x:1}
+our read a b = (mix a b).x
+our test () = read {} {x:true,}
+our test2 () = read {x:"str",} {x:true,}
+our test3 () = read {} {}
+test()
+test2()
+test3()"#;
+    check(
+        src,
+        &[
+            (
+                "mix",
+                "{x?: 'a, ..} -> {x?: 'b, ..} -> {x: ('a | 'b | int), ..}",
+            ),
+            ("read", "{x?: 'a, ..} -> {x?: 'b, ..} -> ('a | 'b | int)"),
+            ("test", "() -> bool"),
+            ("test2", "() -> str"),
+            ("test3", "() -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "\"str\"", "1"]
+    );
+}
+
+#[test]
+fn a_later_pattern_default_can_inspect_the_tail() {
+    check(
+        r#"our f r = {p:true,..r}
+our g {x=1} = x
+our read r = g (f r)
+our test () = read {x:"ok",}"#,
+        &[
+            ("f", "{..} -> {p: bool, ..}"),
+            ("g", "{x?: 'a} -> ('a | int)"),
+            ("read", "{x?: 'a, ..} -> ('a | int)"),
+            ("test", "() -> str"),
+        ],
+    );
+}
+
+#[test]
+fn a_local_fallback_is_visible_and_a_supplied_callback_is_protected() {
+    let src = "act ask:
+    our get: () -> int
+my fetch x = ask::get()
+my inside(a: [ask] _) = catch a: ask::get(), k -> 1
+my outside(a: [ask] _) = catch a: ask::get(), k -> 2
+my with_run r = {..r,run:fetch}
+our via r x = inside ((with_run r).run x)
+our local x = via {} x
+our supplied x = via {run:fetch,} x
+outside (local 1)
+outside (supplied 2)";
+    check(
+        src,
+        &[
+            ("via", "{run?: 'a -> ['e] 'b, ..} -> 'a -> ['e] ('b | int)"),
+            ("local", "any -> int"),
+            ("supplied", "any -> [ask] int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["1", "2"]);
+}
+
+#[test]
+fn closing_one_side_of_a_merge_preserves_left_bias() {
+    check(
+        r#"my merge a b = {..a,..b}
+our left s = merge {p:true,} s
+our right r = merge r {p:1,}
+our a () = left {p:{x:0,},other:true}
+our b () = right {p:false, x:"ok"}
+our c () = right {}"#,
+        &[
+            ("left", "{..} -> {p: bool, ..}"),
+            ("right", "{p?: 'a, ..} -> {p: ('a | int), ..}"),
+            ("a", "() -> {other: bool, p: bool}"),
+            ("b", "() -> {p: bool, x: str}"),
+            ("c", "() -> {p: int}"),
+        ],
+    );
+}
+
+#[test]
+fn a_recursive_consumer_requires_only_the_unmasked_key() {
+    let src = "my set r = {flag:true,..r}
+our call r b = if b: (set r).extra else: call r true
+our go () = call {extra:1,} false
+go()";
+    check(
+        src,
+        &[
+            ("call", "{extra: 'a, ..} -> bool -> 'a"),
+            ("go", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["1"]);
+}
+
+#[test]
+fn a_missing_required_field_or_nonrecord_is_rejected_before_execution() {
+    for source in [
+        "our f r = {..r,port:0}\nour bad () = (f {}).x",
+        "our f r = {..r,x:0}\nour bad () = f 5",
+        "our f r = {x:true,..r}\nour bad () = (f {x:0,}).x 3",
+        "our f r = {..r}\nour bad () = f (1,2)",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+    }
+}

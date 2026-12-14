@@ -10,6 +10,8 @@ use yu_core::effect::nominal::syntax::{Cause, Prelude, script::Script};
 mod defaults;
 #[path = "script_rows/products.rs"]
 mod products;
+#[path = "script_rows/spreads.rs"]
+mod spreads;
 
 fn compile(source: &str) -> Script {
     Prelude::standard()

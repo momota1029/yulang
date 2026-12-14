@@ -3,14 +3,21 @@
 //! towards users and rules out a projection on any path from there.
 use super::*;
 
+mod spreads;
+
 #[derive(Default)]
 pub(super) struct Width {
     before: HashMap<Id, Vec<Id>>,
     after: HashMap<Id, Vec<Id>>,
     absent: Vec<(Id, Field)>,
+    unresolved: bool,
 }
 
 impl Width {
+    pub(super) fn unresolved(&self) -> bool {
+        self.unresolved
+    }
+
     pub(super) fn new(g: &mut Graph) -> Self {
         for (&i, fields) in &g.products {
             if !g.provided.contains(&i) {
@@ -88,6 +95,9 @@ impl Width {
             .flat_map(|(&id, keys)| keys.iter().map(move |k| (id, k.clone())))
             .collect();
         while let Some((id, k)) = demands.pop() {
+            if g.shadows(id, &k) {
+                continue;
+            }
             for &p in self.before.get(&id).into_iter().flatten() {
                 if g.required.entry(p).or_default().insert(k.clone()) {
                     demands.push((p, k.clone()));
@@ -109,7 +119,7 @@ impl Width {
             }
             while let Some((id, key)) = checks.pop() {
                 for &p in self.before.get(&id).into_iter().flatten() {
-                    if !g.provided.contains(&p)
+                    if (!g.provided.contains(&p) || g.inherits(p, &key))
                         && !g.requires(p, &key)
                         && g.optional.entry(p).or_default().insert(key.clone())
                     {
@@ -128,7 +138,7 @@ impl Width {
         let mut inputs = HashSet::new();
         g.interface(g.members.iter().copied(), |id, pos| {
             if !pos && let Some(fields) = g.products.get(&id) {
-                if !g.defaults.is_empty() || !g.optional.is_empty() {
+                if !g.defaults.is_empty() || !g.optional.is_empty() || !g.spreads.is_empty() {
                     inputs.insert(id);
                 }
                 self.absent.extend(
@@ -140,11 +150,14 @@ impl Width {
             }
         });
 
+        if !g.spreads.is_empty() {
+            self.mark_open(g, &inputs);
+        }
         // A forwarded optional field is still observable on the result.
         // A plain width projection only advertises guaranteed fields.
         let mut forwarded = Vec::new();
         for (&id, keys) in &g.optional {
-            if inputs.contains(&id) || g.provided.contains(&id) {
+            if inputs.contains(&id) || (g.provided.contains(&id) && !g.spreads.contains_key(&id)) {
                 forwarded.extend(keys.iter().map(|key| (id, key.clone())));
             }
         }
@@ -182,6 +195,11 @@ impl Width {
                 g.defaults[index].missing = self.origins(g, &inputs, keys);
             }
         }
+        // A spread is one producer. Its tail supplies individual
+        // fields, not an independent alternative at a join.
+        for id in g.spreads.keys() {
+            self.before.remove(id);
+        }
         g.product_inputs = self.before;
         true
     }
@@ -202,7 +220,7 @@ impl Width {
                 if !seen.insert(i) || g.requires(i, k) {
                     continue;
                 }
-                if g.provided.contains(&i) {
+                if g.provided.contains(&i) && !g.inherits(i, k) {
                     if !g.products[&i].contains_key(k) || g.is_optional(i, k) {
                         return None;
                     }
@@ -225,6 +243,14 @@ impl Width {
 }
 
 impl Graph {
+    fn shadows(&self, id: Id, k: &Field) -> bool {
+        self.spreads.get(&id).is_some_and(|s| s.fixed.contains(k))
+    }
+
+    fn inherits(&self, id: Id, k: &Field) -> bool {
+        self.spreads.get(&id).is_some_and(|s| !s.fixed.contains(k))
+    }
+
     // A mixed skeleton may just be a union beyond this projection.
     // Diagnose only a concrete producer flowing into an incompatible
     // demand. Direction matters, including inside arrow arguments.

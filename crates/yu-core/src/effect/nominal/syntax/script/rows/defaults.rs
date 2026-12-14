@@ -9,6 +9,8 @@ pub(super) struct Layout {
     pub optional: std::collections::BTreeSet<Field>,
     pub auto: bool,
     pub sources: Vec<Origin>,
+    pub spread: Option<product::Spread<Ty>>,
+    pub open: bool,
 }
 
 #[derive(Debug)]
@@ -87,22 +89,26 @@ impl Graph {
         f
     }
 
-    pub fn fallback(
+    pub fn or_else(
         &mut self,
         record: Id,
         key: Field,
         supplied: Id,
         fallback: Id,
-        effects: Id,
-        stage: Id,
+        conditional_row: Option<(Id, Id)>,
     ) -> Id {
-        let unit = self.literal(Bound::UNIT);
-        let from = self.arrow(unit, fallback, effects);
         let result = self.port();
-        let row = self.row();
-        let input = self.port();
-        let to = self.arrow(input, result, row);
-        self.include(row, stage);
+        let (from, to) = if let Some((effects, stage)) = conditional_row {
+            let unit = self.literal(Bound::UNIT);
+            let from = self.arrow(unit, fallback, effects);
+            let row = self.row();
+            let input = self.port();
+            let to = self.arrow(input, result, row);
+            self.include(row, stage);
+            (from, to)
+        } else {
+            (fallback, result)
+        };
         let value = self.port();
         self.flow(supplied, value);
         self.flow(result, value);
@@ -141,6 +147,9 @@ impl Graph {
     }
 
     fn solve_defaults(&mut self) -> Option<bool> {
+        if self.spreads.values().any(|s| s.tails.len() > 1) && !self.resolve_spreads()? {
+            return Some(false);
+        }
         if self.defaults.is_empty() {
             return self.solve_inner();
         }

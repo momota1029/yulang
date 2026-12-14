@@ -14,6 +14,7 @@ impl fmt::Display for Scheme {
 #[derive(Default)]
 struct Names {
     live: HashSet<Id>,
+    parameters: HashSet<Id>,
     values: HashMap<Id, String>,
     tails: HashMap<Id, String>,
     consumers: HashSet<Id>,
@@ -46,7 +47,9 @@ impl Names {
                     self.observe(item);
                 }
             }
-            Ty::Input(..) => {}
+            Ty::Input(i, _) => {
+                self.parameters.insert(*i);
+            }
         }
     }
 
@@ -137,7 +140,7 @@ impl Names {
     fn ty(&mut self, t: &Ty) -> String {
         match t {
             Ty::Product(fields, layout) => {
-                let items: Vec<_> = fields
+                let mut items: Vec<_> = fields
                     .iter()
                     .map(|(key, v)| {
                         let value = self.ty(v);
@@ -154,6 +157,9 @@ impl Names {
                         }
                     })
                     .collect();
+                if layout.open {
+                    items.push("..".into());
+                }
                 let text = items.join(", ");
                 if product::tuple(fields) {
                     let comma = if fields.len() == 1 { "," } else { "" };
@@ -169,7 +175,15 @@ impl Names {
                 (false, Some(b)) => b.to_string(),
             },
             Ty::Output(vars, b) => {
-                let mut parts: Vec<_> = vars.iter().map(|&i| self.value(i)).collect();
+                // The concrete origins kept for reopening a spread may
+                // contain other copies of the projected callback input.
+                // Only negative leaves of the public tree bind names.
+                let mut parts = Vec::with_capacity(vars.len());
+                for &i in vars {
+                    if self.parameters.contains(&i) {
+                        parts.push(self.value(i));
+                    }
+                }
                 if *b != Bound::default() || parts.is_empty() {
                     parts.push(b.to_string());
                 }

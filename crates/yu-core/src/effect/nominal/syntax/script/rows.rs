@@ -160,6 +160,16 @@ impl Instance {
                     }
                     return id;
                 }
+                if let Some(spread) = &layout.spread {
+                    let bases = spread.tails.iter().map(|t| self.open(g, t, true)).collect();
+                    let fixed = spread
+                        .fixed
+                        .iter()
+                        .map(|k| (k.clone(), self.open(g, &fields[k], true)))
+                        .collect();
+                    g.spread(id, bases, fixed);
+                    return id;
+                }
                 if !layout.optional.is_empty() {
                     g.optional.insert(id, layout.optional.clone());
                 }

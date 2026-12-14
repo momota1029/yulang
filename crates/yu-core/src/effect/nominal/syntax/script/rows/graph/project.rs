@@ -195,13 +195,22 @@ impl Boundary {
                         }
                     },
                 );
-                if origins.len() > 1 || origins.first().is_some_and(|j| self.records.contains(j)) {
+                if origins.len() > 1
+                    || origins
+                        .first()
+                        .is_some_and(|j| self.records.contains(j) || g.spreads.contains_key(j))
+                {
                     for &j in &origins {
                         if g.provided.contains(&j) {
                             self.scan(g, j, true, left, depth + 1)?;
                         }
                     }
                     self.origins.insert(i, origins);
+                }
+            }
+            if pos && let Some(spread) = g.spreads.get(&i) {
+                for &tail in &spread.tails {
+                    self.scan(g, tail, true, left, depth + 1)?;
                 }
             }
             for (key, &item) in fields {
@@ -257,6 +266,15 @@ impl Boundary {
                     .collect(),
                 Box::new(Layout {
                     id: i,
+                    open: g.open_records.contains(&i),
+                    spread: g.spreads.get(&i).filter(|_| pos).map(|s| product::Spread {
+                        tails: s
+                            .tails
+                            .iter()
+                            .map(|&tail| self.read(g, tail, true))
+                            .collect(),
+                        fixed: s.fixed.clone(),
+                    }),
                     sources: self
                         .origins
                         .get(&i)
@@ -291,6 +309,7 @@ impl Boundary {
                 },
             );
             vars.sort();
+            vars.dedup();
             Ty::Output(vars, lower)
         } else {
             Ty::Input(i, p.upper)

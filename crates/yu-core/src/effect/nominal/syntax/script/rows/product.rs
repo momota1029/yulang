@@ -11,11 +11,107 @@ pub(super) enum Field {
 
 pub(super) type Product<T> = BTreeMap<Field, T>;
 
+// The explicit fields of a spread always win. An explicit field
+// following the tail has already been turned into an optional lookup.
+#[derive(Clone, Debug)]
+pub(super) struct Spread<T> {
+    pub tails: Vec<T>,
+    pub fixed: std::collections::BTreeSet<Field>,
+}
+
 pub(super) fn tuple<T>(fields: &Product<T>) -> bool {
     matches!(fields.keys().next(), Some(Field::Index(_)))
 }
 
+// A field only competes with the open fragments to its left. Keep
+// their count until all RHSs have been evaluated, then fold right.
+#[derive(Default)]
+pub(super) struct Record {
+    fields: Product<(usize, Id)>,
+    bases: Vec<Id>,
+}
+
+impl Record {
+    pub fn field(&mut self, key: Field, value: Id) {
+        self.fields.entry(key).or_insert((self.bases.len(), value));
+    }
+
+    pub fn extend(&mut self, g: &Graph, base: Id) -> Option<()> {
+        if g.closed_product(base) {
+            let fields = g.products.get(&base)?;
+            if tuple(fields) {
+                return None;
+            }
+            for (k, &v) in fields {
+                self.field(k.clone(), v);
+            }
+        } else {
+            self.bases.push(base);
+        }
+        Some(())
+    }
+
+    pub fn finish(self, g: &mut Graph, id: Id) -> Option<()> {
+        let count = self.fields.values().map(|&(n, _)| n).max().unwrap_or(0);
+        let demands: Vec<_> = self.bases[..count]
+            .iter()
+            .map(|&base| {
+                let demand = g.port();
+                g.flow(base, demand);
+                demand
+            })
+            .collect();
+        let mut checks = vec![Product::new(); count];
+        let mut items = Product::new();
+        let mut left = TREE_LIMIT;
+        for (key, (count, mut value)) in self.fields {
+            left = left.checked_sub(count)?;
+            for i in (0..count).rev() {
+                let supplied = g.port();
+                checks[i].insert(key.clone(), supplied);
+                // Unlike a pattern default, no immediate effect is
+                // conditional here. Only the payload and its latent rows are.
+                value = g.or_else(demands[i], key.clone(), supplied, value, None);
+            }
+            items.insert(key, value);
+        }
+        for (demand, fields) in demands.into_iter().zip(checks) {
+            g.product(demand, fields, false);
+        }
+        g.spread(id, self.bases, items);
+        Some(())
+    }
+}
+
 impl Graph {
+    pub fn spread(&mut self, id: Id, bases: Vec<Id>, fields: Product<Id>) {
+        if !bases.is_empty() {
+            let tails = bases
+                .into_iter()
+                .map(|base| {
+                    let tail = self.port();
+                    self.product(tail, Product::new(), false);
+                    self.flow(base, tail);
+                    tail
+                })
+                .collect();
+            self.spreads.insert(
+                id,
+                Spread {
+                    tails,
+                    fixed: fields.keys().cloned().collect(),
+                },
+            );
+        }
+        self.product(id, fields, true);
+    }
+
+    pub fn closed_product(&self, i: Id) -> bool {
+        self.provided.contains(&i)
+            && !self.spreads.contains_key(&i)
+            && !self.optional.contains_key(&i)
+    }
+
     // A closed data binding can determine presence at a later call.
     // Do not give weak closures or untyped runtime cells fresh schemes.
     pub fn constant(&mut self, value: &Data) -> Option<Id> {

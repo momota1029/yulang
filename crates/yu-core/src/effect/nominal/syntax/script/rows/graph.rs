@@ -28,6 +28,8 @@ pub(super) struct Graph {
     pub products: HashMap<Id, Product<Id>>,
     product_inputs: HashMap<Id, Vec<Id>>,
     pub provided: HashSet<Id>,
+    pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,
+    open_records: HashSet<Id>,
     pub optional: HashMap<Id, std::collections::BTreeSet<Field>>,
     pub automatic: HashSet<Id>,
     pub defaults: Vec<Choice<Id>>,
@@ -248,14 +250,28 @@ impl Graph {
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
     pub(super) fn solve_inner(&mut self) -> Option<bool> {
+        let mut width = width::Width::new(self);
+        if !self.align_products(&mut width)? {
+            return Some(false);
+        }
+        if width.unresolved() {
+            return None;
+        }
+        if !width.finish(self) {
+            return Some(false);
+        }
+        self.solve_bounds()
+    }
+
+    fn align_products(&mut self, width: &mut width::Width) -> Option<bool> {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
         let mut shapes = shape::Classes::new(self.ports.iter().map(|p| p.arrow), &self.products);
-        let mut width = width::Width::new(self);
-        if shapes.close(self.pending.clone()).is_none() {
+        if shapes.close(self.pending.clone(), &self.spreads).is_none() {
             return self.product_conflict(&self.pending).then_some(false);
         }
         let mut class = (0..self.ports.len()).collect::<Vec<_>>();
+        width.spreads(self, &shapes, &mut class)?;
         let mut seen = HashSet::new();
         while let Some((s, t)) = self.pending.pop_front() {
             if !seen.insert((s, t)) {
@@ -293,9 +309,10 @@ impl Graph {
                 return self.product_conflict(&seen).then_some(false);
             }
         }
-        if !width.finish(self) {
-            return Some(false);
-        }
+        Some(true)
+    }
+
+    fn solve_bounds(&mut self) -> Option<bool> {
         let mut work: VecDeque<_> = self
             .ports
             .iter()
