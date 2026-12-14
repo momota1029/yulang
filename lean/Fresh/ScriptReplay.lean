@@ -11,23 +11,25 @@ variable {K A B : Type} {n : Nat} {ext : Signature K}
 abbrev Code (n : Nat) (ext : Signature K) (A : Type) := Tree n (signature ext) A
 abbrev Mark (n : Nat) (K : Type) := Occurrence n (Operation K)
 
-variable (cost : Mark n K → Nat)
+section
+variable {sig : Signature K}
+variable (cost : Occurrence n K → Nat)
 
 /-- Counts below two are exact upper bounds. At two we allow any number
     of requests, including on different branches of the same client. -/
-def Within : Code n ext A → Nat → Prop
+def Within : Tree n sig A → Nat → Prop
   | .pure _, _ => True
   | .request o _ k, m => cost o ≤ m ∧ ∀ v, Within (k v) (m - cost o)
 
-def Fits (t : Code n ext A) (m : Nat) := 2 ≤ m ∨ Within cost t m
+def Fits (t : Tree n sig A) (m : Nat) := 2 ≤ m ∨ Within cost t m
 
-theorem zero (t : Code n ext A) :
+theorem zero (t : Tree n sig A) :
     Within cost t 0 ↔ t.AllRequests (fun o => cost o = 0) := by
   induction t with
   | pure => exact Iff.rfl
   | request o _ _ ih => simp [Within,Tree.AllRequests,ih]
 
-theorem weaken (t : Code n ext A) {a b : Nat} (le : a ≤ b)
+theorem weaken (t : Tree n sig A) {a b : Nat} (le : a ≤ b)
     (ok : Fits cost t a) : Fits cost t b := by
   by_cases large : 2 ≤ b
   · exact .inl large
@@ -39,11 +41,11 @@ theorem weaken (t : Code n ext A) {a b : Nat} (le : a ≤ b)
   | request o _ _ ih =>
     exact ⟨Nat.le_trans ok.1 le, fun x => ih x (Nat.sub_le_sub_right le _) (ok.2 x)⟩
 
-def Returns (p : A → Prop) : Code n ext A → Prop
+def Returns (p : A → Prop) : Tree n sig A → Prop
   | .pure x => p x
   | .request _ _ k => ∀ x, Returns p (k x)
 
-theorem bindReturns (t : Code n ext A) (k : A → Code n ext B) (a b : Nat)
+theorem bindReturns (t : Tree n sig A) (k : A → Tree n sig B) (a b : Nat)
     (first : Fits cost t a) (rest : Returns (fun x => Fits cost (k x) b) t) :
     Fits cost (t.bind k) (a+b) := by
   by_cases large : 2 ≤ a+b
@@ -58,7 +60,7 @@ theorem bindReturns (t : Code n ext A) (k : A → Code n ext B) (a b : Nat)
     rw [show a+b-cost o = a-cost o+b by omega]
     exact (ih x _ (.inr (h.2 x)) (rest x) (by omega)).resolve_left (by omega)
 
-theorem sequence (t : Code n ext A) (k : A → Code n ext B) (a b : Nat)
+theorem sequence (t : Tree n sig A) (k : A → Tree n sig B) (a b : Nat)
     (first : Fits cost t a) (rest : ∀ x, Fits cost (k x) b) :
     Fits cost (t.bind k) (a+b) := by
   apply bindReturns cost _ _ _ _ first
@@ -66,6 +68,10 @@ theorem sequence (t : Code n ext A) (k : A → Code n ext B) (a b : Nat)
   induction t with
   | pure x => exact rest x
   | request _ _ _ ih => exact ih
+
+end
+
+variable (cost : Mark n K → Nat)
 
 /-- A fold evaluates the seed once. Both curried stages of its callback
     can be visited zero or more times. The accumulator can affect the

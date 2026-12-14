@@ -113,6 +113,7 @@ import Fresh.ScriptMultiplicity
 import Fresh.ScriptShallowClient
 import Fresh.ScriptReplaySource
 import Fresh.ScriptReplyFold
+import Fresh.ScriptShotSource
 import Fresh.ScriptOrder
 import Fresh.ScriptOrigin
 import Fresh.ScriptDependencies

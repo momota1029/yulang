@@ -670,6 +670,15 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.LastReply.more
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.LastReply.origin
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.LastReply.projected
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.shallow
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Plan.bound
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.preserve
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.prefixBound
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.ordered
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.checked
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Source.typed
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Source.answers
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Source.accepted
 #print axioms Fresh.ScriptOrder.site
 #print axioms Fresh.ScriptOrder.prefix_path
 #print axioms Fresh.ScriptOrder.suffix_path
