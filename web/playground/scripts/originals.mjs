@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
 import { familySource, familyTypes } from "./family-rows.mjs";
+import { choiceSource, choiceTypes } from "./multiplicity.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
@@ -506,7 +507,8 @@ our use_it n=h (work n)
 use_it 7`;
 const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
     ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
-const probes = [[familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+const probes = [[choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+    ["our end x={my y=x}\nend 3", null], ["our end x={my y:int=x}\nend 3", null],
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
     const result = JSON.parse(playground.run(source));
@@ -522,6 +524,10 @@ for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
     const values = baseline.results.map(r => prefix + r.value);
+    if (source === choiceSource) {
+        assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), choiceTypes(false));
+        assert.deepEqual(values, ["(7, 7)"]);
+    }
     if (source === familySource) {
         assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), familyTypes(false));
         assert.deepEqual(values, ["[7, 2]"]);
@@ -563,6 +569,45 @@ for (const call of ["a::echo v,on=c", "on=c,a::echo v"]) {
     checkCurrent(selectedEcho.replace("a::echo v,on=c", call), ['(7, 10, "ok", 10)'],
         [["h", "{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a"], ["run", "bool -> 'a -> [a] 'a"]]);
 }
+// §5.3. Two polymorphic response types. The lightweight Y2 build
+// dispatches the single request to outer and traps with two requests
+// in an arm. Exercise those arms only on the current Wasm and CLI.
+const askChoice = `act channel 'a:
+    our ask: () -> 'a
+my inner n (a:[channel _] _) = catch a: channel::ask(),k -> k n
+my outer x (a:[channel _] _) = catch a: channel::ask(),k -> outer x (k x)
+our work b=if b: channel::ask()
+else: channel::ask()
+our run n x b=outer x (inner n (work b))
+(run 1 7 true,run 1 7 false)`;
+const oldChoice = old.run(askChoice, "en");
+assert.equal(oldChoice.ok, true);
+assert.deepEqual(oldChoice.results.map(r => r.value), ["(7, 7)"]);
+assert.deepEqual(oldChoice.types.map(({name, ty}) => [name, ty]),
+    [["work", "bool -> [channel 'a] 'a"], ["run", "any -> 'a -> bool -> 'a"]]);
+checkCurrent(askChoice, ["(1, 1)"], [["work", "bool -> [channel 'a] 'a"], ["run", "'a -> any -> bool -> 'a"]]);
+const twiceAsk = "\n    channel::ask()\n    channel::ask()";
+for (const [arm, roots, answer] of [["if b", "(7, 1)", "'b"], ["else", "(1, 7)", "'a"]]) {
+    const src = askChoice.replace(arm + ": channel::ask()", arm + ":" + twiceAsk);
+    checkCurrent(src, [roots], [["work", "bool -> [channel('a | 'b)] " + answer], ["run", "'a -> 'b -> bool -> ('a | 'b)"]]);
+}
+// §5.3. The first iteration must go to inner. Only outer is
+// reinstalled. The lightweight Y2 build prints the second reply first.
+const repeatedAsk = `act channel 'a:
+    our ask: () -> 'a
+my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
+our work b =
+    for x in b: say (channel::ask())
+    ()
+outer(inner(work [1,2,3]))`;
+const oldAsk = old.run(repeatedAsk, "en");
+assert.equal(oldAsk.ok, true);
+assert.equal(oldAsk.stdout, "Out 1: 7\nOut 2: 1\nOut 3: 7\n");
+assert.deepEqual(oldAsk.types.map(({name, ty}) => [name, ty]),
+    [["work", "'a -> [channel 'b, out] () where 'b: Display, 'a: Fold(item = 'c)"]]);
+checkCurrent(repeatedAsk, ["()"],
+    [["work", "'a -> [channel 'b, out] () where 'a: Fold(item = 'c), 'b: Display"]], "1\n7\n7\n");
 // The lightweight Y2 build sends both requests to the outer handler.
 // §5.3 gives the first one to branch and only the resumed ones to outer.
 const listBranch = readFileSync(resolve(root, "examples/playground/list-ports.yu"), "utf8").replaceAll("my ", "our ");
