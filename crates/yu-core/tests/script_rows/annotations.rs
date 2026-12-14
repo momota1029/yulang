@@ -3,6 +3,22 @@
 use super::*;
 
 #[test]
+fn a_final_binding_checks_its_initializer_and_returns_unit() {
+    for (body, ty, stdout) in [
+        ("my y=x", "any -> ()", ""),
+        ("my y:int=x", "int -> ()", ""),
+        ("x; my y=1", "any -> ()", ""),
+        ("my y=say 1", "any -> [out] ()", "1\n"),
+    ] {
+        let src = format!("our end x={{{body}}}\nend 3");
+        check(&src, &[("end", ty)]);
+        let mut out = Vec::new();
+        assert_eq!(compile(&src).run(&mut out, 128).unwrap(), ["()"]);
+        assert_eq!(out, stdout.as_bytes());
+    }
+}
+
+#[test]
 fn both_sides_of_an_arrow_expose_the_converted_value() {
     let src = "our constant x: float = 1
 our identity (x:float) = x

@@ -633,7 +633,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 result = Some(self.scoped(&env).expr(&item, now)?);
             }
         }
-        result
+        // Like Driver::sequence, an empty block or a final binding
+        // produces unit. Its initializer was checked in the same row.
+        Some(result.unwrap_or_else(|| self.g.literal(Bound::UNIT)))
     }
 
     fn name(&mut self, name: &str, site: &Node, now: Id) -> Option<Id> {
