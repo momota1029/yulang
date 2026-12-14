@@ -6,6 +6,7 @@ use super::super::super::{
 };
 use super::*;
 mod calls;
+mod flow;
 mod handler;
 mod packets;
 mod products;
@@ -60,6 +61,7 @@ impl Driver<'_> {
             g: &mut g,
             dots: &mut dots,
             in_arm: false,
+            exit: None,
             owner: 0,
             schedule: &mut schedule,
         };
@@ -225,6 +227,7 @@ pub(super) fn component(
             g: &mut g,
             dots: &mut dots,
             in_arm: false,
+            exit: None,
             owner: schedule.ids[&std::ptr::from_ref(*f)],
             schedule,
         };
@@ -309,6 +312,7 @@ struct Source<'a, 'lib> {
     dots: &'a mut Vec<handler::Dot>,
     position: Option<usize>,
     in_arm: bool,
+    exit: Option<(Key, Id)>,
     owner: usize,
     schedule: &'a mut Schedule,
 }
@@ -323,6 +327,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             g: self.g,
             dots: self.dots,
             in_arm: self.in_arm,
+            exit: self.exit,
             owner: self.owner,
             schedule: self.schedule,
         }
@@ -364,6 +369,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),
             K::CaseExpression => self.product_case(n, now),
+            K::ForStatement => self.for_in(n, now),
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
             K::ListExpression => {
@@ -384,7 +390,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let latent = self.g.row();
                 let mut env = self.params.clone();
                 env.insert(name, input);
-                let output = self.scoped(&env).expr(&body, latent)?;
+                let mut closure = self.scoped(&env);
+                closure.exit = None;
+                let output = closure.expr(&body, latent)?;
                 Some(self.g.arrow(input, output, latent))
             }
             K::MlArgument => self.expr(&single(n).ok()?, now),
@@ -397,11 +405,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.name(&identifier(n).ok()?, n, now)
             }
             K::IfExpression => {
-                let (test, left, right) = condition::split_if(n).ok()?;
-                let bit = self.expr(&test, now)?;
+                let (test, left, right) = control::branches(n).ok()?;
+                let bit = self.expr(&single(&test).ok()?, now)?;
                 self.g.require(bit, Bound::scalar(Base::Bool));
                 let left = self.expr(&left, now)?;
-                let right = self.expr(&right, now)?;
+                let right = match right {
+                    Some(other) => self.expr(&other, now)?,
+                    None => self.g.literal(Bound::UNIT),
+                };
                 Some(self.g.join_values(left, right))
             }
             _ => None,
@@ -521,6 +532,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
         let nodes: Vec<_> = n.children().collect();
+        if let [op, rest @ ..] = nodes.as_slice()
+            && op.kind() == K::PrefixOperatorUse
+            && let Some(mark) = self.d.lib.escapes.operations.get(tokens(op).next()?.text())
+        {
+            if rest.first().and_then(labels::name).is_some() {
+                return None;
+            }
+            let value = self.group(condition::parse(self.d.lib, rest, n).ok()?, now)?;
+            return self.leave((mark.parent, mark.op), value);
+        }
         if nodes.iter().any(|n| n.kind() == K::InfixOperatorUse) {
             return self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now);
         }
@@ -533,6 +554,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             Group::Binary(Infix::Pipe, arg, callee) => {
                 let f = self.group(*callee, now)?;
                 self.application(f, now, |source, row| source.group(*arg, row))
+            }
+            Group::Binary(Infix::Inclusive | Infix::HalfOpen, start, end) => {
+                for endpoint in [*start, *end] {
+                    let value = self.group(endpoint, now)?;
+                    self.g.require(value, Bound::scalar(Base::Int));
+                }
+                Some(self.g.literal(Bound::RANGE))
             }
             Group::Binary(op @ (Infix::Eq | Infix::Less | Infix::Greater), left, right) => {
                 let a = self.group(*left, now)?;
@@ -675,6 +703,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
             } else if !self.params.contains_key(&name) && !matches!(name.as_str(), "true" | "false")
             {
+                if let Some(mark) = self.d.lib.escapes.handlers.get(&name)
+                    && self.d.globals.get(&name).is_none()
+                {
+                    return self.sub((mark.parent, mark.op), parts, now);
+                }
                 let value = self.resolve(&name, &head)?;
                 return self.global_call(value, parts, now);
             }
@@ -692,11 +725,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if let Some(method) = self.d.effects.catalog.method(&owner, &name, &head) {
                 return self.global_call(&method, parts, now);
             }
-            let (op, input, output) = self
-                .d
-                .effects
-                .catalog
-                .strict_operation(&owner, &name, &head)?;
+            let catalog = &self.d.effects.catalog;
+            let Some(id) = catalog.operation(&owner, &name, &head).ok()? else {
+                return self.escape_path(&owner, &name, parts, now);
+            };
+            let (op, input, output) = catalog.strict_operation(id, &owner, &head)?;
             let x = match parts.next() {
                 Some(arg) if arg.kind() == K::CallTail && arg.first_child().is_none() => {
                     self.g.literal(Bound::UNIT)

@@ -1,23 +1,28 @@
 use super::*;
 
+pub(super) fn branches(n: &Node) -> Check<(Node, Node, Option<Node>)> {
+    let mut arms = n.children();
+    let arm = arms
+        .next()
+        .filter(|a| a.kind() == K::IfArm)
+        .ok_or_else(|| unsupported(n))?;
+    let other = arms.next();
+    if other.as_ref().is_some_and(|a| a.kind() != K::ElseArm) || arms.next().is_some() {
+        return Err(unsupported(n));
+    }
+    let condition = arm
+        .first_child()
+        .filter(|c| c.kind() == K::Condition)
+        .ok_or_else(|| unsupported(&arm))?;
+    let yes = arm.last_child().ok_or_else(|| unsupported(&arm))?;
+    let no = other.as_ref().map(single).transpose()?;
+    Ok((condition, yes, no))
+}
+
 impl Driver<'_> {
     pub(super) fn conditional(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let mut arms = n.children();
-        let arm = arms
-            .next()
-            .filter(|a| a.kind() == K::IfArm)
-            .ok_or_else(|| unsupported(n))?;
-        let other = arms.next();
-        if other.as_ref().is_some_and(|a| a.kind() != K::ElseArm) || arms.next().is_some() {
-            return Err(unsupported(n));
-        }
-        let condition = arm
-            .first_child()
-            .filter(|c| c.kind() == K::Condition)
-            .ok_or_else(|| unsupported(&arm))?;
+        let (condition, yes, no) = branches(n)?;
         let bit = self.condition(env, &condition, |d, env| d.expr(env, &single(&condition)?))?;
-        let yes = arm.last_child().ok_or_else(|| unsupported(&arm))?;
-        let no = other.as_ref().map(single).transpose()?;
         self.choose(env, bit, n, &yes, no.as_ref())
     }
 

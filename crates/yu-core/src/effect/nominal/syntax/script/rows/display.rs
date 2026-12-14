@@ -10,7 +10,24 @@ impl fmt::Display for Scheme {
             ..Names::default()
         };
         names.observe(&self.ty);
-        f.write_str(&names.ty(&self.ty))
+        for fold in &self.folds {
+            names.live.extend(&fold.inputs);
+            if let Some(public) = &mut names.parameters {
+                public.insert(fold.item);
+            }
+        }
+        f.write_str(&names.ty(&self.ty))?;
+        for (i, fold) in self.folds.iter().enumerate() {
+            f.write_str(if i == 0 { " where " } else { ", " })?;
+            let receiver = Ty::Output(fold.inputs.clone(), Bound::default());
+            write!(
+                f,
+                "{}: Fold(item = {})",
+                names.ty(&receiver),
+                names.value(fold.item)
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -179,7 +196,7 @@ impl Names {
             Ty::List(_, item, _) => {
                 let text = self.ty(item);
                 if matches!(item.as_ref(), Ty::Arrow(..) | Ty::List(..))
-                    || matches!(item.as_ref(), Ty::Output(vars, Bound(u, false))
+                    || matches!(item.as_ref(), Ty::Output(vars, Bound { scalars: u, unit: false, range: false })
                         if vars.is_empty() && u.has_alternatives())
                 {
                     format!("list ({text})")
@@ -281,7 +298,18 @@ impl Names {
 
 impl fmt::Display for Bound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (self.0, self.1) {
+        if self.range {
+            let other = Self {
+                range: false,
+                ..*self
+            };
+            return if other == Self::default() {
+                f.write_str("range")
+            } else {
+                write!(f, "({other} | range)")
+            };
+        }
+        match (self.scalars, self.unit) {
             (Union::NEVER, true) => f.write_str("()"),
             (u, true) => write!(f, "({u} | ())"),
             (u, false) => u.fmt(f),

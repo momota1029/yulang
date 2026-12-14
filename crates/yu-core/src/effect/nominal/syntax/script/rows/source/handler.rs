@@ -314,6 +314,7 @@ impl Source<'_, '_> {
             g: self.g,
             dots: self.dots,
             in_arm: true,
+            exit: None,
             owner: self.owner,
             schedule: self.schedule,
         };
@@ -442,6 +443,7 @@ pub(super) fn resolve(
                 g,
                 dots: &mut pending,
                 in_arm: true,
+                exit: None,
                 owner: dot.owner,
                 schedule,
             };

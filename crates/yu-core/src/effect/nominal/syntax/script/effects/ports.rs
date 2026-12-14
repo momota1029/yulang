@@ -108,6 +108,14 @@ impl Effects {
 }
 
 impl Driver<'_> {
+    // A later return can widen the first return's scalar slot. The
+    // destination's upper bound still constrains every incoming path.
+    pub(in super::super) fn exit_flow(&mut self, from: usize, to: usize) {
+        self.effects
+            .ports
+            .flow(Some(Pin::Slot(from)), Some(Pin::Slot(to)));
+    }
+
     // Allocate after all handler windows close. Centers are solver cells
     // only, with no Eval instructions or entries in saved continuations.
     pub(in super::super) fn resolve_ports(&mut self, site: &Node) -> Check<Vec<(usize, usize)>> {

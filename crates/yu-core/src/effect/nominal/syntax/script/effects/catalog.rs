@@ -239,11 +239,10 @@ impl Catalog {
 
     pub(in super::super) fn strict_operation(
         &self,
+        id: usize,
         owner: &str,
-        label: &str,
         site: &Node,
     ) -> Option<(rows::Operation, rows::Payload, rows::Bound)> {
-        let id = self.operation(owner, label, site).ok()??;
         let sig = &self.ops[id];
         if self.family(owner, site)?.1 != 0 {
             return None;

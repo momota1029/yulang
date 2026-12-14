@@ -4,7 +4,7 @@ use super::*;
 use crate::effect::nominal::syntax::Prelude;
 
 impl Graph {
-    pub(super) fn collector_report(&self, root: Id, ty: &Ty) -> Option<Box<str>> {
+    pub(super) fn collector_report(&self, root: Id, ty: &Ty, folds: &[Fold]) -> Option<Box<str>> {
         let Ty::Arrow(input, row, output) = ty else {
             return None;
         };
@@ -25,15 +25,19 @@ impl Graph {
             return None;
         };
         let a = self.ports[root].arrow?;
-        // Only one external input, no seeded effects, no dynamic
-        // consumer, and a direct projection of the input element type.
+        // Check either the computation's value or its sole Fold item.
+        // In the latter case all locally seeded requests are exported.
+        let source = match (folds, self.folds.as_slice()) {
+            ([], []) if self.operations.is_empty() => *value,
+            ([fold], [(_, actual)]) if fold.inputs == [*value] && fold.item == *actual => fold.item,
+            _ => return None,
+        };
         if id != action
             || a.input != *value
-            || vars != &[*value]
+            || vars != &[source]
             || *lower != Bound::default()
             || self.computations.get(value) != Some(action)
             || self.lists.get(&a.output) != Some(item)
-            || !self.operations.is_empty()
             || self.members.as_slice() != [root]
             || !self.value_roots.is_empty()
             || !self.row_roots.is_empty()
@@ -66,10 +70,18 @@ impl Graph {
         );
         let result = a.latent;
         plain.then(|| {
-            format!(
-                "⟨{action},{result},{rows:?},{value},{item},{values:?},{allowed:?},{excluded:?}⟩"
-            )
-            .into_boxed_str()
+            let report = format!(
+                "⟨{action},{result},{rows:?},{source},{item},{values:?},{allowed:?},{excluded:?}⟩"
+            );
+            if folds.is_empty() {
+                return report.into_boxed_str();
+            }
+            let starts: Vec<_> = self
+                .operations
+                .iter()
+                .map(|(i, op)| (*i, (op.parent, op.op)))
+                .collect();
+            format!("⟨{report},{starts:?}⟩").into_boxed_str()
         })
     }
 }
@@ -80,7 +92,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptCollectorCheck\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptIteration\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -180,7 +192,88 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
             .unwrap();
         }
     }
+    check_iteration(prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_COLLECTOR_REPORT") {
         std::fs::write(path, proof).unwrap();
+    }
+}
+
+fn check_iteration(prelude: &Prelude, proof: &mut String) {
+    use crate::effect::infer::Row;
+    use std::fmt::Write;
+    let exit = prelude.exit_operation("sub", "return").unwrap();
+    let exit = (exit.parent, exit.op);
+    let mut src = String::from(
+        "our gather (xs:[nondet] _) = (each xs).list
+our pick () = nondet::branch()
+our fail () = nondet::reject()",
+    );
+    let cases: &[&[u64]] = &[&[], &[0], &[8, 3, 8], &[2, 0, 5, 4, 3]];
+    for xs in cases {
+        write!(src, "\ngather {xs:?}").unwrap();
+    }
+    src.push_str("\ngather (if nondet::branch(): [1,2] else: [2,3])");
+    let script = prelude.compile_script(src.into()).unwrap();
+    let schemes = script.schemes();
+    let op = |i: usize| {
+        let set = schemes[i]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0);
+        assert_eq!(set.len(), 1);
+        let m = set.into_iter().next().unwrap();
+        (m.parent, m.op)
+    };
+    let (pick, reject) = (op(1), op(2));
+    let graph = schemes[0].1.collector_report.as_ref().unwrap();
+    let mut roots = script.run(&mut Vec::new(), 128).unwrap();
+    let choice: Vec<u64> = serde_json::from_str(&roots.pop().unwrap()).unwrap();
+    assert_eq!(choice, [1, 2, 2, 3]);
+    writeln!(proof,
+        "def iter : Each.Iteration := {graph}
+def choices : Collect.Ops := ⟨key {pick:?},key {reject:?},by decide⟩
+def exitKey := key {exit:?}
+theorem valid : iter.check choices = true := by decide +kernel
+example : ({{iter with starts := []}}).check choices = false := by decide +kernel
+example : ({{iter with starts := (iter.graph.result,{pick:?}) :: iter.starts}}).check choices = false := by decide +kernel
+theorem iteration {{n : Nat}} (input : Fresh.Effect.Row n) (P Q : Nat → Prop) :
+    ListFlow.Splits choices input (iter.forced input) ∧
+    (iter.graph.elements P Q ↔ ∀ xs, Collect.items P xs →
+      (Collect.run choices iter.graph.mask (Each.sub exitKey (Each.loop (n := n) exitKey choices xs))).Fits
+        (iter.forced input) (Collect.items Q)) :=
+  iter.execution choices valid exitKey (by decide) (by decide) input P Q
+#print axioms valid
+#print axioms iteration
+theorem correspondenceIter {{n : Nat}} (input target : Fresh.Effect.Row n) (P Q : Nat → Prop) :
+    ((∀ x, iter.forced input x → target x) ∧ iter.graph.elements P Q) ↔
+      ∀ t : Fresh.Effect.Trace n (List Nat), t.Fits input (Collect.items P) →
+        (Collect.run choices iter.graph.mask
+          (t.bind fun xs => Each.sub exitKey (Each.loop exitKey choices xs))).Fits
+            target (Collect.items Q) :=
+  iter.full choices valid exitKey (by decide) (by decide) input target P Q
+#print axioms correspondenceIter
+theorem inputChoice : Collect.run choices iter.graph.mask
+    ((Fresh.Effect.Trace.ask (n := 0) (Fresh.Effect.raw choices.pick) 0
+      (fun i => .ret (if i = 0 then [1,2] else [2,3]))).bind
+        fun xs => Each.sub exitKey (Each.loop exitKey choices xs)) =
+      .ret {choice:?} := by
+  rw [Collect.run,Fresh.ScriptList.all_paths]
+  rfl
+#print axioms inputChoice"
+    ).unwrap();
+    assert_eq!(roots.len(), cases.len());
+    for (i, (xs, result)) in cases.iter().zip(roots).enumerate() {
+        let actual: Vec<u64> = serde_json::from_str(&result).unwrap();
+        assert_eq!(actual, *xs);
+        writeln!(
+            proof,
+            "theorem sequence{i} : Collect.run choices iter.graph.mask
+    (Each.sub exitKey (Each.loop (n := 0) exitKey choices {xs:?})) = .ret {actual:?} :=
+  Each.run exitKey choices iter.graph (by decide +kernel) (by decide) (by decide) {xs:?}
+#print axioms sequence{i}"
+        )
+        .unwrap();
     }
 }

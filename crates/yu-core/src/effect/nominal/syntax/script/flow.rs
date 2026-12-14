@@ -103,7 +103,21 @@ impl Driver<'_> {
             return Ok(());
         }
         if let Some(dst) = self.labels[id].result.clone() {
-            self.write(&dst, value, site)?;
+            // Each.exact. A block has both fallthrough and explicit
+            // exits. The first scalar to arrive is just a lower bound.
+            match (&dst, value) {
+                (
+                    Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)),
+                    Data::Scalar(_, x) | Data::Inferred(x),
+                ) => {
+                    let from = self.slot(x);
+                    let to = i - 1;
+                    self.exit_flow(from, to);
+                    self.steps.push(Step::Set { to, from });
+                    self.labels[id].result = Some(Data::Inferred(Expr::Read(*i)));
+                }
+                (_, v) => self.write(&dst, v, site)?,
+            }
         } else {
             self.labels[id].result = Some(self.snapshot(&value, site)?);
         }

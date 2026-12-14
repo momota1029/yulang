@@ -251,6 +251,30 @@ pick {width: 3,}
 分岐で継続を二度再開する順序、失敗時の空リスト、成功時の単一要素リストは
 すべて Yulang の handler 本体で定める。
 
+入力がまだ決まっていない関数でも、`each` の `for` が要求する
+[`Fold` と要素型の関係](../spec/03c-control.md)を型に残す。
+
+```yulang
+our pick xs = each xs
+// 'a -> [nondet] 'b where 'a: Fold(item = 'b)
+our results xs = (each xs).list
+// 'a -> list 'b where 'a: Fold(item = 'b)
+our gather (xs:[nondet] _) = (each xs).list
+// 'a [nondet, 'r] -> ['r] list 'b where 'a: Fold(item = 'b)
+our from_range n = results (1..<n)
+// int -> list int
+our from_list () = results [3,1,3]
+// () -> list int
+from_range 4
+from_list()
+```
+
+`results` は走査中の二択と失敗を捕捉する。`gather` では、引数を評価する
+間に発生した要求のうち、見える `nondet` も捕捉する。保護された出現は
+`'r` に残る。[型と実行のテスト](../crates/yu-core/tests/script_rows/each.rs)
+では、同じ関数をリストと整数範囲に適用し、共有する型変数を持つ複数の
+`Fold` の要素型も照合する。ユーザー定義の `Fold` を選んで実行する機能は未対応。
+
 [ツアー](showcase.yu)では `(a, b, c)` のリストを得る。スカラーの組の
 リストは列ごとに持つため、収集した後でも添字でタプルを取り出したり、
 `for (a,b,c) in xs: …` で分割したりできる。

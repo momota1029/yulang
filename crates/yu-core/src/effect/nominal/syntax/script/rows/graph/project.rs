@@ -53,6 +53,9 @@ impl Graph {
         for &target in self.product_bounds.keys() {
             values[target] = true;
         }
+        for &(_, item) in &self.folds {
+            values[item] = true;
+        }
         self.interface(self.members.iter().copied(), |i, pos| {
             if let Some(a) = self.ports[i].arrow {
                 if !pos {
@@ -102,6 +105,7 @@ impl Graph {
         let mut env = Boundary::new(self, root);
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
+        let folds = env.folds(self)?;
         env.correlate(self);
         let ty = env.read(self, root, true);
         let template = match &self.template {
@@ -110,8 +114,9 @@ impl Graph {
         };
         Some(Scheme {
             #[cfg(test)]
-            collector_report: self.collector_report(root, &ty),
+            collector_report: self.collector_report(root, &ty, &folds),
             ty,
+            folds,
             has_origins: !env.origins.is_empty(),
             template,
         })
@@ -125,6 +130,7 @@ impl Graph {
             env.scan(self, default.from, true, &mut left, 0)?;
             env.scan(self, default.to, false, &mut left, 0)?;
         }
+        env.folds(self)?;
         env.correlate(self);
         Some(Template {
             body: env.read(self, root, true),
@@ -164,6 +170,35 @@ pub(super) struct Boundary {
 }
 
 impl Boundary {
+    // Include each associated item before examining any receiver.
+    // Otherwise a union can silently lose an input that comes from a
+    // later demand, depending on the order of applications.
+    fn folds(&mut self, g: &Graph) -> Option<Vec<Fold>> {
+        if g.folds.is_empty() {
+            return Some(Vec::new());
+        }
+        for &(_, item) in &g.folds {
+            if !g.free_leaf(item) {
+                return None;
+            }
+            self.values
+                .entry(g.value_root(item))
+                .or_default()
+                .push(item);
+        }
+        let mut demands = Vec::with_capacity(g.folds.len());
+        for &(source, item) in &g.folds {
+            let Ty::Output(inputs, lower) = self.read(g, source, true) else {
+                return None;
+            };
+            if inputs.is_empty() || lower != Bound::default() {
+                return None;
+            }
+            demands.push(Fold { inputs, item });
+        }
+        super::folds::group(demands, &mut self.values)
+    }
+
     fn new(g: &Graph, root: Id) -> Self {
         let mut env = Self::default();
         if !g.products.is_empty() {

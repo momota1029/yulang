@@ -16,6 +16,8 @@ mod coverage;
 mod defaults;
 #[path = "script_rows/dependencies.rs"]
 mod dependencies;
+#[path = "script_rows/each.rs"]
+mod each;
 #[path = "script_rows/fields.rs"]
 mod fields;
 #[path = "script_rows/joined_callbacks.rs"]

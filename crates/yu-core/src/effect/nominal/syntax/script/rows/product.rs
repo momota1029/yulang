@@ -134,6 +134,7 @@ impl Graph {
         let mut fields = Product::new();
         match value {
             Data::Scalar(b, _) => return Some(self.literal(Bound::scalar(*b))),
+            Data::Range(_) => return Some(self.literal(Bound::RANGE)),
             Data::Tuple(items) if items.is_empty() => return Some(self.literal(Bound::UNIT)),
             Data::Tuple(items) => {
                 for (index, v) in items.iter().enumerate() {

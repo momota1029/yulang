@@ -31,8 +31,17 @@ pub struct Scheme {
     #[cfg(test)]
     collector_report: Option<Box<str>>,
     ty: Ty,
+    folds: Vec<Fold>,
     has_origins: bool,
     template: Option<Box<Template>>,
+}
+
+// §6.3. The receiver is the join of the indicated values. The
+// associated item is also a value variable in the same scheme.
+#[derive(Debug)]
+struct Fold {
+    inputs: Vec<Id>,
+    item: Id,
 }
 
 #[derive(Debug)]
@@ -103,7 +112,11 @@ pub(super) struct Operation {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Bound(Union, bool);
+pub(super) struct Bound {
+    scalars: Union,
+    unit: bool,
+    range: bool,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Payload {
@@ -113,20 +126,43 @@ pub(super) enum Payload {
 
 impl Default for Bound {
     fn default() -> Self {
-        Self(Union::NEVER, false)
+        Self::NEVER
     }
 }
 
 impl Bound {
-    pub const UNIT: Self = Self(Union::NEVER, true);
+    const NEVER: Self = Self {
+        scalars: Union::NEVER,
+        unit: false,
+        range: false,
+    };
+    pub const UNIT: Self = Self {
+        unit: true,
+        ..Self::NEVER
+    };
+    const RANGE: Self = Self {
+        range: true,
+        ..Self::NEVER
+    };
     pub fn scalar(b: Base) -> Self {
-        Self(Union::atom(b), false)
+        Self {
+            scalars: Union::atom(b),
+            ..Self::NEVER
+        }
     }
     fn join(self, b: Self) -> Self {
-        Self(self.0.lub(b.0), self.1 || b.1)
+        Self {
+            scalars: self.scalars.lub(b.scalars),
+            unit: self.unit || b.unit,
+            range: self.range || b.range,
+        }
     }
     fn meet(self, b: Self) -> Self {
-        Self(self.0.meet(b.0), self.1 && b.1)
+        Self {
+            scalars: self.scalars.meet(b.scalars),
+            unit: self.unit && b.unit,
+            range: self.range && b.range,
+        }
     }
 }
 
@@ -144,6 +180,20 @@ impl Scheme {
 
     fn instantiate(&self, g: &mut Graph) -> Id {
         let mut instance = Instance::default();
+        for fold in &self.folds {
+            let container = if let &[receiver] = fold.inputs.as_slice() {
+                *instance.values.entry(receiver).or_insert_with(|| g.port())
+            } else {
+                let join = g.port();
+                for &id in &fold.inputs {
+                    let value = *instance.values.entry(id).or_insert_with(|| g.port());
+                    g.flow(value, join);
+                }
+                join
+            };
+            let element = *instance.values.entry(fold.item).or_insert_with(|| g.port());
+            g.folds.push((container, element));
+        }
         match self.template.as_deref() {
             Some(t) => t.instantiate(g, &mut instance),
             None => instance.open(g, &self.ty, true),

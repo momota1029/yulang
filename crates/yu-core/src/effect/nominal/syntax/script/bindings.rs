@@ -79,10 +79,21 @@ impl Driver<'_> {
         self.effects.catalog.publish_imports(&module);
         // A value in the bundled module can re-export a method.
         self.effects.catalog.link_methods(&self.types)?;
+        // Library functions need open interfaces too. Run the same
+        // dependency pass before making their schemes available to users.
+        let mut functions = Vec::new();
         for item in items {
-            self.declare(&item)?;
+            if item.kind() == K::BindingStatement && super::super::modules::function(&item) {
+                let (name, value) = self.binding(&mut Env::default(), &item, None)?;
+                if let Some(f) = value.row_definition() {
+                    functions.push(f.clone());
+                }
+                self.globals.insert(name, value);
+            } else {
+                self.declare(&item)?;
+            }
         }
-        Ok(())
+        self.infer_rows(&mut functions)
     }
 
     pub(super) fn declare(&mut self, node: &Node) -> Check<()> {

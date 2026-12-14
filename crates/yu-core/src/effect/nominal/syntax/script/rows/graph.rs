@@ -29,6 +29,7 @@ pub(super) struct Graph {
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
     lists: HashMap<Id, Id>,
+    pub folds: Vec<(Id, Id)>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
     additions: Vec<Id>,
@@ -271,7 +272,7 @@ impl Graph {
         );
         // §5.8a. An unknown value still permits an effect method after
         // the field and role tiers. Leave string methods to their owner.
-        self.ports[i].arrow.is_none() && !lower.0.contains(Base::Str)
+        self.ports[i].arrow.is_none() && !lower.scalars.contains(Base::Str)
     }
 
     pub fn row(&mut self) -> Id {
@@ -409,6 +410,7 @@ impl Graph {
         if !width.finish(self) {
             return Some(false);
         }
+        self.resolve_ranges()?;
         let ok = self.solve_bounds()?;
         // Another default may have introduced a demand since the cut.
         if ok && self.product_bounds.keys().any(|&to| !self.free_leaf(to)) {
@@ -428,6 +430,7 @@ impl Graph {
         if shapes.close(self.pending.clone(), &self.spreads).is_none() {
             return self.product_conflict(&self.pending).then_some(false);
         }
+        self.resolve_folds(&mut shapes)?;
         // ListFlow.forced. Once an independent witness fixes + as
         // append, both transfers share the result's invariant center.
         if self.additions.iter().any(|&out| shapes.list(out).is_none()) {
@@ -531,6 +534,7 @@ impl Graph {
 #[cfg(test)]
 mod certificate;
 mod computation;
+mod folds;
 mod lists;
 mod project;
 mod routes;

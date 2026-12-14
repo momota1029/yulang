@@ -53,6 +53,17 @@ pub(super) enum Module {
 }
 
 impl Prelude {
+    // The qualified operation and all its prefix aliases have one
+    // nominal identity, even when their spellings differ.
+    pub(super) fn exit_operation(&self, owner: &str, name: &str) -> Option<&crate::effect::Mark> {
+        let op = &self.exports.acts.get(owner)?.operations.get(name)?.mark;
+        self.escapes
+            .operations
+            .values()
+            .any(|key| key == op)
+            .then_some(op)
+    }
+
     pub fn standard() -> Result<&'static Self, Diagnostic> {
         static LIB: OnceLock<Prelude> = OnceLock::new();
         if let Some(module) = LIB.get() {
