@@ -249,6 +249,29 @@ our visit (x: [ask] _) = h(4,x)
 visit (ask::get()+ask::get())`,
         [["h", "int -> 'a [ask, 'r] -> ['r] ('a, int)"], ["visit", "'a [ask, 'r] -> ['r] ('a, int)"]]],
 ];
+// Values agree. The weak variable spelling follows §7.2b. Both
+// consumers see the completed union even when one was checked first.
+const stored = [
+    [askState + `my h(n:int, x:[ask] _) = catch x:
+    ask::get(), k -> h(n, k n)
+our saved = h 1
+our a ()=saved (ask::get())
+a ()`, [["saved", "'_a [ask, 'r] -> ['r] ('_a | int)"], ["a", "() -> int"]]],
+    [`our plus x y=x+y
+our p=plus 1
+our a ()=p 2
+a ()`, [["plus", "'a -> 'a -> 'a where 'a: Add"], ["p", "('_a & float) -> ('_a | int)"], ["a", "() -> int"]]],
+    [`my choose x y = y
+our p=choose true
+our a ()=p 2
+our b ()=p true
+(a (), b ())`, [["p", "'_a -> ('_a | int | bool)"], ["a", "() -> int | bool"], ["b", "() -> int | bool"]]],
+    [`mod m:
+    my choose x y=y
+    pub p=choose 1
+our a ()=m::p 2
+a ()`, [["m::p", "'_a -> ('_a | int)"], ["a", "() -> int"]]],
+];
 const arithmetic = [
     `our twice x = x+x
 our repeat x = twice (twice x)
@@ -268,7 +291,7 @@ our ratio x y = x/y
 our show x = x.add
 (plus 1 3,same "abc",square 2,ratio 1 2,show 3 4)`,
 ];
-const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers,
+const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers, ...stored,
     ...arithmetic.map(source => [source, null])];
 for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
@@ -285,6 +308,23 @@ for (const [source, types, prefix = ""] of probes) {
     assert.equal(run(["run", "--print-roots"]), "run roots [" + values.join(", ") + "]\n", source);
     assert.equal(run(["check", "--types"]), expected.map(([k, v]) => k + ": " + v + "\n").join(""), source);
 }
+// §5.4. The older implementation lets a stored handler capture
+// both callbacks. Only the explicitly granted one is visible in Yulang3.
+const hygiene = askState + `my h(n:int,x:[ask] _) = catch x: ask::get(), k -> h(n,k n)
+our saved = h 1
+our pass (f:_ -> [ask] _) = saved (f ())
+our guard f = saved (f ())
+our get ()=ask::get()
+our a ()=pass get
+our b ()=guard get
+(a (),catch b (): ask::get(), k -> 42)`;
+assert.deepEqual(old.run(hygiene, "en").results.map(r => r.value), ["(1, 1)"]);
+const protectedCall = JSON.parse(playground.run(hygiene));
+assert.equal(protectedCall.error, null);
+assert.deepEqual(protectedCall.roots, ["(1, 42)"]);
+assert.deepEqual(protectedCall.types.slice(-2), [["a", "() -> int"], ["b", "() -> [ask] int"]]);
+assert.equal(execFileSync(cli, ["run", "--print-roots", "-"],
+    {encoding: "utf8", input: hygiene, timeout: 5000}), "run roots [(1, 42)]\n");
 // §3.6 explicitly changed the no-else result on 2026-11-04.
 for (const flag of [true, false]) {
     const source = "our test b = if b: 7\ntest " + flag;
@@ -299,7 +339,7 @@ for (const flag of [true, false]) {
         {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
 }
 playground.free();
-console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes");
+console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 1 §5.4 hygiene difference");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.
