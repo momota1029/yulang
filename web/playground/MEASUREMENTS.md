@@ -157,6 +157,47 @@ ROWS_PRODUCTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$
 timeout 80s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state
 ```
 
+### 省略可能な field と名前つき引数
+
+`ROWS_DEFAULTS=1` では、既定値が `ask::get()` である関数をもう一つの関数で
+包み、公開関数 256 個からそれぞれ呼ぶ。半数は先頭のレコードを省略し、
+残る半数は位置引数の後に `x=true` を渡す。各編集で全件の公開型と
+標準出力を検査した。公開関数自体の呼び出しはない。
+
+| 編集 1 回 (ms) | 変更前 `068fc057f` | 変更後 `391a1270e` |
+|---|---:|---:|
+| 省略と明示 | 11.13 (10.56–12.43) | 19.30 (15.50–23.75) |
+| レコード経由の循環 | 19.92 (16.33–23.15) | 20.94 (15.86–22.22) |
+| 直接呼び出す循環 | 14.90 (13.00–20.33) | 15.55 (13.16–18.84) |
+
+省略と明示の例は変更前が全件 `null`、変更後は `() -> [ask] int` と
+`() -> bool` が各 128 件となる。約 8 ms の差には新たに型を求める費用が含まれる。
+下の 2 例は前節と同じ入力で、変更前後の公開型は一致した。
+測定範囲は重なり、安定した時間差があるかは分からない。
+Wasm は 4,511,192 バイトから 4,620,348 バイトに増えた（約 2.4%）。
+
+状態を渡す handler は前節と同じ手順で比較した。編集は新版の方が短かった。
+`run` の結果にはばらつきがあり、旧版では VM だけを再実行できない。
+
+| 操作 | Yulang2 軽量版 (µs) | `391a1270e` (µs) |
+|---|---:|---:|
+| 編集 | 155436.15 (146806.44–172896.51) | 1978.88 (1846.71–3778.77) |
+| 同じ入力で run | 49.48 (45.97–51.87) | 20.57 (15.79–224.93) |
+| 同じ入力で rerun | — | 29.14 (26.71–263.79) |
+
+前節と同じ環境で、予熱 1 組の後に順番を変えて 3 組を測定した。
+1 組あたり編集 5 回、handler の再実行は各 32 回。4 プロセスで計 10.85 秒。
+`$before` は `068fc057f`、`$current` は `391a1270e` の Wasm ディレクトリを指す。
+型がまだ出ない基準ビルドには `$productsBase` に `148726512`、
+`$base` に `911ef13f9` を使った。
+
+```sh
+ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$current"
+ROWS_PRODUCTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$productsBase" "$before" "$current"
+timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$before" "$current"
+timeout 80s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state
+```
+
 ## 文字列の切り出しと設定ファイル
 
 新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。

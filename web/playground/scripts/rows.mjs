@@ -9,10 +9,20 @@ const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const count = 256;
 const products = process.env.ROWS_PRODUCTS === "1";
+const defaults = process.env.ROWS_DEFAULTS === "1";
+assert.ok(!products || !defaults);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const callee = products ? "f.run" : "f";
 const cycle = names.map((name, i) =>
     `our ${name} f x = if true: ${callee} x else: ${names[(i+1)%count]} f x`).join("\n");
+// Alternate omission and a later named field at independent uses of
+// the same forwarded scheme. No top-level call may specialize it.
+const program = defaults ? `act ask:
+    our get: () -> int
+my pick {x=ask::get()} y = x
+my relay r y = pick r y
+` + names.map((name, i) => `our ${name} () = relay(${i}${i % 2 ? ", x=true" : ""})`).join("\n")
+    : cycle;
 // Builds through 76622d3fb printed a marker even for direct returns.
 const legacy = Number(process.env.ROWS_LEGACY ?? 0);
 assert.ok(Number.isInteger(legacy) && legacy >= 0 && legacy < builds.length);
@@ -39,18 +49,20 @@ for (let sample = 0; sample <= 3; sample++) {
         assert.equal(JSON.parse(pg.run("say 0")).stdout, "0\n");
         let elapsed = 0;
         for (let edit = 1; edit <= 5; edit++) {
-            const source = cycle + "\nsay " + edit;
+            const source = program + "\nsay " + edit;
             const t = performance.now();
             const result = JSON.parse(pg.run(source));
             elapsed += performance.now() - t;
             assert.equal(result.error, null);
             assert.equal(result.cached, false);
             assert.equal(result.stdout, edit + "\n");
-            assert.deepEqual(result.types, names.map(name => [name, expected[i]]));
+            assert.deepEqual(result.types, names.map((name, j) => [name, defaults && i > 0
+                ? (j % 2 ? "() -> bool" : "() -> [ask] int")
+                : expected[i]]));
         }
         pg.free();
         const ms = elapsed / 5;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, ms}));
         if (sample) samples[i].push(ms);
     }
 }
