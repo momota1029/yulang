@@ -28,6 +28,37 @@ fn indexing_a_collector_preserves_its_residual_and_element() {
 }
 
 #[test]
+fn the_later_branch_runs_before_reading_the_first_answer() {
+    let src = format!(
+        "{COLLECT}
+our first (x:[nd] _)=(collect x)[0]
+act later:
+    our observe: () -> int
+our read ()=first (if nd::branch(): 42 else: later::observe())"
+    );
+    check(
+        &src,
+        &[
+            ("collect", TYPE),
+            ("first", "'a [nd, 'r] -> ['r] 'a"),
+            ("read", "() -> [later] int"),
+        ],
+    );
+    // Dropping the continuation bypasses the read. Both resumptions
+    // below must restore the list prefix and read 42 independently.
+    for (arm, expected) in [
+        ("99", "99"),
+        ("outer(k 99)", "42"),
+        ("outer(k 99)+outer(k 100)", "84"),
+    ] {
+        let run = format!(
+            "{src}\nmy outer(x:[later] _)=catch x: later::observe(),k -> {arm}\nouter (read())"
+        );
+        assert_eq!(compile(&run).run(&mut Vec::new(), 256).unwrap(), [expected]);
+    }
+}
+
+#[test]
 fn an_index_evaluates_both_operands_in_order() {
     let src = "act ask:
     our get: () -> int

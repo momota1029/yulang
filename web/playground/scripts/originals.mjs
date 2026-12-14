@@ -254,6 +254,9 @@ const handlers = [
     feed::push n, k -> {my y=n+2;h((\\_ -> f () + y),k (f ()))}
 ` + feedRun, feedTypes],
     [feedPayload + `our h(f,x:[feed] _)=catch x:
+    feed::push n, k -> {my y=[n];h((\\_ -> f () + y[0]),k (f ()))}
+` + feedRun, feedTypes],
+    [feedPayload + `our h(f,x:[feed] _)=catch x:
     feed::push n, k -> h((\\_ -> f () * 10 + n),k (f ()))
     v -> (v, f ())
 ` + feedRun, [["h", "(() -> ['e] ('a & int)) -> 'b [feed, 'r] -> ['e, 'r] ('b, ('a | int))"],
@@ -508,6 +511,36 @@ for (const [source, types, prefix = ""] of probes) {
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
 }
+// §3.2. The lightweight Y2 build loses the receiver row on a direct
+// index. Use its let-bound form for the value comparison. Running the
+// direct form with the outer resumption can trap that Wasm instance.
+const indexedSearch = `act nd:
+    our branch: () -> bool
+    our reject: () -> never
+our collect(x: [nd] _) = catch x:
+    nd::branch(), k -> collect(k true) + collect(k false)
+    nd::reject(), _ -> []
+    v -> [v]
+our first (x:[nd] _)=(collect x)[0]
+act later:
+    our observe: () -> int
+our read ()=first (if nd::branch(): 42 else: later::observe())`;
+const indexedTypes = [["collect", "'a [nd, 'r] -> ['r] list 'a"],
+    ["first", "'a [nd, 'r] -> ['r] 'a"], ["read", "() -> [later] int"]];
+const beforeIndex = old.run(indexedSearch, "en");
+assert.equal(beforeIndex.ok, true);
+assert.equal(beforeIndex.types.find(t => t.name === "read").ty, "() -> int");
+checkCurrent(indexedSearch, [], indexedTypes);
+for (const [arm, expected] of [["99", "99"], ["outer(k 99)", "42"], ["outer(k 99)+outer(k 100)", "84"]]) {
+    const direct = indexedSearch + `\nmy outer(x:[later] _)=catch x: later::observe(),k -> ${arm}\nouter (read())`;
+    const bound = direct.replace("(collect x)[0]", "{my ys=collect x; ys[0]}");
+    const baseline = old.run(bound, "en");
+    assert.equal(baseline.ok, true);
+    assert.equal(baseline.types.find(t => t.name === "read").ty, "() -> [later] int");
+    assert.deepEqual(baseline.results.map(r => r.value), [expected]);
+    checkCurrent(bound, [expected], indexedTypes);
+    checkCurrent(direct, [expected], indexedTypes);
+}
 // §§5.5 and 7.3. Both versions join the residuals. Only the selected
 // handler's grant matters at runtime, even when the arms are swapped.
 const choices = `act a:
@@ -658,6 +691,7 @@ playground.free();
 console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 6 §5.4 hygiene differences");
 console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
 console.log("Mixed choice: matching [a] rows and positional order, §5.5 runtime difference in both call styles");
+console.log("Collector index: 3 Y2 let-bound results match both Y3 forms, checked §3.2 receiver row difference");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.

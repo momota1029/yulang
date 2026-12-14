@@ -524,6 +524,14 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.elements_exact
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.collector
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.execution
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.stages
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.search_ok
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.handling
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.result
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.Read.frame
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.Read.seek
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.Read.agrees
+#print axioms Fresh.Effect.ScriptRows.CollectorCheck.Indexed.Read.exact
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Tree.run
 #print axioms Fresh.Effect.ScriptRows.Each.exact
 #print axioms Fresh.Effect.ScriptRows.Each.forwarded

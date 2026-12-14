@@ -100,6 +100,7 @@ import Fresh.ScriptSelectedLeast
 import Fresh.ScriptDisplay
 import Fresh.ScriptArithmetic
 import Fresh.ScriptOnce
+import Fresh.ScriptCollectorIndex
 import Fresh.ScriptColumns
 import Fresh.ScriptSuffix
 import Fresh.ScriptOrder

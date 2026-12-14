@@ -14,6 +14,7 @@ mod for_in;
 mod fresh;
 mod guard;
 mod host;
+mod indexed;
 mod once;
 mod payload;
 mod reentry;
@@ -50,6 +51,24 @@ impl Graph {
                     return None;
                 }
                 (id, element)
+            }
+            Ty::Output(..) => {
+                // A single read of a collected list. Do not accept a
+                // scalar result that bypasses its element center.
+                let &[(xs, key, read)] = self.reads.as_slice() else {
+                    return None;
+                };
+                let item = *self.lists.get(&xs)?;
+                let int = Bound::scalar(Base::Int);
+                if !folds.is_empty()
+                    || self.ports[key].lower != int
+                    || self.ports[key].upper != Some(int)
+                    || (item != read && self.ports[read].before != [item])
+                    || (read != a.output && self.ports[a.output].before != [read])
+                {
+                    return None;
+                }
+                (&a.output, output)
             }
             _ => return None,
         };
@@ -132,7 +151,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptCollectorIndex\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -231,6 +250,9 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
             )
             .unwrap();
         }
+        let (parent, _) = pick.split_once("::").unwrap();
+        let wrapper = format!("{defs}\nour first(x:[{parent}] _)=({name} x)[0]");
+        indexed::check(prelude, &mut proof, i, &wrapper, parent, &cases, graph);
     }
     check_iteration(prelude, &mut proof);
     once::check(prelude, &mut proof);

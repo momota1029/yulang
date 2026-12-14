@@ -21,6 +21,8 @@ impl Graph {
                 if let Some(element) = shapes.list(source) {
                     if let Some(key) = key {
                         self.require(key, Bound::scalar(Base::Int));
+                        #[cfg(test)]
+                        self.reads.push((source, key, item));
                     }
                     equations.push_back((element, item));
                     // The skeleton only determines the shape. Attach

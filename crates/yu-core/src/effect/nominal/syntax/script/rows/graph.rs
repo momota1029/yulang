@@ -32,6 +32,8 @@ pub(super) struct Graph {
     shared_rows: Vec<(Id, Id)>,
     #[cfg(test)]
     pub guards: Vec<Id>,
+    #[cfg(test)]
+    reads: Vec<(Id, Id, Id)>,
     ports: Vec<Port>,
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.

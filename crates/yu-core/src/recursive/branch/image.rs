@@ -51,6 +51,14 @@ fn no_initializers(count: &usize) -> bool {
 
 impl Image {
     #[cfg(all(test, feature = "syntax"))]
+    pub(crate) fn index_literal(&self, slot: usize) -> Option<usize> {
+        match self.bodies.get(self.public() + slot)?.code.as_slice() {
+            [Instruction::Push(super::Value::Num(i)), Instruction::Return] => i.try_into().ok(),
+            _ => None,
+        }
+    }
+
+    #[cfg(all(test, feature = "syntax"))]
     pub(crate) fn addition_operand(&self, slot: usize, left: usize) -> Option<usize> {
         use Instruction::*;
         let code = &self.bodies.get(self.public() + slot)?.code;
