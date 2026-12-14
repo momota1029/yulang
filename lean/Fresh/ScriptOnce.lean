@@ -110,6 +110,85 @@ theorem execution (r : Report) (ok : r.checksCollector s = true)
   rw [(ListFlow.unique_tail _ ok.1.2 ..).mp split, r.elements_exact ok.1.1.1,
     exact s r.mask input target P Q inhabited, Report.mask,ok.1.1.2]
 
+/-- Interpret the input [nd, 'r] as an upper bound. Neither raw
+    operation is required to occur. Rejection has no replies, so no
+    value is required of the dummy continuation in the trace carrier. -/
+def Action (P : α → Prop) : Trace n α → Prop
+  | .ret a => P a
+  | .ask o _ k =>
+    if o = raw s.reject then True
+    else if o = raw s.pick then Action P (k 0) ∧ Action P (k 1)
+    else input o ∧ ∀ i, Action P (k i)
+
+theorem tree (t : Tree) (P : Nat → Prop) :
+    Action s input P (t.action s) ↔ ∀ v ∈ t.answers, P v := by
+  have diff : raw (n := n) s.pick ≠ raw s.reject :=
+    fun e => s.distinct (congrArg Mark.key e)
+  induction t with
+  | value => simp [Tree.action,Action,Tree.answers]
+  | reject => simp [Tree.action,Action,Tree.answers]
+  | branch a b ia ib =>
+    rw [Tree.action,Action,ite_eq_right diff,ite_eq_left rfl,Tree.answers,List.forall_mem_append]
+    exact and_congr ia ib
+
+/-- This checks the whole input contract, allowing arbitrary signed
+    residuals. The ambient value universe needs a placeholder for a
+    continuation that is never invoked. P itself can be empty. -/
+theorem handling (r : Report) (ok : r.checksCollector s = true)
+    (P Q : α → Prop) (dummy : α) :
+    ((∀ o, r.forced input o → target o) ∧ r.elements P Q) ↔
+      ∀ t : Trace n α, Action s input P t → ∀ d, Fits s target Q d (start s r.mask t) := by
+  have split := r.collector s ok input
+  simp only [Report.checksCollector,Bool.and_eq_true,decide_eq_true_eq] at ok
+  have cut : r.forced input = Collect.infer s r.mask input := by
+    rw [Report.mask,ok.1.1.2]
+    exact (ListFlow.unique_tail _ ok.1.2 ..).mp split
+  have a : admit r.mask (raw (n := n) s.pick) = raw s.pick :=
+    (admit_raw ..).mpr ⟨rfl,by simp [Report.mask,ok.1.1.2,Permission.allows]⟩
+  have b : admit r.mask (raw (n := n) s.reject) = raw s.reject :=
+    (admit_raw ..).mpr ⟨rfl,by simp [Report.mask,ok.1.1.2,Permission.allows,ok.1.2]⟩
+  have diff : raw (n := n+1) s.reject ≠ raw s.pick :=
+    fun e => s.distinct (congrArg Mark.key e.symm)
+  rw [r.elements_exact ok.1.1.1]
+  constructor
+  · rintro ⟨keep,values⟩ t typed d
+    apply safe _ _ _ _ _ _ _ (by simp [Queue.view])
+    induction t with
+    | ret v => exact values _ typed
+    | ask o x k ih =>
+      rw [Action] at typed
+      rw [Collect.moveMarks,Ready]
+      split at typed
+      · rename_i e
+        simp [e,b,diff]
+      split at typed
+      · rename_i e
+        rw [e,a,ite_eq_left rfl]
+        exact ⟨ih 0 typed.1,ih 1 typed.2⟩
+      split
+      · exact ⟨ih 0 (typed.2 0),ih 1 (typed.2 1)⟩
+      split
+      · trivial
+      · rename_i miss pass
+        rw [release_admit]
+        rw [cut] at keep
+        exact ⟨keep _ ((Collect.residual ..).mpr ⟨typed.1,miss,pass⟩),
+          fun i => ih i (typed.2 i)⟩
+  · intro all
+    constructor
+    · intro o kept
+      have mem := split.1 o kept
+      have visible : Collect.passes s r.mask o := ((Collect.residual ..).mp (cut ▸ kept)).2
+      have left : o ≠ raw s.pick := fun e => split.2.2.1 (e ▸ kept)
+      have right : o ≠ raw s.reject := fun e => split.2.2.2 (e ▸ kept)
+      have probe := all (.ask o 0 fun _ => .ask (raw s.reject) 0 fun _ => .ret dummy)
+        (by simp [Action,left,right,mem]) 1
+      rw [start,Collect.moveMarks,run.eq_def] at probe
+      simp only [Collect.search,visible.1,visible.2,ite_false,Fits,release_admit] at probe
+      exact probe.1
+    · intro v hv
+      simpa only [start,Collect.moveMarks,run.eq_def,Fits] using all (.ret v) hv 1
+
 variable (exit : Key) (r : Each.Iteration)
 
 private theorem local_marks (ok : r.check s = true) :

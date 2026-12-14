@@ -451,6 +451,8 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Once.bind
 #print axioms Fresh.Effect.ScriptRows.Once.exact
 #print axioms Fresh.Effect.ScriptRows.Once.execution
+#print axioms Fresh.Effect.ScriptRows.Once.tree
+#print axioms Fresh.Effect.ScriptRows.Once.handling
 #print axioms Fresh.Effect.ScriptRows.Once.first
 #print axioms Fresh.Effect.ScriptRows.Once.iteration
 #print axioms Fresh.ScriptList.Columns.field
