@@ -460,6 +460,10 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Fold.Report.row_iff
 #print axioms Fresh.Effect.ScriptRows.Fold.Report.projected
 #print axioms Fresh.Effect.ScriptRows.Fold.Report.execution
+#print axioms Fresh.Effect.ScriptRows.ForIn.capture
+#print axioms Fresh.Effect.ScriptRows.ForIn.residual
+#print axioms Fresh.Effect.ScriptRows.ForIn.pending
+#print axioms Fresh.Effect.ScriptRows.ForIn.execution
 #print axioms Fresh.Effect.ScriptRows.Once.safe
 #print axioms Fresh.Effect.ScriptRows.Once.bind
 #print axioms Fresh.Effect.ScriptRows.Once.exact
