@@ -114,7 +114,7 @@ other()"#
             &[
                 ("pick", "{child?: 'a, run: 'b} -> ('a | {z: 'b})"),
                 (consumer, "{child?: {z: 'a}, run: 'b} -> ('b | 'a)"),
-                ("other", "() -> str"),
+                ("other", "() -> (str | {z: int})"),
             ],
         );
         assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["\"ok\""]);

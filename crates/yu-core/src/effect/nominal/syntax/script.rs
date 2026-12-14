@@ -373,7 +373,7 @@ impl Prelude {
             }
             d.infer_before_initializers(&mut open, &mut deferred)?;
             d.define_group(&mut group)?;
-            d.check_match_root(&item, position)?;
+            d.check_root(&item, position)?;
             if matches!(item.kind(), K::OperatorChain | K::ForStatement) {
                 let value = d.expr(&mut Env::at(position), &item)?;
                 if let Data::Inferred(expr) = value {
@@ -512,6 +512,8 @@ struct Driver<'a> {
     cells: Vec<Expr>,
     publish: Vec<Event>,
     globals: Env,
+    call_plans: HashMap<Node, bool>,
+    method_plans: HashMap<Node, usize>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,

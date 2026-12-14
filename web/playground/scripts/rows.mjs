@@ -13,7 +13,10 @@ const rerun = (resume || joins) && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
 const count = joins ? 16 : resume ? 32 : ranges ? 2 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
-const defaults = process.env.ROWS_DEFAULTS === "1";
+// Mode 1 compares pre-inference and presence-sensitive builds.
+// Mode 2 compares the latter against the arrow contract.
+const contract = process.env.ROWS_DEFAULTS === "2";
+const defaults = contract || process.env.ROWS_DEFAULTS === "1";
 const spreads = process.env.ROWS_SPREADS === "1";
 const children = process.env.ROWS_CHILDREN === "1";
 const linked = process.env.ROWS_MODULES === "1";
@@ -178,8 +181,8 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
                 ? records[j % records.length][1]
                 : children && i > 0
                 ? childCases[j % childCases.length][1]
-                : defaults && i > 0
-                ? (j % 2 ? "() -> bool" : "() -> [ask] int")
+                : defaults && (contract || i > 0)
+                ? (j % 2 ? (contract && i > 0 ? "() -> [ask] int | bool" : "() -> bool") : "() -> [ask] int")
                 : clauses && i > 0
                 ? clauseCases[j % clauseCases.length][1]
                 : fields && i > 0

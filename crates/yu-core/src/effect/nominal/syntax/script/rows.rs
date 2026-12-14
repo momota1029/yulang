@@ -159,7 +159,11 @@ impl Instance {
                 let result = g.port();
                 for part in parts {
                     let lower = self.open(g, part, true);
-                    g.flow(lower, result);
+                    if matches!(part, Ty::Product(..)) {
+                        g.alternative(lower, result);
+                    } else {
+                        g.flow(lower, result);
+                    }
                 }
                 result
             }
@@ -217,7 +221,11 @@ impl Instance {
                 let id = g.literal(*lower);
                 for i in inputs {
                     let from = *self.values.entry(*i).or_insert_with(|| g.port());
-                    g.flow(from, id);
+                    if *lower == Bound::default() {
+                        g.flow(from, id);
+                    } else {
+                        g.alternative(from, id);
+                    }
                 }
                 id
             }
@@ -270,12 +278,12 @@ impl Instance {
 }
 
 impl Driver<'_> {
-    pub(super) fn infer_rows(&self, group: &mut Vec<Rc<Definition>>) -> Check<()> {
+    pub(super) fn infer_rows(&mut self, group: &mut Vec<Rc<Definition>>) -> Check<()> {
         self.infer_group(group, None)
     }
 
     pub(super) fn infer_before_initializers(
-        &self,
+        &mut self,
         group: &mut Vec<Rc<Definition>>,
         deferred: &mut Vec<Rc<Definition>>,
     ) -> Check<()> {
@@ -283,7 +291,7 @@ impl Driver<'_> {
     }
 
     fn infer_group(
-        &self,
+        &mut self,
         group: &mut Vec<Rc<Definition>>,
         deferred: Option<&mut Vec<Rc<Definition>>>,
     ) -> Check<()> {
@@ -365,7 +373,7 @@ struct Schedule {
     edges: Vec<Vec<usize>>,
     changed: bool,
     // Two linked files may have a method at the same byte offset.
-    frozen: HashMap<(usize, u32), Handler>,
+    frozen: HashMap<(usize, u32), (usize, Handler)>,
 }
 
 impl Schedule {

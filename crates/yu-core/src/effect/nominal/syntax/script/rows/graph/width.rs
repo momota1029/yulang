@@ -238,6 +238,48 @@ impl Width {
 }
 
 impl Graph {
+    // Called after the common-field check failed. A width join can
+    // hide a field in one producer. A scalar | record union stores
+    // the same evidence in a structured lower bound.
+    pub(in super::super) fn possible_field(&self, id: Id, key: &Field) -> bool {
+        let mut found = false;
+        let mut inspect = |i| {
+            visit(
+                i,
+                |v| self.product_inputs.get(&v).map_or(&[], Vec::as_slice),
+                |v| {
+                    found |= self
+                        .products
+                        .get(&v)
+                        .is_some_and(|items| items.contains_key(key));
+                },
+            );
+        };
+        if self.products.contains_key(&id) {
+            inspect(id);
+        } else if !self.product_bounds.is_empty() {
+            visit(
+                id,
+                |v| &self.ports[v].before,
+                |v| {
+                    for &alt in self.product_bounds.get(&v).into_iter().flatten() {
+                        inspect(alt);
+                    }
+                },
+            );
+        }
+        found
+    }
+
+    // ScriptRows.Omission.exact. Width has propagated record demands
+    // from every target back to its argument, including through cycles.
+    // A product skeleton alone is not evidence of a record demand.
+    pub(in super::super) fn accepts_empty(&self, id: Id) -> Option<bool> {
+        self.required
+            .get(&id)
+            .map(|keys| keys.is_empty() && !product::tuple(&self.products[&id]))
+    }
+
     fn shadows(&self, id: Id, k: &Field) -> bool {
         self.spreads.get(&id).is_some_and(|s| s.fixed.contains(k))
     }

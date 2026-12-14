@@ -29,8 +29,11 @@ impl Driver<'_> {
         let call = Arguments::read(tail)?;
         let mut named = Fields::new();
         let mut positional = Vec::new();
-        let optional = callee.optional_head();
-        let mut inserted = call.named;
+        let plan = self.call_plans.get(tail).copied();
+        let optional = plan.is_none() && callee.optional_head();
+        // The inferred domain belongs to the whole call, even when a
+        // particular target also accepts arbitrary first arguments.
+        let mut inserted = call.named || plan == Some(true);
         for (key, arg) in call.items {
             if let Some(key) = key {
                 // Args.fields is left-biased. A hidden expression still runs.

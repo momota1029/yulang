@@ -65,12 +65,13 @@ impl Catalog {
         &self,
         name: &str,
         parents: impl Iterator<Item = u64>,
-    ) -> Option<rows::Handler> {
+    ) -> Option<(usize, rows::Handler)> {
         let id = *self.methods.names.get(name)?;
         match self.methods.scope.resolve(id, Some(&[]), parents) {
-            Selection::Unique(Target::Effect(_, i)) => {
-                self.row_handler(&self.methods.bodies[i as usize])
-            }
+            Selection::Unique(Target::Effect(_, i)) => Some((
+                i as usize,
+                self.row_handler(&self.methods.bodies[i as usize])?,
+            )),
             _ => None,
         }
     }
@@ -201,10 +202,20 @@ impl Driver<'_> {
             .iter()
             .filter(|q| !q.hidden.contains(&owner))
             .map(|q| catalog.ops[q.operation].mark.parent);
-        let spec = match catalog.methods.scope.resolve(name, Some(&[]), visible) {
-            Selection::Unique(Target::Effect(_, id)) => catalog.methods.bodies[id as usize].clone(),
-            Selection::Ambiguous => return Err(error(site, Cause::Ambiguous(identifier(site)?))),
-            _ => return Err(error(site, Cause::Unknown(identifier(site)?))),
+        // A default that can request the operation need not run in
+        // this particular instance. Keep the SCC's chosen method.
+        let spec = if let Some(&id) = self.method_plans.get(site) {
+            catalog.methods.bodies[id].clone()
+        } else {
+            match catalog.methods.scope.resolve(name, Some(&[]), visible) {
+                Selection::Unique(Target::Effect(_, id)) => {
+                    catalog.methods.bodies[id as usize].clone()
+                }
+                Selection::Ambiguous => {
+                    return Err(error(site, Cause::Ambiguous(identifier(site)?)));
+                }
+                _ => return Err(error(site, Cause::Unknown(identifier(site)?))),
+            }
         };
         if self.depth >= 64 {
             return Err(unsupported(site));

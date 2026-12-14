@@ -33,6 +33,7 @@ pub(in super::super::super) struct Handler {
 }
 
 pub(super) struct Dot {
+    pub node: Node,
     pub key: Field,
     pub in_arm: bool,
     pub owner: usize,
@@ -308,7 +309,8 @@ pub(super) fn resolve(
         let mut selected = Vec::new();
         let mut projected = false;
         for dot in dots {
-            if let Some(h) = schedule.frozen.get(&dot.site) {
+            if let Some((method, h)) = schedule.frozen.get(&dot.site) {
+                g.methods.push((dot.node.clone(), *method));
                 selected.push((dot, h.clone()));
                 continue;
             }
@@ -344,8 +346,15 @@ pub(super) fn resolve(
                 continue;
             }
             let parents = solved.known(dot.action, &d.effects.catalog);
-            if let Some(h) = d.effects.catalog.inferred_method(name, parents.into_iter()) {
-                schedule.frozen.insert(dot.site, h.clone());
+            if let Some((method, h)) = d.effects.catalog.inferred_method(name, parents.into_iter())
+            {
+                if solved.possible_field(dot.value, &dot.key) {
+                    schedule.invalid =
+                        Some(d.locate(&dot.node, error(&dot.node, Cause::Ambiguous(name.clone()))));
+                    return None;
+                }
+                g.methods.push((dot.node.clone(), method));
+                schedule.frozen.insert(dot.site, (method, h.clone()));
                 selected.push((dot, h));
             } else {
                 pending.push(dot);
@@ -361,6 +370,7 @@ pub(super) fn resolve(
                     && !value_method(d, name)
                     && !waiting.contains(&dot.action)
                     && solved.empty_receiver(dot.action)
+                    && solved.record_kind(dot.value) != Some(false)
                 {
                     g.require_field(dot.value, name.clone(), dot.result);
                     g.include(dot.action, dot.now);

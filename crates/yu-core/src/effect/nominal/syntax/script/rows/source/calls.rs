@@ -7,12 +7,6 @@ impl Source<'_, '_> {
         let call = apply::Arguments::read(tail).ok()?;
         let input = self.g.callable(f).input;
         let optional = self.g.automatic.contains(&input);
-        if !optional && !call.named {
-            for (_, arg) in call.items {
-                f = self.argument(f, &arg, now)?;
-            }
-            return Some(f);
-        }
         let mut fields = Product::new();
         let mut args = Vec::new();
         for (key, arg) in call.items {
@@ -39,11 +33,18 @@ impl Source<'_, '_> {
             f = self.g.call(f, record, None, now);
             return Some(self.g.positions(f, args, now, false));
         }
-        if let Some(record) = self.g.record_kind(args.first()?.0) {
+        // A projection or a join need not have its producer's domain
+        // yet. An explicit record always settles the plan immediately.
+        if let Some(record) = self.g.record_kind(args.first()?.0)
+            && (record || optional)
+        {
+            self.g.plans.push((tail.clone(), !record));
             return Some(self.g.positions(f, args, now, !record));
         }
         let result = self.g.port();
         self.g.pending_calls.push(defaults::Pending {
+            site: tail.clone(),
+            input,
             callee: f,
             args,
             now,

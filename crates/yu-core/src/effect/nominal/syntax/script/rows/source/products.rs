@@ -181,17 +181,7 @@ pub(super) fn bind(
 impl Source<'_, '_> {
     pub(super) fn defaults(&mut self, defaults: &[Fallback]) -> Option<()> {
         for fallback in defaults {
-            let mut src = Source {
-                params: &fallback.scope,
-                position: self.position,
-                d: self.d,
-                locals: self.locals,
-                g: self.g,
-                dots: self.dots,
-                owner: self.owner,
-                in_arm: self.in_arm,
-                schedule: self.schedule,
-            };
+            let mut src = self.scoped(&fallback.scope);
             let v = src.expr(&fallback.body, fallback.effects)?;
             self.g.flow(v, fallback.value);
         }

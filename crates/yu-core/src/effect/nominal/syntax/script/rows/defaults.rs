@@ -1,6 +1,6 @@
-//! §§3.3, 3b.3. Store the fallback as an open connection between two
-//! thunks. Its result and its immediate row travel together. A partial
-//! application pays the row at the stage that binds the record.
+//! §§3.3, 3b.3, 4.3. A pattern default contributes its value and row
+//! at the stage that binds the record. Spread lookups retain an open
+//! condition until the field layout is known.
 use super::*;
 
 #[derive(Debug)]
@@ -24,8 +24,8 @@ pub(super) struct Choice<T> {
     // Pattern defaults carry their immediate row on a private arrow.
     // A spread can have a function payload without this extra layer.
     pub thunk: bool,
-    // None: some path definitely lacks the field. An empty disjunction
-    // means every path supplies it. Otherwise retain the open sources.
+    // None: unconditional lower bound. An empty disjunction means every
+    // path supplies a spread field. Otherwise retain the open sources.
     pub missing: Option<Vec<(Id, Field)>>,
     pub from: T,
     pub to: T,
@@ -39,6 +39,8 @@ pub(super) struct Template {
 
 #[derive(Clone)]
 pub(super) struct Pending {
+    pub site: Node,
+    pub input: Id,
     pub callee: Id,
     pub args: Vec<(Id, Option<Id>)>,
     pub now: Id,
@@ -66,22 +68,29 @@ impl Template {
                     .map(|(id, k)| Some((*instance.records.get(id)?, k.clone())))
                     .collect::<Option<Vec<_>>>()
             });
-            if missing.is_none() {
-                g.flow(from, to);
-            } else {
-                g.defaults.push(Choice {
-                    thunk: link.thunk,
-                    missing,
-                    from,
-                    to,
-                });
-            }
+            g.defaults.push(Choice {
+                thunk: link.thunk,
+                missing,
+                from,
+                to,
+            });
         }
         root
     }
 }
 
 impl Graph {
+    // A variable in 'a | int may itself be a record. Reopen its
+    // lower bound without imposing its shape on the other summand.
+    pub fn alternative(&mut self, from: Id, to: Id) {
+        self.defaults.push(Choice {
+            thunk: false,
+            missing: None,
+            from,
+            to,
+        });
+    }
+
     pub fn positions(
         &mut self,
         mut f: Id,
@@ -126,16 +135,33 @@ impl Graph {
         self.optional.entry(record).or_default().insert(key.clone());
         self.defaults.push(Choice {
             thunk: conditional_row.is_some(),
-            missing: Some(vec![(record, key)]),
+            // A pattern default contributes both bounds to the arrow
+            // regardless of which fields a future caller supplies. Only
+            // spread lookup (no thunk) depends on the actual layout.
+            missing: conditional_row.is_none().then(|| vec![(record, key)]),
             from,
             to,
         });
         value
     }
 
+    fn resolve_call(&mut self, call: Pending, insert: bool) {
+        self.plans.push((call.site, insert));
+        let out = self.positions(call.callee, call.args, call.now, insert);
+        self.flow(out, call.result);
+    }
+
     pub fn solve(&mut self) -> Option<bool> {
         let mut pending = std::mem::take(&mut self.pending_calls);
+        if self.products.is_empty() && self.automatic.is_empty() {
+            for call in pending {
+                self.resolve_call(call, false);
+            }
+            return self.solve_defaults();
+        }
         while !pending.is_empty() {
+            // Solve the formal and actual independently. Adding the
+            // ordinary argument edge first could rule out omission.
             let mut probe = self.clone();
             if !probe.solve_defaults()? {
                 return Some(false);
@@ -143,15 +169,33 @@ impl Graph {
             let count = pending.len();
             let mut later = Vec::new();
             for call in pending {
-                if let Some(record) = probe.record_kind(call.args[0].0) {
-                    let out = self.positions(call.callee, call.args, call.now, !record);
-                    self.flow(out, call.result);
-                } else {
-                    later.push(call);
+                match probe.accepts_empty(call.input) {
+                    Some(true) => match probe.record_kind(call.args[0].0) {
+                        Some(record) => self.resolve_call(call, !record),
+                        None => later.push(call),
+                    },
+                    Some(false) => self.resolve_call(call, false),
+                    None if probe.record_kind(call.input) == Some(false) => {
+                        self.resolve_call(call, false);
+                    }
+                    None => later.push(call),
                 }
             }
             if count == later.len() {
-                return None;
+                // An unconstrained callback imposes no leading record.
+                // Keep calls with a known optional domain suspended.
+                let mut waiting = Vec::new();
+                for call in later {
+                    if probe.accepts_empty(call.input) == Some(true) {
+                        waiting.push(call);
+                    } else {
+                        self.resolve_call(call, false);
+                    }
+                }
+                if count == waiting.len() {
+                    return None;
+                }
+                later = waiting;
             }
             pending = later;
         }
@@ -159,6 +203,11 @@ impl Graph {
     }
 
     fn solve_defaults(&mut self) -> Option<bool> {
+        if self.products.is_empty() {
+            for d in std::mem::take(&mut self.defaults) {
+                self.flow(d.from, d.to);
+            }
+        }
         if self.defaults.is_empty() {
             return self.solve_inner();
         }

@@ -37,6 +37,8 @@ pub(super) struct Graph {
     product_bounds: HashMap<Id, Vec<Id>>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
+    pub plans: Vec<(Node, bool)>,
+    pub methods: Vec<(Node, usize)>,
     required: HashMap<Id, HashSet<Field>>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
@@ -86,7 +88,7 @@ impl Graph {
             None
         };
         let (source, target) = thunks.map_or((d.from, d.to), |(a, b)| (a.output, b.output));
-        if d.missing.is_none() || !open.products.contains_key(&source) || !open.free_leaf(target) {
+        if !open.products.contains_key(&source) || !open.free_leaf(target) {
             self.flow(d.from, d.to);
             return;
         }
@@ -137,6 +139,22 @@ impl Graph {
         let i = self.port();
         self.ports[i].lower = x;
         i
+    }
+
+    // As for a reopened 'a | int, keep a possible structural branch
+    // separate when the other branch already contributes a scalar.
+    pub fn join_values(&mut self, left: Id, right: Id) -> Id {
+        let out = self.port();
+        for (source, other) in [(left, right), (right, left)] {
+            if self.ports[other].lower != Bound::default()
+                && self.ports[source].lower == Bound::default()
+            {
+                self.alternative(source, out);
+            } else {
+                self.flow(source, out);
+            }
+        }
+        out
     }
 
     // A declared scalar payload or literal can fix the comparison's

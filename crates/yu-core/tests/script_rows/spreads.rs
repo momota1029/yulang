@@ -233,7 +233,7 @@ our test () = read {x:"ok",}"#,
             ("f", "{..} -> {p: bool, ..}"),
             ("g", "{x?: 'a} -> ('a | int)"),
             ("read", "{x?: 'a, ..} -> ('a | int)"),
-            ("test", "() -> str"),
+            ("test", "() -> int | str"),
         ],
     );
 }

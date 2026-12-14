@@ -13,11 +13,11 @@ use super::super::product as syntax;
 pub(in super::super) use handler::{Arm, Clause, Handler};
 
 impl Driver<'_> {
-    // Closed matches and value initializers have no SCC of their own.
-    // Check record patterns at the source type, before specialization
-    // can make an optional field appear mandatory at one particular call.
-    pub(in super::super) fn check_match_root(
-        &self,
+    // Closed expressions and value initializers have no SCC. Fix
+    // pattern requirements, argument positions and selection against
+    // the inferred types before specializing a particular invocation.
+    pub(in super::super) fn check_root(
+        &mut self,
         item: &Node,
         position: Option<usize>,
     ) -> Check<()> {
@@ -31,15 +31,21 @@ impl Driver<'_> {
             }
             _ => return Ok(()),
         };
-        let Ok(root) = super::super::super::expressions::strip(&chain).and_then(|n| single(&n))
-        else {
+        let root = if let Ok(root) =
+            super::super::super::expressions::strip(&chain).and_then(|n| single(&n))
+            && matches!(root.kind(), K::CaseExpression | K::CatchExpression)
+            && root.descendants().any(|n| n.kind() == K::RecordPattern)
+        {
+            root
+        } else if chain.descendants().any(|n| match n.kind() {
+            K::FieldTail => identifier(&n).is_ok_and(|k| self.effects.catalog.has_method(&k)),
+            K::CallTail => n.first_child().is_some(),
+            _ => false,
+        }) {
+            chain
+        } else {
             return Ok(());
         };
-        if !matches!(root.kind(), K::CaseExpression | K::CatchExpression)
-            || !root.descendants().any(|n| n.kind() == K::RecordPattern)
-        {
-            return Ok(());
-        }
         let mut g = Graph::default();
         let now = g.row();
         let mut schedule = Schedule::default();
@@ -66,12 +72,16 @@ impl Driver<'_> {
         if valid == Some(false) {
             return Err(self.locate(&root, mismatch(&root)));
         }
+        if valid == Some(true) {
+            self.call_plans.extend(g.plans);
+            self.method_plans.extend(g.methods);
+        }
         Ok(())
     }
 }
 
 pub(super) fn component(
-    d: &Driver<'_>,
+    d: &mut Driver<'_>,
     fs: &[&Definition],
     schedule: &mut Schedule,
 ) -> Option<Check<Vec<Scheme>>> {
@@ -228,11 +238,15 @@ pub(super) fn component(
     if fs.len() > 1 {
         g.collapse_cycles();
     }
-    bodies
+    let schemes = bodies
         .into_iter()
         .map(|(_, _, _, root, _)| g.generalize(root))
-        .collect::<Option<Vec<_>>>()
-        .map(Ok)
+        .collect::<Option<Vec<_>>>()?;
+    // Publish only decisions of the completed SCC, never those of
+    // speculative method or shape probes.
+    d.call_plans.extend(g.plans);
+    d.method_plans.extend(g.methods);
+    Some(Ok(schemes))
 }
 
 pub(in super::super) fn annotation(ty: &Node) -> Option<Node> {
@@ -278,7 +292,21 @@ struct Source<'a, 'lib> {
     schedule: &'a mut Schedule,
 }
 
-impl<'a> Source<'a, '_> {
+impl<'a, 'lib> Source<'a, 'lib> {
+    fn scoped<'b>(&'b mut self, params: &'b HashMap<String, Id>) -> Source<'b, 'lib> {
+        Source {
+            d: self.d,
+            position: self.position,
+            locals: self.locals,
+            params,
+            g: self.g,
+            dots: self.dots,
+            in_arm: self.in_arm,
+            owner: self.owner,
+            schedule: self.schedule,
+        }
+    }
+
     // A missing computed value may become available in source order.
     // A failed path or ambiguous import cannot become a valid scheme.
     fn resolve(&mut self, name: &str, site: &Node) -> Option<&'a Data> {
@@ -317,6 +345,19 @@ impl<'a> Source<'a, '_> {
             K::CaseExpression => self.product_case(n, now),
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
+            K::LambdaExpression => {
+                // A strict unary lambda delays its entire body, including
+                // a first-stage default in \x -> h({}, x). Captures keep
+                // their original ports and the binder shadows only here.
+                let name = identifier(n).ok()?;
+                let body = single(n).ok()?;
+                let input = self.g.port();
+                let latent = self.g.row();
+                let mut env = self.params.clone();
+                env.insert(name, input);
+                let output = self.scoped(&env).expr(&body, latent)?;
+                Some(self.g.arrow(input, output, latent))
+            }
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
             K::FloatLiteral => Some(self.g.literal(Bound::scalar(Base::Float))),
@@ -330,12 +371,9 @@ impl<'a> Source<'a, '_> {
                 let (test, left, right) = condition::split_if(n).ok()?;
                 let bit = self.expr(&test, now)?;
                 self.g.require(bit, Bound::scalar(Base::Bool));
-                let out = self.g.port();
-                for n in [left, right] {
-                    let x = self.expr(&n, now)?;
-                    self.g.flow(x, out);
-                }
-                Some(out)
+                let left = self.expr(&left, now)?;
+                let right = self.expr(&right, now)?;
+                Some(self.g.join_values(left, right))
             }
             _ => None,
         }
@@ -356,17 +394,6 @@ impl<'a> Source<'a, '_> {
                 return None;
             }
             let item = single(&stmt).ok()?;
-            let mut local = Source {
-                d: self.d,
-                position: self.position,
-                locals: self.locals,
-                params: &env,
-                g: self.g,
-                dots: self.dots,
-                in_arm: self.in_arm,
-                owner: self.owner,
-                schedule: self.schedule,
-            };
             if item.kind() == K::BindingStatement {
                 // A local function has its own parameter scope. Its
                 // body cannot be resolved as a value initializer.
@@ -386,13 +413,13 @@ impl<'a> Source<'a, '_> {
                 {
                     return None;
                 }
-                let id = local.expr(&rhs, now)?;
+                let id = self.scoped(&env).expr(&rhs, now)?;
                 let mut defaults = Vec::new();
                 products::bind(self.g, &mut env, &pattern, id, now, &mut defaults)?;
                 self.defaults(&defaults)?;
                 result = None;
             } else {
-                result = Some(local.expr(&item, now)?);
+                result = Some(self.scoped(&env).expr(&item, now)?);
             }
         }
         result
@@ -500,6 +527,7 @@ impl<'a> Source<'a, '_> {
             self.dots.push(handler::Dot {
                 owner: self.owner,
                 site: (self.owner, field.text_range().start().into()),
+                node: field.clone(),
                 key,
                 in_arm: self.in_arm,
                 action,

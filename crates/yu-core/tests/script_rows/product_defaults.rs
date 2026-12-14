@@ -134,7 +134,7 @@ f {child:{flag:false,},}";
 }
 
 #[test]
-fn a_suspended_sibling_preserves_the_known_test_and_conditional_row() {
+fn a_suspended_sibling_preserves_the_known_test_and_static_row() {
     for form in ["case", "catch"] {
         let src = format!(
             "act q:
@@ -151,7 +151,7 @@ catch absent (): q::ask(), k -> k 2 + k 3"
             &src,
             &[
                 ("pick", "{child?: {flag: bool, n: 'a}} -> [q] ('a | int)"),
-                ("some", "() -> int"),
+                ("some", "() -> [q] int"),
                 ("absent", "() -> [q] int"),
             ],
             &["7", "5"],

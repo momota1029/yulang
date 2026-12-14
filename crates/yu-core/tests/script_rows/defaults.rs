@@ -1,5 +1,5 @@
-//! §§3.3, 3b.3. Presence selects both the value and the effects of a
-//! default. Check the public signature before and after instantiation.
+//! §§3.3, 3b.3. A caller sees the entire arrow. Presence selects the
+//! value and effects of the default only at execution time.
 use super::*;
 
 const ASK: &str = "act ask:
@@ -21,9 +21,9 @@ a() 0"
         src,
         &[
             ("pick", "{x?: 'a} -> [ask] any -> ('a | int)"),
-            ("a", "() -> any -> bool"),
+            ("a", "() -> [ask] any -> int | bool"),
             ("part", "() -> [ask] any -> int"),
-            ("later", "{x: 'a} -> (any -> 'a, 'a)"),
+            ("later", "{x: 'a} -> [ask] (any -> ('a | int), 'a)"),
         ],
     );
     assert_eq!(
@@ -33,7 +33,7 @@ a() 0"
 }
 
 #[test]
-fn a_record_default_keeps_its_effect_at_the_binding_stage_only_on_absence() {
+fn a_record_default_contributes_its_row_and_record_lower_even_when_supplied() {
     let src = &format!(
         r#"{ASK}our pick {{child={{x:ask::get(),}}}} y = child
 our skip () = pick(child=true)
@@ -49,11 +49,11 @@ skip() 0"#
         src,
         &[
             ("pick", "{child?: 'a} -> [ask] any -> ('a | {x: int})"),
-            ("skip", "() -> any -> bool"),
+            ("skip", "() -> [ask] any -> (bool | {x: int})"),
             ("part", "() -> [ask] any -> {x: int}"),
             ("relay", "{child?: 'a} -> any -> [ask] ('a | {x: int})"),
             ("missing", "() -> [ask] int"),
-            ("supplied", "() -> str"),
+            ("supplied", "() -> [ask] (str | {x: int})"),
         ],
     );
     assert_eq!(
@@ -73,7 +73,7 @@ right()"#;
         src,
         &[
             ("read", "{name: 'a} -> {child?: {name: 'b}} -> ('a | 'b)"),
-            ("left", "() -> bool"),
+            ("left", "() -> str | bool"),
             ("right", "() -> str"),
         ],
     );
@@ -107,8 +107,8 @@ e()"
             ("pick", "{x?: 'a} -> [ask] any -> ('a | int)"),
             ("relay", "{x?: 'a} -> any -> [ask] ('a | int)"),
             ("v", "() -> [ask] int"),
-            ("e", "() -> bool"),
-            ("delay", "{x: 'a} -> (any -> 'a, 'a)"),
+            ("e", "() -> [ask] int | bool"),
+            ("delay", "{x: 'a} -> (any -> [ask] ('a | int), 'a)"),
         ],
     );
     assert_eq!(
@@ -157,8 +157,8 @@ h()"#;
         src,
         &[
             ("pick", "{x?: 'a, y?: 'b} -> ('a | 'b | int)"),
-            ("f", "() -> bool"),
-            ("g", "() -> str"),
+            ("f", "() -> int | bool"),
+            ("g", "() -> int | str"),
             ("h", "() -> int"),
         ],
     );
@@ -183,7 +183,7 @@ outer (two())"
         src,
         &[
             ("callback", "{f: int -> ['e] 'a, x?: 'b} -> ['e] ('b | 'a)"),
-            ("one", "() -> bool"),
+            ("one", "() -> [ask] int | bool"),
             ("two", "() -> [ask] int"),
             ("three", "(int -> ['e] 'a) -> ['e] 'a"),
         ],
@@ -237,7 +237,7 @@ outer (supplied())"
                 "(int -> ['e] 'a) -> {x?: 'b} -> ['e] ('a | 'b | int)",
             ),
             ("missing", "() -> [ask] int"),
-            ("supplied", "() -> int | bool"),
+            ("supplied", "() -> [ask] int | bool"),
         ],
     );
     assert_eq!(
@@ -264,8 +264,8 @@ passthrough()"
         &[
             ("read", "{x?: 'a} -> [ask] ('a | int)"),
             ("keep", "{x?: 'a} -> [ask] {x?: 'a}"),
-            ("get", "() -> str"),
-            ("passthrough", "() -> str"),
+            ("get", "() -> [ask] int | str"),
+            ("passthrough", "() -> [ask] str"),
         ],
     );
     assert_eq!(
@@ -308,7 +308,7 @@ outer (bad())"
             ("w", "{x?: 'a} -> [ask] ('a | int)"),
             ("a", "{x?: 'a} -> [ask] ('a | int)"),
             ("b", "{x?: 'a} -> [ask] ('a | int)"),
-            ("good", "() -> bool"),
+            ("good", "() -> [ask] int | bool"),
             ("bad", "() -> [ask] int"),
         ],
     );
@@ -372,14 +372,32 @@ outer (v())"
         src,
         &[
             ("choose", "{width?: 'a} -> [ask] any -> ('a | int)"),
-            ("v", "() -> [ask] bool"),
+            ("v", "() -> [ask] int | bool"),
         ],
     );
     assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["99"]);
 }
 
 #[test]
-fn select_a_method_only_after_resolving_default_presence() {
+fn supplying_the_field_cannot_narrow_the_arrow() {
+    for body in [
+        "our bad () : [] _ = h(2,n=true)",
+        "our bad () : bool = h(2,n=true)",
+        "our bad () = if h(2,n=true): 1 else: 0",
+        "if h(2,n=true): 1 else: 0",
+    ] {
+        let src = format!("{ASK}my h {{n=ask::get()}} x=n\n{body}");
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("accepted {body}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{body}");
+    }
+}
+
+#[test]
+fn a_field_on_only_one_alternative_conflicts_with_an_effect_method() {
     let src = "act p:
     our get: () -> int
     our stop(x: [p] _) = catch x:
@@ -388,9 +406,11 @@ fn select_a_method_only_after_resolving_default_presence() {
 our pick {x=p::get()} = x
 our via r = pick r
 our stop_missing () = (via {}).stop
-our stop_field () = (via {x: {stop: 23,},}).stop
+our stop_scalar () = (via {x: 23,}).stop
+our explicit () = p::stop (via {x: {stop: 23,},})
 stop_missing()
-stop_field()";
+stop_scalar()
+my _ = explicit()";
     let pick = "{x?: 'a} -> [p] ('a | int)";
     check(
         src,
@@ -398,10 +418,51 @@ stop_field()";
             ("pick", pick),
             ("via", pick),
             ("stop_missing", "() -> int"),
-            ("stop_field", "() -> int"),
+            ("stop_scalar", "() -> int"),
+            ("explicit", "() -> (int | {stop: int})"),
         ],
     );
     assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["42", "23"]);
+    let defs = src.split("our stop_missing").next().unwrap();
+    for prefix in ["", "our bad () = "] {
+        for receiver in [
+            "via {x: {stop: 23,},}",
+            "if true: ({stop:23,}) else: p::get()",
+            "if true: p::get() else: ({stop:23,})",
+            "if true: ({stop:23,}) else: ({x:p::get(),})",
+        ] {
+            let bad = format!("{defs}{prefix}({receiver}).stop");
+            let err = Prelude::standard()
+                .unwrap()
+                .compile_script(bad.clone().into())
+                .err()
+                .unwrap_or_else(|| panic!("accepted {bad}"));
+            assert_eq!(err.cause, Cause::Ambiguous("stop".into()), "{bad}");
+            assert_eq!(&bad[err.range], ".stop");
+        }
+    }
+    // Even with no operation sent at runtime the selected method runs
+    // its ordinary return arm. A common field still wins over the method.
+    let defs = defs.replace("v -> v", "v -> 9");
+    let source = format!(
+        "{defs}our typed () = (pick {{x:23,}}).stop
+our field () = (if true: ({{stop:23,}}) else: ({{stop:p::get(),}})).stop
+typed()
+catch field(): p::get(), k -> 42"
+    );
+    check(
+        &source,
+        &[
+            ("pick", pick),
+            ("via", pick),
+            ("typed", "() -> int"),
+            ("field", "() -> [p] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["9", "23"]
+    );
 }
 
 #[test]

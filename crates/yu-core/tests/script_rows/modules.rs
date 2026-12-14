@@ -264,7 +264,7 @@ keep()"#;
             ("r::add", "{x?: 'a, ..} -> {x: ('a | int), ..}"),
             ("r::get", "{x?: 'a} -> any -> ('a | int)"),
             ("missing", "() -> int"),
-            ("supplied", "() -> bool"),
+            ("supplied", "() -> int | bool"),
             ("keep", "() -> str"),
         ],
     );

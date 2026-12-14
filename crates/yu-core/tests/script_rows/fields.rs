@@ -151,7 +151,7 @@ our f x = catch ({my y = q::take x; {res:y,}}):
 }
 
 #[test]
-fn record_case_default_is_conditional_at_instantiation() {
+fn record_case_default_keeps_its_static_row_at_instantiation() {
     let src = "act ask:
     our get: () -> int
 our f r = case r: {x = ask::get()} -> x
@@ -163,7 +163,7 @@ catch h (): ask::get(),k -> k 8";
         src,
         &[
             ("f", "{x?: 'a} -> [ask] ('a | int)"),
-            ("g", "() -> int"),
+            ("g", "() -> [ask] int"),
             ("h", "() -> [ask] int"),
         ],
     );

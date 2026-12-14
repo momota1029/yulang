@@ -70,7 +70,7 @@ assert.deepEqual(defaults.types, [
     ["pick", "{x?: 'a} -> [ask] any -> ('a | int)"],
     ["relay", "{x?: 'a} -> any -> [ask] ('a | int)"],
     ["missing", "() -> [ask] int"],
-    ["explicit", "() -> bool"],
+    ["explicit", "() -> [ask] int | bool"],
 ]);
 assert.deepEqual(defaults.roots, ["99", "true", "1", "1"]);
 const spread = run(`our with_port r = {..r, port:8080}

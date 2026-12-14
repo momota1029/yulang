@@ -276,7 +276,24 @@ impl Driver<'_> {
                 value
             };
             let source = self.port(value, site)?;
-            self.finish_arm(owner, source, &mut results);
+            // Keep all symbol and closure alternatives for subsequent
+            // pattern checks. A scalar and a product have no common VM
+            // slot. A disjoint return from an unreachable operation
+            // needs no such slot. Late recursive sends are in action.
+            let disjoint = matches!(
+                (wrapped, source),
+                (Port::Product(_), Port::Scalar(_)) | (Port::Scalar(_), Port::Product(_))
+            );
+            if disjoint
+                && !action
+                    .iter()
+                    .any(|q| q.operation == *id && !q.hidden.contains(&owner))
+            {
+                // Finish itself would write to the incompatible slot.
+                self.emit_control(Control::Pass(owner));
+            } else {
+                self.finish_arm(owner, source, &mut results);
+            }
             if !miss.is_empty() {
                 for jump in miss {
                     self.patch(jump);

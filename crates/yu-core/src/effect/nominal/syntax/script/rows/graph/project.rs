@@ -322,10 +322,7 @@ impl Boundary {
                         })
                         .collect(),
                     optional: g.optional.get(&i).cloned().unwrap_or_default(),
-                    auto: g.automatic.contains(&i)
-                        || !pos
-                            && g.required.get(&i).is_some_and(HashSet::is_empty)
-                            && g.optional.get(&i).is_some_and(|keys| !keys.is_empty()),
+                    auto: !pos && g.accepts_empty(i) == Some(true),
                 }),
             )
         } else if pos {

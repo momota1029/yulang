@@ -131,7 +131,7 @@ our pair ((f,g)) x = f (g x)
 中の関数を再利用できるのは、捕捉した環境と許可が変わらない場合に限る。
 
 省略可能な field の[既定値と名前つき引数](../crates/yu-core/tests/script_rows/defaults.rs)
-では、既定値が必要になる条件を型スキームに残す。
+では、関数の型に既定値の型と effect を含める。
 
 ```yulang
 act ask:
@@ -145,9 +145,18 @@ our explicit () = relay(2, x=true)
 `pick` は `{x?: 'a} -> [ask] any -> ('a | int)` となる。
 `pick {}` で部分適用した時点で既定値を評価するので、`ask` は最初の矢印に付く。
 一方、`relay` は `y` まで受け取ってから `pick` を呼ぶ。
-`missing` は `() -> [ask] int`、`explicit` は `() -> bool` となる。
+`missing` は `() -> [ask] int`、`explicit` は `() -> [ask] int | bool` となる。
+`explicit()` は `true` を返し、`get` は呼ばない。同じ矢印型の関数は本体で
+`get` を呼ぶこともできるので、引数を明示しただけでは静的な行を狭めない。
 先頭の位置引数がレコードかどうか、同じ再帰グループ内の制約でも決まらないときは、
 空のレコードを補うかどうかの判定を保留する。
+
+`my f g = g(2)` は `(int -> ['e] 'a) -> ['e] 'a` となる。
+`pick(2)` には空のレコードを補えるが、`f pick` は引数の型が合わない。
+`f (pick {})` なら関数を渡す前に一度、`f (\x -> pick({}, x))` なら
+渡した関数を呼ぶたびに既定値を評価する。
+[高階の呼び出しのテスト](../crates/yu-core/tests/script_rows/joined_callbacks.rs)と
+[矢印から保証できる上界の証明](../lean/Fresh/ScriptCallContract.lean)を参照。
 
 型がまだ分からないレコードも[展開](../crates/yu-core/tests/script_rows/spreads.rs)できる。
 
@@ -200,8 +209,9 @@ catch q(): ask::get(), k -> 99
 catch q(): ask::get(), k -> k 99
 ```
 
-`p` は `() -> int` で、結果は `7` になる。
-`q` は `() -> [ask] int` で、レコードの構築中に `ask::get()` を呼ぶ。
+`p` と `q` はともに `() -> [ask] int` となる。
+`p()` は既定値を評価せず `7` を返す。
+`q()` はレコードの構築中に `ask::get()` を呼ぶ。
 最初の `catch` では腕が継続を再開せず `99` を返す。
 最後の `catch` では `99` で再開する。構築を終えると先に渡した `width` が
 残るため、結果は `7` になる。
@@ -213,9 +223,21 @@ catch q(): ask::get(), k -> k 99
 公開型が狭くなる。[名前と既定値のテスト](../crates/yu-core/tests/script_rows/dependencies.rs)
 でこの違いを検査している。
 
-以上はパターンや式から推論する型である。通常のスクリプトでは、
-`r: {width?: int}` と直接書く引数の型検査や、`case` で必須の field が
-ないときに次の腕へ進む処理はまだ使えない。
+省略可能な field は引数に直接注釈できる。
+
+```yulang
+our pick (r: {width?: int}) = case r:
+    {width} -> width
+    {} -> 0
+pick {}
+pick {width: 3,}
+```
+
+`width` がなければ次の腕に進むため、結果は順に `0`、`3` となる。
+`pick {width: true,}` は型検査で拒否する。
+[`case` と `catch` の網羅性](../crates/yu-core/tests/script_rows/coverage.rs)では、
+既定値や guard を持つ腕についても、field がない場合を別に検査する。
+
 任意の構造型の union、任意の再帰型、保護が増え続ける再帰も未対応。
 表示できる型がない場合は `…` を出す。
 この場合、スクリプトを実行できても、その宣言の一般的な型が求まったとは限らない。

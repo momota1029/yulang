@@ -629,6 +629,9 @@ impl Driver<'_> {
             self.string_method(&v, &key)?.map(Member::Function)
         };
         if let Some(r) = receiver {
+            if self.method_plans.contains_key(t) {
+                return self.end_receiver(env, r, false, v, t);
+            }
             v = self.end_receiver(env, r, member.is_some(), v, t)?;
             if member.is_none() {
                 return Ok(v);
