@@ -74,16 +74,19 @@ theorem selected (ss : List Span) (x : Int) :
 inductive Axis (B : Type u) where
   | bits (test : B → Bool → Bool)
   | ranges (spans : B → List Span)
+  | pair (left right : Axis B)
   | optional (missing : B → Bool) (present : Axis B)
 
 def Axis.Domain : Axis B → Type
   | .bits _ => Bool
   | .ranges _ => Int
+  | .pair a b => a.Domain × b.Domain
   | .optional _ a => Option a.Domain
 
 def Axis.accept : (a : Axis B) → B → a.Domain → Bool
   | .bits test, r, x => test r x
   | .ranges spans, r, x => (spans r).any (hit (reached (some x)))
+  | .pair a b, r, x => a.accept r x.1 && b.accept r x.2
   | .optional missing a, r, x => Option.elim x (missing r) (a.accept r)
 
 def Axis.groups : Axis B → List B → List (List B)
@@ -91,19 +94,29 @@ def Axis.groups : Axis B → List B → List (List B)
   | .ranges spans, rows =>
     (probes (cuts rows spans)).map fun x =>
       rows.filter fun r => (spans r).any (hit (reached x))
+  | .pair a b, rows => (a.groups rows).flatMap b.groups
   | .optional missing a, rows => rows.filter missing :: a.groups rows
 
 theorem Axis.split {C : Type} (rows : List B) (rest : B → C → Prop) (a : Axis B) :
     (∀ g ∈ a.groups rows, ∀ y, ∃ r ∈ g, rest r y) ↔ Covers rows a.accept rest := by
-  induction a with
+  induction a generalizing C rows with
   | bits t =>
     simpa [groups, accept, Subgoals, Covers, Domain] using (ProductCoverage.bits rows t rest).symm
   | ranges spans =>
     simpa [groups, accept, Subgoals, Covers, Domain] using
       (integers rows (cuts rows spans) (fun r p => (spans r).any (hit p)) rest
         (uses rows spans)).symm
+  | pair a b ia ib =>
+    rw [groups]
+    have stage (rs : List B) := ib rs rest
+    have both := ia rows (fun r (v : b.Domain × C) => b.accept r v.1 ∧ rest r v.2)
+    simp only [List.forall_mem_flatMap,stage,Covers] at *
+    rw [show (∀ g ∈ a.groups rows, ∀ x y, ∃ r ∈ g, b.accept r x ∧ rest r y) ↔
+        (∀ g ∈ a.groups rows, ∀ p : b.Domain × C, ∃ r ∈ g, b.accept r p.1 ∧ rest r p.2)
+        from ⟨fun h g m p => h g m _ _,fun h g m x y => h g m (x,y)⟩,both]
+    simp [accept,Domain,Prod.forall,and_assoc]
   | optional miss a ih =>
-    rw [groups,List.forall_mem_cons,ih]
+    rw [groups,List.forall_mem_cons,ih rows rest]
     constructor
     · intro h x y
       cases x with

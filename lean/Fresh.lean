@@ -48,7 +48,9 @@ import Fresh.ScriptNestedFields
 import Fresh.ScriptResumeJoin
 import Fresh.ProductCoverage
 import Fresh.ProductMatrix
+import Fresh.ProductTree
 import Fresh.ScriptNormalArms
+import Fresh.ScriptProductArms
 import Fresh.ScriptBooleanCoverage
 import Fresh.ScriptPoly
 import Fresh.ScriptFormat

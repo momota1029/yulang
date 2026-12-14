@@ -34,11 +34,15 @@ theorem absence (f : BitField F) (r : F → Option Bool) (h : r f.name = none)
   | none => simp [absent,e] at ok
   | some t =>
     cases value : literal t with
-    | some v => exact Or.inr ⟨v,literal_eq t v value,by simpa [absent,e,value] using ok⟩
+    | some v =>
+      rw [literal_eq t v value]
+      have h : f.accept v = true := by simpa [absent,e,value] using ok
+      exact fun _ _ => h
     | none =>
-      left
       have all : f.accept false = true ∧ f.accept true = true := by simpa [absent,e,value] using ok
-      intro b
+      intro n env
+      apply Trace.Fits.mono (everything _) (fun _ => id)
+      intro b _
       cases b
       · exact all.1
       · exact all.2

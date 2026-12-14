@@ -59,17 +59,16 @@ def compile (get : A → F → Option V) (miss : Γ × A → B) :
   | a :: as => .bind (gate get a.guard a.fields) (.branch (fun p => p.2.isSome)
       (pull a.body fun p => p.2.getD p.1.1) (pull (compile get miss as) Prod.fst))
 
-/-- Every resumption must succeed. An unknown default therefore
-    needs an exhaustive test, even if two arms name the same effect. -/
+def Always (t : Trace n C) (p : C → Prop) := t.Fits (fun _ => True) p
+
+/-- Every resumption of this default must lead to an accepted value.
+    A known part of a product can suffice even if another part suspends. -/
 def Covered (r : F → Option V) (f : Field F V Γ) : Prop :=
   match r f.name with
   | some x => f.accept x
   | none => match f.fallback with
     | none => False
-    | some t => (∀ x, f.accept x = true) ∨
-        ∃ x, t = .pure (fun _ => x) ∧ f.accept x = true
-
-def Always (t : Trace n C) (p : C → Prop) := t.Fits (fun _ => True) p
+    | some t => ∀ n env, Always (t.eval (n := n) env) fun v => f.accept v = true
 
 theorem Always.bind {t : Trace n C} {u : C → Trace n D} {p : C → Prop} {q : D → Prop}
     (h : Always t p) (next : ∀ x, p x → Always (u x) q) : Always (t.bind u) q :=
@@ -95,9 +94,8 @@ theorem reads (get : A → F → Option V) (env : Γ) (x : A) (f : Field F V Γ)
     | some t =>
       simp only [m,d] at ok
       simp only [read,d,Term.eval,Term.run,m,Option.isSome_none,Bool.false_eq_true,ite_false]
-      rcases ok with h | ⟨v,rfl,h⟩
-      · exact (everything _).bind fun v _ => h v
-      · exact h
+      rw [pull_run]
+      exact (ok n env).bind fun _ h => h
 
 theorem passes (get : A → F → Option V) (env : Γ) (x : A) (fs : List (Field F V Γ))
     (ok : ∀ f ∈ fs, Covered (get x) f) :
@@ -154,8 +152,9 @@ variable (get : A → F → Option V) (arms : List (Arm F V Γ B))
     (cols : List (Axis (Arm F V Γ B))) (encode : A → ProductCoverage.Matrix.Input cols)
     (reflects : Reflects get arms cols encode)
     (covered : unguarded cols arms (fun a => a.guard.isSome) = true)
-include reflects covered in
-theorem independent (p : Handler F V Γ A B) (l r : Γ × A → B) (env : Γ) :
+theorem exhaustive_run
+    (witness : ∀ x, ∃ a ∈ arms, a.guard = none ∧ ∀ f ∈ a.fields, Covered (get x) f)
+    (p : Handler F V Γ A B) (l r : Γ × A → B) (env : Γ) :
     ({p with value := compile get l arms}).run (n := n) env =
       ({p with value := compile get r arms}).run env := by
   have choose (v : Expr (Γ × A) B) (o : Mark n) (x : Nat) (k : Kont n A)
@@ -167,11 +166,17 @@ theorem independent (p : Handler F V Γ A B) (l r : Γ × A → B) (env : Γ) :
   unfold Handler.run
   generalize p.action.eval (n := n) env = t
   induction t with
-  | ret x =>
-    apply no_miss
-    obtain ⟨a,m,g,h⟩ := (coverage ..).mp covered (encode x)
-    exact ⟨a,m,by simpa using g,reflects x a m h⟩
+  | ret x => exact no_miss get env x arms l r (witness x)
   | ask o x k ih => simp only [Handler.handle,choose,ih]
+
+include reflects covered in
+theorem independent (p : Handler F V Γ A B) (l r : Γ × A → B) (env : Γ) :
+    ({p with value := compile get l arms}).run (n := n) env =
+      ({p with value := compile get r arms}).run env := by
+  apply exhaustive_run
+  intro x
+  obtain ⟨a,m,g,h⟩ := (coverage ..).mp covered (encode x)
+  exact ⟨a,m,by simpa using g,reflects x a m h⟩
 
 include reflects covered in
 theorem inferred (p : Handler F V Γ A B) (l r : Γ × A → B)
