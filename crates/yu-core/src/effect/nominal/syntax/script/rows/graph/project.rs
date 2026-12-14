@@ -178,6 +178,8 @@ impl Graph {
             #[cfg(test)]
             state_report: self.state_report(root, &ty),
             #[cfg(test)]
+            sequence: None,
+            #[cfg(test)]
             shared_report: self.shared_report(root, &ty),
             #[cfg(test)]
             branches_report: self.branches_report(root, &ty),

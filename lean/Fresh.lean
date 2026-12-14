@@ -67,6 +67,8 @@ import Fresh.ScriptReturn
 import Fresh.ScriptReentry
 import Fresh.ScriptCapturedCall
 import Fresh.ScriptHost
+import Fresh.ScriptSequence
+import Fresh.ScriptSequenceLeast
 import Fresh.ScriptDispatch
 import Fresh.LogicRest
 import Fresh.ScriptList

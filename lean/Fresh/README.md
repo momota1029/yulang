@@ -19,7 +19,8 @@ lake env lean --trust=0 Fresh/Audit.lean
 `run_program` の単相化したプログラムは VM で照合する。
 
 リストを返す[浅い handler](ScriptCollectorCheck.lean)、
-[保存した継続で最初の解を探す handler](ScriptOnce.lean) と
+[保存した継続で最初の解を探す handler](ScriptOnce.lean)、
+[送出と再開が混在する腕](ScriptSequence.lean) と
 [`each` を使った走査](ScriptIteration.lean) については、Rust がソースから
 作った制約と VM の実行例を Lean で再検査する。上の `--rust` と `--jit` の
 どちらにも含まれる。この検査だけを実行するには、`lake build Fresh --wfail`
@@ -37,6 +38,20 @@ lake env lean --trust=0 Fresh/Audit.lean
 )
 ```
 
+送出と再開の例を一つ追加して調べるには、上のコマンドを実行する前に
+`export YULANG_SEQUENCE_SOURCE=/path/to/example.yu` と指定する。
+次のように、要求を送る関数、handler、両者を適用する入口の三つを順に公開する。
+
+```yulang
+our fire ()={print "α"; say 20; print "β"; say 30}
+our observe (job:[out] _)=catch job: out::write _,next -> {print "〈"; next (); print "〉"; observe(next())}
+our entry ()=observe (fire ())
+entry ()
+```
+
+対象は分岐のない送出列と、ガードのない一つの腕に限る。文字列のリテラルを
+渡す `print`、整数を渡す `say`、`()` を受け取り `()` を返す操作、裸の再開と
+同じ handler の再設置を扱う。範囲外の例は検査を失敗させる。
 出力された制約表と実行結果の検査範囲は[証明の一覧](Coverage.md)に記載する。
 
 再帰群の型推論から実行までの共通の入口は

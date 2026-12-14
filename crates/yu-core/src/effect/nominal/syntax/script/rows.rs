@@ -17,6 +17,8 @@ use computation::{Plan, Transfer};
 mod graph;
 mod nominal;
 mod product;
+#[cfg(test)]
+mod sequence;
 pub(super) use product::Field;
 use product::Product;
 mod shape;
@@ -41,6 +43,8 @@ pub struct Scheme {
     loop_report: Option<Box<str>>,
     #[cfg(test)]
     state_report: Option<Box<str>>,
+    #[cfg(test)]
+    sequence: Option<Box<sequence::Source>>,
     #[cfg(test)]
     shared_report: Option<Box<str>>,
     #[cfg(test)]

@@ -424,6 +424,14 @@ open Fresh
 #print axioms Fresh.ScriptHost.dispatch
 #print axioms Fresh.ScriptHost.direct
 #print axioms Fresh.ScriptHost.execution
+#print axioms Fresh.Effect.ScriptRows.Sequence.lowering
+#print axioms Fresh.Effect.ScriptRows.Sequence.compile
+#print axioms Fresh.Effect.ScriptRows.Sequence.correspondence
+#print axioms Fresh.Effect.ScriptRows.Sequence.protect
+#print axioms Fresh.Effect.ScriptRows.Sequence.activation
+#print axioms Fresh.Effect.ScriptRows.Sequence.link
+#print axioms Fresh.Effect.ScriptRows.Sequence.least
+#print axioms Fresh.Effect.ScriptRows.Sequence.principal
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

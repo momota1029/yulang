@@ -1409,12 +1409,36 @@ VM の観測値 `25` と一致することを示す。腕と加算の意味は�
 出力列と結果が得られることを示す。`execution` は `ScriptReentry` の契約を
 仮定してその実行結果にも終端の規則を適用する。
 
+[ScriptSequence](ScriptSequence.lean) は、返答が `()` の操作を一つ捕捉し、
+正常終了時に値をそのまま返す handler を扱う。ガードのない腕に送出、
+裸の再開、同じ handler を設置し直す再開を任意の順序で並べられる。
+`correspondence` は任意の深さと入力行、その行に収まる任意の有限な
+要求木について、腕の解釈と `StateRows.Program` の実行の一致を示す。
+`link` は各送出の保護と腕の命令列を照合し、出力を終端で処理した後の
+残余行を与える。
+
+[ScriptSequenceLeast](ScriptSequenceLeast.lean) の `principal` は、
+行グラフと腕の検査が成功したとき、推論した行が入力行に収まる**すべての**
+要求木を処理するのに必要な最小の行になることを示す。腕から新たな操作を
+送る場合は、その腕に届く保護されていない要求を入力行が許すと仮定する。
+届かない腕の効果も型に残りうるためである。捕捉対象が裸の再開で外へ出る
+ことは、同じ操作を二回送る要求木で示す。個別の実行で最小行の全操作が
+発生するとは限らない。
+
 [Rust の検査](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/host.rs)
-は、二行を書く関数を渡す 5 例で推論した行を具体化し、VM の命令から
-保護の有無と裸の再開の回数を抽出する。`HostChecks` は各例の操作列が
-推論した行に収まることと、出力の順序と回数が VM と一致することを検査する。
-入力の二つの文字列と腕の形は手で与える。Rust のパーサー、`Display` の
-解決、任意の命令列の変換、ホストの入出力エラーはこの証明の対象外である。
+は 10 例で、[宣言の構文木](../../crates/yu-core/src/effect/nominal/syntax/script/rows/sequence.rs)
+と [VM の命令](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/host/image.rs)
+を別々に読む。計算引数と `()` を引数に取る関数の潜在行の両方を使う。
+捕捉先がない直接出力は、該当する腕のないことを確認して外に届く送出に写す。
+`HostChecks.Seq*` の `activated` は、具体化した行が制約の全解に共通する
+要求と一致することを示す。`precise` では各例の入力行について上記の到達条件を
+検査し、最小性まで示す。`output` は、送出順に文字列を連結したバイト列が
+VM の標準出力と一致することを検査する。
+
+これらの検査は Rust が出力した数値表から始まる。パーサー、名前解決、
+`Display`、文字列の取り出し、命令の読み取りと直接出力の変換は信頼する。
+入口の呼び出し式全体、任意の VM 命令列、ホストの入出力エラーについての
+証明は含まない。
 
 [名前つき引数での選択](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/host/choice.rs)
 では、`{on=true}` を受け取って書き込みを捨てる関数と恒等関数を選ぶ。

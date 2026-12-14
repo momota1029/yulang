@@ -8,6 +8,7 @@ mod selection;
 
 pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
     if let ([scheme], [f]) = (schemes.as_mut_slice(), fs) {
+        scheme.sequence = sequence::read(d, f, scheme.state_report.as_deref()).map(Box::new);
         if let Some(graph) = scheme.branches_report.take() {
             scheme.branches_report = selection::attach(d, f, &graph);
         }

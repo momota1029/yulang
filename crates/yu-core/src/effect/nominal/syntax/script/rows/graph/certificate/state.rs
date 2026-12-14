@@ -21,13 +21,34 @@ impl Graph {
         let mut emitted = Vec::new();
         while let Ty::Arrow(arg, row, tail) = ty {
             let arrow = self.ports[port].arrow?;
-            if !matches!(arg.as_ref(), Ty::Input(..)) {
-                return None;
-            }
             if row.arguments.len() > 1 {
                 return None;
             }
-            if let Some((id, grant)) = row.arguments.first() {
+            if let Ty::Arrow(domain, latent, _) = arg.as_ref() {
+                // A single call of a unit thunk introduces one latent
+                // source. Hidden is extensionally the empty parent set.
+                let [Atom::Import(id, grant, uses)] = latent.result.as_slice() else {
+                    return None;
+                };
+                if port != root
+                    || !row.arguments.is_empty()
+                    || !latent.arguments.is_empty()
+                    || !uses.is_empty()
+                    || !matches!(domain.as_ref(), Ty::Output(v,b) if v.is_empty() && *b == Bound::UNIT)
+                    || self.ports[arrow.input].arrow?.latent != *id
+                    || self.grants.get(id).cloned().unwrap_or_default() != *grant
+                {
+                    return None;
+                }
+                let allowed: &[u64] = match &grant.permission {
+                    Permission::Only(xs) => xs,
+                    Permission::Hidden => &[],
+                    Permission::Glob => return None,
+                };
+                formal = Some((*id, allowed));
+            } else if !matches!(arg.as_ref(), Ty::Input(..)) {
+                return None;
+            } else if let Some((id, grant)) = row.arguments.first() {
                 let Permission::Only(allowed) = &grant.permission else {
                     return None;
                 };

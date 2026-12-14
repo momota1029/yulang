@@ -50,6 +50,27 @@ fn no_initializers(count: &usize) -> bool {
 }
 
 impl Image {
+    /// Read only closed literal formatting in the sequence certificate.
+    /// A capture must come from a preceding Eval, never an arm's payload.
+    #[cfg(all(test, feature = "syntax"))]
+    pub(crate) fn sequence_text(
+        &self,
+        slot: usize,
+        values: &BTreeMap<usize, String>,
+    ) -> Option<String> {
+        use super::{Op as Binary, Value};
+        use Instruction::*;
+        match self.bodies.get(self.public() + slot)?.code.as_slice() {
+            [Push(Value::Text(s)), Return] => Some(s.to_string()),
+            [Capture(i), Return] => values.get(i).cloned(),
+            [Push(Value::Num(n)), Display, Return] => Some(n.to_string()),
+            [Capture(i), Push(Value::Text(s)), Op(Binary::Append), Return] => {
+                Some(format!("{}{s}", values.get(i)?))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn public(&self) -> usize {
         self.bodies.len() - self.initializers
     }

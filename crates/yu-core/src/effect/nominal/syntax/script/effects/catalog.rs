@@ -81,6 +81,17 @@ impl Arm {
 }
 
 impl Catalog {
+    #[cfg(test)]
+    pub(in super::super) fn sequence_keys(&self) -> Option<(usize, Vec<(u64, u64)>)> {
+        Some((
+            self.writer?,
+            self.ops
+                .iter()
+                .map(|s| (s.mark.parent, s.mark.op))
+                .collect(),
+        ))
+    }
+
     pub(in super::super) fn declare(
         &mut self,
         node: &Node,
