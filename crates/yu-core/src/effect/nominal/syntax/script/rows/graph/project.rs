@@ -165,6 +165,7 @@ impl Graph {
         };
         let captures = (!self.shared.is_empty()).then(|| env.capture(self));
         Some(Scheme {
+            callback_sources: Box::default(),
             stored: None,
             captures,
             #[cfg(test)]
@@ -179,6 +180,10 @@ impl Graph {
             state_report: self.state_report(root, &ty),
             #[cfg(test)]
             reply_report: None,
+            #[cfg(test)]
+            callback_state: self.callback_state(root, &ty),
+            #[cfg(test)]
+            transfers: None,
             #[cfg(test)]
             context_report: None,
             #[cfg(test)]

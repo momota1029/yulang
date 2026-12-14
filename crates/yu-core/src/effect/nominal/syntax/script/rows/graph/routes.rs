@@ -4,6 +4,52 @@
 use super::*;
 
 impl Graph {
+    // CallbackState.Transfer. Only a path which forwards a function
+    // value can put its code in a different parameter slot. Equal
+    // permissions and equal effect rows alone imply no such path.
+    pub(in super::super) fn callback_sources(
+        &self,
+        params: &HashMap<String, Id>,
+    ) -> Box<[(String, Vec<String>)]> {
+        if params.len() < 3
+            || self.forwarded.is_empty()
+            || !params.values().any(|i| self.computations.contains_key(i))
+        {
+            return Box::default();
+        }
+        let functions: HashMap<_, _> = params
+            .iter()
+            .filter_map(|(name, &i)| Some((self.ports[i].arrow?.latent, name)))
+            .collect();
+        if functions.len() < 2 {
+            return Box::default();
+        }
+        let mut routes = Vec::new();
+        for (&to, &name) in &functions {
+            if !self.forwarded.contains_key(&to) {
+                continue;
+            }
+            let mut inputs = Vec::new();
+            visit(
+                to,
+                |i| self.forwarded.get(&i).map_or(&[], Vec::as_slice),
+                |i| {
+                    if i != to
+                        && let Some(&source) = functions.get(&i)
+                    {
+                        inputs.push(source.clone());
+                    }
+                },
+            );
+            if !inputs.is_empty() {
+                inputs.sort_unstable();
+                routes.push((name.clone(), inputs));
+            }
+        }
+        routes.sort_unstable();
+        routes.into()
+    }
+
     pub(super) fn propagate(&mut self) {
         if self.operations.is_empty() && self.grants.is_empty() && self.opened.is_empty() {
             return;

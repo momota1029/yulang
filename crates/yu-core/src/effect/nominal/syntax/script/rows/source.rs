@@ -334,7 +334,15 @@ pub(super) fn component(
     }
     let schemes = bodies
         .into_iter()
-        .map(|(_, _, _, root, _)| g.generalize(root))
+        .map(|(params, _, _, root, _)| {
+            let mut scheme = g.generalize(root)?;
+            scheme.callback_sources = g.callback_sources(&params);
+            #[cfg(test)]
+            if !scheme.callback_sources.is_empty() {
+                scheme.transfers = g.transfers(&params, &scheme.callback_sources);
+            }
+            Some(scheme)
+        })
         .collect::<Option<Vec<_>>>()?;
     #[cfg(test)]
     let schemes = state::attach(schemes, fs, d);

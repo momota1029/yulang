@@ -25,6 +25,75 @@ fn listen_reinstalls_with_the_log_and_returns_the_action_result() {
 const ASK: &str = "act ask:\n    our get: () -> int\n";
 
 #[test]
+fn reinstall_copies_callback_closures_simultaneously_and_per_shot() {
+    let src = format!(
+        "{ASK}my inc x=x+1
+my double x=x*2
+our h(f,g,w,x:[ask] _)=catch x:
+    ask::get(), k -> h(g,w,f,k (f 5))
+h(inc,double,(\\x -> x*3),ask::get()*10000+ask::get()*100+ask::get())"
+    );
+    assert_eq!(run(&src).0, ["61015"]);
+    let shots = "act ask:
+    our get: () -> int
+my inc x=x+1
+my double x=x*2
+our h(f,g,x:[ask] _)=catch x:
+    ask::get(), k -> h(g,f,k (f 5)) + h(f,g,k (g 5))
+h(inc,double,ask::get()*100+ask::get())";
+    assert_eq!(run(shots).0, ["3232"]);
+    let captured = r"act ask:
+    our get: () -> int
+my h(f,g,x:[ask] _)=catch x:
+    ask::get(), k -> h(g,f,k (f 5))
+our run a b=h((\x -> x+a),(\x -> x+b),ask::get()*100+ask::get())
+(run 1 2, run 3 4)";
+    assert_eq!(run(captured).0, ["(607, 809)"]);
+}
+
+#[test]
+fn unrelated_closures_do_not_flow_into_swapped_parameters() {
+    let src = "act ask:
+    our get: () -> int
+act unrelated:
+    our get: () -> int
+my ignored x=unrelated::get()
+my inc x=x+1
+my double x=x*2
+our h(f,g,unused,x:[ask] _)=catch x:
+    ask::get(), k -> h(g,f,unused,k (f 5))
+h(inc,double,ignored,ask::get()*100+ask::get())";
+    assert_eq!(run(src).0, ["610"]);
+}
+
+#[test]
+fn a_selected_callback_can_interrupt_its_own_reply() {
+    let src = r"act ask:
+    our get: () -> int
+    our next_value: () -> int
+my make c n=if c: (\_ -> ask::next_value()+n) else: (\_ -> n)
+our h(f: () -> [ask] int, x:[ask] _)=catch x:
+    ask::get(), k -> h(f, k (f ()))
+    ask::next_value(), j -> h(f,j 2) + h(f,j 3)
+our g c n=h(make c n,ask::get()+ask::get())
+(g true 2,g false 3)";
+    assert_eq!(run(src).0, ["(36, 6)"]);
+    let cycle = "act ask:
+    our get: () -> int
+    our next_value: () -> int
+my ask_more ()=ask::get()
+our h(f: () -> [ask] int, x:[ask] _)=catch x:
+    ask::get(), k -> h(f, k (f ()))
+    ask::next_value(), j -> h(f, j 7)
+our g ()=h(ask_more,ask::get())
+catch g (): ask::next_value(), j -> j 42";
+    assert!(matches!(
+        compile(cycle).unwrap().run(&mut Vec::new(), 8192),
+        Err(yu_core::effect::nominal::syntax::script::RunError::Timeout)
+    ));
+}
+
+#[test]
 fn state_arguments_can_swap_and_precede_the_computation() {
     let src = format!(
         "{ASK}my h(a: int, body: [ask] _, b: int) = catch body:

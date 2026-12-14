@@ -4,6 +4,69 @@ use super::*;
 
 type Mask = Rc<Permission>;
 
+impl Effects {
+    pub(super) fn accepts_callback(&self, to: usize, from: usize) -> bool {
+        let (dest, src) = (self.origin(to), self.origin(from));
+        if dest == src {
+            return true;
+        }
+        let (Some(targets), Some(actual)) = (self.closures.get(&dest), self.closures.get(&src))
+        else {
+            return false;
+        };
+        // join_closures orders alternatives by their originating Pack.
+        // A tag identifies both the code and the layout of its captures.
+        actual
+            .iter()
+            .all(|v| v.other.is_empty() && targets.binary_search_by_key(&v.tag, |a| a.tag).is_ok())
+    }
+}
+
+impl Driver<'_> {
+    // Use the solved graph of forwarding edges, never a union over
+    // unrelated parameters. Read every initial slot before changing
+    // its dispatch table, including when the transfers form a cycle.
+    pub(super) fn callback_layout(
+        &mut self,
+        local: &mut Env,
+        routes: &[(String, Vec<String>)],
+        site: &Node,
+    ) -> Check<()> {
+        let mut replacements = Vec::new();
+        for (name, sources) in routes {
+            let Some(Data::Callback(target)) = local.get(name) else {
+                continue;
+            };
+            let Data::Closure(slot) = target.callee else {
+                continue;
+            };
+            let mut choices = vec![Port::Closure(slot)];
+            for source in sources {
+                if let Some(Data::Callback(cb)) = local.get(source)
+                    && let Data::Closure(from) = cb.callee
+                    && target.interchangeable(cb, local, &self.effects)
+                {
+                    choices.push(Port::Closure(from));
+                }
+            }
+            if choices.len() > 1 {
+                let Port::Closure(to) = self.join_closures(&choices, site)? else {
+                    return Err(mismatch(site));
+                };
+                self.steps.push(Step::Set { to, from: slot });
+                replacements.push((name, to));
+            }
+        }
+        for (name, to) in replacements {
+            let Some(Data::Callback(cb)) = local.names.get_mut(name) else {
+                return Err(unsupported(site));
+            };
+            Rc::make_mut(cb).callee = Data::Closure(to);
+        }
+        Ok(())
+    }
+}
+
 // Fresh.ScriptPermission.dispatch. Passing a protected callback to
 // a glob parameter cannot make a previously hidden request visible.
 fn meet(a: &Mask, b: &Mask) -> Mask {

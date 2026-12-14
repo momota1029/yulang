@@ -1279,6 +1279,28 @@ Rust の抽出処理、[再開の後に残る行の計算](../../crates/yu-core/
 [VM のフレーム操作](../../crates/yu-core/src/recursive/branch/vm/handlers/reply.rs)
 と要求木の一般の対応は未証明である。
 
+[ScriptCallbackState](ScriptCallbackState.lean) は、`h(f, k (f ()))` と `h(f, j n)`
+の二つの腕を持つ handler を扱う。計算引数とコールバックにそれぞれの許可を
+適用する。通常の値はそのまま返し、再設置では同じコールバックを使う。
+`Report.exact` は検査に通った報告について、部分適用の行が空で、最後の矢印の行が
+両方の入力から捕捉できる操作だけを個別に除いた和と一致することを示す。
+`Report.execution` はすべての有限の観測に対する上界を示す。計算引数の行が
+第一の腕を起動できる要求を含む場合、`Report.principal` はその上界の最小性も示す。
+要求が再び同じ腕を起動し続ける計算の停止性は仮定していない。
+
+別に `Transfer.closed` と `Transfer.least` は、関数の受け渡しを表すグラフから
+各引数に届き得る値の最小の集合を求める。`Transfer.reinstall` は、到達可能な
+引数から値を同時にコピーすれば、循環する入れ替えでもこの集合に留まることを示す。
+`Transfer.Report.resume` は検査済みの候補表について、退避領域と引数領域が重ならず、
+継続の復元で引数が上書きされないという前提で、コピーと復元の後も候補表が使え、
+応答を渡した後の要求木が引数を直接渡す評価と一致することを示す。
+[Rust 側の照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/callback_state.rs)
+では、[宣言から取り出した二つの腕](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state/callback.rs)
+について引数順 2 通りと許可 3 通りを組み合わせ、推論した行と具体的な応答を検査する。
+また、交換、三つの引数の循環、一方向の受け渡しについて、候補表とグラフの
+到達可能性を照合する。任意の Rust 構文木の抽出、複数の関数を入れ替える
+handler 全体の行の最小性、VM の実行との一般の対応は未証明である。
+
 [ScriptStored](ScriptStored.lean) は、計算で得た一つの handler を複数の箇所で
 使う場合に、各箇所の入力行を共有する。`Report.shared_exact` は、共有後の結果が
 各箇所の結果と腕で発生する要求の和であることを示す。使う箇所が空でも腕の要求は

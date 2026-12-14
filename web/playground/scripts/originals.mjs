@@ -219,7 +219,47 @@ go()`, []],
 const askState = "act ask:\n    our get: () -> int\n";
 const shallow = "'a ['r[ask]] -> int -> ['r] ('a | int)";
 const closed = "any [ask, 'r] -> int -> ['r] int";
+const callbackType = mask => `(() -> ['e${mask}] int) -> 'a [ask, 'r] -> ['e, 'r] 'a`;
+function callbackReply(grant, relay = false) {
+    return askState + `    our next_value: () -> int
+my ask_more ()=ask::next_value()
+our h(f${grant}, x:[ask] _)=catch x:
+    ask::get(), k -> h(f, k (f ()))
+    ask::next_value(), j -> h(f, j 7)
+${relay ? "my relay f=h(f,ask::get())\nour g ()=relay ask_more" : "our g ()=h(ask_more,ask::get())"}
+catch g (): ask::next_value(), j -> j 42`;
+}
 const handlers = [
+    ...["[ask]", "[_]"].map(mask => [callbackReply(": () -> " + mask + " int"),
+        [["h", callbackType(mask)], ["g", "() -> int"]]]),
+    [askState + `    our next_value: () -> int
+my make c n=if c: (\\_ -> ask::next_value()+n) else: (\\_ -> n)
+our h(f: () -> [ask] int, x:[ask] _)=catch x:
+    ask::get(), k -> h(f, k (f ()))
+    ask::next_value(), j -> h(f,j 2) + h(f,j 3)
+our g c n=h(make c n,ask::get()+ask::get())
+(g true 2,g false 3)`, [["h", callbackType("[ask]") + " where 'a: Add"], ["g", "bool -> int -> int"]]],
+    [askState + `my inc x=x+1
+my double x=x*2
+our h(x:[ask] _, f) = catch x:
+    ask::get(), k -> h(k (f 5), f)
+my a=h (ask::get()+ask::get())
+(a inc,a double)`, [["h", "'a [ask, 'r] -> (int -> ['e] int) -> ['e, 'r] 'a"]]],
+    [askState + `my h(f,g,x:[ask] _)=catch x:
+    ask::get(), k -> h(g,f,k (f 5))
+our run a b=h((\\x -> x+a),(\\x -> x+b),ask::get()*100+ask::get())
+(run 1 2, run 3 4)`, [["run", "int -> int -> int"]]],
+    [askState + `my inc x=x+1
+my double x=x*2
+our h(f,g,w,x:[ask] _)=catch x:
+    ask::get(), k -> h(g,w,f,k (f 5))
+h(inc,double,(\\x -> x*3),ask::get()*10000+ask::get()*100+ask::get())`,
+        [["h", "(int -> ['e] int) -> (int -> ['e1] int) -> (int -> ['e2] int) -> 'a [ask, 'r] -> ['e, 'r, 'e1, 'e2] 'a"]]],
+    [askState + `my inc x=x+1
+our h(f, n:int, x:[ask] _)=catch x:
+    ask::get(), k -> h(f,n+1,k (f n)) + h(f,n+2,k (f (n+10)))
+h(inc,1,ask::get()*100+ask::get())`,
+        [["h", "(int -> ['e] int) -> int -> 'a [ask, 'r] -> ['e, 'r] 'a where 'a: Add"]]],
     // The delimiter around k starts before the reply is computed.
     ...[
         ["h (j 7)", "ask::get()", "g ()", "'a [ask, 'r] -> ['r] 'a", "() -> int"],
@@ -502,6 +542,14 @@ our a ()=pass get
 our b ()=guard get
 (a (),catch b (): ask::get(), k -> 42)`;
 assert.deepEqual(old.run(hygiene, "en").results.map(r => r.value), ["(1, 1)"]);
+// The reinstated handler can catch the reply only with a grant.
+// A grant at h cannot undo a denial at relay.
+for (const [source, mask] of [[callbackReply(""), ""], [callbackReply(": () -> [ask] int", true), "[ask]"]]) {
+    const baseline = old.run(source, "en");
+    assert.equal(baseline.ok, true, source);
+    assert.deepEqual(baseline.results.map(r => r.value), ["7"]);
+    checkCurrent(source, ["42"], [["h", callbackType(mask)], ["g", "() -> [ask] int"]]);
+}
 const protectedCall = JSON.parse(playground.run(hygiene));
 assert.equal(protectedCall.error, null);
 assert.deepEqual(protectedCall.roots, ["(1, 42)"]);
@@ -522,7 +570,7 @@ for (const flag of [true, false]) {
         {encoding: "utf8", input: source, timeout: 5000}), "run roots [" + value + "]\n");
 }
 playground.free();
-console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 1 §5.4 hygiene difference");
+console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 3 §5.4 hygiene differences");
 console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
 console.log("Mixed choice: matching [a] rows and positional order, §5.5 runtime difference in both call styles");
 

@@ -48,6 +48,10 @@ pub struct Scheme {
     #[cfg(test)]
     reply_report: Option<Box<str>>,
     #[cfg(test)]
+    callback_state: Option<Box<CallbackState>>,
+    #[cfg(test)]
+    transfers: Option<Box<str>>,
+    #[cfg(test)]
     context_report: Option<Box<context::Report>>,
     #[cfg(test)]
     sequence: Option<Box<sequence::Source>>,
@@ -57,6 +61,7 @@ pub struct Scheme {
     branches_report: Option<Box<str>>,
     #[cfg(test)]
     arithmetic_report: Option<Box<str>>,
+    pub(super) callback_sources: Box<[(String, Vec<String>)]>,
     stored: Option<usize>,
     captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,
@@ -65,6 +70,16 @@ pub struct Scheme {
     arithmetic: Vec<Requirement>,
     has_origins: bool,
     template: Option<Box<Template>>,
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+struct CallbackState {
+    callback_first: bool,
+    callback: Permission,
+    action: Permission,
+    graph: String,
+    source: Option<String>,
 }
 
 // §6.3. The receiver is the join of the indicated values. The

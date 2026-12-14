@@ -324,7 +324,7 @@ impl Driver<'_> {
             let mut args = Vec::new();
             for (name, dest) in k.state.iter() {
                 let value = local.names.remove(name).ok_or_else(|| mismatch(site))?;
-                self.rebind(dest, value, &mut args, site)?;
+                self.rebind(dest, value, &mut args, env, site)?;
             }
             let (reply, begin) = self.reply(env, k, actual, site)?;
             let install = reply::Install {
@@ -367,12 +367,36 @@ impl Driver<'_> {
             .filter(|_| spec.queue.is_none())
         {
             let v = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
-            *v = self.snapshot(v, site)?;
+            self.stage_state(v, site)?;
+        }
+        if let Some(scheme) = spec.definition.as_ref().and_then(|f| f.inferred.get()) {
+            self.callback_layout(&mut local, &scheme.callback_sources, site)?;
         }
         self.depth += 1;
         let result = self.install(env, local, spec, site, action);
         self.depth -= 1;
         result
+    }
+
+    // A callback may be needed on the first request, before the action
+    // returns. Pack its captures now. Its permission and argument checks
+    // belong to the parameter, separately from the VM closure.
+    fn stage_state(&mut self, value: &mut Data, site: &Node) -> Check<()> {
+        match value {
+            Data::Tuple(items) => {
+                for item in Rc::make_mut(items) {
+                    self.stage_state(item, site)?;
+                }
+            }
+            Data::Callback(f) => {
+                let Port::Closure(slot) = self.port(f.callee.clone(), site)? else {
+                    return Err(unsupported(site));
+                };
+                Rc::make_mut(f).callee = Data::Closure(slot);
+            }
+            _ => *value = self.snapshot(value, site)?,
+        }
+        Ok(())
     }
 
     // Allocate only after the end of the action. These cells belong to
@@ -414,6 +438,14 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<()> {
         let source = match value {
+            Data::Callback(f) => {
+                let Data::Closure(from) = f.callee else {
+                    return Err(unsupported(site));
+                };
+                initial.push(Some(from));
+                Rc::make_mut(f).callee = Data::Closure(self.copy_closure(from, site)?);
+                return Ok(());
+            }
             Data::Tuple(items) => {
                 for item in Rc::make_mut(items) {
                     self.arm_slots(item, initial, site)?;
@@ -436,9 +468,33 @@ impl Driver<'_> {
         dest: &Data,
         value: Data,
         args: &mut Vec<usize>,
+        env: &Env,
         site: &Node,
     ) -> Check<()> {
         let to = match dest {
+            Data::Callback(original) => {
+                let Data::Callback(next) = value else {
+                    return Err(mismatch(site));
+                };
+                let (Data::Closure(to), Data::Closure(from)) = (&original.callee, &next.callee)
+                else {
+                    return Err(unsupported(site));
+                };
+                // ScriptPermission.forward_same. Repeating this contract
+                // must neither erase a denial nor change the target table.
+                if !original.interchangeable(&next, env, &self.effects)
+                    || !self.effects.accepts_callback(*to, *from)
+                {
+                    return Err(unsupported(site));
+                }
+                let staged = self.copy_closure(*from, site)?;
+                self.steps.push(Step::Set {
+                    to: staged,
+                    from: *from,
+                });
+                args.push(staged);
+                return Ok(());
+            }
             Data::Queue(to) => {
                 let Data::Queue(from) = value else {
                     return Err(mismatch(site));
@@ -460,7 +516,7 @@ impl Driver<'_> {
                     return Err(error(site, Cause::Arity));
                 }
                 for (d, v) in items.iter().zip(vs.iter()) {
-                    self.rebind(d, v.clone(), args, site)?;
+                    self.rebind(d, v.clone(), args, env, site)?;
                 }
                 return Ok(());
             }

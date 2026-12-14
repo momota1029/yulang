@@ -125,7 +125,7 @@ fn unit(n: &Node) -> bool {
     one(n, K::ParenthesizedExpression).is_ok_and(|p| p.first_child().is_none())
 }
 
-fn unit_arg(tail: &Node) -> bool {
+pub(super) fn unit_arg(tail: &Node) -> bool {
     (tail.kind() == K::CallTail && tail.first_child().is_none())
         || (tail.kind() == K::MlArgument && one(tail, K::OperatorChain).is_ok_and(|n| unit(&n)))
 }

@@ -68,8 +68,13 @@ impl Scheme {
             loop_report: None,
             #[cfg(test)]
             state_report: None,
+            callback_sources: Box::default(),
             #[cfg(test)]
             reply_report: None,
+            #[cfg(test)]
+            callback_state: None,
+            #[cfg(test)]
+            transfers: None,
             #[cfg(test)]
             context_report: None,
             #[cfg(test)]

@@ -92,7 +92,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<st
     )
 }
 
-fn call(expr: &Node) -> Option<(Node, Node)> {
+pub(super) fn call(expr: &Node) -> Option<(Node, Node)> {
     let nodes = strip(expr).ok()?.children().collect::<Vec<_>>();
     let [head, tail] = nodes.as_slice() else {
         return None;
