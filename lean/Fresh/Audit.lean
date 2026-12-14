@@ -843,6 +843,10 @@ open Fresh
 #print axioms Fresh.Condition.Optional.local_result
 #print axioms Fresh.Condition.Optional.sound
 #print axioms Fresh.Condition.Optional.principal
+#print axioms Fresh.Condition.ArmGate.taken
+#print axioms Fresh.Condition.ArmGate.sound
+#print axioms Fresh.Condition.ArmGate.principal
+#print axioms Fresh.Effect.ScriptRows.Guard.arm
 #print axioms Fresh.Effect.ScriptRows.Guard.capture
 #print axioms Fresh.Effect.ScriptRows.Guard.passes
 #print axioms Fresh.Effect.ScriptRows.Guard.principal
