@@ -612,6 +612,11 @@ open Fresh
 #print axioms Fresh.Condition.Optional.local_result
 #print axioms Fresh.Condition.Optional.sound
 #print axioms Fresh.Condition.Optional.principal
+#print axioms Fresh.Effect.ScriptRows.Guard.capture
+#print axioms Fresh.Effect.ScriptRows.Guard.passes
+#print axioms Fresh.Effect.ScriptRows.Guard.principal
+#print axioms Fresh.Effect.ScriptRows.Guard.local_bound
+#print axioms Fresh.Effect.ScriptRows.Guard.execute
 #print axioms Fresh.Condition.Backup.snapshot
 #print axioms Fresh.Interval.UnionFlow.ScriptJoin.typed
 #print axioms Fresh.Interval.UnionFlow.ScriptJoin.demand
