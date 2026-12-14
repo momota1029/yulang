@@ -39,6 +39,17 @@ def Callback (f : Step n X A) (item : X → Prop) (domain output : A → Prop)
     (outer inner : Row n) :=
   ∀ a, domain a → (f a).Fits outer (fun g => ∀ x, item x → (g x).Fits inner output)
 
+theorem sound (item : X → Prop) (seed output : A → Prop) (outer inner : Row n)
+    (f : Step n X A) (ok : Callback f item (fun a => seed a ∨ output a) output outer inner)
+    (xs : List X) (items : ∀ x ∈ xs, item x) (a : A) (initial : seed a) :
+    (run f xs a).Fits (join outer inner) (fun u => seed u ∨ output u) := by
+  let acc := fun a => seed a ∨ output a
+  have step : Closed f item acc (join outer inner) := by
+    intro u hu i hi
+    exact ((ok u hu).bind (f := fun g => g i)
+      (fun _ h => h i hi)).mono (fun _ h => Or.symm h) (fun a h => (Or.inr h : acc a))
+  exact (invariant ..).mp step xs items a (.inl initial)
+
 theorem principal (item : X → Prop) (seed domain output result : A → Prop)
     (outer inner target : Row n) (hx : ∃ x, item x) (hz : ∃ z, seed z)
     (ho : ∃ a, output a) (safe : ∀ a, seed a ∨ output a → domain a) :
@@ -50,12 +61,8 @@ theorem principal (item : X → Prop) (seed domain output result : A → Prop)
   obtain ⟨b,finish⟩ := ho
   constructor
   · rintro ⟨values,rows⟩ f ok xs items a initial
-    let acc := fun a => seed a ∨ output a
-    have step : Closed f item acc target := by
-      intro u hu i hi
-      exact ((ok u (safe u hu)).bind (f := fun g => g i)
-        (fun _ h => h i hi)).mono (fun o h => rows o (Or.symm h)) (fun a h => (Or.inr h : acc a))
-    exact ((invariant ..).mp step xs items a (.inl initial)).mono (fun _ => id) values
+    exact (sound item seed output outer inner f (fun u hu => ok u (safe u hu))
+      xs items a initial).mono rows values
   · intro sound
     have singleton (f) (ok : Callback f item domain output outer inner) :=
       sound f ok [x] (by simp [valid]) z start

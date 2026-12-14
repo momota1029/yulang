@@ -452,11 +452,13 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Each.Iteration.execution
 #print axioms Fresh.Effect.ScriptRows.Each.Iteration.full
 #print axioms Fresh.Effect.ScriptRows.Fold.invariant
+#print axioms Fresh.Effect.ScriptRows.Fold.sound
 #print axioms Fresh.Effect.ScriptRows.Fold.principal
 #print axioms Fresh.Effect.ScriptRows.Fold.Body.checked
 #print axioms Fresh.Effect.ScriptRows.Fold.Body.execute
 #print axioms Fresh.Effect.ScriptRows.Fold.Report.values_iff
 #print axioms Fresh.Effect.ScriptRows.Fold.Report.row_iff
+#print axioms Fresh.Effect.ScriptRows.Fold.Report.projected
 #print axioms Fresh.Effect.ScriptRows.Fold.Report.execution
 #print axioms Fresh.Effect.ScriptRows.Once.safe
 #print axioms Fresh.Effect.ScriptRows.Once.bind

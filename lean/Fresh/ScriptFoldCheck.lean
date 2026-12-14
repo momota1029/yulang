@@ -95,6 +95,31 @@ theorem row_iff (outer inner : Row n) (i : Nat) (x : Mark n) :
     · exact ⟨_,send flow p (a _ h),release_admit ..⟩
     · exact ⟨_,send flow p (b _ h),release_admit ..⟩
 
+/-- A checked user implementation may visit no fields. Soundness needs
+    no inhabitant of the item type or of the step's result type. -/
+theorem projected (ok : r.check = true) (body : Body)
+    (fields : Nat → Option Nat) (tag : Nat) (plan : body.check fields tag = true)
+    (seed output item : A → Prop) (outer inner : Row n)
+    (get : Nat → A) (typed : ∀ i, fields i = some tag → item (get i))
+    (f : Step n A A)
+    (step : Callback f (r.valuesForced seed output item r.element)
+      (r.valuesForced seed output item r.domain) output outer inner)
+    (a : A) (initial : seed a) :
+    (body.eval get f a).Fits (r.rowForced outer inner r.finalResult)
+      (r.valuesForced seed output item r.result) := by
+  simp only [check,decide_eq_true_eq,reach_exact] at ok
+  rw [← Body.execute]
+  have items : ∀ x ∈ (body.lower []).map get, item x := by
+    intro x mem
+    obtain ⟨i,h,rfl⟩ := List.mem_map.mp mem
+    exact typed i ((Body.checked ..).mp plan i h)
+  apply (sound item seed output outer inner f ?_ _ items a initial).mono
+  · intro o; simp [join,row_iff,ok]
+  · intro x; simp [values_iff,ok]
+  · intro u hu
+    apply (step u (by simpa [values_iff,ok] using hu)).mono (fun _ => id)
+    exact fun _ accept x hx => accept x (by simpa [values_iff,ok] using hx)
+
 theorem execution (ok : r.check = true)
     (seed output item result : A → Prop) (outer inner target : Row n)
     (hx : ∃ x, item x) (hz : ∃ a, seed a) (ho : ∃ a, output a) :
