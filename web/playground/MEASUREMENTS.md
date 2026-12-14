@@ -1143,6 +1143,38 @@ for edit in 1 0; do
 done
 ```
 
+### 保存した関数に後から callback を渡す場合
+
+`my choose t x = x` を `my p = choose 1` で部分適用した後、32 個の公開関数が
+それぞれ `p read ()` を呼ぶ。`read` は `ask::get()` を発生させる。各呼び出しを
+別々に捕捉して `42` で再開する。実行ごとに全 32 個の値、標準出力、公開型、
+キャッシュの利用と実行の有無を検査した。変更前は全件の型欄が `null`、
+変更後は全件が `() -> [ask] int` になる。
+
+| Yulang3 の release Wasm | 編集 (ms) | 同じ入力で rerun (µs) |
+|---|---:|---:|
+| 変更前 `4a7a1c084` | 3.61 (3.19–4.14) | 28.82 (25.73–35.74) |
+| 変更後 `5e5ebef00` | 4.07 (3.05–4.79) | 23.39 (19.60–48.78) |
+
+編集の中央値は 0.46 ms 増えた。編集と再実行のどちらも両版の範囲が重なる。
+この比較には callback の保護、弱い型変数の共有、handler の分岐の変更が含まれ、
+個々の変更の費用は分離していない。Wasm は 5,120,258 バイトから
+5,191,486 バイトになった。
+
+Core i7-12700 の論理 CPU 8、Node.js v26.14.0 で呼び出しスレッドの CPU 時間を
+測った。編集は末尾の `say` の引数を変えてコンパイルから実行までを 5 回、
+再実行は同じイメージを使って 1,000 回行った。1 組の予熱後、両版の順序を交互に
+入れ替えた 5 組について、1 回あたりの平均の中央値と範囲を示した。
+計測器の経過時間は表の 2 プロセスで計 2.66 秒、予備計測を含む 6 プロセスで計 10.67 秒。
+
+`base` と `current` には各コミットの `web/playground/src/wasm` を指定する。
+
+```sh
+for edit in 1 0; do
+  ROWS_CPU=1 ROWS_STRUCTURED=1 ROWS_EDIT="$edit" timeout 95s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$current"
+done
+```
+
 ## 非決定探索とツアー
 
 新版は `db2540174`。旧版の [Nondet List](examples/yulang2-nondet-list.yu)

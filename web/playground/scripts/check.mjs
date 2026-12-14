@@ -196,6 +196,24 @@ my right(f, g: _ -> [_] _, x: [_] _, ready) = left(f, g, x, ready)
 right(id, inner, ask::get(), false)`);
 assert.equal(recursive.error, null);
 assert.deepEqual(recursive.roots, ["10"]);
+const alternatives = run(`act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+my ha(x:[a] _) = catch x: a::get(), k -> ha(k 4)
+my hb(x:[b] _) = catch x: b::get(), k -> hb(k 5)
+our h c = if c: ha else: hb
+our use_it c d = h(c, if d: a::get() else: b::get())
+my run c d = catch use_it c d:
+    a::get(), k -> k 10
+    b::get(), k -> k 20
+(run true true,run true false,run false true,run false false)`);
+assert.equal(alternatives.error, null);
+assert.deepEqual(alternatives.types, [
+    ["h", "bool -> 'a [_[a, 'e][b, 'e]] -> ['e] 'a"],
+    ["use_it", "bool -> bool -> [a, b] int"],
+]);
+assert.deepEqual(alternatives.roots, ["(4, 20, 10, 5)"]);
 const nested = "(".repeat(12) + "1" + ")".repeat(12);
 assert.deepEqual(run(nested).roots, ["1"]);
 const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);

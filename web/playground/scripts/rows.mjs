@@ -9,7 +9,8 @@ const builds = process.argv.slice(2);
 assert.ok(builds.length === 2 || builds.length === 3, "rows.mjs BASE [UNCOMPRESSED] CURRENT");
 const resume = process.env.ROWS_RESUME === "1";
 const stored = process.env.ROWS_STORED === "1";
-const state = stored || process.env.ROWS_STATE === "1";
+const structured = process.env.ROWS_STRUCTURED === "1";
+const state = stored || structured || process.env.ROWS_STATE === "1";
 const arithmetic = process.env.ROWS_ARITHMETIC === "1";
 const reinstall = process.env.ROWS_REINSTALL === "1";
 const first = process.env.ROWS_ONCE === "1";
@@ -110,6 +111,13 @@ both false false
     : collect ? "our gather (x:[nondet] _) = nondet::list x\n"
     + names.map(name => `our ${name} () = gather (if nondet::branch(): 1 else: 2)`).join("\n")
     + "\n" + names.map(name => name + "()").join("\n")
+    : structured ? `act ask:
+    our get: () -> int
+my choose t x=x
+my p=choose 1
+my read ()=ask::get()
+` + names.map(name => `our ${name} () = p read ()`).join("\n")
+    + "\n" + names.map(name => `catch ${name}(): ask::get(), j -> j 42`).join("\n")
     : stored ? `act ask:
     our get: () -> int
 my h(n: int, x: [ask] _) = catch x:
@@ -255,7 +263,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, state, stored, arithmetic, reinstall, collect, iterate, first, ranges, nested, joins, conditions, rerun, cpu, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, state, stored, structured, arithmetic, reinstall, collect, iterate, first, ranges, nested, joins, conditions, rerun, cpu, ms}));
         if (sample) samples[i].push(ms);
     }
 }

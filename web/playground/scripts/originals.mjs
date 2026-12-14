@@ -272,6 +272,38 @@ our b ()=p true
 our a ()=m::p 2
 a ()`, [["m::p", "'_a -> ('_a | int)"], ["a", "() -> int"]]],
 ];
+const callback = `act ask:
+    our get: () -> int
+my id x=x
+my read ()=ask::get()
+`;
+const recordCallback = alias => `act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+my ra ()=a::get()
+my rb ()=b::get()
+my id x=x
+my p=id id
+my q=${alias}
+our f ()=(p {u:ra,}).u ()
+our g ()=(q {u:rb,}).u ()
+(catch f (): a::get(), k -> k 3, catch g (): b::get(), k -> k 4)`;
+const structured = [
+    ...[["read", "p"], ["id", "p read"], ["id", "(p {f:read,}).f"]].map(([arg, use]) =>
+        [callback + `my p=id ${arg}
+our use_it ()=${use} ()
+catch use_it (): ask::get(), k -> k 2`, null]),
+    // §4.7 keeps one weak instance at the two uses of the same p.
+    [recordCallback("p"), [["f", "() -> [a, b] int"], ["g", "() -> [a, b] int"]]],
+    [recordCallback("id id"), null],
+    [callback + `my p=id id
+my q=p
+our f ()=p read ()
+our g ()=q (\\x->true) ()
+(catch f (): ask::get(), k -> k 3, g ())`,
+        [["f", "() -> [ask] int | bool"], ["g", "() -> [ask] int | bool"]]],
+];
 const arithmetic = [
     `our twice x = x+x
 our repeat x = twice (twice x)
@@ -292,21 +324,55 @@ our show x = x.add
 (plus 1 3,same "abc",square 2,ratio 1 2,show 3 4)`,
 ];
 const probes = [...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...handlers, ...stored,
-    ...arithmetic.map(source => [source, null])];
-for (const [source, types, prefix = ""] of probes) {
-    const baseline = old.run(source, "en");
-    assert.equal(baseline.ok, true, source);
-    const values = baseline.results.map(r => prefix + r.value);
+    ...structured, ...arithmetic.map(source => [source, null])];
+function checkCurrent(source, values, expected) {
     const result = JSON.parse(playground.run(source));
     assert.equal(result.error, null, source);
     assert.deepEqual(result.roots, values, source);
-    // For unanchored arithmetic the two versions agree on the complete
-    // schemes, including the name and result of the associated type.
-    const expected = types ?? baseline.types.map(({name, ty}) => [name, ty]);
     assert.deepEqual(result.types, expected, source);
     const run = args => execFileSync(cli, [...args, "-"], {encoding: "utf8", input: source, timeout: 5000});
     assert.equal(run(["run", "--print-roots"]), "run roots [" + values.join(", ") + "]\n", source);
     assert.equal(run(["check", "--types"]), expected.map(([k, v]) => k + ": " + v + "\n").join(""), source);
+}
+for (const [source, types, prefix = ""] of probes) {
+    const baseline = old.run(source, "en");
+    assert.equal(baseline.ok, true, source);
+    const values = baseline.results.map(r => prefix + r.value);
+    // For unanchored arithmetic the two versions agree on the complete
+    // schemes, including the name and result of the associated type.
+    checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
+}
+// §§5.5 and 7.3. Both versions join the residuals. Only the selected
+// handler's grant matters at runtime, even when the arms are swapped.
+const choices = `act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+my ha(x:[a] _) = catch x: a::get(), k -> ha(k 4)
+my hb(x:[b] _) = catch x: b::get(), k -> hb(k 5)
+`;
+const constant = choices + "our use_it ()=(if true: ha else: hb) (if true: a::get() else: b::get())";
+const constantType = [["use_it", "() -> [a, b] int"]];
+const constantOld = old.run(constant, "en");
+assert.equal(constantOld.ok, true);
+assert.deepEqual(constantOld.types.map(({name, ty}) => [name, ty]), constantType);
+checkCurrent(constant, [], constantType);
+for (const [choice, oldValue, value] of [
+    ["if c: ha else: hb", "(4, 20, 10, 20)", "(4, 20, 10, 5)"],
+    ["if c: hb else: ha", "(10, 20, 4, 20)", "(10, 5, 4, 20)"],
+]) {
+    const source = choices + `our h c = ${choice}
+our use_it c d = h c (if d: a::get() else: b::get())
+my catch_a(x:[a] _)=catch x: a::get(), k -> k 10
+my catch_b(x:[b] _)=catch x: b::get(), k -> k 20
+my run c d=catch_b (catch_a (use_it c d))
+(run true true,run true false,run false true,run false false)`;
+    const use = ["use_it", "bool -> bool -> [a, b] int"];
+    const baseline = old.run(source, "en");
+    assert.equal(baseline.ok, true, source);
+    assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), [["h", "bool -> 'a ['b] -> ['b] 'a"], use]);
+    assert.deepEqual(baseline.results.map(r => r.value), [oldValue]);
+    checkCurrent(source, [value], [["h", "bool -> 'a [_[a, 'e][b, 'e]] -> ['e] 'a"], use]);
 }
 // §5.4. The older implementation lets a stored handler capture
 // both callbacks. Only the explicitly granted one is visible in Yulang3.
@@ -340,6 +406,7 @@ for (const flag of [true, false]) {
 }
 playground.free();
 console.log("Iteration, enums, conditions, folds, arithmetic and handlers:", probes.length, "matching values and checked schemes, 2 intentional §3.6 changes and 1 §5.4 hygiene difference");
+console.log("Handler choice: matching [a, b] rows, both arm orders checked for the §5.5 runtime difference");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.
