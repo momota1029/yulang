@@ -231,6 +231,7 @@ open Fresh
 #print axioms Fresh.ScriptLayout.Replay.budget
 #print axioms Fresh.ScriptList.Port.invariant
 #print axioms Fresh.ScriptList.Port.infer
+#print axioms Fresh.ScriptList.Port.empty_calls
 #print axioms Fresh.ScriptList.Port.transfer_read
 #print axioms Fresh.ScriptList.Port.receives
 #print axioms Fresh.ScriptList.Port.reuse

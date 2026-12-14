@@ -12,6 +12,38 @@ our collect(x: [nd] _) = catch x:
 const TYPE: &str = "'a [nd, 'r] -> ['r] list 'a";
 
 #[test]
+fn recursive_empty_results_are_fresh_per_call_and_weak_per_binding() {
+    for call in ["f (n-1)", "f(n-1)"] {
+        let fresh = format!(
+            "our f (n:int) = if n==0: [] else:
+    my xs = {call}
+    my ys = {call}
+    my a: list int = xs
+    my b: list str = ys
+    []"
+        );
+        check(&fresh, &[("f", "int -> list 'a")]);
+        for wrong in [
+            fresh.replace(&format!("my ys = {call}"), "my ys = xs"),
+            fresh.replace("(n:int) =", "(n:int): list int ="),
+            fresh.replace("n==0: []", "n==0: [1]"),
+        ] {
+            let prelude = Prelude::standard().unwrap();
+            for result in [
+                prelude.inspect_script(wrong.as_str().into()).err(),
+                prelude.compile_script(wrong.as_str().into()).err(),
+            ] {
+                assert_eq!(
+                    result.unwrap_or_else(|| panic!("{wrong}")).cause,
+                    Cause::InconsistentTypes,
+                    "{wrong}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn indexing_a_collector_preserves_its_residual_and_element() {
     let src = format!("{COLLECT}\nour first (x:[nd] _)=(collect x)[0]");
     check(

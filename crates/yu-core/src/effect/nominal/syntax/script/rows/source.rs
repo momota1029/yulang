@@ -276,6 +276,9 @@ pub(super) fn component(
                 g.annotate(result, primitive(d, ty)?);
             }
         }
+        if f.result.is_none() {
+            g.pending_result(result);
+        }
         let mut root = result;
         // T3 observes the body before protected input effects are
         // released to the caller. In a cycle these can differ.
@@ -316,8 +319,9 @@ pub(super) fn component(
         } else {
             source.expr(&f.body, *now)?
         };
-        g.flow(out, *result);
+        g.body_result(out, *result);
     }
+    g.finish_results(bodies.iter().map(|body| body.1));
     if !handler::resolve(d, &locals, &mut g, dots, schedule)? {
         return Some(Err(d.locate(&fs[0].body, mismatch(&fs[0].body))));
     }
@@ -480,6 +484,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
             K::ListExpression => {
+                if n.first_child().is_none() {
+                    return Some(self.g.empty_literal());
+                }
                 let center = self.g.port();
                 for item in n.children() {
                     // §3.2. Fold contributes a lower bound to a fresh
@@ -571,6 +578,33 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return None;
                 }
                 let id = self.scoped(&env).expr(&rhs, now)?;
+                self.g.bind_value(id);
+                if let Ok([head, ann]) =
+                    children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
+                {
+                    // §4.2. Retain the check even if the annotated
+                    // binding is discarded before the next statement.
+                    let ty = one(&ann, K::TypeExpression).ok()?;
+                    if annotation(&ty).is_some() || tokens(&head).count() != 1 {
+                        return None;
+                    }
+                    let declared = self.g.port();
+                    if let Some(item) = list_item(self.d, &ty) {
+                        self.g.pin_list(declared, item, false);
+                    } else {
+                        self.g.annotate(declared, primitive(self.d, &ty)?);
+                    }
+                    self.g.flow(id, declared);
+                    let name = identifier(&head).ok()?;
+                    if matches!(name.as_str(), "true" | "false") {
+                        return None;
+                    }
+                    if name != "_" {
+                        env.insert(name, declared);
+                    }
+                    result = None;
+                    continue;
+                }
                 // §4.7. Only a bare [] or its alias can supply a new
                 // center at each use. A call returning [] is expansive.
                 if let Ok(head) = strip(&rhs).and_then(|c| single(&c))
@@ -603,8 +637,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if let Some(p) = self.params.get(name) {
             self.g.mention(name, *p);
             if self.g.general_empty.contains(p) {
-                let center = self.g.port();
-                return Some(self.g.list(center, true));
+                return Some(self.g.empty_literal());
             }
             if let Some(&r) = self.g.computations.get(p) {
                 self.g.include(r, now);

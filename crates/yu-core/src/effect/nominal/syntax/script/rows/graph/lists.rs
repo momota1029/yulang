@@ -3,7 +3,76 @@
 //! edges identify centers, never the shared skeleton of a hidden field.
 use super::*;
 
+// An unannotated body whose every branch constructs [] has no
+// element constraint to share with its callers. A *call* still
+// produces a single weak value, including when aliases reuse it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum ResultKind {
+    #[default]
+    Value,
+    Empty,
+    Pending,
+    ReturnsEmpty,
+}
+
 impl Graph {
+    pub fn empty_literal(&mut self) -> Id {
+        let center = self.port();
+        let id = self.list(center, true);
+        self.ports[id].result = ResultKind::Empty;
+        id
+    }
+
+    pub fn bind_value(&mut self, id: Id) {
+        if self.ports[id].result == ResultKind::Empty {
+            self.ports[id].result = ResultKind::Value;
+        }
+    }
+
+    pub fn pending_result(&mut self, result: Id) {
+        self.ports[result].result = ResultKind::Pending;
+    }
+
+    pub fn body_result(&mut self, out: Id, result: Id) {
+        if self.ports[result].result == ResultKind::Pending
+            && self.ports[out].result == ResultKind::Empty
+        {
+            self.ports[result].result = ResultKind::ReturnsEmpty;
+        }
+        self.flow(out, result);
+    }
+
+    pub(super) fn call_result(&mut self, result: Id) -> Id {
+        match self.ports[result].result {
+            ResultKind::Pending => {
+                // Direct calls may be read before the body. C-style
+                // calls can be resolved after all bodies are available.
+                let value = self.port();
+                self.early_results.push((result, value));
+                value
+            }
+            ResultKind::ReturnsEmpty => {
+                let center = self.port();
+                self.list(center, true)
+            }
+            _ => result,
+        }
+    }
+
+    pub fn finish_results(&mut self, results: impl Iterator<Item = Id>) {
+        // Resolve early calls only once every body in the SCC has
+        // contributed, independent of declaration order.
+        for result in results {
+            if self.ports[result].result == ResultKind::Pending {
+                self.ports[result].result = ResultKind::Value;
+            }
+        }
+        for (result, value) in std::mem::take(&mut self.early_results) {
+            let out = self.call_result(result);
+            self.flow(out, value);
+        }
+    }
+
     // Neither for nor Index fixes a receiver's constructor. A resolved
     // element may supply a list witness for a subsequent demand.
     pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {

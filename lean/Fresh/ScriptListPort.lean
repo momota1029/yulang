@@ -44,6 +44,26 @@ theorem infer (es : List (Element Base)) (xs : List Base) (i : Nat)
 
 variable {α : Type}
 
+/-- A computation returning a fresh empty list creates one weak center
+    per call. Only aliases of the same call must agree on a fixed type.
+    This is independent of the universe of possible element values. -/
+theorem empty_calls (uses : List (Nat × Interval.UnionFlow.Ty α)) :
+    (∃ s, ∀ p ∈ uses, (Builder.bind [] [] p.1).use [(· = p.2)] s) ↔
+    ∀ p ∈ uses, ∀ q ∈ uses, p.1 = q.1 → p.2 = q.2 := by
+  constructor
+  · rintro ⟨s,h⟩ p hp q hq same
+    have get (r) (m : r ∈ uses) : s r.1 = r.2 := (h r m).2 _ (.head _)
+    exact (get p hp).symm.trans ((congrArg s same).trans (get q hq))
+  · intro agree
+    refine ⟨fun i x => ∃ p ∈ uses, p.1 = i ∧ p.2 x, fun p hp => ⟨?_,?_⟩⟩
+    · exact ⟨(fun _ m => nomatch m), fun _ _ => rfl⟩
+    · intro d member
+      obtain rfl := List.mem_singleton.mp member
+      apply funext
+      intro x
+      apply propext
+      exact ⟨fun ⟨q,m,e,h⟩ => (agree q m p hp e) ▸ h,fun h => ⟨p,hp,rfl,h⟩⟩
+
 structure Conversion (α : Type) where
   tag : α → Base
   cast : Base → α → α

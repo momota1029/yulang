@@ -16,6 +16,7 @@ pub(super) struct Arrow {
 
 #[derive(Clone, Default)]
 struct Port {
+    result: lists::ResultKind,
     arrow: Option<Arrow>,
     needs_arrow: bool,
     annotated: bool,
@@ -47,6 +48,7 @@ pub(super) struct Graph {
     pub index_sites: Vec<Node>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
+    early_results: Vec<(Id, Id)>,
     pub operators: Vec<(Id, Id, Arithmetic)>,
     pub products: HashMap<Id, Product<Id>>,
     pub tuple_reads: Vec<Id>,
@@ -200,6 +202,11 @@ impl Graph {
     // separate when the other branch already contributes a scalar.
     pub fn join_values(&mut self, left: Id, right: Id) -> Id {
         let out = self.port();
+        if self.ports[left].result == lists::ResultKind::Empty
+            && self.ports[right].result == lists::ResultKind::Empty
+        {
+            self.ports[out].result = lists::ResultKind::Empty;
+        }
         for (source, other) in [(left, right), (right, left)] {
             if self.ports[other].lower != Bound::default()
                 && self.ports[source].lower == Bound::default()
@@ -439,7 +446,7 @@ impl Graph {
                 self.consume(arg, a.latent, Permission::Glob, now);
             }
         }
-        a.output
+        self.call_result(a.output)
     }
 
     pub fn consume(&mut self, arg: Id, receiver: Id, mask: Permission, to: Id) {
