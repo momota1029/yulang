@@ -52,6 +52,15 @@ pub(super) enum Capture {
     Optional(Box<Self>),
 }
 
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+struct GuardSyntax {
+    pick: Key,
+    ask: Key,
+    clauses: String,
+    ops: String,
+}
+
 #[derive(Debug)]
 pub struct Scheme {
     #[cfg(test)]
@@ -76,6 +85,8 @@ pub struct Scheme {
     family_report: Option<Box<str>>,
     #[cfg(test)]
     multiplicity_report: Option<Box<str>>,
+    #[cfg(test)]
+    guard_syntax: Option<Box<GuardSyntax>>,
     #[cfg(test)]
     callback_state: Option<Box<CallbackState>>,
     #[cfg(test)]

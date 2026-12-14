@@ -161,7 +161,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptGuardSource\nimport Fresh.ScriptReplaySource\nimport Fresh.ScriptReplyFold\nimport Fresh.ScriptFamilyHandler\nimport Fresh.ScriptLocal\nimport Fresh.ScriptIndexResume\nimport Fresh.ScriptCollectorIndex\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptGuardSyntax\nimport Fresh.ScriptReplaySource\nimport Fresh.ScriptReplyFold\nimport Fresh.ScriptFamilyHandler\nimport Fresh.ScriptLocal\nimport Fresh.ScriptIndexResume\nimport Fresh.ScriptCollectorIndex\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextWindows\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (

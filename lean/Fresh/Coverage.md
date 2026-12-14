@@ -1874,10 +1874,19 @@ VM の応答列と返り値を Lean の実行と照合する。入力は同じ�
 転送先は捕捉できる `pick` に `true` を返す。`Source.accepted` は、
 捕捉回数の上界と、計算した費用を覆うグラフの解を与えたとき、その解で
 許可した応答だけが観測されることを示す。
+
+[ScriptGuardSyntax](ScriptGuardSyntax.lean) の `Syntax.correct` は、この署名の
+任意の要求木と任意の腕の列について、ソース順に腕を試す実行と、回数を
+見積もるために組み立てた表による実行が一致することを示す。`Syntax.accepted`
+はこの一致を使い、直接実行したときの観測にも上記の保証を与える。
+[テスト用の変換](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state/guarded.rs)
+は `work` が呼ぶ関数を解決し、計算引数、腕の列、継続の引数、標準の `say`
+と操作の識別子を調べる。計算は末尾に 1 を返し、腕は 4 を返すか、必要なら
+一度 `ask` を観測して `true` で再開する。比較に使う再開の引数は `false` とする。
 [照合テスト](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/multiplicity/guards.rs)
-は 12 例で公開型に保持した再開と再訪の判定、グラフの解、VM の応答列と
-返り値を検査する。ソースと Lean の式は対で生成しており、任意の構文木の変換、
-キューに保存した継続、任意の VM 実行との対応は証明していない。
+は 12 例で変換した式と公開型に保持した再開と再訪の判定、操作の識別子、
+グラフの解、VM の応答列と返り値を照合する。構文木を読む Rust コードの
+正しさ、キューに保存した継続、任意の VM 実行との対応は証明していない。
 
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)

@@ -83,6 +83,8 @@ impl Scheme {
             #[cfg(test)]
             multiplicity_report: None,
             #[cfg(test)]
+            guard_syntax: None,
+            #[cfg(test)]
             callback_state: None,
             #[cfg(test)]
             transfers: None,

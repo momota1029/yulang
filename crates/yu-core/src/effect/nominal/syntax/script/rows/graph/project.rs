@@ -208,6 +208,8 @@ impl Graph {
                 .or_else(|| env.counts.get())
                 .and_then(|counts| counts.report(self, root, &ty)),
             #[cfg(test)]
+            guard_syntax: None,
+            #[cfg(test)]
             callback_state: self.callback_state(root, &ty),
             #[cfg(test)]
             transfers: None,

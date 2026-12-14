@@ -7,12 +7,16 @@ use crate::effect::nominal::syntax::{children, expressions::strip};
 mod callback;
 mod exchange;
 mod family;
+mod guarded;
 mod installs;
 mod reply;
 mod selection;
 
 pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
     if let ([scheme], [f]) = (schemes.as_mut_slice(), fs) {
+        if scheme.multiplicity_report.is_some() {
+            scheme.guard_syntax = guarded::read(d, f).map(Box::new);
+        }
         if let Some(report) = scheme.family_report.take() {
             scheme.family_report = family::read(d, f, &report);
         }

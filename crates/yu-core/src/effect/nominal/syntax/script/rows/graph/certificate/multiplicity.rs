@@ -39,7 +39,7 @@ impl Projection {
         );
         Some(
             format!(
-                "⟨[{gates}],{:?},{},{},{},{visit}⟩",
+                "⟨[{gates}],{:?},{},{},{},{visit},{key:?}⟩",
                 w.steps,
                 a.latent,
                 w.values[a.latent],
@@ -86,6 +86,7 @@ structure Report where
   count : Nat
   many : Bool
   visit : Option Visit
+  operation : Nat × Nat
 ",
     );
     let prefix = "act channel 'a:
