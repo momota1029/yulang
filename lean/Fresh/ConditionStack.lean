@@ -226,3 +226,23 @@ theorem snapshot (first limit : Nat) (now : Cells V) (writes : List (Nat × V)) 
   · rw [ite_eq_right k,restore,h]; rfl
 
 end Fresh.Condition.Backup
+
+namespace Fresh.Condition.Delimiters
+variable {F : Type}
+
+/-- Topmost first. An early exit can discard all delimiters introduced
+    by the test. A false alternative must reinstall exactly this prefix
+    above the caller at the point where the test is resumed. -/
+theorem resume (inside : F → Bool) (localFrames caller resumed : List F)
+    (within : ∀ f ∈ localFrames, inside f = true)
+    (boundary : ∀ f ∈ caller.head?, inside f = false) :
+    (localFrames ++ caller).takeWhile inside ++ resumed = localFrames ++ resumed := by
+  induction localFrames with
+  | nil =>
+    cases caller with
+    | nil => rfl
+    | cons h t => simp [boundary h (by simp)]
+  | cons h t ih =>
+    simp [within h (by simp), ih (fun f m => within f (by simp [m]))]
+
+end Fresh.Condition.Delimiters

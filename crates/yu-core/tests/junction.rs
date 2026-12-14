@@ -34,6 +34,19 @@ fn numbered_and_playground_examples() {
 }
 
 #[test]
+fn second_alternative_reinstalls_intervening_handlers() {
+    // The first answer exits through p's value arm. The second needs
+    // the same p again, including its resumption and its return path.
+    let src = r#"act p:
+    our get: () -> bool
+my test () = catch (case junction::or(): true -> false, false -> p::get()):
+    p::get(), k -> k true
+    x -> x
+if test(): 1 else: 0"#;
+    assert_eq!(roots(src), ["1"]);
+}
+
+#[test]
 fn nested_quantification_in_order_including_empty_inputs() {
     let lists: [&[i32]; 6] = [&[], &[1], &[2], &[2, 1], &[1, 2, 3], &[3, 4, 4]];
     let mut program = String::new();

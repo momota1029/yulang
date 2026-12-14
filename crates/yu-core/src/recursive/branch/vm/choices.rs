@@ -1,7 +1,7 @@
 //! §5.9. True runs first. Only a pending false branch needs a frame.
 //! The undo table is empty for ordinary list and range choices. An
 //! enclosing loop can revisit earlier slots while a choice is pending.
-use super::{Slot, Value};
+use super::{Slot, Value, handlers::Alternative};
 use std::collections::HashMap;
 
 #[derive(Default, Clone)]
@@ -27,6 +27,7 @@ struct Frame {
     answer: usize,
     stop: bool,
     resume: usize,
+    handlers: Alternative,
     saved: HashMap<usize, Slot>,
     // Envelope of all prefixes through this frame. Writes outside it
     // skip the search even with many choices at the same loop site.
@@ -101,12 +102,12 @@ impl Choices {
 
     pub fn offer(
         &mut self,
-        start: usize,
-        end: usize,
+        test: std::ops::Range<usize>,
         first: usize,
         answer: usize,
         stop: bool,
         resume: usize,
+        handlers: Alternative,
     ) {
         let covered = match self.pending.last() {
             Some(f) => f.covered.start.min(first)..f.covered.end.max(answer),
@@ -114,12 +115,13 @@ impl Choices {
         };
         self.pending.push(Frame {
             covered,
-            start,
-            end,
+            start: test.start,
+            end: test.end,
             first,
             answer,
             stop,
             resume,
+            handlers,
             saved: HashMap::new(),
         });
     }
@@ -142,7 +144,12 @@ impl Choices {
 
     // Fresh.Condition.Stack.resolve. A second answer consumes the frame,
     // so the result of that branch goes directly to its parent.
-    pub fn resolve(&mut self, end: usize, bit: bool, cells: &mut [Slot]) -> Option<usize> {
+    pub fn resolve(
+        &mut self,
+        end: usize,
+        bit: bool,
+        cells: &mut [Slot],
+    ) -> Option<(usize, Alternative)> {
         while self.pending.len() > self.floor() && self.pending.last().is_some_and(|f| f.end == end)
         {
             let frame = self.pending.pop().unwrap();
@@ -152,7 +159,7 @@ impl Choices {
             if bit != frame.stop {
                 self.save(frame.answer, &cells[frame.answer]);
                 cells[frame.answer] = Slot::scalar(Value::Bit(false));
-                return Some(frame.resume);
+                return Some((frame.resume, frame.handlers));
             }
         }
         None

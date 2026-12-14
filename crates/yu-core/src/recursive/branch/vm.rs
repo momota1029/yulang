@@ -371,13 +371,15 @@ impl Program {
                     let Step::Resolve { start, first, .. } = steps[end] else {
                         return None;
                     };
-                    choices.offer(start, end, first, answer, stop, pc);
+                    let inside = handlers.alternative(start..end)?;
+                    choices.offer(start..end, first, answer, stop, pc, inside);
                 }
                 Step::Resolve { value, .. } => {
                     let Value::Bit(b) = machine.stack.get(value)?.atom()?.value else {
                         return None;
                     };
-                    if let Some(next) = choices.resolve(pc - 1, b, &mut machine.stack) {
+                    if let Some((next, inside)) = choices.resolve(pc - 1, b, &mut machine.stack) {
+                        handlers.resume_alternative(&inside);
                         pc = next;
                     }
                 }

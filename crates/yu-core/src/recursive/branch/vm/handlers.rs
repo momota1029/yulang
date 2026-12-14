@@ -266,6 +266,9 @@ pub(super) struct Runtime {
     frames: Stack<Frame>,
 }
 
+#[derive(Clone, Default)]
+pub(super) struct Alternative(Saved<Frame>);
+
 #[derive(Clone)]
 struct Frame {
     owner: usize,
@@ -398,6 +401,30 @@ impl Request {
 }
 
 impl Runtime {
+    // Fresh.Condition.Delimiters.resume. Each delimiter occupies one
+    // window. A return from the first alternative can unwind the whole
+    // test, so share its inner windows with the untried alternative.
+    // The caller below the condition can change on a detached resume.
+    pub fn alternative(&mut self, test: Range<usize>) -> Option<Alternative> {
+        let mut saved = Alternative::default();
+        while self
+            .frames
+            .frames()
+            .next()
+            .is_some_and(|f| test.contains(&f.owner))
+        {
+            saved.0 = saved.0.cons(self.frames.cut()?);
+        }
+        self.resume_alternative(&saved);
+        Some(saved)
+    }
+
+    pub fn resume_alternative(&mut self, saved: &Alternative) {
+        if saved.0.iter().next().is_some() {
+            self.frames.restore(&saved.0);
+        }
+    }
+
     pub fn empty(&self) -> bool {
         self.frames.is_empty()
     }
