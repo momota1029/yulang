@@ -22,6 +22,16 @@ pub(super) struct Boundary {
     offers: Vec<usize>,
 }
 
+impl Boundary {
+    pub(super) fn snapshot(&self) -> Self {
+        Self {
+            id: self.id,
+            start: self.start,
+            offers: Vec::new(),
+        }
+    }
+}
+
 impl Family {
     // The catalog owns the signatures and nominal identities. Only
     // enable the specialized control instructions for the standard act.
@@ -137,6 +147,9 @@ impl Driver<'_> {
             return Ok(arg);
         }
         let id = self.conditions[index].id;
+        if self.labels[id].closed {
+            return Err(unsupported(site));
+        }
         match action {
             Action::Finish => {
                 let v = self.boolean(arg, site)?;

@@ -45,9 +45,7 @@ impl Driver<'_> {
             return self.invoke_handler(env, spec, bound, &mut std::slice::from_ref(tail), tail);
         }
         if let Some(slot) = self.before_arguments(&callee, true) {
-            return self.dispatch(slot, tail, |d, f| {
-                d.c_call(&mut env.clone(), callee.selected_target(f), tail)
-            });
+            return self.invoke_targets(slot, env, &callee, tail, effects::Invocation::C);
         }
         if tail.first_child().is_none() {
             return self.supply(env, callee, Data::unit(), tail);
@@ -174,14 +172,7 @@ impl Driver<'_> {
             return self.handler_argument(env, spec, bound, tail, node);
         }
         if let Some(slot) = self.before_arguments(&f, false) {
-            return self.dispatch(slot, tail, |d, target| {
-                d.single_argument(
-                    &mut env.clone(),
-                    f.selected_target(target),
-                    node.clone(),
-                    tail,
-                )
-            });
+            return self.invoke_targets(slot, env, &f, tail, effects::Invocation::Single(node));
         }
         let arg = if let Some(ann) = f.computation(0) {
             self.defer_argument(env, node, &ann)?
@@ -202,15 +193,13 @@ impl Driver<'_> {
             return self.pipe_handler(env, spec, bound, site, left);
         }
         if let Some(slot) = self.before_arguments(&f, false) {
-            let saved = left.save();
-            return self.dispatch(slot, site, |d, target| {
-                d.pipe_call(
-                    &mut env.clone(),
-                    f.selected_target(target),
-                    saved.view(),
-                    site,
-                )
-            });
+            return self.invoke_targets(
+                slot,
+                env,
+                &f,
+                site,
+                effects::Invocation::Pipe(left.save()),
+            );
         }
         let arg = if let Some(ann) = f.computation(0) {
             self.defer_pipe(env, left, site, &ann)?

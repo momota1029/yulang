@@ -294,6 +294,11 @@ impl Driver<'_> {
     pub(in super::super) fn before_arguments(&self, f: &Data, c_style: bool) -> Option<usize> {
         let slot = f.target_slot()?;
         let root = self.effects.origin(slot);
+        // A later arm may return a handler. Retain the unforced syntax
+        // until the tag selects its argument contract.
+        if self.effects.returns.contains(root) {
+            return Some(slot);
+        }
         if self.effects.families.contains(&root) {
             return None; // recursive thunk calls have a unit argument
         }

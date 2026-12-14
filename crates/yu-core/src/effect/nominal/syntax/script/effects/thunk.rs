@@ -23,6 +23,15 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         let root = self.effects.origin(from);
+        if self.effects.returns.contains(root) {
+            return self.invoke_targets(
+                from,
+                env,
+                &Data::Closure(from),
+                site,
+                Invocation::Ready(Rc::new(scope.argument.clone()), arg),
+            );
+        }
         if let Some(index) = self
             .effects
             .tails

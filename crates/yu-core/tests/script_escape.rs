@@ -21,6 +21,58 @@ fn run(src: &str) -> (Vec<String>, String) {
     (roots, String::from_utf8(buf).unwrap())
 }
 
+const REENTER: &str = r#"act ask:
+    our get: () -> int
+    our stop: () -> int
+my h (a:[ask] _) = catch a:
+    ask::get(), k -> {my f=h(k 4); my n=f 7; \x -> n+x}
+    ask::stop(), _ -> (\x -> x*10)
+our run c = h(({my n=ask::get(); my m=if c: ask::stop() else: 1; \x -> n+m+x}), 3)
+(run false,run true)"#;
+
+#[test]
+fn a_call_inside_an_arm_can_reach_a_later_closure_or_the_same_arm_again() {
+    for call in ["f 7", "f(7)", "7 | f"] {
+        let src = REENTER.replace("f 7", call);
+        assert_eq!(run(&src).0, ["(15, 73)"]);
+        let nested = src.replace("n=ask::get()", "n=ask::get()+ask::get()");
+        assert_eq!(run(&nested).0, ["(26, 80)"]);
+    }
+    let twice = REENTER.replace("f 7", "(f 7)+(f 5)");
+    assert_eq!(run(&twice).0, ["(25, 123)"]);
+    let bad = REENTER
+        .replace("x*10", "if x: 1 else: 2")
+        .replace("(run false,run true)", "run false");
+    assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn forwarding_a_weak_alias_does_not_pack_a_recursive_dispatch_target() {
+    let src = REENTER.replace(r"my n=f 7; \x -> n+x", "say (f 7); f");
+    let (roots, stdout) = run(&src);
+    assert_eq!(roots, ["(8, 30)"]);
+    assert_eq!(stdout, "12\n70\n");
+    let condition = src.replace("say (f 7); f", "if f 2 == 20: f else: h(k 6)");
+    assert_eq!(run(&condition).0, ["(10, 30)"]);
+}
+
+#[test]
+fn calls_in_the_late_block_send_to_the_enclosing_handler() {
+    let src = format!("act log:\n    our note: () -> int\n{}", REENTER
+        .replace("x*10", "log::note()+x*10")
+        .replace("(run false,run true)", "my outer(a:[log] _) = catch a: log::note(), k -> outer(k 5)\n(outer (run false), outer (run true))"));
+    assert_eq!(run(&src).0, ["(15, 78)"]);
+    let unhandled = src.replace("outer (run true)", "run true");
+    assert!(matches!(
+        compile(&unhandled).err().unwrap().cause,
+        Cause::Unhandled(_)
+    ));
+    let arg = REENTER.replace("f 7", "f {say 1; 7}");
+    let (roots, stdout) = run(&arg);
+    assert_eq!(roots, ["(15, 73)"]);
+    assert_eq!(stdout, "1\n1\n");
+}
+
 #[test]
 fn prefix_runs_once_suffix_runs_at_each_call_after_return() {
     for arm in ["k", r"\x -> k x"] {

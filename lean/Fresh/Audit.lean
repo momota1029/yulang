@@ -411,6 +411,10 @@ open Fresh
 #print axioms Fresh.ScriptEscape.Direct.exact
 #print axioms Fresh.ScriptEscape.Direct.covered
 #print axioms Fresh.ScriptEscape.Direct.dispatch
+#print axioms Fresh.ScriptEscape.Reentry.missing
+#print axioms Fresh.ScriptEscape.Reentry.selected
+#print axioms Fresh.ScriptEscape.Reentry.Contract.arm
+#print axioms Fresh.ScriptEscape.Reentry.execution
 #print axioms Fresh.ScriptEscape.Dispatch.selected
 #print axioms Fresh.ScriptEscape.Dispatch.covered
 #print axioms Fresh.ScriptEscape.Dispatch.unpack

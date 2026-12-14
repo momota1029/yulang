@@ -151,6 +151,28 @@ both (outside (g ()))"
 }
 
 #[test]
+fn a_reinstalled_arm_selects_the_argument_contract_before_forcing_it() {
+    for (normal, stop, want) in [("id", "ha", "(13, 7)"), ("ha", "id", "(7, 13)")] {
+        for call in ["f (a::get())", "f(a::get())", "a::get() | f"] {
+            let src = format!(
+                r#"{DEFS}my id x=x
+my outside(x:[a] _) = catch x: a::get(), k -> outside(k 10)
+act ask:
+    our get: () -> int
+    our stop: () -> int
+my h (x:[ask] _) = catch x:
+    ask::get(), k -> {{my f=h(k 4); my n={call}; \x -> n+x}}
+    ask::stop(), _ -> {stop}
+our run c = h(({{my n=ask::get(); my m=if c: ask::stop() else: 1; {normal}}}), 3)"#
+            );
+            check(&src, &[("run", "bool -> [a] int")]);
+            let used = format!("{src}\n(outside (run false), outside (run true))");
+            assert_eq!(compile(&used).run(&mut Vec::new(), 64).unwrap(), [want]);
+        }
+    }
+}
+
+#[test]
 fn an_argument_can_follow_a_handler_in_the_same_call() {
     let src = "act a:
     our get: () -> int

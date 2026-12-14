@@ -125,6 +125,10 @@ impl Graph {
                     g.edge(*end, pc + 1);
                 }
                 Step::Handler(op) => match op.as_ref() {
+                    Control::Closing(crate::recursive::branch::handlers::Closing::Route {
+                        target,
+                        ..
+                    }) => g.edge(pc, *target),
                     Control::Procedure(h) => {
                         g.edge(pc, h.after);
                         continue;

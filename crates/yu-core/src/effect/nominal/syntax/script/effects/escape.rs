@@ -171,6 +171,14 @@ impl Driver<'_> {
             alt.other.dedup();
         }
         let i = self.opaque(Kind::Closure);
+        if matches!(first, Port::Closure(_)) && !self.effects.returns.is_empty() {
+            for p in values {
+                if let Port::Closure(slot) = p {
+                    let root = self.effects.origin(*slot);
+                    self.effects.returns.join(root, i, site)?;
+                }
+            }
+        }
         self.effects.closures.insert(i, all.into_values().collect());
         Ok(match first {
             Port::Variant(_) => Port::Variant(i),
@@ -188,7 +196,13 @@ impl Driver<'_> {
         site: &Node,
         mut apply: impl FnMut(&mut Self, Data) -> Check<Data>,
     ) -> Check<Data> {
-        self.dispatch_cases(from, site, &mut apply)
+        let root = self.effects.origin(from);
+        let entered = self.effects.returns.enter(root, site)?;
+        let result = self.dispatch_cases(from, site, &mut apply);
+        if entered {
+            self.effects.returns.leave();
+        }
+        result
     }
 
     // Share the layout and control-flow emitter across call syntaxes.

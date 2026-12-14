@@ -64,6 +64,7 @@ import Fresh.ScriptFormat
 import Fresh.ScriptBind
 import Fresh.ScriptEscape
 import Fresh.ScriptReturn
+import Fresh.ScriptReentry
 import Fresh.ScriptDispatch
 import Fresh.LogicRest
 import Fresh.ScriptList

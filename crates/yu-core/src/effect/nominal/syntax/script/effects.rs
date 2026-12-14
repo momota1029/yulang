@@ -30,6 +30,8 @@ mod ports;
 mod queue;
 pub(super) use queue::QueueCase;
 mod recursive;
+mod reentry;
+pub(super) use reentry::Invocation;
 mod shared;
 mod state;
 pub(super) use state::Bound;
@@ -54,6 +56,7 @@ pub(super) struct Effects {
     deferred: Vec<(usize, usize)>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
+    returns: reentry::Tables,
     routes: HashMap<usize, graph::Routes>,
 }
 
@@ -196,6 +199,7 @@ impl Driver<'_> {
             Data::Sequence(i) => Ok(Port::Sequence(i)),
             Data::Pending(i) => Ok(Port::Pending(i)),
             Data::Closure(i) => Ok(Port::Closure(i)),
+            v @ Data::Restricted(..) if let Some(p) = self.return_alias(&v) => Ok(p),
             Data::Variant(i, None) => Ok(Port::Variant(i)),
             Data::Variant(i, origin) => {
                 let value = self.dispatch_variant(i, origin, site, |_, v| Ok(v))?;
@@ -365,10 +369,6 @@ impl Driver<'_> {
                 }
                 next
             }
-            // Only terminal sites contribute tags (ScriptEscape.Direct).
-            // A tail transfer can carry the closed value unchanged, but
-            // an in-arm call would dispatch an incomplete tag table.
-            Port::Closure(_) if wrap && !forward => return Err(unsupported(site)),
             Port::Product(i) | Port::Variant(i) => {
                 let to = self.copy_closure(i, site)?;
                 if wrap {
@@ -380,7 +380,14 @@ impl Driver<'_> {
                     Port::Variant(to)
                 }
             }
-            Port::Closure(i) => Port::Closure(self.copy_closure(i, site)?),
+            Port::Closure(i) => {
+                // Direct tail transfers never inspect this provisional
+                // table. Bare resumptions use only the raw action sites.
+                if wrap && !forward {
+                    self.effects.returns.open(i, site)?;
+                }
+                Port::Closure(self.copy_closure(i, site)?)
+            }
             x => x,
         };
         let mut hidden = std::collections::BTreeSet::new();

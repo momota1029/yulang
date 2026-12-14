@@ -330,8 +330,13 @@ impl Driver<'_> {
                 self.emit_control(Control::Pass(owner));
             }
         }
-        let arm_end = self.effects.sends.len();
         let out = self.join_arms(&results, site)?;
+        let keys = if let (Port::Closure(seed), Port::Closure(result)) = (wrapped, out) {
+            self.complete_returns(seed, result, site)?
+        } else {
+            Vec::new()
+        };
+        let arm_end = self.effects.sends.len();
         let mut families = Vec::new();
         if let Some(uses) = self.effects.recursive.remove(&owner) {
             if let (Port::Variant(seed), Port::Variant(result))
@@ -385,7 +390,10 @@ impl Driver<'_> {
                 .filter(|q| !covered.contains(&q.operation) || q.hidden.contains(&owner)),
         );
         self.steps[owner] = Step::Handler(Box::new(Control::Enter(code)));
-        let result = self.open_result(out, None, site)?;
+        let mut result = self.open_result(out, None, site)?;
+        for key in keys.into_iter().rev() {
+            result = Data::Restricted(key, Rc::new(result));
+        }
         match &spec.result {
             Some(ty) if identifier(ty).ok().as_deref() != Some("_") => {
                 self.expect(result, ty, site)
