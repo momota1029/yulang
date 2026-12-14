@@ -17,7 +17,8 @@ const children = process.env.ROWS_CHILDREN === "1";
 const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, ranges].filter(Boolean).length <= 1);
+const nested = process.env.ROWS_NESTED === "1";
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, ranges, nested].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -55,6 +56,14 @@ const fieldCases = [
     ["r = case r:\n    {flag:true,n:(..0)} -> 0\n    {flag:true,n:(1..)} -> 1\n    {flag:false,n:_} -> 2", "{flag: bool, n: int} -> int"],
     ["x = catch ({key:x,}): {key} -> key", "'a -> 'a"],
 ];
+// Both builds can type these nested defaults. The other value
+// arms already cover z, so neither n nor flag is required there.
+const nestedCases = [
+    ["r = case r:\n    {child:{flag:true,n} = {flag:true,n:4}} -> n\n    {z:true} -> 1\n    {z:false} -> 2", "{child?: {flag?: bool, n?: 'a}, z: bool} -> ('a | int)"],
+    ["r = catch r:\n    {child:{flag:true,n} = {flag:true,n:log::emit()}} -> n\n    {z:true} -> 1\n    {z:false} -> 2", "{child?: {flag?: bool, n?: 'a}, z: bool} -> [log] ('a | int)"],
+    ["r = catch ask::take r:\n    ask::take {child:{flag:true,n} = {flag:true,n:4}}, k -> n", "{child?: {flag: bool, n: int}} -> [ask] int"],
+    ["r = catch ask::take r:\n    ask::take {child:{flag:true,n} = {flag:true,n:log::emit()}}, k -> n\n    ask::take _, k -> 0", "{child?: {flag: bool, n: int}} -> [log] int"],
+];
 // Both builds infer these types. At each cut one range and the
 // wildcard survive to test z. No call specializes either function.
 function classifier(name, form) {
@@ -71,6 +80,11 @@ const program = ranges ? classifier(names[0], "case") + "\n" + classifier(names[
     q::take {flag:true,n}, k -> k n + k 3
     q::take _, k -> 0
 `.repeat(count)
+    : nested ? `act ask:
+    our take: {child?:{flag:bool,n:int}} -> int
+act log:
+    our emit: () -> int
+` + names.map((name, i) => `our ${name} ${nestedCases[i % nestedCases.length][0]}`).join("\n")
     : fields ? `act ask:
     our take: {flag: bool, opt?: int} -> int
 act log:
@@ -139,6 +153,8 @@ for (let sample = 0; sample <= 3; sample++) {
             // Before linked inference, even the public labels were absent.
             assert.deepEqual(result.types, linked && i === 0 ? [] : labels.map((name, j) => [name, ranges
                 ? "{a: int, z: bool} -> int"
+                : nested
+                ? nestedCases[j % nestedCases.length][1]
                 : spreads && i > 0
                 ? records[j % records.length][1]
                 : children && i > 0
@@ -153,7 +169,7 @@ for (let sample = 0; sample <= 3; sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, ranges, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, ranges, nested, ms}));
         if (sample) samples[i].push(ms);
     }
 }
