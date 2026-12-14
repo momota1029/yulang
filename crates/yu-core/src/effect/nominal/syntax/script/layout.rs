@@ -58,9 +58,11 @@ impl Driver<'_> {
             }
             let init = match writer.op {
                 ListOp::Alias(i) => Expr::Read(i + 1),
-                ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
+                ListOp::Append(a, b) => {
+                    self.list_links.extend([(to, a), (to, b)]);
                     lists::center(&[a, b])
                 }
+                ListOp::Select { yes, no, .. } => lists::center(&[yes, no]),
                 ListOp::Show(..) => product::text(""),
                 _ => unreachable!("layout-dependent instruction"),
             };

@@ -56,6 +56,8 @@ impl Driver<'_> {
                 // linked copy can rely on the type of its source.
                 if matches!(writer.op, ListOp::Select { .. })
                     || matches!(writer.op, ListOp::Alias(src) if neighbors.contains(&src))
+                    || matches!(writer.op, ListOp::Append(a, b)
+                        if neighbors.contains(&a) || neighbors.contains(&b))
                 {
                     writer.cast = None;
                 } else {

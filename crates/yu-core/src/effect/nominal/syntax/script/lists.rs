@@ -251,12 +251,16 @@ impl Driver<'_> {
     fn extend_list(&mut self, left: Option<usize>, right: usize) -> usize {
         match left {
             None => right,
-            Some(i) => self.append_list(i, right),
+            // A spread builds a new literal with its own parameter.
+            Some(i) => self.emit_list(ListOp::Append(i, right), center(&[i, right])),
         }
     }
 
     pub(super) fn append_list(&mut self, a: usize, b: usize) -> usize {
-        self.emit_list(ListOp::Append(a, b), center(&[a, b]))
+        // §6.5. The public + shares one parameter with both operands.
+        let to = self.emit_list(ListOp::Append(a, b), center(&[a, b]));
+        self.list_links.extend([(to, a), (to, b)]);
+        to
     }
 
     pub(super) fn select_list(&mut self, test: usize, yes: usize, no: usize) -> usize {

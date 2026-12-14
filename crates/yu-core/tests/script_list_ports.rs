@@ -68,7 +68,17 @@ say (branch (work 7))"#;
     ));
     let (roots, trace) = run(&src.replace("k xs", "k [..xs]"));
     assert_eq!(roots, ["()"]);
-    assert_eq!(trace, "[0, 7.0]\n");
+    // The reply fixes + at list float. The open [0] acquires the
+    // same parameter when constructed, before the chunks are joined.
+    assert_eq!(trace, "[0.0, 7.0]\n");
+    let fixed = src.replace("k xs", "k [..xs]").replace(
+        "my work n = [0]",
+        "my zeros:list int = [0]\nmy work n = zeros",
+    );
+    assert!(matches!(
+        compile(&fixed).err().unwrap().cause,
+        Cause::InconsistentTypes
+    ));
     for bad in [
         src.replace("k xs", "k 1"),
         src.replace("k xs", "k [true]"),
