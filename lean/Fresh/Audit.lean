@@ -305,6 +305,15 @@ open Fresh
 #print axioms Fresh.ScriptDependencies.exact
 #print axioms Fresh.ScriptDependencies.visited
 #print axioms Fresh.ScriptDependencies.compile
+#print axioms Fresh.ScriptReferences.scanned
+#print axioms Fresh.ScriptReferences.defaults
+#print axioms Fresh.ScriptReferences.Source.linked
+#print axioms Fresh.ScriptReferences.Source.members
+#print axioms Fresh.ScriptReferences.Source.scope_exact
+#print axioms Fresh.ScriptReferences.Source.same_inference
+#print axioms Fresh.ScriptReferences.Source.principal
+#print axioms Fresh.ScriptReferences.Source.sound
+#print axioms Fresh.ScriptReferences.Source.complete
 #print axioms Fresh.ScriptSlice.exported
 #print axioms Fresh.ScriptSlice.live
 #print axioms Fresh.ScriptSlice.source

@@ -432,6 +432,20 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 
 ## 通常関数を経由する操作の検査順
 
+[ScriptReferences](ScriptReferences.lean) は、名前を使う位置と、明示的な
+field 名や名前つき引数のキーを区別する。省略形 `{x,}` は `x` を読み、
+`{x: f,}` は `f` を読む。隠れる field の右辺も読む。`defaults` は各既定値で
+それより前の束縛だけが有効なことを、`Source.members` は SCC の成員が
+実際の参照から互いに到達できる宣言と一致することを示す。
+[ScriptReferenceInference](ScriptReferenceInference.lean) は宣言の範囲と
+可視性を検査し、純粋な単引数関数の区間推論に渡す。各参照の引数と結果の型項、
+宣言の局所制約、名前ごとの探索範囲は入力とする。`Source.principal` は
+未使用の宣言と全ての利用を同じ外側の割当てで検査する型判断との同値、
+`sound` と `complete` は返した割当ての正しさと解の存在の同値を示す。
+`same_inference` は型項と制約を固定し、依存関係の入力にある明示キーだけを
+書き換えたときの結果の一致である。レコードの型そのものを変える改名、
+構文木からの分類、method の選択による辺の追加、effect 行との同時求解は含まない。
+
 [ScriptDependencies](ScriptDependencies.lean) は検査順を決める参照グラフを扱う。
 例えば `wrap` が通常関数 `forward` を介して `send` に依存するとき、
 `forward` を出力対象に含めなくても `send` の検査を先に行う必要がある。

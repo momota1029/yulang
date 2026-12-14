@@ -53,6 +53,7 @@ import Fresh.ScriptSuffix
 import Fresh.ScriptOrder
 import Fresh.ScriptOrigin
 import Fresh.ScriptDependencies
+import Fresh.ScriptReferenceInference
 import Fresh.ScriptSlice
 import Fresh.ScriptReinstall
 import Fresh.ScriptTransfer
