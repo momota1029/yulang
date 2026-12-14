@@ -17,6 +17,12 @@ impl Graph {
         for i in 0..self.members.len() {
             self.boundary(self.members[i]);
         }
+        // An open default can link an input and a catch on opposite
+        // sides of a cut only after substitution. Keep the enclosing
+        // function's protection until the entire path reaches its exit.
+        for i in 0..self.boundaries.len() {
+            self.boundary(self.boundaries[i]);
+        }
         let mut visible = HashMap::<Id, Vec<Operation>>::new();
         let mut seen = HashSet::new();
         for (start, op) in &self.operations {
@@ -79,6 +85,7 @@ impl Graph {
                 && !self
                     .grants
                     .get(&i)
+                    .or_else(|| self.opened.get(&i))
                     .is_some_and(|g| g.permission.allows(key.0))
             {
                 work.extend_from_slice(exits);

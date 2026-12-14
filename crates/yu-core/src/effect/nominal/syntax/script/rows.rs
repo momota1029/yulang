@@ -10,6 +10,8 @@ use crate::recursive::graph::partition;
 use graph::{Graph, Id};
 
 mod computation;
+mod defaults;
+use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{Plan, Transfer};
 mod graph;
@@ -26,6 +28,7 @@ const TREE_LIMIT: usize = 4096;
 #[derive(Debug)]
 pub struct Scheme {
     ty: Ty,
+    template: Option<Box<Template>>,
 }
 
 #[derive(Debug)]
@@ -33,7 +36,7 @@ enum Ty {
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
     Arrow(Box<Ty>, ArrowRows, Box<Ty>),
-    Product(Product<Ty>),
+    Product(Product<Ty>, Box<Layout>),
 }
 
 #[derive(Debug)]
@@ -112,8 +115,23 @@ impl Bound {
 }
 
 impl Scheme {
+    pub(super) fn optional_at(&self, index: usize) -> bool {
+        let mut current = &self.ty;
+        for _ in 0..index {
+            let Ty::Arrow(_, _, rest) = current else {
+                return false;
+            };
+            current = rest;
+        }
+        matches!(current,Ty::Arrow(input,_,_) if matches!(&**input,Ty::Product(_,layout) if layout.auto))
+    }
+
     fn instantiate(&self, g: &mut Graph) -> Id {
-        Instance::default().open(g, &self.ty, true)
+        let mut instance = Instance::default();
+        match self.template.as_deref() {
+            Some(t) => t.instantiate(g, &mut instance),
+            None => instance.open(g, &self.ty, true),
+        }
     }
 }
 
@@ -121,19 +139,45 @@ impl Scheme {
 struct Instance {
     values: HashMap<Id, Id>,
     tails: HashMap<Id, Id>,
+    records: HashMap<Id, Id>,
+    preserve_boundary: bool,
 }
 
 impl Instance {
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
-            Ty::Product(fields) => {
+            Ty::Product(fields, layout) => {
                 let id = g.port();
+                if pos && !layout.sources.is_empty() {
+                    for src in &layout.sources {
+                        let item = match src {
+                            defaults::Origin::Parameter(i) => {
+                                *self.records.entry(*i).or_insert_with(|| g.port())
+                            }
+                            defaults::Origin::Literal(t) => self.open(g, t, true),
+                        };
+                        g.flow(item, id);
+                    }
+                    return id;
+                }
+                if !layout.optional.is_empty() {
+                    g.optional.insert(id, layout.optional.clone());
+                }
                 let items = fields
                     .iter()
                     .map(|(k, v)| (k.clone(), self.open(g, v, pos)))
                     .collect();
                 g.product(id, items, pos);
-                id
+                if !pos && !product::tuple(fields) {
+                    let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
+                    g.flow(actual, id);
+                    if layout.auto {
+                        g.automatic.insert(actual);
+                    }
+                    actual
+                } else {
+                    id
+                }
             }
             Ty::Input(i, upper) => {
                 let id = *self.values.entry(*i).or_insert_with(|| g.port());
@@ -162,7 +206,10 @@ impl Instance {
                 for atom in &row.result {
                     match atom {
                         Atom::Op(op) => g.emit(op.clone(), latent),
-                        Atom::Import(i, _, _) => {
+                        Atom::Import(i, grant, _) => {
+                            if self.preserve_boundary {
+                                g.opened.insert(latent, grant.clone());
+                            }
                             let r = *self.tails.entry(*i).or_insert_with(|| g.row());
                             g.forward(latent, r);
                         }
@@ -257,6 +304,7 @@ impl Driver<'_> {
 // Only an unresolved component can gain an edge. Reading an unsolved
 // target always suspends the caller, so a published component cannot
 // depend on any suspended definition. Each retry adds a new edge.
+#[derive(Default)]
 struct Schedule {
     ids: HashMap<*const Definition, usize>,
     edges: Vec<Vec<usize>>,

@@ -3,11 +3,22 @@
 use super::super::super::product as syntax;
 use super::*;
 
+// Bind patterns left to right while allocating the recursive group.
+// Lower each expression after all peer functions have an entry.
+pub(super) struct Fallback {
+    scope: HashMap<String, Id>,
+    body: Node,
+    value: Id,
+    effects: Id,
+}
+
 pub(super) fn bind(
     g: &mut Graph,
     names: &mut HashMap<String, Id>,
     pat: &Node,
     value: Id,
+    stage: Id,
+    defaults: &mut Vec<Fallback>,
 ) -> Option<()> {
     let head = single(pat).ok()?;
     let mut fields = Product::new();
@@ -30,31 +41,52 @@ pub(super) fn bind(
             if !syntax::comma(&head)
                 && let Ok(p) = one(&head, K::Pattern)
             {
-                return bind(g, names, &p, value);
+                return bind(g, names, &p, value, stage, defaults);
             }
             for (i, p) in head.children().enumerate() {
                 let item = g.port();
-                bind(g, names, &p, item)?;
+                bind(g, names, &p, item, stage, defaults)?;
                 fields.insert(Field::Index(i), item);
             }
         }
         K::RecordPattern => {
+            let demand = g.port();
             for field in head.children() {
                 if field.kind() != K::RecordPatternField {
                     return None;
                 }
                 let key = identifier(&field).ok()?;
                 let item = g.port();
-                if field.first_child().is_some() {
-                    let p = one(&field, K::Pattern).ok()?;
-                    bind(g, names, &p, item)?;
+                let mut parts = field.children().peekable();
+                let nested = parts.next_if(|n| n.kind() == K::Pattern);
+                let bound = if let Some(body) = parts.next_if(|n| n.kind() == K::OperatorChain) {
+                    let result = g.port();
+                    let row = g.row();
+                    defaults.push(Fallback {
+                        scope: names.clone(),
+                        body,
+                        value: result,
+                        effects: row,
+                    });
+                    g.fallback(demand, Field::Name(key.clone()), item, result, row, stage)
+                } else {
+                    item
+                };
+                if parts.next().is_some() {
+                    return None;
+                }
+                if let Some(p) = nested {
+                    bind(g, names, &p, bound, stage, defaults)?;
                 } else if key != "_" {
-                    names.insert(key.clone(), item);
+                    names.insert(key.clone(), bound);
                 }
                 if fields.insert(Field::Name(key), item).is_some() {
                     return None;
                 }
             }
+            g.product(demand, fields, false);
+            g.flow(value, demand);
+            return Some(());
         }
         _ => return None,
     }
@@ -65,6 +97,24 @@ pub(super) fn bind(
 }
 
 impl Source<'_, '_> {
+    pub(super) fn defaults(&mut self, defaults: &[Fallback]) -> Option<()> {
+        for fallback in defaults {
+            let mut src = Source {
+                params: &fallback.scope,
+                d: self.d,
+                locals: self.locals,
+                g: self.g,
+                dots: self.dots,
+                owner: self.owner,
+                in_arm: self.in_arm,
+                schedule: self.schedule,
+            };
+            let v = src.expr(&fallback.body, fallback.effects)?;
+            self.g.flow(v, fallback.value);
+        }
+        Some(())
+    }
+
     pub(super) fn parens(&mut self, n: &Node, now: Id) -> Option<Id> {
         if n.first_child().is_none() {
             return Some(self.g.literal(Bound::UNIT));

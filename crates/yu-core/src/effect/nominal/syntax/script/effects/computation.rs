@@ -12,6 +12,18 @@ pub(in super::super) struct Computation {
     ty: Option<Ty>,
 }
 
+impl Computation {
+    pub(in super::super) fn record_kind(&self, d: &Driver<'_>) -> Option<bool> {
+        if matches!(self.ty, Some(Ty::Scalar(_) | Ty::Unit | Ty::List(_))) {
+            return Some(false);
+        }
+        match &self.action {
+            Action::Argument(n) => d.record_argument(&self.env, n),
+            Action::Pipe(group, _) => d.record_group(&self.env, group.view()),
+        }
+    }
+}
+
 impl Driver<'_> {
     pub(in super::super) fn defer_argument(
         &self,

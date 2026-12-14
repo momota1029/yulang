@@ -20,34 +20,40 @@ impl Driver<'_> {
         if tail.first_child().is_none() {
             return self.supply(env, callee, Data::unit(), tail);
         }
+        let call = Arguments::read(tail)?;
         let mut named = Fields::new();
         let mut positional = Vec::new();
         let optional = callee.optional_head();
-        for arg in tail.children() {
-            if let Some((key, rhs)) = named_argument(&arg)? {
+        let mut inserted = call.named;
+        for (key, arg) in call.items {
+            if let Some(key) = key {
                 // Args.fields is left-biased. A hidden expression still runs.
-                let value = self.argument_value(env, rhs)?;
+                let value = self.argument_value(env, arg)?;
                 named.entry(key).or_insert(value);
             } else {
-                let inserted = !named.is_empty()
-                    || (optional
-                        && positional
-                            .first()
-                            .is_some_and(|v| !matches!(v, Data::Record(None, _))));
+                // Decide the formal slot before forcing a computation.
+                // Even a later named argument shifts the first position.
+                if optional && !inserted && positional.is_empty() && callee.computation(1).is_some()
+                {
+                    inserted = !self
+                        .record_argument(env, &arg)
+                        .ok_or_else(|| unsupported(&arg))?;
+                }
                 let index = positional.len() + usize::from(inserted);
                 let value = if let Some(ann) = callee.computation(index) {
                     self.defer_argument(env, arg, &ann)?
                 } else {
                     self.argument_value(env, arg)?
                 };
+                if optional && positional.is_empty() && !matches!(value, Data::Record(None, _)) {
+                    inserted = true;
+                }
                 positional.push(value);
             }
         }
         // Only a nonempty C-style call can insert a leading empty record.
         // Inferred is a deferred scalar, so it cannot become a record.
-        if !named.is_empty()
-            || (optional && !matches!(positional.first(), Some(Data::Record(None, _))))
-        {
+        if inserted {
             callee = self.supply(env, callee, Data::Record(None, Rc::new(named)), tail)?;
         }
         for x in positional {
@@ -255,14 +261,19 @@ impl Data {
         Self::Partial(Rc::new(part))
     }
 
-    fn param(&self, index: usize) -> Option<&Param> {
+    fn definition(&self) -> Option<(&Definition, usize)> {
         match self {
-            Self::Restricted(_, f) => f.param(index),
-            Self::Callback(c) => c.callee.param(index),
-            Self::Function(f) => f.params.get(index),
-            Self::Partial(p) => p.def.params.get(p.next + index),
+            Self::Restricted(_, f) => f.definition(),
+            Self::Callback(c) => c.callee.definition(),
+            Self::Function(f) => Some((f, 0)),
+            Self::Partial(p) => Some((&p.def, p.next)),
             _ => None,
         }
+    }
+
+    fn param(&self, index: usize) -> Option<&Param> {
+        let (def, start) = self.definition()?;
+        def.params.get(start + index)
     }
 
     pub(super) fn computation(&self, index: usize) -> Option<Node> {
@@ -277,13 +288,42 @@ impl Data {
     }
 
     fn optional_head(&self) -> bool {
+        let Some((def, start)) = self.definition() else {
+            return false;
+        };
         matches!(
-            self.param(0),
+            def.params.get(start),
             Some(Param::Pattern {
                 optional_record: true,
                 ..
             })
-        )
+        ) || def
+            .inferred
+            .get()
+            .is_some_and(|scheme| scheme.optional_at(start))
+    }
+}
+
+// §3.3 and ScriptRows.Defaults.positional. Classify the entire list
+// once, preserving source order for both checking and execution.
+pub(super) struct Arguments {
+    pub named: bool,
+    pub items: Vec<(Option<String>, Node)>,
+}
+
+impl Arguments {
+    pub fn read(tail: &Node) -> Check<Self> {
+        let mut named = false;
+        let mut items = Vec::new();
+        for arg in tail.children() {
+            if let Some((key, rhs)) = named_argument(&arg)? {
+                named = true;
+                items.push((Some(key), rhs));
+            } else {
+                items.push((None, arg));
+            }
+        }
+        Ok(Self { named, items })
     }
 }
 

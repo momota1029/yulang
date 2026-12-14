@@ -87,12 +87,46 @@ impl Graph {
     }
 
     pub fn generalize(&self, root: Id) -> Option<Scheme> {
-        let mut env = Boundary::default();
+        let mut env = Boundary::new(self, root);
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
         env.correlate(self);
         let ty = env.read(self, root, true);
-        Some(Scheme { ty })
+        let template = match &self.template {
+            None => None,
+            Some(g) => Some(Box::new(g.read_defaults(root)?)),
+        };
+        Some(Scheme { ty, template })
+    }
+
+    fn read_defaults(&self, root: Id) -> Option<Template> {
+        let mut env = Boundary::new(self, root);
+        let mut left = TREE_LIMIT;
+        env.scan(self, root, true, &mut left, 0)?;
+        for default in &self.defaults {
+            env.scan(self, default.from, true, &mut left, 0)?;
+            env.scan(self, default.to, false, &mut left, 0)?;
+        }
+        env.correlate(self);
+        Some(Template {
+            body: env.read(self, root, true),
+            defaults: self
+                .defaults
+                .iter()
+                .map(|d| Choice {
+                    // Other SCC members are internal to this signature.
+                    // Only this root's negative inputs are substituted.
+                    missing: d.missing.as_ref().map(|keys| {
+                        keys.iter()
+                            .filter(|(id, _)| env.records.contains(id))
+                            .cloned()
+                            .collect()
+                    }),
+                    from: env.read(self, d.from, true),
+                    to: env.read(self, d.to, false),
+                })
+                .collect(),
+        })
     }
 }
 
@@ -100,6 +134,8 @@ impl Graph {
 // constants. An internal port of a recursive peer is not an extra input.
 #[derive(Default)]
 pub(super) struct Boundary {
+    records: HashSet<Id>,
+    origins: HashMap<Id, Vec<Id>>,
     values: HashMap<Id, Vec<Id>>,
     pub(super) tails: HashMap<Id, Vec<Id>>,
     pub(super) inputs: HashMap<Id, Vec<Id>>,
@@ -108,6 +144,18 @@ pub(super) struct Boundary {
 }
 
 impl Boundary {
+    fn new(g: &Graph, root: Id) -> Self {
+        let mut env = Self::default();
+        if !g.products.is_empty() {
+            g.interface([root], |id, pos| {
+                if !pos && g.products.contains_key(&id) {
+                    env.records.insert(id);
+                }
+            });
+        }
+        env
+    }
+
     fn scan(&mut self, g: &Graph, i: Id, pos: bool, left: &mut usize, depth: usize) -> Option<()> {
         *left = left.checked_sub(1)?;
         if depth > 128 {
@@ -133,8 +181,31 @@ impl Boundary {
             if !pos && !g.required.contains_key(&i) {
                 return None;
             }
+            if pos && !product::tuple(fields) && !g.provided.contains(&i) {
+                // Width forgets non-common keys. Keep the actual sources
+                // internally: a later default distinguishes absence from
+                // a present field that was omitted from the public type.
+                let mut origins = Vec::new();
+                visit(
+                    i,
+                    |j| g.product_inputs.get(&j).map_or(&[], Vec::as_slice),
+                    |j| {
+                        if g.provided.contains(&j) || self.records.contains(&j) {
+                            origins.push(j);
+                        }
+                    },
+                );
+                if origins.len() > 1 || origins.first().is_some_and(|j| self.records.contains(j)) {
+                    for &j in &origins {
+                        if g.provided.contains(&j) {
+                            self.scan(g, j, true, left, depth + 1)?;
+                        }
+                    }
+                    self.origins.insert(i, origins);
+                }
+            }
             for (key, &item) in fields {
-                if pos || g.requires(i, key) {
+                if pos || g.exposes(i, key) {
                     self.scan(g, item, pos, left, depth + 1)?;
                 }
             }
@@ -181,9 +252,30 @@ impl Boundary {
             Ty::Product(
                 fields
                     .iter()
-                    .filter(|(key, _)| pos || g.requires(i, key))
+                    .filter(|(key, _)| pos || g.exposes(i, key))
                     .map(|(key, &item)| (key.clone(), self.read(g, item, pos)))
                     .collect(),
+                Box::new(Layout {
+                    id: i,
+                    sources: self
+                        .origins
+                        .get(&i)
+                        .into_iter()
+                        .flatten()
+                        .map(|&j| {
+                            if g.provided.contains(&j) {
+                                defaults::Origin::Literal(self.read(g, j, true))
+                            } else {
+                                defaults::Origin::Parameter(j)
+                            }
+                        })
+                        .collect(),
+                    optional: g.optional.get(&i).cloned().unwrap_or_default(),
+                    auto: g.automatic.contains(&i)
+                        || !pos
+                            && g.required.get(&i).is_some_and(HashSet::is_empty)
+                            && g.optional.get(&i).is_some_and(|keys| !keys.is_empty()),
+                }),
             )
         } else if pos {
             let mut vars = Vec::new();

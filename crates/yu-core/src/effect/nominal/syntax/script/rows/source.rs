@@ -5,6 +5,7 @@ use super::super::super::{
     operators::Infix,
 };
 use super::*;
+mod calls;
 mod handler;
 mod products;
 use super::super::product as syntax;
@@ -22,14 +23,26 @@ pub(super) fn component(
     for &f in fs {
         let mut params = HashMap::new();
         let mut args = Vec::new();
-        for param in &f.params {
+        let mut defaults = Vec::new();
+        let now = g.row();
+        for (index, param) in f.params.iter().enumerate() {
             let id = g.port();
+            let stage = if index + 1 == f.params.len() {
+                now
+            } else {
+                g.row()
+            };
             match param {
                 Param::Unit => g.require(id, Bound::UNIT),
-                Param::Pattern { node, .. }
-                    if node.first_child()?.kind() != K::IdentifierPattern =>
-                {
-                    products::bind(&mut g, &mut params, node, id)?;
+                Param::Pattern {
+                    node,
+                    optional_record,
+                    ..
+                } if node.first_child()?.kind() != K::IdentifierPattern => {
+                    if *optional_record {
+                        g.automatic.insert(id);
+                    }
+                    products::bind(&mut g, &mut params, node, id, stage, &mut defaults)?;
                 }
                 Param::Pattern { node, .. } => {
                     let mut parts = node.children();
@@ -84,10 +97,9 @@ pub(super) fn component(
                     }
                 }
             }
-            args.push(id);
+            args.push((id, stage));
         }
         let result = g.port();
-        let now = g.row();
         if let Some(ty) = &f.result {
             if let Some(row) = annotation(ty) {
                 let permission = match d.effects.catalog.permission(&row) {
@@ -113,16 +125,16 @@ pub(super) fn component(
         } else {
             now
         };
-        for (i, input) in args.into_iter().rev().enumerate() {
-            let latent = if i == 0 { returned } else { g.row() };
+        for (input, stage) in args.into_iter().rev() {
+            let latent = if stage == now { returned } else { stage };
             root = g.arrow(input, root, latent);
         }
         g.members.push(root);
         locals.insert(std::ptr::from_ref(f), root);
-        bodies.push((params, result, now, root));
+        bodies.push((params, result, now, root, defaults));
     }
     let mut dots = Vec::new();
-    for (f, (params, result, now, _)) in fs.iter().zip(&bodies) {
+    for (f, (params, result, now, _, defaults)) in fs.iter().zip(&bodies) {
         let mut source = Source {
             d,
             params,
@@ -133,6 +145,7 @@ pub(super) fn component(
             owner: schedule.ids[&std::ptr::from_ref(*f)],
             schedule,
         };
+        source.defaults(defaults)?;
         let out = source.expr(&f.body, *now)?;
         g.flow(out, *result);
     }
@@ -153,7 +166,7 @@ pub(super) fn component(
     }
     bodies
         .into_iter()
-        .map(|(_, _, _, root)| g.generalize(root))
+        .map(|(_, _, _, root, _)| g.generalize(root))
         .collect::<Option<Vec<_>>>()
         .map(Ok)
 }
@@ -269,7 +282,9 @@ impl Source<'_, '_> {
                     return None;
                 }
                 let id = local.expr(&rhs, now)?;
-                products::bind(self.g, &mut env, &pattern, id)?;
+                let mut defaults = Vec::new();
+                products::bind(self.g, &mut env, &pattern, id, now, &mut defaults)?;
+                self.defaults(&defaults)?;
                 result = None;
             } else {
                 result = Some(local.expr(&item, now)?);
@@ -300,7 +315,6 @@ impl Source<'_, '_> {
                     Some(s.instantiate(self.g))
                 }
             }
-            Data::Scalar(b, _) => Some(self.g.literal(Bound::scalar(*b))),
             Data::Handler(spec, None) if !self.in_arm => {
                 let h = self.d.effects.catalog.simple_handler(spec)?;
                 let keys = h.operations.iter().map(|op| op.key).collect();
@@ -311,7 +325,7 @@ impl Source<'_, '_> {
                 self.g.handlers.insert(latent, (action, keys));
                 Some(self.g.arrow(value, out, latent))
             }
-            _ => None,
+            value => self.g.constant(value),
         }
     }
 
@@ -385,9 +399,14 @@ impl Source<'_, '_> {
     ) -> Option<Id> {
         let before = self.g.emissions();
         let pending = self.dots.len();
+        let calls = self.g.pending_calls.len();
         let row = self.g.row();
         let x = argument(self, row)?;
-        let arg = self.g.argument(row, before, self.dots.len() != pending);
+        let arg = self.g.argument(
+            row,
+            before,
+            self.dots.len() != pending || self.g.pending_calls.len() != calls,
+        );
         Some(self.g.call(f, x, arg, now))
     }
 
@@ -467,11 +486,7 @@ impl Source<'_, '_> {
                     let x = self.g.literal(Bound::UNIT);
                     f = self.g.call(f, x, None, now);
                 }
-                K::CallTail => {
-                    for a in arg.children() {
-                        f = self.argument(f, &a, now)?;
-                    }
-                }
+                K::CallTail => f = self.c_call(f, &arg, now)?,
                 _ => return None,
             }
         }

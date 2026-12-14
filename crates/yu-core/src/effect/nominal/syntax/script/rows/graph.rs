@@ -26,7 +26,13 @@ struct Port {
 pub(super) struct Graph {
     ports: Vec<Port>,
     pub products: HashMap<Id, Product<Id>>,
+    product_inputs: HashMap<Id, Vec<Id>>,
     pub provided: HashSet<Id>,
+    pub optional: HashMap<Id, std::collections::BTreeSet<Field>>,
+    pub automatic: HashSet<Id>,
+    pub defaults: Vec<Choice<Id>>,
+    pub template: Option<Box<Graph>>,
+    pub pending_calls: Vec<defaults::Pending>,
     required: HashMap<Id, HashSet<Field>>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
@@ -44,6 +50,7 @@ pub(super) struct Graph {
     // input grants only if an unsaturated arrow crosses this interface.
     pub opened: HashMap<Id, Grant>,
     pub members: Vec<Id>,
+    pub boundaries: Vec<Id>,
     exits: HashMap<Id, Vec<Id>>,
     next: Vec<Vec<Id>>,
     calls: HashMap<Id, (Id, Permission)>,
@@ -68,7 +75,7 @@ impl Graph {
                 work.extend(
                     fields
                         .iter()
-                        .filter(|(k, _)| pos || self.requires(i, k))
+                        .filter(|(k, _)| pos || self.exposes(i, k))
                         .map(|(_, &child)| (child, pos)),
                 );
             }
@@ -85,6 +92,23 @@ impl Graph {
         let i = self.port();
         self.ports[i].lower = x;
         i
+    }
+
+    pub fn record_kind(&self, id: Id) -> Option<bool> {
+        if let Some(fields) = self.products.get(&id) {
+            return Some(!product::tuple(fields));
+        }
+        let p = &self.ports[id];
+        if p.arrow.is_some() || p.upper.is_some() || p.lower != Bound::default() {
+            return Some(false);
+        }
+        let mut concrete = false;
+        visit(
+            id,
+            |i| &self.ports[i].before,
+            |i| concrete |= self.ports[i].lower != Bound::default(),
+        );
+        concrete.then_some(false)
     }
 
     pub fn require(&mut self, i: Id, b: Bound) {
@@ -223,7 +247,7 @@ impl Graph {
 
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
-    pub fn solve(&mut self) -> Option<bool> {
+    pub(super) fn solve_inner(&mut self) -> Option<bool> {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
         let mut shapes = shape::Classes::new(self.ports.iter().map(|p| p.arrow), &self.products);
@@ -290,6 +314,26 @@ impl Graph {
         }
         self.forward_arguments();
         self.resolve_consumers();
+        // A cut introduced for a default is not a protection boundary.
+        // Reconstruct its visibility after opening a scheme too, so a
+        // surrounding catch can subtract the fallback's requests.
+        if !self.defaults.is_empty() {
+            let mut internal = Vec::new();
+            self.interface(self.defaults.iter().map(|d| d.to), |i, pos| {
+                if pos && let Some(a) = self.ports[i].arrow {
+                    internal.push(a.latent);
+                }
+            });
+            for latent in internal {
+                self.grants.insert(
+                    latent,
+                    Grant {
+                        permission: Permission::Glob,
+                        names: vec![],
+                    },
+                );
+            }
+        }
         self.propagate();
         Some(
             self.ports

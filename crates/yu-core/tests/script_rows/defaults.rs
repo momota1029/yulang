@@ -1,0 +1,371 @@
+//! §§3.3, 3b.3. Presence selects both the value and the effects of a
+//! default. Check the public signature before and after instantiation.
+use super::*;
+
+const ASK: &str = "act ask:
+    our get: () -> int
+my outer(a: [ask] _) = catch a: ask::get(), k -> 99
+";
+
+#[test]
+fn defaults_are_charged_to_the_stage_that_binds_the_record() {
+    let src = &format!(
+        "{ASK}our pick {{x=ask::get()}} y=x
+our a () = pick(x=true)
+our part () = pick {{}}
+our later r = (pick(r),r.x)
+outer (part() 1)
+a() 0"
+    );
+    check(
+        src,
+        &[
+            ("pick", "{x?: 'a} -> [ask] any -> ('a | int)"),
+            ("a", "() -> any -> bool"),
+            ("part", "() -> [ask] any -> int"),
+            ("later", "{x: 'a} -> (any -> 'a, 'a)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["99", "true"]
+    );
+}
+
+#[test]
+fn omission_and_named_packing_are_fresh_per_application() {
+    let src = &format!(
+        "{ASK}our pick {{x=ask::get()}} y = x
+our relay r y = pick r y
+our v () = relay(2)
+our e () = relay(2,x=true)
+our delay r = (relay(r),r.x)
+outer (v())
+e()"
+    );
+    check(
+        src,
+        &[
+            ("pick", "{x?: 'a} -> [ask] any -> ('a | int)"),
+            ("relay", "{x?: 'a} -> any -> [ask] ('a | int)"),
+            ("v", "() -> [ask] int"),
+            ("e", "() -> bool"),
+            ("delay", "{x: 'a} -> (any -> 'a, 'a)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["99", "true"]
+    );
+}
+
+#[test]
+fn a_later_name_shifts_the_first_computation_before_evaluation() {
+    let src = &format!(
+        "{ASK}my stop(x: [ask] _) = catch x: ask::get(), k -> 1
+our accept {{x=3}} (a: [ask] _) = stop a
+our head() = accept(x=4, ask::get())
+our tail() = accept(ask::get(), x=4)
+our omit() = accept(ask::get())
+outer (head())
+outer (tail())
+outer (omit())"
+    );
+    check(
+        src,
+        &[
+            ("accept", "{x?: any} -> 'a ['r[ask]] -> ['r] ('a | int)"),
+            ("head", "() -> int"),
+            ("tail", "() -> int"),
+            ("omit", "() -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["1", "1", "1"]
+    );
+}
+
+#[test]
+fn default_reads_the_preceding_binding_by_value() {
+    let src = r#"our pick {x=1,y=x} = y
+our f () = pick(y=true)
+our g () = pick(x="x")
+our h () = pick({})
+f()
+g()
+h()"#;
+    check(
+        src,
+        &[
+            ("pick", "{x?: 'a, y?: 'b} -> ('a | 'b | int)"),
+            ("f", "() -> bool"),
+            ("g", "() -> str"),
+            ("h", "() -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "\"x\"", "1"]
+    );
+}
+
+#[test]
+fn a_preceding_callback_is_only_called_for_the_missing_key() {
+    let src = &format!(
+        "{ASK}our callback {{f,x=f 0}} = x
+my fetch x=ask::get()
+our one ()=callback(f=fetch,x=true)
+our two ()=callback(f=fetch)
+our three f=callback(f=f)
+one()
+outer (two())"
+    );
+    check(
+        src,
+        &[
+            ("callback", "{f: int -> ['e] 'a, x?: 'b} -> ['e] ('b | 'a)"),
+            ("one", "() -> bool"),
+            ("two", "() -> [ask] int"),
+            ("three", "(int -> ['e] 'a) -> ['e] 'a"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "99"]
+    );
+}
+
+#[test]
+fn an_inner_handler_sees_the_default_but_not_a_protected_field() {
+    let src = &format!(
+        "{ASK}my fetch x = ask::get()
+our w {{f=fetch}} x = f x
+our h r x = catch w r x: ask::get(), k -> 1
+our miss x = h {{}} x
+our yes x = h {{f:fetch,}} x
+outer (miss 1)
+outer (yes 1)"
+    );
+    check(
+        src,
+        &[
+            ("w", "{f?: 'a -> ['e] 'b} -> 'a -> ['e, ask] ('b | int)"),
+            ("h", "{f?: 'a -> ['e] 'b} -> 'a -> ['e] ('b | int)"),
+            ("miss", "any -> int"),
+            ("yes", "any -> [ask] int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["1", "99"]);
+}
+
+#[test]
+fn the_relay_boundary_survives_reopening_a_default() {
+    let src = &format!(
+        "{ASK}our f h {{x=h 1}} y = x
+our rel h r = catch f h r 0: ask::get(), k -> 1
+my fetch x = ask::get()
+our missing () = rel fetch {{}}
+our supplied () = rel fetch {{x: true,}}
+outer (missing())
+outer (supplied())"
+    );
+    check(
+        src,
+        &[
+            ("f", "(int -> ['e] 'a) -> {x?: 'b} -> ['e] any -> ('a | 'b)"),
+            (
+                "rel",
+                "(int -> ['e] 'a) -> {x?: 'b} -> ['e] ('a | 'b | int)",
+            ),
+            ("missing", "() -> [ask] int"),
+            ("supplied", "() -> int | bool"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["99", "true"]
+    );
+}
+
+#[test]
+fn a_returned_record_keeps_optional_and_extra_fields() {
+    let src = &format!(
+        "{ASK}our read {{x=ask::get()}} = x
+our keep r = {{
+    my x = read r
+    r
+}}
+our get () = read (keep {{x:\"hello\",}})
+our passthrough () = (keep {{x:true, y: \"hi\"}}).y
+get()
+passthrough()"
+    );
+    check(
+        src,
+        &[
+            ("read", "{x?: 'a} -> [ask] ('a | int)"),
+            ("keep", "{x?: 'a} -> [ask] {x?: 'a}"),
+            ("get", "() -> str"),
+            ("passthrough", "() -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["\"hello\"", "\"hi\""]
+    );
+}
+
+#[test]
+fn a_join_retains_the_present_branch_for_a_subsequent_default() {
+    let src = &format!(
+        "{ASK}our read {{x=ask::get()}} = x
+our both b = if b: ({{x:true,}}) else: ({{z:\"hi\",}})
+our tested b = read (both b)"
+    );
+    check(
+        src,
+        &[
+            ("read", "{x?: 'a} -> [ask] ('a | int)"),
+            ("both", "bool -> {}"),
+            ("tested", "bool -> [ask] int | bool"),
+        ],
+    );
+}
+
+#[test]
+fn a_recursive_peer_is_not_an_independent_source_of_absence() {
+    let src = &format!(
+        "{ASK}our w {{x=ask::get()}} = x
+our a r = if true: w r else: b r
+our b r = a r
+our good () = b {{x:true,}}
+our bad () = b {{}}
+good()
+outer (bad())"
+    );
+    check(
+        src,
+        &[
+            ("w", "{x?: 'a} -> [ask] ('a | int)"),
+            ("a", "{x?: 'a} -> [ask] ('a | int)"),
+            ("b", "{x?: 'a} -> [ask] ('a | int)"),
+            ("good", "() -> bool"),
+            ("bad", "() -> [ask] int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "99"]
+    );
+}
+
+#[test]
+fn named_callbacks_survive_partial_application_and_pipe() {
+    let src = r#"our apply {run} value=run value
+our named f x=apply(x,run=f)
+our once f x=apply(run=f) x
+our piped f x=x | apply(run=f)
+our partial f=apply(run=f)
+our again f x=partial f x"#;
+    check(
+        src,
+        &[
+            ("apply", "{run: 'a -> ['e] 'b} -> 'a -> ['e] 'b"),
+            ("named", "('a -> ['e] 'b) -> 'a -> ['e] 'b"),
+            ("once", "('a -> ['e] 'b) -> 'a -> ['e] 'b"),
+            ("piped", "('a -> ['e] 'b) -> 'a -> ['e] 'b"),
+            ("partial", "('a -> ['e] 'b) -> 'a -> ['e] 'b"),
+            ("again", "('a -> ['e] 'b) -> 'a -> ['e] 'b"),
+        ],
+    );
+}
+
+#[test]
+fn supplied_record_and_computation_variables_are_classified_before_forcing() {
+    let src = &format!(
+        "{ASK}my stop(x: [ask] _) = catch x: ask::get(), k -> 1
+our accept {{x=3}} (a: [ask] _) = stop a
+our relay (a: [ask] int) = accept(a)
+my opts = {{x:true,}}
+our explicit () = accept(opts,ask::get())
+outer (relay (ask::get()))
+outer (explicit())"
+    );
+    check(
+        src,
+        &[
+            ("accept", "{x?: any} -> 'a ['r[ask]] -> ['r] ('a | int)"),
+            ("relay", "('a & int) ['r[ask]] -> ['r] ('a | int)"),
+            ("explicit", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["1", "1"]);
+}
+
+#[test]
+fn a_shadowed_named_expression_remains_strict() {
+    let src = &format!(
+        "{ASK}our choose {{width=ask::get()}} y = width
+our v () = choose(1,width=true,width=ask::get())
+outer (v())"
+    );
+    check(
+        src,
+        &[
+            ("choose", "{width?: 'a} -> [ask] any -> ('a | int)"),
+            ("v", "() -> [ask] bool"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["99"]);
+}
+
+#[test]
+fn select_a_method_only_after_resolving_default_presence() {
+    let src = "act p:
+    our get: () -> int
+    our stop(x: [p] _) = catch x:
+        get(), k -> 42
+        v -> v
+our pick {x=p::get()} = x
+our via r = pick r
+our stop_missing () = (via {}).stop
+our stop_field () = (via {x: {stop: 23,},}).stop
+stop_missing()
+stop_field()";
+    let pick = "{x?: 'a} -> [p] ('a | int)";
+    check(
+        src,
+        &[
+            ("pick", pick),
+            ("via", pick),
+            ("stop_missing", "() -> int"),
+            ("stop_field", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["42", "23"]);
+}
+
+#[test]
+fn unknown_record_shape_waits_but_unit_and_ml_never_insert() {
+    let src = "our get {x=1} y=x\nour either a = get(a)\neither 3\neither {x:true,} 3";
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types[1].1, None);
+    assert_eq!(code.run(&mut Vec::new(), 64).unwrap(), ["1", "true"]);
+    for source in [
+        "our get {x=1} y=x\nour bad () = get()",
+        "our get {x=1} y=x\nour bad () = get 2",
+        "our check {x=true} = if x: 1 else: 2\nour bad () = check(x=1)",
+        "our bad {x=1} = if x: 1 else: 2",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+    }
+}

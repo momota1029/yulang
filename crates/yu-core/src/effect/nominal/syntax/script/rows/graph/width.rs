@@ -14,7 +14,14 @@ impl Width {
     pub(super) fn new(g: &mut Graph) -> Self {
         for (&i, fields) in &g.products {
             if !g.provided.contains(&i) {
-                g.required.insert(i, fields.keys().cloned().collect());
+                g.required.insert(
+                    i,
+                    fields
+                        .keys()
+                        .filter(|k| !g.is_optional(i, k))
+                        .cloned()
+                        .collect(),
+                );
             }
         }
         Self::default()
@@ -62,7 +69,7 @@ impl Width {
     }
 
     pub(super) fn finish(mut self, g: &mut Graph) -> bool {
-        if self.before.is_empty() {
+        if self.before.is_empty() && g.defaults.is_empty() {
             return true;
         }
         // A pattern {} still requires a record, even without any keys.
@@ -87,10 +94,43 @@ impl Width {
                 }
             }
         }
+        // A default checks a field if present. Propagate that check
+        // without strengthening it to a requirement for presence.
+        if !g.optional.is_empty() {
+            let mut checks = Vec::new();
+            for (&id, keys) in &g.optional {
+                for key in keys {
+                    if g.provided.contains(&id) {
+                        self.absent.push((id, key.clone()));
+                    } else {
+                        checks.push((id, key.clone()));
+                    }
+                }
+            }
+            while let Some((id, key)) = checks.pop() {
+                for &p in self.before.get(&id).into_iter().flatten() {
+                    if !g.provided.contains(&p)
+                        && !g.requires(p, &key)
+                        && g.optional.entry(p).or_default().insert(key.clone())
+                    {
+                        checks.push((p, key.clone()));
+                    }
+                }
+            }
+            for (id, keys) in &mut g.optional {
+                if let Some(required) = g.required.get(id) {
+                    keys.retain(|k| !required.contains(k));
+                }
+            }
+        }
         // Products.guaranteed. An input only guarantees the fields of
         // its public contract, even if another branch provides more.
+        let mut inputs = HashSet::new();
         g.interface(g.members.iter().copied(), |id, pos| {
             if !pos && let Some(fields) = g.products.get(&id) {
+                if !g.defaults.is_empty() || !g.optional.is_empty() {
+                    inputs.insert(id);
+                }
                 self.absent.extend(
                     fields
                         .keys()
@@ -100,20 +140,87 @@ impl Width {
             }
         });
 
+        // A forwarded optional field is still observable on the result.
+        // A plain width projection only advertises guaranteed fields.
+        let mut forwarded = Vec::new();
+        for (&id, keys) in &g.optional {
+            if inputs.contains(&id) || g.provided.contains(&id) {
+                forwarded.extend(keys.iter().map(|key| (id, key.clone())));
+            }
+        }
+        while let Some((id, k)) = forwarded.pop() {
+            for &p in self.after.get(&id).into_iter().flatten() {
+                if !g.requires(p, &k)
+                    && g.products[&p].contains_key(&k)
+                    && g.optional.entry(p).or_default().insert(k.clone())
+                {
+                    forwarded.push((p, k.clone()));
+                }
+            }
+        }
+        let mut seen = HashSet::new();
         while let Some((id, k)) = self.absent.pop() {
+            if !seen.insert((id, k.clone())) {
+                continue;
+            }
             if g.requires(id, &k) {
                 return false;
             }
-            if g.products
-                .get_mut(&id)
-                .is_some_and(|fields| fields.remove(&k).is_some())
+            if !g.is_optional(id, &k)
+                && let Some(fields) = g.products.get_mut(&id)
             {
-                for &p in self.after.get(&id).into_iter().flatten() {
+                fields.remove(&k);
+            }
+            for &p in self.after.get(&id).into_iter().flatten() {
+                if g.products[&p].contains_key(&k) {
                     self.absent.push((p, k.clone()));
                 }
             }
         }
+        for index in 0..g.defaults.len() {
+            if let Some(keys) = &g.defaults[index].missing {
+                g.defaults[index].missing = self.origins(g, &inputs, keys);
+            }
+        }
+        g.product_inputs = self.before;
         true
+    }
+
+    // Defaults.compose. Walk back to the actual producers; an
+    // intermediate record can be shared by several open callers.
+    fn origins(
+        &self,
+        g: &Graph,
+        inputs: &HashSet<Id>,
+        keys: &[(Id, Field)],
+    ) -> Option<Vec<(Id, Field)>> {
+        let mut open = Vec::new();
+        for (id, k) in keys {
+            let mut seen = HashSet::new();
+            let mut work = vec![*id];
+            while let Some(i) = work.pop() {
+                if !seen.insert(i) || g.requires(i, k) {
+                    continue;
+                }
+                if g.provided.contains(&i) {
+                    if !g.products[&i].contains_key(k) || g.is_optional(i, k) {
+                        return None;
+                    }
+                    continue;
+                }
+                if inputs.contains(&i) {
+                    open.push((i, k.clone()));
+                } else if !self.before.contains_key(&i) {
+                    return None;
+                }
+                if let Some(pred) = self.before.get(&i) {
+                    work.extend_from_slice(pred);
+                }
+            }
+        }
+        open.sort_unstable();
+        open.dedup();
+        Some(open)
     }
 }
 
@@ -175,5 +282,15 @@ impl Graph {
         self.required
             .get(&id)
             .is_some_and(|needs| needs.contains(key))
+    }
+
+    pub(super) fn is_optional(&self, id: Id, key: &Field) -> bool {
+        self.optional
+            .get(&id)
+            .is_some_and(|fields| fields.contains(key))
+    }
+
+    pub(super) fn exposes(&self, id: Id, key: &Field) -> bool {
+        self.requires(id, key) || self.is_optional(id, key)
     }
 }

@@ -108,7 +108,7 @@ impl Plan {
 
 impl Ty {
     fn formals<'a>(&'a self, vars: &mut HashMap<Id, (usize, &'a Permission)>) {
-        if let Self::Product(fields) = self {
+        if let Self::Product(fields, _) = self {
             for item in fields.values() {
                 item.formals(vars);
             }

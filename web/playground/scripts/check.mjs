@@ -52,6 +52,27 @@ assert.deepEqual(products.types, [
     ["selected", "any -> [ask] int"],
 ]);
 assert.deepEqual(products.roots, ["2"]);
+const defaults = run(`act ask:
+    our get: () -> int
+my outer(a: [ask] _) = catch a: ask::get(), k -> 99
+my stop(a: [ask] _) = catch a: ask::get(), k -> 1
+my accept {x=3} (a: [ask] _) = stop a
+our pick {x=ask::get()} y = x
+our relay r y = pick r y
+our missing () = relay(2)
+our explicit () = relay(2, x=true)
+outer (missing())
+explicit()
+outer (accept(ask::get(), x=3))
+outer (accept(ask::get()))`);
+assert.equal(defaults.error, null);
+assert.deepEqual(defaults.types, [
+    ["pick", "{x?: 'a} -> [ask] any -> ('a | int)"],
+    ["relay", "{x?: 'a} -> any -> [ask] ('a | int)"],
+    ["missing", "() -> [ask] int"],
+    ["explicit", "() -> bool"],
+]);
+assert.deepEqual(defaults.roots, ["99", "true", "1", "1"]);
 const recursive = run(`act ask:
     our get: () -> int
 my inner(x: [ask] _) = catch x: ask::get(), k -> 10

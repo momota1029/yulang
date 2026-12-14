@@ -41,7 +41,7 @@ impl Names {
                 self.observe(b);
             }
             Ty::Output(ids, _) => self.live.extend(ids),
-            Ty::Product(fields) => {
+            Ty::Product(fields, _) => {
                 for item in fields.values() {
                     self.observe(item);
                 }
@@ -136,13 +136,20 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
-            Ty::Product(fields) => {
+            Ty::Product(fields, layout) => {
                 let items: Vec<_> = fields
                     .iter()
                     .map(|(key, v)| {
                         let value = self.ty(v);
                         match key {
-                            Field::Name(name) => format!("{name}: {value}"),
+                            Field::Name(name) => {
+                                let mark = if layout.optional.contains(key) {
+                                    "?"
+                                } else {
+                                    ""
+                                };
+                                format!("{name}{mark}: {value}")
+                            }
                             Field::Index(_) => value,
                         }
                     })
