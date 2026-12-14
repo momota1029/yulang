@@ -327,6 +327,21 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 合流することを示す。`Report.list` は list の実装を選んだ場合に、この制約と
 `read_exact` の実行上界を結ぶ。
 
+[ScriptAttachedRole](ScriptAttachedRole.lean) の `Index.Report.call_exact` は、
+検査済みの包含グラフと、受け手とキーを入力に、関連型を出力に持つ method を扱う。
+指定した辞書で呼び出せる必要十分条件を、宣言の妥当性、入力だけによる実装の
+一意な選択と辞書の導出、二入力の型制約、関連型と本体の型制約、二つの計算の
+行の合流に分ける。各入力の上界は選んだ型の単集合である。`read_field` は
+さらに、フィールドの射影が検査に通り、実際の値が宣言に適合するという条件で、
+読み出した値が結果の上界を満たすことを示す。
+
+[Rust の検査](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/index_role.rs)
+では `(f()).pick (g())`、多相関数を介した呼び出し、子モジュールでの定義について、
+具体的な使用例を加える前後でグラフが変わらないことと、二つのキーでの実行結果
+`(7, false)` を調べる。`AttachedChecks.field0` から `field2` は出力した各グラフを
+Lean で検査し、上記の仮定のもとで `read_field` を適用する。Rust が構文から
+正しいグラフを生成することや、選んだ辞書がこの仮定を満たすことは未証明である。
+
 [ScriptIndexResume](ScriptIndexResume.lean) の `Report.twoShot` は、読み出しを
 囲む shallow handler が `k 0 + k 1` を返す場合を扱う。受け手と添字の計算が
 許された行を満たす全ての場合に、結果の上界が成立する必要十分条件を示す。

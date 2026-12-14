@@ -546,6 +546,8 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Index.Report.reopen
 #print axioms Fresh.Effect.ScriptRows.Index.Report.flow
 #print axioms Fresh.Effect.ScriptRows.Index.Report.list
+#print axioms Fresh.Effect.ScriptRows.Index.Report.call_exact
+#print axioms Fresh.Effect.ScriptRows.Index.Report.read_field
 #print axioms Fresh.Effect.ScriptRows.Index.Report.twoShot
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.agrees_iff
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.rows_exact
