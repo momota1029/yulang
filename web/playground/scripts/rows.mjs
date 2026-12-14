@@ -11,7 +11,12 @@ const count = 256;
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const cycle = names.map((name, i) =>
     `our ${name} f x = if true: f x else: ${names[(i+1)%count]} f x`).join("\n");
-const expected = "('a -> ['e] 'b) -> 'a -> ['e?] 'b";
+// Builds through 76622d3fb printed a marker even for direct returns.
+const legacy = Number(process.env.ROWS_LEGACY ?? 0);
+assert.ok(Number.isInteger(legacy) && legacy >= 0 && legacy < builds.length);
+const expected = builds.map((_, i) => i === 0 ? null : i <= legacy
+    ? "('a -> ['e] 'b) -> 'a -> ['e?] 'b"
+    : "('a -> ['e] 'b) -> 'a -> ['e] 'b");
 const modules = await Promise.all(builds.map(async path => {
     const wrapper = pathToFileURL(resolve(path, "yu_playground.js"));
     const bytes = readFileSync(resolve(path, "yu_playground_bg.wasm"));
@@ -37,7 +42,7 @@ for (let sample = 0; sample <= 3; sample++) {
             assert.equal(result.error, null);
             assert.equal(result.cached, false);
             assert.equal(result.stdout, edit + "\n");
-            assert.deepEqual(result.types, names.map(name => [name, i === 0 ? null : expected]));
+            assert.deepEqual(result.types, names.map(name => [name, expected[i]]));
         }
         pg.free();
         const ms = elapsed / 5;

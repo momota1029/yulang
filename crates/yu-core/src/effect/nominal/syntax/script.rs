@@ -425,6 +425,7 @@ enum Data {
     Range(flow::Range),
     Handler(Rc<effects::Template>, Option<Rc<effects::Bound>>),
     Callback(Rc<effects::Callback>),
+    Computation(Rc<effects::Computation>),
     Resume(Rc<effects::Resumption>),
     Queue(usize),
     Closure(usize),

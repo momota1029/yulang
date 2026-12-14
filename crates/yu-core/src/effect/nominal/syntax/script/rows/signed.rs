@@ -4,7 +4,7 @@ use super::*;
 use crate::effect::{Mark, infer::Row};
 
 /// The rows visible on the inside of the fresh boundary, and the rows
-/// released by each successive strict application in the caller.
+/// released by each successive application in the caller.
 #[derive(Debug)]
 pub struct Activation {
     pub protected: Vec<Row>,
@@ -40,20 +40,33 @@ impl Scheme {
             protected[i].extend(callbacks[i].iter().map(|m| enter(m, mask)));
         }
         let mut steps = Vec::new();
+        let mut actions = HashMap::new();
         let mut ty = &self.ty;
         for arg in arguments {
             let Ty::Arrow(_, row, result) = ty else {
                 return None;
             };
-            let mut now = arg.clone();
-            for atom in row {
+            let mut now = if let Some((id, grant)) = row.argument.as_deref() {
+                let mask = &grant.permission;
+                let marks: Row = arg.iter().map(|m| enter(m, mask)).collect();
+                actions.insert(*id, (marks, mask));
+                Row::new()
+            } else {
+                arg.clone()
+            };
+            for atom in &row.result {
                 match atom {
                     Atom::Import(..) => return None,
                     Atom::Return(id, _, removed, plan) => {
                         // A strict activation also runs a forwarded value.
                         // The public upper bound never authorizes a catch.
-                        let &(i, mask) = formals.get(id)?;
-                        for m in &protected[i] {
+                        let (marks, mask) = if let Some((marks, mask)) = actions.get(id) {
+                            (marks, *mask)
+                        } else {
+                            let &(i, mask) = formals.get(id)?;
+                            (&protected[i], mask)
+                        };
+                        for m in marks {
                             if m.weight.iter().all(|&w| w == 0) {
                                 if removed.binary_search(&(m.parent, m.op)).is_ok() {
                                     continue;
@@ -85,28 +98,11 @@ impl Scheme {
 
 impl Plan {
     fn survives(&self, mark: &Mark, forwards: impl Fn(Id) -> bool) -> bool {
-        let mut seen = vec![false; self.nodes.len() + 1];
-        let mut work = vec![1];
-        while let Some(i) = work.pop() {
-            if i == 0 {
-                return true;
-            }
-            if std::mem::replace(&mut seen[i], true) {
-                continue;
-            }
-            let (incoming, operation) = &self.nodes[i - 1];
-            let pass = match operation {
-                Transfer::Copy => true,
-                Transfer::Remove(keys) => !keys.contains(&(mark.parent, mark.op)),
-                Transfer::Consume(consumer, mask) => {
-                    !mask.allows(mark.parent) || forwards(*consumer)
-                }
-            };
-            if pass {
-                work.extend_from_slice(incoming);
-            }
-        }
-        false
+        self.reaches(|operation| match operation {
+            Transfer::Copy => true,
+            Transfer::Remove(keys) => !keys.contains(&(mark.parent, mark.op)),
+            Transfer::Consume(consumer, mask) => !mask.allows(mark.parent) || forwards(*consumer),
+        })
     }
 }
 
@@ -114,7 +110,7 @@ impl Ty {
     fn formals<'a>(&'a self, vars: &mut HashMap<Id, (usize, &'a Permission)>) {
         if let Self::Arrow(a, row, b) = self {
             a.formals(vars);
-            for atom in row {
+            for atom in &row.result {
                 if let Atom::Import(i, grant, _) = atom {
                     let fresh = vars.len();
                     vars.entry(*i).or_insert((fresh, &grant.permission));

@@ -18,14 +18,18 @@ struct Names {
     tails: HashMap<Id, String>,
     consumers: HashSet<Id>,
     inputs: HashSet<Id>,
-    next: [usize; 2],
+    arguments: HashSet<Id>,
+    next: [usize; 3],
 }
 
 impl Names {
     fn observe(&mut self, t: &Ty) {
         match t {
             Ty::Arrow(a, row, b) => {
-                for atom in row {
+                if let Some((i, _)) = row.argument.as_deref() {
+                    self.arguments.insert(*i);
+                }
+                for atom in &row.result {
                     if let Atom::Import(i, _, args) = atom
                         && !args.is_empty()
                     {
@@ -46,11 +50,11 @@ impl Names {
         self.values
             .entry(i)
             .or_insert_with(|| {
-                // Reserve e, e1, ... for effect variables.
-                let letters: &[u8] = if self.consumers.is_empty() {
-                    b"abcdfghijklmnopqrstuvwxyz"
-                } else {
-                    b"abcfghijklmnopqrstuvwxyz"
+                let letters: &[u8] = match (self.consumers.is_empty(), self.arguments.is_empty()) {
+                    (true, true) => b"abcdfghijklmnopqrstuvwxyz",
+                    (false, true) => b"abcfghijklmnopqrstuvwxyz",
+                    (true, false) => b"abcdfghijklmnopqstuvwxyz",
+                    (false, false) => b"abcfghijklmnopqstuvwxyz",
                 };
                 let letter = letters[n % letters.len()] as char;
                 if n < letters.len() {
@@ -66,9 +70,13 @@ impl Names {
         self.tails
             .entry(i)
             .or_insert_with(|| {
-                let consumer = self.consumers.contains(&i) && !self.inputs.contains(&i);
-                let initial = if consumer { "'d" } else { "'e" };
-                let n = &mut self.next[usize::from(consumer)];
+                let kind = if self.arguments.contains(&i) {
+                    2
+                } else {
+                    usize::from(self.consumers.contains(&i) && !self.inputs.contains(&i))
+                };
+                let initial = ["'e", "'d", "'r"][kind];
+                let n = &mut self.next[kind];
                 *n += 1;
                 if *n == 1 {
                     initial.into()
@@ -79,6 +87,15 @@ impl Names {
             .clone()
     }
 
+    fn granted(&mut self, i: Id, grant: &Grant) -> String {
+        let name = self.tail(i);
+        if grant.names.is_empty() {
+            name
+        } else {
+            format!("{name}[{}]", grant.names.join(", "))
+        }
+    }
+
     fn row(&mut self, row: &[Atom]) -> String {
         if row.is_empty() {
             return String::new();
@@ -87,23 +104,17 @@ impl Names {
         let mut concrete = Vec::new();
         for atom in row {
             match atom {
-                Atom::Import(i, grant, _) => {
-                    let name = self.tail(*i);
-                    items.push(if grant.names.is_empty() {
-                        name
+                Atom::Import(i, grant, _) => items.push(self.granted(*i, grant)),
+                Atom::Return(i, _, _, plan) => {
+                    if let Some(p) = plan
+                        && p.conditional(*i)
+                    {
+                        if p.needs_release(*i) {
+                            items.push(format!("{}?", self.tail(*i)));
+                        }
                     } else {
-                        format!("{name}[{}]", grant.names.join(", "))
-                    });
-                }
-                Atom::Return(i, view, ..) => {
-                    let name = self.tail(*i);
-                    items.push(
-                        if *view == Covariant::Released && !self.consumers.contains(i) {
-                            format!("{name}?")
-                        } else {
-                            name
-                        },
-                    );
+                        items.push(self.tail(*i));
+                    }
                 }
                 Atom::Op(op) => concrete.push(op.name.clone()),
             }
@@ -112,6 +123,9 @@ impl Names {
         concrete.sort();
         concrete.dedup();
         items.extend(concrete);
+        if items.is_empty() {
+            return String::new();
+        }
         format!("[{}] ", items.join(", "))
     }
 
@@ -141,15 +155,18 @@ impl Names {
                 } else {
                     arg
                 };
-                let arg = match r.as_slice() {
-                    [Atom::Import(_, _, inputs)] if !inputs.is_empty() => {
+                let arg = match (r.argument.as_deref(), r.result.as_slice()) {
+                    (Some((i, grant)), _) => {
+                        format!("{arg} [{}]", self.granted(*i, grant))
+                    }
+                    (_, [Atom::Import(_, _, inputs)]) if !inputs.is_empty() => {
                         let mut names: Vec<_> = inputs.iter().map(|&i| self.tail(i)).collect();
                         names.sort();
                         format!("{arg} [{}]", names.join(", "))
                     }
                     _ => arg,
                 };
-                let row = self.row(r);
+                let row = self.row(&r.result);
                 let result = self.ty(b);
                 format!("{arg} -> {row}{result}")
             }

@@ -33,9 +33,10 @@ fn check(source: &str, expected: &[(&str, &str)]) {
     assert_eq!(types, want, "{source}");
 }
 
-const APPLY: &str = "('a -> ['e] 'b) -> 'a -> ['e?] 'b";
+const APPLY: &str = "('a -> ['e] 'b) -> 'a -> ['e] 'b";
 const TWICE: &str = "(('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b";
 const COMPOSE: &str = "('a ['e] -> ['d] 'b) -> ('c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b";
+const STAGED: &str = "('a ['e] -> ['d] 'b) -> ('c ['r] -> ['e[_]] 'a) -> 'c ['r[_]] -> ['d] 'b";
 const SOURCE: &str = "our apply f x = f x\nour twice f x = f (f x)";
 
 #[test]
@@ -78,10 +79,10 @@ our separate f g x = call f (call g x)"
             ("two", "str -> [log] str"),
             ("partial", APPLY),
             ("combined", "int -> [tick] int"),
-            ("caller", "(int -> ['e] 'a) -> int -> ['e?, tick] 'a"),
+            ("caller", "(int -> ['e] 'a) -> int -> ['e, tick] 'a"),
             (
                 "separate",
-                "('a -> ['e] 'b) -> ('c -> ['e1] 'a) -> 'c -> ['e?, 'e1?] 'b",
+                "('a -> ['e] 'b) -> ('c -> ['e1] 'a) -> 'c -> ['e, 'e1] 'b",
             ),
         ],
     );
@@ -207,7 +208,7 @@ our delayed f x = {
 }";
     // Unlike f (f x), both reads consume a value computed earlier, or
     // pass it through the strict argument of a partial application.
-    let strict = "(('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b";
+    let strict = "(('a | 'b) -> ['e] 'b) -> 'a -> ['e] 'b";
     check(src, &[("indirect", strict), ("delayed", strict)]);
     let out = compile(&format!(
         "{src}\nindirect (\\n -> n+1) 40\ndelayed (\\b -> b) true"
@@ -245,7 +246,7 @@ our hidden x = shield fetch x";
             ("more", "any -> [ask] int"),
             ("arm", "any -> [log] int"),
             ("other", "int -> [ask] ()"),
-            ("shield", "('a -> ['e] 'b) -> 'a -> ['e?] ('b | int)"),
+            ("shield", "('a -> ['e] 'b) -> 'a -> ['e] ('b | int)"),
             ("through", "any -> int"),
             ("select", "any -> int"),
             ("hidden", "any -> [ask] int"),
@@ -396,7 +397,7 @@ our h (f: _ -> [ask] _) x = catch f x: ask::get(), k -> 10"
     let h = &schemes[2].1;
     assert_eq!(
         h.to_string(),
-        "('a -> ['e[ask]] 'b) -> 'a -> ['e?] ('b | int)"
+        "('a -> ['e[ask]] 'b) -> 'a -> ['e] ('b | int)"
     );
     let original: Row = [-1, 0, 1]
         .map(|i| Mark {
@@ -503,7 +504,7 @@ outer (denied 1)"
             ("compose", COMPOSE),
             (
                 "visible",
-                "('a ['e] -> ['d] 'b) -> ('c -> ['e[_]] 'a) -> 'c -> ['d, 'e?] 'b",
+                "('a ['e] -> ['d] 'b) -> ('c -> ['e[_]] 'a) -> 'c -> ['d] 'b",
             ),
             ("hidden", "any -> [ask] int"),
             ("captured", "any -> int"),
@@ -517,6 +518,196 @@ outer (denied 1)"
         compile(&src).run(&mut Vec::new(), 64).unwrap(),
         ["20", "10", "20", "10", "21"]
     );
+}
+
+#[test]
+fn only_an_indirect_protected_origin_needs_a_release_marker() {
+    check(
+        &format!(
+            "{REQUESTS}our named f (g: _ -> [ask] _) x = f (g x)
+our bypass f g x = if true: f (g x) else: g x
+our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)
+our relay f (g: _ -> [_] _) (x: [_] _) = compose f g x
+our pipes f (g: _ -> [_] _) (x: [_] _) = x | g | f"
+        ),
+        &[
+            (
+                "named",
+                "('a ['e] -> ['d] 'b) -> ('c -> ['e[ask]] 'a) -> 'c -> ['d, 'e?] 'b",
+            ),
+            (
+                "bypass",
+                "('a ['e] -> ['d] 'b) -> ('c -> ['e] 'a) -> 'c -> ['d, 'e] ('a | 'b)",
+            ),
+            ("compose", STAGED),
+            ("relay", STAGED),
+            ("pipes", STAGED),
+        ],
+    );
+}
+
+#[test]
+fn an_explicit_computation_is_run_inside_both_consumers() {
+    let src = format!(
+        "{REQUESTS}my compose(f, g: _ -> [_] _, x: [_] _) = f g(x)
+my relay f (g: _ -> [_] _) (x: [_] _) = compose f g x
+my restrict(f, g: _ -> [_] _, x: [ask] _) = f g(x)
+my delayed (x: [_] _) k = k x
+my id x = x
+our at_g() = compose(id, inner, ask::get())
+our at_f() = compose inner id (ask::get())
+our outside() = compose(id, id, ask::get())
+our reopened() = relay(id, inner, ask::get())
+our masked() = restrict id inner (log::get())
+our partial() = delayed (ask::get()) inner
+our piped() = ask::get() | compose id inner
+outer (at_g())
+outer (at_f())
+outer (outside())
+outer (reopened())
+outer (masked())
+outer (partial())
+outer (piped())"
+    );
+    check(
+        &src,
+        &[
+            ("at_g", "() -> int"),
+            ("at_f", "() -> int"),
+            ("outside", "() -> [ask] int"),
+            ("reopened", "() -> int"),
+            ("masked", "() -> [log] int"),
+            ("partial", "() -> int"),
+            ("piped", "() -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["10", "10", "20", "10", "21", "10", "10"]
+    );
+}
+
+#[test]
+fn returning_a_partial_application_preserves_the_remaining_computation_parameter() {
+    let src = format!(
+        "{REQUESTS}my compose(f, g: _ -> [_] _, x: [_] _) = f g(x)
+our part f (g: _ -> [_] _) = compose f g
+my id x = x
+my stop (x: [ask] _) = inner x
+our captured() = part id inner (ask::get())
+our escaped() = part id id (ask::get())
+our ordinary() = part id stop (ask::get())
+our protected() = part stop id (log::get())
+outer (captured())
+outer (escaped())
+outer (ordinary())
+outer (protected())"
+    );
+    check(
+        &src,
+        &[
+            ("part", STAGED),
+            ("captured", "() -> int"),
+            ("escaped", "() -> [ask] int"),
+            ("ordinary", "() -> int"),
+            ("protected", "() -> [log] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["10", "20", "10", "21"]
+    );
+}
+
+#[test]
+fn mutual_recursion_forwards_the_same_suspended_argument_across_a_back_edge() {
+    let src = format!(
+        "{REQUESTS}our left(f, g: _ -> [_] _, x: [_] _, ready) =
+    if ready: f g(x) else: right(f, g, x, true)
+our right(f, g: _ -> [_] _, x: [_] _, ready) = left(f, g, x, ready)
+my id x = x
+our caught() = right(id, inner, ask::get(), false)
+our forwarded() = left(id, id, ask::get(), false)
+outer (caught())
+outer (forwarded())"
+    );
+    let signature =
+        "('a ['e] -> ['d] 'b) -> ('c ['r] -> ['e[_]] 'a) -> 'c ['r[_]] -> bool -> ['d] 'b";
+    check(
+        &src,
+        &[
+            ("left", signature),
+            ("right", signature),
+            ("caught", "() -> int"),
+            ("forwarded", "() -> [ask] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["10", "20"]
+    );
+}
+
+#[test]
+fn a_handler_argument_has_separate_permissions_for_its_action_and_arms() {
+    let src = format!(
+        "{REQUESTS}my hidden(f, g, x: [_] _) = f g(x)
+my allowed(f, g: _ -> [log] _, x: [_] _) = f g(x)
+my bounce(x: [ask] _) = catch x: ask::get(), k -> log::get()
+my resume(x: [ask] _) = catch x: ask::get(), k -> k 1
+my id x = x
+our a() = hidden(inner, bounce, ask::get())
+our b() = allowed(inner, bounce, ask::get())
+outer (a())
+outer (b())
+outer (allowed id resume (ask::get() + ask::get()))"
+    );
+    check(&src, &[("a", "() -> [log] int"), ("b", "() -> int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["21", "11", "20"]
+    );
+}
+
+#[test]
+fn staged_activation_keeps_the_two_consumers_even_when_their_inputs_are_implicit_in_the_result() {
+    use yu_core::effect::{Mark, infer::Row};
+    let src = compile("our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)");
+    let scheme = &src.schemes()[0].1;
+    let mark = |op, w| Mark {
+        parent: 7,
+        op,
+        weight: vec![w],
+    };
+    let own = mark(0, 0);
+    let middle = mark(1, 0);
+    let input = mark(2, 0);
+    let prior = mark(2, -1);
+    let callbacks = [Row::from([own.clone()]), Row::from([middle.clone()])];
+    let args = [
+        Row::new(),
+        Row::new(),
+        Row::from([input.clone(), prior.clone()]),
+    ];
+    let run = |consumer| {
+        scheme
+            .activate_with(&callbacks, &args, |i, m| {
+                assert_ne!(m.op, 0);
+                assert!(m.op == 2 || i == 0);
+                assert_eq!(m.weight, [0, 0]);
+                i != consumer
+            })
+            .unwrap()
+            .steps
+            .pop()
+            .unwrap()
+    };
+    assert_eq!(run(0), Row::from([own.clone(), prior.clone()]));
+    assert_eq!(
+        run(1),
+        Row::from([own.clone(), middle.clone(), prior.clone()])
+    );
+    assert_eq!(run(2), Row::from([own, middle, input, prior]));
 }
 
 #[test]

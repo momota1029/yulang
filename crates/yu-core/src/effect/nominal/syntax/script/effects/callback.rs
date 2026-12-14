@@ -34,7 +34,7 @@ impl Visibility {
             .any(|(id, mask)| *id == owner && mask.allows(parent))
     }
 
-    fn expose(&mut self, caller: &Self, mask: &Mask) {
+    pub(super) fn expose(&mut self, caller: &Self, mask: &Mask) {
         if matches!(mask.as_ref(), Permission::Hidden) {
             return;
         }
@@ -84,11 +84,28 @@ impl Data {
             Self::Variant(_, origin) => {
                 origin.get_or_insert_with(|| Rc::new(caller.visible.clone()));
             }
+            Self::Handler(spec, bound) if spec.parameters.unary() && spec.queue.is_none() => {
+                Bound::protect_arms(bound, caller, Rc::new(Permission::Hidden));
+            }
             v if v.callable() => {
                 let cb = Callback::cross(caller, v.clone(), Rc::new(Permission::Hidden));
                 *v = Data::Callback(Rc::new(cb));
             }
             _ => (),
+        }
+    }
+}
+
+impl Bound {
+    // A handler used as a callback still evaluates its argument inside
+    // its delimiter. The callback mask applies to its arms separately.
+    fn protect_arms(bound: &mut Option<Rc<Self>>, env: &Env, mask: Mask) {
+        let b = Rc::make_mut(bound.get_or_insert_with(Rc::default));
+        if let Some((origin, prior)) = &mut b.arms {
+            origin.expose(&env.visible, prior);
+            *prior = meet(prior, &mask);
+        } else {
+            b.arms = Some((env.visible.clone(), mask));
         }
     }
 }
@@ -106,14 +123,17 @@ impl Callback {
             v.expose(&env.visible, &f.mask);
             v
         };
-        self.checks.first().is_some_and(|ty| {
-            !other.checks.is_empty()
-                && self
-                    .checks
-                    .iter()
-                    .chain(&other.checks)
-                    .all(|other| other == ty)
-        }) && effects
+        self.checks.first().map_or_else(
+            || other.checks.is_empty(),
+            |ty| {
+                !other.checks.is_empty()
+                    && self
+                        .checks
+                        .iter()
+                        .chain(&other.checks)
+                        .all(|other| other == ty)
+            },
+        ) && effects
             .catalog
             .ops
             .iter()
@@ -182,24 +202,45 @@ impl Driver<'_> {
     ) -> Check<()> {
         if let Ok([id, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation])
             && let Ok(ty) = one(&ann, K::TypeExpression)
-            && let Some(arrow) = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail)
         {
-            if !arg.callable() {
-                return Err(mismatch(site));
+            if rows::annotation(&ty).is_some() {
+                let value = self.bind_computation(&ann, arg, site)?;
+                let name = identifier(&id)?;
+                if name != "_" {
+                    env.insert(name, value);
+                }
+                return Ok(());
             }
-            let Signature {
-                input,
-                output,
-                permission,
-                ..
-            } = self.callback_signature(&ty, arrow)?;
-            let mut f = Callback::cross(env, arg, Rc::new(permission));
-            f.checks.push((input, output));
-            let name = identifier(&id)?;
-            if name != "_" {
-                env.insert(name, Data::Callback(Rc::new(f)));
+            if let Some(arrow) = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
+                let Signature {
+                    input,
+                    output,
+                    permission,
+                    ..
+                } = self.callback_signature(&ty, arrow)?;
+                let value = match arg {
+                    Data::Handler(spec, mut bound)
+                        if spec.parameters.unary()
+                            && spec.queue.is_none()
+                            && input.is_none()
+                            && output.is_none() =>
+                    {
+                        Bound::protect_arms(&mut bound, env, Rc::new(permission));
+                        Data::Handler(spec, bound)
+                    }
+                    arg if arg.callable() => {
+                        let mut f = Callback::cross(env, arg, Rc::new(permission));
+                        f.checks.push((input, output));
+                        Data::Callback(Rc::new(f))
+                    }
+                    _ => return Err(mismatch(site)),
+                };
+                let name = identifier(&id)?;
+                if name != "_" {
+                    env.insert(name, value);
+                }
+                return Ok(());
             }
-            return Ok(());
         }
         let arg = self.hidden_callback(env, arg);
         self.bind(env, pat, arg, site)
@@ -241,8 +282,20 @@ impl Driver<'_> {
             v.map(|t| t.bound().ok_or_else(|| unsupported(ty)))
                 .transpose()
         };
+        Ok(rows::Callback {
+            input: bound(sig.input)?,
+            output: bound(sig.output)?,
+            grant: Self::grant(sig.permission, sig.row)?,
+        })
+    }
+
+    pub(in super::super) fn computation_grant(&self, row: Node) -> Check<rows::Grant> {
+        Self::grant(self.effects.catalog.permission(&row)?, Some(row))
+    }
+
+    fn grant(permission: Permission, row: Option<Node>) -> Check<rows::Grant> {
         let mut names = Vec::new();
-        if let Some(row) = sig.row {
+        if let Some(row) = row {
             for item in row.children() {
                 if item.first_child().is_some() {
                     return Err(unsupported(&item));
@@ -252,14 +305,7 @@ impl Driver<'_> {
             names.sort();
             names.dedup();
         }
-        Ok(rows::Callback {
-            input: bound(sig.input)?,
-            output: bound(sig.output)?,
-            grant: rows::Grant {
-                permission: sig.permission,
-                names,
-            },
-        })
+        Ok(rows::Grant { permission, names })
     }
 
     fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Ty>> {

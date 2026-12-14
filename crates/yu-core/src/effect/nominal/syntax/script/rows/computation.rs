@@ -16,6 +16,40 @@ pub(super) enum Transfer {
     Consume(Id, Permission),
 }
 
+impl Plan {
+    // §7.3. The question mark denotes an origin carried only by
+    // another result row. Subtraction by itself is not a dependency
+    // on a consumer. A direct path subsumes a conditional one.
+    pub(super) fn conditional(&self, origin: Id) -> bool {
+        !self.reaches(|edge| !matches!(edge,Transfer::Consume(other,_) if *other != origin))
+    }
+
+    pub(super) fn needs_release(&self, origin: Id) -> bool {
+        self.nodes.iter().any(|(_, edge)| {
+            matches!(edge, Transfer::Consume(other, mask)
+                if *other != origin && !matches!(mask, Permission::Glob))
+        })
+    }
+
+    pub(super) fn reaches(&self, pass: impl Fn(&Transfer) -> bool) -> bool {
+        let mut seen = vec![false; self.nodes.len() + 1];
+        let mut work = vec![1];
+        while let Some(i) = work.pop() {
+            if i == 0 {
+                return true;
+            }
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            let (incoming, operation) = &self.nodes[i - 1];
+            if pass(operation) {
+                work.extend_from_slice(incoming);
+            }
+        }
+        false
+    }
+}
+
 impl Instance {
     pub(super) fn replay(&mut self, g: &mut Graph, plan: &Plan, from: Id, to: Id) {
         let mut rows = vec![from, to];

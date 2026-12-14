@@ -93,7 +93,7 @@ impl Driver<'_> {
                     "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
                     "ok" | "err" => {
                         if let Some(x) = self.lookup_value(env, &name, n)? {
-                            return Ok(x);
+                            return self.force_argument(env, x);
                         }
                         let resolved = self.types.resolve(n, None)?;
                         if !resolved
@@ -112,7 +112,7 @@ impl Driver<'_> {
                     }
                     _ => {
                         if let Some(value) = self.lookup_value(env, &name, n)? {
-                            return Ok(value);
+                            return self.force_argument(env, value);
                         }
                         let key = self
                             .types
@@ -185,7 +185,11 @@ impl Driver<'_> {
                 if let Data::Handler(spec, bound) = f {
                     return self.pipe_handler(env, spec, bound, site, *arg);
                 }
-                let x = self.group(env, *arg, site)?.protected(env);
+                let x = if let Some(ann) = f.computation(0) {
+                    self.defer_pipe(env, *arg, site, &ann)?
+                } else {
+                    self.group(env, *arg, site)?.protected(env)
+                };
                 self.supply(env, f, x, site)
             }
             Group::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
@@ -529,7 +533,12 @@ impl Driver<'_> {
                     self.c_call(env, v, t)?
                 }
                 K::MlArgument | K::ColonApplicationTail => {
-                    let arg = self.argument(env, &mut rest, site)?;
+                    let arg = if let Some(ann) = v.computation(0) {
+                        rest = &rest[1..];
+                        self.defer_argument(env, single(t)?, &ann)?
+                    } else {
+                        self.argument(env, &mut rest, site)?
+                    };
                     self.supply(env, v, arg, t)?
                 }
                 K::IndexTail => {

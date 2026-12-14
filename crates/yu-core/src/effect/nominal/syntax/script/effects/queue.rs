@@ -61,10 +61,7 @@ impl Catalog {
         {
             return Err(unsupported(&header));
         }
-        let params = [action, state].map(|node| Param::Pattern {
-            node,
-            optional_record: false,
-        });
+        let params = [action, state].map(Param::read);
         let names = [queue.clone(), identifier(&param)?].into_iter().collect();
         let mut t = self
             .handler(&params, &body, result, types, owner, &names)?

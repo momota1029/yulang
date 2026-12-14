@@ -6,7 +6,7 @@ mod dependencies;
 pub(super) struct Definition {
     pub inferred: std::cell::OnceCell<Arc<rows::Scheme>>,
     pub scheme: Option<poly::Scheme>,
-    pub self_reference: bool,
+    pub recursive: std::cell::Cell<bool>,
     pub references: Vec<yu_syntax::SyntaxToken>,
     pub position: Option<usize>,
     pub entry: Option<usize>,
@@ -19,11 +19,15 @@ pub(super) struct Definition {
 #[derive(Clone)]
 pub(super) enum Param {
     Unit,
-    Pattern { node: Node, optional_record: bool },
+    Pattern {
+        node: Node,
+        optional_record: bool,
+        computation: bool,
+    },
 }
 
 impl Param {
-    fn read(mut node: Node) -> Self {
+    pub(super) fn read(mut node: Node) -> Self {
         while let Ok(group) = one(&node, K::ParenthesizedPattern) {
             if group.first_child().is_none() {
                 return Self::Unit;
@@ -44,9 +48,15 @@ impl Param {
                             .is_some_and(|rhs| rhs.kind() == K::OperatorChain)
                 })
             });
+        let computation = node
+            .last_child()
+            .filter(|ann| ann.kind() == K::PatternTypeAnnotation)
+            .and_then(|ann| ann.first_child())
+            .is_some_and(|ty| rows::annotation(&ty).is_some());
         Self::Pattern {
             node,
             optional_record,
+            computation,
         }
     }
 }
@@ -246,7 +256,7 @@ impl Driver<'_> {
             Data::Function(Rc::new(Definition {
                 inferred: Default::default(),
                 scheme,
-                self_reference,
+                recursive: std::cell::Cell::new(self_reference),
                 references,
                 position: env.position,
                 entry,

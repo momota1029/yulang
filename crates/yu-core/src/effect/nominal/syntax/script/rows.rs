@@ -1,4 +1,4 @@
-//! §4.7, §5.5c, §10.24. Infer strict functions before specialization.
+//! §4.7, §5.5c, §10.24. Infer open functions before specialization.
 //! In an SCC all references use the same monomorphic ports. References
 //! from later components open a fresh copy of the solved interface.
 use super::{
@@ -30,13 +30,21 @@ pub struct Scheme {
 enum Ty {
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
-    Arrow(Box<Ty>, Vec<Atom>, Box<Ty>),
+    Arrow(Box<Ty>, ArrowRows, Box<Ty>),
+}
+
+#[derive(Debug)]
+struct ArrowRows {
+    // An explicit computation is available at this stage. It may be
+    // consumed at a later one, or never occur in the result.
+    argument: Option<Box<(Id, Grant)>>,
+    result: Vec<Atom>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Atom {
     Import(Id, Grant, Vec<Id>),
-    Return(Id, Covariant, Vec<Key>, Option<Box<Plan>>),
+    Return(Id, Transport, Vec<Key>, Option<Box<Plan>>),
     Op(Operation),
 }
 
@@ -63,12 +71,12 @@ impl Default for Grant {
     }
 }
 
-/// §7.3. Only a public upper bound. Actual subtraction is kept on the
-/// route, before the two alternatives are joined.
+/// Distinguish a callback forwarded as a value from one that runs.
+/// This internal distinction is independent of the public row spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Covariant {
-    Released,
-    Both,
+enum Transport {
+    Call,
+    Forward,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -134,7 +142,12 @@ impl Instance {
                 let input = self.open(g, dom);
                 let output = self.open(g, cod);
                 let latent = g.row();
-                for atom in row {
+                if let Some((i, grant)) = row.argument.as_deref() {
+                    let r = *self.tails.entry(*i).or_insert_with(|| g.row());
+                    g.computations.insert(input, r);
+                    g.opened.insert(r, grant.clone());
+                }
+                for atom in &row.result {
                     match atom {
                         Atom::Op(op) => g.emit(op.clone(), latent),
                         Atom::Import(i, _, _) => {
@@ -143,11 +156,16 @@ impl Instance {
                         }
                         Atom::Return(i, view, removed, plan) => {
                             let r = *self.tails.entry(*i).or_insert_with(|| g.row());
+                            // This arrow can itself be passed to another
+                            // higher-order function as its consumer.
+                            if !removed.is_empty() && g.computations.get(&input) == Some(&r) {
+                                g.handlers.insert(latent, (r, removed.clone()));
+                            }
                             if let Some(plan) = plan {
                                 self.replay(g, plan, r, latent);
                             } else if !removed.is_empty() {
                                 g.residual(r, removed.clone(), latent);
-                            } else if *view == Covariant::Both {
+                            } else if *view == Transport::Forward {
                                 g.forward(r, latent);
                             } else {
                                 g.include(r, latent);
@@ -198,6 +216,13 @@ impl Driver<'_> {
                     continue;
                 }
                 let members: Vec<_> = component.iter().map(|&i| group[i].as_ref()).collect();
+                // The emitter must close a back edge even when it goes
+                // through a peer and no body mentions its own name.
+                if members.len() > 1 {
+                    for f in &members {
+                        f.recursive.set(true);
+                    }
+                }
                 if let Some(schemes) = source::component(self, &members, &mut schedule) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let _ = f.inferred.set(Arc::new(s));

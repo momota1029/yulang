@@ -34,6 +34,11 @@ pub(super) struct Graph {
     // latent effects, while passing the value on preserves protection.
     forwarded: HashMap<Id, Vec<Id>>,
     pub grants: HashMap<Id, Grant>,
+    // Formal value port -> row of the computation that produces it.
+    pub computations: HashMap<Id, Id>,
+    // Reopened contracts are not in-scope method evidence. They become
+    // input grants only if an unsaturated arrow crosses this interface.
+    pub opened: HashMap<Id, Grant>,
     pub members: Vec<Id>,
     exits: HashMap<Id, Vec<Id>>,
     next: Vec<Vec<Id>>,
@@ -164,7 +169,11 @@ impl Graph {
         // The receiver can be a handler. Preserve the dependency until
         // we know how much of the argument computation it forwards.
         if let Some(arg) = arg {
-            self.consume(arg, a.latent, Permission::Glob, now);
+            if let Some(&action) = self.computations.get(&a.input) {
+                self.include(arg, action);
+            } else {
+                self.consume(arg, a.latent, Permission::Glob, now);
+            }
         }
         a.output
     }
@@ -233,6 +242,7 @@ impl Graph {
                 }
             }
         }
+        self.forward_arguments();
         self.resolve_consumers();
         self.propagate();
         Some(

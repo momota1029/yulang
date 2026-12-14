@@ -1,7 +1,9 @@
-//! Build simultaneous value and row constraints. Only strict applications
-//! have this rule. A computation argument consumed by a handler must go
-//! through the handler elaborator, even when its value type is scalar.
-use super::super::super::branch::condition;
+//! Build simultaneous value and row constraints. Reading a computation
+//! parameter contributes its row at the use site, inside any consumer.
+use super::super::super::{
+    branch::condition::{self, Group},
+    operators::Infix,
+};
 use super::*;
 mod handler;
 pub(in super::super) use handler::{Arm, Clause, Handler};
@@ -54,6 +56,18 @@ pub(super) fn component(
                             if !matches!(cb.grant.permission, Permission::Hidden) {
                                 g.grants.insert(f.latent, cb.grant);
                             }
+                        } else if let Some(row) = annotation(&ty) {
+                            let grant = match d.computation_grant(row) {
+                                Ok(grant) => grant,
+                                Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+                                Err(e) => return Some(Err(e)),
+                            };
+                            if let Some(b) = result_bound(d, &ty)? {
+                                g.require(id, b);
+                            }
+                            let r = g.row();
+                            g.computations.insert(id, r);
+                            g.grants.insert(r, grant);
                         } else {
                             g.require(id, primitive(d, &ty)?);
                         }
@@ -195,7 +209,9 @@ impl Source<'_, '_> {
             K::StringLiteral if n.first_child().is_none() => {
                 Some(self.g.literal(Bound::scalar(Base::Str)))
             }
-            K::IdentifierExpression if tokens(n).count() == 1 => self.name(&identifier(n).ok()?),
+            K::IdentifierExpression if tokens(n).count() == 1 => {
+                self.name(&identifier(n).ok()?, now)
+            }
             K::IfExpression => {
                 let (test, left, right) = condition::split_if(n).ok()?;
                 let bit = self.expr(&test, now)?;
@@ -261,11 +277,14 @@ impl Source<'_, '_> {
         result
     }
 
-    fn name(&mut self, name: &str) -> Option<Id> {
+    fn name(&mut self, name: &str, now: Id) -> Option<Id> {
         if matches!(name, "true" | "false") {
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
         if let Some(p) = self.params.get(name) {
+            if let Some(&r) = self.g.computations.get(p) {
+                self.g.include(r, now);
+            }
             return Some(*p);
         }
         match self.d.globals.get(name)? {
@@ -296,7 +315,25 @@ impl Source<'_, '_> {
     }
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
-        let mut nodes: Vec<_> = n.children().collect();
+        let nodes: Vec<_> = n.children().collect();
+        if nodes.iter().any(|n| n.kind() == K::InfixOperatorUse) {
+            return self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now);
+        }
+        self.operand(nodes, now)
+    }
+
+    fn group(&mut self, group: Group<'_>, now: Id) -> Option<Id> {
+        match group {
+            Group::Operand(nodes) => self.operand(nodes.to_vec(), now),
+            Group::Binary(Infix::Pipe, arg, callee) => {
+                let f = self.group(*callee, now)?;
+                self.application(f, now, |source, row| source.group(*arg, row))
+            }
+            _ => None,
+        }
+    }
+
+    fn operand(&mut self, mut nodes: Vec<Node>, now: Id) -> Option<Id> {
         if nodes.last().is_some_and(|node| node.kind() == K::FieldTail) {
             if self.in_arm {
                 return None;
@@ -327,10 +364,19 @@ impl Source<'_, '_> {
     }
 
     fn argument(&mut self, f: Id, node: &Node, now: Id) -> Option<Id> {
+        self.application(f, now, |source, row| source.expr(node, row))
+    }
+
+    fn application(
+        &mut self,
+        f: Id,
+        now: Id,
+        argument: impl FnOnce(&mut Self, Id) -> Option<Id>,
+    ) -> Option<Id> {
         let before = self.g.emissions();
         let pending = self.dots.len();
         let row = self.g.row();
-        let x = self.expr(node, row)?;
+        let x = argument(self, row)?;
         let arg = self.g.argument(row, before, self.dots.len() != pending);
         Some(self.g.call(f, x, arg, now))
     }

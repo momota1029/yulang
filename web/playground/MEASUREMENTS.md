@@ -33,13 +33,15 @@ Wasm のコンパイルを除く初期化から最終検査までの経過時間
 各版の `web/playground/src/wasm` を次のコマンドに渡す。
 
 ```sh
-timeout 100s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$current"
+ROWS_LEGACY=1 timeout 100s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$current"
 ```
 
 中間の作業版はコミットしていない。循環をまとめない対照を作るには、
 `6e1a4ea3d` の別の作業ツリーで `rows/source.rs` の `g.collapse_cycles()` の
 呼び出しを除いてビルドし、二つのパスの間にそのディレクトリを挿入する。
-この方法は当時のバイナリとのバイト単位の一致を保証しない。
+この場合は `ROWS_LEGACY=2` とする。この変数は先頭の基準版に続く何版で
+旧表記の `['e?]` を検査するかを指定する。既定値は 0 で、[章7.3](../../spec/07-display.md)
+の `['e]` を検査する。この方法は当時のバイナリとのバイト単位の一致を保証しない。
 
 ### 計算引数の行と捕捉許可を加えたとき
 
@@ -60,7 +62,7 @@ timeout 100s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$current
 測定範囲が重なった。handler を多用する場合の計測は含まない。
 
 ```sh
-timeout 50s node web/playground/scripts/rows.mjs "$base" "$before" "$current"
+ROWS_LEGACY=2 timeout 50s node web/playground/scripts/rows.mjs "$base" "$before" "$current"
 ```
 
 順に `911ef13f9`、`b727f3414`、比較対象の Wasm ディレクトリを渡す。

@@ -70,10 +70,7 @@ impl Catalog {
             if self.has_operation(parent, &key) || self.methods.lookup(parent, &key).is_some() {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
-            let arg = bindings::Param::Pattern {
-                node: one(&args, K::Pattern)?,
-                optional_record: false,
-            };
+            let arg = bindings::Param::read(one(&args, K::Pattern)?);
             let spec = self
                 .handler(
                     &[arg],

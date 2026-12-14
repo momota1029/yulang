@@ -44,6 +44,9 @@ impl Graph {
             if let Some(a) = self.ports[i].arrow {
                 if pos {
                     outputs.push(a.latent);
+                    if let Some(&action) = self.computations.get(&a.input) {
+                        inputs.push(action);
+                    }
                 } else if !self.rows[a.latent].is_empty() {
                     inputs.push(a.latent);
                 }
@@ -109,7 +112,7 @@ impl Graph {
                 |i| kept |= i == from,
             );
             if kept {
-                return Atom::Return(from, Covariant::Both, vec![], None);
+                return Atom::Return(from, Transport::Forward, vec![], None);
             }
         }
         let mut removed = Vec::new();
@@ -126,7 +129,7 @@ impl Graph {
             removed.retain(|&k| !self.reaches(from, to, k));
         }
         let plan = env.plan(self, from, to);
-        Atom::Return(from, Covariant::Released, removed, plan)
+        Atom::Return(from, Transport::Call, removed, plan)
     }
 
     // Named permissions contribute evidence to T3 and method lookup,

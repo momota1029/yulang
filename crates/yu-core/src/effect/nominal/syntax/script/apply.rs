@@ -1,4 +1,4 @@
-//! §3.3. Evaluate a C argument list before packing it (Args.Eval.order).
+//! §3.3. Evaluate strict C arguments before packing them (Args.Eval.order).
 //! ML and colon application supply just one argument. A partial closure
 //! retains bound values, including evaluated defaults, through later calls.
 use super::{
@@ -22,20 +22,31 @@ impl Driver<'_> {
         }
         let mut named = Fields::new();
         let mut positional = Vec::new();
+        let optional = callee.optional_head();
         for arg in tail.children() {
             if let Some((key, rhs)) = named_argument(&arg)? {
                 // Args.fields is left-biased. A hidden expression still runs.
                 let value = self.argument_value(env, rhs)?;
                 named.entry(key).or_insert(value);
             } else {
-                positional.push(self.argument_value(env, arg)?);
+                let inserted = !named.is_empty()
+                    || (optional
+                        && positional
+                            .first()
+                            .is_some_and(|v| !matches!(v, Data::Record(None, _))));
+                let index = positional.len() + usize::from(inserted);
+                let value = if let Some(ann) = callee.computation(index) {
+                    self.defer_argument(env, arg, &ann)?
+                } else {
+                    self.argument_value(env, arg)?
+                };
+                positional.push(value);
             }
         }
         // Only a nonempty C-style call can insert a leading empty record.
         // Inferred is a deferred scalar, so it cannot become a record.
         if !named.is_empty()
-            || (callee.optional_head()
-                && !matches!(positional.first(), Some(Data::Record(None, _))))
+            || (optional && !matches!(positional.first(), Some(Data::Record(None, _))))
         {
             callee = self.supply(env, callee, Data::Record(None, Rc::new(named)), tail)?;
         }
@@ -254,16 +265,30 @@ impl Data {
         Self::Partial(Rc::new(part))
     }
 
+    fn param(&self, index: usize) -> Option<&Param> {
+        match self {
+            Self::Restricted(_, f) => f.param(index),
+            Self::Callback(c) => c.callee.param(index),
+            Self::Function(f) => f.params.get(index),
+            Self::Partial(p) => p.def.params.get(p.next + index),
+            _ => None,
+        }
+    }
+
+    pub(super) fn computation(&self, index: usize) -> Option<Node> {
+        match self.param(index)? {
+            Param::Pattern {
+                computation: true,
+                node,
+                ..
+            } => node.last_child(),
+            _ => None,
+        }
+    }
+
     fn optional_head(&self) -> bool {
-        let param = match self {
-            Self::Restricted(_, f) => return f.optional_head(),
-            Self::Callback(c) => return c.callee.optional_head(),
-            Self::Function(f) => f.params.first(),
-            Self::Partial(p) => p.def.params.get(p.next),
-            _ => return false,
-        };
         matches!(
-            param,
+            self.param(0),
             Some(Param::Pattern {
                 optional_record: true,
                 ..

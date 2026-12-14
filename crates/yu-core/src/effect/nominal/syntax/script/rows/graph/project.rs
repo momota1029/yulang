@@ -69,6 +69,7 @@ pub(super) struct Boundary {
     pub(super) tails: HashMap<Id, Vec<Id>>,
     pub(super) inputs: HashMap<Id, Vec<Id>>,
     pub(super) consumers: HashMap<Id, Id>,
+    pub(super) through: HashMap<Id, Vec<Id>>,
 }
 
 impl Boundary {
@@ -83,6 +84,11 @@ impl Boundary {
                     .entry(g.row_root(a.latent))
                     .or_default()
                     .push(a.latent);
+            } else if let Some(&action) = g.computations.get(&a.input) {
+                self.tails
+                    .entry(g.row_root(action))
+                    .or_default()
+                    .push(action);
             }
             self.scan(g, a.input, !pos, left, depth + 1)?;
             self.scan(g, a.output, pos, left, depth + 1)?;
@@ -95,8 +101,12 @@ impl Boundary {
     fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         let p = &g.ports[i];
         if let Some(a) = p.arrow {
-            let row = if pos {
+            let mut argument = None;
+            let result = if pos {
                 let mut atoms: Vec<_> = g.visible(a.latent).iter().cloned().map(Atom::Op).collect();
+                if let Some(&action) = g.computations.get(&a.input) {
+                    argument = Some(Box::new((action, g.grants[&action].clone())));
+                }
                 visit(
                     g.row_root(a.latent),
                     |k| &g.rows[k],
@@ -118,7 +128,7 @@ impl Boundary {
             };
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),
-                row,
+                ArrowRows { argument, result },
                 Box::new(self.read(g, a.output, pos)),
             )
         } else if pos {

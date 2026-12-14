@@ -1,4 +1,5 @@
-//! A self call in result position can reuse the current specialization.
+//! A recursive call can reuse the current specialization, including
+//! when another member of the same SCC makes the call.
 //! Keep the identity of the resolved definition and the active delimiters.
 //! ScriptTail.parallel requires staging before rebinding any parameter.
 use super::*;
@@ -28,7 +29,7 @@ impl Driver<'_> {
         bound_at: Option<usize>,
         site: &Node,
     ) -> Check<Data> {
-        if !f.self_reference {
+        if !f.recursive.get() {
             return self.call_body(local, &f.body);
         }
         // A partial application already bound before this region is an
@@ -41,10 +42,25 @@ impl Driver<'_> {
             let frame = &self.effects.tails[index];
             if !frame.transferable
                 || frame.initial.names.len() != local.names.len()
-                || frame.initial.names.iter().any(|(key, x)| {
-                    matches!(x,Data::Tuple(t) if t.is_empty())
-                        && !matches!(local.get(key),Some(Data::Tuple(t)) if t.is_empty())
-                })
+                || frame
+                    .initial
+                    .names
+                    .iter()
+                    .any(|(key, x)| match (x, local.get(key)) {
+                        (Data::Tuple(t), value) if t.is_empty() => {
+                            !matches!(value, Some(Data::Tuple(t)) if t.is_empty())
+                        }
+                        (Data::Computation(a), Some(Data::Computation(b))) => {
+                            frame.active != self.effects.active || !Rc::ptr_eq(a, b)
+                        }
+                        (Data::Handler(a, Some(x)), Some(Data::Handler(b, Some(y)))) => {
+                            frame.active != self.effects.active
+                                || !Rc::ptr_eq(a, b)
+                                || !x.same_arms(y, &self.effects)
+                        }
+                        (Data::Computation(_) | Data::Handler(..), _) => true,
+                        _ => false,
+                    })
                 || frame.initial.exits != local.exits
                 || frame.initial.loop_label != local.loop_label
                 || frame.initial.condition != local.condition
@@ -118,6 +134,11 @@ impl Driver<'_> {
                     params.push((name, slot));
                 }
                 Data::Tuple(t) if t.is_empty() => (),
+                // Static captures are reused only after checking their
+                // identity and permissions at each recursive call.
+                Data::Computation(_) => (),
+                Data::Handler(spec, Some(_)) if spec.parameters.unary() && spec.queue.is_none() => {
+                }
                 Data::Abstract(_) if f.scheme.is_some() => (),
                 _ => transferable = false,
             }

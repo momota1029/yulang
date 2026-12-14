@@ -13,13 +13,37 @@ const run = (source) => JSON.parse(playground.run(source));
 assert.deepEqual(run("6 * 7").roots, ["42"]);
 const open = "our apply f x = f x\nour twice f x = f (f x)\nour compose f g x = f (g x)";
 const schemes = [
-    ["apply", "('a -> ['e] 'b) -> 'a -> ['e?] 'b"],
+    ["apply", "('a -> ['e] 'b) -> 'a -> ['e] 'b"],
     ["twice", "(('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b"],
     ["compose", "('a ['e] -> ['d] 'b) -> ('c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b"],
 ];
 assert.deepEqual(run(open).types, schemes);
 assert.deepEqual(JSON.parse(playground.rerun(open)).types, schemes);
 assert.deepEqual(run(open + "\nmy id x=x\napply id true\ntwice id 3").types, schemes);
+const staged = run(`act ask:
+    our get: () -> int
+our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)
+our named f (g: _ -> [ask] _) x = f (g x)
+my inner(x: [ask] _) = catch x: ask::get(), k -> 10
+my id x = x
+compose(id, inner, ask::get())
+compose(inner, id, ask::get())`);
+assert.equal(staged.error, null);
+assert.deepEqual(staged.types, [
+    ["compose", "('a ['e] -> ['d] 'b) -> ('c ['r] -> ['e[_]] 'a) -> 'c ['r[_]] -> ['d] 'b"],
+    ["named", "('a ['e] -> ['d] 'b) -> ('c -> ['e[ask]] 'a) -> 'c -> ['d, 'e?] 'b"],
+]);
+assert.deepEqual(staged.roots, ["10", "10"]);
+const recursive = run(`act ask:
+    our get: () -> int
+my inner(x: [ask] _) = catch x: ask::get(), k -> 10
+my id x = x
+my left(f, g: _ -> [_] _, x: [_] _, ready) =
+    if ready: f g(x) else: right(f, g, x, true)
+my right(f, g: _ -> [_] _, x: [_] _, ready) = left(f, g, x, ready)
+right(id, inner, ask::get(), false)`);
+assert.equal(recursive.error, null);
+assert.deepEqual(recursive.roots, ["10"]);
 const nested = "(".repeat(12) + "1" + ")".repeat(12);
 assert.deepEqual(run(nested).roots, ["1"]);
 const tooDeep = "(".repeat(2048) + "1" + ")".repeat(2048);

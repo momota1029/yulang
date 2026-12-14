@@ -97,6 +97,7 @@ impl Action<Group<'_>> {
 #[derive(Clone, Default)]
 pub(in super::super) struct Bound {
     pub(super) local: Env,
+    pub(super) arms: Option<(Visibility, Rc<Permission>)>,
     pub(super) delayed: Option<(Action<Rc<SavedGroup>>, Rc<Env>)>,
     next: usize,
     pub(in super::super) weak: Option<usize>,
@@ -104,9 +105,23 @@ pub(in super::super) struct Bound {
 }
 
 impl Bound {
+    pub(super) fn same_arms(&self, other: &Self, effects: &Effects) -> bool {
+        let fresh = |b: &Self| {
+            b.next == 0 && b.weak.is_none() && b.delayed.is_none() && b.local.names.is_empty()
+        };
+        fresh(self)
+            && fresh(other)
+            && matches!((&self.arms, &other.arms),
+            (Some((a, p)), Some((b, q))) if p == q && effects.same_visibility(a, b))
+    }
+
     fn enter(bound: Option<Rc<Self>>, caller: &Env) -> Self {
         let mut b = bound.map(Rc::unwrap_or_clone).unwrap_or_default();
         b.local.inherit(caller);
+        if let Some((origin, mask)) = &b.arms {
+            b.local.visible.clone_from(origin);
+            b.local.visible.expose(&caller.visible, mask);
+        }
         b
     }
 }

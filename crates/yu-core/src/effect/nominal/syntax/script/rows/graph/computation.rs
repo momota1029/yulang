@@ -4,6 +4,55 @@ use super::*;
 use project::Boundary;
 
 impl Graph {
+    // A partial application can return an arrow before its computation
+    // argument is supplied. Follow the solved value-flow edges, including
+    // aliases, and route the remaining argument contravariantly.
+    pub(super) fn forward_arguments(&mut self) {
+        if self.computations.is_empty() || self.forwarded.is_empty() {
+            return;
+        }
+        let mut actions = HashMap::new();
+        let mut pending = Vec::new();
+        for a in self.ports.iter().filter_map(|p| p.arrow) {
+            if let Some(&r) = self.computations.get(&a.input) {
+                actions.insert(a.latent, r);
+            } else if self.forwarded.contains_key(&a.latent) {
+                pending.push(a);
+            }
+        }
+        for a in pending {
+            let origins = self.origins(a.latent);
+            let Some(&r) = origins.first().and_then(|i| actions.get(i)) else {
+                continue;
+            };
+            if !origins.iter().all(|i| actions.get(i) == Some(&r)) {
+                continue;
+            }
+            let grant = self
+                .grants
+                .get(&r)
+                .unwrap_or_else(|| &self.opened[&r])
+                .clone();
+            let input = self.row();
+            self.grants.insert(input, grant);
+            self.computations.insert(a.input, input);
+            self.include(input, r);
+            actions.insert(a.latent, input);
+        }
+        // A call through an alias was recorded before shape solving.
+        // Its argument now belongs to the formal, not to a strict bypass.
+        self.calls.retain(|&site, (receiver, mask)| {
+            if let Some(&action) = actions.get(receiver)
+                && *mask == Permission::Glob
+            {
+                let inputs = std::mem::take(&mut self.rows[site]);
+                self.rows[action].extend(inputs);
+                return false;
+            }
+            true
+        });
+    }
+
     fn origins(&self, receiver: Id) -> Vec<Id> {
         let mut out = Vec::new();
         visit(
@@ -62,6 +111,7 @@ impl Graph {
 
 impl Boundary {
     pub(super) fn correlate(&mut self, g: &Graph) {
+        let mut sites = Vec::new();
         for (&site, (receiver, _)) in &g.calls {
             let mut targets = Vec::new();
             visit(
@@ -94,9 +144,36 @@ impl Boundary {
             if let [target] = targets.as_slice() {
                 self.consumers.insert(site, *target);
             }
+            self.through.insert(site, sources);
+            sites.push((site, targets));
+        }
+        // In f (g x), f receives the result of g. Keep x -> g -> f in
+        // the plan, but x is not another independent input of f.
+        for (site, targets) in sites {
+            let mut immediate = Vec::new();
+            let sources = if self.consumers.len() > 1 {
+                visit(
+                    site,
+                    |i| {
+                        if i != site && self.consumers.contains_key(&i) {
+                            &[]
+                        } else {
+                            &g.rows[i]
+                        }
+                    },
+                    |i| {
+                        if self.tails.contains_key(&i) {
+                            immediate.push(i);
+                        }
+                    },
+                );
+                &immediate
+            } else {
+                &self.through[&site]
+            };
             for target in targets {
                 let inputs = self.inputs.entry(target).or_default();
-                inputs.extend_from_slice(&sources);
+                inputs.extend_from_slice(sources);
                 inputs.sort_unstable();
                 inputs.dedup();
             }
@@ -118,7 +195,7 @@ impl Boundary {
             |i| &g.rows[i],
             |i| {
                 if let Some(&receiver) = self.consumers.get(&i) {
-                    if self.inputs[&receiver].contains(&from) {
+                    if self.through[&i].contains(&from) {
                         let inner = &g.calls[&i].1;
                         cuts.insert(i, Transfer::Consume(receiver, mask.intersect(inner)));
                         dynamic = true;

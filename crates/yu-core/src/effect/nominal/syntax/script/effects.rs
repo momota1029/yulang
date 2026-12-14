@@ -12,6 +12,8 @@ use crate::{
 
 mod callback;
 pub(super) use callback::{Callback, Visibility};
+mod computation;
+pub(super) use computation::Computation;
 mod catalog;
 mod emit;
 mod errors;
