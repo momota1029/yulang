@@ -620,6 +620,24 @@ say (h (ask::get() * 10 + ask::get()))
 [状態引数のテスト](../crates/yu-core/tests/script_handler_state.rs)には
 部分適用、要求の転送、再設置の例がある。
 
+計算引数を先に渡すと、handler 本体の行は最後の矢印に現れる。
+次の `h` は `'a [ask, 'r] -> int -> ['r] ('a, int)` と推論される。
+
+```yulang
+act ask:
+    our get: () -> int
+our h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> h(k n, n+1)
+    v -> (v,n)
+my start = h (ask::get() + ask::get())
+start 4
+```
+
+`start 4` は二回の要求に順に `4`、`5` と答え、`(9, 6)` を返す。
+腕を `k n` だけにすると、二回目の要求が外へ届くため、計算引数の表示は
+`'a ['r[ask]]` になる。保護された要求と状態引数の評価で生じた要求も
+[別々に検査する](../crates/yu-core/tests/script_rows/state.rs)。
+
 [最初の解](06_undet_once.yu)では、上限のない三つの範囲から
 `once` で `opt::just (3, 4, 5)` を得る。[同じ探索をメソッドで書いた例](playground/nondet-queue.yu)
 では `.once.say` が `just (3, 4, 5)` と表示する。解を使い切れば `opt::nil` になる。

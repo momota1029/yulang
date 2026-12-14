@@ -48,6 +48,8 @@ mod product_defaults;
 mod products;
 #[path = "script_rows/spreads.rs"]
 mod spreads;
+#[path = "script_rows/state.rs"]
+mod state;
 
 fn compile(source: &str) -> Script {
     Prelude::standard()

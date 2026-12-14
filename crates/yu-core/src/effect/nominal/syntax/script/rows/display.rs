@@ -41,31 +41,48 @@ struct Names {
     consumers: HashSet<Id>,
     inputs: HashSet<Id>,
     arguments: HashSet<Id>,
-    returns: HashMap<Id, usize>,
+    residual: HashMap<Id, bool>,
     next: [usize; 3],
 }
 
 impl Names {
+    fn observe_arrows(&mut self, mut t: &Ty) {
+        // A computation can wait for later arguments. Follow the curried
+        // result arrows, starting a fresh scope for callbacks and fields.
+        let mut grants = HashMap::new();
+        while let Ty::Arrow(a, row, b) = t {
+            if let Some((i, grant)) = row.argument.as_deref() {
+                self.arguments.insert(*i);
+                if !grant.keys.is_empty() {
+                    grants.insert(*i, grant.keys.as_ref());
+                }
+            }
+            for atom in &row.result {
+                if let Atom::Return(i, ..) = atom {
+                    self.residual
+                        .entry(*i)
+                        .and_modify(|unique| *unique = false)
+                        .or_insert_with(|| {
+                            matches!(atom, Atom::Return(_, Transport::Call, removed, None)
+                                if grants.get(i) == Some(&removed.as_slice()))
+                        });
+                }
+                if let Atom::Import(i, _, args) = atom
+                    && !args.is_empty()
+                {
+                    self.consumers.insert(*i);
+                    self.inputs.extend(args);
+                }
+            }
+            self.observe(a);
+            t = b;
+        }
+        self.observe(t);
+    }
+
     fn observe(&mut self, t: &Ty) {
         match t {
-            Ty::Arrow(a, row, b) => {
-                if let Some((i, _)) = row.argument.as_deref() {
-                    self.arguments.insert(*i);
-                }
-                for atom in &row.result {
-                    if let Atom::Return(i, ..) = atom {
-                        *self.returns.entry(*i).or_default() += 1;
-                    }
-                    if let Atom::Import(i, _, args) = atom
-                        && !args.is_empty()
-                    {
-                        self.consumers.insert(*i);
-                        self.inputs.extend(args);
-                    }
-                }
-                self.observe(a);
-                self.observe(b);
-            }
+            Ty::Arrow(..) => self.observe_arrows(t),
             Ty::Output(ids, _) => self.live.extend(ids),
             Ty::Enum(_, item) => self.observe(item),
             Ty::List(center, item, _) => {
@@ -143,18 +160,9 @@ impl Names {
         }
     }
 
-    // §7.3. Only this direct result can bind 'r as the remainder.
-    // Keep the full input when another stage or callback also reads it.
-    fn argument(&mut self, i: Id, grant: &Grant, row: &[Atom]) -> String {
-        if !grant.keys.is_empty()
-            && !self.inputs.contains(&i)
-            && self.returns.get(&i) == Some(&1)
-            && row.iter().any(|a| {
-                matches!(a,
-                Atom::Return(j, Transport::Call, removed, None)
-                    if *j == i && removed.as_slice() == grant.keys.as_ref())
-            })
-        {
+    // §7.3. Keep the full input when another stage or callback also reads it.
+    fn argument(&mut self, i: Id, grant: &Grant) -> String {
+        if !self.inputs.contains(&i) && self.residual.get(&i) == Some(&true) {
             return format!("{}, {}", grant.names.join(", "), self.tail(i));
         }
         self.granted(i, grant)
@@ -288,7 +296,7 @@ impl Names {
                 };
                 let arg = match (r.argument.as_deref(), r.result.as_slice()) {
                     (Some((i, grant)), _) => {
-                        format!("{arg} [{}]", self.argument(*i, grant, &r.result))
+                        format!("{arg} [{}]", self.argument(*i, grant))
                     }
                     (_, [Atom::Import(_, _, inputs)]) if !inputs.is_empty() => {
                         let mut names: Vec<_> = inputs.iter().map(|&i| self.tail(i)).collect();

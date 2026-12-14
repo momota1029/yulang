@@ -1210,6 +1210,28 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 どちらも複数回使え、ガードの不一致は引数を保持して外に転送する。
 引数式の評価と型付け、Rust が領域の前提を満たすことの証明は含まない。
 
+[ScriptStateRows](ScriptStateRows.lean) は、計算引数が一つで、残りが値引数の
+関数について、各矢印の行と `ScriptHandlerState.execute` を結ぶ。
+`Report.partial_empty` は検査に通ったグラフの途中の矢印に本体からの要求が
+届かないことを示す。値引数の式自体の評価は対象外である。`Report.exact` は
+最後の矢印の行が、すべての制約解に必要な出現と一致することを示す。
+入力から除くのは保護されていない操作だけで、腕から送る同名の操作は別に加える。
+`Program.execution` は、正常終了時の腕が値を返し、操作の腕が `Code` で書けて
+被覆と行の条件を満たすとき、任意の有限の要求木と任意個の状態引数について、
+実行の各要求がこの行に含まれることを示す。
+
+[ScriptStateSource](ScriptStateSource.lean) は、自然数の状態を一つ持ち、
+引数が `()` の操作にガードのない腕が一つある場合を扱う。再開の応答と
+新しい状態は純粋な式で与える。足し算の両辺ではそれぞれ再開、再設置、送信が
+できる。`Expr.correct` と `Decl.correspondence` は直接評価と `Code` への変換後の
+実行の一致を示す。`Decl.execution` は式と行グラフの検査から直接評価の行を導く。
+
+テストでは [Rust の構文木から取り出した腕](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state.rs)
+と[同じ宣言の行グラフ](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/state.rs)
+を Lean で検査し、外側への要求の有無と戻り値を VM と照合する。
+構文木からの取り出し自体の正しさ、任意の VM 命令列との一致、値型の推論や
+負数を含む算術全体の意味はこの定理の範囲外である。
+
 [ScriptQueue](ScriptQueue.lean) は Yulang2 の `std::control::nondet::once`
 で使う継続の順序を扱う。分岐で右の継続を末尾に入れ、左の計算をすぐに進める。
 失敗したら先頭の継続に移る。`exact` は任意の要求木と待機列から、最初の解、

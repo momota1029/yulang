@@ -58,9 +58,7 @@ impl Driver<'_> {
                 continue;
             };
             let label = exports::public_name(item, &name, Some(at));
-            if let Some(f) = value.row_definition()
-                && (label.is_some() || matches!(value, Data::Function(_)))
-            {
+            if let Some(f) = value.row_definition() {
                 open.push(f.clone());
             }
             self.globals.insert(at.key(), value.clone());

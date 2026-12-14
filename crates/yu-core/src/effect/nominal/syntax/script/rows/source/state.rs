@@ -1,0 +1,164 @@
+//! Test-only export of the integer fragment of ScriptStateSource.
+//! Use the same declarations, operation keys, argument reader and
+//! operator grouping as inference. Only numbers and fixed constructors
+//! enter the report. An unsupported expression invalidates the report.
+use super::*;
+use crate::effect::nominal::syntax::{children, expressions::strip};
+
+pub(super) fn attach(mut schemes: Vec<Scheme>, fs: &[&Definition], d: &Driver<'_>) -> Vec<Scheme> {
+    if let ([scheme], [f]) = (schemes.as_mut_slice(), fs)
+        && let Some(graph) = scheme.state_report.take()
+        && let Some(source) = declaration(d, f)
+    {
+        scheme.state_report = Some(format!("({graph},{source})").into_boxed_str());
+    }
+    schemes
+}
+
+fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
+    let [
+        Param::Pattern {
+            node: action,
+            computation: true,
+            ..
+        },
+        Param::Pattern {
+            node: state,
+            computation: false,
+            ..
+        },
+    ] = f.params.as_slice()
+    else {
+        return None;
+    };
+    let state = identifier(&state.first_child()?).ok()?;
+    let action = identifier(&action.first_child()?).ok()?;
+    let chain = condition::body(f.body.clone()).ok()?;
+    let catch = one(&strip(&chain).ok()?, K::CatchExpression).ok()?;
+    let [target, block] = children(&catch, [K::CatchScrutinee, K::CatchBlock]).ok()?;
+    let target = strip(&one(&target, K::OperatorChain).ok()?).ok()?;
+    if identifier(&one(&target, K::IdentifierExpression).ok()?).ok()? != action {
+        return None;
+    }
+    let h = d.effects.catalog.inline_handler(&block).ok()??;
+    let ([op], [val]) = (h.operations.as_slice(), h.values.as_slice()) else {
+        return None;
+    };
+    let v = identifier(&one(val.pattern.as_ref()?, K::IdentifierPattern).ok()?).ok()?;
+    if op.arm.guard.is_some()
+        || op.arm.pattern.is_some()
+        || val.guard.is_some()
+        || v == state
+        || state == op.k
+        || state == "_"
+        || action == state
+        || op.reply != Bound::scalar(Base::Int)
+    {
+        return None;
+    }
+    let env = ArmScope {
+        d,
+        f,
+        state,
+        action,
+        k: &op.k,
+    };
+    let value = env.chain(&condition::body(val.body.clone()).ok()?, false)?;
+    let arm = env.chain(&condition::body(op.arm.body.clone()).ok()?, true)?;
+    Some(format!("⟨{:?},{arm},{value}⟩", op.key))
+}
+
+struct ArmScope<'a, 'lib> {
+    d: &'a Driver<'lib>,
+    f: &'a Definition,
+    state: String,
+    action: String,
+    k: &'a str,
+}
+
+impl ArmScope<'_, '_> {
+    fn chain(&self, n: &Node, effects: bool) -> Option<String> {
+        let ns = strip(n).ok()?.children().collect::<Vec<_>>();
+        self.group(condition::parse(self.d.lib, &ns, n).ok()?, effects)
+    }
+
+    fn group(&self, g: Group<'_>, effects: bool) -> Option<String> {
+        let scalar = |s: String| if effects { format!("(.pure {s})") } else { s };
+        match g {
+            Group::Binary(op @ (Infix::Add | Infix::Mul), a, b) => {
+                let plus = op == Infix::Add;
+                let a = self.group(*a, effects && plus)?;
+                let b = self.group(*b, effects && plus)?;
+                Some(if plus {
+                    format!("(.add {a} {b})")
+                } else {
+                    scalar(format!("(.mul {a} {b})"))
+                })
+            }
+            Group::Operand([n]) => match n.kind() {
+                K::IntegerLiteral => {
+                    let v = tokens(n).next()?.text().parse::<u64>().ok()?;
+                    Some(scalar(format!("(.lit {v})")))
+                }
+                K::IdentifierExpression if identifier(n).ok()? == self.state => {
+                    Some(scalar(".state".into()))
+                }
+                K::ParenthesizedExpression => self.chain(&one(n, K::OperatorChain).ok()?, effects),
+                _ => None,
+            },
+            Group::Operand([head, tail]) if effects => {
+                let name = identifier(head).ok()?;
+                if name == self.k {
+                    return Some(format!("(.bare {})", self.reply(head, tail)?));
+                }
+                if name == self.action || name == self.state || tail.kind() != K::CallTail {
+                    return None;
+                }
+                let target = self
+                    .d
+                    .dependency(self.f, &tokens(head).next()?)?
+                    .row_definition()?;
+                if !std::ptr::eq(self.f, target.as_ref()) {
+                    return None;
+                }
+                let args = apply::Arguments::read(tail).ok()?;
+                let [(None, resume), (None, state)] = args.items.as_slice() else {
+                    return None;
+                };
+                let ns = strip(resume).ok()?.children().collect::<Vec<_>>();
+                let [k, arg] = ns.as_slice() else { return None };
+                Some(format!(
+                    "(.again {} {})",
+                    self.reply(k, arg)?,
+                    self.chain(state, false)?
+                ))
+            }
+            Group::Operand([owner, path, arg])
+                if effects
+                    && path.kind() == K::PathTail
+                    && arg.kind() == K::CallTail
+                    && arg.first_child().is_none() =>
+            {
+                let catalog = &self.d.effects.catalog;
+                let name = identifier(owner).ok()?;
+                let id = catalog
+                    .operation(&name, &identifier(path).ok()?, owner)
+                    .ok()??;
+                let (op, _, reply) = catalog.strict_operation(id, &name, owner)?;
+                (reply == Bound::scalar(Base::Int))
+                    .then(|| format!("(.send ({},{}))", op.parent, op.op))
+            }
+            _ => None,
+        }
+    }
+
+    fn reply(&self, head: &Node, arg: &Node) -> Option<String> {
+        if head.kind() != K::IdentifierExpression
+            || identifier(head).ok()? != self.k
+            || !matches!(arg.kind(), K::MlArgument | K::CallTail)
+        {
+            return None;
+        }
+        self.chain(&one(arg, K::OperatorChain).ok()?, false)
+    }
+}

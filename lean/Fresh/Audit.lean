@@ -464,6 +464,16 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.ForIn.residual
 #print axioms Fresh.Effect.ScriptRows.ForIn.pending
 #print axioms Fresh.Effect.ScriptRows.ForIn.execution
+#print axioms Fresh.Effect.ScriptRows.StateRows.Report.paths
+#print axioms Fresh.Effect.ScriptRows.StateRows.Report.partial_empty
+#print axioms Fresh.Effect.ScriptRows.StateRows.Report.exact
+#print axioms Fresh.Effect.ScriptRows.StateRows.Code.sound
+#print axioms Fresh.Effect.ScriptRows.StateRows.Program.execution
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Expr.correct
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Expr.checked
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.valid
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.correspondence
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.execution
 #print axioms Fresh.Effect.ScriptRows.Once.safe
 #print axioms Fresh.Effect.ScriptRows.Once.bind
 #print axioms Fresh.Effect.ScriptRows.Once.exact

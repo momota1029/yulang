@@ -1,0 +1,183 @@
+//! One computation among strict value parameters. Export every latent
+//! port in application order, including the ones that should be empty.
+use super::*;
+use crate::effect::infer::Row;
+use std::fmt::Write;
+
+impl Graph {
+    pub(in super::super) fn state_report(&self, root: Id, mut ty: &Ty) -> Option<Box<str>> {
+        if self.members != [root]
+            || self.template.is_some()
+            || !self.folds.is_empty()
+            || !self.value_roots.is_empty()
+            || !self.row_roots.is_empty()
+        {
+            return None;
+        }
+        let mut port = root;
+        let mut stages = Vec::new();
+        let mut formal = None;
+        let mut returned = None;
+        let mut emitted = Vec::new();
+        while let Ty::Arrow(arg, row, tail) = ty {
+            let arrow = self.ports[port].arrow?;
+            if !matches!(arg.as_ref(), Ty::Input(..)) {
+                return None;
+            }
+            if let Some((id, grant)) = row.argument.as_deref() {
+                let Permission::Only(allowed) = &grant.permission else {
+                    return None;
+                };
+                if formal.is_some()
+                    || self.computations.get(&arrow.input) != Some(id)
+                    || self.grants.get(id) != Some(grant)
+                {
+                    return None;
+                }
+                formal = Some((*id, allowed));
+            } else if self.computations.contains_key(&arrow.input)
+                || !matches!(arg.as_ref(), Ty::Input(_, Some(t)) if *t == Bound::scalar(Base::Int))
+            {
+                return None;
+            }
+            if matches!(tail.as_ref(), Ty::Arrow(..)) && !row.result.is_empty() {
+                return None;
+            }
+            for atom in &row.result {
+                match atom {
+                    Atom::Return(id, Transport::Call, excluded, None) if returned.is_none() => {
+                        returned = Some((*id, excluded))
+                    }
+                    Atom::Op(op) => emitted.push((op.parent, op.op)),
+                    _ => return None,
+                }
+            }
+            stages.push(arrow.latent);
+            port = arrow.output;
+            ty = tail;
+        }
+        let (action, allowed) = formal?;
+        let (id, excluded) = returned?;
+        let result = stages.pop()?;
+        if id != action || stages.is_empty() {
+            return None;
+        }
+        let starts: Vec<_> = self
+            .operations
+            .iter()
+            .map(|(i, op)| (*i, (op.parent, op.op)))
+            .collect();
+        let edges = self.report_edges();
+        Some(format!(
+            "⟨{action},{stages:?},{result},{edges:?},{starts:?},{allowed:?},{excluded:?},{emitted:?}⟩"
+        ).into_boxed_str())
+    }
+}
+
+pub(super) fn check(prelude: &Prelude, proof: &mut String) {
+    proof.push_str("namespace StateChecks\n");
+    proof.push_str(OBSERVER);
+    let cases = [
+        ("k n", "99"),
+        ("h(k 1, n*10+1) + h(k 2, n*10+2) + n", "n"),
+        ("ask::get()", "99"),
+        ("n", "99"),
+        ("h(k n, n+1) + k 7", "n"),
+    ];
+    for (i, (arm, value)) in cases.into_iter().enumerate() {
+        let src = format!(
+            "act ask:
+    our get: () -> int
+our h(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> {arm}
+    v -> {value}
+our get () = ask::get()
+my outer(x: [ask] _) = catch x: ask::get(), j -> {{say 1; outer (j 22)}}
+outer (h(ask::get()+ask::get(),2))"
+        );
+        let script = prelude
+            .compile_script(src.as_str().into())
+            .unwrap_or_else(|err| panic!("{src}\n{err:?}"));
+        let schemes = script.schemes();
+        let graph = schemes[0]
+            .1
+            .state_report
+            .as_ref()
+            .unwrap_or_else(|| panic!("{src}\n{:?}", schemes[0]));
+        let row = schemes[1]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0);
+        assert_eq!(row.len(), 1);
+        let m = row.into_iter().next().unwrap();
+        let get = (m.parent, m.op);
+        let mut out = Vec::new();
+        let roots = script.run(&mut out, 128).unwrap();
+        let [v] = roots.as_slice() else {
+            panic!("{src}")
+        };
+        let v = v.parse::<u64>().unwrap();
+        let forwarded = match out.as_slice() {
+            b"" => false,
+            b"1\n" => true,
+            _ => panic!("{src}"),
+        };
+        writeln!(proof, "def pair{i} : StateRows.Report × StateRows.Source.Decl := {graph}
+def g{i} := pair{i}.1
+def h{i} := pair{i}.2
+def get{i} := key {get:?}
+example : key h{i}.op = get{i} := by rfl
+theorem graph{i} : g{i}.check = true := by decide +kernel
+example : ({{g{i} with earlier := [g{i}.result]}}).check = false := by decide +kernel
+example : ({{g{i} with excluded := if g{i}.excluded.isEmpty then [{get:?}] else []}}).check = false := by decide +kernel
+example : ({{g{i} with emitted := if g{i}.emitted.isEmpty then [{get:?}] else []}}).check = false := by decide +kernel
+theorem arms{i} : h{i}.check g{i} = true := by decide +kernel
+theorem run{i} {{n : Nat}} (q : Row n) (t : Trace n Nat) (s : Nat) (ht : safe q t) :
+    safe (g{i}.forced g{i}.result q) (h{i}.interpret g{i} s t) :=
+  h{i}.execution g{i} graph{i} arms{i} q s t ht
+theorem answer{i} : observe get{i} (h{i}.interpret g{i} 2 (twice get{i})) =
+    some ({forwarded},{v}) := by rfl
+#print axioms run{i}
+#print axioms answer{i}").unwrap();
+    }
+    // Changing the arm without changing the graph must be detected too.
+    proof.push_str(
+        "example : ({h1 with arm := .bare .state}).check g1 = false := by decide +kernel
+example : ({h3 with arm := .send h3.op}).check g3 = false := by decide +kernel
+end StateChecks\n",
+    );
+}
+
+#[test]
+fn calling_a_peer_with_the_same_argument_shape_is_not_reinstallation() {
+    let src = "act ask:
+    our get: () -> int
+our peer(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> peer(k n, n+1)
+    v -> n
+our other(x: [ask] _, n: int) = catch x:
+    ask::get(), k -> peer(k n, n+1)
+    v -> n";
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap();
+    let schemes = script.schemes();
+    assert_eq!(schemes.len(), 2);
+    assert!(schemes[0].1.state_report.is_some());
+    assert!(schemes[1].1.state_report.is_none());
+}
+
+const OBSERVER: &str = r#"open Fresh.Effect StateRows
+def twice (get : Key) : Trace 0 Nat :=
+  .ask (raw get) 0 fun a => .ask (raw get) 0 fun b => .ret (a+b)
+def observe (get : Key) : Trace 0 Nat → Option (Bool × Nat)
+  | .ret v => some (false,v)
+  | .ask op _ k =>
+    if op = raw get then match k 22 with
+      | .ret v => some (true,v)
+      | .ask .. => none
+    else none
+"#;

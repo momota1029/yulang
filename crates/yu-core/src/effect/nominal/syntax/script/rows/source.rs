@@ -12,6 +12,8 @@ mod flow;
 mod handler;
 mod packets;
 mod products;
+#[cfg(test)]
+mod state;
 use super::super::product as syntax;
 pub(super) use handler::Reentry;
 pub(in super::super) use handler::{Arm, Clause, Handler, Queue};
@@ -270,6 +272,8 @@ pub(super) fn component(
         .into_iter()
         .map(|(_, _, _, root, _)| g.generalize(root))
         .collect::<Option<Vec<_>>>()?;
+    #[cfg(test)]
+    let schemes = state::attach(schemes, fs, d);
     // Publish only decisions of the completed SCC, never those of
     // speculative method or shape probes.
     d.call_plans.extend(g.plans);
@@ -528,12 +532,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn global(&mut self, value: &Data) -> Option<Id> {
-        // An explicit reinstallation in an arm is an ordinary back
-        // edge to the SCC's function. Its computation parameter takes
-        // the raw continuation row. Never inline the arm recursively.
-        if let Some(f) = value.row_definition()
-            && (matches!(value, Data::Function(_)) || f.recursive.get())
-        {
+        // Keep every arrow of a declared handler, including stages before
+        // saturation. A reinstallation in the SCC is an ordinary back edge.
+        if let Some(f) = value.row_definition() {
             if let Some(&id) = self.locals.get(&Rc::as_ptr(f)) {
                 return Some(id);
             }
@@ -734,7 +735,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     ) -> Option<Id> {
         if parts.len() == 1
             && let Data::Handler(spec, None) = value
-            && !spec.definition.as_ref().is_some_and(|f| f.recursive.get())
+            && spec.definition.is_none()
         {
             let arg = parts.next()?;
             if !matches!(

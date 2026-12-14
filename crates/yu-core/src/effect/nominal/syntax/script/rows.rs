@@ -37,6 +37,8 @@ pub struct Scheme {
     fold_report: Option<Box<str>>,
     #[cfg(test)]
     loop_report: Option<Box<str>>,
+    #[cfg(test)]
+    state_report: Option<Box<str>>,
     ty: Ty,
     folds: Vec<Fold>,
     has_origins: bool,

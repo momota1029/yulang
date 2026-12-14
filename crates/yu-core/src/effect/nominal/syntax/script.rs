@@ -397,9 +397,10 @@ impl Prelude {
                     d.infer_before_initializers(&mut open, &mut deferred)?;
                     d.define_group(&mut group)?;
                 }
+                // Private handlers participate in the same SCC as their
+                // callers. Only the public interface depends on the label.
                 if key != "_"
                     && let Some(f) = value.row_definition()
-                    && (label.is_some() || matches!(value, Data::Function(_)))
                 {
                     open.push(f.clone());
                     if let Some(label) = &label {
