@@ -134,6 +134,26 @@ ok()"#;
 }
 
 #[test]
+fn repeated_spreads_are_syntax_errors_even_in_unused_declarations() {
+    for record in [
+        "{..a,..b}",
+        "{..a,..b,x:1}",
+        "{..a,x:1,..b}",
+        "{x:1,..a,..b}",
+    ] {
+        let src = format!("our merge a b = {record}\n42");
+        let e = Prelude::standard()
+            .unwrap()
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(e.cause, Cause::Syntax);
+        let start = src.find("..b").unwrap();
+        assert_eq!(e.range, start..start + 2);
+    }
+}
+
+#[test]
 fn a_single_field_record_keeps_its_comma_before_a_later_spread() {
     for (src, expected) in [
         (
@@ -149,20 +169,20 @@ fn a_single_field_record_keeps_its_comma_before_a_later_spread() {
 }
 
 #[test]
-fn two_open_fragments_keep_their_order_through_a_relay() {
-    let src = r#"our merge r s = {..r,..s}
+fn nested_records_have_independent_spreads_through_a_relay() {
+    let src = r#"our merge r s = {child: {..s}, ..r}
 our both () = merge {x:1,y:true} {x:"str", z:1}
 our via r s = merge r s
-our a () = (via {} {y:"hello",}).y
+our a () = (via {} {y:"hello",}).child.y
 our b () = (via {y:true,} {y:1,}).y
 a()
 b()"#;
     check(
         src,
         &[
-            ("merge", "{..} -> {..} -> {..}"),
-            ("both", "() -> {x: int, y: bool, z: int}"),
-            ("via", "{..} -> {..} -> {..}"),
+            ("merge", "{..} -> {..} -> {child: {..}, ..}"),
+            ("both", "() -> {child: {x: str, z: int}, x: int, y: bool}"),
+            ("via", "{..} -> {..} -> {child: {..}, ..}"),
             ("a", "() -> str"),
             ("b", "() -> bool"),
         ],
@@ -174,9 +194,9 @@ b()"#;
 }
 
 #[test]
-fn fallback_requires_all_preceding_fragments_to_lack_the_field() {
-    let src = r#"our mix a b = {..a,..b,x:1}
-our read a b = (mix a b).x
+fn a_nested_default_supplies_a_field_missing_from_the_outer_spread() {
+    let src = r#"our mix a b = {..a,x:({..b,x:1}).x}
+our read a b = (mix a {..b}).x
 our test () = read {} {x:true,}
 our test2 () = read {x:"str",} {x:true,}
 our test3 () = read {} {}
@@ -188,7 +208,7 @@ test3()"#;
         &[
             (
                 "mix",
-                "{x?: 'a, ..} -> {x?: 'b, ..} -> {x: ('a | 'b | int), ..}",
+                "{x?: 'a, ..} -> {x?: 'b, ..} -> {x: ('b | 'a | int), ..}",
             ),
             ("read", "{x?: 'a, ..} -> {x?: 'b, ..} -> ('a | 'b | int)"),
             ("test", "() -> bool"),
@@ -243,11 +263,10 @@ outside (supplied 2)";
 }
 
 #[test]
-fn closing_one_side_of_a_merge_preserves_left_bias() {
+fn explicit_fields_before_and_after_the_spread_preserve_left_bias() {
     check(
-        r#"my merge a b = {..a,..b}
-our left s = merge {p:true,} s
-our right r = merge r {p:1,}
+        r#"our left s = {p:true,..s}
+our right r = {..r,p:1}
 our a () = left {p:{x:0,},other:true}
 our b () = right {p:false, x:"ok"}
 our c () = right {}"#,

@@ -74,7 +74,7 @@ assert.deepEqual(defaults.types, [
 ]);
 assert.deepEqual(defaults.roots, ["99", "true", "1", "1"]);
 const spread = run(`our with_port r = {..r, port:8080}
-our merged a b = {..a,..b}
+our merged a b = {..a,x:({..b,x:0}).x}
 our supplied () = (with_port {port:true,}).port
 our missing () = (with_port {}).port
 our extra () = (with_port {other:"ok",}).other
@@ -86,7 +86,7 @@ first()`);
 assert.equal(spread.error, null);
 assert.deepEqual(spread.types, [
     ["with_port", "{port?: 'a, ..} -> {port: ('a | int), ..}"],
-    ["merged", "{..} -> {..} -> {..}"],
+    ["merged", "{x?: 'a, ..} -> {x?: 'b, ..} -> {x: ('b | 'a | int), ..}"],
     ["supplied", "() -> bool"],
     ["missing", "() -> int"],
     ["extra", "() -> str"],
@@ -100,6 +100,13 @@ my c = {child: {..b}, ..a}
 [..[1], ..[2]]`);
 assert.equal(nestedSpread.error, null);
 assert.deepEqual(nestedSpread.roots, ["(1, 3)", "[1, 2]"]);
+for (const record of ["{..a, ..b}", "{..a, x: 1, ..b}", "{..a, ..b, x: 1}"]) {
+    const source = "our invalid a b = " + record;
+    const {error} = run(source);
+    assert.equal(error.message, "Syntax");
+    assert.equal(error.start, source.indexOf("..b"));
+    assert.equal(error.end, error.start + 2);
+}
 const linked = run(`act ask:
     our get: () -> int
 act log:

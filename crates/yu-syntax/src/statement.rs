@@ -30,7 +30,7 @@ use crate::{
     },
     expression::{
         continue_normalized_tail,
-        delimited::spread_item_normalized,
+        delimited::{Spread, spread_item_normalized},
         expr_from_nud_normalized,
         for_decl::{for_statement_normalized, for_statement_selected},
         is_nud_item,
@@ -1093,6 +1093,8 @@ fn statement_sequence_normalized(
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
     let mut known_admission = None;
+    // The ordinary and recovered slots belong to the same brace sequence.
+    let mut seen_spread = false;
     loop {
         match policy {
             StatementSequencePolicy::Indented {
@@ -1146,6 +1148,7 @@ fn statement_sequence_normalized(
                 let exit = braced_statement_slot_normalized(
                     i.rb(),
                     item,
+                    &mut seen_spread,
                     baseline,
                     stops,
                     item_origin,
@@ -1446,6 +1449,7 @@ fn braced_terminal_normalized(
 fn braced_statement_slot_normalized(
     mut i: SyntaxIn,
     mut item: Item,
+    seen_spread: &mut bool,
     baseline: usize,
     stops: Stops,
     item_origin: usize,
@@ -1490,7 +1494,7 @@ fn braced_statement_slot_normalized(
         return spread_item_normalized(
             i,
             item,
-            SyntaxKind::RecordExpressionSpreadItem,
+            Spread::record(seen_spread),
             baseline,
             stops,
             StatementLineHandoff::BracedStatementSequence,
@@ -1574,7 +1578,7 @@ fn braced_statement_slot_normalized(
         spread_item_normalized(
             i,
             item,
-            SyntaxKind::RecordExpressionSpreadItem,
+            Spread::record(seen_spread),
             baseline,
             stops,
             StatementLineHandoff::BracedStatementSequence,

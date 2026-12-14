@@ -409,11 +409,25 @@ impl DelimitedOwner {
     fn allows_spread(self) -> bool {
         matches!(self, Self::List | Self::ProjectionRecord)
     }
-    fn spread_kind(self) -> SyntaxKind {
+    fn spread_kind(self) -> Spread {
         match self {
-            Self::List => SyntaxKind::ListExpressionSpreadItem,
-            Self::ProjectionRecord => SyntaxKind::ProjectionRecordSpreadItem,
+            Self::List => Spread::List,
+            Self::ProjectionRecord => Spread::ProjectionRecord,
             _ => unreachable!("only spread-owning delimiters request a spread kind"),
+        }
+    }
+}
+
+pub(crate) enum Spread {
+    List,
+    ProjectionRecord,
+    Record { repeated: bool },
+}
+
+impl Spread {
+    pub(crate) fn record(seen: &mut bool) -> Self {
+        Self::Record {
+            repeated: std::mem::replace(seen, true),
         }
     }
 }
@@ -441,8 +455,8 @@ fn delimited_baseline_from_source(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn spread_item_normalized(
     mut i: SyntaxIn,
-    marker: Item,
-    node: SyntaxKind,
+    mut marker: Item,
+    spread: Spread,
     baseline: usize,
     stops: Stops,
     line_handoff: StatementLineHandoff,
@@ -452,8 +466,18 @@ pub(crate) fn spread_item_normalized(
     ambient: AmbientClaimContext<'_>,
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
+    let node = match spread {
+        Spread::List => SyntaxKind::ListExpressionSpreadItem,
+        Spread::ProjectionRecord => SyntaxKind::ProjectionRecordSpreadItem,
+        Spread::Record { .. } => SyntaxKind::RecordExpressionSpreadItem,
+    };
     i.state.start_node(node.into());
-    emit_token_item(&mut i, marker);
+    if matches!(spread, Spread::Record { repeated: true }) {
+        marker.emit_all_remaining_leading(&mut *i.state);
+        emit_recovery_error_item(i.rb(), marker, item_origin);
+    } else {
+        emit_token_item(&mut i, marker);
+    }
     let rhs_stops = (stops & !STOP_RECORD_SPREAD) | STOP_RECORD_SPREAD_AFTER_OPERATOR;
     let (mut rhs, origin, line) = expression_item(
         i.rb(),

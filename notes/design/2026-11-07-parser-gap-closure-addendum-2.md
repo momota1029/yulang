@@ -36,6 +36,15 @@ Out of scope: refutable record parameters are a semantic error (spec 3.4), not a
 
 ### WP-13 spread item in a brace expression
 
+Amendment approved by the user on 2026-12-14 ([§3.1](../../spec/03-expressions.md)).
+An operand-starting brace admits at most one direct spread. Each further
+marker is an error at the two bytes of `..`, even with explicit fields.
+Retain the item node and the ordinary RHS and separator recovery. Count
+items in one brace sequence, including retries. Nested braces start fresh.
+List expressions, projection tails and patterns retain their own grammar.
+The two-spread CST and range fixtures now use separate braces. The missing
+separator fixture keeps its gap diagnostic and gains a marker error.
+
 `{x: 1, ..rest}`, `{..rest, x: 1}`, `{x, ..rest}`, `{..rest}`.
 CST: inside the existing brace expression, an item that starts with `..` is `RecordExpressionSpreadItem(".." OperatorChain(...))`, built like `ListExpressionSpreadItem`. The brace node kind is unchanged.
 The `..` at an item start is a spread, never an operator, in the same way as inside a list. Std's `..` (range, suffix) keeps its meaning elsewhere, including inside the spread's own expression: `{..(1..3)}` is a spread of a range expression.

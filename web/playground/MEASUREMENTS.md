@@ -198,7 +198,11 @@ timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$base" "$before" 
 timeout 80s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state
 ```
 
-### 未知のレコードの展開
+### 未知のレコードの展開（個数制限の導入前）
+
+この節の再現には `dfc0fdfef` の `scripts/rows.mjs` と、各列に記した当時の Wasm を使う。
+現行の文法では一つのレコード式に複数の展開を書けない。現行の計測器は
+`ROWS_SPREADS=1` に入れ子のレコードを使う。
 
 `ROWS_SPREADS=1` では `{..a, ..b, x: 0}` を作る関数をもう一つの関数で包み、
 公開関数 256 個から使う。両方に `x` がない場合、右だけにある場合、

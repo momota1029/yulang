@@ -39,6 +39,9 @@ nested delimiterとlexical regionは、outer blockにseparatorまたはcloseを�
 `{x: 1, y: 2}`では、blockが所有するcommaが最初のstatementを終えるため、各statementは通常の一引数colon applicationを持てる。
 
 item先頭のexactな`..`はspreadであり、宣言されたprefix演算子より優先する。
+一つのbrace式に直接置けるspreadは1個までである。
+`{..a, x: 1, ..b}`は2個目の`..`で構文エラーになる。
+`{..a, child: {..b}}`の内側は別の式なので受理する。list式にはこの個数制限はない。
 spreadのRHSは、`ListExpressionSpreadItem`と同じく`MlMode::All`の`OperatorChain`として読む。
 `{..(1..3)}`の括弧内を含め、item先頭以外の`..`は通常のrange演算子やsuffix演算子としての読み方を保つ。
 
@@ -75,6 +78,8 @@ error前のinitial leadingはblock固有のcontentに残り、interior leading�
 nested statementは、それぞれのrecovery roleを保持する。
 
 spreadのRHSのrecoveryは、[list expression](list-expression.md)と同じ共有parserが所有する。
+2個目以降のspreadでは、`RecordExpressionSpreadItem`内でmarkerの2バイトを`Error`にする。
+RHS、後続のseparator、closeの読み方は変わらない。
 RHSがなければspread node内にzero-widthの`Missing`を一つ置き、separatorとcloseはbrace ownerに残す。
 malformed RHSはmaximalかつnon-emptyなraw `Error` group一つとなり、後続の式が同じRHS slotを再試行できる。
 brace itemのerror runの後でも、受理されたspread itemはitem slotを再試行できる。

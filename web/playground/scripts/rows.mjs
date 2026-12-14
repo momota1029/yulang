@@ -23,7 +23,7 @@ const records = [
     ['{x:"a",} {x:true,}', "() -> str"],
     ["{x:1,} {x:true,}", "() -> int"],
 ];
-const program = spreads ? `my merged a b = {..a,..b,x:0}
+const program = spreads ? `my merged a b = {..a,x:({..b,x:0}).x}
 my relay r s = merged r s
 ` + names.map((name, i) => `our ${name} () = (relay ${records[i % records.length][0]}).x`).join("\n")
     : defaults ? `act ask:

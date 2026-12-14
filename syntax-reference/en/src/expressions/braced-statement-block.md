@@ -39,6 +39,9 @@ Nested delimiters and lexical regions cannot donate a separator or close to the 
 Within `{x: 1, y: 2}`, the block-owned comma ends the first statement, so each statement may contain an ordinary one-argument colon application.
 
 Exact `..` at an item start is a spread and takes priority over a declared prefix operator.
+A brace expression admits at most one direct spread.
+The second `..` in `{..a, x: 1, ..b}` is a syntax error.
+The inner braces in `{..a, child: {..b}}` start a separate expression. List expressions have no such limit.
 The spread RHS is an `OperatorChain` read with `MlMode::All`, as in `ListExpressionSpreadItem`.
 Elsewhere, `..` retains its ordinary range or suffix operator reading, including inside the parentheses of `{..(1..3)}`.
 
@@ -75,6 +78,8 @@ Initial leading before an error remains native block content, interior leading b
 Nested statements retain their own recovery roles.
 
 Spread RHS recovery belongs to the shared parser used by [list expressions](list-expression.md).
+For each extra spread, the two bytes of the marker become an `Error` inside its `RecordExpressionSpreadItem`.
+The parser still reads the RHS, any following separators and the closing brace as usual.
 An absent RHS places one zero-width `Missing` inside the spread node and leaves the separator and close to the brace owner.
 A malformed RHS is one maximal non-empty raw `Error` group, and a later expression may retry the same RHS slot.
 An admitted spread item may also retry the item slot after a brace-item error run.
