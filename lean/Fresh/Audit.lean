@@ -33,6 +33,11 @@ open Fresh
 #print axioms Fresh.ModuleScope.allowed
 #print axioms Fresh.ModuleScope.nearest
 #print axioms Fresh.ModuleScope.frames
+#print axioms Fresh.Effect.ScriptRows.Modules.resolved
+#print axioms Fresh.Effect.ScriptRows.Modules.selected
+#print axioms Fresh.Effect.ScriptRows.Modules.aliases
+#print axioms Fresh.Effect.ScriptRows.Modules.all_linked
+#print axioms Fresh.Effect.ScriptRows.Modules.exact
 #print axioms Fresh.Rule.seq_exact
 #print axioms Fresh.Rule.exact
 #print axioms Fresh.Rule.suffix
