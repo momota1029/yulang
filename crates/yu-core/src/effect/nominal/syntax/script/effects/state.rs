@@ -244,6 +244,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut local = b.local;
+        local.position = spec.position;
         let (action, env) = match b.delayed {
             Some((Action::Argument(arg), ref saved)) => {
                 (Some(Action::Argument(arg)), saved.as_ref())

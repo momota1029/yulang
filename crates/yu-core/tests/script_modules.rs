@@ -128,6 +128,153 @@ impl Drop for Folder {
 }
 
 #[test]
+fn implicit_paths_remain_available_unless_a_module_shadows_them() {
+    for prefix in ["", "    pub apply f x = f x\n"] {
+        let src = format!(
+            "mod m:
+{prefix}    pub wrap x = opt::just x
+    pub emit x = out::write x
+    pub ok x = result::ok x
+m::wrap 1
+m::emit \"done\"
+m::ok 2"
+        );
+        let mut output = Vec::new();
+        assert_eq!(
+            compile(&src).unwrap().run(&mut output, 100).unwrap(),
+            ["opt::just 1", "()", "result::ok(2)"]
+        );
+        assert_eq!(output, b"done");
+    }
+    assert_eq!(
+        run("mod opt:
+    pub just x = x
+mod m:
+    pub apply f x = f x
+    pub demo x = opt::just x
+m::demo 11"),
+        ["11"]
+    );
+}
+
+#[test]
+fn ordered_inspection_uses_export_names_in_declaration_order() {
+    let src = "mod a:
+    our n = 21
+    my n = true
+    pub id x = x
+    mod concealed:
+        pub q = 1
+    pub mod inner:
+        pub n = 0
+our foo = a::id a::n
+foo";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("a::n".into(), Some("int".into())),
+            ("a::id".into(), Some("'a -> 'a".into())),
+            ("a::inner::n".into(), Some("int".into())),
+            ("foo".into(), Some("int".into())),
+        ]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["21"]);
+}
+
+#[test]
+fn linked_headers_precede_initializers_but_computations_stay_ordered() {
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib
+        .inspect_script(
+            "our f h y = m::go h y
+our sep = true
+mod m:
+    pub go g x = g x
+my id x = x
+f id 4"
+                .into(),
+        )
+        .unwrap();
+    let apply = "('a -> ['e] 'b) -> 'a -> ['e] 'b";
+    assert_eq!(
+        types,
+        [
+            ("f".into(), Some(apply.into())),
+            ("sep".into(), Some("bool".into())),
+            ("m::go".into(), Some(apply.into())),
+        ]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["4"]);
+    assert_eq!(
+        run("our value = m::apply id 2
+mod m:
+    pub apply f x = f x
+my id x=x
+value"),
+        ["2"]
+    );
+    let (script, types) = lib
+        .inspect_script(
+            "mod m:
+    pub f x y = n
+    my n=20+22
+my first = m::f 0 0
+first"
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(types, [("m::f".into(), Some("any -> any -> int".into()))]);
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["42"]);
+}
+
+#[test]
+fn imported_file_schemes_and_errors_keep_the_declaration_site() {
+    let dir = std::env::temp_dir().join(format!("yu-module-rows-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let file = dir.join("entry.yu");
+    let helper = dir.join("helper.yu");
+    let src = "act ask:
+    our get: () -> int
+mod helper;
+use helper::apply as invoke
+our read x = invoke helper::fetch x
+catch read 1: ask::get(), k -> 22";
+    let code = "pub apply f x = f x\npub fetch x = ask::get()\n";
+    fs::write(&file, src).unwrap();
+    fs::write(&helper, code).unwrap();
+    let view = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["check", "--types"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(view.status.success(), "{:?}", view.stderr);
+    assert_eq!(view.stdout, b"helper::apply: ('a -> ['e] 'b) -> 'a -> ['e] 'b\nhelper::fetch: any -> [ask] int\nread: any -> [ask] int\n");
+    let lib = Prelude::standard().unwrap();
+    let build = || lib.compile_at(src.into(), Some(&file), false);
+    assert_eq!(build().unwrap().run(&mut Vec::new(), 100).unwrap(), ["22"]);
+    for (body, cause, span) in [
+        ("typo f x", Cause::Unknown("typo".into()), "typo"),
+        (
+            "if 1: f x else: x",
+            Cause::InconsistentTypes,
+            "if 1: f x else: x",
+        ),
+    ] {
+        let child = format!("{code}pub bad f x = {body}");
+        fs::write(&helper, &child).unwrap();
+        let error = build().err().unwrap();
+        assert_eq!(error.cause, cause);
+        assert_eq!(error.source.as_deref(), Some(helper.as_path()));
+        assert_eq!(&child[error.range], span);
+    }
+}
+
+#[test]
 fn child_files_load_relative_to_their_parent_and_keep_diagnostic_origins() {
     let dir = std::env::temp_dir().join(format!("yu-module-test-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();

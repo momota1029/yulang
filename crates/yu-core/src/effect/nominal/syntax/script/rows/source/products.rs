@@ -119,6 +119,7 @@ impl Source<'_, '_> {
         for fallback in defaults {
             let mut src = Source {
                 params: &fallback.scope,
+                position: self.position,
                 d: self.d,
                 locals: self.locals,
                 g: self.g,

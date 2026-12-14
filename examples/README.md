@@ -167,8 +167,7 @@ our extra () = (with_port {other: "ok",}).other
 `{..a, ..b, x: 1}` は、`a` と `b` の両方に `x` がないときだけ `1` を使う。
 一方、`{..a, ..b}.x` でどちらの型も未知のとき、少なくとも片方に
 `x` が必要という制約を残した型はまだ求められない。
-未知の値とレコードの合流を含む型、任意の再帰型、保護が増え続ける再帰、
-モジュールをまたぐ行の推論にも未対応。
+未知の値とレコードの合流を含む型、任意の再帰型、保護が増え続ける再帰にも未対応。
 表示できる型がない場合は `…` を出す。
 この場合、スクリプトを実行できても、その宣言の一般的な型が求まったとは限らない。
 
@@ -503,11 +502,26 @@ id2 1
 単独の `use`、別名、一括の `use` を扱う。子からは親の `my` が見える。
 親から子を通して見える値は `our` と `pub` に限られる。
 
+```yulang
+mod util:
+    pub apply f x = f x
+use util::apply as invoke
+our relay f x = invoke f x
+```
+
+`yulang check --types` は `util::apply` と `relay` の両方に
+`('a -> ['e] 'b) -> 'a -> ['e] 'b` を表示する。
+`invoke` は同じ宣言の別名なので、呼び出すたびに `util::apply` の行を具体化する。
+複数のモジュールにまたがる相互再帰も、依存関係に従ってまとめて推論する。
+親の `act` の操作は子の関数や handler からも使える。
+子から呼び出した effect method の腕では、`act` の宣言位置で見えていた名前を使う。
+[行と公開型のテスト](../crates/yu-core/tests/script_rows/modules.rs) に使用例がある。
+
 `yulang run FILE` と `yulang check FILE` ではテストモジュールを飛ばす。
 `yulang test FILE` は名前付きと無名のテストモジュールも含めて実行する。
 [テスト用のライブラリ](../lib/std/testing.yu) の `assert` は偽の場合に実行を中断する。
 [script_modules.rs](../crates/yu-core/tests/script_modules.rs) に実行例がある。
-別 band、再公開、グループでのインポート、子モジュール内の型宣言は未対応。
+別 band、再公開、グループでのインポート、子モジュール内の型宣言や `act` 宣言は未対応。
 
 ## 文字列の照合
 

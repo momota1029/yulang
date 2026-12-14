@@ -408,8 +408,7 @@ impl Driver<'_> {
             {
                 self.text_path(env, &mut rest, site)?
             } else if rest[0].kind() == K::PathTail
-                && name != "builtin"
-                && let Some(at) = self.at(env)
+                && let Some(at) = self.module_path(env.position, &name, &rest[0])
             {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
                 let key = at.path(first, &rest[..n])?;

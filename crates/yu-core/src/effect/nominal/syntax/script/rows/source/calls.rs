@@ -69,7 +69,9 @@ impl Driver<'_> {
         };
         if let Ok(head) = head
             && let Ok(name) = identifier(&head)
-            && let Some(v) = env.get(&name).or_else(|| self.globals.get(&name))
+            && let Some(v) = env
+                .get(&name)
+                .or_else(|| self.lookup_global(env, &name, &head).ok().flatten())
         {
             return match v {
                 Data::Computation(c) => c.record_kind(self),
@@ -112,6 +114,7 @@ impl Driver<'_> {
         let locals = HashMap::new();
         let mut src = Source {
             d: self,
+            position: env.position,
             g: &mut g,
             params: &params,
             locals: &locals,

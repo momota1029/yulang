@@ -17,6 +17,7 @@ pub(in super::super::super) struct Clause {
 }
 #[derive(Clone)]
 pub(in super::super::super) struct Handler {
+    pub position: Option<usize>,
     pub input: Option<Bound>,
     pub value: Option<Arm>,
     pub operations: Vec<Clause>,
@@ -26,7 +27,7 @@ pub(super) struct Dot {
     pub key: Field,
     pub in_arm: bool,
     pub owner: usize,
-    pub site: u32,
+    pub site: (usize, u32),
     pub action: Id,
     pub value: Id,
     pub now: Id,
@@ -60,10 +61,13 @@ impl Source<'_, '_> {
         } else {
             HashMap::new()
         };
+        // A named handler closes over its declaration's module.
+        // Only an inline catch uses the surrounding lexical names.
+        let position = if inline { self.position } else { h.position };
         if let Some(arm) = h.value {
             let mut env = context.clone();
             bind(&mut env, arm.binding, value);
-            let v = self.arm(&env, &arm.body, now)?;
+            let v = self.arm(&env, &arm.body, now, position)?;
             self.g.flow(v, result);
         } else {
             self.g.flow(value, result);
@@ -81,16 +85,23 @@ impl Source<'_, '_> {
             // k returns the raw result. Reapplying the handler here
             // would incorrectly erase a second request of the same key.
             bind(&mut env, clause.k, self.g.arrow(reply, value, action));
-            let out = self.arm(&env, &clause.arm.body, now)?;
+            let out = self.arm(&env, &clause.arm.body, now, position)?;
             self.g.flow(out, result);
         }
         self.g.residual(action, handled, now);
         Some(result)
     }
 
-    fn arm(&mut self, params: &HashMap<String, Id>, body: &Node, now: Id) -> Option<Id> {
+    fn arm(
+        &mut self,
+        params: &HashMap<String, Id>,
+        body: &Node,
+        now: Id,
+        position: Option<usize>,
+    ) -> Option<Id> {
         let mut nested = Source {
             d: self.d,
+            position,
             params,
             locals: self.locals,
             g: self.g,
@@ -211,6 +222,7 @@ pub(super) fn resolve(
         for (dot, h) in selected {
             let mut source = Source {
                 d,
+                position: h.position,
                 params: &HashMap::new(),
                 locals,
                 g,

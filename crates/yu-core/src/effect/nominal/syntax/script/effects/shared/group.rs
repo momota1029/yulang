@@ -77,11 +77,9 @@ impl Driver<'_> {
         // it as an intermediate vertex instead of copying its edges to
         // each caller or enumerating paths through curried applications.
         while let Some(f) = nodes.get(edges.len()).cloned() {
-            let env = Env::at(f.position);
             let mut outgoing = Vec::new();
             for token in &f.references {
-                let Some(site) = token.parent() else { continue };
-                let Ok(Some(mut value)) = self.lookup_global(&env, token.text(), &site) else {
+                let Some(mut value) = self.dependency(&f, token) else {
                     continue;
                 };
                 while let Data::Restricted(_, underlying) = value {

@@ -12,6 +12,9 @@ use std::{
 #[derive(Default)]
 pub(super) struct Link {
     items: Vec<Node>,
+    // Keep acts in the declaration order for lexical lookup in methods.
+    // Their presence rules out the scalar-only compiler.
+    pub first_action: Option<Node>,
     sources: Vec<(Node, std::sync::Arc<Path>)>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
@@ -29,6 +32,7 @@ pub enum ModuleError {
 #[derive(Default)]
 struct Scope {
     parent: Option<usize>,
+    segment: Option<(String, bool)>,
     children: HashMap<String, (usize, bool)>,
     local: HashMap<String, Vec<usize>>,
     exported: HashMap<String, usize>,
@@ -207,6 +211,23 @@ impl At<'_> {
         format!("@{}", self.position)
     }
 
+    // Match namespace(): the entry scope can name direct children;
+    // every subsequent segment must itself be exported.
+    pub fn public_name(self, name: &str) -> Option<String> {
+        let mut path = vec![name];
+        let mut scope = &self.link.scopes[self.link.owners[self.position]];
+        while let Some(parent) = scope.parent {
+            let (segment, exported) = scope.segment.as_ref()?;
+            if parent != 0 && !exported {
+                return None;
+            }
+            path.push(segment);
+            scope = &self.link.scopes[parent];
+        }
+        path.reverse();
+        Some(path.join("::"))
+    }
+
     pub fn lookup(self, name: &str, site: &Node) -> Result<Option<String>, Diagnostic> {
         let mut scope = Some(self.link.owners[self.position]);
         while let Some(i) = scope {
@@ -314,6 +335,7 @@ impl Loader<'_> {
                     if let Some(name) = name {
                         let exported =
                             tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
+                        self.link.scopes[child].segment = Some((name.clone(), exported));
                         if self.link.scopes[id]
                             .children
                             .insert(name.clone(), (child, exported))
@@ -323,6 +345,9 @@ impl Loader<'_> {
                         }
                     }
                     continue;
+                }
+                K::ActDeclaration if parent.is_none() => {
+                    self.link.first_action.get_or_insert_with(|| node.clone());
                 }
                 K::UseDeclaration => {
                     self.pending.push((id, node));

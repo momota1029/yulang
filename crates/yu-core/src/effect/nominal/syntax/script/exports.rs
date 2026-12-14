@@ -7,6 +7,32 @@ use super::*;
 
 pub type Types = Vec<(String, Option<String>)>;
 
+impl Data {
+    // A named handler has an ordinary source declaration even though
+    // the emitter needs the template for its unevaluated argument.
+    pub(super) fn row_definition(&self) -> Option<&Rc<bindings::Definition>> {
+        match self {
+            Data::Function(f) => Some(f),
+            Data::Handler(spec, None) => spec.definition.as_ref(),
+            _ => None,
+        }
+    }
+}
+
+pub(in super::super) fn public_name(
+    item: &Node,
+    name: &str,
+    at: Option<super::super::modules::At<'_>>,
+) -> Option<String> {
+    if name == "_" || !public(item) {
+        return None;
+    }
+    match at {
+        Some(at) => at.public_name(name),
+        None => Some(name.to_owned()),
+    }
+}
+
 pub(in super::super) enum Projection {
     Scalar(Base),
     Slot(usize),
@@ -48,7 +74,9 @@ pub(super) fn project(public: Vec<(String, Data)>, library: &Library) -> Vec<(St
         .into_iter()
         .map(|(name, value)| {
             let p = match &value {
-                Data::Function(f) if let Some(s) = f.inferred.get() => Projection::Open(s.clone()),
+                _ if let Some(s) = value.row_definition().and_then(|f| f.inferred.get()) => {
+                    Projection::Open(s.clone())
+                }
                 Data::Function(f) => library
                     .entry(&name, &f.body)
                     .map_or(Projection::Unknown, Projection::Function),

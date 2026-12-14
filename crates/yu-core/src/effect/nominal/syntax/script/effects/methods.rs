@@ -4,9 +4,17 @@
 use super::*;
 use crate::method::{Scope, Selection, Target};
 
+struct Pending {
+    parent: u64,
+    owner: String,
+    pat: Node,
+    body: Node,
+    position: Option<usize>,
+}
+
 #[derive(Default)]
 pub(super) struct Methods {
-    pending: Vec<(u64, String, Node, Node)>,
+    pending: Vec<Pending>,
     names: HashMap<String, u64>,
     scope: Scope,
     // Include parents caught by arms of a different act. They also need
@@ -22,8 +30,21 @@ pub(in super::super) struct Receiver {
 }
 
 impl Methods {
-    pub(super) fn defer(&mut self, parent: u64, owner: &str, pat: Node, body: Node) {
-        self.pending.push((parent, owner.into(), pat, body));
+    pub(super) fn defer(
+        &mut self,
+        parent: u64,
+        owner: &str,
+        pat: Node,
+        body: Node,
+        position: Option<usize>,
+    ) {
+        self.pending.push(Pending {
+            parent,
+            owner: owner.into(),
+            pat,
+            body,
+            position,
+        });
     }
 
     fn lookup(&self, parent: u64, key: &str) -> Option<Rc<Template>> {
@@ -55,7 +76,14 @@ impl Catalog {
     }
 
     pub(in super::super) fn link_methods(&mut self, types: &declarations::Scope) -> Check<()> {
-        for (parent, owner, pat, body) in std::mem::take(&mut self.methods.pending) {
+        for Pending {
+            parent,
+            owner,
+            pat,
+            body,
+            position,
+        } in std::mem::take(&mut self.methods.pending)
+        {
             let mut parts = pat.children().peekable();
             let id = parts
                 .next_if(|n| n.kind() == K::IdentifierPattern)
@@ -75,7 +103,7 @@ impl Catalog {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
             let arg = bindings::Param::read(one(&args, K::Pattern)?);
-            let spec = self
+            let mut spec = self
                 .handler(
                     &[arg],
                     &body,
@@ -85,6 +113,7 @@ impl Catalog {
                     &Default::default(),
                 )?
                 .ok_or_else(|| unsupported(&body))?;
+            spec.position = position;
             let m = &mut self.methods;
             let name = *m.names.entry(key).or_insert_with(|| {
                 m.watched.push(Rc::default());
@@ -180,7 +209,7 @@ impl Driver<'_> {
         if self.depth >= 64 {
             return Err(unsupported(site));
         }
-        let mut local = Env::default();
+        let mut local = Env::at(spec.position);
         local.inherit(env);
         self.depth += 1;
         let result = self.finish_action(region, local, spec, site, value);

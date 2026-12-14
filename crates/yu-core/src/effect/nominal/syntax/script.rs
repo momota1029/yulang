@@ -25,6 +25,7 @@ mod flow;
 mod junction;
 mod labels;
 mod layout;
+mod linked;
 mod lists;
 mod patterns;
 mod poly;
@@ -258,6 +259,7 @@ impl Prelude {
             && d.globals.get(id).is_none()
             && !self.escapes.handlers.contains_key(id)
             && !self.exports.opens_constructor(id)
+            && !(d.link.is_some() && (d.implicit_namespace(id) || id == "std"))
         {
             return Err(e);
         }
@@ -273,11 +275,17 @@ impl Prelude {
                     &d.types,
                     self.exports.acts.len() + usize::from(d.junction.is_some()),
                 )?,
-                K::ActDeclaration => d.effects.catalog.declare(
-                    &item,
-                    &d.types,
-                    self.exports.acts.len() + usize::from(d.junction.is_some()),
-                )?,
+                K::ActDeclaration => {
+                    d.effects.catalog.declare(
+                        &item,
+                        &d.types,
+                        self.exports.acts.len() + usize::from(d.junction.is_some()),
+                        d.link.map(|_| statements.len()),
+                    )?;
+                    if d.link.is_some() {
+                        statements.push(item);
+                    }
+                }
                 K::EnumDeclaration if link.is_none() => d.types.declare(&item)?,
                 K::UseDeclaration
                     if link.is_none()
@@ -300,25 +308,53 @@ impl Prelude {
         let mut open = Vec::new();
         let mut inferred = Vec::new();
         let mut public = Vec::new();
-        let inspect = report.is_some() && link.is_none();
+        let inspect = report.is_some();
+        let mut headers = d.linked_headers(&statements)?;
+        let mut deferred = Vec::new();
+        let mut initialized = false;
         for (i, item) in statements.into_iter().enumerate() {
+            if item.kind() == K::ActDeclaration {
+                continue;
+            }
             let position = d.link.map(|_| i);
+            if let Some((label, value)) = headers.get_mut(i).and_then(Option::take) {
+                if let Some(f) = value.row_definition()
+                    && f.inferred.get().is_none()
+                {
+                    deferred.push(f.clone());
+                }
+                if let Data::Function(f) = &value
+                    && f.scheme.is_some()
+                {
+                    group.push(f.clone());
+                }
+                if let Some(name) = label {
+                    if let Some(f) = value.row_definition() {
+                        inferred.push((name.clone(), f.clone()));
+                    }
+                    if inspect {
+                        public.push((name, value));
+                    }
+                }
+                continue;
+            }
             // Install consecutive function headers before checking their
             // bodies. A value initializer still sees its original scope.
             if item.kind() == K::BindingStatement && super::modules::function(&item) {
                 let (name, value) = d.binding(&mut Env::at(position), &item, None)?;
-                let key = d.link.map_or(name, |link| link.at(i).key());
+                let label = exports::public_name(&item, &name, None);
+                let key = name;
                 if d.globals.get(&key).is_some() {
                     d.infer_rows(&mut open)?;
                     d.define_group(&mut group)?;
                 }
-                if link.is_none()
-                    && key != "_"
-                    && let Data::Function(f) = &value
+                if key != "_"
+                    && let Some(f) = value.row_definition()
+                    && (label.is_some() || matches!(value, Data::Function(_)))
                 {
                     open.push(f.clone());
-                    if exports::public(&item) {
-                        inferred.push((key.clone(), f.clone()));
+                    if let Some(label) = &label {
+                        inferred.push((label.clone(), f.clone()));
                     }
                 }
                 if let Data::Function(f) = &value
@@ -327,8 +363,8 @@ impl Prelude {
                     group.push(f.clone());
                 }
                 if key != "_" {
-                    if inspect && exports::public(&item) {
-                        public.push((key.clone(), value.clone()));
+                    if inspect && let Some(label) = label {
+                        public.push((label, value.clone()));
                     }
                     d.globals.insert(key, value);
                 }
@@ -345,7 +381,12 @@ impl Prelude {
                     d.push(text, Event::Root);
                 }
             } else if let Some(link) = d.link {
-                let (_, value) = d.binding(&mut Env::at(position), &item, None)?;
+                let (name, value) = d.binding(&mut Env::at(position), &item, None)?;
+                initialized = true;
+                if inspect && let Some(label) = exports::public_name(&item, &name, Some(link.at(i)))
+                {
+                    public.push((label, value.clone()));
+                }
                 d.globals.insert(link.at(i).key(), value);
             } else {
                 d.declare(&item)?;
@@ -356,6 +397,11 @@ impl Prelude {
         }
         d.infer_rows(&mut open)?;
         d.define_group(&mut group)?;
+        if initialized {
+            // A computed capture can supply a type after its initializer.
+            // Retry only components which could not yet be generalized.
+            d.infer_rows(&mut deferred)?;
+        }
         d.effects.closed()?;
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
@@ -502,6 +548,13 @@ impl Driver<'_> {
         Some(self.link?.at(env.position?))
     }
 
+    fn locate(&self, site: &Node, d: Diagnostic) -> Diagnostic {
+        match self.link {
+            Some(l) => l.locate(site, d),
+            None => d,
+        }
+    }
+
     fn lookup(&self, env: &Env, name: &str, site: &Node) -> Check<Data> {
         self.lookup_value(env, name, site)?
             .ok_or_else(|| error(site, Cause::Unknown(name.into())))
@@ -517,14 +570,18 @@ impl Driver<'_> {
     }
 
     fn lookup_global(&self, env: &Env, name: &str, site: &Node) -> Check<Option<&Data>> {
-        if let Some(at) = self.at(env)
+        self.global_at(env.position, name, site)
+    }
+
+    fn global_at(&self, position: Option<usize>, name: &str, site: &Node) -> Check<Option<&Data>> {
+        if let Some(at) = position.and_then(|p| self.link.map(|l| l.at(p)))
             && let Some(key) = at.lookup(name, site)?
         {
             return self
                 .globals
                 .get(&key)
                 .map(Some)
-                .ok_or_else(|| error(site, Cause::Unknown(name.into())));
+                .ok_or_else(|| error(site, Cause::BeforeInitialization(name.into())));
         }
         Ok(self.globals.get(name))
     }

@@ -137,6 +137,7 @@ pub(super) fn component(
     for (f, (params, result, now, _, defaults)) in fs.iter().zip(&bodies) {
         let mut source = Source {
             d,
+            position: f.position,
             params,
             locals: &locals,
             g: &mut g,
@@ -150,7 +151,7 @@ pub(super) fn component(
         g.flow(out, *result);
     }
     if !handler::resolve(d, &locals, &mut g, dots, schedule)? || !g.solve()? {
-        return Some(Err(mismatch(&fs[0].body)));
+        return Some(Err(d.locate(&fs[0].body, mismatch(&fs[0].body))));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
     for (now, row, allowed) in checks {
@@ -158,7 +159,7 @@ pub(super) fn component(
             .iter()
             .any(|&p| !allowed.allows(p))
         {
-            return Some(Err(mismatch(&row)));
+            return Some(Err(d.locate(&row, mismatch(&row))));
         }
     }
     if fs.len() > 1 {
@@ -208,12 +209,41 @@ struct Source<'a, 'lib> {
     locals: &'a HashMap<*const Definition, Id>,
     g: &'a mut Graph,
     dots: &'a mut Vec<handler::Dot>,
+    position: Option<usize>,
     in_arm: bool,
     owner: usize,
     schedule: &'a mut Schedule,
 }
 
-impl Source<'_, '_> {
+impl<'a> Source<'a, '_> {
+    // A missing computed value may become available in source order.
+    // A failed path or ambiguous import cannot become a valid scheme.
+    fn resolve(&mut self, name: &str, site: &Node) -> Option<&'a Data> {
+        if self.position.is_none() {
+            return self.d.globals.get(name);
+        }
+        match self.d.global_at(self.position, name, site) {
+            Ok(Some(value)) => Some(value),
+            Ok(None) => {
+                if !self.d.lib.exports.opens_constructor(name)
+                    && !self.d.lib.escapes.handlers.contains_key(name)
+                    && !self.d.shapes.contains_key(name)
+                {
+                    self.schedule.invalid = Some(
+                        self.d
+                            .locate(site, error(site, Cause::Unknown(name.into()))),
+                    );
+                }
+                None
+            }
+            Err(e) if matches!(e.cause, Cause::BeforeInitialization(_)) => None,
+            Err(e) => {
+                self.schedule.invalid = Some(self.d.locate(site, e));
+                None
+            }
+        }
+    }
+
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
         match n.kind() {
             K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
@@ -228,7 +258,7 @@ impl Source<'_, '_> {
                 Some(self.g.literal(Bound::scalar(Base::Str)))
             }
             K::IdentifierExpression if tokens(n).count() == 1 => {
-                self.name(&identifier(n).ok()?, now)
+                self.name(&identifier(n).ok()?, n, now)
             }
             K::IfExpression => {
                 let (test, left, right) = condition::split_if(n).ok()?;
@@ -262,6 +292,7 @@ impl Source<'_, '_> {
             let item = single(&stmt).ok()?;
             let mut local = Source {
                 d: self.d,
+                position: self.position,
                 locals: self.locals,
                 params: &env,
                 g: self.g,
@@ -277,7 +308,10 @@ impl Source<'_, '_> {
                 if let Ok(head) = strip(&rhs).and_then(|c| one(&c, K::IdentifierExpression))
                     && let Ok(key) = identifier(&head)
                     && !env.contains_key(&key)
-                    && matches!(self.d.globals.get(&key), Some(Data::Function(_)))
+                    && matches!(
+                        self.d.global_at(self.position, &key, &head),
+                        Ok(Some(Data::Function(_)))
+                    )
                 {
                     return None;
                 }
@@ -293,7 +327,7 @@ impl Source<'_, '_> {
         result
     }
 
-    fn name(&mut self, name: &str, now: Id) -> Option<Id> {
+    fn name(&mut self, name: &str, site: &Node, now: Id) -> Option<Id> {
         if matches!(name, "true" | "false") {
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
@@ -303,7 +337,12 @@ impl Source<'_, '_> {
             }
             return Some(*p);
         }
-        match self.d.globals.get(name)? {
+        let v = self.resolve(name, site)?;
+        self.global(v)
+    }
+
+    fn global(&mut self, value: &Data) -> Option<Id> {
+        match value {
             Data::Function(f) => {
                 if let Some(id) = self.locals.get(&Rc::as_ptr(f)) {
                     Some(*id)
@@ -372,7 +411,7 @@ impl Source<'_, '_> {
             let result = self.g.port();
             self.dots.push(handler::Dot {
                 owner: self.owner,
-                site: field.text_range().start().into(),
+                site: (self.owner, field.text_range().start().into()),
                 key,
                 in_arm: self.in_arm,
                 action,
@@ -410,42 +449,67 @@ impl Source<'_, '_> {
         Some(self.g.call(f, x, arg, now))
     }
 
+    fn global_call(
+        &mut self,
+        value: &Data,
+        mut parts: impl ExactSizeIterator<Item = Node>,
+        now: Id,
+    ) -> Option<Id> {
+        if !self.in_arm
+            && parts.len() == 1
+            && let Data::Handler(spec, None) = value
+        {
+            let h = self.d.effects.catalog.simple_handler(spec)?;
+            let arg = parts.next()?;
+            if !matches!(
+                arg.kind(),
+                K::CallTail | K::MlArgument | K::ColonApplicationTail
+            ) {
+                return None;
+            }
+            let action = self.g.row();
+            let value = self.expr(&single(&arg).ok()?, action)?;
+            return self.handle(h, action, value, now, false);
+        }
+        let f = self.global(value)?;
+        self.arguments(f, parts, now)
+    }
+
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
         let mut parts = nodes.into_iter().peekable();
         let head = parts.next()?;
-        if !self.in_arm && head.kind() == K::IdentifierExpression && parts.len() == 1 {
+        if head.kind() == K::IdentifierExpression && tokens(&head).count() == 1 {
             let name = identifier(&head).ok()?;
-            if !self.params.contains_key(&name)
-                && let Some(Data::Handler(spec, None)) = self.d.globals.get(&name)
-            {
-                let h = self.d.effects.catalog.simple_handler(spec)?;
-                let arg = parts.next()?;
-                if !matches!(
-                    arg.kind(),
-                    K::CallTail | K::MlArgument | K::ColonApplicationTail
-                ) {
-                    return None;
+            if let Some(path) = parts.peek().filter(|p| p.kind() == K::PathTail) {
+                if let Some(at) = self.d.module_path(self.position, &name, path) {
+                    let path: Vec<_> =
+                        std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail)).collect();
+                    let key = at
+                        .path(&head, &path)
+                        .map_err(|e| {
+                            self.schedule.invalid = Some(self.d.locate(&head, e));
+                        })
+                        .ok()?;
+                    return self.global_call(self.d.globals.get(&key)?, parts, now);
                 }
-                let action = self.g.row();
-                let value = self.expr(&single(&arg).ok()?, action)?;
-                return self.handle(h, action, value, now, false);
+            } else if !self.params.contains_key(&name) && !matches!(name.as_str(), "true" | "false")
+            {
+                let value = self.resolve(&name, &head)?;
+                return self.global_call(value, parts, now);
             }
         }
+
         let f = if let Some(path) = parts.next_if(|p| p.kind() == K::PathTail) {
             if head.kind() != K::IdentifierExpression {
                 return None;
             }
             let owner = identifier(&head).ok()?;
             let name = identifier(&path).ok()?;
-            if self.d.types.owner(&owner).is_some()
-                || self
-                    .d
-                    .effects
-                    .catalog
-                    .method(&owner, &name, &head)
-                    .is_some()
-            {
+            if self.d.types.owner(&owner).is_some() {
                 return None;
+            }
+            if let Some(method) = self.d.effects.catalog.method(&owner, &name, &head) {
+                return self.global_call(&method, parts, now);
             }
             let (op, input, output) = self
                 .d

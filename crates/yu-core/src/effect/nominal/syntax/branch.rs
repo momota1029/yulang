@@ -150,6 +150,9 @@ impl Prelude {
         aliases: &super::aliases::Aliases,
         report: Option<&mut exports::Types>,
     ) -> Result<(Program, Vec<Observation>), Diagnostic> {
+        if let Some(action) = link.and_then(|l| l.first_action.as_ref()) {
+            return Err(unsupported(action));
+        }
         let c = self.prepare_program(
             root.clone(),
             65_536,
@@ -267,7 +270,7 @@ impl Prelude {
     ) -> Result<Parsed<A>, Diagnostic> {
         let mut names = HashMap::new();
         let mut lines = Vec::new();
-        let inspect = matches!(entry, Entry::Script(None, _, true));
+        let inspect = matches!(entry, Entry::Script(_, _, true));
         let mut public = Vec::new();
         let mut next = entry.first_function();
         let mut has_list_targets = false;
@@ -286,10 +289,14 @@ impl Prelude {
                 continue;
             }
             let (name, mut params, rhs) = self.binding_parts(&binding, types)?;
-            if inspect && name != "_" && exports::public(&binding) {
-                public.push((lines.len(), name.clone()));
+            let at = entry.position(lines.len());
+            let label = inspect
+                .then(|| exports::public_name(&binding, &name, at))
+                .flatten();
+            let name = at.map_or(name, |at| at.key());
+            if let Some(label) = label {
+                public.push((lines.len(), name.clone(), label));
             }
-            let name = entry.position(lines.len()).map_or(name, |at| at.key());
             let (param, annotation) = match params.next() {
                 Some(a) if a.kind() == K::PatternTypeAnnotation => {
                     let ann = Annotation::read(types, &a)?;
@@ -455,14 +462,14 @@ impl Prelude {
                     scope.names.insert(name, bound);
                 }
             }
-            if let Some((_, key)) = public.next_if(|(at, _)| *at == position) {
+            if let Some((_, key, label)) = public.next_if(|(at, _, _)| *at == position) {
                 let projection = match scope.names.get(&key) {
                     Some(Name::Function(i)) => Projection::Function(*i),
                     Some(Name::Literal(v)) => Projection::Scalar(v.kind()),
                     Some(Name::Slot(i, _)) => Projection::Slot(*i),
                     _ => Projection::Unknown,
                 };
-                exposed.push((key, projection));
+                exposed.push((label, projection));
             }
         }
         if let Some(order) = &mut scope.order {
@@ -517,7 +524,7 @@ impl Prelude {
         })
     }
 
-    fn forward(&self, rhs: &Node) -> Result<Option<Value>, Diagnostic> {
+    pub(super) fn forward(&self, rhs: &Node) -> Result<Option<Value>, Diagnostic> {
         if rhs
             .children()
             .next()

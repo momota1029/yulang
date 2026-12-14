@@ -8,6 +8,8 @@ use yu_core::effect::nominal::syntax::{Cause, Prelude, script::Script};
 
 #[path = "script_rows/defaults.rs"]
 mod defaults;
+#[path = "script_rows/modules.rs"]
+mod modules;
 #[path = "script_rows/products.rs"]
 mod products;
 #[path = "script_rows/spreads.rs"]

@@ -23,6 +23,8 @@ pub(super) struct Signature {
 }
 
 pub(in super::super) struct Template {
+    pub(in super::super) position: Option<usize>,
+    pub(in super::super) definition: Option<Rc<bindings::Definition>>,
     pub(super) queue: Option<queue::Entry>,
     pub(super) wrap: Option<String>,
     pub(super) parameters: state::Parameters,
@@ -79,6 +81,7 @@ impl Catalog {
         node: &Node,
         types: &declarations::Scope,
         base: usize,
+        position: Option<usize>,
     ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let mut params = HashMap::new();
@@ -98,7 +101,7 @@ impl Catalog {
             let (pat, body) =
                 acts::member_parts(&one(&stmt, K::BindingStatement)?, &[K::OurKw, K::PubKw])?;
             if let Some(body) = body {
-                self.methods.defer(parent, &name, pat, body);
+                self.methods.defer(parent, &name, pat, body, position);
                 continue;
             }
             let [id, ann] = children(&pat, [K::IdentifierPattern, K::PatternTypeAnnotation])?;
@@ -205,7 +208,7 @@ impl Catalog {
         self.by_parent[&parent].contains_key(key)
     }
 
-    pub(super) fn arity(&self, name: &str) -> Option<usize> {
+    pub(in super::super) fn arity(&self, name: &str) -> Option<usize> {
         self.names
             .get(name)
             .map(|x| x.1)
@@ -272,6 +275,7 @@ impl Catalog {
             });
         }
         Some(rows::Handler {
+            position: t.position,
             input: match t.ty {
                 Some(t) => Some(t.bound()?),
                 None => None,
@@ -490,6 +494,8 @@ impl Catalog {
             ));
         }
         Ok(Template {
+            position: None,
+            definition: None,
             queue: None,
             parameters: Default::default(),
             wrap: None,

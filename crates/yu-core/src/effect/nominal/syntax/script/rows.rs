@@ -269,9 +269,7 @@ impl Driver<'_> {
                 f.references
                     .iter()
                     .filter_map(|token| {
-                        let Data::Function(target) = self.globals.get(token.text())? else {
-                            return None;
-                        };
+                        let target = self.dependency(f, token)?.row_definition()?;
                         ids.get(&Rc::as_ptr(target)).copied()
                     })
                     .collect()
@@ -280,8 +278,7 @@ impl Driver<'_> {
         let mut schedule = Schedule {
             ids,
             edges,
-            changed: false,
-            frozen: HashMap::new(),
+            ..Schedule::default()
         };
         loop {
             schedule.changed = false;
@@ -302,6 +299,9 @@ impl Driver<'_> {
                         let _ = f.inferred.set(Arc::new(s));
                     }
                 }
+                if let Some(e) = schedule.invalid.take() {
+                    return Err(e);
+                }
             }
             if !schedule.changed {
                 break;
@@ -317,10 +317,12 @@ impl Driver<'_> {
 // depend on any suspended definition. Each retry adds a new edge.
 #[derive(Default)]
 struct Schedule {
+    invalid: Option<Diagnostic>,
     ids: HashMap<*const Definition, usize>,
     edges: Vec<Vec<usize>>,
     changed: bool,
-    frozen: HashMap<u32, Handler>,
+    // Two linked files may have a method at the same byte offset.
+    frozen: HashMap<(usize, u32), Handler>,
 }
 
 impl Schedule {

@@ -73,6 +73,7 @@ impl Driver<'_> {
                 &item,
                 &self.types,
                 self.lib.exports.acts.len() + usize::from(self.junction.is_some()),
+                None,
             )?;
         }
         self.effects.catalog.publish_imports(&module);
@@ -238,25 +239,25 @@ impl Driver<'_> {
             if tokens(&id).count() != 1 {
                 return Err(unsupported(&id));
             }
-            if receiver.is_none()
-                && let Some(spec) = self.effects.catalog.template(
+            let handler = if receiver.is_none() {
+                self.effects.catalog.template(
                     &params,
                     &bound,
                     &body,
                     result.as_ref(),
                     &self.types,
                 )?
-            {
-                return Ok((name, Data::Handler(Rc::new(spec), None)));
-            }
+            } else {
+                None
+            };
             let entry = self.library.entry(&name, &body);
             let (self_reference, references) = dependencies::read(&body, &name, &bound);
-            let scheme = if receiver.is_none() {
+            let scheme = if receiver.is_none() && handler.is_none() {
                 poly::Scheme::read(&params, result.as_ref(), &self.types)?
             } else {
                 None
             };
-            Data::Function(Rc::new(Definition {
+            let definition = Rc::new(Definition {
                 inferred: Default::default(),
                 scheme,
                 recursive: std::cell::Cell::new(self_reference),
@@ -267,7 +268,14 @@ impl Driver<'_> {
                 body,
                 receiver,
                 result,
-            }))
+            });
+            if let Some(mut spec) = handler {
+                spec.position = definition.position;
+                spec.definition = Some(definition);
+                Data::Handler(Rc::new(spec), None)
+            } else {
+                Data::Function(definition)
+            }
         } else {
             let mut v = self.error_constructor(env, &body, result.as_ref())?;
             v = self.restrict_binding(v, &body);

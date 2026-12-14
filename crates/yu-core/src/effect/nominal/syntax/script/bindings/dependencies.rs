@@ -5,6 +5,32 @@ use super::*;
 use std::collections::HashSet;
 use yu_syntax::SyntaxToken;
 
+impl Driver<'_> {
+    // Both the row solver and the shared-code scheduler must use the
+    // declaration's scope. A path head alone is not a reference to a
+    // similarly named global. Missing targets are still just hints.
+    pub(in super::super) fn dependency(
+        &self,
+        f: &Definition,
+        token: &SyntaxToken,
+    ) -> Option<&Data> {
+        let name = token.text();
+        if f.position.is_none() {
+            return self.globals.get(name);
+        }
+        let site = token.parent()?;
+        if let Some(first) = site.next_sibling().filter(|n| n.kind() == K::PathTail) {
+            let at = self.module_path(f.position, name, &first)?;
+            let path = std::iter::successors(Some(first), Node::next_sibling)
+                .take_while(|n| n.kind() == K::PathTail)
+                .collect::<Vec<_>>();
+            self.globals.get(&at.path(&site, &path).ok()?)
+        } else {
+            self.global_at(f.position, name, &site).ok()?
+        }
+    }
+}
+
 pub(super) fn read(
     body: &Node,
     name: &str,

@@ -93,6 +93,56 @@ assert.deepEqual(spread.types, [
     ["first", "() -> bool"],
 ]);
 assert.deepEqual(spread.roots, ["true", "8080", '"ok"', "true"]);
+const linked = run(`act ask:
+    our get: () -> int
+act log:
+    our emit: () -> int
+mod combinator:
+    pub apply f x = f x
+mod read:
+    pub step x = ask::get()
+mod write:
+    pub step x = log::emit()
+use combinator::apply as invoke
+our one x = invoke read::step x
+our two x = combinator::apply write::step x
+catch one 0: ask::get(), k -> 10
+catch two 1: log::emit(), k -> 20`);
+assert.equal(linked.error, null);
+assert.deepEqual(linked.types, [
+    ["combinator::apply", schemes[0][1]],
+    ["read::step", "any -> [ask] int"],
+    ["write::step", "any -> [log] int"],
+    ["one", "any -> [ask] int"],
+    ["two", "any -> [log] int"],
+]);
+assert.deepEqual(linked.roots, ["10", "20"]);
+const linkedMethod = run(`my answer = 9
+act ask:
+    our get: () -> int
+    our stop(x: [ask] _) = catch x:
+        get(), k -> answer
+        v -> v
+my answer = false
+mod m:
+    my answer = true
+    pub apply f x = f x
+    pub fetch x = ask::get()
+    pub read x = (apply fetch x).stop
+our test x = (m::apply m::fetch x).stop
+our direct x = ask::stop (m::fetch x)
+test 1
+m::read 1
+direct 0`);
+assert.equal(linkedMethod.error, null);
+assert.deepEqual(linkedMethod.types, [
+    ["m::apply", schemes[0][1]],
+    ["m::fetch", "any -> [ask] int"],
+    ["m::read", "any -> int"],
+    ["test", "any -> int"],
+    ["direct", "any -> int"],
+]);
+assert.deepEqual(linkedMethod.roots, ["9", "9", "9"]);
 const recursive = run(`act ask:
     our get: () -> int
 my inner(x: [ask] _) = catch x: ask::get(), k -> 10

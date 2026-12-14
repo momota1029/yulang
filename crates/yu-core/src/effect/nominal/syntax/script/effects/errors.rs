@@ -167,6 +167,8 @@ impl Catalog {
         }
         Some(Data::Handler(
             Rc::new(Template {
+                position: None,
+                definition: None,
                 ty: None,
                 queue: None,
                 parameters: Default::default(),
