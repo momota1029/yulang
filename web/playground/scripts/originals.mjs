@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
 import { familySource, familyTypes } from "./family-rows.mjs";
-import { armSource, armTypes, choiceSource, choiceTypes, guardSource, guardTypes, shotsSource, shotsTypes } from "./multiplicity.mjs";
+import { armGuardSource, armGuardTypes, armSource, armTypes, choiceSource, choiceTypes, guardSource, guardTypes, shotsSource, shotsTypes } from "./multiplicity.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
@@ -507,7 +507,9 @@ our use_it n=h (work n)
 use_it 7`;
 const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
     ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
-const probes = [[armSource, armTypes(true)], [shotsSource, shotsTypes(true)], [guardSource, guardTypes(true)], [choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
+const guardMiss = armGuardSource.replace("k 7", "k 12");
+const probes = [[armGuardSource, armGuardTypes(true)], [guardMiss, armGuardTypes(true)],
+    [armSource, armTypes(true)], [shotsSource, shotsTypes(true)], [guardSource, guardTypes(true)], [choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ["our end x={my y=x}\nend 3", null], ["our end x={my y:int=x}\nend 3", null],
     ...structured, ...arithmetic.map(source => [source, null])];
 function checkCurrent(source, values, expected, stdout = "") {
@@ -524,6 +526,10 @@ for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
     const values = baseline.results.map(r => prefix + r.value);
+    if (source === armGuardSource || source === guardMiss) {
+        assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), armGuardTypes(false));
+        assert.deepEqual(values, [source === guardMiss ? "12" : "1"]);
+    }
     if (source === armSource) {
         assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), armTypes(false));
         assert.deepEqual(values, ["25"]);
@@ -554,6 +560,18 @@ for (const [source, types, prefix = ""] of probes) {
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
 }
+// The legacy light Wasm traps on this guard. Keep the Y3 result
+// checked here without relying on a specific error in the old build.
+checkCurrent(`act channel 'a:
+    our ask: () -> 'a
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
+act choice:
+    our pick: () -> bool
+my handle(a:[choice] _)=catch a:
+    choice::pick(),k if k false == 0 -> 8
+our work ()=handle({my b=choice::pick();my n:int=channel::ask();n})
+my more(x:[choice] _)=catch x: choice::pick(),k -> more(k true)
+outer(more(work()))`, ["7"], [["work", "() -> [channel('a & int), choice] int"]]);
 // §5.3. The first ask is caught by the inner handler. Its bare
 // resumption sends the next ask to the outer one. Y2 bypasses inner.
 const nestedShots = shotsSource.replace("my outer", "my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1\nmy outer")

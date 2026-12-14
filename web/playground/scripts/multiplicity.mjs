@@ -80,3 +80,26 @@ export function armCase() {
     const edits = [10, 11, 12, 13, 14].map(n => [armSource.replace("k 7", "k " + n), String(3*n+4)]);
     return {label: "arm-body", source: armSource, expected: "25", edits};
 }
+
+// 7 selects the guarded arm. Each other reply reaches the second
+// clause, which reads the channel once more and returns its reply.
+export const armGuardSource = `act channel 'a:
+    our ask: () -> 'a
+my outer(a:[channel _] _) = catch a: channel::ask(),k -> outer(k 7)
+act choice:
+    our pick: () -> bool
+my handle(a:[choice] _)=catch a:
+    choice::pick(),k if {my x:int=channel::ask();x == 7} -> k false
+    choice::pick(),k -> {my y:int=channel::ask();y}
+our work ()=handle({my b=choice::pick();1})
+outer(work())`;
+
+export function armGuardTypes(current) {
+    return [["work", current ? "() -> [channel('a | 'b & int), choice] int"
+        : "() -> [channel('a & int), choice] 'a | int where Eq('a | int)"]];
+}
+
+export function armGuardCase() {
+    const edits = [10, 7, 12, 7, 14].map(n => [armGuardSource.replace("k 7", "k " + n), n === 7 ? "1" : String(n)]);
+    return {label: "arm-guard", source: armGuardSource, expected: "1", edits};
+}

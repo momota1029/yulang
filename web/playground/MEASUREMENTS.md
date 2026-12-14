@@ -1276,6 +1276,53 @@ Wasm は 5,317,066 バイトから 5,327,175 バイトになった。
 新しい命令形式はテスト用のイメージでのみ使用するため、計算を保留して
 実行する場合の時間はこの測定からは分からない。
 
+### guard の後で別の腕を試す例
+
+[`--arm-guard`](scripts/compare.mjs) では、[`pick` の guard](scripts/multiplicity.mjs)
+が `ask` に対する応答を調べる。7 ならその場で継続を再開し、結果は 1 となる。
+それ以外なら次の腕がもう一度 `ask` を呼び、その応答を返す。応答を 7 から
+10、7、12、7、14 と書き換え、両版で返り値と空の標準出力を確認した。
+公開型は版ごとに検査した。Yulang3 の `work` は
+`() -> [channel('a | 'b & int), choice] int` となる。
+
+| release Wasm | 編集 (ms) | 同じ入力 (µs) | VM の再実行 (µs) |
+|---|---:|---:|---:|
+| Yulang2 軽量版 | 34.69 (33.19–35.96) | 43.80 (26.15–51.58) | 測定不可 |
+| Yulang3 `0e11fa8ae` | 0.81 (0.81–1.04) | 22.93 (15.40–25.22) | 7.69 (7.36–10.26) |
+
+編集は推論から実行と結果取得までを含む。Yulang3 は同じ入力に対して結果を
+再利用する。VM の再実行ではコンパイル済みのコードを実行する。
+[別の例](scripts/originals.mjs) では guard で一度再開してから失敗し、
+外側へ転送した `pick` をもう一度再開する。Yulang3 は 7 を返したが、
+Yulang2 軽量版の Wasm では `RuntimeError: unreachable` となった。
+この例は Yulang3 だけで結果を検査し、時間の比較から除いた。
+
+推論では guard の試行と本体に別々の行を持たせる。腕が複数あるとき、
+同じ操作の次の腕を末尾から順に求める。腕の数を m、操作の種類を k とすると、
+平衡木でこの対応を作る費用は O(m log(k+1)) となる。既存の 32 関数を使い、
+guard がなく、再設置した handler が関数を返す例でも変更前後の CPU 時間を比べた。
+
+| release Wasm | 編集 (ms) | 同じ入力で rerun (µs) |
+|---|---:|---:|
+| 変更前 `d060e1b4c` | 6.52 (6.21–6.98) | 48.30 (45.92–52.19) |
+| 変更後 `0e11fa8ae` | 6.12 (5.88–9.13) | 50.04 (45.56–53.73) |
+
+変更前後の範囲が重なり、安定した差は判断できない。Wasm は 5,768,630 バイトから
+5,781,105 バイトになった。長い guard 列での推論時間とネイティブでの再開時間は
+この比較では分からない。
+
+2026-12-15 JST、Core i7-12700 の論理 CPU 8、Node.js v26.14.0。
+各組の平均を取り、予熱 1 組を除いた中央値と範囲を示す。上表は編集 5 回、
+同じ入力と再実行を各 32 回で 3 組、下表は編集 5 回と再実行 1,000 回で
+5 組を計測した。計測器は 3 プロセスで計 12.07 秒。
+
+```sh
+timeout 145s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "${d}/old-js" --arm-guard
+for edit in 1 0; do
+  ROWS_CPU=1 ROWS_RETURN=1 ROWS_EDIT="$edit" timeout 95s taskset -c 8 node web/playground/scripts/rows.mjs "${d}/armguard-before-d060e1b4c" web/playground/src/wasm
+done
+```
+
 ### 再設置した handler の腕が別の要求を出す例
 
 [`--arm-body`](scripts/compare.mjs) では、[二つの選択を含む計算](scripts/multiplicity.mjs)
