@@ -667,6 +667,9 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Block.verified
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Block.observed
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Block.accepted
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.LastReply.more
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.LastReply.origin
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.LastReply.projected
 #print axioms Fresh.ScriptOrder.site
 #print axioms Fresh.ScriptOrder.prefix_path
 #print axioms Fresh.ScriptOrder.suffix_path
