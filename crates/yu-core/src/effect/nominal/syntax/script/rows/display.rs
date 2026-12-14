@@ -45,6 +45,11 @@ impl Names {
                 self.observe(b);
             }
             Ty::Output(ids, _) => self.live.extend(ids),
+            Ty::Union(parts) => {
+                for part in parts {
+                    self.observe(part);
+                }
+            }
             Ty::Product(fields, _) => {
                 for item in fields.values() {
                     self.observe(item);
@@ -144,6 +149,14 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
+            Ty::Union(parts) => {
+                let mut names: Vec<_> = parts.iter().map(|part| self.ty(part)).collect();
+                if names.len() == 1 {
+                    names.pop().unwrap()
+                } else {
+                    format!("({})", names.join(" | "))
+                }
+            }
             Ty::Product(fields, layout) => {
                 let mut items: Vec<_> = fields
                     .iter()

@@ -50,6 +50,9 @@ impl Graph {
             .map(|p| p.lower != Bound::default())
             .collect();
         let mut tails = vec![false; self.rows.len()];
+        for &target in self.product_bounds.keys() {
+            values[target] = true;
+        }
         self.interface(self.members.iter().copied(), |i, pos| {
             if let Some(a) = self.ports[i].arrow {
                 if !pos {
@@ -67,6 +70,13 @@ impl Graph {
             .map(|p| std::mem::take(&mut p.before))
             .collect();
         self.value_roots = collapse(&mut edges, &values);
+        // Index the structured lower bounds once for the whole SCC.
+        for (target, sources) in std::mem::take(&mut self.product_bounds) {
+            self.product_bounds
+                .entry(self.value_roots[target])
+                .or_default()
+                .extend(sources);
+        }
         for (i, before) in edges.into_iter().enumerate() {
             self.ports[i].before = before;
             let j = self.value_roots[i];
@@ -140,6 +150,7 @@ impl Graph {
 pub(super) struct Boundary {
     records: HashSet<Id>,
     origins: HashMap<Id, Vec<Id>>,
+    alternatives: HashMap<Id, Vec<Id>>,
     values: HashMap<Id, Vec<Id>>,
     pub(super) tails: HashMap<Id, Vec<Id>>,
     pub(super) inputs: HashMap<Id, Vec<Id>>,
@@ -222,6 +233,25 @@ impl Boundary {
             }
         } else if !pos {
             self.values.entry(g.value_root(i)).or_default().push(i);
+        } else if !g.product_bounds.is_empty() {
+            let mut products = Vec::new();
+            visit(
+                g.value_root(i),
+                |k| &g.ports[k].before,
+                |k| {
+                    if let Some(ids) = g.product_bounds.get(&k) {
+                        products.extend_from_slice(ids);
+                    }
+                },
+            );
+            if !products.is_empty() {
+                products.sort_unstable();
+                products.dedup();
+                for &id in &products {
+                    self.scan(g, id, true, left, depth + 1)?;
+                }
+                self.alternatives.insert(i, products);
+            }
         }
         Some(())
     }
@@ -310,7 +340,16 @@ impl Boundary {
             );
             vars.sort();
             vars.dedup();
-            Ty::Output(vars, lower)
+            if let Some(ids) = self.alternatives.get(&i) {
+                let mut parts = Vec::with_capacity(ids.len() + 1);
+                if !vars.is_empty() || lower != Bound::default() {
+                    parts.push(Ty::Output(vars, lower));
+                }
+                parts.extend(ids.iter().map(|&id| self.read(g, id, true)));
+                Ty::Union(parts)
+            } else {
+                Ty::Output(vars, lower)
+            }
         } else {
             Ty::Input(i, p.upper)
         }

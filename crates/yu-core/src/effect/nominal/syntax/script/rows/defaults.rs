@@ -52,6 +52,14 @@ impl Template {
         for link in &self.defaults {
             let from = instance.open(g, &link.from, true);
             let to = instance.open(g, &link.to, false);
+            // The open definition imposed this demand on both payloads.
+            // Recheck the fallback even when a supplied field wins here.
+            // Its type and latent rows must not enter the selected result.
+            if link.missing.is_some() && matches!(link.to, Ty::Product(..) | Ty::Input(_, Some(_)))
+            {
+                let check = Instance::default().open(g, &link.to, false);
+                g.flow(from, check);
+            }
             edges.push((from, to));
         }
         for (link, (from, to)) in self.defaults.iter().zip(edges) {
@@ -163,8 +171,10 @@ impl Graph {
             return Some(true);
         }
         self.defaults.clear();
+        // {..r, child: s} has lower bound r.child | s. A product
+        // lower alone cannot turn the optional input into a product.
         for link in &open.defaults {
-            self.flow(link.from, link.to);
+            self.include_default(&open, link);
         }
         if open.defaults.iter().any(|d| d.missing.is_some()) {
             self.template = Some(Box::new(open));

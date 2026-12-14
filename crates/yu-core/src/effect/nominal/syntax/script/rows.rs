@@ -36,6 +36,7 @@ pub struct Scheme {
 enum Ty {
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
+    Union(Vec<Ty>),
     Arrow(Box<Ty>, ArrowRows, Box<Ty>),
     Product(Product<Ty>, Box<Layout>),
 }
@@ -147,6 +148,14 @@ struct Instance {
 impl Instance {
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
+            Ty::Union(parts) => {
+                let result = g.port();
+                for part in parts {
+                    let lower = self.open(g, part, true);
+                    g.flow(lower, result);
+                }
+                result
+            }
             Ty::Product(fields, layout) => {
                 let id = g.port();
                 if pos && !layout.sources.is_empty() {

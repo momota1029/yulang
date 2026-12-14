@@ -33,6 +33,7 @@ pub(super) struct Graph {
     pub optional: HashMap<Id, std::collections::BTreeSet<Field>>,
     pub automatic: HashSet<Id>,
     pub defaults: Vec<Choice<Id>>,
+    product_bounds: HashMap<Id, Vec<Id>>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
     required: HashMap<Id, HashSet<Field>>,
@@ -61,6 +62,21 @@ pub(super) struct Graph {
 }
 
 impl Graph {
+    // With a field or scalar demand, both alternatives still have to
+    // meet it. Only defer choices whose target is a free output leaf.
+    pub(super) fn include_default(&mut self, open: &Graph, d: &Choice<Id>) {
+        if d.missing.is_some() && open.products.contains_key(&d.from) && open.free_leaf(d.to) {
+            self.product_bounds.entry(d.to).or_default().push(d.from);
+        } else {
+            self.flow(d.from, d.to);
+        }
+    }
+
+    fn free_leaf(&self, id: Id) -> bool {
+        let target = &self.ports[id];
+        !self.products.contains_key(&id) && target.arrow.is_none() && target.upper.is_none()
+    }
+
     // The same exposed positions determine width, visibility and the
     // variables which must survive projection of a recursive component.
     fn interface(&self, roots: impl IntoIterator<Item = Id>, mut each: impl FnMut(Id, bool)) {
@@ -257,7 +273,12 @@ impl Graph {
         if !width.finish(self) {
             return Some(false);
         }
-        self.solve_bounds()
+        let ok = self.solve_bounds()?;
+        // Another default may have introduced a demand since the cut.
+        if ok && self.product_bounds.keys().any(|&to| !self.free_leaf(to)) {
+            return None;
+        }
+        Some(ok)
     }
 
     fn align_products(&mut self, width: &mut width::Width) -> Option<bool> {

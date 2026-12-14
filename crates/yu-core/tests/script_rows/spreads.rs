@@ -330,6 +330,116 @@ both 0"#;
 }
 
 #[test]
+fn an_open_record_default_does_not_force_the_supplied_payload_to_be_a_record() {
+    let src = r#"our merge r s = {..r,child:{..s}}
+our empty () = merge {} {x:1,}
+our provided () = merge {child:1,} {x:1,}
+our mixed r s = {..r,child:{..s},other:1}
+our via r s = merge r s
+our extra () = (via {} {x:1,}).child.x
+our other () = (via {child:"ok",} {}).child
+extra()
+other()"#;
+    let merged = "{child?: 'a, ..} -> {..} -> {child: ('a | {..}), ..}";
+    check(
+        src,
+        &[
+            ("merge", merged),
+            ("empty", "() -> {child: {x: int}}"),
+            ("provided", "() -> {child: int}"),
+            (
+                "mixed",
+                "{child?: 'a, other?: 'b, ..} -> {..} -> {child: ('a | {..}), other: ('b | int), ..}",
+            ),
+            ("via", merged),
+            ("extra", "() -> int"),
+            ("other", "() -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["1", "\"ok\""]
+    );
+}
+
+#[test]
+fn a_nested_demand_constrains_both_inputs_but_only_the_selected_payload_flows_out() {
+    let src = r#"our merge r s = {..r,child:s}
+our read r s = (merge r s).child.x
+our a () = read {child:{x:"ok",},} {x:1,}
+our b () = read {} {x:true,}
+a()
+b()"#;
+    check(
+        src,
+        &[
+            ("merge", "{child?: 'a, ..} -> 'b -> {child: ('b | 'a), ..}"),
+            ("read", "{child?: {x: 'a}, ..} -> {x: 'b} -> ('b | 'a)"),
+            ("a", "() -> str"),
+            ("b", "() -> bool"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["\"ok\"", "true"]
+    );
+}
+
+#[test]
+fn specializing_a_generalized_read_keeps_its_fallback_requirement() {
+    for src in [
+        "our read r s = {..r,child:s}.child.x\nour bad () = read {child:{x:1,},} {}",
+        "our read r s = {..r,child:s}.child.x\nour bad () = read {child:{},} {x:1,}",
+        "our merge r s = {..r,child:{..s}}\nour read r s = (merge r s).child.x\nour bad () = read {child:{x:1,},} {}",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("accepted {src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn nested_callback_selection_preserves_handler_hygiene() {
+    let src = r#"act ask:
+    our get: () -> int
+my fetch x = ask::get()
+my pure x = 9
+my current(a:[ask] _) = catch a: ask::get(), k -> 1
+my outside(a:[ask] _) = catch a: ask::get(), k -> 2
+our pick r = {..r,child:{run:fetch,}}
+our invoke r x = current ((pick r).child.run x)
+our local x = invoke {} x
+our protected x = invoke {child:{run:fetch,},} x
+our hidden x = invoke {child:{run:pure,},} x
+outside (local 0)
+outside (protected 0)
+outside (hidden 0)"#;
+    check(
+        src,
+        &[
+            (
+                "pick",
+                "{child?: 'a, ..} -> {child: ('a | {run: any -> [ask] int}), ..}",
+            ),
+            (
+                "invoke",
+                "{child?: {run: 'a -> ['e] 'b}, ..} -> 'a -> ['e] ('b | int)",
+            ),
+            ("local", "any -> int"),
+            ("protected", "any -> [ask] int"),
+            ("hidden", "any -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["1", "2", "9"]
+    );
+}
+
+#[test]
 fn a_recursive_consumer_requires_only_the_unmasked_key() {
     let src = "my set r = {flag:true,..r}
 our call r b = if b: (set r).extra else: call r true
