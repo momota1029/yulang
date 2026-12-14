@@ -23,10 +23,11 @@ const joins = process.env.ROWS_JOINS === "1";
 const conditions = process.env.ROWS_CONDITIONS === "1";
 const selection = process.env.ROWS_SELECTION === "1";
 const returning = process.env.ROWS_RETURN === "1";
-const executable = resume || state || arithmetic || reinstall || collect || joins || conditions || selection || returning;
+const context = process.env.ROWS_CONTEXT === "1";
+const executable = resume || state || arithmetic || reinstall || collect || joins || conditions || selection || returning || context;
 const rerun = executable && process.env.ROWS_EDIT !== "1";
 const ranges = process.env.ROWS_RANGES === "1";
-const count = joins ? 16 : executable ? 32 : ranges ? 2 : 256;
+const count = context ? 1000 : joins ? 16 : executable ? 32 : ranges ? 2 : 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 // Mode 1 compares pre-inference and presence-sensitive builds.
 // Mode 2 compares the latter against the arrow contract.
@@ -38,7 +39,7 @@ const linked = process.env.ROWS_MODULES === "1";
 const clauses = process.env.ROWS_CLAUSES === "1";
 const fields = process.env.ROWS_FIELDS === "1";
 const nested = process.env.ROWS_NESTED === "1";
-assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, state, arithmetic, reinstall, collect, ranges, nested, joins, conditions, selection, returning].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked, clauses, fields, resume, state, arithmetic, reinstall, collect, ranges, nested, joins, conditions, selection, returning, context].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -94,6 +95,10 @@ function classifier(name, form) {
     return [`our ${name} r = ${form} r:`, ...intervals, "    {a:_, z:false} -> 0"].join("\n");
 }
 const program = ranges ? classifier(names[0], "case") + "\n" + classifier(names[1], "catch")
+    : context ? `act ask:
+    our get: () -> int
+our h (x:[ask] _)=catch x: ask::get(), k -> h (k 3)
+h {my $x=0;for n in 1..${count}: &x=$x+ask::get(); $x}`
     : returning ? `act ask:
     our get: () -> int
     our stop: () -> int
@@ -225,10 +230,15 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         // These small images take tens of microseconds once optimized.
         // Give it a longer batch to amortize timer and compilation noise.
         const repeats = rerun ? (state || arithmetic || selection || returning ? 1000 : 50) : 5;
-        if (rerun) assert.equal(JSON.parse(pg.run(program)).error, null);
+        // With this additive loop, replying 3 and replying 1 with a
+        // pending +2 give the same total. Use ROWS_DELAYED to compare
+        // two builds that can both run the second form.
+        const delayed = context && (process.env.ROWS_DELAYED === "1" || i === builds.length - 1);
+        const input = delayed ? program.replace("k 3", "k 1 + 2") : program;
+        if (rerun) assert.equal(JSON.parse(pg.run(input)).error, null);
         let elapsed = 0;
         for (let edit = 1; edit <= repeats; edit++) {
-            const source = rerun ? program : program + "\nsay " + edit;
+            const source = rerun ? input : input + "\nsay " + edit;
             const t = now();
             const result = JSON.parse(rerun ? pg.rerun(source) : pg.run(source));
             elapsed += now() - t;
@@ -236,7 +246,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
             assert.equal(result.cached, rerun);
             if (executable) {
                 assert.equal(result.replayed, false);
-                const roots = arithmetic ? Array(count).fill("8")
+                const roots = context ? [String(count * 3)] : arithmetic ? Array(count).fill("8")
                     : returning ? names.map((_, j) => j % 2 ? "30" : "8")
                     : selection ? names.map((_, j) => j % 2 ? "10" : "4")
                     : conditions ? Array(count).fill("7") : joins ? Array(count).fill(["4", "9", "3"]).flat()
@@ -244,7 +254,9 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
                 if (!rerun) roots.push("()");
                 assert.deepEqual(result.roots, roots);
                 assert.equal(result.stdout, rerun ? "" : edit + "\n");
-                assert.deepEqual(result.types, arithmetic
+                assert.deepEqual(result.types, context
+                    ? [["h", delayed ? "('a & float) [ask, 'r] -> ['r] ('a | int)" : "'a [ask, 'r] -> ['r] 'a"]]
+                    : arithmetic
                     ? names.map(name => [name, i === 0 ? "int -> int" : "'a -> 'a where 'a: Add"])
                     : returning
                     ? names.map(name => [name, "bool -> int"])
@@ -288,7 +300,7 @@ for (let sample = 0; sample <= (cpu ? 5 : 3); sample++) {
         }
         pg.free();
         const ms = elapsed / repeats;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, state, stored, structured, arithmetic, reinstall, collect, iterate, first, ranges, nested, joins, conditions, selection, returning, rerun, cpu, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, clauses, fields, resume, state, stored, structured, arithmetic, reinstall, collect, iterate, first, ranges, nested, joins, conditions, selection, returning, context, delayed, rerun, cpu, ms}));
         if (sample) samples[i].push(ms);
     }
 }

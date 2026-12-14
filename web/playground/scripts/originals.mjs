@@ -514,7 +514,16 @@ use_it 7`;
 const exchangeTypes = [["h", "list int [batch, 'r] -> ['r] list int"],
     ["work", "int -> [batch] list int"], ["use_it", "int -> list int"]];
 const guardMiss = armGuardSource.replace("k 7", "k 12");
+const resumedSum = `act ask:
+    our get: () -> int
+our h (a:[ask] _)=catch a:
+    ask::get(), k -> h (k 1) + h (k 3)
+    x -> x * 2 + 1
+h (ask::get()+ask::get())`;
+const numericHandler = [["h", "('a & float) [ask, 'r] -> ['r] ('a | int)"]];
 const probes = [[armGuardSource, armGuardTypes(true)], [guardMiss, armGuardTypes(true)],
+    [resumedSum, numericHandler],
+    [resumedSum.replace("x * 2 + 1", "2 * x * x + 1"), numericHandler],
     [armSource, armTypes(true)], [shotsSource, shotsTypes(true)], [guardSource, guardTypes(true)], [choiceSource, choiceTypes(true)], [familySource, familyTypes(true)], [localEchoSource, localEchoTypes(true)], [listExchange, exchangeTypes], ...consoleHandlers, ...iterations, ...saved, ...constructors, ...conditions, ...folds, ...control, ...indices, ...handlers, ...stored,
     ["our end x={my y=x}\nend 3", null], ["our end x={my y:int=x}\nend 3", null],
     ...structured, ...arithmetic.map(source => [source, null])];
@@ -566,6 +575,13 @@ for (const [source, types, prefix = ""] of probes) {
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
 }
+// The light Y2 build traps on h (k 1 + 2). Exercise delayed work
+// separately and distinguish the two orders of the mixed shots.
+checkCurrent(resumedSum.replace("h (k 1) + h (k 3)", "h (k 1 + 2)").replace("x * 2 + 1", "x * 10"),
+    ["60"], numericHandler);
+checkCurrent(resumedSum.replace("h (k 1) + h (k 3)", "h (k 1 + 2) + h (k 3 * 4)").replace("x * 2 + 1", "{say x;x}"),
+    ["144"], [["h", "('a & float) [ask, 'r] -> ['r, out] ('a | int) where ('a | int): Display"]],
+    "6\n24\n18\n96\n");
 // The light Y2 build traps on an empty choice in a case guard.
 checkCurrent("our f x=case x: b if any [] -> 1, _ -> 2\nf true", ["2"], [["f", "any -> int"]]);
 checkCurrent("our f x=catch x:\n    _ if all [] -> 1\n    _ -> 2\nf true", ["1"], [["f", "any -> int"]]);
