@@ -70,7 +70,7 @@ impl Driver<'_> {
                 }
             }
             Data::Closure(_) => (),
-            v if v.callable() => *v = self.close_value(v.clone(), site)?.data(None),
+            v if v.dispatchable() => *v = self.close_value(v.clone(), site)?.data(None),
             _ => (),
         }
         Ok(())
@@ -256,19 +256,19 @@ impl Driver<'_> {
                 .map(|flag| self.unless(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), site))
                 .transpose()?;
             let value = apply(self, body)?;
-            let value = if value.callable() || matches!(value, Data::Symbol(..) | Data::Variant(..))
-            {
-                let port = self.port(value, site)?;
-                outputs.push(port);
-                transfers.push(self.steps.len());
-                self.steps.push(Step::Set {
-                    to: usize::MAX,
-                    from: port.slot().ok_or_else(|| mismatch(site))?,
-                });
-                port.data(None)
-            } else {
-                value
-            };
+            let value =
+                if value.dispatchable() || matches!(value, Data::Symbol(..) | Data::Variant(..)) {
+                    let port = self.port(value, site)?;
+                    outputs.push(port);
+                    transfers.push(self.steps.len());
+                    self.steps.push(Step::Set {
+                        to: usize::MAX,
+                        from: port.slot().ok_or_else(|| mismatch(site))?,
+                    });
+                    port.data(None)
+                } else {
+                    value
+                };
             if let Some(test) = test {
                 let skip = self.steps.len();
                 self.steps.push(Step::Jump(usize::MAX));

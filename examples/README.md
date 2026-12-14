@@ -958,8 +958,18 @@ our saved = h 1
 
 [検査例](../crates/yu-core/tests/script_rows/stored.rs)では、再開を同じ handler で
 包む場合と浅い再開だけの場合、保護された要求、別の親の要求、スカラーを
-要素とするリスト、`Add` と `Fold` の制約を扱う。任意の高階の引数、
-入れ子の複合型や分割代入で取り出した関数の共有には未対応の形がある。
+要素とするリスト、`Add` と `Fold` の制約を扱う。
+[構造を含む例](../crates/yu-core/tests/script_rows/structured.rs)では、
+`my p = id id` の後で初めて型変数が関数、レコード、タプル、入れ子のリスト、
+`opt` に決まる場合も扱う。関数とリストのように異なる構造が同じ弱い型変数に
+入る場合や、分割代入で取り出した関数の共有には、公開型を表示できない形がある。
+
+[異なる handler を選ぶ例](../crates/yu-core/tests/script_rows/joined_handlers.rs)では、
+`ha` が `a`、`hb` が `b` を処理する。`our h c = if c: ha else: hb` の公開型は
+`bool -> 'a [_[a, 'e][b, 'e]] -> ['e] 'a` になる。
+両方の残余は[共起する位置で同じ名前を使う](../spec/07-display.md)。
+`h c (if d: a::get() else: b::get())` に残る行は `[a, b]` である。
+実行時は選んだ handler の内側で計算引数を評価する。
 
 ## モジュールとテスト
 

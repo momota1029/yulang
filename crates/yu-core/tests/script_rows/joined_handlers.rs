@@ -1,0 +1,199 @@
+//! §7.3. Distinct permission paths can have identical public occurrences.
+use super::*;
+use yu_core::effect::infer::Row;
+
+const DEFS: &str = "act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+my ha(x:[a] _) = catch x: a::get(), k -> ha(k 4)
+my hb(x:[b] _) = catch x: b::get(), k -> hb(k 5)
+";
+const BOTH: &str = "bool -> 'a [_[a, 'e][b, 'e]] -> ['e] 'a";
+const RUN: &str = "
+my run c d = catch use_it c d:
+    a::get(), k -> k 10
+    b::get(), k -> k 20
+(run true true,run true false,run false true,run false false)";
+
+#[test]
+fn conditional_choice_precedes_evaluation_of_the_computation() {
+    for (choice, call, answer) in [
+        (
+            "if c: ha else: hb",
+            "h c (if d: a::get() else: b::get())",
+            "(4, 20, 10, 5)",
+        ),
+        (
+            "if c: hb else: ha",
+            "h(c)(if d: a::get() else: b::get())",
+            "(10, 5, 4, 20)",
+        ),
+        (
+            "if c: ha else: hb",
+            "h(c, if d: a::get() else: b::get())",
+            "(4, 20, 10, 5)",
+        ),
+        (
+            "if c: ha else: hb",
+            "(if d: a::get() else: b::get()) | (h c)",
+            "(4, 20, 10, 5)",
+        ),
+    ] {
+        let src = format!("{DEFS}our h c={choice}\nour use_it c d={call}{RUN}");
+        check(
+            &src,
+            &[("h", BOTH), ("use_it", "bool -> bool -> [a, b] int")],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 256).unwrap(), [answer]);
+    }
+}
+
+#[test]
+fn constant_tests_do_not_change_the_join() {
+    let src = format!(
+        "{DEFS}our f ()=(if true: ha else: hb) (if true: a::get() else: b::get())
+my selected=if true: ha else: hb
+our g ()=selected (if true: a::get() else: b::get())
+catch g ():
+    a::get(), k -> k 10
+    b::get(), k -> k 20"
+    );
+    check(
+        &src,
+        &[("f", "() -> [a, b] int"), ("g", "() -> [a, b] int")],
+    );
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["4"]);
+}
+
+#[test]
+fn a_stored_choice_keeps_independent_permission_paths() {
+    let src = format!("{DEFS}our selected=if true: ha else: hb");
+    check(&src, &[("selected", "'_a [_[a, 'e][b, 'e]] -> ['e] '_a")]);
+    for (left, right) in [("a", "b"), ("b", "a")] {
+        let src = format!(
+            "{DEFS}my id x=x
+our p=id id
+our f ()=p h{left} ({left}::get())
+our g ()=p h{right} ({right}::get())
+(f (),g ())"
+        );
+        check(
+            &src,
+            &[
+                (
+                    "p",
+                    "(('_a | int) -> ['e] '_b) -> '_a [_[a, 'e1][b, 'e1]] -> ['e, 'e1] ('_b | '_a | int)",
+                ),
+                ("f", "() -> int"),
+                ("g", "() -> int"),
+            ],
+        );
+        let answer = if left == "a" { "(4, 5)" } else { "(5, 4)" };
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), [answer]);
+    }
+}
+
+#[test]
+fn a_weak_alias_and_a_conditional_use_the_same_residual_rule() {
+    for (right, result, roots) in [
+        ("hb", "bool -> [a, b] int", "(4, 20, 10, 5)"),
+        ("ha", "bool -> [b] int", "(4, 20, 4, 20)"),
+    ] {
+        let src = format!(
+            "{DEFS}my id x=x
+my p=id id
+my q=p
+our f d=p ha (if d: a::get() else: b::get())
+our g d=q {right} (if d: a::get() else: b::get())
+my catch_a(x:[a] _)=catch x: a::get(), k -> k 10
+my catch_b(x:[b] _)=catch x: b::get(), k -> k 20
+(catch_b (catch_a (f true)),catch_b (catch_a (f false)),
+ catch_b (catch_a (g true)),catch_b (catch_a (g false)))"
+        );
+        check(&src, &[("f", result), ("g", result)]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 256).unwrap(), [roots]);
+    }
+}
+
+#[test]
+fn residuals_used_at_different_stages_do_not_cooccur() {
+    let src = format!(
+        "{DEFS}my f(x:[a] _) = {{my y=ha x; \\n -> y}}
+my g(x:[b] _,n)=hb x
+our h c=if c: f else: g
+our ra ()=a::get()
+our rb ()=b::get()"
+    );
+    check(
+        &src,
+        &[
+            ("h", "bool -> 'a [_[a, 'e][b, 'e1]] -> ['e] any -> ['e1] 'a"),
+            ("ra", "() -> [a] int"),
+            ("rb", "() -> [b] int"),
+        ],
+    );
+    let script = compile(&src);
+    let schemes = script.schemes();
+    let raw = |i: usize| {
+        schemes[i]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0)
+    };
+    let (a, b) = (raw(1), raw(2));
+    let both = &a | &b;
+    let active = schemes[0]
+        .1
+        .activate(&[], &[Row::new(), both, Row::new()])
+        .unwrap();
+    assert_eq!(active.steps, [Row::new(), b, a]);
+}
+
+#[test]
+fn subtraction_requires_every_path_for_each_operation() {
+    let src = "act a:
+    our get: () -> int
+    our post: () -> int
+my ha(x:[a] _) = catch x: a::get(), k -> ha(k 4)
+my hb(x:[a] _) = catch x: a::post(), k -> hb(k 5)
+our h c=if c: ha else: hb
+our read ()=a::get()
+our write ()=a::post()";
+    let script = compile(src);
+    let schemes = script.schemes();
+    let raw = |i: usize| {
+        schemes[i]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0)
+    };
+    let both = &raw(1) | &raw(2);
+    assert_eq!(both.len(), 2);
+    let active = schemes[0]
+        .1
+        .activate(&[], &[Row::new(), both.clone()])
+        .unwrap();
+    assert_eq!(active.steps, [Row::new(), both]);
+
+    let src = format!(
+        "{DEFS}my hab(x:[a,b] _) = catch x:
+    a::get(), k -> hab(k 4)
+    b::get(), k -> hab(k 5)
+our h c=if c: ha else: hab
+our use_it c d=h c (if d: a::get() else: b::get())
+our only c=h c (a::get())"
+    );
+    check(
+        &src,
+        &[
+            ("h", "bool -> 'a [_[a, 'e][a, b, 'e]] -> ['e] 'a"),
+            ("use_it", "bool -> bool -> [b] int"),
+            ("only", "bool -> int"),
+        ],
+    );
+}

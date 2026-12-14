@@ -4,10 +4,12 @@ use super::*;
 use crate::effect::nominal::syntax::Prelude;
 
 mod arithmetic;
+mod branches;
 mod fold;
 mod for_in;
 mod guard;
 mod once;
+mod shared;
 mod state;
 
 impl Graph {
@@ -44,7 +46,9 @@ impl Graph {
         let Ty::Output(vars, lower) = &**element else {
             return None;
         };
-        let (action, grant) = row.argument.as_deref()?;
+        let [(action, grant)] = &*row.arguments else {
+            return None;
+        };
         let Permission::Only(allowed) = &grant.permission else {
             return None;
         };
@@ -118,7 +122,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptArithmetic\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptOnce\nimport Fresh.ScriptCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptAlternatives\nimport Fresh.ScriptArithmetic\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -224,6 +228,8 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     fold::check(prelude, &mut proof);
     for_in::check(prelude, &mut proof);
     state::check(prelude, &mut proof);
+    shared::check(prelude, &mut proof);
+    branches::check(prelude, &mut proof);
     arithmetic::check(prelude, &mut proof);
     if let Some(path) = std::env::var_os("YULANG_COLLECTOR_REPORT") {
         std::fs::write(path, proof).unwrap();

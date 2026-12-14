@@ -66,16 +66,19 @@ impl Graph {
                 if !pos {
                     tails[a.latent] = true;
                 } else if let Some(&r) = self.computations.get(&a.input) {
-                    tails[r] = true;
+                    for &path in self.paths(&r) {
+                        tails[path] = true;
+                    }
                 }
             } else if !pos {
                 values[i] = true;
             }
         });
-        for &id in self.shared.values.values() {
+        let ports = shared::Ports::new(self);
+        for id in ports.leaves {
             values[id] = true;
         }
-        for &id in self.shared.tails.values() {
+        for id in ports.rows {
             tails[id] = true;
         }
         let mut edges: Vec<_> = self
@@ -124,38 +127,7 @@ impl Graph {
             None => None,
             Some(g) => Some(Box::new(g.read_defaults(root)?)),
         };
-        let captures = if self.shared.is_empty() {
-            None
-        } else {
-            let mut values = Vec::new();
-            for (&slot, &id) in &self.shared.values {
-                // Every list occurrence in this component refers to
-                // the same invariant center. Carry its type and cap in
-                // the capture even if only the result mentions it.
-                if !self.leaf(id) {
-                    let center = *self.lists.get(&id)?;
-                    if !self.leaf(center) {
-                        return None;
-                    }
-                }
-                let mut input = env.read(self, id, true);
-                if let Ty::Output(sources, _) = &mut input {
-                    sources.retain(|&v| v != id);
-                }
-                values.push((slot, id, input, self.ports[id].upper));
-            }
-            let tails = self
-                .shared
-                .tails
-                .iter()
-                .map(|(&slot, &id)| {
-                    let mut atoms = env.row(self, id);
-                    atoms.retain(|a| !matches!(a,Atom::Return(i,..) if *i == id));
-                    (slot, id, self.contract(id).cloned(), atoms)
-                })
-                .collect();
-            Some(Box::new(stored::Captures { values, tails }))
-        };
+        let captures = (!self.shared.is_empty()).then(|| env.capture(self));
         Some(Scheme {
             stored: None,
             captures,
@@ -169,6 +141,10 @@ impl Graph {
             loop_report: self.loop_report(root, &ty, &folds),
             #[cfg(test)]
             state_report: self.state_report(root, &ty),
+            #[cfg(test)]
+            shared_report: self.shared_report(root, &ty),
+            #[cfg(test)]
+            branches_report: self.branches_report(root, &ty),
             #[cfg(test)]
             arithmetic_report: self.arithmetic_report(root, &ty, &arithmetic),
             ty,
@@ -217,6 +193,7 @@ impl Graph {
 // constants. An internal port of a recursive peer is not an extra input.
 #[derive(Default)]
 pub(super) struct Boundary {
+    pub(super) shared: shared::Ports,
     records: HashSet<Id>,
     origins: HashMap<Id, Vec<Id>>,
     alternatives: HashMap<Id, Vec<Id>>,
@@ -292,11 +269,14 @@ impl Boundary {
     }
 
     fn new(g: &Graph, root: Id) -> Self {
-        let mut env = Self::default();
-        for &id in g.shared.values.values() {
+        let mut env = Self {
+            shared: shared::Ports::new(g),
+            ..Self::default()
+        };
+        for &id in &env.shared.leaves {
             env.values.entry(g.value_root(id)).or_default().push(id);
         }
-        for &id in g.shared.tails.values() {
+        for &id in &env.shared.rows {
             env.tails.entry(g.row_root(id)).or_default().push(id);
         }
         if !g.products.is_empty() {
@@ -321,10 +301,9 @@ impl Boundary {
                     .or_default()
                     .push(a.latent);
             } else if let Some(&action) = g.computations.get(&a.input) {
-                self.tails
-                    .entry(g.row_root(action))
-                    .or_default()
-                    .push(action);
+                for &path in g.paths(&action) {
+                    self.tails.entry(g.row_root(path)).or_default().push(path);
+                }
             }
             self.scan(g, a.input, !pos, left, depth + 1)?;
             self.scan(g, a.output, pos, left, depth + 1)?;
@@ -407,7 +386,7 @@ impl Boundary {
         Some(())
     }
 
-    fn row(&self, g: &Graph, row: Id) -> Vec<Atom> {
+    pub(super) fn row(&self, g: &Graph, row: Id) -> Vec<Atom> {
         let mut atoms: Vec<_> = g.visible(row).iter().cloned().map(Atom::Op).collect();
         visit(
             g.row_root(row),
@@ -423,13 +402,17 @@ impl Boundary {
         atoms
     }
 
-    fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
+    pub(super) fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         let p = &g.ports[i];
         if let Some(a) = p.arrow {
-            let mut argument = None;
+            let mut arguments = Box::default();
             let result = if pos {
                 if let Some(&action) = g.computations.get(&a.input) {
-                    argument = Some(Box::new((action, g.action_grant(action))));
+                    arguments = g
+                        .paths(&action)
+                        .iter()
+                        .map(|&r| (r, g.action_grant(r)))
+                        .collect();
                 }
                 self.row(g, a.latent)
             } else {
@@ -441,7 +424,7 @@ impl Boundary {
             };
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),
-                ArrowRows { argument, result },
+                ArrowRows { arguments, result },
                 Box::new(self.read(g, a.output, pos)),
             )
         } else if let Some((head, item)) = g.variants.get(&i) {
@@ -460,6 +443,9 @@ impl Boundary {
             }
             Ty::List(center, Box::new(item), upper)
         } else if let Some(fields) = g.products.get(&i) {
+            if pos && let Some(source) = self.shared.record_source(g, i) {
+                return Ty::Output(vec![source], Bound::default());
+            }
             Ty::Product(
                 fields
                     .iter()

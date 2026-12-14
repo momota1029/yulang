@@ -28,6 +28,8 @@ mod fields;
 mod fold;
 #[path = "script_rows/joined_callbacks.rs"]
 mod joined_callbacks;
+#[path = "script_rows/joined_handlers.rs"]
+mod joined_handlers;
 #[path = "script_rows/joins.rs"]
 mod joins;
 #[path = "script_rows/lists.rs"]
@@ -52,6 +54,8 @@ mod spreads;
 mod state;
 #[path = "script_rows/stored.rs"]
 mod stored;
+#[path = "script_rows/structured.rs"]
+mod structured;
 
 fn compile(source: &str) -> Script {
     Prelude::standard()

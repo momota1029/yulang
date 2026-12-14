@@ -55,7 +55,7 @@ impl Driver<'_> {
                 application = true;
                 n.first_child().is_some()
             }
-            K::MlArgument | K::ColonApplicationTail | K::InfixOperatorUse => {
+            K::MlArgument | K::ColonApplicationTail | K::InfixOperatorUse | K::IfExpression => {
                 application = true;
                 false
             }

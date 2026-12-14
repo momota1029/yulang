@@ -77,6 +77,8 @@ import Fresh.ScriptForIn
 import Fresh.ScriptStateRows
 import Fresh.ScriptStateSource
 import Fresh.ScriptStored
+import Fresh.ScriptShared
+import Fresh.ScriptAlternatives
 import Fresh.ScriptArithmetic
 import Fresh.ScriptOnce
 import Fresh.ScriptColumns

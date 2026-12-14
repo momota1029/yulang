@@ -17,6 +17,32 @@ impl Graph {
             .clone()
     }
 
+    pub(in super::super) fn paths<'a>(&'a self, action: &'a Id) -> &'a [Id] {
+        self.alternatives
+            .get(action)
+            .map_or(std::slice::from_ref(action), Vec::as_slice)
+    }
+
+    pub(in super::super) fn add_action(&mut self, input: Id, path: Id) {
+        let Some(&old) = self.computations.get(&input) else {
+            self.computations.insert(input, path);
+            return;
+        };
+        if old == path {
+            return;
+        }
+        if let Some(paths) = self.alternatives.get_mut(&old) {
+            paths.push(path);
+            self.include(old, path);
+        } else {
+            let row = self.row();
+            self.include(row, old);
+            self.include(row, path);
+            self.computations.insert(input, row);
+            self.alternatives.insert(row, vec![old, path]);
+        }
+    }
+
     // A partial application can return an arrow before its computation
     // argument is supplied. Follow the solved value-flow edges, including
     // aliases, and route the remaining argument contravariantly.
@@ -35,18 +61,24 @@ impl Graph {
         }
         for a in pending {
             let origins = self.origins(a.latent);
-            let Some(&r) = origins.first().and_then(|i| actions.get(i)) else {
-                continue;
-            };
-            if !origins.iter().all(|i| actions.get(i) == Some(&r)) {
+            // A possible strict alternative keeps the strict bypass.
+            if origins.is_empty() || origins.iter().any(|i| !actions.contains_key(i)) {
                 continue;
             }
-            let grant = self.action_grant(r);
-            let input = self.row();
-            self.grants.insert(input, grant);
-            self.computations.insert(a.input, input);
-            self.include(input, r);
-            actions.insert(a.latent, input);
+            let mut paths = Vec::new();
+            for i in origins {
+                paths.extend_from_slice(self.paths(&actions[&i]));
+            }
+            paths.sort_unstable();
+            paths.dedup();
+            for path in paths {
+                let grant = self.action_grant(path);
+                let input = self.row();
+                self.grants.insert(input, grant);
+                self.add_action(a.input, input);
+                self.include(input, path);
+            }
+            actions.insert(a.latent, self.computations[&a.input]);
         }
         // A call through an alias was recorded before shape solving.
         // Its argument now belongs to the formal, not to a strict bypass.

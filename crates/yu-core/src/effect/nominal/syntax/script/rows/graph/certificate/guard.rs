@@ -21,7 +21,9 @@ impl Graph {
         let Ty::Input(input, Some(upper)) = **domain else {
             return None;
         };
-        let (action, grant) = row.argument.as_deref()?;
+        let [(action, grant)] = &*row.arguments else {
+            return None;
+        };
         let Permission::Only(allowed) = &grant.permission else {
             return None;
         };

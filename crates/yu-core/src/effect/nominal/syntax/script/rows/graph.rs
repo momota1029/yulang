@@ -27,6 +27,9 @@ struct Port {
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     pub shared: stored::Slots,
+    shared_fields: HashMap<(Id, Field), Id>,
+    #[cfg(test)]
+    shared_rows: Vec<(Id, Id)>,
     #[cfg(test)]
     pub guards: Vec<Id>,
     ports: Vec<Port>,
@@ -66,6 +69,9 @@ pub(super) struct Graph {
     pub grants: HashMap<Id, Grant>,
     // Formal value port -> row of the computation that produces it.
     pub computations: HashMap<Id, Id>,
+    // A common input sends the computation to each alternative.
+    // Permissions and subtraction belong to the individual paths.
+    alternatives: HashMap<Id, Vec<Id>>,
     // Reopened contracts are not in-scope method evidence. They become
     // input grants only if an unsaturated arrow crosses this interface.
     pub opened: HashMap<Id, Grant>,
@@ -652,6 +658,7 @@ mod lists;
 mod operators;
 mod project;
 mod routes;
+pub(super) mod shared;
 mod width;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {

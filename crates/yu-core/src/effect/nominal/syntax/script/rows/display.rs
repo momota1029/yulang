@@ -105,6 +105,10 @@ struct Names {
     consumers: HashSet<Id>,
     inputs: HashSet<Id>,
     arguments: HashSet<Id>,
+    uses: HashMap<Id, Vec<usize>>,
+    alternatives: HashSet<Id>,
+    site: usize,
+    cooccur: HashMap<Id, Id>,
     residual: HashMap<Id, bool>,
     next: [usize; 3],
 }
@@ -115,14 +119,28 @@ impl Names {
         // result arrows, starting a fresh scope for callbacks and fields.
         let mut grants = HashMap::new();
         while let Ty::Arrow(a, row, b) = t {
-            if let Some((i, grant)) = row.argument.as_deref() {
+            self.site += 1;
+            if let [(_, first), rest @ ..] = &*row.arguments
+                && rest.iter().any(|(_, g)| g != first)
+            {
+                self.alternatives
+                    .extend(row.arguments.iter().map(|(id, _)| *id));
+            }
+            for (i, grant) in &row.arguments {
+                if row.arguments.len() > 1 {
+                    self.uses.entry(*i).or_default().push(self.site);
+                }
                 self.arguments.insert(*i);
                 if !grant.keys.is_empty() {
                     grants.insert(*i, grant.keys.as_ref());
                 }
             }
+            self.site += 1;
             for atom in &row.result {
                 if let Atom::Return(i, ..) = atom {
+                    if let Some(uses) = self.uses.get_mut(i) {
+                        uses.push(self.site);
+                    }
                     self.residual
                         .entry(*i)
                         .and_modify(|unique| *unique = false)
@@ -197,10 +215,11 @@ impl Names {
     }
 
     fn tail(&mut self, i: Id) -> String {
+        let i = self.cooccur.get(&i).copied().unwrap_or(i);
         self.tails
             .entry(i)
             .or_insert_with(|| {
-                let kind = if self.arguments.contains(&i) {
+                let kind = if self.arguments.contains(&i) && !self.alternatives.contains(&i) {
                     2
                 } else {
                     usize::from(self.consumers.contains(&i) && !self.inputs.contains(&i))
@@ -234,6 +253,33 @@ impl Names {
         self.granted(i, grant)
     }
 
+    // §7.3. Compare the positions of the residuals only for display.
+    // The masks, subtraction edges and activation slots stay independent.
+    fn alternatives(&mut self, args: &[(Id, Grant)]) -> String {
+        if let [(i, grant)] = args {
+            return self.argument(*i, grant);
+        }
+        let mut ordered: Vec<_> = args.iter().collect();
+        ordered.sort_by_key(|(i, grant)| (&grant.names, &self.uses[i]));
+        let mut first = HashMap::new();
+        for &(id, _) in &ordered {
+            let same = first.entry(&self.uses[id]).or_insert(*id);
+            if *same != *id && !self.inputs.contains(id) && !self.inputs.contains(same) {
+                self.cooccur.insert(*id, *same);
+            }
+        }
+        let mut parts: Vec<_> = ordered
+            .into_iter()
+            .map(|(id, g)| self.argument(*id, g))
+            .collect();
+        parts.sort();
+        parts.dedup();
+        if parts.len() == 1 {
+            return parts.pop().unwrap();
+        }
+        format!("_[{}]", parts.join("]["))
+    }
+
     fn row(&mut self, row: &[Atom]) -> String {
         if row.is_empty() {
             return String::new();
@@ -258,6 +304,7 @@ impl Names {
             }
         }
         items.sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
+        items.dedup();
         concrete.sort();
         concrete.dedup();
         items.extend(concrete);
@@ -363,9 +410,9 @@ impl Names {
                 } else {
                     arg
                 };
-                let arg = match (r.argument.as_deref(), r.result.as_slice()) {
-                    (Some((i, grant)), _) => {
-                        format!("{arg} [{}]", self.argument(*i, grant))
+                let arg = match (&*r.arguments, r.result.as_slice()) {
+                    (args, _) if !args.is_empty() => {
+                        format!("{arg} [{}]", self.alternatives(args))
                     }
                     (_, [Atom::Import(_, _, inputs)]) if !inputs.is_empty() => {
                         let mut names: Vec<_> = inputs.iter().map(|&i| self.tail(i)).collect();

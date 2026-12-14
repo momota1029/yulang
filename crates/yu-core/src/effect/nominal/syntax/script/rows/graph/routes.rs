@@ -46,7 +46,7 @@ impl Graph {
                 if pos {
                     outputs.push(a.latent);
                     if let Some(&action) = self.computations.get(&a.input) {
-                        inputs.push(action);
+                        inputs.extend_from_slice(self.paths(&action));
                     }
                 } else if !self.rows[a.latent].is_empty() {
                     inputs.push(a.latent);

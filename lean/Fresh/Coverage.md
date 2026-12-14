@@ -1242,6 +1242,31 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 構文木からの取り出し自体の正しさ、任意の VM 命令列との一致、値型の推論や
 負数を含む算術全体の意味はこの定理の範囲外である。
 
+[ScriptShared](ScriptShared.lean) は、弱い型変数に関数や積を渡した後の
+値の各位置と効果行に対して、同じ位置を使う箇所の対応表を受け取る。
+`linked` は両方向の辺と代入の一致が同値であることを示す。`principal` は
+値の下界と上界、符号付きの行の上界を同時に満たす解の存在を特徴付ける。
+`Report.exact` では、[Rust のモジュール全体の行グラフ](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/shared.rs)
+に具体的な操作だけを与えた場合に、出力の各操作が全解で必要かを検査する。
+対応表をソースから作る過程と、構造の各位置を選ぶ過程は仮定に残る。
+
+[ScriptAlternatives](ScriptAlternatives.lean) の `Branches.exact` は
+[Rust から取り出した経路ごとの許可と差分](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/branches.rs)
+を検査する。全経路で消える操作だけを差し引くと、各経路で保護と捕捉を
+行った後の残余の和になる（`Path.residual`）。対象は一つ以上の経路があり、
+各入力から結果まで行の依存が残る場合である。`cooccurrence` は、行の観測位置が
+一致することと、名前を共有しても任意の入力行について各位置の和が変わらない
+ことの同値を示す。表示と内部の行変数を区別する。
+
+`Branches.execution` は、独立した効果源がない各経路のグラフを
+`StateRows.Report` に戻し、選んだ経路の許可で実行した要求が合流後の行に
+収まると示す。腕の条件は `Program.Valid` で、浅い再開と複数回の再設置を含む。
+`Branches.correspondence` は、差し引いた操作に応答して毎回同じ handler を
+付け直し、正常値はそのまま返す場合を扱う。各経路と入力の計算を独立に選べるとき、
+任意の出力行が全実行の上界になることと、合流後の行を含むことが同値になる。
+必要性の証人は、ある経路で転送される要求を一つだけ起こす計算である。
+Rust からのグラフ抽出や分岐を実行する VM 命令列全体の正しさはこの検査に含まれない。
+
 [ScriptArithmetic](ScriptArithmetic.lean) は、公開型の引数と `Div.out` に
 任意の値の集合を与え、演算の引数と結果にどの集合が流れるかを調べる。
 `Report.principal` は、検査済みの各点で与えた上界を満たす制約解の存在と、

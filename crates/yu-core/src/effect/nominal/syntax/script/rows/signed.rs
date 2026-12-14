@@ -46,13 +46,15 @@ impl Scheme {
             let Ty::Arrow(_, row, result) = ty else {
                 return None;
             };
-            let mut now = if let Some((id, grant)) = row.argument.as_deref() {
+            for (id, grant) in &row.arguments {
                 let mask = &grant.permission;
                 let marks: Row = arg.iter().map(|m| enter(m, mask)).collect();
                 actions.insert(*id, (marks, mask));
-                Row::new()
-            } else {
+            }
+            let mut now = if row.arguments.is_empty() {
                 arg.clone()
+            } else {
+                Row::new()
             };
             for atom in &row.result {
                 match atom {

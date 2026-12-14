@@ -206,7 +206,7 @@ impl Driver<'_> {
                 self.box_functions(&mut v, site)?;
                 self.close_value(v, site)
             }
-            f if f.callable() => self.close_value(f, site),
+            f if f.dispatchable() => self.close_value(f, site),
             Data::Scalar(_, e) | Data::Inferred(e) => Ok(Port::Scalar(self.slot(e))),
             _ => Err(unsupported(site)),
         }

@@ -33,15 +33,25 @@ impl<'a> CallScope<'a> {
     }
 }
 
+// A C call can supply arguments past the last declared parameter.
+// Only the returned arrow knows which handler will evaluate this item.
+enum Actual {
+    Value(Data),
+    Computation(Node),
+}
+
 impl Driver<'_> {
     pub(super) fn c_call(&mut self, env: &mut Env, mut callee: Data, tail: &Node) -> Check<Data> {
-        if tail.first_child().is_none() {
-            return self.supply(env, callee, Data::unit(), tail);
+        if let Data::Handler(spec, bound) = callee {
+            return self.invoke_handler(env, spec, bound, &mut std::slice::from_ref(tail), tail);
         }
         if let Some(slot) = self.before_arguments(&callee, true) {
             return self.dispatch(slot, tail, |d, f| {
                 d.c_call(&mut env.clone(), callee.selected_target(f), tail)
             });
+        }
+        if tail.first_child().is_none() {
+            return self.supply(env, callee, Data::unit(), tail);
         }
         let call = Arguments::read(tail)?;
         let mut named = Fields::new();
@@ -51,30 +61,48 @@ impl Driver<'_> {
         // The inferred domain belongs to the whole call, even when a
         // particular target also accepts arbitrary first arguments.
         let mut inserted = call.named || plan == Some(true);
-        for (key, arg) in call.items {
-            if let Some(key) = key {
-                // Args.fields is left-biased. A hidden expression still runs.
-                let value = self.argument_value(env, arg)?;
-                named.entry(key).or_insert(value);
-            } else {
-                // Decide the formal slot before forcing a computation.
-                // Even a later named argument shifts the first position.
-                if optional && !inserted && positional.is_empty() && callee.computation(1).is_some()
-                {
-                    inserted = !self
-                        .record_argument(env, &arg)
-                        .ok_or_else(|| unsupported(&arg))?;
-                }
-                let index = positional.len() + usize::from(inserted);
-                let value = if let Some(ann) = callee.computation(index) {
-                    self.defer_argument(env, arg, &ann)?
+        {
+            let mut returned = callee.definition().and_then(|(def, start)| {
+                let arity = def.params.len();
+                let stages = def.inferred.get()?.computation_stages().skip(arity);
+                Some((arity - start, stages))
+            });
+            for (key, arg) in call.items {
+                if let Some(key) = key {
+                    // Args.fields is left-biased. A hidden expression still runs.
+                    let value = self.argument_value(env, arg)?;
+                    named.entry(key).or_insert(value);
                 } else {
-                    self.argument_value(env, arg)?
-                };
-                if optional && positional.is_empty() && !matches!(value, Data::Record(None, _)) {
-                    inserted = true;
+                    // Decide the formal slot before forcing a computation.
+                    // Even a later named argument shifts the first position.
+                    if optional
+                        && !inserted
+                        && positional.is_empty()
+                        && callee.computation(1).is_some()
+                    {
+                        inserted = !self
+                            .record_argument(env, &arg)
+                            .ok_or_else(|| unsupported(&arg))?;
+                    }
+                    let index = positional.len() + usize::from(inserted);
+                    if let Some((declared, stages)) = &mut returned
+                        && index >= *declared
+                        && stages.next() == Some(true)
+                    {
+                        positional.push(Actual::Computation(arg));
+                        continue;
+                    }
+                    let value = if let Some(ann) = callee.computation(index) {
+                        self.defer_argument(env, arg, &ann)?
+                    } else {
+                        self.argument_value(env, arg)?
+                    };
+                    if optional && positional.is_empty() && !matches!(value, Data::Record(None, _))
+                    {
+                        inserted = true;
+                    }
+                    positional.push(Actual::Value(value));
                 }
-                positional.push(value);
             }
         }
         // Only a nonempty C-style call can insert a leading empty record.
@@ -83,18 +111,32 @@ impl Driver<'_> {
             callee = self.supply(env, callee, Data::Record(None, Rc::new(named)), tail)?;
         }
         for x in positional {
-            callee = self.supply(env, callee, x, tail)?;
+            callee = match x {
+                Actual::Value(v) => self.supply(env, callee, v, tail)?,
+                Actual::Computation(node) => self.single_argument(env, callee, node, tail)?,
+            };
         }
         Ok(callee)
     }
 
     pub(super) fn single_call(&mut self, env: &mut Env, f: Data, tail: &Node) -> Check<Data> {
+        self.single_argument(env, f, single(tail)?, tail)
+    }
+
+    fn single_argument(&mut self, env: &mut Env, f: Data, node: Node, tail: &Node) -> Check<Data> {
+        if let Data::Handler(spec, bound) = f {
+            return self.handler_argument(env, spec, bound, tail, node);
+        }
         if let Some(slot) = self.before_arguments(&f, false) {
             return self.dispatch(slot, tail, |d, target| {
-                d.single_call(&mut env.clone(), f.selected_target(target), tail)
+                d.single_argument(
+                    &mut env.clone(),
+                    f.selected_target(target),
+                    node.clone(),
+                    tail,
+                )
             });
         }
-        let node = single(tail)?;
         let arg = if let Some(ann) = f.computation(0) {
             self.defer_argument(env, node, &ann)?
         } else {
@@ -110,6 +152,9 @@ impl Driver<'_> {
         left: Group<'_>,
         site: &Node,
     ) -> Check<Data> {
+        if let Data::Handler(spec, bound) = f {
+            return self.pipe_handler(env, spec, bound, site, left);
+        }
         if let Some(slot) = self.before_arguments(&f, false) {
             let saved = left.save();
             return self.dispatch(slot, site, |d, target| {
@@ -432,6 +477,9 @@ impl Data {
     }
 
     pub(super) fn needs_syntax(&self, c_style: bool) -> bool {
+        if matches!(self, Self::Handler(..)) {
+            return true;
+        }
         if !c_style {
             return matches!(
                 self.param(0),
@@ -451,6 +499,10 @@ impl Data {
                             ..
                         }
                     )
+                }) || def.inferred.get().is_some_and(|s| {
+                    s.computation_stages()
+                        .skip(def.params.len())
+                        .any(|deferred| deferred)
                 })
             })
     }

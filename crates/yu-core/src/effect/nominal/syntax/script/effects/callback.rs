@@ -106,15 +106,37 @@ impl Data {
     // checks and weak positions still belong to the enclosing callback.
     pub(in super::super) fn selected_target(&self, target: Data) -> Data {
         match self {
-            Self::Restricted(k, f) => Self::Restricted(*k, Rc::new(f.selected_target(target))),
+            Self::Restricted(k, f) => match f.selected_target(target) {
+                Self::Handler(spec, mut bound) => {
+                    Rc::make_mut(bound.get_or_insert_with(Rc::default))
+                        .weak
+                        .get_or_insert(*k);
+                    Self::Handler(spec, bound)
+                }
+                v => Self::Restricted(*k, Rc::new(v)),
+            },
             Self::Callback(c) => {
                 let mut next = (**c).clone();
                 next.callee = c.callee.selected_target(target);
+                if next.checks.is_empty()
+                    && let Self::Handler(spec, mut bound) = next.callee
+                {
+                    let caller = Env {
+                        visible: next.window.origin,
+                        ..Env::default()
+                    };
+                    Bound::protect_arms(&mut bound, &caller, next.window.mask);
+                    return Self::Handler(spec, bound);
+                }
                 Self::Callback(Rc::new(next))
             }
             Self::Closure(_) => target,
             _ => unreachable!("target_slot only descends through callable wrappers"),
         }
+    }
+
+    pub(in super::super) fn dispatchable(&self) -> bool {
+        self.callable() || matches!(self, Self::Handler(..))
     }
 
     pub(in super::super) fn callable(&self) -> bool {

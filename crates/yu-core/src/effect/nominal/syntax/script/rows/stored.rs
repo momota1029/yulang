@@ -113,7 +113,7 @@ impl Store {
         }
         // The closed projection has no additional formal parameters.
         // Each wrapper still introduces its own negative leaves.
-        g.shared = Slots::default();
+        g.close_shared();
         let operators: HashSet<_> = std::mem::take(&mut g.operators)
             .into_iter()
             .map(|(id, _, _)| id)
@@ -166,7 +166,7 @@ pub(super) fn inconsistent(site: &Node) -> Diagnostic {
 // distinguishes two evaluations of the same partial application.
 type Slot = (usize, Id);
 
-#[derive(Default, Clone)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct Slots {
     pub values: BTreeMap<Slot, Id>,
     pub tails: BTreeMap<Slot, Id>,
@@ -179,7 +179,7 @@ impl Slots {
 }
 
 impl Graph {
-    fn shared_value(&mut self, slot: Slot) -> Id {
+    pub(super) fn shared_value(&mut self, slot: Slot) -> Id {
         if let Some(&id) = self.shared.values.get(&slot) {
             return id;
         }
@@ -187,7 +187,7 @@ impl Graph {
         self.shared.values.insert(slot, id);
         id
     }
-    fn shared_tail(&mut self, slot: Slot) -> Id {
+    pub(super) fn shared_tail(&mut self, slot: Slot) -> Id {
         if let Some(&id) = self.shared.tails.get(&slot) {
             return id;
         }
@@ -209,46 +209,5 @@ impl Instance {
             Some(key) => g.shared_tail((key, id)),
             None => g.row(),
         })
-    }
-}
-
-#[derive(Debug)]
-pub(super) struct Captures {
-    pub values: Vec<(Slot, Id, Ty, Option<Bound>)>,
-    pub tails: Vec<(Slot, Id, Option<Grant>, Vec<Atom>)>,
-}
-
-impl Captures {
-    pub(super) fn open(&self, g: &mut Graph, instance: &mut Instance) {
-        // Tie every external variable before reading any edge. A
-        // dependency between two stored values can be cyclic.
-        for &(slot, local, _, upper) in &self.values {
-            let id = g.shared_value(slot);
-            instance.values.insert(local, id);
-            if let Some(b) = upper {
-                g.require(id, b);
-            }
-        }
-        for (slot, local, grant, _) in &self.tails {
-            let id = g.shared_tail(*slot);
-            instance.tails.insert(*local, id);
-            if let Some(grant) = grant {
-                g.opened.insert(id, grant.clone());
-            }
-        }
-        for (_, local, ty, _) in &self.values {
-            let target = instance.values[local];
-            if let Ty::Output(inputs, b) = ty
-                && inputs.is_empty()
-            {
-                g.supply(target, *b);
-            } else {
-                let source = instance.open(g, ty, true);
-                g.flow(source, target);
-            }
-        }
-        for (_, local, _, atoms) in &self.tails {
-            instance.open_row(g, atoms, None, instance.tails[local]);
-        }
     }
 }

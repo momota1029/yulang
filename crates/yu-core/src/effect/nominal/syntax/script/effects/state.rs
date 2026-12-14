@@ -135,21 +135,47 @@ impl Driver<'_> {
         site: &Node,
         left: Group<'_>,
     ) -> Check<Data> {
+        self.handler_item(env, spec, bound, site, Action::Pipe(left, site.clone()))
+    }
+
+    pub(in super::super) fn handler_argument(
+        &mut self,
+        env: &mut Env,
+        spec: Rc<Template>,
+        bound: Option<Rc<Bound>>,
+        site: &Node,
+        node: Node,
+    ) -> Check<Data> {
+        self.handler_item(env, spec, bound, site, Action::Argument(node))
+    }
+
+    fn handler_item(
+        &mut self,
+        env: &mut Env,
+        spec: Rc<Template>,
+        bound: Option<Rc<Bound>>,
+        site: &Node,
+        item: Action<Group<'_>>,
+    ) -> Check<Data> {
         let entry = spec.queue.is_some() && bound.is_none();
         let mut b = Bound::enter(bound, env);
         if b.next == spec.parameters.action {
             b.computation = self.advance_weak(&mut b.weak);
             b.next += 1;
             if !entry && b.next <= spec.parameters.others.len() {
-                b.delayed = Some((
-                    Action::Pipe(Rc::new(left.save()), site.clone()),
-                    Rc::new(env.clone()),
-                ));
+                let saved = match item {
+                    Action::Argument(n) => Action::Argument(n),
+                    Action::Pipe(group, site) => Action::Pipe(Rc::new(group.save()), site),
+                };
+                b.delayed = Some((saved, Rc::new(env.clone())));
                 return Ok(Data::Handler(spec, Some(Rc::new(b))));
             }
-            return self.finish_handler(env, spec, b, Some(Action::Pipe(left, site.clone())), site);
+            return self.finish_handler(env, spec, b, Some(item), site);
         }
-        let value = self.group(env, left, site)?.protected(env);
+        let value = match item {
+            Action::Argument(n) => self.argument_value(env, n)?,
+            Action::Pipe(group, _) => self.group(env, group, site)?.protected(env),
+        };
         self.state_argument(env, &spec, &mut b, value, site)?;
         if b.next <= spec.parameters.others.len() {
             return Ok(Data::Handler(spec, Some(Rc::new(b))));

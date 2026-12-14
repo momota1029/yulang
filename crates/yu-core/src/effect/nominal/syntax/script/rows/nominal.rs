@@ -69,11 +69,15 @@ impl Scheme {
             #[cfg(test)]
             state_report: None,
             #[cfg(test)]
+            shared_report: None,
+            #[cfg(test)]
+            branches_report: None,
+            #[cfg(test)]
             arithmetic_report: None,
             ty: Ty::Arrow(
                 Box::new(a),
                 ArrowRows {
-                    argument: None,
+                    arguments: Box::default(),
                     result: vec![],
                 },
                 Box::new(b),

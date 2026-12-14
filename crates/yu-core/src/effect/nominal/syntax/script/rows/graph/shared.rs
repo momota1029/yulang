@@ -1,0 +1,307 @@
+//! §4.7. A weak variable may first acquire structure in a *later*
+//! component. Keep the addresses of its leaves and both sorts of
+//! effect row. Sharing only the outer head loses those correlations.
+use super::*;
+use project::Boundary;
+use std::collections::BTreeSet;
+
+#[derive(Debug)]
+pub(in super::super) struct Captures {
+    roots: stored::Slots,
+    shapes: Vec<(Id, Shape)>,
+    values: Vec<(Id, Ty, Option<Bound>)>,
+    tails: Vec<(Id, Option<Grant>, Vec<Atom>)>,
+}
+
+#[derive(Default)]
+pub(super) struct Ports {
+    shapes: Vec<(Id, Shape)>,
+    pub(super) leaves: Vec<Id>,
+    pub(super) rows: Vec<Id>,
+    products: HashSet<Id>,
+}
+
+#[derive(Debug)]
+enum Shape {
+    Arrow {
+        input: Id,
+        output: Id,
+        latent: Id,
+        actions: Box<[Id]>,
+        called: bool,
+    },
+    List(Id),
+    Variant(Head, Id),
+    Product(Product<Id>, BTreeSet<Field>, BTreeSet<Field>),
+}
+
+impl Ports {
+    pub(super) fn new(g: &Graph) -> Self {
+        let mut ports = Self::default();
+        if g.shared.is_empty() {
+            return ports;
+        }
+        ports.rows.extend(g.shared.tails.values().copied());
+        let mut pending: Vec<_> = g.shared.values.values().copied().collect();
+        let mut seen = HashSet::new();
+        while let Some(i) = pending.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            let shape = if let Some(a) = g.ports[i].arrow {
+                let actions: Box<[Id]> = g
+                    .computations
+                    .get(&a.input)
+                    .map(|id| g.paths(id).into())
+                    .unwrap_or_default();
+                pending.extend([a.input, a.output]);
+                ports.rows.push(a.latent);
+                ports.rows.extend_from_slice(&actions);
+                Shape::Arrow {
+                    input: a.input,
+                    output: a.output,
+                    latent: a.latent,
+                    actions,
+                    called: g.ports[i].needs_arrow,
+                }
+            } else if let Some(&center) = g.lists.get(&i) {
+                pending.push(center);
+                Shape::List(center)
+            } else if let Some((head, item)) = g.variants.get(&i) {
+                pending.push(*item);
+                Shape::Variant(head.clone(), *item)
+            } else if let Some(fields) = g.products.get(&i) {
+                ports.products.insert(i);
+                pending.extend(fields.values().copied());
+                let required = fields
+                    .keys()
+                    .filter(|k| g.requires(i, k) || product::tuple(fields))
+                    .cloned()
+                    .collect();
+                Shape::Product(
+                    fields.clone(),
+                    required,
+                    g.optional.get(&i).cloned().unwrap_or_default(),
+                )
+            } else {
+                ports.leaves.push(i);
+                continue;
+            };
+            ports.shapes.push((i, shape));
+        }
+        ports.rows.sort_unstable();
+        ports.rows.dedup();
+        ports
+    }
+}
+
+impl Graph {
+    // Only the final module solution fixes a weak variable's domain.
+    // Width has already removed fields absent from some producer.
+    pub(in super::super) fn close_shared(&mut self) {
+        for (id, shape) in Ports::new(self).shapes {
+            match shape {
+                Shape::Variant(..) => {
+                    self.enum_sites.entry(id).or_insert(true);
+                }
+                Shape::Product(fields, _, optional) => {
+                    self.required
+                        .entry(id)
+                        .or_default()
+                        .extend(fields.into_keys().filter(|key| !optional.contains(key)));
+                }
+                _ => (),
+            }
+        }
+        self.shared = stored::Slots::default();
+        self.shared_fields.clear();
+    }
+}
+
+impl Ports {
+    // Keep the whole origin across a forwarding chain. A later use
+    // may narrow the set of fields guaranteed by a weak record.
+    pub(super) fn record_source(&self, g: &Graph, mut id: Id) -> Option<Id> {
+        if self.products.is_empty() {
+            return None;
+        }
+        for _ in 0..=g.product_inputs.len() {
+            if self.products.contains(&id) {
+                return Some(id);
+            }
+            let [source] = g.product_inputs.get(&id)?.as_slice() else {
+                return None;
+            };
+            id = *source;
+        }
+        None
+    }
+}
+
+impl Boundary {
+    pub(super) fn capture(&mut self, g: &Graph) -> Box<Captures> {
+        let ports = std::mem::take(&mut self.shared);
+        let values = ports
+            .leaves
+            .into_iter()
+            .map(|id| {
+                let mut input = self.read(g, id, true);
+                if let Ty::Output(sources, _) = &mut input {
+                    sources.retain(|&v| v != id);
+                }
+                (id, input, g.ports[id].upper)
+            })
+            .collect();
+        let tails = ports
+            .rows
+            .into_iter()
+            .map(|id| {
+                let mut atoms = self.row(g, id);
+                atoms.retain(|a| !matches!(a, Atom::Return(i,..) if *i == id));
+                (id, g.contract(id).cloned(), atoms)
+            })
+            .collect();
+        Box::new(Captures {
+            roots: g.shared.clone(),
+            shapes: ports.shapes,
+            values,
+            tails,
+        })
+    }
+}
+
+impl Captures {
+    pub(in super::super) fn open(&self, g: &mut Graph, instance: &mut Instance) {
+        // Bind every coordinate before replaying any edges, including
+        // those from a sibling callback or a mutually recursive use.
+        for (&slot, &local) in &self.roots.values {
+            instance.values.insert(local, g.shared_value(slot));
+        }
+        for (&slot, &local) in &self.roots.tails {
+            instance.tails.insert(local, g.shared_tail(slot));
+        }
+        let mut inputs = HashMap::new();
+        for (id, shape) in &self.shapes {
+            let mut target = instance.values[id];
+            // Distinct shapes at two sites need an ordinary shape
+            // equation. Never install two heads on the same port.
+            let compatible = match shape {
+                Shape::Arrow { .. } => g.is_arrow(target),
+                Shape::List(_) => g.lists.contains_key(&target),
+                Shape::Variant(head, _) => g
+                    .variants
+                    .get(&target)
+                    .is_some_and(|(h, _)| h.owner == head.owner),
+                Shape::Product(..) => g.products.contains_key(&target),
+            };
+            if !compatible && !g.leaf(target) {
+                let witness = g.port();
+                g.flow(witness, target);
+                target = witness;
+            }
+            match shape {
+                Shape::Arrow {
+                    input,
+                    output,
+                    latent,
+                    actions,
+                    called,
+                } => {
+                    let a = g.materialize(target);
+                    g.ports[target].needs_arrow |= *called;
+                    instance.bind_child(g, *input, a.input);
+                    instance.bind_child(g, *output, a.output);
+                    instance.tails.insert(*latent, a.latent);
+                    #[cfg(test)]
+                    g.shared_rows.push((target, a.latent));
+                    for &r in actions {
+                        let row = *instance.tails.entry(r).or_insert_with(|| g.row());
+                        g.add_action(a.input, row);
+                        inputs.insert(*latent, a.input);
+                    }
+                }
+                Shape::List(center) => {
+                    let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
+                    g.lists.insert(target, item);
+                    g.list_sites.insert(target, true);
+                    instance.bind_child(g, *center, item);
+                    instance.lists.insert(*center, item);
+                }
+                Shape::Variant(head, local) => {
+                    let item = if let Some((_, item)) = g.variants.get(&target) {
+                        *item
+                    } else {
+                        let item = g.port();
+                        g.variants.insert(target, (head.clone(), item));
+                        g.enum_sites.insert(target, true);
+                        item
+                    };
+                    instance.bind_child(g, *local, item);
+                }
+                Shape::Product(fields, required, optional) => {
+                    let mut items = Product::new();
+                    for (key, &local) in fields {
+                        let address = (target, key.clone());
+                        let child = if let Some(&p) = g.shared_fields.get(&address) {
+                            p
+                        } else {
+                            let p = g.port();
+                            g.shared_fields.insert(address, p);
+                            p
+                        };
+                        instance.bind_child(g, local, child);
+                        items.insert(key.clone(), child);
+                    }
+                    let demand = g.port();
+                    g.product(
+                        demand,
+                        items
+                            .iter()
+                            .filter(|(k, _)| required.contains(*k) || optional.contains(*k))
+                            .map(|(k, &v)| (k.clone(), v))
+                            .collect(),
+                        false,
+                    );
+                    if !optional.is_empty() {
+                        g.optional.insert(demand, optional.clone());
+                    }
+                    g.flow(target, demand);
+                    let witness = g.port();
+                    g.product(witness, items, true);
+                    g.flow(witness, target);
+                }
+            }
+        }
+        for (local, grant, _) in &self.tails {
+            if let Some(grant) = grant {
+                g.opened.insert(instance.tails[local], grant.clone());
+            }
+        }
+        for (local, ty, upper) in &self.values {
+            let target = instance.values[local];
+            if let Some(b) = upper {
+                g.require(target, *b);
+            }
+            if let Ty::Output(inputs, b) = ty
+                && inputs.is_empty()
+            {
+                g.supply(target, *b);
+            } else {
+                let source = instance.open(g, ty, true);
+                g.flow(source, target);
+            }
+        }
+        for (local, _, atoms) in &self.tails {
+            instance.open_row(g, atoms, inputs.get(local).copied(), instance.tails[local]);
+        }
+    }
+}
+
+impl Instance {
+    // Two invariant list paths can meet at the same center.
+    fn bind_child(&mut self, g: &mut Graph, local: Id, child: Id) {
+        let other = *self.values.entry(local).or_insert(child);
+        g.flow(other, child);
+        g.flow(child, other);
+    }
+}

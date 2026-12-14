@@ -42,9 +42,13 @@ pub struct Scheme {
     #[cfg(test)]
     state_report: Option<Box<str>>,
     #[cfg(test)]
+    shared_report: Option<Box<str>>,
+    #[cfg(test)]
+    branches_report: Option<Box<str>>,
+    #[cfg(test)]
     arithmetic_report: Option<Box<str>>,
     stored: Option<usize>,
-    captures: Option<Box<stored::Captures>>,
+    captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,
     folds: Vec<Fold>,
     arithmetic: Vec<Requirement>,
@@ -98,7 +102,7 @@ struct Head {
 struct ArrowRows {
     // An explicit computation is available at this stage. It may be
     // consumed at a later one, or never occur in the result.
-    argument: Option<Box<(Id, Grant)>>,
+    arguments: Box<[(Id, Grant)]>,
     result: Vec<Atom>,
 }
 
@@ -218,7 +222,7 @@ impl Scheme {
             return false;
         };
         vars == &[*i]
-            && row.argument.is_none()
+            && row.arguments.is_empty()
             && row.result.is_empty()
             && self.template.is_none()
             && self.folds.is_empty()
@@ -285,6 +289,17 @@ impl Scheme {
             current = rest;
         }
         matches!(current,Ty::Arrow(input,_,_) if matches!(&**input,Ty::Product(_,layout) if layout.auto))
+    }
+
+    pub(super) fn computation_stages(&self) -> impl Iterator<Item = bool> + '_ {
+        let mut current = &self.ty;
+        std::iter::from_fn(move || {
+            let Ty::Arrow(_, row, rest) = current else {
+                return None;
+            };
+            current = rest;
+            Some(!row.arguments.is_empty())
+        })
     }
 
     fn instantiate(&self, g: &mut Graph) -> Id {
@@ -358,9 +373,16 @@ impl Instance {
                     let r = self.tail(g, *i);
                     // This arrow can itself be passed to another
                     // higher-order function as its consumer.
-                    if !removed.is_empty() && input.and_then(|i| g.computations.get(&i)) == Some(&r)
+                    if let Some(action) = input.and_then(|i| g.computations.get(&i))
+                        && g.paths(action).contains(&r)
                     {
-                        g.handlers.insert(latent, (r, removed.clone()));
+                        g.handlers
+                            .entry(latent)
+                            .and_modify(|(origin, keys)| {
+                                *origin = *action;
+                                keys.retain(|k| removed.binary_search(k).is_ok());
+                            })
+                            .or_insert_with(|| (*action, removed.clone()));
                     }
                     if let Some(plan) = plan {
                         self.replay(g, plan, r, latent);
@@ -485,9 +507,9 @@ impl Instance {
                 let input = self.open(g, dom, !pos);
                 let output = self.open(g, cod, pos);
                 let latent = g.row();
-                if let Some((i, grant)) = row.argument.as_deref() {
+                for (i, grant) in &row.arguments {
                     let r = self.tail(g, *i);
-                    g.computations.insert(input, r);
+                    g.add_action(input, r);
                     g.opened.insert(r, grant.clone());
                 }
                 self.open_row(g, &row.result, Some(input), latent);

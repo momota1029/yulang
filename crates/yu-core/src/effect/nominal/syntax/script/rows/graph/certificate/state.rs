@@ -24,7 +24,10 @@ impl Graph {
             if !matches!(arg.as_ref(), Ty::Input(..)) {
                 return None;
             }
-            if let Some((id, grant)) = row.argument.as_deref() {
+            if row.arguments.len() > 1 {
+                return None;
+            }
+            if let Some((id, grant)) = row.arguments.first() {
                 let Permission::Only(allowed) = &grant.permission else {
                     return None;
                 };

@@ -90,7 +90,7 @@ impl Driver<'_> {
                 a @ (Data::Symbol(..) | Data::Variant(..)),
                 b @ (Data::Symbol(..) | Data::Variant(..)),
             ) => self.join_boxed(branch, a, b, site),
-            (a, b) if a.callable() && b.callable() => self.join_boxed(branch, a, b, site),
+            (a, b) if a.dispatchable() && b.dispatchable() => self.join_boxed(branch, a, b, site),
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.len() != b.len() {
                     return Err(mismatch(site));
