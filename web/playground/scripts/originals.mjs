@@ -118,10 +118,28 @@ const iterations = ["[3,1,3]", "(2..4)", "(2..<4)", "[]", "[true,false]"].map(
     xs => [gather + "results " + xs, [scheme]]);
 iterations.push([gather + "our pair xs ys = (results xs, results ys)\npair [1] [false]",
     [scheme, ["pair", "'a -> 'b -> (list 'c, list 'd) where 'a: Fold(item = 'c), 'b: Fold(item = 'd)"]]]);
-for (const [source, types] of iterations) {
+// The older lightweight library needs the explicit import on references
+// to branch and reject. Compare tags including the new qualification.
+const search = "use std::control::nondet::*\n";
+const first = [["first", "'a [nondet, 'r] -> ['r] opt 'a"]];
+const saved = [
+    [search + "our first (x:[nondet] _) = nondet::once x\nfirst (if nondet::branch(): 7 else: 9)", first],
+    [search + "our first (x:[nondet] _) = x.once\nfirst (if nondet::branch(): (if nondet::branch(): nondet::reject() else: 5) else: 6)", first],
+    [search + "our first (x:[nondet] _) = once x\nfirst (if nondet::branch(): nondet::reject() else: nondet::reject())", first],
+    [search + "our front (xs:[nondet] _) = (each xs).once\nfront (if nondet::branch(): [] else: [7,8])",
+        [["front", "'a [nondet, 'r] -> ['r] opt 'b where 'a: Fold(item = 'b)"]]],
+    ...["[1,2]", "[]", "(2..<5)", "[true,false]"].map(xs =>
+        ["our front xs = (each xs).once\nfront " + xs, [["front", "'a -> opt 'b where 'a: Fold(item = 'b)"]]]),
+].map(([source, types]) => [source, types, "opt::"]);
+const constructors = [
+    ["enum maybe 'a = gone | present 'a\nour f x = maybe::present x\nour g x = if x: f 7 else: maybe::gone\ng true",
+        [["f", "'a -> maybe 'a"], ["g", "bool -> maybe int"]], "maybe::"],
+];
+const probes = [...iterations, ...saved, ...constructors];
+for (const [source, types, prefix = ""] of probes) {
     const baseline = old.run(source, "en");
     assert.equal(baseline.ok, true, source);
-    const values = baseline.results.map(r => r.value);
+    const values = baseline.results.map(r => prefix + r.value);
     const result = JSON.parse(playground.run(source));
     assert.equal(result.error, null, source);
     assert.deepEqual(result.roots, values, source);
@@ -131,7 +149,7 @@ for (const [source, types] of iterations) {
     assert.equal(run(["check", "--types"]), types.map(([k, v]) => k + ": " + v + "\n").join(""), source);
 }
 playground.free();
-console.log("Iteration:", iterations.length, "Yulang2 values and Yulang3 public schemes checked");
+console.log("Iteration and enums:", probes.length, "Yulang2 values and Yulang3 public schemes checked");
 
 // These standalone scripts need no file imports. Require a checked
 // outcome for every original, including the open-ended search.
