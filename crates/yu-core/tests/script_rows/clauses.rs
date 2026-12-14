@@ -11,6 +11,86 @@ act log:
 ";
 
 #[test]
+fn recursive_handlers_keep_the_raw_continuation_and_reinstall_only_explicitly() {
+    let src = "act ask:
+    our get: () -> int
+our once (x:[ask] _) = catch x:
+    ask::get(), k -> k 7
+our loop (x:[ask] _) = catch x:
+    ask::get(), k -> loop (k 7)
+our a () = once (ask::get() + ask::get())
+our b () = loop (ask::get() + ask::get())
+catch a(): ask::get(), k -> k 2
+b()";
+    let handler = "'a ['r[ask]] -> ['r] 'a";
+    check(
+        src,
+        &[
+            ("once", handler),
+            ("loop", handler),
+            ("a", "() -> [ask] int"),
+            ("b", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["9", "14"]);
+
+    // Both continuations feed the same recursive input, independently.
+    let src = "act ask:
+    our get: () -> int
+our loop (x:[ask] _) = catch x:
+    ask::get(), k -> ({my _ = loop (k 7); loop (k 3)})
+our test () = loop (ask::get() + ask::get())
+test()";
+    check(src, &[("loop", handler), ("test", "() -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["6"]);
+}
+
+#[test]
+fn reopening_a_recursive_handler_preserves_other_keys_and_protected_requests() {
+    let src = r#"act ask:
+    our get: () -> int
+    our post: () -> int
+our loop (x:[ask] _) = catch x:
+    ask::get(), k -> loop (k 7)
+our wrap () = loop (ask::get() + ask::get())
+our post () = loop (ask::get() + ask::post())
+our hidden f = loop (f())
+our direct () = hidden (\x -> ask::get())
+our visible (f: _ -> [ask] _) = loop (f())
+our seen () = visible (\x -> ask::get())
+wrap()
+catch post(): ask::post(), k -> k 3
+catch direct(): ask::get(), k -> k 9
+seen()"#;
+    check(
+        src,
+        &[
+            ("loop", "'a ['r[ask]] -> ['r] 'a"),
+            ("wrap", "() -> int"),
+            ("post", "() -> [ask] int"),
+            ("hidden", "(() -> ['e] 'a) -> ['e] 'a"),
+            ("direct", "() -> [ask] int"),
+            ("visible", "(() -> ['e[ask]] 'a) -> ['e] 'a"),
+            ("seen", "() -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["14", "10", "9", "7"]
+    );
+    for name in ["direct", "post"] {
+        let bad = src.replace(&format!("{name} () ="), &format!("{name} () : [] int ="));
+        let e = Prelude::standard()
+            .unwrap()
+            .compile_script(bad.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(e.cause, Cause::InconsistentTypes);
+        assert_eq!(&bad[e.range], "[]");
+    }
+}
+
+#[test]
 fn operation_coverage_is_per_arm_and_normal_coverage_is_collective() {
     let src = &format!(
         "{OPS}our part x = catch ask::choose x:

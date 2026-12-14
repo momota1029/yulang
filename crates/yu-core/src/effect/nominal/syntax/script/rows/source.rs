@@ -440,18 +440,22 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn global(&mut self, value: &Data) -> Option<Id> {
-        match value {
-            Data::Function(f) => {
-                if let Some(id) = self.locals.get(&Rc::as_ptr(f)) {
-                    Some(*id)
-                } else {
-                    let Some(s) = f.inferred.get() else {
-                        self.schedule.defer(self.owner, Rc::as_ptr(f));
-                        return None;
-                    };
-                    Some(s.instantiate(self.g))
-                }
+        // An explicit reinstallation in an arm is an ordinary back
+        // edge to the SCC's function. Its computation parameter takes
+        // the raw continuation row. Never inline the arm recursively.
+        if let Some(f) = value.row_definition()
+            && (matches!(value, Data::Function(_)) || f.recursive.get())
+        {
+            if let Some(&id) = self.locals.get(&Rc::as_ptr(f)) {
+                return Some(id);
             }
+            let Some(s) = f.inferred.get() else {
+                self.schedule.defer(self.owner, Rc::as_ptr(f));
+                return None;
+            };
+            return Some(s.instantiate(self.g));
+        }
+        match value {
             Data::Handler(spec, None) if !self.in_arm => {
                 let h = self.d.effects.catalog.row_handler(spec)?;
                 let value = self.g.port();
@@ -574,6 +578,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if !self.in_arm
             && parts.len() == 1
             && let Data::Handler(spec, None) = value
+            && !spec.definition.as_ref().is_some_and(|f| f.recursive.get())
         {
             let h = self.d.effects.catalog.row_handler(spec)?;
             let arg = parts.next()?;

@@ -298,6 +298,30 @@ shallow: bool -> [ask] int
 呼び出し元から保護された要求は、内側の guard を評価せずに外へ転送する。
 行の上界には実行されない guard の効果も含みうる。
 
+再帰する handler では、腕からの呼び出しを同じ再帰グループの計算引数と戻り値に結ぶ。
+
+```yulang
+act ask:
+    our get: () -> int
+our once (x:[ask] _) = catch x:
+    ask::get(), k -> k 7
+our loop (x:[ask] _) = catch x:
+    ask::get(), k -> loop (k 7)
+our a () = once (ask::get() + ask::get())
+our b () = loop (ask::get() + ask::get())
+catch a(): ask::get(), k -> k 2
+b()
+```
+
+`once` と `loop` はどちらも `'a ['r[ask]] -> ['r] 'a` と表示する。
+捕捉済みの操作は型スキーム内に残る。`a` は `() -> [ask] int` で、二度目の
+`get` が外側に届くので結果は `9` になる。`b` は `() -> int` で、掛け直した
+`loop` が二度目も受け取り `14` になる。どちらも保護された `get` は転送する。
+再帰の戻り値をリストとして連結する `nondet::list` 型の handler は
+実行できるが、一般のソースからその公開型を推論する部分は未対応。
+[二択と失敗を扱う制約表の証明](../lean/Fresh/ScriptCollect.lean)は
+この表からの行推論とリストの要素型を扱う。
+
 [テスト](../crates/yu-core/tests/script_rows/clauses.rs)では、第一級の handler、
 effect method、組と必須フィールドのレコードを渡す操作も扱う。
 [Lean の実行例](../lean/Fresh/ScriptClauseExamples.lean)も guard を二度再開する。
