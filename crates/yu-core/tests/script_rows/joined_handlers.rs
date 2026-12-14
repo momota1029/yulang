@@ -122,6 +122,28 @@ my outside(x:[a] _)=catch x: a::get(),k -> k 10
 }
 
 #[test]
+fn a_pure_named_selector_keeps_the_full_row_of_the_strict_path() {
+    for (on, value) in [("true", "4"), ("false", "10")] {
+        let src = format!(
+            "{DEFS}my id x=x
+my choose ()={on}
+our h {{on=true}}=if on: ha else: id
+our g ()=h(a::get(), on=choose())
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+outside (g ())"
+        );
+        check(
+            &src,
+            &[
+                ("h", "{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a"),
+                ("g", "() -> [a] int"),
+            ],
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), [value]);
+    }
+}
+
+#[test]
 fn a_later_named_selector_can_resume_with_each_kind_of_target() {
     for (choice, roots) in [
         ("if on: ha else: id", "410"),
