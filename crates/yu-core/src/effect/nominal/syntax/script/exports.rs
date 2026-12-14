@@ -70,14 +70,16 @@ pub(super) fn snapshot(item: &Node, env: &Env, public: &mut Vec<(String, Data)>)
     }
 }
 
-pub(super) fn project(public: Vec<(String, Data)>, library: &Library) -> Vec<(String, Projection)> {
+pub(super) fn project(
+    public: Vec<(String, Data)>,
+    library: &Library,
+    stored: &rows::Store,
+) -> Vec<(String, Projection)> {
     public
         .into_iter()
         .map(|(name, value)| {
             let p = match &value {
-                _ if let Some(s) = value.row_definition().and_then(|f| f.inferred.get()) => {
-                    Projection::Open(s.clone())
-                }
+                _ if let Some(s) = stored.public(&value) => Projection::Open(s),
                 Data::Function(f) => library
                     .entry(&name, &f.body)
                     .map_or(Projection::Unknown, Projection::Function),

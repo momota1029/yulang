@@ -78,13 +78,17 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
     proof.push_str("namespace StateChecks\n");
     proof.push_str(OBSERVER);
     let cases = [
-        ("k n", "99"),
-        ("h(k 1, n*10+1) + h(k 2, n*10+2) + n", "n"),
-        ("ask::get()", "99"),
-        ("n", "99"),
-        ("h(k n, n+1) + k 7", "n"),
+        ("k n", "k n", "99"),
+        (
+            "h(k 1, n*10+1) + h(k 2, n*10+2) + n",
+            "h(n*10+1, k 1) + h(n*10+2, k 2) + n",
+            "n",
+        ),
+        ("ask::get()", "ask::get()", "99"),
+        ("n", "n", "99"),
+        ("h(k n, n+1) + k 7", "h(n+1, k n) + k 7", "n"),
     ];
-    for (i, (arm, value)) in cases.into_iter().enumerate() {
+    for (i, (arm, stored_arm, value)) in cases.into_iter().enumerate() {
         let src = format!(
             "act ask:
     our get: () -> int
@@ -124,6 +128,67 @@ outer (h(ask::get()+ask::get(),2))"
             b"1\n" => true,
             _ => panic!("{src}"),
         };
+        // Partially apply the state first, then supply the computation
+        // in a separate SCC. Check both the observed exit and its row.
+        let stored_src = format!(
+            "act ask:
+    our get: () -> int
+our h(n: int, x: [ask] _) = catch x:
+    ask::get(), k -> {stored_arm}
+    v -> {value}
+act other:
+    our read: () -> int
+our read () = other::read()
+our saved = h 2
+our invoke () = saved (ask::get()+ask::get())
+our alias = saved
+our peer () = alias (other::read())
+my outer(x: [ask] _) = catch x: ask::get(), j -> {{say 1; outer (j 22)}}
+outer (invoke ())"
+        );
+        let stored = prelude.compile_script(stored_src.as_str().into()).unwrap();
+        let mut events = Vec::new();
+        assert_eq!(stored.run(&mut events, 128).unwrap(), roots);
+        assert_eq!(events, out);
+        let [
+            (_, h),
+            (_, read),
+            (_, saved),
+            (_, invoke),
+            (_, alias),
+            (_, peer),
+        ] = stored.schemes()
+        else {
+            panic!("{stored_src}")
+        };
+        let stored_graph = h.state_report.as_ref().unwrap();
+        let mut actual = invoke.activate(&[], &[Row::new()]).unwrap().steps.remove(0);
+        let foreign = read.activate(&[], &[Row::new()]).unwrap().steps.remove(0);
+        assert_eq!(foreign.len(), 1);
+        assert_eq!(
+            peer.activate(&[], &[Row::new()]).unwrap().steps,
+            std::slice::from_ref(&actual)
+        );
+        assert_eq!(
+            alias
+                .activate(&[], std::slice::from_ref(&foreign))
+                .unwrap()
+                .steps,
+            std::slice::from_ref(&actual)
+        );
+        assert_eq!(
+            saved
+                .activate(&[], &[Row::from([m.clone()])])
+                .unwrap()
+                .steps,
+            std::slice::from_ref(&actual)
+        );
+        let other = foreign.into_iter().next().unwrap();
+        assert!(actual.remove(&other));
+        let read = (other.parent, other.op);
+        assert_ne!(get, read);
+        assert!(actual.is_empty() || actual == Row::from([m]));
+        let residual = !actual.is_empty();
         writeln!(proof, "def pair{i} : StateRows.Report × StateRows.Source.Decl := {graph}
 def g{i} := pair{i}.1
 def h{i} := pair{i}.2
@@ -139,6 +204,32 @@ theorem run{i} {{n : Nat}} (q : Row n) (t : Trace n Nat) (s : Nat) (ht : safe q 
   h{i}.execution g{i} graph{i} arms{i} q s t ht
 theorem answer{i} : observe get{i} (h{i}.interpret g{i} 2 (twice get{i})) =
     some ({forwarded},{v}) := by rfl
+def saved{i} : StateRows.Report × StateRows.Source.Decl := {stored_graph}
+theorem savedGraph{i} : saved{i}.1.check = true := by decide +kernel
+theorem savedArms{i} : saved{i}.2.check saved{i}.1 = true := by decide +kernel
+example : saved{i}.2 = h{i} := by rfl
+theorem use{i} {{n : Nat}} {{ι : Type}} (rows : ι → Row n) (i : ι) (s : Nat)
+    (t : Trace n Nat) (ht : safe (rows i) t) :
+    safe (saved{i}.1.forced saved{i}.1.result (shared rows)) (saved{i}.2.interpret saved{i}.1 s t) :=
+  saved{i}.2.stored saved{i}.1 savedGraph{i} savedArms{i} rows i s t ht
+theorem residual{i} (x : Mark 0) :
+    saved{i}.1.forced saved{i}.1.result (fun o => o = raw get{i} ∨ o = raw (key {read:?})) x ↔
+      ({residual} = true ∧ x = raw get{i}) ∨ x = raw (key {read:?}) := by
+  rw [StateRows.Report.exact _ savedGraph{i}]
+  have distinct : (raw (key {read:?}) : Mark 0) ≠ raw get{i} := by
+    intro eq
+    have := congrArg Mark.key eq
+    contradiction
+  have keep : (x = raw (key {read:?}) ∧ x ≠ raw get{i}) ↔ x = raw (key {read:?}) :=
+    ⟨And.left,fun e => ⟨e,fun h => distinct (e.symm.trans h)⟩⟩
+  simp [StateRows.Report.projected,saved{i},get{i},key] at keep ⊢
+  all_goals simp [or_and_right]
+  all_goals first | exact keep | exact (or_congr (and_iff_left_of_imp keep) Iff.rfl).trans or_comm
+theorem savedAnswer{i} : observe get{i} (saved{i}.2.interpret saved{i}.1 2 (twice get{i})) =
+    some ({forwarded},{v}) := by rfl
+#print axioms use{i}
+#print axioms residual{i}
+#print axioms savedAnswer{i}
 #print axioms run{i}
 #print axioms answer{i}").unwrap();
     }

@@ -1226,9 +1226,19 @@ arm の連続領域に配置する。`staged` は転送元を領域外に退避�
 できる。`Expr.correct` と `Decl.correspondence` は直接評価と `Code` への変換後の
 実行の一致を示す。`Decl.execution` は式と行グラフの検査から直接評価の行を導く。
 
+[ScriptStored](ScriptStored.lean) は、計算で得た一つの handler を複数の箇所で
+使う場合に、各箇所の入力行を共有する。`Report.shared_exact` は、共有後の結果が
+各箇所の結果と腕で発生する要求の和であることを示す。使う箇所が空でも腕の要求は
+残る。一つ以上の箇所があるとき、`Report.shared_least` は共有後の結果が各箇所の
+結果の最小上界であることを示す。`Source.Decl.stored` は任意の一箇所での有限の
+実行をこの行で制限する。対象は前段と同じ宣言で、行の重みや利用箇所数に上限はない。
+
 テストでは [Rust の構文木から取り出した腕](../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/state.rs)
 と[同じ宣言の行グラフ](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/state.rs)
 を Lean で検査し、外側への要求の有無と戻り値を VM と照合する。
+状態引数を先に渡した場合は、別名から別の親の要求を渡す未実行の関数も含めて
+二つの公開型の結果行を検査する。どの別名が同じ変数を指すかの判定や、Rust の
+全宣言から共有制約を作る処理の正しさは、この照合からは導けない。
 構文木からの取り出し自体の正しさ、任意の VM 命令列との一致、値型の推論や
 負数を含む算術全体の意味はこの定理の範囲外である。
 

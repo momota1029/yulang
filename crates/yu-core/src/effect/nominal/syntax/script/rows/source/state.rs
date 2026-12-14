@@ -89,18 +89,23 @@ fn two(d: &Driver<'_>, f: &Definition) -> Option<String> {
 fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
     let [
         Param::Pattern {
-            node: action,
-            computation: true,
+            node: first,
+            computation: a,
             ..
         },
         Param::Pattern {
-            node: state,
-            computation: false,
+            node: second,
+            computation: b,
             ..
         },
     ] = f.params.as_slice()
     else {
         return None;
+    };
+    let (action, state) = match (a, b) {
+        (true, false) => (first, second),
+        (false, true) => (second, first),
+        _ => return None,
     };
     let state = identifier(&state.first_child()?).ok()?;
     let action = identifier(&action.first_child()?).ok()?;
@@ -133,6 +138,7 @@ fn declaration(d: &Driver<'_>, f: &Definition) -> Option<String> {
         state,
         action,
         k: &op.k,
+        action_first: *a,
     };
     let value = env.chain(&condition::body(val.body.clone()).ok()?, false)?;
     let arm = env.chain(&condition::body(op.arm.body.clone()).ok()?, true)?;
@@ -145,6 +151,7 @@ struct ArmScope<'a, 'lib> {
     state: String,
     action: String,
     k: &'a str,
+    action_first: bool,
 }
 
 impl ArmScope<'_, '_> {
@@ -193,8 +200,13 @@ impl ArmScope<'_, '_> {
                     return None;
                 }
                 let args = apply::Arguments::read(tail).ok()?;
-                let [(None, resume), (None, state)] = args.items.as_slice() else {
+                let [(None, first), (None, second)] = args.items.as_slice() else {
                     return None;
+                };
+                let (resume, state) = if self.action_first {
+                    (first, second)
+                } else {
+                    (second, first)
                 };
                 let ns = strip(resume).ok()?.children().collect::<Vec<_>>();
                 let [k, arg] = ns.as_slice() else { return None };

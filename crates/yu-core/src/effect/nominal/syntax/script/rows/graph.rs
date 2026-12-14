@@ -26,6 +26,7 @@ struct Port {
 
 #[derive(Clone, Default)]
 pub(super) struct Graph {
+    pub shared: stored::Slots,
     #[cfg(test)]
     pub guards: Vec<Id>,
     ports: Vec<Port>,
@@ -37,7 +38,7 @@ pub(super) struct Graph {
     pub folds: Vec<(Id, Id)>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
-    operators: Vec<(Id, Id, Arithmetic)>,
+    pub operators: Vec<(Id, Id, Arithmetic)>,
     pub products: HashMap<Id, Product<Id>>,
     pub tuple_reads: Vec<Id>,
     product_inputs: HashMap<Id, Vec<Id>>,
@@ -69,6 +70,9 @@ pub(super) struct Graph {
     // input grants only if an unsaturated arrow crosses this interface.
     pub opened: HashMap<Id, Grant>,
     pub members: Vec<Id>,
+    // Already solved arrows contribute role inputs without introducing
+    // another hygiene boundary during module projection.
+    pub projections: Vec<Id>,
     pub boundaries: Vec<Id>,
     exits: HashMap<Id, Vec<Id>>,
     next: Vec<Vec<Id>>,
@@ -275,6 +279,13 @@ impl Graph {
         concrete.then_some(false)
     }
 
+    // A closed scalar use contributes a constant to the shared
+    // lower bound. Joining it here avoids one incoming vertex per
+    // use, which every exported alias would otherwise traverse.
+    pub fn supply(&mut self, i: Id, b: Bound) {
+        self.ports[i].lower = self.ports[i].lower.join(b);
+    }
+
     pub fn require(&mut self, i: Id, b: Bound) {
         let p = &mut self.ports[i];
         p.upper = Some(p.upper.map_or(b, |a| a.meet(b)));
@@ -343,6 +354,10 @@ impl Graph {
             latent,
         });
         i
+    }
+
+    pub fn is_arrow(&self, i: Id) -> bool {
+        self.ports[i].arrow.is_some()
     }
 
     pub fn callable(&mut self, i: Id) -> Arrow {

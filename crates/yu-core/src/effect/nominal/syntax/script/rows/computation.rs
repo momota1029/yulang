@@ -65,7 +65,7 @@ impl Instance {
                 }
                 Transfer::Consume(consumer, mask) => {
                     let r = g.row();
-                    let target = *self.tails.entry(*consumer).or_insert_with(|| g.row());
+                    let target = self.tail(g, *consumer);
                     g.consume(r, target, mask.clone(), dst);
                     r
                 }

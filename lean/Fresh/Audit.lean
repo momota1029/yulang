@@ -474,6 +474,9 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.valid
 #print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.correspondence
 #print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.execution
+#print axioms Fresh.Effect.ScriptRows.StateRows.Report.shared_exact
+#print axioms Fresh.Effect.ScriptRows.StateRows.Report.shared_least
+#print axioms Fresh.Effect.ScriptRows.StateRows.Source.Decl.stored
 #print axioms Fresh.Effect.ScriptRows.Arithmetic.Report.closed
 #print axioms Fresh.Effect.ScriptRows.Arithmetic.Report.minimal
 #print axioms Fresh.Effect.ScriptRows.Arithmetic.Report.projection

@@ -90,7 +90,7 @@ impl Script {
         }
     }
 
-    /// Generalized strict functions, in declaration order, before specialization.
+    /// Public function types in declaration order, including shared weak bindings.
     pub fn schemes(&self) -> &[(String, Arc<Scheme>)] {
         &self.schemes
     }
@@ -361,7 +361,6 @@ impl Prelude {
         }
         let mut group = Vec::new();
         let mut open = Vec::new();
-        let mut inferred = Vec::new();
         let mut public = Vec::new();
         let inspect = report.is_some();
         let mut headers = d.linked_headers(&statements)?;
@@ -384,12 +383,7 @@ impl Prelude {
                     group.push(f.clone());
                 }
                 if let Some(name) = label {
-                    if let Some(f) = value.row_definition() {
-                        inferred.push((name.clone(), f.clone()));
-                    }
-                    if inspect {
-                        public.push((name, value));
-                    }
+                    public.push((name, value));
                 }
                 continue;
             }
@@ -409,9 +403,6 @@ impl Prelude {
                     && let Some(f) = value.row_definition()
                 {
                     open.push(f.clone());
-                    if let Some(label) = &label {
-                        inferred.push((label.clone(), f.clone()));
-                    }
                 }
                 if let Data::Function(f) = &value
                     && f.scheme.is_some()
@@ -419,7 +410,7 @@ impl Prelude {
                     group.push(f.clone());
                 }
                 if key != "_" {
-                    if inspect && let Some(label) = label {
+                    if let Some(label) = label {
                         public.push((label, value.clone()));
                     }
                     d.globals.insert(key, value);
@@ -443,14 +434,13 @@ impl Prelude {
             } else if let Some(link) = d.link {
                 let (name, value) = d.binding(&mut Env::at(position), &item, None)?;
                 initialized = true;
-                if inspect && let Some(label) = exports::public_name(&item, &name, Some(link.at(i)))
-                {
+                if let Some(label) = exports::public_name(&item, &name, Some(link.at(i))) {
                     public.push((label, value.clone()));
                 }
                 d.globals.insert(link.at(i).key(), value);
             } else {
                 d.declare(&item)?;
-                if inspect && exports::public(&item) {
+                if exports::public(&item) {
                     exports::snapshot(&item, &d.globals, &mut public);
                 }
             }
@@ -474,7 +464,16 @@ impl Prelude {
         d.resolve_layouts()?;
         d.resolve_centers(&root)?;
         d.library.complete()?;
-        let exposed = exports::project(public, &d.library);
+        d.stored.finish(&root, &public)?;
+        let inferred = public
+            .iter()
+            .filter_map(|(name, value)| Some((name.clone(), d.stored.public(value)?)))
+            .collect();
+        let exposed = if inspect {
+            exports::project(public, &d.library, &d.stored)
+        } else {
+            Vec::new()
+        };
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
             bindings: d.cells,
@@ -501,10 +500,7 @@ impl Prelude {
                 publish: d.publish,
             },
         );
-        script.schemes = inferred
-            .into_iter()
-            .filter_map(|(k, f)| Some((k, f.inferred.get()?.clone())))
-            .collect();
+        script.schemes = inferred;
         Ok(script)
     }
 }
@@ -583,6 +579,7 @@ struct Driver<'a> {
     region: Rc<()>,
     next_cell: usize,
     weak: weak::Groups,
+    stored: rows::Store,
     effects: effects::Effects,
     layouts: layout::Layouts,
     list_writers: HashMap<usize, lists::Writer>,

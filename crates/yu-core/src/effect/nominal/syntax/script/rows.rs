@@ -22,8 +22,10 @@ use product::Product;
 mod shape;
 mod signed;
 mod source;
+mod stored;
 pub use signed::Activation;
 pub(super) use source::{Arm, Clause, Handler, Queue, annotation};
+pub(super) use stored::Store;
 
 const TREE_LIMIT: usize = 4096;
 
@@ -41,6 +43,8 @@ pub struct Scheme {
     state_report: Option<Box<str>>,
     #[cfg(test)]
     arithmetic_report: Option<Box<str>>,
+    stored: Option<usize>,
+    captures: Option<Box<stored::Captures>>,
     ty: Ty,
     folds: Vec<Fold>,
     arithmetic: Vec<Requirement>,
@@ -284,15 +288,26 @@ impl Scheme {
     }
 
     fn instantiate(&self, g: &mut Graph) -> Id {
-        let mut instance = Instance::default();
+        self.open(g, false)
+    }
+
+    fn open(&self, g: &mut Graph, preserve_boundary: bool) -> Id {
+        let mut instance = Instance {
+            stored: self.stored,
+            preserve_boundary,
+            ..Default::default()
+        };
+        if let Some(captures) = &self.captures {
+            captures.open(g, &mut instance);
+        }
         for demand in &self.arithmetic {
             let carrier = g.port();
             for &i in &demand.inputs {
-                let value = *instance.values.entry(i).or_insert_with(|| g.port());
+                let value = instance.value(g, i);
                 g.flow(value, carrier);
             }
             let result = if let Some((i, cap)) = demand.output {
-                let slot = *instance.values.entry(i).or_insert_with(|| g.port());
+                let slot = instance.value(g, i);
                 if let Some(b) = cap {
                     g.require(slot, b);
                 }
@@ -304,7 +319,7 @@ impl Scheme {
         }
         for fold in &self.folds {
             let container = instance.join(g, &fold.inputs);
-            let element = *instance.values.entry(fold.item).or_insert_with(|| g.port());
+            let element = instance.value(g, fold.item);
             if let Some(bound) = fold.upper {
                 g.require(element, bound);
             }
@@ -319,6 +334,7 @@ impl Scheme {
 
 #[derive(Default)]
 struct Instance {
+    stored: Option<usize>,
     values: HashMap<Id, Id>,
     lists: HashMap<Id, Id>,
     tails: HashMap<Id, Id>,
@@ -327,13 +343,46 @@ struct Instance {
 }
 
 impl Instance {
+    fn open_row(&mut self, g: &mut Graph, atoms: &[Atom], input: Option<Id>, latent: Id) {
+        for atom in atoms {
+            match atom {
+                Atom::Op(op) => g.emit(op.clone(), latent),
+                Atom::Import(i, grant, _) => {
+                    if self.preserve_boundary {
+                        g.opened.insert(latent, grant.clone());
+                    }
+                    let r = self.tail(g, *i);
+                    g.forward(latent, r);
+                }
+                Atom::Return(i, view, removed, plan) => {
+                    let r = self.tail(g, *i);
+                    // This arrow can itself be passed to another
+                    // higher-order function as its consumer.
+                    if !removed.is_empty() && input.and_then(|i| g.computations.get(&i)) == Some(&r)
+                    {
+                        g.handlers.insert(latent, (r, removed.clone()));
+                    }
+                    if let Some(plan) = plan {
+                        self.replay(g, plan, r, latent);
+                    } else if !removed.is_empty() {
+                        g.residual(r, removed.clone(), latent);
+                    } else if *view == Transport::Forward {
+                        g.forward(r, latent);
+                    } else {
+                        g.include(r, latent);
+                    }
+                }
+            }
+        }
+    }
+
     fn join(&mut self, g: &mut Graph, inputs: &[Id]) -> Id {
         if let &[id] = inputs {
-            return *self.values.entry(id).or_insert_with(|| g.port());
+            return self.value(g, id);
         }
         let joined = g.port();
         for &i in inputs {
-            let value = *self.values.entry(i).or_insert_with(|| g.port());
+            let value = self.value(g, i);
             g.flow(value, joined);
         }
         joined
@@ -414,7 +463,7 @@ impl Instance {
                 }
             }
             Ty::Input(i, upper) => {
-                let id = *self.values.entry(*i).or_insert_with(|| g.port());
+                let id = self.value(g, *i);
                 if let Some(b) = upper {
                     g.require(id, *b);
                 }
@@ -423,7 +472,7 @@ impl Instance {
             Ty::Output(inputs, lower) => {
                 let id = g.literal(*lower);
                 for i in inputs {
-                    let from = *self.values.entry(*i).or_insert_with(|| g.port());
+                    let from = self.value(g, *i);
                     if *lower == Bound::default() {
                         g.flow(from, id);
                     } else {
@@ -437,39 +486,11 @@ impl Instance {
                 let output = self.open(g, cod, pos);
                 let latent = g.row();
                 if let Some((i, grant)) = row.argument.as_deref() {
-                    let r = *self.tails.entry(*i).or_insert_with(|| g.row());
+                    let r = self.tail(g, *i);
                     g.computations.insert(input, r);
                     g.opened.insert(r, grant.clone());
                 }
-                for atom in &row.result {
-                    match atom {
-                        Atom::Op(op) => g.emit(op.clone(), latent),
-                        Atom::Import(i, grant, _) => {
-                            if self.preserve_boundary {
-                                g.opened.insert(latent, grant.clone());
-                            }
-                            let r = *self.tails.entry(*i).or_insert_with(|| g.row());
-                            g.forward(latent, r);
-                        }
-                        Atom::Return(i, view, removed, plan) => {
-                            let r = *self.tails.entry(*i).or_insert_with(|| g.row());
-                            // This arrow can itself be passed to another
-                            // higher-order function as its consumer.
-                            if !removed.is_empty() && g.computations.get(&input) == Some(&r) {
-                                g.handlers.insert(latent, (r, removed.clone()));
-                            }
-                            if let Some(plan) = plan {
-                                self.replay(g, plan, r, latent);
-                            } else if !removed.is_empty() {
-                                g.residual(r, removed.clone(), latent);
-                            } else if *view == Transport::Forward {
-                                g.forward(r, latent);
-                            } else {
-                                g.include(r, latent);
-                            }
-                        }
-                    }
-                }
+                self.open_row(g, &row.result, Some(input), latent);
                 let id = g.arrow(input, output, latent);
                 if !pos {
                     g.callable(id);
@@ -539,7 +560,9 @@ impl Driver<'_> {
                 }
                 if let Some(schemes) = source::component(self, &members, &mut schedule) {
                     for (f, s) in members.iter().zip(schemes?) {
-                        let _ = f.inferred.set(Arc::new(s));
+                        let scheme = Arc::new(s);
+                        self.stored.note(&scheme);
+                        let _ = f.inferred.set(scheme);
                     }
                 }
                 if let Some(e) = schedule.invalid.take() {

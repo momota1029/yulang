@@ -118,11 +118,14 @@ impl Graph {
             // temporary edges into unresolved Div outputs don't change
             // this test, since those outputs are seeds themselves.
             let mut live = vec![false; scc.members.len()];
-            self.interface(self.members.iter().copied(), |i, pos| {
-                if !pos && !self.ports[i].annotated {
-                    live[scc.index[i]] = true;
-                }
-            });
+            self.interface(
+                self.members.iter().chain(&self.projections).copied(),
+                |i, pos| {
+                    if !pos && !self.ports[i].annotated {
+                        live[scc.index[i]] = true;
+                    }
+                },
+            );
             for &(_, item) in &self.folds {
                 live[scc.index[item]] = true;
             }

@@ -72,6 +72,12 @@ impl Graph {
                 values[i] = true;
             }
         });
+        for &id in self.shared.values.values() {
+            values[id] = true;
+        }
+        for &id in self.shared.tails.values() {
+            tails[id] = true;
+        }
         let mut edges: Vec<_> = self
             .ports
             .iter_mut()
@@ -118,7 +124,41 @@ impl Graph {
             None => None,
             Some(g) => Some(Box::new(g.read_defaults(root)?)),
         };
+        let captures = if self.shared.is_empty() {
+            None
+        } else {
+            let mut values = Vec::new();
+            for (&slot, &id) in &self.shared.values {
+                // Every list occurrence in this component refers to
+                // the same invariant center. Carry its type and cap in
+                // the capture even if only the result mentions it.
+                if !self.leaf(id) {
+                    let center = *self.lists.get(&id)?;
+                    if !self.leaf(center) {
+                        return None;
+                    }
+                }
+                let mut input = env.read(self, id, true);
+                if let Ty::Output(sources, _) = &mut input {
+                    sources.retain(|&v| v != id);
+                }
+                values.push((slot, id, input, self.ports[id].upper));
+            }
+            let tails = self
+                .shared
+                .tails
+                .iter()
+                .map(|(&slot, &id)| {
+                    let mut atoms = env.row(self, id);
+                    atoms.retain(|a| !matches!(a,Atom::Return(i,..) if *i == id));
+                    (slot, id, self.contract(id).cloned(), atoms)
+                })
+                .collect();
+            Some(Box::new(stored::Captures { values, tails }))
+        };
         Some(Scheme {
+            stored: None,
+            captures,
             #[cfg(test)]
             collector_report: self.collector_report(root, &ty, &folds),
             #[cfg(test)]
@@ -253,6 +293,12 @@ impl Boundary {
 
     fn new(g: &Graph, root: Id) -> Self {
         let mut env = Self::default();
+        for &id in g.shared.values.values() {
+            env.values.entry(g.value_root(id)).or_default().push(id);
+        }
+        for &id in g.shared.tails.values() {
+            env.tails.entry(g.row_root(id)).or_default().push(id);
+        }
         if !g.products.is_empty() {
             g.interface([root], |id, pos| {
                 if !pos && g.products.contains_key(&id) {
@@ -361,31 +407,35 @@ impl Boundary {
         Some(())
     }
 
+    fn row(&self, g: &Graph, row: Id) -> Vec<Atom> {
+        let mut atoms: Vec<_> = g.visible(row).iter().cloned().map(Atom::Op).collect();
+        visit(
+            g.row_root(row),
+            |k| &g.rows[k],
+            |k| {
+                if let Some(vars) = self.tails.get(&k) {
+                    atoms.extend(vars.iter().map(|&v| g.returned(self, v, row)));
+                }
+            },
+        );
+        atoms.sort();
+        atoms.dedup();
+        atoms
+    }
+
     fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         let p = &g.ports[i];
         if let Some(a) = p.arrow {
             let mut argument = None;
             let result = if pos {
-                let mut atoms: Vec<_> = g.visible(a.latent).iter().cloned().map(Atom::Op).collect();
                 if let Some(&action) = g.computations.get(&a.input) {
                     argument = Some(Box::new((action, g.action_grant(action))));
                 }
-                visit(
-                    g.row_root(a.latent),
-                    |k| &g.rows[k],
-                    |k| {
-                        if let Some(vars) = self.tails.get(&k) {
-                            atoms.extend(vars.iter().map(|&v| g.returned(self, v, a.latent)));
-                        }
-                    },
-                );
-                atoms.sort();
-                atoms.dedup();
-                atoms
+                self.row(g, a.latent)
             } else {
                 vec![Atom::Import(
                     a.latent,
-                    g.grants.get(&a.latent).cloned().unwrap_or_default(),
+                    g.contract(a.latent).cloned().unwrap_or_default(),
                     self.inputs.get(&a.latent).cloned().unwrap_or_default(),
                 )]
             };

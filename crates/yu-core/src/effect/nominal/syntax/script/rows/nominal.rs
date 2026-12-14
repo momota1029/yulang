@@ -80,6 +80,8 @@ impl Scheme {
             ),
             folds: vec![],
             arithmetic: vec![],
+            stored: None,
+            captures: None,
             has_origins: false,
             template: None,
         })

@@ -50,11 +50,14 @@ impl Graph {
             return Some(true);
         }
         let mut inputs: HashSet<_> = self.folds.iter().map(|&(_, item)| item).collect();
-        self.interface(self.members.iter().copied(), |id, pos| {
-            if !pos {
-                inputs.insert(id);
-            }
-        });
+        self.interface(
+            self.members.iter().chain(&self.projections).copied(),
+            |id, pos| {
+                if !pos {
+                    inputs.insert(id);
+                }
+            },
+        );
         for (source, item) in std::mem::take(&mut self.folds) {
             let mut lower = Bound::default();
             let mut open = false;

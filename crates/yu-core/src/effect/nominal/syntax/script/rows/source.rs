@@ -37,6 +37,8 @@ impl Driver<'_> {
             }
             _ => return Ok(()),
         };
+        let mut required = true;
+        let mut application = false;
         let root = if let Ok(root) =
             super::super::super::expressions::strip(&chain).and_then(|n| single(&n))
             && matches!(root.kind(), K::CaseExpression | K::CatchExpression)
@@ -49,9 +51,21 @@ impl Driver<'_> {
                     || self.attached.fold_method(&k)
                     || self.attached.arithmetic(&k).is_some()
             }),
-            K::CallTail => n.first_child().is_some(),
+            K::CallTail => {
+                application = true;
+                n.first_child().is_some()
+            }
+            K::MlArgument | K::ColonApplicationTail | K::InfixOperatorUse => {
+                application = true;
+                false
+            }
             _ => false,
         }) {
+            chain
+        } else if self.stored.active() || (item.kind() == K::BindingStatement && application) {
+            // The extra pass is for stored functions. An unrelated
+            // unsupported root is still checked by the closed compiler.
+            required = false;
             chain
         } else {
             return Ok(());
@@ -73,19 +87,50 @@ impl Driver<'_> {
             owner: 0,
             schedule: &mut schedule,
         };
-        let valid = source
-            .expr(&root, now)
-            .and_then(|_| handler::resolve(self, &locals, &mut g, dots, &mut schedule))
+        let output = source.expr(&root, now);
+        let result = match output {
+            Some(id) => id,
+            None if schedule.waiting && !g.shared.is_empty() => g.port(),
+            None => {
+                return match schedule.invalid {
+                    Some(err) if required => Err(err),
+                    _ => Ok(()),
+                };
+            }
+        };
+        if output.is_some()
+            && self.stored.active()
+            && item.kind() == K::BindingStatement
+            && let Some(ty) = item
+                .first_child()
+                .and_then(|h| h.first_child())
+                .and_then(|p| p.children().find(|n| n.kind() == K::PatternTypeAnnotation))
+                .and_then(|a| a.first_child())
+            && let Some(Some(bound)) = result_bound(self, &ty)
+        {
+            g.require(result, bound);
+        }
+        let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule)
             .and_then(|ok| if ok { g.solve() } else { Some(false) });
-        if let Some(err) = schedule.invalid {
+        if required && let Some(err) = schedule.invalid {
             return Err(err);
         }
-        if valid == Some(false) {
+        if valid == Some(false) && !g.shared.is_empty() {
+            return Err(self.locate(&root, stored::inconsistent(&root)));
+        }
+        if required && valid == Some(false) {
             return Err(self.locate(&root, mismatch(&root)));
         }
         if valid == Some(true) {
-            self.call_plans.extend(g.plans);
-            self.method_plans.extend(g.methods);
+            if (!g.shared.is_empty() || (item.kind() == K::BindingStatement && g.is_arrow(result)))
+                && let Some(scheme) = g.generalize(result)
+            {
+                self.stored.initializer(item, scheme);
+            }
+            if output.is_some() {
+                self.call_plans.extend(g.plans);
+                self.method_plans.extend(g.methods);
+            }
         }
         Ok(())
     }
@@ -534,6 +579,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn global(&mut self, value: &Data) -> Option<Id> {
+        if let Some(scheme) = self.d.stored.binding(value) {
+            return Some(scheme.instantiate(self.g));
+        }
         // Keep every arrow of a declared handler, including stages before
         // saturation. A reinstallation in the SCC is an ordinary back edge.
         if let Some(f) = value.row_definition() {
@@ -761,7 +809,27 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let h = self.d.effects.catalog.row_handler(spec)?;
             return self.handle(h, action, value, now, handler::Site::Named);
         }
-        let f = self.global(value)?;
+        let Some(f) = self.global(value) else {
+            // The outer function may have no open signature (e.g. host
+            // I/O). Its actuals still constrain stored bindings. Keep
+            // those obligations without inferring a result for the call.
+            if self.schedule.ids.is_empty() && self.schedule.waiting && self.d.stored.active() {
+                for part in parts {
+                    match part.kind() {
+                        K::CallTail => {
+                            for (_, arg) in apply::Arguments::read(&part).ok()?.items {
+                                self.computation(|s, r| s.actual(&arg, r))?;
+                            }
+                        }
+                        K::MlArgument | K::ColonApplicationTail => {
+                            self.computation(|s, r| s.actual(&single(&part).ok()?, r))?;
+                        }
+                        _ => break,
+                    }
+                }
+            }
+            return None;
+        };
         self.arguments(f, parts, now)
     }
 

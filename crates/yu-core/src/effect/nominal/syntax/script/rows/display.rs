@@ -6,6 +6,7 @@ use std::{collections::HashSet, fmt};
 impl fmt::Display for Scheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut names = Names {
+            weak: self.stored.is_some(),
             parameters: self.has_origins.then(HashSet::new),
             ..Names::default()
         };
@@ -95,6 +96,7 @@ fn together(ids: &[Id], inputs: &[Id]) -> bool {
 
 #[derive(Default)]
 struct Names {
+    weak: bool,
     aliases: HashMap<Id, Id>,
     live: HashSet<Id>,
     parameters: Option<HashSet<Id>>,
@@ -184,10 +186,11 @@ impl Names {
                     (false, false) => b"abcfghijklmnopqstuvwxyz",
                 };
                 let letter = letters[n % letters.len()] as char;
+                let mark = if self.weak { "_" } else { "" };
                 if n < letters.len() {
-                    format!("'{letter}")
+                    format!("'{mark}{letter}")
                 } else {
-                    format!("'{letter}{}", n / letters.len())
+                    format!("'{mark}{letter}{}", n / letters.len())
                 }
             })
             .clone()

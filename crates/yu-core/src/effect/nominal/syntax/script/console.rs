@@ -122,6 +122,7 @@ impl Prelude {
             region: Rc::new(()),
             next_cell: 0,
             weak: Default::default(),
+            stored: Default::default(),
             effects: Default::default(),
             layouts: Default::default(),
             list_writers: Default::default(),
