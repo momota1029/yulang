@@ -33,25 +33,34 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
             [114, 40, 20, 51],
         ),
     ];
-    for (j, (lhs, rhs, left, right, expected)) in cases.into_iter().enumerate() {
+    let siblings = ("ha(k 4)", "hb(k 5)", "ha", "hb", [8, 40, 20, 10]);
+    let pairs = cases
+        .into_iter()
+        .map(|c| (false, c))
+        .chain([(true, siblings)]);
+    for (j, (same_parent, (lhs, rhs, left, right, expected))) in pairs.enumerate() {
+        let (other, owner, op, parents) = if same_parent {
+            ("    our post: () -> int", "a", "a::post", "a,log")
+        } else {
+            ("act b:\n    our get: () -> int", "b", "b::get", "a,b,log")
+        };
         let src = format!(
             "act a:
     our get: () -> int
-act b:
-    our get: () -> int
+{other}
 act log:
     our note: () -> int
 my ha(x:[a] _) = catch x: a::get(), k -> {lhs}
-my hb(x:[b] _) = catch x: b::get(), k -> {rhs}
+my hb(x:[{owner}] _) = catch x: {op}(), k -> {rhs}
 my id x=x
 our h c=if c: {left} else: {right}
 our ra ()=a::get()
-our rb ()=b::get()
+our rb ()={op}()
 our note ()=log::note()
 our f c d=h(c, if d: ra()+ra() else: rb()+rb())
-my outer(x:[a,b,log] _)=catch x:
+my outer(x:[{parents}] _)=catch x:
     a::get(),k -> outer(k 10)
-    b::get(),k -> outer(k 20)
+    {op}(),k -> outer(k 20)
     log::note(),k -> outer(k 30)
 outer (f true true)
 outer (f true false)
@@ -82,6 +91,8 @@ outer (f false false)"
             (k.parent, k.op)
         };
         let (x, y, z) = (key(&a), key(&b), key(&log));
+        assert_ne!(x, y);
+        assert_eq!(x.0 == y.0, same_parent);
         let input = &a | &b;
         let active = h.activate(&[], &[Row::new(), input.clone()]).unwrap();
         let output = if matches!(j, 1 | 2 | 5 | 6) {
@@ -109,12 +120,18 @@ outer (f false false)"
             proof,
             "def c{j} : Selected.Choice := {graph}
 theorem checked{j} : c{j}.check = true := by decide +kernel
+theorem least{j} {{n : Nat}} (input pre output : Row n)
+    (reachable : ∀ p ∈ [{x:?},{y:?}], input (raw (key p))) :
+    c{j}.Covers input pre output ↔ ∀ o, join (c{j}.family.output input) pre o → output o :=
+  c{j}.principal checked{j} (by decide +kernel) [{x:?},{y:?}] (by decide +kernel)
+    input pre output reachable
 theorem run{j} {{n : Nat}} (input pre : Row n) (test : Trace n Bool) (arg : Trace n Nat)
     (h : StateRows.safe pre test) (t : StateRows.safe input arg) :
     StateRows.safe (join (c{j}.family.output input) pre)
       (test.bind fun v => (c{j}.select v).interpret arg) :=
   c{j}.execution checked{j} input pre test h arg t
 theorem answers{j} : observe c{j} (key {x:?}) (key {y:?}) (key {z:?}) = some {values:?} := by rfl
+#print axioms least{j}
 #print axioms run{j}
 #print axioms answers{j}"
         )
@@ -152,6 +169,11 @@ both (outside (g ()))"
         );
         let script = prelude.compile_script(src.as_str().into()).unwrap();
         let schemes = script.schemes();
+        assert_eq!(
+            schemes[0].1.to_string(),
+            "{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a"
+        );
+        assert_eq!(schemes[3].1.to_string(), "() -> [a, sel] int");
         let graph = schemes[0]
             .1
             .branches_report
@@ -181,8 +203,11 @@ both (outside (g ()))"
             "def named{i} : Selected.Choice := {graph}
 theorem namedChecked{i} : named{i}.check = true := by decide +kernel
 theorem namedRow{i} {{n : Nat}} (r : Row n) (x : Mark n) :
-    named{i}.family.output r x ↔ r x := by
-  simp [Selected.Family.output, Shared.Branches.activate, named{i}]
+    named{i}.family.output r x ↔ r x :=
+  named{i}.unchanged namedChecked{i} (by decide +kernel) rfl r x
+theorem namedLeast{i} {{n : Nat}} (r pre output : Row n) :
+    named{i}.Covers r pre output ↔ ∀ x, join r pre x → output x :=
+  named{i}.mixed namedChecked{i} (by decide +kernel) rfl r pre output
 theorem namedSafe{i} {{n : Nat}} (r pre : Row n) (test : Trace n Bool) (arg : Trace n Nat)
     (hs : StateRows.safe pre test) (ha : StateRows.safe r arg) :
     StateRows.safe (join r pre) (test.bind fun v => (named{i}.select v).interpret arg) :=
@@ -191,6 +216,7 @@ theorem namedSafe{i} {{n : Nat}} (r pre : Row n) (test : Trace n Bool) (arg : Tr
 theorem namedAnswer{i} : observeBoth named{i} (key {a:?}) (key {s:?}) = some {value} := by rfl
 #print axioms namedChecked{i}
 #print axioms namedRow{i}
+#print axioms namedLeast{i}
 #print axioms namedSafe{i}
 #print axioms namedAnswer{i}"
         )

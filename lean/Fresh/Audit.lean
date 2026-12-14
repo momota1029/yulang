@@ -524,6 +524,11 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Selected.Family.dispatch
 #print axioms Fresh.Effect.ScriptRows.Selected.Choice.execution
 #print axioms Fresh.Effect.ScriptRows.Selected.Choice.projected
+#print axioms Fresh.Effect.ScriptRows.Selected.Choice.necessary
+#print axioms Fresh.Effect.ScriptRows.Selected.Choice.retains
+#print axioms Fresh.Effect.ScriptRows.Selected.Choice.unchanged
+#print axioms Fresh.Effect.ScriptRows.Selected.Choice.mixed
+#print axioms Fresh.Effect.ScriptRows.Selected.Choice.principal
 #print axioms Fresh.Effect.ScriptRows.Selected.identity
 #print axioms Fresh.Effect.ScriptRows.Shared.Report.exact
 #print axioms Fresh.Effect.ScriptRows.Arithmetic.Report.closed

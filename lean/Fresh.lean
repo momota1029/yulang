@@ -87,6 +87,7 @@ import Fresh.ScriptShared
 import Fresh.ScriptAlternatives
 import Fresh.ScriptApplication
 import Fresh.ScriptSelected
+import Fresh.ScriptSelectedLeast
 import Fresh.ScriptArithmetic
 import Fresh.ScriptOnce
 import Fresh.ScriptColumns

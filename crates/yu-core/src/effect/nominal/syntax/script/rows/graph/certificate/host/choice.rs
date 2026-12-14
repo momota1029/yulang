@@ -69,8 +69,11 @@ both (log ())"
             "def choice{i} : Selected.Choice := {graph}
 theorem valid{i} : choice{i}.check = true := by decide +kernel
 theorem merged{i} {{n : Nat}} (r : Row n) (x : Mark n) :
-    choice{i}.family.output r x ↔ r x := by
-  simp [Selected.Family.output, Shared.Branches.activate, choice{i}]
+    choice{i}.family.output r x ↔ r x :=
+  choice{i}.unchanged valid{i} (by decide +kernel) rfl r x
+theorem minimal{i} {{n : Nat}} (r pre output : Row n) :
+    choice{i}.Covers r pre output ↔ ∀ x, join r pre x → output x :=
+  choice{i}.mixed valid{i} (by decide +kernel) rfl r pre output
 theorem residual{i} {{n : Nat}} (r pre : Row n) (test : Trace n Bool) (arg : Trace n Nat)
     (hs : StateRows.safe pre test) (ha : StateRows.safe r arg) :
     (observe (key {o:?}) (test.bind fun b => (choice{i}.select b).interpret arg) []).Fits
@@ -82,6 +85,7 @@ theorem selected{i} : selectedLog choice{i} (key {o:?}) (key {s:?}) =
     .ret ({log:?},0) := by rfl
 #print axioms valid{i}
 #print axioms merged{i}
+#print axioms minimal{i}
 #print axioms residual{i}
 #print axioms selected{i}"
         )

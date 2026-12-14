@@ -162,7 +162,7 @@ theorem answers{i} : observe b{i} (key {ka:?}) (key {kb:?}) {reply} = some {valu
 #print axioms bound{i}
 #print axioms answers{i}").unwrap();
     }
-    proof.push_str("end BranchChecks\n");
+    proof.push_str("example : c1.disjoint = false := by decide +kernel\nend BranchChecks\n");
 }
 
 const OBSERVER: &str = r#"open Fresh.Effect
