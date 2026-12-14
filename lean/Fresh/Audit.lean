@@ -557,6 +557,9 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.shared
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.compression_iff
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.execution
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.checked
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.drive_safe
+#print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.handlers
 #print axioms Fresh.Effect.ScriptRows.Index.Report.twoShot
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.agrees_iff
 #print axioms Fresh.Effect.ScriptRows.CollectorCheck.Report.rows_exact

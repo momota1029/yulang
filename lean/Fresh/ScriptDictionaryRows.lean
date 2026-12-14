@@ -148,10 +148,6 @@ def batch (fallback : Use → Nat) (body : Use → Trace n Nat) :
   | c :: cs => (stop c (fallback c) (body c)).bind fun x =>
       (batch fallback body cs).bind fun xs => .ret (x :: xs)
 
-private theorem bind_safe {α β : Type} {row : Row n} {t : Trace n α} {f : α → Trace n β}
-    (h : safe row t) (k : ∀ x, safe row (f x)) : safe row (t.bind f) :=
-  (h.bind (fun x _ => k x)).mono (fun _ e => e.elim id id) (fun _ => id)
-
 private theorem observed (fallback : Use → Nat) (target : Row n)
     (x : Mark n) (cs : List Use)
     (visible : ∃ c ∈ cs, c.passes x)
@@ -193,11 +189,123 @@ theorem Report.execution (r : DictionaryRows.Report) (ok : r.check = true)
       intro incl
       have mem := incl c (.head _)
       rw [batch]
-      apply bind_safe (stop_safe c _ (fun x hx pass => upper x ⟨hx,c,mem,pass⟩) _ (valid c mem))
+      apply StateRows.sequence (stop_safe c _ (fun x hx pass => upper x ⟨hx,c,mem,pass⟩) _ (valid c mem))
       intro _
-      exact bind_safe (ih (fun j h => incl _ (.tail _ h))) fun _ => True.intro
+      exact StateRows.sequence (ih (fun j h => incl _ (.tail _ h))) fun _ => True.intro
   · rintro all x ⟨hx,visible⟩
     exact observed fallback target x r.calls visible
       (all (fun _ => .ask x 0 .ret) fun _ _ => ⟨hx,fun _ => True.intro⟩)
+
+
+namespace Report
+open StateRows
+variable (r : DictionaryRows.Report)
+
+/-- Only tested parents need a permission bit. Every other key travels
+    along ordinary inclusion edges. -/
+def stage (c : Use) : StateRows.Report :=
+  ⟨c.src,[],r.result,r.edges,[],r.graph.tests.map Key.parent,c.removed,[]⟩
+
+theorem checked (ok : r.check = true) {c : Use} (mem : c ∈ r.calls) :
+    (r.stage c).check = true := by
+  have tests : (r.path c).cut = (r.stage c).graph.removed (r.stage c).mask c.src r.result := by
+    change r.graph.tests.filter _ = r.graph.tests.filter _
+    apply List.filter_congr
+    intro k hk
+    have yes : (r.stage c).mask.allows k = true :=
+      decide_eq_true (List.mem_map.mpr ⟨k,hk,rfl⟩)
+    rw [yes]
+    rfl
+  have h := List.all_eq_true.mp ok c mem
+  rw [tests] at h
+  simp only [StateRows.Report.check,stage,List.all_nil,Bool.true_and,Bool.and_true,
+    StateRows.Report.localKeys,List.filter_nil,List.map_nil,List.isEmpty_nil,
+    CollectorCheck.Report.agrees]
+  exact h
+
+variable {w : Nat} {V A B : Type}
+
+def drive (p : Use → Program w V A B) (base : Nat) (cells : ScriptHandler.Cells V)
+    (body : Use → Trace n A) : List Use → Trace n (List B)
+  | [] => .ret []
+  | c :: cs => ((p c).execute (r.stage c) base cells (body c)).bind fun x =>
+      (drive p base cells body cs).bind fun xs => .ret (x :: xs)
+
+/-- Bare shots may escape, installed shots may change state on every
+    resumption. The program validity check accounts for both. -/
+theorem drive_safe (ok : r.check = true) (p : Use → Program w V A B)
+    (valid : ∀ c ∈ r.calls, (p c).Valid (r.stage c)) (base : Nat)
+    (cells : ScriptHandler.Cells V) (input : Row n) (body : Use → Trace n A)
+    (fits : ∀ c ∈ r.calls, safe input (body c)) :
+    safe (r.output input) (r.drive p base cells body r.calls) := by
+  suffices ∀ cs, (∀ c ∈ cs, c ∈ r.calls) →
+      safe (r.output input) (r.drive p base cells body cs) from this _ (fun _ => id)
+  intro cs
+  induction cs with
+  | nil => exact fun _ => True.intro
+  | cons c cs ih =>
+    intro incl
+    have mem := incl c (.head _)
+    have checked := r.checked ok mem
+    have h := (p c).execution _ checked (valid c mem) input base cells _ (fits c mem)
+    rw [StateRows.Report.exact _ checked] at h
+    have first : safe (r.output input) ((p c).execute (r.stage c) base cells (body c)) := by
+      apply h.mono _ (fun _ => id)
+      rintro x (⟨hx,pass⟩ | ⟨_,bad,_⟩)
+      · exact ⟨hx,c,mem,pass⟩
+      · contradiction
+    rw [drive]
+    exact StateRows.sequence first fun _ =>
+      StateRows.sequence (ih (fun _ e => incl _ (.tail _ e))) fun _ => True.intro
+
+private def witness (c : Use) : Program 0 Nat Nat Nat where
+  matchesOp k _ _ := decide (k ∈ c.removed.map key)
+  value x _ := x
+  arm _ _ _ := .done 0
+
+private theorem necessary (target : Row n) (x : Mark n) (cs : List Use)
+    (visible : ∃ c ∈ cs, c.passes x)
+    (h : safe target (r.drive witness 0 (fun _ => 0) (fun _ => .ask x 0 .ret) cs)) :
+    target x := by
+  induction cs with
+  | nil => simp at visible
+  | cons c cs ih =>
+    rw [drive,Program.execute,Collect.moveMarks,ScriptHandlerState.execute] at h
+    split at h
+    · rename_i hit
+      obtain ⟨rawEq,covered⟩ := Bool.and_eq_true_iff.mp hit
+      obtain ⟨i,mem,pass⟩ := visible
+      rcases List.mem_cons.mp mem with rfl | tail
+      · exact False.elim (pass _ (of_decide_eq_true covered)
+          ((admit_raw ..).mp (of_decide_eq_true rawEq)).1)
+      · apply ih ⟨i,tail,pass⟩
+        change safe target ((r.drive witness 0 (fun _ => 0) (fun _ => .ask x 0 .ret) cs).bind
+          fun xs => .ret (0 :: xs)) at h
+        generalize r.drive witness 0 (fun _ => 0) (fun _ => Trace.ask x 0 .ret) cs = t at h
+        induction t with
+        | ret => exact True.intro
+        | ask _ _ _ later => exact ⟨h.1,fun j => later j (h.2 j)⟩
+    · rw [Collect.moveMarks,release_admit] at h
+      exact h.1
+
+/-- Exact for all valid programs taken together. A specific program
+    can of course be quieter. Arms in this fragment create no fresh sends. -/
+theorem handlers (ok : r.check = true) (input target : Row n) :
+    (∃ m, r.Models input m ∧ ∀ y, m r.result y → target (release y)) ↔
+    ∀ (w : Nat) (p : Use → Program w Nat Nat Nat),
+      (∀ c ∈ r.calls, (p c).Valid (r.stage c)) →
+      ∀ base cells body, (∀ c ∈ r.calls, safe input (body c)) →
+        safe target (r.drive p base cells body r.calls) := by
+  rw [← r.principal ok]
+  constructor
+  · intro upper w p valid base cells body fits
+    exact (r.drive_safe ok p valid base cells input body fits).mono upper (fun _ => id)
+  · rintro all x ⟨hx,visible⟩
+    exact r.necessary target x r.calls visible
+      (all 0 witness (fun _ _ => ⟨fun _ m _ _ => decide_eq_true m,
+        fun _ _ _ _ => True.intro⟩) 0 (fun _ => 0) (fun _ => .ask x 0 .ret)
+        (fun _ _ => ⟨hx,fun _ => True.intro⟩))
+
+end Report
 
 end Fresh.Effect.ScriptRows.DictionaryRows
