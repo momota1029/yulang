@@ -685,6 +685,15 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.visit
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.checked
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Source.accepted
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Work.thenBound
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Table.correct
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Table.bound
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Search.arms
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Search.shallow
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Search.checked
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Source.Program.valid
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Source.relay_preserves
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Guards.Source.accepted
 #print axioms Fresh.ScriptOrder.site
 #print axioms Fresh.ScriptOrder.prefix_path
 #print axioms Fresh.ScriptOrder.suffix_path
