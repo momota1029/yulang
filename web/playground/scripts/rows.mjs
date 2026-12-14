@@ -11,8 +11,9 @@ const count = 256;
 const products = process.env.ROWS_PRODUCTS === "1";
 const defaults = process.env.ROWS_DEFAULTS === "1";
 const spreads = process.env.ROWS_SPREADS === "1";
+const children = process.env.ROWS_CHILDREN === "1";
 const linked = process.env.ROWS_MODULES === "1";
-assert.ok([products, defaults, spreads, linked].filter(Boolean).length <= 1);
+assert.ok([products, defaults, spreads, children, linked].filter(Boolean).length <= 1);
 const names = Array.from({length: count}, (_, i) => "step" + i);
 const owner = i => i < count / 2 ? "left" : "right";
 const labels = linked ? names.map((name, i) => owner(i) + "::" + name) : names;
@@ -29,7 +30,15 @@ const records = [
     ['{x:"a",} {x:true,}', "() -> str"],
     ["{x:1,} {x:true,}", "() -> int"],
 ];
-const program = spreads ? `my merged a b = {..a,x:({..b,x:0}).x}
+// No actual record is supplied in these definitions. The field
+// remains optional and the result retains both alternatives.
+const childCases = [
+    ["r = {..r,child:{name:1,}}", "{child?: 'a, ..} -> {child: ('a | {name: int}), ..}"],
+    ["{child={name:1,}} = child", "{child?: 'a} -> ('a | {name: int})"],
+];
+const program = children ? names.map((name, i) =>
+    `our ${name} ${childCases[i % childCases.length][0]}`).join("\n")
+    : spreads ? `my merged a b = {..a,x:({..b,x:0}).x}
 my relay r s = merged r s
 ` + names.map((name, i) => `our ${name} () = (relay ${records[i % records.length][0]}).x`).join("\n")
     : defaults ? `act ask:
@@ -74,13 +83,15 @@ for (let sample = 0; sample <= 3; sample++) {
             // Before linked inference, even the public labels were absent.
             assert.deepEqual(result.types, linked && i === 0 ? [] : labels.map((name, j) => [name, spreads && i > 0
                 ? records[j % records.length][1]
+                : children && i > 0
+                ? childCases[j % childCases.length][1]
                 : defaults && i > 0
                 ? (j % 2 ? "() -> bool" : "() -> [ask] int")
                 : expected[i]]));
         }
         pg.free();
         const ms = elapsed / 5;
-        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, linked, ms}));
+        console.log(JSON.stringify({build: builds[i], sample, count, products, defaults, spreads, children, linked, ms}));
         if (sample) samples[i].push(ms);
     }
 }

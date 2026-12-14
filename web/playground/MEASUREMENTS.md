@@ -310,6 +310,40 @@ ROWS_PRODUCTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$
 timeout 80s taskset -c 8 node web/playground/scripts/compare.mjs "$d/old-js" --state
 ```
 
+### レコードの既定値と展開元の個数
+
+`ROWS_CHILDREN=1` では、`{..r, child: {name: 1,}}` を返す関数と、
+引数のパターン `{child = {name: 1,}}` から `child` を返す関数を 128 個ずつ定義した。
+どちらの関数も呼び出さない。変更前は全 256 件が `null`、変更後は
+全件の結果に `('a | {name: int})` が現れることを名前と型の全文で検査した。
+残りの 2 例では変更前後で同じ 256 件の型を検査した。
+
+| 編集 1 回 (ms) | 変更前 `2edcdf0ea` | 変更後 `86f636c62` |
+|---|---:|---:|
+| レコードを既定値に持つ関数 | 24.04 (19.86–25.25) | 25.49 (23.10–26.53) |
+| 入れ子の展開 | 27.11 (24.04–31.21) | 27.81 (26.23–31.27) |
+| 引数の省略と明示 | 20.47 (18.58–21.28) | 20.43 (18.09–22.51) |
+
+全例で測定範囲が重なる。最初の例には新しく公開型を求めて転送する費用も含まれる。
+Wasm は 4,703,498 バイトから 4,681,005 バイトになった。
+
+途中の `1233fc3c3` では、複数の展開元を仮定した再検査を削除した。
+個数制限は変更前から構文検査にあり、有効な入力でその再検査は走らない。
+この時点での別の測定では、入れ子の展開は 30.29 (28.09–32.63) から
+28.83 (28.11–32.65) ms、レコード経由の循環は 18.71 (17.34–28.48) から
+19.66 (17.88–26.60) ms となった。各測定で同時に実行した版の間で比較する。
+
+前節と同じ環境で予熱 1 組、順を入れ替えた測定 3 組、各組で編集 5 回。
+途中の比較 2 プロセス、最終比較 3 プロセスで実時間は計 10.92 秒。
+`$before` と `$current` は表の両版の Wasm ディレクトリ。
+`$spreadsBase` は `b07043c6c`、`$defaultsBase` は `068fc057f`。
+
+```sh
+ROWS_CHILDREN=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$before" "$current"
+ROWS_SPREADS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$spreadsBase" "$before" "$current"
+ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$defaultsBase" "$before" "$current"
+```
+
 ## 文字列の切り出しと設定ファイル
 
 新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。
