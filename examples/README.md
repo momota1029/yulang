@@ -48,15 +48,17 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 ## 呼び出し前に高階関数の型を調べる
 
 `check --types` は `our` と `pub` の型を宣言順に表示する。
-[高階関数の例](effect-hygiene/01_higher_order_inference.yu)の最初の二つの定義だけを渡す。
+[高階関数の例](effect-hygiene/01_higher_order_inference.yu)の `apply`、`twice` と、
+二つの関数を合成する `compose` の定義を渡す。
 
 ```sh
-printf '%s\n' 'our apply f x = f x' 'our twice f x = f (f x)' | target/debug/yulang check --types -
+printf '%s\n' 'our apply f x = f x' 'our compose f g x = f (g x)' 'our twice f x = f (f x)' | target/debug/yulang check --types -
 ```
 
 ```text
 apply: ('a -> ['e] 'b) -> 'a -> ['e?] 'b
-twice: (('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b
+compose: ('a ['e] -> ['d] 'b) -> ('c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b
+twice: (('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b
 ```
 
 `apply` は `f` を受け取った時点では呼び出さない。`x` を受け取って
@@ -64,7 +66,27 @@ twice: (('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b
 暫定表記で、`'e` と `'e?` は同じ変数を参照する。内側の handler から
 保護した行を、返す位置で一度だけ解除する。呼び出し元で見ると元の行に戻る。
 例えば `f` の行が `[tick]` なら、`apply f 1` の行も `[tick]` になる。
-`twice` は `x` と一度目の戻り値を同じ `f` に渡すため、入力に両方の型が現れる。
+
+`compose` では `g x` の行が `f` の計算引数にも現れる。`['d, 'e?]` の
+`'e?` は、`f` の結果に届いた引数由来の出現の保護を解除する。
+捕捉済みの出現は復活しない。`twice` は同じ `f` に初期値と一度目の
+結果を渡すので、入力には両方の型が現れ、出力では同じ行の上界を一度だけ表示する。
+
+```yulang
+act ask:
+    our get: () -> int
+my read x = ask::get()
+my stop (a: [ask] _) = catch a: ask::get(), k -> 10
+my compose f g x = f (g x)
+my expose f (g: _ -> [ask] _) x = f (g x)
+our hidden x = compose stop read x
+our local x = expose stop read x
+```
+
+`hidden` は `any -> [ask] int`、`local` は `any -> int` になる。
+前者では呼び出し元の要求が保護される。後者では `stop` が見える `get` を捕まえる。
+同じ親の別の操作や、外側で保護された要求は残る。戻り行に注釈があれば、
+再帰する組を解いてから一般化する前に、見えている親がその範囲に収まるか検査する。
 
 [推論器](../crates/yu-core/src/effect/nominal/syntax/script/rows.rs)は通常の
 関数を依存関係で分け、再帰する組の中では同じ変数を使う。後続の組からの
@@ -75,8 +97,9 @@ twice: (('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b
 
 [検査例](../crates/yu-core/tests/script_rows.rs)では、基本型と `()`、通常の関数適用、
 条件分岐、局所束縛、型引数のない操作、ガードなしで入力全体に一致する腕を扱う。
-高階引数は許可を明記しない形に限る。構造型の内部、任意の再帰型や保護が増え続ける
-再帰、モジュールをまたぐ行の推論には未対応。表示できる型がない場合は `…` を出す。
+高階引数には `_ -> [ask] _` のような親の列挙や `[_]` の許可を書ける。
+構造型の内部、任意の再帰型や保護が増え続ける再帰、モジュールをまたぐ行の推論には
+未対応。表示できる型がない場合は `…` を出す。
 この場合、スクリプトを実行できても、その宣言の一般的な型が求まったとは限らない。
 
 ## effect 行による method の選択

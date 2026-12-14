@@ -50,7 +50,7 @@ pub struct Factory {
     pub normal: Instr,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub enum Permission {
     Hidden,
     Glob,
@@ -58,6 +58,17 @@ pub enum Permission {
 }
 
 impl Permission {
+    #[cfg(feature = "syntax")]
+    pub(crate) fn intersect(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::Hidden, _) | (_, Self::Hidden) => Self::Hidden,
+            (Self::Glob, p) | (p, Self::Glob) => p.clone(),
+            (Self::Only(a), Self::Only(b)) => {
+                Self::Only(a.iter().copied().filter(|k| b.contains(k)).collect())
+            }
+        }
+    }
+
     pub(crate) fn allows(&self, parent: u64) -> bool {
         match self {
             Self::Hidden => false,

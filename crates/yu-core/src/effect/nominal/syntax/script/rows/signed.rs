@@ -12,19 +12,33 @@ pub struct Activation {
 }
 
 impl Scheme {
-    /// Substitute finite signed rows in order of first occurrence in
-    /// the type. Supply one argument computation row for each curried
+    /// Substitute ordinary functions' own rows in callback parameter
+    /// order. Supply one argument computation row for each curried
     /// stage to activate. A partial application doesn't run later stages.
     pub fn activate(&self, callbacks: &[Row], arguments: &[Row]) -> Option<Activation> {
-        let mut formal = HashMap::new();
-        self.ty.formals(&mut formal);
-        if formal.len() != callbacks.len() {
+        self.activate_with(callbacks, arguments, |_, _| true)
+    }
+
+    /// Like activate, allowing a callback to consume an argument
+    /// computation. The predicate receives the consuming callback index
+    /// and an exposed input request. It says whether that request can
+    /// reach the result, including through a shallow resumption.
+    /// Protected requests and the consumer's own row bypass this test.
+    pub fn activate_with(
+        &self,
+        callbacks: &[Row],
+        arguments: &[Row],
+        forwards: impl Fn(usize, &Mark) -> bool,
+    ) -> Option<Activation> {
+        let mut formals = HashMap::new();
+        self.ty.formals(&mut formals);
+        if formals.len() != callbacks.len() {
             return None;
         }
-        let protected: Vec<Row> = callbacks
-            .iter()
-            .map(|row| row.iter().map(enter).collect())
-            .collect();
+        let mut protected = vec![Row::new(); callbacks.len()];
+        for &(i, mask) in formals.values() {
+            protected[i].extend(callbacks[i].iter().map(|m| enter(m, mask)));
+        }
         let mut steps = Vec::new();
         let mut ty = &self.ty;
         for arg in arguments {
@@ -34,7 +48,25 @@ impl Scheme {
             let mut now = arg.clone();
             for atom in row {
                 match atom {
-                    Atom::Tail(i) => now.extend(protected[formal[i]].iter().map(release)),
+                    Atom::Import(..) => return None,
+                    Atom::Return(id, _, removed, plan) => {
+                        // A strict activation also runs a forwarded value.
+                        // The public upper bound never authorizes a catch.
+                        let &(i, mask) = formals.get(id)?;
+                        for m in &protected[i] {
+                            if m.weight.iter().all(|&w| w == 0) {
+                                if removed.binary_search(&(m.parent, m.op)).is_ok() {
+                                    continue;
+                                }
+                                if let Some(plan) = plan
+                                    && !plan.survives(m, |c| forwards(formals[&c].0, m))
+                                {
+                                    continue;
+                                }
+                            }
+                            now.insert(release(m, mask));
+                        }
+                    }
                     Atom::Op(op) => {
                         now.insert(Mark {
                             parent: op.parent,
@@ -51,14 +83,41 @@ impl Scheme {
     }
 }
 
+impl Plan {
+    fn survives(&self, mark: &Mark, forwards: impl Fn(Id) -> bool) -> bool {
+        let mut seen = vec![false; self.nodes.len() + 1];
+        let mut work = vec![1];
+        while let Some(i) = work.pop() {
+            if i == 0 {
+                return true;
+            }
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            let (incoming, operation) = &self.nodes[i - 1];
+            let pass = match operation {
+                Transfer::Copy => true,
+                Transfer::Remove(keys) => !keys.contains(&(mark.parent, mark.op)),
+                Transfer::Consume(consumer, mask) => {
+                    !mask.allows(mark.parent) || forwards(*consumer)
+                }
+            };
+            if pass {
+                work.extend_from_slice(incoming);
+            }
+        }
+        false
+    }
+}
+
 impl Ty {
-    fn formals(&self, vars: &mut HashMap<Id, usize>) {
+    fn formals<'a>(&'a self, vars: &mut HashMap<Id, (usize, &'a Permission)>) {
         if let Self::Arrow(a, row, b) = self {
             a.formals(vars);
             for atom in row {
-                if let Atom::Tail(i) = atom {
+                if let Atom::Import(i, grant, _) = atom {
                     let fresh = vars.len();
-                    vars.entry(*i).or_insert(fresh);
+                    vars.entry(*i).or_insert((fresh, &grant.permission));
                 }
             }
             b.formals(vars);
@@ -66,18 +125,17 @@ impl Ty {
     }
 }
 
-// Fin.cons a new coordinate. In particular an outer -1 cannot cancel
-// this protection. Removing the coordinate after release is exact
-// because these strict schemes only forward the original tail.
-fn enter(m: &Mark) -> Mark {
+// Fin.cons a fresh coordinate. An existing positive or negative weight
+// cannot cancel this protection. Only this coordinate is discharged.
+fn enter(m: &Mark, mask: &Permission) -> Mark {
     let mut m = m.clone();
-    m.weight.insert(0, 1);
+    m.weight.insert(0, i64::from(!mask.allows(m.parent)));
     m
 }
 
-fn release(m: &Mark) -> Mark {
+fn release(m: &Mark, mask: &Permission) -> Mark {
     let mut m = m.clone();
-    m.weight[0] -= 1;
+    m.weight[0] -= i64::from(!mask.allows(m.parent));
     debug_assert_eq!(m.weight[0], 0);
     m.weight.remove(0);
     m

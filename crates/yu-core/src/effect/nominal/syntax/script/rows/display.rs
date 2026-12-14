@@ -7,7 +7,7 @@ impl fmt::Display for Scheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut names = Names::default();
         names.observe(&self.ty);
-        f.write_str(&names.ty(&self.ty, true))
+        f.write_str(&names.ty(&self.ty))
     }
 }
 
@@ -16,12 +16,23 @@ struct Names {
     live: HashSet<Id>,
     values: HashMap<Id, String>,
     tails: HashMap<Id, String>,
+    consumers: HashSet<Id>,
+    inputs: HashSet<Id>,
+    next: [usize; 2],
 }
 
 impl Names {
     fn observe(&mut self, t: &Ty) {
         match t {
-            Ty::Arrow(a, _, b) => {
+            Ty::Arrow(a, row, b) => {
+                for atom in row {
+                    if let Atom::Import(i, _, args) = atom
+                        && !args.is_empty()
+                    {
+                        self.consumers.insert(*i);
+                        self.inputs.extend(args);
+                    }
+                }
                 self.observe(a);
                 self.observe(b);
             }
@@ -36,17 +47,39 @@ impl Names {
             .entry(i)
             .or_insert_with(|| {
                 // Reserve e, e1, ... for effect variables.
-                let letter = b"abcdfghijklmnopqrstuvwxyz"[n % 25] as char;
-                if n < 25 {
+                let letters: &[u8] = if self.consumers.is_empty() {
+                    b"abcdfghijklmnopqrstuvwxyz"
+                } else {
+                    b"abcfghijklmnopqrstuvwxyz"
+                };
+                let letter = letters[n % letters.len()] as char;
+                if n < letters.len() {
                     format!("'{letter}")
                 } else {
-                    format!("'{letter}{}", n / 25)
+                    format!("'{letter}{}", n / letters.len())
                 }
             })
             .clone()
     }
 
-    fn row(&mut self, row: &[Atom], pos: bool) -> String {
+    fn tail(&mut self, i: Id) -> String {
+        self.tails
+            .entry(i)
+            .or_insert_with(|| {
+                let consumer = self.consumers.contains(&i) && !self.inputs.contains(&i);
+                let initial = if consumer { "'d" } else { "'e" };
+                let n = &mut self.next[usize::from(consumer)];
+                *n += 1;
+                if *n == 1 {
+                    initial.into()
+                } else {
+                    format!("{initial}{}", *n - 1)
+                }
+            })
+            .clone()
+    }
+
+    fn row(&mut self, row: &[Atom]) -> String {
         if row.is_empty() {
             return String::new();
         }
@@ -54,20 +87,23 @@ impl Names {
         let mut concrete = Vec::new();
         for atom in row {
             match atom {
-                Atom::Tail(i) => {
-                    let n = self.tails.len();
-                    let name = self.tails.entry(*i).or_insert_with(|| {
-                        if n == 0 {
-                            "'e".into()
-                        } else {
-                            format!("'e{n}")
-                        }
-                    });
-                    items.push(if pos {
-                        format!("{name}?")
+                Atom::Import(i, grant, _) => {
+                    let name = self.tail(*i);
+                    items.push(if grant.names.is_empty() {
+                        name
                     } else {
-                        name.clone()
+                        format!("{name}[{}]", grant.names.join(", "))
                     });
+                }
+                Atom::Return(i, view, ..) => {
+                    let name = self.tail(*i);
+                    items.push(
+                        if *view == Covariant::Released && !self.consumers.contains(i) {
+                            format!("{name}?")
+                        } else {
+                            name
+                        },
+                    );
                 }
                 Atom::Op(op) => concrete.push(op.name.clone()),
             }
@@ -79,7 +115,7 @@ impl Names {
         format!("[{}] ", items.join(", "))
     }
 
-    fn ty(&mut self, t: &Ty, pos: bool) -> String {
+    fn ty(&mut self, t: &Ty) -> String {
         match t {
             Ty::Input(i, upper) => match (self.live.contains(i), upper) {
                 (true, None) => self.value(*i),
@@ -99,14 +135,22 @@ impl Names {
                 }
             }
             Ty::Arrow(a, r, b) => {
-                let arg = self.ty(a, !pos);
+                let arg = self.ty(a);
                 let arg = if matches!(a.as_ref(), Ty::Arrow(..)) {
                     format!("({arg})")
                 } else {
                     arg
                 };
-                let row = self.row(r, pos);
-                let result = self.ty(b, pos);
+                let arg = match r.as_slice() {
+                    [Atom::Import(_, _, inputs)] if !inputs.is_empty() => {
+                        let mut names: Vec<_> = inputs.iter().map(|&i| self.tail(i)).collect();
+                        names.sort();
+                        format!("{arg} [{}]", names.join(", "))
+                    }
+                    _ => arg,
+                };
+                let row = self.row(r);
+                let result = self.ty(b);
                 format!("{arg} -> {row}{result}")
             }
         }

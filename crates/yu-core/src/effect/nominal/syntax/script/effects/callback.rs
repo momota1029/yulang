@@ -11,9 +11,7 @@ fn meet(a: &Mask, b: &Mask) -> Mask {
     match (a.as_ref(), b.as_ref()) {
         (Glob, _) | (_, Hidden) => b.clone(),
         (_, Glob) | (Hidden, _) => a.clone(),
-        (Only(xs), Only(ys)) => Rc::new(Only(
-            xs.iter().copied().filter(|x| ys.contains(x)).collect(),
-        )),
+        (Only(_), Only(_)) => Rc::new(a.intersect(b)),
     }
 }
 
@@ -139,6 +137,13 @@ impl Callback {
     }
 }
 
+struct Signature {
+    input: Option<Ty>,
+    output: Option<Ty>,
+    permission: Permission,
+    row: Option<Node>,
+}
+
 impl Driver<'_> {
     // The payload is unpacked only after the VM knows its producing
     // site. Crossing another boundary must preserve the first origin.
@@ -182,26 +187,12 @@ impl Driver<'_> {
             if !arg.callable() {
                 return Err(mismatch(site));
             }
-            let mut parts = ty.children().peekable();
-            let input_arg = parts.next_if(Ty::argument);
-            if parts.next().as_ref() != Some(&arrow)
-                || parts.next().is_some()
-                || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
-            {
-                return Err(unsupported(&ty));
-            }
-            let input = self.callback_type(&ty, input_arg)?;
-            let result = one(&arrow, K::TypeExpression)?;
-            let mut parts = result.children().peekable();
-            let permission = match parts.next_if(|c| c.kind() == K::BracketRow) {
-                Some(r) => self.effects.catalog.permission(&r)?,
-                None => Permission::Hidden,
-            };
-            let output_arg = parts.next_if(Ty::argument);
-            if parts.next().is_some() {
-                return Err(unsupported(&result));
-            }
-            let output = self.callback_type(&result, output_arg)?;
+            let Signature {
+                input,
+                output,
+                permission,
+                ..
+            } = self.callback_signature(&ty, arrow)?;
             let mut f = Callback::cross(env, arg, Rc::new(permission));
             f.checks.push((input, output));
             let name = identifier(&id)?;
@@ -212,6 +203,63 @@ impl Driver<'_> {
         }
         let arg = self.hidden_callback(env, arg);
         self.bind(env, pat, arg, site)
+    }
+
+    fn callback_signature(&self, ty: &Node, arrow: Node) -> Check<Signature> {
+        let mut parts = ty.children().peekable();
+        let input_arg = parts.next_if(Ty::argument);
+        if parts.next().as_ref() != Some(&arrow)
+            || parts.next().is_some()
+            || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
+        {
+            return Err(unsupported(ty));
+        }
+        let input = self.callback_type(ty, input_arg)?;
+        let result = one(&arrow, K::TypeExpression)?;
+        let mut parts = result.children().peekable();
+        let row = parts.next_if(|c| c.kind() == K::BracketRow);
+        let permission = match &row {
+            Some(r) => self.effects.catalog.permission(r)?,
+            None => Permission::Hidden,
+        };
+        let output_arg = parts.next_if(Ty::argument);
+        if parts.next().is_some() {
+            return Err(unsupported(&result));
+        }
+        let output = self.callback_type(&result, output_arg)?;
+        Ok(Signature {
+            input,
+            output,
+            permission,
+            row,
+        })
+    }
+
+    pub(in super::super) fn open_callback(&self, ty: &Node, arrow: Node) -> Check<rows::Callback> {
+        let sig = self.callback_signature(ty, arrow)?;
+        let bound = |v: Option<Ty>| {
+            v.map(|t| t.bound().ok_or_else(|| unsupported(ty)))
+                .transpose()
+        };
+        let mut names = Vec::new();
+        if let Some(row) = sig.row {
+            for item in row.children() {
+                if item.first_child().is_some() {
+                    return Err(unsupported(&item));
+                }
+                names.push(identifier(&item)?);
+            }
+            names.sort();
+            names.dedup();
+        }
+        Ok(rows::Callback {
+            input: bound(sig.input)?,
+            output: bound(sig.output)?,
+            grant: rows::Grant {
+                permission: sig.permission,
+                names,
+            },
+        })
     }
 
     fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Ty>> {

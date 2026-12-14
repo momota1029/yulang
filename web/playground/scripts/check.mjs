@@ -11,10 +11,11 @@ const playground = new Playground();
 const run = (source) => JSON.parse(playground.run(source));
 
 assert.deepEqual(run("6 * 7").roots, ["42"]);
-const open = "our apply f x = f x\nour twice f x = f (f x)";
+const open = "our apply f x = f x\nour twice f x = f (f x)\nour compose f g x = f (g x)";
 const schemes = [
     ["apply", "('a -> ['e] 'b) -> 'a -> ['e?] 'b"],
-    ["twice", "(('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b"],
+    ["twice", "(('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b"],
+    ["compose", "('a ['e] -> ['d] 'b) -> ('c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b"],
 ];
 assert.deepEqual(run(open).types, schemes);
 assert.deepEqual(JSON.parse(playground.rerun(open)).types, schemes);

@@ -37,7 +37,11 @@ impl Graph {
             let j = self.value_roots[i];
             self.ports[j].lower = self.ports[j].lower.join(self.ports[i].lower);
         }
-        self.row_roots = collapse(&mut self.rows);
+        // Removing an operation can break an otherwise strongly
+        // connected component. Keep the edges for the per-key probes.
+        if self.calls.is_empty() && (self.grants.is_empty() || self.handled.is_empty()) {
+            self.row_roots = collapse(&mut self.rows);
+        }
     }
 
     fn row_root(&self, i: Id) -> Id {
@@ -51,6 +55,7 @@ impl Graph {
         let mut env = Boundary::default();
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
+        env.correlate(self);
         let ty = env.read(self, root, true);
         Some(Scheme { ty })
     }
@@ -59,9 +64,11 @@ impl Graph {
 // Only the negative leaves of the selected interface supply fresh
 // constants. An internal port of a recursive peer is not an extra input.
 #[derive(Default)]
-struct Boundary {
+pub(super) struct Boundary {
     values: HashMap<Id, Vec<Id>>,
-    tails: HashMap<Id, Vec<Id>>,
+    pub(super) tails: HashMap<Id, Vec<Id>>,
+    pub(super) inputs: HashMap<Id, Vec<Id>>,
+    pub(super) consumers: HashMap<Id, Id>,
 }
 
 impl Boundary {
@@ -95,7 +102,7 @@ impl Boundary {
                     |k| &g.rows[k],
                     |k| {
                         if let Some(vars) = self.tails.get(&k) {
-                            atoms.extend(vars.iter().copied().map(Atom::Tail));
+                            atoms.extend(vars.iter().map(|&v| g.returned(self, v, a.latent)));
                         }
                     },
                 );
@@ -103,7 +110,11 @@ impl Boundary {
                 atoms.dedup();
                 atoms
             } else {
-                vec![Atom::Tail(a.latent)]
+                vec![Atom::Import(
+                    a.latent,
+                    g.grants.get(&a.latent).cloned().unwrap_or_default(),
+                    self.inputs.get(&a.latent).cloned().unwrap_or_default(),
+                )]
             };
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),

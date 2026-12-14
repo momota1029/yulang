@@ -5,16 +5,19 @@ use super::{
     bindings::{Definition, Param},
     *,
 };
+use crate::effect::call::Permission;
 use crate::recursive::graph::partition;
 use graph::{Graph, Id};
 
+mod computation;
 mod display;
+use computation::{Plan, Transfer};
 mod graph;
 mod shape;
 mod signed;
 mod source;
 pub use signed::Activation;
-pub(super) use source::{Arm, Clause, Handler};
+pub(super) use source::{Arm, Clause, Handler, annotation};
 
 const TREE_LIMIT: usize = 4096;
 
@@ -32,8 +35,40 @@ enum Ty {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Atom {
-    Tail(Id),
+    Import(Id, Grant, Vec<Id>),
+    Return(Id, Covariant, Vec<Key>, Option<Box<Plan>>),
     Op(Operation),
+}
+
+type Key = (u64, u64);
+
+pub(super) struct Callback {
+    pub input: Option<Bound>,
+    pub output: Option<Bound>,
+    pub grant: Grant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Grant {
+    pub permission: Permission,
+    pub names: Vec<String>,
+}
+
+impl Default for Grant {
+    fn default() -> Self {
+        Self {
+            permission: Permission::Hidden,
+            names: vec![],
+        }
+    }
+}
+
+/// §7.3. Only a public upper bound. Actual subtraction is kept on the
+/// route, before the two alternatives are joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Covariant {
+    Released,
+    Both,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,7 +102,7 @@ impl Bound {
 
 impl Scheme {
     fn instantiate(&self, g: &mut Graph) -> Id {
-        Instance::default().open(g, &self.ty, true)
+        Instance::default().open(g, &self.ty)
     }
 }
 
@@ -78,7 +113,7 @@ struct Instance {
 }
 
 impl Instance {
-    fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
+    fn open(&mut self, g: &mut Graph, ty: &Ty) -> Id {
         match ty {
             Ty::Input(i, upper) => {
                 let id = *self.values.entry(*i).or_insert_with(|| g.port());
@@ -96,18 +131,26 @@ impl Instance {
                 id
             }
             Ty::Arrow(dom, row, cod) => {
-                let input = self.open(g, dom, !pos);
-                let output = self.open(g, cod, pos);
+                let input = self.open(g, dom);
+                let output = self.open(g, cod);
                 let latent = g.row();
                 for atom in row {
                     match atom {
                         Atom::Op(op) => g.emit(op.clone(), latent),
-                        Atom::Tail(i) => {
+                        Atom::Import(i, _, _) => {
                             let r = *self.tails.entry(*i).or_insert_with(|| g.row());
-                            if pos {
-                                g.include(r, latent);
+                            g.forward(latent, r);
+                        }
+                        Atom::Return(i, view, removed, plan) => {
+                            let r = *self.tails.entry(*i).or_insert_with(|| g.row());
+                            if let Some(plan) = plan {
+                                self.replay(g, plan, r, latent);
+                            } else if !removed.is_empty() {
+                                g.residual(r, removed.clone(), latent);
+                            } else if *view == Covariant::Both {
+                                g.forward(r, latent);
                             } else {
-                                g.include(latent, r);
+                                g.include(r, latent);
                             }
                         }
                     }

@@ -129,15 +129,15 @@ pub(super) fn resolve(
                 selected.push((dot, h.clone()));
                 continue;
             }
-            if !solved.primitive_receiver(dot.value) {
+            if !solved.effect_receiver(dot.value) {
                 pending.push(dot);
                 continue;
             }
-            let ops = solved.visible(dot.action);
+            let parents = solved.known(dot.action, &d.effects.catalog);
             if let Some(h) = d
                 .effects
                 .catalog
-                .inferred_method(&dot.name, ops.iter().map(|x| x.parent))
+                .inferred_method(&dot.name, parents.into_iter())
             {
                 schedule.frozen.insert(dot.site, h.clone());
                 selected.push((dot, h));

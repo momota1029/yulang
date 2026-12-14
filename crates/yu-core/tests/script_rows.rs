@@ -34,7 +34,8 @@ fn check(source: &str, expected: &[(&str, &str)]) {
 }
 
 const APPLY: &str = "('a -> ['e] 'b) -> 'a -> ['e?] 'b";
-const TWICE: &str = "(('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b";
+const TWICE: &str = "(('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b";
+const COMPOSE: &str = "('a ['e] -> ['d] 'b) -> ('c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b";
 const SOURCE: &str = "our apply f x = f x\nour twice f x = f (f x)";
 
 #[test]
@@ -204,7 +205,10 @@ our delayed f x = {
     my y=f x
     f y
 }";
-    check(src, &[("indirect", TWICE), ("delayed", TWICE)]);
+    // Unlike f (f x), both reads consume a value computed earlier, or
+    // pass it through the strict argument of a partial application.
+    let strict = "(('a | 'b) -> ['e] 'b) -> 'a -> ['e?] 'b";
+    check(src, &[("indirect", strict), ("delayed", strict)]);
     let out = compile(&format!(
         "{src}\nindirect (\\n -> n+1) 40\ndelayed (\\b -> b) true"
     ));
@@ -310,4 +314,374 @@ our fresh x = {
         src,
         &[("shared", "int -> [a, b] int"), ("fresh", "int -> [b] int")],
     );
+}
+
+const REQUESTS: &str = "act ask:
+    our get: () -> int
+    our post: int -> int
+act log:
+    our get: () -> int
+my inner(x: [ask, log] _) = catch x:
+    ask::get(), k -> 10
+    log::get(), k -> 11
+my outer(x: [ask, log] _) = catch x:
+    ask::get(), k -> 20
+    log::get(), k -> 21
+my source x = ask::get()
+my other x = log::get()
+";
+
+#[test]
+fn grants_filter_only_permitted_operations_on_every_route() {
+    let src = format!(
+        "{REQUESTS}my post x = ask::post x
+my h (f: _ -> [ask] _) x = catch f x: ask::get(), k -> 10
+my all (f: _ -> [_] _) x = inner (f x)
+my hide f x = all f x
+my resume (f: _ -> [ask] _) x = catch f x: ask::get(), k -> k 1
+my branch (f: _ -> [ask] _) x = if true: h f x else: f x
+our got x = h source x
+our rem x = h other x
+our sibling x = h post x
+our hidden x = hide source x
+our resumed x = resume source x
+our bypass x = branch source x
+my identity x = x
+our pure x = h identity x\n"
+    );
+    check(
+        &src,
+        &[
+            ("got", "any -> int"),
+            ("rem", "any -> [log] int"),
+            ("sibling", "int -> [ask] int"),
+            ("hidden", "any -> [ask] int"),
+            ("resumed", "any -> [ask] int"),
+            ("bypass", "any -> [ask] int"),
+            ("pure", "'a -> ('a | int)"),
+        ],
+    );
+    let script = compile(&format!(
+        "{src}outer (got 1)\nouter (rem 1)\nouter (all other 1)\nouter (hidden 1)"
+    ));
+    assert_eq!(
+        script.run(&mut Vec::new(), 64).unwrap(),
+        ["10", "21", "11", "20"]
+    );
+}
+
+#[test]
+fn signed_activation_keeps_both_outer_signs_and_same_parent_siblings() {
+    use yu_core::effect::{Mark, infer::Row};
+    let src = format!(
+        "{REQUESTS}our read x = source x
+our send x = ask::post x
+our h (f: _ -> [ask] _) x = catch f x: ask::get(), k -> 10"
+    );
+    let script = compile(&src);
+    let schemes = script.schemes();
+    let key = |i: usize| {
+        schemes[i]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0)
+            .into_iter()
+            .next()
+            .unwrap()
+    };
+    let get = key(0);
+    let post = key(1);
+    let h = &schemes[2].1;
+    assert_eq!(
+        h.to_string(),
+        "('a -> ['e[ask]] 'b) -> 'a -> ['e?] ('b | int)"
+    );
+    let original: Row = [-1, 0, 1]
+        .map(|i| Mark {
+            weight: vec![i],
+            ..get.clone()
+        })
+        .into_iter()
+        .chain([post.clone()])
+        .collect();
+    let mut expected = original.clone();
+    expected.retain(|m| m.op == post.op || m.weight != [0]);
+    let active = h.activate(&[original], &[Row::new(), Row::new()]).unwrap();
+    assert_eq!(active.steps[1], expected);
+    assert!(active.protected[0].iter().all(|m| m.weight[0] == 0));
+}
+
+#[test]
+fn unannotated_peer_protects_a_glob_input_until_return() {
+    let left = "my left (f: _ -> [_] _) x = right f x";
+    let right = "my right f x = if true: inner (f x) else: left f x";
+    for (a, b) in [(left, right), (right, left)] {
+        check(
+            &format!("{REQUESTS}{a}\n{b}\nour entry x = left source x"),
+            &[("entry", "any -> [ask] int")],
+        );
+    }
+}
+
+#[test]
+fn check_return_rows_once_before_generalization() {
+    for body in [
+        "our bad x: [ask] int = log::get()",
+        "our bad (f: int -> [log] int): [ask] int = f 1",
+        "our a x: [ask] int = b x\nmy b x = if true: log::get() else: a x",
+        "my b x = if true: log::get() else: a x\nour a x: [ask] int = b x",
+    ] {
+        let src = format!("{REQUESTS}{body}");
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+        assert_eq!(&src[err.range], "[ask]");
+    }
+    let src = format!(
+        "{REQUESTS}my open f: [] _ = f 1
+my typed (f: int -> [ask] int): [ask] int = f 1
+my unit x: [] () = ()
+our run x = open source
+outer (run 1)
+outer (typed source)
+unit 1"
+    );
+    check(&src, &[("run", "any -> [ask] int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["20", "20", "()"]
+    );
+}
+
+#[test]
+fn protected_and_released_paths_share_a_covariant_upper_bound() {
+    for branches in ["f else: call f", "call f else: f"] {
+        check(
+            &format!(
+                "my call f x = f x
+our joined (f: _ -> _) = if true: {branches}
+our again f = joined f
+our activated f = call f"
+            ),
+            &[
+                ("joined", "('a -> ['e] 'b) -> 'a -> ['e] 'b"),
+                ("again", "('a -> ['e] 'b) -> 'a -> ['e] 'b"),
+                ("activated", APPLY),
+            ],
+        );
+    }
+}
+
+#[test]
+fn compose_preserves_the_origin_through_a_second_instantiation() {
+    let src = format!(
+        "{REQUESTS}our compose f g x = f (g x)
+our visible f (g: _ -> [_] _) x = f (g x)
+my again f g x = visible f g x
+my pass f (g: _ -> [ask] _) x = visible f g x
+my post x = ask::post x
+our hidden x = compose inner source x
+our captured x = visible inner source x
+our indirectly x = again inner source x
+our exposed x = pass inner source x
+our denied x = pass inner other x
+our sibling x = visible inner post x
+outer (hidden 1)
+outer (captured 1)
+outer (indirectly 1)
+outer (exposed 1)
+outer (denied 1)"
+    );
+    check(
+        &src,
+        &[
+            ("compose", COMPOSE),
+            (
+                "visible",
+                "('a ['e] -> ['d] 'b) -> ('c -> ['e[_]] 'a) -> 'c -> ['d, 'e?] 'b",
+            ),
+            ("hidden", "any -> [ask] int"),
+            ("captured", "any -> int"),
+            ("indirectly", "any -> [ask] int"),
+            ("exposed", "any -> int"),
+            ("denied", "any -> [log] int"),
+            ("sibling", "int -> [ask] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["20", "10", "20", "10", "21"]
+    );
+}
+
+#[test]
+fn subtracting_an_argument_never_subtracts_the_consumers_own_requests() {
+    let src = format!(
+        "{REQUESTS}my visible f (g: _ -> [ask] _) x = f (g x)
+my emit(x: [ask] _) = catch x: ask::get(), k -> ask::get()
+my resume(x: [ask] _) = catch x: ask::get(), k -> k 1
+my pure x = 1
+our own x = visible emit source x
+our shallow x = visible resume source x
+our empty x = visible inner pure x
+outer (own 1)
+outer (shallow 1)
+outer (empty 1)"
+    );
+    check(
+        &src,
+        &[
+            ("own", "any -> [ask] int"),
+            ("shallow", "any -> [ask] int"),
+            ("empty", "any -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["20", "1", "1"]
+    );
+}
+
+#[test]
+fn release_applies_to_the_forwarded_occurrences_only() {
+    use yu_core::effect::{Mark, infer::Row};
+    let src = "our hidden f g x = f (g x)\nour open f (g: _ -> [_] _) x = f (g x)";
+    let s = compile(src);
+    let hidden = &s.schemes()[0].1;
+    let exposed = &s.schemes()[1].1;
+    let get = Mark {
+        parent: 7,
+        op: 1,
+        weight: vec![0],
+    };
+    let mut prior = get.clone();
+    prior.weight[0] = -1;
+    let inputs: Row = [get.clone(), prior.clone()].into();
+    let args = [Row::new(), Row::new(), Row::new()];
+    let instance = |consumer: Row| [consumer, inputs.clone()];
+    let ordinary = exposed.activate(&instance(Row::new()), &args).unwrap();
+    assert_eq!(ordinary.steps[2], inputs);
+    let stop = |i: usize, m: &Mark| {
+        assert_eq!(i, 0);
+        assert_eq!((m.parent, m.op), (7, 1));
+        false
+    };
+    let filtered = exposed
+        .activate_with(&instance(Row::new()), &args, stop)
+        .unwrap();
+    assert_eq!(filtered.steps[2], Row::from([prior]));
+    let own = exposed
+        .activate_with(&instance(Row::from([get])), &args, stop)
+        .unwrap();
+    assert_eq!(own.steps[2], inputs);
+    let protected = hidden
+        .activate_with(&instance(Row::new()), &args, |_, _| panic!("protected"))
+        .unwrap();
+    assert_eq!(protected.steps[2], inputs);
+}
+
+#[test]
+fn named_permissions_supply_method_evidence_and_glob_permits_an_explicit_arm() {
+    let src = "act p:
+    our get: () -> int
+    our stop(x: [p] _) = catch x:
+        get(), k -> 42
+        v -> v
+my src x = p::get()
+our typed (f: _ -> [p] int) x = (f x).stop
+our test x=typed src x
+our open (f: _ -> [p] _) x = (f x).stop
+our test2 x=open src x
+test 1
+test2 1";
+    let script = compile(src);
+    assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["42", "42"]);
+    let exports = script.schemes();
+    assert_eq!(exports.len(), 4);
+    for (name, ty) in exports {
+        if name.starts_with("test") {
+            assert_eq!(ty.to_string(), "any -> int");
+        }
+    }
+    let src = format!(
+        "{REQUESTS}my explicit (f: _ -> [_] _) x = catch f x: ask::get(), k -> 1
+our test x = explicit source x"
+    );
+    check(&src, &[("test", "any -> int")]);
+}
+
+#[test]
+fn a_bypass_restores_the_argument_but_two_nested_handlers_do_not() {
+    let src = format!(
+        "{REQUESTS}my id x=x
+my visible f (g: _ -> [_] _) x = f (g x)
+my joint f (g: _ -> [_] _) x = if true: f (g x) else: g x
+my traced f (g: _ -> [_] _) x = f (f (g x))
+our restored x = joint inner source x
+our nested x = traced inner source x
+our standard x = visible id source x"
+    );
+    check(
+        &src,
+        &[
+            ("restored", "any -> [ask] int"),
+            ("nested", "any -> int"),
+            ("standard", "any -> [ask] int"),
+        ],
+    );
+}
+
+#[test]
+fn a_pending_method_is_not_a_pure_argument() {
+    check(
+        "act p:
+    our get: () -> int
+    our stop(x: [p] _) = catch x:
+        get(), k -> q::echo 1
+        v -> v
+act q:
+    our echo: int -> int
+my id x = x
+our pending x = id ((p::get()).stop)
+our early x = id (q::echo 2)",
+        &[("pending", "any -> [q] int"), ("early", "any -> [q] int")],
+    );
+}
+
+#[test]
+fn catching_an_application_preserves_hidden_requests_but_a_direct_arm_needs_permission() {
+    let defs = format!(
+        "{REQUESTS}my thunk () = ask::get()
+my hidden f = catch f(): ask::get(), k -> 1
+my denied (f: () -> [log] int) = catch f(): ask::get(), k -> 1
+my granted (f: () -> [ask] int) = catch f(): ask::get(), k -> 1
+our private x = hidden thunk
+our log_only x = denied thunk
+our public x = granted thunk"
+    );
+    check(
+        &defs,
+        &[
+            ("private", "any -> [ask] int"),
+            ("log_only", "any -> [ask] int"),
+            ("public", "any -> int"),
+        ],
+    );
+    let src = format!("{defs}\nouter (private 1)\nouter (log_only 1)\nouter (public 1)");
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["20", "20", "1"]
+    );
+    let invalid = format!("{REQUESTS}my direct (a: [log] _) = catch a: ask::get(), k -> 1");
+    let e = Prelude::standard()
+        .unwrap()
+        .compile_script(invalid.into())
+        .err()
+        .unwrap();
+    assert_eq!(e.cause, Cause::InvalidHandler);
 }

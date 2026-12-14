@@ -29,7 +29,16 @@ pub(super) struct Graph {
     rows: Vec<Vec<Id>>,
     operations: Vec<(Id, Operation)>,
     visible: HashMap<Id, Vec<Operation>>,
-    handled: HashMap<Id, Vec<(u64, u64)>>,
+    handled: HashMap<Id, Vec<Key>>,
+    // Subgraph of value forwarding. Calling the value releases its
+    // latent effects, while passing the value on preserves protection.
+    forwarded: HashMap<Id, Vec<Id>>,
+    pub grants: HashMap<Id, Grant>,
+    pub members: Vec<Id>,
+    exits: HashMap<Id, Vec<Id>>,
+    next: Vec<Vec<Id>>,
+    calls: HashMap<Id, (Id, Permission)>,
+    pub handlers: HashMap<Id, (Id, Vec<Key>)>,
     pending: VecDeque<(Id, Id)>,
 }
 
@@ -51,14 +60,16 @@ impl Graph {
         p.upper = Some(p.upper.map_or(b, |a| a.meet(b)));
     }
 
-    pub fn primitive_receiver(&self, i: Id) -> bool {
+    pub fn effect_receiver(&self, i: Id) -> bool {
         let mut lower = Bound::default();
         visit(
             i,
             |k| &self.ports[k].before,
             |k| lower = lower.join(self.ports[k].lower),
         );
-        lower != Bound::default() && !lower.0.contains(Base::Str)
+        // §5.8a. An unknown value still permits an effect method after
+        // the field and role tiers. Leave string methods to their owner.
+        self.ports[i].arrow.is_none() && !lower.0.contains(Base::Str)
     }
 
     pub fn row(&mut self) -> Id {
@@ -77,43 +88,18 @@ impl Graph {
         self.operations.push((to, op));
     }
 
+    pub fn forward(&mut self, from: Id, to: Id) {
+        self.include(from, to);
+        if from != to {
+            self.forwarded.entry(to).or_default().push(from);
+        }
+    }
+
     pub fn residual(&mut self, action: Id, handled: Vec<(u64, u64)>, to: Id) {
         let r = self.row();
         self.handled.insert(r, handled);
         self.include(action, r);
         self.include(r, to);
-    }
-
-    // A filtered edge applies only to visible local operations. An
-    // unannotated callback variable is protected at the fresh boundary
-    // (ScriptRows.forward). Never subtract a family from a whole tail.
-    fn propagate(&mut self) {
-        if self.operations.is_empty() {
-            return;
-        }
-        let mut next = vec![Vec::new(); self.rows.len()];
-        for (to, inputs) in self.rows.iter().enumerate() {
-            for &from in inputs {
-                next[from].push(to);
-            }
-        }
-        let mut seen = HashSet::new();
-        let mut todo = Vec::new();
-        for (start, op) in &self.operations {
-            todo.push(*start);
-            while let Some(i) = todo.pop() {
-                if !seen.insert((i, op.parent, op.op))
-                    || self
-                        .handled
-                        .get(&i)
-                        .is_some_and(|xs| xs.contains(&(op.parent, op.op)))
-                {
-                    continue;
-                }
-                self.visible.entry(i).or_default().push(op.clone());
-                todo.extend_from_slice(&next[i]);
-            }
-        }
     }
 
     pub fn visible(&self, row: Id) -> &[Operation] {
@@ -149,11 +135,45 @@ impl Graph {
         }
     }
 
-    pub fn call(&mut self, f: Id, x: Id, now: Id) -> Id {
+    pub fn emissions(&self) -> usize {
+        self.operations.len()
+    }
+
+    // A fresh argument sink with no incoming edges, no local emissions
+    // and no pending method applications is empty in every solution.
+    // Keeping all those sinks as predecessors of a cycle costs a scan
+    // per signature, even after SCC condensation.
+    pub fn argument(&mut self, row: Id, before: usize, pending: bool) -> Option<Id> {
+        if pending
+            || !self.rows[row].is_empty()
+            || self.operations[before..].iter().any(|(i, _)| *i == row)
+        {
+            Some(row)
+        } else {
+            if row + 1 == self.rows.len() {
+                self.rows.pop();
+            }
+            None
+        }
+    }
+
+    pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
         let a = self.callable(f);
         self.flow(x, a.input);
         self.include(a.latent, now);
+        // The receiver can be a handler. Preserve the dependency until
+        // we know how much of the argument computation it forwards.
+        if let Some(arg) = arg {
+            self.consume(arg, a.latent, Permission::Glob, now);
+        }
         a.output
+    }
+
+    pub fn consume(&mut self, arg: Id, receiver: Id, mask: Permission, to: Id) {
+        let r = self.row();
+        self.calls.insert(r, (receiver, mask));
+        self.include(arg, r);
+        self.include(r, to);
     }
 
     // None denotes an unsupported skeleton. A scalar contradiction is
@@ -185,7 +205,7 @@ impl Graph {
                 let b = self.ports[t].arrow?;
                 self.flow(b.input, a.input);
                 self.flow(a.output, b.output);
-                self.include(a.latent, b.latent);
+                self.forward(a.latent, b.latent);
             } else {
                 self.ports[t].before.push(s);
             }
@@ -213,6 +233,7 @@ impl Graph {
                 }
             }
         }
+        self.resolve_consumers();
         self.propagate();
         Some(
             self.ports
@@ -221,7 +242,9 @@ impl Graph {
         )
     }
 }
+mod computation;
 mod project;
+mod routes;
 
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {
     let mut seen = HashSet::new();

@@ -14,6 +14,7 @@ pub(super) fn component(
     let mut g = Graph::default();
     let mut locals = HashMap::new();
     let mut bodies = Vec::new();
+    let mut checks = Vec::new();
     for &f in fs {
         let mut params = HashMap::new();
         let mut args = Vec::new();
@@ -33,7 +34,29 @@ pub(super) fn component(
                         if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
                             return None;
                         }
-                        g.require(id, primitive(d, &ty)?);
+                        if let Some(arrow) =
+                            ty.last_child().filter(|t| t.kind() == K::TypeArrowTail)
+                        {
+                            let cb = match d.open_callback(&ty, arrow) {
+                                Ok(cb) => cb,
+                                Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+                                Err(e) => return Some(Err(e)),
+                            };
+                            let f = g.callable(id);
+                            if let Some(input) = cb.input {
+                                g.require(f.input, input);
+                                let sample = g.literal(input);
+                                g.flow(sample, f.input);
+                            }
+                            if let Some(output) = cb.output {
+                                g.require(f.output, output);
+                            }
+                            if !matches!(cb.grant.permission, Permission::Hidden) {
+                                g.grants.insert(f.latent, cb.grant);
+                            }
+                        } else {
+                            g.require(id, primitive(d, &ty)?);
+                        }
                     }
                     if name != "_" && params.insert(name, id).is_some() {
                         return None;
@@ -43,15 +66,37 @@ pub(super) fn component(
             args.push(id);
         }
         let result = g.port();
-        if let Some(ty) = &f.result {
-            g.require(result, primitive(d, ty)?);
-        }
         let now = g.row();
+        if let Some(ty) = &f.result {
+            if let Some(row) = annotation(ty) {
+                let permission = match d.effects.catalog.permission(&row) {
+                    Ok(p) => p,
+                    Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+                    Err(e) => return Some(Err(e)),
+                };
+                checks.push((now, row, permission));
+                if let Some(b) = result_bound(d, ty)? {
+                    g.require(result, b);
+                }
+            } else {
+                g.require(result, primitive(d, ty)?);
+            }
+        }
         let mut root = result;
+        // T3 observes the body before protected input effects are
+        // released to the caller. In a cycle these can differ.
+        let returned = if checks.last().is_some_and(|(id, _, _)| *id == now) {
+            let r = g.row();
+            g.include(now, r);
+            r
+        } else {
+            now
+        };
         for (i, input) in args.into_iter().rev().enumerate() {
-            let latent = if i == 0 { now } else { g.row() };
+            let latent = if i == 0 { returned } else { g.row() };
             root = g.arrow(input, root, latent);
         }
+        g.members.push(root);
         locals.insert(std::ptr::from_ref(f), root);
         bodies.push((params, result, now, root));
     }
@@ -74,6 +119,15 @@ pub(super) fn component(
     if !g.solve()? {
         return Some(Err(mismatch(&fs[0].body)));
     }
+    // §5.5b. Check the entire SCC before opening any of its schemes.
+    for (now, row, allowed) in checks {
+        if g.known(now, &d.effects.catalog)
+            .iter()
+            .any(|&p| !allowed.allows(p))
+        {
+            return Some(Err(mismatch(&row)));
+        }
+    }
     if fs.len() > 1 {
         g.collapse_cycles();
     }
@@ -82,6 +136,28 @@ pub(super) fn component(
         .map(|(_, _, _, root)| g.generalize(root))
         .collect::<Option<Vec<_>>>()
         .map(Ok)
+}
+
+pub(in super::super) fn annotation(ty: &Node) -> Option<Node> {
+    ty.first_child().filter(|n| n.kind() == K::BracketRow)
+}
+
+fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
+    if let Some(other) = ty.children().nth(1) {
+        return (other.kind() == K::ParenthesizedTypeGroup
+            && other.first_child().is_none()
+            && ty.children().count() == 2
+            && tokens(ty).next().is_none())
+        .then_some(Some(Bound::UNIT));
+    }
+    if tokens(ty).count() != 1 {
+        return None;
+    }
+    let name = identifier(ty).ok()?;
+    if name == "_" {
+        return Some(None);
+    }
+    Some(Some(Bound::scalar(d.types.aliases.primitive(&name)?)))
 }
 
 fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
@@ -205,6 +281,16 @@ impl Source<'_, '_> {
                 }
             }
             Data::Scalar(b, _) => Some(self.g.literal(Bound::scalar(*b))),
+            Data::Handler(spec, None) if !self.in_arm => {
+                let h = self.d.effects.catalog.simple_handler(spec)?;
+                let keys = h.operations.iter().map(|op| op.key).collect();
+                let value = self.g.port();
+                let action = self.g.row();
+                let latent = self.g.row();
+                let out = self.handle(h, action, value, latent, false)?;
+                self.g.handlers.insert(latent, (action, keys));
+                Some(self.g.arrow(value, out, latent))
+            }
             _ => None,
         }
     }
@@ -238,6 +324,15 @@ impl Source<'_, '_> {
             return Some(result);
         }
         self.apply(nodes, now)
+    }
+
+    fn argument(&mut self, f: Id, node: &Node, now: Id) -> Option<Id> {
+        let before = self.g.emissions();
+        let pending = self.dots.len();
+        let row = self.g.row();
+        let x = self.expr(node, row)?;
+        let arg = self.g.argument(row, before, self.dots.len() != pending);
+        Some(self.g.call(f, x, arg, now))
     }
 
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
@@ -306,17 +401,15 @@ impl Source<'_, '_> {
         for arg in parts {
             match arg.kind() {
                 K::MlArgument | K::ColonApplicationTail => {
-                    let x = self.expr(&single(&arg).ok()?, now)?;
-                    f = self.g.call(f, x, now);
+                    f = self.argument(f, &single(&arg).ok()?, now)?;
                 }
                 K::CallTail if arg.first_child().is_none() => {
                     let x = self.g.literal(Bound::UNIT);
-                    f = self.g.call(f, x, now);
+                    f = self.g.call(f, x, None, now);
                 }
                 K::CallTail => {
                     for a in arg.children() {
-                        let x = self.expr(&a, now)?;
-                        f = self.g.call(f, x, now);
+                        f = self.argument(f, &a, now)?;
                     }
                 }
                 _ => return None,

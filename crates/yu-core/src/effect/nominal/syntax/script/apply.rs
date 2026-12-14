@@ -168,6 +168,9 @@ impl Driver<'_> {
                 diagnostic
             })?;
         match &f.result {
+            Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
+                self.checked_result(v, t, site)
+            }
             Some(t) => self.expect(v, t, site),
             None => Ok(v),
         }

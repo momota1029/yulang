@@ -1,0 +1,44 @@
+//! A projected dependency between an argument and a result. Junctions
+//! with no tests are contracted. A node may have multiple predecessors,
+//! including itself. Replaying a plan does not enumerate paths.
+use super::*;
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Plan {
+    // Node 0 is the input and node 1 the output.
+    pub nodes: Vec<(Vec<Id>, Transfer)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Transfer {
+    Copy,
+    Remove(Vec<Key>),
+    Consume(Id, Permission),
+}
+
+impl Instance {
+    pub(super) fn replay(&mut self, g: &mut Graph, plan: &Plan, from: Id, to: Id) {
+        let mut rows = vec![from, to];
+        rows.extend((1..plan.nodes.len()).map(|_| g.row()));
+        for (index, (incoming, transfer)) in plan.nodes.iter().enumerate() {
+            let dst = rows[index + 1];
+            let input = match transfer {
+                Transfer::Copy => dst,
+                Transfer::Remove(keys) => {
+                    let r = g.row();
+                    g.residual(r, keys.clone(), dst);
+                    r
+                }
+                Transfer::Consume(consumer, mask) => {
+                    let r = g.row();
+                    let target = *self.tails.entry(*consumer).or_insert_with(|| g.row());
+                    g.consume(r, target, mask.clone(), dst);
+                    r
+                }
+            };
+            for &j in incoming {
+                g.include(rows[j], input);
+            }
+        }
+    }
+}

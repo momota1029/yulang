@@ -285,6 +285,26 @@ impl Driver<'_> {
         if ty.children().next().is_some() {
             return Err(unsupported(ty));
         }
+        self.expect_named(arg, ty, site)
+    }
+
+    // An open return annotation whose row has already passed T3.
+    pub(super) fn checked_result(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
+            return Ok(arg);
+        }
+        if ty.children().nth(1).is_some() {
+            return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
+                Ok(arg)
+            } else {
+                Err(mismatch(site))
+            };
+        }
+        let arg = self.scalar_input(arg, site);
+        self.expect_named(arg, ty, site)
+    }
+
+    fn expect_named(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         let name = identifier(ty)?;
         let to = self
             .bundled

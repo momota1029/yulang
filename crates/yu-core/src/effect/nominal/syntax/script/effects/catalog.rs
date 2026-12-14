@@ -44,7 +44,7 @@ pub(super) enum Body {
 }
 
 impl Ty {
-    fn bound(self) -> Option<rows::Bound> {
+    pub(in super::super) fn bound(self) -> Option<rows::Bound> {
         match self {
             Self::Unit => Some(rows::Bound::UNIT),
             Self::Scalar(b) => Some(rows::Bound::scalar(b)),
@@ -285,7 +285,13 @@ impl Catalog {
         self.simple_handler(&self.arms(block, &Permission::Glob).ok()?)
     }
 
-    pub(super) fn permission(&self, row: &Node) -> Check<Permission> {
+    pub(in super::super) fn keys(&self, parent: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.by_parent[&parent]
+            .values()
+            .map(move |&i| (parent, self.ops[i].mark.op))
+    }
+
+    pub(in super::super) fn permission(&self, row: &Node) -> Check<Permission> {
         let mut ids = Vec::new();
         for eff in row.children() {
             if eff.kind() != K::TypeExpression {
