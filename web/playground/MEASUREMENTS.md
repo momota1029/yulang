@@ -344,6 +344,36 @@ ROWS_SPREADS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$s
 ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$defaultsBase" "$before" "$current"
 ```
 
+### レコードのキーと既定値の名前解決
+
+関数間の依存を調べるとき、レコードや名前つき引数のキーを読み飛ばし、
+各既定値の式をその位置で見える名前で調べるようにした。各ブロックの
+直接の要素からレコードかどうかを判定し、既定値の式は外側の走査から除く。
+字句的に入れ子になった既定値からは外側の束縛をたどる場合がある。
+この走査の変更が、同じ型を返す既存の 3 例で編集時間に影響するかを調べた。
+
+| 編集 1 回 (ms) | 変更前 `2b2a31e1c` | 変更後 `1ddc8e94d` |
+|---|---:|---:|
+| レコードを既定値に持つ関数 | 38.69 (29.08–39.47) | 34.96 (30.79–39.91) |
+| 入れ子の展開 | 35.99 (31.81–41.52) | 38.00 (35.94–44.09) |
+| 引数の省略と明示 | 25.80 (24.24–29.70) | 26.05 (19.01–33.63) |
+
+release Wasm、Node.js v26.14.0。各例で公開型 256 件を照合した。
+予熱 1 組、順を入れ替えた測定 3 組、各組で編集 5 回。
+3 プロセスの実時間は計 9.59 秒。別の Lean ジョブも動いていた。
+全例で測定範囲が重なり、今回の測定からは速度差を判定できない。
+同名のキーで依存関係が変わる例の時間は測っていない。
+Wasm は 4,681,005 バイトから 4,672,782 バイトになった。
+
+`$before` と `$current` は表の両版、`$childrenBase` は `2edcdf0ea`、
+`$spreadsBase` と `$defaultsBase` は前節と同じ版の Wasm ディレクトリ。
+
+```sh
+ROWS_CHILDREN=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$childrenBase" "$before" "$current"
+ROWS_SPREADS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$spreadsBase" "$before" "$current"
+ROWS_DEFAULTS=1 timeout 50s taskset -c 8 node web/playground/scripts/rows.mjs "$defaultsBase" "$before" "$current"
+```
+
 ## 文字列の切り出しと設定ファイル
 
 新版は `b6034383b`。文字列の例は `[サービス 1]` の両端を除いて等値比較する。
