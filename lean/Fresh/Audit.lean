@@ -629,6 +629,7 @@ open Fresh
 #print axioms Fresh.ScriptPermission.forward_same
 #print axioms Fresh.ScriptPermission.through_allows
 #print axioms Fresh.ScriptPermission.dispatch
+#print axioms Fresh.ScriptPermission.later_argument
 #print axioms Fresh.ScriptPermission.protected_remains
 #print axioms Fresh.ScriptPermission.recursive
 #print axioms Fresh.ScriptPermission.recursive_layers

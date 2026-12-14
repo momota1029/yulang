@@ -16,6 +16,23 @@ pub(super) struct Partial {
     protected: bool,
 }
 
+// ScriptPermission.later_argument. Unwrapping a callback changes
+// visibility for its body only. The argument belongs to this call.
+#[derive(Clone, Copy)]
+pub(super) struct CallScope<'a> {
+    pub body: &'a Env,
+    pub argument: &'a Env,
+}
+
+impl<'a> CallScope<'a> {
+    pub fn direct(env: &'a Env) -> Self {
+        Self {
+            body: env,
+            argument: env,
+        }
+    }
+}
+
 impl Driver<'_> {
     pub(super) fn c_call(&mut self, env: &mut Env, mut callee: Data, tail: &Node) -> Check<Data> {
         if tail.first_child().is_none() {
@@ -119,12 +136,28 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
+        let entered = self.effects.crossings;
+        let mut result = self.supply_in(CallScope::direct(env), callee, arg, site)?;
+        if self.effects.crossings != entered {
+            result.release_since(entered + 1);
+        }
+        Ok(result)
+    }
+
+    pub(super) fn supply_in(
+        &mut self,
+        scope: CallScope<'_>,
+        callee: Data,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let env = scope.body;
         let mut part = match callee {
-            Data::Callback(f) => return self.callback(env, &f, arg, site),
+            Data::Callback(f) => return self.callback(scope, &f, arg, site),
             Data::Resume(k) => return self.resume(env, &k, arg, None, site),
-            Data::Closure(slot) => return self.call_closure(slot, env, arg, site),
+            Data::Closure(slot) => return self.call_closure(slot, scope, arg, site),
             Data::Restricted(key, f) => {
-                return self.restricted_call(key, env, Rc::unwrap_or_clone(f), arg, site);
+                return self.restricted_call(key, scope, Rc::unwrap_or_clone(f), arg, site);
             }
             Data::Continuation(closure, pat, stmt) => {
                 let mut local = Rc::unwrap_or_clone(closure);
@@ -139,9 +172,9 @@ impl Driver<'_> {
                 let mut local = Rc::unwrap_or_clone(closure);
                 local.visible.clone_from(&env.visible);
                 if let Some(pat) = lambda.first_child().filter(|p| p.kind() == K::Pattern) {
-                    self.parameter(&mut local, &pat, arg, site)?;
+                    self.parameter(&mut local, scope.argument, &pat, arg, site)?;
                 } else {
-                    let arg = self.hidden_callback(&local, arg);
+                    let arg = self.hidden_callback(scope.argument, arg);
                     let mut names = tokens(&lambda).filter(|t| t.kind() == K::Identifier);
                     let name = names.nth(index).ok_or_else(|| unsupported(&lambda))?;
                     if name.text() != "_" {
@@ -191,10 +224,12 @@ impl Driver<'_> {
                     .is_some_and(|s| s.args[part.next].live.is_none()) =>
             {
                 let s = f.scheme.as_ref().unwrap();
-                let value = self.hidden_callback(&part.local, arg);
+                let value = self.hidden_callback(scope.argument, arg);
                 part.local.insert(s.args[part.next].name.clone(), value);
             }
-            Param::Pattern { node, .. } => self.parameter(&mut part.local, node, arg, site)?,
+            Param::Pattern { node, .. } => {
+                self.parameter(&mut part.local, scope.argument, node, arg, site)?
+            }
         }
         part.next += 1;
         if part.next < f.params.len() {

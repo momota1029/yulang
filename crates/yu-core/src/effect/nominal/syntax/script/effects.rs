@@ -42,6 +42,7 @@ pub(super) struct Effects {
     pub catalog: Catalog,
     ports: ports::Ports,
     pub(super) next_local: usize,
+    pub(super) crossings: usize,
     active: Vec<usize>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,

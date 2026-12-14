@@ -83,7 +83,7 @@ impl Driver<'_> {
         &mut self,
         index: usize,
         from: usize,
-        env: &Env,
+        scope: apply::CallScope<'_>,
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
@@ -97,11 +97,11 @@ impl Driver<'_> {
             .filter(|id| !frame.active.contains(id));
         let Some(owner) = owner.filter(|_| !table.sealed) else {
             table.sealed = true;
-            return self.dispatch(from, site, |d, f| d.supply(env, f, arg.clone(), site));
+            return self.dispatch(from, site, |d, f| d.supply_in(scope, f, arg.clone(), site));
         };
         let gate = self.steps.len();
         self.steps.push(Step::Jump(gate + 1));
-        let value = self.dispatch(from, site, |d, f| d.supply(env, f, arg.clone(), site))?;
+        let value = self.dispatch(from, site, |d, f| d.supply_in(scope, f, arg.clone(), site))?;
         let source = self.port(value, site)?;
         let out = match source {
             Port::Scalar(i) | Port::Sequence(i) | Port::Pending(i) => {
@@ -121,7 +121,7 @@ impl Driver<'_> {
             from,
             after: self.steps.len(),
             out,
-            env: env.clone(),
+            env: scope.body.clone(),
             site: site.clone(),
         };
         self.effects.tails[index]
@@ -248,7 +248,12 @@ impl Driver<'_> {
             to: slot,
             from: c.from,
         });
-        let value = self.call_closure(slot, &c.env, Data::unit(), &c.site)?;
+        let value = self.call_closure(
+            slot,
+            apply::CallScope::direct(&c.env),
+            Data::unit(),
+            &c.site,
+        )?;
         let from = self.port(value, &c.site)?;
         match (from, c.out) {
             (

@@ -17,10 +17,11 @@ impl Driver<'_> {
     pub(in super::super) fn call_closure(
         &mut self,
         from: usize,
-        env: &Env,
+        scope: apply::CallScope<'_>,
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
+        let env = scope.body;
         let root = self.effects.origin(from);
         if let Some(index) = self
             .effects
@@ -28,10 +29,10 @@ impl Driver<'_> {
             .iter()
             .rposition(|f| f.table.as_ref().is_some_and(|t| t.root == root))
         {
-            return self.loop_thunk(index, from, env, arg, site);
+            return self.loop_thunk(index, from, scope, arg, site);
         }
         if !self.effects.families.contains(&root) {
-            return self.dispatch(from, site, |d, v| d.supply(env, v, arg.clone(), site));
+            return self.dispatch(from, site, |d, v| d.supply_in(scope, v, arg.clone(), site));
         }
         if !matches!(&arg, Data::Tuple(v) if v.is_empty()) {
             return Err(unsupported(site));
@@ -68,7 +69,7 @@ impl Driver<'_> {
                 Data::Partial(p) => p.thunk(),
                 _ => None,
             };
-            d.supply(env, v, arg.clone(), site)
+            d.supply_in(scope, v, arg.clone(), site)
         });
         self.effects.calling.pop();
         result

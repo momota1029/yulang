@@ -150,7 +150,7 @@ impl Driver<'_> {
             return self.finish_handler(env, spec, b, Some(Action::Pipe(left, site.clone())), site);
         }
         let value = self.group(env, left, site)?.protected(env);
-        self.state_argument(&spec, &mut b, value, site)?;
+        self.state_argument(env, &spec, &mut b, value, site)?;
         if b.next <= spec.parameters.others.len() {
             return Ok(Data::Handler(spec, Some(Rc::new(b))));
         }
@@ -202,7 +202,7 @@ impl Driver<'_> {
                         Some(n) => self.argument_value(env, n)?,
                         None => Data::unit(),
                     };
-                    self.state_argument(&spec, &mut b, value, tail)?;
+                    self.state_argument(env, &spec, &mut b, value, tail)?;
                 }
                 if args.peek().is_none() {
                     break;
@@ -214,6 +214,7 @@ impl Driver<'_> {
 
     fn state_argument(
         &mut self,
+        origin: &Env,
         spec: &Template,
         b: &mut Bound,
         value: Data,
@@ -229,7 +230,9 @@ impl Driver<'_> {
         match param {
             Param::Unit if matches!(&value, Data::Tuple(t) if t.is_empty()) => (),
             Param::Unit => return Err(mismatch(site)),
-            Param::Pattern { node, .. } => self.parameter(&mut b.local, node, value, site)?,
+            Param::Pattern { node, .. } => {
+                self.parameter(&mut b.local, origin, node, value, site)?
+            }
         }
         b.next += 1;
         Ok(())

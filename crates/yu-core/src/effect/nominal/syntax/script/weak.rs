@@ -161,7 +161,7 @@ impl Driver<'_> {
     pub(super) fn restricted_call(
         &mut self,
         key: usize,
-        env: &Env,
+        scope: apply::CallScope<'_>,
         callee: Data,
         arg: Data,
         site: &Node,
@@ -169,7 +169,7 @@ impl Driver<'_> {
         let mut output = Some(key);
         let input = self.advance_weak(&mut output);
         let arg = self.weak_use(input, true, arg, site)?;
-        let result = self.supply(env, callee, arg, site)?;
+        let result = self.supply_in(scope, callee, arg, site)?;
         self.weak_use(output, false, result, site)
     }
 }

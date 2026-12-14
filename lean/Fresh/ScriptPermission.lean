@@ -36,6 +36,30 @@ theorem dispatch (p : Zone n) (path : Effect.Path n) (k target : Key) :
   rw [capture_exact, through_allows]
   simp [Permission.allows]
 
+/-- A protected function and an argument supplied later can issue the
+    very same operation. Only the former crosses the earlier path. -/
+theorem later_argument (p : Zone n) (earlier later : Effect.Path n) (k target : Key)
+    (hidden : (through .glob earlier).allows k = false) :
+    let caller := descend p earlier
+    let handler := descend caller later
+    move root handler (origin p k) ≠ raw target ∧
+    (move root handler (origin caller k) = raw target ↔
+      k = target ∧ (through .glob later).allows k = true) := by
+  have split (z : Zone n) (xs : Effect.Path n) :
+      descend z (xs ++ later) = descend (descend z xs) later := by
+    induction xs generalizing z with
+    | nil => rfl
+    | cons edge xs ih => exact ih _
+  dsimp only
+  refine ⟨?_,(dispatch ..).symm⟩
+  rw [← split]
+  intro hit
+  have exposed := ((dispatch ..).mpr hit).2
+  unfold through at exposed
+  rw [List.foldl_append] at exposed
+  have yes := ((through_allows later (through .glob earlier) k).mp exposed).1
+  exact Bool.false_ne_true (hidden.symm.trans yes)
+
 /-- A forwarded variable can reuse its original capture test at a new
     delimiter. This only identifies visibility, never the signed marks.
     The intervening recursive edges need not be at the same site. -/

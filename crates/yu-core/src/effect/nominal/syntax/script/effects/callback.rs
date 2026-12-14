@@ -77,9 +77,19 @@ impl Visibility {
 #[derive(Clone)]
 pub(in super::super) struct Callback {
     pub(in super::super) callee: Data,
+    window: Window,
+    checks: Vec<(Option<Ty>, Option<Ty>)>,
+}
+
+// §7.3. A returned callback can cross the same boundary twice.
+// Retain the previous mask as well as the previous visibility: a
+// meet with Hidden cannot be inverted by examining the mask alone.
+#[derive(Clone)]
+struct Window {
+    at: usize,
     origin: Visibility,
     mask: Mask,
-    checks: Vec<(Option<Ty>, Option<Ty>)>,
+    previous: Option<Rc<Window>>,
 }
 
 impl Data {
@@ -121,20 +131,26 @@ impl Data {
         )
     }
 
-    fn protect_fields(&mut self, caller: &Env) {
+    fn fields_mut(&mut self, visit: &mut impl FnMut(&mut Data)) {
         match self {
             Self::Record(_, fields) => {
                 for item in Rc::make_mut(fields).values_mut() {
-                    item.protect_fields(caller);
+                    item.fields_mut(visit);
                 }
             }
             Self::Tuple(items) | Self::List(items) => {
                 for item in Rc::make_mut(items) {
-                    item.protect_fields(caller);
+                    item.fields_mut(visit);
                 }
             }
-            Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).protect_fields(caller),
-            Self::Optional(pair) => Rc::make_mut(pair).1.protect_fields(caller),
+            Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).fields_mut(visit),
+            Self::Optional(pair) => Rc::make_mut(pair).1.fields_mut(visit),
+            v => visit(v),
+        }
+    }
+
+    fn protect_fields(&mut self, caller: &Env, next: &mut usize) {
+        self.fields_mut(&mut |value| match value {
             Self::Variant(_, origin) => {
                 origin.get_or_insert_with(|| Rc::new(caller.visible.clone()));
             }
@@ -142,11 +158,34 @@ impl Data {
                 Bound::protect_arms(bound, caller, Rc::new(Permission::Hidden));
             }
             v if v.callable() => {
-                let cb = Callback::cross(caller, v.clone(), Rc::new(Permission::Hidden));
+                let cb = Callback::cross(caller, v.clone(), Rc::new(Permission::Hidden), next);
                 *v = Data::Callback(Rc::new(cb));
             }
             _ => (),
-        }
+        });
+    }
+
+    pub(in super::super) fn release_since(&mut self, first: usize) {
+        self.fields_mut(&mut |value| match value {
+            Self::Restricted(_, v) => Rc::make_mut(v).release_since(first),
+            Self::Callback(f) if f.window.at >= first => {
+                let f = Rc::make_mut(f);
+                while f.window.at >= first {
+                    if let Some(prior) = f.window.previous.take() {
+                        f.window = Rc::unwrap_or_clone(prior);
+                    } else if f.checks.is_empty() {
+                        *value = f.callee.clone();
+                        break;
+                    } else {
+                        // An annotated arrow still checks the value ports.
+                        f.window.at = 0;
+                        f.window.origin = Visibility::default();
+                        f.window.mask = Rc::new(Permission::Glob);
+                    }
+                }
+            }
+            _ => (),
+        });
     }
 }
 
@@ -173,8 +212,8 @@ impl Callback {
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
         let scope = |f: &Self| {
-            let mut v = f.origin.clone();
-            v.expose(&env.visible, &f.mask);
+            let mut v = f.window.origin.clone();
+            v.expose(&env.visible, &f.window.mask);
             v
         };
         self.checks.first().map_or_else(
@@ -187,25 +226,33 @@ impl Callback {
                         .chain(&other.checks)
                         .all(|other| other == ty)
             },
-        ) && effects
-            .catalog
-            .ops
-            .iter()
-            .all(|s| self.mask.allows(s.mark.parent) == other.mask.allows(s.mark.parent))
-            && effects.same_visibility(&scope(self), &scope(other))
+        ) && effects.catalog.ops.iter().all(|s| {
+            self.window.mask.allows(s.mark.parent) == other.window.mask.allows(s.mark.parent)
+        }) && effects.same_visibility(&scope(self), &scope(other))
     }
 
-    fn cross(caller: &Env, arg: Data, mask: Mask) -> Self {
+    fn cross(caller: &Env, arg: Data, mask: Mask, next: &mut usize) -> Self {
+        *next += 1;
         if let Data::Callback(f) = arg {
             let mut f = Rc::unwrap_or_clone(f);
-            f.origin.expose(&caller.visible, &f.mask);
-            f.mask = meet(&f.mask, &mask);
+            let mut origin = f.window.origin.clone();
+            origin.expose(&caller.visible, &f.window.mask);
+            f.window = Window {
+                at: *next,
+                origin,
+                mask: meet(&f.window.mask, &mask),
+                previous: Some(Rc::new(f.window)),
+            };
             return f;
         }
         Self {
             callee: arg.protected(caller),
-            origin: caller.visible.clone(),
-            mask,
+            window: Window {
+                at: *next,
+                origin: caller.visible.clone(),
+                mask,
+                previous: None,
+            },
             checks: Vec::new(),
         }
     }
@@ -251,15 +298,15 @@ impl Driver<'_> {
         });
         self.dispatch(slot, site, |d, mut v| {
             if let Some(env) = &caller {
-                v.protect_fields(env);
+                v.protect_fields(env, &mut d.effects.crossings);
             }
             apply(d, v)
         })
     }
 
-    pub(in super::super) fn hidden_callback(&self, env: &Env, mut arg: Data) -> Data {
+    pub(in super::super) fn hidden_callback(&mut self, env: &Env, mut arg: Data) -> Data {
         if !self.effects.catalog.ops.is_empty() {
-            arg.protect_fields(env);
+            arg.protect_fields(env, &mut self.effects.crossings);
         }
         arg
     }
@@ -267,6 +314,7 @@ impl Driver<'_> {
     pub(in super::super) fn parameter(
         &mut self,
         env: &mut Env,
+        origin: &Env,
         pat: &Node,
         arg: Data,
         site: &Node,
@@ -296,11 +344,16 @@ impl Driver<'_> {
                             && input.is_none()
                             && output.is_none() =>
                     {
-                        Bound::protect_arms(&mut bound, env, Rc::new(permission));
+                        Bound::protect_arms(&mut bound, origin, Rc::new(permission));
                         Data::Handler(spec, bound)
                     }
                     arg if arg.callable() => {
-                        let mut f = Callback::cross(env, arg, Rc::new(permission));
+                        let mut f = Callback::cross(
+                            origin,
+                            arg,
+                            Rc::new(permission),
+                            &mut self.effects.crossings,
+                        );
                         f.checks.push((input, output));
                         Data::Callback(Rc::new(f))
                     }
@@ -313,7 +366,7 @@ impl Driver<'_> {
                 return Ok(());
             }
         }
-        let arg = self.hidden_callback(env, arg);
+        let arg = self.hidden_callback(origin, arg);
         self.bind(env, pat, arg, site)
     }
 
@@ -400,7 +453,7 @@ impl Driver<'_> {
 
     pub(in super::super) fn callback(
         &mut self,
-        env: &Env,
+        scope: apply::CallScope<'_>,
         f: &Callback,
         mut arg: Data,
         site: &Node,
@@ -410,11 +463,20 @@ impl Driver<'_> {
                 arg = self.typed_port(arg, *ty, site)?.data(Some(*ty));
             }
         }
+        let env = scope.body;
         let mut caller = Env::default();
         caller.inherit(env);
-        caller.visible = f.origin.clone();
-        caller.visible.expose(&env.visible, &f.mask);
-        let mut result = self.supply(&caller, f.callee.clone(), arg, site)?;
+        caller.visible = f.window.origin.clone();
+        caller.visible.expose(&env.visible, &f.window.mask);
+        let mut result = self.supply_in(
+            apply::CallScope {
+                body: &caller,
+                ..scope
+            },
+            f.callee.clone(),
+            arg,
+            site,
+        )?;
         for (_, output) in &f.checks {
             if let Some(ty) = output {
                 result = self.typed_port(result, *ty, site)?.data(Some(*ty));

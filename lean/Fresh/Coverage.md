@@ -1333,7 +1333,12 @@ handler 探索、`replay` は再開ごとの戻り値と局所変数の復元を
 
 [ScriptPermission](ScriptPermission.lean) の `dispatch` は callback の経路上の
 許可を共通部分にまとめた捕捉判定と、[元の衛生性の判定](EffectVisibility.lean)
-が同値であることを示す。`forward_same` は同じ許可で計算引数を何度渡し直しても、
+が同値であることを示す。`later_argument` は、先に渡した関数と後から渡した引数が
+同じ操作を発行する場合を扱う。先の経路で保護された関数の要求を捕捉できなくても、
+後の引数の要求は、その引数が通った経路で許可されていれば捕捉できる。
+[実行例](../../crates/yu-core/tests/script_apply.rs)では呼び出し元と内側の二つの
+handler を区別する。Rust が返り値の各要素で復元する境界の選択は別途検証を要する。
+`forward_same` は同じ許可で計算引数を何度渡し直しても、
 前後の経路を保つと、その先での捕捉判定が同じであることを示す。重みそのものの
 一致や、呼び出しごとに異なる計算を渡す場合は含まない。
 `protected_remains` は後から任意の経路を付けても

@@ -124,3 +124,44 @@ p.add(1,2)"#;
         .unwrap();
     assert_eq!(err.cause, Cause::InconsistentTypes);
 }
+
+const ASK: &str = "act ask:
+    our get: () -> int
+my read ()=ask::get()
+my id x=x
+";
+
+#[test]
+fn an_old_callee_and_a_new_argument_see_different_handlers() {
+    for (invoke, result) in [
+        ("f=ask::get()", "3"),
+        ("f=catch f (): ask::get(), k -> k 1", "2"),
+        ("(f:_ -> [ask] _)=catch f (): ask::get(), k -> k 1", "1"),
+    ] {
+        let src = format!(
+            "{ASK}my invoke {invoke}
+our relay use_f=catch use_f read: ask::get(), k -> k 2
+catch relay invoke: ask::get(), k -> k 3"
+        );
+        assert_eq!(run(&src).0, [result]);
+    }
+}
+
+#[test]
+fn returning_a_callback_undoes_only_the_matching_boundary() {
+    for (binding, call) in [("read", "p"), ("id", "p read"), ("id", "(p {f:read,}).f")] {
+        let src = format!(
+            "{ASK}my p=id {binding}
+our use_it ()={call} ()
+catch use_it (): ask::get(), k -> k 2"
+        );
+        assert_eq!(run(&src).0, ["2"]);
+    }
+    for call in ["(id f)", "(id {a:f,}).a"] {
+        let src = format!(
+            "{ASK}my run f=catch {call} (): ask::get(), k -> k 1
+catch run read: ask::get(), k -> k 2"
+        );
+        assert_eq!(run(&src).0, ["2"]);
+    }
+}
