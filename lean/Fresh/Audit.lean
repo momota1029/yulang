@@ -11440,6 +11440,10 @@ end Fresh.RoleDemand.Tests
 
 #print axioms Fresh.RoleDemand.ties_mono
 #print axioms Fresh.RoleDemand.Scope.related
+#print axioms Fresh.RoleDemand.associated
+#print axioms Fresh.RoleDemand.Scope.reopen_exact
+#print axioms Fresh.RoleDemand.Scope.reopen_graph
+#print axioms Fresh.RoleDemand.Scope.reopen_order
 
 #print axioms Fresh.RoleDemand.inherited
 #print axioms Fresh.RoleDemand.exact

@@ -125,6 +125,7 @@ import Fresh.IntervalNumeric
 import Fresh.EffectReplyTyping
 import Fresh.EffectRole
 import Fresh.RoleDemand
+import Fresh.RoleItemMeet
 import Fresh.EffectRoleRequirements
 import Fresh.EffectRoleCompile
 import Fresh.EffectCondition
