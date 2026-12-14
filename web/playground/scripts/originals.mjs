@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
 import { familySource, familyTypes } from "./family-rows.mjs";
-import { armGuardSource, armGuardTypes, armSource, armTypes, choiceSource, choiceTypes, guardSource, guardTypes, shotsSource, shotsTypes } from "./multiplicity.mjs";
+import { armGuardSource, armGuardTypes, armSource, armTypes, choiceSource, choiceTypes, guardSource, guardTypes, junctionGuardSource, junctionGuardTypes, shotsSource, shotsTypes } from "./multiplicity.mjs";
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
@@ -139,6 +139,12 @@ const constructors = [
         [["f", "'a -> maybe 'a"], ["g", "bool -> maybe int"]], "maybe::"],
 ];
 const conditions = [
+    ["our f x=case x: b if b==any [2,3] -> 1, _ -> 2\nf 3", [["f", "float -> int"]]],
+    [`our f x=catch x:
+    b if all [true,false] -> 1
+    _ -> 2
+f true`, [["f", "any -> int"]]],
+    [junctionGuardSource, junctionGuardTypes],
     ["our test b = if b: 7 elsif true: 4 else: 3\ntest false", [["test", "bool -> int"]]],
     ["if any [false,true]: 7 else: 8", []],
     ["our f xs = if any xs == 2: 7 else: 8\nf [1,2]",
@@ -560,6 +566,9 @@ for (const [source, types, prefix = ""] of probes) {
     // schemes, including the name and result of the associated type.
     checkCurrent(source, values, types ?? baseline.types.map(({name, ty}) => [name, ty]));
 }
+// The light Y2 build traps on an empty choice in a case guard.
+checkCurrent("our f x=case x: b if any [] -> 1, _ -> 2\nf true", ["2"], [["f", "any -> int"]]);
+checkCurrent("our f x=catch x:\n    _ if all [] -> 1\n    _ -> 2\nf true", ["1"], [["f", "any -> int"]]);
 // The legacy light Wasm traps on this guard. Keep the Y3 result
 // checked here without relying on a specific error in the old build.
 checkCurrent(`act channel 'a:

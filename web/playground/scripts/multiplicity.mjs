@@ -99,7 +99,20 @@ export function armGuardTypes(current) {
         : "() -> [channel('a & int), choice] 'a | int where Eq('a | int)"]];
 }
 
-export function armGuardCase() {
+export const junctionGuardSource = `act ask:
+    our get: () -> int
+our f ()=catch ask::get():
+    ask::get(),k if any [false,true] -> k 1
+    ask::get(),k -> k 2
+f()`;
+export const junctionGuardTypes = [["f", "() -> [ask] int"]];
+
+export function armGuardCase(junction) {
+    if (junction) {
+        const edits = [[true], [false], [true,false], [false,false], [false,true,true]].map(bs =>
+            [junctionGuardSource.replace("[false,true]", JSON.stringify(bs)), bs.some(Boolean) ? "1" : "2"]);
+        return {label: "arm-junction", source: junctionGuardSource, expected: "1", edits};
+    }
     const edits = [10, 7, 12, 7, 14].map(n => [armGuardSource.replace("k 7", "k " + n), n === 7 ? "1" : String(n)]);
     return {label: "arm-guard", source: armGuardSource, expected: "1", edits};
 }

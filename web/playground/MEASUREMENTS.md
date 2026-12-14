@@ -1276,6 +1276,37 @@ Wasm は 5,317,066 バイトから 5,327,175 バイトになった。
 新しい命令形式はテスト用のイメージでのみ使用するため、計算を保留して
 実行する場合の時間はこの測定からは分からない。
 
+### operation の guard 内で `any` を処理する例
+
+[`--arm-junction`](scripts/compare.mjs) は [`ask::get()` の最初の腕](scripts/multiplicity.mjs)
+で真偽値の列を `any` に渡す。真があれば `k 1`、なければ次の腕の `k 2` を実行する。
+長さ 1〜3 の列を使い、両版で結果、空の標準出力、公開型 `() -> [ask] int` を確認した。
+同じ環境で `junction` を使わない次節の `--arm-guard` も測った。
+
+| 入力 | release Wasm | 編集 (ms) | 同じ入力 (µs) | VM の再実行 (µs) |
+|---|---|---:|---:|---:|
+| `--arm-junction` | Yulang2 軽量版 | 32.29 (31.75–32.49) | 31.27 (30.17–43.88) | 測定不可 |
+| `--arm-junction` | Yulang3 `ac0c69089` | 0.49 (0.49–0.67) | 17.01 (16.44–17.75) | 6.54 (6.10–6.77) |
+| `--arm-guard` | Yulang2 軽量版 | 34.18 (31.18–35.22) | 34.82 (30.76–47.59) | 測定不可 |
+| `--arm-guard` | Yulang3 `ac0c69089` | 0.77 (0.77–0.77) | 19.71 (15.47–20.32) | 7.37 (7.21–8.87) |
+
+編集は型推論、実行、結果の取得を含む。Yulang3 は同じ入力で直前の結果を返す。
+VM の再実行はコンパイル済みのプログラム全体を実行する。継続一回の費用は分離していない。
+変更前の Yulang3 はこの `any` を処理できず、同じ入力で変更前後の所要時間は比較できない。
+Wasm は 5,781,105 バイトから 5,806,466 バイトに増えた。空の `any []` を
+`case` の guard に置く例では旧軽量版が停止したため、[Yulang3 の検査](scripts/originals.mjs)
+のみに含めた。
+
+2026-12-15 JST、Core i7-12700 の論理 CPU 8、Node.js v26.14.0。
+編集 5 回、同じ入力と VM の再実行を各 32 回で 1 組とし、予熱 1 組の後の
+3 組の平均時間の中央値と範囲を示す。計測器は 2 プロセスで計 15.99 秒。
+
+```sh
+for mode in arm-junction arm-guard; do
+  timeout 145s taskset -c 8 node --no-liftoff web/playground/scripts/compare.mjs "${d}/old-js" "--$mode"
+done
+```
+
 ### guard の後で別の腕を試す例
 
 [`--arm-guard`](scripts/compare.mjs) では、[`pick` の guard](scripts/multiplicity.mjs)
