@@ -24,13 +24,15 @@ def Plan.eval (bare again : R → Tree n sig A) : Plan R A → Tree n sig A
   | .shot wrap r k =>
     (if wrap then again r else bare r).bind fun v => (k v).eval bare again
 
-structure Handler (sig : Signature K) (A : Type) where
+structure Policy (K : Type) where
   keys : List K
   multi : List K
+
+structure Handler (sig : Signature K) (A : Type) extends Policy K where
   body : (op : K) → sig.Payload op → Plan (sig.Response op) A
   single : ∀ op p, op ∉ multi → (body op p).limited 1
 
-variable [DecidableEq K] (h : Handler sig A)
+variable [DecidableEq K] (policy : Policy K) (h : Handler sig A)
 
 def run : Tree n sig A → Tree n sig A
   | .pure v => .pure v
@@ -71,16 +73,16 @@ theorem Plan.bound (bare again : R → Tree n sig A) (plan : Plan R A) (m : Nat)
       | done => exact .inr trivial
       | shot => rw [e] at z; contradiction
 
-abbrev triggers (o : Occurrence n K) := Capturable h.keys o ∧ o.key ∈ h.multi
+abbrev triggers (o : Occurrence n K) := Capturable policy.keys o ∧ o.key ∈ policy.multi
 
 /-- Below saturation any continuation that may be run more than once
     must have zero cost. The prefix retains its ordinary budget. -/
 def Safe : Tree n sig B → Nat → Prop
   | .pure _, _ => True
   | .request o _ k, m =>
-    cost o ≤ m ∧ ∀ x, Safe (k x) (if triggers h o then 0 else m-cost o)
+    cost o ≤ m ∧ ∀ x, Safe (k x) (if triggers policy o then 0 else m-cost o)
 
-theorem preserve (t : Tree n sig A) (m : Nat) (ok : Safe h cost t m) :
+theorem preserve (t : Tree n sig A) (m : Nat) (ok : Safe h.toPolicy cost t m) :
     Fits cost t m ∧ Fits cost (run h t) m := by
   induction t generalizing m with
   | pure => exact ⟨.inr trivial,.inr trivial⟩
@@ -88,7 +90,7 @@ theorem preserve (t : Tree n sig A) (m : Nat) (ok : Safe h cost t m) :
     by_cases high : 2 ≤ m
     · exact ⟨.inl high,.inl high⟩
     obtain ⟨le,rest⟩ := ok
-    let u := if triggers h o then 0 else m-cost o
+    let u := if triggers h.toPolicy o then 0 else m-cost o
     have small : u ≤ m - cost o := by unfold u; split <;> omega
     have children (x) := ih x u (rest x)
     constructor
@@ -104,12 +106,12 @@ theorem preserve (t : Tree n sig A) (m : Nat) (ok : Safe h cost t m) :
     · exact .inr ⟨le,fun x => (weaken cost _ small (children x).2).resolve_left (by omega)⟩
 
 theorem prefixBound (t : Tree n sig B) (k : B → Tree n sig A) (a b : Nat)
-    (quiet : t.AllRequests fun o => ¬triggers h o) (bound : Within cost t a)
-    (rest : ∀ x, Safe h cost (k x) b) : Safe h cost (t.bind k) (a+b) := by
+    (quiet : t.AllRequests fun o => ¬triggers policy o) (bound : Within cost t a)
+    (rest : ∀ x, Safe policy cost (k x) b) : Safe policy cost (t.bind k) (a+b) := by
   induction t generalizing a with
   | pure v =>
-    have up (s : Tree n sig A) (m l : Nat) (le : m ≤ l) (ok : Safe h cost s m) :
-        Safe h cost s l := by
+    have up (s : Tree n sig A) (m l : Nat) (le : m ≤ l) (ok : Safe policy cost s m) :
+        Safe policy cost s l := by
       induction s generalizing m l with
       | pure => trivial
       | request o p f ih =>
@@ -127,11 +129,11 @@ inductive Ordered : List Stage → Tree n sig A → Prop
   | done (v) : Ordered [] (.pure v)
   | seq {s ss} {X : Type} (t : Tree n sig X) (k : X → Tree n sig A)
       (bound : Fits cost t s.limit)
-      (quiet : s.offers = false → t.AllRequests fun o => ¬triggers h o)
+      (quiet : s.offers = false → t.AllRequests fun o => ¬triggers policy o)
       (rest : ∀ x, Ordered ss (k x)) : Ordered (s :: ss) (t.bind k)
 
 omit [DecidableEq K] in
-theorem free {t : Tree n sig A} {ss} (src : Ordered h cost ss t)
+theorem free {t : Tree n sig A} {ss} (src : Ordered policy cost ss t)
     (low : charge true ss < 2) : t.AllRequests (fun o => cost o = 0) := by
   induction src with
   | done => trivial
@@ -143,7 +145,7 @@ theorem free {t : Tree n sig A} {ss} (src : Ordered h cost ss t)
       fun x => ih x (by omega)
 
 theorem clean (u : Tree n sig A) (quiet : u.AllRequests (fun o => cost o = 0)) (m : Nat) :
-    Safe h cost u m := by
+    Safe policy cost u m := by
   induction u generalizing m with
   | pure => trivial
   | request o p f ih =>
@@ -155,34 +157,34 @@ theorem isolated (o : Occurrence n K) (p : sig.Payload o.key)
     (k : sig.Response o.key → Tree n sig A) (cap : Capturable h.keys o)
     (one : cost o = 1) (rest : ∀ x, (k x).AllRequests (fun u => cost u = 0)) :
     Fits cost (.request o p k) 1 ∧ Fits cost (run h (.request o p k)) 0 := by
-  have both (x) := preserve h cost _ 0 (clean h cost _ (rest x) 0)
+  have both (x) := preserve h cost _ 0 (clean h.toPolicy cost _ (rest x) 0)
   constructor
   · right
     exact ⟨Nat.le_of_eq one,fun x => by rw [one]; exact (zero cost _).mpr (rest x)⟩
   · rw [run,ite_eq_left cap]
     exact Plan.bound cost _ _ _ _ (fun x => (both x).1) (fun x => (both x).2) (.inl rfl)
 
-theorem ordered {ss} {t : Tree n sig A} (src : Ordered h cost ss t)
-    (low : charge false ss < 2) : Safe h cost t (charge false ss) := by
+theorem ordered {ss} {t : Tree n sig A} (src : Ordered policy cost ss t)
+    (low : charge false ss < 2) : Safe policy cost t (charge false ss) := by
   induction src with
   | done => trivial
   | @seq s ss X t k bound quiet rest ih =>
     by_cases trigger : s.offers = true
     · have eq : charge false (s::ss) = charge true (s::ss) := by simp [charge,trigger]
       rw [eq] at low
-      exact clean h cost _ (free h cost (t := t.bind k) (.seq t k bound quiet rest) low) _
+      exact clean policy cost _ (free policy cost (t := t.bind k) (.seq t k bound quiet rest) low) _
     · have no := Bool.eq_false_iff.mpr trigger
       simp only [charge,no,Bool.false_or,Bool.false_eq_true,↓reduceIte,Nat.one_mul] at low ⊢
-      exact prefixBound h cost _ _ _ _ (quiet no) (bound.resolve_left (by omega))
+      exact prefixBound policy cost _ _ _ _ (quiet no) (bound.resolve_left (by omega))
         (fun x => ih x (by omega))
 
 theorem checked (p : Graph) (updates : List (Nat × Nat)) (i : Nat) (ss : List Stage)
     (ok : check p updates = true) (covers : min 2 (charge false ss) ≤ solved p updates i)
-    {t : Tree n sig A} (src : Ordered h cost ss t) :
+    {t : Tree n sig A} (src : Ordered h.toPolicy cost ss t) :
     Fits cost (run h t) (solved p updates i) ∧ Possible p i (min 2 (charge false ss)) := by
   refine ⟨?_,(Multiplicity.exact p updates ok i _ (Nat.min_le_left ..)).mp covers⟩
   by_cases high : 2 ≤ solved p updates i
   · exact .inl high
-  exact weaken cost _ (by omega) (preserve h cost _ _ (ordered h cost src (by omega))).2
+  exact weaken cost _ (by omega) (preserve h cost _ _ (ordered h.toPolicy cost src (by omega))).2
 
 end Fresh.ScriptSuffix.Multiplicity.Replay.Shots

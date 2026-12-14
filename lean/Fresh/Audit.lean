@@ -680,6 +680,11 @@ open Fresh
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Source.typed
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Source.answers
 #print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Source.accepted
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.shallow
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Body.bound
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.visit
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.checked
+#print axioms Fresh.ScriptSuffix.Multiplicity.Replay.Shots.Effects.Source.accepted
 #print axioms Fresh.ScriptOrder.site
 #print axioms Fresh.ScriptOrder.prefix_path
 #print axioms Fresh.ScriptOrder.suffix_path

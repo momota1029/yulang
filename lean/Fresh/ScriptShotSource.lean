@@ -49,7 +49,7 @@ def lower : List Op → Tree 1 sig Nat
   | op :: tail => (single op).bind fun _ => lower tail
 
 theorem typed (a : Arm) (ops : List Op) :
-    Ordered (handler a) cost (ops.map (stage a)) (lower ops) := by
+    Ordered (handler a).toPolicy cost (ops.map (stage a)) (lower ops) := by
   induction ops with
   | nil => exact .done 1
   | cons op tail ih =>
