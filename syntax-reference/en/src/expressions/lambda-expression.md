@@ -15,7 +15,9 @@ It does not define currying semantics, binding, capture, wildcard meaning, or ty
 ```text
 LambdaExpression := "\\" LambdaHeaderGap LambdaParameter
                     { LambdaHeaderGap LambdaParameter }
-                    LambdaHeaderGap ExactArrow OperatorChain
+                    LambdaHeaderGap ExactArrow LambdaBody
+
+LambdaBody := OperatorChain | IndentedStatementBlock
 
 LambdaParameter := Identifier | LabelPattern | ReferencePattern | ParenthesizedPattern | RecordPattern
 ExactArrow := "->"
@@ -59,12 +61,26 @@ The header therefore has one parenthesized-pattern parameter, not two.
 
 A lambda is admitted both at expression NUD sites and where leading trivia can start an ML argument.
 Thus both `f (\x y -> x)` and `f \x y -> x` are accepted.
-The body is an `OperatorChain` read with `MlMode::All`; it does not cross a caller comma, close, qualifying newline, or fence.
+
+A newline after `->` followed by deeper indentation starts a statement block.
+In this example, the body contains the binding of `y` and the expression `y * 2`.
+The indentation returns to the outer level before `step 3`, so the call falls outside the body.
+
+```yulang
+my step = \x ->
+    my y = x + 1
+    y * 2
+step 3
+```
+
+When the body starts on the same line as `->`, the parser reads an `OperatorChain` with `MlMode::All`.
+It stops at a caller comma, closing delimiter, qualifying newline, or fence.
 
 ## 4. Direct Rowan CST
 
 `LambdaExpression` is a direct child of `OperatorChain`.
-Its children occur in source order as `Backslash`, the parameters, `Arrow`, and the body's `OperatorChain`.
+Its children occur in source order as `Backslash`, the parameters, `Arrow`, and the body.
+The body is an `OperatorChain` for an inline expression or an `IndentedStatementBlock` for an indented sequence.
 Trivia remains in the same source order.
 
 A bare ordinary identifier is a direct `Identifier` token. A bare label or reference is a `Pattern` node containing a `SigilIdentifier` token.

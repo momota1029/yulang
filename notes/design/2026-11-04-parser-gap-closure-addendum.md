@@ -91,6 +91,16 @@ Pins changed with the design authority's approval (WP-9 comments in the tests): 
 
 ### WP-10 multi-parameter lambda
 
+Body boundary (Authoritative amendment, user decision 2026-12-14, §3.4).
+After the complete header, a newline followed by deeper indentation introduces
+an `IndentedStatementBlock` as the final child of `LambdaExpression`.
+Use the ordinary statement sequence and return its terminal handoff to the caller.
+Keep the existing `OperatorChain` and its missing-operand recovery for the inline path.
+The fixture `newline_after_lambda_arrow_opens_a_statement_block_only_at_deeper_indent`
+checks the boundary at binding, colon and ML argument sites. The two WP-18
+entries for the same `&a::run` example in §3c.6 and the syntax guide change
+because the read after the assignment is a separate statement in the lambda.
+
 `\x y -> body`, `\(a, b) -> body`, `\x (a, b) -> body`. The lambda token is emitted only when the **whole header** matches: `\`, one or more parameters, exact `->`. A parameter is an identifier or a parenthesized pattern; the lookahead balances parentheses over source text without recursion into the parser. If the header does not match, no lambda node is made and a user-declared `\` operator keeps working, as before.
 CST: `LambdaExpression` holds `Backslash`, parameters, `Arrow`, body. A bare identifier parameter stays a direct `Identifier` child (the unary shape is unchanged). A parenthesized parameter is a `Pattern` node. Currying is semantics and does not appear in the CST.
 Pins that change: the non-matching `\x y ->` case in `tests/unary_lambda.rs` becomes a matching case. The old expectation encoded the unary-only decision that this memo supersedes.

@@ -38,6 +38,56 @@ fn assert_clean(root: &SyntaxNode) {
 }
 
 #[test]
+fn newline_after_lambda_arrow_opens_a_statement_block_only_at_deeper_indent() {
+    for newline in ["\n", "\r\n"] {
+        for head in [r"my step = \x ->", r"visit xs: \x ->", r"visit xs \x ->"] {
+            let source = [head, "    my y = x", "    f y", "g 0"].join(newline);
+            let root = production(&source);
+            assert_clean(&root);
+            let lambda = lambdas(&root).remove(0);
+            let body = lambda.last_child().unwrap();
+            assert_eq!(body.kind(), SyntaxKind::IndentedStatementBlock, "{root:#?}");
+            assert_eq!(
+                body.children()
+                    .filter(|n| n.kind() != SyntaxKind::BlockStatementSeparator)
+                    .count(),
+                2,
+                "{root:#?}"
+            );
+            assert_eq!(body.to_string().trim(), format!("my y = x{newline}    f y"));
+            assert!(!lambda.to_string().contains("g 0"));
+        }
+        // §3c.6 and the control guide use this lambda as a call argument.
+        let source = format!(
+            "infix (+) 40 41 = 0{newline}&a::run 0 (\\&a ->{newline}    &a = $a + 1{newline}    $a)"
+        );
+        let root = production(&source);
+        assert_clean(&root);
+        let body = lambdas(&root).remove(0).last_child().unwrap();
+        assert_eq!(body.kind(), SyntaxKind::IndentedStatementBlock);
+        let statements = body
+            .children()
+            .filter(|n| n.kind() != SyntaxKind::BlockStatementSeparator)
+            .map(|n| n.to_string().trim().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(statements, ["&a = $a + 1", "$a"]);
+        let root = production(&format!("my step = \\x -> f x{newline}g 0"));
+        assert_clean(&root);
+        let body = lambdas(&root).remove(0).last_child().unwrap();
+        assert_eq!(body.kind(), SyntaxKind::OperatorChain);
+        assert_eq!(body.to_string().trim(), "f x");
+        let root = production(&format!("my step = \\x ->{newline}g 0"));
+        let lambda = lambdas(&root).remove(0);
+        assert!(!lambda.to_string().contains("g 0"));
+        assert!(
+            lambda
+                .descendants_with_tokens()
+                .any(|n| n.kind() == SyntaxKind::Missing)
+        );
+    }
+}
+
+#[test]
 fn complete_headers_are_primaries_in_production_and_internal_entry() {
     for source in [
         r"\x -> x",

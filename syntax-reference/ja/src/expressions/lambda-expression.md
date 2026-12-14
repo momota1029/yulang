@@ -15,7 +15,9 @@ bodyのoperatorおよびapplication規則は、[dynamic operator chain](operator
 ```text
 LambdaExpression := "\\" LambdaHeaderGap LambdaParameter
                     { LambdaHeaderGap LambdaParameter }
-                    LambdaHeaderGap ExactArrow OperatorChain
+                    LambdaHeaderGap ExactArrow LambdaBody
+
+LambdaBody := OperatorChain | IndentedStatementBlock
 
 LambdaParameter := Identifier | LabelPattern | ReferencePattern | ParenthesizedPattern | RecordPattern
 ExactArrow := "->"
@@ -59,12 +61,26 @@ parameter間の隣接は既存のPattern規則に従う。
 
 lambdaはexpression NUD位置と、triviaの後にML argumentを開始できる位置でadmitされる。
 そのため、`f (\x y -> x)`と`f \x y -> x`の両方を受理する。
-bodyは`MlMode::All`の`OperatorChain`であり、callerのcomma、close、qualifying newline、およびfenceを越えない。
+
+`->`の直後で改行し、次の文を深く字下げすると、そこから文のブロックが始まる。
+次の例では、`my y`と`y * 2`が本体に入る。
+字下げを戻した行の`step 3`はブロックの外にある。
+
+```yulang
+my step = \x ->
+    my y = x + 1
+    y * 2
+step 3
+```
+
+`->`と同じ行で始まる本体は、`MlMode::All`で読む`OperatorChain`である。
+呼び出し側のコンマ、閉じ記号、区切りとなる改行、フェンスを越えない。
 
 ## 4. 直接Rowan CST
 
 `LambdaExpression`は`OperatorChain`のdirect childである。
-そのchildはsource orderで`Backslash`、parameter、`Arrow`、bodyの`OperatorChain`となる。
+子はソース順に`Backslash`、仮引数、`Arrow`、本体と並ぶ。
+本体は同じ行で始まる場合は`OperatorChain`、字下げした文列の場合は`IndentedStatementBlock`となる。
 triviaも同じsource orderに残る。
 
 通常の識別子の仮引数は直接の`Identifier`トークンになる。labelと参照は`SigilIdentifier`を持つ`Pattern`ノードになる。

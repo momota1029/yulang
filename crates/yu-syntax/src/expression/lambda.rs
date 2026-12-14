@@ -8,15 +8,15 @@ use crate::{
         current_item::{LineEntry, current_item},
         expression_item::expression_item,
         item::Item,
-        lexer::scan_pattern_nud_payload,
-        observation::token_kind,
+        lexer::{introduced_body_indentation_normalized, scan_pattern_nud_payload},
+        observation::{delimited_baseline, token_kind},
         operator_scan::OperatorSite,
         position::{advanced_origin, suffix_marker},
         stops::{LAMBDA_RECOVERY_BOUNDARY, Stops},
         yumark::FenceBoundary,
     },
     pattern::{PATTERN_STOP_ARROW, PATTERN_STOP_ITEM, pattern_from_entry_item_normalized},
-    statement::StatementLineHandoff,
+    statement::{StatementLineHandoff, indented_statement_block_normalized},
     syntax_kind::SyntaxKind,
 };
 
@@ -33,6 +33,7 @@ pub(super) fn lambda_nud_normalized(
     ambient: AmbientClaimContext<'_>,
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
+    let body_baseline = delimited_baseline(baseline, slash.leading_view());
     slash.emit_all_remaining_leading(&mut *i.state);
     i.state.start_node(SyntaxKind::LambdaExpression.into());
     slash.emit_remaining(&mut *i.state, SyntaxKind::Backslash);
@@ -104,6 +105,23 @@ pub(super) fn lambda_nud_normalized(
             }
             _ => unreachable!("complete source-only header contains only admitted parameters"),
         }
+    }
+    // §3.4. As for a case arrow, let the statement sequence own the
+    // indentation and return the first item belonging to the caller.
+    if introduced_body_indentation_normalized(i.rb(), item_origin, fence)
+        .is_some_and(|indent| indent > body_baseline)
+    {
+        let exit = indented_statement_block_normalized(
+            i.rb(),
+            body_baseline,
+            stops,
+            item_origin,
+            line_entry,
+            fence,
+            ambient,
+        );
+        i.state.finish_node();
+        return exit;
     }
     let stops = stops | LAMBDA_RECOVERY_BOUNDARY;
     let (body, item_origin, line_entry) = expression_item(
