@@ -1057,6 +1057,12 @@ both (outside (g ()))
 `ha` が要求を捕捉して `4` を返す。`false` で再開すると `id` に渡す引数を
 評価する際に `outside` が捕捉して `10` を返す。式全体の値は `410` となる。
 
+両版で読める `our g () = h({on:true,}, a::get())` に置き換えた場合、
+`g` は両版とも `() -> [a] int` になる。[比較テスト](../web/playground/scripts/originals.mjs)
+では、Yulang2 は `h` を `{on?: bool} -> 'a -> 'a` と表示し、`outside (g ())` は
+`10` を返す。Yulang3 は選んだ関数の許可で引数を評価するため、この例では
+`ha` が捕捉して `4` を返す。`on:false` なら両版とも `10` になる。
+
 ## モジュールとテスト
 
 `mod helper;` で入力ファイルと同じ場所の `helper.yu` または `helper/mod.yu` を

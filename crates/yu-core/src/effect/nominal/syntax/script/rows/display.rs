@@ -2,6 +2,8 @@
 //! operation index, or the coordinates of a hygiene boundary.
 use super::*;
 use std::{collections::HashSet, fmt};
+#[cfg(test)]
+mod witness;
 
 impl fmt::Display for Scheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

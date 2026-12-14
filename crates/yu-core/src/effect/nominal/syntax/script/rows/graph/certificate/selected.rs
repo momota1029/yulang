@@ -138,6 +138,7 @@ theorem answers{j} : observe c{j} (key {x:?}) (key {y:?}) (key {z:?}) = some {va
         .unwrap();
     }
     named(prelude, proof);
+    stages(prelude, proof);
     proof.push_str(r#"example : ({c1 with family := {c1.family with emitted := []}}).check = false := by decide +kernel
 example : ({c1 with yes := {c1.yes with allowed := []}}).check = false := by decide +kernel
 example : ({c1 with family := {c1.family with starts := []}}).check = false := by decide +kernel
@@ -198,10 +199,21 @@ both (outside (g ()))"
         let roots = script.run(&mut Vec::new(), 256).unwrap();
         assert_eq!(roots, [expected.to_string()]);
         let value = roots[0].parse::<u64>().unwrap();
+        let display = schemes[0].1.display_witness().expect("selected rows");
         writeln!(
             proof,
             "def named{i} : Selected.Choice := {graph}
+def display{i} : Display.Report := {display}
+theorem layout{i} : display{i}.check = true := by decide +kernel
+example : display{i}.compact = true := by decide +kernel
 theorem namedChecked{i} : named{i}.check = true := by decide +kernel
+theorem displayed{i} {{n : Nat}} (r pre output : Row n) :
+    named{i}.Covers r pre output ↔ ∀ x,
+      join (display{i}.read (Display.Report.paths named{i} r)
+        ⟨named{i}.family.inputs.map Shared.Input.src,[\"'e\"]⟩) pre x → output x :=
+  display{i}.principal layout{i} named{i} namedChecked{i} (by decide +kernel) rfl _
+    (by decide +kernel) rfl r pre output
+#print axioms displayed{i}
 theorem namedRow{i} {{n : Nat}} (r : Row n) (x : Mark n) :
     named{i}.family.output r x ↔ r x :=
   named{i}.unchanged namedChecked{i} (by decide +kernel) rfl r x
@@ -219,6 +231,52 @@ theorem namedAnswer{i} : observeBoth named{i} (key {a:?}) (key {s:?}) = some {va
 #print axioms namedLeast{i}
 #print axioms namedSafe{i}
 #print axioms namedAnswer{i}"
+        )
+        .unwrap();
+    }
+}
+
+fn stages(prelude: &Prelude, proof: &mut String) {
+    for (i, (f, g)) in [
+        ("ha x", "hb x"),
+        ("{my y=ha x; \\n -> y}", "\\n -> hb x"),
+        ("\\n -> ha x", "{my y=hb x; \\n -> y}"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let src = format!(
+            "act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+my ha(x:[a] _)=catch x: a::get(), k -> ha (k 4)
+my hb(x:[b] _)=catch x: b::get(), k -> hb (k 5)
+my f(x:[a] _)={f}
+my g(x:[b] _)={g}
+our h c=if c: f else: g"
+        );
+        let script = prelude
+            .compile_script(src.as_str().into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        let scheme = &script.schemes()[0].1;
+        let display = scheme
+            .display_witness()
+            .unwrap_or_else(|| panic!("{src}: {scheme:?}"));
+        let can_merge = i == 0;
+        writeln!(
+            proof,
+            "def stages{i} : Display.Report := {display}
+theorem validStages{i} : stages{i}.check = true := by decide +kernel
+example : stages{i}.compact = true := by decide +kernel
+example : ({{ labels := stages{i}.labels.map fun p => (p.1, \"'e\")
+             sites := stages{i}.sites.map fun s => ⟨s.ports,[\"'e\"]⟩ }} : Display.Report).check =
+    {can_merge} := by decide +kernel
+theorem visible{i} {{n : Nat}} (s : Display.Site) (m : s ∈ stages{i}.sites)
+    (r : Nat → Row n) (x : Mark n) :
+    stages{i}.read r s x ↔ ∃ j ∈ s.ports, r j x :=
+  stages{i}.exact validStages{i} s m r x
+#print axioms visible{i}"
         )
         .unwrap();
     }

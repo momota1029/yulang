@@ -1309,6 +1309,17 @@ Rust からのグラフ抽出や分岐を実行する VM 命令列全体の正�
 最小だと示す。これは普通の関数と handler の合流にも適用できる。
 標準出力の終端での処理や外側の handler による捕捉は、この行を求めた後に行う。
 
+[ScriptDisplay](ScriptDisplay.lean) は表示名の意味を、その名前を持つ各経路の
+残余の和として定義する。`Report.exact` は検査した各位置で、任意の行を経路に
+割り当てても表示前と同じ和になることを示す。`Report.together` はさらに
+`compact` を満たすとき、同じ位置に現れることと表示名の一致が同値だと示す。
+`Report.principal` は、腕が共通の操作を捕捉せず新たな要求も出さないとき、
+結果に表示した行と選択の計算の行を合わせたものが実行の最小上界になると示す。
+[Rust のテスト](../../crates/yu-core/src/effect/nominal/syntax/script/rows/display/witness.rs)
+では、計算引数を一つ持つ関数の公開型から、引数と各段階の戻りの行変数を読み、
+表示前の型の出現と対応させる。許可の構文や任意の型に対する表示器の正しさは
+この証明には含まれない。
+
 [Rust の照合テスト](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/selected.rs)
 は、同じソースから取り出した宣言と行グラフを Lean に渡す。裸の再開、再設置、
 複数回の再開、腕からの送出、同じ親の `get` と `post` の分担を含む 8 例で、

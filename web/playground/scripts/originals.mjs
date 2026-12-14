@@ -442,6 +442,28 @@ my outside(x:[a] _)=catch x: a::get(),k -> k 10
     assert.deepEqual(baseline.results.map(r => r.value), ["(10, 10)"]);
     checkCurrent(source, ["(4, 10)"], [["h", "bool -> 'a ['e[a, 'e]] -> ['e] 'a"], use]);
 }
+// Use the explicit record accepted by both front ends. Both paths
+// contribute to the displayed row even for a literal selector.
+for (const [choice, results] of [
+    ["if on: ha else: id", ["4", "10"]],
+    ["if on: id else: ha", ["10", "4"]],
+]) {
+    for (const [i, on] of [true, false].entries()) {
+        const source = choices + `my id x=x
+our h {on=true}=${choice}
+our g ()=h({on:${on},}, a::get())
+my outside(x:[a] _)=catch x: a::get(),k -> k 10
+outside (g ())`;
+        const use = ["g", "() -> [a] int"];
+        const baseline = old.run(source, "en");
+        assert.equal(baseline.ok, true, source);
+        assert.deepEqual(baseline.types.map(({name, ty}) => [name, ty]), [
+            ["h", "{on?: bool} -> 'a -> 'a"], use,
+        ]);
+        assert.deepEqual(baseline.results.map(r => r.value), ["10"]);
+        checkCurrent(source, [results[i]], [["h", "{on?: bool} -> 'a ['e[a, 'e]] -> ['e] 'a"], use]);
+    }
+}
 const stages = `my h x={say 1; \\y -> y}
 h(1,({say 2;3}))`;
 const stageOrder = old.run(stages, "en");

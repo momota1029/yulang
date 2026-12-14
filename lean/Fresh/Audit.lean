@@ -538,6 +538,10 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Selected.Choice.unchanged
 #print axioms Fresh.Effect.ScriptRows.Selected.Choice.mixed
 #print axioms Fresh.Effect.ScriptRows.Selected.Choice.principal
+#print axioms Fresh.Effect.ScriptRows.Display.Report.exact
+#print axioms Fresh.Effect.ScriptRows.Display.Report.together
+#print axioms Fresh.Effect.ScriptRows.Display.Report.projection
+#print axioms Fresh.Effect.ScriptRows.Display.Report.principal
 #print axioms Fresh.Effect.ScriptRows.Selected.identity
 #print axioms Fresh.Effect.ScriptRows.Shared.Report.exact
 #print axioms Fresh.Effect.ScriptRows.Arithmetic.Report.closed
