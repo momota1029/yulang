@@ -711,6 +711,15 @@ Rust の格納領域の割り当てや共有、配置を作る処理の正当性
 通常の包含辺で加える。[残余の上界](EffectResidual.lean)も参照。
 保護を積み増す再帰辺、構文からの制約生成、Rust 実装との対応はこの定理の範囲外。
 
+[ScriptRowPermissions](ScriptRowPermissions.lean) の `Filtered.summary_exact` は、
+起点ごとに親の許可を指定した同じグラフを扱う。全経路で遮られた許可済みの
+操作だけを例外として記録し、代入後にその操作の重み 0 の出現だけを除く。
+この結果は、任意の符号付き行について新しい境界を除いた最小解と一致する。
+`Covariant.absorbs`、`includes`、`reverse_iff` は §7.3 の二つの上界の合流、
+包含、逆包含の必要十分条件を示す。`strict` は保護された出現と解除された出現を
+一つずつ含む例で、逆包含が成立せず、全域の捕捉後にも保護側が残ることを示す。
+経路ごとの行を構文から求める処理や、別の境界間の比較は対象外。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の

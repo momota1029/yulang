@@ -89,6 +89,15 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.pass_iff
 #print axioms Fresh.Effect.ScriptRows.Filtered.closed
 #print axioms Fresh.Effect.ScriptRows.Filtered.projected
+#print axioms Fresh.Effect.ScriptRows.release_admit
+#print axioms Fresh.Effect.ScriptRows.admit_raw
+#print axioms Fresh.Effect.ScriptRows.nested
+#print axioms Fresh.Effect.ScriptRows.Filtered.route_exact
+#print axioms Fresh.Effect.ScriptRows.Filtered.summary_exact
+#print axioms Fresh.Effect.ScriptRows.Covariant.absorbs
+#print axioms Fresh.Effect.ScriptRows.Covariant.includes
+#print axioms Fresh.Effect.ScriptRows.Covariant.reverse_iff
+#print axioms Fresh.Effect.ScriptRows.Covariant.strict
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap

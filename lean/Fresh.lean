@@ -24,6 +24,7 @@ import Fresh.ScriptQueue
 import Fresh.ScriptConfig
 import Fresh.ScriptRows
 import Fresh.ScriptRowHandlers
+import Fresh.ScriptRowPermissions
 import Fresh.ScriptLayout
 import Fresh.ScriptLayoutRun
 import Fresh.ScriptLayoutReplay
