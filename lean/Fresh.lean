@@ -75,6 +75,8 @@ import Fresh.ScriptList
 import Fresh.ScriptCollect
 import Fresh.ScriptListFlow
 import Fresh.ScriptListIndex
+import Fresh.ScriptIndexRole
+import Fresh.ScriptIndexResume
 import Fresh.ScriptCollectorCheck
 import Fresh.ScriptEach
 import Fresh.ScriptIteration

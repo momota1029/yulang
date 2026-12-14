@@ -319,6 +319,21 @@ union が要求を満たすことと、両腕の型がそれぞれ要求を満�
 負の添字と範囲外は [Fatal](Fatal.lean) の回復不能な失敗に従う。
 一般の role の選択、Rust のリスト表現との対応は含まない。
 
+[ScriptIndexRole](ScriptIndexRole.lean) は、二つの関数から受け手と添字を
+得る式について、値と行の包含グラフを検査する。`Report.reopen` は検査済みの
+グラフと任意の候補集合に対し、解が存在する条件を、受け手・添字の二つの
+入力制約と関連型の出力制約に帰着する。候補の存在や一意性は仮定しない。
+`Report.flow` は部分適用時にどちらの行も要求されず、最終段で両方の符号付き行が
+合流することを示す。`Report.list` は list の実装を選んだ場合に、この制約と
+`read_exact` の実行上界を結ぶ。
+
+[ScriptIndexResume](ScriptIndexResume.lean) の `Report.twoShot` は、読み出しを
+囲む shallow handler が `k 0 + k 1` を返す場合を扱う。受け手と添字の計算が
+許された行を満たす全ての場合に、結果の上界が成立する必要十分条件を示す。
+通常の要素を含み、対象の操作が行にある場合は任意の二要素の和も含む。
+再開先から同じ操作が再び外へ出るため、出力行は両方の入力行を含む必要がある。
+値のモデルは自然数で、固定幅整数のオーバーフローは含まない。
+
 [ScriptCollectorCheck](ScriptCollectorCheck.lean) は、Rust の
 [制約の出力](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate.rs)
 を Lean で検査する。対象は計算引数が一つで独立した発生源のない行と、
