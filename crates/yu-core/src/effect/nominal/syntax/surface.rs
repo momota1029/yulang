@@ -10,6 +10,7 @@ pub(super) struct Surface {
     pub flow: bool,
     pub time: bool,
     pub files: bool,
+    pub config: bool,
     pub testing: bool,
 }
 
@@ -18,6 +19,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     let mut flow = false;
     let mut time = false;
     let mut files = false;
+    let mut config = false;
     let mut testing = false;
     let mut stack = vec![Frame::new(file.green())];
     let mut offset = 0;
@@ -41,8 +43,10 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
                 if !testing && matches!(t.text(), "assertion" | "assert" | "assert_eq") {
                     testing = true;
                 }
-                if (!time || !files) && t.kind() == K::Identifier.into() {
+                if t.kind() == K::Identifier.into() {
                     let kind = frame.node.kind();
+                    config |= t.text() == "config"
+                        && (kind == K::PathTail.into() || kind == K::TypePathTail.into());
                     files |= t.text() == "file"
                         && (kind == K::PathTail.into()
                             || kind == K::PatternPathTail.into()
@@ -95,6 +99,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
         flow,
         time,
         files,
+        config,
         testing,
     }
 }

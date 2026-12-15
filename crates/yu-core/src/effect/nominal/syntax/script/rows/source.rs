@@ -604,6 +604,18 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         }
     } else if let Some(item) = list_item(d, ty) {
         g.pin_list(id, item, input);
+    } else if parts
+        .peek()
+        .is_some_and(|p| p.kind() == K::TypeApplyArgument)
+        && identifier(ty).ok().as_deref() == Some("list")
+        && let Some(arg) = parts.next()
+    {
+        if parts.next().is_some() {
+            return None;
+        }
+        let center = g.port();
+        annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
+        g.bind_list(id, center, input);
     } else if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
         let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
         let name = format!("{module}::{}", identifier(&leaf).ok()?);

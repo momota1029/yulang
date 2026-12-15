@@ -250,17 +250,20 @@ impl Graph {
 
     pub fn list(&mut self, center: Id, provided: bool) -> Id {
         let id = self.port();
+        self.bind_list(id, center, provided);
+        id
+    }
+
+    pub fn bind_list(&mut self, id: Id, center: Id, provided: bool) {
         self.lists.insert(id, center);
         self.list_sites.insert(id, provided);
-        id
     }
 
     pub fn pin_list(&mut self, id: Id, item: Bound, input: bool) {
         let center = self.literal(item);
         self.require(center, item);
         self.ports[center].list_pin = true;
-        self.lists.insert(id, center);
-        self.list_sites.insert(id, input);
+        self.bind_list(id, center, input);
     }
 }
 

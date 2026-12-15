@@ -535,6 +535,9 @@ impl Loader<'_> {
         if source.files {
             self.link.libraries.insert("std::io::file");
         }
+        if source.config {
+            self.link.libraries.insert("std::text::config");
+        }
         if source.time {
             self.link.libraries.insert("std::time");
         }

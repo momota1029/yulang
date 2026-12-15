@@ -520,3 +520,41 @@ $doc"#;
         ]
     );
 }
+
+#[test]
+fn config_load_has_the_host_row_and_parse_needs_no_host() {
+    let lib = Prelude::standard().unwrap();
+    let src = r#"pub load path = std::text::config::load path
+pub parse text = std::text::config::parse text
+pub port text = (parse text).get "" "port"
+pub pairs (p: list (str, str)) = p"#;
+    let (_, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types
+            .iter()
+            .map(|(_, t)| t.as_deref().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "str -> [file, std::io::file::io_err] std::text::config::config",
+            "str -> std::text::config::config",
+            "str -> opt str",
+            "list (str, str) -> list (str, str)",
+        ]
+    );
+    assert!(compile(&format!("{src}\npairs [(\"k\", 1)]")).is_err());
+    let program = r##"my c = catch std::text::config::load "/mock":
+    std::io::file::file::load path, k -> k (result::ok ("path=" + path.show + "\n#x=no\n[s]\nx=1\n[s]\nx=2"))
+    v -> v
+(c.get "" "path", c.get "" "#x", c.get "s" "x")"##;
+    let image = compile(program).unwrap();
+    assert_eq!(
+        image
+            .run_with_host(
+                &mut vec![],
+                100,
+                yu_core::effect::nominal::syntax::script::Host::Unsupported
+            )
+            .unwrap(),
+        [r#"(opt::just "/mock", opt::nil, opt::just "2")"#]
+    );
+}

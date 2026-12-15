@@ -595,6 +595,7 @@ pub(super) fn resolve(
                     .get()
                     .is_some_and(|all| all.values().any(|ts| ts.methods.contains_key(name)))
                 && !d.attached.projected_fields.contains(name)
+                && !d.local_library_field(name, &dot.node)
                 && !d.effects.catalog.has_method(name)
             {
                 // A scalar cannot provide a record field. Retain the missing

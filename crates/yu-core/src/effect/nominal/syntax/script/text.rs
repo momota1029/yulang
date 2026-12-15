@@ -286,9 +286,14 @@ impl Driver<'_> {
             return Ok(());
         }
         let files = matches!(module, Module::File);
+        let config = matches!(module, Module::Config);
         let root = self.lib.bundled(module)?;
         self.bundled.loaded.insert(path, root.clone());
         let mut scope = super::super::declarations::Scope::default();
+        if config {
+            self.load_library("std::io::file")?;
+            self.bundled.host_modules.push(path);
+        }
         if files {
             self.load_library("std::text::bytes")?;
             self.load_library("std::text::path")?;
@@ -437,6 +442,19 @@ impl Driver<'_> {
             self.infer_library(&group, cache)?;
         }
         Ok(())
+    }
+
+    // Only the defining module can project a private representation.
+    // Elsewhere the fast path must still reject access to e.g. bytes.data.
+    pub(super) fn local_library_field(&self, name: &str, site: &Node) -> bool {
+        self.bundled
+            .structures
+            .iter()
+            .any(|(owner, (root, public))| {
+                !public
+                    && self.shapes[owner].ordered.iter().any(|(n, _)| n == name)
+                    && site.ancestors().last().as_ref() == Some(root)
+            })
     }
 
     pub(super) fn library_structure(&self, owner: &str, name: &str, site: &Node) -> Option<String> {

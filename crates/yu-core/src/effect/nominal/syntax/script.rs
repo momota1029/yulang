@@ -225,6 +225,7 @@ impl Prelude {
             flow,
             time,
             files,
+            config,
             testing,
         } = self.surface(text)?;
         let link = root
@@ -273,6 +274,9 @@ impl Prelude {
         // declarations as expressions, before the first group is solved.
         if files {
             d.load_library("std::io::file")?;
+        }
+        if config {
+            d.load_library("std::text::config")?;
         }
         if time {
             d.load_library("std::time")?;
