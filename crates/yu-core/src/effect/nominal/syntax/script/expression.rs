@@ -10,13 +10,10 @@ use super::*;
 // §4.2. The last tail annotates the entire operator chain. Keep its
 // operand intact for both constraint generation and value conversion.
 pub(super) fn take_ascription(nodes: &mut Vec<Node>) -> Check<Option<Node>> {
-    if nodes
-        .last()
-        .is_some_and(|t| t.kind() == K::TypeAnnotationTail)
-    {
-        return one(&nodes.pop().unwrap(), K::TypeExpression).map(Some);
-    }
-    Ok(None)
+    nodes
+        .pop_if(|t| t.kind() == K::TypeAnnotationTail)
+        .map(|tail| one(&tail, K::TypeExpression))
+        .transpose()
 }
 
 impl Driver<'_> {
