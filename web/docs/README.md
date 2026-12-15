@@ -42,7 +42,7 @@ Y2 の文書や spec にあるが、今の Y3 で動かなかったため、ガ�
 | 複数の値を持つ enum の variant | `enum shape:` の `rect float float`、`rect(float, float)` | 動く（`011a395fc`） |
 | record を持つ enum の variant のパターン | `shape::circle { r } -> ...` | 動く（`011a395fc`） |
 | list のパターン | `case xs: [] -> ...; [x] -> ...` / `[x, ..] -> ...` | 動く（`84de598e1`）。`[]` と `[x]` だけでは長さ 2 以上が未網羅 |
-| record の項目の更新 | `my $p = { x: 1 }` の後に `&p.x = 5` | `Unsupported(IdentifierPattern)` |
+| record の項目の更新 | `my $p = { x: 1 }` の後に `&p.x = 5` | 動く（`525594d34`）。§3.1 に従い初期値は `{x:1,}` と書く |
 | 文字列の大小比較 | `"a" < "b"` | `InconsistentTypes` |
 | 型の分からない引数へのメソッド呼び出しを含む公開関数 | `pub show_all xs = xs.map (\x -> x.show)` | 仕様差（§6.4）。未注釈では `map` field を要求する。`show_all (xs: list 'a)` は動く（`8ed5f6604`） |
 
