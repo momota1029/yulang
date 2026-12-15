@@ -2,15 +2,15 @@
 //! graph. A receiver parameter is universally quantified in this check.
 //! The only permitted exit for an abstract value is its declared result.
 use super::*;
-use attached::{Body, Column};
+use attached::{Body, Column, Output};
 
 impl Driver<'_> {
     pub(in super::super::super) fn check_method_body(
         &mut self,
         body: &Body,
     ) -> Check<attached::Calls> {
-        if let Some(&calls) = body.checked.get() {
-            return Ok(calls);
+        if let Some(calls) = body.checked.get() {
+            return Ok(calls.clone());
         }
         let layout = &self.attached.layouts[&body.owner];
         let mut g = Graph::default();
@@ -23,6 +23,7 @@ impl Driver<'_> {
         // method-local type is exported through a generalized scheme.
         let boundary = g.port();
         let parameters: Vec<_> = (0..layout.arity).map(|_| g.rigid(boundary)).collect();
+        let children = g.assume(&parameters, &body.needs, boundary);
         let tuple = g.port();
         g.product(
             tuple,
@@ -66,8 +67,9 @@ impl Driver<'_> {
                 .unwrap_or_else(|| unsupported(expr)));
         };
         match body.output {
-            Column::Parameter(i) => g.flow(out, parameters[i]),
-            Column::Fixed(base) => g.require(out, Bound::scalar(base)),
+            Output::Direct(Column::Parameter(i)) => g.flow(out, parameters[i]),
+            Output::Direct(Column::Fixed(base)) => g.require(out, Bound::scalar(base)),
+            Output::Child(j) => g.flow(out, children[j]),
         }
         let solved = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if let Some(e) = schedule.invalid.or(schedule.missing) {
@@ -81,6 +83,7 @@ impl Driver<'_> {
         if !g.leaf(out)
             || g.selection_error.is_some()
             || !g.elements.is_empty()
+            || !g.covered(now, &body.projected)
             || g.visible(now).iter().any(|op| {
                 !body
                     .declared
@@ -91,7 +94,7 @@ impl Driver<'_> {
             return Err(mismatch(expr));
         }
         #[cfg(test)]
-        if matches!(body.output, Column::Parameter(_))
+        if matches!(body.output, Output::Direct(Column::Parameter(_)))
             && let Some(report) = &g.local_report
         {
             let keys = |ops: &[Operation]| {
@@ -105,9 +108,12 @@ impl Driver<'_> {
             self.method_reports
                 .push(format!("⟨{report},{out},[{sent}],[{allowed}]⟩").into_boxed_str());
         }
-        let calls = g.method_calls();
+        let calls = self
+            .attached
+            .delegate(body, &g.keyed_sites)
+            .unwrap_or_else(|| g.method_calls());
         self.publish_plans(g);
-        let _ = body.checked.set(calls);
+        let _ = body.checked.set(calls.clone());
         Ok(calls)
     }
 }

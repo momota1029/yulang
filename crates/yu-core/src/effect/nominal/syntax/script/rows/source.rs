@@ -138,6 +138,8 @@ impl Driver<'_> {
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, g: Graph) {
+        #[cfg(test)]
+        self.prerequisite_reports.extend(g.prerequisite_reports);
         self.call_plans.extend(g.plans);
         self.method_plans.extend(g.methods);
         self.display_plans.extend(g.display_sites);
@@ -337,6 +339,7 @@ pub(super) fn component(
         let site = &fs[0].body;
         let cause = match issue {
             attached::Selection::Missing => Cause::Unknown(name),
+            attached::Selection::Conflict | attached::Selection::Open => Cause::InconsistentTypes,
             attached::Selection::Ambiguous => Cause::Ambiguous(name),
         };
         return Some(Err(d.locate(site, error(site, cause))));

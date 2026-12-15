@@ -10,13 +10,13 @@ mod returned;
 use crate::effect::nominal::syntax::script::bindings::Definition;
 
 enum Target {
-    Definition(Node),
+    Definition(Node, usize),
     Returned { root: usize, unit: bool },
 }
 
 enum Origin<'a> {
     Function(&'a Definition),
-    Dictionary(&'a attached::Body),
+    Dictionary(&'a attached::Body, usize),
 }
 
 pub(super) struct Loop {
@@ -51,10 +51,11 @@ impl Driver<'_> {
     pub(in super::super) fn dictionary_body(
         &mut self,
         method: &attached::Body,
+        height: usize,
         local: &mut Env,
         site: &Node,
     ) -> Check<Data> {
-        self.recursive_body(Origin::Dictionary(method), local, None, site)
+        self.recursive_body(Origin::Dictionary(method, height), local, None, site)
     }
 
     fn recursive_body(
@@ -64,17 +65,19 @@ impl Driver<'_> {
         bound_at: Option<usize>,
         site: &Node,
     ) -> Check<Data> {
-        // A method name is shared by all impls. Only the selected
-        // declaration identifies a reusable physical entry.
-        let body = match origin {
-            Origin::Function(f) => &f.body,
-            Origin::Dictionary(m) => &m.expr,
+        // §6.3. Descending through a prerequisite may reach the same
+        // method at a smaller dictionary. That specialization has its
+        // own argument layout. Re-entry at equal height still checks
+        // every argument leaf before transferring control.
+        let (body, height) = match origin {
+            Origin::Function(f) => (&f.body, 0),
+            Origin::Dictionary(m, h) => (&m.expr, h),
         };
-        let member = matches!(origin, Origin::Dictionary(_));
+        let member = matches!(origin, Origin::Dictionary(..));
         // A partial application already bound before this region is an
         // input to it, even when it calls the very same definition.
         if let Some(index) = self.effects.tails.iter().rposition(|frame| {
-            matches!(&frame.target, Target::Definition(active) if active == body)
+            matches!(&frame.target, Target::Definition(active,h) if active == body && *h <= height)
                 && bound_at.is_none_or(|pc| pc >= frame.entry)
         }) {
             let frame = &self.effects.tails[index];
@@ -149,7 +152,7 @@ impl Driver<'_> {
                 .get()
                 .map(|s| s.dictionary_inputs(f))
                 .unwrap_or_default(),
-            Origin::Dictionary(_) => Vec::new(),
+            Origin::Dictionary(..) => Vec::new(),
         };
         names.sort_unstable();
         let mut params = Vec::new();
@@ -224,7 +227,7 @@ impl Driver<'_> {
             first,
             start: self.effects.sends.len(),
             returns: Vec::new(),
-            target: Target::Definition(body.clone()),
+            target: Target::Definition(body.clone(), height),
             entry: self.steps.len(),
             depth: self.depth,
             active: self.effects.active.clone(),

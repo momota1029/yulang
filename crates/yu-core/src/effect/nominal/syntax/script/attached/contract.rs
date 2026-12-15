@@ -53,15 +53,18 @@ impl Contract {
         Ok(result)
     }
 
-    pub(super) fn bound(&self, entries: &[Arc<[Operation]>]) -> Arc<[Operation]> {
+    pub(super) fn bound(&self, entries: &[Row]) -> Arc<[Operation]> {
         if self.fixed.is_empty()
             && let [i] = self.slots.as_slice()
+            && let Row::Fixed(ops) = &entries[*i]
         {
-            return entries[*i].clone();
+            return ops.clone();
         }
         let mut bound = self.fixed.clone();
         for &i in &self.slots {
-            bound.extend_from_slice(&entries[i]);
+            if let Row::Fixed(ops) = &entries[i] {
+                bound.extend_from_slice(ops);
+            }
         }
         bound.sort();
         bound.dedup();
@@ -75,7 +78,8 @@ impl Signature {
         effects: &effects::Catalog,
         head: &Node,
         outputs: &mut Vec<Node>,
-    ) -> Check<Vec<Arc<[Operation]>>> {
+        projections: &HashMap<String, (usize, usize)>,
+    ) -> Check<Vec<Row>> {
         let mut rows = Vec::new();
         for label in &self.rows {
             let index = outputs
@@ -83,12 +87,19 @@ impl Signature {
                 .position(|t| identifier(t).is_ok_and(|name| &name == label))
                 .ok_or_else(|| error(head, Cause::Unknown(label.clone())))?;
             let ty = one(&outputs.remove(index), K::TypeExpression)?;
+            if let Ok(v) = acts::variable(&ty) {
+                let &(j, k) = projections
+                    .get(&v)
+                    .ok_or_else(|| error(&ty, Cause::Unknown(v)))?;
+                rows.push(Row::Child(j, k));
+                continue;
+            }
             // [ask] int has the same first child, but also a value head.
             if tokens(&ty).next().is_some() {
                 return Err(mismatch(&ty));
             }
             let row = one(&ty, K::BracketRow).or_else(|_| one(&ty, K::EffectRowType))?;
-            rows.push(Contract::read(effects, &row, &[])?.fixed.into());
+            rows.push(Row::Fixed(Contract::read(effects, &row, &[])?.fixed.into()));
         }
         Ok(rows)
     }

@@ -677,6 +677,55 @@ go (counter {n:7}) 3`,
     previous.types.slice(1).map(({name, ty}) => [name, ty]));
 }
 console.log("Recursive Step: five programs agree on exported schemes and results");
+// §6.3. A constant method still needs evidence for its entire input.
+const nestedPrerequisite = `role Pick 'c 'k:
+    type value
+    our c.pick: 'k -> value
+struct inner {x:int} with:
+    impl Pick int:
+        type value=int
+        our p.pick i=p.x+i
+struct wrapper 'a {x:'a}
+impl Pick (wrapper 'a) int:
+    where 'a: Pick int
+    type value=int
+    our p.pick i=42
+our at c i=c.pick i
+at (wrapper {x:wrapper {x:inner {x:7}}}) 1`;
+for (const source of [nestedPrerequisite,
+    nestedPrerequisite.replace("'a: Pick int", "Pick 'a int")]) {
+  const oldPick = old.run(source, "en");
+  assert.equal(oldPick.ok, true);
+  assert.deepEqual(oldPick.types.slice(0, 2).map(t => t.name), ["inner", "wrapper"]);
+  checkCurrent(source, oldPick.results.map(r => r.value),
+    oldPick.types.slice(2).map(({name, ty}) => [name, ty]));
+}
+// Associated rows can be forwarded through multiple child dictionaries.
+checkCurrent(`act ask:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct inner {x:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[ask]
+        our p.pick i=ask::get() + p.x + i
+struct wrapper 'a {x:'a}
+impl Pick (wrapper 'a) int where 'a: Pick(int,value='v,effects='e):
+    type value='v
+    type effects='e
+    our p.pick i=p.x.pick i
+our at c i=c.pick i
+our wrap x=at (wrapper {x:x}) 1
+our run n=wrap (wrapper {x:wrapper {x:inner {x:n}}})
+catch run 7: ask::get(), k -> k 4 + k 5`, ["25"], [
+  ["at", "'a -> 'b -> ['e] 'c where 'a: Pick('b, value = 'c, effects = 'e)"],
+  ["wrap", "'a -> ['e] 'b where Pick(wrapper 'a, int, value = 'b, effects = 'e)"],
+  ["run", "int -> [ask] int"],
+]);
+console.log("Nested dictionaries: two Y2 agreements and a Y3 associated row with both resumptions");
 // §6.1 explicitly records a dictionary's result row in Y3.
 const associatedSource = `act ask:
     our get: () -> bool

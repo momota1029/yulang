@@ -47,6 +47,8 @@ mod word_tests;
 
 pub struct Script {
     #[cfg(test)]
+    prerequisites: Option<(String, Vec<String>)>,
+    #[cfg(test)]
     recursive_report: Option<Box<str>>,
     #[cfg(test)]
     method_reports: Vec<Box<str>>,
@@ -93,6 +95,8 @@ impl Script {
             schemes: Vec::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
+            #[cfg(test)]
+            prerequisites: None,
             #[cfg(test)]
             recursive_report: None,
         }
@@ -534,6 +538,10 @@ impl Prelude {
         {
             script.method_reports = d.method_reports;
             script.recursive_report = recursive_report;
+            script.prerequisites = d
+                .attached
+                .prerequisite_table()
+                .map(|t| (t, d.prerequisite_reports));
         }
         Ok(script)
     }
@@ -597,6 +605,8 @@ enum Event {
 }
 
 struct Driver<'a> {
+    #[cfg(test)]
+    prerequisite_reports: Vec<String>,
     #[cfg(test)]
     method_reports: Vec<Box<str>>,
     lib: &'a Prelude,

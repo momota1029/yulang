@@ -2,59 +2,6 @@
 //! and the names of its parameters. Both install the same dictionary.
 use super::*;
 
-impl Driver<'_> {
-    pub(in super::super) fn call_dictionary(
-        &mut self,
-        env: &Env,
-        value: Data,
-        method: &str,
-        key: Data,
-        site: &Node,
-        call_end: &Node,
-    ) -> Check<Data> {
-        let Data::Record(Some(owner), fields) = &value else {
-            return Err(mismatch(site));
-        };
-        // Both operands are already values, including when the body
-        // ignores one of them or uses the key more than once.
-        let id = match self.attached.select(owner, method, &key, site)? {
-            Method::Field(field) => return Ok(fields[field].clone()),
-            Method::Computed(id) => *id,
-        };
-        let body = self.attached.bodies[id].clone();
-        let calls = self.check_method_body(&body)?;
-        let mut local = Env::default();
-        local.inherit(env);
-        local.insert(body.receiver.clone(), value);
-        if body.argument != "_" {
-            local.insert(body.argument.clone(), key);
-        }
-        let first = self.effects.pending();
-        let result = match calls {
-            Calls::Leaf => self.call_body(&mut local, &body.expr)?,
-            // Selection errors point at the method. Only the final
-            // argument establishes whether the application is in tail position.
-            Calls::MayReenter => self.dictionary_body(&body, &mut local, call_end)?,
-        };
-        self.effects.locate_sends(first, &body.expr, site);
-        let Column::Fixed(target) = body.output else {
-            return Ok(result);
-        };
-        let result = self.scalar_input(result, site);
-        if matches!(result, Data::Never(_)) || matches!(result,Data::Scalar(from,_) if from==target)
-        {
-            return Ok(result);
-        }
-        let expr = match result {
-            Data::Scalar(from, expr) if from.below(target) => {
-                Expr::Ascribe(Union::atom(target), Box::new(expr))
-            }
-            other => other.require(target, site)?,
-        };
-        Ok(self.store(target, expr))
-    }
-}
-
 impl Catalog {
     // Standalone impl heads may rename the enclosing type parameters.
     // Map the fresh variables by position, never by spelling.
@@ -64,8 +11,7 @@ impl Catalog {
         node: &Node,
         effects: &effects::Catalog,
     ) -> Check<()> {
-        let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])
-            .or_else(|_| children(node, [K::TypeExpression, K::BracedStatementBlockExpression]))?;
+        let (head, clauses, block) = conditions::parts(node)?;
         let mut args = head.children();
         let receiver = args
             .next()
@@ -94,6 +40,9 @@ impl Catalog {
         }
         let name = identifier(&head)?;
         if self.fold && name == "Fold" && !self.roles.contains_key(&name) && args.next().is_none() {
+            if !clauses.is_empty() {
+                return Err(unsupported(node));
+            }
             return self.attach_fold(&owner, fields, &block, &vars);
         }
         let [_, key] = children(&head, [K::TypeApplyArgument, K::TypeApplyArgument])?;
@@ -101,7 +50,7 @@ impl Catalog {
             &owner,
             fields,
             &vars,
-            (&head, &block),
+            (&head, &block, clauses),
             effects,
             (one(&key, K::TypeExpression)?, None),
         )
@@ -114,11 +63,10 @@ impl Catalog {
         node: &Node,
         effects: &effects::Catalog,
     ) -> Check<()> {
-        let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])
-            .or_else(|_| children(node, [K::TypeExpression, K::BracedStatementBlockExpression]))?;
+        let (head, clauses, block) = conditions::parts(node)?;
         let name = identifier(&head)?;
         if self.fold && name == "Fold" && !self.roles.contains_key(&name) {
-            if head.first_child().is_some() {
+            if !clauses.is_empty() || head.first_child().is_some() {
                 return Err(unsupported(&head));
             }
             return self.attach_fold(owner, fields, &block, &fields.vars);
@@ -127,7 +75,7 @@ impl Catalog {
             owner,
             fields,
             &fields.vars,
-            (&head, &block),
+            (&head, &block, clauses),
             effects,
             roles::inputs(&head)?,
         )
@@ -138,7 +86,7 @@ impl Catalog {
         owner: &str,
         fields: &Shape,
         vars: &HashMap<String, usize>,
-        (head, block): (&Node, &Node),
+        (head, block, mut clauses): (&Node, &Node, Vec<Node>),
         effects: &effects::Catalog,
         (input, named): (Node, Option<Node>),
     ) -> Check<()> {
@@ -160,13 +108,21 @@ impl Catalog {
                 },
             );
         }
+        let mut statements = acts::statements(block).peekable();
+        while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
+            clauses.push(c);
+        }
+        let conditions = conditions::Conditions::read(self, vars, clauses.into_iter())?;
+        let needs: Arc<[Need]> = conditions.needs.into();
         let role = self
             .roles
-            .get_mut(&name)
+            .get(&name)
             .ok_or_else(|| error(head, Cause::Unknown(name)))?;
         let key = primitive(&self.aliases, &input)?;
-        let (mut outputs, members) = roles::declarations(acts::statements(block))?;
-        let rows = role.signature.bind_rows(effects, head, &mut outputs)?;
+        let (mut outputs, members) = roles::declarations(statements)?;
+        let rows = role
+            .signature
+            .bind_rows(effects, head, &mut outputs, &conditions.rows)?;
         if let Some(extra) = outputs
             .iter()
             .find(|t| identifier(t).is_ok_and(|name| name != role.signature.output))
@@ -199,7 +155,16 @@ impl Catalog {
                     .ok_or_else(|| error(head, Cause::Unknown(name))),
             }
         };
-        let output = column(out, vars)?;
+        let output = match &out {
+            ResultType::Param(name) if conditions.values.contains_key(name) => {
+                let j = conditions.values[name];
+                match needs[j].expected {
+                    Some(b) => Output::Direct(Column::Fixed(b)),
+                    None => Output::Child(j),
+                }
+            }
+            _ => Output::Direct(column(out, vars)?),
+        };
         let mut bodies = HashMap::new();
         for (pat, rhs) in members {
             let [this, method, arg] = children(
@@ -232,9 +197,9 @@ impl Catalog {
                     .get(&name)
                     .ok_or_else(|| error(&field, Cause::Unknown(name.clone())))?;
                 let from = column(result_type(&self.aliases, ty)?, &fields.vars)?;
-                if from == output {
+                if Output::Direct(from) == output {
                     direct = Some(Method::Field(name));
-                } else if !matches!((from,output), (Column::Fixed(a),Column::Fixed(b)) if a.below(b))
+                } else if !matches!((from,output), (Column::Fixed(a),Output::Direct(Column::Fixed(b))) if a.below(b))
                 {
                     return Err(mismatch(&field));
                 }
@@ -247,6 +212,15 @@ impl Catalog {
                     argument,
                     key,
                     output,
+                    needs: needs.clone(),
+                    projected: declared
+                        .slots
+                        .iter()
+                        .filter_map(|&i| match &rows[i] {
+                            Row::Child(j, k) => Some((*j, *k)),
+                            _ => None,
+                        })
+                        .collect(),
                     declared: declared.bound(&rows),
                     expr: body,
                     checked: Default::default(),
@@ -285,7 +259,8 @@ impl Catalog {
             .or_insert(Some(Dictionary {
                 output,
                 bodies,
-                rows,
+                needs,
+                rows: rows.into(),
             }));
         Ok(())
     }

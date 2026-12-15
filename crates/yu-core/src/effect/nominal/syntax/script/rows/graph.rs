@@ -32,6 +32,8 @@ pub(super) struct Graph {
     #[cfg(test)]
     shared_rows: Vec<(Id, Id)>,
     #[cfg(test)]
+    pub prerequisite_reports: Vec<String>,
+    #[cfg(test)]
     pub guards: Vec<Id>,
     #[cfg(test)]
     reads: Vec<(Id, Id, Id)>,
@@ -50,6 +52,7 @@ pub(super) struct Graph {
     enum_sites: HashMap<Id, bool>,
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
+    assumed: prerequisites::Assumptions,
     pub selection_error: Option<(String, attached::Selection)>,
     pub displays: Vec<Id>,
     pub display_sites: Vec<Node>,
@@ -767,6 +770,7 @@ mod folds;
 mod lists;
 mod local;
 mod operators;
+mod prerequisites;
 mod project;
 mod projections;
 mod replay;

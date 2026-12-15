@@ -101,7 +101,9 @@ impl Graph {
     // including earlier associated variables, cannot select an impl.
     pub(super) fn discharge_projections(&mut self) -> Option<bool> {
         self.selection_error = None;
-        if self.elements.is_empty() || !self.variants.values().any(|(h, _)| h.layout.is_some()) {
+        if self.elements.is_empty()
+            || (!self.has_assumptions() && !self.variants.values().any(|(h, _)| h.layout.is_some()))
+        {
             return Some(false);
         }
         let mut inputs: HashSet<_> = self.elements.iter().map(|d| d.2).collect();
@@ -116,8 +118,11 @@ impl Graph {
         let mut picked = Vec::new();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
-                && let Some((head, tuple)) = self.variants.get(&source)
-                && let Some(layout) = &head.layout
+                && (self.has_assumptions()
+                    || self
+                        .variants
+                        .get(&source)
+                        .is_some_and(|(h, _)| h.layout.is_some()))
             {
                 let mut lower = Bound::NEVER;
                 let mut open = false;
@@ -138,16 +143,17 @@ impl Graph {
                         .declaration
                         .as_ref()
                         .map_or(attached::INDEX, |r| r.id);
-                    match layout.dictionary(role, base) {
-                        Ok(dictionary) => {
+                    match attached::evidence::resolve(self, source, role, base) {
+                        Ok(answer) => {
+                            #[cfg(test)]
+                            self.record_prerequisite(source, role, base, &answer);
                             for &(slot, row) in &selector.rows {
-                                self.operations.extend(
-                                    dictionary.rows[slot].iter().cloned().map(|op| (row, op)),
-                                );
+                                self.offer(row, &answer.rows[slot]);
                             }
-                            picked.push((*tuple, dictionary.output, item));
+                            picked.push((answer.value, item));
                             continue;
                         }
+                        Err(attached::Selection::Open) => (),
                         Err(issue) => {
                             let name = selector
                                 .declaration
@@ -163,14 +169,14 @@ impl Graph {
         }
         let changed = !picked.is_empty();
         let mut structural = false;
-        for (tuple, column, item) in picked {
+        for (column, item) in picked {
+            use attached::evidence::ValueOf;
             match column {
-                Column::Parameter(i) => {
-                    let actual = *self.products.get(&tuple)?.get(&Field::Index(i))?;
+                ValueOf::Input(actual) => {
                     structural |= !self.leaf(actual) || !self.leaf(item);
                     self.flow(actual, item);
                 }
-                Column::Fixed(base) => {
+                ValueOf::Fixed(base) => {
                     if !self.leaf(item) {
                         return None;
                     }

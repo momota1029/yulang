@@ -5,13 +5,21 @@ use super::super::{acts, children, declarations, roles};
 use super::*;
 use std::collections::HashSet;
 
+mod application;
 mod arithmetic;
+mod closed;
+mod conditions;
 mod contract;
+pub(super) mod evidence;
+pub(super) use conditions::Need;
 pub(super) use contract::Contract;
+pub(super) use evidence::{Output, Row};
 mod fold;
 mod implementation;
 #[cfg(test)]
 mod recursive;
+#[cfg(test)]
+pub(super) mod table;
 pub(super) use arithmetic::Arithmetic;
 pub(in super::super) use arithmetic::num_contract;
 pub(super) use fold::Item;
@@ -45,14 +53,17 @@ pub(super) struct Body {
     pub receiver: String,
     pub argument: String,
     pub key: Base,
-    pub output: Column,
+    pub output: Output,
+    pub needs: Arc<[Need]>,
+    pub projected: Vec<(usize, usize)>,
     pub declared: Arc<[rows::Operation]>,
     pub expr: Node,
     pub checked: std::cell::OnceCell<Calls>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum Calls {
+    Delegate(Rc<application::Delegate>),
     Leaf,
     MayReenter,
 }
@@ -65,8 +76,9 @@ pub(super) enum Column {
 
 #[derive(Clone, Debug)]
 pub(super) struct Dictionary {
-    pub output: Column,
-    pub rows: Vec<Arc<[rows::Operation]>>,
+    pub output: Output,
+    pub needs: Arc<[Need]>,
+    pub rows: Arc<[Row]>,
     bodies: HashMap<String, Method>,
 }
 
@@ -92,6 +104,8 @@ impl Layout {
 
 #[derive(Clone, Copy)]
 pub(super) enum Selection {
+    Open,
+    Conflict,
     Missing,
     Ambiguous,
 }
@@ -230,7 +244,13 @@ impl Catalog {
         self.methods.contains_key(method)
     }
 
-    fn select(&self, owner: &str, method: &str, key: &Data, site: &Node) -> Check<&Method> {
+    fn select(
+        &self,
+        owner: &str,
+        method: &str,
+        key: &Data,
+        site: &Node,
+    ) -> Check<(&Method, &Dictionary, u64, Base)> {
         let ambiguous = || error(site, Cause::Ambiguous(method.into()));
         let role = if self.index_method(method) {
             "Index"
@@ -260,6 +280,7 @@ impl Catalog {
         selected
             .bodies
             .get(method)
+            .map(|m| (m, selected, id, *base))
             .ok_or_else(|| error(site, Cause::Unknown(method.into())))
     }
 }

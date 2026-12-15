@@ -1727,8 +1727,42 @@ run: int ['r[ask]] -> ['r] int
 独立した `impl` と `with:` 内の `impl`、複数の method での行の共有、
 呼び出しごとの捕捉、使われない実装の検査を含む。
 現在この経路で扱うのは、構造体と primitive のキーを入力とし、
-値の関連型を一つ持つ role である。辞書に登録できる行は空行か、型引数のない
-effect の列である。一般の `where` には未対応。
+値の関連型を一つ持つ role である。辞書には空行、型引数のない effect の列、
+または `where` で要求した辞書の関連行を登録できる。
+
+[§6.3](../spec/06-roles.md) の `impl` の `where` では、受け手の型引数に
+別の辞書を要求できる。次の `wrapper` は中身の辞書から値の型と行を受け取る。
+
+```yulang
+act ask:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct inner {x:int} with:
+    impl Pick int:
+        type value = int
+        type effects = [ask]
+        our p.pick i = ask::get() + p.x + i
+struct wrapper 'a {x:'a}
+impl Pick (wrapper 'a) int where 'a: Pick(int, value='v, effects='e):
+    type value = 'v
+    type effects = 'e
+    our p.pick i = p.x.pick i
+our wrap x = (wrapper {x:x}).pick 1
+our run n = wrap (wrapper {x:inner {x:n}})
+catch run 7: ask::get(), k -> k 4 + k 5
+```
+
+`wrap` の入力が未知の間は `Pick(wrapper 'a, int, value = 'b, effects = 'e)`
+を公開型に残す。`run` では `wrapper` を二段たどって `inner` の辞書を選び、
+`int -> [ask] int` と推論する。再開の結果は `12` と `13` で、合計は `25` になる。
+
+[条件付き実装のテスト](../crates/yu-core/tests/script_rows/prerequisites.rs)
+には、複数の条件、別の role からの引き継ぎ、許可のない境界での転送を含む。
+現在の条件の受け手は head の型変数一つ、キーは primitive に限る。条件の出力を
+別々の辞書間で同じ変数に制約する場合や、一般の構造型を入力にする場合は未対応。
 
 同じ辞書の method から自分自身や別の method を呼び出せる。次の例では
 再帰の底で `ask::get()` を一度だけ呼ぶ。

@@ -389,6 +389,24 @@ Rust が返す捕捉許可の判定と照合する。構文解析と名前から
 上の等式を適用する。Rust の構文木から表への変換の正しさ、任意の VM 命令列と
 Lean の実行との等価性は未証明である。
 
+[ScriptPrerequisites](ScriptPrerequisites.lean) は [§6.3](../../spec/06-roles.md)
+の `where` の導出木に関連行を結び付ける。対象は
+[IntervalWhereResolve](IntervalWhereResolve.lean) の有限の入力型と、
+操作列または子の一つの関連行を指定する表である。`descend` は導出木の
+各子で入力の大きさが減ることを示す。`project_exact` と `query_exact` は
+その大きさから定まる深さでの探索と、同一の辞書による値と行の導出の同値を示す。
+`query_unique` は二つの導出の辞書、値の型、操作列が全て等しいことを示す。
+`delegate` は親の全条件が成立し、値と行が共に指定された子の出力であるとき、
+同じ環境でその子を解決しても同じ答えになることを示す。`handle` は選んだ辞書と
+再帰本体の契約との対応、戻り値の腕と操作の腕の上界を仮定し、浅い handler の
+結果の行に、未捕捉の操作と各腕の行を含めれば十分であることを示す。
+
+[Rust の照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/prerequisites.rs)
+では三つのプログラムから実装表と解決済みの要求四件を出力する。
+各要求の型と行を一組として Lean で再計算し、末端の実装を除くと同じ検査に
+通らないことも確かめる。Rust の探索器と Lean の全入力での等価性や、
+開いた条件の一般化の完全性は未証明である。
+
 [ScriptDictionaryRows](ScriptDictionaryRows.lean) は一つの関連行を参照する
 空でない有限個の呼び出しと、操作を差し引く辺を含むグラフを扱う。
 `Report.principal` は全ての出現を同時に覆う解の存在と、出力行の包含を結ぶ。

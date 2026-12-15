@@ -24,7 +24,8 @@ impl Driver<'_> {
         for body in &self.attached.bodies {
             if body.owner != first.owner
                 || body.key != Base::Int
-                || body.output != Column::Fixed(Base::Int)
+                || body.output != Output::Direct(Column::Fixed(Base::Int))
+                || !body.needs.is_empty()
             {
                 return None;
             }
@@ -105,7 +106,7 @@ impl Scope<'_, '_> {
                     return None;
                 };
                 let int = Data::literal(Value::Num(0.into()));
-                let Method::Computed(j) = self
+                let (Method::Computed(j), _, _, _) = self
                     .d
                     .attached
                     .select(&self.body.owner, &name, &int, field)
