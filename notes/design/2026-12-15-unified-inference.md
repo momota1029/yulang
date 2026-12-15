@@ -465,6 +465,15 @@ Y2 `spec/2026-06-13-computed-fetch-value-restriction.md`。
 | 注釈と cast | 期待型との適合を検査し、必要な変換を境界に記録。矢印は引数で向きを反転。宣言した cast 本体の実行行は空。値の戻り注釈は公開型に反映し、行は推論する | §4.2、§6.5、§10.8.4、§10.9.2 |
 | `error`、`fail`、`wrap` | 宣言が作る型と操作を使う。注釈のない値束縛の constructor と送出を区別する。`wrap` の捕捉も §3 を通す | §5.7、§8.1–4 |
 
+[§5.7](../../spec/05-effects.md) と [§8.2–4](../../spec/08-errors-std.md) の
+`fail e` は prelude の定義に従い `e.throw` の method 要求を作る。
+引数に書いたエラーの variant は値を作る。変数を経由しても同じ宣言 ID を使う。
+`E::wrap` の矢印では計算引数の値を `result` の成功側へ、`E` の値を失敗側へ流す。
+宣言から得た `E` と `from` の参照先の操作を §3 の規則で処理し、残余を戻り行へ流す。
+`E::up` は `from` の参照先の操作を処理し、対応する `E` の操作を送る。
+通常終了の値は保存する。両者とも、保護されている出現は捕捉しない。
+出典は Y2 `a58eefc31:lib/std/prelude.yu`、同 `web/docs/ja/reference/errors.md`。
+
 [§9.1–3](../../spec/09-parser-dsl.md) と Y2
 `main:notes/design/2026-07-04-string-api-and-parser-patterns.md` Part B に従う。
 文字列の完全一致と parser pattern では、照合する位置に `str` の上界を置く。
