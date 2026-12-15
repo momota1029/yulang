@@ -102,3 +102,33 @@ ask::get()";
         matches!(Prelude::standard().unwrap().compile_script(outside.into()).err().unwrap().cause,Cause::Unknown(n) if n=="ask")
     );
 }
+
+#[test]
+fn list_fields_keep_the_invariant_element_at_construction_and_projection() {
+    let decl = "role First 'a:
+    our a.first: int
+struct bag { items: list int } with:
+    impl First:
+        our b.first = b.items[0]";
+    let src = format!(
+        "{decl}
+our read (b:bag) = b.items
+my b = bag {{items:[1,2]}}
+(read b, b.first)"
+    );
+    check(&src, &[("read", "bag -> list int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["([1, 2], 1)"]
+    );
+    let bad = format!("{decl}\nour bad () = bag {{items:[\"no\"]}}");
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}

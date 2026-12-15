@@ -1551,3 +1551,13 @@ Rust の `LengthSet` はこの二つの境界を保持する。
 同じ型の中心を使い、長さを先に検査してから要素を取り出す。
 効果のある guard、要素ごとの型との対応、VM の木の切り出し、
 Rust の制約伝播全体との一致は上の定理の対象外である。
+
+### `list int` を含む構造体の単項 role
+
+§4.1 の `struct bag { items: list int }` は型注釈つき field の検査を使う。
+構築時は要求、取り出し時は供給の向きで `pin_list` に同じ要素の上下界を渡す。
+`with: impl First:` から読む場合も `MethodInference.receiver_exact` の受け手と
+`FieldInference.Slot.typed` の射影が対応する。後者は配置の他の成分や
+射影元の行を変えない。リストを核に渡すときの配置は atom であり、
+`ListCases` と同様、リストの要素型の不変性や添字検査を §6 で一貫して
+導く証明までは含まない。
