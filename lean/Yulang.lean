@@ -135,6 +135,7 @@ import Yulang.FieldInference
 import Yulang.MethodInference
 import Yulang.CompanionInference
 import Yulang.RecursiveStream
+import Yulang.SccProjection
 import Yulang.UnfoldingOrder
 import Yulang.RecursiveExecution
 import Yulang.OperationPackets
