@@ -1,7 +1,54 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装と計測 `ad55f12b6`、Lean `acd2a9133`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装と計測 `dfde69286`、テスト `54ecbc277`、Lean `acd2a9133`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
+
+## 演算の要求と辞書の前提
+
+[§6 末尾の決定](../../../spec/06-roles.md) に従って、未使用の関数の演算の要求を残し、
+具体的な使用箇所で辞書を選ぶ。610件の中にはこの決定で既知の公開型が変わる例が
+なかったため、別に両版の最適化済み CLI で次の定義を `check --types -` に渡した。
+`p` の行だけは `our times x y = x*y` も先に宣言した。
+
+| `our` に続く定義 | `301c0cfdf` | `dfde69286` |
+|---|---|---|
+| `inc x=x+1` | `('a & float) -> ('a \| int)` | `'a -> ('a \| int) where ('a \| int): Add` |
+| `half x=x/2` | `('a & float) -> ('a \| rat)` | `'a -> 'b where ('a \| int): Div(out = 'b)` |
+| `p=times 3` | `('_a & float) -> ('_a \| int)` | `'a -> ('a \| int) where ('a \| int): Mul` |
+| `bad ()=true+1` | `InconsistentTypes` | `() -> ('a \| int \| bool) where ('a \| int \| bool): Add` |
+
+[演算](../../../crates/yu-core/tests/script_rows/arithmetic.rs) では
+`mixed x = (x+1, x+1.0, x)` の二つの `Add` が同じ辞書を使う。
+`mixed 3` の実行結果は `(4.0, 4.0, 3)`。除算、補助関数、再帰、積の下界も検査した。
+既存の演算・Fold・継続の型や拒否位置に関する期待値は、決定と衝突した箇所だけを
+更新した。未解決の具体的な呼び出しや不適合な戻り値の注釈は拒否する。
+任意の利用者定義の数値辞書、分割した引数や高階の呼び出しを通る全ての演算に
+ついて、推論と命令生成の一致を検証したわけではない。
+
+[辞書の前提](../../../crates/yu-core/tests/script_rows/prerequisites/inferred.rs)
+では子の値と行を `float` と `[ask]` で制約する。子の `int` と空行はこれを満たし、
+親の返り値が `float` なら `42.0`、出力変数をそのまま使えば `42` を得る。
+補助関数の仮の型は前提確定後に持ち越さない。三重の辞書、呼び出しの循環と
+行の上界も検査した。推論した前提を伝播する対象は、構造体の型引数を受け手とし、
+もう一方の入力が基本型または別の型引数になる二入力の辞書に限る。複数の関連出力を
+同一変数で結ぶ関係は上界に分解できないため、入れ子を通すときは明記が必要である。
+
+### 生成した検査と Lean の範囲
+
+```bash
+export YULANG_COLLECTOR_REPORT="$(mktemp -d)/Collector.lean"
+cargo test --locked --offline -j3 -p yu-core --features syntax --lib check_collector_graphs
+cd lean
+lake env lean --trust=0 -DwarningAsError=true "$YULANG_COLLECTOR_REPORT"
+```
+
+上記の Lean 部分は既存のビルド結果を `LEAN_PATH` に指定して実行した。
+局所関数が外側の callback の許可を保持し、`for_in` の `next` と `redo` を
+捕捉する例を含めて成功した。`PrerequisiteChecks.exceedsBound` は上界にない
+操作を含む具体的な辞書の検査である。既存の等式を検査する証跡は上界より強く、
+純粋な子を許す一般の共変規則は未証明。生成した検査の公理表示に
+`sorryAx` と `Classical.choice` はなかった。既存の `UnifiedInference.sound` と
+`infer_exact` の公理を再確認した。Lean 全体の再ビルドと監査は今回行っていない。
 
 ## 値制限
 
@@ -173,9 +220,9 @@ printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#p
 ```
 
 フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
-Rust の指定対象は1,189件成功、失敗0件。以前の依存先を含む Clippy は
+Rust の指定対象は1,203件成功、失敗0件。以前の依存先を含む Clippy は
 `chasa-recover` の既存の警告5件で失敗した。構文解析器は変更していない。
-Lean は21ジョブで対象モジュールをビルドし、`sound` の公理は
+前回の Lean は21ジョブで対象モジュールをビルドし、`sound` の公理は
 `propext` と `Quot.sound`。前回の全体のビルドは初回に時間制限に達し、
 再実行で9,828ジョブが完了した。`Audit.lean` の出力に `sorryAx` はない。
 既存の別の定理には `Classical.choice` への依存がある。

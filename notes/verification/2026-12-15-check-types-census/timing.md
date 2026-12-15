@@ -1,6 +1,6 @@
-# 局所宣言と積の注釈を共通の制約で検査した時点の推論時間
+# 演算と impl の前提を一般化した時点の推論時間
 
-2026-12-15 · `301c0cfdf` と `ad55f12b6`。[全610件の比較表](timing.csv)、
+2026-12-15 · `301c0cfdf` と `dfde69286`。[全610件の比較表](timing.csv)、
 [計測コード](../../../tools/census/inference_time/)、[検証範囲](integration.md)。
 入口統合直後の計測は `ff1e37594` の同じパスにある。
 
@@ -9,8 +9,8 @@
 通常 CLI の `check --types` で入力の相対パスとバイト列を照合した。
 両ビルドで、基準版の `ok` 196件は標準出力が一致した。`ok_ellipsis` 10件のうち
 6件は同一、4件は型全体の `…` が埋まった。名前、順序、既知の型、改行を保持した。
-2026-12-15 のユーザー決定に基づき、この変更だけを許し、CSV の `improvements` に
-行番号、名前、変更前と変更後の型を記録した。テストの既存の期待値は変更していない。
+CSV の `improvements` に行番号、名前、変更前と変更後の型を記録した。
+今回の仕様変更に伴う集計外の型の差とテストの変更は [検証範囲](integration.md) に記載した。
 
 | 指標 | 基準 | 開発 | 最適化 |
 |---|---:|---:|---:|
@@ -31,74 +31,88 @@
 
 | 旧版 → 変更後 | 入力数 | 旧版 ms | 変更後 ms | 中央値が増加 | 試行範囲が重ならず増加 |
 |---|---:|---:|---:|---:|---:|
-| ok → ok | 196 | 58.769 | 62.938 | 111 | 30 |
-| ok_ellipsis → ok | 4 | 1.411 | 1.631 | 3 | 3 |
-| ok_ellipsis → ok_ellipsis | 6 | 1.156 | 1.316 | 3 | 0 |
-| error → ok | 27 | 6.588 | 21.739 | 26 | 24 |
-| error → error、区間に到達 | 313 | 65.884 | 87.273 | 195 | 95 |
+| ok → ok | 196 | 53.737 | 60.108 | 128 | 44 |
+| ok_ellipsis → ok | 4 | 1.334 | 1.592 | 4 | 2 |
+| ok_ellipsis → ok_ellipsis | 6 | 1.140 | 1.249 | 3 | 0 |
+| error → ok | 27 | 5.501 | 19.333 | 27 | 25 |
+| error → error、区間に到達 | 313 | 58.718 | 81.650 | 206 | 101 |
 | error → error、未到達 | 64 | — | — | — | — |
 
-- 既存成功196件で合計7.09%増。このうち旧版で最初の経路だけで成功した22件は
-  合計0.472 ms から4.398 ms になり、全増加分の約94%を占めた。新しい入口は
+- 既存成功196件の合計は11.86%増。旧版で最初の経路だけで成功した22件は
+  合計0.385 ms から4.240 ms になり、増加分の約61%を占めた。新しい入口は
   [標準の関数](../../../crates/yu-core/src/effect/nominal/syntax/script/bindings.rs)と
   [利用側の式](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs)
-  にも制約を生成する。開いた求解が0–1回から4–13回に増え、22件全てで試行範囲が離れた。
-- 以前から一般の経路に進んだ174件は58.297 ms から58.540 ms。試行範囲が離れて
-  増加した8件のうち7件で開いた求解が増えた。残る整形版の
-  `error_auto_up_annotation.yu` は閉じた require が21から12に減っても一般の処理が増えた。
-  この内訳は分離できなかった。
+  にも制約を生成する。開いた求解が4–13回に増え、22件全てで試行範囲が離れた。
+- 以前から一般の経路に進んだ174件は53.352 ms から55.868 ms。
+  試行範囲が離れて増加した22件のうち18件で開いた求解が増えた。
+  残る4件は一般の処理が最も増えた。うち3件は計数値が変わらず、整形版の
+  `state_handler_escape_repro.yu` は開いた require が18から17に減った。
+  この4件の時間差の原因は確定していない。
 - 省略が消えた2例は原文と整形版の両方で追加の制約を解く。
   `listen` を含む例は flow が23から39、include が20から40に増えた。
-  `total_amount` を含む例は flow が57から91、include が58から99に増えた。
+  `total_amount` を含む例は flow が57から91、include が58から101に増えた。
 - 新規成功27件のうち24件はファイル操作を扱い、従来の拒否位置を通過して
   [ライブラリの読込と関数の推論](../../../crates/yu-core/src/effect/nominal/syntax/script/text.rs)
   に進む。残る3件は spec のレコード表示2件と型注釈1件である。失敗のままの入力でも
   診断が変わった場合は同量の仕事を比較できない。
-- 中央値が増加しても試行範囲が重なった186件のうち93件は計数値が同じだった。
+- 中央値が増加しても試行範囲が重なった196件のうち92件は計数値が同じだった。
   3回の測定では小さな差を特定の変更に帰属できない。CSV はその場合も測定値を残す。
 
 既存の成功で試行範囲が重ならず時間が増えた入力を示す。
 
 | 入力 | 旧版 µs | 変更後 µs | 最大増加区間 | 開いた求解回数 |
 |---|---:|---:|---|---:|
-| `main__examples/08_types.yu` | 22.0 | 190.6 | general | 1 → 7 |
-| `main__examples/10_effect_handler.yu` | 284.4 | 375.2 | general | 6 → 8 |
-| `main__examples/13_console.yu` | 55.7 | 168.7 | general | 0 → 6 |
-| `main__examples/realm-band-cache/main.yu` | 27.5 | 298.7 | general | 1 → 9 |
-| `main__examples/realm-band-cache/math/consts.yu` | 5.2 | 155.5 | general | 0 → 4 |
-| `main__examples/realm-band-cache/render.yu` | 21.9 | 144.0 | general | 1 → 5 |
-| `main__tests_yulang_regressions_diagnostics/top_level_mutable_binding.yu` | 169.7 | 212.5 | general | 4 → 5 |
-| `main__tests_yulang_regressions_effect/nested_handler_contract_public_signatures.yu` | 338.8 | 433.5 | general | 8 → 11 |
-| `main__tests_yulang_regressions_runtime/attached_impl_pick.yu` | 244.2 | 272.6 | general | 5 → 7 |
-| `main__tests_yulang_regressions_runtime/nondet_once_triple.yu` | 385.9 | 464.5 | open | 4 → 5 |
-| `main__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 5.4 | 252.9 | general | 0 → 7 |
-| `playground/yulang2-identity-island.yu` | 24.8 | 233.6 | general | 0 → 11 |
-| `playground/yulang2-ordinary-islands.yu` | 63.2 | 267.0 | general | 0 → 13 |
-| `spec/01-lexical__L18.yu` | 6.9 | 190.1 | general | 0 → 4 |
-| `spec/02-declarations__L150.yu` | 7.8 | 238.2 | general | 0 → 7 |
-| `spec/02-declarations__L164.yu` | 12.5 | 254.5 | general | 0 → 8 |
-| `spec/02-declarations__L88.yu` | 17.7 | 164.4 | general | 0 → 5 |
-| `spec/02-declarations__L9.yu` | 9.3 | 168.1 | general | 0 → 5 |
-| `spec/03c-control__L130.yu` | 31.1 | 186.0 | general | 0 → 4 |
-| `spec/04-types__L218.yu` | 3.1 | 151.7 | general | 0 → 4 |
-| `spec/06-roles__L488.yu` | 23.2 | 187.9 | general | 0 → 5 |
-| `spec/traps__L96.yu` | 6.4 | 152.0 | general | 0 → 4 |
-| `stripped__examples/06_undet_once.yu` | 412.5 | 478.8 | open | 4 → 5 |
-| `stripped__examples/08_types.yu` | 44.2 | 259.2 | general | 1 → 7 |
-| `stripped__examples/11_attached_impl.yu` | 242.4 | 370.7 | general | 5 → 7 |
-| `stripped__examples/13_console.yu` | 54.3 | 198.6 | general | 0 → 6 |
-| `stripped__examples/realm-band-cache/math/consts.yu` | 10.8 | 140.1 | general | 0 → 4 |
-| `stripped__examples/realm-band-cache/render.yu` | 12.9 | 159.9 | general | 1 → 5 |
-| `stripped__tests_yulang_regressions_effect/nested_handler_contract_public_signatures.yu` | 374.0 | 421.6 | general | 8 → 11 |
-| `stripped__tests_yulang_regressions_runtime/error_auto_up_annotation.yu` | 300.0 | 395.5 | general | 4 → 4 |
-| `stripped__tests_yulang_regressions_runtime/nondet_once_triple.yu` | 305.6 | 481.8 | general | 4 → 5 |
-| `stripped__tests_yulang_regressions_runtime/result_api.yu` | 340.1 | 429.7 | general | 5 → 8 |
-| `stripped__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 6.3 | 235.9 | general | 0 → 7 |
+| `main__examples/06_undet_once.yu` | 327.7 | 445.1 | open | 4 → 5 |
+| `main__examples/08_types.yu` | 24.4 | 220.1 | general | 1 → 7 |
+| `main__examples/10_effect_handler.yu` | 335.3 | 451.1 | general | 6 → 8 |
+| `main__examples/13_console.yu` | 54.3 | 178.7 | general | 0 → 6 |
+| `main__examples/realm-band-cache/main.yu` | 25.9 | 314.1 | general | 1 → 9 |
+| `main__examples/realm-band-cache/math/consts.yu` | 5.3 | 152.9 | general | 0 → 4 |
+| `main__examples/realm-band-cache/render.yu` | 18.7 | 140.9 | general | 1 → 5 |
+| `main__examples/showcase.yu` | 733.6 | 861.4 | general | 8 → 11 |
+| `main__tests_yulang_regressions_runtime/attached_impl_pick.yu` | 214.6 | 235.9 | general | 5 → 7 |
+| `main__tests_yulang_regressions_runtime/instant_duration_debug.yu` | 403.7 | 488.3 | general | 6 → 8 |
+| `main__tests_yulang_regressions_runtime/nondet_once_triple.yu` | 396.1 | 486.2 | open | 4 → 5 |
+| `main__tests_yulang_regressions_runtime/optional_record_defaults.yu` | 286.8 | 401.7 | open | 6 → 10 |
+| `main__tests_yulang_regressions_runtime/result_propagation.yu` | 218.0 | 292.0 | general | 4 → 7 |
+| `main__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 3.1 | 246.0 | general | 0 → 7 |
+| `migrated__tests_yulang_regressions_runtime/file_mock_text_with_rollback_on_error.yu` | 362.7 | 389.9 | general | 6 → 7 |
+| `playground/yulang2-identity-island.yu` | 21.9 | 228.2 | general | 0 → 11 |
+| `playground/yulang2-named-defaults.yu` | 261.9 | 428.2 | open | 5 → 11 |
+| `playground/yulang2-ordinary-islands.yu` | 38.9 | 224.5 | general | 0 → 13 |
+| `spec/01-lexical__L18.yu` | 4.4 | 122.8 | general | 0 → 4 |
+| `spec/02-declarations__L150.yu` | 5.0 | 261.2 | general | 0 → 7 |
+| `spec/02-declarations__L164.yu` | 12.3 | 245.0 | general | 0 → 8 |
+| `spec/02-declarations__L88.yu` | 14.1 | 152.7 | general | 0 → 5 |
+| `spec/02-declarations__L9.yu` | 8.5 | 201.0 | general | 0 → 5 |
+| `spec/03c-control__L130.yu` | 26.5 | 182.3 | general | 0 → 4 |
+| `spec/03c-control__L143.yu` | 151.1 | 179.3 | general | 4 → 4 |
+| `spec/04-types__L218.yu` | 2.8 | 141.7 | general | 0 → 4 |
+| `spec/06-roles__L488.yu` | 15.2 | 172.3 | general | 0 → 5 |
+| `spec/09-parser-dsl__L8.yu` | 154.8 | 185.0 | general | 4 → 4 |
+| `spec/traps__L96.yu` | 5.3 | 155.6 | general | 0 → 4 |
+| `stripped__examples/03_for_last.yu` | 282.3 | 337.4 | general | 6 → 8 |
+| `stripped__examples/06_undet_once.yu` | 327.6 | 413.8 | open | 4 → 5 |
+| `stripped__examples/08_types.yu` | 27.7 | 168.9 | general | 1 → 7 |
+| `stripped__examples/09_optional_record_args.yu` | 278.5 | 372.3 | open | 6 → 10 |
+| `stripped__examples/11_attached_impl.yu` | 201.4 | 314.2 | general | 5 → 7 |
+| `stripped__examples/13_console.yu` | 43.6 | 198.1 | general | 0 → 6 |
+| `stripped__examples/realm-band-cache/math/consts.yu` | 9.8 | 145.0 | general | 0 → 4 |
+| `stripped__examples/realm-band-cache/render.yu` | 11.7 | 157.3 | general | 1 → 5 |
+| `stripped__examples/state_handler_escape_repro.yu` | 262.0 | 288.9 | general | 5 → 5 |
+| `stripped__tests_yulang_regressions_effect/nested_handler_contract_public_signatures.yu` | 318.7 | 403.2 | general | 8 → 11 |
+| `stripped__tests_yulang_regressions_effect/record_spread_whole_public_signature.yu` | 153.9 | 189.8 | general | 5 → 5 |
+| `stripped__tests_yulang_regressions_runtime/attached_impl_pick.yu` | 218.9 | 250.5 | general | 5 → 7 |
+| `stripped__tests_yulang_regressions_runtime/nondet_once_triple.yu` | 402.2 | 538.0 | general | 4 → 5 |
+| `stripped__tests_yulang_regressions_runtime/optional_record_defaults.yu` | 328.3 | 422.7 | general | 6 → 10 |
+| `stripped__tests_yulang_regressions_runtime/result_api.yu` | 345.2 | 421.2 | general | 5 → 8 |
+| `stripped__tests_yulang_regressions_runtime/result_propagation.yu` | 261.0 | 272.4 | general | 4 → 7 |
+| `stripped__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 5.1 | 230.2 | general | 0 → 7 |
 
 ## 計測区間と CSV の読み方
 
 前回ビルドした `301c0cfdf` のプローブと CLI 集計を再利用し、両版を今回の同じ組で再計測した。
-計測プロセスは2個、入力を比較した区間は2.43秒。ビルドと通常 CLI の集計は別計上。
+計測プロセスは2個、入力を比較した区間は2.24秒。ビルドと通常 CLI の集計は別計上。
 Linux x86_64、Core i7-12700、論理 CPU 19 に固定。Rust 1.100.1、`--release --features syntax`。
 二つのプロセスに同一入力を交互に送り、先行する版を試行ごと、入力ごとに交替した。
 各版各入力で準備1回、本計測3回。全試行で計測用バイナリの公開型またはエラーの位置と
@@ -132,7 +146,7 @@ Linux x86_64、Core i7-12700、論理 CPU 19 に固定。Rust 1.100.1、`--relea
 set -eu
 out=$(mktemp -d)
 tool=tools/census/inference_time
-python3 "$tool/build.py" "$out" ad55f12b6
+python3 "$tool/build.py" "$out" dfde69286
 for side in base candidate
 do
     tree=$(mktemp -d)
