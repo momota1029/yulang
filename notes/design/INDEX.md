@@ -25,9 +25,9 @@ Navigation aid. Each document is authoritative only for its own text and scope; 
 - [共通推論の高速化と参照実装からの refinement](2026-11-07-common-inference-refinement.md) — Draft。実 clause の要求根と逆向き bound 計算、任意 snapshot の要求同値、全検査後の solveAll / Core.infer との一致を実装・証明。要求した成分の飽和、関数/SCC の実行前検査、memo と費用評価は未完。速度は未測定。
 
 **2026-11-04:** the 2026-10 inference-proof sprint documents were removed from the working tree.
-They remain in tag `archive/proof-sprint-2026-11-04`. What remains here is the
-parser, syntax, Yumark and declaration designs from 2026-08 and 2026-09, plus `oracles/`.
-The type-inference core calculus will be written in Lean and a companion document; add its entry here when it exists.
+They remain in tag `archive/proof-sprint-2026-11-04`. For current inference work, start with
+[the unified design](2026-12-15-unified-inference.md) §§6 and 8 and the
+[Lean dependency inventory](../verification/2026-12-16-proof-inventory/README.md).
 
 - [Presence 型と required-field 主型推論の統合](2026-11-06-presence-inference-integration.md) — Draft。有限data型の意味と全parameterの一方向の橋、presence layer、旧regular graphの全有限data観測とblock closureの保存・反映を実装。関数/行意味、presence制約の飽和・coalescing、全source instance同値は残る。
 - [M1 solver の内部契約と局所更新](2026-11-07-m1-solver-and-locality.md) — Draft。要求モデル・具体 tail/mask 解・全 contextual constructor 解・旧 supported source の主型性、SCC selection と増分 build、selection/具体化/簡約の費用上界、完全な標準形との未接続境界。

@@ -1,44 +1,52 @@
 # Yulang operating map
 
-Yulang3 の作業リポジトリ。この文書は地図で、詳細な方針は [rules/](rules/INDEX.md) に置く。
+Yulang3 の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) に置く。
 
-## 現在の状態（2026-11-04）
+## 作業の入口（2026-12-16）
 
-このリポジトリは**構文解析器だけ**を残して白紙にしてある。
-
-- 残している実装: `crates/chasa-recover`, `crates/yu-syntax`（完成度が高く、保守モード）。
-  `spec/` の構文例はすべて読める（2026-11-04、`spec/parser-gaps.md` は空）。Yumark の doc コメント（`--` / `---`）も入っている。
-  文法を変えるときは `syntax-reference/` と `notes/design/` の該当 Authoritative 文書に従う。
-- 型推論・HIR・runtime・backend・playground・docs は、必要になった時点で
-  tag から**一つずつサルベージ**する。まとめて戻さない。
-  - 2026-10 の自走型証明スプリント（約6800 commit）は閉じた定理を出せずに終わった。
-    その全記録は tag `archive/proof-sprint-2026-11-04`（HEAD `7c889aa9c`）にある。
-  - 取り出しは `git show archive/proof-sprint-2026-11-04:<path>` か
-    `git checkout archive/proof-sprint-2026-11-04 -- <path>`。
-  - 戻すときは、何のために要るか、旧スプリントの前提を持ち込んでいないかを確認する。
-- 次の仕事は、型推論の**核の計算体系**を Lean と文書で先に書くこと。
-  実装はその核から導く。実装を先に育てて後から証明する順序には戻さない。
+- 言語仕様は [spec/](spec/)、文法は [syntax-reference/](syntax-reference/) と
+  [設計索引](notes/design/INDEX.md) の該当 Authoritative 文書から読む。
+  [素材の所在](spec/00-sources.md) と設計文書の Status を確認する。
+- 型推論は [統合設計](notes/design/2026-12-15-unified-inference.md)（Draft）の
+  §6 が健全性の目標、§8 以降が Lean の入口と適用範囲。
+  [RecursiveExecution.sound](lean/Yulang/RecursiveExecution.lean) は解決済みの核を扱う。
+  ソース全体と Rust の対応には未証明の部分がある。核を Lean と文書で先に定め、そこから実装を導く。
+  機能を実装するときは、核での扱いも一緒に書く。
+- [証明の依存と監査への影響](notes/verification/2026-12-16-proof-inventory/README.md) を参照。
+  §6 からたどれないモジュールも既定ビルドや監査に入る。過去の検証記録と現行の CI を区別する。
+- 開発先は `dev`。取り込みは fast-forward とし、push の依頼があるときは
+  `git push origin HEAD:refs/heads/dev` を使う。`main` の同期は持ち主が行う。
+  自分の変更だけをパス指定で stage する。[Git の規則](rules/git-concurrency.md) を参照。
+  `web/docs/` はガイド執筆者の作業領域。明示的に依頼された README の表だけが例外。
 
 ## 基本方針
 
 - 意味論の権威はユーザーの設計判断。エージェントは言語意味論を勝手に決めない。
   決めるべき点に当たったら、選択肢と推奨を示して止まる。
 - 言語仕様は `spec/`（日本語）が正本で、核の計算体系は Lean がそれを形式化する。Rust の実装は正本ではない。
-  `spec/` は `main` 等の素材から起こし、ユーザーが加筆する。状態（確定/要確認/未定）を付け、出典のない文は書かない。
+  `spec/` は Y2 の固定版等の素材から起こし、ユーザーが加筆する。状態（確定/要確認/未定）を付け、出典のない文は書かない。
 - 自走ループ、常駐ワーカー、スプリント、question board は使わない。作業は一つの依頼ごとに閉じる。
 - 証明済みと言えるのは、Lean が通り、公理の監査が済み、元の主張と量化子が一致するときだけ。
   補題・条件付き結果・green な test を、親定理の完了として報告しない。
 - 作業の最後に、何を実行して何を確認したか、何を確認していないかを正直に書く。
 
-## 構成
+## 構成と検証
 
-- `crates/chasa-recover`, `crates/yu-syntax` — 構文解析（chasa ベース）。
-- `tests/contracts/phase2-parser`, `web/playground/examples` — parser テストが読む fixture。
-- `spec/` — 言語仕様（日本語、書き始めたところ）。意味論の正本。素材の所在は `spec/00-sources.md`。
-- `syntax-reference/` — 構文リファレンスサイト（英日）。
-- `notes/design/` — parser・構文・Yumark・宣言の設計文書（[INDEX](notes/design/INDEX.md)）。
-  `notes/style/` — 文章規範。
-- `tools/xtask` — workspace 依存グラフの検査（`cargo xtask check-graph`）。
+| 対象 | 入口 |
+| --- | --- |
+| 構文解析 | `crates/chasa-recover`、`crates/yu-syntax`。変更前に [parser 規則](rules/parser-chasa.md) を読む |
+| CLI と実装 | [yulang.rs](crates/yu-core/src/bin/yulang.rs)、[スクリプトの推論と実行](crates/yu-core/src/effect/nominal/syntax/script/)、[標準ライブラリ](lib/std/) |
+| Playground | `apps/yu-playground` が Wasm 側、`web/playground` が UI と実行例 |
+| Lean | `lean/Yulang/`、[既定ターゲット](lean/lakefile.toml)、[公理監査](lean/Audit.lean)。[Fresh の検査](lean/Fresh/check.sh) は別入口 |
+| 回帰と計測 | `examples/`、`crates/yu-core/tests/`、[原文の照合](tools/census/raw_runs.md)、[固定集合と時間](tools/census/runs.md)。記録は `notes/verification/` |
+
+- [Core CI](.github/workflows/core.yml) はルートで `cargo fmt --check`、
+  `cargo xtask check-graph`、`cargo check --workspace`。対象ごとのテストは [testing](rules/testing.md) に従う。
+- [Lean CI](.github/workflows/lean.yml) は `lean/` で `lake build --wfail`、
+  `lake env lean --trust=0 Audit.lean` と指定の実行例を検査する。
+- 2026-10 の旧スプリントは tag `archive/proof-sprint-2026-11-04` にある。
+  `git show archive/proof-sprint-2026-11-04:<path>` で参照し、必要なものだけを
+  目的と前提を確認して取り出す。まとめて戻さない。
 
 ## 規則
 

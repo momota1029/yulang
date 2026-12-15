@@ -27,7 +27,7 @@ Delegating to another agent (for example Codex) does not move authority. The del
 ## Records
 
 - Design decisions live in `notes/design/` with status (Draft / Authoritative / Superseded), date and scope. Update `notes/design/INDEX.md` when adding one.
-- Core calculus and proofs live in Lean and its companion document; their layout is decided when that work starts.
+- The core calculus and proofs live in `lean/`. See [the unified design](../notes/design/2026-12-15-unified-inference.md) §6 for the target theorem and §8 for the formalized scope. Record how each new feature is handled in the core alongside its implementation.
 - Do not keep a running task-state file that duplicates Git history. Commit messages state what changed and why.
 
 ## Completion report

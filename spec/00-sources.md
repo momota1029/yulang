@@ -1,11 +1,12 @@
 # 素材の所在地
 
-取り出し方: `git show main:<path>`（main）、`git show archive/proof-sprint-2026-11-04:<path>`（旧スプリント）。
+Y2 の素材は[原文計測](../tools/census/raw_runs.md)と同じ固定版から `git show a58eefc31:<path>` で取り出す。
+旧スプリントの素材には `git show archive/proof-sprint-2026-11-04:<path>` を使う。
 どれも**仕様ではなく素材**。そのまま写さず、読んで起こし直す。
 
-注意: main の文書は effect 行の旧表記 `[a; 'b]`（`;` 区切り）を使っている。起こすときは新表記 `[a, 'b]` に直す（[traps.md](traps.md) T1）。
+注意: Y2 の文書は effect 行の旧表記 `[a; 'b]`（`;` 区切り）を使っている。起こすときは新表記 `[a, 'b]` に直す（[traps.md](traps.md) T1）。
 
-## main — 言語の説明（日本語が多い）
+## Y2 — 言語の説明（日本語が多い）
 
 | 素材 | 行数 | 使いどころ |
 | --- | --- | --- |
@@ -15,7 +16,7 @@
 | `web/docs/ja/guide/pitfalls.md` | 166 | 既知の落とし穴（構文寄り） |
 | `docs/language/stable-core.md` | 106 | 契約 v0 が約束する範囲 |
 
-## main — 型・effect の意味論
+## Y2 — 型・effect の意味論
 
 | 素材 | 行数 | 使いどころ |
 | --- | --- | --- |
@@ -31,7 +32,7 @@
 | `docs/effect-inference-brief.md` | 139 | effect 推論の概説 |
 | `docs/hidden-effect-evidence.ja.md` | 364 | 隠れた effect の証拠 |
 
-## main — 標準 API・資源
+## Y2 — 標準 API・資源
 
 `spec/2026-07-01-*`, `spec/2026-07-02-*`（file / server / instant / stable API）、`docs/language/*-contract.md`。
 型推論の核とは別の層なので、後回し。
