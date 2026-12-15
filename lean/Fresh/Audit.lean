@@ -568,6 +568,12 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.RecursiveMember.sum_trace
 #print axioms Fresh.Effect.ScriptRows.RecursiveMember.sum_replay
 #print axioms Fresh.Effect.ScriptRows.RecursiveMember.sum_forward
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.descend
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.project_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.query_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.query_unique
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.delegate
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.handle
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.principal
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.shared
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.compression_iff
