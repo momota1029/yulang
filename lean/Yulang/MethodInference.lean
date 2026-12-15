@@ -162,7 +162,7 @@ private def demoImpls : AssocEnv where
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hj
     rfl
 
-private def demo (slot owner : Nat) : Decls 1 Nat Nat where
+def exampleDecls (slot owner : Nat) : Decls 1 Nat Nat where
   visible := demoImpls
   decreasing := goodImpls_wellFormed
   roles _ := {
@@ -177,7 +177,7 @@ private def demo (slot owner : Nat) : Decls 1 Nat Nat where
     else some (.lam .atom (.app (.head slot) (.var 0)))
   references idx := if idx = 1 then some (display (list (list int))) else some (display (list str))
 
-example : ValidDecls (demo 0 5) := by
+example : ValidDecls (exampleDecls 0 5) := by
   constructor
   · intro i mem
     change i ∈ demoImpls.impls at mem
@@ -185,7 +185,7 @@ example : ValidDecls (demo 0 5) := by
     have arity : impl.head.length = 1 := by
       simp only [goodImpls, List.mem_cons, List.not_mem_nil, or_false] at member
       rcases member with rfl | rfl <;> rfl
-    simp [AssocHeadVars, AssocComplete, AssocDeclared, demo, str, Roles.Term.occurrences,
+    simp [AssocHeadVars, AssocComplete, AssocDeclared, exampleDecls, str, Roles.Term.occurrences,
       argsOccurrences, arity]
   · exact fun _ => ⟨none, rfl⟩
 
@@ -200,10 +200,10 @@ private def sent (δ : Decls 1 Nat Nat) : Option (Nat × Nat) :=
     | _ => none
   | _ => none
 
-#guard sent (demo 0 5) == some (11,8)
-#guard (infer (α := Empty) (demo 0 5) [] [] (invoke 2)).isNone
-#guard (infer (α := Empty) (demo 1 5) [] [] (invoke 1)).isNone
-#guard (infer (α := Empty) (demo 0 6) [] [] (invoke 1)).isNone
+#guard sent (exampleDecls 0 5) == some (11,8)
+#guard (infer (α := Empty) (exampleDecls 0 5) [] [] (invoke 2)).isNone
+#guard (infer (α := Empty) (exampleDecls 1 5) [] [] (invoke 1)).isNone
+#guard (infer (α := Empty) (exampleDecls 0 6) [] [] (invoke 1)).isNone
 
 end Checks
 

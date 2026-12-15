@@ -1106,6 +1106,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.MethodInference.dispatch_evidence
 #print axioms Yulang.UnifiedInference.MethodInference.associated_layout
 #print axioms Yulang.UnifiedInference.MethodInference.sound
+#print axioms Yulang.UnifiedInference.CompanionInference.Header.fits
+#print axioms Yulang.UnifiedInference.CompanionInference.offset_exact
+#print axioms Yulang.UnifiedInference.CompanionInference.member_exact
+#print axioms Yulang.UnifiedInference.CompanionInference.place_exact
+#print axioms Yulang.UnifiedInference.CompanionInference.sound
 #print axioms Yulang.UnifiedInference.FieldInference.Head.eval_weaken
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.lookup
 #print axioms Yulang.UnifiedInference.FieldInference.slot_found

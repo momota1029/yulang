@@ -133,6 +133,7 @@ import Yulang.CommandRole
 import Yulang.ConstructorColumns
 import Yulang.FieldInference
 import Yulang.MethodInference
+import Yulang.CompanionInference
 import Yulang.EntryColumns
 import Yulang.RuleInference
 import Yulang.TestRoots

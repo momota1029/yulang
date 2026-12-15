@@ -40,6 +40,7 @@ inductive Term (n : Nat) (Key Atom : Type) where
   | app (fn arg : Term n Key Atom)
   | request (key : Key) (payload : Term n Key Atom)
   | boundary (b : Boundary n Key) (source : Term n Key Atom)
+  | handler (key : Key) (action returned operated : Term n Key Atom)
 
 inductive Program (n : Nat) (Key Atom : Type) where
   | last (term : Term n Key Atom)
@@ -200,6 +201,9 @@ inductive Emits : (Γ : List Layout) → Term n Key Atom → (a : Layout) →
       Emits Γ (.app f x) b (StrictApplication.forceApplication fn arg)
   | request : Emits Γ x .atom e → Emits Γ (.request key x) .atom (.request key e)
   | boundary : Emits Γ x a e → Emits Γ (.boundary b x) a (.boundary b e)
+  | handler : Emits Γ x a action → Emits (a :: Γ) y b returned →
+      Emits (.atom :: .arrow .atom a :: Γ) z b operated →
+      Emits Γ (.handler k x y z) b (.handler k b.witness action returned operated)
 
 structure Built (Γ : List Layout) (src : Term n Key Atom) where
   layout : Layout
@@ -251,6 +255,16 @@ def elaborate (Γ : List Layout) : (src : Term n Key Atom) → Option (Built δ 
   | .boundary b x => do
     let a ← elaborate Γ x
     return ⟨a.layout,.boundary b a.expr,.boundary a.derives⟩
+  | .handler k x y z => do
+    let a ← elaborate Γ x
+    let b ← elaborate (a.layout :: Γ) y
+    let ⟨other, op, derivation⟩ ← elaborate (.atom :: .arrow .atom a.layout :: Γ) z
+    if h : other = b.layout then
+      by
+        subst other
+        exact some ⟨b.layout, .handler k b.layout.witness a.expr b.expr op,
+          .handler a.derives b.derives derivation⟩
+    else none
 
 /-- The ordinary-call form above is strict and saturated. No permission
 to generalize a computed application is added at a binding. -/
