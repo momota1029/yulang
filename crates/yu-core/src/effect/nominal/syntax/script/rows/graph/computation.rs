@@ -11,6 +11,21 @@ impl Graph {
         self.grants.get(&row).or_else(|| self.opened.get(&row))
     }
 
+    // A lexical capture retains the latent permission of the
+    // original callback. Only a call in the local body emits its row.
+    pub(in super::super) fn capture_callback(&mut self, outer: &Graph, value: Id, input: Id) {
+        let Some(arrow) = outer.ports[value].arrow else {
+            return;
+        };
+        if let Some(grant) = outer.grants.get(&arrow.latent) {
+            let latent = self.materialize(input).latent;
+            self.grants.insert(latent, grant.clone());
+        } else if let Some(grant) = outer.opened.get(&arrow.latent) {
+            let latent = self.materialize(input).latent;
+            self.opened.insert(latent, grant.clone());
+        }
+    }
+
     pub(super) fn action_grant(&self, row: Id) -> Grant {
         self.contract(row)
             .expect("a computation row is declared, forwarded or reopened")

@@ -263,6 +263,7 @@ impl Scope {
             return Some(port);
         }
         let input = g.port();
+        g.capture_callback(outer, value, input);
         let row = outer.computations.get(&value).copied();
         if let Some(action) = row {
             // §5.4. A capture keeps the original grants, including the

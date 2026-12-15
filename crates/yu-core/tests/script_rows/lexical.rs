@@ -143,3 +143,39 @@ fn a_recursive_edge_can_pass_through_a_lexical_definition() {
             .is_err()
     );
 }
+
+#[test]
+fn a_captured_callback_keeps_its_latent_grant() {
+    use yu_core::effect::infer::Row;
+    for binding in ["my g x = ", r"my g = \x -> "] {
+        let source = format!(
+            "{ASK}our get () = ask::get()
+our exposed (f: _ -> [ask] _) =
+    {binding}catch f x: ask::get(), k -> 10
+    g ()
+our hidden f =
+    {binding}catch f x: ask::get(), k -> 10
+    g ()"
+        );
+        let image = compile(&source);
+        let schemes = image.schemes();
+        let mut both = schemes[0]
+            .1
+            .activate(&[], &[Row::new()])
+            .unwrap()
+            .steps
+            .remove(0);
+        let mut protected = both.iter().next().unwrap().clone();
+        protected.weight = vec![1, -1];
+        both.insert(protected.clone());
+        let residual = |i: usize| {
+            schemes[i]
+                .1
+                .activate(std::slice::from_ref(&both), &[Row::new()])
+                .unwrap()
+                .steps
+        };
+        assert_eq!(residual(1), [Row::from([protected])]);
+        assert_eq!(residual(2), [both]);
+    }
+}
