@@ -127,6 +127,7 @@ import Yulang.OperationalTypingExamples
 import Yulang.OperationalCorrespondence
 import Yulang.InfiniteOperationalCorrespondence
 import Yulang.UnifiedInference
+import Yulang.RuleInference
 import Yulang.OperationalTransport
 import Yulang.OperationalTransportTyping
 import Yulang.InfiniteOperationalTransport

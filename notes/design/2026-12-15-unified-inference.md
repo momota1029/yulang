@@ -569,6 +569,34 @@ Lean の `runAbstract_exact` は呼び出した関数の行に関する結果で
 これらの腕だけで網羅性や操作の捕捉を保証しない。各腕の結果と行は通常の
 `case`、`catch` と同じ制約で合わせる。
 
+§9.2–4 の `x = p` で p が関数なら、宣言位置で解決した p を単位値に適用し、
+その戻り値を x に束縛する。消費した文字列とは型も値も異なり得る。
+括弧でまとめた列の名前付き capture は、対応する戻り値を field とする record
+を作る。外の腕に直接束縛するのは最外列の capture だけである。列全体を
+`std::text::parse::read_prefix` の引数として実行し、内部の `parse` だけを
+捕捉する。それ以外の行は照合の行に含める。残りの文字列が空であることを
+確認してから guard に進む。出典は Y2 `main:crates/infer/src/lowering/rule_lit.rs`
+の `lower_rule_sequence`、`lower_rule_item`、上記 Part B と Y3
+`lib/std/text/parse.yu` の `run_prefix_str`、`read_prefix`。
+
+[RuleInference](../../lean/Yulang/RuleInference.lean) は Y2 の
+`tests/yulang/regressions/runtime/parser_pattern_case.yu` を対象に、§9 の照合を
+静的な文字列スロットと関数呼び出しに分けて扱う。
+
+- `present_of_path` と `group_exact` は [Fresh.Rule](../../lean/Fresh/Rule.lean)
+  の順序つき選択が確定した後で、名前解決済みのスロットから入れ子の積を作る条件を与える。
+  成功した列に必要な名前があれば、対応する値が揃う。部分一致から別の候補への再試行はない。
+- `prefix_whole` は接頭辞の実行結果に残りの入力の検査を加えると、腕の判定と一致することを示す。
+  `attempt_capture` は捕捉された操作の応答を変換した値を保持する。文字列を消費して整数を返す場合も、
+  結果型を消費した文字列に固定しない。
+- `inferred_attempt` は閉じたブロックの推論結果から、関数値の存在と、
+  すべての応答経路での残余行の上界、返された capture の型を導く。
+  `attempt_least` は atom を返す関数全体に対するこの行の最小性を与える。
+  保護された同名の要求は外へ転送される。個々の関数の実行がこの行を使い切るとは限らない。
+
+名前からスロットへの変換、record の積への配置、操作ごとのカーソル更新、組み込み文字列操作、
+任意の関数から成る列のソース変換、Rust の実行器との対応は仮定または対象外である。
+
 参照先は [式](../../spec/03-expressions.md)、[パターン](../../spec/03b-patterns.md)、
 [型](../../spec/04-types.md)、[effect](../../spec/05-effects.md)、
 [role と cast](../../spec/06-roles.md)、[エラー](../../spec/08-errors-std.md)、

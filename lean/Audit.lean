@@ -1019,6 +1019,14 @@ run_cmd do
 #print axioms Yulang.RecursiveRowDisplay.Display.checkSubset_exact
 #print axioms Yulang.RecursiveRowDisplay.Display.checkEqual_exact
 #print axioms Yulang.RecursiveRowDisplay.Examples.noSeed_empty
+#print axioms Yulang.UnifiedInference.Rule.read_exact
+#print axioms Yulang.UnifiedInference.Rule.present_of_path
+#print axioms Yulang.UnifiedInference.Rule.group_exact
+#print axioms Yulang.UnifiedInference.Rule.prefix_whole
+#print axioms Yulang.UnifiedInference.Rule.attempt_capture
+#print axioms Yulang.UnifiedInference.Rule.attempt_bound
+#print axioms Yulang.UnifiedInference.Rule.attempt_least
+#print axioms Yulang.UnifiedInference.Rule.inferred_attempt
 #print axioms Yulang.UnifiedInference.Projection.propagate_exact
 #print axioms Yulang.UnifiedInference.specialize_exact
 #print axioms Yulang.UnifiedInference.infer_exact
