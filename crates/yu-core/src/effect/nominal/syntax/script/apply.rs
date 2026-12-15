@@ -331,7 +331,7 @@ impl Driver<'_> {
             Param::Pattern { .. }
                 if f.scheme
                     .as_ref()
-                    .is_some_and(|s| s.args[part.next].live.is_none()) =>
+                    .is_some_and(|s| s.args[part.next].live().is_none()) =>
             {
                 let s = f.scheme.as_ref().unwrap();
                 let value = self.hidden_callback(scope.argument, arg);

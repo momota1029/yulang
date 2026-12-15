@@ -10,18 +10,27 @@ use super::{
 pub(super) struct Scheme {
     pub entry: std::cell::OnceCell<usize>,
     pub args: Vec<Input>,
-    pub result: Output,
+    pub result: Slot,
 }
 
 pub(super) struct Input {
     pub name: String,
-    pub live: Option<Base>,
+    pub slot: Slot,
+}
+
+impl Input {
+    pub fn live(&self) -> Option<Base> {
+        match self.slot {
+            Slot::Live(b) => Some(b),
+            Slot::Variable(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Output {
+pub(super) enum Slot {
     Live(Base),
-    Project(usize),
+    Variable(usize),
 }
 
 impl Scheme {
@@ -38,7 +47,7 @@ impl Scheme {
         }
         let variable = acts::variable(result).ok();
         let mut projection = None;
-        let mut erased = false;
+        let mut variables = HashMap::new();
         let mut seen = std::collections::HashSet::new();
         let mut args = Vec::with_capacity(params.len());
         for (index, param) in params.iter().enumerate() {
@@ -62,32 +71,31 @@ impl Scheme {
             if !seen.insert(name.clone()) {
                 return Err(error(&id, Cause::Duplicate(name)));
             }
-            let live = if let Ok(key) = acts::variable(&ty) {
-                erased = true;
+            let slot = if let Ok(key) = acts::variable(&ty) {
                 // A direct abstract result needs a unique origin. Shared
                 // input types with a choice of origins require a join.
                 if Some(&key) == variable.as_ref() && projection.replace(index).is_some() {
                     return Err(unsupported(result));
                 }
-                None
+                Slot::Variable(*variables.entry(key).or_insert(index))
             } else if let Ok(key) = identifier(&ty)
                 && let Some(b) = types.aliases.primitive(&key)
             {
-                Some(b)
+                Slot::Live(b)
             } else {
                 return Ok(None);
             };
-            args.push(Input { name, live });
+            args.push(Input { name, slot });
         }
-        if !erased {
+        if variables.is_empty() {
             return Ok(None);
         }
         let result = if variable.is_some() {
-            Output::Project(projection.ok_or_else(|| mismatch(result))?)
+            Slot::Variable(projection.ok_or_else(|| mismatch(result))?)
         } else if let Ok(name) = identifier(result)
             && let Some(b) = types.aliases.primitive(&name)
         {
-            Output::Live(b)
+            Slot::Live(b)
         } else {
             return Ok(None);
         };
@@ -113,14 +121,14 @@ impl Driver<'_> {
         }
         let mut origin = None;
         for (i, param) in scheme.args.iter().enumerate() {
-            if param.live.is_none() {
+            if param.live().is_none() {
                 let id = self.effects.next_local;
                 self.effects.next_local += 1;
                 let actual = local
                     .names
                     .insert(param.name.clone(), Data::Abstract(id))
                     .ok_or_else(|| unsupported(site))?;
-                if matches!(scheme.result,Output::Project(j) if i==j) {
+                if matches!(scheme.result,Slot::Variable(j) if i==j) {
                     origin = Some((id, actual));
                 }
             }

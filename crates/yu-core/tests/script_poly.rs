@@ -205,3 +205,45 @@ wrap 42"#;
         assert_eq!(run(p).0, ["5"]);
     }
 }
+
+#[test]
+fn complete_signatures_are_available_before_specialization() {
+    let source = "our id(x:'a):'a=x
+our z=id 1
+our wrap v = {
+    my keep(x:'a):'a=x
+    (keep v,keep 42)
+}
+our f(x:'a,n:int):'a=if n==0: x else: f(x,n-1)";
+    let (program, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(program.schemes().len(), 4);
+    assert_eq!(
+        types,
+        [
+            ("id".into(), Some("'a -> 'a".into())),
+            ("z".into(), Some("int".into())),
+            ("wrap".into(), Some("'a -> ('a, int)".into())),
+            ("f".into(), Some("'a -> int -> 'a".into())),
+        ]
+    );
+}
+
+#[test]
+fn changing_value_instances_keep_the_recursive_effect_row() {
+    let even = "our even(x:'a,n:int):int=if n==0: 0 else: odd((x,x),n-1)";
+    let odd = "our odd(x:'b,n:int):int=if n==0: ask::get() else: even([x],n-1)";
+    for (a, b) in [(even, odd), (odd, even)] {
+        let src = format!("act ask:\n    our get: () -> int\n{a}\n{b}");
+        let (_, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .unwrap();
+        assert_eq!(types.len(), 2);
+        for (_, ty) in types {
+            assert_eq!(ty.as_deref(), Some("any -> int -> [ask] int"));
+        }
+    }
+}

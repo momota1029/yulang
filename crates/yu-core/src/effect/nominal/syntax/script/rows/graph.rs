@@ -65,6 +65,7 @@ pub(super) struct Graph {
     #[cfg(test)]
     reads: Vec<(Id, Id, Id)>,
     ports: Vec<Port>,
+    signatures: HashMap<Id, Rc<signature::Signature>>,
     // (abstract type, arm result to check for escaping variables).
     rigid: Vec<(Id, Id)>,
     probing: bool,
@@ -853,6 +854,7 @@ mod replay;
 mod routes;
 pub(super) mod shared;
 mod shots;
+mod signature;
 mod stages;
 pub(super) use shots::ClausePath;
 mod width;

@@ -15,7 +15,7 @@ pub(super) mod values;
 
 pub(super) struct Definition {
     pub inferred: std::cell::OnceCell<Arc<rows::Scheme>>,
-    pub scheme: Option<poly::Scheme>,
+    pub scheme: Option<Rc<poly::Scheme>>,
     pub recursive: std::cell::Cell<bool>,
     pub references: Vec<yu_syntax::SyntaxToken>,
     pub position: Option<usize>,
@@ -400,7 +400,7 @@ impl Driver<'_> {
             let entry = self.library.compiled_symbol(&name, &body);
             reads.scan(&body, &name, &|key| bound.contains(key));
             let scheme = if receiver.is_none() && handler.is_none() {
-                poly::Scheme::read(&params, result.as_ref(), &self.types)?
+                poly::Scheme::read(&params, result.as_ref(), &self.types)?.map(Rc::new)
             } else {
                 None
             };

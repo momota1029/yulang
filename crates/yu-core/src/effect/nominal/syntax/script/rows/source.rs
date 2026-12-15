@@ -265,64 +265,69 @@ fn solve_component(
     let mut checks = Vec::new();
     for &f in fs {
         let mut params = HashMap::new();
-        let mut variables = HashMap::new();
-        let mut args = Vec::new();
         let mut defaults = Vec::new();
         let now = g.row();
-        if let Some(receiver) = &f.receiver {
-            let id = g.port();
-            params.insert(receiver.clone(), id);
-            args.push((id, if f.params.is_empty() { now } else { g.row() }));
-        }
-        for (index, param) in f.params.iter().enumerate() {
-            let id = g.port();
-            let stage = if index + 1 == f.params.len() {
-                now
-            } else {
-                g.row()
-            };
-            if let Err(e) = bind_parameter(
-                d,
-                g,
-                &mut params,
-                &mut defaults,
-                param,
-                (id, stage),
-                (false, &mut variables),
-            )? {
-                return Some(Err(e));
-            }
-            args.push((id, stage));
-        }
-        let result = g.port();
-        if let Some(ty) = &f.result {
-            if let Some(row) = annotation(ty) {
-                let permission = match d.effects.catalog.permission(&row) {
-                    Ok(p) => p,
-                    Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
-                    Err(e) => return Some(Err(e)),
-                };
-                checks.push((now, row, permission));
-            }
-            annotate_value(d, g, result, ty, false)?;
-        }
-        if f.result.is_none() {
-            g.pending_result(result);
-        }
-        let mut root = result;
-        // T3 observes the body before protected input effects are
-        // released to the caller. In a cycle these can differ.
-        let returned = if checks.last().is_some_and(|(id, _, _)| *id == now) {
-            let r = g.row();
-            g.include(now, r);
-            r
+        let (root, result) = if let Some(scheme) = &f.scheme {
+            g.declare_signature(scheme, &mut params, now)
         } else {
-            now
+            let mut variables = HashMap::new();
+            let mut args = Vec::new();
+            if let Some(receiver) = &f.receiver {
+                let id = g.port();
+                params.insert(receiver.clone(), id);
+                args.push((id, if f.params.is_empty() { now } else { g.row() }));
+            }
+            for (index, param) in f.params.iter().enumerate() {
+                let id = g.port();
+                let stage = if index + 1 == f.params.len() {
+                    now
+                } else {
+                    g.row()
+                };
+                if let Err(e) = bind_parameter(
+                    d,
+                    g,
+                    &mut params,
+                    &mut defaults,
+                    param,
+                    (id, stage),
+                    (false, &mut variables),
+                )? {
+                    return Some(Err(e));
+                }
+                args.push((id, stage));
+            }
+            let result = g.port();
+            if let Some(ty) = &f.result {
+                if let Some(row) = annotation(ty) {
+                    let permission = match d.effects.catalog.permission(&row) {
+                        Ok(p) => p,
+                        Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+                        Err(e) => return Some(Err(e)),
+                    };
+                    checks.push((now, row, permission));
+                }
+                annotate_value(d, g, result, ty, false)?;
+            }
+            if f.result.is_none() {
+                g.pending_result(result);
+            }
+            let mut root = result;
+            // T3 observes the body before protected input effects are
+            // released to the caller. In a cycle these can differ.
+            let returned = if checks.last().is_some_and(|(id, _, _)| *id == now) {
+                let r = g.row();
+                g.include(now, r);
+                r
+            } else {
+                now
+            };
+            for (input, stage) in args.into_iter().rev() {
+                let latent = if stage == now { returned } else { stage };
+                root = g.arrow(input, root, latent);
+            }
+            (root, result)
         };
-        for (input, stage) in args.into_iter().rev() {
-            let latent = if stage == now { returned } else { stage };
-            root = g.arrow(input, root, latent);
-        }
         let public = lexical.map_or(root, |scope| scope.lift(g, root));
         g.members.push(public);
         locals.insert(std::ptr::from_ref(f), root);
@@ -1008,7 +1013,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 self.g.include(r, now);
                 return Some(self.g.forced_value(*p));
             }
-            return Some(*p);
+            return Some(self.g.reference(*p));
         }
         match self.resolve(name, site)? {
             Reference::Global(v) => self.global(v),
@@ -1024,7 +1029,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         // saturation. A reinstallation in the SCC is an ordinary back edge.
         if let Some(f) = value.row_definition() {
             if let Some(&id) = self.locals.get(&Rc::as_ptr(f)) {
-                return Some(id);
+                return Some(self.g.reference(id));
             }
             let Some(s) = self.schedule.scheme(f) else {
                 self.schedule.defer(self.owner, Rc::as_ptr(f));

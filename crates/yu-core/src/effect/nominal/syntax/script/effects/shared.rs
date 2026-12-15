@@ -3,7 +3,7 @@
 //! already been evaluated by ordinary application before we reach here.
 use super::super::{
     bindings::Definition,
-    poly::{Output, Scheme},
+    poly::{Scheme, Slot},
 };
 use super::*;
 use crate::recursive::branch::handlers::Call;
@@ -33,12 +33,12 @@ impl Driver<'_> {
         let mut env = Env::at(f.position);
         let mut projected = None;
         for (i, arg) in scheme.args.iter().enumerate() {
-            let x = match arg.live {
+            let x = match arg.live() {
                 Some(b) => self.live_cell(b),
                 None => {
                     let id = self.effects.next_local;
                     self.effects.next_local += 1;
-                    if matches!(scheme.result, Output::Project(j) if i==j) {
+                    if matches!(scheme.result, Slot::Variable(j) if i==j) {
                         projected = Some(id)
                     }
                     Data::Abstract(id)
@@ -50,15 +50,15 @@ impl Driver<'_> {
         // Each register used for the result must belong to the procedure,
         // including when the expression denotes a global or a literal.
         let value = match (scheme.result, result) {
-            (Output::Live(b), Data::Never(_)) => self.fresh_port(Ty::Scalar(b)).slot().unwrap(),
-            (Output::Live(_), v) => {
+            (Slot::Live(b), Data::Never(_)) => self.fresh_port(Ty::Scalar(b)).slot().unwrap(),
+            (Slot::Live(_), v) => {
                 let r = self.expect(v, f.result.as_ref().unwrap(), &f.body)?;
                 let e = r.scalar(&f.body)?.1;
                 let i = self.cells.len();
                 self.push(e, Event::Private);
                 i
             }
-            (Output::Project(_), v) => {
+            (Slot::Variable(_), v) => {
                 if !matches!(v, Data::Never(_))
                     && !matches!(v,Data::Abstract(j) if Some(j)==projected)
                 {
@@ -116,11 +116,11 @@ impl Driver<'_> {
         // proof of identity at this call, so only transfer live results.
         let tail = requests.is_none()
             && self.depth == entry.depth
-            && matches!(scheme.result, Output::Live(_))
+            && matches!(scheme.result, Slot::Live(_))
             && tail::result_position(site, &entry.body);
         let mut args = Vec::new();
         for input in &scheme.args {
-            if input.live.is_some() {
+            if input.live().is_some() {
                 let x = local.get(&input.name).ok_or_else(|| unsupported(site))?;
                 let to = first + args.len();
                 let from = if tail {
@@ -139,8 +139,8 @@ impl Driver<'_> {
         }
         let dest = self.cells.len();
         let result = match scheme.result {
-            Output::Live(b) => self.live_cell(b),
-            Output::Project(i) => {
+            Slot::Live(b) => self.live_cell(b),
+            Slot::Variable(i) => {
                 self.live_cell(Base::Bool);
                 local.get(&scheme.args[i].name).unwrap().clone()
             }
