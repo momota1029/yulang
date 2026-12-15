@@ -156,7 +156,7 @@ impl Driver<'_> {
             }
             self.effects
                 .catalog
-                .files
+                .hosts
                 .insert(error, HostOp::Raise(IO_ERRORS[i]));
         }
         for (operation, op) in [
@@ -205,28 +205,28 @@ impl Driver<'_> {
             );
             self.effects
                 .catalog
-                .files
+                .hosts
                 .insert(operation, HostOp::File(op, Some(tags)));
             // Store and touch both reply with result unit io_err. They
             // share the same VM layouts, including in a mock's resumption.
             if op == FileOp::Store {
                 self.effects
                     .catalog
-                    .files
+                    .hosts
                     .insert(write, HostOp::File(FileOp::WriteAt, Some(tags)));
                 self.effects
                     .catalog
-                    .files
+                    .hosts
                     .insert(touch, HostOp::File(FileOp::AmbientTouch, Some(tags)));
             }
         }
         self.effects
             .catalog
-            .files
+            .hosts
             .insert(get, HostOp::File(FileOp::AmbientGet, None));
         self.effects
             .catalog
-            .files
+            .hosts
             .insert(set, HostOp::File(FileOp::AmbientSet, None));
         self.prepare_metadata(meta, path_ty, site)?;
         self.effects.file.errors = errors;
@@ -436,7 +436,7 @@ impl Driver<'_> {
         }));
         self.effects
             .catalog
-            .files
+            .hosts
             .insert(meta, HostOp::Metadata(tags));
         Ok(())
     }

@@ -3,6 +3,7 @@
 //! mutable registers. Unpack writes a fresh contiguous range on a hit.
 use super::*;
 mod file;
+pub(super) mod server;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {

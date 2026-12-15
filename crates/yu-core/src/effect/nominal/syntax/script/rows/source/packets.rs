@@ -61,11 +61,23 @@ impl Source<'_, '_> {
     pub(super) fn payload_port(&mut self, ty: Payload, provided: bool) -> Option<Id> {
         if let Payload::Record(id) = ty {
             products::nominal(self.d, self.g, id, provided)
-        } else if matches!(ty, Payload::IoResult(_) | Payload::IoReadAt) {
-            let name = "std::io::file::io_err";
+        } else if matches!(
+            ty,
+            Payload::IoResult(_) | Payload::IoReadAt | Payload::NetResult(_)
+        ) {
+            let name = if matches!(ty, Payload::NetResult(_)) {
+                "std::io::net::net_err"
+            } else {
+                "std::io::file::io_err"
+            };
             let parent = self.d.effects.catalog.error_parent(name)?;
             let owner = self.d.lib.exports.owner("result")?;
-            let ok = if let Payload::IoResult(ok) = ty {
+            let ok = if let Payload::NetResult(layout) = ty {
+                match layout {
+                    Some(id) => products::nominal(self.d, self.g, id, provided)?,
+                    None => products::leaf(self.g, Payload::Scalar(Bound::UNIT), provided)?,
+                }
+            } else if let Payload::IoResult(ok) = ty {
                 products::leaf(self.g, Payload::Scalar(ok), provided)?
             } else {
                 let id = self.g.port();
@@ -153,7 +165,40 @@ impl Source<'_, '_> {
         {
             return self.part(&inner, id, input, frame);
         }
-        if let Some((key, payload)) = self.d.nested_constructor(pat).ok()? {
+        if let Some((tag, payload)) = self.d.nested_constructor(pat).ok()? {
+            if let Tag::Error(op) = tag {
+                let catalog = &self.d.effects.catalog;
+                let name = catalog.error_owner(op);
+                let (parent, arity) = catalog.family(name, pat)?;
+                if arity > 1 {
+                    return None;
+                }
+                let item = self.g.port();
+                let demand = self.g.variant(
+                    Head {
+                        owner: Nominal::Error {
+                            parent,
+                            unary: arity == 1,
+                        },
+                        name: name.into(),
+                        layout: None,
+                    },
+                    item,
+                    false,
+                );
+                self.g.flow(id, demand);
+                if let Some(pattern) = payload {
+                    let port = match catalog.error_input(op)? {
+                        Payload::Parameter(0) => item,
+                        input => self.payload_port(input, true)?,
+                    };
+                    self.part(&pattern, port, port, frame)?;
+                }
+                return Some(false);
+            }
+            let Tag::Enum(key) = tag else {
+                return None;
+            };
             let types = self.d.types_at(pat);
             let (arity, layout) = types.layout(key.owner);
             let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
@@ -198,9 +243,7 @@ impl Source<'_, '_> {
             Some((K::RecordPattern, head)) => self.record_part(&head, id, input, frame),
             // An ML-style op () has an explicit unit pattern. The
             // C-style op() has already checked the same signature.
-            Some((K::ParenthesizedPattern, head))
-                if frame.mode == Mode::Operation && head.first_child().is_none() =>
-            {
+            Some((K::ParenthesizedPattern, head)) if head.first_child().is_none() => {
                 self.g.require(id, Bound::UNIT);
                 Some(true)
             }

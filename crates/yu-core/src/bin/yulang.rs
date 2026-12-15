@@ -13,7 +13,7 @@ use yu_core::effect::nominal::syntax::{
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types] FILE | yulang test FILE";
+    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types] FILE | yulang test FILE";
     let mut types = false;
     let mut print = false;
     let mut depth = None;
@@ -32,6 +32,7 @@ fn run() -> Result<(), String> {
                             .or_else(|| args.next());
                         host = Some(match value.as_deref() {
                             Some("native") => Host::Native,
+                            Some("mock-server") => Host::MockServer,
                             Some("unsupported") => Host::Unsupported,
                             _ => return Err(usage.into()),
                         });

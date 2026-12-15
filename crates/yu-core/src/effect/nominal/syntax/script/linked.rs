@@ -30,6 +30,23 @@ pub(super) fn member(
 }
 
 impl Driver<'_> {
+    // The prelude re-exports std::io's net module. An explicit local
+    // declaration takes precedence over this short namespace.
+    pub(super) fn qualified(&self, path: &str, name: &str, site: &Node) -> Option<&Data> {
+        let catalog = &self.effects.catalog;
+        let owner = if path == "net"
+            && self.types_at(site).owner(path).is_none()
+            && catalog
+                .family(path, site)
+                .is_some_and(|id| Some(id) == catalog.family("std::io::net::net", site))
+        {
+            "std::io::net"
+        } else {
+            path
+        };
+        self.bundled.qualified(owner, name)
+    }
+
     pub(super) fn implicit_namespace(&self, name: &str) -> bool {
         self.effects.catalog.arity(name).is_some() || self.types.declared_type(name)
     }

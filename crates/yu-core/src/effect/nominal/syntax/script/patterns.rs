@@ -48,31 +48,81 @@ impl Match {
 impl Driver<'_> {
     // A constructor inside a product uses the same declaration identity
     // as a top-level nominal pattern, including imported short names.
-    pub(super) fn nested_constructor(
-        &self,
-        pat: &Node,
-    ) -> Check<Option<(crate::effect::nominal::Key, Option<Node>)>> {
+    pub(super) fn nested_constructor(&self, pat: &Node) -> Check<Option<(Tag, Option<Node>)>> {
         let mut parts = pat.children().peekable();
         let Some(head) = parts.next_if(|n| n.kind() == K::IdentifierPattern) else {
             return Ok(None);
         };
-        let path = parts.next_if(|n| n.kind() == K::PatternPathTail);
+        let path = parts
+            .next_if(|n| n.kind() == K::PatternPathTail)
+            .map(|tail| {
+                linked::member(
+                    identifier(&head)?,
+                    tail,
+                    std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::PatternPathTail)),
+                )
+            })
+            .transpose()?;
         let payload =
             parts.next_if(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail));
         if parts.next().is_some() || (payload.is_none() && path.is_none()) {
             return Ok(None);
         }
         let types = self.types_at(&head);
-        let Some(key) = types.resolve(&head, path.as_ref())? else {
-            return Err(error(&head, Cause::Unknown(identifier(&head)?)));
+        let tag = if let Some((owner, leaf)) = path {
+            let variant = identifier(&leaf)?;
+            if let Some(id) = types.owner(&owner) {
+                Tag::Enum(
+                    types
+                        .constructor(id, &variant)
+                        .ok_or_else(|| error(&leaf, Cause::Unknown(variant)))?,
+                )
+            } else {
+                let catalog = &self.effects.catalog;
+                let id = catalog
+                    .operation(&owner, &variant, &head)?
+                    .filter(|&id| catalog.is_error_variant(id))
+                    .ok_or_else(|| error(&head, Cause::Unknown(owner)))?;
+                Tag::Error(id)
+            }
+        } else {
+            let name = identifier(&head)?;
+            Tag::Enum(
+                types
+                    .resolve(&head, None)?
+                    .ok_or_else(|| error(&head, Cause::Unknown(name)))?,
+            )
         };
-        if types.unary(key) != payload.is_some() {
+        let unary = match tag {
+            Tag::Enum(key) => types.unary(key),
+            Tag::Error(id) => !self.effects.catalog.nullary(id),
+            _ => unreachable!(),
+        };
+        if unary != payload.is_some() {
             return Err(error(pat, Cause::Arity));
         }
         Ok(Some((
-            key,
+            tag,
             payload.map(|p| one(&p, K::Pattern)).transpose()?,
         )))
+    }
+
+    fn same_constructor(&self, tag: &Tag, actual: &Tag, pat: &Node) -> Check<bool> {
+        Ok(match (tag, actual) {
+            (Tag::Enum(key), Tag::Enum(actual)) if key.owner == actual.owner => key == actual,
+            (Tag::Enum(key), Tag::Ok(_) | Tag::Err)
+                if self.lib.exports.owner("result") == Some(key.owner) =>
+            {
+                self.tag_name(tag, pat)?.1 == self.tag_name(actual, pat)?.1
+            }
+            (Tag::Error(id), Tag::Error(found))
+                if self.effects.catalog.error_owner(*id)
+                    == self.effects.catalog.error_owner(*found) =>
+            {
+                id == found
+            }
+            _ => return Err(error(pat, Cause::WrongEnum)),
+        })
     }
 
     pub(super) fn caller_case(
@@ -94,14 +144,55 @@ impl Driver<'_> {
                     continue;
                 };
                 for (i, (item, part)) in xs.iter().zip(tuple.children()).enumerate() {
-                    if let Data::Variant(slot, origin) = item
-                        && self.nested_constructor(&part)?.is_some()
-                    {
-                        return self.dispatch_variant(*slot, origin.clone(), &part, |d, v| {
-                            let mut fields = xs.to_vec();
-                            fields[i] = v;
-                            d.caller_case(env, Data::Tuple(fields.into()), block, covered)
-                        });
+                    // An outer tag may be known while its argument is
+                    // dynamic, for example err (if c: x else: y).
+                    let mut parents: Vec<&Tag> = Vec::new();
+                    let mut value = item;
+                    let mut pattern = part;
+                    loop {
+                        if let Ok(group) = one(&pattern, K::ParenthesizedPattern)
+                            && !product::comma(&group)
+                            && let Ok(inner) = one(&group, K::Pattern)
+                        {
+                            pattern = inner;
+                            continue;
+                        }
+                        let Some((tag, nested)) = self.nested_constructor(&pattern)? else {
+                            break;
+                        };
+                        match value {
+                            Data::Variant(slot, origin) => {
+                                return self.dispatch_variant(
+                                    *slot,
+                                    origin.clone(),
+                                    &pattern,
+                                    |d, v| {
+                                        let mut fields = xs.to_vec();
+                                        fields[i] = parents
+                                            .iter()
+                                            .rev()
+                                            .fold(v, |arg, &t| t.clone().build(arg));
+                                        d.caller_case(
+                                            env,
+                                            Data::Tuple(fields.into()),
+                                            block,
+                                            covered,
+                                        )
+                                    },
+                                );
+                            }
+                            Data::Symbol(actual, Some(arg))
+                                if self.same_constructor(&tag, actual, &pattern)? =>
+                            {
+                                let Some(child) = nested else {
+                                    break;
+                                };
+                                parents.push(actual);
+                                pattern = child;
+                                value = arg;
+                            }
+                            _ => break,
+                        }
                     }
                 }
             }
@@ -169,23 +260,20 @@ impl Driver<'_> {
         {
             return self.match_pattern(env, &self.range_value(r, pat)?, pat);
         }
-        if let Data::Symbol(Tag::Enum(actual), value) = subject
-            && let Some((key, pattern)) = self.nested_constructor(pat)?
+        if let Data::Symbol(actual, value) = subject
+            && !matches!(actual, Tag::Symbol(_))
+            && let Some((tag, pattern)) = self.nested_constructor(pat)?
         {
-            if key.owner != actual.owner {
-                return Err(error(pat, Cause::WrongEnum));
-            }
-            if key == *actual
-                && let (Some(arg), Some(payload)) = (pattern, value)
-            {
+            let matched = self.same_constructor(&tag, actual, pat)?;
+            if matched && let (Some(arg), Some(payload)) = (pattern, value) {
                 return self.match_pattern(env, payload, &arg);
             }
             return Ok(Match {
-                test: bit(key == *actual),
+                test: bit(matched),
                 bindings: BTreeMap::new(),
-                total: key == *actual,
+                total: matched,
                 optional: vec![],
-                missing: key != *actual,
+                missing: !matched,
             });
         }
         let mut pending = Vec::new();

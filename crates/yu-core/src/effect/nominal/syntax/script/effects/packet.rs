@@ -58,7 +58,7 @@ impl Column {
                 };
                 Ok(d.range_packet(Rc::unwrap_or_clone(r)))
             }
-            ColumnType::Leaf(ty @ Ty::Path(_)) => {
+            ColumnType::Leaf(ty @ (Ty::Path(_) | Ty::Handle(..) | Ty::Bytes(_))) => {
                 Ok(d.typed_port(value, *ty, site)?.data(Some(*ty)))
             }
             ColumnType::Leaf(_) => d.expect(value, &self.node, site),
@@ -90,6 +90,35 @@ pub(in super::super) enum Payload {
 }
 
 impl Payload {
+    pub(super) fn respond(group: &Node, attached: &attached::Catalog) -> Check<Self> {
+        let [slot, bytes] = children(group, [K::TypeExpression, K::TypeExpression])?;
+        if group.kind() != K::ParenthesizedTypeGroup
+            || slot.first_child().is_some()
+            || bytes.first_child().is_some()
+            || identifier(&slot)? != "respond_slot"
+            || identifier(&bytes)? != "bytes"
+        {
+            return Err(unsupported(group));
+        }
+        let slot_ty = net::handle_ty(attached, net::SLOT, group)?;
+        let bytes_ty = Ty::Bytes(
+            attached
+                .layouts
+                .get(text::BYTES)
+                .ok_or_else(|| unsupported(group))?
+                .id,
+        );
+        Ok(Self::Tuple(
+            [(slot, slot_ty), (bytes, bytes_ty)]
+                .map(|(node, ty)| Column {
+                    node,
+                    ty: ColumnType::Leaf(ty),
+                    optional: false,
+                })
+                .into(),
+        ))
+    }
+
     pub(super) fn path_range(&self, path: Ty, write: bool) -> bool {
         let Self::Tuple(cols) = self else {
             return false;

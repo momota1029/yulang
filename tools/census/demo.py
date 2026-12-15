@@ -106,40 +106,37 @@ def check(binary, probe, entry):
             flags.append("--print-roots")
         if data["kind"] == "test":
             flags = ["test"]
-        if host == "mock-server":
-            data.update(status="unsupported_host", cause=host)
-        else:
-            items = case.get("temp_files", [])
-            directory = path.parents[1] / "fixtures" / name
-            try:
-                p = subprocess.run([binary, *flags, path], timeout=10,
-                                   text=True, capture_output=True)
-                data.update(run=p.stdout, run_err=p.stderr, run_rc=p.returncode)
-                if rejected_run:
-                    if not p.returncode:
-                        data.update(status="unexpected_success", cause="run accepted rejected source")
-                    data["diagnostic_exact"] = expected_diagnostic(case, data)
-                    return dict(data, origin=origin, name=name)
-                if p.returncode:
-                    data.update(status="run_error", cause=p.stderr.strip())
-                if "expect_stdout" in case:
-                    data["stdout_exact"] = p.stdout == case["expect_stdout"]
-                for i, fixture in enumerate(items):
-                    if "expect_contents" in fixture:
-                        target = directory / f"temp-{i}.txt"
-                        if not target.is_file() or target.read_text() != fixture["expect_contents"]:
-                            data.update(status="file_mismatch", cause=fixture["placeholder"])
-                if probe and data["kind"] == "run":
-                    def reset():
-                        materialize(None, items, directory)
-                    sample = repeated(probe, path, host, 3, reset)
-                    if sample.get("stats"):
-                        data["infer_ns"] = sum(sample["stats"]["ns"][1:5])
-                    data["run_ns"] = sample.get("run_ns")
-                    if (sample["status"] == "ok") != (p.returncode == 0):
-                        data.update(status="probe_mismatch", cause=sample["status"])
-            except subprocess.TimeoutExpired:
-                data.update(status="timeout", cause="execution timeout")
+        items = case.get("temp_files", [])
+        directory = path.parents[1] / "fixtures" / name
+        try:
+            p = subprocess.run([binary, *flags, path], timeout=10,
+                               text=True, capture_output=True)
+            data.update(run=p.stdout, run_err=p.stderr, run_rc=p.returncode)
+            if rejected_run:
+                if not p.returncode:
+                    data.update(status="unexpected_success", cause="run accepted rejected source")
+                data["diagnostic_exact"] = expected_diagnostic(case, data)
+                return dict(data, origin=origin, name=name)
+            if p.returncode:
+                data.update(status="run_error", cause=p.stderr.strip())
+            if "expect_stdout" in case:
+                data["stdout_exact"] = p.stdout == case["expect_stdout"]
+            for i, fixture in enumerate(items):
+                if "expect_contents" in fixture:
+                    target = directory / f"temp-{i}.txt"
+                    if not target.is_file() or target.read_text() != fixture["expect_contents"]:
+                        data.update(status="file_mismatch", cause=fixture["placeholder"])
+            if probe and data["kind"] == "run":
+                def reset():
+                    materialize(None, items, directory)
+                sample = repeated(probe, path, host, 3, reset)
+                if sample.get("stats"):
+                    data["infer_ns"] = sum(sample["stats"]["ns"][1:5])
+                data["run_ns"] = sample.get("run_ns")
+                if (sample["status"] == "ok") != (p.returncode == 0):
+                    data.update(status="probe_mismatch", cause=sample["status"])
+        except subprocess.TimeoutExpired:
+            data.update(status="timeout", cause="execution timeout")
     if not data["positive"]:
         data["diagnostic_exact"] = expected_diagnostic(case, data)
     return dict(data, origin=origin, name=name)

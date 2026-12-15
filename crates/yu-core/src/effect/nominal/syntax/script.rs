@@ -125,6 +125,7 @@ impl Script {
         let mut failure = None;
         let mut terminal_failure = None;
         let mut files = host::Files::default();
+        let mut server = host::Server::default();
         let steps = &self.steps;
         let publish = &self.publish;
         let mut emit = |index: Option<usize>, value: &Value| {
@@ -159,7 +160,12 @@ impl Script {
             self.code.run_script(
                 steps,
                 depth,
-                |pc, request| match host.serve(request, self.host_sites.get(&pc), &mut files) {
+                |pc, request| match host.serve(
+                    request,
+                    self.host_sites.get(&pc),
+                    &mut files,
+                    &mut server,
+                ) {
                     Ok(value) => Some(value),
                     Err(e) => {
                         terminal_failure = Some(e);
@@ -226,6 +232,7 @@ impl Prelude {
             flow,
             time,
             files,
+            net,
             config,
             testing,
         } = self.surface(text)?;
@@ -275,6 +282,9 @@ impl Prelude {
         // declarations as expressions, before the first group is solved.
         if files {
             d.load_library("std::io::file")?;
+        }
+        if net {
+            d.load_library("std::io::net")?;
         }
         if config {
             d.load_library("std::text::config")?;

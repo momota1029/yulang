@@ -400,6 +400,7 @@ pub(super) enum Payload {
     Record(usize),
     IoResult(Bound),
     IoReadAt,
+    NetResult(Option<usize>),
     Local(usize),
     Parameter(usize),
 }

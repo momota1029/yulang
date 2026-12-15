@@ -27,6 +27,7 @@ mod graph;
 mod late;
 mod local;
 mod methods;
+mod net;
 pub(super) use methods::Receiver;
 pub(super) mod packet;
 use packet::Payload;
@@ -52,6 +53,7 @@ pub(super) struct Effects {
     pub catalog: Catalog,
     testing: HashMap<usize, Option<Data>>,
     file: file::Replies,
+    net: Option<Box<net::Replies>>,
     pub intercept_output: bool,
     pub host_sites: HashMap<usize, host::Location>,
     ports: ports::Ports,
@@ -94,6 +96,10 @@ enum Ty {
     Record(usize, Base),
     Path(usize),
     IoResult(FileOp),
+    Handle(usize, &'static str),
+    Bytes(usize),
+    Request(usize),
+    NetResult(Option<usize>),
     Metadata(usize),
     Local(usize),
     Param(usize),
@@ -195,7 +201,8 @@ impl Driver<'_> {
 
     fn fresh_port(&mut self, ty: Ty) -> Port {
         let base = match ty {
-            Ty::Path(_) => Base::Int,
+            Ty::Path(_) | Ty::Bytes(_) | Ty::Handle(..) => Base::Int,
+            Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
             Ty::IoResult(op) => return self.file_reply(op),
             Ty::Metadata(_) => return self.metadata_reply(),
             Ty::Packet(_) => unreachable!("packet layouts are selected from visible sends"),
@@ -205,7 +212,7 @@ impl Driver<'_> {
             Ty::Scalar(b) | Ty::List(b) | Ty::Record(_, b) => b,
         };
         let example = Expr::Literal(Self::filler(base));
-        if matches!(ty, Ty::List(_) | Ty::Path(_)) {
+        if matches!(ty, Ty::List(_) | Ty::Path(_) | Ty::Bytes(_)) {
             let i = self.list_slot(example);
             self.list_writers.insert(i, lists::Writer::Fixed(base));
             Port::Sequence(i)
@@ -264,6 +271,11 @@ impl Driver<'_> {
         }
         match ty {
             Ty::Path(_) => self.path_input(value, site),
+            Ty::Handle(_, name) => {
+                self.net_field(value, name, "handle", Ty::Scalar(Base::Int), site)
+            }
+            Ty::Bytes(_) => self.net_field(value, text::BYTES, "data", Ty::List(Base::Int), site),
+            Ty::Request(_) | Ty::NetResult(_) => self.net_answer(ty, value, site),
             Ty::IoResult(op) => self.file_answer(op, value, site),
             Ty::Metadata(_) => self.metadata_answer(value, site),
             Ty::Packet(id) => self.packet(id, value, site),
@@ -409,7 +421,15 @@ impl Driver<'_> {
         };
         if matches!(
             host,
-            Some(HostOp::Clock | HostOp::File(..) | HostOp::Metadata(_))
+            Some(
+                HostOp::Clock
+                    | HostOp::File(..)
+                    | HostOp::Metadata(_)
+                    | HostOp::Listen(_)
+                    | HostOp::Port
+                    | HostOp::Accept(_)
+                    | HostOp::Respond(_)
+            )
         ) {
             self.effects
                 .host_sites
@@ -619,12 +639,14 @@ impl Port {
                 _ => Data::unit(),
             },
             Self::Never => Data::Never(None),
+            Self::Sequence(i) if matches!(ty, Some(Ty::Bytes(_))) => net::bytes(i),
             Self::Sequence(i) if matches!(ty, Some(Ty::Path(_))) => file::path(i),
             Self::Sequence(i) => Data::Sequence(i),
             Self::Pending(i) => Data::Pending(i),
             Self::Closure(i) => Data::Closure(i),
             Self::Variant(i) | Self::Product(i) => Data::Variant(i, None),
             Self::Scalar(i, tag) => match ty {
+                Some(Ty::Handle(_, name)) => net::handle(name, i),
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
                 _ => tag.data(Expr::Read(i + 1)),
             },

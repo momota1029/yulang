@@ -480,7 +480,7 @@ impl Driver<'_> {
         let value = if let Some(key) = self.library_structure(&name, &path, site) {
             let arg = self.argument(env, &mut rest, site)?;
             self.construct(key, arg, site)?
-        } else if let Some(value) = self.bundled.qualified(&name, &path) {
+        } else if let Some(value) = self.qualified(&name, &path, first) {
             value.clone()
         } else if name == "builtin" && path == "length" {
             let xs = self.argument(env, &mut rest, site)?;

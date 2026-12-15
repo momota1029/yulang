@@ -71,6 +71,9 @@ impl Catalog {
         self.operation(&name, &label, head)
     }
 
+    pub(in super::super::super) fn is_error_variant(&self, id: usize) -> bool {
+        self.errors.variants.contains_key(&id)
+    }
     pub(in super::super::super) fn error_owner(&self, id: usize) -> &str {
         &self.errors.variants[&id].owner
     }

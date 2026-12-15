@@ -84,6 +84,11 @@ pub(crate) struct Clause {
 pub(crate) enum HostOp {
     Write,
     Clock,
+    Listen([usize; 7]),
+    Port,
+    Accept(usize),
+    Respond([usize; 7]),
+    NetRaise(&'static str),
     File(FileOp, Option<[usize; 5]>),
     Metadata(MetaTags),
     Raise(&'static str),
@@ -131,6 +136,14 @@ pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", 
 
 pub(crate) enum RequestKind<'a> {
     Clock,
+    Listen(&'a num_bigint::BigInt),
+    Port(&'a num_bigint::BigInt),
+    Accept(&'a num_bigint::BigInt),
+    Respond {
+        slot: &'a num_bigint::BigInt,
+        payload: &'a [super::Value],
+    },
+    NetRaise(&'static str),
     Metadata(&'a [super::Value]),
     File {
         op: FileOp,
@@ -141,6 +154,13 @@ pub(crate) enum RequestKind<'a> {
 }
 pub(crate) enum Response {
     Clock(num_bigint::BigInt),
+    Listen(num_bigint::BigInt),
+    Port(num_bigint::BigInt),
+    // One answer per host event, in order: metadata, bytes, reply slot.
+    Accept(Vec<(num_bigint::BigInt, Vec<u8>, num_bigint::BigInt)>),
+    Respond(Option<Arc<str>>),
+    // Error indices are 1..=6 in the order of net_err constructors.
+    NetError(usize, Option<Arc<str>>),
     // Wasm compiles the same VM and supports user handlers, but has
     // no native provider that can construct these file responses.
     #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
@@ -311,6 +331,13 @@ impl Op {
                                 })
                         }
                         Some(HostOp::Raise(_)) => q.reply.is_none() && q.payload.is_some(),
+                        Some(
+                            HostOp::Listen(_)
+                            | HostOp::Port
+                            | HostOp::Accept(_)
+                            | HostOp::Respond(_)
+                            | HostOp::NetRaise(_),
+                        ) => q.valid_server(pc, steps, mask, kind),
                         Some(HostOp::Metadata(tags)) => {
                             q.payload.is_some_and(|i| {
                                 kind(i) == Kind::List
@@ -424,6 +451,7 @@ impl Op {
 
 pub(super) struct Runtime<'a> {
     frames: Stack<Frame>,
+    events: Vec<closure::server::Suspended>,
     provider: &'a mut Provider<'a>,
 }
 
@@ -574,6 +602,7 @@ impl<'a> Runtime<'a> {
     pub(super) fn new(provider: &'a mut Provider<'a>) -> Self {
         Self {
             frames: Stack::default(),
+            events: Vec::new(),
             provider,
         }
     }
@@ -869,6 +898,13 @@ impl<'a> Runtime<'a> {
                     HostOp::Raise(label) => {
                         (self.provider)(request.send, RequestKind::Raise(label));
                         return None;
+                    }
+                    HostOp::Listen(_)
+                    | HostOp::Port
+                    | HostOp::Accept(_)
+                    | HostOp::Respond(_)
+                    | HostOp::NetRaise(_) => {
+                        return self.server(&request, steps, cells, choices, publish);
                     }
                     HostOp::Metadata(tags) => {
                         let Slot::List(bytes) = request.payload.as_ref()? else {

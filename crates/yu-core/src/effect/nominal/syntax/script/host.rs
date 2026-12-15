@@ -9,12 +9,13 @@ pub enum Host {
     #[default]
     Native,
     Unsupported,
+    MockServer,
 }
 
 impl Host {
     pub(super) fn write(self, out: &mut impl io::Write, text: &str) -> Result<(), RunError> {
         match self {
-            Host::Native => out.write_all(text.as_bytes()).map_err(RunError::Io),
+            Host::Native | Host::MockServer => out.write_all(text.as_bytes()).map_err(RunError::Io),
             Host::Unsupported => Err(unavailable("std::io::console::out", None)),
         }
     }
@@ -24,8 +25,32 @@ impl Host {
         request: RequestKind<'_>,
         site: Option<&Location>,
         files: &mut Files,
+        server: &mut Server,
     ) -> Result<Response, RunError> {
         match request {
+            RequestKind::NetRaise(label) => Err(RunError::Abort(
+                format!("unhandled std::io::net::net_err::{label}").into(),
+            )),
+            RequestKind::Listen(port) if self == Host::MockServer => {
+                server.ports.push(port.clone());
+                Ok(Response::Listen(server.ports.len().into()))
+            }
+            RequestKind::Port(listener) if self == Host::MockServer => {
+                Ok(Response::Port(server.port(listener)?.clone()))
+            }
+            RequestKind::Accept(listener) if self == Host::MockServer => {
+                server.port(listener)?;
+                Ok(Response::Accept(server.accept()))
+            }
+            RequestKind::Respond { slot, payload } if self == Host::MockServer => {
+                server.respond(slot, payload)
+            }
+            RequestKind::Listen(_) | RequestKind::Port(_) => {
+                Err(unavailable("std::io::net::net", site))
+            }
+            RequestKind::Accept(_) | RequestKind::Respond { .. } => {
+                Err(unavailable("std::io::net::server", site))
+            }
             RequestKind::Clock => self
                 .now()
                 .map(Response::Clock)
@@ -60,6 +85,63 @@ impl Host {
             return Some(epoch_nanos(std::time::SystemTime::now()));
         }
         None
+    }
+}
+
+// The host owns the session across all resumptions of an accept. In
+// particular, restoring a branch must never restore a spent reply slot.
+#[derive(Default)]
+pub(super) struct Server {
+    ports: Vec<BigInt>,
+    responded: Vec<bool>,
+}
+
+impl Server {
+    fn port(&self, handle: &BigInt) -> Result<&BigInt, RunError> {
+        usize::try_from(handle)
+            .ok()
+            .and_then(|id| id.checked_sub(1))
+            .and_then(|i| self.ports.get(i))
+            .ok_or_else(|| RunError::Abort("invalid listener".into()))
+    }
+
+    fn accept(&mut self) -> Vec<(BigInt, Vec<u8>, BigInt)> {
+        // Y2 RuntimeInProcessServerHost drains its two queued events once.
+        if !self.responded.is_empty() {
+            return vec![];
+        }
+        [b"first".as_slice(), b"second"]
+            .into_iter()
+            .map(|bytes| {
+                self.responded.push(false);
+                let slot = BigInt::from(self.responded.len());
+                (slot.clone(), bytes.to_vec(), slot)
+            })
+            .collect()
+    }
+
+    fn respond(&mut self, slot: &BigInt, payload: &[Value]) -> Result<Response, RunError> {
+        let used = usize::try_from(slot)
+            .ok()
+            .and_then(|id| id.checked_sub(1))
+            .and_then(|i| self.responded.get_mut(i))
+            .ok_or_else(|| RunError::Abort("invalid response slot".into()))?;
+        if *used {
+            return Ok(Response::NetError(4, None));
+        }
+        let bytes = payload
+            .iter()
+            .map(|v| match v {
+                Value::Num(n) => u8::try_from(n).ok(),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| RunError::Abort("invalid response bytes".into()))?;
+        *used = true;
+        let text = String::from_utf8_lossy(&bytes);
+        Ok(Response::Respond(Some(
+            format!("mock-server respond {slot}: {text}\n").into(),
+        )))
     }
 }
 

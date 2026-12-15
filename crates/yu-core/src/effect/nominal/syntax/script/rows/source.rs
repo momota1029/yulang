@@ -1726,7 +1726,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let callee = scheme.instantiate(self.g);
                 return self.arguments(callee, parts, now);
             }
-            if let Some(value) = self.d.bundled.qualified(&owner, &name) {
+            if let Some(value) = self.d.qualified(&owner, &name, &head) {
                 return self.global_call(value, &head, parts, now);
             }
             if let Some(id) = self.d.types_at(&head).owner(&owner) {

@@ -312,3 +312,33 @@ fn a_callback_row_is_not_a_concrete_error_to_convert() {
         Cause::InconsistentTypes
     ));
 }
+
+#[test]
+fn tuple_patterns_dispatch_both_result_tags_and_their_dynamic_error_payloads() {
+    let source = r#"error issue:
+    closed
+    bad str
+my closed = issue::closed
+my bad = issue::bad "other"
+our choose c = if c: result::ok () else: result::err closed
+our classify x y = case (x, y):
+    (result::ok (), result::err issue::closed) -> 1
+    _ -> 0
+our nested c = classify (choose true) (result::err (if c: closed else: bad))
+(classify (choose true) (choose false), classify (choose false) (choose false),
+ classify (choose true) (choose true), nested false, nested true)"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types[1].1.as_deref(),
+        Some("result () any -> result any issue -> int")
+    );
+    assert_eq!(script.run(&mut vec![], 64).unwrap(), ["(1, 0, 0, 0, 1)"]);
+    let wrong = source.replace(
+        "my closed = issue::closed",
+        "error other:\n    closed\nmy closed = other::closed",
+    );
+    assert!(compile(&wrong).is_err());
+}

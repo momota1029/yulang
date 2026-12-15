@@ -15,7 +15,7 @@ pub(in super::super) struct Catalog {
     // declaration with the same spelling is an ordinary effect.
     pub(in super::super) writer: Option<usize>,
     clock: Option<usize>,
-    pub(super) files: HashMap<usize, HostOp>,
+    pub(super) hosts: HashMap<usize, HostOp>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -79,7 +79,13 @@ impl Ty {
         use rows::{Bound, Payload};
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
-            Self::Record(id, _) | Self::Path(id) | Self::Metadata(id) => Some(Payload::Record(id)),
+            Self::NetResult(ok) => Some(Payload::NetResult(ok)),
+            Self::Handle(id, _)
+            | Self::Bytes(id)
+            | Self::Request(id)
+            | Self::Record(id, _)
+            | Self::Path(id)
+            | Self::Metadata(id) => Some(Payload::Record(id)),
             Self::IoResult(FileOp::ReadAt) => Some(Payload::IoReadAt),
             Self::IoResult(op) => Some(Payload::IoResult(if op == FileOp::Load {
                 Bound::scalar(Base::Str)
@@ -150,6 +156,13 @@ impl Catalog {
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
+        if matches!(
+            qualified.as_str(),
+            "std::io::net::net" | "std::io::net::server"
+        ) && ops.len() == 2
+        {
+            return Ok(());
+        }
         if qualified == "std::io::file::file" && ops.len() == 8 {
             return Ok(());
         }
@@ -175,7 +188,7 @@ impl Catalog {
         } else if self.clock == Some(operation) {
             Some(HostOp::Clock)
         } else {
-            self.files.get(&operation).copied()
+            self.hosts.get(&operation).copied()
         }
     }
 
@@ -239,7 +252,23 @@ impl Catalog {
                 return Err(unsupported(&sig));
             }
             let mut locals = HashMap::new();
-            let (input, payload) = if let Some(group) = &arg
+            let (input, payload) = if let Some((net::MODULE, attached)) = module
+                && name == "server"
+                && key == "respond"
+            {
+                (
+                    Ty::Packet(self.ops.len()),
+                    Payload::respond(arg.as_ref().ok_or_else(|| unsupported(&sig))?, attached)?,
+                )
+            } else if let Some((net::MODULE, attached)) = module
+                && arg.is_none()
+                && identifier(&sig).as_deref() == Ok("listener")
+            {
+                (
+                    net::handle_ty(attached, net::LISTENER, &sig)?,
+                    Payload::Single,
+                )
+            } else if let Some(group) = &arg
                 && (group.kind() == K::NamedRecordType
                     || (group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some()))
                 && tokens(&sig).next().is_none()
@@ -263,7 +292,9 @@ impl Catalog {
             let extra = fields.next();
             // A closed one-field record uses one VM slot. Its nominal head
             // remains part of both the reply and the type of k's argument.
-            let output = if let Some((path, attached)) = module
+            let output = if let Some((net::MODULE, attached)) = module {
+                net::output(&result, attached)?
+            } else if let Some((path, attached)) = module
                 && types.path_layout.is_some()
                 && result.first_child().is_none()
                 && let Some(layout) = attached
@@ -375,6 +406,9 @@ impl Catalog {
 
     pub(in super::super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
         let local = self.names.get(name).copied();
+        if name == "net_err" && local.is_none() {
+            return self.names.get(net::ERROR).copied();
+        }
         if let Some((source, id, arity)) = self.imports.get(name)
             && (local.is_none() || site.ancestors().last().as_ref() == Some(source))
         {

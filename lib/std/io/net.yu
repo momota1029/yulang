@@ -1,0 +1,49 @@
+pub type listener with:
+    struct self:
+        handle: int
+    pub l.accept() = std::io::net::server::accept l
+    pub l.port = std::io::net::net::port l
+
+pub type request_meta with:
+    struct self:
+        handle: int
+
+pub type respond_slot with:
+    struct self:
+        handle: int
+
+pub struct request {
+    meta: request_meta,
+    payload: std::text::bytes::bytes,
+    slot: respond_slot,
+} with:
+    pub req.respond(res: std::text::bytes::bytes) =
+        case std::io::net::server::respond (req.slot, res):
+            result::ok value -> value
+            result::err failure -> failure.throw
+
+pub error net_err:
+    unreachable str
+    refused str
+    already_bound str
+    closed
+    timeout
+    failed str
+
+pub host act net:
+    pub listen: int -> result listener net_err
+    pub port: listener -> int
+
+pub host act server:
+    -- The host may resume the same accept continuation for several requests.
+    pub accept: listener -> request
+    pub respond: (respond_slot, bytes) -> result unit net_err
+
+pub listen(port: int) =
+    case std::io::net::net::listen port:
+        result::ok value -> value
+        result::err failure -> failure.throw
+
+pub serve(port: int) =
+    my listener = std::io::net::listen port
+    std::io::net::server::accept listener

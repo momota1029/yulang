@@ -285,7 +285,17 @@ impl Program {
         let mut handlers = handlers::Runtime::new(&mut provider);
         let mut walks = lists::Walks::default();
         let mut pc = 0;
-        while let Some(step) = steps.get(pc) {
+        loop {
+            let Some(step) = steps.get(pc) else {
+                if pc != steps.len() || !handlers.empty() {
+                    return None;
+                }
+                let Some(next) = handlers.resume_event(&mut machine.stack, &mut choices)? else {
+                    return Some(Exit::Return(Outcome::Value(Value::Bit(false))));
+                };
+                pc = next;
+                continue;
+            };
             pc += 1;
             match *step {
                 Step::Handler(ref op) => {
@@ -398,8 +408,6 @@ impl Program {
                 }
             }
         }
-        (pc == steps.len() && handlers.empty())
-            .then_some(Exit::Return(Outcome::Value(Value::Bit(false))))
     }
 }
 

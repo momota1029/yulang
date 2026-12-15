@@ -264,7 +264,7 @@ impl ErrorHandler<'_> {
 }
 
 impl Catalog {
-    fn constructor(&self, id: usize, arg: Data) -> Data {
+    pub(super) fn constructor(&self, id: usize, arg: Data) -> Data {
         if matches!(self.ops[id].payload, Payload::Empty) {
             Data::Symbol(Tag::Error(id), None)
         } else {

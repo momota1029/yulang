@@ -532,6 +532,9 @@ impl Loader<'_> {
             d
         };
         let source = self.lib.surface(text.into()).map_err(locate)?;
+        if source.net {
+            self.link.libraries.insert("std::io::net");
+        }
         if source.files {
             self.link.libraries.insert("std::io::file");
         }

@@ -12,9 +12,9 @@ fn main() {
     let name = args.next().unwrap();
     let path = Path::new(&name);
     let host = match args.next().as_deref() {
-        Some("native") => Some(Host::Native),
-        Some("unsupported") => Some(Host::Unsupported),
-        Some("mock-server") => None,
+        Some("native") => Host::Native,
+        Some("unsupported") => Host::Unsupported,
+        Some("mock-server") => Host::MockServer,
         _ => panic!("specify native, unsupported or mock-server"),
     };
     let source = fs::read_to_string(path).unwrap().into();
@@ -31,13 +31,6 @@ fn main() {
             return;
         }
         Ok(value) => value,
-    };
-    let Some(host) = host else {
-        println!(
-            "{}",
-            json!({"stats":stats,"status":"no_provider","types":types})
-        );
-        return;
     };
     let mut stdout = Vec::new();
     let start = Instant::now();

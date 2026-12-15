@@ -286,6 +286,7 @@ impl Driver<'_> {
             return Ok(());
         }
         let files = matches!(module, Module::File);
+        let net = matches!(module, Module::Net);
         let config = matches!(module, Module::Config);
         let root = self.lib.bundled(module)?;
         self.bundled.loaded.insert(path, root.clone());
@@ -294,8 +295,10 @@ impl Driver<'_> {
             self.load_library("std::io::file")?;
             self.bundled.host_modules.push(path);
         }
-        if files {
+        if files || net {
             self.load_library("std::text::bytes")?;
+        }
+        if files {
             self.load_library("std::text::path")?;
             self.load_library("std::time")?;
             scope.path_layout = Some(
@@ -389,6 +392,12 @@ impl Driver<'_> {
                         path,
                         &self.attached,
                     )?;
+                    if net
+                        && identifier(&item.first_child().ok_or_else(|| unsupported(&item))?)?
+                            == "server"
+                    {
+                        self.prepare_net(&item)?;
+                    }
                     if !self.bundled.host_modules.contains(&path) {
                         self.bundled.host_modules.push(path);
                     }
