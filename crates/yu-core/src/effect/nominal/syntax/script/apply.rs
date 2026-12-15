@@ -308,7 +308,8 @@ impl Driver<'_> {
             && f.params.len() == 1
             && let Data::Scalar(_, e) | Data::Inferred(e, _) = &arg
         {
-            return Ok(self.inferred(Expr::Call(entry, Box::new(e.clone()))));
+            let address = self.library.activate(entry)?;
+            return Ok(self.inferred(Expr::Call(address, Box::new(e.clone()))));
         }
         if !part.protected {
             part.local.inherit(env);

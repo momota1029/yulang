@@ -171,7 +171,11 @@ impl Source<'_, '_> {
                 let template = scope.template(scheme, bindings::values::value_prefix(&f.params));
                 // Connect requirements on the enclosing scope even if
                 // this function has no calls in the rest of the block.
+                let ops = self.g.operators.len();
                 let port = template.instantiate(self.g);
+                // This copy checks captures only. Every actual use
+                // reopens the declaration with its own dictionaries.
+                self.g.operators.truncate(ops);
                 self.g.locals.insert(port, Rc::new(template));
                 env.insert(name.clone(), port);
             }

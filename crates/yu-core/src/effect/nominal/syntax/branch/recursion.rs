@@ -14,12 +14,28 @@ pub(in super::super) struct Library {
     symbols: HashMap<String, (Node, usize)>,
     objects: Vec<Option<(Function, Node)>>,
     addresses: Vec<usize>,
+    // Lifted arms belong to their declaring function. Only source
+    // declarations can independently require a check at module end.
+    declarations: usize,
+    compiled: Vec<bool>,
 }
 
 impl Library {
     pub fn symbol(&self, name: &str, body: &Node) -> Option<usize> {
         let (site, id) = self.symbols.get(name)?;
         (site == body).then_some(*id)
+    }
+
+    pub fn compiled_symbol(&self, name: &str, body: &Node) -> Option<usize> {
+        let id = self.symbol(name, body)?;
+        self.compiled[id].then_some(id)
+    }
+
+    pub fn activate(&mut self, symbol: usize) -> Result<usize, Diagnostic> {
+        if self.addresses[symbol] == 0 {
+            self.link([symbol])?;
+        }
+        Ok(self.addresses[symbol])
     }
 
     pub fn entry(&self, name: &str, body: &Node) -> Option<usize> {
@@ -42,6 +58,7 @@ impl Library {
         let rest = self
             .objects
             .iter()
+            .take(self.declarations)
             .enumerate()
             .filter_map(|(i, f)| {
                 let (_, site) = f.as_ref()?;
@@ -208,7 +225,16 @@ impl Prelude {
             }
         }
         library.addresses = vec![0; library.objects.len()];
-        library.link(roots)?;
+        // Determine the same set of first-order callees, but link a
+        // body only on use. Recursion by itself is not a concrete use
+        // of the dictionaries in its generalized scheme (§6.3).
+        library.declarations = scope.base;
+        library.compiled = vec![false; edges.len()];
+        while let Some(i) = roots.pop() {
+            if !std::mem::replace(&mut library.compiled[i], true) {
+                roots.extend_from_slice(&edges[i]);
+            }
+        }
         Ok(library)
     }
 }

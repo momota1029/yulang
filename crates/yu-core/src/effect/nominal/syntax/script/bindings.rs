@@ -385,7 +385,7 @@ impl Driver<'_> {
                 bound.insert(queue.function.clone());
                 bound.insert(queue.state.clone());
             }
-            let entry = self.library.entry(&name, &body);
+            let entry = self.library.compiled_symbol(&name, &body);
             reads.scan(&body, &name, &|key| bound.contains(key));
             let scheme = if receiver.is_none() && handler.is_none() {
                 poly::Scheme::read(&params, result.as_ref(), &self.types)?

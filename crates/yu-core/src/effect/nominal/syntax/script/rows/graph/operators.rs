@@ -16,10 +16,12 @@ pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
         .collect();
     let edges = roles
         .iter()
-        .map(|d| {
+        .enumerate()
+        .map(|(index, d)| {
             d.inputs
                 .iter()
                 .filter_map(|x| producer.get(x).copied())
+                .filter(|&source| source != index)
                 .collect()
         })
         .collect::<Vec<_>>();
@@ -70,6 +72,64 @@ impl Graph {
         self.operators.push((carrier, result, op));
     }
 
+    pub(in super::super) fn structure_bound(&mut self, receiver: Id, value: Id) {
+        self.product_bounds.entry(receiver).or_default().push(value);
+    }
+
+    // Discover operand shapes without using the dictionary itself.
+    // A product lower need not impose its shape on the other operand.
+    // List append alone has an independent invariant-center equation.
+    pub(super) fn split_operator_bounds(&mut self) -> Option<()> {
+        if self.operators.is_empty()
+            || (self.products.is_empty() && self.variants.is_empty() && self.lists.is_empty())
+        {
+            return Some(());
+        }
+        let carriers: HashMap<_, _> = self.operators.iter().map(|&(i, _, op)| (i, op)).collect();
+        let mut mixed = HashSet::new();
+        if !self.lists.is_empty() {
+            for &(s, t) in &self.pending {
+                if carriers.contains_key(&t)
+                    && (self.ports[s].lower != Bound::NEVER || self.ports[t].lower != Bound::NEVER)
+                {
+                    mixed.insert(t);
+                }
+            }
+            if self.products.is_empty()
+                && self.variants.is_empty()
+                && mixed.is_empty()
+                && self.operators.iter().all(|d| d.2 == Arithmetic::Add)
+            {
+                return Some(());
+            }
+        }
+        let mut shapes = shape::Classes::new(
+            self.ports.iter().map(|p| p.arrow),
+            &self.products,
+            &self.lists,
+            &self.variants,
+        );
+        let edges = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|(_, t)| !carriers.contains_key(t))
+            .collect();
+        shapes.close(edges, &self.spreads)?;
+        self.pending.retain(|&(s, t)| {
+            if let Some(&op) = carriers.get(&t)
+                && (shapes.product(s).is_some()
+                    || shapes.variant(s).is_some()
+                    || ((op != Arithmetic::Add || mixed.contains(&t)) && shapes.list(s).is_some()))
+            {
+                self.product_bounds.entry(t).or_default().push(s);
+                return false;
+            }
+            true
+        });
+        Some(())
+    }
+
     pub(super) fn resolve_operators(&mut self) -> Option<bool> {
         if self.operators.is_empty() && self.comparisons.is_empty() {
             return Some(true);
@@ -81,27 +141,71 @@ impl Graph {
             .iter_mut()
             .map(|p| std::mem::take(&mut p.before))
             .collect::<Vec<_>>();
+        let mut divisions = HashMap::new();
         for &(carrier, out, op) in &self.operators {
             if op == Arithmetic::Div {
+                divisions.insert(out, carrier);
                 edges[out].push(carrier);
             }
         }
         let scc = partition(&edges, std::iter::empty());
+        for &out in divisions.keys() {
+            edges[out].pop();
+        }
+        let mut live = vec![false; scc.members.len()];
+        let shared = shared::Ports::new(self)
+            .leaves
+            .into_iter()
+            .collect::<HashSet<_>>();
+        let mut structured = vec![false; scc.members.len()];
+        self.interface(
+            self.members.iter().chain(&self.projections).copied(),
+            |i, pos| {
+                if !pos && !self.ports[i].annotated && !shared.contains(&i) {
+                    live[scc.index[i]] = true;
+                }
+            },
+        );
+        for &(_, _, item) in &self.elements {
+            live[scc.index[item]] = true;
+        }
+        for &target in self.product_bounds.keys() {
+            structured[scc.index[target]] = true;
+        }
+        let numeric = Bound::scalar(Base::Float);
         let mut bounds = vec![Bound::default(); scc.members.len()];
         for (i, members) in scc.members.iter().enumerate() {
             let mut lower = Bound::default();
             for &j in members {
                 lower = lower.join(self.ports[j].lower);
+                // The temporary dependency orders a division before
+                // its consumers. Only a selected numeric dictionary
+                // transfers a scalar lower to the associated output.
+                if let Some(&carrier) = divisions.get(&j) {
+                    let source = scc.index[carrier];
+                    if source != i {
+                        let input = bounds[source];
+                        if !live[source]
+                            && !structured[source]
+                            && input != Bound::NEVER
+                            && input.meet(numeric) == input
+                        {
+                            lower = lower.join(input).join(Bound::scalar(Base::Rat));
+                        } else {
+                            live[i] = true;
+                        }
+                    }
+                }
                 for &k in &edges[j] {
-                    lower = lower.join(bounds[scc.index[k]]);
+                    let source = scc.index[k];
+                    lower = lower.join(bounds[source]);
+                    if !self.ports[j].annotated {
+                        live[i] |= live[source];
+                        structured[i] |= structured[source];
+                    }
                 }
             }
             bounds[i] = lower;
-        }
-        for &(_, out, op) in &self.operators {
-            if op == Arithmetic::Div {
-                edges[out].pop();
-            }
         }
         for (port, before) in self.ports.iter_mut().zip(edges) {
             port.before = before;
@@ -113,19 +217,24 @@ impl Graph {
             let lower = bounds[scc.index[a]].join(bounds[scc.index[b]]);
             self.comparison_bound(a, b, equality, lower)?;
         }
-        let numeric = Bound::scalar(Base::Float);
+        if !self.product_bounds.is_empty() || live.iter().any(|x| *x) {
+            self.propagate_upper_bounds();
+        }
         let text = Bound::scalar(Base::Str);
         for (receiver, out, op) in std::mem::take(&mut self.operators) {
             let lower = bounds[scc.index[receiver]];
-            // List append was discharged by shape alignment. The
-            // standard catalog has no other arithmetic on lists.
-            if op != Arithmetic::Add && self.lists.contains_key(&receiver) {
-                return Some(false);
-            }
             if !self.leaf(receiver) || !self.leaf(out) {
                 return None;
             }
-            if lower == Bound::default() {
+            let open = live[scc.index[receiver]] && self.ports[receiver].upper != Some(lower);
+            let composite = structured[scc.index[receiver]];
+            if open || composite || lower == Bound::default() {
+                if composite
+                    && (self.ports[receiver].upper.is_some()
+                        || (self.members.is_empty() && self.projections.is_empty()))
+                {
+                    return Some(false);
+                }
                 self.request(receiver, out, op);
                 continue;
             }
@@ -138,6 +247,9 @@ impl Graph {
                 numeric
             } else if op == Arithmetic::Add && lower == text {
                 text
+            } else if !self.members.is_empty() || !self.projections.is_empty() {
+                self.request(receiver, out, op);
+                continue;
             } else {
                 return Some(false);
             };
@@ -149,22 +261,9 @@ impl Graph {
             // Only paths carrying a variable witness sharing. The
             // temporary edges into unresolved Div outputs don't change
             // this test, since those outputs are seeds themselves.
-            let mut live = vec![false; scc.members.len()];
-            self.interface(
-                self.members.iter().chain(&self.projections).copied(),
-                |i, pos| {
-                    if !pos && !self.ports[i].annotated {
-                        live[scc.index[i]] = true;
-                    }
-                },
-            );
-            for &(_, _, item) in &self.elements {
-                live[scc.index[item]] = true;
-            }
-            for &(_, out, op) in &self.operators {
-                if op == Arithmetic::Div {
-                    live[scc.index[out]] = true;
-                }
+            for &(carrier, out, _) in &self.operators {
+                live[scc.index[carrier]] = true;
+                live[scc.index[out]] = true;
             }
             for (i, members) in scc.members.iter().enumerate() {
                 live[i] |= members

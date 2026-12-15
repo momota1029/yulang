@@ -169,6 +169,10 @@ impl Graph {
 
     // With a field or scalar demand, both alternatives still have to
     // meet it. Only defer choices whose target is a free output leaf.
+    pub(super) fn has_structured_bounds(&self) -> bool {
+        !self.products.is_empty() || !self.lists.is_empty() || !self.variants.is_empty()
+    }
+
     pub(super) fn include_default(&mut self, open: &Graph, d: &Choice<Id>) {
         let thunks = if d.thunk {
             self.ports[d.from].arrow.zip(self.ports[d.to].arrow)
@@ -176,7 +180,10 @@ impl Graph {
             None
         };
         let (source, target) = thunks.map_or((d.from, d.to), |(a, b)| (a.output, b.output));
-        if !open.products.contains_key(&source) || !open.free_leaf(target) {
+        let structural = open.products.contains_key(&source)
+            || (d.missing.is_none()
+                && (open.lists.contains_key(&source) || open.variants.contains_key(&source)));
+        if !structural || !open.free_leaf(target) {
             self.flow(d.from, d.to);
             return;
         }
@@ -282,45 +289,19 @@ impl Graph {
         out
     }
 
-    // §3.1, Fresh.UnionPrecision. A declared operation result can
-    // supply both operands through separate calls of the same k.
-    // Preserve later widening through ordinary edges. Do not choose a
-    // numeric or text overload for operands with no known scalar tag.
+    // §6.3. Even an apparently numeric port may also receive an
+    // input variable when an application or a recursive edge closes.
     pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix) -> Option<Id> {
-        let (x, y) = (self.ports[a].lower, self.ports[b].lower);
-        let numeric = Bound::scalar(Base::Float);
-        let text = Bound::scalar(Base::Str);
-        let mut result = x.join(y);
-        let domain = if result.meet(numeric) == result {
-            numeric
-        } else if op == Infix::Add && result == text {
-            text
+        let op = Arithmetic::read(op)?;
+        let carrier = self.port();
+        self.flow(a, carrier);
+        self.flow(b, carrier);
+        let out = if op == Arithmetic::Div {
+            self.port()
         } else {
-            // Leave a concrete conflict for the same diagnostic as
-            // a conflict discovered after opening a polymorphic call.
-            Bound::default()
+            carrier
         };
-        if x == Bound::default() || y == Bound::default() || domain == Bound::default() {
-            let op = Arithmetic::read(op)?;
-            let carrier = self.port();
-            self.flow(a, carrier);
-            self.flow(b, carrier);
-            let out = if op == Arithmetic::Div {
-                self.port()
-            } else {
-                carrier
-            };
-            self.request(carrier, out, op);
-            return Some(out);
-        }
-        if op == Infix::Div {
-            result = result.join(Bound::scalar(Base::Rat));
-        }
-        self.require(a, domain);
-        self.require(b, domain);
-        let out = self.literal(result);
-        self.flow(a, out);
-        self.flow(b, out);
+        self.request(carrier, out, op);
         Some(out)
     }
 
@@ -625,6 +606,7 @@ impl Graph {
     fn align_products(&mut self, width: &mut width::Width) -> Option<bool> {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
+        self.split_operator_bounds()?;
         let mut shapes = shape::Classes::new(
             self.ports.iter().map(|p| p.arrow),
             &self.products,
@@ -752,7 +734,7 @@ impl Graph {
         self.enum_sites.insert(id, false);
     }
 
-    fn solve_bounds(&mut self) -> Option<bool> {
+    fn propagate_upper_bounds(&mut self) {
         // The open projection preserves lower sources as distinct IDs.
         // Sending each upper demand to all its sources checks even the
         // inputs that later disappear from the printed scheme.
@@ -769,6 +751,10 @@ impl Graph {
             |ports, i| &mut ports[i].upper,
             Port::meet,
         );
+    }
+
+    fn solve_bounds(&mut self) -> Option<bool> {
+        self.propagate_upper_bounds();
         if self.families.is_none() {
             self.route_rows();
         }

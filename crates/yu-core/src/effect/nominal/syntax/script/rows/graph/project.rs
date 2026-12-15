@@ -172,7 +172,7 @@ impl Graph {
         let mut left = TREE_LIMIT;
         env.scan(self, root, true, &mut left, 0)?;
         let elements = env.elements(self, &mut left)?;
-        let arithmetic = env.arithmetic(self)?;
+        let arithmetic = env.arithmetic(self, &mut left)?;
         let displays = env.displays(self, &mut left)?;
         env.correlate(self);
         let ty = env.read(self, root, true);
@@ -248,7 +248,7 @@ impl Graph {
             env.scan(self, default.to, false, &mut left, 0)?;
         }
         env.elements(self, &mut left)?;
-        env.arithmetic(self)?;
+        env.arithmetic(self, &mut left)?;
         env.correlate(self);
         Some(Template {
             body: env.read(self, root, true),
@@ -344,34 +344,82 @@ impl Boundary {
         Some(demands)
     }
 
-    fn arithmetic(&mut self, g: &Graph) -> Option<Vec<Requirement>> {
-        for &(_, result, op) in &g.operators {
+    fn arithmetic(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Requirement>> {
+        for &(carrier, result, op) in &g.operators {
             if op == Arithmetic::Div {
                 self.values
                     .entry(g.value_root(result))
                     .or_default()
                     .push(result);
             }
+            if !g.product_bounds.is_empty() {
+                self.scan(g, carrier, true, left, 0)?;
+            }
         }
-        g.operators
+        // Even a ground lower may need a wider carrier. Give it one
+        // parameter, shared by the demand and all uses of its result.
+        for &(carrier, _, op) in &g.operators {
+            if op == Arithmetic::Div {
+                continue;
+            }
+            let mut found = false;
+            visit(
+                g.value_root(carrier),
+                |i| &g.ports[i].before,
+                |i| {
+                    found |= self.values.contains_key(&i);
+                },
+            );
+            if !found {
+                self.values
+                    .entry(g.value_root(carrier))
+                    .or_default()
+                    .push(carrier);
+            }
+        }
+        let roles = g
+            .operators
             .iter()
             .map(|&(carrier, result, op)| {
-                let Ty::Output(inputs, lower) = self.read(g, carrier, true) else {
+                if !g.leaf(carrier) {
                     return None;
-                };
-                if inputs.is_empty()
-                    || lower != Bound::default()
-                    || (op == Arithmetic::Div && inputs.contains(&result))
+                }
+                let (inputs, lower) = self.scalar(g, carrier);
+                let structures: Vec<_> = self
+                    .alternatives
+                    .get(&carrier)
+                    .into_iter()
+                    .flatten()
+                    .map(|&i| self.read(g, i, true))
+                    .collect();
+                if inputs.iter().all(|&i| i == result && op == Arithmetic::Div)
+                    && lower == Bound::default()
+                    && structures.is_empty()
                 {
                     return None;
                 }
                 Some(Requirement {
+                    carrier,
                     op,
                     inputs,
+                    lower,
+                    structures,
                     output: (op == Arithmetic::Div).then_some((result, g.ports[result].upper)),
                 })
             })
-            .collect()
+            .collect::<Option<Vec<_>>>()?;
+        // Preserve the actual result edge as well as its current
+        // projection. A use such as twice true can need a fresh
+        // carrier even when twice x = x + x printed just 'a.
+        for role in &roles {
+            if role.derived() {
+                self.values
+                    .entry(g.value_root(role.carrier))
+                    .or_default()
+                    .push(role.carrier);
+            }
+        }
+        Some(roles)
     }
 
     // Include each associated item before examining any receiver.
@@ -613,6 +661,24 @@ impl Boundary {
         atoms
     }
 
+    fn scalar(&self, g: &Graph, i: Id) -> (Vec<Id>, Bound) {
+        let mut vars = Vec::new();
+        let mut lower = Bound::default();
+        visit(
+            g.value_root(i),
+            |k| &g.ports[k].before,
+            |k| {
+                if let Some(ids) = self.values.get(&k) {
+                    vars.extend_from_slice(ids);
+                }
+                lower = lower.join(g.ports[k].lower);
+            },
+        );
+        vars.sort();
+        vars.dedup();
+        (vars, lower)
+    }
+
     pub(super) fn read(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         let p = &g.ports[i];
         if let Some(a) = p.arrow {
@@ -703,20 +769,7 @@ impl Boundary {
                 }),
             )
         } else if pos {
-            let mut vars = Vec::new();
-            let mut lower = Bound::default();
-            visit(
-                g.value_root(i),
-                |k| &g.ports[k].before,
-                |k| {
-                    if let Some(ids) = self.values.get(&k) {
-                        vars.extend_from_slice(ids);
-                    }
-                    lower = lower.join(g.ports[k].lower);
-                },
-            );
-            vars.sort();
-            vars.dedup();
+            let (vars, lower) = self.scalar(g, i);
             if let Some(ids) = self.alternatives.get(&i) {
                 let mut parts = Vec::with_capacity(ids.len() + 1);
                 if !vars.is_empty() || lower != Bound::default() {

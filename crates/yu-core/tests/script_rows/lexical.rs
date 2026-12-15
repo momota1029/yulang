@@ -3,8 +3,9 @@ use super::*;
 #[test]
 fn declarations_are_checked_without_an_invocation() {
     let lib = Prelude::standard().unwrap();
+    check("our f x = {my bad y = 1 + true; x}", &[("f", "'a -> 'a")]);
     let err = lib
-        .compile_script("our f x = {my bad y = 1 + true; x}".into())
+        .compile_script("our f x = {my bad (y:int):int = 1 + true; x}".into())
         .err()
         .unwrap();
     assert_eq!(err.cause, Cause::InconsistentTypes);

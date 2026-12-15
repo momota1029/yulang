@@ -19,7 +19,13 @@ impl fmt::Display for Scheme {
             names.observe(receiver);
         }
         for demand in &self.arithmetic {
+            if demand.derived() {
+                names.derived.insert(demand.carrier);
+            }
             names.live.extend(&demand.inputs);
+            for ty in &demand.structures {
+                names.observe(ty);
+            }
             if let Some((out, _)) = demand.output {
                 names.live.insert(out);
                 if let Some(public) = &mut names.parameters {
@@ -108,8 +114,9 @@ impl fmt::Display for Scheme {
             } else {
                 ", "
             })?;
-            let receiver = Ty::Output(d.inputs.clone(), Bound::default());
-            write!(f, "{}: {}", names.ty(&receiver), d.op.role())?;
+            let receiver = Ty::Output(d.inputs.clone(), d.lower);
+            let text = arithmetic_receiver(&mut names, &receiver, &d.structures);
+            write!(f, "{text}: {}", d.op.role())?;
             if let Some((out, upper)) = d.output {
                 write!(f, "(out = {})", names.ty(&Ty::Input(out, upper)))?;
             }
@@ -125,6 +132,25 @@ impl fmt::Display for Scheme {
             write!(f, "{}: Display", names.ty(receiver))?;
         }
         Ok(())
+    }
+}
+
+fn arithmetic_receiver(names: &mut Names, value: &Ty, parts: &[Ty]) -> String {
+    let mut terms = Vec::new();
+    if !matches!(value, Ty::Output(vars, Bound::NEVER) if vars.is_empty()) {
+        terms.push(names.ty(value));
+    }
+    terms.extend(parts.iter().map(|part| names.ty(part)));
+    union(terms)
+}
+
+fn union(mut terms: Vec<String>) -> String {
+    let mut seen = HashSet::new();
+    terms.retain(|part| seen.insert(part.clone()));
+    if terms.len() == 1 {
+        terms.pop().unwrap()
+    } else {
+        format!("({})", terms.join(" | "))
     }
 }
 
@@ -155,6 +181,7 @@ struct Names {
     weak: bool,
     multiple_replies: bool,
     aliases: HashMap<Id, Id>,
+    derived: HashSet<Id>,
     live: HashSet<Id>,
     parameters: Option<HashSet<Id>>,
     values: HashMap<Id, String>,
@@ -465,14 +492,7 @@ impl Names {
                     format!("{name} {text}")
                 }
             }
-            Ty::Union(parts) => {
-                let mut names: Vec<_> = parts.iter().map(|part| self.ty(part)).collect();
-                if names.len() == 1 {
-                    names.pop().unwrap()
-                } else {
-                    format!("({})", names.join(" | "))
-                }
-            }
+            Ty::Union(parts) => union(parts.iter().map(|part| self.ty(part)).collect()),
             Ty::Product(fields, layout) => {
                 let mut items: Vec<_> = fields
                     .iter()
@@ -514,6 +534,9 @@ impl Names {
                 // Only negative leaves of the public tree bind names.
                 let mut parts = Vec::with_capacity(vars.len());
                 for &i in vars {
+                    if self.derived.contains(&i) {
+                        continue;
+                    }
                     if self
                         .parameters
                         .as_ref()

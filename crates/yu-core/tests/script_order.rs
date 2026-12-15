@@ -74,8 +74,10 @@ fn check_and_run_both_validate_unused_definitions_before_any_output() {
         assert!(String::from_utf8_lossy(&result.stderr).contains("no_such_function"));
     }
     for suffix in ["", "\n42", "\nsay 42", "\n{my $a=42; $a}"] {
+        assert!(compile(&format!("my bad x = true+1{suffix}")).is_ok());
+        assert!(compile(&format!("my bad x = true+1{suffix}\nbad 0")).is_err());
         assert!(
-            compile(&format!("my bad x = true+1{suffix}")).is_err(),
+            compile(&format!("my bad (x:int):int = true+1{suffix}")).is_err(),
             "{suffix}"
         );
     }
@@ -219,6 +221,19 @@ fn a_payload_binder_cannot_hide_a_type_error_in_an_unused_arm() {
                 let src = format!(
                     "{prefix}our f r = case r: result::ok x -> x, result::err {binder} -> 1 + true{call}"
                 );
+                if call.is_empty() {
+                    let script = compile(&src).unwrap();
+                    assert!(
+                        script
+                            .schemes()
+                            .last()
+                            .unwrap()
+                            .1
+                            .to_string()
+                            .contains("where ('b | int | bool): Add")
+                    );
+                    continue;
+                }
                 let error = lib
                     .inspect_script(src.clone().into())
                     .err()

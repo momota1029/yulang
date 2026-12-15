@@ -47,7 +47,19 @@ impl Graph {
             }
             views.push((carrier, &d.inputs));
         }
-        views.push((port, vars));
+        // The certificate checks the expanded view in terms of
+        // seeds. Each retained internal edge must already have every
+        // one of its inputs in the result.
+        let mut expanded = vars.clone();
+        for role in roles {
+            if role.derived() && expanded.contains(&role.carrier) {
+                if !role.inputs.iter().all(|i| vars.contains(i)) {
+                    return None;
+                }
+                expanded.retain(|&i| i != role.carrier);
+            }
+        }
+        views.push((port, &expanded));
         let mut slice = std::collections::BTreeSet::new();
         for &(i, _) in &views {
             visit(

@@ -204,7 +204,7 @@ impl Graph {
     }
 
     fn solve_defaults(&mut self) -> Option<bool> {
-        if self.products.is_empty() {
+        if !self.has_structured_bounds() {
             for d in std::mem::take(&mut self.defaults) {
                 self.flow(d.from, d.to);
             }

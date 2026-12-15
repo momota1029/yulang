@@ -172,10 +172,21 @@ impl Selector {
 
 #[derive(Debug)]
 struct Requirement {
+    carrier: Id,
     op: Arithmetic,
     inputs: Vec<Id>,
+    lower: Bound,
+    structures: Vec<Ty>,
     // Only Div introduces an independent associated result.
     output: Option<(Id, Option<Bound>)>,
+}
+
+impl Requirement {
+    // A derived carrier has no quantifier of its own. Its id keeps
+    // the result edge across instantiation, even through a wrapper.
+    fn derived(&self) -> bool {
+        self.output.is_none() && !self.inputs.contains(&self.carrier)
+    }
 }
 
 #[derive(Debug)]
@@ -448,7 +459,12 @@ impl Scheme {
             captures.open(g, &mut instance);
         }
         for demand in &self.arithmetic {
-            let carrier = g.port();
+            let carrier = instance.value(g, demand.carrier);
+            g.supply(carrier, demand.lower);
+            for ty in &demand.structures {
+                let part = instance.open(g, ty, true);
+                g.structure_bound(carrier, part);
+            }
             for &i in &demand.inputs {
                 let value = instance.value(g, i);
                 g.flow(value, carrier);
@@ -638,7 +654,9 @@ impl Instance {
                 let result = g.port();
                 for part in parts {
                     let lower = self.open(g, part, true);
-                    if matches!(part, Ty::Product(..)) {
+                    if matches!(part, Ty::List(..) | Ty::Enum(..)) {
+                        g.structure_bound(result, lower);
+                    } else if matches!(part, Ty::Product(..)) {
                         g.alternative(lower, result);
                     } else {
                         g.flow(lower, result);

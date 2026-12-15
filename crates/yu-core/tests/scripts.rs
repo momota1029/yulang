@@ -373,9 +373,15 @@ say: sub 'done:
 #[test]
 fn an_unused_recursive_body_is_checked_at_its_declaration() {
     let src = "my bad n = if n == 0: true + 1 else: bad (n - 1)\nsay 42";
+    assert!(compile(src).is_ok());
+    assert!(compile(&format!("{src}\nbad 3")).is_err());
+    let src = "my bad n = if n == 0: (if 1: 2 else: 3) else: bad (n - 1)\nsay 42";
     let err = compile(src).err().unwrap();
     assert!(matches!(err.cause, Cause::Branch(_)));
-    assert_eq!(&src[err.range], "if n == 0: true + 1 else: bad (n - 1)");
+    assert_eq!(
+        &src[err.range],
+        "if n == 0: (if 1: 2 else: 3) else: bad (n - 1)"
+    );
 }
 
 #[test]

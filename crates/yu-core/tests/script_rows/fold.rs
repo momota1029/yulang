@@ -64,7 +64,7 @@ total (1..10000)"#;
         &[
             (
                 "total",
-                "'a -> ('b | int) where 'a: Fold(item = ('b & float))",
+                "'a -> ('b | int) where 'a: Fold(item = 'b), ('b | int): Add",
             ),
             ("one", "() -> int"),
             ("mixed", "() -> float"),
@@ -87,11 +87,11 @@ ratio [2,4]"#;
             ("batch", "'a -> list 'b where 'a: Fold(item = 'b)"),
             (
                 "product",
-                "'a -> ('b | int) where 'a: Fold(item = ('b & float))",
+                "'a -> ('b | int) where 'a: Fold(item = 'b), ('b | int): Mul",
             ),
             (
                 "ratio",
-                "'a -> ('b | rat) where 'a: Fold(item = ('b & float))",
+                "'a -> ('b | int) where 'a: Fold(item = 'c), ('b | 'c | int): Div(out = 'b)",
             ),
         ],
     );
@@ -101,6 +101,11 @@ ratio [2,4]"#;
     );
     let bad = r#"our total xs = xs.fold 0 (\s x -> s + x)
 our bad () = total [true]"#;
+    assert_eq!(
+        compile(bad).schemes().last().unwrap().1.to_string(),
+        "() -> ('a | int | bool) where ('a | int | bool): Add"
+    );
+    let bad = format!("{bad}\nbad ()");
     let error = Prelude::standard()
         .unwrap()
         .compile_script(bad.into())
@@ -218,11 +223,11 @@ via_queue (1..3)"#;
             ("first", "'a -> list ('b | int) where 'a: Fold(item = 'b)"),
             (
                 "second",
-                "'a -> list ('b | int) where 'a: Fold(item = ('b & float))",
+                "'a -> list ('b | int) where 'a: Fold(item = 'b), ('b | int): Add",
             ),
             (
                 "via_queue",
-                "'a -> opt ('b | int) where 'a: Fold(item = ('b & float))",
+                "'a -> opt ('b | int) where 'a: Fold(item = 'b), ('b | int): Add",
             ),
         ],
     );

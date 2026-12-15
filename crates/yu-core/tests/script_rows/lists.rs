@@ -382,6 +382,13 @@ my also (x:list bool) = x
 our split () = {my e = []; my f = e; my _ = want e; also f}
 split()";
     check(src, &[("split", "() -> list bool")]);
+    check(
+        "our bad () = [true] + 1",
+        &[(
+            "bad",
+            "() -> (('a | int) | list bool) where (('a | int) | list bool): Add",
+        )],
+    );
     for bad in [
         "my nil () = []
 my want (x:list int) = x
@@ -393,7 +400,7 @@ our wrong () : [] list bool = raw (\\x -> nondet::branch())",
         "our bad () : [] list int = [true]",
         "our bad () : int = [1]",
         "our bad () : list int = 1",
-        "our bad () = [true] + 1",
+        "our bad () = [true] + 1\nbad ()",
         "my want (xs:list int) = 0\nour bad () = want false",
         "my want (xs:list int) = xs\nour bad (v:list rat) = want v",
     ] {

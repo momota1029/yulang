@@ -92,7 +92,7 @@ again 3.0";
 
 #[test]
 fn anchored_arithmetic_does_not_default_to_int_in_a_unary_caller() {
-    let ty = "('a & float) -> ('a | rat)";
+    let ty = "'a -> 'b where ('a | int): Div(out = 'b)";
     for body in ["x / 2", "x.div 2"] {
         let src = format!("our half x = {body}\nour relay x = half x\nrelay 3.0");
         check(&src, &[("half", ty), ("relay", ty)]);
@@ -170,7 +170,10 @@ run ()";
     check(
         src,
         &[
-            ("state", "('a & float) [ask, 'r] -> int -> ['r] ('a | int)"),
+            (
+                "state",
+                "'a [ask, 'r] -> int -> ['r] ('a | int) where ('a | int): Add",
+            ),
             ("run", "() -> int"),
         ],
     );
@@ -178,15 +181,105 @@ run ()";
 }
 
 #[test]
-fn concrete_conflicts_fail_even_in_an_unused_specialization() {
+fn open_arithmetic_keeps_the_lower_bound_and_shares_only_the_carrier() {
+    let ty = "'a -> ('a | int) where ('a | int): Add";
+    let src = "our inc x = x + 1
+our chain x = inc (x.add 1) + 1
+our whole () = inc 1
+our fraction () = inc (1/2)
+our real () = inc 1.5
+(whole (), fraction (), real (), chain 1.5)";
+    check(
+        src,
+        &[
+            ("inc", ty),
+            ("chain", ty),
+            ("whole", "() -> int"),
+            ("fraction", "() -> rat"),
+            ("real", "() -> float"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(2, 3/2, 2.5, 4.5)"]
+    );
+    check(
+        "our f x = (x + 1, x)\nour g () = f true",
+        &[
+            ("f", "'a -> (('a | int), 'a) where ('a | int): Add"),
+            (
+                "g",
+                "() -> (('a | int | bool), bool) where ('a | int | bool): Add",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn unsolved_arithmetic_is_generalized_until_a_concrete_use() {
+    let lib = Prelude::standard().unwrap();
+    for (src, arg, ty) in [
+        (
+            "our bad (x: bool) = x + x",
+            "true",
+            "bool -> ('a | bool) where ('a | bool): Add",
+        ),
+        (
+            "our bad () = true + true",
+            "()",
+            "() -> ('a | bool) where ('a | bool): Add",
+        ),
+        (
+            "our bad () = 1 + true",
+            "()",
+            "() -> ('a | int | bool) where ('a | int | bool): Add",
+        ),
+        (
+            "our twice x = x+x\nour bad () = twice true",
+            "()",
+            "() -> ('a | bool) where ('a | bool): Add",
+        ),
+        (
+            "our plus x y = x+y\nour bad () = plus 1 \"a\"",
+            "()",
+            "() -> ('a | int | str) where ('a | int | str): Add",
+        ),
+        (
+            "our ratio x y = x.div y\nour bad () = ratio \"a\" \"b\"",
+            "()",
+            "() -> 'a where str: Div(out = 'a)",
+        ),
+        (
+            "our bad () = [1].sub [2]",
+            "()",
+            "() -> ('a | list int) where ('a | list int): Sub",
+        ),
+        (
+            "our ratio x y = x/y\nour bad () = ratio [1] [2]",
+            "()",
+            "() -> 'a where list int: Div(out = 'a)",
+        ),
+        (
+            "our f x = [x].sub [x]\nour bad x = f x",
+            "1",
+            "'a -> ('b | list 'a) where ('b | list 'a): Sub",
+        ),
+    ] {
+        let script = compile(src);
+        assert_eq!(script.schemes().last().unwrap().1.to_string(), ty, "{src}");
+        let called = format!("{src}\nbad {arg}");
+        let err = lib.compile_script(called.into()).err().expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn fixed_incompatible_outputs_are_rejected_before_a_call() {
     for src in [
-        "our bad (x: bool) = x + x",
-        "our twice x = x+x\nour bad () = twice true",
-        "our plus x y = x+y\nour bad () = plus 1 \"a\"",
-        "our ratio x y = x.div y\nour bad () = ratio \"a\" \"b\"",
-        "our bad () = [1].sub [2]",
-        "our ratio x y = x/y\nour bad () = ratio [1] [2]",
         "our ratio x y = x/y\nour bad():int = ratio 1 2",
+        "our bad ():int = 1 + true",
+        "our inc x = x + 1\nour bad ():int = inc 1.5",
+        "our bad ():int = [1].sub [2]",
     ] {
         let err = Prelude::standard()
             .unwrap()
