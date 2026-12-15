@@ -1,6 +1,6 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装と計測 `dfde69286`、テスト `54ecbc277`、Lean `acd2a9133`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装・テスト・計測 `9a30c4766`、Lean `612346b15`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
 
 ## 演算の要求と辞書の前提
@@ -142,6 +142,43 @@ if p true: p 42 + 1 else: 0
   `unknown-derive-field` と `unsatisfied-derive` を求める。基準版はどちらも診断しない。
   比較対象の `6ee38a2b1` にこの試作は含めていない。
 
+### 手書きの impl と derives Eq
+
+`9a30c4766` で [Eq の実装の読み取り](../../../crates/yu-core/src/effect/nominal/syntax/script/attached/equality.rs)
+と [本体からの前提推論](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/source/equality.rs)
+を接続した。標準の `Eq` について、名前付き構造体の `derives Eq` が作る
+比較式と手書きの `impl Eq` を同じ member として読み、同じ制約グラフで解く。
+生成した比較式は構文解析を通している。実行時も同じ member の本体を使う。
+
+```yulang
+struct point 'a { value:'a }
+impl Eq (point 't):
+    our x.eq y = x.value == y.value
+our same(x:point 'a,y:point 'a) = x.eq y
+```
+
+- [前提の検査](../../../crates/yu-core/tests/script_rows/equality_impl.rs)では、
+  上の本体、`x.value.eq y.value`、`derives Eq` で同じ
+  `same: point 'a -> point 'a -> bool where 'a: Eq` を得た。
+  `true` だけを返す本体では明示しない限り前提が消えた。非 bool や
+  操作が残る実装は使用前に拒否した。
+- [委譲先](../../../crates/yu-core/tests/script_rows/annotations.rs)は
+  `via key` の場合に `key` だけが比較と前提に寄与した。閉じた field の型に対する
+  `impl Eq (list str)` を後置しても解決できた。組み込みの
+  [list int の比較](../../../crates/yu-core/src/recursive/branch/vm/lists/equality.rs)
+  は長さと要素列を照合し、連結位置の異なるリストが一致する例を検査した。
+- Y2 の診断用入力2件は今回から意図して拒否する。元の成功はどちらも公開宣言なし。
+  `derive_unknown_via_field.yu` の `missing` に `UnknownDeriveField`、
+  `derive_unsatisfied_field.yu` の `Eq` に `UnsatisfiedDerive` を確認した。
+  [集計器](../../../tools/census/inference_time/measure.py)はファイル、終了状態、
+  出力、原因の組を検査する。他のエラーへの変更を許さない。
+  Y2 の補足位置やエラー文の完全な再現は未対応。
+- 手書きの `where` はこの経路では型引数に対する `Eq` が対象。
+  任意の role、再帰する辞書、enum や error の導出、任意の入れ子の型への拡張、
+  生成した member と実行器の Lean による対応証明は対象外。
+  `assert_eq_generic_public_signature.yu` の `check_same` は
+  Y2 のテスト用ライブラリを使うため依然として `…` が残る。
+
 ### 入口を統合する前の実験
 
 部分適用の変更前に、この試行を飛ばす実験を行った。既存の開発ビルドの集計で
@@ -250,7 +287,8 @@ printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#p
 ```
 
 フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
-`6ee38a2b1` では Rust の指定対象は1,213件成功、失敗0件。
+Rust は `6ee38a2b1` で1,213件、`9a30c4766` で1,223件成功。いずれも失敗0件。
+`python3 -B -m unittest discover -s tools/census/inference_time -v` の5件も成功。
 Rust から出力した制約も Lean に渡して `--trust=0` で検査した。
 今回の Lean は既存の依存モジュールを再利用して `Yulang.UnifiedInference` と
 `Yulang` をビルドし、`Audit.lean` を再実行した。出力に `sorryAx` はない。
