@@ -141,12 +141,19 @@ fn run() -> Result<ExitCode, String> {
         {
             return message;
         }
-        match e.shape {
-            Some(detail) if mode.as_deref() == Some("run") => format!(
-                "compile error [yulang.lowering]: source has lowering errors\n  detail: {detail}\n  hint: run `yulang check` to see source ranges before running"
-            ),
-            Some(detail) => format!("detail: {detail}\n{at}"),
-            None => at,
+        let Some(first) = e.shape.as_deref() else {
+            return at;
+        };
+        let details = std::iter::successors(Some(first), |d| d.related.as_deref())
+            .map(|d| format!("detail: {d}"))
+            .collect::<Vec<_>>();
+        if mode.as_deref() == Some("run") {
+            format!(
+                "compile error [yulang.lowering]: source has lowering errors\n  {}\n  hint: run `yulang check` to see source ranges before running",
+                details.join("\n  ")
+            )
+        } else {
+            format!("{}\n{at}", details.join("\n"))
         }
     };
     if mode.as_deref() == Some("test") {

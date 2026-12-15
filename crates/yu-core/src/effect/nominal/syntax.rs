@@ -54,6 +54,8 @@ pub struct Diagnostic {
 pub struct ShapeMismatch {
     pub actual: String,
     pub required: String,
+    /// Independent requirement on the argument of the same application.
+    pub related: Option<Box<ShapeMismatch>>,
 }
 
 impl std::fmt::Display for ShapeMismatch {

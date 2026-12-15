@@ -142,3 +142,37 @@ fn role_diagnostics_show_the_receiver_or_the_matching_declarations() {
         ]
     );
 }
+
+#[test]
+fn overapplied_constructor_reports_both_constraints_in_application_order() {
+    for (suffix, count) in [("", 1), (" point { x: 1, y: 2 }", 2)] {
+        let source = format!(
+            "struct point {{ y: int, x: int }} derives Eq\npoint {{ x: 1, y: 2 }}.eq{suffix}"
+        );
+        let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
+            .args(["run", "-e", &source])
+            .output()
+            .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        let details: Vec<_> = stderr
+            .lines()
+            .filter(|line| line.contains("detail:"))
+            .collect();
+        assert_eq!(details.len(), count, "{stderr}");
+        assert!(
+            details[count - 1].ends_with(
+                "type shape `function` is not compatible with required shape `record {x, y}`"
+            ),
+            "{stderr}"
+        );
+        if count == 2 {
+            assert!(
+                details[0].ends_with(
+                    "type shape `point` is not compatible with required shape `function`"
+                ),
+                "{stderr}"
+            );
+        }
+    }
+}

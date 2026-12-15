@@ -566,6 +566,10 @@ run_cmd do
 #print axioms Yulang.ValueBoundEliminationExamples.negative_minimization_loses_instance
 #print axioms Yulang.StructuralBase.top_not_int
 #print axioms Yulang.StructuralBase.top_not_arrow
+#print axioms Yulang.StructuralBase.observes_record
+#print axioms Yulang.StructuralBase.observes_mono
+#print axioms Yulang.StructuralBase.missing_projection
+#print axioms Yulang.StructuralBase.constructor_application_conflicts
 #print axioms Yulang.StructuralBase.inter_top_equivalent
 #print axioms Yulang.StructuralBase.union_top_equivalent
 #print axioms Yulang.ValueUpperBounds.greatest_models_iff

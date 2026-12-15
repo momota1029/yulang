@@ -443,6 +443,7 @@ impl Graph {
                     Box::new(ShapeMismatch {
                         actual: supplied,
                         required,
+                        related: None,
                     })
                 });
                 conflict = Some(match (conflict, detail) {

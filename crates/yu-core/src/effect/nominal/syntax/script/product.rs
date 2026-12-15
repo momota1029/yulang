@@ -347,11 +347,13 @@ impl Driver<'_> {
     }
 
     pub(super) fn construct(&mut self, name: String, arg: Data, site: &Node) -> Check<Data> {
+        let shape = self.shapes[&name].clone();
         let Data::Record(None, fields) = arg else {
-            return Err(mismatch(site));
+            let mut keys: Vec<_> = shape.ordered.iter().map(|(key, _)| key.as_str()).collect();
+            keys.sort_unstable();
+            return Err(arg.incompatible(site, &format!("record {{{}}}", keys.join(", "))));
         };
         let mut fields = Rc::unwrap_or_clone(fields);
-        let shape = self.shapes[&name].clone();
         if fields.len() != shape.ordered.len() {
             return Err(mismatch(site));
         }

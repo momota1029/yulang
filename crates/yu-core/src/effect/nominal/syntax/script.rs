@@ -790,6 +790,7 @@ impl Data {
                 format!("record {{{}}}", keys.join(", "))
             }
             Self::Symbol(Tag::Symbol(tag), _) => format!("polymorphic variant {{{tag}}}"),
+            Self::Arithmetic(..) => "function".to_owned(),
             value if value.dispatchable() => "function".to_owned(),
             _ => return diagnostic,
         };
@@ -797,6 +798,7 @@ impl Data {
             diagnostic.shape = Some(Box::new(ShapeMismatch {
                 actual,
                 required: required.to_owned(),
+                related: None,
             }));
         }
         diagnostic
@@ -811,6 +813,7 @@ fn missing_projection(site: &Node, name: &str, scalar: Option<Base>) -> Diagnost
         diagnostic.shape = Some(Box::new(ShapeMismatch {
             actual: base.name().to_owned(),
             required: format!("record {{{name}}}"),
+            related: None,
         }));
     }
     diagnostic
