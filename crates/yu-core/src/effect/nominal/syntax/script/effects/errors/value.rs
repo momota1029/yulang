@@ -168,7 +168,7 @@ impl Driver<'_> {
         }
     }
 
-    pub(super) fn tag_name(&self, tag: &Tag, site: &Node) -> Check<(&str, &str)> {
+    pub(in super::super::super) fn tag_name(&self, tag: &Tag, site: &Node) -> Check<(&str, &str)> {
         Ok(match tag {
             Tag::Enum(key) => self.types.variant(*key).ok_or_else(|| mismatch(site))?,
             Tag::Ok(_) => ("result", "ok"),

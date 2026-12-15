@@ -23,6 +23,9 @@ struct Definition {
     parameters: Vec<String>,
     layout: Vec<Option<usize>>,
     tags: HashMap<String, usize>,
+    // Script constructors can carry closed products as well as a
+    // type parameter. Closed fields contribute no parameter index.
+    fixed: Vec<bool>,
 }
 
 pub(super) fn parameters(node: &Node) -> Result<HashMap<String, usize>, Diagnostic> {
@@ -51,6 +54,14 @@ pub(super) fn glob(node: &Node) -> Result<String, Diagnostic> {
 
 impl Scope {
     pub(super) fn declare(&mut self, node: &Node) -> Result<(), Diagnostic> {
+        self.declare_in(node, false)
+    }
+
+    pub(super) fn declare_script_enum(&mut self, node: &Node) -> Result<(), Diagnostic> {
+        self.declare_in(node, true)
+    }
+
+    fn declare_in(&mut self, node: &Node, script: bool) -> Result<(), Diagnostic> {
         if node.kind() == K::UseDeclaration {
             return self.import(node);
         }
@@ -83,13 +94,21 @@ impl Scope {
         let mut params = HashMap::new();
         let mut layout = Vec::new();
         let mut tags = HashMap::new();
+        let mut fixed = Vec::new();
         for child in node.children() {
             match child.kind() {
                 K::DeclarationTypeParameterList => params = parameters(&child)?,
+                K::DerivesClause if script => {}
                 K::EnumVariant => {
                     let tag = identifier(&child)?;
                     if tags.insert(tag.clone(), layout.len()).is_some() {
                         return Err(error(&child, Cause::Duplicate(tag)));
+                    }
+                    let closed = script && params.is_empty() && child.first_child().is_some();
+                    fixed.push(closed);
+                    if closed {
+                        layout.push(None);
+                        continue;
                     }
                     if tokens(&child).any(|t| t.kind() != K::Identifier) {
                         return Err(unsupported(&child));
@@ -133,6 +152,7 @@ impl Scope {
             },
             layout,
             tags,
+            fixed,
         }));
         Ok(())
     }
@@ -271,7 +291,8 @@ impl Scope {
         &self.def(owner).name
     }
     pub(super) fn unary(&self, key: Key) -> bool {
-        self.def(key.owner).layout[key.tag].is_some()
+        let def = self.def(key.owner);
+        def.layout[key.tag].is_some() || def.fixed[key.tag]
     }
 
     pub(super) fn qualified(&self, key: Key) -> Option<String> {

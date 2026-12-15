@@ -131,6 +131,9 @@ impl Driver<'_> {
                         if let Some(value) = self.lookup_value(env, &name, n)? {
                             return self.force_argument(env, value);
                         }
+                        if self.shapes.get(&name).is_some_and(|s| s.ordered.is_empty()) {
+                            return self.construct_shape(env, name, &mut &[][..], n);
+                        }
                         let key = self
                             .types
                             .resolve(n, None)?
@@ -240,8 +243,18 @@ impl Driver<'_> {
                     .numeric
                     .as_ref()
                     .and_then(|m| m.operations.get(&b.start()).copied());
-                let l = self.group(env, *a, site)?;
-                let r = self.group(env, *b, site)?;
+                let operand = |d: &mut Self, env: &mut Env, g: Group<'_>| {
+                    if op == Infix::Eq
+                        && let Group::Operand(nodes) = &g
+                        && let Some((tag, args)) = d.derived_error(nodes, "eq")
+                    {
+                        d.construct_variant(env, tag, &mut args.as_slice(), site)
+                    } else {
+                        d.group(env, g, site)
+                    }
+                };
+                let l = operand(self, env, *a)?;
+                let r = operand(self, env, *b)?;
                 if let Data::Record(Some(name), _) = &l
                     && let Some(key) = op.method()
                     && let Some(f) = self.methods.get(&(name.clone(), key.into())).cloned()
@@ -287,6 +300,12 @@ impl Driver<'_> {
         site: &Node,
         selected: Option<Base>,
     ) -> Check<Data> {
+        if op == Infix::Eq
+            && matches!(l, Data::Symbol(..) | Data::Variant(..))
+            && matches!(r, Data::Symbol(..) | Data::Variant(..))
+        {
+            return self.equal_variants(l, r, site);
+        }
         if op == Infix::Eq && (matches!(l, Data::Sequence(_)) || matches!(r, Data::Sequence(_))) {
             return self.equal_lists(l, r, site);
         }
@@ -465,7 +484,14 @@ impl Driver<'_> {
             return self.transfer(label, op.text(), first);
         }
         let mut receivers = self.receivers(env, nodes)?;
-        let mut v = if first.kind() == K::IdentifierExpression
+        let mut v = if !self.attached.sums.is_empty()
+            && let Some(dot) = nodes.iter().position(|n| n.kind() == K::FieldTail)
+            && let Some((tag, args)) =
+                self.derived_error(&nodes[..dot], &identifier(&nodes[dot]).unwrap_or_default())
+        {
+            rest = &nodes[dot..];
+            self.construct_variant(env, tag, &mut args.as_slice(), site)?
+        } else if first.kind() == K::IdentifierExpression
             && !rest.is_empty()
             && tokens(first)
                 .next()
@@ -588,14 +614,20 @@ impl Driver<'_> {
                 rest = &rest[used..];
                 self.sub(env, mark.clone(), binder, &body)?
             } else if self.shapes.contains_key(&name) {
-                let arg = self.argument(env, &mut rest, site)?;
-                self.construct(name, arg, site)?
+                self.construct_shape(env, name, &mut rest, site)?
             } else {
                 self.expr(env, first)?
             }
         } else {
             self.expr(env, first)?
         };
+        // Qualified and glob-imported names refer to the same checked
+        // constructor. Collect a closed payload before ordinary application.
+        if let Data::Symbol(tag @ Tag::Enum(_), None) = &v
+            && self.attached.variants.contains_key(tag)
+        {
+            v = self.construct_variant(env, tag.clone(), &mut rest, site)?;
+        }
         while let Some(t) = rest.first() {
             if let Data::Handler(spec, bound) = &v
                 && matches!(
@@ -699,7 +731,8 @@ impl Driver<'_> {
                         | Data::Sequence(_)
                         | Data::Columns(_)
                         | Data::Pending(_)
-                ) || d.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
+                ) || matches!(&v,Data::Record(Some(name),_) if d.attached.layouts.get(name).is_some_and(|l|l.debug.is_some()))
+                    || d.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
         };
         let member = if self.keyed_plans.contains(t) {
             if self.attached.has(&key) {
@@ -722,6 +755,9 @@ impl Driver<'_> {
             && owner
                 .as_deref()
                 .is_none_or(|name| self.bundled.visible(name, t))
+            && !owner
+                .as_ref()
+                .is_some_and(|name| self.shapes.get(name).is_some_and(|s| s.positional))
             && let Some(x) = fields.get(&key)
         {
             if matches!(x, Data::Optional(_)) {

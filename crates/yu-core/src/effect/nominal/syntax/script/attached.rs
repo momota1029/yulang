@@ -13,6 +13,7 @@ mod conditions;
 mod contract;
 mod derive;
 mod equality;
+mod variants;
 pub(super) use equality::EqualityBody;
 pub(super) mod evidence;
 pub(super) use conditions::Need;
@@ -45,6 +46,8 @@ pub(super) struct Catalog {
     num: bool,
     cmp: bool,
     pub equalities: HashMap<String, Rc<EqualityBody>>,
+    pub variants: HashMap<Tag, String>,
+    pub sums: HashMap<String, Arc<Layout>>,
     pub list_eq: Vec<(Base, Rc<EqualityBody>)>,
     traversals: HashMap<String, Option<fold::Plan>>,
 }
@@ -104,11 +107,19 @@ pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
     equality: Option<derive::Equality>,
+    pub debug: Option<DebugPlan>,
+    pub positional: bool,
     pub equality_needs: Option<Vec<usize>>,
     pub fields: Option<Vec<(String, Column)>>,
     parameters: Vec<Vec<String>>,
     repeated: bool,
     entries: HashMap<(u64, Base), Option<Dictionary>>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum DebugPlan {
+    Structural,
+    Via(String),
 }
 
 impl Layout {
@@ -385,6 +396,7 @@ impl Catalog {
 // bare occurrences of a parameter contribute to the same lower bound.
 pub(super) struct Shape {
     vars: HashMap<String, usize>,
+    pub positional: bool,
     pub ordered: Vec<(String, Option<Node>)>,
     types: HashMap<String, Node>,
 }
@@ -420,9 +432,25 @@ impl Shape {
             .unwrap_or_default();
         let mut ordered = Vec::new();
         let mut types = HashMap::new();
-        for field in node.children().filter(|n| n.kind() == K::StructField) {
-            let name = identifier(&field)?;
-            let ty = one(&field, K::TypeExpression)?;
+        let positional = tokens(node).any(|t| t.kind() == K::LParen)
+            || node.kind() == K::EnumVariant
+                && node
+                    .first_child()
+                    .is_some_and(|n| n.kind() == K::TypeExpression);
+        for field in node
+            .children()
+            .filter(|n| matches!(n.kind(), K::StructField | K::TypeExpression))
+        {
+            let name = if positional {
+                format!("item{}", ordered.len())
+            } else {
+                identifier(&field)?
+            };
+            let ty = if field.kind() == K::TypeExpression {
+                field.clone()
+            } else {
+                one(&field, K::TypeExpression)?
+            };
             if types.insert(name.clone(), ty.clone()).is_some() {
                 return Err(error(&field, Cause::Duplicate(name)));
             }
@@ -439,6 +467,7 @@ impl Shape {
             ordered.push((name, check));
         }
         Ok(Self {
+            positional,
             ordered,
             types,
             vars,

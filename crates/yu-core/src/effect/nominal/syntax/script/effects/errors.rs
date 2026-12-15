@@ -85,7 +85,7 @@ impl Catalog {
         let parent = self.register(site, &owner, base, params.len())?;
         let mut entries = HashMap::new();
         let mut direct = Vec::new();
-        for item in items {
+        for item in items.filter(|n| n.kind() != K::DerivesClause) {
             if item.kind() != K::EnumVariant {
                 return Err(unsupported(&item));
             }

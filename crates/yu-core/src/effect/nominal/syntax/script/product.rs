@@ -214,6 +214,25 @@ impl Driver<'_> {
                     .ok_or_else(|| unsupported(site))?
                     .clone();
                 let name = owner.rsplit("::").next().unwrap();
+                if let Some(attached::DebugPlan::Via(key)) = self
+                    .attached
+                    .layouts
+                    .get(owner)
+                    .and_then(|l| l.debug.as_ref())
+                {
+                    return self.render(&fields[key], site, mode);
+                }
+                if shape.positional {
+                    let mut parts = vec![text(&format!("{name}("))];
+                    for (i, (key, _)) in shape.ordered.iter().enumerate() {
+                        if i > 0 {
+                            parts.push(text(", "));
+                        }
+                        parts.push(self.render(&fields[key], site, mode)?);
+                    }
+                    parts.push(text(")"));
+                    return Ok(join(parts.into_iter()));
+                }
                 self.render_record(
                     Some(name),
                     fields,
@@ -271,7 +290,11 @@ impl Driver<'_> {
             parts.push(text(&format!("{label}: ")));
             parts.push(self.render(&fields[label], site, mode)?);
         }
-        parts.push(text(if name.is_some() { " }" } else { "}" }));
+        parts.push(text(if name.is_some() && !fields.is_empty() {
+            " }"
+        } else {
+            "}"
+        }));
         Ok(join(parts.into_iter()))
     }
 

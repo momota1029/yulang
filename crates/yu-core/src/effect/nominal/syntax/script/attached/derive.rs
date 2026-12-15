@@ -38,18 +38,32 @@ impl Catalog {
         for item in clause.children().filter(|n| n.kind() == K::TypeExpression) {
             let role = identifier(&item)?;
             let mut path = item.children();
-            let standard = if let Some(first) = path.next() {
+            let role = if let Some(first) = path.next() {
                 let (module, tail) = linked::member(role, first, path)?;
-                module == "std::core::cmp" && identifier(&tail)? == Arithmetic::Eq.role()
+                let role = identifier(&tail)?;
+                if !matches!(
+                    (module.as_str(), role.as_str()),
+                    ("std::core::cmp", "Eq") | ("std::core::fmt", "Debug")
+                ) {
+                    continue;
+                }
+                role
+            } else if self.standard_eq(&role)
+                || (role == "Debug" && !self.roles.contains_key(&role))
+            {
+                role
             } else {
-                self.cmp && !self.roles.contains_key(&role) && role == Arithmetic::Eq.role()
-            };
-            if !standard {
                 continue;
-            }
+            };
             let layout = Arc::make_mut(self.layouts.get_mut(name).unwrap());
-            if layout.equality_range().is_some() {
-                return Err(error(&item, Cause::Ambiguous(Arithmetic::Eq.role().into())));
+            let debug = role == "Debug";
+            let duplicate = if debug {
+                layout.debug.is_some()
+            } else {
+                layout.equality_range().is_some()
+            };
+            if duplicate {
+                return Err(error(&item, Cause::Ambiguous(role)));
             }
             // Only the via target is a direct identifier. Role names belong
             // to TypeExpression children. Keep the target span for later
@@ -59,7 +73,7 @@ impl Catalog {
                     let field = target.text().to_owned();
                     let span = target.text_range();
                     let range = usize::from(span.start())..usize::from(span.end());
-                    if !shape.types.contains_key(&field) {
+                    if shape.positional || !shape.types.contains_key(&field) {
                         return Err(Diagnostic {
                             range,
                             source: None,
@@ -77,6 +91,14 @@ impl Catalog {
                         None,
                     )
                 };
+            if debug {
+                layout.debug = Some(if via.is_some() {
+                    DebugPlan::Via(fields[0].clone())
+                } else {
+                    DebugPlan::Structural
+                });
+                continue;
+            }
             let start = tokens(&item)
                 .next()
                 .ok_or_else(|| unsupported(&item))?

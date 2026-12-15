@@ -45,6 +45,8 @@ impl Catalog {
                 id,
                 arity: fields.vars.len(),
                 equality: None,
+                debug: None,
+                positional: fields.positional,
                 equality_needs: None,
                 fields: columns,
                 repeated: parameters.iter().any(|p| p.len() > 1),

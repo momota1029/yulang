@@ -122,8 +122,22 @@ impl Driver<'_> {
         right: Data,
     ) -> Check<Data> {
         let mut local = Env::default();
-        local.insert(body.left.clone(), left);
-        local.insert(body.right.clone(), right);
+        // Derived positional projections address private product columns.
+        // An explicit impl continues to see its original receiver.
+        let receiver = |value: Data| match value {
+            Data::Record(Some(name), fields)
+                if self
+                    .attached
+                    .layouts
+                    .get(&name)
+                    .is_some_and(|l| l.positional && l.equality_fields().is_some()) =>
+            {
+                Data::Record(None, fields)
+            }
+            other => other,
+        };
+        local.insert(body.left.clone(), receiver(left));
+        local.insert(body.right.clone(), receiver(right));
         self.call_body(&mut local, &body.expr)
     }
 

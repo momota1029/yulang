@@ -1300,7 +1300,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             Group::Binary(op, left, right) if op.method().is_some() => {
                 let site = right.start();
-                let (a, b) = self.operands(*left, *right, now)?;
+                let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
+                let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
                 // The prelude forwards these operators to the left operand.
                 // Wait for its shape if a nominal method could take priority.
                 if self.d.methods.keys().any(|(owner, key)| {
@@ -1325,12 +1326,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
-    fn operands(&mut self, left: Group<'_>, right: Group<'_>, now: Id) -> Option<(Id, Id)> {
-        let x = self.ordered(now, |s, r| s.group(left, r))?;
-        let y = self.ordered(now, |s, r| s.group(right, r))?;
-        Some((x, y))
-    }
-
     fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
         if let [op, n] = nodes.as_slice()
             && self.d.negated_literal(op, n)
@@ -1351,7 +1346,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let head: Vec<_> =
             std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail)).collect();
         let catalog = &self.d.effects.catalog;
-        let mut value = if let Some((id, args)) = catalog.projected_error(&head).ok()?
+        let mut value = if !self.d.attached.sums.is_empty()
+            && let Some((tag, args)) = self
+                .d
+                .derived_error(&head, &identifier(parts.peek()?).unwrap_or_default())
+        {
+            self.closed_variant(tag, args, action)?
+        } else if let Some((id, args)) = catalog.projected_error(&head).ok()?
             && catalog.nullary(id)
             && effects::Catalog::error_args(&args).is_empty()
         {
@@ -1562,16 +1563,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && self.d.attached.fold_item(&name).is_none()
                     && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
                 {
-                    let arg = parts.next()?;
-                    if !matches!(
-                        arg.kind(),
-                        K::MlArgument | K::CallTail | K::ColonApplicationTail
-                    ) {
-                        return None;
-                    }
-                    let record = self.actual(&single(&arg).ok()?, now)?;
-                    let receiver = self.g.projected_receiver(&name, layout, record)?;
-                    return self.arguments(receiver, parts, now);
+                    let args = parts.collect::<Vec<_>>();
+                    let mut rest = args.as_slice();
+                    let receiver = self.shape_call(&name, layout, &mut rest, &head, now)?;
+                    return self.arguments(receiver, rest.iter().cloned(), now);
                 }
                 if let Some((id, item)) = self.d.attached.fold_item(&name)
                     && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
@@ -1598,6 +1593,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     };
                     let receiver = self.g.fold_receiver(&name, id, item, payload);
                     return self.arguments(receiver, parts, now);
+                }
+                if !self.d.attached.variants.is_empty()
+                    && self.d.types_at(&head).opens_constructor(&name)
+                    && matches!(self.d.global_at(self.position, &name, &head), Ok(None))
+                    && let Ok(Some(key)) = self.d.types_at(&head).resolve(&head, None)
+                    && self.d.attached.variants.contains_key(&Tag::Enum(key))
+                {
+                    return self.closed_variant(Tag::Enum(key), parts.collect(), now);
                 }
                 return match self.resolve(&name, &head)? {
                     Reference::Global(value) => self.global_call(value, &head, parts, now),
@@ -1673,7 +1676,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.global_call(value, &head, parts, now);
             }
             if let Some(id) = self.d.types_at(&head).owner(&owner) {
-                let ctor = self.constructor(self.d.types.constructor(id, &name)?)?;
+                let key = self.d.types.constructor(id, &name)?;
+                if self.d.attached.variants.contains_key(&Tag::Enum(key)) {
+                    return self.closed_variant(Tag::Enum(key), parts.collect(), now);
+                }
+                let ctor = self.constructor(key)?;
                 return self.arguments(ctor, parts, now);
             }
             if let Some(method) = self.d.effects.catalog.method(&owner, &name, &head) {

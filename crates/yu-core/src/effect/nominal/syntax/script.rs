@@ -282,6 +282,7 @@ impl Prelude {
         // file. Runtime bindings still execute in their original order.
         let mut roles = Vec::new();
         let mut structures = Vec::new();
+        let mut sums = Vec::new();
         let mut cast_headers = Vec::new();
         let mut implementations = Vec::new();
         let mut statements = Vec::new();
@@ -292,7 +293,10 @@ impl Prelude {
                 K::ErrorDeclaration => {
                     d.effects
                         .catalog
-                        .error_decl(&item, &d.types, self.exports.acts.len())?
+                        .error_decl(&item, &d.types, self.exports.acts.len())?;
+                    if item.children().any(|n| n.kind() == K::DerivesClause) {
+                        sums.push(item);
+                    }
                 }
                 K::ActDeclaration => {
                     d.effects.catalog.declare(
@@ -305,7 +309,10 @@ impl Prelude {
                         statements.push(item);
                     }
                 }
-                K::EnumDeclaration if link.is_none() => d.types.declare(&item)?,
+                K::EnumDeclaration if link.is_none() => {
+                    d.types.declare_script_enum(&item)?;
+                    sums.push(item);
+                }
                 K::UseDeclaration
                     if link.is_none()
                         && let Some(path) = d.bundled.imports.library(self, &item)? =>
@@ -362,6 +369,9 @@ impl Prelude {
         }
         for structure in structures {
             d.declare(&structure)?;
+        }
+        for sum in sums {
+            d.declare_variants(&sum)?;
         }
         for item in implementations {
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;

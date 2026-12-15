@@ -21,7 +21,7 @@ impl Graph {
             matches!(
                 head.owner,
                 Nominal::Enum(_) | Nominal::MultiEnum(_) | Nominal::Error { .. }
-            )
+            ) || head.layout.as_ref().is_some_and(|l| l.debug.is_some())
         })
     }
 
@@ -47,7 +47,13 @@ impl Graph {
         field: &str,
     ) -> Option<(Head, Column)> {
         let (head, _) = self.variants.get(&source)?;
-        let fields = head.layout.as_ref()?.fields.as_ref()?;
+        // The positional names used by a generated body are private
+        // to its anonymous product, not fields of the nominal value.
+        let layout = head.layout.as_ref()?;
+        if layout.positional {
+            return None;
+        }
+        let fields = layout.fields.as_ref()?;
         let (_, column) = fields.iter().find(|(name, _)| name == field)?;
         Some((head.clone(), *column))
     }

@@ -304,6 +304,20 @@ impl Driver<'_> {
             Data::Symbol(Tag::Enum(key), None) if !self.types.unary(key) => {
                 return Err(error(site, Cause::Arity));
             }
+            Data::Symbol(tag @ Tag::Enum(_), None) if self.attached.variants.contains_key(&tag) => {
+                let shape = self.shapes[&self.attached.variants[&tag]].clone();
+                if shape.positional {
+                    let [(_, Some(ty))] = shape.ordered.as_slice() else {
+                        return Err(error(site, Cause::Arity));
+                    };
+                    return Ok(tag.build(self.expect(arg, ty, site)?));
+                }
+                let key = self.attached.variants[&tag].clone();
+                let Data::Record(_, fields) = self.construct(key, arg, site)? else {
+                    return Err(mismatch(site));
+                };
+                return Ok(tag.build(Data::Record(None, fields)));
+            }
             Data::Symbol(s, None) => return Ok(s.build(arg)),
             _ => return Err(mismatch(site)),
         };

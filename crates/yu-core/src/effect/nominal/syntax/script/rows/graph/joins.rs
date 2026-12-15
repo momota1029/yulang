@@ -120,6 +120,13 @@ impl Graph {
                 let head = match shapes.variant(i) {
                     Some((head, item)) => match head.owner {
                         Nominal::Enum(_) if atomic(*item) => Heads::One(head.owner),
+                        // A closed sum has no parameters to join. Its empty
+                        // parameter product can itself come from a join.
+                        Nominal::MultiEnum(_)
+                            if head.layout.as_ref().is_some_and(|l| l.arity == 0) =>
+                        {
+                            Heads::One(head.owner)
+                        }
                         Nominal::MultiEnum(_)
                             if shapes
                                 .product(*item)

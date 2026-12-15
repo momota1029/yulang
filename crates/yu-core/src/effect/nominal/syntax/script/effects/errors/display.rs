@@ -39,6 +39,22 @@ impl Driver<'_> {
 
         parents.push(name);
         let result = match (tag, arg) {
+            (Tag::Enum(_), Data::Record(None, fields))
+                if self.attached.variants.contains_key(tag) =>
+            {
+                let shape = self.shapes[&self.attached.variants[tag]].clone();
+                wrap(
+                    parents,
+                    self.render_record(
+                        None,
+                        fields,
+                        shape.ordered.iter().map(|(k, _)| k),
+                        site,
+                        inner,
+                    )?,
+                    false,
+                )
+            }
             (Tag::Error(id), Data::Record(None, fields)) => {
                 let Payload::Record(types) = self.effects.catalog.signature(*id).clone() else {
                     return Err(mismatch(site));
@@ -52,8 +68,9 @@ impl Driver<'_> {
             }
             // The packet is a tuple even for separate arguments. Only
             // unpack declared products, never a tuple passed to e.g. ok.
-            (Tag::Error(id), Data::Tuple(items))
-                if matches!(self.effects.catalog.signature(*id), Payload::Tuple(_)) =>
+            (_, Data::Tuple(items))
+                if matches!(tag,Tag::Error(id) if matches!(self.effects.catalog.signature(*id), Payload::Tuple(_)))
+                    || matches!(tag,Tag::Enum(_) if self.attached.variants.get(tag).is_some_and(|key| self.shapes[key].ordered.len()>1)) =>
             {
                 // Packet columns are scalars, paths or delimited products.
                 let grouped = items.iter().any(bare);
