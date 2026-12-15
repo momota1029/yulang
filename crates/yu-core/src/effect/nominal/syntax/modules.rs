@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod files;
+use files::Directories;
 mod imports;
 pub(super) use imports::{Imports, operation_exports};
 
@@ -21,7 +23,7 @@ pub(super) struct Link {
     // Type-only headers have no initialization position. Constructors
     // share the lexical stream with values, even though their declarations
     // do not execute initializers.
-    structures: HashMap<String, (String, usize)>,
+    structures: HashMap<String, String>,
     annotations: HashMap<Node, String>,
     pub headers: Vec<Node>,
     sources: Vec<(Node, std::sync::Arc<Path>)>,
@@ -112,7 +114,7 @@ impl Link {
         let mut link = Link::default();
         let mut pending = Vec::new();
         let mut active = HashSet::new();
-        let folder = path.and_then(Path::parent);
+        let folder = path.and_then(Directories::for_file);
         if let Some(file) = path.and_then(|p| p.canonicalize().ok()) {
             active.insert(file);
         }
@@ -123,14 +125,14 @@ impl Link {
             pending: &mut pending,
             active,
         };
-        loader.collect(None, root, folder)?;
+        loader.collect(None, root, folder.as_ref())?;
         // Module segments are installed by mount after each child is
         // collected. Qualify constructors only once the path is complete.
         for (i, item) in link.items.iter().enumerate() {
             if matches!(item.kind(), K::StructDeclaration | K::TypeDeclaration) {
                 let at = link.at(i);
                 let name = at.qualified_name(&identifier(item)?, false).unwrap();
-                link.structures.insert(at.key(), (name, i));
+                link.structures.insert(at.key(), name);
             }
         }
         for (owner, node) in pending {
@@ -172,13 +174,7 @@ impl Link {
     }
 
     pub fn structure(&self, key: &str) -> Option<&str> {
-        self.structures.get(key).map(|(name, _)| name.as_str())
-    }
-
-    pub fn structure_position(&self, name: &str) -> Option<usize> {
-        self.structures
-            .values()
-            .find_map(|(owner, i)| (owner == name).then_some(*i))
+        self.structures.get(key).map(String::as_str)
     }
 
     pub fn local_structure(
@@ -559,7 +555,7 @@ impl Loader<'_> {
         &mut self,
         parent: Option<usize>,
         root: &Node,
-        folder: Option<&Path>,
+        folder: Option<&Directories>,
     ) -> Result<usize, Diagnostic> {
         let id = self.link.scopes.len();
         self.link.scopes.push(Scope {
@@ -595,8 +591,8 @@ impl Loader<'_> {
                         .children()
                         .find(|n| n.kind() == K::IndentedStatementBlock)
                     {
-                        let next = folder.map(|base| base.join(name.as_deref().unwrap_or("")));
-                        self.collect(Some(id), &block, next.as_deref())?
+                        let next = folder.map(|base| base.inline(name.as_deref().unwrap_or("")));
+                        self.collect(Some(id), &block, next.as_ref())?
                     } else if let Some(name) = &name {
                         self.file(id, folder, name, &node)?
                     } else {
@@ -689,21 +685,13 @@ impl Loader<'_> {
     fn file(
         &mut self,
         id: usize,
-        folder: Option<&Path>,
+        folder: Option<&Directories>,
         name: &str,
         node: &Node,
     ) -> Result<usize, Diagnostic> {
         let failure = |e| error(node, Cause::ModuleLoad(Box::new(e)));
         let dir = folder.ok_or_else(|| failure(ModuleError::NoDirectory(name.into())))?;
-        let base = dir.join(name);
-        let flat = base.with_extension("yu");
-        let nested = base.join("mod.yu");
-        let file = match (flat.is_file(), nested.is_file()) {
-            (true, false) => flat,
-            (false, true) => nested,
-            (true, true) => return Err(failure(ModuleError::Conflict(flat, nested))),
-            (false, false) => return Err(failure(ModuleError::Missing(flat, nested))),
-        };
+        let file = dir.select(name).map_err(failure)?;
         let io = |e: std::io::Error| failure(ModuleError::Io(file.clone(), e.kind()));
         let path = file.canonicalize().map_err(io)?;
         if !self.active.insert(path.clone()) {
@@ -733,7 +721,10 @@ impl Loader<'_> {
         self.link
             .sources
             .push((root.clone(), file.as_path().into()));
-        let child = self.collect(Some(id), &root, Some(&base)).map_err(locate)?;
+        let dirs = Directories::for_file(&file);
+        let child = self
+            .collect(Some(id), &root, dirs.as_ref())
+            .map_err(locate)?;
         self.active.remove(&path);
         Ok(child)
     }

@@ -396,13 +396,13 @@ impl Driver<'_> {
                             return Err(unsupported(&inner));
                         }
                         ty = format!("{path}::{ty}");
-                        self.structure(&inner, ty.clone())?;
+                        self.structure(&inner, ty.clone(), None)?;
                         self.bundled
                             .structures
                             .insert(ty.clone(), (root.clone(), false));
                     }
                     for stmt in members {
-                        self.method(&one(&stmt, K::BindingStatement)?, &ty)?;
+                        self.method(&one(&stmt, K::BindingStatement)?, &ty, None)?;
                     }
                 }
                 K::ActDeclaration if tokens(&item).any(|t| t.text() == "host") => {
@@ -428,7 +428,7 @@ impl Driver<'_> {
                 }
                 K::StructDeclaration => {
                     let key = format!("{path}::{}", identifier(&item)?);
-                    self.structure(&item, key.clone())?;
+                    self.structure(&item, key.clone(), None)?;
                     self.attached
                         .projected_fields
                         .extend(self.shapes[&key].ordered.iter().map(|(n, _)| n.clone()));

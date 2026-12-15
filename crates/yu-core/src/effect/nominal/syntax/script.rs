@@ -365,9 +365,13 @@ impl Prelude {
                 }
                 K::RoleDeclaration => roles.push(item),
                 K::StructDeclaration | K::TypeDeclaration => {
+                    // Keep the declaring slot for all companion methods.
+                    // Recovering it by name scans every structure per method.
+                    let position = statements.len();
                     let owner = link
                         .as_ref()
-                        .and_then(|l| l.structure(&l.at(statements.len()).key()));
+                        .and_then(|l| l.structure(&l.at(position).key()))
+                        .map(|name| (name, position));
                     if owner.is_some() || item.kind() == K::TypeDeclaration {
                         statements.push(item.clone());
                     }
@@ -410,8 +414,8 @@ impl Prelude {
         }
         d.attached.validate_parents()?;
         for (structure, owner) in structures {
-            if let Some(owner) = owner {
-                d.structure(&structure, owner.to_owned())?;
+            if let Some((owner, position)) = owner {
+                d.structure(&structure, owner.to_owned(), Some(position))?;
             } else {
                 d.declare(&structure)?;
             }

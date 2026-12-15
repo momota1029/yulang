@@ -942,3 +942,77 @@ fn named_imports_keep_export_positions_and_diagnostic_order() {
         Cause::Unknown("z".into())
     );
 }
+
+#[test]
+fn direct_and_imported_files_use_the_same_candidates_and_binding_positions() {
+    let dir = std::env::temp_dir().join(format!("yu-roots-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let file = dir.join("math.yu");
+    let child = dir.join("math/offset/mod.yu");
+    let sibling = dir.join("offset.yu");
+    fs::create_dir_all(child.parent().unwrap()).unwrap();
+    let source = "use mod offset::*\npub struct point { x:int } with:\n    pub p.result = base + p.x\npub get x = (point {x:x}).result";
+    fs::write(&file, source).unwrap();
+    let lib = Prelude::standard().unwrap();
+    let cases = [
+        (file.clone(), format!("{source}\nget 2")),
+        (dir.join("client.yu"), "mod math;\nmath::get 2".into()),
+    ];
+    for (path, expected) in [(&child, "42"), (&sibling, "43")] {
+        fs::write(
+            path,
+            if path == &child {
+                "pub base=40"
+            } else {
+                "pub base=41"
+            },
+        )
+        .unwrap();
+        for (entry, src) in &cases {
+            let script = lib
+                .compile_at(src.clone().into(), Some(entry), false)
+                .unwrap();
+            assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [expected]);
+        }
+        fs::remove_file(path).unwrap();
+    }
+    // Even malformed files count as candidates. Conflict precedes parsing.
+    fs::write(&child, "pub base=40").unwrap();
+    fs::write(&sibling, "invalid =").unwrap();
+    for (entry, src) in &cases {
+        let err = lib
+            .inspect_at(src.clone().into(), Some(entry))
+            .err()
+            .unwrap();
+        assert!(matches!(err.cause, Cause::ModuleLoad(e)
+            if *e == ModuleError::Conflict(sibling.clone(),child.clone())));
+    }
+}
+
+#[test]
+fn a_directory_entry_never_looks_under_mod_and_cycles_use_file_identity() {
+    let dir = std::env::temp_dir().join(format!("yu-mod-entry-{}", std::process::id()));
+    fs::create_dir_all(dir.join("mod")).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let entry = dir.join("mod.yu");
+    let child = dir.join("piece.yu");
+    let src = "mod piece;\npiece::x";
+    fs::write(&entry, src).unwrap();
+    fs::write(dir.join("mod/piece.yu"), "pub x=0").unwrap();
+    let lib = Prelude::standard().unwrap();
+    let load = || lib.compile_at(src.into(), Some(&entry), false);
+    assert!(
+        matches!(load().err().unwrap().cause, Cause::ModuleLoad(e) if matches!(*e,ModuleError::Missing(..)))
+    );
+    fs::write(&child, "pub x=3").unwrap();
+    assert_eq!(load().unwrap().run(&mut Vec::new(), 64).unwrap(), ["3"]);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&entry, dir.join("again.yu")).unwrap();
+        fs::write(&child, "mod again;\npub x=3").unwrap();
+        let error = load().err().unwrap();
+        assert_eq!(error.source.as_deref(), Some(child.as_path()));
+        assert!(matches!(error.cause, Cause::ModuleLoad(e) if matches!(*e,ModuleError::Cycle(_))));
+    }
+}

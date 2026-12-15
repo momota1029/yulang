@@ -250,14 +250,21 @@ impl Driver<'_> {
                 self.statement(&mut local, node)?;
                 self.globals.publish(local);
             }
-            K::StructDeclaration | K::TypeDeclaration => self.structure(node, identifier(node)?)?,
+            K::StructDeclaration | K::TypeDeclaration => {
+                self.structure(node, identifier(node)?, None)?
+            }
             K::CastDeclaration => self.cast_header(node)?.validate(self, node)?,
             _ => return Err(unsupported(node)),
         }
         Ok(())
     }
 
-    pub(super) fn structure(&mut self, node: &Node, name: String) -> Check<()> {
+    pub(super) fn structure(
+        &mut self,
+        node: &Node,
+        name: String,
+        position: Option<usize>,
+    ) -> Check<()> {
         let repr = if node.kind() == K::TypeDeclaration {
             let companion = node
                 .children()
@@ -297,7 +304,7 @@ impl Driver<'_> {
                 let item = single(&stmt)?;
                 match item.kind() {
                     K::StructDeclaration if item == repr => {}
-                    K::BindingStatement => self.method(&item, &name)?,
+                    K::BindingStatement => self.method(&item, &name, position)?,
                     K::ImplDeclaration => {
                         self.attached
                             .attach(&name, &shape, &item, &self.effects.catalog)?
@@ -309,8 +316,12 @@ impl Driver<'_> {
         Ok(())
     }
 
-    pub(super) fn method(&mut self, binding: &Node, name: &str) -> Check<()> {
-        let position = self.link.and_then(|link| link.structure_position(name));
+    pub(super) fn method(
+        &mut self,
+        binding: &Node,
+        name: &str,
+        position: Option<usize>,
+    ) -> Check<()> {
         let (method, def) = self.binding(&mut Env::at(position), binding, Some(name))?;
         let Data::Function(f) = def else {
             return Err(unsupported(binding));

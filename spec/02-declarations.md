@@ -157,7 +157,12 @@ mod test:
 
 - `mod test name:` は名前付き、`mod test:` は無名の test module を作る。通常の実行（`yulang run`）では飛ばされ、
   テスト実行（`yulang test`）では module 内の binding が test として実行される。test module は言語仕様の一部（確定）。
-- inline の `mod` は nested module を作る。ファイル形式の `mod name;` は `name.yu` または `name/mod.yu` を子 module として読み込む（確定, 2026-11-04。`index.html` のようにディレクトリの代表ファイルを置けるため）。両方あったらエラー。
+- inline の `mod` は nested module を作る。ファイル形式の `mod name;` は `name.yu` または `name/mod.yu` を子 module として読み込む（確定、2026-11-04）。
+- 探索先は入口として実行しても、親から読み込んでも同じである（確定、2026-12-16 のユーザー決定）。
+  `math.yu` に `mod consts;` があれば、隣の `consts.yu` と `consts/mod.yu`、
+  および `math/consts.yu` と `math/consts/mod.yu` を候補とする。
+  `mod.yu` の場合はそのファイルがあるディレクトリだけを起点とする。
+  候補のうち一つだけ存在する場合に読み込み、複数あれば曖昧としてエラーにする。
 - module 内の path は `::` で辿る。
 - 子 module は字句的に親の内側にあるので、親の `my` の名前も参照できる（確定, 2026-11-04）。
 

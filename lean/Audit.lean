@@ -744,6 +744,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MemberCalls.required
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ReceiverIndex.exact_selection
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.sound
+#print axioms Yulang.FileSearch.bounded
+#print axioms Yulang.FileSearch.select_exact
+#print axioms Yulang.FileSearch.follow_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.FileModules.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.unavailable
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.free_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.stored_sound

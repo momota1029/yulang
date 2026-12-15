@@ -72,7 +72,7 @@ impl Prelude {
             for stmt in body.children().filter(|n| n.kind() == K::Statement) {
                 let item = one(&stmt, K::BindingStatement)?;
                 if item.children().any(|n| n.kind() == K::BindingBody) {
-                    d.method(&item, "")?;
+                    d.method(&item, "", None)?;
                 } else {
                     let (pat, _) = super::super::acts::member_parts(&item, &[K::PubKw])?;
                     let [_, field, ann] = super::super::children(
