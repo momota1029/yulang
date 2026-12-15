@@ -313,7 +313,10 @@ impl Graph {
         let mut origins = vec![Vec::new(); after.len()];
         let mut work = Vec::new();
         for (i, p) in self.ports.iter().enumerate() {
-            if p.arrow.is_some() || self.provided.contains(&i) {
+            if p.arrow.is_some()
+                || self.provided.contains(&i)
+                || self.enum_sites.get(&i) == Some(&true)
+            {
                 work.push((i, i));
             }
         }
@@ -337,6 +340,16 @@ impl Graph {
             if let (Some(lower), Some(upper)) = (self.ports[origin].arrow, self.ports[i].arrow) {
                 connect(upper.input, lower.input);
                 connect(lower.output, upper.output);
+            }
+            // A projected struct carries its ordered type arguments in a
+            // product. Decompose only a directed use of the same head.
+            if self.enum_sites.get(&i) == Some(&false)
+                && let (Some((lower, args)), Some((upper, expected))) =
+                    (self.variants.get(&origin), self.variants.get(&i))
+                && matches!(lower.owner, Nominal::Projected(_))
+                && lower.owner == upper.owner
+            {
+                connect(*args, *expected);
             }
             // A record constructor can hide an incompatible arrow result
             // several fields deep. A union alone supplies no field demand.

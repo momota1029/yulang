@@ -49,7 +49,10 @@ pub(super) fn declare(
         let item = g.port();
         match need.upper {
             Some(Upper::Scalar(b)) => g.require(item, Bound::scalar(b)),
-            Some(Upper::Nominal(_)) => return Err(unsupported(site)),
+            Some(Upper::Nominal(id)) => {
+                let target = products::nominal(d, g, id, false).ok_or_else(|| unsupported(site))?;
+                g.flow(item, target);
+            }
             None => (),
         }
         g.elements.push((

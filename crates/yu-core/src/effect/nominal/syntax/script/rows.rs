@@ -173,7 +173,15 @@ struct Element {
     receiver: Option<Box<Ty>>,
     key: Option<IndexKey>,
     item: Id,
-    upper: Option<Bound>,
+    upper: Option<ItemBound>,
+}
+
+// Constraints on the selected dictionary's value are not lookup keys.
+// A nullary struct has no arguments to reopen, only its declaration.
+#[derive(Debug, Clone)]
+enum ItemBound {
+    Scalar(Bound),
+    Nominal(Box<Head>),
 }
 
 #[derive(Debug, Default)]
@@ -643,8 +651,15 @@ impl Scheme {
                 },
             });
             let element = instance.value(g, demand.item);
-            if let Some(bound) = demand.upper {
-                g.require(element, bound);
+            match &demand.upper {
+                Some(ItemBound::Scalar(b)) => g.require(element, *b),
+                Some(ItemBound::Nominal(head)) => {
+                    let args = g.port();
+                    g.product(args, Product::new(), false);
+                    let required = g.variant((**head).clone(), args, false);
+                    g.flow(element, required);
+                }
+                None => (),
             }
             g.elements.push((container, key, element));
         }

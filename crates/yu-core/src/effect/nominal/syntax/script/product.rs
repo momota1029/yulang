@@ -634,6 +634,9 @@ impl Driver<'_> {
             arg.check_reference(base, site)?;
             return Ok(arg);
         }
+        if let Some(closed) = self.attached.closed_structure(ty) {
+            return self.closed_structure(arg, closed, site);
+        }
         if let Some(attached::OpenStructure { name, .. }) = self.attached.open_structure(ty) {
             return if arg.nominal() == Some(&name) {
                 Ok(arg)
@@ -690,10 +693,62 @@ impl Driver<'_> {
         Ok(Data::Tuple(xs.into()))
     }
 
+    // Only represented arguments need a runtime conversion. Column
+    // indices can repeat and need not follow the order of the fields.
+    fn closed_structure(
+        &mut self,
+        arg: Data,
+        closed: attached::ClosedStructure,
+        site: &Node,
+    ) -> Check<Data> {
+        let Data::Record(Some(name), mut fields) = arg else {
+            return Err(mismatch(site));
+        };
+        if name != closed.name {
+            return Err(mismatch(site));
+        }
+        for (field, slot) in closed
+            .layout
+            .fields
+            .as_ref()
+            .ok_or_else(|| unsupported(site))?
+        {
+            let attached::Column::Parameter(i) = slot else {
+                continue;
+            };
+            let v = fields.get(field).ok_or_else(|| mismatch(site))?;
+            if matches!(v, Data::Never(_)) {
+                continue;
+            }
+            let (ty, bound) = &closed.args[*i];
+            match bound {
+                attached::Upper::Nominal(id) => {
+                    let (owner, _) = self
+                        .attached
+                        .layout_by_id(*id)
+                        .ok_or_else(|| unsupported(site))?;
+                    if v.nominal() != Some(owner.as_ref()) {
+                        return Err(mismatch(site));
+                    }
+                }
+                attached::Upper::Scalar(base) => {
+                    if !matches!(v,Data::Scalar(b,_) if b==base) {
+                        let converted = self.expect_named(v.clone(), ty, site)?;
+                        Rc::make_mut(&mut fields).insert(field.clone(), converted);
+                    }
+                }
+            }
+        }
+        Ok(Data::Record(Some(name), fields))
+    }
+
     // An open return annotation whose row has already passed T3.
     pub(super) fn checked_result(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
             return Ok(arg);
+        }
+        if let Some(closed) = self.attached.closed_structure(ty) {
+            return self.closed_structure(arg, closed, site);
         }
         if let Some(group) = ty.children().nth(1) {
             if group.kind() == K::ParenthesizedTypeGroup {

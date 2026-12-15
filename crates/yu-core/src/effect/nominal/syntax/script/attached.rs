@@ -512,6 +512,48 @@ impl Catalog {
     }
 }
 
+// Closed applications retain every argument in declaration order,
+// even parameters without a data field. See Command.key_pack.
+pub(super) struct ClosedStructure {
+    pub name: String,
+    pub layout: Arc<Layout>,
+    pub args: Vec<(Node, Upper)>,
+}
+
+impl Catalog {
+    pub(super) fn closed_structure(&self, ty: &Node) -> Option<ClosedStructure> {
+        let mut parts = ty.children().peekable();
+        parts.next_if(|n| n.kind() == K::BracketRow);
+        if parts.peek()?.kind() != K::TypeApplyArgument {
+            return None;
+        }
+        let name = identifier(ty).ok()?;
+        let layout = self.layouts.get(&name)?;
+        if layout.nested() || layout.fields.is_none() {
+            return None;
+        }
+        let args = parts
+            .map(|part| {
+                if part.kind() != K::TypeApplyArgument {
+                    return None;
+                }
+                let item = one(&part, K::TypeExpression).ok()?;
+                let bound = if let Some(id) = self.nominal_key(&item).ok()? {
+                    Upper::Nominal(id)
+                } else {
+                    Upper::Scalar(primitive(&self.aliases, &item).ok()?)
+                };
+                Some((item, bound))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (args.len() == layout.arity).then(|| ClosedStructure {
+            name,
+            layout: layout.clone(),
+            args,
+        })
+    }
+}
+
 pub(super) struct OpenStructure {
     pub name: String,
     pub layout: Arc<Layout>,

@@ -465,7 +465,12 @@ impl Boundary {
         }
         for &(_, _, item) in &g.elements {
             if !g.leaf(item) {
-                return None;
+                // A sibling producer can supply the shape of a union.
+                // Only a downstream demand supplies an upper bound.
+                if g.enum_sites.get(&item) != Some(&false) {
+                    return None;
+                }
+                continue;
             }
             self.values
                 .entry(g.value_root(item))
@@ -537,9 +542,20 @@ impl Boundary {
             demands.push(Element {
                 inputs,
                 receiver: None,
-                key,
                 item,
-                upper: g.ports[item].upper,
+                upper: if g.leaf(item) {
+                    g.ports[item].upper.map(ItemBound::Scalar)
+                } else {
+                    let (head, _) = g.variants.get(&item)?;
+                    if key.is_none()
+                        || !matches!(head.owner, Nominal::Projected(_))
+                        || head.layout.as_ref()?.arity != 0
+                    {
+                        return None;
+                    }
+                    Some(ItemBound::Nominal(Box::new(head.clone())))
+                },
+                key,
             });
         }
         let mut grouped = super::folds::group(demands, &mut self.values)?;

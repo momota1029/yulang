@@ -195,10 +195,15 @@ pub(super) fn group(
     while let Some(i) = ready.pop_front() {
         // The inputs determine sharing. Only afterwards does the
         // associated item acquire all its uses' bounds (RoleDemand.associated).
-        let upper = groups[i]
-            .iter()
-            .filter_map(|&j| demands[j].upper)
-            .reduce(Bound::meet);
+        let mut upper = None;
+        for bound in groups[i].iter().filter_map(|&j| demands[j].upper.as_ref()) {
+            match (&mut upper, bound) {
+                (None, b) => upper = Some(b.clone()),
+                (Some(ItemBound::Scalar(a)), ItemBound::Scalar(b)) => *a = a.meet(*b),
+                (Some(ItemBound::Nominal(a)), ItemBound::Nominal(b)) if a.owner == b.owner => (),
+                _ => return None,
+            }
+        }
         let (inputs, key) = std::mem::take(&mut arguments[i]);
         result.push(Element {
             inputs,

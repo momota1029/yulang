@@ -64,6 +64,9 @@ impl fmt::Display for Scheme {
                     }
                 }
             }
+            if let Some(ItemBound::Nominal(h)) = &demand.upper {
+                names.nominals.insert(demand.item, h.name.clone());
+            }
             names.live.insert(demand.item);
             if let Some(public) = &mut names.parameters {
                 public.insert(demand.item);
@@ -133,7 +136,11 @@ impl fmt::Display for Scheme {
                 write!(f, "{receiver}: Fold(item = ")?;
             }
             if has_value {
-                f.write_str(&names.ty(&Ty::Input(demand.item, demand.upper)))?;
+                let upper = match demand.upper {
+                    Some(ItemBound::Scalar(b)) => Some(b),
+                    _ => None,
+                };
+                f.write_str(&names.ty(&Ty::Input(demand.item, upper)))?;
             }
             if let Some(key) = &demand.key
                 && let Some(role) = &key.declaration
@@ -221,6 +228,7 @@ struct Names {
     weak: bool,
     multiple_replies: bool,
     aliases: HashMap<Id, Id>,
+    nominals: HashMap<Id, Arc<str>>,
     derived: HashSet<Id>,
     live: HashSet<Id>,
     parameters: Option<HashSet<Id>>,
@@ -324,6 +332,9 @@ impl Names {
 
     fn value(&mut self, i: Id) -> String {
         let i = self.aliases.get(&i).copied().unwrap_or(i);
+        if let Some(name) = self.nominals.get(&i) {
+            return name.to_string();
+        }
         let n = self.values.len();
         self.values
             .entry(i)

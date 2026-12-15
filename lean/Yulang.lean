@@ -119,6 +119,7 @@ import Yulang.MethodArguments
 import Yulang.ReceiverIndex
 import Yulang.WithScope
 import Yulang.BindingClauses
+import Yulang.NominalRequirements
 import Yulang.ParseInterface
 import Yulang.SccProjection
 import Yulang.UnfoldingOrder

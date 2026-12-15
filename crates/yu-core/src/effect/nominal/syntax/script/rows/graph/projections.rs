@@ -373,13 +373,18 @@ impl Graph {
                     self.flow(actual, item);
                 }
                 ValueOf::Nominal(id) => {
+                    if let Some((head, _)) = self.variants.get(&item)
+                        && head.owner != Nominal::Projected(id)
+                    {
+                        return Some(Discharge::Conflict);
+                    }
                     let actual = self.nominal_output(id, true)?;
                     self.flow(actual, item);
                     structural = true;
                 }
                 ValueOf::Fixed(base) => {
                     if !self.leaf(item) {
-                        return None;
+                        return Some(Discharge::Conflict);
                     }
                     self.supply(item, Bound::scalar(base));
                 }

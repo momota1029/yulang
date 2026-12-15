@@ -160,3 +160,64 @@ fn standard_operator_requirements_share_the_inferred_carrier() {
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn nominal_associated_bounds_and_unrepresented_result_arguments() {
+    let src = "struct cmd 'k 'v {format:'k}
+role Read 'a 'k:
+    type item
+    our a.read: cmd 'k item -> item
+struct node {v:int}
+struct other {v:int}
+struct key {n:int}
+struct leaf {value:int}
+our request (): cmd key node = cmd {format:key {n:1}}
+our helper(doc:'doc): node =
+    where 'doc: Read key
+    doc.read (request())
+impl leaf: Read key:
+    type item=node
+    our x.read _ = node {v:x.value}
+helper (leaf {value:10})";
+    let types = [
+        ("request", "() -> cmd(key, node)"),
+        ("helper", "'a -> node where 'a: Read(key, item = node)"),
+    ];
+    let written = src.replace("Read key\n", "Read(key, item=node)\n");
+    for s in [
+        src.to_owned(),
+        written.clone(),
+        written.replace("): node =", ") ="),
+    ] {
+        check(&s, &types);
+        assert_eq!(
+            compile(&s).run(&mut Vec::new(), 128).unwrap(),
+            ["node { v: 10 }"]
+        );
+    }
+    for bad in [
+        src.replace("cmd key node", "cmd key other"),
+        src.replace("item=node", "item=other")
+            .replace("= node {v:", "= other {v:"),
+        src.replace("format:key", "format:other")
+            .replace("{n:1}", "{v:1}"),
+    ] {
+        assert_eq!(reject(bad), Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn closed_structure_converts_repeated_fields_in_parameter_order() {
+    let src = "struct pair 'a 'b {z:'b, x:'a, y:'a}
+our p (): pair float str = pair {z:\"ho\",x:1,y:2}
+p()";
+    check(src, &[("p", "() -> pair(float, str)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["pair { z: \"ho\", x: 1.0, y: 2.0 }"]
+    );
+    assert_eq!(
+        reject(src.replace("y:2", "y:true")),
+        Cause::InconsistentTypes
+    );
+}
