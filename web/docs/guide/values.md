@@ -235,6 +235,20 @@ say: point { x: 3, y: 4 } .norm2
 25
 ```
 
+A field can hold a list too. Write the list type as `list int`.
+
+```yulang
+struct bag { name: str, items: list int } with:
+    our b.total = b.items.fold 0 (\acc x -> acc + x)
+
+my b = bag { name: "coins", items: [1, 5, 10] }
+say: b.name + ": " + b.total.show
+```
+
+```text
+coins: 16
+```
+
 `derives` provides comparison (`Eq`) and display (`Debug`) automatically.
 
 ```yulang

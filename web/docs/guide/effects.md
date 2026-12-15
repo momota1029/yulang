@@ -126,6 +126,26 @@ The `[console]` in the types of `ask` and `twice` says that calling them may rai
 The type of `run_console`, `'a [console, 'r] -> ['r] 'a`, reads as "takes a computation that may raise `console` and some other effects `'r`, and leaves only `'r`".
 Because `console` is removed, it does not appear in the type of `answer`.
 
+Writing a named type variable instead of `_` states in the annotation that the computation's value and the result have the same type.
+
+```yulang
+act console:
+    our read: () -> int
+
+pub run_console(action: [console] 'a): 'a = catch action:
+    console::read(), k -> run_console(k 42)
+    v -> v
+
+pub answer = run_console: console::read() + 1
+say answer
+```
+
+```text
+43
+```
+
+The type is the same `'a [console, 'r] -> ['r] 'a` as with `_`.
+
 ## Nondeterminism
 
 The standard library provides a nondeterminism effect built on the same idea as `flip` above.

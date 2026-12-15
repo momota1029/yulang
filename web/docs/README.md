@@ -43,6 +43,8 @@ python3 web/docs/tools/check_examples.py --bin target/release/yulang web/docs/gu
 
 2026-12-15、`287316f2a` でビルドした CLI で 68 例すべて通過（`5996acf1b` 時点の 58 例に、文字列の比較・list のパターン・enum・項目の更新・struct への `impl` を足した）。`5738a6ece` で record の表示と struct の項目の更新に差し替え、引き続き 68 例すべて通過。
 
+2026-12-16、`bd79c7c29` でビルドした CLI で 78 例すべて通過。list 型の field、名前付き型変数の effect 注釈、`with:` の中の引数なしの `impl`、型引数付きの型への `impl`、引数に型を書いてメソッドを呼ぶ例を足した。
+
 ## ガイドに書けなかったもの
 
 Y2 の文書や spec にあるが、今の Y3 で動かなかったため、ガイドから外した書き方。

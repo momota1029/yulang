@@ -235,6 +235,20 @@ say: point { x: 3, y: 4 } .norm2
 25
 ```
 
+field には list も置けます。list の型は `list int` のように書きます。
+
+```yulang
+struct bag { name: str, items: list int } with:
+    our b.total = b.items.fold 0 (\acc x -> acc + x)
+
+my b = bag { name: "coins", items: [1, 5, 10] }
+say: b.name + ": " + b.total.show
+```
+
+```text
+coins: 16
+```
+
 `derives` を付けると、比較（`Eq`）や表示（`Debug`）が自動で用意されます。
 
 ```yulang

@@ -47,6 +47,23 @@ say: (point { x: 1, y: 2 }).describe
 (1, 2)
 ```
 
+`struct` の `with:` の中に `impl` を書くこともできます。その struct が role の引数になるので、`impl Size:` のように型を省けます。
+
+```yulang
+role Size 'a:
+    our a.size: int
+
+struct bag { count: int } with:
+    impl Size:
+        our b.size = b.count
+
+say: (bag { count: 3 }).size
+```
+
+```text
+3
+```
+
 ## role を使う関数
 
 role のメソッドを使う関数を書くと、その関数の型に「この role を実装していること」という条件が付きます。
@@ -101,6 +118,23 @@ sum: 'a -> ('b | int) where 'a: Fold(item = 'b), ('b | int): Add
 `Fold(item = 'b)` は「要素の型が `'b` である `Fold`」という意味です。
 `('b | int)` は、要素の型と初期値の `0` の型をまとめた型で、そこに足し算ができることを求めています。
 
+引数にメソッドを呼ぶとき、その引数の型が何も決まっていないと、`.map` は role のメソッドではなく record の項目 `map` として扱われます。
+list を受け取るつもりなら、引数に型を書きます。
+
+```yulang
+pub show_all (xs: list 'a) = xs.map (\x -> x.show)
+
+say: show_all [1, 2, 3]
+```
+
+```text
+[1, 2, 3]
+```
+
+```text
+show_all: list 'a -> list str where 'a: Display
+```
+
 ## derives
 
 よく使う role は、`struct` の宣言に `derives` を付けると自動で実装されます。
@@ -151,6 +185,28 @@ say: (p.pick 0, p.pick true)
 - `type value` は関連型です。何が取り出されるかは実装ごとに決まります。
 - `impl Pick int:` は `Pick (pair 'left 'right) int` の実装で、鍵が `int` なら `left` を取り出します。`impl Pick bool:` は鍵が `bool` のときで、`right` を取り出します。
 - `p.pick 0` と `p.pick true` は、鍵の型によって別の実装が選ばれ、結果の型も `int` と `bool` に分かれます。
+
+型引数を持つ型にも `impl` を書けます。型引数は `impl` の中で使えます。
+
+```yulang
+role Container 'c:
+    type item
+    our c.first: item
+
+struct box 'a { value: 'a }
+
+impl Container (box 'a):
+    type item = 'a
+    our b.first = b.value
+
+say: (box { value: 7 }).first
+say: (box { value: "seven" }).first
+```
+
+```text
+7
+seven
+```
 
 ## 次に読むもの
 

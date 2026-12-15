@@ -126,6 +126,26 @@ answer: int
 `run_console` の型 `'a [console, 'r] -> ['r] 'a` は、「`console` とそれ以外のエフェクト `'r` を起こしうる計算を受け取り、`'r` だけを残す」と読みます。
 `console` は取り除かれるので、`answer` の型には残りません。
 
+`_` の代わりに名前付きの型変数を書くと、受け取る計算の値と返す値が同じ型であることを注釈で示せます。
+
+```yulang
+act console:
+    our read: () -> int
+
+pub run_console(action: [console] 'a): 'a = catch action:
+    console::read(), k -> run_console(k 42)
+    v -> v
+
+pub answer = run_console: console::read() + 1
+say answer
+```
+
+```text
+43
+```
+
+型は `_` で書いたときと同じ `'a [console, 'r] -> ['r] 'a` になります。
+
 ## 非決定性
 
 標準ライブラリには、上の `flip` と同じ考え方で作った非決定性のエフェクトがあります。
