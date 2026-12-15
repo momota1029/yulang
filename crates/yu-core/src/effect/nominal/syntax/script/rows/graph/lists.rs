@@ -19,8 +19,26 @@ impl Graph {
     pub fn empty_literal(&mut self) -> Id {
         let center = self.port();
         let id = self.list(center, true);
-        self.ports[id].result = ResultKind::Empty;
+        self.general_empty(id);
         id
+    }
+
+    pub fn general_empty(&mut self, id: Id) {
+        self.ports[id].result = ResultKind::Empty;
+    }
+
+    // §4.7. Allocate one weak coordinate per unpinned invariant center.
+    // A use of an alias reconnects to it through the captured constraints.
+    pub fn share_list(&mut self, id: Id, groups: &mut weak::Groups) {
+        if let Some(&center) = self.lists.get(&id)
+            && self.ports[id].result != ResultKind::Empty
+            && self.ports[center].upper.is_none()
+            && !self.shared.values.values().any(|&i| i == center)
+        {
+            self.shared
+                .values
+                .insert((groups.shared_center(), center), center);
+        }
     }
 
     pub fn bind_value(&mut self, id: Id) {
@@ -194,6 +212,7 @@ impl Graph {
     pub fn pin_list(&mut self, id: Id, item: Bound, input: bool) {
         let center = self.literal(item);
         self.require(center, item);
+        self.ports[center].list_pin = true;
         self.lists.insert(id, center);
         self.list_sites.insert(id, input);
     }

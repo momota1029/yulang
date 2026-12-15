@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashSet};
 #[derive(Default)]
 pub(in super::super) struct Store {
     bindings: HashMap<usize, Arc<Scheme>>,
-    pending: Option<(Node, Scheme)>,
+    pub(in super::super) values: HashMap<String, Arc<Scheme>>,
+    pending: Option<(Node, Option<String>, Scheme)>,
     uses: Vec<Arc<Scheme>>,
     resolved: HashMap<*const Scheme, Arc<Scheme>>,
 }
@@ -27,19 +28,27 @@ impl Store {
         !self.bindings.is_empty()
     }
 
-    pub(super) fn initializer(&mut self, item: &Node, scheme: Scheme) {
+    pub(super) fn initializer(&mut self, item: &Node, name: Option<String>, scheme: Scheme) {
         if item.kind() == K::BindingStatement && matches!(scheme.ty, Ty::Arrow(..)) {
-            self.pending = Some((item.clone(), scheme));
+            self.pending = Some((item.clone(), name, scheme));
         } else if scheme.captures.is_some() {
             self.uses.push(Arc::new(scheme));
         }
     }
 
     pub(in super::super) fn bind(&mut self, node: &Node, value: &Data, groups: &weak::Groups) {
-        if self.pending.as_ref().is_none_or(|(site, _)| site != node) {
+        if self.pending.as_ref().is_none_or(|(site, ..)| site != node) {
             return;
         }
-        let (_, mut scheme) = self.pending.take().unwrap();
+        let (_, name, mut scheme) = self.pending.take().unwrap();
+        if value.stored_key().is_none()
+            && let Some(name) = name
+        {
+            let scheme = Arc::new(scheme);
+            self.note(&scheme);
+            self.values.insert(name, scheme);
+            return;
+        }
         if let Some(key) = value.stored_key()
             && !self.bindings.contains_key(&key)
         {
@@ -68,13 +77,13 @@ impl Store {
 
     // Include unused declarations and closed roots. A consumer may
     // constrain a producer that was visited much earlier in the file.
-    pub(in super::super) fn finish(&mut self, site: &Node, public: &[(String, Data)]) -> Check<()> {
+    pub(in super::super) fn finish(&mut self, site: &Node, public: &exports::Public) -> Check<()> {
         if self.uses.is_empty() {
             return Ok(());
         }
         let wanted: HashSet<_> = public
             .iter()
-            .filter_map(|(_, v)| self.original(v).map(Arc::as_ptr))
+            .filter_map(|(_, v)| v.as_ref().map(Arc::as_ptr))
             .collect();
         let mut g = Graph::default();
         let mut exports = Vec::new();
@@ -87,7 +96,8 @@ impl Store {
             let displays = g.displays.len();
             // Only the obligations of a closed expression escape.
             // Its result is consumed in the original graph.
-            if !matches!(s.ty, Ty::Arrow(..))
+            if !wanted.contains(&Arc::as_ptr(s))
+                && !matches!(s.ty, Ty::Arrow(..))
                 && s.arithmetic.is_empty()
                 && s.elements.is_empty()
                 && s.displays.is_empty()
@@ -159,17 +169,21 @@ impl Store {
         Ok(())
     }
 
-    fn original<'a>(&'a self, value: &'a Data) -> Option<&'a Arc<Scheme>> {
+    pub(in super::super) fn original<'a>(
+        &'a self,
+        key: &str,
+        value: &'a Data,
+    ) -> Option<&'a Arc<Scheme>> {
         self.binding(value)
+            .or_else(|| self.values.get(key))
             .or_else(|| value.row_definition()?.inferred.get())
     }
 
-    pub(in super::super) fn public(&self, value: &Data) -> Option<Arc<Scheme>> {
-        let s = self.original(value)?;
+    pub(in super::super) fn public(&self, s: Arc<Scheme>) -> Option<Arc<Scheme>> {
         if s.captures.is_some() || s.stored.is_some() {
-            self.resolved.get(&Arc::as_ptr(s)).cloned()
+            self.resolved.get(&Arc::as_ptr(&s)).cloned()
         } else {
-            Some(s.clone())
+            Some(s)
         }
     }
 }

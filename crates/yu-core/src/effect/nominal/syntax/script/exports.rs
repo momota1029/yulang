@@ -1,8 +1,6 @@
-//! An optional view of already checked declarations. A projection always
-//! refers to the binding at its declaration, before subsequent shadowing.
-//! Open schemes retain correlations before specialization. For declarations
-//! outside this fragment, report only what the closed compiler retained.
-use super::super::{binders, branch::recursion::Library};
+//! §7.1. Keep the resolved declaration order. Inspection and execution
+//! share the same schemes, including after the module closes weak ports.
+use super::super::binders;
 use super::*;
 
 pub type Types = Vec<(String, Option<String>)>;
@@ -33,16 +31,6 @@ pub(in super::super) fn public_name(
     }
 }
 
-pub(in super::super) enum Projection {
-    Scalar(Base),
-    Slot(usize),
-    Function(usize),
-    Open(Arc<Scheme>),
-    Tuple(Vec<Projection>),
-    Record(Vec<(String, Projection)>),
-    Unknown,
-}
-
 pub(in super::super) fn public(item: &Node) -> bool {
     item.kind() == K::BindingStatement
         && item.first_child().is_some_and(|header| {
@@ -69,100 +57,22 @@ pub(super) fn snapshot(item: &Node, env: &Env, public: &mut Vec<(String, Data)>)
     }
 }
 
-pub(super) fn project(
-    public: Vec<(String, Data)>,
-    library: &Library,
+pub(super) type Public = Vec<(String, Option<Arc<Scheme>>)>;
+
+pub(super) fn finish(
+    public: Public,
     stored: &rows::Store,
-) -> Vec<(String, Projection)> {
-    public
-        .into_iter()
-        .map(|(name, value)| {
-            let p = match &value {
-                _ if let Some(s) = stored.public(&value) => Projection::Open(s),
-                Data::Function(f) => library
-                    .entry(&name, &f.body)
-                    .map_or(Projection::Unknown, Projection::Function),
-                _ => Projection::value(&value, &mut 4096),
-            };
-            (name, p)
-        })
-        .collect()
-}
-
-impl Projection {
-    fn value(v: &Data, remaining: &mut usize) -> Self {
-        // A shared product can describe exponentially many displayed leaves.
-        if *remaining == 0 {
-            return Self::Unknown;
+    mut report: Option<&mut Types>,
+) -> Vec<(String, Arc<Scheme>)> {
+    let mut inferred = Vec::with_capacity(public.len());
+    for (name, slot) in public {
+        let scheme = slot.and_then(|s| stored.public(s));
+        if let Some(types) = report.as_deref_mut() {
+            types.push((name.clone(), scheme.as_ref().map(ToString::to_string)));
         }
-        *remaining -= 1;
-        match v {
-            Data::Scalar(b, _) => Self::Scalar(*b),
-            Data::Inferred(Expr::Read(i), _) => Self::Slot(*i),
-            Data::Tuple(items) if items.len() <= *remaining => {
-                Self::Tuple(items.iter().map(|x| Self::value(x, remaining)).collect())
-            }
-            Data::Record(None, items) if items.len() <= *remaining => {
-                let mut fields: Vec<_> = items.iter().collect();
-                fields.sort_unstable_by_key(|(key, _)| *key);
-                Self::Record(
-                    fields
-                        .into_iter()
-                        .map(|(key, v)| (key.clone(), Self::value(v, remaining)))
-                        .collect(),
-                )
-            }
-            Data::Restricted(_, x) => Self::value(x, remaining),
-            _ => Self::Unknown,
+        if let Some(s) = scheme {
+            inferred.push((name, s));
         }
     }
-
-    fn render(&self, code: &Program) -> Option<String> {
-        match self {
-            Self::Unknown => None,
-            Self::Open(s) => Some(s.to_string()),
-            Self::Scalar(b) => Some(b.name().to_owned()),
-            Self::Slot(i) => code.image().initializer_type(i.checked_sub(1)?),
-            Self::Tuple(xs) => {
-                let types = xs
-                    .iter()
-                    .map(|x| x.render(code))
-                    .collect::<Option<Vec<_>>>()?;
-                let comma = if types.len() == 1 { "," } else { "" };
-                Some(format!("({}{comma})", types.join(", ")))
-            }
-            Self::Record(fields) => {
-                let items = fields
-                    .iter()
-                    .map(|(k, x)| Some(format!("{k}: {}", x.render(code)?)))
-                    .collect::<Option<Vec<_>>>()?;
-                Some(format!("{{{}}}", items.join(", ")))
-            }
-            Self::Function(i) => {
-                let s = code.signature(*i)?;
-                let param = match (s.forwards, s.upper == Union::ALL) {
-                    (true, true) => "'a".into(),
-                    (true, false) => format!("('a & {})", s.upper),
-                    (false, true) => "any".into(),
-                    (false, false) => s.upper.to_string(),
-                };
-                let result = if !s.forwards {
-                    s.lower.to_string()
-                } else if s.lower == Union::NEVER {
-                    "'a".into()
-                } else {
-                    format!("('a | {})", s.lower)
-                };
-                Some(format!("{param} -> {result}"))
-            }
-        }
-    }
-}
-
-pub(in super::super) fn finish(
-    report: &mut Types,
-    exports: Vec<(String, Projection)>,
-    code: &Program,
-) {
-    report.extend(exports.into_iter().map(|(name, p)| (name, p.render(code))));
+    inferred
 }

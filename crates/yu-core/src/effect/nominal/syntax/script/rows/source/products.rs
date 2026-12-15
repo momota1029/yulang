@@ -2,6 +2,7 @@
 //! component. Destructuring a value imposes a demand on that value.
 use super::super::super::product as syntax;
 use super::*;
+use crate::effect::nominal::syntax::children;
 
 pub(super) fn annotate(
     d: &Driver<'_>,
@@ -259,6 +260,32 @@ pub(super) fn bind(
 }
 
 impl Source<'_, '_> {
+    // §4.2. Reuse the very same product constraints as a local binding.
+    // Unsupported patterns do not publish partially collected names.
+    pub(super) fn declaration_ports(
+        &mut self,
+        pat: &Node,
+        value: Id,
+        now: Id,
+        slots: &mut HashMap<String, Id>,
+    ) {
+        if let Ok([head, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation]) {
+            if let Ok(ty) = one(&ann, K::TypeExpression)
+                && let Ok(name) = identifier(&head)
+                && let Some(port) = self.ascribe(value, &ty)
+            {
+                slots.insert(name, port);
+            }
+            return;
+        }
+        let mut defaults = Vec::new();
+        if bind(self.g, slots, pat, value, now, &mut defaults).is_none()
+            || self.defaults(&defaults).is_none()
+        {
+            slots.clear();
+        }
+    }
+
     pub(super) fn defaults(&mut self, defaults: &[Fallback]) -> Option<()> {
         for fallback in defaults {
             let mut src = self.scoped(&fallback.scope);

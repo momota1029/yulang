@@ -185,11 +185,16 @@ impl Driver<'_> {
                     Ok(self.types.aliases.canonical(&id).to_owned())
                 };
                 let pair = (name(&ty)?, name(&target)?);
-                if self
-                    .casts
-                    .insert(pair, (identifier(&p)?, single(&body)?))
-                    .is_some()
-                {
+                let arg = identifier(&p)?;
+                let expr = single(&body)?;
+                self.check_cast(
+                    node,
+                    &arg,
+                    &one(&ty, K::TypeExpression)?,
+                    &one(&target, K::TypeExpression)?,
+                    &expr,
+                )?;
+                if self.casts.insert(pair, (arg, expr)).is_some() {
                     return Err(error(&target, Cause::InvalidConstruction));
                 }
             }

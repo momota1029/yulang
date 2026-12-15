@@ -31,6 +31,10 @@ impl Groups {
         self.positions[key].mode
     }
 
+    pub(super) fn shared_center(&mut self) -> usize {
+        self.fresh(0, Instantiation::Shared)
+    }
+
     fn fresh(&mut self, limit: usize, mode: Instantiation) -> usize {
         let key = self.positions.len();
         self.positions.push(Position {

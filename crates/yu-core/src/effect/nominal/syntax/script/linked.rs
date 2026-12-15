@@ -5,7 +5,7 @@
 use super::super::{children, expressions::strip, modules};
 use super::*;
 
-pub(super) type Headers = Vec<Option<(Option<String>, Data)>>;
+pub(super) type Headers = Vec<Option<(Option<(String, String)>, Data)>>;
 
 // Expression and operation patterns use distinct path-tail nodes.
 // Split both at the final member, preserving the full companion path.
@@ -71,16 +71,20 @@ impl Driver<'_> {
                 .linked_literal(item)
                 .map_err(|e| link.locate(item, e))?
             {
+                self.check_root(item, Some(i))
+                    .map_err(|e| link.locate(item, e))?;
                 literal
             } else {
                 headers.push(None);
                 continue;
             };
-            let label = exports::public_name(item, &name, Some(at));
+            let key = at.binding_key(&name);
+            let label =
+                exports::public_name(item, &name, Some(at)).map(|label| (label, key.clone()));
             if let Some(f) = value.row_definition() {
                 open.push(f.clone());
             }
-            self.globals.insert(at.binding_key(&name), value.clone());
+            self.globals.insert(key, value.clone());
             headers.push(Some((label, value)));
         }
         self.infer_impl_premises()?;

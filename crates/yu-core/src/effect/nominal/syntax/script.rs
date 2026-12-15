@@ -97,7 +97,7 @@ impl Script {
         }
     }
 
-    /// Public function types in declaration order, including shared weak bindings.
+    /// Public declaration types in declaration order, including shared weak bindings.
     pub fn schemes(&self) -> &[(String, Arc<Scheme>)] {
         &self.schemes
     }
@@ -367,7 +367,6 @@ impl Prelude {
         }
         let mut group = Vec::new();
         let mut public = Vec::new();
-        let inspect = report.is_some();
         let mut headers = d.linked_headers(scope, &statements)?;
         let mut deferred = Vec::new();
         let mut initialized = false;
@@ -387,8 +386,8 @@ impl Prelude {
                 {
                     group.push(f.clone());
                 }
-                if let Some(name) = label {
-                    public.push((name, value));
+                if let Some(export) = label {
+                    public.push(export);
                 }
                 continue;
             }
@@ -420,7 +419,7 @@ impl Prelude {
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 for (name, value) in bindings {
                     if let Some(label) = exports::public_name(&item, &name, Some(at)) {
-                        public.push((label, value.clone()));
+                        public.push((label, at.binding_key(&name)));
                     }
                     d.globals.insert(at.binding_key(&name), value);
                 }
@@ -457,16 +456,18 @@ impl Prelude {
             .filter(|f| f.inferred.get().is_some())
             .map(|f| &f.body);
         d.library.complete(checked)?;
-        d.stored.finish(&root, &public)?;
-        let inferred = public
-            .iter()
-            .filter_map(|(name, value)| Some((name.clone(), d.stored.public(value)?)))
+        let public: exports::Public = public
+            .into_iter()
+            .map(|(label, key)| {
+                let scheme = d
+                    .globals
+                    .get(&key)
+                    .and_then(|value| d.stored.original(&key, value))
+                    .cloned();
+                (label, scheme)
+            })
             .collect();
-        let exposed = if inspect {
-            exports::project(public, &d.library, &d.stored)
-        } else {
-            Vec::new()
-        };
+        d.stored.finish(&root, &public)?;
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
             bindings: d.cells,
@@ -483,11 +484,8 @@ impl Prelude {
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
         }
-        if let Some(report) = report {
-            exports::finish(report, exposed, &code);
-        }
         let mut script = Script::new(code, d.steps, d.publish);
-        script.schemes = inferred;
+        script.schemes = exports::finish(public, &d.stored, report);
         script.host_sites = d.effects.host_sites;
         #[cfg(test)]
         {
@@ -665,8 +663,17 @@ impl Driver<'_> {
     }
 
     fn global_at(&self, position: Option<usize>, name: &str, site: &Node) -> Check<Option<&Data>> {
+        Ok(self.global_entry(position, name, site)?.map(|(v, _)| v))
+    }
+
+    fn global_entry(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        site: &Node,
+    ) -> Check<Option<(&Data, Option<String>)>> {
         if let Some(value) = self.bundled.local(name, site) {
-            return Ok(Some(value));
+            return Ok(Some((value, None)));
         }
         if let Some(link) = self.link
             && let Some(key) =
@@ -676,20 +683,21 @@ impl Driver<'_> {
                 .globals
                 .get(&key)
                 .or_else(|| self.bundled.imported(&key))
-                .map(Some)
+                .map(|v| Some((v, Some(key))))
                 .ok_or_else(|| error(site, Cause::BeforeInitialization(name.into())));
         }
         if let Some(key) = self.bundled.imports.named(name) {
-            return Ok(self.bundled.imported(key));
+            return Ok(self.bundled.imported(key).map(|v| (v, None)));
         }
         if let Some(value) = self.globals.get(name) {
-            return Ok(Some(value));
+            return Ok(Some((value, None)));
         }
         Ok(self
             .bundled
             .imports
             .lookup(name, site)?
-            .and_then(|key| self.bundled.imported(key)))
+            .and_then(|key| self.bundled.imported(key))
+            .map(|v| (v, None)))
     }
 }
 

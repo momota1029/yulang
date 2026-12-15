@@ -38,11 +38,6 @@ impl Library {
         Ok(self.addresses[symbol])
     }
 
-    pub fn entry(&self, name: &str, body: &Node) -> Option<usize> {
-        let address = self.addresses[self.symbol(name, body)?];
-        (address != 0).then_some(address)
-    }
-
     /// Keep checking unused definitions for which no open scheme was
     /// derived. Linking a second, monomorphic copy of an already checked
     /// body would identify independent dictionary instances. Executable

@@ -20,6 +20,7 @@ struct Port {
     arrow: Option<Arrow>,
     needs_arrow: bool,
     annotated: bool,
+    list_pin: bool,
     lower: Bound,
     upper: Option<Bound>,
     before: Vec<Id>,
@@ -811,6 +812,9 @@ impl Graph {
     fn check_bounds(&mut self) -> Option<bool> {
         for p in &mut self.ports {
             if p.upper.is_some_and(|u| p.lower.meet(u) != p.lower) {
+                if p.list_pin {
+                    self.product_error = Some(ProductError::Type);
+                }
                 return Some(false);
             }
             if p.annotated {

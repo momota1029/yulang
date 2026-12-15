@@ -76,8 +76,40 @@ impl Driver<'_> {
             }
             _ => return Ok(()),
         };
+        self.check_expression(item, position, root, None)
+    }
+
+    pub(in super::super) fn check_cast(
+        &mut self,
+        item: &Node,
+        name: &str,
+        input: &Node,
+        output: &Node,
+        body: &Node,
+    ) -> Check<()> {
+        self.check_expression(item, None, body.clone(), Some((name, input, output)))
+    }
+
+    fn check_expression(
+        &mut self,
+        item: &Node,
+        position: Option<usize>,
+        root: Node,
+        cast: Option<(&str, &Node, &Node)>,
+    ) -> Check<()> {
         let mut g = Graph::default();
         let now = g.row();
+        let mut params = HashMap::new();
+        let mut demand = None;
+        if let Some((name, input, output)) = cast {
+            let arg = g.port();
+            let result = g.port();
+            annotate_value(self, &mut g, arg, input, true).ok_or_else(|| unsupported(input))?;
+            annotate_value(self, &mut g, result, output, false)
+                .ok_or_else(|| unsupported(output))?;
+            params.insert(name.to_owned(), arg);
+            demand = Some(result);
+        }
         let mut schedule = Schedule::default();
         let locals = HashMap::new();
         let mut dots = Vec::new();
@@ -85,7 +117,7 @@ impl Driver<'_> {
             marker: None,
             d: self,
             position,
-            params: &HashMap::new(),
+            params: &params,
             locals: &locals,
             g: &mut g,
             dots: &mut dots,
@@ -94,14 +126,27 @@ impl Driver<'_> {
             owner: 0,
             schedule: &mut schedule,
         };
+        let mut bindings = HashMap::new();
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
-            source.initializer(pattern.as_ref(), &root, now)
+            source
+                .initializer(pattern.as_ref(), &root, now)
+                .inspect(|&id| {
+                    if let Some(pattern) = pattern {
+                        source.declaration_ports(&pattern, id, now, &mut bindings);
+                    }
+                })
         } else {
             source.expr(&root, now)
         };
         let result = match output {
             Some(id) => id,
+            None if cast.is_some() => {
+                return Err(schedule
+                    .invalid
+                    .or(schedule.missing)
+                    .unwrap_or_else(|| unsupported(&root)));
+            }
             None if schedule.waiting && !g.shared.is_empty() => g.port(),
             None => {
                 return match schedule.invalid {
@@ -110,17 +155,8 @@ impl Driver<'_> {
                 };
             }
         };
-        if output.is_some()
-            && self.stored.active()
-            && item.kind() == K::BindingStatement
-            && let Some(ty) = item
-                .first_child()
-                .and_then(|h| h.first_child())
-                .and_then(|p| p.children().find(|n| n.kind() == K::PatternTypeAnnotation))
-                .and_then(|a| a.first_child())
-            && let Some(Some(bound)) = result_bound(self, &ty)
-        {
-            g.require(result, bound);
+        if let Some(target) = demand {
+            g.flow(result, target);
         }
         if item.kind() == K::BindingStatement {
             g.initializer = output;
@@ -128,6 +164,14 @@ impl Driver<'_> {
         let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if let Some(err) = schedule.invalid {
             return Err(err);
+        }
+        if cast.is_some() {
+            if valid.is_none() {
+                return Err(unsupported(&root));
+            }
+            if !g.visible(now).is_empty() || g.selection_error.is_some() || !g.covered(now, &[]) {
+                return Err(mismatch(&root));
+            }
         }
         // A closed call reports the tuple arity at the use site.
         // Unsatisfiable declaration bodies keep their SCC diagnostic.
@@ -143,10 +187,29 @@ impl Driver<'_> {
             return Err(self.locate(&root, mismatch(&root)));
         }
         if valid == Some(true) {
-            if (!g.shared.is_empty() || (item.kind() == K::BindingStatement && g.is_arrow(result)))
+            let mut retained = false;
+            let mut arrow = None;
+            if let Some(at) = position.and_then(|i| self.link.map(|l| l.at(i))) {
+                for (name, port) in bindings {
+                    if g.is_arrow(port) && port == result {
+                        arrow = Some(at.binding_key(&name));
+                        continue;
+                    }
+                    g.share_list(port, &mut self.weak);
+                    if let Some(s) = g.generalize(port) {
+                        let s = Arc::new(s);
+                        self.stored.note(&s);
+                        self.stored.values.insert(at.binding_key(&name), s);
+                        retained = true;
+                    }
+                }
+            }
+            if !retained
+                && (!g.shared.is_empty()
+                    || (item.kind() == K::BindingStatement && g.is_arrow(result)))
                 && let Some(scheme) = g.generalize(result)
             {
-                self.stored.initializer(item, scheme);
+                self.stored.initializer(item, arrow, scheme);
             }
             if output.is_some() {
                 self.publish_plans(g);
@@ -296,6 +359,7 @@ fn solve_component(
         } else {
             source.expr(&f.body, *now)?
         };
+        let out = expected(d, g, out, *result);
         g.body_result(out, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
@@ -400,6 +464,36 @@ fn bind_parameter(
 
 // §4.2. The declared port is the type exposed to consumers. The
 // producer flows into it, retaining its own computation row.
+// §6.5. Direct conversions at known boundaries have distinct domain
+// and result ports. In particular, a cast is not a subtype edge.
+fn expected(d: &Driver<'_>, g: &mut Graph, value: Id, target: Id) -> Id {
+    fn name(g: &Graph, id: Id) -> Option<&str> {
+        if let Some(owner) = g.declared_owner(id) {
+            return Some(owner);
+        }
+        let b = g.receiver_bound(id);
+        let atom = b.scalars.sole_atom()?;
+        (b == Bound::scalar(atom)).then_some(atom.name())
+    }
+    if !d.casts.is_empty()
+        && let (Some(a), Some(b)) = (name(g, value), name(g, target))
+        && a != b
+        && d.casts.contains_key(&(a.into(), b.into()))
+    {
+        if let Some(atom) = Base::from_name(a) {
+            g.require(value, Bound::scalar(atom));
+        } else if let Some(layout) = d.attached.layouts.get(a).filter(|l| l.arity == 0)
+            && let Some(domain) = products::nominal(d, g, layout.id, false)
+        {
+            g.flow(value, domain);
+        } else {
+            return value;
+        }
+        return target;
+    }
+    value
+}
+
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
     let mut parts = ty.children().peekable();
     let row = parts.next_if(|p| p.kind() == K::BracketRow);
@@ -428,6 +522,18 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         g.enum_bound(id, head, bound);
     } else if let Some(item) = list_item(d, ty) {
         g.pin_list(id, item, input);
+    } else if parts.next().is_none()
+        && let Ok(name) = identifier(ty)
+        && let Some(layout) = d.attached.layouts.get(&name).filter(|l| l.arity == 0)
+    {
+        let args = g.port();
+        g.product(args, Product::new(), false);
+        let head = Head {
+            owner: Nominal::Projected(layout.id),
+            name: name.into(),
+            layout: Some(layout.clone()),
+        };
+        g.annotate_variant(id, head, args);
     } else if row.is_some() || ty.first_child().is_none() {
         if let Some(b) = result_bound(d, ty)? {
             g.annotate(id, b);
@@ -557,7 +663,7 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
 
 enum Reference<'a> {
     Global(&'a Data),
-    Constructor(Id),
+    Port(Id),
 }
 
 struct Source<'a, 'lib> {
@@ -594,8 +700,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
     // A missing computed value may become available in source order.
     // A failed path or ambiguous import cannot become a valid scheme.
     fn resolve(&mut self, name: &str, site: &Node) -> Option<Reference<'a>> {
-        match self.d.global_at(self.position, name, site) {
-            Ok(Some(value)) => Some(Reference::Global(value)),
+        match self.d.global_entry(self.position, name, site) {
+            Ok(Some((value, key))) => {
+                if let Some(s) = key.and_then(|k| self.d.stored.values.get(&k)) {
+                    return Some(Reference::Port(s.instantiate(self.g)));
+                }
+                Some(Reference::Global(value))
+            }
             Ok(None) => {
                 let key = self
                     .d
@@ -606,7 +717,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     })
                     .ok()?;
                 if let Some(key) = key {
-                    return self.constructor(key).map(Reference::Constructor);
+                    return self.constructor(key).map(Reference::Port);
                 }
                 if !self.d.lib.exports.opens_constructor(name)
                     && !self.d.lib.escapes.handlers.contains_key(name)
@@ -900,7 +1011,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         match self.resolve(name, site)? {
             Reference::Global(v) => self.global(v),
-            Reference::Constructor(f) => Some(f),
+            Reference::Port(f) => Some(f),
         }
     }
 
@@ -974,7 +1085,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn ascribe(&mut self, value: Id, ty: &Node) -> Option<Id> {
         let declared = self.g.port();
         annotate_value(self.d, self.g, declared, ty, false)?;
-        self.g.flow(value, declared);
+        let checked = expected(self.d, self.g, value, declared);
+        self.g.flow(checked, declared);
         Some(declared)
     }
 
@@ -1248,6 +1360,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             self.schedule.invalid = Some(self.d.locate(&head, e));
                         })
                         .ok()?;
+                    if let Some(s) = self.d.stored.values.get(&key) {
+                        let f = s.instantiate(self.g);
+                        return self.arguments(f, parts, now);
+                    }
                     return self.global_call(self.d.globals.get(&key)?, &head, parts, now);
                 }
             } else if !self.params.contains_key(&name)
@@ -1306,7 +1422,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
                 return match self.resolve(&name, &head)? {
                     Reference::Global(value) => self.global_call(value, &head, parts, now),
-                    Reference::Constructor(ctor) => self.arguments(ctor, parts, now),
+                    Reference::Port(ctor) => self.arguments(ctor, parts, now),
                 };
             }
         }
