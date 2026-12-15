@@ -364,3 +364,34 @@ fn use_mod_loads_the_head_and_imports_from_the_loaded_scope() {
         matches!(load("use mod math::*").err().unwrap().cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Conflict(..)))
     );
 }
+
+#[test]
+fn standard_reexports_preserve_the_original_declarations() {
+    let src = "use std::control::var::*\nuse std::control::var::*\n{\n    my $x = 1\n    &x = $x + 1\n    $x\n}";
+    assert_eq!(run(src), ["2"]);
+    assert!(
+        Prelude::load("".into())
+            .unwrap()
+            .compile_script("use std::control::var::*\n1".into())
+            .is_err()
+    );
+    assert!(compile("use std::control::var::*\nref_update::update 1").is_err());
+    assert_eq!(
+        run("mod m:\n    use std::control::var::*\n    pub n=42\nm::n"),
+        ["42"]
+    );
+    assert_eq!(
+        run("use std::data::opt::*\nuse std::data::opt::opt::*\njust 1"),
+        run("opt::just 1")
+    );
+    assert_eq!(
+        run("use std::data::result::result::*\nresult::ok 1"),
+        run("result::ok 1")
+    );
+    let mut out = Vec::new();
+    compile("use std::io::*\nuse std::io::console::*\nprintln \"a\"\nstd::io::println \"b\"")
+        .unwrap()
+        .run(&mut out, 100)
+        .unwrap();
+    assert_eq!(out, b"a\nb\n");
+}

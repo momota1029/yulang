@@ -29,7 +29,8 @@ impl Modules {
     }
 
     pub(super) fn qualified(&self, path: &str, name: &str) -> Option<&Data> {
-        self.exports.get(path)?.get(name)
+        let owner = Module::values(path).map_or(path, |(key, _)| key);
+        self.exports.get(owner)?.get(name)
     }
 
     pub(super) fn import_console(&mut self, console: Node, fmt: Node, globals: &Env) {

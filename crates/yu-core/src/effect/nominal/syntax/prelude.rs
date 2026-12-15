@@ -74,7 +74,7 @@ impl Module {
         match path {
             "std::text::str" => Some(("std::text::str", Self::Strings)),
             "std::text::config" => Some(("std::text::config", Self::Config)),
-            "std::io::console" => Some(("std::io::console", Self::Console)),
+            "std::io" | "std::io::console" => Some(("std::io::console", Self::Console)),
             _ => None,
         }
     }
@@ -115,7 +115,12 @@ impl Prelude {
     pub(super) fn already_open(&self, path: &str) -> bool {
         match path {
             "std" => true,
-            "std::prelude" => self.standard_entry,
+            // §8.5. These exports have their definitions in the Y3 prelude.
+            "std::prelude"
+            | "std::control::var"
+            | "std::data::result::result"
+            | "std::data::opt"
+            | "std::data::opt::opt" => self.standard_entry,
             "std::control::junction" => self.standard_junction,
             "std::control::nondet" => self.standard_nondet,
             "std::control::flow" => self.standard_flow,
