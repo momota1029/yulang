@@ -1,7 +1,29 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装・テスト・計測 `0f01b7145`、Lean `e7044767e`、監査 `1e9dd6512`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装・テスト・計測 `8f72de3bf`、Lean と監査 `a36044ea7`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
+
+## 構成子の合流と標準ライブラリ
+
+- [合流](../../../crates/yu-core/tests/script_rows/joins.rs)では、使う位置から
+  届く上界と各腕が供給する下界を区別した。`if b: just x else: x` は
+  `bool -> 'a -> ('a | opt 'a)`。後から `just 1` を渡すと `opt (int | opt int)`。
+  分岐の入れ替え、結果への要求、操作に閉じた変数の脱出も検査した。
+  再帰辺を独立の下界と数えた実験では `nondet::once` の表示が正しくても
+  Lean に渡す証拠が欠けた。合流をまたいで共通の構成子を伝播して修正した。
+- [result](../../../lib/std/data/result.yu) の `and_then r f` は
+  `result 'a 'b -> ('a -> ['e] 'c) -> ['e] ('c | result never 'b)`。
+  コールバックが `ok (query::get())` を返すと `result any 'a -> [query] result int 'a`。
+  [標準 enum のメソッド](../../../crates/yu-core/tests/script_modules.rs)
+  は宣言の識別子からスキームを開く。[ローカル構造体のメソッド](../../../crates/yu-core/tests/script_rows/exports.rs)
+  は直接の関数参照と同じ依存関係に加える。関数を経由して再帰する場合にも行が残る。
+- [bytes と path](../../../crates/yu-core/tests/script_text.rs) は
+  モジュールを含む宣言名を保ち、非公開のデータを呼出し側に公開しない。
+  標準モジュールの推論時も prelude が開く比較・算術・Fold を使い、
+  利用者の追加 import はキャッシュに含めない。`bytes::eq` は `list int` の
+  要素列の比較を使う。UTF-8 の文字列と連結で同じバイト列を作った結果は真、
+  順序を入れ替えた結果は偽。`concat` に `[1]` を渡す未使用の関数は、ドットでも
+  修飾名でも `InconsistentTypes` になる。可変変数を含む元のループ一般の推論は未対応。
 
 ## 遅延演算子と操作の引数
 
@@ -155,6 +177,26 @@ if p true: p 42 + 1 else: 0
 全ての式を同じ核で判定する目標にはまだ達していない。
 
 ### 制約の生成と求解が完了しない入力
+
+`8f72de3bf` でも同じ3か所に記録を入れ、受理した開発版235件で再検査した。
+記録の有無で終了状態と標準出力は全て一致した。
+
+| 記録した条件 | 前回 | 今回 |
+|---|---:|---:|
+| 式の制約生成が未完了 | 86 | 68 |
+| 式の求解が未完了 | 10 | 2 |
+| 上の双方を含む | 6 | 0 |
+| 上の少なくとも一方を含む | 90 | 70 |
+| SCC の処理後にスキーム未確定の定義を含む | 235 | 34 |
+
+前回全件に出た標準の3式は解消した。今回の34件のうち29件で式の制約生成も
+未完了だった。三つのいずれかを記録した入力は75件。
+`02_refs.yu` の可変参照、`fail (fs_err::not_found path)` などの定義が残る。
+式の求解2件は `instant_duration_debug.yu` の原文と整形版だった。
+記録されなかった160件についても、すべての判断が一つの核を経由したという
+検査にはなっていない。
+
+#### 前回の記録
 
 `0f01b7145` の別 worktree で開発版の `check --types` に一時的に記録を加え、
 基準の610件で今回の開発版が受理した235件だけを再実行した。全件で終了状態と
@@ -369,6 +411,12 @@ lake env lean --trust=0 -DwarningAsError=true Yulang/UnifiedInference.lean
 printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#print axioms Yulang.UnifiedInference.sound\n' | lake env lean --trust=0 --stdin
 ```
 
+`8f72de3bf` で整形、依存グラフ、workspace の型検査、指定2パッケージの Clippy、
+計測器の単体テスト5件が成功。`yu-core` と `yu-playground` の
+`--all-features --lib --tests -j6` は1,283件成功、失敗0件。
+既存の期待値は変更していない。Rust の `check_collector_graphs` が出力した
+Lean の検査も `--trust=0 -DwarningAsError=true` で実行した。
+
 `0f01b7145` の整形と依存関係、workspace の型検査、指定2パッケージの Clippy、
 計測器の単体テスト5件は全て成功。`yu-core` と `yu-playground` の
 `--all-features --lib --tests -j8` は1,274件成功、失敗0件。
@@ -459,3 +507,20 @@ Rust で今回追加した完全な注釈や変換境界の正しさはこの証
 `--trust=0` で通り、出力に `sorryAx` はない。この3定理と `sound` で使う公理は
 `propext` と `Quot.sound`。この証明の操作は同じ atom の受け渡しに限られ、
 今回の Rust の高階の操作を含まない。
+
+### 有限の候補と最小解の構成
+
+`a36044ea7` の [統合モデル](../../../lean/Yulang/UnifiedInference.lean) と
+`Yulang.lean` を既存の依存先と合わせて `--trust=0 -DwarningAsError=true` で
+ビルドし、同じ設定で [全体監査](../../../lean/Audit.lean) を実行した。
+出力に `sorryAx` はなく、統合モデルの16定理が使う公理は `propext` と `Quot.sound` のみ。
+
+- `checkInstance_exact` は有限の候補の判定を、矢印内の行を含めて集合による解釈と結ぶ。
+  局所変数が残れば `none`。重複や列の順序で集合の包含判定は変わらない。
+- `infer_solvable` は閉じたブロックで判定が真偽を返したとき、真であることと
+  型付けが存在することの同値を示す。結果型をあらかじめ与える必要はない。
+- `leastResult_closed` の前提は、閉じたブロックの推論結果に対して
+  `Projection.leastResult` が `some result` を返すこと。この結果に型付けがあり、
+  任意の有限深さで実行が安全で、他のすべての型付けの結果以下になる。
+  他の型付けの行に有限性を仮定しない。全入力での構成成功、Rust の構文からこの
+  モデルへの変換、今回の構成子と辞書の処理までの対応は証明していない。

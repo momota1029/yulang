@@ -1,6 +1,6 @@
-# 操作の行引数と遅延演算子の統合時の推論時間
+# 構成子の合流と標準ライブラリの推論時間
 
-2026-12-15 · `301c0cfdf` と `0f01b7145`。[全610件の比較表](timing.csv)、
+2026-12-15 · `301c0cfdf` と `8f72de3bf`。[全610件の比較表](timing.csv)、
 [計測コード](../../../tools/census/inference_time/)、[検証範囲](integration.md)。
 入口統合直後の計測は `ff1e37594` の同じパスにある。
 
@@ -17,9 +17,9 @@
 `ok_ellipsis` 10件で、計12宣言の型全体の `…` が埋まった。
 名前、順序、すでに表示されていた型、改行は一致した。
 CSV の `improvements` に行番号、名前、変更前と変更後の型を記録した。
-前回の最適化版 `5b4d64b1d` からも成功231件を維持し、
-`assert_eq_generic_public_signature.yu` の原文と整形版の省略が消えた。
-`assert` と `assert_eq` の公開型と通常実行時の遅延を調べる8件が新たに通った。
+前回の最適化版 `0f01b7145` と比べると、成功239件の公開型、成功・失敗の内訳、
+省略の件数は変わらなかった。今回、新たに型が付いた標準ライブラリの
+定義や制約生成の変化は [統合記録](integration.md) に示す。
 
 | 指標 | 基準 | 開発 | 最適化 |
 |---|---:|---:|---:|
@@ -31,11 +31,10 @@ CSV の `improvements` に行番号、名前、変更前と変更後の型を記
 
 仕様の加筆により現行の抽出器での `spec/05-effects.md` の行番号が変わった。
 計測には基準版の worktree で両 CLI に対して抽出した同一の610件を使った。
-現行の抽出でも開発235件、最適化239件が通った。
 
 開発版でのみ `file_text_with_nested_cross_file.yu` と
 `file_text_with_nested_state_var.yu` の原文と整形版が構文エラーになった。
-別の開発版で [構文解析時のスタック使用量](../../../crates/yu-syntax/src/nesting.rs)
+前回の開発版で [構文解析時のスタック使用量](../../../crates/yu-syntax/src/nesting.rs)
 を記録すると、両原文とも深さ28で267,024バイトとなり、256 KiB の上限に達した。
 プロセスのスタック上限を増やしてもパーサーの予算は変わらない。
 今回この予算は変更していない。
@@ -46,71 +45,81 @@ CSV の `improvements` に行番号、名前、変更前と変更後の型を記
 
 | 旧版 → 変更後 | 入力数 | 旧版 ms | 変更後 ms | 中央値が増加 | 試行範囲が重ならず増加 |
 |---|---:|---:|---:|---:|---:|
-| ok → ok | 194 | 59.764 | 54.162 | 49 | 24 |
-| ok → 期待した診断 | 2 | 0.296 | 0.319 | 1 | 0 |
-| ok_ellipsis → ok | 10 | 2.751 | 2.914 | 6 | 2 |
-| error → ok | 35 | 8.174 | 23.532 | 29 | 26 |
-| error → error、区間に到達 | 305 | 65.591 | 72.630 | 107 | 87 |
+| ok → ok | 194 | 54.870 | 51.219 | 56 | 32 |
+| ok → 期待した診断 | 2 | 0.305 | 0.345 | 1 | 0 |
+| ok_ellipsis → ok | 10 | 2.668 | 2.851 | 6 | 1 |
+| error → ok | 35 | 7.327 | 22.302 | 29 | 26 |
+| error → error、区間に到達 | 305 | 59.492 | 66.683 | 102 | 93 |
 | error → error、未到達 | 64 | — | — | — | — |
 
-- 両版で公開型をすべて表示できた194件の合計は9.37%減。
-  試行ごとの合計は旧版 60.028–61.103 ms、変更後 54.436–56.258 ms。
-  各入力で試行範囲が離れて短縮したもの62件、増加したもの24件、重なったもの108件。
-- 旧版で最初の経路だけで成功した22件は 0.426 ms から 3.400 ms へ増加した。
-  22件すべてで最大の増加区間は `general`。この区間には共通の driver と標準宣言の
-  準備も含み、変更後は計 3.132 ms。開いた求解が不要な入力にもこの費用がかかる。
-  準備の内訳ごとの時間は未測定。
-- 一般の経路まで進んでいた172件は 59.338 ms から 50.761 ms に減少した。
+- 両版で公開型をすべて表示できた194件の合計は6.65%減。
+  試行ごとの合計は旧版 55.250–55.602 ms、変更後 52.019–52.298 ms。
+  各入力で試行範囲が離れて短縮したもの69件、増加したもの32件、重なったもの93件。
+- 旧版で最初の経路だけで成功した22件は 0.404 ms から 3.268 ms に増加。
+  22件すべてで最大の増加区間は `general`。共通の driver と標準宣言の準備を
+  含む区間で、変更後は計 3.001 ms。準備の内訳ごとの時間は未測定。
+- 一般の経路まで進んでいた172件は 54.466 ms から 47.951 ms に減少した。
   [標準スキーム](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/library.rs)
-  を同一プロセスで再利用する場合の結果で、毎回の起動時の短縮は確認していない。
-  試行範囲が離れて増加した2件はいずれも `06_undet_once.yu`。
-  `each`、`guard` と演算を含む初期化式を同じグラフで扱い、
-  flow が16から76、include が16から36に増えた。
-- 省略が消えた10件のうち、試行範囲が離れて遅くなった2件は、生成した辞書の前提を
-  検査する `derive_generic_field.yu` と、比較・表示と遅延引数の制約を解く
-  `assert_eq_generic_public_signature.yu` の整形版。後者は flow が16から60に増えた。
+  を同一プロセスで再利用する条件で、起動時間の比較を含まない。
+  試行範囲が離れて増加した10件のうち、`06_undet_once` と `nondet_once_triple`
+  では開いたグラフへの flow が16から64、include が16から36になった。
+  省略可能なレコードの3件は既定値の依存関係を検査する `open` が増加し、
+  flow は50から56になった。`result_api` の2件と `result_propagation` は
+  標準関数の適用を含み、開いた求解はそれぞれ5回から9回、4回から7回になった。
+  `showcase` は8回から12回、`list_first_last` は4回から6回になった。
+- 省略が消えた10件で試行範囲が離れて増加したのは
+  `assert_eq_generic_public_signature.yu` の原文。比較・表示と遅延引数の
+  制約の処理を含み、flow は16から60になった。
 - 新規成功35件はファイル操作24件、表明8件、spec のレコード表示と型注釈3件。
-  以前の拒否位置から先のライブラリの読込、関数の検査、スキームの作成を含む。
-- 両版で拒否され、範囲が離れて遅くなった87件はすべて `general` で増加が最大。
-  47件は同じ診断までに開いた求解が1回（45件）または2回（2件）増えた。
-  8件は旧版で簡易経路内の診断だった。残る32件は診断が変わった。
-  全群を通じて中央値が増えても試行範囲が重なった53件は、原因を特定していない。
+  以前の拒否位置より先のライブラリの読込、関数の検査、スキームの作成を含む。
+- 両版で拒否され、試行範囲が離れて増加した93件はすべて `general` で増加が最大。
+  48件は同じ診断までに開いた求解が1回（46件）または2回（2件）増えた。
+  8件は旧版で簡易経路内の診断だった。残る37件は診断が変わった。
+  どの群でも、計数値の差だけで個々の処理が占める時間は分離できない。
+  全群のうち中央値が増えても試行範囲が重なった42件は原因を特定していない。
 
 既存の成功で試行範囲が重ならず時間が増えた入力を示す。
 
 | 入力 | 旧版 µs | 変更後 µs | 最大増加区間 | 開いた求解回数 |
 |---|---:|---:|---|---:|
-| `main__examples/06_undet_once.yu` | 315.1 | 457.4 | general | 4 → 1 |
-| `main__examples/08_types.yu` | 26.4 | 152.4 | general | 1 → 3 |
-| `main__examples/13_console.yu` | 59.8 | 141.9 | general | 0 → 2 |
-| `main__examples/realm-band-cache/main.yu` | 27.9 | 293.4 | general | 1 → 8 |
-| `main__examples/realm-band-cache/math/consts.yu` | 5.2 | 98.9 | general | 0 → 2 |
-| `main__examples/realm-band-cache/render.yu` | 19.1 | 100.9 | general | 1 → 1 |
-| `main__tests_yulang_regressions_diagnostics/derive_generic_field.yu` | 196.8 | 232.3 | general | 4 → 4 |
-| `main__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 3.5 | 270.4 | general | 0 → 3 |
-| `playground/yulang2-identity-island.yu` | 26.8 | 158.1 | general | 0 → 7 |
-| `playground/yulang2-ordinary-islands.yu` | 42.1 | 181.0 | general | 0 → 10 |
-| `spec/01-lexical__L18.yu` | 4.2 | 82.0 | general | 0 → 0 |
-| `spec/02-declarations__L150.yu` | 6.2 | 247.7 | general | 0 → 3 |
-| `spec/02-declarations__L164.yu` | 10.4 | 242.9 | general | 0 → 5 |
-| `spec/02-declarations__L88.yu` | 14.3 | 116.0 | general | 0 → 2 |
-| `spec/02-declarations__L9.yu` | 8.0 | 116.5 | general | 0 → 3 |
-| `spec/03c-control__L130.yu` | 34.2 | 129.2 | general | 0 → 0 |
-| `spec/04-types__L218.yu` | 5.1 | 82.5 | general | 0 → 0 |
-| `spec/06-roles__L488.yu` | 16.2 | 146.0 | general | 0 → 3 |
-| `spec/traps__L96.yu` | 4.2 | 87.0 | general | 0 → 0 |
-| `stripped__examples/06_undet_once.yu` | 357.1 | 414.7 | open | 4 → 1 |
-| `stripped__examples/08_types.yu` | 36.3 | 164.0 | general | 1 → 3 |
-| `stripped__examples/13_console.yu` | 38.6 | 128.1 | general | 0 → 2 |
-| `stripped__examples/realm-band-cache/math/consts.yu` | 13.8 | 120.7 | general | 0 → 2 |
-| `stripped__examples/realm-band-cache/render.yu` | 16.2 | 110.0 | general | 1 → 1 |
-| `stripped__tests_yulang_regressions_effect/assert_eq_generic_public_signature.yu` | 171.3 | 228.3 | general | 4 → 2 |
-| `stripped__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 7.4 | 230.4 | general | 0 → 3 |
+| `main__examples/06_undet_once.yu` | 311.3 | 396.0 | open | 4 → 1 |
+| `main__examples/08_types.yu` | 26.5 | 147.5 | general | 1 → 3 |
+| `main__examples/13_console.yu` | 55.0 | 134.6 | general | 0 → 2 |
+| `main__examples/realm-band-cache/main.yu` | 33.4 | 301.3 | general | 1 → 8 |
+| `main__examples/realm-band-cache/math/consts.yu` | 8.2 | 109.8 | general | 0 → 2 |
+| `main__examples/realm-band-cache/render.yu` | 19.8 | 98.5 | general | 1 → 1 |
+| `main__examples/showcase.yu` | 746.2 | 899.4 | general | 8 → 12 |
+| `main__tests_yulang_regressions_effect/assert_eq_generic_public_signature.yu` | 170.0 | 186.9 | general | 4 → 2 |
+| `main__tests_yulang_regressions_runtime/list_first_last.yu` | 391.3 | 615.8 | general | 4 → 6 |
+| `main__tests_yulang_regressions_runtime/nondet_once_triple.yu` | 328.3 | 372.8 | open | 4 → 1 |
+| `main__tests_yulang_regressions_runtime/optional_record_defaults.yu` | 262.3 | 324.6 | open | 6 → 6 |
+| `main__tests_yulang_regressions_runtime/result_api.yu` | 434.5 | 537.7 | open | 5 → 9 |
+| `main__tests_yulang_regressions_runtime/result_propagation.yu` | 263.8 | 423.3 | general | 4 → 7 |
+| `main__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 3.0 | 251.5 | general | 0 → 3 |
+| `playground/yulang2-identity-island.yu` | 21.2 | 140.4 | general | 0 → 7 |
+| `playground/yulang2-ordinary-islands.yu` | 42.2 | 188.4 | general | 0 → 10 |
+| `spec/01-lexical__L18.yu` | 3.8 | 70.6 | general | 0 → 0 |
+| `spec/02-declarations__L150.yu` | 5.4 | 205.7 | general | 0 → 3 |
+| `spec/02-declarations__L164.yu` | 12.2 | 238.3 | general | 0 → 5 |
+| `spec/02-declarations__L88.yu` | 14.5 | 109.4 | general | 0 → 2 |
+| `spec/02-declarations__L9.yu` | 8.4 | 105.5 | general | 0 → 3 |
+| `spec/03c-control__L130.yu` | 26.5 | 106.0 | general | 0 → 0 |
+| `spec/04-types__L218.yu` | 2.8 | 85.7 | general | 0 → 0 |
+| `spec/06-roles__L488.yu` | 16.3 | 117.6 | general | 0 → 3 |
+| `spec/traps__L96.yu` | 3.5 | 71.1 | general | 0 → 0 |
+| `stripped__examples/08_types.yu` | 31.0 | 154.1 | general | 1 → 3 |
+| `stripped__examples/09_optional_record_args.yu` | 308.2 | 375.0 | open | 6 → 6 |
+| `stripped__examples/13_console.yu` | 39.4 | 142.2 | general | 0 → 2 |
+| `stripped__examples/realm-band-cache/math/consts.yu` | 10.9 | 106.5 | general | 0 → 2 |
+| `stripped__examples/realm-band-cache/render.yu` | 13.7 | 128.3 | general | 1 → 1 |
+| `stripped__tests_yulang_regressions_runtime/optional_record_defaults.yu` | 315.2 | 359.7 | open | 6 → 6 |
+| `stripped__tests_yulang_regressions_runtime/result_api.yu` | 402.3 | 528.0 | open | 5 → 9 |
+| `stripped__tests_yulang_regressions_runtime/test_runner_captured_output.yu` | 6.6 | 254.6 | general | 0 → 3 |
 
 ## 計測区間と CSV の読み方
 
 前回ビルドした `301c0cfdf` のプローブと CLI 集計を再利用し、両版を今回の同じ組で再計測した。
-計測プロセスは2個、入力を比較した区間は2.43秒。ビルドと通常 CLI の集計は別計上。
+計測プロセスは2個、入力を比較した区間は2.20秒。ビルドと通常 CLI の集計は別計上。
 Linux x86_64、Core i7-12700、論理 CPU 19 に固定。Rust 1.100.1、`--release --features syntax`。
 二つのプロセスに同一入力を交互に送り、先行する版を試行ごと、入力ごとに交替した。
 各版各入力で準備1回、本計測3回。全試行で計測用バイナリの公開型またはエラーの位置と
@@ -144,7 +153,7 @@ Linux x86_64、Core i7-12700、論理 CPU 19 に固定。Rust 1.100.1、`--relea
 set -eu
 out=$(mktemp -d)
 tool=tools/census/inference_time
-python3 "$tool/build.py" "$out" 0f01b7145
+python3 "$tool/build.py" "$out" 8f72de3bf
 frozen=$(mktemp -d)
 git worktree add --detach "$frozen" 301c0cfdf
 for side in base candidate
