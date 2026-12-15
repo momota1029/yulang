@@ -1,0 +1,82 @@
+"""Build the two instrumented CLI frontends in disposable clean worktrees."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+SCRIPT = "effect/nominal/syntax/script"
+
+
+def instrument(src, original):
+    def write(path, data):
+        if path not in original:
+            original[path] = path.read_bytes() if path.exists() else None
+        path.write_text(data)
+
+    def after(name, marker, statement):
+        path = src / (name + ".rs")
+        text = path.read_text()
+        if text.count(marker) != 1:
+            raise ValueError((path, marker))
+        write(path, text.replace(marker, marker + "\n" + statement))
+
+    def timer(name, marker, phase):
+        after(name, marker, f"let _phase = crate::census_probe::enter(crate::census_probe::Phase::{phase});")
+
+    write(src / "census_probe.rs", (HERE / "probe.rs").read_text())
+    write(src.parent / "examples/census_time.rs", (HERE / "runner.rs").read_text())
+    after("lib", "pub mod effect;", "pub mod census_probe;")
+    timer(SCRIPT, "let aliases = super::aliases::Aliases::collect(&root)?;", "Ordered")
+    timer(SCRIPT, "Err(e) => return Err(e),\n        };\n        let mut d = self.driver()?;", "General")
+    timer(SCRIPT + "/rows/defaults", "pub fn solve(&mut self) -> Option<bool> {", "Open")
+    timer(SCRIPT + "/exports", "code: &Program,\n) {", "Display")
+    timer("recursive/branch/infer", ") -> Result<Vec<Profile>, Diagnostic> {", "Closed")
+    timer("recursive/branch/compile", "rows.truncate(code.len());", "Link")
+    for i, signature in enumerate([
+        "require(&mut self, i: Id, b: Bound)",
+        "flow(&mut self, from: Id, to: Id)",
+        "include(&mut self, from: Id, to: Id)",
+        "emit(&mut self, op: Operation, to: Id)",
+        "edge(&mut self, from: usize, to: usize)",
+        "require(&mut self, i: usize, upper: Union)",
+    ]):
+        name = SCRIPT + "/rows/graph" if i < 4 else "recursive/branch/infer"
+        after(name, "pub fn " + signature + " {", f"crate::census_probe::count({i});")
+
+
+def build(rev, target, out):
+    commit = subprocess.check_output(["git", "rev-parse", "--verify", rev + "^{commit}"],
+                                     cwd=REPO, text=True).strip()
+    directory = Path(tempfile.mkdtemp(prefix="yu-census-"))
+    subprocess.run(["git", "worktree", "add", "--detach", directory, commit], cwd=REPO, check=True)
+    original = {}
+    try:
+        instrument(directory / "crates/yu-core/src", original)
+        subprocess.run(["cargo", "build", "--locked", "--offline", "--release", "-j3",
+                        "--features", "syntax", "-p", "yu-core", "--example", "census_time"],
+                       env={**os.environ, "CARGO_TARGET_DIR": str(target)}, cwd=directory, check=True)
+        shutil.copy2(target / "release/examples/census_time", out)
+        out.with_suffix(".commit").write_text(commit + "\n")
+    finally:
+        for path, previous in original.items():
+            if previous is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(previous)
+        subprocess.run(["git", "worktree", "remove", directory], cwd=REPO, check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("candidate")
+    parser.add_argument("--base", default="301c0cfdf")
+    args = parser.parse_args()
+    directory = args.output.resolve()
+    directory.mkdir(exist_ok=True, parents=True)
+    for name, revision in [("base", args.base), ("candidate", args.candidate)]:
+        build(revision, directory / "build", directory / name)
