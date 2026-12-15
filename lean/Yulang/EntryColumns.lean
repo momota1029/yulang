@@ -30,20 +30,9 @@ theorem valid_iff (cols : Columns A) :
   constructor
   · rintro ⟨entries, rfl⟩
     simp [pack]
-  · obtain ⟨keys, vals⟩ := cols
-    change keys.length = vals.length → _
-    induction keys generalizing vals with
-    | nil =>
-      cases vals with
-      | nil => exact fun _ => ⟨[], rfl⟩
-      | cons => simp
-    | cons key keys ih =>
-      cases vals with
-      | nil => simp
-      | cons val vals =>
-        intro eq
-        obtain ⟨entries, h⟩ := ih vals (Nat.succ.inj eq)
-        exact ⟨(key, val) :: entries, by simp [pack] at h ⊢; exact h⟩
+  · intro h
+    exact ⟨read cols, Prod.ext (List.map_fst_zip (Nat.le_of_eq h))
+      (List.map_snd_zip (Nat.le_of_eq h.symm))⟩
 
 def write (cols : Columns A) : Option (A × A) → Columns A
   | none => cols
