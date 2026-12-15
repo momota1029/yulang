@@ -2471,7 +2471,7 @@ theorem ambientTransform_interrupt (get set stop : Key) (path : Atom)
     · simp only [Computation.bind, Computation.shallowHandle, ite_eq_right caught]
       exact congrArg (Computation.request mark payload) (funext ih)
 
-private theorem updater_bound {body : Expr n Key Atom [.arrow .atom .atom] .atom}
+private theorem callback_bound {body : Expr n Key Atom [.arrow .atom .atom] .atom}
     {annotation : CTy n Key (.arrow .atom .atom)} {e r : SetRow n Key}
     (ok : Instance (infer (α := Empty) [] (.last (.lam annotation body))) Empty.elim
       (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
@@ -2528,12 +2528,12 @@ theorem ambientTransform_exact (get set : Key) (path : Atom)
   constructor
   · intro ok
     let constant : Value n Key Atom (.arrow .atom .atom) := fun _ => .pure path
-    have both := updater_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
+    have both := callback_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
     simp only [ambientTransform_tree] at both
     refine ⟨both.1, (both.2 path).1, fun mark member => ?_⟩
     let witness : Value n Key Atom (.arrow .atom .atom) :=
       fun _ => .request mark path (fun x => .pure x)
-    have propagated := updater_bound ok witness
+    have propagated := callback_bound ok witness
       (fun _ _ _ => ⟨⟨member, fun _ => trivial⟩, fun _ => rfl⟩)
     simp only [ambientTransform_tree] at propagated
     exact (propagated.2 path).1
@@ -2555,13 +2555,13 @@ theorem ambientTransform_interrupt_exact (get set stop : Key) (path : Atom)
   constructor
   · intro ok
     let constant : Value n Key Atom (.arrow .atom .atom) := fun _ => .pure path
-    have both := updater_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
+    have both := callback_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
     simp only [ambientTransform_interrupt get set stop path _ readKey writeKey] at both
     refine ⟨both.1, (both.2 path).1, ?_⟩
     rintro mark ⟨member, outside⟩
     let witness : Value n Key Atom (.arrow .atom .atom) :=
       fun _ => .request mark path (fun x => .pure x)
-    have propagated := updater_bound ok witness
+    have propagated := callback_bound ok witness
       (fun _ _ _ => ⟨⟨member, fun _ => trivial⟩, fun _ => rfl⟩)
     simp only [ambientTransform_interrupt get set stop path _ readKey writeKey] at propagated
     have after := propagated.2 path
@@ -2602,5 +2602,107 @@ theorem ambientTransform_generalized (get set : Key) (path : Atom)
     (ambientTransform get set path)
   exact ⟨scheme, exported, fun e r =>
     (same _).trans (ambientTransform_exact get set path annotation e r)⟩
+
+/-- The resolved context in Y2's `std::text::config::load`. Its free
+function handles the answer, including the parse on success. The core
+has no eliminator for tags of an opaque atom. -/
+def configLoad (load : Key) (path : Atom) : Expr n Key Atom [.arrow .atom .atom] .atom :=
+  .letE (.request load (.lit path)) (.app (.var (.there .here)) (.var .here))
+
+theorem configLoad_tree (load : Key) (path : Atom)
+    (decode : Value n Key Atom (.arrow .atom .atom)) :
+    eval (Env.cons (.pure decode) Env.nil) (configLoad load path) =
+      .request (raw load) path (fun reply => decode (.pure reply)) := by
+  simp only [configLoad, eval, Env.cons_here, Env.cons_there, Computation.bind]
+
+/-- The decoder's latent row flows into the result without changing any
+signed occurrence. It is independent of the raw load request. -/
+theorem configLoad_exact (load : Key) (path : Atom)
+    (annotation : CTy n Key (.arrow .atom .atom)) (e r : SetRow n Key) :
+    Instance (infer (α := Empty) [] (.last (.lam annotation (configLoad load path))))
+      Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+        emptyRow) ↔ r (raw load) ∧ Included e r := by
+  constructor
+  · intro ok
+    let constant : Value n Key Atom (.arrow .atom .atom) := fun _ => .pure path
+    have read := callback_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
+    simp only [configLoad_tree] at read
+    refine ⟨read.1, fun mark member => ?_⟩
+    let witness : Value n Key Atom (.arrow .atom .atom) :=
+      fun _ => .request mark path (fun x => .pure x)
+    have propagated := callback_bound ok witness
+      (fun _ _ _ => ⟨⟨member, fun _ => trivial⟩, fun _ => rfl⟩)
+    simp only [configLoad_tree] at propagated
+    exact (propagated.2 path).1
+  · rintro ⟨read, le⟩
+    let unit := Comp.pure (Model n Key) (.base .unit)
+    let out : CoreComp n Key := (.base .unit, e)
+    let cb := Comp.pure (Model n Key) (Comp.arrow (Model n Key) unit out)
+    let get : CoreComp n Key := (.base .unit, fun mark => mark = raw load)
+    refine (closed_exact _ _).mpr ?_
+    simp only [configLoad, erase, OperationalCorrespondence.varIndex]
+    apply RecursiveEffects.Typing.lam (a := cb) (b := (.base .unit, r))
+    · apply RecursiveEffects.Typing.letComputed (a := get) (b := out)
+      · apply RecursiveEffects.Typing.request (er := emptyRow)
+        · exact .lit ⟨.refl _, fun _ h => h⟩
+        · exact .refl _
+        · exact fun _ h => h.elim False.elim (fun v => v.elim id False.elim)
+      · apply RecursiveEffects.Typing.app (a := unit) (b := out) (ef := emptyRow)
+        · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+        · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+        · exact ⟨.refl _, fun _ h => h.elim False.elim id⟩
+      · refine ⟨.refl _, ?_⟩
+        rintro mark (rfl | h)
+        · exact read
+        · exact le _ h
+    · exact ⟨.refl _, fun _ h => h⟩
+
+/-- The two raw requests of the Y2 signature, conditional on the decoder
+being assigned exactly the error row. -/
+theorem configLoad_signature (load ioErr : Key) (path : Atom)
+    (annotation : CTy n Key (.arrow .atom .atom)) (r : SetRow n Key) :
+    Instance (infer (α := Empty) [] (.last (.lam annotation (configLoad load path))))
+      Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) (fun mark => mark = raw ioErr))
+        emptyRow (.base .unit) r, emptyRow) ↔ r (raw load) ∧ r (raw ioErr) := by
+  refine (configLoad_exact load path annotation (fun mark => mark = raw ioErr) r).trans ?_
+  refine and_congr_right fun _ => ⟨fun le => le _ rfl, ?_⟩
+  rintro member _ rfl
+  exact member
+
+/-- Conditional on the decoded observations of two responses, the same
+continuation handles both. A real error response forces the raw error
+occurrence in addition to load, even when a successful answer is possible.
+The continuation of the error request remains abstract. -/
+theorem configLoad_responses (load ioErr : Key) (path good bad parsed failure : Atom)
+    (annotation : CTy n Key (.arrow .atom .atom)) (e r : SetRow n Key)
+    (decode : Value n Key Atom (.arrow .atom .atom)) (tail : Atom → Tree n Key Atom .atom)
+    (returns : decode (.pure good) = .pure parsed)
+    (raises : decode (.pure bad) = .request (raw ioErr) failure tail)
+    (allowed : TypeHolds (.arrow (.base .unit) emptyRow (.base .unit) e)
+      (.arrow .atom .atom) decode)
+    (ok : Instance (infer (α := Empty) [] (.last (.lam annotation (configLoad load path))))
+      Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+        emptyRow)) :
+    r (raw load) ∧ r (raw ioErr) ∧
+    ∃ k : Atom → Tree n Key Atom .atom,
+      eval (Env.cons (.pure decode) Env.nil) (configLoad load path) =
+        .request (raw load) path k ∧
+      k good = .pure parsed ∧ k bad = .request (raw ioErr) failure tail ∧
+      ∀ reply, eval (Env.cons (.pure decode) Env.nil)
+        (.handler load .atom (configLoad load path) (.var .here)
+          (.app (.var (.there .here)) (.lit reply))) = k reply := by
+  have bound := callback_bound ok decode allowed
+  simp only [configLoad_tree] at bound
+  have failed : Computation.AllRequests r (decode (.pure bad)) := bound.2 bad
+  rw [raises] at failed
+  refine ⟨bound.1, failed.1, _, configLoad_tree load path decode, returns, raises, ?_⟩
+  intro reply
+  have capture : Capturable [load] (raw (n := n) load) := by
+    simp [Capturable, raw]
+  simp only [eval, configLoad_tree, Computation.shallowHandle, ite_eq_left capture,
+    Env.cons_there, Env.cons_here, Computation.bind]
 
 end Yulang.UnifiedInference

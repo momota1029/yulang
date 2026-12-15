@@ -978,3 +978,27 @@ Y2 の `a58eefc31:tests/yulang/regressions/runtime/` にある
 一般化したスキームに対し、任意の `e, r` で同じ必要十分条件が成り立つ。
 ここで閉じているのはパスがリテラルになったラムダである。
 参照の field からこのラムダを取り出す操作や外側の弱い変数は扱わない。
+
+### 設定ファイルの読み込み後の継続
+
+Y2 の `a58eefc31:tests/yulang/regressions/runtime/config_load_native.yu` は同版の
+`lib/std/text/config.yu` の `load` を使う。その署名にある `file` と `io_err` の
+うち、前者の操作は [read_text](../../lib/std/io/file.yu) の `file::load` で、
+後者は `result::err` の腕での送出に対応する。
+
+§8 の式には atom のタグを調べる構文がない。従ってここで扱う式は、パスの変換後に
+`file::load path` の応答を束縛し、応答を処理する関数に渡すところまでとする。
+この関数が `read_text` の分岐と成功後の `parse` を担う。
+成功時に純粋な解析結果を返すことと、失敗時に `io_err` を要求することは、
+この関数に対する仮定である。どちらの場合も同じ継続を再開する。
+エラー送出の後を `never` として扱うこと、ホストの応答の構築や
+構成子の判別、解析結果の正しさ、設定項目の検索は対象外である。
+
+`configLoad_tree` で応答を受け取る継続を特定する。
+`configLoad_exact` で、この関数の潜在行を `e` としたとき、結果行 `r` が
+重みゼロの `load` と `e` の全出現を含むことが `infer` の具体化に必要十分と示す。
+`configLoad_signature` は `e` を重みゼロの `io_err` だけに限定した系である。
+`configLoad_responses` では、応答を処理する関数が `e` に収まり、
+前述の二つの応答が可能なら、`sound` から `load` と `io_err` の要求が
+ともに結果行に含まれることを導く。任意の応答を shallow handler の腕から
+一度渡す場合の結果も、同じ継続をその応答で再開した結果と一致する。
