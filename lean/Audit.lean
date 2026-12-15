@@ -747,6 +747,12 @@ run_cmd do
 #print axioms Yulang.FileSearch.bounded
 #print axioms Yulang.FileSearch.select_exact
 #print axioms Yulang.FileSearch.follow_exact
+#print axioms Yulang.FileSearch.trace_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.alias_slot
+#print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.link_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.resolve_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.exported
+#print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.FileModules.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleRowHeaders.projected
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleRowHeaders.sound

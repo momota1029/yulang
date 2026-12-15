@@ -70,16 +70,42 @@ theorem select_exact (parent : Path) (name : String) (path : Path) :
 
 /-- Test uniqueness before testing cycles. Once the first child has
 been entered, only public module segments are accessible. -/
-def follow (seen : List Nat) (localAccess : Bool) (parent : Path) (file : File A) :
-    List String → Option (File A)
-  | [] => some file
+def trace (seen : List Nat) (localAccess : Bool) (parent : Path) (file : File A) :
+    List String → Option (List A × File A)
+  | [] => some ([], file)
   | name :: more => do
     let pub ← file.child name
     guard (localAccess || pub)
     let path ← select disk parent name
     let next ← disk path
     guard (next.identity ∉ file.identity :: seen)
-    follow (file.identity :: seen) false path next more
+    let (frames, dest) ← trace (file.identity :: seen) false path next more
+    return (file.body :: frames, dest)
+
+def follow (seen : List Nat) (localAccess : Bool) (parent : Path) (file : File A)
+    (names : List String) : Option (File A) :=
+  (trace disk seen localAccess parent file names).map Prod.snd
+
+/-- Only declarations on the chosen path can enter the lexical environment. -/
+def Chain (seen : List Nat) (localAccess : Bool) (parent : Path) (file : File A)
+    (dest : File A) : List String → List A → Prop
+  | [], frames => frames = [] ∧ file = dest
+  | name :: more, frames =>
+    ∃ pub, file.child name = some pub ∧ (localAccess || pub) = true ∧
+    ∃ path, Unique disk parent name path ∧
+    ∃ next, disk path = some next ∧ next.identity ∉ file.identity :: seen ∧
+    ∃ rest,
+      Chain (file.identity :: seen) false path next dest more rest ∧ file.body :: rest = frames
+
+theorem trace_exact (seen : List Nat) (localAccess : Bool) (parent : Path)
+    (file dest : File A) (names : List String) (frames : List A) :
+    trace disk seen localAccess parent file names = some (frames, dest) ↔
+      Chain disk seen localAccess parent file dest names frames := by
+  induction names generalizing seen localAccess parent file frames with
+  | nil => simp [trace, Chain, eq_comm]
+  | cons name more ih =>
+    simp only [trace, Chain, bind, Option.bind_eq_some_iff, select_exact, Prod.exists]
+    simp [guard, and_assoc, ih]
 
 def Route (seen : List Nat) (localAccess : Bool) (parent : Path) (file : File A)
     (dest : File A) : List String → Prop
@@ -94,10 +120,15 @@ theorem follow_exact (seen : List Nat) (localAccess : Bool) (parent : Path)
     (file dest : File A) (names : List String) :
     follow disk seen localAccess parent file names = some dest ↔
       Route disk seen localAccess parent file dest names := by
+  simp [follow, Option.map_eq_some_iff, Prod.exists, trace_exact]
   induction names generalizing seen localAccess parent file with
-  | nil => simp [follow, Route]
+  | nil => simp [Chain, Route]
   | cons name more ih =>
-    simp only [follow, Route, bind, Option.bind_eq_some_iff, select_exact, ih]
-    simp [guard, and_assoc]
+    simp only [Chain, Route, ← ih]
+    constructor
+    · rintro ⟨_, pub, e, ok, p, u, next, hn, fresh, rest, chain, _⟩
+      exact ⟨pub, e, ok, p, u, next, hn, fresh, rest, chain⟩
+    · rintro ⟨pub, e, ok, p, u, next, hn, fresh, rest, chain⟩
+      exact ⟨_, pub, e, ok, p, u, next, hn, fresh, rest, chain, rfl⟩
 
 end Yulang.FileSearch
