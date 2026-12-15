@@ -1,6 +1,0 @@
-import Yulang.GeneralDeclarativeI65I74G06DeclaredComparison499
-
-open Yulang.GeneralDeclarativeI65.I72.G06Scope498
-
-#print axioms g06_declared_comparison_cites_only_original_compiler_leaves499
-#print axioms original_g06_declared_comparison_iff_sparse_compiler_membership499
