@@ -39,8 +39,8 @@ Y2 の文書や spec にあるが、今の Y3 で動かなかったため、ガ�
 | `with:` の中の引数なしの `impl` | `struct bag { count: int } with:` の中に `impl Size:` | 動く（`6d6ae1cbf`） |
 | 型引数付きの型への `impl` | `impl Container (box 'a):` | 動く（`6d6ae1cbf`） |
 | list 型の field | `struct bag { items: [int] }` / `items: list int` | `Syntax` / `Unsupported(TypeExpression)` |
-| 複数の値を持つ enum の variant | `enum shape:` の `rect float float`、`rect(float, float)` | `Arity` / パターン側で `Unsupported(PatternCallTail)` |
-| record を持つ enum の variant のパターン | `shape::circle { r } -> ...` | `NonExhaustiveCase` |
+| 複数の値を持つ enum の variant | `enum shape:` の `rect float float`、`rect(float, float)` | 動く（`011a395fc`） |
+| record を持つ enum の variant のパターン | `shape::circle { r } -> ...` | 動く（`011a395fc`） |
 | list のパターン | `case xs: [] -> ...; [x] -> ...` / `[x, ..] -> ...` | `InconsistentTypes` / `Syntax`（spec §3b にある形） |
 | record の項目の更新 | `my $p = { x: 1 }` の後に `&p.x = 5` | `Unsupported(IdentifierPattern)` |
 | 文字列の大小比較 | `"a" < "b"` | `InconsistentTypes` |
