@@ -4,7 +4,7 @@ use serde_json::json;
 use std::{fmt::Write, sync::Arc, time::Instant};
 use yu_core::{census_probe, effect::nominal::syntax::Prelude};
 
-fn input(depth: usize) -> Arc<str> {
+fn input(depth: usize, local: bool) -> Arc<str> {
     let mut s = String::from(
         "struct tag {text:str}
 struct token {v:str}
@@ -18,18 +18,30 @@ impl Render token int:
 impl Render (wrap 'a) int:
     type out=tag
     our t.render n = t.x.render n
-my n0 = token {v:\"yes\"}\n",
+",
     );
+    let indent = if local {
+        s.push_str("our root () =\n");
+        "    "
+    } else {
+        ""
+    };
+    writeln!(s, "{indent}my n0 = token {{v:\"yes\"}}").unwrap();
     for i in 0..depth {
-        writeln!(s, "my n{} = wrap {{x:n{i}}}", i + 1).unwrap();
+        writeln!(s, "{indent}my n{} = wrap {{x:n{i}}}", i + 1).unwrap();
     }
-    writeln!(s, "(n{depth}.render 1).text").unwrap();
+    if local {
+        writeln!(s, "    n{depth}.render 1\nroot().text").unwrap();
+    } else {
+        writeln!(s, "(n{depth}.render 1).text").unwrap();
+    }
     s.into()
 }
 
 fn main() {
+    let local = std::env::args().nth(1).as_deref() == Some("--local");
     for depth in [16, 32, 64, 128, 256] {
-        let source = input(depth);
+        let source = input(depth, local);
         for round in 0..=3 {
             let prelude = Prelude::standard().unwrap();
             let start = Instant::now();
@@ -40,7 +52,11 @@ fn main() {
             let mut row = json!({"depth":depth, "round":round, "inspect_ns":ns, "stats":stats});
             match checked {
                 Ok((program, types)) => {
-                    assert!(types.is_empty());
+                    if local {
+                        assert_eq!(types, [("root".to_string(), Some("() -> tag".to_string()))]);
+                    } else {
+                        assert!(types.is_empty());
+                    }
                     let mut trace = Vec::new();
                     let start = Instant::now();
                     let results = program.run(&mut trace, 65536).unwrap();
