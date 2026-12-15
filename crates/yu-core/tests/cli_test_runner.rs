@@ -1,0 +1,158 @@
+#![cfg(feature = "syntax")]
+//! §2.3. The CLI runs one checked root at a time, including only
+//! reachable initializers. Ordinary Script::run retains source order.
+use std::{
+    fs,
+    io::Write,
+    process::{Command, Output, Stdio},
+};
+use yu_core::effect::nominal::syntax::Prelude;
+
+fn cli(src: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["test", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(src.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn failure_in_the_middle_does_not_stop_or_mix_bindings() {
+    let out = cli(r#"println "OUTSIDE"
+mod test output:
+    my passing = { println "PASSING TEST OUTPUT"; assert true }
+    my failing = { println "FAILING TEST OUTPUT"; assert false }
+    my later = { println "LATER OUTPUT"; assert true }
+mod test:
+    my last = { println "LAST"; builtin::abort "stopped" }"#);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"test result: 2 passed; 2 failed\n");
+    let text = String::from_utf8(out.stderr).unwrap();
+    let (first, last) = text.split_once("FAIL <test#2>::last\n").unwrap();
+    assert!(first.starts_with("FAIL output::failing\nassertion failure [yulang.assertion-failed]"));
+    assert!(first.contains("--> line 4, column 5"));
+    assert!(first.ends_with("  captured stdout:\n    FAILING TEST OUTPUT\n"));
+    assert!(last.starts_with("runtime error: stopped\n"));
+    assert!(last.ends_with("  captured stdout:\n    LAST\n"));
+    for hidden in ["OUTSIDE", "PASSING TEST OUTPUT", "LATER OUTPUT"] {
+        assert!(!text.contains(hidden), "{text}");
+    }
+}
+
+#[test]
+fn every_case_replays_its_resolved_initializers_once_in_source_order() {
+    let src = r#"my unrelated = {println "unrelated"; assert false}
+mod test group:
+    my x = { println "x"; 1 }
+    my f x = x + 1
+    my a = {println "a"; assert (f 1 == 0)}
+    my y = {println "y"; x}
+    my z = {println "z"; assert (x + y == 1)}
+    my lookup n = if n == 0: y else: lookup (n-1)
+    my c = assert (lookup 2 == 0)
+"#;
+    let suite = Prelude::standard()
+        .unwrap()
+        .compile_tests_at(src.into(), None)
+        .unwrap();
+    let mut results = Vec::new();
+    suite.run(50, |case, result, log| {
+        results.push((
+            case.name.clone(),
+            result.is_ok(),
+            String::from_utf8(log.to_vec()).unwrap(),
+        ))
+    });
+    assert_eq!(
+        results,
+        [
+            ("group::x".into(), true, "x\n".into()),
+            ("group::f".into(), true, "".into()),
+            ("group::a".into(), false, "a\n".into()),
+            ("group::y".into(), true, "x\ny\n".into()),
+            ("group::z".into(), false, "x\ny\nz\n".into()),
+            ("group::lookup".into(), true, "".into()),
+            ("group::c".into(), false, "x\ny\n".into()),
+        ]
+    );
+}
+
+#[test]
+fn test_names_and_imported_dependencies_follow_the_module_graph() {
+    let dir = std::env::temp_dir().join(format!("yu-cli-tests-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("main.yu");
+    fs::write(
+        &path,
+        r#"mod helper;
+mod test user:
+    use helper::x
+    my imported = assert (x == 0)
+    my path = assert (helper::y == 0)
+    my local = {my x = 1; assert (x == 0)}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("helper.yu"),
+        r#"pub x = { println "x"; 3 }
+pub y = { println "y"; 4 }
+mod test own:
+    my private = assert (y == 0)
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .arg("test")
+        .arg(&path)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.stdout, b"test result: 0 passed; 4 failed\n", "{text}");
+    let failures: Vec<_> = text.split("FAIL ").skip(1).collect();
+    assert_eq!(failures.len(), 4);
+    for (failure, (name, log)) in failures.iter().zip([
+        ("helper::own::private", "y"),
+        ("user::imported", "x"),
+        ("user::path", "y"),
+    ]) {
+        assert!(failure.starts_with(name));
+        assert_eq!(
+            failure.split_once("  captured stdout:\n").unwrap().1,
+            format!("    {log}\n")
+        );
+    }
+    assert!(failures[3].starts_with("user::local"));
+    assert!(!failures[3].contains("captured stdout"));
+}
+
+#[test]
+fn success_is_quiet_and_compile_errors_precede_the_summary() {
+    for (src, expected) in [
+        ("println \"ignore\"", "test result: 0 passed; 0 failed\n"),
+        (
+            "mod test ok:\n    my helper x = x\n    my yes = {println \"ignore\"; assert (helper true)}",
+            "test result: 2 passed; 0 failed\n",
+        ),
+    ] {
+        let out = cli(src);
+        assert!(out.status.success(), "{:?}", out.stderr);
+        assert_eq!(out.stdout, expected.as_bytes());
+        assert!(out.stderr.is_empty());
+    }
+    let out = cli("mod test:\n    my pass = println \"hidden\"\n    my bad = unknown_name");
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown_name"));
+}

@@ -45,6 +45,8 @@ mod rows;
 pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, Scheme};
 mod rule;
+mod test_runner;
+pub use test_runner::{TestBinding, TestSuite};
 pub(super) mod text;
 mod weak;
 #[cfg(test)]
@@ -201,7 +203,7 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
     ) -> Result<Script, Diagnostic> {
-        self.compile_reporting(text, file, test, None)
+        self.compile_reporting(text, file, test, None, None)
     }
 
     /// Render available public types from the same compilation as the image.
@@ -215,7 +217,7 @@ impl Prelude {
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Types), Diagnostic> {
         let mut report = Vec::new();
-        let script = self.compile_reporting(text, file, false, Some(&mut report))?;
+        let script = self.compile_reporting(text, file, false, Some(&mut report), None)?;
         Ok((script, report))
     }
 
@@ -225,6 +227,7 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
         report: Option<&mut Types>,
+        mut tests: Option<&mut test_runner::Plan>,
     ) -> Result<Script, Diagnostic> {
         let super::surface::Surface {
             root,
@@ -236,11 +239,16 @@ impl Prelude {
             config,
             testing,
         } = self.surface(text)?;
-        let link = root
+        let mut link = root
             .children()
             .any(super::modules::needs_link)
             .then(|| super::modules::Link::collect(self, &root, file, test))
             .transpose()?;
+        if tests.is_some()
+            && let Some(link) = &mut link
+        {
+            link.trace_tests();
+        }
         let aliases = super::aliases::Aliases::collect(&root)?;
         let mut d = self.driver()?;
         self.prepare_interfaces()?;
@@ -436,6 +444,9 @@ impl Prelude {
                 continue;
             }
             d.define_group(&mut group)?;
+            if let Some(plan) = tests.as_deref_mut() {
+                plan.start(i, &mut d.steps);
+            }
             d.check_root(&item, position)
                 .map_err(|e| d.locate(&item, e))?;
             if matches!(
@@ -471,6 +482,9 @@ impl Prelude {
                 cast_headers.next().unwrap().validate(&mut d, &item)?;
             } else {
                 d.declare(&item)?;
+            }
+            if let Some(plan) = tests.as_deref_mut() {
+                plan.end(i, &mut d.steps);
             }
         }
         d.define_group(&mut group)?;
@@ -529,6 +543,9 @@ impl Prelude {
             .map_err(|e| error(&d.library.sites[e.function], Cause::Branch(e.error)))?;
         if !code.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
             return Err(mismatch(&root));
+        }
+        if let (Some(plan), Some(link)) = (tests, &link) {
+            plan.finish(link);
         }
         let mut script = Script::new(code, d.steps, d.publish);
         script.schemes = exports::finish(public, &d.stored, report);

@@ -24,6 +24,14 @@ pub(super) struct Link {
     sources: Vec<(Node, std::sync::Arc<Path>)>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
+    // Test modules are deliberately not installed as public namespaces.
+    test_modules: Vec<(usize, String)>,
+    test_reads: Option<Box<TestReads>>,
+}
+
+struct TestReads {
+    positions: HashMap<String, usize>,
+    edges: std::cell::RefCell<Vec<Vec<usize>>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -131,6 +139,47 @@ impl Link {
             }
         }
         Ok(link)
+    }
+
+    // Record the same resolved keys as the compiler. In particular a
+    // qualified access or an alias may refer to a shadowed declaration.
+    pub fn trace_tests(&mut self) {
+        self.test_reads = Some(Box::new(TestReads {
+            positions: (0..self.items.len())
+                .map(|i| (self.at(i).key(), i))
+                .collect(),
+            edges: std::cell::RefCell::new(vec![Vec::new(); self.items.len()]),
+        }));
+    }
+
+    pub fn test_edges(&self) -> Vec<Vec<usize>> {
+        self.test_reads.as_ref().unwrap().edges.take()
+    }
+
+    pub fn test_cases(&self) -> Vec<(usize, String, Node)> {
+        let mut cases = Vec::new();
+        for (owner, label) in &self.test_modules {
+            let frame = &self.scopes[*owner];
+            let mut path = vec![label.as_str()];
+            let mut parent = frame.parent;
+            while let Some(i) = parent {
+                let scope = &self.scopes[i];
+                if let Some((name, _)) = &scope.segment {
+                    path.push(name);
+                }
+                parent = scope.parent;
+            }
+            path.reverse();
+            let path = path.join("::");
+            let start = cases.len();
+            for (name, ids) in &frame.local {
+                for &id in ids {
+                    cases.push((id, format!("{path}::{name}"), self.items[id].clone()));
+                }
+            }
+            cases[start..].sort_unstable_by_key(|case| case.0);
+        }
+        cases
     }
 
     pub fn stream<'a>(link: Option<&'a Link>, root: &'a Node) -> impl Iterator<Item = Node> + 'a {
@@ -330,6 +379,15 @@ impl At<'_> {
         }
     }
 
+    fn resolved(self, key: String) -> String {
+        if let Some(reads) = &self.link.test_reads
+            && let Some(&id) = reads.positions.get(&key)
+        {
+            reads.edges.borrow_mut()[self.position].push(id);
+        }
+        key
+    }
+
     pub fn lookup(self, name: &str, site: &Node) -> Result<Option<String>, Diagnostic> {
         let mut scope = Some(self.link.owners[self.position]);
         while let Some(i) = scope {
@@ -340,11 +398,11 @@ impl At<'_> {
                     .link
                     .local_key(ids, k, Some(self.position), name, false)
                 {
-                    return Ok(Some(key));
+                    return Ok(Some(self.resolved(key)));
                 }
             }
             if let Some(key) = frame.imports.lookup(name, site)? {
-                return Ok(Some(key.to_owned()));
+                return Ok(Some(self.resolved(key.to_owned())));
             }
             scope = frame.parent;
         }
@@ -365,7 +423,7 @@ impl At<'_> {
             .exported
             .get(&name)
             .ok_or_else(|| error(last, Cause::Unknown(name)))?;
-        Ok(self.link.at(*id).key())
+        Ok(self.resolved(self.link.at(*id).key()))
     }
 }
 
@@ -411,6 +469,14 @@ impl Loader<'_> {
                         continue;
                     }
                     let name = if is_test {
+                        // Number all test modules in discovery order, as
+                        // Y2 discover_test_modules does for anonymous ones.
+                        let ordinal = self.link.test_modules.len() + 1;
+                        let label = tokens(&node)
+                            .find(|t| t.kind() == K::Identifier)
+                            .map(|t| t.text().to_owned())
+                            .unwrap_or_else(|| format!("<test#{ordinal}>"));
+                        self.link.test_modules.push((self.link.scopes.len(), label));
                         None
                     } else {
                         Some(identifier(&node)?)

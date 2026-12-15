@@ -10,7 +10,7 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError},
 };
 
-fn run() -> Result<(), String> {
+fn run() -> Result<ExitCode, String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
     let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types] FILE | yulang test FILE";
@@ -94,19 +94,14 @@ fn run() -> Result<(), String> {
     };
     let prelude = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
     let text: std::sync::Arc<str> = text.into();
-    let (script, report) = if types {
-        prelude.inspect_at(text.clone(), file)
-    } else {
-        prelude
-            .compile_at(text.clone(), file, mode.as_deref() == Some("test"))
-            .map(|s| (s, Vec::new()))
-    }
-    .map_err(|e| {
+    let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
         let source = e.source.as_deref().unwrap_or(source);
         let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
         if mode.as_deref() == Some("run") && matches!(e.cause, Cause::UnresolvedMethod(_)) {
             let location = e.excerpt(&text).unwrap_or(at);
-            return format!("compile error [yulang.unresolved-method]: no role implementation satisfies this method call\n{location}\nhint: add or import an impl for the receiver type, or call a method supported by that value");
+            return format!(
+                "compile error [yulang.unresolved-method]: no role implementation satisfies this method call\n{location}\nhint: add or import an impl for the receiver type, or call a method supported by that value"
+            );
         }
         match e.shape {
             Some(detail) if mode.as_deref() == Some("run") => format!(
@@ -115,12 +110,26 @@ fn run() -> Result<(), String> {
             Some(detail) => format!("detail: {detail}\n{at}"),
             None => at,
         }
-    })?;
+    };
+    if mode.as_deref() == Some("test") {
+        let suite = prelude
+            .compile_tests_at(text.clone(), file)
+            .map_err(diagnostic)?;
+        return Ok(test(suite));
+    }
+    let (script, report) = if types {
+        prelude.inspect_at(text.clone(), file)
+    } else {
+        prelude
+            .compile_at(text.clone(), file, false)
+            .map(|s| (s, Vec::new()))
+    }
+    .map_err(diagnostic)?;
     if mode.as_deref() == Some("check") {
         for (name, ty) in report {
             println!("{name}: {}", ty.as_deref().unwrap_or("…"));
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let result = script
         .run_with_host(
@@ -128,21 +137,60 @@ fn run() -> Result<(), String> {
             depth.unwrap_or(65_536),
             host.unwrap_or_default(),
         )
-        .map_err(|e| match e {
-            RunError::Abort(msg) => msg.to_string(),
-            RunError::Io(e) => e.to_string(),
-            RunError::Timeout => "call depth exceeded (adjust with --depth N)".into(),
-            RunError::InvalidImage => "invalid code image".into(),
-        })?;
+        .map_err(runtime_error)?;
     if print {
         println!("run roots [{}]", result.join(", "));
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
+}
+
+fn runtime_error(e: RunError) -> String {
+    match e {
+        RunError::Abort(msg) => msg.to_string(),
+        RunError::Io(e) => e.to_string(),
+        RunError::Timeout => "call depth exceeded (adjust with --depth N)".into(),
+        RunError::InvalidImage => "invalid code image".into(),
+    }
+}
+
+fn test(suite: yu_core::effect::nominal::syntax::script::TestSuite) -> ExitCode {
+    let mut passed = 0;
+    let mut failed = 0;
+    suite.run(65_536, |binding, outcome, out| {
+        let Err(error) = outcome else {
+            passed += 1;
+            return;
+        };
+        failed += 1;
+        eprintln!("FAIL {}", binding.name);
+        match error {
+            RunError::Abort(message) if &*message == "assertion failed" => {
+                eprintln!("assertion failure [yulang.assertion-failed]: {message}")
+            }
+            RunError::Abort(message) if message.starts_with("assertion failed: ") => {
+                eprintln!("assertion failure [yulang.assertion-equality-failed]: {message}")
+            }
+            error => eprintln!("runtime error: {}", runtime_error(error)),
+        }
+        eprintln!("{}", binding.excerpt());
+        if !out.is_empty() {
+            eprintln!("  captured stdout:");
+            for line in String::from_utf8_lossy(out).lines() {
+                eprintln!("    {line}");
+            }
+        }
+    });
+    println!("test result: {passed} passed; {failed} failed");
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status,
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE
