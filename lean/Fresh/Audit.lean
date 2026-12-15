@@ -209,6 +209,9 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Composition.Stage.forwards
 #print axioms Fresh.Effect.ScriptRows.Composition.Stage.order
 #print axioms Fresh.Effect.ScriptRows.Composition.Stage.graph_exact
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Probe.exact
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Probe.certified
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Probe.no_self_support
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap
