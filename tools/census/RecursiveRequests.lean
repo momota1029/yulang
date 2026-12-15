@@ -5,7 +5,7 @@ Key zero denotes ticks::ask. Every input path is observed through its
 last request, including the payload after the final supplied answer. -/
 open Yulang.Directed Yulang.OperationalTyping Yulang.UnifiedInference
 open RecursiveExecution (run infer)
-open RecursiveExecution.Stream (program decls)
+open RecursiveExecution.Stream (program decls protocol)
 open PartialEvaluation (Result)
 
 private def collect : List Nat → Result 1 Nat Nat .atom → Option (List Nat)
@@ -17,7 +17,7 @@ private def collect : List Nat → Result 1 Nat Nat .atom → Option (List Nat)
     | a :: rest => return payload :: (← collect rest (resume a))
 
 private def observe (start : Nat) (answers : List Nat) : Option (List Nat) := do
-  let some ⟨.atom, code, _⟩ := infer (α := Empty) decls [] [] (program 0 start) | none
+  let some ⟨.atom, code, _⟩ := infer (α := Empty) decls protocol [] [] (program 0 start) | none
   collect answers (run (answers.length + 2) Env.nil code)
 
 def main : IO Unit := do

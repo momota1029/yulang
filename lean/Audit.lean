@@ -1114,6 +1114,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.CompanionInference.sound
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.inferred
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.body_instance
+#print axioms Yulang.UnifiedInference.OperationPackets.Fits.mono
+#print axioms Yulang.UnifiedInference.OperationPackets.Protocol.lift
+#print axioms Yulang.UnifiedInference.OperationPackets.literal
+#print axioms Yulang.UnifiedInference.OperationPackets.compile_exact
+#print axioms Yulang.UnifiedInference.OperationPackets.send_bounds
+#print axioms Yulang.UnifiedInference.OperationPackets.record_send
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.has_instance
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.least
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.run_eq

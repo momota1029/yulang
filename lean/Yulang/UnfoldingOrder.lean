@@ -179,33 +179,42 @@ open InfiniteOperationalCorrespondence (CoreComp)
 open FieldInference (Layout shapes)
 open CompanionInference (ValidDecls)
 
+open OperationPackets (Interface Protocol Fits)
+
+def Admissible (σ : Interface n Key Atom) : List Atom → Trace n Key Atom A → Prop
+  | [], _ => True
+  | _ :: _, .pure _ => True
+  | v :: vs, .request m _ k =>
+    Fits (σ.output m.key) (σ.describe v) ∧ Admissible σ vs (k v)
+
 omit [DecidableEq Key] in
-theorem valid_follow (answers : List Atom) {c : CoreComp n Key}
-    {t : Result n Key Atom s} (h : PartialEvaluation.Good c t) :
-    PartialEvaluation.Good c (follow answers t) := by
+theorem valid_follow {σ : Interface n Key Atom} (answers : List Atom) {c : CoreComp n Key}
+    {t : Result n Key Atom s} (h : PartialEvaluation.Good σ c t)
+    (ok : Admissible σ answers t) :
+    PartialEvaluation.Good σ c (follow answers t) := by
   induction answers generalizing t with
   | nil => exact h
   | cons z zs ih =>
     cases t with
     | pure => exact h
-    | request => exact ih ⟨h.1.2 z, h.2 z⟩
+    | request => exact ih (h.2.2 z ok.1) ok.2
 
 /-- An unbounded observation is a node reached after finitely many
 answers at some finite unfolding. Each response may need a different
 unfolding; no uniform bound over response branches is imposed. -/
-def Observed (trace : Nat → Result n Key Atom s) (answers : List Atom)
-    (t : Result n Key Atom s) : Prop := ∃ k, follow answers (trace k) = t
+def Observed (σ : Interface n Key Atom) (trace : Nat → Result n Key Atom s) (answers : List Atom)
+    (t : Result n Key Atom s) : Prop := ∃ k, Admissible σ answers (trace k) ∧ follow answers (trace k) = t
 
-theorem observed_sound (δ : Decls n Key Atom) (Γ : List Layout) (ctx : Ctx n Key α)
+theorem observed_sound (δ : Decls n Key Atom) (p : Protocol Key Atom α) (Γ : List Layout) (ctx : Ctx n Key α)
     (src : Program n Key Atom) (out : Artifact n Key Atom Γ α)
     (ρ : α → CoreComp n Key) (c : CoreComp n Key)
     (env : Env (Result n Key Atom) (shapes Γ)) (depth : Nat)
-    (decls : ValidDecls δ) (ok : infer δ Γ ctx src = some out)
-    (typed : Instance out.scheme ρ c) (inputs : EnvRel ctx ρ env) :
-    (∀ answers t, Observed (fun k => run k env out.code) answers t → Prefix c depth t) ∧
+    (decls : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)
+    (typed : Instance out.scheme ρ c) (inputs : EnvRel (p.eval ρ) ctx ρ env) :
+    (∀ answers t, Observed (p.eval ρ) (fun k => run k env out.code) answers t → Prefix (p.eval ρ) c depth t) ∧
       LinkedDecls δ := by
-  refine ⟨?_, (sound δ Γ ctx src out ρ c env depth decls ok typed inputs).2⟩
-  rintro answers _ ⟨k, rfl⟩
-  exact prefix_of_valid c depth _ (valid_follow answers (valid δ src Γ ctx out ρ c env k ok typed inputs))
+  refine ⟨?_, (sound δ p Γ ctx src out ρ c env depth decls ok typed inputs).2⟩
+  rintro answers _ ⟨k, okAnswers, rfl⟩
+  exact prefix_of_valid c depth _ (valid_follow answers (valid δ p src Γ ctx out ρ c env k ok typed inputs) okAnswers)
 
 end Yulang.UnifiedInference.RecursiveExecution

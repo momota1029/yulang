@@ -137,6 +137,8 @@ import Yulang.CompanionInference
 import Yulang.RecursiveStream
 import Yulang.UnfoldingOrder
 import Yulang.RecursiveExecution
+import Yulang.OperationPackets
+import Yulang.PacketConstraints
 import Yulang.PartialEvaluation
 import Yulang.RecordObservation
 import Yulang.RoleInputs
