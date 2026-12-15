@@ -1,0 +1,320 @@
+file,stage,group,diagnostic,line,fragment,reason
+main__examples/yumark_lowering_plain_text_poc.yu,check,example,Syntax,3,',引用した文書 '[hello world] の先頭の引用符を読めない。
+main__examples/yumark_static_vocab_poc.yu,check,example,"UnboundRoleRow(""'e"")",89,'e,§6.1 の仕様差。render_doc の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+main__examples/yumark_typed_static_vocab_poc.yu,check,example,"UnboundRoleRow(""'e"")",14,'e,§6.1 の仕様差。render_yumark の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+main__examples/yumark_typed_structure_poc.yu,check,example,"UnboundRoleRow(""'e"")",15,'e,§6.1 の仕様差。render_yumark の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+main__examples/yumark_value_model_poc.yu,check,example,Unsupported(WhereClause),30,where 'backend: YumarkRender,原文では walk の where で Unsupported(WhereClause)。std::data::list::view_raw [1] は単独でも Unknown。join_parts と render_children の view_raw だけをリストパターンに替えた切り分け用の版は、注入の順序を含めて Y2 と標準出力が一致する。
+main__examples/yumark_value_model_poc2.yu,check,example,"UnboundRoleRow(""'e"")",31,'e,§6.1 の仕様差。render_text の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+main__tests_yulang_regressions_diagnostics/case_missing_arm_body.yu,check,diagnostics,Syntax,3,,case の腕に本体がない。
+main__tests_yulang_regressions_diagnostics/case_missing_arm_pattern.yu,check,diagnostics,Syntax,2,,case の腕に pattern がない。
+main__tests_yulang_regressions_diagnostics/case_missing_scrutinee.yu,check,diagnostics,Unsupported(CaseExpression),1,case: _ -> 1,対象のない case: を評価する式として扱えない。
+main__tests_yulang_regressions_diagnostics/catch_missing_arm_body.yu,check,diagnostics,Syntax,3,,catch の腕に本体がない。
+main__tests_yulang_regressions_diagnostics/catch_missing_arm_pattern.yu,check,diagnostics,Syntax,2,,catch の腕に pattern がない。
+main__tests_yulang_regressions_diagnostics/catch_missing_scrutinee.yu,check,diagnostics,Unsupported(CatchExpression),1,catch: value -> 1,対象のない catch: を扱えない。
+main__tests_yulang_regressions_diagnostics/catch_raw_brace_scrutinee.yu,check,diagnostics,Syntax,1,,catch の直後の { が閉じない。
+main__tests_yulang_regressions_diagnostics/derive_explicit_ambiguity.yu,check,diagnostics,"Ambiguous(""Eq"")",1,oint { value: int } derives Eq impl point: Eq,明示した Eq と derives Eq が同じ点型に重なる。
+main__tests_yulang_regressions_diagnostics/derive_invalid_target.yu,check,diagnostics,Unsupported(TypeDeclaration),1,type point = int derives Eq,型別名に derives を付けている。
+main__tests_yulang_regressions_diagnostics/derive_invalid_via_target.yu,check,diagnostics,"UnknownDeriveField { owner: ""point"", field: ""value"" }",1,value,位置型 struct に指定した via value の名前付き field がない。
+main__tests_yulang_regressions_diagnostics/derive_unknown_via_field.yu,check,diagnostics,"UnknownDeriveField { owner: ""point"", field: ""missing"" }",1,missing,via missing が指す field がない。
+main__tests_yulang_regressions_diagnostics/derive_unsatisfied_field.yu,check,diagnostics,"UnsatisfiedDerive { role: ""Eq"", owner: ""point"", field: ""value"" }",1,Eq,list str に対する Eq の辞書がない。
+main__tests_yulang_regressions_diagnostics/error_auto_up_no_from.yu,check,diagnostics,InconsistentTypes,9,[io_err],fs_err を io_err に変換する from 宣言がない。
+main__tests_yulang_regressions_diagnostics/missing_implicit_cast_ordinary.yu,check,diagnostics,InconsistentTypes,2,f(42),bool 引数に整数 42 を渡す。
+main__tests_yulang_regressions_diagnostics/missing_implicit_cast_parameter_use_site.yu,check,diagnostics,InconsistentTypes,2,f(42),if 条件から bool と制約された引数に整数 42 を渡す。
+main__tests_yulang_regressions_diagnostics/missing_index_argument.yu,check,diagnostics,Unsupported(IndexTail),1,[],添字が空。
+main__tests_yulang_regressions_diagnostics/missing_local_binding_body.yu,check,diagnostics,Unsupported(BindingStatement),1,my x,局所変数 x に右辺がない。
+main__tests_yulang_regressions_diagnostics/my_private_act_operation_catch.yu,check,diagnostics,Unsupported(BindingHeader),2,my ping: () -> unit,非公開宣言または再公開の負例。Unsupported(BindingHeader) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_act_operation_unrelated.yu,check,diagnostics,Unsupported(BindingHeader),3,my ping: () -> unit,非公開宣言または再公開の負例。Unsupported(BindingHeader) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_constructor_pattern.yu,check,diagnostics,Unsupported(PatternPathTail),3,::some,非公開宣言または再公開の負例。Unsupported(PatternPathTail) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_enum_declaration.yu,check,diagnostics,Unsupported(EnumDeclaration),2,my enum hidden = value int,非公開宣言または再公開の負例。Unsupported(EnumDeclaration) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_error_declaration.yu,check,diagnostics,Unsupported(ErrorDeclaration),2,my error hidden: failed int,非公開宣言または再公開の負例。Unsupported(ErrorDeclaration) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_module_mid_prefix.yu,check,diagnostics,"Unknown(""private"")",4,owner,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_private_module_sibling.yu,check,diagnostics,"Unknown(""hidden"")",6,owner,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_private_module_unrelated.yu,check,diagnostics,"Unknown(""hidden"")",6,owner,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_private_role_declaration.yu,check,diagnostics,Unsupported(RoleDeclaration),2,my role hidden;,非公開宣言または再公開の負例。Unsupported(RoleDeclaration) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_struct_declaration.yu,check,diagnostics,"Unknown(""hidden"")",8,::hidden,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_private_type_declaration.yu,check,diagnostics,Unsupported(TypeDeclaration),2,my type hidden = int,非公開宣言または再公開の負例。Unsupported(TypeDeclaration) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_type_unrelated.yu,check,diagnostics,Unsupported(TypeDeclaration),2,my type hidden = int,非公開宣言または再公開の負例。Unsupported(TypeDeclaration) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/my_private_use_declaration.yu,check,diagnostics,"Unknown(""value"")",11,::value,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_private_use_sibling.yu,check,diagnostics,"Unknown(""hidden"")",5,use owner::hidden,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_private_use_unrelated.yu,check,diagnostics,"Unknown(""hidden"")",5,use owner::hidden,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_private_value_unrelated.yu,check,diagnostics,"Unknown(""hidden"")",5,::hidden,外部から private な名前を参照または use する。
+main__tests_yulang_regressions_diagnostics/my_use_reexport_closure.yu,check,diagnostics,"Unknown(""hidden"")",7,pub use owner::child::hidden,非公開値の再公開を試す負例。子から親の my hidden は見えるが、所有者の外の facade からは見えない。
+main__tests_yulang_regressions_diagnostics/my_use_reexport_type_module_closure.yu,check,diagnostics,Unsupported(TypeDeclaration),2,my type hidden_type = int,非公開宣言または再公開の負例。Unsupported(TypeDeclaration) の段階で停止し、可視性の確認まで届かない。
+main__tests_yulang_regressions_diagnostics/rule_lazy_quantifier.yu,check,diagnostics,Unsupported(RuleQuantifier),1,*?,rule 内の非貪欲な *? を扱えない。
+main__tests_yulang_regressions_diagnostics/rule_rest_non_terminal.yu,check,diagnostics,Unsupported(RuleExpression),1,"rule { .. ""tail"" }",残り全体を取る .. の後にさらに文字列を要求する。
+main__tests_yulang_regressions_diagnostics/run_invalid_ref_assignment_syntax.yu,check,diagnostics,Syntax,6,"&(&doc.lines.each) = ""done: fixed""",& の直後に参照式を括弧で置く旧代入構文。
+main__tests_yulang_regressions_diagnostics/subtype_record_field.yu,check,diagnostics,"Unknown(""a"")",2,a,"{a,b} に b がない値を渡す。本文の {a: 1} は末尾コンマもない。"
+main__tests_yulang_regressions_diagnostics/subtype_tuple_arity.yu,check,diagnostics,Arity,2,"g (1, 2, 3)",二つ組を取る関数に三つ組を渡す。
+main__tests_yulang_regressions_diagnostics/subtype_tuple_cross_shape.yu,check,diagnostics,InconsistentTypes,2,f 2,tuple を求める位置に整数を渡す。
+main__tests_yulang_regressions_diagnostics/subtype_tuple_generic.yu,check,diagnostics,Arity,3,"g (id (1, 2, 3))",id が返す三つ組を二つ組として分解する。
+main__tests_yulang_regressions_diagnostics/subtype_tuple_nested.yu,check,diagnostics,Arity,2,"g ((1, 2, 3), 4)",内側の tuple の要素数が異なる。
+main__tests_yulang_regressions_diagnostics/subtype_variant_tag.yu,check,diagnostics,Syntax,2,->,some に none の腕だけがある。網羅性の前に -> で構文解析が止まる。
+main__tests_yulang_regressions_diagnostics/trailing_operator.yu,check,diagnostics,Syntax,1,+,演算子の右辺がない。
+main__tests_yulang_regressions_diagnostics/type_annotation_mismatch.yu,check,diagnostics,InconsistentTypes,1,true,int 注釈に true を与える。
+main__tests_yulang_regressions_diagnostics/unclosed_paren.yu,check,diagnostics,Syntax,2,,閉じ括弧がない。
+main__tests_yulang_regressions_diagnostics/unresolved_type_name.yu,check,diagnostics,InconsistentTypes,1,1,宣言のない missing_type を注釈に使う。
+main__tests_yulang_regressions_diagnostics/unresolved_value_name.yu,check,diagnostics,"Unknown(""missing"")",1,missing,missing が未定義。
+main__tests_yulang_regressions_diagnostics/unsupported_record_type_annotation.yu,check,diagnostics,"Unknown(""a"")",1,a,注釈の必須 b がない。右辺は末尾コンマがなく block として読まれる。
+main__tests_yulang_regressions_effect/effectful_parameter_forwarding.yu,check,effect,Unsupported(TypeDeclaration),1,type handled,旧版の type handled だけの宣言で停止。行の転送まで届かない。
+main__tests_yulang_regressions_effect/for_callback_residual_with_println.yu,check,effect,InconsistentTypes,1,sub: for i in 0: h i return 1,for i in 0 の整数に Fold がない（§3c.1）。[0] で確認すると g の検査は成功。
+main__tests_yulang_regressions_effect/sub_return_callback_public_signature.yu,check,effect,InconsistentTypes,1,sub: for i in 0: h i return 1,for i in 0 の整数に Fold がない（§3c.1）。[0] で確認すると g の検査は成功。
+main__tests_yulang_regressions_effect/sub_return_through_for_callback.yu,check,effect,InconsistentTypes,1,sub: for i in 0: h i return 1,for i in 0 の整数に Fold がない（§3c.1）。[0] で確認すると g の検査は成功。
+main__tests_yulang_regressions_runtime/ambiguous_method_error.yu,check,negative-match,"AmbiguousImpl { method: ""foo"", candidates: [(""R.foo"", 54..57), (""R.foo"", 86..89)] }",10,foo,同じ受け手の foo に二つの実装がある。
+main__tests_yulang_regressions_runtime/clock_now_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::time::clock を要求。
+main__tests_yulang_regressions_runtime/config_load_native.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/console_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::console::out を要求。
+main__tests_yulang_regressions_runtime/do_binding_state_protocol.yu,check,old-ref,InconsistentTypes,11,"my &x = with_val(1, do) &x = $x + 1 $x * 10",旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+main__tests_yulang_regressions_runtime/file_ambient_get_untouched_missing_host_io_error.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_ambient_set_untouched_missing_host_io_error.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_line_range_for_loop_native.yu,check,fixture,"Unknown(""file"")",3,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_line_view_ref_update_native.yu,check,fixture,"Unknown(""file"")",4,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_meta_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+main__tests_yulang_regressions_runtime/file_mock_public_ref_view_commit.yu,check,old-ref,InconsistentTypes,6,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+main__tests_yulang_regressions_runtime/file_mock_text_with_function_commit.yu,check,old-ref,InconsistentTypes,5,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+main__tests_yulang_regressions_runtime/file_mock_text_with_nondet_branch_buffers.yu,check,old-ref,InconsistentTypes,6,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+main__tests_yulang_regressions_runtime/file_mock_text_with_rollback_on_error.yu,check,negative-diff,InconsistentTypes,8,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+main__tests_yulang_regressions_runtime/file_native_helper_typed_failures.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_native_meta_directory.yu,check,fixture,"Unknown(""directory"")",1,directory,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_native_meta_file.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_native_meta_missing.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_native_meta_modified.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_native_protocol_load_store_meta.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_native_protocol_typed_failures.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_read_text_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+main__tests_yulang_regressions_runtime/file_read_write_at_native_result.yu,check,fixture,"Unknown(""file"")",3,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_ref_lines_each_replace_once_method_native.yu,check,fixture,"Unknown(""file"")",5,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_ref_lines_each_update_chain_native.yu,check,fixture,"Unknown(""file"")",5,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_ref_lines_each_update_chain_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+main__tests_yulang_regressions_runtime/file_ref_lines_index_chain_native.yu,check,fixture,"Unknown(""file"")",4,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_text_native_missing_typed_io_err.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_text_unscoped_native_handler_extent.yu,check,fixture,"Unknown(""file"")",3,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_text_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+main__tests_yulang_regressions_runtime/file_text_with_commit_do.yu,check,old-ref,InconsistentTypes,6,my &text = std::io::file::text_with(std::text::path::of_bytes (std::text::s,旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+main__tests_yulang_regressions_runtime/file_text_with_commit_lambda_my.yu,check,old-ref,InconsistentTypes,7,"\my &text -> my before = $text &text = before + "" scoped""",旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+main__tests_yulang_regressions_runtime/file_text_with_native_commit.yu,check,fixture,"Unknown(""file"")",3,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_text_with_native_nested_cross_file.yu,check,fixture,"Unknown(""file_a"")",1,file_a,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_text_with_native_nested_state_var.yu,check,fixture,"Unknown(""file_a"")",3,file_a,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_text_with_native_rollback_on_error.yu,check,fixture,"Unknown(""file"")",4,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_text_with_native_undet_last_write_wins.yu,check,fixture,"Unknown(""file"")",3,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+main__tests_yulang_regressions_runtime/file_value_lines_each_dot_method_lambda_native.yu,check,fixture,"Unknown(""file"")",5,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_value_lines_each_guard_replace_native.yu,check,fixture,"Unknown(""file"")",5,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_value_lines_each_replace_once_chain_native.yu,check,fixture,"Unknown(""file"")",5,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/file_write_text_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+main__tests_yulang_regressions_runtime/lambda_my_binder_state_protocol.yu,check,old-ref,Syntax,19,\,旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+main__tests_yulang_regressions_runtime/missing_record_field_error.yu,check,negative-diff,"Unknown(""a"")",1,a,b を読もうとするが、{ a: 1 } に末尾コンマがなく先に a の名前解決で止まる。
+main__tests_yulang_regressions_runtime/my_private_method_selection_deferred.yu,check,negative-match,InconsistentTypes,5,(owner::point { x: 1 }).secret,owner の外から private な secret を選択する。
+main__tests_yulang_regressions_runtime/not_callable_error.yu,check,negative-match,InconsistentTypes,1,1 2,数値 1 を関数として 2 に適用する。
+main__tests_yulang_regressions_runtime/not_record_error.yu,check,negative-match,"Unknown(""a"")",1,.a,数値 1 に field a がない。
+main__tests_yulang_regressions_runtime/parser_multiline_file_patterns_2000.yu,check,fixture,"Unknown(""file"")",53,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+main__tests_yulang_regressions_runtime/pattern_mismatch_error.yu,check,negative-diff,NonExhaustiveCase,2,2,case 1 に 2 の腕しかない。
+main__tests_yulang_regressions_runtime/record_literal_method_receiver_error.yu,check,negative-match,InconsistentTypes,3,"point { x: 1, y: 2 }.eq point { x: 1, y: 2 }",括弧で囲まない struct リテラル同士の .eq 適用が整合しない。
+main__tests_yulang_regressions_runtime/ref_str_mutating_methods_local.yu,check,old-ref,InconsistentTypes,7,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+main__tests_yulang_regressions_runtime/ref_update_local_buffer_public.yu,check,old-ref,InconsistentTypes,5,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+main__tests_yulang_regressions_runtime/subtype_fallthrough_con_to_fun.yu,check,negative-match,InconsistentTypes,2,f 2,関数を要求する位置に整数を渡す。
+main__tests_yulang_regressions_runtime/subtype_fallthrough_fun_to_con.yu,check,negative-match,InconsistentTypes,2,(\x -> x),int の位置にラムダを渡す。
+main__tests_yulang_regressions_runtime/subtype_fallthrough_polyvariant_to_con.yu,check,negative-match,InconsistentTypes,2,(:some 2),int の位置に :some の値を渡す。
+main__tests_yulang_regressions_runtime/subtype_fallthrough_record_to_fun.yu,check,negative-match,InconsistentTypes,2,f {x: 2},関数の位置に {x: 2} を渡す。
+main__tests_yulang_regressions_runtime/subtype_fallthrough_record_to_nominal.yu,check,negative-match,InconsistentTypes,3,f {x: 2},point の位置に {x: 2} を渡す。
+main__tests_yulang_regressions_runtime/subtype_fallthrough_tuple_to_con.yu,check,negative-match,InconsistentTypes,2,"f (1, 2)",int の位置に tuple を渡す。
+main__tests_yulang_regressions_runtime/unhandled_nondet_effect_error.yu,check,negative-diff,"Unhandled(Mark { parent: 4, op: 0, weight: [] })",3,"[1, 2]",each の要求を処理せず最上位へ出す。
+main__tests_yulang_regressions_runtime/unresolved_method_error.yu,check,negative-match,"UnresolvedMethod(""show"")",1,show,show を選択できない。
+main__tests_yulang_regressions_runtime/unresolved_method_no_impl_receiver_error.yu,check,negative-match,"MissingImpl { method: ""foo"", receiver: ""int"" }",4,foo,int に対する foo の実装がない。
+main__tests_yulang_yulang-adversarial-corpus/02_repeated_callback_hygiene.yu,check,adversarial,"Unhandled(Mark { parent: 5, op: 0, weight: [] })",20,tick,callback を通った tick が未処理で残る。
+main__tests_yulang_yulang-adversarial-corpus/03_parameterized_effect_capture.yu,check,adversarial,Unsupported(TypeExpression),4,int,[ask int] の型引数を捕捉許可の位置で扱えない。
+main__tests_yulang_yulang-adversarial-corpus/04_computed_scc_cycle.yu,check,adversarial,"BeforeInitialization(""b"")",3,b,a の計算が初期化前の b を参照する。
+main__tests_yulang_yulang-adversarial-corpus/05_value_restriction_closure_ref.yu,check,adversarial,InconsistentTypes,9,{ my swap = make_swapper() my old_int = swap (\x -> x + 1) my old_bo,同じ参照を閉じ込めた swap を両立しない型で使用する。
+main__tests_yulang_yulang-adversarial-corpus/07_polymorphic_recursion_termination.yu,check,adversarial,InconsistentTypes,5,"(flag, [x])",型注釈のない grow が再帰するたびに引数を list に包む。
+playground/yulang2-parameter-provenance.yu,check,playground,InconsistentTypes,7,choose 42,choose 42 を条件に使う旧診断例。
+playground/yulang2-tuple-arity.yu,check,playground,Arity,3,"pair (1, 2, 3)",pair に三つ組を渡す旧診断例。
+playground/yulang2-type-mismatch.yu,check,playground,InconsistentTypes,2,true,int に true を与える旧診断例。
+spec/01-lexical__L109.yu,check,spec,Syntax,1,pub prefix(not) 8.0.0 =,演算子の宣言列で最初の pub prefix(not) の構文を受理しない。
+spec/01-lexical__L132.yu,check,spec,Unsupported(OperatorHeader),1,nullfix (if) =,nullfix (if) の見出しを処理できない。
+spec/01-lexical__L55.yu,check,spec-name,"Unknown(""cond"")",1,cond,独立した抜粋で cond の名前を解決できない。
+spec/01-lexical__L67.yu,check,spec-name,"Unknown(""f"")",1,f,独立した抜粋で f の名前を解決できない。
+spec/01-lexical__L88.yu,check,spec-name,"Unknown(""f"")",1,f,独立した抜粋で f の名前を解決できない。
+spec/01-lexical__L97.yu,check,spec-name,"Unknown(""f"")",1,f,独立した抜粋で f の名前を解決できない。
+spec/02-declarations__L100.yu,check,spec,Unsupported(PatternFieldTail),1,.tap,通常の束縛位置で x.tap の method 見出しを処理できない。
+spec/02-declarations__L120.yu,check,spec,"Unknown(""with"")",4,with,構造体の次の with を識別子として解決しようとする。
+spec/02-declarations__L145.yu,check,spec,ModuleLoad,1,mod helper;,単独の抜粋に helper.yu が付属しない。
+spec/02-declarations__L177.yu,check,spec,Unsupported(UseTree),2,"std::core::ops::{(+), (-)}",演算子を列挙した use ツリーが未対応。
+spec/02-declarations__L206.yu,check,spec-syntax,Syntax,2,...,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/02-declarations__L253.yu,check,spec,Unsupported(UseTree),1,realm/helper::answer,realm を指定する use ツリーが未対応。
+spec/02-declarations__L39.yu,check,spec,"BeforeInitialization(""d"")",7,d,d の初期化より前に c が d を読む負例。
+spec/02-declarations__L54.yu,check,spec-name,"Unknown(""map"")",2,map,独立した抜粋で map の名前を解決できない。
+spec/02-declarations__L66.yu,check,spec,InconsistentTypes,3,[0],late を読む h の列を [0] で取り出す位置の制約が整合しない。
+spec/02-declarations__L78.yu,check,spec-name,"Unknown(""compute"")",2,compute,独立した抜粋で compute の名前を解決できない。
+spec/03-expressions__L109.yu,check,spec-name,"Unknown(""f"")",1,f,独立した抜粋で f の名前を解決できない。
+spec/03-expressions__L147.yu,check,spec-name,"Unknown(""f"")",1,f,独立した抜粋で f の名前を解決できない。
+spec/03-expressions__L180.yu,check,spec-syntax,Syntax,7,...,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/03-expressions__L218.yu,check,spec-name,"Unknown(""n"")",1,n,独立した抜粋で n の名前を解決できない。
+spec/03-expressions__L234.yu,check,spec-name,"Unknown(""cond"")",1,cond,独立した抜粋で cond の名前を解決できない。
+spec/03-expressions__L247.yu,check,spec-name,"Unknown(""n"")",1,n,独立した抜粋で n の名前を解決できない。
+spec/03-expressions__L259.yu,check,spec-name,"Unknown(""n"")",1,n,独立した抜粋で n の名前を解決できない。
+spec/03-expressions__L26.yu,check,spec-name,"Unknown(""x"")",3,x,独立した抜粋で x の名前を解決できない。
+spec/03-expressions__L269.yu,check,spec,Unsupported(CaseExpression),1,case: ok res -> res err e -> fail_page e,対象のない case: を関数として扱えない。
+spec/03-expressions__L290.yu,check,spec,Unsupported(Pattern),3,effect_pat,effect_pat の部分は説明用の pattern。
+spec/03-expressions__L303.yu,check,spec-name,"Unknown(""render"")",1,render,独立した抜粋で render の名前を解決できない。
+spec/03-expressions__L311.yu,check,spec-name,"Unknown(""map"")",1,map,独立した抜粋で map の名前を解決できない。
+spec/03-expressions__L48.yu,check,spec,Unsupported(StringLiteral),7,""""""" line1 line2""""""",三重引用符の literal で停止。
+spec/03-expressions__L64.yu,check,spec-name,"Unknown(""name"")",1,name,独立した抜粋で name の名前を解決できない。
+spec/03-expressions__L85.yu,check,spec-name,"Unknown(""x"")",1,x,独立した抜粋で x の名前を解決できない。
+spec/03b-patterns__L109.yu,check,spec,Syntax,3,,guard 付きの腕だけの負例。網羅性の検査より先に構文で停止。
+spec/03b-patterns__L118.yu,check,spec-name,"Unknown(""x"")",1,x,独立した抜粋で x の名前を解決できない。
+spec/03b-patterns__L135.yu,check,spec-name,"Unknown(""some_point"")",2,some_point,独立した抜粋で some_point の名前を解決できない。
+spec/03b-patterns__L143.yu,check,spec-name,"Unknown(""some_opt"")",2,some_opt,独立した抜粋で some_opt の名前を解決できない。
+spec/03b-patterns__L162.yu,check,spec-syntax,Syntax,1,> ...,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/03b-patterns__L175.yu,check,spec,Unsupported(PatternTypeAnnotation),2,: str,整数に str 注釈の腕を置く負例。pattern 注釈で停止。
+spec/03b-patterns__L22.yu,check,spec-name,"Unknown(""point"")",1,point,独立した抜粋で point の名前を解決できない。
+spec/03b-patterns__L42.yu,check,spec-name,"Unknown(""c"")",3,c,独立した抜粋で c の名前を解決できない。
+spec/03b-patterns__L65.yu,check,spec-name,"Unknown(""config"")",1,config,独立した抜粋で config の名前を解決できない。
+spec/03b-patterns__L87.yu,check,spec-name,"Unknown(""x"")",2,x,独立した抜粋で x の名前を解決できない。
+spec/03c-control__L165.yu,check,spec,"Unknown(""$a"")",1,&a,&a の局所参照を解決できない。
+spec/03c-control__L182.yu,check,spec-name,"Unknown(""f"")",1,f,独立した抜粋で f の名前を解決できない。
+spec/03c-control__L189.yu,check,spec-name,"Unknown(""effectful"")",1,effectful,独立した抜粋で effectful の名前を解決できない。
+spec/04-types__L114.yu,check,spec-indent,Syntax,1,"my with_port(config) = { ..config, port: 8080 }",Markdown の字下げを含む入力。共通字下げだけを外すと ok。
+spec/04-types__L143.yu,check,spec,InconsistentTypes,3,.0,位置型 struct の .0 を含む式列で型不整合。
+spec/04-types__L166.yu,check,spec-syntax,Syntax,1,...,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/04-types__L195.yu,check,spec,Syntax,5,>,enum 宣言後のコンストラクタの型表記を含む抜粋で -> を読めない。
+spec/04-types__L222.yu,check,spec,Unsupported(TypeDeclaration),1,type list 'a,名前だけの nominal 型宣言を扱えない。
+spec/04-types__L246.yu,check,spec-indent,Syntax,1,"pub r.get() = sub::sub: r.run \a -> sub::return a builtin::abort ""re",Markdown の字下げを含む入力。共通字下げだけを外すと Unsupported(PatternFieldTail)。
+spec/04-types__L274.yu,check,spec-indent,Syntax,1,"my depth(x: 'a, n: int): int = if n == 0: 1 else: depth((x, x), n -",Markdown の字下げを含む入力。共通字下げだけを外すと ok。
+spec/04-types__L28.yu,check,spec-name,"Unknown(""cond"")",1,cond,独立した抜粋で cond の名前を解決できない。
+spec/04-types__L285.yu,check,spec,"BeforeInitialization(""b"")",2,b,make b が同じ SCC の初期化前の値を要求する負例。
+spec/04-types__L61.yu,check,spec-name,"Unknown(""p"")",2,p,独立した抜粋で p の名前を解決できない。
+spec/04-types__L80.yu,check,spec-name,"Unknown(""base"")",2,base,独立した抜粋で base の名前を解決できない。
+spec/05-effects__L10.yu,check,spec,"Unhandled(Mark { parent: 5, op: 0, weight: [] })",4,flip,flip::coin を使用したまま handler がない。
+spec/05-effects__L114.yu,check,spec-name,"Unknown(""ask"")",2,ask,独立した抜粋で ask の名前を解決できない。
+spec/05-effects__L129.yu,check,spec-name,"Unknown(""console"")",1,console,独立した抜粋で console の名前を解決できない。
+spec/05-effects__L201.yu,check,spec-name,"Unknown(""log"")",3,log,独立した抜粋で log の名前を解決できない。
+spec/05-effects__L22.yu,check,spec,Unsupported(WhereClause),5,where 'b: Display,操作に付いた where 節を扱えない。
+spec/05-effects__L258.yu,check,spec,Unsupported(ActDeclaration),4,"act local = original with: our label = ""local""",act の複製と with を同時に扱えない。
+spec/05-effects__L271.yu,check,spec,Unsupported(BindingHeader),2,my helper =,act 内の私有の値 helper を操作として解釈できない。
+spec/05-effects__L284.yu,check,spec,Unsupported(BindingHeader),2,my helper () =,act 内の私有の関数 helper を操作として解釈できない。
+spec/05-effects__L297.yu,check,spec,Unsupported(TypeExpression),2,path,error の payload の path 型で停止。
+spec/05-effects__L94.yu,check,spec-name,"Unknown(""flip"")",1,flip,独立した抜粋で flip の名前を解決できない。
+spec/06-roles__L152.yu,check,spec-syntax,Syntax,1,impl Display (list 'a): where 'a: Display // 良い: 'a は list 'a より小,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/06-roles__L167.yu,check,spec-indent,Syntax,1,impl Wrap (list 'a) where Container 'a: type out = list 'a::item // は次の表,"Markdown の字下げを含む入力。共通字下げだけを外すと Unknown(""list"")。"
+spec/06-roles__L177.yu,check,spec-indent,Syntax,2,"impl Wrap (list 'a) where Container('a, item = 'b): type out = list 'b /","Markdown の字下げを含む入力。共通字下げだけを外すと Unknown(""list"")。"
+spec/06-roles__L188.yu,check,spec-indent,Syntax,1,"impl R (list 'a) where R('a, out = 'b): type out = list 'b","Markdown の字下げを含む入力。共通字下げだけを外すと Unknown(""list"")。"
+spec/06-roles__L199.yu,check,spec-syntax,Syntax,1,impl Container (list 'a): type item = 'a impl Wrap (list 'a) where Conta,字下げを外しても構文で停止。複数の impl の関係を示す記述。
+spec/06-roles__L213.yu,check,spec-syntax,Syntax,1,"impl W (list 'x) 'y 'm: where 'y: C('m, item = 'u) // C は 'm が分かるまで保",字下げを外しても構文で停止。複数の impl の関係を示す記述。
+spec/06-roles__L228.yu,check,spec-indent,Syntax,1,impl P (pair 'a 'c): where 'a: R(out = 'b) type out = int im,"Markdown の字下げを含む入力。共通字下げだけを外すと Unknown(""pair"")。"
+spec/06-roles__L244.yu,check,spec-syntax,Syntax,1,impl Make (list 'a) (list 'u): where 'u: Hold type out = list 'a,字下げを外しても構文で停止。複数の impl の関係を示す記述。
+spec/06-roles__L266.yu,check,spec-indent,Syntax,1,my sq2 a b = a * b + a * b,Markdown の字下げを含む入力。共通字下げだけを外すと ok。
+spec/06-roles__L273.yu,check,spec-syntax,Syntax,1,impl Start (list 'a): where 'a: R(out = int) where 'a: R imp,字下げを外しても構文で停止。複数の impl の関係を示す記述。
+spec/06-roles__L286.yu,check,spec-syntax,Syntax,1,"impl P int: where R(out = int), R(out = :tick int) impl R: t",字下げを外しても構文で停止。複数の impl の関係を示す記述。
+spec/06-roles__L312.yu,check,spec-name,"Unknown(""x"")",1,x,独立した抜粋で x の名前を解決できない。
+spec/06-roles__L321.yu,check,spec,"Unknown(""get"")",2,.get,&n.get の get が解決されない。
+spec/06-roles__L330.yu,check,spec-indent,Syntax,1,my x = if c: 1 else: user_id_value // int | user_id x.add 2,"Markdown の字下げを含む入力。共通字下げだけを外すと Unknown(""c"")。"
+spec/06-roles__L360.yu,check,spec,InconsistentTypes,1,1,user_id への変換が抜粋内にない。
+spec/06-roles__L371.yu,check,spec-name,"Unknown(""c"")",1,c,独立した抜粋で c の名前を解決できない。
+spec/06-roles__L379.yu,check,spec-name,"Unknown(""c"")",1,c,独立した抜粋で c の名前を解決できない。
+spec/06-roles__L394.yu,check,spec-syntax,Syntax,1,struct box 'a { value: 'a } cast(x: box 'a): 'a = x.value // OK:,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/06-roles__L408.yu,check,spec,Unsupported(TypeExpression),1,user_id -> int,user_id を入力とする関数の型を解決できない。
+spec/06-roles__L416.yu,check,spec-name,"Unknown(""id_value"")",1,id_value,独立した抜粋で id_value の名前を解決できない。
+spec/06-roles__L424.yu,check,spec-syntax,Syntax,1,impl W (:{tick 'a}) 'b: type anchor = 'a type out = :{tick 'b},字下げを外しても構文で停止。複数の impl の関係を示す記述。
+spec/06-roles__L43.yu,check,spec-syntax,Syntax,6,...,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/06-roles__L437.yu,check,spec-indent,Syntax,1,impl W (list 'u): where 'u: Hold type out = {x: int} impl Pi,"Markdown の字下げを含む入力。共通字下げだけを外すと Unknown(""list"")。"
+spec/06-roles__L451.yu,check,spec-syntax,Syntax,1,impl P (Foo 'x 'y): where 'x: R 'y impl R 't 't,字下げを外しても構文で停止。複数の impl の関係を示す記述。
+spec/06-roles__L461.yu,check,spec-indent,Syntax,1,impl Pair 'x 'x,Markdown の字下げを含む入力。共通字下げだけを外すと Unsupported(ImplDeclaration)。
+spec/06-roles__L494.yu,check,spec,Unsupported(TypeExpression),2,user_id,list の要素の user_id を解決できない。
+spec/06-roles__L56.yu,check,spec,Unsupported(TypeExpression),2,'r,receiver なしで結果の 'r から選ぶ Doc の member が未対応。
+spec/06-roles__L69.yu,check,spec,"Unknown(""int"")",1,int,Add の受け手を含む impl 宣言だけを抜き出し、int の位置で停止。
+spec/06-roles__L8.yu,check,spec,Unsupported(TypeExpression),2,'a,add の ordinary 引数も結果も受け手と同じ型変数 'a になる署名が未対応。
+spec/06-roles__L86.yu,check,spec,"Unknown(""Index"")",2,Index int,構造体に付属する impl の Index を解決できない。
+spec/07-display__L183.yu,check,spec-name,"Unknown(""ask"")",1,ask,独立した抜粋で ask の名前を解決できない。
+spec/07-display__L212.yu,check,spec-name,"Unknown(""io"")",1,io,独立した抜粋で io の名前を解決できない。
+spec/07-display__L83.yu,check,spec-name,"Unknown(""ask"")",3,ask,独立した抜粋で ask の名前を解決できない。
+spec/08-errors-std__L38.yu,check,spec-name,"Unknown(""read_text"")",1,read_text,独立した抜粋で read_text の名前を解決できない。
+spec/08-errors-std__L49.yu,check,spec-name,"Unknown(""io_err"")",2,io_err,独立した抜粋で io_err の名前を解決できない。
+spec/08-errors-std__L8.yu,check,spec-name,"Unknown(""io_err"")",2,io_err,独立した抜粋で io_err の名前を解決できない。
+spec/09-parser-dsl__L19.yu,check,spec-name,"Unknown(""req"")",1,req,独立した抜粋で req の名前を解決できない。
+spec/09-parser-dsl__L41.yu,check,spec,Unsupported(OperatorChain),1,"~"":method /:resource/{tail = ..}""",文字列 pattern だけの抜粋を式として扱えない。
+spec/09-parser-dsl__L48.yu,check,spec-name,"Unknown(""source"")",1,source,独立した抜粋で source の名前を解決できない。
+spec/09-parser-dsl__L71.yu,check,spec-name,"Unknown(""read_prefix"")",3,read_prefix,独立した抜粋で read_prefix の名前を解決できない。
+spec/traps__L43.yu,check,spec-syntax,Syntax,1,my f(g: 'a -> [undet] 'b) = ...,... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/traps__L52.yu,check,spec-syntax,Syntax,2,"catch a: io::write x, k -> ...",... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/traps__L73.yu,check,spec-syntax,Syntax,1,"my f(a: [console] _) = catch a: console::print s, k -> ...",... を含む記法例。抜粋全体を単独のプログラムとして構文解析できない。
+spec/traps__L90.yu,check,spec-indent,Syntax,1,my f(g): [io] _ = g 10,"Markdown の字下げを含む入力。共通字下げだけを外すと Unknown(""io"")。"
+stripped__examples/realm-band-cache/main.yu,check,stripped,"Unknown(""describe"")",2,describe,"use 等を取り除いた入力で Unknown(""describe"")。対応する原文の型検査は成功。"
+stripped__examples/yumark_lowering_plain_text_poc.yu,check,example,Syntax,2,',引用した文書 '[hello world] の先頭の引用符を読めない。
+stripped__examples/yumark_static_vocab_poc.yu,check,example,"UnboundRoleRow(""'e"")",89,'e,§6.1 の仕様差。render_doc の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+stripped__examples/yumark_typed_static_vocab_poc.yu,check,example,"UnboundRoleRow(""'e"")",14,'e,§6.1 の仕様差。render_yumark の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+stripped__examples/yumark_typed_structure_poc.yu,check,example,"UnboundRoleRow(""'e"")",15,'e,§6.1 の仕様差。render_yumark の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+stripped__examples/yumark_value_model_poc.yu,check,example,Unsupported(WhereClause),30,where 'backend: YumarkRender,原文では walk の where で Unsupported(WhereClause)。std::data::list::view_raw [1] は単独でも Unknown。join_parts と render_children の view_raw だけをリストパターンに替えた切り分け用の版は、注入の順序を含めて Y2 と標準出力が一致する。
+stripped__examples/yumark_value_model_poc2.yu,check,example,"UnboundRoleRow(""'e"")",31,'e,§6.1 の仕様差。render_text の戻り行にだけ現れる自由な 'e は辞書の行を指定しない。role に type effects と -> [effects] repr、各 impl に実際の行の宣言が必要。
+stripped__tests_yulang_regressions_effect/effectful_parameter_forwarding.yu,check,effect,Unsupported(TypeDeclaration),1,type handled,旧版の type handled だけの宣言で停止。行の転送まで届かない。
+stripped__tests_yulang_regressions_effect/for_callback_residual_with_println.yu,check,effect,InconsistentTypes,1,sub: for i in 0: h i return 1,for i in 0 の整数に Fold がない（§3c.1）。[0] で確認すると g の検査は成功。
+stripped__tests_yulang_regressions_effect/sub_return_callback_public_signature.yu,check,effect,InconsistentTypes,1,sub: for i in 0: h i return 1,for i in 0 の整数に Fold がない（§3c.1）。[0] で確認すると g の検査は成功。
+stripped__tests_yulang_regressions_effect/sub_return_through_for_callback.yu,check,effect,InconsistentTypes,1,sub: for i in 0: h i return 1,for i in 0 の整数に Fold がない（§3c.1）。[0] で確認すると g の検査は成功。
+stripped__tests_yulang_regressions_runtime/ambiguous_method_error.yu,check,negative-match,"AmbiguousImpl { method: ""foo"", candidates: [(""R.foo"", 54..57), (""R.foo"", 86..89)] }",10,foo,同じ受け手の foo に二つの実装がある。
+stripped__tests_yulang_regressions_runtime/clock_now_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::time::clock を要求。
+stripped__tests_yulang_regressions_runtime/config_load_native.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/console_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::console::out を要求。
+stripped__tests_yulang_regressions_runtime/do_binding_state_protocol.yu,check,old-ref,InconsistentTypes,7,"my &x = with_val(1, do) &x = $x + 1 $x * 10",旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+stripped__tests_yulang_regressions_runtime/file_ambient_get_untouched_missing_host_io_error.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_ambient_set_untouched_missing_host_io_error.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_line_range_for_loop_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_line_view_ref_update_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_meta_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+stripped__tests_yulang_regressions_runtime/file_mock_public_ref_view_commit.yu,check,old-ref,InconsistentTypes,5,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+stripped__tests_yulang_regressions_runtime/file_mock_text_with_function_commit.yu,check,old-ref,InconsistentTypes,4,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+stripped__tests_yulang_regressions_runtime/file_mock_text_with_nondet_branch_buffers.yu,check,old-ref,InconsistentTypes,4,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+stripped__tests_yulang_regressions_runtime/file_mock_text_with_rollback_on_error.yu,check,negative-diff,InconsistentTypes,7,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+stripped__tests_yulang_regressions_runtime/file_native_helper_typed_failures.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_native_meta_directory.yu,check,fixture,"Unknown(""directory"")",1,directory,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_native_meta_file.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_native_meta_missing.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_native_meta_modified.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_native_protocol_load_store_meta.yu,check,fixture,"Unknown(""file"")",1,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_native_protocol_typed_failures.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_read_text_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+stripped__tests_yulang_regressions_runtime/file_read_write_at_native_result.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_ref_lines_each_replace_once_method_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_ref_lines_each_update_chain_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_ref_lines_each_update_chain_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+stripped__tests_yulang_regressions_runtime/file_ref_lines_index_chain_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_text_native_missing_typed_io_err.yu,check,fixture,"Unknown(""missing_file"")",1,missing_file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_text_unscoped_native_handler_extent.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_text_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+stripped__tests_yulang_regressions_runtime/file_text_with_commit_do.yu,check,old-ref,InconsistentTypes,3,my &text = std::io::file::text_with(std::text::path::of_bytes (std::text::s,旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+stripped__tests_yulang_regressions_runtime/file_text_with_commit_lambda_my.yu,check,old-ref,InconsistentTypes,4,"\my &text -> my before = $text &text = before + "" scoped""",旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+stripped__tests_yulang_regressions_runtime/file_text_with_native_commit.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_text_with_native_nested_cross_file.yu,check,fixture,"Unknown(""file_a"")",1,file_a,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_text_with_native_nested_state_var.yu,check,fixture,"Unknown(""file_a"")",2,file_a,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_text_with_native_rollback_on_error.yu,check,fixture,"Unknown(""file"")",4,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_text_with_native_undet_last_write_wins.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+stripped__tests_yulang_regressions_runtime/file_value_lines_each_dot_method_lambda_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_value_lines_each_guard_replace_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_value_lines_each_replace_once_chain_native.yu,check,fixture,"Unknown(""file"")",2,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/file_write_text_unsupported_host.yu,run,host,unsupported-host-capability,,,機能を許可しないホストで std::io::file::file を要求。
+stripped__tests_yulang_regressions_runtime/lambda_my_binder_state_protocol.yu,check,old-ref,Syntax,16,\,旧版の do またはラムダで my & による参照導入を使う。§3c.7。
+stripped__tests_yulang_regressions_runtime/marked_force_nondet_materialized_tail_reentry.yu,check,stripped,"Unknown(""branch"")",6,branch,"use 等を取り除いた入力で Unknown(""branch"")。対応する原文の型検査は成功。"
+stripped__tests_yulang_regressions_runtime/missing_record_field_error.yu,check,negative-diff,"Unknown(""a"")",1,a,b を読もうとするが、{ a: 1 } に末尾コンマがなく先に a の名前解決で止まる。
+stripped__tests_yulang_regressions_runtime/my_private_method_selection_deferred.yu,check,negative-match,InconsistentTypes,5,(owner::point { x: 1 }).secret,owner の外から private な secret を選択する。
+stripped__tests_yulang_regressions_runtime/not_callable_error.yu,check,negative-match,InconsistentTypes,1,1 2,数値 1 を関数として 2 に適用する。
+stripped__tests_yulang_regressions_runtime/not_record_error.yu,check,negative-match,"Unknown(""a"")",1,.a,数値 1 に field a がない。
+stripped__tests_yulang_regressions_runtime/parser_long_word_rest.yu,check,stripped,"Unknown(""read_prefix"")",13,read_prefix,"use 等を取り除いた入力で Unknown(""read_prefix"")。対応する原文の型検査は成功。"
+stripped__tests_yulang_regressions_runtime/parser_multiline_file_patterns_2000.yu,check,fixture,"Unknown(""file"")",52,file,固定入力では Y2 の置換記号を未展開。対応する原文は Y2 と同じ fixture 置換後に型検査成功。
+stripped__tests_yulang_regressions_runtime/parser_pattern_case.yu,check,stripped,"Unknown(""parse"")",16,"parse char str_error (int, int) (str, int, int)","use 等を取り除いた入力で Unknown(""parse"")。対応する原文の型検査は成功。"
+stripped__tests_yulang_regressions_runtime/pattern_mismatch_error.yu,check,negative-diff,NonExhaustiveCase,2,2,case 1 に 2 の腕しかない。
+stripped__tests_yulang_regressions_runtime/record_literal_method_receiver_error.yu,check,negative-match,InconsistentTypes,3,"point { x: 1, y: 2 }.eq point { x: 1, y: 2 }",括弧で囲まない struct リテラル同士の .eq 適用が整合しない。
+stripped__tests_yulang_regressions_runtime/ref_str_mutating_methods_local.yu,check,old-ref,InconsistentTypes,4,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+stripped__tests_yulang_regressions_runtime/ref_update_local_buffer_public.yu,check,old-ref,InconsistentTypes,4,"ref { get: \() -> $buffer, update_effect: \() -> &buffer = ref_u",旧 ref の get と update_effect を直接組み立てる。§4.6。
+stripped__tests_yulang_regressions_runtime/str_small_scanner_dispatch.yu,check,stripped,"Unknown(""read_prefix"")",2,read_prefix,"use 等を取り除いた入力で Unknown(""read_prefix"")。対応する原文の型検査は成功。"
+stripped__tests_yulang_regressions_runtime/subtype_fallthrough_con_to_fun.yu,check,negative-match,InconsistentTypes,2,f 2,関数を要求する位置に整数を渡す。
+stripped__tests_yulang_regressions_runtime/subtype_fallthrough_fun_to_con.yu,check,negative-match,InconsistentTypes,2,(\x -> x),int の位置にラムダを渡す。
+stripped__tests_yulang_regressions_runtime/subtype_fallthrough_polyvariant_to_con.yu,check,negative-match,InconsistentTypes,2,(:some 2),int の位置に :some の値を渡す。
+stripped__tests_yulang_regressions_runtime/subtype_fallthrough_record_to_fun.yu,check,negative-match,InconsistentTypes,2,f {x: 2},関数の位置に {x: 2} を渡す。
+stripped__tests_yulang_regressions_runtime/subtype_fallthrough_record_to_nominal.yu,check,negative-match,InconsistentTypes,3,f {x: 2},point の位置に {x: 2} を渡す。
+stripped__tests_yulang_regressions_runtime/subtype_fallthrough_tuple_to_con.yu,check,negative-match,InconsistentTypes,2,"f (1, 2)",int の位置に tuple を渡す。
+stripped__tests_yulang_regressions_runtime/unhandled_nondet_effect_error.yu,check,negative-diff,"Unhandled(Mark { parent: 4, op: 0, weight: [] })",2,"[1, 2]",each の要求を処理せず最上位へ出す。
+stripped__tests_yulang_regressions_runtime/unresolved_method_error.yu,check,negative-match,"UnresolvedMethod(""show"")",1,show,show を選択できない。
+stripped__tests_yulang_regressions_runtime/unresolved_method_no_impl_receiver_error.yu,check,negative-match,"MissingImpl { method: ""foo"", receiver: ""int"" }",4,foo,int に対する foo の実装がない。
+stripped__tests_yulang_yulang-adversarial-corpus/02_repeated_callback_hygiene.yu,check,adversarial,"Unhandled(Mark { parent: 5, op: 0, weight: [] })",20,tick,callback を通った tick が未処理で残る。
+stripped__tests_yulang_yulang-adversarial-corpus/03_parameterized_effect_capture.yu,check,adversarial,Unsupported(TypeExpression),4,int,[ask int] の型引数を捕捉許可の位置で扱えない。
+stripped__tests_yulang_yulang-adversarial-corpus/04_computed_scc_cycle.yu,check,adversarial,"BeforeInitialization(""b"")",3,b,a の計算が初期化前の b を参照する。
+stripped__tests_yulang_yulang-adversarial-corpus/05_value_restriction_closure_ref.yu,check,adversarial,InconsistentTypes,9,{ my swap = make_swapper() my old_int = swap (\x -> x + 1) my old_bo,同じ参照を閉じ込めた swap を両立しない型で使用する。
+stripped__tests_yulang_yulang-adversarial-corpus/07_polymorphic_recursion_termination.yu,check,adversarial,InconsistentTypes,5,"(flag, [x])",型注釈のない grow が再帰するたびに引数を list に包む。
