@@ -468,3 +468,33 @@ y";
             .is_err()
     );
 }
+
+#[test]
+fn a_stored_prefix_preserves_the_open_operand_and_the_division_output() {
+    let src = "our times x y = x*y
+our ratio x y = x/y
+our p = times 3
+our q = ratio 3
+our h () = (p 2, p 1.5, q 2, q 1.5)
+h ()";
+    check(
+        src,
+        &[
+            ("times", "'a -> 'a -> 'a where 'a: Mul"),
+            ("ratio", "'a -> 'a -> 'b where 'a: Div(out = 'b)"),
+            ("p", "'a -> ('a | int) where ('a | int): Mul"),
+            ("q", "'a -> 'b where ('a | int): Div(out = 'b)"),
+            ("h", "() -> (int, float, rat, float)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(6, 4.5, 3/2, 2.0)"]
+    );
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(format!("{src}\np true").into())
+            .is_err()
+    );
+}

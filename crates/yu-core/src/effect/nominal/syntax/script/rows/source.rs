@@ -122,6 +122,9 @@ impl Driver<'_> {
         {
             g.require(result, bound);
         }
+        if item.kind() == K::BindingStatement {
+            g.initializer = output;
+        }
         let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if let Some(err) = schedule.invalid {
             return Err(err);

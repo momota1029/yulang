@@ -143,6 +143,7 @@ pub(super) struct Graph {
     // Already solved arrows contribute role inputs without introducing
     // another hygiene boundary during module projection.
     pub projections: Vec<Id>,
+    pub initializer: Option<Id>,
     pub boundaries: Vec<Id>,
     exits: HashMap<Id, Vec<Id>>,
     next: Vec<Vec<Id>>,
@@ -594,6 +595,13 @@ impl Graph {
         }
         if !self.resolve_scalar_elements()? {
             return Some(false);
+        }
+        // A binding can acquire its arrow only after calls are connected.
+        // Its remaining parameters are as open as a declared function's.
+        if let Some(root) = self.initializer.take()
+            && self.is_arrow(root)
+        {
+            self.projections.push(root);
         }
         if !self.resolve_operators()? {
             return Some(false);
