@@ -4,12 +4,23 @@ use super::graph::{Arrow, Id};
 use super::{Head, Product, TREE_LIMIT, product};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+// Every port has at most one structural head. Store its tag at the
+// representative and keep variable-size payloads in compact side tables.
+#[derive(Clone, Copy)]
+enum Shape {
+    Unknown,
+    Arrow(Arrow),
+    List(Id),
+    Product(usize),
+    Variant(usize),
+    Conflict,
+}
+
 pub(super) struct Classes {
     parent: Vec<Id>,
-    shape: Vec<Option<Arrow>>,
-    products: HashMap<Id, Product<Id>>,
-    lists: HashMap<Id, Id>,
-    variants: HashMap<Id, (Head, Id)>,
+    shape: Vec<Shape>,
+    products: Vec<Product<Id>>,
+    variants: Vec<(Head, Id)>,
 }
 
 impl Classes {
@@ -19,13 +30,33 @@ impl Classes {
         lists: &HashMap<Id, Id>,
         variants: &HashMap<Id, (Head, Id)>,
     ) -> Self {
-        let shape: Vec<_> = shapes.collect();
+        let mut shape: Vec<_> = shapes
+            .map(|a| a.map_or(Shape::Unknown, Shape::Arrow))
+            .collect();
+        let mut install = |i: Id, head| {
+            shape[i] = match shape[i] {
+                Shape::Unknown => head,
+                _ => Shape::Conflict,
+            };
+        };
+        for (&i, &child) in lists {
+            install(i, Shape::List(child));
+        }
+        let mut fields = Vec::with_capacity(products.len());
+        for (&i, p) in products {
+            install(i, Shape::Product(fields.len()));
+            fields.push(p.clone());
+        }
+        let mut heads = Vec::with_capacity(variants.len());
+        for (&i, v) in variants {
+            install(i, Shape::Variant(heads.len()));
+            heads.push(v.clone());
+        }
         Self {
             parent: (0..shape.len()).collect(),
             shape,
-            products: products.clone(),
-            lists: lists.clone(),
-            variants: variants.clone(),
+            products: fields,
+            variants: heads,
         }
     }
 
@@ -46,19 +77,35 @@ impl Classes {
     }
 
     pub fn arrow(&self, i: Id) -> Option<Arrow> {
-        self.shape[self.parent[i]]
+        match self.shape[self.parent[i]] {
+            Shape::Arrow(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    fn product_index(&self, i: Id) -> Option<usize> {
+        match self.shape[self.parent[i]] {
+            Shape::Product(slot) => Some(slot),
+            _ => None,
+        }
     }
 
     pub fn product(&self, i: Id) -> Option<&Product<Id>> {
-        self.products.get(&self.parent[i])
+        Some(&self.products[self.product_index(i)?])
     }
 
     pub fn list(&self, i: Id) -> Option<Id> {
-        self.lists.get(&self.parent[i]).copied()
+        match self.shape[self.parent[i]] {
+            Shape::List(child) => Some(child),
+            _ => None,
+        }
     }
 
     pub fn variant(&self, i: Id) -> Option<&(Head, Id)> {
-        self.variants.get(&self.parent[i])
+        match self.shape[self.parent[i]] {
+            Shape::Variant(slot) => Some(&self.variants[slot]),
+            _ => None,
+        }
     }
 
     pub fn close(
@@ -99,7 +146,7 @@ impl Classes {
         }
         let mut todo = Vec::new();
         for &a in links.keys() {
-            for (field, &child) in &self.products[&a] {
+            for (field, &child) in self.product(a)? {
                 todo.push((a, field.clone(), child));
             }
         }
@@ -108,7 +155,8 @@ impl Classes {
                 if fixed.contains(&key) {
                     continue;
                 }
-                let fields = self.products.get_mut(&b)?;
+                let slot = self.product_index(b)?;
+                let fields = &mut self.products[slot];
                 if let Some(&j) = fields.get(&key) {
                     if self.parent[i] != self.parent[j] {
                         work.push_back((i, j));
@@ -131,32 +179,24 @@ impl Classes {
             }
             self.parent[y] = x;
             match (self.shape[x], self.shape[y]) {
-                (Some(a), Some(b)) => {
+                (Shape::Unknown, head) => self.shape[x] = head,
+                (_, Shape::Unknown) => (),
+                (Shape::Arrow(a), Shape::Arrow(b)) => {
                     work.push_back((a.input, b.input));
                     work.push_back((a.output, b.output));
                 }
-                (None, b) => self.shape[x] = b,
-                _ => {}
-            }
-            if let Some(right) = self.lists.remove(&y) {
-                if let Some(&left) = self.lists.get(&x) {
-                    work.push_back((left, right));
-                } else {
-                    self.lists.insert(x, right);
-                }
-            }
-            if let Some((head, right)) = self.variants.remove(&y) {
-                if let Some((other, left)) = self.variants.get(&x) {
+                (Shape::List(a), Shape::List(b)) => work.push_back((a, b)),
+                (Shape::Variant(a), Shape::Variant(b)) => {
+                    let (other, left) = &self.variants[a];
+                    let (head, right) = &self.variants[b];
                     if head.owner != other.owner {
                         return None;
                     }
-                    work.push_back((*left, right));
-                } else {
-                    self.variants.insert(x, (head, right));
+                    work.push_back((*left, *right));
                 }
-            }
-            if let Some(right) = self.products.remove(&y) {
-                if let Some(left) = self.products.get_mut(&x) {
+                (Shape::Product(a), Shape::Product(b)) => {
+                    let right = std::mem::take(&mut self.products[b]);
+                    let left = &mut self.products[a];
                     if product::tuple(left) != product::tuple(&right)
                         || product::tuple(left) && left.len() != right.len()
                     {
@@ -169,10 +209,10 @@ impl Classes {
                             left.insert(key, v);
                         }
                     }
-                } else {
-                    self.products.insert(x, right);
                 }
+                _ => return None,
             }
+            self.shape[y] = Shape::Unknown;
         }
         for i in 0..self.len() {
             self.parent[i] = self.root(i);
@@ -180,75 +220,44 @@ impl Classes {
         Some(())
     }
 
-    fn acyclic(&self) -> Option<()> {
-        // unite moves map entries to representatives, but leaves stale
-        // arrows on non-roots. Index each representative only once.
-        let mut nodes = vec![None; self.len()];
-        for (i, arrow) in self.shape.iter().enumerate() {
-            if self.parent[i] == i
-                && let Some(a) = arrow
-            {
-                nodes[i] = Some(Children::Arrow(a.input, a.output));
+    fn children(&self, i: Id, mut visit: impl FnMut(Id)) {
+        match self.shape[i] {
+            Shape::Arrow(a) => {
+                visit(a.input);
+                visit(a.output);
             }
+            Shape::List(k) => visit(k),
+            Shape::Variant(slot) => visit(self.variants[slot].1),
+            Shape::Product(slot) => self.products[slot].values().copied().for_each(visit),
+            Shape::Unknown | Shape::Conflict => (),
         }
-        for (&i, children) in self
-            .lists
-            .iter()
-            .map(|(i, &k)| (i, Children::One(k)))
-            .chain(self.variants.iter().map(|(i, v)| (i, Children::One(v.1))))
-            .chain(self.products.iter().map(|(i, p)| (i, Children::Fields(p))))
-        {
-            debug_assert_eq!(self.parent[i], i);
-            // Two different heads cannot describe one value skeleton,
-            // even if one of them is an empty product.
-            if nodes[i].replace(children).is_some() {
-                return None;
-            }
-        }
+    }
 
-        // Kahn's algorithm counts each occurrence of a shared child.
-        // Scalars have no successors and never need to enter the stack.
+    fn acyclic(&self) -> Option<()> {
+        // Non-roots were cleared during union. Count each occurrence
+        // of a shared child, including repeated fields.
         let mut degree = vec![0usize; self.len()];
-        for node in nodes.iter().flatten() {
-            node.each(|k| degree[self.parent[k]] += 1);
+        for (i, head) in self.shape.iter().enumerate() {
+            match head {
+                Shape::Conflict => return None,
+                Shape::Unknown => continue,
+                _ => self.children(i, |k| degree[self.parent[k]] += 1),
+            }
         }
-        let mut stack: Vec<_> = nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, n)| n.as_ref().filter(|_| degree[i] == 0))
+        let has_children = |i| !matches!(self.shape[i], Shape::Unknown);
+        let mut stack: Vec<_> = (0..self.len())
+            .filter(|&i| has_children(i) && degree[i] == 0)
             .collect();
-        while let Some(node) = stack.pop() {
-            node.each(|k| {
+        while let Some(i) = stack.pop() {
+            self.children(i, |k| {
                 let j = self.parent[k];
                 degree[j] -= 1;
-                if degree[j] == 0
-                    && let Some(next) = &nodes[j]
-                {
-                    stack.push(next);
+                if degree[j] == 0 && has_children(j) {
+                    stack.push(j);
                 }
             });
         }
         degree.iter().all(|&n| n == 0).then_some(())
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Children<'a> {
-    One(Id),
-    Arrow(Id, Id),
-    Fields(&'a Product<Id>),
-}
-
-impl Children<'_> {
-    fn each(self, mut visit: impl FnMut(Id)) {
-        match self {
-            Self::One(k) => visit(k),
-            Self::Arrow(a, b) => {
-                visit(a);
-                visit(b);
-            }
-            Self::Fields(p) => p.values().copied().for_each(visit),
-        }
     }
 }
 
@@ -277,6 +286,19 @@ mod tests {
             Some(())
         );
         assert_eq!(graph.close([(4, 5)].into(), &BTreeMap::new()), None);
+    }
+
+    #[test]
+    fn conflicting_heads_on_one_port_survive_aliasing() {
+        for edges in [vec![], vec![(0, 1)], vec![(1, 0)]] {
+            let mut graph = Classes::new(
+                [None, None, None].into_iter(),
+                &[(0, Product::new())].into(),
+                &[(0, 2)].into(),
+                &HashMap::new(),
+            );
+            assert_eq!(graph.close(edges.into(), &BTreeMap::new()), None);
+        }
     }
 
     #[test]

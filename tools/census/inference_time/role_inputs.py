@@ -19,7 +19,23 @@ def document(count):
             + "    d.read k\n")
 
 
-def compare(before, after):
+def commands(count):
+    return ("struct cmd 'k 'v {format:'k}\n"
+            "role Read 'a 'k:\n    type item\n    our a.read: cmd 'k item -> item\n"
+            "struct node {v:int}\nstruct key {n:int}\n"
+            "our request (): cmd key node = cmd {format:key {n:1}}\n"
+            "our helper(doc:'doc): node =\n    where 'doc: Read key\n"
+            + "".join(f"    my x{i} = doc.read (request())\n" for i in range(count - 1))
+            + "    doc.read (request())\n")
+
+
+def compare(before, after, mode="plain"):
+    if mode not in ("plain", "commands"):
+        raise ValueError("expected plain or commands")
+    generate = commands if mode == "commands" else document
+    expected = ({"status": "ok", "out": "request: () -> cmd(key, node)\n"
+                 "helper: 'a -> node where 'a: Read(key, item = node)\n"}
+                if mode == "commands" else EXPECTED)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["reads", "before_ns", "after_ns"])
     with tempfile.TemporaryDirectory() as root, ExitStack() as stack:
@@ -28,11 +44,11 @@ def compare(before, after):
             [exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         )) for exe in (before, after)]
         for count in (4, 32, 128, 256, 512, 1024):
-            path.write_text(document(count))
+            path.write_text(generate(count))
             samples = [[], []]
             for trial in range(10):
                 for i in (trial % 2, 1 - trial % 2):
-                    report, _ = request(runners[i], path, EXPECTED)
+                    report, _ = request(runners[i], path, expected)
                     if trial:
                         samples[i].append(sum(report["ns"][1:5]))
             writer.writerow([count, *map(median, samples)])
