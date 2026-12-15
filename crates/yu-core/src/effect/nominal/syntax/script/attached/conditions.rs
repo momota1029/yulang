@@ -51,6 +51,26 @@ pub(super) fn parts(node: &Node) -> Check<(Node, Vec<Node>, Node)> {
     Ok((head, clauses, block))
 }
 
+pub(super) fn goals(clause: &Node) -> Check<Vec<(Option<Node>, Node)>> {
+    let mut result = Vec::new();
+    let mut ns = clause.children().peekable();
+    let mut separators = tokens(clause)
+        .filter(|t| matches!(t.kind(), K::Colon | K::Comma))
+        .peekable();
+    while let Some(first) = ns.next() {
+        let (receiver, goal) = if separators.next_if(|t| t.kind() == K::Colon).is_some() {
+            (Some(first), ns.next().ok_or_else(|| unsupported(clause))?)
+        } else {
+            (None, first)
+        };
+        result.push((receiver, goal));
+        if ns.peek().is_some() && separators.next_if(|t| t.kind() == K::Comma).is_none() {
+            return Err(unsupported(clause));
+        }
+    }
+    Ok(result)
+}
+
 impl Conditions {
     pub(super) fn read(
         catalog: &Catalog,
@@ -61,20 +81,8 @@ impl Conditions {
     ) -> Check<Self> {
         let mut conditions = Self::default();
         for clause in clauses {
-            let mut ns = clause.children().peekable();
-            let mut separators = tokens(&clause)
-                .filter(|t| matches!(t.kind(), K::Colon | K::Comma))
-                .peekable();
-            while let Some(first) = ns.next() {
-                let (receiver, goal) = if separators.next_if(|t| t.kind() == K::Colon).is_some() {
-                    (Some(first), ns.next().ok_or_else(|| unsupported(&clause))?)
-                } else {
-                    (None, first)
-                };
+            for (receiver, goal) in goals(&clause)? {
                 conditions.add(catalog, effects, vars, receiver, &goal)?;
-                if ns.peek().is_some() && separators.next_if(|t| t.kind() == K::Comma).is_none() {
-                    return Err(unsupported(&clause));
-                }
             }
         }
         for j in 0..conditions.needs.len() {

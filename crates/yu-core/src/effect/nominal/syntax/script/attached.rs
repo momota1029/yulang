@@ -12,6 +12,8 @@ mod columns;
 mod conditions;
 mod contract;
 mod derive;
+mod equality;
+pub(super) use equality::EqualityBody;
 pub(super) mod evidence;
 pub(super) use conditions::Need;
 pub(super) use contract::Contract;
@@ -42,6 +44,8 @@ pub(super) struct Catalog {
     pub index: bool,
     num: bool,
     cmp: bool,
+    pub equalities: HashMap<String, Rc<EqualityBody>>,
+    pub list_eq: Vec<(Base, Rc<EqualityBody>)>,
     traversals: HashMap<String, Option<fold::Plan>>,
 }
 
@@ -100,6 +104,7 @@ pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
     equality: Option<derive::Equality>,
+    pub equality_needs: Option<Vec<usize>>,
     pub fields: Option<Vec<(String, Column)>>,
     parameters: Vec<Vec<String>>,
     repeated: bool,
@@ -385,6 +390,15 @@ pub(super) struct Shape {
 }
 
 impl Shape {
+    pub fn parameter_index(&self, name: &str) -> Check<usize> {
+        let ty = &self.types[name];
+        let param = acts::variable(ty)?;
+        self.vars
+            .get(&param)
+            .copied()
+            .ok_or_else(|| error(ty, Cause::Unknown(param)))
+    }
+
     pub fn read(node: &Node) -> Check<Self> {
         let vars = node
             .children()

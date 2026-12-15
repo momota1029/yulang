@@ -278,7 +278,7 @@ impl Driver<'_> {
         selected: Option<Base>,
     ) -> Check<Data> {
         if op == Infix::Eq && (matches!(l, Data::Sequence(_)) || matches!(r, Data::Sequence(_))) {
-            return self.equal_int_lists(l, r, site);
+            return self.equal_lists(l, r, site);
         }
         if matches!(op, Infix::Inclusive | Infix::HalfOpen) {
             let end = self.scalar_input(r, site).int(site)?;
@@ -297,26 +297,11 @@ impl Driver<'_> {
             }));
         }
         if op == Infix::Eq
-            && let (Data::Record(Some(name), left), Data::Record(Some(other), right)) = (&l, &r)
+            && let (Data::Record(Some(name), _), Data::Record(Some(other), _)) = (&l, &r)
             && name == other
-            && let Some(layout) = self.attached.layouts.get(name).cloned()
-            && let Some(fields) = layout.equality_fields()
+            && let Some(body) = self.attached.equalities.get(name).cloned()
         {
-            let mut answer = Data::literal(Value::Bit(true));
-            let mut guards = Vec::new();
-            for (index, field) in fields.iter().enumerate() {
-                if index != 0 {
-                    guards.push(self.unless(answer, site)?);
-                }
-                let a = left.get(field).ok_or_else(|| mismatch(site))?.clone();
-                let b = right.get(field).ok_or_else(|| mismatch(site))?.clone();
-                answer = self.binary(a, Infix::Eq, b, site, None)?;
-            }
-            for skip in guards.into_iter().rev() {
-                self.patch(skip);
-                answer = self.merge(skip, answer, Data::literal(Value::Bit(false)), site)?;
-            }
-            return Ok(answer);
+            return self.apply_equality(&body, l, r);
         }
         if matches!(op, Infix::Add) {
             if let Data::Queue(from) = l {

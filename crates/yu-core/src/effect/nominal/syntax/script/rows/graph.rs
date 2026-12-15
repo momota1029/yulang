@@ -53,6 +53,7 @@ impl ProductError {
 
 #[derive(Clone, Default)]
 pub(super) struct Graph {
+    pub list_eq: Vec<Base>,
     pub shared: stored::Slots,
     shared_fields: HashMap<(Id, Field), Id>,
     #[cfg(test)]
@@ -341,6 +342,10 @@ impl Graph {
     // use, which every exported alias would otherwise traverse.
     pub fn supply(&mut self, i: Id, b: Bound) {
         self.ports[i].lower = self.ports[i].lower.join(b);
+    }
+
+    pub fn unconstrained(&self, id: Id) -> bool {
+        self.leaf(id) && self.ports[id].upper.is_none() && self.receiver_bound(id) == Bound::NEVER
     }
 
     pub fn require(&mut self, i: Id, b: Bound) {

@@ -8,7 +8,6 @@ pub(super) struct Equality {
     fields: Vec<String>,
     via: Option<Range<usize>>,
     role: Range<usize>,
-    parameters: Vec<bool>,
 }
 
 impl Layout {
@@ -24,12 +23,6 @@ impl Layout {
 
     pub fn equality_range(&self) -> Option<Range<usize>> {
         Some(self.equality.as_ref()?.role.clone())
-    }
-
-    pub fn equality_parameter(&self, index: usize) -> bool {
-        self.equality
-            .as_ref()
-            .is_some_and(|eq| eq.parameters[index])
     }
 }
 
@@ -84,29 +77,13 @@ impl Catalog {
                         None,
                     )
                 };
-            // A non-scalar sibling can prevent a full column layout. The
-            // selected parameter is still known from the declaration.
-            let mut parameters = vec![false; layout.arity];
-            for field in &fields {
-                let ty = &shape.types[field];
-                if ty.first_child().is_none()
-                    && let Ok(var) = acts::variable(ty)
-                {
-                    parameters[shape.vars[&var]] = true;
-                }
-            }
             let start = tokens(&item)
                 .next()
                 .ok_or_else(|| unsupported(&item))?
                 .text_range()
                 .start();
             let role = usize::from(start)..usize::from(item.text_range().end());
-            layout.equality = Some(Equality {
-                fields,
-                via,
-                role,
-                parameters,
-            });
+            layout.equality = Some(Equality { fields, via, role });
         }
         Ok(())
     }

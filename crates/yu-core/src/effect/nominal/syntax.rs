@@ -56,7 +56,15 @@ pub enum Cause {
     Duplicate(String),
     Ambiguous(String),
     Unknown(String),
-    UnknownDeriveField { owner: String, field: String },
+    UnsatisfiedDerive {
+        role: Box<str>,
+        owner: String,
+        field: String,
+    },
+    UnknownDeriveField {
+        owner: String,
+        field: String,
+    },
     BeforeInitialization(String),
     WrongEnum,
     Field(FieldError),

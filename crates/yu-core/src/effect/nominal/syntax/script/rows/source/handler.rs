@@ -537,6 +537,7 @@ pub(super) fn resolve(
     mut dots: Vec<Dot>,
     schedule: &mut Schedule,
 ) -> Option<bool> {
+    g.list_eq = d.attached.list_eq.iter().map(|(base, _)| *base).collect();
     while !dots.is_empty() {
         // A name with no possible competing method already determines a
         // projection. Feed this demand into the same solve as the patterns.

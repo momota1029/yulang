@@ -8,6 +8,7 @@ use super::*;
 mod calls;
 mod conditions;
 mod enums;
+mod equality;
 mod flow;
 mod handler;
 mod local;

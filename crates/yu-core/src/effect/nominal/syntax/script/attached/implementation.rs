@@ -45,6 +45,7 @@ impl Catalog {
                 id,
                 arity: fields.vars.len(),
                 equality: None,
+                equality_needs: None,
                 fields: columns,
                 repeated: parameters.iter().any(|p| p.len() > 1),
                 parameters,
@@ -83,6 +84,13 @@ impl Catalog {
             ty = one(&group, K::TypeExpression)?;
         }
         let owner = identifier(&ty)?;
+        if self.standard_eq(&role) && owner == "list" && args.next().is_none() {
+            let element = primitive(
+                &self.aliases,
+                &one(&one(&ty, K::TypeApplyArgument)?, K::TypeExpression)?,
+            )?;
+            return self.install_list_equality(element, clauses, &block);
+        }
         let fields = shapes
             .get(&owner)
             .ok_or_else(|| error(&ty, Cause::Unknown(owner.clone())))?;
@@ -100,6 +108,9 @@ impl Catalog {
             return Err(error(&ty, Cause::Arity));
         }
         let name = identifier(&head)?;
+        if self.standard_eq(&name) && args.next().is_none() {
+            return self.install_equality(&owner, &vars, clauses, &block);
+        }
         if self.fold && name == "Fold" && !self.roles.contains_key(&name) && args.next().is_none() {
             if !clauses.is_empty() {
                 return Err(unsupported(node));
@@ -126,6 +137,9 @@ impl Catalog {
     ) -> Check<()> {
         let (head, clauses, block) = conditions::parts(node)?;
         let name = identifier(&head)?;
+        if self.standard_eq(&name) && head.first_child().is_none() {
+            return self.install_equality(owner, &fields.vars, clauses, &block);
+        }
         if self.fold && name == "Fold" && !self.roles.contains_key(&name) {
             if !clauses.is_empty() || head.first_child().is_some() {
                 return Err(unsupported(&head));

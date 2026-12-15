@@ -46,6 +46,25 @@ impl Driver<'_> {
 
     fn emit_list(&mut self, op: ListOp, ty: Expr) -> usize {
         let to = self.list_slot(ty);
+        if !self.attached.list_eq.is_empty() {
+            let tag = |id| {
+                self.fixed_list(id)
+                    .or_else(|| self.list_tags.get(&id).copied())
+            };
+            let inherited = match &op {
+                ListOp::Alias(i) | ListOp::Replace { source: i, .. } => tag(*i),
+                ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
+                    match (tag(*a), tag(*b)) {
+                        (Some(x), Some(y)) if x != y => None,
+                        (x, y) => x.or(y),
+                    }
+                }
+                _ => None,
+            };
+            if let Some(tag) = inherited {
+                self.list_tags.insert(to, tag);
+            }
+        }
         self.list_writers
             .insert(to, Writer::Build(self.steps.len()));
         self.steps
@@ -116,6 +135,16 @@ impl Driver<'_> {
     }
 
     pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
+        // Retain the representation of a homogeneous literal for the
+        // same dictionary dispatch as a list with a pinned center.
+        let tag = if self.attached.list_eq.is_empty() {
+            None
+        } else {
+            items
+                .first()
+                .and_then(Data::upper_tag)
+                .filter(|t| items.iter().all(|x| x.upper_tag() == Some(*t)))
+        };
         let ids = items
             .into_iter()
             .map(|v| match v {
@@ -129,7 +158,11 @@ impl Driver<'_> {
             })
             .collect::<Check<Vec<_>>>()?;
         let ty = center(&ids);
-        Ok(self.emit_list(ListOp::Pack(ids), ty))
+        let id = self.emit_list(ListOp::Pack(ids), ty);
+        if let Some(base) = tag {
+            self.list_tags.insert(id, base);
+        }
+        Ok(id)
     }
 
     pub(super) fn general_empty(&self, i: usize) -> bool {
@@ -270,13 +303,33 @@ impl Driver<'_> {
         )
     }
 
-    pub(super) fn equal_int_lists(&mut self, l: Data, r: Data, site: &Node) -> Check<Data> {
+    pub(super) fn equal_lists(&mut self, l: Data, r: Data, site: &Node) -> Check<Data> {
         let (Data::Sequence(a), Data::Sequence(b)) = (self.list_input(l), self.list_input(r))
         else {
             return Err(mismatch(site));
         };
-        let a = self.pin_list(a, Base::Int, site)?;
-        let b = self.pin_list(b, Base::Int, site)?;
+        let target = self
+            .fixed_list(a)
+            .or_else(|| self.fixed_list(b))
+            .or_else(|| {
+                self.list_tags
+                    .get(&a)
+                    .or_else(|| self.list_tags.get(&b))
+                    .copied()
+            })
+            .unwrap_or(Base::Int);
+        let a = self.pin_list(a, target, site)?;
+        let b = self.pin_list(b, target, site)?;
+        if target != Base::Int {
+            let body = self
+                .attached
+                .list_eq
+                .iter()
+                .find(|(tag, _)| *tag == target)
+                .map(|(_, body)| body.clone())
+                .ok_or_else(|| mismatch(site))?;
+            return self.apply_equality(&body, Data::Sequence(a), Data::Sequence(b));
+        }
         let value = self.element(ListOp::EqualInts(a, b), Expr::Literal(Value::Bit(false)));
         Ok(Data::Scalar(Base::Bool, value))
     }

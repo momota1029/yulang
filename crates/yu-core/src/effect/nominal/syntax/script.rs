@@ -369,6 +369,7 @@ impl Prelude {
         for item in implementations {
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
         }
+        d.infer_equalities()?;
         let mut group = Vec::new();
         let mut public = Vec::new();
         let mut headers = d.linked_headers(scope, &statements)?;
@@ -599,6 +600,7 @@ struct Driver<'a> {
     effects: effects::Effects,
     layouts: layout::Layouts,
     list_writers: HashMap<usize, lists::Writer>,
+    list_tags: HashMap<usize, Base>,
     list_links: Vec<(usize, usize)>,
     junction: Option<junction::Family>,
     loops: Option<flow::Family>,

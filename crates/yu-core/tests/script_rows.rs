@@ -30,6 +30,8 @@ mod defaults;
 mod dependencies;
 #[path = "script_rows/each.rs"]
 mod each;
+#[path = "script_rows/equality_impl.rs"]
+mod equality_impl;
 #[path = "script_rows/exports.rs"]
 mod exports;
 #[path = "script_rows/families.rs"]

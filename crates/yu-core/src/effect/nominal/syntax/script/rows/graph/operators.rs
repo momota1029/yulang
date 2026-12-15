@@ -43,9 +43,8 @@ pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
 }
 
 impl Graph {
-    // §6.2. For a derived dictionary, require both operands at the same
-    // nominal head. Every parameter used as a field supplies one Eq key.
-    // Fixed primitive columns already have a known dictionary.
+    // §6.2. Use the premises inferred from the implementation body.
+    // Both operands share the same nominal head and parameter ports.
     fn expand_equality(&mut self, shapes: &shape::Classes, carriers: &mut HashMap<Id, Arithmetic>) {
         let mut derived = std::collections::BTreeMap::new();
         for &(source, target) in &self.pending {
@@ -54,7 +53,7 @@ impl Graph {
                 && head
                     .layout
                     .as_ref()
-                    .is_some_and(|l| l.equality_fields().is_some())
+                    .is_some_and(|l| l.equality_needs.is_some())
             {
                 derived.insert(target, head.clone());
             }
@@ -71,7 +70,7 @@ impl Graph {
             for index in 0..layout.arity {
                 let key = self.port();
                 columns.insert(Field::Index(index), key);
-                if layout.equality_parameter(index) {
+                if layout.equality_needs.as_ref().unwrap().contains(&index) {
                     self.request(key, key, Arithmetic::Eq);
                 }
             }

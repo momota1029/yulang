@@ -36,6 +36,7 @@ impl Prelude {
             effects: Default::default(),
             layouts: Default::default(),
             list_writers: Default::default(),
+            list_tags: Default::default(),
             list_links: Vec::new(),
             junction: None,
             loops: None,

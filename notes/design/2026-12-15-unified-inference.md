@@ -356,6 +356,27 @@ Y2 `spec/2026-06-13-computed-fetch-value-restriction.md`。
   その構造体が直接宣言した field から探す。見つからなければ `key` の位置に
   診断を出す。`via` は節全体に掛かり、辞書の前提と比較はこの field 一つに限る。
 
+### Eq の impl と derives
+
+[§6.2–3](../../spec/06-roles.md)、Y2
+`main:notes/design/2026-07-26-derives-clause-design.md` §2 と
+`main:crates/infer/src/lowering/body/derive_eq.rs` に従う。
+2026-12-15 の設計判断により、`derives Eq` は `impl Eq` の省略として扱う。
+各 field の比較を宣言順に `and` でつなぎ、空なら `true`、`via k` があれば
+`x.k == y.k` を唯一の比較とする。存在しない委譲先は構造体の宣言で診断する。
+
+明示した本体も生成した本体も、同一の型引数を持つ二つの値について、
+戻り値が bool、行が空となるよう §2–3 の制約を解く。各演算が課す前提のうち、
+実装の型引数に残るものは明示した `where` と合わせる。同じ引数に対する同じ
+前提は一つにする。型引数を使わない本体に、field の存在だけから前提を加えない。
+例えば `impl Eq (box 'a)` の本体が `x.value == y.value` なら `'a: Eq` が必要で、
+`true` なら不要。比較対象の field が閉じた型なら、実装を集めた後で
+辞書が得られるかを検査する（Y2 の `validate_pending_derive_requirements`）。
+`list str` と `str` の要求は異なる。前者に後者の辞書を流用しない。
+[§6.2–3](../../spec/06-roles.md) の通常の辞書探索に従い、`impl Eq (list str)` が
+同じ場所で見えていれば、宣言順によらずその実装で要求を解く。
+`list int` と `list str` の辞書は中心の型で区別する（§6.5）。
+
 ## 5. 構文から核へ渡すもの
 
 | 生成元 | 生成する制約と実行に残す情報 | 根拠 |
