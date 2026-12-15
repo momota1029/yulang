@@ -1,9 +1,18 @@
 name: deploy web site
 
 # Builds the Yulang3 playground and guide into web/dist and deploys it to
-# GitHub Pages (yulang.momota.pw). For now it runs only by hand; add a push
-# trigger once the site has been switched over.
+# GitHub Pages (yulang.momota.pw) whenever main moves, or by hand.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "apps/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:

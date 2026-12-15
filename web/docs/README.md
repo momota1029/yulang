@@ -17,7 +17,8 @@ npm --prefix web run build        # wasm・playground・ガイドをすべて作
 npm --prefix web run build:site   # playground がビルド済みなら、ガイドだけ作り直して重ねる
 ```
 
-公開は `.github/workflows/pages.yml`。今は手動実行（workflow_dispatch）だけで、push では動かない。
+公開は `.github/workflows/pages.yml`。main に `web/`・`apps/`・`crates/` などの変更が入ると公開し、手動でも実行できる。2026-12-16 に Y2 のサイトから差し替えた。
+サイトは main から作られるので、dev で動いても main に入るまでは公開されない。
 
 ## ページ
 
