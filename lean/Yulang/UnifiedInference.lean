@@ -671,16 +671,256 @@ private def collect [DecidableEq Key] {β : Type} (p : F n Key β) :
   | q => fun h => by subst β; exact atomPlan q
 termination_by structural p
 
+-- When the sibling row H in L ⊆ H ∪ T(x) is open, its complement
+-- need not be a row expression. Test the requirement at every upper
+-- bound of x instead. Their intersection is only a semantic witness.
+private abbrev rowAt (ρ : α → CoreComp n Key) (r : R n Key α) :=
+  r.eval (algebra n Key) (rows ρ)
+
+private def singlePath : R n Key (Option α) → Bool
+  | .union a b => (independent a && singlePath b) || (independent b && singlePath a)
+  | .protect _ _ r | .release _ _ r | .residual _ r => singlePath r
+  | _ => true
+
+private theorem row_mono (r : R n Key (Option α)) (ρ : α → CoreComp n Key)
+    (x y : CoreComp n Key) (h : Included x.2 y.2) :
+    Included (rowAt (bindSlot ρ x) r) (rowAt (bindSlot ρ y) r) := by
+  apply RecursiveRows.eval_mono r
+  intro i
+  cases i with
+  | none => exact h
+  | some => exact fun _ m => m
+
+-- An occurrence in both images must have the same preimage. At a union,
+-- only one branch may depend on x, so either observation of the other
+-- branch already suffices.
+private theorem row_meet (r : R n Key (Option α)) (path : singlePath r)
+    (ρ : α → CoreComp n Key) (x : CoreComp n Key) (v w : RecursiveRows.SetRow n Key)
+    (o : Occurrence n Key) :
+    rowAt (bindSlot ρ (x.1, v)) r o → rowAt (bindSlot ρ (x.1, w)) r o →
+    rowAt (bindSlot ρ (x.1, fun i => v i ∧ w i)) r o := by
+  induction r generalizing o with
+  | var i =>
+    cases i with
+    | none => exact fun m m' => ⟨m, m'⟩
+    | some => exact fun m _ => m
+  | empty | head => exact fun m _ => m
+  | protect i p r ih =>
+    rintro ⟨u, m, rfl⟩ ⟨t, m', e⟩
+    have eq := InfiniteRowHygiene.protect_injective i p e
+    subst t
+    exact ⟨u, ih path u m m', rfl⟩
+  | release i p r ih =>
+    rintro ⟨u, m, rfl⟩ ⟨t, m', e⟩
+    have eq := InfiniteRowHygiene.release_injective i p e
+    subst t
+    exact ⟨u, ih path u m m', rfl⟩
+  | residual ks r ih => exact fun m m' => ⟨ih path o m.1 m'.1, m.2⟩
+  | union a b ia ib =>
+    simp only [singlePath, Bool.or_eq_true, Bool.and_eq_true] at path
+    simp only [rowAt, RowExpr.eval]
+    rcases path with ⟨h, p⟩ | ⟨h, p⟩
+    · rw [← independent_eval a h ρ, ← independent_eval a h ρ, ← independent_eval a h ρ]
+      exact fun m m' => m.elim Or.inl fun y => m'.elim Or.inl fun z => .inr (ib p o y z)
+    · rw [← independent_eval b h ρ, ← independent_eval b h ρ, ← independent_eval b h ρ]
+      exact fun m m' => m.elim (fun y => m'.elim (fun z => .inl (ia p o y z)) Or.inr) Or.inr
+
+private def meetRows (ρ : α → CoreComp n Key) (a : R n Key α) :
+    List (R n Key α) → RecursiveRows.SetRow n Key
+  | [] => rowAt ρ a
+  | b :: bs => fun o => rowAt ρ b o ∧ meetRows ρ a bs o
+
+private theorem meetRows_exact (ρ : α → CoreComp n Key) (a : R n Key α)
+    (bs : List (R n Key α)) (o : Occurrence n Key) :
+    meetRows ρ a bs o ↔ ∀ b ∈ a :: bs, rowAt ρ b o := by
+  induction bs with
+  | nil => simp [meetRows]
+  | cons b bs ih => simp only [meetRows, ih, List.forall_mem_cons, and_left_comm]
+
+private def testBounds (l r : R n Key (Option α)) (a : R n Key α) :
+    List (R n Key α) → F n Key α
+  | [] => .effectLe (fill .empty l) (fill a r)
+  | b :: bs => both (.effectLe (fill .empty l) (fill b r)) (testBounds l r a bs)
+
+private theorem testBounds_exact (l r : R n Key (Option α)) (h : independent l)
+    (path : singlePath r) (ρ : α → CoreComp n Key) (x : CoreComp n Key)
+    (a : R n Key α) (bs : List (R n Key α)) :
+    Holds ρ (testBounds l r a bs) ↔
+      Holds (bindSlot ρ (x.1, meetRows ρ a bs)) (.effectLe l r) := by
+  have one (b : R n Key α) : Holds ρ (.effectLe (fill .empty l) (fill b r)) ↔
+      Included (rowAt ρ (fill .empty l)) (rowAt (bindSlot ρ (x.1, rowAt ρ b)) r) := by
+    have same : rowAt ρ (fill b r) = rowAt (bindSlot ρ (x.1, rowAt ρ b)) r := by
+      unfold rowAt fill
+      rw [RowExpr.eval_subst]
+      congr 1
+      funext i
+      cases i <;> rfl
+    change Included _ (rowAt ρ (fill b r)) ↔ _
+    rw [same]
+  change _ ↔ Included (rowAt _ l) (rowAt _ r)
+  unfold rowAt
+  rw [← independent_eval l h ρ]
+  induction bs with
+  | nil => exact one a
+  | cons b bs ih =>
+    rw [testBounds, both_exact, one b, ih]
+    constructor
+    · exact fun m o e => row_meet r path ρ x _ _ o (m.1 o e) (m.2 o e)
+    · exact fun m => ⟨fun o e => row_mono r ρ (x.1, meetRows ρ a (b :: bs)) _ (fun _ y => y.1) o (m o e),
+        fun o e => row_mono r ρ (x.1, meetRows ρ a (b :: bs)) _ (fun _ y => y.2) o (m o e)⟩
+
+-- Keep the value component in the ordinary projection pass. For the
+-- row component collect direct upper bounds, then discharge the other
+-- inequalities against the same list, irrespective of conjunction order.
+private structure Upper (p : F n Key (Option α)) where
+  bounds : List (R n Key α)
+  prepare : R n Key α → List (R n Key α) → F n Key (Option α)
+  upper : ∀ ρ x, Holds (bindSlot ρ x) p → ∀ b ∈ bounds, Included x.2 (rowAt ρ b)
+  forward : ∀ ρ x a bs, Holds (bindSlot ρ x) p → Included x.2 (meetRows ρ a bs) →
+    Holds (bindSlot ρ x) (prepare a bs)
+  backward : ∀ ρ x a bs, (∀ b ∈ bounds, Included (meetRows ρ a bs) (rowAt ρ b)) →
+    Holds (bindSlot ρ x) (prepare a bs) → Holds (bindSlot ρ (x.1, meetRows ρ a bs)) p
+
+private def Upper.join {p q : F n Key (Option α)} (u : Upper p) (v : Upper q) :
+    Upper (.and p q) where
+  bounds := u.bounds ++ v.bounds
+  prepare a bs := both (u.prepare a bs) (v.prepare a bs)
+  upper ρ x h b e := (List.mem_append.mp e).elim (u.upper ρ x h.1 b) (v.upper ρ x h.2 b)
+  forward ρ x a bs h e := (both_exact _ _ _).mpr
+    ⟨u.forward ρ x a bs h.1 e, v.forward ρ x a bs h.2 e⟩
+  backward ρ x a bs h e := by
+    obtain ⟨l, r⟩ := (both_exact _ _ _).mp e
+    exact ⟨u.backward ρ x a bs (fun b m => h b (List.mem_append_left _ m)) l,
+      v.backward ρ x a bs (fun b m => h b (List.mem_append_right _ m)) r⟩
+
+private def cap (r : R n Key (Option α)) (h : independent r) :
+    Upper (.effectLe (.var none) r) where
+  bounds := [fill .empty r]
+  prepare _ _ := .top
+  upper ρ x e b m := by
+    rw [List.mem_singleton.mp m, rowAt, independent_eval _ h ρ x]
+    exact e
+  forward _ _ _ _ _ _ := trivial
+  backward ρ x a bs m _ := by
+    have e := m _ (List.mem_singleton_self _)
+    rw [rowAt, independent_eval _ h ρ (x.1, meetRows ρ a bs)] at e
+    exact e
+
+private def requirement (l r : R n Key (Option α)) (h : independent l) (path : singlePath r) :
+    Upper (.effectLe l r) where
+  bounds := []
+  prepare a bs := (testBounds l r a bs).rename some
+  upper _ _ _ _ m := nomatch m
+  forward ρ x a bs e inc := by
+    simp only [Holds, Formula.holds_rename]
+    apply (testBounds_exact l r h path ρ x a bs).mpr
+    intro o m
+    apply row_mono r ρ x _ inc o
+    apply e o
+    erw [← independent_eval l h ρ x]
+    erw [← independent_eval l h ρ] at m
+    exact m
+  backward ρ x a bs _ e := by
+    simp only [Holds, Formula.holds_rename] at e
+    exact (testBounds_exact l r h path ρ x a bs).mp e
+
+private def rowUpper (l r : R n Key (Option α)) : Option (Upper (.effectLe l r)) :=
+  if h : independent l then
+    if path : singlePath r then some (requirement l r h path) else none
+  else match l with
+    | .var none => if h : independent r then some (cap r h) else none
+    | _ => none
+
+private def fixed (p : F n Key (Option α))
+    (h : ∀ ρ x v, Holds (bindSlot ρ x) p → Holds (bindSlot ρ (x.1, v)) p) :
+    Upper p where
+  bounds := []
+  prepare _ _ := p
+  upper _ _ _ _ m := nomatch m
+  forward _ _ _ _ e _ := e
+  backward ρ x _ _ _ := h ρ x _
+
+private def rowIndependentTy (t : TyTerm (Option α)) : Bool :=
+  match t with
+  | .var none => true
+  | _ => outer t
+
+private theorem rowIndependentTy_eval (t : TyTerm (Option α)) (h : rowIndependentTy t)
+    (ρ : α → CoreComp n Key) (x : CoreComp n Key) (v : RecursiveRows.SetRow n Key) :
+    t.eval (Model n Key) (bindSlot ρ (x.1, v)) = t.eval (Model n Key) (bindSlot ρ x) := by
+  unfold rowIndependentTy at h
+  split at h
+  · rfl
+  · rw [← outer_eval t h ρ, ← outer_eval t h ρ x]
+
+private def upperAtom : (p : F n Key (Option α)) → Option (Upper p)
+  | .tyLe a b => if h : rowIndependentTy a && rowIndependentTy b then some (fixed _ (by
+      intro ρ x v e
+      obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h
+      simp only [Holds, Formula.Holds, rowIndependentTy_eval a ha ρ x v, rowIndependentTy_eval b hb ρ x v]
+      exact e)) else none
+  | .effectLe l r => rowUpper l r
+  | .rowLe a b => do
+    let u ← rowUpper (n := n) (Key := Key) (fromCoreRow a) (fromCoreRow b)
+    return {
+      bounds := u.bounds
+      prepare := u.prepare
+      upper := fun ρ x e => u.upper ρ x ((coreRow_exact a b _).mpr e)
+      forward := fun ρ x c cs e => u.forward ρ x c cs ((coreRow_exact a b _).mpr e)
+      backward := fun ρ x c cs h e => (coreRow_exact a b _).mp (u.backward ρ x c cs h e)
+    }
+  | .top => some (fixed _ (fun _ _ _ e => e))
+  | .bot => some (fixed _ (fun _ _ _ e => e))
+  | _ => none
+
+private def collectUpper {β : Type} (p : F n Key β) :
+    (h : β = Option α) → Option (Upper (h ▸ p)) :=
+  match p with
+  | .and a b => fun h => do
+    let x ← collectUpper a h
+    let y ← collectUpper b h
+    return (by subst β; exact x.join y)
+  | q => fun h => by subst β; exact upperAtom q
+termination_by structural p
+
+private theorem Upper.exact {p : F n Key (Option α)} (u : Upper p)
+    (a : R n Key α) (bs : List (R n Key α)) (e : u.bounds = a :: bs)
+    (ρ : α → CoreComp n Key) :
+    Holds ρ (.existsSlot (u.prepare a bs)) ↔ Holds ρ (.existsSlot p) := by
+  constructor
+  · rintro ⟨x, h⟩
+    refine ⟨_, u.backward ρ x a bs ?_ h⟩
+    rw [e]
+    exact fun b hb o m => (meetRows_exact ρ a bs o).mp m b hb
+  · rintro ⟨x, h⟩
+    refine ⟨x, u.forward ρ x a bs h ?_⟩
+    have upper := u.upper ρ x h
+    rw [e] at upper
+    exact fun o m => (meetRows_exact ρ a bs o).mpr (fun b hb => upper b hb o m)
+
+private def viaUpper [DecidableEq Key] (p : F n Key (Option α)) :
+    Option { q : F n Key α // ∀ ρ, Holds ρ q ↔ Holds ρ (.existsSlot p) } := do
+  let u ← collectUpper p rfl
+  match e : u.bounds with
+  | [] => none
+  | a :: bs => do
+    let plan ← collect (u.prepare a bs) rfl
+    return ⟨plan.close, fun ρ => (plan.exact ρ).trans (u.exact a bs e ρ)⟩
+
 private def project [DecidableEq Key] (p : F n Key (Option α)) : F n Key α :=
   match collect p rfl with
-  | none => .existsSlot p
+  | none => match viaUpper p with
+    | none => .existsSlot p
+    | some q => q.val
   | some plan => plan.close
 
 private theorem project_exact [DecidableEq Key] (p : F n Key (Option α)) (ρ : α → CoreComp n Key) :
     Holds ρ (project p) ↔ Holds ρ (.existsSlot p) := by
   unfold project
   split
-  · rfl
+  · split
+    · rfl
+    · rename_i q _; exact q.property ρ
   · exact Plan.exact _ ρ
 
 -- Hoist only across conjunction. Lift the sibling at every fresh slot.
@@ -1080,6 +1320,27 @@ private def rowTest (l : RowInference.RowExpr Nat (Fin 2) (Option Empty))
           (.effectLe (.var none) (.var (some false))))))) == 0
 #guard Projection.locals (Projection.propagate (n := 2) (Key := Nat) (α := Bool)
   (.existsSlot (.effectLe (.head 0) (.union (.var (some true)) (.var none))))) == 1
+
+-- The unknown sibling can supply the head. With an empty sibling,
+-- both upper bounds on x must support the request.
+private def withSibling (scope : Fin 2) : Scheme Nat (Fin 2) Empty :=
+  Projection.propagate (.existsSlot (.and
+    (.effectLe (.var none) (.release 0 allowNone (.head 0)))
+    (.and (.tyLe (.base .unit) (.var none)) (.and
+      (.effectLe (.head 0) (.union (.protect 0 allowNone (.var none)) (.var (some none))))
+      (.effectLe (.var none) (.release scope allowNone (.head 0)))))))
+
+#guard Projection.locals (withSibling 1) == 0
+#guard match specialize (withSibling 0) (.pure .top) with | .top => true | _ => false
+#guard match specialize (withSibling 1) (.pure .top) with | .bot => true | _ => false
+
+-- The two branches here could use incompatible witnesses for x.
+#guard Projection.locals (Projection.propagate (n := 2) (Key := Nat) (α := Empty)
+  (.existsSlot (.and
+    (.effectLe (.head 0)
+      (.union (.protect 0 allowNone (.var none)) (.release 0 allowNone (.var none))))
+    (.and (.effectLe (.var none) (.protect 0 allowNone (.head 0)))
+      (.effectLe (.var none) (.release 0 allowNone (.head 0))))))) == 1
 
 private def roundTrip (enter leave : Fin 2) : Block 2 Nat Unit [] .atom :=
   .last (.handler 0 .atom (.boundary (.release leave allowNone)
