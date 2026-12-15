@@ -216,7 +216,9 @@ our force() =
         ]
     );
     assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), ["(8, 4)"]);
-    assert!(compile("my apply x k = k x\nour bad() = {my n = apply(false,do); n+1}").is_err());
+    let demand = "my apply x k = k x\nour bad() = {my n = apply(false,do); n+1}";
+    assert!(compile(demand).is_ok());
+    assert!(compile(&format!("{demand}\nbad()")).is_err());
 }
 
 #[test]

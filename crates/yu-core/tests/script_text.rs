@@ -225,8 +225,10 @@ our field x = x.trim
         );
         assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), [r#"("abc", 4)"#]);
     }
+    let demand = "our bad (s:str)=s.trim + 1";
+    assert!(compile(demand).is_ok());
     for src in [
-        "our bad (s:str)=s.trim + 1",
+        "our bad (s:str)=s.trim + 1\nbad \"abc\"",
         "our bad x = std::text::str::len 1",
     ] {
         assert!(matches!(
