@@ -892,7 +892,10 @@ pub(super) fn resolve(
                 if let Field::Name(name) = &dot.key
                     && !value_method(d, name)
                     && !waiting.contains(&dot.action)
-                    && solved.empty_receiver(dot.action)
+                    // A previous field contributes its row as a predecessor,
+                    // even when pure. When no effect method of this name
+                    // exists, that edge cannot compete with a record field.
+                    && (solved.empty_receiver(dot.action) || !d.effects.catalog.has_method(name))
                     && solved.record_kind(dot.value) != Some(false)
                 {
                     g.require_field(dot.value, name.clone(), dot.result);
