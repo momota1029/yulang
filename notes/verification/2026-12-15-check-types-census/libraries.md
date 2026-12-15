@@ -1,6 +1,6 @@
 # 標準モジュールと参照を使うコールバック
 
-2026-12-15。[計測方針 §5](../../plan/2026-12-15-check-types-census-and-direction.md) に従い、[前回](entry.md) の再計測（Y3 `af140189f`）と `9d449eec0` を比較した。Y2 の入力は `main` の `a58eefc31`。比較には通常の dev ビルドを使用した。
+2026-12-15。[計測方針 §5](../../plan/2026-12-15-check-types-census-and-direction.md) に従い、[前回](entry.md) の再計測（Y3 `af140189f`）と `d91435da7` を比較した。Y2 の入力は `main` の `a58eefc31`。比較には通常の dev ビルドを使用した。
 
 ```sh
 cargo build --locked -p yu-core --features syntax --bin yulang
@@ -18,7 +18,7 @@ python3 tools/census/check_types_census.py /tmp/yu-census --bin target/debug/yul
 | `main__tests_yulang_regressions_effect` | 13 | 2 → 2 | 3 | Unsupported 3、InconsistentTypes 3、Unknown 2 |
 | `main__tests_yulang_regressions_runtime` | 128 | 23 → 38 | 0 | Unknown 52、Unsupported 23、InconsistentTypes 8、Syntax 4、Unhandled 2、NonExhaustiveCase 1 |
 | `main__tests_yulang_yulang-adversarial-corpus` | 8 | 1 → 1 | 0 | Unsupported 4、Unhandled 1、BeforeInitialization 1、InconsistentTypes 1 |
-| `migrated__tests_yulang_regressions_runtime` | 4 | — → 2 | 0 | Unknown 2 |
+| `migrated__tests_yulang_regressions_runtime` | 10 | — → 8 | 0 | Unknown 2 |
 | `playground` | 11 | 8 → 8 | 0 | InconsistentTypes 2、Arity 1 |
 | `spec` | 169 | 46 → 46 | 1 | Unknown 52、Syntax 32、Unsupported 32、BeforeInitialization 2、InconsistentTypes 2、ModuleLoad 1、Unhandled 1 |
 | `stripped__examples` | 34 | 16 → 16 | 1 | Unsupported 8、Unknown 4、Syntax 4、ModuleLoad 1 |
@@ -45,14 +45,35 @@ examples の `realm-band-cache/main.yu` は `use mod` を介して子ファイ�
 
 ## 参照と do
 
-[§3c.7](../../../spec/03c-control.md) に沿い、旧式の束縛に特例を追加せず、[4件の移植版](../../../tests/yulang/regressions/runtime) を別途測定した。
+[§3c.7](../../../spec/03c-control.md) に沿い、旧式の束縛に特例を追加せず、[10件の移植版](../../../tests/yulang/regressions/runtime) を別途測定した。
 
 - `do_binding_state_protocol` と `lambda_my_binder_state_protocol` は型検査と実行に成功し、出力はともに旧版の期待値と一致した。変更可能な状態を用意する側が参照を渡し、終了時の値を戻り値に明記する。
 - `file_text_with_commit_do` と `file_text_with_commit_lambda_my` は `Unknown("std::io::file::file")`。ファイル操作を外し、コールバックに `"start"` を渡す検査では両方が `(("start", "start scoped"), "start scoped")` を返した。load、store、失敗時の動作は未検証。
 - 関数内の `do` では、実行器と同じ構文木の位置を使って後続文の行を継続の矢印に付けた。後続文が `ask::get()` でも継続を捨てる関数では `() -> int`、呼ぶ関数では `() -> [ask] int` となる。
 
+### バッファを使う移植版の追加計測
+
+`9d449eec0` の604件に、旧 `update_effect` と `ref_update` を使った6件の移植版を追加した。元の600件の群別通過数と原因別件数に変化はない。移植版の成功は2/4から8/10になった。
+
+- `ref_update_local_buffer_public`、`ref_str_mutating_methods_local`、`file_mock_public_ref_view_commit`、`file_mock_text_with_function_commit`、`file_mock_text_with_nondet_branch_buffers` は Y2 の標準出力・標準エラーと一致した。最後の例では継続の各分岐の状態が `"start A"` と `"start B"` になり、入れ子のタプルを保って収集できた。
+- `file_mock_text_with_rollback_on_error` は Y2 の `known-gap` で、型検査失敗が登録されている。Y3 では `(result::err(edit_err::abort), "start")` となり、編集失敗時の変更が外側に残らなかった。出力一致の件数には含めない。
+- 文字列の位置は Y2 の `main:crates/evidence-vm/src/runtime/text.rs` に合わせて拡張書記素クラスタ単位で数える。UTF-8 バイト数とは区別する。結合文字、複数の絵文字をつないだ1文字、部分一致しない区切り、置換を検査した。
+- 文字列操作の移植版では値に `replace_once`、`trim`、`splice_raw` を適用し、結果を参照に代入した。旧版の参照用メソッドの互換性は検査対象外。
+
 ## 残る境界と検証
 
 `bytes` の内部表現は非公開の `list int` で、入力には UTF-8 の各バイトを格納する。公開型にこの内部表現を出さない。任意の標準 struct を含む開いた関数の型表示、file と clock のホスト操作、一般のパラメーター付き act の推論は未完。effect 群の `for i in 0` を含む3件は、旧テストが先頭に補う `main:tests/yulang/support/fake_std/control_flow_io.yu` に依存する。標準の整数に Fold は追加していない。
 
-`cargo fmt --all -- --check`、`cargo xtask check-graph`、`cargo check --workspace`、yu-core（syntax）と yu-playground の Clippy（警告をエラー扱い）が成功。両パッケージの `cargo test --all-features --lib --tests` は1,141件成功、失敗・無視ともに0件。Lean は変更していない。
+`cargo fmt --all -- --check`、`cargo xtask check-graph`、`cargo check --workspace`、yu-core（syntax）と yu-playground の Clippy（警告をエラー扱い）が成功。両パッケージの `cargo test --all-features --lib --tests` は1,146件成功、失敗・無視ともに0件。Lean は変更していない。
+
+```sh
+cargo fmt --all -- --check
+cargo xtask check-graph
+cargo check --locked --offline --workspace -j3
+cargo clippy --offline --locked -p yu-core -p yu-playground --features yu-core/syntax --lib --bins --tests --no-deps -j3 -- -D warnings
+cargo test --locked --offline -p yu-core -p yu-playground --all-features --no-fail-fast --lib --tests -j2
+```
+
+## 型注釈のないエラー値
+
+`error_display.yu` の `my unit_value = display_err::empty` は現在 `Unhandled` になる。確認用のコピーでこの束縛と `tuple_value` に `display_err int` を注釈すると、Y2 の出力 `("item: 7", "empty", "pair(3, x)")` と一致した。元の入力は失敗のまま集計した。[§5.7](../../../spec/05-effects.md) は期待型のある場合と effect の位置を区別している。期待型を持たない束縛については、値の構築を優先する案、使用箇所からの制約で選ぶ案、明示的な注釈を要求する案がある。Y2 の無注釈の例と `fail` の使い分けに合わせ、最初の案を推奨する。
