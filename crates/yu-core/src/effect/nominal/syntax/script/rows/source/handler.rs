@@ -546,6 +546,23 @@ impl<'lib> Source<'_, 'lib> {
     }
 }
 
+pub(super) fn operator(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    left: Id,
+    right: Id,
+    op: Infix,
+    site: u32,
+) -> Option<Id> {
+    if matches!(op, Infix::Less | Infix::Greater)
+        || (op == Infix::Eq && d.attached.arithmetic("eq").is_none())
+    {
+        Some(g.comparison(left, right, op == Infix::Eq))
+    } else {
+        g.arithmetic(left, right, op, site)
+    }
+}
+
 // Select only after the receiver's value and row have settled. Every
 // selection in a wave sees the same graph and none can justify itself.
 pub(super) fn resolve(
@@ -556,7 +573,7 @@ pub(super) fn resolve(
     schedule: &mut Schedule,
 ) -> Option<bool> {
     g.list_eq = d.attached.list_eq.iter().map(|(base, _)| *base).collect();
-    while !dots.is_empty() {
+    while !dots.is_empty() || !g.pending_infix.is_empty() {
         // A name with no possible competing method already determines a
         // projection. Feed this demand into the same solve as the patterns.
         dots.retain(|dot| {
@@ -592,7 +609,7 @@ pub(super) fn resolve(
             }
             true
         });
-        if dots.is_empty() {
+        if dots.is_empty() && g.pending_infix.is_empty() {
             break;
         }
         let mut solved = g.probe();
@@ -606,8 +623,22 @@ pub(super) fn resolve(
             return Some(false);
         }
         let mut pending = Vec::new();
+        let mut arithmetic = Vec::new();
         let mut selected = Vec::new();
         let mut projected = false;
+        for call in std::mem::take(&mut g.pending_infix) {
+            if let Some(owner) = solved.declared_owner(call.left)
+                && let Some(method) = d.methods.get(&(owner.into(), call.op.method()?.into()))
+            {
+                let method = schedule.reference(g, locals, call.owner, method)?;
+                let fun = g.call(method, call.left, None, call.now);
+                let output = g.call(fun, call.right, None, call.now);
+                g.flow(output, call.result);
+                projected = true;
+            } else {
+                g.pending_infix.push(call);
+            }
+        }
         for dot in dots {
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
                 g.methods.push((dot.node.clone(), *method));
@@ -684,8 +715,8 @@ pub(super) fn resolve(
                 continue;
             }
             if let Some(owner) = solved.declared_owner(dot.value)
-                && d.bundled.defining_scope(owner, &dot.node)
                 && let Some(method) = d.methods.get(&(owner.into(), name.clone()))
+                && (d.bundled.defining_scope(owner, &dot.node) || schedule.scheme(method).is_some())
             {
                 let method = schedule.reference(g, locals, dot.owner, method)?;
                 dot.apply_method(g, method);
@@ -801,14 +832,8 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
-            if let Some(op) = d.attached.arithmetic(name)
-                && !ordinary_method(d, name)
-            {
-                let method = g.callable(dot.result);
-                let output = g.arithmetic(dot.value, method.input, op.infix(), dot.site.1)?;
-                g.flow(output, method.output);
-                g.include(dot.action, dot.now);
-                projected = true;
+            if let Some(op) = d.attached.arithmetic(name) {
+                arithmetic.push((dot, op));
                 continue;
             }
             if dot.in_arm || value_method(d, name) || !solved.effect_receiver(dot.value) {
@@ -828,6 +853,25 @@ pub(super) fn resolve(
                 selected.push((dot, h));
             } else {
                 pending.push(dot);
+            }
+        }
+        if projected || !selected.is_empty() {
+            pending.extend(arithmetic.into_iter().map(|(dot, _)| dot));
+        } else {
+            // Unrelated nominal methods must not hide a visible role.
+            for (dot, op) in arithmetic {
+                let method = g.callable(dot.result);
+                let output = g.arithmetic(dot.value, method.input, op.infix(), dot.site.1)?;
+                g.flow(output, method.output);
+                g.include(dot.action, dot.now);
+                projected = true;
+            }
+            // No other selection can expose another receiver. Generate
+            // the same requirements as for the unambiguous operator.
+            for call in std::mem::take(&mut g.pending_infix) {
+                let output = operator(d, g, call.left, call.right, call.op, call.site)?;
+                g.flow(output, call.result);
+                projected = true;
             }
         }
         if !projected && selected.is_empty() {

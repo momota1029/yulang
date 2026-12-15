@@ -51,6 +51,17 @@ impl ProductError {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct InfixCall {
+    pub owner: usize,
+    pub op: Infix,
+    pub site: u32,
+    pub left: Id,
+    pub right: Id,
+    pub now: Id,
+    pub result: Id,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     casts: Option<Box<casts::Boundaries>>,
@@ -109,6 +120,7 @@ pub(super) struct Graph {
     product_bounds: HashMap<Id, Vec<Id>>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
+    pub pending_infix: Vec<InfixCall>,
     pub local_groups: Vec<(Node, Rc<bindings::Group>)>,
     pub plans: Vec<(Node, bool)>,
     // Positions before the last named field. The final arrow input

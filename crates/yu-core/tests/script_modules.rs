@@ -710,3 +710,69 @@ our rendered () = (just 2).debug"#
         ]
     );
 }
+
+#[test]
+fn host_module_schemes_use_the_defining_declarations_and_clock() {
+    let src = r#"struct duration { nanos:str }
+pub read (x:duration) = x.nanos
+pub span x y = std::time::days x + std::time::hours y + std::time::mins 3
+pub stamp x = (std::time::instant_add (std::time::clock::now()) (span x 1)).debug
+pub since t = (std::time::instant_since t (std::time::clock::now())).nanos
+pub compare x = std::time::instant {epoch_nanos:x} < std::time::clock::now()
+pub describe n = (std::time::nanos n).debug
+pub add x = x.add 1"#;
+    let lib = Prelude::standard().unwrap();
+    let (_, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("read", "duration -> str"),
+            ("span", "int -> int -> std::time::duration"),
+            ("stamp", "int -> [clock] str"),
+            ("since", "std::time::instant -> [clock] int"),
+            ("compare", "int -> [clock] bool"),
+            ("describe", "int -> str"),
+            ("add", "'a -> ('a | int) where ('a | int): Add")
+        ]
+        .map(|(name, ty)| (name.into(), Some(ty.into())))
+    );
+    for body in [
+        "std::time::hours x + std::time::instant {epoch_nanos:1}",
+        "std::time::instant_since (std::time::days x) (std::time::clock::now())",
+        "std::time::duration_add (duration {nanos:x}) (std::time::days 1)",
+    ] {
+        let src = format!("struct duration {{nanos:int}}\npub bad x = {body}");
+        assert_eq!(
+            lib.inspect_script(src.into()).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn operator_and_dot_share_the_nominal_method_and_latent_row() {
+    let src = r#"act ask:
+    our get: () -> int
+struct counter {n:int} with:
+    pub c.add y = if y: c.n else: ask::get()
+pub plus x y = counter {n:x} + y
+pub method x y = (counter {n:x}).add y
+pub unrelated x = x + 1
+((catch plus 9 true: ask::get(), k -> k 8), (catch method 10 false: ask::get(), k -> k 8))"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    let ty = "int -> bool -> [ask] int";
+    assert_eq!(
+        types,
+        [
+            ("plus", ty),
+            ("method", ty),
+            ("unrelated", "'a -> ('a | int) where ('a | int): Add")
+        ]
+        .map(|(name, ty)| (name.into(), Some(ty.into())))
+    );
+    assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["(9, 8)"]);
+}

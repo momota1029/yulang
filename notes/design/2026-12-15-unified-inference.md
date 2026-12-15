@@ -129,6 +129,17 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   `main:lib/std/text/str.yu`、`main:lib/std/text/path.yu`、
   `main:tests/yulang/cases.toml` の `std_path_of_bytes_public_signature` と
   `std_path_to_bytes_public_signature`、[bytes の宣言](../../lib/std/text/bytes.yu)。
+  公開した構造体の型注釈も定義元のモジュールで解決する。例えば
+  [time の宣言](../../lib/std/time.yu)の中の `instant` と
+  `std::time::clock::now` の応答は、ともに `std::time::instant` である。
+  ホスト操作の宣言とレイアウトの番号が入力に依存するため、宣言を収集した環境で
+  モジュールの関数とメソッドを同じ SCC の手続きに渡す。利用側ではその環境の
+  スキームを開く。根拠は §2、§4.4、[§8 の clock](../../spec/08-errors-std.md)、
+  `a58eefc31:lib/std/time.yu` の `instant_since` と `duration_add`。
+  [prelude](../../lib/std/prelude.yu) の `a + b` は `a.add b` と同じく
+  [§6.4](../../spec/06-roles.md) の順で解決する。例えば `days n + hours m` は
+  左辺から `std::time::duration` が判明した後、宣言された `add` に接続する。
+  左辺に結び付いたメソッドが決まらない場合は role の要求を残す。
 - 正則再帰型は有限グラフで共有する。意味は任意の有限深さの観察で比較する。
   構成子の子を比較する再帰と、根拠のない変数同士の循環を区別する。
   固定した有限グラフの単純な節点対の数に対する二乗の上限は、辞書の展開や

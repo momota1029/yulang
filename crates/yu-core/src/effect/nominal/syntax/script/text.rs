@@ -9,6 +9,7 @@ use crate::recursive::branch::primitive::{Call, Op as Primitive};
 pub(super) struct Modules {
     pub imports: super::super::modules::Imports,
     loaded: HashMap<&'static str, Node>,
+    host_modules: Vec<&'static str>,
     console: Option<ConsoleScope>,
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
@@ -345,6 +346,9 @@ impl Driver<'_> {
                         path,
                         &self.attached,
                     )?;
+                    if !self.bundled.host_modules.contains(&path) {
+                        self.bundled.host_modules.push(path);
+                    }
                     if files {
                         self.prepare_file(&item)?;
                     }
@@ -364,16 +368,25 @@ impl Driver<'_> {
     // Host operation identities and short row names depend on the
     // declarations in this image. Infer after collecting local acts.
     pub(super) fn infer_host_wrappers(&mut self) -> Check<()> {
-        let Some(exports) = self.bundled.exports.get("std::io::file") else {
-            return Ok(());
-        };
-        let mut group = exports
-            .values()
-            .filter_map(Data::row_definition)
-            .cloned()
-            .collect::<Vec<_>>();
-        group.sort_by_key(|f| f.body.text_range().start());
-        self.infer_rows(&mut group)
+        for path in self.bundled.host_modules.clone() {
+            let root = &self.bundled.loaded[path];
+            let mut group = self
+                .bundled
+                .exports
+                .get(path)
+                .into_iter()
+                .chain(self.bundled.private.get(path))
+                .flat_map(|entries| entries.values().filter_map(Data::row_definition))
+                .chain(self.methods.iter().filter_map(|((ty, _), method)| {
+                    let (source, _) = self.bundled.structures.get(ty)?;
+                    (source == root).then_some(method)
+                }))
+                .cloned()
+                .collect::<Vec<_>>();
+            group.sort_by_key(|f| f.body.text_range().start());
+            self.infer_rows(&mut group)?;
+        }
+        Ok(())
     }
 
     pub(super) fn library_structure(&self, owner: &str, name: &str, site: &Node) -> Option<String> {

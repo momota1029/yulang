@@ -612,8 +612,13 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         g.flow(id, demand);
     } else if parts.next().is_none()
         && let Ok(name) = identifier(ty)
-        && let Some(layout) = d.attached.layouts.get(&name).filter(|l| l.arity == 0)
+        && let Some(layout) = d
+            .attached
+            .layouts
+            .get(d.bundled.annotation(&name, ty))
+            .filter(|l| l.arity == 0)
     {
+        let name = d.bundled.annotation(&name, ty);
         let args = g.port();
         g.product(args, Product::new(), false);
         let head = Head {
@@ -1276,23 +1281,28 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
                 Some(self.g.literal(Bound::RANGE))
             }
-            Group::Binary(op @ (Infix::Eq | Infix::Less | Infix::Greater), left, right) => {
+            Group::Binary(op, left, right) if op.method().is_some() => {
                 let site = right.start();
                 let (a, b) = self.operands(*left, *right, now)?;
-                if op == Infix::Eq && self.d.attached.arithmetic("eq").is_some() {
-                    self.g.arithmetic(a, b, op, site)
+                // The prelude forwards these operators to the left operand.
+                // Wait for its shape if a nominal method could take priority.
+                if self.d.methods.keys().any(|(owner, key)| {
+                    self.d.shapes.contains_key(owner) && Some(key.as_str()) == op.method()
+                }) {
+                    let result = self.g.port();
+                    self.g.pending_infix.push(graph::InfixCall {
+                        owner: self.owner,
+                        op,
+                        site,
+                        left: a,
+                        right: b,
+                        now,
+                        result,
+                    });
+                    Some(result)
                 } else {
-                    Some(self.g.comparison(a, b, op == Infix::Eq))
+                    handler::operator(self.d, self.g, a, b, op, site)
                 }
-            }
-            Group::Binary(
-                op @ (Infix::Add | Infix::Sub | Infix::Mul | Infix::Div),
-                left,
-                right,
-            ) => {
-                let site = right.start();
-                let (a, b) = self.operands(*left, *right, now)?;
-                self.g.arithmetic(a, b, op, site)
             }
             _ => None,
         }
@@ -1385,12 +1395,15 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let before = self.g.emissions();
         let pending = self.dots.len();
         let calls = self.g.pending_calls.len();
+        let infix = self.g.pending_infix.len();
         let row = self.g.row();
         let x = argument(self, row)?;
         let arg = self.g.argument(
             row,
             before,
-            self.dots.len() != pending || self.g.pending_calls.len() != calls,
+            self.dots.len() != pending
+                || self.g.pending_calls.len() != calls
+                || self.g.pending_infix.len() != infix,
         );
         Some((x, arg))
     }
