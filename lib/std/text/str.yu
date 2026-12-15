@@ -54,6 +54,7 @@ pub line_range s i =
     start..<end
 pub index_range s r = builtin::str_index_range s r
 
+pub concat(s: str, t: str) = s + t
 pub eq(s: str, t: str) = s == t
 pub len s = builtin::str_len s
 pub index_range_raw s start end = builtin::str_index_range_raw s start end

@@ -1235,6 +1235,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.StringOrder.scalars
 #print axioms Yulang.UnifiedInference.StringOrder.lowering
 #print axioms Yulang.UnifiedInference.StringOrder.sound
+#print axioms Yulang.UnifiedInference.StringOrder.concat_lowering
+#print axioms Yulang.UnifiedInference.StringOrder.concat_sound
 #print axioms Yulang.UnifiedInference.OpenListMap.infer_map
 #print axioms Yulang.UnifiedInference.OpenListMap.map_sound
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.read_replace

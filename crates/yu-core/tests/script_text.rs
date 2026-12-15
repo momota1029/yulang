@@ -851,3 +851,12 @@ my visit x =
     );
     assert_eq!(out, b"1\n2\n3\n");
 }
+
+#[test]
+fn qualified_str_concat_is_a_binary_string_function() {
+    assert_eq!(
+        run("my cat x y = std::text::str::concat x y\nsay (cat \"a\" \"β\")").1,
+        "aβ\n"
+    );
+    assert!(compile("std::text::str::concat 1 \"a\"").is_err());
+}
