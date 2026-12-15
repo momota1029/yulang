@@ -536,7 +536,7 @@ enum Data {
     Fold(Rc<fold::Partial>),
     // The receiver can be supplied before the key that selects the impl.
     Keyed(Rc<Data>, Option<Node>),
-    Arithmetic(Arithmetic, Rc<Data>),
+    Arithmetic(Arithmetic, Rc<Data>, Option<Base>),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),
@@ -648,7 +648,16 @@ impl Driver<'_> {
         if let Some(x) = env.get(name) {
             return Ok(Some(x.clone()));
         }
-        Ok(self.lookup_global(env, name, site)?.cloned())
+        let value = self.lookup_global(env, name, site)?.cloned();
+        if let Some(Data::Function(f)) = &value
+            && let Some(selection) = &env.numeric
+            && let Some(args) = selection.calls.get(&u32::from(site.text_range().start()))
+        {
+            let mut part = apply::Partial::new(f.clone());
+            part.local.numeric = Some(args.clone());
+            return Ok(Some(Data::Partial(Rc::new(part))));
+        }
+        Ok(value)
     }
 
     fn lookup_global(&self, env: &Env, name: &str, site: &Node) -> Check<Option<&Data>> {

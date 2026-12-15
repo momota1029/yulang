@@ -264,8 +264,8 @@ impl Driver<'_> {
                     site,
                 );
             }
-            Data::Arithmetic(op, left) => {
-                return self.binary(Rc::unwrap_or_clone(left), op.infix(), arg, site);
+            Data::Arithmetic(op, left, selected) => {
+                return self.binary(Rc::unwrap_or_clone(left), op.infix(), arg, site, selected);
             }
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
@@ -309,6 +309,7 @@ impl Driver<'_> {
             // The closed entry shares one representation across calls.
             // Keep it for the default integer dictionary. Wider instances
             // need their own argument slots, including on recursive edges.
+            && part.local.numeric.is_none()
             && !(matches!(arg.upper_tag(), Some(Base::Rat | Base::Float))
                 && f.inferred.get().is_some_and(|s| s.has_arithmetic_inputs()))
             && let Data::Scalar(_, e) | Data::Inferred(e, _) = &arg
@@ -379,6 +380,9 @@ impl Driver<'_> {
     ) -> Check<Data> {
         if let Some(s) = &f.scheme {
             return self.abstract_body(s, f, local, bound_at, site);
+        }
+        if let Some(s) = f.inferred.get() {
+            s.specialize_operators(f, &mut local);
         }
         let first = self.effects.pending();
         let v = self
@@ -524,7 +528,7 @@ impl Partial {
             .then(|| self.def.body.clone())
     }
 
-    fn new(def: Rc<Definition>) -> Self {
+    pub(super) fn new(def: Rc<Definition>) -> Self {
         Self {
             local: Env::at(def.position),
             def,

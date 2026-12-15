@@ -414,3 +414,36 @@ sum 2.5";
         ["1.5", "1", "3/2", "3", "2/1", "4.5"]
     );
 }
+
+#[test]
+fn shared_numeric_carriers_widen_only_the_operands_before_each_operation() {
+    let src = "our inc x = x+1
+our relay x = inc x
+our mixed x y = (inc y, relay x, x.add 1, x+1.0, x)
+our ratio x y = x/y
+our divide x = (ratio x 0, x/3.0, x)
+our out () = mixed 3 4
+out ()
+divide 3";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 1024).unwrap(),
+        ["(5, 4.0, 4.0, 4.0, 3)", "(inf, 1.0, 3)"]
+    );
+    let src = "our mixed x y = (x+y, x+1, y+1, x, y)
+mixed 1 2.0
+mixed (1/2) 3";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 1024).unwrap(),
+        ["(3.0, 2.0, 3.0, 1, 2.0)", "(7/2, 3/2, 4/1, 1/2, 3)"]
+    );
+    let src = "our mixed x = (x+1, x+1.0, x)
+my (a,b,c) = mixed 3
+my y:int = a
+y";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .is_err()
+    );
+}

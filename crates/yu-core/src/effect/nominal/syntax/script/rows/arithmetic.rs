@@ -1,0 +1,79 @@
+//! §3.1, §6.3. Carry one numeric representation to every operation
+//! in a shared demand. The original argument slots stay unchanged.
+use super::*;
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Site {
+    Operation(u32),
+    Call(u32, usize),
+}
+
+#[derive(Clone, Default)]
+pub(in super::super) struct Selection {
+    pub(in super::super) operations: HashMap<u32, Base>,
+    pub(in super::super) calls: HashMap<u32, Rc<Selection>>,
+    parameters: HashMap<usize, Base>,
+}
+
+impl Scheme {
+    pub(in super::super) fn specialize_operators(&self, f: &Definition, local: &mut Env) {
+        if local.numeric.is_none() && !self.arithmetic.iter().any(|d| d.sites.len() > 1) {
+            return;
+        }
+        let mut actual = HashMap::new();
+        let mut ty = &self.ty;
+        if f.receiver.is_some()
+            && let Ty::Arrow(_, _, rest) = ty
+        {
+            ty = rest;
+        }
+        for param in &f.params {
+            let Ty::Arrow(input, _, rest) = ty else { break };
+            if let Ty::Input(i, _) = &**input
+                && let Param::Pattern { node, .. } = param
+                && let Some(head) = node
+                    .first_child()
+                    .filter(|h| h.kind() == K::IdentifierPattern)
+                && let Ok(name) = identifier(&head)
+                && let Some(base) = local.get(&name).and_then(Data::upper_tag)
+            {
+                actual.insert(*i, Bound::scalar(base));
+            }
+            ty = rest;
+        }
+        for (slot, demand) in self.arithmetic.iter().enumerate() {
+            let incoming = local
+                .numeric
+                .as_ref()
+                .and_then(|p| p.parameters.get(&slot))
+                .copied();
+            let bound = demand
+                .inputs
+                .iter()
+                .filter_map(|i| actual.get(i))
+                .copied()
+                .chain(incoming.map(Bound::scalar))
+                .fold(demand.lower, Bound::join);
+            if let Some((out, _)) = demand.output {
+                actual.insert(out, bound.join(Bound::scalar(Base::Rat)));
+            }
+            if (demand.sites.len() > 1 || incoming.is_some())
+                && let Some(w @ (Base::Float | Base::Rat)) = bound.scalars.sole_atom()
+            {
+                let plan = Rc::make_mut(local.numeric.get_or_insert_with(Default::default));
+                for &site in &demand.sites {
+                    match site {
+                        Site::Operation(pos) => {
+                            plan.operations.insert(pos, w);
+                        }
+                        Site::Call(pos, idx) => {
+                            Rc::make_mut(plan.calls.entry(pos).or_default())
+                                .parameters
+                                .insert(idx, w);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1011,8 +1011,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 left,
                 right,
             ) => {
+                let site = right.start();
                 let (a, b) = self.operands(*left, *right, now)?;
-                self.g.arithmetic(a, b, op)
+                self.g.arithmetic(a, b, op, site)
             }
             _ => None,
         }
@@ -1104,6 +1105,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn global_call(
         &mut self,
         value: &Data,
+        head: &Node,
         mut parts: impl ExactSizeIterator<Item = Node>,
         now: Id,
     ) -> Option<Id> {
@@ -1159,6 +1161,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
         // demands, just as for an inline operator. The dependency pass
         // still places associated results before their uses.
         let opened = self.g.operators.len() - before;
+        if opened != 0 && matches!(value, Data::Function(_)) {
+            let offset = head.text_range().start().into();
+            for (slot, &(carrier, _, _)) in self.g.operators[before..].iter().enumerate() {
+                self.g
+                    .operator_sites
+                    .entry(carrier)
+                    .or_default()
+                    .push(arithmetic::Site::Call(offset, slot));
+            }
+        }
         let result = self.arguments(f, parts, now)?;
         if opened != 0 {
             self.g.operators[before..].rotate_left(opened);
@@ -1200,7 +1212,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             self.schedule.invalid = Some(self.d.locate(&head, e));
                         })
                         .ok()?;
-                    return self.global_call(self.d.globals.get(&key)?, parts, now);
+                    return self.global_call(self.d.globals.get(&key)?, &head, parts, now);
                 }
             } else if !self.params.contains_key(&name)
                 && !matches!(name.as_str(), "true" | "false")
@@ -1257,7 +1269,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return self.arguments(receiver, parts, now);
                 }
                 return match self.resolve(&name, &head)? {
-                    Reference::Global(value) => self.global_call(value, parts, now),
+                    Reference::Global(value) => self.global_call(value, &head, parts, now),
                     Reference::Constructor(ctor) => self.arguments(ctor, parts, now),
                 };
             }
@@ -1313,14 +1325,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.arguments(callee, parts, now);
             }
             if let Some(value) = self.d.bundled.qualified(&owner, &name) {
-                return self.global_call(value, parts, now);
+                return self.global_call(value, &head, parts, now);
             }
             if let Some(id) = self.d.types_at(&head).owner(&owner) {
                 let ctor = self.constructor(self.d.types.constructor(id, &name)?)?;
                 return self.arguments(ctor, parts, now);
             }
             if let Some(method) = self.d.effects.catalog.method(&owner, &name, &head) {
-                return self.global_call(&method, parts, now);
+                return self.global_call(&method, &head, parts, now);
             }
             let catalog = &self.d.effects.catalog;
             let Some(id) = catalog.operation(&owner, &name, &head).ok()? else {

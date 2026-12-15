@@ -324,6 +324,9 @@ impl Graph {
                 let (a, b, op) = old[group.origins[0]];
                 for &n in &group.origins[1..] {
                     let (x, y, _) = old[n];
+                    if let Some(sites) = self.operator_sites.remove(&x) {
+                        self.operator_sites.entry(a).or_default().extend(sites);
+                    }
                     self.ports[a].before.push(x);
                     self.ports[x].before.push(a);
                     if op == Arithmetic::Div {

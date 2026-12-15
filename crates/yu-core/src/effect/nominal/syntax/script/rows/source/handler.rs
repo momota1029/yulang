@@ -775,7 +775,7 @@ pub(super) fn resolve(
                 && !ordinary_method(d, name)
             {
                 let method = g.callable(dot.result);
-                let output = g.arithmetic(dot.value, method.input, op.infix())?;
+                let output = g.arithmetic(dot.value, method.input, op.infix(), dot.site.1)?;
                 g.flow(output, method.output);
                 g.include(dot.action, dot.now);
                 projected = true;

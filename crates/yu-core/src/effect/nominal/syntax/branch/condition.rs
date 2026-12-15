@@ -84,6 +84,16 @@ impl<N, P> Tree<N, P> {
 }
 
 impl Group<'_> {
+    // The first operand on the right uniquely identifies a binary node
+    // even when several operators belong to a single CST chain.
+    pub(in super::super) fn start(&self) -> u32 {
+        match self {
+            Self::Operand(nodes) => nodes[0].text_range().start().into(),
+            Self::Projection(node, _) => node.text_range().start().into(),
+            Self::Not(child) | Self::Binary(_, child, _) => child.start(),
+        }
+    }
+
     pub(in super::super) fn save(&self) -> SavedGroup {
         self.map(|ns| (*ns).into(), |op| (*op).clone())
     }

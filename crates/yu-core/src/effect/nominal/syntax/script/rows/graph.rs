@@ -89,6 +89,7 @@ pub(super) struct Graph {
     pub locals: HashMap<Id, Rc<stored::Local>>,
     early_results: Vec<(Id, Id)>,
     pub operators: Vec<(Id, Id, Arithmetic)>,
+    pub operator_sites: HashMap<Id, Vec<arithmetic::Site>>,
     pub products: HashMap<Id, Product<Id>>,
     pub tuple_reads: Vec<Id>,
     product_inputs: HashMap<Id, Vec<Id>>,
@@ -291,7 +292,7 @@ impl Graph {
 
     // §6.3. Even an apparently numeric port may also receive an
     // input variable when an application or a recursive edge closes.
-    pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix) -> Option<Id> {
+    pub fn arithmetic(&mut self, a: Id, b: Id, op: Infix, site: u32) -> Option<Id> {
         let op = Arithmetic::read(op)?;
         let carrier = self.port();
         self.flow(a, carrier);
@@ -301,6 +302,8 @@ impl Graph {
         } else {
             carrier
         };
+        self.operator_sites
+            .insert(carrier, vec![arithmetic::Site::Operation(site)]);
         self.request(carrier, out, op);
         Some(out)
     }

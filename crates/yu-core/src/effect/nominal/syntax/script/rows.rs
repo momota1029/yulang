@@ -9,6 +9,7 @@ use crate::effect::call::Permission;
 use crate::recursive::graph::partition;
 use graph::{Graph, Id};
 
+pub(super) mod arithmetic;
 mod computation;
 #[cfg(test)]
 mod context;
@@ -172,6 +173,7 @@ impl Selector {
 
 #[derive(Debug)]
 struct Requirement {
+    sites: Vec<arithmetic::Site>,
     carrier: Id,
     op: Arithmetic,
     inputs: Vec<Id>,

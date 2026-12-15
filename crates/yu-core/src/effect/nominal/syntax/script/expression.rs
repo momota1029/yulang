@@ -226,6 +226,10 @@ impl Driver<'_> {
                 self.merge(skip, right, Data::literal(Value::Bit(stop)), site)
             }
             Group::Binary(op, a, b) => {
+                let selected = env
+                    .numeric
+                    .as_ref()
+                    .and_then(|m| m.operations.get(&b.start()).copied());
                 let l = self.group(env, *a, site)?;
                 let r = self.group(env, *b, site)?;
                 if let Data::Record(Some(name), _) = &l
@@ -235,7 +239,7 @@ impl Driver<'_> {
                     let method = self.receiver(env, f, l, site)?;
                     return self.supply(env, method, r, site);
                 }
-                self.binary(l, op, r, site)
+                self.binary(l, op, r, site, selected)
             }
             Group::Projection(op, arg) => {
                 let word = tokens(op).next().ok_or_else(|| unsupported(op))?;
@@ -271,6 +275,7 @@ impl Driver<'_> {
         op: Infix,
         mut r: Data,
         site: &Node,
+        selected: Option<Base>,
     ) -> Check<Data> {
         if matches!(op, Infix::Inclusive | Infix::HalfOpen) {
             let end = self.scalar_input(r, site).int(site)?;
@@ -326,6 +331,14 @@ impl Driver<'_> {
             (Some(_), Some(_)) => return Err(mismatch(site)),
             _ if a.or(b) == Some(Base::Str) => Some(Base::Str),
             _ => None,
+        };
+        // A shared demand may select a wider dictionary than these
+        // two operands alone. Widen before the operation (not its result).
+        let (domain, x) = match (domain, selected) {
+            (Some(t), Some(w)) if t != w && t.below(w) => {
+                (Some(w), Expr::Ascribe(Union::atom(w), Box::new(x)))
+            }
+            _ => (domain, x),
         };
         let (op, kind) = match (op, domain) {
             (Infix::Eq, Some(Base::Str)) => (Op::TextEq, Some(Base::Bool)),
@@ -729,7 +742,14 @@ impl Driver<'_> {
             Member::Label(labels::Label::Retry(_)) => Err(unsupported(t)),
             Member::Field(x) => Ok(x),
             Member::Function(f) => self.receiver(env, f, v, t),
-            Member::Arithmetic(op) => Ok(Data::Arithmetic(op, Rc::new(v))),
+            Member::Arithmetic(op) => {
+                let selected = env.numeric.as_ref().and_then(|m| {
+                    m.operations
+                        .get(&u32::from(t.text_range().start()))
+                        .copied()
+                });
+                Ok(Data::Arithmetic(op, Rc::new(v), selected))
+            }
             Member::Index => Ok(Data::Keyed(Rc::new(v), None)),
             Member::Default(callee) => self.supply(env, callee, v, t),
             Member::Fold => {

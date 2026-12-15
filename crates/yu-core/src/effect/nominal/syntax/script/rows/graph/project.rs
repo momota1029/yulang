@@ -399,6 +399,7 @@ impl Boundary {
                     return None;
                 }
                 Some(Requirement {
+                    sites: g.operator_sites.get(&carrier).cloned().unwrap_or_default(),
                     carrier,
                     op,
                     inputs,
