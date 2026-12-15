@@ -411,6 +411,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             relocate_range(r, site, map)?;
             relocate_expr(insert, site, map)?;
         }
+        Data::Patch(pair) => relocate(&mut Rc::make_mut(pair).1, site, map)?,
         Data::ReferenceRun(value) | Data::Replace(value) => {
             relocate(Rc::make_mut(value), site, map)?
         }

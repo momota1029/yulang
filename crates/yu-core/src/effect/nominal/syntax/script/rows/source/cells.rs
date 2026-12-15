@@ -143,6 +143,27 @@ impl Source<'_, '_> {
         };
         let key = references::key(head)?;
         let reference = *self.params.get(&key)?;
+        if !indices.is_empty() && indices.iter().all(|t| t.kind() == K::FieldTail) {
+            let keys = indices
+                .iter()
+                .map(|n| identifier(n).ok())
+                .collect::<Option<Vec<_>>>()?;
+            let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
+            let center = self.g.access(reference, now);
+            let mut current = center;
+            for key in keys {
+                let child = self.g.port();
+                let demand = self.g.port();
+                self.g
+                    .product(demand, [(Field::Name(key), child)].into(), false);
+                self.g.field_writes.insert(demand);
+                self.g.flow(current, demand);
+                current = child;
+            }
+            let checked = self.g.expected(rhs, current);
+            self.g.flow(checked, current);
+            return Some(self.g.literal(Bound::UNIT));
+        }
         let index = match indices {
             [] => None,
             [index] if index.kind() == K::IndexTail => {

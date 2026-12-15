@@ -140,3 +140,57 @@ catch go(): ask::get(), k -> k 9";
         assert_eq!(err.cause, Cause::InconsistentTypes);
     }
 }
+
+#[test]
+fn a_record_read_is_immutable_across_a_whole_cell_write() {
+    let src = "our change () =
+    my $p = { x: 1, y: 2 }
+    my old = $p
+    &p = {y: $p.x, x: $p.y}
+    (old, $p)
+change()";
+    check(
+        src,
+        &[("change", "() -> ({x: int, y: int}, {x: int, y: int})")],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["({x: 1, y: 2}, {x: 2, y: 1})"]
+    );
+}
+
+#[test]
+fn record_updates_replace_only_required_fields_after_the_rhs() {
+    let src = "my $p = {x:1,}\n&p.x = 5\n$p.x";
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["()", "5"]);
+    let src = "our change () =
+    my $p = {a:{x:1,}, y:2}
+    my old = $p
+    my &r = &p
+    &r.a.x = {&p.y = $p.y + 1; 5}
+    (old,$p)
+change()";
+    check(
+        src,
+        &[(
+            "change",
+            "() -> ({a: {x: int}, y: int}, {a: {x: int}, y: int})",
+        )],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["({a: {x: 1}, y: 2}, {a: {x: 5}, y: 3})"]
+    );
+    for src in [
+        "our bad () = {my $p = {z:1,}; &p.x=5; $p}",
+        "our bad () = {my $p: {x:int} = {x:1,}; &p.x=true; $p}",
+        "our set &r = &r.x=5\nour bad () = {my $p={z:1,y:2}; set &p; $p}",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
+}

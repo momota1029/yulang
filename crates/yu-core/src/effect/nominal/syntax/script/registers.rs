@@ -231,6 +231,17 @@ impl Driver<'_> {
     pub(super) fn snapshot(&mut self, v: &Data, site: &Node) -> Check<Data> {
         match v {
             Data::Label(_) => Ok(v.clone()),
+            Data::Record(owner, fields) => {
+                // Use the same stable order for snapshots and writes, even
+                // across aliases with independently constructed field maps.
+                let mut items: Vec<_> = fields.iter().collect();
+                items.sort_unstable_by_key(|(name, _)| *name);
+                let copy = items
+                    .into_iter()
+                    .map(|(k, v)| Ok((k.clone(), self.snapshot(v, site)?)))
+                    .collect::<Check<Fields>>()?;
+                Ok(Data::Record(owner.clone(), Rc::new(copy)))
+            }
             Data::Sequence(i) => Ok(Data::Sequence(self.copy_list(*i))),
             Data::Columns(xs) => Ok(Data::Columns(lists::Columns {
                 shape: xs.shape.clone(),
@@ -293,6 +304,16 @@ impl Driver<'_> {
             ) => {
                 let from = self.slot(x);
                 self.steps.push(Step::Set { to: i - 1, from });
+            }
+            (Data::Record(owner, xs), Data::Record(other, ys))
+                if *owner == other && xs.len() == ys.len() =>
+            {
+                let mut items: Vec<_> = xs.iter().collect();
+                items.sort_unstable_by_key(|(name, _)| *name);
+                for (key, dest) in items {
+                    let v = ys.get(key).ok_or_else(|| mismatch(site))?;
+                    self.write(dest, v.clone(), site)?;
+                }
             }
             (Data::List(xs), Data::List(ys)) | (Data::Tuple(xs), Data::Tuple(ys))
                 if xs.len() == ys.len() =>

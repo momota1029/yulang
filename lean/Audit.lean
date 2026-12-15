@@ -1114,6 +1114,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.CompanionInference.sound
 #print axioms Yulang.UnifiedInference.OpenListMap.infer_map
 #print axioms Yulang.UnifiedInference.OpenListMap.map_sound
+#print axioms Yulang.UnifiedInference.FieldInference.Slot.read_replace
+#print axioms Yulang.UnifiedInference.FieldInference.Slot.read_other
+#print axioms Yulang.UnifiedInference.FieldInference.Slot.rebuild_typed
+#print axioms Yulang.UnifiedInference.FieldInference.Slot.eval_rebuild
+#print axioms Yulang.UnifiedInference.FieldInference.Slot.eval_update
+#print axioms Yulang.UnifiedInference.FieldInference.Slot.update_sound
 #print axioms Yulang.UnifiedInference.ListCases.cut_exact
 #print axioms Yulang.UnifiedInference.ListCases.covers_exact
 #print axioms Yulang.UnifiedInference.ListCases.minimum_exact

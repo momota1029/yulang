@@ -289,6 +289,15 @@ impl Driver<'_> {
         };
         let name = references::key(id).ok_or_else(|| unsupported(id))?;
         let target = self.lookup(env, &name, id)?;
+        if !between.is_empty() && between.iter().all(|t| t.kind() == K::FieldTail) {
+            let path = between.iter().map(identifier).collect::<Check<Vec<_>>>()?;
+            let value = self.expr(env, &single(tail)?)?;
+            if matches!(value, Data::Never(_)) {
+                return Ok(value);
+            }
+            let patch = Data::Patch(Rc::new((path, value)));
+            return self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site);
+        }
         let index = match between {
             [] => None,
             [i] if i.kind() == K::IndexTail => {

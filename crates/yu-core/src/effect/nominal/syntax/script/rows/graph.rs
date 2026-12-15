@@ -121,6 +121,8 @@ pub(super) struct Graph {
     pub operators: Vec<(Id, Id, Arithmetic)>,
     pub operator_sites: HashMap<Id, Vec<arithmetic::Site>>,
     pub products: HashMap<Id, Product<Id>>,
+    /// A writable projection also feeds its new value back into the selected slot.
+    pub field_writes: HashSet<Id>,
     pub tuple_reads: Vec<Id>,
     product_inputs: HashMap<Id, Vec<Id>>,
     pub provided: HashSet<Id>,

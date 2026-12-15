@@ -273,6 +273,26 @@ impl Driver<'_> {
                 return self.leave(Some(id), arg, site);
             }
             Data::Replace(value) => return Ok(Rc::unwrap_or_clone(value)),
+            Data::Patch(pair) => {
+                // Rebuild the current value at each invocation of run.
+                // A missing field cannot turn into an insertion.
+                let (path, value) = Rc::unwrap_or_clone(pair);
+                let mut record = arg;
+                let mut at = &mut record;
+                for key in path {
+                    let Data::Record(None, fields) = at else {
+                        return Err(mismatch(site));
+                    };
+                    at = Rc::make_mut(fields)
+                        .get_mut(&key)
+                        .ok_or_else(|| mismatch(site))?;
+                    if matches!(at, Data::Optional(_)) {
+                        return Err(mismatch(site));
+                    }
+                }
+                *at = value;
+                return Ok(record);
+            }
             Data::Splice(pair) => {
                 let (range, insert) = Rc::unwrap_or_clone(pair);
                 return self.splice_string(arg, range, insert, site);

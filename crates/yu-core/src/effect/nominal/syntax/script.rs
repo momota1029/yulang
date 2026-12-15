@@ -622,6 +622,7 @@ enum Data {
     ReferenceRun(Rc<Data>),
     ReadFirst(usize),
     Replace(Rc<Data>),
+    Patch(Rc<(Vec<String>, Data)>),
     Splice(Rc<(flow::Range, Expr)>),
     Lambda(Rc<Env>, Node, usize),
     Thunk(Rc<Env>, Rc<super::branch::condition::SavedGroup>, Node),

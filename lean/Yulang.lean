@@ -135,6 +135,7 @@ import Yulang.FieldInference
 import Yulang.MethodInference
 import Yulang.CompanionInference
 import Yulang.OpenListMap
+import Yulang.RecordUpdate
 import Yulang.ListCases
 import Yulang.NamedComputation
 import Yulang.ConstructorInference
