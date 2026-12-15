@@ -65,7 +65,11 @@ impl Driver<'_> {
             .transpose()?;
         let payload =
             parts.next_if(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail));
-        if parts.next().is_some() || (payload.is_none() && path.is_none()) {
+        if parts.next().is_some()
+            || (payload.is_none()
+                && path.is_none()
+                && !tokens(&head).any(|t| t.kind() == K::Identifier))
+        {
             return Ok(None);
         }
         let types = self.types_at(&head);
@@ -86,12 +90,11 @@ impl Driver<'_> {
                 Tag::Error(id)
             }
         } else {
-            let name = identifier(&head)?;
-            Tag::Enum(
-                types
-                    .resolve(&head, None)?
-                    .ok_or_else(|| error(&head, Cause::Unknown(name)))?,
-            )
+            match types.resolve(&head, None)? {
+                Some(key) => Tag::Enum(key),
+                None if payload.is_none() => return Ok(None),
+                None => return Err(error(&head, Cause::Unknown(identifier(&head)?))),
+            }
         };
         let unary = match tag {
             Tag::Enum(key) => types.unary(key),
@@ -198,7 +201,7 @@ impl Driver<'_> {
             }
         }
         let mut rows = Vec::new();
-        let mut candidates = Candidates::default();
+        let mut candidates = Candidates::matching_tags();
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
             let mut local = env.clone();

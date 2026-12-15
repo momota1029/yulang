@@ -4,21 +4,40 @@
 use super::super::super::branch::decision::pattern::{self, Pattern};
 use super::*;
 use num_bigint::BigInt;
-use rows::Field;
 use std::collections::HashSet;
 mod builder;
 mod collect;
 mod sweep;
 
+// Coverage paths also distinguish a nominal tag from its payload.
+// Inspect the discriminator before any constructor-specific fields.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+enum Field {
+    Index(usize),
+    Name(String),
+    Tag(usize),
+    Payload(usize),
+}
+
 #[derive(Default)]
 pub(in super::super) struct Candidates {
     arms: Vec<(Node, bool)>,
+    known_tags: bool,
     // Offsets are local to one match. Specialization can supply a
     // record where a field is already known to be absent.
     optional: HashMap<u32, Missing>,
 }
 
 impl Candidates {
+    // match_pattern has already discarded every arm with a different
+    // tag. Each surviving column is now checked on its payload only.
+    pub(in super::super) fn matching_tags() -> Self {
+        Self {
+            known_tags: true,
+            ..Self::default()
+        }
+    }
+
     pub(in super::super) fn add(&mut self, pat: &Node, optional: Optional, guarded: bool) {
         // A default constrains the input even in a guarded arm.
         // The arm itself cannot discharge a coverage obligation.
@@ -51,6 +70,9 @@ impl Candidates {
             let mut row = Vec::new();
             if !collect::tests(d, &arm, &mut Vec::new(), &mut row)? {
                 continue;
+            }
+            if self.known_tags {
+                row.retain(|test| !matches!(test.path.last(), Some(Field::Tag(_))));
             }
             row.sort_unstable_by(|a, b| a.path.cmp(&b.path));
             if row.windows(2).any(|w| w[0].path == w[1].path) {

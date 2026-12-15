@@ -181,3 +181,41 @@ f {flag:false,}";
     );
     gap(&src.replace("(1..) = 2", "(1..) = 0"));
 }
+
+#[test]
+fn opened_constructors_in_products_cover_the_declared_tags() {
+    let prefix = "enum light = red | amber | green\nuse light::*\nour f x t = case (x,t):";
+    let src = format!(
+        "{prefix} (_,red) -> 1, (_,amber) -> 2, (_,green) -> 3
+(f 0 red, f 0 amber, f 0 green)"
+    );
+    check(&src, &[("f", "any -> light -> int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["(1, 2, 3)"]
+    );
+    gap(&format!("{prefix} (_,red) -> 1, (_,green) -> 3"));
+}
+
+#[test]
+fn tuple_payloads_and_guards_are_checked_under_their_own_tag() {
+    let prefix = "our f x t = case (x,t):";
+    let src = format!(
+        "{prefix} (_,just (_, n)) -> n, (y,nil) -> y
+(f 0 (just (true,3)), f 4 nil)"
+    );
+    check(&src, &[("f", "'a -> opt (any, 'b) -> ('a | 'b)")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["(3, 4)"]);
+    let src = format!(
+        "{prefix} (_,just true) -> 1, (_,just false) -> 2, (_,nil) -> 3
+(f 0 (just true), f 0 (just false), f 0 nil)"
+    );
+    check(&src, &[("f", "any -> opt bool -> int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["(1, 2, 3)"]
+    );
+    gap(&format!("{prefix} (_, just true) -> 1, (_,nil) -> 3"));
+    gap(&format!("{prefix} (_, just n) if n -> 1, (_,nil) -> 3"));
+    gap(&format!("{prefix} (_, just n) -> 1"));
+}

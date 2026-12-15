@@ -8,6 +8,34 @@ pub(super) fn tests(
     path: &mut Vec<Field>,
     row: &mut Vec<Test>,
 ) -> Check<bool> {
+    if let Ok(group) = one(pat, K::ParenthesizedPattern)
+        && !product::comma(&group)
+        && let Ok(inner) = one(&group, K::Pattern)
+    {
+        return tests(d, &inner, path, row);
+    }
+    if let Some((Tag::Enum(key), payload)) = d.nested_constructor(pat)? {
+        // Clamping an integer to 0..count-1 is onto. The preimages
+        // partition the sweep column, including the two unbounded ends.
+        let count = d.types_at(pat).count(key.owner);
+        let discriminator = Pattern {
+            choices: vec![Atom::Int {
+                lo: (key.tag > 0).then(|| key.tag.into()),
+                hi: (key.tag + 1 < count).then(|| key.tag.into()),
+            }],
+            binders: Vec::new(),
+        };
+        path.push(Field::Tag(key.owner));
+        row.push(Test::new(path, Some(discriminator)));
+        path.pop();
+        if let Some(child) = payload {
+            path.push(Field::Payload(key.tag));
+            let covered = tests(d, &child, path, row)?;
+            path.pop();
+            return Ok(covered);
+        }
+        return Ok(true);
+    }
     if let Ok(head) = single(pat) {
         match head.kind() {
             K::ParenthesizedPattern if product::comma(&head) => {

@@ -164,7 +164,7 @@ impl Driver<'_> {
         } else {
             let returned = self.open_result(raw, spec.ty, site)?;
             let mut covered = false;
-            let mut candidates = patterns::Candidates::default();
+            let mut candidates = patterns::Candidates::matching_tags();
             for arm in &spec.values {
                 let mut env = local.clone();
                 let Some(Gate {
