@@ -1147,6 +1147,23 @@ Y2 `a58eefc31:tests/yulang/regressions/runtime/config_parse_basic.yu` は
 ソースの解析からこの列を作る処理、宣言の解決、名目的な型、実際の
 `list` の表現と積の対応、再帰する `map` の実装は検証範囲に含めない。
 
+### 局所参照に追記するキーと値の列
+
+Y2 `examples/config-file-text/config_read.yu` では、`my $entries = []` の後に
+`&entries = $entries + [(key, value)]` がループ内に現れる。§6.5 に従い、
+同じ参照で読み書きする `list` の要素型は一つである。Rust 側は局所の
+制約を解いた結果からこの積を取り出し、最初の読み出しより前に空の列を二つ確保する。
+反復回数がゼロでも、後で書き込みを観測して列の数を変える必要がない。
+
+[EntryColumns](../../lean/Yulang/EntryColumns.lean) は、一行ごとの結果を
+「追加なし」または「組を一つ追加」として受け取る。`valid_iff` は列の長さが
+一致することと組の列から作れることの同値を示す。`loop` では既存の内容と
+任意の追加列を量化し、両方の列への追記と組のままでの追記が一致する。
+`contents` と `observe` は空の初期状態からの読み戻しが、重複を含めて
+入力順に一致することを示す。後者は上の有限の積での観察を使い、
+同じ結果に対応する空行の具体化を `infer` から得る。
+行の解析、任意の参照の別名、型からの列数の決定、VM でのメモリ操作は対象外。
+
 ### method の引数の型から role の入力を取り出す場合
 
 Y2 の `examples/yumark_value_model_poc2.yu` では、`render_text 'format`

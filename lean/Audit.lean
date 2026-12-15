@@ -1136,6 +1136,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.orderedMap_bound
 #print axioms Yulang.UnifiedInference.orderedMap_sound
 #print axioms Yulang.UnifiedInference.nestedProjection
+#print axioms Yulang.UnifiedInference.EntryColumns.read_pack
+#print axioms Yulang.UnifiedInference.EntryColumns.valid_iff
+#print axioms Yulang.UnifiedInference.EntryColumns.loop
+#print axioms Yulang.UnifiedInference.EntryColumns.collect_eq
+#print axioms Yulang.UnifiedInference.EntryColumns.contents
+#print axioms Yulang.UnifiedInference.EntryColumns.observe
 #print axioms Yulang.UnifiedInference.UnaryRole.table_wf
 #print axioms Yulang.UnifiedInference.UnaryRole.matches_exact
 #print axioms Yulang.UnifiedInference.UnaryRole.mem_heads

@@ -130,6 +130,7 @@ import Yulang.UnifiedInference
 import Yulang.SubHandler
 import Yulang.CommandRole
 import Yulang.ConstructorColumns
+import Yulang.EntryColumns
 import Yulang.RuleInference
 import Yulang.TestRoots
 import Yulang.ShapeObservations
