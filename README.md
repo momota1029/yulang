@@ -68,11 +68,28 @@ language do not work yet, and syntax and type display may still change.
   covers the whole language is not proven yet.
 - The previous implementation (Yulang2) ends at the tag
   [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final).
-  Its release tags `v0.1.0-alpha.*` and installers belong to Yulang2.
+  Its releases are `v0.1.0-alpha.*`.
+
+## Installing
+
+```sh
+curl -fsSL https://yulang.momota.pw/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://yulang.momota.pw/install.ps1 | iex
+```
+
+This installs the `yulang` binary into `~/.yulang/bin` and adds it to `PATH`.
+Archives for Linux (x86_64), macOS (Intel and Apple Silicon), and Windows are
+on the [releases page](https://github.com/momota1029/yulang/releases).
+`scripts/uninstall.sh` (or `uninstall.ps1`) removes it.
 
 ## Building
 
-Yulang3 has no installer yet. Build the command-line tool from source:
+To build the command-line tool from source:
 
 ```sh
 cargo build --release --locked -p yu-core --features syntax --bin yulang

@@ -47,13 +47,23 @@ The code reads straight from top to bottom, while branching and backtracking run
 
 The easiest way is the <a href="/" target="_self">Playground</a>, which runs the implementation in your browser.
 
-To run it locally, get the repository and build the CLI. You need a Rust toolchain.
+To run it locally, install the `yulang` command.
 
 ```sh
-cargo build --release -p yu-core --features syntax --bin yulang
+curl -fsSL https://yulang.momota.pw/install.sh | sh
 ```
 
-The resulting `target/release/yulang` runs files and reports types.
+On Windows, run this in PowerShell.
+
+```powershell
+irm https://yulang.momota.pw/install.ps1 | iex
+```
+
+It is installed under `~/.yulang/bin` and added to `PATH`.
+To build it from source instead, get the repository and run
+`cargo build --release --locked -p yu-core --features syntax --bin yulang` (you need a Rust toolchain).
+
+`yulang` runs files and reports types.
 
 ```sh
 yulang run hello.yu            # run a program

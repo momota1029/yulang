@@ -47,13 +47,23 @@ just (3, 4, 5)
 
 いちばん手軽なのは <a href="/" target="_self">Playground</a> です。ブラウザの中で処理系が動きます。
 
-手元で動かすときは、リポジトリを取得して CLI をビルドします。Rust のツールチェーンが必要です。
+手元で動かすときは、`yulang` コマンドをインストールします。
 
 ```sh
-cargo build --release -p yu-core --features syntax --bin yulang
+curl -fsSL https://yulang.momota.pw/install.sh | sh
 ```
 
-できた `target/release/yulang` で、ファイルを実行したり型を調べたりできます。
+Windows では PowerShell で次を実行します。
+
+```powershell
+irm https://yulang.momota.pw/install.ps1 | iex
+```
+
+`~/.yulang/bin` に入り、`PATH` に追加されます。
+ソースからビルドする場合は、リポジトリを取得して
+`cargo build --release --locked -p yu-core --features syntax --bin yulang` を実行します（Rust のツールチェーンが必要です）。
+
+`yulang` で、ファイルを実行したり型を調べたりできます。
 
 ```sh
 yulang run hello.yu            # 実行する

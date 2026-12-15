@@ -58,11 +58,27 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 
 - 言語仕様は [`spec/`](spec/) にあります。言語の意味はこれが正本で、Rust の実装はそれに従います。
 - 型推論の核は Lean で形式化しています（[`lean/`](lean/)）。核の一部についての健全性定理は証明済みです。言語全体を一つの定理で覆う証明はまだありません。
-- 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final) で終わっています。リリース tag `v0.1.0-alpha.*` とインストーラは Yulang2 のものです。
+- 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final) で終わっています。Yulang2 のリリースは `v0.1.0-alpha.*` です。
+
+## インストール
+
+```sh
+curl -fsSL https://yulang.momota.pw/install.sh | sh
+```
+
+Windows では PowerShell で次を実行します。
+
+```powershell
+irm https://yulang.momota.pw/install.ps1 | iex
+```
+
+`yulang` のバイナリが `~/.yulang/bin` に入り、`PATH` に追加されます。
+Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアーカイブは [releases](https://github.com/momota1029/yulang/releases) にあります。
+削除は `scripts/uninstall.sh`（または `uninstall.ps1`）で行います。
 
 ## ビルド
 
-Yulang3 にはまだインストーラがありません。コマンドラインのツールはソースからビルドします。
+コマンドラインのツールをソースからビルドするには、次を実行します。
 
 ```sh
 cargo build --release --locked -p yu-core --features syntax --bin yulang
