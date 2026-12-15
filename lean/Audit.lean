@@ -1019,6 +1019,8 @@ run_cmd do
 #print axioms Yulang.RecursiveRowDisplay.Display.checkSubset_exact
 #print axioms Yulang.RecursiveRowDisplay.Display.checkEqual_exact
 #print axioms Yulang.RecursiveRowDisplay.Examples.noSeed_empty
+#print axioms Yulang.UnifiedInference.Projection.propagate_exact
+#print axioms Yulang.UnifiedInference.specialize_exact
 #print axioms Yulang.UnifiedInference.sound
 #print axioms Yulang.InfiniteOperationalCorrespondence.erasure_typing_sound
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_operationally_valid

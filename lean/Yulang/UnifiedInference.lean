@@ -73,9 +73,563 @@ def constraints {Γ : List Shape} {α : Type} (ctx : SchemeEnv Key (Fin n) α) :
         (.and (constraints (Scheme.mono (CompTerm.pure fresh₀.ty) :: outer) body fresh₁)
           (Formula.compLe ⟨fresh₁.ty, .join fresh₀.row fresh₁.row⟩ (lift₂ out)))))
 
-def infer (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s) :
+/-! Eliminate one existential computation by propagating the joint
+lower bound to its upper requirements. All plans operate on the same
+formulas and signed sets as the generator and the safety theorem. -/
+namespace Projection
+
+open RecursiveRows (algebra)
+open RowInference (RowExpr rowEnv fromCoreRow)
+open InfiniteRowHygiene (Included)
+
+private abbrev F (n : Nat) (Key α : Type) := Formula Key (Fin n) α
+private abbrev R (n : Nat) (Key α : Type) := RowExpr Key (Fin n) α
+private abbrev Holds (ρ : α → CoreComp n Key) (p : F n Key α) :=
+  p.Holds (Model n Key) (rowView n Key) ρ
+private abbrev Le (a b : CoreComp n Key) := Comp.le (Model n Key) a b
+
+private structure Bound (n : Nat) (Key α : Type) where
+  ty : TyTerm α := .bottom
+  row : R n Key α := .empty
+
+private def Bound.eval (ρ : α → CoreComp n Key) (d : Bound n Key α) : CoreComp n Key :=
+  (d.ty.eval (Model n Key) ρ, d.row.eval (algebra n Key) (rowEnv (rowView n Key) ρ))
+
+private abbrev bindSlot (ρ : α → CoreComp n Key) (x : CoreComp n Key) :=
+  extend (m := Model n Key) ρ x
+
+private structure Plan (p : F n Key (Option α)) where
+  lower : Bound n Key α
+  check : Bound n Key α → F n Key α
+  forward : ∀ (ρ : α → CoreComp n Key) x, Holds (bindSlot ρ x) p →
+    Le (lower.eval ρ) x ∧ ∀ d, Le (d.eval ρ) x → Holds ρ (check d)
+  backward : ∀ (ρ : α → CoreComp n Key) d, Le (lower.eval ρ) (d.eval ρ) →
+    Holds ρ (check d) → Holds (bindSlot ρ (d.eval ρ)) p
+
+private def unionTy : TyTerm α → TyTerm α → TyTerm α
+  | .bottom, b => b
+  | a, .bottom => a
+  | a, b => .union a b
+
+private def unionRow : R n Key α → R n Key α → R n Key α
+  | .empty, b => b
+  | a, .empty => a
+  | a, b => .union a b
+
+private def Bound.join (a b : Bound n Key α) : Bound n Key α :=
+  ⟨unionTy a.ty b.ty, unionRow a.row b.row⟩
+
+private theorem unionTy_exact (a b : TyTerm α) (ρ : α → CoreComp n Key) (x : CoreType n Key) :
+    (Model n Key).subTy ((unionTy a b).eval (Model n Key) ρ) x ↔
+    (Model n Key).subTy (a.eval (Model n Key) ρ) x ∧
+    (Model n Key).subTy (b.eval (Model n Key) ρ) x := by
+  unfold unionTy
+  split
+  · exact ⟨fun h => ⟨.bottom _, h⟩, And.right⟩
+  · exact ⟨fun h => ⟨h, .bottom _⟩, And.left⟩
+  · exact ⟨fun h => ⟨.trans (.unionLeft _ _) h, .trans (.unionRight _ _) h⟩,
+      fun h => .unionElim h.1 h.2⟩
+
+private theorem unionRow_exact (a b : R n Key α) (ρ : α → CoreComp n Key)
+    (x : RecursiveRows.SetRow n Key) :
+    let env := rowEnv (rowView n Key) ρ
+    Included ((unionRow a b).eval (algebra n Key) env) x ↔
+    Included (a.eval (algebra n Key) env) x ∧ Included (b.eval (algebra n Key) env) x := by
+  unfold unionRow
+  split
+  · exact ⟨fun h => ⟨fun _ m => m.elim, h⟩, And.right⟩
+  · exact ⟨fun h => ⟨h, fun _ m => m.elim⟩, And.left⟩
+  · exact ⟨fun h => ⟨fun k m => h k (.inl m), fun k m => h k (.inr m)⟩,
+      fun h k m => m.elim (h.1 k) (h.2 k)⟩
+
+private theorem Bound.join_exact (a b : Bound n Key α) (ρ : α → CoreComp n Key)
+    (x : CoreComp n Key) :
+    Le ((a.join b).eval ρ) x ↔ Le (a.eval ρ) x ∧ Le (b.eval ρ) x := by
+  have types := unionTy_exact a.ty b.ty ρ x.1
+  have eff := unionRow_exact a.row b.row ρ x.2
+  exact ⟨fun h => ⟨⟨(types.mp h.1).1, (eff.mp h.2).1⟩, ⟨(types.mp h.1).2, (eff.mp h.2).2⟩⟩,
+    fun h => ⟨types.mpr ⟨h.1.1, h.2.1⟩, eff.mpr ⟨h.1.2, h.2.2⟩⟩⟩
+
+private def both : F n Key α → F n Key α → F n Key α
+  | .bot, _ | _, .bot => .bot
+  | .top, b => b
+  | a, .top => a
+  | a, b => .and a b
+
+private theorem both_exact (a b : F n Key α) (ρ : α → CoreComp n Key) :
+    Holds ρ (both a b) ↔ Holds ρ a ∧ Holds ρ b := by
+  unfold both
+  split
+  · exact ⟨False.elim, And.left⟩
+  · exact ⟨False.elim, And.right⟩
+  · exact ⟨fun h => ⟨trivial, h⟩, And.right⟩
+  · exact ⟨fun h => ⟨h, trivial⟩, And.left⟩
+  · rfl
+
+private def Plan.join {p q : F n Key (Option α)} (a : Plan p) (b : Plan q) :
+    Plan (.and p q) where
+  lower := a.lower.join b.lower
+  check d := both (a.check d) (b.check d)
+  forward ρ x h := by
+    obtain ⟨ha, ea⟩ := a.forward ρ x h.1
+    obtain ⟨hb, eb⟩ := b.forward ρ x h.2
+    exact ⟨(Bound.join_exact _ _ ρ x).mpr ⟨ha, hb⟩,
+      fun d hd => (both_exact _ _ ρ).mpr ⟨ea d hd, eb d hd⟩⟩
+  backward ρ d h e := by
+    obtain ⟨ha, hb⟩ := (Bound.join_exact _ _ ρ _).mp h
+    obtain ⟨ea, eb⟩ := (both_exact _ _ ρ).mp e
+    exact ⟨a.backward ρ d ha ea, b.backward ρ d hb eb⟩
+
+private def Plan.close {p : F n Key (Option α)} (a : Plan p) : F n Key α :=
+  a.check a.lower
+
+private theorem Plan.exact {p : F n Key (Option α)} (a : Plan p) (ρ : α → CoreComp n Key) :
+    Holds ρ a.close ↔ Holds ρ (.existsSlot p) := by
+  constructor
+  · exact fun h => ⟨_, a.backward ρ a.lower ⟨.refl _, fun _ m => m⟩ h⟩
+  · rintro ⟨x, h⟩
+    obtain ⟨lo, check⟩ := a.forward ρ x h
+    exact check a.lower lo
+
+private def independent : R n Key (Option α) → Bool
+  | .var x => x.isSome
+  | .union a b => independent a && independent b
+  | .protect _ _ r | .release _ _ r | .residual _ r => independent r
+  | .head _ | .empty => true
+
+private def fill (d : R n Key α) (r : R n Key (Option α)) : R n Key α :=
+  r.subst fun | none => d | some i => .var i
+
+private abbrev rows (ρ : α → CoreComp n Key) := rowEnv (rowView n Key) ρ
+
+private theorem fill_eval (r : R n Key (Option α)) (ρ : α → CoreComp n Key)
+    (d : Bound n Key α) :
+    (fill d.row r).eval (algebra n Key) (rows ρ) =
+      r.eval (algebra n Key) (rows (bindSlot ρ (d.eval ρ))) := by
+  rw [fill, RowExpr.eval_subst]
+  congr 1
+  funext i
+  cases i <;> rfl
+
+private theorem independent_eval (r : R n Key (Option α)) (h : independent r)
+    (ρ : α → CoreComp n Key) (x : CoreComp n Key) :
+    (fill .empty r).eval (algebra n Key) (rows ρ) =
+      r.eval (algebra n Key) (rows (bindSlot ρ x)) := by
+  unfold fill
+  induction r with
+  | var i => cases i <;> simp_all [independent]; rfl
+  | _ => simp_all only [independent, Bool.and_eq_true, RowExpr.subst, RowExpr.eval]
+
+private def lowerRow (r : R n Key (Option α)) (h : independent r) :
+    Plan (.effectLe r (.var none)) where
+  lower := { row := fill .empty r }
+  check _ := .top
+  forward ρ x e := by
+    refine ⟨⟨.bottom _, ?_⟩, fun _ _ => trivial⟩
+    change Included ((fill .empty r).eval (algebra n Key) (rows ρ)) x.2
+    rw [independent_eval r h ρ x]
+    exact e
+  backward ρ d bound _ := by
+    change Included (r.eval (algebra n Key) (rows (bindSlot ρ (d.eval ρ)))) (d.eval ρ).2
+    rw [← independent_eval r h]
+    exact bound.2
+
+private def upperRow (l r : R n Key (Option α)) (h : independent r) :
+    Plan (.effectLe l r) where
+  lower := {}
+  check d := .effectLe (fill d.row l) (fill .empty r)
+  forward ρ x e := by
+    refine ⟨⟨.bottom _, fun _ h => h.elim⟩, ?_⟩
+    intro d smaller
+    change Included ((fill d.row l).eval (algebra n Key) (rows ρ))
+      ((fill .empty r).eval (algebra n Key) (rows ρ))
+    rw [fill_eval l ρ d, independent_eval r h ρ x]
+    apply fun k m => e k (RecursiveRows.eval_mono l _ _ ?_ k m)
+    intro i
+    cases i with
+    | none => exact smaller.2
+    | some => exact fun _ m => m
+  backward ρ d _ e := by
+    change Included ((fill d.row l).eval (algebra n Key) (rows ρ))
+      ((fill .empty r).eval (algebra n Key) (rows ρ)) at e
+    rw [fill_eval l ρ d, independent_eval r h ρ (d.eval ρ)] at e
+    exact e
+
+private def rowPlan (l r : R n Key (Option α)) : Option (Plan (.effectLe l r)) :=
+  if h : independent r then some (upperRow l r h)
+  else match r with
+    | .var none => if h : independent l then some (lowerRow l h) else none
+    | _ => none
+
+private def outerRow : RowTerm (Option α) → Bool
+  | .empty => true
+  | .var i => i.isSome
+  | .join a b => outerRow a && outerRow b
+
+private def outer : TyTerm (Option α) → Bool
+  | .base _ | .top | .bottom | .emptyRecord => true
+  | .var i => i.isSome
+  | .union a b | .inter a b | .pair a b | .record _ a b => outer a && outer b
+  | .variant _ a => outer a
+  | .arrow a r b s => outer a && outerRow r && outer b && outerRow s
+
+private def dropSlot : Option α → CompTerm α
+  | none => .pure .bottom
+  | some i => .var i
+
+private theorem outerRow_eval (r : RowTerm (Option α)) (h : outerRow r)
+    (ρ : α → CoreComp n Key) (x : CoreComp n Key) :
+    (r.subst dropSlot).eval (Model n Key) ρ = r.eval (Model n Key) (bindSlot ρ x) := by
+  induction r with
+  | var i => cases i <;> simp_all [outerRow]; rfl
+  | _ => simp_all only [outerRow, Bool.and_eq_true, RowTerm.subst, RowTerm.eval]
+
+private theorem outer_eval (t : TyTerm (Option α)) (h : outer t)
+    (ρ : α → CoreComp n Key) (x : CoreComp n Key) :
+    (t.subst dropSlot).eval (Model n Key) ρ = t.eval (Model n Key) (bindSlot ρ x) := by
+  induction t with
+  | var i => cases i <;> simp_all [outer]; rfl
+  | arrow a r b s ia ib =>
+    simp only [outer, Bool.and_eq_true] at h
+    simp only [TyTerm.subst, TyTerm.eval, ia h.1.1.1, ib h.1.2,
+      outerRow_eval r h.1.1.2 ρ x, outerRow_eval s h.2 ρ x]
+  | _ => simp_all only [outer, Bool.and_eq_true, TyTerm.subst, TyTerm.eval]
+
+private def lowerTy (t : TyTerm (Option α)) (h : outer t) :
+    Plan (n := n) (Key := Key) (.tyLe t (.var none)) where
+  lower := { ty := t.subst dropSlot }
+  check _ := .top
+  forward ρ x e := by
+    refine ⟨⟨?_, fun _ m => m.elim⟩, fun _ _ => trivial⟩
+    change (Model n Key).subTy ((t.subst dropSlot).eval (Model n Key) ρ) x.1
+    rw [outer_eval t h ρ x]
+    exact e
+  backward ρ d bound _ := by
+    change (Model n Key).subTy (t.eval (Model n Key) (bindSlot ρ (d.eval ρ))) (d.eval ρ).1
+    rw [← outer_eval t h]
+    exact bound.1
+
+-- Invert outer constructors even when the subtyping derivation
+-- passes through an intermediate union or intersection.
+private def accepts (source : CoreType n Key) : CoreType n Key → Prop
+  | .top => True
+  | .union a b => accepts source a ∨ accepts source b
+  | .inter a b => accepts source a ∧ accepts source b
+  | .pair a b => match source with
+    | .pair x y => StructuralBase.Subtype Included x a ∧ StructuralBase.Subtype Included y b
+    | _ => False
+  | .arrow a r b s => match source with
+    | .arrow x p y q =>
+      Le (a, r) (x, p) ∧ Le (y, q) (b, s)
+    | _ => False
+  | _ => False
+
+private theorem accepts_mono (source : CoreType n Key) {a b : CoreType n Key}
+    (sub : StructuralBase.Subtype Included a b) : accepts source a → accepts source b := by
+  induction sub with
+  | refl => exact id
+  | trans _ _ i j => exact j ∘ i
+  | bottom => exact False.elim
+  | top => exact fun _ => trivial
+  | unionLeft => exact Or.inl
+  | unionRight => exact Or.inr
+  | unionElim _ _ i j => exact fun h => h.elim i j
+  | interLeft => exact And.left
+  | interRight => exact And.right
+  | interIntro _ _ i j => exact fun h => ⟨i h, j h⟩
+  | pair a b _ _ =>
+    cases source <;> simp only [accepts] <;> try exact False.elim
+    exact fun h => ⟨.trans h.1 a, .trans h.2 b⟩
+  | arrow a r b s _ _ =>
+    cases source <;> simp only [accepts] <;> try exact False.elim
+    exact fun h => ⟨⟨.trans a h.1.1, fun k m => h.1.2 k (r k m)⟩,
+      ⟨.trans h.2.1 b, fun k m => s k (h.2.2 k m)⟩⟩
+  | variant => exact False.elim
+  | record shape _ _ _ _ => cases shape <;> exact False.elim
+
+private def compareTy : TyTerm α → TyTerm α → F n Key α
+  | .bottom, _ | _, .top => .top
+  | .union a b, y => both (compareTy a y) (compareTy b y)
+  | x, .inter a b => both (compareTy x a) (compareTy x b)
+  | .pair x y, .pair a b => both (compareTy x a) (compareTy y b)
+  | .arrow x p y q, .arrow a r b s =>
+    both (both (compareTy a x) (.rowLe r p)) (both (compareTy y b) (.rowLe q s))
+  | .base a, .base b => if a = b then .top else .bot
+  | a, b => .tyLe a b
+termination_by a b => sizeOf a + sizeOf b
+decreasing_by all_goals simp_wf <;> omega
+
+private theorem compareTy_exact (ρ : α → CoreComp n Key) (a b : TyTerm α) :
+    Holds ρ (compareTy a b) ↔ Holds ρ (.tyLe a b) := by
+  fun_induction compareTy a b with
+  | case1 => exact ⟨fun _ => .bottom _, fun _ => trivial⟩
+  | case2 => exact ⟨fun _ => .top _, fun _ => trivial⟩
+  | case3 _ _ _ _ ix iy =>
+    refine (both_exact _ _ ρ).trans ((and_congr ix iy).trans ?_)
+    exact StructuralBase.union_is_join _ _ _ |>.symm
+  | case4 _ _ _ _ _ ix iy =>
+    refine (both_exact _ _ ρ).trans ((and_congr ix iy).trans ?_)
+    exact StructuralBase.inter_is_meet _ _ _ |>.symm
+  | case5 x y _ _ ix iy =>
+    refine (both_exact _ _ ρ).trans ((and_congr ix iy).trans ?_)
+    refine ⟨fun h => .pair h.1 h.2, fun h => ?_⟩
+    exact accepts_mono (.pair (x.eval (Model n Key) ρ) (y.eval (Model n Key) ρ)) h ⟨.refl _, .refl _⟩
+  | case6 x p y q _ _ _ _ ix iy =>
+    refine (both_exact _ _ ρ).trans ?_
+    refine ((and_congr ((both_exact _ _ ρ).trans (and_congr ix Iff.rfl))
+      ((both_exact _ _ ρ).trans (and_congr iy Iff.rfl)))).trans ?_
+    refine ⟨fun h => .arrow h.1.1 h.1.2 h.2.1 h.2.2, fun h => ?_⟩
+    exact accepts_mono ((TyTerm.arrow x p y q).eval (Model n Key) ρ) h
+      ⟨⟨.refl _, fun _ m => m⟩, ⟨.refl _, fun _ m => m⟩⟩
+  | case7 => exact ⟨fun _ => .refl _, fun _ => trivial⟩
+  | case8 _ _ different =>
+    exact ⟨False.elim, StructuralBase.distinct_bases_not_subtypes different⟩
+  | case9 => rfl
+
+private def upperTy (t : TyTerm (Option α)) (h : outer t) :
+    Plan (n := n) (Key := Key) (.tyLe (.var none) t) where
+  lower := {}
+  check d := compareTy d.ty (t.subst dropSlot)
+  forward ρ x e := by
+    refine ⟨⟨.bottom _, fun _ m => m.elim⟩, ?_⟩
+    intro d smaller
+    apply (compareTy_exact ρ _ _).mpr
+    simp only [Holds, Formula.Holds, outer_eval t h ρ x]
+    exact StructuralBase.Subtype.trans smaller.1 e
+  backward ρ d _ e := by
+    have e := (compareTy_exact ρ _ _).mp e
+    simp only [Holds, Formula.Holds, outer_eval t h ρ (d.eval ρ)] at e
+    exact e
+
+private def outsideTy (a b : TyTerm (Option α)) (ha : outer a) (hb : outer b) :
+    Plan (n := n) (Key := Key) (.tyLe a b) where
+  lower := {}
+  check _ := .tyLe (a.subst dropSlot) (b.subst dropSlot)
+  forward ρ x e := by
+    refine ⟨⟨.bottom _, fun _ m => m.elim⟩, fun _ _ => ?_⟩
+    simp only [Holds, Formula.Holds, outer_eval a ha ρ x, outer_eval b hb ρ x]
+    exact e
+  backward ρ d _ e := by
+    simp only [Holds, Formula.Holds, outer_eval a ha ρ (d.eval ρ),
+      outer_eval b hb ρ (d.eval ρ)] at e
+    exact e
+
+private theorem coreRow_exact (a b : RowTerm α) (ρ : α → CoreComp n Key) :
+    Holds ρ (.effectLe (fromCoreRow a) (fromCoreRow b)) ↔ Holds ρ (.rowLe a b) := by
+  simp only [Holds, Formula.Holds]
+  rw [RowInference.eval_fromCoreRow (rowView n Key) ρ a,
+    RowInference.eval_fromCoreRow (rowView n Key) ρ b]
+  rfl
+
+private def coreRowPlan (a b : RowTerm (Option α)) :
+    Option (Plan (n := n) (Key := Key) (.rowLe a b)) := do
+  let plan ← rowPlan (n := n) (Key := Key) (fromCoreRow a) (fromCoreRow b)
+  return {
+    lower := plan.lower
+    check := plan.check
+    forward := fun ρ x e => plan.forward ρ x ((coreRow_exact a b _).mpr e)
+    backward := fun ρ d h e => (coreRow_exact a b _).mp (plan.backward ρ d h e)
+  }
+
+private def atomPlan : (p : F n Key (Option α)) → Option (Plan p)
+  | .tyLe a b =>
+    if ha : outer a then
+      if hb : outer b then some (outsideTy a b ha hb)
+      else match b with
+        | .var none => some (lowerTy a ha)
+        | _ => none
+    else match a with
+      | .var none => if hb : outer b then some (upperTy b hb) else none
+      | _ => none
+  | .rowLe a b => coreRowPlan a b
+  | .effectLe a b => rowPlan a b
+  | .bot => some {
+      lower := {}
+      check := fun _ => .bot
+      forward := fun _ _ h => False.elim h
+      backward := fun _ _ _ h => False.elim h
+    }
+  | .top => some {
+      lower := {}
+      check := fun _ => .top
+      forward := fun _ _ _ => ⟨⟨.bottom _, fun _ m => m.elim⟩, fun _ _ => trivial⟩
+      backward := fun _ _ _ _ => trivial
+    }
+  | _ => none
+
+private def collect {β : Type} (p : F n Key β) :
+    (h : β = Option α) → Option (Plan (h ▸ p)) :=
+  match p with
+  | .and a b => fun h => do
+    let x ← collect a h
+    let y ← collect b h
+    return (by subst β; exact x.join y)
+  | q => fun h => by subst β; exact atomPlan q
+termination_by structural p
+
+private def project (p : F n Key (Option α)) : F n Key α :=
+  match collect p rfl with
+  | none => .existsSlot p
+  | some plan => plan.close
+
+private theorem project_exact (p : F n Key (Option α)) (ρ : α → CoreComp n Key) :
+    Holds ρ (project p) ↔ Holds ρ (.existsSlot p) := by
+  unfold project
+  split
+  · rfl
+  · exact Plan.exact _ ρ
+
+-- Hoist only across conjunction. Lift the sibling at every fresh slot.
+private def withLeft {α : Type} (p q : F n Key α) : F n Key α :=
+  match p with
+  | .existsSlot body => .existsSlot (withLeft body (q.rename some))
+  | a => both a q
+termination_by structural p
+
+private theorem withLeft_exact (p q : F n Key α) (ρ : α → CoreComp n Key) :
+    Holds ρ (withLeft p q) ↔ Holds ρ p ∧ Holds ρ q := by
+  induction p with
+  | existsSlot p ih =>
+    simp only [withLeft, Holds, Formula.Holds]
+    have step (x : CoreComp n Key) := ih (q.rename some) (bindSlot ρ x)
+    simp only [Holds, bindSlot, Formula.holds_rename] at step
+    exact (exists_congr step).trans (exists_and_right (b := Holds ρ q))
+  | _ => exact both_exact _ _ ρ
+
+private def gather {α : Type} (p q : F n Key α) : F n Key α :=
+  match q with
+  | .existsSlot body => .existsSlot (gather (p.rename some) body)
+  | b => withLeft p b
+termination_by structural q
+
+private theorem gather_exact (p q : F n Key α) (ρ : α → CoreComp n Key) :
+    Holds ρ (gather p q) ↔ Holds ρ p ∧ Holds ρ q := by
+  induction q with
+  | existsSlot q ih =>
+    simp only [gather, Holds, Formula.Holds]
+    have step (x : CoreComp n Key) := ih (p.rename some) (bindSlot ρ x)
+    simp only [Holds, bindSlot, Formula.holds_rename] at step
+    exact (exists_congr step).trans (exists_and_left (b := Holds ρ p))
+  | _ => exact withLeft_exact _ _ ρ
+
+private def cross (σ : β → Option α) : Option β → Option (Option α)
+  | none => some none
+  | some i => (σ i).map some
+
+private theorem cross_env (σ : β → Option α) (ρ : α → CoreComp n Key) (x y : CoreComp n Key) :
+    bindSlot (bindSlot ρ y) x ∘ cross σ = bindSlot (bindSlot ρ x ∘ σ) y := by
+  funext i
+  cases i with
+  | none => rfl
+  | some i =>
+    change bindSlot (bindSlot ρ y) x ((σ i).map some) = bindSlot ρ x (σ i)
+    cases σ i <;> rfl
+
+-- Move the selected slot through the prefix of retained existentials.
+private def eliminate {α β : Type} (p : F n Key β) (σ : β → Option α) : F n Key α :=
+  match p with
+  | .existsSlot body => .existsSlot (eliminate body (cross σ))
+  | q => project (q.rename σ)
+termination_by structural p
+
+private theorem eliminate_exact {β : Type} (p : F n Key β) (σ : β → Option α)
+    (ρ : α → CoreComp n Key) :
+    Holds ρ (eliminate p σ) ↔ ∃ x, Holds (bindSlot ρ x ∘ σ) p := by
+  induction p generalizing α with
+  | existsSlot p ih =>
+    change (∃ y, Holds (bindSlot ρ y) (eliminate p (cross σ))) ↔
+      ∃ x y, Holds (bindSlot (bindSlot ρ x ∘ σ) y) p
+    refine (exists_congr fun y => (ih (cross σ) (bindSlot ρ y)).trans ?_).trans exists_comm
+    exact exists_congr fun x => (congrArg (fun env => Holds env p) (cross_env σ ρ x y)).to_iff
+  | _ =>
+    refine (project_exact _ ρ).trans ?_
+    exact exists_congr fun x => Formula.holds_rename _ _ _ σ (bindSlot ρ x)
+
+private def closed : R n Key α → Bool
+  | .var _ => false
+  | .union a b => closed a && closed b
+  | .protect _ _ r | .release _ _ r | .residual _ r => closed r
+  | .head _ | .empty => true
+
+variable [DecidableEq Key]
+
+private def occurrences (r : R n Key α) : Row n Key :=
+  r.eval (RowInference.signedAlgebra n Key) (fun _ => [])
+
+private theorem closed_exact (r : R n Key α) (fixed : closed r) (ρ : α → CoreComp n Key)
+    (k : Occurrence n Key) :
+    r.eval (algebra n Key) (rows ρ) k ↔ k ∈ occurrences r := by
+  have same : r.eval (algebra n Key) (rows ρ) =
+      r.eval (algebra n Key) (fun _ => RecursiveRows.ofList []) := by
+    induction r <;> simp_all only [closed, Bool.and_eq_true, RowExpr.eval, Bool.false_eq_true]
+  rw [same]
+  exact RecursiveRows.finite_eval r (fun _ => []) k
+
+private def compareRows (a b : R n Key α) : F n Key α :=
+  if closed a && closed b then
+    if occurrences a ⊆ occurrences b then .top else .bot
+  else .effectLe a b
+
+private theorem compareRows_exact (a b : R n Key α) (ρ : α → CoreComp n Key) :
+    Holds ρ (compareRows a b) ↔ Holds ρ (.effectLe a b) := by
+  unfold compareRows
+  split
+  · rename_i fixed
+    obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp fixed
+    have yes : occurrences a ⊆ occurrences b ↔ Holds ρ (.effectLe a b) :=
+      ⟨fun sub k h => (closed_exact b hb ρ k).mpr (sub ((closed_exact a ha ρ k).mp h)),
+       fun sub _ h => (closed_exact b hb ρ _).mp (sub _ ((closed_exact a ha ρ _).mpr h))⟩
+    refine Iff.trans ?_ yes
+    split
+    · exact ⟨fun _ => by assumption, fun _ => trivial⟩
+    · exact ⟨False.elim, by assumption⟩
+  · rfl
+
+private def sweep {α : Type} : F n Key α → F n Key α
+  | .and a b => gather (sweep a) (sweep b)
+  | .or a b => .or (sweep a) (sweep b)
+  | .tyLe a b => compareTy a b
+  | .effectLe a b => compareRows a b
+  | .rowLe a b => compareRows (fromCoreRow a) (fromCoreRow b)
+  | .existsSlot p => eliminate (sweep p) id
+  | p => p
+
+private theorem sweep_exact (p : F n Key α) (ρ : α → CoreComp n Key) :
+    Holds ρ (sweep p) ↔ Holds ρ p := by
+  induction p with
+  | and a b ia ib => exact (gather_exact _ _ ρ).trans (and_congr (ia ρ) (ib ρ))
+  | or a b ia ib => exact or_congr (ia ρ) (ib ρ)
+  | tyLe a b => exact compareTy_exact ρ a b
+  | effectLe a b => exact compareRows_exact a b ρ
+  | rowLe a b => exact (compareRows_exact _ _ ρ).trans (coreRow_exact a b ρ)
+  | existsSlot p ih =>
+    exact (eliminate_exact (sweep p) id ρ).trans (exists_congr fun x => ih (bindSlot ρ x))
+  | _ => rfl
+
+def locals : {β : Type} → Formula Key (Fin n) β → Nat
+  | _, .existsSlot p => 1 + locals p
+  | _, .and p q | _, .or p q => locals p + locals q
+  | _, _ => 0
+
+/-- Eliminating one slot can expose an arrow comparison needed to
+project another. Revisit the formula only on strict progress. -/
+def propagate (p : Formula Key (Fin n) α) : Formula Key (Fin n) α :=
+  let q := sweep p
+  if locals q < locals p then propagate q else q
+termination_by locals p
+
+theorem propagate_exact (p : Formula Key (Fin n) α) (ρ : α → CoreComp n Key) :
+    (propagate p).Holds (Model n Key) (rowView n Key) ρ ↔
+      p.Holds (Model n Key) (rowView n Key) ρ := by
+  fun_induction propagate p with
+  | case1 _ _ _ ih => exact ih.trans (sweep_exact _ ρ)
+  | case2 => exact sweep_exact _ ρ
+
+end Projection
+
+def infer [DecidableEq Key] (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s) :
     Scheme Key (Fin n) α :=
-  constraints ctx.lift block (CompTerm.var none)
+  Projection.propagate (constraints ctx.lift block (CompTerm.var none))
 
 def SafePrefix (result : CoreComp n Key) : Nat → Tree n Key Atom s → Prop
   | 0, _ => True
@@ -159,9 +713,22 @@ def EnvRel (ctx : SchemeEnv Key (Fin n) α) (ρ : α → Comp (Model n Key))
     (runtime : Env (Tree n Key Atom) Γ) : Prop :=
   ∃ bs, Related ρ ctx bs ∧ Environment bs runtime
 
-def Instance (scheme : Scheme Key (Fin n) α) (ρ : α → Comp (Model n Key))
+@[irreducible] def Instance (scheme : Scheme Key (Fin n) α) (ρ : α → Comp (Model n Key))
     (result : Comp (Model n Key)) : Prop :=
   scheme.Holds (Model n Key) (rowView n Key) (extend ρ result)
+
+/-- Specialization keeps the captured slots and propagates the requested
+result through the same constraints. -/
+def specialize (scheme : Scheme Key (Fin n) α) (target : CompTerm α) : Formula Key (Fin n) α :=
+  Projection.propagate (scheme.instantiate target)
+
+theorem specialize_exact (scheme : Scheme Key (Fin n) α) (target : CompTerm α)
+    (ρ : α → CoreComp n Key) :
+    (specialize scheme target).Holds (Model n Key) (rowView n Key) ρ ↔
+      Instance scheme ρ (target.eval (Model n Key) ρ) := by
+  unfold Instance
+  exact (Projection.propagate_exact _ ρ).trans
+    (Scheme.holds_instantiate (Model n Key) (rowView n Key) ρ scheme target)
 
 /-- Open resolved blocks, all instances and all finite observations.
 Payload and answer have the single atomic carrier of OperationalTyping.
@@ -174,8 +741,10 @@ theorem sound (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s)
     (inputs : EnvRel ctx ρ runtime) :
     SafePrefix result depth (eval runtime (code block)) := by
   obtain ⟨bs, related, environment⟩ := inputs
+  unfold Instance at instanceOk
   have checked := block_correct block (related.lift result) (CompTerm.var none)
-    runtime environment instanceOk
+    runtime environment
+    ((Projection.propagate_exact _ (extend (m := Model n Key) ρ result)).mp instanceOk)
   have valid : CompHolds result (eval runtime (code block)) := by
     simpa only [CompTerm.eval_var, extend_none] using checked
   suffices observe : ∀ (d : Nat) (tree : Tree n Key Atom s),
@@ -227,5 +796,93 @@ example (t : Comp (Model n Key)) :
     · exact refl _
   · exact .lit (refl unit)
   · exact ⟨.refl _, fun _ h => h.elim id id⟩
+
+-- Check the actual generated scheme. Five existential slots (payload,
+-- boundary, action and both arms) disappear. A protected operation must
+-- still be admitted in the result at precisely its signed weight.
+private def caught (key : Key) (b : Boundary n Key) : Expr n Key Unit [] .atom :=
+  .handler key .atom (.boundary b (.request key (.lit ()))) (.var .here) (.var .here)
+
+private theorem closed_exact (e : Expr n Key Atom [] s) (c : CoreComp n Key) :
+    Instance (infer (α := Empty) [] (.last e)) Empty.elim c ↔ CoreTyping [] (erase e) c := by
+  unfold Instance infer
+  refine (Projection.propagate_exact _ (extend (m := Model n Key) (α := Empty) Empty.elim c)).trans ?_
+  exact term_correct e (RecursiveEffects.EnvRel.nil _ _ _ (extend (m := Model n Key)
+    (α := Empty) Empty.elim c)) (CompTerm.var none)
+
+-- Check the executable pass independently of the semantic equivalences.
+#guard Projection.locals
+  (infer (α := Empty) [] (.last (caught (n := 1) 0 (.protect 0 allowNone)))) == 0
+
+-- Store the partial once. One argument requests an operation, the other is pure.
+private def bothUses (first : Expr 1 Nat Unit [.arrow .atom .atom] .atom) :
+    Block 1 Nat Unit [] .atom :=
+  .bind (.apply (.head [true, true]) (.head []))
+    (.app (.lam (.pure .atom) (.lam (.pure .atom) (.var .here))) (.lit ()))
+    (.last (.fst (.pair (.app (.var .here) first) (.app (.var .here) (.lit ())))))
+
+#guard Projection.locals (infer (α := Empty) [] (bothUses (.request 0 (.lit ())))) == 0
+
+private def pureUnit (block : Block n Nat Unit [] .atom) : Option Bool :=
+  match specialize (infer (α := Empty) [] block) (.pure (.base .unit)) with
+  | .top => some true
+  | .bot => some false
+  | _ => none
+
+#guard pureUnit (bothUses (.request 0 (.lit ()))) == some false
+#guard pureUnit (bothUses (.lit ())) == some true
+#guard pureUnit (.last (caught (n := 1) 0 (.protect 0 allowAll))) == some true
+#guard pureUnit (.last (caught (n := 1) 0 (.protect 0 allowNone))) == some false
+#guard pureUnit (.last (caught (n := 1) 0 (.release 0 allowNone))) == some false
+
+private def roundTrip (enter leave : Fin 2) : Block 2 Nat Unit [] .atom :=
+  .last (.handler 0 .atom (.boundary (.release leave allowNone)
+    (.boundary (.protect enter allowNone) (.request 0 (.lit ())))) (.var .here) (.var .here))
+
+#guard pureUnit (roundTrip 0 0) == some true
+#guard pureUnit (roundTrip 0 1) == some false
+
+example (key : Key) (scope : Fin n) (permit : Permission Key) (r : RecursiveRows.SetRow n Key) :
+    Instance (infer (α := Empty) [] (.last (caught key (.protect scope permit)))) Empty.elim
+      (.base .unit, r) ↔ (permit key = false → r (protect scope permit (raw key))) := by
+  constructor
+  · intro instanceOk blocked
+    have inputs : EnvRel (n := n) (Key := Key) (Atom := Unit) [] (α := Empty) Empty.elim Env.nil :=
+      ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+    have valid := sound (α := Empty) [] (.last (caught key (.protect scope permit))) Empty.elim
+      (.base .unit, r) Env.nil 1 instanceOk inputs
+    have outside := protected_not_capturable [key] scope permit (raw key) blocked rfl
+    simp only [caught, code, eval, Computation.bind, Computation.mapRequests,
+      Boundary.transform, Computation.shallowHandle, ite_eq_right outside, SafePrefix] at valid
+    exact valid.1
+  · intro bound
+    let unit := Comp.pure (Model n Key) (.base .unit)
+    let rawInput : CoreComp n Key := (.base .unit, fun k => k = raw key)
+    let action : CoreComp n Key := (.base .unit, fun k => k = protect scope permit (raw key))
+    refine (closed_exact (caught key (.protect scope permit)) (.base .unit, r)).mpr ?_
+    simp only [caught, erase, OperationalCorrespondence.varIndex]
+    apply RecursiveEffects.Typing.handler (input := action) (returned := unit) (operated := unit)
+    · apply RecursiveEffects.Typing.boundary (input := rawInput)
+      · apply RecursiveEffects.Typing.request (er := (Model n Key).empty)
+        · exact .lit ⟨.refl _, fun _ h => h⟩
+        · exact .refl _
+        · exact fun _ e => e.elim False.elim (fun h => h.elim id False.elim)
+      · exact .refl _
+      · rintro k ⟨old, eq, rfl⟩
+        change old = raw key at eq
+        rw [eq]
+        rfl
+    · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+    · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+    · exact .unionElim (.refl _) (.refl _)
+    · rintro k (⟨eq, outside⟩ | bad | bad) <;> try exact False.elim bad
+      change k = protect scope permit (raw key) at eq
+      subst k
+      cases allowed : permit key with
+      | false => exact bound allowed
+      | true =>
+        apply False.elim
+        apply outside
+        exact ⟨by simp [signatures, raw], fun i => by simp [protect, shift, raw, allowed]⟩
 
 end Yulang.UnifiedInference
