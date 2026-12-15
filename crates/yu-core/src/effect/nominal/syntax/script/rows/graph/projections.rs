@@ -119,11 +119,23 @@ impl Graph {
         record: Id,
     ) -> Option<Id> {
         let fields = layout.fields.as_ref()?;
-        let params: Vec<_> = (0..layout.arity).map(|_| self.port()).collect();
+        // A single occurrence in a complete record supplies the whole
+        // argument. Keep the field obligation for width and conflicts.
+        // Multiple occurrences still flow into a fresh join.
+        let reuse = !layout.repeated && self.closed_product(record);
+        let mut params = vec![None; layout.arity];
         let mut required = Product::new();
         for (name, ty) in fields {
             let value = match ty {
-                Column::Parameter(i) => params[*i],
+                Column::Parameter(i) => *params[*i].get_or_insert_with(|| {
+                    if reuse
+                        && let Some(&arg) = self.products[&record].get(&Field::Name(name.clone()))
+                        && self.closed_nominals.contains(&arg)
+                    {
+                        return arg;
+                    }
+                    self.port()
+                }),
                 Column::Fixed(base) => {
                     let value = self.port();
                     self.require(value, Bound::scalar(*base));
@@ -136,15 +148,12 @@ impl Graph {
         self.product(input, required, false);
         self.flow(record, input);
         let tuple = self.port();
-        self.product(
-            tuple,
-            params
-                .into_iter()
-                .enumerate()
-                .map(|(i, v)| (Field::Index(i), v))
-                .collect(),
-            true,
-        );
+        let items = params
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (Field::Index(i), v.unwrap_or_else(|| self.port())))
+            .collect();
+        self.product(tuple, items, true);
         let head = Head {
             owner: Nominal::projected(name, layout.id),
             name: name.into(),

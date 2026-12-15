@@ -116,7 +116,7 @@ pub(super) struct Layout {
     pub equality_needs: Option<Vec<usize>>,
     pub fields: Option<Vec<(String, Column)>>,
     parameters: Vec<Vec<String>>,
-    repeated: bool,
+    pub(super) repeated: bool,
     entries: HashMap<(u64, InputKey), Option<Dictionary>>,
 }
 

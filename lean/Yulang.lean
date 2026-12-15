@@ -110,6 +110,7 @@ import Yulang.RecursiveStream
 import Yulang.QualifiedCall
 import Yulang.DictionaryTraversal
 import Yulang.LoadedDictionaries
+import Yulang.ClosedReceivers
 import Yulang.ParseInterface
 import Yulang.SccProjection
 import Yulang.UnfoldingOrder

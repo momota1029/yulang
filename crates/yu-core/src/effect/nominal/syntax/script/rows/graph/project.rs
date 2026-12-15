@@ -187,9 +187,15 @@ impl Graph {
         true
     }
 
+    fn projection_budget(&self) -> usize {
+        // One nominal and one parameter tuple per distinct closed node.
+        // The scan still charges every visit, including repeated paths.
+        TREE_LIMIT.saturating_add(self.closed_nominals.len().saturating_mul(2))
+    }
+
     pub fn generalize(&self, root: Id) -> Option<Scheme> {
         let mut env = Boundary::new(self, root);
-        let mut left = TREE_LIMIT;
+        let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
         let elements = env.elements(self, &mut left)?;
         let arithmetic = env.arithmetic(self, &mut left)?;
@@ -268,7 +274,7 @@ impl Graph {
 
     fn read_defaults(&self, root: Id) -> Option<Template> {
         let mut env = Boundary::new(self, root);
-        let mut left = TREE_LIMIT;
+        let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
         for default in &self.defaults {
             env.scan(self, default.from, true, &mut left, 0)?;

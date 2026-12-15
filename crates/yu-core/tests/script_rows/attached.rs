@@ -724,3 +724,44 @@ probe()";
             .is_err()
     );
 }
+
+const TREE: &str = "struct leaf {v:int}
+struct group 'a 'b {left:'a,right:'b}";
+
+#[test]
+fn a_closed_child_does_not_freeze_an_open_sibling() {
+    check(
+        &format!(
+            "{TREE}
+our build x=group {{left:leaf {{v:1}},right:x}}
+my a:int=(build 1).right
+my b:str=(build \"str\").right"
+        ),
+        &[("build", "'a -> group(leaf, 'a)")],
+    );
+}
+
+#[test]
+fn a_large_closed_tree_keeps_its_entire_public_type() {
+    use std::fmt::Write;
+    let mut source = format!("{TREE}\nour doc () =\n");
+    let mut ty = String::from("leaf");
+    const N: usize = 1024;
+    for i in N..2 * N {
+        writeln!(source, "    my n{i}=leaf {{v:1}}").unwrap();
+    }
+    for i in (1..N).rev() {
+        writeln!(
+            source,
+            "    my n{i}=group {{left:n{},right:n{}}}",
+            2 * i,
+            2 * i + 1
+        )
+        .unwrap();
+    }
+    source.push_str("    n1");
+    for _ in 0..N.ilog2() {
+        ty = format!("group({ty}, {ty})");
+    }
+    check(&source, &[("doc", &format!("() -> {ty}"))]);
+}

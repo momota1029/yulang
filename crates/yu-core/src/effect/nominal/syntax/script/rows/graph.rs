@@ -101,6 +101,10 @@ pub(super) struct Graph {
     // supplies shape equalities, never evidence that the shape is list.
     lists: HashMap<Id, Id>,
     variants: HashMap<Id, (Head, Id)>,
+    // Receivers.construct_valid. A projected constructor whose entire
+    // argument tuple consists of closed nominal types has no scalar,
+    // list center, row or free parameter to instantiate.
+    closed_nominals: HashSet<Id>,
     enum_sites: HashMap<Id, bool>,
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
@@ -867,8 +871,13 @@ impl Graph {
             } else if let Some(element) = shapes.list(class[s]) {
                 centers.align(self, s, t, element, &mut class, shapes.len())?;
             } else if let Some((head, item)) = shapes.variant(class[s]) {
-                // A missing endpoint gets its own payload. Sharing the
-                // center here would silently make the parameter invariant.
+                // A closed nominal payload can flow unchanged. The target
+                // still has its own nominal site. Never copy an open
+                // payload or share its directional bounds.
+                if self.closed_nominals.contains(&s) && !self.variants.contains_key(&t) {
+                    self.variants.insert(t, self.variants[&s].clone());
+                    self.closed_nominals.insert(t);
+                }
                 for i in [s, t] {
                     if !self.variants.contains_key(&i) {
                         if class.len() >= shapes.len() + TREE_LIMIT {
@@ -934,6 +943,19 @@ impl Graph {
             let a = self.ports[item].arrow.expect("reference shape");
             self.flow(a.input, a.output);
             self.flow(a.output, a.input);
+        }
+        if provided
+            && matches!(head.owner, Nominal::Projected(_))
+            && let Some(layout) = &head.layout
+            && self.closed_product(item)
+            && let Some(args) = self.products.get(&item)
+            && args.len() == layout.arity
+            && args
+                .iter()
+                .enumerate()
+                .all(|(i, (key, id))| *key == Field::Index(i) && self.closed_nominals.contains(id))
+        {
+            self.closed_nominals.insert(id);
         }
         self.variants.insert(id, (head, item));
         self.enum_sites.insert(id, provided);
