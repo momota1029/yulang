@@ -34,6 +34,7 @@ def compare(record):
     result["improvements"] = " | ".join(
         f"{c['line']} {c['name']}: {c['before']} → {c['after']}"
         for c in record.get("improvements", []))
+    result["expected_diagnostic"] = record.get("expected_diagnostic", "")
     result["delta_ns"] = ""
     result["largest_increase"] = ""
     reason = "unreached"

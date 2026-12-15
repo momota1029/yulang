@@ -4,8 +4,19 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
+
+
+# These two Y2 negative fixtures used to succeed without publishing any
+# names. A different failure (including Unsupported) is still a regression.
+DERIVE_DIAGNOSTICS = {
+    "main__tests_yulang_regressions_diagnostics/derive_unknown_via_field.yu":
+        'UnknownDeriveField { owner: "point", field: "missing" }',
+    "main__tests_yulang_regressions_diagnostics/derive_unsatisfied_field.yu":
+        'UnsatisfiedDerive { role: "Eq", owner: "point", field: "value" }',
+}
 
 
 def cases(root):
@@ -25,14 +36,33 @@ def request(process, file, expected):
     if expected["status"] in ("ok", "ok_ellipsis"):
         correct = output.get("Ok") == expected["out"]
     else:
-        correct = "Err" in output and expected["err"].endswith(output["Err"])
+        correct = "Err" in output and expected["err"].endswith(":" + output["Err"])
     if not correct:
         raise ValueError((file, expected, output))
     return stats, output.get("Err")
 
 
+def public_outcome(key, baseline, candidate):
+    """Keep approved negative fixtures separate from newly displayed types."""
+    cause = DERIVE_DIAGNOSTICS.get(key)
+    path = candidate.get("file", "")
+    if (cause and baseline["status"] == "ok" and baseline["out"] == ""
+            and candidate["status"] == "error" and candidate.get("out") == ""
+            and candidate.get("rc") == 1 and candidate.get("cause") == cause
+            and path.endswith("/corpus/" + key)
+            and re.fullmatch(re.escape(path) + r":[0-9]+\.\.[0-9]+: " + re.escape(cause),
+                             candidate.get("err", ""))):
+        return {"expected_diagnostic": cause}
+    changes = _type_changes(key, baseline, candidate)
+    return {"improvements": changes} if changes else {}
+
+
 def public_changes(key, baseline, candidate):
-    """Permit only a whole unknown type becoming concrete at the same line."""
+    """Validate the outcome and return only whole-type improvements."""
+    return public_outcome(key, baseline, candidate).get("improvements", [])
+
+
+def _type_changes(key, baseline, candidate):
     if baseline["status"] not in ("ok", "ok_ellipsis"):
         return []
     if candidate["status"] not in ("ok", "ok_ellipsis"):
@@ -65,14 +95,13 @@ def compare(args):
     baseline, current = map(cases, roots)
     if baseline.keys() != current.keys():
         raise ValueError("input sets differ")
-    improvements = {}
+    outcomes = {}
     for key, entry in baseline.items():
         if (roots[0] / "corpus" / key).read_bytes() != (roots[1] / "corpus" / key).read_bytes():
             raise ValueError(f"different input: {key}")
-        changes = public_changes(key, entry, current[key])
-        if changes:
-            improvements[key] = changes
-            print(key, json.dumps(changes, ensure_ascii=False))
+        outcomes[key] = public_outcome(key, entry, current[key])
+        if outcomes[key]:
+            print(key, json.dumps(outcomes[key], ensure_ascii=False))
     if hasattr(os, "sched_setaffinity"):
         cpu = max(os.sched_getaffinity(0))
         os.sched_setaffinity(0, {cpu})
@@ -105,8 +134,7 @@ def compare(args):
                         samples[side].append(stats)
             item = {"file": key, "status": [baseline[key]["status"], current[key]["status"]],
                     "samples": samples, "diagnostics": diagnostics}
-            if key in improvements:
-                item["improvements"] = improvements[key]
+            item.update(outcomes[key])
             print(json.dumps(item, ensure_ascii=False, separators=(",", ":")), file=output, flush=True)
         print(len(baseline), "inputs", round(time.monotonic() - started, 2), "s")
 
