@@ -33,6 +33,21 @@ pub(super) fn value_variable(ty: &Node) -> Option<String> {
     super::super::acts::variable(ty).ok()
 }
 
+// A list annotation may fix the constructor while leaving the
+// invariant element variable open. An underscore has no binder.
+pub(super) fn open_list_element(ty: &Node) -> Option<Option<String>> {
+    if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) || identifier(ty).ok()? != "list" {
+        return None;
+    }
+    let arg = one(ty, K::TypeApplyArgument).ok()?;
+    let item = one(&arg, K::TypeExpression).ok()?;
+    if let Some(key) = parameter_variable(&item) {
+        return Some(Some(key));
+    }
+    (item.first_child().is_none() && tokens(&item).count() == 1 && identifier(&item).ok()? == "_")
+        .then_some(None)
+}
+
 pub(super) fn reference_annotation(ty: &Node) -> Option<(String, Base)> {
     if identifier(ty).ok()? != "ref" {
         return None;
@@ -429,7 +444,18 @@ impl Driver<'_> {
             let ty = one(&ann, K::TypeExpression)?;
             // An opened parameter variable already has its type from
             // the arrow. A value binding cannot introduce this binder.
-            if !parameter
+            if parameter && first.kind() == K::IdentifierPattern && open_list_element(&ty).is_some()
+            {
+                // The list head is known even when its element center remains
+                // open. Do not pin a representation at this boundary.
+                arg = self.list_input(arg);
+                if !matches!(
+                    arg,
+                    Data::Sequence(_) | Data::List(_) | Data::Columns(_) | Data::Never(_)
+                ) {
+                    return Err(mismatch(site));
+                }
+            } else if !parameter
                 || first.kind() != K::IdentifierPattern
                 || parameter_variable(&ty).is_none()
             {

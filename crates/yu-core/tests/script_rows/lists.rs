@@ -510,3 +510,57 @@ fn list_cases_reject_gaps_and_duplicate_binders_even_if_unused() {
         }
     }
 }
+
+#[test]
+fn list_parameter_fixes_the_receiver_before_solving_callback_requirements() {
+    for item in ["'a", "_"] {
+        let source = format!("pub show_all (xs: list {item}) = xs.map (\\x -> x.show)");
+        check(
+            &source,
+            &[("show_all", "list 'a -> list str where 'a: Display")],
+        );
+        let run = format!("{source}\n(show_all [1,2], show_all [true,false])");
+        assert_eq!(
+            compile(&run).run(&mut Vec::new(), 256).unwrap(),
+            [r#"(["1", "2"], ["true", "false"])"#]
+        );
+    }
+    check(
+        "act ask:
+    pub get: () -> int
+pub map_all (items: list 'elem) f = items.map f
+pub produce () = map_all [1,2] (\\x -> ask::get())",
+        &[
+            ("map_all", "list 'a -> ('a -> ['e] 'b) -> ['e] list 'b"),
+            ("produce", "() -> [ask] list int"),
+        ],
+    );
+}
+
+#[test]
+fn list_parameter_shares_named_centers_but_not_holes() {
+    let source = "pub first (xs:list _) (ys:list _) = xs
+my xs:list int = [1,2]
+my ys:list str = [\"a\"]
+first xs ys";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["[1, 2]"]
+    );
+    let prelude = Prelude::standard().unwrap();
+    for wrong in [
+        source.replace("list _", "list 'e"),
+        source.replace("first xs ys", "first true ys"),
+    ] {
+        for result in [
+            prelude.inspect_script(wrong.as_str().into()).err(),
+            prelude.compile_script(wrong.as_str().into()).err(),
+        ] {
+            assert_eq!(
+                result.unwrap_or_else(|| panic!("{wrong}")).cause,
+                Cause::InconsistentTypes,
+                "{wrong}"
+            );
+        }
+    }
+}

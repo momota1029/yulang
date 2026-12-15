@@ -762,6 +762,12 @@ fn annotate_parameter(
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
+    } else if let Some(item) = syntax::open_list_element(ty) {
+        let center = match item {
+            Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
+            None => g.port(),
+        };
+        g.bind_list(id, center, true);
     } else if let Some((row, base)) = syntax::reference_annotation(ty) {
         let reference = g.reference_parameter();
         let contents = g.reference_contents(reference)?;
