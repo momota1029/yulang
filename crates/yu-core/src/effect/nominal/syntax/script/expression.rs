@@ -126,6 +126,12 @@ impl Driver<'_> {
                         ))
                     }
                     _ => {
+                        if env.get(&name).is_none()
+                            && let Some(link) = self.link
+                            && let Some(owner) = link.local_structure(env.position, &name, n)?
+                        {
+                            return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
+                        }
                         if let Some(value) = self.lookup_value(env, &name, n)? {
                             return self.force_argument(env, value);
                         }
@@ -255,7 +261,11 @@ impl Driver<'_> {
                 let r = operand(self, env, *b)?;
                 if let Data::Record(Some(name), _) = &l
                     && let Some(key) = op.method()
-                    && let Some(f) = self.methods.get(&(name.clone(), key.into())).cloned()
+                    && let Some(f) = self
+                        .methods
+                        .get(&(name.clone(), key.into()))
+                        .filter(|f| f.visible_at(site))
+                        .cloned()
                 {
                     let method = self.receiver(env, f, l, site)?;
                     return self.supply(env, method, r, site);
@@ -616,15 +626,22 @@ impl Driver<'_> {
             {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
                 let key = at.path(first, &rest[..n])?;
-                let value = self
-                    .globals
-                    .get(&key)
-                    .cloned()
-                    .ok_or_else(|| error(first, Cause::BeforeInitialization(name)))?;
                 rest = &rest[n..];
-                value
+                if let Some(owner) = at.link.structure(&key) {
+                    self.construct_shape(env, owner.to_owned(), &mut rest, site)?
+                } else {
+                    self.globals
+                        .get(&key)
+                        .cloned()
+                        .ok_or_else(|| error(first, Cause::BeforeInitialization(name)))?
+                }
             } else if rest[0].kind() == K::PathTail {
                 self.qualified_head(env, first, name, &mut rest, site)?
+            } else if env.get(&name).is_none()
+                && let Some(link) = self.link
+                && let Some(owner) = link.local_structure(env.position, &name, first)?
+            {
+                self.construct_shape(env, owner.to_owned(), &mut rest, site)?
             } else if let Some(mark) = self.lib.escapes.handlers.get(&name)
                 && env.get(&name).is_none()
                 && self.lookup_global(env, &name, first)?.is_none()
@@ -644,7 +661,10 @@ impl Driver<'_> {
             {
                 let record = self.argument(env, &mut rest, site)?;
                 references::from_record(record, site)?
-            } else if self.shapes.contains_key(&name) {
+            } else if self.shapes.contains_key(&name)
+                && env.get(&name).is_none()
+                && self.lookup_global(env, &name, first)?.is_none()
+            {
                 self.construct_shape(env, name, &mut rest, site)?
             } else {
                 self.expr(env, first)?
@@ -818,6 +838,7 @@ impl Driver<'_> {
             Some(Member::Field(x.clone()))
         } else if let Some(ty) = self.companion(&v)?
             && let Some(f) = self.methods.get(&(ty.into(), key.clone()))
+            && f.visible_at(t)
         {
             Some(Member::Function(f.clone()))
         } else if let Some(default) = self.fold_default(&key) {

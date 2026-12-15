@@ -370,7 +370,15 @@ impl Prelude {
                     statements.push(item);
                 }
                 K::RoleDeclaration => roles.push(item),
-                K::StructDeclaration => structures.push(item),
+                K::StructDeclaration => {
+                    let owner = link
+                        .as_ref()
+                        .and_then(|l| l.structure(&l.at(statements.len()).key()));
+                    if owner.is_some() {
+                        statements.push(item.clone());
+                    }
+                    structures.push((item, owner));
+                }
                 K::ImplDeclaration => implementations.push(item),
                 _ => statements.push(item),
             }
@@ -406,8 +414,12 @@ impl Prelude {
         for role in roles {
             d.attached.declare(&role, &d.effects.catalog)?;
         }
-        for structure in structures {
-            d.declare(&structure)?;
+        for (structure, owner) in structures {
+            if let Some(owner) = owner {
+                d.structure(&structure, owner.to_owned())?;
+            } else {
+                d.declare(&structure)?;
+            }
         }
         for sum in sums {
             d.declare_variants(&sum)?;
@@ -423,7 +435,7 @@ impl Prelude {
         let mut deferred = Vec::new();
         let mut initialized = false;
         for (i, item) in statements.into_iter().enumerate() {
-            if item.kind() == K::ActDeclaration {
+            if matches!(item.kind(), K::ActDeclaration | K::StructDeclaration) {
                 continue;
             }
             let position = Some(i);

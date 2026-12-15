@@ -603,7 +603,7 @@ pub(super) fn resolve(
             }
             if let Field::Name(name) = &dot.key
                 && !(d.lib.standard_entry && matches!(name.as_str(), "get" | "run" | "update"))
-                && !value_method(d, name)
+                && !value_method(d, name, &dot.node)
                 && !d
                     .lib
                     .interfaces()
@@ -652,6 +652,7 @@ pub(super) fn resolve(
         for call in std::mem::take(&mut g.pending_infix) {
             if let Some(owner) = solved.declared_owner(call.left)
                 && let Some(method) = d.methods.get(&(owner.into(), call.op.method()?.into()))
+                && method.visible_at(&call.node)
             {
                 let method = schedule.reference(g, locals, call.owner, method)?;
                 let fun = g.call(method, call.left, None, call.now);
@@ -758,6 +759,7 @@ pub(super) fn resolve(
             }
             if let Some(owner) = solved.declared_owner(dot.value)
                 && let Some(method) = d.methods.get(&(owner.into(), name.clone()))
+                && method.visible_at(&dot.node)
                 && (d.bundled.defining_scope(owner, &dot.node) || schedule.scheme(method).is_some())
             {
                 let method = schedule.reference(g, locals, dot.owner, method)?;
@@ -800,12 +802,13 @@ pub(super) fn resolve(
             }
             // A field wins above. A nominal override still needs its
             // own receiver before we can use the default method.
-            if !d.methods.keys().any(|(owner, key)| {
+            if !d.methods.iter().any(|((owner, key), f)| {
                 !owner.is_empty()
                     && !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
                     && (!d.bundled.has_structure(owner)
                         || solved.declared_owner(dot.value) == Some(owner))
                     && key == name
+                    && f.visible_at(&dot.node)
             }) && !d.attached.has(name)
             {
                 if let Some(role) = formatting_role(d, name) {
@@ -833,7 +836,8 @@ pub(super) fn resolve(
                 folds.push((dot, default));
                 continue;
             }
-            if !ordinary_method(d, name) && (d.attached.index_method(name) || d.attached.has(name))
+            if !ordinary_method(d, name, &dot.node)
+                && (d.attached.index_method(name) || d.attached.has(name))
             {
                 let signature = if d.attached.index_method(name) {
                     None
@@ -854,7 +858,8 @@ pub(super) fn resolve(
                 arithmetic.push((dot, op));
                 continue;
             }
-            if dot.in_arm || value_method(d, name) || !solved.effect_receiver(dot.value) {
+            if dot.in_arm || value_method(d, name, &dot.node) || !solved.effect_receiver(dot.value)
+            {
                 pending.push(dot);
                 continue;
             }
@@ -911,7 +916,7 @@ pub(super) fn resolve(
             let waiting: std::collections::HashSet<_> = pending.iter().map(|d| d.now).collect();
             pending.retain(|dot| {
                 if let Field::Name(name) = &dot.key
-                    && !value_method(d, name)
+                    && !value_method(d, name, &dot.node)
                     && !waiting.contains(&dot.action)
                     // A previous field contributes its row as a predecessor,
                     // even when pure. When no effect method of this name
@@ -982,7 +987,7 @@ fn formatting_role(d: &Driver<'_>, name: &str) -> Option<Formatting> {
     Formatting::method(name).filter(|role| *role == Formatting::Display || d.lib.standard_entry)
 }
 
-fn value_method(d: &Driver<'_>, name: &str) -> bool {
+fn value_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
     name == "throw"
         || formatting_role(d, name).is_some()
         || d.fold_default(name).is_some()
@@ -990,16 +995,17 @@ fn value_method(d: &Driver<'_>, name: &str) -> bool {
         || d.attached.index_method(name)
         || d.attached.arithmetic(name).is_some()
         || d.attached.has(name)
-        || ordinary_method(d, name)
+        || ordinary_method(d, name, site)
 }
 
 // Specializing a call may load executable library bodies. These are
 // already represented by the cached library interface. Their presence
 // must not change the constraints on an unrelated abstract receiver.
-fn ordinary_method(d: &Driver<'_>, name: &str) -> bool {
-    d.methods.keys().any(|(owner, key)| {
+fn ordinary_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
+    d.methods.iter().any(|((owner, key), f)| {
         !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
             && (d.lib.interfaces().get().is_none() || text::opaque(owner).is_none())
             && key == name
+            && f.visible_at(site)
     })
 }

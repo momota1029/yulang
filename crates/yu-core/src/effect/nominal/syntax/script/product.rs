@@ -537,6 +537,15 @@ impl Driver<'_> {
         {
             return Ok(arg);
         }
+        if let Some(link) = self.link
+            && let Some(owner) = link.structure_annotation(ty)?
+        {
+            return if arg.nominal() == Some(owner) {
+                Ok(arg)
+            } else {
+                Err(mismatch(site))
+            };
+        }
         if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
             let mut parts = ty.children();
             let (module, leaf) = linked::member(identifier(ty)?, parts.next().unwrap(), parts)?;

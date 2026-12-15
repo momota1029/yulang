@@ -16,6 +16,18 @@ pub(super) mod values;
 pub(super) struct Receiver {
     pub name: String,
     pub owner: String,
+    private: Option<Node>,
+}
+
+impl Definition {
+    // §2.2. A private companion method is selectable only inside that
+    // companion, including nested expressions and delayed calls.
+    pub(super) fn visible_at(&self, site: &Node) -> bool {
+        self.receiver
+            .as_ref()
+            .and_then(|r| r.private.as_ref())
+            .is_none_or(|scope| site.ancestors().any(|node| &node == scope))
+    }
 }
 
 pub(super) struct Definition {
@@ -276,7 +288,8 @@ impl Driver<'_> {
     }
 
     pub(super) fn method(&mut self, binding: &Node, name: &str) -> Check<()> {
-        let (method, def) = self.binding(&mut Env::default(), binding, Some(name))?;
+        let position = self.link.and_then(|link| link.structure_position(name));
+        let (method, def) = self.binding(&mut Env::at(position), binding, Some(name))?;
         let Data::Function(f) = def else {
             return Err(unsupported(binding));
         };
@@ -385,6 +398,12 @@ impl Driver<'_> {
                 .filter(|n| n.kind() == K::PatternFieldTail)
                 .ok_or_else(|| unsupported(&pattern))?;
             Some(Receiver {
+                private: if tokens(&head).any(|t| t.kind() == K::MyKw) {
+                    node.ancestors()
+                        .find(|n| n.kind() == K::DeclarationCompanion)
+                } else {
+                    None
+                },
                 owner: owner.into(),
                 name: std::mem::replace(&mut name, identifier(&field)?),
             })

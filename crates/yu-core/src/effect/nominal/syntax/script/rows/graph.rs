@@ -56,8 +56,9 @@ impl ProductError {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct InfixCall {
+    pub node: Node,
     pub owner: usize,
     pub op: Infix,
     pub site: u32,

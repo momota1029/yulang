@@ -18,8 +18,11 @@ pub(super) struct Link {
     items: Vec<Node>,
     // Single-file scripts can destructure multiple values at one position.
     pub flat: bool,
-    // Type headers have no initialization position. Keep them separate
-    // so that linked value and action indices never move.
+    // Type-only headers have no initialization position. Constructors
+    // share the lexical stream with values, even though their declarations
+    // do not execute initializers.
+    structures: HashMap<String, (String, usize)>,
+    sites: HashMap<Node, usize>,
     pub headers: Vec<Node>,
     sources: Vec<(Node, std::sync::Arc<Path>)>,
     owners: Vec<usize>,
@@ -121,6 +124,24 @@ impl Link {
             active,
         };
         loader.collect(None, root, folder)?;
+        // Module segments are installed by mount after each child is
+        // collected. Qualify constructors only once the path is complete.
+        for (i, item) in link.items.iter().enumerate() {
+            if item.kind() == K::StructDeclaration {
+                let at = link.at(i);
+                let name = at.qualified_name(&identifier(item)?, false).unwrap();
+                link.structures.insert(at.key(), (name, i));
+            }
+        }
+        if !link.structures.is_empty() {
+            link.sites.extend(
+                link.items
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, node)| (node, i)),
+            );
+        }
         for (owner, node) in pending {
             link.import(lib, owner, &node)
                 .map_err(|e| link.locate(&node, e))?;
@@ -139,6 +160,60 @@ impl Link {
             }
         }
         Ok(link)
+    }
+
+    pub fn structure(&self, key: &str) -> Option<&str> {
+        self.structures.get(key).map(|(name, _)| name.as_str())
+    }
+
+    pub fn structure_position(&self, name: &str) -> Option<usize> {
+        self.structures
+            .values()
+            .find_map(|(owner, i)| (owner == name).then_some(*i))
+    }
+
+    pub fn local_structure(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        site: &Node,
+    ) -> Result<Option<&str>, Diagnostic> {
+        if self.structures.is_empty() {
+            return Ok(None);
+        }
+        let Some(i) = position else { return Ok(None) };
+        let Some(key) = self.at(i).lookup(name, site)? else {
+            return Ok(None);
+        };
+        Ok(self.structure(&key))
+    }
+
+    // Type annotations may be revisited at a call site in a different
+    // module. Use the declaration containing the original annotation.
+    pub fn structure_annotation(&self, ty: &Node) -> Result<Option<&str>, Diagnostic> {
+        if self.sites.is_empty() {
+            return Ok(None);
+        }
+        let mut parts = ty.children().peekable();
+        parts.next_if(|n| n.kind() == K::BracketRow);
+        let path: Vec<_> = parts.collect();
+        if !path.iter().all(|n| n.kind() == K::TypePathTail) {
+            return Ok(None);
+        }
+        let Ok(name) = identifier(ty) else {
+            return Ok(None);
+        };
+        let Some(i) = ty.ancestors().find_map(|n| self.sites.get(&n).copied()) else {
+            return Ok(None);
+        };
+        if path.is_empty() {
+            return self.local_structure(Some(i), &name, ty);
+        }
+        let at = self.at(i);
+        if !at.has_module(&name) {
+            return Ok(None);
+        }
+        Ok(self.structure(&at.path(ty, &path)?))
     }
 
     // Record the same resolved keys as the compiler. In particular a
@@ -174,7 +249,9 @@ impl Link {
             let start = cases.len();
             for (name, ids) in &frame.local {
                 for &id in ids {
-                    cases.push((id, format!("{path}::{name}"), self.items[id].clone()));
+                    if self.items[id].kind() == K::BindingStatement {
+                        cases.push((id, format!("{path}::{name}"), self.items[id].clone()));
+                    }
                 }
             }
             cases[start..].sort_unstable_by_key(|case| case.0);
@@ -243,7 +320,10 @@ impl Link {
             return None;
         }
         let mut id = ids[k.saturating_sub(1)];
-        if Some(id) == current && !function(&self.items[id]) {
+        if Some(id) == current
+            && self.items[id].kind() == K::BindingStatement
+            && !function(&self.items[id])
+        {
             // A value does not bind its own RHS.
             id = ids[k.checked_sub(2)?];
         }
@@ -357,15 +437,26 @@ impl At<'_> {
     // Match namespace(): the entry scope can name direct children;
     // every subsequent segment must itself be exported.
     pub fn public_name(self, name: &str) -> Option<String> {
+        self.qualified_name(name, true)
+    }
+
+    fn qualified_name(self, name: &str, public: bool) -> Option<String> {
         let mut path = vec![name];
-        let mut scope = &self.link.scopes[self.link.owners[self.position]];
-        while let Some(parent) = scope.parent {
-            let (segment, exported) = scope.segment.as_ref()?;
-            if parent != 0 && !exported {
+        let mut current = self.link.owners[self.position];
+        while let Some(parent) = self.link.scopes[current].parent {
+            if let Some((segment, exported)) = &self.link.scopes[current].segment {
+                if public && parent != 0 && !exported {
+                    return None;
+                }
+                path.push(segment);
+            } else if public {
                 return None;
+            } else if let Some((_, name)) =
+                self.link.test_modules.iter().find(|(i, _)| *i == current)
+            {
+                path.push(name);
             }
-            path.push(segment);
-            scope = &self.link.scopes[parent];
+            current = parent;
         }
         path.reverse();
         Some(path.join("::"))
@@ -498,9 +589,7 @@ impl Loader<'_> {
                     continue;
                 }
                 K::ActDeclaration if parent.is_none() => {}
-                K::RoleDeclaration | K::StructDeclaration | K::ImplDeclaration
-                    if parent.is_none() =>
-                {
+                K::RoleDeclaration | K::ImplDeclaration if parent.is_none() => {
                     self.link.headers.push(node);
                     continue;
                 }
@@ -522,13 +611,18 @@ impl Loader<'_> {
                     self.pending.push((id, node));
                     continue;
                 }
-                K::BindingStatement => {
-                    let head = node.first_child().ok_or_else(|| unsupported(&node))?;
-                    let pat = one(&head, K::Pattern)?;
-                    let binder = pat
-                        .first_child()
-                        .filter(|n| n.kind() == K::IdentifierPattern)
-                        .ok_or_else(|| unsupported(&pat))?;
+                K::BindingStatement | K::StructDeclaration => {
+                    let (head, binder) = if node.kind() == K::StructDeclaration {
+                        (node.clone(), node.clone())
+                    } else {
+                        let head = node.first_child().ok_or_else(|| unsupported(&node))?;
+                        let pat = one(&head, K::Pattern)?;
+                        let binder = pat
+                            .first_child()
+                            .filter(|n| n.kind() == K::IdentifierPattern)
+                            .ok_or_else(|| unsupported(&pat))?;
+                        (head, binder)
+                    };
                     let name = identifier(&binder)?;
                     let index = self.link.items.len();
                     let scope = &mut self.link.scopes[id];

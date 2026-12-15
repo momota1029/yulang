@@ -89,13 +89,15 @@ impl Group<'_> {
     // The first operand on the right uniquely identifies a binary node
     // even when several operators belong to a single CST chain.
     pub(in super::super) fn start(&self) -> u32 {
+        self.first_node().text_range().start().into()
+    }
+
+    pub(in super::super) fn first_node(&self) -> &Node {
         match self {
-            Self::Operand(nodes) => nodes[0].text_range().start().into(),
-            Self::Lazy(_, a, Some(_)) => a.start(),
-            Self::Lazy(node, _, None) | Self::Projection(node, _) => {
-                node.text_range().start().into()
-            }
-            Self::Not(child) | Self::Binary(_, child, _) => child.start(),
+            Self::Operand(nodes) => &nodes[0],
+            Self::Lazy(_, a, Some(_)) => a.first_node(),
+            Self::Lazy(node, _, None) | Self::Projection(node, _) => node,
+            Self::Not(child) | Self::Binary(_, child, _) => child.first_node(),
         }
     }
 

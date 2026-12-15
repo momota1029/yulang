@@ -776,3 +776,130 @@ pub unrelated x = x + 1
     );
     assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["(9, 8)"]);
 }
+
+#[test]
+fn private_methods_are_lexical_to_the_companion_before_record_fallback() {
+    let declarations = r#"pub mod owner:
+    my base = 40
+    pub struct point { x:int } with:
+        my p.secret = p.x + base
+        our p.expose = p.secret
+    pub make n = point {x:n}
+"#;
+    let visible = format!("{declarations}our f n = (owner::make n).expose\nf 2");
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(visible.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("owner::make".into(), Some("int -> owner::point".into())),
+            ("f".into(), Some("int -> int".into())),
+        ]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["42"]);
+
+    for body in [
+        "(owner::point {x:2}).secret",
+        "our project p = p.secret\nproject (owner::point {x:2})",
+    ] {
+        let diagnostic = compile(&format!("{declarations}{body}")).err().unwrap();
+        assert_eq!(diagnostic.cause, Cause::InconsistentTypes);
+        let shape = diagnostic.shape.unwrap();
+        assert_eq!(shape.actual, "owner::point");
+        assert_eq!(shape.required, "record {secret}");
+    }
+    let outside =
+        format!("{declarations}    pub outside n = (point {{x:n}}).secret\nowner::outside 2");
+    assert_eq!(
+        compile(&outside).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+    assert_eq!(
+        run(r#"mod owner:
+    pub struct point { secret:int } with:
+        my p.secret = 41
+(owner::point {secret:1}).secret"#),
+        ["1"]
+    );
+}
+
+#[test]
+fn linked_structures_and_aliases_use_declaration_identity() {
+    let catalog = r#"mod a:
+    pub struct point {x:int} with:
+        our p.norm = p.x
+mod b:
+    pub struct point {y:int} with:
+        pub p.norm = p.y + 10
+"#;
+    let body = r#"use a::point as left
+use b::point as right
+((left {x:3}).norm,(right {y:4}).norm)"#;
+    assert_eq!(run(&format!("{catalog}{body}")), ["(3, 14)"]);
+    let duplicates = format!("{catalog}use a::*\nuse b::*\n");
+    assert_eq!(run(&format!("{duplicates}(a::point {{x:5}}).norm")), ["5"]);
+    assert_eq!(
+        compile(&format!("{duplicates}(point {{x:5}}).norm"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Ambiguous("point".into())
+    );
+    assert_eq!(
+        run(
+            "struct point {x:int}\nmod owner:\n    my point n = n\n    pub f x = point x\nowner::f 7"
+        ),
+        ["7"]
+    );
+    let hidden = catalog.replace("pub struct", "my struct");
+    assert_eq!(
+        compile(&format!("{hidden}(a::point {{x:5}}).norm"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unknown("point".into())
+    );
+}
+
+#[test]
+fn a_private_operator_method_is_not_a_visible_override_outside_the_companion() {
+    let declarations =
+        "struct point {x:int} with:\n    my p.add n = p.x + n\n    pub p.expose n = p + n\n";
+    assert_eq!(
+        run(&format!("{declarations}(point {{x:3}}).expose 2")),
+        ["5"]
+    );
+    for expression in ["point {x:3} + 2", "(point {x:3}).add 2"] {
+        assert!(compile(&format!("{declarations}{expression}")).is_err());
+    }
+}
+
+#[test]
+fn same_named_structures_in_annotations_keep_the_declaration_scope() {
+    let declarations = r#"struct point {x:int}
+mod owner:
+    pub struct point {y:int}
+    pub read (p:point) = p.y
+our outer (p:owner::point) = p.y
+"#;
+    let source =
+        format!("{declarations}(owner::read (owner::point {{y:1}}), outer (owner::point {{y:2}}))");
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["(1, 2)"]);
+    assert_eq!(
+        types,
+        ["owner::read", "outer"].map(|name| (name.into(), Some("owner::point -> int".into())))
+    );
+    for access in ["owner::read", "outer"] {
+        let wrong = format!("{declarations}{access} (point {{x:3}})");
+        assert_eq!(
+            compile(&wrong).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}

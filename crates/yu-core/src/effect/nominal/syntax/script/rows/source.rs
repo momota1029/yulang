@@ -636,6 +636,15 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         let center = g.port();
         annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
         g.bind_list(id, center, input);
+    } else if let Some(link) = d.link
+        && let Some(name) = link.structure_annotation(ty).ok()?
+    {
+        let layout = d.attached.layouts.get(name)?;
+        if layout.arity != 0 {
+            return None;
+        }
+        let structure = d.shapes.get(name)?.receiver(name, layout);
+        annotate_structure(g, id, structure, &mut HashMap::new());
     } else if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
         let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
         let name = format!("{module}::{}", identifier(&leaf).ok()?);
@@ -1352,15 +1361,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             Group::Binary(op, left, right) if op.method().is_some() => {
                 let site = right.start();
+                // The prelude forwards these operators to the left operand.
+                // Keep the lexical site until the nominal receiver settles.
+                let node = self
+                    .d
+                    .methods
+                    .iter()
+                    .any(|((owner, key), f)| {
+                        self.d.shapes.contains_key(owner)
+                            && Some(key.as_str()) == op.method()
+                            && f.visible_at(right.first_node())
+                    })
+                    .then(|| right.first_node().clone());
                 let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
                 let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
-                // The prelude forwards these operators to the left operand.
-                // Wait for its shape if a nominal method could take priority.
-                if self.d.methods.keys().any(|(owner, key)| {
-                    self.d.shapes.contains_key(owner) && Some(key.as_str()) == op.method()
-                }) {
+                if let Some(node) = node {
                     let result = self.g.port();
                     self.g.pending_infix.push(graph::InfixCall {
+                        node,
                         owner: self.owner,
                         op,
                         site,
@@ -1554,6 +1572,20 @@ impl<'a, 'lib> Source<'a, 'lib> {
         Some(result)
     }
 
+    fn linked_shape_call(
+        &mut self,
+        name: &str,
+        parts: impl Iterator<Item = Node>,
+        head: &Node,
+        now: Id,
+    ) -> Option<Id> {
+        let layout = self.d.attached.layouts.get(name)?;
+        let args = parts.collect::<Vec<_>>();
+        let mut rest = args.as_slice();
+        let receiver = self.shape_call(name, layout, &mut rest, head, now)?;
+        self.arguments(receiver, rest.iter().cloned(), now)
+    }
+
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
         let mut parts = nodes.into_iter().peekable();
         let head = parts.next()?;
@@ -1592,6 +1624,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             self.schedule.invalid = Some(self.d.locate(&head, e));
                         })
                         .ok()?;
+                    if let Some(owner) = at.link.structure(&key) {
+                        return self.linked_shape_call(owner, parts, &head, now);
+                    }
                     if let Some(s) = self.d.stored.values.get(&key) {
                         let f = s.instantiate(self.g);
                         return self.arguments(f, parts, now);
@@ -1602,6 +1637,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 && !matches!(name.as_str(), "true" | "false")
                 && self.marker.as_ref().is_none_or(|(m, _)| m != &head)
             {
+                if let Some(link) = self.d.link
+                    && let Some(owner) = link.local_structure(self.position, &name, &head).ok()?
+                {
+                    return self.linked_shape_call(owner, parts, &head, now);
+                }
                 if let Some(mark) = self.d.lib.escapes.handlers.get(&name)
                     && self
                         .d
