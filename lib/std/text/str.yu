@@ -7,6 +7,7 @@ pub type str with:
     pub s.ends_with suffix = std::text::str::ends_with s suffix
     pub s.split sep = std::text::str::split s sep
     pub s.split_once sep = std::text::str::split_once s sep
+    pub s.replace_once pattern replacement = std::text::str::replace_once s pattern replacement
     pub s.to_int = std::text::str::to_int s
 
 pub eq(s: str, t: str) = s == t
@@ -26,3 +27,15 @@ pub to_int s =
     if valid: opt::just n else: opt::nil
 
 pub to_bytes s = builtin::string_to_bytes s
+
+pub splice_raw(source: str, start: int, end: int, insert: str) =
+    my prefix = std::text::str::index_range_raw source 0 start
+    my suffix = std::text::str::index_range_raw source end (std::text::str::len source)
+    prefix + insert + suffix
+
+pub replace_once(source: str, pattern: str, replacement: str) =
+    if pattern == "":
+        source
+    else:
+        my (found, left, right) = builtin::str_partition source pattern
+        if found: left + replacement + right else: source

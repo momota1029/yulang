@@ -290,3 +290,9 @@ fn text_indices_and_matches_use_whole_grapheme_clusters() {
         )]
     );
 }
+
+#[test]
+fn replacing_one_match_and_splicing_take_complete_text_elements() {
+    let src = r#"("abab".replace_once "a" "c", "a".replace_once "" "b", "a".replace_once "x" "y", std::text::str::splice_raw "á👨‍👩‍👦b" 0 2 "X")"#;
+    assert_eq!(run(src).0, [r#"("cbab", "a", "a", "Xb")"#]);
+}
