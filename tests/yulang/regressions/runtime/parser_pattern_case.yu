@@ -14,7 +14,7 @@ my lazy_capture(source: str): str = case source:
     ~"hello :name" -> "lazy:" + name
     _ -> "lazy-none"
 
-my custom_parser(): [parse] str = word()
+my custom_parser(): [parse char str_error (int, int) (str, int, int)] str = word()
 
 my interpolation_capture(source: str): str = case source:
     ~"{x = custom_parser}" -> "interp:" + x

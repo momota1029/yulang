@@ -1590,6 +1590,8 @@ pub mod owner:
 連接、左からの選択、貪欲な反復、`word` と末尾の `..`、文字列の捕捉と
 ガードを検査する。[名前付き parser と入れ子の例](../tests/yulang/regressions/runtime/parser_pattern_case.yu)
 では `use std::text::parse::*` で読み込んだ `word` を使う。
+文字列用の `[parse char str_error (int, int) (str, int, int)]` は `[parse]` とも書ける。
+`parse::item()` で読んだ 1 文字を文字列にするときは `.to_string` を使う。
 `rule { pair = (left = word ":" right = word) }` の腕では
 `pair.left` と `pair.right` を参照できる。
 

@@ -318,6 +318,7 @@ our short(): [parse] str = word()
 our explicit(): [parse char str_error (int, int) (str, int, int)] str = word()
 our partial(): [parse _ str_error _ (str,int,int)] str = word()
 our character() = parse::item()
+our text() = (parse::item()).to_string
 our save() = parse::snapshot()
 my read s = case s:
     ~"{x = explicit}" -> x
@@ -337,6 +338,7 @@ my read s = case s:
             "() -> [parse] str",
             "() -> [parse] str",
             "() -> [parse] char",
+            "() -> [parse] str",
             "() -> [parse] (str, int, int)"
         ]
     );
@@ -388,6 +390,7 @@ fn parse_rejects_inconsistent_slots_even_in_unused_functions() {
         "(): [parse str str_error (int,int) (str,int,int)] str = word()",
         "(): [parse char str_error (int,int) (str,int,bool)] str = word()",
         "(): str = parse::item()",
+        "() = (parse::item()).text",
         "() = parse::restore (parse::pos())",
         "() = parse::restore (1,1,1)",
         "() = parse::fail true",

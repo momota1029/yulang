@@ -84,6 +84,16 @@ impl Driver<'_> {
             }
         }
         self.specialize_parser(items.peek().ok_or_else(|| unsupported(&module))?)?;
+        // An opaque receiver exposes only the schemes checked in its
+        // defining module. Solve its methods before importing clients.
+        let mut methods = self
+            .methods
+            .values()
+            .filter(|f| f.body.ancestors().last().as_ref() == Some(&module))
+            .cloned()
+            .collect::<Vec<_>>();
+        methods.sort_by_key(|f| f.body.text_range().start());
+        self.infer_library(&methods, None)?;
         self.load_functions(items, "std::text::parse", &self.lib.schemes().parse)
     }
 
