@@ -10,6 +10,7 @@ pub(super) struct Modules {
     pub imports: super::super::modules::Imports,
     loaded: HashMap<&'static str, Node>,
     console: Option<ConsoleScope>,
+    private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
     structures: HashMap<String, (Node, bool)>,
 }
@@ -48,9 +49,19 @@ impl Modules {
         })
     }
 
-    pub(super) fn console_value(&self, name: &str, site: &Node) -> Option<&Data> {
-        let value = self.qualified(CONSOLE, name)?;
-        self.in_console(site).then_some(value)
+    pub(super) fn local(&self, name: &str, site: &Node) -> Option<&Data> {
+        if self.in_console(site) {
+            return self.qualified(CONSOLE, name);
+        }
+        if self.loaded.is_empty() {
+            return None;
+        }
+        let root = site.ancestors().last()?;
+        let (&path, _) = self.loaded.iter().find(|(_, node)| **node == root)?;
+        self.private
+            .get(path)
+            .and_then(|m| m.get(name))
+            .or_else(|| self.qualified(path, name))
     }
 
     pub fn visible(&self, owner: &str, site: &Node) -> bool {
@@ -173,8 +184,16 @@ impl Driver<'_> {
         self.bundled.loaded.insert(path, root.clone());
         for item in root.children() {
             match item.kind() {
-                K::BindingStatement if exports::public(&item) => {
+                K::BindingStatement => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
+                    if !exports::public(&item) {
+                        self.bundled
+                            .private
+                            .entry(path)
+                            .or_default()
+                            .insert(name, value);
+                        continue;
+                    }
                     if let Some(ty) = self
                         .lib
                         .interfaces()

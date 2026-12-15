@@ -24,6 +24,7 @@ pub(crate) enum Op {
     Split,
     Partition,
     Decimal,
+    IntDiv,
     IntMod,
 }
 
@@ -37,6 +38,7 @@ impl Op {
             "str_ends_with" => Self::Ends,
             "str_split" => Self::Split,
             "str_partition" => Self::Partition,
+            "int_div" => Self::IntDiv,
             "int_mod" => Self::IntMod,
             "str_decimal" => Self::Decimal,
             _ => return None,
@@ -52,7 +54,7 @@ impl Op {
             Self::Trim => (&[Str], &[Str]),
             Self::Split => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
-            Self::IntMod => (&[Int, Int], &[Int]),
+            Self::IntDiv | Self::IntMod => (&[Int, Int], &[Int]),
             Self::Decimal => (&[Str], &[Bool, Int]),
         }
     }
@@ -98,14 +100,14 @@ impl Call {
             Some(())
         };
         let result = match self.op {
-            Op::IntMod => {
+            Op::IntDiv | Op::IntMod => {
                 let (Value::Num(x), Value::Num(y)) = (val(0)?, val(1)?) else {
                     return None;
                 };
                 if y.is_zero() {
                     return Some(Exit::Abort("division by zero".into()));
                 }
-                Value::Num(x % y)
+                Value::Num(if self.op == Op::IntDiv { x / y } else { x % y })
             }
             Op::Length => Value::Num(text(0)?.chars().count().into()),
             Op::Starts => Value::Bit(text(0)?.starts_with(&**text(1)?)),

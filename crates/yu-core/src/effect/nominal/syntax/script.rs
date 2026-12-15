@@ -712,7 +712,7 @@ impl Driver<'_> {
     }
 
     fn global_at(&self, position: Option<usize>, name: &str, site: &Node) -> Check<Option<&Data>> {
-        if let Some(value) = self.bundled.console_value(name, site) {
+        if let Some(value) = self.bundled.local(name, site) {
             return Ok(Some(value));
         }
         if let Some(at) = position.and_then(|p| self.link.map(|l| l.at(p)))

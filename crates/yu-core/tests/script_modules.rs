@@ -536,3 +536,30 @@ my later = std::time::instant_add t dt
     );
     assert!(compile("std::time::instant {epoch_nanos:1} < std::time::duration {nanos:2}").is_err());
 }
+
+#[test]
+fn instant_uses_private_calendar_helpers_and_euclidean_day_boundaries() {
+    let src = r#"my pad x y = "hijacked"
+my floor_div x y = 9
+my show_time n = (std::time::instant { epoch_nanos: n }).show
+(show_time (-1), show_time 0, show_time 951782400000000000, show_time (-2203891200000000000), show_time 1782995696789000000)"#;
+    assert_eq!(
+        run(src),
+        [
+            r#"("1969-12-31T23:59:59.999999999Z", "1970-01-01T00:00:00Z", "2000-02-29T00:00:00Z", "1900-03-01T00:00:00Z", "2026-07-02T12:34:56.789Z")"#
+        ]
+    );
+    assert!(compile("std::time::pad 4 7").is_err());
+    assert!(compile("use std::time::*\npad 4 7").is_err());
+}
+
+#[test]
+fn integer_division_truncates_towards_zero_and_checks_divisor() {
+    assert_eq!(
+        run("(std::int::div (-7) 3, std::int::div 7 (-3), std::int::div (-7) (-3))"),
+        ["(-2, -2, 2)"]
+    );
+    assert!(
+        matches!(compile("std::int::div 1 0").unwrap().run(&mut Vec::new(),100), Err(RunError::Abort(msg)) if &*msg=="division by zero")
+    );
+}

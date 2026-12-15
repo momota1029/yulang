@@ -1,3 +1,4 @@
+pub div x y = builtin::int_div x y
 pub (mod) x y = builtin::int_mod x y
 pub eq(x: int, y: int) = x == y
 pub lt(x: int, y: int) = x < y
