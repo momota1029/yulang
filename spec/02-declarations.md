@@ -190,6 +190,7 @@ use noisy::* without debug
 | `use path::* without a, (+)` | glob から除く |
 
 - 上の形（`use path::name`、`as`、`*`、group、`without`、演算子の `(+)` 表記）までを仕様として約束する（確定, 2026-11-04）。
+- `use mod math::*` は `mod math;` と `use math::*` を順に書く略記。パスの先頭を子 module として章2.3 の規則で読み、残りは通常の `use` と同じ規則で解決する。〔確定、2026-12-15〕 出典はユーザーの決定と `main:examples/realm-band-cache/README.md`。
 - version 付きの import（`use provider/realm/band::path::name v1.0.0`）は realm / band の方針（2.6）とあわせて後で決める（未定）。
 - `use` で入れた名前は、その module の中だけで効く。外から `a::map` のように辿ることはできない（確定, 2026-11-04）。
   外へ出すには可視性を付ける。`our use path::name` は同じ band の内側へ、`pub use path::name` は band の外へ出す。
