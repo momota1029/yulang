@@ -58,3 +58,15 @@ def main (args : List String) : IO Unit := do
     for outer in [:4] do
       for inner in [:5] do
         compare cli sugar outer inner
+
+-- A shared dependency is visited once. A missing manifest entry and
+-- a cycle wholly below the entry both invalidate the same graph.
+private def diamond (last : List (List Nat)) : Nat → List (List Nat)
+  | 0 => [[1], [2]]
+  | 1 | 2 => [[3]]
+  | 3 => last
+  | _ => [[]]
+
+#guard load (diamond []) [0,1,2,3,3,4] 0 == some [0,2,1,3]
+#guard load (diamond []) [0,1,2,4] 0 == none
+#guard load (diamond [[1]]) [0,1,2,3,4] 0 == none
