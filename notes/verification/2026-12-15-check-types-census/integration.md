@@ -1,6 +1,6 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装 `8e0699f58`、推論の計測 `9db309734`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装と計測 `ad55f12b6`、Lean `acd2a9133`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
 
 ## 値制限
@@ -133,6 +133,29 @@ Y2 `a58eefc31` の `crates/poly/src/dump/type_format.rs` の `Rendered.has_bare_
 無名 record を構成子の中やルートで表示できても、単独の `Display` 実装は増えない。
 `script_rows::console` でこの境界も検査した。
 
+## 局所宣言と積の注釈
+
+[局所関数](../../../crates/yu-core/tests/script_rows/lexical.rs) の8件では、未使用の本体、
+参照の順序、外側との再帰、相互再帰、弱い変数、捕捉した計算引数と callback、handler の
+再設置を検査した。相互再帰の呼出回数を2回から1,000回に増やしても命令語数は同じで、
+実行は深さの予算2,048で確認した。この検査から定数スタックでの実行は導けない。
+
+[積の注釈](../../../crates/yu-core/tests/script_rows/annotations.rs) の4件では、
+穴と引数の相関、数値の変換、遅延引数の評価回数、使わない本体の誤り、再設置時の
+行を検査した。2要素の引数に3要素を渡す閉じた呼び出しの `Arity` と、関数本体の制約が
+矛盾する場合の `InconsistentTypes` は既存のテストどおりである。
+
+| 公開名 | 原文と整形版で `…` から変化した型 |
+|---|---|
+| `total_amount` | `'a [amount, 'r] -> ['r] list 'a` |
+| `listen` | `'a ['r[_]] -> str -> ['r] ('a, str)` |
+
+[比較器](../../../tools/census/inference_time/measure.py)の単体検査は
+`python3 -B -m unittest discover -s tools/census/inference_time` で2件成功。
+6入力で省略が残る。対象は `same`、`check_same`、`classify_parser_pattern`、
+`classify_parser_pattern_rest`、`point::origin`。型が得られなかった入力すべてが
+正しいプログラムかどうかは調べていない。
+
 ## 検査したコマンド
 
 ```bash
@@ -150,18 +173,27 @@ printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#p
 ```
 
 フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
-Rust の指定対象は1,174件成功、失敗0件。以前の依存先を含む Clippy は
+Rust の指定対象は1,189件成功、失敗0件。以前の依存先を含む Clippy は
 `chasa-recover` の既存の警告5件で失敗した。構文解析器は変更していない。
 Lean は21ジョブで対象モジュールをビルドし、`sound` の公理は
-`propext` と `Quot.sound`。全体のビルドは初回に時間制限に達し、
+`propext` と `Quot.sound`。前回の全体のビルドは初回に時間制限に達し、
 再実行で9,828ジョブが完了した。`Audit.lean` の出力に `sorryAx` はない。
 既存の別の定理には `Classical.choice` への依存がある。
 定理の入力は形と宣言段の情報を受け取ったブロックで、生成した制約の解を仮定する。
 Rust の全経路との対応、充足可能性の判定、Yulang 全体の健全性は未検証。
 
+## 宣言的な判断と具体化の一致
+
+同じ `Yulang.UnifiedInference` の `Block.Typing` は式の型判断、束縛、環境、行の和で
+定義した。`infer_exact` は任意の外側の割り当てのもと、環境の変数ごとに参照可能な
+型が一致するとき、伝播後のスキームの具体化とこの判断が同値であることを示す。
+`sound` はその順方向を使用する。両定理の公理は `--trust=0` で `propext` と `Quot.sound`。
+値の段で止まるかの情報は両側とも同じ入力を使う。Rust で追加した局所再帰の成分分割、
+タプル注釈の変換、任意の操作の payload の正しさはこの同値の対象外である。
+
 ## Lean の境界伝播と具体化
 
-前回の計測後に同じ `Yulang.UnifiedInference` の `infer` に
+同じ `Yulang.UnifiedInference` の `infer` に
 [局所変数の境界伝播](../../design/2026-12-15-unified-inference.md#局所変数の境界伝播)
 を組み込んだ。上の Lean の2コマンドを再実行し、`--trust=0` で
 `sound`、`Projection.propagate_exact`、`specialize_exact`、`infer` の
