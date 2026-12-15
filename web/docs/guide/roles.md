@@ -4,12 +4,6 @@ A role gives a name to behavior that differs from type to type.
 It is close to a Haskell type class or a Rust trait.
 `role` declares the required methods, and `impl` implements them for each type.
 
-::: warning Limits of the preview
-In the current implementation, `impl` can target built-in types such as `int` and `bool`,
-and an `impl` with extra arguments written inside a `struct`'s `with:` block.
-An `impl` that targets a struct you declared yourself, such as `impl Describe point:`, does not work yet.
-:::
-
 ## Declaring and implementing
 
 ```yulang
@@ -34,6 +28,24 @@ yes
 - `role Describe 'a:` declares a role `Describe` over a type `'a`.
 - `our a.describe: str` says that a value `a` of type `'a` has a method `.describe` returning a `str`.
 - `impl Describe int:` is the implementation for `int`. The `n` inside stands for the value the method is called on.
+
+A struct you declared yourself can be the target of `impl` too.
+
+```yulang
+role Describe 'a:
+    our a.describe: str
+
+struct point { x: int, y: int }
+
+impl Describe point:
+    our p.describe = "(" + p.x.show + ", " + p.y.show + ")"
+
+say: (point { x: 1, y: 2 }).describe
+```
+
+```text
+(1, 2)
+```
 
 ## Functions that use a role
 

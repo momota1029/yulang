@@ -4,12 +4,6 @@ role は、型ごとに違う振る舞いに名前を付ける仕組みです。
 Haskell の型クラスや Rust の trait に近いものです。
 `role` で必要なメソッドを宣言し、`impl` で型ごとに実装します。
 
-::: warning プレビュー版の制限
-今の処理系では、`impl` の対象にできるのは `int` や `bool` などの組み込みの型と、
-`struct` の `with:` の中に書く追加の引数を持つ `impl` です。
-自分で宣言した struct を対象にする `impl Describe point:` の形は、まだ動きません。
-:::
-
 ## 宣言と実装
 
 ```yulang
@@ -34,6 +28,24 @@ yes
 - `role Describe 'a:` は、型 `'a` についての role `Describe` を宣言します。
 - `our a.describe: str` は、`'a` の値 `a` に `.describe` というメソッドがあり、`str` を返すことを表します。
 - `impl Describe int:` は、`int` についての実装です。中の `n` はメソッドを呼んだ値です。
+
+自分で宣言した struct も `impl` の対象にできます。
+
+```yulang
+role Describe 'a:
+    our a.describe: str
+
+struct point { x: int, y: int }
+
+impl Describe point:
+    our p.describe = "(" + p.x.show + ", " + p.y.show + ")"
+
+say: (point { x: 1, y: 2 }).describe
+```
+
+```text
+(1, 2)
+```
 
 ## role を使う関数
 

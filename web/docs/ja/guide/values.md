@@ -34,6 +34,18 @@ hello, Yulang
 length: 6
 ```
 
+文字列は Unicode のコードポイント順で大小を比べます。
+
+```yulang
+say: "apple" < "banana"
+say: "b" < "a"
+```
+
+```text
+true
+false
+```
+
 ## list・tuple・record
 
 list は `[...]`、tuple は `(...)`、record は `{ 名前: 値 }` で書きます。
@@ -160,6 +172,49 @@ say: next opt::nil
 0
 ```
 
+list のパターンは長さで照合します。`[x, ..]` は要素が 1 個以上の list に当てはまり、先頭を `x` に束縛します。
+`[]` と `[x]` だけでは長さ 2 以上が残るので、最後に `[x, ..]` か `_` を置きます。
+
+```yulang
+my describe xs = case xs:
+    [] -> "empty"
+    [x] -> "one: " + x.show
+    [x, ..] -> "starts with " + x.show
+
+say: describe []
+say: describe [7]
+say: describe [1, 2, 3]
+```
+
+```text
+empty
+one: 7
+starts with 1
+```
+
+## enum
+
+`enum` は、いくつかの variant のどれか一つを値とする型を宣言します。
+variant は複数の値や record を持てます。
+
+```yulang
+enum shape:
+    circle { r: float }
+    rect float float
+
+my area s = case s:
+    shape::circle { r } -> 3.0 * r * r
+    shape::rect w h -> w * h
+
+say: area (shape::circle { r: 1.0 })
+say: area (shape::rect 2.0 3.5)
+```
+
+```text
+3.0
+7.0
+```
+
 ## struct とメソッド
 
 `struct` は名前の付いた record 型を宣言します。
@@ -219,6 +274,18 @@ say $xs
 
 ```text
 [2, 6, 4]
+```
+
+record の項目も同じです。
+
+```yulang
+my $p = { x: 1, y: 2 }
+&p.x = 5
+say: $p.x + $p.y
+```
+
+```text
+7
 ```
 
 可変な束縛は、内部では `var` というエフェクトとして扱われます。

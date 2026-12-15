@@ -34,6 +34,18 @@ hello, Yulang
 length: 6
 ```
 
+Strings compare in Unicode code point order.
+
+```yulang
+say: "apple" < "banana"
+say: "b" < "a"
+```
+
+```text
+true
+false
+```
+
 ## Lists, tuples, and records
 
 Lists are written `[...]`, tuples `(...)`, and records `{ name: value }`.
@@ -160,6 +172,49 @@ say: next opt::nil
 0
 ```
 
+A list pattern matches by length. `[x, ..]` matches a list of one or more elements and binds the first.
+Because `[]` and `[x]` alone leave lists of two or more uncovered, finish with `[x, ..]` or `_`.
+
+```yulang
+my describe xs = case xs:
+    [] -> "empty"
+    [x] -> "one: " + x.show
+    [x, ..] -> "starts with " + x.show
+
+say: describe []
+say: describe [7]
+say: describe [1, 2, 3]
+```
+
+```text
+empty
+one: 7
+starts with 1
+```
+
+## Enums
+
+`enum` declares a type whose values are one of several variants.
+A variant can carry several values, or a record.
+
+```yulang
+enum shape:
+    circle { r: float }
+    rect float float
+
+my area s = case s:
+    shape::circle { r } -> 3.0 * r * r
+    shape::rect w h -> w * h
+
+say: area (shape::circle { r: 1.0 })
+say: area (shape::rect 2.0 3.5)
+```
+
+```text
+3.0
+7.0
+```
+
 ## Structs and methods
 
 `struct` declares a named record type.
@@ -219,6 +274,18 @@ say $xs
 
 ```text
 [2, 6, 4]
+```
+
+So are record fields.
+
+```yulang
+my $p = { x: 1, y: 2 }
+&p.x = 5
+say: $p.x + $p.y
+```
+
+```text
+7
 ```
 
 Internally, a mutable binding is handled as an effect called `var`.
