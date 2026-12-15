@@ -26,13 +26,16 @@ pub(crate) struct Instruction {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum RowShape {
     Leaf,
+    // One private marker per unit preserves length and checked indexing
+    // even when a product has no scalar leaves.
+    Unit,
     Tuple(Rc<[RowShape]>),
 }
 
 impl RowShape {
     pub(crate) fn width(&self) -> usize {
         match self {
-            Self::Leaf => 1,
+            Self::Leaf | Self::Unit => 1,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
         }
     }
@@ -44,6 +47,11 @@ impl RowShape {
         debug: bool,
     ) -> Option<()> {
         match self {
+            Self::Unit => {
+                row.next()?;
+                out.push_str("()");
+                Some(())
+            }
             Self::Leaf => show(out, row.next()?, debug),
             Self::Tuple(xs) => {
                 out.push('(');

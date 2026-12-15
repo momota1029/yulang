@@ -318,3 +318,20 @@ fn nested_tuple_collectors_retain_the_answer_shape_on_rejection() {
     );
     assert_eq!(run(&src).0, ["[((1, true), 42)]"]);
 }
+
+#[test]
+fn unit_rows_keep_cardinality_across_resumptions_and_checked_indexes() {
+    let program = r#"use std::control::nondet::*
+my ignore x = ()
+(ignore (each [1,2,3,4])).list
+(if nondet::branch(): () else: nondet::reject()).list"#;
+    assert_eq!(run(program).0, ["[(), (), (), ()]", "[()]"]);
+    assert_eq!(
+        run("my xs: list () = [(),()]\nxs[1]\n[(1,()),(2,())]").0,
+        ["()", "[(1, ()), (2, ())]"]
+    );
+    assert!(matches!(
+        compile("[()][1]").unwrap().run(&mut Vec::new(), 32),
+        Err(RunError::Abort(msg)) if &*msg == "index 1 out of bounds for length 1"
+    ));
+}

@@ -18,16 +18,22 @@ impl std::ops::Deref for Columns {
 fn shape(value: &Data) -> Option<RowShape> {
     match value {
         Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => Some(RowShape::Leaf),
-        Data::Tuple(xs) if !xs.is_empty() => Some(RowShape::Tuple(
+        Data::Tuple(xs) if xs.is_empty() => Some(RowShape::Unit),
+        Data::Tuple(xs) => Some(RowShape::Tuple(
             xs.iter().map(shape).collect::<Option<_>>()?,
         )),
         _ => None,
     }
 }
 
-fn visit<'a>(tree: &RowShape, value: &'a Data, f: &mut impl FnMut(&'a Data)) -> Option<()> {
+fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> {
     match (tree, value) {
-        (RowShape::Leaf, Data::Scalar(..) | Data::Inferred(..) | Data::Never(_)) => f(value),
+        (RowShape::Leaf, Data::Scalar(..) | Data::Inferred(..) | Data::Never(_)) => {
+            f(value.clone())
+        }
+        (RowShape::Unit, Data::Tuple(xs)) if xs.is_empty() => {
+            f(Data::Scalar(Base::Bool, Expr::Literal(Value::Bit(false))))
+        }
         (RowShape::Tuple(fields), Data::Tuple(xs)) if fields.len() == xs.len() => {
             for (field, item) in fields.iter().zip(xs.iter()) {
                 visit(field, item, f)?;
@@ -39,7 +45,7 @@ fn visit<'a>(tree: &RowShape, value: &'a Data, f: &mut impl FnMut(&'a Data)) -> 
 }
 
 impl Columns {
-    pub(in super::super) fn flatten<'a>(&self, row: &'a Data) -> Option<Vec<&'a Data>> {
+    pub(in super::super) fn flatten(&self, row: &Data) -> Option<Vec<Data>> {
         let mut leaves = Vec::with_capacity(self.len());
         visit(&self.shape, row, &mut |v| leaves.push(v))?;
         Some(leaves)
@@ -48,6 +54,10 @@ impl Columns {
     pub(in super::super) fn read(&self, mut get: impl FnMut(usize) -> Data) -> Data {
         fn row(tree: &RowShape, next: &mut impl FnMut() -> Data) -> Data {
             match tree {
+                RowShape::Unit => {
+                    next();
+                    Data::unit()
+                }
                 RowShape::Leaf => next(),
                 RowShape::Tuple(xs) => Data::Tuple(xs.iter().map(|x| row(x, next)).collect()),
             }
@@ -61,18 +71,15 @@ impl Columns {
 
 impl Driver<'_> {
     pub(super) fn pack_columns(&mut self, values: &[Data], site: &Node) -> Check<Option<Columns>> {
-        let Some(tree @ RowShape::Tuple(_)) = values.first().and_then(shape) else {
+        let Some(tree @ (RowShape::Tuple(_) | RowShape::Unit)) = values.first().and_then(shape)
+        else {
             return Ok(None);
         };
         // All row expressions have run in source order before transpose.
         let mut columns = vec![Vec::with_capacity(values.len()); tree.width()];
         for value in values {
             let mut fields = columns.iter_mut();
-            if visit(&tree, value, &mut |v| {
-                fields.next().unwrap().push(v.clone())
-            })
-            .is_none()
-            {
+            if visit(&tree, value, &mut |v| fields.next().unwrap().push(v)).is_none() {
                 return Ok(None);
             }
         }
@@ -89,20 +96,21 @@ impl Driver<'_> {
         group: &Node,
         site: &Node,
     ) -> Check<Data> {
-        fn annotation(group: &Node, fields: &mut Vec<Node>) -> Check<RowShape> {
+        fn annotation(group: &Node, fields: &mut Vec<Option<Node>>) -> Check<RowShape> {
             let mut parts = Vec::new();
             for ty in group.children() {
                 if let Ok(tuple) = one(&ty, K::ParenthesizedTypeGroup) {
                     parts.push(annotation(&tuple, fields)?);
                 } else if ty.first_child().is_none() {
-                    fields.push(ty);
+                    fields.push(Some(ty));
                     parts.push(RowShape::Leaf);
                 } else {
                     return Err(unsupported(&ty));
                 }
             }
             if parts.is_empty() {
-                return Err(unsupported(group));
+                fields.push(None);
+                return Ok(RowShape::Unit);
             }
             Ok(RowShape::Tuple(parts.into()))
         }
@@ -121,6 +129,10 @@ impl Driver<'_> {
         }
         let mut result = Vec::with_capacity(cols.len());
         for (&i, ty) in cols.iter().zip(fields) {
+            let Some(ty) = ty else {
+                result.push(i);
+                continue;
+            };
             let target = self
                 .types
                 .aliases
