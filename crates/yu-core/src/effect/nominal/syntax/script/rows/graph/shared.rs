@@ -308,7 +308,7 @@ impl Captures {
     }
 }
 
-impl Instance {
+impl Instance<'_> {
     // Two invariant list paths can meet at the same center.
     fn bind_child(&mut self, g: &mut Graph, local: Id, child: Id) {
         let other = *self.values.entry(local).or_insert(child);

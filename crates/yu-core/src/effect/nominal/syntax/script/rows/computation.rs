@@ -50,7 +50,7 @@ impl Plan {
     }
 }
 
-impl Instance {
+impl Instance<'_> {
     pub(super) fn replay(&mut self, g: &mut Graph, plan: &Plan, from: Id, to: Id) {
         plan.install(g, from, to, |g, i| self.tail(g, i))
     }

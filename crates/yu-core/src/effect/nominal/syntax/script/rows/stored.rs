@@ -216,7 +216,7 @@ impl Graph {
     }
 }
 
-impl Instance {
+impl Instance<'_> {
     pub(super) fn value(&mut self, g: &mut Graph, id: Id) -> Id {
         *self.values.entry(id).or_insert_with(|| match self.stored {
             Some(key) => g.shared_value((key, id)),

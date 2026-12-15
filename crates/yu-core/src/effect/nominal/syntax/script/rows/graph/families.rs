@@ -223,7 +223,7 @@ impl project::Boundary {
     }
 }
 
-impl Instance {
+impl Instance<'_> {
     pub(in super::super) fn open_exchange(
         &mut self,
         g: &mut Graph,

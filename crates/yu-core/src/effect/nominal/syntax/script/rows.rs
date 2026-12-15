@@ -187,7 +187,7 @@ impl Requirement {
     // A derived carrier has no quantifier of its own. Its id keeps
     // the result edge across instantiation, even through a wrapper.
     fn derived(&self) -> bool {
-        self.output.is_none() && !self.inputs.contains(&self.carrier)
+        self.output.is_none() && self.inputs.binary_search(&self.carrier).is_err()
     }
 }
 
@@ -458,6 +458,7 @@ impl Scheme {
 
     fn open(&self, g: &mut Graph, preserve_boundary: bool) -> Id {
         let mut instance = Instance {
+            arithmetic: &self.arithmetic,
             stored: self.stored,
             preserve_boundary,
             ..Default::default()
@@ -536,7 +537,8 @@ impl Scheme {
 }
 
 #[derive(Default)]
-struct Instance {
+struct Instance<'a> {
+    arithmetic: &'a [Requirement],
     stored: Option<usize>,
     values: HashMap<Id, Id>,
     lists: HashMap<Id, Id>,
@@ -545,7 +547,7 @@ struct Instance {
     preserve_boundary: bool,
 }
 
-impl Instance {
+impl Instance<'_> {
     fn open_row(
         &mut self,
         g: &mut Graph,
@@ -724,6 +726,21 @@ impl Instance {
             Ty::Output(inputs, lower) => {
                 let id = g.literal(*lower);
                 for i in inputs {
+                    // The projection exposes both the derived carrier and
+                    // its lower bounds. The carrier already receives the
+                    // inputs when the requirement opens. Repeating those
+                    // edges here would force a product operand's shape on
+                    // the result before the dictionary can be selected.
+                    if inputs.len() > 1
+                        && self.arithmetic.iter().any(|d| {
+                            // Boundary::scalar sorts both projections.
+                            d.derived()
+                                && inputs.binary_search(&d.carrier).is_ok()
+                                && d.inputs.binary_search(i).is_ok()
+                        })
+                    {
+                        continue;
+                    }
                     let from = self.value(g, *i);
                     if *lower == Bound::default() {
                         g.flow(from, id);

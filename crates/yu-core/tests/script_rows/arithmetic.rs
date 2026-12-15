@@ -274,6 +274,27 @@ fn unsolved_arithmetic_is_generalized_until_a_concrete_use() {
 }
 
 #[test]
+fn reopening_a_derived_carrier_keeps_product_lowers_separate() {
+    check(
+        "our twice x = x+x
+our pair y = twice (y,y)
+our again z = pair z
+our square x = (x*x,x)
+our field y = square {n:y,}",
+        &[
+            ("twice", "'a -> 'a where 'a: Add"),
+            ("pair", "'a -> ('b | ('a, 'a)) where ('b | ('a, 'a)): Add"),
+            ("again", "'a -> ('b | ('a, 'a)) where ('b | ('a, 'a)): Add"),
+            ("square", "'a -> ('a, 'a) where 'a: Mul"),
+            (
+                "field",
+                "'a -> (('b | {n: 'a}), {n: 'a}) where ('b | {n: 'a}): Mul",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn fixed_incompatible_outputs_are_rejected_before_a_call() {
     for src in [
         "our ratio x y = x/y\nour bad():int = ratio 1 2",
