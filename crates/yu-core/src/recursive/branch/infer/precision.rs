@@ -90,14 +90,13 @@ impl System {
         // Text selects concatenation at + and scalar string equality at ==.
         // The ordinary upper bounds still reject mixed operands.
         // Each cell increases at most three times, even in a recursive SCC.
-        while let Some(i) = work.pop() {
-            for &j in &self.0[i].successors {
-                if ranks[i] > ranks[j] {
-                    ranks[j] = ranks[i];
-                    work.push(j);
-                }
-            }
-        }
+        crate::inference::propagate(
+            &mut (&self.0, ranks.as_mut_slice()),
+            work,
+            |(rows, _), i| &rows[i].successors,
+            |(_, ranks), i| &mut ranks[i],
+            Rank::max,
+        );
         for (i, s) in sites() {
             if s.op.types().1 != Base::Bool {
                 self.0[s.left].successors.pop();

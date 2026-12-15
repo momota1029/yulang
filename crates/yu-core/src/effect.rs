@@ -17,6 +17,7 @@ pub mod nominal;
 pub(crate) mod stack;
 mod vm;
 
+pub use crate::inference::Mark;
 pub use vm::{Outcome, Request};
 
 /// A VM observation and the enclosing computation to resume.
@@ -49,13 +50,6 @@ pub struct Arm {
     pub pattern: Pattern,
     pub body: Instr,
     pub guard: Option<Instr>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
-pub struct Mark {
-    pub parent: u64,
-    pub op: u64,
-    pub weight: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]

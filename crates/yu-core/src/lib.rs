@@ -2,7 +2,6 @@
 
 pub mod effect;
 pub mod fatal;
-#[cfg(feature = "syntax")]
 mod inference;
 pub mod interval;
 pub mod method;

@@ -25,6 +25,16 @@ struct Port {
     before: Vec<Id>,
 }
 
+impl Port {
+    // None is an unconstrained upper bound, including non-scalar types.
+    fn meet(a: Option<Bound>, b: Option<Bound>) -> Option<Bound> {
+        match (a, b) {
+            (Some(x), Some(y)) => Some(x.meet(y)),
+            _ => a.or(b),
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     pub shared: stored::Slots,
@@ -327,7 +337,7 @@ impl Graph {
 
     pub fn require(&mut self, i: Id, b: Bound) {
         let p = &mut self.ports[i];
-        p.upper = Some(p.upper.map_or(b, |a| a.meet(b)));
+        p.upper = Port::meet(p.upper, Some(b));
     }
 
     // §4.2. Every caller sees the declared value type. Unlike an
@@ -721,22 +731,22 @@ impl Graph {
     }
 
     fn solve_bounds(&mut self) -> Option<bool> {
-        let mut work: VecDeque<_> = self
+        // The open projection preserves lower sources as distinct IDs.
+        // Sending each upper demand to all its sources checks even the
+        // inputs that later disappear from the printed scheme.
+        let mut work = self
             .ports
             .iter()
             .enumerate()
-            .filter_map(|(i, p)| p.upper.map(|b| (i, b)))
+            .filter_map(|(i, p)| p.upper.map(|_| i))
             .collect();
-        while let Some((i, b)) = work.pop_front() {
-            for k in 0..self.ports[i].before.len() {
-                let j = self.ports[i].before[k];
-                let old = self.ports[j].upper;
-                self.require(j, b);
-                if self.ports[j].upper != old {
-                    work.push_back((j, self.ports[j].upper?));
-                }
-            }
-        }
+        crate::inference::propagate(
+            &mut self.ports,
+            &mut work,
+            |ports, i| &ports[i].before,
+            |ports, i| &mut ports[i].upper,
+            Port::meet,
+        );
         if self.families.is_none() {
             self.route_rows();
         }

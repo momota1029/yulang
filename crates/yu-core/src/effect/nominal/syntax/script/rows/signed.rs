@@ -58,7 +58,11 @@ impl Scheme {
         };
         let mut protected = vec![Row::new(); callbacks.len()];
         for &(i, mask) in formals.values() {
-            protected[i].extend(callbacks[i].iter().map(|m| enter(m, mask)));
+            protected[i].extend(
+                callbacks[i]
+                    .iter()
+                    .map(|m| m.protect(mask.allows(m.parent))),
+            );
         }
         let mut steps = Vec::new();
         let mut actions = HashMap::new();
@@ -69,7 +73,10 @@ impl Scheme {
             };
             for (id, grant) in &row.arguments {
                 let mask = &grant.permission;
-                let marks: Row = arg.iter().map(|m| enter(m, mask)).collect();
+                let marks: Row = arg
+                    .iter()
+                    .map(|m| m.protect(mask.allows(m.parent)))
+                    .collect();
                 actions.insert(*id, (marks, mask));
             }
             let mut now = if row.arguments.is_empty() {
@@ -90,13 +97,12 @@ impl Scheme {
                             (&protected[i], mask)
                         };
                         for m in marks {
-                            if (m.weight.iter().all(|&w| w == 0)
-                                && removed.binary_search(&(m.parent, m.op)).is_ok())
+                            if (m.visible() && removed.binary_search(&(m.parent, m.op)).is_ok())
                                 || plan.as_ref().is_some_and(|p| !reaches(p, m))
                             {
                                 continue;
                             }
-                            now.insert(release(m, mask));
+                            now.insert(m.release(mask.allows(m.parent))?);
                         }
                     }
                     Atom::Op(op, plan) => {
@@ -120,7 +126,7 @@ impl Scheme {
 
 impl Plan {
     fn survives(&self, mark: &Mark, passes: impl Fn(Id, bool) -> bool) -> bool {
-        let exposed = mark.weight.iter().all(|&w| w == 0);
+        let exposed = mark.visible();
         self.reaches(|operation| match operation {
             Transfer::Copy => true,
             Transfer::Remove(keys) => !exposed || !keys.contains(&(mark.parent, mark.op)),
@@ -157,20 +163,4 @@ impl Ty {
             b.formals(vars);
         }
     }
-}
-
-// Fin.cons a fresh coordinate. An existing positive or negative weight
-// cannot cancel this protection. Only this coordinate is discharged.
-fn enter(m: &Mark, mask: &Permission) -> Mark {
-    let mut m = m.clone();
-    m.weight.insert(0, i64::from(!mask.allows(m.parent)));
-    m
-}
-
-fn release(m: &Mark, mask: &Permission) -> Mark {
-    let mut m = m.clone();
-    m.weight[0] -= i64::from(!mask.allows(m.parent));
-    debug_assert_eq!(m.weight[0], 0);
-    m.weight.remove(0);
-    m
 }

@@ -73,7 +73,7 @@ impl Action {
         let visible = summary
             .row
             .iter()
-            .filter(|mark| mark.weight.iter().all(|&w| w == 0))
+            .filter(|mark| mark.visible())
             .map(|mark| mark.parent);
         let receiver = (!summary.values.is_empty()).then_some(hits.as_slice());
         scope.resolve(name, receiver, visible)
@@ -100,7 +100,7 @@ impl Action {
         if ops
             .iter()
             .filter_map(|a| a.target.as_ref())
-            .any(|m| m.weight.iter().any(|&w| w != 0))
+            .any(|m| !m.visible())
         {
             return Err(Error::Type(infer::Error::BadArm));
         }

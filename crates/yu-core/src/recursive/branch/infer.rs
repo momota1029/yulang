@@ -2,7 +2,7 @@ use super::{
     Base, Diagnostic, Error,
     shape::{Place, Shape},
 };
-use crate::recursive::graph;
+use crate::{inference::propagate, recursive::graph};
 use std::{fmt, ops::Range};
 
 #[cfg(test)]
@@ -289,45 +289,29 @@ impl System {
             {
                 self.resolve_precision(cells(), members, pending, code, &mut ranks, &mut work);
             }
-            for atom in ATOMS {
-                self.propagate(cells(), atom, &mut work);
-            }
+            // Propagate complete masks. Preserve raw tags until code
+            // selection, even if one tag subsumes another at publication.
+            work.extend(cells().filter(|&i| self.0[i].lower != Union::NEVER));
+            propagate(
+                &mut self.0,
+                &mut work,
+                |rows, i| &rows[i].successors,
+                |rows, i| &mut rows[i].lower,
+                Union::join,
+            );
+            work.extend(cells().filter(|&i| self.0[i].upper != Union::ALL));
+            propagate(
+                &mut self.0,
+                &mut work,
+                |rows, i| &rows[i].predecessors,
+                |rows, i| &mut rows[i].upper,
+                Union::intersect,
+            );
             self.project(members, functions, extra, &mut work, &mut saved)?;
         }
         Ok(saved
             .into_iter()
             .map(|x| x.expect("all functions visited"))
             .collect())
-    }
-
-    fn propagate(
-        &mut self,
-        cells: impl Iterator<Item = usize> + Clone,
-        a: Base,
-        work: &mut Vec<usize>,
-    ) {
-        let mask = Union::atom(a);
-        work.extend(cells.clone().filter(|&i| self.0[i].lower.contains(a)));
-        while let Some(i) = work.pop() {
-            for n in 0..self.0[i].successors.len() {
-                let j = self.0[i].successors[n];
-                let r = &mut self.0[j];
-                if !r.lower.contains(a) {
-                    r.lower = r.lower.join(mask);
-                    work.push(j);
-                }
-            }
-        }
-        work.extend(cells.filter(|&i| !self.0[i].upper.contains(a)));
-        while let Some(i) = work.pop() {
-            for n in 0..self.0[i].predecessors.len() {
-                let j = self.0[i].predecessors[n];
-                let r = &mut self.0[j];
-                if r.upper.contains(a) {
-                    r.upper.0 &= !mask.0;
-                    work.push(j);
-                }
-            }
-        }
     }
 }
