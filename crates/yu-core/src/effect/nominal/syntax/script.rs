@@ -264,7 +264,7 @@ impl Prelude {
             Err(e) => return Err(e),
         };
         let mut d = self.driver()?;
-        self.prepare_strings()?;
+        self.prepare_interfaces()?;
         d.effects.intercept_output = link.is_some();
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;

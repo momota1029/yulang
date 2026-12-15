@@ -69,39 +69,52 @@ impl Modules {
 
 pub(super) const CONSOLE: &str = "std::io::console";
 pub(super) const STRINGS: &str = "std::text::str";
+pub(super) const LIST: &str = "std::data::list";
+pub(super) const RESULT: &str = "std::data::result";
 const CONFIG: &str = "std::text::config";
 
 // Infer the actual Yulang wrappers in the defining environment. Only
 // schemes cross images. A missing scheme still reserves its method
-// name on a string, so that it cannot become a record constraint.
-pub(in super::super) struct StringTypes {
+// name on a known receiver, so that it cannot become a record constraint.
+pub(in super::super) type Interfaces = HashMap<&'static str, Interface>;
+
+pub(in super::super) struct Interface {
     pub(super) functions: HashMap<String, Arc<Scheme>>,
     pub(super) methods: HashMap<String, Option<Arc<Scheme>>>,
 }
 
 impl Prelude {
-    pub(super) fn prepare_strings(&self) -> Check<()> {
-        let cache = self.string_types();
+    pub(super) fn prepare_interfaces(&self) -> Check<()> {
+        let cache = self.interfaces();
         if !self.standard_entry || cache.get().is_some() {
             return Ok(());
         }
+        let mut interfaces = Interfaces::new();
+        for (path, owner) in [(STRINGS, "str"), (LIST, "list"), (RESULT, "result")] {
+            interfaces.insert(path, self.infer_interface(path, owner)?);
+        }
+        cache.get_or_init(|| interfaces);
+        Ok(())
+    }
+
+    fn infer_interface(&self, path: &'static str, owner: &str) -> Check<Interface> {
         let mut source = self.driver()?;
-        source.load_text(STRINGS, Module::Strings)?;
-        let mut group = source.bundled.exports[STRINGS]
+        source.load_library(path)?;
+        let mut group = source.bundled.exports[path]
             .values()
             .filter_map(Data::row_definition)
             .chain(
                 source
                     .methods
                     .iter()
-                    .filter(|((ty, _), _)| ty == "str")
+                    .filter(|((ty, _), _)| ty == owner)
                     .map(|(_, f)| f),
             )
             .cloned()
             .collect::<Vec<_>>();
         group.sort_by_key(|f| f.body.text_range().start());
         source.infer_rows(&mut group)?;
-        let functions = source.bundled.exports[STRINGS]
+        let functions = source.bundled.exports[path]
             .iter()
             .filter_map(|(name, v)| {
                 Some((name.clone(), v.row_definition()?.inferred.get()?.clone()))
@@ -110,11 +123,10 @@ impl Prelude {
         let methods = source
             .methods
             .into_iter()
-            .filter(|((ty, _), _)| ty == "str")
+            .filter(|((ty, _), _)| ty == owner)
             .map(|((_, name), f)| (name, f.inferred.get().cloned()))
             .collect();
-        cache.get_or_init(|| StringTypes { functions, methods });
-        Ok(())
+        Ok(Interface { functions, methods })
     }
 }
 
@@ -133,13 +145,17 @@ impl Driver<'_> {
     }
 
     pub(super) fn load_library(&mut self, path: &str) -> Check<()> {
-        if let Some((key, module @ (Module::Strings | Module::Config))) = Module::values(path) {
-            self.load_text(key, module)?;
+        if let Some((
+            key,
+            module @ (Module::Strings | Module::Config | Module::Result | Module::List),
+        )) = Module::values(path)
+        {
+            self.load_module(key, module)?;
         }
         Ok(())
     }
 
-    fn load_text(&mut self, path: &'static str, module: Module) -> Check<()> {
+    fn load_module(&mut self, path: &'static str, module: Module) -> Check<()> {
         if self.bundled.loaded.contains_key(path) {
             return Ok(());
         }
@@ -149,12 +165,12 @@ impl Driver<'_> {
             match item.kind() {
                 K::BindingStatement if exports::public(&item) => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
-                    if path == STRINGS
-                        && let Some(ty) = self
-                            .lib
-                            .string_types()
-                            .get()
-                            .and_then(|ts| ts.functions.get(&name))
+                    if let Some(ty) = self
+                        .lib
+                        .interfaces()
+                        .get()
+                        .and_then(|all| all.get(path))
+                        .and_then(|ts| ts.functions.get(&name))
                         && let Some(f) = value.row_definition()
                     {
                         let _ = f.inferred.set(ty.clone());
@@ -163,7 +179,19 @@ impl Driver<'_> {
                 }
                 K::TypeDeclaration => {
                     let mut ty = identifier(&item)?;
-                    let block = single(&one(&item, K::DeclarationCompanion)?)?;
+                    let mut children = item.children().peekable();
+                    if let Some(params) =
+                        children.next_if(|x| x.kind() == K::DeclarationTypeParameterList)
+                    {
+                        super::super::declarations::parameters(&params)?;
+                    }
+                    let companion = children
+                        .next()
+                        .filter(|x| {
+                            x.kind() == K::DeclarationCompanion && children.next().is_none()
+                        })
+                        .ok_or_else(|| unsupported(&item))?;
+                    let block = single(&companion)?;
                     let mut members = block
                         .children()
                         .filter(|n| n.kind() == K::Statement)
@@ -212,7 +240,7 @@ impl Driver<'_> {
             "config" => (CONFIG, Module::Config),
             _ => return Err(error(module, Cause::Unknown(identifier(module)?))),
         };
-        self.load_text(path, source)?;
+        self.load_module(path, source)?;
         let name = identifier(item)?;
         let key = format!("{path}::{name}");
         *rest = args;
@@ -227,6 +255,20 @@ impl Driver<'_> {
         }
     }
 
+    pub(super) fn companion<'a>(&mut self, value: &'a Data) -> Check<Option<&'a str>> {
+        if self.lib.standard_entry {
+            if matches!(value, Data::Sequence(_) | Data::Columns(_)) {
+                self.load_library(LIST)?;
+                return Ok(Some("list"));
+            }
+            if !matches!(value, Data::Symbol(_, None)) && self.matches_type(value, "result") {
+                self.load_library(RESULT)?;
+                return Ok(Some("result"));
+            }
+        }
+        Ok(value.nominal())
+    }
+
     pub(super) fn string_method(
         &mut self,
         value: &Data,
@@ -238,7 +280,7 @@ impl Driver<'_> {
         ) {
             return Ok(None);
         }
-        self.load_text(STRINGS, Module::Strings)?;
+        self.load_module(STRINGS, Module::Strings)?;
         Ok(self.methods.get(&("str".into(), key.into())).cloned())
     }
 

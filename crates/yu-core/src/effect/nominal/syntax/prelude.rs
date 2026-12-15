@@ -53,8 +53,10 @@ struct Bundled {
     num: OnceLock<rowan::GreenNode>,
     num_contract: OnceLock<()>,
     strings: OnceLock<rowan::GreenNode>,
-    string_types: OnceLock<super::script::text::StringTypes>,
+    interfaces: OnceLock<super::script::text::Interfaces>,
     config: OnceLock<rowan::GreenNode>,
+    result: OnceLock<rowan::GreenNode>,
+    list: OnceLock<rowan::GreenNode>,
 }
 
 pub(super) enum Module {
@@ -67,11 +69,15 @@ pub(super) enum Module {
     Flow,
     Strings,
     Config,
+    Result,
+    List,
 }
 
 impl Module {
     pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
         match path {
+            "std::data::list" => Some(("std::data::list", Self::List)),
+            "std::data::result" => Some(("std::data::result", Self::Result)),
             "std::text::str" => Some(("std::text::str", Self::Strings)),
             "std::text::config" => Some(("std::text::config", Self::Config)),
             "std::io" | "std::io::console" => Some(("std::io::console", Self::Console)),
@@ -81,8 +87,8 @@ impl Module {
 }
 
 impl Prelude {
-    pub(super) fn string_types(&self) -> &OnceLock<super::script::text::StringTypes> {
-        &self.modules.string_types
+    pub(super) fn interfaces(&self) -> &OnceLock<super::script::text::Interfaces> {
+        &self.modules.interfaces
     }
 
     pub(super) fn console_schemes(&self) -> &OnceLock<Box<[Arc<super::script::Scheme>]>> {
@@ -270,6 +276,14 @@ impl Prelude {
             Module::Strings => (
                 &self.modules.strings,
                 include_str!("../../../../../../lib/std/text/str.yu"),
+            ),
+            Module::List => (
+                &self.modules.list,
+                include_str!("../../../../../../lib/std/data/list.yu"),
+            ),
+            Module::Result => (
+                &self.modules.result,
+                include_str!("../../../../../../lib/std/data/result.yu"),
             ),
             Module::Config => (
                 &self.modules.config,

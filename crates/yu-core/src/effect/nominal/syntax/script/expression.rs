@@ -431,8 +431,17 @@ impl Driver<'_> {
                     linked::member(name, rest[0].clone(), rest[1..n].iter().cloned())?;
                 let path = identifier(&leaf)?;
                 rest = &rest[n..];
+                self.load_library(&name)?;
                 if let Some(value) = self.bundled.qualified(&name, &path) {
                     value.clone()
+                } else if name == "builtin" && path == "length" {
+                    let xs = self.argument(env, &mut rest, site)?;
+                    let slot = match self.list_input(xs) {
+                        Data::Sequence(i) => i,
+                        Data::Columns(cols) => *cols.first().ok_or_else(|| mismatch(site))?,
+                        _ => return Err(mismatch(site)),
+                    };
+                    Data::Scalar(Base::Int, self.list_length(slot))
                 } else if name == "builtin"
                     && let Some(op) = crate::recursive::branch::text::Op::resolve(&path)
                 {
@@ -629,7 +638,7 @@ impl Driver<'_> {
                 return Err(mismatch(t));
             }
             Some(Member::Field(x.clone()))
-        } else if let Some(ty) = v.nominal()
+        } else if let Some(ty) = self.companion(&v)?
             && let Some(f) = self.methods.get(&(ty.into(), key.clone()))
         {
             Some(Member::Function(f.clone()))

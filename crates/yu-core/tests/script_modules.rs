@@ -395,3 +395,45 @@ fn standard_reexports_preserve_the_original_declarations() {
         .unwrap();
     assert_eq!(out, b"a\nb\n");
 }
+
+#[test]
+fn standard_list_methods_and_qualified_calls_reopen_the_same_element() {
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(
+            r#"use std::data::list::{first as read}
+our left xs = read xs
+our right xs = std::data::list::last xs
+our wrapped (xs: list str) = xs.first
+my empty: list int = []
+(left empty, empty.last, right [1,2], wrapped ["a","b"], [true].last)"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("left".into(), Some("list 'a -> opt 'a".into())),
+            ("right".into(), Some("list 'a -> opt 'a".into())),
+            ("wrapped".into(), Some("list str -> opt str".into())),
+        ]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        [r#"(opt::nil, opt::nil, opt::just 2, opt::just "a", opt::just true)"#]
+    );
+    assert!(compile("our wrong()=builtin::length 1").is_err());
+}
+
+#[test]
+fn result_helpers_share_constructors_and_propagate_errors_without_calling_back() {
+    let src = r#"use std::data::result::{unwrap_or, map}
+my r = map (ok 1) (\n -> n+1)
+my bad = (result::err false).map (\n -> builtin::abort "called")
+my pass = (err "bad").and_then (\n -> builtin::abort "called")
+(unwrap_or r 4, bad, pass, std::data::result::and_then r (\n -> ok (n+2)), bad.unwrap_or 42)"#;
+    assert_eq!(
+        run(src),
+        [r#"(2, result::err(false), result::err("bad"), result::ok(4), 42)"#]
+    );
+}

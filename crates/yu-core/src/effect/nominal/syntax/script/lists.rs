@@ -326,8 +326,12 @@ impl Driver<'_> {
         )
     }
 
+    pub(super) fn list_length(&mut self, xs: usize) -> Expr {
+        self.element(ListOp::Length(xs), Expr::Literal(Value::Num(0.into())))
+    }
+
     pub(super) fn list_end(&mut self, xs: usize) -> Expr {
-        let len = self.element(ListOp::Length(xs), Expr::Literal(Value::Num(0.into())));
+        let len = self.list_length(xs);
         Expr::Binary(
             Op::Sub,
             Box::new(len),

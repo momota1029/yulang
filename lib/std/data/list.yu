@@ -1,0 +1,9 @@
+pub type list 'a with:
+    pub xs.first = std::data::list::first xs
+    pub xs.last = std::data::list::last xs
+
+pub first xs = if builtin::length xs == 0: opt::nil else: opt::just xs[0]
+
+pub last xs =
+    my size = builtin::length xs
+    if size == 0: opt::nil else: opt::just xs[size - 1]

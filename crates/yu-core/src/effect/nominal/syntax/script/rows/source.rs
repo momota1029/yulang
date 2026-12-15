@@ -1087,19 +1087,27 @@ impl<'a, 'lib> Source<'a, 'lib> {
             )
             .ok()?;
             let name = identifier(&path).ok()?;
+            if owner == "builtin" && name == "length" {
+                let center = self.g.port();
+                let input = self.g.list(center, false);
+                let size = self.g.literal(Bound::scalar(Base::Int));
+                let row = self.g.row();
+                let callee = self.g.arrow(input, size, row);
+                return self.arguments(callee, parts, now);
+            }
             if owner == "builtin"
                 && let Some(op) = crate::recursive::branch::text::Op::resolve(&name)
             {
                 let callee = self.g.text_primitive(op);
                 return self.arguments(callee, parts, now);
             }
-            if owner == text::STRINGS
-                && let Some(scheme) = self
-                    .d
-                    .lib
-                    .string_types()
-                    .get()
-                    .and_then(|ts| ts.functions.get(&name))
+            if let Some(scheme) = self
+                .d
+                .lib
+                .interfaces()
+                .get()
+                .and_then(|all| all.get(owner.as_str()))
+                .and_then(|ts| ts.functions.get(&name))
             {
                 let callee = scheme.instantiate(self.g);
                 return self.arguments(callee, parts, now);
