@@ -10,7 +10,10 @@ Corpora:
   stripped__* the main__* corpora (except diagnostics) with `use` lines and `--`/`---`
               doc lines removed, to see what lies behind the first failure
 
-Usage: python3 tools/census/check_types_census.py OUTDIR [--bin target/debug/yulang]
+  migrated__* with --migrated, check Y3 ports at matching tests/yulang paths separately.
+              Never replace the main or stripped source with a port.
+
+Usage: python3 tools/census/check_types_census.py OUTDIR [--bin target/debug/yulang] [--migrated]
 Writes OUTDIR/corpus/, OUTDIR/results.json and OUTDIR/summary.md.
 Only the first diagnostic of each file is visible, because the CLI stops there.
 """
@@ -32,7 +35,7 @@ def git(*args):
     return subprocess.run(["git", "-C", REPO, *args], capture_output=True, check=True).stdout
 
 
-def extract(out):
+def extract(out, *, migrated=False):
     corpus = os.path.join(out, "corpus")
     os.makedirs(corpus, exist_ok=True)
 
@@ -70,6 +73,9 @@ def extract(out):
             text = git("show", f"main:{p}").decode(errors="replace")
             name = p[len(d) + 1 :]
             put(f"main__{tag}", name, text)
+            if migrated and d.startswith("tests/yulang/") and os.path.isfile(os.path.join(REPO, p)):
+                with open(os.path.join(REPO, p)) as port:
+                    put(f"migrated__{tag}", name, port.read())
             if "diagnostics" not in d:
                 kept = "".join(l for l in text.splitlines(True) if not STRIP.match(l))
                 put(f"stripped__{tag}", name, kept)
@@ -158,9 +164,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--bin", default=os.path.join(REPO, "target", "debug", "yulang"))
+    ap.add_argument("--migrated", action="store_true", help="also check Y3 ports in separate groups")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
-    files = extract(out)
+    files = extract(out, migrated=a.migrated)
     sources = set(files)
     with ThreadPoolExecutor(8) as ex:
         res = list(ex.map(lambda f: run_one(a.bin, f, sources), files))
