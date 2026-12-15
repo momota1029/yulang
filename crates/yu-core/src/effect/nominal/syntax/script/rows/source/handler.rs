@@ -587,7 +587,7 @@ pub(super) fn resolve(
                 return true;
             }
             if let Field::Name(name) = &dot.key
-                && !(d.lib.standard_entry && name == "get")
+                && !(d.lib.standard_entry && matches!(name.as_str(), "get" | "run" | "update"))
                 && !value_method(d, name)
                 && !d
                     .lib
@@ -682,9 +682,13 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
-            if name == "get" && solved.is_reference(dot.value) {
-                let getter = g.reference_get(dot.value);
-                g.flow(getter, dot.result);
+            if matches!(name.as_str(), "get" | "run" | "update") && solved.is_reference(dot.value) {
+                let method = if name == "get" {
+                    g.reference_get(dot.value)
+                } else {
+                    g.reference_update(dot.value)
+                };
+                g.flow(method, dot.result);
                 g.include(dot.action, dot.now);
                 projected = true;
                 continue;

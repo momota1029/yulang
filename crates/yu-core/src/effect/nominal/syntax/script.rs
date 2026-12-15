@@ -549,6 +549,7 @@ enum Data {
     Never(Option<Expr>),
     Label(labels::Label),
     Cell(Rc<references::Reference>),
+    ReferenceRun(Rc<Data>),
     ReadFirst(usize),
     Replace(Rc<Data>),
     Lambda(Rc<Env>, Node, usize),

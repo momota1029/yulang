@@ -39,6 +39,18 @@ impl Graph {
         self.arrow(unit, center, latent)
     }
 
+    // §4.6. Open the quantified callback row separately at each
+    // projection. The read and write positions share the same center.
+    pub(super) fn reference_update(&mut self, reference: Id) -> Id {
+        let now = self.row();
+        let center = self.access(reference, now);
+        let callback = self.port();
+        let updated = self.call(callback, center, None, now);
+        self.flow(updated, center);
+        let unit = self.literal(Bound::UNIT);
+        self.arrow(callback, unit, now)
+    }
+
     pub(super) fn reference_parameter(&mut self) -> Id {
         let center = self.port();
         let latent = self.row();

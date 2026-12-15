@@ -707,6 +707,9 @@ impl Driver<'_> {
         t: &Node,
         receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
+        if v.is_reference() && matches!(key.as_str(), "run" | "update") {
+            return Ok(Data::ReferenceRun(Rc::new(v)));
+        }
         if v.is_reference()
             && key == "get"
             && let Some((call, tail)) = rest.split_first()

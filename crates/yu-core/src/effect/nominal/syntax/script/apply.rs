@@ -238,6 +238,20 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         let mut part = match callee {
+            Data::ReferenceRun(reference) => {
+                if let Data::Cell(place) = reference.as_ref() {
+                    let old = self.read_cell(place, site)?;
+                    let next = self.supply_in(scope, arg, old, site)?;
+                    if matches!(next, Data::Never(_)) {
+                        return Ok(next);
+                    }
+                    self.update(place, None, next, site)?;
+                    return Ok(Data::unit());
+                }
+                let run = reference.reference_run().ok_or_else(|| mismatch(site))?;
+                let result = self.supply_in(scope, run, arg, site)?;
+                return references::unit(result, site);
+            }
             Data::ReadFirst(id) => {
                 if self.labels[id].closed {
                     return Err(error(site, Cause::UnhandledReference));

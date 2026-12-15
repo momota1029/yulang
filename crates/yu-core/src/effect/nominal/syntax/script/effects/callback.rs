@@ -215,6 +215,7 @@ impl Data {
         matches!(
             self,
             Self::Function(_)
+                | Self::ReferenceRun(_)
                 | Self::Operation(..)
                 | Self::Partial(_)
                 | Self::Fold(_)

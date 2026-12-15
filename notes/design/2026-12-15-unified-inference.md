@@ -847,3 +847,16 @@ Y2 の `main:tests/yulang/regressions/runtime/error_auto_up_row_var_unchanged.yu
 `runAbstract_generalized` は一つの一般化済みスキームについて任意の `e, r` を量化する。
 `runAbstract_pure` は同じ束縛に `λ (). v` を渡す利用例で、ブロックに空行が付き、
 任意の atom `v` が要求なしでそのまま返ることを示す。
+
+### ファイルの行を参照経由で置き換える場合
+
+Y2 の `lib/std/control/var.yu` の `r.update f` に対応する Y3 の操作は、
+§4.6 と `lib/std/prelude.yu` の `run` に更新関数を渡すこと。
+`file_line_view_ref_update_native.yu` と `file_ref_lines_each_update_chain_mock.yu`
+では、行の選択時に読み出した内容を固定すると、別の行を変更した後の更新で前の変更を失う。
+参照を保持し、更新関数にはその時点での内容を渡す。
+
+参照の中身の型変数を α、参照の行を ρ とする。解決済みの参照から `run` または
+`update` を取り出すたびに、関数 f を α に適用する制約を生成し、結果を α に戻す。
+呼び出しの行には ρ とこの適用の行を流す。参照を選択した時点では両方とも潜在行。
+Lean での関数適用の健全性だけからは、参照の実装やホストの書き戻しの正しさは従わない。

@@ -103,3 +103,40 @@ r.get()",
         matches!(ignored.run(&mut Vec::new(),100), Err(yu_core::effect::nominal::syntax::script::RunError::Abort(msg)) if &*msg=="ref.get: run returned without calling the callback")
     );
 }
+
+#[test]
+fn run_field_and_update_share_the_contents_and_open_a_fresh_callback_row() {
+    let src = r"pub act ask:
+    pub get: () -> int
+pub step &r f = (&r).update f
+pub go () = {
+    my $x = 1
+    my &r = ref {run: \f -> &x = f $x}
+    my change = (&x).run
+    change (\_ -> 5)
+    my first = $r
+    step &r (\_ -> ask::get())
+    (first,$x)
+}
+catch go(): ask::get(), k -> k 9";
+    check(
+        src,
+        &[
+            (
+                "step",
+                "ref 'e ('a | 'b) -> (('a | 'b) -> ['e1] 'b) -> ['e, 'e1] ()",
+            ),
+            ("go", "() -> [ask] (int, int)"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 100).unwrap(), ["(5, 9)"]);
+    for method in ["run", "update"] {
+        let src = format!(r"pub bad () = {{my $x:int=1; (&x).{method} (\_ -> true); $x}}");
+        let err = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
+}
