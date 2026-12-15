@@ -293,6 +293,32 @@ impl Driver<'_> {
                 end: Some(end),
             }));
         }
+        if op == Infix::Eq
+            && let (Data::Record(Some(name), left), Data::Record(Some(other), right)) = (&l, &r)
+            && name == other
+            && let Some(layout) = self
+                .attached
+                .layouts
+                .get(name)
+                .filter(|l| l.equality)
+                .cloned()
+        {
+            let mut answer = Data::literal(Value::Bit(true));
+            let mut guards = Vec::new();
+            for (index, (field, _)) in layout.fields.as_ref().unwrap().iter().enumerate() {
+                if index != 0 {
+                    guards.push(self.unless(answer, site)?);
+                }
+                let a = left.get(field).ok_or_else(|| mismatch(site))?.clone();
+                let b = right.get(field).ok_or_else(|| mismatch(site))?.clone();
+                answer = self.binary(a, Infix::Eq, b, site, None)?;
+            }
+            for skip in guards.into_iter().rev() {
+                self.patch(skip);
+                answer = self.merge(skip, answer, Data::literal(Value::Bit(false)), site)?;
+            }
+            return Ok(answer);
+        }
         if matches!(op, Infix::Add) {
             if let Data::Queue(from) = l {
                 return self.append_shot(from, r, site);
@@ -341,6 +367,19 @@ impl Driver<'_> {
             _ => (domain, x),
         };
         let (op, kind) = match (op, domain) {
+            (Infix::Eq, Some(Base::Bool)) => {
+                let bit = self.slot(y);
+                let test = Expr::Read(bit + 1);
+                let inverse = Expr::Branch(
+                    Box::new(test.clone()),
+                    Box::new(Expr::Literal(Value::Bit(false))),
+                    Box::new(Expr::Literal(Value::Bit(true))),
+                );
+                return Ok(self.store(
+                    Base::Bool,
+                    Expr::Branch(Box::new(x), Box::new(test), Box::new(inverse)),
+                ));
+            }
             (Infix::Eq, Some(Base::Str)) => (Op::TextEq, Some(Base::Bool)),
             (Infix::Add, Some(Base::Str)) => (Op::Append, Some(Base::Str)),
             (_, Some(Base::Bool | Base::Str)) => return Err(mismatch(site)),

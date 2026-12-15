@@ -1151,8 +1151,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(self.g.literal(Bound::RANGE))
             }
             Group::Binary(op @ (Infix::Eq | Infix::Less | Infix::Greater), left, right) => {
+                let site = right.start();
                 let (a, b) = self.operands(*left, *right, now)?;
-                Some(self.g.comparison(a, b, op == Infix::Eq))
+                if op == Infix::Eq && self.d.attached.arithmetic("eq").is_some() {
+                    self.g.arithmetic(a, b, op, site)
+                } else {
+                    Some(self.g.comparison(a, b, op == Infix::Eq))
+                }
             }
             Group::Binary(
                 op @ (Infix::Add | Infix::Sub | Infix::Mul | Infix::Div),

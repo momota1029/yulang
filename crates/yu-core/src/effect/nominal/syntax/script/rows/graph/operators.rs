@@ -43,6 +43,41 @@ pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
 }
 
 impl Graph {
+    // §6.2. For a derived dictionary, require both operands at the same
+    // nominal head. Every parameter used as a field supplies one Eq key.
+    // Fixed primitive columns already have a known dictionary.
+    fn expand_equality(&mut self, shapes: &shape::Classes, carriers: &mut HashMap<Id, Arithmetic>) {
+        let mut derived = std::collections::BTreeMap::new();
+        for &(source, target) in &self.pending {
+            if carriers.get(&target) == Some(&Arithmetic::Eq)
+                && let Some((head, _)) = shapes.variant(source)
+                && head.layout.as_ref().is_some_and(|l| l.equality)
+            {
+                derived.insert(target, head.clone());
+            }
+        }
+        if derived.is_empty() {
+            return;
+        }
+        self.operators
+            .retain(|(id, _, _)| !derived.contains_key(id));
+        for (target, head) in derived {
+            carriers.remove(&target);
+            let layout = head.layout.as_ref().unwrap();
+            let mut columns = Product::new();
+            for index in 0..layout.arity {
+                let key = self.port();
+                columns.insert(Field::Index(index), key);
+                if layout.used_parameter(index) {
+                    self.request(key, key, Arithmetic::Eq);
+                }
+            }
+            let args = self.port();
+            self.product(args, columns, false);
+            self.annotate_variant(target, head, args);
+        }
+    }
+
     // A literal can select the comparison domain immediately. A Fold
     // item (e.g. any xs) can supply the same evidence after shape closure.
     pub(in super::super) fn comparison(&mut self, a: Id, b: Id, equality: bool) -> Id {
@@ -85,7 +120,8 @@ impl Graph {
         {
             return Some(());
         }
-        let carriers: HashMap<_, _> = self.operators.iter().map(|&(i, _, op)| (i, op)).collect();
+        let mut carriers: HashMap<_, _> =
+            self.operators.iter().map(|&(i, _, op)| (i, op)).collect();
         let mut mixed = HashSet::new();
         if !self.lists.is_empty() {
             for &(s, t) in &self.pending {
@@ -116,6 +152,9 @@ impl Graph {
             .filter(|(_, t)| !carriers.contains_key(t))
             .collect();
         shapes.close(edges, &self.spreads)?;
+        if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
+            self.expand_equality(&shapes, &mut carriers);
+        }
         self.pending.retain(|&(s, t)| {
             if let Some(&op) = carriers.get(&t)
                 && (shapes.product(s).is_some()
@@ -228,7 +267,13 @@ impl Graph {
             }
             let open = live[scc.index[receiver]] && self.ports[receiver].upper != Some(lower);
             let composite = structured[scc.index[receiver]];
-            if open || composite || lower == Bound::default() {
+            // A scalar comparison retains the domain chosen by comparison_bound,
+            // even when an application supplies its evidence late (e.g. any xs).
+            let scalar_eq = op == Arithmetic::Eq
+                && (lower.meet(numeric) == lower
+                    || lower == text
+                    || lower == Bound::scalar(Base::Bool));
+            if (open && !scalar_eq) || composite || lower == Bound::default() {
                 if composite
                     && (self.ports[receiver].upper.is_some()
                         || (self.members.is_empty() && self.projections.is_empty()))
@@ -245,8 +290,10 @@ impl Graph {
                     p.lower = p.lower.join(Bound::scalar(Base::Rat));
                 }
                 numeric
-            } else if op == Arithmetic::Add && lower == text {
+            } else if matches!(op, Arithmetic::Add | Arithmetic::Eq) && lower == text {
                 text
+            } else if op == Arithmetic::Eq && lower == Bound::scalar(Base::Bool) {
+                lower
             } else if !self.members.is_empty() || !self.projections.is_empty() {
                 self.request(receiver, out, op);
                 continue;

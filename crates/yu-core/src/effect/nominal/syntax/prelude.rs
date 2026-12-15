@@ -27,6 +27,7 @@ pub struct Prelude {
     pub(super) standard_fold: bool,
     pub(super) standard_index: bool,
     pub(super) standard_num: bool,
+    pub(super) standard_cmp: bool,
     pub(super) standard_flow: bool,
     modules: Arc<Bundled>,
     pub(super) syntax: Arc<SyntaxEnvironment>,
@@ -52,6 +53,7 @@ struct Bundled {
     fold_contract: OnceLock<HashMap<String, String>>,
     num: OnceLock<rowan::GreenNode>,
     num_contract: OnceLock<()>,
+    cmp_contract: OnceLock<()>,
     strings: OnceLock<rowan::GreenNode>,
     interfaces: OnceLock<super::script::text::Interfaces>,
     bytes: OnceLock<rowan::GreenNode>,
@@ -154,6 +156,7 @@ impl Prelude {
             "std::data::fold" => self.standard_fold,
             "std::list" => self.standard_index,
             "std::num" => self.standard_num,
+            "std::core::cmp" => self.standard_cmp,
             _ => false,
         }
     }
@@ -169,6 +172,7 @@ impl Prelude {
         let mut standard_fold = false;
         let mut standard_index = false;
         let mut standard_num = false;
+        let mut standard_cmp = false;
         let mut standard_flow = false;
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
@@ -196,6 +200,7 @@ impl Prelude {
                     "std::data::fold" => standard_fold = true,
                     "std::list" => standard_index = true,
                     "std::num" => standard_num = true,
+                    "std::core::cmp" => standard_cmp = true,
                     "std::control::flow" => standard_flow = true,
                     _ => exports.declare(&node)?,
                 }
@@ -226,6 +231,7 @@ impl Prelude {
             standard_fold,
             standard_index,
             standard_num,
+            standard_cmp,
             standard_flow,
             modules: Arc::default(),
             infix: Arc::new(infix),
@@ -249,8 +255,17 @@ impl Prelude {
     pub(super) fn num_contract(&self) -> Result<(), Diagnostic> {
         if self.modules.num_contract.get().is_none() {
             let root = self.bundled(Module::Num)?;
-            super::script::num_contract(&root)?;
+            super::script::operator_contract(&root, false)?;
             self.modules.num_contract.get_or_init(|| ());
+        }
+        Ok(())
+    }
+
+    pub(super) fn cmp_contract(&self) -> Result<(), Diagnostic> {
+        if self.modules.cmp_contract.get().is_none() {
+            let root = self.parse(include_str!("../../../../../../lib/std/core/cmp.yu").into())?;
+            super::script::operator_contract(&root, true)?;
+            self.modules.cmp_contract.get_or_init(|| ());
         }
         Ok(())
     }

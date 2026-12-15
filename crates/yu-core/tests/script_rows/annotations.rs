@@ -269,3 +269,24 @@ our bad ()=read (alt {v:1})";
             .is_err()
     );
 }
+
+#[test]
+fn derived_equality_passes_field_requirements_to_each_instantiation() {
+    for (role, comparison) in [("Eq", "x.eq y"), ("std::core::cmp::Eq", "x == y")] {
+        let src = format!(
+            r#"struct pair 'a {{x:'a,y:'a}} derives {role}
+pub same(x:pair 'a,y:pair 'a)={comparison}
+same (pair {{x:1,y:2}}) (pair {{x:2,y:2}})
+same (pair {{x:true,y:false}}) (pair {{x:true,y:false}})
+same (pair {{x:"a",y:"b"}}) (pair {{x:"a",y:"c"}})"#
+        );
+        check(&src, &[("same", "pair 'a -> pair 'a -> bool where 'a: Eq")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["false", "true", "false"]
+        );
+    }
+    assert!(
+        matches!(Prelude::standard().unwrap().compile_script("struct point 'a {x:'a} derives Eq, Eq".into()).err().unwrap().cause, Cause::Ambiguous(name) if name=="Eq")
+    );
+}

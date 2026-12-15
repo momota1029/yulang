@@ -307,7 +307,11 @@ impl Graph {
         self.operator_sites
             .insert(carrier, vec![arithmetic::Site::Operation(site)]);
         self.request(carrier, out, op);
-        Some(out)
+        Some(if op == Arithmetic::Eq {
+            self.literal(Bound::scalar(Base::Bool))
+        } else {
+            out
+        })
     }
 
     pub fn record_kind(&self, id: Id) -> Option<bool> {

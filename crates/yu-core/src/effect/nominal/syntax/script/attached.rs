@@ -11,6 +11,7 @@ mod closed;
 mod columns;
 mod conditions;
 mod contract;
+mod derive;
 pub(super) mod evidence;
 pub(super) use conditions::Need;
 pub(super) use contract::Contract;
@@ -24,7 +25,7 @@ mod recursive;
 #[cfg(test)]
 pub(super) mod table;
 pub(super) use arithmetic::Arithmetic;
-pub(in super::super) use arithmetic::num_contract;
+pub(in super::super) use arithmetic::operator_contract;
 pub(super) use fold::Item;
 pub(in super::super) use fold::fold_contract;
 
@@ -40,6 +41,7 @@ pub(super) struct Catalog {
     fold: bool,
     pub index: bool,
     num: bool,
+    cmp: bool,
     traversals: HashMap<String, Option<fold::Plan>>,
 }
 
@@ -97,6 +99,7 @@ pub(super) struct Dictionary {
 pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
+    pub equality: bool,
     pub fields: Option<Vec<(String, Column)>>,
     parameters: Vec<Vec<String>>,
     repeated: bool,
@@ -104,6 +107,10 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    pub fn used_parameter(&self, index: usize) -> bool {
+        !self.parameters[index].is_empty()
+    }
+
     pub fn dictionary(&self, role: u64, key: Base) -> Result<&Dictionary, Selection> {
         self.entries
             .get(&(role, key))

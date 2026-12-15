@@ -14,7 +14,7 @@ mod apply;
 mod attached;
 use attached::Arithmetic;
 pub(super) use attached::fold_contract;
-pub(super) use attached::num_contract;
+pub(super) use attached::operator_contract;
 mod bindings;
 mod centers;
 mod console;
@@ -249,6 +249,10 @@ impl Prelude {
                     && super::declarations::glob(&item).as_deref() == Ok(path)
             })
         };
+        if self.standard_cmp || imports("std::core::cmp") {
+            self.cmp_contract()?;
+            d.attached.open_cmp();
+        }
         if self.standard_num || imports("std::num") {
             self.num_contract()?;
             d.attached.open_num();

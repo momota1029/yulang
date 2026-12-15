@@ -10,6 +10,7 @@ pub(in super::super) enum Arithmetic {
     Sub,
     Mul,
     Div,
+    Eq,
 }
 
 impl Arithmetic {
@@ -19,6 +20,7 @@ impl Arithmetic {
             Self::Sub => "Sub",
             Self::Mul => "Mul",
             Self::Div => "Div",
+            Self::Eq => "Eq",
         }
     }
 
@@ -28,6 +30,7 @@ impl Arithmetic {
             Self::Sub => Infix::Sub,
             Self::Mul => Infix::Mul,
             Self::Div => Infix::Div,
+            Self::Eq => Infix::Eq,
         }
     }
 
@@ -37,6 +40,7 @@ impl Arithmetic {
             Infix::Sub => Some(Self::Sub),
             Infix::Mul => Some(Self::Mul),
             Infix::Div => Some(Self::Div),
+            Infix::Eq => Some(Self::Eq),
             _ => None,
         }
     }
@@ -47,23 +51,33 @@ impl Arithmetic {
             "sub" => Some(Self::Sub),
             "mul" => Some(Self::Mul),
             "div" => Some(Self::Div),
+            "eq" => Some(Self::Eq),
             _ => None,
         }
     }
 }
 
 impl Catalog {
+    pub(in super::super) fn open_cmp(&mut self) {
+        self.cmp = true;
+    }
+
     pub(in super::super) fn open_num(&mut self) {
         self.num = true;
     }
 
     pub(in super::super) fn arithmetic(&self, name: &str) -> Option<Arithmetic> {
         let op = Arithmetic::method(name)?;
-        (self.num && !self.methods.contains_key(name)).then_some(op)
+        let visible = if op == Arithmetic::Eq {
+            self.cmp && !self.roles.contains_key(op.role())
+        } else {
+            self.num
+        };
+        (visible && !self.methods.contains_key(name)).then_some(op)
     }
 }
 
-pub(in super::super::super) fn num_contract(root: &Node) -> Check<()> {
+pub(in super::super::super) fn operator_contract(root: &Node, comparison: bool) -> Check<()> {
     let mut seen = HashSet::new();
     for decl in root.children() {
         if decl.kind() != K::RoleDeclaration {
@@ -86,7 +100,8 @@ pub(in super::super::super) fn num_contract(root: &Node) -> Check<()> {
         let op = Arithmetic::method(&identifier(&field)?).ok_or_else(|| unsupported(&field))?;
         let sig = one(&ann, K::TypeExpression)?;
         let result = one(&one(&sig, K::TypeArrowTail)?, K::TypeExpression)?;
-        if !seen.insert(op)
+        if (op == Arithmetic::Eq) != comparison
+            || !seen.insert(op)
             || identifier(&head)? != op.role()
             || var.strip_prefix('\'') != Some(&identifier(&receiver)?)
             || acts::variable(&sig)? != var
@@ -97,6 +112,7 @@ pub(in super::super::super) fn num_contract(root: &Node) -> Check<()> {
                         && identifier(&node)? == "out"
                         && identifier(&result)? == "out"
                 }
+                (Arithmetic::Eq, None) => identifier(&result)? == "bool",
                 (Arithmetic::Div, None) | (_, Some(_)) => false,
                 (_, None) => acts::variable(&result)? == var,
             }
@@ -104,7 +120,7 @@ pub(in super::super::super) fn num_contract(root: &Node) -> Check<()> {
             return Err(unsupported(&decl));
         }
     }
-    if seen.len() != 4 {
+    if seen.len() != if comparison { 1 } else { 4 } {
         return Err(unsupported(root));
     }
     Ok(())

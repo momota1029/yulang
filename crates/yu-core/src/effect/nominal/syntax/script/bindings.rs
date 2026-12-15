@@ -163,6 +163,7 @@ impl Driver<'_> {
                         | "std::data::fold"
                         | "std::list"
                         | "std::num"
+                        | "std::core::cmp"
                 ) {
                     return Err(unsupported(node));
                 }
@@ -209,6 +210,7 @@ impl Driver<'_> {
             return Err(error(node, Cause::Duplicate(name)));
         }
         self.attached.register_shape(&name, &shape);
+        self.attached.derive(&name, node)?;
         for companion in node
             .children()
             .filter(|n| n.kind() == K::DeclarationCompanion)
@@ -220,6 +222,7 @@ impl Driver<'_> {
                 let item = single(&stmt)?;
                 match item.kind() {
                     K::BindingStatement => self.method(&item, &name)?,
+                    K::DerivesClause => self.attached.derive_clause(&name, &item)?,
                     K::ImplDeclaration => {
                         self.attached
                             .attach(&name, &shape, &item, &self.effects.catalog)?
