@@ -1502,10 +1502,28 @@ our relay f x = invoke f x
 [行と公開型のテスト](../crates/yu-core/tests/script_rows/modules.rs) に使用例がある。
 
 `yulang run FILE` と `yulang check FILE` ではテストモジュールを飛ばす。
-`yulang test FILE` は名前付きと無名のテストモジュールも含めて実行する。
-[テスト用のライブラリ](../lib/std/testing.yu) の `assert` は偽の場合に実行を中断する。
-[script_modules.rs](../crates/yu-core/tests/script_modules.rs) に実行例がある。
-別 band、再公開、グループでのインポート、子モジュール内の型宣言や `act` 宣言は未対応。
+`yulang test FILE` は名前付きと無名のテストモジュールの束縛を一件ずつ実行する。
+各回に必要な初期化だけを宣言順に一度ずつ実行し、標準出力を個別に記録する。
+[テスト用のライブラリ](../lib/std/testing.yu) の `assert` が失敗すると、
+そのテストの名前と出力を標準エラーに表示して次のテストに進む。
+成功数と失敗数は標準出力に表示する。外部ファイルへの変更は残る。
+[CLI のテスト](../crates/yu-core/tests/cli_test_runner.rs) に実行例がある。
+
+子モジュールの `struct` は公開された構成子を修飾名や別名で呼び出せる。
+次の `secret` は `with:` の内側でのみメソッドとして見える。
+
+```yulang
+pub mod owner:
+    pub struct point { x: int } with:
+        my p.secret = p.x
+        our p.expose = p.secret
+(owner::point { x: 42 }).expose
+```
+
+結果は `42` になる。最後の `.expose` を `.secret` に変えると、
+外側では `secret` フィールドが必要になり、`owner::point` にはないため型エラーになる。
+[script_modules.rs](../crates/yu-core/tests/script_modules.rs) では同名のフィールドがある場合も検査する。
+別 band、再公開、グループでのインポート、子モジュール内の `act` 宣言は未対応。
 
 ## 文字列の照合
 
@@ -1708,6 +1726,24 @@ if via(): 7 else: 8
 `inner (f: () -> [junction] bool)` と許可を付けた場合は、内側で真が選ばれて
 `inner` が偽を返し、最後の式は `8` になる。[型と実行のテスト](../crates/yu-core/tests/script_rows/conditions.rs)
 でこの違いを検査する。
+
+受け手だけで選ぶ role では、各メソッドに具体的な primitive の戻り型を指定できる。
+
+```yulang
+role Measure 'a:
+    our a.score: int
+    our a.active: bool
+impl int: Measure:
+    our x.score = x + 2
+    our x.active = x == 2
+our measure x = (x.score, x.active)
+measure 2
+```
+
+`measure` は `'a -> (int, bool) where 'a: Measure` になり、最後の式は `(4, true)` を返す。
+`impl` がないときは受け手の型、同じ受け手に候補が複数あるときは各宣言の位置を
+`yulang run` が表示する。具体的な戻り型のメソッドと関連型を返すメソッドを
+一つの role に混在させる場合は未対応。
 
 [§6.2](../spec/06-roles.md#L45) の `with:` に置く `impl` では、外側の構造体が
 role の第1引数になる。`11_attached_impl.yu` の `p.pick 0` と `p.pick true` は、
