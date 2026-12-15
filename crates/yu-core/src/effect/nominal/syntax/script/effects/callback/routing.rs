@@ -6,7 +6,7 @@ use super::*;
 use crate::recursive::branch::handlers::Closing;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-type CheckPair = (Option<Ty>, Option<Ty>);
+type CheckPair = (Option<Endpoint>, Option<Endpoint>);
 type Cases = Rc<[(usize, usize)]>;
 
 #[derive(Default)]
@@ -277,10 +277,10 @@ impl Plan {
 // An identical adjacent check is idempotent. Do not collapse a cycle
 // of distinct casts which might convert the value in between.
 fn additional(
-    ty: Option<Ty>,
-    mut previous: impl Iterator<Item = Ty>,
+    ty: Option<Endpoint>,
+    mut previous: impl Iterator<Item = Endpoint>,
     site: &Node,
-) -> Check<Option<Ty>> {
+) -> Check<Option<Endpoint>> {
     let Some(t) = ty else { return Ok(None) };
     if previous.next() == Some(t) {
         return Ok(None);

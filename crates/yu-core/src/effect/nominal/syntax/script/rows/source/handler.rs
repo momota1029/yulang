@@ -716,8 +716,8 @@ pub(super) fn resolve(
                 continue;
             }
             if let Some(owner) = solved.declared_owner(dot.value)
-                && d.bundled.has_structure(owner)
                 && let Some(layout) = d.attached.layouts.get(owner)
+                && !layout.positional
                 && layout.arity == 0
                 && (layout.fields.is_none() || text::opaque(owner).is_some())
                 && d.bundled.visible(owner, &dot.node)
@@ -728,8 +728,7 @@ pub(super) fn resolve(
             {
                 let receiver = products::nominal(d, g, layout.id, false)?;
                 g.flow(dot.value, receiver);
-                let field = g.port();
-                annotate_value(d, g, field, ty, true)?;
+                let field = products::closed_field(d, g, ty, true)?;
                 g.flow(field, dot.result);
                 g.include(dot.action, dot.now);
                 projected = true;

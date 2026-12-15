@@ -228,6 +228,70 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
     }
 }
 
+pub(super) fn annotate_endpoint(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    id: Id,
+    ty: Payload,
+    provided: bool,
+) -> Option<()> {
+    if let Payload::Record(layout) = ty {
+        let declared = nominal(d, g, layout, provided)?;
+        if provided {
+            g.flow(declared, id);
+        } else {
+            g.flow(id, declared);
+        }
+        Some(())
+    } else {
+        annotate_leaf(g, id, ty, provided)
+    }
+}
+
+pub(super) fn endpoint(d: &Driver<'_>, g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
+    match ty {
+        Payload::Record(id) => nominal(d, g, id, provided),
+        other => leaf(g, other, provided),
+    }
+}
+
+// A stored arrow's row bounds its calls. Constructing the enclosing
+// record does not perform any of the operations in that bound.
+pub(super) fn closed_field(d: &Driver<'_>, g: &mut Graph, ty: &Node, provided: bool) -> Option<Id> {
+    let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) else {
+        let field = g.port();
+        annotate_value(d, g, field, ty, provided)?;
+        return Some(field);
+    };
+    let result = one(&arrow, K::TypeExpression).ok()?;
+    let ops = attached::Contract::signature(&d.effects.catalog, &result, &[])
+        .ok()?
+        .fixed;
+    // An omitted row is open (§5.5). The closed representation below
+    // requires a bound supplied by the declaration.
+    annotation(&result)?;
+    let cb = d.open_callback(ty, arrow).ok()?;
+    let input = endpoint(d, g, cb.input?, !provided)?;
+    let output = endpoint(d, g, cb.output?, provided)?;
+    let latent = g.row();
+    let field = g.arrow(input, output, latent);
+    if provided {
+        for op in ops {
+            g.emit(op, latent);
+        }
+    } else {
+        g.callable(field);
+        let rest = g.row();
+        g.residual(
+            latent,
+            ops.into_iter().map(|op| (op.parent, op.op)).collect(),
+            rest,
+        );
+        g.pure_rows.push(rest);
+    }
+    Some(field)
+}
+
 pub(super) fn construct_closed(
     d: &Driver<'_>,
     g: &mut Graph,
@@ -236,8 +300,7 @@ pub(super) fn construct_closed(
 ) -> Option<Id> {
     let mut columns = Product::new();
     for (key, annotation) in &d.shapes.get(name)?.ordered {
-        let field = g.port();
-        annotate_value(d, g, field, annotation.as_ref()?, false)?;
+        let field = closed_field(d, g, annotation.as_ref()?, false)?;
         columns.insert(Field::Name(key.clone()), field);
     }
     let demand = g.port();
@@ -313,10 +376,7 @@ fn columns(
             annotate_leaf(g, port, col.leaf()?, false)?;
             port
         } else {
-            match col.leaf()? {
-                super::Payload::Record(layout) => nominal(d, g, layout, provided)?,
-                other => leaf(g, other, provided)?,
-            }
+            endpoint(d, g, col.leaf()?, provided)?
         };
         fields.insert(key, item);
         Some(())

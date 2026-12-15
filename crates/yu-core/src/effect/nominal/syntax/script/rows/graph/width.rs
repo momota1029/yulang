@@ -302,15 +302,15 @@ impl Graph {
         self.spreads.get(&id).is_some_and(|s| !s.fixed.contains(k))
     }
 
-    // §4.7b. Relate arrow bounds even when the undirected shape
+    // §4.7b. Relate product and arrow bounds even when the undirected shape
     // equations fail before align_products can visit their children.
-    // Each new arrow origin meets every outgoing edge, and a newly
+    // Each new structured origin meets every outgoing edge, and a newly
     // decomposed edge meets every origin already known at its source.
-    fn propagate_arrow_demands(&self, after: &mut [Vec<Id>]) {
+    fn propagate_structured_demands(&self, after: &mut [Vec<Id>]) {
         let mut origins = vec![Vec::new(); after.len()];
         let mut work = Vec::new();
         for (i, p) in self.ports.iter().enumerate() {
-            if p.arrow.is_some() {
+            if p.arrow.is_some() || self.provided.contains(&i) {
                 work.push((i, i));
             }
         }
@@ -322,14 +322,27 @@ impl Graph {
             }
             origins[i].push(origin);
             work.extend(after[i].iter().map(|&j| (origin, j)));
-            if origin != i
-                && let Some(upper) = self.ports[i].arrow
+            if origin == i {
+                continue;
+            }
+            let mut connect = |s: Id, t: Id| {
+                if s != t && decomposed.insert((s, t)) {
+                    after[s].push(t);
+                    work.extend(origins[s].iter().map(|&from| (from, t)));
+                }
+            };
+            if let (Some(lower), Some(upper)) = (self.ports[origin].arrow, self.ports[i].arrow) {
+                connect(upper.input, lower.input);
+                connect(lower.output, upper.output);
+            }
+            // A record constructor can hide an incompatible arrow result
+            // several fields deep. A union alone supplies no field demand.
+            if let (Some(fields), Some(required)) =
+                (self.products.get(&origin), self.required.get(&i))
             {
-                let lower = self.ports[origin].arrow.unwrap();
-                for (s, t) in [(upper.input, lower.input), (lower.output, upper.output)] {
-                    if s != t && decomposed.insert((s, t)) {
-                        after[s].push(t);
-                        work.extend(origins[s].iter().map(|&from| (from, t)));
+                for key in required {
+                    if let Some(&source) = fields.get(key) {
+                        connect(source, self.products[&i][key]);
                     }
                 }
             }
@@ -350,7 +363,7 @@ impl Graph {
         for &(s, t) in edges {
             after[s].push(t);
         }
-        self.propagate_arrow_demands(&mut after);
+        self.propagate_structured_demands(&mut after);
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]
         enum Shape {
             Scalar,

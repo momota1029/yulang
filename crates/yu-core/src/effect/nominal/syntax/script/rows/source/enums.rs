@@ -48,16 +48,7 @@ impl Source<'_, '_> {
             self.actual(&single(arg).ok()?, now)?
         };
         if layout.fields.is_none() && layout.arity == 0 {
-            let mut fields = Product::new();
-            for (key, ty) in &shape.ordered {
-                let field = self.g.port();
-                annotate_value(self.d, self.g, field, ty.as_ref()?, false)?;
-                fields.insert(Field::Name(key.clone()), field);
-            }
-            let demand = self.g.port();
-            self.g.product(demand, fields, false);
-            self.g.flow(record, demand);
-            return products::nominal(self.d, self.g, layout.id, true);
+            return products::construct_closed(self.d, self.g, name, record);
         }
         self.g.projected_receiver(name, layout, record)
     }

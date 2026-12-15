@@ -38,13 +38,13 @@ impl Driver<'_> {
         let callee = scheme.instantiate(&mut graph);
         let input = cb
             .input
-            .and_then(|t| products::leaf(&mut graph, t, true))
+            .and_then(|t| products::endpoint(self, &mut graph, t, true))
             .ok_or_else(|| unsupported(ty))?;
         let row = graph.row();
         let result = graph.call(callee, input, None, row);
         if let Some(output) = cb.output {
-            let demand =
-                products::leaf(&mut graph, output, false).ok_or_else(|| unsupported(ty))?;
+            let demand = products::endpoint(self, &mut graph, output, false)
+                .ok_or_else(|| unsupported(ty))?;
             graph.flow(result, demand);
         }
         if !graph.solve().ok_or_else(|| unsupported(ty))? {
@@ -713,10 +713,10 @@ fn annotate_parameter(
         };
         let f = g.callable(id);
         if let Some(input) = cb.input {
-            products::annotate_leaf(g, f.input, input, false)?;
+            products::annotate_endpoint(d, g, f.input, input, false)?;
         }
         if let Some(output) = cb.output {
-            products::annotate_leaf(g, f.output, output, true)?;
+            products::annotate_endpoint(d, g, f.output, output, true)?;
         }
         if !matches!(cb.grant.permission, Permission::Hidden) {
             g.grants.insert(f.latent, cb.grant);

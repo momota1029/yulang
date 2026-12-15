@@ -12,7 +12,7 @@ pub(in super::super) struct Contract {
 }
 
 impl Contract {
-    pub(super) fn signature(
+    pub(in super::super) fn signature(
         effects: &effects::Catalog,
         result: &Node,
         labels: &[String],

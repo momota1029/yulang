@@ -36,6 +36,8 @@ impl Catalog {
                     parameters[*i].push(name.clone());
                 }
             }
+        }
+        if columns.is_some() || (fields.vars.is_empty() && !fields.positional) {
             self.projected_fields
                 .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
         }

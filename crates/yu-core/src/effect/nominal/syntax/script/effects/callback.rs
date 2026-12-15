@@ -147,7 +147,7 @@ impl Visibility {
 pub(in super::super) struct Callback {
     pub(in super::super) callee: Data,
     window: Window,
-    checks: Vec<(Option<Ty>, Option<Ty>)>,
+    checks: Vec<(Option<Endpoint>, Option<Endpoint>)>,
 }
 
 // §7.3. A returned callback can cross the same boundary twice.
@@ -322,7 +322,10 @@ impl Callback {
     }
 
     pub(super) fn unit_thunk(&self) -> bool {
-        matches!(self.checks.as_slice(), [(Some(Ty::Unit), None)])
+        matches!(
+            self.checks.as_slice(),
+            [(Some(Endpoint::Port(Ty::Unit)), None)]
+        )
     }
 
     // Forwarding through the same signature can repeat a check.
@@ -358,7 +361,8 @@ impl Callback {
         let mask = Rc::new(permission);
         let mut cb = Self::cross(env, arg, mask.clone(), next);
         cb.window.annotation = Some(mask);
-        cb.checks.push(checks);
+        cb.checks
+            .push((checks.0.map(Endpoint::Port), checks.1.map(Endpoint::Port)));
         Data::Callback(Rc::new(cb))
     }
 
@@ -391,9 +395,17 @@ impl Callback {
     }
 }
 
+// A callback can pass an entire nominal value. The scalar packet ABI
+// for an operation's single-field reply wrapper would lose its owner.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Endpoint {
+    Port(Ty),
+    Structure(usize),
+}
+
 struct Signature {
-    input: Option<Ty>,
-    output: Option<Ty>,
+    input: Option<Endpoint>,
+    output: Option<Endpoint>,
     permission: Permission,
     row: Option<Node>,
 }
@@ -581,9 +593,12 @@ impl Driver<'_> {
     }
 
     fn callback_ports(sig: Signature, ty: &Node) -> Check<rows::Callback> {
-        let payload = |v: Option<Ty>| {
-            v.map(|t| t.payload().ok_or_else(|| unsupported(ty)))
-                .transpose()
+        let payload = |v: Option<Endpoint>| {
+            v.map(|t| match t {
+                Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
+                Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
+            })
+            .transpose()
         };
         Ok(rows::Callback {
             input: payload(sig.input)?,
@@ -623,11 +638,38 @@ impl Driver<'_> {
         })
     }
 
-    fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Ty>> {
+    fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Endpoint>> {
         if arg.is_none() && identifier(ty)? == "_" {
             return Ok(None);
         }
-        Ty::read(&self.types, ty, arg).map(Some)
+        if arg.is_none()
+            && let Ok(name) = identifier(ty)
+            && let Some(layout) = self
+                .attached
+                .layouts
+                .get(self.bundled.annotation(&name, ty))
+            && layout.arity == 0
+        {
+            return Ok(Some(Endpoint::Structure(layout.id)));
+        }
+        Ty::read(&self.types, ty, arg).map(|ty| Some(Endpoint::Port(ty)))
+    }
+
+    fn callback_value(&mut self, value: Data, ty: Endpoint, site: &Node) -> Check<Data> {
+        match ty {
+            Endpoint::Port(port) => Ok(self.typed_port(value, port, site)?.data(Some(port))),
+            Endpoint::Structure(id) => {
+                if matches!(value, Data::Never(_))
+                    || value
+                        .nominal()
+                        .and_then(|name| self.attached.layouts.get(name))
+                        .is_some_and(|layout| layout.id == id)
+                {
+                    return Ok(value);
+                }
+                Err(mismatch(site))
+            }
+        }
     }
 
     pub(in super::super) fn callback(
@@ -639,7 +681,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         for (input, _) in f.checks.iter().rev() {
             if let Some(ty) = input {
-                arg = self.typed_port(arg, *ty, site)?.data(Some(*ty));
+                arg = self.callback_value(arg, *ty, site)?;
             }
         }
         let env = scope.body;
@@ -658,7 +700,7 @@ impl Driver<'_> {
         )?;
         for (_, output) in &f.checks {
             if let Some(ty) = output {
-                result = self.typed_port(result, *ty, site)?.data(Some(*ty));
+                result = self.callback_value(result, *ty, site)?;
             }
         }
         Ok(result)
