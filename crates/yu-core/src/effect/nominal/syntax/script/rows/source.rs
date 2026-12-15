@@ -278,8 +278,47 @@ fn solve_component(
         let mut params = HashMap::new();
         let mut defaults = Vec::new();
         let now = g.row();
-        let (root, result) = if let Some(scheme) = &f.scheme {
-            g.declare_signature(scheme, &mut params, now)
+        if let Some(row) = f.result.as_ref().and_then(annotation) {
+            let permission = if effects::Catalog::row_parameter(&row) {
+                Permission::Hidden
+            } else {
+                match d.effects.catalog.permission(&row) {
+                    Ok(p) => p,
+                    Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+                    Err(e) => return Some(Err(e)),
+                }
+            };
+            let lifts = d.effects.catalog.error_lifts(&permission);
+            checks.push((now, row, permission, lifts));
+        }
+        // T3 observes the body before protected input effects are
+        // released to the caller. In a cycle these can differ.
+        let returned = if let Some((_, _, _, lifts)) = checks.last().filter(|(id, ..)| *id == now) {
+            let r = g.row();
+            let catalog = &d.effects.catalog;
+            g.convert(
+                now,
+                r,
+                lifts
+                    .iter()
+                    .map(|&(source, via)| (catalog.error_op(source), catalog.error_op(via))),
+            );
+            r
+        } else {
+            now
+        };
+        let signature = match &f.scheme {
+            Some(scheme) => Some(scheme.clone()),
+            None => match poly::Scheme::with_actions(f, d.types_at(&f.body)) {
+                Ok(sig) => sig.map(Rc::new),
+                Err(e) => return Some(Err(e)),
+            },
+        };
+        let (root, result) = if let Some(scheme) = signature {
+            match g.declare_signature(&scheme, &mut params, returned, d) {
+                Ok(pair) => pair,
+                Err(e) => return Some(Err(e)),
+            }
         } else {
             let mut variables = HashMap::new();
             let mut args = Vec::new();
@@ -326,42 +365,12 @@ fn solve_component(
             }
             let result = g.port();
             if let Some(ty) = &f.result {
-                if let Some(row) = annotation(ty) {
-                    let permission = if effects::Catalog::row_parameter(&row) {
-                        Permission::Hidden
-                    } else {
-                        match d.effects.catalog.permission(&row) {
-                            Ok(p) => p,
-                            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
-                            Err(e) => return Some(Err(e)),
-                        }
-                    };
-                    let lifts = d.effects.catalog.error_lifts(&permission);
-                    checks.push((now, row, permission, lifts));
-                }
                 annotate_value(d, g, result, ty, false)?;
             }
             if f.result.is_none() {
                 g.pending_result(result);
             }
             let mut root = result;
-            // T3 observes the body before protected input effects are
-            // released to the caller. In a cycle these can differ.
-            let returned =
-                if let Some((_, _, _, lifts)) = checks.last().filter(|(id, ..)| *id == now) {
-                    let r = g.row();
-                    let catalog = &d.effects.catalog;
-                    g.convert(
-                        now,
-                        r,
-                        lifts.iter().map(|&(source, via)| {
-                            (catalog.error_op(source), catalog.error_op(via))
-                        }),
-                    );
-                    r
-                } else {
-                    now
-                };
             for (input, stage) in args.into_iter().rev() {
                 let latent = if stage == now { returned } else { stage };
                 root = g.arrow(input, root, latent);
@@ -744,7 +753,12 @@ fn annotate_parameter(
             Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
             Err(e) => return Some(Err(e)),
         };
-        annotate_value(d, g, id, ty, true)?;
+        if let Some(key) = syntax::value_variable(ty) {
+            let shared = *variables.entry(key).or_insert_with(|| g.port());
+            g.bind_named_value(id, shared);
+        } else {
+            annotate_value(d, g, id, ty, true)?;
+        }
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);

@@ -349,3 +349,56 @@ same (keyed {key:1,items:["a"]}) (keyed {key:1,items:["b"]})"#;
         );
     }
 }
+
+#[test]
+fn named_computation_result_is_checked_before_each_instance_opens() {
+    let src = r#"act console:
+    pub read: () -> int
+our run(action: [console] 'a): 'a = catch action:
+    console::read(), k -> k 42
+(run (console::read()), run "hello")"#;
+    for annotation in ["'a", "[console] 'a"] {
+        let src = src.replace("): 'a =", &format!("): {annotation} ="));
+        check(&src, &[("run", "'a ['r[console]] -> ['r] 'a")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            [r#"(42, "hello")"#]
+        );
+    }
+    let decl = src.split("\n(run").next().unwrap();
+    for bad in [
+        decl.replace("k 42", "42"),
+        decl.replace("): 'a =", "): 'other ="),
+        "our wrong (x: [_] 'a) (y: [_] 'b): 'a = y".into(),
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(bad.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{bad}");
+    }
+}
+
+#[test]
+fn repeated_value_names_do_not_share_computation_rows() {
+    let src = r#"act first:
+    pub read: () -> int
+act second:
+    pub read: () -> int
+our pick (x: [first] 'a) (y: [second] 'a): 'a = catch y:
+    second::read(), k -> k 7
+our strict (x: [_] 'a) (y: 'a): 'a = x
+(pick 5 (second::read()), pick "y" "x", strict true false)"#;
+    check(
+        src,
+        &[
+            ("pick", "'a ['r[first]] -> 'a ['r1[second]] -> ['r1] 'a"),
+            ("strict", "'a ['r[_]] -> 'a -> ['r] 'a"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(7, "x", true)"#]
+    );
+}

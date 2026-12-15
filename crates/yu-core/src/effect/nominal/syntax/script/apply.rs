@@ -495,6 +495,7 @@ impl Driver<'_> {
         })?;
         self.effects.locate_sends(first, &f.body, site);
         match &f.result {
+            Some(t) if f.inferred.get().is_some() && product::value_variable(t).is_some() => Ok(v),
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
                 self.checked_result(v, t, site)
             }

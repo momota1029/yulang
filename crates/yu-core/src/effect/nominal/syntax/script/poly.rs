@@ -16,6 +16,7 @@ pub(super) struct Scheme {
 pub(super) struct Input {
     pub name: String,
     pub slot: Slot,
+    pub row: Option<Node>,
 }
 
 impl Input {
@@ -39,10 +40,45 @@ impl Scheme {
         result: Option<&Node>,
         types: &super::super::declarations::Scope,
     ) -> Check<Option<Self>> {
+        Self::header(params, result, types, false)
+    }
+
+    // Complete signatures over computations participate in the same
+    // rigid-value check as strict signatures. Their arguments must still
+    // reach the handler unevaluated, so they use the ordinary emitter.
+    pub(super) fn with_actions(
+        f: &Definition,
+        types: &super::super::declarations::Scope,
+    ) -> Check<Option<Self>> {
+        if f.receiver.is_some()
+            || !f.params.iter().any(|p| {
+                matches!(
+                    p,
+                    Param::Pattern {
+                        computation: true,
+                        ..
+                    }
+                )
+            })
+        {
+            return Ok(None);
+        }
+        Self::header(&f.params, f.result.as_ref(), types, true)
+    }
+
+    fn header(
+        params: &[Param],
+        result: Option<&Node>,
+        types: &super::super::declarations::Scope,
+        actions: bool,
+    ) -> Check<Option<Self>> {
         let Some(result) = result else {
             return Ok(None);
         };
-        if result.first_child().is_some() {
+        if result
+            .children()
+            .any(|p| !actions || p.kind() != K::BracketRow)
+        {
             return Ok(None);
         }
         let variable = acts::variable(result).ok();
@@ -59,7 +95,8 @@ impl Scheme {
                 return Ok(None);
             };
             let ty = one(&ann, K::TypeExpression)?;
-            if ty.first_child().is_some() {
+            let row = rows::annotation(&ty);
+            if ty.children().any(|p| !actions || p.kind() != K::BracketRow) {
                 return Ok(None);
             }
             let Ok(name) = identifier(&id) else {
@@ -72,9 +109,12 @@ impl Scheme {
                 return Err(error(&id, Cause::Duplicate(name)));
             }
             let slot = if let Ok(key) = acts::variable(&ty) {
-                // A direct abstract result needs a unique origin. Shared
-                // input types with a choice of origins require a join.
-                if Some(&key) == variable.as_ref() && projection.replace(index).is_some() {
+                // Only the erased, strict calling convention requires
+                // exactly one origin to restore a direct abstract result.
+                if Some(&key) == variable.as_ref()
+                    && projection.replace(index).is_some()
+                    && !actions
+                {
                     return Err(unsupported(result));
                 }
                 Slot::Variable(*variables.entry(key).or_insert(index))
@@ -85,7 +125,7 @@ impl Scheme {
             } else {
                 return Ok(None);
             };
-            args.push(Input { name, slot });
+            args.push(Input { name, slot, row });
         }
         if variables.is_empty() {
             return Ok(None);

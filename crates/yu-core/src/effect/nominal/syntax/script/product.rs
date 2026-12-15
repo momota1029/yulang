@@ -16,7 +16,18 @@ pub(super) fn field_name(field: &Node) -> Check<(String, bool)> {
 // A bare variable in a parameter header is a binder. A callback,
 // computation or applied type has its own annotation to check.
 pub(super) fn parameter_variable(ty: &Node) -> Option<String> {
-    if ty.first_child().is_some() || tokens(ty).next()?.kind() != K::SigilIdentifier {
+    if ty.first_child().is_some() {
+        return None;
+    }
+    value_variable(ty)
+}
+
+// A named value component can be preceded by a single computation row.
+// Only the value name is shared. Each argument keeps its own row (§4.2).
+pub(super) fn value_variable(ty: &Node) -> Option<String> {
+    let mut parts = ty.children().peekable();
+    parts.next_if(|p| p.kind() == K::BracketRow);
+    if parts.next().is_some() || tokens(ty).next()?.kind() != K::SigilIdentifier {
         return None;
     }
     super::super::acts::variable(ty).ok()

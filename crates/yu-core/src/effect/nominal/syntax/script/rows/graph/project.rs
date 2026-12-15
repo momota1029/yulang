@@ -673,7 +673,10 @@ impl Boundary {
             }
         } else if !pos {
             if !g.ports[i].annotated {
-                self.values.entry(g.value_root(i)).or_default().push(i);
+                self.values
+                    .entry(g.value_root(i))
+                    .or_default()
+                    .push(g.named_values.get(&i).copied().unwrap_or(i));
             }
         } else if !g.product_bounds.is_empty() {
             let mut products = Vec::new();
@@ -787,6 +790,9 @@ impl Boundary {
                         .copied()
                         .filter(|_| result.iter().all(|x| matches!(x, Atom::Op(..)))),
                     replay: replay.map(|c| c.plan.clone()),
+                    named_input: !arguments.is_empty()
+                        && g.named_values.contains_key(&a.input)
+                        && g.leaf(a.input),
                     arguments,
                     suffixes: g.project_suffixes(a.latent, &result),
                     repeated: self.repeated(g, a.latent, &result, replay.map(|c| c.arms.as_ref())),
@@ -860,7 +866,7 @@ impl Boundary {
                 Ty::Output(vars, lower)
             }
         } else {
-            Ty::Input(i, p.upper)
+            Ty::Input(g.named_values.get(&i).copied().unwrap_or(i), p.upper)
         }
     }
 }

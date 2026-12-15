@@ -313,6 +313,9 @@ struct ArrowRows {
     // An explicit computation is available at this stage. It may be
     // consumed at a later one, or never occur in the result.
     arguments: Box<[(Id, Grant)]>,
+    // The input may share a value variable with another parameter but
+    // the computation contract must be installed on its own occurrence.
+    named_input: bool,
     result: Vec<Atom>,
     families: Box<[Exchange<Ty>]>,
     // Flat, by original row id. A callback can itself send another
@@ -859,7 +862,12 @@ impl Instance<'_> {
                 id
             }
             Ty::Arrow(dom, row, cod) => {
-                let input = self.open(g, dom, !pos);
+                let mut input = self.open(g, dom, !pos);
+                if row.named_input {
+                    let occurrence = g.port();
+                    g.bind_named_value(occurrence, input);
+                    input = occurrence;
+                }
                 let output = self.open(g, cod, pos);
                 let latent = g.row();
                 if let Some(last) = row.last {

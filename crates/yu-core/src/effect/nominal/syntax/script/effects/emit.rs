@@ -443,6 +443,15 @@ impl Driver<'_> {
             result = Data::Restricted(key, Rc::new(result));
         }
         match &spec.result {
+            Some(ty)
+                if spec
+                    .definition
+                    .as_ref()
+                    .is_some_and(|f| f.inferred.get().is_some())
+                    && product::value_variable(ty).is_some() =>
+            {
+                Ok(result)
+            }
             Some(ty) if identifier(ty).ok().as_deref() != Some("_") => {
                 self.expect(result, ty, site)
             }

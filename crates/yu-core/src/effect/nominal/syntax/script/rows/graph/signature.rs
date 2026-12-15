@@ -7,15 +7,38 @@ use poly::Slot;
 pub(super) struct Signature {
     scheme: Rc<poly::Scheme>,
     rows: Box<[Id]>,
+    actions: Box<[Option<Id>]>,
 }
 
 impl Graph {
+    pub(in super::super) fn bind_named_value(&mut self, occurrence: Id, value: Id) {
+        self.flow(occurrence, value);
+        self.flow(value, occurrence);
+        self.named_values.insert(occurrence, value);
+    }
+
     pub(in super::super) fn declare_signature(
         &mut self,
         scheme: &Rc<poly::Scheme>,
         params: &mut HashMap<String, Id>,
         now: Id,
-    ) -> (Id, Id) {
+        d: &Driver<'_>,
+    ) -> Check<(Id, Id)> {
+        let actions = scheme
+            .args
+            .iter()
+            .map(|a| {
+                a.row
+                    .clone()
+                    .map(|row| {
+                        let grant = d.computation_grant(row)?;
+                        let action = self.row();
+                        self.grants.insert(action, grant);
+                        Ok(action)
+                    })
+                    .transpose()
+            })
+            .collect::<Check<_>>()?;
         let rows = (0..scheme.args.len())
             .map(|i| {
                 if i + 1 == scheme.args.len() {
@@ -28,11 +51,12 @@ impl Graph {
         let signature = Rc::new(Signature {
             scheme: scheme.clone(),
             rows,
+            actions,
         });
         let result = signature.open(self, Some(params));
         let root = signature.open(self, None);
         self.signatures.insert(root, signature);
-        (root, result)
+        Ok((root, result))
     }
 
     pub(in super::super) fn reference(&mut self, root: Id) -> Id {
@@ -46,7 +70,7 @@ impl Graph {
 impl Signature {
     fn open(&self, g: &mut Graph, mut body: Option<&mut HashMap<String, Id>>) -> Id {
         let mut inputs = Vec::with_capacity(self.rows.len());
-        for arg in &self.scheme.args {
+        for (arg, action) in self.scheme.args.iter().zip(&self.actions) {
             let id = match arg.slot {
                 Slot::Live(b) => g.scalar_annotation(b),
                 Slot::Variable(i) if i < inputs.len() => inputs[i],
@@ -60,7 +84,8 @@ impl Signature {
             };
             inputs.push(id);
             if let Some(names) = &mut body {
-                names.insert(arg.name.clone(), id);
+                let port = g.bind_action(id, *action);
+                names.insert(arg.name.clone(), port);
             }
         }
         let mut result = match self.scheme.result {
@@ -68,7 +93,10 @@ impl Signature {
             Slot::Live(b) => g.scalar_annotation(b),
         };
         if body.is_none() {
-            for (input, &row) in inputs.into_iter().zip(&self.rows).rev() {
+            for ((input, &row), &action) in
+                inputs.into_iter().zip(&self.rows).zip(&self.actions).rev()
+            {
+                let input = g.bind_action(input, action);
                 result = g.arrow(input, result, row);
             }
         }
@@ -77,6 +105,21 @@ impl Signature {
 }
 
 impl Graph {
+    // Grant and forcing information belong to an occurrence, even
+    // when another input or the result shares its value type.
+    fn bind_action(&mut self, value: Id, action: Option<Id>) -> Id {
+        let Some(action) = action else { return value };
+        let occurrence = if self.ports[value].annotated {
+            value
+        } else {
+            let occurrence = self.port();
+            self.bind_named_value(occurrence, value);
+            occurrence
+        };
+        self.computations.insert(occurrence, action);
+        occurrence
+    }
+
     fn scalar_annotation(&mut self, base: Base) -> Id {
         let id = self.port();
         self.annotate(id, Bound::scalar(base));

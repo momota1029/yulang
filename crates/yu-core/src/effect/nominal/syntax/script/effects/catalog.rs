@@ -766,7 +766,9 @@ impl Catalog {
         if fields.next().is_some() {
             return Err(unsupported(&ty));
         }
-        let ty = if arg.is_none() && identifier(&ty)? == "_" {
+        let ty = if arg.is_none()
+            && (product::value_variable(&ty).is_some() || identifier(&ty)? == "_")
+        {
             None
         } else {
             Some(Ty::read(types, &ty, arg)?)

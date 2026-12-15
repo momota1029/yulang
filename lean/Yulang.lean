@@ -134,6 +134,7 @@ import Yulang.ConstructorColumns
 import Yulang.FieldInference
 import Yulang.MethodInference
 import Yulang.CompanionInference
+import Yulang.NamedComputation
 import Yulang.ConstructorInference
 import Yulang.EntryColumns
 import Yulang.RuleInference

@@ -85,6 +85,7 @@ pub(super) struct Graph {
     reads: Vec<(Id, Id, Id)>,
     ports: Vec<Port>,
     signatures: HashMap<Id, Rc<signature::Signature>>,
+    named_values: HashMap<Id, Id>,
     // (abstract type, arm result to check for escaping variables).
     rigid: Vec<(Id, Id)>,
     // Each arm closes its own row variables, just like its value variables.
