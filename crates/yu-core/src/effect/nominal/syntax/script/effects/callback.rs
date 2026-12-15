@@ -345,6 +345,20 @@ impl Callback {
         }) && effects.same_visibility(&scope(self), &scope(other))
     }
 
+    pub(super) fn packet(
+        env: &Env,
+        arg: Data,
+        permission: Permission,
+        next: &mut usize,
+        checks: (Option<Ty>, Option<Ty>),
+    ) -> Data {
+        let mask = Rc::new(permission);
+        let mut cb = Self::cross(env, arg, mask.clone(), next);
+        cb.window.annotation = Some(mask);
+        cb.checks.push(checks);
+        Data::Callback(Rc::new(cb))
+    }
+
     fn cross(caller: &Env, arg: Data, mask: Mask, next: &mut usize) -> Self {
         *next += 1;
         if let Data::Callback(f) = arg {

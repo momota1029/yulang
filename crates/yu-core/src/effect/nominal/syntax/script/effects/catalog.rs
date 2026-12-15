@@ -217,7 +217,10 @@ impl Catalog {
                     || (group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some()))
                 && tokens(&sig).next().is_none()
             {
-                (Ty::Packet(self.ops.len()), Payload::product(group, types)?)
+                (
+                    Ty::Packet(self.ops.len()),
+                    Payload::operation(group, types, !params.is_empty())?,
+                )
             } else {
                 (
                     Ty::signature(types, &sig, arg, &params, &mut locals)?,
@@ -248,6 +251,11 @@ impl Catalog {
             } else {
                 Ty::signature(types, &result, result_arg, &params, &mut locals)?
             };
+            // The direct echo path freezes a single value. A reply
+            // selected from inside a callback packet needs its own link.
+            if payload.has_callback() && matches!(output, Ty::Local(_)) {
+                return Err(unsupported(&result));
+            }
             let mark = Mark {
                 parent,
                 op: entries.len() as u64,

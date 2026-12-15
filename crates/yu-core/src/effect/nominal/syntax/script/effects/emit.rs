@@ -244,6 +244,12 @@ impl Driver<'_> {
             {
                 continue;
             }
+            // The graph checked this arm against the declaration. Without
+            // a visible send there is no closure layout to materialize,
+            // and no control edge to enter the arm (including late sends).
+            if packets.is_none() && self.effects.catalog.signature(*id).has_callback() {
+                continue;
+            }
             let payload = match (input, packets) {
                 (Ty::Packet(_), Some(ps)) => self.packet_input(ps, site)?,
                 (Ty::Packet(_), None) => Port::Unit,

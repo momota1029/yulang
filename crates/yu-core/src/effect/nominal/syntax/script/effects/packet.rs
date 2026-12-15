@@ -2,6 +2,8 @@
 //! the selected fields in one immutable packet. The arm only reads the
 //! chosen packet, even when several sites send in different field order.
 use super::*;
+mod function;
+pub(in super::super) use function::{Latent, MemberType};
 
 // Resolve the leaf in the declaration's scope. The row checker and
 // absent-arm emitter need the same type before there is a sender.
@@ -13,7 +15,7 @@ pub(in super::super) struct Column {
 
 enum ColumnType {
     Leaf(Ty),
-    Product(Rc<Payload>),
+    Nested(Rc<Payload>),
 }
 
 impl Column {
@@ -23,7 +25,7 @@ impl Column {
             && (group.kind() == K::NamedRecordType
                 || group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some())
         {
-            ColumnType::Product(Rc::new(Payload::product(&group, types)?))
+            ColumnType::Nested(Rc::new(Payload::product(&group, types)?))
         } else {
             ColumnType::Leaf(Payload::plain(&node, types)?)
         };
@@ -32,7 +34,7 @@ impl Column {
 
     pub(in super::super) fn nested(&self) -> Option<&Payload> {
         match &self.ty {
-            ColumnType::Product(p) => Some(p),
+            ColumnType::Nested(p) => Some(p),
             _ => None,
         }
     }
@@ -50,13 +52,13 @@ impl Column {
                 Ok(d.typed_port(value, *ty, site)?.data(Some(*ty)))
             }
             ColumnType::Leaf(_) => d.expect(value, &self.node, site),
-            ColumnType::Product(p) => p.view(d, value, site),
+            ColumnType::Nested(p) => p.view(d, value, site),
         }
     }
 
     fn filler(&self, d: &mut Driver<'_>, absent_arm: bool) -> Check<Data> {
         match &self.ty {
-            ColumnType::Product(p) => p.filler(d, absent_arm, &self.node),
+            ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
             ColumnType::Leaf(ty) if absent_arm => Ok(d.fresh_port(*ty).data(Some(*ty))),
             ColumnType::Leaf(Ty::Scalar(b)) => Ok(Data::literal(Driver::filler(*b))),
             ColumnType::Leaf(Ty::List(_)) => Ok(Data::Sequence(d.pack(Vec::new(), &self.node)?)),
@@ -70,6 +72,7 @@ impl Column {
 pub(in super::super) enum Payload {
     Empty,
     Single,
+    Member(Rc<MemberType>),
     Tuple(Rc<[Column]>),
     Record(Rc<[(String, Column)]>),
     From(String, Node),
@@ -216,6 +219,12 @@ impl Payload {
 
     fn view(&self, d: &mut Driver<'_>, arg: Data, site: &Node) -> Check<Data> {
         match self {
+            Self::Member(ty) => {
+                if matches!(ty.as_ref(), MemberType::Arrow(..)) && !arg.callable() {
+                    return Err(mismatch(site));
+                }
+                Ok(arg)
+            }
             Self::Tuple(types) => {
                 let Data::Tuple(xs) = arg else {
                     return Err(mismatch(site));
@@ -321,7 +330,9 @@ impl Driver<'_> {
 
     pub(super) fn checked_payload(&mut self, id: usize, arg: Data, site: &Node) -> Check<Data> {
         match &self.effects.catalog.ops[id].payload {
-            p @ (Payload::Tuple(_) | Payload::Record(_)) => p.clone().view(self, arg, site),
+            p @ (Payload::Tuple(_) | Payload::Record(_) | Payload::Member(_)) => {
+                p.clone().view(self, arg, site)
+            }
             Payload::From(name, _) => {
                 if !self.matches_type(&arg, name) {
                     return Err(mismatch(site));

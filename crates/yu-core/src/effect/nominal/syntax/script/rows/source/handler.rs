@@ -403,6 +403,7 @@ impl<'lib> Source<'_, 'lib> {
             // Each arm opens its own scope. Only two positions in a
             // unary signature can mention an operation-local variable.
             let mut local = [None; 2];
+            let mut callbacks = products::Callbacks::arm(result);
             // A failed pattern can have evaluated a record default.
             // Keep this work with the guard, apart from the body.
             let attempt =
@@ -417,6 +418,7 @@ impl<'lib> Source<'_, 'lib> {
                 let value = match clause.payload {
                     Payload::Parameter(_) => payload_port?.1,
                     Payload::Local(i) => *local[i].get_or_insert_with(|| self.g.rigid(result)),
+                    Payload::Packet(op) => callbacks.open(self.d, self.g, op)?,
                     payload => self.payload_port(payload, true)?,
                 };
                 let total = self.payload_part(node, value, &mut frame)?;
@@ -493,6 +495,7 @@ impl<'lib> Source<'_, 'lib> {
             let out = self
                 .arm_scope(&env, position)
                 .expr(&clause.arm.body, body)?;
+            callbacks.close(self.g, out);
             for id in local.into_iter().flatten() {
                 self.g.close_rigid(id, out);
             }

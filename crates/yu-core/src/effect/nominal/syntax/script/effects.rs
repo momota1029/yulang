@@ -333,6 +333,7 @@ impl Driver<'_> {
         }
         let sig = &self.effects.catalog.ops[operation];
         let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
+        let arg = sig.payload.cross(env, arg, &mut self.effects.crossings);
         // ScriptEcho.compile. The only available inhabitant of a fresh
         // local answer type is the matching payload. Freeze that value
         // before dispatch. No arm can inspect it or supply a replacement.

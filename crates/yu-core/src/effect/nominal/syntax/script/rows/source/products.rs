@@ -12,7 +12,14 @@ pub(super) fn annotate(
     input: bool,
 ) -> Option<()> {
     let signature = effects::packet::Payload::product(&group, d.types_at(&group)).ok()?;
-    columns(d, g, id, &signature, Mode::Annotation)?;
+    columns(
+        d,
+        g,
+        id,
+        &signature,
+        Mode::Annotation,
+        &mut Callbacks::default(),
+    )?;
     if input {
         // The body must admit every well-typed value, including all
         // combinations of missing fields at each level.
@@ -42,7 +49,91 @@ pub(super) fn shape(
         } else {
             Mode::Demand
         },
+        &mut Callbacks::default(),
     )
+}
+
+#[derive(Default)]
+pub(super) struct Callbacks {
+    values: HashMap<String, Id>,
+    rows: HashMap<String, Id>,
+    result: Option<Id>,
+}
+
+impl Callbacks {
+    pub(super) fn arm(result: Id) -> Self {
+        Self {
+            result: Some(result),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn close(self, g: &mut Graph, out: Id) {
+        for id in self.values.into_values() {
+            g.close_rigid(id, out);
+        }
+    }
+
+    pub(super) fn open(&mut self, d: &Driver<'_>, g: &mut Graph, op: usize) -> Option<Id> {
+        let id = g.port();
+        columns(
+            d,
+            g,
+            id,
+            d.effects.catalog.signature(op),
+            Mode::Provided,
+            self,
+        )?;
+        Some(id)
+    }
+
+    fn port(
+        &mut self,
+        g: &mut Graph,
+        ty: &effects::packet::MemberType,
+        provided: bool,
+    ) -> Option<Id> {
+        use effects::packet::{Latent, MemberType};
+        match ty {
+            MemberType::Fixed(ty) => leaf(g, ty.payload()?, provided),
+            MemberType::Local(name) => {
+                Some(*self.values.entry(name.clone()).or_insert_with(|| {
+                    if let Some(result) = self.result {
+                        g.rigid(result)
+                    } else {
+                        g.port()
+                    }
+                }))
+            }
+            MemberType::Arrow(arg, row, ret) => {
+                let input = self.port(g, arg, !provided)?;
+                let output = self.port(g, ret, provided)?;
+                let latent = match row {
+                    Latent::Hidden => g.row(),
+                    Latent::Named(name) => {
+                        *self.rows.entry(name.clone()).or_insert_with(|| g.row())
+                    }
+                    Latent::Glob => {
+                        let id = g.row();
+                        g.grants.insert(
+                            id,
+                            Grant {
+                                permission: Permission::Glob,
+                                names: vec!["_".into()],
+                                ..Grant::default()
+                            },
+                        );
+                        id
+                    }
+                };
+                let arrow = g.arrow(input, output, latent);
+                if !provided {
+                    g.callable(arrow);
+                }
+                Some(arrow)
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -106,9 +197,19 @@ fn columns(
     id: Id,
     signature: &effects::packet::Payload,
     mode: Mode,
+    callbacks: &mut Callbacks,
 ) -> Option<()> {
     use effects::packet::{Column, Payload};
     let provided = matches!(mode, Mode::Provided);
+    if let Payload::Member(ty) = signature {
+        let f = callbacks.port(g, ty, provided)?;
+        if provided {
+            g.flow(f, id);
+        } else {
+            g.flow(id, f);
+        }
+        return Some(());
+    }
     let mut fields = Product::new();
     let mut visit = |key: Field, col: &Column| {
         if col.optional {
@@ -116,7 +217,7 @@ fn columns(
         }
         let item = if let Some(nested) = col.nested() {
             let port = g.port();
-            columns(d, g, port, nested, mode)?;
+            columns(d, g, port, nested, mode, callbacks)?;
             port
         } else if matches!(mode, Mode::Annotation) {
             let port = g.port();
