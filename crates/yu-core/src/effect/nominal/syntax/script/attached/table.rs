@@ -61,6 +61,9 @@ impl Catalog {
                         c.param,
                         atom(c.key)
                     ));
+                    if c.group != j {
+                        equations.push(format!("shared {} 0 {j} 0", c.group));
+                    }
                     if let Some(b) = c.expected {
                         equations.push(format!("(.var (.child {j} 0),{})", atom(b)));
                     }

@@ -35,8 +35,19 @@ pub(in super::super) enum Found<'a, T> {
 
 pub(in super::super) trait Inputs<T: Copy> {
     fn identity(&self, input: T) -> usize;
+    fn nominal(&self, input: T) -> Option<(usize, usize)>;
     fn lookup(&self, input: T, role: u64, key: Base) -> Result<Found<'_, T>, Selection>;
     fn parameter(&self, input: T, index: usize) -> Result<T, Selection>;
+    // Graph ports already collect all occurrences. In the specializer
+    // a column may be represented by multiple fields.
+    fn representatives(
+        &self,
+        input: T,
+        index: usize,
+        _link: impl FnMut(T, T) -> Result<(), Selection>,
+    ) -> Result<T, Selection> {
+        self.parameter(input, index)
+    }
     fn premise(&self, input: T, need: &Need) -> Result<T, Selection> {
         self.parameter(input, need.param)
     }
@@ -142,6 +153,9 @@ pub(in super::super) fn resolve<T: Copy>(
                     return Err(Selection::Conflict);
                 }
             }
+            if need.group < frame.children.len() {
+                agree(env, frame.children[need.group].value, answer.value)?;
+            }
             frame.children.push(answer);
         } else {
             let frame = stack.pop().unwrap();
@@ -153,4 +167,60 @@ pub(in super::super) fn resolve<T: Copy>(
             done.insert(frame.goal, answer);
         }
     }
+}
+
+// Equality is checked between complete answers, after input-only
+// selection. A shared variable does not make the second row inherit
+// the first, and an unresolved comparison cannot justify a new lookup.
+pub(super) fn agree<T: Copy>(
+    env: &impl Inputs<T>,
+    a: ValueOf<T>,
+    b: ValueOf<T>,
+) -> Result<(), Selection> {
+    use ValueOf::{Fixed, Input};
+    if let (Fixed(left), Fixed(right)) = (a, b) {
+        return (left == right).then_some(()).ok_or(Selection::Conflict);
+    }
+    let mut todo = vec![(a, b)];
+    let mut seen = HashSet::new();
+    while let Some((a, b)) = todo.pop() {
+        let atoms = match (a, b) {
+            (Fixed(a), Fixed(b)) => (a, b),
+            (Fixed(b), Input(t)) | (Input(t), Fixed(b)) => (env.atom(t)?, b),
+            (Input(t), Input(u)) => {
+                let pair = (env.identity(t), env.identity(u));
+                if pair.0 == pair.1 || !seen.insert(pair) {
+                    continue;
+                }
+                match (env.nominal(t), env.nominal(u)) {
+                    (Some((name, n)), Some((other, m))) if name == other && m == n => {
+                        for i in 0..n {
+                            let mut link = |a, b| {
+                                todo.push((Input(a), Input(b)));
+                                Ok(())
+                            };
+                            let left = env.representatives(t, i, &mut link)?;
+                            let right = env.representatives(u, i, &mut link)?;
+                            link(left, right)?;
+                        }
+                        continue;
+                    }
+                    (Some(_), Some(_)) => return Err(Selection::Conflict),
+                    (None, None) => (env.atom(t)?, env.atom(u)?),
+                    (None, Some(_)) => {
+                        env.atom(t)?;
+                        return Err(Selection::Conflict);
+                    }
+                    (Some(_), None) => {
+                        env.atom(u)?;
+                        return Err(Selection::Conflict);
+                    }
+                }
+            }
+        };
+        if atoms.0 != atoms.1 {
+            return Err(Selection::Conflict);
+        }
+    }
+    Ok(())
 }

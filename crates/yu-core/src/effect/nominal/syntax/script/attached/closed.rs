@@ -1,11 +1,18 @@
 //! Supply the same evidence resolver with closed receiver layouts.
 //! Check repeated occurrences even for a method that ignores a premise.
 use super::*;
-use evidence::{Found, Inputs, resolve};
+use evidence::{Found, Inputs, ValueOf::Input, agree, resolve};
 
 impl<'a> Inputs<&'a Data> for Catalog {
     fn identity(&self, input: &Data) -> usize {
         std::ptr::from_ref(input) as usize
+    }
+    fn nominal(&self, input: &Data) -> Option<(usize, usize)> {
+        let Data::Record(Some(owner), _) = input else {
+            return None;
+        };
+        let layout = self.layouts.get(owner)?;
+        Some((layout.id, layout.arity))
     }
     fn lookup(&self, input: &Data, role: u64, key: Base) -> Result<Found<'_, &'a Data>, Selection> {
         let Data::Record(Some(owner), _) = input else {
@@ -18,35 +25,35 @@ impl<'a> Inputs<&'a Data> for Catalog {
                 .dictionary(role, key)?,
         ))
     }
-    fn parameter(&self, input: &'a Data, index: usize) -> Result<&'a Data, Selection> {
-        let Data::Record(Some(owner), fields) = input else {
-            return Err(Selection::Missing);
-        };
-        let layout = self.layouts.get(owner).ok_or(Selection::Missing)?;
-        let columns = layout.fields.as_ref().ok_or(Selection::Open)?;
-        let (name, _) = columns
-            .iter()
-            .find(|(_, c)| *c == Column::Parameter(index))
-            .ok_or(Selection::Open)?;
-        fields.get(name).ok_or(Selection::Open)
-    }
-    fn premise(&self, input: &'a Data, need: &Need) -> Result<&'a Data, Selection> {
+    fn representatives(
+        &self,
+        input: &'a Data,
+        index: usize,
+        mut link: impl FnMut(&'a Data, &'a Data) -> Result<(), Selection>,
+    ) -> Result<&'a Data, Selection> {
         let Data::Record(Some(owner), fields) = input else {
             return Err(Selection::Missing);
         };
         let layout = self.layouts.get(owner).ok_or(Selection::Missing)?;
         let mut values = layout
-            .fields
-            .as_ref()
+            .parameters
+            .get(index)
             .ok_or(Selection::Open)?
             .iter()
-            .filter(|(_, c)| *c == Column::Parameter(need.param))
-            .map(|(name, _)| fields.get(name).ok_or(Selection::Open));
+            .map(|name| fields.get(name).ok_or(Selection::Open));
         let first = values.next().ok_or(Selection::Open)??;
         for other in values {
-            self.same_implementation(first, other?, need)?;
+            link(first, other?)?;
         }
         Ok(first)
+    }
+    fn parameter(&self, input: &'a Data, index: usize) -> Result<&'a Data, Selection> {
+        self.representatives(input, index, |a, b| agree(self, Input(a), Input(b)))
+    }
+    fn premise(&self, input: &'a Data, need: &Need) -> Result<&'a Data, Selection> {
+        self.representatives(input, need.param, |a, b| {
+            self.same_implementation(a, b, need)
+        })
     }
     fn atom(&self, input: &Data) -> Result<Base, Selection> {
         match input {
@@ -59,11 +66,11 @@ impl<'a> Inputs<&'a Data> for Catalog {
 impl Catalog {
     // Every field representing a required type parameter must select
     // the same evidence. Compare only the nominal heads consumed by
-    // the premises and concrete output equations, never field values.
+    // the premises and their projected types, never field values.
     fn same_implementation(&self, left: &Data, right: &Data, need: &Need) -> Result<(), Selection> {
-        let mut pairs = vec![(left, right, need, need.expected)];
+        let mut pairs = vec![(left, right, need)];
         let mut seen = HashSet::new();
-        while let Some((a, b, need, expected)) = pairs.pop() {
+        while let Some((a, b, need)) = pairs.pop() {
             let (Data::Record(Some(x), av), Data::Record(Some(y), bv)) = (a, b) else {
                 return Err(Selection::Conflict);
             };
@@ -71,13 +78,7 @@ impl Catalog {
                 return Err(Selection::Conflict);
             }
             if Rc::ptr_eq(av, bv)
-                || !seen.insert((
-                    Rc::as_ptr(av),
-                    Rc::as_ptr(bv),
-                    need.role.id,
-                    need.key,
-                    expected,
-                ))
+                || !seen.insert((Rc::as_ptr(av), Rc::as_ptr(bv), need.role.id, need.key))
             {
                 continue;
             }
@@ -89,19 +90,11 @@ impl Catalog {
                 };
                 let l = av.get(field).ok_or(Selection::Open)?;
                 let r = bv.get(field).ok_or(Selection::Open)?;
-                if let Some(t) = expected
-                    && rule.output == Output::Direct(*column)
-                    && (self.atom(l)? != t || self.atom(r)? != t)
-                {
-                    return Err(Selection::Conflict);
+                if rule.output == Output::Direct(*column) {
+                    agree(self, Input(l), Input(r))?;
                 }
-                for (j, n) in rule.needs.iter().enumerate().filter(|(_, n)| n.param == i) {
-                    let target = if rule.output == Output::Child(j) {
-                        expected.or(n.expected)
-                    } else {
-                        n.expected
-                    };
-                    pairs.push((l, r, n, target));
+                for n in rule.needs.iter().filter(|n| n.param == i) {
+                    pairs.push((l, r, n));
                 }
             }
         }

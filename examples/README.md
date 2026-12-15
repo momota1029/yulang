@@ -1761,8 +1761,25 @@ catch run 7: ask::get(), k -> k 4 + k 5
 
 [条件付き実装のテスト](../crates/yu-core/tests/script_rows/prerequisites.rs)
 には、複数の条件、別の role からの引き継ぎ、許可のない境界での転送を含む。
-現在の条件の受け手は head の型変数一つ、キーは primitive に限る。条件の出力を
-別々の辞書間で同じ変数に制約する場合や、一般の構造型を入力にする場合は未対応。
+たとえば二つの辞書に同じ `value='v` を要求するには、次のように書く。
+
+```yu
+struct duo 'a 'b {one:'a, two:'b}
+impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,value='v,effects='f):
+    type value='v
+    type effects='f
+    our x.pick k=x.two.pick k
+```
+
+両方の `value` が `int` で、行がそれぞれ `[a]` と `[b]` の場合、この
+`pick` の結果は `[b] int` になる。最初の辞書の `value` が `str` なら、
+その method を呼ばなくても等式が成立しないため拒否する。条件の順序は問わない。
+型引数が複数の field に現れる場合は、各 field から下界を集める。同じ引数に
+`box int` と `box float` が与えられた場合、共変な `box` の構築値を
+`box float` に揃えてから等式を検査する。
+
+現在の条件の受け手は head の型変数一つ、キーは primitive に限る。別々の辞書の
+関連行を同じ行変数に制約する場合や、一般の構造型を入力にする場合は未対応。
 
 同じ辞書の method から自分自身や別の method を呼び出せる。次の例では
 再帰の底で `ask::get()` を一度だけ呼ぶ。

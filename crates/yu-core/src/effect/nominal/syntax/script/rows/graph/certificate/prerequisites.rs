@@ -176,7 +176,34 @@ our msg s=wrap (text {x:s})
             2,
         ),
     ];
-    for (i, (source, expected, n)) in cases.into_iter().enumerate() {
+    let shared = cases[1]
+        .0
+        .replace("value=int,effects=", "value='v,effects=")
+        .replace(
+            "type value=int\n    type effects='f",
+            "type value='v\n    type effects='f",
+        );
+    let nested = r#"role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct box 'a {v:'a} with:
+    impl Pick int:
+        type value='a
+        type effects=[]
+        our x.pick k=x.v
+struct tag 'a {value:'a}
+struct duo 'a 'b {one:'a,two:'b}
+impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,value='v,effects='f):
+    type value='v
+    type effects='f
+    our x.pick k=x.two.pick k
+our read (n:int)=(duo {one:box {v:tag {value:0}},two:box {v:tag {value:n}}}).pick 1
+(read 7).value"#;
+    let all = cases
+        .into_iter()
+        .chain([(shared.as_str(), "16", 1), (nested, "7", 1)]);
+    for (i, (source, expected, n)) in all.enumerate() {
         let script = prelude.compile_script(source.into()).unwrap();
         assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), [expected]);
         let (table, mut reports) = script.prerequisites.unwrap();
@@ -198,5 +225,22 @@ theorem missing{i} : (qs{i}.all (agrees (t{i}.filter fun e => !e.1.needs.isEmpty
         )
         .unwrap();
     }
-    proof.push_str("end PrerequisiteChecks\n");
+    proof.push_str(
+        r#"
+-- Modify the second child's value only. The first supplies the result
+-- type, the second supplies the row. Erasing the equation would make
+-- this invalid pair indistinguishable from the original request.
+def changed : Table := t3.modify 1 fun (r,rows) =>
+  ({ r with outputs := [(0,.atom .str)] },rows)
+theorem disagreement : qs3.all (fun q =>
+    (query (registry changed) (slots changed) q.1 0 q.2.1).isNone) = true :=
+  by decide +kernel
+theorem unchecked : qs3.all (agrees (changed.map fun (r,rows) =>
+    ({ r with equations := [] },rows))) = true :=
+  by decide +kernel
+#print axioms disagreement
+#print axioms unchecked
+end PrerequisiteChecks
+"#,
+    );
 }

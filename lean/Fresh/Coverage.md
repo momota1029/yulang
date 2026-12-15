@@ -401,11 +401,21 @@ Lean の実行との等価性は未証明である。
 再帰本体の契約との対応、戻り値の腕と操作の腕の上界を仮定し、浅い handler の
 結果の行に、未捕捉の操作と各腕の行を含めれば十分であることを示す。
 
+[ScriptSiblingEvidence](ScriptSiblingEvidence.lean) の `shared_exact` と
+`same_answer` は子の関連型の等式が成立するには両方の答えが存在し、一致する
+必要があることを示す。`redirect` は二つの代表の等式を残したまま一方へ検査を
+集めても、欠けた出力による失敗を含めて `Rule.produce` の結果が変わらないことを示す。
+`siblings` は親の導出から二つの子の要求と、それぞれの行を取り出す。親は一方から
+値の型、もう一方から行を読む。`column_exact` と `column_independent` は、
+同じ引数に寄与する primitive の下界の和が単一の primitive で表せる条件と、
+その答えが出現順によらないことを示す。
+
 [Rust の照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/prerequisites.rs)
-では三つのプログラムから実装表と解決済みの要求四件を出力する。
+では五つのプログラムから実装表と解決済みの要求六件を出力する。
 各要求の型と行を一組として Lean で再計算し、末端の実装を除くと同じ検査に
-通らないことも確かめる。Rust の探索器と Lean の全入力での等価性や、
-開いた条件の一般化の完全性は未証明である。
+通らないことも確かめる。共有する子の答えを一方だけ変えた表では解がなく、
+その等式を除くと元の組が再び得られる。Rust の探索器と Lean の全入力での等価性、
+構築時の入れ子の数値変換の実行、開いた条件の一般化の完全性は未証明である。
 
 [ScriptDictionaryRows](ScriptDictionaryRows.lean) は一つの関連行を参照する
 空でない有限個の呼び出しと、操作を差し引く辺を含むグラフを扱う。

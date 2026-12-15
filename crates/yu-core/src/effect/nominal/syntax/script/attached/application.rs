@@ -140,7 +140,7 @@ impl Catalog {
             .needs
             .iter()
             .position(|n| n.role.id == role.id && n.param == *i && n.key == body.key)?;
-        if body.output != Output::Child(j)
+        if body.output != Output::Child(body.needs[j].group)
             && !matches!(body.output,Output::Direct(Column::Fixed(b)) if body.needs[j].expected==Some(b))
         {
             return None;

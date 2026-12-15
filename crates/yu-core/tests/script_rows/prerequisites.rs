@@ -145,6 +145,97 @@ impl Pick (duo 'p 'q) int where Pick('p,int,value=int,effects='e), 'q: Pick(int,
 our read n=(duo {one:left {v:0},two:right {v:n}}).pick 1
 catch read 7: b::get(), k -> k 9";
 
+fn shared_value() -> String {
+    BOTH.replace("value=int,effects=", "value='v,effects=")
+        .replace(
+            "type value=int\n    type effects='f",
+            "type value='v\n    type effects='f",
+        )
+}
+
+#[test]
+fn sibling_answers_agree_without_transferring_capture_permissions() {
+    let first = "Pick('p,int,value='v,effects='e), 'q: Pick(int,value='v,effects='f)";
+    let shared = shared_value();
+    for constraints in [
+        first,
+        "'q: Pick(int,value='v,effects='f), Pick('p,int,value='v,effects='e)",
+        "'p: Pick(int,value='u,effects='e), 'q: Pick(int,value='v,effects='f), 'q: Pick(int,value='u), 'p: Pick(int,value=int)",
+    ] {
+        let src = shared.replace(first, constraints);
+        check(&src, &[("read", "int -> [b] int")]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 32).unwrap(), ["16"]);
+        // The first dictionary's method is never invoked.
+        let wrong = src
+            .replacen("type value=int", "type value=str", 1)
+            .replace("x.v + a::get()", r#" "bad""#);
+        assert_eq!(reject(wrong), Cause::InconsistentTypes);
+        assert_eq!(
+            reject(src.replace("type effects='f", "type effects='e")),
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+const PROJECTED: &str = r#"role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct box 'a {v:'a} with:
+    impl Pick int:
+        type value='a
+        type effects=[]
+        our x.pick k=x.v
+struct tag 'a {value:'a}
+struct duo 'a 'b {one:'a,two:'b}
+impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,value='v,effects='f):
+    type value='v
+    type effects='f
+    our x.pick k=x.two.pick k
+our read (n:int)=(duo {one:box {v:tag {value:0}},two:box {v:tag {value:n}}}).pick 1
+(read 7).value"#;
+
+#[test]
+fn a_shared_answer_carries_parameters_even_when_the_result_has_no_impl() {
+    let src = PROJECTED;
+    check(src, &[("read", "int -> tag int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 32).unwrap(), ["7"]);
+    assert_eq!(
+        reject(src.replace("value:0", "value:true")),
+        Cause::InconsistentTypes
+    );
+    let other = src.replace("tag {value:0}", "box {v:0}");
+    assert_eq!(reject(other), Cause::InconsistentTypes);
+}
+
+#[test]
+fn repeated_parameter_fields_are_converted_before_testing_the_sibling_equation() {
+    let head = PROJECTED
+        .split_once("our read")
+        .unwrap()
+        .0
+        .replace("one:'a,two:", "one:'a,other:'a,two:")
+        .replace("x.two.pick", "x.one.pick")
+        .replace("type effects='f", "type effects='e");
+    let value = "(duo {one:box {v:1},other:box {v:2.5},two:box {v:n}}).pick 1";
+    for header in [
+        head.clone(),
+        head.replace("one:'a,other:'a", "other:'a,one:'a"),
+    ] {
+        let src = format!("{header}our read (n:float)={value}\nread 7.0");
+        check(&src, &[("read", "float -> float")]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 32).unwrap(), ["1.0"]);
+        let closed = format!("{header}{}", value.replace("v:n", "v:7"));
+        assert_eq!(reject(closed.clone()), Cause::InconsistentTypes);
+        assert_eq!(
+            reject(closed.replace("v:2.5", "v:true")),
+            Cause::InconsistentTypes
+        );
+        let rat = closed.replace("v:2.5", "v:1 / 2").replace("v:7", "v:7 / 3");
+        assert_eq!(compile(&rat).run(&mut Vec::new(), 32).unwrap(), ["1/1"]);
+    }
+}
+
 #[test]
 fn every_child_is_required_but_only_the_selected_slot_flows_to_the_caller() {
     let source = BOTH;

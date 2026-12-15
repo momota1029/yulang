@@ -22,9 +22,13 @@ impl Graph {
     ) -> Vec<Id> {
         let mut outputs = Vec::new();
         for (j, need) in needs.iter().enumerate() {
-            let output = match need.expected {
-                Some(b) => self.literal(Bound::scalar(b)),
-                None => self.rigid(boundary),
+            let output = if need.group < j {
+                outputs[need.group]
+            } else {
+                match need.expected {
+                    Some(b) => self.literal(Bound::scalar(b)),
+                    None => self.rigid(boundary),
+                }
             };
             outputs.push(output);
             let rows = (0..need.role.rows.len())
@@ -115,6 +119,11 @@ impl Graph {
 impl Inputs<Id> for Graph {
     fn identity(&self, input: Id) -> usize {
         input
+    }
+    fn nominal(&self, input: Id) -> Option<(usize, usize)> {
+        let (head, _) = self.variants.get(&input)?;
+        let layout = head.layout.as_ref()?;
+        Some((layout.id, layout.arity))
     }
     fn lookup(&self, input: Id, role: u64, key: Base) -> Result<Found<'_, Id>, Selection> {
         if let Some((head, _)) = self.variants.get(&input) {

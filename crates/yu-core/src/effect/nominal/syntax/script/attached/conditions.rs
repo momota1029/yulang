@@ -10,6 +10,8 @@ pub(in super::super) struct Need {
     pub role: Arc<Signature>,
     pub key: Base,
     pub expected: Option<Base>,
+    // Least index with the same associated value. Row slots are local.
+    pub group: usize,
 }
 
 #[derive(Default)]
@@ -69,7 +71,43 @@ impl Conditions {
                 }
             }
         }
+        for j in 0..conditions.needs.len() {
+            let root = conditions.representative(j);
+            conditions.needs[j].group = root;
+            conditions.needs[j].expected = conditions.needs[root].expected;
+        }
+        for j in conditions.values.values_mut() {
+            *j = conditions.needs[*j].group;
+        }
         Ok(conditions)
+    }
+
+    // Keep the earliest occurrence as the representative. Later
+    // constraints may identify previously distinct result variables.
+    // Unnamed inputs and row slots stay independent.
+    fn representative(&mut self, mut i: usize) -> usize {
+        while self.needs[i].group != i {
+            let parent = self.needs[i].group;
+            self.needs[i].group = self.needs[parent].group;
+            i = self.needs[i].group;
+        }
+        i
+    }
+
+    fn equate(&mut self, a: usize, b: usize, site: &Node) -> Check<()> {
+        let a = self.representative(a);
+        let b = self.representative(b);
+        let (first, second) = (a.min(b), a.max(b));
+        if let Some(base) = self.needs[second].expected
+            && self.needs[first]
+                .expected
+                .replace(base)
+                .is_some_and(|other| other != base)
+        {
+            return Err(mismatch(site));
+        }
+        self.needs[second].group = first;
+        Ok(())
     }
 
     fn add(
@@ -125,10 +163,10 @@ impl Conditions {
                     role: role.clone(),
                     key,
                     expected: None,
+                    group: j,
                 });
                 j
             });
-        let need = &mut self.needs[index];
         let mut seen = HashSet::new();
         for arg in named {
             let label = identifier(&arg)?;
@@ -140,16 +178,21 @@ impl Conditions {
             if label == role.output {
                 match ty {
                     ResultType::Atom(base) => {
-                        if need.expected.replace(base).is_some_and(|b| b != base) {
+                        let root = self.representative(index);
+                        if self.needs[root]
+                            .expected
+                            .replace(base)
+                            .is_some_and(|b| b != base)
+                        {
                             return Err(mismatch(&arg));
                         }
                     }
                     ResultType::Param(v) => {
-                        if vars.contains_key(&v)
-                            || self.rows.contains_key(&v)
-                            || self.values.insert(v, index).is_some_and(|i| i != index)
-                        {
+                        if vars.contains_key(&v) || self.rows.contains_key(&v) {
                             return Err(unsupported(&arg));
+                        }
+                        if let Some(other) = self.values.insert(v, index) {
+                            self.equate(index, other, &arg)?;
                         }
                     }
                 }

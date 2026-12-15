@@ -229,7 +229,8 @@ impl Driver<'_> {
             };
             fields.insert(label.clone(), value);
         }
-        Ok(Data::Record(Some(name), Rc::new(fields)))
+        let fields = self.attached.construct_fields(&name, fields);
+        Ok(Data::Record(Some(name), fields))
     }
 
     pub(super) fn bind(

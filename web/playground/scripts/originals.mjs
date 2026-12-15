@@ -726,6 +726,31 @@ catch run 7: ask::get(), k -> k 4 + k 5`, ["25"], [
   ["run", "int -> [ask] int"],
 ]);
 console.log("Nested dictionaries: two Y2 agreements and a Y3 associated row with both resumptions");
+checkCurrent(`act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct left {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[a]
+        our x.pick k=x.v + a::get()
+struct right {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[b]
+        our x.pick k=x.v + b::get()
+struct duo 'a 'b {one:'a,two:'b}
+impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,value='v,effects='f):
+    type value='v
+    type effects='f
+    our x.pick k=x.two.pick k
+our read n=(duo {one:left {v:0},two:right {v:n}}).pick 1
+catch read 7: b::get(), k -> k 9`, ["16"], [["read", "int -> [b] int"]]);
 // §6.1 explicitly records a dictionary's result row in Y3.
 const associatedSource = `act ask:
     our get: () -> bool

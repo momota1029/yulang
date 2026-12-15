@@ -2,7 +2,56 @@
 //! and the names of its parameters. Both install the same dictionary.
 use super::*;
 
+fn column(ty: ResultType, variables: &HashMap<String, usize>, head: &Node) -> Check<Column> {
+    match ty {
+        ResultType::Atom(b) => Ok(Column::Fixed(b)),
+        ResultType::Param(name) => variables
+            .get(&name)
+            .copied()
+            .map(Column::Parameter)
+            .ok_or_else(|| error(head, Cause::Unknown(name))),
+    }
+}
+
 impl Catalog {
+    // §6.3. An associated result can mention a nominal type that
+    // implements no role. Its parameters must still be comparable.
+    pub(in super::super) fn register_shape(&mut self, owner: &str, fields: &Shape) {
+        let id = self.layouts.len();
+        let columns: Option<Vec<_>> = fields
+            .ordered
+            .iter()
+            .map(|(name, _)| {
+                let ty = result_type(&self.aliases, &fields.types[name]).ok()?;
+                Some((
+                    name.clone(),
+                    column(ty, &fields.vars, &fields.types[name]).ok()?,
+                ))
+            })
+            .collect();
+        let mut parameters = vec![Vec::new(); fields.vars.len()];
+        if let Some(cols) = &columns {
+            for (name, col) in cols {
+                if let Column::Parameter(i) = col {
+                    parameters[*i].push(name.clone());
+                }
+            }
+            self.projected_fields
+                .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
+        }
+        self.layouts.insert(
+            owner.to_owned(),
+            Arc::new(Layout {
+                id,
+                arity: fields.vars.len(),
+                fields: columns,
+                repeated: parameters.iter().any(|p| p.len() > 1),
+                parameters,
+                entries: HashMap::new(),
+            }),
+        );
+    }
+
     // Standalone impl heads may rename the enclosing type parameters.
     // Map the fresh variables by position, never by spelling.
     pub(in super::super) fn implement(
@@ -145,16 +194,6 @@ impl Catalog {
                     .ok_or_else(|| error(head, Cause::Unknown(role.signature.output.clone())))?,
             )
         };
-        let column = |ty, variables: &HashMap<String, usize>| -> Check<Column> {
-            match ty {
-                ResultType::Atom(b) => Ok(Column::Fixed(b)),
-                ResultType::Param(name) => variables
-                    .get(&name)
-                    .copied()
-                    .map(Column::Parameter)
-                    .ok_or_else(|| error(head, Cause::Unknown(name))),
-            }
-        };
         let output = match &out {
             ResultType::Param(name) if conditions.values.contains_key(name) => {
                 let j = conditions.values[name];
@@ -163,7 +202,7 @@ impl Catalog {
                     None => Output::Child(j),
                 }
             }
-            _ => Output::Direct(column(out, vars)?),
+            _ => Output::Direct(column(out, vars, head)?),
         };
         let mut bodies = HashMap::new();
         for (pat, rhs) in members {
@@ -196,7 +235,7 @@ impl Catalog {
                     .types
                     .get(&name)
                     .ok_or_else(|| error(&field, Cause::Unknown(name.clone())))?;
-                let from = column(result_type(&self.aliases, ty)?, &fields.vars)?;
+                let from = column(result_type(&self.aliases, ty)?, &fields.vars, head)?;
                 if Output::Direct(from) == output {
                     direct = Some(Method::Field(name));
                 } else if !matches!((from,output), (Column::Fixed(a),Output::Direct(Column::Fixed(b))) if a.below(b))
@@ -234,24 +273,10 @@ impl Catalog {
         if bodies.len() != role.methods.len() {
             return Err(error(head, Cause::InvalidConstruction));
         }
-        let id = self.layouts.len();
-        let layout = self.layouts.entry(owner.to_owned()).or_insert_with(|| {
-            self.projected_fields
-                .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
-            Arc::new(Layout {
-                id,
-                arity: fields.vars.len(),
-                fields: fields
-                    .ordered
-                    .iter()
-                    .map(|(name, _)| {
-                        let ty = result_type(&self.aliases, &fields.types[name]).ok()?;
-                        Some((name.clone(), column(ty, &fields.vars).ok()?))
-                    })
-                    .collect(),
-                entries: HashMap::new(),
-            })
-        });
+        let layout = self
+            .layouts
+            .get_mut(owner)
+            .ok_or_else(|| error(head, Cause::Unknown(owner.to_owned())))?;
         Arc::make_mut(layout)
             .entries
             .entry((role.signature.id, key))

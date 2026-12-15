@@ -8,6 +8,7 @@ use std::collections::HashSet;
 mod application;
 mod arithmetic;
 mod closed;
+mod columns;
 mod conditions;
 mod contract;
 pub(super) mod evidence;
@@ -89,6 +90,8 @@ pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
     pub fields: Option<Vec<(String, Column)>>,
+    parameters: Vec<Vec<String>>,
+    repeated: bool,
     entries: HashMap<(u64, Base), Option<Dictionary>>,
 }
 

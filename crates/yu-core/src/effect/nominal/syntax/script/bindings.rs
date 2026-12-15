@@ -153,6 +153,7 @@ impl Driver<'_> {
         if self.shapes.insert(name.clone(), shape.clone()).is_some() {
             return Err(error(node, Cause::Duplicate(name)));
         }
+        self.attached.register_shape(&name, &shape);
         for companion in node
             .children()
             .filter(|n| n.kind() == K::DeclarationCompanion)
