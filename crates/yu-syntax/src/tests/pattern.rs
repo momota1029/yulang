@@ -299,7 +299,7 @@ fn pattern_initial_slots_have_direct_cst_selectors_in_their_actual_caller_shells
         ]
     );
 
-    // The five delimited initial roles are selected by their real immediate
+    // Delimited initial roles are selected by their real immediate
     // caller nodes, not by a recovery record or an Error token spelling.
     for (source, owner, slot_owner, at) in [
         (
@@ -310,7 +310,7 @@ fn pattern_initial_slots_have_direct_cst_selectors_in_their_actual_caller_shells
         ),
         ("[,a]", SyntaxKind::ListPattern, SyntaxKind::ListPattern, 1),
         (
-            "[..]",
+            "[..",
             SyntaxKind::ListPattern,
             SyntaxKind::ListPatternSpreadItem,
             3,
@@ -2306,8 +2306,8 @@ fn standalone_patterns_keep_parenthesized_and_list_recovery_inside_their_owners(
         ("(a]", SyntaxKind::ParenthesizedPattern, 1, 1, 1),
         ("[,a]", SyntaxKind::ListPattern, 2, 1, 0),
         ("[a b]", SyntaxKind::ListPattern, 2, 0, 0),
-        ("[..]", SyntaxKind::ListPattern, 1, 1, 0),
-        ("[..,a]", SyntaxKind::ListPattern, 2, 1, 0),
+        ("[..]", SyntaxKind::ListPattern, 0, 0, 0),
+        ("[..,a]", SyntaxKind::ListPattern, 1, 0, 0),
         ("[..@tail]", SyntaxKind::ListPattern, 1, 0, 1),
     ] {
         let (green, exit) = run_pattern(source);

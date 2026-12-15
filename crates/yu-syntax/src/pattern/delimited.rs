@@ -680,6 +680,18 @@ fn list_item(
     emit_token_item(&mut i, item);
     let (mut rhs, item_origin, line_entry) =
         pattern_nud_item_normalized(i.rb(), item_origin, line_entry, fence, local_stops);
+    // §3b.3. A bare spread discards the rest. Only this list's own
+    // separator or close permits omission, not EOF or an outer fence.
+    if !rhs.payload_view().is_boundary()
+        && matches!(
+            token_kind(&rhs),
+            Some(TokenKind::Comma | TokenKind::RBracket)
+        )
+    {
+        completion.native = PatternCompletion::Complete;
+        i.state.finish_node();
+        return complete(handoff(rhs), line_entry);
+    }
     let rhs_baseline = delimited_baseline(baseline, rhs.leading_view());
     if !rhs.payload_view().is_boundary() && !is_carried_caller_close(caller_closes, &rhs) {
         rhs.emit_all_remaining_leading(&mut *i.state);

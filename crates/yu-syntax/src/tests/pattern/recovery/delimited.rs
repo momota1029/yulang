@@ -17,18 +17,6 @@ fn delimited_missing_slots_preserve_direct_cst_owners() {
                 PatternCompletion::Incomplete,
             ),
             (
-                "[..]",
-                3,
-                SyntaxKind::Pattern,
-                PatternCompletion::Incomplete,
-            ),
-            (
-                "[..,a]",
-                3,
-                SyntaxKind::Pattern,
-                PatternCompletion::Incomplete,
-            ),
-            (
                 "{,a}",
                 1,
                 SyntaxKind::RecordPattern,
@@ -146,10 +134,7 @@ fn delimited_missing_close_order_follows_nested_cst_order() {
                 "({a:",
                 vec![fact(false, 4..4), fact(false, 4..4), fact(false, 4..4)],
             ),
-            (
-                "{a:[..,",
-                vec![fact(false, 6..6), fact(false, 7..7), fact(false, 7..7)],
-            ),
+            ("{a:[..,", vec![fact(false, 7..7), fact(false, 7..7)]),
         ] {
             let fresh = checked(
                 source,
@@ -508,6 +493,10 @@ fn delimited_accepted_layout_spread_and_default_controls_add_no_records() {
         "[a,]",
         "[a\nb]",
         "[..a, b, ..c]",
+        "[..]",
+        "[.., a]",
+        "[a, ..]",
+        "[a, .. , b]",
         "[\n  a\n  ..b\n]",
         "{}",
         "{a,}",

@@ -11,11 +11,12 @@ empty form と trailing separator を含め、通常の Pattern item と spread 
 ```text
 ListPattern := LBracket OpeningTrivia [ ListPatternItem { ListPatternSeparator ListPatternItem } [ ListPatternSeparator ] ] RBracket
 ListPatternItem := Pattern@Lowest | ListPatternSpreadItem
-ListPatternSpreadItem := DotDot G* Pattern@Lowest
+ListPatternSpreadItem := DotDot [ G* Pattern@Lowest ]
 ListPatternSeparator := ExplicitCommaBoundary | ImplicitNewlineBoundary(list_pattern_base)
 ```
 
 `..tail` と `.. tail` は spread item である。
+`[.., last]`や`[first, ..]`のように、コンマまたは閉じ括弧`]`の直前では`..`の右辺を省略できる。
 `...` と `..+` は `DotDot` と別の token に分割しない。
 semicolon は ListPattern separator ではない。
 `OpeningTrivia` と base snapshot は、[Pattern core](pattern-core.md)の定義を使う。
@@ -33,7 +34,7 @@ nested Pattern の recovery はその owner node を保ち、list の recovery �
 
 direct Rowan CST は、外側の `Pattern` の下に `ListPattern` を置く。
 `ListPattern` は `LBracket`、`RBracket`、source の comma と trivia、通常の子 `Pattern`、`ListPatternSpreadItem` を含む。
-各 spread node は `DotDot` と RHS の Pattern を含む。
+各 spread node は`DotDot`を含む。右辺を書いた場合は、そのPatternも含む。
 
 separator となる newline は list の子の間の source trivia のままである。
 CST は、その newline や source にない separator の node を作らない。
@@ -41,7 +42,8 @@ CST は、その newline や source にない separator の node を作らない
 ## 5. recovery topology
 
 通常の item がなければ、list-item slot に zero-width の `Missing` を 1 個置く。
-spread RHS がなければ、既存の `ListPatternSpreadItem` 内に `Missing` を 1 個置く。
+`..`の直後がコンマまたは閉じ括弧`]`なら、そこでspread itemが完結する。
+ファイル末尾や外側の境界で右辺が欠けたときは、`ListPatternSpreadItem`内に`Missing`を1個置く。
 comma と close は list owner のまま残る。
 
 同一行に次の item が隣接すれば、zero-width の missing separator を 1 個置き、その item で retry する。
