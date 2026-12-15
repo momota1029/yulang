@@ -38,7 +38,7 @@ progress, and unconditional whereAccessible remain open.
 
 ## Exact declaration and source fixtures
 
-[GeneralNominalProvenanceDeclarations](../../lean/Yulang/GeneralNominalProvenanceDeclarations.lean)
+[GeneralNominalProvenanceDeclarations](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalProvenanceDeclarations.lean)
 uses role IDs P=0, W=1, G=2, C=3, D=4, Extract=5, with arities 3/3/3/2/2/1.
 Constructor IDs list=0, box=1, int=2 are distinct. W/G expose out; C/D/Extract
 expose item. The carrier represents all clauses and equations; no declaration
@@ -46,7 +46,7 @@ is replaced by an ad-hoc classifier. Registry Checked includes output-only
 scoping, normalization/count checks and StableSmaller for every finite capture.
 
 The source in
-[GeneralNominalProvenanceSource](../../lean/Yulang/GeneralNominalProvenanceSource.lean)
+[GeneralNominalProvenanceSource](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalProvenanceSource.lean)
 is exactly:
 
 ~~~text
@@ -81,7 +81,7 @@ module or execution certificate exists for it.
 
 ## Additive value support and its scope
 
-[GeneralNominalValueSupport](../../lean/Yulang/GeneralNominalValueSupport.lean)
+[GeneralNominalValueSupport](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalValueSupport.lean)
 defines ProperWaiting as an unresolved waiting path containing at least one
 actual generation edge. Waiting before/after that edge may use aliases; paths
 stop at discharged demands. The added Need is indexed by both the producer
@@ -148,14 +148,14 @@ tracked source. It does not prove a certified refresh exists.
 
 ## Transition integration and regressions
 
-[GeneralNominalValueSteps](../../lean/Yulang/GeneralNominalValueSteps.lean)
+[GeneralNominalValueSteps](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalValueSteps.lean)
 strengthens only the installation support guard. It retains all old installed
 support alternatives, including alternatives not certified by the new Grounded;
 future use must pass the new guard. Ordinary equations, named-output merges,
 K2, and administrative updates are unchanged. The model law is inherited via
 an exact embedding into downstream Step. Formation contains no new budget.
 
-[GeneralNominalValueExamples](../../lean/Yulang/GeneralNominalValueExamples.lean)
+[GeneralNominalValueExamples](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalValueExamples.lean)
 proves actual new-relation installations for Display(list int), Wrap(list int),
 and the previous three-role P→Container→Wrap prefix. That prefix still blocks
 the unsupported downstream head. The earlier R first installation and refresh
@@ -174,14 +174,14 @@ support whose producer obligations all have AtDepth n. Depth zero means that
 all such producers are already discharged; empty source support also qualifies.
 It is independent of pool size and of which observation is cached.
 
-[GeneralNominalValueBudget](../../lean/Yulang/GeneralNominalValueBudget.lean)
+[GeneralNominalValueBudget](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalValueBudget.lean)
 proves persistence of semantic HeadSupported and of discharge through every
 actual update. Added facts only restrict every fixed support slice; the tracked
 source is unchanged. Packets, sites, and aliases persist. Consequently
 zero_depth_step and zero_depth_steps preserve this per-head bound through
 installations, merges, refreshes, equality feedback, and reobservation.
 
-[GeneralNominalValueObservation](../../lean/Yulang/GeneralNominalValueObservation.lean)
+[GeneralNominalValueObservation](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalValueObservation.lean)
 proves transport at arbitrary depths through certified observation-only views.
 ProperWaiting transports because the journal is fixed; every after-view need
 was already covered by the before-view's quantification over future views.
@@ -422,7 +422,7 @@ limits and documentation ledger; a truncated displayed theorem statement was
 corrected. No existing implementation file was edited.
 
 All new public theorems are listed in
-[the audit part](../../lean/Audit/GeneralNominalValueProvenance.lean).
+[the audit part](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalValueProvenance.lean).
 Development builds exposed ordinary elaboration errors; the final commands
 above pass. No full legacy audit, tools/verify-lean.sh, Rust/parser tests,
 source-inference producer, six-role execution, or unconditional budget was

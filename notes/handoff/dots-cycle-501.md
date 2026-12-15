@@ -16,35 +16,35 @@ C498 の 16 辺の明細を確認。今回の Audit 同士の import と削除�
 
 ## 検証した定理と用途
 
-- **G06 局所分類の健全性・完全性。** [サイトキーと実デコーダ](../../lean/Yulang/GeneralDeclarativeI65I74G06SiteKeyAvailability501.lean)。
+- **G06 局所分類の健全性・完全性。** [サイトキーと実デコーダ](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06SiteKeyAvailability501.lean)。
   同じサイトキーなら、別の問題添字のサイト同士でもキーに選ばれた where 引数の
   下端・中心・上端の三つの名前は等しい（フレーム同一や同じ意味とは言わない）。
   同じ固定問題と exact な独立入力で、同一キーを ready と delayed とする別々の
   witness が両方通ることはない。raw 根 K2 がなく、元サイトの許可と head/where 相関が
   あるとき、どちらかには通る witness がある。固定 G06 の支えであり選出ではない。
-- **支持の単調性と同じトークン。** [パケットと支持](../../lean/Yulang/GeneralDeclarativeI65I74G06PacketSupport501.lean)。
+- **支持の単調性と同じトークン。** [パケットと支持](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06PacketSupport501.lean)。
   同一 ordinary 状態で provenance を固定し、完了元を増やすなら裏づけ行は増える。
   同一問題・同一フレーム reader と exact な新旧支持表では、同じパケットの ready は
   前から後へ、delayed は後から前へ保たれる。相関まで実際に読めた元フレームに限り、
   パケットは該当下端に裏づけのある constructor があれば ready、なければ delayed。
   未読や相関失敗をそのまま保留とは扱わない。正の不一致 reader は後者へ流入しない。
-- **どの完了元を使ったかの健全性・完全性。** [有限経路](../../lean/Yulang/GeneralDeclarativeI65I74G06FiniteOwnerRoute501.lean)
-  と[同じパケットの変化](../../lean/Yulang/GeneralDeclarativeI65I74G06LiteralOwnerTransition501.lean)。
+- **どの完了元を使ったかの健全性・完全性。** [有限経路](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06FiniteOwnerRoute501.lean)
+  と[同じパケットの変化](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06LiteralOwnerTransition501.lean)。
   元の alias 証明のうち相互 ordinary bounds は新たな完了を要求せず、支持つき
   方程式の正逆リンクと constructor 行にはそれぞれ独立に宣言された出典が必要。
   任意の provenance・下端・型タグについて、元の `Knows` は、必要元がすべて完了した
   有限経路があることと同値。provenance・問題・reader が同じ条件で同じトークンが
   delayed から ready に変わったなら、後で完了した経路内に、以前未完の元が
   少なくとも一つある。経路は一意・最小とは主張しない。
-- **有限段（補助）。** [個別](../../lean/Yulang/GeneralDeclarativeI65I74G06FiniteStage501.lean)・
-  [固定問題の一様版](../../lean/Yulang/GeneralDeclarativeI65I74G06UniformStage501.lean)。
+- **有限段（補助）。** [個別](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06FiniteStage501.lean)・
+  [固定問題の一様版](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06UniformStage501.lean)。
   固定した ordinary 入力・provenance の下で、完了元の単調な列とその合併にそれぞれ
   exact な支持表があるとする。合併で通る同じ ready パケットはある有限段以降ずっと通る。
   元フレームまで読めた断片で合併の delayed は全有限段の delayed と同値。
   さらに読み取り関数も固定すれば、一つの有限段以降は、旧レーンを含む envelope の
   全パケットの値が合併時と点ごとに一致する。有限な ordinary 行の各支持がある有限段で
   つくことによるもので、sibling 更新や実行時の停止性の主張ではない。
-- **変化回数の上界（補助）。** [支持行の長さ](../../lean/Yulang/GeneralDeclarativeI65I74G06ChangeBudget501.lean)。
+- **変化回数の上界（補助）。** [支持行の長さ](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06ChangeBudget501.lean)。
   同一 ordinary 入力で裏づけ行が増えると、そのリストは元のリストの部分列として伸びる。
   reader を固定すれば、どれかの実パケットの採否が変わった段では支持行数が厳密に増える。
   任意の有限区間 `0..n-1` における観測変化の回数と最初の支持行数の和は、
@@ -53,19 +53,19 @@ C498 の 16 辺の明細を確認。今回の Audit 同士の import と削除�
 
 ## 実例と制約
 
-- [二所有者の監査](../../lean/Audit/Cycle501I74G06PairedOwnerMatrix.lean)と
-  [経路の監査](../../lean/Audit/Cycle501I74G06PairedOwnerRoute.lean)。
+- [二所有者の監査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle501I74G06PairedOwnerMatrix.lean)と
+  [経路の監査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle501I74G06PairedOwnerRoute.lean)。
   前回の実 record / native 混合フレームとパケットに対し、すでに ordinary 状態にある
   alias を出典 77、別の constructor 行を 88 として独立の支持を設定した。
   どちらかだけでは保留、両方のときだけ ready。全ての release リストで、
   77・88 の所属だけが結果を決める（順序・重複・他の ID は無関係）。
   具体経路は `[88,77]` で、任意の後段完了経路にも両方必要。
   これらは独立に供給された完了の試験で、完了が発行されることの実装ではない。
-- [再符号化の監査](../../lean/Audit/Cycle501I74G06LiteralReencoding.lean)。
+- [再符号化の監査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle501I74G06LiteralReencoding.lean)。
   元サイトとパケット内ローカルデータが同じなら、原票の符号だけを変えられる。
   同じ許可範囲を持つ新 reader でも、古いトークンをそのまま渡すと ready も delayed も
   拒否される実例を確認した。
-- [normal の境界監査](../../lean/Audit/Cycle501I74G06NormalBoundBoundary.lean)。
+- [normal の境界監査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle501I74G06NormalBoundBoundary.lean)。
   同じ未完了 alias 行と著者の int 行でも、相互 normal bound が既にある場合だけ、
   完了元が空の別経路により読める。投影は Equation を絞り normal 自体は変えない。
   これは既存の入力モデルの境界の例で、実 compiler の誤りを観測したものではない。

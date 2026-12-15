@@ -33,7 +33,7 @@ This continues the correction in
 
 ### Head applicability
 
-[GeneralNominalCenteredHeadCandidates](../../lean/Yulang/GeneralNominalCenteredHeadCandidates.lean)
+[GeneralNominalCenteredHeadCandidates](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredHeadCandidates.lean)
 defines `inputs root` by preserving identity, role and unnamed intervals and
 erasing the output-request list. `Prepared` is the existing `HeadReady` applied
 to that input projection: metadata, linked inputs, fresh allocation, a finished
@@ -57,7 +57,7 @@ claim arbitrary changes to the whole state leave matching unchanged.
 
 ### Retaining the entire class's requests
 
-[GeneralNominalCenteredHeadOutputs.requests](../../lean/Yulang/GeneralNominalCenteredHeadOutputs.lean)
+[GeneralNominalCenteredHeadOutputs.requests](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredHeadOutputs.lean)
 collects the output lists of **all registered raw sites** whose occurrence
 identities are in the focus's alias class. A membership test, not a positional
 zip/intersection of two lists, determines retention. Duplicates are harmless
@@ -278,7 +278,7 @@ and the remaining V6 bridges above are definitions or future proof work, not
 assumptions of a claimed complete composition.
 
 The exact declaration inventory is the dedicated
-[audit file](../../lean/Audit/GeneralNominalCenteredHead.lean): 44 theorem checks,
+[audit file](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalCenteredHead.lean): 44 theorem checks,
 with dependencies contained in `propext`, `Classical.choice`, and `Quot.sound`.
 Final commands and exit codes from the repository root:
 

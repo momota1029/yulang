@@ -8,7 +8,7 @@
 - **入口の健全性と完全性**：`concrete_g06_local_entry_has_exact_original_wire_iff499` と `concrete_g06_local_entry_retains_original_where_meaning_in_each_fit499`。独立な前提のもと、有限証拠を伴う受理は元の局所的意味と同値で、任意の同じ状態の適合モデルで元の節を保つ。旧 Flat481 を変えず、新側では本物の根 K2 が不正な物理表より先に判定される。
 - **限界**：ここで閉じたのは固定命題の局所成分。固定 `G06Goal` の型はそのまま、ひとまとめの定理化は次の検証に残した。準備完了は選ばれた元引数の下端の話で、候補の選出や子の実際の発行までは言わない。
 
-主なソース: [元の where の検査](../../lean/Yulang/GeneralDeclarativeI65I74G06RecursiveNatClause499.lean)、[宣言型の出典と比較](../../lean/Yulang/GeneralDeclarativeI65I74G06ModeWindow499.lean)、[相関の完全な有限検査](../../lean/Yulang/GeneralDeclarativeI65I74G06ExactSourceNat499.lean)、[実入口](../../lean/Yulang/GeneralDeclarativeI65I74G06ConcreteEntry499.lean)、[実例と誤った証拠の回帰検査](../../lean/Audit/Cycle499I74G06ConcreteWhereExample.lean)。
+主なソース: [元の where の検査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06RecursiveNatClause499.lean)、[宣言型の出典と比較](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06ModeWindow499.lean)、[相関の完全な有限検査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06ExactSourceNat499.lean)、[実入口](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06ConcreteEntry499.lean)、[実例と誤った証拠の回帰検査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle499I74G06ConcreteWhereExample.lean)。
 
 ## Authority and scope
 

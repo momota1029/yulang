@@ -44,7 +44,7 @@ example は検証用の別作業領域だけ。実際の `parse_file` を呼び�
 
 次周は I-112 の G13/G14/G20/G21 を一つの修理段として、新しい固定命題と全前提に届く実例を出す。G16 の二経路 fixture もこの境界へ接続する。旧命題は変更しない。3周で未完なら残りを名前つきで記録してから S1 の元位置 tape に戻る。今回固定した最終 Prop は書き換えない。
 
-[goal]: ../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Goal570.lean
-[positive]: ../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Positive570.lean
-[audit]: ../../lean/Audit/Cycle570SurfaceA1FixedGoal.lean
+[goal]: https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Goal570.lean
+[positive]: https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Positive570.lean
+[audit]: https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle570SurfaceA1FixedGoal.lean
 [design]: ../design/dots-cycle-570-surface-a1-fixed-goal.md

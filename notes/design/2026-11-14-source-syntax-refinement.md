@@ -11,7 +11,7 @@ diagnostic, language rule, or centered-boundary definition is changed.
 
 ## 1. Exact source extraction
 
-[GeneralNominalRequestTemplates.lean](../../lean/Yulang/GeneralNominalRequestTemplates.lean)
+[GeneralNominalRequestTemplates.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalRequestTemplates.lean)
 proves the exact handoff proposition:
 
 ```lean
@@ -24,7 +24,7 @@ the actual retained empty-record primitive key and the retained field keys;
 the template has one distinct variable at each constructor position. Neither
 covered request syntax nor covered associated RHS syntax is assumed.
 
-[GeneralNominalRequestCanonical.lean](../../lean/Yulang/GeneralNominalRequestCanonical.lean)
+[GeneralNominalRequestCanonical.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalRequestCanonical.lean)
 proves the other exact handoff proposition:
 
 ```lean
@@ -37,7 +37,7 @@ Normalization establishes enough record-field uniqueness for every test
 that translation actually emits. It does not assert that every normalized
 source pattern is covered or has a successful recipe.
 
-[GeneralNominalRegistrySourceTemplates.lean](../../lean/Yulang/GeneralNominalRegistrySourceTemplates.lean)
+[GeneralNominalRegistrySourceTemplates.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalRegistrySourceTemplates.lean)
 uses `SchemaVocabulary.generated_vocabulary`, `packet_vocabulary`, and
 `SchemaBudget.request_menu` to obtain finite registry source keys, constructor
 templates, and canonical packet schema tests. These theorems impose no new
@@ -45,7 +45,7 @@ restriction on a Checked registry.
 
 ## 2. Coarse trusted models and actual trace metadata
 
-[GeneralNominalCommonTrustedLedger.lean](../../lean/Yulang/GeneralNominalCommonTrustedLedger.lean)
+[GeneralNominalCommonTrustedLedger.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCommonTrustedLedger.lean)
 proves `trusted_append`: two trusted derivations can be replayed into one
 trusted ledger. Output certificates retain their exact substitutions and
 literal earlier-binder membership. Every model of the larger ledger is a
@@ -58,7 +58,7 @@ possible alternative readback tree. It does not establish `TrustedInputs`.
 replacement must hold under the same coarse model predicate. A replacement
 valid only in actual current models cannot be passed to this theorem.
 
-[GeneralNominalReachableSchemas.lean](../../lean/Yulang/GeneralNominalReachableSchemas.lean)
+[GeneralNominalReachableSchemas.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalReachableSchemas.lean)
 proves that actual reachable models satisfy all recorded facts, and therefore
 every trusted ledger. A reachable actual model also witnesses inhabitation
 of every such coarse trusted model predicate. Reachable output facts retain
@@ -72,7 +72,7 @@ premise from packet settlement.
 
 ## 3. Simultaneous capture reconciliation
 
-[GeneralNominalCaptureComparison.lean](../../lean/Yulang/GeneralNominalCaptureComparison.lean)
+[GeneralNominalCaptureComparison.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCaptureComparison.lean)
 proves a uniform comparison for canonical, vocabulary-bounded finite trees
 over the surviving holes. The trees must denote equivalent values under one
 fixed inhabited model predicate. The conclusion is either:
@@ -88,7 +88,7 @@ a suitable common lower presentation. This branch does not turn an opaque
 recursive value into a finite closed type. If the leaf is absent, the
 comparison yields a genuine global replacement.
 
-[GeneralNominalCaptureRefinement.lean](../../lean/Yulang/GeneralNominalCaptureRefinement.lean)
+[GeneralNominalCaptureRefinement.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCaptureRefinement.lean)
 reifies each replacement with the source templates and repeats comparison
 by induction on the surviving-hole count. `reconcile` handles a finite list
 of equivalent captures. It produces a `Refinement`, not a mass-minimal choice
@@ -107,7 +107,7 @@ operations.length + after.holes.length = before.holes.length
 Every operation is applied globally, in the same order, to the journal and
 all represented-origin readbacks.
 
-[GeneralNominalCaptureFamilies.lean](../../lean/Yulang/GeneralNominalCaptureFamilies.lean)
+[GeneralNominalCaptureFamilies.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCaptureFamilies.lean)
 extends this construction to any finite family of capture groups.
 `reconcile_groups` preserves earlier common presentations while reconciling
 later groups. `reconcile_journal` returns the refinement, a valid inventory,
@@ -120,7 +120,7 @@ still have to be extracted from actual reports.
 
 ## 4. Concrete child-label extension
 
-[GeneralNominalPacketChildLabels.lean](../../lean/Yulang/GeneralNominalPacketChildLabels.lean)
+[GeneralNominalPacketChildLabels.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalPacketChildLabels.lean)
 proves that equal allocated child occurrences within one packet come from
 the same clause. The proof uses allocator injectivity and the declaration's
 checked clause-ID uniqueness.
@@ -142,7 +142,7 @@ key do not by themselves imply equality with a historical source label.
 
 ## 5. Initialization and inconsistent states
 
-[GeneralNominalSourceInitialization.lean](../../lean/Yulang/GeneralNominalSourceInitialization.lean)
+[GeneralNominalSourceInitialization.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSourceInitialization.lean)
 constructs a valid initial inventory and journal with exactly the original
 frontier hole range. Each root label is the indexed source leaf for its lower
 endpoint; this is the point input under Class P's PointSource premise. No

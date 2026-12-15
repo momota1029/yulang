@@ -24,7 +24,7 @@ I-112 に従い、実 seed、再帰 Keep、選出が保留の再帰 ShowPack、�
 
 ## 次周の UTF-8 窓の補助検証
 
-[独立の byte preflight](../../lean/Audit/Cycle575I111S2ByteWindowPreflight.lean) で、元の正確な全範囲の bytes が prefix・token・suffix の連結なら、元に対する prefix の UTF-8 byte 数からの切出しがその token と一致することを証明。末尾 token の場合も確認した。Bool の source spelling 照合に使う String 版と、直前に多バイト文字を置いた実 byte 対照も通過。この補助だけで `SourceSpelling` から一般の typed prefix を構築・証明したとは数えない。
+[独立の byte preflight](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle575I111S2ByteWindowPreflight.lean) で、元の正確な全範囲の bytes が prefix・token・suffix の連結なら、元に対する prefix の UTF-8 byte 数からの切出しがその token と一致することを証明。末尾 token の場合も確認した。Bool の source spelling 照合に使う String 版と、直前に多バイト文字を置いた実 byte 対照も通過。この補助だけで `SourceSpelling` から一般の typed prefix を構築・証明したとは数えない。
 
 ## 次周の組立順（設計、未実装）
 

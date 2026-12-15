@@ -215,7 +215,7 @@ lake build --wfail
 lake env lean Audit/GeneralNominalCenteredHeadMatCanonicalClosure.lean
 ```
 
-The [new audit](../../lean/Audit/GeneralNominalCenteredHeadMatCanonicalClosure.lean)
+The [new audit](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalCenteredHeadMatCanonicalClosure.lean)
 lists every public theorem in the eleven new modules: **120**, with no missing
 or duplicate entries. Reported dependencies are limited to `propext`,
 `Classical.choice`, and `Quot.sound`; two theorems have no dependencies.

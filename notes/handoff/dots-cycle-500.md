@@ -12,7 +12,7 @@
 なしで `work/dots-main` を継続した。G05 と同様に、目標の宣言には手を加えず、
 必要な補題を別定理に組み立てた。
 
-[`fixed_g06_goal_holds_with_the_original_concrete_dispatcher500 : G06Goal`](../../lean/Yulang/GeneralDeclarativeI65I74G06FixedGoal500.lean)
+[`fixed_g06_goal_holds_with_the_original_concrete_dispatcher500 : G06Goal`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06FixedGoal500.lean)
 は任意の `FullProblem` に前回の実入口を一つ選ぶ。旧 Flat481 の振る舞いを
 全て保ち、二方向の混線を拒否。新レーンの raw 根 K2 の同値・優先は物理表や
 独立 reader の仮定なし。残りには固定命題の独立な元フレーム許可、正の型付き
@@ -23,25 +23,25 @@
 
 ## 検証した実例と補助定理
 
-- [mixed frame 回帰](../../lean/Audit/Cycle500I74G06MixedFrame.lean)では、role 7 の開いた
+- [mixed frame 回帰](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle500I74G06MixedFrame.lean)では、role 7 の開いた
   record と宣言済みの行共変・値不変 head を同じ元フレームに置き、role 8 の
   第二 where 引数を実際に読む。別々の authored 上下端と全 issuer を保った同じ
   packet は、owner 77 の前後でそれぞれ遅延と準備完了だけを受理。誤 issuer、
   欠けた cross atom、欠けた native binding atom を拒否する。それぞれ同じ
   報告 key と where の読みを保ち、不合格箇所は出典・比較・束縛に切り分けた。
-  [実適合モデル](../../lean/Audit/Cycle500I74G06MixedFrameFit.lean)で元 where 証拠も確認した。
-- [正の型付き不一致](../../lean/Audit/Cycle500I74G06TypedConflict.lean)では、実 string 行と
+  [実適合モデル](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle500I74G06MixedFrameFit.lean)で元 where 証拠も確認した。
+- [正の型付き不一致](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle500I74G06TypedConflict.lean)では、実 string 行と
   literal int の要求の不一致を、元候補・実 center・正しい型タグ・行の根拠・
   すべての適合モデルでの head 不可能性から独立に構成。正しい完了後だけ受理し、
   違う型タグ・位置・トークンを拒否。元フレーム reader の成功は必要ない。
-- [独立入力の再符号化](../../lean/Yulang/GeneralDeclarativeI65I74G06SourceViewInvariance500.lean):
+- [独立入力の再符号化](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06SourceViewInvariance500.lean):
   同じ元状態・根拠付き行・許可・衝突意味なら、異なる正確な reader/表でも
   有限 witness が存在する報告は同じ。reader 自体が同じなら、同じ packet の
   採否も表の表示に依存しない。
-- [raw graph の読取り範囲](../../lean/Yulang/GeneralDeclarativeI65I74G06RawFootprint500.lean):
+- [raw graph の読取り範囲](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06RawFootprint500.lean):
   元の式行と有向 bound 生成辺が同じなら raw K2 と同じ表での constructor 既知検査は同じ。
   上の回帰の native 変更はその両者を変えない。
-- [受理したトークンと同じモデル](../../lean/Yulang/GeneralDeclarativeI65I74G06FixedReceiptModel500.lean):
+- [受理したトークンと同じモデル](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G06FixedReceiptModel500.lean):
   ready/delayed の受理に使った元フレームを一つ読み戻し、任意の適合モデルでその
   同じフレームの全 head と where の意味を得る。後から同じ key の別サイトを選ばない。
 

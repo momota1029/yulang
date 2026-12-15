@@ -20,7 +20,7 @@ replacement retain their old transitions and full model sets.
 The owner chose downstream deferral, not declaration rejection and not a rule
 that every provisional producer must already be discharged. The implementation
 uses the following executor-independent predicates in
-[GeneralNominalDownstreamSupport](../../lean/Yulang/GeneralNominalDownstreamSupport.lean):
+[GeneralNominalDownstreamSupport](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalDownstreamSupport.lean):
 
 - `Available state identity test` is the existing `HeadSupported` predicate with
   every stored dependency enabled. `pool_exact` proves that its model slice is
@@ -67,7 +67,7 @@ cut and alias behavior.
 
 ## New proof contribution toward L5
 
-[GeneralNominalDownstreamDepth](../../lean/Yulang/GeneralNominalDownstreamDepth.lean)
+[GeneralNominalDownstreamDepth](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalDownstreamDepth.lean)
 proves that the inductive support certificate has a finite natural depth at each
 fixed snapshot. This is nontrivial because `Need` quantifies over potentially
 infinitely many certified observation contexts.
@@ -114,7 +114,7 @@ a new infinite execution or a new semantic question.
 | Wrap/Container/P downstream chain | Concrete inhabited, exact-model journal; Wrap capture/child identities; cut-model necessity; exclusion of the first P/W decisions at source 2 | The complete P,C,W SourceFormed prefix is not yet constructed; see certificate below |
 
 The last regression uses
-[GeneralNominalDownstreamSiblingFixture](../../lean/Yulang/GeneralNominalDownstreamSiblingFixture.lean).
+[GeneralNominalDownstreamSiblingFixture](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalDownstreamSiblingFixture.lean).
 Its `PrefixCertificate state` exposes, rather than assumes silently, the facts
 needed at the first downstream expansion: the original source context,
 unresolved Wrap and its Container child, their unresolved waiting path, the
@@ -166,7 +166,7 @@ source rank, finite-basis field, or declaration restriction is inserted.
 
 ## V5 bridge count: six of fourteen unconditional
 
-[GeneralNominalDownstreamObligations.Remaining](../../lean/Yulang/GeneralNominalDownstreamObligations.lean)
+[GeneralNominalDownstreamObligations.Remaining](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalDownstreamObligations.lean)
 has exactly eight fields. Its composition theorem fills the other six using
 proved laws of this boundary, not caller-supplied replacements.
 

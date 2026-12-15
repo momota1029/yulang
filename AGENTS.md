@@ -12,8 +12,8 @@ Yulang3 の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) �
   [RecursiveExecution.sound](lean/Yulang/RecursiveExecution.lean) は解決済みの核を扱う。
   ソース全体と Rust の対応には未証明の部分がある。核を Lean と文書で先に定め、そこから実装を導く。
   機能を実装するときは、核での扱いも一緒に書く。
-- [証明の依存と監査への影響](notes/verification/2026-12-16-proof-inventory/README.md) を参照。
-  §6 からたどれないモジュールも既定ビルドや監査に入る。過去の検証記録と現行の CI を区別する。
+- [旧証明の退避と取り出し方](lean/ARCHIVE.md) を参照。2026-11〜12 の旧研究と個別監査は
+  退避前の `972ef645e` にそろっている。過去の検証記録と現行の CI を区別する。
 - 開発先は `dev`。取り込みは fast-forward とし、push の依頼があるときは
   `git push origin HEAD:refs/heads/dev` を使う。`main` の同期は持ち主が行う。
   自分の変更だけをパス指定で stage する。[Git の規則](rules/git-concurrency.md) を参照。

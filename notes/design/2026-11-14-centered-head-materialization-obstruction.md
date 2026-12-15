@@ -68,7 +68,7 @@ into class effects alone cannot supply the missing child materialization fact.
 
 The new modules share the prefix `GeneralNominalCenteredHeadStepMaterialization`.
 All public theorem names are listed in the accompanying
-[audit](../../lean/Audit/GeneralNominalCenteredHeadStepMaterialization.lean).
+[audit](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalCenteredHeadStepMaterialization.lean).
 
 | Module suffix | Principal results |
 | --- | --- |

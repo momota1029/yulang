@@ -1,6 +1,6 @@
 # cycle 563: G07 / G08 の元資料の生産目標を固定
 
-I-109 段4、固定周（1 / 3）。[OriginalG07G08SupplyGoal563 : Prop](../../lean/Yulang/GeneralDeclarativeI65I74OriginalG07G08SupplyGoal563.lean) を、元の `G07OriginalSplitSourceProducer517 ∧ G08OriginalCatalogueProducer522` のまま固定。新規 goal blob `e595aff9d32cbda2527736aadc8462432f5447d2`、固定 commit `46b752fef73fdf2dbe56e55523f24b01f87962ac`。[定義の目標の読み方](../design/dots-cycle-563-original-g07-g08-supply.md)。
+I-109 段4、固定周（1 / 3）。[OriginalG07G08SupplyGoal563 : Prop](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74OriginalG07G08SupplyGoal563.lean) を、元の `G07OriginalSplitSourceProducer517 ∧ G08OriginalCatalogueProducer522` のまま固定。新規 goal blob `e595aff9d32cbda2527736aadc8462432f5447d2`、固定 commit `46b752fef73fdf2dbe56e55523f24b01f87962ac`。[定義の目標の読み方](../design/dots-cycle-563-original-g07-g08-supply.md)。
 
 ## 固定した量化
 

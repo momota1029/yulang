@@ -1,6 +1,6 @@
 # C567 / I-109 固定 5 段の受入再検査
 
-I-109 は更新されておらず、追加段は開始していない。C557/559/561/563/565 で固定した各 Prop の本文・Git blob が固定時と C566 完了点で全て同一。C558/560/562/564/566 の証明を [独立の照合](../../lean/Audit/Cycle567I109Acceptance.lean) の同一 Lean 環境で合わせ、全5命題および既存の C507 と合わせた SourceSupply522 を確認した。[使える前提と残る接続](../design/dots-cycle-567-i109-acceptance-map.md) に表を置いた。C551 の当時の一覧と本体は編集していない。
+I-109 は更新されておらず、追加段は開始していない。C557/559/561/563/565 で固定した各 Prop の本文・Git blob が固定時と C566 完了点で全て同一。C558/560/562/564/566 の証明を [独立の照合](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle567I109Acceptance.lean) の同一 Lean 環境で合わせ、全5命題および既存の C507 と合わせた SourceSupply522 を確認した。[使える前提と残る接続](../design/dots-cycle-567-i109-acceptance-map.md) に表を置いた。C551 の当時の一覧と本体は編集していない。
 
 - 固定範囲の未達はない。ただし全宣言・全 lowering・全 M1 の健全性／完全性／主型性ではない。GD₁ の有限断片、G04 の古典的 Bool 証人と実行時の独立 signed continuation、元 tape と同じ TypedInput の対応、G07 の古典的な共有供給と G08 の有限 catalogue を別々に記録した。
 - 旧 C566 の実 ordinary 例を再実行。before／片方向のみ／二方向の実 after の正の結果はそれぞれ `[true,false,false,false]`、`[true,false,false,false]`、`[true,true,false,false]`。元子1の検査結果は `some (true,[10,5,4])`。C562 の保留と grant、C564 の同じ元 where と二つの B6 の対照も参照・公理照会。いずれも G03b を言語上の負判定へ拡張しない。

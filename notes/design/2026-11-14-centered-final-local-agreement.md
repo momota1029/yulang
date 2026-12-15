@@ -70,7 +70,7 @@ The exact new conditional result is
 `GeneralNominalCenteredFixedChoice.canonicalLocalOrder_of_packet_free_choice`.
 Its sole global premise is
 `GeneralNominalCenteredFixedChoice.PacketFreeExitChoiceAgreement roles`, defined
-in [the new module](../../lean/Yulang/GeneralNominalCenteredFixedChoice.lean).
+in [the new module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredFixedChoice.lean).
 `canonicalLocalOrder_iff_packet_free_choice` proves equivalence, not merely
 sufficiency. The premise retains checkedness, registry reordering, and shared
 reachability; adds registry inequality, an empty packet journal, and an enabled

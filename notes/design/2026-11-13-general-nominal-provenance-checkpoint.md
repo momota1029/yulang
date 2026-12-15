@@ -247,7 +247,7 @@ configuration changes, exact public-theorem/audit coverage, and valid note links
 
 Added: eight Lean modules listed in the
 [module guide](2026-11-13-general-nominal-provenance-checkpoint-module-guide.md),
-[one audit part](../../lean/Audit/GeneralNominalProvenanceCheckpoint.lean), this
+[one audit part](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalProvenanceCheckpoint.lean), this
 note and the guide. Changed: eight appended imports in Yulang.lean, the Item 4l
 pointer in the main boundary note, and design INDEX entries. No commits, pushes,
 or git ref changes were made.

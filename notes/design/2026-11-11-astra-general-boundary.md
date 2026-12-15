@@ -4504,17 +4504,17 @@ New implementation and proof modules:
 
 - [`GeneralNominalCaptureMerges.lean`](../../lean/Yulang/GeneralNominalCaptureMerges.lean)
 - [`GeneralNominalMaterialization.lean`](../../lean/Yulang/GeneralNominalMaterialization.lean)
-- [`GeneralNominalMixedCandidateExample.lean`](../../lean/Yulang/GeneralNominalMixedCandidateExample.lean)
+- [`GeneralNominalMixedCandidateExample.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalMixedCandidateExample.lean)
 - [`GeneralNominalMixedExamples.lean`](../../lean/Yulang/GeneralNominalMixedExamples.lean)
 - [`GeneralNominalMixedRecurrence.lean`](../../lean/Yulang/GeneralNominalMixedRecurrence.lean)
-- [`GeneralNominalNonpointInspectionExamples.lean`](../../lean/Yulang/GeneralNominalNonpointInspectionExamples.lean)
+- [`GeneralNominalNonpointInspectionExamples.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalNonpointInspectionExamples.lean)
 - [`GeneralNominalRecursiveBoundary.lean`](../../lean/Yulang/GeneralNominalRecursiveBoundary.lean)
 - [`GeneralNominalRecursiveCandidates.lean`](../../lean/Yulang/GeneralNominalRecursiveCandidates.lean)
 - [`GeneralNominalRecursiveExamples.lean`](../../lean/Yulang/GeneralNominalRecursiveExamples.lean)
 - [`GeneralNominalRecursiveInspection.lean`](../../lean/Yulang/GeneralNominalRecursiveInspection.lean)
-- [`GeneralNominalRecursivePropagation.lean`](../../lean/Yulang/GeneralNominalRecursivePropagation.lean)
+- [`GeneralNominalRecursivePropagation.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalRecursivePropagation.lean)
 - [`GeneralNominalRecursiveRegressions.lean`](../../lean/Yulang/GeneralNominalRecursiveRegressions.lean)
-- [`GeneralNominalStructuralProjectionLaws.lean`](../../lean/Yulang/GeneralNominalStructuralProjectionLaws.lean)
+- [`GeneralNominalStructuralProjectionLaws.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalStructuralProjectionLaws.lean)
 - [`GeneralNominalUnaryCaptureFacts.lean`](../../lean/Yulang/GeneralNominalUnaryCaptureFacts.lean)
 
 Changed existing files: imports appended to `lean/Yulang.lean`; 116 dependency
@@ -5329,7 +5329,7 @@ Yulang.GeneralNominalSaturationExamples.pending_merge_output_equation : ∀
 
 Added modules:
 
-- [`GeneralNominalAssociatedDeterminationScope.lean`](../../lean/Yulang/GeneralNominalAssociatedDeterminationScope.lean)
+- [`GeneralNominalAssociatedDeterminationScope.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalAssociatedDeterminationScope.lean)
 - [`GeneralNominalDemandMerging.lean`](../../lean/Yulang/GeneralNominalDemandMerging.lean)
 - [`GeneralNominalProgressObstruction.lean`](../../lean/Yulang/GeneralNominalProgressObstruction.lean)
 - [`GeneralNominalRefinements.lean`](../../lean/Yulang/GeneralNominalRefinements.lean)
@@ -6301,19 +6301,19 @@ Yulang.GeneralNominalCycleDescent.root_edge_decreases : ∀ (state : Yulang.Gene
 
 Added modules:
 
-- [`GeneralNominalCapturedChildOrigins.lean`](../../lean/Yulang/GeneralNominalCapturedChildOrigins.lean)
-- [`GeneralNominalCycleBoundary.lean`](../../lean/Yulang/GeneralNominalCycleBoundary.lean)
-- [`GeneralNominalCycleDescent.lean`](../../lean/Yulang/GeneralNominalCycleDescent.lean)
-- [`GeneralNominalCycleEdges.lean`](../../lean/Yulang/GeneralNominalCycleEdges.lean)
-- [`GeneralNominalCycleHalting.lean`](../../lean/Yulang/GeneralNominalCycleHalting.lean)
-- [`GeneralNominalCycleInstallation.lean`](../../lean/Yulang/GeneralNominalCycleInstallation.lean)
-- [`GeneralNominalCycleK2.lean`](../../lean/Yulang/GeneralNominalCycleK2.lean)
-- [`GeneralNominalCycleReadback.lean`](../../lean/Yulang/GeneralNominalCycleReadback.lean)
-- [`GeneralNominalCycleRegressions.lean`](../../lean/Yulang/GeneralNominalCycleRegressions.lean)
-- [`GeneralNominalCycleSteps.lean`](../../lean/Yulang/GeneralNominalCycleSteps.lean)
-- [`GeneralNominalCycleSupport.lean`](../../lean/Yulang/GeneralNominalCycleSupport.lean)
-- [`GeneralNominalCycleWrapper.lean`](../../lean/Yulang/GeneralNominalCycleWrapper.lean)
-- [`GeneralNominalJointCandidates.lean`](../../lean/Yulang/GeneralNominalJointCandidates.lean)
+- [`GeneralNominalCapturedChildOrigins.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCapturedChildOrigins.lean)
+- [`GeneralNominalCycleBoundary.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleBoundary.lean)
+- [`GeneralNominalCycleDescent.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleDescent.lean)
+- [`GeneralNominalCycleEdges.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleEdges.lean)
+- [`GeneralNominalCycleHalting.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleHalting.lean)
+- [`GeneralNominalCycleInstallation.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleInstallation.lean)
+- [`GeneralNominalCycleK2.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleK2.lean)
+- [`GeneralNominalCycleReadback.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleReadback.lean)
+- [`GeneralNominalCycleRegressions.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleRegressions.lean)
+- [`GeneralNominalCycleSteps.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleSteps.lean)
+- [`GeneralNominalCycleSupport.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleSupport.lean)
+- [`GeneralNominalCycleWrapper.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleWrapper.lean)
+- [`GeneralNominalJointCandidates.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalJointCandidates.lean)
 
 Changed existing files: appended 13 imports to `lean/Yulang.lean`, appended
 96 public-theorem dependency print commands to `lean/Audit.lean`, and appended
@@ -7062,14 +7062,14 @@ Yulang.GeneralNominalReadbackCounterexample.endpoint_exact_readback_impossible :
 
 Added modules:
 
-- [`GeneralNominalAdministrativeProgress.lean`](../../lean/Yulang/GeneralNominalAdministrativeProgress.lean)
-- [`GeneralNominalCanonicalSiteObstruction.lean`](../../lean/Yulang/GeneralNominalCanonicalSiteObstruction.lean)
-- [`GeneralNominalCaptureAnchors.lean`](../../lean/Yulang/GeneralNominalCaptureAnchors.lean)
-- [`GeneralNominalCycleCompatibility.lean`](../../lean/Yulang/GeneralNominalCycleCompatibility.lean)
-- [`GeneralNominalProgressBoundary.lean`](../../lean/Yulang/GeneralNominalProgressBoundary.lean)
-- [`GeneralNominalReadbackCounterexample.lean`](../../lean/Yulang/GeneralNominalReadbackCounterexample.lean)
-- [`GeneralNominalSourceFormation.lean`](../../lean/Yulang/GeneralNominalSourceFormation.lean)
-- [`GeneralNominalSourceReadback.lean`](../../lean/Yulang/GeneralNominalSourceReadback.lean)
+- [`GeneralNominalAdministrativeProgress.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalAdministrativeProgress.lean)
+- [`GeneralNominalCanonicalSiteObstruction.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCanonicalSiteObstruction.lean)
+- [`GeneralNominalCaptureAnchors.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCaptureAnchors.lean)
+- [`GeneralNominalCycleCompatibility.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleCompatibility.lean)
+- [`GeneralNominalProgressBoundary.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalProgressBoundary.lean)
+- [`GeneralNominalReadbackCounterexample.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalReadbackCounterexample.lean)
+- [`GeneralNominalSourceFormation.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSourceFormation.lean)
+- [`GeneralNominalSourceReadback.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSourceReadback.lean)
 
 Changed existing files: appended eight imports to `lean/Yulang.lean`, appended
 57 public-theorem dependency print commands to `lean/Audit.lean`, and appended
@@ -8076,16 +8076,16 @@ Yulang.GeneralNominalFeedbackRegressions.distinct_nonpoint_merge_has_model : Yul
 
 Added modules:
 
-- [GeneralNominalFeedbackAdministrative.lean](../../lean/Yulang/GeneralNominalFeedbackAdministrative.lean)
-- [GeneralNominalFeedbackBoundary.lean](../../lean/Yulang/GeneralNominalFeedbackBoundary.lean)
-- [GeneralNominalFeedbackDescent.lean](../../lean/Yulang/GeneralNominalFeedbackDescent.lean)
-- [GeneralNominalFeedbackK2.lean](../../lean/Yulang/GeneralNominalFeedbackK2.lean)
-- [GeneralNominalFeedbackObstruction.lean](../../lean/Yulang/GeneralNominalFeedbackObstruction.lean)
-- [GeneralNominalFeedbackProgress.lean](../../lean/Yulang/GeneralNominalFeedbackProgress.lean)
-- [GeneralNominalFeedbackRefresh.lean](../../lean/Yulang/GeneralNominalFeedbackRefresh.lean)
-- [GeneralNominalFeedbackRegressions.lean](../../lean/Yulang/GeneralNominalFeedbackRegressions.lean)
-- [GeneralNominalFeedbackSites.lean](../../lean/Yulang/GeneralNominalFeedbackSites.lean)
-- [GeneralNominalFeedbackSteps.lean](../../lean/Yulang/GeneralNominalFeedbackSteps.lean)
+- [GeneralNominalFeedbackAdministrative.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackAdministrative.lean)
+- [GeneralNominalFeedbackBoundary.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackBoundary.lean)
+- [GeneralNominalFeedbackDescent.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackDescent.lean)
+- [GeneralNominalFeedbackK2.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackK2.lean)
+- [GeneralNominalFeedbackObstruction.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackObstruction.lean)
+- [GeneralNominalFeedbackProgress.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackProgress.lean)
+- [GeneralNominalFeedbackRefresh.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackRefresh.lean)
+- [GeneralNominalFeedbackRegressions.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackRegressions.lean)
+- [GeneralNominalFeedbackSites.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackSites.lean)
+- [GeneralNominalFeedbackSteps.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackSteps.lean)
 
 Existing changes are append-only: ten imports in `lean/Yulang.lean`, 118 public
 theorem dependency-print entries in `lean/Audit.lean`, and this Item 4d section.
@@ -12039,7 +12039,7 @@ names and local abbreviations are those of the linked modules; the Lean files
 contain every proof. Private calculation helpers are omitted. Every listed
 public theorem is covered by `lean/Audit/GeneralNominalSupport.lean`.
 
-`Yulang.GeneralNominalPacketSupport` — [module](../../lean/Yulang/GeneralNominalPacketSupport.lean)
+`Yulang.GeneralNominalPacketSupport` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalPacketSupport.lean)
 
 ```lean
 theorem private_exact (packet : Packet roles) (model : Assignment) :
@@ -12055,7 +12055,7 @@ theorem packet_exact (packet : Packet roles) (model : Assignment) : packet.Holds
 ```
 
 
-`Yulang.GeneralNominalSupport` — [module](../../lean/Yulang/GeneralNominalSupport.lean)
+`Yulang.GeneralNominalSupport` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupport.lean)
 
 ```lean
 theorem head_recorded (head : Head snapshot identity test observation) : Recorded snapshot observation
@@ -12113,7 +12113,7 @@ theorem unsupported_decision_defers (state : Tracked roles) (registry : Registry
 ```
 
 
-`Yulang.GeneralNominalSupportChoices` — [module](../../lean/Yulang/GeneralNominalSupportChoices.lean)
+`Yulang.GeneralNominalSupportChoices` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportChoices.lean)
 
 ```lean
 theorem filter_subset (list : List α) (test : α → Bool) : list.filter test ∈ subsets list
@@ -12160,7 +12160,7 @@ theorem merged_facts_exact (state : Tracked roles) (first last : GeneralNominalD
 ```
 
 
-`Yulang.GeneralNominalSupportSteps` — [module](../../lean/Yulang/GeneralNominalSupportSteps.lean)
+`Yulang.GeneralNominalSupportSteps` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportSteps.lean)
 
 ```lean
 theorem administrative_old (update : Administrative registry before focus after) :
@@ -12201,7 +12201,7 @@ theorem stable_committed {state : Tracked roles} (stable : Stable registry state
 ```
 
 
-`Yulang.GeneralNominalSupportBoundary` — [module](../../lean/Yulang/GeneralNominalSupportBoundary.lean)
+`Yulang.GeneralNominalSupportBoundary` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportBoundary.lean)
 
 ```lean
 theorem local_correspondence (registry : Registry) (state : Tracked roles) (root : Occurrence roles)
@@ -12276,7 +12276,7 @@ theorem whereAccessible_of_readback (registry : Registry) (checked : (boundary r
 ```
 
 
-`Yulang.GeneralNominalSupportGrowth` — [module](../../lean/Yulang/GeneralNominalSupportGrowth.lean)
+`Yulang.GeneralNominalSupportGrowth` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportGrowth.lean)
 
 ```lean
 theorem root_guard : PacketGuard start (packet 0) []
@@ -12322,7 +12322,7 @@ theorem no_modelwise_guarded_rank {Measure : Type u} (less : Measure → Measure
 ```
 
 
-`Yulang.GeneralNominalSupportInstallation` — [module](../../lean/Yulang/GeneralNominalSupportInstallation.lean)
+`Yulang.GeneralNominalSupportInstallation` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportInstallation.lean)
 
 ```lean
 theorem initial_selected_installation (registry : Registry) (context : GeneralNominalCandidates.Context)
@@ -12336,7 +12336,7 @@ theorem initial_selected_installation (registry : Registry) (context : GeneralNo
 ```
 
 
-`Yulang.GeneralNominalSupportExamples` — [module](../../lean/Yulang/GeneralNominalSupportExamples.lean)
+`Yulang.GeneralNominalSupportExamples` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportExamples.lean)
 
 ```lean
 theorem all_source_decisions (root : Occurrence roles) (arguments : ∀ index, root.demand.arguments index = (0,0)) :
@@ -12375,7 +12375,7 @@ theorem wrap_expands : ∃ packet : Packet roles, ∃ support,
 ```
 
 
-`Yulang.GeneralNominalSupportExecutor` — [module](../../lean/Yulang/GeneralNominalSupportExecutor.lean)
+`Yulang.GeneralNominalSupportExecutor` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportExecutor.lean)
 
 ```lean
 theorem final_spec (roles : Roles.RoleDecls) (progress : Progress roles)
@@ -12646,7 +12646,7 @@ variables use the namespaces, opens, and concrete fixture definitions in the
 linked module; all premises are retained. Proof bodies and private helper
 statements are omitted.
 
-`Yulang.GeneralNominalReobservationOrder` — [module](../../lean/Yulang/GeneralNominalReobservationOrder.lean)
+`Yulang.GeneralNominalReobservationOrder` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalReobservationOrder.lean)
 
 ```lean
 theorem point_sources (point : Point state source) :
@@ -12679,7 +12679,7 @@ theorem accessible (registry : Registry) (start : State roles) :
     Acc (fun next current => Update registry current next) start
 ```
 
-`Yulang.GeneralNominalSupportOrder` — [module](../../lean/Yulang/GeneralNominalSupportOrder.lean)
+`Yulang.GeneralNominalSupportOrder` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportOrder.lean)
 
 ```lean
 theorem edges_update (recorded : EdgesRecorded before.current)
@@ -12716,7 +12716,7 @@ theorem empty_models_accessible (formed : SourceFormed registry root state)
     Acc (fun next current => Step registry root current next) state
 ```
 
-`Yulang.GeneralNominalSupportSiblings` — [module](../../lean/Yulang/GeneralNominalSupportSiblings.lean)
+`Yulang.GeneralNominalSupportSiblings` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportSiblings.lean)
 
 ```lean
 theorem p_checked : DeclarationChecked constructors roles p
@@ -12784,7 +12784,7 @@ theorem child_inputs :
     (∀ i, kidP.demand.arguments i = (1,1))
 ```
 
-`Yulang.GeneralNominalSupportRankObstruction` — [module](../../lean/Yulang/GeneralNominalSupportRankObstruction.lean)
+`Yulang.GeneralNominalSupportRankObstruction` — [module](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalSupportRankObstruction.lean)
 
 ```lean
 theorem sibling_generated_identity (first last : Occurrence roles) (above : root.identity < first.identity)

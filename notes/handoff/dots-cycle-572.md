@@ -20,7 +20,7 @@ C571 の固定 blob `6579d49c9655ac524a10898677744398df06887b` を変えず、`f
 | G20（結果の健全性・完全性） | `reopened_G20_checks_the_original_ordered_result572`。任意の元 `Elected` と offered report で、元 trace の tree・verdict の子・順序付き全 writes を個別照合。実 where 子を辿る `encodeElectedResult572` は凍結した元結果と等しい。support 証明は表示する子にしない。 |
 | G21（元構文の健全性・完全性） | `reopened_G21_checks_the_original_result_and_written_pattern572`。同じ結果比較器と、任意の元状態・需要・四番地・site・raw・wire の独立な lowering iff。実の候補・引数・端点／issuer と実 child、kind/arity、basic literal/unused または共変 row の意味を結ぶ。同じ二端点は全旧 fit で成立。一般の複合 pattern へは広げない。 |
 
-[全8本の実適用](../../lean/Audit/Cycle572I112ActualApplications.lean)を証明済みの固定段そのものに対して型検査。実二子・三書込みの元結果を受理、writes の消去・逆順、verdict 子、診断 tree 子の入替を拒否。C571 の四位置の raw 正例も受理。同じ元 site に違う子を申告する場合と、同じ int 端点を持つ別候補の実 bool 子も拒否。この四位置の **invariant rigid** 正例が旧 named `SourceHead` に入らないという既知の境界は残る。
+[全8本の実適用](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle572I112ActualApplications.lean)を証明済みの固定段そのものに対して型検査。実二子・三書込みの元結果を受理、writes の消去・逆順、verdict 子、診断 tree 子の入替を拒否。C571 の四位置の raw 正例も受理。同じ元 site に違う子を申告する場合と、同じ int 端点を持つ別候補の実 bool 子も拒否。この四位置の **invariant rigid** 正例が旧 named `SourceHead` に入らないという既知の境界は残る。
 
 [全入口の設計](../design/dots-cycle-572-elected-result-and-raw.md)。二つの全入口は任意の元 `Elected` を受け、同じ可視 ordinal の exact report と非空・全件・元順の window を照合。G20 はその宣言と実端点・比較を、G21 は実 child と両端点の意味を元の全 fit に戻す。G21 は任意の slot 意味を差し込めない。選出済み元 trace、G20 の ordinary supply、明示した局所 K2 境界は残す。旧 checker や固定命題は編集しない。
 

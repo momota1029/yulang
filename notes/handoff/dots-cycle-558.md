@@ -1,6 +1,6 @@
 # C558 / I-109：固定した有限 GD₁ を閉じた
 
-この周に閉じた段: **GD₁ の固定断片のみ**（第 2 周）。[設計](../design/dots-cycle-558-gd1-checker.md)・[証明](../../lean/Yulang/GeneralDeclarativeI65I74GD1Positive558.lean)。C557 の `GD1FixedGoal` を変更せず、`fixed_GD1_goal_holds558 : GD1FixedGoal` を証明した。
+この周に閉じた段: **GD₁ の固定断片のみ**（第 2 周）。[設計](../design/dots-cycle-558-gd1-checker.md)・[証明](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74GD1Positive558.lean)。C557 の `GD1FixedGoal` を変更せず、`fixed_GD1_goal_holds558 : GD1FixedGoal` を証明した。
 
 ## 何を証明したか
 

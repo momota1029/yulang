@@ -1,10 +1,14 @@
 # Lean の依存と退避した場合の影響
 
+> これは退避前の調査記録である。以下の件数と再現手順は `972ef645e` の作業ツリーに対応する。
+> 実際に退避した範囲は[退避と取り出し方](../../../lean/ARCHIVE.md)、
+> 退避後の照合は[検証記録](archive.md)を参照する。
+
 2026-12-16。調査時点の `lean/` は `f45a08026` と同じ tree
 `1140677fa6fbe8e4aae5fd9e86f5256e0074e025`。証明・既定ターゲット・監査・CI は変更していない。
 
 [モジュール別一覧](modules.csv) の `outside=1` は、下記の入口群から import をたどっても
-届かない 9,308 本を表す。**全てが現在の既定ビルドに入る**。そのまま別の場所へ移せる
+届かない 9,308 本を表す。**全てが当時の既定ビルドに入る**。そのまま別の場所へ移せる
 という判定には使えない。個別の調査では [仕様からの参照候補](spec.csv) も確認する。
 
 ## 何を起点にしたか
@@ -33,7 +37,7 @@
 |---|---|
 | [Yulang.lean](../../../lean/Yulang.lean) | 9,301 本を直接 import。6 本は間接依存。残る [EOFRoleInference](../../../lean/Yulang/EOFRoleInference.lean) は参照用の独立した既定ターゲット |
 | [Audit.lean](../../../lean/Audit.lean) | 98 本を直接 import。全体の `#print axioms` 10,306 件のうち 6,798 件の定義元。モジュール単位の許可公理検査では 242,464 宣言が対象から外れ得る |
-| [個別監査](../../../lean/Audit/) | 3,431 本中 3,427 本が直接依存。間接依存を含め 3,430 本。例外は `Cycle575I111S2ByteWindowPreflight` |
+| [個別監査](https://github.com/momota1029/yulang/tree/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit) | 3,431 本中 3,427 本が直接依存。間接依存を含め 3,430 本。例外は `Cycle575I111S2ByteWindowPreflight` |
 | [仕様](../../../spec/) | [§6](../../../spec/06-roles.md) に 2 本、[§7](../../../spec/07-display.md) に 1 本、[§10](../../../spec/10-inference-core.md) に 96 本の参照候補。重複を除くと 98 本 |
 | 記録・資料 | `notes/verification/` の 2,235 ファイルに 5,364 本、`notes/design/` の 186 ファイルに 911 本の参照候補。調査した文書等の全体では 2,801 ファイルに 7,534 本 |
 
@@ -55,10 +59,10 @@
 
 | ファイル | 内容と注意点 |
 |---|---|
-| [B2Check](../../../lean/B2Check.lean) | リストの置換・重複に関する `#check` |
-| [B2LiteralProbe](../../../lean/B2LiteralProbe.lean) | 文字列・リスト・リテラルの `#check` |
-| [B2SolverProbe](../../../lean/B2SolverProbe.lean) | `CommonBoundRefSolver` に対する 2 件の `#eval` |
-| [B2SafetyProbe](../../../lean/B2SafetyProbe.lean) | [CommonPatternComputationSafety](../../../lean/Yulang/CommonPatternComputationSafety.lean) と同じ名前空間・定理名を持つ別の証明。監査の `typing_safe` は後者を参照する |
+| [B2Check](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/B2Check.lean) | リストの置換・重複に関する `#check` |
+| [B2LiteralProbe](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/B2LiteralProbe.lean) | 文字列・リスト・リテラルの `#check` |
+| [B2SolverProbe](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/B2SolverProbe.lean) | `CommonBoundRefSolver` に対する 2 件の `#eval` |
+| [B2SafetyProbe](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/B2SafetyProbe.lean) | [CommonPatternComputationSafety](../../../lean/Yulang/CommonPatternComputationSafety.lean) と同じ名前空間・定理名を持つ別の証明。監査の `typing_safe` は後者を参照する |
 
 ## 一覧の読み方と再現
 

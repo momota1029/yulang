@@ -33,7 +33,7 @@ item does not prove that the downstream transition relation is nonterminating.
 
 ## L5: precisely what transports, and what fails
 
-[GeneralNominalBudgetObservation](../../lean/Yulang/GeneralNominalBudgetObservation.lean)
+[GeneralNominalBudgetObservation](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalBudgetObservation.lean)
 proves the following for arbitrary roles, registries, tracked states, producers,
 and natural depths. View is the existing finite certified observation closure.
 
@@ -56,7 +56,7 @@ their depth. Source formation is unnecessary for this observation-only result.
 The refresh_depth and revision_depth corollaries specialize it to the two
 implemented constructors. It supplies no merge or installation transport.
 
-[GeneralNominalBudgetDepthObstruction](../../lean/Yulang/GeneralNominalBudgetDepthObstruction.lean)
+[GeneralNominalBudgetDepthObstruction](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalBudgetDepthObstruction.lean)
 contains three distinct checks of proposed measures:
 
 1. **Producer persistence fails at the first R installation.** The producer has
@@ -88,7 +88,7 @@ chosen certificate is stronger than necessary and is false for producers.
 
 ## L6 and L7: merging is not an allocation bound
 
-[GeneralNominalBudgetMergeRetention](../../lean/Yulang/GeneralNominalBudgetMergeRetention.lean)
+[GeneralNominalBudgetMergeRetention](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalBudgetMergeRetention.lean)
 uses the existing checked Display(list int) declaration with two Display int
 where obligations. It proves its actual downstream installation and subsequent
 same-input merge. Both sites remain; their entire demands are equal, their
@@ -115,14 +115,14 @@ finite-basis premise is inserted into SourceFormed or Checked.
 
 ## Closed regression gaps
 
-[GeneralNominalBudgetContainer](../../lean/Yulang/GeneralNominalBudgetContainer.lean)
+[GeneralNominalBudgetContainer](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalBudgetContainer.lean)
 checks all transition premises for the real Container packet after P:
 location/capture, associated schema, Fresh, Prepared, unique Local selection,
 ordinary and journal K2 exclusion, joint applicability, both merge-closure
 conditions, satisfiable branch, novelty, and empty source support. The leaf
 packet becomes Discharged. This is a full installation, not only a guard proof.
 
-[GeneralNominalBudgetPrefix](../../lean/Yulang/GeneralNominalBudgetPrefix.lean)
+[GeneralNominalBudgetPrefix](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalBudgetPrefix.lean)
 then constructs the actual Wrap packet against that updated context. It proves
 its full installation premises and the sequence from the empty-journal initial
 state. The associated schemas have precisely the shared named target and the
@@ -403,7 +403,7 @@ Quot.sound, the old Yulang.lean byte prefix is unchanged, frozen Audit.lean and
 README.md match HEAD, new Lean files contain no prohibited proof constructs,
 and local document links resolve. The whitespace check also passed.
 
-The new audit is [Audit/GeneralNominalBudget.lean](../../lean/Audit/GeneralNominalBudget.lean).
+The new audit is [Audit/GeneralNominalBudget.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalBudget.lean).
 Development builds exposed ordinary elaboration errors; the final commands
 above pass. Full legacy audits, tools/verify-lean.sh, Rust/parser tests, and
 inference-to-snapshot validation were not run. The unverified stress test is

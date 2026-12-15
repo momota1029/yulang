@@ -438,7 +438,7 @@ end C440ConcreteCompilerQA
 ## 補足（cycle 440）: body からの分散と従来入口の実行確認
 
 1. variant/body の明示分類を付けず、外側まで body から derive。nil 代替・実 payload・再帰 nominal tail を持つ list の body が invariant を算出。共変/反変の内側宣言も実 body から算出し、すべての source metadata classification は `.unclassified`。これを同じ実入口に読ませて三種類とも true。legacy metadata の flag だけが出た結論ではない。関数型 source simplifier を実装したという意味ではない。
-2. [C439 の元の actual Audit](../../lean/Audit/Cycle439I74MergedOutputEndToEnd.lean) を同じ新入口の `.previous` から実行し、元の併合子の報告が true、元の raw root K2 が true、cycle のない入力の raw 証明書が false も確認。独立な元の適合モデルで C439 の report evidence が同じ新 R20 から得られる。
+2. [C439 の元の actual Audit](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle439I74MergedOutputEndToEnd.lean) を同じ新入口の `.previous` から実行し、元の併合子の報告が true、元の raw root K2 が true、cycle のない入力の raw 証明書が false も確認。独立な元の適合モデルで C439 の report evidence が同じ新 R20 から得られる。
 3. 明示 crossing の atom だけを落とした concrete Problem にも元の適合モデルがある。すべての fit で元の 2→3・3→4 から 2→4 を得る比較は正しいが、現在の証明書再生分岐は false。この未対応の証明を言語診断にしない。
 
 再現手順: (1) は C440 EndToEnd single source の末尾に下記を連結。(2) は C439 EndToEnd の先頭に `import Yulang.GeneralDeclarativeI65I74NestedInvariantEntry440`、末尾に下記の対応する namespace を連結。(3) は C440 EndToEnd の先頭に `import Yulang.GeneralDeclarativeI65I74NestedInvariantDepth440`、末尾に下記 namespace を連結。三本いずれも個別の production-only Lean 4.35.0 `--trust=0 -DwarningAsError=true`、exit 0。これら 9 QA audit 行は公開 45 件には加えない。

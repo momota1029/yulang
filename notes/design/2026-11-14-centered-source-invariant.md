@@ -98,7 +98,7 @@ known only under actual centered models is not silently used for raw inputs.
 ## Exact remaining constructor
 
 The complete statement is compiled as
-[`NonterminalInstallPreservation`](../../lean/Yulang/GeneralNominalCenteredSourceConstruction.lean).
+[`NonterminalInstallPreservation`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredSourceConstruction.lean).
 For fixed `registry`, original `context`, and `root`, it quantifies over every
 full centered path to `state`, every valid current inventory, every journal,
 and every concrete `Coverage` for that journal. For every plan and support

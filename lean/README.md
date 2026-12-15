@@ -1,5 +1,9 @@
 # Yulang3 型推論の形式化
 
+現在の統合推論の目標は[設計文書 §6](../notes/design/2026-12-15-unified-inference.md)、
+解決済みの再帰関数群を扱う定理は [RecursiveExecution.sound](Yulang/RecursiveExecution.lean)
+を参照する。旧研究のモジュールと個別監査は[退避前の版から取り出せる](ARCHIVE.md)。
+
 このディレクトリは [`spec/10-inference-core.md`](../spec/10-inference-core.md) の核を Lean で検証する。古い型推論器や proof sprint は復元せず、現行仕様に対応する定義と定理を置く。
 
 Lean は `lean-toolchain` の **4.35.0** に固定する。依存は Lean/Std のみで、Mathlib や外部 solver は使わない。

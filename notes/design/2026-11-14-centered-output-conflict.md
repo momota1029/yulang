@@ -45,10 +45,10 @@ Reading the actual installation path gives the following:
 | `GeneralNominalCenteredSteps.At.install` | Requires Feedback Installable, novelty, and PacketGuard before constructing the installed state. There is no failed-install constructor. |
 
 Sources: [recursive candidates](../../lean/Yulang/GeneralNominalRecursiveCandidates.lean),
-[cycle installation](../../lean/Yulang/GeneralNominalCycleSteps.lean),
-[Joint](../../lean/Yulang/GeneralNominalJointCandidates.lean),
-[feedback installation](../../lean/Yulang/GeneralNominalFeedbackSteps.lean),
-[centered transitions](../../lean/Yulang/GeneralNominalCenteredSteps.lean).
+[cycle installation](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCycleSteps.lean),
+[Joint](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalJointCandidates.lean),
+[feedback installation](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFeedbackSteps.lean),
+[centered transitions](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredSteps.lean).
 
 An output conflict can therefore **disable installation**. There is no
 transition that records “this uniquely chosen implementation's output equations
@@ -72,7 +72,7 @@ not automatically a complete replacement interface.
 
 [Raw Models](../../lean/Yulang/GeneralNominalSaturationState.lean) conjoins the
 current context, every stored packet's Holds, and every registered site's
-conditions. [Centered Models](../../lean/Yulang/GeneralNominalCenteredSteps.lean)
+conditions. [Centered Models](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredSteps.lean)
 also conjoins site-center bounds and all stored plan equations. Neither State
 structure carries an inhabited-model requirement or an error tag.
 
@@ -136,8 +136,8 @@ Let `finish` be `GeneralNominalCenteredCompletionAliasTrace.finish`, and let
 | Some finite extension is stable at root and focus | `ClassLocalAliasProgress.stable_extension` |
 
 All namespace prefixes in this table are `Yulang.GeneralNominalCentered`.
-Sources: [original obstruction](../../lean/Yulang/GeneralNominalCenteredCompletionAliasObstruction.lean)
-and [progress/stable extension](../../lean/Yulang/GeneralNominalCenteredClassLocalAliasProgress.lean).
+Sources: [original obstruction](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredCompletionAliasObstruction.lean)
+and [progress/stable extension](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredClassLocalAliasProgress.lean).
 
 The enabled step records `output = 1` in the raw context: the journal already
 entails it, while the raw context has a separating model with `output = list int`.

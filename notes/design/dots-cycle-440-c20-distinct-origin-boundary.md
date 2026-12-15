@@ -8,7 +8,7 @@
 
 ## 独立検証の再現
 
-公式 Lean 4.35.0 `--trust=0 -DwarningAsError=true`、元の production-only search path で exit 0。下の最初の import を immutable C440 [EndToEnd source](../../lean/Audit/Cycle440I74NestedInvariantEndToEnd.lean) の先頭に足し、残りを同じ一つの source の末尾へ連結（Audit 同士の import はしない）。既存 8 行に加えて下の四つの `#print axioms` は全て `propext, Classical.choice, Quot.sound`。追加 QA は公開 Lean コード・公開の 45 Audit 件には加えない。
+公式 Lean 4.35.0 `--trust=0 -DwarningAsError=true`、元の production-only search path で exit 0。下の最初の import を immutable C440 [EndToEnd source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle440I74NestedInvariantEndToEnd.lean) の先頭に足し、残りを同じ一つの source の末尾へ連結（Audit 同士の import はしない）。既存 8 行に加えて下の四つの `#print axioms` は全て `propext, Classical.choice, Quot.sound`。追加 QA は公開 Lean コード・公開の 45 Audit 件には加えない。
 
 ```lean
 import Yulang.GeneralDeclarativeI65I74NestedInvariantDepth440

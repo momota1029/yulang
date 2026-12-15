@@ -1,6 +1,6 @@
 # C559: G04Entry の目標を固定（I-109、1 / 3）
 
-**固定対象**は [`Yulang.GeneralDeclarativeI65.I72.Producer479.G04Entry : Prop`](../../lean/Yulang/GeneralDeclarativeI65I74G04Entry485.lean)、blob `4d64aef638d0c54b039f27f90a5bc193a667fe3a`。I-109 が採用した C556 §2 どおり、C485 ですでに書いた `def` をそのまま固定する。同名の別定義、別名で弱めた定義、証明・公理化は追加しない。固定周は C559、通常の期限は C561 の報告。I-109 の変更があれば最新指示を優先する。
+**固定対象**は [`Yulang.GeneralDeclarativeI65.I72.Producer479.G04Entry : Prop`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G04Entry485.lean)、blob `4d64aef638d0c54b039f27f90a5bc193a667fe3a`。I-109 が採用した C556 §2 どおり、C485 ですでに書いた `def` をそのまま固定する。同名の別定義、別名で弱めた定義、証明・公理化は追加しない。固定周は C559、通常の期限は C561 の報告。I-109 の変更があれば最新指示を優先する。
 
 ## 五つの要求（同じ `check`）
 

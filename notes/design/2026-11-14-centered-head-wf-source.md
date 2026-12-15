@@ -196,7 +196,7 @@ lake env lean Audit/GeneralNominalCenteredHeadWF.lean > /tmp/centered19-audit.lo
 exit 0
 ```
 
-[The new audit](../../lean/Audit/GeneralNominalCenteredHeadWF.lean) lists all
+[The new audit](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalCenteredHeadWF.lean) lists all
 97 public theorem names, including the mutual scope lemmas. Its only logical
 dependencies are `propext`, `Classical.choice`, and `Quot.sound`.
 `git diff --check` and the baseline-prefix/import/dependency/proof-source checks

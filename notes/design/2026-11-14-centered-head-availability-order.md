@@ -168,7 +168,7 @@ cannot recover it from an already empty model set.
 ## Validation and review
 
 All public theorem names are listed explicitly in
-[the new audit](../../lean/Audit/GeneralNominalCenteredHeadAvailabilityOrder.lean).
+[the new audit](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalCenteredHeadAvailabilityOrder.lean).
 The work uses the `yulang-proofs` skill. The configured prover role is unavailable;
 the primary constructed the proofs and a separate reviewer checked their exact
 statements and dependencies. No prover agent ran. Independent isolated source

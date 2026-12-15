@@ -70,7 +70,7 @@ my loop(n: int) = {next: loop n}
 | 元 SourceLedger / C562 | 実 RHS・元 clause span を独立に読み、TypedInput との対応を lowering 補題で証明。選出・拒否から tape を埋め直さない。出力・release 列は構文上空で、一般の発行条件を外したとは数えない。 | 実 typed RHS・既出出力先・write ordinal・issuer・完了印を先に記録。phase を無視した grant や未完了 write の作成を禁止 (I-103)。 |
 | G07/G08 / C564 | G07 の勝者欄と本体欄は同じ元 key の有限表として別々に走査できる設計。A の存在だけには古典的な共有供給で足りるが、lowering のデータ本体と候補探索に古典的 choice を流し込まない。G08 の plain 登録を必要箇所で使い、関連書込みは空。 | 先に一つの有限 catalogue を固定し、元選出と独立に選出後の body/where/B6 を保持する。C564 は一般に全報告を走査する実装ではない。 |
 | G03b と実 K2 / C565–566 | 一つの単純な相のまま、実 root と実 nonvariable 位置を調べる。C449/C450 の元位置・cut、C496 の根検査、C566 の有限端点歩道の考え方。二兄弟の centerPair は無く、固定 G03b をこの案でも閉じたとは言わない。 | 出力の後も inspected head を勝手に更新しない (I-104)。実 phase が変われば after を読み直す。C566 の同じ authored RHS の二子の命題を、release 一般へ流用しない。 |
-| G05/G10・既存 report 入口 | 呼出し側の全 visible seat を読み、実根の K2→必要な site→三値 mark→選出を区別する。子の rigid rival には [G10 の完全な mark 列](../../lean/Yulang/GeneralDeclarativeI65I74G10Election524.lean) の局所結果を参照。 | 両案とも **同じ元親と複数候補を持つ子の report を既存入口で再生する接続** は未証明。C449/C450 の singleton 部分を多候補へそのまま引用しない。既存 Bool を変えずに再生できない場合、派生の有限 branch を明示し、旧 Bool 保存とその branch の独立意味を証明してから A に使う。 |
+| G05/G10・既存 report 入口 | 呼出し側の全 visible seat を読み、実根の K2→必要な site→三値 mark→選出を区別する。子の rigid rival には [G10 の完全な mark 列](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G10Election524.lean) の局所結果を参照。 | 両案とも **同じ元親と複数候補を持つ子の report を既存入口で再生する接続** は未証明。C449/C450 の singleton 部分を多候補へそのまま引用しない。既存 Bool を変えずに再生できない場合、派生の有限 branch を明示し、旧 Bool 保存とその branch の独立意味を証明してから A に使う。 |
 
 ## 最後の定理の形（説明用で、まだ定義しない）
 

@@ -1,6 +1,6 @@
 # C557 / I-109: GD₁ の有限な目標を固定
 
-この周に証明で閉じた段: **なし**。GD₁ の固定周（3周の1周目）。[設計範囲](../design/dots-cycle-557-gd1-fixed-goal.md)、[Lean の固定 Prop](../../lean/Yulang/GeneralDeclarativeI65I74GD1FixedGoal557.lean)。I-109 が承認した順序の最初だけを扱った。
+この周に証明で閉じた段: **なし**。GD₁ の固定周（3周の1周目）。[設計範囲](../design/dots-cycle-557-gd1-fixed-goal.md)、[Lean の固定 Prop](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74GD1FixedGoal557.lean)。I-109 が承認した順序の最初だけを扱った。
 
 ## 固定したこと
 

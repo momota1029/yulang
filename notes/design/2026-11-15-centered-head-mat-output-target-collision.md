@@ -198,7 +198,7 @@ lake build --wfail
 lake env lean Audit/GeneralNominalCenteredHeadMatCompletionCollision.lean
 ```
 
-The [new audit](../../lean/Audit/GeneralNominalCenteredHeadMatCompletionCollision.lean)
+The [new audit](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalCenteredHeadMatCompletionCollision.lean)
 lists all **56 public theorems**, with no missing or duplicate entries.
 Dependencies are limited to `propext`, `Classical.choice`, and `Quot.sound`;
 one theorem has no dependencies. The independent reviewer also ran each of

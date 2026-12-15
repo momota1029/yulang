@@ -18,7 +18,7 @@ Coherence is essential: separate existential witnesses for each ledger would not
 
 ## Checked transport
 
-The exact public declaration inventory is in [`lean/Audit/CenteredReachablePermutation.lean`](../../lean/Audit/CenteredReachablePermutation.lean): 152 declarations from thirteen new modules, including definitions carrying proof data. The main results are:
+The exact public declaration inventory is in [`lean/Audit/CenteredReachablePermutation.lean`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/CenteredReachablePermutation.lean): 152 declarations from thirteen new modules, including definitions carrying proof data. The main results are:
 
 | Module/namespace | Results |
 |---|---|

@@ -1,6 +1,6 @@
 # cycle 561: 元の入力から SourceLedger を生産する目標を固定
 
-I-109 段 3 の固定周（1 / 3）。[OriginalSourceLedgerProducerGoal561 : Prop](../../lean/Yulang/GeneralDeclarativeI65I74OriginalSourceLedgerGoal561.lean) を固定した。Lean blob `20eedcbd49633ff7711de58a4f6cb7794bebb742`、定義の [設計](../design/dots-cycle-561-original-source-ledger.md)、固定 commit `c29cfd28b07070ebb3d08056a01db0d7ff369c3f`。**今回の完成は命題の固定と検証。証明・公理化・compiler への実装はしていない。**
+I-109 段 3 の固定周（1 / 3）。[OriginalSourceLedgerProducerGoal561 : Prop](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74OriginalSourceLedgerGoal561.lean) を固定した。Lean blob `20eedcbd49633ff7711de58a4f6cb7794bebb742`、定義の [設計](../design/dots-cycle-561-original-source-ledger.md)、固定 commit `c29cfd28b07070ebb3d08056a01db0d7ff369c3f`。**今回の完成は命題の固定と検証。証明・公理化・compiler への実装はしていない。**
 
 ## 固定した量化と同じ元の入力
 

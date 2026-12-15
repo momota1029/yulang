@@ -42,7 +42,7 @@ For every cutoff N there is such an installation at an index n ≥ N. Otherwise
 the suffix starting at N is an infinite chain of `Passive` steps, contradicting
 `GeneralNominalValueSteps.passive_accessible`. This exact statement, including
 the full guard and noncommitment premises, is proved in
-[GeneralNominalInfiniteInstallations](../../lean/Yulang/GeneralNominalInfiniteInstallations.lean).
+[GeneralNominalInfiniteInstallations](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalInfiniteInstallations.lean).
 Neither Checked nor fairness is needed for this reduction.
 
 “Fresh” needs care: a novel installation can revisit an occurrence with a new
@@ -133,12 +133,12 @@ uses eight point sources:
 root = P((0,0), (4,4), (6,6)); seed = 7
 ```
 
-[FreshPump.initial_source](../../lean/Yulang/GeneralNominalFreshPump.lean)
+[FreshPump.initial_source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFreshPump.lean)
 constructs the actual `InitialSource`; `formed` constructs value-Step
 `SourceFormed` with empty journal. `source_models a b u` permits *every* choice
 of all three leaves. This is not an inference implementation theorem.
 
-[FreshPumpDeclarations.checked](../../lean/Yulang/GeneralNominalFreshPumpDeclarations.lean)
+[FreshPumpDeclarations.checked](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalFreshPumpDeclarations.lean)
 checks the entire four-declaration registry. P's syntactic input size is 6;
 its children have sizes 2, 4, and 5. W's size is 4 and C's child size is 2.
 Variable occurrences never increase. For any normalized capture, the recursive
@@ -369,7 +369,7 @@ a replacement Step, an assumed InstallationOrder, or a Lean proof of
 trace. No B4/V5 field is newly closed.
 
 The separate audit file is
-[Audit/GeneralNominalFreshAnalysis.lean](../../lean/Audit/GeneralNominalFreshAnalysis.lean).
+[Audit/GeneralNominalFreshAnalysis.lean](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalFreshAnalysis.lean).
 The registered prover role/configuration is absent in this worktree. The primary
 constructed these bounded results; a separate read-only reviewer checked the
 counterexample, stronger guard, intermediate-source repair, finite-I argument,

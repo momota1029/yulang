@@ -4,7 +4,7 @@ The exact signatures retain all explicit quantifiers and premises. Implicit vari
 
 ## GeneralDictionaryHistoricalRequestModels
 
-[Source](../../lean/Yulang/GeneralDictionaryHistoricalRequestModels.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryHistoricalRequestModels.lean)
 
 ### generated_eq
 
@@ -110,7 +110,7 @@ theorem actual_requests_models_after_trace {roles : Roles.RoleDecls} (registry :
 
 ## GeneralDictionaryValueEvidence
 
-[Source](../../lean/Yulang/GeneralDictionaryValueEvidence.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryValueEvidence.lean)
 
 ### stable_site
 
@@ -297,7 +297,7 @@ theorem reachable_packetFree_evidence (registry : Registry) (root focus : Occurr
 
 ## GeneralDictionaryHistoricalTreeBranch
 
-[Source](../../lean/Yulang/GeneralDictionaryHistoricalTreeBranch.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryHistoricalTreeBranch.lean)
 
 ### branch_models
 
@@ -447,7 +447,7 @@ theorem value_node_evidence (registry : Registry) (saturationRoot root : Occurre
 
 ## GeneralDictionaryHistoricalValueRequests
 
-[Source](../../lean/Yulang/GeneralDictionaryHistoricalValueRequests.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryHistoricalValueRequests.lean)
 
 ### at_generated
 
@@ -540,7 +540,7 @@ theorem value_generated_shape {roles : Roles.RoleDecls} (registry : Registry)
 
 ## GeneralDictionaryRecordedRequestModels
 
-[Source](../../lean/Yulang/GeneralDictionaryRecordedRequestModels.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryRecordedRequestModels.lean)
 
 ### subset_tests
 
@@ -701,7 +701,7 @@ theorem reachable_root_closed (registry : Registry) (root : Occurrence roles)
 
 ## GeneralDictionaryFiniteObservedExample
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExample.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExample.lean)
 
 ### state_models
 
@@ -915,7 +915,7 @@ theorem reachable_inhabited_named_evidence :
 
 ## GeneralDictionaryFiniteObservedExampleClassify
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleClassify.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleClassify.lean)
 
 ### no_root
 
@@ -1078,7 +1078,7 @@ theorem value_stable_classified_named_dictionary :
 
 ## GeneralDictionaryFiniteObservedExampleNonterminal
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminal.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminal.lean)
 
 ### source_models
 
@@ -1235,7 +1235,7 @@ theorem actual_children_count : children.length = 1
 
 ## GeneralDictionaryFiniteObservedExampleNonterminalClassification
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalClassification.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalClassification.lean)
 
 ### acyclic
 
@@ -1361,7 +1361,7 @@ theorem value_installed_stable_classified_dictionary :
 
 ## GeneralDictionaryFiniteObservedExampleNonterminalClosure
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalClosure.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalClosure.lean)
 
 ### final_parent_instance
 
@@ -1457,7 +1457,7 @@ theorem point_closed : GeneralNominalReobservationSteps.PointClosed current.stat
 
 ## GeneralDictionaryFiniteObservedExampleNonterminalEvidence
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalEvidence.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalEvidence.lean)
 
 ### children_exact
 
@@ -1518,7 +1518,7 @@ theorem reachable_inhabited_full_evidence :
 
 ## GeneralDictionaryFiniteObservedExampleNonterminalFinalEvidence
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalFinalEvidence.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalFinalEvidence.lean)
 
 ### models_of_source
 
@@ -1579,7 +1579,7 @@ theorem reachable_full_named_dictionary :
 
 ## GeneralDictionaryFiniteObservedExampleNonterminalInstallation
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalInstallation.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalInstallation.lean)
 
 ### packet_children
 
@@ -1665,7 +1665,7 @@ theorem value_install_step : GeneralNominalValueSteps.Step registry root start i
 
 ## GeneralDictionaryFiniteObservedExampleNonterminalSelected
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalSelected.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalSelected.lean)
 
 ### observation_decreases
 
@@ -1732,7 +1732,7 @@ theorem support_selected : GeneralNominalSupportBoundary.Local registry start ro
 
 ## GeneralDictionaryFiniteObservedExampleNonterminalStable
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalStable.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleNonterminalStable.lean)
 
 ### installs_committed
 
@@ -1776,7 +1776,7 @@ theorem stable_reachable_named_dictionary :
 
 ## GeneralDictionaryFiniteObservedExampleReserved
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleReserved.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleReserved.lean)
 
 ### reserved_source
 
@@ -1863,7 +1863,7 @@ theorem initial_countermodel (capture : GeneralDeclarationDemands.Capture)
 
 ## GeneralDictionaryFiniteObservedExampleReservedPositive
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleReservedPositive.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleReservedPositive.lean)
 
 ### positive_source
 
@@ -2067,7 +2067,7 @@ theorem journal_nonempty : installed.current.packets ≠ []
 
 ## GeneralDictionaryFiniteObservedExampleReservedRecorded
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleReservedRecorded.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleReservedRecorded.lean)
 
 ### recorded_request_models
 
@@ -2098,7 +2098,7 @@ theorem reserved_install_regression :
 
 ## GeneralDictionaryFiniteObservedExampleStable
 
-[Source](../../lean/Yulang/GeneralDictionaryFiniteObservedExampleStable.lean)
+[Source](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDictionaryFiniteObservedExampleStable.lean)
 
 ### initial_models
 

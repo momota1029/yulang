@@ -1,13 +1,13 @@
 # cycle 566: G03b の固定した ordinary 実相目標を証明
 
-I-109 段5、証明周 **2/3 で達成**。C565 の `OriginalG03bPhaseGoal565 : Prop` は blob `18609ef20f8c42d504c32b0d3df7bdaee49b7e6c` のまま。証明は [fixed_original_g03b_phase_goal_holds566](../../lean/Yulang/GeneralDeclarativeI65I74OriginalG03bWireCheck566.lean)。補助（健全性・完全性の G03b 側であり、M1 全体の iff や主型性ではない）。
+I-109 段5、証明周 **2/3 で達成**。C565 の `OriginalG03bPhaseGoal565 : Prop` は blob `18609ef20f8c42d504c32b0d3df7bdaee49b7e6c` のまま。証明は [fixed_original_g03b_phase_goal_holds566](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74OriginalG03bWireCheck566.lean)。補助（健全性・完全性の G03b 側であり、M1 全体の iff や主型性ではない）。
 
 ## 証明した範囲
 
 - 任意の実 `FullProblem`、独立元 author stage、元 `ParentSelection`、一回の `withOrdinary before (centerPair a b)` と固定範囲の正規化 ordinary named-operand に対し、実 after の全 raw 頂点と辺を枚挙。区間、実 var-var 比較、raw Eq 両向き、primitive / live record / variant の実 live slot を保存。完全な元 request と元 ordinal を保持し、すべての元 unary point を実 roster から読む。raw ordinal と列挙後 array slot は区別。
 - 有向区間・比較の有限 wire と旧 `Bound` が同値。弱い alias は raw Eq または**両方向**の bound wire。実構造辺を一つ以上通って**同じ元根**に戻る証拠の存在と、同じ after の旧 `AliasCycle` の同値を証明。checker は任意の supplied wire を実元 request と実 slot から検査する。
 - [実相差分](../design/dots-cycle-566-actual-phase-boundary.md)。新しい二辺を実 raw ordinary の末尾に追加したと同定。既存正の wire は明示的 slot 移送で保存され、before を受理しなかった元根の新規正の wire は少なくとも一つの追加比較を実際に使う。独立元 RHS 行の一致は raw `Models` を保存するが、raw Alias / K2 を保存するとは限らない。
-- [有限正の探索](../design/dots-cycle-566-finite-positive-search.md) と [具体表の実行入口](../../lean/Yulang/GeneralDeclarativeI65I74OriginalG03bMaterializedSearch566.lean)。有向 bound 表と `(center,strict)` の二層の有限経路表から wire を得て、元 checker で再検査。任意 finite graph と元 ordinal で証明用の探索と具体表が返す Option は同じ。固定 ordinary after の元 point で、その存在が旧 K2 と同値。最短性・一般規模の性能や、none による言語上の安全・拒否は主張しない。
+- [有限正の探索](../design/dots-cycle-566-finite-positive-search.md) と [具体表の実行入口](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74OriginalG03bMaterializedSearch566.lean)。有向 bound 表と `(center,strict)` の二層の有限経路表から wire を得て、元 checker で再検査。任意 finite graph と元 ordinal で証明用の探索と具体表が返す Option は同じ。固定 ordinary after の元 point で、その存在が旧 K2 と同値。最短性・一般規模の性能や、none による言語上の安全・拒否は主張しない。
 
 ## 実例と検証
 

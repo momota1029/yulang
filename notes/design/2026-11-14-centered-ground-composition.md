@@ -24,7 +24,7 @@ The existing definitions and Step remain unchanged. All additions are new module
 
 ## 1. P/W readback: what is now established
 
-[GeneralNominalCenteredTriggerReadback](../../lean/Yulang/GeneralNominalCenteredTriggerReadback.lean) uses the existing checked P/W declarations, including the additional `b` output in the Lean fixture. It computes the actual emitted W output list as `[anchor = T, out = T, b = U]`, where T and U are P's allocated output names. It never substitutes the standalone W fixture, whose output targets differ.
+[GeneralNominalCenteredTriggerReadback](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredTriggerReadback.lean) uses the existing checked P/W declarations, including the additional `b` output in the Lean fixture. It computes the actual emitted W output list as `[anchor = T, out = T, b = U]`, where T and U are P's allocated output names. It never substitutes the standalone W fixture, whose output targets differ.
 
 `w_named_schema` and `w_output_equation` derive `a ≈ V b` from that duplicated target and the W center equations. `p_head_value`, `child_value`, and `emitted_p_values` derive the recursive descent equation from P's head and its emitted child center. `emitted_w_values` identifies each W capture with the parent P capture. These facts supply all of the equations used in `recorded_trigger_cycle`:
 
@@ -39,7 +39,7 @@ Under those premises, `recorded_trigger_cycle` proves a cycle in the centered re
 
 ## 2. Unconditional selected implies Installable is false
 
-[GeneralNominalCenteredSelectionCounterexample.reachable_selected_obstruction](../../lean/Yulang/GeneralNominalCenteredSelectionCounterexample.lean) proves the following concrete conjunction:
+[GeneralNominalCenteredSelectionCounterexample.reachable_selected_obstruction](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredSelectionCounterexample.lean) proves the following concrete conjunction:
 
 ```lean
 Checked registry ∧
@@ -58,7 +58,7 @@ No new language decision is needed. The owner already requires merging before ch
 
 ## 3. Models and nested centers
 
-[GeneralNominalCenteredModelExtension](../../lean/Yulang/GeneralNominalCenteredModelExtension.lean) supplies:
+[GeneralNominalCenteredModelExtension](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredModelExtension.lean) supplies:
 
 - `source_models_same`: source Models are preserved by assignments equal on `GeneralNominalState.sources`, including type atoms, row atoms, base heads, intervals, and nominal descriptors.
 - `site_extension`: a finite family of supplied center values fitting the intervals extends a source model, preserving all old supported names, provided equal center names have equal supplied values and already supported center names retain their old values.

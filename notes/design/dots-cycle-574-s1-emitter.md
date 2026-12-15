@@ -14,4 +14,4 @@
 
 ## 同じ独立条件を使う候補 tape の検査
 
-`checkSourceTape f q t` は、元の SyntaxScope と実 call の位置を確かめ、再計算した tape と全表を比較する一つの Bool。独立な ExactTape の一意性を使い、true と「元 File に実 call があり、t が exact」が同値と証明した。正しい seed は通る。同じ範囲の子 bytes だけを置換、子一行の複製、where role の行き先の変更、元 call ではない番号は落ちる。型付けの判定器ではない。[主監査](../../lean/Audit/Cycle574I111S1Emitter.lean)、[反例の実行検査](../../lean/Audit/Cycle574I111S1ReplayCheck.lean)、[次段境界](dots-cycle-574-s2-handoff-guard.md)。
+`checkSourceTape f q t` は、元の SyntaxScope と実 call の位置を確かめ、再計算した tape と全表を比較する一つの Bool。独立な ExactTape の一意性を使い、true と「元 File に実 call があり、t が exact」が同値と証明した。正しい seed は通る。同じ範囲の子 bytes だけを置換、子一行の複製、where role の行き先の変更、元 call ではない番号は落ちる。型付けの判定器ではない。[主監査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle574I111S1Emitter.lean)、[反例の実行検査](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle574I111S1ReplayCheck.lean)、[次段境界](dots-cycle-574-s2-handoff-guard.md)。

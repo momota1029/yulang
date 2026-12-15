@@ -17,7 +17,7 @@ inconsistent associated equations are a post-choice type error. The relevant
 for merging and 「それまでに積まれた制約と合わなければ、その時点で型エラーになる」
 for an associated equation added after choice.
 
-The new [state and effects](../../lean/Yulang/GeneralNominalCenteredHeadStepEffects.lean)
+The new [state and effects](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredHeadStepEffects.lean)
 wrap the existing centered state in `State.core` and add a list of `Effect`
 records. An effect stores the registry, pre-installation core snapshot, actual
 plan, head-only Frame/Unique certificates, and explicit-schema coverage. Its
@@ -26,7 +26,7 @@ equations at that snapshot. Its `Live` predicate interprets the same chosen
 plan against the output requests of its **current** alias class. Thus a later
 merge need not replay an already committed raw packet just to retain requests.
 
-The new [kernel](../../lean/Yulang/GeneralNominalCenteredHeadStepKernel.lean)
+The new [kernel](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredHeadStepKernel.lean)
 uses the same raw packet and child emitter. The installation guard contains:
 
 - the new head-only Frame and Unique, and V6's existing safe-known observations;
@@ -111,7 +111,7 @@ empty, so none of the merge laws asserts a compatible successor model.
 
 ## V6 boundary and local agreement
 
-[HeadStepBoundary.boundary](../../lean/Yulang/GeneralNominalCenteredHeadStepBoundary.lean)
+[HeadStepBoundary.boundary](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralNominalCenteredHeadStepBoundary.lean)
 instantiates the unchanged V6 target with the successor Step and extended
 Models. Initial states are the same checked ground-point source states lifted
 with an empty effect ledger. Pending, head survivors, K2 and administrative
@@ -218,7 +218,7 @@ cd lean && lake env lean Audit/GeneralNominalCenteredHeadStep.lean
 git diff --check
 ```
 
-The [dedicated audit](../../lean/Audit/GeneralNominalCenteredHeadStep.lean)
+The [dedicated audit](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/GeneralNominalCenteredHeadStep.lean)
 lists all 72 public theorem checks, with dependencies confined to `propext`,
 `Classical.choice`, and `Quot.sound`. Earlier intermediate builds exited 1 for
 local elaboration issues (list append/flatten reduction, indexed Alias

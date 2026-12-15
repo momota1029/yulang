@@ -11,5 +11,5 @@
 
 ## 実 input で確認した境界
 
-- [再帰 ShowPack 実例](../../lean/Audit/Cycle574I111S1Unsettled.lean): 元 `[loop 0].show_pack ()` は SyntaxScope と実 CallAt を満たす。元 receiver は statement 9 を指す。正の選出が出ない理由は参照選出の literal where seat が `unsettled` だからであり、K2 の結論ではない。S1 はその実データも失わない。
-- [同じ byte 範囲の `"%{z}"`](../../lean/Audit/Cycle574I111S1RawBoundary.lean): receiver/引数のどちらの binder 名でもない `z` を書いても、旧 `SyntaxScope`、実 call と元 `SelectsDictionary` は同時に成立。従って三つを補間の型付けや値の取得の仮定代わりにはできない。S1 はその raw bytes を元 `[313,319)` の子に保持する。ここで実パーサの診断やユーザー言語での受理は主張しない。
+- [再帰 ShowPack 実例](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle574I111S1Unsettled.lean): 元 `[loop 0].show_pack ()` は SyntaxScope と実 CallAt を満たす。元 receiver は statement 9 を指す。正の選出が出ない理由は参照選出の literal where seat が `unsettled` だからであり、K2 の結論ではない。S1 はその実データも失わない。
+- [同じ byte 範囲の `"%{z}"`](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle574I111S1RawBoundary.lean): receiver/引数のどちらの binder 名でもない `z` を書いても、旧 `SyntaxScope`、実 call と元 `SelectsDictionary` は同時に成立。従って三つを補間の型付けや値の取得の仮定代わりにはできない。S1 はその raw bytes を元 `[313,319)` の子に保持する。ここで実パーサの診断やユーザー言語での受理は主張しない。

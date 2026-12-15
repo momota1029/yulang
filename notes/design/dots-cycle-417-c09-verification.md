@@ -55,7 +55,7 @@
 - 実 off-path の `2 = :{tick 2}` に `μX.:{tick X}` を割り当てると、同じ X6 State が `Fits`。
   元 slot 0 は `:{tick int}`、元 slot 1 は `int` のままです。
   `μX.:{tick X}` と一回展開した型の全ての深さの観測が等しいことを、
-  [C410 の同型の観測証明](../../lean/Audit/Cycle410I74ListSpecX8.lean) と同様に示しました。
+  [C410 の同型の観測証明](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Audit/Cycle410I74ListSpecX8.lean) と同様に示しました。
   off-path raw cycle 自体が存在し、同じ fitting model でも C417 の曖昧報告の `ReportEvidence` が成立。
   循環のない自明なモデルで済ませたのではありません。補助定理の axiom audit は標準のみ。
 - 四つの候補 slot の palette 値を 0、1、2 から独立に取る 81 通りを、根と payload の証人に別々に試しました。

@@ -1,6 +1,6 @@
 # cycle 565: G03b の実相遷移の固定目標
 
-I-109 段5、固定周（1/3）。[OriginalG03bPhaseGoal565 : Prop](../../lean/Yulang/GeneralDeclarativeI65I74OriginalG03bPhaseGoal565.lean)（blob `18609ef20f8c42d504c32b0d3df7bdaee49b7e6c`）を `0394cf52e439fd14ef8a70b61970886d23246eb4` に固定した。[設計・範囲](../design/dots-cycle-565-original-g03b-phase-goal.md)。**命題定義だけ。証明・公理化・実装はしていない。**
+I-109 段5、固定周（1/3）。[OriginalG03bPhaseGoal565 : Prop](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74OriginalG03bPhaseGoal565.lean)（blob `18609ef20f8c42d504c32b0d3df7bdaee49b7e6c`）を `0394cf52e439fd14ef8a70b61970886d23246eb4` に固定した。[設計・範囲](../design/dots-cycle-565-original-g03b-phase-goal.md)。**命題定義だけ。証明・公理化・実装はしていない。**
 
 ## 固定した量化
 

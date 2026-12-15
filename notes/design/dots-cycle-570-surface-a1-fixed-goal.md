@@ -4,7 +4,7 @@
 
 ## 固定したもの
 
-[SurfaceNoFalseRejectionA570](../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Goal570.lean) は一つの計算する runner の存在。任意の範囲内ファイルと実呼出しで、独立な source 規則が辞書 d を選ぶと、runner の実 lowering が返した同じ packet に対し、d と元位置を保つ有限 report/wire があり、実 Bool が true。新 branch の soundness も結論の連言とした（任意の入力 report/wire に対する true から元の選出・位置を復元）。これらを caller から供給しない。任意の正確な report に対する B、診断の完全性、全 solver の停止性ではない。
+[SurfaceNoFalseRejectionA570](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Goal570.lean) は一つの計算する runner の存在。任意の範囲内ファイルと実呼出しで、独立な source 規則が辞書 d を選ぶと、runner の実 lowering が返した同じ packet に対し、d と元位置を保つ有限 report/wire があり、実 Bool が true。新 branch の soundness も結論の連言とした（任意の入力 report/wire に対する true から元の選出・位置を復元）。これらを caller から供給しない。任意の正確な report に対する B、診断の完全性、全 solver の停止性ではない。
 
 - **元入力**: UTF-8 元テキストと独立の located grammar。正規形の行組み、単一ファイル、出力なしの単項 role＋unit → str の receiver member、バインダ型の unary list head または rigid な nullary enum head、明示文字列 member RHS、literal where は高々一つ。呼出しは一件、直接再帰の定義は高々一つ。再帰関数の int パラメータ、同じ bound 名の自己呼出し、一フィールド RHS と、呼出し側の一要素リストを別々に持つ。C568 の型・role・local binding の名前には固定しない。名前束縛・arity・同じファイル内の可視性と、元の文字列・span の対応だけで範囲を決める。Rust parser が成功したことを scope に入れていない。同じ head の複数の実 impl も scope 内。
 - **独立の選出**: 全可視 ordinal を読み、root の list head、literal where が到達した既知の rigid 子とその全候補、選出の一意性を別々に記述する。plain capture は再帰の payload を構造的には読まない。再帰 payload を rigid 子が実際に読む枝を成功とせず、読めないことを mismatch や K2 の証拠にしない。どの場合に既存の正の仕様と一致するかを S2/S4 で照合する。K2 拒否は正の A に含めて証明したことにしない。
@@ -13,7 +13,7 @@
 
 ## I-112: 実 source で固定命題に適用
 
-[二つの正例](../../lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Positive570.lean) は元の完全な bytes を保持する。seed の例は ShowPack（元 impl ordinal 2）から literal where 0 に入り、ShowAtom seed（ordinal 0）を選ぶ。stone（ordinal 1）も同じ可視範囲にある。Keep の例は実 recCall の payload を plain binder で受け、子なしの Keep（ordinal 3）を選ぶ。両方とも SyntaxScope・実 CallAt・独立 SelectsDictionary を同時に証明し、固定した Prop の含意へその三つを適用した。仮定しているのは今後証明する主命題そのものだけ。parser が元表記を無 recovery で読んだことや、実 lowering/checker の終了 0 を主張しない。
+[二つの正例](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74SurfaceA1Positive570.lean) は元の完全な bytes を保持する。seed の例は ShowPack（元 impl ordinal 2）から literal where 0 に入り、ShowAtom seed（ordinal 0）を選ぶ。stone（ordinal 1）も同じ可視範囲にある。Keep の例は実 recCall の payload を plain binder で受け、子なしの Keep（ordinal 3）を選ぶ。両方とも SyntaxScope・実 CallAt・独立 SelectsDictionary を同時に証明し、固定した Prop の含意へその三つを適用した。仮定しているのは今後証明する主命題そのものだけ。parser が元表記を無 recovery で読んだことや、実 lowering/checker の終了 0 を主張しない。
 
 ## 次の段（段名と入出力。各 Prop の固定・証明は将来の別周）
 

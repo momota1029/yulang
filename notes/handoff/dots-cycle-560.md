@@ -1,6 +1,6 @@
 # cycle 560: 固定 G04Entry を証明し、実行時の出所照合を切り分けた
 
-I-109 の G04Entry（固定 C559 から 2 / 3）。[C485 の本文](../../lean/Yulang/GeneralDeclarativeI65I74G04Entry485.lean) は一字も変更していない（blob `4d64aef638d0c54b039f27f90a5bc193a667fe3a`）。
+I-109 の G04Entry（固定 C559 から 2 / 3）。[C485 の本文](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74G04Entry485.lean) は一字も変更していない（blob `4d64aef638d0c54b039f27f90a5bc193a667fe3a`）。
 
 ## 固定命題
 

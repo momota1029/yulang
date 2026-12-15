@@ -1,6 +1,6 @@
 # cycle 564: 固定していた元 G07 と G08 の供給を両方証明
 
-I-109 段4（固定 C563 から 2 / 3）。[証明](../../lean/Yulang/GeneralDeclarativeI65I74OriginalG07G08SupplyProof564.lean) は `OriginalG07G08SupplyGoal563` そのもの。証明 commit `d5dba32ffc2a026b14ada54673fc0b7a94b36834`。[設計](../design/dots-cycle-564-shared-original-g07-g08-supply.md)。C563 の固定本文、元 G07/G08、旧 checker の blob を変更していない。
+I-109 段4（固定 C563 から 2 / 3）。[証明](https://github.com/momota1029/yulang/blob/972ef645ea52fdd301d5eccb3a9d0bcb7b497bcc/lean/Yulang/GeneralDeclarativeI65I74OriginalG07G08SupplyProof564.lean) は `OriginalG07G08SupplyGoal563` そのもの。証明 commit `d5dba32ffc2a026b14ada54673fc0b7a94b36834`。[設計](../design/dots-cycle-564-shared-original-g07-g08-supply.md)。C563 の固定本文、元 G07/G08、旧 checker の blob を変更していない。
 
 ## 何を証明したか
 
