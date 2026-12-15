@@ -676,6 +676,16 @@ impl Instance {
                     id
                 } else {
                     let id = self.open(g, item, true);
+                    // A projected list can expose its own invariant center
+                    // again (e.g. list a -> opt a). Reconnect that variable
+                    // in both directions, without reversing lower bounds
+                    // from unrelated arguments of a list constructor.
+                    if let Ty::Output(vars, _) = item.as_ref()
+                        && vars.contains(i)
+                    {
+                        let center = self.value(g, *i);
+                        g.flow(id, center);
+                    }
                     if let Some(b) = upper {
                         g.require(id, *b);
                     }

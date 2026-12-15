@@ -405,3 +405,21 @@ our wrong () : [] list bool = raw (\\x -> nondet::branch())",
         assert_eq!(e.cause, Cause::InconsistentTypes, "{bad}");
     }
 }
+
+#[test]
+fn reopening_a_list_reader_keeps_the_element_in_the_result() {
+    check(
+        "our elem xs =
+    my ys = xs + []
+    opt::just ys[0]
+our indirect xs = elem xs
+our known() = elem [1]
+our indirect2 (xs: list str) = indirect xs",
+        &[
+            ("elem", "list 'a -> opt 'a"),
+            ("indirect", "list 'a -> opt 'a"),
+            ("known", "() -> opt int"),
+            ("indirect2", "list str -> opt str"),
+        ],
+    );
+}
