@@ -447,3 +447,13 @@ fn a_self_referential_row_binds_its_name() {
 pub check () = observe::ask (\_ -> check())"#;
     check_row(src, "() -> [observe 'e] as 'e int");
 }
+
+#[test]
+fn a_recursive_argument_closes_inside_the_parentheses() {
+    let src = r#"act query:
+    our get: () -> int
+act observe 'e:
+    our ask: (() -> ['e] int) -> int
+pub check () = observe::ask (\_ -> if true: query::get() else: check())"#;
+    check_row(src, "() -> [observe([observe 'e, query] as 'e)] int");
+}

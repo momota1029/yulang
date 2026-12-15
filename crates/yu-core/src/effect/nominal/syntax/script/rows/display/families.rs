@@ -153,8 +153,8 @@ impl Names {
         let mut text = first.family.name.clone();
         for slot in slots {
             if let Some(&id) = slot.rows.first() {
-                text.push(' ');
                 if first.action.is_some() {
+                    text.push(' ');
                     text.push_str(&self.tail(id));
                 } else {
                     text.push_str(&self.row_argument(&slot.rows, packets, depth));
@@ -174,27 +174,44 @@ impl Names {
     // the same nested parent also contribute just one entry. The packet
     // graph can be cyclic; bound expansion as for large types (§7.4).
     fn row_argument(&mut self, ids: &[Id], packets: &[LatentPacket], depth: usize) -> String {
-        if depth == 0
-            && let Some(id) = self.recursive_row
+        if let Some(id) = self.recursive_row
             && ids.iter().all(|&i| i == id)
         {
-            return self.tail(id);
+            return format!(" {}", self.tail(id));
         }
         if depth >= 10 || self.packet_visits >= TREE_LIMIT {
-            return "…".into();
+            return " …".into();
         }
         self.packet_visits += 1;
         let selected = packets.iter().filter(|packet| ids.contains(&packet.id));
         if selected.clone().next().is_none() {
-            return "_".into();
+            return " _".into();
         }
+        // §7.3b. The row inside an argument can be recursive even
+        // when its surrounding row contains different operations.
+        let binder = selected
+            .clone()
+            .next()
+            .filter(|packet| {
+                ids.iter().all(|&id| id == packet.id)
+                    && packet
+                        .sites
+                        .iter()
+                        .any(|site| site.callbacks.iter().any(|&(_, id)| id == packet.id))
+            })
+            .map(|packet| packet.id);
+        let outer = std::mem::replace(&mut self.recursive_row, binder);
         let atoms = selected.clone().flat_map(|packet| &packet.atoms);
         let sites = selected.flat_map(|packet| &packet.sites);
         let mut items = self.row_items(atoms, sites, packets, depth + 1);
-        if items.len() == 1 && items[0].starts_with('\'') && !items[0].ends_with('?') {
-            return items.pop().unwrap();
+        self.recursive_row = outer;
+        if let Some(id) = binder {
+            return format!("([{}] as {})", items.join(", "), self.tail(id));
         }
-        format!("'[{}]", items.join(", "))
+        if items.len() == 1 && items[0].starts_with('\'') && !items[0].ends_with('?') {
+            return format!(" {}", items.pop().unwrap());
+        }
+        format!(" '[{}]", items.join(", "))
     }
 }
 
