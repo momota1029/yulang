@@ -176,26 +176,10 @@ impl Location {
 
     fn render(&self) -> (String, String) {
         let source = self.tree.to_string();
-        let before = &source[..self.start];
-        let number = before.bytes().filter(|&c| c == b'\n').count() + 1;
-        let start = before.rfind('\n').map_or(0, |x| x + 1);
-        let line = source[start..].lines().next().unwrap_or_default();
-        let indent = before[start..].chars().count();
-        let column = indent + 1;
-        let render = |end: usize| {
-            let width = source[self.start..end.min(start + line.len())]
-                .trim_end()
-                .chars()
-                .count()
-                .max(1);
-            format!(
-                "    --> line {number}, column {column}\n    {number} | {line}\n    {} | {}{}",
-                " ".repeat(number.to_string().len()),
-                " ".repeat(indent),
-                "^".repeat(width)
-            )
-        };
-        (render(self.name_end), render(self.call_end))
+        (
+            super::super::source_span(&source, self.start, self.name_end),
+            super::super::source_span(&source, self.start, self.call_end),
+        )
     }
 }
 

@@ -6,7 +6,7 @@ use std::{
     process::ExitCode,
 };
 use yu_core::effect::nominal::syntax::{
-    Prelude,
+    Cause, Prelude,
     script::{Host, RunError},
 };
 
@@ -93,16 +93,21 @@ fn run() -> Result<(), String> {
         _ => return Err(usage.into()),
     };
     let prelude = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
+    let text: std::sync::Arc<str> = text.into();
     let (script, report) = if types {
-        prelude.inspect_at(text.into(), file)
+        prelude.inspect_at(text.clone(), file)
     } else {
         prelude
-            .compile_at(text.into(), file, mode.as_deref() == Some("test"))
+            .compile_at(text.clone(), file, mode.as_deref() == Some("test"))
             .map(|s| (s, Vec::new()))
     }
     .map_err(|e| {
         let source = e.source.as_deref().unwrap_or(source);
         let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
+        if mode.as_deref() == Some("run") && matches!(e.cause, Cause::UnresolvedMethod(_)) {
+            let location = e.excerpt(&text).unwrap_or(at);
+            return format!("compile error [yulang.unresolved-method]: no role implementation satisfies this method call\n{location}\nhint: add or import an impl for the receiver type, or call a method supported by that value");
+        }
         match e.shape {
             Some(detail) if mode.as_deref() == Some("run") => format!(
                 "compile error [yulang.lowering]: source has lowering errors\n  detail: {detail}\n  hint: run `yulang check` to see source ranges before running"

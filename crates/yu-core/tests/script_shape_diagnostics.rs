@@ -82,3 +82,27 @@ fn scalar_field_demands_retain_their_name_and_required_record() {
         .unwrap();
     assert_eq!(types[0].1.as_deref(), Some("{colour: 'a} -> 'a"));
 }
+
+#[test]
+fn a_missing_display_instance_highlights_the_method_name() {
+    let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["run", "-e", "my id x=x\n(\"あ\", id.show)"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let message = String::from_utf8(out.stderr).unwrap();
+    for text in [
+        "compile error [yulang.unresolved-method]",
+        "line 2, column 10",
+        "2 | (\"あ\", id.show)",
+        "|          ^^^^",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+    let ok = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .args(["run", "--print-roots", "-e", "({show: 7,}.show, 42.show)"])
+        .output()
+        .unwrap();
+    assert!(ok.status.success());
+    assert_eq!(ok.stdout, b"run roots [(7, \"42\")]\n");
+}

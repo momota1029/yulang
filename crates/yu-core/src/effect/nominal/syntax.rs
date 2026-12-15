@@ -73,6 +73,7 @@ pub enum Cause {
     Unsupported(K),
     Duplicate(String),
     Ambiguous(String),
+    UnresolvedMethod(String),
     Unknown(String),
     UnsatisfiedDerive {
         role: Box<str>,
@@ -188,6 +189,38 @@ fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnost
         program,
         unreachable,
     })
+}
+
+// Use character positions within the line even when the CST span is
+// byte-based. Clamp the highlighted range to the first line of a call.
+fn source_span(source: &str, offset: usize, end: usize) -> String {
+    let before = &source[..offset];
+    let number = before.bytes().filter(|&c| c == b'\n').count() + 1;
+    let start = before.rfind('\n').map_or(0, |x| x + 1);
+    let line = source[start..].lines().next().unwrap_or_default();
+    let indent = before[start..].chars().count();
+    let column = indent + 1;
+    let width = source[offset..end.min(start + line.len()).max(offset)]
+        .trim_end()
+        .chars()
+        .count()
+        .max(1);
+    format!(
+        "    --> line {number}, column {column}\n    {number} | {line}\n    {} | {}{}",
+        " ".repeat(number.to_string().len()),
+        " ".repeat(indent),
+        "^".repeat(width)
+    )
+}
+
+impl Diagnostic {
+    /// Render the original line for an entry-file diagnostic.
+    pub fn excerpt(&self, text: &str) -> Option<String> {
+        if self.source.is_some() || text.get(self.range.clone()).is_none() {
+            return None;
+        }
+        Some(source_span(text, self.range.start, self.range.end))
+    }
 }
 
 fn error(node: &Node, cause: Cause) -> Diagnostic {

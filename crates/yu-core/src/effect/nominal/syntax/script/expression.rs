@@ -899,6 +899,17 @@ impl Driver<'_> {
             Member::Attached if unary => self.call_unary(env, v, &key, t),
             Member::Attached => Ok(Data::Keyed(Rc::new(v), Some(t.clone()))),
             Member::Throw => self.throw_error(env, v, t),
+            // This is the standard Display fallback, reached only after
+            // field and companion lookup. Functions have no default Display.
+            Member::Show if v.callable() => {
+                let label = tokens(t)
+                    .find(|x| x.kind() == K::Identifier)
+                    .ok_or_else(|| unsupported(t))?;
+                let mut issue = error(t, Cause::UnresolvedMethod(key));
+                issue.range =
+                    usize::from(label.text_range().start())..usize::from(label.text_range().end());
+                Err(issue)
+            }
             Member::Show | Member::Debug => {
                 let mode = if key == "debug" {
                     Rendering::Debug
