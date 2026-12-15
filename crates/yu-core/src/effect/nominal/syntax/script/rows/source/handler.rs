@@ -756,23 +756,6 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
-            // A closed, explicitly pure companion result can be read
-            // without opening the module's private helper definitions.
-            // The call still checks the body against that signature.
-            if let Some(owner) = solved.declared_owner(dot.value)
-                && d.bundled.has_structure(owner)
-                && let Some(method) = d.methods.get(&(owner.to_owned(), name.clone()))
-                && method.params.is_empty()
-                && let Some(ty) = &method.result
-                && let Some(row) = annotation(ty)
-                && row.first_child().is_none()
-                && let Some(Some(bound)) = result_bound(d, ty)
-            {
-                g.supply(dot.result, bound);
-                g.include(dot.action, dot.now);
-                projected = true;
-                continue;
-            }
             // A field wins above. A nominal override still needs its
             // own receiver before we can use the default method.
             if !d.methods.keys().any(|(owner, key)| {
