@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import contract
 import y2
-from join_runs import indexed
+from join_runs import diagnostic_output, indexed
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import demo
@@ -51,6 +51,14 @@ class CensusRuns(unittest.TestCase):
                 self.assertEqual(launch.call_args.args[0][:2], ["yu", "test"])
                 self.assertEqual(result["diagnostic_exact"], stdout == summary)
                 self.assertFalse(demo.passed(result))
+
+    def test_negative_transcript_distinguishes_empty_and_missing(self):
+        row = dict(file="/tmp/demo/runtime/f.yu", positive=False, run="")
+        self.assertEqual(diagnostic_output(row, "run"), '""')
+        self.assertEqual(diagnostic_output(row, "run_err"), "")
+        row["run_err"] = "failed /tmp/demo/fixtures/f.yu/temp-0.txt\n"
+        self.assertEqual(diagnostic_output(row, "run_err"), '"failed fixtures/f.yu/temp-0.txt\\n"')
+        self.assertEqual(diagnostic_output(dict(row, positive=True), "run_err"), "")
 
     def test_host_selection_survives_stripping(self):
         manifest = '''[[case]]

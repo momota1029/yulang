@@ -72,6 +72,15 @@ def fixed(root, y2, features):
     return rows
 
 
+def diagnostic_output(row, stream):
+    """Keep the original streams of negative cases, including any leaked output."""
+    if row["positive"] or stream not in row:
+        return ""
+    directory = Path(row["file"]).parents[1]
+    text = row[stream].replace(str(directory) + "/", "")
+    return json.dumps(text, ensure_ascii=False)
+
+
 def demo(root, y2, fixtures):
     records = json.loads((root / "demo/results.json").read_text())
     rows = []
@@ -95,6 +104,8 @@ def demo(root, y2, fixtures):
                          normal_y2=row["y2_positive"], typed=row["typed"], status=row["status"],
                          cause=summary(row["cause"]) if row["status"] != "ok" else "",
                          stdout_exact=row.get("stdout_exact"), diagnostic_match=row.get("diagnostic_exact"),
+                         negative_stdout=diagnostic_output(row, "run"),
+                         negative_stderr=diagnostic_output(row, "run_err"),
                          infer_ns=row.get("infer_ns"), run_ns=row.get("run_ns"), **baseline(old)))
     if len(rows) != 139 or used != fixtures.keys():
         raise ValueError("incomplete demo or fixture set")
