@@ -384,11 +384,15 @@ impl Graph {
 
     // Follow the same incoming edges for nominal selection and the
     // effect-method fallback. A union with a non-string alternative cannot select a string method.
-    pub fn companion_path(&self, i: Id) -> Option<&'static str> {
+    pub fn companion<'a>(&self, i: Id, all: &'a text::Interfaces) -> Option<&'a text::Interface> {
         if self.lists.contains_key(&i) {
-            Some(text::LIST)
+            all.get(text::LIST)
+        } else if let Some((head, _)) = self.variants.get(&i)
+            && let Nominal::Enum(id) | Nominal::MultiEnum(id) = head.owner
+        {
+            all.values().find(|ts| ts.enumeration == Some(id))
         } else if self.receiver_bound(i) == Bound::scalar(Base::Str) {
-            Some(text::STRINGS)
+            all.get(text::STRINGS)
         } else {
             None
         }

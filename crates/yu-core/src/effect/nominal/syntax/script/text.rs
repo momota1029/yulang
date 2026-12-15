@@ -102,6 +102,7 @@ pub(super) const RESULT: &str = "std::data::result";
 pub(in super::super) type Interfaces = HashMap<&'static str, Interface>;
 
 pub(in super::super) struct Interface {
+    pub(super) enumeration: Option<usize>,
     pub(super) functions: HashMap<String, Arc<Scheme>>,
     pub(super) methods: HashMap<String, Option<Arc<Scheme>>>,
 }
@@ -117,6 +118,7 @@ impl Prelude {
             (STRINGS, "str"),
             (LIST, "list"),
             (RESULT, "result"),
+            ("std::data::opt", "opt"),
             ("std::int", "int"),
             ("std::data::range", "range"),
         ] {
@@ -129,7 +131,12 @@ impl Prelude {
     fn infer_interface(&self, path: &'static str, owner: &str) -> Check<Interface> {
         let mut source = self.driver()?;
         source.load_library(path)?;
-        let mut group = source.bundled.exports[path]
+        // A companion can consist solely of attached methods.
+        let mut group = source
+            .bundled
+            .exports
+            .entry(path)
+            .or_default()
             .values()
             .filter_map(Data::row_definition)
             .chain(
@@ -155,7 +162,11 @@ impl Prelude {
             .filter(|((ty, _), _)| ty == owner)
             .map(|((_, name), f)| (name, f.inferred.get().cloned()))
             .collect();
-        Ok(Interface { functions, methods })
+        Ok(Interface {
+            enumeration: self.exports.owner(owner),
+            functions,
+            methods,
+        })
     }
 }
 
@@ -328,7 +339,7 @@ impl Driver<'_> {
                 return Ok(Some("list"));
             }
             if self.matches_type(value, "opt") {
-                self.load_module("std::data::opt", Module::Opt)?;
+                self.load_library("std::data::opt")?;
                 return Ok(Some("opt"));
             }
             if !matches!(value, Data::Symbol(_, None)) && self.matches_type(value, "result") {

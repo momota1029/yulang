@@ -682,3 +682,31 @@ fn a_stored_arrow_checks_arguments_and_converts_the_result_at_call_time() {
         })
     ));
 }
+
+#[test]
+fn enum_companions_reopen_the_defining_scheme_and_callback_row() {
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(
+            r#"act ask:
+    our get: () -> int
+our mapped f = (result::ok 10).map f
+our direct f = std::data::result::map (ok 10) f
+our value () = mapped (\_ -> ask::get())
+our fallback x = (result::err "missing").unwrap_or x
+our rendered () = (just 2).debug"#
+                .into(),
+        )
+        .unwrap();
+    let map = "(int -> ['e] 'a) -> ['e] result 'a never";
+    assert_eq!(
+        types,
+        [
+            ("mapped".into(), Some(map.into())),
+            ("direct".into(), Some(map.into())),
+            ("value".into(), Some("() -> [ask] result int never".into())),
+            ("fallback".into(), Some("'a -> 'a".into())),
+            ("rendered".into(), Some("() -> str".into())),
+        ]
+    );
+}

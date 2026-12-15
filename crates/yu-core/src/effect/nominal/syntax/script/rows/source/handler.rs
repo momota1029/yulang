@@ -661,6 +661,18 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
+            if let Some(all) = d.lib.interfaces().get()
+                && let Some(scheme) = solved
+                    .companion(dot.value, all)
+                    .and_then(|ts| ts.methods.get(name))
+            {
+                let method = scheme.as_ref()?.instantiate(g);
+                let output = g.call(method, dot.value, None, dot.now);
+                g.flow(output, dot.result);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             // Standard constructor debug is the same pure observation as
             // %? interpolation. Ordinary fields and user methods keep priority.
             if name == "debug"
@@ -697,21 +709,6 @@ pub(super) fn resolve(
                 && let Some(Some(bound)) = result_bound(d, ty)
             {
                 g.supply(dot.result, bound);
-                g.include(dot.action, dot.now);
-                projected = true;
-                continue;
-            }
-            if let Some(path) = solved.companion_path(dot.value)
-                && let Some(scheme) = d
-                    .lib
-                    .interfaces()
-                    .get()
-                    .and_then(|all| all.get(path))
-                    .and_then(|ts| ts.methods.get(name))
-            {
-                let method = scheme.as_ref()?.instantiate(g);
-                let output = g.call(method, dot.value, None, dot.now);
-                g.flow(output, dot.result);
                 g.include(dot.action, dot.now);
                 projected = true;
                 continue;

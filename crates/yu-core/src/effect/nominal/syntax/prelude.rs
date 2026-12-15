@@ -102,6 +102,7 @@ impl Module {
             "std::int" => Some(("std::int", Self::Int)),
             "std::data::range" => Some(("std::data::range", Self::Range)),
             "std::data::list" => Some(("std::data::list", Self::List)),
+            "std::data::opt" => Some(("std::data::opt", Self::Opt)),
             "std::data::result" => Some(("std::data::result", Self::Result)),
             "std::text::str" => Some(("std::text::str", Self::Strings)),
             "std::text::bytes" => Some(("std::text::bytes", Self::Bytes)),
