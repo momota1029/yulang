@@ -1,0 +1,16 @@
+calls,outer,result
+,,abort
+f 11; ,,11
+f (ask::get 11); ,ask,12
+f 11; f 12; ,,11
+f (ask::get 11); f 12; ,ask,12
+f 11; f (ask::get 12); ,ask,11
+f (ask::get 11); f (ask::get 12); ,ask,12
+f 11; f 12; f 13; ,,11
+f (ask::get 11); f 12; f 13; ,ask,12
+f 11; f (ask::get 12); f 13; ,ask,11
+f (ask::get 11); f (ask::get 12); f 13; ,ask,12
+f 11; f 12; f (ask::get 13); ,ask,11
+f (ask::get 11); f 12; f (ask::get 13); ,ask,12
+f 11; f (ask::get 12); f (ask::get 13); ,ask,11
+f (ask::get 11); f (ask::get 12); f (ask::get 13); ,ask,12
