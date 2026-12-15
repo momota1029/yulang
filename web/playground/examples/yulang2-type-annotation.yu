@@ -1,0 +1,3 @@
+// Check a value against its declared type.
+our answer: int = 42
+say answer

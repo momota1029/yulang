@@ -1,6 +1,6 @@
 // Run the release binary in a real WebAssembly engine without a web server.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { initSync, Playground } from "../src/wasm/yu_playground.js";
 
 function read(path) {
@@ -9,6 +9,16 @@ function read(path) {
 initSync({ module: read("../src/wasm/yu_playground_bg.wasm") });
 const playground = new Playground();
 const run = (source) => JSON.parse(playground.run(source));
+
+const examples = readdirSync(new URL("../examples/", import.meta.url)).filter(name => name.endsWith(".yu"));
+for (const name of examples) {
+    const result = run(read(`../examples/${name}`).toString("utf8"));
+    assert.equal(result.error, null, name);
+    for (const [binding, type] of result.types) {
+        assert.ok(type && !type.includes("…"), `${name} (${binding})`);
+    }
+}
+console.log(`Ran ${examples.length} playground examples in Wasm.`);
 
 assert.deepEqual(run("6 * 7").roots, ["42"]);
 const open = "our apply f x = f x\nour twice f x = f (f x)\nour compose f g x = f (g x)";

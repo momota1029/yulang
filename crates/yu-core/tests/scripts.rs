@@ -69,15 +69,15 @@ example!(play_types, "examples/playground/types", "(42, Yulang)\n");
 fn playground_errors_reach_type_checking() {
     for (code, cause) in [
         (
-            include_str!("../../../web/playground/examples/yulang2-type-mismatch.yu"),
+            include_str!("../../../web/playground/diagnostics/yulang2-type-mismatch.yu"),
             Cause::InconsistentTypes,
         ),
         (
-            include_str!("../../../web/playground/examples/yulang2-parameter-provenance.yu"),
+            include_str!("../../../web/playground/diagnostics/yulang2-parameter-provenance.yu"),
             Cause::InconsistentTypes,
         ),
         (
-            include_str!("../../../web/playground/examples/yulang2-tuple-arity.yu"),
+            include_str!("../../../web/playground/diagnostics/yulang2-tuple-arity.yu"),
             Cause::Arity,
         ),
     ] {

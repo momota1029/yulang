@@ -170,6 +170,7 @@ fn candidates() -> Vec<corpus::Case> {
     for dir in [
         "spec",
         "tests/contracts/phase2-parser",
+        "web/playground/diagnostics",
         "web/playground/examples",
         "syntax-reference",
         "syntax-guide",

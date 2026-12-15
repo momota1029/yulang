@@ -36,6 +36,7 @@ pub fn corpus(root: &Path) -> Vec<Case> {
         ("syntax-guide/ja/src", "md"),
         ("spec", "md"),
         ("tests/contracts/phase2-parser", "yu"),
+        ("web/playground/diagnostics", "yu"),
         ("web/playground/examples", "yu"),
     ] {
         let mut files = Vec::new();

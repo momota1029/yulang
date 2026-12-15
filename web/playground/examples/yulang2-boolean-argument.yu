@@ -1,0 +1,8 @@
+// The condition requires a boolean argument.
+our choose(value) = if value:
+    "yes"
+else:
+    "no"
+
+say: choose true
+say: choose false

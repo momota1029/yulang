@@ -1,0 +1,3 @@
+// A pair contains exactly two elements.
+our pair(value: (int, int)) = value
+say: pair (1, 2)
