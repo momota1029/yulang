@@ -644,3 +644,83 @@ my tree () =
             .is_err()
     );
 }
+
+#[test]
+fn unary_premises_project_both_outputs_and_enforce_bounds() {
+    let source = "act ask:
+    our get: int -> int
+role Observe 'c:
+    type value
+    type effects
+    our c.observe: [effects] value
+struct inner {x:int} with:
+    impl Observe:
+        type value=int
+        type effects=[ask]
+        our p.observe=ask::get p.x
+struct wrapper 'a {x:'a}
+impl Observe (wrapper 'a) where Observe('a,value='v,effects='e):
+    type value='v
+    type effects='e
+    our p.observe=p.x.observe
+our at c=c.observe
+our probe ()=at (wrapper {x:inner {x:9}})
+catch probe(): ask::get x,k -> k 17";
+    let types = [
+        (
+            "at",
+            "'a -> ['e] 'b where 'a: Observe(value = 'b, effects = 'e)",
+        ),
+        ("probe", "() -> [ask] int"),
+    ];
+    check(source, &types);
+    assert_eq!(compile(source).run(&mut Vec::new(), 20).unwrap(), ["17"]);
+    let implicit = source
+        .replace(" where Observe('a,value='v,effects='e)", "")
+        .replace("value='v", "value=int")
+        .replace("effects='e", "effects=[ask]");
+    check(&implicit, &types);
+    for bad in [
+        implicit.replace("value=int\n    type", "value=str\n    type"),
+        implicit.replace("effects=[ask]\n    our", "effects=[]\n    our"),
+        source.replace("Observe('a,", "Observe('a,int,"),
+        source.replace("Observe('a,", "Observe(wrapper 'a,"),
+    ] {
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.clone().into())
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn attached_unary_where_sees_later_scalar_instances_and_unused_premises() {
+    let src = "role Read 'c:
+    type value
+    our c.read: value
+struct wrapper 'a {x:'a} with:
+    impl Read where 'a: Read(value='b):
+        type value='b
+        our p.read=p.x.read
+impl Read int:
+    type value=int
+    our n.read=n+1
+our probe ()=(wrapper {x:wrapper {x:4}}).read
+probe()";
+    check(src, &[("probe", "() -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 20).unwrap(), ["5"]);
+    let unused = src
+        .replace("type value='b", "type value=int")
+        .replace("p.x.read", "0");
+    assert_eq!(compile(&unused).run(&mut Vec::new(), 20).unwrap(), ["0"]);
+    let missing = unused.replace("x:4", "x:true");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(missing.into())
+            .is_err()
+    );
+}

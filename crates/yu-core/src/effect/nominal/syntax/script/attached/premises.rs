@@ -19,7 +19,7 @@ impl Dependency {
             return None;
         };
         let key = match need.key {
-            PremiseKey::Fixed(_) | PremiseKey::Nominal(_) => need.key,
+            PremiseKey::Unary | PremiseKey::Fixed(_) | PremiseKey::Nominal(_) => need.key,
             PremiseKey::Parameter(i) => self.arguments[i]?,
         };
         if key == PremiseKey::Parameter(param) {
@@ -129,6 +129,13 @@ impl Driver<'_> {
         let mut updates = Vec::new();
         for (i, (ids, _, _)) in groups.iter().enumerate() {
             let mut needs = self.attached.bodies[ids[0]].needs.to_vec();
+            // A where clause may precede scalar instances of its role.
+            // Freeze their table after collecting every declaration.
+            for need in &mut needs {
+                if need.key == PremiseKey::Unary {
+                    need.role = self.attached.roles[&need.role.name].signature.clone();
+                }
+            }
             let mut dependencies = Vec::new();
             for &id in ids {
                 let body = &self.attached.bodies[id];

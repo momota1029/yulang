@@ -13,6 +13,18 @@ fn column(ty: ResultType, variables: &HashMap<String, usize>, head: &Node) -> Ch
     }
 }
 
+fn projection(
+    ty: ResultType,
+    vars: &HashMap<String, usize>,
+    values: &HashMap<String, usize>,
+    head: &Node,
+) -> Check<Output> {
+    match &ty {
+        ResultType::Param(name) if values.contains_key(name) => Ok(Output::Child(values[name])),
+        _ => column(ty, vars, head).map(Output::Direct),
+    }
+}
+
 fn parameters(ty: &Node, fields: &Shape) -> Check<HashMap<String, usize>> {
     let mut vars = HashMap::new();
     for arg in ty.children() {
@@ -124,9 +136,6 @@ impl Catalog {
             .get(&role)
             .is_some_and(|r| r.signature.unary.is_some())
         {
-            if !clauses.is_empty() {
-                return Err(unsupported(node));
-            }
             let inputs = match receiver {
                 Some(ty) if head.first_child().is_none() => (ty, None),
                 Some(_) => return Err(unsupported(&head)),
@@ -149,7 +158,7 @@ impl Catalog {
                     HashMap::new(),
                 )
             };
-            return self.install_unary(&head, &block, effects, key, &vars, named);
+            return self.install_unary((&head, &block, clauses), effects, key, &vars, named);
         }
         let mut args = head.children();
         let mut ty = if let Some(ty) = receiver {
@@ -217,11 +226,11 @@ impl Catalog {
             .get(&name)
             .is_some_and(|r| r.signature.unary.is_some())
         {
-            if !clauses.is_empty() || head.first_child().is_some() {
+            if head.first_child().is_some() {
                 return Err(unsupported(&head));
             }
             let key = ReceiverKey::Nominal(self.layouts[owner].id, owner.into());
-            return self.install_unary(&head, &block, effects, key, &fields.vars, None);
+            return self.install_unary((&head, &block, clauses), effects, key, &fields.vars, None);
         }
         if self.standard_eq(&name) && head.first_child().is_none() {
             return self.install_equality(owner, &fields.vars, clauses, &block);
@@ -295,12 +304,7 @@ impl Catalog {
             &conditions.rows,
         )?;
         let out = out.ok_or_else(|| unsupported(head))?;
-        let output = match &out {
-            ResultType::Param(name) if conditions.values.contains_key(name) => {
-                Output::Child(conditions.values[name])
-            }
-            _ => Output::Direct(column(out, vars, head)?),
-        };
+        let output = projection(out, vars, &conditions.values, head)?;
         let mut bodies = HashMap::new();
         for (pat, rhs) in members {
             let [this, method, arg] = children(
@@ -380,7 +384,7 @@ impl Catalog {
             .entry((role.signature.id, key))
             .and_modify(|slot| *slot = None)
             .or_insert(Some(Dictionary {
-                output,
+                output: Some(output),
                 bodies,
                 needs,
                 rows: rows.into(),
@@ -438,23 +442,31 @@ impl Role {
 impl Catalog {
     fn install_unary(
         &mut self,
-        head: &Node,
-        block: &Node,
+        (head, block, mut clauses): (&Node, &Node, Vec<Node>),
         effects: &effects::Catalog,
         input: ReceiverKey,
         vars: &HashMap<String, usize>,
         named: Option<Node>,
     ) -> Check<()> {
+        let mut statements = acts::statements(block).peekable();
+        while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
+            clauses.push(c);
+        }
+        let conditions =
+            conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head)?;
+        let needs: Arc<[Need]> = conditions.needs.into();
         let role = self.roles.get_mut(&identifier(head)?).unwrap();
         let ((out, rows), members) = role.answers(
             &self.aliases,
             effects,
             head,
-            acts::statements(block),
+            statements,
             named,
-            &HashMap::new(),
+            &conditions.rows,
         )?;
-        let output = out.map(|ty| column(ty, vars, head)).transpose()?;
+        let output = out
+            .map(|ty| projection(ty, vars, &conditions.values, head))
+            .transpose()?;
         let mut methods: Vec<(MemberSite, usize)> = Vec::new();
         for (pat, rhs) in members {
             let [this, method] = children(&pat, [K::IdentifierPattern, K::PatternFieldTail])?;
@@ -474,7 +486,7 @@ impl Catalog {
             methods.push((site, self.bodies.len()));
             let result = declared
                 .value
-                .map(Column::Fixed)
+                .map(|b| Output::Direct(Column::Fixed(b)))
                 .or(output)
                 .ok_or_else(|| unsupported(head))?;
             self.bodies.push(Rc::new(Body {
@@ -486,9 +498,16 @@ impl Catalog {
                     ReceiverKey::Nominal(..) => Input::Nominal,
                 },
                 wrapper: None,
-                output: Output::Direct(result),
-                needs: Arc::default(),
-                projected: Vec::new(),
+                output: result,
+                needs: needs.clone(),
+                projected: declared
+                    .slots
+                    .iter()
+                    .filter_map(|&i| match &rows[i] {
+                        Row::Child(j, k) => Some((*j, *k)),
+                        _ => None,
+                    })
+                    .collect(),
                 declared: declared.bound(&rows),
                 expr: rhs.ok_or_else(|| unsupported(&pat))?,
                 checked: Default::default(),
@@ -497,6 +516,23 @@ impl Catalog {
         if methods.len() != role.methods.len() {
             return Err(mismatch(head));
         }
+        let rows: Arc<[Row]> = rows.into();
+        if let ReceiverKey::Nominal(_, name) = &input {
+            let bodies = methods
+                .iter()
+                .map(|(m, id)| (m.name.clone(), Method::Computed(*id)))
+                .collect();
+            Arc::make_mut(self.layouts.get_mut(name.as_ref()).unwrap())
+                .entries
+                .entry((role.signature.id, InputKey::Unary))
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(Dictionary {
+                    output,
+                    bodies,
+                    needs,
+                    rows: rows.clone(),
+                }));
+        }
         Arc::make_mut(&mut role.signature)
             .unary
             .as_mut()
@@ -504,7 +540,7 @@ impl Catalog {
             .push(UnaryInstance {
                 input,
                 output,
-                rows: rows.into(),
+                rows,
                 methods,
             });
         Ok(())

@@ -8,6 +8,7 @@ use super::*;
 // parameter index nor permission to inspect the key's fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum PremiseKey {
+    Unary,
     Fixed(Base),
     Nominal(usize),
     Parameter(usize),
@@ -210,26 +211,33 @@ impl Conditions {
                 inputs.push(one(&arg, K::TypeExpression)?);
             }
         }
-        let [recv, key] = inputs.as_slice() else {
-            return Err(error(goal, Cause::Arity));
+        let (recv, key) = match (role.unary.is_some(), inputs.as_slice()) {
+            (true, [recv]) => (recv, None),
+            (false, [recv, key]) => (recv, Some(key)),
+            _ => return Err(error(goal, Cause::Arity)),
         };
         let var = bare_variable(recv).map_err(|_| mismatch(recv))?;
         let param = *vars
             .get(&var)
             .ok_or_else(|| error(recv, Cause::Unknown(var)))?;
-        let key = if let Some(id) = catalog.nominal_key(key)? {
-            PremiseKey::Nominal(id)
-        } else {
-            match result_type(&catalog.aliases, key)? {
-                ResultType::Atom(b) => PremiseKey::Fixed(b),
-                ResultType::Param(name) => {
-                    let Some(&i) = vars.get(&name) else {
-                        return Err(mismatch(key));
-                    };
-                    if i == param {
-                        return Err(mismatch(key));
+        let key = match key {
+            None => PremiseKey::Unary,
+            Some(key) => {
+                if let Some(id) = catalog.nominal_key(key)? {
+                    PremiseKey::Nominal(id)
+                } else {
+                    match result_type(&catalog.aliases, key)? {
+                        ResultType::Atom(b) => PremiseKey::Fixed(b),
+                        ResultType::Param(name) => {
+                            let Some(&i) = vars.get(&name) else {
+                                return Err(mismatch(key));
+                            };
+                            if i == param {
+                                return Err(mismatch(key));
+                            }
+                            PremiseKey::Parameter(i)
+                        }
                     }
-                    PremiseKey::Parameter(i)
                 }
             }
         };

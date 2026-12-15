@@ -3,7 +3,7 @@
 //! its parent. Only finished evidence may supply a value or row.
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Output {
     Direct(Column),
     Child(usize),
@@ -47,7 +47,7 @@ pub(in super::super) enum ValueOf<T> {
 
 #[derive(Clone)]
 pub(in super::super) struct Answer<T> {
-    pub value: ValueOf<T>,
+    pub value: Option<ValueOf<T>>,
     pub height: usize,
     pub rows: Arc<[Row]>,
 }
@@ -61,6 +61,7 @@ pub(in super::super) enum Found<'a, T> {
 // lookup is keyed by a concrete atom or by an open method's rigid port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum InputKey {
+    Unary,
     Fixed(Base),
     Nominal(usize),
     Rigid(usize),
@@ -87,6 +88,24 @@ pub(in super::super) trait Inputs<T: Copy> {
     fn atom(&self, input: T) -> Result<Base, Selection>;
 }
 
+impl Signature {
+    // Scalar receivers have no layout or child parameters. Their
+    // complete instance table travels with the generalized demand.
+    pub(in super::super) fn scalar_answer<T>(&self, base: Base) -> Result<Answer<T>, Selection> {
+        let instance = self.unary_instance(&ReceiverKey::Scalar(base))?;
+        let value = match instance.output {
+            Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
+            None => None,
+            _ => return Err(Selection::Conflict),
+        };
+        Ok(Answer {
+            value,
+            rows: instance.rows.clone(),
+            height: 0,
+        })
+    }
+}
+
 type Goal = (usize, u64, InputKey);
 struct Frame<'a, T> {
     input: T,
@@ -100,7 +119,7 @@ impl<'a, T: Copy> Frame<'a, T> {
     fn accept(&mut self, env: &impl Inputs<T>, answer: Answer<T>) -> Result<(), Selection> {
         let need = &self.rule.needs[self.children.len()];
         if let Some(upper) = need.upper {
-            let actual = match answer.value {
+            let actual = match answer.value.ok_or(Selection::Conflict)? {
                 ValueOf::Fixed(b) => b,
                 ValueOf::Input(t) => env.atom(t)?,
             };
@@ -122,7 +141,11 @@ impl<'a, T: Copy> Frame<'a, T> {
             }
         }
         if need.group < self.children.len() {
-            agree(env, self.children[need.group].value, answer.value)?;
+            agree(
+                env,
+                self.children[need.group].value.ok_or(Selection::Conflict)?,
+                answer.value.ok_or(Selection::Conflict)?,
+            )?;
         }
         self.children.push(answer);
         Ok(())
@@ -130,9 +153,12 @@ impl<'a, T: Copy> Frame<'a, T> {
 
     fn finish(&self, env: &impl Inputs<T>) -> Result<Answer<T>, Selection> {
         let value = match self.rule.output {
-            Output::Direct(Column::Fixed(b)) => ValueOf::Fixed(b),
-            Output::Direct(Column::Parameter(i)) => ValueOf::Input(env.parameter(self.input, i)?),
-            Output::Child(j) => self.children[j].value,
+            Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
+            Some(Output::Direct(Column::Parameter(i))) => {
+                Some(ValueOf::Input(env.parameter(self.input, i)?))
+            }
+            Some(Output::Child(j)) => self.children[j].value,
+            None => None,
         };
         let rows = if self.rule.needs.is_empty() {
             self.rule.rows.clone()
@@ -195,11 +221,19 @@ pub(in super::super) fn resolve<T: Copy>(
         let frame = stack.last_mut().unwrap();
         if let Some(need) = frame.rule.needs.get(frame.children.len()) {
             let key = match need.key {
+                PremiseKey::Unary => InputKey::Unary,
                 PremiseKey::Fixed(b) => InputKey::Fixed(b),
                 PremiseKey::Nominal(id) => InputKey::Nominal(id),
                 PremiseKey::Parameter(i) => key_of(env.parameter(frame.input, i)?)?,
             };
             let t = env.premise(frame.input, need, key)?;
+            if key == InputKey::Unary
+                && env.nominal(t).is_none()
+                && let InputKey::Fixed(b) = key_of(t)?
+            {
+                frame.accept(env, need.role.scalar_answer(b)?)?;
+                continue;
+            }
             let child = (env.identity(t), need.role.id, key);
             let answer = if let Some(cached) = done.get(&child) {
                 cached.clone()

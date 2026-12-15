@@ -97,7 +97,7 @@ pub(super) enum Column {
 
 #[derive(Clone, Debug)]
 pub(super) struct Dictionary {
-    pub output: Output,
+    pub output: Option<Output>,
     pub needs: Arc<[Need]>,
     pub rows: Arc<[Row]>,
     bodies: HashMap<String, Method>,
@@ -164,7 +164,7 @@ impl ReceiverKey {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct UnaryInstance {
     pub input: ReceiverKey,
-    pub output: Option<Column>,
+    pub output: Option<Output>,
     pub rows: Arc<[Row]>,
     pub methods: Vec<(MemberSite, usize)>,
 }

@@ -83,6 +83,9 @@ impl Catalog {
         let mut seen = HashSet::new();
         while let Some((a, b, need, key)) = pairs.pop() {
             let (Data::Record(Some(x), av), Data::Record(Some(y), bv)) = (a, b) else {
+                if key == InputKey::Unary && self.atom(a)? == self.atom(b)? {
+                    continue;
+                }
                 return Err(Selection::Conflict);
             };
             if x != y {
@@ -101,11 +104,12 @@ impl Catalog {
                 };
                 let l = av.get(field).ok_or(Selection::Open)?;
                 let r = bv.get(field).ok_or(Selection::Open)?;
-                if rule.output == Output::Direct(*column) {
+                if rule.output == Some(Output::Direct(*column)) {
                     agree(self, Input(l), Input(r))?;
                 }
                 for n in rule.needs.iter().filter(|n| n.param == i) {
                     let child_key = match n.key {
+                        PremiseKey::Unary => InputKey::Unary,
                         PremiseKey::Fixed(b) => InputKey::Fixed(b),
                         PremiseKey::Nominal(id) => InputKey::Nominal(id),
                         PremiseKey::Parameter(j) => {

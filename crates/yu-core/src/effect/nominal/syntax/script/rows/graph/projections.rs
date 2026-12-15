@@ -186,44 +186,46 @@ impl Graph {
                         .get(&source)
                         .is_some_and(|(h, _)| h.layout.is_some()))
             {
-                use attached::evidence::{self, InputKey, ValueOf};
-                let key_of = |port| self.input_key(port, &inputs);
+                use attached::evidence::{self, InputKey};
                 let mut receiver = None;
                 let selected = if let Some(role) = selector.unary() {
-                    use attached::{Column, ReceiverKey, evidence::Inputs};
-                    // Only the receiver selects an instance. Substitute
-                    // associated columns from this occurrence of the owner.
-                    let input = if let Some((id, _)) = self.nominal(source) {
-                        Ok(ReceiverKey::Nominal(
-                            id,
-                            self.variants[&source].0.name.clone(),
-                        ))
-                    } else if self.leaf(source) {
-                        key_of(source).and_then(|k| match k {
-                            InputKey::Fixed(b) => Ok(ReceiverKey::Scalar(b)),
-                            _ => Err(attached::Selection::Open),
-                        })
-                    } else {
-                        Err(attached::Selection::Missing)
-                    };
-                    input.and_then(|key| {
-                        receiver = Some(key.clone());
-                        let instance = role.unary_instance(&key)?;
-                        let output = match instance.output {
-                            Some(Column::Fixed(b)) => Some(ValueOf::Fixed(b)),
-                            Some(Column::Parameter(i)) => {
-                                Some(ValueOf::Input(self.parameter(source, i)?))
+                    use attached::{ReceiverKey, evidence::Inputs};
+                    // Rigid parameters use the same given dictionaries as
+                    // keyed methods. Only a concrete scalar has no layout.
+                    (|| {
+                        if let Some((id, _)) = self.nominal(source) {
+                            let input =
+                                ReceiverKey::Nominal(id, self.variants[&source].0.name.clone());
+                            role.unary_instance(&input)
+                                .inspect_err(|_| receiver = Some(input))?;
+                        } else if self.leaf(source) {
+                            if let InputKey::Fixed(b) = self.input_key(source, &inputs)? {
+                                let input = ReceiverKey::Scalar(b);
+                                let answer = role
+                                    .scalar_answer(b)
+                                    .inspect_err(|_| receiver = Some(input))?;
+                                return Ok((answer.value, answer.rows));
                             }
-                            None => None,
-                        };
-                        Ok((output, instance.rows.clone()))
-                    })
+                        } else {
+                            return Err(attached::Selection::Missing);
+                        }
+                        let answer =
+                            evidence::resolve(self, source, role.id, InputKey::Unary, |port| {
+                                self.input_key(port, &inputs)
+                            })?;
+                        if self.probing {
+                            self.assumed
+                                .selected
+                                .push((source, role.id, InputKey::Unary));
+                        }
+                        Ok((answer.value, answer.rows))
+                    })()
                 } else {
                     let role = selector
                         .declaration
                         .as_ref()
                         .map_or(attached::INDEX, |r| r.id);
-                    key_of(selector.port).and_then(|key| {
+                    self.input_key(selector.port, &inputs).and_then(|key| {
                         let answer = evidence::resolve(self, source, role, key, |p| {
                             self.input_key(p, &inputs)
                         })?;
@@ -234,7 +236,7 @@ impl Graph {
                         if let InputKey::Fixed(base) = key {
                             self.record_prerequisite(source, role, base, &answer);
                         }
-                        Ok((Some(answer.value), answer.rows))
+                        Ok((answer.value, answer.rows))
                     })
                 };
                 match selected {

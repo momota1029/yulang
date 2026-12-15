@@ -78,7 +78,7 @@ impl Driver<'_> {
                     return None;
                 };
                 let head = format!("⟨{role},[{receiver},{}]⟩", atom(key));
-                let value = match rule.output {
+                let value = match rule.output? {
                     Output::Direct(Column::Fixed(b)) => atom(b),
                     Output::Direct(Column::Parameter(i)) => format!("(.var (.input {i}))"),
                     Output::Child(j) => format!("(.var (.child {j} 0))"),
@@ -103,6 +103,7 @@ impl Driver<'_> {
                         c.role.id,
                         c.param,
                         match c.key {
+                            PremiseKey::Unary => return None,
                             PremiseKey::Fixed(b) => atom(b),
                             PremiseKey::Nominal(id) => owner(id, Vec::new()),
                             PremiseKey::Parameter(i) => format!("(.var {i})"),

@@ -119,7 +119,9 @@ impl Driver<'_> {
                 attached::InputKey::Fixed(base) => g.literal(Bound::scalar(base)),
                 attached::InputKey::Nominal(id) => products::nominal(self, &mut g, id, true)
                     .ok_or_else(|| unsupported(&body.expr))?,
-                attached::InputKey::Rigid(_) => return Err(unsupported(&body.expr)),
+                attached::InputKey::Unary | attached::InputKey::Rigid(_) => {
+                    return Err(unsupported(&body.expr));
+                }
             };
             let argument = if let Some(name) = &body.wrapper {
                 g.wrapped_key(&self.attached, name, key, true)

@@ -45,6 +45,7 @@ impl Graph {
                 .map(|i| {
                     let arg = self.parameter(source, i).ok()?;
                     match self.input_key(arg, &open).ok()? {
+                        InputKey::Unary => None,
                         InputKey::Fixed(b) => Some(PremiseKey::Fixed(b)),
                         InputKey::Nominal(id) => Some(PremiseKey::Nominal(id)),
                         InputKey::Rigid(id) => Some(PremiseKey::Parameter(param(id).ok()?)),
@@ -67,16 +68,21 @@ impl Graph {
             let Some(role) = &selector.declaration else {
                 continue;
             };
+            let key = if selector.unary().is_some() {
+                Ok(InputKey::Unary)
+            } else {
+                self.input_key(selector.port, &open)
+            };
             let Ok(InputKey::Rigid(id)) = self.input_key(source, &open) else {
-                if let Ok(key @ (InputKey::Fixed(_) | InputKey::Nominal(_))) =
-                    self.input_key(selector.port, &open)
+                if let Ok(key @ (InputKey::Unary | InputKey::Fixed(_) | InputKey::Nominal(_))) = key
                 {
                     nested(source, role.id, key);
                 }
                 continue;
             };
             let receiver = param(id)?;
-            let key = match self.input_key(selector.port, &open) {
+            let key = match key {
+                Ok(InputKey::Unary) => PremiseKey::Unary,
                 Ok(InputKey::Fixed(b)) => PremiseKey::Fixed(b),
                 Ok(InputKey::Nominal(id)) => PremiseKey::Nominal(id),
                 Ok(InputKey::Rigid(i)) if i != id => PremiseKey::Parameter(param(i)?),
@@ -155,11 +161,12 @@ impl Graph {
                 need.role.id,
                 match need.key {
                     PremiseKey::Parameter(i) => InputKey::Rigid(params[i]),
+                    PremiseKey::Unary => InputKey::Unary,
                     PremiseKey::Fixed(b) => InputKey::Fixed(b),
                     PremiseKey::Nominal(id) => InputKey::Nominal(id),
                 },
                 Answer {
-                    value: ValueOf::Input(output),
+                    value: need.role.output.as_ref().map(|_| ValueOf::Input(output)),
                     height: 0,
                     rows,
                 },

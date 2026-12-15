@@ -151,11 +151,17 @@ impl Driver<'_> {
             .find(|(label, _)| label.name == method)
             .ok_or_else(|| unsupported(site))?;
         let body = self.attached.bodies[*id].clone();
+        let height = if body.needs.is_empty() {
+            0
+        } else {
+            self.attached
+                .height(&value, signature.id, InputKey::Unary, method, site)?
+        };
         let reenter = matches!(self.check_method_body(&body)?, Calls::MayReenter);
         let mut local = Env::default();
         local.inherit(env);
         local.insert(body.receiver.clone(), value.represented());
-        self.run_member(&body, &mut local, reenter.then_some(0), site, site)
+        self.run_member(&body, &mut local, reenter.then_some(height), site, site)
     }
 
     fn run_member(

@@ -24,7 +24,10 @@ impl Graph {
         let Some(receiver) = self.ground(source) else {
             return;
         };
-        let value = match answer.value {
+        let Some(actual) = answer.value else {
+            return;
+        };
+        let value = match actual {
             ValueOf::Fixed(b) => atom(b),
             ValueOf::Input(i) => {
                 let Some(value) = self.ground(i) else {
