@@ -142,7 +142,7 @@ m::ok 2"
         let mut output = Vec::new();
         assert_eq!(
             compile(&src).unwrap().run(&mut output, 100).unwrap(),
-            ["opt::just 1", "()", "result::ok(2)"]
+            ["opt::just 1", "()", "result::ok 2"]
         );
         assert_eq!(output, b"done");
     }
@@ -439,7 +439,7 @@ my pass = (err "bad").and_then (\n -> builtin::abort "called")
 (unwrap_or r 4, bad, pass, std::data::result::and_then r (\n -> ok (n+2)), bad.unwrap_or 42)"#;
     assert_eq!(
         run(src),
-        [r#"(2, result::err(false), result::err("bad"), result::ok(4), 42)"#]
+        [r#"(2, result::err false, result::err "bad", result::ok 4, 42)"#]
     );
 }
 

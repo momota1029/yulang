@@ -225,6 +225,11 @@ impl Driver<'_> {
         if !debug && from {
             return Ok(content);
         }
+        // Root output uses the same unary constructor syntax as other
+        // enums. Display and the payload syntax of errors stay independent.
+        if debug && matches!(tag, Tag::Ok(_) | Tag::Err) {
+            return Ok(product::append(product::text(&(name + " ")), content));
+        }
         if matches!(arg, Data::Tuple(_)) {
             return Ok(product::append(product::text(&name), content));
         }

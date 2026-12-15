@@ -242,7 +242,7 @@ fn explicit_buffer_references_commit_only_after_the_callback_returns() {
     );
     assert_eq!(
         run(rollback).0,
-        [r#"(result::err(edit_err::abort), "start")"#]
+        [r#"(result::err edit_err::abort, "start")"#]
     );
     let update =
         include_str!("../../../tests/yulang/regressions/runtime/ref_update_local_buffer_public.yu");

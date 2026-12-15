@@ -106,7 +106,7 @@ run "start": edit_err::wrap:
     assert_eq!(
         code.run_with_host(&mut Vec::new(), 100, Host::Unsupported)
             .unwrap(),
-        [r#"(result::err(edit_err::abort), "start")"#]
+        [r#"(result::err edit_err::abort, "start")"#]
     );
 }
 
