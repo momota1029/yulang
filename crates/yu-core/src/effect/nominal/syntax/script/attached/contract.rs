@@ -12,7 +12,7 @@ pub(in super::super) struct Contract {
 }
 
 impl Contract {
-    pub(in super::super) fn signature(
+    pub(super) fn signature(
         effects: &effects::Catalog,
         result: &Node,
         labels: &[String],
@@ -30,7 +30,14 @@ impl Contract {
             return Err(mismatch(ty));
         }
         let row = one(ty, K::BracketRow).or_else(|_| one(ty, K::EffectRowType))?;
-        Ok(Row::Fixed(Self::read(effects, &row, &[])?.fixed.into()))
+        Ok(Row::Fixed(Self::fixed_row(effects, &row)?.into()))
+    }
+
+    pub(in super::super) fn fixed_row(
+        effects: &effects::Catalog,
+        row: &Node,
+    ) -> Check<Vec<Operation>> {
+        Ok(Self::read(effects, row, &[])?.fixed)
     }
 
     fn read(effects: &effects::Catalog, row: &Node, labels: &[String]) -> Check<Self> {

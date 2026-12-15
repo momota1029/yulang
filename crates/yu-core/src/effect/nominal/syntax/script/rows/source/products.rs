@@ -264,12 +264,9 @@ pub(super) fn closed_field(d: &Driver<'_>, g: &mut Graph, ty: &Node, provided: b
         return Some(field);
     };
     let result = one(&arrow, K::TypeExpression).ok()?;
-    let ops = attached::Contract::signature(&d.effects.catalog, &result, &[])
-        .ok()?
-        .fixed;
     // An omitted row is open (§5.5). The closed representation below
     // requires a bound supplied by the declaration.
-    annotation(&result)?;
+    let ops = attached::Contract::fixed_row(&d.effects.catalog, &annotation(&result)?).ok()?;
     let cb = d.open_callback(ty, arrow).ok()?;
     let input = endpoint(d, g, cb.input?, !provided)?;
     let output = endpoint(d, g, cb.output?, provided)?;

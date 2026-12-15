@@ -66,3 +66,26 @@ fn mismatches_are_rejected_in_the_definition_even_if_nothing_calls_it() {
         matches!(lib.inspect_script(pure.into()), Err(e) if matches!(e.cause, Cause::InconsistentTypes))
     );
 }
+
+#[test]
+fn a_parenthesized_return_type_is_independent_of_the_selected_operation_row() {
+    let source = r#"act red:
+    pub get: () -> ()
+act blue:
+    pub get: () -> ()
+struct store { x: () -> [red] (), y: () -> [blue] () }
+my f () = red::get()
+my g () = blue::get()
+our one () =
+    my s = store {y:g, x:f}
+    s.x()
+our two () =
+    my s = store {x:f, y:g}
+    s.y()"#;
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("() -> [red] ()"));
+    assert_eq!(types[1].1.as_deref(), Some("() -> [blue] ()"));
+}
