@@ -14,24 +14,35 @@ pub(super) fn tests(
     {
         return tests(d, &inner, path, row);
     }
-    if let Some((Tag::Enum(key), payload)) = d.nested_constructor(pat)? {
+    if let Some((constructor, payload)) = d.nested_constructor(pat)? {
+        let (column, tag, count) = match constructor {
+            Tag::Enum(key) => (
+                Field::Tag(key.owner),
+                key.tag,
+                d.types_at(pat).count(key.owner),
+            ),
+            Tag::Error(id) => {
+                let (owner, tag, count) = d.effects.catalog.error_tag(id);
+                (Field::Error(owner), tag, count)
+            }
+            _ => return Ok(false),
+        };
         // Clamping an integer to 0..count-1 is onto. The preimages
         // partition the sweep column, including the two unbounded ends.
-        let count = d.types_at(pat).count(key.owner);
         let discriminator = Pattern {
             choices: vec![Atom::Int {
-                lo: (key.tag > 0).then(|| key.tag.into()),
-                hi: (key.tag + 1 < count).then(|| key.tag.into()),
+                lo: (tag > 0).then(|| tag.into()),
+                hi: (tag + 1 < count).then(|| tag.into()),
             }],
             binders: Vec::new(),
         };
-        path.push(Field::Tag(key.owner));
+        path.push(column);
         row.push(Test::new(path, Some(discriminator)));
         path.pop();
         if let Some(child) = payload
             && d.payload_binder(&child).is_none()
         {
-            path.push(Field::Payload(key.tag));
+            path.push(Field::Payload(tag));
             let covered = tests(d, &child, path, row)?;
             path.pop();
             return Ok(covered);

@@ -158,6 +158,12 @@ impl Catalog {
         Ok(())
     }
 
+    pub(in super::super) fn error_tag(&self, id: usize) -> (u64, usize, usize) {
+        let mark = &self.ops[id].mark;
+        let family = &self.errors.families[self.error_owner(id)];
+        (mark.parent, mark.op as usize, family.direct.len())
+    }
+
     pub(in super::super) fn error_parent(&self, name: &str) -> Option<u64> {
         let id = *self.errors.families.get(name)?.direct.first()?;
         Some(self.ops[id].mark.parent)

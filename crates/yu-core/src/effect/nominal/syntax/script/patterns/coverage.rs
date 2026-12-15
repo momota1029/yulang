@@ -16,6 +16,7 @@ enum Field {
     Index(usize),
     Name(String),
     Tag(usize),
+    Error(u64),
     Payload(usize),
 }
 
@@ -72,7 +73,9 @@ impl Candidates {
                 continue;
             }
             if self.known_tags {
-                row.retain(|test| !matches!(test.path.last(), Some(Field::Tag(_))));
+                row.retain(|test| {
+                    !matches!(test.path.last(), Some(Field::Tag(_) | Field::Error(_)))
+                });
             }
             row.sort_unstable_by(|a, b| a.path.cmp(&b.path));
             if row.windows(2).any(|w| w[0].path == w[1].path) {
