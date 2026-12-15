@@ -24,7 +24,7 @@ python3 web/docs/tools/check_examples.py --bin target/release/yulang web/docs/gu
 `--fill` を付けると、` ```text ` ブロックを実際の出力で書き直す。
 型を示す ` ```text ` ブロック（`yulang check --types` の出力）は自動では検査しない。書いた時点で手で照合した。
 
-2026-12-15、`287316f2a` でビルドした CLI で 68 例すべて通過（`5996acf1b` 時点の 58 例に、文字列の比較・list のパターン・enum・record の項目の更新・struct への `impl` を足した）。
+2026-12-15、`287316f2a` でビルドした CLI で 68 例すべて通過（`5996acf1b` 時点の 58 例に、文字列の比較・list のパターン・enum・項目の更新・struct への `impl` を足した）。`5738a6ece` で record の表示と struct の項目の更新に差し替え、引き続き 68 例すべて通過。
 
 ## ガイドに書けなかったもの
 

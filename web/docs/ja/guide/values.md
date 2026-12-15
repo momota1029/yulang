@@ -61,6 +61,7 @@ say n
 say word
 
 my person = { name: "Ada", age: 36 }
+say person
 say: person.name
 my { name, age } = person
 say: age + 1
@@ -71,12 +72,14 @@ say: age + 1
 6
 1
 one
+{age: 36, name: "Ada"}
 Ada
 37
 ```
 
 `(n, word)` や `{ name, age }` のように、束縛の左辺にはパターンを書けます。
 `\x -> x * 10` は無名関数です。
+record は項目を名前順に並べて表示します。
 
 ## 関数
 
@@ -276,16 +279,18 @@ say $xs
 [2, 6, 4]
 ```
 
-record の項目も同じです。
+record や struct の項目も同じです。
 
 ```yulang
-my $p = { x: 1, y: 2 }
+struct point { x: int, y: int } derives Debug
+
+my $p = point { x: 1, y: 2 }
 &p.x = 5
-say: $p.x + $p.y
+say: $p.debug
 ```
 
 ```text
-7
+point { x: 5, y: 2 }
 ```
 
 可変な束縛は、内部では `var` というエフェクトとして扱われます。

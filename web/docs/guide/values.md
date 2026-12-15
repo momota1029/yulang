@@ -61,6 +61,7 @@ say n
 say word
 
 my person = { name: "Ada", age: 36 }
+say person
 say: person.name
 my { name, age } = person
 say: age + 1
@@ -71,12 +72,14 @@ say: age + 1
 6
 1
 one
+{age: 36, name: "Ada"}
 Ada
 37
 ```
 
 The left-hand side of a binding can be a pattern, such as `(n, word)` or `{ name, age }`.
 `\x -> x * 10` is an anonymous function.
+A record is displayed with its fields in name order.
 
 ## Functions
 
@@ -276,16 +279,18 @@ say $xs
 [2, 6, 4]
 ```
 
-So are record fields.
+So are the fields of records and structs.
 
 ```yulang
-my $p = { x: 1, y: 2 }
+struct point { x: int, y: int } derives Debug
+
+my $p = point { x: 1, y: 2 }
 &p.x = 5
-say: $p.x + $p.y
+say: $p.debug
 ```
 
 ```text
-7
+point { x: 5, y: 2 }
 ```
 
 Internally, a mutable binding is handled as an effect called `var`.
