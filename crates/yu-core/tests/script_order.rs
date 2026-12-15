@@ -425,3 +425,28 @@ say p
 say p.show"#);
     assert_eq!(output, "{a: {x: 1}, z: \"two words\"}\n".repeat(2));
 }
+
+#[test]
+fn unused_calls_need_an_arrow_even_without_record_or_list_constraints() {
+    let lib = Prelude::standard().unwrap();
+    for expr in [
+        "() = 1 true",
+        "x = 1(2)",
+        "x = \"hi\" x",
+        "(f: int) = f 1",
+        "x = (if x: 1 else: 2) true",
+        "x = (\\y -> y true) 1",
+    ] {
+        for prefix in ["", "my unused = {x:1,}\n"] {
+            let src = format!("{prefix}our bad {expr}");
+            for err in [
+                lib.inspect_script(src.clone().into()).err(),
+                compile(&src).err(),
+            ] {
+                assert_eq!(err.expect(&src).cause, Cause::InconsistentTypes, "{src}");
+            }
+        }
+    }
+    assert_eq!(run("our apply f = f 1\napply (\\x -> x)").0, ["1"]);
+    assert!(compile("our mixed x = if x: 1 else: (\\y -> y)").is_ok());
+}

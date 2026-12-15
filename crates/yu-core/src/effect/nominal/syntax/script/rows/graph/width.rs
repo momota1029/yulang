@@ -372,7 +372,12 @@ impl Graph {
         &self,
         edges: impl IntoIterator<Item = (Id, Id)>,
     ) -> Option<ProductError> {
-        if self.products.is_empty() && self.list_sites.is_empty() && self.enum_sites.is_empty() {
+        // A call alone demands an arrow, even in a graph containing only scalars.
+        if self.products.is_empty()
+            && self.list_sites.is_empty()
+            && self.enum_sites.is_empty()
+            && !self.ports.iter().any(|p| p.needs_arrow)
+        {
             return None;
         }
         let mut after = vec![vec![]; self.ports.len()];
