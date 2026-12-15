@@ -1,0 +1,57 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+import unittest
+from unittest.mock import patch
+
+import contract
+import y2
+from join_runs import indexed
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import demo
+
+
+class CensusRuns(unittest.TestCase):
+    def test_negative_success_cannot_count_toward_the_demo(self):
+        self.assertFalse(demo.passed(dict(positive=False, status="ok")))
+        self.assertFalse(demo.passed(dict(positive=True, status="ok_ellipsis")))
+        self.assertTrue(demo.passed(dict(positive=True, status="ok")))
+        case = dict(expect_stderr_contains=["unavailable", "clock"])
+        self.assertFalse(demo.expected_diagnostic(case, dict(status="error", err="Unsupported")))
+        self.assertTrue(demo.expected_diagnostic(case, dict(status="run_error", run_err="clock unavailable")))
+
+    def test_host_selection_survives_stripping(self):
+        manifest = '''[[case]]
+file = "regressions/runtime/file_write_text_unsupported_host.yu"
+host = "unsupported"
+'''
+        with patch.object(contract.subprocess, "check_output", return_value=manifest):
+            providers = contract.hosts()
+        for kind in ("main", "stripped", "migrated"):
+            key = kind + "__tests_yulang_regressions_runtime/file_write_text_unsupported_host.yu"
+            self.assertEqual(providers[key], "unsupported")
+
+    def test_reset_between_repetitions(self):
+        fixtures = [dict(placeholder="{{file}}", contents="start"),
+                    dict(placeholder="{{dir}}", directory=True, as_str=True)]
+        with TemporaryDirectory() as folder:
+            directory = Path(folder)
+            source = demo.materialize("{{file}} {{dir}}", fixtures, directory)
+            self.assertIn("std::text::path::of_bytes", source)
+            self.assertTrue((directory / "temp-1.dir").is_dir())
+            path = directory / "temp-0.txt"
+            path.write_text("next")
+            demo.materialize(None, fixtures, directory)
+            self.assertEqual(path.read_text(), "start")
+            with self.assertRaises(ValueError):
+                demo.materialize("", fixtures, directory)
+
+    def test_timing_and_cache_hit(self):
+        self.assertEqual(y2.parse("  run.vm_eval: 2.1ms\n  run.runtime_execute: 32us\n"),
+                         {"vm_eval": 2_100_000, "runtime_execute": 32_000})
+        self.assertNotIn("build_poly", y2.parse("  run.cache: hit\n  run.build_poly: 0us\n"))
+
+    def test_duplicate_keys_are_rejected(self):
+        with self.assertRaises(ValueError):
+            indexed([dict(file="f"), dict(file="f")])

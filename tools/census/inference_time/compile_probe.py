@@ -1,0 +1,23 @@
+"""Link one census binary to an existing release build without changing the compiler."""
+from pathlib import Path
+import subprocess
+import sys
+
+
+def compile_probe(build, source, target, crates):
+    release = build / "release"
+    dirs = [release / "deps", *release.glob("build/*/*/out")]
+    args = ["rustc", "--edition=2024", "-O"]
+    for directory in dirs:
+        args.extend(["-L", f"dependency={directory}"])
+    for crate in crates:
+        libs = [lib for d in dirs for lib in d.glob(f"lib{crate}-*.rlib")]
+        if len(libs) != 1:
+            raise ValueError(f"need one release artifact for {crate}: {libs}")
+        args.extend(["--extern", f"{crate}={libs[0]}"])
+    subprocess.run([*args, Path(__file__).with_name(source), "-o", target], check=True)
+
+
+if __name__ == "__main__":
+    build, target = sys.argv[1:]
+    compile_probe(Path(build), "runtime.rs", target, ["yu_core", "serde_json"])
