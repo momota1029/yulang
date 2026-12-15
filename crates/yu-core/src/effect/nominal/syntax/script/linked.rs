@@ -47,8 +47,8 @@ impl Driver<'_> {
         self.bundled.qualified(owner, name)
     }
 
-    pub(super) fn implicit_namespace(&self, name: &str) -> bool {
-        self.effects.catalog.arity(name).is_some() || self.types.declared_type(name)
+    pub(super) fn implicit_namespace(&self, name: &str, site: &Node) -> bool {
+        self.effects.catalog.family(name, site).is_some() || self.types.declared_type(name)
     }
 
     // A module may shadow an implicit path. Otherwise let constructors,
@@ -57,11 +57,12 @@ impl Driver<'_> {
         &self,
         position: Option<usize>,
         name: &str,
+        site: &Node,
     ) -> Option<modules::At<'_>> {
         let at = self.link?.at(position?);
         if at.link.flat
             || name == "builtin"
-            || !at.has_module(name) && (self.implicit_namespace(name) || name == "std")
+            || !at.has_module(name) && (self.implicit_namespace(name, site) || name == "std")
         {
             return None;
         }

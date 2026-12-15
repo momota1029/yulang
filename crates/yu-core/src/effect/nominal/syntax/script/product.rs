@@ -376,7 +376,7 @@ impl Driver<'_> {
                     if let Some(arrow) =
                         ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) =>
                 {
-                    self.function_field(value, ty, arrow, site)?
+                    self.function_field(value, ty, arrow, site, &shape)?
                 }
                 Some(ty) => self.expect(value, ty, site)?,
                 None => value,

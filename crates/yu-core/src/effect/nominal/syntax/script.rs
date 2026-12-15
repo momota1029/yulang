@@ -370,11 +370,11 @@ impl Prelude {
                     statements.push(item);
                 }
                 K::RoleDeclaration => roles.push(item),
-                K::StructDeclaration => {
+                K::StructDeclaration | K::TypeDeclaration => {
                     let owner = link
                         .as_ref()
                         .and_then(|l| l.structure(&l.at(statements.len()).key()));
-                    if owner.is_some() {
+                    if owner.is_some() || item.kind() == K::TypeDeclaration {
                         statements.push(item.clone());
                     }
                     structures.push((item, owner));
@@ -435,6 +435,12 @@ impl Prelude {
         let mut deferred = Vec::new();
         let mut initialized = false;
         for (i, item) in statements.into_iter().enumerate() {
+            if item.kind() == K::TypeDeclaration {
+                let name = identifier(&item)?;
+                let owner = scope.structure(&scope.at(i).key()).unwrap_or(&name);
+                d.export_companion(owner, &item, &mut public)?;
+                continue;
+            }
             if matches!(item.kind(), K::ActDeclaration | K::StructDeclaration) {
                 continue;
             }
@@ -450,8 +456,8 @@ impl Prelude {
                 {
                     group.push(f.clone());
                 }
-                if let Some(export) = label {
-                    public.push(export);
+                if let Some((label, key)) = label {
+                    public.push((label, exports::Export::Global(key)));
                 }
                 continue;
             }
@@ -491,7 +497,7 @@ impl Prelude {
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 for (name, value) in bindings {
                     if let Some(label) = exports::public_name(&item, &name, Some(at)) {
-                        public.push((label, at.binding_key(&name)));
+                        public.push((label, exports::Export::Global(at.binding_key(&name))));
                     }
                     d.globals.insert(at.binding_key(&name), value);
                 }
@@ -536,11 +542,14 @@ impl Prelude {
         let public: exports::Public = public
             .into_iter()
             .map(|(label, key)| {
-                let scheme = d
-                    .globals
-                    .get(&key)
-                    .and_then(|value| d.stored.original(&key, value))
-                    .cloned();
+                let scheme = match key {
+                    exports::Export::Global(key) => d
+                        .globals
+                        .get(&key)
+                        .and_then(|value| d.stored.original(&key, value))
+                        .cloned(),
+                    exports::Export::Method(f) => f.inferred.get().cloned(),
+                };
                 (label, scheme)
             })
             .collect();

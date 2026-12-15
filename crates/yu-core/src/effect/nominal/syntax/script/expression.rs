@@ -622,7 +622,7 @@ impl Driver<'_> {
         {
             let name = identifier(first)?;
             if rest[0].kind() == K::PathTail
-                && let Some(at) = self.module_path(env.position, &name)
+                && let Some(at) = self.module_path(env.position, &name, first)
             {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
                 let key = at.path(first, &rest[..n])?;

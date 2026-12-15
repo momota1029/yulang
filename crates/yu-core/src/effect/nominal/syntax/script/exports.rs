@@ -3,6 +3,39 @@
 use super::super::binders;
 use super::*;
 
+pub(super) enum Export {
+    Global(String),
+    Method(Rc<bindings::Definition>),
+}
+
+impl Driver<'_> {
+    // §2.5, §4.6. Keep source order and verify private members too. A
+    // method without an inferred body cannot supply a public signature.
+    pub(super) fn export_companion(
+        &self,
+        owner: &str,
+        item: &Node,
+        exports: &mut Vec<(String, Export)>,
+    ) -> Check<()> {
+        let mut members: Vec<_> = self
+            .methods
+            .iter()
+            .filter(|((ty, _), _)| ty == owner)
+            .collect();
+        members.sort_by_key(|(_, f)| f.body.text_range().start());
+        for ((_, name), f) in members {
+            if f.inferred.get().is_none() {
+                return Err(unsupported(&f.body));
+            }
+            if f.receiver.as_ref().is_some_and(|_| f.visible_at(item)) {
+                let key = format!("{owner}.{name}");
+                exports.push((key, Export::Method(f.clone())));
+            }
+        }
+        Ok(())
+    }
+}
+
 pub type Types = Vec<(String, Option<String>)>;
 
 impl Data {

@@ -717,7 +717,7 @@ pub(super) fn resolve(
             if let Some(owner) = solved.declared_owner(dot.value)
                 && let Some(layout) = d.attached.layouts.get(owner)
                 && !layout.positional
-                && layout.arity == 0
+                && (layout.arity == 0 || layout.rows.contains(&true))
                 && (layout.fields.is_none() || text::opaque(owner).is_some())
                 && d.bundled.visible(owner, &dot.node)
                 && let Some((_, Some(ty))) = d
@@ -725,9 +725,13 @@ pub(super) fn resolve(
                     .get(owner)
                     .and_then(|shape| shape.ordered.iter().find(|(key, _)| key == name))
             {
-                let receiver = products::nominal(d, g, layout.id, false)?;
-                g.flow(dot.value, receiver);
-                let field = products::closed_field(d, g, ty, true)?;
+                let field = if layout.arity == 0 {
+                    let receiver = products::nominal(d, g, layout.id, false)?;
+                    g.flow(dot.value, receiver);
+                    products::closed_field(d, g, ty, true)?
+                } else {
+                    data_fields::project(d, g, dot.value, owner, layout, ty)?
+                };
                 g.flow(field, dot.result);
                 g.include(dot.action, dot.now);
                 projected = true;

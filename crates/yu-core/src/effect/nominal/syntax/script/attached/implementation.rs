@@ -37,7 +37,24 @@ impl Catalog {
                 }
             }
         }
-        if columns.is_some() || (fields.vars.is_empty() && !fields.positional) {
+        let mut rows = vec![false; fields.vars.len()];
+        for ty in fields.types.values() {
+            if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail)
+                && let Ok(result) = one(&arrow, K::TypeExpression)
+                && let Some(row) = rows::annotation(&result)
+            {
+                for part in row.children() {
+                    if let Ok(key) = acts::variable(&part)
+                        && let Some(slot) = fields.slot(&key)
+                    {
+                        rows[slot] = true;
+                    }
+                }
+            }
+        }
+        if columns.is_some()
+            || (!fields.positional && (fields.vars.is_empty() || rows.contains(&true)))
+        {
             self.projected_fields
                 .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
         }
@@ -46,6 +63,7 @@ impl Catalog {
             Arc::new(Layout {
                 id,
                 arity: fields.vars.len(),
+                rows,
                 equality: None,
                 debug: None,
                 positional: fields.positional,

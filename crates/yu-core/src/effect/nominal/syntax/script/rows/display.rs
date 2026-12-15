@@ -537,6 +537,34 @@ impl Names {
                 let Ty::Product(items, _) = args.as_ref() else {
                     return head.name.to_string();
                 };
+                if let Some(layout) = &head.layout
+                    && layout.rows.contains(&true)
+                {
+                    let mut params = Vec::new();
+                    for (slot, arg) in items.values().enumerate() {
+                        if layout.rows.get(slot) == Some(&true)
+                            && let Ty::Arrow(_, row, _) = arg
+                        {
+                            let items = self.row_items(
+                                row.result.iter(),
+                                row.families.iter(),
+                                &row.packets,
+                                0,
+                            );
+                            params.push(match items.as_slice() {
+                                [v] if v.starts_with('\'') => v.clone(),
+                                _ => format!("'[{}]", items.join(", ")),
+                            });
+                        } else {
+                            params.push(self.ty(arg));
+                        }
+                    }
+                    return if params.len() == 1 {
+                        format!("{} {}", head.name, params[0])
+                    } else {
+                        format!("{}({})", head.name, params.join(", "))
+                    };
+                }
                 if items.len() > 1 {
                     let params = items.values().map(|arg| self.ty(arg)).collect::<Vec<_>>();
                     return format!("{}({})", head.name, params.join(", "));

@@ -107,6 +107,7 @@ pub(super) struct Dictionary {
 pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
+    pub rows: Vec<bool>,
     equality: Option<derive::Equality>,
     pub debug: Option<DebugPlan>,
     pub positional: bool,
@@ -510,6 +511,10 @@ impl Shape {
         }
     }
 
+    pub fn slot(&self, variable: &str) -> Option<usize> {
+        self.vars.get(variable).copied()
+    }
+
     pub fn parameter_index(&self, name: &str) -> Check<usize> {
         let ty = &self.types[name];
         let param = acts::variable(ty)?;
@@ -520,7 +525,11 @@ impl Shape {
     }
 
     pub fn read(node: &Node) -> Check<Self> {
-        let vars = node
+        Self::read_as(node, node)
+    }
+
+    pub fn read_as(declaration: &Node, node: &Node) -> Check<Self> {
+        let vars = declaration
             .children()
             .find(|n| n.kind() == K::DeclarationTypeParameterList)
             .map(|n| declarations::parameters(&n))

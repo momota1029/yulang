@@ -248,7 +248,7 @@ impl Driver<'_> {
                 self.statement(&mut local, node)?;
                 self.globals.publish(local);
             }
-            K::StructDeclaration => self.structure(node, identifier(node)?)?,
+            K::StructDeclaration | K::TypeDeclaration => self.structure(node, identifier(node)?)?,
             K::CastDeclaration => self.cast_header(node)?.validate(self, node)?,
             _ => return Err(unsupported(node)),
         }
@@ -256,7 +256,26 @@ impl Driver<'_> {
     }
 
     pub(super) fn structure(&mut self, node: &Node, name: String) -> Check<()> {
-        let shape = Rc::new(attached::Shape::read(node)?);
+        let repr = if node.kind() == K::TypeDeclaration {
+            let companion = node
+                .children()
+                .find(|n| n.kind() == K::DeclarationCompanion)
+                .ok_or_else(|| unsupported(node))?;
+            let block = single(&companion)?;
+            let first = block
+                .children()
+                .find(|x| x.kind() == K::Statement)
+                .ok_or_else(|| unsupported(&block))?;
+            let inner = one(&first, K::StructDeclaration)?;
+            if identifier(&inner)? != "self" || inner.children().any(|f| f.kind() != K::StructField)
+            {
+                return Err(unsupported(&inner));
+            }
+            inner
+        } else {
+            node.clone()
+        };
+        let shape = Rc::new(attached::Shape::read_as(node, &repr)?);
         if self.shapes.insert(name.clone(), shape.clone()).is_some() {
             return Err(error(node, Cause::Duplicate(name)));
         }
@@ -275,6 +294,7 @@ impl Driver<'_> {
             for stmt in body.children().filter(|n| n.kind() == K::Statement) {
                 let item = single(&stmt)?;
                 match item.kind() {
+                    K::StructDeclaration if item == repr => {}
                     K::BindingStatement => self.method(&item, &name)?,
                     K::ImplDeclaration => {
                         self.attached

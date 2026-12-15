@@ -8,6 +8,7 @@ use super::*;
 mod calls;
 mod cells;
 mod conditions;
+mod data_fields;
 mod enums;
 mod equality;
 mod errors;
@@ -559,9 +560,19 @@ fn annotate_structure(
     let tuple = g.port();
     let mut columns = Product::new();
     for (index, var) in args.into_iter().enumerate() {
-        let port = match var {
-            Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
-            None => g.port(),
+        let port = if layout.rows[index] {
+            let row = match var {
+                Some(key) => *variables
+                    .entry(format!("row:{key}"))
+                    .or_insert_with(|| g.row()),
+                None => g.row(),
+            };
+            data_fields::row_argument(g, row)
+        } else {
+            match var {
+                Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
+                None => g.port(),
+            }
         };
         columns.insert(Field::Index(index), port);
     }
@@ -706,12 +717,18 @@ fn annotate_parameter(
     variables: &mut HashMap<String, Id>,
 ) -> Option<Check<()>> {
     if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) {
-        let cb = match d.open_callback(ty, arrow) {
+        let cb = match d.open_callback(ty, arrow.clone()) {
             Ok(cb) => cb,
             Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
             Err(e) => return Some(Err(e)),
         };
-        let f = g.callable(id);
+        let mut endpoint = |node: &Node| {
+            let key = super::super::super::acts::variable(node).ok()?;
+            Some(*variables.entry(key).or_insert_with(|| g.port()))
+        };
+        let input = endpoint(ty);
+        let output = endpoint(&one(&arrow, K::TypeExpression).ok()?);
+        let f = g.parameter_arrow(id, input, output);
         if let Some(input) = cb.input {
             products::annotate_endpoint(d, g, f.input, input, false)?;
         }
@@ -1223,6 +1240,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && self.d.attached.fold_item(name).is_none()
                 {
                     let record = self.g.constant(&Data::Record(None, fields.clone()))?;
+                    if layout.rows.contains(&true) {
+                        return data_fields::construct(self.d, self.g, name, layout, record);
+                    }
                     return self.g.projected_receiver(name, layout, record);
                 }
                 let (id, item) = self.d.attached.fold_item(name)?;
@@ -1611,7 +1631,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             let name = identifier(&head).ok()?;
             if parts.peek().is_some_and(|p| p.kind() == K::PathTail) {
-                if let Some(at) = self.d.module_path(self.position, &name) {
+                if let Some(at) = self.d.module_path(self.position, &name, &head) {
                     let path: Vec<_> =
                         std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail)).collect();
                     let key = at
@@ -1760,6 +1780,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && (text::opaque(&key).is_some() || layout.fields.is_none())
                 {
                     products::construct_closed(self.d, self.g, &key, record)?
+                } else if layout.rows.contains(&true) {
+                    data_fields::construct(self.d, self.g, &key, layout, record)?
                 } else {
                     self.g.projected_receiver(&key, layout, record)?
                 };

@@ -127,7 +127,7 @@ impl Link {
         // Module segments are installed by mount after each child is
         // collected. Qualify constructors only once the path is complete.
         for (i, item) in link.items.iter().enumerate() {
-            if item.kind() == K::StructDeclaration {
+            if matches!(item.kind(), K::StructDeclaration | K::TypeDeclaration) {
                 let at = link.at(i);
                 let name = at.qualified_name(&identifier(item)?, false).unwrap();
                 link.structures.insert(at.key(), (name, i));
@@ -596,7 +596,10 @@ impl Loader<'_> {
                     }
                     continue;
                 }
-                K::ActDeclaration if parent.is_none() => {}
+                // Inline acts retain their lexical module in the syntax tree.
+                // File modules need an explicit cross-file scope link.
+                K::ActDeclaration
+                    if parent.is_none() || root.kind() == K::IndentedStatementBlock => {}
                 K::RoleDeclaration | K::ImplDeclaration if parent.is_none() => {
                     self.link.headers.push(node);
                     continue;
@@ -619,8 +622,11 @@ impl Loader<'_> {
                     self.pending.push((id, node));
                     continue;
                 }
-                K::BindingStatement | K::StructDeclaration => {
-                    let (head, binder) = if node.kind() == K::StructDeclaration {
+                K::BindingStatement | K::StructDeclaration | K::TypeDeclaration => {
+                    if super::aliases::declaration(&node) {
+                        return Err(unsupported(&node));
+                    }
+                    let (head, binder) = if node.kind() != K::BindingStatement {
                         (node.clone(), node.clone())
                     } else {
                         let head = node.first_child().ok_or_else(|| unsupported(&node))?;

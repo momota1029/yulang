@@ -9,6 +9,8 @@ pub(in super::super) struct Catalog {
     pub(super) functions: Vec<(u64, Node, Option<usize>)>,
     pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
+    // Keyed by spelling first so global lookups need no ancestor walk.
+    scoped: HashMap<String, HashMap<Node, (u64, usize)>>,
     pub(super) methods: super::methods::Methods,
     imports: HashMap<String, (Node, u64, usize)>,
     // Host capabilities belong to declaration identities. A local
@@ -217,7 +219,13 @@ impl Catalog {
         }
         let name = identifier(&head)?;
         let key = module.map(|(path, _)| format!("{path}::{name}"));
-        let parent = self.register(&head, key.as_deref().unwrap_or(&name), base, params.len())?;
+        let parent = self.register_in(
+            &head,
+            key.as_deref().unwrap_or(&name),
+            base,
+            params.len(),
+            position.and_then(|_| node.ancestors().find(|n| n.kind() == K::ModDeclaration)),
+        )?;
         let family = (!params.is_empty()).then(|| {
             Arc::new(rows::Family {
                 name: name.clone(),
@@ -364,15 +372,31 @@ impl Catalog {
         base: usize,
         arity: usize,
     ) -> Check<u64> {
+        self.register_in(site, name, base, arity, None)
+    }
+
+    fn register_in(
+        &mut self,
+        site: &Node,
+        name: &str,
+        base: usize,
+        arity: usize,
+        scope: Option<Node>,
+    ) -> Check<u64> {
         if matches!(name, "builtin" | "_") {
             return Err(unsupported(site));
         }
         let parent = (base + self.by_parent.len()) as u64;
-        if self
-            .names
-            .insert(name.to_owned(), (parent, arity))
-            .is_some()
-        {
+        let entry = (parent, arity);
+        let prior = match scope {
+            Some(owner) => self
+                .scoped
+                .entry(name.to_owned())
+                .or_default()
+                .insert(owner, entry),
+            None => self.names.insert(name.to_owned(), entry),
+        };
+        if prior.is_some() {
             return Err(error(site, Cause::Duplicate(name.into())));
         }
         Ok(parent)
@@ -416,7 +440,17 @@ impl Catalog {
         }
     }
 
+    // §2.2. Revisited annotations resolve in their declaring module, even
+    // when instantiation or dispatch occurs in a different module.
+    fn scoped_family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
+        let owners = self.scoped.get(name)?;
+        site.ancestors().find_map(|node| owners.get(&node).copied())
+    }
+
     pub(in super::super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
+        if let Some(entry) = self.scoped_family(name, site) {
+            return Some(entry);
+        }
         let local = self.names.get(name).copied();
         if name == "net_err" && local.is_none() {
             return self.names.get(net::ERROR).copied();
@@ -507,9 +541,8 @@ impl Catalog {
         // Short names are safe only when lookup reaches the same declaration.
         let short = owner.rsplit("::").next()?;
         let label = if self
-            .names
-            .get(short)
-            .copied()
+            .scoped_family(short, site)
+            .or_else(|| self.names.get(short).copied())
             .or_else(|| self.family(short, site))
             .is_some_and(|(id, _)| id == sig.mark.parent)
         {
@@ -529,6 +562,15 @@ impl Catalog {
         let mut handler = self.row_arms(t)?;
         handler.origin = Some(t.clone());
         Some(handler)
+    }
+
+    pub(in super::super) fn family_members(&self, parent: u64) -> Vec<usize> {
+        let mut ids = self.by_parent[&parent]
+            .values()
+            .copied()
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids
     }
 
     pub(in super::super) fn row_family(&self, id: usize) -> Option<Arc<rows::Family>> {

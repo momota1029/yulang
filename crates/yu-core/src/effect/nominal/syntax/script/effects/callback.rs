@@ -6,6 +6,55 @@ pub(super) use routing::Transfers;
 
 type Mask = Rc<Permission>;
 
+// A data-position row names the operations visible through the field.
+// A tail contributes to the nominal argument, never to the grant.
+pub(in super::super) struct FieldRow {
+    pub named: Vec<(String, u64, Vec<usize>)>,
+    pub tail: Option<usize>,
+}
+
+impl Catalog {
+    pub(in super::super) fn field_row(
+        &self,
+        row: &Node,
+        shape: &attached::Shape,
+    ) -> Check<FieldRow> {
+        use super::super::super::acts::variable;
+        let mut named = Vec::new();
+        let mut tail = None;
+        let index = |key: String, node: &Node| {
+            shape
+                .slot(&key)
+                .ok_or_else(|| error(node, Cause::Unknown(key)))
+        };
+        for item in row.children() {
+            if let Ok(key) = variable(&item) {
+                if tail.replace(index(key, &item)?).is_some() {
+                    return Err(unsupported(&item));
+                }
+                continue;
+            }
+            let (name, count) = Self::row_name(&item)?;
+            let (parent, arity) = self
+                .family(&name, &item)
+                .ok_or_else(|| error(&item, Cause::Unknown(name.clone())))?;
+            if count != arity {
+                return Err(unsupported(&item));
+            }
+            let args = item
+                .children()
+                .filter(|x| x.kind() == K::TypeApplyArgument)
+                .map(|arg| index(variable(&one(&arg, K::TypeExpression)?)?, &arg))
+                .collect::<Check<Vec<_>>>()?;
+            if args.len() != arity {
+                return Err(unsupported(&item));
+            }
+            named.push((name, parent, args));
+        }
+        Ok(FieldRow { named, tail })
+    }
+}
+
 impl Effects {
     pub(super) fn accepts_callback(&self, to: usize, from: usize) -> bool {
         let (dest, src) = (self.origin(to), self.origin(from));
@@ -171,6 +220,8 @@ impl Visibility {
 pub(in super::super) struct Callback {
     pub(in super::super) callee: Data,
     window: Window,
+    // Applies only while carried as a named data field (§5.4).
+    field_mask: Option<Mask>,
     checks: Vec<(Option<Endpoint>, Option<Endpoint>)>,
 }
 
@@ -254,26 +305,26 @@ impl Data {
         )
     }
 
-    fn fields_mut(&mut self, visit: &mut impl FnMut(&mut Data)) {
+    fn fields_mut(&mut self, declared: bool, visit: &mut impl FnMut(&mut Data, bool)) {
         match self {
-            Self::Record(_, fields) => {
+            Self::Record(owner, fields) => {
                 for item in Rc::make_mut(fields).values_mut() {
-                    item.fields_mut(visit);
+                    item.fields_mut(owner.is_some(), visit);
                 }
             }
             Self::Tuple(items) | Self::List(items) => {
                 for item in Rc::make_mut(items) {
-                    item.fields_mut(visit);
+                    item.fields_mut(false, visit);
                 }
             }
-            Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).fields_mut(visit),
-            Self::Optional(pair) => Rc::make_mut(pair).1.fields_mut(visit),
-            v => visit(v),
+            Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).fields_mut(false, visit),
+            Self::Optional(pair) => Rc::make_mut(pair).1.fields_mut(false, visit),
+            v => visit(v, declared),
         }
     }
 
     fn protect_fields(&mut self, caller: &Env, next: &mut usize) {
-        self.fields_mut(&mut |value| match value {
+        self.fields_mut(false, &mut |value, declared| match value {
             Self::Variant(_, origin) => {
                 origin.get_or_insert_with(|| Rc::new(caller.visible.clone()));
             }
@@ -281,7 +332,12 @@ impl Data {
                 Bound::protect_arms(bound, caller, Rc::new(Permission::Hidden));
             }
             v if v.callable() => {
-                let cb = Callback::cross(caller, v.clone(), Rc::new(Permission::Hidden), next);
+                let mask = match v {
+                    Self::Callback(cb) if declared => cb.field_mask.clone(),
+                    _ => None,
+                }
+                .unwrap_or_else(|| Rc::new(Permission::Hidden));
+                let cb = Callback::cross(caller, v.clone(), mask, next);
                 *v = Data::Callback(Rc::new(cb));
             }
             _ => (),
@@ -289,7 +345,7 @@ impl Data {
     }
 
     pub(in super::super) fn release_since(&mut self, first: usize) {
-        self.fields_mut(&mut |value| match value {
+        self.fields_mut(false, &mut |value, _| match value {
             Self::Restricted(_, v) => Rc::make_mut(v).release_since(first),
             Self::Callback(f) if f.window.at >= first => {
                 let f = Rc::make_mut(f);
@@ -360,19 +416,22 @@ impl Callback {
             v.expose(&env.visible, &f.window.mask);
             v
         };
-        self.checks.first().map_or_else(
-            || other.checks.is_empty(),
-            |ty| {
-                !other.checks.is_empty()
-                    && self
-                        .checks
-                        .iter()
-                        .chain(&other.checks)
-                        .all(|other| other == ty)
-            },
-        ) && effects.catalog.ops.iter().all(|s| {
-            self.window.mask.allows(s.mark.parent) == other.window.mask.allows(s.mark.parent)
-        }) && effects.same_visibility(&scope(self), &scope(other))
+        self.field_mask == other.field_mask
+            && self.checks.first().map_or_else(
+                || other.checks.is_empty(),
+                |ty| {
+                    !other.checks.is_empty()
+                        && self
+                            .checks
+                            .iter()
+                            .chain(&other.checks)
+                            .all(|other| other == ty)
+                },
+            )
+            && effects.catalog.ops.iter().all(|s| {
+                self.window.mask.allows(s.mark.parent) == other.window.mask.allows(s.mark.parent)
+            })
+            && effects.same_visibility(&scope(self), &scope(other))
     }
 
     pub(super) fn packet(
@@ -414,6 +473,7 @@ impl Callback {
                 annotation: None,
                 previous: None,
             },
+            field_mask: None,
             checks: Vec::new(),
         }
     }
@@ -510,7 +570,7 @@ impl Driver<'_> {
                     output,
                     permission,
                     ..
-                } = self.callback_signature(&ty, arrow)?;
+                } = self.callback_signature(&ty, arrow, None)?;
                 let value = match arg {
                     Data::Handler(spec, mut bound)
                         if spec.parameters.unary()
@@ -546,7 +606,12 @@ impl Driver<'_> {
         self.bind_argument(env, pat, arg, site)
     }
 
-    fn callback_signature(&self, ty: &Node, arrow: Node) -> Check<Signature> {
+    fn callback_signature(
+        &self,
+        ty: &Node,
+        arrow: Node,
+        bound: Option<Permission>,
+    ) -> Check<Signature> {
         let mut parts = ty.children().peekable();
         let input_arg = parts.next_if(Ty::argument);
         if parts.next().as_ref() != Some(&arrow)
@@ -561,9 +626,13 @@ impl Driver<'_> {
         let row = parts
             .next_if(|c| c.kind() == K::BracketRow)
             .filter(|r| !Catalog::row_parameter(r));
-        let permission = match &row {
-            Some(r) => self.effects.catalog.permission(r)?,
-            None => Permission::Hidden,
+        let permission = if let Some(bound) = bound {
+            bound
+        } else {
+            match &row {
+                Some(r) => self.effects.catalog.permission(r)?,
+                None => Permission::Hidden,
+            }
         };
         let output_arg = parts.next_if(Ty::argument);
         if parts.next().is_some() {
@@ -579,7 +648,17 @@ impl Driver<'_> {
     }
 
     pub(in super::super) fn open_callback(&self, ty: &Node, arrow: Node) -> Check<rows::Callback> {
-        Self::callback_ports(self.callback_signature(ty, arrow)?, ty)
+        Self::callback_ports(self.callback_signature(ty, arrow, None)?, ty)
+    }
+
+    pub(in super::super) fn field_endpoints(
+        &self,
+        ty: &Node,
+        arrow: Node,
+    ) -> Check<rows::Callback> {
+        let mut sig = self.callback_signature(ty, arrow, Some(Permission::Glob))?;
+        sig.row = None;
+        Self::callback_ports(sig, ty)
     }
 
     // Storing a function checks its arrow. It does not introduce a new
@@ -591,6 +670,7 @@ impl Driver<'_> {
         ty: &Node,
         arrow: Node,
         site: &Node,
+        shape: &attached::Shape,
     ) -> Check<Data> {
         let Data::Function(f) = &value else {
             return Err(if value.callable() {
@@ -600,11 +680,27 @@ impl Driver<'_> {
             });
         };
         let scheme = f.inferred.get().ok_or_else(|| unsupported(ty))?;
-        let sig = self.callback_signature(ty, arrow)?;
+        let result = one(&arrow, K::TypeExpression)?;
+        let mut field_mask = None;
+        let mut sig = if let Some(row) = rows::annotation(&result)
+            && row.children().any(|n| {
+                super::super::super::acts::variable(&n).is_ok_and(|k| shape.slot(&k).is_some())
+            }) {
+            let fields = self.effects.catalog.field_row(&row, shape)?;
+            field_mask = Some(Rc::new(Permission::Only(
+                fields.named.into_iter().map(|(_, id, _)| id).collect(),
+            )));
+            self.callback_signature(ty, arrow, Some(Permission::Glob))?
+        } else {
+            self.callback_signature(ty, arrow, None)?
+        };
+        // The names here are used only to check the stored arrow's upper bound.
+        sig.row = None;
         let checks = vec![(sig.input, sig.output)];
         self.check_function_field(scheme, Self::callback_ports(sig, ty)?, ty, site)?;
         Ok(Data::Callback(Rc::new(Callback {
             callee: value,
+            field_mask,
             window: Window {
                 at: 0,
                 origin: Visibility::default(),
@@ -663,7 +759,9 @@ impl Driver<'_> {
     }
 
     fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Endpoint>> {
-        if arg.is_none() && identifier(ty)? == "_" {
+        if arg.is_none()
+            && (super::super::super::acts::variable(ty).is_ok() || identifier(ty)? == "_")
+        {
             return Ok(None);
         }
         if arg.is_none()

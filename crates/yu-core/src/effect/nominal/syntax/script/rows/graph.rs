@@ -534,6 +534,20 @@ impl Graph {
         self.materialize(i)
     }
 
+    // Reuse the actual parameter ports for repeated variables in a
+    // declaration. A one-way flow would allow a fresh, unrelated output.
+    pub fn parameter_arrow(&mut self, i: Id, input: Option<Id>, output: Option<Id>) -> Arrow {
+        debug_assert!(self.ports[i].arrow.is_none());
+        self.ports[i].needs_arrow = true;
+        let arrow = Arrow {
+            input: input.unwrap_or_else(|| self.port()),
+            output: output.unwrap_or_else(|| self.port()),
+            latent: self.row(),
+        };
+        self.ports[i].arrow = Some(arrow);
+        arrow
+    }
+
     fn materialize(&mut self, i: Id) -> Arrow {
         if let Some(a) = self.ports[i].arrow {
             return a;
