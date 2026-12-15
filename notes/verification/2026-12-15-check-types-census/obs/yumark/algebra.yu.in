@@ -1,0 +1,5 @@
+my html_text x = "<p>" + x + "</p>"
+my md_text x = x
+my join x y = x + y
+my html = {text:html_text, join:join}
+my md = {text:md_text, join:join}

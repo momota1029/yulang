@@ -1,0 +1,19 @@
+struct html {tag:int}
+struct md {tag:int}
+struct leaf {v:str}
+struct group 'a 'b {left:'a,right:'b}
+role Render 'node 'format:
+    type repr
+    our node.render: 'format -> repr
+impl Render leaf html:
+    type repr=str
+    our x.render f = "<p>" + x.v + "</p>"
+impl Render leaf md:
+    type repr=str
+    our x.render f = x.v
+impl Render (group 'a 'b) html where 'a: Render(html,repr=str), 'b: Render(html,repr=str):
+    type repr=str
+    our x.render f = x.left.render f + x.right.render f
+impl Render (group 'a 'b) md where 'a: Render(md,repr=str), 'b: Render(md,repr=str):
+    type repr=str
+    our x.render f = x.left.render f + x.right.render f
