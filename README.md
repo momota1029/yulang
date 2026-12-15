@@ -1,0 +1,117 @@
+# Yulang
+
+A functional core with algebraic effects, shaped by lightweight scripting syntax.
+
+**[Try it in your browser](https://yulang.momota.pw/)** · [Guide](https://yulang.momota.pw/guide/) · Japanese: [README.ja.md](README.ja.md)
+
+In Yulang, early return, loops, mutable variables, exceptions, and even
+nondeterministic search are ordinary effects. Types are inferred, and a
+function's type shows which effects it may raise.
+
+```yulang
+{
+    my a = each 1..15
+    my b = each a..15
+    my c = each b..15
+    guard: a * a + b * b == c * c
+    (a, b, c)
+}.list.say
+```
+
+```text
+[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]
+```
+
+`each` picks one value, `guard:` drops the branches where the condition fails,
+and `.list` collects every result.
+
+You can declare effects yourself. Here the handler calls the continuation `k`
+twice, so one run of straight-line code explores all eight paths:
+
+```yulang
+act flip:
+    our coin: () -> bool
+
+pub all_paths(action: [flip] _) = catch action:
+    flip::coin(), k -> all_paths(k true) + all_paths(k false)
+    v -> [v]
+
+my paths = all_paths:
+    my a = if flip::coin(): 1 else: 0
+    my b = if flip::coin(): 10 else: 0
+    my c = if flip::coin(): 100 else: 0
+    a + b + c
+say paths
+```
+
+```text
+[111, 11, 101, 1, 110, 10, 100, 0]
+```
+
+`yulang check --types` shows the inferred type. `all_paths` takes a computation
+that may raise `flip`, and leaves only the remaining effects `'r`:
+
+```text
+all_paths: 'a [flip, 'r] -> ['r] list 'a
+```
+
+## Status
+
+This branch is **Yulang3**, a rewrite of the type inference and runtime. It is a
+preview: the examples in the guide and the playground run, but parts of the
+language do not work yet, and syntax and type display may still change.
+
+- The language specification is [`spec/`](spec/) (in Japanese). It is the
+  authority on the language's meaning; the Rust implementation follows it.
+- The core of type inference is formalized in Lean ([`lean/`](lean/)). A
+  soundness theorem for part of the core is proven; a single theorem that
+  covers the whole language is not proven yet.
+- The previous implementation (Yulang2) ends at the tag
+  [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final).
+  Its release tags `v0.1.0-alpha.*` and installers belong to Yulang2.
+
+## Building
+
+Yulang3 has no installer yet. Build the command-line tool from source:
+
+```sh
+cargo build --release --locked -p yu-core --features syntax --bin yulang
+./target/release/yulang run examples/05_undet_all.yu
+```
+
+```text
+yulang run [--print-roots] FILE      run a program
+yulang check [--types] FILE          type-check, and print the types of pub bindings
+yulang test FILE                     run the tests in a file
+```
+
+`-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
+
+To build the website (playground and guide), see
+[`web/docs/README.md`](web/docs/README.md).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| [`spec/`](spec/) | Language specification (Japanese) |
+| [`lean/`](lean/) | Lean formalization of the inference core |
+| [`crates/yu-syntax`](crates/yu-syntax/), [`crates/chasa-recover`](crates/chasa-recover/) | Parser |
+| [`crates/yu-core`](crates/yu-core/) | Type inference, VM, standard prelude, and the `yulang` CLI |
+| [`apps/yu-playground`](apps/yu-playground/) | WebAssembly entry point for the playground |
+| [`web/`](web/) | Website: playground and guide |
+| [`examples/`](examples/) | Example programs |
+| [`syntax-reference/`](syntax-reference/) | Syntax reference (English and Japanese) |
+| [`notes/`](notes/) | Design notes and verification records |
+
+Development happens on the `dev` branch, and `main` follows it. The website is
+rebuilt from `main`.
+
+## License
+
+Licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT License ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.

@@ -1,0 +1,103 @@
+# Yulang
+
+Algebraic Effects を備えた関数型の核に、LL らしい軽い構文を。
+
+**[ブラウザで試す](https://yulang.momota.pw/)** · [ガイド](https://yulang.momota.pw/ja/guide/) · English: [README.md](README.md)
+
+Yulang では、早期 return、ループ、可変な変数、例外、非決定的な探索までが、普通のエフェクトとして書かれています。
+型は推論され、関数の型には、その関数が起こしうるエフェクトが現れます。
+
+```yulang
+{
+    my a = each 1..15
+    my b = each a..15
+    my c = each b..15
+    guard: a * a + b * b == c * c
+    (a, b, c)
+}.list.say
+```
+
+```text
+[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]
+```
+
+`each` は値を一つ選び、`guard:` は条件に合わない分岐を捨て、`.list` はすべての結果を集めます。
+
+エフェクトは自分でも宣言できます。次の例では、ハンドラが継続 `k` を 2 回呼ぶので、一度の実行で 8 通りの道筋をすべてたどります。
+
+```yulang
+act flip:
+    our coin: () -> bool
+
+pub all_paths(action: [flip] _) = catch action:
+    flip::coin(), k -> all_paths(k true) + all_paths(k false)
+    v -> [v]
+
+my paths = all_paths:
+    my a = if flip::coin(): 1 else: 0
+    my b = if flip::coin(): 10 else: 0
+    my c = if flip::coin(): 100 else: 0
+    a + b + c
+say paths
+```
+
+```text
+[111, 11, 101, 1, 110, 10, 100, 0]
+```
+
+`yulang check --types` で推論された型を見られます。`all_paths` は `flip` を起こしうる計算を受け取り、残りのエフェクト `'r` だけを残します。
+
+```text
+all_paths: 'a [flip, 'r] -> ['r] list 'a
+```
+
+## 現状
+
+このブランチは **Yulang3** で、型推論と実行系を作り直したものです。
+プレビュー版です。ガイドと playground の例は動きますが、言語の一部はまだ動かず、構文や型の表示も変わることがあります。
+
+- 言語仕様は [`spec/`](spec/) にあります。言語の意味はこれが正本で、Rust の実装はそれに従います。
+- 型推論の核は Lean で形式化しています（[`lean/`](lean/)）。核の一部についての健全性定理は証明済みです。言語全体を一つの定理で覆う証明はまだありません。
+- 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final) で終わっています。リリース tag `v0.1.0-alpha.*` とインストーラは Yulang2 のものです。
+
+## ビルド
+
+Yulang3 にはまだインストーラがありません。コマンドラインのツールはソースからビルドします。
+
+```sh
+cargo build --release --locked -p yu-core --features syntax --bin yulang
+./target/release/yulang run examples/05_undet_all.yu
+```
+
+```text
+yulang run [--print-roots] FILE      プログラムを実行する
+yulang check [--types] FILE          型検査し、pub な束縛の型を表示する
+yulang test FILE                     ファイル内のテストを実行する
+```
+
+`-` を渡すと標準入力から読み、`-e SOURCE` で一行のプログラムを実行します。
+
+サイト（playground とガイド）のビルドは [`web/docs/README.md`](web/docs/README.md) を見てください。
+
+## リポジトリの構成
+
+| 場所 | 内容 |
+|---|---|
+| [`spec/`](spec/) | 言語仕様 |
+| [`lean/`](lean/) | 型推論の核の Lean による形式化 |
+| [`crates/yu-syntax`](crates/yu-syntax/)、[`crates/chasa-recover`](crates/chasa-recover/) | 構文解析 |
+| [`crates/yu-core`](crates/yu-core/) | 型推論、VM、標準の prelude、`yulang` CLI |
+| [`apps/yu-playground`](apps/yu-playground/) | playground 用の WebAssembly の入口 |
+| [`web/`](web/) | サイト（playground とガイド） |
+| [`examples/`](examples/) | 例のプログラム |
+| [`syntax-reference/`](syntax-reference/) | 構文リファレンス（英日） |
+| [`notes/`](notes/) | 設計文書と検証の記録 |
+
+開発は `dev` ブランチで行い、`main` はそれに追いつかせます。サイトは `main` から作られます。
+
+## ライセンス
+
+次のいずれかを選べます。
+
+- Apache License, Version 2.0（[LICENSE-APACHE](LICENSE-APACHE)）
+- MIT License（[LICENSE-MIT](LICENSE-MIT)）
