@@ -201,17 +201,19 @@ impl Catalog {
             if body.argument == "_" || identifier(&arg).ok()? != body.argument {
                 return None;
             }
-            let Input::Key(InputKey::Fixed(key)) = body.input else {
-                return None;
+            let input = match body.input {
+                Input::Key(InputKey::Fixed(key)) => PremiseKey::Fixed(key),
+                Input::Key(InputKey::Nominal(id)) => PremiseKey::Nominal(id),
+                _ => return None,
             };
-            (Column::Fixed(key), None)
+            (input, None)
         } else {
             let [recv, field] = children(&key, [K::IdentifierExpression, K::FieldTail]).ok()?;
             if identifier(&recv).ok()? != body.receiver {
                 return None;
             }
             let name = identifier(&field).ok()?;
-            (Column::Parameter(parameter(&name)?), Some(name))
+            (PremiseKey::Parameter(parameter(&name)?), Some(name))
         };
         let j = body
             .needs

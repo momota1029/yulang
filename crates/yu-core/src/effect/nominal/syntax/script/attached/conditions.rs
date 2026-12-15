@@ -1,14 +1,38 @@
 //! §6.3. Declare premises before checking any method. Each accepted input
-//! is a direct parameter of a nominal head paired with a primitive or a
-//! different head parameter (ScriptPremiseInputs.universal_iff).
+//! is a direct parameter paired with a nullary constructor (RoleInputs)
+//! or another head parameter (ScriptPremiseInputs.universal_iff).
 //! Associated answers are never inputs.
 use super::*;
+
+// Substitution acts only on parameters. A nominal identity is neither a
+// parameter index nor permission to inspect the key's fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in super::super) enum PremiseKey {
+    Fixed(Base),
+    Nominal(usize),
+    Parameter(usize),
+}
+
+impl Catalog {
+    pub(super) fn nominal_key(&self, ty: &Node) -> Check<Option<usize>> {
+        if ty.first_child().is_none()
+            && let Ok(label) = identifier(ty)
+            && let Some(layout) = self.layouts.get(&label)
+        {
+            if layout.arity != 0 {
+                return Err(error(ty, Cause::Arity));
+            }
+            return Ok(Some(layout.id));
+        }
+        Ok(None)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in super::super) struct Need {
     pub param: usize,
     pub role: Arc<Signature>,
-    pub key: Column,
+    pub key: PremiseKey,
     // Constants bound the actual outputs. Repeated variables alone
     // identify the outputs of separate premises.
     pub upper: Option<Base>,
@@ -21,7 +45,7 @@ pub(in super::super) struct Need {
 #[derive(Default)]
 pub(super) struct Conditions {
     pub needs: Vec<Need>,
-    by_input: HashMap<(usize, u64, Column), usize>,
+    by_input: HashMap<(usize, u64, PremiseKey), usize>,
     pub values: HashMap<String, usize>,
     pub rows: HashMap<String, Row>,
 }
@@ -193,16 +217,20 @@ impl Conditions {
         let param = *vars
             .get(&var)
             .ok_or_else(|| error(recv, Cause::Unknown(var)))?;
-        let key = match result_type(&catalog.aliases, key)? {
-            ResultType::Atom(b) => Column::Fixed(b),
-            ResultType::Param(name) => {
-                let Some(&i) = vars.get(&name) else {
-                    return Err(mismatch(key));
-                };
-                if i == param {
-                    return Err(mismatch(key));
+        let key = if let Some(id) = catalog.nominal_key(key)? {
+            PremiseKey::Nominal(id)
+        } else {
+            match result_type(&catalog.aliases, key)? {
+                ResultType::Atom(b) => PremiseKey::Fixed(b),
+                ResultType::Param(name) => {
+                    let Some(&i) = vars.get(&name) else {
+                        return Err(mismatch(key));
+                    };
+                    if i == param {
+                        return Err(mismatch(key));
+                    }
+                    PremiseKey::Parameter(i)
                 }
-                Column::Parameter(i)
             }
         };
         // The unnamed inputs determine the evidence. Separate equations

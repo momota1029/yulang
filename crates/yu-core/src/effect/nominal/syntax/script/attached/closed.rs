@@ -56,7 +56,7 @@ impl<'a> Inputs<&'a Data> for Catalog {
         self.representatives(input, index, |a, b| agree(self, Input(a), Input(b)))
     }
     fn premise(&self, input: &'a Data, need: &Need, key: InputKey) -> Result<&'a Data, Selection> {
-        let InputKey::Fixed(key) = key else {
+        if matches!(key, InputKey::Rigid(_)) {
             return Err(Selection::Open);
         };
         self.representatives(input, need.param, |a, b| {
@@ -77,7 +77,7 @@ impl Catalog {
         left: &Data,
         right: &Data,
         need: &Need,
-        key: Base,
+        key: InputKey,
     ) -> Result<(), Selection> {
         let mut pairs = vec![(left, right, need, key)];
         let mut seen = HashSet::new();
@@ -94,7 +94,7 @@ impl Catalog {
                 continue;
             }
             let layout = self.layouts.get(x).ok_or(Selection::Missing)?;
-            let rule = layout.dictionary(need.role.id, InputKey::Fixed(key))?;
+            let rule = layout.dictionary(need.role.id, key)?;
             for (field, column) in layout.fields.as_ref().ok_or(Selection::Open)? {
                 let Column::Parameter(i) = *column else {
                     continue;
@@ -106,13 +106,14 @@ impl Catalog {
                 }
                 for n in rule.needs.iter().filter(|n| n.param == i) {
                     let child_key = match n.key {
-                        Column::Fixed(b) => b,
-                        Column::Parameter(j) => {
+                        PremiseKey::Fixed(b) => InputKey::Fixed(b),
+                        PremiseKey::Nominal(id) => InputKey::Nominal(id),
+                        PremiseKey::Parameter(j) => {
                             let key = self.atom(self.parameter(a, j)?)?;
                             if key != self.atom(self.parameter(b, j)?)? {
                                 return Err(Selection::Conflict);
                             }
-                            key
+                            InputKey::Fixed(key)
                         }
                     };
                     pairs.push((l, r, n, child_key));

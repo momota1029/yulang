@@ -281,13 +281,8 @@ impl Catalog {
             .roles
             .get(&name)
             .ok_or_else(|| error(head, Cause::Unknown(name)))?;
-        let key = if input.first_child().is_none()
-            && let Some(layout) = self.layouts.get(&identifier(&input)?)
-        {
-            if layout.arity != 0 {
-                return Err(error(&input, Cause::Arity));
-            }
-            InputKey::Nominal(layout.id)
+        let key = if let Some(id) = self.nominal_key(&input)? {
+            InputKey::Nominal(id)
         } else {
             InputKey::Fixed(primitive(&self.aliases, &input)?)
         };

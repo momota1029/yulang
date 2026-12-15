@@ -10,19 +10,19 @@ use std::collections::VecDeque;
 pub(in super::super) struct Dependency {
     pub id: usize,
     pub key: (u64, InputKey),
-    pub arguments: Vec<Option<Column>>,
+    pub arguments: Vec<Option<PremiseKey>>,
 }
 
 impl Dependency {
     fn lift(&self, need: &Need) -> Option<Need> {
-        let Column::Parameter(param) = self.arguments[need.param]? else {
+        let PremiseKey::Parameter(param) = self.arguments[need.param]? else {
             return None;
         };
         let key = match need.key {
-            Column::Fixed(b) => Column::Fixed(b),
-            Column::Parameter(i) => self.arguments[i]?,
+            PremiseKey::Fixed(_) | PremiseKey::Nominal(_) => need.key,
+            PremiseKey::Parameter(i) => self.arguments[i]?,
         };
-        if key == Column::Parameter(param) {
+        if key == PremiseKey::Parameter(param) {
             return None;
         }
         Some(Need {

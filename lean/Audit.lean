@@ -1112,6 +1112,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.CompanionInference.member_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.place_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.sound
+#print axioms Yulang.UnifiedInference.RoleInputs.wellFormed_iff
+#print axioms Yulang.UnifiedInference.RoleInputs.resolve_iff
+#print axioms Yulang.UnifiedInference.RoleInputs.sound
 #print axioms Yulang.UnifiedInference.SignedHandler.back_cross
 #print axioms Yulang.UnifiedInference.SignedHandler.cross_back
 #print axioms Yulang.UnifiedInference.SignedHandler.cross_key

@@ -163,8 +163,9 @@ pub(in super::super) fn resolve<T: Copy>(
         let frame = stack.last_mut().unwrap();
         if let Some(need) = frame.rule.needs.get(frame.children.len()) {
             let key = match need.key {
-                Column::Fixed(b) => InputKey::Fixed(b),
-                Column::Parameter(i) => key_of(env.parameter(frame.input, i)?)?,
+                PremiseKey::Fixed(b) => InputKey::Fixed(b),
+                PremiseKey::Nominal(id) => InputKey::Nominal(id),
+                PremiseKey::Parameter(i) => key_of(env.parameter(frame.input, i)?)?,
             };
             let t = env.premise(frame.input, need, key)?;
             let child = (env.identity(t), need.role.id, key);
