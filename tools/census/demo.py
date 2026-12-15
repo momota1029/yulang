@@ -96,7 +96,11 @@ def check(binary, probe, entry):
     migrated = origin == "port" and name == "file_mock_text_with_rollback_on_error.yu"
     data.update(host=host, positive=positive or migrated, y2_positive=positive,
                 kind=case.get("kind", "run"), typed=data["status"] == "ok")
-    if data["typed"]:
+    # A negative run contract checks the run CLI even when check --types
+    # already rejected the source. The two commands have different renderers.
+    rejected_run = (not data["positive"] and data["kind"] == "run"
+                    and data["status"] == "error")
+    if data["typed"] or rejected_run:
         flags = ["run", "--host", host]
         if case.get("print_roots", True):
             flags.append("--print-roots")
@@ -111,6 +115,11 @@ def check(binary, probe, entry):
                 p = subprocess.run([binary, *flags, path], timeout=10,
                                    text=True, capture_output=True)
                 data.update(run=p.stdout, run_err=p.stderr, run_rc=p.returncode)
+                if rejected_run:
+                    if not p.returncode:
+                        data.update(status="unexpected_success", cause="run accepted rejected source")
+                    data["diagnostic_exact"] = expected_diagnostic(case, data)
+                    return dict(data, origin=origin, name=name)
                 if p.returncode:
                     data.update(status="run_error", cause=p.stderr.strip())
                 if "expect_stdout" in case:
