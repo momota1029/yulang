@@ -31,7 +31,9 @@ impl Graph {
             .collect();
         let mut emitted = Vec::new();
         for atom in &row.result {
-            let Atom::Op(op) = atom else { return None };
+            let Atom::Op(op, None) = atom else {
+                return None;
+            };
             emitted.push((op.parent, op.op));
         }
         let layout = &self.shared_rows;

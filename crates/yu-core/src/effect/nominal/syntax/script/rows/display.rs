@@ -370,7 +370,7 @@ impl Names {
                         items.push(self.tail(*i));
                     }
                 }
-                Atom::Op(op) => {
+                Atom::Op(op, _) => {
                     let name = if sites.is_empty() {
                         op.name.clone()
                     } else {

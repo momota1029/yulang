@@ -29,6 +29,7 @@ mod reentry;
 mod reply;
 mod selected;
 mod shared;
+pub(super) mod stages;
 mod state;
 
 impl Graph {
@@ -164,7 +165,7 @@ fn check_collector_graphs() {
     use std::fmt::Write;
     let prelude = Prelude::standard().unwrap();
     let mut proof = String::from(
-        "import Fresh.ScriptGuardSyntax\nimport Fresh.ScriptReplaySource\nimport Fresh.ScriptReplyFold\nimport Fresh.ScriptFamilyHandler\nimport Fresh.ScriptLocal\nimport Fresh.ScriptIndexResume\nimport Fresh.ScriptAttachedRole\nimport Fresh.ScriptMethodBody\nimport Fresh.ScriptSiblingEvidence\nimport Fresh.ScriptRecursiveMember\nimport Fresh.ScriptMethodPermission\nimport Fresh.ScriptDictionaryRows\nimport Fresh.ScriptCollectorIndex\nimport Fresh.ScriptArmCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextRuns\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
+        "import Fresh.ScriptRowProbe\nimport Fresh.ScriptGuardSyntax\nimport Fresh.ScriptReplaySource\nimport Fresh.ScriptReplyFold\nimport Fresh.ScriptFamilyHandler\nimport Fresh.ScriptLocal\nimport Fresh.ScriptIndexResume\nimport Fresh.ScriptAttachedRole\nimport Fresh.ScriptMethodBody\nimport Fresh.ScriptSiblingEvidence\nimport Fresh.ScriptRecursiveMember\nimport Fresh.ScriptMethodPermission\nimport Fresh.ScriptDictionaryRows\nimport Fresh.ScriptCollectorIndex\nimport Fresh.ScriptArmCondition\nimport Fresh.ScriptFoldCheck\nimport Fresh.ScriptForIn\nimport Fresh.ScriptStored\nimport Fresh.ScriptSelectedLeast\nimport Fresh.ScriptDisplay\nimport Fresh.ScriptArithmetic\nimport Fresh.ScriptCapturedCall\nimport Fresh.ScriptContextRuns\nimport Fresh.ScriptReply\nimport Fresh.ScriptCallbackTransfer\nimport Fresh.ScriptFreshCallback\nimport Fresh.ScriptPayloadCallback\nimport Fresh.ScriptSequenceLeast\nopen Fresh.Effect.ScriptRows\nopen CollectorCheck\n",
     );
     for (i, (defs, name, pick, reject)) in [
         (
@@ -275,6 +276,7 @@ theorem result{i}_{j} : Collect.run ops{i} report{i}.mask
     dictionary::check(prelude, &mut proof);
     recursive::check(prelude, &mut proof);
     prerequisites::check(prelude, &mut proof);
+    stages::check(prelude, &mut proof);
     crate::effect::nominal::syntax::roles::certificate::check(prelude, &mut proof);
     for_in::check(prelude, &mut proof);
     state::check(prelude, &mut proof);

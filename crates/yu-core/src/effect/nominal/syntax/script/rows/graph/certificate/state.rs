@@ -72,7 +72,7 @@ impl Graph {
                     Atom::Return(id, Transport::Call, excluded, None) if returned.is_none() => {
                         returned = Some((*id, excluded))
                     }
-                    Atom::Op(op) => emitted.push((op.parent, op.op)),
+                    Atom::Op(op, None) => emitted.push((op.parent, op.op)),
                     _ => return None,
                 }
             }

@@ -98,7 +98,7 @@ impl Graph {
         for a in atoms {
             match a {
                 Atom::Return(id, _, _, None) if !found && c.source == *id => found = true,
-                Atom::Op(_) if !c.arms.is_empty() => (),
+                Atom::Op(..) if !c.arms.is_empty() => (),
                 _ => return None,
             }
         }

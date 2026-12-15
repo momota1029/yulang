@@ -108,7 +108,81 @@ impl Graph {
         });
     }
 
-    fn origins(&self, receiver: Id) -> Vec<Id> {
+    // When an application returns a function, value flow can give the
+    // returned arrow a fresh domain port. Transport an agreed callback
+    // grant across that alias only. Passing a function to an annotated
+    // parameter never grants that permission to the enclosing function.
+    pub(super) fn forward_callback_grants(&mut self) {
+        if self.forwarded.is_empty() || (self.opened.is_empty() && self.grants.is_empty()) {
+            return;
+        }
+        let mut aliases = Vec::new();
+        self.interface(self.members.iter().copied(), |i, pos| {
+            if pos
+                && let Some(a) = self.ports[i].arrow
+                && self.forwarded.contains_key(&a.latent)
+                && self.ports[a.input].arrow.is_some()
+            {
+                aliases.push(a);
+            }
+        });
+        if aliases.is_empty() {
+            return;
+        }
+        let domains: HashMap<_, _> = self
+            .ports
+            .iter()
+            .filter_map(|p| {
+                let a = p.arrow?;
+                Some((a.latent, a.input))
+            })
+            .collect();
+        let mut inherited = HashMap::<Id, Option<Grant>>::new();
+        for alias in aliases {
+            let mut target = alias.input;
+            let Some(mut sources) = self
+                .origins(alias.latent)
+                .into_iter()
+                .map(|i| domains.get(&i).copied())
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let mut visited = HashSet::new();
+            while let Some(dest) = self.ports[target].arrow {
+                if !visited.insert(target) {
+                    break;
+                }
+                let Some(inputs) = sources
+                    .iter()
+                    .map(|&i| self.ports[i].arrow)
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    break;
+                };
+                if self.contract(dest.latent).is_none() {
+                    for input in &inputs {
+                        let grant = self.contract(input.latent);
+                        let common = inherited
+                            .entry(dest.latent)
+                            .or_insert_with(|| grant.cloned());
+                        if common.as_ref() != grant {
+                            *common = None;
+                        }
+                    }
+                }
+                target = dest.output;
+                sources = inputs.iter().map(|a| a.output).collect();
+            }
+        }
+        self.opened.extend(
+            inherited
+                .into_iter()
+                .filter_map(|(id, grant)| Some((id, grant?))),
+        );
+    }
+
+    pub(super) fn origins(&self, receiver: Id) -> Vec<Id> {
         let mut out = Vec::new();
         visit(
             receiver,
@@ -121,47 +195,6 @@ impl Graph {
         );
         out
     }
-
-    // A handler can remove a key only if no continuation returns it.
-    // A branch that can call an ordinary function forwards the argument.
-    pub(super) fn resolve_consumers(&mut self) {
-        if self.handlers.is_empty() {
-            return;
-        }
-        for (&site, (receiver, mask)) in &self.calls {
-            let mut common: Option<Vec<Key>> = None;
-            for id in self.origins(*receiver) {
-                let Some((action, keys)) = self.handlers.get(&id) else {
-                    common = None;
-                    break;
-                };
-                let retained = common.get_or_insert_with(|| keys.clone());
-                retained.retain(|key| {
-                    if !mask.allows(key.0) || !keys.contains(key) {
-                        return false;
-                    }
-                    let mut resumed = false;
-                    visit(
-                        id,
-                        |i| {
-                            if self.handled.get(&i).is_some_and(|v| v.contains(key)) {
-                                &[]
-                            } else {
-                                &self.rows[i]
-                            }
-                        },
-                        |i| resumed |= i == *action,
-                    );
-                    !resumed
-                });
-            }
-            if let Some(keys) = common
-                && !keys.is_empty()
-            {
-                self.handled.insert(site, keys);
-            }
-        }
-    }
 }
 
 impl Boundary {
@@ -169,12 +202,15 @@ impl Boundary {
         let mut sites = Vec::new();
         for (&site, (receiver, _)) in &g.calls {
             let mut targets = Vec::new();
+            let mut bypass = false;
             visit(
                 *receiver,
                 |i| g.forwarded.get(&i).map_or(&[], Vec::as_slice),
                 |i| {
                     if self.tails.contains_key(&i) {
                         targets.push(i);
+                    } else if !g.forwarded.contains_key(&i) {
+                        bypass = true;
                     }
                 },
             );
@@ -191,16 +227,25 @@ impl Boundary {
                     }
                 },
             );
-            if sources.is_empty() {
-                continue;
-            }
+            // Concrete operations can also be conditional on a callback
+            // even when no tail variable feeds this particular call.
             // The argument can be removed by a unique consumer. If a
             // branch may instead call a strict value it can also escape.
-            if let [target] = targets.as_slice() {
+            if !bypass && let [target] = targets.as_slice() {
                 self.consumers.insert(site, *target);
             }
-            self.through.insert(site, sources);
-            sites.push((site, targets));
+            if !sources.is_empty() {
+                self.through.insert(site, sources);
+                sites.push((site, targets));
+            }
+        }
+        if !self.consumers.is_empty() {
+            for (start, op) in &g.operations {
+                self.emitted
+                    .entry((op.parent, op.op))
+                    .or_default()
+                    .push(*start);
+            }
         }
         // In f (g x), f receives the result of g. Keep x -> g -> f in
         // the plan, but x is not another independent input of f.
@@ -233,60 +278,5 @@ impl Boundary {
                 inputs.dedup();
             }
         }
-    }
-
-    // Project only the filters between this particular origin and the
-    // result. A caller reopens the graph with its own actual consumers.
-    pub(super) fn plan(&self, g: &Graph, from: Id, to: Id) -> Option<Box<Plan>> {
-        if self.consumers.is_empty() {
-            return None;
-        }
-        let hidden = Permission::Hidden;
-        let mask = g.contract(from).map_or(&hidden, |a| &a.permission);
-        let mut cuts = HashMap::new();
-        let mut dynamic = false;
-        visit(
-            to,
-            |i| &g.rows[i],
-            |i| {
-                if let Some(&receiver) = self.consumers.get(&i) {
-                    if self.through[&i].contains(&from) {
-                        let inner = &g.calls[&i].1;
-                        cuts.insert(i, Transfer::Consume(receiver, mask.intersect(inner)));
-                        dynamic = true;
-                    }
-                } else if let Some(keys) = g.handled.get(&i) {
-                    let removed: Vec<_> =
-                        keys.iter().copied().filter(|k| mask.allows(k.0)).collect();
-                    if !removed.is_empty() {
-                        cuts.insert(i, Transfer::Remove(removed));
-                    }
-                }
-            },
-        );
-        if !dynamic {
-            return None;
-        }
-        let mut ids = vec![from, to];
-        ids.extend(cuts.keys().copied());
-        ids[2..].sort_unstable();
-        let index: HashMap<_, _> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
-        let mut nodes = Vec::new();
-        for &id in &ids[1..] {
-            let mut incoming = Vec::new();
-            let mut seen = HashSet::new();
-            let mut work = g.rows[id].clone();
-            while let Some(i) = work.pop() {
-                if seen.insert(i) {
-                    if let Some(&j) = index.get(&i) {
-                        incoming.push(j);
-                    } else {
-                        work.extend_from_slice(&g.rows[i]);
-                    }
-                }
-            }
-            nodes.push((incoming, cuts.remove(&id).unwrap_or(Transfer::Copy)));
-        }
-        Some(Box::new(Plan { nodes }))
     }
 }

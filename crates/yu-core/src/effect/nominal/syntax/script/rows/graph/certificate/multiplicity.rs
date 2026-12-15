@@ -18,7 +18,7 @@ impl Projection {
         let index = row
             .result
             .iter()
-            .position(|atom| matches!(atom,Atom::Op(op) if (op.parent,op.op)==*key))?;
+            .position(|atom| matches!(atom,Atom::Op(op, None) if (op.parent,op.op)==*key))?;
         if g.members != [root]
             || g.handled.values().any(|ops| ops.contains(key))
             || !g.exits.is_empty()

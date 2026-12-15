@@ -116,7 +116,6 @@ pub(super) struct Graph {
     exits: HashMap<Id, Vec<Id>>,
     next: Vec<Vec<Id>>,
     calls: HashMap<Id, (Id, Permission)>,
-    pub handlers: HashMap<Id, (Id, Vec<Key>)>,
     pending: VecDeque<(Id, Id)>,
 }
 
@@ -716,6 +715,7 @@ impl Graph {
     }
 
     fn route_rows(&mut self) {
+        self.forward_callback_grants();
         self.forward_arguments();
         self.resolve_consumers();
         // A cut introduced for a default is not a protection boundary.
@@ -770,6 +770,7 @@ mod folds;
 mod lists;
 mod local;
 mod operators;
+mod plans;
 mod prerequisites;
 mod project;
 mod projections;
@@ -777,6 +778,7 @@ mod replay;
 mod routes;
 pub(super) mod shared;
 mod shots;
+mod stages;
 pub(super) use shots::ClausePath;
 mod width;
 

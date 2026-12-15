@@ -187,7 +187,6 @@ impl Captures {
         for (&slot, &local) in &self.roots.tails {
             instance.tails.insert(local, g.shared_tail(slot));
         }
-        let mut inputs = HashMap::new();
         for (id, shape) in &self.shapes {
             let mut target = instance.values[id];
             // Distinct shapes at two sites need an ordinary shape
@@ -224,7 +223,6 @@ impl Captures {
                     for &r in actions {
                         let row = *instance.tails.entry(r).or_insert_with(|| g.row());
                         g.add_action(a.input, row);
-                        inputs.insert(*latent, a.input);
                     }
                 }
                 Shape::List(center) => {
@@ -302,7 +300,6 @@ impl Captures {
             instance.open_row(
                 g,
                 atoms,
-                inputs.get(local).copied(),
                 (instance.tails[local], instance.tails[local]),
                 &[],
                 self.repeated.get(local).map_or(&[], AsRef::as_ref),

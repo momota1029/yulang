@@ -1470,6 +1470,23 @@ Rust による継続の再開回数の解析全体を証明したものではな
 `twice` は両者が同じ行であれば上界がその行になることを示す。
 任意の関数本体からの転送条件の構成や実行器との対応は含まない。
 
+[ScriptRowStages](ScriptRowStages.lean) は計算引数から各結果の矢印への
+経路を個別に扱う。`Stage.project_exact` と `release_exact` は任意の符号付き行で、
+一つでも通る経路がある出現だけを解除して受け手自身の行に加えることを示す。
+経路がない場合（`absent`）と、全てを通す経路がある場合（`forwards`）を区別する。
+`graph_exact` は一つの結果を観測する複数の入力元について、有限の
+`Filtered` グラフ上の到達可能性で同じ条件を表す。
+
+[ScriptRowProbe](ScriptRowProbe.lean) の `Stage.Probe.exact` は、計算を
+渡す先がさらに別の計算を呼ぶとき、条件付きの辺を通れる根拠に有限の導出が
+存在することと Horn 閉包の判定が一致することを示す。`no_self_support` は
+その辺自身が唯一の根拠になる循環を排除する。Rust の
+[`certificate/stages.rs`](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/stages.rs)
+は未使用、捕捉、遅延、別の呼び出しを経る例から、経路の有無と操作ごとの
+判定に用いた辺、問い合わせ、閉じた辺の集合を出力する。`Probe.certified`
+で各問い合わせの答えを照合する。証明の入力は各判定用のグラフであり、
+任意の Rust ソースからのグラフ生成、一般化や VM との対応は含まない。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の

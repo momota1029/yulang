@@ -68,8 +68,28 @@ twice: (('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b
 
 `compose` では `g x` の行が `f` の計算引数にも現れる。`['d, 'e?]` の
 `'e?` は、`f` の結果に届いた引数由来の出現の保護を解除する。
-捕捉済みの出現は復活しない。`twice` は同じ `f` に初期値と一度目の
+`'e` の出現が一つも届かない場合は `'d` だけが残る。捕捉済みの出現は復活しない。
+`twice` は同じ `f` に初期値と一度目の
 結果を渡すので、入力には両方の型が現れ、出力では同じ行の上界を一度だけ表示する。
+
+同じ `compose` と `source` でも、計算引数がどの戻り値に届くかで結果が変わる。
+
+```yulang
+act ask:
+    our get: () -> int
+our compose f g x = f (g x)
+my source x = ask::get()
+my drop (a: [ask] _) = 1
+my later (a: [ask] _) y = a
+my strict x = 2
+our ignored x = compose drop source x   // any -> int
+our deferred x = compose later source x // any -> any -> [ask] int
+our eager x = compose strict source x    // any -> [ask] int
+```
+
+`drop` は計算を実行しない。`later` は次の引数を受け取ったときに初めて実行する。
+`strict` は通常の値引数を取るので、値を使わなくても引数の計算が先に実行される。
+いずれの場合も、受け手自身の効果は引数の経路から独立に残る。
 
 ```yulang
 our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)

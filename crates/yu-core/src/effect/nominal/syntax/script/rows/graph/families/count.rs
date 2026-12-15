@@ -37,7 +37,7 @@ impl Projection {
             .filter_map(|(index, a)| {
                 let many = match a {
                     Atom::Return(..) => arms.is_none() && self.tails.get(row) == Some(&2),
-                    Atom::Op(op) => arms
+                    Atom::Op(op, _) => arms
                         .unwrap_or(std::slice::from_ref(&row))
                         .iter()
                         .any(|&i| self.operations.contains(&(i, (op.parent, op.op)))),

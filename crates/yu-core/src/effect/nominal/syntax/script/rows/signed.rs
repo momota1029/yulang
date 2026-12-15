@@ -30,11 +30,32 @@ impl Scheme {
         arguments: &[Row],
         forwards: impl Fn(usize, &Mark) -> bool,
     ) -> Option<Activation> {
+        self.activate_routes(callbacks, arguments, |_| true, forwards)
+    }
+
+    /// Instantiate a callback whose result need not use its input.
+    /// `uses(i)` tests whether the computation can reach the result
+    /// at all. Only a reachable and exposed request is passed to
+    /// `forwards` for operation-specific subtraction. Neither test
+    /// applies to the callback's own emissions.
+    pub fn activate_routes(
+        &self,
+        callbacks: &[Row],
+        arguments: &[Row],
+        uses: impl Fn(usize) -> bool,
+        forwards: impl Fn(usize, &Mark) -> bool,
+    ) -> Option<Activation> {
         let mut formals = HashMap::new();
         self.ty.formals(&mut formals);
         if formals.len() != callbacks.len() {
             return None;
         }
+        let reaches = |plan: &Plan, m: &Mark| {
+            plan.survives(m, |id, exposed| {
+                let i = formals[&id].0;
+                uses(i) && (!exposed || forwards(i, m))
+            })
+        };
         let mut protected = vec![Row::new(); callbacks.len()];
         for &(i, mask) in formals.values() {
             protected[i].extend(callbacks[i].iter().map(|m| enter(m, mask)));
@@ -69,25 +90,24 @@ impl Scheme {
                             (&protected[i], mask)
                         };
                         for m in marks {
-                            if m.weight.iter().all(|&w| w == 0) {
-                                if removed.binary_search(&(m.parent, m.op)).is_ok() {
-                                    continue;
-                                }
-                                if let Some(plan) = plan
-                                    && !plan.survives(m, |c| forwards(formals[&c].0, m))
-                                {
-                                    continue;
-                                }
+                            if (m.weight.iter().all(|&w| w == 0)
+                                && removed.binary_search(&(m.parent, m.op)).is_ok())
+                                || plan.as_ref().is_some_and(|p| !reaches(p, m))
+                            {
+                                continue;
                             }
                             now.insert(release(m, mask));
                         }
                     }
-                    Atom::Op(op) => {
-                        now.insert(Mark {
+                    Atom::Op(op, plan) => {
+                        let mark = Mark {
                             parent: op.parent,
                             op: op.op,
                             weight: Vec::new(),
-                        });
+                        };
+                        if plan.as_ref().is_none_or(|p| reaches(p, &mark)) {
+                            now.insert(mark);
+                        }
                     }
                 }
             }
@@ -99,11 +119,14 @@ impl Scheme {
 }
 
 impl Plan {
-    fn survives(&self, mark: &Mark, forwards: impl Fn(Id) -> bool) -> bool {
+    fn survives(&self, mark: &Mark, passes: impl Fn(Id, bool) -> bool) -> bool {
+        let exposed = mark.weight.iter().all(|&w| w == 0);
         self.reaches(|operation| match operation {
             Transfer::Copy => true,
-            Transfer::Remove(keys) => !keys.contains(&(mark.parent, mark.op)),
-            Transfer::Consume(consumer, mask) => !mask.allows(mark.parent) || forwards(*consumer),
+            Transfer::Remove(keys) => !exposed || !keys.contains(&(mark.parent, mark.op)),
+            Transfer::Consume(consumer, mask) => {
+                passes(*consumer, exposed && mask.allows(mark.parent))
+            }
         })
     }
 }

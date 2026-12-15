@@ -52,9 +52,21 @@ impl Plan {
 
 impl Instance {
     pub(super) fn replay(&mut self, g: &mut Graph, plan: &Plan, from: Id, to: Id) {
+        plan.install(g, from, to, |g, i| self.tail(g, i))
+    }
+}
+
+impl Plan {
+    pub(super) fn install(
+        &self,
+        g: &mut Graph,
+        from: Id,
+        to: Id,
+        mut resolve: impl FnMut(&mut Graph, Id) -> Id,
+    ) {
         let mut rows = vec![from, to];
-        rows.extend((1..plan.nodes.len()).map(|_| g.row()));
-        for (index, (incoming, transfer)) in plan.nodes.iter().enumerate() {
+        rows.extend((1..self.nodes.len()).map(|_| g.row()));
+        for (index, (incoming, transfer)) in self.nodes.iter().enumerate() {
             let dst = rows[index + 1];
             let input = match transfer {
                 Transfer::Copy => dst,
@@ -65,7 +77,7 @@ impl Instance {
                 }
                 Transfer::Consume(consumer, mask) => {
                     let r = g.row();
-                    let target = self.tail(g, *consumer);
+                    let target = resolve(g, *consumer);
                     g.consume(r, target, mask.clone(), dst);
                     r
                 }

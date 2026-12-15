@@ -701,6 +701,27 @@ for (const source of [nestedPrerequisite,
     oldPick.types.slice(2).map(({name, ty}) => [name, ty]));
 }
 // Associated rows can be forwarded through multiple child dictionaries.
+// §7.3. A protected input can be unused, delayed or evaluated strictly.
+checkCurrent(`act ask:
+    our get: () -> int
+our compose f g x = f (g x)
+my source x = ask::get()
+my drop (a: [ask] _) = 1
+my later (a: [ask] _) y = a
+my strict x = 2
+my outer (a: [ask] _) = catch a: ask::get(), k -> 20
+our ignored x = compose drop source x
+our deferred x = compose later source x
+our eager x = compose strict source x
+ignored 1
+outer (deferred 1 2)
+outer (eager 1)`, ["1", "20", "20"], [
+    ["compose", "('a ['e] -> ['d] 'b) -> ('c -> ['e] 'a) -> 'c -> ['d, 'e?] 'b"],
+    ["ignored", "any -> int"],
+    ["deferred", "any -> any -> [ask] int"],
+    ["eager", "any -> [ask] int"],
+]);
+
 checkCurrent(`act ask:
     our get: () -> int
 role Pick 'c 'k:

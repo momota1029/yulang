@@ -258,7 +258,7 @@ struct Exchange<T> {
 enum Atom {
     Import(Id, Grant, Vec<Id>),
     Return(Id, Transport, Vec<Key>, Option<Box<Plan>>),
-    Op(Operation),
+    Op(Operation, Option<Box<Plan>>),
 }
 
 type Key = (u64, u64);
@@ -587,7 +587,6 @@ impl Instance {
         &mut self,
         g: &mut Graph,
         atoms: &[Atom],
-        input: Option<Id>,
         (latent, emissions): (Id, Id),
         suffixes: &[(Id, Resume)],
         repeated: &[usize],
@@ -595,34 +594,35 @@ impl Instance {
         for (index, atom) in atoms.iter().enumerate() {
             let many = repeated.binary_search(&index).is_ok();
             match atom {
-                Atom::Op(op) => {
-                    g.emit(op.clone(), emissions);
+                Atom::Op(op, plan) => {
+                    let origin = if let Some(plan) = plan {
+                        let start = g.row();
+                        self.replay(g, plan, start, emissions);
+                        start
+                    } else {
+                        emissions
+                    };
+                    g.emit(op.clone(), origin);
                     if many {
-                        g.repeated_emissions.insert((emissions, (op.parent, op.op)));
+                        g.repeated_emissions.insert((origin, (op.parent, op.op)));
                     }
                 }
                 Atom::Import(i, grant, _) => {
-                    if self.preserve_boundary {
+                    // Passing a callback to a partially applied function
+                    // must keep the permission of its remaining domain.
+                    if self.preserve_boundary || grant.permission != Permission::Hidden {
                         g.opened.insert(latent, grant.clone());
                     }
                     let r = self.tail(g, *i);
+                    // A weak binding can project the shared tail itself
+                    // when the module is closed, across several uses.
+                    if self.stored.is_some() {
+                        g.opened.entry(r).or_insert_with(|| grant.clone());
+                    }
                     g.forward(latent, r);
                 }
                 Atom::Return(i, view, removed, plan) => {
                     let r = self.tail(g, *i);
-                    // This arrow can itself be passed to another
-                    // higher-order function as its consumer.
-                    if let Some(action) = input.and_then(|i| g.computations.get(&i))
-                        && g.paths(action).contains(&r)
-                    {
-                        g.handlers
-                            .entry(latent)
-                            .and_modify(|(origin, keys)| {
-                                *origin = *action;
-                                keys.retain(|k| removed.binary_search(k).is_ok());
-                            })
-                            .or_insert_with(|| (*action, removed.clone()));
-                    }
                     let mut r = r;
                     for (source, cut) in suffixes {
                         if source == i {
@@ -783,7 +783,6 @@ impl Instance {
                 self.open_row(
                     g,
                     &row.result,
-                    Some(input),
                     (latent, emissions),
                     &row.suffixes,
                     &row.repeated,

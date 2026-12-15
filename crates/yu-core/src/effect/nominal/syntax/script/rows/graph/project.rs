@@ -287,6 +287,7 @@ pub(super) struct Boundary {
     pub(super) inputs: HashMap<Id, Vec<Id>>,
     pub(super) consumers: HashMap<Id, Id>,
     pub(super) through: HashMap<Id, Vec<Id>>,
+    pub(super) emitted: HashMap<Key, Vec<Id>>,
 }
 
 impl Boundary {
@@ -587,7 +588,17 @@ impl Boundary {
     }
 
     pub(super) fn row(&self, g: &Graph, row: Id) -> Vec<Atom> {
-        let mut atoms: Vec<_> = g.visible(row).iter().cloned().map(Atom::Op).collect();
+        let mut atoms = Vec::new();
+        if self.consumers.is_empty() {
+            atoms.extend(g.visible(row).iter().cloned().map(|op| Atom::Op(op, None)));
+        } else {
+            let mut seen = HashSet::new();
+            for op in g.visible(row) {
+                if seen.insert((op.parent, op.op)) {
+                    atoms.push(Atom::Op(op.clone(), self.operation(g, op, row)));
+                }
+            }
+        }
         visit(
             g.row_root(row),
             |k| &g.rows[k],
@@ -630,7 +641,7 @@ impl Boundary {
                         .last
                         .get(&a.latent)
                         .copied()
-                        .filter(|_| result.iter().all(|x| matches!(x, Atom::Op(_)))),
+                        .filter(|_| result.iter().all(|x| matches!(x, Atom::Op(..)))),
                     replay: replay.map(|c| c.plan.clone()),
                     arguments,
                     suffixes: g.project_suffixes(a.latent, &result),

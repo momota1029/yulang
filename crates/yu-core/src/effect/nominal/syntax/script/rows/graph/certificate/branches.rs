@@ -32,7 +32,7 @@ impl Graph {
         let mut emitted = Vec::new();
         for atom in &row.result {
             match atom {
-                Atom::Op(op) => emitted.push((op.parent, op.op)),
+                Atom::Op(op, None) => emitted.push((op.parent, op.op)),
                 Atom::Return(_, Transport::Call, _, None) => (),
                 _ => return None,
             }

@@ -501,10 +501,6 @@ impl<'lib> Source<'_, 'lib> {
             }
             self.g.flow(out, result);
         }
-        // Higher-order calls use exactly the same coverage as direct ones.
-        if matches!(site, Site::Function) {
-            self.g.handlers.insert(now, (action, handled.clone()));
-        }
         let residual = self.g.residual(action, handled, now);
         self.g.shots(action, residual, now, queued, paths);
         Some(())
