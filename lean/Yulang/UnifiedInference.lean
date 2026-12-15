@@ -1,6 +1,8 @@
 import Yulang.InfiniteOperationalCorrespondence
 import Yulang.StructuralDecisions
 import Yulang.StructuralRowResolution
+import Yulang.RoleDictionaries
+import Yulang.Methods
 
 /-!
 One entry for the resolved core in §8 of the unified inference design.
@@ -3233,5 +3235,246 @@ theorem nestedProjection (endValue : Atom) (groups : List (Atom × List (Atom ×
   simpa only [List.map_id] using results
 
 end OrderedProjection
+
+namespace UnaryRole
+
+/-- An entry in the frozen visible table of a single role method.
+The constructor ID is retained before atom erasure. -/
+structure Entry where
+  receiver : Nat
+  declaration : Nat
+  deriving DecidableEq
+
+def Entry.impl (role : Nat) (entry : Entry) : Roles.Impl :=
+  ⟨role, [.app entry.receiver []], [], entry.declaration⟩
+
+def demand (role actual : Nat) : Roles.Goal := ⟨role, [.app actual []]⟩
+
+def heads (role actual : Nat) (visible : List Entry) :=
+  Roles.candidates (visible.map (Entry.impl role)) (demand role actual)
+
+theorem table_wf (role : Nat) (visible : List Entry) :
+    Roles.WellFormed (visible.map (Entry.impl role)) := by
+  intro i mem
+  obtain ⟨entry, _, rfl⟩ := List.mem_map.mp mem
+  simp [Entry.impl, Roles.Impl.WellFormed]
+
+theorem matches_exact (role actual : Nat) (entry : Entry) :
+    Roles.Matches (Entry.impl role entry) (demand role actual) ↔ entry.receiver = actual := by
+  constructor
+  · rintro ⟨_, σ, same⟩
+    change [Roles.Term.app entry.receiver []] = [.app actual []] at same
+    simpa using same
+  · intro eq
+    exact ⟨rfl, Roles.Term.var, by simp [demand, Entry.impl, Roles.substArgs, Roles.Term.subst, eq]⟩
+
+theorem mem_heads (role actual : Nat) (visible : List Entry) (i : Roles.Impl) :
+    i ∈ heads role actual visible ↔
+      ∃ key, ⟨actual, key⟩ ∈ visible ∧ Entry.impl role ⟨actual, key⟩ = i := by
+  rw [heads, Roles.mem_candidates]
+  constructor
+  · rintro ⟨mem, matched⟩
+    obtain ⟨⟨input, key⟩, seen, rfl⟩ := List.mem_map.mp mem
+    have eq : input = actual := (matches_exact role actual _).mp matched
+    subst input
+    exact ⟨key, seen, rfl⟩
+  · rintro ⟨key, seen, rfl⟩
+    exact ⟨List.mem_map.mpr ⟨_, seen, rfl⟩, (matches_exact role actual _).mpr rfl⟩
+
+/-- On concrete scalar heads without prerequisites the existing recursive
+dictionary builder agrees with selecting one distinct implementation.
+Equal heads from different declarations remain distinct. -/
+theorem elaborate_select (role actual : Nat) (visible : List Entry) :
+    RoleDictionaries.elaborate _ (table_wf role visible) (demand role actual) =
+      match Methods.select (heads role actual visible) with
+      | .missing => .noImpl
+      | .unique i => .resolved (.node i [])
+      | .ambiguous => .ambiguous := by
+  cases eq : heads role actual visible with
+  | nil =>
+    exact (RoleDictionaries.elaborate_noImpl_iff ..).mpr (Roles.resolve_none _ _ _ eq)
+  | cons i tail =>
+    cases tail with
+    | nil =>
+      have member : i ∈ heads role actual visible := by simp [eq]
+      obtain ⟨key, _, rfl⟩ := (mem_heads role actual visible i).mp member
+      have only : Methods.select [Entry.impl role ⟨actual, key⟩] =
+          .unique (Entry.impl role ⟨actual, key⟩) := by
+        simp [Methods.select, Methods.AllEqual]
+      rw [only]
+      apply (RoleDictionaries.elaborate_success_iff ..).mpr
+      exact ⟨.impl _ eq (fun _ h => nomatch h), rfl⟩
+    | cons j rest =>
+      have different : i ≠ j := by
+        have nodup : (heads role actual visible).Nodup := Roles.candidates_nodup _ _
+        rw [eq] at nodup
+        exact fun same => (List.nodup_cons.mp nodup).1 (by simp [same])
+      have many : Methods.select (i :: j :: rest) = .ambiguous :=
+        (Methods.select_ambiguous_iff _).mpr ⟨i, by simp, j, by simp, different⟩
+      rw [many]
+      exact (RoleDictionaries.elaborate_ambiguous_iff ..).mpr
+        (Roles.resolve_many _ _ _ _ _ _ eq)
+
+/-- Candidate order, repeated imports and declarations at other receiver
+types cannot alter the selected plan or the kind of failure. -/
+theorem elaborate_ext (role actual : Nat) (visible other : List Entry)
+    (same : ∀ k, ⟨actual, k⟩ ∈ visible ↔ ⟨actual, k⟩ ∈ other) :
+    RoleDictionaries.elaborate _ (table_wf role visible) (demand role actual) =
+      RoleDictionaries.elaborate _ (table_wf role other) (demand role actual) := by
+  have selected : Methods.select (heads role actual visible) =
+      Methods.select (heads role actual other) := by
+    apply Methods.select_ext
+    intro i
+    simp only [mem_heads, same]
+  rw [elaborate_select, elaborate_select, selected]
+
+inductive Diagnostic where
+  | missing (receiver : Nat)
+  | ambiguous (receiver : Nat) (matching : List Roles.Impl)
+
+variable (role actual : Nat) (visible : List Entry) (receiver : Expr n Key Atom [] .atom)
+    (body : Nat → Expr n Key Atom [.atom] s)
+
+/-- The role and method are already fixed. Resolve the caller's dictionary
+on the input only. Then infer the actual receiver and selected body as a
+single ordinary binding. An inferred scheme still needs a valid instance. -/
+def inferCall : Except Diagnostic (Roles.Impl × Scheme Key (Fin n) Empty) :=
+  match RoleDictionaries.elaborate _ (table_wf role visible) (demand role actual) with
+  | .noImpl => .error (.missing actual)
+  | .ambiguous => .error (.ambiguous actual (heads role actual visible))
+  | .resolved (.node i _) => .ok (i, infer [] (.last (.letE receiver (body i.key))))
+
+private theorem inferCall_select :
+    inferCall role actual visible receiver body =
+      match Methods.select (heads role actual visible) with
+      | .missing => .error (.missing actual)
+      | .ambiguous => .error (.ambiguous actual (heads role actual visible))
+      | .unique i => .ok (i, infer [] (.last (.letE receiver (body i.key)))) := by
+  unfold inferCall
+  rw [elaborate_select]
+  cases Methods.select (heads role actual visible) <;> rfl
+
+theorem missing_iff (reported : Nat) :
+    inferCall role actual visible receiver body = .error (.missing reported) ↔
+      actual = reported ∧ ∀ k, ⟨actual, k⟩ ∉ visible := by
+  have h : Methods.select (heads role actual visible) = .missing ↔
+      ∀ k, ⟨actual, k⟩ ∉ visible := by
+    rw [Methods.select_missing_iff]
+    constructor
+    · intro absent k mem
+      exact absent _ ((mem_heads ..).mpr ⟨k, mem, rfl⟩)
+    · intro absent i mem
+      obtain ⟨key, seen, _⟩ := (mem_heads ..).mp mem
+      exact absent key seen
+  rw [inferCall_select, ← h]
+  cases Methods.select (heads role actual visible) <;> simp
+
+/-- The diagnostic preserves every matching declaration. Two imports of
+a single declaration are not two different candidate identities. -/
+theorem ambiguous_iff (reported : Nat) (matching : List Roles.Impl) :
+    inferCall role actual visible receiver body = .error (.ambiguous reported matching) ↔
+      actual = reported ∧ heads role actual visible = matching ∧
+        ∃ i j, ⟨actual, i⟩ ∈ visible ∧ ⟨actual, j⟩ ∈ visible ∧ i ≠ j := by
+  have h : Methods.select (heads role actual visible) = .ambiguous ↔
+      ∃ i j, ⟨actual, i⟩ ∈ visible ∧ ⟨actual, j⟩ ∈ visible ∧ i ≠ j := by
+    rw [Methods.select_ambiguous_iff]
+    constructor
+    · rintro ⟨i, left, j, right, distinct⟩
+      obtain ⟨a, seenA, rfl⟩ := (mem_heads ..).mp left
+      obtain ⟨b, seenB, rfl⟩ := (mem_heads ..).mp right
+      exact ⟨a, b, seenA, seenB, fun eq => distinct (by rw [eq])⟩
+    · rintro ⟨i, j, left, right, distinct⟩
+      exact ⟨_, (mem_heads ..).mpr ⟨i, left, rfl⟩, _, (mem_heads ..).mpr ⟨j, right, rfl⟩,
+        fun eq => distinct (congrArg Roles.Impl.key eq)⟩
+  rw [inferCall_select, ← h]
+  cases Methods.select (heads role actual visible) <;> simp
+
+theorem selected_iff (i : Roles.Impl) (scheme : Scheme Key (Fin n) Empty) :
+    inferCall role actual visible receiver body = .ok (i, scheme) ↔
+      Methods.Unique (heads role actual visible) i ∧
+        infer [] (.last (.letE receiver (body i.key))) = scheme := by
+  rw [inferCall_select, ← Methods.select_unique_iff]
+  cases Methods.select (heads role actual visible) with
+  | missing | ambiguous => simp
+  | unique j =>
+    simp only [Except.ok.injEq, Prod.mk.injEq, Methods.Selection.unique.injEq]
+    exact and_congr_right (fun same => by rw [same])
+
+theorem call_exact (i : Roles.Impl) (result : CoreComp n Key) :
+    (∃ scheme, inferCall role actual visible receiver body = .ok (i, scheme) ∧
+      Instance scheme Empty.elim result) ↔
+    Methods.Unique (heads role actual visible) i ∧
+      CoreTyping [] (erase (.letE receiver (body i.key))) result := by
+  constructor
+  · rintro ⟨scheme, selected, typed⟩
+    obtain ⟨unique, rfl⟩ := (selected_iff ..).mp selected
+    exact ⟨unique, (closed_exact _ _).mp typed⟩
+  · rintro ⟨unique, typed⟩
+    exact ⟨_, (selected_iff ..).mpr ⟨unique, rfl⟩, (closed_exact _ _).mpr typed⟩
+
+theorem call_sound (i : Roles.Impl) (scheme : Scheme Key (Fin n) Empty)
+    (result : CoreComp n Key)
+    (selected : inferCall role actual visible receiver body = .ok (i, scheme))
+    (typed : Instance scheme Empty.elim result) :
+    ⟨actual, i.key⟩ ∈ visible ∧
+    (∀ k, ⟨actual, k⟩ ∈ visible → k = i.key) ∧
+    ∀ depth, SafePrefix result depth
+      ((eval Env.nil receiver).bind (fun v => eval (Env.cons (.pure v) Env.nil) (body i.key))) := by
+  obtain ⟨⟨present, unique⟩, rfl⟩ := (selected_iff ..).mp selected
+  obtain ⟨key, seen, rfl⟩ := (mem_heads ..).mp present
+  refine ⟨seen, fun k h => ?_, fun depth => ?_⟩
+  · exact congrArg Roles.Impl.key (unique _ ((mem_heads ..).mpr ⟨k, h, rfl⟩))
+  · exact sound (α := Empty) [] _ Empty.elim result Env.nil depth typed
+      ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+
+theorem unique_iff (key : Nat) :
+    Methods.Unique (heads role actual visible) (Entry.impl role ⟨actual, key⟩) ↔
+      ⟨actual, key⟩ ∈ visible ∧ ∀ k, ⟨actual, k⟩ ∈ visible → k = key := by
+  constructor
+  · rintro ⟨present, only⟩
+    obtain ⟨k, seen, eq⟩ := (mem_heads ..).mp present
+    have same : k = key := congrArg Roles.Impl.key eq
+    subst k
+    exact ⟨seen, fun _ mem => congrArg Roles.Impl.key (only _ ((mem_heads ..).mpr ⟨_, mem, rfl⟩))⟩
+  · rintro ⟨seen, only⟩
+    refine ⟨(mem_heads ..).mpr ⟨key, seen, rfl⟩, ?_⟩
+    intro i mem
+    obtain ⟨k, present, rfl⟩ := (mem_heads ..).mp mem
+    rw [only k present]
+
+/-- The method signature is an upper bound checked against the selected
+body. The receiver's own effects are added at the call. Neither bound
+is used to break a tie between declarations. -/
+theorem call_at_signature (key : Nat) (e : SetRow n Key) (signature : CoreComp n Key)
+    (seen : ⟨actual, key⟩ ∈ visible) (only : ∀ k, ⟨actual, k⟩ ∈ visible → k = key)
+    (source : Instance (infer (α := Empty) [] (.last receiver)) Empty.elim (.base .unit, e))
+    (checked : CoreTyping [.mono (.base .unit, emptyRow)] (erase (body key)) signature) :
+    ∃ scheme,
+      inferCall role actual visible receiver body = .ok (Entry.impl role ⟨actual, key⟩, scheme) ∧
+      Instance scheme Empty.elim (signature.1, InfiniteRowHygiene.joinRow e signature.2) := by
+  apply (call_exact ..).mpr
+  refine ⟨(unique_iff ..).mpr ⟨seen, only⟩, ?_⟩
+  exact .letComputed ((closed_exact _ _).mp source) checked ⟨.refl _, fun _ h => h⟩
+
+/-- A literal receiver and constant method implementations, as in
+the two Y2 diagnostics. With exactly one matching declaration the chosen
+body returns its own value at the pure signature. -/
+theorem constant_method (key : Nat) (literal : Atom) (value : Nat → Atom)
+    (seen : ⟨actual, key⟩ ∈ visible) (only : ∀ k, ⟨actual, k⟩ ∈ visible → k = key) :
+    ∃ i scheme,
+      inferCall (n := n) (Key := Key) role actual visible (.lit literal)
+        (fun k => .lit (value k)) = .ok (i, scheme) ∧
+      i.key = key ∧ Instance scheme Empty.elim (.base .unit, emptyRow) ∧
+      eval (n := n) (Key := Key) Env.nil
+        (.letE (.lit literal) (.lit (value i.key))) = .pure (value key) := by
+  obtain ⟨scheme, found, typed⟩ := call_at_signature (n := n) (Key := Key)
+    role actual visible (.lit literal) (fun k => .lit (value k)) key emptyRow
+    (.base .unit, emptyRow) seen only ((closed_exact _ _).mpr (.lit ⟨.refl _, fun _ h => h⟩))
+    (.lit ⟨.refl _, fun _ h => h⟩)
+  refine ⟨_, scheme, found, rfl, ?_, rfl⟩
+  rw [empty_join] at typed
+  exact typed
+
+end UnaryRole
 
 end Yulang.UnifiedInference
