@@ -1,36 +1,21 @@
-# `chasa` parser conventions
+# `chasa-recover` parser conventions
 
-These rules apply to `crates/yu-syntax` code using `chasa`.
+These rules apply to `crates/yu-syntax` and its local parser library in `crates/chasa-recover`.
 
 ## Parser composition
 
-- When a function already returns a `chasa::Parser`, do not wrap it again as `from_fn(|i| f(i).map(...))`. Use `f.map(...)`.
-- Do not write `i.run(from_fn(some_fn))` when `some_fn` can already be called as a parser function. Use `some_fn(i)`.
-- Name a `chasa::In<...>` state parameter or binding `i`, not `input`, following the library's idiom.
+- For a parser implementing `chasa_recover::ParserOnce`, use the appropriate `map`, `map_mut` or `map_once` combinator instead of wrapping it in a closure just to map its output.
+- When a parser function already accepts the current cursor, call it directly.
+- Name an input cursor `i`, following the library's idiom.
 
-## `SynIn` lifetime alias
+## Cursor lifetimes
 
-Do not spell out:
+Use the cursor types in `crates/yu-syntax/src/cursor.rs` in function signatures:
 
-```rust
-In<'_, SourceInput<...>, (), &mut ParseLocal, E>
-```
+- `SyntaxIn<'_, 'source, '_>` for syntax with its recovery state and output.
+- `LexIn<'_, 'source, '_, '_>` for lexical parsing. Keep the reborrow and lexical recovery lifetimes distinct.
 
-in function signatures. Use `SynIn<'a, 'source, 'b, E>` from `crates/yu-syntax/src/session.rs`.
-
-`'a`, the reborrow lifetime of `In`, and `'b`, the lifetime of `&mut ParseLocal`, are distinct and must not be collapsed. `#[derive(Reborrow)]` requires the right-hand `In<...>` to map the first slot correctly; the alias parameter names/order are otherwise only naming.
-
-Where no lifetime must be propagated into the return type, write:
-
-```rust
-SynIn<E>
-```
-
-Where one lifetime, such as source lifetime, must be named, identify only that slot:
-
-```rust
-SynIn<'_, 'source, '_, E>
-```
+Name only the lifetimes the signature needs to relate. Use `i.rb()` to reborrow a syntax cursor for a nested parser.
 
 ## Grammar design and recovery
 

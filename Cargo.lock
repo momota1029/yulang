@@ -48,28 +48,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "chasa"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1f0ef475724c649b3b7167a9948dc84a1e11f5f1c675e32dd01936ececcd454"
-dependencies = [
- "copy-range",
- "reborrow-generic",
- "seq-macro",
-]
-
-[[package]]
 name = "chasa-recover"
 version = "0.2.0"
 dependencies = [
  "reborrow-generic",
 ]
-
-[[package]]
-name = "copy-range"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "660cbf03f75e28f252bea61cdafb8efd6f8e49dac6873ab376233e9b3e99f66c"
 
 [[package]]
 name = "countme"
@@ -854,7 +837,6 @@ dependencies = [
 name = "yu-syntax"
 version = "0.1.0"
 dependencies = [
- "chasa",
  "chasa-recover",
  "reborrow-generic",
  "rowan",

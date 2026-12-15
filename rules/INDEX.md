@@ -5,7 +5,7 @@
 - [`workflow.md`](workflow.md) — context, work shape, delegation, records, completion report.
 - [`git-concurrency.md`](git-concurrency.md) — staging, commits, pushes, worktrees.
 - [`compiler-engineering.md`](compiler-engineering.md) — responsibility boundaries, phases, diagnostics, file shape, comments.
-- [`parser-chasa.md`](parser-chasa.md) — `chasa` parser-combinator conventions.
+- [`parser-chasa.md`](parser-chasa.md) — `chasa-recover` parser-combinator conventions.
 - [`bug-fixing.md`](bug-fixing.md) — root-cause diagnosis and repair placement.
 - [`performance.md`](performance.md) — hot paths and measurement budgets.
 - [`testing.md`](testing.md) — focused verification, expected-output protection, heavy-suite safety.

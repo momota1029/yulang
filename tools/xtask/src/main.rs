@@ -183,13 +183,12 @@ impl WorkspaceGraph {
 
                 if let (Some(source_rank), Some(dependency_rank)) =
                     (crate_rank(source), crate_rank(&dependency.package))
+                    && dependency_rank >= source_rank
                 {
-                    if dependency_rank >= source_rank {
-                        violations.push(format!(
-                            "{} `{source}` points downstream to `{}`",
-                            dependency.kind, dependency.package
-                        ));
-                    }
+                    violations.push(format!(
+                        "{} `{source}` points downstream to `{}`",
+                        dependency.kind, dependency.package
+                    ));
                 }
             }
         }
@@ -248,12 +247,13 @@ impl WorkspaceGraph {
 
 fn crate_rank(crate_name: &str) -> Option<u8> {
     match crate_name {
-        "yu-syntax" => Some(0),
-        "yu-hir" => Some(1),
+        "chasa-recover" => Some(0),
+        "yu-syntax" => Some(1),
+        "yu-hir" => Some(2),
         "yu-core" => Some(4),
         "yu-backend-vm" | "yu-backend-native" => Some(5),
         "yu-compiler" => Some(6),
-        "yulang" | "yulang-lsp" | "yulang-wasm" => Some(7),
+        "yu-playground" | "yulang" | "yulang-lsp" | "yulang-wasm" => Some(7),
         _ => None,
     }
 }
@@ -288,6 +288,42 @@ mod tests {
                     )
                 })
                 .collect::<BTreeMap<_, _>>(),
+        }
+    }
+
+    #[test]
+    fn accepts_the_workspace_including_host_build_and_wasm_dependencies() {
+        use DependencyKind::{Build, Normal};
+        let graph = graph(&[
+            ("chasa-recover", &[]),
+            ("yu-syntax", &[("chasa-recover", Normal)]),
+            ("yu-core", &[("yu-syntax", Normal), ("yu-syntax", Build)]),
+            (
+                "yu-playground",
+                &[("yu-core", Normal), ("yu-syntax", Normal)],
+            ),
+            ("xtask", &[]),
+        ]);
+        assert!(graph.violations().is_empty());
+    }
+
+    #[test]
+    fn rejects_reverse_edges_even_without_a_cycle() {
+        for (source, downstream) in [
+            ("chasa-recover", "yu-syntax"),
+            ("yu-syntax", "yu-core"),
+            ("yu-core", "yu-playground"),
+        ] {
+            let graph = graph(&[
+                (source, &[(downstream, DependencyKind::Build)]),
+                (downstream, &[]),
+            ]);
+            assert!(
+                graph
+                    .violations()
+                    .iter()
+                    .any(|v| v.contains("points downstream"))
+            );
         }
     }
 
