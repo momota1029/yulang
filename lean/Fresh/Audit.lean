@@ -212,6 +212,14 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Composition.Stage.Probe.exact
 #print axioms Fresh.Effect.ScriptRows.Composition.Stage.Probe.certified
 #print axioms Fresh.Effect.ScriptRows.Composition.Stage.Probe.no_self_support
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.miss
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.singleton
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.skip
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.absent
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.sound
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.principal
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.graph
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.Execution.dictionary
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap

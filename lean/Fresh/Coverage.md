@@ -1524,6 +1524,27 @@ Rust による継続の再開回数の解析全体を証明したものではな
 で各問い合わせの答えを照合する。証明の入力は各判定用のグラフであり、
 任意の Rust ソースからのグラフ生成、一般化や VM との対応は含まない。
 
+[ScriptStageExecution](ScriptStageExecution.lean) は一つの結果までの経路と
+shallow handler の実行を結ぶ。計算引数を評価しない場合と、指定の経路で評価する
+場合を扱い、照合には許可と保護を反映する。捕捉時の腕には裸の継続を渡す。
+再開後の出現を通す場合は、差し引きをしない経路を要求する。`Execution.singleton`
+は操作一つの実行が `Trace.handle` と等しいことを示す。`absent` は経路のない
+段階では引数を任意に取り替えても実行結果が変わらず、受け手自身の行だけで
+十分なことを示す。`principal` と `graph` は、与えた行と経路の契約を満たす
+全ての引数と受け手の実行を覆う上界が、`Stage.instantiate` の上位の行と
+一致することを示す。入出力にそれぞれ一つ以上の値があると仮定する。
+特定の関数が上界にある操作を必ず実行するという主張は含まない。
+
+`Execution.dictionary` は `Dispatch.resolve` が選択した整数の method を
+二度の浅い再開で包み、計算引数として渡したときの行を保証する。
+[Rust の照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/prerequisites/consumers.lean.in)
+は `dispatch8` と同じ辞書、要求、受け手とキーを使い、受け手の外側に二度の
+再開を置いた例も検査する。計算を無視する、保護したまま渡す、捕捉を許す、
+計算を無視して自身で送出する、の順に公開行は `[]`、`[ask]`、`[]`、`[ask]`
+となる。`Consumers.projected` はこれらと条件付きの解除の対応、`Consumers.vm`
+は実行結果 41、33、43、9 との一致を確認する。受け手の定義と保護の指定は
+照合例で与える。任意の関数本体からこの実行形式を抽出する証明は未完である。
+
 ## スクリプトの shallow handler
 
 [ScriptHandler](ScriptHandler.lean) の `first` は見えていて要求に合う最内の

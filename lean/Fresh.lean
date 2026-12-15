@@ -91,6 +91,7 @@ import Fresh.ScriptRowEquations
 import Fresh.ScriptPremiseInputs
 import Fresh.ScriptDictionaryDispatch
 import Fresh.ScriptReceiverJoin
+import Fresh.ScriptStageExecution
 import Fresh.ScriptDictionaryRows
 import Fresh.ScriptArmRows
 import Fresh.ScriptIndexResume

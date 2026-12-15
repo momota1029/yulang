@@ -1,0 +1,44 @@
+namespace Consumers
+open Composition.Stage
+abbrev C := Execution.Consumer 0 (Option Int) (Option Int)
+
+def permit : Permission := .only [get8.parent]
+def stop : C := .force [get8] ⟨Trace.ret, fun _ _ _ => .ret (some 43)⟩
+def own : C := .skip (.ask (raw get8) 0 (fun x => .ret (some x)))
+def exercise (t : Target) (p : Permission) (c : C) : Option Int :=
+  let runArg := fun _ : Unit => run t arg8 1
+  match RecursiveMember.replay get8 4 5 (Execution.execute p runArg c) with
+  | .ret z => z
+  | .ask .. => none
+
+def program : Option (List Int) := do
+  let (_,t) ← RowEq.Dispatch.resolve (registry t8) (slots t8) (conditions t8)
+    (bodies t8) called8 recv8
+  return [← exercise t .hidden (.skip (.ret (some 41))),
+    ← exercise t .hidden stop, ← exercise t permit stop, ← exercise t .hidden own]
+
+theorem vm : program = some answers := by decide +kernel
+theorem rows : published = [[get8], [], [get8], [], [get8]] := by decide +kernel
+
+def atStage (n i : Nat) : Row n := MethodBody.offers (published[i]?.getD [])
+
+-- Compare the observed rows with conditional release for all signed marks.
+theorem projected (n : Nat) :
+    let input := atStage n 0
+    let empty : Row n := MethodBody.offers []
+    atStage n 1 = instantiate .hidden [] input empty ∧
+    atStage n 2 = instantiate .hidden [[get8]] input empty ∧
+    atStage n 3 = instantiate permit [[get8]] input empty ∧
+    atStage n 4 = instantiate .hidden [] input (MethodBody.offers [get8]) := by
+  simp only [atStage,rows,absent]
+  simp only [release_exact]
+  refine ⟨rfl,?_,?_,rfl⟩
+  · funext o
+    simp [Composition.exact, MethodBody.offers, Pass, admit_raw,Permission.allows]
+  · funext o
+    simp [Composition.exact, MethodBody.offers, Pass, admit_raw,permit,Permission.allows]
+
+#print axioms vm
+#print axioms rows
+#print axioms projected
+end Consumers

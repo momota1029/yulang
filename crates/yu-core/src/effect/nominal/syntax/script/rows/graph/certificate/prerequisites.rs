@@ -257,6 +257,9 @@ catch read 7: ask::get(), k -> k 4 + k 5"#;
         let roots = script.run(&mut Vec::new(), 64).unwrap();
         assert_eq!(roots, [expected]);
         let report = script.prerequisites.as_ref().unwrap();
+        if i == 8 {
+            composed(prelude, keyed, &script, proof);
+        }
         if matches!(i, 5 | 7 | 8) {
             let [call] = report.calls.as_slice() else {
                 panic!(
@@ -361,5 +364,77 @@ theorem dispatch{i} : ∃ t, Warranted (registry t{i}) (slots t{i}) (conditions 
         )
         .unwrap();
     }
+    proof.push_str(include_str!("prerequisites/consumers.lean.in"));
     proof.push_str("\nend PrerequisiteChecks\n");
+}
+
+// Use the same method, goal and closed receiver in all four consumers.
+// The VM reports below and the instantiated public rows are independent.
+fn composed(
+    prelude: &Prelude,
+    src: &str,
+    direct: &crate::effect::nominal::syntax::script::Script,
+    proof: &mut String,
+) {
+    let (defs, _) = src.split_once("catch read").unwrap();
+    let program = [
+        defs,
+        r#"my compose f g x = f (g x)
+my exposed f (g: _ -> [ask] _) x = f (g x)
+my drop (a:[ask] _) = 41
+my stop (a:[ask] _) = catch a: ask::get(), k -> 43
+my send (a:[ask] _) = ask::get()
+our ignored x = compose drop read x
+our protected x = compose stop read x
+our caught x = exposed stop read x
+our produced x = compose send read x
+ignored 7
+(catch protected 7: ask::get(), k -> k 4 + k 5)
+caught 7
+(catch produced 7: ask::get(), k -> k 4 + k 5)"#,
+    ]
+    .concat();
+    let script = prelude.compile_script(program.into()).unwrap();
+    let original = direct.prerequisites.as_ref().unwrap();
+    let report = script.prerequisites.as_ref().unwrap();
+    assert_eq!(original.table, report.table);
+    assert_eq!(
+        original.queries.iter().collect::<HashSet<_>>(),
+        report.queries.iter().collect::<HashSet<_>>()
+    );
+    assert!(!report.calls.is_empty());
+    let call = &original.calls[0];
+    for c in &report.calls {
+        assert_eq!(
+            (&c.goal, &c.receiver, &c.argument),
+            (&call.goal, &call.receiver, &call.argument)
+        );
+    }
+    let mut rows = Vec::new();
+    for name in ["read", "ignored", "protected", "caught", "produced"] {
+        let (_, scheme) = script.schemes().iter().find(|(n, _)| n == name).unwrap();
+        let step = scheme.activate(&[], &[Default::default()]).unwrap();
+        let [row] = step.steps.as_slice() else {
+            panic!("one result arrow")
+        };
+        let mut entries = Vec::new();
+        for op in row.iter() {
+            assert!(op.weight.iter().all(|x| *x == 0));
+            entries.push(format!("⟨{},{}⟩", op.parent, op.op));
+        }
+        rows.push(format!("[{}]", entries.join(",")));
+    }
+    let outputs = script
+        .run(&mut Vec::new(), 64)
+        .unwrap()
+        .iter()
+        .map(|s| s.parse::<i64>().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(outputs, [41, 33, 43, 9]);
+    writeln!(
+        proof,
+        "def published : List (List Key) := [{}]\ndef answers : List Int := {outputs:?}",
+        rows.join(",")
+    )
+    .unwrap();
 }
