@@ -647,21 +647,30 @@ private theorem term_correct (term : Expr n Key Atom Γ s) {ρ : α → Comp (Mo
       (Model n Key) (rowView n Key) ρ ↔ CoreTyping bs (erase term) (out.eval (Model n Key) ρ) :=
   RecursiveEffects.generate_models_iff_typing _ _ _ _ _ _ _ _ _ related (fun _ => rfl)
 
-variable [DecidableEq Key]
+/-- Declarative typing for resolved sequences. A value has at least one
+pure typing, even if unused. A computation has one shared value type,
+and its effects are charged once, at the binding. -/
+def Block.Typing {Γ : List Shape} : Block n Key Atom Γ s →
+    List (CoreBinding n Key) → CoreComp n Key → Prop
+  | .last term, bs, c => CoreTyping bs (erase term) c
+  | .bind stages rhs body, bs, c =>
+    if nonexpansive stages (erase rhs) then
+      (∃ t, CoreTyping bs (erase rhs) (Comp.pure (Model n Key) t)) ∧
+      body.Typing (.poly (erase rhs) bs :: bs) c
+    else
+      ∃ a b : CoreComp n Key, CoreTyping bs (erase rhs) a ∧
+        body.Typing (.mono (Comp.pure (Model n Key) a.1) :: bs) b ∧
+        Comp.le (Model n Key) (b.1, (Model n Key).join a.2 b.2) c
 
-private theorem block_correct (block : Block n Key Atom Γ s)
-    {ρ : α → Comp (Model n Key)} {ctx bs} (related : Related ρ ctx bs) (out : CompTerm α)
-    (runtime : Env (Tree n Key Atom) Γ) (environment : Environment bs runtime)
-    (solution : (constraints ctx block out).Holds (Model n Key) (rowView n Key) ρ) :
-    CompHolds (out.eval (Model n Key) ρ) (eval runtime (code block)) := by
+private theorem constraints_exact (block : Block n Key Atom Γ s)
+    {ρ : α → Comp (Model n Key)} {ctx bs} (related : Related ρ ctx bs) (out : CompTerm α) :
+    (constraints ctx block out).Holds (Model n Key) (rowView n Key) ρ ↔
+      block.Typing bs (out.eval (Model n Key) ρ) := by
   induction block generalizing α ρ ctx bs with
-  | last term =>
-      exact erasure_typing_sound term _ _ ((term_correct term related out).mp solution)
-        runtime environment
+  | last term => exact term_correct term related out
   | bind stages rhs body ih =>
-      simp only [constraints] at solution
-      simp only [code, eval]
-      split at solution
+      simp only [constraints, Block.Typing]
+      split
       · have valueTyping (c : Comp (Model n Key)) :
             (generate (signatureTerms Key (Option α)) ctx.lift (erase rhs)
               (CompTerm.pure (.var none))).Holds (Model n Key) (rowView n Key) (extend ρ c) ↔
@@ -673,12 +682,38 @@ private theorem block_correct (block : Block n Key Atom Γ s)
               CoreBindingTyping (.poly (erase rhs) bs) c := by
           simp only [template, Formula.Holds, valueTyping, RowTerm.eval, extend_none,
             CoreBindingTyping, BindingTyping.poly_iff]
-        simp only [Formula.Holds] at solution
-        obtain ⟨⟨c, first⟩, rest⟩ := solution
-        have valid := erasure_typing_sound rhs _ _ ((valueTyping c).mp first) runtime environment
+        simp only [Formula.Holds]
+        refine and_congr ?_ (ih (related.cons poly) out)
+        exact ⟨fun ⟨c, h⟩ => ⟨c.1, (valueTyping c).mp h⟩,
+          fun ⟨t, h⟩ => ⟨Comp.pure (Model n Key) t, (valueTyping _).mpr h⟩⟩
+      · simp only [Formula.Holds]
+        refine exists_congr fun a => exists_congr fun b => ?_
+        have lifted := (related.lift a).lift b
+        have first := term_correct rhs lifted fresh₀
+        have rest := ih (lifted.mono (CompTerm.pure fresh₀.ty)) fresh₁
+        simp only [fresh₀, fresh₁, CompTerm.var,
+          TyTerm.eval, extend_none, extend_some, CompTerm.eval, RowTerm.eval] at first rest
+        refine and_congr first (and_congr rest ?_)
+        simp [Formula.compLe, Formula.Holds, Comp.le, CompTerm.eval, CompTerm.var,
+          CompTerm.rename, fresh₀, fresh₁, lift₂, TyTerm.eval, RowTerm.eval, Function.comp_def]
+
+variable [DecidableEq Key]
+
+private theorem block_correct (block : Block n Key Atom Γ s)
+    {bs : List (CoreBinding n Key)} {c : CoreComp n Key} (typed : block.Typing bs c)
+    (runtime : Env (Tree n Key Atom) Γ) (environment : Environment bs runtime) :
+    CompHolds c (eval runtime (code block)) := by
+  induction block generalizing bs c with
+  | last term => exact erasure_typing_sound term _ _ typed runtime environment
+  | bind stages rhs body ih =>
+      simp only [code, eval]
+      simp only [Block.Typing] at typed
+      split at typed
+      · obtain ⟨⟨_, first⟩, rest⟩ := typed
+        have valid := erasure_typing_sound rhs _ _ first runtime environment
         obtain ⟨v, evaluation⟩ := empty_bound_is_pure _ valid.1
         simp only [evaluation, Computation.bind]
-        apply ih (related.cons poly) out _ _ rest
+        apply ih rest
         apply environment.cons
         intro instanceType checked
         cases checked with
@@ -686,26 +721,12 @@ private theorem block_correct (block : Block n Key Atom Γ s)
             have instanceValid := erasure_typing_sound rhs _ _ typed runtime environment
             rw [evaluation] at instanceValid
             exact comp_pure _ _ instanceValid.2
-      · simp only [Formula.Holds] at solution
-        obtain ⟨a, b, first, rest, upper⟩ := solution
-        have lifted := (related.lift a).lift b
-        have typed := (term_correct rhs lifted fresh₀).mp first
-        simp only [fresh₀, CompTerm.eval_var, extend_some, extend_none] at typed
-        have bound : Comp.le (Model n Key) (b.1, (Model n Key).join a.2 b.2)
-            (out.eval (Model n Key) ρ) := by
-          simpa [Formula.compLe, Formula.Holds, Comp.le, CompTerm.eval, CompTerm.var,
-            CompTerm.rename, fresh₀, fresh₁, lift₂, TyTerm.eval, RowTerm.eval, Function.comp_def]
-            using upper
-        apply comp_mono bound
-        apply comp_bind (erasure_typing_sound rhs _ _ typed runtime environment)
+      · obtain ⟨a, b, first, rest, upper⟩ := typed
+        apply comp_mono upper
+        apply comp_bind (erasure_typing_sound rhs _ _ first runtime environment)
         intro v valid
-        have mono := lifted.mono (CompTerm.pure fresh₀.ty)
-        simp only [CompTerm.eval_pure, fresh₀, CompTerm.var, TyTerm.eval, extend_some,
-          extend_none] at mono
         let stored := Comp.pure (Model n Key) a.1
-        have holds := ih mono fresh₁ _
-          (environment.mono stored (.pure v) (comp_pure stored v valid)) rest
-        simpa only [fresh₁, CompTerm.eval_var, extend_none] using holds
+        exact ih rest _ (environment.mono stored (.pure v) (comp_pure stored v valid))
 
 /-- Denotation of the public context. The symbolic and declarative
 environments have the same lookups and the runtime supplies each one. -/
@@ -716,6 +737,17 @@ def EnvRel (ctx : SchemeEnv Key (Fin n) α) (ρ : α → Comp (Model n Key))
 @[irreducible] def Instance (scheme : Scheme Key (Fin n) α) (ρ : α → Comp (Model n Key))
     (result : Comp (Model n Key)) : Prop :=
   scheme.Holds (Model n Key) (rowView n Key) (extend ρ result)
+
+/-- Generation and propagation preserve exactly the allowed instances,
+including the shared type of a weak binding. No runtime premise is needed. -/
+theorem infer_exact (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s)
+    (ρ : α → CoreComp n Key) (result : CoreComp n Key) (bs : List (CoreBinding n Key))
+    (related : RecursiveEffects.EnvRel (Model n Key) (rowView n Key) (signatures n Key)
+      ρ ctx bs) :
+    Instance (infer ctx block) ρ result ↔ block.Typing bs result := by
+  unfold Instance infer
+  refine (Projection.propagate_exact _ (extend (m := Model n Key) ρ result)).trans ?_
+  exact constraints_exact block (related.lift result) (CompTerm.var none)
 
 /-- Specialization keeps the captured slots and propagates the requested
 result through the same constraints. -/
@@ -741,12 +773,8 @@ theorem sound (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s)
     (inputs : EnvRel ctx ρ runtime) :
     SafePrefix result depth (eval runtime (code block)) := by
   obtain ⟨bs, related, environment⟩ := inputs
-  unfold Instance at instanceOk
-  have checked := block_correct block (related.lift result) (CompTerm.var none)
-    runtime environment
-    ((Projection.propagate_exact _ (extend (m := Model n Key) ρ result)).mp instanceOk)
-  have valid : CompHolds result (eval runtime (code block)) := by
-    simpa only [CompTerm.eval_var, extend_none] using checked
+  have typed := (infer_exact ctx block ρ result bs related).mp instanceOk
+  have valid := block_correct block typed runtime environment
   suffices observe : ∀ (d : Nat) (tree : Tree n Key Atom s),
       CompHolds result tree → SafePrefix result d tree from observe depth _ valid
   intro d
@@ -805,10 +833,7 @@ private def caught (key : Key) (b : Boundary n Key) : Expr n Key Unit [] .atom :
 
 private theorem closed_exact (e : Expr n Key Atom [] s) (c : CoreComp n Key) :
     Instance (infer (α := Empty) [] (.last e)) Empty.elim c ↔ CoreTyping [] (erase e) c := by
-  unfold Instance infer
-  refine (Projection.propagate_exact _ (extend (m := Model n Key) (α := Empty) Empty.elim c)).trans ?_
-  exact term_correct e (RecursiveEffects.EnvRel.nil _ _ _ (extend (m := Model n Key)
-    (α := Empty) Empty.elim c)) (CompTerm.var none)
+  exact infer_exact [] (.last e) Empty.elim c [] (RecursiveEffects.EnvRel.nil _ _ _ _)
 
 -- Check the executable pass independently of the semantic equivalences.
 #guard Projection.locals
