@@ -2,6 +2,9 @@
 //! and support the same spelling of associated outputs in an impl head.
 use super::{Cause, Diagnostic, K, Node, acts, children, error, identifier, one};
 
+#[cfg(test)]
+pub(super) mod certificate;
+
 pub(super) type Members<T = Option<Node>> = (T, Vec<(Node, Option<Node>)>);
 
 pub(super) fn members(statements: impl Iterator<Item = Node>) -> Result<Members, Diagnostic> {

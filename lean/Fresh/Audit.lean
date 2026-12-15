@@ -553,6 +553,9 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.MethodBody.row_exact
 #print axioms Fresh.Effect.ScriptRows.MethodBody.registered
 #print axioms Fresh.Effect.ScriptRows.MethodPermission.exact_check
+#print axioms Fresh.Effect.ScriptRows.MethodPermission.total
+#print axioms Fresh.Effect.ScriptRows.MethodPermission.exact_tree
+#print axioms Fresh.Effect.ScriptRows.MethodPermission.rejected
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.principal
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.shared
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.compression_iff
