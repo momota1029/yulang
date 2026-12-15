@@ -1,0 +1,140 @@
+file,source,host,normal,normal_y2,typed,status,cause,stdout_exact,diagnostic_match,infer_ns,run_ns,y2,y2_cache,y2_build_poly_ns,y2_vm_ns,y2_execute_ns,y2_detail
+polymorphic-escaping-closure.yu,playground,native,True,True,True,ok,,,,5817446,3108,new_set,,,,,
+repeated-choice.yu,playground,native,True,True,True,ok,,,,6067979,12156,new_set,,,,,
+yulang2-boolean-argument.yu,playground,native,True,True,True,ok,,,,5391444,5044,new_set,,,,,
+yulang2-button.yu,playground,native,True,True,True,ok,,,,5593458,4658,new_set,,,,,
+yulang2-effects.yu,playground,native,True,True,True,ok,,,,5417356,8974,new_set,,,,,
+yulang2-identity-island.yu,playground,native,True,True,True,ok,,,,5351740,3592,new_set,,,,,
+yulang2-named-defaults.yu,playground,native,True,True,True,ok,,,,5894219,7190,new_set,,,,,
+yulang2-nondet-list.yu,playground,native,True,True,True,ok,,,,5716614,50985,new_set,,,,,
+yulang2-ordinary-islands.yu,playground,native,True,True,True,ok,,,,5505718,6660,new_set,,,,,
+yulang2-tuple-pair.yu,playground,native,True,True,True,ok,,,,5271808,6147,new_set,,,,,
+yulang2-type-annotation.yu,playground,native,True,True,True,ok,,,,5377766,6424,new_set,,,,,
+ambiguous_method_error.yu,original,native,False,False,False,error,Unsupported(TypeExpression),,False,,,timeout,,,,,timeout 8s
+assert_eq_not_forced_in_normal_run.yu,original,native,True,True,True,ok,,True,,5658272,7210,ok,std-prefix-hit,111600000,1700000,764000,
+assert_not_forced_in_normal_run.yu,original,native,True,True,True,ok,,True,,6033089,6501,ok,std-prefix-hit,107900000,2800000,1500000,
+attached_impl_pick.yu,original,native,True,True,True,ok,,True,,5485399,7777,ok,std-prefix-hit,116700000,1400000,707000,
+block_ref_loop_console_20000.yu,original,native,True,True,True,ok,,True,,5518745,1490411,ok,std-prefix-hit,268500000,447700000,445200000,
+clock_mock_now_handler.yu,original,unsupported,True,True,True,ok,,True,,8262220,12357,ok,std-prefix-hit,112100000,1400000,661000,
+clock_now_native.yu,original,native,True,True,True,ok,,True,,8303849,9187,ok,std-prefix-hit,109500000,1400000,659000,
+clock_now_unsupported_host.yu,original,unsupported,False,False,True,run_error,"runtime error [yulang.unsupported-host-capability]: host capability std::time::clock is not available in this runtime --> line 1, column 1 1 | std::time::clock::now() | ^^^^^^^^^^^^^^^^^^^^^ hint: use a host that grants this capability or handle the ",True,True,7917889,11033,error,,,,,"runtime error [yulang.unsupported-host-capability]: host capability std::time::clock is not available in this runtime --> line 1, column 1 1 | std::time::clock::now() | ^^^^^^^^^^^^^^^^^^^^^ hint: use a host that grants this capability or handle the "
+config_load_native.yu,fixture,native,True,True,True,ok,,False,,11477415,67532,ok,std-prefix-hit,98700000,7000000,2700000,
+config_missing_lookup.yu,original,native,True,True,True,ok,,True,,11854998,27994,ok,std-prefix-hit,108500000,6700000,2000000,
+config_parse_basic.yu,original,native,True,True,False,error,"Unknown(""sections"")",,,,,ok,std-prefix-hit,120100000,7800000,3400000,
+console_mock_out_handler.yu,original,unsupported,True,True,True,ok,,True,,6481881,13250,ok,std-prefix-hit,129700000,1800000,737000,
+console_unsupported_host.yu,original,unsupported,False,False,True,run_error,runtime error [yulang.unsupported-host-capability]: host capability std::io::console::out is not available in this runtime hint: use a host that grants this capability or handle the capability with a mock effect handler,True,True,5302004,3179,error,,,,,"runtime error [yulang.unsupported-host-capability]: host capability std::io::console::out is not available in this runtime --> line 1, column 1 1 | std::io::console::out::write ""hi"" | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ hint: use a host that grants this ca"
+derive_debug_structural.yu,original,native,True,True,True,ok,,False,,6637832,25321,ok,std-prefix-hit,427300000,1900000,853000,
+derive_eq_structural.yu,original,native,True,True,True,ok,,True,,6550191,11619,ok,std-prefix-hit,209100000,3100000,1200000,
+do_binding_state_protocol.yu,port,unsupported,True,True,True,ok,,True,,6278714,13418,ok,std-prefix-hit,4898000000,4700000,1700000,
+duration_units.yu,original,unsupported,True,True,True,ok,,True,,8603355,10471,ok,std-prefix-hit,168200000,2000000,938000,
+error_auto_up_annotation.yu,original,native,True,True,True,ok,,False,,5675074,14809,ok,std-prefix-hit,146000000,2700000,1600000,
+error_auto_up_row_var_unchanged.yu,original,native,True,True,True,ok,,True,,5376416,6521,ok,std-prefix-hit,165000000,2900000,1600000,
+error_display.yu,original,native,True,True,True,ok,,False,,5709802,9149,ok,std-prefix-hit,232500000,2000000,922000,
+error_display_from_wrap.yu,original,native,True,True,True,ok,,False,,5829969,16592,ok,std-prefix-hit,184300000,2700000,1300000,
+error_from_wrap.yu,original,native,True,True,True,ok,,False,,6059856,12161,ok,std-prefix-hit,168700000,1900000,869000,
+error_up_wrap.yu,original,native,True,True,True,ok,,False,,6233238,15164,ok,std-prefix-hit,174400000,1900000,871000,
+error_wrap_fail.yu,original,native,True,True,True,ok,,False,,6078472,16735,ok,std-prefix-hit,143900000,1800000,742000,
+file_ambient_get_untouched_missing_host_io_error.yu,fixture,native,False,False,True,run_error,runtime error [yulang.host-io-error]: host operation std::io::file::file::ambient_get failed for file_ambient_get_untouched_missing_host_io_error.yu/temp-0.txt (not_found),True,True,9813878,27996,error,,,,,runtime error [yulang.host-io-error]: host operation std::io::file::file::ambient_get failed for file_ambient_get_untouched_missing_host_io_error.yu/temp-0.txt (not_found) hint: check that the target path exists and that this process has the required
+file_ambient_set_untouched_missing_host_io_error.yu,fixture,native,False,False,True,run_error,runtime error [yulang.host-io-error]: host operation std::io::file::file::ambient_set failed for file_ambient_set_untouched_missing_host_io_error.yu/temp-0.txt (not_found),True,True,12591423,39133,error,,,,,runtime error [yulang.host-io-error]: host operation std::io::file::file::ambient_set failed for file_ambient_set_untouched_missing_host_io_error.yu/temp-0.txt (not_found) hint: check that the target path exists and that this process has the required
+file_line_range_for_loop_native.yu,fixture,native,True,True,True,ok,,True,,10857326,164343,ok,std-prefix-hit,119400000,4900000,2200000,
+file_line_view_ref_update_native.yu,fixture,native,True,True,True,ok,,True,,10779010,139462,ok,std-prefix-hit,106200000,3200000,1400000,
+file_meta_kind.yu,original,unsupported,True,True,True,ok,,True,,10170850,20841,ok,std-prefix-hit,140900000,2100000,1000000,
+file_meta_unsupported_host.yu,original,unsupported,False,False,True,run_error,"runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime --> line 22, column 5 22 | std::io::file::file::meta path | ^^^^^^^^^^^^^^^^^^^^^^^^^ hint: use a host that grants this capabilit",True,True,9921401,60968,error,,,,,runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime hint: use a host that grants this capability or handle the capability with a mock effect handler
+file_mock_public_ref_view_commit.yu,port,unsupported,True,True,True,ok,,True,,5592449,9223,timeout,,,,,timeout 8s
+file_mock_read_text_handler.yu,original,unsupported,True,True,True,ok,,True,,10137150,19059,ok,std-prefix-hit,129300000,2200000,934000,
+file_mock_read_write_text_handler.yu,original,unsupported,True,True,True,ok,,True,,10798172,23203,ok,std-prefix-hit,145700000,3600000,1800000,
+file_mock_text_with_function_commit.yu,port,unsupported,True,True,True,ok,,True,,5512546,9725,ok,std-prefix-hit,708300000,3700000,1500000,
+file_mock_text_with_nondet_branch_buffers.yu,port,unsupported,True,True,True,ok,,True,,8217633,28233,ok,std-prefix-hit,828700000,5200000,2100000,
+file_mock_text_with_rollback_on_error.yu,port,unsupported,True,False,True,ok,,False,,6479922,13811,timeout,,,,,timeout 8s
+file_native_helper_typed_failures.yu,fixture,native,True,True,True,ok,,True,,11967118,52295,ok,std-prefix-hit,106700000,2100000,966000,
+file_native_invalid_path_typed_failure.yu,original,native,True,True,True,ok,,True,,11201417,31050,ok,std-prefix-hit,177800000,2700000,1200000,
+file_native_meta_directory.yu,fixture,native,True,True,True,ok,,True,,11692575,52718,ok,std-prefix-hit,87200000,1400000,671000,
+file_native_meta_file.yu,fixture,native,True,True,True,ok,,True,,12936307,47899,ok,std-prefix-hit,91300000,1300000,587000,
+file_native_meta_missing.yu,fixture,native,True,True,True,ok,,True,,11021367,41653,ok,std-prefix-hit,88300000,1500000,668000,
+file_native_meta_modified.yu,fixture,native,True,True,True,ok,,True,,11923726,46904,ok,std-prefix-hit,91700000,1300000,549000,
+file_native_protocol_load_store_meta.yu,fixture,native,True,True,True,ok,,False,,12356631,149505,ok,std-prefix-hit,87000000,1200000,610000,
+file_native_protocol_typed_failures.yu,fixture,native,True,True,True,ok,,True,,11682527,48054,ok,std-prefix-hit,93400000,1100000,536000,
+file_read_text_unsupported_host.yu,original,unsupported,False,False,True,run_error,"runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime --> line 48, column 9 48 | case std::io::file::file::load path: | ^^^^^^^^^^^^^^^^^^^^^^^^^^ hint: use a host that grants this ca",True,True,10852540,51231,error,,,,,runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime hint: use a host that grants this capability or handle the capability with a mock effect handler
+file_read_write_at_native_result.yu,fixture,native,True,True,True,ok,,True,,12513196,149066,ok,std-prefix-hit,89900000,2000000,838000,
+file_ref_lines_each_replace_once_method_native.yu,fixture,native,True,True,True,ok,,True,,11518116,150327,ok,std-prefix-hit,89300000,4000000,1900000,
+file_ref_lines_each_update_chain_mock.yu,original,unsupported,True,True,True,ok,,True,,13450581,86704,ok,std-prefix-hit,189300000,6700000,2900000,
+file_ref_lines_each_update_chain_native.yu,fixture,native,True,True,True,ok,,True,,10649468,137447,ok,std-prefix-hit,90200000,3700000,1700000,
+file_ref_lines_each_update_chain_unsupported_host.yu,original,unsupported,False,False,True,run_error,"runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime --> line 64, column 9 64 | case std::io::file::file::ambient_touch path: | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ hint: use a host t",True,True,10595374,61595,error,,,,,runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime hint: use a host that grants this capability or handle the capability with a mock effect handler
+file_ref_lines_index_chain_native.yu,fixture,native,True,True,True,ok,,True,,12043326,122364,ok,std-prefix-hit,86700000,2000000,839000,
+file_text_mock_ambient_typed_not_found.yu,original,unsupported,True,True,True,ok,,True,,13695393,33561,ok,std-prefix-hit,167200000,2400000,1100000,
+file_text_mock_matches_native_shape.yu,original,unsupported,True,True,True,ok,,True,,13975737,30470,ok,std-prefix-hit,150600000,3200000,1400000,
+file_text_native_missing_typed_io_err.yu,fixture,native,True,True,True,ok,,True,,11267966,40662,ok,std-prefix-hit,92200000,1800000,792000,
+file_text_unscoped_handler_discharge.yu,original,unsupported,True,True,True,ok,,True,,11427863,34692,ok,std-prefix-hit,204500000,2800000,1300000,
+file_text_unscoped_native_handler_extent.yu,fixture,native,True,True,True,ok,,True,,14928810,131597,ok,std-prefix-hit,109500000,2000000,895000,
+file_text_unsupported_host.yu,original,unsupported,False,False,True,run_error,"runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime --> line 64, column 9 64 | case std::io::file::file::ambient_touch path: | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ hint: use a host t",True,True,11872092,46306,error,,,,,runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime hint: use a host that grants this capability or handle the capability with a mock effect handler
+file_text_with_commit.yu,original,unsupported,True,True,True,ok,,True,,10323168,36669,ok,std-prefix-hit,643200000,4200000,1800000,
+file_text_with_commit_do.yu,port,unsupported,True,True,True,ok,,True,,11641627,26198,ok,std-prefix-hit,461400000,2900000,1200000,
+file_text_with_commit_lambda_my.yu,port,unsupported,True,True,True,ok,,True,,11233413,29704,ok,std-prefix-hit,444600000,3300000,1400000,
+file_text_with_native_commit.yu,fixture,native,True,True,True,ok,,True,,11752123,150154,ok,std-prefix-hit,337000000,2200000,905000,
+file_text_with_native_nested_cross_file.yu,fixture,native,True,True,True,ok,,True,,10841965,129958,ok,std-prefix-hit,97000000,2000000,874000,
+file_text_with_native_nested_state_var.yu,fixture,native,True,True,True,ok,,True,,10880135,155446,ok,std-prefix-hit,4749000000,3400000,1400000,
+file_text_with_native_rollback_on_error.yu,fixture,native,True,True,True,ok,,False,,11847031,46997,ok,std-prefix-hit,93700000,1800000,815000,
+file_text_with_native_undet_last_write_wins.yu,fixture,native,True,True,True,ok,,True,,10560080,510574,ok,std-prefix-hit,103400000,3100000,1500000,
+file_text_with_nested_cross_file.yu,original,unsupported,True,True,True,ok,,True,,14833011,53545,ok,std-prefix-hit,219000000,6500000,3000000,
+file_text_with_nested_state_var.yu,original,unsupported,True,True,True,ok,,True,,11392793,53675,ok,std-prefix-hit,2676000000,5600000,2000000,
+file_text_with_rollback_on_error.yu,original,unsupported,True,True,True,ok,,False,,13416777,28264,ok,std-prefix-hit,156100000,4600000,2200000,
+file_text_with_undet_last_write_wins.yu,original,unsupported,True,True,True,ok,,True,,14665641,46580,ok,std-prefix-hit,190900000,3800000,1400000,
+file_unsupported_host.yu,original,unsupported,False,False,True,run_error,"runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime --> line 22, column 5 22 | std::io::file::file::meta path | ^^^^^^^^^^^^^^^^^^^^^^^^^ hint: use a host that grants this capabilit",True,True,10082299,46074,error,,,,,runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime hint: use a host that grants this capability or handle the capability with a mock effect handler
+file_value_lines_each_dot_method_lambda_native.yu,fixture,native,True,True,True,ok,,True,,10612138,154336,ok,std-prefix-hit,112100000,4000000,1800000,
+file_value_lines_each_guard_replace_native.yu,fixture,native,True,True,True,ok,,True,,10613161,171372,ok,std-prefix-hit,108300000,3900000,1800000,
+file_value_lines_each_replace_once_chain_native.yu,fixture,native,True,True,True,ok,,True,,15368366,149741,ok,std-prefix-hit,96200000,3500000,1400000,
+file_write_text_unsupported_host.yu,original,unsupported,False,False,True,run_error,"runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime --> line 53, column 9 53 | case std::io::file::file::store (path, text): | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ hint: use a host that gran",True,True,10331291,38979,error,,,,,runtime error [yulang.unsupported-host-capability]: host capability std::io::file::file is not available in this runtime hint: use a host that grants this capability or handle the capability with a mock effect handler
+for_ref_tail_known_state_4096.yu,original,native,True,True,True,ok,,True,,5716777,317070,ok,std-prefix-hit,511600000,120500000,117600000,
+for_ref_tail_residual_4000.yu,original,native,True,True,True,ok,,True,,5690680,311199,ok,std-prefix-hit,517000000,123000000,120100000,
+instant_display_rfc3339.yu,original,unsupported,True,True,True,ok,,True,,13651485,117851,ok,std-prefix-hit,157500000,4400000,1800000,
+instant_duration_core.yu,original,unsupported,True,True,True,ok,,True,,9745011,8458,ok,std-prefix-hit,157000000,1900000,830000,
+instant_duration_debug.yu,original,unsupported,True,True,True,ok,,False,,8472036,16484,ok,std-prefix-hit,142100000,1700000,796000,
+lambda_my_binder_state_protocol.yu,port,unsupported,True,True,True,ok,,True,,7872168,11649,ok,std-prefix-hit,5076000000,3900000,1500000,
+list_first_last.yu,original,native,True,True,True,ok,,False,,5840602,20232,ok,std-prefix-hit,161400000,3100000,1600000,
+list_update.yu,original,native,True,True,True,ok,,True,,5486604,7680,ok,std-prefix-hit,423000000,4000000,1600000,
+marked_force_for_no_ref_tail_65536.yu,original,native,True,True,True,ok,,True,,5854810,1932339,ok,std-prefix-hit,157800000,1452000000,1450000000,
+marked_force_for_ref_tail_65536.yu,original,native,True,True,True,ok,,True,,5508575,3474680,ok,std-prefix-hit,479600000,1899000000,1897000000,
+marked_force_nondet_materialized_tail_reentry.yu,original,native,True,True,True,ok,,True,,6683395,16845791,ok,std-prefix-hit,185000000,460200000,457700000,
+marked_force_range_fold_ref_tail_65536.yu,original,native,True,True,True,ok,,True,,7999577,3644284,ok,std-prefix-hit,584900000,811800000,809500000,
+missing_record_field_error.yu,original,native,False,False,False,error,"Unknown(""a"")",,False,,,timeout,,,,,timeout 8s
+my_private_method_selection_deferred.yu,original,native,False,False,False,error,Unsupported(StructDeclaration),,False,,,timeout,,,,,timeout 8s
+nondet_each_method_list.yu,original,native,True,True,True,ok,,True,,6578363,20279,ok,std-prefix-hit,133200000,2200000,1000000,
+nondet_once_triple.yu,original,native,True,True,True,ok,,False,,7613612,33071,ok,std-prefix-hit,234200000,4300000,2000000,
+not_callable_error.yu,original,native,False,False,False,error,InconsistentTypes,,True,,,timeout,,,,,timeout 8s
+not_record_error.yu,original,native,False,False,False,error,"Unknown(""a"")",,False,,,timeout,,,,,timeout 8s
+optional_record_defaults.yu,original,native,True,True,True,ok,,True,,6291435,7821,ok,std-prefix-hit,149300000,4200000,863000,
+parser_long_word_rest.yu,original,native,True,True,True,ok,,True,,9028147,5094303,ok,std-prefix-hit,619800000,1440000000,1432000000,
+parser_multiline_file_patterns_2000.yu,fixture,native,True,True,True,ok,,True,,18429159,5427887,ok,std-prefix-hit,456000000,1005000000,995700000,
+parser_pattern_case.yu,original,native,True,True,False,error,"Unknown(""("")",,,,,ok,std-prefix-hit,738400000,40100000,15500000,
+path_display.yu,original,native,True,True,True,ok,,True,,7133049,13843,ok,std-prefix-hit,119000000,1800000,926000,
+pattern_mismatch_error.yu,original,native,False,False,False,error,NonExhaustiveCase,,False,,,error,,,,,runtime error [yulang.pattern-mismatch]: no pattern matched the value hint: add a fallback pattern such as `_ -> ...`
+range_fold_ref_tail_known_state_4096.yu,original,native,True,True,True,ok,,True,,5580919,322604,ok,std-prefix-hit,533000000,53300000,51500000,
+range_fold_tail_100000.yu,original,native,True,True,True,ok,,True,,9493172,7072876,ok,std-prefix-hit,133500000,485800000,484300000,
+record_field_named_like_str_method.yu,original,native,True,True,True,ok,,True,,7443416,13088,ok,std-prefix-hit,165500000,3000000,1400000,
+record_head_spread_binds_whole.yu,original,native,True,True,True,ok,,True,,6698516,8777,ok,std-prefix-hit,192200000,2700000,1500000,
+record_literal_method_receiver_error.yu,original,native,False,False,False,error,InconsistentTypes,,False,,,timeout,,,,,timeout 8s
+record_tail_spread_binds_whole.yu,original,native,True,True,True,ok,,True,,7891838,9033,ok,std-prefix-hit,130600000,1300000,638000,
+record_wildcard_spread.yu,original,native,True,True,True,ok,,True,,7666299,5028,ok,std-prefix-hit,123700000,2300000,1300000,
+ref_str_mutating_methods_local.yu,port,native,True,True,True,ok,,True,,7421843,29874,ok,std-prefix-hit,2239000000,4600000,1700000,
+ref_update_local_buffer_public.yu,port,native,True,True,True,ok,,True,,5713018,6681,ok,std-prefix-hit,2452000000,2900000,1200000,
+result_api.yu,original,native,True,True,True,ok,,False,,9767610,17583,ok,std-prefix-hit,134900000,4500000,2000000,
+result_propagation.yu,original,native,True,True,True,ok,,False,,10269393,10329,ok,std-prefix-hit,133500000,1700000,723000,
+server_double_respond_typed_failure.yu,original,mock-server,True,True,False,error,Unsupported(PathTail),,,,,ok,std-prefix-hit,137200000,2000000,1000000,
+server_serve_echo_mock_server.yu,original,mock-server,True,True,False,error,Unsupported(PathTail),,,,,ok,std-prefix-hit,126300000,2700000,1200000,
+server_unscoped_listen_accept_echo_mock_server.yu,original,mock-server,True,True,False,error,InconsistentTypes,,,,,ok,std-prefix-hit,130700000,2100000,918000,
+server_unscoped_serve_echo_mock_server.yu,original,mock-server,True,True,False,error,InconsistentTypes,,,,,ok,std-prefix-hit,121100000,2100000,888000,
+state_ref_nondet_resume_shared_state.yu,original,native,True,True,True,ok,,True,,5764428,27525,ok,std-prefix-hit,598800000,3200000,1400000,
+str_api_v1.yu,original,native,True,True,True,ok,,False,,7844105,77036,ok,std-prefix-hit,228800000,10300000,3800000,
+str_method_local_binding.yu,original,native,True,True,True,ok,,False,,6716583,29019,ok,std-prefix-hit,146800000,3300000,1300000,
+str_small_scanner_dispatch.yu,original,native,True,True,True,ok,,True,,8945454,60989,ok,std-prefix-hit,161900000,8300000,2600000,
+subtype_fallthrough_con_to_fun.yu,original,native,False,False,False,error,InconsistentTypes,,True,,,timeout,,,,,timeout 8s
+subtype_fallthrough_fun_to_con.yu,original,native,False,False,False,error,InconsistentTypes,,True,,,timeout,,,,,timeout 8s
+subtype_fallthrough_polyvariant_to_con.yu,original,native,False,False,False,error,InconsistentTypes,,True,,,timeout,,,,,timeout 8s
+subtype_fallthrough_record_to_fun.yu,original,native,False,False,False,error,InconsistentTypes,,True,,,timeout,,,,,timeout 8s
+subtype_fallthrough_record_to_nominal.yu,original,native,False,False,False,error,InconsistentTypes,,True,,,timeout,,,,,timeout 8s
+subtype_fallthrough_tuple_to_con.yu,original,native,False,False,False,error,InconsistentTypes,,True,,,timeout,,,,,timeout 8s
+tail_self_recursion_100000.yu,original,native,True,True,True,ok,,True,,5983152,9974163,ok,std-prefix-hit,416400000,1388000000,1386000000,
+test_runner_captured_output.yu,original,native,False,False,True,run_error,assertion failed,False,False,,,ok,std-prefix-hit,197900000,1900000,987000,
+unhandled_nondet_effect_error.yu,original,native,False,False,False,error,"Unhandled(Mark { parent: 4, op: 0, weight: [] })",,False,,,error,,,,,runtime error [yulang.unhandled-effect]: unhandled effect request std::control::nondet::nondet::branch hint: handle this computation with a matching effect handler before running it
+unresolved_method_error.yu,original,native,False,False,False,error,Unsupported(FieldTail),,False,,,timeout,,,,,timeout 8s
+unresolved_method_no_impl_receiver_error.yu,original,native,False,False,False,error,Unsupported(TypeExpression),,False,,,timeout,,,,,timeout 8s
