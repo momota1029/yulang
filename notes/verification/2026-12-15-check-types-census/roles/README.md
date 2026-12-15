@@ -1,5 +1,7 @@
 # 受け手だけの role、子モジュールの構造体とテストの分離
 
+[次回の局所 handler、構成子、ファイルの検証](../cookbook/README.md)も参照。
+
 Y3 `a72c5e0f5`、公開型の基準 `301c0cfdf`、Y2 `a58eefc31`。
 [再現手順](../../../../tools/census/runs.md)と[前回](../parser/README.md)と同じ原本を使用した。
 [モジュールとテスト](../../../../examples/README.md#モジュールとテスト)も参照。
