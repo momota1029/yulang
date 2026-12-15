@@ -695,6 +695,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.invoke
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.arm_safe
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredLists.split
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredLists.selected
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredLists.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.resolved_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.coherent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Traversal.sound

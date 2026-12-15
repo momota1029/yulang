@@ -116,7 +116,6 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         self.align_columns(&mut yes, &mut no);
-        let tuple = matches!(yes, Data::Tuple(_));
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
             (x @ Data::Optional(_), y) | (x, y @ Data::Optional(_)) => {
@@ -194,20 +193,20 @@ impl Driver<'_> {
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
             (Data::Abstract(x), Data::Abstract(y)) if x == y => Ok(Data::Abstract(x)),
-            (Data::Tuple(a), Data::Tuple(b)) | (Data::List(a), Data::List(b)) => {
-                if a.len() != b.len() {
+            (a @ Data::Tuple(_), b @ Data::Tuple(_)) | (a @ Data::List(_), b @ Data::List(_)) => {
+                let (left, right) = (a.elements(), b.elements());
+                if left.len() != right.len() {
                     return Err(mismatch(site));
                 }
-                let items = a
+                let items = left
                     .iter()
-                    .zip(b.iter())
+                    .zip(right.iter())
                     .map(|(x, y)| self.merge(branch, x.clone(), y.clone(), site))
                     .collect::<Check<Vec<_>>>()?;
-                Ok(if tuple {
-                    Data::Tuple(items.into())
-                } else {
-                    Data::List(items.into())
-                })
+                match (a, b) {
+                    (Data::List(x), Data::List(y)) => x.join(&y, items, site),
+                    _ => Ok(Data::Tuple(items.into())),
+                }
             }
             (x, y) => {
                 let x = self.scalar_input(x, site);
@@ -250,15 +249,16 @@ impl Driver<'_> {
             Data::Pending(i) => Ok(self.delayed_copy(*i)),
             Data::Inferred(e, _) => Ok(self.inferred(e.clone())),
             Data::Scalar(ty, e) => Ok(self.store(*ty, e.clone())),
-            Data::Tuple(xs) | Data::List(xs) => {
-                let ys = xs
+            Data::Tuple(_) | Data::List(_) => {
+                let ys = v
+                    .elements()
                     .iter()
                     .map(|x| self.snapshot(x, site))
                     .collect::<Check<Vec<_>>>()?;
-                Ok(if matches!(v, Data::Tuple(_)) {
-                    Data::Tuple(ys.into())
+                Ok(if let Data::List(xs) = v {
+                    Data::List(xs.rebuild(ys))
                 } else {
-                    Data::List(ys.into())
+                    Data::Tuple(ys.into())
                 })
             }
             _ => Err(unsupported(site)),
@@ -315,10 +315,10 @@ impl Driver<'_> {
                     self.write(dest, v.clone(), site)?;
                 }
             }
-            (Data::List(xs), Data::List(ys)) | (Data::Tuple(xs), Data::Tuple(ys))
-                if xs.len() == ys.len() =>
+            (Data::List(_), src @ Data::List(_)) | (Data::Tuple(_), src @ Data::Tuple(_))
+                if target.elements().len() == src.elements().len() =>
             {
-                for (dst, v) in xs.iter().zip(ys.iter()) {
+                for (dst, v) in target.elements().iter().zip(src.elements()) {
                     self.write(dst, v.clone(), site)?
                 }
             }

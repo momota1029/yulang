@@ -800,6 +800,17 @@ impl Instance<'_> {
                     self.lists.insert(*i, id);
                     id
                 };
+                // A list center supplies values to every reader. At
+                // a negative occurrence its fixed enum owner is also
+                // required of the caller, including an unused call.
+                if !pos
+                    && let Ty::Enum(head, args) = item.as_ref()
+                    && matches!(head.owner, Nominal::MultiEnum(_))
+                    && matches!(args.as_ref(), Ty::Product(fields, _) if fields.is_empty())
+                {
+                    let required = self.open(g, item, false);
+                    g.flow(center, required);
+                }
                 g.list(center, pos)
             }
             Ty::Union(parts) => {

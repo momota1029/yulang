@@ -387,8 +387,8 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         | Data::Arithmetic(_, body, _)
         | Data::Restricted(_, body)
         | Data::Symbol(_, Some(body)) => relocate(Rc::make_mut(body), site, map)?,
-        Data::Tuple(items) | Data::List(items) => {
-            for item in Rc::make_mut(items) {
+        Data::Tuple(_) | Data::List(_) => {
+            for item in value.elements_mut() {
                 relocate(item, site, map)?;
             }
         }

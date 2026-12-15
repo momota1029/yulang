@@ -600,7 +600,9 @@ enum Data {
     // the selected value still has the narrower representation.
     Inferred(Expr, Option<Base>),
     Tuple(Rc<[Data]>),
-    List(Rc<[Data]>),
+    // Structural elements stay in their original representation. A
+    // checked enum center belongs to the list, even when it is empty.
+    List(lists::Items),
     Sequence(usize),
     // A nonempty, statically known product of equal-length list registers.
     Columns(lists::Columns),

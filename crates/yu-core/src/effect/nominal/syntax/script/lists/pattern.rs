@@ -78,8 +78,14 @@ impl Plan {
         })
     }
 
+    pub fn fits(&self, len: usize) -> bool {
+        let width = self.front + self.back;
+        len == width || (self.spread && len > width)
+    }
+
     pub fn length(&self, d: &mut Driver<'_>, value: &Data, site: &Node) -> Check<Expr> {
         let src = match value {
+            Data::List(xs) => return Ok(Expr::Literal(Value::Num(xs.len().into()))),
             Data::Sequence(i) => *i,
             Data::Columns(cols) => cols[0],
             _ => return Err(mismatch(site)),
@@ -114,6 +120,16 @@ impl Plan {
         size: &Expr,
         site: &Node,
     ) -> Check<Data> {
+        if let Data::List(xs) = value {
+            // The caller has already proved the length test. In
+            // particular, no index is read in a skipped arm.
+            return Ok(match position {
+                Projection::Whole => value.clone(),
+                Projection::Front(i) => xs[*i].clone(),
+                Projection::Back(i) => xs[xs.len() - i].clone(),
+                Projection::Rest => Data::List(xs.trim(self.front, self.back)),
+            });
+        }
         let index = match position {
             Projection::Whole => return Ok(value.clone()),
             Projection::Rest => {

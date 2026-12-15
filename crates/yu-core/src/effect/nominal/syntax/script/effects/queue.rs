@@ -128,7 +128,7 @@ impl Driver<'_> {
         let Data::List(xs) = right else {
             return Err(mismatch(site));
         };
-        let [Data::Resume(k)] = xs.as_ref() else {
+        let [Data::Resume(k)] = &*xs else {
             return Err(mismatch(site));
         };
         if k.owner != owner || k.operation != operation || k.source.is_some() {

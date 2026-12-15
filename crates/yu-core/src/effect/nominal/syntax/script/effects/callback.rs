@@ -312,8 +312,8 @@ impl Data {
                     item.fields_mut(owner.is_some(), visit);
                 }
             }
-            Self::Tuple(items) | Self::List(items) => {
-                for item in Rc::make_mut(items) {
+            Self::Tuple(_) | Self::List(_) => {
+                for item in self.elements_mut() {
                     item.fields_mut(false, visit);
                 }
             }

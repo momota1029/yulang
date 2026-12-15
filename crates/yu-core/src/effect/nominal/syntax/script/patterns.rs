@@ -255,6 +255,7 @@ impl Driver<'_> {
             }
         }
         let mut rows = Vec::new();
+        let mut fallback = Data::Never(None);
         let mut lengths = lists::pattern::LengthSet::default();
         let is_list = lists::pattern::uses_list(block);
         let mut candidates = Candidates::matching_tags();
@@ -263,6 +264,25 @@ impl Driver<'_> {
             let mut local = env.clone();
             let found = if is_list {
                 let plan = lists::pattern::Plan::read(&pat)?;
+                if let Data::List(xs) = &subject
+                    && !plan.fits(xs.len())
+                {
+                    // Keep length coverage independent of this concrete
+                    // value. A skipped refutable pattern proves nothing.
+                    if guard.is_none()
+                        && plan.parts.iter().all(|(_, item)| {
+                            one(item, K::IdentifierPattern).is_ok_and(|head| {
+                                identifier(&head)
+                                    .is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
+                                    && matches!(self.nested_constructor(item), Ok(None))
+                            })
+                        })
+                    {
+                        lengths.add(&plan);
+                        covered |= lengths.full();
+                    }
+                    continue;
+                }
                 let mut found = self.match_list(env, &subject, &plan, &pat)?;
                 if found.total && guard.is_none() {
                     lengths.add(&plan);
@@ -287,6 +307,17 @@ impl Driver<'_> {
             for (id, value) in bindings {
                 local.insert(id, value);
             }
+            // product_case has already checked the matrix. A known
+            // constructor with a successful unguarded pattern commits
+            // here. Boxing a dead fallback would retain its closures.
+            if covered
+                && matches!(subject, Data::Symbol(..))
+                && guard.is_none()
+                && matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(true))))
+            {
+                fallback = self.expr(&mut local, &body)?;
+                break;
+            }
             covered |= total && guard.is_none();
             if let Some(condition) = guard {
                 let matched = self.unless(test, &pat)?;
@@ -307,7 +338,7 @@ impl Driver<'_> {
             }
             candidates.check(self, block)?;
         }
-        let mut result = Data::Never(None);
+        let mut result = fallback;
         for (test, skip, value) in rows.into_iter().rev() {
             self.patch(skip);
             result = self.merge(test, value, result, block)?;
@@ -549,7 +580,9 @@ impl Driver<'_> {
         };
         let mut gates = Vec::new();
         let size = plan.length(self, subject, pat)?;
-        gates.push(self.unless(plan.test(size.clone()), pat)?);
+        if !matches!(subject, Data::List(_)) {
+            gates.push(self.unless(plan.test(size.clone()), pat)?);
+        }
         let mut local = env.clone();
         for (projection, node) in &plan.parts {
             let value = plan.select(self, subject, projection, &size, node)?;

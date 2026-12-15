@@ -300,7 +300,8 @@ impl Driver<'_> {
                 labels.sort_unstable();
                 self.render_record(None, fields, labels, site, mode)
             }
-            Data::Tuple(xs) | Data::List(xs) => {
+            Data::Tuple(_) | Data::List(_) => {
+                let xs = value.elements();
                 let (left, right) = if matches!(value, Data::List(_)) {
                     ("[", "]")
                 } else {
@@ -656,12 +657,20 @@ impl Driver<'_> {
             } else {
                 self.scalar_input(arg, site)
             };
-        if matches!(arg, Data::Sequence(_) | Data::Columns(_))
+        if matches!(arg, Data::List(_) | Data::Sequence(_) | Data::Columns(_))
             && identifier(ty).as_deref() == Ok("list")
             && let Ok(item) = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)
-            && (matches!(arg, Data::Columns(_)) || item.first_child().is_some())
         {
-            return self.demand_columns(arg, &item, site);
+            if item.first_child().is_none()
+                && let Ok(name) = identifier(&item)
+                && let Some(owner) = self.types_at(&item).owner(&name)
+                && self.types.layout(owner).0 == 0
+            {
+                return self.demand_enum_list(arg, owner, site);
+            }
+            if matches!(arg, Data::Columns(_)) || item.first_child().is_some() {
+                return self.demand_columns(arg, &item, site);
+            }
         }
         if let Data::Sequence(i) = arg {
             return self.demand_list(i, ty, site);

@@ -55,8 +55,8 @@ impl Data {
                     todo.push(v);
                     None
                 }
-                Self::Tuple(xs) | Self::List(xs) => {
-                    todo.extend(xs.iter());
+                Self::Tuple(_) | Self::List(_) => {
+                    todo.extend(v.elements());
                     None
                 }
                 Self::Record(_, fields) => {

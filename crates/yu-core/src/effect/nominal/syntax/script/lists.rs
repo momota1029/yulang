@@ -9,6 +9,8 @@ use crate::recursive::branch::{
 
 pub(super) use crate::recursive::branch::lists::RowShape;
 mod columns;
+mod items;
+pub(super) use items::Items;
 pub(super) mod pattern;
 pub(super) use columns::Columns;
 
@@ -134,7 +136,7 @@ impl Driver<'_> {
                 )
             })
         {
-            return Ok(Data::List(pending.into()));
+            return Ok(Data::List(Items::new(pending, None)));
         }
         if !pending.is_empty() || result.is_none() {
             let seq = self.pack(pending, site)?;

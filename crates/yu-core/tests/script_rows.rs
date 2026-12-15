@@ -108,6 +108,8 @@ mod state;
 mod stored;
 #[path = "script_rows/stored_arrows.rs"]
 mod stored_arrows;
+#[path = "script_rows/stored_lists.rs"]
+mod stored_lists;
 #[path = "script_rows/structured.rs"]
 mod structured;
 #[path = "script_rows/where_clauses.rs"]

@@ -313,17 +313,34 @@ impl Graph {
         let mut origins = vec![Vec::new(); after.len()];
         let mut work = Vec::new();
         for (i, p) in self.ports.iter().enumerate() {
-            if p.arrow.is_some()
-                || self.provided.contains(&i)
-                || self.enum_sites.get(&i) == Some(&true)
-            {
+            if p.arrow.is_some() {
                 work.push((i, i));
             }
         }
-        let mut seen = HashSet::new();
+        work.extend(self.provided.iter().map(|&i| (i, i)));
+        work.extend(
+            self.enum_sites
+                .iter()
+                .filter_map(|(&i, &provided)| provided.then_some((i, i))),
+        );
+        // No list can contribute a child edge without a list demand.
+        // Seed only the actual producers, without probing every port.
+        let has_list_demand = self.list_sites.values().any(|&provided| !provided);
+        if has_list_demand {
+            work.extend(
+                self.list_sites
+                    .iter()
+                    .filter_map(|(&i, &provided)| provided.then_some((i, i))),
+            );
+        }
+        let mut extra = HashSet::new();
         let mut decomposed = HashSet::new();
         while let Some((origin, i)) = work.pop() {
-            if !seen.insert((origin, i)) {
+            // The first origin is already indexed by destination. Only
+            // joins need a hash table, even along a cycle.
+            if let Some(&first) = origins[i].first()
+                && (first == origin || !extra.insert((origin, i)))
+            {
                 continue;
             }
             origins[i].push(origin);
@@ -340,6 +357,15 @@ impl Graph {
             if let (Some(lower), Some(upper)) = (self.ports[origin].arrow, self.ports[i].arrow) {
                 connect(upper.input, lower.input);
                 connect(lower.output, upper.output);
+            }
+            // A list value reaching a list requirement also supplies
+            // the elements. A common shape alone is insufficient, e.g.
+            // two branches of an unrelated union may differ in owner.
+            if has_list_demand
+                && self.list_sites.get(&i) == Some(&false)
+                && self.list_sites.get(&origin) == Some(&true)
+            {
+                connect(self.lists[&origin], self.lists[&i]);
             }
             // A projected struct carries its ordered type arguments in a
             // product. Decompose only a directed use of the same head.
@@ -414,11 +440,6 @@ impl Graph {
                 .iter()
                 .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List, i))),
         );
-        let list_demands: HashSet<_> = self
-            .list_sites
-            .iter()
-            .filter_map(|(&i, &provided)| (!provided).then_some(i))
-            .collect();
         work.extend(
             self.ports
                 .iter()
@@ -439,7 +460,7 @@ impl Graph {
             if p.needs_arrow
                 || (self.enum_sites.get(&i) == Some(&false)
                     && actual != Shape::Enum(self.variants[&i].0.owner))
-                || (actual != Shape::List && list_demands.contains(&i))
+                || (actual != Shape::List && self.list_sites.get(&i) == Some(&false))
                 || (actual != Shape::Scalar && p.upper.is_some())
                 || (self.required.contains_key(&i) && actual != shape(i))
             {
@@ -458,7 +479,7 @@ impl Graph {
                     && actual != Shape::Enum(self.variants[&i].0.owner)
                 {
                     Some(self.variants[&i].0.name.to_string())
-                } else if actual != Shape::List && list_demands.contains(&i) {
+                } else if actual != Shape::List && self.list_sites.get(&i) == Some(&false) {
                     Some("list".to_string())
                 } else if actual != Shape::Scalar
                     && let Some(upper) = p.upper
