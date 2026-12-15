@@ -12,7 +12,7 @@ impl Graph {
             // The VM slot holds the representation, not the public type.
             products::opaque(self, text::BYTES, true)
         } else if let [ty] = outputs {
-            if op == Op::Split {
+            if op.list_result() {
                 let id = self.port();
                 self.pin_list(id, Bound::scalar(*ty), true);
                 id
@@ -28,6 +28,15 @@ impl Graph {
             let tuple = self.port();
             self.product(tuple, fields, true);
             tuple
+        };
+        let inputs = if op == Op::SliceRange {
+            let range = self.port();
+            self.require(range, Bound::RANGE);
+            let row = self.row();
+            result = self.arrow(range, result, row);
+            &inputs[..1]
+        } else {
+            inputs
         };
         for &ty in inputs.iter().rev() {
             let input = self.port();

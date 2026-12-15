@@ -625,6 +625,7 @@ pub(super) fn resolve(
         }
         let mut pending = Vec::new();
         let mut arithmetic = Vec::new();
+        let mut folds = Vec::new();
         let mut selected = Vec::new();
         let mut projected = false;
         for call in std::mem::take(&mut g.pending_infix) {
@@ -692,7 +693,7 @@ pub(super) fn resolve(
                 && d.bundled.has_structure(owner)
                 && let Some(layout) = d.attached.layouts.get(owner)
                 && layout.arity == 0
-                && layout.fields.is_none()
+                && (layout.fields.is_none() || text::opaque(owner).is_some())
                 && d.bundled.visible(owner, &dot.node)
                 && let Some((_, Some(ty))) = d
                     .shapes
@@ -796,18 +797,11 @@ pub(super) fn resolve(
                     continue;
                 }
             }
-            if let Some(default) = d.fold_default(name) {
-                let callee = default.row_definition()?.inferred.get()?.instantiate(g);
-                let output = g.call(callee, dot.value, None, dot.now);
-                g.flow(output, dot.result);
-                g.include(dot.action, dot.now);
-                projected = true;
-                continue;
-            }
-            if d.attached.fold_method(name) {
-                g.fold_method(dot.value, dot.result);
-                g.include(dot.action, dot.now);
-                projected = true;
+            let default = d.fold_default(name);
+            if default.is_some() || d.attached.fold_method(name) {
+                // A previous projection in this wave can still reveal a
+                // nominal override. Only select the role once it settles.
+                folds.push((dot, default));
                 continue;
             }
             if !ordinary_method(d, name) && (d.attached.index_method(name) || d.attached.has(name))
@@ -852,7 +846,19 @@ pub(super) fn resolve(
         }
         if projected || !selected.is_empty() {
             pending.extend(arithmetic.into_iter().map(|(dot, _)| dot));
+            pending.extend(folds.into_iter().map(|(dot, _)| dot));
         } else {
+            for (dot, default) in folds {
+                if let Some(default) = default {
+                    let callee = default.row_definition()?.inferred.get()?.instantiate(g);
+                    let output = g.call(callee, dot.value, None, dot.now);
+                    g.flow(output, dot.result);
+                } else {
+                    g.fold_method(dot.value, dot.result);
+                }
+                g.include(dot.action, dot.now);
+                projected = true;
+            }
             // Unrelated nominal methods must not hide a visible role.
             for (dot, op) in arithmetic {
                 let method = g.callable(dot.result);
@@ -954,6 +960,8 @@ fn value_method(d: &Driver<'_>, name: &str) -> bool {
 // must not change the constraints on an unrelated abstract receiver.
 fn ordinary_method(d: &Driver<'_>, name: &str) -> bool {
     d.methods.keys().any(|(owner, key)| {
-        !matches!(owner.as_str(), "str" | "list" | "result" | "opt") && key == name
+        !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
+            && (d.lib.interfaces().get().is_none() || text::opaque(owner).is_none())
+            && key == name
     })
 }

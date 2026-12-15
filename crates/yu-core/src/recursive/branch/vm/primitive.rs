@@ -22,6 +22,10 @@ pub(crate) enum Op {
     Trim,
     WordPrefix,
     LineExtent,
+    LineCount,
+    LineBounds,
+    Lines,
+    SliceRange,
     Starts,
     Ends,
     Split,
@@ -41,6 +45,10 @@ impl Op {
             "str_trim" => Self::Trim,
             "str_word_prefix_at" => Self::WordPrefix,
             "str_line_extent" => Self::LineExtent,
+            "str_line_count" => Self::LineCount,
+            "str_line_bounds" => Self::LineBounds,
+            "str_lines" => Self::Lines,
+            "str_index_range" => Self::SliceRange,
             "str_starts_with" => Self::Starts,
             "str_ends_with" => Self::Ends,
             "str_split" => Self::Split,
@@ -54,13 +62,19 @@ impl Op {
         })
     }
 
+    pub fn list_result(self) -> bool {
+        matches!(self, Self::Split | Self::Lines | Self::Encode)
+    }
+
     pub fn signature(self) -> (&'static [Base], &'static [Base]) {
         use Base::{Bool, Int, Str};
         match self {
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
             Self::DecodeLossy => (&[Int], &[Str]),
-            Self::Length | Self::Encode => (&[Str], &[Int]),
-            Self::Slice => (&[Str, Int, Int], &[Str]),
+            Self::Length | Self::LineCount | Self::Encode => (&[Str], &[Int]),
+            Self::Slice | Self::SliceRange => (&[Str, Int, Int], &[Str]),
+            Self::LineBounds => (&[Str, Int], &[Int, Int]),
+            Self::Lines => (&[Str], &[Str]),
             Self::Trim => (&[Str], &[Str]),
             Self::WordPrefix => (&[Str, Int], &[Str]),
             Self::LineExtent => (&[Str], &[Int, Int]),
@@ -79,7 +93,7 @@ impl Call {
         kind: &impl Fn(usize) -> Kind,
     ) -> bool {
         let (inputs, outputs) = self.op.signature();
-        let result_kind = if matches!(self.op, Op::Split | Op::Encode) {
+        let result_kind = if self.op.list_result() {
             Kind::List
         } else {
             Kind::Scalar
@@ -191,7 +205,31 @@ impl Call {
                     t.into()
                 })
             }
-            Op::Slice => {
+            Op::LineCount => {
+                Value::Num((1 + text(0)?.bytes().filter(|&b| b == b'\n').count()).into())
+            }
+            Op::LineBounds => {
+                let s = text(0)?;
+                let Some((start, end)) = index(1).and_then(|line| line_bounds(s, line)) else {
+                    return Some(Exit::Abort("string range out of bounds".into()));
+                };
+                put(1, Slot::scalar(Value::Num(end.into())))?;
+                Value::Num(start.into())
+            }
+            Op::Lines => {
+                // Y2 line ranges include their LF. CRLF is a single cluster.
+                let s = text(0)?;
+                let mut parts: Vec<_> = s
+                    .split_inclusive('\n')
+                    .map(|t| Value::Text(t.into()))
+                    .collect();
+                if s.is_empty() || s.ends_with('\n') {
+                    parts.push(Value::Text("".into()));
+                }
+                put(0, Slot::List(List::leaf(parts)))?;
+                return Some(Exit::Return(()));
+            }
+            Op::Slice | Op::SliceRange => {
                 let s = text(0)?;
                 let range = index(1).zip(index(2)).and_then(|(lo, hi)| slice(s, lo, hi));
                 let Some(t) = range else {
@@ -266,6 +304,27 @@ fn matches_at_boundaries<'a>(s: &'a str, needle: &'a str) -> impl Iterator<Item 
     s.grapheme_indices(true).filter_map(move |(at, _)| {
         (s[at..].starts_with(needle) && boundary(s, at + needle.len())).then_some(at)
     })
+}
+
+// main:crates/evidence-vm/src/runtime/text.rs. The position after
+// the final line is a valid empty slice, including in an empty string.
+fn line_bounds(s: &str, mut line: usize) -> Option<(usize, usize)> {
+    let (mut start, mut end) = (0, 0);
+    for grapheme in s.graphemes(true) {
+        end += 1;
+        if grapheme.ends_with('\n') {
+            if line == 0 {
+                return Some((start, end));
+            }
+            line -= 1;
+            start = end;
+        }
+    }
+    match line {
+        0 => Some((start, end)),
+        1 => Some((end, end)),
+        _ => None,
+    }
 }
 
 fn slice(s: &str, lo: usize, hi: usize) -> Option<&str> {

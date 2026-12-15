@@ -129,6 +129,14 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   `main:lib/std/text/str.yu`、`main:lib/std/text/path.yu`、
   `main:tests/yulang/cases.toml` の `std_path_of_bytes_public_signature` と
   `std_path_to_bytes_public_signature`、[bytes の宣言](../../lib/std/text/bytes.yu)。
+  [str と lines の宣言](../../lib/std/text/str.yu)は同じ環境で解き、メソッドは
+  受け手ごとに開く。§5.8 に従い、`s.lines.each` の `each` は `lines` の
+  受け手が判明するまで Fold の既定メソッドに固定しない。
+  `main:lib/std/text/str.yu` と `main:crates/evidence-vm/src/runtime/text.rs`
+  に合わせ、行末の LF は行に含め、最後の LF の後にも空行を残す。
+  値の行ビューの `each` と `fold` は走査開始時の文字列から行の list を一度作って
+  既存の走査を使う。任意の Fold 辞書としての使用、文字列の分割と書記素位置の
+  正しさ、Rust のメソッド選択から解決済みの項への対応は §8 の定理の範囲外。
   公開した構造体の型注釈も定義元のモジュールで解決する。例えば
   [time の宣言](../../lib/std/time.yu)の中の `instant` と
   `std::time::clock::now` の応答は、ともに `std::time::instant` である。

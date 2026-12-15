@@ -1668,7 +1668,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return None;
                 }
                 let record = self.actual(&single(&arg).ok()?, now)?;
-                let receiver = if layout.arity == 0 && layout.fields.is_none() {
+                let receiver = if layout.arity == 0
+                    && (text::opaque(&key).is_some() || layout.fields.is_none())
+                {
                     products::construct_closed(self.d, self.g, &key, record)?
                 } else {
                     self.g.projected_receiver(&key, layout, record)?

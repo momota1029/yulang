@@ -389,3 +389,103 @@ my b = std::text::str::to_bytes "a"
         ["(true, false, true, false)"]
     );
 }
+
+#[test]
+fn line_view_schemes_select_nominal_methods_before_fold_defaults() {
+    let src = r#"our view (s:str) = s.lines
+our line (s:str) = s.lines.each
+our all (s:str) = s.lines.each.list
+our size s = std::text::str::line_count s
+our extent s i = std::text::str::line_range s i
+our slice s i = std::text::str::index_range s i
+our read (s:str) i = s.lines.index i
+our collect (s:str) = ((s.lines.each).replace_once "todo:" "done:").list"#;
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("view", "str -> std::text::str::lines"),
+            ("line", "str -> [nondet] str"),
+            ("all", "str -> list str"),
+            ("size", "str -> int"),
+            ("extent", "str -> int -> range"),
+            ("slice", "str -> range -> str"),
+            ("read", "str -> int -> str"),
+            ("collect", "str -> list str")
+        ]
+        .map(|(name, ty)| (name.into(), Some(ty.into())))
+    );
+}
+
+#[test]
+fn line_view_uses_grapheme_offsets_and_keeps_lf_and_last_empty_line() {
+    let src = r#"my id x = x
+my s = id "é\r\n🍎\rx\n"
+std::text::str::line_count s
+std::text::str::line_count ""
+s.lines.each.list
+"".lines.each.list
+s.lines.index 1
+s.lines.index 3
+std::text::str::index_range s (2..)
+std::text::str::index_range s (2..3)
+s.lines.fold 0 (\n t -> n + t.len)"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "3",
+            "1",
+            r#"["e\u{301}\r\n", "🍎\rx\n", ""]"#,
+            r#"[""]"#,
+            r#""🍎\rx\n""#,
+            r#""""#,
+            r#""🍎\rx\n""#,
+            r#""🍎\r""#,
+            "6"
+        ]
+    );
+    for invalid in [
+        r#""s".lines.index 2"#,
+        r#"std::text::str::index_range "s" (1..2)"#,
+    ] {
+        assert!(matches!(
+            compile(invalid).unwrap().run(&mut vec![], 32),
+            Err(RunError::Abort(_))
+        ));
+    }
+}
+
+#[test]
+fn editing_the_source_during_each_preserves_the_value_snapshot() {
+    let prefix = r#"use std::control::nondet::*
+use std::control::var::*
+use std::text::str::*
+my $doc = "keep\ntodo: one\nskip\ntodo: two"
+"#;
+    let guarded = r#"my edit_line = \line ->
+    guard (line.starts_with "todo:")
+    my rewritten = line.replace_once "todo:" "done:"
+    &doc = $doc.replace_once line rewritten
+    rewritten
+my touched = (edit_line $doc.lines.each).list
+("touched", touched, "after", $doc).say"#;
+    let qualified = guarded
+        .replace("line.starts_with", "std::text::str::starts_with line")
+        .replace("line.replace_once", "std::text::str::replace_once line")
+        .replace("$doc.replace_once", "std::text::str::replace_once $doc");
+    for body in [guarded, &qualified] {
+        assert_eq!(
+            run(&format!("{prefix}{body}")).1,
+            "(touched, [done: one\n, done: two], after, keep\ndone: one\nskip\ndone: two)\n"
+        );
+    }
+    let chain = r#"my touched = (($doc.lines.each).replace_once "todo:" "done:").list
+("touched", touched).say"#;
+    assert_eq!(
+        run(&format!("{prefix}{chain}")).1,
+        "(touched, [keep\n, done: one\n, skip\n, done: two])\n"
+    );
+}

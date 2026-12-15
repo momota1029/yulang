@@ -405,7 +405,9 @@ impl Graph {
                 Nominal::Enum(id) | Nominal::MultiEnum(id) => {
                     all.values().find(|ts| ts.enumeration == Some(id))
                 }
-                Nominal::Opaque(name) => all.get(name.rsplit_once("::")?.0),
+                Nominal::Opaque(name) => {
+                    all.get(name).or_else(|| all.get(name.rsplit_once("::")?.0))
+                }
                 _ => None,
             }
         } else if self.receiver_bound(i) == Bound::scalar(Base::Str) {
@@ -427,9 +429,10 @@ impl Graph {
 
     pub fn effect_receiver(&self, i: Id) -> bool {
         let lower = self.receiver_bound(i);
-        // §5.8a. An unknown value still permits an effect method after
-        // the field and role tiers. Leave string methods to their owner.
-        self.ports[i].arrow.is_none() && !lower.scalars.contains(Base::Str)
+        // §5.8a. The companion lookup already had priority on a
+        // known string. A method absent there can still handle its row.
+        self.ports[i].arrow.is_none()
+            && (lower == Bound::scalar(Base::Str) || !lower.scalars.contains(Base::Str))
     }
 
     pub fn row(&mut self) -> Id {

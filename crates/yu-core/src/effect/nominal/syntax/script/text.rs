@@ -107,10 +107,11 @@ pub(super) const RESULT: &str = "std::data::result";
 // These declarations cross both the standard interface cache and
 // the VM boundary. An importing driver's layout indices are local.
 pub(super) const BYTES: &str = "std::text::bytes::bytes";
+pub(super) const LINES: &str = "std::text::str::lines";
 pub(super) const PATH: &str = "std::text::path::path";
 
 pub(super) fn opaque(name: &str) -> Option<&'static str> {
-    [BYTES, PATH].into_iter().find(|&key| key == name)
+    [BYTES, PATH, LINES].into_iter().find(|&key| key == name)
 }
 
 // Infer the actual Yulang wrappers in the defining environment. Only
@@ -160,7 +161,6 @@ impl Prelude {
         }
         let mut interfaces = Interfaces::new();
         for (path, owner) in [
-            (STRINGS, "str"),
             (LIST, "list"),
             (RESULT, "result"),
             ("std::data::opt", "opt"),
@@ -169,6 +169,20 @@ impl Prelude {
         ] {
             interfaces.insert(path, self.interface_driver()?.infer_interface(path, owner)?);
         }
+        // str and its line view share one module and one solve. Keep
+        // the two method tables separate for receiver selection.
+        let mut strings = self.interface_driver()?;
+        strings.load_junction()?;
+        strings.load_nondet()?;
+        interfaces.insert(STRINGS, strings.infer_interface(STRINGS, "str")?);
+        interfaces.insert(
+            LINES,
+            Interface {
+                enumeration: None,
+                functions: HashMap::new(),
+                methods: strings.interface_methods(LINES),
+            },
+        );
         // path calls bytes directly. Infer both in their defining
         // environment so their qualified references share schemes.
         let mut text = self.interface_driver()?;
@@ -185,7 +199,13 @@ impl Driver<'_> {
         self.load_library(path)?;
         // Defer private projections only while checking the module.
         // Importing it must not reserve field names in the caller.
-        if let Some(shape) = self.shapes.get(owner) {
+        let local = |ty: &str| {
+            ty == owner
+                || ty
+                    .rsplit_once("::")
+                    .is_some_and(|(module, _)| module == path)
+        };
+        for (_, shape) in self.shapes.iter().filter(|(ty, _)| local(ty)) {
             self.attached
                 .projected_fields
                 .extend(shape.ordered.iter().map(|(name, _)| name.clone()));
@@ -200,7 +220,7 @@ impl Driver<'_> {
             .chain(
                 self.methods
                     .iter()
-                    .filter(|((ty, _), _)| ty == owner)
+                    .filter(|((ty, _), _)| local(ty))
                     .map(|(_, f)| f),
             )
             .cloned()
@@ -213,17 +233,19 @@ impl Driver<'_> {
                 Some((name.clone(), v.row_definition()?.inferred.get()?.clone()))
             })
             .collect();
-        let methods = self
-            .methods
-            .iter()
-            .filter(|((ty, _), _)| ty == owner)
-            .map(|((_, name), f)| (name.clone(), f.inferred.get().cloned()))
-            .collect();
         Ok(Interface {
             enumeration: self.lib.exports.owner(owner),
             functions,
-            methods,
+            methods: self.interface_methods(owner),
         })
+    }
+
+    fn interface_methods(&self, owner: &str) -> HashMap<String, Option<Arc<Scheme>>> {
+        self.methods
+            .iter()
+            .filter(|((ty, _), _)| ty == owner)
+            .map(|((_, name), f)| (name.clone(), f.inferred.get().cloned()))
+            .collect()
     }
 
     // Imported bodies retain their defining type environment. In
@@ -453,8 +475,26 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut args = [0; 3];
-        for (&ty, slot) in op.signature().0.iter().zip(&mut args) {
+        for (index, &ty) in op.signature().0.iter().enumerate() {
             let value = self.argument(env, rest, site)?;
+            if op == Primitive::SliceRange && index == 1 {
+                let Data::Range(range) = value else {
+                    return Err(mismatch(site));
+                };
+                args[1] = self.slot(range.start);
+                args[2] = if let Some(last) = range.end {
+                    self.slot(Expr::Binary(
+                        Op::Add,
+                        Box::new(last),
+                        Box::new(Expr::Literal(Value::Num(1.into()))),
+                    ))
+                } else {
+                    let len = self.primitive_call(Primitive::Length, [args[0], 0, 0]);
+                    self.slot(len.int(site)?)
+                };
+                break;
+            }
+            let slot = &mut args[index];
             if op == Primitive::DecodeLossy {
                 let Data::Sequence(i) = self.list_input(value) else {
                     return Err(mismatch(site));
@@ -494,8 +534,8 @@ impl Driver<'_> {
         let result = self.cells.len();
         self.steps
             .push(Step::Primitive(Box::new(Call { op, args, result })));
-        if matches!(op, Primitive::Split | Primitive::Encode) {
-            let seed = if op == Primitive::Split {
+        if op.list_result() {
+            let seed = if op != Primitive::Encode {
                 product::text("")
             } else {
                 Expr::Literal(Value::Num(0.into()))

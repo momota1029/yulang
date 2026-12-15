@@ -1,6 +1,7 @@
 -- Text operations and public result types from Yulang2 std::text::str.
 pub type str with:
     pub s.eq t = std::text::str::eq s t
+    pub s.lines = std::text::str::str_line_view s
     pub s.len = std::text::str::len s
     pub s.trim = std::text::str::trim s
     pub s.starts_with prefix = std::text::str::starts_with s prefix
@@ -9,6 +10,21 @@ pub type str with:
     pub s.split_once sep = std::text::str::split_once s sep
     pub s.replace_once pattern replacement = std::text::str::replace_once s pattern replacement
     pub s.to_int = std::text::str::to_int s
+
+pub type lines with:
+    struct self:
+        source: str
+
+    pub ls.each = std::control::nondet::each (builtin::str_lines ls.source)
+    pub ls.fold z f = (builtin::str_lines ls.source).fold z f
+    pub ls.index i = std::text::str::index_range ls.source (std::text::str::line_range ls.source i)
+
+pub str_line_view(s: str) = std::text::str::lines { source: s }
+pub line_count s = builtin::str_line_count s
+pub line_range s i =
+    my (start, end) = builtin::str_line_bounds s i
+    start..<end
+pub index_range s r = builtin::str_index_range s r
 
 pub eq(s: str, t: str) = s == t
 pub len s = builtin::str_len s
