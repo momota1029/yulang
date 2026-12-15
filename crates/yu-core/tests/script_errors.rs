@@ -239,3 +239,76 @@ my pair = (1, 2)
     );
     assert!(compile("error problem:\n    msg str\nmy bad = problem::msg 1").is_err());
 }
+
+#[test]
+fn generated_error_handlers_infer_open_value_and_residual_rows() {
+    let source = format!(
+        "{APP}\
+our boom x = fail (path_err::denied x)
+our raise (e: path_err) = fail e
+our protect (a: [app_err, path_err] _) = app_err::wrap: a
+our lift (a: [path_err] _) = app_err::up: a
+our opaque f = app_err::wrap: f()
+our captured x = app_err::wrap: boom x"
+    );
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    let expected = [
+        ("boom", "str -> [path_err] never"),
+        ("raise", "path_err -> [path_err] never"),
+        (
+            "protect",
+            "'a [app_err, path_err, 'r] -> ['r] result 'a app_err",
+        ),
+        ("lift", "'a [path_err, 'r] -> ['r, app_err] 'a"),
+        ("opaque", "(() -> ['e] 'a) -> ['e] result 'a app_err"),
+        ("captured", "str -> result never app_err"),
+    ];
+    assert_eq!(
+        types,
+        expected.map(|(name, ty)| (name.to_owned(), Some(ty.to_owned())))
+    );
+}
+
+#[test]
+fn an_effect_annotation_converts_only_visible_linked_errors() {
+    let functions = r#"our read_path(path:str): [path_err] str = fail (path_err::denied path)
+our read_as_app(path:str): [app_err] str = read_path path
+our unchanged(path:str): [app_err] str = path"#;
+    let source = format!("{APP}{functions}");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.clone().into())
+        .unwrap();
+    assert_eq!(types[1].1.as_deref(), Some("str -> [app_err] str"));
+    assert_eq!(types[2].1.as_deref(), Some("str -> str"));
+    // An outer wrap would also catch path_err directly. This arm only
+    // accepts the converted request, so it checks execution of the cast.
+    let call = format!("{source}\ncatch (read_as_app \"x\"): app_err::path e, _ -> e.show");
+    assert_eq!(run(&call).0, [r#""denied \"x\"""#]);
+    let unlinked = source.replace("    path from path_err\n", "");
+    assert!(matches!(
+        compile(&unlinked).err().unwrap().cause,
+        Cause::InconsistentTypes
+    ));
+}
+
+#[test]
+fn a_callback_row_is_not_a_concrete_error_to_convert() {
+    let source = format!("{APP}our run_abstract(action: () -> ['e] int): ['e] int = action()");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.clone().into())
+        .unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("(() -> ['e] int) -> ['e] int"));
+    assert_eq!(run(&format!("{source}\nrun_abstract (\\() -> 7)")).0, ["7"]);
+    let call = format!("{source}\npath_err::wrap: run_abstract (\\() -> path_err::denied \"x\")");
+    assert_eq!(run(&call).0, [r#"result::err(path_err::denied "x")"#]);
+    let concrete = source.replace("= action()", "= path_err::denied \"x\"");
+    assert!(matches!(
+        compile(&concrete).err().unwrap().cause,
+        Cause::InconsistentTypes
+    ));
+}

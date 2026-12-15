@@ -392,16 +392,30 @@ impl Driver<'_> {
             s.specialize_operators(f, &mut local);
         }
         let first = self.effects.pending();
-        let v = self
-            .function_body(f, &mut local, bound_at, site)
-            .map_err(|mut diagnostic| {
-                // Imported definitions live in a different source buffer. Keep
-                // their cause, but report the offending use in this source.
-                if f.body.ancestors().last() != site.ancestors().last() {
-                    diagnostic.range = site.text_range().into();
-                }
-                diagnostic
-            })?;
+        let v = if let Some(scheme) = f.inferred.get().filter(|s| !s.error_lifts.is_empty()) {
+            let handler = effects::ErrorHandler {
+                wrap: None,
+                direct: &[],
+                imports: &scheme.error_lifts,
+            };
+            self.install(
+                &local,
+                local.clone(),
+                handler.template(),
+                site,
+                |driver, inside| driver.function_body(f, inside, bound_at, site),
+            )
+        } else {
+            self.function_body(f, &mut local, bound_at, site)
+        }
+        .map_err(|mut diagnostic| {
+            // Imported definitions live in a different source buffer. Keep
+            // their cause, but report the offending use in this source.
+            if f.body.ancestors().last() != site.ancestors().last() {
+                diagnostic.range = site.text_range().into();
+            }
+            diagnostic
+        })?;
         self.effects.locate_sends(first, &f.body, site);
         match &f.result {
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {

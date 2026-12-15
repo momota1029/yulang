@@ -44,6 +44,12 @@ struct Family {
     imports: Vec<(usize, usize)>,
 }
 
+pub(in super::super) struct ErrorHandler<'a> {
+    pub wrap: Option<&'a str>,
+    pub direct: &'a [usize],
+    pub imports: &'a [(usize, usize)],
+}
+
 pub(super) struct Route {
     via: Option<usize>,
     wrap: bool,
@@ -159,29 +165,74 @@ impl Catalog {
 
     pub(in super::super) fn throws(&self, name: &str) -> Option<Vec<rows::Operation>> {
         let family = self.errors.families.get(name)?;
-        Some(
-            family
-                .direct
-                .iter()
-                .map(|&id| {
-                    let sig = &self.ops[id];
-                    rows::Operation {
-                        parent: sig.mark.parent,
-                        op: sig.mark.op,
-                        name: name.to_owned(),
-                    }
-                })
-                .collect(),
-        )
+        Some(family.direct.iter().map(|&id| self.error_op(id)).collect())
     }
 
     pub(in super::super) fn helper(&self, name: &str, method: &str) -> Option<Data> {
+        Some(Data::Handler(
+            self.error_handler(name, method)?.template(),
+            None,
+        ))
+    }
+
+    pub(in super::super) fn error_op(&self, id: usize) -> rows::Operation {
+        let sig = &self.ops[id];
+        rows::Operation {
+            parent: sig.mark.parent,
+            op: sig.mark.op,
+            name: self.error_owner(id).to_owned(),
+        }
+    }
+
+    // A direct import defines one candidate for each operation of the
+    // source family. Never resolve competing targets by declaration order.
+    pub(in super::super) fn error_lifts(
+        &self,
+        allowed: &crate::effect::call::Permission,
+    ) -> Vec<(usize, usize)> {
+        let mut candidates = HashMap::new();
+        for family in self.errors.families.values() {
+            for &(source, target) in &family.imports {
+                if allowed.allows(self.ops[target].mark.parent)
+                    && !allowed.allows(self.ops[source].mark.parent)
+                {
+                    candidates
+                        .entry(source)
+                        .and_modify(|via| *via = None)
+                        .or_insert(Some(target));
+                }
+            }
+        }
+        let mut lifted: Vec<_> = candidates
+            .into_iter()
+            .filter_map(|(source, via)| Some((source, via?)))
+            .collect();
+        lifted.sort_unstable();
+        lifted
+    }
+
+    pub(in super::super) fn error_handler<'a>(
+        &'a self,
+        name: &'a str,
+        method: &str,
+    ) -> Option<ErrorHandler<'a>> {
         let f = self.errors.families.get(name)?;
         let wrap = match method {
             "wrap" => true,
             "up" if !f.imports.is_empty() => false,
             _ => return None,
         };
+        Some(ErrorHandler {
+            wrap: wrap.then_some(name),
+            direct: if wrap { &f.direct } else { &[] },
+            imports: &f.imports,
+        })
+    }
+}
+
+impl ErrorHandler<'_> {
+    pub(in super::super) fn template(&self) -> Rc<Template> {
+        let wrap = self.wrap.is_some();
         let mut operations = Vec::new();
         let mut add = |id, via| {
             let arm = Arm {
@@ -191,31 +242,28 @@ impl Catalog {
             };
             operations.push((id, arm, "_".to_owned()));
         };
-        for &(id, via) in &f.imports {
+        for &(id, via) in self.imports {
             add(id, Some(via));
         }
-        if wrap {
-            for &id in &f.direct {
-                add(id, None);
-            }
+        for &id in self.direct {
+            add(id, None);
         }
-        Some(Data::Handler(
-            Rc::new(Template {
-                argument_row: None,
-                position: None,
-                definition: None,
-                ty: None,
-                queue: None,
-                parameters: Default::default(),
-                result: None,
-                values: Vec::new(),
-                operations,
-                wrap: wrap.then(|| name.to_owned()),
-            }),
-            None,
-        ))
+        Rc::new(Template {
+            argument_row: None,
+            position: None,
+            definition: None,
+            ty: None,
+            queue: None,
+            parameters: Default::default(),
+            result: None,
+            values: Vec::new(),
+            operations,
+            wrap: self.wrap.map(str::to_owned),
+        })
     }
+}
 
+impl Catalog {
     fn constructor(&self, id: usize, arg: Data) -> Data {
         if matches!(self.ops[id].payload, Payload::Empty) {
             Data::Symbol(Tag::Error(id), None)

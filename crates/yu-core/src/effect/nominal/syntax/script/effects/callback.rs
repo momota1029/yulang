@@ -520,7 +520,9 @@ impl Driver<'_> {
         let input = self.callback_type(ty, input_arg)?;
         let result = one(&arrow, K::TypeExpression)?;
         let mut parts = result.children().peekable();
-        let row = parts.next_if(|c| c.kind() == K::BracketRow);
+        let row = parts
+            .next_if(|c| c.kind() == K::BracketRow)
+            .filter(|r| !Catalog::row_parameter(r));
         let permission = match &row {
             Some(r) => self.effects.catalog.permission(r)?,
             None => Permission::Hidden,

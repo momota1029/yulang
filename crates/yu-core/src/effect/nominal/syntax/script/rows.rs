@@ -91,6 +91,7 @@ impl Formatting {
 
 #[derive(Debug)]
 pub struct Scheme {
+    pub(super) error_lifts: Box<[(usize, usize)]>,
     pure_rows: Vec<Vec<Atom>>,
     #[cfg(test)]
     collector_report: Option<Box<str>>,

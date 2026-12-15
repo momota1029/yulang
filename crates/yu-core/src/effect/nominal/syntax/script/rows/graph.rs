@@ -130,6 +130,7 @@ pub(super) struct Graph {
     pub(super) repeated_emissions: HashSet<(Id, Key)>,
     before_collapse: Option<Box<families::count::Projection>>,
     operations: Vec<(Id, Operation)>,
+    conversions: HashMap<(Id, Key), (Id, Operation)>,
     families: Option<Box<families::Routes>>,
     visible: HashMap<Id, Vec<Operation>>,
     handled: HashMap<Id, Vec<Key>>,
@@ -446,6 +447,27 @@ impl Graph {
         self.include(from, to);
         if from != to {
             self.forwarded.entry(to).or_default().push(from);
+        }
+    }
+
+    // A conversion emits its target only if the source reaches this
+    // boundary. Other keys, including the residual of a callback, pass.
+    pub fn convert(
+        &mut self,
+        from: Id,
+        to: Id,
+        pairs: impl Iterator<Item = (Operation, Operation)>,
+    ) {
+        let mut keys = Vec::new();
+        for (input, output) in pairs {
+            let key = (input.parent, input.op);
+            keys.push(key);
+            self.conversions.insert((from, key), (to, output));
+        }
+        if keys.is_empty() {
+            self.include(from, to);
+        } else {
+            self.residual(from, keys, to);
         }
     }
 

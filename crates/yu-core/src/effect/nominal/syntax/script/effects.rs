@@ -18,6 +18,7 @@ pub(super) use computation::Computation;
 mod catalog;
 mod emit;
 mod errors;
+pub(super) use errors::ErrorHandler;
 pub(super) use errors::Tag;
 mod escape;
 mod file;

@@ -472,7 +472,13 @@ Y2 `spec/2026-06-13-computed-fetch-value-restriction.md`。
 宣言から得た `E` と `from` の参照先の操作を §3 の規則で処理し、残余を戻り行へ流す。
 `E::up` は `from` の参照先の操作を処理し、対応する `E` の操作を送る。
 通常終了の値は保存する。両者とも、保護されている出現は捕捉しない。
-出典は Y2 `a58eefc31:lib/std/prelude.yu`、同 `web/docs/ja/reference/errors.md`。
+戻り行の注釈に含まれない具体的なエラーが届き、注釈の親への直接の `from`
+が一意に決まるときは、その操作を対応する `up` の腕に渡す。元の操作を残余から
+除き、その腕が送る操作を戻り行へ流す。行変数だけから操作を作らない。
+出典は Y2 `a58eefc31:lib/std/prelude.yu`、同 `web/docs/ja/reference/errors.md`、
+同 `crates/infer/src/lowering/body/error_decl.rs` の `register_error_up_casts`、
+同 `tests/yulang/cases.toml` の `error_auto_up_annotation`、
+`error_auto_up_row_var_unchanged`、`error_auto_up_no_from_diagnostic`。
 
 [§9.1–3](../../spec/09-parser-dsl.md) と Y2
 `main:notes/design/2026-07-04-string-api-and-parser-patterns.md` Part B に従う。

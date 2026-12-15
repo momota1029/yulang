@@ -22,6 +22,23 @@ impl Catalog {
         Ok(self.error_value(&nodes, expected)?.map(|id| (id, nodes)))
     }
 
+    // Both the executable projection and its constraints put the
+    // argument in a value position, also through parentheses.
+    pub(in super::super::super) fn projected_error(
+        &self,
+        nodes: &[Node],
+    ) -> Check<Option<(usize, Vec<Node>)>> {
+        if let [group] = nodes
+            && group.kind() == K::ParenthesizedExpression
+            && let Ok(chain) = one(group, K::OperatorChain)
+        {
+            return self.error_binding(&chain, None);
+        }
+        Ok(self
+            .error_value(nodes, None)?
+            .map(|id| (id, nodes.to_vec())))
+    }
+
     fn error_value(&self, nodes: &[Node], expected: Option<&Node>) -> Check<Option<usize>> {
         let [head, member, args @ ..] = nodes else {
             return Ok(None);
@@ -104,17 +121,10 @@ impl Driver<'_> {
         nodes: &[Node],
         site: &Node,
     ) -> Check<Option<Data>> {
-        if let [group] = nodes
-            && group.kind() == K::ParenthesizedExpression
-            && let Ok(chain) = one(group, K::OperatorChain)
-        {
-            let inner = strip(&chain)?;
-            return self.error_operand(env, &inner.children().collect::<Vec<_>>(), &inner);
-        }
-        let Some(id) = self.effects.catalog.error_value(nodes, None)? else {
+        let Some((id, parts)) = self.effects.catalog.projected_error(nodes)? else {
             return Ok(None);
         };
-        self.construct_error(env, site, id, Catalog::error_args(nodes))
+        self.construct_error(env, site, id, Catalog::error_args(&parts))
             .map(Some)
     }
 

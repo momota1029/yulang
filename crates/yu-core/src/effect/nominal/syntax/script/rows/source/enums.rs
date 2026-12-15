@@ -17,13 +17,24 @@ impl Source<'_, '_> {
         let Some((id, parts)) = catalog.error_binding(rhs, expected.as_ref()).ok()? else {
             return self.expr(rhs, now);
         };
+        self.error_value(id, &parts, now, rhs)
+    }
+
+    pub(super) fn error_value(
+        &mut self,
+        id: usize,
+        parts: &[Node],
+        now: Id,
+        rhs: &Node,
+    ) -> Option<Id> {
+        let catalog = &self.d.effects.catalog;
         let name = catalog.error_owner(id).to_owned();
         let (parent, arity) = catalog.family(&name, &parts[0])?;
         if arity > 1 {
             return None;
         }
         let input = catalog.error_input(id)?;
-        let value = match effects::Catalog::error_args(&parts).first() {
+        let value = match effects::Catalog::error_args(parts).first() {
             None if catalog.nullary(id) => self.g.literal(Bound::UNIT),
             Some(arg) if arg.kind() == K::CallTail && arg.first_child().is_none() => {
                 self.g.literal(Bound::UNIT)

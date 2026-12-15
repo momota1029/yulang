@@ -539,6 +539,13 @@ impl Catalog {
         Ok((name, parts.count()))
     }
 
+    // §7.3. A bare row parameter grants no named permissions. Its
+    // occurrences travel through the callback's latent port (§5.5b).
+    pub(in super::super) fn row_parameter(row: &Node) -> bool {
+        one(row, K::TypeExpression)
+            .is_ok_and(|item| item.first_child().is_none() && acts::variable(&item).is_ok())
+    }
+
     pub(in super::super) fn permission(&self, row: &Node) -> Check<Permission> {
         let mut ids = Vec::new();
         for eff in row.children() {

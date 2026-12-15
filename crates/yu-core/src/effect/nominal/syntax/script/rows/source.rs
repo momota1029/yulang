@@ -10,6 +10,7 @@ mod cells;
 mod conditions;
 mod enums;
 mod equality;
+mod errors;
 mod flow;
 mod handler;
 mod local;
@@ -315,12 +316,17 @@ fn solve_component(
             let result = g.port();
             if let Some(ty) = &f.result {
                 if let Some(row) = annotation(ty) {
-                    let permission = match d.effects.catalog.permission(&row) {
-                        Ok(p) => p,
-                        Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
-                        Err(e) => return Some(Err(e)),
+                    let permission = if effects::Catalog::row_parameter(&row) {
+                        Permission::Hidden
+                    } else {
+                        match d.effects.catalog.permission(&row) {
+                            Ok(p) => p,
+                            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+                            Err(e) => return Some(Err(e)),
+                        }
                     };
-                    checks.push((now, row, permission));
+                    let lifts = d.effects.catalog.error_lifts(&permission);
+                    checks.push((now, row, permission, lifts));
                 }
                 annotate_value(d, g, result, ty, false)?;
             }
@@ -330,13 +336,21 @@ fn solve_component(
             let mut root = result;
             // T3 observes the body before protected input effects are
             // released to the caller. In a cycle these can differ.
-            let returned = if checks.last().is_some_and(|(id, _, _)| *id == now) {
-                let r = g.row();
-                g.include(now, r);
-                r
-            } else {
-                now
-            };
+            let returned =
+                if let Some((_, _, _, lifts)) = checks.last().filter(|(id, ..)| *id == now) {
+                    let r = g.row();
+                    let catalog = &d.effects.catalog;
+                    g.convert(
+                        now,
+                        r,
+                        lifts.iter().map(|&(source, via)| {
+                            (catalog.error_op(source), catalog.error_op(via))
+                        }),
+                    );
+                    r
+                } else {
+                    now
+                };
             for (input, stage) in args.into_iter().rev() {
                 let latent = if stage == now { returned } else { stage };
                 root = g.arrow(input, root, latent);
@@ -405,12 +419,20 @@ fn solve_component(
         };
         return Some(Err(d.locate(site, error(site, cause))));
     }
-    for (now, row, allowed) in checks {
-        if g.known(now, &d.effects.catalog)
-            .iter()
-            .any(|&p| !allowed.allows(p))
-        {
+    let mut conversions = HashMap::new();
+    for (now, row, allowed, mut lifts) in checks {
+        let catalog = &d.effects.catalog;
+        lifts.retain(|&(source, _)| g.visible(now).contains(&catalog.error_op(source)));
+        if g.known(now, catalog).iter().any(|&p| {
+            !allowed.allows(p)
+                && !lifts
+                    .iter()
+                    .any(|&(source, _)| catalog.error_op(source).parent == p)
+        }) {
             return Some(Err(d.locate(&row, mismatch(&row))));
+        }
+        if !lifts.is_empty() {
+            conversions.insert(now, lifts.into_boxed_slice());
         }
     }
     if fs.len() > 1 {
@@ -420,8 +442,9 @@ fn solve_component(
         .into_iter()
         .zip(fs)
         .zip(g.members.iter())
-        .map(|(((params, ..), f), &public)| {
+        .map(|(((params, _, now, ..), f), &public)| {
             let mut scheme = g.generalize(public)?;
+            scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
             #[cfg(test)]
@@ -575,6 +598,12 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             products::nominal(d, g, layout.id, false)?
         };
         g.flow(id, demand);
+    } else if parts.peek().is_none()
+        && let Ok(name) = identifier(ty)
+        && let Some(head) = errors::head(d, &name, ty)
+    {
+        let item = g.literal(Bound::NEVER);
+        g.annotate_variant(id, head, item);
     } else if parts.peek().is_none()
         && let Ok(name) = identifier(ty)
         && let Some(key) = text::opaque(d.bundled.annotation(&name, ty))
@@ -1168,7 +1197,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             || nodes.first().is_some_and(|n| {
                 n.kind() == K::PrefixOperatorUse
                     && tokens(n).next().is_some_and(|t| {
-                        self.d.lib.not.contains(t.text()) || self.d.lib.lazy.prefix(t.text())
+                        self.d.lib.not.contains(t.text())
+                            || self.d.lib.lazy.prefix(t.text())
+                            || self.d.lib.projections.contains_key(t.text())
                     })
             })
         {
@@ -1180,6 +1211,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn group(&mut self, group: Group<'_>, now: Id) -> Option<Id> {
         match group {
             Group::Operand(nodes) => self.operand(nodes.to_vec(), now),
+            Group::Projection(op, arg) => {
+                let token = tokens(op).next()?;
+                let name = token.text();
+                if self.params.contains_key(name)
+                    || self.d.global_at(self.position, name, op).ok()?.is_some()
+                {
+                    let f = self.name(name, op, now)?;
+                    return self.application(f, now, |s, r| s.group(*arg, r));
+                }
+                let method = self.d.lib.projections.get(name)?.clone();
+                let action = self.g.row();
+                let value = if let Group::Operand(nodes) = &*arg
+                    && let Some((id, parts)) = self.d.effects.catalog.projected_error(nodes).ok()?
+                {
+                    self.error_value(id, &parts, action, op)?
+                } else {
+                    self.group(*arg, action)?
+                };
+                Some(self.project(op, Field::Name(method), action, value, now))
+            }
             Group::Lazy(op, first, second) => {
                 let body = self.d.lib.lazy.body(op)?;
                 let mut f = {
@@ -1270,8 +1321,17 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return self.apply(nodes, now);
         };
         let mut parts = nodes.into_iter().peekable();
-        let head = std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail)).collect();
-        let mut value = self.apply(head, action)?;
+        let head: Vec<_> =
+            std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail)).collect();
+        let catalog = &self.d.effects.catalog;
+        let mut value = if let Some((id, args)) = catalog.projected_error(&head).ok()?
+            && catalog.nullary(id)
+            && effects::Catalog::error_args(&args).is_empty()
+        {
+            self.error_value(id, &args, action, &head[0])?
+        } else {
+            self.apply(head, action)?
+        };
         while let Some(field) = parts.next() {
             let out = actions.pop().unwrap_or(now);
             let key = if let Some(index) = syntax::index(&field) {
@@ -1279,24 +1339,29 @@ impl<'a, 'lib> Source<'a, 'lib> {
             } else {
                 Field::Name(identifier(&field).ok()?)
             };
-            let result = self.g.port();
-            self.dots.push(handler::Dot {
-                owner: self.owner,
-                site: (self.owner, field.text_range().start().into()),
-                node: field.clone(),
-                key,
-                index: None,
-                in_arm: self.in_arm,
-                action,
-                value,
-                now: out,
-                result,
-            });
+            let result = self.project(&field, key, action, value, out);
             let args = std::iter::from_fn(|| parts.next_if(|n| n.kind() != K::FieldTail));
             value = self.arguments(result, args, out)?;
             action = out;
         }
         Some(value)
+    }
+
+    fn project(&mut self, field: &Node, key: Field, action: Id, value: Id, now: Id) -> Id {
+        let result = self.g.port();
+        self.dots.push(handler::Dot {
+            owner: self.owner,
+            site: (self.owner, field.text_range().start().into()),
+            node: field.clone(),
+            key,
+            index: None,
+            in_arm: self.in_arm,
+            action,
+            value,
+            now,
+            result,
+        });
+        result
     }
 
     fn argument(&mut self, f: Id, node: &Node, now: Id) -> Option<Id> {
@@ -1585,6 +1650,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.global_call(&method, &head, parts, now);
             }
             let catalog = &self.d.effects.catalog;
+            if let Some(handler) = catalog.error_handler(&owner, &name) {
+                let callee = self.error_helper(handler, &head)?;
+                return self.arguments(callee, parts, now);
+            }
             let Some(id) = catalog.operation(&owner, &name, &head).ok()? else {
                 return self.escape_path(&owner, &name, parts, now);
             };

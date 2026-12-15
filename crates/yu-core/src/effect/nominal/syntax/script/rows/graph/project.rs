@@ -202,6 +202,7 @@ impl Graph {
         };
         let captures = (!self.shared.is_empty()).then(|| env.capture(self));
         Some(Scheme {
+            error_lifts: Box::default(),
             pure_rows: self
                 .pure_rows
                 .iter()

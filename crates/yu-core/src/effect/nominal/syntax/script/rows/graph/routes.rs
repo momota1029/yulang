@@ -101,8 +101,17 @@ impl Graph {
         }
         let mut visible = HashMap::<Id, Vec<Operation>>::new();
         let mut seen = HashSet::new();
-        for (start, op) in &self.operations {
-            self.walk(*start, (op.parent, op.op), &mut seen, |i| {
+        let mut seeds = self.operations.iter();
+        let mut converted = VecDeque::new();
+        while let Some((start, op)) = seeds.next().or_else(|| converted.pop_front()) {
+            let key = (op.parent, op.op);
+            self.walk(*start, key, &mut seen, |i| {
+                // Each (row, key) is visited once, even on a conversion cycle.
+                if !self.conversions.is_empty()
+                    && let Some(next) = self.conversions.get(&(i, key))
+                {
+                    converted.push_back(next);
+                }
                 visible.entry(i).or_default().push(op.clone());
                 false
             });
