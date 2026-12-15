@@ -1038,6 +1038,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.solveResult_infer
 #print axioms Yulang.UnifiedInference.leastResult_bind
 #print axioms Yulang.UnifiedInference.leastResult_closed
+#print axioms Yulang.UnifiedInference.runAbstract_exact
+#print axioms Yulang.UnifiedInference.runAbstract_generalized
+#print axioms Yulang.UnifiedInference.runAbstract_pure
 #print axioms Yulang.InfiniteOperationalCorrespondence.erasure_typing_sound
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_operationally_valid
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_effect_bound

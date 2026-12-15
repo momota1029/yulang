@@ -2223,4 +2223,95 @@ example (key : Key) (scope : Fin n) (permit : Permission Key) (r : RecursiveRows
         apply outside
         exact ⟨by simp [signatures, raw], fun i => by simp [protect, shift, raw, allowed]⟩
 
+/-- The resolved definition from Y2
+`tests/yulang/regressions/runtime/error_auto_up_row_var_unchanged.yu`.
+As in `erase`, the lambda annotation supplies the shape. The latent row
+is quantified in the instance, independently of any finite list. -/
+def runAbstract (annotation : CTy n Key (.arrow .atom .atom)) (unit : Atom) :
+    Expr n Key Atom [] (.arrow (.arrow .atom .atom) .atom) :=
+  .lam annotation (.app (.var .here) (.lit unit))
+
+open RecursiveRows (SetRow)
+open InfiniteRowHygiene (Included emptyRow)
+
+/-- The principal result row is precisely the callback row. In particular
+neither a different key nor the same key at a different signed weight can
+replace a required occurrence. This concerns the resolved application,
+not the elaboration of declarations or the insertion of an error cast. -/
+theorem runAbstract_exact (annotation : CTy n Key (.arrow .atom .atom)) (unit : Atom)
+    (e r : SetRow n Key) :
+    Instance (infer (α := Empty) [] (.last (runAbstract annotation unit))) Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+        emptyRow) ↔ Included e r := by
+  constructor
+  · intro ok mark member
+    have valid := sound (α := Empty) [] (.last (runAbstract annotation unit)) Empty.elim
+      _ Env.nil 1 ok ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+    simp only [runAbstract, code, eval, SafePrefix, Env.cons_here] at valid
+    let callback : Value n Key Atom (.arrow .atom .atom) :=
+      fun _ => .request mark unit (fun response => .pure response)
+    have allowed : TypeHolds (.arrow (.base .unit) emptyRow (.base .unit) e)
+        (.arrow .atom .atom) callback :=
+      fun _ _ _ => ⟨⟨member, fun _ => trivial⟩, fun _ => rfl⟩
+    exact (valid (.pure callback) trivial allowed).1.1
+  · intro le
+    let arg := Comp.pure (Model n Key) (.base .unit)
+    let out : CoreComp n Key := (.base .unit, e)
+    let cb := Comp.pure (Model n Key) (Comp.arrow (Model n Key) arg out)
+    refine (closed_exact (runAbstract annotation unit) _).mpr ?_
+    simp only [runAbstract, erase, OperationalCorrespondence.varIndex]
+    apply RecursiveEffects.Typing.lam (a := cb) (b := (.base .unit, r))
+    · apply RecursiveEffects.Typing.app (a := arg) (b := out) (ef := emptyRow)
+      · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+      · exact .lit ⟨.refl _, fun _ h => h⟩
+      · exact ⟨.refl _, fun mark h => h.elim False.elim (le mark)⟩
+    · exact ⟨.refl _, fun _ h => h⟩
+
+/-- A single exported scheme works at every row, with both directions
+of the row condition preserved after generalization. -/
+theorem runAbstract_generalized (annotation : CTy n Key (.arrow .atom .atom)) (unit : Atom) :
+    ∃ scheme : Scheme Key (Fin n) Empty,
+      generalize [] (.head [true]) (runAbstract annotation unit) = some scheme ∧
+      ∀ e r : SetRow n Key, Instance scheme Empty.elim
+        (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+          emptyRow) ↔ Included e r := by
+  have eligible : nonexpansive (.head [true]) (erase (runAbstract annotation unit)) := rfl
+  obtain ⟨scheme, exported⟩ : ∃ scheme : Scheme Key (Fin n) Empty,
+      generalize [] (.head [true]) (runAbstract annotation unit) = some scheme := by
+    unfold generalize
+    rw [ite_eq_left eligible]
+    exact ⟨_, rfl⟩
+  refine ⟨scheme, exported, fun e r => ?_⟩
+  have related : Related (n := n) (Key := Key) (α := Empty) Empty.elim [] [] :=
+    RecursiveEffects.EnvRel.nil _ _ _ _
+  rw [(generalized_binding exported related).2, CoreBindingTyping, BindingTyping.poly_iff]
+  have exactRow := (closed_exact (runAbstract annotation unit) _).symm.trans
+    (runAbstract_exact annotation unit e r)
+  exact ⟨fun h => exactRow.mp h.1, fun h => ⟨exactRow.mpr h, fun _ m => m⟩⟩
+
+/-- The pure client in the same fixture, for every literal (including 7).
+The inferred scheme is used at a value binding. Unit and the literal are
+both represented in the single existing atom carrier. -/
+theorem runAbstract_pure (annotation : CTy n Key (.arrow .atom .atom)) (unit value : Atom) :
+    let program : Block n Key Atom [] .atom :=
+      .bind (.head [true]) (runAbstract annotation unit)
+        (.last (.app (.var .here) (.lam (.pure .atom) (.lit value))))
+    Instance (infer (α := Empty) [] program) Empty.elim (.base .unit, emptyRow) ∧
+      eval Env.nil (code program) = .pure value := by
+  let arg := Comp.pure (Model n Key) (.base .unit)
+  let cb := Comp.pure (Model n Key) (Comp.arrow (Model n Key) arg arg)
+  have action := (closed_exact (runAbstract annotation unit) _).mp
+    ((runAbstract_exact annotation unit emptyRow emptyRow).mpr (fun _ h => h))
+  refine ⟨?_, rfl⟩
+  apply (infer_exact _ _ _ _ [] (RecursiveEffects.EnvRel.nil _ _ _ _)).mpr
+  simp only [Block.Typing, runAbstract, erase, nonexpansive, remaining,
+    Option.isSome, ↓reduceIte, OperationalCorrespondence.varIndex]
+  refine ⟨⟨_, action⟩, ?_⟩
+  apply RecursiveEffects.Typing.app (a := cb) (b := arg) (ef := emptyRow)
+  · exact .var rfl (.poly action (fun _ h => h))
+  · apply RecursiveEffects.Typing.lam (a := arg) (b := arg)
+    · exact .lit ⟨.refl _, fun _ h => h⟩
+    · exact ⟨.refl _, fun _ h => h⟩
+  · exact ⟨.refl _, fun _ h => h.elim id id⟩
+
 end Yulang.UnifiedInference
