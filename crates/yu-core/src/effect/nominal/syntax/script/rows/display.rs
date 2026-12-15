@@ -398,6 +398,24 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
+            Ty::Enum(head, args) if matches!(head.owner, Nominal::MultiEnum(_)) => {
+                let Ty::Product(items, _) = args.as_ref() else {
+                    return head.name.to_string();
+                };
+                let mut text = head.name.to_string();
+                for arg in items.values() {
+                    let part = self.ty(arg);
+                    text.push(' ');
+                    if matches!(arg, Ty::Arrow(..) | Ty::List(..))
+                        || matches!(arg,Ty::Enum(h,_) if !matches!(h.owner,Nominal::Error{unary:false,..}|Nominal::Struct{unary:false,..}))
+                    {
+                        text.push_str(&format!("({part})"));
+                    } else {
+                        text.push_str(&part);
+                    }
+                }
+                text
+            }
             Ty::Enum(head, args) if head.layout.is_some() => {
                 let Ty::Product(items, _) = args.as_ref() else {
                     return head.name.to_string();

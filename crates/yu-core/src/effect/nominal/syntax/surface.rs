@@ -9,12 +9,14 @@ pub(super) struct Surface {
     pub handlers: bool,
     pub flow: bool,
     pub time: bool,
+    pub files: bool,
 }
 
 pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     let mut handlers = false;
     let mut flow = false;
     let mut time = false;
+    let mut files = false;
     let mut stack = vec![Frame::new(file.green())];
     let mut offset = 0;
     let root = loop {
@@ -32,9 +34,16 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
             }
             Some(NodeOrToken::Token(t)) => {
                 offset += usize::from(t.text_len());
-                if !time && t.kind() == K::Identifier.into() {
+                if (!time || !files) && t.kind() == K::Identifier.into() {
                     let kind = frame.node.kind();
-                    time = match t.text() {
+                    files |= t.text() == "file"
+                        && (kind == K::PathTail.into()
+                            || kind == K::PatternPathTail.into()
+                            || kind == K::TypePathTail.into()
+                            || kind == K::IdentifierExpression.into()
+                            || kind == K::IdentifierPattern.into()
+                            || kind == K::TypeExpression.into());
+                    time |= match t.text() {
                         "time" => {
                             kind == K::PathTail.into()
                                 || kind == K::TypePathTail.into()
@@ -78,6 +87,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
         handlers,
         flow,
         time,
+        files,
     }
 }
 

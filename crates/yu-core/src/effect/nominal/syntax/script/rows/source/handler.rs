@@ -643,6 +643,17 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
+            if name == "throw"
+                && let Some(owner) = solved.error_owner(dot.value)
+            {
+                for op in d.effects.catalog.throws(owner)? {
+                    g.emit(op, dot.now);
+                }
+                g.include(dot.action, dot.now);
+                g.supply(dot.result, Bound::NEVER);
+                projected = true;
+                continue;
+            }
             // A closed, explicitly pure companion result can be read
             // without opening the module's private helper definitions.
             // The call still checks the body against that signature.

@@ -438,6 +438,16 @@ fn annotate_parameter(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Optio
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
+    } else if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
+        let mut parts = ty.children();
+        let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
+        let name = format!("{module}::{}", identifier(&leaf).ok()?);
+        let layout = d.attached.layouts.get(&name)?;
+        if layout.arity != 0 || !d.bundled.has_structure(&name) {
+            return None;
+        }
+        let demand = products::nominal(d, g, layout.id, false)?;
+        g.flow(id, demand);
     } else if let Ok(group) = one(ty, K::NamedRecordType) {
         products::annotate(d, g, id, group, true)?;
     } else if let Some((head, bound)) = enums::annotation(d, ty) {

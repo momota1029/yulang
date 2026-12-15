@@ -5,6 +5,8 @@ use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
 pub(super) struct Scope {
+    // The bundled file module imports the nominal path type privately.
+    pub(super) path_layout: Option<usize>,
     pub(super) aliases: super::aliases::Aliases,
     parent: Option<Arc<Scope>>,
     types: Vec<Arc<Definition>>,

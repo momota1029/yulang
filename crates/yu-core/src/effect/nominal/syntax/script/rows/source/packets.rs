@@ -51,18 +51,36 @@ impl Source<'_, '_> {
     // the operation result may rely on them even with no concrete use.
     pub(super) fn payload_port(&mut self, ty: Payload, provided: bool) -> Option<Id> {
         if let Payload::Record(id) = ty {
-            let (name, layout) = self.d.attached.layouts.iter().find(|(_, l)| l.id == id)?;
-            let head = Head {
-                owner: Nominal::Projected(id),
-                name: name.as_str().into(),
-                layout: Some(layout.clone()),
-            };
-            let args = self.g.port();
-            self.g.product(args, Product::new(), provided);
-            Some(self.g.variant(head, args, provided))
+            products::nominal(self.d, self.g, id, provided)
+        } else if let Payload::IoResult(ok) = ty {
+            let name = "std::io::file::io_err";
+            let parent = self.d.effects.catalog.error_parent(name)?;
+            let owner = self.d.lib.exports.owner("result")?;
+            let ok = products::leaf(self.g, Payload::Scalar(ok), provided)?;
+            let item = self.g.port();
+            let err = self.g.variant(
+                Head {
+                    owner: Nominal::Error {
+                        parent,
+                        unary: false,
+                    },
+                    name: name.into(),
+                    layout: None,
+                },
+                item,
+                provided,
+            );
+            Some(enums::multiple(
+                self.g,
+                owner,
+                "result",
+                &[ok, err],
+                provided,
+            ))
         } else if let Payload::Packet(op) = ty {
             let record = self.g.port();
             products::shape(
+                self.d,
                 self.g,
                 record,
                 self.d.effects.catalog.signature(op),

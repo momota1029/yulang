@@ -59,7 +59,16 @@ impl Catalog {
         types: &declarations::Scope,
         base: usize,
     ) -> Check<()> {
-        let owner = identifier(site)?;
+        self.error_decl_in(site, types, base, identifier(site)?)
+    }
+
+    pub(in super::super) fn error_decl_in(
+        &mut self,
+        site: &Node,
+        types: &declarations::Scope,
+        base: usize,
+        owner: String,
+    ) -> Check<()> {
         let mut items = site.children().peekable();
         let params = items
             .next_if(|n| n.kind() == K::DeclarationTypeParameterList)
@@ -140,6 +149,29 @@ impl Catalog {
             target.imports.extend(ids.into_iter().map(|id| (id, via)));
         }
         Ok(())
+    }
+
+    pub(in super::super) fn error_parent(&self, name: &str) -> Option<u64> {
+        let id = *self.errors.families.get(name)?.direct.first()?;
+        Some(self.ops[id].mark.parent)
+    }
+
+    pub(in super::super) fn throws(&self, name: &str) -> Option<Vec<rows::Operation>> {
+        let family = self.errors.families.get(name)?;
+        Some(
+            family
+                .direct
+                .iter()
+                .map(|&id| {
+                    let sig = &self.ops[id];
+                    rows::Operation {
+                        parent: sig.mark.parent,
+                        op: sig.mark.op,
+                        name: name.to_owned(),
+                    }
+                })
+                .collect(),
+        )
     }
 
     pub(in super::super) fn helper(&self, name: &str, method: &str) -> Option<Data> {

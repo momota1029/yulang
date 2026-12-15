@@ -338,6 +338,7 @@ impl Driver<'_> {
     fn string(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let parts = message::with_escapes(n, super::super::format::field, |s| {
             Some(match s {
+                "\\0" => "\0",
                 "\\n" => "\n",
                 "\\r" => "\r",
                 "\\t" => "\t",
@@ -475,12 +476,18 @@ impl Driver<'_> {
                         .ok_or_else(|| error(&nodes[1], Cause::Unknown(path)))?;
                     Data::Symbol(Tag::Enum(key), None)
                 } else if let Some(id) = self.effects.catalog.operation(&name, &path, first)? {
-                    let value = if self.effects.catalog.nullary(id) && rest.is_empty() {
-                        Data::unit()
+                    let nullary = self.effects.catalog.nullary(id);
+                    if nullary && rest.first().is_some_and(|node| node.kind() == K::FieldTail) {
+                        // A method receiver is a value, e.g. E::empty.throw.
+                        Data::Symbol(Tag::Error(id), None)
                     } else {
-                        self.argument(env, &mut rest, site)?
-                    };
-                    self.perform(env, id, value, first)?
+                        let value = if nullary && rest.is_empty() {
+                            Data::unit()
+                        } else {
+                            self.argument(env, &mut rest, site)?
+                        };
+                        self.perform(env, id, value, first)?
+                    }
                 } else if let Some(mark) = self.lib.exit_operation(&name, &path) {
                     let id = *env
                         .exits

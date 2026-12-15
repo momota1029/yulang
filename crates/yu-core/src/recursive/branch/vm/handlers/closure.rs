@@ -2,6 +2,7 @@
 //! alternative and the layout. A capture keeps no reference to an arm's
 //! mutable registers. Unpack writes a fresh contiguous range on a hit.
 use super::*;
+mod file;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {

@@ -46,6 +46,9 @@ impl Column {
 
     fn check(&self, d: &mut Driver<'_>, value: Data, site: &Node) -> Check<Data> {
         match &self.ty {
+            ColumnType::Leaf(ty @ Ty::Path(_)) => {
+                Ok(d.typed_port(value, *ty, site)?.data(Some(*ty)))
+            }
             ColumnType::Leaf(_) => d.expect(value, &self.node, site),
             ColumnType::Product(p) => p.view(d, value, site),
         }
@@ -73,6 +76,10 @@ pub(in super::super) enum Payload {
 }
 
 impl Payload {
+    pub(super) fn path_text(&self, path: Ty) -> bool {
+        matches!(self, Self::Tuple(cols) if matches!(cols.as_ref(),[a,b] if matches!(a.ty,ColumnType::Leaf(t) if t==path) && matches!(b.ty,ColumnType::Leaf(Ty::Scalar(Base::Str)))))
+    }
+
     // §3b.3. Here the declaration has already fixed the field's presence.
     pub(super) fn check_defaults(&self, pattern: &Node) -> Check<()> {
         use super::super::super::branch::decision::pattern::alternatives;
@@ -245,7 +252,22 @@ impl Driver<'_> {
     }
 
     pub(super) fn packet(&mut self, id: usize, arg: Data, site: &Node) -> Check<Port> {
-        let value = self.checked_payload(id, arg, site)?;
+        let mut value = self.checked_payload(id, arg, site)?;
+        if matches!(
+            self.effects.catalog.terminal(id),
+            Some(HostOp::File(FileOp::Store, ..))
+        ) {
+            // Force even a literal into a slot. The host sees the same
+            // two-field immutable packet as a user handler.
+            let Data::Tuple(items) = &mut value else {
+                return Err(mismatch(site));
+            };
+            let [_, text] = Rc::make_mut(items) else {
+                return Err(mismatch(site));
+            };
+            let ty = Ty::Scalar(Base::Str);
+            *text = self.typed_port(text.clone(), ty, site)?.data(Some(ty));
+        }
         if matches!(self.effects.catalog.ops[id].payload, Payload::From(..)) {
             return self.port(value, site);
         }

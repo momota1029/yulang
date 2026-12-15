@@ -59,7 +59,7 @@ pub struct Script {
     code: Program,
     flow: Flow,
     words: Option<WordPlan>,
-    clock_sites: HashMap<usize, host::Location>,
+    host_sites: HashMap<usize, host::Location>,
 }
 
 enum Flow {
@@ -97,7 +97,7 @@ impl Script {
             flow,
             words,
             schemes: Vec::new(),
-            clock_sites: HashMap::new(),
+            host_sites: HashMap::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
             #[cfg(test)]
@@ -134,7 +134,7 @@ impl Script {
     ) -> Result<Vec<String>, RunError> {
         let mut roots = Vec::new();
         let mut failure = None;
-        let mut denied_clock = None;
+        let mut terminal_failure = None;
         let result = match &self.flow {
             Flow::Ordered(observed) => {
                 let mut next = observed.iter().peekable();
@@ -202,22 +202,20 @@ impl Script {
                     self.code.run_script(
                         steps,
                         depth,
-                        |pc| {
-                            host.now().or_else(|| {
-                                denied_clock = Some(pc);
+                        |pc, request| match host.serve(request, self.host_sites.get(&pc)) {
+                            Ok(value) => Some(value),
+                            Err(e) => {
+                                terminal_failure = Some(e);
                                 None
-                            })
+                            }
                         },
                         emit,
                     )
                 }
             }
         };
-        if let Some(pc) = denied_clock {
-            return Err(host::unavailable(
-                "std::time::clock",
-                self.clock_sites.get(&pc),
-            ));
+        if let Some(e) = terminal_failure {
+            return Err(e);
         }
         match result {
             Some(Exit::Return(Outcome::Value(_))) => Ok(roots),
@@ -269,6 +267,7 @@ impl Prelude {
             handlers,
             flow,
             time,
+            files,
         } = self.surface(text)?;
         let link = root
             .children()
@@ -340,6 +339,9 @@ impl Prelude {
         }
         // Row annotations and handler patterns need the same nominal
         // declarations as expressions, before the first group is solved.
+        if files {
+            d.load_library("std::io::file")?;
+        }
         if time {
             d.load_library("std::time")?;
         }
@@ -421,6 +423,7 @@ impl Prelude {
             d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
         }
         d.effects.catalog.link_errors()?;
+        d.infer_host_wrappers()?;
         d.link_companions()?;
         for role in roles {
             d.attached.declare(&role, &d.effects.catalog)?;
@@ -584,7 +587,7 @@ impl Prelude {
             },
         );
         script.schemes = inferred;
-        script.clock_sites = d.effects.clock_sites;
+        script.host_sites = d.effects.host_sites;
         #[cfg(test)]
         {
             script.method_reports = d.method_reports;

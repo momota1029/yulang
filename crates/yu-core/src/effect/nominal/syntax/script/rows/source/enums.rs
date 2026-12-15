@@ -1,7 +1,37 @@
-//! §4. Only declarations with one non-recursive parameter. Nullary
+//! §4. Constructors of non-recursive parameters. Nullary
 //! alternatives contribute no payload. Opening a constructor as a
 //! function uses the same payload port as constructing the value.
 use super::*;
+
+// One port per parameter, including those absent from a given tag.
+// Never conflate the success and failure payloads of result.
+pub(super) fn multiple(
+    g: &mut Graph,
+    owner: usize,
+    name: &str,
+    items: &[Id],
+    provided: bool,
+) -> Id {
+    let args = g.port();
+    g.product(
+        args,
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| (Field::Index(i), v))
+            .collect(),
+        provided,
+    );
+    g.variant(
+        Head {
+            owner: Nominal::MultiEnum(owner),
+            name: name.into(),
+            layout: None,
+        },
+        args,
+        provided,
+    )
+}
 
 impl Source<'_, '_> {
     pub(super) fn initializer(
@@ -17,13 +47,13 @@ impl Source<'_, '_> {
         let Some((id, parts)) = catalog.error_binding(rhs, expected.as_ref()).ok()? else {
             return self.expr(rhs, now);
         };
-        let name = identifier(&parts[0]).ok()?;
+        let name = catalog.error_owner(id).to_owned();
         let (parent, arity) = catalog.family(&name, &parts[0])?;
         if arity > 1 {
             return None;
         }
         let input = catalog.error_input(id)?;
-        let value = match parts.get(2) {
+        let value = match effects::Catalog::error_args(&parts).first() {
             None if catalog.nullary(id) => self.g.literal(Bound::UNIT),
             Some(arg) if arg.kind() == K::CallTail && arg.first_child().is_none() => {
                 self.g.literal(Bound::UNIT)
@@ -60,7 +90,7 @@ impl Source<'_, '_> {
         let mut owner = None;
         let mut covered = std::collections::HashSet::new();
         let mut wildcard = false;
-        let item = self.g.port();
+        let mut items = Vec::new();
         let result = self.g.port();
         let value = self.expr(subject, now)?;
         let mut join = None;
@@ -80,25 +110,31 @@ impl Source<'_, '_> {
             }
             let pat = case_table::constructor(types, &pattern, body, owner).ok()?;
             if owner.is_none() {
-                if types.layout(pat.owner).0 != 1 {
+                let arity = types.layout(pat.owner).0;
+                if arity == 0 {
                     return None;
                 }
-                let name = types.enum_name(pat.owner).into();
-                let expected = self.g.variant(
-                    Head {
-                        owner: Nominal::Enum(pat.owner),
-                        layout: None,
-                        name,
-                    },
-                    item,
-                    false,
-                );
+                items = (0..arity).map(|_| self.g.port()).collect();
+                let name = types.enum_name(pat.owner);
+                let expected = if arity == 1 {
+                    self.g.variant(
+                        Head {
+                            owner: Nominal::Enum(pat.owner),
+                            layout: None,
+                            name: name.into(),
+                        },
+                        items[0],
+                        false,
+                    )
+                } else {
+                    multiple(self.g, pat.owner, name, &items, false)
+                };
                 self.g.flow(value, expected);
                 owner = Some(pat.owner);
             }
             let mut scope = self.params.clone();
             if let Some(binding) = pat.binder {
-                scope.insert(binding, item);
+                scope.insert(binding, *items.get(pat.field?)?);
             }
             let mut nested = self.scoped(&scope);
             if let Some(test) = guard {
@@ -121,8 +157,18 @@ impl Source<'_, '_> {
 
     pub(super) fn constructor(&mut self, key: crate::effect::nominal::Key) -> Option<Id> {
         let types = &self.d.types;
-        if types.layout(key.owner).0 != 1 {
+        let (arity, layout) = types.layout(key.owner);
+        if arity == 0 {
             return None;
+        }
+        if arity > 1 {
+            let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
+            let out = multiple(self.g, key.owner, types.enum_name(key.owner), &items, true);
+            if let Some(idx) = layout[key.tag] {
+                let row = self.g.row();
+                return Some(self.g.arrow(items[idx], out, row));
+            }
+            return Some(out);
         }
         let head = Head {
             owner: Nominal::Enum(key.owner),

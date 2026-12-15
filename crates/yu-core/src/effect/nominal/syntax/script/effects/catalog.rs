@@ -15,6 +15,7 @@ pub(in super::super) struct Catalog {
     // declaration with the same spelling is an ordinary effect.
     pub(in super::super) writer: Option<usize>,
     clock: Option<usize>,
+    pub(super) files: HashMap<usize, HostOp>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -56,7 +57,12 @@ impl Ty {
         use rows::{Bound, Payload};
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
-            Self::Record(id, _) => Some(Payload::Record(id)),
+            Self::Record(id, _) | Self::Path(id) => Some(Payload::Record(id)),
+            Self::IoResult(op) => Some(Payload::IoResult(if op == FileOp::Load {
+                Bound::scalar(Base::Str)
+            } else {
+                Bound::UNIT
+            })),
             Self::List(b) => Some(Payload::List(Bound::scalar(b))),
             Self::Unit => Some(Payload::Scalar(Bound::UNIT)),
             Self::Scalar(b) => Some(Payload::Scalar(Bound::scalar(b))),
@@ -121,6 +127,9 @@ impl Catalog {
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
+        if qualified == "std::io::file::file" && ops.len() == 2 {
+            return Ok(());
+        }
         if qualified == "std::time::clock"
             && ops.len() == 1
             && let Some(&id) = ops.get("now")
@@ -143,7 +152,7 @@ impl Catalog {
         } else if self.clock == Some(operation) {
             Some(HostOp::Clock)
         } else {
-            None
+            self.files.get(&operation).copied()
         }
     }
 
@@ -221,12 +230,14 @@ impl Catalog {
             let result = one(&arrow, K::TypeExpression)?;
             let mut fields = result.children().peekable();
             let result_arg = fields.next_if(Ty::argument);
-            if fields.next().is_some() {
-                return Err(unsupported(&result));
-            }
+            let extra = fields.next();
             // A closed one-field record uses one VM slot. Its nominal head
             // remains part of both the reply and the type of k's argument.
-            let output = if let Some((path, attached)) = module
+            let output = if types.path_layout.is_some() {
+                Ty::IoResult(file::signature(&result)?)
+            } else if extra.is_some() {
+                return Err(unsupported(&result));
+            } else if let Some((path, attached)) = module
                 && result_arg.is_none()
                 && let Ok(name) = identifier(&result)
                 && let Some(layout) = attached.layouts.get(&format!("{path}::{name}"))
@@ -403,7 +414,13 @@ impl Catalog {
         }
         // Short names are safe only when lookup reaches the same declaration.
         let short = owner.rsplit("::").next()?;
-        let label = if self.family(short, site)?.0 == sig.mark.parent {
+        let label = if self
+            .names
+            .get(short)
+            .copied()
+            .or_else(|| self.family(short, site))
+            .is_some_and(|(id, _)| id == sig.mark.parent)
+        {
             short
         } else {
             owner
@@ -739,6 +756,11 @@ impl Ty {
         let name = identifier(ty)?;
         if types.aliases.canonical(&name) == "unit" {
             return Ok(Ty::Unit);
+        }
+        if name == "path"
+            && let Some(id) = types.path_layout
+        {
+            return Ok(Self::Path(id));
         }
         if name == "never" {
             return Ok(Ty::Never);

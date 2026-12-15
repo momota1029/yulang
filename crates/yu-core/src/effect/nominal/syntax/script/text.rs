@@ -189,10 +189,31 @@ impl Driver<'_> {
         if self.bundled.loaded.contains_key(path) {
             return Ok(());
         }
+        let files = matches!(module, Module::File);
         let root = self.lib.bundled(module)?;
         self.bundled.loaded.insert(path, root.clone());
+        let mut scope = super::super::declarations::Scope::default();
+        if files {
+            self.load_library("std::text::bytes")?;
+            self.load_library("std::text::path")?;
+            scope.path_layout = Some(
+                self.attached
+                    .layouts
+                    .get("std::text::path::path")
+                    .ok_or_else(|| unsupported(&root))?
+                    .id,
+            );
+        }
         for item in root.children() {
             match item.kind() {
+                K::ErrorDeclaration => {
+                    self.effects.catalog.error_decl_in(
+                        &item,
+                        &scope,
+                        self.lib.exports.acts.len(),
+                        format!("{path}::{}", identifier(&item)?),
+                    )?;
+                }
                 K::BindingStatement => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
                     if !exports::public(&item) {
@@ -255,11 +276,14 @@ impl Driver<'_> {
                 K::ActDeclaration if tokens(&item).any(|t| t.text() == "host") => {
                     self.effects.catalog.host_act(
                         &item,
-                        &self.types,
+                        &scope,
                         self.lib.exports.acts.len(),
                         path,
                         &self.attached,
                     )?;
+                    if files {
+                        self.prepare_file(&item)?;
+                    }
                 }
                 K::StructDeclaration => {
                     let key = format!("{path}::{}", identifier(&item)?);
@@ -271,6 +295,21 @@ impl Driver<'_> {
             }
         }
         Ok(())
+    }
+
+    // Host operation identities and short row names depend on the
+    // declarations in this image. Infer after collecting local acts.
+    pub(super) fn infer_host_wrappers(&mut self) -> Check<()> {
+        let Some(exports) = self.bundled.exports.get("std::io::file") else {
+            return Ok(());
+        };
+        let mut group = exports
+            .values()
+            .filter_map(Data::row_definition)
+            .cloned()
+            .collect::<Vec<_>>();
+        group.sort_by_key(|f| f.body.text_range().start());
+        self.infer_rows(&mut group)
     }
 
     pub(super) fn library_structure(&self, owner: &str, name: &str, site: &Node) -> Option<String> {

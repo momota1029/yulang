@@ -1,0 +1,25 @@
+pub error io_err:
+    not_found path
+    denied path
+    invalid_path path
+    failed path str
+
+pub host act file:
+    pub load: path -> result str io_err
+    pub store: (path, str) -> result unit io_err
+
+pub read_text(path: std::text::path::path): str =
+    case std::io::file::file::load path:
+        result::ok value -> value
+        result::err failure -> failure.throw
+
+pub write_text(path: std::text::path::path, text: str): unit =
+    case std::io::file::file::store (path, text):
+        result::ok value -> value
+        result::err failure -> failure.throw
+
+pub text_with(path: std::text::path::path, f) =
+    my initial = std::io::file::read_text path
+    my (result, final) = f initial
+    std::io::file::write_text path final
+    result

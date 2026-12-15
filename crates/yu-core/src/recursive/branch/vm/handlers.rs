@@ -84,7 +84,31 @@ pub(crate) struct Clause {
 pub(crate) enum HostOp {
     Write,
     Clock,
+    File(FileOp, [usize; 5]),
+    Raise(&'static str),
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum FileOp {
+    Load,
+    Store,
+}
+
+pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", "failed"];
+
+pub(crate) enum RequestKind<'a> {
+    Clock,
+    File {
+        path: &'a [super::Value],
+        text: Option<&'a str>,
+    },
+    Raise(&'static str),
+}
+pub(crate) enum Response {
+    Clock(num_bigint::BigInt),
+    File(std::io::Result<Option<Arc<str>>>),
+}
+type Provider<'a> = dyn FnMut(usize, RequestKind<'_>) -> Option<Response> + 'a;
 
 #[derive(Clone)]
 pub(crate) struct Send {
@@ -241,6 +265,18 @@ impl Op {
                                         })
                                 })
                         }
+                        Some(HostOp::Raise(_)) => q.reply.is_none() && q.payload.is_some(),
+                        Some(HostOp::File(op, tags)) => {
+                            q.payload.is_some_and(|i| {
+                                kind(i)
+                                    == if op == FileOp::Load {
+                                        Kind::List
+                                    } else {
+                                        Kind::Closure
+                                    }
+                            }) && q.reply.is_some_and(|i| kind(i) == Kind::Closure)
+                                && op.valid(tags, pc, steps, mask, kind)
+                        }
                         Some(HostOp::Clock) => {
                             q.payload.is_none()
                                 && q.reply.is_some_and(|i| {
@@ -317,7 +353,7 @@ impl Op {
 
 pub(super) struct Runtime<'a> {
     frames: Stack<Frame>,
-    clock: &'a mut dyn FnMut(usize) -> Option<num_bigint::BigInt>,
+    provider: &'a mut Provider<'a>,
 }
 
 #[derive(Clone, Default)]
@@ -464,10 +500,10 @@ impl Request {
 }
 
 impl<'a> Runtime<'a> {
-    pub(super) fn new(clock: &'a mut dyn FnMut(usize) -> Option<num_bigint::BigInt>) -> Self {
+    pub(super) fn new(provider: &'a mut Provider<'a>) -> Self {
         Self {
             frames: Stack::default(),
-            clock,
+            provider,
         }
     }
 
@@ -759,8 +795,22 @@ impl<'a> Runtime<'a> {
                 }
                 match host {
                     HostOp::Write => publish(None, &request.payload.as_ref()?.atom()?.value)?,
+                    HostOp::Raise(label) => {
+                        (self.provider)(request.send, RequestKind::Raise(label));
+                        return None;
+                    }
+                    HostOp::File(op, tags) => {
+                        let answer = op.reply(tags, request.payload.as_ref()?, |request_kind| {
+                            (self.provider)(request.send, request_kind)
+                        })?;
+                        put(q.reply, Some(answer), cells, choices)?;
+                    }
                     HostOp::Clock => {
-                        let nanos = (self.clock)(request.send)?;
+                        let Response::Clock(nanos) =
+                            (self.provider)(request.send, RequestKind::Clock)?
+                        else {
+                            return None;
+                        };
                         put(
                             q.reply,
                             Some(Slot::scalar(super::Value::Num(nanos))),

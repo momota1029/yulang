@@ -188,6 +188,7 @@ enum Ty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Nominal {
     Enum(usize),
+    MultiEnum(usize),
     Error { parent: u64, unary: bool },
     Struct { id: usize, unary: bool },
     Projected(usize),
@@ -323,6 +324,7 @@ pub(super) enum Payload {
     List(Bound),
     Packet(usize),
     Record(usize),
+    IoResult(Bound),
     Local(usize),
     Parameter(usize),
 }

@@ -61,6 +61,7 @@ struct Bundled {
     list: OnceLock<rowan::GreenNode>,
     int: OnceLock<rowan::GreenNode>,
     range: OnceLock<rowan::GreenNode>,
+    file: OnceLock<rowan::GreenNode>,
     time: OnceLock<rowan::GreenNode>,
     opt: OnceLock<rowan::GreenNode>,
 }
@@ -81,6 +82,7 @@ pub(super) enum Module {
     List,
     Int,
     Range,
+    File,
     Time,
     Opt,
 }
@@ -89,6 +91,7 @@ impl Module {
     pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
         match path {
             "std::control::nondet" => Some(("std::control::nondet", Self::Nondet)),
+            "std::io::file" => Some(("std::io::file", Self::File)),
             "std::time" => Some(("std::time", Self::Time)),
             "std::int" => Some(("std::int", Self::Int)),
             "std::data::range" => Some(("std::data::range", Self::Range)),
@@ -310,6 +313,10 @@ impl Prelude {
             Module::Opt => (
                 &self.modules.opt,
                 include_str!("../../../../../../lib/std/data/opt.yu"),
+            ),
+            Module::File => (
+                &self.modules.file,
+                include_str!("../../../../../../lib/std/io/file.yu"),
             ),
             Module::Time => (
                 &self.modules.time,

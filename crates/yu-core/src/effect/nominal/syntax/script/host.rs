@@ -1,6 +1,7 @@
 //! Terminal interpreters for bundled host acts. An unsupported host
 //! still runs pure code, user handlers and their continuations.
 use super::*;
+use crate::recursive::branch::handlers::{RequestKind, Response};
 use num_bigint::BigInt;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,7 +19,32 @@ impl Host {
         }
     }
 
-    pub(super) fn now(self) -> Option<BigInt> {
+    pub(super) fn serve(
+        self,
+        request: RequestKind<'_>,
+        site: Option<&Location>,
+    ) -> Result<Response, RunError> {
+        match request {
+            RequestKind::Clock => self
+                .now()
+                .map(Response::Clock)
+                .ok_or_else(|| unavailable("std::time::clock", site)),
+            RequestKind::File { path, text } => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self == Host::Native {
+                    return Ok(Response::File(file(path, text)));
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (path, text);
+                Err(unavailable("std::io::file::file", site))
+            }
+            RequestKind::Raise(label) => Err(RunError::Abort(
+                format!("unhandled std::io::file::io_err::{label}").into(),
+            )),
+        }
+    }
+
+    fn now(self) -> Option<BigInt> {
         #[cfg(not(target_arch = "wasm32"))]
         if self == Host::Native {
             use std::time::{SystemTime, UNIX_EPOCH};
@@ -98,4 +124,28 @@ pub(super) fn unavailable(capability: &str, site: Option<&Location>) -> RunError
         message.push_str(&format!("\nnote: application occurs here\n{call}"));
     }
     RunError::Abort(message.into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn file(path: &[Value], text: Option<&str>) -> io::Result<Option<Arc<str>>> {
+    use std::{fs, path::PathBuf};
+    let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
+    let bytes = path
+        .iter()
+        .map(|v| match v {
+            Value::Num(n) => u8::try_from(n).map_err(|_| invalid()),
+            _ => Err(invalid()),
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    #[cfg(unix)]
+    let path = {
+        use std::os::unix::ffi::OsStringExt;
+        PathBuf::from(std::ffi::OsString::from_vec(bytes))
+    };
+    #[cfg(not(unix))]
+    let path = PathBuf::from(String::from_utf8(bytes).map_err(|_| invalid())?);
+    match text {
+        None => fs::read_to_string(path).map(|s| Some(s.into())),
+        Some(text) => fs::write(path, text).map(|()| None),
+    }
 }

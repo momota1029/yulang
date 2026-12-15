@@ -6,7 +6,7 @@ use crate::{
     effect::{Mark, call::Permission},
     recursive::branch::{
         Rational,
-        handlers::{After, Clause, Code, HostOp, Op as Control, Send},
+        handlers::{After, Clause, Code, FileOp, HostOp, Op as Control, Send},
     },
 };
 use registers::ScalarTag;
@@ -20,6 +20,7 @@ mod emit;
 mod errors;
 pub(super) use errors::Tag;
 mod escape;
+mod file;
 mod fresh;
 mod graph;
 mod late;
@@ -47,8 +48,9 @@ pub(super) struct Effects {
     #[cfg(test)]
     pub(super) packets: Vec<attached::table::Packet>,
     pub catalog: Catalog,
+    file: file::Replies,
     pub intercept_output: bool,
-    pub clock_sites: HashMap<usize, host::Location>,
+    pub host_sites: HashMap<usize, host::Location>,
     ports: ports::Ports,
     pub(super) next_local: usize,
     pub(super) crossings: usize,
@@ -87,6 +89,8 @@ struct Occurrence {
 enum Ty {
     Packet(usize),
     Record(usize, Base),
+    Path(usize),
+    IoResult(FileOp),
     Local(usize),
     Param(usize),
     Unit,
@@ -187,6 +191,8 @@ impl Driver<'_> {
 
     fn fresh_port(&mut self, ty: Ty) -> Port {
         let base = match ty {
+            Ty::Path(_) => Base::Int,
+            Ty::IoResult(op) => return self.file_reply(op),
             Ty::Packet(_) => unreachable!("packet layouts are selected from visible sends"),
             Ty::Never => return Port::Never,
             Ty::Param(_) => return Port::Pending(self.pending(lists::center(&[]))),
@@ -194,7 +200,7 @@ impl Driver<'_> {
             Ty::Scalar(b) | Ty::List(b) | Ty::Record(_, b) => b,
         };
         let example = Expr::Literal(Self::filler(base));
-        if matches!(ty, Ty::List(_)) {
+        if matches!(ty, Ty::List(_) | Ty::Path(_)) {
             let i = self.list_slot(example);
             self.list_writers.insert(i, lists::Writer::Fixed(base));
             Port::Sequence(i)
@@ -252,6 +258,8 @@ impl Driver<'_> {
             return Ok(Port::Never);
         }
         match ty {
+            Ty::Path(_) => self.path_input(value, site),
+            Ty::IoResult(op) => self.file_answer(op, value, site),
             Ty::Packet(id) => self.packet(id, value, site),
             Ty::Record(id, base) => {
                 let Data::Record(Some(owner), fields) = value else {
@@ -381,9 +389,9 @@ impl Driver<'_> {
                 hidden
             }
         };
-        if host == Some(HostOp::Clock) {
+        if matches!(host, Some(HostOp::Clock | HostOp::File(..))) {
             self.effects
-                .clock_sites
+                .host_sites
                 .insert(self.steps.len(), host::Location::at(site));
         }
         self.emit_control(Control::Perform(Send {
@@ -590,6 +598,7 @@ impl Port {
                 _ => Data::unit(),
             },
             Self::Never => Data::Never(None),
+            Self::Sequence(i) if matches!(ty, Some(Ty::Path(_))) => file::path(i),
             Self::Sequence(i) => Data::Sequence(i),
             Self::Pending(i) => Data::Pending(i),
             Self::Closure(i) => Data::Closure(i),

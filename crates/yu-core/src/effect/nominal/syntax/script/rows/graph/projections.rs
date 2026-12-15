@@ -16,6 +16,11 @@ impl Graph {
         );
     }
 
+    pub(in super::super) fn error_owner(&self, source: Id) -> Option<&str> {
+        let (head, _) = self.variants.get(&source)?;
+        matches!(head.owner, Nominal::Error { unary: false, .. }).then_some(&head.name)
+    }
+
     pub(in super::super) fn declared_owner(&self, source: Id) -> Option<&str> {
         let (head, _) = self.variants.get(&source)?;
         head.layout.as_ref()?;

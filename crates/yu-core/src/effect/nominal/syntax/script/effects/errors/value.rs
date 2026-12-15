@@ -27,6 +27,8 @@ impl Catalog {
         let [head, member, args @ ..] = nodes else {
             return Ok(None);
         };
+        let n = args.iter().take_while(|a| a.kind() == K::PathTail).count();
+        let (path, args) = args.split_at(n);
         if head.kind() != K::IdentifierExpression
             || member.kind() != K::PathTail
             || args.len() > 1
@@ -39,19 +41,30 @@ impl Catalog {
         {
             return Ok(None);
         }
-        let name = identifier(head)?;
+        let (name, member) =
+            linked::member(identifier(head)?, member.clone(), path.iter().cloned())?;
         if !self.errors.families.contains_key(&name)
             || expected.is_some_and(|ty| !identifier(ty).is_ok_and(|x| x == name || x == "_"))
         {
             return Ok(None);
         }
-        let label = identifier(member)?;
+        let label = identifier(&member)?;
         if matches!(label.as_str(), "wrap" | "up") {
             return Ok(None);
         }
         self.operation(&name, &label, head)
     }
 
+    pub(in super::super::super) fn error_owner(&self, id: usize) -> &str {
+        &self.errors.variants[&id].owner
+    }
+    pub(in super::super::super) fn error_args(nodes: &[Node]) -> &[Node] {
+        let n = nodes[1..]
+            .iter()
+            .take_while(|a| a.kind() == K::PathTail)
+            .count();
+        &nodes[n + 1..]
+    }
     pub(in super::super::super) fn error_input(&self, id: usize) -> Option<rows::Payload> {
         self.ops.get(id)?.input.payload()
     }
@@ -81,7 +94,7 @@ impl Driver<'_> {
         expected: Option<&Node>,
     ) -> Check<Data> {
         if let Some((id, nodes)) = self.effects.catalog.error_binding(body, expected)? {
-            return self.construct_error(env, body, id, &nodes[2..]);
+            return self.construct_error(env, body, id, Catalog::error_args(&nodes));
         }
         self.expr(env, body)
     }
@@ -102,7 +115,8 @@ impl Driver<'_> {
         let Some(id) = self.effects.catalog.error_value(nodes, None)? else {
             return Ok(None);
         };
-        self.construct_error(env, site, id, &nodes[2..]).map(Some)
+        self.construct_error(env, site, id, Catalog::error_args(nodes))
+            .map(Some)
     }
 
     fn construct_error(
@@ -336,7 +350,7 @@ impl Driver<'_> {
         let mut wild = false;
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
-            let mut fields = pat.children();
+            let mut fields = pat.children().peekable();
             let head = fields
                 .next()
                 .filter(|n| n.kind() == K::IdentifierPattern)
@@ -344,10 +358,15 @@ impl Driver<'_> {
             let first = identifier(&head)?;
             let mut next = fields.next();
             let key = if let Some(path) = next.as_ref().filter(|n| n.kind() == K::PatternPathTail) {
-                if first != owner {
+                let (family, last) = linked::member(
+                    first,
+                    path.clone(),
+                    std::iter::from_fn(|| fields.next_if(|n| n.kind() == K::PatternPathTail)),
+                )?;
+                if family != owner {
                     return Err(error(&pat, Cause::WrongEnum));
                 }
-                let key = identifier(path)?;
+                let key = identifier(&last)?;
                 next = fields.next();
                 key
             } else if first == "_" && next.is_none() {

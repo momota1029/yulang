@@ -276,7 +276,7 @@ impl Program {
         &self,
         steps: &[Step],
         depth: usize,
-        mut clock: impl FnMut(usize) -> Option<num_bigint::BigInt>,
+        mut provider: impl FnMut(usize, handlers::RequestKind<'_>) -> Option<handlers::Response>,
         mut publish: impl FnMut(Option<usize>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
         if depth == 0 {
@@ -289,7 +289,7 @@ impl Program {
             .stack
             .resize(exe.0.initializers, Slot::scalar(Value::Bit(false)));
         let mut choices = choices::Choices::default();
-        let mut handlers = handlers::Runtime::new(&mut clock);
+        let mut handlers = handlers::Runtime::new(&mut provider);
         let mut walks = lists::Walks::default();
         let mut pc = 0;
         while let Some(step) = steps.get(pc) {

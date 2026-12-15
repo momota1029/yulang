@@ -176,7 +176,9 @@ impl Driver<'_> {
         if let Some(slot) = self.before_arguments(&f, false) {
             return self.invoke_targets(slot, env, &f, tail, effects::Invocation::Single(node));
         }
-        let arg = if let Some(ann) = f.computation(0) {
+        let arg = if matches!(f, Data::Symbol(Tag::Err, None)) {
+            self.error_constructor(env, &node, None)?.protected(env)
+        } else if let Some(ann) = f.computation(0) {
             self.defer_argument(env, node, &ann)?
         } else {
             self.argument_value(env, node)?

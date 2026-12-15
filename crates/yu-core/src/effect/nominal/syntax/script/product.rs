@@ -329,6 +329,14 @@ impl Driver<'_> {
                 {
                     return self.bind(env, &inner, arg, site);
                 }
+                // A non-returning RHS is below every tuple type. Keep
+                // checking the suffix with bottom at each projection.
+                if matches!(arg, Data::Never(_)) {
+                    for child in first.children() {
+                        self.bind(env, &child, arg.clone(), site)?;
+                    }
+                    return Ok(());
+                }
                 let Data::Tuple(items) = arg else {
                     return Err(mismatch(site));
                 };

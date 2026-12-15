@@ -454,6 +454,9 @@ impl Loader<'_> {
             d
         };
         let source = self.lib.surface(text.into()).map_err(locate)?;
+        if source.files {
+            self.link.libraries.insert("std::io::file");
+        }
         if source.time {
             self.link.libraries.insert("std::time");
         }

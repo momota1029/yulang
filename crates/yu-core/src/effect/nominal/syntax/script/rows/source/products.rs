@@ -11,12 +11,12 @@ pub(super) fn annotate(
     input: bool,
 ) -> Option<()> {
     let signature = effects::packet::Payload::product(&group, d.types_at(&group)).ok()?;
-    columns(g, id, &signature, Mode::Annotation)?;
+    columns(d, g, id, &signature, Mode::Annotation)?;
     if input {
         // The body must admit every well-typed value, including all
         // combinations of missing fields at each level.
         let sample = g.port();
-        shape(g, sample, &signature, true)?;
+        shape(d, g, sample, &signature, true)?;
         g.flow(sample, id);
     }
     Some(())
@@ -25,12 +25,14 @@ pub(super) fn annotate(
 // Senders must supply every required path. A handler may assume only
 // the declared shape, including when the syntactic arm has no sender.
 pub(super) fn shape(
+    d: &Driver<'_>,
     g: &mut Graph,
     id: Id,
     signature: &effects::packet::Payload,
     provided: bool,
 ) -> Option<()> {
     columns(
+        d,
         g,
         id,
         signature,
@@ -53,7 +55,11 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
     match ty {
         Payload::Scalar(b) => g.annotate(id, b),
         Payload::List(item) => g.pin_list(id, item, provided),
-        Payload::Packet(_) | Payload::Record(_) | Payload::Local(_) | Payload::Parameter(_) => {
+        Payload::Packet(_)
+        | Payload::Record(_)
+        | Payload::IoResult(_)
+        | Payload::Local(_)
+        | Payload::Parameter(_) => {
             return None;
         }
     }
@@ -73,11 +79,33 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
             g.pin_list(id, item, provided);
             Some(id)
         }
-        Payload::Packet(_) | Payload::Record(_) | Payload::Local(_) | Payload::Parameter(_) => None,
+        Payload::Packet(_)
+        | Payload::Record(_)
+        | Payload::IoResult(_)
+        | Payload::Local(_)
+        | Payload::Parameter(_) => None,
     }
 }
 
-fn columns(g: &mut Graph, id: Id, signature: &effects::packet::Payload, mode: Mode) -> Option<()> {
+pub(super) fn nominal(d: &Driver<'_>, g: &mut Graph, id: usize, provided: bool) -> Option<Id> {
+    let (name, layout) = d.attached.layouts.iter().find(|(_, l)| l.id == id)?;
+    let head = Head {
+        owner: Nominal::Projected(id),
+        name: name.as_str().into(),
+        layout: Some(layout.clone()),
+    };
+    let args = g.port();
+    g.product(args, Product::new(), provided);
+    Some(g.variant(head, args, provided))
+}
+
+fn columns(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    id: Id,
+    signature: &effects::packet::Payload,
+    mode: Mode,
+) -> Option<()> {
     use effects::packet::{Column, Payload};
     let provided = matches!(mode, Mode::Provided);
     let mut fields = Product::new();
@@ -87,14 +115,17 @@ fn columns(g: &mut Graph, id: Id, signature: &effects::packet::Payload, mode: Mo
         }
         let item = if let Some(nested) = col.nested() {
             let port = g.port();
-            columns(g, port, nested, mode)?;
+            columns(d, g, port, nested, mode)?;
             port
         } else if matches!(mode, Mode::Annotation) {
             let port = g.port();
             annotate_leaf(g, port, col.leaf()?, false)?;
             port
         } else {
-            leaf(g, col.leaf()?, provided)?
+            match col.leaf()? {
+                super::Payload::Record(layout) => nominal(d, g, layout, provided)?,
+                other => leaf(g, other, provided)?,
+            }
         };
         fields.insert(key, item);
         Some(())
