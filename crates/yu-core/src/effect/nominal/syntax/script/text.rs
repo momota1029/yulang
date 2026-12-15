@@ -49,9 +49,14 @@ impl Modules {
         })
     }
 
+    pub(super) fn console_value(&self, name: &str, site: &Node) -> Option<&Data> {
+        let value = self.qualified(CONSOLE, name)?;
+        self.in_console(site).then_some(value)
+    }
+
     pub(super) fn local(&self, name: &str, site: &Node) -> Option<&Data> {
-        if self.in_console(site) {
-            return self.qualified(CONSOLE, name);
+        if let Some(value) = self.console_value(name, site) {
+            return Some(value);
         }
         if self.loaded.is_empty() {
             return None;
