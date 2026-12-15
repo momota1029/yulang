@@ -1,14 +1,12 @@
 //! Project only linear value blocks and sums of wrapped resumptions.
 //! Read the PC, register numbers and scalar instructions from the
 //! checked image, independently of the source expression.
-use crate::effect::nominal::syntax::script::{Event, Flow, Script};
+use crate::effect::nominal::syntax::script::{Event, Script};
 use crate::recursive::branch::{Image, Program, Step, handlers::Op};
 type Key = (u64, u64);
 
 pub(super) fn script(s: &Script, keys: &[Key]) -> (String, String) {
-    let Flow::Control { steps, publish } = &s.flow else {
-        panic!("missing control")
-    };
+    let (steps, publish) = (&s.steps, &s.publish);
     let Step::Handler(op) = &steps[0] else {
         panic!("missing delimiter")
     };

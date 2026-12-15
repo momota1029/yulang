@@ -1,7 +1,6 @@
 //! Check open integer method bodies and actual VM argument moves.
 //! Use the VM answer as the RHS of a separate kernel computation.
 use super::*;
-use crate::effect::nominal::syntax::script::Flow;
 use crate::recursive::branch::{Step, handlers::Op};
 use std::fmt::Write;
 
@@ -120,9 +119,7 @@ theorem vm{i} : {observer} (run (program table{i}) {depth} 0 (7,{n})) = some {an
             depth = n + 1
         )
         .unwrap();
-        let Flow::Control { steps, publish } = &script.flow else {
-            panic!("control steps")
-        };
+        let (steps, publish) = (&script.steps, &script.publish);
         let mut count = 0;
         for (pc, step) in steps.iter().enumerate() {
             let (first, limit, args) = match step {

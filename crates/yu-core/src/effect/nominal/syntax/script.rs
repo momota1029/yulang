@@ -17,7 +17,7 @@ pub(super) use attached::fold_contract;
 pub(super) use attached::num_contract;
 mod bindings;
 mod centers;
-pub(super) mod console;
+mod console;
 mod control;
 mod effects;
 mod host;
@@ -57,17 +57,10 @@ pub struct Script {
     method_reports: Vec<Box<str>>,
     schemes: Vec<(String, Arc<Scheme>)>,
     code: Program,
-    flow: Flow,
+    steps: Vec<Step>,
+    publish: Vec<Event>,
     words: Option<WordPlan>,
     host_sites: HashMap<usize, host::Location>,
-}
-
-enum Flow {
-    Ordered(Vec<console::Observation>),
-    Control {
-        steps: Vec<Step>,
-        publish: Vec<Event>,
-    },
 }
 
 #[derive(Debug)]
@@ -86,15 +79,12 @@ fn display(value: &Value) -> String {
 }
 
 impl Script {
-    fn new(code: Program, flow: Flow) -> Self {
-        let steps = match &flow {
-            Flow::Ordered(_) => &[][..],
-            Flow::Control { steps, .. } => steps.as_slice(),
-        };
-        let words = WordPlan::prepare(&code, steps);
+    fn new(code: Program, steps: Vec<Step>, publish: Vec<Event>) -> Self {
+        let words = WordPlan::prepare(&code, &steps);
         Self {
             code,
-            flow,
+            steps,
+            publish,
             words,
             schemes: Vec::new(),
             host_sites: HashMap::new(),
@@ -113,10 +103,7 @@ impl Script {
     }
 
     pub fn control_words(&self) -> usize {
-        match &self.flow {
-            Flow::Ordered(_) => self.code.initializer_count(),
-            Flow::Control { steps, .. } => steps.len(),
-        }
+        self.steps.len()
     }
 
     /// Run the complete checked image. No I/O occurs while specializing.
@@ -135,84 +122,49 @@ impl Script {
         let mut roots = Vec::new();
         let mut failure = None;
         let mut terminal_failure = None;
-        let result = match &self.flow {
-            Flow::Ordered(observed) => {
-                let mut next = observed.iter().peekable();
-                let mut emit = |index, tag: Option<crate::effect::nominal::Key>, value: &Value| {
-                    if let Some(event) = next.next_if(|e| e.index() == index) {
-                        if matches!(event, console::Observation::Write(_)) {
-                            let Value::Text(s) = value else { return None };
-                            if let Err(e) = host.write(out, s) {
-                                failure = Some(e);
-                                return None;
-                            }
-                            roots.push("()".to_owned());
-                            return Some(());
-                        }
-                        roots.push(if let Some(key) = tag {
-                            let layout = self.code.image().layout(key.owner)?;
-                            let (variant, port) = layout.variants.get(key.tag)?;
-                            if *port == 0 {
-                                format!("{}::{variant}", layout.name)
-                            } else {
-                                format!("{}::{variant} {}", layout.name, display(value))
-                            }
-                        } else {
-                            display(value)
-                        });
+        let steps = &self.steps;
+        let publish = &self.publish;
+        let mut emit = |index: Option<usize>, value: &Value| {
+            let event = match index {
+                Some(i) => publish.get(i)?,
+                None => &Event::Write,
+            };
+            match event {
+                Event::Pending(_) => return None,
+                Event::Private | Event::List | Event::Opaque(_) => (),
+                Event::Root => roots.push(value.to_string()),
+                Event::ScalarRoot => roots.push(display(value)),
+                Event::Write => {
+                    let Value::Text(s) = value else { return None };
+                    if let Err(e) = host.write(out, s) {
+                        failure = Some(e);
+                        return None;
                     }
-                    Some(())
-                };
-                if let Some(words) = &self.words {
-                    words.run(&self.code, None, depth, |_| true, |i, v| emit(i, None, v))
-                } else {
-                    self.code.observe(depth, emit)
                 }
             }
-            Flow::Control { steps, publish } => {
-                let mut emit = |index: Option<usize>, value: &Value| {
-                    let event = match index {
-                        Some(i) => publish.get(i)?,
-                        None => &Event::Write,
-                    };
-                    match event {
-                        Event::Pending(_) => return None,
-                        Event::Private | Event::List | Event::Opaque(_) => (),
-                        Event::Root => roots.push(value.to_string()),
-                        Event::ScalarRoot => roots.push(display(value)),
-                        Event::Write => {
-                            let Value::Text(s) = value else { return None };
-                            if let Err(e) = host.write(out, s) {
-                                failure = Some(e);
-                                return None;
-                            }
-                        }
+            Some(())
+        };
+        let result = if let Some(words) = &self.words {
+            words.run(
+                &self.code,
+                steps,
+                depth,
+                |i| !matches!(publish[i], Event::Private | Event::List | Event::Opaque(_)),
+                |i, v| emit(Some(i), v),
+            )
+        } else {
+            self.code.run_script(
+                steps,
+                depth,
+                |pc, request| match host.serve(request, self.host_sites.get(&pc)) {
+                    Ok(value) => Some(value),
+                    Err(e) => {
+                        terminal_failure = Some(e);
+                        None
                     }
-                    Some(())
-                };
-                if let Some(words) = &self.words {
-                    words.run(
-                        &self.code,
-                        Some(steps),
-                        depth,
-                        |i| !matches!(publish[i], Event::Private | Event::List | Event::Opaque(_)),
-                        |i, v| emit(Some(i), v),
-                    )
-                } else {
-                    self.code.run_script(
-                        steps,
-                        depth,
-                        |pc, request| match host.serve(request, self.host_sites.get(&pc)) {
-                            Ok(value) => Some(value),
-                            Err(e) => {
-                                terminal_failure = Some(e);
-                                None
-                            }
-                        },
-                        emit,
-                    )
-                }
-            }
+                },
+                emit,
+            )
         };
         if let Some(e) = terminal_failure {
             return Err(e);
@@ -260,7 +212,7 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
         test: bool,
-        mut report: Option<&mut Types>,
+        report: Option<&mut Types>,
     ) -> Result<Script, Diagnostic> {
         let super::surface::Surface {
             root,
@@ -275,26 +227,6 @@ impl Prelude {
             .then(|| super::modules::Link::collect(self, &root, file, test))
             .transpose()?;
         let aliases = super::aliases::Aliases::collect(&root)?;
-        let mut schemes = Vec::new();
-        let unresolved = match self.ordered_program(
-            &root,
-            link.as_ref(),
-            &aliases,
-            report.as_deref_mut(),
-            &mut schemes,
-        ) {
-            Ok((code, roots)) => {
-                let mut script = Script::new(code, Flow::Ordered(roots));
-                script.schemes = schemes;
-                return Ok(script);
-            }
-            Err(Diagnostic {
-                cause: Cause::Unsupported(_),
-                ..
-            }) => None,
-            Err(e) if matches!(e.cause, Cause::Unknown(_)) => Some(e),
-            Err(e) => return Err(e),
-        };
         let mut d = self.driver()?;
         self.prepare_interfaces()?;
         d.effects.intercept_output = link.is_some();
@@ -349,15 +281,6 @@ impl Prelude {
             for path in &link.libraries {
                 d.load_library(path)?;
             }
-        }
-        if let Some(e) = unresolved
-            && let Cause::Unknown(id) = &e.cause
-            && d.globals.get(id).is_none()
-            && !self.escapes.handlers.contains_key(id)
-            && !self.exports.opens_constructor(id)
-            && !(d.link.is_some() && (d.implicit_namespace(id) || id == "std"))
-        {
-            return Err(e);
         }
         // The visible role and companion declarations belong to the entire
         // file. Runtime bindings still execute in their original order.
@@ -563,13 +486,7 @@ impl Prelude {
         if let Some(report) = report {
             exports::finish(report, exposed, &code);
         }
-        let mut script = Script::new(
-            code,
-            Flow::Control {
-                steps: d.steps,
-                publish: d.publish,
-            },
-        );
+        let mut script = Script::new(code, d.steps, d.publish);
         script.schemes = inferred;
         script.host_sites = d.effects.host_sites;
         #[cfg(test)]

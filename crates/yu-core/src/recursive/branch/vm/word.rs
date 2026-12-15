@@ -131,7 +131,7 @@ impl WordPlan {
     pub(crate) fn run(
         &self,
         program: &Program,
-        steps: Option<&[Step]>,
+        steps: &[Step],
         depth: usize,
         visible: impl Fn(usize) -> bool,
         mut publish: impl FnMut(usize, &Value) -> Option<()>,
@@ -165,19 +165,11 @@ impl WordPlan {
 impl Machine<'_> {
     fn start(
         &mut self,
-        steps: Option<&[Step]>,
+        steps: &[Step],
         depth: usize,
         emit: &mut impl FnMut(usize, &Word) -> Option<()>,
     ) -> Result<Word, Fault> {
         let first = self.image.public();
-        let Some(steps) = steps else {
-            for i in 0..self.image.initializers {
-                let v = self.eval(first + i, depth)?;
-                emit(i, &v).ok_or(Fault::Invalid)?;
-                self.cells[i] = v;
-            }
-            return self.eval(0, depth);
-        };
         let mut pc = 0;
         while let Some(step) = steps.get(pc) {
             pc += 1;

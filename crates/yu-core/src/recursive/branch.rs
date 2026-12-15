@@ -206,7 +206,7 @@ impl Program {
 
     /// Split the entry's initializers even in modules with no captures.
     /// Preserve their private addresses for source diagnostics.
-    #[cfg(feature = "syntax")]
+    #[cfg(all(feature = "syntax", test))]
     pub(crate) fn module(
         functions: Vec<Function>,
         bindings: &[Binding],
@@ -224,14 +224,6 @@ impl Program {
 
     pub fn signature(&self, i: usize) -> Option<Signature> {
         self.signatures.get(i)?.scalar()
-    }
-
-    #[cfg(feature = "syntax")]
-    pub(crate) fn named_result(&self, i: usize) -> Option<(usize, &[Signature])> {
-        let infer::Profile::Named(owner, columns) = self.signatures.get(i)? else {
-            return None;
-        };
-        Some((*owner, columns))
     }
 
     /// All columns share the same input bound. The first is private

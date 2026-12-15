@@ -547,7 +547,6 @@ impl Driver<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use super::super::super::Flow;
     use super::*;
 
     #[test]
@@ -557,9 +556,7 @@ mod tests {
             .unwrap()
             .compile_script(source.into())
             .unwrap();
-        let Flow::Control { steps, .. } = code.flow else {
-            panic!("missing handler")
-        };
+        let steps = code.steps;
         let entry = steps
             .iter()
             .find_map(|step| match step {
@@ -586,9 +583,7 @@ mod tests {
                 "act ask:\n    our get: () -> int\nmy h (a:[ask] _) = catch a: ask::get(), k -> {body}\nh (ask::get() + 3)"
             );
             let s = prelude.compile_script(text.into()).unwrap();
-            let Flow::Control { steps, .. } = s.flow else {
-                panic!("missing handler")
-            };
+            let steps = s.steps;
             let mode = steps.iter().find_map(|step| match step {
                 Step::Handler(op) => match op.as_ref() {
                     Control::Enter(h) => Some(h.snapshot),

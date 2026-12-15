@@ -186,7 +186,6 @@ impl Driver<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::Flow;
     use super::*;
 
     #[test]
@@ -196,9 +195,7 @@ mod tests {
             .unwrap()
             .compile_script(src.into())
             .unwrap();
-        let Flow::Control { steps, .. } = code.flow else {
-            panic!()
-        };
+        let steps = code.steps;
         let mut bodies = Vec::new();
         let mut calls = Vec::new();
         for (pc, step) in steps.iter().enumerate() {

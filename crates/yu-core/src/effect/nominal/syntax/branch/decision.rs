@@ -244,7 +244,6 @@ impl Prelude {
             other => other?,
         };
         let mut scope = Scope {
-            at: None,
             lib: self,
             types,
             layouts: HashMap::new(),

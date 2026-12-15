@@ -115,13 +115,6 @@ impl Plan {
     pub fn targets(&self) -> impl Iterator<Item = usize> + '_ {
         self.rows.iter().map(|r| r.target)
     }
-
-    #[cfg(feature = "syntax")]
-    pub(crate) fn payloads(&self) -> impl Iterator<Item = (usize, Option<usize>)> + '_ {
-        // Port zero holds the private discriminant. The other ports
-        // follow declaration order, unlike compact dispatch slots.
-        self.rows.iter().map(|r| (r.target, r.port.checked_sub(1)))
-    }
 }
 
 impl<A> Input<A> {

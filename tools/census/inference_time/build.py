@@ -30,8 +30,12 @@ def instrument(src, original):
     write(src / "census_probe.rs", (HERE / "probe.rs").read_text())
     write(src.parent / "examples/census_time.rs", (HERE / "runner.rs").read_text())
     after("lib", "pub mod effect;", "pub mod census_probe;")
-    timer(SCRIPT, "let aliases = super::aliases::Aliases::collect(&root)?;", "Ordered")
-    timer(SCRIPT, "Err(e) => return Err(e),\n        };\n        let mut d = self.driver()?;", "General")
+    start = "let aliases = super::aliases::Aliases::collect(&root)?;"
+    if "self.ordered_program(" in (src / (SCRIPT + ".rs")).read_text():
+        timer(SCRIPT, start, "Ordered")
+        timer(SCRIPT, "Err(e) => return Err(e),\n        };\n        let mut d = self.driver()?;", "General")
+    else:
+        timer(SCRIPT, start, "General")
     timer(SCRIPT + "/rows/defaults", "pub fn solve(&mut self) -> Option<bool> {", "Open")
     timer(SCRIPT + "/exports", "code: &Program,\n) {", "Display")
     timer("recursive/branch/infer", ") -> Result<Vec<Profile>, Diagnostic> {", "Closed")

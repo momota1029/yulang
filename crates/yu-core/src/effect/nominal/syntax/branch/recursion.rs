@@ -127,7 +127,6 @@ impl Prelude {
             return Ok(Library::default());
         }
         let mut scope = Scope {
-            at: None,
             lib: self,
             types,
             layouts: HashMap::new(),

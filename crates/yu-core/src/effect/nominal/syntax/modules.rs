@@ -21,9 +21,6 @@ pub(super) struct Link {
     // Type headers have no initialization position. Keep them separate
     // so that linked value and action indices never move.
     pub headers: Vec<Node>,
-    // Keep acts in the declaration order for lexical lookup in methods.
-    // Their presence rules out the scalar-only compiler.
-    pub first_action: Option<Node>,
     sources: Vec<(Node, std::sync::Arc<Path>)>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
@@ -434,9 +431,7 @@ impl Loader<'_> {
                     }
                     continue;
                 }
-                K::ActDeclaration if parent.is_none() => {
-                    self.link.first_action.get_or_insert_with(|| node.clone());
-                }
+                K::ActDeclaration if parent.is_none() => {}
                 K::RoleDeclaration | K::StructDeclaration | K::ImplDeclaration
                     if parent.is_none() =>
                 {

@@ -35,15 +35,6 @@ impl<A> Scope<'_, A> {
         if let Some(binary) = self.binary(&chain)? {
             return Ok(binary);
         }
-        if self.at.is_some()
-            && chain
-                .children()
-                .nth(1)
-                .is_some_and(|n| n.kind() == K::PathTail)
-            && let Some(x) = self.qualified(&chain.children().collect::<Vec<_>>())?
-        {
-            return Ok(x);
-        }
         if let Some((key, arg)) = self.constructor(&chain)? {
             return Ok(Expr::Make(
                 self.layout(key.owner),
@@ -112,7 +103,7 @@ impl<A> Scope<'_, A> {
                     Value::Num(-number(n)?)
                 })
             }
-            Group::Operand(nodes) => self.qualified(nodes)?.ok_or_else(|| unsupported(site))?,
+            Group::Operand(_) => return Err(unsupported(site)),
             Group::Projection(op, arg) => {
                 // A local function can shadow an imported projection.
                 // Leave the actual method call to the script elaborator.
@@ -223,27 +214,6 @@ impl<A> Scope<'_, A> {
             return self.apply(&first, &tail);
         }
         Err(unsupported(chain))
-    }
-
-    fn qualified(&mut self, nodes: &[Node]) -> Result<Option<Expr<A>>, Diagnostic> {
-        let (Some(at), [head, tail @ ..]) = (self.at, nodes) else {
-            return Ok(None);
-        };
-        if head.kind() != K::IdentifierExpression || identifier(head)? == "builtin" {
-            return Ok(None);
-        }
-        let n = tail.iter().take_while(|x| x.kind() == K::PathTail).count();
-        if n == 0 {
-            return Ok(None);
-        }
-        let key = at.path(head, &tail[..n])?;
-        let site = &tail[n - 1];
-        let name = self.lookup(&key, &identifier(site)?, site)?;
-        Ok(Some(match &tail[n..] {
-            [] => Self::read_name(name, site)?,
-            [arg] => self.applied(name, site, arg)?,
-            _ => return Err(unsupported(site)),
-        }))
     }
 
     fn read_name(name: Name, n: &Node) -> Result<Expr<A>, Diagnostic> {

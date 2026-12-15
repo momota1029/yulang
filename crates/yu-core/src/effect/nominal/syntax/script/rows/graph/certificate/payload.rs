@@ -2,7 +2,6 @@
 //! after a call to the old callback. Read the declaration and row graph
 //! before any invocation, then read the flow and arithmetic image.
 use super::*;
-use crate::effect::nominal::syntax::script::Flow;
 use crate::recursive::branch::{Step, handlers::Op};
 use std::fmt::Write;
 
@@ -39,9 +38,7 @@ our h({name}{grant},x:[feed] _)=catch x:
         let script = prelude.compile_script(test.into()).unwrap();
         assert_eq!(script.schemes()[0].1.callback_state.as_ref(), Some(report));
         assert_eq!(script.run(&mut Vec::new(), 512).unwrap(), ["10510"]);
-        let Flow::Control { steps, .. } = &script.flow else {
-            panic!()
-        };
+        let steps = &script.steps;
         let fresh::Projection {
             sources,
             parent,

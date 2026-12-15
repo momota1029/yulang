@@ -20,13 +20,13 @@ use plan::Body;
 type Source = Function<Box<Pending>>;
 
 pub(super) fn compile(
-    entry: super::Entry<'_>,
+    entry: super::Entry,
     export: Option<&super::Export>,
     source: Vec<Source>,
     sites: Vec<Node>,
     methods: &Methods,
     fuel: usize,
-    module: (&[super::Binding], &[Node]),
+    captures: &[super::Binding],
 ) -> Result<Program, Diagnostic> {
     let n = source.len();
     let graph = Graph::new(&source, entry.first_function());
@@ -81,7 +81,7 @@ pub(super) fn compile(
         .enumerate()
         .map(|(i, f)| f.ok_or_else(|| unsupported(&build.sites[i])))
         .collect::<Result<_, _>>()?;
-    entry.build(functions, module.0, &build.sites, module.1)
+    super::Prelude::build(functions, captures, &build.sites)
 }
 
 struct Job<'a> {

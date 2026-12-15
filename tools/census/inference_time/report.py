@@ -14,7 +14,7 @@ def summarize(samples):
     counts = samples[0]["constraints"]
     if any(s["calls"] != calls or s["constraints"] != counts for s in samples):
         raise ValueError("work differed between repetitions")
-    elapsed = [sum(s["ns"][1:5]) for s in samples] if calls[1] else []
+    elapsed = [sum(s["ns"][1:5]) for s in samples] if any(calls[1:3]) else []
     return {
         "median_ns": median(elapsed) if elapsed else "",
         "samples_ns": " ".join(map(str, elapsed)),

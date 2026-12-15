@@ -2,7 +2,7 @@
 //! visibility bit comes from Perform, independently of the transfer.
 //! There is one direct call of each parameter in a separate reply.
 use super::*;
-use crate::effect::{infer::Row, nominal::syntax::script::Flow};
+use crate::effect::infer::Row;
 use crate::recursive::branch::{
     Step,
     handlers::{Closing, Op, Source},
@@ -84,9 +84,7 @@ outer (run ())"
             escapes.push(!result.steps[2].is_empty());
         }
 
-        let Flow::Control { steps, .. } = &script.flow else {
-            panic!("no image")
-        };
+        let steps = &script.steps;
         let (owner, code) = steps
             .iter()
             .enumerate()

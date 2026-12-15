@@ -1,7 +1,6 @@
 //! Read the Make → Resume → Open → Invoke path from the compiled image.
 //! Changing the names moves the closure to a different environment field.
 use super::*;
-use crate::effect::nominal::syntax::script::Flow;
 use crate::recursive::branch::{
     Step,
     handlers::{Closing, Op, Source},
@@ -35,9 +34,7 @@ run 4"#
         };
         assert_eq!(plan.name, *name);
         assert_eq!(plan.captures.len(), 2);
-        let Flow::Control { steps, .. } = &script.flow else {
-            panic!("no image")
-        };
+        let steps = &script.steps;
         let Projection {
             sources,
             parent,

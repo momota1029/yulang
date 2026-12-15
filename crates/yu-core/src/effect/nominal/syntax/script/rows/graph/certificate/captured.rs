@@ -1,7 +1,7 @@
 //! Extract the recursive call operands and return slots from the image.
 //! The body below models the scalar part of this one source program.
 use super::*;
-use crate::effect::nominal::syntax::script::{Event, Flow};
+use crate::effect::nominal::syntax::script::Event;
 use crate::recursive::branch::{
     Step,
     handlers::{Kind, Op},
@@ -19,9 +19,7 @@ run()"#;
     let roots = script.run(&mut Vec::new(), 64).unwrap();
     let answer = roots[0].parse::<u64>().unwrap();
     assert_eq!(answer, 31);
-    let Flow::Control { steps, publish } = &script.flow else {
-        panic!("missing control flow")
-    };
+    let (steps, publish) = (&script.steps, &script.publish);
     let mut calls = steps.iter().filter_map(|step| match step {
         Step::Handler(op) => match op.as_ref() {
             Op::Invoke(c) => Some(c),

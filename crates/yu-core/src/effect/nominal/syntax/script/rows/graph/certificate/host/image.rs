@@ -18,9 +18,7 @@ fn control(step: &Step) -> &Op {
 }
 
 pub(super) fn read(script: &Script, keys: &[Key], writer: usize) -> Projection {
-    let Flow::Control { steps, publish } = &script.flow else {
-        panic!("no control")
-    };
+    let (steps, publish) = (&script.steps, &script.publish);
     let Op::Enter(code) = control(&steps[0]) else {
         panic!("no delimiter")
     };

@@ -2,7 +2,7 @@
 //! command stream and stdout. Payload 0 is unit. Strings are interned once
 //! for the two projections and compared as whole UTF-8 byte sequences.
 use super::*;
-use crate::effect::{infer::Row, nominal::syntax::script::Flow};
+use crate::effect::infer::Row;
 use crate::recursive::branch::{Step, handlers::Op};
 use sequence::{Event, Source};
 use std::fmt::Write;

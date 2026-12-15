@@ -2,14 +2,12 @@
 //! collector and compare the same graph and VM read on successful and
 //! rejecting trees. No Rust text or executable is loaded by Lean.
 use super::*;
-use crate::effect::nominal::syntax::script::{Flow, RunError, Script};
+use crate::effect::nominal::syntax::script::{RunError, Script};
 use crate::recursive::branch::{Step, lists};
 use std::fmt::Write;
 
 fn image(script: &Script) -> Option<String> {
-    let Flow::Control { steps, .. } = &script.flow else {
-        return None;
-    };
+    let steps = &script.steps;
     let mut reads = steps.iter().enumerate().filter_map(|(i, step)| {
         if let Step::List(op) = step
             && let lists::Op::Read(xs, key) = op.op

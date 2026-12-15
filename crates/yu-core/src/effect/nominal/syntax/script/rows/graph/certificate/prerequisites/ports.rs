@@ -1,7 +1,7 @@
 //! The same dictionary after two exits of a shallow handler. Obtain
 //! storage and the branch test from the compiler's actual Pack and Open.
 use super::*;
-use crate::effect::nominal::syntax::script::{Flow, attached::table::Report};
+use crate::effect::nominal::syntax::script::attached::table::Report;
 use crate::recursive::branch::{
     Step,
     handlers::{Closing, Op, Source},
@@ -48,9 +48,7 @@ catch read (): ask::get(), k -> k 4 + k 5"
         let outputs = script.run(&mut Vec::new(), 64).unwrap();
         assert_eq!(outputs, [expected]);
         let result = outputs[0].parse::<i64>().unwrap();
-        let Flow::Control { steps, .. } = &script.flow else {
-            panic!("expected control flow")
-        };
+        let steps = &script.steps;
         let [normal, caught] = report.packets.as_slice() else {
             panic!("expected two return sites")
         };

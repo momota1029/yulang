@@ -196,16 +196,9 @@ pub(crate) enum Step {
 
 #[cfg(feature = "syntax")]
 impl Program {
+    #[cfg(test)]
     pub(crate) fn initializer_count(&self) -> usize {
         self.image().initializers
-    }
-
-    pub(crate) fn observe(
-        &self,
-        depth: usize,
-        emit: impl FnMut(usize, Option<Key>, &Value) -> Option<()>,
-    ) -> Option<Exit<Outcome>> {
-        self.executable.observe(0, Value::Bit(false), depth, emit)
     }
 
     /// Transfers are outside the scalar graph. Check the representation

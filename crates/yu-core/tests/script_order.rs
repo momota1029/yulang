@@ -237,7 +237,7 @@ fn a_payload_binder_cannot_hide_a_type_error_in_an_unused_arm() {
 }
 
 #[test]
-fn result_parameters_follow_declaration_order_in_both_compilers() {
+fn result_parameters_follow_declaration_order_with_or_without_apply() {
     let lib = Prelude::standard().unwrap();
     for prefix in ["", "our apply g x = g x\n"] {
         for (body, expected) in [
@@ -274,4 +274,14 @@ apply add base";
     let err = compile(bad).err().unwrap();
     assert_eq!(err.cause, Cause::BeforeInitialization("base".into()));
     assert_eq!(&bad[err.range], "base");
+}
+
+#[test]
+fn result_roots_and_display_do_not_depend_on_unrelated_declarations() {
+    for suffix in ["", "\nmy h {x=0} a = a"] {
+        assert_eq!(run(&format!("ok false{suffix}")).0, ["result::ok false"]);
+        assert_eq!(run(&format!("err 2{suffix}")).0, ["result::err 2"]);
+        let source = format!("say (ok false)\nsay (err \"bad\"){suffix}");
+        assert_eq!(run(&source).1, "ok(false)\nerr(bad)\n");
+    }
 }

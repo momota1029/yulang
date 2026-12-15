@@ -1,10 +1,7 @@
 //! Use the actual pack, route and open sites of a nested reinstallation.
 //! The arithmetic and the arm syntax below model this fixture only.
 use super::*;
-use crate::effect::{
-    infer::Row,
-    nominal::syntax::script::{Event, Flow},
-};
+use crate::effect::{infer::Row, nominal::syntax::script::Event};
 use crate::recursive::branch::{
     Step,
     handlers::{Closing, Op, Source},
@@ -47,9 +44,7 @@ run()"#;
     let roots = script.run(&mut Vec::new(), 64).unwrap();
     let value = roots[0].parse::<u64>().unwrap();
     assert_eq!(value, 25);
-    let Flow::Control { steps, publish } = &script.flow else {
-        panic!("no handler")
-    };
+    let (steps, publish) = (&script.steps, &script.publish);
     let (gate, from, tags, target) = steps
         .iter()
         .enumerate()
