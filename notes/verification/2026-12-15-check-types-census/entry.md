@@ -52,10 +52,60 @@ python3 tools/census/check_types_census.py /tmp/yu-census --bin target/debug/yul
 
 - runtime の `Unsupported(UseDeclaration)` は39件から35件に減った。残りの内訳は `std::control::var` 31件、`std::data::result` 2件、`std::data::range` 1件、`pub use std::data::result::result::*` 1件。
 - examples の doc コメントで止まった3件は、`std::control::var` 1件と `PathTail` 2件に変わった。runtime の `clock` と `file` の4件では、操作のパターンを読めても親の名前が引けない。これらは通過に数えていない。
-- runtime で Y2 が `kind = "check"` かつ `expect_success = false` とした3件は Y3 でも拒否された。下表のとおり診断の一致は未達。Y2 の実行時エラーを期待する全ファイルと diagnostics 群の文言・範囲の照合は未完了。
+- runtime で Y2 が `kind = "check"` かつ `expect_success = false` とした3件は Y3 でも拒否された。下表の位置は元ファイル上のバイト範囲にそろえた。
 
 | ファイル | Y2 の期待診断とバイト範囲 | Y3 の診断とバイト範囲 |
 |---|---|---|
 | `not_callable_error.yu` | `yulang.unsatisfied-subtype` 9..11 | `InconsistentTypes` 9..10 |
-| `unresolved_method_error.yu` | `yulang.unresolved-method` 39..43 | `Unsupported(FieldTail)` 9..14 |
+| `unresolved_method_error.yu` | `yulang.unresolved-method` 10..14 | `Unsupported(FieldTail)` 9..14 |
 | `ambiguous_method_error.yu` | `yulang.ambiguous-method` 97..100 | `Unsupported(TypeExpression)` 5..9 |
+
+## 追加照合（2026-12-15）
+
+計測ツール `58f7f414f` で、Y2 の各群の下に元のディレクトリ構成を保ち、子ファイルの診断には子のソースを使うようにした。
+同じ CLI で上記の計測を再実行した。600件すべてで入力内容、終了コード、通過区分、型表示、最初の原因と抜粋は前表と一致した。
+`examples/realm-band-cache/main.yu` は元の配置でも `Unknown("math")` で止まる。`math.yu` 単体を入口にしたときの `ModuleLoad` は別の検査である。
+
+### Y2 が期待する失敗の段階
+
+`main:tests/yulang/cases.toml` の同じ入力を使う複数の case はファイル単位でまとめた。
+`check` と `run` で共にコンパイルエラーを要求する3件は `check` の行に含めた。
+`run` の成功を求めるファイルの中には別の case で公開型も検査するものがある。
+表の通過は Y3 の `check --types` の結果に限る。
+
+| runtime 128件の内訳 | 件数 | 通過 | 最初の診断 |
+|---|---:|---:|---|
+| Y2 で実行成功を期待 | 100 | 21 | Unsupported 44、Unknown 27、Syntax 4、InconsistentTypes 3、Unhandled 1 |
+| Y2 で実行時またはテスト実行時の失敗を期待 | 13 | 2 | Unsupported 9、NonExhaustiveCase 1、Unhandled 1 |
+| Y2 の check で拒否を期待 | 3 | 0 | Unsupported 2、InconsistentTypes 1 |
+| Y2 の run でコンパイルエラーを期待（上記3件を除く） | 11 | 0 | Unsupported 4、InconsistentTypes 4、Unknown 3 |
+| Y2 の known-gap | 1 | 0 | Unsupported 1 |
+
+実行時の失敗を期待する13件のうち、型検査を通ったのは `console_unsupported_host.yu` と `test_runner_captured_output.yu`。
+後者を Y3 の `test` で実行すると `assertion failed` で終了するが、成功したテストの出力も流れ、Y2 の集計と出力の分離を満たさない。
+`pattern_mismatch_error.yu` と `unhandled_nondet_effect_error.yu` は Y3 では実行前に拒否された。失敗する段階に差がある。
+
+### 診断位置の照合
+
+Y2 の `std = "repo"` は、`use std::prelude::*` と `mod std;` を改行付きで入力の前に挿入する。
+`main:crates/yulang/src/source/mod.rs` の `IMPLICIT_STD_SOURCE_PREFIX_LEN` と
+`main:crates/yulang/src/source/std_sources.rs` の `source_with_implicit_std_prelude` に従い、
+期待範囲の両端から29バイトを引いた。`std = "none"` では補正しない。
+たとえば `unresolved_method_error.yu` の元の期待値 `39..43` は `show` の範囲 `10..14` に対応し、Y3 の `9..14` は直前のドットを含む。
+
+runtime と diagnostics の `kind = "check"` かつ失敗を要求する52 case は49ファイルに対応した。
+Y3 は44ファイルを拒否し、うち40件は先頭の診断範囲が異なった。
+範囲が一致した4件は `unresolved_value_name.yu`、`rule_lazy_quantifier.yu`、`trailing_operator.yu`、`missing_index_argument.yu`。
+Y3 の CLI は Y2 の診断コードや関連箇所を出力しないため、これらも診断全体の一致には数えていない。
+
+- Y3 が受理した5件は `top_level_mutable_binding.yu`、`derive_unresolved_role.yu`、`derive_unsupported_role.yu`、`derive_unsatisfied_field.yu`、`derive_unknown_via_field.yu`。
+- このほか diagnostics の `error_auto_up_no_from.yu` は Y2 の `run` でコンパイルエラーを期待する。Y3 は `check --types` も `run --print-roots` も成功し、実行結果は `run roots []`。未使用関数の `[io_err]` 注釈と具体的な `fs_err` の関係は [T3](../../../spec/traps.md) の検査対象となる。
+- effect の `record_spread_whole_public_signature.yu` は通過するが、`whole` の Y3 の表示は `{a: 'a} -> {a: 'a}`。Y2 の `('a & {a: 'b}) -> 'a | {a: 'b, ..never}` と異なる。公開型の同値性は未確認。
+
+### 参照の import の切り分け
+
+runtime の `use std::control::var::*` で止まった31件について、別のコピーでその宣言のバイト範囲だけを空白にした。
+他の import やコメントを残した。元の入力の通過数には含めない。
+
+- 4件が型検査を通り、`run --print-roots` の標準出力と標準エラーが Y2 の期待値に一致した。対象は `for_ref_tail_known_state_4096`、`for_ref_tail_residual_4000`、`range_fold_ref_tail_known_state_4096`、`state_ref_nondet_resume_shared_state`。
+- 次の診断は `Unknown("file")` 10件、`Unknown("std::io::file::file")` 8件、`Unknown("file_a")` 1件、`Unknown("ref")` 5件、`Unknown("path")` 1件、`InconsistentTypes` 1件、`Unsupported(UseDeclaration)` 1件。最後は `std::data::range` の import。
