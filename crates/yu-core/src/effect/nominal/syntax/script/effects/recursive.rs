@@ -156,7 +156,7 @@ fn compatible(a: &Data, b: &Data) -> bool {
         (Data::Closure(x), Data::Closure(y))
         | (Data::Sequence(x), Data::Sequence(y))
         | (Data::Pending(x), Data::Pending(y))
-        | (Data::Inferred(Expr::Read(x)), Data::Inferred(Expr::Read(y))) => x == y,
+        | (Data::Inferred(Expr::Read(x), _), Data::Inferred(Expr::Read(y), _)) => x == y,
         (Data::Scalar(t, Expr::Read(x)), Data::Scalar(u, Expr::Read(y))) => t == u && x == y,
         (Data::Never(_), Data::Never(_)) => true,
         _ => false,

@@ -223,7 +223,7 @@ impl Driver<'_> {
                 self.close_value(v, site)
             }
             f if f.dispatchable() => self.close_value(f, site),
-            Data::Scalar(_, e) | Data::Inferred(e) => Ok(Port::Scalar(self.slot(e))),
+            Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Port::Scalar(self.slot(e))),
             _ => Err(unsupported(site)),
         }
     }
@@ -236,7 +236,7 @@ impl Driver<'_> {
             Ty::Packet(id) => self.packet(id, value, site),
             Ty::Local(i) if matches!(value, Data::Abstract(j) if i == j) => Ok(Port::Unit),
             Ty::Param(_) => match value {
-                Data::Sequence(_) | Data::Pending(_) | Data::Scalar(..) | Data::Inferred(_) => {
+                Data::Sequence(_) | Data::Pending(_) | Data::Scalar(..) | Data::Inferred(..) => {
                     self.port(value, site)
                 }
                 _ => Err(unsupported(site)),
@@ -541,7 +541,7 @@ impl Port {
             Self::Variant(i) | Self::Product(i) => Data::Variant(i, None),
             Self::Scalar(i) => match ty {
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
-                _ => Data::Inferred(Expr::Read(i + 1)),
+                _ => Data::Inferred(Expr::Read(i + 1), None),
             },
         }
     }

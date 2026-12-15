@@ -61,7 +61,12 @@ impl<'a> Console<'a> {
         let template = match self.templates.entry(name) {
             std::collections::hash_map::Entry::Occupied(x) => x.into_mut(),
             std::collections::hash_map::Entry::Vacant(x) => {
-                let value = d.supply(&Env::default(), f, Data::Inferred(Expr::Read(0)), &head)?;
+                let value = d.supply(
+                    &Env::default(),
+                    f,
+                    Data::Inferred(Expr::Read(0), None),
+                    &head,
+                )?;
                 if !matches!(value,Data::Tuple(t) if t.is_empty())
                     || !matches!(d.publish.last(), Some(Event::Write))
                     || !d

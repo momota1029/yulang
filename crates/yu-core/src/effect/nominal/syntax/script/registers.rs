@@ -146,8 +146,11 @@ impl Driver<'_> {
                 })
             }
             (x, y) => {
-                let (a, left) = self.scalar_input(x, site).scalar(site)?;
-                let (b, right) = self.scalar_input(y, site).scalar(site)?;
+                let x = self.scalar_input(x, site);
+                let y = self.scalar_input(y, site);
+                let bounds = x.upper_tag().zip(y.upper_tag());
+                let (a, left) = x.scalar(site)?;
+                let (b, right) = y.scalar(site)?;
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
                 };
@@ -158,7 +161,12 @@ impl Driver<'_> {
                 );
                 Ok(match (a, b) {
                     (Some(a), Some(b)) if a == b => self.store(a, expr),
-                    _ => self.inferred(expr),
+                    _ => {
+                        let joined = bounds.and_then(|(a, b)| {
+                            Union::atom(a).join(Union::atom(b)).canonical().sole_atom()
+                        });
+                        Data::Inferred(self.push(expr, Event::Private), joined)
+                    }
                 })
             }
         }
@@ -172,7 +180,7 @@ impl Driver<'_> {
                 xs.iter().map(|&x| self.copy_list(x)).collect(),
             )),
             Data::Pending(i) => Ok(self.delayed_copy(*i)),
-            Data::Inferred(e) => Ok(self.inferred(e.clone())),
+            Data::Inferred(e, _) => Ok(self.inferred(e.clone())),
             Data::Scalar(ty, e) => Ok(self.store(*ty, e.clone())),
             Data::Tuple(xs) | Data::List(xs) => {
                 let ys = xs
@@ -201,7 +209,7 @@ impl Driver<'_> {
                 self.steps.push(Step::Set { to: *to, from });
             }
             (
-                Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)),
+                Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _),
                 v @ Data::Pending(_),
             ) => {
                 let (_, e) = self.scalar_input(v, site).scalar(site)?;
@@ -223,8 +231,8 @@ impl Driver<'_> {
             }
             (Data::Label(x), Data::Label(y)) if *x == y => (),
             (
-                Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)),
-                Data::Scalar(_, x) | Data::Inferred(x),
+                Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _),
+                Data::Scalar(_, x) | Data::Inferred(x, _),
             ) => {
                 let from = self.slot(x);
                 self.steps.push(Step::Set { to: i - 1, from });

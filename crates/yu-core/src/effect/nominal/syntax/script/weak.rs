@@ -95,7 +95,7 @@ impl Driver<'_> {
 
     fn weak_position(&mut self, key: usize, input: bool, value: Data) -> Data {
         match value {
-            Data::Scalar(_, expr) | Data::Inferred(expr) => {
+            Data::Scalar(_, expr) | Data::Inferred(expr, _) => {
                 // A private occurrence must not widen the original binding
                 // of an argument that is also used outside this call.
                 self.weak.record(key, self.cells.len());

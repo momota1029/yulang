@@ -64,10 +64,7 @@ impl<'a> Inputs<&'a Data> for Catalog {
         })
     }
     fn atom(&self, input: &Data) -> Result<Base, Selection> {
-        match input {
-            Data::Scalar(b, _) => Ok(*b),
-            _ => Err(Selection::Conflict),
-        }
+        input.upper_tag().ok_or(Selection::Conflict)
     }
 }
 

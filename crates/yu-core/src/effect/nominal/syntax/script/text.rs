@@ -159,7 +159,7 @@ impl Driver<'_> {
     ) -> Check<Option<Rc<bindings::Definition>>> {
         if !matches!(
             value,
-            Data::Scalar(Base::Str, _) | Data::Inferred(_) | Data::Pending(_)
+            Data::Scalar(Base::Str, _) | Data::Inferred(..) | Data::Pending(_)
         ) {
             return Ok(None);
         }

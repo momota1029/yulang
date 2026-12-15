@@ -16,7 +16,7 @@ impl Driver<'_> {
         if !unit
             && !matches!(
                 arg,
-                Data::Scalar(..) | Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_)
+                Data::Scalar(..) | Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_)
             )
         {
             return self.dispatch(from, site, |d, v| d.supply_in(scope, v, arg.clone(), site));
@@ -51,7 +51,7 @@ impl Driver<'_> {
         // Both operands have private positions. Re-entry reads both
         // sources from the frozen caller, even if the slots overlap.
         let arg = match arg {
-            Data::Scalar(_, e) | Data::Inferred(e) => self.inferred(e),
+            Data::Scalar(_, e) | Data::Inferred(e, _) => self.inferred(e),
             _ => self.snapshot(&arg, site)?,
         };
         let mut local = scope.body.clone();

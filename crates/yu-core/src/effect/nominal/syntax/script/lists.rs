@@ -95,7 +95,7 @@ impl Driver<'_> {
             && pending.iter().all(|row| {
                 matches!(row, Data::Tuple(xs)
                 if xs.len() == first.len() && xs.iter().all(|v| matches!(v,
-                    Data::Scalar(..) | Data::Inferred(_) | Data::Never(_))))
+                    Data::Scalar(..) | Data::Inferred(..) | Data::Never(_))))
             })
         {
             // ScriptList.Columns.pack transposes values only after all
@@ -118,7 +118,7 @@ impl Driver<'_> {
             && pending.iter().any(|v| {
                 !matches!(
                     v,
-                    Data::Scalar(..) | Data::Inferred(_) | Data::Pending(_) | Data::Never(_)
+                    Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_)
                 )
             })
         {
@@ -312,12 +312,18 @@ impl Driver<'_> {
 
     pub(super) fn list_index(&mut self, xs: usize, key: Expr) -> Data {
         let key = self.slot(key);
-        Data::Inferred(self.element(ListOp::Read(xs, key), Expr::Read(xs + 1)))
+        Data::Inferred(
+            self.element(ListOp::Read(xs, key), Expr::Read(xs + 1)),
+            None,
+        )
     }
 
     pub(super) fn list_step(&mut self, xs: usize, key: Expr) -> Data {
         let key = self.slot(key);
-        Data::Inferred(self.element(ListOp::Walk(xs, key), Expr::Read(xs + 1)))
+        Data::Inferred(
+            self.element(ListOp::Walk(xs, key), Expr::Read(xs + 1)),
+            None,
+        )
     }
 
     pub(super) fn list_end(&mut self, xs: usize) -> Expr {

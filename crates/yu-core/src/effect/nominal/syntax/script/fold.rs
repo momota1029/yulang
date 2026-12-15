@@ -45,8 +45,8 @@ impl Driver<'_> {
     fn update_accumulator(&mut self, state: &Data, result: Data, site: &Node) -> Check<()> {
         match (state, result) {
             (
-                Data::Inferred(Expr::Read(i)),
-                value @ (Data::Scalar(..) | Data::Inferred(_) | Data::Pending(_)),
+                Data::Inferred(Expr::Read(i), _),
+                value @ (Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_)),
             ) => {
                 // A polymorphic reply can still be awaiting its layout.
                 // Include it in the back edge before checking Step::Set.
@@ -73,7 +73,7 @@ impl Driver<'_> {
 
 fn open_accumulator(v: &mut Data) {
     match v {
-        Data::Scalar(_, e) => *v = Data::Inferred(e.clone()),
+        Data::Scalar(_, e) => *v = Data::Inferred(e.clone(), None),
         Data::Tuple(items) => {
             for item in Rc::make_mut(items) {
                 open_accumulator(item);

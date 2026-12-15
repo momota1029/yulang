@@ -838,6 +838,33 @@ checkCurrent(keyedSource, ["1", "13", "13", "11", "17"], [
 assert.equal(JSON.parse(playground.run(
   keyedSource.replace("x.inner.pick x.key", "x.inner.pick(i)"))).error?.message,
   "InconsistentTypes");
+// A mixed numeric join keeps its static key at the dictionary boundary.
+const numericKey = `act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct cell {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[a]
+        our x.pick i=x.v + a::get() + i
+    impl Pick float:
+        type value=float
+        type effects=[b]
+        our x.pick i=x.v + b::get() + i
+struct keyed 'c 'k {key:'k,inner:'c}
+impl Pick (keyed 'p 'q) int where 'p: Pick('q,value='v,effects='e):
+    type value='v
+    type effects='e
+    our x.pick i=x.inner.pick x.key
+our read b=(keyed {key:(if b: 3 else: 4.0),inner:cell {v:7}}).pick 1
+(catch read true: b::get(), k -> k 4 + k 5)
+(catch read false: b::get(), k -> k 4 + k 5)`;
+checkCurrent(numericKey, ["29.0", "31.0"], [["read", "bool -> [b] float"]]);
 // §6.1 explicitly records a dictionary's result row in Y3.
 const associatedSource = `act ask:
     our get: () -> bool

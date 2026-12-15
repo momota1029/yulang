@@ -465,7 +465,9 @@ impl Driver<'_> {
                 }
                 return Ok(());
             }
-            Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)) => Port::Scalar(*i - 1),
+            Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _) => {
+                Port::Scalar(*i - 1)
+            }
             Data::Sequence(i) => Port::Sequence(*i),
             Data::Pending(i) => Port::Pending(*i),
             _ => return Err(unsupported(site)),
@@ -541,7 +543,7 @@ impl Driver<'_> {
                 }
                 return Ok(());
             }
-            Data::Inferred(Expr::Read(i)) => *i - 1,
+            Data::Inferred(Expr::Read(i), _) => *i - 1,
             Data::Sequence(i) | Data::Pending(i) => *i,
             _ => return Err(unsupported(site)),
         };

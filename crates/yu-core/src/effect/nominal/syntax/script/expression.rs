@@ -351,7 +351,7 @@ impl Driver<'_> {
                     let v = self.expr(env, &x)?;
                     if let Some(mut fmt) = fmt {
                         let value = match v {
-                            Data::Scalar(_, e) | Data::Inferred(e) => e,
+                            Data::Scalar(_, e) | Data::Inferred(e, _) => e,
                             _ if fmt.integer() => return Err(mismatch(&x)),
                             _ => {
                                 let shown = self.render(&v, &x, matches!(fmt.kind, Kind::Debug))?;

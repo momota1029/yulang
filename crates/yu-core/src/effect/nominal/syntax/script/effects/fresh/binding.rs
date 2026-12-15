@@ -38,7 +38,7 @@ impl Driver<'_> {
         match (slots, actual) {
             (
                 Data::Pending(to),
-                Data::Scalar(..) | Data::Inferred(_) | Data::Pending(_) | Data::Sequence(_),
+                Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Sequence(_),
             ) => {
                 let from = self
                     .port(actual.clone(), site)?

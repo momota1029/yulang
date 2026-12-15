@@ -123,18 +123,20 @@ impl Graph {
                         .variants
                         .get(&source)
                         .is_some_and(|(h, _)| h.layout.is_some()))
-                && let Ok(input_key) = self.input_key(selector.port, &inputs)
             {
                 let role = selector
                     .declaration
                     .as_ref()
                     .map_or(attached::INDEX, |r| r.id);
-                match attached::evidence::resolve(self, source, role, input_key, |port| {
-                    self.input_key(port, &inputs)
-                }) {
-                    Ok(answer) => {
+                let key_of = |port| self.input_key(port, &inputs);
+                let selected = key_of(selector.port).and_then(|key| {
+                    attached::evidence::resolve(self, source, role, key, key_of)
+                        .map(|answer| (key, answer))
+                });
+                match selected {
+                    Ok((_key, answer)) => {
                         #[cfg(test)]
-                        if let attached::evidence::InputKey::Fixed(base) = input_key {
+                        if let attached::evidence::InputKey::Fixed(base) = _key {
                             self.record_prerequisite(source, role, base, &answer);
                         }
                         for &(slot, row) in &selector.rows {

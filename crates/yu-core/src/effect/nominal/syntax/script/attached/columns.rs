@@ -47,12 +47,9 @@ impl<'a> Frame<'a> {
             }
             let first = self.column(i).next().map(|t| t.2);
             match first {
-                Some(Data::Scalar(..)) => {
+                Some(v) if v.upper_tag().is_some() => {
                     let joined = self.column(i).try_fold(Union::NEVER, |acc, (_, _, v)| {
-                        let Data::Scalar(b, _) = v else {
-                            return None;
-                        };
-                        Some(acc.join(Union::atom(*b)))
+                        Some(acc.join(Union::atom(v.upper_tag()?)))
                     });
                     let Some(target) = joined.and_then(|u| u.canonical().sole_atom()) else {
                         continue;
@@ -60,10 +57,10 @@ impl<'a> Frame<'a> {
                     let edits: Vec<_> = self
                         .column(i)
                         .filter_map(|(row, name, v)| {
-                            let Data::Scalar(b, expr) = v else {
+                            let (Data::Scalar(_, expr) | Data::Inferred(expr, Some(_))) = v else {
                                 return None;
                             };
-                            (*b != target).then(|| {
+                            (!matches!(v, Data::Scalar(b, _) if *b == target)).then(|| {
                                 (
                                     row,
                                     name,

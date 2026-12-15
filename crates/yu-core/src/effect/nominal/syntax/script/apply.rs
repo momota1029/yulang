@@ -295,7 +295,7 @@ impl Driver<'_> {
         let f = &part.def;
         if let Some(entry) = f.entry
             && f.params.len() == 1
-            && let Data::Scalar(_, e) | Data::Inferred(e) = &arg
+            && let Data::Scalar(_, e) | Data::Inferred(e, _) = &arg
         {
             return Ok(self.inferred(Expr::Call(entry, Box::new(e.clone()))));
         }

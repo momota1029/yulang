@@ -113,7 +113,7 @@ impl Projection {
         *remaining -= 1;
         match v {
             Data::Scalar(b, _) => Self::Scalar(*b),
-            Data::Inferred(Expr::Read(i)) => Self::Slot(*i),
+            Data::Inferred(Expr::Read(i), _) => Self::Slot(*i),
             Data::Tuple(items) if items.len() <= *remaining => {
                 Self::Tuple(items.iter().map(|x| Self::value(x, remaining)).collect())
             }

@@ -109,7 +109,7 @@ impl Reader<'_, '_> {
                 }
                 K::IntegerLiteral => Some(Expr::Literal(Value::Num(number(n).ok()?))),
                 K::IdentifierExpression => match self.env.get(&identifier(n).ok()?)? {
-                    Data::Scalar(Base::Int, e) | Data::Inferred(e @ Expr::Read(_)) => {
+                    Data::Scalar(Base::Int, e) | Data::Inferred(e @ Expr::Read(_), _) => {
                         Some(e.clone())
                     }
                     _ => None,

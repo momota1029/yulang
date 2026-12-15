@@ -254,3 +254,47 @@ our read b=(if b: keyed {{key:3,inner:cell {{v:7}}}} else: keyed {{key:4.0,inner
         ["29.0", "33.0"]
     );
 }
+
+#[test]
+fn the_key_type_survives_joins_inside_and_outside_the_constructor() {
+    for read in [
+        "(cell {v:7}).pick (if b: 3 else: 4.0)",
+        "(keyed {inner:cell {v:7},key:(if b: 3 else: 4.0)}).pick 1",
+        "(if b: keyed {key:3,inner:cell {v:7}} else: keyed {key:4.0,inner:cell {v:7}}).pick 1",
+        "(cell {v:7}).pick (if b: (if b: 3 else: 4.0) else: 4)",
+    ] {
+        let src = format!(
+            "{FLOAT_KEY}
+our read b={read}
+(catch read true: b::get(), k -> k 4 + k 5)
+(catch read false: b::get(), k -> k 4 + k 5)
+if true: 1 else: 2.5"
+        );
+        check(&src, &[("read", "bool -> [b] float")]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 64).unwrap(),
+            ["29.0", "31.0", "1"]
+        );
+    }
+    let decl = FLOAT_KEY.replace("key:'k,", "key:'k,other:'k,");
+    let src = format!(
+        "{decl}
+our read b=(keyed {{key:3,other:(if b: 2 else: 1.0),inner:cell {{v:7}}}}).pick 1
+catch read true: b::get(), k -> k 4 + k 5"
+    );
+    check(&src, &[("read", "bool -> [b] float")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["29.0"]);
+}
+
+#[test]
+fn an_incompatible_closed_key_is_not_a_polymorphic_requirement() {
+    for read in [
+        "(cell {v:7}).pick (if b: true else: 4.0)",
+        "(keyed {inner:cell {v:7},key:(if b: true else: 4.0)}).pick 1",
+    ] {
+        assert_eq!(
+            reject(format!("{FLOAT_KEY}\nour read b={read}\n1")),
+            Cause::InconsistentTypes
+        );
+    }
+}

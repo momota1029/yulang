@@ -19,6 +19,7 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             };
             let label = delegate.as_ref().map_or(method, |d| &d.method);
+            key = key.represented();
             let (entry, rule, role, base) = self.attached.select(owner, label, &key, site)?;
             let pending = !rule.needs.is_empty();
             // Validate every premise once at the root, even if the

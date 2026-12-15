@@ -166,7 +166,7 @@ impl Driver<'_> {
         // Both blocks write the same result register. Never read a slot
         // initialized by the unselected block, even for a constant body.
         let (output, result) = match value {
-            Data::Scalar(..) | Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_) => {
+            Data::Scalar(..) | Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_) => {
                 let p = self.port(value, site)?;
                 let i = p.slot().ok_or_else(|| mismatch(site))?;
                 let out = self.copy_port(p, Expr::Read(i + 1));

@@ -451,7 +451,7 @@ impl Prelude {
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression
             ) {
                 let value = d.expr(&mut Env::at(position), &item)?;
-                if let Data::Inferred(expr) = value {
+                if let Data::Inferred(expr, _) = value {
                     d.push(expr, Event::ScalarRoot);
                 } else {
                     let text = d.render(&value, &item, true)?;
@@ -562,7 +562,9 @@ enum Data {
     Abstract(usize),
     Scalar(Base, Expr),
     // A scalar supplied by a call whose SCC is solved with the whole image.
-    Inferred(Expr),
+    // A control join may already have a unique upper tag even when
+    // the selected value still has the narrower representation.
+    Inferred(Expr, Option<Base>),
     Tuple(Rc<[Data]>),
     List(Rc<[Data]>),
     Sequence(usize),
@@ -667,7 +669,7 @@ impl Driver<'_> {
     }
 
     fn inferred(&mut self, expr: Expr) -> Data {
-        Data::Inferred(self.push(expr, Event::Private))
+        Data::Inferred(self.push(expr, Event::Private), None)
     }
 
     fn store(&mut self, ty: Base, expr: Expr) -> Data {

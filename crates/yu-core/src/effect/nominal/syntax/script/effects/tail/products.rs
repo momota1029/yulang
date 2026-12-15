@@ -35,7 +35,7 @@ impl Driver<'_> {
                 *value = Data::Sequence(self.copy_list(*i));
                 true
             }
-            Data::Inferred(e) | Data::Scalar(_, e) => {
+            Data::Inferred(e, _) | Data::Scalar(_, e) => {
                 *value = self.inferred(e.clone());
                 true
             }
@@ -79,7 +79,7 @@ pub(super) fn collect(
         (Data::Scalar(a, Expr::Read(i)), Data::Scalar(b, _)) if a == b => {
             collect_scalar(*i, actual, moves)
         }
-        (Data::Inferred(Expr::Read(i)), Data::Inferred(_) | Data::Scalar(..)) => {
+        (Data::Inferred(Expr::Read(i), _), Data::Inferred(..) | Data::Scalar(..)) => {
             collect_scalar(*i, actual, moves)
         }
         (Data::Sequence(to), Data::Sequence(_)) => {

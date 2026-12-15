@@ -75,11 +75,30 @@ impl Data {
     pub(super) fn literal(v: Value) -> Self {
         Self::Scalar(v.kind(), Expr::Literal(v))
     }
+    pub(super) fn upper_tag(&self) -> Option<Base> {
+        match self {
+            Self::Scalar(b, _) => Some(*b),
+            Self::Inferred(_, bound) => *bound,
+            _ => None,
+        }
+    }
+
+    // Resolve by the static tag, converting only a use which needs
+    // a concrete representation. Displaying the original stays lazy.
+    pub(super) fn represented(self) -> Self {
+        match self {
+            Self::Inferred(e, Some(b)) => {
+                Self::Scalar(b, Expr::Ascribe(Union::atom(b), Box::new(e)))
+            }
+            other => other,
+        }
+    }
+
     pub(super) fn require(self, kind: Base, site: &Node) -> Check<Expr> {
         match self {
             Self::Scalar(b, e) if b == kind => Ok(e),
             Self::Never(None) => Ok(lists::center(&[])),
-            Self::Inferred(e) | Self::Never(Some(e)) => {
+            Self::Inferred(e, _) | Self::Never(Some(e)) => {
                 Ok(Expr::Ascribe(Union::atom(kind), Box::new(e)))
             }
             _ => Err(mismatch(site)),
@@ -89,7 +108,7 @@ impl Data {
     pub(super) fn scalar(self, site: &Node) -> Check<(Option<Base>, Expr)> {
         match self {
             Self::Scalar(b, e) => Ok((Some(b), e)),
-            Self::Inferred(e) | Self::Never(Some(e)) => Ok((None, e)),
+            Self::Inferred(e, _) | Self::Never(Some(e)) => Ok((None, e)),
             // A nonresumable operation has no reply register. Its dead
             // scalar uses impose the same empty union as an empty span.
             Self::Never(None) => Ok((None, lists::center(&[]))),
@@ -143,7 +162,7 @@ impl Driver<'_> {
             Data::Pending(i) => Ok(self.delayed_show(*i, debug)),
             Data::Never(_) => Ok(text("")),
             Data::Handler(_, Some(_)) => Err(error(site, Cause::Arity)),
-            Data::Scalar(Base::Str, e) | Data::Inferred(e) if debug => {
+            Data::Scalar(Base::Str, e) | Data::Inferred(e, _) if debug => {
                 use crate::recursive::branch::format::{Format, Kind};
                 if let Expr::Literal(Value::Text(s)) = e {
                     return Ok(text(&format!("{s:?}")));
@@ -155,7 +174,7 @@ impl Driver<'_> {
                 Ok(Expr::Format(Box::new(spec), Box::new(e.clone())))
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
-            Data::Scalar(_, e) | Data::Inferred(e) => Ok(Expr::Display(Box::new(e.clone()))),
+            Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Expr::Display(Box::new(e.clone()))),
             Data::Tuple(xs) | Data::List(xs) => {
                 let (left, right) = if matches!(value, Data::List(_)) {
                     ("[", "]")
@@ -428,7 +447,7 @@ impl Driver<'_> {
             .bundled
             .annotation(self.types_at(ty).aliases.canonical(&name), ty)
             .to_owned();
-        if let (Some(t), Data::Inferred(_)) = (Base::from_name(&to), &arg) {
+        if let (Some(t), Data::Inferred(..)) = (Base::from_name(&to), &arg) {
             return Ok(self.store(t, arg.require(t, site)?));
         }
         if let (Some(t), Data::Scalar(b, e)) = (Base::from_name(&to), &arg)

@@ -140,7 +140,7 @@ impl Driver<'_> {
         }
         if matches!(
             subject,
-            Data::Scalar(..) | Data::Inferred(_) | Data::Never(_)
+            Data::Scalar(..) | Data::Inferred(..) | Data::Never(_)
         ) {
             let defs = self.lib.script_case(
                 &case,
@@ -156,7 +156,7 @@ impl Driver<'_> {
                     };
                     let import = match value {
                         Data::Scalar(_, Expr::Literal(v)) => Import::Literal(v.clone()),
-                        Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)) => {
+                        Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _) => {
                             Import::Capture(i - 1)
                         }
                         Data::Function(f) => Import::Function(
@@ -177,7 +177,7 @@ impl Driver<'_> {
             };
             let address = self.library.add_case(defs)?;
             return match subject {
-                Data::Scalar(_, arg) | Data::Inferred(arg) => {
+                Data::Scalar(_, arg) | Data::Inferred(arg, _) => {
                     Ok(self.inferred(Expr::Call(address, Box::new(arg))))
                 }
                 // The scrutinee already left this path. Still check the arms.

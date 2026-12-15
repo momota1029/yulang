@@ -336,7 +336,7 @@ impl Driver<'_> {
 // lexical names, weak keys and the identities of references stay shared.
 fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize) -> Check<()> {
     match value {
-        Data::Scalar(_, expr) | Data::Inferred(expr) => relocate_expr(expr, site, map)?,
+        Data::Scalar(_, expr) | Data::Inferred(expr, _) => relocate_expr(expr, site, map)?,
         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
             *i = map(Source::Cell(*i))
         }

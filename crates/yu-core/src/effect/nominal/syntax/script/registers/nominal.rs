@@ -46,27 +46,11 @@ impl Driver<'_> {
                     };
                     Data::Record(Some(a.clone()), fields)
                 }
-                // Repeated occurrences were aligned at construction.
-                // Widen inside the selected branch. An unselected
-                // register can still be unwritten at the join.
-                (Data::Scalar(a, l), Data::Scalar(b, _)) if a != b && a.below(*b) => {
-                    self.merge(branch, widen(l, *b), y.clone(), site)?
-                }
-                (Data::Scalar(a, _), Data::Scalar(b, r)) if a != b && b.below(*a) => {
-                    self.merge(branch, x.clone(), widen(r, *a), site)?
-                }
                 _ => self.merge(branch, x.clone(), y.clone(), site)?,
             };
             frame.out.insert(name.clone(), value);
         }
     }
-}
-
-fn widen(expr: &Expr, target: Base) -> Data {
-    Data::Scalar(
-        target,
-        Expr::Ascribe(Union::atom(target), Box::new(expr.clone())),
-    )
 }
 
 struct Frame<'a> {

@@ -165,14 +165,14 @@ impl Driver<'_> {
             // exits. The first scalar to arrive is just a lower bound.
             match (&dst, value) {
                 (
-                    Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i)),
-                    Data::Scalar(_, x) | Data::Inferred(x),
+                    Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _),
+                    Data::Scalar(_, x) | Data::Inferred(x, _),
                 ) => {
                     let from = self.slot(x);
                     let to = i - 1;
                     self.exit_flow(from, to);
                     self.steps.push(Step::Set { to, from });
-                    self.labels[id].result = Some(Data::Inferred(Expr::Read(*i)));
+                    self.labels[id].result = Some(Data::Inferred(Expr::Read(*i), None));
                 }
                 (_, v) => self.write(&dst, v, site)?,
             }

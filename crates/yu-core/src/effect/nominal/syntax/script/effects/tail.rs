@@ -126,7 +126,7 @@ impl Driver<'_> {
             for (arg, to) in params {
                 // Frame.skip_self. A tail jump retains this window. The
                 // fresh window in invoke_recursive still needs every leaf.
-                if matches!(&arg, Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i))
+                if matches!(&arg, Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _)
                     if *i == to + 1)
                 {
                     continue;
@@ -171,7 +171,7 @@ impl Driver<'_> {
                     *value = self.store(*base, e.clone());
                     params.push((name, slot));
                 }
-                Data::Scalar(_, e) | Data::Inferred(e) => {
+                Data::Scalar(_, e) | Data::Inferred(e, _) => {
                     let slot = self.cells.len();
                     *value = self.inferred(e.clone());
                     params.push((name, slot));
@@ -293,8 +293,11 @@ impl Loop {
                     }
                     (Some(Data::Scalar(a, _)), Data::Scalar(b, _)) if a == b => arg.clone(),
                     (
-                        Some(Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_)),
-                        Data::Scalar(..) | Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_),
+                        Some(Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_)),
+                        Data::Scalar(..)
+                        | Data::Inferred(..)
+                        | Data::Sequence(_)
+                        | Data::Pending(_),
                     ) => arg.clone(),
                     _ => return Err(mismatch(site)),
                 };

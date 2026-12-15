@@ -103,7 +103,7 @@ impl Driver<'_> {
     pub(super) fn scalar_input(&mut self, arg: Data, site: &Node) -> Data {
         if let Data::Pending(i) = arg {
             self.layouts.scalars.push((self.layout(i), site.clone()));
-            Data::Inferred(Expr::Read(i + 1))
+            Data::Inferred(Expr::Read(i + 1), None)
         } else {
             arg
         }
