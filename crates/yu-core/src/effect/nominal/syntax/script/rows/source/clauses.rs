@@ -1,0 +1,55 @@
+//! §6.3. A binding preamble introduces dictionary requirements, never
+//! method invocations. In particular it cannot produce a method row.
+use super::*;
+
+pub(super) fn declare(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    f: &Definition,
+    variables: &HashMap<String, Id>,
+) -> Check<()> {
+    use attached::{PremiseKey, Upper};
+    let site = &f.clauses[0];
+    let conditions = attached::Conditions::read(
+        &d.attached,
+        &d.effects.catalog,
+        variables,
+        f.clauses.iter().cloned(),
+        site,
+    )?;
+    if !conditions.values.is_empty() || !conditions.rows.is_empty() {
+        return Err(unsupported(site));
+    }
+    for need in conditions.needs {
+        if need.row_upper.iter().any(Option::is_some) {
+            return Err(unsupported(site));
+        }
+        let port = match need.key {
+            PremiseKey::Unary => need.param,
+            PremiseKey::Parameter(id) => id,
+            PremiseKey::Fixed(b) => g.literal(Bound::scalar(b)),
+            PremiseKey::Nominal(id) => {
+                products::nominal(d, g, id, true).ok_or_else(|| unsupported(site))?
+            }
+        };
+        let item = g.port();
+        match need.upper {
+            Some(Upper::Scalar(b)) => g.require(item, Bound::scalar(b)),
+            Some(Upper::Nominal(_)) => return Err(unsupported(site)),
+            None => (),
+        }
+        g.elements.push((
+            need.param,
+            Some(Selector {
+                explicit: true,
+                consumed: Box::default(),
+                member: None,
+                port,
+                rows: vec![],
+                declaration: Some(need.role),
+            }),
+            item,
+        ));
+    }
+    Ok(())
+}

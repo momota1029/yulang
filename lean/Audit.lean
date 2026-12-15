@@ -722,6 +722,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.free_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.stored_sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.resolve_stored
+#print axioms Yulang.UnifiedInference.QualifiedExecution.BindingClauses.exact_requirement
+#print axioms Yulang.UnifiedInference.QualifiedExecution.BindingClauses.union_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.BindingClauses.index
+#print axioms Yulang.UnifiedInference.QualifiedExecution.BindingClauses.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Call.valid
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Call.inferred
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Call.solution

@@ -218,10 +218,10 @@ impl Graph {
         if self.elements.is_empty()
             || (!self.has_assumptions()
                 && !self.variants.values().any(|(h, _)| h.layout.is_some())
-                && !self
-                    .elements
-                    .iter()
-                    .any(|(_, k, _)| k.as_ref().and_then(Selector::unary).is_some()))
+                && !self.elements.iter().any(|(_, k, _)| {
+                    k.as_ref()
+                        .is_some_and(|s| s.explicit || s.unary().is_some())
+                }))
         {
             return Some(Discharge::Stable);
         }
@@ -237,7 +237,8 @@ impl Graph {
         let mut picked = Vec::new();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
-                && (selector.unary().is_some()
+                && (selector.explicit
+                    || selector.unary().is_some()
                     || self.has_assumptions()
                     || self
                         .variants

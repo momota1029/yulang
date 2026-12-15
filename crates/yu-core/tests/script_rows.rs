@@ -106,6 +106,8 @@ mod state;
 mod stored;
 #[path = "script_rows/structured.rs"]
 mod structured;
+#[path = "script_rows/where_clauses.rs"]
+mod where_clauses;
 #[path = "script_rows/with_scope.rs"]
 mod with_scope;
 

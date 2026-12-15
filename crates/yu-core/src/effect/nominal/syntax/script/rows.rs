@@ -178,6 +178,7 @@ struct Element {
 
 #[derive(Debug, Default)]
 struct IndexKey {
+    explicit: bool,
     consumed: Vec<(Arc<Ty>, bool)>,
     nominal: Option<Head>,
     member: Option<Arc<attached::MemberSite>>,
@@ -189,6 +190,7 @@ struct IndexKey {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Selector {
+    explicit: bool,
     // Actual arguments to check against the answer after selection.
     // They must never flow into the inferred result or the lookup key.
     consumed: Box<[(Id, bool)]>,
@@ -604,6 +606,7 @@ impl Scheme {
                 None => instance.join(g, &demand.inputs),
             };
             let key = demand.key.as_ref().map(|k| Selector {
+                explicit: k.explicit,
                 consumed: k
                     .consumed
                     .iter()
@@ -1008,6 +1011,13 @@ impl Driver<'_> {
             if !schedule.changed {
                 break;
             }
+        }
+        if schedule.preview.is_none()
+            && let Some(f) = group
+                .iter()
+                .find(|f| !f.clauses.is_empty() && schedule.scheme(f).is_none())
+        {
+            return Err(self.locate(&f.body, unsupported(&f.clauses[0])));
         }
         if let Some(missing) = schedule.missing.take() {
             return Err(missing);

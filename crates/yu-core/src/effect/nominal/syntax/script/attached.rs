@@ -17,7 +17,7 @@ mod equality;
 mod variants;
 pub(super) use equality::EqualityBody;
 pub(super) mod evidence;
-pub(super) use conditions::{Need, PremiseKey, Upper};
+pub(super) use conditions::{Conditions, Need, PremiseKey, Upper};
 pub(super) use contract::{Command, Contract};
 pub(super) use evidence::{InputKey, Output, Row};
 mod fold;

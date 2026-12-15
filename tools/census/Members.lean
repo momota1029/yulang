@@ -1,4 +1,5 @@
 import Yulang.MemberCalls
+import Yulang.BindingClauses
 import Yulang.MethodBlocks
 
 /-! Compare the linked program to the scalar role path in the CLI.
@@ -54,14 +55,21 @@ private def observe (blocks : Bool) : (s : OperationalTyping.Shape) →
     return (true, result)
   | _, _ => none
 
-private def expected (blocks : Bool) (d : Decls 1 Nat Nat) (input : Nat) (effect : Bool) :
+private def inferClient (d : Decls 1 Nat Nat) (input : Nat) (written : Bool) :=
+  if written then
+    QualifiedExecution.BindingClauses.elaborate d (fun x => if x = 3 then some 0 else none)
+      protocol [] [] [⟨0,3,.unary⟩] (client input)
+  else QualifiedExecution.infer d protocol [] [] (client input)
+
+private def expected (blocks written : Bool) (d : Decls 1 Nat Nat) (input : Nat) (effect : Bool) :
     Option (Bool × Nat) :=
-  match QualifiedExecution.infer d protocol [] [] (client input) with
+  match inferClient d input written with
   | none => none
-  | some out => (QualifiedExecution.run d [] out (caller effect) OperationalTyping.Env.nil 1).bind
+  | some out => if out.requires != [display (.var 0)] then none else
+    (QualifiedExecution.run d [] out (caller effect) OperationalTyping.Env.nil 1).bind
       (observe blocks _)
 
-private def source (blocks : Bool) (labels bodies : List Nat) (input : Nat) (effect : Bool) : String :=
+private def source (blocks written : Bool) (labels bodies : List Nat) (input : Nat) (effect : Bool) : String :=
   let header := labels.map fun i =>
     s!"    our a.member{i}: " ++ (if i == 2 then "[effects] " else "") ++ "value\n"
   let definitions := bodies.map fun i =>
@@ -74,17 +82,21 @@ private def source (blocks : Bool) (labels bodies : List Nat) (input : Nat) (eff
   "act ask:\n    our get: int -> int\nrole ShowCase 'a:\n    type value\n    type effects\n" ++
     String.join header ++ "impl ShowCase int:\n    type value = int\n    type effects = " ++
     (if effect then "[ask]" else "[]") ++ "\n" ++ String.join definitions ++
-    s!"our both () = (9.member{input}).member2\n" ++
+    (if written then
+      "our first(x:'a) =\n    where 'a: ShowCase\n" ++ s!"    x.member{input}\n" ++
+        "our both () = (first 9).member2\n"
+    else s!"our both () = (9.member{input}).member2\n") ++
     (if effect then "catch both(): ask::get x, k -> " ++
       (if blocks then "k (x + 1)\n" else "x + 1\n") else "both()\n")
 
 private def digits (order : List Nat) := String.join (order.map toString)
 
 def main (args : List String) : IO Unit := do
-  let (cli,blocks) ← match args with
-    | [cli] => pure (cli,false)
-    | [cli,"--blocks"] => pure (cli,true)
-    | _ => throw (IO.userError "expected a release CLI path and optional --blocks")
+  let (cli,blocks,written) ← match args with
+    | [cli] => pure (cli,false,false)
+    | [cli,"--blocks"] => pure (cli,true,false)
+    | [cli,"--where"] => pure (cli,true,true)
+    | _ => throw (IO.userError "expected a release CLI path and optional --blocks or --where")
   IO.println "signature,definitions,input,effect,observation"
   IO.FS.withTempDir fun dir => do
     let path := dir / "members.yu"
@@ -93,10 +105,11 @@ def main (args : List String) : IO Unit := do
         let some d := mkDB blocks labels bodies | throw (IO.userError "bad header")
         for input in [0,1] do
           for effect in [false,true] do
-            let some (sent,x) := expected blocks d input effect | throw (IO.userError "no result")
-            let src := source blocks labels bodies input effect
+            let some (sent,x) := expected blocks written d input effect | throw (IO.userError "no result")
+            let src := source blocks written labels bodies input effect
             IO.FS.writeFile path src
-            let ty := "both: () -> " ++ (if sent then "[ask] " else "") ++ "int\n"
+            let helper := if written then "first: 'a -> 'b where 'a: ShowCase(value = 'b)\n" else ""
+            let ty := helper ++ "both: () -> " ++ (if sent then "[ask] " else "") ++ "int\n"
             for (cmd,flag,stdout) in [("check","--types",ty),
                 ("run","--print-roots",s!"run roots [{x}]\n")] do
               let got ← IO.Process.output {cmd := cli, args := #[cmd,flag,path.toString]}
@@ -106,9 +119,9 @@ def main (args : List String) : IO Unit := do
       for (bad,diagnostic) in [([0,2],"InconsistentTypes"), ([0,2,2],"Duplicate"),
           ([0,2,3],"Unknown")] do
         let some d := mkDB blocks labels bad | throw (IO.userError "bad header")
-        if (QualifiedExecution.infer d protocol [] [] (client 0)).isSome then
+        if (inferClient d 0 written).isSome then
           throw (IO.userError "invalid dictionary accepted in Lean")
-        IO.FS.writeFile path (source blocks labels bad 0 true)
+        IO.FS.writeFile path (source blocks written labels bad 0 true)
         let got ← IO.Process.output {cmd := cli, args := #["check","--types",path.toString]}
         unless got.exitCode != 0 && got.stderr.contains diagnostic do
           throw (IO.userError s!"expected {diagnostic}, got {got.stdout}{got.stderr}")

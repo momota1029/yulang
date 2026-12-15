@@ -172,13 +172,7 @@ impl Source<'_, '_> {
                     let _ = f.inferred.set(scheme.clone());
                 }
                 let template = scope.template(scheme, bindings::values::value_prefix(&f.params));
-                // Connect requirements on the enclosing scope even if
-                // this function has no calls in the rest of the block.
-                let ops = self.g.operators.len();
-                let port = template.instantiate(self.g);
-                // This copy checks captures only. Every actual use
-                // reopens the declaration with its own dictionaries.
-                self.g.operators.truncate(ops);
+                let port = template.capture_port(self.g);
                 self.g.locals.insert(port, Rc::new(template));
                 env.insert(name.clone(), port);
             }
@@ -244,7 +238,7 @@ impl Scope {
                 }
                 *id = port;
             }
-            let id = local.instantiate(g);
+            let id = local.capture_port(g);
             g.locals.insert(id, Rc::new(local));
             id
         } else if outer.general_empty.contains(&value) {
@@ -312,6 +306,21 @@ impl Scope {
             prefix,
             applied: 0,
         }
+    }
+}
+
+impl stored::Local {
+    // Only real references instantiate the parameters of a quantified
+    // function. A capture-free definition needs a name, not an extra
+    // copy of its dictionaries with no caller to supply their inputs.
+    pub(super) fn capture_port(&self, g: &mut Graph) -> Id {
+        if self.arguments.is_empty() {
+            return g.port();
+        }
+        let ops = g.operators.len();
+        let port = self.instantiate(g);
+        g.operators.truncate(ops);
+        port
     }
 }
 

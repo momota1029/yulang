@@ -515,6 +515,7 @@ impl Boundary {
                     (Some(head.clone()), Vec::new(), Bound::NEVER)
                 };
                 Some(IndexKey {
+                    explicit: selector.explicit,
                     consumed: selector
                         .consumed
                         .iter()

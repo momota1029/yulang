@@ -7,6 +7,7 @@ use super::super::super::{
 use super::*;
 mod calls;
 mod cells;
+mod clauses;
 mod conditions;
 mod data_fields;
 mod enums;
@@ -168,9 +169,16 @@ impl Driver<'_> {
         if let Some(err) = schedule.invalid {
             return Err(err);
         }
+        // Explicit premises may have no method call in the body.
+        // The emitter would then have no site at which to report a
+        // missing dictionary.
+        let explicit = g
+            .elements
+            .iter()
+            .any(|(_, k, _)| k.as_ref().is_some_and(|k| k.explicit));
         if let Some(issue) = g
             .selection_error
-            .take_if(|e| matches!(e, SelectionError::Unary(..)))
+            .take_if(|e| explicit || matches!(e, SelectionError::Unary(..)))
         {
             return Err(self.locate(&root, issue.diagnostic(&root)));
         }
@@ -309,6 +317,7 @@ fn solve_component(
         };
         let signature = match &f.scheme {
             Some(scheme) => Some(scheme.clone()),
+            None if !f.clauses.is_empty() => None,
             None => match poly::Scheme::with_actions(f, d.types_at(&f.body)) {
                 Ok(sig) => sig.map(Rc::new),
                 Err(e) => return Some(Err(e)),
@@ -363,6 +372,11 @@ fn solve_component(
                 };
                 args.push((id, stage));
             }
+            if !f.clauses.is_empty()
+                && let Err(e) = clauses::declare(d, g, f, &variables)
+            {
+                return Some(Err(d.locate(&f.body, e)));
+            }
             let result = g.port();
             if let Some(ty) = &f.result {
                 annotate_value(d, g, result, ty, false)?;
@@ -410,8 +424,16 @@ fn solve_component(
             let input = source.g.callable(*root).input;
             let action = *source.g.computations.get(&input)?;
             source.handle(h.clone(), action, input, *now, handler::Site::Function)?
-        } else {
+        } else if f.clauses.is_empty() {
             source.expr(&f.body, *now)?
+        } else {
+            let mut statements = f
+                .body
+                .children()
+                .skip(f.clauses.len())
+                .filter(|stmt| stmt.kind() != K::BlockStatementSeparator)
+                .peekable();
+            source.statements(&mut statements, *now)?
         };
         let out = g.expected(out, *result);
         g.body_result(out, *result);
@@ -1147,7 +1169,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let rhs = single(&body).ok()?;
         let id = self.scoped(env).ordered(*now, |s, r| {
             if let Some((template, args)) = s.local_template(&rhs) {
-                let f = template.instantiate(s.g);
+                let f = if args.len() == 0
+                    && pattern
+                        .children()
+                        .map(|n| n.kind())
+                        .eq([K::IdentifierPattern])
+                {
+                    template.capture_port(s.g)
+                } else {
+                    template.instantiate(s.g)
+                };
                 s.g.locals.insert(f, template);
                 s.arguments(f, args, r)
             } else {

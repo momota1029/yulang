@@ -52,7 +52,7 @@ pub(in super::super) struct Need {
 }
 
 #[derive(Default)]
-pub(super) struct Conditions {
+pub(in super::super) struct Conditions {
     pub needs: Vec<Need>,
     by_input: HashMap<(usize, u64, PremiseKey), usize>,
     pub values: HashMap<String, usize>,
@@ -105,7 +105,7 @@ pub(super) fn goals(clause: &Node) -> Check<Vec<(Option<Node>, Node)>> {
 }
 
 impl Conditions {
-    pub(super) fn read(
+    pub(in super::super) fn read(
         catalog: &Catalog,
         effects: &effects::Catalog,
         vars: &HashMap<String, usize>,

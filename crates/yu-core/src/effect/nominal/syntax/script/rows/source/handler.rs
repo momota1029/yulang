@@ -158,6 +158,7 @@ impl Dot {
         g.elements.push((
             self.value,
             Some(Selector {
+                explicit: false,
                 consumed,
                 member,
                 port: key,

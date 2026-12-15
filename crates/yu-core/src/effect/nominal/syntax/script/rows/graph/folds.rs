@@ -1,7 +1,7 @@
 //! §6.3. Project the associated output of Fold or Index. Include
 //! transitive sharing through those outputs. See Fresh.RoleDemand.order.
 use super::*;
-use crate::method::demand::{Bounds, Demand, Requirements};
+use crate::method::demand::{Bounds, Demand, origin_groups};
 
 impl Graph {
     pub(in super::super) fn fold_receiver(
@@ -47,6 +47,30 @@ impl Graph {
     }
 }
 
+// A written requirement binds one dictionary at this exact pair of
+// inputs. Reuse its key center for calls with that key. Unrelated
+// literal occurrences still have private centers (§6.3).
+fn fixed_key(d: &Element) -> Option<(Id, u64, attached::PremiseKey)> {
+    let [receiver] = d.inputs.as_slice() else {
+        return None;
+    };
+    let k = d.key.as_ref()?;
+    if !k.vars.is_empty() {
+        return None;
+    }
+    let role = k.declaration.as_ref()?;
+    let key = if let Some(h) = &k.nominal {
+        attached::PremiseKey::Nominal(h.layout.as_ref()?.id)
+    } else {
+        let b = k.lower.scalars.sole_atom()?;
+        if k.lower != Bound::scalar(b) {
+            return None;
+        }
+        attached::PremiseKey::Fixed(b)
+    };
+    Some((*receiver, role.id, key))
+}
+
 pub(super) fn group(
     demands: Vec<Element>,
     values: &mut HashMap<Id, Vec<Id>>,
@@ -62,6 +86,14 @@ pub(super) fn group(
     use attached::{FOLD, INDEX};
     const ITEM: u64 = 0;
     let variable = |i: Id| 2 * (i as u64);
+    let mut centers = HashMap::new();
+    for (i, d) in demands.iter().enumerate() {
+        if d.key.as_ref().is_some_and(|k| k.explicit)
+            && let Some(key) = fixed_key(d)
+        {
+            centers.insert(key, 4 * i as u64 + 3);
+        }
+    }
     let requests: Vec<_> = demands
         .iter()
         .enumerate()
@@ -78,10 +110,15 @@ pub(super) fn group(
                 {
                     (role.id, vec![arg(&d.inputs, 0)])
                 }
-                Some(k) => (
-                    k.declaration.as_ref().map_or(INDEX, |role| role.id),
-                    vec![arg(&d.inputs, 0), arg(&k.vars, 1)],
-                ),
+                Some(k) => (k.declaration.as_ref().map_or(INDEX, |role| role.id), {
+                    let mut key = arg(&k.vars, 1);
+                    if !centers.is_empty()
+                        && let Some(id) = fixed_key(d).and_then(|v| centers.get(&v))
+                    {
+                        key.center = *id;
+                    }
+                    vec![arg(&d.inputs, 0), key]
+                }),
             };
             Demand {
                 role,
@@ -90,14 +127,14 @@ pub(super) fn group(
             }
         })
         .collect();
-    let groups = Requirements::default().group(&requests);
+    let groups = origin_groups(&requests);
     let mut owners = HashMap::new();
     for (i, group) in groups.iter().enumerate() {
-        for &origin in &group.origins {
+        for &origin in group {
             owners.insert(demands[origin].item, i);
         }
     }
-    let item = |i: usize| demands[groups[i].origins[0]].item;
+    let item = |i: usize| demands[groups[i][0]].item;
     let alias = |id| owners.get(&id).map_or(id, |&i| item(i));
     for vars in values.values_mut() {
         for v in vars {
@@ -113,14 +150,13 @@ pub(super) fn group(
     let mut arguments = Vec::with_capacity(groups.len());
     for (i, group) in groups.iter().enumerate() {
         let mut inputs: Vec<_> = group
-            .origins
             .iter()
             .flat_map(|&j| demands[j].inputs.iter().copied().map(alias))
             .collect();
         inputs.sort_unstable();
         inputs.dedup();
         let mut key = None;
-        for &j in &group.origins {
+        for &j in group {
             if let Some(k) = &demands[j].key {
                 let joined = key.get_or_insert_with(|| IndexKey {
                     nominal: k.nominal.clone(),
@@ -128,6 +164,10 @@ pub(super) fn group(
                     declaration: k.declaration.clone(),
                     ..IndexKey::default()
                 });
+                joined.explicit |= k.explicit;
+                if joined.member.is_none() {
+                    joined.member = k.member.clone();
+                }
                 joined.consumed.extend_from_slice(&k.consumed);
                 joined.vars.extend(k.vars.iter().copied().map(alias));
                 joined.rows.extend_from_slice(&k.rows);
@@ -156,7 +196,6 @@ pub(super) fn group(
         // The inputs determine sharing. Only afterwards does the
         // associated item acquire all its uses' bounds (RoleDemand.associated).
         let upper = groups[i]
-            .origins
             .iter()
             .filter_map(|&j| demands[j].upper)
             .reduce(Bound::meet);

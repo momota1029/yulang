@@ -39,6 +39,7 @@ pub(super) struct Definition {
     pub position: Option<usize>,
     pub entry: Option<usize>,
     pub params: Vec<Param>,
+    pub clauses: Vec<Node>,
     pub body: Node,
     pub receiver: Option<Receiver>,
     pub result: Option<Node>,
@@ -482,7 +483,13 @@ impl Driver<'_> {
             }
             let entry = self.library.compiled_symbol(&name, &body);
             reads.scan(&body, &name, &|key| bound.contains(key));
-            let scheme = if receiver.is_none() && handler.is_none() {
+            // Qualified functions need their actual dictionary at specialization.
+            // Erasing a fully annotated argument would erase the receiver too.
+            let clauses: Vec<_> = body
+                .children()
+                .take_while(|n| n.kind() == K::WhereClause)
+                .collect();
+            let scheme = if receiver.is_none() && handler.is_none() && clauses.is_empty() {
                 poly::Scheme::read(&params, result.as_ref(), &self.types)?.map(Rc::new)
             } else {
                 None
@@ -496,6 +503,7 @@ impl Driver<'_> {
                 position,
                 entry,
                 params,
+                clauses,
                 body,
                 receiver,
                 result,
@@ -528,7 +536,16 @@ impl Driver<'_> {
     }
 
     pub(super) fn block(&mut self, env: &mut Env, site: &Node) -> Check<Data> {
-        self.statements(env.clone(), site.first_child())
+        let mut start = site.first_child();
+        if start.as_ref().is_some_and(|n| n.kind() == K::WhereClause) {
+            if !site.parent().and_then(|n| n.parent()).is_some_and(|n| {
+                n.kind() == K::BindingStatement && super::super::modules::function(&n)
+            }) {
+                return Err(unsupported(site));
+            }
+            start = site.children().find(|n| n.kind() != K::WhereClause);
+        }
+        self.statements(env.clone(), start)
     }
 
     // A continuation stores the cursor just before the suffix. All
@@ -553,7 +570,17 @@ impl Driver<'_> {
                     let group = if let Some(group) = self.local_groups.get(&item) {
                         group.clone()
                     } else {
-                        Group::read(self, local.position, &item)?
+                        let group = Group::read(self, local.position, &item)?;
+                        // An unsupported enclosing graph has no checked
+                        // local scheme. Never erase an unchecked preamble.
+                        if let Some(clause) = group
+                            .functions
+                            .iter()
+                            .find_map(|(_, v)| v.row_definition()?.clauses.first())
+                        {
+                            return Err(unsupported(clause));
+                        }
+                        group
                     };
                     next = group.after.clone();
                     group.install(&mut local);
