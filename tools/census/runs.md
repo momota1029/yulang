@@ -1,0 +1,60 @@
+# 固定入力の計測とデモの実行
+
+固定入力とデモの数は足さない。固定入力は `301c0cfdf` の集計器と
+その時点のファイルを使い、610 件で公開型の比較を続ける。
+デモでは `main` の Y2 runtime の各原本に対して、同じパスの Y3 移植、
+Y2 の `cases.toml` の一時ファイルを展開したもの、原文の順で一つだけ選ぶ。
+新しい playground の 11 本は別に集計する。移植元の失敗例のうち
+`file_mock_text_with_rollback_on_error.yu` は Y3 で巻き戻し後の値を返すので、
+`normal_y2` と `normal` が異なる。
+
+## 再現方法
+
+リポジトリ直下で実行する。使用するのは信頼できる回帰入力だけに限る。
+各実行は一時ファイルを作る。`native` の入力は実際のホストを使う。
+`unsupported` と `mock-server` は Y2 の指定を原文・整形版ともに引き継ぐ。
+Y3 に未実装のプロバイダは型検査までで止める。
+
+`ROOT` は新規の絶対パス、`Y2` は Y2 の release CLI、`LIB` は同じ版の lib。
+`BASE` は基準版 CLI、`CLI` は候補版 CLI の絶対パス。どちらも
+`cargo build --release --locked -p yu-core --features syntax --bin yulang` で用意する。
+`FROZEN` は 301c0cfdf の作業ツリー。`main` は計測した Y2 と同じ版に固定する。
+
+```sh
+rev=a58eefc31e22141574b6f20c6a5748151c6d79f1
+t=tools/census/inference_time
+mkdir -p "$ROOT"
+python3 "$FROZEN/tools/census/check_types_census.py" "$ROOT/base-release" --migrated --bin "$BASE"
+python3 "$FROZEN/tools/census/check_types_census.py" "$ROOT/fixed-release" --migrated --bin "$CLI"
+corpus="$ROOT/fixed-release/corpus"
+python3 "$t/build.py" "$ROOT" HEAD
+python3 "$t/compile_probe.py" "$ROOT/build" "$ROOT/rt"
+python3 "$t/measure.py" "$ROOT" "$ROOT/base-release" "$ROOT/fixed-release" "$ROOT/comparison.jsonl"
+python3 "$t/report.py" "$ROOT/comparison.jsonl" "$ROOT/timing.csv"
+python3 "$t/runtime.py" "$corpus" "$ROOT/rt" "$ROOT/runtime.jsonl" --revision "$rev"
+python3 tools/census/demo.py "$ROOT/demo" --bin "$CLI" --probe "$ROOT/rt" --revision "$rev"
+python3 "$t/y2.py" "$corpus" "$ROOT/y2.jsonl" --revision "$rev" --y2 "$Y2" --full "$LIB" --cache "$ROOT/cache" --jobs 6
+python3 "$t/y2.py" "$ROOT/y2-fixtures" "$ROOT/fixtures.jsonl" --revision "$rev" --y2 "$Y2" --full "$LIB" --cache "$ROOT/cache" --fixtures
+cargo run --release --locked -p yu-syntax --example census_features -- "$corpus" > "$ROOT/features.tsv"
+python3 "$t/join_runs.py" "$ROOT" "$ROOT/y2.jsonl" "$ROOT/fixtures.jsonl" "$ROOT/features.tsv" "$ROOT/report"
+python3 -B -m unittest discover -s "$t"
+```
+
+`demo.py` は集計後、正常終了が 90 本未満または playground に失敗があれば
+終了コード 1 を返す。負例のうち Y2 の stderr 条件を満たすものは別欄に記録する。
+`stdout_exact` は Y2 の全文指定との照合で、空欄は全文指定なしまたは未実行。
+指定のあるファイルの最終内容に差があれば `file_mismatch` とし成功数から除く。
+
+## 計測の意味
+
+- 固定入力の推論時間は `measure.py` と `report.py` の交互計測の中央値。
+  デモの推論時間は実行プローブで最後に採取した一回の同じ区間。
+  Y3 の実行時間は `inspect_at` が返すプログラムの `run_with_host` を測る。
+  通常は別プロセスで 3 回の中央値を取り、失敗時は最初の失敗で止める。
+- Y2 は完全版の標準ライブラリを初回実行でキャッシュし、入力ごとに一回、
+  8 秒で打ち切る。前処理や lower を含む `run.build_poly`、
+  `run.vm_eval` とその内側の `run.runtime_execute` を別々に残す。
+  キャッシュヒットで省略された処理や計測できない時間は空欄。
+  両処理系で計測区間と並列度が異なり、倍率の根拠には使えない。
+- [Lean との対応](lean_features.md) は構文木による未対応箇所の一覧。
+  `possible` の列は証明の成立を表さない。
