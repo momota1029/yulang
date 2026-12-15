@@ -717,7 +717,7 @@ impl Instance<'_> {
                 let result = g.port();
                 for part in parts {
                     let lower = self.open(g, part, true);
-                    if matches!(part, Ty::List(..) | Ty::Enum(..)) {
+                    if matches!(part, Ty::List(..)) {
                         g.structure_bound(result, lower);
                     } else if matches!(part, Ty::Product(..)) {
                         g.alternative(lower, result);

@@ -239,6 +239,21 @@ impl Graph {
                 continue;
             }
             each(i, pos);
+            if pos && self.leaf(i) && !self.product_bounds.is_empty() {
+                visit(
+                    self.value_root(i),
+                    |j| &self.ports[j].before,
+                    |j| {
+                        work.extend(
+                            self.product_bounds
+                                .get(&j)
+                                .into_iter()
+                                .flatten()
+                                .map(|&v| (v, true)),
+                        );
+                    },
+                );
+            }
             if let Some(a) = self.ports[i].arrow {
                 work.extend([(a.input, !pos), (a.output, pos)]);
             } else if let Some(&child) = self.lists.get(&i) {
@@ -655,6 +670,7 @@ impl Graph {
     fn align_products(&mut self, width: &mut width::Width) -> Option<bool> {
         // First close the *shape* equations. Do not unfold a recursive
         // arrow, and never equate its two endpoints' effect rows.
+        self.split_join_bounds();
         self.split_operator_bounds()?;
         let mut shapes = shape::Classes::new(
             self.ports.iter().map(|p| p.arrow),
@@ -879,6 +895,7 @@ mod closures;
 mod computation;
 mod families;
 mod folds;
+mod joins;
 mod lists;
 mod local;
 mod operators;

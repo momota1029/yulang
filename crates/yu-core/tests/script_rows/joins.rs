@@ -166,3 +166,78 @@ both false false";
         ["[(1, true), (2, false)]", "[]", "[(3, false)]"]
     );
 }
+
+#[test]
+fn a_constructor_lower_does_not_constrain_the_other_branch() {
+    for body in [
+        "if a: x else: if b: just true else: just 2",
+        "if a: just true else: if b: just 2 else: x",
+        "if a: just 2 else: if b: x else: just true",
+    ] {
+        check(
+            &format!("pub choose a b x = {body}"),
+            &[("choose", "bool -> bool -> 'a -> ('a | opt (int | bool))")],
+        );
+    }
+    check(
+        r#"pub pick a x = if a: just x else: x
+pub nested b = pick b (just 1)
+pub choose a x = if a: just 1 else: x
+pub record b = choose b {x:1}
+pub identity b = choose b (\x -> x)
+pub elements b = choose b [true]"#,
+        &[
+            ("pick", "bool -> 'a -> ('a | opt 'a)"),
+            ("nested", "bool -> opt (int | opt int)"),
+            ("choose", "bool -> 'a -> ('a | opt int)"),
+            ("record", "bool -> ({x: int} | opt int)"),
+            ("identity", "bool -> (('a -> 'a) | opt int)"),
+            ("elements", "bool -> (list bool | opt int)"),
+        ],
+    );
+}
+
+#[test]
+fn callback_and_error_survive_projection_and_instantiation() {
+    let scheme = "result 'a 'b -> ('a -> ['e] 'c) -> ['e] ('c | result never 'b)";
+    for body in [
+        "std::data::result::and_then r f",
+        "case r: result::ok value -> f value, result::err e -> result::err e",
+    ] {
+        check(
+            &format!(
+                r#"act query:
+    our get: () -> int
+pub chain r f = {body}
+pub recover r = chain r (\_ -> err true)
+pub ask r = chain r (\_ -> ok (query::get()))"#
+            ),
+            &[
+                ("chain", scheme),
+                ("recover", "result any 'a -> result never ('a | bool)"),
+                ("ask", "result any 'a -> [query] result int 'a"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn every_lower_is_checked_against_demands_and_local_scope() {
+    for src in [
+        "pub both b x = if b: x else: just 1\npub bad x: int = if true: both false x else: 1",
+        "pub f b x = if b: just 1 else: x\npub bad b = case f b 3: just x -> x, nil -> 1",
+        "act relay:\n    our echo: 'x -> 'x\nour h(a:[relay] _) = catch a: relay::echo x,k -> if true: just x else: 1",
+    ] {
+        let p = Prelude::standard().unwrap();
+        for err in [
+            p.compile_script(src.into()).err(),
+            p.inspect_script(src.into()).err(),
+        ] {
+            assert_eq!(
+                err.unwrap_or_else(|| panic!("{src}")).cause,
+                Cause::InconsistentTypes,
+                "{src}"
+            );
+        }
+    }
+}

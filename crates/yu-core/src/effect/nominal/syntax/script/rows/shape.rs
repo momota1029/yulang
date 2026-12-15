@@ -41,6 +41,10 @@ impl Classes {
         i
     }
 
+    pub fn representative(&self, i: Id) -> Id {
+        self.parent[i]
+    }
+
     pub fn arrow(&self, i: Id) -> Option<Arrow> {
         self.shape[self.parent[i]]
     }

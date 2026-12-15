@@ -135,7 +135,7 @@ impl Graph {
     fn row_root(&self, i: Id) -> Id {
         self.row_roots.get(i).copied().unwrap_or(i)
     }
-    fn value_root(&self, i: Id) -> Id {
+    pub(super) fn value_root(&self, i: Id) -> Id {
         self.value_roots.get(i).copied().unwrap_or(i)
     }
 
@@ -829,7 +829,7 @@ impl Boundary {
                     parts.push(Ty::Output(vars, lower));
                 }
                 parts.extend(ids.iter().map(|&id| self.read(g, id, true)));
-                Ty::Union(parts)
+                Ty::join(parts)
             } else {
                 Ty::Output(vars, lower)
             }

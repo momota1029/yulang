@@ -521,7 +521,19 @@ impl Names {
                     format!("{name} {text}")
                 }
             }
-            Ty::Union(parts) => union(parts.iter().map(|part| self.ty(part)).collect()),
+            Ty::Union(parts) => union(
+                parts
+                    .iter()
+                    .map(|part| {
+                        let text = self.ty(part);
+                        if matches!(part, Ty::Arrow(..)) {
+                            format!("({text})")
+                        } else {
+                            text
+                        }
+                    })
+                    .collect(),
+            ),
             Ty::Product(fields, layout) => {
                 let mut items: Vec<_> = fields
                     .iter()
