@@ -73,6 +73,12 @@ impl Modules {
         self.structures.contains_key(owner)
     }
 
+    pub fn defining_scope(&self, owner: &str, site: &Node) -> bool {
+        self.structures
+            .get(owner)
+            .is_none_or(|(root, _)| site.ancestors().last().as_ref() == Some(root))
+    }
+
     pub fn visible(&self, owner: &str, site: &Node) -> bool {
         self.structures
             .get(owner)
@@ -95,6 +101,15 @@ pub(super) const CONSOLE: &str = "std::io::console";
 pub(super) const STRINGS: &str = "std::text::str";
 pub(super) const LIST: &str = "std::data::list";
 pub(super) const RESULT: &str = "std::data::result";
+
+// These declarations cross both the standard interface cache and
+// the VM boundary. An importing driver's layout indices are local.
+pub(super) const BYTES: &str = "std::text::bytes::bytes";
+pub(super) const PATH: &str = "std::text::path::path";
+
+pub(super) fn opaque(name: &str) -> Option<&'static str> {
+    [BYTES, PATH].into_iter().find(|&key| key == name)
+}
 
 // Infer the actual Yulang wrappers in the defining environment. Only
 // schemes cross images. A missing scheme still reserves its method
@@ -122,17 +137,30 @@ impl Prelude {
             ("std::int", "int"),
             ("std::data::range", "range"),
         ] {
-            interfaces.insert(path, self.infer_interface(path, owner)?);
+            interfaces.insert(path, self.driver()?.infer_interface(path, owner)?);
+        }
+        // path calls bytes directly. Infer both in their defining
+        // environment so their qualified references share schemes.
+        let mut text = self.driver()?;
+        for (path, owner) in [("std::text::bytes", BYTES), ("std::text::path", PATH)] {
+            interfaces.insert(path, text.infer_interface(path, owner)?);
         }
         cache.get_or_init(|| interfaces);
         Ok(())
     }
+}
 
-    fn infer_interface(&self, path: &'static str, owner: &str) -> Check<Interface> {
-        let mut source = self.driver()?;
-        source.load_library(path)?;
-        // A companion can consist solely of attached methods.
-        let mut group = source
+impl Driver<'_> {
+    fn infer_interface(&mut self, path: &'static str, owner: &str) -> Check<Interface> {
+        self.load_library(path)?;
+        // Defer private projections only while checking the module.
+        // Importing it must not reserve field names in the caller.
+        if let Some(shape) = self.shapes.get(owner) {
+            self.attached
+                .projected_fields
+                .extend(shape.ordered.iter().map(|(name, _)| name.clone()));
+        }
+        let mut group = self
             .bundled
             .exports
             .entry(path)
@@ -140,8 +168,7 @@ impl Prelude {
             .values()
             .filter_map(Data::row_definition)
             .chain(
-                source
-                    .methods
+                self.methods
                     .iter()
                     .filter(|((ty, _), _)| ty == owner)
                     .map(|(_, f)| f),
@@ -149,28 +176,26 @@ impl Prelude {
             .cloned()
             .collect::<Vec<_>>();
         group.sort_by_key(|f| f.body.text_range().start());
-        source.infer_rows(&mut group)?;
-        let functions = source.bundled.exports[path]
+        self.infer_rows(&mut group)?;
+        let functions = self.bundled.exports[path]
             .iter()
             .filter_map(|(name, v)| {
                 Some((name.clone(), v.row_definition()?.inferred.get()?.clone()))
             })
             .collect();
-        let methods = source
+        let methods = self
             .methods
-            .into_iter()
+            .iter()
             .filter(|((ty, _), _)| ty == owner)
-            .map(|((_, name), f)| (name, f.inferred.get().cloned()))
+            .map(|((_, name), f)| (name.clone(), f.inferred.get().cloned()))
             .collect();
         Ok(Interface {
-            enumeration: self.exports.owner(owner),
+            enumeration: self.lib.exports.owner(owner),
             functions,
             methods,
         })
     }
-}
 
-impl Driver<'_> {
     // Imported bodies retain their defining type environment. In
     // particular a caller's enum glob cannot capture a library pattern.
     pub(super) fn types_at(&self, site: &Node) -> &super::super::declarations::Scope {
@@ -210,7 +235,7 @@ impl Driver<'_> {
             scope.path_layout = Some(
                 self.attached
                     .layouts
-                    .get("std::text::path::path")
+                    .get(PATH)
                     .ok_or_else(|| unsupported(&root))?
                     .id,
             );
@@ -389,11 +414,7 @@ impl Driver<'_> {
         if op == Primitive::Encode {
             self.load_library("std::text::bytes")?;
             let fields = Fields::from([("data".into(), value)]);
-            return self.construct(
-                "std::text::bytes::bytes".into(),
-                Data::Record(None, Rc::new(fields)),
-                site,
-            );
+            return self.construct(BYTES.into(), Data::Record(None, Rc::new(fields)), site);
         }
         Ok(value)
     }

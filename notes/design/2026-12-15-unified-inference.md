@@ -121,6 +121,14 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
 - nominal の宣言 ID と引数の向きを使う。分散は宣言時に §6.5 の到達性と極性で決める。
   不変な引数には一つの中心と上下界を置く。構築時の未確定な `[1]` には要素ごとの変換位置を
   残せる。確定した `list int` は `list float` の要求を満たさない。
+  標準モジュールの非公開 `struct self` も §4.4 の宣言で区別する。別の環境で開く
+  スキームではモジュールを含む宣言の識別子を保持する。例えば
+  `builtin::string_to_bytes` は `str -> std::text::bytes::bytes`。
+  内部の `data: list int` は定義モジュール内でのみ参照でき、型引数にはならない。
+  `path` と `bytes` の間の変換にも同じ規則を使う。出典は §2、§4.4、
+  `main:lib/std/text/str.yu`、`main:lib/std/text/path.yu`、
+  `main:tests/yulang/cases.toml` の `std_path_of_bytes_public_signature` と
+  `std_path_to_bytes_public_signature`、[bytes の宣言](../../lib/std/text/bytes.yu)。
 - 正則再帰型は有限グラフで共有する。意味は任意の有限深さの観察で比較する。
   構成子の子を比較する再帰と、根拠のない変数同士の循環を区別する。
   固定した有限グラフの単純な節点対の数に対する二乗の上限は、辞書の展開や

@@ -239,6 +239,72 @@ our field x = x.trim
 }
 
 #[test]
+fn bytes_and_paths_keep_their_defining_names_before_specialization() {
+    let lib = Prelude::standard().unwrap();
+    let src = r#"struct bytes {n: int}
+our local (v: bytes) = v.n
+our encode x = builtin::string_to_bytes x
+our convert x = std::text::str::to_bytes x
+our cat a b = (convert a).concat (encode b)
+our as_path x = std::text::path::of_bytes x
+our from_path (p: std::text::path::path) = p.to_bytes
+our size x = (as_path (encode x)).to_bytes.len
+our decode x = std::text::bytes::to_utf8_lossy x
+our empty x = (convert x).is_empty
+our shown x = (as_path (convert x)).show
+(size "天", decode (cat "é" "a"), empty "")"#;
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    let expected = [
+        ("local", "bytes -> int"),
+        ("encode", "str -> std::text::bytes::bytes"),
+        ("convert", "str -> std::text::bytes::bytes"),
+        ("cat", "str -> str -> std::text::bytes::bytes"),
+        (
+            "as_path",
+            "std::text::bytes::bytes -> std::text::path::path",
+        ),
+        (
+            "from_path",
+            "std::text::path::path -> std::text::bytes::bytes",
+        ),
+        ("size", "str -> int"),
+        ("decode", "std::text::bytes::bytes -> str"),
+        ("empty", "str -> bool"),
+        ("shown", "str -> str"),
+    ];
+    assert_eq!(
+        types,
+        expected.map(|(name, ty)| (name.into(), Some(ty.into())))
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 64).unwrap(),
+        [r#"(3, "éa", true)"#]
+    );
+}
+
+#[test]
+fn non_specialized_calls_cannot_open_or_forge_bytes() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our bad () = std::text::str::to_bytes 1",
+        "our bad x = (std::text::str::to_bytes x).data",
+        "use std::text::bytes::*\nour bad x = (std::text::str::to_bytes x).data",
+        "our bad x = (std::text::path::of_bytes x).raw",
+        "our bad () = std::text::path::of_bytes [97]",
+        "our bad x = builtin::bytes_to_utf8_lossy (builtin::string_to_bytes x)",
+        "struct bytes {n: int}\nour local (v: bytes) = v.n\nour bad x = local (builtin::string_to_bytes x)",
+    ] {
+        assert!(
+            matches!(
+                lib.compile_script(src.into()).err().unwrap().cause,
+                yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+            ),
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn paths_keep_opaque_bytes_and_count_utf8_octets() {
     let src = r#"my a = std::text::str::to_bytes "天"
 my b = std::text::str::to_bytes "é"

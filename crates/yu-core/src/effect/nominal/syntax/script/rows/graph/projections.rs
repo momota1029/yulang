@@ -32,6 +32,9 @@ impl Graph {
 
     pub(in super::super) fn declared_owner(&self, source: Id) -> Option<&str> {
         let (head, _) = self.variants.get(&source)?;
+        if let Nominal::Opaque(name) = head.owner {
+            return Some(name);
+        }
         head.layout.as_ref()?;
         Some(&head.name)
     }

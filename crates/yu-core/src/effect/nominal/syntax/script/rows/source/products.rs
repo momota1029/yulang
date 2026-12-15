@@ -224,8 +224,40 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
     }
 }
 
+pub(super) fn construct_opaque(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    name: &'static str,
+    record: Id,
+) -> Option<Id> {
+    let mut columns = Product::new();
+    for (key, annotation) in &d.shapes.get(name)?.ordered {
+        let field = g.port();
+        annotate_value(d, g, field, annotation.as_ref()?, false)?;
+        columns.insert(Field::Name(key.clone()), field);
+    }
+    let demand = g.port();
+    g.product(demand, columns, false);
+    g.flow(record, demand);
+    Some(opaque(g, name, true))
+}
+
+pub(super) fn opaque(g: &mut Graph, name: &'static str, provided: bool) -> Id {
+    let head = Head {
+        owner: Nominal::Opaque(name),
+        name: name.into(),
+        layout: None,
+    };
+    let args = g.port();
+    g.product(args, Product::new(), provided);
+    g.variant(head, args, provided)
+}
+
 pub(super) fn nominal(d: &Driver<'_>, g: &mut Graph, id: usize, provided: bool) -> Option<Id> {
     let (name, layout) = d.attached.layouts.iter().find(|(_, l)| l.id == id)?;
+    if let Some(key) = text::opaque(name) {
+        return Some(opaque(g, key, provided));
+    }
     let head = Head {
         owner: Nominal::Projected(id),
         name: name.as_str().into(),

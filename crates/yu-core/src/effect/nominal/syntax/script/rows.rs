@@ -239,6 +239,7 @@ enum Nominal {
     Error { parent: u64, unary: bool },
     Struct { id: usize, unary: bool },
     Projected(usize),
+    Opaque(&'static str),
 }
 
 #[derive(Debug, Clone)]
@@ -966,6 +967,24 @@ struct Schedule {
 }
 
 impl Schedule {
+    // A direct call and a selected method have the same SCC dependency.
+    fn reference(
+        &mut self,
+        g: &mut Graph,
+        locals: &HashMap<*const Definition, Id>,
+        owner: usize,
+        f: &Rc<Definition>,
+    ) -> Option<Id> {
+        if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
+            return Some(g.reference(id));
+        }
+        let Some(s) = self.scheme(f) else {
+            self.defer(owner, Rc::as_ptr(f));
+            return None;
+        };
+        Some(s.instantiate(g))
+    }
+
     fn scheme<'a>(&'a self, f: &'a Definition) -> Option<&'a Arc<Scheme>> {
         f.inferred
             .get()

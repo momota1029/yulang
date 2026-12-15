@@ -501,7 +501,9 @@ impl Names {
             Ty::Enum(head, _)
                 if matches!(
                     head.owner,
-                    Nominal::Struct { unary: false, .. } | Nominal::Error { unary: false, .. }
+                    Nominal::Struct { unary: false, .. }
+                        | Nominal::Error { unary: false, .. }
+                        | Nominal::Opaque(_)
                 ) || head.layout.as_ref().is_some_and(|layout| layout.arity == 0) =>
             {
                 head.name.to_string()

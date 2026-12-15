@@ -3,8 +3,7 @@
 use super::*;
 use crate::recursive::branch::handlers::{Closing, IO_ERRORS, Source};
 
-const PATH: &str = "std::text::path::path";
-const BYTES: &str = "std::text::bytes::bytes";
+use super::super::text::{BYTES, PATH};
 
 pub(super) fn signature(ty: &Node) -> Check<FileOp> {
     let [ok, err] = children(ty, [K::TypeApplyArgument, K::TypeApplyArgument])?;

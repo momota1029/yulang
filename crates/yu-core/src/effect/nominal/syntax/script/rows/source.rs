@@ -238,26 +238,6 @@ impl Driver<'_> {
     }
 }
 
-impl Schedule {
-    // A direct call and a selected method have the same SCC dependency.
-    fn reference(
-        &mut self,
-        g: &mut Graph,
-        locals: &HashMap<*const Definition, Id>,
-        owner: usize,
-        f: &Rc<Definition>,
-    ) -> Option<Id> {
-        if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
-            return Some(g.reference(id));
-        }
-        let Some(s) = self.scheme(f) else {
-            self.defer(owner, Rc::as_ptr(f));
-            return None;
-        };
-        Some(s.instantiate(g))
-    }
-}
-
 pub(super) fn component(
     d: &mut Driver<'_>,
     fs: &[&Definition],
@@ -293,16 +273,21 @@ fn solve_component(
             let mut variables = HashMap::new();
             let mut args = Vec::new();
             if let Some(receiver) = &f.receiver {
-                let id = g.port();
-                if let Some(layout) = d.attached.layouts.get(&receiver.owner) {
-                    let shape = d.shapes.get(&receiver.owner)?;
-                    annotate_structure(
-                        g,
-                        id,
-                        shape.receiver(&receiver.owner, layout),
-                        &mut variables,
-                    );
-                }
+                let id = if let Some(key) = text::opaque(&receiver.owner) {
+                    products::opaque(g, key, false)
+                } else {
+                    let id = g.port();
+                    if let Some(layout) = d.attached.layouts.get(&receiver.owner) {
+                        let shape = d.shapes.get(&receiver.owner)?;
+                        annotate_structure(
+                            g,
+                            id,
+                            shape.receiver(&receiver.owner, layout),
+                            &mut variables,
+                        );
+                    }
+                    id
+                };
                 params.insert(receiver.name.clone(), id);
                 args.push((id, if f.params.is_empty() { now } else { g.row() }));
             }
@@ -566,6 +551,25 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         g.enum_bound(id, head, bound);
     } else if let Some(item) = list_item(d, ty) {
         g.pin_list(id, item, input);
+    } else if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
+        let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
+        let name = format!("{module}::{}", identifier(&leaf).ok()?);
+        let demand = if let Some(key) = text::opaque(&name) {
+            products::opaque(g, key, false)
+        } else {
+            let layout = d.attached.layouts.get(&name)?;
+            if layout.arity != 0 || !d.bundled.has_structure(&name) {
+                return None;
+            }
+            products::nominal(d, g, layout.id, false)?
+        };
+        g.flow(id, demand);
+    } else if parts.peek().is_none()
+        && let Ok(name) = identifier(ty)
+        && let Some(key) = text::opaque(d.bundled.annotation(&name, ty))
+    {
+        let demand = products::opaque(g, key, false);
+        g.flow(id, demand);
     } else if parts.next().is_none()
         && let Ok(name) = identifier(ty)
         && let Some(layout) = d.attached.layouts.get(&name).filter(|l| l.arity == 0)
@@ -623,16 +627,6 @@ fn annotate_parameter(
         g.grants.insert(r, grant);
     } else if let Some(structure) = d.attached.open_structure(ty) {
         annotate_structure(g, id, structure, variables);
-    } else if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
-        let mut parts = ty.children();
-        let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
-        let name = format!("{module}::{}", identifier(&leaf).ok()?);
-        let layout = d.attached.layouts.get(&name)?;
-        if layout.arity != 0 || !d.bundled.has_structure(&name) {
-            return None;
-        }
-        let demand = products::nominal(d, g, layout.id, false)?;
-        g.flow(id, demand);
     } else {
         annotate_value(d, g, id, ty, true)?;
     }
@@ -1084,6 +1078,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(self.g.arrow(value, out, latent))
             }
             Data::Record(Some(name), fields) => {
+                if let Some(key) = text::opaque(name) {
+                    return Some(products::opaque(self.g, key, true));
+                }
                 if let Some(layout) = self.d.attached.layouts.get(name)
                     && self.d.attached.fold_item(name).is_none()
                 {
@@ -1510,7 +1507,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if owner == "builtin"
                 && let Some(op) = crate::recursive::branch::primitive::Op::resolve(&name)
             {
-                let callee = self.g.primitive(op)?;
+                let callee = self.g.primitive(op);
                 return self.arguments(callee, parts, now);
             }
             if let Some(key) = self.d.library_structure(&owner, &name, &head) {
@@ -1523,7 +1520,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return None;
                 }
                 let record = self.actual(&single(&arg).ok()?, now)?;
-                let receiver = self.g.projected_receiver(&key, layout, record)?;
+                let receiver = if let Some(name) = text::opaque(&key) {
+                    products::construct_opaque(self.d, self.g, name, record)?
+                } else {
+                    self.g.projected_receiver(&key, layout, record)?
+                };
                 return self.arguments(receiver, parts, now);
             }
             if let Some(scheme) = self

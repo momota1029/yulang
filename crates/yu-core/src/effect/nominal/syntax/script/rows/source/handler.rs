@@ -649,6 +649,22 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
+            if let Some(owner) = solved.declared_owner(dot.value).and_then(text::opaque)
+                && d.bundled.visible(owner, &dot.node)
+                && let Some((_, Some(ty))) = d
+                    .shapes
+                    .get(owner)
+                    .and_then(|shape| shape.ordered.iter().find(|(key, _)| key == name))
+            {
+                let receiver = products::opaque(g, owner, false);
+                g.flow(dot.value, receiver);
+                let field = g.port();
+                annotate_value(d, g, field, ty, true)?;
+                g.flow(field, dot.result);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             if let Some((head, column)) = solved.declared_field(dot.value, name) {
                 if let Some((index, row)) = dot.index {
                     let field = g.port();
@@ -668,7 +684,7 @@ pub(super) fn resolve(
                 continue;
             }
             if let Some(owner) = solved.declared_owner(dot.value)
-                && !d.bundled.has_structure(owner)
+                && d.bundled.defining_scope(owner, &dot.node)
                 && let Some(method) = d.methods.get(&(owner.into(), name.clone()))
             {
                 let method = schedule.reference(g, locals, dot.owner, method)?;

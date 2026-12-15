@@ -387,10 +387,14 @@ impl Graph {
     pub fn companion<'a>(&self, i: Id, all: &'a text::Interfaces) -> Option<&'a text::Interface> {
         if self.lists.contains_key(&i) {
             all.get(text::LIST)
-        } else if let Some((head, _)) = self.variants.get(&i)
-            && let Nominal::Enum(id) | Nominal::MultiEnum(id) = head.owner
-        {
-            all.values().find(|ts| ts.enumeration == Some(id))
+        } else if let Some((head, _)) = self.variants.get(&i) {
+            match head.owner {
+                Nominal::Enum(id) | Nominal::MultiEnum(id) => {
+                    all.values().find(|ts| ts.enumeration == Some(id))
+                }
+                Nominal::Opaque(name) => all.get(name.rsplit_once("::")?.0),
+                _ => None,
+            }
         } else if self.receiver_bound(i) == Bound::scalar(Base::Str) {
             all.get(text::STRINGS)
         } else {
