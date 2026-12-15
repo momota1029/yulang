@@ -674,7 +674,7 @@ impl Driver<'_> {
         }
         // A polymorphic body selected Display before its receiver was
         // specialized. A field of a later actual cannot replace that role.
-        let display = self.display_plans.contains(t) || key == "show" && self.bundled.in_console(t);
+        let display = self.display_plans.contains(t);
         let unary = self
             .attached
             .signature(&key)

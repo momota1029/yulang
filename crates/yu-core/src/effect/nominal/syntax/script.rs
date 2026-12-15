@@ -41,6 +41,7 @@ pub(super) use product::record_literal;
 mod references;
 mod registers;
 mod rows;
+pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, Scheme};
 mod rule;
 pub(super) mod text;
@@ -229,20 +230,6 @@ impl Prelude {
         let aliases = super::aliases::Aliases::collect(&root)?;
         let mut d = self.driver()?;
         self.prepare_interfaces()?;
-        d.effects.intercept_output = link.is_some();
-        d.types.aliases = aliases.clone();
-        d.attached.aliases = aliases;
-        if link.is_none() {
-            d.library = self.recursive_library(&root, &d.types)?;
-        }
-        if test {
-            let testing =
-                self.parse(include_str!("../../../../../../lib/std/testing.yu").into())?;
-            for item in testing.children() {
-                d.declare(&item)?;
-            }
-        }
-        d.link = link.as_ref();
         let imports = |path: &str| {
             root.children().any(|item| {
                 item.kind() == K::UseDeclaration
@@ -261,15 +248,29 @@ impl Prelude {
             self.fold_contract()?;
             d.attached.open_fold();
         }
-        // The declaration and list implementation are validated together
-        // by build/index.rs, including the associated type and failure arm.
-        d.attached.index = self.standard_index || imports("std::list");
         if self.standard_junction || imports("std::control::junction") {
             d.load_junction()?;
         }
         if self.standard_nondet || imports("std::control::nondet") {
             d.load_nondet()?;
         }
+        // The declaration and list implementation are validated together
+        // by build/index.rs, including the associated type and failure arm.
+        d.attached.index = self.standard_index || imports("std::list");
+        d.types.aliases = aliases.clone();
+        d.attached.aliases = aliases;
+        if link.is_none() {
+            d.library = self.recursive_library(&root, &d.types)?;
+        }
+        if test {
+            let testing =
+                self.parse(include_str!("../../../../../../lib/std/testing.yu").into())?;
+            for item in testing.children() {
+                d.declare(&item)?;
+            }
+        }
+        d.effects.intercept_output = link.is_some();
+        d.link = link.as_ref();
         if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
             d.load_flow()?;
         }

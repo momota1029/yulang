@@ -111,6 +111,7 @@ impl Driver<'_> {
         self.load_functions(
             items.filter(|n| n.kind() != K::UseDeclaration),
             "std::control::nondet",
+            &self.lib.schemes().nondet,
         )
     }
 
@@ -120,6 +121,7 @@ impl Driver<'_> {
         &mut self,
         items: impl Iterator<Item = Node>,
         path: &'static str,
+        schemes: &rows::LibraryCache,
     ) -> Check<()> {
         let mut functions = Vec::new();
         for item in items {
@@ -143,7 +145,7 @@ impl Driver<'_> {
                 }
             }
         }
-        self.infer_rows(&mut functions)
+        self.infer_library(&functions, self.lib.standard_entry.then_some(schemes))
     }
 
     pub(super) fn declare(&mut self, node: &Node) -> Check<()> {

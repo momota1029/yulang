@@ -18,6 +18,9 @@ use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{Plan, Transfer};
 mod graph;
+mod library;
+pub(super) use library::LibraryCache;
+pub(in super::super) use library::LibrarySchemes;
 mod nominal;
 mod product;
 #[cfg(test)]

@@ -71,21 +71,7 @@ impl Prelude {
             .cloned()
             .collect();
         definitions.sort_unstable_by_key(|f| (f.receiver.is_some(), f.body.text_range().start()));
-        let cache = self.console_schemes();
-        if let Some(schemes) = cache.get() {
-            for (f, scheme) in definitions.iter().zip(schemes) {
-                let _ = f.inferred.set(scheme.clone());
-            }
-        } else {
-            d.infer_rows(&mut definitions.clone())?;
-            if let Some(schemes) = definitions
-                .iter()
-                .map(|f| f.inferred.get().cloned())
-                .collect::<Option<_>>()
-            {
-                let _ = cache.set(schemes);
-            }
-        }
+        d.infer_library(&definitions, Some(&self.schemes().console))?;
         d.bundled.import_console(console, fmt, &d.globals);
         Ok(d)
     }

@@ -38,13 +38,13 @@ pub struct Prelude {
 }
 
 // A parsed library depends on the importing prelude's operators.
-// Share immutable syntax and the closed console interfaces. The console
-// is always declared first, after this prelude's fixed export table.
+// Share syntax and closed schemes only across identical declaration
+// prefixes. User imports follow the standard console and control modules.
 // Bindings, user operation IDs and VM cells are per image.
 #[derive(Default)]
 struct Bundled {
     console: OnceLock<rowan::GreenNode>,
-    console_schemes: OnceLock<Box<[Arc<super::script::Scheme>]>>,
+    schemes: super::script::LibrarySchemes,
     format: OnceLock<rowan::GreenNode>,
     junction: OnceLock<rowan::GreenNode>,
     nondet: OnceLock<rowan::GreenNode>,
@@ -114,8 +114,8 @@ impl Prelude {
         &self.modules.interfaces
     }
 
-    pub(super) fn console_schemes(&self) -> &OnceLock<Box<[Arc<super::script::Scheme>]>> {
-        &self.modules.console_schemes
+    pub(super) fn schemes(&self) -> &super::script::LibrarySchemes {
+        &self.modules.schemes
     }
 
     // The qualified operation and all its prefix aliases have one

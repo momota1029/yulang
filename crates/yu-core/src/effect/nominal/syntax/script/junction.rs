@@ -128,7 +128,11 @@ impl Driver<'_> {
         catalog.publish_imports(&module, "std::control::junction");
         catalog.link_methods(&self.types)?;
         self.junction = Some(Family::resolve(catalog, &act)?);
-        self.load_functions(items, "std::control::junction")
+        self.load_functions(
+            items,
+            "std::control::junction",
+            &self.lib.schemes().junction,
+        )
     }
 
     // A protected request skips the inner test. It may reach an

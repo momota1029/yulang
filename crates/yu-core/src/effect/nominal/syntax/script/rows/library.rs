@@ -1,0 +1,131 @@
+//! Fixed prelude modules have stable declaration order and nominal IDs.
+//! Reuse their closed interfaces, never the importing image's syntax or cells.
+use super::*;
+use std::sync::OnceLock;
+
+#[derive(Default)]
+pub(in super::super::super) struct LibrarySchemes {
+    pub(in super::super) console: LibraryCache,
+    pub(in super::super) junction: LibraryCache,
+    pub(in super::super) nondet: LibraryCache,
+}
+
+#[derive(Default)]
+pub(in super::super) struct LibraryCache(OnceLock<Box<[Export]>>);
+
+struct Export {
+    scheme: Arc<Scheme>,
+    recursive: bool,
+    display: Box<[rowan::TextRange]>,
+}
+
+impl Driver<'_> {
+    pub(in super::super) fn infer_library(
+        &mut self,
+        group: &[Rc<Definition>],
+        cache: Option<&LibraryCache>,
+    ) -> Check<()> {
+        let Some(cache) = cache else {
+            return self.solve_groups(group, &mut Schedule::default());
+        };
+        if let Some(exports) = cache.0.get() {
+            assert_eq!(group.len(), exports.len());
+            for (f, export) in group.iter().zip(exports) {
+                f.recursive.set(export.recursive);
+                let _ = f.inferred.set(export.scheme.clone());
+                for &range in &export.display {
+                    let site = f
+                        .body
+                        .covering_element(range)
+                        .into_node()
+                        .expect("display site");
+                    self.display_plans.insert(site);
+                }
+            }
+            return Ok(());
+        }
+
+        let before = self.local_plan_count();
+        let displays = self.display_plans.len();
+        self.solve_groups(group, &mut Schedule::default())?;
+        // If a library gains an image-local plan we cannot yet relocate,
+        // leave its cache empty. Its normal SCC result is already installed.
+        if before != self.local_plan_count() {
+            return Ok(());
+        }
+        let exports = group
+            .iter()
+            .map(|f| {
+                let scheme = f.inferred.get()?;
+                if scheme.captures.is_some() || scheme.stored.is_some() {
+                    return None;
+                }
+                let display = f
+                    .body
+                    .descendants()
+                    .filter(|site| self.display_plans.contains(site))
+                    .map(|site| site.text_range())
+                    .collect();
+                Some(Export {
+                    scheme: scheme.clone(),
+                    recursive: f.recursive.get(),
+                    display,
+                })
+            })
+            .collect::<Option<Box<[_]>>>();
+        if let Some(exports) = exports
+            && exports.iter().map(|e| e.display.len()).sum::<usize>()
+                == self.display_plans.len() - displays
+        {
+            let _ = cache.0.set(exports);
+        }
+        Ok(())
+    }
+
+    fn local_plan_count(&self) -> usize {
+        self.local_groups.len()
+            + self.call_plans.len()
+            + self.buffered_plans.len()
+            + self.method_plans.len()
+            + self.keyed_plans.len()
+    }
+}
+
+#[test]
+fn repeated_images_reuse_closed_schemes_but_rebind_display_sites() {
+    let mut lib =
+        Prelude::load(include_str!("../../../../../../../../lib/std/prelude.yu").into()).unwrap();
+    lib.standard_entry = true;
+    let check = || {
+        let (program, types) = lib
+            .inspect_script(
+                "our choose xs = each xs
+our pred xs = if any xs: 1 else: 0
+say 42
+5.say
+((choose [1, 2]).list, pred [false,true])"
+                    .into(),
+            )
+            .unwrap();
+        assert_eq!(
+            types[0].1.as_deref(),
+            Some("'a -> [nondet] 'b where 'a: Fold(item = 'b)")
+        );
+        let mut stdout = Vec::new();
+        assert_eq!(
+            program.run(&mut stdout, 128).unwrap(),
+            ["()", "()", "([1, 2], 1)"]
+        );
+        assert_eq!(stdout, b"42\n5\n");
+        types
+    };
+    let cold = check();
+    let schemes = lib.schemes();
+    for cache in [&schemes.console, &schemes.junction, &schemes.nondet] {
+        assert!(!cache.0.get().unwrap().is_empty());
+    }
+    assert_eq!(lib.driver().unwrap().display_plans.len(), 2);
+    lib.compile_script("my each x = x\nmy any x = x\neach false".into())
+        .unwrap();
+    assert_eq!(cold, check());
+}
