@@ -1,0 +1,106 @@
+name: deploy web site
+
+# Builds the Yulang3 playground and guide into web/dist and deploys it to
+# GitHub Pages (yulang.momota.pw). For now it runs only by hand; add a push
+# trigger once the site has been switched over.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build Pages artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Install Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/playground/package-lock.json
+            web/docs/package-lock.json
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-wasm-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'apps/**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-wasm-
+
+      - name: Cache wasm-bindgen 0.2.130
+        id: wasm-bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: ${{ runner.os }}-${{ runner.arch }}-wasm-bindgen-0.2.130
+
+      - name: Install wasm-bindgen
+        if: steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo install wasm-bindgen-cli --bin wasm-bindgen --version '=0.2.130' --locked
+
+      - name: Install web dependencies
+        shell: bash
+        run: |
+          npm ci --prefix web/playground
+          npm ci --prefix web/docs
+
+      - name: Build playground and guide
+        shell: bash
+        env:
+          RUSTC_WRAPPER: ""
+        run: npm --prefix web run build
+
+      - name: Add custom domain
+        shell: bash
+        run: printf '%s\n' 'yulang.momota.pw' > web/dist/CNAME
+
+      - name: Verify Pages artifact
+        shell: bash
+        run: |
+          test -f web/dist/index.html
+          test -f web/dist/guide/index.html
+          test -f web/dist/ja/guide/index.html
+          test -f web/dist/CNAME
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/dist
+
+  deploy:
+    name: deploy GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v4

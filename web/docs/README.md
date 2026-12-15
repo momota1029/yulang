@@ -1,7 +1,23 @@
 # Yulang3 利用者向け文書（下書き）
 
 Y3 の公開サイト用のガイド。2026-12-15 に Claude が書き始めた。
-サイトの設定（VitePress の config、`pages.yml`）はまだ置いていない。公開サイトは変更していない。
+サイトの設定は `.vitepress/` にある（Y2 の設定を元にした）。公開サイトはまだ変更していない。
+
+## サイトのビルド
+
+playground（`web/playground`）を土台に、このガイドを同じ `web/dist` に重ねる。
+ルート `/` が playground、`/guide/` と `/ja/guide/` がガイドになる。
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --bin wasm-bindgen --version '=0.2.130' --locked
+npm ci --prefix web/playground
+npm ci --prefix web/docs
+npm --prefix web run build        # wasm・playground・ガイドをすべて作る
+npm --prefix web run build:site   # playground がビルド済みなら、ガイドだけ作り直して重ねる
+```
+
+公開は `.github/workflows/pages.yml`。今は手動実行（workflow_dispatch）だけで、push では動かない。
 
 ## ページ
 

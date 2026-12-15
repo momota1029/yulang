@@ -1,0 +1,10 @@
+{
+  "name": "yulang-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix playground run build && node scripts/copy-playground.mjs && npm --prefix docs run build",
+    "build:site": "node scripts/copy-playground.mjs && npm --prefix docs run build"
+  }
+}
