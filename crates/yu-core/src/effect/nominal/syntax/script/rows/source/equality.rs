@@ -9,7 +9,7 @@ impl Driver<'_> {
     ) -> Check<Vec<usize>> {
         let shape = self.shapes[owner].clone();
         let layout = self.attached.layouts[owner].clone();
-        let mut g = Graph::default();
+        let mut g = Graph::with_casts(self);
         let variables: Vec<_> = (0..layout.arity).map(|_| g.port()).collect();
         let mut fields = Product::new();
         for (name, ty) in &shape.ordered {
@@ -86,7 +86,7 @@ impl Driver<'_> {
         element: Base,
         body: &attached::EqualityBody,
     ) -> Check<()> {
-        let mut g = Graph::default();
+        let mut g = Graph::with_casts(self);
         let id = g.port();
         g.pin_list(id, Bound::scalar(element), true);
         if !self.eq_body(body, g, id, vec![])?.is_empty() {

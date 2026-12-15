@@ -92,7 +92,7 @@ impl Source<'_, '_> {
             return Some(self.g.positions(f, args, now, !record));
         }
         let result = self.g.port();
-        self.g.pending_calls.push(defaults::Pending {
+        self.g.defer_call(defaults::Pending {
             site: tail.clone(),
             input,
             callee: f,
@@ -181,7 +181,7 @@ impl Driver<'_> {
         env: &Env,
         query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,
     ) -> Option<(Graph, Id)> {
-        let mut g = Graph::default();
+        let mut g = Graph::with_casts(self);
         let now = g.row();
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();

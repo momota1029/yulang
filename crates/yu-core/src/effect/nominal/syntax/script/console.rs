@@ -27,7 +27,7 @@ impl Prelude {
             attached: attached::Catalog::default(),
             methods: HashMap::new(),
             bundled: Default::default(),
-            casts: HashMap::new(),
+            casts: Default::default(),
             depth: 0,
             region: Rc::new(()),
             next_cell: 0,

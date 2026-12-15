@@ -78,7 +78,7 @@ impl Source<'_, '_> {
         if self.in_arm || self.marker.is_some() {
             return None;
         }
-        let mut g = Graph::default();
+        let mut g = Graph::with_casts(self.d);
         let mut scope = Scope::new(self.owner);
         self.capture_references(
             &mut g,
@@ -148,7 +148,7 @@ impl Source<'_, '_> {
         group: &bindings::Group,
     ) -> Option<()> {
         for component in &group.components {
-            let mut g = Graph::default();
+            let mut g = Graph::with_casts(self.d);
             let mut scope = Scope::new(self.owner);
             let mut members = Vec::new();
             for &i in component {

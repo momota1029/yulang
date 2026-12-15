@@ -85,6 +85,53 @@ enum Rhs {
     },
 }
 
+// §6.5. Publish each signature before solving the function SCCs.
+// Check the body in its declaration environment without its own rule.
+pub(super) struct CastHeader {
+    pair: (String, String),
+    input: Node,
+    output: Node,
+}
+
+impl CastHeader {
+    pub(super) fn validate(self, d: &mut Driver<'_>, item: &Node) -> Check<()> {
+        let (arg, body) = Rc::make_mut(&mut d.casts)
+            .remove(&self.pair)
+            .expect("registered cast");
+        d.check_cast(item, &arg, &self.input, &self.output, &body)?;
+        Rc::make_mut(&mut d.casts).insert(self.pair, (arg, body));
+        Ok(())
+    }
+}
+
+impl Driver<'_> {
+    pub(super) fn cast_header(&mut self, node: &Node) -> Check<CastHeader> {
+        let [pat, target, body] = children(node, [K::CastPattern, K::CastTarget, K::CastBody])?;
+        let [p, ty] = children(
+            &one(&pat, K::Pattern)?,
+            [K::IdentifierPattern, K::PatternTypeAnnotation],
+        )?;
+        let input = one(&ty, K::TypeExpression)?;
+        let output = one(&target, K::TypeExpression)?;
+        let name = |ty: &Node| -> Check<String> {
+            Ok(self.types.aliases.canonical(&identifier(ty)?).to_owned())
+        };
+        let pair = (name(&input)?, name(&output)?);
+        let rule = (identifier(&p)?, single(&body)?);
+        if Rc::make_mut(&mut self.casts)
+            .insert(pair.clone(), rule)
+            .is_some()
+        {
+            return Err(error(&target, Cause::InvalidConstruction));
+        }
+        Ok(CastHeader {
+            pair,
+            input,
+            output,
+        })
+    }
+}
+
 impl Driver<'_> {
     pub(super) fn load_nondet(&mut self) -> Check<()> {
         let module = self.lib.bundled(super::super::prelude::Module::Nondet)?;
@@ -176,31 +223,7 @@ impl Driver<'_> {
                 self.globals.publish(local);
             }
             K::StructDeclaration => self.structure(node, identifier(node)?)?,
-            K::CastDeclaration => {
-                let [pat, target, body] =
-                    children(node, [K::CastPattern, K::CastTarget, K::CastBody])?;
-                let [p, ty] = children(
-                    &one(&pat, K::Pattern)?,
-                    [K::IdentifierPattern, K::PatternTypeAnnotation],
-                )?;
-                let name = |node: &Node| -> Check<String> {
-                    let id = identifier(&one(node, K::TypeExpression)?)?;
-                    Ok(self.types.aliases.canonical(&id).to_owned())
-                };
-                let pair = (name(&ty)?, name(&target)?);
-                let arg = identifier(&p)?;
-                let expr = single(&body)?;
-                self.check_cast(
-                    node,
-                    &arg,
-                    &one(&ty, K::TypeExpression)?,
-                    &one(&target, K::TypeExpression)?,
-                    &expr,
-                )?;
-                if self.casts.insert(pair, (arg, expr)).is_some() {
-                    return Err(error(&target, Cause::InvalidConstruction));
-                }
-            }
+            K::CastDeclaration => self.cast_header(node)?.validate(self, node)?,
             _ => return Err(unsupported(node)),
         }
         Ok(())

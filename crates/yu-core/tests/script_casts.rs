@@ -1,0 +1,177 @@
+#![cfg(feature = "syntax")]
+//! §6.5. Direct conversions at argument boundaries use the same
+//! constraints as annotations, even after the callee's scheme is opened.
+use yu_core::effect::nominal::syntax::{Cause, Prelude};
+
+const RULES: &str = "struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+cast(x:int): user_id = user_id {raw:x}";
+
+fn check(source: &str, types: &[(&str, &str)], results: &[&str]) {
+    let lib = Prelude::standard().unwrap();
+    let (_, inferred) = lib
+        .inspect_script(source.into())
+        .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+    let expected = types
+        .iter()
+        .map(|&(name, ty)| (name.to_owned(), Some(ty.to_owned())))
+        .collect::<Vec<_>>();
+    assert_eq!(inferred, expected, "{source}");
+    let script = lib
+        .compile_script(source.into())
+        .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+    assert_eq!(
+        script.run(&mut Vec::new(), 200).unwrap(),
+        results,
+        "{source}"
+    );
+}
+
+#[test]
+fn direct_casts_respect_each_annotated_parameter_in_both_call_forms() {
+    let src = format!(
+        "{RULES}
+our f (x:int) = x
+our g (x:user_id) = x.raw
+our x = f (user_id {{raw:1}})
+our y = f(user_id {{raw:2}})
+our z = g 3
+our w = g(4)
+(x,y,z,w)"
+    );
+    check(
+        &src,
+        &[
+            ("f", "int -> int"),
+            ("g", "user_id -> int"),
+            ("x", "int"),
+            ("y", "int"),
+            ("z", "int"),
+            ("w", "int"),
+        ],
+        &["(1, 2, 3, 4)"],
+    );
+}
+
+#[test]
+fn consuming_a_value_does_not_change_the_source_or_its_other_uses() {
+    let src = format!(
+        "{RULES}
+my f (x:int) = x
+our read (x:user_id) = f x
+our id = user_id {{raw:7}}
+our raw = f(id)
+read id"
+    );
+    check(
+        &src,
+        &[
+            ("read", "user_id -> int"),
+            ("id", "user_id"),
+            ("raw", "int"),
+        ],
+        &["7"],
+    );
+}
+
+#[test]
+fn no_implicit_path_or_list_mapping_is_introduced() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "struct user_id {raw:int}\nmy f (x:int) = x\nf (user_id {raw:1})".to_owned(),
+        format!("{RULES}\nmy f (x:bool) = x\nf (user_id {{raw:1}})"),
+        format!("{RULES}\nmy xs:list int = [1]\nmy f (ys:list float) = ys\nf xs"),
+    ] {
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn argument_boundaries_are_available_before_any_initializer_runs() {
+    let src = format!(
+        "{RULES}
+my f (x:int) = x
+our read (x:user_id) = f x
+our c (x:user_id) = f(x)
+our literal () = f (user_id {{raw:2}})
+read (user_id {{raw:7}})
+c (user_id {{raw:8}})
+literal ()"
+    );
+    check(
+        &src,
+        &[
+            ("read", "user_id -> int"),
+            ("c", "user_id -> int"),
+            ("literal", "() -> int"),
+        ],
+        &["7", "8", "2"],
+    );
+}
+
+#[test]
+fn a_cast_cannot_prove_its_own_body() {
+    let lib = Prelude::standard().unwrap();
+    for body in ["x", "f x"] {
+        let src =
+            format!("struct user_id {{raw:int}}\nmy f (x:int) = x\ncast(x:user_id): int = {body}");
+        assert!(lib.inspect_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn a_delayed_call_result_can_feed_either_form_of_application() {
+    let src = format!(
+        "{RULES}
+my f (x:int) = x
+my make (x:int) = user_id {{raw:x}}
+my read (x:user_id) = x.raw
+our a = f(make(1))
+our b = f (make(2))
+our c = read(f(3))
+our d = read (f(4))
+(a,b,c,d)"
+    );
+    check(
+        &src,
+        &[("a", "int"), ("b", "int"), ("c", "int"), ("d", "int")],
+        &["(1, 2, 3, 4)"],
+    );
+}
+
+#[test]
+fn subtype_widening_and_branch_joins_are_not_replaced_by_user_rules() {
+    check(
+        "cast(x:int): float = 99.0
+cast(x:int): bool = false
+my f (x:float) = x
+our n = f 1
+our choose (x:bool) = if x: 1 else: false
+our r = choose 1
+n
+r",
+        &[
+            ("n", "float"),
+            ("choose", "bool -> int | bool"),
+            ("r", "int | bool"),
+        ],
+        &["1.0", "false"],
+    );
+}
+
+#[test]
+fn local_components_see_the_rule_and_its_body_can_use_a_helper() {
+    check(
+        "struct user_id {raw:int}
+my raw (x:user_id) = x.raw
+cast(x:user_id): int = raw x
+my f (x:int) = x
+our read (x:user_id) =
+    my h (y:user_id) = f y
+    h x
+read (user_id {raw:9})",
+        &[("read", "user_id -> int")],
+        &["9"],
+    );
+}

@@ -98,7 +98,7 @@ impl Driver<'_> {
         root: Node,
         cast: Option<(&str, &Node, &Node)>,
     ) -> Check<()> {
-        let mut g = Graph::default();
+        let mut g = Graph::with_casts(self);
         let now = g.row();
         let mut params = HashMap::new();
         let mut demand = None;
@@ -243,7 +243,7 @@ pub(super) fn component(
     fs: &[&Definition],
     schedule: &mut Schedule,
 ) -> Option<Check<Vec<Scheme>>> {
-    let mut graph = Graph::default();
+    let mut graph = Graph::with_casts(d);
     let solved = solve_component(d, fs, schedule, &mut graph, None)?;
     if solved.is_ok() && schedule.preview.is_none() {
         d.publish_plans(graph);
@@ -365,7 +365,7 @@ fn solve_component(
         } else {
             source.expr(&f.body, *now)?
         };
-        let out = expected(d, g, out, *result);
+        let out = g.expected(out, *result);
         g.body_result(out, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
@@ -466,38 +466,6 @@ fn bind_parameter(
         }
     }
     Some(Ok(()))
-}
-
-// §4.2. The declared port is the type exposed to consumers. The
-// producer flows into it, retaining its own computation row.
-// §6.5. Direct conversions at known boundaries have distinct domain
-// and result ports. In particular, a cast is not a subtype edge.
-fn expected(d: &Driver<'_>, g: &mut Graph, value: Id, target: Id) -> Id {
-    fn name(g: &Graph, id: Id) -> Option<&str> {
-        if let Some(owner) = g.declared_owner(id) {
-            return Some(owner);
-        }
-        let b = g.receiver_bound(id);
-        let atom = b.scalars.sole_atom()?;
-        (b == Bound::scalar(atom)).then_some(atom.name())
-    }
-    if !d.casts.is_empty()
-        && let (Some(a), Some(b)) = (name(g, value), name(g, target))
-        && a != b
-        && d.casts.contains_key(&(a.into(), b.into()))
-    {
-        if let Some(atom) = Base::from_name(a) {
-            g.require(value, Bound::scalar(atom));
-        } else if let Some(layout) = d.attached.layouts.get(a).filter(|l| l.arity == 0)
-            && let Some(domain) = products::nominal(d, g, layout.id, false)
-        {
-            g.flow(value, domain);
-        } else {
-            return value;
-        }
-        return target;
-    }
-    value
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
@@ -1091,7 +1059,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn ascribe(&mut self, value: Id, ty: &Node) -> Option<Id> {
         let declared = self.g.port();
         annotate_value(self.d, self.g, declared, ty, false)?;
-        let checked = expected(self.d, self.g, value, declared);
+        let checked = self.g.expected(value, declared);
         self.g.flow(checked, declared);
         Some(declared)
     }

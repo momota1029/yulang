@@ -66,7 +66,7 @@ impl Driver<'_> {
         body: &Body,
         helpers: Option<&Preview>,
     ) -> Check<(Graph, Vec<Id>, Id, Id)> {
-        let mut g = Graph::default();
+        let mut g = Graph::with_casts(self);
         if helpers.is_some() {
             g.probe_premises();
         }

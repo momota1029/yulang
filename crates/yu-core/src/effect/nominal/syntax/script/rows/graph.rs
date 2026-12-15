@@ -53,6 +53,7 @@ impl ProductError {
 
 #[derive(Clone, Default)]
 pub(super) struct Graph {
+    casts: Option<Box<casts::Boundaries>>,
     pub list_eq: Vec<Base>,
     pub shared: stored::Slots,
     shared_fields: HashMap<(Id, Field), Id>,
@@ -500,7 +501,8 @@ impl Graph {
 
     pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
         let a = self.callable(f);
-        self.flow(x, a.input);
+        let checked = self.expected(x, a.input);
+        self.flow(checked, a.input);
         if a.latent == now {
             self.repeated.insert(now);
             if self.computations.contains_key(&a.input) {
@@ -837,6 +839,7 @@ impl Graph {
         Some(true)
     }
 }
+mod casts;
 #[cfg(test)]
 mod certificate;
 mod closures;

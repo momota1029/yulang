@@ -291,6 +291,7 @@ impl Prelude {
         // file. Runtime bindings still execute in their original order.
         let mut roles = Vec::new();
         let mut structures = Vec::new();
+        let mut cast_headers = Vec::new();
         let mut implementations = Vec::new();
         let mut statements = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
@@ -326,6 +327,10 @@ impl Prelude {
                             .is_ok_and(|name| d.types.owner(&name).is_some()) =>
                 {
                     d.types.declare(&item)?
+                }
+                K::CastDeclaration => {
+                    cast_headers.push(d.cast_header(&item)?);
+                    statements.push(item);
                 }
                 K::RoleDeclaration => roles.push(item),
                 K::StructDeclaration => structures.push(item),
@@ -374,6 +379,7 @@ impl Prelude {
         let mut group = Vec::new();
         let mut public = Vec::new();
         let mut headers = d.linked_headers(scope, &statements)?;
+        let mut cast_headers = cast_headers.into_iter();
         let mut deferred = Vec::new();
         let mut initialized = false;
         for (i, item) in statements.into_iter().enumerate() {
@@ -429,6 +435,8 @@ impl Prelude {
                     }
                     d.globals.insert(at.binding_key(&name), value);
                 }
+            } else if item.kind() == K::CastDeclaration {
+                cast_headers.next().unwrap().validate(&mut d, &item)?;
             } else {
                 d.declare(&item)?;
             }
@@ -568,6 +576,8 @@ enum Event {
     Write,
 }
 
+type Casts = HashMap<(String, String), (String, Node)>;
+
 struct Driver<'a> {
     #[cfg(test)]
     prerequisite_reports: Vec<String>,
@@ -592,7 +602,7 @@ struct Driver<'a> {
     attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,
     bundled: text::Modules,
-    casts: HashMap<(String, String), (String, Node)>,
+    casts: Rc<Casts>,
     depth: usize,
     region: Rc<()>,
     next_cell: usize,
