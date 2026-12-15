@@ -1,0 +1,92 @@
+file,normal,diagnostic_match,classification,reason
+examples/06_undet_once.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+examples/clock_effect_direct_repro.yu,True,,時刻,実時間の文字列を含む。時刻を正規化しない。
+examples/clock_effect_field_repro.yu,True,,時刻,実時間の文字列を含む。時刻を正規化しない。
+examples/effect-hygiene/03_data_position_private_tail.yu,False,,未対応,type box 'e 'a with のデータ位置の private tail。
+examples/realm-band-cache/math.yu,False,,起動位置,単独では mod consts の探索位置が違う。realm-band-cache/main.yu からは成功する。
+examples/yumark_effectful_injection_capstone.yu,True,,時刻,実時間の文字列を含む。時刻を正規化しない。
+examples/yumark_lowering_plain_text_poc.yu,False,,未対応,Yumark の引用 '[hello world] の先頭で構文診断。
+examples/yumark_static_vocab_poc.yu,False,,未対応,role の render_doc 'format repr と自由な結果行を含む署名。
+examples/yumark_typed_static_vocab_poc.yu,False,,未対応,role の render_yumark 'format repr と自由な結果行を含む署名。
+examples/yumark_typed_structure_poc.yu,False,,未対応,role の render_yumark 'format repr と自由な結果行を含む署名。
+examples/yumark_value_model_poc.yu,False,,未対応,(() -> [Yumark] str) -> str の高階署名。
+examples/yumark_value_model_poc2.yu,False,,未対応,role 署名の自由な行変数 'e。明示した関連行に書き換えた検査は原文に数えない。
+tests/yulang/regressions/runtime/ambiguous_method_error.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/clock_now_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/config_load_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/config_parse_basic.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/console_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/derive_debug_structural.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/do_binding_state_protocol.yu,False,,仕様差,§3c.6–7。do は残りの文を渡す。旧 my &x の最終状態を組にして返す展開は行わない。
+tests/yulang/regressions/runtime/error_auto_up_annotation.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/error_display.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/error_display_from_wrap.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/error_from_wrap.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/error_up_wrap.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/error_wrap_fail.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/file_ambient_get_untouched_missing_host_io_error.yu,False,False,入力準備,Y2 テストが展開する {{missing_file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_ambient_set_untouched_missing_host_io_error.yu,False,False,入力準備,Y2 テストが展開する {{missing_file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_line_range_for_loop_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_line_view_ref_update_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_meta_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/file_mock_public_ref_view_commit.yu,False,,仕様差,§4.6。旧 get と update_effect を持つ ref を構築している。Y3 は run を使う。
+tests/yulang/regressions/runtime/file_mock_text_with_function_commit.yu,False,,仕様差,§4.6。旧 get と update_effect を持つ ref を構築している。Y3 は run を使う。
+tests/yulang/regressions/runtime/file_mock_text_with_nondet_branch_buffers.yu,False,,仕様差,§4.6。旧 get と update_effect を持つ ref を構築している。Y3 は run を使う。
+tests/yulang/regressions/runtime/file_mock_text_with_rollback_on_error.yu,False,False,仕様差,§4.6。旧 get と update_effect を持つ ref を構築している。Y3 は run を使う。
+tests/yulang/regressions/runtime/file_native_helper_typed_failures.yu,False,,入力準備,"Y2 テストが展開する {{directory}}, {{missing_file}} が原文に残る。言語の仕様差には数えない。"
+tests/yulang/regressions/runtime/file_native_meta_directory.yu,False,,入力準備,Y2 テストが展開する {{directory}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_native_meta_file.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_native_meta_missing.yu,False,,入力準備,Y2 テストが展開する {{missing_file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_native_meta_modified.yu,False,,入力準備,"Y2 テストが展開する {{file}}, {{missing_file}} が原文に残る。言語の仕様差には数えない。"
+tests/yulang/regressions/runtime/file_native_protocol_load_store_meta.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_native_protocol_typed_failures.yu,False,,入力準備,"Y2 テストが展開する {{directory}}, {{missing_file}} が原文に残る。言語の仕様差には数えない。"
+tests/yulang/regressions/runtime/file_read_text_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/file_read_write_at_native_result.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_ref_lines_each_replace_once_method_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_ref_lines_each_update_chain_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_ref_lines_each_update_chain_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/file_ref_lines_index_chain_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_text_native_missing_typed_io_err.yu,False,,入力準備,Y2 テストが展開する {{missing_file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_text_unscoped_native_handler_extent.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_text_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/file_text_with_commit_do.yu,False,,仕様差,§3c.6–7。do は残りの文を渡す。旧 my &x の最終状態を組にして返す展開は行わない。
+tests/yulang/regressions/runtime/file_text_with_commit_lambda_my.yu,False,,仕様差,§3c.6–7 と設計判断。旧ラムダの my &x が最終状態を返す特例は採用しない。
+tests/yulang/regressions/runtime/file_text_with_native_commit.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_text_with_native_nested_cross_file.yu,False,,入力準備,"Y2 テストが展開する {{file_a}}, {{file_b}} が原文に残る。言語の仕様差には数えない。"
+tests/yulang/regressions/runtime/file_text_with_native_nested_state_var.yu,False,,入力準備,"Y2 テストが展開する {{file_a}}, {{file_b}} が原文に残る。言語の仕様差には数えない。"
+tests/yulang/regressions/runtime/file_text_with_native_rollback_on_error.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_text_with_native_undet_last_write_wins.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_text_with_rollback_on_error.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/file_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/file_value_lines_each_dot_method_lambda_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_value_lines_each_guard_replace_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_value_lines_each_replace_once_chain_native.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/file_write_text_unsupported_host.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/instant_duration_debug.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/lambda_my_binder_state_protocol.yu,False,,仕様差,§3c.6–7 と設計判断。旧ラムダの my &x が最終状態を返す特例は採用しない。
+tests/yulang/regressions/runtime/list_first_last.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/missing_record_field_error.yu,False,False,仕様差,§3.1。{ a: 1 } は block。単一 field の record には末尾のコンマが要る。
+tests/yulang/regressions/runtime/my_private_method_selection_deferred.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/nondet_once_triple.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/not_callable_error.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/not_record_error.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/parser_multiline_file_patterns_2000.yu,False,,入力準備,Y2 テストが展開する {{file}} が原文に残る。言語の仕様差には数えない。
+tests/yulang/regressions/runtime/parser_pattern_case.yu,False,,未対応,custom_parser を使う補間で停止。Y2 の parse は型引数四つ、現行の std::text::parse は引数なし。§9 の仕様差とは認定していない。
+tests/yulang/regressions/runtime/pattern_mismatch_error.yu,False,False,仕様差,§3b.4。case 1 の腕が 2 のみで網羅しない。実行前に拒否する。
+tests/yulang/regressions/runtime/record_literal_method_receiver_error.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/ref_str_mutating_methods_local.yu,False,,仕様差,§4.6。旧 get と update_effect を持つ ref を構築している。Y3 は run を使う。
+tests/yulang/regressions/runtime/ref_update_local_buffer_public.yu,False,,仕様差,§4.6。旧 get と update_effect を持つ ref を構築している。Y3 は run を使う。
+tests/yulang/regressions/runtime/result_api.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/result_propagation.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/str_api_v1.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/str_method_local_binding.yu,True,,表示差,§7.6 の構成子、引用、括弧の表示差を含む。全文は raw.csv で比較。
+tests/yulang/regressions/runtime/subtype_fallthrough_con_to_fun.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/subtype_fallthrough_fun_to_con.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/subtype_fallthrough_polyvariant_to_con.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/subtype_fallthrough_record_to_fun.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/subtype_fallthrough_record_to_nominal.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/subtype_fallthrough_tuple_to_con.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/test_runner_captured_output.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/unhandled_nondet_effect_error.yu,False,False,診断差,each の要求を受ける handler がなく静的に Unhandled。§3c.6 の未処理 effect。Y2 の診断とは不一致。
+tests/yulang/regressions/runtime/unresolved_method_error.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。
+tests/yulang/regressions/runtime/unresolved_method_no_impl_receiver_error.yu,False,True,期待した診断,Y2 cases.toml の負例。終了状態と両出力が指定を満たす。

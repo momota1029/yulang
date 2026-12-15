@@ -1,5 +1,7 @@
 # 局所の sub、構成子を含む積、ファイルの三例
 
+[次回の原文計測・辞書の検証](../fields/README.md)
+
 [前回](../roles/README.md)と[計測手順](../../../../tools/census/runs.md)を参照。
 実行器は Y3 `8e6136f90`、推論計測は `e52954711`（差は Lean と文書のみ）。
 証明は `e9f87efbb`、[examples](../../../../examples/README.md) は `41ef84920`。
@@ -77,7 +79,8 @@ build_poly 6,414 ms、実行 0.995 ms で成功し、`file_mock_text_with_rollba
 - [CommandRole](../../../../lean/Yulang/CommandRole.lean) は
   `yumark_value_model_poc2` の単項構成子からのキー抽出を、辞書選択と関連型、
   核の本体の推論と実行につなぐ。本体の結果と関連型の一致は前提から導いていない。
-  Rust は単一 field からキーを取り出す部分まで対応した。
+  Rust はキーを一つの field から取り出す。ほかに文字列の field がある場合も
+  明示した関連行で成功することを次回の検査で確認した。
 - [設計文書](../../../design/2026-12-15-unified-inference.md)と
   [構文ごとの調査](../../../../tools/census/lean_features.md)を参照。
   構文診断 45 件、未対応部分あり 565 件。ソースから VM までの完全な証明は未達である。
