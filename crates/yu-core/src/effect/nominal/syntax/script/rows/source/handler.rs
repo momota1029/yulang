@@ -680,14 +680,18 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
-            if let Some(owner) = solved.declared_owner(dot.value).and_then(text::opaque)
+            if let Some(owner) = solved.declared_owner(dot.value)
+                && d.bundled.has_structure(owner)
+                && let Some(layout) = d.attached.layouts.get(owner)
+                && layout.arity == 0
+                && layout.fields.is_none()
                 && d.bundled.visible(owner, &dot.node)
                 && let Some((_, Some(ty))) = d
                     .shapes
                     .get(owner)
                     .and_then(|shape| shape.ordered.iter().find(|(key, _)| key == name))
             {
-                let receiver = products::opaque(g, owner, false);
+                let receiver = products::nominal(d, g, layout.id, false)?;
                 g.flow(dot.value, receiver);
                 let field = g.port();
                 annotate_value(d, g, field, ty, true)?;

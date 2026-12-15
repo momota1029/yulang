@@ -106,7 +106,18 @@ pub(super) fn constructor<C: Context>(
         .filter(|n| n.kind() == K::IdentifierPattern)
         .ok_or_else(|| cx.fail(pat, Fault::Unsupported))?;
     let path = parts.next_if(|n| n.kind() == K::PatternPathTail);
-    let (owner, tag) = cx.resolve(&head, path.as_ref())?;
+    let key = cx.resolve(&head, path.as_ref())?;
+    resolved_constructor(cx, pat, rhs, expected, key, parts)
+}
+
+pub(super) fn resolved_constructor<C: Context>(
+    cx: &C,
+    pat: &Node,
+    rhs: Node,
+    expected: Option<usize>,
+    (owner, tag): (usize, usize),
+    mut parts: impl Iterator<Item = Node>,
+) -> Result<Pattern, C::Error> {
     if expected.is_some_and(|i| i != owner) {
         return Err(cx.fail(pat, Fault::WrongEnum));
     }

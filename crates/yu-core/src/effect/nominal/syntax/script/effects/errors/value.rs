@@ -188,7 +188,16 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let name = identifier(ty)?;
-        if !self.matches_type(&value, &name) {
+        let resolved = self.types_at(ty).owner(&name);
+        let valid = if resolved != self.types.owner(&name) {
+            self.all_tags(
+                &value,
+                |tag| matches!(tag, Tag::Enum(key) if Some(key.owner) == resolved),
+            )
+        } else {
+            self.matches_type(&value, &name)
+        };
+        if !valid {
             return Err(mismatch(site));
         }
         let args = ty
@@ -200,7 +209,7 @@ impl Driver<'_> {
                 one(&arg, K::TypeExpression)
             })
             .collect::<Check<Vec<_>>>()?;
-        let arity = if let Some(owner) = self.types.owner(&name) {
+        let arity = if let Some(owner) = resolved {
             self.types.layout(owner).0
         } else if name == "result" {
             2
@@ -290,7 +299,12 @@ impl Driver<'_> {
                     path.clone(),
                     std::iter::from_fn(|| fields.next_if(|n| n.kind() == K::PatternPathTail)),
                 )?;
-                if family != owner {
+                let same = if let Tag::Enum(key) = &tag {
+                    self.types_at(&head).owner(&family) == Some(key.owner)
+                } else {
+                    family == owner
+                };
+                if !same {
                     return Err(error(&pat, Cause::WrongEnum));
                 }
                 let key = identifier(&last)?;

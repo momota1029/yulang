@@ -37,6 +37,7 @@ pub(super) fn path(i: usize) -> Data {
 #[derive(Default)]
 pub(super) struct Replies {
     errors: Vec<usize>,
+    metadata: Option<Rc<Metadata>>,
     layouts: HashMap<FileOp, Layout>,
 }
 
@@ -67,6 +68,7 @@ impl Driver<'_> {
                 .operation(family, label, site)?
                 .ok_or_else(|| unsupported(site))
         };
+        let meta = id("std::io::file::file", "meta")?;
         let load = id("std::io::file::file", "load")?;
         let store = id("std::io::file::file", "store")?;
         let errors = IO_ERRORS
@@ -135,6 +137,7 @@ impl Driver<'_> {
                 .files
                 .insert(operation, HostOp::File(op, tags));
         }
+        self.prepare_metadata(meta, path_ty, site)?;
         self.effects.file.errors = errors;
         Ok(())
     }
@@ -221,5 +224,198 @@ impl Driver<'_> {
             to: port.slot().unwrap(),
         }));
         Ok(port)
+    }
+}
+
+use crate::recursive::branch::handlers::{FileKind, MetaTags};
+
+struct Metadata {
+    record: Rc<[escape::Alternative]>,
+    kinds: Rc<[escape::Alternative]>,
+    modified: Rc<[escape::Alternative]>,
+    fields: [usize; 4],
+    nanos: usize,
+}
+
+const META: &str = "std::io::file::file_meta";
+const INSTANT: &str = "std::time::instant";
+
+impl Driver<'_> {
+    fn recipe(&mut self, mut body: Data, site: &Node) -> Check<escape::Alternative> {
+        let layout = Self::capture_layout(&mut body, site)?;
+        let tag = self.steps.len();
+        self.emit_control(Control::Closing(Closing::Recipe { layout }));
+        Ok(escape::Alternative {
+            tag,
+            other: Vec::new(),
+            body,
+        })
+    }
+
+    fn prepare_metadata(&mut self, meta: usize, path: Ty, site: &Node) -> Check<()> {
+        let sig = &self.effects.catalog.ops[meta];
+        if sig.input != path
+            || !self
+                .attached
+                .layouts
+                .get(META)
+                .is_some_and(|l| sig.output == Ty::Metadata(l.id))
+        {
+            return Err(unsupported(site));
+        }
+        let kind = self
+            .types
+            .owner("std::io::file::file_kind")
+            .ok_or_else(|| unsupported(site))?;
+        let opt = self
+            .lib
+            .exports
+            .owner("opt")
+            .ok_or_else(|| unsupported(site))?;
+        let mut variants = Vec::new();
+        let mut tags = MetaTags {
+            record: 0,
+            kinds: [0; 6],
+            modified: [0; 2],
+        };
+        for (category, name) in FileKind::ALL {
+            let key = self
+                .types
+                .constructor(kind, name)
+                .ok_or_else(|| unsupported(site))?;
+            let case = self.recipe(Data::Symbol(Tag::Enum(key), None), site)?;
+            tags.kinds[category as usize] = case.tag;
+            variants.push(case);
+        }
+        let kinds: Rc<[_]> = variants.into();
+        let nanos = self.fresh_port(Ty::Scalar(Base::Int));
+        let instant = Data::Record(
+            Some(INSTANT.into()),
+            Rc::new(Fields::from([("epoch_nanos".into(), nanos.data(None))])),
+        );
+        let nil = self
+            .types
+            .constructor(opt, "nil")
+            .ok_or_else(|| unsupported(site))?;
+        let just = self
+            .types
+            .constructor(opt, "just")
+            .ok_or_else(|| unsupported(site))?;
+        let none = self.recipe(Data::Symbol(Tag::Enum(nil), None), site)?;
+        let some = self.recipe(Tag::Enum(just).build(instant), site)?;
+        tags.modified = [none.tag, some.tag];
+        let modified: Rc<[_]> = Rc::from([none, some]);
+        let k = self.opaque(Kind::Closure);
+        let m = self.opaque(Kind::Closure);
+        self.effects.closures.insert(k, kinds.clone());
+        self.effects.closures.insert(m, modified.clone());
+        let ro = self.fresh_port(Ty::Scalar(Base::Bool));
+        let size = self.fresh_port(Ty::Scalar(Base::Int));
+        let fields = Fields::from([
+            ("kind".into(), Data::Variant(k, None)),
+            ("modified".into(), Data::Variant(m, None)),
+            ("readonly".into(), ro.data(None)),
+            ("size".into(), size.data(None)),
+        ]);
+        let record = self.recipe(Data::Record(Some(META.into()), Rc::new(fields)), site)?;
+        tags.record = record.tag;
+        self.effects.file.metadata = Some(Rc::new(Metadata {
+            record: Rc::from([record]),
+            kinds,
+            modified,
+            fields: [k, m, ro.slot().unwrap(), size.slot().unwrap()],
+            nanos: nanos.slot().unwrap(),
+        }));
+        self.effects
+            .catalog
+            .files
+            .insert(meta, HostOp::Metadata(tags));
+        Ok(())
+    }
+
+    pub(super) fn metadata_reply(&mut self) -> Port {
+        let slot = self.opaque(Kind::Closure);
+        let metadata = self.effects.file.metadata.as_ref().unwrap();
+        self.effects.closures.insert(slot, metadata.record.clone());
+        Port::Product(slot)
+    }
+
+    fn metadata_variant(
+        &mut self,
+        v: Data,
+        cases: &[escape::Alternative],
+        target: usize,
+        nanos: usize,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Data::Variant(i, origin) = v {
+            return self.dispatch_variant(i, origin, site, |d, v| {
+                d.metadata_variant(v, cases, target, nanos, site)
+            });
+        }
+        let Data::Symbol(tag, inner) = v else {
+            return Err(mismatch(site));
+        };
+        let case = cases
+            .iter()
+            .find(
+                |a| matches!(&a.body,Data::Symbol(t,x) if *t==tag && x.is_some()==inner.is_some()),
+            )
+            .ok_or_else(|| mismatch(site))?;
+        if let Some(x) = inner {
+            let Data::Record(Some(owner), fields) = x.as_ref() else {
+                return Err(mismatch(site));
+            };
+            if owner != INSTANT {
+                return Err(mismatch(site));
+            }
+            let n = self.typed_port(fields["epoch_nanos"].clone(), Ty::Scalar(Base::Int), site)?;
+            self.steps.push(Step::Set {
+                to: nanos,
+                from: n.slot().ok_or_else(|| mismatch(site))?,
+            });
+        }
+        self.emit_control(Control::Closing(Closing::Make {
+            tag: case.tag,
+            to: target,
+        }));
+        Ok(Data::unit())
+    }
+
+    pub(super) fn metadata_answer(&mut self, value: Data, site: &Node) -> Check<Port> {
+        let Data::Record(Some(owner), fields) = value else {
+            return Err(mismatch(site));
+        };
+        if owner != META {
+            return Err(mismatch(site));
+        }
+        let meta = self
+            .effects
+            .file
+            .metadata
+            .clone()
+            .ok_or_else(|| unsupported(site))?;
+        let [kind, modified, ro, size] = meta.fields;
+        self.metadata_variant(fields["kind"].clone(), &meta.kinds, kind, meta.nanos, site)?;
+        self.metadata_variant(
+            fields["modified"].clone(),
+            &meta.modified,
+            modified,
+            meta.nanos,
+            site,
+        )?;
+        for (key, to, base) in [("readonly", ro, Base::Bool), ("size", size, Base::Int)] {
+            let x = self.typed_port(fields[key].clone(), Ty::Scalar(base), site)?;
+            self.steps.push(Step::Set {
+                to,
+                from: x.slot().ok_or_else(|| mismatch(site))?,
+            });
+        }
+        let result = self.metadata_reply();
+        self.emit_control(Control::Closing(Closing::Make {
+            tag: meta.record[0].tag,
+            to: result.slot().unwrap(),
+        }));
+        Ok(result)
     }
 }

@@ -186,3 +186,104 @@ file::load "user""#;
         Cause::Unhandled(_)
     ));
 }
+
+#[test]
+fn metadata_projections_and_qualified_patterns_keep_the_file_row() {
+    let src = r#"our metadata p = std::io::file::meta p
+our size p = (std::io::file::file::meta p).size
+our exists p = std::io::file::exists p
+our file p = case (std::io::file::meta p).kind:
+    std::io::file::file_kind::file -> true
+    _ -> false
+our modified p = case (std::io::file::meta p).modified:
+    std::data::opt::opt::just t -> t.epoch_nanos > 0
+    std::data::opt::opt::nil -> false"#;
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    let actual: Vec<_> = types.iter().map(|(_, t)| t.as_deref().unwrap()).collect();
+    assert_eq!(
+        actual,
+        [
+            "std::text::path::path -> [file] std::io::file::file_meta",
+            "std::text::path::path -> [file] int",
+            "std::text::path::path -> [file] bool",
+            "std::text::path::path -> [file] bool",
+            "std::text::path::path -> [file] bool",
+        ]
+    );
+}
+
+#[test]
+fn metadata_mock_keeps_nominal_identity_and_needs_no_host() {
+    let src = r#"enum file_kind = file | dir
+my p=std::text::path::of_bytes (std::text::str::to_bytes "/mock")
+my t = std::time::instant {epoch_nanos:42}
+my f=catch std::io::file::meta p:
+    std::io::file::file::meta path, k ->
+        k (std::io::file::file_meta {
+            kind: std::io::file::file_kind::dir,
+            size: 5, readonly: true,
+            modified: just t,
+        })
+    value -> value
+(f.kind, f.size, f.readonly, f.modified)"#;
+    let lib = Prelude::standard().unwrap();
+    let script = lib.compile_script(src.into()).unwrap();
+    assert_eq!(
+        script
+            .run_with_host(&mut Vec::new(), 100, Host::Unsupported)
+            .unwrap(),
+        ["(file_kind::dir, 5, true, opt::just(instant { epoch_nanos: 42 }))"]
+    );
+    for (from, to) in [
+        ("std::io::file::file_kind::dir", "file_kind::dir"),
+        ("just t", "just 42"),
+        ("size: 5", "size: false"),
+    ] {
+        let bad = src.replace(from, to);
+        assert_eq!(
+            lib.compile_script(bad.into()).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{to}"
+        );
+    }
+}
+
+#[test]
+fn metadata_queries_a_live_path_only_with_the_native_provider() {
+    struct Folder(std::path::PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap()
+        }
+    }
+    let root = std::env::temp_dir().join(format!("yu-meta-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let folder = Folder(root);
+    let file = folder.0.join("a.txt");
+    let src = format!(
+        r#"my p=std::text::path::of_bytes (std::text::str::to_bytes {file:?})
+my m=std::io::file::meta p
+(m.kind,m.size,std::io::file::exists p,std::io::file::is_file p,std::io::file::is_dir p,std::io::file::file::load p)"#
+    );
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(src.into())
+        .unwrap();
+    assert!(
+        matches!(script.run_with_host(&mut Vec::new(),100,Host::Unsupported),Err(RunError::Abort(e)) if e.contains("std::io::file::file"))
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        [format!(
+            "(file_kind::missing, 0, false, false, false, result::err(std::io::file::io_err::not_found {file:?}))"
+        )]
+    );
+    fs::write(&file, "hello").unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        [r#"(file_kind::file, 5, true, true, false, result::ok "hello")"#]
+    );
+}

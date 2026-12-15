@@ -224,10 +224,10 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
     }
 }
 
-pub(super) fn construct_opaque(
+pub(super) fn construct_closed(
     d: &Driver<'_>,
     g: &mut Graph,
-    name: &'static str,
+    name: &str,
     record: Id,
 ) -> Option<Id> {
     let mut columns = Product::new();
@@ -239,7 +239,7 @@ pub(super) fn construct_opaque(
     let demand = g.port();
     g.product(demand, columns, false);
     g.flow(record, demand);
-    Some(opaque(g, name, true))
+    nominal(d, g, d.attached.layouts.get(name)?.id, true)
 }
 
 pub(super) fn opaque(g: &mut Graph, name: &'static str, provided: bool) -> Id {

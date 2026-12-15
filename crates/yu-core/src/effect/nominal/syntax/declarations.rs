@@ -144,6 +144,26 @@ impl Scope {
         }
     }
 
+    // A bundled enum has a short name only inside its defining module.
+    // Both scopes must refer to the same owner, even under local shadowing.
+    pub(super) fn bundled_enum(
+        &mut self,
+        local: &mut Scope,
+        path: &str,
+        node: &Node,
+    ) -> Result<(), Diagnostic> {
+        let name = identifier(node)?;
+        let full = format!("{path}::{name}");
+        if self.owner(&full).is_some() {
+            return Err(error(node, Cause::Duplicate(full)));
+        }
+        local.types.clone_from(&self.types);
+        local.declare(node)?;
+        self.owners.insert(full, local.owners[&name]);
+        self.types.push(local.types.last().unwrap().clone());
+        Ok(())
+    }
+
     fn offset(&self) -> usize {
         self.parent.as_ref().map_or(0, |p| p.types.len())
     }

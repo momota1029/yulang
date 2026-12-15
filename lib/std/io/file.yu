@@ -4,9 +4,30 @@ pub error io_err:
     invalid_path path
     failed path str
 
+pub enum file_kind = missing | denied | file | dir | symlink | other
+
+pub struct file_meta { kind: file_kind, size: int, readonly: bool, modified: opt std::time::instant }
+
 pub host act file:
     pub load: path -> result str io_err
     pub store: (path, str) -> result unit io_err
+    pub meta: path -> file_meta
+
+pub meta(path: std::text::path::path): file_meta =
+    std::io::file::file::meta path
+
+pub exists(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
+    file_kind::missing -> false
+    file_kind::denied -> false
+    _ -> true
+
+pub is_file(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
+    file_kind::file -> true
+    _ -> false
+
+pub is_dir(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
+    file_kind::dir -> true
+    _ -> false
 
 pub read_text(path: std::text::path::path): str =
     case std::io::file::file::load path:

@@ -78,3 +78,62 @@ impl FileOp {
         })))
     }
 }
+
+impl MetaTags {
+    pub(in super::super) fn valid(
+        self,
+        pc: usize,
+        steps: &[Step],
+        mask: &impl Fn(usize) -> Option<Union>,
+        kind: &impl Fn(usize) -> Kind,
+    ) -> bool {
+        let scalar = |i, base| kind(i) == Kind::Scalar && mask(i) == Some(Union::atom(base));
+        let [nil, just] = self.modified;
+        self.record < pc
+            && self.kinds.windows(2).all(|w| w[0] < w[1])
+            && self
+                .kinds
+                .into_iter()
+                .all(|tag| tag < nil && matches!(Closing::recipe(steps, tag), Some([])))
+            && nil < just
+            && just < self.record
+            && matches!(Closing::recipe(steps, nil), Some([]))
+            && matches!(Closing::recipe(steps,just),Some([Source::Cell(n)]) if scalar(*n,Base::Int))
+            && matches!(Closing::recipe(steps,self.record),
+            Some([Source::Cell(k),Source::Cell(m),Source::Cell(r),Source::Cell(s)]) if
+                kind(*k)==Kind::Closure && kind(*m)==Kind::Closure && scalar(*r,Base::Bool) && scalar(*s,Base::Int))
+    }
+
+    pub(in super::super) fn reply(self, response: Response) -> Option<Slot> {
+        let Response::Metadata {
+            kind,
+            size,
+            readonly,
+            modified,
+        } = response
+        else {
+            return None;
+        };
+        let pack = |tag, fields: Vec<Slot>| {
+            Slot::Closure(Rc::new(Closure {
+                tag,
+                fields: fields.into_boxed_slice(),
+            }))
+        };
+        let kind = pack(self.kinds[kind as usize], vec![]);
+        let time = match modified {
+            None => pack(self.modified[0], vec![]),
+            Some(n) => pack(self.modified[1], vec![Slot::scalar(Value::Num(n))]),
+        };
+        // Closed records are captured in field name order.
+        Some(pack(
+            self.record,
+            vec![
+                kind,
+                time,
+                Slot::scalar(Value::Bit(readonly)),
+                Slot::scalar(Value::Num(size.into())),
+            ],
+        ))
+    }
+}

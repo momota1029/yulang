@@ -85,6 +85,7 @@ pub(crate) enum HostOp {
     Write,
     Clock,
     File(FileOp, [usize; 5]),
+    Metadata(MetaTags),
     Raise(&'static str),
 }
 
@@ -94,10 +95,38 @@ pub(crate) enum FileOp {
     Store,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MetaTags {
+    pub record: usize,
+    pub kinds: [usize; 6],
+    pub modified: [usize; 2],
+}
+
+pub(crate) enum FileKind {
+    Missing,
+    Denied,
+    File,
+    Dir,
+    Symlink,
+    Other,
+}
+
+impl FileKind {
+    pub(crate) const ALL: [(Self, &'static str); 6] = [
+        (Self::Missing, "missing"),
+        (Self::Denied, "denied"),
+        (Self::File, "file"),
+        (Self::Dir, "dir"),
+        (Self::Symlink, "symlink"),
+        (Self::Other, "other"),
+    ];
+}
+
 pub(crate) const IO_ERRORS: [&str; 4] = ["not_found", "denied", "invalid_path", "failed"];
 
 pub(crate) enum RequestKind<'a> {
     Clock,
+    Metadata(&'a [super::Value]),
     File {
         path: &'a [super::Value],
         text: Option<&'a str>,
@@ -106,6 +135,16 @@ pub(crate) enum RequestKind<'a> {
 }
 pub(crate) enum Response {
     Clock(num_bigint::BigInt),
+    // Wasm compiles the same VM and supports user handlers, but has
+    // no native provider that can construct these file responses.
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
+    Metadata {
+        kind: FileKind,
+        size: u64,
+        readonly: bool,
+        modified: Option<num_bigint::BigInt>,
+    },
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     File(std::io::Result<Option<Arc<str>>>),
 }
 type Provider<'a> = dyn FnMut(usize, RequestKind<'_>) -> Option<Response> + 'a;
@@ -266,6 +305,13 @@ impl Op {
                                 })
                         }
                         Some(HostOp::Raise(_)) => q.reply.is_none() && q.payload.is_some(),
+                        Some(HostOp::Metadata(tags)) => {
+                            q.payload.is_some_and(|i| {
+                                kind(i) == Kind::List
+                                    && mask(i) == Some(Union::atom(crate::interval::Base::Int))
+                            }) && q.reply.is_some_and(|i| kind(i) == Kind::Closure)
+                                && tags.valid(pc, steps, mask, kind)
+                        }
                         Some(HostOp::File(op, tags)) => {
                             q.payload.is_some_and(|i| {
                                 kind(i)
@@ -798,6 +844,16 @@ impl<'a> Runtime<'a> {
                     HostOp::Raise(label) => {
                         (self.provider)(request.send, RequestKind::Raise(label));
                         return None;
+                    }
+                    HostOp::Metadata(tags) => {
+                        let Slot::List(bytes) = request.payload.as_ref()? else {
+                            return None;
+                        };
+                        let answer = tags.reply((self.provider)(
+                            request.send,
+                            RequestKind::Metadata(bytes.slice()),
+                        )?)?;
+                        put(q.reply, Some(answer), cells, choices)?;
                     }
                     HostOp::File(op, tags) => {
                         let answer = op.reply(tags, request.payload.as_ref()?, |request_kind| {

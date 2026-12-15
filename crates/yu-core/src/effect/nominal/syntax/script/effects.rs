@@ -94,6 +94,7 @@ enum Ty {
     Record(usize, Base),
     Path(usize),
     IoResult(FileOp),
+    Metadata(usize),
     Local(usize),
     Param(usize),
     Unit,
@@ -196,6 +197,7 @@ impl Driver<'_> {
         let base = match ty {
             Ty::Path(_) => Base::Int,
             Ty::IoResult(op) => return self.file_reply(op),
+            Ty::Metadata(_) => return self.metadata_reply(),
             Ty::Packet(_) => unreachable!("packet layouts are selected from visible sends"),
             Ty::Never => return Port::Never,
             Ty::Param(_) => return Port::Pending(self.pending(lists::center(&[]))),
@@ -263,6 +265,7 @@ impl Driver<'_> {
         match ty {
             Ty::Path(_) => self.path_input(value, site),
             Ty::IoResult(op) => self.file_answer(op, value, site),
+            Ty::Metadata(_) => self.metadata_answer(value, site),
             Ty::Packet(id) => self.packet(id, value, site),
             Ty::Record(id, base) => {
                 let Data::Record(Some(owner), fields) = value else {
@@ -404,7 +407,10 @@ impl Driver<'_> {
                 hidden
             }
         };
-        if matches!(host, Some(HostOp::Clock | HostOp::File(..))) {
+        if matches!(
+            host,
+            Some(HostOp::Clock | HostOp::File(..) | HostOp::Metadata(_))
+        ) {
             self.effects
                 .host_sites
                 .insert(self.steps.len(), host::Location::at(site));
@@ -425,7 +431,7 @@ impl Driver<'_> {
             let record = Fields::from([(field.to_owned(), reply.data(Some(Ty::Scalar(base))))]);
             return Ok(Data::Record(Some(owner.to_owned()), Rc::new(record)));
         }
-        Ok(reply.data(Some(output)))
+        self.open_result(reply, Some(output), site)
     }
 
     pub(super) fn resume(

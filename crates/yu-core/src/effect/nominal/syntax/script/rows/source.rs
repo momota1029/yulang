@@ -583,6 +583,23 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         products::annotate(d, g, id, group, input)?;
     } else if let Some((head, bound)) = enums::annotation(d, ty) {
         g.enum_bound(id, head, bound);
+    } else if let Ok(name) = identifier(ty)
+        && let Some(owner) = d.types_at(ty).owner(&name)
+        && d.types.layout(owner).0 == parts.clone().count()
+        && parts.clone().all(|p| p.kind() == K::TypeApplyArgument)
+    {
+        let mut args = Vec::new();
+        for part in parts {
+            let item = g.port();
+            annotate_value(d, g, item, &one(&part, K::TypeExpression).ok()?, input)?;
+            args.push(item);
+        }
+        let ty = g.enumeration(owner, &name, &args, input);
+        if input {
+            g.flow(ty, id)
+        } else {
+            g.flow(id, ty)
+        }
     } else if let Some(item) = list_item(d, ty) {
         g.pin_list(id, item, input);
     } else if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
@@ -1634,8 +1651,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return None;
                 }
                 let record = self.actual(&single(&arg).ok()?, now)?;
-                let receiver = if let Some(name) = text::opaque(&key) {
-                    products::construct_opaque(self.d, self.g, name, record)?
+                let receiver = if layout.arity == 0 && layout.fields.is_none() {
+                    products::construct_closed(self.d, self.g, &key, record)?
                 } else {
                     self.g.projected_receiver(&key, layout, record)?
                 };

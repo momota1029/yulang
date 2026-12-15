@@ -201,6 +201,10 @@ impl Driver<'_> {
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
             Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Expr::Display(Box::new(e.clone()))),
+            Data::Record(Some(owner), fields) if quoted && owner == text::PATH => {
+                let path = self.path_text(fields, site)?;
+                self.render(&path, site, mode)
+            }
             Data::Record(Some(owner), fields) if quoted && self.bundled.visible(owner, site) => {
                 // A root observation must not run arbitrary user methods or
                 // perform their effects. Use declaration order for the data.

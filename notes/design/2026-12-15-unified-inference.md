@@ -136,6 +136,14 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   モジュールの関数とメソッドを同じ SCC の手続きに渡す。利用側ではその環境の
   スキームを開く。根拠は §2、§4.4、[§8 の clock](../../spec/08-errors-std.md)、
   `a58eefc31:lib/std/time.yu` の `instant_since` と `duration_add`。
+  [file の宣言](../../lib/std/io/file.yu)の `meta` も同じ手順で扱う。
+  `file_meta` の `kind` と `modified` の型は宣言から開き、`file_kind` の
+  引数列は空、`opt` の引数は `std::time::instant`。捕捉した場合は
+  `k` に同じ `file_meta` を要求する。出典は §5.1–2、
+  `a58eefc31:lib/std/io/file.yu` と同版の `crates/evidence-vm/src/runtime.rs`
+  の `host_file_meta`、`host_io_error_value`。§8 の Lean モデルで
+  操作と応答を一種類の atom に消去すると行の規則は対応するが、異なる
+  payload の型、宣言の解決、VM の応答とレイアウトの対応は未検証。
   [prelude](../../lib/std/prelude.yu) の `a + b` は `a.add b` と同じく
   [§6.4](../../spec/06-roles.md) の順で解決する。例えば `days n + hours m` は
   左辺から `std::time::duration` が判明した後、宣言された `add` に接続する。

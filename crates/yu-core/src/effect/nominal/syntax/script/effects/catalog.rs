@@ -79,7 +79,7 @@ impl Ty {
         use rows::{Bound, Payload};
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
-            Self::Record(id, _) | Self::Path(id) => Some(Payload::Record(id)),
+            Self::Record(id, _) | Self::Path(id) | Self::Metadata(id) => Some(Payload::Record(id)),
             Self::IoResult(op) => Some(Payload::IoResult(if op == FileOp::Load {
                 Bound::scalar(Base::Str)
             } else {
@@ -149,7 +149,7 @@ impl Catalog {
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
-        if qualified == "std::io::file::file" && ops.len() == 2 {
+        if qualified == "std::io::file::file" && ops.len() == 3 {
             return Ok(());
         }
         if qualified == "std::time::clock"
@@ -262,7 +262,16 @@ impl Catalog {
             let extra = fields.next();
             // A closed one-field record uses one VM slot. Its nominal head
             // remains part of both the reply and the type of k's argument.
-            let output = if types.path_layout.is_some() {
+            let output = if let Some((path, attached)) = module
+                && types.path_layout.is_some()
+                && result.first_child().is_none()
+                && let Some(layout) = attached
+                    .layouts
+                    .get(&format!("{path}::{}", identifier(&result)?))
+                && layout.arity == 0
+            {
+                Ty::Metadata(layout.id)
+            } else if types.path_layout.is_some() {
                 Ty::IoResult(file::signature(&result)?)
             } else if extra.is_some() {
                 return Err(unsupported(&result));

@@ -10,6 +10,7 @@ pub(super) struct Modules {
     pub imports: super::super::modules::Imports,
     loaded: HashMap<&'static str, Node>,
     host_modules: Vec<&'static str>,
+    enum_scopes: HashMap<&'static str, super::super::declarations::Scope>,
     console: Option<ConsoleScope>,
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
@@ -230,9 +231,12 @@ impl Driver<'_> {
     pub(super) fn types_at(&self, site: &Node) -> &super::super::declarations::Scope {
         if !self.bundled.loaded.is_empty()
             && let Some(root) = site.ancestors().last()
-            && self.bundled.loaded.values().any(|n| *n == root)
+            && let Some((path, _)) = self.bundled.loaded.iter().find(|(_, n)| **n == root)
         {
-            &self.lib.exports
+            self.bundled
+                .enum_scopes
+                .get(path)
+                .unwrap_or(&self.lib.exports)
         } else {
             &self.types
         }
@@ -261,6 +265,7 @@ impl Driver<'_> {
         if files {
             self.load_library("std::text::bytes")?;
             self.load_library("std::text::path")?;
+            self.load_library("std::time")?;
             scope.path_layout = Some(
                 self.attached
                     .layouts
@@ -271,6 +276,12 @@ impl Driver<'_> {
         }
         for item in root.children() {
             match item.kind() {
+                K::EnumDeclaration => {
+                    let local = self.bundled.enum_scopes.entry(path).or_insert_with(|| {
+                        super::super::declarations::Scope::child(self.lib.exports.clone())
+                    });
+                    self.types.bundled_enum(local, path, &item)?;
+                }
                 K::ErrorDeclaration => {
                     self.effects.catalog.error_decl_in(
                         &item,
@@ -356,6 +367,9 @@ impl Driver<'_> {
                 K::StructDeclaration => {
                     let key = format!("{path}::{}", identifier(&item)?);
                     self.structure(&item, key.clone())?;
+                    self.attached
+                        .projected_fields
+                        .extend(self.shapes[&key].ordered.iter().map(|(n, _)| n.clone()));
                     let public = tokens(&item).any(|t| t.kind() == K::PubKw);
                     self.bundled.structures.insert(key, (root.clone(), public));
                 }
@@ -458,6 +472,22 @@ impl Driver<'_> {
             return self.construct(BYTES.into(), Data::Record(None, Rc::new(fields)), site);
         }
         Ok(value)
+    }
+
+    // Host io_err payloads were strings in Y2. The private path still
+    // supplies exactly those bytes to the same lossy UTF-8 conversion.
+    pub(super) fn path_text(&mut self, fields: &Fields, site: &Node) -> Check<Data> {
+        let Some(Data::Record(Some(owner), bytes)) = fields.get("raw") else {
+            return Err(mismatch(site));
+        };
+        let Some(Data::Sequence(i)) = bytes.get("data") else {
+            return Err(mismatch(site));
+        };
+        if owner != BYTES {
+            return Err(mismatch(site));
+        }
+        let input = self.pin_list(*i, Base::Int, site)?;
+        Ok(self.primitive_call(Primitive::DecodeLossy, [input, 0, 0]))
     }
 
     fn primitive_call(&mut self, op: Primitive, args: [usize; 3]) -> Data {

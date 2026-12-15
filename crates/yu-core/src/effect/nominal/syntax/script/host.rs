@@ -29,6 +29,15 @@ impl Host {
                 .now()
                 .map(Response::Clock)
                 .ok_or_else(|| unavailable("std::time::clock", site)),
+            RequestKind::Metadata(path) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self == Host::Native {
+                    return Ok(metadata(path));
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = path;
+                Err(unavailable("std::io::file::file", site))
+            }
             RequestKind::File { path, text } => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if self == Host::Native {
@@ -47,11 +56,7 @@ impl Host {
     fn now(self) -> Option<BigInt> {
         #[cfg(not(target_arch = "wasm32"))]
         if self == Host::Native {
-            use std::time::{SystemTime, UNIX_EPOCH};
-            return Some(match SystemTime::now().duration_since(UNIX_EPOCH) {
-                Ok(d) => d.as_nanos().into(),
-                Err(e) => -BigInt::from(e.duration().as_nanos()),
-            });
+            return Some(epoch_nanos(std::time::SystemTime::now()));
         }
         None
     }
@@ -127,8 +132,8 @@ pub(super) fn unavailable(capability: &str, site: Option<&Location>) -> RunError
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn file(path: &[Value], text: Option<&str>) -> io::Result<Option<Arc<str>>> {
-    use std::{fs, path::PathBuf};
+fn native_path(path: &[Value]) -> io::Result<std::path::PathBuf> {
+    use std::path::PathBuf;
     let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
     let bytes = path
         .iter()
@@ -144,6 +149,59 @@ fn file(path: &[Value], text: Option<&str>) -> io::Result<Option<Arc<str>>> {
     };
     #[cfg(not(unix))]
     let path = PathBuf::from(String::from_utf8(bytes).map_err(|_| invalid())?);
+    Ok(path)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn epoch_nanos(time: std::time::SystemTime) -> BigInt {
+    match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d.as_nanos().into(),
+        Err(e) => -BigInt::from(e.duration().as_nanos()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn metadata(path: &[Value]) -> Response {
+    use crate::recursive::branch::handlers::FileKind;
+    match native_path(path).and_then(std::fs::symlink_metadata) {
+        Ok(meta) => {
+            let ty = meta.file_type();
+            let kind = if ty.is_file() {
+                FileKind::File
+            } else if ty.is_dir() {
+                FileKind::Dir
+            } else if ty.is_symlink() {
+                FileKind::Symlink
+            } else {
+                FileKind::Other
+            };
+            Response::Metadata {
+                kind,
+                size: meta.len(),
+                readonly: meta.permissions().readonly(),
+                modified: meta.modified().ok().map(epoch_nanos),
+            }
+        }
+        Err(e) => {
+            let kind = match e.kind() {
+                io::ErrorKind::NotFound => FileKind::Missing,
+                io::ErrorKind::PermissionDenied => FileKind::Denied,
+                _ => FileKind::Other,
+            };
+            Response::Metadata {
+                kind,
+                size: 0,
+                readonly: false,
+                modified: None,
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn file(path: &[Value], text: Option<&str>) -> io::Result<Option<Arc<str>>> {
+    use std::fs;
+    let path = native_path(path)?;
     match text {
         None => fs::read_to_string(path).map(|s| Some(s.into())),
         Some(text) => fs::write(path, text).map(|()| None),

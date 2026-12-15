@@ -76,7 +76,7 @@ impl Driver<'_> {
 // The name in a named record precedes its opening brace. Spaces in
 // strings, tuples, lists and anonymous records are already delimited.
 fn bare(value: &Data) -> bool {
-    matches!(value, Data::Record(Some(_), _))
+    matches!(value, Data::Record(Some(owner), _) if owner != super::super::super::text::PATH)
 }
 
 // Each application flips the bit: parentheses hide the inner spaces,

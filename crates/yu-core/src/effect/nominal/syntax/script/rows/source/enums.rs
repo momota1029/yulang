@@ -89,12 +89,30 @@ impl Source<'_, '_> {
                 self.g.flow(out, result);
                 continue;
             }
-            let pat = case_table::constructor(types, &pattern, body, owner).ok()?;
+            let mut parts = pattern.children().peekable();
+            let head = parts.next()?;
+            let pat = if let Some(path) = parts.next_if(|n| n.kind() == K::PatternPathTail) {
+                let (family, last) = linked::member(
+                    identifier(&head).ok()?,
+                    path,
+                    std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::PatternPathTail)),
+                )
+                .ok()?;
+                let key = types.constructor(types.owner(&family)?, &identifier(&last).ok()?)?;
+                case_table::resolved_constructor(
+                    types,
+                    &pattern,
+                    body,
+                    owner,
+                    (key.owner, key.tag),
+                    parts,
+                )
+            } else {
+                case_table::constructor(types, &pattern, body, owner)
+            }
+            .ok()?;
             if owner.is_none() {
                 let arity = types.layout(pat.owner).0;
-                if arity == 0 {
-                    return None;
-                }
                 items = (0..arity).map(|_| self.g.port()).collect();
                 let name = types.enum_name(pat.owner);
                 let expected = self.g.enumeration(pat.owner, name, &items, false);
@@ -127,9 +145,6 @@ impl Source<'_, '_> {
     pub(super) fn constructor(&mut self, key: crate::effect::nominal::Key) -> Option<Id> {
         let types = &self.d.types;
         let (arity, layout) = types.layout(key.owner);
-        if arity == 0 {
-            return None;
-        }
         let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
         let out = self
             .g
