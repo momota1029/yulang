@@ -42,6 +42,7 @@ pub(super) fn emit(mut args: impl Iterator<Item = String>) -> Result<(), String>
 #[derive(Deserialize)]
 struct Case {
     source: String,
+    owner: usize,
     params: Vec<Scalar>,
     args: Vec<Scalar>,
     target: Term,
@@ -72,6 +73,18 @@ fn classify(result: runtime::ResultValue) -> Expected {
     }
 }
 
+// The oracle and compiler allocate nominal IDs independently. Swap the two
+// IDs so even an invalid call whose owner equals the compiled ID stays invalid.
+fn rename_owner(owner: usize, model: usize, source: usize) -> usize {
+    if owner == model {
+        source
+    } else if owner == source {
+        model
+    } else {
+        owner
+    }
+}
+
 /// Compare the complete scalar group with Lean, then call the same
 /// reloaded instance repeatedly. Wrong frame shapes must be rejected.
 pub(super) fn check() -> Result<(), String> {
@@ -94,6 +107,8 @@ pub(super) fn check() -> Result<(), String> {
             (Err(e), _) => panic!("unexpected diagnostic {e:?} at {i}"),
             _ => panic!("unexpected acceptance at {i}"),
         };
+        let owner = f.key("left").expect("choice::left in the source").owner;
+        assert_eq!(compiled.image.owner, owner, "image owner {i}");
         let bytes = serde_json::to_vec(&compiled.image).unwrap();
         let image: runtime::Image = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(image, compiled.image);
@@ -101,18 +116,16 @@ pub(super) fn check() -> Result<(), String> {
         #[cfg(feature = "jit")]
         let jit = program.jit().unwrap();
         for Sample { call, expected } in case.calls {
+            let mut key = call.key();
+            key.owner = rename_owner(key.owner, case.owner, owner);
             let v = call.payload.as_ref();
             assert_eq!(
-                classify(program.run(call.key(), v, &call.args)),
+                classify(program.run(key, v, &call.args)),
                 expected,
                 "VM {i}"
             );
             #[cfg(feature = "jit")]
-            assert_eq!(
-                classify(jit.run(call.key(), v, &call.args)),
-                expected,
-                "JIT {i}"
-            );
+            assert_eq!(classify(jit.run(key, v, &call.args)), expected, "JIT {i}");
             counts[match expected {
                 Expected::Return(_) => 2,
                 Expected::Abort(_) => 3,
@@ -126,4 +139,17 @@ pub(super) fn check() -> Result<(), String> {
         "dynamic enum functions: {accepted} images, {rejected} rejections, {values} values, {stops} aborts, {invalid} invalid calls matched Lean"
     );
     Ok(())
+}
+
+#[test]
+fn owner_renaming_preserves_wrong_enum_calls() {
+    for model in 0..5 {
+        for source in 0..5 {
+            for owner in 0..5 {
+                let mapped = rename_owner(owner, model, source);
+                assert_eq!(mapped == source, owner == model);
+                assert_eq!(rename_owner(mapped, model, source), owner);
+            }
+        }
+    }
 }

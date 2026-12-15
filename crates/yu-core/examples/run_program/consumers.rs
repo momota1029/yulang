@@ -11,6 +11,7 @@ enum Case {
     Consumer {
         source: String,
         owner: usize,
+        owners: Vec<String>,
         cells: Option<usize>,
         rows: Vec<Row>,
     },
@@ -69,6 +70,7 @@ pub(super) fn check(lib: &Prelude) {
             Case::Consumer {
                 source,
                 owner,
+                owners,
                 cells,
                 rows,
             } => {
@@ -79,27 +81,46 @@ pub(super) fn check(lib: &Prelude) {
                     continue;
                 };
                 let c = c.unwrap_or_else(|e| panic!("{source}: {e:?}"));
-                assert_eq!(c.layout().owner, owner, "{source}");
+                // Compare the declared enum, independently of the number of
+                // prelude enums allocated before a local declaration.
+                assert_eq!(c.layout().name, owners[owner], "{source}");
+                let model_owner = |id| {
+                    let layout = c.image().layout(id).expect("result enum layout");
+                    assert_eq!(layout.owner, id);
+                    let slot = owners
+                        .iter()
+                        .position(|name| name == &layout.name)
+                        .expect("result enum in the Lean catalog");
+                    assert_eq!(slot == owner, id == c.layout().owner, "{source}");
+                    slot
+                };
                 assert_eq!(c.projections(), n, "{source}");
                 programs += 1;
                 for row in rows {
                     let xs: Vec<_> = row.inputs.into_iter().map(mask).collect();
                     let bound = c.bind(&xs);
                     let actual = bound.as_ref().map(|f| match f.nominal() {
-                        Some(v) => (Some(v.owner), v.columns.iter().copied().map(bits).collect()),
+                        Some(v) => (
+                            Some(model_owner(v.owner)),
+                            v.columns.iter().copied().map(bits).collect(),
+                        ),
                         None => (None, vec![bits(f.scalar().unwrap())]),
                     });
                     assert_eq!(actual, row.out, "{source} {xs:?}");
                     calls += 1;
                     for (tag, value, depth, expected) in row.samples {
-                        let run = bound
-                            .as_ref()
-                            .unwrap()
-                            .run(Key { owner, tag }, value, depth);
+                        let run = bound.as_ref().unwrap().run(
+                            Key {
+                                owner: c.layout().owner,
+                                tag,
+                            },
+                            value,
+                            depth,
+                        );
                         let actual = match run {
                             None => Json::Null,
                             Some(Exit::Return(Outcome::Tagged { key, payload, .. })) => {
-                                json!([key.owner, key.tag, payload])
+                                json!([model_owner(key.owner), key.tag, payload])
                             }
                             Some(exit) => super::comparison::outcome(exit),
                         };

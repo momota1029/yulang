@@ -57,7 +57,10 @@ def test (source : String) (d : Definition) (fs : List Heads.Function) : IO Unit
               let arg := toJson (v.map value)
               samples := samples.push (Json.arr #[toJson tag,arg,toJson n,toJson (r.map resultJson)])
       rows := rows.push (Json.mkObj [("inputs",toJson (xs.map bits)),("out",out),("samples",.arr samples)])
+  -- Names for the three owner slots of this fixture's catalog. Host
+  -- declarations can carry different numeric IDs after loading the prelude.
   IO.println (Json.mkObj [("source",toJson source),("owner",toJson d.owner),
+    ("owners",toJson ["opt","result","both"]),
     ("cells",toJson (compiled.map fun l => l.plan.cells.length)),("rows",.arr rows)]).compress
 
 def programs : IO Unit := do

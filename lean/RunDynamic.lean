@@ -54,7 +54,8 @@ def report (left middle right : Action) (a b arg : Scalar) (target : Named.Term)
         ⟨⟨2,1⟩,some (.bit false),args,target⟩,⟨⟨2,2⟩,none,args,target⟩,
         ⟨⟨2,1⟩,none,#[],target⟩,⟨⟨2,1⟩,none,#[.bit true,.int 9],target⟩] do
       calls := calls.push (request m c)
-  IO.println (Json.mkObj [("source",toJson src),("params",toJson (p.params.map kind)),
+  IO.println (Json.mkObj [("source",toJson src),("owner",toJson f.decl.owner),
+    ("params",toJson (p.params.map kind)),
     ("args",toJson (p.args.map kind)),("target",ty),("calls",.arr calls),
     ("image",toJson (program.map (imageJson ·.body.code)))]).compress
 
