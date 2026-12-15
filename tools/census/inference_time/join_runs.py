@@ -33,6 +33,7 @@ def save(path, rows):
 
 def summary(message):
     text = " ".join((message or "").split())
+    text = re.sub(r"/[^ ]*/corpus/", "", text)
     return re.sub(r"/[^ ]*/([^/ ]+\.yu)", r"\1", text)[:250]
 
 
