@@ -2267,6 +2267,26 @@ theorem runAbstract_exact (annotation : CTy n Key (.arrow .atom .atom)) (unit : 
       · exact ⟨.refl _, fun mark h => h.elim False.elim (le mark)⟩
     · exact ⟨.refl _, fun _ h => h⟩
 
+private theorem closedLambda_instances {a b : Shape} (annotation : CTy n Key a)
+    (body : Expr n Key Atom [a] b) :
+    ∃ scheme : Scheme Key (Fin n) Empty,
+      generalize [] (.head [true]) (.lam annotation body) = some scheme ∧
+      ∀ ty : CoreType n Key, Instance scheme Empty.elim (ty, emptyRow) ↔
+        Instance (infer (α := Empty) [] (.last (.lam annotation body))) Empty.elim
+          (ty, emptyRow) := by
+  have eligible : nonexpansive (.head [true]) (erase (.lam annotation body)) := rfl
+  obtain ⟨scheme, exported⟩ : ∃ scheme : Scheme Key (Fin n) Empty,
+      generalize [] (.head [true]) (.lam annotation body) = some scheme := by
+    unfold generalize
+    rw [ite_eq_left eligible]
+    exact ⟨_, rfl⟩
+  refine ⟨scheme, exported, fun ty => ?_⟩
+  have related : Related (n := n) (Key := Key) (α := Empty) Empty.elim [] [] :=
+    RecursiveEffects.EnvRel.nil _ _ _ _
+  rw [(generalized_binding exported related).2, CoreBindingTyping, BindingTyping.poly_iff]
+  refine Iff.trans ?_ (closed_exact (.lam annotation body) (ty, emptyRow)).symm
+  exact ⟨And.left, fun h => ⟨h, fun _ m => m⟩⟩
+
 /-- A single exported scheme works at every row, with both directions
 of the row condition preserved after generalization. -/
 theorem runAbstract_generalized (annotation : CTy n Key (.arrow .atom .atom)) (unit : Atom) :
@@ -2275,19 +2295,9 @@ theorem runAbstract_generalized (annotation : CTy n Key (.arrow .atom .atom)) (u
       ∀ e r : SetRow n Key, Instance scheme Empty.elim
         (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
           emptyRow) ↔ Included e r := by
-  have eligible : nonexpansive (.head [true]) (erase (runAbstract annotation unit)) := rfl
-  obtain ⟨scheme, exported⟩ : ∃ scheme : Scheme Key (Fin n) Empty,
-      generalize [] (.head [true]) (runAbstract annotation unit) = some scheme := by
-    unfold generalize
-    rw [ite_eq_left eligible]
-    exact ⟨_, rfl⟩
-  refine ⟨scheme, exported, fun e r => ?_⟩
-  have related : Related (n := n) (Key := Key) (α := Empty) Empty.elim [] [] :=
-    RecursiveEffects.EnvRel.nil _ _ _ _
-  rw [(generalized_binding exported related).2, CoreBindingTyping, BindingTyping.poly_iff]
-  have exactRow := (closed_exact (runAbstract annotation unit) _).symm.trans
-    (runAbstract_exact annotation unit e r)
-  exact ⟨fun h => exactRow.mp h.1, fun h => ⟨exactRow.mpr h, fun _ m => m⟩⟩
+  obtain ⟨scheme, exported, same⟩ := closedLambda_instances annotation
+    (.app (.var .here) (.lit unit))
+  exact ⟨scheme, exported, fun e r => (same _).trans (runAbstract_exact annotation unit e r)⟩
 
 /-- The pure client in the same fixture, for every literal (including 7).
 The inferred scheme is used at a value binding. Unit and the literal are
@@ -2412,5 +2422,185 @@ theorem ambientRead_exact (get set ret : Key) (path : Atom) (r : SetRow n Key)
       · exact read
       · exact False.elim (outside ⟨by simp [signatures, raw], fun _ => rfl⟩)
       · exact write
+
+/-- Body of the closure in `lib/std/io/file.yu`'s `text`, after acquiring
+the reference. The environment slot is the updater. As in `ambientRead`,
+the write packet retains the new contents only. -/
+def ambientTransform (get set : Key) (path : Atom) :
+    Expr n Key Atom [.arrow .atom .atom] .atom :=
+  .letE (.request get (.lit path))
+    (.letE (.app (.var (.there .here)) (.var .here))
+      (.request set (.var .here)))
+
+/-- The updater receives the answer from this call. Each branch that
+returns new contents requests a write. Intervening requests retain their
+marks and payloads, with the pending write in their resumptions. -/
+theorem ambientTransform_tree (get set : Key) (path : Atom)
+    (update : Value n Key Atom (.arrow .atom .atom)) :
+    eval (Env.cons (.pure update) Env.nil) (ambientTransform get set path) =
+      .request (raw get) path (fun current =>
+        (update (.pure current)).bind (fun next =>
+          .request (raw set) next (fun answer => .pure answer))) := by
+  simp only [ambientTransform, eval, Env.cons_here, Env.cons_there, Computation.bind]
+
+/-- When the interrupt arm discards its resumption, the enclosing write
+occurs only on a normal return of the updater. The equation covers every
+depth of the callback tree, including protected operations of the same key. -/
+theorem ambientTransform_interrupt (get set stop : Key) (path : Atom)
+    (update : Value n Key Atom (.arrow .atom .atom))
+    (readKey : get ≠ stop) (writeKey : set ≠ stop) :
+    eval (Env.cons (.pure update) Env.nil)
+      (.handler stop .atom (ambientTransform get set path) (.var .here) (.var .here)) =
+      .request (raw get) path (fun current =>
+        Computation.shallowHandle [stop]
+          (fun next => .request (raw set) next (fun answer => .pure answer))
+          (fun _ payload _ => .pure payload) (update (.pure current))) := by
+  have read : ¬ Capturable [stop] (raw (n := n) get) := by
+    simp [Capturable, raw, readKey]
+  have write : ¬ Capturable [stop] (raw (n := n) set) := by
+    simp [Capturable, raw, writeKey]
+  simp only [eval, ambientTransform_tree, Env.cons_here, Computation.shallowHandle,
+    ite_eq_right read]
+  refine congrArg (Computation.request (raw get) path) (funext fun current => ?_)
+  induction update (.pure current) with
+  | pure next =>
+    simp only [Computation.bind, Computation.shallowHandle, ite_eq_right write]
+  | request mark payload resume ih =>
+    by_cases caught : Capturable [stop] mark
+    · simp only [Computation.bind, Computation.shallowHandle, ite_eq_left caught]
+    · simp only [Computation.bind, Computation.shallowHandle, ite_eq_right caught]
+      exact congrArg (Computation.request mark payload) (funext ih)
+
+private theorem updater_bound {body : Expr n Key Atom [.arrow .atom .atom] .atom}
+    {annotation : CTy n Key (.arrow .atom .atom)} {e r : SetRow n Key}
+    (ok : Instance (infer (α := Empty) [] (.last (.lam annotation body))) Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+        emptyRow))
+    (update : Value n Key Atom (.arrow .atom .atom))
+    (allowed : TypeHolds (.arrow (.base .unit) emptyRow (.base .unit) e)
+      (.arrow .atom .atom) update) :
+    InfiniteRowHygiene.BoundedBy r (eval (Env.cons (.pure update) Env.nil) body) := by
+  have valid := sound (α := Empty) [] (.last (.lam annotation body)) Empty.elim _ Env.nil 1 ok
+    ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+  simp only [code, eval, SafePrefix] at valid
+  exact (valid (.pure update) trivial allowed).1
+
+omit [DecidableEq Key] in
+private theorem ambientTransform_body (get set : Key) (path : Atom) (e r : SetRow n Key)
+    (read : r (raw get)) (write : r (raw set)) (le : Included e r) :
+    CoreTyping [.mono (.arrow (.base .unit) emptyRow (.base .unit) e, emptyRow)]
+      (erase (ambientTransform get set path)) (.base .unit, r) := by
+  let unit := Comp.pure (Model n Key) (.base .unit)
+  let out : CoreComp n Key := (.base .unit, e)
+  let one := fun k : Key => ((.base .unit, fun mark => mark = raw k) : CoreComp n Key)
+  let after : CoreComp n Key := (.base .unit, fun mark => e mark ∨ mark = raw set)
+  simp only [ambientTransform, erase, OperationalCorrespondence.varIndex]
+  apply RecursiveEffects.Typing.letComputed (a := one get) (b := after)
+  · apply RecursiveEffects.Typing.request (er := emptyRow)
+    · exact .lit ⟨.refl _, fun _ h => h⟩
+    · exact .refl _
+    · exact fun _ h => h.elim False.elim (fun v => v.elim id False.elim)
+  · apply RecursiveEffects.Typing.letComputed (a := out) (b := one set)
+    · apply RecursiveEffects.Typing.app (a := unit) (b := out) (ef := emptyRow)
+      · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+      · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+      · exact ⟨.refl _, fun _ h => h.elim False.elim id⟩
+    · apply RecursiveEffects.Typing.request (er := emptyRow)
+      · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+      · exact .refl _
+      · exact fun _ h => h.elim False.elim (fun v => v.elim id False.elim)
+    · exact ⟨.refl _, fun _ h => h⟩
+  · refine ⟨.refl _, ?_⟩
+    rintro mark (rfl | h | rfl)
+    · exact read
+    · exact le _ h
+    · exact write
+
+/-- Without any purity restriction on the latent row of the updater, the
+two raw requests and every signed occurrence of that row are necessary
+and sufficient. The empty rows are for passing values and forming the closure. -/
+theorem ambientTransform_exact (get set : Key) (path : Atom)
+    (annotation : CTy n Key (.arrow .atom .atom)) (e r : SetRow n Key) :
+    Instance (infer (α := Empty) [] (.last (.lam annotation (ambientTransform get set path))))
+      Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+        emptyRow) ↔ r (raw get) ∧ r (raw set) ∧ Included e r := by
+  constructor
+  · intro ok
+    let constant : Value n Key Atom (.arrow .atom .atom) := fun _ => .pure path
+    have both := updater_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
+    simp only [ambientTransform_tree] at both
+    refine ⟨both.1, (both.2 path).1, fun mark member => ?_⟩
+    let witness : Value n Key Atom (.arrow .atom .atom) :=
+      fun _ => .request mark path (fun x => .pure x)
+    have propagated := updater_bound ok witness
+      (fun _ _ _ => ⟨⟨member, fun _ => trivial⟩, fun _ => rfl⟩)
+    simp only [ambientTransform_tree] at propagated
+    exact (propagated.2 path).1
+  · rintro ⟨read, write, le⟩
+    exact (closed_exact _ _).mpr (.lam (ambientTransform_body get set path e r read write le)
+      ⟨.refl _, fun _ h => h⟩)
+
+/-- Only the occurrences actually available to the interrupting arm can
+be removed. Signed occurrences of the very same operation may remain. -/
+theorem ambientTransform_interrupt_exact (get set stop : Key) (path : Atom)
+    (annotation : CTy n Key (.arrow .atom .atom)) (e r : SetRow n Key)
+    (readKey : get ≠ stop) (writeKey : set ≠ stop) :
+    Instance (infer (α := Empty) [] (.last (.lam annotation
+      (.handler stop .atom (ambientTransform get set path) (.var .here) (.var .here)))))
+      Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+        emptyRow) ↔ r (raw get) ∧ r (raw set) ∧
+          Included (InfiniteRowHygiene.residualRow [stop] e) r := by
+  constructor
+  · intro ok
+    let constant : Value n Key Atom (.arrow .atom .atom) := fun _ => .pure path
+    have both := updater_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
+    simp only [ambientTransform_interrupt get set stop path _ readKey writeKey] at both
+    refine ⟨both.1, (both.2 path).1, ?_⟩
+    rintro mark ⟨member, outside⟩
+    let witness : Value n Key Atom (.arrow .atom .atom) :=
+      fun _ => .request mark path (fun x => .pure x)
+    have propagated := updater_bound ok witness
+      (fun _ _ _ => ⟨⟨member, fun _ => trivial⟩, fun _ => rfl⟩)
+    simp only [ambientTransform_interrupt get set stop path _ readKey writeKey] at propagated
+    have after := propagated.2 path
+    simp only [witness, Computation.shallowHandle, ite_eq_right outside] at after
+    exact after.1
+  · rintro ⟨read, write, le⟩
+    let input : SetRow n Key := fun mark => mark = raw get ∨ mark = raw set ∨ e mark
+    have action := ambientTransform_body get set path e input (.inl rfl)
+      (.inr (.inl rfl)) (fun _ h => .inr (.inr h))
+    refine (closed_exact _ _).mpr ?_
+    apply RecursiveEffects.Typing.lam
+      (a := ((.arrow (.base .unit) emptyRow (.base .unit) e, emptyRow) : CoreComp n Key))
+      (b := ((.base .unit, r) : CoreComp n Key))
+    · let unit := Comp.pure (Model n Key) (.base .unit)
+      apply RecursiveEffects.Typing.handler (input := ((.base .unit, input) : CoreComp n Key))
+        (returned := unit) (operated := unit)
+      · exact action
+      · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+      · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+      · exact .unionElim (.refl _) (.refl _)
+      · rintro mark (⟨h, outside⟩ | bad | bad) <;> try exact False.elim bad
+        rcases h with rfl | rfl | h
+        · exact read
+        · exact write
+        · exact le _ ⟨h, outside⟩
+    · exact ⟨.refl _, fun _ h => h⟩
+
+/-- A single generalized value accepts different callback rows. -/
+theorem ambientTransform_generalized (get set : Key) (path : Atom)
+    (annotation : CTy n Key (.arrow .atom .atom)) :
+    ∃ scheme : Scheme Key (Fin n) Empty,
+      generalize [] (.head [true]) (.lam annotation (ambientTransform get set path)) =
+        some scheme ∧
+      ∀ e r : SetRow n Key, Instance scheme Empty.elim
+        (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+          emptyRow) ↔ r (raw get) ∧ r (raw set) ∧ Included e r := by
+  obtain ⟨scheme, exported, same⟩ := closedLambda_instances annotation
+    (ambientTransform get set path)
+  exact ⟨scheme, exported, fun e r =>
+    (same _).trans (ambientTransform_exact get set path annotation e r)⟩
 
 end Yulang.UnifiedInference

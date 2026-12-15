@@ -1044,6 +1044,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ambientRead_tree
 #print axioms Yulang.UnifiedInference.ambientRead_resume
 #print axioms Yulang.UnifiedInference.ambientRead_exact
+#print axioms Yulang.UnifiedInference.ambientTransform_tree
+#print axioms Yulang.UnifiedInference.ambientTransform_interrupt
+#print axioms Yulang.UnifiedInference.ambientTransform_exact
+#print axioms Yulang.UnifiedInference.ambientTransform_interrupt_exact
+#print axioms Yulang.UnifiedInference.ambientTransform_generalized
 #print axioms Yulang.InfiniteOperationalCorrespondence.erasure_typing_sound
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_operationally_valid
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_effect_bound

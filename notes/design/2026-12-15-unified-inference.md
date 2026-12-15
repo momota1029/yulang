@@ -904,3 +904,42 @@ Y2 の `a58eefc31:tests/yulang/regressions/runtime/` にある
 `ambientRead_resume` は外側の shallow handler が一度だけ `k backing` を呼ぶと
 `backing` が返ることを示す。この一回の再開は、再帰的に handler を再設置した
 プログラム全体の行が空になることを保証しない。
+
+### ファイル参照に更新関数を渡す一回の呼び出し
+
+Y2 の `a58eefc31:tests/yulang/regressions/runtime/` にある
+`file_ref_lines_each_update_chain_mock.yu`、`file_ref_lines_each_update_chain_native.yu`、
+`file_ref_lines_each_update_chain_unsupported_host.yu` と `file_line_range_for_loop_native.yu`
+に共通する、参照の構築が成功して更新に進んだ場合を扱う。
+§4 と [ファイル参照の定義](../../lib/std/io/file.yu) の `text` に従い、
+`run` の本体を次の順で評価する。
+
+1. `ambient_get path` の応答を `current` に束縛する。
+2. `f current` の結果を `next` に束縛する。
+3. `ambient_set (path, next)` を要求する。前節と同じく atom への写像では
+   書き込み引数から内容の成分だけを残す。
+
+更新関数の値を純粋に渡して、呼び出し時の潜在行を `e` とする。
+関数の値を作る行は空で、呼び出した結果の行 `r` は、重みゼロの読み書きと
+`e` の全出現を含むことが必要十分となる。§3 の捕捉で継続を破棄する場合、
+読み書きとは異なるキーを捕捉する腕には、更新関数が発した捕捉可能な要求だけが届く。
+その腕がペイロードを返して終了するなら、手順 3 の書き込みには進まない。
+保護された同名の操作はそのまま外へ渡り、再開した枝が正常に返るたびに手順 3 に進む。
+更新関数自身が別に書き込みを要求することは妨げない。
+
+更新関数が内容をどのように変換するかには仮定を置かない。
+行の選択、反復や `.list` の展開、異なる更新間での状態の受け渡し、パスの一致、
+ホストでの成功や失敗はこの一回の更新の証明の対象外である。
+
+`ambientTransform_tree` と `ambientTransform_interrupt` は任意の更新関数について
+実行の木の等式を述べる。`ambientTransform_exact` と
+`ambientTransform_interrupt_exact` はそれぞれ、捕捉しない場合と、
+前述の継続を破棄する腕がある場合の `infer` の具体化条件を述べる。
+後者で `r` に必要な更新関数の出現は、`e` からその腕が捕捉可能なものだけを
+除いた残余となる。いずれも `sound` を用い、即座に値を返す更新関数で読み書きの
+必要性を、任意の重みの要求を一つ出す関数でその出現の必要性を示す。
+
+`ambientTransform_generalized` では、解決済みの `run` のラムダを一度だけ
+一般化したスキームに対し、任意の `e, r` で同じ必要十分条件が成り立つ。
+ここで閉じているのはパスがリテラルになったラムダである。
+参照の field からこのラムダを取り出す操作や外側の弱い変数は扱わない。
