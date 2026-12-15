@@ -12,6 +12,9 @@ pub host act file:
     pub load: path -> result str io_err
     pub store: (path, str) -> result unit io_err
     pub meta: path -> file_meta
+    pub ambient_touch: path -> result unit io_err
+    pub ambient_get: path -> str
+    pub ambient_set: (path, str) -> unit
 
 pub meta(path: std::text::path::path): file_meta =
     std::io::file::file::meta path

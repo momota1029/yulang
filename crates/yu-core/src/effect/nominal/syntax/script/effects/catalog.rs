@@ -149,7 +149,7 @@ impl Catalog {
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
-        if qualified == "std::io::file::file" && ops.len() == 3 {
+        if qualified == "std::io::file::file" && ops.len() == 6 {
             return Ok(());
         }
         if qualified == "std::time::clock"
@@ -271,7 +271,9 @@ impl Catalog {
                 && layout.arity == 0
             {
                 Ty::Metadata(layout.id)
-            } else if types.path_layout.is_some() {
+            } else if types.path_layout.is_some()
+                && identifier(&result).is_ok_and(|name| name == "result")
+            {
                 Ty::IoResult(file::signature(&result)?)
             } else if extra.is_some() {
                 return Err(unsupported(&result));

@@ -23,6 +23,7 @@ impl Host {
         self,
         request: RequestKind<'_>,
         site: Option<&Location>,
+        files: &mut Files,
     ) -> Result<Response, RunError> {
         match request {
             RequestKind::Clock => self
@@ -38,13 +39,13 @@ impl Host {
                 let _ = path;
                 Err(unavailable("std::io::file::file", site))
             }
-            RequestKind::File { path, text } => {
+            RequestKind::File { op, path, text } => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if self == Host::Native {
-                    return Ok(Response::File(file(path, text)));
+                    return files.serve(op, path, text);
                 }
                 #[cfg(target_arch = "wasm32")]
-                let _ = (path, text);
+                let _ = (op, path, text, files);
                 Err(unavailable("std::io::file::file", site))
             }
             RequestKind::Raise(label) => Err(RunError::Abort(
@@ -198,12 +199,88 @@ fn metadata(path: &[Value]) -> Response {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn file(path: &[Value], text: Option<&str>) -> io::Result<Option<Arc<str>>> {
-    use std::fs;
-    let path = native_path(path)?;
-    match text {
-        None => fs::read_to_string(path).map(|s| Some(s.into())),
-        Some(text) => fs::write(path, text).map(|()| None),
+// Outside continuation snapshots: branches in one execution share these
+// buffers. Each run starts empty and only normal completion writes back.
+#[derive(Default)]
+pub(super) struct Files {
+    #[cfg(not(target_arch = "wasm32"))]
+    buffers: HashMap<std::path::PathBuf, Arc<str>>,
+}
+
+impl Files {
+    pub(super) fn flush(self) -> Result<(), RunError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        for (path, text) in self.buffers {
+            std::fs::write(&path, text.as_bytes())
+                .map_err(|e| host_io("ambient_set", Some(&path), e))?;
+        }
+        Ok(())
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn serve(
+        &mut self,
+        op: crate::recursive::branch::handlers::FileOp,
+        path: &[Value],
+        text: Option<&str>,
+    ) -> Result<Response, RunError> {
+        use crate::recursive::branch::handlers::FileOp;
+        use std::fs;
+        let native = native_path(path);
+        let name = match op {
+            FileOp::Load => {
+                return Ok(Response::File(
+                    native.and_then(fs::read_to_string).map(|s| Some(s.into())),
+                ));
+            }
+            FileOp::Store => {
+                let value = text.ok_or(RunError::InvalidImage)?;
+                return Ok(Response::File(
+                    native.and_then(|p| fs::write(p, value)).map(|()| None),
+                ));
+            }
+            FileOp::AmbientTouch => {
+                return Ok(Response::File(
+                    native.and_then(|p| self.buffer(p).map(|_| None)),
+                ));
+            }
+            FileOp::AmbientGet => "ambient_get",
+            FileOp::AmbientSet => "ambient_set",
+        };
+        let path = native.map_err(|e| host_io(name, None, e))?;
+        let buffer = self
+            .buffer(path.clone())
+            .map_err(|e| host_io(name, Some(&path), e))?;
+        let reply = if op == FileOp::AmbientSet {
+            *buffer = text.ok_or(RunError::InvalidImage)?.into();
+            None
+        } else {
+            Some(buffer.clone())
+        };
+        Ok(Response::File(Ok(reply)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn buffer(&mut self, path: std::path::PathBuf) -> io::Result<&mut Arc<str>> {
+        use std::collections::hash_map::Entry;
+        match self.buffers.entry(path) {
+            Entry::Occupied(e) => Ok(e.into_mut()),
+            Entry::Vacant(e) => {
+                let text = std::fs::read_to_string(e.key())?;
+                Ok(e.insert(text.into()))
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn host_io(name: &str, path: Option<&std::path::Path>, e: io::Error) -> RunError {
+    let kind = match e.kind() {
+        io::ErrorKind::NotFound => "not_found",
+        io::ErrorKind::PermissionDenied => "permission_denied",
+        io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => "invalid_path",
+        _ => "operation_failed",
+    };
+    let path = path.map_or_else(|| "<invalid path>".into(), |p| p.to_string_lossy());
+    RunError::Abort(format!("runtime error [yulang.host-io-error]: host operation std::io::file::file::{name} failed for {path} ({kind})").into())
 }

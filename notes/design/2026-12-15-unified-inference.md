@@ -144,6 +144,14 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   の `host_file_meta`、`host_io_error_value`。§8 の Lean モデルで
   操作と応答を一種類の atom に消去すると行の規則は対応するが、異なる
   payload の型、宣言の解決、VM の応答とレイアウトの対応は未検証。
+  同じ `file` の `ambient_touch`、`ambient_get`、`ambient_set` でも、送出と
+  再開はそれぞれ宣言の `result unit io_err`、`str`、`unit` を共有する。ホストに
+  届いたときだけ、実行ごとのパス別のバッファを使う。最初にファイルを読み、
+  読めなければ `touch` はエラー値を返し、`get` と `set` はホストエラーになる。
+  正常終了時に全バッファを書き戻す。根拠は同版の `lib/std/io/file.yu` と
+  `crates/evidence-vm/src/runtime.rs` の `host_file_ambient_touch`、
+  `host_file_ambient_get`、`host_file_ambient_set`、`flush_file_ambient_buffers`。
+  書き戻しとホストエラーの挙動も §8 の証明には含めない。
   [prelude](../../lib/std/prelude.yu) の `a + b` は `a.add b` と同じく
   [§6.4](../../spec/06-roles.md) の順で解決する。例えば `days n + hours m` は
   左辺から `std::time::duration` が判明した後、宣言された `add` に接続する。

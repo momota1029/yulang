@@ -123,6 +123,7 @@ impl Script {
         let mut roots = Vec::new();
         let mut failure = None;
         let mut terminal_failure = None;
+        let mut files = host::Files::default();
         let steps = &self.steps;
         let publish = &self.publish;
         let mut emit = |index: Option<usize>, value: &Value| {
@@ -157,7 +158,7 @@ impl Script {
             self.code.run_script(
                 steps,
                 depth,
-                |pc, request| match host.serve(request, self.host_sites.get(&pc)) {
+                |pc, request| match host.serve(request, self.host_sites.get(&pc), &mut files) {
                     Ok(value) => Some(value),
                     Err(e) => {
                         terminal_failure = Some(e);
@@ -171,7 +172,10 @@ impl Script {
             return Err(e);
         }
         match result {
-            Some(Exit::Return(Outcome::Value(_))) => Ok(roots),
+            Some(Exit::Return(Outcome::Value(_))) => {
+                files.flush()?;
+                Ok(roots)
+            }
             Some(Exit::Return(Outcome::Timeout)) => Err(RunError::Timeout),
             Some(Exit::Abort(msg)) => Err(RunError::Abort(msg)),
             _ => Err(failure.unwrap_or(RunError::InvalidImage)),

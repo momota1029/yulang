@@ -264,7 +264,7 @@ impl Driver<'_> {
         let mut value = self.checked_payload(id, arg, site)?;
         if matches!(
             self.effects.catalog.terminal(id),
-            Some(HostOp::File(FileOp::Store, ..))
+            Some(HostOp::File(FileOp::Store | FileOp::AmbientSet, ..))
         ) {
             // Force even a literal into a slot. The host sees the same
             // two-field immutable packet as a user handler.

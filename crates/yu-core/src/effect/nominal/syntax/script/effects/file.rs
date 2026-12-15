@@ -71,6 +71,9 @@ impl Driver<'_> {
         let meta = id("std::io::file::file", "meta")?;
         let load = id("std::io::file::file", "load")?;
         let store = id("std::io::file::file", "store")?;
+        let touch = id("std::io::file::file", "ambient_touch")?;
+        let get = id("std::io::file::file", "ambient_get")?;
+        let set = id("std::io::file::file", "ambient_set")?;
         let errors = IO_ERRORS
             .iter()
             .map(|name| id("std::io::file::io_err", name))
@@ -78,6 +81,12 @@ impl Driver<'_> {
         let path_ty = self.effects.catalog.ops[load].input;
         if !matches!(path_ty, Ty::Path(_))
             || !self.effects.catalog.signature(store).path_text(path_ty)
+            || !self.effects.catalog.signature(set).path_text(path_ty)
+            || self.effects.catalog.ops[set].output != Ty::Unit
+            || self.effects.catalog.ops[get].input != path_ty
+            || self.effects.catalog.ops[get].output != Ty::Scalar(Base::Str)
+            || self.effects.catalog.ops[touch].input != path_ty
+            || self.effects.catalog.ops[touch].output != Ty::IoResult(FileOp::Store)
         {
             return Err(unsupported(site));
         }
@@ -135,8 +144,24 @@ impl Driver<'_> {
             self.effects
                 .catalog
                 .files
-                .insert(operation, HostOp::File(op, tags));
+                .insert(operation, HostOp::File(op, Some(tags)));
+            // Store and touch both reply with result unit io_err. They
+            // share the same VM layouts, including in a mock's resumption.
+            if op == FileOp::Store {
+                self.effects
+                    .catalog
+                    .files
+                    .insert(touch, HostOp::File(FileOp::AmbientTouch, Some(tags)));
+            }
         }
+        self.effects
+            .catalog
+            .files
+            .insert(get, HostOp::File(FileOp::AmbientGet, None));
+        self.effects
+            .catalog
+            .files
+            .insert(set, HostOp::File(FileOp::AmbientSet, None));
         self.prepare_metadata(meta, path_ty, site)?;
         self.effects.file.errors = errors;
         Ok(())

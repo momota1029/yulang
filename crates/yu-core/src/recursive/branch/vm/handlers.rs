@@ -84,7 +84,7 @@ pub(crate) struct Clause {
 pub(crate) enum HostOp {
     Write,
     Clock,
-    File(FileOp, [usize; 5]),
+    File(FileOp, Option<[usize; 5]>),
     Metadata(MetaTags),
     Raise(&'static str),
 }
@@ -93,6 +93,9 @@ pub(crate) enum HostOp {
 pub(crate) enum FileOp {
     Load,
     Store,
+    AmbientTouch,
+    AmbientGet,
+    AmbientSet,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,6 +131,7 @@ pub(crate) enum RequestKind<'a> {
     Clock,
     Metadata(&'a [super::Value]),
     File {
+        op: FileOp,
         path: &'a [super::Value],
         text: Option<&'a str>,
     },
@@ -313,15 +317,27 @@ impl Op {
                                 && tags.valid(pc, steps, mask, kind)
                         }
                         Some(HostOp::File(op, tags)) => {
-                            q.payload.is_some_and(|i| {
-                                kind(i)
-                                    == if op == FileOp::Load {
-                                        Kind::List
-                                    } else {
-                                        Kind::Closure
-                                    }
-                            }) && q.reply.is_some_and(|i| kind(i) == Kind::Closure)
-                                && op.valid(tags, pc, steps, mask, kind)
+                            q.payload.is_some_and(|i| match op {
+                                FileOp::Store | FileOp::AmbientSet => kind(i) == Kind::Closure,
+                                _ => {
+                                    kind(i) == Kind::List
+                                        && mask(i) == Some(Union::atom(crate::interval::Base::Int))
+                                }
+                            }) && match (op, tags) {
+                                (FileOp::AmbientGet, None) => q.reply.is_some_and(|i| {
+                                    kind(i) == Kind::Scalar
+                                        && mask(i) == Some(Union::atom(crate::interval::Base::Str))
+                                }),
+                                (FileOp::AmbientSet, None) => q.reply.is_none(),
+                                (
+                                    FileOp::Load | FileOp::Store | FileOp::AmbientTouch,
+                                    Some(tags),
+                                ) => {
+                                    q.reply.is_some_and(|i| kind(i) == Kind::Closure)
+                                        && op.valid(tags, pc, steps, mask, kind)
+                                }
+                                _ => false,
+                            }
                         }
                         Some(HostOp::Clock) => {
                             q.payload.is_none()
@@ -859,7 +875,7 @@ impl<'a> Runtime<'a> {
                         let answer = op.reply(tags, request.payload.as_ref()?, |request_kind| {
                             (self.provider)(request.send, request_kind)
                         })?;
-                        put(q.reply, Some(answer), cells, choices)?;
+                        put(q.reply, answer, cells, choices)?;
                     }
                     HostOp::Clock => {
                         let Response::Clock(nanos) =
