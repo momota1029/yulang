@@ -29,7 +29,7 @@ function Resolve-YulangLatestReleaseTag {
                 Select-Object -First 1
         )[0]
     } catch {
-        Write-Error "install.ps1: failed to query GitHub releases for $Repo: $($_.Exception.Message)"
+        Write-Error "install.ps1: failed to query GitHub releases for ${Repo}: $($_.Exception.Message)"
         exit 1
     }
 
