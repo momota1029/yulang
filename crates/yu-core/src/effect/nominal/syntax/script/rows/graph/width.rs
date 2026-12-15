@@ -368,15 +368,15 @@ impl Graph {
     // A mixed skeleton may just be a union beyond this projection.
     // Diagnose only a concrete producer flowing into an incompatible
     // demand. Direction matters, including inside arrow arguments.
-    pub(super) fn product_conflict<'a>(
+    pub(super) fn product_conflict(
         &self,
-        edges: impl IntoIterator<Item = &'a (Id, Id)>,
+        edges: impl IntoIterator<Item = (Id, Id)>,
     ) -> Option<ProductError> {
         if self.products.is_empty() && self.list_sites.is_empty() && self.enum_sites.is_empty() {
             return None;
         }
         let mut after = vec![vec![]; self.ports.len()];
-        for &(s, t) in edges {
+        for (s, t) in edges {
             after[s].push(t);
         }
         self.propagate_structured_demands(&mut after);

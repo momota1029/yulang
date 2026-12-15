@@ -825,7 +825,7 @@ impl Graph {
             if self.local_conflict() {
                 return Some(false);
             }
-            self.product_error = self.product_conflict(&self.pending);
+            self.product_error = self.product_conflict(self.pending.iter().copied());
             return self.product_error.as_ref().map(|_| false);
         }
         self.resolve_elements(&mut shapes)?;
@@ -843,13 +843,19 @@ impl Graph {
         if !self.spreads.is_empty() {
             width.spreads(self, &shapes, &mut class)?;
         }
-        let mut seen = HashSet::new();
+        // Most targets have one source. Index that edge by the original
+        // port number. Hash only fan-in and newly materialized ports.
+        let mut first = vec![None; self.ports.len()];
+        let mut extra = HashSet::new();
         let mut centers = lists::Centers::default();
         let mut enum_sources = HashMap::<Id, Vec<Id>>::new();
         let mut reference_payloads = HashSet::new();
         while let Some((s, t)) = self.pending.pop_front() {
-            if !seen.insert((s, t)) {
-                continue;
+            match first.get_mut(t) {
+                Some(slot @ None) => *slot = Some(s),
+                Some(Some(prev)) if *prev == s => continue,
+                _ if !extra.insert((s, t)) => continue,
+                _ => (),
             }
             if let Some(skeleton) = shapes.arrow(class[s]) {
                 for v in [s, t] {
@@ -897,7 +903,10 @@ impl Graph {
                         self.variants.insert(i, (head.clone(), child));
                     }
                 }
-                enum_sources.entry(t).or_default().push(s);
+                // Only an undecided site can inherit a downstream demand.
+                if !self.enum_sites.contains_key(&s) {
+                    enum_sources.entry(t).or_default().push(s);
+                }
                 self.flow(self.variants[&s].1, self.variants[&t].1);
             } else if let Some(fields) = shapes.product(class[s]) {
                 width.align(self, s, t, fields, &mut class, shapes.len())?;
@@ -928,13 +937,13 @@ impl Graph {
         // Reject concrete shape conflicts in this fragment. An arbitrary
         // unknown value still accepts any lower, including an arrow.
         for (i, p) in self.ports.iter().enumerate() {
-            if (p.arrow.is_some()
-                || self.products.contains_key(&i)
-                || self.lists.contains_key(&i)
-                || self.variants.contains_key(&i))
-                && (p.lower != Bound::default() || p.upper.is_some())
-            {
-                self.product_error = self.product_conflict(&seen);
+            if (p.lower != Bound::default() || p.upper.is_some()) && !self.leaf(i) {
+                let edges = first
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(t, s)| s.map(|s| (s, t)))
+                    .chain(extra);
+                self.product_error = self.product_conflict(edges);
                 return self.product_error.as_ref().map(|_| false);
             }
         }
