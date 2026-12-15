@@ -182,6 +182,26 @@ impl Driver<'_> {
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
             Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Expr::Display(Box::new(e.clone()))),
+            Data::Record(Some(owner), fields) if debug && self.bundled.visible(owner, site) => {
+                // A root observation must not run arbitrary user methods or
+                // perform their effects. Use declaration order for the data.
+                let shape = self
+                    .shapes
+                    .get(owner)
+                    .ok_or_else(|| unsupported(site))?
+                    .clone();
+                let name = owner.rsplit("::").next().unwrap();
+                let mut parts = vec![text(&format!("{name} {{ "))];
+                for (i, (label, _)) in shape.ordered.iter().enumerate() {
+                    if i != 0 {
+                        parts.push(text(", "));
+                    }
+                    parts.push(text(&format!("{label}: ")));
+                    parts.push(self.render(&fields[label], site, true)?);
+                }
+                parts.push(text(" }"));
+                Ok(join(parts.into_iter()))
+            }
             Data::Tuple(xs) | Data::List(xs) => {
                 let (left, right) = if matches!(value, Data::List(_)) {
                     ("[", "]")
@@ -250,6 +270,12 @@ impl Driver<'_> {
         for (label, ty) in &shape.ordered {
             let value = fields.remove(label).ok_or_else(|| mismatch(site))?;
             let value = match ty {
+                Some(ty)
+                    if let Some(arrow) =
+                        ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) =>
+                {
+                    self.function_field(value, ty, arrow, site)?
+                }
                 Some(ty) => self.expect(value, ty, site)?,
                 None => value,
             };

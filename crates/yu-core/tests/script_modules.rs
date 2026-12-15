@@ -3,7 +3,7 @@
 use std::{fs, path::PathBuf, process::Command};
 use yu_core::effect::nominal::syntax::{
     Cause, Diagnostic, ModuleError, Prelude,
-    script::{RunError, Script},
+    script::{Host, RunError, Script},
 };
 
 fn compile(src: &str) -> Result<Script, Diagnostic> {
@@ -562,4 +562,118 @@ fn integer_division_truncates_towards_zero_and_checks_divisor() {
     assert!(
         matches!(compile("std::int::div 1 0").unwrap().run(&mut Vec::new(),100), Err(RunError::Abort(msg)) if &*msg=="division by zero")
     );
+}
+
+#[test]
+fn clock_dispatch_uses_the_declared_reply_and_the_runtime_host() {
+    let src = r#"our now() = std::time::clock::now()
+our stamp() = (now()).show
+our nanos() = (now()).epoch_nanos
+nanos() > 0"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            (
+                "now".into(),
+                Some("() -> [clock] std::time::instant".into())
+            ),
+            ("stamp".into(), Some("() -> [clock] str".into())),
+            ("nanos".into(), Some("() -> [clock] int".into())),
+        ]
+    );
+    assert!(
+        matches!(code.run_with_host(&mut Vec::new(), 100, Host::Unsupported),
+        Err(RunError::Abort(msg)) if msg.contains("host capability std::time::clock"))
+    );
+    assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), ["true"]);
+    let local = r#"act clock:
+    our now: () -> int
+clock::now()"#;
+    assert!(matches!(
+        compile(local),
+        Err(Diagnostic {
+            cause: Cause::Unhandled(_),
+            ..
+        })
+    ));
+    let shadow = local.replace("clock::now()", "our current() = std::time::clock::now()");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(shadow.into())
+        .unwrap();
+    assert_eq!(
+        types[0].1.as_deref(),
+        Some("() -> [std::time::clock] std::time::instant")
+    );
+}
+
+#[test]
+fn an_effectful_field_runs_only_inside_the_callers_delimiter() {
+    let src = r#"struct box { load: () -> [std::time::clock] str }
+my read(): [std::time::clock] str = (std::time::clock::now()).show
+my b = box { load: read }
+my fake(x: [_] _) = catch x:
+    std::time::clock::now(), k -> k (std::time::instant { epoch_nanos: 123 })
+    value -> value
+fake (b.load())"#;
+    let code = compile(src).unwrap();
+    assert_eq!(
+        code.run_with_host(&mut Vec::new(), 100, Host::Unsupported)
+            .unwrap(),
+        [r#""1970-01-01T00:00:00.000000123Z""#]
+    );
+    for wrong in [
+        "123",
+        "std::time::duration { nanos: 123 }",
+        "std::time::instant { epoch_nanos: false }",
+    ] {
+        let invalid = src.replace("std::time::instant { epoch_nanos: 123 }", wrong);
+        assert!(matches!(
+            compile(&invalid),
+            Err(Diagnostic {
+                cause: Cause::InconsistentTypes,
+                ..
+            })
+        ));
+    }
+    let unused = src.split("my fake").next().unwrap();
+    assert!(
+        compile(unused)
+            .unwrap()
+            .run_with_host(&mut Vec::new(), 100, Host::Unsupported)
+            .unwrap()
+            .is_empty()
+    );
+    for wrong in ["[] str", "[std::time::clock] int"] {
+        let invalid = unused.replacen("[std::time::clock] str", wrong, 1);
+        assert!(matches!(
+            compile(&invalid),
+            Err(Diagnostic {
+                cause: Cause::InconsistentTypes,
+                ..
+            })
+        ));
+    }
+    let twice = src.replace("fake (b.load())", "fake (b.load() + b.load())");
+    let code = compile(&twice).unwrap();
+    assert!(
+        matches!(code.run_with_host(&mut Vec::new(), 100, Host::Unsupported), Err(RunError::Abort(msg)) if msg.contains("host capability std::time::clock"))
+    );
+}
+
+#[test]
+fn a_stored_arrow_checks_arguments_and_converts_the_result_at_call_time() {
+    let src = "struct box { read: () -> float }\nmy read x = 1\nmy b = box { read: read }\n";
+    assert_eq!(run(&format!("{src}b.read()")), ["1.0"]);
+    assert!(matches!(
+        compile(&format!("{src}b.read(2)")),
+        Err(Diagnostic {
+            cause: Cause::InconsistentTypes,
+            ..
+        })
+    ));
 }

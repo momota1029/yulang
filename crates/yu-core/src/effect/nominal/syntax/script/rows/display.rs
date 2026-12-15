@@ -422,7 +422,7 @@ impl Names {
                 if matches!(
                     head.owner,
                     Nominal::Struct { unary: false, .. } | Nominal::Error { unary: false, .. }
-                ) =>
+                ) || head.layout.as_ref().is_some_and(|layout| layout.arity == 0) =>
             {
                 head.name.to_string()
             }

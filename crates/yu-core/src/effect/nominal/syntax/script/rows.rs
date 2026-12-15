@@ -322,6 +322,7 @@ pub(super) enum Payload {
     Scalar(Bound),
     List(Bound),
     Packet(usize),
+    Record(usize),
     Local(usize),
     Parameter(usize),
 }

@@ -95,7 +95,7 @@ impl Image {
         let reply = image.cell(literal(0));
         image.control(Control::Perform(Send {
             operation: 0,
-            write: false,
+            host: None,
             payload: None,
             reply: Some(reply),
             hidden: [].into(),
@@ -165,20 +165,25 @@ pub(super) fn run(report: &Report, count: u64) -> (u64, Vec<u64>) {
     let (code, steps, root, value) = compile(report, count);
     let mut arms = Vec::new();
     let mut values = Vec::new();
-    let result = code.run_script(&steps, 32, |slot, v| {
-        if slot == Some(root) || slot == Some(value) {
-            let Value::Num(n) = v else {
-                panic!("integer result required")
-            };
-            let output = if slot == Some(root) {
-                &mut values
-            } else {
-                &mut arms
-            };
-            output.push(u64::try_from(n).unwrap());
-        }
-        Some(())
-    });
+    let result = code.run_script(
+        &steps,
+        32,
+        |_| None,
+        |slot, v| {
+            if slot == Some(root) || slot == Some(value) {
+                let Value::Num(n) = v else {
+                    panic!("integer result required")
+                };
+                let output = if slot == Some(root) {
+                    &mut values
+                } else {
+                    &mut arms
+                };
+                output.push(u64::try_from(n).unwrap());
+            }
+            Some(())
+        },
+    );
     assert_eq!(
         result,
         Some(Exit::Return(Outcome::Value(Value::Bit(false))))

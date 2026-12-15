@@ -6,7 +6,7 @@ use crate::{
     effect::{Mark, call::Permission},
     recursive::branch::{
         Rational,
-        handlers::{After, Clause, Code, Op as Control, Send},
+        handlers::{After, Clause, Code, HostOp, Op as Control, Send},
     },
 };
 use registers::ScalarTag;
@@ -48,6 +48,7 @@ pub(super) struct Effects {
     pub(super) packets: Vec<attached::table::Packet>,
     pub catalog: Catalog,
     pub intercept_output: bool,
+    pub clock_sites: HashMap<usize, host::Location>,
     ports: ports::Ports,
     pub(super) next_local: usize,
     pub(super) crossings: usize,
@@ -85,6 +86,7 @@ struct Occurrence {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {
     Packet(usize),
+    Record(usize, Base),
     Local(usize),
     Param(usize),
     Unit,
@@ -148,7 +150,7 @@ impl Effects {
         if let Some(q) = self
             .sends
             .iter()
-            .find(|q| Some(q.operation) != self.catalog.writer)
+            .find(|q| self.catalog.terminal(q.operation).is_none())
         {
             return Err(error(
                 &q.site,
@@ -189,7 +191,7 @@ impl Driver<'_> {
             Ty::Never => return Port::Never,
             Ty::Param(_) => return Port::Pending(self.pending(lists::center(&[]))),
             Ty::Unit | Ty::Local(_) => return Port::Unit,
-            Ty::Scalar(b) | Ty::List(b) => b,
+            Ty::Scalar(b) | Ty::List(b) | Ty::Record(_, b) => b,
         };
         let example = Expr::Literal(Self::filler(base));
         if matches!(ty, Ty::List(_)) {
@@ -232,12 +234,36 @@ impl Driver<'_> {
         }
     }
 
+    fn reply_field(&self, id: usize, site: &Node) -> Check<(&str, &str)> {
+        let (owner, layout) = self
+            .attached
+            .layouts
+            .iter()
+            .find(|(_, l)| l.id == id)
+            .ok_or_else(|| mismatch(site))?;
+        let Some([(name, _)]) = layout.fields.as_deref() else {
+            return Err(mismatch(site));
+        };
+        Ok((owner, name))
+    }
+
     fn typed_port(&mut self, value: Data, ty: Ty, site: &Node) -> Check<Port> {
         if matches!(value, Data::Never(_)) {
             return Ok(Port::Never);
         }
         match ty {
             Ty::Packet(id) => self.packet(id, value, site),
+            Ty::Record(id, base) => {
+                let Data::Record(Some(owner), fields) = value else {
+                    return Err(mismatch(site));
+                };
+                let (expected, field) = self.reply_field(id, site)?;
+                if owner != expected {
+                    return Err(mismatch(site));
+                }
+                let value = fields.get(field).ok_or_else(|| mismatch(site))?.clone();
+                self.typed_port(value, Ty::Scalar(base), site)
+            }
             Ty::Local(i) if matches!(value, Data::Abstract(j) if i == j) => Ok(Port::Unit),
             Ty::Param(_) => match value {
                 Data::Sequence(_) | Data::Pending(_) | Data::Scalar(..) | Data::Inferred(..) => {
@@ -290,8 +316,8 @@ impl Driver<'_> {
         if let Some((index, action)) = self.junction_target(env, operation) {
             return self.junction_operation(index, action, arg, site);
         }
-        let write = self.effects.catalog.writer == Some(operation);
-        if write && !self.effects.intercept_output {
+        let host = self.effects.catalog.terminal(operation);
+        if host == Some(HostOp::Write) && !self.effects.intercept_output {
             // ScriptHost.direct. The only possible consumer is the host.
             let e = self.scalar_input(arg, site).require(Base::Str, site)?;
             self.push(e, Event::Write);
@@ -355,9 +381,14 @@ impl Driver<'_> {
                 hidden
             }
         };
+        if host == Some(HostOp::Clock) {
+            self.effects
+                .clock_sites
+                .insert(self.steps.len(), host::Location::at(site));
+        }
         self.emit_control(Control::Perform(Send {
             operation,
-            write,
+            host,
             hidden,
             payload: payload.slot(),
             reply: reply.slot(),
@@ -365,6 +396,11 @@ impl Driver<'_> {
         if matches!(output, Ty::Local(_)) {
             // A local result with no matching input cannot be resumed.
             return Ok(frozen.unwrap_or(Data::Never(None)));
+        }
+        if let Ty::Record(id, base) = output {
+            let (owner, field) = self.reply_field(id, site)?;
+            let record = Fields::from([(field.to_owned(), reply.data(Some(Ty::Scalar(base))))]);
+            return Ok(Data::Record(Some(owner.to_owned()), Rc::new(record)));
         }
         Ok(reply.data(Some(output)))
     }

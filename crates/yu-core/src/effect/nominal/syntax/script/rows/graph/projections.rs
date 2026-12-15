@@ -16,6 +16,12 @@ impl Graph {
         );
     }
 
+    pub(in super::super) fn declared_owner(&self, source: Id) -> Option<&str> {
+        let (head, _) = self.variants.get(&source)?;
+        head.layout.as_ref()?;
+        Some(&head.name)
+    }
+
     // Only copy the declaration from the probe. A probe's fresh
     // parameter ports do not exist in the live component.
     pub(in super::super) fn declared_field(

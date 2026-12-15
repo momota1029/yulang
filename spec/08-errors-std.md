@@ -90,6 +90,12 @@ my read_and_parse path =
 
 出典はユーザーの決定（2026-12-15）、`main:lib/std/` の公開宣言と再公開、および [prelude](../lib/std/prelude.yu)。
 
+### `std::time::clock`　〔確定、Y2 の公開契約〕
+
+`std::time::clock::now` の型は `() -> [std::time::clock] std::time::instant`。公開された `instant` の `epoch_nanos: int` は Unix epoch からの経過ナノ秒数を表す。時刻を読むのは要求がユーザーの handler を通過してホストに届いた時点である。handler は明示的に構築した `instant` で再開できる。ホストに時計がないときもこの捕捉は可能で、捕捉されなかった要求を実行したときに `yulang.unsupported-host-capability` となる。
+
+出典は `main:lib/std/time.yu`、`main:spec/2026-07-02-instant.md`、`main:tests/yulang/cases.toml` の `clock_now_native`、`clock_now_unsupported_host`、`clock_mock_now_handler`、`std_time_clock_now_public_signature`。
+
 ## 確認してほしい点
 
 なし（K1・K2 は反映済み）。

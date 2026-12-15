@@ -453,7 +453,11 @@ impl Loader<'_> {
             }
             d
         };
-        let root = self.lib.parse(text.into()).map_err(locate)?;
+        let source = self.lib.surface(text.into()).map_err(locate)?;
+        if source.time {
+            self.link.libraries.insert("std::time");
+        }
+        let root = source.root;
         self.link
             .sources
             .push((root.clone(), file.as_path().into()));

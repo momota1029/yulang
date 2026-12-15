@@ -80,10 +80,16 @@ pub(crate) struct Clause {
     pub entry: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostOp {
+    Write,
+    Clock,
+}
+
 #[derive(Clone)]
 pub(crate) struct Send {
     pub operation: usize,
-    pub write: bool,
+    pub host: Option<HostOp>,
     pub payload: Option<usize>,
     pub reply: Option<usize>,
     pub hidden: Arc<[usize]>,
@@ -224,14 +230,25 @@ impl Op {
             Self::Perform(q) => {
                 port(q.payload)
                     && port(q.reply)
-                    && (!q.write
-                        || q.reply.is_none()
-                            && q.payload.is_some_and(|i| {
-                                kind(i) == Kind::Scalar
-                                    && mask(i).is_some_and(|m| {
-                                        m.subset(Union::atom(crate::interval::Base::Str))
-                                    })
-                            }))
+                    && match q.host {
+                        None => true,
+                        Some(HostOp::Write) => {
+                            q.reply.is_none()
+                                && q.payload.is_some_and(|i| {
+                                    kind(i) == Kind::Scalar
+                                        && mask(i).is_some_and(|m| {
+                                            m.subset(Union::atom(crate::interval::Base::Str))
+                                        })
+                                })
+                        }
+                        Some(HostOp::Clock) => {
+                            q.payload.is_none()
+                                && q.reply.is_some_and(|i| {
+                                    kind(i) == Kind::Scalar
+                                        && mask(i) == Some(Union::atom(crate::interval::Base::Int))
+                                })
+                        }
+                    }
             }
             Self::Pass(id) | Self::Yield(id) => scope(*id).is_some(),
             Self::BeginReply { end } => {
@@ -298,9 +315,9 @@ impl Op {
     }
 }
 
-#[derive(Default)]
-pub(super) struct Runtime {
+pub(super) struct Runtime<'a> {
     frames: Stack<Frame>,
+    clock: &'a mut dyn FnMut(usize) -> Option<num_bigint::BigInt>,
 }
 
 #[derive(Clone, Default)]
@@ -446,7 +463,14 @@ impl Request {
     }
 }
 
-impl Runtime {
+impl<'a> Runtime<'a> {
+    pub(super) fn new(clock: &'a mut dyn FnMut(usize) -> Option<num_bigint::BigInt>) -> Self {
+        Self {
+            frames: Stack::default(),
+            clock,
+        }
+    }
+
     // Fresh.Condition.Delimiters.resume. Each delimiter occupies one
     // window. A return from the first alternative can unwind the whole
     // test, so share its inner windows with the untried alternative.
@@ -725,17 +749,26 @@ impl Runtime {
         let q = request.operation(steps)?;
         loop {
             let Some(window) = self.frames.cut() else {
-                // ScriptHost.dispatch. After all guards and protection
-                // boundaries have forwarded the write, the host returns
-                // unit to the continuation with every skipped frame intact.
-                if !q.write {
-                    return None;
-                }
+                // The terminal interpreter sees only requests forwarded by
+                // every user clause. A host reply resumes the original send
+                // with all skipped frames and their registers restored.
+                let host = q.host?;
                 self.frames.restore(&request.above);
                 for other in request.detached.iter().rev() {
                     other.restore(cells, choices);
                 }
-                publish(None, &request.payload.as_ref()?.atom()?.value)?;
+                match host {
+                    HostOp::Write => publish(None, &request.payload.as_ref()?.atom()?.value)?,
+                    HostOp::Clock => {
+                        let nanos = (self.clock)(request.send)?;
+                        put(
+                            q.reply,
+                            Some(Slot::scalar(super::Value::Num(nanos))),
+                            cells,
+                            choices,
+                        )?;
+                    }
+                }
                 return Some(request.send + 1);
             };
             let frame = window.first();

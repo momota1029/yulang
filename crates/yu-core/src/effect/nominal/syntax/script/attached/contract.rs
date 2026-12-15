@@ -34,10 +34,12 @@ impl Contract {
     fn read(effects: &effects::Catalog, row: &Node, labels: &[String]) -> Check<Self> {
         let mut result = Self::default();
         for eff in row.children() {
-            if eff.kind() != K::TypeExpression || eff.first_child().is_some() {
+            if eff.kind() != K::TypeExpression
+                || eff.children().any(|t| t.kind() != K::TypePathTail)
+            {
                 return Err(unsupported(&eff));
             }
-            let name = identifier(&eff)?;
+            let (name, _) = effects::Catalog::row_name(&eff)?;
             if let Some(i) = labels.iter().position(|s| *s == name) {
                 if !result.slots.contains(&i) {
                     result.slots.push(i);

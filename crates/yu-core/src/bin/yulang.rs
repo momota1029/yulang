@@ -5,15 +5,19 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-use yu_core::effect::nominal::syntax::{Prelude, script::RunError};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{Host, RunError},
+};
 
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
-    let usage = "usage: yulang run [--print-roots] [--depth N] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types] FILE | yulang test FILE";
+    let usage = "usage: yulang run [--print-roots] [--depth N] [--host native|unsupported] [FILE | - | -e SOURCE | --eval SOURCE] | yulang check [--types] FILE | yulang test FILE";
     let mut types = false;
     let mut print = false;
     let mut depth = None;
+    let mut host = None;
     let mut path = None;
     let mut inline = None;
     match mode.as_deref() {
@@ -21,6 +25,17 @@ fn run() -> Result<(), String> {
             while let Some(arg) = args.next() {
                 match arg.as_str() {
                     "--print-roots" if !print => print = true,
+                    flag if host.is_none() && (flag == "--host" || flag.starts_with("--host=")) => {
+                        let value = flag
+                            .strip_prefix("--host=")
+                            .map(str::to_owned)
+                            .or_else(|| args.next());
+                        host = Some(match value.as_deref() {
+                            Some("native") => Host::Native,
+                            Some("unsupported") => Host::Unsupported,
+                            _ => return Err(usage.into()),
+                        });
+                    }
                     "--depth" if depth.is_none() => {
                         depth = Some(
                             args.next()
@@ -95,7 +110,11 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let result = script
-        .run(&mut io::stdout().lock(), depth.unwrap_or(65_536))
+        .run_with_host(
+            &mut io::stdout().lock(),
+            depth.unwrap_or(65_536),
+            host.unwrap_or_default(),
+        )
         .map_err(|e| match e {
             RunError::Abort(msg) => msg.to_string(),
             RunError::Io(e) => e.to_string(),

@@ -643,6 +643,23 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
+            // A closed, explicitly pure companion result can be read
+            // without opening the module's private helper definitions.
+            // The call still checks the body against that signature.
+            if let Some(owner) = solved.declared_owner(dot.value)
+                && d.bundled.has_structure(owner)
+                && let Some(method) = d.methods.get(&(owner.to_owned(), name.clone()))
+                && method.params.is_empty()
+                && let Some(ty) = &method.result
+                && let Some(row) = annotation(ty)
+                && row.first_child().is_none()
+                && let Some(Some(bound)) = result_bound(d, ty)
+            {
+                g.supply(dot.result, bound);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             if let Some(path) = solved.companion_path(dot.value)
                 && let Some(scheme) = d
                     .lib
@@ -663,6 +680,8 @@ pub(super) fn resolve(
             if !d.methods.keys().any(|(owner, key)| {
                 !owner.is_empty()
                     && !matches!(owner.as_str(), "str" | "list" | "result")
+                    && (!d.bundled.has_structure(owner)
+                        || solved.declared_owner(dot.value) == Some(owner))
                     && key == name
             }) && !d.attached.has(name)
             {

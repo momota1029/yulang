@@ -20,7 +20,9 @@ mod centers;
 pub(super) mod console;
 mod control;
 mod effects;
+mod host;
 use effects::Tag;
+pub use host::Host;
 pub(super) mod exports;
 mod expression;
 pub use exports::Types;
@@ -57,6 +59,7 @@ pub struct Script {
     code: Program,
     flow: Flow,
     words: Option<WordPlan>,
+    clock_sites: HashMap<usize, host::Location>,
 }
 
 enum Flow {
@@ -94,6 +97,7 @@ impl Script {
             flow,
             words,
             schemes: Vec::new(),
+            clock_sites: HashMap::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
             #[cfg(test)]
@@ -117,8 +121,20 @@ impl Script {
 
     /// Run the complete checked image. No I/O occurs while specializing.
     pub fn run(&self, out: &mut impl io::Write, depth: usize) -> Result<Vec<String>, RunError> {
+        self.run_with_host(out, depth, Host::Native)
+    }
+
+    /// Select terminal capability providers for this execution only.
+    /// A user handler can intercept requests even without a provider.
+    pub fn run_with_host(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        host: Host,
+    ) -> Result<Vec<String>, RunError> {
         let mut roots = Vec::new();
         let mut failure = None;
+        let mut denied_clock = None;
         let result = match &self.flow {
             Flow::Ordered(observed) => {
                 let mut next = observed.iter().peekable();
@@ -126,8 +142,8 @@ impl Script {
                     if let Some(event) = next.next_if(|e| e.index() == index) {
                         if matches!(event, console::Observation::Write(_)) {
                             let Value::Text(s) = value else { return None };
-                            if let Err(e) = out.write_all(s.as_bytes()) {
-                                failure = Some(RunError::Io(e));
+                            if let Err(e) = host.write(out, s) {
+                                failure = Some(e);
                                 return None;
                             }
                             roots.push("()".to_owned());
@@ -166,8 +182,8 @@ impl Script {
                         Event::ScalarRoot => roots.push(display(value)),
                         Event::Write => {
                             let Value::Text(s) = value else { return None };
-                            if let Err(e) = out.write_all(s.as_bytes()) {
-                                failure = Some(RunError::Io(e));
+                            if let Err(e) = host.write(out, s) {
+                                failure = Some(e);
                                 return None;
                             }
                         }
@@ -183,10 +199,26 @@ impl Script {
                         |i, v| emit(Some(i), v),
                     )
                 } else {
-                    self.code.run_script(steps, depth, emit)
+                    self.code.run_script(
+                        steps,
+                        depth,
+                        |pc| {
+                            host.now().or_else(|| {
+                                denied_clock = Some(pc);
+                                None
+                            })
+                        },
+                        emit,
+                    )
                 }
             }
         };
+        if let Some(pc) = denied_clock {
+            return Err(host::unavailable(
+                "std::time::clock",
+                self.clock_sites.get(&pc),
+            ));
+        }
         match result {
             Some(Exit::Return(Outcome::Value(_))) => Ok(roots),
             Some(Exit::Return(Outcome::Timeout)) => Err(RunError::Timeout),
@@ -236,6 +268,7 @@ impl Prelude {
             root,
             handlers,
             flow,
+            time,
         } = self.surface(text)?;
         let link = root
             .children()
@@ -304,6 +337,11 @@ impl Prelude {
         }
         if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
             d.load_flow()?;
+        }
+        // Row annotations and handler patterns need the same nominal
+        // declarations as expressions, before the first group is solved.
+        if time {
+            d.load_library("std::time")?;
         }
         if let Some(link) = &link {
             for path in &link.libraries {
@@ -546,6 +584,7 @@ impl Prelude {
             },
         );
         script.schemes = inferred;
+        script.clock_sites = d.effects.clock_sites;
         #[cfg(test)]
         {
             script.method_reports = d.method_reports;

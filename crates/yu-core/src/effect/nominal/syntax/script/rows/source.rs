@@ -20,6 +20,43 @@ pub(super) use handler::Reentry;
 pub(in super::super) use handler::{Arm, Clause, Handler, Queue};
 
 impl Driver<'_> {
+    // Check the declared arrow without evaluating its body. The field
+    // keeps the function and its latent row, so loading the record does
+    // not move the operation outside the eventual caller's delimiter.
+    pub(in super::super) fn check_function_field(
+        &self,
+        scheme: &Scheme,
+        cb: Callback,
+        ty: &Node,
+        site: &Node,
+    ) -> Check<()> {
+        let mut graph = Graph::default();
+        let callee = scheme.instantiate(&mut graph);
+        let input = cb
+            .input
+            .and_then(|t| products::leaf(&mut graph, t, true))
+            .ok_or_else(|| unsupported(ty))?;
+        let row = graph.row();
+        let result = graph.call(callee, input, None, row);
+        if let Some(output) = cb.output {
+            let demand =
+                products::leaf(&mut graph, output, false).ok_or_else(|| unsupported(ty))?;
+            graph.flow(result, demand);
+        }
+        if !graph.solve().ok_or_else(|| unsupported(ty))? {
+            return Err(mismatch(site));
+        }
+        if !matches!(cb.grant.permission, Permission::Hidden)
+            && graph
+                .known(row, &self.effects.catalog)
+                .iter()
+                .any(|&parent| !cb.grant.permission.allows(parent))
+        {
+            return Err(mismatch(site));
+        }
+        Ok(())
+    }
+
     // Closed expressions and value initializers have no SCC. Fix
     // pattern requirements, argument positions and selection against
     // the inferred types before specializing a particular invocation.
@@ -1179,6 +1216,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
             {
                 let callee = self.g.primitive(op)?;
                 return self.arguments(callee, parts, now);
+            }
+            if let Some(key) = self.d.library_structure(&owner, &name, &head) {
+                let layout = self.d.attached.layouts.get(&key)?;
+                let arg = parts.next()?;
+                if !matches!(
+                    arg.kind(),
+                    K::MlArgument | K::CallTail | K::ColonApplicationTail
+                ) {
+                    return None;
+                }
+                let record = self.actual(&single(&arg).ok()?, now)?;
+                let receiver = self.g.projected_receiver(&key, layout, record)?;
+                return self.arguments(receiver, parts, now);
             }
             if let Some(scheme) = self
                 .d

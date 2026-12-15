@@ -2,7 +2,7 @@
 //! the raw suffix of k. A request from e saves the transfer to k.
 use super::*;
 
-impl Drop for Runtime {
+impl Drop for Runtime<'_> {
     fn drop(&mut self) {
         // At the depth limit, an interrupted reply may still reference
         // its caller's capture at every level. Release inner windows
@@ -54,7 +54,7 @@ impl Reply {
     }
 }
 
-impl Runtime {
+impl Runtime<'_> {
     pub(super) fn begin_reply(
         &mut self,
         end: usize,

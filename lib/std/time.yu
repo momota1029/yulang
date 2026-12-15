@@ -3,7 +3,7 @@ pub struct instant { epoch_nanos: int } with:
     pub x.lt (y: instant) = x.epoch_nanos < y.epoch_nanos
     pub x.gt (y: instant) = x.epoch_nanos > y.epoch_nanos
     pub x.debug = "instant { epoch_nanos: " + x.epoch_nanos.show + " }"
-    pub x.show = instant_rfc3339_utc x
+    pub x.show: [] str = instant_rfc3339_utc x
 
 pub struct duration { nanos: int } with:
     pub x.add y = std::time::duration_add x y
@@ -12,6 +12,9 @@ pub struct duration { nanos: int } with:
     pub x.lt (y: duration) = x.nanos < y.nanos
     pub x.gt (y: duration) = x.nanos > y.nanos
     pub x.debug = "duration { nanos: " + x.nanos.show + " }"
+
+pub host act clock:
+    pub now: () -> instant
 
 pub instant_add(t: instant, delta: duration): instant =
     std::time::instant { epoch_nanos: t.epoch_nanos + delta.nanos }

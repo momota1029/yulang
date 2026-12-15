@@ -29,7 +29,9 @@ pub(super) fn script(s: &Script, keys: &[Key]) -> (String, String) {
         match step {
             Step::Handler(op) => match op.as_ref() {
                 Op::Yield(0) => break,
-                Op::Perform(q) if q.hidden.is_empty() && q.payload.is_none() && !q.write => {
+                Op::Perform(q)
+                    if q.hidden.is_empty() && q.payload.is_none() && q.host.is_none() =>
+                {
                     arg.push(format!(".ask {:?} {}", keys[q.operation], q.reply.unwrap()));
                 }
                 _ => panic!("unsupported control in argument"),

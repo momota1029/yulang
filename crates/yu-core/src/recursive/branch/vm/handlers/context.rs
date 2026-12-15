@@ -77,7 +77,7 @@ enum Work {
 #[derive(Clone, Default)]
 pub(super) struct Pending(crate::effect::chain::Chain<Work>);
 
-impl Runtime {
+impl Runtime<'_> {
     // A further request should cut one descriptor even with many
     // consecutive reinstalls. Leave intervening delimiters in place.
     pub(super) fn restore_context(

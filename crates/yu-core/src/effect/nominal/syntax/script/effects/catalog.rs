@@ -11,9 +11,10 @@ pub(in super::super) struct Catalog {
     names: HashMap<String, (u64, usize)>,
     pub(super) methods: super::methods::Methods,
     imports: HashMap<String, (Node, u64, usize)>,
-    // Only this nominal operation has a terminal interpreter. A local
+    // Host capabilities belong to declaration identities. A local
     // declaration with the same spelling is an ordinary effect.
     pub(in super::super) writer: Option<usize>,
+    clock: Option<usize>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -55,6 +56,7 @@ impl Ty {
         use rows::{Bound, Payload};
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
+            Self::Record(id, _) => Some(Payload::Record(id)),
             Self::List(b) => Some(Payload::List(Bound::scalar(b))),
             Self::Unit => Some(Payload::Scalar(Bound::UNIT)),
             Self::Scalar(b) => Some(Payload::Scalar(Bound::scalar(b))),
@@ -97,6 +99,62 @@ impl Catalog {
         base: usize,
         position: Option<usize>,
     ) -> Check<()> {
+        self.declare_in(node, types, base, position, None)
+    }
+
+    pub(in super::super) fn host_act(
+        &mut self,
+        node: &Node,
+        types: &declarations::Scope,
+        base: usize,
+        path: &str,
+        attached: &attached::Catalog,
+    ) -> Check<()> {
+        let name = identifier(&node.first_child().ok_or_else(|| unsupported(node))?)?;
+        let qualified = format!("{path}::{name}");
+        self.declare_in(node, types, base, None, Some((path, attached)))?;
+        let (parent, arity) = self
+            .names
+            .remove(&qualified)
+            .ok_or_else(|| unsupported(node))?;
+        let entry = (node.ancestors().last().unwrap(), parent, arity);
+        self.imports.insert(qualified.clone(), entry.clone());
+        self.imports.insert(name, entry);
+        let ops = &self.by_parent[&parent];
+        if qualified == "std::time::clock"
+            && ops.len() == 1
+            && let Some(&id) = ops.get("now")
+            && let (Ty::Unit, Ty::Record(layout, Base::Int)) =
+                (self.ops[id].input, self.ops[id].output)
+            && attached
+                .layouts
+                .get("std::time::instant")
+                .is_some_and(|l| l.id == layout)
+        {
+            self.clock = Some(id);
+            return Ok(());
+        }
+        Err(unsupported(node))
+    }
+
+    pub(super) fn terminal(&self, operation: usize) -> Option<HostOp> {
+        if self.writer == Some(operation) {
+            Some(HostOp::Write)
+        } else if self.clock == Some(operation) {
+            Some(HostOp::Clock)
+        } else {
+            None
+        }
+    }
+
+    fn declare_in(
+        &mut self,
+        node: &Node,
+        types: &declarations::Scope,
+        base: usize,
+        position: Option<usize>,
+        module: Option<(&str, &attached::Catalog)>,
+    ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let mut params = HashMap::new();
         for arg in head.children() {
@@ -109,7 +167,8 @@ impl Catalog {
             }
         }
         let name = identifier(&head)?;
-        let parent = self.register(&head, &name, base, params.len())?;
+        let key = module.map(|(path, _)| format!("{path}::{name}"));
+        let parent = self.register(&head, key.as_deref().unwrap_or(&name), base, params.len())?;
         let family = (!params.is_empty()).then(|| {
             Arc::new(rows::Family {
                 name: name.clone(),
@@ -165,7 +224,19 @@ impl Catalog {
             if fields.next().is_some() {
                 return Err(unsupported(&result));
             }
-            let output = Ty::signature(types, &result, result_arg, &params, &mut locals)?;
+            // A closed one-field record uses one VM slot. Its nominal head
+            // remains part of both the reply and the type of k's argument.
+            let output = if let Some((path, attached)) = module
+                && result_arg.is_none()
+                && let Ok(name) = identifier(&result)
+                && let Some(layout) = attached.layouts.get(&format!("{path}::{name}"))
+                && layout.arity == 0
+                && let Some([(_, attached::Column::Fixed(base))]) = layout.fields.as_deref()
+            {
+                Ty::Record(layout.id, *base)
+            } else {
+                Ty::signature(types, &result, result_arg, &params, &mut locals)?
+            };
             let mark = Mark {
                 parent,
                 op: entries.len() as u64,
@@ -407,23 +478,33 @@ impl Catalog {
             .map(move |&i| (parent, self.ops[i].mark.op))
     }
 
+    pub(in super::super) fn row_name(eff: &Node) -> Check<(String, usize)> {
+        let mut name = identifier(eff)?;
+        let mut parts = eff.children().peekable();
+        while let Some(tail) = parts.next_if(|n| n.kind() == K::TypePathTail) {
+            name.push_str("::");
+            name.push_str(&identifier(&tail)?);
+        }
+        Ok((name, parts.count()))
+    }
+
     pub(in super::super) fn permission(&self, row: &Node) -> Check<Permission> {
         let mut ids = Vec::new();
         for eff in row.children() {
             if eff.kind() != K::TypeExpression {
                 return Err(unsupported(&eff));
             }
-            let name = identifier(&eff)?;
+            let (name, count) = Self::row_name(&eff)?;
             if name == "_" && eff.first_child().is_none() && row.children().count() == 1 {
                 return Ok(Permission::Glob);
             }
             let (parent, arity) = self
                 .family(&name, &eff)
                 .ok_or_else(|| error(&eff, Cause::Unknown(name.clone())))?;
-            if eff.children().count() != arity {
+            if count != arity {
                 return Err(unsupported(&eff));
             }
-            for arg in eff.children() {
+            for arg in eff.children().skip_while(|c| c.kind() == K::TypePathTail) {
                 if arg.kind() != K::TypeApplyArgument {
                     return Err(unsupported(&arg));
                 }

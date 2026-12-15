@@ -50,7 +50,17 @@ impl Source<'_, '_> {
     // The sender and k must supply the declared types. The arm and
     // the operation result may rely on them even with no concrete use.
     pub(super) fn payload_port(&mut self, ty: Payload, provided: bool) -> Option<Id> {
-        if let Payload::Packet(op) = ty {
+        if let Payload::Record(id) = ty {
+            let (name, layout) = self.d.attached.layouts.iter().find(|(_, l)| l.id == id)?;
+            let head = Head {
+                owner: Nominal::Projected(id),
+                name: name.as_str().into(),
+                layout: Some(layout.clone()),
+            };
+            let args = self.g.port();
+            self.g.product(args, Product::new(), provided);
+            Some(self.g.variant(head, args, provided))
+        } else if let Payload::Packet(op) = ty {
             let record = self.g.port();
             products::shape(
                 self.g,

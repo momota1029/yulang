@@ -82,8 +82,9 @@ pub(super) fn read(script: &Script, keys: &[Key], writer: usize) -> Projection {
             }
             match control(&steps[pc]) {
                 Op::Perform(q) => {
-                    assert_eq!(q.write, q.operation == writer);
-                    assert_eq!(q.write, q.payload.is_some());
+                    let write = q.host == Some(crate::recursive::branch::handlers::HostOp::Write);
+                    assert_eq!(write, q.operation == writer);
+                    assert_eq!(write, q.payload.is_some());
                     assert!(q.reply.is_none());
                     let event =
                         Event::Send(keys[q.operation], q.payload.map(|i| slots[&i].clone()));

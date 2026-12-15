@@ -8,11 +8,13 @@ pub(super) struct Surface {
     pub root: Node,
     pub handlers: bool,
     pub flow: bool,
+    pub time: bool,
 }
 
 pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     let mut handlers = false;
     let mut flow = false;
+    let mut time = false;
     let mut stack = vec![Frame::new(file.green())];
     let mut offset = 0;
     let root = loop {
@@ -30,6 +32,22 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
             }
             Some(NodeOrToken::Token(t)) => {
                 offset += usize::from(t.text_len());
+                if !time && t.kind() == K::Identifier.into() {
+                    let kind = frame.node.kind();
+                    time = match t.text() {
+                        "time" => {
+                            kind == K::PathTail.into()
+                                || kind == K::TypePathTail.into()
+                                || kind == K::PatternPathTail.into()
+                        }
+                        "clock" => {
+                            kind == K::IdentifierExpression.into()
+                                || kind == K::IdentifierPattern.into()
+                                || kind == K::TypeExpression.into()
+                        }
+                        _ => false,
+                    };
+                }
                 if !flow
                     && (t.kind() == K::Identifier.into()
                         || frame.node.kind() == K::NullfixOperatorUse.into())
@@ -59,6 +77,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
         root,
         handlers,
         flow,
+        time,
     }
 }
 

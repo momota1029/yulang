@@ -524,7 +524,44 @@ impl Driver<'_> {
     }
 
     pub(in super::super) fn open_callback(&self, ty: &Node, arrow: Node) -> Check<rows::Callback> {
+        Self::callback_ports(self.callback_signature(ty, arrow)?, ty)
+    }
+
+    // Storing a function checks its arrow. It does not introduce a new
+    // handler boundary. Preserve the eventual caller's visibility and
+    // keep the value checks (including numeric coercions) at each call.
+    pub(in super::super) fn function_field(
+        &self,
+        value: Data,
+        ty: &Node,
+        arrow: Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let Data::Function(f) = &value else {
+            return Err(if value.callable() {
+                unsupported(ty)
+            } else {
+                mismatch(site)
+            });
+        };
+        let scheme = f.inferred.get().ok_or_else(|| unsupported(ty))?;
         let sig = self.callback_signature(ty, arrow)?;
+        let checks = vec![(sig.input, sig.output)];
+        self.check_function_field(scheme, Self::callback_ports(sig, ty)?, ty, site)?;
+        Ok(Data::Callback(Rc::new(Callback {
+            callee: value,
+            window: Window {
+                at: 0,
+                origin: Visibility::default(),
+                mask: Rc::new(Permission::Glob),
+                annotation: None,
+                previous: None,
+            },
+            checks,
+        })))
+    }
+
+    fn callback_ports(sig: Signature, ty: &Node) -> Check<rows::Callback> {
         let payload = |v: Option<Ty>| {
             v.map(|t| t.payload().ok_or_else(|| unsupported(ty)))
                 .transpose()
@@ -554,7 +591,8 @@ impl Driver<'_> {
             for item in row.children() {
                 // Catalog::permission checked the family arity and
                 // each wildcard. Preserve unobserved positions too.
-                names.push(identifier(&item)? + &" _".repeat(item.children().count()));
+                let (name, count) = Catalog::row_name(&item)?;
+                names.push(name + &" _".repeat(count));
             }
             names.sort();
             names.dedup();

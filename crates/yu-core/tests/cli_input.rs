@@ -65,3 +65,39 @@ fn conflicting_inputs_and_failed_checks_cannot_emit_output() {
     assert!(!out.status.success() && out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("<eval>.yu"));
 }
+
+#[test]
+fn unsupported_hosts_reject_only_requests_that_reach_them() {
+    let out = cli(&[
+        "run",
+        "--host",
+        "unsupported",
+        "-e",
+        "std::time::clock::now()",
+    ]);
+    assert!(!out.status.success());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("runtime error [yulang.unsupported-host-capability]: host capability std::time::clock is not available in this runtime"));
+    assert!(err.contains(
+        "    --> line 1, column 1\n    1 | std::time::clock::now()\n      | ^^^^^^^^^^^^^^^^^^^^^\n"
+    ));
+    assert!(err.contains("note: application occurs here\n    --> line 1, column 1\n    1 | std::time::clock::now()\n      | ^^^^^^^^^^^^^^^^^^^^^^^"));
+    for src in ["std::io::console::out::write \"hi\"", "say 42"] {
+        let out = cli(&["run", "--host=unsupported", "-e", src]);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("host capability std::io::console::out")
+        );
+    }
+    let out = cli(&[
+        "run",
+        "--host",
+        "native",
+        "--print-roots",
+        "-e",
+        "(std::time::clock::now()).epoch_nanos > 0",
+    ]);
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"run roots [true]\n");
+}

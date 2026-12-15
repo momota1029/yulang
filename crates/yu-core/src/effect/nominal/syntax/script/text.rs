@@ -252,6 +252,15 @@ impl Driver<'_> {
                         self.method(&one(&stmt, K::BindingStatement)?, &ty)?;
                     }
                 }
+                K::ActDeclaration if tokens(&item).any(|t| t.text() == "host") => {
+                    self.effects.catalog.host_act(
+                        &item,
+                        &self.types,
+                        self.lib.exports.acts.len(),
+                        path,
+                        &self.attached,
+                    )?;
+                }
                 K::StructDeclaration => {
                     let key = format!("{path}::{}", identifier(&item)?);
                     self.structure(&item, key.clone())?;
