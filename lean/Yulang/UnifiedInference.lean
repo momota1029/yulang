@@ -1,4 +1,6 @@
 import Yulang.InfiniteOperationalCorrespondence
+import Yulang.StructuralDecisions
+import Yulang.StructuralRowResolution
 
 /-!
 One entry for the resolved core in §8 of the unified inference design.
@@ -1331,6 +1333,287 @@ theorem sound_bind_closed {a : Shape} {stages : Stages} {rhs : Expr n Key Atom [
   sound_bind exported body Empty.elim result Env.nil depth inhabited client
     ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
 
+/-! Evaluate a projected formula at finite signed assignments, in the
+same semantics as `sound`. Eliminated slots still range over arbitrary
+sets. A retained existential produces no answer, never a rejection. -/
+namespace Projection
+
+open StructuralRowResolution (mapRows subtype_map_iff)
+open RecursiveRows (ofList)
+open InfiniteRowHygiene (Included)
+
+/-- A finite assignment includes both rows of every nested arrow. -/
+abbrev Input (n : Nat) (Key : Type) := Comp (SignedStructural.model n Key)
+
+def decode (c : Input n Key) : Comp (Model n Key) := (mapRows ofList c.1, ofList c.2)
+
+-- Structural reflexivity compares even raw record tails. Comparing lists
+-- directly there would make reordering an occurrence change the answer.
+private def extensional (n : Nat) (Key : Type) : Setoid (Row n Key) where
+  r a b := ofList a = ofList b
+  iseqv := ⟨fun _ => rfl, Eq.symm, Eq.trans⟩
+
+private abbrev Code (n : Nat) (Key : Type) := Quotient (extensional n Key)
+
+private def pack (r : Row n Key) : Code n Key := Quotient.mk _ r
+
+private def unpack : Code n Key → RecursiveRows.SetRow n Key :=
+  Quotient.lift ofList (fun _ _ h => h)
+
+omit [DecidableEq Key] in
+private theorem injective : Function.Injective (unpack (n := n) (Key := Key)) := by
+  intro a b
+  induction a using Quotient.inductionOn with
+  | h a =>
+    induction b using Quotient.inductionOn with
+    | h b => exact fun e => Quotient.sound e
+
+private theorem subset_exact (a b : Row n Key) :
+    decide (a ⊆ b) = true ↔ Included (ofList a) (ofList b) :=
+  decide_eq_true_iff.trans ⟨fun h _ m => h m, fun h _ m => h _ m⟩
+
+private def subset (a b : Code n Key) : Bool :=
+  Quotient.liftOn₂ a b (fun l r => decide (l ⊆ r)) (by
+    intro l r s t hl hr
+    change ofList l = ofList s at hl
+    change ofList r = ofList t at hr
+    apply Bool.eq_iff_iff.mpr
+    rw [subset_exact, subset_exact, hl, hr])
+
+private theorem subset_correct (a b : Code n Key) :
+    subset a b = true ↔ Included (unpack a) (unpack b) := by
+  induction a using Quotient.inductionOn with
+  | h a =>
+    induction b using Quotient.inductionOn with
+    | h b => exact subset_exact a b
+
+private instance : DecidableEq (Code n Key) := fun a b =>
+  if h : (subset a b && subset b a) = true then
+    .isTrue (by
+      rw [Bool.and_eq_true, subset_correct, subset_correct] at h
+      exact injective (funext fun k => propext ⟨h.1 k, h.2 k⟩))
+  else
+    .isFalse (by
+      rintro rfl
+      rw [Bool.and_eq_true, subset_correct] at h
+      exact h ⟨fun _ m => m, fun _ m => m⟩)
+
+private def checkType (a b : SignedStructural.Ty n Key) : Bool :=
+  StructuralDecisions.check subset (mapRows pack a) (mapRows pack b)
+
+private theorem checkType_exact (a b : SignedStructural.Ty n Key) :
+    checkType a b = true ↔
+      StructuralBase.Subtype Included (mapRows ofList a) (mapRows ofList b) := by
+  rw [checkType, StructuralDecisions.check_exact subset subset_correct
+    (fun h g k m => g k (h k m))]
+  have eq := subtype_map_iff unpack injective
+    (leA := fun l r => Included (unpack l) (unpack r)) (leB := Included)
+    (fun _ _ => Iff.rfl) (fun h g k m => g k (h k m)) (mapRows pack a) (mapRows pack b)
+  simp only [StructuralRowResolution.mapRows_comp] at eq
+  exact eq
+
+omit [DecidableEq Key] in
+private theorem row_eval (ρ : α → Input n Key) (r : RowTerm α) :
+    ofList (r.eval (SignedStructural.model n Key) ρ) = r.eval (Model n Key) (decode ∘ ρ) := by
+  induction r with
+  | var => rfl
+  | empty => exact funext fun _ => propext ⟨(fun h => nomatch h), False.elim⟩
+  | join a b ia ib =>
+    simp only [RowTerm.eval, ← ia, ← ib]
+    exact funext fun _ => propext List.mem_append
+
+omit [DecidableEq Key] in
+private theorem ty_eval (ρ : α → Input n Key) (t : TyTerm α) :
+    mapRows ofList (t.eval (SignedStructural.model n Key) ρ) =
+      t.eval (Model n Key) (decode ∘ ρ) := by
+  induction t with
+  | arrow a r b s ia ib =>
+    change StructuralBase.Ty.arrow _ _ _ _ = StructuralBase.Ty.arrow _ _ _ _
+    rw [ia, ib, row_eval ρ r, row_eval ρ s]
+  | _ => simp only [TyTerm.eval, SignedStructural.model, Model, StructuralBase.model, mapRows] <;>
+    first | rfl | congr 1 <;> assumption
+
+private def effectAt (ρ : α → Input n Key) (r : R n Key α) : Row n Key :=
+  r.eval (RowInference.signedAlgebra n Key) (fun i => (ρ i).2)
+
+private theorem effect_eval (ρ : α → Input n Key) (r : R n Key α) :
+    ofList (effectAt ρ r) = rowAt (decode ∘ ρ) r :=
+  funext fun k => propext (RecursiveRows.finite_eval r (fun i => (ρ i).2) k).symm
+
+private def rowInput (ρ : α → Input n Key) (r : RowTerm α) : Row n Key :=
+  r.eval (SignedStructural.model n Key) ρ
+
+private def test (ρ : α → Input n Key) : F n Key α → Bool
+  | .top => true
+  | .bot | .existsSlot _ => false
+  | .and p q => test ρ p && test ρ q
+  | .or p q => test ρ p || test ρ q
+  | .tyLe a b => checkType (a.eval (SignedStructural.model n Key) ρ)
+      (b.eval (SignedStructural.model n Key) ρ)
+  | .rowLe a b => decide (rowInput ρ a ⊆ rowInput ρ b)
+  | .effectLe a b => decide (effectAt ρ a ⊆ effectAt ρ b)
+
+private theorem test_exact (ρ : α → Input n Key) (p : F n Key α) (free : locals p = 0) :
+    test ρ p = true ↔ Holds (decode ∘ ρ) p := by
+  induction p with
+  | top | bot => simp [test, Holds, Formula.Holds]
+  | existsSlot => simp [locals] at free
+  | and p q ip iq =>
+    simp only [locals, Nat.add_eq_zero_iff] at free
+    rw [test, Bool.and_eq_true, ip ρ free.1, iq ρ free.2]
+    rfl
+  | or p q ip iq =>
+    simp only [locals, Nat.add_eq_zero_iff] at free
+    rw [test, Bool.or_eq_true, ip ρ free.1, iq ρ free.2]
+    rfl
+  | tyLe a b =>
+    erw [test, checkType_exact, ty_eval ρ a, ty_eval ρ b]
+    rfl
+  | rowLe a b =>
+    erw [test, subset_exact, rowInput, rowInput, row_eval ρ a, row_eval ρ b]
+    rfl
+  | effectLe a b =>
+    erw [test, subset_exact, effect_eval ρ a, effect_eval ρ b]
+    rfl
+
+/-- Check an assignment. A remaining local needs a witness beyond this check. -/
+def check (p : Formula Key (Fin n) α) (ρ : α → Input n Key) : Option Bool :=
+  if locals p = 0 then some (test ρ p) else none
+
+theorem check_exact (p : Formula Key (Fin n) α) (ρ : α → Input n Key) (answer : Bool) :
+    check p ρ = some answer ↔ locals p = 0 ∧
+      (answer = true ↔ p.Holds (Model n Key) (rowView n Key) (decode ∘ ρ)) := by
+  by_cases h : locals p = 0
+  · simp only [check, h, ↓reduceIte, Option.some.injEq, true_and]
+    rw [eq_comm, Bool.eq_iff_iff]
+    exact iff_congr Iff.rfl (test_exact ρ p h)
+  · simp [check, h]
+
+theorem check_none (p : Formula Key (Fin n) α) (ρ : α → Input n Key) :
+    check p ρ = none ↔ locals p ≠ 0 := by
+  simp [check]
+
+end Projection
+
+open Projection (Input decode)
+
+/-- Test a proposed finite result. The check does not search for it. -/
+def checkInstance (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key)
+    (result : Input n Key) : Option Bool :=
+  Projection.check scheme (extend (m := SignedStructural.model n Key) ρ result)
+
+theorem checkInstance_exact (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key)
+    (result : Input n Key) (answer : Bool) :
+    checkInstance scheme ρ result = some answer ↔ Projection.locals scheme = 0 ∧
+      (answer = true ↔ Instance scheme (decode ∘ ρ) (decode result)) := by
+  unfold checkInstance Instance
+  rw [Projection.check_exact]
+  have eq : (decode ∘ extend (m := SignedStructural.model n Key) ρ result) =
+      extend (m := Model n Key) (decode ∘ ρ) (decode result) := by
+    funext i
+    cases i <;> rfl
+  erw [eq]
+
+/-- Project the result slot as well. If propagation succeeds, decide
+existence over the entire semantic domain, without constructing a result. -/
+def solvable (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key) : Option Bool :=
+  Projection.check (Projection.propagate (.existsSlot scheme)) ρ
+
+theorem solvable_exact (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key) (answer : Bool) :
+    solvable scheme ρ = some answer ↔
+      Projection.locals (Projection.propagate (.existsSlot scheme)) = 0 ∧
+      (answer = true ↔ ∃ result, Instance scheme (decode ∘ ρ) result) := by
+  unfold solvable Instance
+  rw [Projection.check_exact]
+  exact and_congr Iff.rfl (iff_congr Iff.rfl (Projection.propagate_exact _ (decode ∘ ρ)))
+
+/-- No assignment or typing derivation is required for this closed query. -/
+theorem infer_solvable (block : Block n Key Atom [] s) (answer : Bool)
+    (checked : solvable (infer (α := Empty) [] block) Empty.elim = some answer) :
+    answer = true ↔ ∃ result, block.Typing [] result := by
+  refine ((solvable_exact _ _ answer).mp checked).2.trans ?_
+  exact exists_congr fun result =>
+    infer_exact [] block _ result [] (RecursiveEffects.EnvRel.nil _ _ _ _)
+
+/-- Safety from a successful finite check of an open block. -/
+theorem check_sound (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s)
+    (ρ : α → Input n Key) (result : Input n Key)
+    (runtime : Env (Tree n Key Atom) Γ) (depth : Nat)
+    (checked : checkInstance (infer ctx block) ρ result = some true)
+    (inputs : EnvRel ctx (decode ∘ ρ) runtime) :
+    SafePrefix (decode result) depth (eval runtime (code block)) :=
+  sound ctx block _ _ runtime depth (((checkInstance_exact _ ρ result true).mp checked).2.mp rfl)
+    inputs
+
+/-- The exported value and client can both be checked without semantic
+witnesses. An unused binding must pass the same existence check. -/
+theorem check_bind_closed {a : Shape} {stages : Stages} {rhs : Expr n Key Atom [] a}
+    {scheme : Scheme Key (Fin n) Empty}
+    (exported : generalize [] stages rhs = some scheme)
+    (body : Block n Key Atom [a] s) (result : Input n Key) (depth : Nat)
+    (inhabited : solvable scheme Empty.elim = some true)
+    (client : checkInstance (infer [scheme] body) Empty.elim result = some true) :
+    SafePrefix (decode result) depth (eval Env.nil (code (.bind stages rhs body))) := by
+  have ok := ((solvable_exact scheme _ true).mp inhabited).2.mp rfl
+  have use := ((checkInstance_exact _ _ result true).mp client).2.mp rfl
+  have eq : (decode (n := n) (Key := Key) ∘ (Empty.elim : Empty → Input n Key)) =
+      Empty.elim := funext fun i => nomatch i
+  erw [eq] at ok use
+  exact sound_bind_closed exported body _ depth ok use
+
+namespace Projection
+
+private def Bound.finite (d : Bound n Key α) (ρ : α → Input n Key) : Input n Key :=
+  (d.ty.eval (SignedStructural.model n Key) ρ, effectAt ρ d.row)
+
+private theorem Bound.finite_exact (d : Bound n Key α) (ρ : α → Input n Key) :
+    decode (d.finite ρ) = d.eval (decode ∘ ρ) :=
+  Prod.ext (ty_eval ρ d.ty) (effect_eval ρ d.row)
+
+/-- A lower-bound plan supplies its own witness. Return it only after
+checking its upper bounds. Failure to construct one leaves the question
+open, e.g. projection via upper bounds need not provide a least result. -/
+def leastResult (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key) : Option (Input n Key) :=
+  match collect scheme rfl with
+  | none => none
+  | some plan =>
+    if check plan.close ρ = some true then some (plan.lower.finite ρ) else none
+
+/-- The constructed finite witness lies below every semantic solution,
+including those whose rows cannot be represented by finite lists. -/
+theorem leastResult_sound (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key)
+    (result : Input n Key) (solved : leastResult scheme ρ = some result) :
+    Instance scheme (decode ∘ ρ) (decode result) ∧
+      ∀ c, Instance scheme (decode ∘ ρ) c → Comp.le (Model n Key) (decode result) c := by
+  unfold leastResult at solved
+  split at solved
+  · contradiction
+  · rename_i plan _
+    split at solved
+    · rename_i ok
+      cases Option.some.inj solved
+      erw [Bound.finite_exact]
+      unfold Instance
+      have checked := ((check_exact _ ρ true).mp ok).2.mp rfl
+      exact ⟨plan.backward _ plan.lower ⟨.refl _, fun _ m => m⟩ checked,
+        fun c h => (plan.forward _ c h).1⟩
+    · contradiction
+
+end Projection
+
+/-- A successful run now supplies both the result and the proof that
+every finite observation respects it. There is no proposed result type. -/
+theorem leastResult_closed {block : Block n Key Atom [] s} {result : Input n Key}
+    (solved : Projection.leastResult (infer (α := Empty) [] block) Empty.elim = some result) :
+    block.Typing [] (decode result) ∧
+    (∀ depth, SafePrefix (decode result) depth (eval Env.nil (code block))) ∧
+      ∀ c, block.Typing [] c → Comp.le (Model n Key) (decode result) c := by
+  obtain ⟨ok, lower⟩ := Projection.leastResult_sound _ _ result solved
+  exact ⟨(infer_exact [] block _ _ [] (RecursiveEffects.EnvRel.nil _ _ _ _)).mp ok,
+    fun depth => sound [] block _ _ Env.nil depth ok
+      ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩,
+    fun c h => lower c ((infer_exact [] block _ c [] (RecursiveEffects.EnvRel.nil _ _ _ _)).mpr h)⟩
+
 -- The same arrow result does not justify crossing a default or a body.
 example : nonexpansive (.apply (.head [true, true]) (.head []))
     (.app (.var 0) (.lit .unit) : RecursiveEffects.Expr Nat Nat (Fin 1)) = true := rfl
@@ -1430,6 +1713,49 @@ private def separateUses (first : Expr 1 Nat Unit [.arrow .atom .atom] .atom) : 
     | _ => false
 #guard separateUses (.request 0 (.lit ())) == some false
 #guard separateUses (.lit ()) == some true
+
+-- Execute on finite signed rows, including a wrong boundary and a
+-- duplicated occurrence. The finite result is tested after projection.
+#guard checkInstance (infer (α := Empty) [] (.last (caught (n := 1) 0 (.protect 0 allowNone))))
+  Empty.elim (.base .unit, [protect 0 allowNone (raw 0)]) == some true
+#guard checkInstance (infer (α := Empty) [] (.last (caught (n := 1) 0 (.protect 0 allowNone))))
+  Empty.elim (.base .unit, [raw 0]) == some false
+#guard checkInstance (infer (α := Empty) [] (.last (caught (n := 1) 0 (.release 0 allowNone))))
+  Empty.elim (.base .unit, [release 0 allowNone (raw 0)]) == some true
+#guard checkInstance (infer (α := Empty) [] (bothUses (.request 0 (.lit ()))))
+  Empty.elim (.base .unit, [raw 0, raw 0]) == some true
+#guard checkInstance (infer (α := Empty) [] (bothUses (.request 0 (.lit ()))))
+  Empty.elim (.base .unit, []) == some false
+
+#guard solvable (infer (α := Empty) [] (bothUses (.request 0 (.lit ())))) Empty.elim == some true
+#guard match partialScheme [true, true] with
+  | none => false
+  | some scheme => solvable scheme Empty.elim == some true
+#guard solvable (n := 1) (Key := Nat) (α := Empty)
+  (.and (.effectLe (.head 0) (.var none)) (.effectLe (.var none) .empty)) Empty.elim == some false
+
+-- The inferred result needs no ascription. In particular the row is
+-- sufficient for the request and does not include a second, raw path.
+#guard match Projection.leastResult (infer (α := Empty) []
+    (.last (caught (n := 1) 0 (.protect 0 allowNone)))) Empty.elim with
+  | none => false
+  | some result => (fun r : Row 1 Nat => r == [protect 0 allowNone (raw 0)]) result.2
+#guard match Projection.leastResult (infer (α := Empty) []
+    (bothUses (.request 0 (.lit ())))) Empty.elim with
+  | none => false
+  | some result => (fun r : Row 1 Nat => r == [raw 0]) result.2
+#guard solvable (n := 1) (Key := Nat) (α := Unit)
+  (.effectLe (.head 0) (.union (.var (some ())) (.var none))) (fun _ => (.top, [])) == none
+
+-- Raw record tails need extensional equality even when the structural
+-- record rule cannot apply. Nested rows still distinguish different keys.
+private def rawTail (r : Row 1 Nat) : Input 1 Nat :=
+  (.record 0 .top (.arrow .top r .top r), [])
+
+#guard Projection.check (n := 1) (Key := Nat) (.tyLe (.var true) (.var false))
+  (fun i => rawTail (if i then [raw 0, raw 1] else [raw 1, raw 0, raw 0])) == some true
+#guard Projection.check (n := 1) (Key := Nat) (.tyLe (.var true) (.var false))
+  (fun i => rawTail (if i then [raw 0] else [raw 1])) == some false
 
 -- Both the positive and negative examples require eliminating the same
 -- local slot. A residual on the right contributes a non-capture test.

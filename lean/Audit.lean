@@ -1026,6 +1026,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.infer_bind_exact
 #print axioms Yulang.UnifiedInference.EnvRel.generalizeValue
 #print axioms Yulang.UnifiedInference.sound_bind_closed
+#print axioms Yulang.UnifiedInference.Projection.check_exact
+#print axioms Yulang.UnifiedInference.Projection.check_none
+#print axioms Yulang.UnifiedInference.checkInstance_exact
+#print axioms Yulang.UnifiedInference.solvable_exact
+#print axioms Yulang.UnifiedInference.infer_solvable
+#print axioms Yulang.UnifiedInference.check_sound
+#print axioms Yulang.UnifiedInference.check_bind_closed
+#print axioms Yulang.UnifiedInference.Projection.leastResult_sound
+#print axioms Yulang.UnifiedInference.leastResult_closed
 #print axioms Yulang.InfiniteOperationalCorrespondence.erasure_typing_sound
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_operationally_valid
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_effect_bound
