@@ -9,7 +9,7 @@ use super::{
 #[derive(Clone)]
 pub(super) struct Partial {
     def: Rc<Definition>,
-    next: usize,
+    pub(super) next: usize,
     bound_at: Option<usize>,
     pub(super) local: Env,
     protected: bool,

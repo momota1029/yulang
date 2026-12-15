@@ -35,7 +35,7 @@ impl Store {
         }
     }
 
-    pub(in super::super) fn bind(&mut self, node: &Node, value: &Data) {
+    pub(in super::super) fn bind(&mut self, node: &Node, value: &Data, groups: &weak::Groups) {
         if self.pending.as_ref().is_none_or(|(site, _)| site != node) {
             return;
         }
@@ -43,9 +43,13 @@ impl Store {
         if let Some(key) = value.stored_key()
             && !self.bindings.contains_key(&key)
         {
-            scheme.stored = Some(key);
+            if groups.mode(key) == crate::inference::Instantiation::Shared {
+                scheme.stored = Some(key);
+            }
             let scheme = Arc::new(scheme);
-            self.uses.push(scheme.clone());
+            if scheme.stored.is_some() || scheme.captures.is_some() {
+                self.uses.push(scheme.clone());
+            }
             self.bindings.insert(key, scheme);
         } else if scheme.captures.is_some() {
             self.uses.push(Arc::new(scheme));
@@ -224,5 +228,29 @@ impl Instance {
             Some(key) => g.shared_tail((key, id)),
             None => g.row(),
         })
+    }
+}
+
+// Reopen the definition at a use of a local value. Applied arguments
+// are existing ports, including any captured weak slots. Their source
+// expressions are never evaluated a second time.
+#[derive(Clone)]
+pub(super) struct Local {
+    pub scheme: Arc<Scheme>,
+    pub arguments: Vec<(Id, Option<Id>)>,
+    pub prefix: crate::inference::ValuePrefix,
+    pub applied: usize,
+}
+
+impl Local {
+    pub fn instantiate(&self, graph: &mut Graph) -> Id {
+        let mut f = self.scheme.instantiate(graph);
+        if !self.arguments.is_empty() {
+            let pure = graph.row();
+            for &(value, row) in &self.arguments {
+                f = graph.call(f, value, row, pure);
+            }
+        }
+        f
     }
 }

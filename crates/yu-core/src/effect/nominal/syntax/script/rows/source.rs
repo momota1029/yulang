@@ -10,6 +10,7 @@ mod conditions;
 mod enums;
 mod flow;
 mod handler;
+mod local;
 mod methods;
 mod packets;
 mod products;
@@ -750,19 +751,15 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let [header, body] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
                 let pattern = one(&header, K::Pattern).ok()?;
                 let rhs = single(&body).ok()?;
-                if let Ok(head) = strip(&rhs).and_then(|c| one(&c, K::IdentifierExpression))
-                    && let Ok(key) = identifier(&head)
-                    && !env.contains_key(&key)
-                    && matches!(
-                        self.d.global_at(self.position, &key, &head),
-                        Ok(Some(Data::Function(_)))
-                    )
-                {
-                    return None;
-                }
-                let id = self
-                    .scoped(&env)
-                    .ordered(now, |s, r| s.initializer(Some(&pattern), &rhs, r))?;
+                let id = self.scoped(&env).ordered(now, |s, r| {
+                    if let Some((template, args)) = s.local_template(&rhs) {
+                        let f = template.instantiate(s.g);
+                        s.g.locals.insert(f, template);
+                        s.arguments(f, args, r)
+                    } else {
+                        s.initializer(Some(&pattern), &rhs, r)
+                    }
+                })?;
                 self.g.bind_value(id);
                 if let Ok([head, ann]) =
                     children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
@@ -828,6 +825,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         if let Some(p) = self.params.get(name) {
             self.g.mention(name, *p);
+            if let Some(local) = self.g.locals.get(p).cloned() {
+                return Some(local.instantiate(self.g));
+            }
             if self.g.general_empty.contains(p) {
                 return Some(self.g.empty_literal());
             }

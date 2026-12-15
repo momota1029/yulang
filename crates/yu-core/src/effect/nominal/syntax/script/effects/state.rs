@@ -125,7 +125,7 @@ pub(in super::super) struct Bound {
     pub(super) local: Env,
     pub(super) arms: Option<(Visibility, Rc<Permission>)>,
     pub(super) delayed: Option<(Action<Rc<SavedGroup>>, Rc<Env>)>,
-    next: usize,
+    pub(in super::super) next: usize,
     pub(in super::super) weak: Option<usize>,
     computation: Option<usize>,
 }

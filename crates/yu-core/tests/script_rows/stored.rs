@@ -6,7 +6,7 @@ use yu_core::recursive::branch::Error;
 const ASK: &str = "act ask:
     our get: () -> int
 my h(n:int,x:[ask] _) = catch x: ask::get(), k -> h(n,k n)
-our saved = h 1
+our saved = h (0+1)
 ";
 
 #[test]
@@ -198,7 +198,7 @@ our b ()=p 2",
     pub p=choose 1
 our a ()=m::p 2
 a ()",
-        &[("m::p", "'_a -> ('_a | int)"), ("a", "() -> int")],
+        &[("m::p", "'a -> 'a"), ("a", "() -> int")],
     );
 }
 
@@ -255,6 +255,29 @@ go ()";
         &[
             ("p", "list ('_a | int) -> ('_a | int)"),
             ("go", "() -> int"),
+        ],
+    );
+}
+
+#[test]
+fn waiting_handler_instantiates_the_residual_and_payload_at_each_use() {
+    let src = "act ask:
+    our get: () -> int
+act other:
+    our read: () -> int
+my h(n:int,x:[ask] _) = catch x: ask::get(), k -> h(n,k n)
+our saved = h 1
+our alias = saved
+our first ()=saved (ask::get())
+our second ()=alias (other::read())";
+    let ty = "'a [ask, 'r] -> ['r] 'a";
+    check(
+        src,
+        &[
+            ("saved", ty),
+            ("alias", ty),
+            ("first", "() -> int"),
+            ("second", "() -> [other] int"),
         ],
     );
 }

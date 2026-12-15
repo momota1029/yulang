@@ -78,6 +78,11 @@ impl Source<'_, '_> {
             }
             return Some(f);
         }
+        // A known partial value has a declaration and a fixed arity.
+        // An omitted optional argument, if any, is not a value stage.
+        if self.g.locals.contains_key(&f) && !optional {
+            return Some(self.g.positions(f, args, now, false));
+        }
         // A projection or a join need not have its producer's domain
         // yet. An explicit record always settles the plan immediately.
         if let Some(record) = self.g.record_kind(args.first()?.0)

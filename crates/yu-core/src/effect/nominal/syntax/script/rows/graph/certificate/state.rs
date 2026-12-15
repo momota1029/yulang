@@ -152,8 +152,8 @@ outer (h(ask::get()+ask::get(),2))"
             b"1\n" => true,
             _ => panic!("{src}"),
         };
-        // Partially apply the state first, then supply the computation
-        // in a separate SCC. Check both the observed exit and its row.
+        // Evaluate the initial state in the partial application so the
+        // stored proof below checks one shared row across two SCCs.
         let stored_src = format!(
             "act ask:
     our get: () -> int
@@ -163,7 +163,7 @@ our h(n: int, x: [ask] _) = catch x:
 act other:
     our read: () -> int
 our read () = other::read()
-our saved = h 2
+our saved = h (1+1)
 our invoke () = saved (ask::get()+ask::get())
 our alias = saved
 our peer () = alias (other::read())

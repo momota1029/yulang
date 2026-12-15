@@ -63,10 +63,13 @@ fn compatible_bounds_do_not_force_equal_runtime_tags() {
 }
 
 #[test]
-fn partial_results_share_later_arguments_but_separate_allocations_do_not() {
-    conflict(
-        "my keep x y z=z\nmy p=keep 1\nmy a=p true\nmy b=p false\nif a true: b 42 + 1 else: 0",
+fn partial_values_generalize_but_computed_arguments_stay_shared() {
+    let calls = "my a=p true\nmy b=p false\nif a true: b 42 + 1 else: 0";
+    assert_eq!(
+        run(&format!("my keep x y z=z\nmy p=keep 1\n{calls}")),
+        ["43"]
     );
+    conflict(&format!("my keep x y z=z\nmy p=keep (0+1)\n{calls}"));
     assert_eq!(run("my pick x y=x\nmy p=pick 1\np true + p \"a\""), ["2"]);
     assert_eq!(
         run(&format!(
@@ -99,7 +102,7 @@ fn product_projections_link_by_position_and_field_name() {
 }
 
 #[test]
-fn a_partially_applied_handler_keeps_one_weak_result_and_argument() {
+fn a_handler_generalizes_only_after_binding_value_arguments() {
     let head = "act ask:\n    our get: () -> int\nmy h(n: int, x: [ask] _) = catch x: ask::get(), k -> k n\n";
     assert_eq!(
         run(&format!("{head}if h 1 true: h 1 41 + 1 else: 0")),
@@ -109,7 +112,67 @@ fn a_partially_applied_handler_keeps_one_weak_result_and_argument() {
         run(&format!("{head}my p = h 1\np true\n41 | p")),
         ["true", "41"]
     );
+    let calls = "my q = p\nif p true: (41 | q) + 1 else: 0";
+    assert_eq!(run(&format!("{head}my p = h 1\n{calls}")), ["42"]);
+    conflict(&format!("{head}my p = h (0+1)\n{calls}"));
+}
+
+#[test]
+fn waiting_for_a_parameter_is_not_the_same_as_returning_a_function() {
+    let calls = "if p true: p 42 + 1 else: 0";
+    for value in [
+        "keep 1",
+        "keep(1)",
+        "keep []",
+        "keep (\\x -> x)",
+        "(\\x y -> y) 1",
+    ] {
+        assert_eq!(
+            run(&format!("my keep x y=y\nmy p={value}\n{calls}")),
+            ["43"]
+        );
+    }
+    for calc in ["keep (0+1)", "keep [1]", "id id", "done 1", "init {}"] {
+        conflict(&format!(
+            "my keep x y=y\nmy id x=x\nmy done x=\\y -> y\nmy init {{a=1}} x=x\nmy p={calc}\n{calls}"
+        ));
+    }
     conflict(&format!(
-        "{head}my p = h 1\nmy q = p\nif p true: (41 | q) + 1 else: 0"
+        "my id x=x\nmy w=id id\nmy apply f x=f x\nmy p=apply w\n{calls}"
     ));
+}
+
+#[test]
+fn local_partial_aliases_reopen_only_the_remaining_parameters() {
+    let program = |binding: &str| {
+        format!(
+            "my keep u v=v\nmy id x=x\nmy more a b c=c\nmy ap f x=f x\n\
+         our test x =\n    {binding}\n    if p true: p 42 + 1 else: 0\ntest 1"
+        )
+    };
+    for binding in [
+        "my p=keep 1",
+        "my p=keep(1)",
+        "my p=keep x",
+        "my p=\\t -> t",
+        "my p=(\\u v -> v) 1",
+        "my p=(\\u v -> if true: v else: v) x",
+        "my p=keep []",
+        "my partial=more 1\n    my a=partial\n    my p=a true",
+    ] {
+        assert_eq!(run(&program(binding)), ["43"], "{binding}");
+    }
+    for binding in [
+        "my p=keep (1+2)",
+        "my p=keep [1]",
+        "my p=id id",
+        "my w=id id\n    my p=ap w",
+        "my w=id id\n    my p=\\v -> w v",
+    ] {
+        assert_eq!(
+            compile(&program(binding)).err().unwrap().cause,
+            Cause::InconsistentTypes,
+            "{binding}"
+        );
+    }
 }

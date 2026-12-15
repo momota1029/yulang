@@ -60,6 +60,7 @@ pub(super) struct Graph {
     pub keyed_sites: Vec<Node>,
     list_sites: HashMap<Id, bool>,
     pub general_empty: HashSet<Id>,
+    pub locals: HashMap<Id, Rc<stored::Local>>,
     early_results: Vec<(Id, Id)>,
     pub operators: Vec<(Id, Id, Arithmetic)>,
     pub products: HashMap<Id, Product<Id>>,
@@ -492,7 +493,16 @@ impl Graph {
                 self.consume(arg, a.latent, Permission::Glob, now);
             }
         }
-        self.call_result(a.output)
+        let result = self.call_result(a.output);
+        if !self.locals.is_empty()
+            && let Some(mut template) = self.locals.remove(&f)
+        {
+            let local = Rc::make_mut(&mut template);
+            local.arguments.push((x, arg));
+            local.applied += 1;
+            self.locals.insert(result, template);
+        }
+        result
     }
 
     pub fn consume(&mut self, arg: Id, receiver: Id, mask: Permission, to: Id) {

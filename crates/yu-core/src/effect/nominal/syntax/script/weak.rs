@@ -3,6 +3,7 @@
 //! Fresh.Interval.UnionFlow.WeakCalls projects these equalities with
 //! all other constraints, before code specialization.
 use super::*;
+use crate::inference::Instantiation;
 
 #[derive(Default)]
 pub(super) struct Groups {
@@ -12,6 +13,7 @@ pub(super) struct Groups {
 }
 
 struct Position {
+    mode: Instantiation,
     first: Option<usize>,
     limit: usize,
 }
@@ -25,9 +27,17 @@ enum Projection {
 }
 
 impl Groups {
-    fn fresh(&mut self, limit: usize) -> usize {
+    pub(super) fn mode(&self, key: usize) -> Instantiation {
+        self.positions[key].mode
+    }
+
+    fn fresh(&mut self, limit: usize, mode: Instantiation) -> usize {
         let key = self.positions.len();
-        self.positions.push(Position { first: None, limit });
+        self.positions.push(Position {
+            first: None,
+            limit,
+            mode,
+        });
         key
     }
 
@@ -35,6 +45,7 @@ impl Groups {
         *self.paths.entry((key, field)).or_insert_with(|| {
             let id = self.positions.len();
             self.positions.push(Position {
+                mode: Instantiation::Shared,
                 first: None,
                 limit: self.positions[key].limit,
             });
@@ -52,7 +63,7 @@ impl Groups {
 }
 
 impl Driver<'_> {
-    pub(super) fn restrict_binding(&mut self, v: Data, body: &Node) -> Data {
+    pub(super) fn restrict_binding(&mut self, v: Data, body: &Node, env: &Env) -> Data {
         if let Data::Pending(i) = v {
             return if self.list_writers.contains_key(&i) {
                 v
@@ -66,7 +77,8 @@ impl Driver<'_> {
         if let Data::Handler(spec, Some(mut bound)) = v {
             let limit = self.effects.next_local;
             if bound.weak.is_none() {
-                Rc::make_mut(&mut bound).weak = Some(self.weak.fresh(limit));
+                Rc::make_mut(&mut bound).weak =
+                    Some(self.weak.fresh(limit, self.application_mode(env, body)));
             }
             return Data::Handler(spec, Some(bound));
         }
@@ -89,7 +101,11 @@ impl Driver<'_> {
         if value {
             v
         } else {
-            Data::Restricted(self.weak.fresh(self.effects.next_local), Rc::new(v))
+            Data::Restricted(
+                self.weak
+                    .fresh(self.effects.next_local, self.application_mode(env, body)),
+                Rc::new(v),
+            )
         }
     }
 
@@ -140,7 +156,10 @@ impl Driver<'_> {
     // A partially applied handler postpones the computation but must
     // allocate its weak input position at the same application level.
     pub(super) fn advance_weak(&mut self, key: &mut Option<usize>) -> Option<usize> {
-        let current = (*key)?;
+        let current = key.take()?;
+        if self.weak.mode(current) == Instantiation::Fresh {
+            return None;
+        }
         *key = Some(self.weak.project(current, Projection::Result));
         Some(self.weak.project(current, Projection::Argument))
     }

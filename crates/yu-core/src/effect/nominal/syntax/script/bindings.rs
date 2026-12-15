@@ -3,6 +3,17 @@ use super::*;
 
 mod dependencies;
 
+pub(super) fn free_names(node: &Node) -> impl Iterator<Item = String> + use<> {
+    let mut reads = dependencies::Reads::default();
+    reads.scan(node, "", &|_| false);
+    reads
+        .references
+        .into_iter()
+        .map(|token| token.text().to_owned())
+}
+
+pub(super) mod values;
+
 pub(super) struct Definition {
     pub inferred: std::cell::OnceCell<Arc<rows::Scheme>>,
     pub scheme: Option<poly::Scheme>,
@@ -357,8 +368,8 @@ impl Driver<'_> {
             }
         } else {
             let mut v = self.error_constructor(env, &body, result.as_ref())?;
-            v = self.restrict_binding(v, &body);
-            self.stored.bind(node, &v);
+            v = self.restrict_binding(v, &body, env);
+            self.stored.bind(node, &v, &self.weak);
             if let Some(t) = result {
                 v = self.expect(v, &t, &body)?;
             }
