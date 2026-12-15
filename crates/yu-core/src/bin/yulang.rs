@@ -10,6 +10,45 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError},
 };
 
+fn method_error(
+    e: &yu_core::effect::nominal::syntax::Diagnostic,
+    text: &str,
+    at: &str,
+) -> Option<String> {
+    use std::fmt::Write;
+
+    let location = || e.excerpt(text).unwrap_or_else(|| at.to_owned());
+    match &e.cause {
+        Cause::UnresolvedMethod(_) | Cause::MissingImpl { .. } => {
+            let message = "no role implementation satisfies this method call";
+            let mut out = format!(
+                "compile error [yulang.unresolved-method]: {message}\n{}",
+                location()
+            );
+            if let Cause::MissingImpl { receiver, .. } = &e.cause {
+                write!(out, "\n  detail: {message} for receiver {receiver}").unwrap();
+            }
+            out.push_str("\nhint: add or import an impl for the receiver type, or call a method supported by that value");
+            Some(out)
+        }
+        Cause::AmbiguousImpl { candidates, .. } => {
+            let mut out = format!(
+                "compile error [yulang.ambiguous-method]: more than one role implementation satisfies this method call\n{}",
+                location()
+            );
+            for (name, span) in candidates {
+                write!(out, "\nnote: matching impl method candidate: {name}").unwrap();
+                if let Some(line) = e.excerpt_at(text, span.clone()) {
+                    write!(out, "\n{line}").unwrap();
+                }
+            }
+            out.push_str("\nhint: make the receiver type more specific or keep only one matching impl in scope");
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 fn run() -> Result<ExitCode, String> {
     let mut args = env::args().skip(1);
     let mode = args.next();
@@ -97,11 +136,10 @@ fn run() -> Result<ExitCode, String> {
     let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
         let source = e.source.as_deref().unwrap_or(source);
         let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
-        if mode.as_deref() == Some("run") && matches!(e.cause, Cause::UnresolvedMethod(_)) {
-            let location = e.excerpt(&text).unwrap_or(at);
-            return format!(
-                "compile error [yulang.unresolved-method]: no role implementation satisfies this method call\n{location}\nhint: add or import an impl for the receiver type, or call a method supported by that value"
-            );
+        if mode.as_deref() == Some("run")
+            && let Some(message) = method_error(&e, &text, &at)
+        {
+            return message;
         }
         match e.shape {
             Some(detail) if mode.as_deref() == Some("run") => format!(

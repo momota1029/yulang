@@ -145,23 +145,73 @@ pub(super) enum Selection {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ScalarInstance {
     pub input: Base,
-    pub output: Base,
+    pub output: Option<Base>,
     pub rows: Arc<[Row]>,
-    pub methods: Vec<(String, usize)>,
+    pub methods: Vec<(MemberSite, usize)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Signature {
     pub id: u64,
     pub name: String,
-    pub output: String,
+    // Absent when each method specifies a concrete result itself.
+    pub output: Option<String>,
     pub rows: Vec<String>,
     // A unary role selects on the receiver alone. Its immutable table
     // travels with the demand when an open scheme is instantiated.
     pub unary: Option<Vec<ScalarInstance>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct MemberSite {
+    pub name: String,
+    pub range: std::ops::Range<usize>,
+}
+
+impl MemberSite {
+    pub fn read(node: &Node) -> Option<Self> {
+        let token = tokens(node).find(|t| t.kind() == K::Identifier)?;
+        let span = token.text_range();
+        Some(Self {
+            name: token.text().to_owned(),
+            range: usize::from(span.start())..usize::from(span.end()),
+        })
+    }
+}
+
 impl Signature {
+    pub fn scalar_error(
+        &self,
+        input: Base,
+        member: &MemberSite,
+        issue: Selection,
+        site: &Node,
+    ) -> Diagnostic {
+        let method = member.name.clone();
+        let cause = match issue {
+            Selection::Ambiguous => Cause::AmbiguousImpl {
+                candidates: self
+                    .unary
+                    .iter()
+                    .flatten()
+                    .filter(|d| d.input == input)
+                    .flat_map(|d| &d.methods)
+                    .filter(|(m, _)| m.name == method)
+                    .map(|(m, _)| (format!("{}.{}", self.name, method), m.range.clone()))
+                    .collect(),
+                method,
+            },
+            Selection::Missing => Cause::MissingImpl {
+                method,
+                receiver: input.name().into(),
+            },
+            Selection::Open | Selection::Conflict => Cause::InconsistentTypes,
+        };
+        let mut issue = error(site, cause);
+        issue.range = member.range.clone();
+        issue
+    }
+
     pub fn scalar_instance(&self, input: Base) -> Result<&ScalarInstance, Selection> {
         let mut matches = self.unary.iter().flatten().filter(|d| d.input == input);
         let found = matches.next().ok_or(Selection::Missing)?;
@@ -239,9 +289,11 @@ impl Catalog {
         let value = identifier(&result_type(first)?)?;
         let pos = outputs
             .iter()
-            .position(|t| identifier(t).is_ok_and(|s| s == value))
-            .ok_or_else(|| unsupported(&head))?;
-        let output = outputs.remove(pos);
+            .position(|t| identifier(t).is_ok_and(|s| s == value));
+        if pos.is_none() && key.is_some() {
+            return Err(unsupported(&head));
+        }
+        let output = pos.map(|i| outputs.remove(i));
         let rows = outputs
             .iter()
             .map(|decl| {
@@ -252,10 +304,11 @@ impl Catalog {
             })
             .collect::<Check<Vec<_>>>()?;
         let default = output
-            .first_child()
-            .map(|_| primitive(&self.aliases, &one(&output, K::TypeExpression)?))
+            .as_ref()
+            .filter(|decl| decl.first_child().is_some())
+            .map(|decl| primitive(&self.aliases, &one(decl, K::TypeExpression)?))
             .transpose()?;
-        let output = identifier(&output)?;
+        let output = output.as_ref().map(identifier).transpose()?;
         let mut methods = HashMap::new();
         for (pat, body) in members {
             let [x, field, anno] = children(
@@ -268,14 +321,22 @@ impl Catalog {
             )?;
             let sig = one(&anno, K::TypeExpression)?;
             let result = result_type(sig)?;
+            let value = identifier(&result)?;
             if body.is_some()
                 || owner.strip_prefix('\'') != Some(&identifier(&x)?)
-                || identifier(&result)? != output
+                || output.as_ref().is_some_and(|name| *name != value)
             {
                 return Err(unsupported(&pat));
             }
             let method = identifier(&field)?;
-            let declared = Contract::signature(effects, &result, &rows)?;
+            let mut declared = Contract::signature(effects, &result, &rows)?;
+            if output.is_none() {
+                declared.value = Some(
+                    self.aliases
+                        .primitive(&value)
+                        .ok_or_else(|| unsupported(&result))?,
+                );
+            }
             if methods.insert(method.clone(), declared).is_some() {
                 return Err(error(&field, Cause::Duplicate(method)));
             }

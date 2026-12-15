@@ -64,7 +64,26 @@ impl Catalog {
         node: &Node,
         effects: &effects::Catalog,
     ) -> Check<()> {
-        let (head, clauses, block) = conditions::parts(node)?;
+        // In the Y2 spelling the receiver precedes the role name.
+        // Normalize both spellings to the same scalar dictionary.
+        let (head, receiver, clauses, block) = if let Some(kind) =
+            node.last_child().map(|n| n.kind())
+            && matches!(
+                kind,
+                K::IndentedStatementBlock | K::BracedStatementBlockExpression
+            )
+            && let Ok([ty, description, block]) =
+                children(node, [K::TypeExpression, K::ImplDescription, kind])
+        {
+            let head = one(&description, K::TypeExpression)?;
+            if head.first_child().is_some() {
+                return Err(unsupported(&head));
+            }
+            (head, Some(ty), Vec::new(), block)
+        } else {
+            let (head, clauses, block) = conditions::parts(node)?;
+            (head, None, clauses, block)
+        };
         let role = identifier(&head)?;
         if self
             .roles
@@ -74,7 +93,14 @@ impl Catalog {
             if !clauses.is_empty() {
                 return Err(unsupported(node));
             }
-            return self.install_scalar(&role, &head, &block, effects);
+            let inputs = match receiver {
+                Some(ty) => (ty, None),
+                None => roles::inputs(&head)?,
+            };
+            return self.install_scalar(&role, &head, &block, effects, inputs);
+        }
+        if receiver.is_some() {
+            return Err(unsupported(node));
         }
         let mut args = head.children();
         let receiver = args
@@ -178,7 +204,7 @@ impl Catalog {
                     signature: Arc::new(Signature {
                         id: INDEX,
                         name: name.clone(),
-                        output: "value".into(),
+                        output: Some("value".into()),
                         rows: Vec::new(),
                         unary: None,
                     }),
@@ -206,6 +232,7 @@ impl Catalog {
             named,
             &conditions.rows,
         )?;
+        let out = out.ok_or_else(|| unsupported(head))?;
         let output = match &out {
             ResultType::Param(name) if conditions.values.contains_key(name) => {
                 Output::Child(conditions.values[name])
@@ -308,34 +335,40 @@ impl Role {
         statements: impl Iterator<Item = Node>,
         named: Option<Node>,
         projections: &HashMap<String, Row>,
-    ) -> Check<roles::Members<(ResultType, Vec<Row>)>> {
+    ) -> Check<roles::Members<(Option<ResultType>, Vec<Row>)>> {
         let (mut outputs, members) = roles::declarations(statements)?;
         let rows = self
             .signature
             .bind_rows(effects, head, &mut outputs, projections)?;
+        let Some(output) = &self.signature.output else {
+            if let Some(extra) = outputs.first().or(named.as_ref()) {
+                return Err(error(extra, Cause::Unknown(identifier(extra)?)));
+            }
+            return Ok(((None, rows), members));
+        };
         if let Some(extra) = outputs
             .iter()
-            .find(|t| identifier(t).is_ok_and(|name| name != self.signature.output))
+            .find(|t| identifier(t).is_ok_and(|name| &name != output))
         {
             return Err(error(extra, Cause::Unknown(identifier(extra)?)));
         }
         let decl = outputs.pop();
         if named.is_some() && decl.is_some() {
-            return Err(error(head, Cause::Duplicate(self.signature.output.clone())));
+            return Err(error(head, Cause::Duplicate(output.clone())));
         }
         let out = if let Some(ty) = named.or(decl) {
             let label = identifier(&ty)?;
-            if label != self.signature.output {
+            if &label != output {
                 return Err(error(&ty, Cause::Unknown(label)));
             }
             result_type(aliases, &one(&ty, K::TypeExpression)?)?
         } else {
             ResultType::Atom(
                 self.default
-                    .ok_or_else(|| error(head, Cause::Unknown(self.signature.output.clone())))?,
+                    .ok_or_else(|| error(head, Cause::Unknown(output.clone())))?,
             )
         };
-        Ok(((out, rows), members))
+        Ok(((Some(out), rows), members))
     }
 }
 
@@ -346,9 +379,9 @@ impl Catalog {
         head: &Node,
         block: &Node,
         effects: &effects::Catalog,
+        (ty, named): (Node, Option<Node>),
     ) -> Check<()> {
         let role = self.roles.get_mut(name).unwrap();
-        let (ty, named) = roles::inputs(head)?;
         let input = primitive(&self.aliases, &ty)?;
         let ((out, rows), members) = role.answers(
             &self.aliases,
@@ -358,10 +391,12 @@ impl Catalog {
             named,
             &HashMap::new(),
         )?;
-        let ResultType::Atom(output) = out else {
-            return Err(unsupported(head));
+        let output = match out {
+            Some(ResultType::Atom(base)) => Some(base),
+            Some(ResultType::Param(_)) => return Err(unsupported(head)),
+            None => None,
         };
-        let mut methods = Vec::new();
+        let mut methods: Vec<(MemberSite, usize)> = Vec::new();
         for (pat, rhs) in members {
             let [this, method] = children(&pat, [K::IdentifierPattern, K::PatternFieldTail])?;
             let receiver = identifier(&this)?;
@@ -373,16 +408,18 @@ impl Catalog {
                 .methods
                 .get(&label)
                 .ok_or_else(|| error(&method, Cause::Unknown(label.clone())))?;
-            if methods.iter().any(|(m, _)| m == &label) {
+            if methods.iter().any(|(m, _)| m.name == label) {
                 return Err(error(&method, Cause::Duplicate(label)));
             }
-            methods.push((label, self.bodies.len()));
+            let site = MemberSite::read(&method).ok_or_else(|| unsupported(&method))?;
+            methods.push((site, self.bodies.len()));
+            let result = declared.value.or(output).ok_or_else(|| unsupported(head))?;
             self.bodies.push(Rc::new(Body {
                 owner: identifier(&ty)?,
                 receiver,
                 argument: "_".into(),
                 input: Input::Receiver(input),
-                output: Output::Direct(Column::Fixed(output)),
+                output: Output::Direct(Column::Fixed(result)),
                 needs: Arc::default(),
                 projected: Vec::new(),
                 declared: declared.bound(&rows),

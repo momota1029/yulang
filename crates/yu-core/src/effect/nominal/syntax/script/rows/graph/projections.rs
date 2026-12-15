@@ -167,6 +167,7 @@ impl Graph {
             {
                 use attached::evidence::{self, InputKey, ValueOf};
                 let key_of = |port| self.input_key(port, &inputs);
+                let mut scalar = None;
                 let selected = if let Some(role) = selector.unary() {
                     // The sole input is the receiver. Neither its upper
                     // bound nor an expected result can select an instance.
@@ -177,12 +178,9 @@ impl Graph {
                             let InputKey::Fixed(base) = input else {
                                 return Err(attached::Selection::Open);
                             };
+                            scalar = Some(base);
                             let instance = role.scalar_instance(base)?;
-                            Ok(evidence::Answer {
-                                value: ValueOf::Fixed(instance.output),
-                                height: 0,
-                                rows: instance.rows.clone(),
-                            })
+                            Ok((instance.output.map(ValueOf::Fixed), instance.rows.clone()))
                         })
                     }
                 } else {
@@ -203,15 +201,15 @@ impl Graph {
                         if let InputKey::Fixed(base) = key {
                             self.record_prerequisite(source, role, base, &answer);
                         }
-                        Ok(answer)
+                        Ok((Some(answer.value), answer.rows))
                     })
                 };
                 match selected {
-                    Ok(answer) => {
+                    Ok((value, rows)) => {
                         for &(slot, row) in &selector.rows {
-                            self.offer(row, &answer.rows[slot]);
+                            self.offer(row, &rows[slot]);
                         }
-                        picked.push((answer.value, item));
+                        picked.push((value, item));
                         continue;
                     }
                     Err(attached::Selection::Open) => (),
@@ -220,8 +218,15 @@ impl Graph {
                             .declaration
                             .as_ref()
                             .map_or("Index", |r| r.name.as_str());
-                        self.selection_error
-                            .get_or_insert_with(|| (name.into(), issue));
+                        self.selection_error.get_or_insert_with(|| {
+                            if let (Some(base), Some(role), Some(member)) =
+                                (scalar, &selector.declaration, &selector.member)
+                            {
+                                SelectionError::Scalar(role.clone(), base, member.clone(), issue)
+                            } else {
+                                SelectionError::Role(name.into(), issue)
+                            }
+                        });
                     }
                 }
             }
@@ -231,6 +236,9 @@ impl Graph {
         let mut structural = false;
         for (column, item) in picked {
             use attached::evidence::ValueOf;
+            let Some(column) = column else {
+                continue;
+            };
             match column {
                 ValueOf::Input(actual) => {
                     structural |= !self.leaf(actual) || !self.leaf(item);

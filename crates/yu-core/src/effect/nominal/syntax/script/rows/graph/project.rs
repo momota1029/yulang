@@ -501,6 +501,7 @@ impl Boundary {
                     return None;
                 };
                 Some(IndexKey {
+                    member: selector.member.clone(),
                     declaration: selector.declaration.clone(),
                     rows: selector.rows.clone(),
                     vars,

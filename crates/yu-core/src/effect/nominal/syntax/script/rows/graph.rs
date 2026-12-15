@@ -105,7 +105,7 @@ pub(super) struct Graph {
     pub indexed_writes: Vec<(Id, Id, Id)>,
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
-    pub selection_error: Option<(String, attached::Selection)>,
+    pub selection_error: Option<SelectionError>,
     pub displays: Vec<(Id, Formatting)>,
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,

@@ -106,3 +106,39 @@ fn a_missing_display_instance_highlights_the_method_name() {
     assert!(ok.status.success());
     assert_eq!(ok.stdout, b"run roots [(7, \"42\")]\n");
 }
+
+#[test]
+fn role_diagnostics_show_the_receiver_or_the_matching_declarations() {
+    let role = "role R 'a:\n    our a.foo: int\n";
+    let run = |source: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_yulang"))
+            .args(["run", "-e", source])
+            .output()
+            .unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let missing = run(&format!("{role}\n1.foo"));
+    assert!(missing.contains("[yulang.unresolved-method]"), "{missing}");
+    assert!(missing.contains("for receiver int"), "{missing}");
+    let ambiguous = run(&format!(
+        "{role}\nimpl int: R:\n    our x.foo = 1\n\nimpl int: R:\n    our x.foo = 2\n\n1.foo"
+    ));
+    assert!(
+        ambiguous.contains("[yulang.ambiguous-method]"),
+        "{ambiguous}"
+    );
+    assert_eq!(ambiguous.matches("candidate: R.foo").count(), 2);
+    let positions: Vec<_> = ambiguous
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("--> "))
+        .collect();
+    assert_eq!(
+        positions,
+        [
+            "line 10, column 3",
+            "line 5, column 11",
+            "line 8, column 11"
+        ]
+    );
+}

@@ -84,18 +84,16 @@ impl Driver<'_> {
             .ok_or_else(|| unsupported(site))?;
         let input = value.upper_tag().ok_or_else(|| mismatch(site))?;
         let instance = signature.scalar_instance(input).map_err(|err| {
-            error(
-                site,
-                match err {
-                    Selection::Ambiguous => Cause::Ambiguous(method.to_owned()),
-                    _ => Cause::Unknown(method.to_owned()),
-                },
-            )
+            if let Some(member) = MemberSite::read(site) {
+                signature.scalar_error(input, &member, err, site)
+            } else {
+                unsupported(site)
+            }
         })?;
         let (_, id) = instance
             .methods
             .iter()
-            .find(|(label, _)| label == method)
+            .find(|(label, _)| label.name == method)
             .ok_or_else(|| unsupported(site))?;
         let body = self.attached.bodies[*id].clone();
         let reenter = matches!(self.check_method_body(&body)?, Calls::MayReenter);

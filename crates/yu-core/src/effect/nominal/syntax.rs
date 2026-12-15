@@ -74,6 +74,14 @@ pub enum Cause {
     Duplicate(String),
     Ambiguous(String),
     UnresolvedMethod(String),
+    MissingImpl {
+        method: String,
+        receiver: String,
+    },
+    AmbiguousImpl {
+        method: String,
+        candidates: Vec<(String, Range<usize>)>,
+    },
     Unknown(String),
     UnsatisfiedDerive {
         role: Box<str>,
@@ -216,10 +224,15 @@ fn source_span(source: &str, offset: usize, end: usize) -> String {
 impl Diagnostic {
     /// Render the original line for an entry-file diagnostic.
     pub fn excerpt(&self, text: &str) -> Option<String> {
-        if self.source.is_some() || text.get(self.range.clone()).is_none() {
+        self.excerpt_at(text, self.range.clone())
+    }
+
+    /// Render a related location in the same entry file as this diagnostic.
+    pub fn excerpt_at(&self, text: &str, range: Range<usize>) -> Option<String> {
+        if self.source.is_some() || text.get(range.clone()).is_none() {
             return None;
         }
-        Some(source_span(text, self.range.start, self.range.end))
+        Some(source_span(text, range.start, range.end))
     }
 }
 

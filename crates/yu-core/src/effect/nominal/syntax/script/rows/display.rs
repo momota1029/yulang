@@ -76,34 +76,50 @@ impl fmt::Display for Scheme {
                 Some(t) => names.ty(t),
                 None => names.ty(&Ty::Output(demand.inputs.clone(), Bound::default())),
             };
+            let mut has_value = true;
             if let Some(key) = &demand.key {
                 let arg = Ty::Output(key.vars.clone(), key.lower);
                 let (role, output) = key
                     .declaration
                     .as_ref()
-                    .map_or(("Index", "value"), |d| (d.name.as_str(), d.output.as_str()));
+                    .map_or(("Index", Some("value")), |d| {
+                        (d.name.as_str(), d.output.as_deref())
+                    });
                 if key
                     .declaration
                     .as_ref()
                     .is_some_and(|role| role.unary.is_some())
                 {
-                    write!(f, "{receiver}: {role}({output} = ")?;
+                    write!(f, "{receiver}: {role}")?;
+                    if output.is_none() && key.rows.is_empty() {
+                        continue;
+                    }
+                    f.write_str("(")?;
                 } else if matches!(demand.receiver.as_deref(),Some(Ty::Enum(h,_)) if h.layout.as_ref().is_some_and(|l|l.arity>0))
                 {
-                    write!(f, "{role}({receiver}, {}, {output} = ", names.ty(&arg))?;
+                    write!(f, "{role}({receiver}, {}, ", names.ty(&arg))?;
                 } else {
-                    write!(f, "{receiver}: {role}({}, {output} = ", names.ty(&arg))?;
+                    write!(f, "{receiver}: {role}({}, ", names.ty(&arg))?;
+                }
+                has_value = output.is_some();
+                if let Some(output) = output {
+                    write!(f, "{output} = ")?;
                 }
             } else {
                 write!(f, "{receiver}: Fold(item = ")?;
             }
-            f.write_str(&names.ty(&Ty::Input(demand.item, demand.upper)))?;
+            if has_value {
+                f.write_str(&names.ty(&Ty::Input(demand.item, demand.upper)))?;
+            }
             if let Some(key) = &demand.key
                 && let Some(role) = &key.declaration
             {
-                for group in key.rows.chunk_by(|a, b| a.0 == b.0) {
+                for (i, group) in key.rows.chunk_by(|a, b| a.0 == b.0).enumerate() {
                     let (slot, id) = group[0];
-                    write!(f, ", {} = {}", role.rows[slot], names.tail(id))?;
+                    if has_value || i != 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{} = {}", role.rows[slot], names.tail(id))?;
                 }
             }
             f.write_str(")")?;

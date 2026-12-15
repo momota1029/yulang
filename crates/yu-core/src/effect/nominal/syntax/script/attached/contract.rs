@@ -5,6 +5,7 @@ use rows::Operation;
 
 #[derive(Default)]
 pub(in super::super) struct Contract {
+    pub value: Option<Base>,
     pub fixed: Vec<Operation>,
     pub slots: Vec<usize>,
 }

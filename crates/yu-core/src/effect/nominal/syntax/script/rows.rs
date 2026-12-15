@@ -178,6 +178,7 @@ struct Element {
 
 #[derive(Debug, Default)]
 struct IndexKey {
+    member: Option<Arc<attached::MemberSite>>,
     declaration: Option<Arc<attached::Signature>>,
     rows: Vec<(usize, Id)>,
     vars: Vec<Id>,
@@ -186,12 +187,44 @@ struct IndexKey {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Selector {
+    member: Option<Arc<attached::MemberSite>>,
     port: Id,
     // Each method occurrence has a separate origin for handler subtraction.
     // Equal slots in the same demand read the same dictionary entry.
     rows: Vec<(usize, Id)>,
     // None denotes the built-in Index contract.
     declaration: Option<Arc<attached::Signature>>,
+}
+
+#[derive(Clone)]
+enum SelectionError {
+    Role(String, attached::Selection),
+    Scalar(
+        Arc<attached::Signature>,
+        Base,
+        Arc<attached::MemberSite>,
+        attached::Selection,
+    ),
+}
+
+impl SelectionError {
+    fn diagnostic(self, site: &Node) -> Diagnostic {
+        match self {
+            Self::Scalar(role, base, member, issue) => {
+                role.scalar_error(base, &member, issue, site)
+            }
+            Self::Role(name, issue) => error(
+                site,
+                match issue {
+                    attached::Selection::Missing => Cause::Unknown(name),
+                    attached::Selection::Conflict | attached::Selection::Open => {
+                        Cause::InconsistentTypes
+                    }
+                    attached::Selection::Ambiguous => Cause::Ambiguous(name),
+                },
+            ),
+        }
+    }
 }
 
 impl Selector {
@@ -563,6 +596,7 @@ impl Scheme {
                 None => instance.join(g, &demand.inputs),
             };
             let key = demand.key.as_ref().map(|k| Selector {
+                member: k.member.clone(),
                 declaration: k.declaration.clone(),
                 rows: k
                     .rows

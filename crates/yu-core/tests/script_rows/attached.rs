@@ -272,3 +272,114 @@ fn a_result_annotation_cannot_supply_or_choose_a_unary_dictionary() {
         assert!(lib.compile_script(src.into()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn concrete_results_are_method_types_and_the_dictionary_stays_open() {
+    let src = "role Measure 'a:
+    our a.score: int
+    our a.active: bool
+impl int: Measure:
+    our x.score = x + 2
+    our x.active = x == 2
+impl Measure bool:
+    our x.score = if x: 4 else: 5
+    our x.active = x
+our measure x = (x.score, x.active)
+measure 2
+measure false";
+    check(src, &[("measure", "'a -> (int, bool) where 'a: Measure")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(4, true)", "(5, false)"]
+    );
+    let unused = src.split_once("our measure").unwrap().0;
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        unused.replace("x + 2", "false"),
+        unused.replace("    our x.active = x == 2\n", ""),
+        unused.replace("x.active = x == 2", "x.other = x == 2"),
+    ] {
+        assert!(lib.compile_script(bad.into()).is_err());
+    }
+}
+
+#[test]
+fn a_concrete_result_can_still_have_an_associated_row() {
+    let src = "act ask:
+    our get: () -> int
+role Read 'a:
+    type effects
+    our a.read: [effects] int
+impl int: Read:
+    type effects = [ask]
+    our x.read = ask::get()
+impl Read bool:
+    type effects = []
+    our x.read = if x: 3 else: 4
+our read x = x.read
+our num () = read 1
+our pure () = read true
+catch num(): ask::get(), k -> k 42
+pure()";
+    check(
+        src,
+        &[
+            ("read", "'a -> ['e] int where 'a: Read(effects = 'e)"),
+            ("num", "() -> [ask] int"),
+            ("pure", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["42", "3"]);
+    let bad = src.replace("type effects = [ask]", "type effects = []");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn failed_receiver_selection_points_to_the_method_and_only_matching_impls() {
+    let prelude = Prelude::standard().unwrap();
+    let role = "role Measure 'a:
+    our a.score: int
+impl bool: Measure { our b.score = 9 }";
+    for call in [
+        "1.score",
+        "our bad () = 1.score",
+        "our read x = x.score\nour bad () = read 1",
+    ] {
+        let src = format!("{role}\n{call}");
+        let err = prelude.compile_script(src.as_str().into()).err().unwrap();
+        assert_eq!(&src[err.range], "score");
+        assert_eq!(
+            err.cause,
+            Cause::MissingImpl {
+                method: "score".into(),
+                receiver: "int".into(),
+            }
+        );
+    }
+
+    let entries = "impl Measure int:
+    our x.score = 1
+impl int: Measure:
+    our y.score = 2";
+    let src = format!("{role}\n{entries}\n1.score");
+    let err = prelude.compile_script(src.as_str().into()).err().unwrap();
+    let sites = ["x.score", "y.score"].map(|text| {
+        let start = src.find(text).unwrap() + 2;
+        ("Measure.score".to_owned(), start..start + "score".len())
+    });
+    assert_eq!(err.range, src.rfind("score").unwrap()..src.len());
+    assert_eq!(
+        err.cause,
+        Cause::AmbiguousImpl {
+            method: "score".into(),
+            candidates: sites.into(),
+        }
+    );
+    let selected = format!("{role}\n{entries}\ntrue.score");
+    assert_eq!(compile(&selected).run(&mut Vec::new(), 128).unwrap(), ["9"]);
+}

@@ -230,7 +230,7 @@ impl Conditions {
                 return Err(error(&arg, Cause::Duplicate(label)));
             }
             let t = one(&arg, K::TypeExpression)?;
-            if label == role.output {
+            if role.output.as_ref() == Some(&label) {
                 match result_type(&catalog.aliases, &t)? {
                     ResultType::Atom(base) => {
                         meet_value(&mut self.needs[index].upper, base)

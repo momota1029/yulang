@@ -79,9 +79,22 @@ impl Dot {
         g: &mut Graph,
         signature: Option<(&Arc<attached::Signature>, &attached::Contract)>,
     ) {
-        let (key, item, latent) = if signature.is_some_and(|(role, _)| role.unary.is_some()) {
+        let mut member = None;
+        let (key, item, latent) = if let Some((role, contract)) = signature
+            && role.unary.is_some()
+        {
+            member = attached::MemberSite::read(&self.node).map(Arc::new);
             g.include(self.action, self.now);
-            (self.value, self.result, self.now)
+            // A concrete result belongs to the method signature even
+            // while the receiver dictionary is still open. Its demand
+            // has no associated value to constrain or share.
+            let item = if let Some(value) = contract.value {
+                g.supply(self.result, Bound::scalar(value));
+                g.port()
+            } else {
+                self.result
+            };
+            (self.value, item, self.now)
         } else if let Some((key, row)) = self.index {
             if let Some(row) = row {
                 g.include(row, self.now);
@@ -111,6 +124,7 @@ impl Dot {
         g.elements.push((
             self.value,
             Some(Selector {
+                member,
                 port: key,
                 declaration,
                 rows,

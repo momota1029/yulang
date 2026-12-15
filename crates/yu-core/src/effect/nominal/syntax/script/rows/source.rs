@@ -168,6 +168,12 @@ impl Driver<'_> {
         if let Some(err) = schedule.invalid {
             return Err(err);
         }
+        if let Some(issue) = g
+            .selection_error
+            .take_if(|e| matches!(e, SelectionError::Scalar(..)))
+        {
+            return Err(self.locate(&root, issue.diagnostic(&root)));
+        }
         if cast.is_some() {
             if valid.is_none() {
                 return Err(unsupported(&root));
@@ -400,7 +406,17 @@ fn solve_component(
         g.body_result(out, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
-    if !handler::resolve(d, &locals, g, dots, schedule)? {
+    let valid = handler::resolve(d, &locals, g, dots, schedule)?;
+    // A failed scalar dictionary also fails the generic element shape
+    // check. Prefer the actual selection evidence in that case.
+    if let Some(issue) = g
+        .selection_error
+        .take_if(|e| valid || matches!(e, SelectionError::Scalar(..)))
+    {
+        let site = &fs[0].body;
+        return Some(Err(d.locate(site, issue.diagnostic(site))));
+    }
+    if !valid {
         let site = &fs[0].body;
         // Report a closed recursive entry at its declaration, with the
         // same diagnostic as the branch image checker.
@@ -419,15 +435,6 @@ fn solve_component(
         return Some(Err(d.locate(site, issue)));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.
-    if let Some((name, issue)) = g.selection_error.take() {
-        let site = &fs[0].body;
-        let cause = match issue {
-            attached::Selection::Missing => Cause::Unknown(name),
-            attached::Selection::Conflict | attached::Selection::Open => Cause::InconsistentTypes,
-            attached::Selection::Ambiguous => Cause::Ambiguous(name),
-        };
-        return Some(Err(d.locate(site, error(site, cause))));
-    }
     let mut conversions = HashMap::new();
     for (now, row, allowed, mut lifts) in checks {
         let catalog = &d.effects.catalog;
