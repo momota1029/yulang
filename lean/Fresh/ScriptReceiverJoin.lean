@@ -94,4 +94,43 @@ theorem dispatch {r s cs code g ops t} {bit : Bool} {x y z : Receiver}
       Warranted r s cs code g (if bit then x else y) ops t := by
   rw [(exact bit x y z).mp joined |>.2,RowEq.Dispatch.exact]
 
+
+-- Only a common representation licenses reading the result as that
+-- representation. A common upper bound can still choose a dictionary.
+inductive Tag where
+  | exact (b : Base)
+  | upper (b : Option Base)
+
+def Tag.bound : Tag → Option Base
+  | .exact b => some b
+  | .upper b => b
+
+def Tag.combine (x y : Tag) : Tag :=
+  match x,y with
+  | .exact a, .exact b =>
+    if a = b then .exact a else .upper (widen a b)
+  | _,_ => .upper (do widen (← x.bound) (← y.bound))
+
+theorem Tag.equal {x y : Tag} {b : Base} :
+    x.combine y = .exact b ↔ x = .exact b ∧ y = .exact b := by
+  cases x <;> cases y <;> simp [combine]
+  split
+  · rename_i h
+    simp [h]
+  · rename_i h
+    exact ⟨fun e => (nomatch e),fun p => (h (p.1.trans p.2.symm)).elim⟩
+
+theorem Tag.column {xs ys : List Base} {x y : Tag} {a b c : Base}
+    (left : x.bound = some a) (right : y.bound = some b)
+    (l : ColumnJoin xs a) (r : ColumnJoin ys b) :
+    (x.combine y).bound = some c ↔ ColumnJoin (xs ++ ys) c := by
+  rw [← ReceiverJoin.column l r]
+  cases x <;> cases y <;> simp only [combine,bound,Option.some.injEq] at *
+  · subst_vars
+    rename_i x y
+    by_cases h : x = y
+    · subst y; simp [widen,Base.refl]
+    · simp [h]
+  all_goals simp [left,right]
+
 end Fresh.Effect.ScriptRows.Prerequisites.ReceiverJoin

@@ -466,7 +466,7 @@ impl Driver<'_> {
                 return Ok(());
             }
             Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i), _) => {
-                Port::Scalar(*i - 1)
+                Port::Scalar(*i - 1, ScalarTag::Upper(None))
             }
             Data::Sequence(i) => Port::Sequence(*i),
             Data::Pending(i) => Port::Pending(*i),

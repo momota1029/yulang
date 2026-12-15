@@ -75,6 +75,13 @@ impl Data {
     pub(super) fn literal(v: Value) -> Self {
         Self::Scalar(v.kind(), Expr::Literal(v))
     }
+    pub(super) fn scalar_tag(&self) -> registers::ScalarTag {
+        match self {
+            Self::Scalar(b, _) => registers::ScalarTag::Exact(*b),
+            _ => registers::ScalarTag::Upper(self.upper_tag()),
+        }
+    }
+
     pub(super) fn upper_tag(&self) -> Option<Base> {
         match self {
             Self::Scalar(b, _) => Some(*b),

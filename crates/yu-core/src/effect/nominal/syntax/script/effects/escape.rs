@@ -3,6 +3,8 @@
 use super::*;
 use crate::recursive::branch::handlers::{Closing, Source};
 
+mod records;
+
 #[derive(Clone)]
 pub(super) struct Alternative {
     pub(super) tag: usize,
@@ -90,7 +92,26 @@ impl Driver<'_> {
 
     pub(super) fn close_value(&mut self, mut value: Data, site: &Node) -> Check<Port> {
         let symbol = matches!(value, Data::Symbol(..));
+        #[cfg(test)]
+        let before = if matches!(value, Data::Record(Some(_), _)) {
+            self.attached.recipe(&value)
+        } else {
+            None
+        };
         let layout = Self::capture_layout(&mut value, site)?;
+        #[cfg(test)]
+        if let Some(before) = before {
+            self.report_packet(before, &value, &layout);
+        }
+        let to = self.pack_value(value, layout);
+        Ok(if symbol {
+            Port::Variant(to)
+        } else {
+            Port::Closure(to)
+        })
+    }
+
+    fn pack_value(&mut self, value: Data, layout: Vec<Source>) -> usize {
         let to = self.opaque(Kind::Closure);
         let tag = self.steps.len();
         self.emit_control(Control::Closing(Closing::Pack { layout, to }));
@@ -102,11 +123,7 @@ impl Driver<'_> {
                 body: value,
             }]),
         );
-        Ok(if symbol {
-            Port::Variant(to)
-        } else {
-            Port::Closure(to)
-        })
+        to
     }
 
     pub(super) fn copy_closure(&mut self, from: usize, site: &Node) -> Check<usize> {
@@ -375,7 +392,9 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
                 relocate(item, site, map)?;
             }
         }
-        Data::Record(_, fields) => relocate_fields(Rc::make_mut(fields), site, map)?,
+        Data::Record(_, fields) => {
+            *fields = records::rewrite(fields, |v| relocate(v, site, map))?;
+        }
         Data::Optional(pair) => {
             let (present, value) = Rc::make_mut(pair);
             relocate(present, site, map)?;
@@ -406,6 +425,12 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
 }
 
 fn relocate_expr(expr: &mut Expr, site: &Node, map: &mut impl FnMut(Source) -> usize) -> Check<()> {
+    // A repeated type parameter can leave a pure numeric conversion
+    // around a captured register. Relocate the register, keep the cast.
+    let mut expr = expr;
+    while let Expr::Ascribe(_, inner) = expr {
+        expr = inner;
+    }
     match expr {
         Expr::Read(i) => *i = map(Source::Cell(*i - 1)) + 1,
         Expr::Literal(_) => (),

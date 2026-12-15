@@ -546,6 +546,7 @@ impl Prelude {
                 table,
                 queries: d.prerequisite_reports,
                 calls: d.dictionary_calls,
+                packets: d.effects.packets,
             });
         }
         Ok(script)

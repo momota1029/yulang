@@ -4,6 +4,43 @@ use super::*;
 
 mod nominal;
 
+// ScriptReceiverJoin.Tag. An upper bound is enough for dictionary selection.
+// Only an exact representation can be used without a conversion.
+#[derive(Clone, Copy)]
+pub(super) enum ScalarTag {
+    Exact(Base),
+    Upper(Option<Base>),
+}
+
+impl ScalarTag {
+    fn bound(self) -> Option<Base> {
+        match self {
+            Self::Exact(b) => Some(b),
+            Self::Upper(b) => b,
+        }
+    }
+
+    pub(super) fn join(self, other: Self) -> Self {
+        if let (Self::Exact(a), Self::Exact(b)) = (self, other)
+            && a == b
+        {
+            return self;
+        }
+        Self::Upper(
+            self.bound()
+                .zip(other.bound())
+                .and_then(|(a, b)| Union::atom(a).join(Union::atom(b)).canonical().sole_atom()),
+        )
+    }
+
+    pub(super) fn data(self, expr: Expr) -> Data {
+        match self {
+            Self::Exact(b) => Data::Scalar(b, expr),
+            Self::Upper(b) => Data::Inferred(expr, b),
+        }
+    }
+}
+
 impl Driver<'_> {
     // A branch or a handler return may supply different keys on each
     // path. Only keys present on both sides need a payload join.
@@ -148,9 +185,9 @@ impl Driver<'_> {
             (x, y) => {
                 let x = self.scalar_input(x, site);
                 let y = self.scalar_input(y, site);
-                let bounds = x.upper_tag().zip(y.upper_tag());
-                let (a, left) = x.scalar(site)?;
-                let (b, right) = y.scalar(site)?;
+                let tag = x.scalar_tag().join(y.scalar_tag());
+                let (_, left) = x.scalar(site)?;
+                let (_, right) = y.scalar(site)?;
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
                 };
@@ -159,15 +196,7 @@ impl Driver<'_> {
                     Box::new(left),
                     Box::new(right),
                 );
-                Ok(match (a, b) {
-                    (Some(a), Some(b)) if a == b => self.store(a, expr),
-                    _ => {
-                        let joined = bounds.and_then(|(a, b)| {
-                            Union::atom(a).join(Union::atom(b)).canonical().sole_atom()
-                        });
-                        Data::Inferred(self.push(expr, Event::Private), joined)
-                    }
-                })
+                Ok(tag.data(self.push(expr, Event::Private)))
             }
         }
     }

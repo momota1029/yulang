@@ -1,0 +1,32 @@
+def recipes : ReceiverPort.Table := fun tag =>
+  if tag = normalTag then some normalStored
+  else if tag = armTag then some armStored else none
+
+-- Check the actual branch expressions on the rebased Open destinations.
+-- Reads outside the chosen window have no value.
+def reopened (values : Nat → Int) : Option Receiver :=
+  eval (fun i => if i < first then none else fetch (selected values) (i - first)) (joined hitFlag)
+
+theorem restoredJoin (values : Nat → Int) :
+    reopened values = unpack recipes (selected values) ∧
+    reopened values = eval (fun i => some (values i)) source := by
+  exact ⟨rfl,rfl⟩
+
+def replay : Option (List Key × Int) := do
+  let recv ← reopened env
+  observe (registry t8) (slots t8) (conditions t8) (bodies t8)
+    requested8 recv arg8 1 get8 4 5
+
+theorem vm : replay = some ([operation], answer) := by decide +kernel
+
+theorem evidence : Ready recipes (registry t8) (slots t8) (conditions t8) (bodies t8)
+    requested8 [operation] (selected env) := by
+  have h := vm
+  unfold replay at h
+  obtain ⟨u,hu,ok⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨t,sel,_⟩ := (observed ok).2
+  exact ⟨t, by rw [← (restoredJoin env).1,hu,Option.bind_some]; exact RowEq.Dispatch.exact.mpr sel⟩
+
+#print axioms restoredJoin
+#print axioms vm
+#print axioms evidence

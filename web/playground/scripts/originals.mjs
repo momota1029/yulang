@@ -838,6 +838,14 @@ checkCurrent(keyedSource, ["1", "13", "13", "11", "17"], [
 assert.equal(JSON.parse(playground.run(
   keyedSource.replace("x.inner.pick x.key", "x.inner.pick(i)"))).error?.message,
   "InconsistentTypes");
+// Both the normal return and each reinstallation return a receiver.
+// Initially the inner value and key share the same source register.
+const recursiveReceiver = keyedSource.split("our at x k=")[0] + `my h (a:[b] _) = catch a:
+    b::get(), k -> {my p=h (k 3); keyed {key:p.key+1, inner:p.inner}}
+    x -> keyed {key:x,inner:cell {v:x}}
+our read ()=(h (b::get()+b::get())).pick 1
+catch read (): a::get(), k -> k 4 + k 5`;
+checkCurrent(recursiveReceiver, ["37"], [["read", "() -> [a] int"]]);
 // A mixed numeric join keeps its static key at the dictionary boundary.
 const numericKey = `act a:
     our get: () -> int
@@ -865,6 +873,13 @@ our read b=(keyed {key:(if b: 3 else: 4.0),inner:cell {v:7}}).pick 1
 (catch read true: b::get(), k -> k 4 + k 5)
 (catch read false: b::get(), k -> k 4 + k 5)`;
 checkCurrent(numericKey, ["29.0", "31.0"], [["read", "bool -> [b] float"]]);
+const returnedKey = numericKey.split("our read b=")[0] + `my value flag=catch (if flag: b::get() else: 6):
+    b::get(), k -> keyed {key:3,inner:cell {v:7}}
+    x -> keyed {key:1.5,inner:cell {v:2}}
+our read flag=(value flag).pick 1
+(catch read true: b::get(), k -> k 4 + k 5)
+(catch read false: b::get(), k -> k 4 + k 5)`;
+checkCurrent(returnedKey, ["29.0", "16.0"], [["read", "bool -> [b] float"]]);
 // §6.1 explicitly records a dictionary's result row in Y3.
 const associatedSource = `act ask:
     our get: () -> bool

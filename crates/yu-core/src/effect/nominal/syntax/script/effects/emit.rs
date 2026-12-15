@@ -132,16 +132,17 @@ impl Driver<'_> {
         };
         let mut raw = match spec.ty {
             Some(ty) => self.typed_port(value, ty, site)?,
+            None if spec.values.is_empty() => self.return_port(&spec, value, site)?,
             None => self.port(value, site)?,
         };
         // A pending computation writes its result back to the Yield
         // slot. Never overwrite a captured register outside the action.
-        if let Port::Scalar(i) = raw
+        if let Port::Scalar(i, tag) = raw
             && i < first
             && !spec.operations.is_empty()
         {
             self.push(Expr::Read(i + 1), Event::Private);
-            raw = Port::Scalar(self.cells.len() - 1);
+            raw = Port::Scalar(self.cells.len() - 1, tag);
         }
         self.note_late_operations(owner, &spec, start);
         self.effects.active.pop();
@@ -182,7 +183,7 @@ impl Driver<'_> {
                     return Err(unsupported(site));
                 };
                 let value = self.expr(&mut env, body)?;
-                let source = self.port(value, body)?;
+                let source = self.return_port(&spec, value, body)?;
                 self.finish_arm(owner, source, &mut results);
                 for jump in miss {
                     self.patch(jump);
@@ -343,14 +344,14 @@ impl Driver<'_> {
             } else {
                 value
             };
-            let source = self.port(value, site)?;
+            let source = self.return_port(&spec, value, site)?;
             // Keep all symbol and closure alternatives for subsequent
             // pattern checks. A scalar and a product have no common VM
             // slot. A disjoint return from an unreachable operation
             // needs no such slot. Late recursive sends are in action.
             let disjoint = matches!(
                 (wrapped, source),
-                (Port::Product(_), Port::Scalar(_)) | (Port::Scalar(_), Port::Product(_))
+                (Port::Product(_), Port::Scalar(_, _)) | (Port::Scalar(_, _), Port::Product(_))
             );
             if disjoint
                 && !action
@@ -471,6 +472,7 @@ impl Driver<'_> {
             return self.join_closures(values, site);
         }
         let mut kind = *first;
+        let mut joined = first.scalar_tag();
         let mut slots = Vec::with_capacity(values.len());
         let first = first.slot().ok_or_else(|| mismatch(site))?;
         for &p in values {
@@ -481,9 +483,15 @@ impl Driver<'_> {
             if matches!(kind, Port::Pending(_)) {
                 kind = p;
             }
+            if !slots.is_empty() {
+                joined = joined.join(p.scalar_tag());
+            }
             slots.push(slot);
         }
         let out = self.copy_port(kind, super::super::lists::center(&slots));
+        if let Port::Scalar(i, _) = out {
+            return Ok(Port::Scalar(i, joined));
+        }
         if let Port::Sequence(to) | Port::Pending(to) = out {
             let source = kind.slot();
             self.list_links.extend(

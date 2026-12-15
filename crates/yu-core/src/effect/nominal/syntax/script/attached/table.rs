@@ -2,11 +2,20 @@
 //! identities, not source names. Encode n parameters as a right-nested
 //! tuple so the Where kernel checks the full ordered list of inputs.
 use super::*;
+use crate::recursive::branch::handlers::Source;
 
 pub(in super::super) struct Report {
     pub table: String,
     pub queries: Vec<String>,
     pub calls: Vec<Call>,
+    pub packets: Vec<Packet>,
+}
+
+pub(in super::super) struct Packet {
+    pub tag: usize,
+    pub before: String,
+    pub after: String,
+    pub literals: Vec<(usize, String)>,
 }
 
 pub(in super::super) struct Call {
@@ -159,17 +168,66 @@ impl Driver<'_> {
 // same traversal writes the ordered fields consumed by Dispatch.select
 // and the parameter tuple against which Where matches the rule.
 impl Catalog {
-    pub(super) fn report_call(&self, role: u64, input: &Data, key: &Data) -> Option<Call> {
+    pub(super) fn report_call(
+        &self,
+        role: u64,
+        input: &Data,
+        key: &Data,
+        cells: &[Expr],
+    ) -> Option<Call> {
         let Data::Scalar(Base::Int, Expr::Literal(Value::Num(arg))) = key else {
             return None;
         };
+        let literal = |e: &Expr| match e {
+            Expr::Literal(Value::Num(n)) => Some(format!("(.scalar ({n}))")),
+            _ => None,
+        };
+        let joined = |e: &Expr| match e {
+            Expr::Literal(_) => leaf(e),
+            Expr::Read(i) => {
+                let Expr::Branch(test, yes, no) = cells.get(i.checked_sub(1)?)? else {
+                    return None;
+                };
+                let Expr::Read(id) = test.as_ref() else {
+                    return None;
+                };
+                Some(format!(
+                    "(if hit = some {} then {} else {})",
+                    id.checked_sub(1)?,
+                    leaf(yes)?,
+                    leaf(no)?
+                ))
+            }
+            _ => None,
+        };
+        let (ty, receiver) = self
+            .encode(input, literal)
+            .or_else(|| self.encode(input, joined))?;
+        Some(Call {
+            goal: format!("⟨{role},[{ty},.atom .int]⟩"),
+            receiver,
+            argument: arg.to_string(),
+        })
+    }
+
+    // The absolute source and the layout-relative recipe are recorded
+    // separately. Only the VM instruction supplies the field mapping.
+    pub(in super::super) fn recipe(&self, input: &Data) -> Option<String> {
+        self.encode(input, leaf).map(|(_, recipe)| recipe)
+    }
+
+    fn encode(
+        &self,
+        input: &Data,
+        scalar: impl Fn(&Expr) -> Option<String>,
+    ) -> Option<(String, String)> {
         let mut stack = vec![(input, false)];
         let mut terms = Vec::<(String, String)>::new();
         let mut seen = HashSet::new();
         while let Some((v, done)) = stack.pop() {
             match v {
-                Data::Scalar(Base::Int, Expr::Literal(Value::Num(n))) => {
-                    terms.push((atom(Base::Int), format!("(.scalar ({n}))")));
+                Data::Scalar(Base::Int, e) => {
+                    terms.push((atom(Base::Int), scalar(e)?));
                 }
                 Data::Record(Some(name), fields) => {
                     let layout = self.layouts.get(name)?;
@@ -213,11 +271,43 @@ impl Catalog {
                 _ => return None,
             }
         }
-        let (ty, receiver) = terms.pop()?;
-        Some(Call {
-            goal: format!("⟨{role},[{ty},.atom .int]⟩"),
-            receiver,
-            argument: arg.to_string(),
-        })
+        terms.pop()
+    }
+}
+
+fn leaf(e: &Expr) -> Option<String> {
+    match e {
+        Expr::Literal(Value::Num(n)) => Some(format!("(.literal ({n}))")),
+        Expr::Read(i) => Some(format!("(.slot {})", i.checked_sub(1)?)),
+        _ => None,
+    }
+}
+
+impl Driver<'_> {
+    pub(in super::super) fn report_packet(
+        &mut self,
+        before: String,
+        value: &Data,
+        layout: &[Source],
+    ) {
+        let Some(after) = self.attached.recipe(value) else {
+            return;
+        };
+        let literals = layout
+            .iter()
+            .filter_map(|s| {
+                let Source::Cell(i) = s else { return None };
+                let Expr::Literal(Value::Num(n)) = self.cells.get(*i)? else {
+                    return None;
+                };
+                Some((*i, n.to_string()))
+            })
+            .collect();
+        self.effects.packets.push(Packet {
+            tag: self.steps.len(),
+            before,
+            after,
+            literals,
+        });
     }
 }

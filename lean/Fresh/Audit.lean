@@ -622,6 +622,15 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverJoin.exact
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverJoin.fields_exact
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverJoin.dispatch
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverJoin.Tag.equal
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverJoin.Tag.column
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverPort.packed
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverPort.restored
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverPort.restoredFields
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverPort.transfer
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverPort.dispatch
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverPort.call
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.ReceiverPort.handler
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.principal
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.shared
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.compression_iff

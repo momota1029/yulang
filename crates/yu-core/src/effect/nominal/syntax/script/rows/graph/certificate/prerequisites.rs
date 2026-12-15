@@ -8,6 +8,8 @@ use crate::effect::nominal::syntax::script::attached::{
 };
 use std::fmt::Write;
 
+mod ports;
+
 impl Graph {
     pub(in super::super) fn record_prerequisite(
         &mut self,
@@ -252,6 +254,7 @@ catch read 7: ask::get(), k -> k 4 + k 5"#;
         (&flipped, "9", 1),
         (keyed, "33", 1),
     ]);
+    let mut ports = String::new();
     for (i, (source, expected, n)) in all.enumerate() {
         let script = prelude.compile_script(source.into()).unwrap();
         let roots = script.run(&mut Vec::new(), 64).unwrap();
@@ -259,6 +262,7 @@ catch read 7: ask::get(), k -> k 4 + k 5"#;
         let report = script.prerequisites.as_ref().unwrap();
         if i == 8 {
             composed(prelude, keyed, &script, proof);
+            ports::check(prelude, keyed, report, &mut ports);
         }
         if matches!(i, 5 | 7 | 8) {
             let [call] = report.calls.as_slice() else {
@@ -364,6 +368,7 @@ theorem dispatch{i} : ∃ t, Warranted (registry t{i}) (slots t{i}) (conditions 
         )
         .unwrap();
     }
+    proof.push_str(&ports);
     proof.push_str(include_str!("prerequisites/consumers.lean.in"));
     proof.push_str("\nend PrerequisiteChecks\n");
 }

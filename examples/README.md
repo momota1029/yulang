@@ -1835,6 +1835,23 @@ our at x k=(keyed {key:k,inner:x}).pick 1
 例えば `int` と `float` のキーが合流すれば、どちらの枝でも `float` の辞書を選ぶ。
 キーの式だけで分岐しても同じであり、辞書に渡すときに必要な値の変換を行う。
 
+`catch` の各腕が同じ構造体を返す場合も、結果をそのまま method の受け手にできる。
+上の `inner` と `keyed` を使うと、次のように書ける。
+
+```yulang
+my choose (z:[ask] _) = catch z:
+    ask::get(), k -> keyed {key:5,inner:inner {x:7}}
+    x -> keyed {key:x,inner:inner {x:x}}
+our read () = (choose (ask::get())).pick 1
+catch read (): ask::get(), k -> k 4 + k 5
+```
+
+`choose` は最初の要求を捕捉し、キー 5 と値 7 を返す。`pick` が発行した要求は
+外側に届く。`read` の型は `() -> [ask] int` となり、二度の再開で 16 と 17 を得る。
+合計は 33 になる。`choose 8` に替えると、通常終了の腕でキーと値がともに 8 となり、
+合計は 41 になる。[受け渡しのテスト](../crates/yu-core/tests/script_rows/prerequisites/inputs/handlers.rs)
+では、二度の再開で得た値を両方使う場合や、再設置した handler の結果を組み直す場合も扱う。
+
 条件の受け手は head の型変数一つ、具体化後のキーは primitive に限る。
 閉じた関連行には型引数のない親を使える。一般の構造型を入力にする場合は未対応。
 

@@ -298,3 +298,6 @@ fn an_incompatible_closed_key_is_not_a_polymorphic_requirement() {
         );
     }
 }
+
+#[path = "inputs/handlers.rs"]
+mod handlers;

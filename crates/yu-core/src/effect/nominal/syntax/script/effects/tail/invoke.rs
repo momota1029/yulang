@@ -98,7 +98,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         self.recursive_requests(&frame, site)?;
         let out = self.port(result, site)?;
-        let (Port::Scalar(value) | Port::Sequence(value) | Port::Pending(value)) = out else {
+        let (Port::Scalar(value, _) | Port::Sequence(value) | Port::Pending(value)) = out else {
             return Err(unsupported(site));
         };
         for call in frame.returns {

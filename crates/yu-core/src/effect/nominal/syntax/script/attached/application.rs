@@ -27,7 +27,7 @@ impl Driver<'_> {
             let height = if pending && delegate.is_none() {
                 let height = self.attached.height(&current, role, base, label, site)?;
                 #[cfg(test)]
-                if let Some(call) = self.attached.report_call(role, &current, &key) {
+                if let Some(call) = self.attached.report_call(role, &current, &key, &self.cells) {
                     self.dictionary_calls.push(call);
                 }
                 Some(height)

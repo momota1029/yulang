@@ -299,8 +299,8 @@ impl Driver<'_> {
         match (actual, out) {
             (Port::Unit, Port::Unit) | (Port::Never, _) => (),
             (
-                Port::Scalar(from) | Port::Sequence(from) | Port::Pending(from),
-                Port::Scalar(to) | Port::Sequence(to) | Port::Pending(to),
+                Port::Scalar(from, _) | Port::Sequence(from) | Port::Pending(from),
+                Port::Scalar(to, _) | Port::Sequence(to) | Port::Pending(to),
             ) => {
                 self.same_layout(from, to, &c.site)?;
                 self.weak.ties.push((from, to));

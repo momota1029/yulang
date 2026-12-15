@@ -145,20 +145,51 @@ fn layout(steps: &[Step], tag: usize) -> Option<&[Source]> {
     Some(layout)
 }
 
+// An Open emitted against the seed must reconstruct exactly the same
+// data from the same offsets for a later recursive return. Compare the
+// typed recipes, including embedded constants, independently of the
+// absolute positions of the fields in each activation.
 fn compatible(a: &Data, b: &Data) -> bool {
-    match (a, b) {
-        (Data::Symbol(x, None), Data::Symbol(y, None)) => x == y,
-        (Data::Symbol(x, Some(l)), Data::Symbol(y, Some(r))) => x == y && compatible(l, r),
-        (Data::Columns(x), Data::Columns(y)) => x == y,
-        (Data::Tuple(x), Data::Tuple(y)) => {
-            x.len() == y.len() && x.iter().zip(y.iter()).all(|(l, r)| compatible(l, r))
+    let mut work = vec![(a, b)];
+    let mut seen = HashSet::new();
+    while let Some((a, b)) = work.pop() {
+        match (a, b) {
+            (Data::Symbol(x, None), Data::Symbol(y, None)) if x == y => (),
+            (Data::Symbol(x, Some(l)), Data::Symbol(y, Some(r))) if x == y => work.push((l, r)),
+            (Data::Columns(x), Data::Columns(y)) if x == y => (),
+            (Data::Tuple(x), Data::Tuple(y)) if x.len() == y.len() => {
+                work.extend(x.iter().zip(y.iter()));
+            }
+            (Data::Record(x, l), Data::Record(y, r)) if x == y && l.len() == r.len() => {
+                if !Rc::ptr_eq(l, r) && seen.insert((Rc::as_ptr(l), Rc::as_ptr(r))) {
+                    for (name, field) in l.iter() {
+                        let Some(other) = r.get(name) else {
+                            return false;
+                        };
+                        work.push((field, other));
+                    }
+                }
+            }
+            (Data::Closure(x), Data::Closure(y))
+            | (Data::Sequence(x), Data::Sequence(y))
+            | (Data::Pending(x), Data::Pending(y))
+                if x == y => {}
+            (Data::Inferred(x, t), Data::Inferred(y, u)) if t == u && same_leaf(x, y) => (),
+            (Data::Scalar(t, x), Data::Scalar(u, y)) if t == u && same_leaf(x, y) => (),
+            (Data::Never(_), Data::Never(_)) => (),
+            _ => return false,
         }
-        (Data::Closure(x), Data::Closure(y))
-        | (Data::Sequence(x), Data::Sequence(y))
-        | (Data::Pending(x), Data::Pending(y))
-        | (Data::Inferred(Expr::Read(x), _), Data::Inferred(Expr::Read(y), _)) => x == y,
-        (Data::Scalar(t, Expr::Read(x)), Data::Scalar(u, Expr::Read(y))) => t == u && x == y,
-        (Data::Never(_), Data::Never(_)) => true,
-        _ => false,
+    }
+    true
+}
+
+fn same_leaf(mut a: &Expr, mut b: &Expr) -> bool {
+    loop {
+        match (a, b) {
+            (Expr::Read(x), Expr::Read(y)) => return x == y,
+            (Expr::Literal(x), Expr::Literal(y)) => return x == y,
+            (Expr::Ascribe(x, l), Expr::Ascribe(y, r)) if x == y => (a, b) = (l, r),
+            _ => return false,
+        }
     }
 }

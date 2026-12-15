@@ -119,7 +119,9 @@ impl Reader<'_, '_> {
             Group::Operand([head, arg]) if self.hole.is_none() => {
                 let (name, arg) = Action::resume_call(head.clone(), arg.clone())?;
                 let k = continuation(self.env, &name, &arg)?;
-                let Port::Scalar(i) = k.raw else { return None };
+                let Port::Scalar(i, _) = k.raw else {
+                    return None;
+                };
                 self.hole = Some((k, arg));
                 Some(Expr::Read(i + 1))
             }

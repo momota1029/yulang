@@ -9,6 +9,7 @@ use crate::{
         handlers::{After, Clause, Code, Op as Control, Send},
     },
 };
+use registers::ScalarTag;
 
 mod callback;
 pub(super) use callback::{Callback, Visibility};
@@ -43,6 +44,8 @@ pub(super) use catalog::{Catalog, Template};
 
 #[derive(Default)]
 pub(super) struct Effects {
+    #[cfg(test)]
+    pub(super) packets: Vec<attached::table::Packet>,
     pub catalog: Catalog,
     pub intercept_output: bool,
     ports: ports::Ports,
@@ -93,7 +96,7 @@ enum Ty {
 #[derive(Clone, Copy)]
 enum Port {
     Unit,
-    Scalar(usize),
+    Scalar(usize, ScalarTag),
     Sequence(usize),
     Pending(usize),
     Closure(usize),
@@ -194,14 +197,14 @@ impl Driver<'_> {
             self.list_writers.insert(i, lists::Writer::Fixed(base));
             Port::Sequence(i)
         } else {
-            Port::Scalar(self.transfer_cell(example))
+            Port::Scalar(self.transfer_cell(example), ScalarTag::Exact(base))
         }
     }
 
     fn port(&mut self, value: Data, site: &Node) -> Check<Port> {
         match value {
             Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
-            v @ (Data::Tuple(_) | Data::Columns(_) | Data::Record(None, _)) => {
+            v @ (Data::Tuple(_) | Data::Columns(_) | Data::Record(..)) => {
                 let Port::Closure(i) = self.close_value(v, site)? else {
                     return Err(mismatch(site));
                 };
@@ -223,7 +226,8 @@ impl Driver<'_> {
                 self.close_value(v, site)
             }
             f if f.dispatchable() => self.close_value(f, site),
-            Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Port::Scalar(self.slot(e))),
+            Data::Scalar(b, e) => Ok(Port::Scalar(self.slot(e), ScalarTag::Exact(b))),
+            Data::Inferred(e, b) => Ok(Port::Scalar(self.slot(e), ScalarTag::Upper(b))),
             _ => Err(unsupported(site)),
         }
     }
@@ -255,7 +259,7 @@ impl Driver<'_> {
                 } else {
                     Expr::Ascribe(Union::atom(b), Box::new(expr))
                 };
-                Ok(Port::Scalar(self.slot(expr)))
+                Ok(Port::Scalar(self.slot(expr), ScalarTag::Exact(b)))
             }
             _ => Err(mismatch(site)),
         }
@@ -271,7 +275,8 @@ impl Driver<'_> {
             self.list_links.push((i, to));
             Port::Sequence(to)
         } else {
-            Port::Scalar(self.transfer_cell(ty))
+            // Provisional copies used by recursive sites may later widen.
+            Port::Scalar(self.transfer_cell(ty), ScalarTag::Upper(None))
         }
     }
 
@@ -386,13 +391,20 @@ impl Driver<'_> {
         let expected = if wrap { k.wrapped } else { k.raw };
         let forward = wrap && k.forward_tail.as_ref() == Some(site);
         let dest = match expected {
-            Port::Scalar(i) | Port::Sequence(i) | Port::Pending(i) => {
+            Port::Scalar(i, _) | Port::Sequence(i) | Port::Pending(i) => {
                 let next = self.copy_port(expected, Expr::Read(i + 1));
                 let id = next.slot().ok_or_else(|| mismatch(site))?;
                 if wrap {
                     self.effects.recursive.entry(k.owner).or_default().push(id);
                 }
-                next
+                // A bare resumption has the already closed action type.
+                if let Port::Scalar(_, tag) = expected
+                    && !wrap
+                {
+                    Port::Scalar(id, tag)
+                } else {
+                    next
+                }
             }
             Port::Product(i) | Port::Variant(i) => {
                 let to = self.copy_closure(i, site)?;
@@ -468,7 +480,7 @@ impl Driver<'_> {
         // On a normal return visit the scalar block before Yield.
         // After the wrapped call returns, skip the entire block.
         let after = if let Some(expr) = context {
-            let Port::Scalar(to) = k.raw else {
+            let Port::Scalar(to, _) = k.raw else {
                 return Err(unsupported(site));
             };
             self.steps.push(Step::Jump(pc));
@@ -515,8 +527,15 @@ impl Driver<'_> {
 }
 
 impl Port {
+    fn scalar_tag(self) -> ScalarTag {
+        match self {
+            Self::Scalar(_, tag) => tag,
+            _ => ScalarTag::Upper(None),
+        }
+    }
+
     fn slot(self) -> Option<usize> {
-        if let Self::Scalar(i)
+        if let Self::Scalar(i, _)
         | Self::Sequence(i)
         | Self::Pending(i)
         | Self::Closure(i)
@@ -539,9 +558,9 @@ impl Port {
             Self::Pending(i) => Data::Pending(i),
             Self::Closure(i) => Data::Closure(i),
             Self::Variant(i) | Self::Product(i) => Data::Variant(i, None),
-            Self::Scalar(i) => match ty {
+            Self::Scalar(i, tag) => match ty {
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),
-                _ => Data::Inferred(Expr::Read(i + 1), None),
+                _ => tag.data(Expr::Read(i + 1)),
             },
         }
     }
