@@ -206,3 +206,92 @@ catch probe(): ask::get n,k -> k n"
         );
     }
 }
+
+const VISIT: &str = "act ask:
+    our get: () -> int
+role Visit 'a:
+    our a.visit: (() -> [ask] int) -> int
+struct box {v:int}
+impl box: Visit:
+    our b.visit f = catch f(): ask::get(), k -> b.v
+our later b = b.visit
+our probe b (f: () -> [ask] int) = b.visit f
+my b = box {v:5}
+my get () = ask::get()";
+
+#[test]
+fn selected_callback_preserves_its_permission_without_forcing_it() {
+    let src = format!(
+        "{VISIT}
+my saved = later b
+(saved get, b.visit (\\_ -> 8), probe b get)"
+    );
+    let scheme = "'a -> (() -> ['e[ask]] int) -> int where 'a: Visit";
+    check(&src, &[("later", scheme), ("probe", scheme)]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(5, 8, 5)"]
+    );
+}
+
+#[test]
+fn callback_row_survives_until_the_member_runs_the_callback() {
+    let defs = VISIT
+        .replace("int) -> int", "int) -> [ask] int")
+        .replace("catch f(): ask::get(), k -> b.v", "f()");
+    let src = format!("{defs}\ncatch later b get: ask::get(), k -> k 7");
+    let scheme = "'a -> (() -> ['e[ask]] int) -> [ask] int where 'a: Visit";
+    check(&src, &[("later", scheme), ("probe", scheme)]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["7"]);
+}
+
+#[test]
+fn repeated_requests_need_a_reinstalled_shallow_handler() {
+    let defs = VISIT
+        .replace(
+            "impl box:",
+            "my close (x: [ask] int) = catch x: ask::get(), k -> close (k 8)\nimpl box:",
+        )
+        .replace("catch f(): ask::get(), k -> b.v", "close (f())");
+    let src = format!("{defs}\nlater b (\\_ -> ask::get() + ask::get())");
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["16"]);
+}
+
+#[test]
+fn callback_endpoints_apply_casts_on_each_call() {
+    let src = "role Map 'a:
+    our a.eval: (int -> float) -> float
+impl int: Map:
+    our n.eval f = f n + f (n+1)
+our eval n = n.eval
+my inc n = n + 1
+(eval 3 inc, eval 4 (\\x -> x * 2))";
+    check(
+        src,
+        &[("eval", "'a -> (int -> float) -> float where 'a: Map")],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(9.0, 18.0)"]
+    );
+}
+
+#[test]
+fn callback_constraints_are_checked_in_unused_members_and_clients() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        format!("{VISIT}\nour bad () = b.visit 2"),
+        format!("{VISIT}\nour bad () = later b (\\_ -> true)"),
+        format!("{VISIT}\nour bad b = b.visit (\\x -> x + 1)"),
+        VISIT.replace("catch f(): ask::get(), k -> b.v", "f()"),
+        VISIT.replace("-> b.v", "-> k b.v"),
+        VISIT.replace("f():", "f 1:"),
+    ] {
+        for result in [
+            lib.inspect_script(src.clone().into()).err(),
+            lib.compile_script(src.clone().into()).err(),
+        ] {
+            assert_eq!(result.expect(&src).cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}

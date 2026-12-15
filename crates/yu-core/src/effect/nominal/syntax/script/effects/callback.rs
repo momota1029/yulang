@@ -739,7 +739,7 @@ impl Driver<'_> {
         Ok(grant)
     }
 
-    fn grant(permission: Permission, row: Option<Node>) -> Check<rows::Grant> {
+    pub(super) fn grant(permission: Permission, row: Option<Node>) -> Check<rows::Grant> {
         let mut names = Vec::new();
         if let Some(row) = row {
             for item in row.children() {

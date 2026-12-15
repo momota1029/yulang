@@ -273,23 +273,45 @@ pub(super) fn closed_field(d: &Driver<'_>, g: &mut Graph, ty: &Node, provided: b
     let cb = d.open_callback(ty, arrow).ok()?;
     let input = endpoint(d, g, cb.input?, !provided)?;
     let output = endpoint(d, g, cb.output?, provided)?;
+    Some(closed_arrow(g, input, output, &ops, provided))
+}
+
+pub(super) fn method_argument(
+    g: &mut Graph,
+    argument: &effects::MethodArgument,
+    provided: bool,
+) -> Option<Id> {
+    use effects::ArgumentShape;
+    match argument.shape() {
+        ArgumentShape::Value(t) => leaf(g, t, provided),
+        ArgumentShape::Function(arg, ret, ops) => {
+            let input = leaf(g, arg, !provided)?;
+            let output = leaf(g, ret, provided)?;
+            Some(closed_arrow(g, input, output, ops, provided))
+        }
+    }
+}
+
+// MethodCallbacks.fits_arrow. The callee may use the whole bound.
+// A caller may supply a smaller row. Never emit it on selection.
+fn closed_arrow(g: &mut Graph, input: Id, output: Id, ops: &[Operation], provided: bool) -> Id {
     let latent = g.row();
     let field = g.arrow(input, output, latent);
     if provided {
         for op in ops {
-            g.emit(op, latent);
+            g.emit(op.clone(), latent);
         }
     } else {
         g.callable(field);
         let rest = g.row();
         g.residual(
             latent,
-            ops.into_iter().map(|op| (op.parent, op.op)).collect(),
+            ops.iter().map(|op| (op.parent, op.op)).collect(),
             rest,
         );
         g.pure_rows.push(rest);
     }
-    Some(field)
+    field
 }
 
 pub(super) fn construct_closed(

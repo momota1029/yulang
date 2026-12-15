@@ -90,7 +90,13 @@ impl Dot {
             // of receiver resolution. Only application emits the method row.
             let (result, latent) = if let Some(arg) = &contract.ordinary {
                 let method = g.callable(self.result);
-                let demand = products::leaf(g, arg.payload(), false)?;
+                let demand = products::method_argument(g, arg, false)?;
+                // Returning a selected method preserves its own capture
+                // boundary. Forwarding an outer parameter must not acquire it.
+                if let Some(grant) = arg.grant() {
+                    let cb = g.callable(method.input);
+                    g.grants.insert(cb.latent, grant.clone());
+                }
                 g.flow(method.input, demand);
                 (method.output, method.latent)
             } else {

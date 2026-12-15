@@ -397,7 +397,9 @@ impl Catalog {
             let mut declared = Contract::signature(effects, &result, &rows)?;
             declared.wrapper = wrapper;
             if key.is_none() && sig != result {
-                declared.ordinary = Some(Rc::new(effects::MethodArgument::read(types, &sig)?));
+                declared.ordinary = Some(Rc::new(effects::MethodArgument::read(
+                    types, effects, &sig,
+                )?));
             }
             if output.is_none() {
                 declared.value = Some(

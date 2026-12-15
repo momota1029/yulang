@@ -127,7 +127,7 @@ impl Driver<'_> {
         if let Some(argument) = &body.ordinary
             && body.argument != "_"
         {
-            let value = products::leaf(&mut g, argument.payload(), true)
+            let value = products::method_argument(&mut g, argument, true)
                 .ok_or_else(|| unsupported(&body.expr))?;
             params.insert(body.argument.clone(), value);
         }
