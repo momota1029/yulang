@@ -110,3 +110,47 @@ read_value 7";
     check(src, &[("read_value", "'a -> int where 'a: Read")]);
     assert_eq!(compile(src).run(&mut Vec::new(), 20).unwrap(), ["7"]);
 }
+
+#[test]
+fn index_keeps_every_conflicting_declaration_in_source_order() {
+    let prefix = "role Read 'a:
+    our a.read: int -> int
+struct box {v:int}
+impl box: Read:
+    our x.read n = x.v
+impl int: Read:
+    our x.read n = n
+impl box: Read:
+    our x.read n = n
+impl str: Read:
+    our x.read n = 9
+impl box: Read:
+    our x.read n = n + x.v
+our f x = x.read 2";
+    assert_eq!(
+        compile(&format!("{prefix}\nf 3"))
+            .run(&mut Vec::new(), 20)
+            .unwrap(),
+        ["2"]
+    );
+    let source = format!("{prefix}\nf (box {{v:1}})");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(source.clone().into())
+        .err()
+        .unwrap();
+    let candidates = source
+        .match_indices("impl box: Read:")
+        .map(|(start, _)| {
+            let i = start + source[start..].find("read n").unwrap();
+            ("Read.read".into(), i..i + 4)
+        })
+        .collect();
+    assert_eq!(
+        error.cause,
+        Cause::AmbiguousImpl {
+            method: "read".into(),
+            candidates
+        }
+    );
+}

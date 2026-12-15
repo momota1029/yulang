@@ -1,5 +1,6 @@
 import Yulang.QualifiedCall
 import Yulang.AssociatedOutputs
+import Yulang.ReceiverIndex
 
 /-! Compare unary and curried Pick methods with the regular CLI. In the kernel
 a one-field wrapper has the layout of its field. Each forwarding method
@@ -105,11 +106,12 @@ private def probe (head : Nat) (u ask : Bool) (depth : Nat) (reply : Nat)
   | some out => do
     let qs := closure δ σ [pick u (.var 0), pick u (.var 0)]
     guard (qs.length == depth + 1 && qs.contains goal)
+    let idx := ReceiverIndex.compile (scope δ σ).cores
     let mut rows : List (Goal × Bool) := []
     for g in qs.mergeSort before |>.reverse do
       let [i] := Roles.candidates (scope δ σ).cores g | none
       let value ← Roles.assocOf (scope δ σ) δ.core.roles.roles (decreasing δ σ) g 0
-      let selected ← Outputs.select (scope δ σ) g
+      let selected ← ReceiverIndex.select (scope δ σ) idx g
       guard (selected.impl == i && value == .app head [] &&
         Roles.assocValue selected (δ.core.roles.roles g.role) g 0 == some value)
       let row ← project i (some ask) (fun j =>
@@ -174,6 +176,10 @@ private def negative (u : Bool) (cli : String) (file : System.FilePath) (depth :
     visible := fun i => overlap || i.key == 1 }
   let some out := infer δ protocol [] [] (client u) | throw (IO.userError "client did not elaborate")
   let decision := Roles.resolve (scope δ σ).cores (decreasing δ σ) (pick u (tag depth))
+  let idx := ReceiverIndex.compile (scope δ σ).cores
+  let g := pick u (tag depth)
+  unless ReceiverIndex.lookup idx g == Roles.candidates (scope δ σ).cores g do
+    throw (IO.userError "receiver index changed diagnostic candidates")
   let cause ← match decision with
     | .noImpl => pure "Unknown"
     | .ambiguous => pure "Ambiguous"

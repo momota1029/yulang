@@ -21,6 +21,8 @@ pub(super) use contract::Contract;
 pub(super) use evidence::{InputKey, Output, Row};
 mod fold;
 mod implementation;
+mod receivers;
+pub(super) use receivers::UnaryTable;
 mod premises;
 pub(super) use premises::Dependency;
 #[cfg(test)]
@@ -191,7 +193,7 @@ pub(super) struct Signature {
     pub rows: Vec<String>,
     // A unary role selects on the receiver alone. Its immutable table
     // travels with the demand when an open scheme is instantiated.
-    pub unary: Option<Vec<UnaryInstance>>,
+    pub unary: Option<UnaryTable>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -225,8 +227,7 @@ impl Signature {
                 candidates: self
                     .unary
                     .iter()
-                    .flatten()
-                    .filter(|d| &d.input == input)
+                    .flat_map(|table| table.candidates(input))
                     .flat_map(|d| &d.methods)
                     .filter(|(m, _)| m.name == method)
                     .map(|(m, _)| (format!("{}.{}", self.name, method), m.range.clone()))
@@ -245,12 +246,7 @@ impl Signature {
     }
 
     pub fn unary_instance(&self, input: &ReceiverKey) -> Result<&UnaryInstance, Selection> {
-        let mut matches = self.unary.iter().flatten().filter(|d| &d.input == input);
-        let found = matches.next().ok_or(Selection::Missing)?;
-        if matches.next().is_some() {
-            return Err(Selection::Ambiguous);
-        }
-        Ok(found)
+        self.unary.as_ref().ok_or(Selection::Missing)?.select(input)
     }
 }
 
@@ -259,6 +255,7 @@ pub(super) const INDEX: u64 = 1;
 
 struct Role {
     signature: Arc<Signature>,
+    instances: Vec<UnaryInstance>,
     default: Option<Base>,
     methods: HashMap<String, Contract>,
 }
@@ -408,12 +405,13 @@ impl Catalog {
             name: name.clone(),
             output,
             rows,
-            unary: key.is_none().then(Vec::new),
+            unary: key.is_none().then(UnaryTable::default),
         });
         self.roles.insert(
             name,
             Role {
                 signature,
+                instances: Vec::new(),
                 default,
                 methods,
             },

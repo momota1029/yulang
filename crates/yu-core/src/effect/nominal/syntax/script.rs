@@ -427,6 +427,7 @@ impl Prelude {
         for item in implementations {
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
         }
+        d.attached.index_receivers();
         d.attached.index_outputs();
         d.infer_equalities()?;
         let mut group = Vec::new();

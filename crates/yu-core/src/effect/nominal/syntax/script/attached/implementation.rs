@@ -275,6 +275,7 @@ impl Catalog {
                         rows: Vec::new(),
                         unary: None,
                     }),
+                    instances: Vec::new(),
                     default: None,
                 },
             );
@@ -558,16 +559,12 @@ impl Catalog {
                 }));
         }
         let role = self.roles.get_mut(&role_name).unwrap();
-        Arc::make_mut(&mut role.signature)
-            .unary
-            .as_mut()
-            .unwrap()
-            .push(UnaryInstance {
-                input,
-                output,
-                rows,
-                methods,
-            });
+        role.instances.push(UnaryInstance {
+            input,
+            output,
+            rows,
+            methods,
+        });
         Ok(())
     }
 }

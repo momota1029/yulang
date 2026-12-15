@@ -113,6 +113,7 @@ import Yulang.LoadedDictionaries
 import Yulang.ClosedReceivers
 import Yulang.AssociatedOutputs
 import Yulang.MethodArguments
+import Yulang.ReceiverIndex
 import Yulang.ParseInterface
 import Yulang.SccProjection
 import Yulang.UnfoldingOrder
