@@ -57,14 +57,14 @@ def instrument(src, original):
         after(name, "pub fn " + signature + " {", f"crate::census_probe::count({i});")
 
 
-def build(rev, target, out):
+def build(rev, target, out, *, instrument_source=instrument):
     commit = subprocess.check_output(["git", "rev-parse", "--verify", rev + "^{commit}"],
                                      cwd=REPO, text=True).strip()
     directory = Path(tempfile.mkdtemp(prefix="yu-census-"))
     subprocess.run(["git", "worktree", "add", "--detach", directory, commit], cwd=REPO, check=True)
     original = {}
     try:
-        instrument(directory / "crates/yu-core/src", original)
+        instrument_source(directory / "crates/yu-core/src", original)
         subprocess.run(["cargo", "build", "--locked", "--offline", "--release", "-j3",
                         "--features", "syntax", "-p", "yu-core", "--example", "census_time"],
                        env={**os.environ, "CARGO_TARGET_DIR": str(target)}, cwd=directory, check=True)

@@ -1,0 +1,14 @@
+struct html_format {id:int}
+struct md_format {id:int}
+struct document {id:int}
+role Render 'doc 'format:
+    type repr
+    our doc.render: 'format -> repr
+impl Render document html_format:
+    type repr=str
+    our x.render f = doc html
+impl Render document md_format:
+    type repr=str
+    our x.render f = doc md
+my tree = document {id:0}
+(tree.render (html_format {id:0}), tree.render (md_format {id:1}))
