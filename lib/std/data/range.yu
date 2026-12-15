@@ -1,10 +1,26 @@
-// Integer traversal uses the first included element and an optional end.
-pub range(start: int, end: int) = start..<end
-pub inclusive(start: int, end: int) = start..end
-pub exclusive(start: int, end: int) = (start+1)..<end
-pub from_exclusive_to_inclusive(start: int, end: int) = (start+1)..end
-pub from_included(start: int) = start..
-pub from_excluded(start: int) = (start+1)..
-pub to_included(end: int) = 0..end
-pub to_excluded(end: int) = 0..<end
-pub full() = 0..
+pub range(start: int, end: int): range =
+    range::within (bound::included start, bound::excluded end)
+
+pub inclusive(start: int, end: int): range =
+    range::within (bound::included start, bound::included end)
+
+pub exclusive(start: int, end: int): range =
+    range::within (bound::excluded start, bound::excluded end)
+
+pub from_exclusive_to_inclusive(start: int, end: int): range =
+    range::within (bound::excluded start, bound::included end)
+
+pub from_included(start: int): range =
+    range::within (bound::included start, bound::unbounded)
+
+pub from_excluded(start: int): range =
+    range::within (bound::excluded start, bound::unbounded)
+
+pub to_included(end: int): range =
+    range::within (bound::unbounded, bound::included end)
+
+pub to_excluded(end: int): range =
+    range::within (bound::unbounded, bound::excluded end)
+
+pub full(): range =
+    range::within (bound::unbounded, bound::unbounded)

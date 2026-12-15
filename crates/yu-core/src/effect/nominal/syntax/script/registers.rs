@@ -177,9 +177,11 @@ impl Driver<'_> {
                         Event::Private,
                     )
                 };
+                let edges = x.edges.filter(|_| x.edges == y.edges);
                 let [a, flag, b] = x.fields();
                 let [c, other, d] = y.fields();
                 Ok(Data::Range(flow::Range {
+                    edges,
                     start: select(a, c),
                     bounded: Some(select(flag, other)),
                     end: Some(select(b, d)),

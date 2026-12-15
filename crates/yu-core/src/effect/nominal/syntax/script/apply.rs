@@ -353,6 +353,30 @@ impl Driver<'_> {
                 };
                 return Ok(tag.build(Data::Record(None, fields)));
             }
+            Data::Symbol(tag @ Tag::Enum(key), None)
+                if let Some(fields) = self.types.fixed_types(key) =>
+            {
+                let arg = if let [ty] = fields.as_slice() {
+                    self.expect(arg, ty, site)?
+                } else {
+                    let Data::Tuple(parts) = arg else {
+                        return Err(mismatch(site));
+                    };
+                    if parts.len() != fields.len() {
+                        return Err(mismatch(site));
+                    }
+                    let items = parts
+                        .iter()
+                        .zip(fields)
+                        .map(|(part, ty)| self.expect(part.clone(), &ty, site))
+                        .collect::<Check<Vec<_>>>()?;
+                    Data::Tuple(items.into())
+                };
+                if self.lib.standard_entry && self.lib.exports.owner("range") == Some(key.owner) {
+                    return self.range_from_bounds(arg, site);
+                }
+                return Ok(tag.build(arg));
+            }
             Data::Symbol(s, None) => return Ok(s.build(arg)),
             _ => return Err(mismatch(site)),
         };

@@ -378,6 +378,12 @@ impl Driver<'_> {
         if !wild && covered.len() != count {
             return Err(error(site, Cause::NonExhaustiveCase));
         }
+        // Constructor arguments may themselves fail to match. With
+        // an unconditional fallback the usual ordered matcher can test
+        // every payload before committing to any arm.
+        if wild && super::super::super::patterns::nested_arms(arms) {
+            return self.caller_case(env, Data::Symbol(tag, payload), arms, true);
+        }
         let fallback = selected.ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
         self.tag_arms(env, payload, guarded, fallback, site)
     }

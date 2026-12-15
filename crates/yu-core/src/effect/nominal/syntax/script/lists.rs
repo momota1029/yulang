@@ -103,6 +103,7 @@ impl Driver<'_> {
                     start,
                     end: Some(end),
                     bounded: None,
+                    ..
                 }) => {
                     let a = self.slot(start);
                     let b = self.slot(end);

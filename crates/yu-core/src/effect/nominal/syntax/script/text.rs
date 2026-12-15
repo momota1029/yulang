@@ -521,7 +521,7 @@ impl Driver<'_> {
                 break;
             }
             let slot = &mut args[index];
-            if op == Primitive::DecodeLossy {
+            if op.list_input(index) {
                 let Data::Sequence(i) = self.list_input(value) else {
                     return Err(mismatch(site));
                 };

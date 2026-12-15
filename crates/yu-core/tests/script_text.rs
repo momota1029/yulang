@@ -676,3 +676,73 @@ fn one_range_witness_constrains_all_writes_through_the_same_reference() {
         );
     }
 }
+
+#[test]
+fn find_preserves_bound_constructors_in_nested_patterns() {
+    let source = r#"our range_pair(value: opt range): (int, int) = case value:
+    just (range::within (bound::included start, bound::excluded end)) -> (start, end)
+    _ -> (-1, -1)
+(range_pair ("é🍎abc".find "bc"), range_pair ("abc".find ""),
+ range_pair ("é".find "e"), range_pair (just (1..2)),
+ range_pair (just (1..<3)), range_pair (just (std::data::range::exclusive 0 3)))"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("range_pair".into(), Some("opt range -> (int, int)".into()))]
+    );
+    assert_eq!(
+        script.run(&mut vec![], 64).unwrap(),
+        ["((3, 5), (0, 0), (-1, -1), (-1, -1), (1, 3), (-1, -1))"]
+    );
+    assert_eq!(run(r#"std::text::str::index_range "abc" (range::within (bound::included 0, bound::excluded 1))"#).0, [r#""a""#]);
+    for bad in [
+        "included 1",
+        "within (bound::unbounded,bound::unbounded)",
+        "range::within 4",
+        "range::within (1, 2)",
+        "bound::included true",
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn search_repeat_join_and_trim_are_typed_before_use() {
+    let lib = Prelude::standard().unwrap();
+    for prefix in [
+        "",
+        "my before = (1..<3)\n",
+        "my before = [\"a\"].join \"\"\n",
+    ] {
+        let src = format!(
+            r#"{prefix}our find s p = std::text::str::find s p
+our contains (s:str) p = s.contains p
+our repeat (s:str) n = s.repeat n
+our join xs sep = std::text::str::join xs sep
+our join2 (xs:list str) sep = xs.join sep
+our left (s:str) = s.trim_start
+our right (s:str) = s.trim_end
+"#
+        );
+        let (_, types) = lib.inspect_script(src.into()).unwrap();
+        let expected = [
+            ("find", "str -> str -> opt range"),
+            ("contains", "str -> str -> bool"),
+            ("repeat", "str -> int -> str"),
+            ("join", "list str -> str -> str"),
+            ("join2", "list str -> str -> str"),
+            ("left", "str -> str"),
+            ("right", "str -> str"),
+        ];
+        assert_eq!(
+            types,
+            expected.map(|(name, ty)| (name.into(), Some(ty.into())))
+        );
+    }
+    assert_eq!(run(r#"("é".contains "e", "a".contains "", ["x","","y"].join "-", std::text::str::join [] ".",
+        ("ab".repeat 5000).len, std::text::str::repeat "x" -2, " \tx ".trim_start, " x \r\n".trim_end)"#).0,
+        [r#"(false, true, "x--y", "", 10000, "", "x ", " x")"#]);
+}

@@ -64,6 +64,7 @@ impl Driver<'_> {
     pub(super) fn range_template(&mut self) -> Data {
         let mut port = |b| Expr::Read(1 + self.transfer_cell(Expr::Literal(Self::filler(b))));
         Data::Range(flow::Range {
+            edges: None,
             start: port(Base::Int),
             bounded: Some(port(Base::Bool)),
             end: Some(port(Base::Int)),
@@ -75,8 +76,10 @@ impl Driver<'_> {
     }
 
     pub(super) fn range_packet(&mut self, r: flow::Range) -> Data {
+        let edges = r.edges;
         let [start, flag, end] = self.range_fields(r);
         Data::Range(flow::Range {
+            edges,
             start,
             bounded: Some(flag),
             end: Some(end),

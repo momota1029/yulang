@@ -26,6 +26,7 @@ struct Definition {
     // Script constructors can carry closed products as well as a
     // type parameter. Closed fields contribute no parameter index.
     fixed: Vec<bool>,
+    payloads: HashMap<usize, Vec<rowan::GreenNode>>,
 }
 
 pub(super) fn parameters(node: &Node) -> Result<HashMap<String, usize>, Diagnostic> {
@@ -95,6 +96,7 @@ impl Scope {
         let mut layout = Vec::new();
         let mut tags = HashMap::new();
         let mut fixed = Vec::new();
+        let mut payloads = HashMap::new();
         for child in node.children() {
             match child.kind() {
                 K::DeclarationTypeParameterList => params = parameters(&child)?,
@@ -107,6 +109,18 @@ impl Scope {
                     let closed = script && params.is_empty() && child.first_child().is_some();
                     fixed.push(closed);
                     if closed {
+                        if let Ok(ty) = one(&child, K::TypeExpression) {
+                            payloads.insert(layout.len(), vec![ty.green().into_owned()]);
+                        } else if child.children().all(|c| c.kind() == K::StructField)
+                            && let Some(fields) = child
+                                .children()
+                                .map(|field| {
+                                    Some(one(&field, K::TypeExpression).ok()?.green().into_owned())
+                                })
+                                .collect::<Option<Vec<_>>>()
+                        {
+                            payloads.insert(layout.len(), fields);
+                        }
                         layout.push(None);
                         continue;
                     }
@@ -153,6 +167,7 @@ impl Scope {
             layout,
             tags,
             fixed,
+            payloads,
         }));
         Ok(())
     }
@@ -290,6 +305,18 @@ impl Scope {
     pub(super) fn enum_name(&self, owner: usize) -> &str {
         &self.def(owner).name
     }
+    pub(super) fn fixed_types(&self, key: Key) -> Option<Vec<Node>> {
+        Some(
+            self.def(key.owner)
+                .payloads
+                .get(&key.tag)?
+                .iter()
+                .cloned()
+                .map(Node::new_root)
+                .collect(),
+        )
+    }
+
     pub(super) fn unary(&self, key: Key) -> bool {
         let def = self.def(key.owner);
         def.layout[key.tag].is_some() || def.fixed[key.tag]

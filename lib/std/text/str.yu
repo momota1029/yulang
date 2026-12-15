@@ -9,6 +9,11 @@ pub type str with:
     pub s.lines = std::text::str::str_line_view s
     pub s.len = std::text::str::len s
     pub s.trim = std::text::str::trim s
+    pub s.trim_start = std::text::str::trim_start s
+    pub s.trim_end = std::text::str::trim_end s
+    pub s.find needle = std::text::str::find s needle
+    pub s.contains needle = std::text::str::contains s needle
+    pub s.repeat count = std::text::str::repeat s count
     pub s.starts_with prefix = std::text::str::starts_with s prefix
     pub s.ends_with suffix = std::text::str::ends_with s suffix
     pub s.split sep = std::text::str::split s sep
@@ -54,6 +59,25 @@ pub len s = builtin::str_len s
 pub index_range_raw s start end = builtin::str_index_range_raw s start end
 pub word_prefix_at source start = builtin::str_word_prefix_at source start
 pub trim s = builtin::str_trim s
+pub trim_start s = builtin::str_trim_start s
+pub trim_end s = builtin::str_trim_end s
+
+pub find source needle =
+    my (found, left, _) = builtin::str_partition source needle
+    if found:
+        my start = std::text::str::len left
+        opt::just (start..<(start + std::text::str::len needle))
+    else:
+        opt::nil
+
+pub contains source needle =
+    my (found, _, _) = builtin::str_partition source needle
+    found
+
+pub repeat(source: str, count: int) = builtin::str_repeat source count
+
+pub join(parts: list str, sep: str) = builtin::str_join parts sep
+
 pub starts_with s prefix = builtin::str_starts_with s prefix
 pub ends_with s suffix = builtin::str_ends_with s suffix
 pub split s sep = builtin::str_split s sep

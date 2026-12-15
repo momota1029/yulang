@@ -246,13 +246,38 @@ impl Source<'_, '_> {
         Some(result)
     }
 
+    pub(super) fn fixed_payload(&mut self, fields: &[Node], provided: bool) -> Option<Id> {
+        let arg = self.g.port();
+        if let [ty] = fields {
+            annotate_value(self.d, self.g, arg, ty, provided)?;
+        } else {
+            let mut columns = Product::new();
+            for (i, ty) in fields.iter().enumerate() {
+                let item = self.g.port();
+                annotate_value(self.d, self.g, item, ty, provided)?;
+                columns.insert(Field::Index(i), item);
+            }
+            self.g.product(arg, columns, provided);
+        }
+        Some(arg)
+    }
+
     pub(super) fn constructor(&mut self, key: crate::effect::nominal::Key) -> Option<Id> {
         let types = &self.d.types;
         let (arity, layout) = types.layout(key.owner);
         let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
-        let out = self
-            .g
-            .enumeration(key.owner, types.enum_name(key.owner), &items, true);
+        let out =
+            if self.d.lib.standard_entry && self.d.lib.exports.owner("range") == Some(key.owner) {
+                self.g.literal(Bound::RANGE)
+            } else {
+                self.g
+                    .enumeration(key.owner, types.enum_name(key.owner), &items, true)
+            };
+        if let Some(fields) = types.fixed_types(key) {
+            let arg = self.fixed_payload(&fields, false)?;
+            let row = self.g.row();
+            return Some(self.g.arrow(arg, out, row));
+        }
         if let Some(idx) = layout[key.tag] {
             let row = self.g.row();
             return Some(self.g.arrow(items[idx], out, row));

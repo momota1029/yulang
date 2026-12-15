@@ -147,16 +147,30 @@ impl Source<'_, '_> {
     // A demand for presence belongs to the original input only. A
     // default is allowed to miss and continue with another arm.
     fn part(&mut self, pat: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
+        if let Ok(group) = one(pat, K::ParenthesizedPattern)
+            && !syntax::comma(&group)
+            && let Ok(inner) = one(&group, K::Pattern)
+        {
+            return self.part(&inner, id, input, frame);
+        }
         if let Some((key, payload)) = self.d.nested_constructor(pat).ok()? {
             let types = self.d.types_at(pat);
             let (arity, layout) = types.layout(key.owner);
             let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
-            let demand = self
-                .g
-                .enumeration(key.owner, types.enum_name(key.owner), &items, false);
-            self.g.flow(id, demand);
+            if self.d.lib.standard_entry && self.d.lib.exports.owner("range") == Some(key.owner) {
+                self.g.require(id, Bound::RANGE);
+            } else {
+                let demand =
+                    self.g
+                        .enumeration(key.owner, types.enum_name(key.owner), &items, false);
+                self.g.flow(id, demand);
+            }
             if let Some(pattern) = payload {
-                let item = items[layout[key.tag]?];
+                let item = if let Some(index) = layout[key.tag] {
+                    items[index]
+                } else {
+                    self.fixed_payload(&types.fixed_types(key)?, true)?
+                };
                 self.part(&pattern, item, item, frame)?;
             }
             return Some(false);

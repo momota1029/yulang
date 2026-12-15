@@ -144,6 +144,7 @@ impl<'lib> Source<'_, 'lib> {
         let first = case.block.children().find(|n| n.kind() == K::CaseArm)?;
         let head = first.first_child()?.first_child()?;
         if head.kind() == K::IdentifierPattern
+            && !super::super::super::patterns::nested_arms(&case.block)
             && (head
                 .next_sibling()
                 .is_some_and(|n| n.kind() == K::PatternPathTail)
@@ -218,7 +219,7 @@ impl<'lib> Source<'_, 'lib> {
         for arm in arms {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
-            if structured_pattern(node) {
+            if structured_pattern(node) || self.d.nested_constructor(node).ok()?.is_some() {
                 structured = true;
                 let mode = if arms.len() == 1 && arm.guard.is_none() {
                     packets::Mode::Sole

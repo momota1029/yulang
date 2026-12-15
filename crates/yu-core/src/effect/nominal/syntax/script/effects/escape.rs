@@ -454,6 +454,10 @@ fn relocate_expr(expr: &mut Expr, site: &Node, map: &mut impl FnMut(Source) -> u
     match expr {
         Expr::Read(i) => *i = map(Source::Cell(*i - 1)) + 1,
         Expr::Literal(_) => (),
+        Expr::Binary(Op::Add | Op::Sub, left, right) => {
+            relocate_expr(left, site, map)?;
+            relocate_expr(right, site, map)?;
+        }
         _ => return Err(unsupported(site)),
     }
     Ok(())

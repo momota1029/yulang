@@ -36,6 +36,9 @@ pub use opt::*
 pub enum result 'ok 'err = ok 'ok | err 'err
 pub use result::*
 
+pub enum bound = unbounded | included int | excluded int
+pub enum range = within (bound, bound)
+
 pub act sub 'a:
     pub return: 'a -> never
     pub sub(x: [_] 'a): 'a = catch x:

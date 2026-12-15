@@ -20,6 +20,9 @@ impl Driver<'_> {
                 return rendered.require(Base::Str, site);
             }
             Data::Symbol(Tag::Symbol(_), _) => return Err(unsupported(site)),
+            Data::Range(range) => {
+                return self.show_constructor(&self.range_value(range, site)?, site, mode, parents);
+            }
             Data::Symbol(tag, arg) => (tag, arg.as_deref()),
             _ => return Ok(wrap(parents, self.render(value, site, mode)?, bare(value))),
         };

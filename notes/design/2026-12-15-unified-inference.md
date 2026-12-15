@@ -143,6 +143,16 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   Y3 の [str モジュール](../../lib/std/text/str.yu)は、非公開の構造体の
   引数に参照そのものを保持する。参照の行だけを表示する Y2 の
   `ref_lines 'e` と、展開した `ref_lines (ref 'e str)` には表記の差が残る。
+  [文字列](../../lib/std/text/str.yu)の検索と端点は
+  `main:lib/std/text/str.yu`、`main:lib/std/data/range.yu` に従う。
+  `find` は書記素境界で分割した左側と検索語の長さから `opt range` を返す。
+  `range::within` の引数は `bound` の対であり、宣言の閉じた引数型を
+  構築時は要求として、パターンでは供給として同じグラフに加える。
+  走査のため両端を含む整数区間に直しても、元の端点の種類を照合用に保つ。
+  `1..<3` と `1..2` は同じ走査列だが、後者は終点が `bound::excluded` の腕に入らない。
+  `join` と `repeat` は出力を一つのバッファに書き、途中の文字列の連結を繰り返さない。
+  空白の判定単位は `main:crates/evidence-vm/src/runtime.rs` の `char_is_whitespace`。
+  Rust の書記素処理、端点の変換、入れ子の構成子の照合は §8 の定理の範囲外。
   公開した構造体の型注釈も定義元のモジュールで解決する。例えば
   [time の宣言](../../lib/std/time.yu)の中の `instant` と
   `std::time::clock::now` の応答は、ともに `std::time::instant` である。

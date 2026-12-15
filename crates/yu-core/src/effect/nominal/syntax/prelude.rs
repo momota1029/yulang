@@ -216,6 +216,8 @@ impl Prelude {
                     "std::control::flow" => standard_flow = true,
                     _ => exports.declare(&node)?,
                 }
+            } else if node.kind() == K::EnumDeclaration {
+                exports.declare_script_enum(&node)?;
             } else {
                 exports.declare(&node)?;
             }

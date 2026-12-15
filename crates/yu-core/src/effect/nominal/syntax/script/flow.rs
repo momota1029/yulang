@@ -75,8 +75,19 @@ pub(super) struct Region {
     pub closed: bool,
 }
 
+// The loop cursor uses inclusive integers. Matching the public enum
+// must still distinguish 1..<3 from 1..2. A handler packet with only
+// normalized endpoints cannot reconstruct the original constructors.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Edge {
+    Included,
+    Excluded,
+    Unbounded,
+}
+
 #[derive(Clone)]
 pub(super) struct Range {
+    pub edges: Option<[Edge; 2]>,
     pub start: Expr,
     pub end: Option<Expr>,
     // A range received from a handler can be bounded on one shot and
@@ -113,6 +124,90 @@ pub(super) fn increment(x: Expr) -> Expr {
 }
 
 impl Driver<'_> {
+    pub(super) fn range_from_bounds(&self, arg: Data, site: &Node) -> Check<Data> {
+        let Data::Tuple(parts) = arg else {
+            return Err(mismatch(site));
+        };
+        let [first, last] = parts.as_ref() else {
+            return Err(mismatch(site));
+        };
+        let bound = |part: &Data, first: bool| -> Check<(Edge, Option<Expr>)> {
+            let Data::Symbol(Tag::Enum(key), payload) = part else {
+                return Err(unsupported(site));
+            };
+            if self.lib.exports.owner("bound") != Some(key.owner) {
+                return Err(mismatch(site));
+            }
+            let (_, label) = self.types.variant(*key).ok_or_else(|| unsupported(site))?;
+            let Some(payload) = payload else {
+                return Ok((Edge::Unbounded, None));
+            };
+            let value = payload.as_ref().clone().require(Base::Int, site)?;
+            Ok(match label {
+                "included" => (Edge::Included, Some(value)),
+                "excluded" => (
+                    Edge::Excluded,
+                    Some(if first {
+                        increment(value)
+                    } else {
+                        Expr::Binary(
+                            Op::Sub,
+                            Box::new(value),
+                            Box::new(Expr::Literal(Value::Num(1.into()))),
+                        )
+                    }),
+                ),
+                _ => return Err(mismatch(site)),
+            })
+        };
+        let (left, start) = bound(first, true)?;
+        let (right, end) = bound(last, false)?;
+        Ok(Data::Range(Range {
+            edges: Some([left, right]),
+            start: start.unwrap_or_else(|| Expr::Literal(Value::Num(0.into()))),
+            end,
+            bounded: None,
+        }))
+    }
+
+    pub(super) fn range_value(&self, r: &Range, site: &Node) -> Check<Data> {
+        let tag = |name: &str, label: &str| {
+            let exports = &self.lib.exports;
+            exports
+                .owner(name)
+                .and_then(|owner| exports.constructor(owner, label))
+                .map(Tag::Enum)
+                .ok_or_else(|| unsupported(site))
+        };
+        let [start, end] = r.edges.ok_or_else(|| unsupported(site))?;
+        let bound = |kind: Edge, value: Option<Expr>, first: bool| -> Check<Data> {
+            if kind == Edge::Unbounded {
+                return Ok(Data::Symbol(tag("bound", "unbounded")?, None));
+            }
+            let value = value.ok_or_else(|| unsupported(site))?;
+            let label = if kind == Edge::Included {
+                "included"
+            } else {
+                "excluded"
+            };
+            let raw = match (kind, first) {
+                (Edge::Excluded, true) => Expr::Binary(
+                    Op::Sub,
+                    Box::new(value),
+                    Box::new(Expr::Literal(Value::Num(1.into()))),
+                ),
+                (Edge::Excluded, false) => increment(value),
+                _ => value,
+            };
+            Ok(tag("bound", label)?.build(Data::Scalar(Base::Int, raw)))
+        };
+        let pair = Data::Tuple(Rc::from([
+            bound(start, Some(r.start.clone()), true)?,
+            bound(end, r.end.clone(), false)?,
+        ]));
+        Ok(tag("range", "within")?.build(pair))
+    }
+
     pub(super) fn load_flow(&mut self) -> Check<()> {
         let module = self.lib.bundled(super::super::prelude::Module::Flow)?;
         let act = one(&module, K::ActDeclaration)?;
@@ -322,6 +417,7 @@ impl Driver<'_> {
                 };
                 (
                     Range {
+                        edges: None,
                         start: Expr::Literal(Value::Num(0.into())),
                         end: Some(self.list_end(first)),
                         bounded: None,

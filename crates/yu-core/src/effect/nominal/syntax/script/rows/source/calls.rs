@@ -38,9 +38,9 @@ impl Graph {
         } else {
             inputs
         };
-        for &ty in inputs.iter().rev() {
+        for (index, &ty) in inputs.iter().enumerate().rev() {
             let input = self.port();
-            if op == Op::DecodeLossy {
+            if op.list_input(index) {
                 self.pin_list(input, Bound::scalar(ty), false);
             } else {
                 self.require(input, Bound::scalar(ty));

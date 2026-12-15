@@ -196,6 +196,7 @@ impl Driver<'_> {
                 })?;
                 text.require(Base::Str, site)
             }
+            Data::Range(r) => self.render(&self.range_value(r, site)?, site, mode),
             Data::Symbol(..) => self.show_constructor(value, site, mode, &mut Vec::new()),
             Data::Columns(cols) => Ok(self.show_columns(cols, quoted)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
@@ -634,6 +635,9 @@ impl Driver<'_> {
             .bundled
             .annotation(self.types_at(ty).aliases.canonical(&name), ty)
             .to_owned();
+        if to == "range" && matches!(arg, Data::Range(_)) {
+            return Ok(arg);
+        }
         if to == "unit" {
             return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
                 Ok(arg)

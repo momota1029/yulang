@@ -20,6 +20,8 @@ pub(crate) enum Op {
     Length,
     Slice,
     Trim,
+    TrimStart,
+    TrimEnd,
     WordPrefix,
     LineExtent,
     LineCount,
@@ -27,6 +29,8 @@ pub(crate) enum Op {
     Lines,
     SliceRange,
     SplitRange,
+    Repeat,
+    Join,
     Starts,
     Ends,
     Split,
@@ -44,6 +48,8 @@ impl Op {
             "str_len" => Self::Length,
             "str_index_range_raw" => Self::Slice,
             "str_trim" => Self::Trim,
+            "str_trim_start" => Self::TrimStart,
+            "str_trim_end" => Self::TrimEnd,
             "str_word_prefix_at" => Self::WordPrefix,
             "str_line_extent" => Self::LineExtent,
             "str_line_count" => Self::LineCount,
@@ -52,6 +58,8 @@ impl Op {
             "str_index_range" => Self::SliceRange,
             "str_starts_with" => Self::Starts,
             "str_ends_with" => Self::Ends,
+            "str_join" => Self::Join,
+            "str_repeat" => Self::Repeat,
             "str_split" => Self::Split,
             "str_partition" => Self::Partition,
             "string_to_bytes" => Self::Encode,
@@ -61,6 +69,10 @@ impl Op {
             "str_decimal" => Self::Decimal,
             _ => return None,
         })
+    }
+
+    pub fn list_input(self, index: usize) -> bool {
+        index == 0 && matches!(self, Self::DecodeLossy | Self::Join)
     }
 
     pub fn list_result(self) -> bool {
@@ -77,10 +89,10 @@ impl Op {
             Self::SplitRange => (&[Str, Int, Int], &[Str, Str]),
             Self::LineBounds => (&[Str, Int], &[Int, Int]),
             Self::Lines => (&[Str], &[Str]),
-            Self::Trim => (&[Str], &[Str]),
-            Self::WordPrefix => (&[Str, Int], &[Str]),
+            Self::Trim | Self::TrimStart | Self::TrimEnd => (&[Str], &[Str]),
+            Self::WordPrefix | Self::Repeat => (&[Str, Int], &[Str]),
             Self::LineExtent => (&[Str], &[Int, Int]),
-            Self::Split => (&[Str, Str], &[Str]),
+            Self::Split | Self::Join => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
             Self::IntDiv | Self::IntMod => (&[Int, Int], &[Int]),
             Self::Decimal => (&[Str], &[Bool, Int]),
@@ -100,19 +112,24 @@ impl Call {
         } else {
             Kind::Scalar
         };
-        let input_kind = if self.op == Op::DecodeLossy {
-            Kind::List
-        } else {
-            Kind::Scalar
-        };
-        inputs.iter().zip(self.args).all(|(&ty, i)| {
-            i < self.result
-                && kind(i) == input_kind
-                && mask(i).is_some_and(|m| m.subset(Union::atom(ty)))
-        }) && outputs.iter().enumerate().all(|(offset, &ty)| {
-            let slot = self.result + offset;
-            kind(slot) == result_kind && mask(slot).is_some_and(|m| Union::atom(ty).subset(m))
-        })
+        inputs
+            .iter()
+            .zip(self.args)
+            .enumerate()
+            .all(|(k, (&ty, i))| {
+                let input_kind = if self.op.list_input(k) {
+                    Kind::List
+                } else {
+                    Kind::Scalar
+                };
+                i < self.result
+                    && kind(i) == input_kind
+                    && mask(i).is_some_and(|m| m.subset(Union::atom(ty)))
+            })
+            && outputs.iter().enumerate().all(|(offset, &ty)| {
+                let slot = self.result + offset;
+                kind(slot) == result_kind && mask(slot).is_some_and(|m| Union::atom(ty).subset(m))
+            })
     }
 
     pub(super) fn execute(&self, cells: &mut [Slot], choices: &mut Choices) -> Option<Exit<()>> {
@@ -198,9 +215,22 @@ impl Call {
                 put(1, Slot::scalar(Value::Num(tail.into())))?;
                 Value::Num(lines.into())
             }
-            Op::Trim => {
+            Op::Trim | Op::TrimStart | Op::TrimEnd => {
                 let s = text(0)?;
-                let t = s.trim();
+                let mut t = s.as_ref();
+                if self.op != Op::TrimEnd {
+                    t = t
+                        .grapheme_indices(true)
+                        .find(|(_, g)| !g.trim().is_empty())
+                        .map_or("", |(i, _)| &t[i..]);
+                }
+                if self.op != Op::TrimStart {
+                    t = t
+                        .grapheme_indices(true)
+                        .rev()
+                        .find(|(_, g)| !g.trim().is_empty())
+                        .map_or("", |(i, g)| &t[..i + g.len()]);
+                }
                 Value::Text(if t.len() == s.len() {
                     s.clone()
                 } else {
@@ -243,6 +273,43 @@ impl Call {
                 } else {
                     Value::Text(s[start..stop].into())
                 }
+            }
+            Op::Repeat => {
+                let s = text(0)?;
+                let Value::Num(count) = val(1)? else {
+                    return None;
+                };
+                let mut out = String::new();
+                if !s.is_empty() && count.sign() == num_bigint::Sign::Plus {
+                    let Some((n, size)) = index(1).and_then(|n| Some((n, n.checked_mul(s.len())?)))
+                    else {
+                        return Some(Exit::Abort("string too large".into()));
+                    };
+                    if out.try_reserve_exact(size).is_err() {
+                        return Some(Exit::Abort("string too large".into()));
+                    }
+                    for _ in 0..n {
+                        out.push_str(s);
+                    }
+                }
+                Value::Text(out.into())
+            }
+            Op::Join => {
+                let Slot::List(items) = inputs.get(self.args[0])? else {
+                    return None;
+                };
+                let sep = text(1)?;
+                let mut out = String::new();
+                for (i, v) in items.slice().iter().enumerate() {
+                    let Value::Text(item) = v else {
+                        return None;
+                    };
+                    if i != 0 {
+                        out.push_str(sep);
+                    }
+                    out.push_str(item);
+                }
+                Value::Text(out.into())
             }
             Op::Split => {
                 let s = text(0)?;

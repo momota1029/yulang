@@ -583,6 +583,12 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         }
     } else if let Ok(group) = one(ty, K::NamedRecordType) {
         products::annotate(d, g, id, group, input)?;
+    } else if ty.first_child().is_none()
+        && identifier(ty).is_ok_and(|name| name == "range")
+        && d.lib.standard_entry
+        && d.types_at(ty).owner("range") == d.lib.exports.owner("range")
+    {
+        g.annotate(id, Bound::RANGE);
     } else if let Some((head, bound)) = enums::annotation(d, ty) {
         g.enum_bound(id, head, bound);
     } else if let Ok(name) = identifier(ty)
@@ -766,9 +772,14 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     if ty.first_child().is_some() || tokens(ty).count() != 1 {
         return None;
     }
-    Some(Bound::scalar(
-        d.types.aliases.primitive(&identifier(ty).ok()?)?,
-    ))
+    let name = identifier(ty).ok()?;
+    if name == "range"
+        && d.lib.standard_entry
+        && d.types_at(ty).owner(&name) == d.lib.exports.owner("range")
+    {
+        return Some(Bound::RANGE);
+    }
+    Some(Bound::scalar(d.types.aliases.primitive(&name)?))
 }
 
 enum Reference<'a> {

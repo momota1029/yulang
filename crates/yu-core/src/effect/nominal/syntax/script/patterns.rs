@@ -158,6 +158,17 @@ impl Driver<'_> {
     // Fresh.PatternChoice.commits. The success edge skips all remaining
     // tests. Only the chosen path can supply the values read by the guard.
     pub(super) fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
+        if let Ok(group) = one(pat, K::ParenthesizedPattern)
+            && !product::comma(&group)
+            && let Ok(inner) = one(&group, K::Pattern)
+        {
+            return self.match_pattern(env, subject, &inner);
+        }
+        if let Data::Range(r) = subject
+            && self.nested_constructor(pat)?.is_some()
+        {
+            return self.match_pattern(env, &self.range_value(r, pat)?, pat);
+        }
         if let Data::Symbol(Tag::Enum(actual), value) = subject
             && let Some((key, pattern)) = self.nested_constructor(pat)?
         {
@@ -386,4 +397,16 @@ impl Driver<'_> {
         }
         Ok(result)
     }
+}
+
+pub(super) fn nested_arms(arms: &Node) -> bool {
+    arms.children()
+        .filter(|n| n.kind() == K::CaseArm)
+        .filter_map(|n| n.first_child())
+        .any(|pat| {
+            pat.children().any(|p| {
+                matches!(p.kind(), K::PatternMlApplicationTail | K::PatternCallTail)
+                    && p.descendants().any(|n| n.kind() == K::PatternPathTail)
+            })
+        })
 }

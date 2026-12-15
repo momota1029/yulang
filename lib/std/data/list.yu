@@ -1,4 +1,5 @@
 pub type list 'a with:
+    pub xs.join sep = builtin::str_join xs sep
     pub xs.first = std::data::list::first xs
     pub xs.last = std::data::list::last xs
 

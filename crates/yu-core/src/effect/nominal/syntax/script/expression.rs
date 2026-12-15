@@ -319,6 +319,14 @@ impl Driver<'_> {
                 end
             };
             return Ok(Data::Range(flow::Range {
+                edges: Some([
+                    flow::Edge::Included,
+                    if op == Infix::HalfOpen {
+                        flow::Edge::Excluded
+                    } else {
+                        flow::Edge::Included
+                    },
+                ]),
                 bounded: None,
                 start: self.scalar_input(l, site).int(site)?,
                 end: Some(end),
@@ -685,12 +693,16 @@ impl Driver<'_> {
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
                     let mut start = self.scalar_input(v, t).int(t)?;
-                    match tokens(t).next().as_ref().map(|t| t.text()) {
-                        Some("..") => (),
-                        Some("<..") => start = flow::increment(start),
+                    let first = match tokens(t).next().as_ref().map(|t| t.text()) {
+                        Some("..") => flow::Edge::Included,
+                        Some("<..") => {
+                            start = flow::increment(start);
+                            flow::Edge::Excluded
+                        }
                         _ => return Err(unsupported(t)),
-                    }
+                    };
                     Data::Range(flow::Range {
+                        edges: Some([first, flow::Edge::Unbounded]),
                         start,
                         end: None,
                         bounded: None,
