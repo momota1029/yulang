@@ -83,3 +83,49 @@ fn a_long_chain_is_resolved_once_without_recursive_calls() {
     src.push_str("type t1000=int\nmy x:t0=40\nmy y:t999=2\nx+y");
     assert_eq!(run(&src), ["42"]);
 }
+
+#[test]
+fn unit_is_the_empty_tuple_in_effects_and_value_annotations() {
+    let src = r#"type answer = empty
+type empty = ()
+type input = unit
+act ping:
+    our ask: input -> answer
+our send(x: unit): [ping] answer = ping::ask x
+our keep(x: ()): input = x
+my v: input = ()
+catch send (keep v):
+    ping::ask(), k -> k ()
+    x -> x"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("send".into(), Some("() -> [ping] ()".into())),
+            ("keep".into(), Some("() -> ()".into())),
+        ]
+    );
+    assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), ["()"]);
+    for src in [
+        "my x: unit = {}",
+        "my x: unit = ((),)",
+        "type empty = ()\nmy x: empty = 1",
+        "our f(): unit = 1",
+        "my f(p: int -> unit) = p\nf 2",
+        "my f(p: int -> unit) = p\nf {x: 2}",
+    ] {
+        assert!(
+            matches!(
+                compile(src),
+                Err(Diagnostic {
+                    cause: Cause::InconsistentTypes,
+                    ..
+                })
+            ),
+            "{src}"
+        );
+    }
+}

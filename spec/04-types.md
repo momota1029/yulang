@@ -13,7 +13,7 @@ effect 行の意味（T2・T3）は章5、`role` / `impl` / `where` / `cast` は
 | `float` | `3.14` | IEEE 754 binary64（章3.1） |
 | `bool` | `true`, `false` | |
 | `str` | `"hello"` | |
-| `()` | unit | |
+| `()` | `()` | 型名 `unit` も同じ空の tuple を表す（`main:crates/poly/src/types.rs`、`main:examples/state_handler_escape_repro.yu`） |
 | `never` | | 返らない式の型（確定, 2026-11-04） |
 | `any` | | 最大の型（確定, 2026-11-06）。どんな値も受けられるが、受けた値は何にも使えない |
 | tuple | `(int, str, bool)` | 位置で持つ product |

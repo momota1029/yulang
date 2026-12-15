@@ -495,6 +495,13 @@ impl Driver<'_> {
             .bundled
             .annotation(self.types_at(ty).aliases.canonical(&name), ty)
             .to_owned();
+        if to == "unit" {
+            return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
+                Ok(arg)
+            } else {
+                Err(mismatch(site))
+            };
+        }
         if let (Some(t), Data::Inferred(..)) = (Base::from_name(&to), &arg) {
             return Ok(self.store(t, arg.require(t, site)?));
         }

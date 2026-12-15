@@ -737,6 +737,9 @@ impl Ty {
             return Err(unsupported(ty));
         }
         let name = identifier(ty)?;
+        if types.aliases.canonical(&name) == "unit" {
+            return Ok(Ty::Unit);
+        }
         if name == "never" {
             return Ok(Ty::Never);
         }

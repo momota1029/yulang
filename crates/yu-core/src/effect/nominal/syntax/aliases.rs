@@ -9,7 +9,21 @@ use std::{
 };
 
 #[derive(Clone, Default)]
-pub(super) struct Aliases(Arc<HashMap<String, Base>>);
+pub(super) struct Aliases(Arc<HashMap<String, &'static str>>);
+
+// Unit is the empty product, not a scalar register kind.
+fn builtin(name: &str) -> Option<&'static str> {
+    if name == "unit" {
+        Some("unit")
+    } else {
+        Base::from_name(name).map(Base::name)
+    }
+}
+
+fn empty_tuple(ty: &Node) -> bool {
+    tokens(ty).next().is_none()
+        && one(ty, K::ParenthesizedTypeGroup).is_ok_and(|g| super::acts::empty_call(&g).is_ok())
+}
 
 pub(super) fn declaration(n: &Node) -> bool {
     n.kind() == K::TypeDeclaration && n.children().any(|t| t.kind() == K::TypeExpression)
@@ -22,16 +36,22 @@ impl Aliases {
         for decl in root.children().filter(declaration) {
             let name = identifier(&decl)?;
             let ty = one(&decl, K::TypeExpression)?;
-            if ty.first_child().is_some()
-                || !tokens(&ty).map(|t| t.kind()).eq([K::Identifier])
-                || Base::from_name(&name).is_some()
+            let source = if empty_tuple(&ty) {
+                "unit".into()
+            } else if ty.first_child().is_none()
+                && tokens(&ty).map(|t| t.kind()).eq([K::Identifier])
             {
+                identifier(&ty)?
+            } else {
+                return Err(unsupported(&decl));
+            };
+            if builtin(&name).is_some() {
                 return Err(unsupported(&decl));
             }
             if !names.insert(name.clone()) {
                 return Err(error(&decl, Cause::Duplicate(name)));
             }
-            edges.push((identifier(&ty)?, name, ty));
+            edges.push((source, name, ty));
         }
         if edges.is_empty() {
             return Ok(Self::default());
@@ -42,11 +62,15 @@ impl Aliases {
                 K::EnumDeclaration | K::StructDeclaration | K::ActDeclaration | K::TypeDeclaration
             ) && !declaration(n)
         }) {
-            let name = identifier(&decl)?;
+            let name = if decl.kind() == K::ActDeclaration {
+                identifier(&decl.first_child().ok_or_else(|| unsupported(&decl))?)?
+            } else {
+                identifier(&decl)?
+            };
             if names.contains(&name) {
                 return Err(error(&decl, Cause::Duplicate(name)));
             }
-            if Base::from_name(&name).is_some() {
+            if builtin(&name).is_some() {
                 return Err(unsupported(&decl));
             }
         }
@@ -54,7 +78,7 @@ impl Aliases {
         let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
         let mut todo = Vec::new();
         for (source, alias, _) in &edges {
-            if let Some(primitive) = Base::from_name(source) {
+            if let Some(primitive) = builtin(source) {
                 todo.push((alias.as_str(), primitive));
             } else {
                 users.entry(source).or_default().push(alias);
@@ -81,7 +105,14 @@ impl Aliases {
     }
 
     pub fn canonical<'a>(&self, name: &'a str) -> &'a str {
-        self.0.get(name).map_or(name, |base| base.name())
+        self.0.get(name).copied().unwrap_or(name)
+    }
+
+    pub fn unit(&self, ty: &Node) -> bool {
+        empty_tuple(ty)
+            || (ty.first_child().is_none()
+                && tokens(ty).map(|t| t.kind()).eq([K::Identifier])
+                && identifier(ty).is_ok_and(|name| self.canonical(&name) == "unit"))
     }
 
     pub fn primitive(&self, name: &str) -> Option<Base> {

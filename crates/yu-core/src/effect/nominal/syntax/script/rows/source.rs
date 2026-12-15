@@ -469,6 +469,9 @@ fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
     if name == "_" {
         return Some(None);
     }
+    if d.types.aliases.canonical(&name) == "unit" {
+        return Some(Some(Bound::UNIT));
+    }
     Some(Some(Bound::scalar(d.types.aliases.primitive(&name)?)))
 }
 
@@ -485,6 +488,9 @@ fn list_item(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
 }
 
 fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
+    if d.types.aliases.unit(ty) {
+        return Some(Bound::UNIT);
+    }
     if ty.first_child().is_some() || tokens(ty).count() != 1 {
         return None;
     }
