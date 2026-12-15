@@ -31,23 +31,43 @@ impl Catalog {
         let [Param::Pattern { node, .. }] = outer else {
             return Ok(None);
         };
-        let [id, ann] = children(node, [K::IdentifierPattern, K::PatternTypeAnnotation])?;
-        let [input, initial] = children(&call, [K::OperatorChain, K::OperatorChain])?;
-        let list = one(&initial, K::ListExpression)?;
+        let Ok([id, ann]) = children(node, [K::IdentifierPattern, K::PatternTypeAnnotation]) else {
+            return Ok(None);
+        };
+        let Ok([input, initial]) = children(&call, [K::OperatorChain, K::OperatorChain]) else {
+            return Ok(None);
+        };
+        let Ok(list) = one(&initial, K::ListExpression) else {
+            return Ok(None);
+        };
         if list.first_child().is_some()
-            || identifier(&id)? != identifier(&one(&input, K::IdentifierExpression)?)?
+            || one(&input, K::IdentifierExpression)
+                .and_then(|i| identifier(&i))
+                .ok()
+                .as_ref()
+                != Some(&identifier(&id)?)
         {
-            return Err(unsupported(chain));
+            return Ok(None);
         }
         let block = one(&tail, K::IndentedStatementBlock)?;
         let mut stmts = acts::statements(&block);
-        let item = stmts.next().ok_or_else(|| unsupported(&tail))?;
+        let Some(item) = stmts.next() else {
+            return Ok(None);
+        };
         if stmts.next().is_some() {
-            return Err(unsupported(&tail));
+            return Ok(None);
         }
-        let (header, body) =
-            acts::member_parts(&one(&item, K::BindingStatement)?, &[K::OurKw, K::MyKw])?;
-        let body = body.ok_or_else(|| unsupported(&item))?;
+        let Ok((header, Some(body))) =
+            acts::member_parts(&one(&item, K::BindingStatement)?, &[K::OurKw, K::PubKw])
+        else {
+            return Ok(None);
+        };
+        if condition::body(body.clone())
+            .and_then(|n| one(&n, K::CatchExpression))
+            .is_err()
+        {
+            return Ok(None);
+        }
         let [name, args] = children(&header, [K::IdentifierPattern, K::PatternCallTail])?;
         let function = identifier(&name)?;
         let [action, state] = children(&args, [K::Pattern, K::Pattern])?;

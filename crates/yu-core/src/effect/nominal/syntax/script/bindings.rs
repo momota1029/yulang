@@ -3,6 +3,7 @@ use super::*;
 
 mod dependencies;
 mod local;
+pub(super) mod with_scope;
 pub(super) use local::{Group, local_name};
 
 pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {

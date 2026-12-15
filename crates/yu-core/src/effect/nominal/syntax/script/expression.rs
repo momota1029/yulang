@@ -22,6 +22,24 @@ impl Driver<'_> {
         match n.kind() {
             K::OperatorChain => {
                 let mut nodes = n.children().collect::<Vec<_>>();
+                let mut local;
+                let env = if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
+                    use bindings::with_scope::Step;
+                    let plan = self.with_plan(env.position, &tail, &|key| {
+                        !matches!(env.get(key), Some(Data::Computation(_)))
+                    })?;
+                    local = env.clone();
+                    for step in &plan.steps {
+                        match step {
+                            Step::Value(item) => self.statement(&mut local, item)?,
+                            Step::Functions(group) => group.install(&mut local),
+                        }
+                    }
+                    plan.restore(&env.names, &mut local.names);
+                    &mut local
+                } else {
+                    env
+                };
                 if let Some(ty) = take_ascription(&mut nodes)? {
                     let group = condition::parse(self.lib, &nodes, n)?;
                     let value = self.group(env, group, n)?;

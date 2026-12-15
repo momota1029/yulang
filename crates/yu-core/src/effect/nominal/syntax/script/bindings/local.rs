@@ -63,7 +63,7 @@ impl Group {
         }))
     }
 
-    pub(super) fn install(&self, local: &mut Env) {
+    pub(in super::super) fn install(&self, local: &mut Env) {
         for indices in &self.components {
             let recursive = indices.len() > 1
                 || self.functions[indices[0]]

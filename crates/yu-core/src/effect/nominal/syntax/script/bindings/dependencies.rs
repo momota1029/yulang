@@ -62,6 +62,11 @@ impl Reads {
         while let Some(event) = walk.next() {
             let WalkEvent::Enter(n) = event else { continue };
             match n.kind() {
+                K::OperatorChain => {
+                    if let Some(tail) = n.last_child().filter(|t| t.kind() == K::WithBodyTail) {
+                        scope.with_names(&tail);
+                    }
+                }
                 K::BindingHeader => {
                     // The pattern visitor scans each default in its own
                     // environment, before introducing its bindings.
@@ -164,6 +169,28 @@ impl Scope<'_> {
                     })
             }
             _ => false,
+        }
+    }
+
+    fn with_names(&mut self, tail: &Node) {
+        let Ok(entries) = with_scope::entries(tail) else {
+            return;
+        };
+        let end = tail.text_range().end().into();
+        let mut private = HashSet::new();
+        for (_, key, exported) in entries.flatten() {
+            if key == "_" {
+                continue;
+            }
+            if exported {
+                self.hide(key, end);
+            } else {
+                private.insert(key);
+            }
+        }
+        if !private.is_empty() {
+            self.pending
+                .push((tail.text_range().start().into(), end, private));
         }
     }
 

@@ -153,7 +153,7 @@ pub(in super::super) fn lambda_prefix(node: &Node, start: usize) -> ValuePrefix 
 }
 
 impl Values<'_, '_> {
-    fn is_value(&self, node: &Node) -> bool {
+    pub(super) fn is_value(&self, node: &Node) -> bool {
         match node.kind() {
             K::OperatorChain if node.children().nth(1).is_some() => {
                 Application::read(node).and_then(|call| self.classify(&call))

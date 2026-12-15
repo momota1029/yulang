@@ -17,6 +17,7 @@ impl Prelude {
             cells: Vec::new(),
             publish: Vec::new(),
             globals: Env::default(),
+            with_plans: Default::default(),
             local_groups: Default::default(),
             call_plans: Default::default(),
             column_plans: Default::default(),

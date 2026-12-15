@@ -104,6 +104,8 @@ mod state;
 mod stored;
 #[path = "script_rows/structured.rs"]
 mod structured;
+#[path = "script_rows/with_scope.rs"]
+mod with_scope;
 
 fn compile(source: &str) -> Script {
     Prelude::standard()

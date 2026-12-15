@@ -1057,7 +1057,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
         statements: &mut std::iter::Peekable<impl Iterator<Item = Node>>,
         now: Id,
     ) -> Option<Id> {
-        use super::super::super::{children, expressions::strip};
         let mut env = self.params.clone();
         let mut result = None;
         let mut now = now;
@@ -1120,62 +1119,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     }
                     Ok(None) => (),
                 }
-                let [header, body] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
-                let pattern = one(&header, K::Pattern).ok()?;
-                let rhs = single(&body).ok()?;
-                let id = self.scoped(&env).ordered(now, |s, r| {
-                    if let Some((template, args)) = s.local_template(&rhs) {
-                        let f = template.instantiate(s.g);
-                        s.g.locals.insert(f, template);
-                        s.arguments(f, args, r)
-                    } else {
-                        s.initializer(Some(&pattern), &rhs, r)
-                    }
-                })?;
-                self.g.bind_value(id);
-                if let Some(head) = pattern.first_child()
-                    && head.kind() == K::IdentifierPattern
-                    && tokens(&head).next()?.kind() == K::SigilIdentifier
-                {
-                    self.reference_binding(&mut env, &head, id, &mut now)?;
-                    result = None;
-                    continue;
-                }
-                if let Ok([head, ann]) =
-                    children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
-                {
-                    // §4.2. Retain the check even if the annotated
-                    // binding is discarded before the next statement.
-                    let ty = one(&ann, K::TypeExpression).ok()?;
-                    if annotation(&ty).is_some() || tokens(&head).count() != 1 {
-                        return None;
-                    }
-                    let declared = self.ascribe(id, &ty)?;
-                    let name = identifier(&head).ok()?;
-                    if matches!(name.as_str(), "true" | "false") {
-                        return None;
-                    }
-                    if name != "_" {
-                        env.insert(name, declared);
-                    }
-                    result = None;
-                    continue;
-                }
-                // §4.7. Only a bare [] or its alias can supply a new
-                // center at each use. A call returning [] is expansive.
-                if let Ok(head) = strip(&rhs).and_then(|c| single(&c))
-                    && (head.kind() == K::ListExpression && head.first_child().is_none()
-                        || head.kind() == K::IdentifierExpression
-                            && identifier(&head)
-                                .ok()
-                                .and_then(|key| env.get(&key))
-                                .is_some_and(|p| self.g.general_empty.contains(p)))
-                {
-                    self.g.general_empty.insert(id);
-                }
-                let mut defaults = Vec::new();
-                products::bind(self.g, &mut env, &pattern, id, now, &mut defaults)?;
-                self.defaults(&defaults)?;
+                self.local_value(&mut env, &item, &mut now)?;
                 result = None;
             } else if !self.schedule.shape_only || statements.peek().is_none() {
                 // Discarded statements can have opaque effects, e.g. host
@@ -1186,6 +1130,70 @@ impl<'a, 'lib> Source<'a, 'lib> {
         // Like Driver::sequence, an empty block or a final binding
         // produces unit. Its initializer was checked in the same row.
         Some(result.unwrap_or_else(|| self.g.literal(Bound::UNIT)))
+    }
+
+    fn local_value(
+        &mut self,
+        env: &mut HashMap<String, Id>,
+        item: &Node,
+        now: &mut Id,
+    ) -> Option<()> {
+        use super::super::super::{children, expressions::strip};
+        let [header, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
+        let pattern = one(&header, K::Pattern).ok()?;
+        let rhs = single(&body).ok()?;
+        let id = self.scoped(env).ordered(*now, |s, r| {
+            if let Some((template, args)) = s.local_template(&rhs) {
+                let f = template.instantiate(s.g);
+                s.g.locals.insert(f, template);
+                s.arguments(f, args, r)
+            } else {
+                s.initializer(Some(&pattern), &rhs, r)
+            }
+        })?;
+        self.g.bind_value(id);
+        if let Some(head) = pattern.first_child()
+            && head.kind() == K::IdentifierPattern
+            && tokens(&head).next()?.kind() == K::SigilIdentifier
+        {
+            self.reference_binding(env, &head, id, now)?;
+            return Some(());
+        }
+        if let Ok([head, ann]) =
+            children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
+        {
+            // §4.2. Retain the check even if the annotated
+            // binding is discarded before the next statement.
+            let ty = one(&ann, K::TypeExpression).ok()?;
+            if annotation(&ty).is_some() || tokens(&head).count() != 1 {
+                return None;
+            }
+            let declared = self.ascribe(id, &ty)?;
+            let name = identifier(&head).ok()?;
+            if matches!(name.as_str(), "true" | "false") {
+                return None;
+            }
+            if name != "_" {
+                env.insert(name, declared);
+            }
+            return Some(());
+        }
+        // §4.7. Only a bare [] or its alias can supply a new
+        // center at each use. A call returning [] is expansive.
+        if let Ok(head) = strip(&rhs).and_then(|c| single(&c))
+            && (head.kind() == K::ListExpression && head.first_child().is_none()
+                || head.kind() == K::IdentifierExpression
+                    && identifier(&head)
+                        .ok()
+                        .and_then(|key| env.get(&key))
+                        .is_some_and(|p| self.g.general_empty.contains(p)))
+        {
+            self.g.general_empty.insert(id);
+        }
+        let mut defaults = Vec::new();
+        products::bind(self.g, env, &pattern, id, *now, &mut defaults)?;
+        self.defaults(&defaults)?;
+        Some(())
     }
 
     fn name(&mut self, name: &str, site: &Node, now: Id) -> Option<Id> {
@@ -1293,6 +1301,33 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
         let mut nodes: Vec<_> = n.children().collect();
+        if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
+            use bindings::with_scope::Step;
+            let plan = self
+                .d
+                .with_plan(self.position, &tail, &|key| {
+                    !self
+                        .params
+                        .get(key)
+                        .is_some_and(|id| self.g.computations.contains_key(id))
+                })
+                .map_err(|e| self.schedule.invalid = Some(self.d.locate(&tail, e)))
+                .ok()?;
+            let mut env = self.params.clone();
+            let mut now = now;
+            for step in &plan.steps {
+                match step {
+                    Step::Value(item) => self.local_value(&mut env, item, &mut now)?,
+                    Step::Functions(group) => self.local_functions(&mut env, group)?,
+                }
+            }
+            plan.restore(self.params, &mut env);
+            return self.scoped(&env).chain_parts(n, nodes, now);
+        }
+        self.chain_parts(n, nodes, now)
+    }
+
+    fn chain_parts(&mut self, n: &Node, mut nodes: Vec<Node>, now: Id) -> Option<Id> {
         if let Some(ty) = expression::take_ascription(&mut nodes).ok()? {
             let value = self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now)?;
             return self.ascribe(value, &ty);

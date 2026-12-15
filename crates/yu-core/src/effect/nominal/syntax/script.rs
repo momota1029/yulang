@@ -679,6 +679,7 @@ struct Driver<'a> {
     cells: Vec<Expr>,
     publish: Vec<Event>,
     globals: Env,
+    with_plans: std::cell::RefCell<HashMap<Node, Rc<bindings::with_scope::Plan>>>,
     local_groups: HashMap<Node, Rc<bindings::Group>>,
     call_plans: HashMap<Node, bool>,
     column_plans: HashMap<Node, lists::RowShape>,
