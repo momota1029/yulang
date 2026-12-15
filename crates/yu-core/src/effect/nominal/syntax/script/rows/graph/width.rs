@@ -302,6 +302,40 @@ impl Graph {
         self.spreads.get(&id).is_some_and(|s| !s.fixed.contains(k))
     }
 
+    // §4.7b. Relate arrow bounds even when the undirected shape
+    // equations fail before align_products can visit their children.
+    // Each new arrow origin meets every outgoing edge, and a newly
+    // decomposed edge meets every origin already known at its source.
+    fn propagate_arrow_demands(&self, after: &mut [Vec<Id>]) {
+        let mut origins = vec![Vec::new(); after.len()];
+        let mut work = Vec::new();
+        for (i, p) in self.ports.iter().enumerate() {
+            if p.arrow.is_some() {
+                work.push((i, i));
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut decomposed = HashSet::new();
+        while let Some((origin, i)) = work.pop() {
+            if !seen.insert((origin, i)) {
+                continue;
+            }
+            origins[i].push(origin);
+            work.extend(after[i].iter().map(|&j| (origin, j)));
+            if origin != i
+                && let Some(upper) = self.ports[i].arrow
+            {
+                let lower = self.ports[origin].arrow.unwrap();
+                for (s, t) in [(upper.input, lower.input), (lower.output, upper.output)] {
+                    if s != t && decomposed.insert((s, t)) {
+                        after[s].push(t);
+                        work.extend(origins[s].iter().map(|&from| (from, t)));
+                    }
+                }
+            }
+        }
+    }
+
     // A mixed skeleton may just be a union beyond this projection.
     // Diagnose only a concrete producer flowing into an incompatible
     // demand. Direction matters, including inside arrow arguments.
@@ -316,6 +350,7 @@ impl Graph {
         for &(s, t) in edges {
             after[s].push(t);
         }
+        self.propagate_arrow_demands(&mut after);
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]
         enum Shape {
             Scalar,

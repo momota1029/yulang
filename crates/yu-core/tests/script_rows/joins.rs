@@ -199,6 +199,13 @@ pub elements b = choose b [true]"#,
 
 #[test]
 fn callback_and_error_survive_projection_and_instantiation() {
+    check(
+        r#"pub chain r f = (if true: ok r else: err true).and_then f"#,
+        &[(
+            "chain",
+            "'a -> ('a -> ['e] 'b) -> ['e] ('b | result never bool)",
+        )],
+    );
     let scheme = "result 'a 'b -> ('a -> ['e] 'c) -> ['e] ('c | result never 'b)";
     for body in [
         "std::data::result::and_then r f",

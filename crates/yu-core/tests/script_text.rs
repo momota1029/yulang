@@ -287,6 +287,8 @@ fn non_specialized_calls_cannot_open_or_forge_bytes() {
     let lib = Prelude::standard().unwrap();
     for src in [
         "our bad () = std::text::str::to_bytes 1",
+        "our bad x = (std::text::str::to_bytes x).concat [1]",
+        "our bad x = std::text::bytes::concat (std::text::str::to_bytes x) [1]",
         "our bad x = (std::text::str::to_bytes x).data",
         "use std::text::bytes::*\nour bad x = (std::text::str::to_bytes x).data",
         "our bad x = (std::text::path::of_bytes x).raw",
