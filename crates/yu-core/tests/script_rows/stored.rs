@@ -214,9 +214,21 @@ fn incompatible_demands_fail_even_without_a_call_to_the_consumers() {
         let err = prelude.compile_script(src.as_str().into()).err().unwrap();
         assert_eq!(err.cause, Cause::Branch(Error::Inconsistent), "{src}");
     }
-    let src = "my plus x y = x+y\nmy inc=plus 1\nour bad ()=inc \"s\"\n1";
-    let err = prelude.compile_script(src.into()).err().unwrap();
-    assert_eq!(err.cause, Cause::InconsistentTypes);
+    // §4.7, §6.3. A value prefix keeps its dictionary open. The
+    // unused consumer can export the demand just like an inline +.
+    let prefix = "my plus x y = x+y\nmy inc=plus 1";
+    let open = format!("{prefix}\nour bad ()=inc \"s\"\n1");
+    check(
+        &open,
+        &[("bad", "() -> ('a | int | str) where ('a | int | str): Add")],
+    );
+    for src in [
+        format!("{open}\nbad ()"),
+        format!("{prefix}\nour bad (): int=inc \"s\"\n1"),
+    ] {
+        let err = prelude.compile_script(src.into()).err().unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
 }
 
 #[test]
