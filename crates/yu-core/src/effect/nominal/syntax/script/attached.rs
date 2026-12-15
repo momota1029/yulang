@@ -17,6 +17,7 @@ pub(super) use contract::Contract;
 pub(super) use evidence::{Output, Row};
 mod fold;
 mod implementation;
+mod premises;
 #[cfg(test)]
 mod recursive;
 #[cfg(test)]

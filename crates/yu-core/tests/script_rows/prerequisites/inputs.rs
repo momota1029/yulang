@@ -146,8 +146,12 @@ fn a_premise_cannot_duplicate_a_parameter_or_consume_an_output() {
             Cause::InconsistentTypes
         );
     }
+    let pure = KEYED.replace("type effects='e", "type effects=[]");
+    compile(&pure);
     assert_eq!(
-        reject(KEYED.replace("type effects='e", "type effects=[]")),
+        reject(format!(
+            "{pure}\n(keyed {{key:true,inner:cell {{v:2}}}}).pick 1"
+        )),
         Cause::InconsistentTypes
     );
 }

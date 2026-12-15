@@ -210,7 +210,7 @@ impl Catalog {
             .iter()
             .position(|n| n.role.id == role.id && n.param == i && n.key == input)?;
         if body.output != Output::Child(body.needs[j].group)
-            && !matches!(body.output,Output::Direct(Column::Fixed(b)) if body.needs[j].expected==Some(b))
+            && !matches!(body.output,Output::Direct(Column::Fixed(b)) if body.needs[j].upper==Some(b) && !matches!(b,Base::Float|Base::Rat))
         {
             return None;
         }

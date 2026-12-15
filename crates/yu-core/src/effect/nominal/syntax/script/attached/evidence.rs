@@ -189,13 +189,26 @@ pub(in super::super) fn resolve<T: Copy>(
                     }
                 }
             };
-            if let Some(expected) = need.expected {
+            if let Some(upper) = need.upper {
                 let actual = match answer.value {
                     ValueOf::Fixed(b) => b,
                     ValueOf::Input(t) => env.atom(t)?,
                 };
-                if expected != actual {
+                if !actual.below(upper) {
                     return Err(Selection::Conflict);
+                }
+            }
+            for (slot, cap) in need.row_upper.iter().enumerate() {
+                if let Some(upper) = cap {
+                    let Row::Fixed(sent) = &answer.rows[slot] else {
+                        return Err(Selection::Open);
+                    };
+                    if sent
+                        .iter()
+                        .any(|op| !upper.iter().any(|u| (op.parent, op.op) == (u.parent, u.op)))
+                    {
+                        return Err(Selection::Conflict);
+                    }
                 }
             }
             if need.group < frame.children.len() {

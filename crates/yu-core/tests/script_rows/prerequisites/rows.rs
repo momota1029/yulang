@@ -51,11 +51,11 @@ fn a_fixed_constraint_checks_the_upper_bound_and_specializes_its_aliases() {
         .replace("x.v + b::get()", "x.v");
     check(&pure, &[("read", "int -> int")]);
     assert_eq!(compile(&pure).run(&mut Vec::new(), 64).unwrap(), ["7"]);
-    let contradictory = fixed.replace("where 'p:", "where 'p: Pick(int,effects='[]), 'p:");
-    assert_eq!(
-        reject(contradictory.split_once("our read").unwrap().0.into()),
-        Cause::InconsistentTypes
-    );
+    // The intersection of [] and [b] is []. Only the concrete
+    // [b] dictionary violates the conjunction.
+    let constrained = fixed.replace("where 'p:", "where 'p: Pick(int,effects='[]), 'p:");
+    compile(constrained.split_once("our read").unwrap().0);
+    assert_eq!(reject(constrained), Cause::InconsistentTypes);
 }
 
 #[test]

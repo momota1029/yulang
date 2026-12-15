@@ -1,4 +1,4 @@
-//! §6.1–4. Verify the implementation once using the ordinary expression
+//! §6.1–4. Collect prerequisites and verify members with the same expression
 //! graph. A receiver parameter is universally quantified in this check.
 //! The only permitted exit for an abstract value is its declared result.
 use super::*;
@@ -12,7 +12,58 @@ impl Driver<'_> {
         if let Some(calls) = body.checked.get() {
             return Ok(calls.clone());
         }
+        let (g, _, now, out) = self.method_graph(body, false)?;
+        let expr = &body.expr;
+        if !g.leaf(out)
+            || g.selection_error.is_some()
+            || !g.elements.is_empty()
+            || !g.covered(now, &body.projected)
+            || g.visible(now).iter().any(|op| {
+                !body
+                    .declared
+                    .iter()
+                    .any(|x| (x.parent, x.op) == (op.parent, op.op))
+            })
+        {
+            return Err(mismatch(expr));
+        }
+        #[cfg(test)]
+        if matches!(body.output, Output::Direct(Column::Parameter(_)))
+            && let Some(report) = &g.local_report
+        {
+            let keys = |ops: &[Operation]| {
+                ops.iter()
+                    .map(|o| format!("⟨{},{}⟩", o.parent, o.op))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            let sent = keys(g.visible(now));
+            let allowed = keys(&body.declared);
+            self.method_reports
+                .push(format!("⟨{report},{out},[{sent}],[{allowed}]⟩").into_boxed_str());
+        }
+        let calls = self
+            .attached
+            .delegate(body, &g.keyed_sites)
+            .unwrap_or_else(|| g.method_calls());
+        self.publish_plans(g);
+        let _ = body.checked.set(calls.clone());
+        Ok(calls)
+    }
+
+    pub(in super::super::super) fn method_premises(
+        &self,
+        body: &Body,
+    ) -> Check<Vec<attached::Need>> {
+        let (g, params, _, _) = self.method_graph(body, true)?;
+        g.inferred_premises(&params, body)
+    }
+
+    fn method_graph(&self, body: &Body, discover: bool) -> Check<(Graph, Vec<Id>, Id, Id)> {
         let mut g = Graph::default();
+        if discover {
+            g.probe_premises();
+        }
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();
         let locals = HashMap::new();
@@ -28,7 +79,7 @@ impl Driver<'_> {
                 // method-local type is exported through a generalized scheme.
                 let boundary = g.port();
                 let parameters: Vec<_> = (0..layout.arity).map(|_| g.rigid(boundary)).collect();
-                let children = g.assume(&parameters, &body.needs, boundary);
+                let children = g.assume(&parameters, body, boundary);
                 let tuple = g.port();
                 g.product(
                     tuple,
@@ -91,40 +142,6 @@ impl Driver<'_> {
             Some(false) => return Err(mismatch(expr)),
             Some(true) => (),
         }
-        if !g.leaf(out)
-            || g.selection_error.is_some()
-            || !g.elements.is_empty()
-            || !g.covered(now, &body.projected)
-            || g.visible(now).iter().any(|op| {
-                !body
-                    .declared
-                    .iter()
-                    .any(|x| (x.parent, x.op) == (op.parent, op.op))
-            })
-        {
-            return Err(mismatch(expr));
-        }
-        #[cfg(test)]
-        if matches!(body.output, Output::Direct(Column::Parameter(_)))
-            && let Some(report) = &g.local_report
-        {
-            let keys = |ops: &[Operation]| {
-                ops.iter()
-                    .map(|o| format!("⟨{},{}⟩", o.parent, o.op))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
-            let sent = keys(g.visible(now));
-            let allowed = keys(&body.declared);
-            self.method_reports
-                .push(format!("⟨{report},{out},[{sent}],[{allowed}]⟩").into_boxed_str());
-        }
-        let calls = self
-            .attached
-            .delegate(body, &g.keyed_sites)
-            .unwrap_or_else(|| g.method_calls());
-        self.publish_plans(g);
-        let _ = body.checked.set(calls.clone());
-        Ok(calls)
+        Ok((g, parameters, now, out))
     }
 }

@@ -2,6 +2,8 @@
 //! associated results are available, including for a constant method.
 use super::*;
 
+#[path = "prerequisites/inferred.rs"]
+mod inferred;
 #[path = "prerequisites/inputs.rs"]
 mod inputs;
 #[path = "prerequisites/rows.rs"]
@@ -258,8 +260,13 @@ fn every_child_is_required_but_only_the_selected_slot_flows_to_the_caller() {
 
 #[test]
 fn method_check_uses_rigid_value_and_row_even_in_an_unused_implementation() {
+    let pure = PICKS.replace("type effects='e", "type effects=[]");
+    compile(&pure);
+    assert_eq!(
+        reject(format!("{pure}\n(wrapper {{x:inner {{x:1}}}}).pick 1")),
+        Cause::InconsistentTypes
+    );
     for wrong in [
-        PICKS.replace("type effects='e", "type effects=[]"),
         PICKS.replace("p.x.pick i", "i"),
         PICKS.replace("'a: Pick(int", "'a: Pick(bool"),
         BASIC.replace("Pick('a,int,value=int)", "Pick((wrapper 'a),int,value=int)"),

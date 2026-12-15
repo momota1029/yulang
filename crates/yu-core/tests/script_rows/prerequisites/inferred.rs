@@ -1,0 +1,125 @@
+//! §6.3. Dictionary outputs and bounds on their uses are separate.
+use super::*;
+
+const SOURCE: &str = "act ask:
+    our get: () -> int
+act log:
+    our put: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct inner {x:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[]
+        our p.pick i=p.x+i
+struct wrapper 'a {x:'a}
+impl Pick (wrapper 'a) int:
+    type value=float
+    type effects=[ask]
+    our p.pick i=p.x.pick i
+our at c i=c.pick i
+our wrap x=at (wrapper {x:x}) 1
+our run ()=wrap (inner {x:41})
+catch run(): ask::get(),k -> k 2";
+
+#[test]
+fn inferred_partial_and_explicit_premises_bound_the_same_outputs() {
+    for clause in [
+        "",
+        " where Pick('a,int)",
+        " where Pick('a,int,value='v,effects='e)",
+        " where Pick('a,int,value=float,effects='[ask])",
+        " where Pick('a,int,value=int), Pick('a,int,value=float,effects='[ask])",
+    ] {
+        let source = SOURCE.replace("(wrapper 'a) int:", &format!("(wrapper 'a) int{clause}:"));
+        let script = compile(&source);
+        assert_eq!(
+            script.schemes().last().unwrap().1.to_string(),
+            "() -> [ask] float"
+        );
+        assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["42.0"]);
+        let bad = source
+            .replace("type effects=[]", "type effects=[log]")
+            .replace("p.x+i", "log::put()");
+        assert_eq!(reject(bad), Cause::InconsistentTypes);
+        let bad = source
+            .replacen("type value=int", "type value=bool", 1)
+            .replace("p.x+i", "true");
+        assert_eq!(reject(bad), Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn named_outputs_retain_the_actual_value_and_row_in_both_orders() {
+    for constraints in [
+        "Pick('a,int,value='v,effects='e), Pick('a,int,value=float,effects='[ask])",
+        "Pick('a,int,value=float,effects='[ask]), Pick('a,int,value='v,effects='e)",
+    ] {
+        let source = SOURCE
+            .replace(
+                "(wrapper 'a) int:",
+                &format!("(wrapper 'a) int where {constraints}:"),
+            )
+            .replace("type value=float", "type value='v")
+            .replace("type effects=[ask]", "type effects='e")
+            .replace("catch run(): ask::get(),k -> k 2", "run ()");
+        let script = compile(&source);
+        assert_eq!(script.schemes().last().unwrap().1.to_string(), "() -> int");
+        assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["42"]);
+        assert_eq!(
+            reject(source.replace("p.x.pick i", "1.5")),
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn local_alias_and_later_helper_keep_the_same_premise() {
+    for expr in ["at p.x i", "{my t=p.x; t.pick i}"] {
+        let source = SOURCE.replace("p.x.pick i", expr);
+        assert_eq!(compile(&source).run(&mut Vec::new(), 64).unwrap(), ["42.0"]);
+        assert!(matches!(
+            reject(source.replace("inner {x:41}", "true")),
+            Cause::Unknown(_) | Cause::InconsistentTypes
+        ));
+    }
+    assert_eq!(
+        reject(SOURCE.replace("p.x.pick i", "p.x.pick p.x")),
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_sibling_adds_a_premise_to_the_whole_dictionary() {
+    let source = "role Pick 'c 'k:
+    type value
+    our c.pick: 'k -> value
+    our c.other: 'k -> value
+struct inner {n:int} with:
+    impl Pick int:
+        type value=int
+        our r.pick i=r.n+i
+        our r.other i=r.n-i
+struct pair 'a 'b {x:'a, y:'b}
+impl Pick (pair 'a 'b) int where Pick('a,int,value=int):
+    type value=int
+    our p.pick i=p.x.pick i
+    our p.other i=p.y.pick i
+my p = pair {x:inner {n:1},y:inner {n:40}}
+(p.pick 1,p.other 2)";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 64).unwrap(),
+        ["(2, 42)"]
+    );
+    for invalid in ["inner {n:1}", "inner {n:40}"] {
+        let bad = source
+            .replace(invalid, "true")
+            .replace("(p.pick 1,p.other 2)", "p.pick 1");
+        assert!(matches!(
+            reject(bad),
+            Cause::Unknown(_) | Cause::InconsistentTypes
+        ));
+    }
+}

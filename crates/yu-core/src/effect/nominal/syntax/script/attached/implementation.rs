@@ -173,7 +173,8 @@ impl Catalog {
         while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
             clauses.push(c);
         }
-        let conditions = conditions::Conditions::read(self, effects, vars, clauses.into_iter())?;
+        let conditions =
+            conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head)?;
         let needs: Arc<[Need]> = conditions.needs.into();
         let role = self
             .roles
@@ -190,11 +191,7 @@ impl Catalog {
         )?;
         let output = match &out {
             ResultType::Param(name) if conditions.values.contains_key(name) => {
-                let j = conditions.values[name];
-                match needs[j].expected {
-                    Some(b) => Output::Direct(Column::Fixed(b)),
-                    None => Output::Child(j),
-                }
+                Output::Child(conditions.values[name])
             }
             _ => Output::Direct(column(out, vars, head)?),
         };

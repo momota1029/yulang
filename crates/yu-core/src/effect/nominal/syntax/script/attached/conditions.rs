@@ -9,7 +9,10 @@ pub(in super::super) struct Need {
     pub param: usize,
     pub role: Arc<Signature>,
     pub key: Column,
-    pub expected: Option<Base>,
+    // Constants bound the actual outputs. Repeated variables alone
+    // identify the outputs of separate premises.
+    pub upper: Option<Base>,
+    pub row_upper: Vec<Option<Arc<[rows::Operation]>>>,
     // Value and row outputs are independent equivalence classes.
     pub group: usize,
     pub rows: Vec<Row>,
@@ -54,6 +57,7 @@ impl Conditions {
         effects: &effects::Catalog,
         vars: &HashMap<String, usize>,
         clauses: impl Iterator<Item = Node>,
+        site: &Node,
     ) -> Check<Self> {
         let mut conditions = Self::default();
         for clause in clauses {
@@ -76,7 +80,6 @@ impl Conditions {
         for j in 0..conditions.needs.len() {
             let root = conditions.representative(j);
             conditions.needs[j].group = root;
-            conditions.needs[j].expected = conditions.needs[root].expected;
             for k in 0..conditions.needs[j].rows.len() {
                 // Every link goes to an earlier slot, already normalized.
                 if let Row::Child(p, q) = conditions.needs[j].rows[k] {
@@ -92,6 +95,7 @@ impl Conditions {
         for j in conditions.values.values_mut() {
             *j = conditions.needs[*j].group;
         }
+        normalize(&mut conditions.needs).ok_or_else(|| mismatch(site))?;
         Ok(conditions)
     }
 
@@ -107,24 +111,14 @@ impl Conditions {
         i
     }
 
-    fn equate(&mut self, a: usize, b: usize, site: &Node) -> Check<()> {
+    fn equate(&mut self, a: usize, b: usize) {
         let a = self.representative(a);
         let b = self.representative(b);
-        let (first, second) = (a.min(b), a.max(b));
-        if let Some(base) = self.needs[second].expected
-            && self.needs[first]
-                .expected
-                .replace(base)
-                .is_some_and(|other| other != base)
-        {
-            return Err(mismatch(site));
-        }
-        self.needs[second].group = first;
-        Ok(())
+        self.needs[a.max(b)].group = a.min(b);
     }
 
     // ScriptRowEquations.redirect. A row slot names itself initially.
-    // Link larger pairs to smaller ones. A closed row is a terminal.
+    // Link larger pairs to smaller ones. Keep row caps separate.
     fn root_row(&mut self, mut row: Row) -> Row {
         while let Row::Child(j, k) = row {
             let parent = self.needs[j].rows[k].clone();
@@ -139,17 +133,15 @@ impl Conditions {
         row
     }
 
-    fn equate_rows(&mut self, a: Row, b: Row, site: &Node) -> Check<()> {
-        let a = self.root_row(a);
-        let b = self.root_row(b);
-        match (&a, &b) {
-            (Row::Child(j, k), Row::Child(p, q)) if (j, k) < (p, q) => self.needs[*p].rows[*q] = a,
-            (Row::Child(j, k), _) => self.needs[*j].rows[*k] = b,
-            (_, Row::Child(p, q)) => self.needs[*p].rows[*q] = a,
-            _ if !a.agrees(&b) => return Err(mismatch(site)),
-            _ => (),
+    fn equate_rows(&mut self, a: Row, b: Row) {
+        let (Row::Child(j, k), Row::Child(p, q)) = (self.root_row(a), self.root_row(b)) else {
+            unreachable!("only projected slots can be equated")
+        };
+        if (j, k) < (p, q) {
+            self.needs[p].rows[q] = Row::Child(j, k);
+        } else {
+            self.needs[j].rows[k] = Row::Child(p, q);
         }
-        Ok(())
     }
 
     fn add(
@@ -216,7 +208,8 @@ impl Conditions {
                     param,
                     role: role.clone(),
                     key,
-                    expected: None,
+                    upper: None,
+                    row_upper: vec![None; role.rows.len()],
                     group: j,
                     rows: (0..role.rows.len()).map(|k| Row::Child(j, k)).collect(),
                 });
@@ -232,21 +225,15 @@ impl Conditions {
             if label == role.output {
                 match result_type(&catalog.aliases, &t)? {
                     ResultType::Atom(base) => {
-                        let root = self.representative(index);
-                        if self.needs[root]
-                            .expected
-                            .replace(base)
-                            .is_some_and(|b| b != base)
-                        {
-                            return Err(mismatch(&arg));
-                        }
+                        meet_value(&mut self.needs[index].upper, base)
+                            .ok_or_else(|| mismatch(&arg))?;
                     }
                     ResultType::Param(v) => {
                         if vars.contains_key(&v) || self.rows.contains_key(&v) {
                             return Err(unsupported(&arg));
                         }
                         if let Some(other) = self.values.insert(v, index) {
-                            self.equate(index, other, &arg)?;
+                            self.equate(index, other);
                         }
                     }
                 }
@@ -261,13 +248,90 @@ impl Conditions {
                     };
                     previous
                 } else {
-                    Contract::closed(effects, &t)?
+                    let Row::Fixed(upper) = Contract::closed(effects, &t)? else {
+                        unreachable!()
+                    };
+                    meet_row(&mut self.needs[index].row_upper[i], upper);
+                    continue;
                 };
-                self.equate_rows(slot, target, &arg)?;
+                self.equate_rows(slot, target);
             } else {
                 return Err(error(&arg, Cause::Unknown(label)));
             }
         }
         Ok(())
     }
+}
+
+pub(super) fn merge(needs: &mut Vec<Need>, mut new: Need, site: &Node) -> Check<()> {
+    let Some(old) = needs
+        .iter_mut()
+        .find(|n| n.param == new.param && n.role.id == new.role.id && n.key == new.key)
+    else {
+        new.group = needs.len();
+        new.rows = (0..new.role.rows.len())
+            .map(|k| Row::Child(new.group, k))
+            .collect();
+        needs.push(new);
+        return Ok(());
+    };
+    if let Some(b) = new.upper {
+        meet_value(&mut old.upper, b).ok_or_else(|| mismatch(site))?;
+    }
+    for (slot, cap) in old.row_upper.iter_mut().zip(new.row_upper) {
+        if let Some(cap) = cap {
+            meet_row(slot, cap);
+        }
+    }
+    Ok(())
+}
+
+fn meet_value(slot: &mut Option<Base>, bound: Base) -> Option<()> {
+    *slot = Some(match *slot {
+        Some(a) if a.below(bound) => a,
+        Some(a) if !bound.below(a) => return None,
+        _ => bound,
+    });
+    Some(())
+}
+
+fn meet_row(slot: &mut Option<Arc<[rows::Operation]>>, cap: Arc<[rows::Operation]>) {
+    *slot = Some(match slot.take() {
+        None => cap,
+        Some(prior) => prior
+            .iter()
+            .filter(|op| cap.contains(op))
+            .cloned()
+            .collect(),
+    });
+}
+
+// All group links point directly to the earliest occurrence. Meet
+// once at each representative and distribute before checking bodies.
+pub(super) fn normalize(needs: &mut [Need]) -> Option<()> {
+    for i in 0..needs.len() {
+        let root = needs[i].group;
+        if root != i
+            && let Some(b) = needs[i].upper
+        {
+            meet_value(&mut needs[root].upper, b)?;
+        }
+        for k in 0..needs[i].rows.len() {
+            if let Row::Child(j, l) = needs[i].rows[k]
+                && (j, l) != (i, k)
+                && let Some(cap) = needs[i].row_upper[k].clone()
+            {
+                meet_row(&mut needs[j].row_upper[l], cap);
+            }
+        }
+    }
+    for i in 0..needs.len() {
+        needs[i].upper = needs[needs[i].group].upper;
+        for k in 0..needs[i].rows.len() {
+            if let Row::Child(j, l) = needs[i].rows[k] {
+                needs[i].row_upper[k] = needs[j].row_upper[l].clone();
+            }
+        }
+    }
+    Some(())
 }

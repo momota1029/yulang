@@ -83,6 +83,7 @@ impl Driver<'_> {
             self.globals.insert(at.binding_key(&name), value.clone());
             headers.push(Some((label, value)));
         }
+        self.infer_impl_premises()?;
         self.infer_rows(&mut open)?;
         Ok(headers)
     }

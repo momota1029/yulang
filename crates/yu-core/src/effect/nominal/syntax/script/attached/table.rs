@@ -84,6 +84,17 @@ impl Driver<'_> {
                 let mut equations = Vec::new();
                 let mut row_eqs = Vec::new();
                 for (j, c) in rule.needs.iter().enumerate() {
+                    // The old witness format proves particular successful
+                    // queries under the stronger equality to each cap.
+                    // It does not certify completeness for upper bounds.
+                    for (k, cap) in c.row_upper.iter().enumerate() {
+                        if let Some(ops) = cap {
+                            row_eqs.push(format!(
+                                "(.child {j} {k},{})",
+                                slot(&Row::Fixed(ops.clone()))
+                            ));
+                        }
+                    }
                     conditions.push(format!(
                         "⟨{},[.var {},{}]⟩",
                         c.role.id,
@@ -101,7 +112,7 @@ impl Driver<'_> {
                     if c.group != j {
                         equations.push(format!("shared {} 0 {j} 0", c.group));
                     }
-                    if let Some(b) = c.expected {
+                    if let Some(b) = c.upper {
                         equations.push(format!("(.var (.child {j} 0),{})", atom(b)));
                     }
                 }

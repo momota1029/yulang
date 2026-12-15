@@ -14,24 +14,109 @@ pub(super) struct Assumptions {
 }
 
 impl Graph {
+    pub(in super::super) fn probe_premises(&mut self) {
+        // Missing evidence may observe a rigid parameter only
+        // during collection. The final check always uses assume.
+        self.probing = true;
+    }
+
+    pub(in super::super) fn inferred_premises(
+        &self,
+        params: &[Id],
+        body: &attached::Body,
+    ) -> Check<Vec<Need>> {
+        let mut result = Vec::new();
+        let open = self.elements.iter().map(|d| d.2).collect::<HashSet<_>>();
+        let param = |id| {
+            params
+                .iter()
+                .position(|&p| p == id)
+                .ok_or_else(|| mismatch(&body.expr))
+        };
+        for &(source, ref selector, item) in &self.elements {
+            let Some(selector) = selector else {
+                continue;
+            };
+            let Some(role) = &selector.declaration else {
+                continue;
+            };
+            let Ok(InputKey::Rigid(id)) = self.input_key(source, &open) else {
+                continue;
+            };
+            let receiver = param(id)?;
+            let key = match self.input_key(selector.port, &open) {
+                Ok(InputKey::Fixed(b)) => Column::Fixed(b),
+                Ok(InputKey::Rigid(i)) if i != id => Column::Parameter(param(i)?),
+                _ => return Err(mismatch(&body.expr)),
+            };
+            // A direct parameter and at most one other, distinct
+            // parameter strictly decrease the nominal head (§6.3).
+            let upper = self.ports[item]
+                .upper
+                .map(|b| {
+                    b.scalars
+                        .sole_atom()
+                        .filter(|_| !b.unit && !b.range)
+                        .ok_or_else(|| mismatch(&body.expr))
+                })
+                .transpose()?;
+            let mut row_upper = vec![None; role.rows.len()];
+            for &(slot, _) in &selector.rows {
+                if body.projected.is_empty() {
+                    row_upper[slot] = Some(body.declared.clone());
+                }
+            }
+            result.push(Need {
+                param: receiver,
+                role: role.clone(),
+                key,
+                upper,
+                row_upper,
+                group: result.len(),
+                rows: Vec::new(),
+            });
+        }
+        Ok(result)
+    }
+
     pub(in super::super) fn assume(
         &mut self,
         params: &[Id],
-        needs: &[Need],
+        body: &attached::Body,
         boundary: Id,
     ) -> Vec<Id> {
+        let needs = &body.needs;
         let mut outputs = Vec::new();
         for (j, need) in needs.iter().enumerate() {
             let output = if need.group < j {
                 outputs[need.group]
             } else {
-                match need.expected {
-                    Some(b) => self.literal(Bound::scalar(b)),
-                    None => self.rigid(boundary),
+                match need.upper {
+                    Some(b) if body.output != attached::Output::Child(j) => {
+                        self.literal(Bound::scalar(b))
+                    }
+                    _ => self.rigid(boundary),
                 }
             };
             outputs.push(output);
-            let rows = need.rows.as_slice().into();
+            if self.probing {
+                // Collect missing columns even when the input tuple
+                // is already named in a partial where clause.
+                continue;
+            }
+            let rows = need
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(slot, r)| {
+                    if matches!(r,Row::Child(i,k) if !body.projected.contains(&(*i,*k)))
+                        && let Some(upper) = &need.row_upper[slot]
+                    {
+                        return Row::Fixed(upper.clone());
+                    }
+                    r.clone()
+                })
+                .collect();
             self.assumed.inputs.push((
                 params[need.param],
                 need.role.id,
@@ -95,7 +180,7 @@ impl Graph {
             |i| {
                 lower = lower.join(self.ports[i].lower);
                 pending |= open.contains(&i) && !self.ports[i].annotated;
-                if self.has_assumptions()
+                if (self.has_assumptions() || self.probing)
                     && self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
                 {
                     pending |= rigid.replace(i).is_some();
