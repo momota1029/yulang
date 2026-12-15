@@ -201,6 +201,14 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Composition.handler
 #print axioms Fresh.Effect.ScriptRows.Composition.captured
 #print axioms Fresh.Effect.ScriptRows.Composition.twice
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.project_exact
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.certified
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.release_exact
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.absent
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.unchanged
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.forwards
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.order
+#print axioms Fresh.Effect.ScriptRows.Composition.Stage.graph_exact
 #print axioms Fresh.ScriptFair.exact
 #print axioms Fresh.ScriptFair.fair
 #print axioms Fresh.ScriptFair.overlap
