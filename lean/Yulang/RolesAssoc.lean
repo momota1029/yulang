@@ -280,8 +280,7 @@ theorem assoc_total_closed (env : AssocEnv) (roles : RoleDecls)
   · rw [assoc_independent_of_constraints env roles wf g name resolved i hi hs]
     exact hv
   · intro v hv
-    have := closed v
-    omega
+    exact Nat.pos_of_ne_zero fun h => Nat.ne_of_gt hv (closed v h)
 
 /-- A successful goal has exactly one value for each declared associated name. -/
 theorem assoc_unique (env : AssocEnv) (roles : RoleDecls)

@@ -114,7 +114,11 @@ theorem call_exact (p : Plan) (answer : Term) (c : CoreComp n Key) :
   | some pair =>
     obtain ⟨plan, out⟩ := pair
     simp
-    grind
+    constructor
+    · rintro ⟨_, ⟨rfl, rfl, rfl⟩, inst⟩
+      exact ⟨⟨rfl, rfl⟩, inst⟩
+    · rintro ⟨⟨rfl, rfl⟩, inst⟩
+      exact ⟨_, ⟨rfl, rfl, rfl⟩, inst⟩
 
 theorem call_sound (p : Plan) (answer : Term) (scheme : Scheme Key (Fin n) Empty)
     (result : CoreComp n Key)
