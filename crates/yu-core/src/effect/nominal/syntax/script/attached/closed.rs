@@ -1,7 +1,7 @@
 //! Supply the same evidence resolver with closed receiver layouts.
 //! Check repeated occurrences even for a method that ignores a premise.
 use super::*;
-use evidence::{Found, Inputs, ValueOf::Input, agree, resolve};
+use evidence::{Found, InputKey, Inputs, ValueOf::Input, agree, resolve};
 
 impl<'a> Inputs<&'a Data> for Catalog {
     fn identity(&self, input: &Data) -> usize {
@@ -14,8 +14,13 @@ impl<'a> Inputs<&'a Data> for Catalog {
         let layout = self.layouts.get(owner)?;
         Some((layout.id, layout.arity))
     }
-    fn lookup(&self, input: &Data, role: u64, key: Base) -> Result<Found<'_, &'a Data>, Selection> {
-        let Data::Record(Some(owner), _) = input else {
+    fn lookup(
+        &self,
+        input: &Data,
+        role: u64,
+        key: InputKey,
+    ) -> Result<Found<'_, &'a Data>, Selection> {
+        let (Data::Record(Some(owner), _), InputKey::Fixed(key)) = (input, key) else {
             return Err(Selection::Missing);
         };
         Ok(Found::Rule(
@@ -50,9 +55,12 @@ impl<'a> Inputs<&'a Data> for Catalog {
     fn parameter(&self, input: &'a Data, index: usize) -> Result<&'a Data, Selection> {
         self.representatives(input, index, |a, b| agree(self, Input(a), Input(b)))
     }
-    fn premise(&self, input: &'a Data, need: &Need) -> Result<&'a Data, Selection> {
+    fn premise(&self, input: &'a Data, need: &Need, key: InputKey) -> Result<&'a Data, Selection> {
+        let InputKey::Fixed(key) = key else {
+            return Err(Selection::Open);
+        };
         self.representatives(input, need.param, |a, b| {
-            self.same_implementation(a, b, need)
+            self.same_implementation(a, b, need, key)
         })
     }
     fn atom(&self, input: &Data) -> Result<Base, Selection> {
@@ -67,10 +75,16 @@ impl Catalog {
     // Every field representing a required type parameter must select
     // the same evidence. Compare only the nominal heads consumed by
     // the premises and their projected types, never field values.
-    fn same_implementation(&self, left: &Data, right: &Data, need: &Need) -> Result<(), Selection> {
-        let mut pairs = vec![(left, right, need)];
+    fn same_implementation(
+        &self,
+        left: &Data,
+        right: &Data,
+        need: &Need,
+        key: Base,
+    ) -> Result<(), Selection> {
+        let mut pairs = vec![(left, right, need, key)];
         let mut seen = HashSet::new();
-        while let Some((a, b, need)) = pairs.pop() {
+        while let Some((a, b, need, key)) = pairs.pop() {
             let (Data::Record(Some(x), av), Data::Record(Some(y), bv)) = (a, b) else {
                 return Err(Selection::Conflict);
             };
@@ -78,12 +92,12 @@ impl Catalog {
                 return Err(Selection::Conflict);
             }
             if Rc::ptr_eq(av, bv)
-                || !seen.insert((Rc::as_ptr(av), Rc::as_ptr(bv), need.role.id, need.key))
+                || !seen.insert((Rc::as_ptr(av), Rc::as_ptr(bv), need.role.id, key))
             {
                 continue;
             }
             let layout = self.layouts.get(x).ok_or(Selection::Missing)?;
-            let rule = layout.dictionary(need.role.id, need.key)?;
+            let rule = layout.dictionary(need.role.id, key)?;
             for (field, column) in layout.fields.as_ref().ok_or(Selection::Open)? {
                 let Column::Parameter(i) = *column else {
                     continue;
@@ -94,7 +108,17 @@ impl Catalog {
                     agree(self, Input(l), Input(r))?;
                 }
                 for n in rule.needs.iter().filter(|n| n.param == i) {
-                    pairs.push((l, r, n));
+                    let child_key = match n.key {
+                        Column::Fixed(b) => b,
+                        Column::Parameter(j) => {
+                            let key = self.atom(self.parameter(a, j)?)?;
+                            if key != self.atom(self.parameter(b, j)?)? {
+                                return Err(Selection::Conflict);
+                            }
+                            key
+                        }
+                    };
+                    pairs.push((l, r, n, child_key));
                 }
             }
         }
@@ -108,13 +132,15 @@ impl Catalog {
         method: &str,
         site: &Node,
     ) -> Check<usize> {
-        resolve(self, value, role, base)
-            .map(|a| a.height)
-            .map_err(|issue| match issue {
-                Selection::Missing => error(site, Cause::Unknown(method.into())),
-                Selection::Ambiguous => error(site, Cause::Ambiguous(method.into())),
-                Selection::Conflict => mismatch(site),
-                Selection::Open => unsupported(site),
-            })
+        resolve(self, value, role, InputKey::Fixed(base), |v| {
+            self.atom(v).map(InputKey::Fixed)
+        })
+        .map(|a| a.height)
+        .map_err(|issue| match issue {
+            Selection::Missing => error(site, Cause::Unknown(method.into())),
+            Selection::Ambiguous => error(site, Cause::Ambiguous(method.into())),
+            Selection::Conflict => mismatch(site),
+            Selection::Open => unsupported(site),
+        })
     }
 }

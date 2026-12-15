@@ -8,7 +8,7 @@ impl Driver<'_> {
         env: &Env,
         value: Data,
         method: &str,
-        key: Data,
+        mut key: Data,
         site: &Node,
         call_end: &Node,
     ) -> Check<Data> {
@@ -24,7 +24,12 @@ impl Driver<'_> {
             // Validate every premise once at the root, even if the
             // selected member is a constant or a field projection.
             let height = if pending && delegate.is_none() {
-                Some(self.attached.height(&current, role, base, label, site)?)
+                let height = self.attached.height(&current, role, base, label, site)?;
+                #[cfg(test)]
+                if let Some(call) = self.attached.report_call(role, &current, &key) {
+                    self.dictionary_calls.push(call);
+                }
+                Some(height)
             } else {
                 None
             };
@@ -34,6 +39,9 @@ impl Driver<'_> {
             };
             let reenter = match self.check_method_body(&body)? {
                 Calls::Delegate(plan) => {
+                    if let Some(field) = &plan.key_field {
+                        key = fields.get(field).ok_or_else(|| unsupported(site))?.clone();
+                    }
                     current = fields
                         .get(&plan.field)
                         .ok_or_else(|| unsupported(site))?
@@ -87,16 +95,19 @@ impl Driver<'_> {
 }
 
 // ScriptRows.Prerequisites.delegate. The open graph has already
-// checked the invocation. Eliminate the forwarding frame only for an
-// unchanged key, a direct parameter field and the same associated result.
+// checked the invocation. Eliminate the forwarding frame only for a
+// direct projection of the child inputs and the same associated result.
 pub(in super::super) struct Delegate {
     pub field: String,
     pub method: String,
+    pub key_field: Option<String>,
+    #[cfg(test)]
+    pub premise: usize,
 }
 
 impl Catalog {
     pub(in super::super) fn delegate(&self, body: &Body, sites: &[Node]) -> Option<Calls> {
-        if body.needs.is_empty() || body.argument == "_" {
+        if body.needs.is_empty() {
             return None;
         }
         let [site] = sites else {
@@ -116,35 +127,50 @@ impl Catalog {
             return None;
         }
         let key = one(tail, K::OperatorChain).ok()?;
-        if identifier(&one(&key, K::IdentifierExpression).ok()?).ok()? != body.argument {
-            return None;
-        }
         let method = identifier(method).ok()?;
         let field = identifier(field).ok()?;
         let (role, _) = self.signature(&method)?;
         let fields = self.layouts.get(&body.owner)?.fields.as_ref()?;
-        let (_, Column::Parameter(i)) = fields.iter().find(|(name, _)| name == &field)? else {
-            return None;
+        let parameter = |field: &str| {
+            let (_, Column::Parameter(i)) = fields.iter().find(|(name, _)| name == field)? else {
+                return None;
+            };
+            (fields
+                .iter()
+                .filter(|(_, col)| *col == Column::Parameter(*i))
+                .count()
+                == 1)
+                .then_some(*i)
         };
-        // Evidence for repeated type parameters has to agree at every
-        // occurrence. The direct path requires a single representative.
-        if fields
-            .iter()
-            .filter(|(_, col)| *col == Column::Parameter(*i))
-            .count()
-            != 1
-        {
-            return None;
-        }
+        let i = parameter(&field)?;
+        let (input, key_field) = if let Ok(arg) = one(&key, K::IdentifierExpression) {
+            if body.argument == "_" || identifier(&arg).ok()? != body.argument {
+                return None;
+            }
+            (Column::Fixed(body.key), None)
+        } else {
+            let [recv, field] = children(&key, [K::IdentifierExpression, K::FieldTail]).ok()?;
+            if identifier(&recv).ok()? != body.receiver {
+                return None;
+            }
+            let name = identifier(&field).ok()?;
+            (Column::Parameter(parameter(&name)?), Some(name))
+        };
         let j = body
             .needs
             .iter()
-            .position(|n| n.role.id == role.id && n.param == *i && n.key == body.key)?;
+            .position(|n| n.role.id == role.id && n.param == i && n.key == input)?;
         if body.output != Output::Child(body.needs[j].group)
             && !matches!(body.output,Output::Direct(Column::Fixed(b)) if body.needs[j].expected==Some(b))
         {
             return None;
         }
-        Some(Calls::Delegate(Rc::new(Delegate { field, method })))
+        Some(Calls::Delegate(Rc::new(Delegate {
+            field,
+            method,
+            key_field,
+            #[cfg(test)]
+            premise: j,
+        })))
     }
 }

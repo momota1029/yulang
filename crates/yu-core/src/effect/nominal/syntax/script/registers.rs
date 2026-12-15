@@ -2,6 +2,8 @@
 //! Snapshot each leaf on a read, so subsequent writes cannot affect aliases.
 use super::*;
 
+mod nominal;
+
 impl Driver<'_> {
     // A branch or a handler return may supply different keys on each
     // path. Only keys present on both sides need a payload join.
@@ -82,6 +84,10 @@ impl Driver<'_> {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
             (x @ Data::Optional(_), y) | (x, y @ Data::Optional(_)) => {
                 self.merge_optional(branch, Some(&x), Some(&y), site)
+            }
+            (Data::Record(Some(owner), a), Data::Record(Some(other), b)) if owner == other => {
+                let fields = self.merge_nominal(branch, &owner, &a, &b, site)?;
+                Ok(Data::Record(Some(owner), fields))
             }
             (Data::Record(None, a), Data::Record(None, b)) => {
                 self.merge_records(branch, a, b, site)

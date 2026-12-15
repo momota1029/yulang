@@ -10,7 +10,7 @@ open Where (Goal Registry Dictionary)
 open RecursiveMember (Member)
 
 inductive Body where
-  | delegate (child field : Nat)
+  | delegate (child field : Nat) (keyField : Option Nat)
   | localCode (member : Member)
 
 inductive Receiver where
@@ -18,22 +18,44 @@ inductive Receiver where
   | record (fields : List Receiver)
 
 abbrev Bodies := Nat → Option Body
-abbrev Target := Member × Int
+structure Target where
+  member : Member
+  field : Int
+  key : Option Int
+
+-- An unchanged key is supplied by the caller. The innermost replacement
+-- wins even if an outer delegation also reads its key from a field.
+def Target.pass (t : Target) (k : Option Int) : Target :=
+  { t with key := t.key.or k }
+
+def keyAt (fields : List Receiver) : Option Nat → Option (Option Int)
+  | none => some none
+  | some j =>
+    match fields[j]? with
+    | some (.scalar k) => some (some k)
+    | _ => none
+
+theorem inner_key (m : Member) (x k arg : Int) (outer : Option Int) :
+    ((Target.mk m x (some k)).pass outer).key.getD arg = k := rfl
 
 inductive Selects (code : Bodies) : Dictionary → Receiver → Target → Prop where
   | localCode {i ys ds m x} : code i = some (.localCode m) →
-      Selects code (.node i ys ds) (.scalar x) (m,x)
-  | delegate {i ys ds j k e fs f t} : code i = some (.delegate j k) →
-      ds[j]? = some e → fs[k]? = some f → Selects code e f t →
-      Selects code (.node i ys ds) (.record fs) t
+      Selects code (.node i ys ds) (.scalar x) ⟨m,x,none⟩
+  | delegate {i ys ds j k p e fs f a t} : code i = some (.delegate j k p) →
+      ds[j]? = some e → fs[k]? = some f → keyAt fs p = some a → Selects code e f t →
+      Selects code (.node i ys ds) (.record fs) (t.pass a)
 
 def select (code : Bodies) : Nat → Dictionary → Receiver → Option Target
   | 0, _, _ => none
   | fuel+1, .node i _ ds, recv =>
     match code i, recv with
-    | some (.localCode m), .scalar x => some (m,x)
-    | some (.delegate j k), .record fs => do
-        select code fuel (← ds[j]?) (← fs[k]?)
+    | some (.localCode m), .scalar x => some ⟨m,x,none⟩
+    | some (.delegate j k p), .record fs => do
+        let e ← ds[j]?
+        let f ← fs[k]?
+        let a ← keyAt fs p
+        let t ← select code fuel e f
+        return t.pass a
     | _, _ => none
 
 variable {r : Registry} {s : Slots} {cs : Constraints} {g : Goal} {d : Dictionary}
@@ -41,7 +63,7 @@ variable {r : Registry} {s : Slots} {cs : Constraints} {g : Goal} {d : Dictionar
 
 theorem select_exact (ok : r.Valid) (der : r.Derives g d) (enough : g.mass < fuel) :
     select code fuel d u = some t ↔ Selects code d u t := by
-  induction fuel generalizing g d u with
+  induction fuel generalizing g d u t with
   | zero => contradiction
   | succ fuel ih =>
     cases d with
@@ -53,19 +75,19 @@ theorem select_exact (ok : r.Valid) (der : r.Derives g d) (enough : g.mass < fue
         split at h
         · cases h
           exact .localCode (by assumption)
-        · rename_i j k fs leg
-          simp only [bind,Option.bind_eq_some_iff] at h
-          obtain ⟨e,atJ,f,atK,p⟩ := h
+        · rename_i j k p fs leg
+          simp only [bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at h
+          obtain ⟨e,atJ,f,atK,a,atP,t,step,rfl⟩ := h
           obtain ⟨b,lt,sub⟩ := descend ok der atJ
-          exact .delegate leg atJ atK ((ih sub (Nat.lt_of_lt_of_le lt (Nat.le_of_lt_succ enough))).mp p)
+          exact .delegate leg atJ atK atP ((ih sub (Nat.lt_of_lt_of_le lt (Nat.le_of_lt_succ enough))).mp step)
         · contradiction
       · intro h
         cases h with
         | localCode leg => rw [leg]
-        | delegate leg atJ atK call =>
+        | delegate leg atJ atK atP call =>
           obtain ⟨b,lt,sub⟩ := descend ok der atJ
-          simp only [leg,bind,atJ,atK,Option.bind_some]
-          exact (ih sub (Nat.lt_of_lt_of_le lt (Nat.le_of_lt_succ enough))).mpr call
+          have step := (ih sub (Nat.lt_of_lt_of_le lt (Nat.le_of_lt_succ enough))).mpr call
+          simp only [leg,bind,atJ,atK,atP,step,Option.bind_some,Option.pure_def]
 
 def resolve (r : Registry) (s : Slots) (cs : Constraints) (code : Bodies)
     (g : Goal) (u : Receiver) : Option (List Key × Target) := do
@@ -74,13 +96,13 @@ def resolve (r : Registry) (s : Slots) (cs : Constraints) (code : Bodies)
   guard (d.answer 0 = some (.atom .int))
   let row ← project s (g.mass+1) d 0
   let target ← select code (g.mass+1) d u
-  guard (same target.1.declared row && RecursiveMember.valid [target.1])
+  guard (same target.member.declared row && RecursiveMember.valid [target.member])
   return (row,target)
 
 def Warranted (r : Registry) (s : Slots) (cs : Constraints) (code : Bodies)
     (g : Goal) (u : Receiver) (ops : List Key) (t : Target) :=
   r.Valid ∧ ∃ d, r.Derives g d ∧ Coherent s cs d ∧ d.answer 0 = some (.atom .int) ∧
-    Reads s d 0 ops ∧ Selects code d u t ∧ Same t.1.declared ops ∧ RecursiveMember.valid [t.1]
+    Reads s d 0 ops ∧ Selects code d u t ∧ Same t.member.declared ops ∧ RecursiveMember.valid [t.member]
 
 private theorem checked {p : Prop} [Decidable p] {x : Unit} :
     (guard p : Option Unit) = some x ↔ p := by
@@ -125,7 +147,7 @@ theorem replay_bound (op : Key) (a b : Nat) (row : Row n) (x : Trace n (Option I
       exact ⟨h.1, fun i => ih i (h.2 i)⟩
 
 def run (t : Target) (arg : Int) (depth : Nat) : Trace n (Option Int) :=
-  MethodRecursion.run (RecursiveMember.program [t.1]) depth 0 (t.2,arg)
+  MethodRecursion.run (RecursiveMember.program [t.member]) depth 0 (t.field,t.key.getD arg)
 
 theorem sound (found : resolve r s cs code g u = some (ops,t))
     (arg : Int) (depth : Nat) (op : Key) (a b : Nat) :
@@ -134,7 +156,7 @@ theorem sound (found : resolve r s cs code g u = some (ops,t))
       (MethodBody.offers ops) (fun _ => True) := by
   obtain ⟨ok,e,der,rows,val,row,_,eq,valid⟩ := exact.mp found
   refine ⟨query_exact.mpr ⟨ok,e,der,rows,val,row⟩, replay_bound op a b _ _ ?_⟩
-  have h := RecursiveMember.safe [t.1] valid depth (n := n) 0 (t.2,arg) rfl
+  have h := RecursiveMember.safe [t.member] valid depth (n := n) 0 (t.field,t.key.getD arg) rfl
   simp only [RecursiveMember.contract,List.getElem?_cons_zero,Option.map_some,
     Option.getD_some,offers eq] at h
   exact h.mono (fun _ => id) (fun _ _ => trivial)

@@ -226,18 +226,45 @@ our read n=(wrap {inside:duo",
             "'q: Pick(int,value='v,effects='e), Pick('p,int,value='v,effects='e)",
         )
         .replace("x.two.pick k", "x.one.pick k");
+    let keyed = r#"act ask:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct cell {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[ask]
+        our x.pick i=x.v + ask::get() + i
+struct keyed 'c 'k {key:'k,inner:'c}
+impl Pick (keyed 'p 'q) int where 'p: Pick('q,value='v,effects='e):
+    type value='v
+    type effects='e
+    our x.pick i=x.inner.pick x.key
+our read n=(keyed {key:3,inner:keyed {key:5,inner:cell {v:n}}}).pick 1
+catch read 7: ask::get(), k -> k 4 + k 5"#;
     let all = cases.into_iter().chain([
         (shared.as_str(), "16", 1),
         (nested, "7", 1),
         (&same, "23", 1),
         (&fixed, "16", 1),
         (&flipped, "9", 1),
+        (keyed, "33", 1),
     ]);
     for (i, (source, expected, n)) in all.enumerate() {
         let script = prelude.compile_script(source.into()).unwrap();
         let roots = script.run(&mut Vec::new(), 64).unwrap();
         assert_eq!(roots, [expected]);
-        if matches!(i, 5 | 7) {
+        let report = script.prerequisites.as_ref().unwrap();
+        if matches!(i, 5 | 7 | 8) {
+            let [call] = report.calls.as_slice() else {
+                panic!(
+                    "case {i} needs one closed dictionary call, found {}",
+                    report.calls.len()
+                );
+            };
+            writeln!(proof,"def called{i} : Goal := {}\ndef recv{i} : RowEq.Dispatch.Receiver := {}\ndef arg{i} : Int := {}",call.goal,call.receiver,call.argument).unwrap();
             let scheme = &script
                 .schemes()
                 .iter()
@@ -256,7 +283,9 @@ our read n=(wrap {inside:duo",
             )
             .unwrap();
         }
-        let (table, mut reports) = script.prerequisites.unwrap();
+        let report = script.prerequisites.unwrap();
+        let table = report.table;
+        let mut reports = report.queries;
         reports.sort();
         reports.dedup();
         assert_eq!(reports.len(), n);
@@ -307,23 +336,25 @@ theorem unusedRow : qs6.all (rulesMatter (removeSlot t6 0)) = true :=
 -- The inner node projects its first premise and calls its second.
 -- The field selected by that premise differs between the two programs.
 open RowEq.Dispatch
-def recv : Receiver := .record [.record [.scalar 0,.scalar 7]]
+-- Program 8 replaces the key twice using the first field of each record.
 "#,
     );
-    for i in [5, 7] {
+    for i in [5, 7, 8] {
         writeln!(
             proof,
             "
 def requested{i} := (qs{i}[0]'(by decide)).1
+theorem agreed{i} : requested{i} = called{i} := by decide +kernel
 theorem replayed{i} : observe (registry t{i}) (slots t{i}) (conditions t{i}) (bodies t{i})
-    requested{i} recv 1 1 get{i} 4 5 = some ([get{i}],vm{i}) := by decide +kernel
+    requested{i} recv{i} arg{i} 1 get{i} 4 5 = some ([get{i}],vm{i}) := by decide +kernel
 theorem dispatch{i} : ∃ t, Warranted (registry t{i}) (slots t{i}) (conditions t{i}) (bodies t{i})
-    requested{i} recv [get{i}] t ∧
-    RecursiveMember.replay get{i} 4 5 (run t 1 1 (n := 0)) = .ret (some vm{i}) ∧
+    requested{i} recv{i} [get{i}] t ∧
+    RecursiveMember.replay get{i} 4 5 (run t arg{i} 1 (n := 0)) = .ret (some vm{i}) ∧
     ∀ (w limit x y : Nat) (i : Int) (label : Key),
       (RecursiveMember.replay label x y (run t i limit (n := w))).Fits
         (MethodBody.offers [get{i}]) (fun _ => True) :=
   (observed replayed{i}).2
+#print axioms agreed{i}
 #print axioms replayed{i}
 #print axioms dispatch{i}
 "

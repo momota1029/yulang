@@ -69,7 +69,7 @@ pub(super) enum Calls {
     MayReenter,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Column {
     Parameter(usize),
     Fixed(Base),

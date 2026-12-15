@@ -3,13 +3,13 @@
 //! A joined receiver with another independent source cannot use its evidence.
 use super::*;
 use attached::{
-    Need, Row, Selection,
-    evidence::{Answer, Found, Inputs, ValueOf},
+    Column, Need, Row, Selection,
+    evidence::{Answer, Found, InputKey, Inputs, ValueOf},
 };
 
 #[derive(Clone, Default)]
 pub(super) struct Assumptions {
-    inputs: Vec<(Id, u64, Base, Answer<Id>)>,
+    inputs: Vec<(Id, u64, InputKey, Answer<Id>)>,
     rows: Vec<(Id, usize, usize)>,
 }
 
@@ -35,7 +35,10 @@ impl Graph {
             self.assumed.inputs.push((
                 params[need.param],
                 need.role.id,
-                need.key,
+                match need.key {
+                    Column::Parameter(i) => InputKey::Rigid(params[i]),
+                    Column::Fixed(b) => InputKey::Fixed(b),
+                },
                 Answer {
                     value: ValueOf::Input(output),
                     height: 0,
@@ -80,7 +83,47 @@ impl Graph {
         !self.assumed.inputs.is_empty()
     }
 
-    fn assumed_at(&self, input: Id, role: u64, key: Base) -> Option<Answer<Id>> {
+    // Project a key only when all its independent sources identify one
+    // input. A literal lower bound of an open argument is insufficient.
+    pub(super) fn input_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
+        let mut lower = Bound::NEVER;
+        let mut rigid = None;
+        let mut pending = false;
+        visit(
+            input,
+            |i| &self.ports[i].before,
+            |i| {
+                lower = lower.join(self.ports[i].lower);
+                pending |= open.contains(&i) && !self.ports[i].annotated;
+                if self.has_assumptions()
+                    && self.rigid.binary_search_by_key(&i, |&(id, _)| id).is_ok()
+                {
+                    pending |= rigid.replace(i).is_some();
+                }
+            },
+        );
+        if pending {
+            return Err(Selection::Open);
+        }
+        if let Some(i) = rigid {
+            return if lower == Bound::NEVER && self.leaf(input) {
+                Ok(InputKey::Rigid(i))
+            } else {
+                Err(Selection::Conflict)
+            };
+        }
+        if lower == Bound::NEVER {
+            return Err(Selection::Open);
+        }
+        lower
+            .scalars
+            .sole_atom()
+            .filter(|_| !lower.unit && !lower.range && self.leaf(input))
+            .map(InputKey::Fixed)
+            .ok_or(Selection::Conflict)
+    }
+
+    fn assumed_at(&self, input: Id, role: u64, key: InputKey) -> Option<Answer<Id>> {
         if !self.has_assumptions() {
             return None;
         }
@@ -123,8 +166,11 @@ impl Inputs<Id> for Graph {
         let layout = head.layout.as_ref()?;
         Some((layout.id, layout.arity))
     }
-    fn lookup(&self, input: Id, role: u64, key: Base) -> Result<Found<'_, Id>, Selection> {
+    fn lookup(&self, input: Id, role: u64, key: InputKey) -> Result<Found<'_, Id>, Selection> {
         if let Some((head, _)) = self.variants.get(&input) {
+            let InputKey::Fixed(key) = key else {
+                return Err(Selection::Open);
+            };
             let layout = head.layout.as_ref().ok_or(Selection::Missing)?;
             return Ok(Found::Rule(layout.dictionary(role, key)?));
         }

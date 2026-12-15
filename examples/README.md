@@ -1814,7 +1814,26 @@ impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,v
 [関連行のテスト](../crates/yu-core/tests/script_rows/prerequisites/rows.rs)
 では、異なる role 間の等式、同じ辞書内の複数の関連行、再開と保護も扱う。
 
-現在の条件の受け手は head の型変数一つ、キーは primitive に限る。
+条件のキーには primitive または受け手と異なる head の型変数を使える。
+例えば次の実装は、呼び出し時の引数を使わず、保存しておいたキーを渡す。
+
+```yu
+struct keyed 'c 'k {key:'k, inner:'c}
+impl Pick (keyed 'p 'q) int where 'p: Pick('q, value='v, effects='e):
+    type value='v
+    type effects='e
+    our x.pick i=x.inner.pick x.key
+our at x k=(keyed {key:k,inner:x}).pick 1
+```
+
+`at` は `Pick(keyed('a, 'b), int, value = 'c, effects = 'e)` を残す。
+`'b` が決まると、同じ `'a` でもキーごとに `value` と `effects` が決まる。
+[入力と行のテスト](../crates/yu-core/tests/script_rows/prerequisites/inputs.rs) では
+`int` のキーで `[a]`、`bool` のキーで `[b]` となる。`compose` で計算を受け取った側が
+引数を使わない場合、`'e?` によってこれらの操作が追加されることはない。
+同じ構造体を返す条件分岐では、両枝から型引数の下界を集め、選んだ枝の値を渡す。
+
+条件の受け手は head の型変数一つ、具体化後のキーは primitive に限る。
 閉じた関連行には型引数のない親を使える。一般の構造型を入力にする場合は未対応。
 
 同じ辞書の method から自分自身や別の method を呼び出せる。次の例では

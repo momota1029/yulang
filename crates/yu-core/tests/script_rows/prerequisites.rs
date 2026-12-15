@@ -2,6 +2,8 @@
 //! associated results are available, including for a constant method.
 use super::*;
 
+#[path = "prerequisites/inputs.rs"]
+mod inputs;
 #[path = "prerequisites/rows.rs"]
 mod rows;
 

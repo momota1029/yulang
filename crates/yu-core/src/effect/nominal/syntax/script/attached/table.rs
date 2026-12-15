@@ -3,6 +3,18 @@
 //! tuple so the Where kernel checks the full ordered list of inputs.
 use super::*;
 
+pub(in super::super) struct Report {
+    pub table: String,
+    pub queries: Vec<String>,
+    pub calls: Vec<Call>,
+}
+
+pub(in super::super) struct Call {
+    pub goal: String,
+    pub receiver: String,
+    pub argument: String,
+}
+
 pub(in super::super) fn owner(id: usize, args: Vec<String>) -> String {
     let mut x = format!("(.app \"{id}\" ");
     for arg in &args {
@@ -67,7 +79,10 @@ impl Driver<'_> {
                         "⟨{},[.var {},{}]⟩",
                         c.role.id,
                         c.param,
-                        atom(c.key)
+                        match c.key {
+                            Column::Fixed(b) => atom(b),
+                            Column::Parameter(i) => format!("(.var {i})"),
+                        }
                     ));
                     for (k, entry) in c.rows.iter().enumerate() {
                         if !matches!(entry, Row::Child(p,q) if (*p,*q) == (j,k)) {
@@ -120,18 +135,13 @@ impl Driver<'_> {
         let fields = layout.fields.as_deref()?;
         match body.checked.get()? {
             Calls::Delegate(plan) => {
-                let (k, (_, Column::Parameter(param))) = fields
-                    .iter()
-                    .enumerate()
-                    .find(|(_, (name, _))| *name == plan.field)?
-                else {
-                    return None;
+                let index = |field: &str| fields.iter().position(|(name, _)| name == field);
+                let k = index(&plan.field)?;
+                let key = match &plan.key_field {
+                    Some(name) => format!("(some {})", index(name)?),
+                    None => "none".into(),
                 };
-                let (role, _) = self.attached.signature(&plan.method)?;
-                let j = rule.needs.iter().position(|need| {
-                    need.param == *param && need.role.id == role.id && need.key == body.key
-                })?;
-                Some(format!(".delegate {j} {k}"))
+                Some(format!(".delegate {} {k} {key}", plan.premise))
             }
             Calls::Leaf if body.output == Output::Direct(Column::Fixed(Base::Int)) => {
                 let [(field, Column::Fixed(Base::Int))] = fields else {
@@ -142,5 +152,72 @@ impl Driver<'_> {
             }
             _ => None,
         }
+    }
+}
+
+// Read the specialized call independently of the inference graph. The
+// same traversal writes the ordered fields consumed by Dispatch.select
+// and the parameter tuple against which Where matches the rule.
+impl Catalog {
+    pub(super) fn report_call(&self, role: u64, input: &Data, key: &Data) -> Option<Call> {
+        let Data::Scalar(Base::Int, Expr::Literal(Value::Num(arg))) = key else {
+            return None;
+        };
+        let mut stack = vec![(input, false)];
+        let mut terms = Vec::<(String, String)>::new();
+        let mut seen = HashSet::new();
+        while let Some((v, done)) = stack.pop() {
+            match v {
+                Data::Scalar(Base::Int, Expr::Literal(Value::Num(n))) => {
+                    terms.push((atom(Base::Int), format!("(.scalar ({n}))")));
+                }
+                Data::Record(Some(name), fields) => {
+                    let layout = self.layouts.get(name)?;
+                    let columns = layout.fields.as_deref()?;
+                    if !done {
+                        if !seen.insert(Rc::as_ptr(fields)) {
+                            return None;
+                        }
+                        stack.push((v, true));
+                        for (label, _) in columns.iter().rev() {
+                            stack.push((fields.get(label)?, false));
+                        }
+                        continue;
+                    }
+                    let mut params = vec![None; layout.arity];
+                    let mut values = Vec::new();
+                    for ((_, column), (ty, value)) in columns
+                        .iter()
+                        .zip(terms.drain(terms.len() - columns.len()..))
+                    {
+                        match column {
+                            Column::Fixed(b) if ty != atom(*b) => return None,
+                            Column::Fixed(_) => (),
+                            Column::Parameter(i) => {
+                                if params[*i].as_ref().is_some_and(|v| v != &ty) {
+                                    return None;
+                                }
+                                params[*i] = Some(ty);
+                            }
+                        }
+                        values.push(value);
+                    }
+                    let ty = owner(layout.id, params.into_iter().collect::<Option<_>>()?);
+                    let value = if matches!(columns, [(_, Column::Fixed(Base::Int))]) {
+                        values.pop()?
+                    } else {
+                        format!("(.record [{}])", values.join(","))
+                    };
+                    terms.push((ty, value));
+                }
+                _ => return None,
+            }
+        }
+        let (ty, receiver) = terms.pop()?;
+        Some(Call {
+            goal: format!("⟨{role},[{ty},.atom .int]⟩"),
+            receiver,
+            argument: arg.to_string(),
+        })
     }
 }

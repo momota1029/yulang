@@ -123,45 +123,34 @@ impl Graph {
                         .variants
                         .get(&source)
                         .is_some_and(|(h, _)| h.layout.is_some()))
+                && let Ok(input_key) = self.input_key(selector.port, &inputs)
             {
-                let mut lower = Bound::NEVER;
-                let mut open = false;
-                visit(
-                    selector.port,
-                    |i| &self.ports[i].before,
-                    |i| {
-                        lower = lower.join(self.ports[i].lower);
-                        open |= inputs.contains(&i) && !self.ports[i].annotated;
-                    },
-                );
-                if !open
-                    && !lower.unit
-                    && !lower.range
-                    && let Some(base) = lower.scalars.sole_atom()
-                {
-                    let role = selector
-                        .declaration
-                        .as_ref()
-                        .map_or(attached::INDEX, |r| r.id);
-                    match attached::evidence::resolve(self, source, role, base) {
-                        Ok(answer) => {
-                            #[cfg(test)]
+                let role = selector
+                    .declaration
+                    .as_ref()
+                    .map_or(attached::INDEX, |r| r.id);
+                match attached::evidence::resolve(self, source, role, input_key, |port| {
+                    self.input_key(port, &inputs)
+                }) {
+                    Ok(answer) => {
+                        #[cfg(test)]
+                        if let attached::evidence::InputKey::Fixed(base) = input_key {
                             self.record_prerequisite(source, role, base, &answer);
-                            for &(slot, row) in &selector.rows {
-                                self.offer(row, &answer.rows[slot]);
-                            }
-                            picked.push((answer.value, item));
-                            continue;
                         }
-                        Err(attached::Selection::Open) => (),
-                        Err(issue) => {
-                            let name = selector
-                                .declaration
-                                .as_ref()
-                                .map_or("Index", |r| r.name.as_str());
-                            self.selection_error
-                                .get_or_insert_with(|| (name.into(), issue));
+                        for &(slot, row) in &selector.rows {
+                            self.offer(row, &answer.rows[slot]);
                         }
+                        picked.push((answer.value, item));
+                        continue;
+                    }
+                    Err(attached::Selection::Open) => (),
+                    Err(issue) => {
+                        let name = selector
+                            .declaration
+                            .as_ref()
+                            .map_or("Index", |r| r.name.as_str());
+                        self.selection_error
+                            .get_or_insert_with(|| (name.into(), issue));
                     }
                 }
             }

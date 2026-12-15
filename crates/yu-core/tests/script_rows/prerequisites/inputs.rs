@@ -1,0 +1,256 @@
+//! §6.3. Substitute both unnamed inputs before looking up a child.
+use super::*;
+
+const KEYED: &str = "act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct cell {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[a]
+        our x.pick i=x.v + a::get() + i
+    impl Pick bool:
+        type value=int
+        type effects=[b]
+        our x.pick i=x.v + b::get()
+struct keyed 'c 'k {key:'k,inner:'c}
+impl Pick (keyed 'p 'q) int where 'p: Pick('q,value='v,effects='e):
+    type value='v
+    type effects='e
+    our x.pick i=x.inner.pick x.key";
+
+const CALLS: &str = "our at x k=(keyed {key:k,inner:x}).pick 1
+our read n=at (cell {v:n}) 3
+our other n=at (cell {v:n}) true";
+
+#[test]
+fn one_open_scheme_selects_two_keys_and_preserves_both_results() {
+    for decl in [
+        KEYED.to_owned(),
+        KEYED.replace("x.inner.pick x.key", "x.inner.pick(x.key)"),
+        KEYED.replace(
+            "x.inner.pick x.key",
+            "x.inner.pick (if true: x.key else: x.key)",
+        ),
+        KEYED.replace(
+            "'p: Pick('q,value='v,effects='e)",
+            "Pick('p,'q,effects='e), 'p: Pick('q,value='v)",
+        ),
+    ] {
+        let src = format!(
+            "{decl}
+{CALLS}
+(catch read 7: a::get(), k -> k 4 + k 5)
+(catch other 7: b::get(), k -> k 9)"
+        );
+        check(
+            &src,
+            &[
+                (
+                    "at",
+                    "'a -> 'b -> ['e] 'c where Pick(keyed('a, 'b), int, value = 'c, effects = 'e)",
+                ),
+                ("read", "int -> [a] int"),
+                ("other", "int -> [b] int"),
+            ],
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 64).unwrap(),
+            ["29", "16"]
+        );
+    }
+}
+
+#[test]
+fn an_open_lower_bound_does_not_choose_a_key() {
+    let src = format!(
+        "{KEYED}
+our at x k=(keyed {{key:(if true: k else: 3),inner:x}}).pick 1"
+    );
+    check(
+        &src,
+        &[(
+            "at",
+            "'a -> 'b -> ['e] 'c where Pick(keyed('a, ('b | int)), int, value = 'c, effects = 'e)",
+        )],
+    );
+}
+
+#[test]
+fn only_an_independently_used_argument_reaches_the_result() {
+    let src = format!(
+        "{KEYED}
+{CALLS}
+my compose f g x = f (g x)
+my permitted f (g: _ -> [a] _) x = f (g x)
+my drop (x: [_] _) = 1
+my own (x: [_] _) = a::get()
+my inner (x: [a] _) = catch x: a::get(), k -> 11
+my outer (x: [_] _) = catch x:
+    a::get(), k -> 13
+    b::get(), k -> 17
+our ignored n=compose drop read n
+our produced n=compose own read n
+our protected n=compose inner read n
+our caught n=permitted inner read n
+our otherRow n=permitted inner other n
+outer (ignored 7)
+outer (produced 7)
+outer (protected 7)
+outer (caught 7)
+outer (otherRow 7)"
+    );
+    check(
+        &src,
+        &[
+            (
+                "at",
+                "'a -> 'b -> ['e] 'c where Pick(keyed('a, 'b), int, value = 'c, effects = 'e)",
+            ),
+            ("read", "int -> [a] int"),
+            ("other", "int -> [b] int"),
+            ("ignored", "int -> int"),
+            ("produced", "int -> [a] int"),
+            ("protected", "int -> [a] int"),
+            ("caught", "int -> int"),
+            ("otherRow", "int -> [b] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["1", "13", "13", "11", "17"]
+    );
+}
+
+#[test]
+fn a_premise_cannot_duplicate_a_parameter_or_consume_an_output() {
+    for key in ["'p", "'v", "'e", "'other"] {
+        assert_eq!(
+            reject(KEYED.replace("Pick('q,", &format!("Pick({key},"))),
+            Cause::InconsistentTypes
+        );
+    }
+    for bad in [
+        "x.inner.pick i",
+        "x.inner.pick(i)",
+        "x.inner.pick (if true: x.key else: i)",
+        "x.inner.pick x.inner",
+    ] {
+        assert_eq!(
+            reject(KEYED.replace("x.inner.pick x.key", bad)),
+            Cause::InconsistentTypes
+        );
+    }
+    assert_eq!(
+        reject(KEYED.replace("type effects='e", "type effects=[]")),
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn sibling_keys_of_one_receiver_do_not_reuse_each_others_rows() {
+    let (cells, _) = KEYED.split_once("struct keyed").unwrap();
+    let src = [cells, "struct both 'a 'b 'c {inner:'a,key:'b,alt:'c}
+impl Pick (both 'x 'y 'z) int where 'x: Pick('y,value=int,effects='e), 'x: Pick('z,value=int,effects='d):
+    type value=int
+    type effects='d
+    our p.pick j=p.inner.pick p.alt
+our read n=(both {key:2,alt:true,inner:cell {v:n}}).pick 1
+catch read 7: b::get(), k -> k 4 + k 5"].concat();
+    check(&src, &[("read", "int -> [b] int")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["23"]);
+    assert_eq!(reject(src.replace("='d", "='e")), Cause::InconsistentTypes);
+    assert_eq!(
+        reject(src.replace("p.inner.pick p.alt", "p.inner.pick p.key")),
+        Cause::InconsistentTypes
+    );
+    assert!(matches!(
+        reject(src.replace("key:2", "key:\"absent\"")),
+        Cause::Unknown(_)
+    ));
+}
+
+#[test]
+fn all_occurrences_contribute_to_the_key_before_specialization() {
+    let decl = FLOAT_KEY.replace("key:'k,", "key:'k,other:'k,");
+    let src = [
+        decl.as_str(),
+        "
+our read n=(keyed {key:3,other:1.0,inner:cell {v:n}}).pick 1
+catch read 7: b::get(), k -> k 4 + k 5",
+    ]
+    .concat();
+    check(&src, &[("read", "int -> [b] float")]);
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["29.0"]);
+    let other = src.replace("key:3,other:1.0", "key:1.0,other:3");
+    check(&other, &[("read", "int -> [b] float")]);
+    assert_eq!(compile(&other).run(&mut Vec::new(), 64).unwrap(), ["25.0"]);
+}
+
+#[test]
+fn selecting_a_nested_receiver_reads_only_the_taken_branch() {
+    let src = format!("{KEYED}
+my value flag=if flag: keyed {{key:3,inner:cell {{v:a::get()}}}} else: keyed {{key:4,inner:cell {{v:b::get()}}}}
+our read flag=(value flag).pick 1
+my outer (x:[a,b] _) = catch x:
+    a::get(), k -> 15
+    b::get(), k -> 19
+outer (read true)
+outer (read false)");
+    check(&src, &[("read", "bool -> [a, b] int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["15", "19"]
+    );
+    let same = format!(
+        "{KEYED}
+{CALLS}
+catch read 7: a::get(), k -> k 4 + k 5"
+    )
+    .replace(
+        "x.inner.pick x.key",
+        "(if true: x.inner else: x.inner).pick(x.key)",
+    );
+    assert_eq!(compile(&same).run(&mut Vec::new(), 64).unwrap(), ["29"]);
+}
+
+const FLOAT_KEY: &str = "act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct cell {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[a]
+        our x.pick i=x.v + a::get() + i
+    impl Pick float:
+        type value=float
+        type effects=[b]
+        our x.pick i=x.v + b::get() + i
+struct keyed 'c 'k {key:'k,inner:'c}
+impl Pick (keyed 'p 'q) int where 'p: Pick('q,value='v,effects='e):
+    type value='v
+    type effects='e
+    our x.pick i=x.inner.pick x.key";
+
+#[test]
+fn alternative_instances_of_one_constructor_share_the_static_key() {
+    let src = format!("{FLOAT_KEY}
+our read b=(if b: keyed {{key:3,inner:cell {{v:7}}}} else: keyed {{key:4.0,inner:cell {{v:8}}}}).pick 1
+(catch read true: b::get(), k -> k 4 + k 5)
+(catch read false: b::get(), k -> k 4 + k 5)");
+    check(&src, &[("read", "bool -> [b] float")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["29.0", "33.0"]
+    );
+}

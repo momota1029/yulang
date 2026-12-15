@@ -57,10 +57,18 @@ pub(in super::super) enum Found<'a, T> {
     Rule(&'a Dictionary),
 }
 
+// A declaration names a column by position. After substitution the
+// lookup is keyed by a concrete atom or by an open method's rigid port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in super::super) enum InputKey {
+    Fixed(Base),
+    Rigid(usize),
+}
+
 pub(in super::super) trait Inputs<T: Copy> {
     fn identity(&self, input: T) -> usize;
     fn nominal(&self, input: T) -> Option<(usize, usize)>;
-    fn lookup(&self, input: T, role: u64, key: Base) -> Result<Found<'_, T>, Selection>;
+    fn lookup(&self, input: T, role: u64, key: InputKey) -> Result<Found<'_, T>, Selection>;
     fn parameter(&self, input: T, index: usize) -> Result<T, Selection>;
     // Graph ports already collect all occurrences. In the specializer
     // a column may be represented by multiple fields.
@@ -72,13 +80,13 @@ pub(in super::super) trait Inputs<T: Copy> {
     ) -> Result<T, Selection> {
         self.parameter(input, index)
     }
-    fn premise(&self, input: T, need: &Need) -> Result<T, Selection> {
+    fn premise(&self, input: T, need: &Need, _key: InputKey) -> Result<T, Selection> {
         self.parameter(input, need.param)
     }
     fn atom(&self, input: T) -> Result<Base, Selection>;
 }
 
-type Goal = (usize, u64, Base);
+type Goal = (usize, u64, InputKey);
 struct Frame<'a, T> {
     input: T,
     goal: Goal,
@@ -131,7 +139,8 @@ pub(in super::super) fn resolve<T: Copy>(
     env: &impl Inputs<T>,
     input: T,
     role: u64,
-    key: Base,
+    key: InputKey,
+    key_of: impl Fn(T) -> Result<InputKey, Selection>,
 ) -> Result<Answer<T>, Selection> {
     let rule = match env.lookup(input, role, key)? {
         Found::Given(answer) => return Ok(answer),
@@ -152,15 +161,19 @@ pub(in super::super) fn resolve<T: Copy>(
     loop {
         let frame = stack.last_mut().unwrap();
         if let Some(need) = frame.rule.needs.get(frame.children.len()) {
-            let t = env.premise(frame.input, need)?;
-            let child = (env.identity(t), need.role.id, need.key);
+            let key = match need.key {
+                Column::Fixed(b) => InputKey::Fixed(b),
+                Column::Parameter(i) => key_of(env.parameter(frame.input, i)?)?,
+            };
+            let t = env.premise(frame.input, need, key)?;
+            let child = (env.identity(t), need.role.id, key);
             let answer = if let Some(cached) = done.get(&child) {
                 cached.clone()
             } else {
                 if !active.insert(child) {
                     return Err(Selection::Conflict);
                 }
-                match env.lookup(t, need.role.id, need.key)? {
+                match env.lookup(t, need.role.id, key)? {
                     Found::Given(answer) => {
                         active.remove(&child);
                         answer

@@ -780,6 +780,64 @@ const same = common.replace("effects=[a]", "effects=[b]").replace("a::get()", "b
 checkCurrent(same, ["23"], [["read", "int -> [b] int"]]);
 checkCurrent(same.replace("effects='e):", "effects='e), 'q: Pick(int,effects='[b]):"),
     ["23"], [["read", "int -> [b] int"]]);
+// Each premise input comes from a different parameter. Carry the row
+// through two uses, keeping the method's sends separate from its argument.
+const keyedSource = `act a:
+    our get: () -> int
+act b:
+    our get: () -> int
+role Pick 'c 'k:
+    type value
+    type effects
+    our c.pick: 'k -> [effects] value
+struct cell {v:int} with:
+    impl Pick int:
+        type value=int
+        type effects=[a]
+        our x.pick i=x.v + a::get() + i
+    impl Pick bool:
+        type value=int
+        type effects=[b]
+        our x.pick i=x.v + b::get()
+struct keyed 'c 'k {key:'k,inner:'c}
+impl Pick (keyed 'p 'q) int where 'p: Pick('q,value='v,effects='e):
+    type value='v
+    type effects='e
+    our x.pick i=x.inner.pick x.key
+our at x k=(keyed {key:k,inner:x}).pick 1
+our read n=at (cell {v:n}) 3
+our other n=at (cell {v:n}) true
+my compose f g x = f (g x)
+my permitted f (g: _ -> [a] _) x = f (g x)
+my drop (x: [_] _) = 1
+my own (x: [_] _) = a::get()
+my inner (x: [a] _) = catch x: a::get(), k -> 11
+my outer (x: [_] _) = catch x:
+    a::get(), k -> 13
+    b::get(), k -> 17
+our ignored n=compose drop read n
+our produced n=compose own read n
+our protected n=compose inner read n
+our caught n=permitted inner read n
+our otherRow n=permitted inner other n
+outer (ignored 7)
+outer (produced 7)
+outer (protected 7)
+outer (caught 7)
+outer (otherRow 7)`;
+checkCurrent(keyedSource, ["1", "13", "13", "11", "17"], [
+  ["at", "'a -> 'b -> ['e] 'c where Pick(keyed('a, 'b), int, value = 'c, effects = 'e)"],
+  ["read", "int -> [a] int"],
+  ["other", "int -> [b] int"],
+  ["ignored", "int -> int"],
+  ["produced", "int -> [a] int"],
+  ["protected", "int -> [a] int"],
+  ["caught", "int -> int"],
+  ["otherRow", "int -> [b] int"],
+]);
+assert.equal(JSON.parse(playground.run(
+  keyedSource.replace("x.inner.pick x.key", "x.inner.pick(i)"))).error?.message,
+  "InconsistentTypes");
 // §6.1 explicitly records a dictionary's result row in Y3.
 const associatedSource = `act ask:
     our get: () -> bool

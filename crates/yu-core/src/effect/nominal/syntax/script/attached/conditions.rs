@@ -1,14 +1,14 @@
 //! §6.3. Declare premises before checking any method. Each accepted input
-//! is a direct parameter of a nominal head paired with a primitive key.
-//! It therefore loses the outer constructor and never duplicates a variable
-//! (IntervalWhereSize.Smaller). Associated answers are never inputs.
+//! is a direct parameter of a nominal head paired with a primitive or a
+//! different head parameter (ScriptPremiseInputs.universal_iff).
+//! Associated answers are never inputs.
 use super::*;
 
 #[derive(Clone, Debug)]
 pub(in super::super) struct Need {
     pub param: usize,
     pub role: Arc<Signature>,
-    pub key: Base,
+    pub key: Column,
     pub expected: Option<Base>,
     // Value and row outputs are independent equivalence classes.
     pub group: usize,
@@ -18,7 +18,7 @@ pub(in super::super) struct Need {
 #[derive(Default)]
 pub(super) struct Conditions {
     pub needs: Vec<Need>,
-    by_input: HashMap<(usize, u64, Base), usize>,
+    by_input: HashMap<(usize, u64, Column), usize>,
     pub values: HashMap<String, usize>,
     pub rows: HashMap<String, Row>,
 }
@@ -193,7 +193,18 @@ impl Conditions {
         let param = *vars
             .get(&var)
             .ok_or_else(|| error(recv, Cause::Unknown(var)))?;
-        let key = primitive(&catalog.aliases, key)?;
+        let key = match result_type(&catalog.aliases, key)? {
+            ResultType::Atom(b) => Column::Fixed(b),
+            ResultType::Param(name) => {
+                let Some(&i) = vars.get(&name) else {
+                    return Err(mismatch(key));
+                };
+                if i == param {
+                    return Err(mismatch(key));
+                }
+                Column::Parameter(i)
+            }
+        };
         // The unnamed inputs determine the evidence. Separate equations
         // on that evidence must share both the value and every row slot.
         let index = *self

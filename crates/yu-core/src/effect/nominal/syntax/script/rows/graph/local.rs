@@ -50,12 +50,17 @@ impl Graph {
             sinks[i] = true;
             sources[j] = true;
         }
-        for &(i, ref key, j) in &self.elements {
-            sinks[i] = true;
-            if let Some(k) = key {
-                sinks[k.port] = true;
+        // A shape probe can precede the positional argument edge. At
+        // that point a dictionary which needs its key is still pending.
+        // Only the fully connected graph can reject a rigid observation.
+        if !self.probing {
+            for &(i, ref key, j) in &self.elements {
+                sinks[i] = true;
+                if let Some(k) = key {
+                    sinks[k.port] = true;
+                }
+                sources[j] = true;
             }
-            sources[j] = true;
         }
         for &i in &self.displays {
             sinks[i] = true;

@@ -108,6 +108,8 @@ impl Prelude {
             #[cfg(test)]
             prerequisite_reports: Vec::new(),
             #[cfg(test)]
+            dictionary_calls: Vec::new(),
+            #[cfg(test)]
             method_reports: Vec::new(),
             types: super::super::declarations::Scope::child(self.exports.clone()),
             library: Default::default(),

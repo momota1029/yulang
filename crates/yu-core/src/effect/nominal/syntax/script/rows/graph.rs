@@ -40,6 +40,7 @@ pub(super) struct Graph {
     ports: Vec<Port>,
     // (abstract type, arm result to check for escaping variables).
     rigid: Vec<(Id, Id)>,
+    probing: bool,
     comparisons: Vec<(Id, Id, bool)>,
     #[cfg(test)]
     pub(super) local_report: Option<Box<str>>,
@@ -489,6 +490,7 @@ impl Graph {
     pub fn probe(&self) -> Self {
         let mut snapshot = self.clone();
         snapshot.operators.clear();
+        snapshot.probing = true;
         snapshot
     }
 
