@@ -24,6 +24,8 @@ pub(crate) enum Op {
     Split,
     Partition,
     Decimal,
+    Encode,
+    DecodeLossy,
     IntDiv,
     IntMod,
 }
@@ -38,6 +40,8 @@ impl Op {
             "str_ends_with" => Self::Ends,
             "str_split" => Self::Split,
             "str_partition" => Self::Partition,
+            "string_to_bytes" => Self::Encode,
+            "bytes_to_utf8_lossy" => Self::DecodeLossy,
             "int_div" => Self::IntDiv,
             "int_mod" => Self::IntMod,
             "str_decimal" => Self::Decimal,
@@ -49,7 +53,8 @@ impl Op {
         use Base::{Bool, Int, Str};
         match self {
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
-            Self::Length => (&[Str], &[Int]),
+            Self::DecodeLossy => (&[Int], &[Str]),
+            Self::Length | Self::Encode => (&[Str], &[Int]),
             Self::Slice => (&[Str, Int, Int], &[Str]),
             Self::Trim => (&[Str], &[Str]),
             Self::Split => (&[Str, Str], &[Str]),
@@ -67,14 +72,19 @@ impl Call {
         kind: &impl Fn(usize) -> Kind,
     ) -> bool {
         let (inputs, outputs) = self.op.signature();
-        let result_kind = if self.op == Op::Split {
+        let result_kind = if matches!(self.op, Op::Split | Op::Encode) {
+            Kind::List
+        } else {
+            Kind::Scalar
+        };
+        let input_kind = if self.op == Op::DecodeLossy {
             Kind::List
         } else {
             Kind::Scalar
         };
         inputs.iter().zip(self.args).all(|(&ty, i)| {
             i < self.result
-                && kind(i) == Kind::Scalar
+                && kind(i) == input_kind
                 && mask(i).is_some_and(|m| m.subset(Union::atom(ty)))
         }) && outputs.iter().enumerate().all(|(offset, &ty)| {
             let slot = self.result + offset;
@@ -108,6 +118,28 @@ impl Call {
                     return Some(Exit::Abort("division by zero".into()));
                 }
                 Value::Num(if self.op == Op::IntDiv { x / y } else { x % y })
+            }
+            Op::Encode => {
+                let bytes = text(0)?.bytes().map(|b| Value::Num(b.into())).collect();
+                put(0, Slot::List(List::leaf(bytes)))?;
+                return Some(Exit::Return(()));
+            }
+            Op::DecodeLossy => {
+                let Slot::List(list) = inputs.get(self.args[0])? else {
+                    return None;
+                };
+                let bytes = list.slice();
+                let mut buf = Vec::with_capacity(bytes.len());
+                for byte in bytes {
+                    let Value::Num(n) = byte else {
+                        return None;
+                    };
+                    let Ok(b) = u8::try_from(n) else {
+                        return Some(Exit::Abort("byte out of range".into()));
+                    };
+                    buf.push(b);
+                }
+                Value::Text(String::from_utf8_lossy(&buf).as_ref().into())
             }
             Op::Length => Value::Num(text(0)?.chars().count().into()),
             Op::Starts => Value::Bit(text(0)?.starts_with(&**text(1)?)),

@@ -235,3 +235,44 @@ our field x = x.trim
         ));
     }
 }
+
+#[test]
+fn paths_keep_opaque_bytes_and_count_utf8_octets() {
+    let src = r#"my a = std::text::str::to_bytes "天"
+my b = std::text::str::to_bytes "é"
+my c = a.concat b
+my path = std::text::path::of_bytes c
+my show(p: std::text::path::path) = p.show
+(a.len, b.len, c.len, std::text::bytes::index_raw a 0, show path, std::text::bytes::eq c path.to_bytes, std::text::bytes::eq a b, c.to_utf8_lossy, (std::text::str::to_bytes "").is_empty)"#;
+    assert_eq!(
+        run(src).0,
+        [r#"(3, 2, 5, 229, "天é", true, false, "天é", true)"#]
+    );
+    assert_eq!(
+        run("builtin::bytes_to_utf8_lossy [97,255,98]").0,
+        [r#""a�b""#]
+    );
+    assert!(matches!(
+        compile("builtin::bytes_to_utf8_lossy [256]")
+            .unwrap()
+            .run(&mut Vec::new(), 32),
+        Err(RunError::Abort(_))
+    ));
+    assert!(matches!(
+        compile(r#"std::text::path::of_bytes "abc""#)
+            .err()
+            .unwrap()
+            .cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    ));
+    for src in [
+        "std::text::bytes::bytes {data:[257]}",
+        "std::text::path::path {raw:1}",
+        r#"(std::text::str::to_bytes "x").data"#,
+        r#"std::text::bytes::len "str""#,
+        r#"my view(b: std::text::bytes::bytes) = b.len
+view (std::text::path::of_bytes (std::text::str::to_bytes "abc"))"#,
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}

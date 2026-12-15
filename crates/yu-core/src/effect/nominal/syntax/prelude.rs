@@ -54,6 +54,8 @@ struct Bundled {
     num_contract: OnceLock<()>,
     strings: OnceLock<rowan::GreenNode>,
     interfaces: OnceLock<super::script::text::Interfaces>,
+    bytes: OnceLock<rowan::GreenNode>,
+    path: OnceLock<rowan::GreenNode>,
     config: OnceLock<rowan::GreenNode>,
     result: OnceLock<rowan::GreenNode>,
     list: OnceLock<rowan::GreenNode>,
@@ -72,6 +74,8 @@ pub(super) enum Module {
     Num,
     Flow,
     Strings,
+    Bytes,
+    Path,
     Config,
     Result,
     List,
@@ -91,6 +95,8 @@ impl Module {
             "std::data::list" => Some(("std::data::list", Self::List)),
             "std::data::result" => Some(("std::data::result", Self::Result)),
             "std::text::str" => Some(("std::text::str", Self::Strings)),
+            "std::text::bytes" => Some(("std::text::bytes", Self::Bytes)),
+            "std::text::path" => Some(("std::text::path", Self::Path)),
             "std::text::config" => Some(("std::text::config", Self::Config)),
             "std::io" | "std::io::console" => Some(("std::io::console", Self::Console)),
             _ => None,
@@ -320,6 +326,14 @@ impl Prelude {
             Module::Result => (
                 &self.modules.result,
                 include_str!("../../../../../../lib/std/data/result.yu"),
+            ),
+            Module::Bytes => (
+                &self.modules.bytes,
+                include_str!("../../../../../../lib/std/text/bytes.yu"),
+            ),
+            Module::Path => (
+                &self.modules.path,
+                include_str!("../../../../../../lib/std/text/path.yu"),
             ),
             Module::Config => (
                 &self.modules.config,

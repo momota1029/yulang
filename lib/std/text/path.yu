@@ -1,0 +1,9 @@
+pub type path with:
+    struct self:
+        raw: std::text::bytes::bytes
+    pub p.to_bytes = std::text::path::to_bytes p
+    pub p.show = std::text::bytes::to_utf8_lossy p.to_bytes
+
+pub of_bytes_raw b = std::text::path::path { raw: b }
+pub of_bytes b = std::text::path::of_bytes_raw b
+pub to_bytes(p: path) = p.raw

@@ -278,7 +278,7 @@ impl List {
         ))
     }
 
-    fn slice(&self) -> &[Value] {
+    pub(super) fn slice(&self) -> &[Value] {
         match self.0.as_deref() {
             None => &[],
             Some(Node::Leaf(xs)) => xs,

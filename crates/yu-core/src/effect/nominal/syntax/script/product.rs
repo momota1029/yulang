@@ -390,6 +390,21 @@ impl Driver<'_> {
         {
             return Ok(arg);
         }
+        if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
+            let mut parts = ty.children();
+            let (module, leaf) = linked::member(identifier(ty)?, parts.next().unwrap(), parts)?;
+            let key = format!("{module}::{}", identifier(&leaf)?);
+            self.load_library(&module)?;
+            // The public type is usable even if its representation and
+            // constructor are private to the defining module.
+            if self.bundled.has_structure(&key) {
+                return if arg.nominal() == Some(&key) {
+                    Ok(arg)
+                } else {
+                    Err(mismatch(site))
+                };
+            }
+        }
         if matches!(arg, Data::Variant(..) | Data::Symbol(..)) {
             return self.check_tag_type(arg, ty, site);
         }

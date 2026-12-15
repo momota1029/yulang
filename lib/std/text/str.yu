@@ -24,3 +24,5 @@ pub split_once s sep =
 pub to_int s =
     my (valid, n) = builtin::str_decimal s
     if valid: opt::just n else: opt::nil
+
+pub to_bytes s = builtin::string_to_bytes s

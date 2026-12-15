@@ -64,6 +64,10 @@ impl Modules {
             .or_else(|| self.qualified(path, name))
     }
 
+    pub(super) fn has_structure(&self, owner: &str) -> bool {
+        self.structures.contains_key(owner)
+    }
+
     pub fn visible(&self, owner: &str, site: &Node) -> bool {
         self.structures
             .get(owner)
@@ -307,19 +311,42 @@ impl Driver<'_> {
         let mut args = [0; 3];
         for (&ty, slot) in op.signature().0.iter().zip(&mut args) {
             let value = self.argument(env, rest, site)?;
+            if op == Primitive::DecodeLossy {
+                let Data::Sequence(i) = self.list_input(value) else {
+                    return Err(mismatch(site));
+                };
+                *slot = self.pin_list(i, ty, site)?;
+                continue;
+            }
             let expr = self.scalar_input(value, site).require(ty, site)?;
             *slot = self.slot(expr);
         }
-        Ok(self.primitive_call(op, args))
+        let value = self.primitive_call(op, args);
+        if op == Primitive::Encode {
+            self.load_library("std::text::bytes")?;
+            let fields = Fields::from([("data".into(), value)]);
+            return self.construct(
+                "std::text::bytes::bytes".into(),
+                Data::Record(None, Rc::new(fields)),
+                site,
+            );
+        }
+        Ok(value)
     }
 
     fn primitive_call(&mut self, op: Primitive, args: [usize; 3]) -> Data {
         let result = self.cells.len();
         self.steps
             .push(Step::Primitive(Box::new(Call { op, args, result })));
-        if op == Primitive::Split {
-            let i = self.list_slot(product::text(""));
-            self.list_writers.insert(i, lists::Writer::Fixed(Base::Str));
+        if matches!(op, Primitive::Split | Primitive::Encode) {
+            let seed = if op == Primitive::Split {
+                product::text("")
+            } else {
+                Expr::Literal(Value::Num(0.into()))
+            };
+            let i = self.list_slot(seed);
+            self.list_writers
+                .insert(i, lists::Writer::Fixed(op.signature().1[0]));
             return Data::Sequence(i);
         }
         let mut allocate = |&ty: &Base| {

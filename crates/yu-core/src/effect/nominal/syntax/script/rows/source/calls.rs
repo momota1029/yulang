@@ -5,8 +5,13 @@ use super::*;
 impl Graph {
     // The VM owns the primitive signatures. The enclosing Yulang code
     // constructs options, products and any public associated methods.
-    pub(super) fn primitive(&mut self, op: crate::recursive::branch::primitive::Op) -> Id {
+    pub(super) fn primitive(&mut self, op: crate::recursive::branch::primitive::Op) -> Option<Id> {
         use crate::recursive::branch::primitive::Op;
+        // Encode returns the opaque bytes type. Do not expose its
+        // private list representation as a scalar or list scheme.
+        if op == Op::Encode {
+            return None;
+        }
         let (inputs, outputs) = op.signature();
         let mut result = if let [ty] = outputs {
             if op == Op::Split {
@@ -28,11 +33,15 @@ impl Graph {
         };
         for &ty in inputs.iter().rev() {
             let input = self.port();
-            self.require(input, Bound::scalar(ty));
+            if op == Op::DecodeLossy {
+                self.pin_list(input, Bound::scalar(ty), false);
+            } else {
+                self.require(input, Bound::scalar(ty));
+            }
             let latent = self.row();
             result = self.arrow(input, result, latent);
         }
-        result
+        Some(result)
     }
 }
 

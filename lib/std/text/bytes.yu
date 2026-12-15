@@ -1,0 +1,23 @@
+-- Only the conversion from str constructs bytes outside this module.
+pub type bytes with:
+    struct self:
+        data: list int
+    pub b.len = std::text::bytes::len b
+    pub b.is_empty = std::text::bytes::is_empty b
+    pub b.concat other = std::text::bytes::concat b other
+    pub b.to_utf8_lossy = std::text::bytes::to_utf8_lossy b
+
+pub len(b: bytes) = builtin::length b.data
+pub is_empty(b: bytes) = b.len == 0
+pub index_raw(b: bytes, i: int) = b.data[i]
+pub concat(a: bytes, b: bytes) = std::text::bytes::bytes { data: a.data + b.data }
+pub to_utf8_lossy(b: bytes) = builtin::bytes_to_utf8_lossy b.data
+
+pub eq(a: bytes, b: bytes) =
+    if a.len == b.len:
+        my $same = true
+        for i in 0..<a.len:
+            if a.data[i] == b.data[i]: () else: &same = false
+        $same
+    else:
+        false
