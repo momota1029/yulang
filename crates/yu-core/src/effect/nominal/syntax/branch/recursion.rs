@@ -27,15 +27,26 @@ impl Library {
         (address != 0).then_some(address)
     }
 
-    /// Check closed definitions even when a script specialized every
-    /// call inline or never used the definition. Do this after expansion
-    /// so it does not turn a polymorphic callback into an early direct call.
-    pub fn complete(&mut self) -> Result<(), Diagnostic> {
+    /// Keep checking unused definitions for which no open scheme was
+    /// derived. Linking a second, monomorphic copy of an already checked
+    /// body would identify independent dictionary instances. Executable
+    /// dependencies are always linked transitively, even with a scheme.
+    pub fn complete<'a>(
+        &mut self,
+        checked: impl Iterator<Item = &'a Node>,
+    ) -> Result<(), Diagnostic> {
+        if self.objects.is_empty() {
+            return Ok(());
+        }
+        let checked: HashSet<_> = checked.collect();
         let rest = self
             .objects
             .iter()
             .enumerate()
-            .filter_map(|(i, f)| f.as_ref().map(|_| i))
+            .filter_map(|(i, f)| {
+                let (_, site) = f.as_ref()?;
+                (!checked.contains(site)).then_some(i)
+            })
             .collect::<Vec<_>>();
         self.link(rest)
     }

@@ -270,7 +270,9 @@ pub(super) fn component(
     g.finish_results(bodies.iter().map(|body| body.1));
     if !handler::resolve(d, &locals, &mut g, dots, schedule)? {
         let site = &fs[0].body;
-        let issue = if g.has_family() {
+        // Report a closed recursive entry at its declaration, with the
+        // same diagnostic as the branch image checker.
+        let issue = if g.has_family() || fs[0].entry.is_some() {
             stored::inconsistent(site)
         } else {
             mismatch(site)

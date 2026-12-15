@@ -526,7 +526,14 @@ impl Prelude {
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
         d.resolve_centers(&root)?;
-        d.library.complete()?;
+        let checked = d
+            .globals
+            .names
+            .values()
+            .filter_map(Data::row_definition)
+            .filter(|f| f.inferred.get().is_some())
+            .map(|f| &f.body);
+        d.library.complete(checked)?;
         d.stored.finish(&root, &public)?;
         let inferred = public
             .iter()

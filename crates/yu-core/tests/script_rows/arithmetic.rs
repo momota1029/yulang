@@ -277,3 +277,26 @@ catch (f {x:9,}):
     check(definition, &[("f", "{x: int} -> [a, q] int")]);
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["12"]);
 }
+
+#[test]
+fn higher_order_calls_do_not_recheck_a_monomorphic_copy_of_an_open_body() {
+    let src = "our ratio x=x/x
+our again x=ratio (ratio x)
+my apply f x=f x
+apply again 2
+apply again 3.0";
+    check(
+        src,
+        &[
+            ("ratio", "'a -> 'b where 'a: Div(out = 'b)"),
+            (
+                "again",
+                "'a -> 'b where 'a: Div(out = 'c), 'c: Div(out = 'b)",
+            ),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["1/1", "1.0"]
+    );
+}
