@@ -235,6 +235,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         let mut part = match callee {
+            Data::Operation(id, _) => return self.perform(env, id, arg, site),
             Data::Callback(f) => return self.callback(scope, &f, arg, site),
             Data::Resume(k) => return self.resume(env, &k, arg, None, site),
             Data::Closure(slot) => return self.call_closure(slot, scope, arg, site),

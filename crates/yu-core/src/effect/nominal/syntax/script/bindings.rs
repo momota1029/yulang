@@ -79,7 +79,19 @@ impl Driver<'_> {
             .publish_imports(&module, "std::control::nondet");
         // A value in the bundled module can re-export a method.
         self.effects.catalog.link_methods(&self.types)?;
-        self.load_functions(items, "std::control::nondet")
+        for (name, owner) in super::super::modules::operation_exports(&module)? {
+            let op = self
+                .effects
+                .catalog
+                .operation(&identifier(&owner)?, &name, &owner)?
+                .ok_or_else(|| unsupported(&owner))?;
+            self.bundled
+                .publish("std::control::nondet", name, Data::Operation(op, owner));
+        }
+        self.load_functions(
+            items.filter(|n| n.kind() != K::UseDeclaration),
+            "std::control::nondet",
+        )
     }
 
     // Library functions need open interfaces too. Run the same

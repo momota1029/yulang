@@ -150,10 +150,13 @@ impl Driver<'_> {
     }
 
     pub(super) fn load_library(&mut self, path: &str) -> Check<()> {
-        if let Some((key, module)) = Module::values(path)
-            && !matches!(module, Module::Console)
-        {
-            self.load_module(key, module)?;
+        if let Some((key, module)) = Module::values(path) {
+            match module {
+                Module::Console => (),
+                Module::Nondet if self.bundled.exports.contains_key(key) => (),
+                Module::Nondet => self.load_nondet()?,
+                _ => self.load_module(key, module)?,
+            }
         }
         Ok(())
     }

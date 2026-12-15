@@ -415,6 +415,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             }
         }
         Data::Function(_)
+        | Data::Operation(..)
         | Data::Symbol(_, None)
         | Data::Parser(_)
         | Data::Handler(_, None)

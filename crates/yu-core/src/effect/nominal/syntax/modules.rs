@@ -10,7 +10,7 @@ use std::{
 };
 
 mod imports;
-pub(super) use imports::Imports;
+pub(super) use imports::{Imports, operation_exports};
 
 #[derive(Default)]
 pub(super) struct Link {

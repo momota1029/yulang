@@ -97,7 +97,11 @@ impl Imports {
             return Err(unsupported(node));
         }
         let mut keys = HashMap::new();
-        for item in lib.bundled(module)?.children().filter(exports::public) {
+        let source = lib.bundled(module)?;
+        for (name, _) in operation_exports(&source)? {
+            keys.insert(name.clone(), format!("{path}::{name}"));
+        }
+        for item in source.children().filter(exports::public) {
             let pat = item
                 .first_child()
                 .and_then(|h| h.first_child())
@@ -164,4 +168,35 @@ impl Imports {
         }
         Ok(())
     }
+}
+
+// Keep the operation's original parent. Only public signatures of the
+// re-exported act introduce operations, never its private helper bodies.
+pub(in super::super) fn operation_exports(
+    source: &Node,
+) -> Result<Vec<(String, Node)>, Diagnostic> {
+    use super::super::{acts, children, declarations};
+    let mut ops = Vec::new();
+    for item in source
+        .children()
+        .filter(|n| n.kind() == K::UseDeclaration && tokens(n).any(|t| t.kind() == K::PubKw))
+    {
+        let name = declarations::glob(&item)?;
+        for act in source.children().filter(|n| n.kind() == K::ActDeclaration) {
+            let [head, block] = children(&act, [K::TypeExpression, K::IndentedStatementBlock])?;
+            if identifier(&head)? != name {
+                continue;
+            }
+            for stmt in acts::statements(&block) {
+                let binding = one(&stmt, K::BindingStatement)?;
+                if exports::public(&binding)
+                    && let (pat, None) = acts::member_parts(&binding, &[K::PubKw, K::OurKw])?
+                {
+                    let id = pat.first_child().ok_or_else(|| unsupported(&pat))?;
+                    ops.push((identifier(&id)?, head.clone()));
+                }
+            }
+        }
+    }
+    Ok(ops)
 }

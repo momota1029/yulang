@@ -597,6 +597,7 @@ enum Data {
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
     Range(flow::Range),
+    Operation(usize, Node),
     Handler(Rc<effects::Template>, Option<Rc<effects::Bound>>),
     Callback(Rc<effects::Callback>),
     Computation(Rc<effects::Computation>),

@@ -466,3 +466,34 @@ our same x y = eq x y
     );
     assert!(compile("our invalid x=std::int::mod x false").is_err());
 }
+
+#[test]
+fn imported_operations_keep_their_act_and_lexical_scope() {
+    let src = "use std::control::nondet::{branch as flip}\nour choose() = flip()\nour decisions() = (flip()).list\n(decisions(), (flip()).list)";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("choose".into(), Some("() -> [nondet] bool".into())),
+            ("decisions".into(), Some("() -> list bool".into())),
+        ]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["([true, false], [true, false])"]
+    );
+    assert_eq!(
+        run("use std::control::nondet::*\nmy branch()=42\nbranch()"),
+        ["42"]
+    );
+    assert_eq!(
+        run("mod m:\n    use std::control::nondet::*\n    pub b()=branch()\n(m::b()).list"),
+        ["[true, false]"]
+    );
+    assert!(
+        matches!(compile("branch()").err().unwrap().cause, Cause::Unknown(name) if name=="branch")
+    );
+}

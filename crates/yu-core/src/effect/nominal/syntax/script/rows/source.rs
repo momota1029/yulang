@@ -742,6 +742,18 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return Some(s.instantiate(self.g));
         }
         match value {
+            Data::Operation(id, head) => {
+                let (op, input, output) =
+                    self.d
+                        .effects
+                        .catalog
+                        .strict_operation(*id, &identifier(head).ok()?, head)?;
+                let input = self.payload_port(input, false)?;
+                let output = self.payload_port(output, true)?;
+                let row = self.g.row();
+                self.g.emit(op, row);
+                Some(self.g.arrow(input, output, row))
+            }
             Data::Handler(spec, None) if !self.in_arm => {
                 let h = self.d.effects.catalog.row_handler(spec)?;
                 let grant = self.d.computation_grant(spec.argument_row.clone()?).ok()?;

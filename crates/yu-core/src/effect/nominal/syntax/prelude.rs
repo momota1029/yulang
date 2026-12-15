@@ -78,6 +78,7 @@ pub(super) enum Module {
 impl Module {
     pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
         match path {
+            "std::control::nondet" => Some(("std::control::nondet", Self::Nondet)),
             "std::int" => Some(("std::int", Self::Int)),
             "std::data::list" => Some(("std::data::list", Self::List)),
             "std::data::result" => Some(("std::data::result", Self::Result)),

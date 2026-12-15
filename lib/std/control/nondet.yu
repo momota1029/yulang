@@ -23,3 +23,5 @@ pub each xs = sub::sub:
     nondet::reject()
 
 pub guard ok = if ok: () else: nondet::reject()
+
+pub use nondet::*
