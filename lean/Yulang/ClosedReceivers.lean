@@ -104,25 +104,81 @@ theorem build_valid (nodes : List Node) {t : Table} (h : build nodes = some t) :
         exact construct_valid _ _ (lookup_valid ok found)
     · exact ok x m
 
-/-- The root may be unary or keyed. All where children, including
-unused ones, must resolve under the original visibility and assignment. -/
-theorem sound {n : Nat} {Key Atom α : Type} [DecidableEq Key]
+/-- Method selection has supplied a role, an index into the receiver
+table and any additional arguments, in their original order. -/
+structure Demand where
+  receiver : Nat
+  role : Nat
+  args : List Term
+
+def requirement (t : Table) (d : Demand) : Option Goal := do
+  let c ← t[d.receiver]?
+  return ⟨d.role, c.term :: d.args⟩
+
+private theorem required {t : Table} {ds : List Demand} {gs : List Goal}
+    (h : ds.mapM (requirement t) = some gs) (d : Demand) (m : d ∈ ds) :
+    ∃ c, t[d.receiver]? = some c ∧ (⟨d.role, c.term :: d.args⟩ : Goal) ∈ gs := by
+  induction ds generalizing gs with
+  | nil => cases m
+  | cons a tail ih =>
+    rw [List.mapM_cons] at h
+    obtain ⟨g, head, next⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨rest, more, eq⟩ := Option.bind_eq_some_iff.mp next
+    cases Option.some.inj eq
+    rcases List.mem_cons.mp m with rfl | m
+    · obtain ⟨c, found, eq⟩ := Option.bind_eq_some_iff.mp head
+      cases Option.some.inj eq
+      exact ⟨c, found, .head _⟩
+    · obtain ⟨c, found, member⟩ := ih more m
+      exact ⟨c, found, .tail _ member⟩
+
+variable {n : Nat} {Key Atom α : Type} [DecidableEq Key]
     (δ : Decls n Key Atom) (p : OperationPackets.Protocol Key Atom α)
     (Γ : List FieldInference.Layout) (ctx : RecursiveExecution.Ctx n Key (Nat ⊕ α))
-    (src : Source n Key Atom) (out : Artifact δ Γ α) (σ : Assignment n Key α)
+    (nodes : List Node) (ds : List Demand) (body : RecursiveExecution.Program n Key Atom)
+
+/-- An invalid receiver or edge rejects the program before linking.
+Duplicate demands are kept in order so dictionary slots do not move. -/
+def elaborate : Option (Artifact δ Γ α) :=
+  match build nodes with
+  | none => none
+  | some t =>
+    match ds.mapM (requirement t) with
+    | none => none
+    | some gs => infer δ p Γ ctx ⟨gs, body⟩
+
+theorem sound (out : Artifact δ Γ α) (σ : Assignment n Key α)
     (c : InfiniteOperationalCorrespondence.CoreComp n Key)
     (env : OperationalTyping.Env (PartialEvaluation.Result n Key Atom) (FieldInference.shapes Γ))
-    (depth : Nat) (valid : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)
-    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env)
-    (nodes : List Node) (t : Table) (built : build nodes = some t)
-    (receiver : Cell) (mem : receiver ∈ t) (role : Nat) (args : List Term)
-    (root : (⟨role, receiver.term :: args⟩ : Goal) ∈ src.requires) :
+    (depth : Nat) (valid : ValidDecls δ) (ok : elaborate δ p Γ ctx nodes ds body = some out)
+    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
     SafePrefix δ p Γ out σ c env depth ∧
-    Resolved δ σ ⟨role, receiver.openAt σ.nominal :: substArgs σ.nominal args⟩ ∧
-    (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) := by
-  obtain ⟨safe, resolved, _⟩ := QualifiedExecution.sound δ p Γ ctx src out σ c env
-    depth valid ok typed inputs
-  rw [receiver.exact (build_valid nodes built receiver mem)]
-  exact ⟨safe, resolved _ (.root _ root), resolved⟩
+    (∀ g, Reachable δ σ out.requires g → Resolved δ σ g) ∧
+    ∃ t, build nodes = some t ∧ ds.mapM (requirement t) = some out.requires ∧
+      ∀ d ∈ ds, ∃ receiver, t[d.receiver]? = some receiver ∧
+        Resolved δ σ ⟨d.role, receiver.openAt σ.nominal :: substArgs σ.nominal d.args⟩ := by
+  unfold elaborate at ok
+  split at ok
+  · contradiction
+  next t built =>
+    cases goals : ds.mapM (requirement t) with
+    | none => simp [goals] at ok
+    | some gs =>
+      simp only [goals] at ok
+      obtain ⟨safe, resolved, _⟩ := QualifiedExecution.sound δ p Γ ctx ⟨gs, body⟩ out σ c env
+        depth valid ok typed inputs
+      have same : out.requires = gs := by
+        unfold infer at ok
+        obtain ⟨_, _, next⟩ := Option.bind_eq_some_iff.mp ok
+        obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp next
+        cases Option.some.inj eq
+        rfl
+      subst gs
+      refine ⟨safe, resolved, t, built, goals, ?_⟩
+      intro d m
+      obtain ⟨receiver, found, member⟩ := required goals d m
+      refine ⟨receiver, found, ?_⟩
+      rw [receiver.exact (build_valid nodes built receiver (List.mem_of_getElem? found))]
+      exact resolved _ (.root _ member)
 
 end Yulang.UnifiedInference.QualifiedExecution.Receivers
