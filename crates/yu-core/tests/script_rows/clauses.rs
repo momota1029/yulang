@@ -414,3 +414,64 @@ our foo x = catch (if x: true else: false):
         .unwrap();
     assert_eq!(e.cause, Cause::NonExhaustiveCase);
 }
+
+#[test]
+fn parametric_effect_methods_use_fresh_answers_and_keep_the_residual() {
+    let declarations = r#"act exit 't:
+    our run(x: [_] 't): 't = catch x:
+        stop v, _ -> v
+        y -> y
+    our stop: 't -> never
+act note:
+    our tell: () -> ()
+"#;
+    let src = format!(
+        r#"{declarations}our n = exit::run: exit::stop 0
+our s = exit::run: exit::stop "done"
+our later () = exit::run: {{ note::tell(); 1 }}
+(n, s, later)"#
+    );
+    let (_, schemes) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.as_str().into())
+        .unwrap();
+    assert_eq!(
+        schemes,
+        [
+            ("n".into(), Some("int".into())),
+            ("s".into(), Some("str".into())),
+            ("later".into(), Some("() -> [note] int".into()))
+        ]
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(0, "done", <closure>)"#]
+    );
+    let guarded = format!(
+        r#"{declarations}our g h = exit::run:
+    h 0
+    exit::stop 1
+exit::run:
+    g \i -> exit::stop i
+    exit::stop 2"#
+    );
+    check(&guarded, &[("g", "(int -> ['e] any) -> ['e] int")]);
+    assert_eq!(compile(&guarded).run(&mut Vec::new(), 128).unwrap(), ["0"]);
+    for bad in [
+        declarations.replace("stop v, _ -> v", "stop v, _ -> 3"),
+        declarations.replace("y -> y", "y -> false"),
+        declarations
+            .replace("exit 't:", "exit 't 'u:")
+            .replace("stop: 't", "stop: 'u"),
+        declarations.replace("stop: 't", "stop: 'local"),
+        declarations.replace("[_] 't", "[] 't"),
+    ] {
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.as_str().into())
+                .is_err(),
+            "{bad}"
+        );
+    }
+}

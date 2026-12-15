@@ -470,6 +470,11 @@ impl Prelude {
                     .map_err(|e| d.locate(&item, e))?;
                 if let Data::Inferred(expr, _) = value {
                     d.push(expr, Event::ScalarRoot);
+                } else if let Data::Pending(i) = value {
+                    // Scalar roots use the raw value, lists quote their elements.
+                    let scalar = Expr::Display(Box::new(Expr::Read(i + 1)));
+                    let text = d.delayed_show(i, true, scalar);
+                    d.push(text, Event::Root);
                 } else {
                     let text = d
                         .render(&value, &item, product::Rendering::Debug)

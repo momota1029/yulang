@@ -200,9 +200,21 @@ impl Driver<'_> {
             Data::Symbol(..) => self.show_constructor(value, site, mode, &mut Vec::new()),
             Data::Columns(cols) => Ok(self.show_columns(cols, quoted)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
-            Data::Pending(i) => Ok(self.delayed_show(*i, quoted)),
+            Data::Pending(i) => {
+                // Layout resolution may still select a scalar. In that case
+                // quote a nested string exactly as for a known scalar.
+                let scalar = self.render(&Data::Inferred(Expr::Read(*i + 1), None), site, mode)?;
+                Ok(self.delayed_show(*i, quoted, scalar))
+            }
             Data::Never(_) => Ok(text("")),
             Data::Handler(_, Some(_)) => Err(error(site, Cause::Arity)),
+            // Root/debug observation must not invoke a closure or inspect
+            // its captured values. Keep ordinary Display resolution separate.
+            Data::Function(_) | Data::Lambda(..) | Data::Partial(_) | Data::Closure(_)
+                if mode == Rendering::Debug =>
+            {
+                Ok(text("<closure>"))
+            }
             Data::Scalar(Base::Str, e) | Data::Inferred(e, _) if quoted => {
                 use crate::recursive::branch::format::{Format, Kind};
                 if let Expr::Literal(Value::Text(s)) = e {

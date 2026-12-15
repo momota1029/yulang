@@ -150,8 +150,8 @@ impl Driver<'_> {
         self.delayed(src, Expr::Read(src + 1), ListOp::Alias(src))
     }
 
-    pub(super) fn delayed_show(&mut self, src: usize, debug: bool) -> Expr {
-        let to = self.transfer_cell(Expr::Display(Box::new(Expr::Read(src + 1))));
+    pub(super) fn delayed_show(&mut self, src: usize, debug: bool, scalar: Expr) -> Expr {
+        let to = self.transfer_cell(scalar);
         self.delay_instruction(src, to, ListOp::Show(src, debug));
         Expr::Read(to + 1)
     }

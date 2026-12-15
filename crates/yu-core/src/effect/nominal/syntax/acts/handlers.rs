@@ -2,14 +2,14 @@
 //! result arm and the types of state and continuation arguments.
 use super::*;
 
-pub(super) fn lower(
-    act: &Act,
+pub(in super::super) fn lower(
+    operation: impl Fn(&Node) -> Result<Operation, Diagnostic>,
     name: &str,
     param: &str,
     args: &Node,
     out: &Node,
     expr: &Node,
-) -> Result<Handler, Diagnostic> {
+) -> Result<(Handler, Node, Node), Diagnostic> {
     let mut ps = args.children().peekable();
     let first = ps.next().ok_or_else(|| unsupported(args))?;
     let (state, action) = if let Some(second) = ps.next() {
@@ -70,7 +70,7 @@ pub(super) fn lower(
             .next()
             .filter(|n| n.kind() == K::IdentifierPattern)
             .ok_or_else(|| unsupported(&pat))?;
-        let op = act.operation(&op_name)?;
+        let op = operation(&op_name)?;
         let tail = head.next().ok_or_else(|| unsupported(&pat))?;
         if head.next().is_some() {
             return Err(unsupported(&pat));
@@ -106,10 +106,14 @@ pub(super) fn lower(
     if !normal {
         return Err(unsupported(&block));
     }
-    Ok(Handler {
-        has_state: state.is_some(),
-        arms: table,
-    })
+    Ok((
+        Handler {
+            has_state: state.is_some(),
+            arms: table,
+        },
+        row,
+        block,
+    ))
 }
 
 fn annotated(node: &Node) -> Result<(String, Node), Diagnostic> {

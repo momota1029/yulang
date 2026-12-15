@@ -236,7 +236,19 @@ impl Catalog {
                     self.functions.push((parent, binding, position));
                     continue;
                 }
-                self.methods.defer(parent, &name, pat, body, position);
+                // A method may precede the operation that uses this
+                // parameter. Record its identity now, resolve arms later.
+                let answer = pat
+                    .last_child()
+                    .filter(|ann| ann.kind() == K::PatternTypeAnnotation)
+                    .and_then(|ann| one(&ann, K::TypeExpression).ok())
+                    .and_then(|ty| product::parameter_variable(&ty));
+                let slot = answer
+                    .as_ref()
+                    .and_then(|name| params.get_mut(name))
+                    .map(|p| p.slot(ParameterKind::Value, &pat))
+                    .transpose()?;
+                self.methods.defer(parent, &name, pat, body, position, slot);
                 continue;
             }
             let [id, ann] = children(&pat, [K::IdentifierPattern, K::PatternTypeAnnotation])?;

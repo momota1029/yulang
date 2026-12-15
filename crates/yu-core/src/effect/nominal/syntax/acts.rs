@@ -9,6 +9,7 @@ use crate::effect::{
 use std::collections::HashMap;
 
 mod handlers;
+pub(super) use handlers::lower as check_handler;
 mod wrappers;
 pub(super) use wrappers::{Reader, construction};
 
@@ -31,6 +32,7 @@ pub(super) struct Factory {
     pub save: Mark,
 }
 
+#[derive(Clone)]
 pub(super) struct Operation {
     pub mark: Mark,
     pub input: Ty,
@@ -121,7 +123,14 @@ impl Act {
                 if ty.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
                     return Err(unsupported(&pat));
                 }
-                let table = handlers::lower(&act, &label, &param, &args, &ty, &expr)?;
+                let (table, _, _) = handlers::lower(
+                    |n| act.operation(n).cloned(),
+                    &label,
+                    &param,
+                    &args,
+                    &ty,
+                    &expr,
+                )?;
                 act.handlers.insert(label, table);
             } else {
                 empty_call(&args)?;

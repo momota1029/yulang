@@ -1,6 +1,7 @@
 //! §5.8a. A dot can delimit its receiver, but only the completed receiver
 //! row can justify that delimiter. Reserve the entry address first, then
 //! install exactly one handler there or leave the direct path untouched.
+use super::super::super::acts;
 use super::*;
 use crate::method::{Scope, Selection, Target};
 
@@ -10,6 +11,7 @@ struct Pending {
     pat: Node,
     body: Node,
     position: Option<usize>,
+    answer: Option<usize>,
 }
 
 #[derive(Default)]
@@ -38,6 +40,7 @@ impl Methods {
         pat: Node,
         body: Node,
         position: Option<usize>,
+        answer: Option<usize>,
     ) {
         self.pending.push(Pending {
             parent,
@@ -45,6 +48,7 @@ impl Methods {
             pat,
             body,
             position,
+            answer,
         });
     }
 
@@ -84,6 +88,7 @@ impl Catalog {
             pat,
             body,
             position,
+            answer,
         } in std::mem::take(&mut self.methods.pending)
         {
             let mut parts = pat.children().peekable();
@@ -93,10 +98,7 @@ impl Catalog {
             let args = parts
                 .next_if(|n| n.kind() == K::PatternCallTail)
                 .ok_or_else(|| unsupported(&pat))?;
-            let result = parts
-                .next_if(|n| n.kind() == K::PatternTypeAnnotation)
-                .map(|n| one(&n, K::TypeExpression))
-                .transpose()?;
+            let annotation = parts.next_if(|n| n.kind() == K::PatternTypeAnnotation);
             if parts.next().is_some() {
                 return Err(unsupported(&pat));
             }
@@ -104,9 +106,40 @@ impl Catalog {
             if self.has_operation(parent, &key) || self.methods.lookup(parent, &key).is_some() {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
-            let arg = bindings::Param::read(one(&args, K::Pattern)?);
-            let mut spec = self
-                .handler(
+            let mut spec = if let (Some(slot), Some(out)) = (answer, annotation.as_ref()) {
+                // §5.4. The shared fold checker verifies the same variable
+                // on both sides and checks every arm before specialization.
+                // A payload may reach the answer only from the declared slot.
+                let resolve = |n: &Node| {
+                    let label = identifier(n)?;
+                    let i = self
+                        .operation(&owner, &label, n)?
+                        .ok_or_else(|| error(n, Cause::Unknown(label)))?;
+                    let sig = &self.ops[i];
+                    let simple = |ty| match ty {
+                        Ty::Unit => Ok(acts::Ty::Unit),
+                        Ty::Never => Ok(acts::Ty::Never),
+                        Ty::Param(j) if j == slot => Ok(acts::Ty::Param),
+                        _ => Err(unsupported(n)),
+                    };
+                    Ok(acts::Operation {
+                        mark: sig.mark.clone(),
+                        input: simple(sig.input)?,
+                        output: simple(sig.output)?,
+                    })
+                };
+                let param = acts::variable(&one(out, K::TypeExpression)?)?;
+                let (_, row, block) =
+                    acts::check_handler(resolve, &key, &param, &args, out, &body)?;
+                // No fixed scalar conversion. Normal results, payloads and
+                // resumptions now flow through the ordinary clause graph.
+                let mut spec = self.scoped_arms(&block, &self.permission(&row)?, Some(&owner))?;
+                spec.argument_row = Some(row);
+                spec
+            } else {
+                let arg = bindings::Param::read(one(&args, K::Pattern)?);
+                let result = annotation.map(|n| one(&n, K::TypeExpression)).transpose()?;
+                self.handler(
                     &[arg],
                     &body,
                     result.as_ref(),
@@ -114,7 +147,8 @@ impl Catalog {
                     Some(&owner),
                     &Default::default(),
                 )?
-                .ok_or_else(|| unsupported(&body))?;
+                .ok_or_else(|| unsupported(&body))?
+            };
             spec.position = position;
             let m = &mut self.methods;
             let name = *m.names.entry(key).or_insert_with(|| {
