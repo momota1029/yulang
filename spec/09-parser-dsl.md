@@ -76,6 +76,19 @@ case read_prefix "name=alice;rest" assignment:
     result::err _ -> "no match".say
 ```
 
+### 9.4a 文字列用の parse の型引数　〔確定、2026-12-16〕
+
+出典は Y2 `a58eefc31:lib/std/text/parse.yu` の宣言と、4 引数の復元、省略、文字の区別に関する設計者の回答。
+
+`act parse 'item 'err 'pos 'snap` の 4 引数は、順に読み取る要素、失敗の値、位置、保存した状態を表す。
+文字列用の `run_prefix_str` は `[parse char str_error (int, int) (str, int, int)]` を扱う。
+この型引数を推論できるときは `[parse]` と書ける。
+
+- `item()` は書記素を 1 個読み進めて `char` を返す。末尾では失敗する。文字列への変換は `.to_string` で行う。
+- `fail e` は `'err` を渡し、継続を再開しない。`eof()` は末尾かどうかを返す。
+- `pos()` は行と列を返す。`snapshot()` が返す残りの入力・行・列を `restore` に渡すと、その位置から読み直せる。
+- `advance n` は入力末尾までの範囲で進む。文字列用の prefix 実行では `cut()` は位置を変えずに再開する。
+
 ## 9.5 現在の制限（実装の穴）
 
 次は、パーサは受理するが lowering が拒否する形。**実装の穴として扱う**（将来実装する前提, 確定, 2026-11-04）。

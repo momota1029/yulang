@@ -684,6 +684,11 @@ run_cmd do
 #print axioms Yulang.MethodResolution.freeze_exact
 #print axioms Yulang.MethodResolution.unknown_scope_ext
 #print axioms Yulang.MethodResolution.known_field_priority
+#print axioms Yulang.UnifiedInference.ParseInterface.resolve_exact
+#print axioms Yulang.UnifiedInference.ParseInterface.omitted
+#print axioms Yulang.UnifiedInference.ParseInterface.round_trip
+#print axioms Yulang.UnifiedInference.ParseInterface.abortive
+#print axioms Yulang.UnifiedInference.ParseInterface.sound
 #print axioms Yulang.UnifiedInference.SccProjection.search_exact
 #print axioms Yulang.UnifiedInference.SccProjection.Trace.paths
 #print axioms Yulang.UnifiedInference.SccProjection.Trace.least_exact

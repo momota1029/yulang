@@ -114,6 +114,9 @@ impl Driver<'_> {
         args: &mut &[Node],
         site: &Node,
     ) -> Check<Data> {
+        if !self.bundled.visible(&key, site) {
+            return Err(error(site, Cause::Unknown(key)));
+        }
         let shape = self.shapes[&key].clone();
         let record = if shape.positional
             || shape.ordered.is_empty()

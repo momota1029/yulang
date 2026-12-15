@@ -22,6 +22,13 @@ impl Source<'_, '_> {
         site: &Node,
         now: Id,
     ) -> Option<Id> {
+        if !self.d.bundled.visible(name, site) {
+            self.schedule.invalid = Some(
+                self.d
+                    .locate(site, error(site, Cause::Unknown(name.to_owned()))),
+            );
+            return None;
+        }
         let shape = self.d.shapes.get(name)?;
         let record = if shape.positional || shape.ordered.is_empty() && args.is_empty() {
             let mut fields = Product::new();

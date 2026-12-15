@@ -71,6 +71,10 @@ impl Modules {
             .or_else(|| self.qualified(path, name))
     }
 
+    pub(super) fn private_layout(&mut self, name: String, module: Node) {
+        self.structures.insert(name, (module, false));
+    }
+
     pub(super) fn public_layout(&self, owner: &str) -> bool {
         self.structures
             .get(owner)

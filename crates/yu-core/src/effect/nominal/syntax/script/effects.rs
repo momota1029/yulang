@@ -30,6 +30,7 @@ mod methods;
 mod net;
 pub(super) use methods::Receiver;
 pub(super) mod packet;
+mod specialization;
 use packet::Payload;
 mod ports;
 mod queue;
@@ -52,6 +53,7 @@ pub(super) struct Effects {
     pub catalog: Catalog,
     testing: HashMap<usize, Option<Data>>,
     file: file::Replies,
+    tuples: HashMap<usize, specialization::Tuple>,
     net: Option<Box<net::Replies>>,
     pub intercept_output: bool,
     pub host_sites: HashMap<usize, host::Location>,
@@ -93,6 +95,8 @@ struct Occurrence {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {
+    Tuple(usize),
+    Nominal(usize),
     Packet(usize),
     Record(usize, Base),
     Path(usize),
@@ -206,7 +210,10 @@ impl Driver<'_> {
             Ty::Request(_) | Ty::NetResult(_) => return self.net_reply(ty),
             Ty::IoResult(op) => return self.file_reply(op),
             Ty::Metadata(_) => return self.metadata_reply(),
-            Ty::Packet(_) => unreachable!("packet layouts are selected from visible sends"),
+            Ty::Tuple(id) => return self.tuple_reply(id),
+            Ty::Nominal(_) | Ty::Packet(_) => {
+                unreachable!("packet layouts are selected from visible sends")
+            }
             Ty::Never => return Port::Never,
             Ty::Param(_) => return Port::Pending(self.pending(lists::center(&[]))),
             Ty::Unit | Ty::Local(_) => return Port::Unit,
@@ -279,6 +286,14 @@ impl Driver<'_> {
             Ty::Request(_) | Ty::NetResult(_) => self.net_answer(ty, value, site),
             Ty::IoResult(op) => self.file_answer(op, value, site),
             Ty::Metadata(_) => self.metadata_answer(value, site),
+            Ty::Tuple(id) => self.tuple_answer(id, value, site),
+            Ty::Nominal(id) => {
+                if !matches!(&value, Data::Record(Some(owner), _) if self.attached.layouts.get(owner).is_some_and(|layout| layout.id == id))
+                {
+                    return Err(mismatch(site));
+                }
+                self.port(value, site)
+            }
             Ty::Packet(id) => self.packet(id, value, site),
             Ty::Record(id, base) => {
                 let Data::Record(Some(owner), fields) = value else {
@@ -397,7 +412,7 @@ impl Driver<'_> {
                 .ports
                 .request(&self.effects.catalog.ops[operation], payload, reply);
         self.effects.sends.push(Occurrence {
-            packet: if matches!(input, Ty::Packet(_)) {
+            packet: if matches!(input, Ty::Packet(_) | Ty::Nominal(_)) {
                 payload.slot()
             } else {
                 None

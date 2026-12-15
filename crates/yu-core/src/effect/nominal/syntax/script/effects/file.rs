@@ -349,7 +349,7 @@ const META: &str = "std::io::file::file_meta";
 const INSTANT: &str = "std::time::instant";
 
 impl Driver<'_> {
-    fn recipe(&mut self, mut body: Data, site: &Node) -> Check<escape::Alternative> {
+    pub(super) fn recipe(&mut self, mut body: Data, site: &Node) -> Check<escape::Alternative> {
         let layout = Self::capture_layout(&mut body, site)?;
         let tag = self.steps.len();
         self.emit_control(Control::Closing(Closing::Recipe { layout }));

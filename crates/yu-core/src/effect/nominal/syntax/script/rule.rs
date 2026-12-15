@@ -73,6 +73,17 @@ impl Driver<'_> {
             .catalog
             .publish_imports(&module, "std::text::parse");
         self.link_companions()?;
+        let mut items = items.peekable();
+        while let Some(decl) =
+            items.next_if(|n| matches!(n.kind(), K::StructDeclaration | K::TypeDeclaration))
+        {
+            self.declare(&decl)?;
+            if decl.kind() == K::TypeDeclaration {
+                self.bundled
+                    .private_layout(identifier(&decl)?, module.clone());
+            }
+        }
+        self.specialize_parser(items.peek().ok_or_else(|| unsupported(&module))?)?;
         self.load_functions(items, "std::text::parse", &self.lib.schemes().parse)
     }
 

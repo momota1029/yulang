@@ -310,3 +310,90 @@ case read_prefix "name=alice;rest" parser:
     result::err _ -> ("", "", "")"#;
     assert_eq!(run(src).0, [r#"("name!", "alice", ";rest")"#]);
 }
+
+#[test]
+fn parse_infers_the_string_handler_arguments_and_preserves_their_positions() {
+    let src = r#"use std::text::parse::*
+our short(): [parse] str = word()
+our explicit(): [parse char str_error (int, int) (str, int, int)] str = word()
+our partial(): [parse _ str_error _ (str,int,int)] str = word()
+our character() = parse::item()
+our save() = parse::snapshot()
+my read s = case s:
+    ~"{x = explicit}" -> x
+    _ -> "?"
+(read "abc", read "abc!")
+"#;
+    let script = compile(src).unwrap();
+    let types: Vec<_> = script
+        .schemes()
+        .iter()
+        .map(|(_, s)| s.to_string())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "() -> [parse] str",
+            "() -> [parse] str",
+            "() -> [parse] str",
+            "() -> [parse] char",
+            "() -> [parse] (str, int, int)"
+        ]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        [r#"("abc", "?")"#]
+    );
+}
+
+#[test]
+fn parse_snapshot_restores_the_input_and_both_coordinates() {
+    let src = r#"use std::text::parse::*
+my scan () =
+    parse::advance 1
+    my saved = parse::snapshot()
+    my first = parse::item()
+    my at = parse::pos()
+    parse::restore saved
+    my again = parse::pos()
+    parse::cut()
+    my second = parse::item()
+    (first.to_string, at, again, second.to_string, parse::eof())
+case read_prefix "👩‍💻\r\n!" scan:
+    result::ok p -> (p.value, p.rest)
+    result::err _ -> (("", (0,0), (0,0), "", true), "")
+"#;
+    assert_eq!(
+        run(src).0,
+        [r#"(("\r\n", (2, 1), (1, 2), "\r\n", false), "!")"#]
+    );
+}
+
+#[test]
+fn parse_eof_and_explicit_failure_abort_without_resuming() {
+    let src = r#"use std::text::parse::*
+my reject () = parse::fail (str_error {line:7, column:8, unexpected:nil, expected:["word"], message:[]})
+my report (f: () -> [parse] _) = case read_prefix "" f:
+    result::ok _ -> (0,0)
+    result::err e -> (e.line,e.column)
+(report (\() -> parse::item()), report reject)
+"#;
+    assert_eq!(run(src).0, ["((1, 1), (7, 8))"]);
+}
+
+#[test]
+fn parse_rejects_inconsistent_slots_even_in_unused_functions() {
+    for body in [
+        "(): [parse char] str = word()",
+        "(): [parse str str_error (int,int) (str,int,int)] str = word()",
+        "(): [parse char str_error (int,int) (str,int,bool)] str = word()",
+        "(): str = parse::item()",
+        "() = parse::restore (parse::pos())",
+        "() = parse::restore (1,1,1)",
+        "() = parse::fail true",
+        r#"() = char {text:"ab",}"#,
+    ] {
+        let src = format!("use std::text::parse::*\nour bad{body}\n");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+}

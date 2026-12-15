@@ -209,7 +209,10 @@ impl Driver<'_> {
         let mut incoming = HashMap::<usize, Vec<_>>::new();
         if spec.operations.iter().any(|(id, arm, _)| {
             matches!(arm.body, catalog::Body::Error(_))
-                || matches!(self.effects.catalog.ops[*id].input, Ty::Packet(_))
+                || matches!(
+                    self.effects.catalog.ops[*id].input,
+                    Ty::Packet(_) | Ty::Nominal(_)
+                )
         }) {
             for q in &action {
                 if !q.hidden.contains(&owner) {
@@ -247,11 +250,14 @@ impl Driver<'_> {
             // The graph checked this arm against the declaration. Without
             // a visible send there is no closure layout to materialize,
             // and no control edge to enter the arm (including late sends).
-            if packets.is_none() && self.effects.catalog.signature(*id).has_callback() {
+            if packets.is_none()
+                && (matches!(input, Ty::Nominal(_))
+                    || self.effects.catalog.signature(*id).has_callback())
+            {
                 continue;
             }
             let payload = match (input, packets) {
-                (Ty::Packet(_), Some(ps)) => self.packet_input(ps, site)?,
+                (Ty::Packet(_) | Ty::Nominal(_), Some(ps)) => self.packet_input(ps, site)?,
                 (Ty::Packet(_), None) => Port::Unit,
                 _ => self.fresh_port(input),
             };
@@ -296,6 +302,11 @@ impl Driver<'_> {
                 None
             };
             let argument = match (input, packets) {
+                (Ty::Nominal(_), Some(_)) => self.dispatch(
+                    payload.slot().ok_or_else(|| mismatch(site))?,
+                    site,
+                    |_, v| Ok(v),
+                )?,
                 (Ty::Packet(id), Some(_)) => self.open_packet(id, payload.data(None), site)?,
                 (Ty::Packet(id), None) => self.absent_packet(id, site)?,
                 _ => payload.data(Some(input)),

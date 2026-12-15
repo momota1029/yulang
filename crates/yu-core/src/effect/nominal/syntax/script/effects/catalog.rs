@@ -18,6 +18,7 @@ pub(in super::super) struct Catalog {
     pub(in super::super) writer: Option<usize>,
     clock: Option<usize>,
     pub(super) hosts: HashMap<usize, HostOp>,
+    pub(super) instances: HashMap<u64, Vec<Node>>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }
@@ -80,7 +81,8 @@ impl Ty {
     pub(super) fn payload(self) -> Option<rows::Payload> {
         use rows::{Bound, Payload};
         match self {
-            Self::Packet(id) => Some(Payload::Packet(id)),
+            Self::Packet(id) | Self::Tuple(id) => Some(Payload::Packet(id)),
+            Self::Nominal(id) => Some(Payload::Record(id)),
             Self::NetResult(ok) => Some(Payload::NetResult(ok)),
             Self::Handle(id, _)
             | Self::Bytes(id)
@@ -535,7 +537,10 @@ impl Catalog {
         site: &Node,
     ) -> Option<(rows::Operation, rows::Payload, rows::Payload)> {
         let sig = &self.ops[id];
-        if self.family(owner, site)?.1 != 0 && sig.family.is_none() {
+        if self.family(owner, site)?.1 != 0
+            && sig.family.is_none()
+            && !self.instances.contains_key(&sig.mark.parent)
+        {
             return None;
         }
         // Short names are safe only when lookup reaches the same declaration.
@@ -659,6 +664,11 @@ impl Catalog {
             let (parent, arity) = self
                 .family(&name, &eff)
                 .ok_or_else(|| error(&eff, Cause::Unknown(name.clone())))?;
+            if let Some(instance) = self.instances.get(&parent) {
+                specialization::check(&eff, count, instance)?;
+                ids.push(parent);
+                continue;
+            }
             if count != arity {
                 return Err(unsupported(&eff));
             }
