@@ -609,3 +609,38 @@ our string () = read (box {{value:\"abc\"}})
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn strict_binary_premises_preserve_operand_order_beyond_the_call_depth() {
+    let mut src = String::from(
+        "role Eval 'c 'k:
+    type value
+    our c.eval: 'k -> value
+struct leaf {v:int} with:
+    impl Eval int:
+        type value=int
+        our x.eval i=x.v + i
+struct pair 'a 'b {l:'a,r:'b} with:
+    impl Eval int:
+        type value=int
+        our x.eval i=x.l.eval i - x.r.eval i
+my tree () =
+    my n0=leaf {v:1000}\n",
+    );
+    for i in 1..=100 {
+        src.push_str(&format!(
+            "    my n{i}=pair {{l:n{}, r:leaf {{v:2}}}}\n",
+            i - 1
+        ));
+    }
+    src.push_str("    n100\n(tree()).eval 1");
+    assert_eq!(compile(&src).run(&mut Vec::new(), 20).unwrap(), ["701"]);
+    // A missing right dictionary is still an error, even at the deepest node.
+    let bad = src.replacen("r:leaf {v:2}", "r:2", 1);
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}

@@ -96,6 +96,38 @@ struct Frame<'a, T> {
 }
 
 impl<'a, T: Copy> Frame<'a, T> {
+    // Discharge each edge exactly once, including caps on cached children.
+    fn accept(&mut self, env: &impl Inputs<T>, answer: Answer<T>) -> Result<(), Selection> {
+        let need = &self.rule.needs[self.children.len()];
+        if let Some(upper) = need.upper {
+            let actual = match answer.value {
+                ValueOf::Fixed(b) => b,
+                ValueOf::Input(t) => env.atom(t)?,
+            };
+            if !actual.below(upper) {
+                return Err(Selection::Conflict);
+            }
+        }
+        for (slot, cap) in need.row_upper.iter().enumerate() {
+            if let Some(upper) = cap {
+                let Row::Fixed(sent) = &answer.rows[slot] else {
+                    return Err(Selection::Open);
+                };
+                if sent
+                    .iter()
+                    .any(|op| !upper.iter().any(|u| (op.parent, op.op) == (u.parent, u.op)))
+                {
+                    return Err(Selection::Conflict);
+                }
+            }
+        }
+        if need.group < self.children.len() {
+            agree(env, self.children[need.group].value, answer.value)?;
+        }
+        self.children.push(answer);
+        Ok(())
+    }
+
     fn finish(&self, env: &impl Inputs<T>) -> Result<Answer<T>, Selection> {
         let value = match self.rule.output {
             Output::Direct(Column::Fixed(b)) => ValueOf::Fixed(b),
@@ -191,40 +223,16 @@ pub(in super::super) fn resolve<T: Copy>(
                     }
                 }
             };
-            if let Some(upper) = need.upper {
-                let actual = match answer.value {
-                    ValueOf::Fixed(b) => b,
-                    ValueOf::Input(t) => env.atom(t)?,
-                };
-                if !actual.below(upper) {
-                    return Err(Selection::Conflict);
-                }
-            }
-            for (slot, cap) in need.row_upper.iter().enumerate() {
-                if let Some(upper) = cap {
-                    let Row::Fixed(sent) = &answer.rows[slot] else {
-                        return Err(Selection::Open);
-                    };
-                    if sent
-                        .iter()
-                        .any(|op| !upper.iter().any(|u| (op.parent, op.op) == (u.parent, u.op)))
-                    {
-                        return Err(Selection::Conflict);
-                    }
-                }
-            }
-            if need.group < frame.children.len() {
-                agree(env, frame.children[need.group].value, answer.value)?;
-            }
-            frame.children.push(answer);
+            frame.accept(env, answer)?;
         } else {
             let frame = stack.pop().unwrap();
             let answer = frame.finish(env)?;
-            if stack.is_empty() {
+            let Some(parent) = stack.last_mut() else {
                 return Ok(answer);
-            }
+            };
             active.remove(&frame.goal);
-            done.insert(frame.goal, answer);
+            done.insert(frame.goal, answer.clone());
+            parent.accept(env, answer)?;
         }
     }
 }

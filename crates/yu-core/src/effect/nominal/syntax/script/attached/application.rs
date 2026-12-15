@@ -1,6 +1,10 @@
 //! §6.2–3. Specialize only after all premises have been checked.
 //! A chain of direct delegations consumes no script call frames.
 use super::*;
+use crate::effect::nominal::syntax::{
+    branch::condition::{self, Group},
+    operators::Infix,
+};
 
 impl Driver<'_> {
     pub(in super::super) fn call_dictionary(
@@ -14,61 +18,102 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let mut current = value;
         let mut delegate: Option<Rc<Delegate>> = None;
-        let (body, reenter, height) = loop {
-            let Data::Record(Some(owner), fields) = &current else {
-                return Err(mismatch(site));
-            };
-            let label = delegate.as_ref().map_or(method, |d| &d.method);
-            key = key.represented();
-            let (entry, rule, role, base) = self.attached.select(owner, label, &key, site)?;
-            let pending = !rule.needs.is_empty();
-            // Validate every premise once at the root, even if the
-            // selected member is a constant or a field projection.
-            let height = if pending && delegate.is_none() {
-                let height = self.attached.height(&current, role, base, label, site)?;
-                #[cfg(test)]
-                if let Some(call) = self.attached.report_call(role, &current, &key, &self.cells) {
-                    self.dictionary_calls.push(call);
-                }
-                Some(height)
-            } else {
-                None
-            };
-            let body = match entry {
-                Method::Field(field) => return Ok(fields[field].clone()),
-                Method::Computed(id) => self.attached.bodies[*id].clone(),
-            };
-            let reenter = match self.check_method_body(&body)? {
-                Calls::Delegate(plan) => {
-                    if let Some(field) = &plan.key_field {
-                        key = fields.get(field).ok_or_else(|| unsupported(site))?.clone();
+        // Each pending pair is a strict binary operation on two verified
+        // premises. Keep the right input until the left result is available.
+        let mut pending = Vec::new();
+        loop {
+            let mut result = loop {
+                let Data::Record(Some(owner), fields) = &current else {
+                    return Err(mismatch(site));
+                };
+                let label = delegate.as_ref().map_or(method, |d| &d.method);
+                key = key.represented();
+                let (entry, rule, role, base) = self.attached.select(owner, label, &key, site)?;
+                let has_needs = !rule.needs.is_empty();
+                // Validate every premise once at the root, even if the
+                // selected member is a constant or a field projection.
+                let height = if has_needs && delegate.is_none() {
+                    let height = self.attached.height(&current, role, base, label, site)?;
+                    #[cfg(test)]
+                    if let Some(call) = self.attached.report_call(role, &current, &key, &self.cells)
+                    {
+                        self.dictionary_calls.push(call);
                     }
-                    current = fields
-                        .get(&plan.field)
-                        .ok_or_else(|| unsupported(site))?
-                        .clone();
-                    delegate = Some(plan);
-                    continue;
+                    Some(height)
+                } else {
+                    None
+                };
+                let body = match entry {
+                    Method::Field(field) => break fields[field].clone(),
+                    Method::Computed(id) => self.attached.bodies[*id].clone(),
+                };
+                let reenter = match self.check_method_body(&body)? {
+                    Calls::Delegate(plan) => {
+                        if let Some(field) = &plan.key_field {
+                            key = fields.get(field).ok_or_else(|| unsupported(site))?.clone();
+                        }
+                        current = fields
+                            .get(&plan.field)
+                            .ok_or_else(|| unsupported(site))?
+                            .clone();
+                        delegate = Some(plan);
+                        continue;
+                    }
+                    Calls::Combine(plan) => {
+                        let right = fields
+                            .get(&plan.right.field)
+                            .ok_or_else(|| unsupported(site))?
+                            .clone();
+                        let left = fields
+                            .get(&plan.left.field)
+                            .ok_or_else(|| unsupported(site))?
+                            .clone();
+                        pending.push(Pending::Right(plan.clone(), right, key.clone()));
+                        current = left;
+                        delegate = Some(plan.left.clone());
+                        continue;
+                    }
+                    Calls::Leaf => false,
+                    Calls::MayReenter => true,
+                };
+                let height = match height {
+                    Some(h) => h,
+                    None if has_needs && reenter => {
+                        self.attached.height(&current, role, base, label, site)?
+                    }
+                    None => 0,
+                };
+
+                let mut local = Env::default();
+                local.inherit(env);
+                local.insert(body.receiver.clone(), current);
+                if body.argument != "_" {
+                    local.insert(body.argument.clone(), key);
                 }
-                Calls::Leaf => false,
-                Calls::MayReenter => true,
+                break self.run_member(
+                    &body,
+                    &mut local,
+                    reenter.then_some(height),
+                    site,
+                    call_end,
+                )?;
             };
-            let height = match height {
-                Some(h) => h,
-                None if pending && reenter => {
-                    self.attached.height(&current, role, base, label, site)?
+            loop {
+                match pending.pop() {
+                    Some(Pending::Right(plan, right, saved)) => {
+                        pending.push(Pending::Apply(plan.op, result));
+                        current = right;
+                        key = saved;
+                        delegate = Some(plan.right.clone());
+                        break;
+                    }
+                    Some(Pending::Apply(op, left)) => {
+                        result = self.binary(left, op, result, site, None)?;
+                    }
+                    None => return Ok(result),
                 }
-                None => 0,
-            };
-            break (body, reenter, height);
-        };
-        let mut local = Env::default();
-        local.inherit(env);
-        local.insert(body.receiver.clone(), current);
-        if body.argument != "_" {
-            local.insert(body.argument.clone(), key);
+            }
         }
-        self.run_member(&body, &mut local, reenter.then_some(height), site, call_end)
     }
 
     pub(in super::super) fn call_unary(
@@ -159,16 +204,65 @@ pub(in super::super) struct Delegate {
     pub premise: usize,
 }
 
+pub(in super::super) struct Combine {
+    left: Rc<Delegate>,
+    right: Rc<Delegate>,
+    op: Infix,
+}
+
+enum Pending {
+    Right(Rc<Combine>, Data, Data),
+    Apply(Infix, Data),
+}
+
 impl Catalog {
-    pub(in super::super) fn delegate(&self, body: &Body, sites: &[Node]) -> Option<Calls> {
+    pub(in super::super) fn delegate(
+        &self,
+        lib: &Prelude,
+        body: &Body,
+        sites: &[Node],
+    ) -> Option<Calls> {
         if body.needs.is_empty() || body.wrapper.is_some() {
             return None;
         }
-        let [site] = sites else {
+        let ns = body.expr.children().collect::<Vec<_>>();
+        if let [site] = sites {
+            return self.projection(body, site, &ns).map(Calls::Delegate);
+        }
+        // No handler boundary, coercion, short circuit or dispatch on
+        // a user operator may be erased by the postorder traversal.
+        if sites.len() != 2 || !body.declared.is_empty() || !body.projected.is_empty() {
+            return None;
+        }
+        let Group::Binary(op, a, b) = condition::parse(lib, &ns, &body.expr).ok()? else {
             return None;
         };
-        let ns = body.expr.children().collect::<Vec<_>>();
-        let [recv, field, method, tail] = ns.as_slice() else {
+        match (op, body.output) {
+            (Infix::Add, Output::Direct(Column::Fixed(Base::Str | Base::Int)))
+            | (Infix::Sub | Infix::Mul, Output::Direct(Column::Fixed(Base::Int))) => (),
+            _ => return None,
+        }
+        let operand = |g: Group<'_>| {
+            let Group::Operand(nodes) = g else {
+                return None;
+            };
+            let site = nodes.get(2)?;
+            if !sites.contains(site) {
+                return None;
+            }
+            let plan = self.projection(body, site, nodes)?;
+            plan.key_field.is_none().then_some(plan)
+        };
+        let left = operand(*a)?;
+        let right = operand(*b)?;
+        if left.field == right.field {
+            return None;
+        }
+        Some(Calls::Combine(Rc::new(Combine { left, right, op })))
+    }
+
+    fn projection(&self, body: &Body, site: &Node, ns: &[Node]) -> Option<Rc<Delegate>> {
+        let [recv, field, method, tail] = ns else {
             return None;
         };
         if method != site
@@ -224,12 +318,12 @@ impl Catalog {
         {
             return None;
         }
-        Some(Calls::Delegate(Rc::new(Delegate {
+        Some(Rc::new(Delegate {
             field,
             method,
             key_field,
             #[cfg(test)]
             premise: j,
-        })))
+        }))
     }
 }

@@ -44,7 +44,7 @@ impl Driver<'_> {
         }
         let calls = self
             .attached
-            .delegate(body, &g.keyed_sites)
+            .delegate(self.lib, body, &g.keyed_sites)
             .unwrap_or_else(|| g.method_calls());
         self.publish_plans(g);
         let _ = body.checked.set(calls.clone());

@@ -108,6 +108,7 @@ import Yulang.MethodInference
 import Yulang.CompanionInference
 import Yulang.RecursiveStream
 import Yulang.QualifiedCall
+import Yulang.DictionaryTraversal
 import Yulang.ParseInterface
 import Yulang.SccProjection
 import Yulang.UnfoldingOrder

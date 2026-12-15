@@ -84,6 +84,7 @@ pub(super) enum Input {
 #[derive(Clone)]
 pub(super) enum Calls {
     Delegate(Rc<application::Delegate>),
+    Combine(Rc<application::Combine>),
     Leaf,
     MayReenter,
 }
