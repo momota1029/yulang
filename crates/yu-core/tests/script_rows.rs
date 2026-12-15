@@ -84,6 +84,8 @@ mod product_defaults;
 mod products;
 #[path = "script_rows/recursive_methods.rs"]
 mod recursive_methods;
+#[path = "script_rows/references.rs"]
+mod references;
 #[path = "script_rows/replay.rs"]
 mod replay;
 #[path = "script_rows/shots.rs"]

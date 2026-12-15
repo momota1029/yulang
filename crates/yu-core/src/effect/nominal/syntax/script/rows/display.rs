@@ -460,6 +460,40 @@ impl Names {
 
     fn ty(&mut self, t: &Ty) -> String {
         match t {
+            Ty::Enum(head, item) if head.owner == Nominal::Reference => {
+                let Ty::Arrow(input, row, output) = item.as_ref() else {
+                    unreachable!("reference shape")
+                };
+                let effects =
+                    self.row_items(row.result.iter(), row.families.iter(), &row.packets, 0);
+                let latent = match effects.as_slice() {
+                    [v] if v.starts_with('\'') => v.clone(),
+                    _ => format!("'[{}]", effects.join(", ")),
+                };
+                let center = if matches!(output.as_ref(), Ty::Input(..)) {
+                    input
+                } else {
+                    output
+                };
+                // A returned cell carries its initialized contents. Its
+                // private write port is not a caller-supplied argument.
+                let value = match (input.as_ref(), output.as_ref()) {
+                    (Ty::Input(id, _), Ty::Output(vars, b))
+                        if vars.contains(id) && (*b != Bound::NEVER || vars.len() > 1) =>
+                    {
+                        self.ty(&Ty::Output(
+                            vars.iter().copied().filter(|v| v != id).collect(),
+                            *b,
+                        ))
+                    }
+                    _ => self.ty(center),
+                };
+                if matches!(center.as_ref(), Ty::Arrow(..) | Ty::Enum(..) | Ty::List(..)) {
+                    format!("ref {latent} ({value})")
+                } else {
+                    format!("ref {latent} {value}")
+                }
+            }
             Ty::Enum(head, args) if matches!(head.owner, Nominal::MultiEnum(_)) => {
                 let Ty::Product(items, _) = args.as_ref() else {
                     return head.name.to_string();

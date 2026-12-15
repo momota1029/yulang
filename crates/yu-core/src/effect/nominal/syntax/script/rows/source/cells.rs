@@ -1,0 +1,134 @@
+//! §3c.6, §4.6. Keep a nominal wrapper on the two occurrences of the
+//! contents and the latent row of run. Applying a reference as if it
+//! were an arrow is not a valid elimination.
+use super::*;
+
+impl Graph {
+    fn reference_shape(&mut self, center: Id, latent: Id, provided: bool) -> Id {
+        let argument = self.arrow(center, center, latent);
+        self.variant(
+            Head {
+                owner: Nominal::Reference,
+                name: "ref".into(),
+                layout: None,
+            },
+            argument,
+            provided,
+        )
+    }
+
+    pub(super) fn reference_parameter(&mut self) -> Id {
+        let center = self.port();
+        let latent = self.row();
+        self.reference_shape(center, latent, false)
+    }
+
+    fn access(&mut self, reference: Id, now: Id) -> Id {
+        let center = self.port();
+        let latent = self.row();
+        let expected = self.reference_shape(center, latent, false);
+        self.flow(reference, expected);
+        self.include(latent, now);
+        center
+    }
+}
+
+impl Source<'_, '_> {
+    pub(super) fn reference_binding(
+        &mut self,
+        env: &mut HashMap<String, Id>,
+        head: &Node,
+        value: Id,
+        now: &mut Id,
+    ) -> Option<()> {
+        if let Some(key) = references::key(head) {
+            if head.next_sibling().is_some() {
+                return None;
+            }
+            let expected = self.g.reference_parameter();
+            self.g.flow(value, expected);
+            env.insert(key, value);
+            return Some(());
+        }
+        let t = tokens(head).next()?;
+        let name = t.text().strip_prefix('$')?;
+        let center = if let Some(ann) = head.next_sibling() {
+            if ann.kind() != K::PatternTypeAnnotation {
+                return None;
+            }
+            self.ascribe(value, &one(&ann, K::TypeExpression).ok()?)?
+        } else {
+            let center = self.g.port();
+            self.g.flow(value, center);
+            center
+        };
+        // Catalog parents count up from zero. Local handlers use the
+        // opposite end of the space, keyed by the binder, not its name.
+        let parent = {
+            let mut keys = self.d.reference_keys.borrow_mut();
+            let fresh = u64::MAX - keys.len() as u64;
+            *keys.entry(head.clone()).or_insert(fresh)
+        };
+        let effect = self.g.row();
+        let operation = Operation {
+            parent,
+            op: 0,
+            name: format!("&{name}"),
+        };
+        self.g.emit(operation, effect);
+        let reference = self.g.reference_shape(center, effect, true);
+        env.insert(t.text().to_owned(), reference);
+        // The initializer has already run. The handler only encloses
+        // the suffix, leaving any returned function's latent row alone.
+        let body = self.g.row();
+        self.g.residual(body, vec![(parent, 0)], *now);
+        *now = body;
+        Some(())
+    }
+
+    pub(super) fn reference_use(&mut self, head: &Node, now: Id) -> Option<Id> {
+        let alias = references::key(head);
+        let token = tokens(head).next()?;
+        let key = alias.as_deref().unwrap_or(token.text());
+        if !key.starts_with('$') {
+            return None;
+        }
+        let reference = *self.params.get(key)?;
+        if alias.is_some() {
+            Some(reference)
+        } else {
+            Some(self.g.access(reference, now))
+        }
+    }
+
+    pub(super) fn reference_assignment(&mut self, nodes: &[Node], now: Id) -> Option<Id> {
+        let [head, indices @ .., tail] = nodes else {
+            return None;
+        };
+        let key = references::key(head)?;
+        let reference = *self.params.get(&key)?;
+        let index = match indices {
+            [] => false,
+            [index] if index.kind() == K::IndexTail => {
+                let item = single(&one(index, K::IndexItem).ok()?).ok()?;
+                let i = self.ordered(now, |s, r| s.expr(&item, r))?;
+                self.g.require(i, Bound::scalar(Base::Int));
+                true
+            }
+            _ => return None,
+        };
+        let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
+        let center = self.g.access(reference, now);
+        let target = if index {
+            let item = self.g.port();
+            let list = self.g.list(item, false);
+            self.g.flow(center, list);
+            item
+        } else {
+            center
+        };
+        let checked = self.g.expected(rhs, target);
+        self.g.flow(checked, target);
+        Some(self.g.literal(Bound::UNIT))
+    }
+}

@@ -31,6 +31,7 @@ impl Prelude {
             depth: 0,
             region: Rc::new(()),
             next_cell: 0,
+            reference_keys: Default::default(),
             weak: Default::default(),
             stored: Default::default(),
             effects: Default::default(),

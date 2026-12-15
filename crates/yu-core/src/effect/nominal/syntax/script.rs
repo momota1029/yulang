@@ -597,6 +597,7 @@ struct Driver<'a> {
     depth: usize,
     region: Rc<()>,
     next_cell: usize,
+    reference_keys: std::cell::RefCell<HashMap<Node, u64>>,
     weak: weak::Groups,
     stored: rows::Store,
     effects: effects::Effects,

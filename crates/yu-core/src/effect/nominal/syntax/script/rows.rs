@@ -240,6 +240,7 @@ enum Nominal {
     Struct { id: usize, unary: bool },
     Projected(usize),
     Opaque(&'static str),
+    Reference,
 }
 
 #[derive(Debug, Clone)]

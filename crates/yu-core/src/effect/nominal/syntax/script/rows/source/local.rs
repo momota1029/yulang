@@ -123,7 +123,8 @@ impl Source<'_, '_> {
         references: &[yu_syntax::SyntaxToken],
     ) -> Option<()> {
         for token in references {
-            let name = token.text();
+            let alias = token.text().strip_prefix('&').map(|s| format!("${s}"));
+            let name = alias.as_deref().unwrap_or(token.text());
             if bindings::local_name(token) {
                 if scope.names.contains_key(name) {
                     continue;

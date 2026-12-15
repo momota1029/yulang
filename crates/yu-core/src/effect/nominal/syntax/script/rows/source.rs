@@ -6,6 +6,7 @@ use super::super::super::{
 };
 use super::*;
 mod calls;
+mod cells;
 mod conditions;
 mod enums;
 mod equality;
@@ -467,6 +468,16 @@ fn bind_parameter(
         Param::Pattern { node, .. } => {
             let mut parts = node.children();
             let head = parts.next().filter(|h| h.kind() == K::IdentifierPattern)?;
+            if let Some(name) = references::key(&head) {
+                if parts.next().is_some() {
+                    return None;
+                }
+                let input = g.reference_parameter();
+                if params.insert(name, input).is_some() && !shadow {
+                    return None;
+                }
+                return Some(Ok(input));
+            }
             let name = identifier(&head).ok()?;
             if matches!(name.as_str(), "true" | "false") || tokens(&head).count() != 1 {
                 return None;
@@ -805,11 +816,17 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let stage = self.g.row();
                     let input = match param {
                         lambda::Parameter::Name(t) => {
-                            let input = self.g.port();
-                            if t.text() != "_" {
-                                env.insert(t.text().to_owned(), input);
+                            if let Some(name) = t.text().strip_prefix('&') {
+                                let input = self.g.reference_parameter();
+                                env.insert(format!("${name}"), input);
+                                input
+                            } else {
+                                let input = self.g.port();
+                                if t.text() != "_" {
+                                    env.insert(t.text().to_owned(), input);
+                                }
+                                input
                             }
-                            input
                         }
                         lambda::Parameter::Pattern(pat) => {
                             match bind_parameter(
@@ -867,6 +884,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(self.g.literal(Bound::scalar(Base::Str)))
             }
             K::IdentifierExpression if tokens(n).count() == 1 => {
+                if tokens(n).next()?.kind() == K::SigilIdentifier {
+                    return self.reference_use(n, now);
+                }
                 self.name(&identifier(n).ok()?, n, now)
             }
             K::IfExpression | K::PostfixIfExpression => self.conditional(n, now),
@@ -893,6 +913,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         use super::super::super::{children, expressions::strip};
         let mut env = self.params.clone();
         let mut result = None;
+        let mut now = now;
         while let Some(stmt) = statements.next() {
             if stmt.kind() != K::Statement {
                 return None;
@@ -966,6 +987,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     }
                 })?;
                 self.g.bind_value(id);
+                if let Some(head) = pattern.first_child()
+                    && head.kind() == K::IdentifierPattern
+                    && tokens(&head).next()?.kind() == K::SigilIdentifier
+                {
+                    self.reference_binding(&mut env, &head, id, &mut now)?;
+                    result = None;
+                    continue;
+                }
                 if let Ok([head, ann]) =
                     children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
                 {
@@ -1118,6 +1147,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if let Some(ty) = expression::take_ascription(&mut nodes).ok()? {
             let value = self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now)?;
             return self.ascribe(value, &ty);
+        }
+        if nodes.last().is_some_and(|t| t.kind() == K::AssignmentTail) {
+            return self.reference_assignment(&nodes, now);
         }
         if let Some(label) = labels::retry(n, &nodes) {
             return self.params.get(&label).copied();
@@ -1397,6 +1429,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return Some(self.g.literal(Bound::default()));
         }
         if head.kind() == K::IdentifierExpression && tokens(&head).count() == 1 {
+            if tokens(&head).next()?.kind() == K::SigilIdentifier {
+                let value = self.expr(&head, now)?;
+                return self.arguments(value, parts, now);
+            }
             let name = identifier(&head).ok()?;
             if parts.peek().is_some_and(|p| p.kind() == K::PathTail) {
                 if let Some(at) = self.d.module_path(self.position, &name) {

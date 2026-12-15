@@ -793,6 +793,13 @@ impl Graph {
 
     pub fn variant(&mut self, head: Head, item: Id, provided: bool) -> Id {
         let id = self.port();
+        if head.owner == Nominal::Reference {
+            // Reopening a projected run field creates two ports. They
+            // represent the same cell across reads and writes (§4.6).
+            let a = self.ports[item].arrow.expect("reference shape");
+            self.flow(a.input, a.output);
+            self.flow(a.output, a.input);
+        }
         self.variants.insert(id, (head, item));
         self.enum_sites.insert(id, provided);
         id
