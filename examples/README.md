@@ -62,6 +62,18 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
   `examples/config-file-text/todo.txt.tmp` を上書きする。
   元の `todo.txt` をコピーし、各行の最初の `todo:` を `done:` に置き換える。
 
+## 構造体に保存した関数の効果を調べる
+
+[Yumark の例](yumark_effectful_injection_capstone.yu) は Y2 の原文を使う。
+同じ文書の中に HTML と Markdown 用の関数を保存する。
+`make_doc()` は時計を読まない。文書をたどって各 field の関数を呼ぶと
+それぞれ一度ずつ `std::time::clock::now()` が実行される。
+HTML の戻り値は `html_node`、Markdown は `str` になる。
+
+```sh
+target/debug/yulang run --host native --print-roots examples/yumark_effectful_injection_capstone.yu
+```
+
 ## 局所の handler が残す行を調べる
 
 ```sh
