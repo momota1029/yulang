@@ -64,7 +64,7 @@ export default defineConfig({
         logoLink: "/ja/guide/",
         nav: [
           { text: "ガイド", link: "/ja/guide/" },
-          { text: "仕様", link: "https://github.com/momota1029/yulang/tree/yulang3/spec" },
+          { text: "仕様", link: "https://github.com/momota1029/yulang/tree/main/spec" },
         ],
         sidebar: japaneseSidebar,
       },
@@ -75,7 +75,7 @@ export default defineConfig({
     logoLink: "/guide/",
     nav: [
       { text: "Guide", link: "/guide/" },
-      { text: "Spec (Japanese)", link: "https://github.com/momota1029/yulang/tree/yulang3/spec" },
+      { text: "Spec (Japanese)", link: "https://github.com/momota1029/yulang/tree/main/spec" },
     ],
     sidebar: englishSidebar,
     socialLinks: [{ icon: "github", link: "https://github.com/momota1029/yulang" }],
