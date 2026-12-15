@@ -76,7 +76,13 @@ impl fmt::Display for Scheme {
                     .declaration
                     .as_ref()
                     .map_or(("Index", "value"), |d| (d.name.as_str(), d.output.as_str()));
-                if matches!(demand.receiver.as_deref(),Some(Ty::Enum(h,_)) if h.layout.as_ref().is_some_and(|l|l.arity>0))
+                if key
+                    .declaration
+                    .as_ref()
+                    .is_some_and(|role| role.unary.is_some())
+                {
+                    write!(f, "{receiver}: {role}({output} = ")?;
+                } else if matches!(demand.receiver.as_deref(),Some(Ty::Enum(h,_)) if h.layout.as_ref().is_some_and(|l|l.arity>0))
                 {
                     write!(f, "{role}({receiver}, {}, {output} = ", names.ty(&arg))?;
                 } else {

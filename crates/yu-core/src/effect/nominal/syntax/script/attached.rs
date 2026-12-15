@@ -53,13 +53,19 @@ pub(super) struct Body {
     pub owner: String,
     pub receiver: String,
     pub argument: String,
-    pub key: Base,
+    pub input: Input,
     pub output: Output,
     pub needs: Arc<[Need]>,
     pub projected: Vec<(usize, usize)>,
     pub declared: Arc<[rows::Operation]>,
     pub expr: Node,
     pub checked: std::cell::OnceCell<Calls>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Input {
+    Receiver(Base),
+    Key(Base),
 }
 
 #[derive(Clone)]
@@ -115,12 +121,34 @@ pub(super) enum Selection {
 
 // One identity per declaration, shared by all of its methods. The first
 // two demand identifiers are reserved for the standard Fold and Index.
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ScalarInstance {
+    pub input: Base,
+    pub output: Base,
+    pub rows: Arc<[Row]>,
+    pub methods: Vec<(String, usize)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Signature {
     pub id: u64,
     pub name: String,
     pub output: String,
     pub rows: Vec<String>,
+    // A unary role selects on the receiver alone. Its immutable table
+    // travels with the demand when an open scheme is instantiated.
+    pub unary: Option<Vec<ScalarInstance>>,
+}
+
+impl Signature {
+    pub fn scalar_instance(&self, input: Base) -> Result<&ScalarInstance, Selection> {
+        let mut matches = self.unary.iter().flatten().filter(|d| d.input == input);
+        let found = matches.next().ok_or(Selection::Missing)?;
+        if matches.next().is_some() {
+            return Err(Selection::Ambiguous);
+        }
+        Ok(found)
+    }
 }
 
 pub(super) const FOLD: u64 = 0;
@@ -159,12 +187,27 @@ impl Catalog {
         if self.roles.contains_key(&name) {
             return Err(error(&head, Cause::Duplicate(name)));
         }
-        let [owner, key] = children(&head, [K::TypeApplyArgument, K::TypeApplyArgument])?;
-        let owner = parameter(&owner)?;
-        let key = parameter(&key)?;
-        if key == owner {
-            return Err(error(&head, Cause::Duplicate(key)));
-        }
+        let (owner, key) = if let Ok(arg) = one(&head, K::TypeApplyArgument) {
+            (parameter(&arg)?, None)
+        } else {
+            let [owner, key] = children(&head, [K::TypeApplyArgument, K::TypeApplyArgument])?;
+            let owner = parameter(&owner)?;
+            let key = parameter(&key)?;
+            if key == owner {
+                return Err(error(&head, Cause::Duplicate(key)));
+            }
+            (owner, Some(key))
+        };
+        let result_type = |sig: Node| {
+            if let Some(key) = &key {
+                if acts::variable(&sig)? != *key {
+                    return Err(unsupported(&sig));
+                }
+                one(&one(&sig, K::TypeArrowTail)?, K::TypeExpression)
+            } else {
+                Ok(sig)
+            }
+        };
         let (mut outputs, members) = roles::declarations(acts::statements(&block))?;
         let (pat, _) = members.first().ok_or_else(|| unsupported(&head))?;
         let annotation = pat
@@ -172,7 +215,7 @@ impl Catalog {
             .find(|n| n.kind() == K::PatternTypeAnnotation)
             .ok_or_else(|| unsupported(pat))?;
         let first = one(&annotation, K::TypeExpression)?;
-        let value = identifier(&one(&one(&first, K::TypeArrowTail)?, K::TypeExpression)?)?;
+        let value = identifier(&result_type(first)?)?;
         let pos = outputs
             .iter()
             .position(|t| identifier(t).is_ok_and(|s| s == value))
@@ -203,10 +246,9 @@ impl Catalog {
                 ],
             )?;
             let sig = one(&anno, K::TypeExpression)?;
-            let result = one(&one(&sig, K::TypeArrowTail)?, K::TypeExpression)?;
+            let result = result_type(sig)?;
             if body.is_some()
                 || owner.strip_prefix('\'') != Some(&identifier(&x)?)
-                || acts::variable(&sig)? != key
                 || identifier(&result)? != output
             {
                 return Err(unsupported(&pat));
@@ -231,6 +273,7 @@ impl Catalog {
             name: name.clone(),
             output,
             rows,
+            unary: key.is_none().then(Vec::new),
         });
         self.roles.insert(
             name,

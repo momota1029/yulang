@@ -113,7 +113,12 @@ impl Graph {
     pub(super) fn discharge_projections(&mut self) -> Option<bool> {
         self.selection_error = None;
         if self.elements.is_empty()
-            || (!self.has_assumptions() && !self.variants.values().any(|(h, _)| h.layout.is_some()))
+            || (!self.has_assumptions()
+                && !self.variants.values().any(|(h, _)| h.layout.is_some())
+                && !self
+                    .elements
+                    .iter()
+                    .any(|(_, k, _)| k.as_ref().and_then(Selector::unary).is_some()))
         {
             return Some(false);
         }
@@ -129,27 +134,51 @@ impl Graph {
         let mut picked = Vec::new();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
-                && (self.has_assumptions()
+                && (selector.unary().is_some()
+                    || self.has_assumptions()
                     || self
                         .variants
                         .get(&source)
                         .is_some_and(|(h, _)| h.layout.is_some()))
             {
-                let role = selector
-                    .declaration
-                    .as_ref()
-                    .map_or(attached::INDEX, |r| r.id);
+                use attached::evidence::{self, InputKey, ValueOf};
                 let key_of = |port| self.input_key(port, &inputs);
-                let selected = key_of(selector.port).and_then(|key| {
-                    attached::evidence::resolve(self, source, role, key, key_of)
-                        .map(|answer| (key, answer))
-                });
-                match selected {
-                    Ok((_key, answer)) => {
+                let selected = if let Some(role) = selector.unary() {
+                    // The sole input is the receiver. Neither its upper
+                    // bound nor an expected result can select an instance.
+                    if !self.leaf(source) {
+                        Err(attached::Selection::Missing)
+                    } else {
+                        key_of(source).and_then(|input| {
+                            let InputKey::Fixed(base) = input else {
+                                return Err(attached::Selection::Open);
+                            };
+                            let instance = role.scalar_instance(base)?;
+                            Ok(evidence::Answer {
+                                value: ValueOf::Fixed(instance.output),
+                                height: 0,
+                                rows: instance.rows.clone(),
+                            })
+                        })
+                    }
+                } else {
+                    let role = selector
+                        .declaration
+                        .as_ref()
+                        .map_or(attached::INDEX, |r| r.id);
+                    key_of(selector.port).and_then(|key| {
+                        let answer = evidence::resolve(self, source, role, key, |p| {
+                            self.input_key(p, &inputs)
+                        })?;
                         #[cfg(test)]
-                        if let attached::evidence::InputKey::Fixed(base) = _key {
+                        if let InputKey::Fixed(base) = key {
                             self.record_prerequisite(source, role, base, &answer);
                         }
+                        Ok(answer)
+                    })
+                };
+                match selected {
+                    Ok(answer) => {
                         for &(slot, row) in &selector.rows {
                             self.offer(row, &answer.rows[slot]);
                         }

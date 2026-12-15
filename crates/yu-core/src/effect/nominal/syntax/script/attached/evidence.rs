@@ -9,7 +9,7 @@ pub(in super::super) enum Output {
     Child(usize),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Row {
     Fixed(Arc<[rows::Operation]>),
     Child(usize, usize),

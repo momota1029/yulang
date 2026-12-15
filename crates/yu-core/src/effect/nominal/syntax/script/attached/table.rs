@@ -138,7 +138,7 @@ impl Driver<'_> {
             return None;
         };
         let body = &bodies[*index];
-        if body.key != Base::Int {
+        if body.input != Input::Key(Base::Int) {
             return None;
         }
         let fields = layout.fields.as_deref()?;

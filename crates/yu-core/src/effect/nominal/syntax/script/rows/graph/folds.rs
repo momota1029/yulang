@@ -72,6 +72,12 @@ pub(super) fn group(
             };
             let (role, inputs) = match &d.key {
                 None => (FOLD, vec![arg(&d.inputs, 0)]),
+                Some(k)
+                    if let Some(role) = &k.declaration
+                        && role.unary.is_some() =>
+                {
+                    (role.id, vec![arg(&d.inputs, 0)])
+                }
                 Some(k) => (
                     k.declaration.as_ref().map_or(INDEX, |role| role.id),
                     vec![arg(&d.inputs, 0), arg(&k.vars, 1)],

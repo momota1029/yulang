@@ -633,6 +633,10 @@ impl Driver<'_> {
         // A polymorphic body selected Display before its receiver was
         // specialized. A field of a later actual cannot replace that role.
         let display = self.display_plans.contains(t) || key == "show" && self.bundled.in_console(t);
+        let unary = self
+            .attached
+            .signature(&key)
+            .is_some_and(|(s, _)| s.unary.is_some());
         let member = if self.keyed_plans.contains(t) {
             if self.attached.has(&key) {
                 Some(Member::Attached)
@@ -670,9 +674,7 @@ impl Driver<'_> {
             Some(Member::Index)
         } else if let Some(op) = self.attached.arithmetic(&key) {
             Some(Member::Arithmetic(op))
-        } else if let Data::Record(Some(_), _) = &v
-            && self.attached.has(&key)
-        {
+        } else if unary || self.attached.has(&key) && matches!(&v, Data::Record(Some(_), _)) {
             Some(Member::Attached)
         } else if key == "throw"
             && matches!(
@@ -737,6 +739,7 @@ impl Driver<'_> {
                     seed: None,
                 })))
             }
+            Member::Attached if unary => self.call_unary(env, v, &key, t),
             Member::Attached => Ok(Data::Keyed(Rc::new(v), Some(t.clone()))),
             Member::Throw => self.throw_error(env, v, t),
             Member::Show | Member::Debug => {

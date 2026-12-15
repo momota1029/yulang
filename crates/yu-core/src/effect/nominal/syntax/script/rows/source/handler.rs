@@ -73,7 +73,10 @@ impl Dot {
         g: &mut Graph,
         signature: Option<(&Arc<attached::Signature>, &attached::Contract)>,
     ) {
-        let (key, item, latent) = if let Some((key, row)) = self.index {
+        let (key, item, latent) = if signature.is_some_and(|(role, _)| role.unary.is_some()) {
+            g.include(self.action, self.now);
+            (self.value, self.result, self.now)
+        } else if let Some((key, row)) = self.index {
             if let Some(row) = row {
                 g.include(row, self.now);
             }

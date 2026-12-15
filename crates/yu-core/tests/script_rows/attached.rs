@@ -174,3 +174,101 @@ run()"
     );
     assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["14"]);
 }
+
+const DECODE: &str = "type meters=int
+type flag=bool
+role Decode 'a:
+    type value
+    our a.decode: value
+impl Decode meters:
+    type value = flag
+    our n.decode = n == 0
+impl Decode(bool, value = int):
+    our b.decode = if b: 1 else: 0
+our read x = x.decode";
+
+#[test]
+fn unary_roles_select_on_the_receiver_and_share_the_associated_result() {
+    let src = format!(
+        "{DECODE}
+our both x = (x.decode, x.decode)
+our num () = read 0
+our roundtrip () = read (read 0)
+my apply f x = f x
+(0).decode
+apply read true
+read 1
+both 0
+num()
+roundtrip()"
+    );
+    check(
+        &src,
+        &[
+            ("read", "'a -> 'b where 'a: Decode(value = 'b)"),
+            ("both", "'a -> ('b, 'b) where 'a: Decode(value = 'b)"),
+            ("num", "() -> bool"),
+            ("roundtrip", "() -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "1", "false", "(true, true)", "true", "1"]
+    );
+}
+
+#[test]
+fn an_associated_row_is_reopened_with_the_selected_unary_dictionary() {
+    let src = "act ask:
+    our get: () -> int
+role Decode 'a:
+    type value
+    type effects
+    our a.decode: [effects] value
+impl Decode int:
+    type value = int
+    type effects = [ask]
+    our n.decode = ask::get()
+impl Decode bool:
+    type value = int
+    type effects = []
+    our b.decode = 1
+our read x = x.decode
+our num () = read 0
+our pure () = read true
+catch num(): ask::get(), k -> k 42
+pure()";
+    check(
+        src,
+        &[
+            (
+                "read",
+                "'a -> ['e] 'b where 'a: Decode(value = 'b, effects = 'e)",
+            ),
+            ("num", "() -> [ask] int"),
+            ("pure", "() -> int"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["42", "1"]);
+    let bad = src.replace("type effects = [ask]", "type effects = []");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_result_annotation_cannot_supply_or_choose_a_unary_dictionary() {
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        "our bad (): bool = read \"x\"",
+        "our bad () = read [0]",
+        "impl Decode int:\n    type value=int\n    our n.decode=n\nour bad (): bool = read 1",
+        "impl Decode str:\n    type value=int\n    our s.decode=false",
+    ] {
+        let src = format!("{DECODE}\n{bad}");
+        assert!(lib.compile_script(src.into()).is_err(), "{bad}");
+    }
+}

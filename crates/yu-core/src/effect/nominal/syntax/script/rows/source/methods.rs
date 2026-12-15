@@ -12,40 +12,50 @@ impl Driver<'_> {
         if let Some(calls) = body.checked.get() {
             return Ok(calls.clone());
         }
-        let layout = &self.attached.layouts[&body.owner];
         let mut g = Graph::default();
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();
         let locals = HashMap::new();
         let now = g.row();
-        // Each type parameter can occur in several fields. Its output
-        // obligation below is a flow *into* the same rigid port. No
-        // method-local type is exported through a generalized scheme.
-        let boundary = g.port();
-        let parameters: Vec<_> = (0..layout.arity).map(|_| g.rigid(boundary)).collect();
-        let children = g.assume(&parameters, &body.needs, boundary);
-        let tuple = g.port();
-        g.product(
-            tuple,
-            parameters
-                .iter()
-                .enumerate()
-                .map(|(i, &v)| (Field::Index(i), v))
-                .collect(),
-            true,
-        );
-        let receiver = g.variant(
-            Head {
-                owner: Nominal::Projected(layout.id),
-                name: body.owner.as_str().into(),
-                layout: Some(layout.clone()),
-            },
-            tuple,
-            true,
-        );
+        let (parameters, children, receiver) = match body.input {
+            attached::Input::Receiver(base) => {
+                (Vec::new(), Vec::new(), g.literal(Bound::scalar(base)))
+            }
+            attached::Input::Key(_) => {
+                let layout = &self.attached.layouts[&body.owner];
+                // Each type parameter can occur in several fields. Its output
+                // obligation below is a flow *into* the same rigid port. No
+                // method-local type is exported through a generalized scheme.
+                let boundary = g.port();
+                let parameters: Vec<_> = (0..layout.arity).map(|_| g.rigid(boundary)).collect();
+                let children = g.assume(&parameters, &body.needs, boundary);
+                let tuple = g.port();
+                g.product(
+                    tuple,
+                    parameters
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &v)| (Field::Index(i), v))
+                        .collect(),
+                    true,
+                );
+                let receiver = g.variant(
+                    Head {
+                        owner: Nominal::Projected(layout.id),
+                        name: body.owner.as_str().into(),
+                        layout: Some(layout.clone()),
+                    },
+                    tuple,
+                    true,
+                );
+                (parameters, children, receiver)
+            }
+        };
         let mut params = HashMap::from([(body.receiver.clone(), receiver)]);
-        if body.argument != "_" {
-            params.insert(body.argument.clone(), g.literal(Bound::scalar(body.key)));
+        if let attached::Input::Key(key) = body.input
+            && body.argument != "_"
+        {
+            params.insert(body.argument.clone(), g.literal(Bound::scalar(key)));
         }
         let mut source = Source {
             marker: None,

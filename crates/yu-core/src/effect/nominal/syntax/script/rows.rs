@@ -164,6 +164,12 @@ struct Selector {
     declaration: Option<Arc<attached::Signature>>,
 }
 
+impl Selector {
+    fn unary(&self) -> Option<&attached::Signature> {
+        self.declaration.as_deref().filter(|r| r.unary.is_some())
+    }
+}
+
 #[derive(Debug)]
 struct Requirement {
     op: Arithmetic,
@@ -304,7 +310,7 @@ enum Transport {
     Forward,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Operation {
     pub parent: u64,
     pub op: u64,

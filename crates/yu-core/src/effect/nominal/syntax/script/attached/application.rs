@@ -68,13 +68,58 @@ impl Driver<'_> {
         if body.argument != "_" {
             local.insert(body.argument.clone(), key);
         }
+        self.run_member(&body, &mut local, reenter.then_some(height), site, call_end)
+    }
+
+    pub(in super::super) fn call_unary(
+        &mut self,
+        env: &Env,
+        value: Data,
+        method: &str,
+        site: &Node,
+    ) -> Check<Data> {
+        let (signature, _) = self
+            .attached
+            .signature(method)
+            .ok_or_else(|| unsupported(site))?;
+        let input = value.upper_tag().ok_or_else(|| mismatch(site))?;
+        let instance = signature.scalar_instance(input).map_err(|err| {
+            error(
+                site,
+                match err {
+                    Selection::Ambiguous => Cause::Ambiguous(method.to_owned()),
+                    _ => Cause::Unknown(method.to_owned()),
+                },
+            )
+        })?;
+        let (_, id) = instance
+            .methods
+            .iter()
+            .find(|(label, _)| label == method)
+            .ok_or_else(|| unsupported(site))?;
+        let body = self.attached.bodies[*id].clone();
+        let reenter = matches!(self.check_method_body(&body)?, Calls::MayReenter);
+        let mut local = Env::default();
+        local.inherit(env);
+        local.insert(body.receiver.clone(), value.represented());
+        self.run_member(&body, &mut local, reenter.then_some(0), site, site)
+    }
+
+    fn run_member(
+        &mut self,
+        body: &Body,
+        local: &mut Env,
+        reenter: Option<usize>,
+        site: &Node,
+        call_end: &Node,
+    ) -> Check<Data> {
         let first = self.effects.pending();
         // Selection errors point at the method. Only the final
         // argument establishes whether the application is in tail position.
-        let result = if reenter {
-            self.dictionary_body(&body, height, &mut local, call_end)?
+        let result = if let Some(height) = reenter {
+            self.dictionary_body(body, height, local, call_end)?
         } else {
-            self.call_body(&mut local, &body.expr)?
+            self.call_body(local, &body.expr)?
         };
         self.effects.locate_sends(first, &body.expr, site);
         let Output::Direct(Column::Fixed(target)) = body.output else {
@@ -148,7 +193,10 @@ impl Catalog {
             if body.argument == "_" || identifier(&arg).ok()? != body.argument {
                 return None;
             }
-            (Column::Fixed(body.key), None)
+            let Input::Key(key) = body.input else {
+                return None;
+            };
+            (Column::Fixed(key), None)
         } else {
             let [recv, field] = children(&key, [K::IdentifierExpression, K::FieldTail]).ok()?;
             if identifier(&recv).ok()? != body.receiver {

@@ -23,7 +23,7 @@ impl Driver<'_> {
         let mut members = Vec::new();
         for body in &self.attached.bodies {
             if body.owner != first.owner
-                || body.key != Base::Int
+                || body.input != Input::Key(Base::Int)
                 || body.output != Output::Direct(Column::Fixed(Base::Int))
                 || !body.needs.is_empty()
             {
