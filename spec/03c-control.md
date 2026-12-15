@@ -196,6 +196,14 @@ effectful \x -> rest
 - 継続は `do` を含む最も内側の呼び出し（上の例では `g`）の引数になる。`f(...)` の括弧の中に収まる。
 - effectful な API を、見た目上は direct style で書くための構文。
 
+### 参照を受け取る継続　〔確定、2026-12-15〕
+
+`my &x = f(do)` にも通常の `do` の規則を適用する。`f` が継続に渡すのは参照であり、`&x` はその別名になる。継続の戻り値に最終状態を自動で追加しない。Y2 の `\my &x ->` は採用しない。
+
+初期値から状態を作って最終値を返す場合は、参照を作る側で `my $state = initial` と書き、継続に `&state` を渡す。継続から戻った後で `$state` を読み、必要な形の組を返す。値を受け取る契約の継続なら、継続の中で局所参照を作る。
+
+出典は 2026-12-15 のユーザー決定。[文の例](../tests/yulang/regressions/runtime/do_binding_state_protocol.yu)と[ラムダの例](../tests/yulang/regressions/runtime/lambda_my_binder_state_protocol.yu)を参照。
+
 ## 3c.8 effectful な条件　〔章5 へ〕
 
 `if` の条件が非決定的な場合（`all` / `any`）は、`std::control::junction` が提供する effectful な真偽値として扱われる。

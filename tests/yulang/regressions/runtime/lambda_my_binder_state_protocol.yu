@@ -1,0 +1,22 @@
+-- The caller creates both references and chooses the result tuple order.
+my with_one initial f =
+    my $state = initial
+    my result = f &state
+    (result, $state)
+
+my with_two a0 b0 f =
+    my $a = a0
+    my $b = b0
+    my result = f &a &b
+    (result, $a, $b)
+
+my basic = with_one 1: \&x ->
+    &x = $x + 1
+    $x * 10
+
+my pair = with_two "A" "B": \&a &b ->
+    &b = $b + $a
+    &a = $a + "!"
+    ($a, $b)
+
+(basic, pair)

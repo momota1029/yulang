@@ -163,3 +163,25 @@ fn hex_requires_an_integer_and_valid_markers() {
         assert!(compile(&src).is_err(), "{src}");
     }
 }
+
+#[test]
+fn reference_callbacks_leave_the_return_shape_to_the_caller() {
+    let do_case =
+        include_str!("../../../tests/yulang/regressions/runtime/do_binding_state_protocol.yu");
+    let lambda_case = include_str!(
+        "../../../tests/yulang/regressions/runtime/lambda_my_binder_state_protocol.yu"
+    );
+    assert_eq!(
+        run(do_case).0,
+        [r#"((20, 2), ((("A!", "BA"), "BA"), "A!"))"#]
+    );
+    assert_eq!(
+        run(lambda_case).0,
+        [r#"((20, 2), (("A!", "BA"), "A!", "BA"))"#]
+    );
+    assert_eq!(
+        run("my apply f={my $x=1; f &x}\n{my &x=apply do; &x=42; $x}").0,
+        ["42"]
+    );
+    assert!(compile("my apply f=f 1\n{my &x=apply do; $x}").is_err());
+}

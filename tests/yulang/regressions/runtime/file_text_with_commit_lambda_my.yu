@@ -1,0 +1,17 @@
+my append_suffix &text =
+    my before = $text
+    &text = before + " scoped"
+    (before, $text)
+
+my edit() =
+    std::io::file::text_with (std::text::path::of_bytes (std::text::str::to_bytes "/mock")): \initial ->
+        my $text = initial
+        my result = append_suffix &text
+        (result, $text)
+
+my run(backing, x: [_] _) = catch x:
+    std::io::file::file::load path, k -> run backing: k (result::ok backing)
+    std::io::file::file::store (path, text), k -> run text: k (result::ok ())
+    value -> (value, backing)
+
+run "start": edit()

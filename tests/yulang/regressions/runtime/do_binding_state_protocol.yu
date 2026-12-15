@@ -1,0 +1,19 @@
+-- The callback receives a live reference. with_val returns the final state.
+my with_val initial f =
+    my $state = initial
+    my result = f &state
+    (result, $state)
+
+my basic =
+    my &x = with_val(1, do)
+    &x = $x + 1
+    $x * 10
+
+my nested =
+    my &a = with_val("A", do)
+    my &b = with_val("B", do)
+    &b = $b + $a
+    &a = $a + "!"
+    ($a, $b)
+
+(basic, nested)
