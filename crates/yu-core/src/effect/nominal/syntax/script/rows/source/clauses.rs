@@ -10,15 +10,29 @@ pub(super) fn declare(
 ) -> Check<()> {
     use attached::{PremiseKey, Upper};
     let site = &f.clauses[0];
+    let mut operators = Vec::new();
     let conditions = attached::Conditions::read(
         &d.attached,
         &d.effects.catalog,
         variables,
         f.clauses.iter().cloned(),
         site,
+        Some(&mut operators),
     )?;
     if !conditions.values.is_empty() || !conditions.rows.is_empty() {
         return Err(unsupported(site));
+    }
+    for (input, op) in operators {
+        // No arithmetic site is emitted for a bare premise. The
+        // ordinary sharing pass unifies it with actual operations.
+        let carrier = g.port();
+        g.flow(input, carrier);
+        let result = if op == Arithmetic::Div {
+            g.port()
+        } else {
+            carrier
+        };
+        g.request(carrier, result, op);
     }
     for need in conditions.needs {
         if need.row_upper.iter().any(Option::is_some) {

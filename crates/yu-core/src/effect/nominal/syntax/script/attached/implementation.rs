@@ -308,7 +308,7 @@ impl Catalog {
             clauses.push(c);
         }
         let conditions =
-            conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head)?;
+            conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head, None)?;
         let role = self
             .roles
             .get(&name)
@@ -487,7 +487,7 @@ impl Catalog {
             clauses.push(c);
         }
         let conditions =
-            conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head)?;
+            conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head, None)?;
         let role_name = identifier(head)?;
         let role = &self.roles[&role_name];
         let ((output, rows), members) =

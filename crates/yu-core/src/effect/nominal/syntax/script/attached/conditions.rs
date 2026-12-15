@@ -111,11 +111,19 @@ impl Conditions {
         vars: &HashMap<String, usize>,
         clauses: impl Iterator<Item = Node>,
         site: &Node,
+        mut operators: Option<&mut Vec<(usize, Arithmetic)>>,
     ) -> Check<Self> {
         let mut conditions = Self::default();
         for clause in clauses {
             for (receiver, goal) in goals(&clause)? {
-                conditions.add(catalog, effects, vars, receiver, &goal)?;
+                conditions.add(
+                    catalog,
+                    effects,
+                    vars,
+                    receiver,
+                    &goal,
+                    operators.as_deref_mut(),
+                )?;
             }
         }
         for j in 0..conditions.needs.len() {
@@ -192,14 +200,9 @@ impl Conditions {
         vars: &HashMap<String, usize>,
         receiver: Option<Node>,
         goal: &Node,
+        operators: Option<&mut Vec<(usize, Arithmetic)>>,
     ) -> Check<()> {
         let name = identifier(goal)?;
-        let role = catalog
-            .roles
-            .get(&name)
-            .ok_or_else(|| error(goal, Cause::Unknown(name)))?
-            .signature
-            .clone();
         let mut inputs: Vec<_> = receiver.into_iter().collect();
         let mut named = Vec::new();
         if let Ok(args) = one(goal, K::TypeCallTail) {
@@ -219,15 +222,34 @@ impl Conditions {
                 inputs.push(one(&arg, K::TypeExpression)?);
             }
         }
+        let parameter = |recv: &Node| {
+            let var = bare_variable(recv).map_err(|_| mismatch(recv))?;
+            vars.get(&var)
+                .copied()
+                .ok_or_else(|| error(recv, Cause::Unknown(var)))
+        };
+        // A binding can use the caller's operator solver. Impl
+        // prerequisites still require a decreasing dictionary head.
+        let Some(role) = catalog.roles.get(&name) else {
+            let (operators, op) = operators
+                .zip(catalog.operator_role(&name))
+                .ok_or_else(|| error(goal, Cause::Unknown(name)))?;
+            let [recv] = inputs.as_slice() else {
+                return Err(error(goal, Cause::Arity));
+            };
+            if !named.is_empty() {
+                return Err(unsupported(goal));
+            }
+            operators.push((parameter(recv)?, op));
+            return Ok(());
+        };
+        let role = role.signature.clone();
         let (recv, key) = match (role.unary.is_some(), inputs.as_slice()) {
             (true, [recv]) => (recv, None),
             (false, [recv, key]) => (recv, Some(key)),
             _ => return Err(error(goal, Cause::Arity)),
         };
-        let var = bare_variable(recv).map_err(|_| mismatch(recv))?;
-        let param = *vars
-            .get(&var)
-            .ok_or_else(|| error(recv, Cause::Unknown(var)))?;
+        let param = parameter(recv)?;
         let key = match key {
             None => PremiseKey::Unary,
             Some(key) => {

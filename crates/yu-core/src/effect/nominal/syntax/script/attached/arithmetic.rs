@@ -66,6 +66,11 @@ impl Catalog {
         self.num = true;
     }
 
+    pub(super) fn operator_role(&self, name: &str) -> Option<Arithmetic> {
+        let op = self.arithmetic(&name.to_ascii_lowercase())?;
+        (op.role() == name).then_some(op)
+    }
+
     pub(in super::super) fn arithmetic(&self, name: &str) -> Option<Arithmetic> {
         let op = Arithmetic::method(name)?;
         let visible = if op == Arithmetic::Eq {

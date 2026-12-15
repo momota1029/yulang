@@ -137,3 +137,26 @@ fn a_local_function_and_its_alias_open_only_at_the_call() {
     assert_eq!(compile(&s).run(&mut Vec::new(), 128).unwrap(), ["1"]);
     assert_eq!(reject(s.replace(IMPL, "")), Cause::Unknown("Read".into()));
 }
+
+#[test]
+fn standard_operator_requirements_share_the_inferred_carrier() {
+    let source = "our twice(x: 'a) =
+    where 'a: Add
+    x.add x
+";
+    for form in ["'a: Add", "Add 'a", "Add('a)"] {
+        let s = source.replace("'a: Add", form);
+        check(&s, &[("twice", "'a -> 'a where 'a: Add")]);
+        let calls = format!("{s}twice 3\ntwice \"hi\"");
+        assert_eq!(
+            compile(&calls).run(&mut Vec::new(), 128).unwrap(),
+            ["6", "\"hihi\""]
+        );
+    }
+    let unused = source.replace("x.add x", "1");
+    check(&unused, &[("twice", "'a -> int where 'a: Add")]);
+    assert_eq!(
+        reject(format!("{unused}twice true")),
+        Cause::InconsistentTypes
+    );
+}
