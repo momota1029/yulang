@@ -69,6 +69,7 @@ pub(super) struct Body {
     pub owner: String,
     pub receiver: String,
     pub argument: String,
+    pub ordinary: Option<Rc<effects::MethodArgument>>,
     pub input: Input,
     pub wrapper: Option<String>,
     pub output: Output,
@@ -77,6 +78,13 @@ pub(super) struct Body {
     pub declared: Arc<[rows::Operation]>,
     pub expr: Node,
     pub checked: std::cell::OnceCell<Calls>,
+}
+
+#[derive(Clone)]
+pub(super) enum PendingInput {
+    Index,
+    Key(Node),
+    Argument(Node),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -276,7 +284,12 @@ impl Catalog {
                 .is_none_or(|role| role.methods.contains_key(name))
     }
 
-    pub fn declare(&mut self, node: &Node, effects: &effects::Catalog) -> Check<()> {
+    pub fn declare(
+        &mut self,
+        node: &Node,
+        effects: &effects::Catalog,
+        types: &declarations::Scope,
+    ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let name = identifier(&head)?;
         if self.roles.contains_key(&name) {
@@ -309,6 +322,8 @@ impl Catalog {
                     (None, one(&sig, K::TypeArrowTail)?)
                 };
                 Ok((wrapper, one(&tail, K::TypeExpression)?))
+            } else if let Some(tail) = sig.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
+                Ok((None, one(&tail, K::TypeExpression)?))
             } else {
                 Ok((None, sig))
             }
@@ -354,7 +369,7 @@ impl Catalog {
                 ],
             )?;
             let sig = one(&anno, K::TypeExpression)?;
-            let (wrapper, result) = result_type(sig)?;
+            let (wrapper, result) = result_type(sig.clone())?;
             let value = identifier(&result)?;
             if body.is_some()
                 || owner.strip_prefix('\'') != Some(&identifier(&x)?)
@@ -365,6 +380,9 @@ impl Catalog {
             let method = identifier(&field)?;
             let mut declared = Contract::signature(effects, &result, &rows)?;
             declared.wrapper = wrapper;
+            if key.is_none() && sig != result {
+                declared.ordinary = Some(Rc::new(effects::MethodArgument::read(types, &sig)?));
+            }
             if output.is_none() {
                 declared.value = Some(
                     self.aliases

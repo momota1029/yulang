@@ -30,6 +30,9 @@ structure Decls (n : Nat) (Key Atom : Type) where
   effects : (i : Impl) → Subst →
     (Fin i.constraints.length → RecursiveRows.SetRow n Key) → RecursiveRows.SetRow n Key
   body : Impl → Option (Program n Key Atom)
+  /-- Ordinary curried inputs after the dictionary keys. A callback's
+  latent row belongs to its arrow, not to the lookup or the receiver. -/
+  arguments : Nat → List (CoreType n Key) := fun _ => []
 
 structure Assignment (n : Nat) (Key α : Type) where
   outer : α → CoreComp n Key
@@ -60,7 +63,9 @@ theorem scope_valid (valid : ValidDecls δ) : Roles.AssocWellFormed (scope δ σ
   fun i h => valid.2 i (List.mem_filter.mp h).1
 
 def methodType (g : Goal) : CoreType n Key :=
-  let result := (δ.meaning (σ.output g), σ.row g)
+  let result := (δ.arguments g.role).foldr (fun arg rest =>
+    pureType (.arrow arg InfiniteRowHygiene.emptyRow rest.1 rest.2))
+    (δ.meaning (σ.output g), σ.row g)
   (g.args.foldr (fun arg rest => pureType (.arrow (δ.meaning arg)
     InfiniteRowHygiene.emptyRow rest.1 rest.2)) result).1
 

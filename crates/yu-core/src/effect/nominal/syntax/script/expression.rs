@@ -794,7 +794,8 @@ impl Driver<'_> {
         let unary = self
             .attached
             .signature(&key)
-            .is_some_and(|(s, _)| s.unary.is_some());
+            .filter(|(s, _)| s.unary.is_some())
+            .map(|(_, c)| c.ordinary.is_some());
         let standard_debug = |d: &Self| {
             d.lib.standard_entry
                 && (matches!(
@@ -851,7 +852,9 @@ impl Driver<'_> {
             Some(Member::Index)
         } else if let Some(op) = self.attached.arithmetic(&key) {
             Some(Member::Arithmetic(op))
-        } else if unary || self.attached.has(&key) && matches!(&v, Data::Record(Some(_), _)) {
+        } else if unary.is_some()
+            || self.attached.has(&key) && matches!(&v, Data::Record(Some(_), _))
+        {
             Some(Member::Attached)
         } else if key == "throw"
             && matches!(
@@ -904,7 +907,7 @@ impl Driver<'_> {
                 });
                 Ok(Data::Arithmetic(op, Rc::new(v), selected))
             }
-            Member::Index => Ok(Data::Keyed(Rc::new(v), None)),
+            Member::Index => Ok(Data::Keyed(Rc::new(v), attached::PendingInput::Index)),
             Member::Default(callee) => self.supply(env, callee, v, t),
             Member::Fold => {
                 match &v {
@@ -919,8 +922,16 @@ impl Driver<'_> {
                     seed: None,
                 })))
             }
-            Member::Attached if unary => self.call_unary(env, v, &key, t),
-            Member::Attached => Ok(Data::Keyed(Rc::new(v), Some(t.clone()))),
+            Member::Attached => {
+                let pending = match unary {
+                    Some(true) => attached::PendingInput::Argument(t.clone()),
+                    Some(_) => {
+                        return self.call_unary(apply::CallScope::direct(env), v, &key, None, t, t);
+                    }
+                    None => attached::PendingInput::Key(t.clone()),
+                };
+                Ok(Data::Keyed(Rc::new(v), pending))
+            }
             Member::Throw => self.throw_error(env, v, t),
             // This is the standard Display fallback, reached only after
             // field and companion lookup. Functions have no default Display.

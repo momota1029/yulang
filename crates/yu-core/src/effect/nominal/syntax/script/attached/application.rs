@@ -118,11 +118,14 @@ impl Driver<'_> {
 
     pub(in super::super) fn call_unary(
         &mut self,
-        env: &Env,
+        scope: apply::CallScope<'_>,
         value: Data,
         method: &str,
+        arg: Option<Data>,
         site: &Node,
+        call_end: &Node,
     ) -> Check<Data> {
+        let env = scope.body;
         let (signature, _) = self
             .attached
             .signature(method)
@@ -161,7 +164,13 @@ impl Driver<'_> {
         let mut local = Env::default();
         local.inherit(env);
         local.insert(body.receiver.clone(), value.represented());
-        self.run_member(&body, &mut local, reenter.then_some(height), site, site)
+        if let (Some(input), Some(value)) = (&body.ordinary, arg) {
+            let arg = input.bind(self, scope.argument, value, call_end)?;
+            if body.argument != "_" {
+                local.insert(body.argument.clone(), arg);
+            }
+        }
+        self.run_member(&body, &mut local, reenter.then_some(height), site, call_end)
     }
 
     fn run_member(

@@ -412,7 +412,7 @@ impl Prelude {
         d.infer_host_wrappers(fixed_prefix)?;
         d.link_companions()?;
         for role in roles {
-            d.attached.declare(&role, &d.effects.catalog)?;
+            d.attached.declare(&role, &d.effects.catalog, &d.types)?;
         }
         for (structure, owner) in structures {
             if let Some(owner) = owner {
@@ -628,8 +628,8 @@ enum Data {
     Lambda(Rc<Env>, Node, usize),
     Thunk(Rc<Env>, Rc<super::branch::condition::SavedGroup>, Node),
     Fold(Rc<fold::Partial>),
-    // The receiver can be supplied before the key that selects the impl.
-    Keyed(Rc<Data>, Option<Node>),
+    // The receiver can be supplied before the last argument.
+    Keyed(Rc<Data>, attached::PendingInput),
     Arithmetic(Arithmetic, Rc<Data>, Option<Base>),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),

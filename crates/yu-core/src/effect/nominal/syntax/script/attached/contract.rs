@@ -6,6 +6,7 @@ use rows::Operation;
 #[derive(Default)]
 pub(in super::super) struct Contract {
     pub value: Option<Base>,
+    pub ordinary: Option<Rc<effects::MethodArgument>>,
     pub wrapper: Option<(String, Node)>,
     pub fixed: Vec<Operation>,
     pub slots: Vec<usize>,

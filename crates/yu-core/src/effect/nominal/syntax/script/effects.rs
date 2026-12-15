@@ -12,7 +12,9 @@ use crate::{
 use registers::ScalarTag;
 
 mod callback;
+mod method_argument;
 pub(super) use callback::{Callback, Visibility};
+pub(super) use method_argument::MethodArgument;
 mod computation;
 pub(super) use computation::Computation;
 mod catalog;

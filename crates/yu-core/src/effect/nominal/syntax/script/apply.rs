@@ -329,18 +329,22 @@ impl Driver<'_> {
                 return self.statements(local, stmt.next_sibling());
             }
             Data::Fold(f) => return self.fold_arg(env, f, arg, site),
-            Data::Keyed(xs, None) => {
-                return self.index_value(env, Rc::unwrap_or_clone(xs), arg, site, site);
-            }
-            Data::Keyed(xs, Some(method)) => {
-                return self.call_dictionary(
-                    env,
-                    Rc::unwrap_or_clone(xs),
-                    &identifier(&method)?,
-                    arg,
-                    &method,
-                    site,
-                );
+            Data::Keyed(xs, input) => {
+                let value = Rc::unwrap_or_clone(xs);
+                return match input {
+                    attached::PendingInput::Index => self.index_value(env, value, arg, site, site),
+                    attached::PendingInput::Key(method) => {
+                        self.call_dictionary(env, value, &identifier(&method)?, arg, &method, site)
+                    }
+                    attached::PendingInput::Argument(method) => self.call_unary(
+                        scope,
+                        value,
+                        &identifier(&method)?,
+                        Some(arg),
+                        &method,
+                        site,
+                    ),
+                };
             }
             Data::Arithmetic(op, left, selected) => {
                 return self.binary(Rc::unwrap_or_clone(left), op.infix(), arg, site, selected);

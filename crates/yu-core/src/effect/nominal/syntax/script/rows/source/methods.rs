@@ -127,6 +127,13 @@ impl Driver<'_> {
             }
         };
         let mut params = HashMap::from([(body.receiver.clone(), receiver)]);
+        if let Some(argument) = &body.ordinary
+            && body.argument != "_"
+        {
+            let value = products::leaf(&mut g, argument.payload(), true)
+                .ok_or_else(|| unsupported(&body.expr))?;
+            params.insert(body.argument.clone(), value);
+        }
         if let attached::Input::Key(key) = body.input
             && body.argument != "_"
         {

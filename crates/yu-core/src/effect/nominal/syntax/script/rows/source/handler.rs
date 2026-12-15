@@ -86,16 +86,26 @@ impl Dot {
         {
             member = attached::MemberSite::read(&self.node).map(Arc::new);
             g.include(self.action, self.now);
+            // Ordinary arguments are checked at the arrow, independently
+            // of receiver resolution. Only application emits the method row.
+            let (result, latent) = if let Some(arg) = &contract.ordinary {
+                let method = g.callable(self.result);
+                let demand = products::leaf(g, arg.payload(), false)?;
+                g.flow(method.input, demand);
+                (method.output, method.latent)
+            } else {
+                (self.result, self.now)
+            };
             // A concrete result belongs to the method signature even
             // while the receiver dictionary is still open. Its demand
             // has no associated value to constrain or share.
             let item = if let Some(value) = contract.value {
-                g.supply(self.result, Bound::scalar(value));
+                g.supply(result, Bound::scalar(value));
                 g.port()
             } else {
-                self.result
+                result
             };
-            (self.value, item, self.now)
+            (self.value, item, latent)
         } else if let Some((key, row)) = self.index {
             if let Some(row) = row {
                 g.include(row, self.now);

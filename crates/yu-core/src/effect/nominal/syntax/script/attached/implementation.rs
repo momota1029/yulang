@@ -349,6 +349,7 @@ impl Catalog {
                     receiver,
                     argument,
                     input: Input::Key(key),
+                    ordinary: None,
                     wrapper: declared.wrapper.as_ref().map(|(name, _)| name.clone()),
                     output,
                     needs: needs.clone(),
@@ -469,7 +470,15 @@ impl Catalog {
         let needs: Arc<[Need]> = conditions.needs.into();
         let mut methods: Vec<(MemberSite, usize)> = Vec::new();
         for (pat, rhs) in members {
-            let [this, method] = children(&pat, [K::IdentifierPattern, K::PatternFieldTail])?;
+            let mut parts = pat.children();
+            let this = parts
+                .next()
+                .filter(|n| n.kind() == K::IdentifierPattern)
+                .ok_or_else(|| unsupported(&pat))?;
+            let method = parts
+                .next()
+                .filter(|n| n.kind() == K::PatternFieldTail)
+                .ok_or_else(|| unsupported(&pat))?;
             let receiver = identifier(&this)?;
             if matches!(receiver.as_str(), "true" | "false") {
                 return Err(unsupported(&this));
@@ -479,6 +488,20 @@ impl Catalog {
                 .methods
                 .get(&label)
                 .ok_or_else(|| error(&method, Cause::Unknown(label.clone())))?;
+            let argument = match (declared.ordinary.is_some(), parts.next()) {
+                (false, None) => "_".into(),
+                (true, Some(tail))
+                    if tail.kind() == K::PatternMlApplicationTail && parts.next().is_none() =>
+                {
+                    let arg = one(&one(&tail, K::Pattern)?, K::IdentifierPattern)?;
+                    let name = identifier(&arg)?;
+                    if name == receiver || receiver == "_" {
+                        return Err(unsupported(&pat));
+                    }
+                    name
+                }
+                _ => return Err(error(&pat, Cause::Arity)),
+            };
             if methods.iter().any(|(m, _)| m.name == label) {
                 return Err(error(&method, Cause::Duplicate(label)));
             }
@@ -492,7 +515,8 @@ impl Catalog {
             self.bodies.push(Rc::new(Body {
                 owner: input.name().into(),
                 receiver,
-                argument: "_".into(),
+                argument,
+                ordinary: declared.ordinary.clone(),
                 input: match input {
                     ReceiverKey::Scalar(b) => Input::Receiver(b),
                     ReceiverKey::Nominal(..) => Input::Nominal,

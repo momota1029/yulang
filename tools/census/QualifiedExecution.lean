@@ -81,11 +81,25 @@ private def tag : Nat → Roles.Term
   | 0 => int
   | n+1 => list (tag n)
 
-private def probe (head : Nat) (u ask : Bool) (depth : Nat) (reply : Nat) : Option (Bool × Nat) :=
-  let δ := database u ask head
+-- The second lambda reads the ordinary argument, not the erased
+-- receiver. The unique head and every prerequisite still have arity 1.
+private def ordinaryDB (ask : Bool) (head : Nat) : Decls 1 Nat Nat :=
+  { database true ask head with
+    layout := fun _ => .arrow .atom (.arrow .atom .atom)
+    arguments := fun _ => [.base .int]
+    body := fun i => some (.finish (.last (if i.key = 1 then .var 0 else
+      .lam .atom (.lam .atom (if ask then .request 7 (.var 0) else .var 0))))) }
+
+private theorem ordinary_valid (ask : Bool) (head : Nat) :
+    ValidDecls (ordinaryDB ask head) := valid true ask head
+
+private def probe (head : Nat) (u ask : Bool) (depth : Nat) (reply : Nat)
+    (ordinary : Bool) : Option (Bool × Nat) :=
+  let δ := if ordinary then ordinaryDB ask head else database u ask head
   let σ := { Call.caller ask with nominal := fun _ => tag depth, visible := fun i => i.key != 2 }
   let goal := pick u (tag depth)
-  let execution := infer δ protocol [] [] (client u)
+  let src := if ordinary then { client false with requires := [pick true (.var 0)] } else client u
+  let execution := infer δ protocol [] [] src
   match execution with
   | none => none
   | some out => do
@@ -109,28 +123,29 @@ private def probe (head : Nat) (u ask : Bool) (depth : Nat) (reply : Nat) : Opti
       match actual with
       | .pure (some n) => guard (!declared); return (declared,n)
       | .request mark arg resume =>
-        guard (declared && mark.key == 7 && mark.weights 0 == 0 && arg == 9)
+        guard (declared && mark.key == 7 && mark.weights 0 == 0 && arg == (if ordinary then 1 else 9))
         let .pure (some n) := resume reply | none
         return (declared,n)
       | _ => none
     else none
 
-private def source (u ask : Bool) (depth reply : Nat) (instances : Nat := 1) (nominal : Bool := false) : String := Id.run do
+private def source (u ask : Bool) (depth reply : Nat) (instances : Nat := 1) (nominal ordinary : Bool := false) : String := Id.run do
   let mut v := "inner {x:9}"
   for _ in [:depth] do v := "wrapper {x:" ++ v ++ "}"
   let row := if ask then "[ask]" else "[]"
-  let body := if ask then "ask::get p.x" else "p.x"
+  let payload := if ordinary then "i" else "p.x"
+  let body := if ask then "ask::get " ++ payload else payload
   let value := if nominal then "tag" else "int"
   let decl := if nominal then "struct tag {field:int}\n" else ""
   let body := if nominal then "tag {field:(" ++ body ++ ")}" else body
   let call := if nominal then "probe().field" else "probe()"
   let tail := if ask then s!"catch {call}: ask::get x,k -> k {reply}" else call
   let key := if u then "" else " int"
-  let arg := if u then "" else " i"
+  let arg := if u && !ordinary then "" else " i"
   let params := if u then "" else " 'k"
-  let arrow := if u then "" else "'k -> "
+  let arrow := if ordinary then "int -> " else if u then "" else "'k -> "
   let clause := if u then "" else "int,"
-  let actual := if u then "" else " 1"
+  let actual := if u && !ordinary then "" else " 1"
   let first := if instances == 0 then "" else
     s!" with:\n    impl Pick{key}:\n        type value={value}\n        type effects={row}\n        our p.pick{arg}={body}"
   let extra := if instances < 2 then "" else
@@ -173,29 +188,31 @@ private def negative (u : Bool) (cli : String) (file : System.FilePath) (depth :
   IO.println s!"{u},{depth},true,,{cause}"
 
 def main (args : List String) : IO Unit := do
-  let (cli, nominal) ← match args with
-    | [cli] => pure (cli, false)
-    | [cli, "--nominal"] => pure (cli, true)
-    | _ => throw (IO.userError "expected CLI [--nominal]")
+  let (cli, nominal, ordinary) ← match args with
+    | [cli] => pure (cli, false, false)
+    | [cli, "--nominal"] => pure (cli, true, false)
+    | [cli, "--ordinary"] => pure (cli, false, true)
+    | _ => throw (IO.userError "expected CLI [--nominal | --ordinary]")
   IO.println "unary,depth,ask,reply,result"
   IO.FS.withTempDir fun dir => do
     let file := dir / "probe.yu"
-    for u in [true,false] do
+    for u in (if ordinary then [true] else [true,false]) do
       for depth in [0,1,2,3,4,8,16] do
         for ask in [false,true] do
           for reply in (if ask then [17,42] else [0]) do
-            let some (effect,value) := probe (if nominal then 4 else 0) u ask depth reply | throw (IO.userError "Lean link failed")
+            let some (effect,value) := probe (if nominal then 4 else 0) u ask depth reply ordinary | throw (IO.userError "Lean link failed")
             let row := if effect then "[ask] " else ""
-            let expected := (if u then "at: 'a -> ['e] 'b where 'a: Pick(value = 'b, effects = 'e)\n"
+            let expected := (if ordinary then "at: 'a -> int -> ['e] 'b where 'a: Pick(value = 'b, effects = 'e)\n"
+              else if u then "at: 'a -> ['e] 'b where 'a: Pick(value = 'b, effects = 'e)\n"
               else "at: 'a -> 'b -> ['e] 'c where 'a: Pick('b, value = 'c, effects = 'e)\n") ++
               "probe: () -> " ++ row ++ (if nominal then "tag\n" else "int\n")
-            IO.FS.writeFile file (source u ask depth reply 1 nominal)
+            IO.FS.writeFile file (source u ask depth reply 1 nominal ordinary)
             let check ← IO.Process.output {cmd := cli, args := #["check","--types",file.toString]}
             let run ← IO.Process.output {cmd := cli, args := #["run","--print-roots",file.toString]}
             unless check.exitCode == 0 && check.stdout == expected && check.stderr.isEmpty &&
                 run.exitCode == 0 && run.stdout == s!"run roots [{value}]\n" && run.stderr.isEmpty do
               throw (IO.userError s!"{depth} {ask} {reply} {check.stdout}{check.stderr}{run.stdout}{run.stderr}")
             IO.println s!"{u},{depth},{ask},{reply},{value}"
-        if !nominal && depth > 0 then
+        if !nominal && !ordinary && depth > 0 then
           negative u cli file depth false
           negative u cli file depth true

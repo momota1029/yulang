@@ -64,6 +64,8 @@ mod lists;
 mod local;
 #[path = "script_rows/loops.rs"]
 mod loops;
+#[path = "script_rows/method_arguments.rs"]
+mod method_arguments;
 #[path = "script_rows/method_bodies.rs"]
 mod method_bodies;
 #[path = "script_rows/modules.rs"]
