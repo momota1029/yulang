@@ -16,6 +16,8 @@ use yu_syntax::{
     SyntaxEnvironment, SyntaxEnvironmentKey,
 };
 
+const TESTING: &str = include_str!("../../../../../../lib/std/testing.yu");
+
 /// Resolved exports, shared by every entry compiled against this module.
 /// The bundled module uses exactly the same path as a supplied module.
 #[derive(Clone, Default)]
@@ -29,6 +31,8 @@ pub struct Prelude {
     pub(super) standard_num: bool,
     pub(super) standard_cmp: bool,
     pub(super) standard_flow: bool,
+    pub(super) testing: Option<rowan::GreenNode>,
+    pub(super) lazy: Arc<operators::Lazy>,
     modules: Arc<Bundled>,
     pub(super) syntax: Arc<SyntaxEnvironment>,
     pub(super) projections: Arc<HashMap<String, String>>,
@@ -144,6 +148,7 @@ impl Prelude {
     pub(super) fn already_open(&self, path: &str) -> bool {
         match path {
             "std" => true,
+            "std::testing" => self.testing.is_some(),
             // §8.5. These exports have their definitions in the Y3 prelude.
             "std::prelude"
             | "std::control::var"
@@ -174,6 +179,8 @@ impl Prelude {
         let mut standard_num = false;
         let mut standard_cmp = false;
         let mut standard_flow = false;
+        let mut standard_testing = false;
+        let mut lazy = operators::Lazy::default();
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
         let mut projections = HashMap::new();
@@ -190,6 +197,7 @@ impl Prelude {
                     &mut prefixes,
                     &mut not,
                     &mut projections,
+                    &mut lazy,
                     &node,
                     &rhs,
                 )?;
@@ -201,6 +209,7 @@ impl Prelude {
                     "std::list" => standard_index = true,
                     "std::num" => standard_num = true,
                     "std::core::cmp" => standard_cmp = true,
+                    "std::testing" => standard_testing = true,
                     "std::control::flow" => standard_flow = true,
                     _ => exports.declare(&node)?,
                 }
@@ -210,16 +219,53 @@ impl Prelude {
         }
         let mut hash = DefaultHasher::new();
         text.hash(&mut hash);
+        let mut headers = vec![(
+            SyntaxDependencySlot::from_index(0).unwrap(),
+            header.as_ref(),
+        )];
+        let mut sources = vec![SyntaxDependencyProvenance::new(
+            "prelude".into(),
+            SourceRevision::UNTRACKED,
+        )];
+        let mut testing = None;
+        let testing_header;
+        if standard_testing {
+            let source: Arc<str> = TESTING.into();
+            testing_header = Arc::new(scan_header(source.clone()));
+            let imported = SyntaxEnvironment::from_imported_headers(
+                SyntaxEnvironmentKey::from_fingerprint(hash.finish()),
+                headers.iter().copied(),
+                sources.clone().into(),
+            )
+            .map_err(|_| unsupported(&root))?;
+            TESTING.hash(&mut hash);
+            let module = parse(source, testing_header.clone(), Arc::new(imported))?.root;
+            for op in module.children().filter(|n| n.kind() == K::OperatorHeader) {
+                let rhs = op.next_sibling().ok_or_else(|| unsupported(&op))?;
+                operators::load(
+                    &mut infix,
+                    &mut prefixes,
+                    &mut not,
+                    &mut projections,
+                    &mut lazy,
+                    &op,
+                    &rhs,
+                )?;
+            }
+            testing = Some(module.green().into_owned());
+            headers.push((
+                SyntaxDependencySlot::from_index(1).unwrap(),
+                testing_header.as_ref(),
+            ));
+            sources.push(SyntaxDependencyProvenance::new(
+                "std::testing".into(),
+                SourceRevision::UNTRACKED,
+            ));
+        }
         let syntax = SyntaxEnvironment::from_imported_headers(
             SyntaxEnvironmentKey::from_fingerprint(hash.finish()),
-            [(
-                SyntaxDependencySlot::from_index(0).unwrap(),
-                header.as_ref(),
-            )],
-            Arc::from([SyntaxDependencyProvenance::new(
-                "prelude".into(),
-                SourceRevision::UNTRACKED,
-            )]),
+            headers,
+            sources.into(),
         )
         .map_err(|_| unsupported(&root))?;
         Ok(Self {
@@ -233,6 +279,8 @@ impl Prelude {
             standard_num,
             standard_cmp,
             standard_flow,
+            testing,
+            lazy: Arc::new(lazy),
             modules: Arc::default(),
             infix: Arc::new(infix),
             projections: Arc::new(projections),
@@ -373,6 +421,7 @@ impl Prelude {
     pub(super) fn is_negation(&self, spelling: &str) -> bool {
         !self.escapes.operations.contains_key(spelling)
             && !self.not.contains(spelling)
+            && !self.lazy.prefix(spelling)
             && !self.projections.contains_key(spelling)
             && self
                 .syntax

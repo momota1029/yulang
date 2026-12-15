@@ -37,11 +37,68 @@ impl Infix {
     }
 }
 
+// Retain the declaring root for lexical lookup and the operator body for
+// both constraint generation and emission. Rowan red nodes are per image.
+#[derive(Default)]
+pub(super) struct Lazy {
+    prefix: HashMap<String, Body>,
+    infix: HashMap<String, Body>,
+}
+
+struct Body {
+    root: rowan::GreenNode,
+    index: usize,
+}
+
+impl Lazy {
+    fn insert(&mut self, prefix: bool, header: &Node, rhs: &Node) -> Result<(), Diagnostic> {
+        let name = header.first_child().ok_or_else(|| unsupported(header))?;
+        let symbol = tokens(&name)
+            .find(|t| t.kind() == K::Operator)
+            .ok_or_else(|| unsupported(&name))?;
+        let table = if prefix {
+            &mut self.prefix
+        } else {
+            &mut self.infix
+        };
+        let root = rhs.parent().ok_or_else(|| unsupported(rhs))?;
+        let body = Body {
+            root: root.green().into_owned(),
+            index: rhs.index(),
+        };
+        if table.insert(symbol.text().into(), body).is_some() {
+            return Err(unsupported(header));
+        }
+        Ok(())
+    }
+
+    pub fn prefix(&self, name: &str) -> bool {
+        self.prefix.contains_key(name)
+    }
+    pub fn infix(&self, name: &str) -> bool {
+        self.infix.contains_key(name)
+    }
+
+    pub fn body(&self, op: &Node) -> Option<Node> {
+        let table = if op.kind() == K::PrefixOperatorUse {
+            &self.prefix
+        } else {
+            &self.infix
+        };
+        let body = table.get(tokens(op).next()?.text())?;
+        Node::new_root(body.root.clone())
+            .children_with_tokens()
+            .nth(body.index)?
+            .into_node()
+    }
+}
+
 pub(super) fn load(
     table: &mut HashMap<String, Infix>,
     prefixes: &mut Vec<(String, Node, Node)>,
     not: &mut std::collections::HashSet<String>,
     projections: &mut HashMap<String, String>,
+    lazy: &mut Lazy,
     header: &Node,
     rhs: &Node,
 ) -> Result<(), Diagnostic> {
@@ -134,13 +191,18 @@ pub(super) fn load(
                 return Err(unsupported(rhs));
             }
         }
+        (Some(K::LazyKw), Some(K::PrefixKw), Some(K::Equals)) if kinds.next().is_none() => {
+            lazy.insert(true, header, rhs)?;
+        }
         (Some(K::LazyKw), Some(K::InfixKw), Some(K::Equals)) if kinds.next().is_none() => {
             let [name, _, _] =
                 children(header, [K::OperatorName, K::BindingPower, K::BindingPower])?;
             let symbol = tokens(&name)
                 .find(|t| t.kind() == K::Operator)
                 .ok_or_else(|| unsupported(&name))?;
-            let op = short_circuit(rhs)?;
+            let Ok(op) = short_circuit(rhs) else {
+                return lazy.insert(false, header, rhs);
+            };
             if table.insert(symbol.text().into(), op).is_some() {
                 return Err(unsupported(header));
             }

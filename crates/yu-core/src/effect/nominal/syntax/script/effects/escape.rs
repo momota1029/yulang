@@ -377,7 +377,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
                 relocate(seed, site, map)?;
             }
         }
-        Data::Lambda(local, ..) | Data::Continuation(local, _, _) => {
+        Data::Lambda(local, ..) | Data::Thunk(local, ..) | Data::Continuation(local, _, _) => {
             relocate_env(Rc::make_mut(local), site, map)?
         }
         Data::Partial(p) => relocate_env(&mut Rc::make_mut(p).local, site, map)?,

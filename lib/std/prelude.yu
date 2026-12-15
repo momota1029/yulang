@@ -28,6 +28,7 @@ pub use std::control::nondet::*
 pub use std::data::fold::*
 pub use std::num::*
 pub use std::core::cmp::*
+pub use std::testing::*
 
 pub enum opt 'a = nil | just 'a
 pub use opt::*

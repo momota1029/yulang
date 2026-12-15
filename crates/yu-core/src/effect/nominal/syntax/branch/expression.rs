@@ -103,7 +103,7 @@ impl<A> Scope<'_, A> {
                     Value::Num(-number(n)?)
                 })
             }
-            Group::Operand(_) => return Err(unsupported(site)),
+            Group::Operand(_) | Group::Lazy(..) => return Err(unsupported(site)),
             Group::Projection(op, arg) => {
                 // A local function can shadow an imported projection.
                 // Leave the actual method call to the script elaborator.

@@ -181,6 +181,16 @@ impl Driver<'_> {
                 }))
             }
             Group::Operand(xs) => self.apply(env, xs, site),
+            Group::Lazy(op, first, second) => {
+                let body = self.lib.lazy.body(op).ok_or_else(|| unsupported(op))?;
+                let mut callee = self.expr(&mut Env::default(), &body)?;
+                let origin = Rc::new(env.clone());
+                for operand in [Some(first), second].into_iter().flatten() {
+                    let thunk = Data::Thunk(origin.clone(), Rc::new(operand.save()), site.clone());
+                    callee = self.supply(env, callee, thunk, op)?;
+                }
+                Ok(callee)
+            }
             Group::Binary(Infix::Pipe, arg, callee) => {
                 // The same order and callback boundary as ordinary application.
                 // A handler gets the unevaluated left operand.

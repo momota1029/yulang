@@ -65,6 +65,7 @@ pub(in super::super) type SavedGroup = Tree<Box<[Node]>, Node>;
 pub(in super::super) enum Tree<Nodes, Op> {
     Operand(Nodes),
     Not(Box<Self>),
+    Lazy(Op, Box<Self>, Option<Box<Self>>),
     Projection(Op, Box<Self>),
     Binary(Infix, Box<Self>, Box<Self>),
 }
@@ -77,6 +78,7 @@ impl<N, P> Tree<N, P> {
         match self {
             Self::Operand(ns) => Tree::Operand(nodes(ns)),
             Self::Not(a) => Tree::Not(child(a)),
+            Self::Lazy(p, a, b) => Tree::Lazy(op(p), child(a), b.as_deref().map(child)),
             Self::Projection(p, a) => Tree::Projection(op(p), child(a)),
             Self::Binary(f, a, b) => Tree::Binary(*f, child(a), child(b)),
         }
@@ -89,7 +91,10 @@ impl Group<'_> {
     pub(in super::super) fn start(&self) -> u32 {
         match self {
             Self::Operand(nodes) => nodes[0].text_range().start().into(),
-            Self::Projection(node, _) => node.text_range().start().into(),
+            Self::Lazy(_, a, Some(_)) => a.start(),
+            Self::Lazy(node, _, None) | Self::Projection(node, _) => {
+                node.text_range().start().into()
+            }
             Self::Not(child) | Self::Binary(_, child, _) => child.start(),
         }
     }
@@ -136,10 +141,11 @@ fn group<'a>(
         return Err(unsupported(site));
     };
     let mut lhs = if head.kind() == K::PrefixOperatorUse
-        && tokens(head)
-            .next()
-            .is_some_and(|t| lib.not.contains(t.text()) || lib.projections.contains_key(t.text()))
-    {
+        && tokens(head).next().is_some_and(|t| {
+            lib.not.contains(t.text())
+                || lib.lazy.prefix(t.text())
+                || lib.projections.contains_key(t.text())
+        }) {
         let t = tokens(head).next().ok_or_else(|| unsupported(head))?;
         let table = lib.syntax.operators();
         let op = table
@@ -150,7 +156,9 @@ fn group<'a>(
             .ok_or_else(|| unsupported(head))?;
         *rest = tail;
         let argument = Box::new(group(lib, rest, Some(right), head)?);
-        if lib.projections.contains_key(t.text()) {
+        if lib.lazy.prefix(t.text()) {
+            Group::Lazy(head, argument, None)
+        } else if lib.projections.contains_key(t.text()) {
             Group::Projection(head, argument)
         } else {
             Group::Not(argument)
@@ -179,10 +187,13 @@ fn group<'a>(
         if min.is_some_and(|p| weaker(left, p)) {
             break;
         }
-        let op = lib.binary_operator(site)?;
         *rest = tail;
         let rhs = group(lib, rest, Some(right), site)?;
-        lhs = Group::Binary(op, Box::new(lhs), Box::new(rhs));
+        lhs = if lib.lazy.infix(token.text()) {
+            Group::Lazy(site, Box::new(lhs), Some(Box::new(rhs)))
+        } else {
+            Group::Binary(lib.binary_operator(site)?, Box::new(lhs), Box::new(rhs))
+        };
     }
     Ok(lhs)
 }

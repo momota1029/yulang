@@ -222,6 +222,7 @@ impl Data {
                 | Self::Closure(_)
                 | Self::Resume(_)
                 | Self::Lambda(..)
+                | Self::Thunk(..)
                 | Self::Restricted(..)
                 | Self::Callback(_)
         )

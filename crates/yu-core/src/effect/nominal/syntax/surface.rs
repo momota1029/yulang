@@ -10,6 +10,7 @@ pub(super) struct Surface {
     pub flow: bool,
     pub time: bool,
     pub files: bool,
+    pub testing: bool,
 }
 
 pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
@@ -17,6 +18,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
     let mut flow = false;
     let mut time = false;
     let mut files = false;
+    let mut testing = false;
     let mut stack = vec![Frame::new(file.green())];
     let mut offset = 0;
     let root = loop {
@@ -34,6 +36,11 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
             }
             Some(NodeOrToken::Token(t)) => {
                 offset += usize::from(t.text_len());
+                // As for file and time, this only controls loading. Resolution
+                // and dispatch use the declarations in the imported module.
+                if !testing && matches!(t.text(), "assertion" | "assert" | "assert_eq") {
+                    testing = true;
+                }
                 if (!time || !files) && t.kind() == K::Identifier.into() {
                     let kind = frame.node.kind();
                     files |= t.text() == "file"
@@ -88,6 +95,7 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
         flow,
         time,
         files,
+        testing,
     }
 }
 

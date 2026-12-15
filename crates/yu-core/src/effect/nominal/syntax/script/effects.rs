@@ -40,6 +40,7 @@ mod shared;
 mod state;
 pub(super) use state::Bound;
 mod tail;
+mod testing;
 mod thunk;
 pub(super) use catalog::{Catalog, Template};
 
@@ -48,6 +49,7 @@ pub(super) struct Effects {
     #[cfg(test)]
     pub(super) packets: Vec<attached::table::Packet>,
     pub catalog: Catalog,
+    testing: HashMap<usize, Option<Data>>,
     file: file::Replies,
     pub intercept_output: bool,
     pub host_sites: HashMap<usize, host::Location>,
@@ -334,6 +336,17 @@ impl Driver<'_> {
         let sig = &self.effects.catalog.ops[operation];
         let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
         let arg = sig.payload.cross(env, arg, &mut self.effects.crossings);
+        if let Some(action) = self.effects.testing.get(&operation).cloned()
+            && !self.effects.active.iter().any(|id| {
+                self.effects.parents[id].contains(&parent) && env.visible.admits(*id, parent)
+            })
+        {
+            let arg = self.checked_payload(operation, arg, site)?;
+            return match action {
+                None => Ok(Data::unit()),
+                Some(check) => self.supply(env, check, arg, site),
+            };
+        }
         // ScriptEcho.compile. The only available inhabitant of a fresh
         // local answer type is the matching payload. Freeze that value
         // before dispatch. No arm can inspect it or supply a replacement.

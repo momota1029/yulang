@@ -150,7 +150,7 @@ impl Driver<'_> {
             }
             None if schedule.waiting && !g.shared.is_empty() => g.port(),
             None => {
-                return match schedule.invalid {
+                return match schedule.invalid.or(schedule.missing) {
                     Some(err) => Err(err),
                     _ => Ok(()),
                 };
@@ -1109,9 +1109,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if nodes.iter().any(|n| n.kind() == K::InfixOperatorUse)
             || nodes.first().is_some_and(|n| {
                 n.kind() == K::PrefixOperatorUse
-                    && tokens(n)
-                        .next()
-                        .is_some_and(|t| self.d.lib.not.contains(t.text()))
+                    && tokens(n).next().is_some_and(|t| {
+                        self.d.lib.not.contains(t.text()) || self.d.lib.lazy.prefix(t.text())
+                    })
             })
         {
             return self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now);
@@ -1122,6 +1122,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn group(&mut self, group: Group<'_>, now: Id) -> Option<Id> {
         match group {
             Group::Operand(nodes) => self.operand(nodes.to_vec(), now),
+            Group::Lazy(op, first, second) => {
+                let body = self.d.lib.lazy.body(op)?;
+                let mut f = {
+                    let params = HashMap::new();
+                    let mut declaration = self.scoped(&params);
+                    declaration.position = None;
+                    declaration.in_arm = false;
+                    declaration.exit = None;
+                    declaration.expr(&body, now)?
+                };
+                for operand in [Some(first), second].into_iter().flatten() {
+                    let input = self.g.port();
+                    self.g.require(input, Bound::UNIT);
+                    let latent = self.g.row();
+                    let output = self.group(*operand, latent)?;
+                    let thunk = self.g.arrow(input, output, latent);
+                    f = self.g.call(f, thunk, None, now);
+                }
+                Some(f)
+            }
             Group::Not(arg) => {
                 self.condition(now, |s, r| s.group(*arg, r))?;
                 Some(self.g.literal(Bound::scalar(Base::Bool)))

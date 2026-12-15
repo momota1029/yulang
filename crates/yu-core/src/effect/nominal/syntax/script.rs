@@ -221,6 +221,7 @@ impl Prelude {
             flow,
             time,
             files,
+            testing,
         } = self.surface(text)?;
         let link = root
             .children()
@@ -262,12 +263,10 @@ impl Prelude {
         if link.is_none() {
             d.library = self.recursive_library(&root, &d.types)?;
         }
-        if test {
-            let testing =
-                self.parse(include_str!("../../../../../../lib/std/testing.yu").into())?;
-            for item in testing.children() {
-                d.declare(&item)?;
-            }
+        if (testing || link.is_some() || test)
+            && let Some(module) = &self.testing
+        {
+            d.load_testing(Node::new_root(module.clone()), test)?;
         }
         d.effects.intercept_output = link.is_some();
         d.link = link.as_ref();
@@ -545,6 +544,7 @@ enum Data {
     Label(labels::Label),
     Cell(Rc<references::Reference>),
     Lambda(Rc<Env>, Node, usize),
+    Thunk(Rc<Env>, Rc<super::branch::condition::SavedGroup>, Node),
     Fold(Rc<fold::Partial>),
     // The receiver can be supplied before the key that selects the impl.
     Keyed(Rc<Data>, Option<Node>),

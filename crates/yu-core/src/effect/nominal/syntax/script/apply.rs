@@ -268,6 +268,12 @@ impl Driver<'_> {
             Data::Arithmetic(op, left, selected) => {
                 return self.binary(Rc::unwrap_or_clone(left), op.infix(), arg, site, selected);
             }
+            Data::Thunk(closure, group, origin) => {
+                check_unit(&arg, site)?;
+                let mut local = Rc::unwrap_or_clone(closure);
+                local.visible.clone_from(&env.visible);
+                return self.group(&mut local, group.view(), &origin);
+            }
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 local.visible.clone_from(&env.visible);

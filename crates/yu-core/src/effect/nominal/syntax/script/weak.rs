@@ -89,6 +89,7 @@ impl Driver<'_> {
         if !matches!(
             v,
             Data::Lambda(..)
+                | Data::Thunk(..)
                 | Data::Function(_)
                 | Data::Closure(_)
                 | Data::Partial(_)
@@ -142,6 +143,7 @@ impl Driver<'_> {
                 Data::Record(owner, fields)
             }
             Data::Lambda(..)
+            | Data::Thunk(..)
             | Data::Closure(_)
             | Data::Function(_)
             | Data::Partial(_)
