@@ -13,6 +13,10 @@ open FieldInference (Layout Head shapes Artifact Program)
 
 variable {n : Nat} {Key Atom α : Type}
 
+inductive Method (n : Nat) (Key Atom : Type) where
+  | explicit (body : FieldInference.Term n Key Atom)
+  | receiver (body : FieldInference.Term n Key Atom)
+
 /-- One method per role with a curried argument for each input and
 one named associated output. A reference is a rigid goal at this stage. -/
 structure Decls (n : Nat) (Key Atom : Type) where
@@ -22,7 +26,7 @@ structure Decls (n : Nat) (Key Atom : Type) where
   fields : Nat → Option (List Nat)
   layouts : Roles.Term → Option Layout
   result : Nat → Nat
-  methods : Impl → Option (FieldInference.Term n Key Atom)
+  methods : Impl → Option (Method n Key Atom)
   references : Nat → Option Goal
 
 variable (δ : Decls n Key Atom)
@@ -39,6 +43,26 @@ def expected (g : Goal) (answer : Roles.Term) : Option Layout := do
 def answer (g : Goal) :=
   assocOf δ.visible δ.roles δ.decreasing g (δ.result g.role)
 
+/-- A unary impl binds the receiver at the layout of the selected input.
+The same declaration can be instantiated with different field layouts. -/
+def method (g : Goal) (i : Impl) : Option (FieldInference.Term n Key Atom) := do
+  match ← δ.methods i with
+  | .explicit src => return src
+  | .receiver body =>
+    let [arg] := g.args | none
+    return .lam (← δ.layouts arg) body
+
+theorem receiver_exact (g : Goal) (i : Impl) (body src : FieldInference.Term n Key Atom)
+    (decl : δ.methods i = some (.receiver body)) :
+    method δ g i = some src ↔
+      ∃ arg layout, g.args = [arg] ∧ δ.layouts arg = some layout ∧ src = .lam layout body := by
+  cases h : g.args with
+  | nil => simp [method, decl, h]
+  | cons arg rest =>
+    cases rest with
+    | nil => cases e : δ.layouts arg <;> simp [method, decl, h, e, eq_comm]
+    | cons => simp [method, decl, h]
+
 /-- The declaration and the layout are checked at every node of a
 dictionary. Body names denote only the corresponding child evidence. -/
 inductive Linked : Goal → Head n Key Atom → Prop where
@@ -47,7 +71,7 @@ inductive Linked : Goal → Head n Key Atom → Prop where
       (unique : candidates δ.visible.cores g = [i])
       (selected : answer δ g = some ty)
       (signature : expected δ g ty = some h.layout)
-      (decl : δ.methods i = some src)
+      (decl : method δ g i = some src)
       (body : FieldInference.Emits ⟨δ.fields, children⟩ [] src h.layout h.body)
       (domain : ∀ idx child, children idx = some child → idx < i.constraints.length)
       (used : ∀ idx child (ok : idx < i.constraints.length), children idx = some child →
@@ -66,7 +90,7 @@ def compile {g : Goal} (tree : Dictionary δ.visible.cores g) : Option (Checked 
         let need := i.constraints[idx]
         (compile (sub need (List.getElem_mem valid))).map Subtype.val
       else none
-    match decl : δ.methods i, selected : answer δ g with
+    match decl : method δ g i, selected : answer δ g with
     | some src, some ty =>
       match FieldInference.elaborate ⟨δ.fields, children⟩ [] src with
       | some built =>
@@ -173,8 +197,8 @@ def exampleDecls (slot owner : Nat) : Decls 1 Nat Nat where
   layouts ty := if ty = str then some (.record 5 .atom) else some .atom
   result _ := 0
   methods i := if i = intImpl then
-      some (.lam .atom (.record owner (.request 11 (.var 0))))
-    else some (.lam .atom (.app (.head slot) (.var 0)))
+      some (.receiver (.record owner (.request 11 (.var 0))))
+    else some (.receiver (.app (.head slot) (.var 0)))
   references idx := if idx = 1 then some (display (list (list int))) else some (display (list str))
 
 example : ValidDecls (exampleDecls 0 5) := by

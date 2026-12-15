@@ -530,3 +530,82 @@ run (markdown_backend {label: "md"}) "text""#;
         [r#""md:text(text)""#]
     );
 }
+
+#[test]
+fn unary_roles_accept_explicit_and_implicit_struct_receivers() {
+    let shape = "role Shape 's:
+    our s.area: int
+struct sq { side: int }
+impl Shape sq:
+    our s.area = s.side * s.side
+our measure s = s.area
+measure (sq {side:6})";
+    check(shape, &[("measure", "'a -> int where 'a: Shape")]);
+    assert_eq!(compile(shape).run(&mut Vec::new(), 64).unwrap(), ["36"]);
+    let size = "role Size 'a:
+    our a.size: int
+struct bag { count: int } with:
+    impl Size:
+        our b.size = b.count
+(bag {count:42}).size";
+    assert_eq!(compile(size).run(&mut Vec::new(), 64).unwrap(), ["42"]);
+    let reject = |src: String| {
+        Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap()
+            .cause
+    };
+    let duplicate = shape.replace(
+        "our measure",
+        "impl Shape sq:\n    our s.area = 2\nour measure",
+    );
+    assert!(
+        matches!(reject(duplicate),Cause::AmbiguousImpl{method,candidates} if method=="area" && candidates.len()==2)
+    );
+    let other = shape.replace("measure (sq", "struct other {side:int}\nmeasure (other");
+    assert!(
+        matches!(reject(other),Cause::MissingImpl{method,receiver} if method=="area" && receiver=="other")
+    );
+}
+
+#[test]
+fn unary_associated_types_open_with_the_actual_owner_arguments() {
+    let decl = "role Container 'a:
+    type item
+    our a.get: item
+struct box 'a { value: 'a }
+impl Container (box 'x):
+    type item = 'x
+    our b.get = b.value";
+    let source = format!(
+        "{decl}
+our read b = b.get
+our number () = read (box {{value:42}})
+our string () = read (box {{value:\"abc\"}})
+(number(), string())"
+    );
+    check(
+        &source,
+        &[
+            ("read", "'a -> 'b where 'a: Container(item = 'b)"),
+            ("number", "() -> int"),
+            ("string", "() -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 64).unwrap(),
+        ["(42, \"abc\")"]
+    );
+    let invalid = decl.replace("b.value", "1");
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(invalid.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}

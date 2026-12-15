@@ -185,22 +185,36 @@ impl Graph {
             {
                 use attached::evidence::{self, InputKey, ValueOf};
                 let key_of = |port| self.input_key(port, &inputs);
-                let mut scalar = None;
+                let mut receiver = None;
                 let selected = if let Some(role) = selector.unary() {
-                    // The sole input is the receiver. Neither its upper
-                    // bound nor an expected result can select an instance.
-                    if !self.leaf(source) {
-                        Err(attached::Selection::Missing)
-                    } else {
-                        key_of(source).and_then(|input| {
-                            let InputKey::Fixed(base) = input else {
-                                return Err(attached::Selection::Open);
-                            };
-                            scalar = Some(base);
-                            let instance = role.scalar_instance(base)?;
-                            Ok((instance.output.map(ValueOf::Fixed), instance.rows.clone()))
+                    use attached::{Column, ReceiverKey, evidence::Inputs};
+                    // Only the receiver selects an instance. Substitute
+                    // associated columns from this occurrence of the owner.
+                    let input = if let Some((id, _)) = self.nominal(source) {
+                        Ok(ReceiverKey::Nominal(
+                            id,
+                            self.variants[&source].0.name.clone(),
+                        ))
+                    } else if self.leaf(source) {
+                        key_of(source).and_then(|k| match k {
+                            InputKey::Fixed(b) => Ok(ReceiverKey::Scalar(b)),
+                            _ => Err(attached::Selection::Open),
                         })
-                    }
+                    } else {
+                        Err(attached::Selection::Missing)
+                    };
+                    input.and_then(|key| {
+                        receiver = Some(key.clone());
+                        let instance = role.unary_instance(&key)?;
+                        let output = match instance.output {
+                            Some(Column::Fixed(b)) => Some(ValueOf::Fixed(b)),
+                            Some(Column::Parameter(i)) => {
+                                Some(ValueOf::Input(self.parameter(source, i)?))
+                            }
+                            None => None,
+                        };
+                        Ok((output, instance.rows.clone()))
+                    })
                 } else {
                     let role = selector
                         .declaration
@@ -235,10 +249,10 @@ impl Graph {
                             .as_ref()
                             .map_or("Index", |r| r.name.as_str());
                         self.selection_error.get_or_insert_with(|| {
-                            if let (Some(base), Some(role), Some(member)) =
-                                (scalar, &selector.declaration, &selector.member)
+                            if let (Some(input), Some(role), Some(member)) =
+                                (receiver, &selector.declaration, &selector.member)
                             {
-                                SelectionError::Scalar(role.clone(), base, member.clone(), issue)
+                                SelectionError::Unary(role.clone(), input, member.clone(), issue)
                             } else {
                                 SelectionError::Role(name.into(), issue)
                             }

@@ -82,10 +82,20 @@ impl Driver<'_> {
             .attached
             .signature(method)
             .ok_or_else(|| unsupported(site))?;
-        let input = value.upper_tag().ok_or_else(|| mismatch(site))?;
-        let instance = signature.scalar_instance(input).map_err(|err| {
+        let input = match &value {
+            Data::Record(Some(owner), _) => {
+                let layout = self
+                    .attached
+                    .layouts
+                    .get(owner)
+                    .ok_or_else(|| mismatch(site))?;
+                ReceiverKey::Nominal(layout.id, owner.as_str().into())
+            }
+            _ => ReceiverKey::Scalar(value.upper_tag().ok_or_else(|| mismatch(site))?),
+        };
+        let instance = signature.unary_instance(&input).map_err(|err| {
             if let Some(member) = MemberSite::read(site) {
-                signature.scalar_error(input, &member, err, site)
+                signature.unary_error(&input, &member, err, site)
             } else {
                 unsupported(site)
             }

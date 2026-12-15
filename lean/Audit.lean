@@ -1103,6 +1103,7 @@ run_cmd do
 #print axioms Fresh.ProductCoverage.Matrix.ConstructorColumns.wildcard
 #print axioms Fresh.ProductCoverage.Matrix.ConstructorColumns.nullary
 #print axioms Fresh.ProductCoverage.Matrix.ConstructorColumns.absent_tag
+#print axioms Yulang.UnifiedInference.MethodInference.receiver_exact
 #print axioms Yulang.UnifiedInference.MethodInference.dispatch_evidence
 #print axioms Yulang.UnifiedInference.MethodInference.associated_layout
 #print axioms Yulang.UnifiedInference.MethodInference.sound

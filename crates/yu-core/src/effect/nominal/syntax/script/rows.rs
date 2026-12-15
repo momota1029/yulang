@@ -200,9 +200,9 @@ struct Selector {
 #[derive(Clone)]
 enum SelectionError {
     Role(String, attached::Selection),
-    Scalar(
+    Unary(
         Arc<attached::Signature>,
-        Base,
+        attached::ReceiverKey,
         Arc<attached::MemberSite>,
         attached::Selection,
     ),
@@ -211,8 +211,8 @@ enum SelectionError {
 impl SelectionError {
     fn diagnostic(self, site: &Node) -> Diagnostic {
         match self {
-            Self::Scalar(role, base, member, issue) => {
-                role.scalar_error(base, &member, issue, site)
+            Self::Unary(role, receiver, member, issue) => {
+                role.unary_error(&receiver, &member, issue, site)
             }
             Self::Role(name, issue) => error(
                 site,

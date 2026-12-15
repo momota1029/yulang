@@ -81,7 +81,7 @@ impl Driver<'_> {
             attached::Input::Receiver(base) => {
                 (Vec::new(), Vec::new(), g.literal(Bound::scalar(base)))
             }
-            attached::Input::Key(_) => {
+            attached::Input::Nominal | attached::Input::Key(_) => {
                 let layout = &self.attached.layouts[&body.owner];
                 // Each type parameter can occur in several fields. Its output
                 // obligation below is a flow *into* the same rigid port. No

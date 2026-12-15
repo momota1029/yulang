@@ -77,6 +77,7 @@ pub(super) struct Body {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Input {
     Receiver(Base),
+    Nominal,
     Key(InputKey),
 }
 
@@ -145,9 +146,24 @@ pub(super) enum Selection {
 // One identity per declaration, shared by all of its methods. The first
 // two demand identifiers are reserved for the standard Fold and Index.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct ScalarInstance {
-    pub input: Base,
-    pub output: Option<Base>,
+pub(super) enum ReceiverKey {
+    Scalar(Base),
+    Nominal(usize, Arc<str>),
+}
+
+impl ReceiverKey {
+    fn name(&self) -> &str {
+        match self {
+            Self::Scalar(base) => base.name(),
+            Self::Nominal(_, name) => name,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct UnaryInstance {
+    pub input: ReceiverKey,
+    pub output: Option<Column>,
     pub rows: Arc<[Row]>,
     pub methods: Vec<(MemberSite, usize)>,
 }
@@ -161,7 +177,7 @@ pub(super) struct Signature {
     pub rows: Vec<String>,
     // A unary role selects on the receiver alone. Its immutable table
     // travels with the demand when an open scheme is instantiated.
-    pub unary: Option<Vec<ScalarInstance>>,
+    pub unary: Option<Vec<UnaryInstance>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -182,9 +198,9 @@ impl MemberSite {
 }
 
 impl Signature {
-    pub fn scalar_error(
+    pub fn unary_error(
         &self,
-        input: Base,
+        input: &ReceiverKey,
         member: &MemberSite,
         issue: Selection,
         site: &Node,
@@ -196,7 +212,7 @@ impl Signature {
                     .unary
                     .iter()
                     .flatten()
-                    .filter(|d| d.input == input)
+                    .filter(|d| &d.input == input)
                     .flat_map(|d| &d.methods)
                     .filter(|(m, _)| m.name == method)
                     .map(|(m, _)| (format!("{}.{}", self.name, method), m.range.clone()))
@@ -214,8 +230,8 @@ impl Signature {
         issue
     }
 
-    pub fn scalar_instance(&self, input: Base) -> Result<&ScalarInstance, Selection> {
-        let mut matches = self.unary.iter().flatten().filter(|d| d.input == input);
+    pub fn unary_instance(&self, input: &ReceiverKey) -> Result<&UnaryInstance, Selection> {
+        let mut matches = self.unary.iter().flatten().filter(|d| &d.input == input);
         let found = matches.next().ok_or(Selection::Missing)?;
         if matches.next().is_some() {
             return Err(Selection::Ambiguous);
