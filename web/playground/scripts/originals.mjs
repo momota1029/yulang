@@ -407,28 +407,32 @@ our visit (x: [ask] _) = h(4,x)
 visit (ask::get()+ask::get())`,
         [["h", "int -> 'a [ask, 'r] -> ['r] ('a, int)"], ["visit", "'a [ask, 'r] -> ['r] ('a, int)"]]],
 ];
-// Values agree. The weak variable spelling follows §7.2b. Both
-// consumers see the completed union even when one was checked first.
+// §4.7. Supplying a value leaves a waiting function polymorphic.
+// Computing that same argument shares the weak slots across consumers.
 const stored = [
-    [askState + `my h(n:int, x:[ask] _) = catch x:
+    ...[["1", "'a [ask, 'r] -> ['r] 'a"], ["(0+1)", "'_a [ask, 'r] -> ['r] ('_a | int)"]]
+        .map(([arg, ty]) => [askState + `my h(n:int, x:[ask] _) = catch x:
     ask::get(), k -> h(n, k n)
-our saved = h 1
+our saved = h ${arg}
 our a ()=saved (ask::get())
-a ()`, [["saved", "'_a [ask, 'r] -> ['r] ('_a | int)"], ["a", "() -> int"]]],
-    [`our plus x y=x+y
-our p=plus 1
+a ()`, [["saved", ty], ["a", "() -> int"]]]),
+    ...[["1", "('a & float) -> ('a | int)"], ["(0+1)", "('_a & float) -> ('_a | int)"]]
+        .map(([arg, ty]) => [`our plus x y=x+y
+our p=plus ${arg}
 our a ()=p 2
-a ()`, [["plus", "'a -> 'a -> 'a where 'a: Add"], ["p", "('_a & float) -> ('_a | int)"], ["a", "() -> int"]]],
-    [`my choose x y = y
-our p=choose true
+a ()`, [["plus", "'a -> 'a -> 'a where 'a: Add"], ["p", ty], ["a", "() -> int"]]]),
+    ...[["true", "'a -> 'a", "int", "bool"], ["(1==1)", "'_a -> ('_a | int | bool)", "int | bool", "int | bool"]]
+        .map(([arg, ty, a, b]) => [`my choose x y = y
+our p=choose ${arg}
 our a ()=p 2
 our b ()=p true
-(a (), b ())`, [["p", "'_a -> ('_a | int | bool)"], ["a", "() -> int | bool"], ["b", "() -> int | bool"]]],
-    [`mod m:
+(a (), b ())`, [["p", ty], ["a", "() -> " + a], ["b", "() -> " + b]]]),
+    ...[["1", "'a -> 'a"], ["(0+1)", "'_a -> ('_a | int)"]]
+        .map(([arg, ty]) => [`mod m:
     my choose x y=y
-    pub p=choose 1
+    pub p=choose ${arg}
 our a ()=m::p 2
-a ()`, [["m::p", "'_a -> ('_a | int)"], ["a", "() -> int"]]],
+a ()`, [["m::p", ty], ["a", "() -> int"]]]),
 ];
 const callback = `act ask:
     our get: () -> int
