@@ -44,7 +44,11 @@ def compare(record):
                 reason = "status_changed"
             elif errors[0] != errors[1]:
                 reason = "diagnostic_changed"
-            elif a["constraints"] != b["constraints"] or a["calls"] != b["calls"]:
+            elif a["calls"].split()[1] != b["calls"].split()[1]:
+                reason = "entry_changed"
+            # Removal of the initial ordered attempt affects every call.
+            # Compare the remaining workload independently of that change.
+            elif a["constraints"] != b["constraints"] or a["calls"].split()[2:] != b["calls"].split()[2:]:
                 reason = "work_changed"
             else:
                 reason = "same_counts"

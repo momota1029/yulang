@@ -24,7 +24,9 @@ Y2 `web/docs/ja/reference/type-theory.md`「式は値型と effect row を持つ
 `5de56a3d8` の [compile_reporting](../../crates/yu-core/src/effect/nominal/syntax/script.rs)
 は先に `ordered_program` を試し、一部の失敗で別の推論に移る。
 [enum の実例](../verification/2026-12-15-check-types-census/file.md)では、無関係な定義の
-有無が経路を変え、腕が未検査になる場合もあった。局所修正後も、この経路の選択は残っている。
+有無が経路を変え、腕が未検査になる場合もあった。`9db309734` でスクリプトのこの分岐と再試行を削除した。
+[検証結果](../verification/2026-12-15-check-types-census/integration.md)に、
+開いた制約生成と実行用の検査がまだ分かれている範囲を記録した。
 
 統合後は次のデータを一度だけ作る。
 
@@ -321,7 +323,8 @@ Rust と Lean の一致は、この含意だけからは導けない。
 の `301c0cfdf` と `c8cf47678` を照合した。610 入力の相対パスとバイト列は一致し、
 既存の `ok` 196 件と `ok_ellipsis` 10 件はそれぞれ状態と標準出力が一致した。
 後者の版では `ok` が 216 件ある。いずれも従来の推論経路による結果であり、
-統合した核での結果と推論時間は未測定である。
+スクリプトの入口を統一した時点の[計測](../verification/2026-12-15-check-types-census/timing.md)
+とは区別する。
 
 ## 7. 多相 field の別名
 

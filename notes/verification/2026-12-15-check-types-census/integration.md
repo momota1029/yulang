@@ -1,6 +1,6 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装 `48c6e529b`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装 `8e0699f58`、推論の計測 `9db309734`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
 
 ## 値制限
@@ -53,7 +53,20 @@ if p true: p 42 + 1 else: 0
 
 値の境界伝播、数値の精度伝播、捕捉の可視性、部分適用の値判定を共通化した。
 [compile_reporting](../../../crates/yu-core/src/effect/nominal/syntax/script.rs)
-では依然として最初に `ordered_program` を試す。
+は `9db309734` で `ordered_program` と専用の具体化処理を削除した。
+`check`、`check --types`、`run` は同じ driver で宣言、制約、命令列を作る。
+`Unsupported` や未解決名を受け取ってスクリプト全体を別の推論器に渡す処理はなくなった。
+
+[開いた制約の生成](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs)
+が未対応のとき、実行用の型検査だけで通る場合がある。
+[公開型の投影](../../../crates/yu-core/src/effect/nominal/syntax/script/exports.rs)にも
+実行用のスロットや再帰関数の署名を参照する処理がある。
+[独立の API](../../../crates/yu-core/src/effect/nominal/syntax/branch.rs) の
+`compile_program`、`compile_consumer` は一階の検査を使う。
+全ての式を同じ核で判定する目標にはまだ達していない。
+
+### 入口を統合する前の実験
+
 部分適用の変更前に、この試行を飛ばす実験を行った。既存の開発ビルドの集計で
 成功した216件と表示に省略のある10件は出力が一致したが、`yu-core` の次の
 11件のテストが失敗した。実験用の変更は破棄した。
@@ -86,11 +99,20 @@ if p true: p 42 + 1 else: 0
 | `spec/03-expressions__L311.yu` | `Unknown("xs")` | `Unknown("map")` |
 | `spec/06-roles__L69.yu` | `Unknown("Add")` | `Unknown("int")` |
 
-現在の CLI でも、単独の `ok false` は `result::ok false`、同じ式の後に
-`my h {x=0} a = a` を書くと `result::ok(false)` になる。
-Y2 `a58eefc31:tests/yulang/cases.toml` では result を括弧つきで表示する。
-現行の `script_order` と `script_modules` は経路ごとに異なる表示を検査する。
-この表示の期待値は変更していない。
+### 単項 enum の観察結果
+
+決定（2026-12-15）に従い、`run --print-roots` は `result` を含む単項 enum について
+子の表示の最外層に空白があれば `親(子)`、なければ `親 子` とする。
+Y2 `a58eefc31` の `crates/poly/src/dump/type_format.rs` の `Rendered.has_bare_space` と
+`type_format/formatter.rs` の `render_con` に基づく。Y2 の値の表示にも
+`crates/evidence-vm/src/runtime/format.rs` に同様の判定と常に括弧を付ける方式がある。
+
+- `result::ok false` と `result::err 2` は無関係な宣言の有無に依存しない。
+- `opt::just box::empty` と `opt::just(box::full 7)` は実行時に選んだ子で区別する。
+  さらに外側に適用すると `box::full opt::just(result::ok 7)` のようになる。
+- 引用符、tuple、list の内部の空白は数えない。`say` とエラー値の書式、公開型は従来どおり。
+  [script_order](../../../crates/yu-core/tests/script_order.rs) に例を追加した。
+  既存の期待値は決定と衝突した `result` と二重の `opt` の観察結果だけを変更した。
 
 ## 検査したコマンド
 
@@ -101,27 +123,31 @@ cargo check --workspace --offline --locked -j3
 cargo clippy --no-deps -p yu-core -p yu-playground --lib --tests --all-features --offline --locked -j3 -- -D warnings
 CARGO_PROFILE_TEST_DEBUG=0 RUST_TEST_THREADS=2 cargo test --locked --offline --no-fail-fast -p yu-core -p yu-playground --all-features --lib --tests -j3
 cd lean
+lake build --wfail
+lake env lean --trust=0 Audit.lean
 lake build --wfail Yulang.UnifiedInference
 lake env lean --trust=0 -DwarningAsError=true Yulang/UnifiedInference.lean
 printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#print axioms Yulang.UnifiedInference.sound\n' | lake env lean --trust=0 --stdin
 ```
 
 フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
-Rust の指定対象は1,172件成功、失敗0件。以前の依存先を含む Clippy は
+Rust の指定対象は1,174件成功、失敗0件。以前の依存先を含む Clippy は
 `chasa-recover` の既存の警告5件で失敗した。構文解析器は変更していない。
 Lean は21ジョブで対象モジュールをビルドし、`sound` の公理は
-`propext` と `Quot.sound`。全 Lean モジュールと全体の `Audit.lean` は未実行。
+`propext` と `Quot.sound`。全体のビルドは初回に時間制限に達し、
+再実行で9,828ジョブが完了した。`Audit.lean` の出力に `sorryAx` はない。
+既存の別の定理には `Classical.choice` への依存がある。
 定理の入力は形と宣言段の情報を受け取ったブロックで、生成した制約の解を仮定する。
 Rust の全経路との対応、充足可能性の判定、Yulang 全体の健全性は未検証。
 
 ## Lean の境界伝播と具体化
 
-Rust の計測後に同じ `Yulang.UnifiedInference` の `infer` に
+前回の計測後に同じ `Yulang.UnifiedInference` の `infer` に
 [局所変数の境界伝播](../../design/2026-12-15-unified-inference.md#局所変数の境界伝播)
 を組み込んだ。上の Lean の2コマンドを再実行し、`--trust=0` で
 `sound`、`Projection.propagate_exact`、`specialize_exact`、`infer` の
 `#print axioms` はいずれも `propext` と `Quot.sound`。
-全体の `Audit.lean` は実行していない。
+全体の監査でも上の三つの定理について同じ結果を得た。
 
 - `bothUses` は部分適用を一度保存し、操作の要求と純粋な値の二通りで適用する。
   `Projection.locals` を生成直後と伝播後に評価すると33個から0個になる。
