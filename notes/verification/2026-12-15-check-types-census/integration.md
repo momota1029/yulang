@@ -1,6 +1,6 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装 `367c4c240`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装 `48c6e529b`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
 
 ## 値制限
@@ -24,6 +24,31 @@ if p true: p 42 + 1 else: 0
 多相 field の別名は §4.6 の決定までで、
 `struct poly { call: 'a -> 'a }` はまだ `Unsupported(TypeExpression)` になる。
 
+## 単一ファイルとモジュールの共通処理
+
+[§2.1](../../../spec/02-declarations.md) の宣言位置をキーに関数と単純なリテラルを登録する。
+単一ファイルの連続した関数だけをグループ化する処理を削除した。初期化前の値に依存する
+成分は保留し、計算する束縛と観察は記述順に処理する。
+[script_order](../../../crates/yu-core/tests/script_order.rs) は高階関数を経由した前方参照、
+再束縛前に定義した関数の読み出し、初期化前の参照位置を検査する。
+このテストだけでは、任意の関数値を渡すだけのときも全ての依存を保守的に数えることや、
+全ての非計算束縛の前方参照までは確認できない。
+
+一般のスクリプト処理では、呼び出し記法や method 名で制約生成を省略する判定を削除した。
+式の `as`、ローカル束縛、戻り値の注釈は共通の出力制約を使う。文字列補間は
+`%x` と `%X` に整数の要求、通常の表示に `Display` の要求を追加し、各式の行を保持する。
+[annotations](../../../crates/yu-core/tests/script_rows/annotations.rs) は未使用関数の検査、
+公開型、継続の再開後の値を比較する。制約生成が未対応で結果を返せない式には
+実行用の検査だけが残る場合がある。
+
+[単項 role](../../../crates/yu-core/tests/script_rows/attached.rs) は primitive の辞書について、
+入力が未定の間は関連型と関連行を要求として残す。`read x = x.decode` の二つの呼び出しは
+別々の辞書を選べる。同じ `x` で二度 `x.decode` を読む場合は結果変数を共有する。
+実装本体は使用の有無によらず検査する。前提を持つ任意の単項辞書や任意の構造型への
+一般化は未対応。開いたスキームを得た関数は、実行に必要な依存がない限り、単相の
+複製を再検査しない。[arithmetic](../../../crates/yu-core/tests/script_rows/arithmetic.rs)
+では `ratio (ratio x)` の二つの関連結果が独立に具体化される。
+
 ## 推論の入口
 
 値の境界伝播、数値の精度伝播、捕捉の可視性、部分適用の値判定を共通化した。
@@ -41,6 +66,25 @@ if p true: p 42 + 1 else: 0
 | script_rows | 2 | 入れ子の `ratio (ratio x)` の制約と `twice` の前方参照 |
 | script_surface | 1 | 16進表示への不適合の診断種別 |
 | scripts | 1 | 未使用の再帰関数本体の診断種別 |
+
+同じ実験を `48c6e529b` に対して行った。別 worktree の `compile_reporting` で
+`ordered_program` の試行を飛ばし、未解決名の持ち越しを空にした。下記の Rust テストで
+1,171件成功、1件失敗。失敗は `script_order` の
+`constructors_consumers_roles_and_shallow_actions_use_the_same_entry` 内の
+`result` 表示の比較。この比較より後にある単項辞書と shallow handler の例も
+実験版 CLI で別に動かし、`(0).decode` は `true`、`(1).decode` は `false`、
+`run.finish` は `[7, 8]` を確認した。実験用の変更を取り除き、通常の入口は維持した。
+
+開発ビルドで通常版と実験版の610件は成否・公開型出力が全て一致。
+成功217件、型表示に省略のあるもの10件、拒否383件。
+両方が拒否した4件で最初の診断が異なった。下表ではパスの違いを除いた。
+
+| 入力 | 通常版 | 実験版 |
+|---|---|---|
+| `my_private_constructor_pattern.yu` | `Unknown("owner")` | `Unsupported(PatternPathTail)` |
+| `spec/03-expressions__L303.yu` | `Unknown("parse")` | `Unknown("render")` |
+| `spec/03-expressions__L311.yu` | `Unknown("xs")` | `Unknown("map")` |
+| `spec/06-roles__L69.yu` | `Unknown("Add")` | `Unknown("int")` |
 
 現在の CLI でも、単独の `ok false` は `result::ok false`、同じ式の後に
 `my h {x=0} a = a` を書くと `result::ok(false)` になる。
@@ -63,7 +107,7 @@ printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#p
 ```
 
 フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
-Rust の指定対象は1,165件成功、失敗0件。依存先を含む Clippy は
+Rust の指定対象は1,172件成功、失敗0件。以前の依存先を含む Clippy は
 `chasa-recover` の既存の警告5件で失敗した。構文解析器は変更していない。
 Lean は21ジョブで対象モジュールをビルドし、`sound` の公理は
 `propext` と `Quot.sound`。全 Lean モジュールと全体の `Audit.lean` は未実行。

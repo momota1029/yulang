@@ -1,70 +1,78 @@
-# 部分適用と境界伝播を変更した時点での推論時間
+# 宣言の順序・式の制約・単項 role を統合した時点での推論時間
 
-2026-12-15 · `301c0cfdf` と `367c4c240`。後者も二つの入口を持つ中間版である。
-[全610件の比較表](timing.csv)と[計測用のコード](../../../tools/census/inference_time/)。
+2026-12-15 · `301c0cfdf` と `48c6e529b`。[全610件の比較表](timing.csv)、
+[計測コード](../../../tools/census/inference_time/)、[検証範囲](integration.md)。
+通常の CLI は両版とも二つの入口を持つ。旧測定は `5529040f0` にある。
 
 ## 同じ入力を比較した結果
 
 両版の通常の `yulang check --types` で相対パスと入力バイト列を照合した。
-従来の開発ビルドで `ok` は196件から216件、うち runtime は42件から51件、
-examples は20件のまま。旧版で通った全件の公開型出力と、別計上の
-`ok_ellipsis` 10件の状態と出力が一致した。
-
-速度は両版とも最適化したビルドで比較した。各入力の3試行の中央値を合計した値を示す。
-構文解析などで両方とも計測区間に入らなかった64件は最後の行に分けた。
-
-| 旧版 → 変更後 | 入力数 | 旧版 ms | 変更後 ms | 中央値が増加 | 3試行の範囲が重ならず増加 |
-|---|---:|---:|---:|---:|---:|
-| ok → ok | 196 | 52.294 | 52.472 | 104 | 10 |
-| ok_ellipsis → ok_ellipsis | 10 | 2.409 | 2.486 | 7 | 1 |
-| error → ok | 24 | 4.902 | 18.202 | 24 | 24 |
-| error → error、区間に到達 | 316 | 57.734 | 73.816 | 194 | 81 |
-| error → error、未到達 | 64 | — | — | — | — |
-
-最適化時も既存の全成功例の出力は一致。成功は196件から220件になった。
+既存の成功196件と型表示に省略のある10件は状態と公開型出力が一致した。
+開発ビルドでは成功が196件から217件、うち runtime の原文は42件から51件、
+examples の原文は20件のまま。最適化ビルドでは成功が196件から221件になった。
 `file_text_with_nested_cross_file.yu` と `file_text_with_nested_state_var.yu`
-の原文と整形版の4件は、開発ビルドでは構文エラーになる。
-[構文解析の上限](../../../crates/yu-syntax/src/nesting.rs)はネイティブのスタック消費量で
-決まる。ビルド間で診断が異なる原因の切り分けは未完了。最初に開発ビルドの期待結果と
-最適化したプローブを照合した2回の試行は不一致で中断し、表に含めていない。部分適用の括弧と入れ子に対応する前の `511ca88af` でも
-同一条件で1組を計測した。既存成功196件の合計は49.512 ms から49.659 ms。
-下表と CSV は変更後に両版を改めて計測した結果である。
+の原文と整形版は開発ビルドで構文エラーになる。
+[構文解析の上限](../../../crates/yu-syntax/src/nesting.rs)はスタック消費量で決まる。
+この4件のビルド間の差は原因を確定していない。
+
+両版の最適化ビルドで各入力の3試行の中央値を合計した。
+
+| 旧版 → 変更後 | 入力数 | 旧版 ms | 変更後 ms | 中央値が増加 | 試行範囲が重ならず増加 |
+|---|---:|---:|---:|---:|---:|
+| ok → ok | 196 | 51.092 | 52.609 | 116 | 18 |
+| ok_ellipsis → ok_ellipsis | 10 | 2.308 | 2.390 | 6 | 0 |
+| error → ok | 25 | 4.799 | 17.684 | 25 | 24 |
+| error → error、区間に到達 | 315 | 55.249 | 71.566 | 217 | 89 |
+| error → error、未到達 | 64 | — | — | — | — |
 
 ## 時間が増えた箇所
 
-- 既存の成功196件で合計は約0.34%増。実行用の閉じた求解の中央値の合計は
-  1.686 ms から1.291 ms になった。全体の高速化を示す結果ではない。
-  196件のうち試行範囲が重ならず遅かった10件を下表に示す。
-- 新規成功24件と、最初の診断が変わった32件はすべてファイル操作に関係する。
-  いずれも一般のスクリプト処理の増加が最大だった。
-  [file の読込と関数群の推論](../../../crates/yu-core/src/effect/nominal/syntax/script/text.rs)
-  が加わり、以前の未対応箇所を通過して後続の検査へ進む。
-  例えば `file_text_with_nested_cross_file.yu` は閉じた求解まで到達し、値の辺が
-  16本から60本、閉じた辺が0本から204本になった。
-- 同じ診断でも `config_load_native.yu` では `{{file}}` が
-  [file の読込条件](../../../crates/yu-core/src/effect/nominal/syntax/surface.rs)に入り、
-  `load` が見つからないと分かるまでに開いたグラフの求解が4回から9回に増えた。
-  `file_native_meta_file.yu` では求解の回数は同じでも、名前の解決に失敗する前に
-  file と依存モジュールを準備する。標準ライブラリを宣言解決前に読む費用が残る。
-- 増加329件のうち213件は試行範囲が重なった。3回で原因や統計的な有意差は断定できない。
-  件数が同じで範囲が重ならない28件のうち、27件で一般のスクリプト処理が最大の増加区間。
-  個々の関数への帰属は未確認である。
+- 既存成功196件の合計は約2.97%増。一般の処理は38.029 ms から39.172 ms、
+  開いた制約の求解は4.464 ms から5.298 ms、閉じた求解は1.688 ms から1.224 ms。
+  試行範囲が重ならず遅くなった18件中16件は開いた求解が増えた。
+  [式の制約生成](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs)
+  を呼び出し記法によらず行うようにしたため、従来検査を省略していた式でも
+  グラフを構築して解く。特に `06_undet_once.yu` と `nondet_once_triple.yu`
+  は求解が4回から5回になり、求解そのものの時間の増加が最も大きい。
+- `str_method_local_binding.yu` の整形版は求解回数が同じで、開いたグラフの
+  flow と include が各1回増え、require は15回減った。`07-display__L159.yu`
+  は計数値が全て同じ。この2件で増加が最大の区間は宣言位置の登録や
+  スキームの具体化を含む一般の処理。区間内の原因は切り分けていない。
+  試行範囲が重なる増加についても個別の遅延の原因は確定できない。
+- 新規成功25件のうち24件はファイル操作の実装により従来の拒否位置を通過し、
+  [ライブラリの読込と関数の推論](../../../crates/yu-core/src/effect/nominal/syntax/script/text.rs)
+  が増えた。例えば `file_text_with_nested_cross_file.yu` は閉じた辺が0本から204本に増えた。
+  残りの `spec/04-types__L53.yu` は式の `as list int` を処理できるようになり、
+  閉じた検査まで到達した。両版で拒否した入力にも、最初の診断が異なるため
+  同じ量の処理を比較できないものがある。CSV の `reason` と各区間の時間を参照。
 
-| 既存の成功入力 | 増加 µs | 観察した差 |
-|---|---:|---|
-| stripped / 03_for_last | 116.3 | 値の辺が37→49、行の辺が37→47 |
-| stripped / instant_duration_core | 67.3 | 上界の要求は17→14。一般のスクリプト処理で増加、詳細は未特定 |
-| stripped / clock_now_unsupported_host | 66.0 | 制約数が同じで一般のスクリプト処理が増加、詳細は未特定 |
-| migrated / file_mock_text_with_rollback_on_error | 51.6 | 値の辺が37→49、行の辺が37→47 |
-| main / instant_duration_debug | 43.2 | 上界の要求は15→13。一般のスクリプト処理で増加、詳細は未特定 |
-| main / result_api | 37.6 | 値の辺が23→42、行の辺が24→38。開いた求解が約24 µs 増加 |
-| spec / 03c-control L116 | 32.7 | 制約数が同じで一般のスクリプト処理が増加、詳細は未特定 |
-| stripped / result_api | 24.5 | 値の辺が23→42、行の辺が24→38 |
-| main / diagnostics / top_level_mutable_binding | 12.3 | 制約数が同じで一般のスクリプト処理が増加、詳細は未特定 |
-| stripped / 06_multishot_ref_after_fork | 5.6 | 上界の要求は14→12。一般のスクリプト処理で増加、詳細は未特定 |
+既存成功で試行範囲が重ならず増加した全件を示す。
+
+| 入力 | 旧版 µs | 変更後 µs | 増加最大の区間 | 開いた求解の回数 |
+|---|---:|---:|---|---|
+| `main__examples/06_undet_once.yu` | 314.7 | 474.0 | open | 4 → 5 |
+| `main__examples/09_optional_record_args.yu` | 299.6 | 335.9 | open | 6 → 10 |
+| `main__examples/clock_effect_direct_repro.yu` | 810.7 | 840.0 | general | 6 → 7 |
+| `main__tests_yulang_regressions_runtime/nondet_once_triple.yu` | 296.7 | 414.6 | open | 4 → 5 |
+| `main__tests_yulang_regressions_runtime/result_api.yu` | 330.1 | 416.0 | general | 5 → 8 |
+| `migrated__tests_yulang_regressions_runtime/file_mock_text_with_rollback_on_error.yu` | 327.6 | 361.6 | general | 6 → 7 |
+| `playground/yulang2-named-defaults.yu` | 252.5 | 316.1 | open | 5 → 11 |
+| `spec/05-effects__L362.yu` | 196.8 | 235.0 | general | 4 → 5 |
+| `spec/07-display__L159.yu` | 181.8 | 198.0 | general | 6 → 6 |
+| `stripped__examples/06_undet_once.yu` | 304.9 | 402.2 | open | 4 → 5 |
+| `stripped__examples/11_attached_impl.yu` | 188.5 | 247.0 | general | 5 → 7 |
+| `stripped__tests_yulang_regressions_runtime/attached_impl_pick.yu` | 209.4 | 260.0 | general | 5 → 7 |
+| `stripped__tests_yulang_regressions_runtime/clock_mock_now_handler.yu` | 384.7 | 414.6 | general | 6 → 8 |
+| `stripped__tests_yulang_regressions_runtime/clock_now_unsupported_host.yu` | 263.1 | 291.0 | general | 4 → 5 |
+| `stripped__tests_yulang_regressions_runtime/nondet_once_triple.yu` | 301.6 | 422.7 | open | 4 → 5 |
+| `stripped__tests_yulang_regressions_runtime/optional_record_defaults.yu` | 277.7 | 313.5 | open | 6 → 10 |
+| `stripped__tests_yulang_regressions_runtime/result_api.yu` | 344.7 | 445.8 | general | 5 → 8 |
+| `stripped__tests_yulang_regressions_runtime/str_method_local_binding.yu` | 422.1 | 463.7 | general | 10 → 10 |
 
 ## 計測区間と CSV の読み方
 
+前回ビルドした `301c0cfdf` のプローブと CLI 集計を再利用し、両版を今回の同じ組で再計測した。
+計測プロセスは2個、入力を比較した区間は2.04秒。ビルドと通常 CLI の集計は別計上。
 Linux x86_64、Core i7-12700、論理 CPU 19 に固定。Rust 1.100.1、`--release --features syntax`。
 二つのプロセスに同一入力を交互に送り、先行する版を試行ごと、入力ごとに交替した。
 各版各入力で準備1回、本計測3回。全試行で計測用バイナリの公開型またはエラーの位置と
@@ -96,7 +104,7 @@ Linux x86_64、Core i7-12700、論理 CPU 19 に固定。Rust 1.100.1、`--relea
 set -eu
 out=$(mktemp -d)
 tool=tools/census/inference_time
-python3 "$tool/build.py" "$out" 367c4c240
+python3 "$tool/build.py" "$out" 48c6e529b
 for side in base candidate
 do
     tree=$(mktemp -d)
