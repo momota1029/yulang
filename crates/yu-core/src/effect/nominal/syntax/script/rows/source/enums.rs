@@ -14,6 +14,17 @@ impl Source<'_, '_> {
         self.group(g, now)
     }
 
+    fn visible_shape(&mut self, name: &str, site: &Node) -> Option<()> {
+        if !self.d.bundled.visible(name, site) {
+            self.schedule.invalid = Some(
+                self.d
+                    .locate(site, error(site, Cause::Unknown(name.to_owned()))),
+            );
+            return None;
+        }
+        Some(())
+    }
+
     pub(super) fn shape_call(
         &mut self,
         name: &str,
@@ -22,13 +33,7 @@ impl Source<'_, '_> {
         site: &Node,
         now: Id,
     ) -> Option<Id> {
-        if !self.d.bundled.visible(name, site) {
-            self.schedule.invalid = Some(
-                self.d
-                    .locate(site, error(site, Cause::Unknown(name.to_owned()))),
-            );
-            return None;
-        }
+        self.visible_shape(name, site)?;
         let shape = self.d.shapes.get(name)?;
         let record = if shape.positional || shape.ordered.is_empty() && args.is_empty() {
             let mut fields = Product::new();
@@ -84,7 +89,29 @@ impl Source<'_, '_> {
         };
         let mut rest = args.as_slice();
         if let Some(site) = args.first() {
-            self.shape_call(key, self.d.attached.layouts.get(key)?, &mut rest, site, now)?;
+            let shape = self.d.shapes.get(key)?;
+            let layout = self.d.attached.layouts.get(key)?;
+            if shape.positional {
+                // The arity and order are known here. Connect each actual
+                // to its column without building two synthetic records and
+                // a discarded nominal receiver for this alternative.
+                self.visible_shape(key, site)?;
+                let args = shape.positional_args(&mut rest, site).ok()?;
+                for (i, (arg, (_, ty))) in args.iter().zip(&shape.ordered).enumerate() {
+                    let value = self.actual(arg, now)?;
+                    let demand = if let Some(columns) = &layout.fields {
+                        let attached::Column::Fixed(base) = columns[i].1 else {
+                            return None;
+                        };
+                        products::leaf(self.g, Payload::Scalar(Bound::scalar(base)), false)?
+                    } else {
+                        products::closed_field(self.d, self.g, ty.as_ref()?, false)?
+                    };
+                    self.g.flow(value, demand);
+                }
+            } else {
+                self.shape_call(key, layout, &mut rest, site, now)?;
+            }
         } else if !self.d.shapes[key].ordered.is_empty() {
             return None;
         }
@@ -177,8 +204,7 @@ impl Source<'_, '_> {
         let mut inputs = Vec::new();
         let mut fields = Product::new();
         for (label, ty) in &shape.ordered {
-            let item = self.g.port();
-            annotate_value(self.d, self.g, item, ty.as_ref()?, provided)?;
+            let item = products::closed_field(self.d, self.g, ty.as_ref()?, provided)?;
             if shape.positional {
                 inputs.push(item);
             } else {

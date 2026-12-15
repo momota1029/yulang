@@ -485,6 +485,7 @@ impl Callback {
 enum Endpoint {
     Port(Ty),
     Structure(usize),
+    Enum(usize),
 }
 
 struct Signature {
@@ -672,12 +673,13 @@ impl Driver<'_> {
         site: &Node,
         shape: &attached::Shape,
     ) -> Check<Data> {
-        let Data::Function(f) = &value else {
-            return Err(if value.callable() {
-                unsupported(ty)
-            } else {
-                mismatch(site)
-            });
+        let f = match &value {
+            Data::Function(f) => f,
+            // A positional constructor protects its argument before
+            // storage. At index zero this is still the original arrow.
+            Data::Partial(p) if p.next == 0 => p.target(),
+            _ if value.callable() => return Err(unsupported(ty)),
+            _ => return Err(mismatch(site)),
         };
         let scheme = f.inferred.get().ok_or_else(|| unsupported(ty))?;
         let result = one(&arrow, K::TypeExpression)?;
@@ -717,6 +719,7 @@ impl Driver<'_> {
             v.map(|t| match t {
                 Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
                 Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
+                Endpoint::Enum(owner) => Ok(rows::Payload::Enum(owner)),
             })
             .transpose()
         };
@@ -759,20 +762,27 @@ impl Driver<'_> {
     }
 
     fn callback_type(&self, ty: &Node, arg: Option<Node>) -> Check<Option<Endpoint>> {
-        if arg.is_none()
-            && (super::super::super::acts::variable(ty).is_ok() || identifier(ty)? == "_")
-        {
-            return Ok(None);
-        }
-        if arg.is_none()
-            && let Ok(name) = identifier(ty)
-            && let Some(layout) = self
+        if arg.is_none() {
+            if super::super::super::acts::variable(ty).is_ok() {
+                return Ok(None);
+            }
+            let name = identifier(ty)?;
+            if name == "_" {
+                return Ok(None);
+            }
+            if let Some(layout) = self
                 .attached
                 .layouts
                 .get(self.bundled.annotation(&name, ty))
-            && layout.arity == 0
-        {
-            return Ok(Some(Endpoint::Structure(layout.id)));
+                && layout.arity == 0
+            {
+                return Ok(Some(Endpoint::Structure(layout.id)));
+            }
+            if let Some(owner) = self.types_at(ty).owner(&name)
+                && self.types.layout(owner).0 == 0
+            {
+                return Ok(Some(Endpoint::Enum(owner)));
+            }
         }
         Ty::read(&self.types, ty, arg).map(|ty| Some(Endpoint::Port(ty)))
     }
@@ -780,6 +790,18 @@ impl Driver<'_> {
     fn callback_value(&mut self, value: Data, ty: Endpoint, site: &Node) -> Check<Data> {
         match ty {
             Endpoint::Port(port) => Ok(self.typed_port(value, port, site)?.data(Some(port))),
+            Endpoint::Enum(owner) => {
+                if matches!(value, Data::Never(_))
+                    || self.all_tags(
+                        &value,
+                        |tag| matches!(tag, Tag::Enum(key) if key.owner == owner),
+                    )
+                {
+                    Ok(value)
+                } else {
+                    Err(mismatch(site))
+                }
+            }
             Endpoint::Structure(id) => {
                 if matches!(value, Data::Never(_))
                     || value

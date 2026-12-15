@@ -194,6 +194,7 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
         Payload::List(item) => g.pin_list(id, item, provided),
         Payload::Packet(_)
         | Payload::Record(_)
+        | Payload::Enum(_)
         | Payload::IoResult(_)
         | Payload::IoReadAt
         | Payload::NetResult(_)
@@ -220,6 +221,7 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
         }
         Payload::Packet(_)
         | Payload::Record(_)
+        | Payload::Enum(_)
         | Payload::IoResult(_)
         | Payload::IoReadAt
         | Payload::NetResult(_)
@@ -235,8 +237,8 @@ pub(super) fn annotate_endpoint(
     ty: Payload,
     provided: bool,
 ) -> Option<()> {
-    if let Payload::Record(layout) = ty {
-        let declared = nominal(d, g, layout, provided)?;
+    if matches!(ty, Payload::Record(_) | Payload::Enum(_)) {
+        let declared = endpoint(d, g, ty, provided)?;
         if provided {
             g.flow(declared, id);
         } else {
@@ -251,6 +253,9 @@ pub(super) fn annotate_endpoint(
 pub(super) fn endpoint(d: &Driver<'_>, g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
     match ty {
         Payload::Record(id) => nominal(d, g, id, provided),
+        // A recursive return type is one nominal head, not another
+        // expansion of the constructor's fields.
+        Payload::Enum(owner) => Some(g.enumeration(owner, d.types.enum_name(owner), &[], provided)),
         other => leaf(g, other, provided),
     }
 }

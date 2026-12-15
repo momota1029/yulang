@@ -59,8 +59,8 @@ impl Source<'_, '_> {
     // The sender and k must supply the declared types. The arm and
     // the operation result may rely on them even with no concrete use.
     pub(super) fn payload_port(&mut self, ty: Payload, provided: bool) -> Option<Id> {
-        if let Payload::Record(id) = ty {
-            products::nominal(self.d, self.g, id, provided)
+        if matches!(ty, Payload::Record(_) | Payload::Enum(_)) {
+            products::endpoint(self.d, self.g, ty, provided)
         } else if matches!(
             ty,
             Payload::IoResult(_) | Payload::IoReadAt | Payload::NetResult(_)

@@ -690,6 +690,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.checked_arrow
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.sound_subtype
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.store
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.select_safe
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.invoke
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.arm_safe
+#print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.resolved_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.coherent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Traversal.sound

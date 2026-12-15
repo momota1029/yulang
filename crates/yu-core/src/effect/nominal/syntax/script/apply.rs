@@ -391,7 +391,7 @@ impl Driver<'_> {
                     let [(_, Some(ty))] = shape.ordered.as_slice() else {
                         return Err(error(site, Cause::Arity));
                     };
-                    return Ok(tag.build(self.expect(arg, ty, site)?));
+                    return Ok(tag.build(self.checked_field(arg, Some(ty), site, &shape)?));
                 }
                 let key = self.attached.variants[&tag].clone();
                 let Data::Record(_, fields) = self.construct(key, arg, site)? else {
