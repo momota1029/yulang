@@ -590,6 +590,7 @@ pub(super) fn resolve(
             }
         }
         if !solved.solve()? {
+            g.product_error = solved.product_error;
             return Some(false);
         }
         let mut pending = Vec::new();

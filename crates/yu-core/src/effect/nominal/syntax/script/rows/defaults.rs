@@ -164,6 +164,7 @@ impl Graph {
             // ordinary argument edge first could rule out omission.
             let mut probe = self.probe();
             if !probe.solve_defaults()? {
+                self.product_error = probe.product_error;
                 return Some(false);
             }
             let count = pending.len();
@@ -215,6 +216,7 @@ impl Graph {
         // Width computes the remaining sources of possible absence.
         let mut open = self.clone();
         if !open.solve_inner()? {
+            self.product_error = open.product_error;
             return Some(false);
         }
         open.defaults

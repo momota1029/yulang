@@ -158,3 +158,78 @@ catch hex 15: ask::get(), k -> k 14"#;
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn tuple_holes_retain_their_sources_and_fixed_fields_convert_at_the_boundary() {
+    let src = r#"our pair x: [] (_, (float, str)) = (x,(1,"x"))
+our identity (x: (_, float)) = x
+our one x: (float,) = (x,)
+our scalar x: (float) = x
+our use_pair () = pair true
+use_pair()
+identity ("a", 2)
+one 3
+scalar 4"#;
+    check(
+        src,
+        &[
+            ("pair", "'a -> ('a, (float, str))"),
+            ("identity", "('a, float) -> ('a, float)"),
+            ("one", "float -> (float,)"),
+            ("scalar", "float -> float"),
+            ("use_pair", "() -> (bool, (float, str))"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(true, (1.0, "x"))"#, r#"("a", 2.0)"#, "(3.0,)", "4.0"]
+    );
+}
+
+#[test]
+fn deferred_tuple_inputs_convert_only_on_force() {
+    let src = "our force (x:[_] (_,float)) = x
+our skip (x:[_] (_,float)) = 0
+skip {say 7; (true,1)}
+force {say 8; (true,1)}";
+    check(
+        src,
+        &[
+            ("force", "('a, float) ['r[_]] -> ['r] ('a, float)"),
+            ("skip", "(any, float) ['r[_]] -> int"),
+        ],
+    );
+    let mut output = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut output, 128).unwrap(),
+        ["0", "(true, 1.0)"]
+    );
+    assert_eq!(output, b"8\n");
+}
+
+#[test]
+fn tuple_annotations_reject_unused_mismatches() {
+    let lib = Prelude::standard().unwrap();
+    for body in ["(x,3)", r#"(x,"a","b")"#, "1"] {
+        let src = format!("our f x: (_,str) = {body}");
+        assert_eq!(
+            lib.compile_script(src.into()).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn a_reinstalled_handler_keeps_the_tuple_hole_and_the_inferred_row() {
+    let src = r#"act out:
+    our emit: str -> ()
+our listen(x: [_] _, log: str): (_, str) = catch x:
+    out::emit o, k -> listen(k (), log + o)
+    v -> (v, log)
+listen {out::emit "a"; out::emit "b"; 9} """#;
+    check(src, &[("listen", "'a ['r[_]] -> str -> ['r] ('a, str)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(9, "ab")"#]
+    );
+}

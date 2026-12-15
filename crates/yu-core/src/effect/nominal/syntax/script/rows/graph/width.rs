@@ -308,9 +308,9 @@ impl Graph {
     pub(super) fn product_conflict<'a>(
         &self,
         edges: impl IntoIterator<Item = &'a (Id, Id)>,
-    ) -> bool {
+    ) -> Option<ProductError> {
         if self.products.is_empty() && self.list_sites.is_empty() && self.enum_sites.is_empty() {
-            return false;
+            return None;
         }
         let mut after = vec![vec![]; self.ports.len()];
         for &(s, t) in edges {
@@ -355,6 +355,7 @@ impl Graph {
                 .filter(|(_, p)| p.lower != Bound::default())
                 .map(|(i, _)| (i, Shape::Scalar)),
         );
+        let mut conflict = None;
         let mut seen = HashSet::new();
         while let Some((i, actual)) = work.pop() {
             if !seen.insert((i, actual)) {
@@ -368,11 +369,20 @@ impl Graph {
                 || (actual != Shape::Scalar && p.upper.is_some())
                 || (self.required.contains_key(&i) && actual != shape(i))
             {
-                return true;
+                // Only a directed tuple-to-tuple demand establishes arity.
+                // A union of different shapes alone is not a contradiction.
+                if let Shape::Tuple(got) = actual
+                    && self.required.contains_key(&i)
+                    && let Shape::Tuple(expected) = shape(i)
+                    && got != expected
+                {
+                    return Some(ProductError::Arity);
+                }
+                conflict = Some(ProductError::Type);
             }
             work.extend(after[i].iter().map(|&next| (next, actual)));
         }
-        false
+        conflict
     }
 
     pub(super) fn requires(&self, id: Id, key: &Field) -> bool {

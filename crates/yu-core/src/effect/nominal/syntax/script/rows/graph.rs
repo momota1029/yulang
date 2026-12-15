@@ -35,6 +35,21 @@ impl Port {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ProductError {
+    Arity,
+    Type,
+}
+
+impl ProductError {
+    pub fn cause(self) -> Cause {
+        match self {
+            Self::Arity => Cause::Arity,
+            Self::Type => Cause::InconsistentTypes,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     pub shared: stored::Slots,
@@ -64,6 +79,7 @@ pub(super) struct Graph {
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
     assumed: prerequisites::Assumptions,
+    pub product_error: Option<ProductError>,
     pub selection_error: Option<(String, attached::Selection)>,
     pub displays: Vec<Id>,
     pub display_sites: Vec<Node>,
@@ -616,8 +632,11 @@ impl Graph {
             &self.variants,
         );
         if shapes.close(self.pending.clone(), &self.spreads).is_none() {
-            return (self.local_conflict() || self.product_conflict(&self.pending))
-                .then_some(false);
+            if self.local_conflict() {
+                return Some(false);
+            }
+            self.product_error = self.product_conflict(&self.pending);
+            return self.product_error.as_ref().map(|_| false);
         }
         self.resolve_elements(&mut shapes)?;
         // ListFlow.forced. Once an independent witness fixes + as
@@ -710,7 +729,8 @@ impl Graph {
                 || self.variants.contains_key(&i))
                 && (p.lower != Bound::default() || p.upper.is_some())
             {
-                return self.product_conflict(&seen).then_some(false);
+                self.product_error = self.product_conflict(&seen);
+                return self.product_error.as_ref().map(|_| false);
             }
         }
         Some(true)

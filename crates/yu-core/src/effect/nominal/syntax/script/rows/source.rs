@@ -126,6 +126,13 @@ impl Driver<'_> {
         if let Some(err) = schedule.invalid {
             return Err(err);
         }
+        // A closed call reports the tuple arity at the use site.
+        // Unsatisfiable declaration bodies keep their SCC diagnostic.
+        if valid == Some(false)
+            && let Some(conflict) = g.product_error
+        {
+            return Err(self.locate(&root, error(&root, conflict.cause())));
+        }
         if valid == Some(false) && (!g.shared.is_empty() || g.has_family()) {
             return Err(self.locate(&root, stored::inconsistent(&root)));
         }
@@ -222,16 +229,8 @@ fn solve_component(
                     Err(e) => return Some(Err(e)),
                 };
                 checks.push((now, row, permission));
-                if let Some((head, bound)) = enums::annotation(d, ty) {
-                    g.enum_bound(result, head, bound);
-                } else if let Some(item) = list_item(d, ty) {
-                    g.pin_list(result, item, false);
-                } else if let Some(b) = result_bound(d, ty)? {
-                    g.annotate(result, b);
-                }
-            } else {
-                annotate_value(d, g, result, ty)?;
             }
+            annotate_value(d, g, result, ty, false)?;
         }
         if f.result.is_none() {
             g.pending_result(result);
@@ -391,15 +390,40 @@ fn bind_parameter(
 
 // §4.2. The declared port is the type exposed to consumers. The
 // producer flows into it, retaining its own computation row.
-fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Option<()> {
-    if let Ok(group) = one(ty, K::NamedRecordType) {
-        products::annotate(d, g, id, group, false)?;
+fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
+    let mut parts = ty.children().peekable();
+    let row = parts.next_if(|p| p.kind() == K::BracketRow);
+    if let Some(group) = parts.next_if(|p| p.kind() == K::ParenthesizedTypeGroup) {
+        if parts.next().is_some() || tokens(ty).next().is_some() {
+            return None;
+        }
+        if group.first_child().is_none() {
+            g.annotate(id, Bound::UNIT);
+        } else if !syntax::comma(&group) && group.children().count() == 1 {
+            annotate_value(d, g, id, &group.first_child()?, input)?;
+        } else {
+            let mut items = Product::new();
+            for (index, component) in group.children().enumerate() {
+                let port = g.port();
+                annotate_value(d, g, port, &component, input)?;
+                items.insert(Field::Index(index), port);
+            }
+            // An annotation demands all indices, including on a parameter
+            // returned untouched. The producer is checked by the incoming edge.
+            g.product(id, items, false);
+        }
+    } else if let Ok(group) = one(ty, K::NamedRecordType) {
+        products::annotate(d, g, id, group, input)?;
     } else if let Some((head, bound)) = enums::annotation(d, ty) {
         g.enum_bound(id, head, bound);
     } else if let Some(item) = list_item(d, ty) {
-        g.pin_list(id, item, false);
+        g.pin_list(id, item, input);
+    } else if row.is_some() || ty.first_child().is_none() {
+        if let Some(b) = result_bound(d, ty)? {
+            g.annotate(id, b);
+        }
     } else {
-        g.annotate(id, primitive(d, ty)?);
+        return None;
     }
     Some(())
 }
@@ -427,13 +451,7 @@ fn annotate_parameter(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Optio
             Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
             Err(e) => return Some(Err(e)),
         };
-        if let Some((head, bound)) = enums::annotation(d, ty) {
-            g.enum_bound(id, head, bound);
-        } else if let Some(item) = list_item(d, ty) {
-            g.pin_list(id, item, true);
-        } else if let Some(b) = result_bound(d, ty)? {
-            g.annotate(id, b);
-        }
+        annotate_value(d, g, id, ty, true)?;
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
@@ -447,14 +465,8 @@ fn annotate_parameter(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Optio
         }
         let demand = products::nominal(d, g, layout.id, false)?;
         g.flow(id, demand);
-    } else if let Ok(group) = one(ty, K::NamedRecordType) {
-        products::annotate(d, g, id, group, true)?;
-    } else if let Some((head, bound)) = enums::annotation(d, ty) {
-        g.enum_bound(id, head, bound);
-    } else if let Some(item) = list_item(d, ty) {
-        g.pin_list(id, item, true);
     } else {
-        g.annotate(id, primitive(d, ty)?);
+        annotate_value(d, g, id, ty, true)?;
     }
     Some(Ok(()))
 }
@@ -925,7 +937,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn ascribe(&mut self, value: Id, ty: &Node) -> Option<Id> {
         let declared = self.g.port();
-        annotate_value(self.d, self.g, declared, ty)?;
+        annotate_value(self.d, self.g, declared, ty, false)?;
         self.g.flow(value, declared);
         Some(declared)
     }

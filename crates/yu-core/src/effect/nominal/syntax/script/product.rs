@@ -499,18 +499,7 @@ impl Driver<'_> {
             return self.demand_list(i, ty, site);
         }
         if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
-            let Data::Tuple(xs) = arg else {
-                return Err(mismatch(site));
-            };
-            if xs.len() != group.children().count() {
-                return Err(error(site, Cause::Arity));
-            }
-            let xs = xs
-                .iter()
-                .zip(group.children())
-                .map(|(x, t)| self.expect(x.clone(), &t, site))
-                .collect::<Check<Vec<_>>>()?;
-            return Ok(Data::Tuple(xs.into()));
+            return self.expect_group(arg, &group, site);
         }
         if ty.children().next().is_some() {
             return Err(unsupported(ty));
@@ -518,12 +507,33 @@ impl Driver<'_> {
         self.expect_named(arg, ty, site)
     }
 
+    pub(super) fn expect_group(&mut self, arg: Data, group: &Node, site: &Node) -> Check<Data> {
+        if !comma(group) && group.children().count() == 1 {
+            return self.expect(arg, &single(group)?, site);
+        }
+        let Data::Tuple(xs) = arg else {
+            return Err(mismatch(site));
+        };
+        if xs.len() != group.children().count() {
+            return Err(error(site, Cause::Arity));
+        }
+        let xs = xs
+            .iter()
+            .zip(group.children())
+            .map(|(x, t)| self.expect(x.clone(), &t, site))
+            .collect::<Check<Vec<_>>>()?;
+        Ok(Data::Tuple(xs.into()))
+    }
+
     // An open return annotation whose row has already passed T3.
     pub(super) fn checked_result(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
             return Ok(arg);
         }
-        if ty.children().nth(1).is_some() {
+        if let Some(group) = ty.children().nth(1) {
+            if group.kind() == K::ParenthesizedTypeGroup {
+                return self.expect_group(arg, &group, site);
+            }
             return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
                 Ok(arg)
             } else {

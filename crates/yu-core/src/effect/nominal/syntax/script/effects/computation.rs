@@ -9,12 +9,21 @@ pub(in super::super) struct Computation {
     pub(super) env: Env,
     action: Action<Rc<SavedGroup>>,
     mask: Rc<Permission>,
-    ty: Option<Ty>,
+    ty: Argument,
+}
+
+#[derive(Clone, PartialEq)]
+enum Argument {
+    Port(Option<Ty>),
+    Group(Node),
 }
 
 impl Computation {
     pub(in super::super) fn record_kind(&self, d: &Driver<'_>) -> Option<bool> {
-        if matches!(self.ty, Some(Ty::Scalar(_) | Ty::Unit | Ty::List(_))) {
+        if matches!(
+            self.ty,
+            Argument::Port(Some(Ty::Scalar(_) | Ty::Unit | Ty::List(_)))
+        ) {
             return Some(false);
         }
         match &self.action {
@@ -44,8 +53,28 @@ impl Driver<'_> {
         self.suspend(env, Action::Pipe(Rc::new(left.save()), site.clone()), ann)
     }
 
+    // Preserve open tuple components until the computation is actually
+    // forced. Each force performs the same conversions as a strict input.
+    fn argument_contract(&self, ann: &Node) -> Check<(Permission, Argument)> {
+        let ty = one(ann, K::TypeExpression)?;
+        if let Some(row) = rows::annotation(&ty)
+            && let Some(group) = row.next_sibling()
+            && group.kind() == K::ParenthesizedTypeGroup
+            && group.first_child().is_some()
+            && group.next_sibling().is_none()
+            && tokens(&ty).next().is_none()
+        {
+            return Ok((
+                self.effects.catalog.permission(&row)?,
+                Argument::Group(group),
+            ));
+        }
+        let (permission, ty) = self.effects.catalog.handler_signature(ann, &self.types)?;
+        Ok((permission, Argument::Port(ty)))
+    }
+
     fn suspend(&self, env: &Env, action: Action<Rc<SavedGroup>>, ann: &Node) -> Check<Data> {
-        let (mask, ty) = self.effects.catalog.handler_signature(ann, &self.types)?;
+        let (mask, ty) = self.argument_contract(ann)?;
         // Forwarding the same variable under an identical contract in
         // the same scope is idempotent (ScriptPermission.meet_allows).
         // Keep its identity for recursive calls, without forcing it.
@@ -69,8 +98,8 @@ impl Driver<'_> {
         if matches!(arg, Data::Computation(_)) {
             Ok(arg)
         } else {
-            let (_, ty) = self.effects.catalog.handler_signature(ann, &self.types)?;
-            self.check_argument(arg, ty, site)
+            let (_, ty) = self.argument_contract(ann)?;
+            self.check_argument(arg, &ty, site)
         }
     }
 
@@ -84,13 +113,16 @@ impl Driver<'_> {
             Action::Argument(n) => (self.argument_value(&mut local, n.clone())?, n),
             Action::Pipe(group, n) => (self.group(&mut local, group.view(), n)?, n),
         };
-        self.check_argument(value, c.ty, site)
+        self.check_argument(value, &c.ty, site)
     }
 
-    fn check_argument(&mut self, value: Data, ty: Option<Ty>, site: &Node) -> Check<Data> {
+    fn check_argument(&mut self, value: Data, ty: &Argument, site: &Node) -> Check<Data> {
         match ty {
-            Some(t) => Ok(self.typed_port(value, t, site)?.data(Some(t))),
-            None => Ok(value),
+            Argument::Group(group) if !matches!(value, Data::Never(_)) => {
+                self.expect_group(value, group, site)
+            }
+            Argument::Port(Some(t)) => Ok(self.typed_port(value, *t, site)?.data(Some(*t))),
+            _ => Ok(value),
         }
     }
 }
