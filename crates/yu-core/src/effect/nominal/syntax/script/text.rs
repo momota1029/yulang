@@ -78,7 +78,6 @@ impl Driver<'_> {
         self.bundled.loaded.insert(path, root.clone());
         for item in root.children() {
             match item.kind() {
-                K::DocCommentDeclaration => continue,
                 K::BindingStatement if exports::public(&item) => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
                     self.bundled

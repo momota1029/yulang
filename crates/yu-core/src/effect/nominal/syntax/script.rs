@@ -231,12 +231,11 @@ impl Prelude {
         test: bool,
         mut report: Option<&mut Types>,
     ) -> Result<Script, Diagnostic> {
-        let may_intercept = text.contains("catch") && text.contains("junction");
-        let may_intercept_output = text.contains("catch") && text.contains("out");
-        let may_use_control = ["loop", "last", "next", "redo"]
-            .iter()
-            .any(|s| text.contains(s));
-        let root = self.parse(text)?;
+        let super::surface::Surface {
+            root,
+            handlers,
+            flow,
+        } = self.surface(text)?;
         let link = root
             .children()
             .any(|n| n.kind() == K::ModDeclaration)
@@ -264,7 +263,7 @@ impl Prelude {
             Err(e) => return Err(e),
         };
         let mut d = self.driver()?;
-        d.effects.intercept_output = may_intercept_output || link.is_some();
+        d.effects.intercept_output = link.is_some();
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
         if link.is_none() {
@@ -301,20 +300,7 @@ impl Prelude {
         if self.standard_nondet || imports("std::control::nondet") {
             d.load_nondet()?;
         }
-        if (self.standard_flow || imports("std::control::flow"))
-            && (link.is_some()
-                || may_use_control
-                    && root
-                        .descendants_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .any(|t| match t.text() {
-                            "loop" => t.kind() == K::Identifier,
-                            "last" | "next" | "redo" => t
-                                .parent()
-                                .is_some_and(|p| p.kind() == K::NullfixOperatorUse),
-                            _ => false,
-                        }))
-        {
+        if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
             d.load_flow()?;
         }
         if let Some(e) = unresolved
@@ -366,13 +352,8 @@ impl Prelude {
                 _ => statements.push(item),
             }
         }
-        if let Some(family) = &mut d.junction
-            && (may_intercept || link.is_some())
-        {
-            family.check_arms(
-                &d.effects.catalog,
-                super::modules::Link::stream(link.as_ref(), &root),
-            );
+        if handlers || link.is_some() {
+            d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
         }
         d.effects.catalog.link_errors()?;
         d.link_companions()?;

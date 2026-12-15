@@ -5,10 +5,11 @@ edition = "2024"
 publish = false
 
 [features]
-syntax = ["dep:yu-syntax"]
+syntax = ["dep:yu-syntax", "dep:rowan"]
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
 
 [dependencies]
+rowan = { version = "0.15", optional = true }
 yu-syntax = { path = "../yu-syntax", optional = true }
 cranelift-codegen = { version = "0.135", optional = true, default-features = false, features = ["std", "host-arch"] }
 cranelift-frontend = { version = "0.135", optional = true }

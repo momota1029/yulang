@@ -77,27 +77,6 @@ impl Family {
         })
     }
 
-    // A user arm can be reached through a call or a method. Only
-    // specialize the operation when all possible inner handlers of
-    // this family are the total standard handler. Local homonyms have
-    // a different nominal identity.
-    pub(super) fn check_arms(
-        &mut self,
-        catalog: &effects::Catalog,
-        items: impl Iterator<Item = Node>,
-    ) {
-        self.mixed = items
-            .flat_map(|n| n.descendants())
-            .filter(|n| n.kind() == K::CatchArm)
-            .filter_map(|arm| arm.first_child())
-            .filter(|pat| pat.next_sibling().is_some_and(|k| k.kind() == K::Pattern))
-            .any(|pat| {
-                catalog
-                    .operation_pattern(&pat, None)
-                    .is_ok_and(|(id, _)| self.operations.contains(&id))
-            });
-    }
-
     fn action(&self, op: usize) -> Option<Action> {
         let [or, and, ret] = self.operations;
         if op == ret {
@@ -111,6 +90,29 @@ impl Family {
 }
 
 impl Driver<'_> {
+    // Optimize only when no user arm mentions the actual standard
+    // operation. Comments, strings and local homonyms cannot intercept it.
+    pub(super) fn check_arms(&mut self, items: impl Iterator<Item = Node>) {
+        for arm in items
+            .flat_map(|n| n.descendants())
+            .filter(|n| n.kind() == K::CatchArm)
+        {
+            let Some(pat) = arm.first_child() else {
+                continue;
+            };
+            if !pat.next_sibling().is_some_and(|k| k.kind() == K::Pattern) {
+                continue;
+            }
+            let Ok((id, _)) = self.effects.catalog.operation_pattern(&pat, None) else {
+                continue;
+            };
+            self.effects.intercept_output |= self.effects.catalog.writer == Some(id);
+            if let Some(family) = &mut self.junction {
+                family.mixed |= family.operations.contains(&id);
+            }
+        }
+    }
+
     pub(super) fn load_junction(&mut self) -> Check<()> {
         if self.junction.is_some() {
             return Ok(());

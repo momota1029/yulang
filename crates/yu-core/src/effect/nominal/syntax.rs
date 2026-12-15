@@ -27,6 +27,7 @@ mod prelude;
 mod roles;
 mod scalar;
 pub mod script;
+mod surface;
 pub use callbacks::Receiver;
 pub use fields::{Argument, FieldError};
 pub use modules::ModuleError;
@@ -82,9 +83,9 @@ fn parse(
     text: Arc<str>,
     header: Arc<yu_syntax::HeaderInfo>,
     env: Arc<SyntaxEnvironment>,
-) -> Result<Node, Diagnostic> {
+) -> Result<surface::Surface, Diagnostic> {
     let file = checked_file(text, header, env)?;
-    Ok(Node::new_root(file.green().clone()))
+    Ok(surface::project(&file))
 }
 
 fn checked_file(

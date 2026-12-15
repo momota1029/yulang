@@ -13,7 +13,7 @@ pub(in super::super) struct Catalog {
     imports: HashMap<String, (Node, u64, usize)>,
     // Only this nominal operation has a terminal interpreter. A local
     // declaration with the same spelling is an ordinary effect.
-    pub(super) writer: Option<usize>,
+    pub(in super::super) writer: Option<usize>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
     pub(super) ops: Vec<Signature>,
 }

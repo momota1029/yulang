@@ -41,18 +41,18 @@ pub struct Prelude {
 // Bindings, user operation IDs and VM cells are per image.
 #[derive(Default)]
 struct Bundled {
-    console: OnceLock<yu_syntax::ParsedFile>,
+    console: OnceLock<rowan::GreenNode>,
     console_schemes: OnceLock<Box<[Arc<super::script::Scheme>]>>,
-    format: OnceLock<yu_syntax::ParsedFile>,
-    junction: OnceLock<yu_syntax::ParsedFile>,
-    nondet: OnceLock<yu_syntax::ParsedFile>,
-    fold: OnceLock<yu_syntax::ParsedFile>,
-    flow: OnceLock<yu_syntax::ParsedFile>,
+    format: OnceLock<rowan::GreenNode>,
+    junction: OnceLock<rowan::GreenNode>,
+    nondet: OnceLock<rowan::GreenNode>,
+    fold: OnceLock<rowan::GreenNode>,
+    flow: OnceLock<rowan::GreenNode>,
     fold_contract: OnceLock<()>,
-    num: OnceLock<yu_syntax::ParsedFile>,
+    num: OnceLock<rowan::GreenNode>,
     num_contract: OnceLock<()>,
-    strings: OnceLock<yu_syntax::ParsedFile>,
-    config: OnceLock<yu_syntax::ParsedFile>,
+    strings: OnceLock<rowan::GreenNode>,
+    config: OnceLock<rowan::GreenNode>,
 }
 
 pub(super) enum Module {
@@ -96,7 +96,7 @@ impl Prelude {
     /// public companion globs. An empty prelude disables implicit names.
     pub fn load(text: Arc<str>) -> Result<Self, Diagnostic> {
         let header = Arc::new(scan_header(text.clone()));
-        let root = parse(text.clone(), header.clone(), Arc::default())?;
+        let root = parse(text.clone(), header.clone(), Arc::default())?.root;
         let mut exports = Scope::default();
         let mut standard_junction = false;
         let mut standard_nondet = false;
@@ -169,10 +169,14 @@ impl Prelude {
     }
 
     pub(super) fn parse(&self, text: Arc<str>) -> Result<super::Node, Diagnostic> {
+        Ok(self.surface(text)?.root)
+    }
+
+    pub(super) fn surface(&self, text: Arc<str>) -> Result<super::surface::Surface, Diagnostic> {
         let header = Arc::new(scan_header(text.clone()));
-        let root = parse(text, header, self.syntax.clone())?;
-        super::binders::exports(&root)?;
-        Ok(root)
+        let surface = parse(text, header, self.syntax.clone())?;
+        super::binders::exports(&surface.root)?;
+        Ok(surface)
     }
 
     pub(super) fn num_contract(&self) -> Result<(), Diagnostic> {
@@ -232,15 +236,11 @@ impl Prelude {
                 include_str!("../../../../../../lib/std/text/config.yu"),
             ),
         };
-        if let Some(file) = cache.get() {
-            return Ok(super::Node::new_root(file.green().clone()));
+        if let Some(green) = cache.get() {
+            return Ok(super::Node::new_root(green.clone()));
         }
-        let text: Arc<str> = source.into();
-        let header = Arc::new(scan_header(text.clone()));
-        let file = super::checked_file(text, header, self.syntax.clone())?;
-        let root = super::Node::new_root(file.green().clone());
-        super::binders::exports(&root)?;
-        cache.get_or_init(|| file);
+        let root = self.parse(source.into())?;
+        cache.get_or_init(|| root.green().into_owned());
         Ok(root)
     }
 

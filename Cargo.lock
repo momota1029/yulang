@@ -826,6 +826,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "rowan",
  "serde",
  "serde_json",
  "yu-syntax",
