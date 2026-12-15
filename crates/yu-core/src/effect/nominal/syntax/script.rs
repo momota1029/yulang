@@ -494,20 +494,27 @@ impl Prelude {
             }
             d.infer_before_initializers(&mut open, &mut deferred)?;
             d.define_group(&mut group)?;
-            d.check_root(&item, position)?;
+            d.check_root(&item, position)
+                .map_err(|e| d.locate(&item, e))?;
             if matches!(
                 item.kind(),
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression
             ) {
-                let value = d.expr(&mut Env::at(position), &item)?;
+                let value = d
+                    .expr(&mut Env::at(position), &item)
+                    .map_err(|e| d.locate(&item, e))?;
                 if let Data::Inferred(expr, _) = value {
                     d.push(expr, Event::ScalarRoot);
                 } else {
-                    let text = d.render(&value, &item, true)?;
+                    let text = d
+                        .render(&value, &item, true)
+                        .map_err(|e| d.locate(&item, e))?;
                     d.push(text, Event::Root);
                 }
             } else if let Some(link) = d.link {
-                let (name, value) = d.binding(&mut Env::at(position), &item, None)?;
+                let (name, value) = d
+                    .binding(&mut Env::at(position), &item, None)
+                    .map_err(|e| link.locate(&item, e))?;
                 initialized = true;
                 if let Some(label) = exports::public_name(&item, &name, Some(link.at(i))) {
                     public.push((label, value.clone()));

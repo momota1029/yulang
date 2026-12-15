@@ -305,7 +305,12 @@ fn child_files_load_relative_to_their_parent_and_keep_diagnostic_origins() {
     );
     fs::remove_file(&flat).unwrap();
     assert_eq!(build().unwrap().run(&mut Vec::new(), 10).unwrap(), ["42"]);
-    for code in ["pub answer = true+1", "pub answer = missing"] {
+    for code in [
+        "pub answer = true+1",
+        "pub answer = missing",
+        "my helper x y = x\npub answer = true+1",
+        "my helper x y = x\npub answer = missing",
+    ] {
         fs::write(&nested, code).unwrap();
         let err = build().err().unwrap();
         assert_eq!(err.source.as_deref(), Some(nested.as_path()));
