@@ -178,6 +178,9 @@ impl Driver<'_> {
                     )
                 };
                 let edges = x.edges.filter(|_| x.edges == y.edges);
+                let checked_start = edges
+                    .is_none()
+                    .then(|| select(x.index_start(), y.index_start()));
                 let [a, flag, b] = x.fields();
                 let [c, other, d] = y.fields();
                 Ok(Data::Range(flow::Range {
@@ -185,6 +188,7 @@ impl Driver<'_> {
                     start: select(a, c),
                     bounded: Some(select(flag, other)),
                     end: Some(select(b, d)),
+                    checked_start: checked_start.map(|expr| self.slot(expr)),
                 }))
             }
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),

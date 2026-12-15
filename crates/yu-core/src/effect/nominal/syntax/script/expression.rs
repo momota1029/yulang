@@ -319,6 +319,7 @@ impl Driver<'_> {
                 end
             };
             return Ok(Data::Range(flow::Range {
+                checked_start: None,
                 edges: Some([
                     flow::Edge::Included,
                     if op == Infix::HalfOpen {
@@ -702,6 +703,7 @@ impl Driver<'_> {
                         _ => return Err(unsupported(t)),
                     };
                     Data::Range(flow::Range {
+                        checked_start: None,
                         edges: Some([first, flow::Edge::Unbounded]),
                         start,
                         end: None,

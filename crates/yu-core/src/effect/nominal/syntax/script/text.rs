@@ -548,7 +548,7 @@ impl Driver<'_> {
         range: flow::Range,
         site: &Node,
     ) -> Check<[usize; 3]> {
-        let start = self.slot(range.start);
+        let start = self.slot(range.index_start());
         let stop = match (range.end, range.bounded) {
             (Some(last), None) => flow::increment(last),
             (end, bounded) => {

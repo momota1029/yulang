@@ -152,6 +152,9 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   `1..<3` と `1..2` は同じ走査列だが、後者は終点が `bound::excluded` の腕に入らない。
   `join` と `repeat` は出力を一つのバッファに書き、途中の文字列の連結を繰り返さない。
   空白の判定単位は `main:crates/evidence-vm/src/runtime.rs` の `char_is_whitespace`。
+  同じ出典の `range_start_bound` と `range_end_bound` は、文字列を読み書きする際に
+  端点の値を添字として検査してから 1 を足す。従って `0..<0` は空区間、
+  `0..(-1)` は範囲外になる。整数の走査にこの制約は課さない。
   Rust の書記素処理、端点の変換、入れ子の構成子の照合は §8 の定理の範囲外。
   公開した構造体の型注釈も定義元のモジュールで解決する。例えば
   [time の宣言](../../lib/std/time.yu)の中の `instant` と

@@ -435,6 +435,9 @@ fn relocate_range(
     map: &mut impl FnMut(Source) -> usize,
 ) -> Check<()> {
     relocate_expr(&mut r.start, site, map)?;
+    if let Some(checked) = &mut r.checked_start {
+        *checked = map(Source::Cell(*checked));
+    }
     if let Some(flag) = &mut r.bounded {
         relocate_expr(flag, site, map)?;
     }

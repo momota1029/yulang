@@ -746,3 +746,30 @@ our right (s:str) = s.trim_end
         ("ab".repeat 5000).len, std::text::str::repeat "x" -2, " \tx ".trim_start, " x \r\n".trim_end)"#).0,
         [r#"(false, true, "x--y", "", 10000, "", "x ", " x")"#]);
 }
+
+#[test]
+fn string_ranges_validate_original_payloads_before_shifting() {
+    for range in [
+        "0..(-1)",
+        "(-1)<..",
+        "std::data::range::exclusive (-1) 1",
+        "if true: 0..(-1) else: 0..<0",
+    ] {
+        for op in ["std::text::str::index_range $doc r", "&doc[r] = \"x\""] {
+            let source = format!("my $doc = \"abc\"\nmy r = {range}\n{op}");
+            assert!(
+                matches!(
+                    compile(&source).unwrap().run(&mut vec![], 64),
+                    Err(RunError::Abort(_))
+                ),
+                "{source}"
+            );
+        }
+    }
+    let source = r#"my $doc = "abc"
+my r = if false: 0..(-1) else: 0..<0
+std::text::str::index_range $doc r
+&doc[r] = "x"
+$doc"#;
+    assert_eq!(run(source).0, [r#""""#, "()", r#""xabc""#]);
+}

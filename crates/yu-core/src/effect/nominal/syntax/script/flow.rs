@@ -88,6 +88,9 @@ pub(super) enum Edge {
 #[derive(Clone)]
 pub(super) struct Range {
     pub edges: Option<[Edge; 2]>,
+    // When branches have different edge kinds, preserve the selected
+    // index check separately from the unrestricted integer loop cursor.
+    pub checked_start: Option<usize>,
     pub start: Expr,
     pub end: Option<Expr>,
     // A range received from a handler can be bounded on one shot and
@@ -96,6 +99,40 @@ pub(super) struct Range {
 }
 
 impl Range {
+    // Y2 range_start_bound and range_end_bound check the payload
+    // before applying +1. A normalized zero can hide a negative input
+    // in either (-1)<.. or 0..(-1), but is correct for 0..<0.
+    pub(super) fn index_start(&self) -> Expr {
+        if let Some(slot) = self.checked_start {
+            return Expr::Read(slot + 1);
+        }
+        let mut start = self.start.clone();
+        let Some([left, right]) = self.edges else {
+            return start;
+        };
+        let checked = |value: &Expr, minimum: i32, result: Expr| {
+            let test = Expr::Binary(
+                Op::Less,
+                Box::new(value.clone()),
+                Box::new(Expr::Literal(Value::Num(minimum.into()))),
+            );
+            Expr::Branch(
+                Box::new(test),
+                Box::new(Expr::Literal(Value::Num((-1).into()))),
+                Box::new(result),
+            )
+        };
+        if left == Edge::Excluded {
+            start = checked(&self.start, 1, start);
+        }
+        if right == Edge::Included
+            && let Some(end) = &self.end
+        {
+            start = checked(end, 0, start);
+        }
+        start
+    }
+
     pub(super) fn fields(self) -> [Expr; 3] {
         let flag = self
             .bounded
@@ -163,6 +200,7 @@ impl Driver<'_> {
         let (left, start) = bound(first, true)?;
         let (right, end) = bound(last, false)?;
         Ok(Data::Range(Range {
+            checked_start: None,
             edges: Some([left, right]),
             start: start.unwrap_or_else(|| Expr::Literal(Value::Num(0.into()))),
             end,
@@ -417,6 +455,7 @@ impl Driver<'_> {
                 };
                 (
                     Range {
+                        checked_start: None,
                         edges: None,
                         start: Expr::Literal(Value::Num(0.into())),
                         end: Some(self.list_end(first)),

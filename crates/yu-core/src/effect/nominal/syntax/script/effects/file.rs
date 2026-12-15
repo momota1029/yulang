@@ -64,6 +64,7 @@ impl Driver<'_> {
     pub(super) fn range_template(&mut self) -> Data {
         let mut port = |b| Expr::Read(1 + self.transfer_cell(Expr::Literal(Self::filler(b))));
         Data::Range(flow::Range {
+            checked_start: None,
             edges: None,
             start: port(Base::Int),
             bounded: Some(port(Base::Bool)),
@@ -80,6 +81,8 @@ impl Driver<'_> {
         let [start, flag, end] = self.range_fields(r);
         Data::Range(flow::Range {
             edges,
+            // The VM packet has three fields, matching range_template.
+            checked_start: None,
             start,
             bounded: Some(flag),
             end: Some(end),
