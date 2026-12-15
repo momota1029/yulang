@@ -167,21 +167,6 @@ impl<'lib> Source<'_, 'lib> {
         }
         let first = case.block.children().find(|n| n.kind() == K::CaseArm)?;
         let head = first.first_child()?.first_child()?;
-        if head.kind() == K::IdentifierPattern
-            && !super::super::super::patterns::nested_arms(&case.block)
-            && (head
-                .next_sibling()
-                .is_some_and(|n| n.kind() == K::PatternPathTail)
-                || self
-                    .d
-                    .types_at(&head)
-                    .resolve(&head, None)
-                    .ok()
-                    .flatten()
-                    .is_some())
-        {
-            return self.enum_case(&case.block, &case.subject, now);
-        }
         if head.kind() == K::ListPattern {
             let split = effects::QueueCase::read(&case.block)
                 .map_err(|e| {

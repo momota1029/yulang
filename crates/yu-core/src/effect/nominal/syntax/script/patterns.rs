@@ -46,6 +46,15 @@ impl Match {
 }
 
 impl Driver<'_> {
+    // A bare unary name in payload position can shadow the constructor
+    // (as in `result::err err`). A bare nullary name is still a test.
+    pub(super) fn payload_binder(&self, pat: &Node) -> Option<String> {
+        let head = one(pat, K::IdentifierPattern).ok()?;
+        let types = self.types_at(&head);
+        let key = types.resolve(&head, None).ok()??;
+        types.unary(key).then(|| identifier(&head).ok()).flatten()
+    }
+
     // A constructor inside a product uses the same declaration identity
     // as a top-level nominal pattern, including imported short names.
     pub(super) fn nested_constructor(&self, pat: &Node) -> Check<Option<(Tag, Option<Node>)>> {
@@ -190,6 +199,9 @@ impl Driver<'_> {
                                 let Some(child) = nested else {
                                     break;
                                 };
+                                if self.payload_binder(&child).is_some() {
+                                    break;
+                                }
                                 parents.push(actual);
                                 pattern = child;
                                 value = arg;
@@ -269,6 +281,15 @@ impl Driver<'_> {
         {
             let matched = self.same_constructor(&tag, actual, pat)?;
             if matched && let (Some(arg), Some(payload)) = (pattern, value) {
+                if let Some(name) = self.payload_binder(&arg) {
+                    return Ok(Match {
+                        test: bit(true),
+                        bindings: BTreeMap::from([(name, payload.as_ref().clone())]),
+                        total: true,
+                        optional: vec![],
+                        missing: false,
+                    });
+                }
                 return self.match_pattern(env, payload, &arg);
             }
             return Ok(Match {

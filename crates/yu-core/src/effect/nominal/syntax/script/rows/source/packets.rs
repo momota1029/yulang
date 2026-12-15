@@ -216,7 +216,11 @@ impl Source<'_, '_> {
                 } else {
                     self.fixed_payload(&types.fixed_types(key)?, true)?
                 };
-                self.part(&pattern, item, item, frame)?;
+                if let Some(name) = self.d.payload_binder(&pattern) {
+                    self.bind_payload(frame, name, item, &pattern)?;
+                } else {
+                    self.part(&pattern, item, item, frame)?;
+                }
             }
             return Some(false);
         }

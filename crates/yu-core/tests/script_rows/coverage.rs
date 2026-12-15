@@ -219,3 +219,17 @@ fn tuple_payloads_and_guards_are_checked_under_their_own_tag() {
     gap(&format!("{prefix} (_, just n) if n -> 1, (_,nil) -> 3"));
     gap(&format!("{prefix} (_, just n) -> 1"));
 }
+
+#[test]
+fn a_top_level_enum_uses_the_same_payload_paths_as_a_product() {
+    let src = r#"our tail (s:str) = case s.split_once " ":
+    just (_, part) -> part
+    nil -> "none"
+(tail "a b", tail "x")"#;
+    check(src, &[("tail", "str -> str")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"("b", "none")"#]
+    );
+    gap("our f t = case t: just (_,true) -> 1, nil -> 0");
+}

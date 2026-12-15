@@ -28,7 +28,9 @@ pub(super) fn tests(
         path.push(Field::Tag(key.owner));
         row.push(Test::new(path, Some(discriminator)));
         path.pop();
-        if let Some(child) = payload {
+        if let Some(child) = payload
+            && d.payload_binder(&child).is_none()
+        {
             path.push(Field::Payload(key.tag));
             let covered = tests(d, &child, path, row)?;
             path.pop();
