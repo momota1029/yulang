@@ -81,6 +81,7 @@ impl Driver<'_> {
                 let value = match rule.output? {
                     Output::Direct(Column::Fixed(b)) => atom(b),
                     Output::Direct(Column::Parameter(i)) => format!("(.var (.input {i}))"),
+                    Output::Nominal(id) => owner(id, Vec::new()),
                     Output::Child(j) => format!("(.var (.child {j} 0))"),
                 };
                 let mut conditions = Vec::new();
@@ -118,7 +119,11 @@ impl Driver<'_> {
                         equations.push(format!("shared {} 0 {j} 0", c.group));
                     }
                     if let Some(b) = c.upper {
-                        equations.push(format!("(.var (.child {j} 0),{})", atom(b)));
+                        let cap = match b {
+                            Upper::Scalar(b) => atom(b),
+                            Upper::Nominal(id) => owner(id, Vec::new()),
+                        };
+                        equations.push(format!("(.var (.child {j} 0),{cap})"));
                     }
                 }
                 let slots = rule.rows.iter().map(slot).collect::<Vec<_>>();

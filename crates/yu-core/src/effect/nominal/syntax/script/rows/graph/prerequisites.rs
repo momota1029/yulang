@@ -3,7 +3,7 @@
 //! A joined receiver with another independent source cannot use its evidence.
 use super::*;
 use attached::{
-    Need, PremiseKey, Row, Selection,
+    Need, PremiseKey, Row, Selection, Upper,
     evidence::{Answer, Found, InputKey, Inputs, ValueOf},
 };
 
@@ -90,15 +90,20 @@ impl Graph {
             };
             // A direct parameter and at most one other, distinct
             // parameter strictly decrease the nominal head (§6.3).
-            let upper = self.ports[item]
-                .upper
-                .map(|b| {
-                    b.scalars
-                        .sole_atom()
-                        .filter(|_| !b.unit && !b.range)
-                        .ok_or_else(|| mismatch(&body.expr))
-                })
-                .transpose()?;
+            let upper = if let Some((id, 0)) = self.nominal(item) {
+                Some(Upper::Nominal(id))
+            } else {
+                self.ports[item]
+                    .upper
+                    .map(|b| {
+                        b.scalars
+                            .sole_atom()
+                            .filter(|_| !b.unit && !b.range)
+                            .ok_or_else(|| mismatch(&body.expr))
+                    })
+                    .transpose()?
+                    .map(Upper::Scalar)
+            };
             let mut row_upper = vec![None; role.rows.len()];
             for &(slot, _) in &selector.rows {
                 if body.projected.is_empty() {
@@ -123,7 +128,7 @@ impl Graph {
         params: &[Id],
         body: &attached::Body,
         boundary: Id,
-    ) -> Vec<Id> {
+    ) -> Option<Vec<Id>> {
         let needs = &body.needs;
         let mut outputs = Vec::new();
         for (j, need) in needs.iter().enumerate() {
@@ -131,7 +136,8 @@ impl Graph {
                 outputs[need.group]
             } else {
                 match need.upper {
-                    Some(b) if body.output != attached::Output::Child(j) => {
+                    Some(Upper::Nominal(id)) => self.nominal_output(id, true)?,
+                    Some(Upper::Scalar(b)) if body.output != attached::Output::Child(j) => {
                         self.literal(Bound::scalar(b))
                     }
                     _ => self.rigid(boundary),
@@ -172,7 +178,7 @@ impl Graph {
                 },
             ));
         }
-        outputs
+        Some(outputs)
     }
 
     pub(in super::super) fn covered(&self, result: Id, allowed: &[(usize, usize)]) -> bool {

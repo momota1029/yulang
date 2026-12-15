@@ -33,6 +33,27 @@ impl Dependency {
     }
 }
 
+// The projection graph outlives individual calls. Snapshot the layouts
+// after registration and refresh them if inferred premises changed.
+impl Catalog {
+    pub(in super::super) fn index_outputs(&mut self) {
+        if self.bodies.iter().any(|b| {
+            matches!(b.output, Output::Nominal(_))
+                || b.needs
+                    .iter()
+                    .any(|n| matches!(n.upper, Some(Upper::Nominal(_))))
+        }) {
+            self.outputs = Some(Rc::new(
+                self.layouts
+                    .iter()
+                    .filter(|(_, layout)| layout.arity == 0)
+                    .map(|(name, layout)| (layout.id, (name.as_str().into(), layout.clone())))
+                    .collect(),
+            ));
+        }
+    }
+}
+
 // Collect all members before publishing any new dictionary. Every
 // member is checked again with the shared conjunction as its context.
 impl Driver<'_> {
@@ -188,6 +209,7 @@ impl Driver<'_> {
             }
         }
 
+        let mut changed = false;
         for ((ids, owner, key), needs) in groups.into_iter().zip(updates) {
             if needs == self.attached.bodies[ids[0]].needs.as_ref() {
                 continue;
@@ -200,12 +222,16 @@ impl Driver<'_> {
                 .unwrap()
                 .as_mut()
                 .unwrap();
+            changed = true;
             rule.needs = needs.clone();
             for id in ids {
                 Rc::get_mut(&mut self.attached.bodies[id])
                     .expect("before method checking")
                     .needs = needs.clone();
             }
+        }
+        if changed {
+            self.attached.index_outputs();
         }
         Ok(())
     }

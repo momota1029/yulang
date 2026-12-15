@@ -29,6 +29,7 @@ impl Graph {
         };
         let value = match actual {
             ValueOf::Fixed(b) => atom(b),
+            ValueOf::Nominal(id) => owner(id, Vec::new()),
             ValueOf::Input(i) => {
                 let Some(value) = self.ground(i) else {
                     return;

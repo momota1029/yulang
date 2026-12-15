@@ -29,6 +29,14 @@ impl Catalog {
     }
 }
 
+// Concrete where outputs are caps. Only numeric atoms admit a
+// nontrivial widening here. Nominal identities never compare by shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum Upper {
+    Scalar(Base),
+    Nominal(usize),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in super::super) struct Need {
     pub param: usize,
@@ -36,7 +44,7 @@ pub(in super::super) struct Need {
     pub key: PremiseKey,
     // Constants bound the actual outputs. Repeated variables alone
     // identify the outputs of separate premises.
-    pub upper: Option<Base>,
+    pub upper: Option<Upper>,
     pub row_upper: Vec<Option<Arc<[rows::Operation]>>>,
     // Value and row outputs are independent equivalence classes.
     pub group: usize,
@@ -267,9 +275,14 @@ impl Conditions {
             }
             let t = one(&arg, K::TypeExpression)?;
             if role.output.as_ref() == Some(&label) {
+                if let Some(id) = catalog.nominal_key(&t)? {
+                    meet_value(&mut self.needs[index].upper, Upper::Nominal(id))
+                        .ok_or_else(|| mismatch(&arg))?;
+                    continue;
+                }
                 match result_type(&catalog.aliases, &t)? {
                     ResultType::Atom(base) => {
-                        meet_value(&mut self.needs[index].upper, base)
+                        meet_value(&mut self.needs[index].upper, Upper::Scalar(base))
                             .ok_or_else(|| mismatch(&arg))?;
                     }
                     ResultType::Param(v) => {
@@ -330,10 +343,11 @@ pub(super) fn merge(needs: &mut Vec<Need>, mut new: Need, site: &Node) -> Check<
     Ok(())
 }
 
-fn meet_value(slot: &mut Option<Base>, bound: Base) -> Option<()> {
-    *slot = Some(match *slot {
-        Some(a) if a.below(bound) => a,
-        Some(a) if !bound.below(a) => return None,
+fn meet_value(slot: &mut Option<Upper>, bound: Upper) -> Option<()> {
+    *slot = Some(match (*slot, bound) {
+        (Some(Upper::Scalar(a)), Upper::Scalar(b)) if a.below(b) => Upper::Scalar(a),
+        (Some(Upper::Scalar(a)), Upper::Scalar(b)) if b.below(a) => bound,
+        (Some(a), b) if a != b => return None,
         _ => bound,
     });
     Some(())

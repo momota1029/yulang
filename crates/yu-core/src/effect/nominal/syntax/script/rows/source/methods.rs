@@ -14,7 +14,20 @@ impl Driver<'_> {
         }
         let (g, _, now, out) = self.method_graph(body, None)?;
         let expr = &body.expr;
-        if !g.leaf(out)
+        let nominal = |id| {
+            g.declared_owner(out)
+                .and_then(|name| self.attached.layouts.get(name))
+                .is_some_and(|layout| layout.id == id)
+        };
+        let shape_ok = match body.output {
+            Output::Nominal(id) => nominal(id),
+            Output::Child(j) => match body.needs[j].upper {
+                Some(attached::Upper::Nominal(id)) => nominal(id),
+                _ => g.leaf(out),
+            },
+            _ => g.leaf(out),
+        };
+        if !shape_ok
             || g.selection_error.is_some()
             || !g.elements.is_empty()
             || !g.covered(now, &body.projected)
@@ -88,7 +101,9 @@ impl Driver<'_> {
                 // method-local type is exported through a generalized scheme.
                 let boundary = g.port();
                 let parameters: Vec<_> = (0..layout.arity).map(|_| g.rigid(boundary)).collect();
-                let children = g.assume(&parameters, body, boundary);
+                let children = g
+                    .assume(&parameters, body, boundary)
+                    .ok_or_else(|| unsupported(&body.expr))?;
                 let tuple = g.port();
                 g.product(
                     tuple,
@@ -154,6 +169,12 @@ impl Driver<'_> {
             Output::Direct(Column::Parameter(i)) => g.flow(out, parameters[i]),
             Output::Direct(Column::Fixed(base)) => g.require(out, Bound::scalar(base)),
             Output::Child(j) => g.flow(out, children[j]),
+            Output::Nominal(id) => {
+                let target = g
+                    .nominal_output(id, false)
+                    .ok_or_else(|| unsupported(expr))?;
+                g.flow(out, target);
+            }
         }
         let solved = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if let Some(e) = schedule.invalid.or(schedule.missing) {

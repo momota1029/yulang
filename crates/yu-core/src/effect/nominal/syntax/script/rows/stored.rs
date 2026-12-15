@@ -77,7 +77,12 @@ impl Store {
 
     // Include unused declarations and closed roots. A consumer may
     // constrain a producer that was visited much earlier in the file.
-    pub(in super::super) fn finish(&mut self, site: &Node, public: &exports::Public) -> Check<()> {
+    pub(in super::super) fn finish(
+        &mut self,
+        site: &Node,
+        public: &exports::Public,
+        catalog: &attached::Catalog,
+    ) -> Check<()> {
         if self.uses.is_empty() {
             return Ok(());
         }
@@ -85,7 +90,7 @@ impl Store {
             .iter()
             .filter_map(|(_, v)| v.as_ref().map(Arc::as_ptr))
             .collect();
-        let mut g = Graph::default();
+        let mut g = Graph::with_outputs(catalog);
         let mut exports = Vec::new();
         let mut weak_ops = Vec::new();
         let mut weak_elements = Vec::new();

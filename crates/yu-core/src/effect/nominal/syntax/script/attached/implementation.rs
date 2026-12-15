@@ -285,7 +285,6 @@ impl Catalog {
         }
         let conditions =
             conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head)?;
-        let needs: Arc<[Need]> = conditions.needs.into();
         let role = self
             .roles
             .get(&name)
@@ -295,16 +294,10 @@ impl Catalog {
         } else {
             InputKey::Fixed(primitive(&self.aliases, &input)?)
         };
-        let ((out, rows), members) = role.answers(
-            &self.aliases,
-            effects,
-            head,
-            statements,
-            named,
-            &conditions.rows,
-        )?;
-        let out = out.ok_or_else(|| unsupported(head))?;
-        let output = projection(out, vars, &conditions.values, head)?;
+        let ((out, rows), members) =
+            role.answers(self, effects, head, statements, named, (vars, &conditions))?;
+        let needs: Arc<[Need]> = conditions.needs.into();
+        let output = out.ok_or_else(|| unsupported(head))?;
         let mut bodies = HashMap::new();
         for (pat, rhs) in members {
             let [this, method, arg] = children(
@@ -330,7 +323,12 @@ impl Catalog {
                 .ok()
                 .filter(|[base, _]| identifier(base).is_ok_and(|n| n == receiver));
             let mut direct = None;
-            if let Some([_, field]) = projection {
+            // The direct projection shortcut only knows scalar and
+            // parameter columns. Check structural results in the same
+            // graph as every other method body.
+            if let Some([_, field]) = projection
+                && let Output::Direct(_) = output
+            {
                 let name = identifier(&field)?;
                 let ty = fields
                     .types
@@ -396,17 +394,17 @@ impl Catalog {
 impl Role {
     fn answers(
         &self,
-        aliases: &super::super::super::aliases::Aliases,
+        catalog: &Catalog,
         effects: &effects::Catalog,
         head: &Node,
         statements: impl Iterator<Item = Node>,
         named: Option<Node>,
-        projections: &HashMap<String, Row>,
-    ) -> Check<roles::Members<(Option<ResultType>, Vec<Row>)>> {
+        (vars, conditions): (&HashMap<String, usize>, &conditions::Conditions),
+    ) -> Check<roles::Members<(Option<Output>, Vec<Row>)>> {
         let (mut outputs, members) = roles::declarations(statements)?;
         let rows = self
             .signature
-            .bind_rows(effects, head, &mut outputs, projections)?;
+            .bind_rows(effects, head, &mut outputs, &conditions.rows)?;
         let Some(output) = &self.signature.output else {
             if let Some(extra) = outputs.first().or(named.as_ref()) {
                 return Err(error(extra, Cause::Unknown(identifier(extra)?)));
@@ -428,12 +426,22 @@ impl Role {
             if &label != output {
                 return Err(error(&ty, Cause::Unknown(label)));
             }
-            result_type(aliases, &one(&ty, K::TypeExpression)?)?
+            let ty = one(&ty, K::TypeExpression)?;
+            if let Some(id) = catalog.nominal_key(&ty)? {
+                Output::Nominal(id)
+            } else {
+                projection(
+                    result_type(&catalog.aliases, &ty)?,
+                    vars,
+                    &conditions.values,
+                    head,
+                )?
+            }
         } else {
-            ResultType::Atom(
+            Output::Direct(Column::Fixed(
                 self.default
                     .ok_or_else(|| error(head, Cause::Unknown(output.clone())))?,
-            )
+            ))
         };
         Ok(((Some(out), rows), members))
     }
@@ -454,19 +462,11 @@ impl Catalog {
         }
         let conditions =
             conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head)?;
+        let role_name = identifier(head)?;
+        let role = &self.roles[&role_name];
+        let ((output, rows), members) =
+            role.answers(self, effects, head, statements, named, (vars, &conditions))?;
         let needs: Arc<[Need]> = conditions.needs.into();
-        let role = self.roles.get_mut(&identifier(head)?).unwrap();
-        let ((out, rows), members) = role.answers(
-            &self.aliases,
-            effects,
-            head,
-            statements,
-            named,
-            &conditions.rows,
-        )?;
-        let output = out
-            .map(|ty| projection(ty, vars, &conditions.values, head))
-            .transpose()?;
         let mut methods: Vec<(MemberSite, usize)> = Vec::new();
         for (pat, rhs) in members {
             let [this, method] = children(&pat, [K::IdentifierPattern, K::PatternFieldTail])?;
@@ -533,6 +533,7 @@ impl Catalog {
                     rows: rows.clone(),
                 }));
         }
+        let role = self.roles.get_mut(&role_name).unwrap();
         Arc::make_mut(&mut role.signature)
             .unary
             .as_mut()

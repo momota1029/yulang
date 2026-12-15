@@ -261,6 +261,9 @@ pub(super) fn closed_field(d: &Driver<'_>, g: &mut Graph, ty: &Node, provided: b
     let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) else {
         let field = g.port();
         annotate_value(d, g, field, ty, provided)?;
+        if provided {
+            g.supply_field(field);
+        }
         return Some(field);
     };
     let result = one(&arrow, K::TypeExpression).ok()?;

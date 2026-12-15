@@ -22,7 +22,7 @@ impl Graph {
                     pending: Vec::new(),
                 })
             }),
-            ..Self::default()
+            ..Self::with_outputs(&d.attached)
         }
     }
 

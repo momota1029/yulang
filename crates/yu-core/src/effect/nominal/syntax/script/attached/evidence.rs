@@ -6,6 +6,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Output {
     Direct(Column),
+    Nominal(usize),
     Child(usize),
 }
 
@@ -43,6 +44,7 @@ impl Row {
 pub(in super::super) enum ValueOf<T> {
     Fixed(Base),
     Input(T),
+    Nominal(usize),
 }
 
 #[derive(Clone)]
@@ -95,6 +97,7 @@ impl Signature {
         let instance = self.unary_instance(&ReceiverKey::Scalar(base))?;
         let value = match instance.output {
             Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
+            Some(Output::Nominal(id)) => Some(ValueOf::Nominal(id)),
             None => None,
             _ => return Err(Selection::Conflict),
         };
@@ -118,10 +121,18 @@ impl<'a, T: Copy> Frame<'a, T> {
     // Discharge each edge exactly once, including caps on cached children.
     fn accept(&mut self, env: &impl Inputs<T>, answer: Answer<T>) -> Result<(), Selection> {
         let need = &self.rule.needs[self.children.len()];
-        if let Some(upper) = need.upper {
+        if let Some(Upper::Nominal(id)) = need.upper {
+            agree(
+                env,
+                answer.value.ok_or(Selection::Conflict)?,
+                ValueOf::Nominal(id),
+            )?;
+        }
+        if let Some(Upper::Scalar(upper)) = need.upper {
             let actual = match answer.value.ok_or(Selection::Conflict)? {
                 ValueOf::Fixed(b) => b,
                 ValueOf::Input(t) => env.atom(t)?,
+                ValueOf::Nominal(_) => return Err(Selection::Conflict),
             };
             if !actual.below(upper) {
                 return Err(Selection::Conflict);
@@ -154,6 +165,7 @@ impl<'a, T: Copy> Frame<'a, T> {
     fn finish(&self, env: &impl Inputs<T>) -> Result<Answer<T>, Selection> {
         let value = match self.rule.output {
             Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
+            Some(Output::Nominal(id)) => Some(ValueOf::Nominal(id)),
             Some(Output::Direct(Column::Parameter(i))) => {
                 Some(ValueOf::Input(env.parameter(self.input, i)?))
             }
@@ -279,7 +291,7 @@ pub(super) fn agree<T: Copy>(
     a: ValueOf<T>,
     b: ValueOf<T>,
 ) -> Result<(), Selection> {
-    use ValueOf::{Fixed, Input};
+    use ValueOf::{Fixed, Input, Nominal};
     if let (Fixed(left), Fixed(right)) = (a, b) {
         return (left == right).then_some(()).ok_or(Selection::Conflict);
     }
@@ -287,6 +299,18 @@ pub(super) fn agree<T: Copy>(
     let mut seen = HashSet::new();
     while let Some((a, b)) = todo.pop() {
         let atoms = match (a, b) {
+            (Nominal(a), Nominal(b)) if a == b => continue,
+            (Nominal(id), Input(t)) | (Input(t), Nominal(id)) => {
+                match env.nominal(t) {
+                    Some((other, 0)) if other == id => continue,
+                    None => {
+                        env.atom(t)?;
+                    }
+                    _ => (),
+                }
+                return Err(Selection::Conflict);
+            }
+            (Nominal(_), _) | (_, Nominal(_)) => return Err(Selection::Conflict),
             (Fixed(a), Fixed(b)) => (a, b),
             (Fixed(b), Input(t)) | (Input(t), Fixed(b)) => (env.atom(t)?, b),
             (Input(t), Input(u)) => {

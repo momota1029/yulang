@@ -105,6 +105,7 @@ pub(super) struct Graph {
     // argument tuple consists of closed nominal types has no scalar,
     // list center, row or free parameter to instantiate.
     closed_nominals: HashSet<Id>,
+    outputs: Option<attached::OutputLayouts>,
     enum_sites: HashMap<Id, bool>,
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
@@ -960,6 +961,14 @@ impl Graph {
         self.variants.insert(id, (head, item));
         self.enum_sites.insert(id, provided);
         id
+    }
+
+    // Reading a stored field supplies a value of the declared nominal
+    // type. Its producer was checked when the record was constructed.
+    pub(super) fn supply_field(&mut self, id: Id) {
+        if let Some(site) = self.enum_sites.get_mut(&id) {
+            *site = true;
+        }
     }
 
     pub fn annotate_variant(&mut self, id: Id, head: Head, item: Id) {

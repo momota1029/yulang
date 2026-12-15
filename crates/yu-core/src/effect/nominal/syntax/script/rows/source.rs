@@ -35,7 +35,7 @@ impl Driver<'_> {
         ty: &Node,
         site: &Node,
     ) -> Check<()> {
-        let mut graph = Graph::default();
+        let mut graph = Graph::with_outputs(&self.attached);
         let callee = scheme.instantiate(&mut graph);
         let input = cb
             .input

@@ -16,7 +16,7 @@ mod equality;
 mod variants;
 pub(super) use equality::EqualityBody;
 pub(super) mod evidence;
-pub(super) use conditions::{Need, PremiseKey};
+pub(super) use conditions::{Need, PremiseKey, Upper};
 pub(super) use contract::Contract;
 pub(super) use evidence::{InputKey, Output, Row};
 mod fold;
@@ -32,8 +32,13 @@ pub(in super::super) use arithmetic::operator_contract;
 pub(super) use fold::Item;
 pub(in super::super) use fold::fold_contract;
 
+// One shared index for the solver. Layouts contain declaration IDs only,
+// so a role returning its own receiver does not create an Arc cycle.
+pub(super) type OutputLayouts = Rc<HashMap<usize, (Arc<str>, Arc<Layout>)>>;
+
 #[derive(Default)]
 pub(super) struct Catalog {
+    pub outputs: Option<OutputLayouts>,
     pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
     pub bodies: Vec<Rc<Body>>,

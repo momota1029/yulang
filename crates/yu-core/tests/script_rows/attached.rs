@@ -765,3 +765,141 @@ fn a_large_closed_tree_keeps_its_entire_public_type() {
     }
     check(&source, &[("doc", &format!("() -> {ty}"))]);
 }
+
+#[test]
+fn a_selected_associated_struct_can_be_the_next_receiver() {
+    let src = "struct tag {text:str}
+struct token {v:str}
+struct wrap 'a {x:'a}
+role Render 'self 'key:
+    type out
+    our self.render: 'key -> out
+impl Render token int:
+    type out=tag
+    our t.render _ = tag {text:t.v}
+impl Render (wrap 'a) int:
+    type out=tag
+    our t.render n = t.x.render n
+role Name 'a:
+    type result
+    our a.name: result
+impl Name tag:
+    type result=str
+    our t.name=t.text
+our run x = (wrap {x:token {v:x}}).render 1
+our get x = (run x).name
+get \"abc\"";
+    let lib = Prelude::standard().unwrap();
+    for program in [
+        src.to_owned(),
+        src.replace(") int:", ") int where Render('a,int,out=tag):"),
+        src.replace(
+            ") int:\n    type out=tag",
+            ") int where Render('a,int,out='b):\n    type out='b",
+        ),
+    ] {
+        check(&program, &[("run", "str -> tag"), ("get", "str -> str")]);
+        assert_eq!(
+            compile(&program).run(&mut Vec::new(), 128).unwrap(),
+            ["\"abc\""]
+        );
+    }
+    // Do not let the downstream Name method reject a wrong child for us.
+    let src = src.split("role Name").next().unwrap();
+    for program in [
+        src.to_owned(),
+        src.replace(") int:", ") int where Render('a,int,out=tag):"),
+    ] {
+        let wrong = program
+            .replacen("out=tag", "out=alien", 1)
+            .replace("tag {text:t.v}", "alien {text:t.v}");
+        let bad = format!(
+            "struct alien {{text:str}}\n{wrong}our run x = (wrap {{x:token {{v:x}}}}).render 1\nrun \"abc\""
+        );
+        assert_eq!(
+            lib.compile_script(bad.into()).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn a_nominal_output_checks_the_open_body_even_for_a_direct_field() {
+    let source = "struct tag {text:str}
+struct token {v:tag}
+role Render 'self 'key:
+    type out
+    our self.render: 'key -> out
+impl Render token int:
+    type out=tag
+    our t.render _ = t.v";
+    let lib = Prelude::standard().unwrap();
+    for rhs in ["t.v", "{ t.v }"] {
+        let source = source.replace("= t.v", &format!("= {rhs}"));
+        let program = format!(
+            "{source}\nour run x = (token {{v:tag {{text:x}}}}).render 1\n(run \"abc\").text"
+        );
+        check(&program, &[("run", "str -> tag")]);
+        assert_eq!(
+            compile(&program).run(&mut Vec::new(), 128).unwrap(),
+            ["\"abc\""]
+        );
+        let wrong = format!(
+            "struct other {{text:str}}\n{}",
+            source.replace("v:tag", "v:other")
+        );
+        assert_eq!(
+            lib.compile_script(wrong.into()).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn scalar_and_keyed_dictionaries_preserve_nominal_results() {
+    let src = "struct tag {text:str}
+role Label 't:
+    type out
+    our t.label: out
+impl Label str:
+    type out=tag
+    our s.label=tag {text:s}
+our tag_of x = x.label
+our marked () = tag_of \"a\"
+marked().text";
+    check(
+        src,
+        &[
+            ("tag_of", "'a -> 'b where 'a: Label(out = 'b)"),
+            ("marked", "() -> tag"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["\"a\""]);
+    let src = format!(
+        "struct tag {{text:str}}\n{}\nour html () = marked (prefix {{mark:\"+\"}})\nhtml().text",
+        COMMAND
+            .replace("type repr = str", "type repr = tag")
+            .replace(
+                "b.mark + req.format.mark + req.value",
+                "tag {text:b.mark + req.format.mark + req.value}"
+            )
+    );
+    check(
+        &src,
+        &[
+            (
+                "render",
+                "'a -> command 'b -> ['e] 'c where 'a: Render('b, repr = 'c, effects = 'e)",
+            ),
+            (
+                "marked",
+                "'a -> ['e] 'b where 'a: Render(upper, repr = 'b, effects = 'e)",
+            ),
+            ("html", "() -> tag"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["\"+*yes\""]
+    );
+}

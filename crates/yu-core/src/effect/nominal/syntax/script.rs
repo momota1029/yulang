@@ -427,6 +427,7 @@ impl Prelude {
         for item in implementations {
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
         }
+        d.attached.index_outputs();
         d.infer_equalities()?;
         let mut group = Vec::new();
         let mut public = Vec::new();
@@ -553,7 +554,7 @@ impl Prelude {
                 (label, scheme)
             })
             .collect();
-        d.stored.finish(&root, &public)?;
+        d.stored.finish(&root, &public, &d.attached)?;
         let slots: Vec<_> = (0..d.cells.len()).map(Binding::Value).collect();
         let f = Function {
             bindings: d.cells,

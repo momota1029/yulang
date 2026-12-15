@@ -4,6 +4,25 @@ use super::*;
 use crate::effect::nominal::syntax::script::attached::{Column, Layout as Receiver};
 
 impl Graph {
+    pub(in super::super) fn with_outputs(catalog: &attached::Catalog) -> Self {
+        Self {
+            outputs: catalog.outputs.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub(in super::super) fn nominal_output(&mut self, id: usize, provided: bool) -> Option<Id> {
+        let (name, layout) = self.outputs.as_ref()?.get(&id)?;
+        let head = Head {
+            owner: Nominal::projected(name, id),
+            name: name.clone(),
+            layout: Some(layout.clone()),
+        };
+        let tuple = self.port();
+        self.product(tuple, Product::new(), provided);
+        Some(self.variant(head, tuple, provided))
+    }
+
     // Associated effects are produced here. They are visible to a local
     // catch and provide no evidence for selecting the dictionary itself.
     pub(in super::super) fn dictionary_row(&mut self, id: Id) {
@@ -287,6 +306,11 @@ impl Graph {
                 ValueOf::Input(actual) => {
                     structural |= !self.leaf(actual) || !self.leaf(item);
                     self.flow(actual, item);
+                }
+                ValueOf::Nominal(id) => {
+                    let actual = self.nominal_output(id, true)?;
+                    self.flow(actual, item);
+                    structural = true;
                 }
                 ValueOf::Fixed(base) => {
                     if !self.leaf(item) {
