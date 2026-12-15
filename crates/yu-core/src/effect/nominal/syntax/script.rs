@@ -303,6 +303,11 @@ impl Prelude {
         if (self.standard_flow || imports("std::control::flow")) && (link.is_some() || flow) {
             d.load_flow()?;
         }
+        if let Some(link) = &link {
+            for path in &link.libraries {
+                d.load_library(path)?;
+            }
+        }
         if let Some(e) = unresolved
             && let Cause::Unknown(id) = &e.cause
             && d.globals.get(id).is_none()
@@ -341,6 +346,12 @@ impl Prelude {
                 K::EnumDeclaration if link.is_none() => d.types.declare(&item)?,
                 K::UseDeclaration
                     if link.is_none()
+                        && let Some(path) = d.bundled.imports.library(self, &item)? =>
+                {
+                    d.load_library(path)?;
+                }
+                K::UseDeclaration
+                    if link.is_none()
                         && super::declarations::glob(&item)
                             .is_ok_and(|name| d.types.owner(&name).is_some()) =>
                 {
@@ -350,6 +361,20 @@ impl Prelude {
                 K::StructDeclaration => structures.push(item),
                 K::ImplDeclaration => implementations.push(item),
                 _ => statements.push(item),
+            }
+        }
+        if link.is_none() && d.bundled.imports.has_named() {
+            for item in statements
+                .iter()
+                .filter(|i| i.kind() == K::BindingStatement)
+            {
+                if let Some(pat) = item.first_child().and_then(|h| h.first_child()) {
+                    for name in super::binders::names(&pat)? {
+                        if d.bundled.imports.conflicts(&name) {
+                            return Err(error(&pat, Cause::Duplicate(name)));
+                        }
+                    }
+                }
             }
         }
         if handlers || link.is_some() {
@@ -697,10 +722,21 @@ impl Driver<'_> {
             return self
                 .globals
                 .get(&key)
+                .or_else(|| self.bundled.imported(&key))
                 .map(Some)
                 .ok_or_else(|| error(site, Cause::BeforeInitialization(name.into())));
         }
-        Ok(self.globals.get(name))
+        if let Some(key) = self.bundled.imports.named(name) {
+            return Ok(self.bundled.imported(key));
+        }
+        if let Some(value) = self.globals.get(name) {
+            return Ok(Some(value));
+        }
+        Ok(self
+            .bundled
+            .imports
+            .lookup(name, site)?
+            .and_then(|key| self.bundled.imported(key)))
     }
 }
 

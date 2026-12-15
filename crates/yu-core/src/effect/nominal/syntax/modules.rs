@@ -9,8 +9,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod imports;
+pub(super) use imports::Imports;
+
 #[derive(Default)]
 pub(super) struct Link {
+    pub libraries: std::collections::BTreeSet<&'static str>,
     items: Vec<Node>,
     // Type headers have no initialization position. Keep them separate
     // so that linked value and action indices never move.
@@ -39,8 +43,7 @@ struct Scope {
     children: HashMap<String, (usize, bool)>,
     local: HashMap<String, Vec<usize>>,
     exported: HashMap<String, usize>,
-    imports: HashMap<String, usize>,
-    opened: HashMap<String, Option<usize>>,
+    imports: Imports,
 }
 
 #[derive(Clone, Copy)]
@@ -73,6 +76,19 @@ impl Link {
         loader.collect(None, root, folder)?;
         for (owner, node) in pending {
             link.import(lib, owner, &node)?;
+        }
+        for frame in &link.scopes {
+            if frame.imports.has_named()
+                && let Some((id, name)) = frame
+                    .local
+                    .iter()
+                    .filter(|(name, _)| frame.imports.conflicts(name))
+                    .map(|(name, ids)| (ids[0], name))
+                    .min_by_key(|p| p.0)
+            {
+                let site = &link.items[id];
+                return Err(link.locate(site, error(site, Cause::Duplicate(name.clone()))));
+            }
         }
         Ok(link)
     }
@@ -133,6 +149,10 @@ impl Link {
         if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
             return Err(unsupported(node));
         }
+        if let Some(path) = self.scopes[owner].imports.library(lib, node)? {
+            self.libraries.insert(path);
+            return Ok(());
+        }
         let tree = one(node, K::UseTree)?;
         let mut parts = tree.children();
         let path = parts
@@ -163,13 +183,8 @@ impl Link {
             let from = self.namespace(owner, &names, node)?;
             let exports = self.scopes[from].exported.clone();
             for (name, id) in exports {
-                // §2.4. The prelude is an implicit glob. Mark collisions
-                // here, but report them only if lookup reaches this tier.
-                let implicit = lib.exports.opens_constructor(&name);
-                let open = self.scopes[owner].opened.entry(name).or_insert(Some(id));
-                if implicit || *open != Some(id) {
-                    *open = None;
-                }
+                let key = self.at(id).key();
+                self.scopes[owner].imports.open(lib, name, key);
             }
             return Ok(());
         }
@@ -185,14 +200,8 @@ impl Link {
             Some(a) if a.kind() == K::UseAlias => identifier(&a)?,
             Some(a) => return Err(unsupported(&a)),
         };
-        if self.scopes[owner]
-            .imports
-            .insert(alias.clone(), id)
-            .is_some_and(|i| i != id)
-        {
-            return Err(error(node, Cause::Duplicate(alias)));
-        }
-        Ok(())
+        let key = self.at(id).key();
+        self.scopes[owner].imports.bind(node, alias, key)
     }
 }
 
@@ -247,13 +256,8 @@ impl At<'_> {
                 // A value does not bind its own RHS. Continue looking
                 // through explicit imports, globs and lexical parents.
             }
-            if let Some(&id) = frame.imports.get(name) {
-                return Ok(Some(self.link.at(id).key()));
-            }
-            if let Some(id) = frame.opened.get(name) {
-                return id
-                    .map(|id| Some(self.link.at(id).key()))
-                    .ok_or_else(|| error(site, Cause::Ambiguous(name.into())));
+            if let Some(key) = frame.imports.lookup(name, site)? {
+                return Ok(Some(key.to_owned()));
             }
             scope = frame.parent;
         }

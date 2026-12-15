@@ -68,6 +68,17 @@ pub(super) enum Module {
     Config,
 }
 
+impl Module {
+    pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
+        match path {
+            "std::text::str" => Some(("std::text::str", Self::Strings)),
+            "std::text::config" => Some(("std::text::config", Self::Config)),
+            "std::io::console" => Some(("std::io::console", Self::Console)),
+            _ => None,
+        }
+    }
+}
+
 impl Prelude {
     pub(super) fn console_schemes(&self) -> &OnceLock<Box<[Arc<super::script::Scheme>]>> {
         &self.modules.console_schemes

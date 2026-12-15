@@ -7,6 +7,7 @@ use crate::recursive::branch::text::{Call, Op as TextOp};
 
 #[derive(Default)]
 pub(super) struct Modules {
+    pub imports: super::super::modules::Imports,
     loaded: HashMap<&'static str, Node>,
     console: Option<ConsoleScope>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
@@ -20,6 +21,11 @@ struct ConsoleScope {
 impl Modules {
     pub(super) fn publish(&mut self, path: &'static str, name: String, value: Data) {
         self.exports.entry(path).or_default().insert(name, value);
+    }
+
+    pub(super) fn imported(&self, key: &str) -> Option<&Data> {
+        let (path, name) = key.rsplit_once("::")?;
+        self.qualified(path, name)
     }
 
     pub(super) fn qualified(&self, path: &str, name: &str) -> Option<&Data> {
@@ -76,6 +82,13 @@ impl Driver<'_> {
         } else {
             &self.types
         }
+    }
+
+    pub(super) fn load_library(&mut self, path: &str) -> Check<()> {
+        if let Some((key, module @ (Module::Strings | Module::Config))) = Module::values(path) {
+            self.load_text(key, module)?;
+        }
+        Ok(())
     }
 
     fn load_text(&mut self, path: &'static str, module: Module) -> Check<()> {

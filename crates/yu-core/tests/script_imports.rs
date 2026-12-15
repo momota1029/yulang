@@ -73,3 +73,58 @@ fn qualified_handlers_and_functions_share_the_open_interface() {
     assert!(types[0].1.is_some());
     assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["[1, 2]"]);
 }
+
+#[test]
+fn value_imports_use_exported_names_in_their_lexical_scope() {
+    use yu_core::effect::nominal::syntax::Cause;
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "use std::text::str::*\nuse std::text::str::*\nlen (trim \" ab \")",
+        "use std::text::str::{trim as strip,len}\nlen (strip \" ab \")",
+        "mod m:\n    use std::text::str::*\n    pub t x = trim x\n(m::t \" ab \").len",
+        "use std::text::str::*\nmy trim x = 2\ntrim 8",
+        "mod other:\n    pub trim x = x\nuse std::text::str::*\nuse other::*\nlen \"ab\"",
+    ] {
+        let script = lib
+            .compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["2"], "{src}");
+    }
+    for (src, cause) in [
+        (
+            "use std::text::str::* without trim\ntrim \" a \"",
+            Cause::Unknown("trim".into()),
+        ),
+        (
+            "mod m:\n    use std::text::str::*\n    pub t x=trim x\ntrim \" a \"",
+            Cause::Unknown("trim".into()),
+        ),
+        (
+            "use std::text::str::trim\nmy trim x=x\ntrim 1",
+            Cause::Duplicate("trim".into()),
+        ),
+        (
+            "mod other:\n    pub trim x = x\nuse std::text::str::*\nuse other::*\ntrim 1",
+            Cause::Ambiguous("trim".into()),
+        ),
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().unwrap().cause,
+            cause,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn an_imported_output_function_retains_its_effect() {
+    let src = "use std::io::console::print as put\nour emit x = put x\nemit \"hi\"";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("emit".into(), Some("str -> [out] ()".into()))]);
+    let mut out = Vec::new();
+    script.run(&mut out, 64).unwrap();
+    assert_eq!(out, b"hi");
+}
