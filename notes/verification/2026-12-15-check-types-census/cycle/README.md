@@ -78,3 +78,19 @@ SpecExamples 41 宣言で許可リスト内。`RecursiveExecution.sound` と
 yu-core と yu-playground の全機能テスト 1,401 件、現行 examples 47 本の型検査と実行、
 Wasm 11 本、ブラウザ 26 項目が成功。fmt、check-graph、workspace check、
 yu-core と yu-playground の Clippy、計測用 Python 14 件と原文集計 8 件が成功した。
+
+## 操作ごとの送受信の型を導入した後の再検査
+
+2026-12-16。[操作の署名と証明範囲](../../../design/2026-12-15-unified-inference.md)。
+再帰の例で送受信をともに int とした。比較用の CLI を変えずに
+[再帰の照合](recursive.csv)を再実行し、全 42 件の結果が同じファイルとバイト単位で一致した。
+Lean の変更モジュールと Audit.lean は `--trust=0 -DwarningAsError=true` で検査した。
+Yulang 292,473 宣言と SpecExamples 41 宣言が公理の許可リスト内だった。
+`RecursiveExecution.sound` の公理は propext、Classical.choice、Quot.sound。
+`OperationPackets.compile_exact`、`send_bounds`、`record_send` は propext、Quot.sound。
+
+§6 の未対応は 4 項目のまま。操作ごとの一階の値についての証明を追加した。
+関数を含む一般の payload、宣言解決、一般の role 辞書、Rust の伝播とスキームの対応が残る。
+コンパイラの Rust ソースに変更はないため、固定集合、Y2 原文と所要時間は
+上記の同一実装の測定を参照する。[Yumark の規模別比較](yumark/README.md)は
+別の合成入力であり、原文の成功数に含めない。
