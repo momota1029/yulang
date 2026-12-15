@@ -21,8 +21,9 @@ pub(crate) struct Instruction {
     pub op: Op,
 }
 
-/// A product occupies one sequence per scalar leaf, in depth-first
-/// order. Equal widths do not imply equal tuple shapes.
+/// Each leaf has its own sequence in declaration order. A nested list
+/// contributes one length column and its flat element columns. Equal
+/// widths do not imply equal element types or product shapes.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum RowShape {
     Leaf,
@@ -30,6 +31,9 @@ pub(crate) enum RowShape {
     // even when a product has no scalar leaves.
     Unit,
     Tuple(Rc<[RowShape]>),
+    Record(String, Rc<[(String, RowShape)]>),
+    // One length per outer row followed by concatenated child columns.
+    List(Rc<RowShape>),
 }
 
 impl RowShape {
@@ -37,29 +41,72 @@ impl RowShape {
         match self {
             Self::Leaf | Self::Unit => 1,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
+            Self::Record(_, xs) => xs.iter().map(|(_, x)| x.width()).sum(),
+            Self::List(inner) => 1 + inner.width(),
         }
     }
 
-    fn show<'a>(
+    pub(crate) fn flat(&self) -> bool {
+        match self {
+            Self::Leaf | Self::Unit => true,
+            Self::Tuple(xs) => xs.iter().all(Self::flat),
+            Self::Record(_, xs) => xs.iter().all(|(_, x)| x.flat()),
+            Self::List(_) => false,
+        }
+    }
+
+    fn show(
         &self,
         out: &mut String,
-        row: &mut impl Iterator<Item = &'a Value>,
+        columns: &mut [std::slice::Iter<'_, Value>],
         debug: bool,
     ) -> Option<()> {
+        let mut row = columns;
         match self {
             Self::Unit => {
-                row.next()?;
+                row.first_mut()?.next()?;
                 out.push_str("()");
                 Some(())
             }
-            Self::Leaf => show(out, row.next()?, debug),
+            Self::Leaf => show(out, row.first_mut()?.next()?, debug),
+            Self::List(child) => {
+                let (lengths, items) = row.split_first_mut()?;
+                let Value::Num(n) = lengths.next()? else {
+                    return None;
+                };
+                out.push('[');
+                for i in 0..usize::try_from(n).ok()? {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    child.show(out, items, debug)?;
+                }
+                out.push(']');
+                Some(())
+            }
+            Self::Record(owner, fields) => {
+                write!(out, "{} {{ ", owner.rsplit("::").next()?).ok()?;
+                for (i, (key, x)) in fields.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    write!(out, "{key}: ").ok()?;
+                    let (field, rest) = row.split_at_mut_checked(x.width())?;
+                    x.show(out, field, debug)?;
+                    row = rest;
+                }
+                out.push_str(" }");
+                Some(())
+            }
             Self::Tuple(xs) => {
                 out.push('(');
                 for (i, x) in xs.iter().enumerate() {
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    x.show(out, row, debug)?;
+                    let (field, rest) = row.split_at_mut_checked(x.width())?;
+                    x.show(out, field, debug)?;
+                    row = rest;
                 }
                 if xs.len() == 1 {
                     out.push(',');
@@ -84,6 +131,11 @@ pub(crate) enum Op {
     },
     Read(usize, usize),
     Walk(usize, usize),
+    Segment {
+        lengths: usize,
+        index: usize,
+        values: usize,
+    },
     Length(usize),
     EqualInts(usize, usize),
     Show(usize, bool),
@@ -144,6 +196,16 @@ impl Instruction {
                 !list(self.to) && sequence(*xs) && Union::atom(Base::Str).subset(out)
             }
             _ if !list(self.to) => false,
+            Op::Segment {
+                lengths,
+                index,
+                values,
+            } => {
+                list(*lengths)
+                    && mask(*lengths).is_some_and(|m| m.subset(int))
+                    && input(*index, int)
+                    && feeds(*values, true)
+            }
             Op::Alias(xs) => feeds(*xs, true),
             Op::Range(a, b) => fits(int) && input(*a, int) && input(*b, int),
             Op::Pack(xs) => xs.iter().all(|&i| feeds(i, false)),
@@ -210,27 +272,37 @@ impl Instruction {
                     return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
                 }
             }
+            Op::Segment {
+                lengths,
+                index,
+                values,
+            } => {
+                let sizes = list(*lengths)?;
+                let key = number(*index)?;
+                if let Exit::Abort(msg) = fatal::checked_index(sizes, key) {
+                    return Some(Exit::Abort(msg));
+                }
+                let pos = usize::try_from(key).ok()?;
+                let (start, end) = walks.segment(self.to, sizes, pos)?;
+                Slot::List(List::leaf(list(*values)?.slice().get(start..end)?.to_vec()))
+            }
             Op::EqualInts(a, b) => Slot::scalar(Value::Bit(list(*a)?.equal_ints(list(*b)?))),
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
             Op::ShowRows(columns, shape, debug) => {
-                let fields = columns
+                let mut fields = columns
                     .iter()
-                    .map(|&i| Some(list(i)?.slice()))
+                    .map(|&i| Some(list(i)?.slice().iter()))
                     .collect::<Option<Vec<_>>>()?;
                 let rows = fields.first()?.len();
-                if fields.iter().any(|column| column.len() != rows) {
-                    return None;
-                }
                 let mut out = String::from("[");
                 for row in 0..rows {
                     if row > 0 {
                         out.push_str(", ");
                     }
-                    shape.show(
-                        &mut out,
-                        &mut fields.iter().map(|column| &column[row]),
-                        *debug,
-                    )?;
+                    shape.show(&mut out, &mut fields, *debug)?;
+                }
+                if fields.iter().any(|it| it.len() != 0) {
+                    return None;
                 }
                 out.push(']');
                 Slot::scalar(Value::Text(out.into()))

@@ -576,9 +576,9 @@ impl Driver<'_> {
         if matches!(arg, Data::Sequence(_) | Data::Columns(_))
             && identifier(ty).as_deref() == Ok("list")
             && let Ok(item) = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)
-            && let Ok(group) = one(&item, K::ParenthesizedTypeGroup)
+            && (matches!(arg, Data::Columns(_)) || item.first_child().is_some())
         {
-            return self.demand_columns(arg, &group, site);
+            return self.demand_columns(arg, &item, site);
         }
         if let Data::Sequence(i) = arg {
             return self.demand_list(i, ty, site);

@@ -488,7 +488,10 @@ impl Driver<'_> {
         let counter = Data::Scalar(Base::Int, index.clone());
         let item = match sequence {
             Some(Data::Sequence(xs)) => self.list_step(xs, index.clone()),
-            Some(Data::Columns(cols)) => cols.read(|xs| self.list_step(xs, index.clone())),
+            Some(Data::Columns(cols)) => {
+                let key = self.slot(index.clone());
+                cols.read(self, key, true)
+            }
             Some(_) => unreachable!(),
             None => counter.clone(),
         };

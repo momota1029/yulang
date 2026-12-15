@@ -898,7 +898,13 @@ pub(super) fn resolve(
                     // even when pure. When no effect method of this name
                     // exists, that edge cannot compete with a record field.
                     && (solved.empty_receiver(dot.action) || !d.effects.catalog.has_method(name))
-                    && solved.record_kind(dot.value) != Some(false)
+                    // A same-named field on another visible declaration
+                    // must not hide a missing projection on an opaque one.
+                    // A private representation cannot supply a field here.
+                    && (solved.record_kind(dot.value) != Some(false)
+                        || solved.declared_owner(dot.value).is_some_and(|owner|
+                            !d.bundled.visible(owner, &dot.node)
+                            && d.shapes.get(owner).is_some_and(|s| s.ordered.iter().any(|(key,_)|key==name))))
                 {
                     g.require_field(dot.value, name.clone(), dot.result);
                     g.include(dot.action, dot.now);

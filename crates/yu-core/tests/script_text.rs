@@ -773,3 +773,81 @@ std::text::str::index_range $doc r
 $doc"#;
     assert_eq!(run(source).0, [r#""""#, "()", r#""xabc""#]);
 }
+
+#[test]
+fn config_sections_keep_empty_headers_reopened_groups_and_all_duplicates() {
+    let source = r#"our sections c = std::text::config::sections c
+our section_view(s: std::text::config::section): (str, list (str, str)) =
+    (s.name, s.entries)
+my c = std::text::config::parse "[db]\nport = 8\n[empty]\n[db]\nport=9\n#ignored=x\n[tail]"
+my rows: list std::text::config::section = c.sections
+my pairs: list (str, list (str, str)) = rows.map section_view
+(c.get "db" "port", pairs, rows[1].entries, rows[2].name)"#;
+    let lib = Prelude::standard().unwrap();
+    for prefix in ["", "my before = std::io::file::meta\n", ""] {
+        let (script, types) = lib
+            .inspect_script(format!("{prefix}{source}").into())
+            .unwrap();
+        assert_eq!(
+            types[0].1.as_deref(),
+            Some("std::text::config::config -> list (std::text::config::section)")
+        );
+        assert_eq!(
+            types[1].1.as_deref(),
+            Some("std::text::config::section -> (str, list (str, str))")
+        );
+        assert_eq!(
+            script.run(&mut vec![], 64).unwrap(),
+            [
+                r#"(opt::just "9", [("", []), ("db", [("port", "8"), ("port", "9")]), ("empty", []), ("tail", [])], [("port", "8"), ("port", "9")], "empty")"#
+            ]
+        );
+    }
+    assert_eq!(
+        run(r#"(std::text::config::parse "").sections"#).0,
+        [r#"[section { name: "", entries: [] }]"#]
+    );
+    assert!(compile("our leak p = (std::text::config::parse p).names").is_err());
+}
+
+#[test]
+fn nested_lists_keep_row_boundaries_in_projection_and_mapping() {
+    let src = r#"my xs: list (list (int, str)) = [[], [(1,"A"),(2,"B")], [], [(3,"C")]]
+my twice = xs + xs
+(twice[5], twice[0], twice[7], xs.map (\part -> part + [(0, "!")]))"#;
+    assert_eq!(
+        run(src).0,
+        [
+            r#"([(1, "A"), (2, "B")], [], [(3, "C")], [[(0, "!")], [(1, "A"), (2, "B"), (0, "!")], [(0, "!")], [(3, "C"), (0, "!")]])"#
+        ]
+    );
+    assert!(matches!(
+        compile("[[], [2]][2]").unwrap().run(&mut vec![], 64),
+        Err(RunError::Abort(_))
+    ));
+    assert!(compile("my a: list int = [1]\nmy b: list float = [2.0]\n[a,b]").is_err());
+}
+
+#[test]
+fn map_applies_the_callback_once_per_element_and_keeps_its_row() {
+    let source = r#"our transform xs f = std::data::list::map xs f
+my visit x =
+    say x
+    (x,x)
+[].map visit
+[1,2,3].map visit"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types[0].1.as_deref(),
+        Some("list 'a -> ('a -> ['e] 'b) -> ['e] list 'b")
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        script.run(&mut out, 64).unwrap(),
+        ["[]", "[(1, 1), (2, 2), (3, 3)]"]
+    );
+    assert_eq!(out, b"1\n2\n3\n");
+}

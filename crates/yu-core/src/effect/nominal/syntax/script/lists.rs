@@ -119,7 +119,7 @@ impl Driver<'_> {
             result = Some(self.extend_list(result, seq));
         }
         if result.is_none()
-            && let Some(cols) = self.pack_columns(&pending, site)?
+            && let Some(cols) = self.pack_columns(&mut pending, site)?
         {
             return Ok(Data::Columns(cols));
         }
@@ -287,7 +287,7 @@ impl Driver<'_> {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
             Data::Columns(cols) => {
                 let key = self.slot(index);
-                Ok(cols.read(|xs| self.list_index(xs, Expr::Read(key + 1))))
+                Ok(cols.read(self, key, false))
             }
             _ => Err(mismatch(site)),
         }

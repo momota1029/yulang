@@ -1,24 +1,46 @@
 -- Simple key/value files, following Yulang2 std::text::config.
 -- Keep entries in source order. Reopening a section preserves its keys.
+pub struct section { name: str, entries: list (str, str) }
+
 pub type config with:
     struct self:
         entries: list (str, str, str)
+        names: list str
+    pub c.sections = std::text::config::sections c
     pub c.get section key = std::text::config::get c section key
 
 pub parse(source: str) =
     my $section = ""
+    my $names = [""]
     my $entries: list (str, str, str) = []
     for line in source.split "\n":
         my clean = line.trim
         if clean.starts_with "[" and clean.ends_with "]":
             &section = (std::text::str::index_range_raw clean 1 (clean.len - 1)).trim
+            my $seen = false
+            for name in $names:
+                if name == $section:
+                    &seen = true
+            if not $seen:
+                &names = $names + [$section]
+            ()
         else:
             case clean.split_once "=":
                 just pair if not (clean.starts_with "#") ->
                     my (key, value) = pair
                     &entries = $entries + [($section, key.trim, value.trim)]
                 _ -> ()
-    std::text::config::config { entries: $entries }
+    std::text::config::config { entries: $entries, names: $names }
+
+my read_section (c: config) (name: str) =
+    my $pairs: list (str, str) = []
+    for (section, key, value) in c.entries:
+        if section == name:
+            &pairs = $pairs + [(key, value)]
+    std::text::config::section { name: name, entries: $pairs }
+
+pub sections(c: config) =
+    std::data::list::map c.names (read_section c)
 
 pub get(c: config, section: str, key: str) =
     my $found = false

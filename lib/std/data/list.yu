@@ -1,4 +1,5 @@
 pub type list 'a with:
+    pub xs.map f = std::data::list::map xs f
     pub xs.join sep = builtin::str_join xs sep
     pub xs.first = std::data::list::first xs
     pub xs.last = std::data::list::last xs
@@ -8,3 +9,17 @@ pub first xs = if builtin::length xs == 0: opt::nil else: opt::just xs[0]
 pub last xs =
     my size = builtin::length xs
     if size == 0: opt::nil else: opt::just xs[size - 1]
+
+pub map xs f =
+    my count = builtin::length xs
+    if count == 0:
+        []
+    else:
+        my $out = [f xs[0]]
+        my $first = true
+        for x in xs:
+            if $first:
+                &first = false
+            else:
+                &out = $out + [f x]
+        $out

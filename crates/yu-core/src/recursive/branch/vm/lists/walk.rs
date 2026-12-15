@@ -8,9 +8,48 @@ use std::{
 };
 
 #[derive(Default)]
-pub(in super::super) struct Walks(HashMap<usize, Cursor>);
+pub(in super::super) struct Walks(HashMap<usize, Cursor>, HashMap<usize, Offsets>);
+
+#[derive(Default)]
+struct Offsets {
+    root: Weak<Node>,
+    next: usize,
+    start: usize,
+}
 
 impl Walks {
+    // Length columns are immutable. On a jump or a resumed snapshot
+    // with another identity, recompute the prefix from the start.
+    pub(super) fn segment(
+        &mut self,
+        slot: usize,
+        sizes: &List,
+        pos: usize,
+    ) -> Option<(usize, usize)> {
+        let cursor = self.1.entry(slot).or_default();
+        let root = sizes.0.as_ref()?;
+        if cursor.root.as_ptr() != Rc::as_ptr(root) || pos < cursor.next {
+            *cursor = Offsets {
+                root: Rc::downgrade(root),
+                ..Default::default()
+            };
+        }
+        let mut start = cursor.start;
+        for (i, size) in sizes.slice().get(cursor.next..=pos)?.iter().enumerate() {
+            let Value::Num(n) = size else {
+                return None;
+            };
+            let end = start.checked_add(usize::try_from(n).ok()?)?;
+            if cursor.next + i == pos {
+                cursor.next = pos + 1;
+                cursor.start = end;
+                return Some((start, end));
+            }
+            start = end;
+        }
+        None
+    }
+
     pub(super) fn at(&mut self, slot: usize, xs: &List, i: usize) -> Option<Value> {
         self.0.entry(slot).or_default().at(xs, i)
     }
@@ -67,6 +106,25 @@ impl Cursor {
 mod tests {
     use super::*;
     use crate::fatal::Indexed;
+
+    #[test]
+    fn variable_rows_keep_offsets_after_rewind_and_switch() {
+        let sizes =
+            |ns: [usize; 4]| List::leaf(ns.into_iter().map(|n| Value::Num(n.into())).collect());
+        let a = sizes([1, 0, 2, 1]);
+        let b = sizes([0, 3, 0, 0]);
+        let mut walks = Walks::default();
+        for (source, index, expected) in [
+            (&a, 0, (0, 1)),
+            (&a, 2, (1, 3)),
+            (&a, 1, (1, 1)),
+            (&b, 2, (3, 3)),
+            (&a, 3, (3, 4)),
+            (&b, 0, (0, 0)),
+        ] {
+            assert_eq!(walks.segment(0, source, index), Some(expected));
+        }
+    }
 
     #[test]
     fn a_resumed_walk_can_rewind_jump_or_switch_its_input() {

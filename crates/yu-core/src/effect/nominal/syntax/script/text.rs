@@ -71,6 +71,12 @@ impl Modules {
             .or_else(|| self.qualified(path, name))
     }
 
+    pub(super) fn public_layout(&self, owner: &str) -> bool {
+        self.structures
+            .get(owner)
+            .is_none_or(|(_, is_public)| *is_public)
+    }
+
     pub(super) fn has_structure(&self, owner: &str) -> bool {
         self.structures.contains_key(owner)
     }
