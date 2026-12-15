@@ -153,23 +153,33 @@ pub(super) fn join(mut parts: std::vec::IntoIter<Expr>) -> Expr {
     loop_join(&mut parts, n)
 }
 
+// §7.6. A constructor in Display keeps its short name, but its
+// payload uses the same quoted strings as a root or a debug marker.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rendering {
+    Display,
+    Argument,
+    Debug,
+}
+
 impl Driver<'_> {
-    pub(super) fn render(&mut self, value: &Data, site: &Node, debug: bool) -> Check<Expr> {
+    pub(super) fn render(&mut self, value: &Data, site: &Node, mode: Rendering) -> Check<Expr> {
+        let quoted = mode != Rendering::Display;
         match value {
             Data::Variant(i, origin) => {
                 let text = self.dispatch_variant(*i, origin.clone(), site, |d, v| {
-                    let e = d.render(&v, site, debug)?;
+                    let e = d.render(&v, site, mode)?;
                     Ok(d.store(Base::Str, e))
                 })?;
                 text.require(Base::Str, site)
             }
-            Data::Symbol(tag, payload) => self.show_tag(tag, payload.as_deref(), site, debug),
-            Data::Columns(cols) => Ok(self.show_columns(cols, debug)),
-            Data::Sequence(i) => Ok(self.list_show(*i, debug)),
-            Data::Pending(i) => Ok(self.delayed_show(*i, debug)),
+            Data::Symbol(..) => self.show_constructor(value, site, mode, &mut Vec::new()),
+            Data::Columns(cols) => Ok(self.show_columns(cols, quoted)),
+            Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
+            Data::Pending(i) => Ok(self.delayed_show(*i, quoted)),
             Data::Never(_) => Ok(text("")),
             Data::Handler(_, Some(_)) => Err(error(site, Cause::Arity)),
-            Data::Scalar(Base::Str, e) | Data::Inferred(e, _) if debug => {
+            Data::Scalar(Base::Str, e) | Data::Inferred(e, _) if quoted => {
                 use crate::recursive::branch::format::{Format, Kind};
                 if let Expr::Literal(Value::Text(s)) = e {
                     return Ok(text(&format!("{s:?}")));
@@ -182,7 +192,7 @@ impl Driver<'_> {
             }
             Data::Scalar(Base::Str, e) => Ok(e.clone()),
             Data::Scalar(_, e) | Data::Inferred(e, _) => Ok(Expr::Display(Box::new(e.clone()))),
-            Data::Record(Some(owner), fields) if debug && self.bundled.visible(owner, site) => {
+            Data::Record(Some(owner), fields) if quoted && self.bundled.visible(owner, site) => {
                 // A root observation must not run arbitrary user methods or
                 // perform their effects. Use declaration order for the data.
                 let shape = self
@@ -191,16 +201,20 @@ impl Driver<'_> {
                     .ok_or_else(|| unsupported(site))?
                     .clone();
                 let name = owner.rsplit("::").next().unwrap();
-                let mut parts = vec![text(&format!("{name} {{ "))];
-                for (i, (label, _)) in shape.ordered.iter().enumerate() {
-                    if i != 0 {
-                        parts.push(text(", "));
-                    }
-                    parts.push(text(&format!("{label}: ")));
-                    parts.push(self.render(&fields[label], site, true)?);
-                }
-                parts.push(text(" }"));
-                Ok(join(parts.into_iter()))
+                self.render_record(
+                    Some(name),
+                    fields,
+                    shape.ordered.iter().map(|(label, _)| label),
+                    site,
+                    mode,
+                )
+            }
+            // Structural observation of a payload does not give every
+            // record a standalone Display implementation.
+            Data::Record(None, fields) if quoted => {
+                let mut labels = fields.keys().collect::<Vec<_>>();
+                labels.sort_unstable();
+                self.render_record(None, fields, labels, site, mode)
             }
             Data::Tuple(xs) | Data::List(xs) => {
                 let (left, right) = if matches!(value, Data::List(_)) {
@@ -213,7 +227,7 @@ impl Driver<'_> {
                     if i > 0 {
                         parts.push(text(", "))
                     }
-                    parts.push(self.render(x, site, debug)?);
+                    parts.push(self.render(x, site, mode)?);
                 }
                 if xs.len() == 1 && matches!(value, Data::Tuple(_)) {
                     parts.push(text(","));
@@ -223,6 +237,29 @@ impl Driver<'_> {
             }
             _ => Err(unsupported(site)),
         }
+    }
+
+    pub(super) fn render_record<'a>(
+        &mut self,
+        name: Option<&str>,
+        fields: &Fields,
+        labels: impl IntoIterator<Item = &'a String>,
+        site: &Node,
+        mode: Rendering,
+    ) -> Check<Expr> {
+        let mut parts = vec![match name {
+            Some(name) => text(&format!("{name} {{ ")),
+            None => text("{"),
+        }];
+        for (i, label) in labels.into_iter().enumerate() {
+            if i > 0 {
+                parts.push(text(", "));
+            }
+            parts.push(text(&format!("{label}: ")));
+            parts.push(self.render(&fields[label], site, mode)?);
+        }
+        parts.push(text(if name.is_some() { " }" } else { "}" }));
+        Ok(join(parts.into_iter()))
     }
 
     pub(super) fn record(&mut self, env: &mut Env, site: &Node) -> Check<Data> {

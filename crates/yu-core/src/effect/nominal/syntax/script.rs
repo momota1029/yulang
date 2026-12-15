@@ -406,7 +406,7 @@ impl Prelude {
                     d.push(expr, Event::ScalarRoot);
                 } else {
                     let text = d
-                        .render(&value, &item, true)
+                        .render(&value, &item, product::Rendering::Debug)
                         .map_err(|e| d.locate(&item, e))?;
                     d.push(text, Event::Root);
                 }

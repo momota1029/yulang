@@ -1,5 +1,3 @@
 // The constructors are declared once in the standard prelude.
 pub type opt 'a with:
-    pub value.debug = case value:
-        opt::nil -> "nil"
-        opt::just inner -> "just " + inner.debug
+    pub value.debug = "%?{value}"

@@ -42,8 +42,8 @@ my res: result int path_err = path_err::wrap: {{say 1; e.throw; say 3; 42}}
 res"#
     );
     let (roots, writes) = run(&src);
-    assert_eq!(roots, [r#"result::err path_err::denied("A")"#]);
-    assert_eq!(writes, "denied: A\n1\n");
+    assert_eq!(roots, [r#"result::err(path_err::denied "A")"#]);
+    assert_eq!(writes, "denied \"A\"\n1\n");
     assert!(compile(&src.replace("denied \"A\"", "denied 42")).is_err());
 }
 
@@ -58,9 +58,9 @@ path_err::wrap: fail e
 path_err::wrap: fail (path_err::denied "A")"#
     );
     let expected = [
-        r#""error: not_found: /missing""#,
-        r#"result::err path_err::denied("A")"#,
-        r#"result::err path_err::denied("A")"#,
+        r#""error: path(not_found \"/missing\")""#,
+        r#"result::err(path_err::denied "A")"#,
+        r#"result::err(path_err::denied "A")"#,
     ];
     assert_eq!(run(&src).0, expected);
     let text = include_str!("../../../lib/std/prelude.yu").replace("prefix(fail)", "prefix(raise)");
@@ -78,7 +78,7 @@ path_err::wrap: fail (path_err::denied "A")"#
 fn up_and_direct_wrap_agree_even_below_a_multi_shot_handler() {
     let nested = include_str!("../../../examples/playground/error-wrap.yu");
     let both = run(nested);
-    assert_eq!(both.1, "not_found: missing\n[42]\n");
+    assert_eq!(both.1, "file(not_found \"missing\")\n[42]\n");
     assert_eq!(both, run(&nested.replace("app_err::up: ", "")));
     let path = format!(
         r#"{APP}my f x = if x: path_err::denied "A" else: path_err::not_found "B"
@@ -88,8 +88,8 @@ app_err::wrap: app_err::up: f false"#
     assert_eq!(
         run(&path).0,
         [
-            r#"result::err app_err::path(path_err::denied("A"))"#,
-            r#"result::err app_err::path(path_err::not_found("B"))"#
+            r#"result::err app_err::path(path_err::denied "A")"#,
+            r#"result::err app_err::path(path_err::not_found "B")"#
         ]
     );
     assert_eq!(run(&path), run(&path.replace("app_err::up: ", "")));
@@ -97,7 +97,7 @@ app_err::wrap: app_err::up: f false"#
         r#"{APP}catch (app_err::up (path_err::denied "no")):
     app_err::path e, _ -> e.show"#
     );
-    assert_eq!(run(&direct).0, ["\"denied: no\""]);
+    assert_eq!(run(&direct).0, [r#""denied \"no\"""#]);
     assert_eq!(run(&format!("{APP}app_err::up: 42")).0, ["42"]);
 }
 
@@ -116,7 +116,7 @@ f (\() -> path_err::denied "protected")"#
     assert_eq!(run(&outside), run(&allowed));
     assert_eq!(
         run(&allowed).0,
-        [r#"result::err path_err::denied("protected")"#]
+        [r#"result::err(path_err::denied "protected")"#]
     );
     let other = format!("{APP}path_err::wrap: app_err::other 2");
     assert!(matches!(
@@ -136,7 +136,7 @@ f"#;
         run(src).0,
         [
             r#""a""#,
-            r#"result::err rec_err::bad({path: "a", hint: "b"})"#
+            r#"result::err(rec_err::bad {path: "a", hint: "b"})"#
         ]
     );
     assert!(compile(&src.replace("hint:\"b\"", "hint:2")).is_err());
@@ -149,7 +149,7 @@ pair_err::wrap: pair_err::empty"#;
     assert_eq!(
         run(pair).0,
         [
-            r#"result::err pair_err::pair(3, "abc")"#,
+            r#"result::err(pair_err::pair 3 "abc")"#,
             "result::err pair_err::empty"
         ]
     );
@@ -234,7 +234,7 @@ my pair = (1, 2)
     assert_eq!(
         code.run(&mut Vec::new(), 100).unwrap(),
         [
-            r#"("empty", "name: x", "item: 42", result::err issue::empty, result::err issue::empty, (), (1, 2))"#
+            r#"("empty", "name \"x\"", "item 42", result::err issue::empty, result::err issue::empty, (), (1, 2))"#
         ]
     );
     assert!(compile("error problem:\n    msg str\nmy bad = problem::msg 1").is_err());

@@ -20,7 +20,7 @@ fn run(source: &str) -> (Vec<String>, String) {
 fn unmodified_playground_sources() {
     assert_eq!(
         run(include_str!("../../../examples/playground/config.yu")).1,
-        "(port, just 8080)\n(service, just api)\n"
+        "(port, just 8080)\n(service, just \"api\")\n"
     );
     assert_eq!(
         run(include_str!("../../../examples/playground/string-match.yu")).1,
@@ -171,7 +171,7 @@ fn library_constructors_and_annotations_keep_their_defining_scope() {
         "enum opt 'a = nope | okay 'a",
         "enum choice = just | foo\nuse choice::*",
     ] {
-        assert_eq!(run(&format!("{decl}\n{body}")).1, "just v\n");
+        assert_eq!(run(&format!("{decl}\n{body}")).1, "just \"v\"\n");
     }
 }
 

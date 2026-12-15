@@ -6,6 +6,7 @@ use super::{
     *,
 };
 
+mod display;
 mod value;
 
 #[derive(Clone, PartialEq, Eq, Hash)]

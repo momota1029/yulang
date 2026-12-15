@@ -221,7 +221,7 @@ say (name == "サービス 1")
     const name = n => `サービス ${n}\n${n === 1}\n`;
     const config = readFileSync(new URL("../../../examples/playground/config.yu", import.meta.url), "utf8");
     assert.equal(config.split("8080").length, 2);
-    const lines = port => `(port, just ${port})\n(service, just api)\n`;
+    const lines = port => `(port, just ${port})\n(service, just "api")\n`;
     const changes = [2, 3, 4, 5, 6];
     return [
         {label: "section", source: section(1), expected: name(1), edits: changes.map(n => [section(n), name(n)])},

@@ -61,7 +61,7 @@ const invalid = new Map([
 // check all four route lines and require 8080 and api for Config.
 const fullLibrary = new Map([
     ["String Match", ["GET color", "SET color = deep-blue", "user alice", "unknown"]],
-    ["Config", ["(port, just 8080)", "(service, just api)"]],
+    ["Config", ["(port, just 8080)", "(service, just \"api\")"]],
 ]);
 const archived = playgroundSources(original("web/playground/src/main.ts"));
 assert.equal(archived.size, 19);

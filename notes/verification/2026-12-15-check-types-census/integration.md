@@ -99,7 +99,7 @@ if p true: p 42 + 1 else: 0
 | `spec/03-expressions__L311.yu` | `Unknown("xs")` | `Unknown("map")` |
 | `spec/06-roles__L69.yu` | `Unknown("Add")` | `Unknown("int")` |
 
-### 単項 enum の観察結果
+### 単項 enum の観察結果（`ff1e37594` 時点）
 
 決定（2026-12-15）に従い、`run --print-roots` は `result` を含む単項 enum について
 子の表示の最外層に空白があれば `親(子)`、なければ `親 子` とする。
@@ -113,6 +113,25 @@ Y2 `a58eefc31` の `crates/poly/src/dump/type_format.rs` の `Rendered.has_bare_
 - 引用符、tuple、list の内部の空白は数えない。`say` とエラー値の書式、公開型は従来どおり。
   [script_order](../../../crates/yu-core/tests/script_order.rs) に例を追加した。
   既存の期待値は決定と衝突した `result` と二重の `opt` の観察結果だけを変更した。
+
+### 構成子の正書法を広げた後の照合
+
+[§7.6](../../../spec/07-display.md) と [作業メモ](../../plan/2026-12-15-value-display-orthography.md)
+に従い、`94f0f459a` と変更後の CLI をそれぞれ dev でビルドした。
+`python3 tools/census/check_types_census.py OUT --migrated --bin BIN` の出力を
+`corpus/` 以下の相対パスで対応付けた。610 件すべてで入力の内容と
+`check --types` の標準出力が一致した。`…` を含む表示もそのまま比較した。
+
+| 対象 | 成功（`…` なし） | 成功（`…` あり） | エラー |
+|---|---:|---:|---:|
+| `94f0f459a` | 217 | 10 | 383 |
+| 正書法を適用後 | 219 | 10 | 381 |
+
+終了状態の差は `spec/03-expressions__L9.yu` と `spec/04-types__L88.yu` の 2 件。
+どちらも公開宣言はなく、無名 record のルート表示を作る段階の `Unsupported` が解消した。
+後者は `run --print-roots` で `{x: 3, y: 2}` と `{x: 1, y: 2}` を返す。
+無名 record を構成子の中やルートで表示できても、単独の `Display` 実装は増えない。
+`script_rows::console` でこの境界も検査した。
 
 ## 検査したコマンド
 

@@ -1,6 +1,6 @@
-# 章7 型の表示
+# 章7 型と値の表示
 
-状態の凡例は [README](README.md)。この章は、型を**利用者に見せるとき**の規則を扱う。hover、playground、CLI、診断の型表示が対象。
+状態の凡例は [README](README.md)。7.1–7.5 は hover、playground、CLI、診断の型表示を扱う。7.6 は実行時の値の表示を扱う。
 注釈（書く型）と表示（見せる型）は**同じ意味**で扱う（T1、確定）。ただし、表示は注釈より開いた形になることが多い（T3）。
 内部の帳簿（solver が持つ重みや証拠）を、そのまま見せるわけではない。何を見せ、何を隠し、何を `…` に置き換えるかをここで決める。
 
@@ -280,6 +280,46 @@ my compose(f: _ -> [io] _, g) = g f x
 - 推論結果には union（`|`）と intersection（`&`）が出る。これらを**注釈として書く構文はない**（章4.8）。
 - 省略可能な record の field は `?` 付きで出る。
 - 注釈を足すと、表示型を意図した公開形に絞れることが多い。
+
+## 7.6 構成子を持つ値の表示　〔確定、2026-12-15〕
+
+`run --print-roots` と `say` は、`result`、`opt`、利用者が宣言した `enum` と
+`error` のすべての構成子に同じ規則を使う。引数のない構成子は名前だけを書く。
+引数があるときは、内側から順に表示を組み立てる。
+
+- 引数の最外層に空白があれば `親(子)` と書く。この全体の最外層に空白はない。
+- なければ `親 子` と書く。この空白は一つ外側の構成子から見える。
+
+引用符や括弧の中の空白は数えない。たとえば `box::full 7` の空白は一つ外側から
+見えるため、`opt::just(box::full 7)` となる。さらにこれを `ok` で包むと
+`result::ok opt::just(box::full 7)` となる。負の数の符号は空白を生じない。
+
+複数の引数は一つずつ調べる。どれか一つでも最外層に空白があれば
+`親(子1, 子2)`、なければ `親 子1 子2` と書く。タプル一つを渡すときは
+`ok (3, "abc")` のようにタプルの括弧を保つ。record は一つの引数であり、
+field は宣言があれば宣言順、無名なら名前の辞書順に並べる。
+
+`say` が呼ぶ標準の `.show` は構成子の短い名前を使う。`from` で包んだ構成子も
+省かない。`say "bad input"` は文字列そのものを出力し、`say (err "bad input")`
+は引数を引用して `err "bad input"` と出力する。標準の構成子の `.debug` と
+`%?{…}` は `run --print-roots` と同じく型名を付ける。利用者が定義した
+メソッドの出力はその定義に従う。
+
+| `run --print-roots` | `say` |
+| --- | --- |
+| `result::ok false` | `ok false` |
+| `result::ok -1` | `ok -1` |
+| `opt::just box::empty` | `just empty` |
+| `opt::just(box::full 7)` | `just(full 7)` |
+| `result::err(path_err::denied "A")` | `err(denied "A")` |
+| `result::err app_err::path(path_err::denied "A")` | `err path(denied "A")` |
+| `result::err(pair_err::pair 3 "abc")` | `err(pair 3 "abc")` |
+| `result::err(rec_err::bad {path: "a", hint: "b"})` | `err(bad {path: "a", hint: "b"})` |
+
+出典は [2026-12-15 のユーザー決定](../notes/plan/2026-12-15-value-display-orthography.md)、
+同日の追加決定（複数引数、record の順序、文字列の引用、`from`、`.show` と `.debug`）、
+Y2 `a58eefc31` の `crates/poly/src/dump/type_format.rs`（`Rendered.has_bare_space`）と
+`type_format/formatter.rs`（`render_con`）。
 
 ## 確認してほしい点
 

@@ -531,7 +531,7 @@ my later = std::time::instant_add t dt
 ((std::time::instant_since later t).nanos, t < later, (dt - std::time::mins 2).nanos, (std::data::opt::opt::just t).debug)"#;
     assert_eq!(
         run(src),
-        [r#"(3720000003000, true, 3600000003000, "just instant { epoch_nanos: 42 }")"#]
+        [r#"(3720000003000, true, 3600000003000, "opt::just(instant { epoch_nanos: 42 })")"#]
     );
     assert!(
         compile(

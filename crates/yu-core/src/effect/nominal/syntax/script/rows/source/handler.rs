@@ -557,6 +557,7 @@ pub(super) fn resolve(
                 return true;
             }
             if let Field::Name(name) = &dot.key
+                && !(name == "debug" && d.lib.standard_entry)
                 && !value_method(d, name)
                 && !d
                     .lib
@@ -650,6 +651,18 @@ pub(super) fn resolve(
             }
             if dot.index.is_some() {
                 dot.select_keyed(g, d.attached.explicit_index());
+                projected = true;
+                continue;
+            }
+            // Standard constructor debug is the same pure observation as
+            // %? interpolation. Ordinary fields and user methods keep priority.
+            if name == "debug"
+                && d.lib.standard_entry
+                && solved.constructor_value(dot.value)
+                && !d.attached.has(name)
+            {
+                g.supply(dot.result, Bound::scalar(Base::Str));
+                g.include(dot.action, dot.now);
                 projected = true;
                 continue;
             }

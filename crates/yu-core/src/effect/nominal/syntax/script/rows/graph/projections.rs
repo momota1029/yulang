@@ -16,6 +16,15 @@ impl Graph {
         );
     }
 
+    pub(in super::super) fn constructor_value(&self, source: Id) -> bool {
+        self.variants.get(&source).is_some_and(|(head, _)| {
+            matches!(
+                head.owner,
+                Nominal::Enum(_) | Nominal::MultiEnum(_) | Nominal::Error { .. }
+            )
+        })
+    }
+
     pub(in super::super) fn error_owner(&self, source: Id) -> Option<&str> {
         let (head, _) = self.variants.get(&source)?;
         matches!(head.owner, Nominal::Error { unary: false, .. }).then_some(&head.name)

@@ -6,6 +6,7 @@ use super::super::{
     operators::Infix,
 };
 use super::*;
+use product::Rendering;
 
 // §4.2. The last tail annotates the entire operator chain. Keep its
 // operand intact for both constraint generation and value conversion.
@@ -363,14 +364,19 @@ impl Driver<'_> {
                             Data::Scalar(_, e) | Data::Inferred(e, _) => e,
                             _ if fmt.integer() => return Err(mismatch(&x)),
                             _ => {
-                                let shown = self.render(&v, &x, matches!(fmt.kind, Kind::Debug))?;
+                                let mode = if matches!(fmt.kind, Kind::Debug) {
+                                    Rendering::Debug
+                                } else {
+                                    Rendering::Display
+                                };
+                                let shown = self.render(&v, &x, mode)?;
                                 fmt.kind = Kind::Display;
                                 shown
                             }
                         };
                         Expr::Format(Box::new(fmt), Box::new(value))
                     } else {
-                        self.render(&v, &x, false)?
+                        self.render(&v, &x, Rendering::Display)?
                     }
                 }
             })
@@ -685,14 +691,14 @@ impl Driver<'_> {
             Some(Member::Throw)
         } else if key == "debug"
             && self.lib.standard_entry
-            && matches!(
+            && (matches!(
                 &v,
                 Data::Scalar(..)
                     | Data::Inferred(..)
                     | Data::Tuple(_)
                     | Data::Sequence(_)
                     | Data::Columns(_)
-            )
+            ) || self.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
         {
             Some(Member::Debug)
         } else if key == "show" {
@@ -743,7 +749,12 @@ impl Driver<'_> {
             Member::Attached => Ok(Data::Keyed(Rc::new(v), Some(t.clone()))),
             Member::Throw => self.throw_error(env, v, t),
             Member::Show | Member::Debug => {
-                let display = self.render(&v, t, key == "debug")?;
+                let mode = if key == "debug" {
+                    Rendering::Debug
+                } else {
+                    Rendering::Display
+                };
+                let display = self.render(&v, t, mode)?;
                 Ok(self.store(Base::Str, display))
             }
         }

@@ -282,7 +282,7 @@ fn result_roots_and_display_do_not_depend_on_unrelated_declarations() {
         assert_eq!(run(&format!("ok false{suffix}")).0, ["result::ok false"]);
         assert_eq!(run(&format!("err 2{suffix}")).0, ["result::err 2"]);
         let source = format!("say (ok false)\nsay (err \"bad\"){suffix}");
-        assert_eq!(run(&source).1, "ok(false)\nerr(bad)\n");
+        assert_eq!(run(&source).1, "ok false\nerr \"bad\"\n");
     }
 }
 
@@ -314,5 +314,90 @@ say (just (just 4))"#);
             "()"
         ]
     );
-    assert_eq!(output, "just just 4\n");
+    assert_eq!(output, "just(just 4)\n");
+}
+
+#[test]
+fn constructors_use_the_same_grouping_for_roots_say_and_debug() {
+    let src = r#"enum box 'a = empty | full 'a
+use box::*
+error path_err:
+    denied str
+my e = path_err::denied "A"
+my choose b = just (if b: full 7 else: empty)
+my items = (err e, ok false, ok (-1), choose false, choose true)
+items
+say items
+say "%?{items}"
+say (err e).debug
+say (just (full 7)).debug
+say "two words"
+say (err "two words")"#;
+    let (roots, output) = run(src);
+    let all = r#"(result::err(path_err::denied "A"), result::ok false, result::ok -1, opt::just box::empty, opt::just(box::full 7))"#;
+    assert_eq!(roots, [all, "()", "()", "()", "()", "()", "()"]);
+    assert_eq!(
+        output,
+        format!(
+            r#"(err(denied "A"), ok false, ok -1, just empty, just(full 7))
+{all}
+result::err(path_err::denied "A")
+opt::just(box::full 7)
+two words
+err "two words"
+"#
+        )
+    );
+}
+
+#[test]
+fn error_packets_distinguish_argument_lists_from_tuple_values() {
+    let src = r#"error issue:
+    pair int str
+    bad { path: str, hint: str }
+my a = issue::wrap: issue::pair (3, "a b")
+my b = issue::wrap: issue::bad {hint:"b",path:"a"}
+my c = ok (3, "a b")
+(a, b, c)
+say (a, b, c)"#;
+    let (roots, output) = run(src);
+    assert_eq!(
+        roots,
+        [
+            r#"(result::err(issue::pair 3 "a b"), result::err(issue::bad {path: "a", hint: "b"}), result::ok (3, "a b"))"#,
+            "()"
+        ]
+    );
+    assert_eq!(
+        output,
+        "(err(pair 3 \"a b\"), err(bad {path: \"a\", hint: \"b\"}), ok (3, \"a b\"))\n"
+    );
+}
+
+#[test]
+fn records_keep_names_and_custom_debug_methods_keep_priority() {
+    let src = r#"struct cfg { z: int, a: int } with:
+    our c.debug = "custom"
+my c = cfg {z:3, a:1}
+my value = (ok {z:3, a:1}, just c)
+value
+say value
+say c.debug
+say (just 1).debug
+say {debug:"field",}.debug"#;
+    let (roots, output) = run(src);
+    assert_eq!(
+        roots,
+        [
+            "(result::ok {a: 1, z: 3}, opt::just(cfg { z: 3, a: 1 }))",
+            "()",
+            "()",
+            "()",
+            "()"
+        ]
+    );
+    assert_eq!(
+        output,
+        "(ok {a: 1, z: 3}, just(cfg { z: 3, a: 1 }))\ncustom\nopt::just 1\nfield\n"
+    );
 }

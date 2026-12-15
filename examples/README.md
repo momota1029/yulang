@@ -982,7 +982,7 @@ say (wrap 42)
 [error-wrap.yu](playground/error-wrap.yu) では、外側の `choice::pick` が同じ
 継続を二度再開する。成功側は `42` を返し、失敗側は `fs_err::not_found` を
 送出する。`app_err::up` がこれを `app_err::file` に変換して投げ直し、
-`app_err::wrap` が `result::err` に包む。画面には `not_found: missing` と
+`app_err::wrap` が `result::err` に包む。画面には `file(not_found "missing")` と
 `[42]` が順に出る。`up` を省いても、`wrap` が直接の `from` を同時に捕捉する。
 
 エラー型を注釈した束縛 `my e: fs_err = fs_err::not_found "missing"` は
