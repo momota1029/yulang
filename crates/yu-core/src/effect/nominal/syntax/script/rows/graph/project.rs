@@ -51,6 +51,13 @@ impl Graph {
             .collect();
         let mut tails = vec![false; self.rows.len()];
         self.family_roots(|i| values[i] = true);
+        if let Some(routes) = &self.families {
+            for h in &routes.arms {
+                for &id in &h.callbacks {
+                    tails[id] = true;
+                }
+            }
+        }
         for &target in self.product_bounds.keys() {
             values[target] = true;
         }
@@ -544,8 +551,18 @@ impl Boundary {
             return None;
         }
         if let Some(a) = g.ports[i].arrow {
-            for site in g.family_sites(a, pos) {
+            let sites = g.family_sites(a, pos);
+            let packets = g.latent_packets(&sites);
+            for site in sites
+                .into_iter()
+                .chain(packets.into_iter().flat_map(|(_, sites)| sites))
+            {
                 let send = site.action.is_none();
+                if !send {
+                    for &id in &site.callbacks {
+                        self.tails.entry(g.row_root(id)).or_default().push(id);
+                    }
+                }
                 for (end, positive) in [(site.payload, send), (site.reply, !send || site.consumed)]
                 {
                     if let Some((_, id)) = end {
@@ -713,6 +730,21 @@ impl Boundary {
                     self.inputs.get(&a.latent).cloned().unwrap_or_default(),
                 )]
             };
+            let sites = g.family_sites(a, pos);
+            let packets = g
+                .latent_packets(&sites)
+                .into_iter()
+                .map(|(id, nested)| {
+                    let atoms = self.row(g, id);
+                    LatentPacket {
+                        id,
+                        repeated: self.repeated(g, id, &atoms, None),
+                        suffixes: g.project_suffixes(id, &atoms),
+                        atoms,
+                        sites: self.read_families(g, nested),
+                    }
+                })
+                .collect();
             let replay = g.replay_contract(a.latent, &result);
             Ty::Arrow(
                 Box::new(self.read(g, a.input, !pos)),
@@ -727,7 +759,8 @@ impl Boundary {
                     suffixes: g.project_suffixes(a.latent, &result),
                     repeated: self.repeated(g, a.latent, &result, replay.map(|c| c.arms.as_ref())),
                     result,
-                    families: self.read_families(g, a, pos),
+                    families: self.read_families(g, sites),
+                    packets,
                 },
                 Box::new(self.read(g, a.output, pos)),
             )

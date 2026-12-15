@@ -57,15 +57,36 @@ pub(super) fn shape(
 pub(super) struct Callbacks {
     values: HashMap<String, Id>,
     rows: HashMap<String, Id>,
-    result: Option<Id>,
+    pub(super) latent: Vec<Id>,
+    boundary: Option<(Id, Id)>,
 }
 
 impl Callbacks {
-    pub(super) fn arm(result: Id) -> Self {
+    pub(super) fn arm(result: Id, now: Id) -> Self {
         Self {
-            result: Some(result),
+            boundary: Some((result, now)),
             ..Self::default()
         }
+    }
+
+    pub(super) fn demand(
+        &mut self,
+        d: &Driver<'_>,
+        g: &mut Graph,
+        op: usize,
+        actual: Id,
+    ) -> Option<()> {
+        let demand = g.port();
+        columns(
+            d,
+            g,
+            demand,
+            d.effects.catalog.signature(op),
+            Mode::Demand,
+            self,
+        )?;
+        g.flow(actual, demand);
+        Some(())
     }
 
     pub(super) fn close(self, g: &mut Graph, out: Id) {
@@ -98,7 +119,7 @@ impl Callbacks {
             MemberType::Fixed(ty) => leaf(g, ty.payload()?, provided),
             MemberType::Local(name) => {
                 Some(*self.values.entry(name.clone()).or_insert_with(|| {
-                    if let Some(result) = self.result {
+                    if let Some((result, _)) = self.boundary {
                         g.rigid(result)
                     } else {
                         g.port()
@@ -126,6 +147,7 @@ impl Callbacks {
                         id
                     }
                 };
+                self.latent.push(latent);
                 let arrow = g.arrow(input, output, latent);
                 if !provided {
                     g.callable(arrow);
@@ -204,6 +226,14 @@ fn columns(
     if let Payload::Member(ty) = signature {
         let f = callbacks.port(g, ty, provided)?;
         if provided {
+            if let Some((result, now)) = callbacks.boundary
+                && g.is_arrow(f)
+            {
+                // The declared arrow carries the permission. The pattern's
+                // local alias can have a different (forwarded) latent port.
+                let root = g.arrow(f, result, now);
+                g.boundaries.push(root);
+            }
             g.flow(f, id);
         } else {
             g.flow(id, f);

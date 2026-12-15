@@ -267,6 +267,9 @@ struct ArrowRows {
     arguments: Box<[(Id, Grant)]>,
     result: Vec<Atom>,
     families: Box<[Exchange<Ty>]>,
+    // Flat, by original row id. A callback can itself send another
+    // callback and a recursive component can send the original one.
+    packets: Box<[LatentPacket]>,
     // Indices into result. A different operation on this row does
     // not supply a second instance of the one being intercepted.
     repeated: Box<[usize]>,
@@ -300,6 +303,18 @@ struct Exchange<T> {
     consumed: bool,
     payload: Option<(usize, T)>,
     reply: Option<(usize, T)>,
+    // In signature order. These are latent callback rows, not
+    // parameters of the parent act.
+    callbacks: Box<[Id]>,
+}
+
+#[derive(Debug)]
+struct LatentPacket {
+    id: Id,
+    atoms: Vec<Atom>,
+    sites: Box<[Exchange<Ty>]>,
+    repeated: Box<[usize]>,
+    suffixes: Box<[(Id, Resume)]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -815,6 +830,19 @@ impl Instance<'_> {
                 );
                 for site in &row.families {
                     self.open_exchange(g, site, latent);
+                }
+                for packet in &row.packets {
+                    let id = self.tail(g, packet.id);
+                    self.open_row(
+                        g,
+                        &packet.atoms,
+                        (id, id),
+                        &packet.suffixes,
+                        &packet.repeated,
+                    );
+                    for site in &packet.sites {
+                        self.open_exchange(g, site, id);
+                    }
                 }
                 let id = g.arrow(input, output, latent);
                 if !pos {

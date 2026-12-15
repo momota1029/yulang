@@ -55,9 +55,31 @@ impl Graph {
     // A listener on the input of a generalized function must be
     // reinstated at each call, even if its result row is empty.
     pub(super) fn route_families(&mut self) -> Vec<(Id, Id)> {
+        // Forcing a callback can itself deliver a request. Add only
+        // previously absent edges between existing signature slots.
+        loop {
+            let mut rows = Vec::new();
+            let links = self.route_once(&mut rows);
+            let mut changed = false;
+            for (from, to) in rows {
+                if from != to && !self.rows[to].contains(&from) {
+                    self.include(from, to);
+                    changed = true;
+                }
+            }
+            if !changed {
+                return links;
+            }
+            self.propagate();
+        }
+    }
+
+    fn route_once(&mut self, rows: &mut Vec<(Id, Id)>) -> Vec<(Id, Id)> {
         let Some(mut family) = self.families.take() else {
             return Vec::new();
         };
+        family.outgoing.clear();
+        family.incoming.clear();
         let mut seen = HashSet::new();
         let mut links = Vec::new();
         let mut listeners = HashMap::<(Id, Key), Vec<usize>>::new();
@@ -92,6 +114,9 @@ impl Graph {
                     if let Some(hits) = listeners.get(&(row, q.key)) {
                         for &idx in hits {
                             let h = &family.arms[idx];
+                            rows.extend(
+                                q.callbacks.iter().copied().zip(h.callbacks.iter().copied()),
+                            );
                             if let (Some((_, x)), Some((_, y))) = (q.payload, h.payload) {
                                 links.push((x, y));
                             }
@@ -183,6 +208,41 @@ impl Graph {
         sites
     }
 
+    // Follow sends reachable only when a payload is invoked. Each
+    // original row is visited once, including back edges in the SCC.
+    pub(super) fn latent_packets(&self, sites: &[Exchange<Id>]) -> Vec<(Id, Vec<Exchange<Id>>)> {
+        let mut work = Vec::new();
+        let Some(routes) = &self.families else {
+            return work;
+        };
+        let mut seen = HashSet::new();
+        let mut pending = Vec::new();
+        let enqueue = |sites: &[Exchange<Id>], pending: &mut Vec<Id>| {
+            for site in sites {
+                if site.action.is_none() && !site.consumed {
+                    pending.extend_from_slice(&site.callbacks);
+                }
+            }
+        };
+        enqueue(sites, &mut pending);
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let mut nested = Vec::new();
+            if let Some(outgoing) = routes.outgoing.get(&id) {
+                for &(i, consumed) in outgoing {
+                    let mut site = routes.requests[i].1.clone();
+                    site.consumed = consumed;
+                    nested.push(site);
+                }
+            }
+            enqueue(&nested, &mut pending);
+            work.push((id, nested));
+        }
+        work
+    }
+
     pub(super) fn family_roots(&self, mut each: impl FnMut(Id)) {
         let Some(f) = &self.families else { return };
         for (_, q) in &f.requests {
@@ -198,13 +258,17 @@ impl Graph {
     }
 
     pub(in super::super) fn has_family(&self) -> bool {
-        self.families.is_some()
+        self.families.as_ref().is_some_and(|routes| {
+            !routes.suffixes.is_empty()
+                || routes.requests.iter().any(|(_, q)| q.family.arity > 0)
+                || routes.arms.iter().any(|h| h.family.arity > 0)
+        })
     }
 }
 
 impl project::Boundary {
-    pub(super) fn read_families(&self, g: &Graph, a: Arrow, pos: bool) -> Box<[Exchange<Ty>]> {
-        g.family_sites(a, pos)
+    pub(super) fn read_families(&self, g: &Graph, sites: Vec<Exchange<Id>>) -> Box<[Exchange<Ty>]> {
+        sites
             .into_iter()
             .map(|site| {
                 let send = site.action.is_none();
@@ -213,6 +277,7 @@ impl project::Boundary {
                     key: site.key,
                     action: site.action,
                     consumed: site.consumed,
+                    callbacks: site.callbacks,
                     payload: site.payload.map(|(i, x)| (i, self.read(g, x, send))),
                     reply: site
                         .reply
@@ -240,9 +305,11 @@ impl Instance<'_> {
             .reply
             .as_ref()
             .map(|(i, y)| (*i, self.open(g, y, !send || site.consumed)));
+        let callbacks = site.callbacks.iter().map(|&id| self.tail(g, id)).collect();
         g.exchange(
             action.unwrap_or(latent),
             Exchange {
+                callbacks,
                 family: site.family.clone(),
                 key: site.key,
                 action,

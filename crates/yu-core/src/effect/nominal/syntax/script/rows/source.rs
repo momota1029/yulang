@@ -1528,7 +1528,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 None if input == Payload::Scalar(Bound::UNIT) => self.g.literal(Bound::UNIT),
                 _ => return None,
             };
-            if !matches!(input, Payload::Local(_) | Payload::Parameter(_)) {
+            let mut callbacks = products::Callbacks::default();
+            if let Payload::Packet(slot) = input {
+                callbacks.demand(self.d, self.g, slot, x)?;
+            } else if !matches!(input, Payload::Local(_) | Payload::Parameter(_)) {
                 self.require_payload(x, input)?;
             }
             // §5.1. The caller chooses an independent instance at each
@@ -1548,6 +1551,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         key: (op.parent, op.op),
                         action: None,
                         consumed: false,
+                        callbacks: callbacks.latent.into(),
                         payload: input.position().map(|i| (i, x)),
                         reply: output.position().map(|i| (i, reply)),
                     },

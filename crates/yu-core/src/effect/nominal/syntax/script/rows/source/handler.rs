@@ -385,25 +385,10 @@ impl<'lib> Source<'_, 'lib> {
         for clause in h.operations {
             let payload_port = clause.payload.position().map(|i| (i, self.g.port()));
             let reply_port = clause.reply.position().map(|i| (i, self.g.port()));
-            if let Some(family) = clause.family {
-                self.g.exchange(
-                    action,
-                    Exchange {
-                        family,
-                        key: clause.key,
-                        action: Some(action),
-                        consumed: false,
-                        payload: payload_port,
-                        reply: reply_port,
-                    },
-                );
-            } else if payload_port.is_some() || reply_port.is_some() {
-                return None;
-            }
             // Each arm opens its own scope. Only two positions in a
             // unary signature can mention an operation-local variable.
             let mut local = [None; 2];
-            let mut callbacks = products::Callbacks::arm(result);
+            let mut callbacks = products::Callbacks::arm(result, now);
             // A failed pattern can have evaluated a record default.
             // Keep this work with the guard, apart from the body.
             let attempt =
@@ -434,6 +419,22 @@ impl<'lib> Source<'_, 'lib> {
             } else {
                 true
             };
+            if let Some(family) = clause.family {
+                self.g.exchange(
+                    action,
+                    Exchange {
+                        family,
+                        key: clause.key,
+                        action: Some(action),
+                        consumed: false,
+                        callbacks: std::mem::take(&mut callbacks.latent).into(),
+                        payload: payload_port,
+                        reply: reply_port,
+                    },
+                );
+            } else if payload_port.is_some() || reply_port.is_some() {
+                return None;
+            }
             let mut env = frame.scope;
             let total = total && clause.arm.guard.is_none();
             if total {

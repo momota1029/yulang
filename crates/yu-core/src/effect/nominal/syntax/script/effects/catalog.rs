@@ -265,7 +265,16 @@ impl Catalog {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
             self.ops.push(Signature {
-                family: family.clone(),
+                // A callback requires the same routing as a type parameter
+                // even when the parent has no type arguments.
+                family: family.clone().or_else(|| {
+                    payload.has_callback().then(|| {
+                        Arc::new(rows::Family {
+                            name: name.clone(),
+                            arity: 0,
+                        })
+                    })
+                }),
                 mark,
                 payload,
                 input,
