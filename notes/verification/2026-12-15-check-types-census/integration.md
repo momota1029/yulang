@@ -106,11 +106,41 @@ if p true: p 42 + 1 else: 0
 
 [開いた制約の生成](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/source.rs)
 が未対応のとき、実行用の型検査だけで通る場合がある。
-[公開型の投影](../../../crates/yu-core/src/effect/nominal/syntax/script/exports.rs)にも
-実行用のスロットや再帰関数の署名を参照する処理がある。
+[公開型の投影](../../../crates/yu-core/src/effect/nominal/syntax/script/exports.rs)は
+`6ee38a2b1` で実行用のスロットや特殊化後の関数の署名を参照する処理を削除した。
+宣言位置を含むキーで制約グラフの解を保存し、後続の式、`Script::schemes`、
+`check --types` に共通のスキームを使う。公開型を得られない名前は
+`check --types` で `…` とし、`Script::schemes` の列には含めない。
 [独立の API](../../../crates/yu-core/src/effect/nominal/syntax/branch.rs) の
 `compile_program`、`compile_consumer` は一階の検査を使う。
 全ての式を同じ核で判定する目標にはまだ達していない。
+
+### 宣言からの射影、構造体の引数とパーサーパターン
+
+- [値宣言の検査](../../../crates/yu-core/tests/script_rows/exports.rs)では、
+  companion 内の `point::origin`、同名の再束縛、タプルの分割、ラムダを含む record、
+  `int | bool` を返す分岐で、実行用 API と型表示の両方を照合した。
+  `our z = [1]` を別名から `list float` に固定したとき、先に宣言した
+  `our first () = z[0]` にも `float` が届く。裸の `[]` の別名は二通りに使える。
+  この検査は module 末尾の解を観察する。構築中の弱い中心の対話的な表示、
+  任意の入れ子の不変な型で同じことができるかは未検査。
+- 宣言済みの引数なし構造体と primitive の間の直接の cast を値・戻り値の注釈で検査した。
+  未使用の cast でも、戻り値が異なる場合と `ask::get()` が残る場合は拒否され、
+  その要求を捕捉して定数を返せば受理された。一般の cast の探索、遅れて元の型が決まる場合、
+  引数や構造型の内側の変換は未完。例えば `cast(x:user_id): int = x.raw` があっても
+  `our f (x:int) = x` に `user_id {raw:1}` を渡す場合は型エラーが残る。
+- [引数の注釈](../../../crates/yu-core/tests/script_rows/annotations.rs)では、
+  同じヘッダ内の `box 'a` が共有する変数と `box _` ごとの新しい変数を区別した。
+  同じ field 名を持つ別の構造体は拒否した。任意の型式を引数にする注釈は対象外。
+- [文字列パターン](../../../crates/yu-core/tests/script_rule.rs)では、入力全体、
+  捕捉した文字列、残りの文字列を腕内の変数に対応付けた。guard の型、腕の網羅性、
+  代替パターン間の束縛の一致も検査した。反復や省略による list・opt の捕捉は未対応。
+- `derives Eq` の試作は別に検証した。型引数を field に持つ構造体で
+  `same: point 'a -> point 'a -> bool where 'a: Eq` を得たが、
+  `derive_unknown_via_field.yu` と `derive_unsatisfied_field.yu` が
+  `Unsupported` になった。Y2 `main:tests/yulang/cases.toml` はそれぞれ
+  `unknown-derive-field` と `unsatisfied-derive` を求める。基準版はどちらも診断しない。
+  比較対象の `6ee38a2b1` にこの試作は含めていない。
 
 ### 入口を統合する前の実験
 
@@ -220,7 +250,11 @@ printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#p
 ```
 
 フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
-Rust の指定対象は1,203件成功、失敗0件。以前の依存先を含む Clippy は
+`6ee38a2b1` では Rust の指定対象は1,213件成功、失敗0件。
+Rust から出力した制約も Lean に渡して `--trust=0` で検査した。
+今回の Lean は既存の依存モジュールを再利用して `Yulang.UnifiedInference` と
+`Yulang` をビルドし、`Audit.lean` を再実行した。出力に `sorryAx` はない。
+以前の依存先を含む Clippy は
 `chasa-recover` の既存の警告5件で失敗した。構文解析器は変更していない。
 前回の Lean は21ジョブで対象モジュールをビルドし、`sound` の公理は
 `propext` と `Quot.sound`。前回の全体のビルドは初回に時間制限に達し、
@@ -256,3 +290,13 @@ Rust の全経路との対応、充足可能性の判定、Yulang 全体の健�
   実行可能な検査では負の重み、同じ境界での相殺、異なる境界で相殺しない例も扱った。
 - 解けない制約は残す。変数が構成子の中に残る場合、選言をまたぐ場合、
   再帰する行の一般の場合に消去の完了は保証していない。
+
+### 符号付き行の下界を右辺から伝播する検査
+
+`612346b15` は [§8 の伝播](../../design/2026-12-15-unified-inference.md#行の右辺から局所変数までの伝播)
+を同じ `Projection.propagate` に加えた。保護と解除の重み、残余に残せる出現の条件、
+変数を含まない行との和を含む制約でも、任意の外側の割り当てで変換前後の解が一致する。
+`--trust=0` と警告のエラー化でファイルを検査し、`Projection.propagate_exact`、
+`infer_exact`、`specialize_exact`、`sound`、`infer` の公理は `propext` と `Quot.sound`。
+任意の二つの行変数への分配や再帰する制約の完全な消去、今回の Rust の公開型の射影と
+Lean の制約の対応はこの定理に含まれない。
