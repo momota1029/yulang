@@ -62,6 +62,7 @@ pub struct Script {
     #[cfg(test)]
     method_reports: Vec<Box<str>>,
     schemes: Vec<(String, Arc<Scheme>)>,
+    external_values: std::collections::HashSet<String>,
     code: Program,
     steps: Vec<Step>,
     publish: Vec<Event>,
@@ -93,6 +94,7 @@ impl Script {
             publish,
             words,
             schemes: Vec::new(),
+            external_values: Default::default(),
             host_sites: HashMap::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
@@ -106,6 +108,14 @@ impl Script {
     /// Public declaration types in declaration order, including shared weak bindings.
     pub fn schemes(&self) -> &[(String, Arc<Scheme>)] {
         &self.schemes
+    }
+
+    /// Value bindings and reexports visible from outside this band.
+    /// Companion methods have their own receiver-based visibility.
+    pub fn external_value_schemes(&self) -> impl Iterator<Item = &(String, Arc<Scheme>)> {
+        self.schemes
+            .iter()
+            .filter(|(name, _)| self.external_values.contains(name))
     }
 
     pub fn control_words(&self) -> usize {
@@ -431,11 +441,16 @@ impl Prelude {
         d.infer_equalities()?;
         let mut group = Vec::new();
         let mut public = Vec::new();
+        let mut external = std::collections::HashSet::new();
+        let mut aliases = scope.public_aliases(&mut external).into_iter().peekable();
         let mut headers = d.linked_headers(scope, &statements)?;
         let mut cast_headers = cast_headers.into_iter();
         let mut deferred = Vec::new();
         let mut initialized = false;
         for (i, item) in statements.into_iter().enumerate() {
+            while let Some((_, label, key)) = aliases.next_if(|(before, _, _)| *before == i) {
+                public.push((label, exports::Export::Global(key)));
+            }
             if item.kind() == K::TypeDeclaration {
                 let name = identifier(&item)?;
                 let owner = scope.structure(&scope.at(i).key()).unwrap_or(&name);
@@ -458,6 +473,9 @@ impl Prelude {
                     group.push(f.clone());
                 }
                 if let Some((label, key)) = label {
+                    if scope.external_value(i) {
+                        external.insert(label.clone());
+                    }
                     public.push((label, exports::Export::Global(key)));
                 }
                 continue;
@@ -498,6 +516,9 @@ impl Prelude {
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 for (name, value) in bindings {
                     if let Some(label) = exports::public_name(&item, &name, Some(at)) {
+                        if scope.external_value(i) {
+                            external.insert(label.clone());
+                        }
                         public.push((label, exports::Export::Global(at.binding_key(&name))));
                     }
                     d.globals.insert(at.binding_key(&name), value);
@@ -511,6 +532,7 @@ impl Prelude {
                 plan.end(i, &mut d.steps);
             }
         }
+        public.extend(aliases.map(|(_, label, key)| (label, exports::Export::Global(key))));
         d.define_group(&mut group)?;
         if initialized {
             // A computed capture can supply a type after its initializer.
@@ -545,8 +567,7 @@ impl Prelude {
             .map(|(label, key)| {
                 let scheme = match key {
                     exports::Export::Global(key) => d
-                        .globals
-                        .get(&key)
+                        .linked_value(&key)
                         .and_then(|value| d.stored.original(&key, value))
                         .cloned(),
                     exports::Export::Method(f) => f.inferred.get().cloned(),
@@ -576,6 +597,7 @@ impl Prelude {
         }
         let mut script = Script::new(code, d.steps, d.publish);
         script.schemes = exports::finish(public, &d.stored, report);
+        script.external_values = external;
         script.host_sites = d.effects.host_sites;
         #[cfg(test)]
         {
@@ -778,6 +800,11 @@ impl Driver<'_> {
         Ok(self.global_entry(position, name, site)?.map(|(v, _)| v))
     }
 
+    // Linked reexports keep the canonical key even across library boundaries.
+    fn linked_value(&self, key: &str) -> Option<&Data> {
+        self.globals.get(key).or_else(|| self.bundled.imported(key))
+    }
+
     fn global_entry(
         &self,
         position: Option<usize>,
@@ -792,9 +819,7 @@ impl Driver<'_> {
                 link.value_key(position, name, site, self.globals.get(name).is_some())?
         {
             return self
-                .globals
-                .get(&key)
-                .or_else(|| self.bundled.imported(&key))
+                .linked_value(&key)
                 .map(|v| Some((v, Some(key))))
                 .ok_or_else(|| error(site, Cause::BeforeInitialization(name.into())));
         }

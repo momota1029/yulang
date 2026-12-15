@@ -1,0 +1,458 @@
+//! §2.2–4. A use forwards an existing declaration key. Compute the
+//! reachable origins first, then validate imports in source order.
+//! In particular a cycle of globs cannot create its own declaration.
+use super::*;
+use std::collections::VecDeque;
+
+#[derive(Clone)]
+pub(super) struct Pending {
+    pub owner: usize,
+    pub before: usize,
+    pub node: Node,
+}
+
+pub(super) fn visibility(node: &Node) -> Option<bool> {
+    tokens(node).find_map(|t| match t.kind() {
+        K::OurKw => Some(false),
+        K::PubKw => Some(true),
+        _ => None,
+    })
+}
+
+type Order = (usize, usize, usize);
+#[derive(Clone)]
+struct Origin {
+    key: String,
+    private: Option<usize>,
+}
+
+struct Alias {
+    first: Order,
+    wide: bool,
+    origin: Origin,
+}
+
+// Keep distinct candidates through a glob. Ambiguity is observable
+// only at a named use or a reference, after filtering private origins.
+#[derive(Default)]
+pub(super) struct Aliases(HashMap<String, HashMap<String, Alias>>);
+
+#[derive(Clone)]
+enum Selection {
+    Glob(HashSet<String>),
+    Named(Vec<(String, String)>),
+}
+
+#[derive(Clone)]
+struct Import {
+    site: Pending,
+    from: usize,
+    selection: Selection,
+    wide: Option<bool>,
+}
+
+impl Link {
+    pub(super) fn resolve_imports(
+        &mut self,
+        lib: &Prelude,
+        pending: Vec<Pending>,
+    ) -> Result<(), Diagnostic> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let original = self.scopes.len();
+        let mut uses = Vec::new();
+        let mut lexical = HashMap::new();
+        let mut libraries = HashMap::new();
+        for site in pending {
+            let node = site.node.clone();
+            if let Some(import) = self
+                .prepare(lib, site, &mut libraries, &mut lexical)
+                .map_err(|e| self.locate(&node, e))?
+            {
+                uses.push(import);
+            }
+        }
+        // A bare "pub use x as y" can name an earlier private import.
+        // Only such scopes need a lexical table distinct from their exports.
+        let count = uses.len();
+        if !lexical.is_empty() {
+            for i in 0..count {
+                if let Some(&scope) = lexical.get(&uses[i].site.owner) {
+                    let mut local = uses[i].clone();
+                    local.site.owner = scope;
+                    local.wide = Some(false);
+                    uses.push(local);
+                }
+            }
+        }
+        if uses.iter().any(|u| u.wide.is_some()) {
+            self.forward(&uses);
+        }
+        for import in uses.into_iter().take(count) {
+            let site = import.site.node.clone();
+            self.install(lib, import)
+                .map_err(|e| self.locate(&site, e))?;
+        }
+        self.scopes.truncate(original);
+        Ok(())
+    }
+
+    // Bundled exports use fully qualified keys. A lexical import of a
+    // parent's binding has a single source with the original private owner.
+    fn source_scope(&mut self, names: impl IntoIterator<Item = (String, Origin)>) -> usize {
+        let id = self.scopes.len();
+        let mut frame = Scope::default();
+        for (name, origin) in names {
+            frame.aliases.0.entry(name).or_default().insert(
+                origin.key.clone(),
+                Alias {
+                    origin,
+                    first: (0, 0, 0),
+                    wide: true,
+                },
+            );
+        }
+        self.scopes.push(frame);
+        id
+    }
+
+    fn prepare(
+        &mut self,
+        lib: &Prelude,
+        site: Pending,
+        libraries: &mut HashMap<&'static str, usize>,
+        lexical: &mut HashMap<usize, usize>,
+    ) -> Result<Option<Import>, Diagnostic> {
+        let node = &site.node;
+        let request = imports::Request::parse(node)?;
+        let wide = visibility(node);
+        let file = file_import(node).is_some();
+        let from = if !file && let Some((path, module)) = request.library() {
+            if let Some(&id) = libraries.get(path) {
+                id
+            } else {
+                self.libraries.insert(path);
+                let keys = imports::library_keys(lib, path, module)?;
+                let id = self.source_scope(
+                    keys.into_iter()
+                        .map(|(name, key)| (name, Origin { key, private: None })),
+                );
+                libraries.insert(path, id);
+                id
+            }
+        } else if !file
+            && request.glob
+            && request
+                .end
+                .as_ref()
+                .is_some_and(|n| n.first_child().is_none())
+            && (lib.already_open(&request.names.join("::"))
+                || request.names == ["std", "control", "flow"]
+                || request.names == ["std", "control", "junction"]
+                || request.names == ["std", "data", "fold"])
+        {
+            return Ok(None);
+        } else if request.names.is_empty()
+            && let Some(name) = &request.single
+        {
+            let mut scope = Some(site.owner);
+            loop {
+                let Some(id) = scope else {
+                    break *lexical.entry(site.owner).or_insert_with(|| {
+                        let i = self.scopes.len();
+                        self.scopes.push(Scope {
+                            parent: Some(site.owner),
+                            ..Scope::default()
+                        });
+                        i
+                    });
+                };
+                let frame = &self.scopes[id];
+                if let Some(ids) = frame.local.get(name) {
+                    let k = ids.partition_point(|&i| i < site.before);
+                    let index = ids[k.saturating_sub(1)];
+                    let origin = Origin {
+                        key: self.at(index).key(),
+                        private: (frame.exported.get(name) != Some(&index)).then_some(id),
+                    };
+                    break self.source_scope([(name.clone(), origin)]);
+                }
+                scope = frame.parent;
+            }
+        } else {
+            self.namespace(site.owner, &request.names, node)?
+        };
+        let selection = if request.glob {
+            Selection::Glob(imports::exclusions(request.end.as_ref().unwrap())?)
+        } else {
+            let mut names = Vec::new();
+            imports::named_imports(node, request.single, request.end, |name, alias| {
+                let target = imports::alias_name(name.clone(), alias)?;
+                names.push((name, target));
+                Ok(())
+            })?;
+            Selection::Named(names)
+        };
+        Ok(Some(Import {
+            site,
+            from,
+            selection,
+            wide,
+        }))
+    }
+
+    fn visible_origin(&self, origin: &Origin, mut owner: usize) -> bool {
+        let Some(limit) = origin.private else {
+            return true;
+        };
+        while owner != limit {
+            let Some(parent) = self.scopes[owner].parent else {
+                return false;
+            };
+            owner = parent;
+        }
+        true
+    }
+
+    fn origins(
+        &self,
+        scope: usize,
+        name: &str,
+        reader: usize,
+    ) -> impl Iterator<Item = Origin> + '_ {
+        let frame = &self.scopes[scope];
+        let direct = frame.exported.get(name).map(|&i| Origin {
+            key: self.at(i).key(),
+            private: None,
+        });
+        direct.into_iter().chain(
+            frame
+                .aliases
+                .0
+                .get(name)
+                .into_iter()
+                .flat_map(|m| m.values())
+                .filter(move |a| self.visible_origin(&a.origin, reader))
+                .map(|a| a.origin.clone()),
+        )
+    }
+
+    pub(super) fn export_key(
+        &self,
+        scope: usize,
+        reader: usize,
+        name: &str,
+        site: &Node,
+    ) -> Result<String, Diagnostic> {
+        let mut choices = self.origins(scope, name, reader);
+        let key = choices
+            .next()
+            .ok_or_else(|| error(site, Cause::Unknown(name.into())))?
+            .key;
+        if choices.next().is_some() {
+            return Err(error(site, Cause::Ambiguous(name.into())));
+        }
+        Ok(key)
+    }
+
+    fn install(&mut self, lib: &Prelude, import: Import) -> Result<(), Diagnostic> {
+        let Import {
+            site,
+            from,
+            selection,
+            wide,
+        } = import;
+        let owner = site.owner;
+        match selection {
+            Selection::Named(names) => {
+                for (name, alias) in names {
+                    let key = self.export_key(from, owner, &name, &site.node)?;
+                    if let Some(wide) = wide
+                        && let Some(&slot) = self.scopes[owner].exported.get(&alias)
+                        && self.at(slot).key() == key
+                    {
+                        if wide {
+                            self.widened.insert(slot);
+                        }
+                        continue;
+                    }
+                    self.scopes[owner].imports.bind(&site.node, alias, key)?;
+                }
+            }
+            Selection::Glob(excluded) => {
+                let frame = &self.scopes[from];
+                let mut keys = Vec::new();
+                for name in frame.exported.keys().chain(frame.aliases.0.keys()) {
+                    if !excluded.contains(name) {
+                        keys.extend(
+                            self.origins(from, name, owner)
+                                .map(|o| (name.clone(), o.key)),
+                        );
+                    }
+                }
+                for (name, key) in keys {
+                    self.scopes[owner].imports.open(lib, name, key)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // Index the listeners by source and name. Only the first arrival
+    // of a (scope, name, origin) propagates. A later widening affects
+    // this name alone: the next use has its own visibility.
+    fn forward(&mut self, uses: &[Import]) {
+        let mut glob = HashMap::<usize, Vec<usize>>::new();
+        let mut named = HashMap::<usize, HashMap<&str, Vec<(usize, usize, &str)>>>::new();
+        let mut explicit = HashSet::new();
+        for (i, u) in uses.iter().enumerate() {
+            if u.wide.is_none() {
+                continue;
+            }
+            match &u.selection {
+                Selection::Glob(_) => glob.entry(u.from).or_default().push(i),
+                Selection::Named(names) => {
+                    for (j, (name, alias)) in names.iter().enumerate() {
+                        named
+                            .entry(u.from)
+                            .or_default()
+                            .entry(name)
+                            .or_default()
+                            .push((i, j, alias));
+                        explicit.insert((u.site.owner, alias.as_str()));
+                    }
+                }
+            }
+        }
+        let mut queue = VecDeque::new();
+        for (from, frame) in self.scopes.iter().enumerate() {
+            let all = glob.contains_key(&from);
+            let selected = named.get(&from);
+            if !all && selected.is_none() {
+                continue;
+            }
+            for name in frame.exported.keys().chain(frame.aliases.0.keys()) {
+                if !all && !selected.unwrap().contains_key(name.as_str()) {
+                    continue;
+                }
+                if let Some(&i) = frame.exported.get(name) {
+                    queue.push_back((
+                        from,
+                        name.clone(),
+                        Origin {
+                            key: self.at(i).key(),
+                            private: None,
+                        },
+                    ));
+                } else {
+                    for alias in frame.aliases.0[name].values() {
+                        queue.push_back((from, name.clone(), alias.origin.clone()));
+                    }
+                }
+            }
+        }
+        while let Some((from, name, origin)) = queue.pop_front() {
+            let mut send = |i: usize, j: usize, alias: &str| {
+                let u = &uses[i];
+                let owner = u.site.owner;
+                if !self.visible_origin(&origin, owner)
+                    || self.scopes[owner].local.contains_key(alias)
+                {
+                    return;
+                }
+                let wide = u.wide.unwrap();
+                let first = (u.site.before, i, j);
+                let targets = self.scopes[owner]
+                    .aliases
+                    .0
+                    .entry(alias.into())
+                    .or_default();
+                if let Some(existing) = targets.get_mut(&origin.key) {
+                    existing.wide |= wide;
+                    existing.first = existing.first.min(first);
+                } else {
+                    targets.insert(
+                        origin.key.clone(),
+                        Alias {
+                            first,
+                            wide,
+                            origin: origin.clone(),
+                        },
+                    );
+                    queue.push_back((owner, alias.to_owned(), origin.clone()));
+                }
+            };
+            if let Some(routes) = named.get(&from).and_then(|m| m.get(name.as_str())) {
+                for &(i, j, alias) in routes {
+                    send(i, j, alias);
+                }
+            }
+            for &i in glob.get(&from).into_iter().flatten() {
+                let u = &uses[i];
+                if !explicit.contains(&(u.site.owner, name.as_str()))
+                    && let Selection::Glob(excluded) = &u.selection
+                    && !excluded.contains(&name)
+                {
+                    send(i, 0, &name);
+                }
+            }
+        }
+    }
+
+    // Inspecting an entry also shows our names and its direct children.
+    // A consumer in another band needs a pub path all the way to the root.
+    fn external_path(&self, mut owner: usize) -> bool {
+        while owner != 0 {
+            let frame = &self.scopes[owner];
+            if !frame.external {
+                return false;
+            }
+            let Some(parent) = frame.parent else {
+                return false;
+            };
+            owner = parent;
+        }
+        true
+    }
+
+    pub(in super::super) fn external_value(&self, position: usize) -> bool {
+        (self.widened.contains(&position)
+            || self.items[position]
+                .first_child()
+                .as_ref()
+                .and_then(visibility)
+                == Some(true))
+            && self.external_path(self.owners[position])
+    }
+
+    pub(in super::super) fn public_aliases(
+        &self,
+        external: &mut HashSet<String>,
+    ) -> Vec<(usize, String, String)> {
+        let mut entries = Vec::new();
+        for (owner, frame) in self.scopes.iter().enumerate() {
+            if owner != 0 && frame.segment.is_none() {
+                continue;
+            }
+            for (name, choices) in &frame.aliases.0 {
+                let mut visible = choices.values().filter(|a| a.origin.private.is_none());
+                if let Some(alias) = visible.next()
+                    && visible.next().is_none()
+                    && !self.structures.contains_key(&alias.origin.key)
+                    && let Some(label) = self.qualified_name(owner, name, true)
+                {
+                    if alias.wide && self.external_path(owner) {
+                        external.insert(label.clone());
+                    }
+                    entries.push((alias.first, label, alias.origin.key.clone()));
+                }
+            }
+        }
+        entries.sort_unstable();
+        entries
+            .into_iter()
+            .map(|(order, label, key)| (order.0, label, key))
+            .collect()
+    }
+}

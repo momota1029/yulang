@@ -12,7 +12,9 @@ use std::{
 mod files;
 use files::Directories;
 mod imports;
+mod reexports;
 pub(super) use imports::{Imports, operation_exports};
+use reexports::{Aliases, Pending};
 
 #[derive(Default)]
 pub(super) struct Link {
@@ -29,6 +31,7 @@ pub(super) struct Link {
     sources: Vec<(Node, std::sync::Arc<Path>)>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
+    widened: HashSet<usize>,
     // Test modules are deliberately not installed as public namespaces.
     test_modules: Vec<(usize, String)>,
     test_reads: Option<Box<TestReads>>,
@@ -52,10 +55,12 @@ pub enum ModuleError {
 struct Scope {
     parent: Option<usize>,
     segment: Option<(String, bool)>,
+    external: bool,
     children: HashMap<String, (usize, bool)>,
     local: HashMap<String, Vec<usize>>,
     exported: HashMap<String, usize>,
     imports: Imports,
+    aliases: Aliases,
 }
 
 #[derive(Clone, Copy)]
@@ -75,7 +80,13 @@ fn file_import(node: &Node) -> Option<Node> {
 }
 
 pub(super) fn needs_link(node: Node) -> bool {
-    node.kind() == K::ModDeclaration || file_import(&node).is_some()
+    node.kind() == K::ModDeclaration
+        || file_import(&node).is_some()
+        || (node.kind() == K::UseDeclaration
+            && reexports::visibility(&node).is_some()
+            && imports::Request::parse(&node)
+                .ok()
+                .is_some_and(|r| r.library().is_some() || r.names.is_empty() && r.single.is_some()))
 }
 
 impl Link {
@@ -135,10 +146,7 @@ impl Link {
                 link.structures.insert(at.key(), name);
             }
         }
-        for (owner, node) in pending {
-            link.import(lib, owner, &node)
-                .map_err(|e| link.locate(&node, e))?;
-        }
+        link.resolve_imports(lib, pending)?;
         for frame in &link.scopes {
             if frame.imports.has_named()
                 && let Some((id, name)) = frame
@@ -318,9 +326,9 @@ impl Link {
         name: &str,
         prebound: bool,
     ) -> Option<String> {
-        // A definition shadows an existing binding from its declaration.
-        // With no predecessor the first declaration is visible forward.
-        if k == 0 && prebound {
+        // §2.1, §2.4. A local function header outranks a prelude glob
+        // even before its body. Existing value bindings stay lexical.
+        if k == 0 && prebound && !function(&self.items[ids[0]]) {
             return None;
         }
         let mut id = ids[k.saturating_sub(1)];
@@ -368,66 +376,23 @@ impl Link {
         Ok(current)
     }
 
-    fn import(&mut self, lib: &Prelude, owner: usize, node: &Node) -> Result<(), Diagnostic> {
-        if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
-            return Err(unsupported(node));
+    fn qualified_name(&self, mut current: usize, name: &str, public: bool) -> Option<String> {
+        let mut path = vec![name];
+        while let Some(parent) = self.scopes[current].parent {
+            if let Some((segment, exported)) = &self.scopes[current].segment {
+                if public && parent != 0 && !exported {
+                    return None;
+                }
+                path.push(segment);
+            } else if public {
+                return None;
+            } else if let Some((_, name)) = self.test_modules.iter().find(|(i, _)| *i == current) {
+                path.push(name);
+            }
+            current = parent;
         }
-        let local_file = file_import(node).is_some();
-        if !local_file && let Some(path) = self.scopes[owner].imports.library(lib, node)? {
-            self.libraries.insert(path);
-            return Ok(());
-        }
-        let tree = one(node, K::UseTree)?;
-        let mut parts = tree.children();
-        let path = parts
-            .next()
-            .filter(|x| x.kind() == K::UsePath)
-            .ok_or_else(|| unsupported(node))?;
-        let mut names: Vec<_> = tokens(&path)
-            .filter(|t| t.kind() == K::Identifier)
-            .map(|t| t.text().to_owned())
-            .collect();
-        let end = parts.next();
-        if parts.next().is_some() {
-            return Err(unsupported(node));
-        }
-        let glob = end.as_ref().is_some_and(|n| n.kind() == K::UseGlob);
-        if !local_file
-            && glob
-            && end.as_ref().is_some_and(|n| n.first_child().is_none())
-            && (lib.already_open(&names.join("::"))
-                || names == ["std", "control", "flow"]
-                || names == ["std", "control", "junction"]
-                || names == ["std", "data", "fold"])
-        {
-            return Ok(());
-        }
-        let single = if glob || end.as_ref().is_some_and(|n| n.kind() == K::UseGroup) {
-            None
-        } else {
-            Some(names.pop().ok_or_else(|| unsupported(node))?)
-        };
-        let from = self.namespace(owner, &names, node)?;
-        // Only a glob needs the whole export table. A named use reads
-        // the original declaration position directly, even for self imports.
-        if glob {
-            let keys = self.scopes[from]
-                .exported
-                .iter()
-                .map(|(name, &id)| (name.clone(), self.at(id).key()))
-                .collect();
-            return self.scopes[owner]
-                .imports
-                .open_glob(lib, keys, end.as_ref().unwrap());
-        }
-        imports::named_imports(node, single, end, |name, alias| {
-            let &id = self.scopes[from]
-                .exported
-                .get(&name)
-                .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
-            let key = self.at(id).key();
-            self.scopes[owner].imports.bind_as(node, name, alias, key)
-        })
+        path.reverse();
+        Some(path.join("::"))
     }
 }
 
@@ -456,25 +421,8 @@ impl At<'_> {
     }
 
     fn qualified_name(self, name: &str, public: bool) -> Option<String> {
-        let mut path = vec![name];
-        let mut current = self.link.owners[self.position];
-        while let Some(parent) = self.link.scopes[current].parent {
-            if let Some((segment, exported)) = &self.link.scopes[current].segment {
-                if public && parent != 0 && !exported {
-                    return None;
-                }
-                path.push(segment);
-            } else if public {
-                return None;
-            } else if let Some((_, name)) =
-                self.link.test_modules.iter().find(|(i, _)| *i == current)
-            {
-                path.push(name);
-            }
-            current = parent;
-        }
-        path.reverse();
-        Some(path.join("::"))
+        self.link
+            .qualified_name(self.link.owners[self.position], name, public)
     }
 
     pub fn binding_key(self, name: &str) -> String {
@@ -525,11 +473,10 @@ impl At<'_> {
             .link
             .namespace(self.link.owners[self.position], &path, head)?;
         let name = identifier(last)?;
-        let id = self.link.scopes[i]
-            .exported
-            .get(&name)
-            .ok_or_else(|| error(last, Cause::Unknown(name)))?;
-        Ok(self.resolved(self.link.at(*id).key()))
+        let key = self
+            .link
+            .export_key(i, self.link.owners[self.position], &name, last)?;
+        Ok(self.resolved(key))
     }
 }
 
@@ -546,7 +493,7 @@ struct Loader<'a> {
     lib: &'a Prelude,
     test: bool,
     link: &'a mut Link,
-    pending: &'a mut Vec<(usize, Node)>,
+    pending: &'a mut Vec<Pending>,
     active: HashSet<PathBuf>,
 }
 
@@ -626,7 +573,11 @@ impl Loader<'_> {
                         let child = self.file(id, folder, &name, &node)?;
                         self.mount(id, name, child, &node)?;
                     }
-                    self.pending.push((id, node));
+                    self.pending.push(Pending {
+                        owner: id,
+                        before: self.link.items.len(),
+                        node,
+                    });
                     continue;
                 }
                 K::BindingStatement | K::StructDeclaration | K::TypeDeclaration => {
@@ -671,6 +622,7 @@ impl Loader<'_> {
         node: &Node,
     ) -> Result<(), Diagnostic> {
         let exported = tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
+        self.link.scopes[child].external = reexports::visibility(node) == Some(true);
         self.link.scopes[child].segment = Some((name.clone(), exported));
         if self.link.scopes[id]
             .children

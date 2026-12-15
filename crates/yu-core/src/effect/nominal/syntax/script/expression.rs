@@ -650,8 +650,7 @@ impl Driver<'_> {
                 if let Some(owner) = at.link.structure(&key) {
                     self.construct_shape(env, owner.to_owned(), &mut rest, site)?
                 } else {
-                    self.globals
-                        .get(&key)
+                    self.linked_value(&key)
                         .cloned()
                         .ok_or_else(|| error(first, Cause::BeforeInitialization(name)))?
                 }

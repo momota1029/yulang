@@ -10,12 +10,21 @@ pub(in super::super) struct Imports {
 }
 
 impl Imports {
-    pub(super) fn open(&mut self, lib: &Prelude, name: String, key: String) {
-        let implicit = lib.exports.opens_constructor(&name);
+    pub(super) fn open(
+        &mut self,
+        lib: &Prelude,
+        name: String,
+        key: String,
+    ) -> Result<(), Diagnostic> {
+        let implicit = lib.exports.opens_constructor(&name)
+            || implicit_values(lib)?
+                .get(&name)
+                .is_some_and(|other| other != &key);
         let candidate = self.opened.entry(name).or_insert_with(|| Some(key.clone()));
         if implicit || candidate.as_ref() != Some(&key) {
             *candidate = None;
         }
+        Ok(())
     }
 
     pub(super) fn bind(
@@ -68,49 +77,17 @@ impl Imports {
         lib: &Prelude,
         node: &Node,
     ) -> Result<Option<&'static str>, Diagnostic> {
-        let tree = one(node, K::UseTree)?;
-        let mut parts = tree.children();
-        let Some(path) = parts.next().filter(|n| n.kind() == K::UsePath) else {
+        let request = Request::parse(node)?;
+        let Some((path, module)) = request.library() else {
             return Ok(None);
         };
-        if path.first_child().is_some() {
-            return Ok(None);
-        }
-        let mut names: Vec<_> = tokens(&path)
-            .filter(|t| t.kind() == K::Identifier)
-            .map(|t| t.text().to_owned())
-            .collect();
-        let end = parts.next();
-        if parts.next().is_some() {
-            return Ok(None);
-        }
-        let glob = end.as_ref().is_some_and(|n| n.kind() == K::UseGlob);
-        let single = if glob || end.as_ref().is_some_and(|n| n.kind() == K::UseGroup) {
-            None
-        } else {
-            names.pop()
-        };
-        let Some((path, module)) = Module::values(&names.join("::")) else {
-            return Ok(None);
-        };
-        if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
+        if reexports::visibility(node).is_some() {
             return Err(unsupported(node));
         }
-        let mut keys = HashMap::new();
-        let source = lib.bundled(module)?;
-        for (name, _) in operation_exports(&source)? {
-            keys.insert(name.clone(), format!("{path}::{name}"));
-        }
-        for item in source.children().filter(exports::public) {
-            let pat = item
-                .first_child()
-                .and_then(|h| h.first_child())
-                .ok_or_else(|| unsupported(&item))?;
-            for name in binders::names(&pat)? {
-                let key = format!("{path}::{name}");
-                keys.insert(name, key);
-            }
-        }
+        let keys = library_keys(lib, path, module)?;
+        let Request {
+            glob, single, end, ..
+        } = request;
         if glob {
             self.open_glob(lib, keys, end.as_ref().unwrap())?;
         } else {
@@ -131,14 +108,11 @@ impl Imports {
         mut keys: HashMap<String, String>,
         group: &Node,
     ) -> Result<(), Diagnostic> {
-        for excluded in group.children() {
-            if excluded.kind() != K::UseExclusion || excluded.first_child().is_some() {
-                return Err(unsupported(&excluded));
-            }
-            keys.remove(&identifier(&excluded)?);
+        for name in exclusions(group)? {
+            keys.remove(&name);
         }
         for (name, key) in keys {
-            self.open(lib, name, key);
+            self.open(lib, name, key)?;
         }
         Ok(())
     }
@@ -150,12 +124,116 @@ impl Imports {
         alias: Option<Node>,
         key: String,
     ) -> Result<(), Diagnostic> {
-        let alias = match alias {
-            None => name,
-            Some(a) if a.kind() == K::UseAlias => identifier(&a)?,
-            Some(a) => return Err(unsupported(&a)),
-        };
+        let alias = alias_name(name, alias)?;
         self.bind(site, alias, key)
+    }
+}
+
+pub(super) struct Request {
+    pub names: Vec<String>,
+    pub glob: bool,
+    pub single: Option<String>,
+    pub end: Option<Node>,
+}
+
+impl Request {
+    pub fn parse(node: &Node) -> Result<Self, Diagnostic> {
+        let tree = one(node, K::UseTree)?;
+        let mut parts = tree.children();
+        let path = parts
+            .next()
+            .filter(|n| n.kind() == K::UsePath && n.first_child().is_none())
+            .ok_or_else(|| unsupported(node))?;
+        let mut names: Vec<_> = tokens(&path)
+            .filter(|t| t.kind() == K::Identifier)
+            .map(|t| t.text().to_owned())
+            .collect();
+        let end = parts.next();
+        if parts.next().is_some() {
+            return Err(unsupported(node));
+        }
+        let glob = end.as_ref().is_some_and(|n| n.kind() == K::UseGlob);
+        let single = if glob || end.as_ref().is_some_and(|n| n.kind() == K::UseGroup) {
+            None
+        } else {
+            Some(names.pop().ok_or_else(|| unsupported(node))?)
+        };
+        Ok(Self {
+            names,
+            glob,
+            single,
+            end,
+        })
+    }
+
+    pub fn library(&self) -> Option<(&'static str, Module)> {
+        Module::values(&self.names.join("::"))
+    }
+}
+
+// Imported values have the same identity through an implicit and an
+// explicit glob. Compute that identity once per prelude, on first use.
+fn implicit_values(lib: &Prelude) -> Result<&HashMap<String, String>, Diagnostic> {
+    let cache = lib.implicit_values();
+    if let Some(values) = cache.get() {
+        return Ok(values);
+    }
+    let mut values = library_keys(lib, "std::io::console", Module::Console)?;
+    for (path, module, enabled) in [
+        (
+            "std::control::junction",
+            Module::Junction,
+            lib.standard_junction,
+        ),
+        ("std::control::nondet", Module::Nondet, lib.standard_nondet),
+    ] {
+        if enabled {
+            values.extend(library_keys(lib, path, module)?);
+        }
+    }
+    Ok(cache.get_or_init(|| values))
+}
+
+pub(super) fn library_keys(
+    lib: &Prelude,
+    path: &str,
+    module: Module,
+) -> Result<HashMap<String, String>, Diagnostic> {
+    let mut keys = HashMap::new();
+    let source = lib.bundled(module)?;
+    for (name, _) in operation_exports(&source)? {
+        keys.insert(name.clone(), format!("{path}::{name}"));
+    }
+    for item in source.children().filter(exports::public) {
+        let pat = item
+            .first_child()
+            .and_then(|h| h.first_child())
+            .ok_or_else(|| unsupported(&item))?;
+        for name in binders::names(&pat)? {
+            let key = format!("{path}::{name}");
+            keys.insert(name, key);
+        }
+    }
+    Ok(keys)
+}
+
+pub(super) fn exclusions(group: &Node) -> Result<HashSet<String>, Diagnostic> {
+    group
+        .children()
+        .map(|excluded| {
+            if excluded.kind() != K::UseExclusion || excluded.first_child().is_some() {
+                return Err(unsupported(&excluded));
+            }
+            identifier(&excluded)
+        })
+        .collect()
+}
+
+pub(super) fn alias_name(name: String, alias: Option<Node>) -> Result<String, Diagnostic> {
+    match alias {
+        None => Ok(name),
+        Some(a) if a.kind() == K::UseAlias => identifier(&a),
+        Some(a) => Err(unsupported(&a)),
     }
 }
 

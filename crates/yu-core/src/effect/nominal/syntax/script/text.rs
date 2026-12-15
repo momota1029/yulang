@@ -294,6 +294,7 @@ impl Driver<'_> {
         if let Some((key, module)) = Module::values(path) {
             match module {
                 Module::Console => (),
+                Module::Junction => self.load_junction()?,
                 Module::Nondet if self.bundled.exports.contains_key(key) => (),
                 Module::Nondet => self.load_nondet()?,
                 _ => self.load_module(key, module)?,

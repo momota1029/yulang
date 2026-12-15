@@ -165,11 +165,17 @@ say: {my x = each 1..5; guard: x > 6; x}.list"#;
 fn local_homonyms_do_not_rebind_paths_inside_the_library() {
     let src = r#"act nondet:
     our branch: () -> str
-say: (each [1, 3]).list
+say: (std::control::nondet::each [1, 3]).list
 say: catch nondet::branch(): nondet::branch(), k -> k "ok"
 my each x = x + 1
 say: each 41"#;
     assert_eq!(output(src), "[1, 3]\nok\n42\n");
+    // The unqualified forward reference is to the local arithmetic function.
+    let unqualified = src.replace("std::control::nondet::each", "each");
+    assert!(matches!(
+        compile(&unqualified).err().unwrap().cause,
+        Cause::InconsistentTypes
+    ));
 }
 
 #[test]

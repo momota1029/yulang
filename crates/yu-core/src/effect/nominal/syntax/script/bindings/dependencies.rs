@@ -29,7 +29,7 @@ impl Driver<'_> {
                 .take_while(|n| n.kind() == K::PathTail);
             if let Some(at) = self.module_path(position, name, &site) {
                 let path = std::iter::once(first).chain(tails).collect::<Vec<_>>();
-                return self.globals.get(&at.path(&site, &path).ok()?);
+                return self.linked_value(&at.path(&site, &path).ok()?);
             }
             let (owner, leaf) = linked::member(name.to_owned(), first, tails).ok()?;
             let key = identifier(&leaf).ok()?;

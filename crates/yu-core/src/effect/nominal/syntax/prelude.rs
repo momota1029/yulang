@@ -47,6 +47,7 @@ pub struct Prelude {
 // Bindings, user operation IDs and VM cells are per image.
 #[derive(Default)]
 struct Bundled {
+    implicit_values: OnceLock<HashMap<String, String>>,
     console: OnceLock<rowan::GreenNode>,
     schemes: super::script::LibrarySchemes,
     format: OnceLock<rowan::GreenNode>,
@@ -100,6 +101,7 @@ pub(super) enum Module {
 impl Module {
     pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
         match path {
+            "std::control::junction" => Some(("std::control::junction", Self::Junction)),
             "std::control::nondet" => Some(("std::control::nondet", Self::Nondet)),
             "std::io::file" => Some(("std::io::file", Self::File)),
             "std::io::net" => Some(("std::io::net", Self::Net)),
@@ -120,6 +122,10 @@ impl Module {
 }
 
 impl Prelude {
+    pub(super) fn implicit_values(&self) -> &OnceLock<HashMap<String, String>> {
+        &self.modules.implicit_values
+    }
+
     pub(super) fn interfaces(&self) -> &OnceLock<super::script::text::Interfaces> {
         &self.modules.interfaces
     }

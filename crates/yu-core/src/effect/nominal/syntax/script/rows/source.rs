@@ -1774,7 +1774,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         let f = s.instantiate(self.g);
                         return self.arguments(f, parts, now);
                     }
-                    return self.global_call(self.d.globals.get(&key)?, &head, parts, now);
+                    return self.global_call(self.d.linked_value(&key)?, &head, parts, now);
                 }
             } else if !self.params.contains_key(&name)
                 && !matches!(name.as_str(), "true" | "false")
