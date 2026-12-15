@@ -443,9 +443,9 @@ impl Driver<'_> {
                     };
                     Data::Scalar(Base::Int, self.list_length(slot))
                 } else if name == "builtin"
-                    && let Some(op) = crate::recursive::branch::text::Op::resolve(&path)
+                    && let Some(op) = crate::recursive::branch::primitive::Op::resolve(&path)
                 {
-                    self.text_builtin(env, op, &mut rest, site)?
+                    self.primitive_builtin(env, op, &mut rest, site)?
                 } else if let Some(spec) = self
                     .effects
                     .catalog

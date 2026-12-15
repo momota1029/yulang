@@ -1096,9 +1096,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.arguments(callee, parts, now);
             }
             if owner == "builtin"
-                && let Some(op) = crate::recursive::branch::text::Op::resolve(&name)
+                && let Some(op) = crate::recursive::branch::primitive::Op::resolve(&name)
             {
-                let callee = self.g.text_primitive(op);
+                let callee = self.g.primitive(op);
                 return self.arguments(callee, parts, now);
             }
             if let Some(scheme) = self

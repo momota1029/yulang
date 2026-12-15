@@ -1,4 +1,4 @@
-//! UTF-8 primitives for the bundled string library. A call writes one
+//! VM primitives for standard-library functions. A call writes one
 //! scalar, a fixed product of scalars, or one immutable list. The Yulang
 //! wrappers own the public option constructors and branch on success.
 use super::{Exit, Slot, Value, choices::Choices, handlers::Kind, lists::List};

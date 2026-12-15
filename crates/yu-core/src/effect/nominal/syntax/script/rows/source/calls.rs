@@ -5,8 +5,8 @@ use super::*;
 impl Graph {
     // The VM owns the primitive signatures. The enclosing Yulang code
     // constructs options, products and any public associated methods.
-    pub(super) fn text_primitive(&mut self, op: crate::recursive::branch::text::Op) -> Id {
-        use crate::recursive::branch::text::Op;
+    pub(super) fn primitive(&mut self, op: crate::recursive::branch::primitive::Op) -> Id {
+        use crate::recursive::branch::primitive::Op;
         let (inputs, outputs) = op.signature();
         let mut result = if let [ty] = outputs {
             if op == Op::Split {

@@ -159,14 +159,14 @@ pub(crate) mod handlers;
 #[cfg(feature = "syntax")]
 pub(crate) mod lists;
 #[cfg(feature = "syntax")]
-pub(crate) mod text;
+pub(crate) mod primitive;
 
 #[cfg(feature = "syntax")]
 #[derive(Clone)]
 pub(crate) enum Step {
     Handler(Box<handlers::Op>),
     List(Box<lists::Instruction>),
-    Text(Box<text::Call>),
+    Primitive(Box<primitive::Call>),
     Match {
         input: usize,
         result: usize,
@@ -240,7 +240,7 @@ impl Program {
                 true
             }
             Step::List(ref op) => op.valid(&mask, &list),
-            Step::Text(ref call) => call.valid(&mask, &kind),
+            Step::Primitive(ref call) => call.valid(&mask, &kind),
             Step::Match {
                 input,
                 result,
@@ -307,7 +307,7 @@ impl Program {
                         return Some(Exit::Return(Outcome::Timeout));
                     }
                 }
-                Step::Text(ref call) => {
+                Step::Primitive(ref call) => {
                     if let Exit::Abort(msg) = call.execute(&mut machine.stack, &mut choices)? {
                         return Some(Exit::Abort(msg));
                     }

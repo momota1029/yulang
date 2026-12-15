@@ -3,7 +3,7 @@
 //! separate from local names and load each module only on demand.
 use super::super::prelude::Module;
 use super::*;
-use crate::recursive::branch::text::{Call, Op as TextOp};
+use crate::recursive::branch::primitive::{Call, Op as Primitive};
 
 #[derive(Default)]
 pub(super) struct Modules {
@@ -284,10 +284,10 @@ impl Driver<'_> {
         Ok(self.methods.get(&("str".into(), key.into())).cloned())
     }
 
-    pub(super) fn text_builtin(
+    pub(super) fn primitive_builtin(
         &mut self,
         env: &mut Env,
-        op: TextOp,
+        op: Primitive,
         rest: &mut &[Node],
         site: &Node,
     ) -> Check<Data> {
@@ -297,14 +297,14 @@ impl Driver<'_> {
             let expr = self.scalar_input(value, site).require(ty, site)?;
             *slot = self.slot(expr);
         }
-        Ok(self.text_call(op, args))
+        Ok(self.primitive_call(op, args))
     }
 
-    fn text_call(&mut self, op: TextOp, args: [usize; 3]) -> Data {
+    fn primitive_call(&mut self, op: Primitive, args: [usize; 3]) -> Data {
         let result = self.cells.len();
         self.steps
-            .push(Step::Text(Box::new(Call { op, args, result })));
-        if op == TextOp::Split {
+            .push(Step::Primitive(Box::new(Call { op, args, result })));
+        if op == Primitive::Split {
             let i = self.list_slot(product::text(""));
             self.list_writers.insert(i, lists::Writer::Fixed(Base::Str));
             return Data::Sequence(i);
