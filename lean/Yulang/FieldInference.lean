@@ -481,6 +481,46 @@ private def accepts (r : Row 1 Nat) :=
 #guard accepts [raw 5] == some true
 #guard accepts [] == some false
 
+-- Check generated schemes. Strict application produces the value and
+-- computed let alternatives, which share this very same assignment.
+private def fieldCheck (decls : Decls 1 Nat Nat) (src : Program 1 Nat Nat)
+    (r : Row 1 Nat) : Option Bool :=
+  match infer (α := Empty) decls [] [] src with
+  | none => none
+  | some result => checkInstance result.scheme Empty.elim (.base .unit,r)
+
+#guard fieldCheck signature (runField 8) [raw 1] == some true
+#guard fieldCheck signature (runField 8) [raw 3] == some false
+#guard fieldCheck signature (runField 9) [raw 3] == some true
+#guard fieldCheck signature (runField 9) [raw 1] == some false
+#guard fieldCheck signature (.last (.app (.head 2) (.lit 4))) [raw 3] == some true
+
+private def indexed : Decls 1 Nat Nat :=
+  { signature with fields := fun i => some (List.range i) }
+
+private def via (value : Term 1 Nat Nat) (name : Nat) : Program 1 Nat Nat :=
+  .bind value (.last (.app (.field (.var 0) name) (.lit 17)))
+
+private def four : Term 1 Nat Nat :=
+  .record 4 (.pair (.lit 1) (.pair (.lit 2) (.pair (.lit 3) (.head 2))))
+
+#guard fieldCheck indexed (via (.record 1 (.head 2)) 0) [raw 3] == some true
+#guard fieldCheck indexed (via (.record 2 (.pair (.lit 1) (.head 2))) 1) [] == some false
+#guard fieldCheck indexed (via four 3) [raw 3] == some true
+#guard fieldCheck indexed (via (.field (.record 2 (.pair (.lit 1) four)) 1) 3) [raw 3] == some true
+#guard fieldCheck indexed (via (.field (.field (.record 1 (.record 1 four)) 0) 0) 3) [] == some false
+
+private def openCheck (r : Row 1 Nat) : Option Bool :=
+  match infer signature [.atom] [Scheme.mono (.var ())]
+      (.last (.app (.field recordValue 8) (.var 0))) with
+  | none => none
+  | some result => checkInstance result.scheme
+      (fun _ => (.base .unit, [protect 0 allowNone (raw 7)])) (.base .unit,r)
+
+#guard openCheck [raw 1, protect 0 allowNone (raw 7)] == some true
+#guard openCheck [raw 1, raw 7] == some false
+#guard openCheck [protect 0 allowNone (raw 7)] == some false
+
 end Checks
 
 end Yulang.UnifiedInference.FieldInference

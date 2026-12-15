@@ -1043,17 +1043,144 @@ def locals : {β : Type} → Formula Key (Fin n) β → Nat
 
 /-- Eliminating one slot can expose an arrow comparison needed to
 project another. Revisit the formula only on strict progress. -/
-def propagate (p : Formula Key (Fin n) α) : Formula Key (Fin n) α :=
+private def saturate (p : Formula Key (Fin n) α) : Formula Key (Fin n) α :=
   let q := sweep p
-  if locals q < locals p then propagate q else q
+  if locals q < locals p then saturate q else q
 termination_by locals p
+
+private theorem saturate_exact (p : Formula Key (Fin n) α) (ρ : α → CoreComp n Key) :
+    (saturate p).Holds (Model n Key) (rowView n Key) ρ ↔
+      p.Holds (Model n Key) (rowView n Key) ρ := by
+  fun_induction saturate p with
+  | case1 _ _ _ ih => exact ih.trans (sweep_exact _ ρ)
+  | case2 => exact sweep_exact _ ρ
+
+-- Existential elimination cannot inspect a disjunction under a
+-- conjunction. Retry only when every case can be solved independently.
+private def hasChoice {α : Type} : F n Key α → Bool
+  | .or .. => true
+  | .and p q => hasChoice p || hasChoice q
+  | .existsSlot p => hasChoice p
+  | _ => false
+
+/-- Stop before forming a cross product. Each application of this pass
+is limited to four branches, independently of the size of the input. -/
+private def alternatives {α : Type} : F n Key α → Option (List (F n Key α))
+  | .and p q => do
+    let xs ← alternatives p
+    let ys ← alternatives q
+    if xs.length * ys.length ≤ 4 then
+      some (xs.flatMap fun x => ys.map (Formula.and x))
+    else none
+  | .or p q => do
+    let xs ← alternatives p
+    let ys ← alternatives q
+    if xs.length + ys.length ≤ 4 then some (xs ++ ys) else none
+  | .existsSlot p => (alternatives p).map (List.map Formula.existsSlot)
+  | p => some [p]
+
+#guard
+  let branch : F 1 Nat Empty := .or .top .bot
+  let four := Formula.and branch branch
+  (alternatives four).map List.length == some 4 &&
+    (alternatives (.or four branch)).isNone && (alternatives (.and four branch)).isNone
+
+omit [DecidableEq Key] in
+private theorem alternatives_exact (p : F n Key α) (ρ : α → CoreComp n Key)
+    (ps : List (F n Key α)) (ok : alternatives p = some ps) :
+    (∃ q ∈ ps, Holds ρ q) ↔ Holds ρ p := by
+  induction p with
+  | and a b ia ib =>
+    cases x : alternatives a with
+    | none => simp [alternatives,x] at ok
+    | some xs =>
+      cases y : alternatives b with
+      | none => simp [alternatives,x,y] at ok
+      | some ys =>
+        by_cases small : xs.length * ys.length ≤ 4
+        · simp [alternatives,x,y,small] at ok
+          subst ps
+          change _ ↔ Holds ρ a ∧ Holds ρ b
+          rw [← ia ρ xs x,← ib ρ ys y]
+          constructor
+          · rintro ⟨q,m,h⟩
+            obtain ⟨u,mu,found⟩ := List.mem_flatMap.mp m
+            obtain ⟨v,mv,rfl⟩ := List.mem_map.mp found
+            exact ⟨⟨u,mu,h.1⟩,⟨v,mv,h.2⟩⟩
+          · rintro ⟨⟨u,mu,hu⟩,⟨v,mv,hv⟩⟩
+            exact ⟨.and u v,List.mem_flatMap.mpr ⟨u,mu,List.mem_map.mpr ⟨v,mv,rfl⟩⟩,hu,hv⟩
+        · simp [alternatives,x,y,small] at ok
+  | or a b ia ib =>
+    cases x : alternatives a with
+    | none => simp [alternatives,x] at ok
+    | some xs =>
+      cases y : alternatives b with
+      | none => simp [alternatives,x,y] at ok
+      | some ys =>
+        by_cases small : xs.length + ys.length ≤ 4
+        · simp [alternatives,x,y,small] at ok
+          subst ps
+          change _ ↔ Holds ρ a ∨ Holds ρ b
+          rw [← ia ρ xs x,← ib ρ ys y]
+          simp only [List.mem_append,or_and_right,exists_or]
+        · simp [alternatives,x,y,small] at ok
+  | existsSlot p ih =>
+    cases x : alternatives p with
+    | none => simp [alternatives,x] at ok
+    | some xs =>
+      simp [alternatives,x] at ok
+      subst ps
+      constructor
+      · rintro ⟨q,m,h⟩
+        obtain ⟨u,mu,rfl⟩ := List.mem_map.mp m
+        obtain ⟨v,hv⟩ := h
+        exact ⟨v,(ih (bindSlot ρ v) xs x).mp ⟨u,mu,hv⟩⟩
+      · rintro ⟨v,hv⟩
+        obtain ⟨u,mu,hu⟩ := (ih (bindSlot ρ v) xs x).mpr hv
+        exact ⟨_,List.mem_map.mpr ⟨u,mu,rfl⟩,v,hu⟩
+  | _ => simp [alternatives] at ok; subst ps; simp
+
+private def retry : List (F n Key α) → F n Key α
+  | [] => .bot
+  | p :: ps => .or (saturate p) (retry ps)
+
+private theorem retry_exact (ps : List (F n Key α)) (ρ : α → CoreComp n Key) :
+    Holds ρ (retry ps) ↔ ∃ p ∈ ps, Holds ρ p := by
+  induction ps with
+  | nil => simp [Holds,retry,Formula.Holds]
+  | cons p ps ih =>
+    change (Holds ρ (saturate p) ∨ Holds ρ (retry ps)) ↔ _
+    rw [ih]
+    refine (or_congr (saturate_exact p ρ) Iff.rfl).trans ?_
+    simp
+
+private def discharge (q : F n Key α) : F n Key α :=
+  if locals q > 0 && hasChoice q then
+    match alternatives q with
+    | some ps => let r := retry ps; if locals r = 0 then r else q
+    | none => q
+  else q
+
+private theorem discharge_exact (p : F n Key α) (ρ : α → CoreComp n Key) :
+    Holds ρ (discharge p) ↔ Holds ρ p := by
+  unfold discharge
+  split
+  · cases h : alternatives p with
+    | none => rfl
+    | some ps =>
+      dsimp
+      split
+      · exact (retry_exact ps ρ).trans (alternatives_exact p ρ ps h)
+      · rfl
+  · rfl
+
+def propagate (p : Formula Key (Fin n) α) : Formula Key (Fin n) α :=
+  discharge (saturate p)
 
 theorem propagate_exact (p : Formula Key (Fin n) α) (ρ : α → CoreComp n Key) :
     (propagate p).Holds (Model n Key) (rowView n Key) ρ ↔
-      p.Holds (Model n Key) (rowView n Key) ρ := by
-  fun_induction propagate p with
-  | case1 _ _ _ ih => exact ih.trans (sweep_exact _ ρ)
-  | case2 => exact sweep_exact _ ρ
+      p.Holds (Model n Key) (rowView n Key) ρ :=
+  (discharge_exact (saturate p) ρ).trans (saturate_exact p ρ)
 
 end Projection
 
