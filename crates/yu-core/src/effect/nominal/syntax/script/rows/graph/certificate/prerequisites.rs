@@ -326,9 +326,8 @@ theorem unchecked : qs3.all (agrees (changed.map fun (r,rows) =>
   by decide +kernel
 #print axioms disagreement
 #print axioms unchecked
--- Neither of the two tampered entries is the projected row.
--- The first equation belongs to an inner dictionary, the second
--- to a premise never invoked by the method body.
+-- The inner dictionary shares a variable between two rows. Changing
+-- only the unprojected row breaks this equality.
 def removeSlot (t : Table) (i : Nat) : Table :=
   t.modify i fun (r,_,eqs) => (r,[.fixed []],eqs)
 def rulesMatter (t : Table) (q : Request) : Bool :=
@@ -336,9 +335,22 @@ def rulesMatter (t : Table) (q : Request) : Bool :=
   decide (query (registry t) (slots t) q.1 0 q.2.1 = some q.2.2)
 theorem nestedRows : qs5.all (rulesMatter (removeSlot t5 1)) = true :=
   by decide +kernel
-theorem unusedRow : qs6.all (rulesMatter (removeSlot t6 0)) = true :=
+-- This witness format checks equality to the cap. A pure child fails
+-- that stronger check but is legal under the covariant source bound.
+theorem emptyFailsEqualityOnly : qs6.all (rulesMatter (removeSlot t6 0)) = true :=
+  by decide +kernel
+-- Copy [b] into the unused first premise and verify that it actually
+-- exceeds [a], independently of the equality check.
+def wrongRow : Table :=
+  t6.modify 0 fun (r,_,rest) => (r,(t6[1]'(by decide)).2.1,rest)
+theorem exceedsBound : (match slots wrongRow 0 0, conditions wrongRow 2 with
+    | some (.fixed xs), [(.child 0 0, .fixed ys)] => xs.any (fun k => decide (k ∉ ys))
+    | _, _ => false) = true := by decide +kernel
+theorem unusedRow : qs6.all (rulesMatter wrongRow) = true :=
   by decide +kernel
 #print axioms nestedRows
+#print axioms emptyFailsEqualityOnly
+#print axioms exceedsBound
 #print axioms unusedRow
 -- The inner node projects its first premise and calls its second.
 -- The field selected by that premise differs between the two programs.
