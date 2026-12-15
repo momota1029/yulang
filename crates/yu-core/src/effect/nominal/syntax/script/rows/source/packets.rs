@@ -233,8 +233,7 @@ impl Source<'_, '_> {
                 })
                 .ok()?;
             self.g.require(id, Bound::scalar(Base::Str));
-            for name in names {
-                let value = self.g.literal(Bound::scalar(Base::Str));
+            for (name, value) in names {
                 self.bind_payload(frame, name, value, pat)?;
             }
             return Some(false);
@@ -307,8 +306,8 @@ impl Source<'_, '_> {
     // §9.1–3, §3b.6. A parser match may fail after any prefix.
     // Only a committed path supplies captures. The same names, including
     // aliases of the subject, must be available whichever path succeeded.
-    fn string_bindings(&self, frame: &Frame, pat: &Node) -> Check<Vec<String>> {
-        let mut bindings = None;
+    fn string_bindings(&mut self, frame: &Frame, pat: &Node) -> Check<Vec<(String, Id)>> {
+        let mut bindings: Option<Vec<(String, Id)>> = None;
         for (head, mut names) in alternatives(pat)? {
             let rule = self.d.resolve_rule(&head, &|name, site| {
                 // A parser parameter can shadow even the built-in word.
@@ -320,20 +319,85 @@ impl Source<'_, '_> {
                     .global_at(frame.position, name, site)
                     .map(|p| p.cloned())
             })?;
-            names.extend(rule.names.iter().cloned());
-            names.sort_unstable();
-            if let Some(pair) = names.windows(2).find(|pair| pair[0] == pair[1]) {
-                return Err(error(&head, Cause::Duplicate(pair[0].clone())));
+            let text = Bound::scalar(Base::Str);
+            let mut fields = match rule {
+                rule::Plan::Static(rule) => rule
+                    .names
+                    .iter()
+                    .map(|k| (k.clone(), self.g.literal(text)))
+                    .collect(),
+                rule::Plan::Action(parts) => {
+                    let catalog = &self.d.effects.catalog;
+                    let (parent, _) = catalog
+                        .family("std::text::parse::parse", &head)
+                        .ok_or_else(|| unsupported(&head))?;
+                    let row = self.g.row();
+                    let fields = match self.scoped(&frame.scope).parser_fields(parts, row)? {
+                        rule::Captures::Record(fields) => fields,
+                        _ => Vec::new(),
+                    };
+                    self.g
+                        .residual(row, catalog.keys(parent).collect(), frame.now);
+                    fields
+                }
+            };
+            fields.extend(names.drain(..).map(|name| (name, self.g.literal(text))));
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+            if let Some(pair) = fields.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+                return Err(error(&head, Cause::Duplicate(pair[0].0.clone())));
             }
-            if let Some(first) = &bindings {
-                if first != &names {
+            if let Some(first) = &mut bindings {
+                if !first
+                    .iter()
+                    .map(|(k, _)| k)
+                    .eq(fields.iter().map(|(k, _)| k))
+                {
                     return Err(error(&head, Cause::AlternativeBindings));
                 }
+                for ((_, left), (_, right)) in first.iter_mut().zip(fields) {
+                    *left = self.g.join_values(*left, right);
+                }
             } else {
-                bindings = Some(names);
+                bindings = Some(fields);
             }
         }
         bindings.ok_or_else(|| unsupported(pat))
+    }
+
+    fn parser_fields(
+        &mut self,
+        parts: rule::Sequence<rule::Part>,
+        row: Id,
+    ) -> Check<rule::Captures<Id>> {
+        let slots = parts.lower(|piece| {
+            Ok(match piece {
+                rule::Piece::Call(name, site) => {
+                    let parser = self
+                        .name(&name, &site, row)
+                        .ok_or_else(|| unsupported(&site))?;
+                    let unit = self.g.literal(Bound::UNIT);
+                    self.g.call(parser, unit, None, row)
+                }
+                rule::Piece::Group(parts) => match self.parser_fields(parts, row)? {
+                    rule::Captures::Unit => self.g.literal(Bound::UNIT),
+                    rule::Captures::Single(value) => value,
+                    rule::Captures::Record(nested) => {
+                        let record = self.g.port();
+                        self.g.product(
+                            record,
+                            nested
+                                .into_iter()
+                                .map(|(name, value)| (Field::Name(name), value))
+                                .collect(),
+                            true,
+                        );
+                        record
+                    }
+                },
+                rule::Piece::Primitive(_) => self.g.literal(Bound::scalar(Base::Str)),
+            })
+        })?;
+        Ok(slots.captures())
     }
 
     fn record_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {

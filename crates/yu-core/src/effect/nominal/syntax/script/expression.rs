@@ -81,7 +81,7 @@ impl Driver<'_> {
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
             K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
             K::StringLiteral => self.string(env, n),
-            K::RuleLiteral | K::RuleExpression => self.rule(env, n).map(Data::Parser),
+            K::RuleLiteral | K::RuleExpression => self.rule(env, n),
             K::IdentifierExpression | K::NullfixOperatorUse => {
                 if let Some((marker, k)) = &env.marker
                     && marker == n

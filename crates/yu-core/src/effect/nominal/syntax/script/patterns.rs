@@ -460,7 +460,10 @@ impl Driver<'_> {
                 let subject = self.scalar_input(subject.clone(), head);
                 let input = self.slot(subject.require(Base::Str, head)?);
                 let rule = self.rule(env, head)?;
-                let (test, captures) = self.recognize(input, rule);
+                let (test, captures) = self.match_rule(env, input, rule, head)?;
+                // A parser that only raises parse::expected has no
+                // success payload to bind in this specialization.
+                result.missing = matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(false))));
                 result.test = test;
                 result.total = false;
                 result.bindings.extend(captures);

@@ -228,3 +228,85 @@ fn tuple_tests_open_enum_payloads_on_the_matching_path() {
 (add "2" "4", add "!" "4", add "2" "!", add "!" "!")"#;
     assert_eq!(run(src).0, ["(6, 0, 0, 0)"]);
 }
+
+#[test]
+fn named_parser_returns_its_result_and_preserves_unhandled_effects() {
+    let src = r#"use std::text::parse::*
+act ask:
+    pub get: () -> str
+our size() = word().len
+our parsed s = case s: rule { n = size } -> n, _ -> -1
+our decorate s = case s: ~"{x = custom}" -> x, _ -> "miss"
+my custom() = {my w = word(); w + ask::get()}
+my h (x:[ask] _) = catch x: ask::get(), k -> k "!"
+(parsed "abc", parsed "!", parsed "abc!", h: decorate "abc")
+"#;
+    let script = compile(src).unwrap();
+    let types: Vec<_> = script
+        .schemes()
+        .iter()
+        .map(|(_, s)| s.to_string())
+        .collect();
+    assert_eq!(
+        types,
+        ["() -> [parse] int", "str -> int", "str -> [ask] str"]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        [r#"(3, -1, -1, "abc!")"#]
+    );
+}
+
+#[test]
+fn grouped_parser_captures_bind_only_the_outer_fields() {
+    let src = r#"use std::text::parse::*
+my size() = word().len
+our group s = case s:
+    rule { pair = (left = (word) ":" nested = (right = word "-" end = size)) } -> (pair.left, pair.nested.right, pair.nested.end)
+    _ -> ("","",0)
+(group "a:b-cde",group "a:b-c!",group "a:b-")
+"#;
+    let script = compile(src).unwrap();
+    assert_eq!(script.schemes()[0].1.to_string(), "str -> (str, str, int)");
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        [r#"(("a", "b", 3), ("", "", 0), ("", "", 0))"#]
+    );
+    for (body, expected) in [
+        ("x", Cause::Unknown("x".into())),
+        ("if pair.x: 1 else: 0", Cause::InconsistentTypes),
+    ] {
+        let bad = format!(
+            r#"use std::text::parse::*
+my custom() = word()
+our bad s = case s: rule {{ pair = (x = custom) }} -> {body}, _ -> 0"#
+        );
+        assert_eq!(compile(&bad).err().unwrap().cause, expected);
+    }
+}
+
+#[test]
+fn rejected_named_parser_and_leftover_input_skip_the_guard() {
+    let src = r#"use std::text::parse::*
+my reject(): [parse] str = parse::expected "fail"
+my custom() = {my w = word(); w + "!"}
+my route s = case s:
+    ~"{x = reject}" -> x
+    ~"a{x = custom}" | ~"b{x = custom}" if ({say x; true}) -> x
+    _ -> "miss"
+(route "afoo",route "bbar",route "baz!",route "a!")"#;
+    let (roots, writes) = run(src);
+    assert_eq!(roots, [r#"("foo!", "bar!", "miss", "miss")"#]);
+    assert_eq!(writes, "foo!\nbar!\n");
+}
+
+#[test]
+fn a_sequence_can_also_run_as_a_prefix_parser_value() {
+    let src = r#"use std::text::parse::*
+my decorate() = {my w = word(); w + "!"}
+my parser = rule { key = decorate "=" value = word }
+case read_prefix "name=alice;rest" parser:
+    result::ok found -> (found.value.key, found.value.value, found.rest)
+    result::err _ -> ("", "", "")"#;
+    assert_eq!(run(src).0, [r#"("name!", "alice", ";rest")"#]);
+}

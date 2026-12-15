@@ -599,6 +599,7 @@ enum Data {
     Closure(usize),
     Variant(usize, Option<Rc<effects::Visibility>>),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
+    RuleAction(Rc<rule::Action>),
     Function(Rc<bindings::Definition>),
     Partial(Rc<apply::Partial>),
     Symbol(Tag, Option<Rc<Data>>),

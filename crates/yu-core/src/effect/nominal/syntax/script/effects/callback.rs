@@ -216,6 +216,7 @@ impl Data {
             self,
             Self::Function(_)
                 | Self::ReferenceRun(_)
+                | Self::RuleAction(_)
                 | Self::Operation(..)
                 | Self::Partial(_)
                 | Self::Fold(_)

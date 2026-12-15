@@ -259,6 +259,10 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         let mut part = match callee {
+            Data::RuleAction(sequence) => {
+                check_unit(&arg, site)?;
+                return self.parse_sequence(env, &sequence, site);
+            }
             Data::ReferenceRun(reference) => {
                 return self.run_reference(scope, &reference, arg, site);
             }

@@ -76,6 +76,19 @@ impl Reads {
                 }
                 K::CaseArm | K::CatchArm => scope.arm(&n),
                 K::BracedStatementBlockExpression => scope.braces(&n),
+                K::RuleItem
+                    if n.first_child()
+                        .is_none_or(|part| part.kind() != K::RuleCapture) =>
+                {
+                    if let Some(t) = tokens(&n).next()
+                        && t.kind() == K::Identifier
+                        && !bound(t.text())
+                        && !scope.local(&t)
+                    {
+                        scope.reads.recursive |= t.text() == name;
+                        scope.reads.references.push(t);
+                    }
+                }
                 K::IdentifierExpression | K::PrefixOperatorUse => {
                     let Some(t) = tokens(&n).next() else { continue };
                     let tail = n.next_sibling();
