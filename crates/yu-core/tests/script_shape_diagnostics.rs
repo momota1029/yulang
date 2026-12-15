@@ -56,3 +56,29 @@ fn directed_argument_conflicts_reach_both_cli_renderers() {
         }
     }
 }
+
+#[test]
+fn scalar_field_demands_retain_their_name_and_required_record() {
+    for (src, actual, field) in [
+        ("1.a", "int", "a"),
+        ("true.colour", "bool", "colour"),
+        ("our f () = \"text\".missing", "str", "missing"),
+    ] {
+        let report = Command::new(env!("CARGO_BIN_EXE_yulang"))
+            .args(["run", "-e", src])
+            .output()
+            .unwrap();
+        assert!(!report.status.success());
+        assert_eq!(
+            String::from_utf8(report.stderr).unwrap(),
+            format!(
+                "compile error [yulang.lowering]: source has lowering errors\n  detail: type shape `{actual}` is not compatible with required shape `record {{{field}}}`\n  hint: run `yulang check` to see source ranges before running\n"
+            )
+        );
+    }
+    let lib = yu_core::effect::nominal::syntax::Prelude::standard().unwrap();
+    let (_, types) = lib
+        .inspect_script("our project x = x.colour".into())
+        .unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("{colour: 'a} -> 'a"));
+}

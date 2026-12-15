@@ -855,7 +855,13 @@ impl Driver<'_> {
                 return Ok(v);
             }
         }
-        match member.ok_or_else(|| error(t, Cause::Unknown(key.clone())))? {
+        match member.ok_or_else(|| {
+            let scalar = match &v {
+                Data::Scalar(base, _) => Some(*base),
+                _ => None,
+            };
+            missing_projection(t, &key, scalar)
+        })? {
             Member::Label(labels::Label::Return { mark, id }) => {
                 if self.lib.escapes.operations.get(&key) != Some(&mark) {
                     return Err(error(t, Cause::Unknown(key)));

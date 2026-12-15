@@ -601,9 +601,14 @@ pub(super) fn resolve(
             {
                 // A scalar cannot provide a record field. Retain the missing
                 // member and its source span before solving the projection.
-                if g.receiver_bound(dot.value).scalars != Union::NEVER {
+                let bound = g.receiver_bound(dot.value);
+                if bound.scalars != Union::NEVER {
                     schedule.invalid.get_or_insert_with(|| {
-                        d.locate(&dot.node, error(&dot.node, Cause::Unknown(name.clone())))
+                        let scalar = bound
+                            .scalars
+                            .sole_atom()
+                            .filter(|&b| bound == Bound::scalar(b));
+                        d.locate(&dot.node, missing_projection(&dot.node, name, scalar))
                     });
                 }
                 g.require_field(dot.value, name.clone(), dot.result);

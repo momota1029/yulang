@@ -404,11 +404,18 @@ fn solve_component(
         let site = &fs[0].body;
         // Report a closed recursive entry at its declaration, with the
         // same diagnostic as the branch image checker.
-        let issue = if g.has_family() || fs[0].entry.is_some() {
+        let mut issue = if g.has_family() || fs[0].entry.is_some() {
             stored::inconsistent(site)
         } else {
             mismatch(site)
         };
+        // Keep the SCC diagnostic, but retain the incompatible shapes
+        // recorded on a projection before the solve failed.
+        if let Some(field) = schedule.invalid.as_mut()
+            && matches!(field.cause, Cause::Unknown(_))
+        {
+            issue.shape = field.shape.take();
+        }
         return Some(Err(d.locate(site, issue)));
     }
     // §5.5b. Check the entire SCC before opening any of its schemes.

@@ -785,6 +785,19 @@ impl Data {
     }
 }
 
+// §5.8. Only a failed field projection after method resolution can
+// demand a structural record. Preserve the unknown member and its span.
+fn missing_projection(site: &Node, name: &str, scalar: Option<Base>) -> Diagnostic {
+    let mut diagnostic = error(site, Cause::Unknown(name.into()));
+    if let Some(base) = scalar {
+        diagnostic.shape = Some(Box::new(ShapeMismatch {
+            actual: base.name().to_owned(),
+            required: format!("record {{{name}}}"),
+        }));
+    }
+    diagnostic
+}
+
 fn mismatch(site: &Node) -> Diagnostic {
     error(site, Cause::InconsistentTypes)
 }
