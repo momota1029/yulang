@@ -40,6 +40,10 @@ pub(super) fn with_defaults(
     Ok(bound)
 }
 
+pub(super) fn extend(pat: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
+    collect::<false>(pat, seen, &mut |_, _| {})
+}
+
 pub(super) fn arm_names(pat: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
     collect::<true>(pat, seen, &mut |_, _| {})
 }

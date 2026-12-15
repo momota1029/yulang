@@ -226,11 +226,13 @@ impl Scope<'_> {
     }
 
     fn lambda(&mut self, n: &Node) {
-        if let Some(pat) = n.first_child().filter(|p| p.kind() == K::Pattern) {
-            self.pattern(&pat, n);
-        } else {
-            for token in tokens(n).filter(|t| t.kind() == K::Identifier) {
-                self.hide(token.text().to_owned(), n.text_range().end().into());
+        for param in lambda::parameters(n) {
+            match param {
+                lambda::Parameter::Name(t) if t.text() != "_" => {
+                    self.hide(t.text().to_owned(), n.text_range().end().into());
+                }
+                lambda::Parameter::Name(_) => (),
+                lambda::Parameter::Pattern(pat) => self.pattern(&pat, n),
             }
         }
     }

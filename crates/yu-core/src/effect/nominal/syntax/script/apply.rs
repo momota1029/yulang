@@ -266,19 +266,23 @@ impl Driver<'_> {
             Data::Lambda(closure, lambda, index) => {
                 let mut local = Rc::unwrap_or_clone(closure);
                 local.visible.clone_from(&env.visible);
-                if let Some(pat) = lambda.first_child().filter(|p| p.kind() == K::Pattern) {
-                    self.parameter(&mut local, scope.argument, &pat, arg, site)?;
-                } else {
-                    let arg = self.hidden_callback(scope.argument, arg);
-                    let mut names = tokens(&lambda).filter(|t| t.kind() == K::Identifier);
-                    let name = names.nth(index).ok_or_else(|| unsupported(&lambda))?;
-                    if name.text() != "_" {
-                        local.insert(name.text().to_owned(), arg);
+                let mut params = lambda::parameters(&lambda);
+                match params.nth(index).ok_or_else(|| unsupported(&lambda))? {
+                    lambda::Parameter::Name(t) => {
+                        let arg = self.hidden_callback(scope.argument, arg);
+                        if t.text() != "_" {
+                            local.insert(t.text().to_owned(), arg);
+                        }
                     }
-                    if names.next().is_some() {
-                        drop(names);
-                        return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
-                    }
+                    lambda::Parameter::Pattern(pat) => match Param::read(pat) {
+                        Param::Unit => check_unit(&arg, site)?,
+                        Param::Pattern { node, .. } => {
+                            self.parameter(&mut local, scope.argument, &node, arg, site)?;
+                        }
+                    },
+                }
+                if params.next().is_some() {
+                    return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
                 }
                 let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
                 return self.call_body(&mut local, &body);
@@ -309,10 +313,7 @@ impl Driver<'_> {
             .get(part.next)
             .ok_or_else(|| error(site, Cause::Arity))?;
         match param {
-            Param::Unit if !matches!(arg, Data::Tuple(ref t) if t.is_empty()) => {
-                return Err(mismatch(site));
-            }
-            Param::Unit => (),
+            Param::Unit => check_unit(&arg, site)?,
             Param::Pattern { .. }
                 if f.scheme
                     .as_ref()
@@ -417,20 +418,12 @@ impl Driver<'_> {
     }
 }
 
-pub(super) fn lambda_names(node: &Node) -> Check<Vec<String>> {
-    let names = tokens(node)
-        .filter(|t| t.kind() == K::Identifier)
-        .map(|t| t.text().to_owned())
-        .collect::<Vec<_>>();
-    if names.is_empty() || tokens(node).any(|t| t.kind() == K::SigilIdentifier) {
-        return Err(unsupported(node));
+fn check_unit(arg: &Data, site: &Node) -> Check<()> {
+    if matches!(arg, Data::Tuple(t) if t.is_empty()) {
+        Ok(())
+    } else {
+        Err(mismatch(site))
     }
-    for (i, name) in names.iter().enumerate() {
-        if name != "_" && names[..i].contains(name) {
-            return Err(error(node, Cause::Duplicate(name.clone())));
-        }
-    }
-    Ok(names)
 }
 
 impl Partial {
@@ -510,20 +503,27 @@ impl Data {
         }
     }
 
-    fn param(&self, index: usize) -> Option<&Param> {
-        let (def, start) = self.definition()?;
-        def.params.get(start + index)
+    fn lambda_params(&self) -> Option<impl Iterator<Item = lambda::Parameter> + use<>> {
+        let mut value = self;
+        loop {
+            match value {
+                Self::Restricted(_, f) => value = f,
+                Self::Callback(c) => value = &c.callee,
+                Self::Lambda(_, n, start) => return Some(lambda::parameters(n).skip(*start)),
+                _ => return None,
+            }
+        }
+    }
+
+    fn param(&self, index: usize) -> Option<Domain> {
+        if let Some((def, start)) = self.definition() {
+            return def.params.get(start + index).map(Domain::read);
+        }
+        Some(Domain::lambda(self.lambda_params()?.nth(index)?))
     }
 
     pub(super) fn computation(&self, index: usize) -> Option<Node> {
-        match self.param(index)? {
-            Param::Pattern {
-                computation: true,
-                node,
-                ..
-            } => node.last_child(),
-            _ => None,
-        }
+        self.param(index)?.computation
     }
 
     pub(super) fn needs_syntax(&self, c_style: bool) -> bool {
@@ -531,46 +531,67 @@ impl Data {
             return true;
         }
         if !c_style {
-            return matches!(
-                self.param(0),
-                Some(Param::Pattern {
-                    computation: true,
-                    ..
-                })
-            );
+            return self.computation(0).is_some();
         }
-        self.optional_head()
-            || self.definition().is_some_and(|(def, start)| {
-                def.params[start..].iter().any(|p| {
-                    matches!(
-                        p,
-                        Param::Pattern {
-                            computation: true,
-                            ..
-                        }
-                    )
-                }) || def.inferred.get().is_some_and(|s| {
+        if self.optional_head() {
+            return true;
+        }
+        if let Some((def, start)) = self.definition() {
+            return def.params[start..]
+                .iter()
+                .any(|p| Domain::read(p).computation.is_some())
+                || def.inferred.get().is_some_and(|s| {
                     s.computation_stages()
                         .skip(def.params.len())
                         .any(|deferred| deferred)
-                })
-            })
+                });
+        }
+        self.lambda_params()
+            .is_some_and(|mut ps| ps.any(|p| Domain::lambda(p).computation.is_some()))
     }
 
     fn optional_head(&self) -> bool {
-        let Some((def, start)) = self.definition() else {
-            return false;
-        };
-        matches!(
-            def.params.get(start),
-            Some(Param::Pattern {
-                optional_record: true,
-                ..
+        self.param(0).is_some_and(|p| p.optional_record)
+            || self.definition().is_some_and(|(def, start)| {
+                def.inferred
+                    .get()
+                    .is_some_and(|scheme| scheme.optional_at(start))
             })
-        ) || def
-            .inferred
-            .get()
-            .is_some_and(|scheme| scheme.optional_at(start))
+    }
+}
+
+// Only these two properties of the next domain affect evaluation
+// before supply. A bare lambda name is an ordinary strict parameter.
+#[derive(Default)]
+struct Domain {
+    optional_record: bool,
+    computation: Option<Node>,
+}
+
+impl Domain {
+    fn read(param: &Param) -> Self {
+        match param {
+            Param::Unit => Self::default(),
+            Param::Pattern {
+                node,
+                optional_record,
+                computation,
+            } => Self {
+                optional_record: *optional_record,
+                computation: if *computation {
+                    node.last_child()
+                } else {
+                    None
+                },
+            },
+        }
+    }
+
+    fn lambda(param: lambda::Parameter) -> Self {
+        match param {
+            lambda::Parameter::Name(_) => Self::default(),
+            lambda::Parameter::Pattern(pat) => Self::read(&Param::read(pat)),
+        }
     }
 }
 

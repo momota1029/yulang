@@ -175,3 +175,95 @@ catch run read: ask::get(), k -> k 2"
         assert_eq!(run(&src).0, ["2"]);
     }
 }
+
+#[test]
+fn lambda_patterns_consume_one_argument_each_in_source_order() {
+    let source = r#"our curry base = \x () (a,b) {y} z -> (base,x,a,b,y,z)
+my p = curry 1 2 ()
+my q = p (3,4) {y:5,}
+q 6
+q 7"#;
+    assert_eq!(run(source).0, ["(1, 2, 3, 4, 5, 6)", "(1, 2, 3, 4, 5, 7)"]);
+    assert_eq!(run(r#"(\_ () _ -> 42) 1 () true"#).0, ["42"]);
+    for src in [r#"my f = \() x (x,y) -> y"#, r#"my f = \{x} i x -> i"#] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::Duplicate("x".into())
+        );
+    }
+    assert_eq!(
+        compile(r#"(\() y -> y) 2 true"#).err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn lambda_defaults_capture_earlier_names_and_run_once_at_the_record_stage() {
+    let source = r#"my go a =
+    my secret = a + 10
+    my f () = \x () {y=x,z=secret} -> y + z
+    f () 5 () {}
+go 9"#;
+    assert_eq!(run(source).0, ["24"]);
+    let source = r#"my f = \{x = ({say 1; 2}), y = x+1} z -> y+z
+my g = f {}
+g 1
+g 2
+f(3)
+f(x=9,1)"#;
+    let (roots, stdout) = run(source);
+    assert_eq!(roots, ["4", "5", "6", "11"]);
+    assert_eq!(stdout, "1\n1\n");
+}
+
+#[test]
+fn mixed_lambda_headers_keep_computations_and_effects_on_their_own_arrows() {
+    let src = r#"act ask:
+    our get: () -> int
+our curry a = \() i -> (a, i, ask::get())
+our defaulted a = \x {y = ask::get()} () z -> (a,x,y,z)
+our typed a = \(x: int) () i -> (a,x,i)
+my p = curry 1 ()
+catch p true: ask::get(), k -> k 3"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            (
+                "curry".into(),
+                Some("'a -> () -> 'b -> [ask] ('a, 'b, int)".into())
+            ),
+            (
+                "defaulted".into(),
+                Some("'a -> 'b -> {y?: 'c} -> [ask] () -> 'd -> ('a, 'b, ('c | int), 'd)".into())
+            ),
+            (
+                "typed".into(),
+                Some("'a -> int -> () -> 'b -> ('a, int, 'b)".into())
+            ),
+        ]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 32).unwrap(), ["(1, true, 3)"]);
+    let src = r#"my f = \x (arg: [_] _) () y -> {arg; (x,y)}
+my g = f 1 (say 2)
+say 3
+g () true"#;
+    let (roots, stdout) = run(src);
+    assert_eq!(roots, ["()", "(1, true)"]);
+    assert_eq!(stdout, "3\n2\n");
+}
+
+#[test]
+fn fold_step_can_bind_a_unit_accumulator_before_the_element() {
+    let src = r#"use std::prelude::*
+{
+    my $total = 0
+    (1..64).fold (): \() i ->
+        &total = $total + i
+    $total
+}"#;
+    assert_eq!(run(src).0, ["2080"]);
+}

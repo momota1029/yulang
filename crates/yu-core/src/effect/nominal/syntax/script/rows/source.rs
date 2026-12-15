@@ -178,78 +178,16 @@ pub(super) fn component(
             } else {
                 g.row()
             };
-            match param {
-                Param::Unit => g.require(id, Bound::UNIT),
-                Param::Pattern {
-                    node,
-                    optional_record,
-                    ..
-                } if node.first_child()?.kind() != K::IdentifierPattern => {
-                    if *optional_record {
-                        g.automatic.insert(id);
-                    }
-                    products::bind(&mut g, &mut params, node, id, stage, &mut defaults)?;
-                }
-                Param::Pattern { node, .. } => {
-                    let mut parts = node.children();
-                    let head = parts.next().filter(|h| h.kind() == K::IdentifierPattern)?;
-                    let name = identifier(&head).ok()?;
-                    if matches!(name.as_str(), "true" | "false") || tokens(&head).count() != 1 {
-                        return None;
-                    }
-                    if let Some(ann) = parts.next() {
-                        let ty = one(&ann, K::TypeExpression).ok()?;
-                        if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
-                            return None;
-                        }
-                        if let Some(arrow) =
-                            ty.last_child().filter(|t| t.kind() == K::TypeArrowTail)
-                        {
-                            let cb = match d.open_callback(&ty, arrow) {
-                                Ok(cb) => cb,
-                                Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
-                                Err(e) => return Some(Err(e)),
-                            };
-                            let f = g.callable(id);
-                            if let Some(input) = cb.input {
-                                products::annotate_leaf(&mut g, f.input, input, false)?;
-                            }
-                            if let Some(output) = cb.output {
-                                products::annotate_leaf(&mut g, f.output, output, true)?;
-                            }
-                            if !matches!(cb.grant.permission, Permission::Hidden) {
-                                g.grants.insert(f.latent, cb.grant);
-                            }
-                        } else if let Some(row) = annotation(&ty) {
-                            let grant = match d.computation_grant(row) {
-                                Ok(grant) => grant,
-                                Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
-                                Err(e) => return Some(Err(e)),
-                            };
-                            if let Some((head, bound)) = enums::annotation(d, &ty) {
-                                g.enum_bound(id, head, bound);
-                            } else if let Some(item) = list_item(d, &ty) {
-                                g.pin_list(id, item, true);
-                            } else if let Some(b) = result_bound(d, &ty)? {
-                                g.annotate(id, b);
-                            }
-                            let r = g.row();
-                            g.computations.insert(id, r);
-                            g.grants.insert(r, grant);
-                        } else if let Ok(group) = one(&ty, K::NamedRecordType) {
-                            products::annotate(d, &mut g, id, group, true)?;
-                        } else if let Some((head, bound)) = enums::annotation(d, &ty) {
-                            g.enum_bound(id, head, bound);
-                        } else if let Some(item) = list_item(d, &ty) {
-                            g.pin_list(id, item, true);
-                        } else {
-                            g.annotate(id, primitive(d, &ty)?);
-                        }
-                    }
-                    if name != "_" && params.insert(name, id).is_some() {
-                        return None;
-                    }
-                }
+            if let Err(e) = bind_parameter(
+                d,
+                &mut g,
+                &mut params,
+                &mut defaults,
+                param,
+                (id, stage),
+                false,
+            )? {
+                return Some(Err(e));
             }
             args.push((id, stage));
         }
@@ -373,6 +311,98 @@ pub(super) fn component(
     let schemes = state::attach(schemes, fs, d);
     d.publish_plans(g);
     Some(Ok(schemes))
+}
+
+// Lambda scope starts with the captured environment. Its header has
+// already been checked for duplicates, so it can shadow outer bindings.
+fn bind_parameter(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    params: &mut HashMap<String, Id>,
+    defaults: &mut Vec<products::Fallback>,
+    param: &Param,
+    (id, stage): (Id, Id),
+    shadow: bool,
+) -> Option<Check<()>> {
+    match param {
+        Param::Unit => g.require(id, Bound::UNIT),
+        Param::Pattern {
+            node,
+            optional_record,
+            ..
+        } if node.first_child()?.kind() != K::IdentifierPattern => {
+            if *optional_record {
+                g.automatic.insert(id);
+            }
+            products::bind(g, params, node, id, stage, defaults)?;
+        }
+        Param::Pattern { node, .. } => {
+            let mut parts = node.children();
+            let head = parts.next().filter(|h| h.kind() == K::IdentifierPattern)?;
+            let name = identifier(&head).ok()?;
+            if matches!(name.as_str(), "true" | "false") || tokens(&head).count() != 1 {
+                return None;
+            }
+            if let Some(ann) = parts.next() {
+                let ty = one(&ann, K::TypeExpression).ok()?;
+                if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
+                    return None;
+                }
+                if let Err(e) = annotate_parameter(d, g, id, &ty)? {
+                    return Some(Err(e));
+                }
+            }
+            if name != "_" && params.insert(name, id).is_some() && !shadow {
+                return None;
+            }
+        }
+    }
+    Some(Ok(()))
+}
+
+fn annotate_parameter(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Option<Check<()>> {
+    if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) {
+        let cb = match d.open_callback(ty, arrow) {
+            Ok(cb) => cb,
+            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+            Err(e) => return Some(Err(e)),
+        };
+        let f = g.callable(id);
+        if let Some(input) = cb.input {
+            products::annotate_leaf(g, f.input, input, false)?;
+        }
+        if let Some(output) = cb.output {
+            products::annotate_leaf(g, f.output, output, true)?;
+        }
+        if !matches!(cb.grant.permission, Permission::Hidden) {
+            g.grants.insert(f.latent, cb.grant);
+        }
+    } else if let Some(row) = annotation(ty) {
+        let grant = match d.computation_grant(row) {
+            Ok(grant) => grant,
+            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
+            Err(e) => return Some(Err(e)),
+        };
+        if let Some((head, bound)) = enums::annotation(d, ty) {
+            g.enum_bound(id, head, bound);
+        } else if let Some(item) = list_item(d, ty) {
+            g.pin_list(id, item, true);
+        } else if let Some(b) = result_bound(d, ty)? {
+            g.annotate(id, b);
+        }
+        let r = g.row();
+        g.computations.insert(id, r);
+        g.grants.insert(r, grant);
+    } else if let Ok(group) = one(ty, K::NamedRecordType) {
+        products::annotate(d, g, id, group, true)?;
+    } else if let Some((head, bound)) = enums::annotation(d, ty) {
+        g.enum_bound(id, head, bound);
+    } else if let Some(item) = list_item(d, ty) {
+        g.pin_list(id, item, true);
+    } else {
+        g.annotate(id, primitive(d, ty)?);
+    }
+    Some(Ok(()))
 }
 
 pub(in super::super) fn annotation(ty: &Node) -> Option<Node> {
@@ -520,23 +550,47 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(self.g.list(center, true))
             }
             K::LambdaExpression => {
-                // Only the final application enters the body. Captured
-                // values keep their original ports through partial calls.
-                let names = apply::lambda_names(n).ok()?;
-                let body = single(n).ok()?;
+                if let Err(e) = lambda::validate(n) {
+                    self.schedule.invalid = Some(self.d.locate(n, e));
+                    return None;
+                }
+                let body = n.last_child()?;
                 let track = self.in_arm && self.g.begin_lambda();
                 let mut env = self.params.clone();
                 let mut params = Vec::new();
-                for name in names {
+                let mut defaults = Vec::new();
+                for param in lambda::parameters(n) {
                     let input = self.g.port();
-                    if name != "_" {
-                        env.insert(name, input);
+                    let stage = self.g.row();
+                    match param {
+                        lambda::Parameter::Name(t) => {
+                            if t.text() != "_" {
+                                env.insert(t.text().to_owned(), input);
+                            }
+                        }
+                        lambda::Parameter::Pattern(pat) => {
+                            if let Err(e) = bind_parameter(
+                                self.d,
+                                self.g,
+                                &mut env,
+                                &mut defaults,
+                                &Param::read(pat),
+                                (input, stage),
+                                true,
+                            )? {
+                                self.schedule.invalid = Some(self.d.locate(n, e));
+                                return None;
+                            }
+                        }
                     }
-                    params.push((input, self.g.row()));
+                    params.push((input, stage));
                 }
+                // Defaults run at their own arrow. The body starts only
+                // after the final argument has been supplied.
                 let latent = params.last()?.1;
                 let mut closure = self.scoped(&env);
                 closure.exit = None;
+                closure.defaults(&defaults)?;
                 let mut output = closure.expr(&body, latent)?;
                 for (input, row) in params.into_iter().rev() {
                     output = self.g.arrow(input, output, row);

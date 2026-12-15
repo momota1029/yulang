@@ -58,11 +58,7 @@ impl Driver<'_> {
                 self.group(env, group, n)
             }
             K::LambdaExpression => {
-                if let Some(pat) = n.first_child().filter(|p| p.kind() == K::Pattern) {
-                    super::super::binders::distinct(&pat)?;
-                } else {
-                    apply::lambda_names(n)?;
-                }
+                lambda::validate(n)?;
                 Ok(Data::Lambda(Rc::new(env.clone()), n.clone(), 0))
             }
             K::ForStatement => self.for_in(env, n),

@@ -28,6 +28,7 @@ mod flow;
 mod fold;
 mod junction;
 mod labels;
+mod lambda;
 mod layout;
 mod linked;
 mod lists;

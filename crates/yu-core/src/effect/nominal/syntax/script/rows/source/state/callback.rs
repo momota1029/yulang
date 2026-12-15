@@ -146,7 +146,10 @@ fn unit(op: &Clause) -> bool {
 
 fn addition(d: &Driver<'_>, arg: &Node, callback: &str, payload: &str) -> Option<()> {
     let lambda = one(&strip(arg).ok()?, K::LambdaExpression).ok()?;
-    if apply::lambda_names(&lambda).ok()? != ["_"] {
+    let mut parameters = lambda::parameters(&lambda);
+    if !matches!(parameters.next()?, lambda::Parameter::Name(t) if t.text() == "_")
+        || parameters.next().is_some()
+    {
         return None;
     }
     let body = strip(&single(&lambda).ok()?).ok()?;
