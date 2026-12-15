@@ -403,9 +403,13 @@ impl Scheme {
     // A recursive specialization has one dictionary per solved demand.
     // Its key stays concrete on every back edge, including when the
     // method is selected by a helper called from this function.
+    pub(super) fn has_arithmetic_inputs(&self) -> bool {
+        self.arithmetic.iter().any(|d| !d.inputs.is_empty())
+    }
+
     pub(super) fn dictionary_inputs(&self, f: &Definition) -> Vec<String> {
         let mut names = Vec::new();
-        if self.elements.is_empty() {
+        if self.elements.is_empty() && !self.has_arithmetic_inputs() {
             return names;
         }
         let mut t = &self.ty;
@@ -417,10 +421,11 @@ impl Scheme {
         for param in &f.params {
             let Ty::Arrow(input, _, rest) = t else { break };
             if let Ty::Input(i, _) = &**input
-                && self
-                    .elements
-                    .iter()
-                    .any(|e| e.key.as_ref().is_some_and(|k| k.vars.contains(i)))
+                && (self.arithmetic.iter().any(|d| d.inputs.contains(i))
+                    || self
+                        .elements
+                        .iter()
+                        .any(|e| e.key.as_ref().is_some_and(|k| k.vars.contains(i))))
                 && let Param::Pattern { node, .. } = param
                 && let Some(head) = node
                     .first_child()

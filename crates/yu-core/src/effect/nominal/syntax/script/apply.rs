@@ -306,6 +306,11 @@ impl Driver<'_> {
         let f = &part.def;
         if let Some(entry) = f.entry
             && f.params.len() == 1
+            // The closed entry shares one representation across calls.
+            // Keep it for the default integer dictionary. Wider instances
+            // need their own argument slots, including on recursive edges.
+            && !(matches!(arg.upper_tag(), Some(Base::Rat | Base::Float))
+                && f.inferred.get().is_some_and(|s| s.has_arithmetic_inputs()))
             && let Data::Scalar(_, e) | Data::Inferred(e, _) = &arg
         {
             let address = self.library.activate(entry)?;

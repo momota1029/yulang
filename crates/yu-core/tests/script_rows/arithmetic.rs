@@ -397,3 +397,20 @@ apply again 3.0";
         ["1/1", "1.0"]
     );
 }
+
+#[test]
+fn recursive_arithmetic_keeps_each_selected_dictionary_on_back_edges() {
+    let src = "our inc x = x+1
+our f n = if n<1: inc n else: f (n-1)
+our sum n = if n<1: n else: n + sum (n-1)
+f 2.5
+f 3
+f (3/2)
+sum 2
+sum (3/2)
+sum 2.5";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 1024).unwrap(),
+        ["1.5", "1", "3/2", "3", "2/1", "4.5"]
+    );
+}
