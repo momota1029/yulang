@@ -13,6 +13,7 @@ pub(in super::super::super) struct LibrarySchemes {
     pub(in super::super) time: LibraryCache,
     pub(in super::super) time_after_path: LibraryCache,
     pub(in super::super) file: LibraryCache,
+    pub(in super::super) config: LibraryCache,
 }
 
 #[derive(Default)]
@@ -156,4 +157,21 @@ fn closed_host_interfaces_do_not_reuse_a_different_layout_prefix() {
     assert!(s.time.0.get().is_some(), "time");
     assert!(s.time_after_path.0.get().is_some(), "time after path");
     assert!(s.file.0.get().is_some(), "file");
+    let config = "our read p = std::text::config::load p";
+    let full = inspect(config);
+    assert_eq!(
+        full[0].1.as_deref(),
+        Some("str -> [file, std::io::file::io_err] std::text::config::config")
+    );
+    assert!(s.config.0.get().is_some(), "config");
+    assert_eq!(inspect(both), joint);
+    assert_eq!(inspect(config), full);
+    assert_eq!(
+        inspect(&format!("{both}\nour load p = std::text::config::load p"))[2].1,
+        full[0].1
+    );
+    assert!(
+        lib.compile_script("our leak p = (std::text::config::parse p).entries".into())
+            .is_err()
+    );
 }

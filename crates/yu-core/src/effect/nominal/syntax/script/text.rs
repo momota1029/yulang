@@ -433,10 +433,19 @@ impl Driver<'_> {
             group.sort_by_key(|f| f.body.text_range().start());
             let cache = match (fixed_prefix, self.bundled.host_modules.as_slice(), path) {
                 (true, ["std::time"], "std::time") => Some(&schemes.time),
-                (true, ["std::time", "std::io::file"], "std::time") => {
-                    Some(&schemes.time_after_path)
-                }
-                (true, ["std::time", "std::io::file"], "std::io::file") => Some(&schemes.file),
+                // Config is registered after file. The two dependency
+                // modules have the same declaration prefix in either case.
+                (
+                    true,
+                    ["std::time", "std::io::file"]
+                    | ["std::time", "std::io::file", "std::text::config"],
+                    _,
+                ) => match path {
+                    "std::time" => Some(&schemes.time_after_path),
+                    "std::io::file" => Some(&schemes.file),
+                    "std::text::config" => Some(&schemes.config),
+                    _ => None,
+                },
                 _ => None,
             };
             self.infer_library(&group, cache)?;
