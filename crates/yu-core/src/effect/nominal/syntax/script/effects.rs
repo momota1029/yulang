@@ -217,7 +217,7 @@ impl Driver<'_> {
     fn port(&mut self, value: Data, site: &Node) -> Check<Port> {
         match value {
             Data::Tuple(t) if t.is_empty() => Ok(Port::Unit),
-            v @ (Data::Tuple(_) | Data::Columns(_) | Data::Record(..)) => {
+            v @ (Data::Tuple(_) | Data::Columns(_) | Data::Range(_) | Data::Record(..)) => {
                 let Port::Closure(i) = self.close_value(v, site)? else {
                     return Err(mismatch(site));
                 };

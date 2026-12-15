@@ -319,6 +319,7 @@ impl Driver<'_> {
                 end
             };
             return Ok(Data::Range(flow::Range {
+                bounded: None,
                 start: self.scalar_input(l, site).int(site)?,
                 end: Some(end),
             }));
@@ -674,7 +675,11 @@ impl Driver<'_> {
                         Some("<..") => start = flow::increment(start),
                         _ => return Err(unsupported(t)),
                     }
-                    Data::Range(flow::Range { start, end: None })
+                    Data::Range(flow::Range {
+                        start,
+                        end: None,
+                        bounded: None,
+                    })
                 }
                 K::FieldTail => {
                     let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {

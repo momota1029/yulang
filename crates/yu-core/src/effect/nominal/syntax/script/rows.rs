@@ -389,6 +389,7 @@ pub(super) enum Payload {
     Packet(usize),
     Record(usize),
     IoResult(Bound),
+    IoReadAt,
     Local(usize),
     Parameter(usize),
 }
@@ -409,7 +410,7 @@ impl Bound {
         unit: true,
         ..Self::NEVER
     };
-    const RANGE: Self = Self {
+    pub(super) const RANGE: Self = Self {
         range: true,
         ..Self::NEVER
     };

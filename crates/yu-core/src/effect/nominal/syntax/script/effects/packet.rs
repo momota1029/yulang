@@ -14,13 +14,16 @@ pub(in super::super) struct Column {
 }
 
 enum ColumnType {
+    Range,
     Leaf(Ty),
     Nested(Rc<Payload>),
 }
 
 impl Column {
     fn read(node: Node, optional: bool, types: &declarations::Scope) -> Check<Self> {
-        let ty = if tokens(&node).next().is_none()
+        let ty = if node.first_child().is_none() && identifier(&node).is_ok_and(|s| s == "range") {
+            ColumnType::Range
+        } else if tokens(&node).next().is_none()
             && let Ok(group) = single(&node)
             && (group.kind() == K::NamedRecordType
                 || group.kind() == K::ParenthesizedTypeGroup && group.first_child().is_some())
@@ -42,12 +45,19 @@ impl Column {
     pub(in super::super) fn leaf(&self) -> Option<rows::Payload> {
         match self.ty {
             ColumnType::Leaf(ty) => ty.payload(),
+            ColumnType::Range => Some(rows::Payload::Scalar(rows::Bound::RANGE)),
             _ => None,
         }
     }
 
     fn check(&self, d: &mut Driver<'_>, value: Data, site: &Node) -> Check<Data> {
         match &self.ty {
+            ColumnType::Range => {
+                let Data::Range(r) = value else {
+                    return Err(mismatch(site));
+                };
+                Ok(d.range_packet(r))
+            }
             ColumnType::Leaf(ty @ Ty::Path(_)) => {
                 Ok(d.typed_port(value, *ty, site)?.data(Some(*ty)))
             }
@@ -58,6 +68,7 @@ impl Column {
 
     fn filler(&self, d: &mut Driver<'_>, absent_arm: bool) -> Check<Data> {
         match &self.ty {
+            ColumnType::Range => Ok(d.range_template()),
             ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
             ColumnType::Leaf(ty) if absent_arm => Ok(d.fresh_port(*ty).data(Some(*ty))),
             ColumnType::Leaf(Ty::Scalar(b)) => Ok(Data::literal(Driver::filler(*b))),
@@ -79,6 +90,22 @@ pub(in super::super) enum Payload {
 }
 
 impl Payload {
+    pub(super) fn path_range(&self, path: Ty, write: bool) -> bool {
+        let Self::Tuple(cols) = self else {
+            return false;
+        };
+        let [a, b, parts @ ..] = cols.as_ref() else {
+            return false;
+        };
+        matches!(a.ty,ColumnType::Leaf(t) if t==path)
+            && matches!(b.ty, ColumnType::Range)
+            && if write {
+                matches!(parts,[t] if matches!(t.ty,ColumnType::Leaf(Ty::Scalar(Base::Str))))
+            } else {
+                parts.is_empty()
+            }
+    }
+
     pub(super) fn path_text(&self, path: Ty) -> bool {
         matches!(self, Self::Tuple(cols) if matches!(cols.as_ref(),[a,b] if matches!(a.ty,ColumnType::Leaf(t) if t==path) && matches!(b.ty,ColumnType::Leaf(Ty::Scalar(Base::Str)))))
     }
@@ -264,14 +291,17 @@ impl Driver<'_> {
         let mut value = self.checked_payload(id, arg, site)?;
         if matches!(
             self.effects.catalog.terminal(id),
-            Some(HostOp::File(FileOp::Store | FileOp::AmbientSet, ..))
+            Some(HostOp::File(
+                FileOp::Store | FileOp::AmbientSet | FileOp::WriteAt,
+                ..
+            ))
         ) {
             // Force even a literal into a slot. The host sees the same
-            // two-field immutable packet as a user handler.
+            // immutable packet as a user handler.
             let Data::Tuple(items) = &mut value else {
                 return Err(mismatch(site));
             };
-            let [_, text] = Rc::make_mut(items) else {
+            let [.., text] = Rc::make_mut(items) else {
                 return Err(mismatch(site));
             };
             let ty = Ty::Scalar(Base::Str);

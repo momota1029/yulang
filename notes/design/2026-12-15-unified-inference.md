@@ -160,6 +160,13 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   `crates/evidence-vm/src/runtime.rs` の `host_file_ambient_touch`、
   `host_file_ambient_get`、`host_file_ambient_set`、`flush_file_ambient_buffers`。
   書き戻しとホストエラーの挙動も §8 の証明には含めない。
+  `file::read_at` は `(path, range)` を受けて `result (str, range) io_err`、
+  `file::write_at` は `(path, range, str)` を受けて `result unit io_err` を返す。
+  入力と再開の両方で同じ積の各位置を検査する。既定のホストは全文を読み、
+  受けた範囲をそのまま返す。書き込みは全文を置き換える。出典は同版の
+  `lib/std/io/file.yu` と `crates/evidence-vm/src/runtime.rs` の
+  `host_file_read_at`、`host_file_write_at`。§8 の操作を一種類の atom に
+  消去した対応には、範囲の端点を VM で保存することは含まれない。
   [prelude](../../lib/std/prelude.yu) の `a + b` は `a.add b` と同じく
   [§6.4](../../spec/06-roles.md) の順で解決する。例えば `days n + hours m` は
   左辺から `std::time::duration` が判明した後、宣言された `add` に接続する。

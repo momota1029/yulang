@@ -167,6 +167,24 @@ impl Driver<'_> {
                 };
                 Ok(Data::Sequence(self.select_list(test, a, b)))
             }
+            (Data::Range(x), Data::Range(y)) => {
+                let Step::Unless { test, .. } = self.steps[branch] else {
+                    unreachable!()
+                };
+                let mut select = |a: Expr, b: Expr| {
+                    self.push(
+                        Expr::Branch(Box::new(Expr::Read(test + 1)), Box::new(a), Box::new(b)),
+                        Event::Private,
+                    )
+                };
+                let [a, flag, b] = x.fields();
+                let [c, other, d] = y.fields();
+                Ok(Data::Range(flow::Range {
+                    start: select(a, c),
+                    bounded: Some(select(flag, other)),
+                    end: Some(select(b, d)),
+                }))
+            }
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),
             (Data::Abstract(x), Data::Abstract(y)) if x == y => Ok(Data::Abstract(x)),

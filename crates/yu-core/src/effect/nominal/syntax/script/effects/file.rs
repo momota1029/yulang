@@ -17,6 +17,18 @@ pub(super) fn signature(ty: &Node) -> Check<FileOp> {
     if identifier(ty)? != "result" || arg(&err)? != "io_err" {
         return Err(unsupported(ty));
     }
+    let item = one(&ok, K::TypeExpression)?;
+    if let Ok(pair) = one(&item, K::ParenthesizedTypeGroup) {
+        let [left, right] = children(&pair, [K::TypeExpression, K::TypeExpression])?;
+        if identifier(&left)? == "str"
+            && identifier(&right)? == "range"
+            && left.first_child().is_none()
+            && right.first_child().is_none()
+        {
+            return Ok(FileOp::ReadAt);
+        }
+        return Err(unsupported(ty));
+    }
     match arg(&ok)?.as_str() {
         "str" => Ok(FileOp::Load),
         "unit" => Ok(FileOp::Store),
@@ -47,6 +59,30 @@ struct Layout {
 }
 
 impl Driver<'_> {
+    // Freeze the range in the same order as escape::relocate. A missing
+    // endpoint never limits traversal, even after a multi-shot resumption.
+    pub(super) fn range_template(&mut self) -> Data {
+        let mut port = |b| Expr::Read(1 + self.transfer_cell(Expr::Literal(Self::filler(b))));
+        Data::Range(flow::Range {
+            start: port(Base::Int),
+            bounded: Some(port(Base::Bool)),
+            end: Some(port(Base::Int)),
+        })
+    }
+
+    fn range_fields(&mut self, r: flow::Range) -> [Expr; 3] {
+        r.fields().map(|expr| self.push(expr, Event::Private))
+    }
+
+    pub(super) fn range_packet(&mut self, r: flow::Range) -> Data {
+        let [start, flag, end] = self.range_fields(r);
+        Data::Range(flow::Range {
+            start,
+            bounded: Some(flag),
+            end: Some(end),
+        })
+    }
+
     pub(super) fn path_input(&mut self, value: Data, site: &Node) -> Check<Port> {
         let Data::Record(Some(name), p) = value else {
             return Err(mismatch(site));
@@ -74,6 +110,8 @@ impl Driver<'_> {
         let touch = id("std::io::file::file", "ambient_touch")?;
         let get = id("std::io::file::file", "ambient_get")?;
         let set = id("std::io::file::file", "ambient_set")?;
+        let read = id("std::io::file::file", "read_at")?;
+        let write = id("std::io::file::file", "write_at")?;
         let errors = IO_ERRORS
             .iter()
             .map(|name| id("std::io::file::io_err", name))
@@ -82,6 +120,17 @@ impl Driver<'_> {
         if !matches!(path_ty, Ty::Path(_))
             || !self.effects.catalog.signature(store).path_text(path_ty)
             || !self.effects.catalog.signature(set).path_text(path_ty)
+            || !self
+                .effects
+                .catalog
+                .signature(read)
+                .path_range(path_ty, false)
+            || !self
+                .effects
+                .catalog
+                .signature(write)
+                .path_range(path_ty, true)
+            || self.effects.catalog.ops[write].output != Ty::IoResult(FileOp::Store)
             || self.effects.catalog.ops[set].output != Ty::Unit
             || self.effects.catalog.ops[get].input != path_ty
             || self.effects.catalog.ops[get].output != Ty::Scalar(Base::Str)
@@ -104,7 +153,11 @@ impl Driver<'_> {
                 .files
                 .insert(error, HostOp::Raise(IO_ERRORS[i]));
         }
-        for (operation, op) in [(load, FileOp::Load), (store, FileOp::Store)] {
+        for (operation, op) in [
+            (load, FileOp::Load),
+            (store, FileOp::Store),
+            (read, FileOp::ReadAt),
+        ] {
             if self.effects.catalog.ops[operation].output != Ty::IoResult(op) {
                 return Err(unsupported(site));
             }
@@ -113,7 +166,10 @@ impl Driver<'_> {
             let mut tags = [0; 5];
             for (idx, tag) in tags.iter_mut().enumerate() {
                 let text = Ty::Scalar(Base::Str);
-                let mut body = if idx == 0 {
+                let mut body = if idx == 0 && op == FileOp::ReadAt {
+                    let contents = self.fresh_port(text).data(Some(text));
+                    Tag::Ok(None).build(Data::Tuple(vec![contents, self.range_template()].into()))
+                } else if idx == 0 {
                     let ty = if op == FileOp::Load { text } else { Ty::Unit };
                     Tag::Ok(None).build(self.fresh_port(ty).data(Some(ty)))
                 } else {
@@ -151,6 +207,10 @@ impl Driver<'_> {
                 self.effects
                     .catalog
                     .files
+                    .insert(write, HostOp::File(FileOp::WriteAt, Some(tags)));
+                self.effects
+                    .catalog
+                    .files
                     .insert(touch, HostOp::File(FileOp::AmbientTouch, Some(tags)));
             }
         }
@@ -184,6 +244,23 @@ impl Driver<'_> {
                     Ok(d.file_answer(op, v, site)?.data(None))
                 })?;
                 return self.port(data, site);
+            }
+            Data::Symbol(Tag::Ok(_), Some(v)) if op == FileOp::ReadAt => {
+                let Data::Tuple(pair) = v.as_ref() else {
+                    return Err(mismatch(site));
+                };
+                let [s, Data::Range(r)] = pair.as_ref() else {
+                    return Err(mismatch(site));
+                };
+                fields.push(
+                    self.typed_port(s.clone(), text, site)?
+                        .slot()
+                        .ok_or_else(|| mismatch(site))?,
+                );
+                for field in self.range_fields(r.clone()) {
+                    fields.push(self.slot(field));
+                }
+                0
             }
             Data::Symbol(Tag::Ok(_), Some(v)) => {
                 let ty = if op == FileOp::Load { text } else { Ty::Unit };

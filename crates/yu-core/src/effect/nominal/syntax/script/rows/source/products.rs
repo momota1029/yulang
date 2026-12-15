@@ -195,6 +195,7 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
         Payload::Packet(_)
         | Payload::Record(_)
         | Payload::IoResult(_)
+        | Payload::IoReadAt
         | Payload::Local(_)
         | Payload::Parameter(_) => {
             return None;
@@ -219,6 +220,7 @@ pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
         Payload::Packet(_)
         | Payload::Record(_)
         | Payload::IoResult(_)
+        | Payload::IoReadAt
         | Payload::Local(_)
         | Payload::Parameter(_) => None,
     }

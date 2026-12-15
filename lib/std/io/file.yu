@@ -15,6 +15,8 @@ pub host act file:
     pub ambient_touch: path -> result unit io_err
     pub ambient_get: path -> str
     pub ambient_set: (path, str) -> unit
+    pub read_at: (path, range) -> result (str, range) io_err
+    pub write_at: (path, range, str) -> result unit io_err
 
 pub meta(path: std::text::path::path): file_meta =
     std::io::file::file::meta path
@@ -31,6 +33,16 @@ pub is_file(path: std::text::path::path): bool = case (std::io::file::meta path)
 pub is_dir(path: std::text::path::path): bool = case (std::io::file::meta path).kind:
     file_kind::dir -> true
     _ -> false
+
+pub read_at(path: std::text::path::path, r) =
+    case std::io::file::file::read_at (path, r):
+        result::ok pair -> pair
+        result::err failure -> failure.throw
+
+pub write_at(path: std::text::path::path, r, text: str) =
+    case std::io::file::file::write_at (path, r, text):
+        result::ok value -> value
+        result::err failure -> failure.throw
 
 pub read_text(path: std::text::path::path): str =
     case std::io::file::file::load path:

@@ -79,6 +79,23 @@ pub(super) struct Region {
 pub(super) struct Range {
     pub start: Expr,
     pub end: Option<Expr>,
+    // A range received from a handler can be bounded on one shot and
+    // unbounded on another. Ordinary literals keep their static end.
+    pub bounded: Option<Expr>,
+}
+
+impl Range {
+    pub(super) fn fields(self) -> [Expr; 3] {
+        let flag = self
+            .bounded
+            .unwrap_or_else(|| Expr::Literal(Value::Bit(self.end.is_some())));
+        [
+            self.start,
+            flag,
+            self.end
+                .unwrap_or_else(|| Expr::Literal(Value::Num(0.into()))),
+        ]
+    }
 }
 
 impl Data {
@@ -307,6 +324,7 @@ impl Driver<'_> {
                     Range {
                         start: Expr::Literal(Value::Num(0.into())),
                         end: Some(self.list_end(first)),
+                        bounded: None,
                     },
                     Some(src),
                 )
@@ -317,10 +335,17 @@ impl Driver<'_> {
         let index = self.push(range.start, Event::Private);
         let head = self.steps.len();
         if let Some(end) = range.end {
-            let past = self.store(
-                Base::Bool,
-                Expr::Binary(Op::Greater, Box::new(index.clone()), Box::new(end)),
-            );
+            let past = Expr::Binary(Op::Greater, Box::new(index.clone()), Box::new(end));
+            let past = if let Some(test) = range.bounded {
+                Expr::Branch(
+                    Box::new(test),
+                    Box::new(past),
+                    Box::new(Expr::Literal(Value::Bit(false))),
+                )
+            } else {
+                past
+            };
+            let past = self.store(Base::Bool, past);
             let skip = self.unless(past, site)?;
             self.leave(Some(label), Data::unit(), site)?;
             self.patch(skip);

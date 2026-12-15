@@ -61,11 +61,27 @@ impl Source<'_, '_> {
     pub(super) fn payload_port(&mut self, ty: Payload, provided: bool) -> Option<Id> {
         if let Payload::Record(id) = ty {
             products::nominal(self.d, self.g, id, provided)
-        } else if let Payload::IoResult(ok) = ty {
+        } else if matches!(ty, Payload::IoResult(_) | Payload::IoReadAt) {
             let name = "std::io::file::io_err";
             let parent = self.d.effects.catalog.error_parent(name)?;
             let owner = self.d.lib.exports.owner("result")?;
-            let ok = products::leaf(self.g, Payload::Scalar(ok), provided)?;
+            let ok = if let Payload::IoResult(ok) = ty {
+                products::leaf(self.g, Payload::Scalar(ok), provided)?
+            } else {
+                let id = self.g.port();
+                let mut fields = Product::new();
+                for (i, bound) in [Bound::scalar(Base::Str), Bound::RANGE]
+                    .into_iter()
+                    .enumerate()
+                {
+                    fields.insert(
+                        Field::Index(i),
+                        products::leaf(self.g, Payload::Scalar(bound), provided)?,
+                    );
+                }
+                self.g.product(id, fields, provided);
+                id
+            };
             let item = self.g.port();
             let err = self.g.variant(
                 Head {

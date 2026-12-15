@@ -18,7 +18,29 @@ impl FileOp {
             && tags.iter().enumerate().all(|(idx, &tag)| {
                 tag < pc
                     && match (idx, Closing::recipe(steps, tag)) {
-                        (0, Some([])) => matches!(self, Self::Store | Self::AmbientTouch),
+                        (0, Some([])) => {
+                            matches!(self, Self::Store | Self::AmbientTouch | Self::WriteAt)
+                        }
+                        (
+                            0,
+                            Some(
+                                [
+                                    Source::Cell(s),
+                                    Source::Cell(a),
+                                    Source::Cell(flag),
+                                    Source::Cell(b),
+                                ],
+                            ),
+                        ) => {
+                            self == Self::ReadAt
+                                && text(*s)
+                                && [*a, *b].into_iter().all(|i| {
+                                    kind(i) == Kind::Scalar
+                                        && mask(i) == Some(Union::atom(Base::Int))
+                                })
+                                && kind(*flag) == Kind::Scalar
+                                && mask(*flag) == Some(Union::atom(Base::Bool))
+                        }
                         (0, Some([Source::Cell(s)])) => self == FileOp::Load && text(*s),
                         (1..=3, Some([Source::Cell(p)])) => path(*p),
                         (4, Some([Source::Cell(p), Source::Cell(s)])) => path(*p) && text(*s),
@@ -33,8 +55,32 @@ impl FileOp {
         payload: &Slot,
         provider: impl FnOnce(RequestKind<'_>) -> Option<Response>,
     ) -> Option<Option<Slot>> {
+        let mut range = None;
         let (path, text) = match (self, payload) {
             (Self::Load | Self::AmbientGet | Self::AmbientTouch, Slot::List(_)) => (payload, None),
+            (Self::ReadAt | Self::WriteAt, Slot::Closure(packet)) => {
+                let [path, a, flag, b, tail @ ..] = packet.fields.as_ref() else {
+                    return None;
+                };
+                if !matches!(
+                    (&a.atom()?.value, &flag.atom()?.value, &b.atom()?.value),
+                    (Value::Num(_), Value::Bit(_), Value::Num(_))
+                ) {
+                    return None;
+                }
+                range = Some([a, flag, b]);
+                let text = match (self, tail) {
+                    (Self::ReadAt, []) => None,
+                    (Self::WriteAt, [value]) => {
+                        let Value::Text(s) = &value.atom()?.value else {
+                            return None;
+                        };
+                        Some(s.as_ref())
+                    }
+                    _ => return None,
+                };
+                (path, text)
+            }
             (Self::Store | Self::AmbientSet, Slot::Closure(packet)) => {
                 let [path, contents] = packet.fields.as_ref() else {
                     return None;
@@ -57,8 +103,22 @@ impl FileOp {
         };
         use std::io::ErrorKind;
         let (i, fields) = match result {
+            Ok(Some(s)) if self == Self::ReadAt => {
+                let [a, flag, b] = range?;
+                (
+                    0,
+                    vec![
+                        Slot::scalar(Value::Text(s)),
+                        a.clone(),
+                        flag.clone(),
+                        b.clone(),
+                    ],
+                )
+            }
             Ok(Some(s)) if self == Self::Load => (0, vec![Slot::scalar(Value::Text(s))]),
-            Ok(None) if matches!(self, Self::Store | Self::AmbientTouch) => (0, vec![]),
+            Ok(None) if matches!(self, Self::Store | Self::AmbientTouch | Self::WriteAt) => {
+                (0, vec![])
+            }
             Ok(Some(s)) if self == Self::AmbientGet => {
                 return Some(Some(Slot::scalar(Value::Text(s))));
             }

@@ -402,6 +402,9 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         }
         Data::Range(r) => {
             relocate_expr(&mut r.start, site, map)?;
+            if let Some(flag) = &mut r.bounded {
+                relocate_expr(flag, site, map)?;
+            }
             if let Some(end) = &mut r.end {
                 relocate_expr(end, site, map)?;
             }

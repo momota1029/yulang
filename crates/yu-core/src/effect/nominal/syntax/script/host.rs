@@ -228,12 +228,12 @@ impl Files {
         use std::fs;
         let native = native_path(path);
         let name = match op {
-            FileOp::Load => {
+            FileOp::Load | FileOp::ReadAt => {
                 return Ok(Response::File(
                     native.and_then(fs::read_to_string).map(|s| Some(s.into())),
                 ));
             }
-            FileOp::Store => {
+            FileOp::Store | FileOp::WriteAt => {
                 let value = text.ok_or(RunError::InvalidImage)?;
                 return Ok(Response::File(
                     native.and_then(|p| fs::write(p, value)).map(|()| None),

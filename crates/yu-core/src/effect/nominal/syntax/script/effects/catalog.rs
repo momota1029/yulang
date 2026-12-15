@@ -80,6 +80,7 @@ impl Ty {
         match self {
             Self::Packet(id) => Some(Payload::Packet(id)),
             Self::Record(id, _) | Self::Path(id) | Self::Metadata(id) => Some(Payload::Record(id)),
+            Self::IoResult(FileOp::ReadAt) => Some(Payload::IoReadAt),
             Self::IoResult(op) => Some(Payload::IoResult(if op == FileOp::Load {
                 Bound::scalar(Base::Str)
             } else {
@@ -149,7 +150,7 @@ impl Catalog {
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
         let ops = &self.by_parent[&parent];
-        if qualified == "std::io::file::file" && ops.len() == 6 {
+        if qualified == "std::io::file::file" && ops.len() == 8 {
             return Ok(());
         }
         if qualified == "std::time::clock"

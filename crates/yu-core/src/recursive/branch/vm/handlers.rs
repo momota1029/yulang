@@ -91,6 +91,8 @@ pub(crate) enum HostOp {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum FileOp {
+    ReadAt,
+    WriteAt,
     Load,
     Store,
     AmbientTouch,
@@ -318,7 +320,10 @@ impl Op {
                         }
                         Some(HostOp::File(op, tags)) => {
                             q.payload.is_some_and(|i| match op {
-                                FileOp::Store | FileOp::AmbientSet => kind(i) == Kind::Closure,
+                                FileOp::Store
+                                | FileOp::AmbientSet
+                                | FileOp::ReadAt
+                                | FileOp::WriteAt => kind(i) == Kind::Closure,
                                 _ => {
                                     kind(i) == Kind::List
                                         && mask(i) == Some(Union::atom(crate::interval::Base::Int))
@@ -330,7 +335,11 @@ impl Op {
                                 }),
                                 (FileOp::AmbientSet, None) => q.reply.is_none(),
                                 (
-                                    FileOp::Load | FileOp::Store | FileOp::AmbientTouch,
+                                    FileOp::Load
+                                    | FileOp::Store
+                                    | FileOp::AmbientTouch
+                                    | FileOp::ReadAt
+                                    | FileOp::WriteAt,
                                     Some(tags),
                                 ) => {
                                     q.reply.is_some_and(|i| kind(i) == Kind::Closure)
