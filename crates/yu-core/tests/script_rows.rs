@@ -50,6 +50,8 @@ mod joined_handlers;
 mod joins;
 #[path = "script_rows/lexical.rs"]
 mod lexical;
+#[path = "script_rows/list_equality.rs"]
+mod list_equality;
 #[path = "script_rows/list_ports.rs"]
 mod list_ports;
 #[path = "script_rows/lists.rs"]

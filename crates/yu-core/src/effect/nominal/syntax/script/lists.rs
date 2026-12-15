@@ -270,6 +270,17 @@ impl Driver<'_> {
         )
     }
 
+    pub(super) fn equal_int_lists(&mut self, l: Data, r: Data, site: &Node) -> Check<Data> {
+        let (Data::Sequence(a), Data::Sequence(b)) = (self.list_input(l), self.list_input(r))
+        else {
+            return Err(mismatch(site));
+        };
+        let a = self.pin_list(a, Base::Int, site)?;
+        let b = self.pin_list(b, Base::Int, site)?;
+        let value = self.element(ListOp::EqualInts(a, b), Expr::Literal(Value::Bit(false)));
+        Ok(Data::Scalar(Base::Bool, value))
+    }
+
     pub(super) fn list_length(&mut self, xs: usize) -> Expr {
         self.element(ListOp::Length(xs), Expr::Literal(Value::Num(0.into())))
     }

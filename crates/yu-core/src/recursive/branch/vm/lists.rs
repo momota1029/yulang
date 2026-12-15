@@ -10,6 +10,7 @@ use crate::{
 use num_bigint::BigInt;
 use std::{cell::OnceCell, fmt::Write, rc::Rc};
 
+mod equality;
 mod walk;
 pub(super) use walk::Walks;
 
@@ -76,6 +77,7 @@ pub(crate) enum Op {
     Read(usize, usize),
     Walk(usize, usize),
     Length(usize),
+    EqualInts(usize, usize),
     Show(usize, bool),
     ShowRows(Rc<[usize]>, RowShape, bool),
     Replace {
@@ -114,6 +116,13 @@ impl Instruction {
         match &self.op {
             Op::Read(xs, key) | Op::Walk(xs, key) => {
                 !list(self.to) && feeds(*xs, true) && input(*key, int)
+            }
+            Op::EqualInts(a, b) => {
+                !list(self.to)
+                    && Union::atom(Base::Bool).subset(out)
+                    && [*a, *b]
+                        .into_iter()
+                        .all(|i| list(i) && mask(i).is_some_and(|m| m.subset(int)))
             }
             Op::Length(xs) => !list(self.to) && sequence(*xs) && int.subset(out),
             Op::ShowRows(columns, shape, _) => {
@@ -193,6 +202,7 @@ impl Instruction {
                     return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
                 }
             }
+            Op::EqualInts(a, b) => Slot::scalar(Value::Bit(list(*a)?.equal_ints(list(*b)?))),
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
             Op::ShowRows(columns, shape, debug) => {
                 let fields = columns
@@ -324,16 +334,8 @@ impl List {
             Some(Node::Leaf(xs)) => xs,
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
-                let mut pending = vec![self];
-                while let Some(chunk) = pending.pop() {
-                    match chunk.0.as_deref() {
-                        None => (),
-                        Some(Node::Leaf(xs)) => out.extend_from_slice(xs),
-                        Some(Node::Link { left, right, .. }) => {
-                            pending.push(right);
-                            pending.push(left)
-                        }
-                    }
+                for items in self.chunks() {
+                    out.extend_from_slice(items);
                 }
                 debug_assert_eq!(out.len(), *len);
                 out.into_boxed_slice()

@@ -277,6 +277,9 @@ impl Driver<'_> {
         site: &Node,
         selected: Option<Base>,
     ) -> Check<Data> {
+        if op == Infix::Eq && (matches!(l, Data::Sequence(_)) || matches!(r, Data::Sequence(_))) {
+            return self.equal_int_lists(l, r, site);
+        }
         if matches!(op, Infix::Inclusive | Infix::HalfOpen) {
             let end = self.scalar_input(r, site).int(site)?;
             let end = if op == Infix::HalfOpen {

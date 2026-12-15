@@ -270,6 +270,17 @@ impl Graph {
             }
             let open = live[scc.index[receiver]] && self.ports[receiver].upper != Some(lower);
             let composite = structured[scc.index[receiver]];
+            if op == Arithmetic::Eq
+                && composite
+                && !open
+                && lower == Bound::NEVER
+                && self.resolve_list_equality(receiver, |i| {
+                    let class = scc.index[i];
+                    (bounds[class], live[class], structured[class])
+                })
+            {
+                continue;
+            }
             // A scalar comparison retains the domain chosen by comparison_bound,
             // even when an application supplies its evidence late (e.g. any xs).
             let scalar_eq = op == Arithmetic::Eq

@@ -202,6 +202,44 @@ impl Graph {
         Some(true)
     }
 
+    // §6.3. Select Eq only after every operand has supplied a list
+    // shape, and the centers have independent evidence for int.
+    pub(super) fn resolve_list_equality(
+        &mut self,
+        receiver: Id,
+        evidence: impl Fn(Id) -> (Bound, bool, bool),
+    ) -> bool {
+        let Some(sources) = self.product_bounds.get(&receiver) else {
+            return false;
+        };
+        let int = Bound::scalar(Base::Int);
+        let mut found = false;
+        for source in sources {
+            let Some(&center) = self.lists.get(source) else {
+                return false;
+            };
+            let (lower, live, structured) = evidence(center);
+            if structured
+                || !self.leaf(center)
+                || (live && self.ports[center].upper != Some(int))
+                || (lower != Bound::NEVER && lower != int)
+            {
+                return false;
+            }
+            found |= lower == int;
+        }
+        if !found {
+            return false;
+        }
+        // Other demands may share the carrier. Keep all its structural
+        // bounds and constrain only the common element representation.
+        for source in sources {
+            let port = &mut self.ports[self.lists[source]];
+            port.upper = Port::meet(port.upper, Some(int));
+        }
+        true
+    }
+
     pub fn list(&mut self, center: Id, provided: bool) -> Id {
         let id = self.port();
         self.lists.insert(id, center);
