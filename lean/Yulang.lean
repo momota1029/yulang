@@ -134,6 +134,10 @@ import Yulang.ConstructorColumns
 import Yulang.FieldInference
 import Yulang.MethodInference
 import Yulang.CompanionInference
+import Yulang.RecursiveStream
+import Yulang.UnfoldingOrder
+import Yulang.RecursiveExecution
+import Yulang.PartialEvaluation
 import Yulang.RecordObservation
 import Yulang.RoleInputs
 import Yulang.SignedHandler
