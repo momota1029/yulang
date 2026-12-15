@@ -94,6 +94,7 @@ def link (names : List Name) (depth : Nat) : Term n Key Atom → Option (Term n 
   | .pair x y => return .pair (← link names depth x) (← link names depth y)
   | .field x k => return .field (← link names depth x) k
   | .record k x => return .record k (← link names depth x)
+  | .letE x y => return .letE (← link names depth x) (← link names (depth+1) y)
   | .lam l x => return .lam l (← link names (depth+1) x)
   | .app f x => return .app (← link names depth f) (← link names depth x)
   | .request k x => return .request k (← link names depth x)

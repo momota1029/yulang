@@ -32,10 +32,24 @@ pub(super) fn declarations(
             }
             outputs.push(ty);
         } else {
-            methods.push(acts::member_parts(
-                &one(&stmt, K::BindingStatement)?,
-                &[K::OurKw, K::PubKw],
-            )?);
+            let (pat, body) =
+                acts::member_binding(&one(&stmt, K::BindingStatement)?, &[K::OurKw, K::PubKw])?;
+            // Method implementations go through ordinary expression inference
+            // and evaluation, including lexical blocks with local bindings.
+            let rhs = body
+                .map(|n| {
+                    let mut nodes = n.children();
+                    match (nodes.next(), nodes.next()) {
+                        (Some(x), None)
+                            if matches!(x.kind(), K::OperatorChain | K::IndentedStatementBlock) =>
+                        {
+                            Ok(x)
+                        }
+                        _ => Err(super::unsupported(&n)),
+                    }
+                })
+                .transpose()?;
+            methods.push((pat, rhs));
         }
     }
     // Inspect all signatures after collecting the associated names,

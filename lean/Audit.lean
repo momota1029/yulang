@@ -704,6 +704,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Members.declarations
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Members.linked_members
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Members.sound
+#print axioms Yulang.UnifiedInference.FieldInference.Program.exact_inside
+#print axioms Yulang.UnifiedInference.FieldInference.Program.link
+#print axioms Yulang.UnifiedInference.FieldInference.Program.elaborate_inside
+#print axioms Yulang.UnifiedInference.FieldInference.Program.preserves_instances
+#print axioms Yulang.UnifiedInference.MethodBlocks.instance_row
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MemberCalls.inferred
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MemberCalls.valid
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MemberCalls.solution

@@ -36,6 +36,7 @@ inductive Term (n : Nat) (Key Atom : Type) where
   | pair (left right : Term n Key Atom)
   | record (owner : Nat) (fields : Term n Key Atom)
   | field (source : Term n Key Atom) (name : Nat)
+  | letE (rhs body : Term n Key Atom)
   | lam (input : Layout) (body : Term n Key Atom)
   | app (fn arg : Term n Key Atom)
   | request (key : Key) (payload : Term n Key Atom)
@@ -196,6 +197,8 @@ inductive Emits : (Γ : List Layout) → Term n Key Atom → (a : Layout) →
   | field : δ.fields owner = some labels → labels.Nodup → Fits labels fields →
       (p : Slot labels fields key a) → Emits Γ x (.record owner fields) e →
       Emits Γ (.field x key) a (p.emit e)
+  | letE : Emits Γ x a rhs → Emits (a :: Γ) y b body →
+      Emits Γ (.letE x y) b (.letE rhs body)
   | lam : Emits (a :: Γ) x b body → Emits Γ (.lam a x) (.arrow a b) (.lam (.pure a.witness) body)
   | app : Emits Γ f (.arrow a b) fn → Emits Γ x a arg →
       Emits Γ (.app f x) b (StrictApplication.forceApplication fn arg)
@@ -238,6 +241,10 @@ def elaborate (Γ : List Layout) : (src : Term n Key Atom) → Option (Built δ 
         (slot key names fields).map fun p =>
           ⟨p.1,p.2.emit e,.field found h.1 h.2 p.2 ready⟩
       else none
+  | .letE x y => do
+    let a ← elaborate Γ x
+    let b ← elaborate (a.layout :: Γ) y
+    return ⟨b.layout, .letE a.expr b.expr, .letE a.derives b.derives⟩
   | .lam a x => do
     let b ← elaborate (a :: Γ) x
     return ⟨.arrow a b.layout,.lam (.pure a.witness) b.expr,.lam b.derives⟩

@@ -109,6 +109,7 @@ import Yulang.CompanionInference
 import Yulang.RecursiveStream
 import Yulang.QualifiedCall
 import Yulang.MemberCalls
+import Yulang.MethodBlocks
 import Yulang.DictionaryTraversal
 import Yulang.LoadedDictionaries
 import Yulang.FileDiscovery

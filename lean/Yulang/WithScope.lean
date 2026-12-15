@@ -33,6 +33,7 @@ def resolve (s : Scope) (depth : Nat) : Term n Key Atom → Option (Term n Key A
   | .pair a b => return .pair (← resolve s depth a) (← resolve s depth b)
   | .record o f => return .record o (← resolve s depth f)
   | .field t i => return .field (← resolve s depth t) i
+  | .letE x y => return .letE (← resolve s depth x) (← resolve s (depth+1) y)
   | .lam a t => return .lam a (← resolve s (depth+1) t)
   | .app f a => return .app (← resolve s depth f) (← resolve s depth a)
   | .request k a => return .request k (← resolve s depth a)

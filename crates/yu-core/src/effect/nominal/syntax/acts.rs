@@ -163,6 +163,15 @@ pub(super) fn member_parts(
     node: &Node,
     visibility: &[K],
 ) -> Result<(Node, Option<Node>), Diagnostic> {
+    let (pat, body) = member_binding(node, visibility)?;
+    Ok((pat, body.map(|n| one(&n, K::OperatorChain)).transpose()?))
+}
+
+// The caller chooses the allowed body forms for this declaration.
+pub(super) fn member_binding(
+    node: &Node,
+    visibility: &[K],
+) -> Result<(Node, Option<Node>), Diagnostic> {
     let mut parts = node.children();
     let header = parts
         .next()
@@ -171,16 +180,12 @@ pub(super) fn member_parts(
     if !tokens(&header).any(|t| visibility.contains(&t.kind())) {
         return Err(unsupported(&header));
     }
-    let body = parts
-        .next()
-        .map(|n| {
-            if n.kind() == K::BindingBody {
-                one(&n, K::OperatorChain)
-            } else {
-                Err(unsupported(&n))
-            }
-        })
-        .transpose()?;
+    let body = parts.next();
+    if let Some(n) = &body
+        && n.kind() != K::BindingBody
+    {
+        return Err(unsupported(n));
+    }
     if parts.next().is_some() {
         return Err(unsupported(node));
     }

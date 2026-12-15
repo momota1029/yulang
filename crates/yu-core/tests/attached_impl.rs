@@ -130,3 +130,35 @@ fn even_an_ignored_key_runs_once_and_can_abort() {
         Err(RunError::Abort(_))
     ));
 }
+
+#[test]
+fn method_locals_carry_both_child_dictionary_requirements() {
+    let src = "role Read 'a 'k:
+    type item
+    our a.read: 'k -> item
+struct pair 'h 't { head:'h, tail:'t }
+struct leaf { value:int }
+impl leaf: Read int:
+    type item=int
+    our x.read i = x.value+i
+impl (pair 'h 't): Read int:
+    type item=int
+    our x.read i =
+        my left = x.head.read i
+        my right = x.tail.read i
+        left + right
+my a=leaf {value:10}
+my b=pair {head:a,tail:a}
+b.read 1";
+    assert_eq!(roots(src), ["22"]);
+    for side in ["head", "tail"] {
+        let bad = src.replace(&format!("{side}:a"), &format!("{side}:true"));
+        assert!(compile(&bad).is_err(), "{bad}");
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .inspect_script(bad.into())
+                .is_err()
+        );
+    }
+}

@@ -2019,3 +2019,28 @@ import ごとの候補列から探索を実行し、読み込んだ集合と推�
 glob では従来どおり全体から除外した名前を取り除く。この名前解決から
 アクセス権を生成する過程と、ファイルシステムから候補を得る過程については、
 [比較器](../../tools/census/FileDiscovery.lean) で具体例を照合する範囲に限る。
+
+### §6 追補　method 内での局所束縛（2026-12-16）
+
+`FieldInference.Term.letE` により、辞書を組み立てるラムダの内側でも
+式を順に評価し、結果を束縛できる。初期化式を元の環境で調べ、その結果の
+layout を先頭に足した環境で残りを調べる。実行コードは `Expr.letE` で、
+`PartialEvaluation.run` は初期化式の実行を一度だけ開始し、要求を受けて
+再開した各経路で応答を使って続きに進む。`CompanionInference.link` と
+`WithScope.resolve` も初期化式には新しい束縛を見せない。
+
+[MethodBlocks](../../lean/Yulang/MethodBlocks.lean) の `Program.inside` は
+任意の長さの `FieldInference.Program` を一つの項として埋め込む。
+`exact_inside` は宣言的な変換の双方向の対応、`elaborate_inside` は実行可能な
+二つの変換について拒否、layout、実行コードの一致を示す。`Program.link` は
+この埋め込みと companion 名の解決をどちらから行っても同じ結果を得ることを示す。
+`preserves_instances` は、型環境とスキーム環境の対応のもとで元のブロックの
+解が埋め込んだ項でも同じ計算型の解になることを示す。逆向きの解の包含や
+部分適用の段階情報を追加した任意のブロックについては主張しない。
+`MethodBlocks.instance_row` は、初期化式の位置で直接送る操作の要求が、
+その結果の利用回数にかかわらず埋め込んだ式の行の上界に含まれることを示す。
+
+Rust の role 宣言の読み出しでは、字下げした method 本体を通常のブロックとして
+保持する。辞書の前提の推論、行と結果の検査、実行には普通の局所束縛の処理を使う。
+`Members.sound` は拡張後の項を含む辞書にも適用される。
+Rust の全ての局所宣言からこの核への変換は未証明である。

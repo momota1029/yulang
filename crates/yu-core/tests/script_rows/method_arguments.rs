@@ -154,3 +154,55 @@ our f x = x.read 2";
         }
     );
 }
+
+#[test]
+fn method_block_shares_a_computed_local_and_preserves_its_projected_row() {
+    let defs = "act ask:
+    our get: int -> int
+role Inspect 'a:
+    type value
+    type eff
+    our a.inspect: int -> [eff] value
+struct box {v:int}
+impl Inspect box:
+    type value=int
+    type eff=[ask]
+    our b.inspect n =
+        my p = ask::get (n+b.v)
+        my twice = p+p
+        twice+1";
+    let src = format!(
+        "{defs}
+our inspect_later b = b.inspect
+our probe () = inspect_later (box {{v:5}}) 6
+catch probe(): ask::get n,k -> k n"
+    );
+    check(
+        &src,
+        &[
+            (
+                "inspect_later",
+                "'a -> int -> ['e] 'b where 'a: Inspect(value = 'b, eff = 'e)",
+            ),
+            ("probe", "() -> [ask] int"),
+        ],
+    );
+    // A second request would escape the shallow handler.
+    assert_eq!(compile(&src).run(&mut Vec::new(), 20).unwrap(), ["23"]);
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        defs.replace("type eff=[ask]", "type eff=[]"),
+        defs.replace("twice+1", "false"),
+        defs.replace("type eff=[ask]", "type eff=[]")
+            .replace("twice+1", "1"),
+    ] {
+        assert_eq!(
+            lib.compile_script(bad.clone().into()).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+        assert_eq!(
+            lib.inspect_script(bad.into()).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
