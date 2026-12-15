@@ -47,6 +47,8 @@ mod word_tests;
 
 pub struct Script {
     #[cfg(test)]
+    recursive_report: Option<Box<str>>,
+    #[cfg(test)]
     method_reports: Vec<Box<str>>,
     schemes: Vec<(String, Arc<Scheme>)>,
     code: Program,
@@ -91,6 +93,8 @@ impl Script {
             schemes: Vec::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
+            #[cfg(test)]
+            recursive_report: None,
         }
     }
 
@@ -479,6 +483,8 @@ impl Prelude {
         }
         // Calls check the open body before specialization. Check every
         // remaining member, including unused or overlapping instances.
+        #[cfg(test)]
+        let recursive_report = d.recursive_report();
         for body in std::mem::take(&mut d.attached.bodies) {
             d.check_method_body(&body)?;
         }
@@ -527,6 +533,7 @@ impl Prelude {
         #[cfg(test)]
         {
             script.method_reports = d.method_reports;
+            script.recursive_report = recursive_report;
         }
         Ok(script)
     }

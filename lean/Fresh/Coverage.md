@@ -365,6 +365,30 @@ Lean で検査し、上記の仮定のもとで `read_field` を適用する。R
 Rust が返す捕捉許可の判定と照合する。構文解析と名前から番号への変換、
 署名の値型や辞書の可解性はこの定理の対象外である。
 
+[ScriptMethodRecursion](ScriptMethodRecursion.lean) の `sound` は、選択済みの
+全メソッドの本体が互いの署名を使った局所検査を満たすとき、どの有限の深さで
+実行を観測しても、送出済みの要求と返った値が署名の上界に収まることを示す。
+末尾呼び出し、戻り先のある呼び出し、相互再帰を扱う。`run_prefix` は観測を
+深くしても既に見えた要求と全ての再開先を保つ。`stable` は打ち切りのない
+観測の不変性を示す。一般の停止性は主張しない。`invoke` は `Index.Report` の
+辞書選択と接続し、引数を順に評価する。選択結果と本体の入出力及び行との
+対応は仮定に残る。`Frame.agree` は新規フレームと末尾ジャンプの実引数の一致、
+`Frame.skip_self` は同じセルへの書き戻しを末尾ジャンプで省けることを示す。
+
+[ScriptRecursiveMember](ScriptRecursiveMember.lean) の `checked` は整数の
+フィールド一つ、整数のキーと結果、単位を渡して自然数を受け取る操作を扱う。
+呼び出し先の存在と行の包含を有限表で検査し、上の局所検査を導く。
+`sum_trace` は、引数を一ずつ減らしてゼロで操作を送り、戻りに各引数を加える
+本体の実行を、任意の自然数の引数とそれを超える観測深さで決定する。
+`sum_replay` は同じ継続を二度再開した結果、`sum_forward` は保護された要求を
+転送した後の継続まで含む等式である。
+
+[Rust の照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/recursive.rs)
+は本体と辞書から作った表、VM の引数転送、実行結果を四例で出力する。
+生成した `RecursiveChecks.all_replays` と `all_forwarded` は四例目の表に
+上の等式を適用する。Rust の構文木から表への変換の正しさ、任意の VM 命令列と
+Lean の実行との等価性は未証明である。
+
 [ScriptDictionaryRows](ScriptDictionaryRows.lean) は一つの関連行を参照する
 空でない有限個の呼び出しと、操作を差し引く辺を含むグラフを扱う。
 `Report.principal` は全ての出現を同時に覆う解の存在と、出力行の包含を結ぶ。

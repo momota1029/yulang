@@ -10,6 +10,8 @@ mod contract;
 pub(super) use contract::Contract;
 mod fold;
 mod implementation;
+#[cfg(test)]
+mod recursive;
 pub(super) use arithmetic::Arithmetic;
 pub(in super::super) use arithmetic::num_contract;
 pub(super) use fold::Item;
