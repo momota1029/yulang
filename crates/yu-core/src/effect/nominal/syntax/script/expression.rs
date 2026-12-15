@@ -645,28 +645,7 @@ impl Driver<'_> {
                 let record = self.argument(env, &mut rest, site)?;
                 references::from_record(record, site)?
             } else if self.shapes.contains_key(&name) {
-                match self.construct_shape(env, name, &mut rest, site) {
-                    Ok(result) => result,
-                    Err(mut issue) => {
-                        // A trailing application demands an arrow from the nominal
-                        // result independently of the payload constraint.
-                        if issue.shape.is_some()
-                            && rest.first().is_some_and(|tail| {
-                                matches!(
-                                    tail.kind(),
-                                    K::MlArgument | K::CallTail | K::ColonApplicationTail
-                                )
-                            })
-                        {
-                            issue.shape = Some(Box::new(ShapeMismatch {
-                                actual: identifier(first)?,
-                                required: "function".into(),
-                                related: issue.shape.take(),
-                            }));
-                        }
-                        return Err(issue);
-                    }
-                }
+                self.construct_shape(env, name, &mut rest, site)?
             } else {
                 self.expr(env, first)?
             }

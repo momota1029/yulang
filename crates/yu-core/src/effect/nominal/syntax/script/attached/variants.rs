@@ -131,6 +131,29 @@ impl Driver<'_> {
         } else {
             self.argument(env, args, site)?
         };
+        // A trailing application demands an arrow from the nominal result
+        // independently of the payload constraint. Variant payload layouts
+        // are internal products, not the type of the constructed value.
+        if args.first().is_some_and(|tail| {
+            matches!(
+                tail.kind(),
+                K::MlArgument | K::CallTail | K::ColonApplicationTail
+            )
+        }) && !self.attached.variants.values().any(|layout| layout == &key)
+        {
+            return self
+                .construct(key.clone(), record, site)
+                .map_err(|mut issue| {
+                    if let Some(payload) = issue.shape.take() {
+                        issue.shape = Some(Box::new(ShapeMismatch {
+                            actual: key,
+                            required: "function".into(),
+                            related: Some(payload),
+                        }));
+                    }
+                    issue
+                });
+        }
         self.construct(key, record, site)
     }
 
