@@ -1401,3 +1401,47 @@ Rust との対応は未証明である。通常の適用は `StrictApplication.f
 関連型の分散や行の上界はこの配置の一致からは導けない。未解決の要求を
 スキームに残し、具体化ごとに異なる実装を選ぶ場合、宣言の初期化順序、
 実装からの相互再帰は引き続き §6 の未対応部分である。
+
+### callback を通る `return` と有限回の反復
+
+§3c.1–4、§5.4 と Y2 `main:crates/yulang/src/source/tests/case_02.rs` に従う。
+同版の `tests/yulang/regressions/effect/` にある
+`sub_return_through_for_callback.yu`、`sub_return_callback_public_signature.yu`、
+`for_callback_residual_with_println.yu` は
+`tests/yulang/support/fake_std/control_flow_io.yu` と組み合わせて検査する。
+そこでは `loop::for_in xs f = f xs` なので、`for i in 0` は要素 `0` 一つに
+対応する。整数そのものに `Fold` を追加する根拠にはしない。
+`main:crates/wasm/src/playground_tests.rs` の
+`run_inner_keeps_sub_return_through_for_callback_before_println` は
+`0..3` の先頭で `return` し、`println` を実行せず `0` を返す。
+
+[CallbackFold](../../lean/Yulang/CallbackFold.lean) は、要素の有限列、
+解決済みの callback、同じ `return` を扱う内外の `sub` を扱う。
+要素を処理するたびに callback の要求を保護する。走査が完了すると内側の
+`return` で既定値を返す。外側の呼び出しに戻るとき、引き渡しに使った同じ境界で
+解除する。列を再帰的に走査する計算と、有限列の長さに関して帰納的に組む既存の
+`Expr` の評価を対応付ける。列の長さを制限したり、Rust のコンパイル時に
+ループを展開したりするための規則ではない。
+
+非空列について `helper_exact` は、引数の潜在行を `r`、結果行を `out` とした
+`signature r out` が生成されたスキームのインスタンスになる必要十分条件を示す。
+`r` の各出現について、保護後に内側の腕が捕捉できないものをすべて元の重みで
+`out` に含める。既存の負の重みが保護を相殺する場合もこの条件に含まれる。
+新しい座標に持ち上げた場合は全出現が残る（`fresh_exact`）。必要性は
+`sound` で任意の一出現を要求する関数を適用して導く。任意の有限列について
+`execute_typed` は callback の型の解釈だけを前提とし、再帰的な走査全体の
+計算が残余行の解釈を満たすことを示す。
+
+`return i` を送る閉じた callback では、`returned_sound` と `post_sound` が
+`infer` のインスタンスと全深さの `SafePrefix` を仮定なしに得る。
+`post_least` では後続の出力要求が `return` と異なると、その要求だけが
+最小の結果行に残る。実行時には非空列の先頭で後続をすべて捨てる
+（`early_return`）。空列では既定値を出力に渡し、応答後に後続の値を返す
+（`empty_post`）。fake std の純粋な出力を省いた式と、別の要求を出す式の両方で
+`Projection.leastResult` の実計算を検査する。
+
+対象は訪問順が与えられた有限列と、先頭で条件が成立した経路である。
+一般の `Fold` 辞書、範囲や条件の評価、ループ制御、ラベル解決、無限の走査、
+`.show` と出力の実装、Rust が同じ核の式を生成することは未証明。
+操作への応答は既存核の atom であり、`never` や異なる payload 型の合流を
+ここでは扱わない。
