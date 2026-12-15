@@ -181,7 +181,7 @@ impl Driver<'_> {
         if valid == Some(false)
             && let Some(conflict) = g.product_error
         {
-            return Err(self.locate(&root, error(&root, conflict.cause())));
+            return Err(self.locate(&root, conflict.diagnostic(&root)));
         }
         if valid == Some(false) && (!g.shared.is_empty() || g.has_family()) {
             return Err(self.locate(&root, stored::inconsistent(&root)));

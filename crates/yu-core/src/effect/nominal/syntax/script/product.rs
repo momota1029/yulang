@@ -659,7 +659,7 @@ impl Driver<'_> {
         if matches!(arg,Data::Record(Some(ref name),_) if name==&to) {
             return Ok(arg);
         }
-        let from = arg.nominal().ok_or_else(|| mismatch(site))?;
+        let from = arg.nominal().ok_or_else(|| arg.incompatible(site, &to))?;
         let (param, body) = self
             .casts
             .get(&to)

@@ -496,7 +496,7 @@ impl Driver<'_> {
                         f.checks.push((input, output));
                         Data::Callback(Rc::new(f))
                     }
-                    _ => return Err(mismatch(site)),
+                    value => return Err(value.incompatible(site, "function")),
                 };
                 let name = identifier(&id)?;
                 if name != "_" {

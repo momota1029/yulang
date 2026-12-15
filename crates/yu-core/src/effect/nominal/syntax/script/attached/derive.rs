@@ -82,6 +82,7 @@ impl Catalog {
                                 field,
                             },
                             constructor: None,
+                            shape: None,
                         });
                     }
                     (vec![field], Some(range))

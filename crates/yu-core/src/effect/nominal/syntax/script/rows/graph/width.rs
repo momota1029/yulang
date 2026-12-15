@@ -367,16 +367,18 @@ impl Graph {
                 Shape::Record
             }
         };
-        let mut work: Vec<_> = self.provided.iter().map(|&i| (i, shape(i))).collect();
+        // Retain the supplying port for diagnostics. Reachability is still
+        // keyed only by shape and destination.
+        let mut work: Vec<_> = self.provided.iter().map(|&i| (i, shape(i), i)).collect();
         work.extend(self.enum_sites.iter().filter_map(|(&i, &provided)| {
-            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner)))
+            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner), i))
         }));
         // Only actual list producers supply evidence. Alignment also
         // materializes list ports on e.g. a mixed union's scalar arm.
         work.extend(
             self.list_sites
                 .iter()
-                .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List))),
+                .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List, i))),
         );
         let list_demands: HashSet<_> = self
             .list_sites
@@ -388,11 +390,14 @@ impl Graph {
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| p.lower != Bound::default())
-                .map(|(i, _)| (i, Shape::Scalar)),
+                .map(|(i, _)| (i, Shape::Scalar, i)),
         );
+        // Multiple witnesses of one shape can reach a demand. Pick their
+        // representative by port order, independently of hash iteration.
+        work.sort_unstable_by_key(|&(_, _, origin)| origin);
         let mut conflict = None;
         let mut seen = HashSet::new();
-        while let Some((i, actual)) = work.pop() {
+        while let Some((i, actual, origin)) = work.pop() {
             if !seen.insert((i, actual)) {
                 continue;
             }
@@ -413,11 +418,59 @@ impl Graph {
                 {
                     return Some(ProductError::Arity);
                 }
-                conflict = Some(ProductError::Type);
+                let required = if p.needs_arrow {
+                    Some("function".to_string())
+                } else if self.enum_sites.get(&i) == Some(&false)
+                    && actual != Shape::Enum(self.variants[&i].0.owner)
+                {
+                    Some(self.variants[&i].0.name.to_string())
+                } else if actual != Shape::List && list_demands.contains(&i) {
+                    Some("list".to_string())
+                } else if actual != Shape::Scalar
+                    && let Some(upper) = p.upper
+                {
+                    Some(upper.to_string())
+                } else {
+                    self.required.get(&i).map(|_| self.product_name(i))
+                };
+                let supplied = match actual {
+                    Shape::Tuple(_) | Shape::Record => self.product_name(origin),
+                    Shape::List => "list".to_owned(),
+                    Shape::Enum(_) => self.variants[&origin].0.name.to_string(),
+                    Shape::Scalar => self.ports[origin].lower.to_string(),
+                };
+                let detail = required.filter(|name| *name != supplied).map(|required| {
+                    Box::new(ShapeMismatch {
+                        actual: supplied,
+                        required,
+                    })
+                });
+                conflict = Some(match (conflict, detail) {
+                    (None, Some(pair)) => ProductError::Shape(pair),
+                    (Some(ProductError::Shape(prev)), Some(pair)) if prev == pair => {
+                        ProductError::Shape(prev)
+                    }
+                    _ => ProductError::Type,
+                });
             }
-            work.extend(after[i].iter().map(|&next| (next, actual)));
+            work.extend(after[i].iter().map(|&next| (next, actual, origin)));
         }
         conflict
+    }
+
+    fn product_name(&self, port: Id) -> String {
+        let fields = &self.products[&port];
+        if product::tuple(fields) {
+            return format!("tuple({})", fields.len());
+        }
+        let keys = fields
+            .keys()
+            .filter_map(|field| match field {
+                Field::Name(name) => Some(name.as_str()),
+                Field::Index(_) => None,
+            })
+            .collect::<Vec<_>>();
+        format!("record {{{}}}", keys.join(", "))
     }
 
     pub(super) fn requires(&self, id: Id, key: &Field) -> bool {

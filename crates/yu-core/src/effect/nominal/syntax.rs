@@ -45,7 +45,25 @@ pub struct Diagnostic {
     pub source: Option<Arc<std::path::Path>>,
     pub range: Range<usize>,
     pub cause: Cause,
-    pub constructor: Option<String>,
+    pub constructor: Option<Box<str>>,
+    /// Evidence for an incompatible shape, if the failing edge is known.
+    pub shape: Option<Box<ShapeMismatch>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShapeMismatch {
+    pub actual: String,
+    pub required: String,
+}
+
+impl std::fmt::Display for ShapeMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "type shape `{}` is not compatible with required shape `{}`",
+            self.actual, self.required
+        )
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -108,6 +126,7 @@ fn checked_file(
             range: r.range().clone(),
             cause: Cause::Syntax,
             constructor: None,
+            shape: None,
             source: None,
         });
     }
@@ -115,6 +134,7 @@ fn checked_file(
         range: 0..text.len(),
         cause: Cause::Syntax,
         constructor: None,
+        shape: None,
         source: None,
     })?;
     if let Some(issue) = issues.first() {
@@ -122,6 +142,7 @@ fn checked_file(
             range: issue.primary().clone(),
             cause: Cause::Syntax,
             constructor: None,
+            shape: None,
             source: None,
         });
     }
@@ -159,7 +180,7 @@ fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnost
             Error::Missing(k) | Error::ExpectedData(k) | Error::ExpectedFunction(k),
         ) = &diagnostic.cause
         {
-            diagnostic.constructor = scope.qualified(*k);
+            diagnostic.constructor = scope.qualified(*k).map(String::into_boxed_str);
         }
         diagnostic
     })?;
@@ -175,6 +196,7 @@ fn error(node: &Node, cause: Cause) -> Diagnostic {
         range: usize::from(r.start())..usize::from(r.end()),
         cause,
         constructor: None,
+        shape: None,
         source: None,
     }
 }

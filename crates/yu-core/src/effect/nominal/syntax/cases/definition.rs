@@ -72,7 +72,7 @@ impl Context for Scope {
             Fault::Missing(owner, tag) => {
                 let key = Key { owner, tag };
                 let mut e = error(node, Cause::Type(Error::Missing(key)));
-                e.constructor = self.qualified(key);
+                e.constructor = self.qualified(key).map(String::into_boxed_str);
                 e
             }
         }

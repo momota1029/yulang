@@ -36,17 +36,22 @@ impl Port {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum ProductError {
     Arity,
     Type,
+    Shape(Box<ShapeMismatch>),
 }
 
 impl ProductError {
-    pub fn cause(self) -> Cause {
+    pub fn diagnostic(self, site: &Node) -> Diagnostic {
         match self {
-            Self::Arity => Cause::Arity,
-            Self::Type => Cause::InconsistentTypes,
+            Self::Arity => error(site, Cause::Arity),
+            Self::Type => mismatch(site),
+            Self::Shape(shape) => Diagnostic {
+                shape: Some(shape),
+                ..mismatch(site)
+            },
         }
     }
 }

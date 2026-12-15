@@ -72,7 +72,8 @@ fn resolve_block(
             _ => None,
         };
         Diagnostic {
-            constructor: name,
+            constructor: name.map(String::into_boxed_str),
+            shape: None,
             source: None,
             ..error(block, Cause::Type(e))
         }

@@ -1,0 +1,58 @@
+#![cfg(feature = "syntax")]
+
+use std::process::Command;
+
+#[test]
+fn directed_argument_conflicts_reach_both_cli_renderers() {
+    for (program, actual, required) in [
+        ("my f(p: int -> unit) = p\nf 2", "int", "function"),
+        ("my f(p: int) = p\nf (\\x -> x)", "function", "int"),
+        (
+            "my f(p: int) = p\nf (:some 2)",
+            "polymorphic variant {some}",
+            "int",
+        ),
+        (
+            "my f(p: int -> unit) = p\nf {z: 2, x: 1}",
+            "record {x, z}",
+            "function",
+        ),
+        (
+            "struct point { x: int }\nmy f(p: point) = p\nf {x: 2}",
+            "record {x}",
+            "point",
+        ),
+        ("my f(p: int) = p\nf (1, 2)", "tuple(2)", "int"),
+        ("my x = 1 2\nx", "int", "function"),
+    ] {
+        let detail =
+            format!("type shape `{actual}` is not compatible with required shape `{required}`");
+        for mode in ["run", "check"] {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))
+                .args([mode, "-"])
+                .stdin(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(program.as_bytes())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(!output.status.success(), "{program}");
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(stderr.contains(&detail), "{program}\n{stderr}");
+            if mode == "check" {
+                assert!(
+                    stderr.contains("<stdin>.yu:") && stderr.contains("InconsistentTypes"),
+                    "{stderr}"
+                );
+            } else {
+                assert!(stderr.contains("run `yulang check`"), "{stderr}");
+            }
+        }
+    }
+}

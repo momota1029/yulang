@@ -101,7 +101,14 @@ fn run() -> Result<(), String> {
     }
     .map_err(|e| {
         let source = e.source.as_deref().unwrap_or(source);
-        format!("{}:{:?}: {:?}", source.display(), e.range, e.cause)
+        let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
+        match e.shape {
+            Some(detail) if mode.as_deref() == Some("run") => format!(
+                "compile error [yulang.lowering]: source has lowering errors\n  detail: {detail}\n  hint: run `yulang check` to see source ranges before running"
+            ),
+            Some(detail) => format!("detail: {detail}\n{at}"),
+            None => at,
+        }
     })?;
     if mode.as_deref() == Some("check") {
         for (name, ty) in report {

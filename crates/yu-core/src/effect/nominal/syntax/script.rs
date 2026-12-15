@@ -1,5 +1,6 @@
 //! Specialize closed scripts with known product shapes into ordered
 //! UnionFlow cells. The host only sees committed output and root slots.
+use super::ShapeMismatch;
 use super::{Cause, Diagnostic, K, Node, Prelude, error, identifier, one, tokens, unsupported};
 use crate::{
     fatal::Exit,
@@ -744,6 +745,32 @@ impl Driver<'_> {
             .lookup(name, site)?
             .and_then(|key| self.bundled.imported(key))
             .map(|v| (v, None)))
+    }
+}
+
+impl Data {
+    fn incompatible(&self, site: &Node, required: &str) -> Diagnostic {
+        let mut diagnostic = mismatch(site);
+        let actual = match self {
+            Self::Scalar(base, _) => base.name().to_owned(),
+            Self::Tuple(items) => format!("tuple({})", items.len()),
+            Self::Record(Some(owner), _) => owner.clone(),
+            Self::Record(None, fields) => {
+                let mut keys = fields.keys().map(String::as_str).collect::<Vec<_>>();
+                keys.sort_unstable();
+                format!("record {{{}}}", keys.join(", "))
+            }
+            Self::Symbol(Tag::Symbol(tag), _) => format!("polymorphic variant {{{tag}}}"),
+            value if value.dispatchable() => "function".to_owned(),
+            _ => return diagnostic,
+        };
+        if actual != required {
+            diagnostic.shape = Some(Box::new(ShapeMismatch {
+                actual,
+                required: required.to_owned(),
+            }));
+        }
+        diagnostic
     }
 }
 

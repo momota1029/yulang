@@ -73,6 +73,7 @@ impl Driver<'_> {
                                 field: field.clone(),
                             },
                             constructor: None,
+                            shape: None,
                         },
                     );
                 }

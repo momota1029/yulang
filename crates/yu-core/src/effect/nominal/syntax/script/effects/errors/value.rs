@@ -198,7 +198,7 @@ impl Driver<'_> {
             self.matches_type(&value, &name)
         };
         if !valid {
-            return Err(mismatch(site));
+            return Err(value.incompatible(site, &name));
         }
         let args = ty
             .children()

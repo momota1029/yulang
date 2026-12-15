@@ -378,7 +378,7 @@ impl Driver<'_> {
                 return Ok(tag.build(arg));
             }
             Data::Symbol(s, None) => return Ok(s.build(arg)),
-            _ => return Err(mismatch(site)),
+            callee => return Err(callee.incompatible(site, "function")),
         };
         if let Some(group) = part.group.take() {
             part.local.peers = Some(Rc::new(Partial::peers(group, &part.local)));
