@@ -41,7 +41,7 @@ Y2 の文書や spec にあるが、今の Y3 で動かなかったため、ガ�
 | list 型の field | `struct bag { items: [int] }` / `items: list int` | `Syntax` / `Unsupported(TypeExpression)` |
 | 複数の値を持つ enum の variant | `enum shape:` の `rect float float`、`rect(float, float)` | 動く（`011a395fc`） |
 | record を持つ enum の variant のパターン | `shape::circle { r } -> ...` | 動く（`011a395fc`） |
-| list のパターン | `case xs: [] -> ...; [x] -> ...` / `[x, ..] -> ...` | `InconsistentTypes` / `Syntax`（spec §3b にある形） |
+| list のパターン | `case xs: [] -> ...; [x] -> ...` / `[x, ..] -> ...` | 動く（`84de598e1`）。`[]` と `[x]` だけでは長さ 2 以上が未網羅 |
 | record の項目の更新 | `my $p = { x: 1 }` の後に `&p.x = 5` | `Unsupported(IdentifierPattern)` |
 | 文字列の大小比較 | `"a" < "b"` | `InconsistentTypes` |
 | 型の分からない引数へのメソッド呼び出しを含む公開関数 | `pub show_all xs = xs.map (\x -> x.show)` | `InconsistentTypes`（`record {map}` を要求）。`[1, 2].map f` のように受け手の型が分かれば動く |
