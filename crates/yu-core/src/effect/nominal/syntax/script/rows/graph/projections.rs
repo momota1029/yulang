@@ -125,7 +125,7 @@ impl Graph {
             true,
         );
         let head = Head {
-            owner: Nominal::Projected(layout.id),
+            owner: Nominal::projected(name, layout.id),
             name: name.into(),
             layout: Some(layout.clone()),
         };

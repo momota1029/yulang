@@ -275,7 +275,9 @@ fn solve_component(
             let mut variables = HashMap::new();
             let mut args = Vec::new();
             if let Some(receiver) = &f.receiver {
-                let id = if let Some(key) = text::opaque(&receiver.owner) {
+                let id = if receiver.owner == text::STR_REF {
+                    g.reference_parameter()
+                } else if let Some(key) = text::opaque(&receiver.owner) {
                     products::opaque(g, key, false)
                 } else {
                     let id = g.port();
@@ -550,7 +552,7 @@ fn annotate_structure(
     }
     g.product(tuple, columns, false);
     let head = Head {
-        owner: Nominal::Projected(layout.id),
+        owner: Nominal::projected(&name, layout.id),
         name: name.into(),
         layout: Some(layout),
     };
@@ -687,6 +689,19 @@ fn annotate_parameter(
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
+    } else if let Some((row, base)) = syntax::reference_annotation(ty) {
+        let reference = g.reference_parameter();
+        let contents = g.reference_contents(reference)?;
+        let center = contents.input;
+        let shared = *variables
+            .entry(format!("row:{row}"))
+            .or_insert(contents.latent);
+        if shared != contents.latent {
+            g.include(contents.latent, shared);
+            g.include(shared, contents.latent);
+        }
+        g.annotate(center, Bound::scalar(base));
+        g.flow(id, reference);
     } else if let Some(structure) = d.attached.open_structure(ty) {
         annotate_structure(g, id, structure, variables);
     } else {

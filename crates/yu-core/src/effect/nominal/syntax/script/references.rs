@@ -34,6 +34,23 @@ impl Data {
         matches!(self, Data::Cell(_)) || matches!(self,Data::Record(Some(name),_) if name == OWNER)
     }
 
+    // Inspect slot types without invoking a user-defined run or taking
+    // a snapshot. The graph checks the private run of a non-local ref.
+    pub(super) fn check_reference(&self, base: Base, site: &Node) -> Check<()> {
+        match self {
+            Self::Cell(place) => {
+                for loc in place.targets.values() {
+                    if loc.get(site)?.upper_tag() != Some(base) {
+                        return Err(mismatch(site));
+                    }
+                }
+                Ok(())
+            }
+            _ if self.is_reference() => Ok(()),
+            _ => Err(mismatch(site)),
+        }
+    }
+
     pub(super) fn reference_run(&self) -> Option<Data> {
         let Data::Record(Some(owner), fields) = self else {
             return None;

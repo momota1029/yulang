@@ -405,6 +405,7 @@ impl Graph {
                 Nominal::Enum(id) | Nominal::MultiEnum(id) => {
                     all.values().find(|ts| ts.enumeration == Some(id))
                 }
+                Nominal::Reference => all.get(text::STR_REF),
                 Nominal::Opaque(name) => {
                     all.get(name).or_else(|| all.get(name.rsplit_once("::")?.0))
                 }
@@ -415,6 +416,11 @@ impl Graph {
         } else {
             None
         }
+    }
+
+    pub fn reference_contents(&self, i: Id) -> Option<Arrow> {
+        let (head, item) = self.variants.get(&i)?;
+        (head.owner == Nominal::Reference).then_some(self.ports[*item].arrow?)
     }
 
     pub fn receiver_bound(&self, i: Id) -> Bound {

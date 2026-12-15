@@ -1,4 +1,9 @@
 -- Text operations and public result types from Yulang2 std::text::str.
+pub type ref with:
+    pub r.lines = std::text::str::line_view r
+    pub r.replace_once pattern replacement =
+        r.update: \old -> std::text::str::replace_once old pattern replacement
+
 pub type str with:
     pub s.eq t = std::text::str::eq s t
     pub s.lines = std::text::str::str_line_view s
@@ -10,6 +15,24 @@ pub type str with:
     pub s.split_once sep = std::text::str::split_once s sep
     pub s.replace_once pattern replacement = std::text::str::replace_once s pattern replacement
     pub s.to_int = std::text::str::to_int s
+
+pub type ref_lines with:
+    struct self 'r:
+        source: 'r
+
+    pub ls.index i =
+        my &doc = ls.source
+        my rewrite f old =
+            my (start, stop) = builtin::str_line_bounds old i
+            my line = std::text::str::index_range_raw old start stop
+            std::text::str::splice_raw old start stop (f line)
+        ref { run: \f -> (&doc).update (rewrite f) }
+    pub ls.each =
+        my &doc = ls.source
+        my count = std::text::str::line_count $doc
+        ls.index (std::control::nondet::each (0..<count))
+
+pub line_view(source: ref 'e str) = std::text::str::ref_lines { source: source }
 
 pub type lines with:
     struct self:

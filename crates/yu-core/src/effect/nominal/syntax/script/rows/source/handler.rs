@@ -713,7 +713,11 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
-            if let Some((head, column)) = solved.declared_field(dot.value, name) {
+            if let Some((head, column)) = solved.declared_field(dot.value, name)
+                && (!matches!(head.owner, Nominal::Opaque(_))
+                    || d.bundled.has_structure(&head.name))
+                && d.bundled.visible(&head.name, &dot.node)
+            {
                 if let Some((index, row)) = dot.index {
                     let field = g.port();
                     g.project_field(dot.value, head, column, field)?;

@@ -107,6 +107,8 @@ pub(super) const RESULT: &str = "std::data::result";
 // These declarations cross both the standard interface cache and
 // the VM boundary. An importing driver's layout indices are local.
 pub(super) const BYTES: &str = "std::text::bytes::bytes";
+pub(super) const STR_REF: &str = "ref";
+pub(super) const REF_LINES: &str = "std::text::str::ref_lines";
 pub(super) const LINES: &str = "std::text::str::lines";
 pub(super) const PATH: &str = "std::text::path::path";
 
@@ -175,14 +177,16 @@ impl Prelude {
         strings.load_junction()?;
         strings.load_nondet()?;
         interfaces.insert(STRINGS, strings.infer_interface(STRINGS, "str")?);
-        interfaces.insert(
-            LINES,
-            Interface {
-                enumeration: None,
-                functions: HashMap::new(),
-                methods: strings.interface_methods(LINES),
-            },
-        );
+        for owner in [LINES, REF_LINES, STR_REF] {
+            interfaces.insert(
+                owner,
+                Interface {
+                    enumeration: None,
+                    functions: HashMap::new(),
+                    methods: strings.interface_methods(owner),
+                },
+            );
+        }
         // path calls bytes directly. Infer both in their defining
         // environment so their qualified references share schemes.
         let mut text = self.interface_driver()?;
@@ -201,6 +205,7 @@ impl Driver<'_> {
         // Importing it must not reserve field names in the caller.
         let local = |ty: &str| {
             ty == owner
+                || (owner == "str" && ty == STR_REF)
                 || ty
                     .rsplit_once("::")
                     .is_some_and(|(module, _)| module == path)
@@ -457,6 +462,10 @@ impl Driver<'_> {
         value: &Data,
         key: &str,
     ) -> Check<Option<Rc<bindings::Definition>>> {
+        if value.is_reference() {
+            self.load_module(STRINGS, Module::Strings)?;
+            return Ok(self.methods.get(&(STR_REF.into(), key.into())).cloned());
+        }
         if !matches!(
             value,
             Data::Scalar(Base::Str, _) | Data::Inferred(..) | Data::Pending(_)

@@ -244,6 +244,16 @@ enum Nominal {
     Reference,
 }
 
+impl Nominal {
+    fn projected(name: &str, id: usize) -> Self {
+        if name == text::REF_LINES {
+            Self::Opaque(text::REF_LINES)
+        } else {
+            Self::Projected(id)
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Head {
     owner: Nominal,

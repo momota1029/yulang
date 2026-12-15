@@ -22,6 +22,20 @@ pub(super) fn parameter_variable(ty: &Node) -> Option<String> {
     super::super::acts::variable(ty).ok()
 }
 
+pub(super) fn reference_annotation(ty: &Node) -> Option<(String, Base)> {
+    if identifier(ty).ok()? != "ref" {
+        return None;
+    }
+    let [row, content] =
+        super::super::children(ty, [K::TypeApplyArgument, K::TypeApplyArgument]).ok()?;
+    let key = parameter_variable(&one(&row, K::TypeExpression).ok()?)?;
+    let value = one(&content, K::TypeExpression).ok()?;
+    if value.first_child().is_some() {
+        return None;
+    }
+    Some((key, Base::from_name(&identifier(&value).ok()?)?))
+}
+
 pub(super) fn comma(n: &Node) -> bool {
     tokens(n).any(|t| t.text() == ",")
 }
@@ -534,6 +548,10 @@ impl Driver<'_> {
                     Err(mismatch(site))
                 };
             }
+        }
+        if let Some((_, base)) = reference_annotation(ty) {
+            arg.check_reference(base, site)?;
+            return Ok(arg);
         }
         if let Some(attached::OpenStructure { name, .. }) = self.attached.open_structure(ty) {
             return if arg.nominal() == Some(&name) {

@@ -488,3 +488,35 @@ my touched = (edit_line $doc.lines.each).list
         "(touched, [keep\n, done: one\n, skip\n, done: two])\n"
     );
 }
+
+#[test]
+fn line_references_recompute_offsets_on_each_update() {
+    let src = r#"my $doc = "a\nx\nz"
+my lines = std::text::str::line_view &doc
+my middle = lines.index 1
+(&doc.lines.index 0).update (\s -> "longer\n")
+middle.update (\s -> s.replace_once "x" "new")
+(middle.get(), $doc)"#;
+    assert_eq!(run(src).0, ["()", "()", r#"("new\n", "longer\nnew\nz")"#]);
+    for invalid in [
+        "my $doc = 1\nmy x = &doc.lines\n1",
+        "our f () = {my $doc=1; std::text::str::line_view &doc}",
+        "our reveal &doc = &doc.lines.source",
+    ] {
+        assert!(compile(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn line_reference_each_returns_one_unit_for_each_original_line() {
+    let src = r#"my $doc = "keep\ntodo: one\nskip\ntodo: two"
+(&doc.lines.each.replace_once "todo:" "complete:").list
+$doc"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "[(), (), (), ()]",
+            r#""keep\ncomplete: one\nskip\ncomplete: two""#
+        ]
+    );
+}
