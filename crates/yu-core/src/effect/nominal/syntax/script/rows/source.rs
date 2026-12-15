@@ -201,6 +201,7 @@ fn solve_component(
     let mut checks = Vec::new();
     for &f in fs {
         let mut params = HashMap::new();
+        let mut variables = HashMap::new();
         let mut args = Vec::new();
         let mut defaults = Vec::new();
         let now = g.row();
@@ -216,9 +217,15 @@ fn solve_component(
             } else {
                 g.row()
             };
-            if let Err(e) =
-                bind_parameter(d, g, &mut params, &mut defaults, param, (id, stage), false)?
-            {
+            if let Err(e) = bind_parameter(
+                d,
+                g,
+                &mut params,
+                &mut defaults,
+                param,
+                (id, stage),
+                (false, &mut variables),
+            )? {
                 return Some(Err(e));
             }
             args.push((id, stage));
@@ -353,7 +360,7 @@ fn bind_parameter(
     defaults: &mut Vec<products::Fallback>,
     param: &Param,
     (id, stage): (Id, Id),
-    shadow: bool,
+    (shadow, variables): (bool, &mut HashMap<String, Id>),
 ) -> Option<Check<()>> {
     match param {
         Param::Unit => g.require(id, Bound::UNIT),
@@ -379,7 +386,7 @@ fn bind_parameter(
                 if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
                     return None;
                 }
-                if let Err(e) = annotate_parameter(d, g, id, &ty)? {
+                if let Err(e) = annotate_parameter(d, g, id, &ty, variables)? {
                     return Some(Err(e));
                 }
             }
@@ -431,7 +438,13 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
     Some(())
 }
 
-fn annotate_parameter(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Option<Check<()>> {
+fn annotate_parameter(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    id: Id,
+    ty: &Node,
+    variables: &mut HashMap<String, Id>,
+) -> Option<Check<()>> {
     if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) {
         let cb = match d.open_callback(ty, arrow) {
             Ok(cb) => cb,
@@ -458,6 +471,25 @@ fn annotate_parameter(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Optio
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
+    } else if let Some(attached::OpenStructure { name, layout, args }) =
+        d.attached.open_structure(ty)
+    {
+        let tuple = g.port();
+        let mut columns = Product::new();
+        for (index, var) in args.into_iter().enumerate() {
+            let port = match var {
+                Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
+                None => g.port(),
+            };
+            columns.insert(Field::Index(index), port);
+        }
+        g.product(tuple, columns, false);
+        let head = Head {
+            owner: Nominal::Projected(layout.id),
+            name: name.into(),
+            layout: Some(layout),
+        };
+        g.annotate_variant(id, head, tuple);
     } else if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
         let mut parts = ty.children();
         let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
@@ -636,6 +668,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let mut env = self.params.clone();
                 let mut params = Vec::new();
                 let mut defaults = Vec::new();
+                let mut variables = HashMap::new();
                 for param in lambda::parameters(n) {
                     let input = self.g.port();
                     let stage = self.g.row();
@@ -653,7 +686,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                                 &mut defaults,
                                 &Param::read(pat),
                                 (input, stage),
-                                true,
+                                (true, &mut variables),
                             )? {
                                 self.schedule.invalid = Some(self.d.locate(n, e));
                                 return None;
@@ -763,7 +796,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             &mut defaults,
                             &Param::read(pat),
                             (input, latent),
-                            true,
+                            (true, &mut HashMap::new()),
                         )? {
                             self.schedule.invalid = Some(self.d.locate(&item, e));
                             return None;

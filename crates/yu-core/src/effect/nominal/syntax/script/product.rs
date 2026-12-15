@@ -476,6 +476,13 @@ impl Driver<'_> {
                 };
             }
         }
+        if let Some(attached::OpenStructure { name, .. }) = self.attached.open_structure(ty) {
+            return if arg.nominal() == Some(&name) {
+                Ok(arg)
+            } else {
+                Err(mismatch(site))
+            };
+        }
         if matches!(arg, Data::Variant(..) | Data::Symbol(..)) {
             return self.check_tag_type(arg, ty, site);
         }

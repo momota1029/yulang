@@ -736,13 +736,17 @@ impl Graph {
         id
     }
 
+    pub fn annotate_variant(&mut self, id: Id, head: Head, item: Id) {
+        self.variants.insert(id, (head, item));
+        self.enum_sites.insert(id, false);
+    }
+
     pub fn enum_bound(&mut self, id: Id, head: Head, bound: Bound) {
         // §4.2. The payload is checked against the annotation and
         // exported at that type, even for a nullary alternative.
         let item = self.port();
         self.annotate(item, bound);
-        self.variants.insert(id, (head, item));
-        self.enum_sites.insert(id, false);
+        self.annotate_variant(id, head, item);
     }
 
     fn propagate_upper_bounds(&mut self) {

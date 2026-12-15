@@ -333,6 +333,46 @@ impl Catalog {
     }
 }
 
+pub(super) struct OpenStructure {
+    pub name: String,
+    pub layout: Arc<Layout>,
+    pub args: Vec<Option<String>>,
+}
+
+impl Catalog {
+    // §4.2, §4.4. Bare arguments have no conversion of their own.
+    // Keep the declaration order even when the fields are permuted.
+    pub(super) fn open_structure(&self, ty: &Node) -> Option<OpenStructure> {
+        if ty.first_child()?.kind() != K::TypeApplyArgument {
+            return None;
+        }
+        let name = identifier(ty).ok()?;
+        let layout = self.layouts.get(&name)?;
+        let args = ty
+            .children()
+            .map(|arg| {
+                if arg.kind() != K::TypeApplyArgument {
+                    return None;
+                }
+                let item = one(&arg, K::TypeExpression).ok()?;
+                if item.first_child().is_some() {
+                    return None;
+                }
+                if tokens(&item).next()?.text() == "_" && tokens(&item).count() == 1 {
+                    Some(None)
+                } else {
+                    Some(Some(acts::variable(&item).ok()?))
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (layout.arity == args.len()).then(|| OpenStructure {
+            name,
+            layout: layout.clone(),
+            args,
+        })
+    }
+}
+
 // Keep declaration order for field checks and conversions. Several
 // bare occurrences of a parameter contribute to the same lower bound.
 pub(super) struct Shape {

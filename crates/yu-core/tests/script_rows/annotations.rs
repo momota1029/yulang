@@ -233,3 +233,39 @@ listen {out::emit "a"; out::emit "b"; 9} """#;
         [r#"(9, "ab")"#]
     );
 }
+
+#[test]
+fn nominal_parameters_share_header_variables_and_reopen_per_call() {
+    let src = "struct pair 'a 'b {snd:'b, fst:'a}
+struct box 'a {v:'a}
+our inspect (x:pair 'a 'b)=(x.fst,x.snd)
+our both(x:box 'a,y:box 'a)=(x.v,y.v)
+our loose(x:box _,y:box _)=(x.v,y.v)
+our joined ()=both (box {v:1}) (box {v:true})
+inspect (pair {snd:true,fst:8})
+joined ()
+both (box {v:2}) (box {v:3})";
+    check(
+        src,
+        &[
+            ("inspect", "pair('a, 'b) -> ('a, 'b)"),
+            ("both", "box 'a -> box 'a -> ('a, 'a)"),
+            ("loose", "box 'a -> box 'b -> ('a, 'b)"),
+            ("joined", "() -> (int | bool, int | bool)"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(8, true)", "(1, true)", "(2, 3)"]
+    );
+    let bad = "struct box 'a {v:'a}
+struct alt 'a {v:'a}
+our read (x:box 'a)=x.v
+our bad ()=read (alt {v:1})";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
