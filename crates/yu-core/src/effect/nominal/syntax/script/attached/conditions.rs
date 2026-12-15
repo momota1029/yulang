@@ -193,6 +193,25 @@ impl Conditions {
         }
     }
 
+    fn slot(&mut self, param: usize, role: &Arc<Signature>, key: PremiseKey) -> usize {
+        *self
+            .by_input
+            .entry((param, role.id, key))
+            .or_insert_with(|| {
+                let j = self.needs.len();
+                self.needs.push(Need {
+                    param,
+                    role: role.clone(),
+                    key,
+                    upper: None,
+                    row_upper: vec![None; role.rows.len()],
+                    group: j,
+                    rows: (0..role.rows.len()).map(|k| Row::Child(j, k)).collect(),
+                });
+                j
+            })
+    }
+
     fn add(
         &mut self,
         catalog: &Catalog,
@@ -273,22 +292,12 @@ impl Conditions {
         };
         // The unnamed inputs determine the evidence. Separate equations
         // on that evidence must share both the value and every row slot.
-        let index = *self
-            .by_input
-            .entry((param, role.id, key))
-            .or_insert_with(|| {
-                let j = self.needs.len();
-                self.needs.push(Need {
-                    param,
-                    role: role.clone(),
-                    key,
-                    upper: None,
-                    row_upper: vec![None; role.rows.len()],
-                    group: j,
-                    rows: (0..role.rows.len()).map(|k| Row::Child(j, k)).collect(),
-                });
-                j
-            });
+        let index = self.slot(param, &role, key);
+        if key == PremiseKey::Unary {
+            for parent in catalog.inherited(&role.name) {
+                self.slot(param, parent, key);
+            }
+        }
         let mut seen = HashSet::new();
         for arg in named {
             let label = identifier(&arg)?;

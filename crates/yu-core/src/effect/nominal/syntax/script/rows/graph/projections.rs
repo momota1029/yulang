@@ -313,10 +313,13 @@ impl Graph {
                             .as_ref()
                             .map_or("Index", |r| r.name.as_str());
                         self.selection_error.get_or_insert_with(|| {
-                            if let (Some(input), Some(role), Some(member)) =
-                                (receiver, &selector.declaration, &selector.member)
-                            {
-                                SelectionError::Unary(role.clone(), input, member.clone(), issue)
+                            if let (Some(input), Some(role)) = (receiver, &selector.declaration) {
+                                SelectionError::Unary(
+                                    role.clone(),
+                                    input,
+                                    selector.member.clone(),
+                                    issue,
+                                )
                             } else {
                                 SelectionError::Role(name.into(), issue)
                             }

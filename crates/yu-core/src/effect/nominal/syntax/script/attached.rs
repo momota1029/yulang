@@ -22,6 +22,7 @@ pub(super) use contract::{Command, Contract};
 pub(super) use evidence::{InputKey, Output, Row};
 mod fold;
 mod implementation;
+mod inherited;
 mod receivers;
 pub(super) use receivers::UnaryTable;
 mod premises;
@@ -270,6 +271,7 @@ pub(super) const FOLD: u64 = 0;
 pub(super) const INDEX: u64 = 1;
 
 struct Role {
+    parents: inherited::Parents,
     signature: Arc<Signature>,
     instances: Vec<UnaryInstance>,
     default: Option<Base>,
@@ -344,7 +346,13 @@ impl Catalog {
                 Ok((None, sig))
             }
         };
-        let (mut outputs, members) = roles::declarations(acts::statements(&block))?;
+        let mut statements = acts::statements(&block).peekable();
+        let parents = if key.is_none() {
+            inherited::Parents::read(&owner, &mut statements)?
+        } else {
+            inherited::Parents::default()
+        };
+        let (mut outputs, members) = roles::declarations(statements)?;
         let (pat, _) = members.first().ok_or_else(|| unsupported(&head))?;
         let annotation = pat
             .children()
@@ -431,6 +439,7 @@ impl Catalog {
         self.roles.insert(
             name,
             Role {
+                parents,
                 signature,
                 instances: Vec::new(),
                 default,

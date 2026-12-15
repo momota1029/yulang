@@ -160,6 +160,27 @@ impl Dot {
                 }
             })
             .collect();
+        // Inherited dictionaries are premises, never calls. Each has
+        // its own associated output and introduces no immediate row.
+        if let Some(role) = &declaration
+            && role.unary.is_some()
+        {
+            for parent in catalog.inherited(&role.name) {
+                let output = g.port();
+                g.elements.push((
+                    self.value,
+                    Some(Selector {
+                        explicit: true,
+                        consumed: Box::default(),
+                        member: None,
+                        port: self.value,
+                        rows: Vec::new(),
+                        declaration: Some(parent.clone()),
+                    }),
+                    output,
+                ));
+            }
+        }
         g.keyed_sites.push(self.node.clone());
         g.elements.push((
             self.value,
@@ -708,6 +729,7 @@ pub(super) fn resolve(
         }
         if !solved.solve()? {
             g.product_error = solved.product_error;
+            g.selection_error = solved.selection_error;
             return Some(false);
         }
         let mut pending = Vec::new();

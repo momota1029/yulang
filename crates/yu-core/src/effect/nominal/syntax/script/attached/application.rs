@@ -166,6 +166,16 @@ impl Driver<'_> {
                 unsupported(site)
             }
         })?;
+        for parent in self.attached.inherited(&signature.name) {
+            parent.unary_instance(&input).map_err(|issue| match issue {
+                Selection::Ambiguous => error(site, Cause::Ambiguous(parent.name.clone())),
+                _ => error(site, Cause::Unknown(parent.name.clone())),
+            })?;
+            if matches!(input, ReceiverKey::Nominal(..)) {
+                self.attached
+                    .answer(&value, parent.id, InputKey::Unary, &parent.name, site)?;
+            }
+        }
         let (_, id) = instance
             .methods
             .iter()

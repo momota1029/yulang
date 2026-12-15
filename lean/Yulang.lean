@@ -119,6 +119,7 @@ import Yulang.MethodArguments
 import Yulang.ReceiverIndex
 import Yulang.WithScope
 import Yulang.BindingClauses
+import Yulang.InheritedRoles
 import Yulang.NominalRequirements
 import Yulang.PreparedDeclarations
 import Yulang.CheckedGroups

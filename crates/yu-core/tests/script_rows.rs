@@ -48,6 +48,8 @@ mod fold;
 mod fresh_callbacks;
 #[path = "script_rows/index.rs"]
 mod index;
+#[path = "script_rows/inherited.rs"]
+mod inherited;
 #[path = "script_rows/joined_callbacks.rs"]
 mod joined_callbacks;
 #[path = "script_rows/joined_handlers.rs"]

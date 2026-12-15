@@ -217,7 +217,7 @@ enum SelectionError {
     Unary(
         Arc<attached::Signature>,
         attached::ReceiverKey,
-        Arc<attached::MemberSite>,
+        Option<Arc<attached::MemberSite>>,
         attached::Selection,
     ),
 }
@@ -225,8 +225,12 @@ enum SelectionError {
 impl SelectionError {
     fn diagnostic(self, site: &Node) -> Diagnostic {
         match self {
-            Self::Unary(role, receiver, member, issue) => {
+            Self::Unary(role, receiver, Some(member), issue) => {
                 role.unary_error(&receiver, &member, issue, site)
+            }
+            // A role precondition has a receiver but no member call.
+            Self::Unary(role, _, None, issue) => {
+                Self::Role(role.name.clone(), issue).diagnostic(site)
             }
             Self::Role(name, issue) => error(
                 site,

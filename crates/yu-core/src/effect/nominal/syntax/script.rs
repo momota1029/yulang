@@ -406,6 +406,7 @@ impl Prelude {
         for role in roles {
             d.attached.declare(&role, &d.effects.catalog, &d.types)?;
         }
+        d.attached.validate_parents()?;
         for (structure, owner) in structures {
             if let Some(owner) = owner {
                 d.structure(&structure, owner.to_owned())?;

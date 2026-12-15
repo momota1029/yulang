@@ -290,6 +290,7 @@ impl Catalog {
             self.roles.insert(
                 name.clone(),
                 Role {
+                    parents: Default::default(),
                     methods: HashMap::from([("index".into(), Contract::default())]),
                     signature: Arc::new(Signature {
                         id: INDEX,
