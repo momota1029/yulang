@@ -210,19 +210,21 @@ impl Driver<'_> {
             return Err(error(node, Cause::Duplicate(name)));
         }
         self.attached.register_shape(&name, &shape);
-        self.attached.derive(&name, node)?;
+        self.attached.derive(&name, &shape, node)?;
         for companion in node
             .children()
             .filter(|n| n.kind() == K::DeclarationCompanion)
         {
-            for stmt in single(&companion)?
+            // Only the indented form wraps its direct derives and statements.
+            let body = companion
                 .children()
-                .filter(|n| n.kind() == K::Statement)
-            {
+                .find(|n| n.kind() == K::DeclarationCompanionIndentedBody)
+                .unwrap_or(companion);
+            self.attached.derive(&name, &shape, &body)?;
+            for stmt in body.children().filter(|n| n.kind() == K::Statement) {
                 let item = single(&stmt)?;
                 match item.kind() {
                     K::BindingStatement => self.method(&item, &name)?,
-                    K::DerivesClause => self.attached.derive_clause(&name, &item)?,
                     K::ImplDeclaration => {
                         self.attached
                             .attach(&name, &shape, &item, &self.effects.catalog)?

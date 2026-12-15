@@ -51,7 +51,10 @@ impl Graph {
         for &(source, target) in &self.pending {
             if carriers.get(&target) == Some(&Arithmetic::Eq)
                 && let Some((head, _)) = shapes.variant(source)
-                && head.layout.as_ref().is_some_and(|l| l.equality)
+                && head
+                    .layout
+                    .as_ref()
+                    .is_some_and(|l| l.equality_fields().is_some())
             {
                 derived.insert(target, head.clone());
             }
@@ -68,7 +71,7 @@ impl Graph {
             for index in 0..layout.arity {
                 let key = self.port();
                 columns.insert(Field::Index(index), key);
-                if layout.used_parameter(index) {
+                if layout.equality_parameter(index) {
                     self.request(key, key, Arithmetic::Eq);
                 }
             }

@@ -290,3 +290,62 @@ same (pair {{x:"a",y:"b"}}) (pair {{x:"a",y:"c"}})"#
         matches!(Prelude::standard().unwrap().compile_script("struct point 'a {x:'a} derives Eq, Eq".into()).err().unwrap().cause, Cause::Ambiguous(name) if name=="Eq")
     );
 }
+
+#[test]
+fn equality_via_only_requires_and_compares_the_selected_field() {
+    for declaration in [
+        "struct pair 'a 'b {note:'a,key:'b} derives Eq via key",
+        "struct pair 'a 'b derives Eq via key:\n    note:'a\n    key:'b",
+        "struct pair 'a 'b {note:'a,key:'b} with:\n    derives Eq via key",
+        "struct pair 'a 'b {note:'a,key:'b} with { derives Eq via key }",
+        "struct pair 'a 'b {note:'a,key:'b} with: derives Eq via key",
+    ] {
+        let src = format!(
+            "{declaration}
+pub same(x:pair 'a 'b,y:pair 'a 'b)=(x.note,x.eq y)
+same (pair {{note:1,key:true}}) (pair {{note:2,key:true}})
+same (pair {{note:1,key:true}}) (pair {{note:1,key:false}})"
+        );
+        check(
+            &src,
+            &[(
+                "same",
+                "pair('a, 'b) -> pair('a, 'b) -> ('a, bool) where 'b: Eq",
+            )],
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["(1, true)", "(1, false)"]
+        );
+    }
+}
+
+#[test]
+fn equality_via_resolves_names_even_without_a_scalar_layout() {
+    let open = r#"struct keyed 'a {key:'a,items:list str} derives Eq via key
+pub same(x:keyed 'a,y:keyed 'a)=x.eq y
+same (keyed {key:1,items:["a"]}) (keyed {key:1,items:["b"]})"#;
+    check(
+        open,
+        &[("same", "keyed 'a -> keyed 'a -> bool where 'a: Eq")],
+    );
+    assert_eq!(compile(open).run(&mut Vec::new(), 128).unwrap(), ["true"]);
+    let src = r#"struct point {key:int,other:list str} derives Eq via key
+(point {key:2,other:["a"]}).eq (point {key:2,other:["b"]})"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["true"]);
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "struct point {value:int} derives Eq via missing",
+        "struct point {value:list str} with:\n    derives Eq via missing",
+    ] {
+        let err = lib.compile_script(src.into()).err().unwrap();
+        assert_eq!(&src[err.range], "missing");
+        assert_eq!(
+            err.cause,
+            Cause::UnknownDeriveField {
+                owner: "point".into(),
+                field: "missing".into()
+            }
+        );
+    }
+}

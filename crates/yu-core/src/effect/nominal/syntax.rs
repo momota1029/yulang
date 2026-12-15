@@ -56,6 +56,7 @@ pub enum Cause {
     Duplicate(String),
     Ambiguous(String),
     Unknown(String),
+    UnknownDeriveField { owner: String, field: String },
     BeforeInitialization(String),
     WrongEnum,
     Field(FieldError),

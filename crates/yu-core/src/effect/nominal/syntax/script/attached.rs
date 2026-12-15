@@ -99,7 +99,7 @@ pub(super) struct Dictionary {
 pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
-    pub equality: bool,
+    equality: Option<derive::Equality>,
     pub fields: Option<Vec<(String, Column)>>,
     parameters: Vec<Vec<String>>,
     repeated: bool,
@@ -107,10 +107,6 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub fn used_parameter(&self, index: usize) -> bool {
-        !self.parameters[index].is_empty()
-    }
-
     pub fn dictionary(&self, role: u64, key: Base) -> Result<&Dictionary, Selection> {
         self.entries
             .get(&(role, key))

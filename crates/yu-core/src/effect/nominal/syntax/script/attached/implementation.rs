@@ -44,7 +44,7 @@ impl Catalog {
             Arc::new(Layout {
                 id,
                 arity: fields.vars.len(),
-                equality: false,
+                equality: None,
                 fields: columns,
                 repeated: parameters.iter().any(|p| p.len() > 1),
                 parameters,

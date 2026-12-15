@@ -296,16 +296,12 @@ impl Driver<'_> {
         if op == Infix::Eq
             && let (Data::Record(Some(name), left), Data::Record(Some(other), right)) = (&l, &r)
             && name == other
-            && let Some(layout) = self
-                .attached
-                .layouts
-                .get(name)
-                .filter(|l| l.equality)
-                .cloned()
+            && let Some(layout) = self.attached.layouts.get(name).cloned()
+            && let Some(fields) = layout.equality_fields()
         {
             let mut answer = Data::literal(Value::Bit(true));
             let mut guards = Vec::new();
-            for (index, (field, _)) in layout.fields.as_ref().unwrap().iter().enumerate() {
+            for (index, field) in fields.iter().enumerate() {
                 if index != 0 {
                     guards.push(self.unless(answer, site)?);
                 }
