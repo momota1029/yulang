@@ -2705,4 +2705,259 @@ theorem configLoad_responses (load ioErr : Key) (path good bad parsed failure : 
   simp only [eval, configLoad_tree, Computation.shallowHandle, ite_eq_left capture,
     Env.cons_there, Env.cons_here, Computation.bind]
 
+/-- The common suffix of the two Y2 server entry points after a
+successful listen. Retain the received packet alongside the raw results. -/
+def serverExchange (accept : Key) (listener : Atom) (replies : Expr n Key Atom [.atom] s) :
+    Expr n Key Atom [] (.pair .atom s) :=
+  .letE (.request accept (.lit listener)) (.pair (.var .here) replies)
+
+/-- An echo uses exactly the slot and bytes of the request. -/
+def serverReply (respond : Key) : Expr n Key Atom [.atom] .atom :=
+  .request respond (.var .here)
+
+theorem serverEcho_tree (accept respond : Key) (listener : Atom) :
+    eval Env.nil (serverExchange (n := n) accept listener (serverReply respond)) =
+      .request (raw accept) listener (fun req =>
+        .request (raw respond) req (fun answer => .pure (req, answer))) := by
+  simp only [serverExchange, serverReply, eval, Env.cons_here, Computation.bind]
+
+theorem serverDouble_tree (accept respond : Key) (listener : Atom) :
+    eval Env.nil (serverExchange (n := n) accept listener
+      (.pair (serverReply respond) (serverReply respond))) =
+      .request (raw accept) listener (fun req =>
+        .request (raw respond) req (fun first =>
+          .request (raw respond) req (fun second => .pure (req, first, second)))) := by
+  simp only [serverExchange, serverReply, eval, Env.cons_here, Computation.bind]
+
+omit [DecidableEq Key] in
+private theorem serverReply_typed (respond : Key) (r : SetRow n Key) (sent : r (raw respond)) :
+    CoreTyping [.mono (.base .unit, emptyRow)]
+      (erase (serverReply (Atom := Atom) respond)) (.base .unit, r) := by
+  simp only [serverReply, erase, OperationalCorrespondence.varIndex]
+  apply RecursiveEffects.Typing.request (er := emptyRow)
+  · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+  · exact .refl _
+  · rintro _ (bad | rfl | bad)
+    · exact False.elim bad
+    · exact sent
+    · exact False.elim bad
+
+private theorem serverExchange_typed (accept : Key) (listener : Atom)
+    (replies : Expr n Key Atom [.atom] s) (ty : CoreType n Key) (r : SetRow n Key)
+    (received : r (raw accept))
+    (typed : CoreTyping [.mono (.base .unit, emptyRow)] (erase replies) (ty, r)) :
+    Instance (infer (α := Empty) [] (.last (serverExchange accept listener replies)))
+      Empty.elim (.pair (.base .unit) ty, r) := by
+  let unit := Comp.pure (Model n Key) (.base .unit)
+  let input : CoreComp n Key := (.base .unit, r)
+  let answer : CoreComp n Key := (ty, r)
+  let result : CoreComp n Key := (.pair (.base .unit) ty, r)
+  refine (closed_exact _ _).mpr ?_
+  simp only [serverExchange, erase, OperationalCorrespondence.varIndex]
+  apply RecursiveEffects.Typing.letComputed (a := input) (b := result)
+  · apply RecursiveEffects.Typing.request (er := emptyRow)
+    · exact .lit ⟨.refl _, fun _ h => h⟩
+    · exact .refl _
+    · rintro _ (bad | rfl | bad)
+      · exact False.elim bad
+      · exact received
+      · exact False.elim bad
+  · apply RecursiveEffects.Typing.pair (a := unit) (b := answer)
+    · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+    · exact typed
+    · exact ⟨.refl _, fun _ h => h.elim False.elim id⟩
+  · exact ⟨.refl _, fun _ h => h.elim id id⟩
+
+theorem serverEcho_exact (accept respond : Key) (listener : Atom) (r : SetRow n Key) :
+    Instance (infer (α := Empty) []
+      (.last (serverExchange accept listener (serverReply respond))))
+      Empty.elim (.pair (.base .unit) (.base .unit), r) ↔ r (raw accept) ∧ r (raw respond) := by
+  constructor
+  · intro ok
+    have valid := sound (α := Empty) [] _ Empty.elim _ Env.nil 2 ok
+      ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+    simp only [code, serverEcho_tree, SafePrefix] at valid
+    exact ⟨valid.1, (valid.2 listener).1⟩
+  · rintro ⟨received, sent⟩
+    exact serverExchange_typed accept listener _ _ r received (serverReply_typed respond r sent)
+
+theorem serverDouble_exact (accept respond : Key) (listener : Atom) (r : SetRow n Key) :
+    Instance (infer (α := Empty) [] (.last (serverExchange accept listener
+      (.pair (serverReply respond) (serverReply respond)))))
+      Empty.elim (.pair (.base .unit) (.pair (.base .unit) (.base .unit)), r) ↔
+        r (raw accept) ∧ r (raw respond) := by
+  constructor
+  · intro ok
+    have valid := sound (α := Empty) [] _ Empty.elim _ Env.nil 3 ok
+      ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+    simp only [code, serverDouble_tree, SafePrefix] at valid
+    exact ⟨valid.1, ((valid.2 listener).2 listener).1⟩
+  · rintro ⟨received, sent⟩
+    refine serverExchange_typed accept listener _ _ r received ?_
+    have reply := serverReply_typed (Atom := Atom) respond r sent
+    exact .pair reply reply ⟨.refl _, fun _ h => h.elim id id⟩
+
+/-- Source order in the wrappers using `req.respond`. The binding
+after the raw response forces unwrap before returning the packet. -/
+def serverUnwrap (accept respond : Key) (listener : Atom) :
+    Expr n Key Atom [.arrow .atom .atom] .atom :=
+  .letE (.request accept (.lit listener))
+    (.letE (.request respond (.var .here))
+      (.letE (.app (.var (.there (.there .here))) (.var .here))
+        (.var (.there (.there .here)))))
+
+theorem serverUnwrap_tree (accept respond : Key) (listener : Atom)
+    (unwrap : Value n Key Atom (.arrow .atom .atom)) :
+    eval (Env.cons (.pure unwrap) Env.nil) (serverUnwrap accept respond listener) =
+      .request (raw accept) listener (fun req => .request (raw respond) req (fun answer =>
+        (unwrap (.pure answer)).bind (fun _ => .pure req))) := by
+  simp only [serverUnwrap, eval, Computation.bind, Env.cons_here, Env.cons_there]
+
+/-- A throwing unwrap contributes its latent row separately from the two
+raw server operations. The unwrapped response is not returned by the echo. -/
+theorem serverUnwrap_exact (accept respond : Key) (listener : Atom)
+    (annotation : CTy n Key (.arrow .atom .atom)) (e r : SetRow n Key) :
+    Instance (infer (α := Empty) [] (.last (.lam annotation (serverUnwrap accept respond listener))))
+      Empty.elim
+      (.arrow (.arrow (.base .unit) emptyRow (.base .unit) e) emptyRow (.base .unit) r,
+        emptyRow) ↔ r (raw accept) ∧ r (raw respond) ∧ Included e r := by
+  constructor
+  · intro ok
+    let constant : Value n Key Atom (.arrow .atom .atom) := fun _ => .pure listener
+    have both := callback_bound ok constant (fun _ _ _ => ⟨trivial, rfl⟩)
+    simp only [serverUnwrap_tree] at both
+    refine ⟨both.1, (both.2 listener).1, fun mark member => ?_⟩
+    let witness : Value n Key Atom (.arrow .atom .atom) :=
+      fun _ => .request mark listener (fun x => .pure x)
+    have propagated := callback_bound ok witness
+      (fun _ _ _ => ⟨⟨member, fun _ => trivial⟩, fun _ => rfl⟩)
+    simp only [serverUnwrap_tree] at propagated
+    exact ((propagated.2 listener).2 listener).1
+  · rintro ⟨received, sent, latent⟩
+    let unit := Comp.pure (Model n Key) (.base .unit)
+    let result : CoreComp n Key := (.base .unit, r)
+    let out : CoreComp n Key := (.base .unit, e)
+    let cb := Comp.pure (Model n Key) (Comp.arrow (Model n Key) unit out)
+    refine (closed_exact _ _).mpr ?_
+    simp only [serverUnwrap, erase, OperationalCorrespondence.varIndex]
+    apply RecursiveEffects.Typing.lam (a := cb) (b := result)
+    · apply RecursiveEffects.Typing.letComputed (a := result) (b := result)
+      · apply RecursiveEffects.Typing.request (er := emptyRow)
+        · exact .lit ⟨.refl _, fun _ h => h⟩
+        · exact .refl _
+        · rintro _ (bad | rfl | bad)
+          · exact False.elim bad
+          · exact received
+          · exact False.elim bad
+      · apply RecursiveEffects.Typing.letComputed (a := result) (b := result)
+        · apply RecursiveEffects.Typing.request (er := emptyRow)
+          · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+          · exact .refl _
+          · rintro _ (bad | rfl | bad)
+            · exact False.elim bad
+            · exact sent
+            · exact False.elim bad
+        · apply RecursiveEffects.Typing.letComputed (a := out) (b := unit)
+          · apply RecursiveEffects.Typing.app (a := unit) (b := out) (ef := emptyRow)
+            · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+            · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+            · exact ⟨.refl _, fun _ h => h.elim False.elim id⟩
+          · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+          · exact ⟨.refl _, fun mark h => h.elim (latent mark) False.elim⟩
+        · exact ⟨.refl _, fun _ h => h.elim id id⟩
+      · exact ⟨.refl _, fun _ h => h.elim id id⟩
+    · exact ⟨.refl _, fun _ h => h⟩
+
+/-- One shallow response step of Y2's in-process mock server. The slots
+of the logged packets represent `responded_slots`. The residual tree is
+returned explicitly so a later response can use the updated log. -/
+def serverRespond (respond : Key) (slot : Atom → Nat) (ok closed : Atom) (sent : List Atom)
+    (tree : Tree n Key Atom s) :
+    Computation n Key Atom Atom (List Atom × Tree n Key Atom s) :=
+  Computation.shallowHandle [respond]
+    (fun value => .pure (sent, .pure value))
+    (fun _ packet k =>
+      if slot packet ∈ sent.map slot then .pure (sent, k closed)
+      else .pure (sent ++ [packet], k ok)) tree
+
+theorem serverRespond_fresh (respond : Key) (slot : Atom → Nat) (ok closed : Atom)
+    (sent : List Atom) (packet : Atom) (k : Atom → Tree n Key Atom s)
+    (fresh : slot packet ∉ sent.map slot) :
+    serverRespond respond slot ok closed sent (.request (raw respond) packet k) =
+      .pure (sent ++ [packet], k ok) := by
+  have capture : Capturable [respond] (raw (n := n) respond) := by
+    simp [Capturable, raw]
+  simp only [serverRespond, Computation.shallowHandle, ite_eq_left capture, ite_eq_right fresh]
+
+/-- The slot alone is checked, even if the bytes of a retry differ.
+A closed result is returned to the continuation without another output. -/
+theorem serverRespond_closed (respond : Key) (slot : Atom → Nat) (ok closed : Atom)
+    (sent : List Atom) (packet : Atom) (k : Atom → Tree n Key Atom s)
+    (used : slot packet ∈ sent.map slot) :
+    serverRespond respond slot ok closed sent (.request (raw respond) packet k) =
+      .pure (sent, k closed) := by
+  have capture : Capturable [respond] (raw (n := n) respond) := by
+    simp [Capturable, raw]
+  simp only [serverRespond, Computation.shallowHandle, ite_eq_left capture, ite_eq_left used]
+
+/-- Both accept events resume the same continuation, sharing a log but
+receiving distinct fresh slots. Each echo contributes one output and
+one packet for the final text conversion after a successful unwrap. -/
+theorem serverEcho_roots (accept respond : Key) (listener : Atom) (slot : Atom → Nat)
+    (ok closed first second unit : Atom) (sent : List Atom)
+    (unwrap : Value n Key Atom (.arrow .atom .atom)) (success : unwrap (.pure ok) = .pure unit)
+    (fresh₁ : slot first ∉ sent.map slot) (fresh₂ : slot second ∉ sent.map slot)
+    (different : slot second ≠ slot first) :
+    ∃ k : Atom → Tree n Key Atom .atom,
+      eval (Env.cons (.pure unwrap) Env.nil) (serverUnwrap accept respond listener) =
+        .request (raw accept) listener k ∧
+      ((serverRespond respond slot ok closed sent (k first)).bind fun left =>
+        (serverRespond respond slot ok closed left.1 (k second)).bind fun right =>
+          .pure (right.1, left.2, right.2)) =
+        .pure (sent ++ [first, second], .pure first, .pure second) := by
+  refine ⟨_, serverUnwrap_tree accept respond listener unwrap, ?_⟩
+  have fresh : slot second ∉ (sent ++ [first]).map slot := by
+    simp [fresh₂, different]
+  simp only [serverRespond_fresh respond slot ok closed sent first _ fresh₁,
+    serverRespond_fresh respond slot ok closed (sent ++ [first]) second _ fresh,
+    success, Computation.bind, List.append_assoc, List.cons_append, List.nil_append]
+
+/-- Reinstall the response handler for the second raw call in the double
+response fixture. The updated log is already available to this call. -/
+def serverRespondTwice (respond : Key) (slot : Atom → Nat) (ok closed : Atom)
+    (sent : List Atom) (tree : Tree n Key Atom s) :=
+  (serverRespond respond slot ok closed sent tree).bind fun step =>
+    serverRespond respond slot ok closed step.1 step.2
+
+private theorem serverDouble_branch (respond : Key) (slot : Atom → Nat) (ok closed : Atom)
+    (sent : List Atom) (req : Atom) (fresh : slot req ∉ sent.map slot) :
+    serverRespondTwice (n := n) (s := .pair .atom (.pair .atom .atom))
+      respond slot ok closed sent (.request (raw respond) req (fun first =>
+        .request (raw respond) req (fun second => .pure (req, first, second)))) =
+      .pure (sent ++ [req], .pure (req, ok, closed)) := by
+  have used : slot req ∈ (sent ++ [req]).map slot := by simp
+  simp only [serverRespondTwice, serverRespond_fresh respond slot ok closed sent req _ fresh,
+    Computation.bind, serverRespond_closed respond slot ok closed (sent ++ [req]) req _ used]
+
+/-- Four response requests give only two outputs. Each branch obtains
+both the successful and the typed closed result before its final case. -/
+theorem serverDouble_roots (accept respond : Key) (listener : Atom) (slot : Atom → Nat)
+    (ok closed first second : Atom) (sent : List Atom)
+    (fresh₁ : slot first ∉ sent.map slot) (fresh₂ : slot second ∉ sent.map slot)
+    (different : slot second ≠ slot first) :
+    ∃ k : Atom → Tree n Key Atom (.pair .atom (.pair .atom .atom)),
+      eval Env.nil (serverExchange accept listener
+        (.pair (serverReply respond) (serverReply respond))) =
+        .request (raw accept) listener k ∧
+      ((serverRespondTwice respond slot ok closed sent (k first)).bind fun left =>
+        (serverRespondTwice respond slot ok closed left.1 (k second)).bind fun right =>
+          .pure (right.1, left.2, right.2)) =
+        .pure (sent ++ [first, second], .pure (first, ok, closed), .pure (second, ok, closed)) := by
+  refine ⟨_, serverDouble_tree accept respond listener, ?_⟩
+  have fresh : slot second ∉ (sent ++ [first]).map slot := by
+    simp [fresh₂, different]
+  simp only [serverDouble_branch respond slot ok closed sent first fresh₁,
+    serverDouble_branch respond slot ok closed (sent ++ [first]) second fresh,
+    Computation.bind, List.append_assoc, List.cons_append, List.nil_append]
+
 end Yulang.UnifiedInference

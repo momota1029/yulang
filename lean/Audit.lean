@@ -1053,6 +1053,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.configLoad_exact
 #print axioms Yulang.UnifiedInference.configLoad_signature
 #print axioms Yulang.UnifiedInference.configLoad_responses
+#print axioms Yulang.UnifiedInference.serverEcho_tree
+#print axioms Yulang.UnifiedInference.serverDouble_tree
+#print axioms Yulang.UnifiedInference.serverEcho_exact
+#print axioms Yulang.UnifiedInference.serverDouble_exact
+#print axioms Yulang.UnifiedInference.serverUnwrap_tree
+#print axioms Yulang.UnifiedInference.serverUnwrap_exact
+#print axioms Yulang.UnifiedInference.serverRespond_fresh
+#print axioms Yulang.UnifiedInference.serverRespond_closed
+#print axioms Yulang.UnifiedInference.serverEcho_roots
+#print axioms Yulang.UnifiedInference.serverDouble_roots
 #print axioms Yulang.InfiniteOperationalCorrespondence.erasure_typing_sound
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_operationally_valid
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_effect_bound

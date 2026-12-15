@@ -1005,3 +1005,53 @@ Y2 の `a58eefc31:tests/yulang/regressions/runtime/config_load_native.yu` は同
 前述の二つの応答が可能なら、`sound` から `load` と `io_err` の要求が
 ともに結果行に含まれることを導く。任意の応答を shallow handler の腕から
 一度渡す場合の結果も、同じ継続をその応答で再開した結果と一致する。
+
+### 一つの accept の再開と、応答スロットの消費
+
+Y2 `a58eefc31:lib/std/io/net.yu` の `serve` は `listen` の成功後に
+`server::accept` を一度要求する。`listener.accept()` も同じ操作である。
+同版の `crates/evidence-vm/src/runtime.rs` の `enqueue_accept_events` は
+同一のトークンをスロット 1 の `first` とスロット 2 の `second` で再開する。
+`host_in_process_server_respond` は使用済み集合への挿入に成功したときだけ
+出力して `result::ok ()` を返し、既にある場合は出力せず
+`result::err net_err::closed` を返す。後者も生の `respond` の応答である。
+
+同版の `tests/yulang/cases.toml` と `tests/yulang/regressions/runtime/` の
+以下の四例について、`listen` から正常に戻った時点から扱う。
+
+- `server_serve_echo_mock_server.yu`、`server_unscoped_serve_echo_mock_server.yu`、
+  `server_unscoped_listen_accept_echo_mock_server.yu` では、
+  `req.respond` の `unwrap_net` に渡す直前の `(req, result)` を観察する。
+- `server_double_respond_typed_failure.yu` では、同じスロットに二度応答した後、
+  `case` に進む直前の `(req, (reply₁, reply₂))` を観察する。
+
+どの例もスロットと受け取ったバイト列をそのまま返信するので、要求のメタ情報を
+消去し、受信した値と返信の引数を同じ atom で表す。§8 の積に残した観察値から
+上記二つの計算の行を求める。必要な出現は重みゼロの `accept` と `respond` で、
+これらの例では再開や `respond` の回数を増やしても行は変わらない。
+`listen` 自体、`unwrap_net` の実装、`case` のタグ判定、文字列への変換、
+実際のスケジューラの順序や終了処理は対象外である。
+
+`serverEcho_tree` と `serverDouble_tree` は、同一の `accept` の継続が
+受け取った値を送る要求の木を示す。`serverEcho_exact` と `serverDouble_exact` は、
+この二つの式に対する `infer` の具体化条件を示す。必要性は `sound` から、
+十分性は同じ行を受信と応答の両方に割り当てる型導出から従う。
+
+実行との照合では、一回の `respond` ごとに `Computation.shallowHandle` を使う。
+`serverRespond` は出力済みのパケットの列を受け取り、スロットがその列に
+現れるかどうかで使用済み集合への所属を表す。スロットは atom から自然数への
+射影を仮定する。送出するバイト列が違っても、同じスロットの再使用なら閉じている。
+二つの再開について、出力列を先の枝から次の枝へ引き継ぐ。初期の出力列は任意とし、
+二つのスロットが異なり、どちらも未使用であると仮定する。これは上記の
+`cases.toml` の順で応答した場合の計算である。
+
+さらに `req.respond` を呼ぶ三例では、`unwrap_net` を前節と同様に
+応答を処理する関数値として渡す。生の `respond` を要求した後にこの関数を呼び、
+正常に返ったら受信したパケットを `to_utf8_lossy` の直前まで保持する。
+`serverUnwrap_exact` では `accept` と `respond` に加えてこの関数の潜在行も必要となる。
+従って Y2 の `net_err` を含む潜在行を渡せば、それも結果行に残る。
+`serverEcho_roots` では、成功の応答を受けたこの関数が純粋に unit を返すことを仮定する。
+`serverDouble_roots` の二重応答では `unwrap_net` を使わず、両方の応答を値として保持する。
+どちらの定理でも、出力列には二件だけが追加される。二重応答では計四回の要求のうち
+各枝の二回目は出力せず、二つの根にそれぞれ `(req, (ok, closed))` が残る。
+ここで `ok` と `closed` に対応する値は外から渡す atom である。
