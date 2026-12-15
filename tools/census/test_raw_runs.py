@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import check_types_census as census
 import raw_runs as raw
 
 
@@ -13,6 +14,23 @@ def outcome(status, out="", err=""):
 
 
 class RawRuns(unittest.TestCase):
+    def test_source_root_controls_only_y3_inputs(self):
+        directory = "tests/yulang/regressions/runtime"
+        name = f"{directory}/example.yu"
+        with TemporaryDirectory() as tmp, patch.object(census, "MAIN_DIRS", [directory]), \
+                patch.object(census, "git") as git:
+            git.side_effect = [name.encode() + b"\0", b"original"]
+            frozen = Path(tmp) / "frozen"
+            (frozen / directory).mkdir(parents=True)
+            (frozen / name).write_text("port")
+            (frozen / "spec").mkdir()
+            (frozen / "spec/example.md").write_text("```yulang\n42\n```")
+            files = census.extract(tmp, source_root=frozen, migrated=True)
+            self.assertEqual([Path(f).read_text() for f in files],
+                             ["original", "port", "42\n", "original"])
+            self.assertIn(raw.REVISION, git.call_args_list[0].args)
+            git.assert_called_with("show", f"{raw.REVISION}:{name}")
+
     def test_pinned_contracts_select_one_execution_per_file(self):
         rows = raw.contracts()
         self.assertEqual(len(rows), 128)

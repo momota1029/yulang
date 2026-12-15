@@ -4,7 +4,7 @@
 Corpora:
   spec        every ```yulang block in spec/*.md (many are fragments with free names)
   playground  web/playground/examples/*.yu
-  main__*     .yu programs that ran under yulang2, read from the `main` branch with git show
+  main__*     .yu programs that ran under yulang2, read from the pinned Y2 commit with git show
               (examples/, tests/yulang/regressions/{runtime,effect,diagnostics},
               tests/yulang/yulang-adversarial-corpus/)
   stripped__* the main__* corpora (except diagnostics) with `use` lines and `--`/`---`
@@ -13,12 +13,13 @@ Corpora:
   migrated__* with --migrated, check Y3 ports at matching tests/yulang paths separately.
               Never replace the main or stripped source with a port.
 
-Usage: python3 tools/census/check_types_census.py OUTDIR [--bin target/debug/yulang] [--migrated]
+Usage: python3 tools/census/check_types_census.py OUTDIR [--bin target/debug/yulang] [--migrated] [--source-root TREE]
 Writes OUTDIR/corpus/, OUTDIR/results.json and OUTDIR/summary.md.
 Only the first diagnostic of each file is visible, because the CLI stops there.
 """
 import argparse, collections, glob, json, os, re, subprocess
 from concurrent.futures import ThreadPoolExecutor
+from inference_time.contract import Y2_REVISION
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MAIN_DIRS = [
@@ -35,7 +36,7 @@ def git(*args):
     return subprocess.run(["git", "-C", REPO, *args], capture_output=True, check=True).stdout
 
 
-def extract(out, *, migrated=False):
+def extract(out, *, migrated=False, source_root=REPO):
     corpus = os.path.join(out, "corpus")
     os.makedirs(corpus, exist_ok=True)
 
@@ -50,8 +51,9 @@ def extract(out, *, migrated=False):
             f.write(text)
         files.append(path)
 
-    for md in sorted(glob.glob(os.path.join(REPO, "spec", "*.md"))):
-        lines = open(md).read().split("\n")
+    for md in sorted(glob.glob(os.path.join(source_root, "spec", "*.md"))):
+        with open(md) as source:
+            lines = source.read().split("\n")
         i = 0
         while i < len(lines):
             if lines[i].strip() == "```yulang":
@@ -63,18 +65,19 @@ def extract(out, *, migrated=False):
                 put("spec", f"{base}__L{i + 1}.yu", "\n".join(buf) + "\n")
                 i = j
             i += 1
-    for f in sorted(glob.glob(os.path.join(REPO, "web", "playground", "examples", "*.yu"))):
-        put("playground", os.path.basename(f), open(f).read())
+    for f in sorted(glob.glob(os.path.join(source_root, "web", "playground", "examples", "*.yu"))):
+        with open(f) as source:
+            put("playground", os.path.basename(f), source.read())
     for d in MAIN_DIRS:
         tag = d.replace("/", "_")
-        for p in git("ls-tree", "-rz", "--name-only", "main", "--", d).decode().split("\0"):
+        for p in git("ls-tree", "-rz", "--name-only", Y2_REVISION, "--", d).decode().split("\0"):
             if not p.endswith(".yu"):
                 continue
-            text = git("show", f"main:{p}").decode(errors="replace")
+            text = git("show", f"{Y2_REVISION}:{p}").decode(errors="replace")
             name = p[len(d) + 1 :]
             put(f"main__{tag}", name, text)
-            if migrated and d.startswith("tests/yulang/") and os.path.isfile(os.path.join(REPO, p)):
-                with open(os.path.join(REPO, p)) as port:
+            if migrated and d.startswith("tests/yulang/") and os.path.isfile(os.path.join(source_root, p)):
+                with open(os.path.join(source_root, p)) as port:
                     put(f"migrated__{tag}", name, port.read())
             if "diagnostics" not in d:
                 kept = "".join(l for l in text.splitlines(True) if not STRIP.match(l))
@@ -165,9 +168,12 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--bin", default=os.path.join(REPO, "target", "debug", "yulang"))
     ap.add_argument("--migrated", action="store_true", help="also check Y3 ports in separate groups")
+    ap.add_argument("--source-root", default=REPO, help="Y3 tree for spec, playground and ports")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
-    files = extract(out, migrated=a.migrated)
+    if not os.path.isdir(os.path.join(a.source_root, "spec")):
+        ap.error("--source-root must point to a Y3 tree containing spec/")
+    files = extract(out, migrated=a.migrated, source_root=a.source_root)
     sources = set(files)
     with ThreadPoolExecutor(8) as ex:
         res = list(ex.map(lambda f: run_one(a.bin, f, sources), files))

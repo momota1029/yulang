@@ -34,12 +34,12 @@ def repeated(binary, path, host, repeats, reset=lambda: None):
 
 
 def main():
-    from contract import hosts
+    from contract import Y2_REVISION, hosts
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("corpus", type=Path)
     p.add_argument("binary", type=Path)
     p.add_argument("out", type=Path)
-    p.add_argument("--revision", default="main")
+    p.add_argument("--revision", default=Y2_REVISION)
     args = p.parse_args()
     providers = hosts(args.revision)
     if hasattr(os, "sched_getaffinity"):

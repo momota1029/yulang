@@ -15,8 +15,8 @@ import tomllib
 
 from check_types_census import git
 from demo import RUNTIME, expected_diagnostic, materialize
+from inference_time.contract import Y2_REVISION as REVISION
 
-REVISION = "a58eefc31e22141574b6f20c6a5748151c6d79f1"
 MANIFEST = "tests/yulang/cases.toml"
 
 

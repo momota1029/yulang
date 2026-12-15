@@ -1,8 +1,7 @@
 # 固定入力の計測とデモの実行
 
-固定入力とデモの数は足さない。固定入力は `301c0cfdf` の集計器と
-その時点のファイルを使い、610 件で公開型の比較を続ける。
-デモでは `main` の Y2 runtime の各原本に対して、同じパスの Y3 移植、
+固定入力とデモの数は足さない。固定入力は `301c0cfdf` のファイルを使い、610 件で公開型の比較を続ける。
+デモでは `a58eefc31` の Y2 runtime の各原本に対して、同じパスの Y3 移植、
 Y2 の `cases.toml` の一時ファイルを展開したもの、原文の順で一つだけ選ぶ。
 新しい playground の 11 本は別に集計する。移植元の失敗例のうち
 `file_mock_text_with_rollback_on_error.yu` は Y3 で巻き戻し後の値を返すので、
@@ -18,14 +17,14 @@ Y3 に未実装のプロバイダは型検査までで止める。
 `ROOT` は新規の絶対パス、`Y2` は Y2 の release CLI、`LIB` は同じ版の lib。
 `BASE` は基準版 CLI、`CLI` は候補版 CLI の絶対パス。どちらも
 `cargo build --release --locked -p yu-core --features syntax --bin yulang` で用意する。
-`FROZEN` は 301c0cfdf の作業ツリー。`main` は計測した Y2 と同じ版に固定する。
+`FROZEN` は 301c0cfdf の作業ツリー。Y2 の入力と実行条件は同じコミットに固定する。
 
 ```sh
 rev=a58eefc31e22141574b6f20c6a5748151c6d79f1
 t=tools/census/inference_time
 mkdir -p "$ROOT"
-python3 "$FROZEN/tools/census/check_types_census.py" "$ROOT/base-release" --migrated --bin "$BASE"
-python3 "$FROZEN/tools/census/check_types_census.py" "$ROOT/fixed-release" --migrated --bin "$CLI"
+python3 tools/census/check_types_census.py --source-root "$FROZEN" "$ROOT/base-release" --migrated --bin "$BASE"
+python3 tools/census/check_types_census.py --source-root "$FROZEN" "$ROOT/fixed-release" --migrated --bin "$CLI"
 corpus="$ROOT/fixed-release/corpus"
 python3 "$t/build.py" "$ROOT" HEAD
 python3 "$t/compile_probe.py" "$ROOT/build" "$ROOT/rt"

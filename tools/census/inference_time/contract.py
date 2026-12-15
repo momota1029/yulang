@@ -4,7 +4,11 @@ import tomllib
 from pathlib import Path
 
 
-def hosts(revision="main"):
+# Source files, run contracts and provider choices must use the same Y2 tree.
+Y2_REVISION = "a58eefc31e22141574b6f20c6a5748151c6d79f1"
+
+
+def hosts(revision=Y2_REVISION):
     root = Path(__file__).resolve().parents[3]
     manifest = subprocess.check_output(
         ["git", "show", f"{revision}:tests/yulang/cases.toml"], cwd=root, text=True)

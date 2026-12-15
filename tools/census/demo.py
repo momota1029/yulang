@@ -14,13 +14,14 @@ import subprocess
 import tomllib
 
 from check_types_census import REPO, git, run_one
+from inference_time.contract import Y2_REVISION
 from inference_time.runtime import repeated
 
 RUNTIME = "tests/yulang/regressions/runtime"
 
 
 def materialize(source, fixtures, directory):
-    # main:crates/yulang/src/contract.rs, materialize_contract_run_case
+    # Y2 crates/yulang/src/contract.rs, materialize_contract_run_case
     for i, fixture in enumerate(fixtures):
         marker = fixture["placeholder"]
         if source is not None and marker not in source:
@@ -149,7 +150,7 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--bin", default=str(Path(REPO) / "target/debug/yulang"))
     parser.add_argument("--probe", help="optional Y3 runtime probe for timing")
-    parser.add_argument("--revision", default="main")
+    parser.add_argument("--revision", default=Y2_REVISION)
     args = parser.parse_args()
     revision = git("rev-parse", args.revision).decode().strip()
     out = args.out.resolve()

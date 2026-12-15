@@ -46,12 +46,13 @@ def run(binary, std, file, timeout, cache, flags=()):
 
 
 def main():
+    from contract import Y2_REVISION, hosts
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("corpus", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--y2", required=True, type=Path)
     p.add_argument("--full", type=Path, required=True, help="Y2 lib directory")
-    p.add_argument("--revision", default="main")
+    p.add_argument("--revision", default=Y2_REVISION)
     p.add_argument("--cache", type=Path, required=True)
     p.add_argument("--fixtures", action="store_true",
                    help="measure Y2 runtime contracts with temp_files in a new directory")
@@ -66,7 +67,6 @@ def main():
                  if origin == "fixture"]
     else:
         files = sorted(root.rglob("*.yu"))
-    from contract import hosts
     providers = hosts(args.revision)
     args.cache.mkdir(exist_ok=True, parents=True)
     seed = args.cache.resolve() / "prime.yu"
