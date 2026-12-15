@@ -178,7 +178,7 @@ pub(super) fn component(
 ) -> Option<Check<Vec<Scheme>>> {
     let mut graph = Graph::default();
     let solved = solve_component(d, fs, schedule, &mut graph, None)?;
-    if solved.is_ok() {
+    if solved.is_ok() && schedule.preview.is_none() {
         d.publish_plans(graph);
     }
     Some(solved)
@@ -878,7 +878,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if let Some(&id) = self.locals.get(&Rc::as_ptr(f)) {
                 return Some(id);
             }
-            let Some(s) = f.inferred.get() else {
+            let Some(s) = self.schedule.scheme(f) else {
                 self.schedule.defer(self.owner, Rc::as_ptr(f));
                 return None;
             };

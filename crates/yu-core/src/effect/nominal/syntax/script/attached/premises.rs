@@ -30,6 +30,9 @@ impl Driver<'_> {
                 }
             }
         }
+        if groups.is_empty() {
+            return Ok(());
+        }
         groups.sort_unstable_by_key(|g| g.0[0]);
         // A helper used by a member contributes its ordinary open
         // scheme. Follow its declaration edges before opening it.
@@ -65,14 +68,14 @@ impl Driver<'_> {
                 }
             }
         }
-        self.infer_rows(&mut helpers)?;
+        let preview = self.preview_helpers(&helpers)?;
         let mut updates = Vec::new();
         for (ids, owner, key) in groups {
             let mut needs = self.attached.bodies[ids[0]].needs.to_vec();
             let mut changed = false;
             for &id in &ids {
                 let body = &self.attached.bodies[id];
-                for need in self.method_premises(body)? {
+                for need in self.method_premises(body, &preview)? {
                     changed = true;
                     merge(&mut needs, need, &body.expr)?;
                 }
@@ -83,6 +86,7 @@ impl Driver<'_> {
                 updates.push((ids, owner, key, Arc::<[Need]>::from(needs)));
             }
         }
+        drop(preview);
         for (ids, owner, key, needs) in updates {
             let layout = self.attached.layouts.get_mut(&owner).unwrap();
             let rule = Arc::make_mut(layout)

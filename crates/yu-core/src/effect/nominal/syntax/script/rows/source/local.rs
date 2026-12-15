@@ -52,7 +52,10 @@ impl Source<'_, '_> {
                         (s.clone(), self.d.remaining_prefix(value)?)
                     } else {
                         let def = value.row_definition()?;
-                        (def.inferred.get()?.clone(), value_prefix(&def.params))
+                        (
+                            self.schedule.scheme(def)?.clone(),
+                            value_prefix(&def.params),
+                        )
                     };
                     fresh(prefix, 0)?;
                     Rc::new(stored::Local {

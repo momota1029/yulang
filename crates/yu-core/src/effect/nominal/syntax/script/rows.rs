@@ -773,8 +773,28 @@ impl Instance {
     }
 }
 
+// During §6.3 premise discovery, helper schemes can still refer to
+// incomplete nominal layouts. They are local to that discovery pass.
+// Only the final pass may insert into Definition::inferred.
+pub(super) type Preview = Rc<HashMap<*const Definition, Arc<Scheme>>>;
+
 impl Driver<'_> {
+    pub(super) fn preview_helpers(&mut self, group: &[Rc<Definition>]) -> Check<Preview> {
+        let mut schedule = Schedule {
+            preview: Some(Preview::default()),
+            ..Schedule::default()
+        };
+        self.solve_groups(group, &mut schedule)?;
+        Ok(schedule.preview.unwrap())
+    }
+
     pub(super) fn infer_rows(&mut self, group: &mut Vec<Rc<Definition>>) -> Check<()> {
+        self.solve_groups(group, &mut Schedule::default())?;
+        group.clear();
+        Ok(())
+    }
+
+    fn solve_groups(&mut self, group: &[Rc<Definition>], schedule: &mut Schedule) -> Check<()> {
         if group.is_empty() {
             return Ok(());
         }
@@ -795,30 +815,33 @@ impl Driver<'_> {
                     .collect()
             })
             .collect();
-        let mut schedule = Schedule {
-            ids,
-            edges,
-            ..Schedule::default()
-        };
+        schedule.ids = ids;
+        schedule.edges = edges;
         loop {
             schedule.changed = false;
             for component in partition(&schedule.edges, std::iter::empty()).members {
-                if group[component[0]].inferred.get().is_some() {
+                if schedule.scheme(&group[component[0]]).is_some() {
                     continue;
                 }
                 let members: Vec<_> = component.iter().map(|&i| group[i].as_ref()).collect();
                 // The emitter must close a back edge even when it goes
                 // through a peer and no body mentions its own name.
-                if members.len() > 1 || schedule.edges[component[0]].contains(&component[0]) {
+                if schedule.preview.is_none()
+                    && (members.len() > 1 || schedule.edges[component[0]].contains(&component[0]))
+                {
                     for f in &members {
                         f.recursive.set(true);
                     }
                 }
-                if let Some(schemes) = source::component(self, &members, &mut schedule) {
+                if let Some(schemes) = source::component(self, &members, schedule) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = Arc::new(s);
-                        self.stored.note(&scheme);
-                        let _ = f.inferred.set(scheme);
+                        if let Some(preview) = &mut schedule.preview {
+                            Rc::make_mut(preview).insert(std::ptr::from_ref(*f), scheme);
+                        } else {
+                            self.stored.note(&scheme);
+                            let _ = f.inferred.set(scheme);
+                        }
                     }
                 }
                 if let Some(e) = schedule.invalid.take() {
@@ -829,10 +852,9 @@ impl Driver<'_> {
                 break;
             }
         }
-        if let Some(missing) = schedule.missing {
+        if let Some(missing) = schedule.missing.take() {
             return Err(missing);
         }
-        group.clear();
         Ok(())
     }
 }
@@ -842,6 +864,7 @@ impl Driver<'_> {
 // depend on any suspended definition. Each retry adds a new edge.
 #[derive(Default)]
 struct Schedule {
+    preview: Option<Preview>,
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.
     shape_only: bool,
@@ -857,6 +880,12 @@ struct Schedule {
 }
 
 impl Schedule {
+    fn scheme<'a>(&'a self, f: &'a Definition) -> Option<&'a Arc<Scheme>> {
+        f.inferred
+            .get()
+            .or_else(|| self.preview.as_ref()?.get(&std::ptr::from_ref(f)))
+    }
+
     fn defer(&mut self, owner: usize, target: *const Definition) {
         let Some(&to) = self.ids.get(&target) else {
             self.waiting = true;

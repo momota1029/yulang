@@ -12,7 +12,7 @@ impl Driver<'_> {
         if let Some(calls) = body.checked.get() {
             return Ok(calls.clone());
         }
-        let (g, _, now, out) = self.method_graph(body, false)?;
+        let (g, _, now, out) = self.method_graph(body, None)?;
         let expr = &body.expr;
         if !g.leaf(out)
             || g.selection_error.is_some()
@@ -54,17 +54,25 @@ impl Driver<'_> {
     pub(in super::super::super) fn method_premises(
         &self,
         body: &Body,
+        helpers: &Preview,
     ) -> Check<Vec<attached::Need>> {
-        let (g, params, _, _) = self.method_graph(body, true)?;
+        let (g, params, _, _) = self.method_graph(body, Some(helpers))?;
         g.inferred_premises(&params, body)
     }
 
-    fn method_graph(&self, body: &Body, discover: bool) -> Check<(Graph, Vec<Id>, Id, Id)> {
+    fn method_graph(
+        &self,
+        body: &Body,
+        helpers: Option<&Preview>,
+    ) -> Check<(Graph, Vec<Id>, Id, Id)> {
         let mut g = Graph::default();
-        if discover {
+        if helpers.is_some() {
             g.probe_premises();
         }
-        let mut schedule = Schedule::default();
+        let mut schedule = Schedule {
+            preview: helpers.cloned(),
+            ..Schedule::default()
+        };
         let mut dots = Vec::new();
         let locals = HashMap::new();
         let now = g.row();

@@ -123,3 +123,36 @@ my p = pair {x:inner {n:1},y:inner {n:40}}
         ));
     }
 }
+
+#[test]
+fn helper_schemes_use_the_final_prerequisites_of_nested_receivers() {
+    let src = "role Pick 'c 'k:
+    type value
+    our c.pick: 'k -> value
+struct inner {x:int} with:
+    impl Pick int:
+        type value=int
+        our p.pick i=p.x+i
+struct wrapper 'a {x:'a}
+impl Pick (wrapper 'a) int:
+    type value=float
+    our p.pick i=p.x.pick i
+our helper y i=(wrapper {x:y}).pick i
+struct outer 'b {y:'b}
+impl Pick (outer 'b) int where Pick('b,int,value=float):
+    type value=float
+    our p.pick i=helper p.y i
+our read ()=helper (inner {x:1}) 1";
+    assert_eq!(
+        compile(&format!("{src}\nread ()"))
+            .run(&mut Vec::new(), 64)
+            .unwrap(),
+        ["2.0"]
+    );
+    // The invalid helper application must be rejected while checking
+    // read, even when the program never evaluates read.
+    assert!(matches!(
+        reject(src.replace("inner {x:1}", "true")),
+        Cause::Unknown(_) | Cause::InconsistentTypes
+    ));
+}
