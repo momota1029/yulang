@@ -48,6 +48,7 @@ impl Driver<'_> {
             params.insert(body.argument.clone(), g.literal(Bound::scalar(body.key)));
         }
         let mut source = Source {
+            marker: None,
             d: self,
             position: None,
             params: &params,

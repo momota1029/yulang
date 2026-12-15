@@ -181,6 +181,7 @@ impl Driver<'_> {
         }
         let locals = HashMap::new();
         let mut src = Source {
+            marker: None,
             d: self,
             position: env.position,
             g: &mut g,

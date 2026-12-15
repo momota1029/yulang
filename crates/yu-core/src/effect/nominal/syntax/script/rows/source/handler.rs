@@ -771,6 +771,7 @@ pub(super) fn resolve(
         }
         for (dot, h) in selected {
             let mut source = Source {
+                marker: None,
                 d,
                 position: h.position,
                 params: &HashMap::new(),

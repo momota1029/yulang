@@ -185,3 +185,36 @@ fn reference_callbacks_leave_the_return_shape_to_the_caller() {
     );
     assert!(compile("my apply f=f 1\n{my &x=apply do; $x}").is_err());
 }
+
+#[test]
+fn do_in_an_open_function_infers_the_suffix_as_a_callback() {
+    let src = r#"act ask:
+    our get: () -> int
+my apply x k = k x
+my ignore x k = x
+our nested x =
+    my n = apply(x, do)
+    my m = apply(n, do)
+    m
+our drop() =
+    my n = ignore(4, do)
+    ask::get()
+our force() =
+    my n = apply(4, do)
+    ask::get()
+(nested 8, drop())"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("nested".into(), Some("'a -> 'a".into())),
+            ("drop".into(), Some("() -> int".into())),
+            ("force".into(), Some("() -> [ask] int".into())),
+        ]
+    );
+    assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), ["(8, 4)"]);
+    assert!(compile("my apply x k = k x\nour bad() = {my n = apply(false,do); n+1}").is_err());
+}

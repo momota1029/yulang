@@ -423,7 +423,7 @@ impl Driver<'_> {
 
 // A nested block or lambda owns its own suffix. Search only the call
 // spine of this RHS, including arguments of nested calls (§3c.7).
-fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
+pub(super) fn continuation(item: &Node) -> Check<Option<(Node, Node, Node)>> {
     fn marker(node: Node) -> Option<Node> {
         match node.kind() {
             K::IdentifierExpression if tokens(&node).next().is_some_and(|t| t.text() == "do") => {

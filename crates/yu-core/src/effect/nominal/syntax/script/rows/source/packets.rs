@@ -265,6 +265,7 @@ impl Source<'_, '_> {
                 }
                 let effects = self.g.row();
                 let mut nested = Source {
+                    marker: None,
                     params: &frame.scope,
                     position: frame.position,
                     d: self.d,

@@ -79,6 +79,7 @@ impl Driver<'_> {
         let locals = HashMap::new();
         let mut dots = Vec::new();
         let mut source = Source {
+            marker: None,
             d: self,
             position,
             params: &HashMap::new(),
@@ -242,6 +243,7 @@ pub(super) fn component(
     let mut dots = Vec::new();
     for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
         let mut source = Source {
+            marker: None,
             d,
             position: f.position,
             params,
@@ -455,6 +457,7 @@ enum Reference<'a> {
 }
 
 struct Source<'a, 'lib> {
+    marker: Option<(Node, Id)>,
     d: &'a Driver<'lib>,
     params: &'a HashMap<String, Id>,
     locals: &'a HashMap<*const Definition, Id>,
@@ -470,6 +473,7 @@ struct Source<'a, 'lib> {
 impl<'a, 'lib> Source<'a, 'lib> {
     fn scoped<'b>(&'b mut self, params: &'b HashMap<String, Id>) -> Source<'b, 'lib> {
         Source {
+            marker: self.marker.clone(),
             d: self.d,
             position: self.position,
             locals: self.locals,
@@ -619,13 +623,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
     // ports through every read, including reads through another alias.
     // Do not monomorphize a generalizable reference to a global scheme.
     fn block(&mut self, block: &Node, now: Id) -> Option<Id> {
-        use super::super::super::{children, expressions::strip};
-        let mut env = self.params.clone();
-        let mut result = None;
         let mut statements = block
             .children()
             .filter(|s| s.kind() != K::BlockStatementSeparator)
             .peekable();
+        self.statements(&mut statements, now)
+    }
+
+    fn statements(
+        &mut self,
+        statements: &mut std::iter::Peekable<impl Iterator<Item = Node>>,
+        now: Id,
+    ) -> Option<Id> {
+        use super::super::super::{children, expressions::strip};
+        let mut env = self.params.clone();
+        let mut result = None;
         while let Some(stmt) = statements.next() {
             if stmt.kind() != K::Statement {
                 return None;
@@ -636,6 +648,46 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 // body cannot be resolved as a value initializer.
                 if super::super::super::modules::function(&item) {
                     return None;
+                }
+                // §3c.7. The suffix is the body of a callback, so its
+                // effects belong to the callback arrow. Only the marked
+                // argument of the enclosing call receives that arrow.
+                match bindings::continuation(&item) {
+                    Err(e) => {
+                        self.schedule.invalid = Some(self.d.locate(&item, e));
+                        return None;
+                    }
+                    Ok(Some((pat, rhs, marker))) => {
+                        let track = self.in_arm && self.g.begin_lambda();
+                        let input = self.g.port();
+                        let latent = self.g.row();
+                        let mut inner = env.clone();
+                        let mut defaults = Vec::new();
+                        if let Err(e) = bind_parameter(
+                            self.d,
+                            self.g,
+                            &mut inner,
+                            &mut defaults,
+                            &Param::read(pat),
+                            (input, latent),
+                            true,
+                        )? {
+                            self.schedule.invalid = Some(self.d.locate(&item, e));
+                            return None;
+                        }
+                        let mut closure = self.scoped(&inner);
+                        closure.exit = None;
+                        closure.defaults(&defaults)?;
+                        let result = closure.statements(statements, latent)?;
+                        let k = self.g.arrow(input, result, latent);
+                        if track {
+                            self.g.end_lambda(k, &marker);
+                        }
+                        let mut caller = self.scoped(&env);
+                        caller.marker = Some((marker, k));
+                        return caller.ordered(now, |s, r| s.expr(&rhs, r));
+                    }
+                    Ok(None) => (),
                 }
                 let [header, body] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
                 let pattern = one(&header, K::Pattern).ok()?;
@@ -706,6 +758,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn name(&mut self, name: &str, site: &Node, now: Id) -> Option<Id> {
+        if let Some((marker, k)) = &self.marker
+            && marker == site
+        {
+            return Some(*k);
+        }
         if matches!(name, "true" | "false") {
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
@@ -1034,7 +1091,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         .ok()?;
                     return self.global_call(self.d.globals.get(&key)?, parts, now);
                 }
-            } else if !self.params.contains_key(&name) && !matches!(name.as_str(), "true" | "false")
+            } else if !self.params.contains_key(&name)
+                && !matches!(name.as_str(), "true" | "false")
+                && self.marker.as_ref().is_none_or(|(m, _)| m != &head)
             {
                 if let Some(mark) = self.d.lib.escapes.handlers.get(&name)
                     && self.d.globals.get(&name).is_none()
