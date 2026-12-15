@@ -2,6 +2,27 @@
 //! evidence that a neighbouring input has the same constructor.
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heads {
+    Empty,
+    One(Nominal),
+    Mixed,
+}
+
+impl Heads {
+    fn include(&mut self, other: Self) -> bool {
+        if *self == other || other == Self::Empty || *self == Self::Mixed {
+            return false;
+        }
+        *self = if *self == Self::Empty {
+            other
+        } else {
+            Self::Mixed
+        };
+        true
+    }
+}
+
 impl Graph {
     pub(super) fn split_join_bounds(&mut self) {
         if self.pending.len() < 2
@@ -90,38 +111,48 @@ impl Graph {
                 && shapes.product(v).is_none()
                 && shapes.list(v).is_none()
         };
-        let mut common = HashSet::new();
-        nominal.retain(|&t| {
-            let mut owner = None;
-            let separate = incoming[t].iter().any(|&s| {
-                let Some((head, child)) = shapes.variant(s) else {
-                    return true;
+        // Propagate the common head through nested and recursive
+        // joins. A back edge by itself supplies no extra alternative.
+        let mut lower = vec![Heads::Empty; self.ports.len()];
+        for (i, p) in self.ports.iter().enumerate() {
+            let t = root(i);
+            if !outgoing[t].is_empty() {
+                let head = match shapes.variant(i) {
+                    Some((head, item)) => match head.owner {
+                        Nominal::Enum(_) if atomic(*item) => Heads::One(head.owner),
+                        Nominal::MultiEnum(_)
+                            if shapes
+                                .product(*item)
+                                .is_some_and(|fields| fields.values().all(|&v| atomic(v))) =>
+                        {
+                            Heads::One(head.owner)
+                        }
+                        _ => Heads::Mixed,
+                    },
+                    None if !incoming[t].is_empty() && atomic(i) && p.lower == Bound::NEVER => {
+                        continue;
+                    }
+                    None => Heads::Mixed,
                 };
-                if *owner.get_or_insert(head.owner) != head.owner {
-                    return true;
+                if lower[t].include(head) {
+                    work.push(t);
                 }
-                match head.owner {
-                    Nominal::Enum(_) => !atomic(*child),
-                    Nominal::MultiEnum(_) => !shapes
-                        .product(*child)
-                        .is_some_and(|fields| fields.values().all(|&v| atomic(v))),
-                    _ => true,
-                }
-            });
-            if !separate && owner.is_some() {
-                common.insert(t);
             }
-            separate
-        });
+        }
+        while let Some(s) = work.pop() {
+            let head = lower[s];
+            for &t in &outgoing[s] {
+                if lower[t].include(head) {
+                    work.push(t);
+                }
+            }
+        }
         self.pending.retain(|&(s, t)| {
             if joins.contains(&t)
                 && !demanded.contains(&root(t))
                 && nominal.contains(&root(t))
-                && (common.contains(&root(s))
-                    || shapes.variant(s).is_some()
-                    || shapes.arrow(s).is_some()
-                    || shapes.product(s).is_some()
-                    || shapes.list(s).is_some())
+                && !matches!(lower[root(t)], Heads::One(_))
+                && (matches!(lower[root(s)], Heads::One(_)) || !atomic(s))
             {
                 self.product_bounds.entry(t).or_default().push(s);
                 return false;
