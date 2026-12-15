@@ -228,7 +228,7 @@ impl<'lib> Source<'_, 'lib> {
         for arm in arms {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
-            if structured_pattern(node) || self.d.nested_constructor(node).ok()?.is_some() {
+            if structured_pattern(node) || self.constructor_pattern(node)?.is_some() {
                 structured = true;
                 let mode = if arms.len() == 1 && arm.guard.is_none() {
                     packets::Mode::Sole

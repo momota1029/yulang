@@ -1492,3 +1492,21 @@ Rust 側は宣言順の引数位置に値のポートと行のポートを保つ
 `CompanionInference.sound` で使う。前提の `ValidDecls` と、具体化した
 goal・配置表が入力である点は従来どおり。複数の関連型、Rust の開いた
 `where` の生成、同一の実装を全インスタンスに対して一度で検査する処理は未証明。
+
+### 同じ構成子の複数の引数と record のパターン
+
+§3b.2–4、§4.5。宣言済みの位置引数は各位置に一つずつ、record は
+field 名を残して全体を一つの引数として照合する。ML 形式と C 形式の
+パターンは同じ順序列になる。Rust の網羅性検査は構成子の番号、同じ
+構成子内の引数位置、record の field 名を別の列にする。実行時に
+構成子が既知になっても、合致する腕の引数試験と guard を順に行う。
+
+[ConstructorInference](../../lean/Yulang/ConstructorInference.lean) の
+`active` と `masked` は、構成子に紐づく列の試験を当該構成子では保存し、
+他の構成子とワイルドカードでは常に成功させる。この変換から
+`scope_ok` が `ConstructorColumns.Scoped` を導く。`dispatch` は網羅性に
+成功すると、どの番号・payload・guard の結果にも最初の適合する腕が
+あることを示す。`sound` は全ての腕の本体に `FieldInference.infer` を
+行い、選んだ腕のインスタンスと入力環境の対応から各深さの
+`SafePrefix` を導く。構成子の解決、列と腕の環境の生成、guard の評価、
+実行時に payload から作る束縛が環境の対応を満たすことは未証明。

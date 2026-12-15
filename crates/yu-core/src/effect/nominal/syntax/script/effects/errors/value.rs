@@ -282,6 +282,9 @@ impl Driver<'_> {
         arms: &Node,
         site: &Node,
     ) -> Check<Data> {
+        if matches!(tag, Tag::Enum(_)) && self.attached.variants.contains_key(&tag) {
+            return self.product_case(env, tag, payload, arms, site);
+        }
         let (owner, label) = self.tag_name(&tag, site)?;
         let mut guarded = Vec::new();
         let mut selected = None;

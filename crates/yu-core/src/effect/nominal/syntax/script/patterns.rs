@@ -57,7 +57,7 @@ impl Driver<'_> {
 
     // A constructor inside a product uses the same declaration identity
     // as a top-level nominal pattern, including imported short names.
-    pub(super) fn nested_constructor(&self, pat: &Node) -> Check<Option<(Tag, Option<Node>)>> {
+    pub(super) fn nested_constructor(&self, pat: &Node) -> Check<Option<(Tag, Vec<Node>)>> {
         let mut parts = pat.children().peekable();
         let Some(head) = parts.next_if(|n| n.kind() == K::IdentifierPattern) else {
             return Ok(None);
@@ -72,10 +72,24 @@ impl Driver<'_> {
                 )
             })
             .transpose()?;
-        let payload =
-            parts.next_if(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail));
+        let mut payload = Vec::new();
+        if let Some(call) = parts.next_if(|p| p.kind() == K::PatternCallTail) {
+            for arg in call.children() {
+                if arg.kind() != K::Pattern {
+                    return Err(unsupported(&arg));
+                }
+                payload.push(arg);
+            }
+            if payload.is_empty() {
+                return Err(error(pat, Cause::Arity));
+            }
+        } else {
+            while let Some(arg) = parts.next_if(|p| p.kind() == K::PatternMlApplicationTail) {
+                payload.push(one(&arg, K::Pattern)?);
+            }
+        }
         if parts.next().is_some()
-            || (payload.is_none()
+            || (payload.is_empty()
                 && path.is_none()
                 && !tokens(&head).any(|t| t.kind() == K::Identifier))
         {
@@ -101,22 +115,50 @@ impl Driver<'_> {
         } else {
             match types.resolve(&head, None)? {
                 Some(key) => Tag::Enum(key),
-                None if payload.is_none() => return Ok(None),
+                None if payload.is_empty() => return Ok(None),
                 None => return Err(error(&head, Cause::Unknown(identifier(&head)?))),
             }
         };
-        let unary = match tag {
-            Tag::Enum(key) => types.unary(key),
-            Tag::Error(id) => !self.effects.catalog.nullary(id),
+        let arity = match &tag {
+            Tag::Enum(key) => self
+                .attached
+                .variants
+                .get(&tag)
+                .map(|name| &self.shapes[name])
+                .filter(|shape| shape.positional)
+                .map_or_else(
+                    || usize::from(types.unary(*key)),
+                    |shape| shape.ordered.len(),
+                ),
+            Tag::Error(id) => usize::from(!self.effects.catalog.nullary(*id)),
             _ => unreachable!(),
         };
-        if unary != payload.is_some() {
+        if arity != payload.len() {
             return Err(error(pat, Cause::Arity));
         }
-        Ok(Some((
-            tag,
-            payload.map(|p| one(&p, K::Pattern)).transpose()?,
-        )))
+        Ok(Some((tag, payload)))
+    }
+
+    // Verify the complete matrix before specializing to the tag selected
+    // by the caller. A record field or positional component may refute.
+    pub(super) fn product_case(
+        &mut self,
+        env: &Env,
+        tag: Tag,
+        payload: Option<Rc<Data>>,
+        block: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let mut candidates = Candidates::default();
+        for arm in block.children().filter(|a| a.kind() == K::CaseArm) {
+            let (pat, guard, _) = control::case_arm(&arm)?;
+            if let Some((other, _)) = self.nested_constructor(&pat)? {
+                self.same_constructor(&tag, &other, &pat)?;
+            }
+            candidates.add(&pat, vec![], guard.is_some());
+        }
+        candidates.check(self, site)?;
+        self.caller_case(env, Data::Symbol(tag, payload), block, true)
     }
 
     fn same_constructor(&self, tag: &Tag, actual: &Tag, pat: &Node) -> Check<bool> {
@@ -196,14 +238,14 @@ impl Driver<'_> {
                             Data::Symbol(actual, Some(arg))
                                 if self.same_constructor(&tag, actual, &pattern)? =>
                             {
-                                let Some(child) = nested else {
+                                let [child] = nested.as_slice() else {
                                     break;
                                 };
-                                if self.payload_binder(&child).is_some() {
+                                if self.payload_binder(child).is_some() {
                                     break;
                                 }
                                 parents.push(actual);
-                                pattern = child;
+                                pattern = child.clone();
                                 value = arg;
                             }
                             _ => break,
@@ -280,8 +322,17 @@ impl Driver<'_> {
             && let Some((tag, pattern)) = self.nested_constructor(pat)?
         {
             let matched = self.same_constructor(&tag, actual, pat)?;
-            if matched && let (Some(arg), Some(payload)) = (pattern, value) {
-                if let Some(name) = self.payload_binder(&arg) {
+            if matched && let Some(payload) = value {
+                let [arg] = pattern.as_slice() else {
+                    let Data::Tuple(items) = payload.as_ref() else {
+                        return Err(mismatch(pat));
+                    };
+                    if items.len() != pattern.len() {
+                        return Err(error(pat, Cause::Arity));
+                    }
+                    return self.match_product(env, payload, Some(items), pattern.into_iter());
+                };
+                if let Some(name) = self.payload_binder(arg) {
                     return Ok(Match {
                         test: bit(true),
                         bindings: BTreeMap::from([(name, payload.as_ref().clone())]),
@@ -290,7 +341,7 @@ impl Driver<'_> {
                         missing: false,
                     });
                 }
-                return self.match_pattern(env, payload, &arg);
+                return self.match_pattern(env, payload, arg);
             }
             return Ok(Match {
                 test: bit(matched),
@@ -361,7 +412,13 @@ impl Driver<'_> {
     // ScriptFieldMatch.run. Each failed test skips the remaining
     // fields, including any effectful defaults. Read the saved tests
     // in the same order, so uninitialized later slots are never forced.
-    fn match_product(&mut self, env: &Env, subject: &Data, head: &Node) -> Check<Match> {
+    fn match_product(
+        &mut self,
+        env: &Env,
+        subject: &Data,
+        tuple: Option<&[Data]>,
+        fields: impl Iterator<Item = Node>,
+    ) -> Check<Match> {
         let mut result = Match {
             test: bit(true),
             bindings: BTreeMap::new(),
@@ -371,17 +428,7 @@ impl Driver<'_> {
         };
         let mut local = env.clone();
         let mut gates = Vec::new();
-        let tuple = match (head.kind(), subject) {
-            (K::ParenthesizedPattern, Data::Tuple(xs)) => {
-                if xs.len() != head.children().count() {
-                    return Err(error(head, Cause::Arity));
-                }
-                Some(xs)
-            }
-            (K::RecordPattern, Data::Record(None, _)) => None,
-            _ => return Err(mismatch(head)),
-        };
-        for (i, field) in head.children().enumerate() {
+        for (i, field) in fields.enumerate() {
             let part = if let Some(xs) = tuple {
                 self.match_pattern(&local, &xs[i], &field)?
             } else if field.kind() == K::RecordPatternSpreadItem {
@@ -478,7 +525,17 @@ impl Driver<'_> {
         };
         match head.kind() {
             K::ParenthesizedPattern | K::RecordPattern => {
-                return self.match_product(env, subject, head);
+                let tuple = match (head.kind(), subject) {
+                    (K::ParenthesizedPattern, Data::Tuple(items)) => {
+                        if items.len() != head.children().count() {
+                            return Err(error(head, Cause::Arity));
+                        }
+                        Some(items.as_ref())
+                    }
+                    (K::RecordPattern, Data::Record(None, _)) => None,
+                    _ => return Err(mismatch(head)),
+                };
+                return self.match_product(env, subject, tuple, head.children());
             }
             K::RuleLiteral | K::RuleExpression | K::StringLiteral => {
                 let subject = self.scalar_input(subject.clone(), head);

@@ -155,6 +155,18 @@ impl Source<'_, '_> {
         Some(proof.check(self.d, pat).is_ok())
     }
 
+    // An arity error in a declared pattern is independent of the caller.
+    pub(super) fn constructor_pattern(&mut self, pat: &Node) -> Option<Option<(Tag, Vec<Node>)>> {
+        self.d
+            .nested_constructor(pat)
+            .map_err(|err| {
+                if matches!(err.cause, Cause::Arity) {
+                    self.schedule.invalid = Some(self.d.locate(pat, err));
+                }
+            })
+            .ok()
+    }
+
     // Tree.obligations. The bound value includes this arm's default.
     // A demand for presence belongs to the original input only. A
     // default is allowed to miss and continue with another arm.
@@ -165,7 +177,7 @@ impl Source<'_, '_> {
         {
             return self.part(&inner, id, input, frame);
         }
-        if let Some((tag, payload)) = self.d.nested_constructor(pat).ok()? {
+        if let Some((tag, payload)) = self.constructor_pattern(pat)? {
             if let Tag::Error(op) = tag {
                 let catalog = &self.d.effects.catalog;
                 let name = catalog.error_owner(op);
@@ -187,12 +199,12 @@ impl Source<'_, '_> {
                     false,
                 );
                 self.g.flow(id, demand);
-                if let Some(pattern) = payload {
+                if let Some(pattern) = payload.first() {
                     let port = match catalog.error_input(op)? {
                         Payload::Parameter(0) => item,
                         input => self.payload_port(input, true)?,
                     };
-                    self.part(&pattern, port, port, frame)?;
+                    self.part(pattern, port, port, frame)?;
                 }
                 return Some(false);
             }
@@ -210,16 +222,23 @@ impl Source<'_, '_> {
                         .enumeration(key.owner, types.enum_name(key.owner), &items, false);
                 self.g.flow(id, demand);
             }
-            if let Some(pattern) = payload {
-                let item = if let Some(index) = layout[key.tag] {
-                    items[index]
+            if !payload.is_empty() {
+                let values = if let Some(index) = layout[key.tag] {
+                    vec![items[index]]
+                } else if let Some(name) = self.d.attached.variants.get(&tag) {
+                    self.variant_inputs(name, true)?
                 } else {
-                    self.fixed_payload(&types.fixed_types(key)?, true)?
+                    vec![self.fixed_payload(&types.fixed_types(key)?, true)?]
                 };
-                if let Some(name) = self.d.payload_binder(&pattern) {
-                    self.bind_payload(frame, name, item, &pattern)?;
-                } else {
-                    self.part(&pattern, item, item, frame)?;
+                if values.len() != payload.len() {
+                    return None;
+                }
+                for (pattern, item) in payload.iter().zip(values) {
+                    if let Some(name) = self.d.payload_binder(pattern) {
+                        self.bind_payload(frame, name, item, pattern)?;
+                    } else {
+                        self.part(pattern, item, item, frame)?;
+                    }
                 }
             }
             return Some(false);

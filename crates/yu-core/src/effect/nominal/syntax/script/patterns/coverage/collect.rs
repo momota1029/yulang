@@ -39,13 +39,23 @@ pub(super) fn tests(
         path.push(column);
         row.push(Test::new(path, Some(discriminator)));
         path.pop();
-        if let Some(child) = payload
-            && d.payload_binder(&child).is_none()
-        {
+        if !payload.is_empty() {
             path.push(Field::Payload(tag));
-            let covered = tests(d, &child, path, row)?;
+            for (i, child) in payload.iter().enumerate() {
+                if d.payload_binder(child).is_some() {
+                    continue;
+                }
+                if payload.len() > 1 {
+                    path.push(Field::Index(i));
+                }
+                if !tests(d, child, path, row)? {
+                    return Ok(false);
+                }
+                if payload.len() > 1 {
+                    path.pop();
+                }
+            }
             path.pop();
-            return Ok(covered);
         }
         return Ok(true);
     }

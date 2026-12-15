@@ -163,6 +163,29 @@ impl Source<'_, '_> {
         ))
     }
 
+    // §4.5. Positional fields are curried arguments. A record always
+    // occupies one argument, including when there is just one field.
+    pub(super) fn variant_inputs(&mut self, name: &str, provided: bool) -> Option<Vec<Id>> {
+        let shape = self.d.shapes.get(name)?;
+        let mut inputs = Vec::new();
+        let mut fields = Product::new();
+        for (label, ty) in &shape.ordered {
+            let item = self.g.port();
+            annotate_value(self.d, self.g, item, ty.as_ref()?, provided)?;
+            if shape.positional {
+                inputs.push(item);
+            } else {
+                fields.insert(Field::Name(label.clone()), item);
+            }
+        }
+        if !fields.is_empty() {
+            let record = self.g.port();
+            self.g.product(record, fields, provided);
+            inputs.push(record);
+        }
+        Some(inputs)
+    }
+
     pub(super) fn fixed_payload(&mut self, fields: &[Node], provided: bool) -> Option<Id> {
         let arg = self.g.port();
         if let [ty] = fields {

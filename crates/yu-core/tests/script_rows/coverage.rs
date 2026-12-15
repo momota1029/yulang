@@ -233,3 +233,56 @@ fn a_top_level_enum_uses_the_same_payload_paths_as_a_product() {
     );
     gap("our f t = case t: just (_,true) -> 1, nil -> 0");
 }
+
+#[test]
+fn constructor_arguments_use_the_declared_positions_or_record_labels() {
+    let source = "enum shape:
+    rect float float
+    circle {r:float}
+our area x = case x:
+    shape::rect w h -> w*h
+    shape::circle {r} -> r*r
+our example b = area (if b: shape::rect 2.0 3.0 else: shape::circle {r:3.0})
+(example true,example false)";
+    for src in [
+        source.to_owned(),
+        source
+            .replace("rect float float", "rect(float,float)")
+            .replace("rect w h", "rect(w,h)")
+            .replace("rect 2.0 3.0", "rect(2.0,3.0)"),
+    ] {
+        check(
+            &src,
+            &[("area", "shape -> float"), ("example", "bool -> float")],
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 256).unwrap(),
+            ["(6.0, 9.0)"]
+        );
+    }
+}
+
+#[test]
+fn closed_payload_patterns_are_checked_without_a_caller() {
+    let source = "enum choice:
+    pair bool int
+    empty
+our read x = case x:
+    choice::pair true n -> n
+    choice::pair false _ -> 0
+    choice::empty -> 1";
+    let src = format!("{source}\n(read (choice::pair true 42), read (choice::pair false 42))");
+    check(&src, &[("read", "choice -> int")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 256).unwrap(),
+        ["(42, 0)"]
+    );
+    gap(&source.replace("    choice::pair false _ -> 0\n", ""));
+    let bad = source.replace("pair true n", "pair n");
+    let e = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(e.cause, Cause::Arity);
+}
