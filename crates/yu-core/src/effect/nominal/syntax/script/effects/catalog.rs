@@ -217,7 +217,7 @@ impl Catalog {
             if let Some(body) = body {
                 if pat
                     .children()
-                    .any(|p| p.kind() == K::PatternCallTail && p.children().nth(1).is_some())
+                    .any(|p| p.kind() == K::PatternCallTail && p.children().count() != 1)
                 {
                     self.functions.push((parent, binding, position));
                     continue;

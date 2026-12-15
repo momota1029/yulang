@@ -20,6 +20,8 @@ pub(crate) enum Op {
     Length,
     Slice,
     Trim,
+    WordPrefix,
+    LineExtent,
     Starts,
     Ends,
     Split,
@@ -37,6 +39,8 @@ impl Op {
             "str_len" => Self::Length,
             "str_index_range_raw" => Self::Slice,
             "str_trim" => Self::Trim,
+            "str_word_prefix_at" => Self::WordPrefix,
+            "str_line_extent" => Self::LineExtent,
             "str_starts_with" => Self::Starts,
             "str_ends_with" => Self::Ends,
             "str_split" => Self::Split,
@@ -58,6 +62,8 @@ impl Op {
             Self::Length | Self::Encode => (&[Str], &[Int]),
             Self::Slice => (&[Str, Int, Int], &[Str]),
             Self::Trim => (&[Str], &[Str]),
+            Self::WordPrefix => (&[Str, Int], &[Str]),
+            Self::LineExtent => (&[Str], &[Int, Int]),
             Self::Split => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
             Self::IntDiv | Self::IntMod => (&[Int, Int], &[Int]),
@@ -150,6 +156,31 @@ impl Call {
             Op::Ends => {
                 let (s, suffix) = (text(0)?, text(1)?);
                 Value::Bit(s.ends_with(&**suffix) && boundary(s, s.len() - suffix.len()))
+            }
+            Op::WordPrefix => {
+                let s = text(0)?;
+                let Some(at) = index(1) else {
+                    return Some(Exit::Abort("string range out of bounds".into()));
+                };
+                let suffix = s
+                    .grapheme_indices(true)
+                    .nth(at)
+                    .map_or("", |(i, _)| &s[i..]);
+                Value::Text(crate::recursive::branch::recognizer::word_prefix(suffix).into())
+            }
+            Op::LineExtent => {
+                let mut lines = 0usize;
+                let mut tail = 0usize;
+                for cluster in text(0)?.graphemes(true) {
+                    if matches!(cluster, "\n" | "\r" | "\r\n") {
+                        lines += 1;
+                        tail = 0;
+                    } else {
+                        tail += 1;
+                    }
+                }
+                put(1, Slot::scalar(Value::Num(tail.into())))?;
+                Value::Num(lines.into())
             }
             Op::Trim => {
                 let s = text(0)?;

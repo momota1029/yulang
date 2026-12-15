@@ -13,6 +13,7 @@ pub type str with:
 pub eq(s: str, t: str) = s == t
 pub len s = builtin::str_len s
 pub index_range_raw s start end = builtin::str_index_range_raw s start end
+pub word_prefix_at source start = builtin::str_word_prefix_at source start
 pub trim s = builtin::str_trim s
 pub starts_with s prefix = builtin::str_starts_with s prefix
 pub ends_with s suffix = builtin::str_ends_with s suffix

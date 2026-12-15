@@ -244,6 +244,9 @@ impl Prelude {
         if self.standard_nondet || imports("std::control::nondet") {
             d.load_nondet()?;
         }
+        if imports("std::text::parse") {
+            d.load_parse()?;
+        }
         // The declaration and list implementation are validated together
         // by build/index.rs, including the associated type and failure arm.
         d.attached.index = self.standard_index || imports("std::list");

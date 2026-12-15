@@ -73,14 +73,19 @@ impl Item {
     }
 }
 
+pub(crate) fn word_prefix(s: &str) -> &str {
+    let rest = s.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+    &s[..s.len() - rest.len()]
+}
+
 impl Atom {
     fn consume<'s>(&self, s: &'s str) -> Option<&'s str> {
         match self {
             Self::Token(prefix) => s.strip_prefix(prefix.as_ref()),
             Self::Rest => Some(""),
             Self::Word => {
-                let rest = s.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
-                (rest.len() < s.len()).then_some(rest)
+                let prefix = word_prefix(s);
+                (!prefix.is_empty()).then_some(&s[prefix.len()..])
             }
             Self::Rule(rule) => rule.prefix(s).map(|x| x.0),
         }

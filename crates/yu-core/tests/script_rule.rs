@@ -189,3 +189,42 @@ route "POST docs""#;
         Cause::AlternativeBindings
     );
 }
+
+#[test]
+fn prefix_parser_preserves_grapheme_positions_and_rest() {
+    let src = r##"use std::text::parse::*
+my scan s = case read_prefix(s, word):
+    result::ok found -> (found.value, found.rest)
+    result::err _ -> ("", s)
+my position s = case read_prefix(s, \() -> {
+    token("α\r\n👨‍👩‍👧‍👦")()
+    parse::pos()
+}):
+    result::ok found -> found.value
+    result::err _ -> (-1,-1)
+scan "α_7!"
+scan "#"
+position "α\r\n👨‍👩‍👧‍👦!"
+position "x"
+std::text::str::word_prefix_at "👨‍👩‍👧‍👦hi!" 1
+"##;
+    assert_eq!(
+        run(src).0,
+        [
+            r#"("α_7", "!")"#,
+            r##"("", "#")"##,
+            "(2, 2)",
+            "(-1, -1)",
+            r#""hi""#
+        ]
+    );
+}
+
+#[test]
+fn tuple_tests_open_enum_payloads_on_the_matching_path() {
+    let src = r#"our add(a:str, b:str) = case (a.to_int, b.to_int):
+    (just n, just m) -> n + m
+    _ -> 0
+(add "2" "4", add "!" "4", add "2" "!", add "!" "!")"#;
+    assert_eq!(run(src).0, ["(6, 0, 0, 0)"]);
+}

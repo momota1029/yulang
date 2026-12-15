@@ -8,6 +8,7 @@ pub(in super::super::super) struct LibrarySchemes {
     pub(in super::super) console: LibraryCache,
     pub(in super::super) junction: LibraryCache,
     pub(in super::super) nondet: LibraryCache,
+    pub(in super::super) parse: LibraryCache,
 }
 
 #[derive(Default)]

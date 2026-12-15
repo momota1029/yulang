@@ -1,0 +1,42 @@
+-- Prefix parsers for strings. See Yulang2 lib/std/text/parse.yu and §9.
+pub act parse:
+    pub source: () -> str
+    pub line: () -> int
+    pub column: () -> int
+    pub advance: int -> ()
+    pub expected: str -> never
+    pub pos() = (parse::line(), parse::column())
+    pub snapshot() = (parse::source(), parse::line(), parse::column())
+
+pub run_prefix_str (input: str) (line: int) (column: int) (parser: [parse] _) = catch parser:
+    parse::source(), k -> run_prefix_str input line column: k input
+    parse::line(), k -> run_prefix_str input line column: k line
+    parse::column(), k -> run_prefix_str input line column: k column
+    parse::advance n, k ->
+        my end = if n < input.len: n else: input.len
+        my head = std::text::str::index_range_raw input 0 end
+        my tail = std::text::str::index_range_raw input end input.len
+        my (lines, width) = builtin::str_line_extent head
+        my start = if lines == 0: column else: 1
+        run_prefix_str tail (line + lines) (start + width): k()
+    parse::expected label, _ -> result::err {line:line, column:column, unexpected:nil, expected:[label], message:[]}
+    v -> result::ok {value:v, rest:input}
+
+pub read_prefix (source: str) (parser: () -> [parse] _) = run_prefix_str source 1 1: parser()
+
+pub word() =
+    my found = std::text::str::word_prefix_at (parse::source()) 0
+    if found.len == 0: parse::expected "word"
+    else:
+        parse::advance found.len
+        found
+
+pub rest() =
+    my input = parse::source()
+    parse::advance input.len
+    input
+
+pub token (expected: str) () =
+    my input = parse::source()
+    if input.starts_with expected: parse::advance expected.len
+    else: parse::expected expected

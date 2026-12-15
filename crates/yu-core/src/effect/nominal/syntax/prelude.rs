@@ -59,6 +59,7 @@ struct Bundled {
     num_contract: OnceLock<()>,
     cmp_contract: OnceLock<()>,
     strings: OnceLock<rowan::GreenNode>,
+    parse: OnceLock<rowan::GreenNode>,
     interfaces: OnceLock<super::script::text::Interfaces>,
     bytes: OnceLock<rowan::GreenNode>,
     path: OnceLock<rowan::GreenNode>,
@@ -81,6 +82,7 @@ pub(super) enum Module {
     Num,
     Flow,
     Strings,
+    Parse,
     Bytes,
     Path,
     Config,
@@ -365,6 +367,10 @@ impl Prelude {
             Module::Flow => (
                 &self.modules.flow,
                 include_str!("../../../../../../lib/std/control/flow.yu"),
+            ),
+            Module::Parse => (
+                &self.modules.parse,
+                include_str!("../../../../../../lib/std/text/parse.yu"),
             ),
             Module::Strings => (
                 &self.modules.strings,

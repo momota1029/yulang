@@ -7,11 +7,29 @@ use std::collections::HashSet;
 type Part = (Atom, Option<String>, Repeat);
 
 impl Driver<'_> {
+    pub(super) fn load_parse(&mut self) -> Check<()> {
+        let module = self.lib.bundled(super::super::prelude::Module::Parse)?;
+        let mut items = module.children();
+        let act = items
+            .next()
+            .filter(|n| n.kind() == K::ActDeclaration)
+            .ok_or_else(|| unsupported(&module))?;
+        self.effects
+            .catalog
+            .declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
+        self.effects
+            .catalog
+            .publish_imports(&module, "std::text::parse");
+        self.link_companions()?;
+        self.load_functions(items, "std::text::parse", &self.lib.schemes().parse)
+    }
+
     pub(super) fn rule(&self, env: &Env, node: &Node) -> Check<Arc<Rule>> {
-        Self::resolve_rule(node, &|name, site| self.lookup_value(env, name, site))
+        self.resolve_rule(node, &|name, site| self.lookup_value(env, name, site))
     }
 
     pub(super) fn resolve_rule(
+        &self,
         node: &Node,
         lookup: &impl Fn(&str, &Node) -> Check<Option<Data>>,
     ) -> Check<Arc<Rule>> {
@@ -44,7 +62,7 @@ impl Driver<'_> {
                         K::RuleLiteralInterpolation => {
                             let block = t.into_node().ok_or_else(|| unsupported(node))?;
                             let item = one(&one(&block, K::RuleSequence)?, K::RuleItem)?;
-                            parts.push(Self::rule_item(lookup, &item)?);
+                            parts.push(self.rule_item(lookup, &item)?);
                         }
                         _ => return Err(unsupported(node)),
                     }
@@ -59,7 +77,7 @@ impl Driver<'_> {
                     }
                     paths.push(
                         seq.children()
-                            .map(|x| Self::rule_item(lookup, &x))
+                            .map(|x| self.rule_item(lookup, &x))
                             .collect::<Check<_>>()?,
                     );
                 }
@@ -69,14 +87,18 @@ impl Driver<'_> {
         layout(paths, node).map(Arc::new)
     }
 
-    fn rule_item(lookup: &impl Fn(&str, &Node) -> Check<Option<Data>>, node: &Node) -> Check<Part> {
+    fn rule_item(
+        &self,
+        lookup: &impl Fn(&str, &Node) -> Check<Option<Data>>,
+        node: &Node,
+    ) -> Check<Part> {
         if node.kind() != K::RuleItem {
             return Err(unsupported(node));
         }
         let mut parts = node.children().peekable();
         if let Some(capture) = parts.next_if(|n| n.kind() == K::RuleCapture) {
             let inner = one(&capture, K::RuleItem)?;
-            let (atom, save, repeat) = Self::rule_item(lookup, &inner)?;
+            let (atom, save, repeat) = self.rule_item(lookup, &inner)?;
             // A repeated capture has list or option shape, and a nested
             // parser may return a record. Neither is a string slot.
             if save.is_some()
@@ -96,6 +118,9 @@ impl Driver<'_> {
                 ".." => Atom::Rest,
                 key => match lookup(key, node)? {
                     Some(Data::Parser(p)) => Atom::Rule(p),
+                    Some(Data::Function(f)) if matches!(self.bundled.qualified("std::text::parse","word"),Some(Data::Function(word)) if Rc::ptr_eq(word,&f)) => {
+                        Atom::Word
+                    }
                     Some(_) => return Err(mismatch(node)),
                     None if key == "word" => Atom::Word,
                     None => return Err(error(node, Cause::Unknown(key.into()))),

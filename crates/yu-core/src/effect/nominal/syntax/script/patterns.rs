@@ -46,6 +46,35 @@ impl Match {
 }
 
 impl Driver<'_> {
+    // A constructor inside a product uses the same declaration identity
+    // as a top-level nominal pattern, including imported short names.
+    pub(super) fn nested_constructor(
+        &self,
+        pat: &Node,
+    ) -> Check<Option<(crate::effect::nominal::Key, Option<Node>)>> {
+        let mut parts = pat.children().peekable();
+        let Some(head) = parts.next_if(|n| n.kind() == K::IdentifierPattern) else {
+            return Ok(None);
+        };
+        let path = parts.next_if(|n| n.kind() == K::PatternPathTail);
+        let payload =
+            parts.next_if(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail));
+        if parts.next().is_some() || (payload.is_none() && path.is_none()) {
+            return Ok(None);
+        }
+        let types = self.types_at(&head);
+        let Some(key) = types.resolve(&head, path.as_ref())? else {
+            return Err(error(&head, Cause::Unknown(identifier(&head)?)));
+        };
+        if types.unary(key) != payload.is_some() {
+            return Err(error(pat, Cause::Arity));
+        }
+        Ok(Some((
+            key,
+            payload.map(|p| one(&p, K::Pattern)).transpose()?,
+        )))
+    }
+
     pub(super) fn caller_case(
         &mut self,
         env: &Env,
@@ -53,6 +82,30 @@ impl Driver<'_> {
         block: &Node,
         mut covered: bool,
     ) -> Check<Data> {
+        // Unpack a dynamic tuple field only when its tag is inspected.
+        // Keep the existing variant origin and the arm's lexical frame.
+        if let Data::Tuple(xs) = &subject {
+            for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
+                let Some(tuple) = arm
+                    .first_child()
+                    .and_then(|p| p.first_child())
+                    .filter(|p| p.kind() == K::ParenthesizedPattern)
+                else {
+                    continue;
+                };
+                for (i, (item, part)) in xs.iter().zip(tuple.children()).enumerate() {
+                    if let Data::Variant(slot, origin) = item
+                        && self.nested_constructor(&part)?.is_some()
+                    {
+                        return self.dispatch_variant(*slot, origin.clone(), &part, |d, v| {
+                            let mut fields = xs.to_vec();
+                            fields[i] = v;
+                            d.caller_case(env, Data::Tuple(fields.into()), block, covered)
+                        });
+                    }
+                }
+            }
+        }
         let mut rows = Vec::new();
         let mut candidates = Candidates::default();
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
@@ -105,6 +158,25 @@ impl Driver<'_> {
     // Fresh.PatternChoice.commits. The success edge skips all remaining
     // tests. Only the chosen path can supply the values read by the guard.
     pub(super) fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
+        if let Data::Symbol(Tag::Enum(actual), value) = subject
+            && let Some((key, pattern)) = self.nested_constructor(pat)?
+        {
+            if key.owner != actual.owner {
+                return Err(error(pat, Cause::WrongEnum));
+            }
+            if key == *actual
+                && let (Some(arg), Some(payload)) = (pattern, value)
+            {
+                return self.match_pattern(env, payload, &arg);
+            }
+            return Ok(Match {
+                test: bit(key == *actual),
+                bindings: BTreeMap::new(),
+                total: key == *actual,
+                optional: vec![],
+                missing: key != *actual,
+            });
+        }
         let mut pending = Vec::new();
         let mut choices = alternatives(pat)?.into_iter().peekable();
         let mut result = loop {

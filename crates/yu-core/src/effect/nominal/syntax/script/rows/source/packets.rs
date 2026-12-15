@@ -131,6 +131,20 @@ impl Source<'_, '_> {
     // A demand for presence belongs to the original input only. A
     // default is allowed to miss and continue with another arm.
     fn part(&mut self, pat: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
+        if let Some((key, payload)) = self.d.nested_constructor(pat).ok()? {
+            let types = self.d.types_at(pat);
+            let (arity, layout) = types.layout(key.owner);
+            let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
+            let demand = self
+                .g
+                .enumeration(key.owner, types.enum_name(key.owner), &items, false);
+            self.g.flow(id, demand);
+            if let Some(pattern) = payload {
+                let item = items[layout[key.tag]?];
+                self.part(&pattern, item, item, frame)?;
+            }
+            return Some(false);
+        }
         if string_pattern(pat) {
             let names = self
                 .string_bindings(frame, pat)
@@ -223,7 +237,7 @@ impl Source<'_, '_> {
     fn string_bindings(&self, frame: &Frame, pat: &Node) -> Check<Vec<String>> {
         let mut bindings = None;
         for (head, mut names) in alternatives(pat)? {
-            let rule = Driver::resolve_rule(&head, &|name, site| {
+            let rule = self.d.resolve_rule(&head, &|name, site| {
                 // A parser parameter can shadow even the built-in word.
                 // Wait for its layout instead of assuming a string result.
                 if frame.scope.contains_key(name) {
