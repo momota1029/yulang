@@ -9,6 +9,10 @@ pub(in super::super::super) struct LibrarySchemes {
     pub(in super::super) junction: LibraryCache,
     pub(in super::super) nondet: LibraryCache,
     pub(in super::super) parse: LibraryCache,
+    // Loading file registers bytes and path layouts before time.
+    pub(in super::super) time: LibraryCache,
+    pub(in super::super) time_after_path: LibraryCache,
+    pub(in super::super) file: LibraryCache,
 }
 
 #[derive(Default)]
@@ -129,4 +133,27 @@ say 42
     lib.compile_script("my each x = x\nmy any x = x\neach false".into())
         .unwrap();
     assert_eq!(cold, check());
+}
+
+#[test]
+fn closed_host_interfaces_do_not_reuse_a_different_layout_prefix() {
+    let mut lib =
+        Prelude::load(include_str!("../../../../../../../../lib/std/prelude.yu").into()).unwrap();
+    lib.standard_entry = true;
+    let inspect = |s: &str| lib.inspect_script(s.into()).unwrap().1;
+    let plain = "our stamp () = std::time::clock::now()";
+    let both = "our stamp () = std::time::clock::now()\nour read p = std::io::file::read_text p";
+    let cold = inspect(plain);
+    let joint = inspect(both);
+    assert_eq!(
+        cold[0].1.as_deref(),
+        Some("() -> [clock] std::time::instant")
+    );
+    assert_eq!(joint[0], cold[0]);
+    assert_eq!(inspect(plain), cold);
+    assert_eq!(inspect(both), joint);
+    let s = lib.schemes();
+    assert!(s.time.0.get().is_some(), "time");
+    assert!(s.time_after_path.0.get().is_some(), "time after path");
+    assert!(s.file.0.get().is_some(), "file");
 }

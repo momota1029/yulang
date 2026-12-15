@@ -151,6 +151,11 @@ r ∪ s ⊆ t        → r ⊆ t, s ⊆ t
   スキームを開く。根拠は §2、§4.4、[§8 の clock](../../spec/08-errors-std.md)、
   `a58eefc31:lib/std/time.yu` の `instant_since` と `duration_add`。
   [file の宣言](../../lib/std/io/file.yu)の `meta` も同じ手順で扱う。
+  この宣言環境が固定された場合に限り、同じ prelude の中で閉じた結果を再利用できる。
+  time 単独と bytes・path に続いて time を開く場合はレイアウト番号が異なるので分ける。
+  ユーザーの act、error、型別名、enum、cast、use や別ファイルのリンクが
+  先に入る場合は再利用しない。個別の式の呼び出し計画や共有変数を含む場合も
+  既存の標準モジュールと同じく再利用しない。
   `file_meta` の `kind` と `modified` の型は宣言から開き、`file_kind` の
   引数列は空、`opt` の引数は `std::time::instant`。捕捉した場合は
   `k` に同じ `file_meta` を要求する。出典は §5.1–2、

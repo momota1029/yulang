@@ -291,7 +291,19 @@ impl Prelude {
         let mut implementations = Vec::new();
         let mut statements = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
+        let mut fixed_prefix = self.standard_entry && link.is_none() && !test && !testing && !flow;
         for item in headers.chain(super::modules::Link::stream(link.as_ref(), &root)) {
+            if matches!(
+                item.kind(),
+                K::TypeDeclaration
+                    | K::UseDeclaration
+                    | K::ActDeclaration
+                    | K::ErrorDeclaration
+                    | K::EnumDeclaration
+                    | K::CastDeclaration
+            ) {
+                fixed_prefix = false;
+            }
             match item.kind() {
                 _ if super::aliases::declaration(&item) => continue,
                 K::ErrorDeclaration => {
@@ -366,7 +378,7 @@ impl Prelude {
             d.check_arms(super::modules::Link::stream(link.as_ref(), &root));
         }
         d.effects.catalog.link_errors()?;
-        d.infer_host_wrappers()?;
+        d.infer_host_wrappers(fixed_prefix)?;
         d.link_companions()?;
         for role in roles {
             d.attached.declare(&role, &d.effects.catalog)?;

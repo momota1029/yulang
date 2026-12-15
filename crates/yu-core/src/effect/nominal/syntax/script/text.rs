@@ -408,7 +408,8 @@ impl Driver<'_> {
 
     // Host operation identities and short row names depend on the
     // declarations in this image. Infer after collecting local acts.
-    pub(super) fn infer_host_wrappers(&mut self) -> Check<()> {
+    pub(super) fn infer_host_wrappers(&mut self, fixed_prefix: bool) -> Check<()> {
+        let schemes = self.lib.schemes();
         for path in self.bundled.host_modules.clone() {
             let root = &self.bundled.loaded[path];
             let mut group = self
@@ -425,7 +426,15 @@ impl Driver<'_> {
                 .cloned()
                 .collect::<Vec<_>>();
             group.sort_by_key(|f| f.body.text_range().start());
-            self.infer_rows(&mut group)?;
+            let cache = match (fixed_prefix, self.bundled.host_modules.as_slice(), path) {
+                (true, ["std::time"], "std::time") => Some(&schemes.time),
+                (true, ["std::time", "std::io::file"], "std::time") => {
+                    Some(&schemes.time_after_path)
+                }
+                (true, ["std::time", "std::io::file"], "std::io::file") => Some(&schemes.file),
+                _ => None,
+            };
+            self.infer_library(&group, cache)?;
         }
         Ok(())
     }
