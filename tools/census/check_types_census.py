@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Run `yulang check --types` over every example we have and tally the outcomes.
+
+Corpora:
+  spec        every ```yulang block in spec/*.md (many are fragments with free names)
+  playground  web/playground/examples/*.yu
+  main__*     .yu programs that ran under yulang2, read from the `main` branch with git show
+              (examples/, tests/yulang/regressions/{runtime,effect,diagnostics},
+              tests/yulang/yulang-adversarial-corpus/)
+  stripped__* the main__* corpora (except diagnostics) with `use` lines and `--`/`---`
+              doc lines removed, to see what lies behind the first failure
+
+Usage: python3 tools/census/check_types_census.py OUTDIR [--bin target/debug/yulang]
+Writes OUTDIR/corpus/, OUTDIR/results.json and OUTDIR/summary.md.
+Only the first diagnostic of each file is visible, because the CLI stops there.
+"""
+import argparse, collections, glob, json, os, re, subprocess
+from concurrent.futures import ThreadPoolExecutor
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MAIN_DIRS = [
+    "examples",
+    "tests/yulang/regressions/runtime",
+    "tests/yulang/regressions/effect",
+    "tests/yulang/regressions/diagnostics",
+    "tests/yulang/yulang-adversarial-corpus",
+]
+STRIP = re.compile(r"^\s*(use |---?( |$))")
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", REPO, *args], capture_output=True, check=True).stdout
+
+
+def extract(out):
+    corpus = os.path.join(out, "corpus")
+    os.makedirs(corpus, exist_ok=True)
+
+    def put(group, name, text):
+        d = os.path.join(corpus, group)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+
+    for md in sorted(glob.glob(os.path.join(REPO, "spec", "*.md"))):
+        lines = open(md).read().split("\n")
+        i = 0
+        while i < len(lines):
+            if lines[i].strip() == "```yulang":
+                j, buf = i + 1, []
+                while j < len(lines) and lines[j].strip() != "```":
+                    buf.append(lines[j])
+                    j += 1
+                base = os.path.basename(md)[:-3]
+                put("spec", f"{base}__L{i + 1}.yu", "\n".join(buf) + "\n")
+                i = j
+            i += 1
+    for f in sorted(glob.glob(os.path.join(REPO, "web", "playground", "examples", "*.yu"))):
+        put("playground", os.path.basename(f), open(f).read())
+    for d in MAIN_DIRS:
+        tag = d.replace("/", "_")
+        for p in git("ls-tree", "-r", "--name-only", "main", "--", d).decode().split():
+            if not p.endswith(".yu"):
+                continue
+            text = git("show", f"main:{p}").decode(errors="replace")
+            name = p[len(d) + 1 :].replace("/", "_")
+            put(f"main__{tag}", name, text)
+            if "diagnostics" not in d:
+                kept = "".join(l for l in text.splitlines(True) if not STRIP.match(l))
+                put(f"stripped__{tag}", name, kept)
+    return corpus
+
+
+def run_one(binary, path):
+    try:
+        p = subprocess.run([binary, "check", "--types", path], capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return dict(file=path, status="timeout", cause="timeout")
+    r = dict(file=path, rc=p.returncode, out=p.stdout, err=p.stderr.strip()[-2000:])
+    if p.returncode == 0:
+        lines = [l for l in p.stdout.splitlines() if l.strip()]
+        r["ellipsis"] = [l for l in lines if l.rstrip().endswith("…")]
+        r["status"] = "ok_ellipsis" if r["ellipsis"] else "ok"
+        r["cause"] = r["status"]
+        return r
+    if "panicked" in p.stderr:
+        r["status"], r["cause"] = "panic", "panic"
+        return r
+    last = p.stderr.strip().splitlines()[-1] if p.stderr.strip() else ""
+    m = re.search(r":(\d+)\.\.(\d+): (.*)$", last)
+    r["status"] = "error"
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        r["cause"] = m.group(3)
+        r["snippet"] = open(path, "rb").read()[a:b].decode(errors="replace")[:80]
+    else:
+        r["cause"] = last[:200] or "unknown"
+    if r["cause"].startswith("ModuleLoad"):
+        r["cause"] = "ModuleLoad"
+    return r
+
+
+def family(cause):
+    return re.sub(r"\(.*", "(..)", cause)
+
+
+def summarize(res, out):
+    def group(r):
+        return os.path.relpath(r["file"], os.path.join(out, "corpus")).split(os.sep)[0]
+
+    rows = ["# check --types census", "", "| corpus | files | ok | ok with … | errors by family |", "|---|---|---|---|---|"]
+    by = collections.defaultdict(list)
+    for r in res:
+        by[group(r)].append(r)
+    for g in sorted(by):
+        rs = by[g]
+        fam = collections.Counter(family(r["cause"]) for r in rs if r["status"] not in ("ok", "ok_ellipsis"))
+        rows.append(
+            f"| {g} | {len(rs)} | {sum(r['status'] == 'ok' for r in rs)} | "
+            f"{sum(r['status'] == 'ok_ellipsis' for r in rs)} | "
+            + ", ".join(f"{k} {n}" for k, n in fam.most_common())
+            + " |"
+        )
+    rows += ["", "## Causes with examples", ""]
+    for g in sorted(by):
+        rows += [f"### {g}", ""]
+        c = collections.Counter(r["cause"] for r in by[g])
+        for cause, n in c.most_common():
+            ex = [r for r in by[g] if r["cause"] == cause][:3]
+            shown = "; ".join(
+                f"`{os.path.basename(e['file'])}`" + (f" at `{e['snippet'][:40]!r}`" if e.get("snippet") else "")
+                for e in ex
+            )
+            rows.append(f"- {n} × `{cause}` — {shown}")
+        rows.append("")
+    open(os.path.join(out, "summary.md"), "w").write("\n".join(rows) + "\n")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out")
+    ap.add_argument("--bin", default=os.path.join(REPO, "target", "debug", "yulang"))
+    a = ap.parse_args()
+    out = os.path.abspath(a.out)
+    corpus = extract(out)
+    files = sorted(glob.glob(os.path.join(corpus, "*", "*.yu")))
+    with ThreadPoolExecutor(8) as ex:
+        res = list(ex.map(lambda f: run_one(a.bin, f), files))
+    json.dump(res, open(os.path.join(out, "results.json"), "w"), ensure_ascii=False, indent=1)
+    summarize(res, out)
+    print(f"{len(res)} files -> {out}/summary.md")
+
+
+if __name__ == "__main__":
+    main()
