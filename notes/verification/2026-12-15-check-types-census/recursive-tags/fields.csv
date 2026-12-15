@@ -1,0 +1,4 @@
+owner,prior,answer
+enum,false,1
+struct,false,1
+struct,true,2
