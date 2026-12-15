@@ -3,28 +3,56 @@
 use super::*;
 use crate::inference::{Instantiation, ValuePrefix};
 
+/// A single spine even for parentheses around an intermediate call.
+/// No arguments are executed while establishing the value restriction.
+pub(in super::super) struct Application {
+    pub head: Node,
+    pub arguments: Vec<Node>,
+}
+
+impl Application {
+    pub(in super::super) fn read(body: &Node) -> Option<Self> {
+        let mut chain = body.clone();
+        let mut arguments = Vec::new();
+        loop {
+            let head = chain.first_child()?;
+            let mut part = chain.last_child()?;
+            while part != head {
+                let previous = part.prev_sibling()?;
+                arguments.push(part);
+                part = previous;
+            }
+            if head.kind() != K::ParenthesizedExpression {
+                arguments.reverse();
+                return Some(Self { head, arguments });
+            }
+            if !tokens(&head).map(|t| t.kind()).eq([K::LParen, K::RParen]) {
+                return None;
+            }
+            chain = one(&head, K::OperatorChain).ok()?;
+        }
+    }
+}
+
 impl Driver<'_> {
     pub(in super::super) fn application_mode(&self, env: &Env, body: &Node) -> Instantiation {
-        self.stages(env, body).unwrap_or(Instantiation::Shared)
+        let Some(call) = Application::read(body) else {
+            return Instantiation::Shared;
+        };
+        let scope = Values {
+            driver: self,
+            is_bound: &|name| !matches!(env.get(name), Some(Data::Computation(_))),
+            named: &|name, head| {
+                let value = env
+                    .get(name)
+                    .or_else(|| self.lookup_global(env, name, head).ok().flatten())?;
+                self.remaining_prefix(value).map(|p| (p, 0))
+            },
+        };
+        scope.classify(&call).unwrap_or(Instantiation::Shared)
     }
 
-    fn stages(&self, env: &Env, body: &Node) -> Option<Instantiation> {
-        let chain = super::super::super::expressions::strip(body).ok()?;
-        let mut parts = chain.children();
-        let head = parts.next()?;
-        let is_bound = |name: &str| !matches!(env.get(name), Some(Data::Computation(_)));
-        let callee = match head.kind() {
-            K::IdentifierExpression => {
-                let id = identifier(&head).ok()?;
-                env.get(&id)
-                    .or_else(|| self.lookup_global(env, &id, &head).ok().flatten())?
-            }
-            K::ParenthesizedExpression => {
-                let literal = one(&one(&head, K::OperatorChain).ok()?, K::LambdaExpression).ok()?;
-                return self.parameter_stages(lambda_prefix(&literal, 0), 0, parts, is_bound);
-            }
-            _ => return None,
-        };
+    pub(in super::super) fn remaining_prefix(&self, callee: &Data) -> Option<ValuePrefix> {
         let mut origin = callee;
         while let Data::Restricted(key, value) = origin {
             if self.weak.mode(*key) == Instantiation::Shared {
@@ -45,36 +73,56 @@ impl Driver<'_> {
                 &spec.definition.as_ref()?.params[start..]
             }
             Data::Lambda(_, node, start) => {
-                return self.parameter_stages(lambda_prefix(node, *start), 0, parts, is_bound);
+                return Some(lambda_prefix(node, *start));
             }
             _ => return None,
         };
-        self.parameter_stages(value_prefix(params), 0, parts, is_bound)
+        Some(value_prefix(params))
+    }
+}
+
+// A declaration supplies its original stages. A local alias also
+// records how many of those stages have already bound arguments.
+type Named<'a> = dyn Fn(&str, &Node) -> Option<(ValuePrefix, usize)> + 'a;
+
+pub(in super::super) struct Values<'a, 'lib> {
+    pub driver: &'a Driver<'lib>,
+    pub is_bound: &'a dyn Fn(&str) -> bool,
+    pub named: &'a Named<'a>,
+}
+
+impl Values<'_, '_> {
+    pub(in super::super) fn classify(&self, call: &Application) -> Option<Instantiation> {
+        let (prefix, supplied) = match call.head.kind() {
+            K::IdentifierExpression => (self.named)(&identifier(&call.head).ok()?, &call.head)?,
+            K::LambdaExpression => (lambda_prefix(&call.head, 0), 0),
+            _ => return None,
+        };
+        self.apply(prefix, supplied, &call.arguments)
     }
 
-    pub(in super::super) fn parameter_stages(
+    pub(in super::super) fn apply(
         &self,
         prefix: ValuePrefix,
         mut supplied: usize,
-        parts: impl Iterator<Item = Node>,
-        is_bound: impl Fn(&str) -> bool,
+        arguments: &[Node],
     ) -> Option<Instantiation> {
         let mut values = true;
-        for tail in parts {
+        for tail in arguments {
             match tail.kind() {
                 K::MlArgument | K::ColonApplicationTail => {
-                    values &= is_value(&single(&tail).ok()?, &is_bound);
+                    values &= self.is_value(&single(tail).ok()?);
                     supplied += 1;
                 }
                 K::CallTail => {
-                    let args = apply::Arguments::read(&tail).ok()?;
+                    let args = apply::Arguments::read(tail).ok()?;
                     supplied += usize::from(
                         args.named_end > 0
                             || args.items.is_empty()
-                            || self.call_plans.get(&tail) == Some(&true),
+                            || self.driver.call_plans.get(tail) == Some(&true),
                     );
                     for (name, arg) in args.items {
-                        values &= is_value(&arg, &is_bound);
+                        values &= self.is_value(&arg);
                         supplied += usize::from(name.is_none());
                     }
                 }
@@ -104,21 +152,27 @@ pub(in super::super) fn lambda_prefix(node: &Node, start: usize) -> ValuePrefix 
     }))
 }
 
-fn is_value(node: &Node, is_bound: &impl Fn(&str) -> bool) -> bool {
-    match node.kind() {
-        K::OperatorChain | K::MlArgument => single(node).is_ok_and(|n| is_value(&n, is_bound)),
-        K::LambdaExpression | K::IntegerLiteral | K::FloatLiteral => true,
-        K::IdentifierExpression => {
-            tokens(node).all(|t| t.kind() != K::SigilIdentifier)
-                && identifier(node).is_ok_and(|id| is_bound(&id))
+impl Values<'_, '_> {
+    fn is_value(&self, node: &Node) -> bool {
+        match node.kind() {
+            K::OperatorChain if node.children().nth(1).is_some() => {
+                Application::read(node).and_then(|call| self.classify(&call))
+                    == Some(Instantiation::Fresh)
+            }
+            K::OperatorChain | K::MlArgument => single(node).is_ok_and(|n| self.is_value(&n)),
+            K::LambdaExpression | K::IntegerLiteral | K::FloatLiteral => true,
+            K::IdentifierExpression => {
+                tokens(node).all(|t| t.kind() != K::SigilIdentifier)
+                    && identifier(node).is_ok_and(|id| (self.is_bound)(&id))
+            }
+            K::StringLiteral => !node.children().any(|n| n.kind() == K::StringInterpolation),
+            K::ParenthesizedExpression => node.children().all(|c| self.is_value(&c)),
+            K::ListExpression => node.first_child().is_none(),
+            K::BracedStatementBlockExpression if product::record_literal(node) => node
+                .children()
+                .filter(|n| n.kind() != K::BlockStatementSeparator)
+                .all(|s| product::entry(&s).is_ok_and(|(_, rhs)| self.is_value(&rhs))),
+            _ => false,
         }
-        K::StringLiteral => !node.children().any(|n| n.kind() == K::StringInterpolation),
-        K::ParenthesizedExpression => node.children().all(|c| is_value(&c, is_bound)),
-        K::ListExpression => node.first_child().is_none(),
-        K::BracedStatementBlockExpression if product::record_literal(node) => node
-            .children()
-            .filter(|n| n.kind() != K::BlockStatementSeparator)
-            .all(|s| product::entry(&s).is_ok_and(|(_, rhs)| is_value(&rhs, is_bound))),
-        _ => false,
     }
 }

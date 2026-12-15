@@ -123,6 +123,8 @@ fn waiting_for_a_parameter_is_not_the_same_as_returning_a_function() {
     for value in [
         "keep 1",
         "keep(1)",
+        "((keep) 1)",
+        "keep (keep 1)",
         "keep []",
         "keep (\\x -> x)",
         "(\\x y -> y) 1",
@@ -132,7 +134,14 @@ fn waiting_for_a_parameter_is_not_the_same_as_returning_a_function() {
             ["43"]
         );
     }
-    for calc in ["keep (0+1)", "keep [1]", "id id", "done 1", "init {}"] {
+    for calc in [
+        "keep (0+1)",
+        "keep [1]",
+        "keep (id id)",
+        "id id",
+        "done 1",
+        "init {}",
+    ] {
         conflict(&format!(
             "my keep x y=y\nmy id x=x\nmy done x=\\y -> y\nmy init {{a=1}} x=x\nmy p={calc}\n{calls}"
         ));
@@ -153,6 +162,9 @@ fn local_partial_aliases_reopen_only_the_remaining_parameters() {
     for binding in [
         "my p=keep 1",
         "my p=keep(1)",
+        "my p=(keep) 1",
+        "my p=keep (keep 1)",
+        "my p=(more 1) true",
         "my p=keep x",
         "my p=\\t -> t",
         "my p=(\\u v -> v) 1",
@@ -165,6 +177,7 @@ fn local_partial_aliases_reopen_only_the_remaining_parameters() {
     for binding in [
         "my p=keep (1+2)",
         "my p=keep [1]",
+        "my p=keep (id id)",
         "my p=id id",
         "my w=id id\n    my p=ap w",
         "my w=id id\n    my p=\\v -> w v",

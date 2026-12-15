@@ -22,17 +22,28 @@ def valuePrefix : List Bool → Nat
   | true :: y :: ys => 1 + valuePrefix (y :: ys)
   | _ => 0
 
-private def supplied : RecursiveEffects.Expr Key Key (Fin n) → Option Nat
-  | .app f x => if x.isValue then (supplied f).map Nat.succ else none
-  | .var _ | .lam _ => some 0
-  | _ => none
+/-- Metadata from the resolved declaration at each head. Application
+preserves the independent declaration of a partial used as its argument. -/
+inductive Stages where
+  | head (flags : List Bool)
+  | apply (function argument : Stages)
 
-def nonexpansive (stages : List Bool) (e : RecursiveEffects.Expr Key Key (Fin n)) : Bool :=
-  e.isValue || (supplied e).any (· ≤ valuePrefix stages)
+-- Some 0 means a value that cannot bind another argument without a
+-- computation. None is a computation, including a saturated call.
+private def remaining : RecursiveEffects.Expr Key Key (Fin n) → Stages → Option Nat
+  | .app f x, .apply hf hx => do
+      let .succ rest ← remaining f hf | none
+      let _ ← remaining x hx
+      return rest
+  | .var _, .head stages | .lam _, .head stages => some (valuePrefix stages)
+  | e, _ => if e.isValue then some 0 else none
+
+def nonexpansive (stages : Stages) (e : RecursiveEffects.Expr Key Key (Fin n)) : Bool :=
+  (remaining e stages).isSome
 
 inductive Block (n : Nat) (Key Atom : Type) : List Shape → Shape → Type where
   | last : Expr n Key Atom Γ s → Block n Key Atom Γ s
-  | bind : List Bool → Expr n Key Atom Γ a → Block n Key Atom (a :: Γ) s → Block n Key Atom Γ s
+  | bind : Stages → Expr n Key Atom Γ a → Block n Key Atom (a :: Γ) s → Block n Key Atom Γ s
 
 variable {Γ : List Shape} {s : Shape}
 
@@ -180,14 +191,19 @@ theorem sound (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s)
           exact ⟨h.1.1, fun answer => ih (resume answer) ⟨h.1.2 answer, h.2 answer⟩⟩
 
 -- The same arrow result does not justify crossing a default or a body.
-example : nonexpansive [true, true]
+example : nonexpansive (.apply (.head [true, true]) (.head []))
     (.app (.var 0) (.lit .unit) : RecursiveEffects.Expr Nat Nat (Fin 1)) = true := rfl
-example : nonexpansive [false, true]
+example : nonexpansive (.apply (.head [false, true]) (.head []))
     (.app (.var 0) (.lit .unit) : RecursiveEffects.Expr Nat Nat (Fin 1)) = false := rfl
-example : nonexpansive [true]
+example : nonexpansive (.apply (.head [true]) (.head []))
     (.app (.var 0) (.var 0) : RecursiveEffects.Expr Nat Nat (Fin 1)) = false := rfl
-example : nonexpansive [true, true]
+example : nonexpansive (.apply (.head [true, true]) (.head []))
     (.app (.var 0) (.request 0 (.lit .unit)) : RecursiveEffects.Expr Nat Nat (Fin 1)) = false := rfl
+
+example : nonexpansive (.apply (.head [true, true]) (.apply (.head [true, true]) (.head [])))
+    (.app (.var 0) (.app (.var 0) (.lit .unit)) : RecursiveEffects.Expr Nat Nat (Fin 1)) = true := rfl
+example : nonexpansive (.apply (.head [true, true]) (.apply (.head [true]) (.head [])))
+    (.app (.var 0) (.app (.var 1) (.var 1)) : RecursiveEffects.Expr Nat Nat (Fin 1)) = false := rfl
 
 -- A single saved (λ _ y => y) unit admits every identity instance,
 -- including an arbitrary signed row on the remaining argument.

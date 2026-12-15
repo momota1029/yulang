@@ -9,56 +9,63 @@ impl Source<'_, '_> {
     pub(super) fn local_template(
         &mut self,
         rhs: &Node,
-    ) -> Option<(Rc<stored::Local>, impl Iterator<Item = Node> + use<>)> {
-        let chain = super::super::super::super::expressions::strip(rhs).ok()?;
-        let mut args = chain.children();
-        let name = args.next()?;
-        let literal = match name.kind() {
-            K::LambdaExpression => Some(name.clone()),
-            K::ParenthesizedExpression => {
-                Some(one(&one(&name, K::OperatorChain).ok()?, K::LambdaExpression).ok()?)
+    ) -> Option<(Rc<stored::Local>, std::vec::IntoIter<Node>)> {
+        use bindings::values::{Application, Values, lambda_prefix, value_prefix};
+        let call = Application::read(rhs)?;
+        let scope = Values {
+            driver: self.d,
+            is_bound: &|name| {
+                !self
+                    .params
+                    .get(name)
+                    .is_some_and(|p| self.g.computations.contains_key(p))
+            },
+            named: &|key, head| {
+                if let Some(i) = self.params.get(key) {
+                    let local = self.g.locals.get(i)?;
+                    Some((local.prefix, local.applied))
+                } else {
+                    let value = self.d.global_at(self.position, key, head).ok()??;
+                    Some((self.d.remaining_prefix(value)?, 0))
+                }
+            },
+        };
+        let fresh = |prefix, applied| {
+            (scope.apply(prefix, applied, &call.arguments)? == Instantiation::Fresh).then_some(())
+        };
+        let name = call.head;
+        let template = match name.kind() {
+            K::LambdaExpression => {
+                let prefix = lambda_prefix(&name, 0);
+                fresh(prefix, 0)?;
+                Rc::new(self.lambda_template(&name, prefix)?)
             }
-            K::IdentifierExpression => None,
+            K::IdentifierExpression => {
+                let key = identifier(&name).ok()?;
+                if let Some(i) = self.params.get(&key) {
+                    let local = self.g.locals.get(i)?;
+                    fresh(local.prefix, local.applied)?;
+                    local.clone()
+                } else {
+                    let value = self.d.global_at(self.position, &key, &name).ok()??;
+                    let (scheme, prefix) = if let Some(s) = self.d.stored.binding(value) {
+                        (s.clone(), self.d.remaining_prefix(value)?)
+                    } else {
+                        let def = value.row_definition()?;
+                        (def.inferred.get()?.clone(), value_prefix(&def.params))
+                    };
+                    fresh(prefix, 0)?;
+                    Rc::new(stored::Local {
+                        scheme,
+                        arguments: Vec::new(),
+                        prefix,
+                        applied: 0,
+                    })
+                }
+            }
             _ => return None,
         };
-        let stages = || chain.children().skip(1);
-        let template = if let Some(node) = literal {
-            let prefix = bindings::values::lambda_prefix(&node, 0);
-            self.fresh_prefix(prefix, 0, stages())?;
-            Rc::new(self.lambda_template(&node, prefix)?)
-        } else {
-            let key = identifier(&name).ok()?;
-            let template = if let Some(i) = self.params.get(&key) {
-                self.g.locals.get(i)?.clone()
-            } else {
-                let value = self.d.global_at(self.position, &key, &name).ok()??;
-                let def = value.row_definition()?;
-                Rc::new(stored::Local {
-                    scheme: def.inferred.get()?.clone(),
-                    arguments: Vec::new(),
-                    prefix: bindings::values::value_prefix(&def.params),
-                    applied: 0,
-                })
-            };
-            self.fresh_prefix(template.prefix, template.applied, stages())?;
-            template
-        };
-        Some((template, args))
-    }
-
-    fn fresh_prefix(
-        &self,
-        prefix: ValuePrefix,
-        supplied: usize,
-        args: impl Iterator<Item = Node>,
-    ) -> Option<()> {
-        let mode = self.d.parameter_stages(prefix, supplied, args, |name| {
-            !self
-                .params
-                .get(name)
-                .is_some_and(|p| self.g.computations.contains_key(p))
-        })?;
-        (mode == Instantiation::Fresh).then_some(())
+        Some((template, call.arguments.into_iter()))
     }
 
     // Lambda lift lexical values into inputs of the same scheme used
