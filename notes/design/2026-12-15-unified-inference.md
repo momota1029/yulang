@@ -1958,3 +1958,39 @@ Rust は型構成子の引数列をスキームに保存し、辞書を選んだ
 実装本体が読む前に構築位置へ伝える。固定済みの `list int` に対する
 `list float` の要求は拒否する。核では `meaning` がこの具体化済みの型に
 意味を与える。リストの中心の決定や数値変換の実装との対応は未証明。
+
+### §6 追補　一つの辞書に属する複数の method（2026-12-16）
+
+[§6.1](../../spec/06-roles.md) の複数の method が同じ関連型を返し、
+それぞれが固定の行（純粋を含む）または辞書の関連行を使う場合を扱う。
+引数は method ごとに違ってよい。例えば同じ `'format` を使う
+`render_text 'format` と `render_paragraph 'format repr` では、
+受け手と `'format` から一つの辞書を選び、後者の引数と両方の結果に
+同じ `repr` を代入する。
+
+[MemberDeclarations](../../lean/Yulang/MemberDeclarations.lean) の
+`Bundle` は 2 個以上の署名を持つ。単一の method は従来の関数のまま扱う。
+[DictionaryParameters](../../lean/Yulang/DictionaryParameters.lean) の
+`bodyOf` は全本体を名前で引いて宣言順に内部レコードを組み立てる。
+`layoutOf` と `methodType` は同じ順序の配置と積型を作る。
+`where` の各要求に環境の位置が一つあり、すべての method は同じ前提を参照する。
+実装の検査、利用側の制約生成、具体化した辞書のリンクに
+`QualifiedExecution.infer` と `run` を共通に使う。
+
+[MemberAssembly](../../lean/Yulang/MemberAssembly.lean) の `source_at` は
+field 選択が指す本体と、その名前で定義された本体の一致を示す。
+[LinkedMembers](../../lean/Yulang/LinkedMembers.lean) の `declarations` は、
+推論に成功すれば未使用の impl も含めて本体の名前に過不足や重複がなく、
+任意の並べ替えで同じプログラムを検査することを示す。`Members.sound` は
+§6 の前提の下で利用側の `SafePrefix` と、各展開深さで到達可能な各辞書の
+**一つの値**から全 method を選択できることを導く。選択には実際の
+`FieldInference.slot` と `Slot.emit` を使い、得られる各関数は
+`PartialEvaluation.Good` を満たす。正しい引数を渡すと対応する行と結果型を守る。
+[MemberCalls](../../lean/Yulang/MemberCalls.lean) では、2 つの method を続けて呼ぶ
+同じ推論結果について、純粋な解と要求を出す解が存在し、後者で要求を
+結果行から除けないことを示す。
+
+この拡張で、辞書ごとに method が一つという制限を外した。複数の異なる
+関連型・関連行を同時に投影する場合、自由な行変数、既定の実装の補完、
+未使用の impl の全代入での充足、受け手から要求とその変数番号を生成する処理は
+対象に含めていない。内部のレコード所有者と宣言の配置は入力である。

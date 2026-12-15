@@ -1,4 +1,4 @@
-import Yulang.RecursiveExecution
+import Yulang.MemberDeclarations
 
 /-! A qualified program has ordinary, hidden method parameters. Their
 layouts are fixed at definition time. Their types, including latent rows,
@@ -21,26 +21,6 @@ variable {n : Nat} {Key Atom α : Type}
 The rightmost slots belong to the surrounding computation. -/
 abbrev Slots (α : Type) := Goal ⊕ Nat ⊕ α
 
-/-- A nominal method argument has one position for the second role
-input. The other positions refer to the associated value of this same
-dictionary. They may occur on either side of the input. -/
-structure Command where
-  shell : Nat
-  before : Nat
-  after : Nat
-
-def Command.pack (w : Command) (key answer : Roles.Term) : Roles.Term :=
-  .app w.shell (List.replicate w.before answer ++ key :: List.replicate w.after answer)
-
-def Command.key (w : Command) : Roles.Term → Option Roles.Term
-  | .app head args =>
-    if head = w.shell ∧ args.length = w.before + (w.after + 1) then args[w.before]? else none
-  | .var _ => none
-
-theorem Command.key_pack (w : Command) (k answer : Roles.Term) :
-    w.key (w.pack k answer) = some k := by
-  simp [key, pack]
-
 structure Decls (n : Nat) (Key Atom : Type) where
   core : RecursiveExecution.Decls n Key Atom
   library : Roles.AssocEnv
@@ -54,6 +34,10 @@ structure Decls (n : Nat) (Key Atom : Type) where
   latent row belongs to its arrow, not to the lookup or the receiver. -/
   arguments : Nat → List (CoreType n Key) := fun _ => []
   command : Nat → Option Command := fun _ => none
+  /-- A multi-method declaration replaces the single closure with an
+  ordered record. Its owner is a resolved, internal record identity. -/
+  bundle : Nat → Option (Bundle n Key) := fun _ => none
+  members : Impl → List (Nat × FieldInference.Term n Key Atom) := fun _ => []
 
 structure Assignment (n : Nat) (Key α : Type) where
   outer : α → CoreComp n Key
@@ -83,17 +67,28 @@ theorem decreasing : Roles.WellFormed (scope δ σ).cores :=
 theorem scope_valid (valid : ValidDecls δ) : Roles.AssocWellFormed (scope δ σ) δ.core.roles.roles :=
   fun i h => valid.2 i (List.mem_filter.mp h).1
 
-def formals (g : Goal) : List Roles.Term :=
-  match g.args, δ.command g.role with
-  | [receiver, key], some w => [receiver, w.pack key (σ.output g)]
-  | args, _ => args
+def layoutOf (role : Nat) :=
+  match δ.bundle role with
+  | none => δ.layout role
+  | some b => b.layout
+
+def bodyOf (i : Impl) : Option (Program n Key Atom) :=
+  match δ.bundle i.role with
+  | none => δ.body i
+  | some b => b.assemble δ.core (δ.members i)
 
 def methodType (g : Goal) : CoreType n Key :=
-  let result := (δ.arguments g.role).foldr (fun arg rest =>
-    pureType (.arrow arg InfiniteRowHygiene.emptyRow rest.1 rest.2))
-    (δ.meaning (σ.output g), σ.row g)
-  ((formals δ σ g).foldr (fun arg rest => pureType (.arrow (δ.meaning arg)
-    InfiniteRowHygiene.emptyRow rest.1 rest.2)) result).1
+  match δ.bundle g.role with
+  | none => arrowType δ.meaning g (σ.output g) (σ.row g)
+      (δ.command g.role) (δ.arguments g.role)
+  | some b => b.typeOf δ.meaning g (σ.output g) (σ.row g)
+
+theorem single_of_arrow (role : Nat) (a b : OperationalTyping.Shape)
+    (h : (layoutOf δ role).shape = .arrow a b) : δ.bundle role = none := by
+  unfold layoutOf at h
+  split at h
+  · assumption
+  · contradiction
 
 def assign (θ : Subst) : Slots α → CoreComp n Key
   | .inl goal => pureType (methodType δ σ (goal.subst θ))
@@ -101,7 +96,7 @@ def assign (θ : Subst) : Slots α → CoreComp n Key
   | .inr (.inr v) => σ.outer v
 
 def extend (qs : List Goal) (Γ : List Layout) : List Layout :=
-  qs.map (fun q => δ.layout q.role) ++ Γ
+  qs.map (fun q => layoutOf δ q.role) ++ Γ
 
 def context (qs : List Goal) (ctx : Ctx n Key (Nat ⊕ α)) : Ctx n Key (Slots α) :=
   qs.map (fun q => Scheme.mono (.pure (.var (.inl q)))) ++ ctx.rename Sum.inr
@@ -115,7 +110,7 @@ theorem protocol_eq (p : Protocol Key Atom α) (θ : Subst) :
   congr 1 <;> funext k <;> exact Inference.TyTerm.eval_rename (Model n Key) (assign δ σ θ)
     (fun x => .inr (.inr x)) _
 
-abbrev Cache := (g : Goal) → Option (Result n Key Atom (δ.layout g.role).shape)
+abbrev Cache := (g : Goal) → Option (Result n Key Atom (layoutOf δ g.role).shape)
 
 def supply {Γ : List Layout} (cache : Cache δ) (θ : Subst)
     (env : Env (Result n Key Atom) (shapes Γ)) :
@@ -157,10 +152,10 @@ abbrev Catalog (α : Type) := (i : Impl) → Option (Entry (α := α) δ i)
 /-- Only the method's own where parameters are in scope. Elaborate
 each declaration once, before substituting any caller's goal. -/
 def compile (i : Impl) : Option (Entry (α := α) δ i) := do
-  let src ← (δ.body i).map ULift.up
+  let src ← (bodyOf δ i).map ULift.up
   let out ← RecursiveExecution.infer δ.core (liftProtocol p)
     (extend δ i.constraints []) (context i.constraints []) src.down
-  if out.layout = δ.layout i.role then some out else none
+  if out.layout = layoutOf δ i.role then some out else none
 
 def prepare : List Impl → Option (Catalog δ α)
   | [] => some (fun _ => none)
@@ -171,9 +166,9 @@ def prepare : List Impl → Option (Catalog δ α)
 
 theorem prepared {is : List Impl} {cat : Catalog δ α} (ok : prepare δ p is = some cat)
     (i : Impl) (mem : i ∈ is) :
-    ∃ src out, cat i = some out ∧ δ.body i = some src ∧
+    ∃ src out, cat i = some out ∧ bodyOf δ i = some src ∧
       RecursiveExecution.infer δ.core (liftProtocol p) (extend δ i.constraints [])
-        (context i.constraints []) src = some out ∧ out.layout = δ.layout i.role := by
+        (context i.constraints []) src = some out ∧ out.layout = layoutOf δ i.role := by
   induction is generalizing cat with
   | nil => cases mem
   | cons j js ih =>

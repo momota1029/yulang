@@ -43,7 +43,7 @@ private theorem linked_pair [DecidableEq Key]
     (r : Roles.Term) (t : CoreType n Key)
     (shape : methodType δ σ g = .arrow (δ.meaning r) emptyRow
       (.arrow t emptyRow (δ.meaning (σ.output g)) (σ.row g)) emptyRow)
-    (a b z : Shape) (layout : (δ.layout g.role).shape = .arrow a (.arrow b z)) (k : Nat) :
+    (a b z : Shape) (layout : (layoutOf δ g.role).shape = .arrow a (.arrow b z)) (k : Nat) :
     ∃ f, instantiate δ σ out.requires out.methods k g = some f ∧
       ∀ (x : Result n Key Atom a), Good (p.eval σ.outer) (pureType (δ.meaning r)) x →
         let partialCall := thenDo (layout ▸ f : Result n Key Atom (.arrow a (.arrow b z)))
@@ -81,7 +81,7 @@ theorem linked_application [DecidableEq Key]
     (g : Roles.Goal) (reach : Reachable δ σ src.requires g)
     (r : Roles.Term) (t : CoreType n Key)
     (receiver : g.args = [r]) (argument : δ.arguments g.role = [t])
-    (a b z : Shape) (layout : (δ.layout g.role).shape = .arrow a (.arrow b z)) (k : Nat) :
+    (a b z : Shape) (layout : (layoutOf δ g.role).shape = .arrow a (.arrow b z)) (k : Nat) :
     ∃ f, instantiate δ σ out.requires out.methods k g = some f ∧
       ∀ (x : Result n Key Atom a), Good (p.eval σ.outer) (pureType (δ.meaning r)) x →
         let partialCall := thenDo (layout ▸ f : Result n Key Atom (.arrow a (.arrow b z)))
@@ -92,7 +92,7 @@ theorem linked_application [DecidableEq Key]
           Good (p.eval σ.outer) (δ.meaning (σ.output g), σ.row g)
             (s := z) (thenDo partialCall (fun fn => fn y)) := by
   apply linked_pair δ p Γ ctx src out σ c valid ok typed g reach r t _ a b z layout k
-  rw [methodType, formals, receiver, argument]
+  simp only [methodType, single_of_arrow δ _ _ _ layout, arrowType, receiver, argument]
   rfl
 
 /-- The command is checked against the selected answer, without
@@ -109,7 +109,7 @@ theorem linked_command [DecidableEq Key]
     (r key : Roles.Term) (w : Command)
     (receiver : g.args = [r, key]) (wrapper : δ.command g.role = some w)
     (argument : δ.arguments g.role = [])
-    (a b z : Shape) (layout : (δ.layout g.role).shape = .arrow a (.arrow b z)) (k : Nat) :
+    (a b z : Shape) (layout : (layoutOf δ g.role).shape = .arrow a (.arrow b z)) (k : Nat) :
     let t := δ.meaning (w.pack key (σ.output g))
     ∃ f, instantiate δ σ out.requires out.methods k g = some f ∧
       ∀ (x : Result n Key Atom a), Good (p.eval σ.outer) (pureType (δ.meaning r)) x →
@@ -122,7 +122,7 @@ theorem linked_command [DecidableEq Key]
             (s := z) (thenDo partialCall (fun fn => fn y)) := by
   apply linked_pair δ p Γ ctx src out σ c valid ok typed g reach r
     (δ.meaning (w.pack key (σ.output g))) _ a b z layout k
-  rw [methodType, formals, receiver, wrapper, argument]
+  simp only [methodType, single_of_arrow δ _ _ _ layout, arrowType, receiver, wrapper, argument]
   rfl
 
 end Yulang.UnifiedInference.QualifiedExecution.MethodArguments

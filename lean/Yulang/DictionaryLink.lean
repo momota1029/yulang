@@ -69,13 +69,13 @@ private theorem singleton {is : List Impl} {g : Goal} {i : Impl}
 
 /-- No missing evidence is interpreted as a cut in the evaluator. -/
 def evaluate [DecidableEq Key] (cat : Catalog δ α) (k : Nat) (cache : Cache δ) (g : Goal) :
-    Option (Result n Key Atom (δ.layout g.role).shape) :=
+    Option (Result n Key Atom (layoutOf δ g.role).shape) :=
   match candidates (scope δ σ).cores g with
   | [i] =>
     match cat i with
     | none => none
     | some out =>
-      if eq : out.layout = δ.layout g.role then
+      if eq : out.layout = layoutOf δ g.role then
         (supply δ cache (premises i g) Env.nil i.constraints).map fun args =>
           cast (congrArg (fun l : FieldInference.Layout => Result n Key Atom l.shape) eq)
             (RecursiveExecution.run k args out.code)
@@ -114,7 +114,7 @@ private theorem step {cat : Catalog δ α}
     unfold schemas at declared
     rw [found] at declared
     cases Option.some.inj declared
-    have same := layout.trans (congrArg δ.layout hit.1)
+    have same := layout.trans (congrArg (layoutOf δ) hit.1)
     have empty : RecursiveExecution.EnvRel (p.eval σ.outer) []
         (assign δ σ (premises i.impl g) ∘ Sum.inr) (Env.nil (F := Result n Key Atom)) :=
       ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, by intro s v; cases v⟩

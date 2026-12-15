@@ -72,10 +72,10 @@ theorem inferred : infer db protocol [] [] src = some compiled := by rfl
 private theorem refl (x : CoreComp 1 Nat) : Comp.le (Model 1 Nat) x x :=
   ⟨.refl _, fun _ => id⟩
 
-private def method (b : Bool) : Expr 1 Nat Nat [] (.arrow .atom .atom) :=
+def method (b : Bool) : Expr 1 Nat Nat [] (.arrow .atom .atom) :=
   .lam (.pure .atom) (if b then .request 7 (.var .here) else .var .here)
 
-private theorem body_solution (b : Bool) (ρ : Slots Empty → CoreComp 1 Nat) :
+theorem body_solution (b : Bool) (ρ : Slots Empty → CoreComp 1 Nat) :
     UnifiedInference.Instance (OperationPackets.compile (liftProtocol protocol) []
       (.last (method b))) ρ (signature b) := by
   apply (compile_exact _ _ _ _ _ [] (RecursiveEffects.EnvRel.nil _ _ _ _)).mpr
