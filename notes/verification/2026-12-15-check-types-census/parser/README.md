@@ -1,5 +1,7 @@
 # 設定の節、parser の捕捉と Y2 正常例の実行
 
+[次回の role・モジュールとテストの検証](../roles/README.md)も参照。
+
 Y3 `04463dd82`、公開型の基準 `301c0cfdf`、Y2 `a58eefc31`。
 [再現手順](../../../../tools/census/runs.md)と[前回](../server/README.md)と同じ原本を使用した。
 [実行方法と制限](../../../../examples/README.md#文字列の照合)も参照。
