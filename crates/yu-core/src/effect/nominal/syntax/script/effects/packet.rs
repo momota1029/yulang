@@ -56,7 +56,7 @@ impl Column {
                 let Data::Range(r) = value else {
                     return Err(mismatch(site));
                 };
-                Ok(d.range_packet(r))
+                Ok(d.range_packet(Rc::unwrap_or_clone(r)))
             }
             ColumnType::Leaf(ty @ Ty::Path(_)) => {
                 Ok(d.typed_port(value, *ty, site)?.data(Some(*ty)))

@@ -318,7 +318,7 @@ impl Driver<'_> {
             } else {
                 end
             };
-            return Ok(Data::Range(flow::Range {
+            return Ok(Data::Range(Rc::new(flow::Range {
                 checked_start: None,
                 edges: Some([
                     flow::Edge::Included,
@@ -331,7 +331,7 @@ impl Driver<'_> {
                 bounded: None,
                 start: self.scalar_input(l, site).int(site)?,
                 end: Some(end),
-            }));
+            })));
         }
         if op == Infix::Eq
             && let (Data::Record(Some(name), _), Data::Record(Some(other), _)) = (&l, &r)
@@ -702,13 +702,13 @@ impl Driver<'_> {
                         }
                         _ => return Err(unsupported(t)),
                     };
-                    Data::Range(flow::Range {
+                    Data::Range(Rc::new(flow::Range {
                         checked_start: None,
                         edges: Some([first, flow::Edge::Unbounded]),
                         start,
                         end: None,
                         bounded: None,
-                    })
+                    }))
                 }
                 K::FieldTail => {
                     let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {

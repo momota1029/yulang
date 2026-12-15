@@ -199,13 +199,13 @@ impl Driver<'_> {
         };
         let (left, start) = bound(first, true)?;
         let (right, end) = bound(last, false)?;
-        Ok(Data::Range(Range {
+        Ok(Data::Range(Rc::new(Range {
             checked_start: None,
             edges: Some([left, right]),
             start: start.unwrap_or_else(|| Expr::Literal(Value::Num(0.into()))),
             end,
             bounded: None,
-        }))
+        })))
     }
 
     pub(super) fn range_value(&self, r: &Range, site: &Node) -> Check<Data> {
@@ -446,7 +446,7 @@ impl Driver<'_> {
             return self.close(label, Data::unit(), site);
         }
         let (range, sequence) = match self.list_input(source) {
-            Data::Range(range) => (range, None),
+            Data::Range(range) => (Rc::unwrap_or_clone(range), None),
             src @ (Data::Sequence(_) | Data::Columns(_)) => {
                 let first = match &src {
                     Data::Sequence(xs) => *xs,

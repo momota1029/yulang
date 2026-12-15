@@ -400,7 +400,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             relocate(present, site, map)?;
             relocate(value, site, map)?;
         }
-        Data::Range(r) => relocate_range(r, site, map)?,
+        Data::Range(r) => relocate_range(Rc::make_mut(r), site, map)?,
         Data::Splice(pair) => {
             let (r, insert) = Rc::make_mut(pair);
             relocate_range(r, site, map)?;

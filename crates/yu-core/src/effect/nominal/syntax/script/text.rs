@@ -517,7 +517,7 @@ impl Driver<'_> {
                 let Data::Range(range) = value else {
                     return Err(mismatch(site));
                 };
-                args = self.string_range(args[0], range, site)?;
+                args = self.string_range(args[0], Rc::unwrap_or_clone(range), site)?;
                 break;
             }
             let slot = &mut args[index];

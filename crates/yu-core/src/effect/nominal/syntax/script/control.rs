@@ -297,7 +297,8 @@ impl Driver<'_> {
         if matches!(new, Data::Never(_)) {
             return Ok(new);
         }
-        if let Some(Data::Range(mut range)) = index {
+        if let Some(Data::Range(range)) = index {
+            let mut range = Rc::unwrap_or_clone(range);
             // Capture the arguments once. Each invocation of run supplies
             // its own current string, including for user-defined references.
             let insert = self.scalar_input(new, site).require(Base::Str, site)?;

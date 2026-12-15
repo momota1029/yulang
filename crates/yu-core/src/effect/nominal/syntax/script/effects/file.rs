@@ -63,13 +63,13 @@ impl Driver<'_> {
     // endpoint never limits traversal, even after a multi-shot resumption.
     pub(super) fn range_template(&mut self) -> Data {
         let mut port = |b| Expr::Read(1 + self.transfer_cell(Expr::Literal(Self::filler(b))));
-        Data::Range(flow::Range {
+        Data::Range(Rc::new(flow::Range {
             checked_start: None,
             edges: None,
             start: port(Base::Int),
             bounded: Some(port(Base::Bool)),
             end: Some(port(Base::Int)),
-        })
+        }))
     }
 
     fn range_fields(&mut self, r: flow::Range) -> [Expr; 3] {
@@ -79,14 +79,14 @@ impl Driver<'_> {
     pub(super) fn range_packet(&mut self, r: flow::Range) -> Data {
         let edges = r.edges;
         let [start, flag, end] = self.range_fields(r);
-        Data::Range(flow::Range {
+        Data::Range(Rc::new(flow::Range {
             edges,
             // The VM packet has three fields, matching range_template.
             checked_start: None,
             start,
             bounded: Some(flag),
             end: Some(end),
-        })
+        }))
     }
 
     pub(super) fn path_input(&mut self, value: Data, site: &Node) -> Check<Port> {
@@ -263,7 +263,7 @@ impl Driver<'_> {
                         .slot()
                         .ok_or_else(|| mismatch(site))?,
                 );
-                for field in self.range_fields(r.clone()) {
+                for field in self.range_fields((**r).clone()) {
                     fields.push(self.slot(field));
                 }
                 0

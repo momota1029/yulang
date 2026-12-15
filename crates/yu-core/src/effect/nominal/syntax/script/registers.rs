@@ -181,15 +181,15 @@ impl Driver<'_> {
                 let checked_start = edges
                     .is_none()
                     .then(|| select(x.index_start(), y.index_start()));
-                let [a, flag, b] = x.fields();
-                let [c, other, d] = y.fields();
-                Ok(Data::Range(flow::Range {
+                let [a, flag, b] = Rc::unwrap_or_clone(x).fields();
+                let [c, other, d] = Rc::unwrap_or_clone(y).fields();
+                Ok(Data::Range(Rc::new(flow::Range {
                     edges,
                     start: select(a, c),
                     bounded: Some(select(flag, other)),
                     end: Some(select(b, d)),
                     checked_start: checked_start.map(|expr| self.slot(expr)),
-                }))
+                })))
             }
             (Data::Cell(x), Data::Cell(y)) => Ok(self.pick(branch, x, y)),
             (Data::Label(x), Data::Label(y)) if x == y => Ok(Data::Label(x)),

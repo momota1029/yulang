@@ -578,7 +578,8 @@ enum Data {
     Arithmetic(Arithmetic, Rc<Data>, Option<Base>),
     Restricted(usize, Rc<Data>),
     Continuation(Rc<Env>, Node, Node),
-    Range(flow::Range),
+    // Keep the endpoint expressions out of every recursive evaluator frame.
+    Range(Rc<flow::Range>),
     Operation(usize, Node),
     Handler(Rc<effects::Template>, Option<Rc<effects::Bound>>),
     Callback(Rc<effects::Callback>),

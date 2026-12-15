@@ -99,12 +99,16 @@ impl Driver<'_> {
                     self.emit_list(ListOp::Alias(i), Expr::Read(i + 1))
                 }
                 Data::Sequence(i) => i,
-                Data::Range(flow::Range {
-                    start,
-                    end: Some(end),
-                    bounded: None,
-                    ..
-                }) => {
+                Data::Range(range) => {
+                    let flow::Range {
+                        start,
+                        end: Some(end),
+                        bounded: None,
+                        ..
+                    } = Rc::unwrap_or_clone(range)
+                    else {
+                        return Err(unsupported(&item));
+                    };
                     let a = self.slot(start);
                     let b = self.slot(end);
                     self.emit_list(ListOp::Range(a, b), Expr::Read(a + 1))
