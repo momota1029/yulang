@@ -14,6 +14,7 @@ target/debug/yulang run --print-roots examples/10_effect_handler.yu
 target/debug/yulang run examples/07_junction.yu
 target/debug/yulang run examples/11_attached_impl.yu
 target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
+target/debug/yulang run --print-roots examples/effect-hygiene/02_local_sub_handler.yu
 target/debug/yulang run examples/playground/tour.yu
 target/debug/yulang run examples/playground/string-match.yu
 target/debug/yulang run examples/playground/config.yu
@@ -44,6 +45,33 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 ファイル、標準入力、直接指定のうち複数を指定すると実行前にエラーになる。
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
+
+## ファイルを読み、集計と編集を試す
+
+```sh
+target/debug/yulang run examples/config-file-text/config_read.yu
+target/debug/yulang run examples/config-file-text/log_stats.yu
+target/debug/yulang run examples/config-file-text/file_edit.yu
+```
+
+- [設定の読み取り](config-file-text/config_read.yu)はコメントと空行を除き、
+  キーと値の組を出現順に残す。`port` は 8080、コメントと空行は各 2 行になる。
+- [ログ集計](config-file-text/log_stats.yu)は `GET /api` で始まり、
+  応答時間を読み取れた 3 件の合計 120 ms と最大 72 ms を出力する。
+- [ファイル編集](config-file-text/file_edit.yu)は実行のたびに
+  `examples/config-file-text/todo.txt.tmp` を上書きする。
+  元の `todo.txt` をコピーし、各行の最初の `todo:` を `done:` に置き換える。
+
+## 局所の handler が残す行を調べる
+
+```sh
+target/debug/yulang check --types examples/effect-hygiene/02_local_sub_handler.yu
+```
+
+[局所の sub](effect-hygiene/02_local_sub_handler.yu) は同じ `sub::return` を
+整数と文字列に使う。`use_int` は `int`、`use_str` は `str` となり、
+`use_residual` には `() -> [note] int` が付く。最後の組にはこの関数自体が
+入るため、`--print-roots` は `<closure>` と表示し、`note::tell` は起こらない。
 
 ## 呼び出し前に高階関数の型を調べる
 
