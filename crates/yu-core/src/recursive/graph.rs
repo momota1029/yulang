@@ -9,10 +9,20 @@ pub(crate) struct Components {
 
 pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usize>) -> Components {
     let n = edges.len();
-    let mut rev = vec![vec![]; n];
-    for (i, row) in edges.iter().enumerate() {
-        for &j in row {
-            rev[j].push(i);
+    // Count into end offsets, then fill backwards. Each cursor ends
+    // at its row start and the predecessor order stays source-stable.
+    let mut offsets = vec![0usize; n + 1];
+    for &dst in edges.iter().flatten() {
+        offsets[dst] += 1;
+    }
+    for i in 1..=n {
+        offsets[i] += offsets[i - 1];
+    }
+    let mut rev = vec![0; offsets[n]];
+    for (i, row) in edges.iter().enumerate().rev() {
+        for &dst in row {
+            offsets[dst] -= 1;
+            rev[offsets[dst]] = i;
         }
     }
 
@@ -25,13 +35,14 @@ pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usiz
             continue;
         }
         seen[i] = true;
-        dfs.push((i, 0));
+        dfs.push((i, offsets[i]));
         while let Some((v, next)) = dfs.last_mut() {
-            if let Some(&w) = rev[*v].get(*next) {
+            if *next < offsets[*v + 1] {
+                let w = rev[*next];
                 *next += 1;
                 if !seen[w] {
                     seen[w] = true;
-                    dfs.push((w, 0));
+                    dfs.push((w, offsets[w]));
                 }
             } else {
                 order.push(*v);
@@ -64,6 +75,14 @@ pub(crate) fn partition(edges: &[Vec<usize>], pending: impl Iterator<Item = usiz
     }
 
     let mut safe = vec![true; members.len()];
+    let mut pending = pending.peekable();
+    if pending.peek().is_none() {
+        return Components {
+            index,
+            members,
+            safe,
+        };
+    }
     for v in pending {
         safe[index[v]] = false;
     }
