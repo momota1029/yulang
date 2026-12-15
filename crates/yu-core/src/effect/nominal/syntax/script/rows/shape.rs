@@ -61,20 +61,6 @@ impl Classes {
         self.variants.get(&self.parent[i])
     }
 
-    fn children(&self, i: Id) -> impl Iterator<Item = Id> + '_ {
-        self.shape[i]
-            .into_iter()
-            .flat_map(|a| [a.input, a.output])
-            .chain(self.lists.get(&i).copied())
-            .chain(self.variants.get(&i).map(|v| v.1))
-            .chain(
-                self.products
-                    .get(&i)
-                    .into_iter()
-                    .flat_map(|p| p.values().copied()),
-            )
-    }
-
     pub fn close(
         &mut self,
         mut work: VecDeque<(Id, Id)>,
@@ -195,37 +181,112 @@ impl Classes {
     }
 
     fn acyclic(&self) -> Option<()> {
-        // Kahn's algorithm also handles shared function types without
-        // walking all paths in their tree expansion.
-        let mut degree = vec![0; self.len()];
-        for i in 0..self.len() {
-            if self.parent[i] == i {
-                let product = self.products.contains_key(&i);
-                let arrow = self.shape[i].is_some();
-                let list = self.lists.contains_key(&i);
-                if (arrow && product)
-                    || ((arrow || product) && list)
-                    || ((arrow || product || list) && self.variants.contains_key(&i))
-                {
-                    return None;
-                }
-                for k in self.children(i) {
-                    degree[self.parent[k]] += 1;
-                }
+        // unite moves map entries to representatives, but leaves stale
+        // arrows on non-roots. Index each representative only once.
+        let mut nodes = vec![None; self.len()];
+        for (i, arrow) in self.shape.iter().enumerate() {
+            if self.parent[i] == i
+                && let Some(a) = arrow
+            {
+                nodes[i] = Some(Children::Arrow(a.input, a.output));
             }
         }
-        let mut stack: Vec<_> = (0..self.len())
-            .filter(|&i| self.parent[i] == i && degree[i] == 0)
+        for (&i, children) in self
+            .lists
+            .iter()
+            .map(|(i, &k)| (i, Children::One(k)))
+            .chain(self.variants.iter().map(|(i, v)| (i, Children::One(v.1))))
+            .chain(self.products.iter().map(|(i, p)| (i, Children::Fields(p))))
+        {
+            debug_assert_eq!(self.parent[i], i);
+            // Two different heads cannot describe one value skeleton,
+            // even if one of them is an empty product.
+            if nodes[i].replace(children).is_some() {
+                return None;
+            }
+        }
+
+        // Kahn's algorithm counts each occurrence of a shared child.
+        // Scalars have no successors and never need to enter the stack.
+        let mut degree = vec![0usize; self.len()];
+        for node in nodes.iter().flatten() {
+            node.each(|k| degree[self.parent[k]] += 1);
+        }
+        let mut stack: Vec<_> = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| n.as_ref().filter(|_| degree[i] == 0))
             .collect();
-        while let Some(i) = stack.pop() {
-            for k in self.children(i) {
+        while let Some(node) = stack.pop() {
+            node.each(|k| {
                 let j = self.parent[k];
                 degree[j] -= 1;
-                if degree[j] == 0 {
-                    stack.push(j);
+                if degree[j] == 0
+                    && let Some(next) = &nodes[j]
+                {
+                    stack.push(next);
                 }
-            }
+            });
         }
         degree.iter().all(|&n| n == 0).then_some(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Children<'a> {
+    One(Id),
+    Arrow(Id, Id),
+    Fields(&'a Product<Id>),
+}
+
+impl Children<'_> {
+    fn each(self, mut visit: impl FnMut(Id)) {
+        match self {
+            Self::One(k) => visit(k),
+            Self::Arrow(a, b) => {
+                visit(a);
+                visit(b);
+            }
+            Self::Fields(p) => p.values().copied().for_each(visit),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use product::Field;
+
+    #[test]
+    fn shared_children_and_collapsed_cycles_use_the_representative() {
+        // An arrow points twice to a list, which points to a record.
+        // Unify through aliases, leaving the old arrow on a non-root.
+        let arrow = Arrow {
+            input: 1,
+            output: 2,
+            latent: 0,
+        };
+        let mut graph = Classes::new(
+            [Some(arrow), None, None, None, None, None].into_iter(),
+            &[(3, [(Field::Index(0), 4)].into())].into(),
+            &[(2, 3)].into(),
+            &HashMap::new(),
+        );
+        assert_eq!(
+            graph.close([(5, 0), (1, 2)].into(), &BTreeMap::new()),
+            Some(())
+        );
+        assert_eq!(graph.close([(4, 5)].into(), &BTreeMap::new()), None);
+    }
+
+    #[test]
+    fn even_an_empty_product_conflicts_with_a_list() {
+        let mut graph = Classes::new(
+            [None, None, None].into_iter(),
+            &[(0, Product::new())].into(),
+            &[(1, 2)].into(),
+            &HashMap::new(),
+        );
+        assert_eq!(graph.close([(1, 0)].into(), &BTreeMap::new()), None);
     }
 }
