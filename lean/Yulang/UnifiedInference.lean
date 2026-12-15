@@ -1563,41 +1563,311 @@ theorem check_bind_closed {a : Shape} {stages : Stages} {rhs : Expr n Key Atom [
 
 namespace Projection
 
-private def Bound.finite (d : Bound n Key α) (ρ : α → Input n Key) : Input n Key :=
-  (d.ty.eval (SignedStructural.model n Key) ρ, effectAt ρ d.row)
+open InfiniteRowHygiene (Included)
+open RecursiveRows (ofList)
 
-private theorem Bound.finite_exact (d : Bound n Key α) (ρ : α → Input n Key) :
-    decode (d.finite ρ) = d.eval (decode ∘ ρ) :=
-  Prod.ext (ty_eval ρ d.ty) (effect_eval ρ d.row)
+-- Compute on the finite assignment directly. In particular, a signed
+-- weight is not expanded into a chain of unit shifts.
+private def assigned (ρ : α → Input n Key) (a : R n Key (Option α)) : Row n Key :=
+  effectAt ρ (fill .empty a)
 
-/-- A lower-bound plan supplies its own witness. Return it only after
-checking its upper bounds. Failure to construct one leaves the question
-open, e.g. projection via upper bounds need not provide a least result. -/
-def leastResult (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key) : Option (Input n Key) :=
-  match collect scheme rfl with
-  | none => none
+private theorem assigned_exact (ρ : α → Input n Key) (a : R n Key (Option α))
+    (ind : independent a) (x : CoreComp n Key) :
+    RecursiveRows.ofList (assigned ρ a) = rowAt (bindSlot (decode ∘ ρ) x) a :=
+  (effect_eval ρ _).trans (independent_eval a ind _ x)
+
+-- Follow a single use of the result row backwards. Requirements
+-- rejected by a residual are detected by the final check.
+private def demand (ρ : α → Input n Key) (w : Row n Key) :
+    R n Key (Option α) → Option (Row n Key)
+  | .var none => some w
+  | .protect i p a => demand ρ (w.map (release i p)) a
+  | .release i p a => demand ρ (w.map (protect i p)) a
+  | .residual _ a => demand ρ w a
+  | .union a b =>
+    if independent a then demand ρ (w.filter fun o => !decide (o ∈ assigned ρ a)) b
+    else if independent b then demand ρ (w.filter fun o => !decide (o ∈ assigned ρ b)) a
+    else none
+  | _ => some []
+termination_by structural r => r
+
+private abbrev Covered (ρ : α → Input n Key) (w : Row n Key) (r : R n Key (Option α))
+    (x : CoreComp n Key) :=
+  ∀ o ∈ w, rowAt (bindSlot (decode ∘ ρ) x) r o
+
+private theorem without_sibling (ρ : α → Input n Key) (w : Row n Key)
+    (a b : R n Key (Option α)) (ind : independent a) (x : CoreComp n Key) :
+    Covered ρ w (.union a b) x ↔
+    Covered ρ (w.filter fun o => !decide (o ∈ assigned ρ a)) b x := by
+  have eq := assigned_exact ρ a ind x
+  constructor
+  · intro h o m
+    obtain ⟨mem, absent⟩ := List.mem_filter.mp m
+    exact (h o mem).resolve_left (fun e => by
+      have found : o ∈ assigned ρ a := (congrFun eq o).to_iff.mpr e
+      simp [found] at absent)
+  · intro h o m
+    by_cases found : o ∈ assigned ρ a
+    · exact .inl ((congrFun eq o).to_iff.mp found)
+    · exact .inr (h o (List.mem_filter.mpr ⟨m, by simp [found]⟩))
+
+private theorem demand_exact (ρ : α → Input n Key) (w : Row n Key)
+    (r : R n Key (Option α)) (v : Row n Key) (computed : demand ρ w r = some v)
+    (x : CoreComp n Key) (ok : Covered ρ w r x) :
+    Included (RecursiveRows.ofList v) x.2 ∧
+    ∀ y : CoreComp n Key, Included (RecursiveRows.ofList v) y.2 → Covered ρ w r y := by
+  induction r generalizing w with
+  | var i =>
+    cases i with
+    | none =>
+      simp only [demand, Option.some.injEq] at computed
+      subst v
+      exact ⟨ok, fun _ h => h⟩
+    | some =>
+      simp only [demand, Option.some.injEq] at computed
+      subst v
+      exact ⟨(fun _ h => nomatch h), fun _ _ => ok⟩
+  | head | empty =>
+    simp only [demand, Option.some.injEq] at computed
+    subst v
+    exact ⟨(fun _ h => nomatch h), fun _ _ => ok⟩
+  | residual ks a ih =>
+    obtain ⟨lo, restore⟩ := ih w computed (fun o m => (ok o m).1)
+    exact ⟨lo, fun y h o m => ⟨restore y h o m, (ok o m).2⟩⟩
+  | protect i p a ih =>
+    have h : Covered ρ (w.map (release i p)) a x := by
+      intro o m
+      obtain ⟨t, mem, rfl⟩ := List.mem_map.mp m
+      obtain ⟨u, source, rfl⟩ := ok t mem
+      simpa only [release_protect] using source
+    obtain ⟨lo, restore⟩ := ih _ computed h
+    exact ⟨lo, fun y incl o m =>
+      ⟨_, restore y incl _ (List.mem_map.mpr ⟨o, m, rfl⟩), protect_release i p o⟩⟩
+  | release i p a ih =>
+    have h : Covered ρ (w.map (protect i p)) a x := by
+      intro o m
+      obtain ⟨t, mem, rfl⟩ := List.mem_map.mp m
+      obtain ⟨u, source, rfl⟩ := ok t mem
+      simpa only [protect_release] using source
+    obtain ⟨lo, restore⟩ := ih _ computed h
+    exact ⟨lo, fun y incl o m =>
+      ⟨_, restore y incl _ (List.mem_map.mpr ⟨o, m, rfl⟩), release_protect i p o⟩⟩
+  | union a b ia ib =>
+    simp only [demand] at computed
+    split at computed
+    · rename_i ha
+      have e := without_sibling ρ w a b ha
+      obtain ⟨lo, restore⟩ := ib _ computed ((e x).mp ok)
+      exact ⟨lo, fun y h => (e y).mpr (restore y h)⟩
+    split at computed
+    · rename_i hb
+      have e := without_sibling ρ w b a hb
+      obtain ⟨lo, restore⟩ := ia _ computed ((e x).mp (fun o m => (ok o m).symm))
+      exact ⟨lo, fun y h o m => ((e y).mpr (restore y h) o m).symm⟩
+    contradiction
+
+-- A result bound keeps its value syntax and the evaluated effect row.
+-- Nested arrows still refer to the same outer assignment.
+private structure ResultBound (n : Nat) (Key α : Type) where
+  ty : TyTerm α := .bottom
+  row : Row n Key := []
+
+private def ResultBound.input (b : ResultBound n Key α) (ρ : α → Input n Key) : Input n Key :=
+  (b.ty.eval (SignedStructural.model n Key) ρ, b.row)
+
+private def ResultBound.atEnv (b : ResultBound n Key α) (ρ : α → Input n Key) : CoreComp n Key :=
+  (b.ty.eval (Model n Key) (decode ∘ ρ), ofList b.row)
+
+omit [DecidableEq Key] in
+private theorem ResultBound.decode_input (b : ResultBound n Key α) (ρ : α → Input n Key) :
+    decode (b.input ρ) = b.atEnv ρ :=
+  Prod.ext (ty_eval ρ b.ty) rfl
+
+private def ResultBound.join (a b : ResultBound n Key α) : ResultBound n Key α :=
+  ⟨unionTy a.ty b.ty, a.row ++ b.row⟩
+
+omit [DecidableEq Key] in
+private theorem ResultBound.join_exact (a b : ResultBound n Key α) (ρ : α → Input n Key)
+    (x : CoreComp n Key) :
+    Le ((a.join b).atEnv ρ) x ↔ Le (a.atEnv ρ) x ∧ Le (b.atEnv ρ) x := by
+  have types := unionTy_exact a.ty b.ty (decode ∘ ρ) x.1
+  exact ⟨fun h => ⟨⟨(types.mp h.1).1, fun o m => h.2 o (List.mem_append_left _ m)⟩,
+      ⟨(types.mp h.1).2, fun o m => h.2 o (List.mem_append_right _ m)⟩⟩,
+    fun h => ⟨types.mpr ⟨h.1.1, h.2.1⟩,
+      fun o m => (List.mem_append.mp m).elim (h.1.2 o) (h.2.2 o)⟩⟩
+
+-- The finite-assignment form of Plan. Any point between the collected
+-- lower bound and an actual solution still satisfies this obligation.
+private structure AtPlan (ρ : α → Input n Key) (p : F n Key (Option α)) where
+  lower : ResultBound n Key α
+  tighten : ∀ x, Holds (bindSlot (decode ∘ ρ) x) p →
+    Le (lower.atEnv ρ) x ∧ ∀ d : ResultBound n Key α,
+      Le (lower.atEnv ρ) (d.atEnv ρ) → Le (d.atEnv ρ) x →
+      Holds (bindSlot (decode ∘ ρ) (d.atEnv ρ)) p
+
+private def AtPlan.join {ρ : α → Input n Key} {p q : F n Key (Option α)}
+    (a : AtPlan ρ p) (b : AtPlan ρ q) : AtPlan ρ (.and p q) where
+  lower := a.lower.join b.lower
+  tighten x e := by
+    obtain ⟨ha, ea⟩ := a.tighten x e.1
+    obtain ⟨hb, eb⟩ := b.tighten x e.2
+    refine ⟨(ResultBound.join_exact _ _ _ _).mpr ⟨ha, hb⟩, fun d h lo => ?_⟩
+    obtain ⟨da, db⟩ := (ResultBound.join_exact _ _ _ _).mp h
+    exact ⟨ea d da lo, eb d db lo⟩
+
+-- Reuse the symbolic type plan. Assignment of the result row cannot
+-- change the type atom here. Rows of outer variables are retained.
+private def typeAt (ρ : α → Input n Key) (a b : TyTerm (Option α))
+    (ha : rowIndependentTy a) (hb : rowIndependentTy b)
+    (u : Plan (n := n) (Key := Key) (.tyLe a b)) : AtPlan ρ (.tyLe a b) where
+  lower := ⟨u.lower.ty, effectAt ρ u.lower.row⟩
+  tighten x h := by
+    obtain ⟨lo, check⟩ := u.forward _ x h
+    have eq : ResultBound.atEnv ⟨u.lower.ty, effectAt ρ u.lower.row⟩ ρ =
+        u.lower.eval (decode ∘ ρ) := Prod.ext rfl (effect_eval ρ _)
+    rw [eq]
+    refine ⟨lo, fun d hd le => ?_⟩
+    let t : Bound n Key α := ⟨d.ty, u.lower.row⟩
+    have e := u.backward _ t ⟨hd.1, fun _ m => m⟩ (check t ⟨le.1, lo.2⟩)
+    have l := rowIndependentTy_eval a ha (decode ∘ ρ) (t.eval (decode ∘ ρ)) (ofList d.row)
+    have r := rowIndependentTy_eval b hb (decode ∘ ρ) (t.eval (decode ∘ ρ)) (ofList d.row)
+    have eq := congr (congrArg (Model n Key).subTy l) r
+    exact eq.to_iff.mpr e
+
+private def effectAtPlan (ρ : α → Input n Key) (l r : R n Key (Option α)) :
+    Option (AtPlan ρ (.effectLe l r)) :=
+  if fixed : independent r then some {
+    lower := {}
+    tighten := fun x h => by
+      refine ⟨⟨.bottom _, (fun _ m => nomatch m)⟩, fun d _ le o m => ?_⟩
+      have eq := (assigned_exact ρ r fixed x).symm.trans (assigned_exact ρ r fixed (d.atEnv ρ))
+      exact (congrFun eq o).to_iff.mp (h o (row_mono l _ _ _ le.2 o m))
+  }
+  else if fixed : independent l then
+    match found : demand ρ (assigned ρ l) r with
+    | none => none
+    | some v => some {
+        lower := { row := v }
+        tighten := fun x h => by
+          have ok : Covered ρ (assigned ρ l) r x :=
+            fun o m => h o ((congrFun (assigned_exact ρ l fixed x) o).to_iff.mp m)
+          obtain ⟨lo, fillRow⟩ := demand_exact ρ _ r v found x ok
+          exact ⟨⟨.bottom _, lo⟩, fun d hd _ o m =>
+            fillRow _ hd.2 o ((congrFun (assigned_exact ρ l fixed (d.atEnv ρ)) o).to_iff.mpr m)⟩
+      }
+  else match l with
+    | .union a b => do
+      let p ← effectAtPlan ρ a r
+      let q ← effectAtPlan ρ b r
+      let u := p.join q
+      return {
+        lower := u.lower
+        tighten := fun x h => by
+          obtain ⟨lo, t⟩ := u.tighten x ⟨fun o m => h o (.inl m), fun o m => h o (.inr m)⟩
+          exact ⟨lo, fun d hd le o m =>
+            m.elim ((t d hd le).1 o) ((t d hd le).2 o)⟩
+      }
+    | source => match r with
+      | .var none => if h : belowSlot source then some {
+          lower := {}
+          tighten := fun _ _ => ⟨⟨.bottom _, (fun _ m => nomatch m)⟩,
+            fun _ _ _ => belowSlot_exact _ h _ _⟩
+        } else none
+      | _ => none
+termination_by structural l
+
+private def atomAt (ρ : α → Input n Key) :
+    (p : F n Key (Option α)) → Option (AtPlan ρ p)
+  | .tyLe a b =>
+    if h : rowIndependentTy a && rowIndependentTy b then
+      let ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h
+      (atomPlan (n := n) (Key := Key) (.tyLe a b)).map (typeAt ρ a b ha hb)
+    else none
+  | .effectLe l r => effectAtPlan ρ l r
+  | .rowLe a b => do
+    let u ← effectAtPlan ρ (RowInference.fromCoreRow a) (RowInference.fromCoreRow b)
+    return {
+      lower := u.lower
+      tighten := fun x h => by
+        obtain ⟨lo, t⟩ := u.tighten x ((coreRow_exact a b _).mpr h)
+        exact ⟨lo, fun d hd le => (coreRow_exact a b _).mp (t d hd le)⟩
+    }
+  | .top => some {
+      lower := {}
+      tighten := fun _ _ => ⟨⟨.bottom _, (fun _ m => nomatch m)⟩, fun _ _ _ => trivial⟩ }
+  | .bot => some { lower := {}, tighten := fun _ h => False.elim h }
+  | _ => none
+
+private def collectAt (ρ : α → Input n Key) {β : Type} (p : F n Key β) :
+    (h : β = Option α) → Option (AtPlan ρ (h ▸ p)) :=
+  match p with
+  | .and a b => fun h => do
+    let x ← collectAt ρ a h
+    let y ← collectAt ρ b h
+    return (by subst β; exact x.join y)
+  | q => fun h => by subst β; exact atomAt ρ q
+termination_by structural p
+
+/-- When the lower bounds determine a candidate, check it against all
+constraints. Some none means unsatisfiable. None means undecided. -/
+def solveResult (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key) :
+    Option (Option (Input n Key)) := do
+  let plan ← collectAt ρ scheme rfl
+  let result := plan.lower.input ρ
+  let ok ← checkInstance scheme ρ result
+  return if ok then some result else none
+
+/-- The constructed finite result, when present, lies below every
+semantic solution, including those with infinite rows. A negative
+answer rules out all such solutions as well. -/
+theorem solveResult_exact (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key)
+    (answer : Option (Input n Key)) (solved : solveResult scheme ρ = some answer) :
+    match answer with
+    | none => ¬ ∃ c, Instance scheme (decode ∘ ρ) c
+    | some result => Instance scheme (decode ∘ ρ) (decode result) ∧
+        ∀ c, Instance scheme (decode ∘ ρ) c → Comp.le (Model n Key) (decode result) c := by
+  unfold solveResult at solved
+  cases e : collectAt ρ scheme rfl with
+  | none => simp [e] at solved
   | some plan =>
-    if check plan.close ρ = some true then some (plan.lower.finite ρ) else none
+    have lower (c : CoreComp n Key) (h : Instance scheme (decode ∘ ρ) c) :
+        Instance scheme (decode ∘ ρ) (decode (plan.lower.input ρ)) ∧
+          Le (decode (plan.lower.input ρ)) c := by
+      unfold Instance at h ⊢
+      obtain ⟨lo, t⟩ := plan.tighten c h
+      erw [ResultBound.decode_input]
+      exact ⟨t _ ⟨.refl _, fun _ m => m⟩ lo, lo⟩
+    cases checked : checkInstance scheme ρ (plan.lower.input ρ) with
+    | none => simp [e, checked] at solved
+    | some ok =>
+      have correct := ((checkInstance_exact scheme ρ _ ok).mp checked).2
+      cases ok with
+      | false =>
+        simp [e, checked] at solved
+        subst answer
+        rintro ⟨c, h⟩
+        exact Bool.false_ne_true (correct.mpr (lower c h).1)
+      | true =>
+        simp [e, checked] at solved
+        subst answer
+        exact ⟨correct.mp rfl, fun c h => (lower c h).2⟩
 
-/-- The constructed finite witness lies below every semantic solution,
-including those whose rows cannot be represented by finite lists. -/
+/-- Request a witness only. Use solveResult to distinguish a negative
+answer from an unresolved constraint. -/
+def leastResult (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key) : Option (Input n Key) :=
+  (solveResult scheme ρ).join
+
 theorem leastResult_sound (scheme : Scheme Key (Fin n) α) (ρ : α → Input n Key)
     (result : Input n Key) (solved : leastResult scheme ρ = some result) :
     Instance scheme (decode ∘ ρ) (decode result) ∧
       ∀ c, Instance scheme (decode ∘ ρ) c → Comp.le (Model n Key) (decode result) c := by
   unfold leastResult at solved
-  split at solved
-  · contradiction
-  · rename_i plan _
-    split at solved
-    · rename_i ok
-      cases Option.some.inj solved
-      erw [Bound.finite_exact]
-      unfold Instance
-      have checked := ((check_exact _ ρ true).mp ok).2.mp rfl
-      exact ⟨plan.backward _ plan.lower ⟨.refl _, fun _ m => m⟩ checked,
-        fun c h => (plan.forward _ c h).1⟩
-    · contradiction
+  cases e : solveResult scheme ρ with
+  | none => simp [e] at solved
+  | some answer =>
+    rw [e] at solved
+    have eq : answer = some result := solved
+    exact solveResult_exact scheme ρ (some result) (e.trans (congrArg some eq))
 
 end Projection
 
@@ -1613,6 +1883,51 @@ theorem leastResult_closed {block : Block n Key Atom [] s} {result : Input n Key
     fun depth => sound [] block _ _ Env.nil depth ok
       ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩,
     fun c h => lower c ((infer_exact [] block _ c [] (RecursiveEffects.EnvRel.nil _ _ _ _)).mpr h)⟩
+
+/-- A solved open block has a least typing compatible with the shared
+outer assignment, or no typing at all. The environment relates lookups,
+independently of any particular runtime values. -/
+theorem solveResult_infer (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s)
+    (ρ : α → Input n Key) (bs : List (CoreBinding n Key))
+    (related : RecursiveEffects.EnvRel (Model n Key) (rowView n Key) (signatures n Key)
+      (decode ∘ ρ) ctx bs)
+    (answer : Option (Input n Key))
+    (solved : Projection.solveResult (infer ctx block) ρ = some answer) :
+    match answer with
+    | none => ¬ ∃ c, block.Typing bs c
+    | some result => block.Typing bs (decode result) ∧
+        ∀ c, block.Typing bs c → Comp.le (Model n Key) (decode result) c := by
+  have exactAt := Projection.solveResult_exact _ _ _ solved
+  have agrees := fun c => infer_exact ctx block _ c bs related
+  cases answer with
+  | none =>
+    rintro ⟨c, h⟩
+    exact exactAt ⟨c, (agrees c).mpr h⟩
+  | some result =>
+    exact ⟨(agrees _).mp exactAt.1, fun c h => exactAt.2 c ((agrees c).mpr h)⟩
+
+/-- An independently generalized definition and a client with a
+constructed result yield a least solution for their entire block.
+Both stages use the same assignment for all captured variables. -/
+theorem leastResult_bind {a : Shape} {ctx : SchemeEnv Key (Fin n) α}
+    {stages : Stages} {rhs : Expr n Key Atom Γ a} {scheme : Scheme Key (Fin n) α}
+    (exported : generalize ctx stages rhs = some scheme)
+    (body : Block n Key Atom (a :: Γ) s) (ρ : α → Input n Key) (result : Input n Key)
+    (runtime : Env (Tree n Key Atom) Γ)
+    (inputs : EnvRel ctx (decode ∘ ρ) runtime)
+    (inhabited : solvable scheme ρ = some true)
+    (solved : Projection.leastResult (infer (scheme :: ctx) body) ρ = some result) :
+    Instance (infer ctx (.bind stages rhs body)) (decode ∘ ρ) (decode result) ∧
+    (∀ depth, SafePrefix (decode result) depth (eval runtime (code (.bind stages rhs body)))) ∧
+    ∀ c, Instance (infer ctx (.bind stages rhs body)) (decode ∘ ρ) c →
+      Comp.le (Model n Key) (decode result) c := by
+  have witness := ((solvable_exact scheme ρ true).mp inhabited).2.mp rfl
+  obtain ⟨client, least⟩ := Projection.leastResult_sound _ _ _ solved
+  have safe := fun depth =>
+    sound_bind exported body _ _ runtime depth witness client inputs
+  obtain ⟨bs, related, _⟩ := inputs
+  have agrees := fun c => infer_bind_exact exported body _ c bs related
+  exact ⟨(agrees _).mpr ⟨witness, client⟩, safe, fun c h => least c ((agrees c).mp h).2⟩
 
 -- The same arrow result does not justify crossing a default or a body.
 example : nonexpansive (.apply (.head [true, true]) (.head []))
@@ -1746,6 +2061,51 @@ private def separateUses (first : Expr 1 Nat Unit [.arrow .atom .atom] .atom) : 
   | some result => (fun r : Row 1 Nat => r == [raw 0]) result.2
 #guard solvable (n := 1) (Key := Nat) (α := Unit)
   (.effectLe (.head 0) (.union (.var (some ())) (.var none))) (fun _ => (.top, [])) == none
+
+-- Unlike symbolic elimination of the result above, the assigned
+-- calculation knows precisely which signed occurrences the sibling covers.
+private def demandedRow (p : Scheme Nat (Fin 2) Unit) (shared : Row 2 Nat) :
+    Option (Option (Row 2 Nat)) :=
+  (Projection.solveResult p (fun _ => (.base .unit, shared))).map (·.map Prod.snd)
+
+private def shareResult : Scheme Nat (Fin 2) Unit :=
+  .effectLe (.head 0) (.union (.var (some ())) (.var none))
+
+#guard demandedRow shareResult [] == some (some [raw 0])
+#guard demandedRow shareResult [raw 0, raw 0] == some (some [])
+#guard demandedRow shareResult [protect 0 allowNone (raw 0)] == some (some [raw 0])
+#guard demandedRow (.and shareResult (.effectLe (.var none) .empty)) [] == some none
+#guard demandedRow (.and shareResult (.effectLe (.var none) .empty)) [raw 0] == some (some [])
+
+-- Reverse the union and require two signed origins. The first one
+-- has to pass through the inverse protection on the same coordinate.
+private def maskedSibling : Scheme Nat (Fin 2) Unit :=
+  .and (.effectLe (.head 0) (.union (.protect 0 allowNone (.var none)) (.var (some ()))))
+    (.effectLe (.head 1) (.release 1 allowNone (.var none)))
+
+#guard demandedRow maskedSibling [raw 0] == some (some [protect 1 allowNone (raw 1)])
+#guard demandedRow maskedSibling [raw 1] ==
+  some (some [release 0 allowNone (raw 0), protect 1 allowNone (raw 1)])
+#guard demandedRow (.and maskedSibling
+  (.effectLe (.var none) (.union (.release 1 allowNone (.head 0))
+    (.protect 1 allowNone (.head 1))))) [] == some none
+#guard demandedRow (.effectLe (.head 0)
+  (.union (.var (some ())) (.residual [0] (.var none)))) [] == some none
+#guard demandedRow (.effectLe (.head 0)
+  (.union (.var (some ())) (.residual [0] (.var none)))) [raw 0] == some (some [])
+#guard demandedRow (.effectLe (.var (some ()))
+  (.union (.var none) (.protect 0 allowNone (.var none)))) [raw 0] == none
+
+-- The exported partial and its client need no proposed result.
+#guard match partialScheme [true, true] with
+  | none => false
+  | some scheme =>
+    let first : Expr 1 Nat Unit [.arrow .atom .atom] .atom := .request 0 (.lit ())
+    let client := infer [scheme] (.last
+      (.fst (.pair (.app (.var .here) first) (.app (.var .here) (.lit ())))))
+    match Projection.leastResult client Empty.elim with
+    | none => false
+    | some result => (fun r : Row 1 Nat => r == [raw 0]) result.2
 
 -- Raw record tails need extensional equality even when the structural
 -- record rule cannot apply. Nested rows still distinguish different keys.
