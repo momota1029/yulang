@@ -766,9 +766,7 @@ fn a_large_closed_tree_keeps_its_entire_public_type() {
     check(&source, &[("doc", &format!("() -> {ty}"))]);
 }
 
-#[test]
-fn a_selected_associated_struct_can_be_the_next_receiver() {
-    let src = "struct tag {text:str}
+const NOMINAL_RENDER: &str = "struct tag {text:str}
 struct token {v:str}
 struct wrap 'a {x:'a}
 role Render 'self 'key:
@@ -780,15 +778,42 @@ impl Render token int:
 impl Render (wrap 'a) int:
     type out=tag
     our t.render n = t.x.render n
-role Name 'a:
+";
+
+#[test]
+fn nominal_delegation_does_not_use_a_call_frame_per_wrapper() {
+    use std::fmt::Write;
+    let mut source = format!("{NOMINAL_RENDER}my n0 = token {{v:\"yes\"}}\n");
+    for i in 0..100 {
+        writeln!(source, "my n{} = wrap {{x:n{i}}}", i + 1).unwrap();
+    }
+    source.push_str("(n100.render 1).text");
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 128).unwrap(),
+        ["\"yes\""]
+    );
+    let bad = source.replace("x:n0}", "x:1}");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_selected_associated_struct_can_be_the_next_receiver() {
+    let src = format!(
+        "{NOMINAL_RENDER}role Name 'a:
     type result
     our a.name: result
 impl Name tag:
     type result=str
     our t.name=t.text
-our run x = (wrap {x:token {v:x}}).render 1
+our run x = (wrap {{x:token {{v:x}}}}).render 1
 our get x = (run x).name
-get \"abc\"";
+get \"abc\""
+    );
     let lib = Prelude::standard().unwrap();
     for program in [
         src.to_owned(),
