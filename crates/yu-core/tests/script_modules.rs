@@ -319,3 +319,48 @@ fn child_files_load_relative_to_their_parent_and_keep_diagnostic_origins() {
     assert!(!test.status.success());
     assert!(String::from_utf8_lossy(&test.stderr).contains("assertion failed"));
 }
+
+#[test]
+fn use_mod_loads_the_head_and_imports_from_the_loaded_scope() {
+    let dir = std::env::temp_dir().join(format!("yu-use-mod-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let file = dir.join("entry.yu");
+    fs::create_dir(dir.join("math")).unwrap();
+    fs::write(
+        dir.join("math.yu"),
+        "pub mod consts;\npub x=consts::base+2\nmy hidden=0",
+    )
+    .unwrap();
+    fs::write(dir.join("math/consts.yu"), "pub base=40").unwrap();
+    fs::create_dir(dir.join("render")).unwrap();
+    fs::write(dir.join("render/mod.yu"), "pub describe x=x").unwrap();
+    let lib = Prelude::standard().unwrap();
+    let load = |s: &str| lib.inspect_at(s.into(), Some(&file));
+    for src in [
+        "use mod math::*\nuse mod render::*\ndescribe x",
+        "mod math;\nuse math::*\nmod render;\nuse render::*\ndescribe x",
+        "use mod math::consts::base as n\nn+2",
+        "use mod math::{x as answer}\nanswer",
+        "use mod math::* without x\nmath::x",
+    ] {
+        let (script, types) = load(src).unwrap();
+        assert!(types.contains(&("math::x".into(), Some("int".into()))));
+        assert_eq!(script.run(&mut Vec::new(), 32).unwrap(), ["42"]);
+    }
+    assert_eq!(
+        load("use mod math::*\nhidden").err().unwrap().cause,
+        Cause::Unknown("hidden".into())
+    );
+    assert!(
+        matches!(load("use mod absent::*").err().unwrap().cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Missing(..)))
+    );
+    assert_eq!(
+        load("use mod math::* without x\nx").err().unwrap().cause,
+        Cause::Unknown("x".into())
+    );
+    fs::write(dir.join("math/mod.yu"), "pub x=0").unwrap();
+    assert!(
+        matches!(load("use mod math::*").err().unwrap().cause, Cause::ModuleLoad(e) if matches!(*e, ModuleError::Conflict(..)))
+    );
+}

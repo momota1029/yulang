@@ -52,6 +52,20 @@ pub(super) struct At<'a> {
     pub position: usize,
 }
 
+// §2.4. The parser keeps the marker on UseTree. File discovery must
+// run before the ordinary import pass, even in a file with no other mod.
+fn file_import(node: &Node) -> Option<Node> {
+    if node.kind() != K::UseDeclaration {
+        return None;
+    }
+    let tree = node.first_child()?;
+    (tree.kind() == K::UseTree && tokens(&tree).any(|t| t.kind() == K::ModKw)).then_some(tree)
+}
+
+pub(super) fn needs_link(node: Node) -> bool {
+    node.kind() == K::ModDeclaration || file_import(&node).is_some()
+}
+
 impl Link {
     pub fn collect(
         lib: &Prelude,
@@ -75,7 +89,8 @@ impl Link {
         };
         loader.collect(None, root, folder)?;
         for (owner, node) in pending {
-            link.import(lib, owner, &node)?;
+            link.import(lib, owner, &node)
+                .map_err(|e| link.locate(&node, e))?;
         }
         for frame in &link.scopes {
             if frame.imports.has_named()
@@ -149,7 +164,8 @@ impl Link {
         if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
             return Err(unsupported(node));
         }
-        if let Some(path) = self.scopes[owner].imports.library(lib, node)? {
+        let local_file = file_import(node).is_some();
+        if !local_file && let Some(path) = self.scopes[owner].imports.library(lib, node)? {
             self.libraries.insert(path);
             return Ok(());
         }
@@ -167,41 +183,32 @@ impl Link {
         if parts.next().is_some() {
             return Err(unsupported(node));
         }
-        if let Some(glob) = &end
-            && glob.kind() == K::UseGlob
-        {
-            if glob.first_child().is_some() {
-                return Err(unsupported(glob));
-            }
-            if lib.already_open(&names.join("::"))
+        let glob = end.as_ref().is_some_and(|n| n.kind() == K::UseGlob);
+        if !local_file
+            && glob
+            && end.as_ref().is_some_and(|n| n.first_child().is_none())
+            && (lib.already_open(&names.join("::"))
                 || names == ["std", "control", "flow"]
                 || names == ["std", "control", "junction"]
-                || names == ["std", "data", "fold"]
-            {
-                return Ok(());
-            }
-            let from = self.namespace(owner, &names, node)?;
-            let exports = self.scopes[from].exported.clone();
-            for (name, id) in exports {
-                let key = self.at(id).key();
-                self.scopes[owner].imports.open(lib, name, key);
-            }
+                || names == ["std", "data", "fold"])
+        {
             return Ok(());
         }
-        let name = names.pop().ok_or_else(|| unsupported(node))?;
-        let from = self.namespace(owner, &names, node)?;
-        let id = self.scopes[from]
-            .exported
-            .get(&name)
-            .copied()
-            .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
-        let alias = match end {
-            None => name,
-            Some(a) if a.kind() == K::UseAlias => identifier(&a)?,
-            Some(a) => return Err(unsupported(&a)),
+        let single = if glob || end.as_ref().is_some_and(|n| n.kind() == K::UseGroup) {
+            None
+        } else {
+            Some(names.pop().ok_or_else(|| unsupported(node))?)
         };
-        let key = self.at(id).key();
-        self.scopes[owner].imports.bind(node, alias, key)
+        let from = self.namespace(owner, &names, node)?;
+        let keys = self.scopes[from]
+            .exported
+            .iter()
+            .filter(|(name, _)| single.as_ref().is_none_or(|s| s == *name))
+            .map(|(name, &id)| (name.clone(), self.at(id).key()))
+            .collect();
+        self.scopes[owner]
+            .imports
+            .select(lib, node, keys, single, end)
     }
 }
 
@@ -340,16 +347,7 @@ impl Loader<'_> {
                         return Err(unsupported(&node));
                     };
                     if let Some(name) = name {
-                        let exported =
-                            tokens(&node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
-                        self.link.scopes[child].segment = Some((name.clone(), exported));
-                        if self.link.scopes[id]
-                            .children
-                            .insert(name.clone(), (child, exported))
-                            .is_some()
-                        {
-                            return Err(error(&node, Cause::Duplicate(name)));
-                        }
+                        self.mount(id, name, child, &node)?;
                     }
                     continue;
                 }
@@ -363,6 +361,20 @@ impl Loader<'_> {
                     continue;
                 }
                 K::UseDeclaration => {
+                    if let Some(tree) = file_import(&node) {
+                        let path = tree
+                            .first_child()
+                            .filter(|p| p.kind() == K::UsePath)
+                            .ok_or_else(|| unsupported(&tree))?;
+                        let name = tokens(&path)
+                            .next()
+                            .filter(|t| t.kind() == K::Identifier)
+                            .ok_or_else(|| unsupported(&path))?
+                            .text()
+                            .to_owned();
+                        let child = self.file(id, folder, &name, &node)?;
+                        self.mount(id, name, child, &node)?;
+                    }
                     self.pending.push((id, node));
                     continue;
                 }
@@ -390,6 +402,25 @@ impl Loader<'_> {
             self.link.items.push(node);
         }
         Ok(id)
+    }
+
+    fn mount(
+        &mut self,
+        id: usize,
+        name: String,
+        child: usize,
+        node: &Node,
+    ) -> Result<(), Diagnostic> {
+        let exported = tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
+        self.link.scopes[child].segment = Some((name.clone(), exported));
+        if self.link.scopes[id]
+            .children
+            .insert(name.clone(), (child, exported))
+            .is_some()
+        {
+            return Err(error(node, Cause::Duplicate(name)));
+        }
+        Ok(())
     }
 
     fn file(

@@ -239,7 +239,7 @@ impl Prelude {
         } = self.surface(text)?;
         let link = root
             .children()
-            .any(|n| n.kind() == K::ModDeclaration)
+            .any(super::modules::needs_link)
             .then(|| super::modules::Link::collect(self, &root, file, test))
             .transpose()?;
         let aliases = super::aliases::Aliases::collect(&root)?;

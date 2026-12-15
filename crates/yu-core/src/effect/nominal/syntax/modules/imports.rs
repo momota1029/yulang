@@ -96,19 +96,34 @@ impl Imports {
         if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
             return Err(unsupported(node));
         }
-        let mut keys = HashSet::new();
+        let mut keys = HashMap::new();
         for item in lib.bundled(module)?.children().filter(exports::public) {
             let pat = item
                 .first_child()
                 .and_then(|h| h.first_child())
                 .ok_or_else(|| unsupported(&item))?;
-            keys.extend(binders::names(&pat)?);
-        }
-        let mut named = |name: String, alias: Option<Node>| {
-            if !keys.contains(&name) {
-                return Err(error(node, Cause::Unknown(name)));
+            for name in binders::names(&pat)? {
+                let key = format!("{path}::{name}");
+                keys.insert(name, key);
             }
-            let key = format!("{path}::{name}");
+        }
+        self.select(lib, node, keys, single, end)?;
+        Ok(Some(path))
+    }
+
+    pub(super) fn select(
+        &mut self,
+        lib: &Prelude,
+        node: &Node,
+        mut keys: HashMap<String, String>,
+        single: Option<String>,
+        end: Option<Node>,
+    ) -> Result<(), Diagnostic> {
+        let mut named = |name: String, alias: Option<Node>| {
+            let key = keys
+                .get(&name)
+                .cloned()
+                .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
             let alias = match alias {
                 None => name,
                 Some(a) if a.kind() == K::UseAlias => identifier(&a)?,
@@ -119,15 +134,14 @@ impl Imports {
         if let Some(name) = single {
             named(name, end)?;
         } else if let Some(group) = end {
-            if glob {
+            if group.kind() == K::UseGlob {
                 for excluded in group.children() {
                     if excluded.kind() != K::UseExclusion || excluded.first_child().is_some() {
                         return Err(unsupported(&excluded));
                     }
                     keys.remove(&identifier(&excluded)?);
                 }
-                for name in keys {
-                    let key = format!("{path}::{name}");
+                for (name, key) in keys {
                     self.open(lib, name, key);
                 }
             } else {
@@ -148,6 +162,6 @@ impl Imports {
                 }
             }
         }
-        Ok(Some(path))
+        Ok(())
     }
 }
