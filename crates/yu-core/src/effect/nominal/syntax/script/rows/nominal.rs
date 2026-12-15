@@ -1,8 +1,9 @@
-//! Recover the same unary scheme on the ordered compiler path.
-//! The private tag column and nullary dummy arguments are never
-//! evidence for the payload's lower or upper bound.
+//! §4.5. Recover constraints from the ordered compiler's verified
+//! signatures. Both front ends use the same parameter order, flows and
+//! generalization. Neither a private tag nor a nullary dummy is a value.
 use super::super::super::declarations;
 use super::*;
+use crate::recursive::branch::Signature;
 use exports::Projection;
 
 impl Scheme {
@@ -11,116 +12,102 @@ impl Scheme {
         types: &declarations::Scope,
         code: &Program,
     ) -> Option<Self> {
-        let (owner, producer, upper, lower, forwards) = match projection {
+        let mut g = Graph::default();
+        let (input, output) = match projection {
             Projection::Function(i) => {
-                let (owner, [_, item]) = code.named_result(*i)? else {
+                let (owner, columns) = code.named_result(*i)?;
+                let (_, parameters) = columns.split_first()?;
+                if parameters.len() != types.layout(owner).0 || parameters.is_empty() {
                     return None;
-                };
-                (owner, true, item.upper, item.lower, item.forwards)
-            }
-            Projection::Consumer(plan) if types.layout(plan.owner()).0 == 1 => {
-                let mut upper = Union::ALL;
-                let mut lower = Union::NEVER;
-                let mut forwards = false;
-                for (target, payload) in plan.payloads() {
-                    let arm = code.signature(target)?;
-                    lower = lower.join(arm.lower);
-                    if payload {
-                        upper = upper.meet(arm.upper);
-                        forwards |= arm.forwards;
-                    }
                 }
-                (plan.owner(), false, upper, lower, forwards)
+                let input = g.port();
+                let mut items = Vec::with_capacity(parameters.len());
+                for &column in parameters {
+                    let item = g.port();
+                    g.signature_edge(Some(input), item, column);
+                    items.push(item);
+                }
+                (
+                    input,
+                    g.enumeration(owner, types.enum_name(owner), &items, true),
+                )
+            }
+            Projection::Consumer(plan) => {
+                let owner = plan.owner();
+                let arity = types.layout(owner).0;
+                if arity == 0 {
+                    return None;
+                }
+                let items = (0..arity).map(|_| g.port()).collect::<Vec<_>>();
+                let output = g.port();
+                for (target, parameter) in plan.payloads() {
+                    g.signature_edge(parameter.map(|i| items[i]), output, code.signature(target)?);
+                }
+                (
+                    g.enumeration(owner, types.enum_name(owner), &items, false),
+                    output,
+                )
             }
             _ => return None,
         };
-        let head = Head {
-            owner: Nominal::Enum(owner),
-            layout: None,
-            name: types.enum_name(owner).into(),
+        let latent = g.row();
+        let root = g.arrow(input, output, latent);
+        if !g.solve()? {
+            return None;
+        }
+        g.generalize(root)
+    }
+}
+
+impl Graph {
+    fn signature_edge(&mut self, input: Option<Id>, output: Id, s: Signature) {
+        let bound = |scalars| Bound {
+            scalars,
+            ..Bound::default()
         };
-        let input = Ty::Input(
-            0,
-            (upper.canonical() != Union::ALL.canonical()).then_some(Bound {
-                scalars: upper,
-                ..Bound::default()
-            }),
-        );
-        let output = Ty::Output(
-            if forwards { vec![0] } else { vec![] },
-            Bound {
-                scalars: lower,
-                ..Bound::default()
-            },
-        );
-        let (a, b) = if producer {
-            (input, Ty::Enum(head, Box::new(output)))
+        self.supply(output, bound(s.lower));
+        if let Some(i) = input {
+            if s.upper.canonical() != Union::ALL.canonical() {
+                self.require(i, bound(s.upper));
+            }
+            if s.forwards {
+                self.flow(i, output);
+            }
+        }
+    }
+
+    // One port per type parameter, including those absent from this
+    // constructor. Two variants may refer to the same parameter.
+    pub(super) fn enumeration(
+        &mut self,
+        owner: usize,
+        name: &str,
+        items: &[Id],
+        provided: bool,
+    ) -> Id {
+        let (kind, args) = if let [only] = items {
+            (Nominal::Enum(owner), *only)
         } else {
-            (Ty::Enum(head, Box::new(input)), output)
+            let args = self.port();
+            self.product(
+                args,
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &v)| (Field::Index(i), v))
+                    .collect(),
+                provided,
+            );
+            (Nominal::MultiEnum(owner), args)
         };
-        Some(Self {
-            #[cfg(test)]
-            collector_report: None,
-            #[cfg(test)]
-            guard_report: None,
-            #[cfg(test)]
-            fold_report: None,
-            #[cfg(test)]
-            index_report: None,
-            #[cfg(test)]
-            loop_report: None,
-            #[cfg(test)]
-            state_report: None,
-            callback_sources: Box::default(),
-            fresh_callbacks: Box::default(),
-            #[cfg(test)]
-            reply_report: None,
-            #[cfg(test)]
-            exchange_report: None,
-            #[cfg(test)]
-            local_report: None,
-            #[cfg(test)]
-            family_report: None,
-            #[cfg(test)]
-            multiplicity_report: None,
-            #[cfg(test)]
-            guard_syntax: None,
-            #[cfg(test)]
-            callback_state: None,
-            #[cfg(test)]
-            transfers: None,
-            #[cfg(test)]
-            context_report: None,
-            #[cfg(test)]
-            sequence: None,
-            #[cfg(test)]
-            shared_report: None,
-            #[cfg(test)]
-            branches_report: None,
-            #[cfg(test)]
-            dictionary_report: None,
-            #[cfg(test)]
-            arithmetic_report: None,
-            ty: Ty::Arrow(
-                Box::new(a),
-                ArrowRows {
-                    last: None,
-                    replay: None,
-                    arguments: Box::default(),
-                    result: vec![],
-                    families: Box::default(),
-                    repeated: Box::default(),
-                    suffixes: Box::default(),
-                },
-                Box::new(b),
-            ),
-            elements: vec![],
-            displays: vec![],
-            arithmetic: vec![],
-            stored: None,
-            captures: None,
-            has_origins: false,
-            template: None,
-        })
+        self.variant(
+            Head {
+                owner: kind,
+                name: name.into(),
+                layout: None,
+            },
+            args,
+            provided,
+        )
     }
 }

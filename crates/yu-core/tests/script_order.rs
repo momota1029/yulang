@@ -208,3 +208,53 @@ case a: nil -> 0, just (x,y,z) -> x+y+z";
         assert!(compile(&bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_payload_binder_cannot_hide_a_type_error_in_an_unused_arm() {
+    use yu_core::recursive::branch::Error;
+    let lib = Prelude::standard().unwrap();
+    for prefix in ["", "our apply g x = g x\n"] {
+        for binder in ["e", "err"] {
+            for call in ["", "\nf (result::ok 3)", "\nf (result::err 2)"] {
+                let src = format!(
+                    "{prefix}our f r = case r: result::ok x -> x, result::err {binder} -> 1 + true{call}"
+                );
+                let error = lib
+                    .inspect_script(src.clone().into())
+                    .err()
+                    .unwrap_or_else(|| panic!("accepted {src}"));
+                assert!(
+                    matches!(
+                        error.cause,
+                        Cause::InconsistentTypes | Cause::Branch(Error::Inconsistent)
+                    ),
+                    "{src}: {error:?}"
+                );
+                assert!(lib.compile_script(src.into()).is_err());
+            }
+        }
+    }
+}
+
+#[test]
+fn result_parameters_follow_declaration_order_in_both_compilers() {
+    let lib = Prelude::standard().unwrap();
+    for prefix in ["", "our apply g x = g x\n"] {
+        for (body, expected) in [
+            (
+                "result::ok x -> x, result::err err -> 0",
+                "result 'a any -> ('a | int)",
+            ),
+            (
+                "result::err e -> e, result::ok x -> 1",
+                "result any 'a -> ('a | int)",
+            ),
+        ] {
+            let src = format!("{prefix}our pick r = case r: {body}");
+            let (_, types) = lib.inspect_script(src.into()).unwrap();
+            let (name, scheme) = types.last().unwrap();
+            assert_eq!(name, "pick");
+            assert_eq!(scheme.as_deref(), Some(expected));
+        }
+    }
+}

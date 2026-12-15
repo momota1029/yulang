@@ -70,13 +70,7 @@ impl Source<'_, '_> {
                 item,
                 provided,
             );
-            Some(enums::multiple(
-                self.g,
-                owner,
-                "result",
-                &[ok, err],
-                provided,
-            ))
+            Some(self.g.enumeration(owner, "result", &[ok, err], provided))
         } else if let Payload::Packet(op) = ty {
             let record = self.g.port();
             products::shape(

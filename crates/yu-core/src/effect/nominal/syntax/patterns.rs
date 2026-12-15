@@ -98,7 +98,14 @@ impl Scope {
         }
         let binder = one(&one(tail, K::Pattern)?, K::IdentifierPattern)?;
         let name = identifier(&binder)?;
-        if self.resolve(&binder, None)?.is_some() || matches!(name.as_str(), "true" | "false") {
+        // §3b.2. A constructor with a payload cannot match a bare name.
+        // In `result::err err` the second err binds the payload, just as
+        // it does in the script emitter. Nullary variants remain tests.
+        if self
+            .resolve(&binder, None)?
+            .is_some_and(|key| !self.unary(key))
+            || matches!(name.as_str(), "true" | "false")
+        {
             return Err(unsupported(&binder));
         }
         Ok((name != "_").then_some(name))

@@ -3,36 +3,6 @@
 //! function uses the same payload port as constructing the value.
 use super::*;
 
-// One port per parameter, including those absent from a given tag.
-// Never conflate the success and failure payloads of result.
-pub(super) fn multiple(
-    g: &mut Graph,
-    owner: usize,
-    name: &str,
-    items: &[Id],
-    provided: bool,
-) -> Id {
-    let args = g.port();
-    g.product(
-        args,
-        items
-            .iter()
-            .enumerate()
-            .map(|(i, &v)| (Field::Index(i), v))
-            .collect(),
-        provided,
-    );
-    g.variant(
-        Head {
-            owner: Nominal::MultiEnum(owner),
-            name: name.into(),
-            layout: None,
-        },
-        args,
-        provided,
-    )
-}
-
 impl Source<'_, '_> {
     pub(super) fn initializer(
         &mut self,
@@ -116,19 +86,7 @@ impl Source<'_, '_> {
                 }
                 items = (0..arity).map(|_| self.g.port()).collect();
                 let name = types.enum_name(pat.owner);
-                let expected = if arity == 1 {
-                    self.g.variant(
-                        Head {
-                            owner: Nominal::Enum(pat.owner),
-                            layout: None,
-                            name: name.into(),
-                        },
-                        items[0],
-                        false,
-                    )
-                } else {
-                    multiple(self.g, pat.owner, name, &items, false)
-                };
+                let expected = self.g.enumeration(pat.owner, name, &items, false);
                 self.g.flow(value, expected);
                 owner = Some(pat.owner);
             }
@@ -161,28 +119,15 @@ impl Source<'_, '_> {
         if arity == 0 {
             return None;
         }
-        if arity > 1 {
-            let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
-            let out = multiple(self.g, key.owner, types.enum_name(key.owner), &items, true);
-            if let Some(idx) = layout[key.tag] {
-                let row = self.g.row();
-                return Some(self.g.arrow(items[idx], out, row));
-            }
-            return Some(out);
-        }
-        let head = Head {
-            owner: Nominal::Enum(key.owner),
-            layout: None,
-            name: types.enum_name(key.owner).into(),
-        };
-        let item = self.g.port();
-        let result = self.g.variant(head, item, true);
-        if types.unary(key) {
+        let items = (0..arity).map(|_| self.g.port()).collect::<Vec<_>>();
+        let out = self
+            .g
+            .enumeration(key.owner, types.enum_name(key.owner), &items, true);
+        if let Some(idx) = layout[key.tag] {
             let row = self.g.row();
-            Some(self.g.arrow(item, result, row))
-        } else {
-            Some(result)
+            return Some(self.g.arrow(items[idx], out, row));
         }
+        Some(out)
     }
 }
 
