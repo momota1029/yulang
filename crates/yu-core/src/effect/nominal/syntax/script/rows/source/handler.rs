@@ -382,6 +382,9 @@ impl<'lib> Source<'_, 'lib> {
         }
         let mut handled = Vec::new();
         let mut paths = Vec::new();
+        // §5.1a. Arms of one catch observe a single row per parent
+        // parameter, even when the operation names are different.
+        let mut parameters = HashMap::new();
         for clause in h.operations {
             let payload_port = clause.payload.position().map(|i| (i, self.g.port()));
             let reply_port = clause.reply.position().map(|i| (i, self.g.port()));
@@ -420,6 +423,11 @@ impl<'lib> Source<'_, 'lib> {
                 true
             };
             if let Some(family) = clause.family {
+                for (slot, row) in &mut callbacks.latent {
+                    let shared = *parameters.entry((clause.key.0, *slot)).or_insert(*row);
+                    self.g.include(shared, *row);
+                    *row = shared;
+                }
                 self.g.exchange(
                     action,
                     Exchange {

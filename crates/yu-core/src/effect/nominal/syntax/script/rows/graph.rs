@@ -69,6 +69,9 @@ pub(super) struct Graph {
     signatures: HashMap<Id, Rc<signature::Signature>>,
     // (abstract type, arm result to check for escaping variables).
     rigid: Vec<(Id, Id)>,
+    // Each arm closes its own row variables, just like its value variables.
+    pub(super) local_rows: Vec<(Vec<Id>, Id, Id)>,
+    pub(super) pure_rows: Vec<Id>,
     probing: bool,
     comparisons: Vec<(Id, Id, bool)>,
     #[cfg(test)]
@@ -844,6 +847,14 @@ impl Graph {
     }
 
     fn check_bounds(&mut self) -> Option<bool> {
+        if !self.check_row_scopes()
+            || self
+                .pure_rows
+                .iter()
+                .any(|&r| !self.visible(r).is_empty() || !self.covered(r, &[]))
+        {
+            return Some(false);
+        }
         for p in &mut self.ports {
             if p.upper.is_some_and(|u| p.lower.meet(u) != p.lower) {
                 if p.list_pin {

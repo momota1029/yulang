@@ -114,9 +114,13 @@ impl Graph {
                     if let Some(hits) = listeners.get(&(row, q.key)) {
                         for &idx in hits {
                             let h = &family.arms[idx];
-                            rows.extend(
-                                q.callbacks.iter().copied().zip(h.callbacks.iter().copied()),
-                            );
+                            for &(slot, from) in &q.callbacks {
+                                for &(index, to) in &h.callbacks {
+                                    if slot == index {
+                                        rows.push((from, to));
+                                    }
+                                }
+                            }
                             if let (Some((_, x)), Some((_, y))) = (q.payload, h.payload) {
                                 links.push((x, y));
                             }
@@ -220,7 +224,7 @@ impl Graph {
         let enqueue = |sites: &[Exchange<Id>], pending: &mut Vec<Id>| {
             for site in sites {
                 if site.action.is_none() && !site.consumed {
-                    pending.extend_from_slice(&site.callbacks);
+                    pending.extend(site.callbacks.iter().map(|&(_, id)| id));
                 }
             }
         };
@@ -241,6 +245,27 @@ impl Graph {
             work.push((id, nested));
         }
         work
+    }
+
+    // A visible request carries its row arguments out of the arm,
+    // even when this code never invokes the functions it passes on.
+    pub(super) fn exposed_packets(&self, sinks: &mut Vec<Id>) {
+        let Some(f) = &self.families else { return };
+        let mut seen = HashSet::new();
+        let mut index = 0;
+        while let Some(&row) = sinks.get(index) {
+            index += 1;
+            if !seen.insert(row) {
+                continue;
+            }
+            if let Some(outgoing) = f.outgoing.get(&row) {
+                for &(request, consumed) in outgoing {
+                    if !consumed {
+                        sinks.extend(f.requests[request].1.callbacks.iter().map(|&(_, id)| id));
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn family_roots(&self, mut each: impl FnMut(Id)) {
@@ -305,7 +330,11 @@ impl Instance<'_> {
             .reply
             .as_ref()
             .map(|(i, y)| (*i, self.open(g, y, !send || site.consumed)));
-        let callbacks = site.callbacks.iter().map(|&id| self.tail(g, id)).collect();
+        let callbacks = site
+            .callbacks
+            .iter()
+            .map(|&(slot, id)| (slot, self.tail(g, id)))
+            .collect();
         g.exchange(
             action.unwrap_or(latent),
             Exchange {

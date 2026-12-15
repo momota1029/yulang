@@ -53,7 +53,7 @@ impl Graph {
         self.family_roots(|i| values[i] = true);
         if let Some(routes) = &self.families {
             for h in &routes.arms {
-                for &id in &h.callbacks {
+                for &(_, id) in &h.callbacks {
                     tails[id] = true;
                 }
             }
@@ -202,6 +202,12 @@ impl Graph {
         };
         let captures = (!self.shared.is_empty()).then(|| env.capture(self));
         Some(Scheme {
+            pure_rows: self
+                .pure_rows
+                .iter()
+                .map(|&r| env.row(self, r))
+                .filter(|v| !v.is_empty())
+                .collect(),
             callback_sources: Box::default(),
             fresh_callbacks: Box::default(),
             stored: None,
@@ -559,7 +565,7 @@ impl Boundary {
             {
                 let send = site.action.is_none();
                 if !send {
-                    for &id in &site.callbacks {
+                    for &(_, id) in &site.callbacks {
                         self.tails.entry(g.row_root(id)).or_default().push(id);
                     }
                 }

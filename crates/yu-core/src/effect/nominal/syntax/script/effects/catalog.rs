@@ -28,6 +28,28 @@ pub(super) struct Signature {
     pub output: Ty,
 }
 
+// The act binds each parameter once, across all its operations. A
+// parameter has one kind even if the first use is inside a callback.
+pub(super) struct Parameter {
+    index: usize,
+    kind: Option<ParameterKind>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ParameterKind {
+    Value,
+    Row,
+}
+
+impl Parameter {
+    pub(super) fn slot(&mut self, kind: ParameterKind, site: &Node) -> Check<usize> {
+        if *self.kind.get_or_insert(kind) != kind {
+            return Err(mismatch(site));
+        }
+        Ok(self.index)
+    }
+}
+
 pub(in super::super) struct Template {
     pub(in super::super) argument_row: Option<Node>,
     pub(in super::super) position: Option<usize>,
@@ -171,7 +193,11 @@ impl Catalog {
                 return Err(unsupported(&arg));
             }
             let param = acts::variable(&one(&arg, K::TypeExpression)?)?;
-            if params.insert(param.clone(), params.len()).is_some() {
+            let slot = Parameter {
+                index: params.len(),
+                kind: None,
+            };
+            if params.insert(param.clone(), slot).is_some() {
                 return Err(error(&arg, Cause::Duplicate(param)));
             }
         }
@@ -219,11 +245,11 @@ impl Catalog {
             {
                 (
                     Ty::Packet(self.ops.len()),
-                    Payload::operation(group, types, !params.is_empty())?,
+                    Payload::operation(group, types, &mut params)?,
                 )
             } else {
                 (
-                    Ty::signature(types, &sig, arg, &params, &mut locals)?,
+                    Ty::signature(types, &sig, arg, &mut params, &mut locals)?,
                     Payload::Single,
                 )
             };
@@ -249,7 +275,7 @@ impl Catalog {
             {
                 Ty::Record(layout.id, *base)
             } else {
-                Ty::signature(types, &result, result_arg, &params, &mut locals)?
+                Ty::signature(types, &result, result_arg, &mut params, &mut locals)?
             };
             // The direct echo path freezes a single value. A reply
             // selected from inside a callback packet needs its own link.
@@ -265,16 +291,7 @@ impl Catalog {
                 return Err(error(&id, Cause::Duplicate(key)));
             }
             self.ops.push(Signature {
-                // A callback requires the same routing as a type parameter
-                // even when the parent has no type arguments.
-                family: family.clone().or_else(|| {
-                    payload.has_callback().then(|| {
-                        Arc::new(rows::Family {
-                            name: name.clone(),
-                            arity: 0,
-                        })
-                    })
-                }),
+                family: family.clone(),
                 mark,
                 payload,
                 input,
@@ -741,14 +758,14 @@ impl Ty {
         types: &declarations::Scope,
         ty: &Node,
         arg: Option<Node>,
-        params: &HashMap<String, usize>,
+        params: &mut HashMap<String, Parameter>,
         locals: &mut HashMap<String, usize>,
     ) -> Check<Self> {
         if arg.is_none()
             && let Ok(name) = acts::variable(ty)
         {
-            if let Some(&i) = params.get(&name) {
-                return Ok(Self::Param(i));
+            if let Some(param) = params.get_mut(&name) {
+                return Ok(Self::Param(param.slot(ParameterKind::Value, ty)?));
             }
             let next = locals.len();
             return Ok(Self::Local(*locals.entry(name).or_insert(next)));

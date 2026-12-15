@@ -95,9 +95,24 @@ fn discarding_an_argument_never_hides_an_invalid_program() {
 }
 
 #[test]
-fn an_explicit_handler_precedes_the_root_and_local_homonyms_stay_local() {
+fn forcing_the_assertion_argument_would_export_its_local_row() {
     let src = r#"my h(a:[assertion] _) = catch a:
     assertion::assert f, k -> k (if f(): () else: builtin::abort "caught")
+h (assert false)"#;
+    for test in [false, true] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_at(src.into(), None, test)
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn an_explicit_handler_precedes_the_root_and_local_homonyms_stay_local() {
+    let src = r#"my h(a:[assertion] _) = catch a:
+    assertion::assert _, _ -> builtin::abort "caught"
 h (assert false)"#;
     for test in [false, true] {
         assert!(

@@ -192,6 +192,9 @@ struct Names {
     uses: HashMap<Id, Vec<usize>>,
     alternatives: HashSet<Id>,
     site: usize,
+    packet_visits: usize,
+    recursive_row: Option<Id>,
+    pure: HashSet<Id>,
     cooccur: HashMap<Id, Id>,
     residual: HashMap<Id, bool>,
     next: [usize; 3],
@@ -204,6 +207,9 @@ impl Names {
         let mut grants = HashMap::new();
         while let Ty::Arrow(a, row, b) = t {
             self.observe_families(&row.families);
+            for packet in &row.packets {
+                self.observe_families(&packet.sites);
+            }
             self.site += 1;
             if let [(_, first), rest @ ..] = &*row.arguments
                 && rest.iter().any(|(_, g)| g != first)
@@ -321,7 +327,12 @@ impl Names {
             .clone()
     }
 
-    fn granted(&mut self, i: Id, grant: &Grant, sites: &[Exchange<Ty>]) -> String {
+    fn granted<'a>(
+        &mut self,
+        i: Id,
+        grant: &Grant,
+        sites: impl Iterator<Item = &'a Exchange<Ty>> + Clone,
+    ) -> String {
         let name = self.tail(i);
         if grant.names.is_empty() {
             name
@@ -333,9 +344,13 @@ impl Names {
     // §7.3. Keep the full input when another stage or callback also reads it.
     fn argument(&mut self, i: Id, grant: &Grant, sites: &[Exchange<Ty>]) -> String {
         if !self.inputs.contains(&i) && self.residual.get(&i) == Some(&true) {
-            return format!("{}, {}", self.families(i, grant, sites), self.tail(i));
+            return format!(
+                "{}, {}",
+                self.families(i, grant, sites.iter()),
+                self.tail(i)
+            );
         }
-        self.granted(i, grant, sites)
+        self.granted(i, grant, sites.iter())
     }
 
     // §7.3. Compare the positions of the residuals only for display.
@@ -383,15 +398,19 @@ impl Names {
         format!("_[{}]", parts.join("]["))
     }
 
-    fn row(&mut self, row: &[Atom], sites: &[Exchange<Ty>]) -> String {
-        if row.is_empty() {
-            return String::new();
-        }
+    fn row_items<'a>(
+        &mut self,
+        row: impl Iterator<Item = &'a Atom>,
+        sites: impl Iterator<Item = &'a Exchange<Ty>> + Clone,
+        packets: &[LatentPacket],
+        depth: usize,
+    ) -> Vec<String> {
         let mut items = Vec::new();
         let mut concrete = Vec::new();
         for atom in row {
             match atom {
-                Atom::Import(i, grant, _) => items.push(self.granted(*i, grant, sites)),
+                Atom::Import(i, ..) | Atom::Return(i, ..) if self.pure.contains(i) => continue,
+                Atom::Import(i, grant, _) => items.push(self.granted(*i, grant, sites.clone())),
                 Atom::Return(i, _, _, plan) => {
                     if let Some(p) = plan
                         && p.conditional(*i)
@@ -404,16 +423,14 @@ impl Names {
                     }
                 }
                 Atom::Op(op, _) => {
-                    let name = if sites.is_empty() {
-                        op.name.clone()
-                    } else {
-                        self.family(
-                            &op.name,
-                            sites
-                                .iter()
-                                .filter(|q| q.action.is_none() && q.key.0 == op.parent),
-                        )
-                    };
+                    let name = self.family(
+                        &op.name,
+                        sites
+                            .clone()
+                            .filter(|q| q.action.is_none() && q.key.0 == op.parent),
+                        packets,
+                        depth,
+                    );
                     concrete.push(name);
                 }
             }
@@ -423,10 +440,22 @@ impl Names {
         concrete.sort();
         concrete.dedup();
         items.extend(concrete);
+        items
+    }
+
+    fn row(&mut self, row: &ArrowRows) -> String {
+        let binder = row.self_reference();
+        let outer = std::mem::replace(&mut self.recursive_row, binder);
+        let items = self.row_items(row.result.iter(), row.families.iter(), &row.packets, 0);
+        self.recursive_row = outer;
         if items.is_empty() {
             return String::new();
         }
-        format!("[{}] ", items.join(", "))
+        let row = items.join(", ");
+        match binder {
+            Some(id) => format!("[{row}] as {} ", self.tail(id)),
+            None => format!("[{row}] "),
+        }
     }
 
     fn ty(&mut self, t: &Ty) -> String {
@@ -575,7 +604,7 @@ impl Names {
                     }
                     _ => arg,
                 };
-                let row = self.row(&r.result, &r.families);
+                let row = self.row(r);
                 let result = self.ty(b);
                 format!("{arg} -> {row}{result}")
             }

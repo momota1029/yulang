@@ -4,6 +4,43 @@
 use super::*;
 
 impl Graph {
+    // §5.1. A finite set of handled operations cannot close an arbitrary
+    // rigid row. Check reachability before projection can erase its name.
+    pub(super) fn check_row_scopes(&self) -> bool {
+        if self.local_rows.is_empty() {
+            return true;
+        }
+        let mut outer = shared::Ports::new(self).rows;
+        outer.extend_from_slice(&self.pure_rows);
+        let exposed = |roots: &[Id], sinks: &mut Vec<Id>| {
+            self.interface(roots.iter().copied(), |i, _| {
+                if let Some(a) = self.ports[i].arrow {
+                    sinks.push(a.latent);
+                    if let Some(r) = self.computations.get(&a.input) {
+                        sinks.extend_from_slice(self.paths(r));
+                    }
+                }
+            });
+        };
+        exposed(&self.members, &mut outer);
+        for (locals, now, out) in &self.local_rows {
+            let mut work = outer.clone();
+            work.push(*now);
+            exposed(&[*out], &mut work);
+            self.exposed_packets(&mut work);
+            let mut seen = HashSet::new();
+            while let Some(i) = work.pop() {
+                if locals.contains(&i) {
+                    return false;
+                }
+                if seen.insert(i) {
+                    work.extend_from_slice(&self.rows[i]);
+                }
+            }
+        }
+        true
+    }
+
     pub(in super::super) fn rigid(&mut self, result: Id) -> Id {
         let id = self.port();
         self.rigid.push((id, result));

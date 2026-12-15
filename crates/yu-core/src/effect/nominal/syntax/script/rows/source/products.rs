@@ -57,7 +57,8 @@ pub(super) fn shape(
 pub(super) struct Callbacks {
     values: HashMap<String, Id>,
     rows: HashMap<String, Id>,
-    pub(super) latent: Vec<Id>,
+    pub(super) latent: Vec<(usize, Id)>,
+    local_rows: Vec<Id>,
     boundary: Option<(Id, Id)>,
 }
 
@@ -90,6 +91,11 @@ impl Callbacks {
     }
 
     pub(super) fn close(self, g: &mut Graph, out: Id) {
+        if let Some((_, now)) = self.boundary
+            && !self.local_rows.is_empty()
+        {
+            g.local_rows.push((self.local_rows, now, out));
+        }
         for id in self.values.into_values() {
             g.close_rigid(id, out);
         }
@@ -130,7 +136,22 @@ impl Callbacks {
                 let input = self.port(g, arg, !provided)?;
                 let output = self.port(g, ret, provided)?;
                 let latent = match row {
-                    Latent::Hidden => g.row(),
+                    Latent::Pure => {
+                        let id = g.row();
+                        if !provided {
+                            g.pure_rows.push(id);
+                        }
+                        id
+                    }
+                    Latent::Parameter(slot) => {
+                        if let Some(&(_, id)) = self.latent.iter().find(|(n, _)| n == slot) {
+                            id
+                        } else {
+                            let id = g.row();
+                            self.latent.push((*slot, id));
+                            id
+                        }
+                    }
                     Latent::Named(name) => {
                         *self.rows.entry(name.clone()).or_insert_with(|| g.row())
                     }
@@ -147,7 +168,9 @@ impl Callbacks {
                         id
                     }
                 };
-                self.latent.push(latent);
+                if self.boundary.is_some() && matches!(row, Latent::Named(_) | Latent::Glob) {
+                    self.local_rows.push(latent);
+                }
                 let arrow = g.arrow(input, output, latent);
                 if !provided {
                     g.callable(arrow);

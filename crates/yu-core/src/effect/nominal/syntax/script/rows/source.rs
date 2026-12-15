@@ -1460,6 +1460,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
             )
             .ok()?;
             let name = identifier(&path).ok()?;
+            if owner == "builtin" && name == "abort" {
+                // §4.6. The message is evaluated normally, the primitive
+                // itself has the closed signature str -> never.
+                let message = self.g.port();
+                self.g.require(message, Bound::scalar(Base::Str));
+                let result = self.g.literal(Bound::NEVER);
+                let row = self.g.row();
+                let callee = self.g.arrow(message, result, row);
+                return self.arguments(callee, parts, now);
+            }
             if owner == "builtin" && name == "length" {
                 let center = self.g.port();
                 let input = self.g.list(center, false);

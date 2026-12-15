@@ -4,6 +4,15 @@ use super::*;
 
 impl Scheme {
     pub(super) fn observe_scheme(&self, names: &mut Names) {
+        // An unconditional contribution to an empty upper bound
+        // is itself empty. A filtered or conditional one need not be.
+        for atom in self.pure_rows.iter().flatten() {
+            if let Atom::Return(id, _, removed, None) = atom
+                && removed.is_empty()
+            {
+                names.pure.insert(*id);
+            }
+        }
         names.observe(&self.ty);
         if !names.multiple_replies
             || names.weak

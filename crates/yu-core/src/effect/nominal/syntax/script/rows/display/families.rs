@@ -8,6 +8,7 @@ struct Interval<'a> {
     lower: Bound,
     upper: Option<Bound>,
     other: Vec<&'a Ty>,
+    rows: Vec<Id>,
 }
 
 impl<'a> Interval<'a> {
@@ -71,7 +72,18 @@ impl Names {
                 .filter_map(Exchange::free_reply)
                 .nth(1)
                 .is_some();
+        // Every arm receiving a given slot of the same input reads
+        // the same family parameter (§5.1a). Keep its name on uses.
+        let mut parameters = HashMap::new();
         for site in sites {
+            if let Some(action) = site.action {
+                for &(slot, id) in &site.callbacks {
+                    let source = parameters.entry((action, site.key.0, slot)).or_insert(id);
+                    if id != *source {
+                        self.cooccur.insert(id, *source);
+                    }
+                }
+            }
             for (_, ty) in site.payload.iter().chain(&site.reply) {
                 self.observe(ty);
             }
@@ -90,8 +102,13 @@ impl Names {
         }
     }
 
-    pub(super) fn families(&mut self, id: Id, grant: &Grant, sites: &[Exchange<Ty>]) -> String {
-        if sites.is_empty() {
+    pub(super) fn families<'a>(
+        &mut self,
+        id: Id,
+        grant: &Grant,
+        sites: impl Iterator<Item = &'a Exchange<Ty>> + Clone,
+    ) -> String {
+        if sites.clone().next().is_none() {
             return grant.names.join(", ");
         }
         grant
@@ -100,10 +117,12 @@ impl Names {
             .map(|name| {
                 self.family(
                     name,
-                    sites.iter().filter(|s| {
+                    sites.clone().filter(|s| {
                         s.action == Some(id)
                             && name.split_whitespace().next() == Some(s.family.name.as_str())
                     }),
+                    &[],
+                    0,
                 )
             })
             .collect::<Vec<_>>()
@@ -114,6 +133,8 @@ impl Names {
         &mut self,
         fallback: &str,
         mut sites: impl Iterator<Item = &'a Exchange<Ty>>,
+        packets: &[LatentPacket],
+        depth: usize,
     ) -> String {
         let Some(first) = sites.next() else {
             return fallback.to_owned();
@@ -125,9 +146,21 @@ impl Names {
             for (i, ty) in s.payload.iter().chain(&s.reply) {
                 slots[*i].add(ty);
             }
+            for &(slot, id) in &s.callbacks {
+                slots[slot].rows.push(id);
+            }
         }
         let mut text = first.family.name.clone();
         for slot in slots {
+            if let Some(&id) = slot.rows.first() {
+                text.push(' ');
+                if first.action.is_some() {
+                    text.push_str(&self.tail(id));
+                } else {
+                    text.push_str(&self.row_argument(&slot.rows, packets, depth));
+                }
+                continue;
+            }
             let arg = slot.render(self);
             if arg == "_" {
                 text.push(' ');
@@ -135,5 +168,54 @@ impl Names {
             text.push_str(&arg);
         }
         text
+    }
+
+    // Merge the exposed rows before rendering, so two sends carrying
+    // the same nested parent also contribute just one entry. The packet
+    // graph can be cyclic; bound expansion as for large types (§7.4).
+    fn row_argument(&mut self, ids: &[Id], packets: &[LatentPacket], depth: usize) -> String {
+        if depth == 0
+            && let Some(id) = self.recursive_row
+            && ids.iter().all(|&i| i == id)
+        {
+            return self.tail(id);
+        }
+        if depth >= 10 || self.packet_visits >= TREE_LIMIT {
+            return "…".into();
+        }
+        self.packet_visits += 1;
+        let selected = packets.iter().filter(|packet| ids.contains(&packet.id));
+        if selected.clone().next().is_none() {
+            return "_".into();
+        }
+        let atoms = selected.clone().flat_map(|packet| &packet.atoms);
+        let sites = selected.flat_map(|packet| &packet.sites);
+        let mut items = self.row_items(atoms, sites, packets, depth + 1);
+        if items.len() == 1 && items[0].starts_with('\'') && !items[0].ends_with('?') {
+            return items.pop().unwrap();
+        }
+        format!("'[{}]", items.join(", "))
+    }
+}
+
+impl ArrowRows {
+    // §7.3b. A direct self-reference must have the same operations
+    // *and* the same outgoing parameter edges. An equal list of
+    // operation names alone would identify distinct nested rows.
+    pub(super) fn self_reference(&self) -> Option<Id> {
+        let [packet] = &*self.packets else {
+            return None;
+        };
+        if self.result != packet.atoms || self.families.len() != packet.sites.len() {
+            return None;
+        }
+        let same = self.families.iter().zip(&packet.sites).all(|(a, b)| {
+            a.key == b.key
+                && a.callbacks == b.callbacks
+                && [a, b].iter().all(|s| {
+                    !s.consumed && s.action.is_none() && s.payload.is_none() && s.reply.is_none()
+                })
+        });
+        same.then_some(packet.id)
     }
 }

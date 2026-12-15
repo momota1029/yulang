@@ -130,6 +130,8 @@ impl Graph {
             }
         });
 
+        // A pure callback demand also observes protected occurrences.
+        outputs.extend_from_slice(&self.pure_rows);
         for src in inputs {
             let mut exits = Vec::new();
             visit(

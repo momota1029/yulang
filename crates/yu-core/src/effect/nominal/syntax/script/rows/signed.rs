@@ -64,27 +64,8 @@ impl Scheme {
                     .map(|m| m.protect(mask.allows(m.parent))),
             );
         }
-        let mut steps = Vec::new();
-        let mut actions = HashMap::new();
-        let mut ty = &self.ty;
-        for arg in arguments {
-            let Ty::Arrow(_, row, result) = ty else {
-                return None;
-            };
-            for (id, grant) in &row.arguments {
-                let mask = &grant.permission;
-                let marks: Row = arg
-                    .iter()
-                    .map(|m| m.protect(mask.allows(m.parent)))
-                    .collect();
-                actions.insert(*id, (marks, mask));
-            }
-            let mut now = if row.arguments.is_empty() {
-                arg.clone()
-            } else {
-                Row::new()
-            };
-            for atom in &row.result {
+        let extend = |atoms: &[Atom], actions: &HashMap<Id, (Row, &Permission)>, now: &mut Row| {
+            for atom in atoms {
                 match atom {
                     Atom::Import(..) => return None,
                     Atom::Return(id, _, removed, plan) => {
@@ -117,8 +98,38 @@ impl Scheme {
                     }
                 }
             }
+            Some(())
+        };
+        let mut steps = Vec::new();
+        let mut actions = HashMap::new();
+        let mut ty = &self.ty;
+        for arg in arguments {
+            let Ty::Arrow(_, row, result) = ty else {
+                return None;
+            };
+            for (id, grant) in &row.arguments {
+                let mask = &grant.permission;
+                let marks: Row = arg
+                    .iter()
+                    .map(|m| m.protect(mask.allows(m.parent)))
+                    .collect();
+                actions.insert(*id, (marks, mask));
+            }
+            let mut now = if row.arguments.is_empty() {
+                arg.clone()
+            } else {
+                Row::new()
+            };
+            extend(&row.result, &actions, &mut now)?;
             steps.push(now);
             ty = result;
+        }
+        for atoms in &self.pure_rows {
+            let mut actual = Row::new();
+            extend(atoms, &actions, &mut actual)?;
+            if !actual.is_empty() {
+                return None;
+            }
         }
         Some(Activation { protected, steps })
     }

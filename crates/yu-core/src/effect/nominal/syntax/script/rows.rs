@@ -91,6 +91,7 @@ impl Formatting {
 
 #[derive(Debug)]
 pub struct Scheme {
+    pure_rows: Vec<Vec<Atom>>,
     #[cfg(test)]
     collector_report: Option<Box<str>>,
     #[cfg(test)]
@@ -303,9 +304,8 @@ struct Exchange<T> {
     consumed: bool,
     payload: Option<(usize, T)>,
     reply: Option<(usize, T)>,
-    // In signature order. These are latent callback rows, not
-    // parameters of the parent act.
-    callbacks: Box<[Id]>,
+    // Only rows bound by the parent act cross a send/handler boundary.
+    callbacks: Box<[(usize, Id)]>,
 }
 
 #[derive(Debug)]
@@ -514,6 +514,11 @@ impl Scheme {
         };
         if let Some(captures) = &self.captures {
             captures.open(g, &mut instance);
+        }
+        for atoms in &self.pure_rows {
+            let row = g.row();
+            instance.open_row(g, atoms, (row, row), &[], &[]);
+            g.pure_rows.push(row);
         }
         for demand in &self.arithmetic {
             let carrier = instance.value(g, demand.carrier);

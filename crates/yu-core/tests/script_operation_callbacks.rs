@@ -1,5 +1,5 @@
 #![cfg(feature = "syntax")]
-//! §5.1. Local type variables belong to one send, including callback arguments.
+//! §5.1. Operation-local types and callback rows cannot escape the arm.
 use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
 
 fn compile(src: &str) -> Result<Script, Diagnostic> {
@@ -11,10 +11,17 @@ fn run(src: &str) -> Vec<String> {
     script.run(&mut Vec::new(), 32).unwrap()
 }
 
+fn reject(src: &str) {
+    let Some(err) = compile(src).err() else {
+        panic!("expected a type error for {src}");
+    };
+    assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+}
+
 #[test]
 fn single_callback_must_accept_unit_and_return_the_declared_value() {
     let src = r#"act observe:
-    our ask: (() -> [_] bool) -> bool
+    our ask: (() -> bool) -> bool
 my handle(a:[observe] _) = catch a:
     observe::ask f, k -> k (f())
 handle (observe::ask (\_ -> true))"#;
@@ -32,8 +39,8 @@ handle (observe::ask (\_ -> true))"#;
 fn product_callbacks_share_the_operation_local_type() {
     let src = r#"act observe:
     our inspect: (
-        () -> ['first] 'item,
-        () -> ['second] 'item,
+        () -> [] 'item,
+        () -> [] 'item,
         'item -> 'item -> bool,
         'item -> str,
     ) -> bool
@@ -63,7 +70,7 @@ skipped (inspect::test (\_ -> 4, \x -> x))"#;
 #[test]
 fn handler_may_pass_the_abstract_value_but_must_not_choose_its_type() {
     let src = r#"act inspect:
-    our test: (() -> ['e] 'a, 'a -> bool) -> bool
+    our test: (() -> [] 'a, 'a -> bool) -> bool
 my check(a:[inspect] _) = catch a:
     inspect::test (make, accept), k -> k (accept (make()))
 check (inspect::test (\_ -> 4, \x -> true))"#;
@@ -92,17 +99,18 @@ run (trace::evaluate (false, \x -> x))"#;
 }
 
 #[test]
-fn absent_send_does_not_force_a_callback() {
+fn an_absent_send_does_not_excuse_an_escaping_row() {
     let src = r#"act observe:
     our ask: (() -> [_] bool) -> bool
 my handle(a:[observe] _) = catch a:
     observe::ask f, k -> k (f())
 handle false"#;
-    assert_eq!(run(src), ["false"]);
+    reject(src);
+    assert_eq!(run(&src.replace("[_]", "[]")), ["false"]);
 }
 
 #[test]
-fn latent_permissions_govern_new_handlers_at_invocation() {
+fn a_handler_for_one_key_cannot_close_an_abstract_row() {
     let src = r#"act query:
     our get: () -> int
 act observe:
@@ -114,14 +122,14 @@ my outer(a:[query] _) = catch a:
 my handle(a:[observe] _) = catch a:
     observe::ask f, k -> k (inner (f()))
 outer (handle (observe::ask (\_ -> query::get())))"#;
-    assert_eq!(run(src), ["9"]);
-    assert_eq!(run(&src.replace("['e]", "[_]")), ["3"]);
+    reject(src);
+    reject(&src.replace("['e]", "[_]"));
 }
 
 #[test]
 fn invocation_applies_the_declared_result_conversion() {
     let src = r#"act read:
-    our sample: (() -> [_] float) -> float
+    our sample: (() -> [] float) -> float
 my handle(a:[read] _) = catch a:
     read::sample f, k -> {say (f()); k 3.0}
 handle (read::sample (\_ -> 2))"#;
@@ -142,7 +150,7 @@ fn check_row(src: &str, expected: &str) {
 }
 
 #[test]
-fn generalized_senders_and_handlers_preserve_the_forced_row() {
+fn the_handler_must_be_valid_independently_of_its_senders() {
     let source = r#"act query:
     our get: () -> int
 act observe:
@@ -151,47 +159,40 @@ pub send () = observe::ask (\_ -> query::get())
 pub handle(a:[observe] _) = catch a:
     observe::ask f, _ -> f()
 pub check () = handle (send())"#;
-    check_row(source, "() -> [query] int");
-    check_row(&source.replace("_ -> f()", "_ -> 2"), "() -> int");
-    let calls = source.replace(
-        "pub check",
-        "pub plain () = handle (observe::ask (\\_ -> 4))\npub check",
-    );
-    let calls = format!(
-        "{calls}\nmy outer(a:[query] _) = catch a: query::get(), _ -> 9\nplain()\nouter (check())"
-    );
-    assert_eq!(run(&calls), ["4", "9"]);
-    let pure = source.replace("pub check () =", "pub check (): [] int =");
-    assert_eq!(
-        compile(&pure).err().unwrap().cause,
-        Cause::InconsistentTypes
-    );
+    let ignored = source.replace("_ -> f()", "_ -> 2");
+    check_row(&ignored, "() -> int");
+    assert_eq!(run(&format!("{ignored}\ncheck()")), ["2"]);
+    reject(source);
+    reject(&source.replace("pub check () =", "pub check (): [] int ="));
+    reject(&source.replace("query::get()", "4"));
+    reject(source.split_once("pub check").unwrap().0);
     let param = source
         .replace(
             "send () = observe::ask (\\_ -> query::get())",
             "send f = observe::ask f",
         )
         .replace("handle (send())", "handle (send (\\_ -> query::get()))");
-    check_row(&param, "() -> [query] int");
+    reject(&param);
 }
 
 #[test]
-fn each_arrow_in_a_packet_has_its_own_row_unless_the_signature_shares_it() {
+fn only_the_called_arrow_needs_to_be_pure() {
     let src = r#"act query:
     our get: () -> int
 act observe:
-    our ask: (() -> ['a] int, () -> ['b] int) -> int
+    our ask: (() -> ['a] int, () -> [] int) -> int
 pub send () = observe::ask (\_ -> query::get(), \_ -> 2)
 pub handle(a:[observe] _) = catch a:
     observe::ask (f, g), _ -> g()
 pub check () = handle (send())"#;
     check_row(src, "() -> int");
-    check_row(&src.replace("g()", "f()"), "() -> [query] int");
-    check_row(&src.replace("['b]", "['a]"), "() -> [query] int");
+    reject(&src.replace("g()", "f()"));
+    reject(&src.replace("[]", "['b]"));
+    reject(&src.replace("[]", "['a]"));
 }
 
 #[test]
-fn a_nested_request_reopens_the_callbacks_it_carries() {
+fn a_nested_request_cannot_export_the_outer_row() {
     let src = r#"act query:
     our get: () -> int
 act observe:
@@ -200,18 +201,22 @@ act outer:
     our inspect: (() -> [_] int) -> int
 pub send () = outer::inspect (\_ -> observe::ask (\_ -> query::get()))
 pub handle(a:[observe] _) = catch a:
-    observe::ask f, _ -> f()
+    observe::ask f, _ -> 7
 pub check () = handle (catch send(): outer::inspect f, _ -> f())"#;
-    check_row(src, "() -> [query] int");
+    reject(src);
     let local = src.replace(
         "catch send():",
         "catch outer::inspect (\\_ -> observe::ask (\\_ -> query::get())):",
     );
-    check_row(&local, "() -> [query] int");
+    reject(&local);
+    check_row(
+        &src.replace("inspect f, _ -> f()", "inspect f, _ -> 5"),
+        "() -> int",
+    );
 }
 
 #[test]
-fn the_callback_permission_also_controls_subtraction_in_the_row_graph() {
+fn subtracting_a_known_operation_leaves_the_rest_of_the_local_row() {
     let src = r#"act query:
     our get: () -> int
 act observe:
@@ -225,7 +230,220 @@ pub check () = handle (send())"#;
         "(catch send(): observe::ask f, _ -> (catch f(): query::get(), _ -> 3))",
     );
     for program in [src, &inline] {
-        check_row(program, "() -> [query] int");
-        check_row(&program.replace("['e]", "[_]"), "() -> int");
+        reject(program);
+        reject(&program.replace("['e]", "[_]"));
     }
+}
+
+#[test]
+fn pure_callback_rejects_an_effectful_send_even_when_skipped() {
+    let src = r#"act query:
+    our get: () -> int
+act observe:
+    our ask: (() -> [] int) -> int
+pub send () = observe::ask (\_ -> query::get())
+pub check () = catch send(): observe::ask f, _ -> 3"#;
+    reject(src);
+    reject(&src.replace("[] ", ""));
+    check_row(&src.replace("query::get()", "1"), "() -> int");
+    check_row(&src.replace("[]", "[_]"), "() -> int");
+}
+
+#[test]
+fn a_pure_sender_cannot_instantiate_the_arms_local_row() {
+    let src = r#"act observe:
+    our ask: (() -> [] int) -> int
+my handle(a:[observe] _) = catch a:
+    observe::ask f, k -> k (f())
+handle (observe::ask (\_ -> 1))"#;
+    for body in ["k (f())", "{my call = f; k (call())}"] {
+        let pure = src.replace("k (f())", body);
+        assert_eq!(run(&pure), ["1"]);
+        assert_eq!(run(&pure.replace("[] ", "")), ["1"]);
+        reject(&pure.replace("[]", "[_]"));
+        reject(&pure.replace("[]", "['e]"));
+    }
+}
+
+#[test]
+fn a_returned_function_cannot_keep_an_operation_local_row() {
+    let src = r#"act observe:
+    our ask: (() -> [_] int) -> int
+pub handle(a:[observe] _) = catch a:
+    observe::ask f, _ -> f"#;
+    for body in ["f", r"\_ -> f()", "(f, 0)"] {
+        let handler = src.replace("_ -> f", &format!("_ -> {body}"));
+        reject(&handler);
+        reject(&handler.replace("[_]", "['e]"));
+        let pure = handler.replace("[_]", "[]");
+        compile(&pure).unwrap_or_else(|e| panic!("{pure}: {e:?}"));
+    }
+}
+
+// §5.1a. Check the parent's argument and the result of invocation separately.
+// §7.4b orders both concrete rows by name.
+fn check_parent_rows(src: &str) {
+    let script = compile(src).unwrap_or_else(|err| panic!("{src}: {err:?}"));
+    for (name, expected) in [
+        ("send", "bool -> [observe '[log, query]] int"),
+        ("check", "bool -> [log, query] int"),
+    ] {
+        let (_, ty) = script.schemes().iter().find(|(n, _)| n == name).unwrap();
+        assert_eq!(ty.to_string(), expected, "{src}\n{name}");
+    }
+}
+
+#[test]
+fn forcing_a_parent_row_joins_requests_without_forcing_unused_arguments() {
+    let src = r#"act query:
+    our get: () -> int
+act log:
+    our read: () -> int
+act observe 'e:
+    our ask: (() -> ['e] int) -> int
+pub send b = if b: observe::ask (\_ -> query::get()) else: observe::ask (\_ -> log::read())
+pub handle(a:[observe _] _) = catch a:
+    observe::ask f, _ -> f()
+pub check b = handle (send b)"#;
+    check_parent_rows(src);
+    let ignored = src.replace("_ -> f()", "_ -> 7");
+    check_row(&ignored, "bool -> int");
+    assert_eq!(
+        run(&format!("{ignored}\ncheck true\ncheck false")),
+        ["7", "7"]
+    );
+    let calls = format!(
+        r#"{src}
+my answer(a:[log, query] _) = catch a:
+    query::get(), _ -> 9
+    log::read(), _ -> 5
+answer (check true)
+answer (check false)"#
+    );
+    assert_eq!(run(&calls), ["9", "5"]);
+}
+
+#[test]
+fn different_operations_share_the_same_parent_row_slot() {
+    let src = r#"act query:
+    our get: () -> int
+act log:
+    our read: () -> int
+act observe 'e:
+    our ask: (() -> ['e] int) -> int
+    our inspect: (() -> ['e] int) -> int
+pub send b = if b: observe::ask (\_ -> query::get()) else: observe::inspect (\_ -> log::read())
+pub handle(a:[observe _] _) = catch a:
+    observe::ask f, _ -> f()
+    observe::inspect g, _ -> 3
+pub check b = handle (send b)"#;
+    check_parent_rows(src);
+    let other = src
+        .replace("_ -> f()", "_ -> 3")
+        .replace("g, _ -> 3", "g, _ -> g()");
+    check_parent_rows(&other);
+}
+
+#[test]
+fn each_use_of_a_generalized_handler_reopens_its_parent_row() {
+    let src = r#"act query:
+    our get: () -> int
+act observe 'e:
+    our ask: (() -> ['e] int) -> int
+pub send f = observe::ask f
+pub handle(a:[observe _] _) = catch a:
+    observe::ask f, _ -> f()
+pub check () = handle (send (\_ -> query::get()))
+pub plain () = handle (send (\_ -> 4))
+plain()"#;
+    check_row(src, "() -> [query] int");
+    let script = compile(src).unwrap();
+    let (_, plain) = script.schemes().iter().find(|(n, _)| n == "plain").unwrap();
+    assert_eq!(plain.to_string(), "() -> int");
+    assert_eq!(script.run(&mut Vec::new(), 32).unwrap(), ["4"]);
+    reject(&src.replace("pub check () =", "pub check (): [] int ="));
+}
+
+#[test]
+fn nested_parent_rows_reopen_the_request_carried_by_each_callback() {
+    let src = r#"act query:
+    our get: () -> int
+act observe 'e:
+    our ask: (() -> ['e] int) -> int
+act outer 'e:
+    our inspect: (() -> ['e] int) -> int
+pub send () = outer::inspect (\_ -> observe::ask (\_ -> query::get()))
+pub handle(a:[observe _] _) = catch a:
+    observe::ask f, _ -> f()
+pub unwrap(a:[outer _] _) = catch a:
+    outer::inspect f, _ -> f()
+pub check () = handle (unwrap (send()))"#;
+    check_row(src, "() -> [query] int");
+    check_row(
+        &src.replace("ask f, _ -> f()", "ask f, _ -> 4"),
+        "() -> int",
+    );
+    check_row(
+        &src.replace("inspect f, _ -> f()", "inspect f, _ -> 4"),
+        "() -> int",
+    );
+}
+
+#[test]
+fn the_local_row_cannot_escape_inside_another_parents_argument() {
+    let src = r#"act observe:
+    our ask: (() -> ['e] int) -> int
+act outer 'e:
+    our inspect: (() -> ['e] int) -> int
+pub handle(a:[observe] _) = catch a:
+    observe::ask f, _ -> outer::inspect f"#;
+    for body in ["f", r"(\_ -> f())"] {
+        let handler = src.replace("inspect f", &format!("inspect {body}"));
+        assert!(compile(&handler).is_err(), "{handler}");
+        compile(&handler.replace("['e]", "[]")).unwrap();
+    }
+}
+
+#[test]
+fn a_generalized_sender_reopens_the_purity_requirement() {
+    use yu_core::effect::infer::Row;
+    let src = r#"act query:
+    our get: () -> int
+act observe:
+    our ask: (() -> int) -> int
+pub read () = query::get()
+pub send f = observe::ask f
+pub check () = send (\_ -> 1)"#;
+    check_row(src, "() -> [observe] int");
+    reject(&src.replace(r"send (\_ -> 1)", "send read"));
+    let script = compile(src).unwrap();
+    let schemes = script.schemes();
+    let row = schemes[0]
+        .1
+        .activate(&[], &[Row::new()])
+        .unwrap()
+        .steps
+        .remove(0);
+    assert!(!row.is_empty());
+    let send = &schemes[1].1;
+    assert_eq!(send.to_string(), "(() -> int) -> [observe] int");
+    assert!(send.activate(&[row], &[Row::new()]).is_none());
+    assert!(send.activate(&[Row::new()], &[Row::new()]).is_some());
+}
+
+#[test]
+fn a_parent_parameter_cannot_be_both_a_value_and_a_row() {
+    let a = "our ask: (() -> ['e] int) -> int";
+    let b = "our put: 'e -> ()";
+    for ops in [format!("{a}\n    {b}"), format!("{b}\n    {a}")] {
+        reject(&format!("act observe 'e:\n    {ops}\n()"));
+    }
+}
+
+#[test]
+fn a_self_referential_row_binds_its_name() {
+    let src = r#"act observe 'e:
+    our ask: (() -> ['e] int) -> int
+pub check () = observe::ask (\_ -> check())"#;
+    check_row(src, "() -> [observe 'e] as 'e int");
 }

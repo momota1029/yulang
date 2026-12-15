@@ -1,6 +1,7 @@
 //! §5.1, §5.5. Function payloads keep their captured environment and
 //! latent row until the arm actually calls them.
 use super::super::super::super::acts;
+use super::super::catalog::{Parameter, ParameterKind};
 use super::*;
 
 // A declaration stores symbolic names. Concrete graph ports belong to
@@ -12,9 +13,10 @@ pub(in super::super::super) enum MemberType {
 }
 
 pub(in super::super::super) enum Latent {
-    Hidden,
+    Pure,
     Glob,
     Named(String),
+    Parameter(usize),
 }
 
 pub(in super::super::super) struct Fixed(Ty);
@@ -33,7 +35,11 @@ impl MemberType {
         }
     }
 
-    fn read(node: &Node, types: &declarations::Scope) -> Check<Self> {
+    fn read(
+        node: &Node,
+        types: &declarations::Scope,
+        params: &mut HashMap<String, Parameter>,
+    ) -> Check<Self> {
         let mut parts = node.children().peekable();
         // The preceding arrow consumes the result's leading row.
         parts.next_if(|n| n.kind() == K::BracketRow);
@@ -41,6 +47,11 @@ impl MemberType {
         let input = if arg.is_none()
             && let Ok(name) = acts::variable(node)
         {
+            // Parent values need a family payload port. Never open them
+            // as operation-local variables inside a packet.
+            if params.contains_key(&name) {
+                return Err(unsupported(node));
+            }
             Self::Local(name)
         } else {
             let ty = Ty::read(types, node, arg)?;
@@ -56,25 +67,30 @@ impl MemberType {
             return Err(unsupported(node));
         }
         let result = one(&arrow, K::TypeExpression)?;
-        let latent = if let Some(row) = result.first_child().filter(|n| n.kind() == K::BracketRow) {
+        let latent = if let Some(row) = result.first_child().filter(|n| n.kind() == K::BracketRow)
+            && row.first_child().is_some()
+        {
             let item = one(&row, K::TypeExpression)?;
             if item.first_child().is_some() {
                 return Err(unsupported(&item));
             }
             if let Ok(name) = acts::variable(&item) {
-                Latent::Named(name)
+                match params.get_mut(&name) {
+                    Some(param) => Latent::Parameter(param.slot(ParameterKind::Row, &item)?),
+                    None => Latent::Named(name),
+                }
             } else if identifier(&item)? == "_" {
                 Latent::Glob
             } else {
                 return Err(unsupported(&item));
             }
         } else {
-            Latent::Hidden
+            Latent::Pure
         };
         Ok(Self::Arrow(
             Box::new(input),
             latent,
-            Box::new(Self::read(&result, types)?),
+            Box::new(Self::read(&result, types, params)?),
         ))
     }
 }
@@ -126,7 +142,7 @@ impl Payload {
     pub(in super::super) fn operation(
         group: &Node,
         types: &declarations::Scope,
-        generic: bool,
+        params: &mut HashMap<String, Parameter>,
     ) -> Check<Self> {
         let callback = |n: &Node| {
             n.last_child()
@@ -142,14 +158,13 @@ impl Payload {
                 return Err(unsupported(&node));
             }
             if callback(&node) || acts::variable(&node).is_ok() {
-                if generic
-                    || node
-                        .first_child()
-                        .is_some_and(|n| n.kind() == K::BracketRow)
+                if node
+                    .first_child()
+                    .is_some_and(|n| n.kind() == K::BracketRow)
                 {
                     return Err(unsupported(&node));
                 }
-                let ty = Self::Member(Rc::new(MemberType::read(&node, types)?));
+                let ty = Self::Member(Rc::new(MemberType::read(&node, types, params)?));
                 if single {
                     return Ok(ty);
                 }
