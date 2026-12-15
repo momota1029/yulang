@@ -36,6 +36,33 @@ def source(count, depth, reverse):
     return "\n".join(lines) + "\n"
 
 
+def probe(count):
+    # Each arm records the operation without resuming. A normal return
+    # must be distinguishable from every operation, including key zero.
+    lines = []
+    for i in range(count):
+        lines.append(f"my probe{i} () = catch run{i}():")
+        lines.extend(f"    effect{j}::ask(), k -> {j + 1}" for j in range(count))
+        lines.append("    _ -> 0")
+    calls = ", ".join(f"probe{i}()" for i in range(count))
+    lines.append(f"({calls})" if count > 1 else calls)
+    return "\n".join(lines) + "\n"
+
+
+def runtime_keys(binary, path, count):
+    driver = path.with_suffix(".probe.yu")
+    driver.write_text(path.read_text() + probe(count))
+    result = subprocess.run([binary, "run", "--print-roots", driver], text=True,
+                            capture_output=True, timeout=20, check=True)
+    values = ", ".join([r"([0-9]+)"] * count)
+    if count > 1:
+        values = r"\(" + values + r"\)"
+    match = re.fullmatch(r"run roots \[" + values + r"\]\n", result.stdout)
+    if not match:
+        raise ValueError((driver, result.stdout))
+    return [int(v) - 1 for v in match.groups()]
+
+
 def measure(binary, root, count, depth, reverse):
     path = root / f"fields-{count}-{depth}-{int(reverse)}.yu"
     path.write_text(source(count, depth, reverse))
@@ -44,11 +71,12 @@ def measure(binary, root, count, depth, reverse):
     observed = run.stdout.splitlines()
     if len(observed) != count:
         raise ValueError((path, observed))
+    actual = runtime_keys(binary, path, count)
     for i, text in enumerate(observed):
         hit = re.fullmatch(rf"run{i}: \(\) -> \[effect([0-9]+)\] \(\)", text)
         if not hit:
             raise ValueError((path, text))
-        yield (path.name, text, count, depth, i, int(hit[1]))
+        yield (path.name, text, count, depth, i, int(hit[1]), actual[i])
 
 
 def main():
@@ -61,7 +89,7 @@ def main():
             for reverse in ([False, True] if count > 1 else [False])
             for row in measure(options.bin.resolve(), options.out, count, depth, reverse)]
     root = Path(__file__).resolve().parents[2]
-    payload = "".join(" ".join(map(str, row[2:])) + "\n" for row in rows)
+    payload = "".join(" ".join(map(str, row[2:6])) + "\n" for row in rows)
     env = os.environ.copy()
     env["LEAN_PATH"] = os.pathsep.join(filter(None, (
         env.get("LEAN_PATH"), str(root / "lean/.lake/build/lib/lean"))))
@@ -71,10 +99,11 @@ def main():
                             capture_output=True, timeout=120)
     if result.returncode:
         sys.exit(result.stdout + result.stderr)
-    verdicts = result.stdout.splitlines()
+    verdicts = [verdict if row[-1] == row[-2] else "wrong-runtime-request"
+                for row, verdict in zip(rows, result.stdout.splitlines(), strict=True)]
     with (options.out / "agreement.csv").open("w", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(("file", "rust_type", "width", "depth", "slot", "key", "lean"))
+        writer.writerow(("file", "rust_type", "width", "depth", "slot", "key", "runtime_key", "lean"))
         for row, verdict in zip(rows, verdicts, strict=True):
             writer.writerow((*row, verdict))
     print(f"{verdicts.count('agree')}/{len(rows)} matched")
