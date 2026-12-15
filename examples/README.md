@@ -85,6 +85,18 @@ target/debug/yulang check --types examples/effect-hygiene/02_local_sub_handler.y
 `use_residual` には `() -> [note] int` が付く。最後の組にはこの関数自体が
 入るため、`--print-roots` は `<closure>` と表示し、`note::tell` は起こらない。
 
+[構造体に格納した関数](effect-hygiene/03_data_position_private_tail.yu) は
+`tick` とそれ以外の行を持つ。`box.handle` は `tick::ping` を処理し、
+残りの行と引数の関数の行を外へ返す。
+
+```sh
+target/debug/yulang check --types examples/effect-hygiene/03_data_position_private_tail.yu
+```
+
+```text
+box.handle: box('e, 'a) -> ('a -> ['e1] 'a) -> ['e, 'e1] ()
+```
+
 ## 呼び出し前に高階関数の型を調べる
 
 `check --types` は `our` と `pub` の型を宣言順に表示する。
