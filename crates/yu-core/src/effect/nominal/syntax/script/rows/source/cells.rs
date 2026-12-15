@@ -17,6 +17,28 @@ impl Graph {
         )
     }
 
+    pub(super) fn reference_constructor(&mut self, record: Id) -> Id {
+        // Apply the universally quantified run field to the identity.
+        // The callback row is fresh per use and contributes nothing here.
+        let center = self.port();
+        let empty = self.row();
+        let identity = self.arrow(center, center, empty);
+        let run = self.port();
+        self.require_field(record, "run".to_owned(), run);
+        let latent = self.row();
+        let returned = self.call(run, identity, None, latent);
+        self.require(returned, Bound::UNIT);
+        self.reference_shape(center, latent, true)
+    }
+
+    pub(super) fn reference_get(&mut self, reference: Id) -> Id {
+        let latent = self.row();
+        let center = self.access(reference, latent);
+        let unit = self.literal(Bound::UNIT);
+        self.require(unit, Bound::UNIT);
+        self.arrow(unit, center, latent)
+    }
+
     pub(super) fn reference_parameter(&mut self) -> Id {
         let center = self.port();
         let latent = self.row();

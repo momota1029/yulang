@@ -545,6 +545,8 @@ enum Data {
     Never(Option<Expr>),
     Label(labels::Label),
     Cell(Rc<references::Reference>),
+    ReadFirst(usize),
+    Replace(Rc<Data>),
     Lambda(Rc<Env>, Node, usize),
     Thunk(Rc<Env>, Rc<super::branch::condition::SavedGroup>, Node),
     Fold(Rc<fold::Partial>),

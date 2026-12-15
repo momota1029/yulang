@@ -1559,6 +1559,20 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     return self.sub((mark.parent, mark.op), parts, now);
                 }
+                if name == "ref"
+                    && self.d.lib.standard_entry
+                    && !self.d.shapes.contains_key(&name)
+                    && self
+                        .d
+                        .global_at(self.position, &name, &head)
+                        .ok()?
+                        .is_none()
+                {
+                    let arg = parts.next()?;
+                    let value = self.actual(&single(&arg).ok()?, now)?;
+                    let reference = self.g.reference_constructor(value);
+                    return self.arguments(reference, parts, now);
+                }
                 if let Some(layout) = self.d.attached.layouts.get(&name)
                     && self.d.attached.fold_item(&name).is_none()
                     && matches!(self.d.global_at(self.position, &name, &head), Ok(None))

@@ -399,7 +399,7 @@ impl Driver<'_> {
         match first.kind() {
             K::IdentifierPattern => {
                 if let Some(name) = references::key(&first) {
-                    if !matches!(arg, Data::Cell(_)) {
+                    if !arg.is_reference() {
                         return Err(mismatch(&first));
                     }
                     env.insert(name, arg);

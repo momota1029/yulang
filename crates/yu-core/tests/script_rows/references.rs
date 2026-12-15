@@ -55,3 +55,51 @@ fn unused_code_checks_both_directions_of_the_reference_contents() {
         );
     }
 }
+
+#[test]
+fn run_field_keeps_the_constructor_pure_and_the_read_effectful() {
+    check(
+        r"pub act ask:
+    pub get: () -> int
+pub make () = ref {run: \f -> { f (ask::get()); () }}
+pub read () = (make()).get()",
+        &[
+            ("make", "() -> ref '[ask] int"),
+            ("read", "() -> [ask] int"),
+        ],
+    );
+    let src = r"pub both () = ref {run: \f -> {f true; f 7; ()}}
+pub first () = (both()).get()
+first()";
+    check(
+        src,
+        &[
+            ("both", "() -> ref '[] (int | bool)"),
+            ("first", "() -> int | bool"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 100).unwrap(), ["true"]);
+}
+
+#[test]
+fn reading_escapes_before_storing_and_a_missed_callback_aborts() {
+    let src = r"pub go () = {
+        my $a = 0
+        my &r = ref {run: \f -> {&a = f $a; &a = $a + 1}}
+        &r = 41
+        my observed = $r
+        (observed,$a)
+    }
+go()";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["(42, 42)"]
+    );
+    let ignored = compile(
+        r"my r = ref {run: \_ -> ()}
+r.get()",
+    );
+    assert!(
+        matches!(ignored.run(&mut Vec::new(),100), Err(yu_core::effect::nominal::syntax::script::RunError::Abort(msg)) if &*msg=="ref.get: run returned without calling the callback")
+    );
+}

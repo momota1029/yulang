@@ -488,7 +488,9 @@ impl Names {
                     }
                     _ => self.ty(center),
                 };
-                if matches!(center.as_ref(), Ty::Arrow(..) | Ty::Enum(..) | Ty::List(..)) {
+                if matches!(center.as_ref(), Ty::Arrow(..) | Ty::Enum(..) | Ty::List(..))
+                    || matches!(center.as_ref(), Ty::Output(_, b) if b.scalars.has_alternatives() && !value.starts_with('('))
+                {
                     format!("ref {latent} ({value})")
                 } else {
                     format!("ref {latent} {value}")

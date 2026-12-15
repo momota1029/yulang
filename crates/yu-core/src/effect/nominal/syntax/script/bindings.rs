@@ -340,7 +340,7 @@ impl Driver<'_> {
                     v = self.expect(v, &t, &body)?;
                 }
                 if alias {
-                    if !matches!(v, Data::Cell(_)) {
+                    if !v.is_reference() {
                         return Err(mismatch(&id));
                     }
                 } else if name.starts_with('$') {

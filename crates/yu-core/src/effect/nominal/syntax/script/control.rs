@@ -279,9 +279,7 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         let name = references::key(id).ok_or_else(|| unsupported(id))?;
-        let Data::Cell(slot) = self.lookup(env, &name, id)? else {
-            return Err(mismatch(id));
-        };
+        let target = self.lookup(env, &name, id)?;
         let index = match between {
             [] => None,
             [i] if i.kind() == K::IndexTail => {
@@ -292,7 +290,19 @@ impl Driver<'_> {
             _ => return Err(unsupported(site)),
         };
         let new = self.expr(env, &single(tail)?)?;
-        self.update(&slot, index, new, site)?;
+        if matches!(new, Data::Never(_)) {
+            return Ok(new);
+        }
+        if let Data::Cell(slot) = target {
+            self.update(&slot, index, new, site)?;
+        } else {
+            if index.is_some() {
+                return Err(unsupported(site));
+            }
+            let run = target.reference_run().ok_or_else(|| mismatch(id))?;
+            let result = self.supply(env, run, Data::Replace(Rc::new(new)), site)?;
+            return references::unit(result, site);
+        }
         Ok(Data::unit())
     }
 }

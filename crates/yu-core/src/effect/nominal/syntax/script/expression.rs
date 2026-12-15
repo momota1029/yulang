@@ -97,10 +97,8 @@ impl Driver<'_> {
                     if let Some(name) = references::key(n) {
                         return self.lookup(env, &name, n);
                     }
-                    let Data::Cell(v) = self.lookup(env, t.text(), n)? else {
-                        return Err(mismatch(n));
-                    };
-                    return self.read_cell(&v, n);
+                    let v = self.lookup(env, t.text(), n)?;
+                    return self.read_reference(env, &v, n);
                 }
                 let name = identifier(n)?;
                 if tokens(n).count() != 1 {
@@ -613,6 +611,14 @@ impl Driver<'_> {
                 let (binder, body, used) = labels::receiver(rest)?;
                 rest = &rest[used..];
                 self.sub(env, mark.clone(), binder, &body)?
+            } else if name == "ref"
+                && self.lib.standard_entry
+                && !self.shapes.contains_key(&name)
+                && env.get(&name).is_none()
+                && self.lookup_global(env, &name, first)?.is_none()
+            {
+                let record = self.argument(env, &mut rest, site)?;
+                references::from_record(record, site)?
             } else if self.shapes.contains_key(&name) {
                 self.construct_shape(env, name, &mut rest, site)?
             } else {
@@ -701,6 +707,15 @@ impl Driver<'_> {
         t: &Node,
         receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
+        if v.is_reference()
+            && key == "get"
+            && let Some((call, tail)) = rest.split_first()
+            && call.kind() == K::CallTail
+            && call.first_child().is_none()
+        {
+            *rest = tail;
+            return self.read_reference(env, &v, t);
+        }
         enum Member {
             Label(labels::Label),
             Field(Data),

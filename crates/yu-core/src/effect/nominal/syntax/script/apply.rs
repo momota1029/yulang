@@ -238,6 +238,13 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         let mut part = match callee {
+            Data::ReadFirst(id) => {
+                if self.labels[id].closed {
+                    return Err(error(site, Cause::UnhandledReference));
+                }
+                return self.leave(Some(id), arg, site);
+            }
+            Data::Replace(value) => return Ok(Rc::unwrap_or_clone(value)),
             Data::Operation(id, _) => return self.perform(env, id, arg, site),
             Data::Callback(f) => return self.callback(scope, &f, arg, site),
             Data::Resume(k) => return self.resume(env, &k, arg, None, site),

@@ -587,6 +587,7 @@ pub(super) fn resolve(
                 return true;
             }
             if let Field::Name(name) = &dot.key
+                && !(d.lib.standard_entry && name == "get")
                 && !value_method(d, name)
                 && !d
                     .lib
@@ -680,6 +681,13 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
+            if name == "get" && solved.is_reference(dot.value) {
+                let getter = g.reference_get(dot.value);
+                g.flow(getter, dot.result);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             if let Some(owner) = solved.declared_owner(dot.value)
                 && d.bundled.has_structure(owner)
                 && let Some(layout) = d.attached.layouts.get(owner)

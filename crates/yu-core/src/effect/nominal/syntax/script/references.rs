@@ -25,7 +25,63 @@ pub(super) fn key(id: &Node) -> Option<String> {
     t.text().strip_prefix('&').map(|s| format!("${s}"))
 }
 
+// Private nominal identity distinguishes a prelude ref from a record
+// with a field called run. Fields use the ordinary callback crossing.
+const OWNER: &str = "std::prelude::ref";
+
+impl Data {
+    pub(super) fn is_reference(&self) -> bool {
+        matches!(self, Data::Cell(_)) || matches!(self,Data::Record(Some(name),_) if name == OWNER)
+    }
+
+    pub(super) fn reference_run(&self) -> Option<Data> {
+        let Data::Record(Some(owner), fields) = self else {
+            return None;
+        };
+        if owner != OWNER {
+            return None;
+        }
+        fields.get("run").cloned()
+    }
+}
+
+pub(super) fn unit(value: Data, site: &Node) -> Check<Data> {
+    match value {
+        Data::Never(_) => Ok(value),
+        Data::Tuple(ref items) if items.is_empty() => Ok(value),
+        _ => Err(mismatch(site)),
+    }
+}
+
+pub(super) fn from_record(value: Data, site: &Node) -> Check<Data> {
+    let Data::Record(None, fields) = value else {
+        return Err(mismatch(site));
+    };
+    if fields.len() != 1 || !fields.get("run").is_some_and(Data::callable) {
+        return Err(mismatch(site));
+    }
+    Ok(Data::Record(Some(OWNER.into()), fields))
+}
+
 impl Driver<'_> {
+    pub(super) fn read_reference(&mut self, env: &Env, v: &Data, site: &Node) -> Check<Data> {
+        if let Data::Cell(cell) = v {
+            return self.read_cell(cell, site);
+        }
+        let run = v.reference_run().ok_or_else(|| mismatch(site))?;
+        // §4.6. The first call exits the lexical sub before run can
+        // store the returned value. Only normal fallthrough aborts.
+        let id = self.open();
+        let result = self.supply(env, run, Data::ReadFirst(id), site)?;
+        if !matches!(unit(result, site)?, Data::Never(_)) {
+            let message = Expr::Literal(Value::Text(
+                "ref.get: run returned without calling the callback".into(),
+            ));
+            self.push(Expr::Abort(Box::new(message)), Event::Private);
+        }
+        self.close(id, Data::Never(None), site)
+    }
+
     pub(super) fn cell(&mut self, value: &Data, site: &Node) -> Check<Data> {
         let owner = Rc::downgrade(&self.region);
         let slots = self.snapshot(value, site)?;
