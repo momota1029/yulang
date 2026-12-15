@@ -58,6 +58,7 @@ struct Bundled {
     result: OnceLock<rowan::GreenNode>,
     list: OnceLock<rowan::GreenNode>,
     int: OnceLock<rowan::GreenNode>,
+    range: OnceLock<rowan::GreenNode>,
 }
 
 pub(super) enum Module {
@@ -73,6 +74,7 @@ pub(super) enum Module {
     Result,
     List,
     Int,
+    Range,
 }
 
 impl Module {
@@ -80,6 +82,7 @@ impl Module {
         match path {
             "std::control::nondet" => Some(("std::control::nondet", Self::Nondet)),
             "std::int" => Some(("std::int", Self::Int)),
+            "std::data::range" => Some(("std::data::range", Self::Range)),
             "std::data::list" => Some(("std::data::list", Self::List)),
             "std::data::result" => Some(("std::data::result", Self::Result)),
             "std::text::str" => Some(("std::text::str", Self::Strings)),
@@ -288,6 +291,10 @@ impl Prelude {
             Module::Strings => (
                 &self.modules.strings,
                 include_str!("../../../../../../lib/std/text/str.yu"),
+            ),
+            Module::Range => (
+                &self.modules.range,
+                include_str!("../../../../../../lib/std/data/range.yu"),
             ),
             Module::Int => (
                 &self.modules.int,

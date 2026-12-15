@@ -95,6 +95,7 @@ impl Prelude {
             (LIST, "list"),
             (RESULT, "result"),
             ("std::int", "int"),
+            ("std::data::range", "range"),
         ] {
             interfaces.insert(path, self.infer_interface(path, owner)?);
         }

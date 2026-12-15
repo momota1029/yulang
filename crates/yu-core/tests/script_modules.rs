@@ -497,3 +497,22 @@ fn imported_operations_keep_their_act_and_lexical_scope() {
         matches!(compile("branch()").err().unwrap().cause, Cause::Unknown(name) if name=="branch")
     );
 }
+
+#[test]
+fn standard_range_functions_preserve_endpoints_and_open_traversal() {
+    let src = r#"use std::data::range::*
+our span x y = range x y
+my stop xs = sub::sub:
+    for x in xs: return x
+    100
+([..span 2 5], [..inclusive 2 5], [..exclusive 2 5], [..from_exclusive_to_inclusive 2 5], [..to_included 2], [..to_excluded 2], stop (full()), stop (from_included 8), stop (std::data::range::from_excluded 8))"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("span".into(), Some("int -> int -> range".into()))]);
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["([2, 3, 4], [2, 3, 4, 5], [3, 4], [3, 4, 5], [0, 1, 2], [0, 1], 0, 8, 9)"]
+    );
+}
