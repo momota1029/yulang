@@ -35,9 +35,9 @@ Y2 の文書や spec にあるが、今の Y3 で動かなかったため、ガ�
 | 書き方 | 最小の例 | 結果 |
 |---|---|---|
 | 名前付き型変数を持つ effect 注釈 | `our run(action: [console] 'a): 'a = catch action: ...` | `Unsupported(TypeExpression)`。`[console] _` は動く |
-| 自分で宣言した struct への `impl` | `struct sq { side: int }` の後に `impl Shape sq:` | `Unsupported(TypeExpression)`（`sq` の位置） |
-| `with:` の中の引数なしの `impl` | `struct bag { count: int } with:` の中に `impl Size:` | `Unsupported(TypeExpression)` |
-| 型引数付きの型への `impl` | `impl Container (box 'a):` | `Unsupported(TypeExpression)` |
+| 自分で宣言した struct への `impl` | `struct sq { side: int }` の後に `impl Shape sq:` | 動く（`6d6ae1cbf`） |
+| `with:` の中の引数なしの `impl` | `struct bag { count: int } with:` の中に `impl Size:` | 動く（`6d6ae1cbf`） |
+| 型引数付きの型への `impl` | `impl Container (box 'a):` | 動く（`6d6ae1cbf`） |
 | list 型の field | `struct bag { items: [int] }` / `items: list int` | `Syntax` / `Unsupported(TypeExpression)` |
 | 複数の値を持つ enum の variant | `enum shape:` の `rect float float`、`rect(float, float)` | `Arity` / パターン側で `Unsupported(PatternCallTail)` |
 | record を持つ enum の variant のパターン | `shape::circle { r } -> ...` | `NonExhaustiveCase` |
