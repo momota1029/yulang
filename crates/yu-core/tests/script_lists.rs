@@ -274,3 +274,47 @@ fn original_showcase_collects_tuples_before_display() {
         "25\n[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]\nevery left dominated\n[[ok] hello, [err 404], ...]\n[111, 11, 101, 1, 110, 10, 100, 0]\n"
     );
 }
+
+#[test]
+fn nested_columns_keep_shape_on_reads_writes_iteration_and_append() {
+    let src = r#"my xs: list ((int, str), bool) = [((1, "a"), true), ((2, "b"), false)]
+my replace ys =
+    my $zs = ys
+    &zs[0] = ((3, "c"), false)
+    $zs
+my walk ys = {
+    my $count = 0
+    for ((i, s), b) in ys:
+        if b: &count = $count + i
+    $count
+}
+(xs[1], walk xs, replace xs, xs + [], [] + xs)"#;
+    assert_eq!(
+        run(src).0,
+        [
+            r#"(((2, "b"), false), 1, [((3, "c"), false), ((2, "b"), false)], [((1, "a"), true), ((2, "b"), false)], [((1, "a"), true), ((2, "b"), false)])"#
+        ]
+    );
+    for bad in [
+        "[((1,2),3)] + [(1,(2,3))]",
+        "my xs: list ((int,int),int) = [(1,(2,3))]\nxs",
+        "my $xs = [((1,2),3)]\n&xs[0] = (1,(2,3))\n$xs",
+        "if true: [((1,2),3)] else: [(1,(2,3))]",
+    ] {
+        assert!(
+            matches!(
+                compile(bad).err().unwrap().cause,
+                yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn nested_tuple_collectors_retain_the_answer_shape_on_rejection() {
+    let src = format!(
+        "{FLIP}my event() = if flip::coin(): 1 else: flip::reject()\nall_paths ((event(),true), 42)"
+    );
+    assert_eq!(run(&src).0, ["[((1, true), 42)]"]);
+}

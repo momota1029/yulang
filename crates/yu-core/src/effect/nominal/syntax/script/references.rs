@@ -98,9 +98,10 @@ impl Driver<'_> {
                         (Data::Sequence(xs), v) => {
                             self.list_update(xs, i.clone(), v.clone(), site)?
                         }
-                        (Data::Columns(cols), Data::Tuple(row)) if row.len() == cols.len() => {
+                        (Data::Columns(cols), v) => {
+                            let row = cols.flatten(v).ok_or_else(|| mismatch(site))?;
                             let index = self.slot(i.clone());
-                            for (&xs, v) in cols.iter().zip(row.iter()) {
+                            for (&xs, v) in cols.iter().zip(row) {
                                 self.list_update(xs, Expr::Read(index + 1), v.clone(), site)?;
                             }
                         }

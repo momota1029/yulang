@@ -135,7 +135,7 @@ impl Driver<'_> {
             ) => self.join_boxed(branch, a, b, site),
             (a, b) if a.dispatchable() && b.dispatchable() => self.join_boxed(branch, a, b, site),
             (Data::Columns(a), Data::Columns(b)) => {
-                if a.len() != b.len() {
+                if a.shape != b.shape {
                     return Err(mismatch(site));
                 }
                 let Step::Unless { test, .. } = self.steps[branch] else {
@@ -145,7 +145,10 @@ impl Driver<'_> {
                 for (&x, &y) in a.iter().zip(b.iter()) {
                     cols.push(self.select_list(test, x, y));
                 }
-                Ok(Data::Columns(cols.into()))
+                Ok(Data::Columns(lists::Columns {
+                    shape: a.shape,
+                    slots: cols.into(),
+                }))
             }
             (Data::Pending(a), Data::Pending(b)) => {
                 let Step::Unless { test, .. } = self.steps[branch] else {
@@ -205,9 +208,10 @@ impl Driver<'_> {
         match v {
             Data::Label(_) => Ok(v.clone()),
             Data::Sequence(i) => Ok(Data::Sequence(self.copy_list(*i))),
-            Data::Columns(xs) => Ok(Data::Columns(
-                xs.iter().map(|&x| self.copy_list(x)).collect(),
-            )),
+            Data::Columns(xs) => Ok(Data::Columns(lists::Columns {
+                shape: xs.shape.clone(),
+                slots: xs.iter().map(|&x| self.copy_list(x)).collect(),
+            })),
             Data::Pending(i) => Ok(self.delayed_copy(*i)),
             Data::Inferred(e, _) => Ok(self.inferred(e.clone())),
             Data::Scalar(ty, e) => Ok(self.store(*ty, e.clone())),
@@ -246,10 +250,10 @@ impl Driver<'_> {
                 self.steps.push(Step::Set { to: i - 1, from });
             }
             (Data::Columns(to), Data::Sequence(i)) if self.general_empty(i) => {
-                let empty = self.empty_columns(to.len());
+                let empty = self.empty_columns(to.shape.clone());
                 self.write(target, empty, site)?;
             }
-            (Data::Columns(to), Data::Columns(from)) if to.len() == from.len() => {
+            (Data::Columns(to), Data::Columns(from)) if to.shape == from.shape => {
                 for (&to, &from) in to.iter().zip(from.iter()) {
                     self.write(&Data::Sequence(to), Data::Sequence(from), site)?;
                 }

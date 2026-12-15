@@ -20,6 +20,48 @@ pub(crate) struct Instruction {
     pub op: Op,
 }
 
+/// A product occupies one sequence per scalar leaf, in depth-first
+/// order. Equal widths do not imply equal tuple shapes.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum RowShape {
+    Leaf,
+    Tuple(Rc<[RowShape]>),
+}
+
+impl RowShape {
+    pub(crate) fn width(&self) -> usize {
+        match self {
+            Self::Leaf => 1,
+            Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
+        }
+    }
+
+    fn show<'a>(
+        &self,
+        out: &mut String,
+        row: &mut impl Iterator<Item = &'a Value>,
+        debug: bool,
+    ) -> Option<()> {
+        match self {
+            Self::Leaf => show(out, row.next()?, debug),
+            Self::Tuple(xs) => {
+                out.push('(');
+                for (i, x) in xs.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    x.show(out, row, debug)?;
+                }
+                if xs.len() == 1 {
+                    out.push(',');
+                }
+                out.push(')');
+                Some(())
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Op {
     Pack(Vec<usize>),
@@ -35,7 +77,7 @@ pub(crate) enum Op {
     Walk(usize, usize),
     Length(usize),
     Show(usize, bool),
-    ShowRows(Box<[usize]>, bool),
+    ShowRows(Rc<[usize]>, RowShape, bool),
     Replace {
         source: usize,
         index: usize,
@@ -74,9 +116,10 @@ impl Instruction {
                 !list(self.to) && feeds(*xs, true) && input(*key, int)
             }
             Op::Length(xs) => !list(self.to) && sequence(*xs) && int.subset(out),
-            Op::ShowRows(columns, _) => {
+            Op::ShowRows(columns, shape, _) => {
                 !list(self.to)
                     && !columns.is_empty()
+                    && columns.len() == shape.width()
                     && columns.iter().copied().all(sequence)
                     && Union::atom(Base::Str).subset(out)
             }
@@ -151,7 +194,7 @@ impl Instruction {
                 }
             }
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
-            Op::ShowRows(columns, debug) => {
+            Op::ShowRows(columns, shape, debug) => {
                 let fields = columns
                     .iter()
                     .map(|&i| Some(list(i)?.slice()))
@@ -165,14 +208,11 @@ impl Instruction {
                     if row > 0 {
                         out.push_str(", ");
                     }
-                    out.push('(');
-                    for (i, column) in fields.iter().enumerate() {
-                        if i > 0 {
-                            out.push_str(", ");
-                        }
-                        show(&mut out, &column[row], *debug)?;
-                    }
-                    out.push(')');
+                    shape.show(
+                        &mut out,
+                        &mut fields.iter().map(|column| &column[row]),
+                        *debug,
+                    )?;
                 }
                 out.push(']');
                 Slot::scalar(Value::Text(out.into()))

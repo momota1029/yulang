@@ -578,7 +578,7 @@ enum Data {
     List(Rc<[Data]>),
     Sequence(usize),
     // A nonempty, statically known product of equal-length list registers.
-    Columns(Rc<[usize]>),
+    Columns(lists::Columns),
     Pending(usize),
     Record(Option<String>, Rc<Fields>),
     // A field of a structural record. Its payload may be unwritten

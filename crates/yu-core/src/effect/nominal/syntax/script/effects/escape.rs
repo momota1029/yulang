@@ -146,7 +146,7 @@ impl Driver<'_> {
         }
     }
 
-    pub(super) fn column_width(&self, value: Port) -> Option<usize> {
+    pub(super) fn column_shape(&self, value: Port) -> Option<lists::RowShape> {
         let Port::Product(slot) = value else {
             return None;
         };
@@ -154,7 +154,7 @@ impl Driver<'_> {
         let Data::Columns(xs) = &cases.first()?.body else {
             return None;
         };
-        Some(xs.len())
+        Some(xs.shape.clone())
     }
 
     pub(super) fn join_closures(&mut self, values: &[Port], site: &Node) -> Check<Port> {
@@ -358,7 +358,7 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             *i = map(Source::Cell(*i))
         }
         Data::Columns(xs) => {
-            for i in Rc::make_mut(xs) {
+            for i in Rc::make_mut(&mut xs.slots) {
                 *i = map(Source::Cell(*i));
             }
         }

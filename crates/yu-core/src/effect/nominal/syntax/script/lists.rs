@@ -7,6 +7,10 @@ use crate::recursive::branch::{
     lists::{Instruction, Op as ListOp},
 };
 
+pub(super) use crate::recursive::branch::lists::RowShape;
+mod columns;
+pub(super) use columns::Columns;
+
 // A monomorphic operation has already fixed the element representation.
 // A builder can instead select it once, before its first use (§6.5).
 #[derive(Clone, Copy)]
@@ -90,29 +94,9 @@ impl Driver<'_> {
             result = Some(self.extend_list(result, seq));
         }
         if result.is_none()
-            && let Some(Data::Tuple(first)) = pending.first()
-            && !first.is_empty()
-            && pending.iter().all(|row| {
-                matches!(row, Data::Tuple(xs)
-                if xs.len() == first.len() && xs.iter().all(|v| matches!(v,
-                    Data::Scalar(..) | Data::Inferred(..) | Data::Never(_))))
-            })
+            && let Some(cols) = self.pack_columns(&pending, site)?
         {
-            // ScriptList.Columns.pack transposes values only after all
-            // elements have been evaluated in source order.
-            let mut columns = vec![Vec::with_capacity(pending.len()); first.len()];
-            for row in pending {
-                let Data::Tuple(xs) = row else { unreachable!() };
-                for (column, value) in columns.iter_mut().zip(xs.iter()) {
-                    column.push(value.clone());
-                }
-            }
-            return Ok(Data::Columns(
-                columns
-                    .into_iter()
-                    .map(|column| self.pack(column, site))
-                    .collect::<Check<_>>()?,
-            ));
+            return Ok(Data::Columns(cols));
         }
         if result.is_none()
             && pending.iter().any(|v| {
@@ -173,42 +157,6 @@ impl Driver<'_> {
         }
         let target = element_type(&self.types, ty, &one(ty, K::TypeApplyArgument)?)?;
         self.pin_list(i, target, site).map(Data::Sequence)
-    }
-
-    pub(super) fn demand_columns(
-        &mut self,
-        mut value: Data,
-        group: &Node,
-        site: &Node,
-    ) -> Check<Data> {
-        let fields = group.children().collect::<Vec<_>>();
-        if fields.is_empty() {
-            return Err(unsupported(group));
-        }
-        if let Data::Sequence(i) = value
-            && self.general_empty(i)
-        {
-            value = self.empty_columns(fields.len());
-        }
-        let Data::Columns(cols) = value else {
-            return Err(mismatch(site));
-        };
-        if cols.len() != fields.len() {
-            return Err(error(site, Cause::Arity));
-        }
-        let mut result = Vec::with_capacity(cols.len());
-        for (&i, ty) in cols.iter().zip(fields) {
-            if ty.first_child().is_some() {
-                return Err(unsupported(&ty));
-            }
-            let target = self
-                .types
-                .aliases
-                .primitive(&identifier(&ty)?)
-                .ok_or_else(|| unsupported(&ty))?;
-            result.push(self.pin_list(i, target, site)?);
-        }
-        Ok(Data::Columns(result.into()))
     }
 
     pub(super) fn fixed_list(&self, i: usize) -> Option<Base> {
@@ -300,11 +248,7 @@ impl Driver<'_> {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
             Data::Columns(cols) => {
                 let key = self.slot(index);
-                Ok(Data::Tuple(
-                    cols.iter()
-                        .map(|&xs| self.list_index(xs, Expr::Read(key + 1)))
-                        .collect(),
-                ))
+                Ok(cols.read(|xs| self.list_index(xs, Expr::Read(key + 1))))
             }
             _ => Err(mismatch(site)),
         }
@@ -339,8 +283,11 @@ impl Driver<'_> {
         )
     }
 
-    pub(super) fn show_columns(&mut self, columns: &[usize], debug: bool) -> Expr {
-        self.element(ListOp::ShowRows(columns.into(), debug), product::text(""))
+    pub(super) fn show_columns(&mut self, columns: &Columns, debug: bool) -> Expr {
+        self.element(
+            ListOp::ShowRows(columns.slots.clone(), columns.shape.clone(), debug),
+            product::text(""),
+        )
     }
 
     // An unpinned literal [] can be instantiated independently at
@@ -348,21 +295,20 @@ impl Driver<'_> {
     pub(super) fn align_columns(&mut self, a: &mut Data, b: &mut Data) {
         match (&*a, &*b) {
             (Data::Sequence(i), Data::Columns(xs)) if self.general_empty(*i) => {
-                *a = self.empty_columns(xs.len());
+                *a = self.empty_columns(xs.shape.clone());
             }
             (Data::Columns(xs), Data::Sequence(i)) if self.general_empty(*i) => {
-                *b = self.empty_columns(xs.len());
+                *b = self.empty_columns(xs.shape.clone());
             }
             _ => (),
         }
     }
 
-    pub(super) fn empty_columns(&mut self, width: usize) -> Data {
-        Data::Columns(
-            (0..width)
-                .map(|_| self.emit_list(ListOp::Pack(Vec::new()), center(&[])))
-                .collect(),
-        )
+    pub(super) fn empty_columns(&mut self, shape: RowShape) -> Data {
+        let slots = (0..shape.width())
+            .map(|_| self.emit_list(ListOp::Pack(Vec::new()), center(&[])))
+            .collect();
+        Data::Columns(Columns { shape, slots })
     }
 
     pub(super) fn list_show(&mut self, xs: usize, debug: bool) -> Expr {

@@ -335,12 +335,12 @@ impl Driver<'_> {
                 }
             };
             // A bare [] has no element layout of its own. Instantiate
-            // it at the row width established by the normal return arm.
+            // it at the row shape established by the normal return arm.
             let value = if let Data::Sequence(i) = value
                 && self.general_empty(i)
-                && let Some(width) = self.column_width(wrapped)
+                && let Some(shape) = self.column_shape(wrapped)
             {
-                self.empty_columns(width)
+                self.empty_columns(shape)
             } else {
                 value
             };

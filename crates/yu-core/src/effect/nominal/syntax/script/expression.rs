@@ -279,15 +279,17 @@ impl Driver<'_> {
             }
             self.align_columns(&mut l, &mut r);
             if let (Data::Columns(a), Data::Columns(b)) = (&l, &r) {
-                if a.len() != b.len() {
+                if a.shape != b.shape {
                     return Err(mismatch(site));
                 }
-                return Ok(Data::Columns(
-                    a.iter()
+                return Ok(Data::Columns(lists::Columns {
+                    shape: a.shape.clone(),
+                    slots: a
+                        .iter()
                         .zip(b.iter())
                         .map(|(&a, &b)| self.append_list(a, b))
                         .collect(),
-                ));
+                }));
             }
             if let (Data::Pending(a), Data::Pending(b)) = (&l, &r) {
                 return self.delayed_binary(*a, *b, None, site);
