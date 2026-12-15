@@ -88,6 +88,7 @@ import Fresh.ScriptRecursiveMember
 import Fresh.ScriptPrerequisites
 import Fresh.ScriptSiblingEvidence
 import Fresh.ScriptRowEquations
+import Fresh.ScriptDictionaryDispatch
 import Fresh.ScriptDictionaryRows
 import Fresh.ScriptArmRows
 import Fresh.ScriptIndexResume

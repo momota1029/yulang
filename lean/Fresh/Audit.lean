@@ -600,6 +600,11 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.substitute
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.redirect
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.handle
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.Dispatch.select_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.Dispatch.exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.Dispatch.replay_bound
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.Dispatch.sound
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.Dispatch.observed
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.principal
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.shared
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.compression_iff
