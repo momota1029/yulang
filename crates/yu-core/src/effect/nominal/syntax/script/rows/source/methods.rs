@@ -55,9 +55,10 @@ impl Driver<'_> {
         &self,
         body: &Body,
         helpers: &Preview,
+        dependencies: &mut Vec<attached::Dependency>,
     ) -> Check<Vec<attached::Need>> {
         let (g, params, _, _) = self.method_graph(body, Some(helpers))?;
-        g.inferred_premises(&params, body)
+        g.inferred_premises(&params, body, dependencies)
     }
 
     fn method_graph(

@@ -2,6 +2,36 @@
 //! the prerequisites shared by all members of one dictionary.
 use super::*;
 use conditions::{merge, normalize};
+use std::collections::VecDeque;
+
+// A nested call names its dictionary by ordinary inputs. Only arguments
+// which are themselves admissible §6.3 inputs can be propagated. The
+// final method check verifies all remaining evidence, including aliases.
+pub(in super::super) struct Dependency {
+    pub id: usize,
+    pub key: (u64, Base),
+    pub arguments: Vec<Option<Column>>,
+}
+
+impl Dependency {
+    fn lift(&self, need: &Need) -> Option<Need> {
+        let Column::Parameter(param) = self.arguments[need.param]? else {
+            return None;
+        };
+        let key = match need.key {
+            Column::Fixed(b) => Column::Fixed(b),
+            Column::Parameter(i) => self.arguments[i]?,
+        };
+        if key == Column::Parameter(param) {
+            return None;
+        }
+        Some(Need {
+            param,
+            key,
+            ..need.clone()
+        })
+    }
+}
 
 // Collect all members before publishing any new dictionary. Every
 // member is checked again with the shared conjunction as its context.
@@ -69,25 +99,74 @@ impl Driver<'_> {
             }
         }
         let preview = self.preview_helpers(&helpers)?;
+        let indices: HashMap<_, _> = groups
+            .iter()
+            .enumerate()
+            .map(|(i, (_, owner, key))| ((self.attached.layouts[owner].id, *key), i))
+            .collect();
+        let mut callers: Vec<Vec<(usize, Dependency)>> =
+            (0..groups.len()).map(|_| Vec::new()).collect();
+        let mut pending = VecDeque::new();
         let mut updates = Vec::new();
-        for (ids, owner, key) in groups {
+        for (i, (ids, _, _)) in groups.iter().enumerate() {
             let mut needs = self.attached.bodies[ids[0]].needs.to_vec();
-            let mut changed = false;
-            for &id in &ids {
+            let mut dependencies = Vec::new();
+            for &id in ids {
                 let body = &self.attached.bodies[id];
-                for need in self.method_premises(body, &preview)? {
-                    changed = true;
+                for need in self.method_premises(body, &preview, &mut dependencies)? {
                     merge(&mut needs, need, &body.expr)?;
                 }
             }
-            if changed {
-                let site = &self.attached.bodies[ids[0]].expr;
-                normalize(&mut needs).ok_or_else(|| mismatch(site))?;
-                updates.push((ids, owner, key, Arc::<[Need]>::from(needs)));
+            for edge in dependencies {
+                if let Some(&child) = indices.get(&(edge.id, edge.key)) {
+                    callers[child].push((i, edge));
+                }
             }
+            let site = &self.attached.bodies[ids[0]].expr;
+            normalize(&mut needs).ok_or_else(|| mismatch(site))?;
+            if !needs.is_empty() {
+                pending.push_back(i);
+            }
+            updates.push(needs);
         }
         drop(preview);
-        for (ids, owner, key, needs) in updates {
+
+        // One fact per role and pair of columns. A change adds one
+        // such fact or narrows a finite scalar or operation ceiling.
+        // Only direct callers of a changed dictionary are revisited.
+        while let Some(child) = pending.pop_front() {
+            // A relation between outputs cannot be split into separate
+            // ceilings. Such equations still require explicit evidence
+            // in the caller (§6.3), checked with its named variables.
+            if updates[child].iter().enumerate().any(|(i, need)| {
+                need.group != i
+                    || need
+                        .rows
+                        .iter()
+                        .enumerate()
+                        .any(|(k, row)| *row != Row::Child(i, k))
+            }) {
+                continue;
+            }
+            for (parent, edge) in &callers[child] {
+                let site = &self.attached.bodies[groups[*parent].0[0]].expr;
+                let mut next = updates[*parent].clone();
+                for need in updates[child].iter().filter_map(|n| edge.lift(n)) {
+                    merge(&mut next, need, site)?;
+                }
+                normalize(&mut next).ok_or_else(|| mismatch(site))?;
+                if next != updates[*parent] {
+                    updates[*parent] = next;
+                    pending.push_back(*parent);
+                }
+            }
+        }
+
+        for ((ids, owner, key), needs) in groups.into_iter().zip(updates) {
+            if needs == self.attached.bodies[ids[0]].needs.as_ref() {
+                continue;
+            }
+            let needs = Arc::<[Need]>::from(needs);
             let layout = self.attached.layouts.get_mut(&owner).unwrap();
             let rule = Arc::make_mut(layout)
                 .entries

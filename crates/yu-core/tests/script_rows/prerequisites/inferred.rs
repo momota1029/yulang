@@ -156,3 +156,69 @@ our read ()=helper (inner {x:1}) 1";
         Cause::Unknown(_) | Cause::InconsistentTypes
     ));
 }
+
+#[test]
+fn nested_dictionaries_propagate_premises_to_their_callers() {
+    let src = "role Pick 'c 'k:
+    type value
+    our c.pick: 'k -> value
+struct inner {x:int} with:
+    impl Pick int:
+        type value=int
+        our p.pick i=p.x+i
+struct outer 'a {v:'a}
+impl Pick (outer 'a) int:
+    type value=float
+    our p.pick i=(middle {x:p.v}).pick i
+struct middle 'b {x:'b}
+impl Pick (middle 'b) int:
+    type value=float
+    our p.pick i=(wrapper {x:p.x}).pick i
+struct wrapper 'a {x:'a}
+impl Pick (wrapper 'a) int:
+    type value=float
+    our p.pick i=p.x.pick i
+our read ()=(outer {v:inner {x:1}}).pick 1";
+    for src in [
+        src.to_owned(),
+        src.replace("(wrapper {x:p.x}).pick i", "helper p.x i")
+            + "\nour helper y i=(wrapper {x:y}).pick i",
+    ] {
+        assert_eq!(
+            compile(&format!("{src}\nread ()"))
+                .run(&mut Vec::new(), 64)
+                .unwrap(),
+            ["2.0"]
+        );
+        assert!(matches!(
+            reject(src.replace("inner {x:1}", "true")),
+            Cause::Unknown(_) | Cause::InconsistentTypes
+        ));
+    }
+}
+
+#[test]
+fn a_cycle_propagates_each_dictionary_ceiling_before_selection() {
+    let src = SOURCE
+        .replace(
+            "our at c i=c.pick i",
+            "struct outer 't {y:'t}
+impl Pick (outer 't) int:
+    type value=float
+    type effects=[ask]
+    our p.pick i=(wrapper {x:p.y}).pick i
+our at c i=c.pick i",
+        )
+        .replace(
+            "p.x.pick i",
+            "if i < 0: (outer {y:p.x}).pick i else: p.x.pick i",
+        )
+        .replace("at (wrapper {x:x})", "at (outer {y:x})");
+    // No entry point is needed for the static requirement on inner.
+    let (body, _) = src.split_once("catch run").unwrap();
+    compile(body);
+    assert_eq!(
+        reject(body.replace("type effects=[]", "type effects=[log]")),
+        Cause::InconsistentTypes
+    );
+}

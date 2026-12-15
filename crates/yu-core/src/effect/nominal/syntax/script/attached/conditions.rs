@@ -4,7 +4,7 @@
 //! Associated answers are never inputs.
 use super::*;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(in super::super) struct Need {
     pub param: usize,
     pub role: Arc<Signature>,

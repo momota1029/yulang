@@ -179,6 +179,11 @@ impl Graph {
                         let answer = evidence::resolve(self, source, role, key, |p| {
                             self.input_key(p, &inputs)
                         })?;
+                        if self.probing
+                            && let InputKey::Fixed(base) = key
+                        {
+                            self.assumed.selected.push((source, role, base));
+                        }
                         #[cfg(test)]
                         if let InputKey::Fixed(base) = key {
                             self.record_prerequisite(source, role, base, &answer);

@@ -11,6 +11,9 @@ use attached::{
 pub(super) struct Assumptions {
     inputs: Vec<(Id, u64, InputKey, Answer<Id>)>,
     rows: Vec<(Id, usize, usize)>,
+    // Even a solved nominal projection may acquire further premises
+    // from the other members of its dictionary.
+    pub(super) selected: Vec<(Id, u64, Base)>,
 }
 
 impl Graph {
@@ -24,6 +27,7 @@ impl Graph {
         &self,
         params: &[Id],
         body: &attached::Body,
+        dependencies: &mut Vec<attached::Dependency>,
     ) -> Check<Vec<Need>> {
         let mut result = Vec::new();
         let open = self.elements.iter().map(|d| d.2).collect::<HashSet<_>>();
@@ -33,6 +37,28 @@ impl Graph {
                 .position(|&p| p == id)
                 .ok_or_else(|| mismatch(&body.expr))
         };
+        let mut nested = |source, role, key| {
+            let Some((id, arity)) = self.nominal(source) else {
+                return;
+            };
+            let arguments = (0..arity)
+                .map(|i| {
+                    let arg = self.parameter(source, i).ok()?;
+                    match self.input_key(arg, &open).ok()? {
+                        InputKey::Fixed(b) => Some(Column::Fixed(b)),
+                        InputKey::Rigid(id) => Some(Column::Parameter(param(id).ok()?)),
+                    }
+                })
+                .collect();
+            dependencies.push(attached::Dependency {
+                id,
+                key: (role, key),
+                arguments,
+            });
+        };
+        for &(source, role, key) in &self.assumed.selected {
+            nested(source, role, key);
+        }
         for &(source, ref selector, item) in &self.elements {
             let Some(selector) = selector else {
                 continue;
@@ -41,6 +67,9 @@ impl Graph {
                 continue;
             };
             let Ok(InputKey::Rigid(id)) = self.input_key(source, &open) else {
+                if let Ok(InputKey::Fixed(key)) = self.input_key(selector.port, &open) {
+                    nested(source, role.id, key);
+                }
                 continue;
             };
             let receiver = param(id)?;

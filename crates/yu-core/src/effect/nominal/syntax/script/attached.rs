@@ -18,6 +18,7 @@ pub(super) use evidence::{Output, Row};
 mod fold;
 mod implementation;
 mod premises;
+pub(super) use premises::Dependency;
 #[cfg(test)]
 mod recursive;
 #[cfg(test)]
