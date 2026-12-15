@@ -41,3 +41,26 @@ SHA-256 を記録する。各ソースは Git の blob から直接読み、一�
   2048 文字まで残す。上限に達した成功例は `possibly_truncated` とし、
   `timeout`、`missing`、`error` と同様に examples の一致数に加えない。
   runtime の Y2 計測値は常に `run --print-roots` のため、比較には契約の出力を優先する。
+
+## 保存した関数の行と Lean の具体化判定
+
+リポジトリのルートから以下を実行する。`$CLI` は検査する Y3 の実行ファイル、
+`$ROOT` は計測用ディレクトリである。
+
+```sh
+(cd lean && lake build Yulang.FieldInference)
+python3 -B tools/census/field_rows.py "$ROOT/fields" --bin "$CLI"
+```
+
+[field_rows.py](field_rows.py) は関数を持つ field が 1・2・4 個、外側の構造体が
+0・1・2 段のソースを作る。複数の field では宣言と逆順の初期化も試す。
+一つの親につき操作一つとし、関数はそれぞれ異なる親の要求を送る。
+CLI の公開型から関数名、引数と結果が `()` であること、行が単一の親であることを
+読み取る。宣言数、深さ、選択位置、実測したキーを [FieldRows.lean](FieldRows.lean)
+に送る。Lean は宣言順の核の式を構成し、実行で観察した最初の要求とキーを照合する。
+`FieldInference.infer` のスキームについて `checkInstance` が実測行を受理し、
+空行と別の単一キーを拒否した場合だけ `agree` とする。未決定や件数違いも失敗になる。
+生成した各入力と `agreement.csv` を出力先に残す。
+
+この検査は Rust と Lean で同じ構造を別々に生成する。Rust から核への翻訳、
+一般のスキームの同値性、複数操作、保護、継続の対応を一括で検査するものではない。
