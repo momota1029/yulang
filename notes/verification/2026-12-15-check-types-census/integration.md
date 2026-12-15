@@ -1,6 +1,6 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装・テスト・計測 `9a30c4766`、Lean `612346b15`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装・テスト・計測 `5b4d64b1d`、Lean `751555490`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
 
 ## 演算の要求と辞書の前提
@@ -48,7 +48,7 @@ lake env lean --trust=0 -DwarningAsError=true "$YULANG_COLLECTOR_REPORT"
 操作を含む具体的な辞書の検査である。既存の等式を検査する証跡は上界より強く、
 純粋な子を許す一般の共変規則は未証明。生成した検査の公理表示に
 `sorryAx` と `Classical.choice` はなかった。既存の `UnifiedInference.sound` と
-`infer_exact` の公理を再確認した。Lean 全体の再ビルドと監査は今回行っていない。
+`infer_exact` の公理を再確認した。依存先を含めた全体の再ビルドは省き、下記の全体監査を実行した。
 
 ## 値制限
 
@@ -115,6 +115,29 @@ if p true: p 42 + 1 else: 0
 `compile_program`、`compile_consumer` は一階の検査を使う。
 全ての式を同じ核で判定する目標にはまだ達していない。
 
+### 完全な型注釈と標準関数
+
+- [多相再帰](../../../crates/yu-core/tests/script_poly.rs) の `id(x:'a):'a=x`、
+  `f(x:'a,n:int):'a=if n==0: x else: f(x,n-1)` は `9a30c4766` では
+  公開型を得られず、`f41170ce5` でそれぞれ `'a -> 'a`、`'a -> int -> 'a` になった。
+  値の型は呼び出しごとに具体化する。タプルと list を交互に渡す相互再帰の一方で
+  `ask::get()` を呼ぶと、宣言順の両方で二つとも `any -> int -> [ask] int` になる。
+  実引数を使わずに推論し、使用しない定義の結果が別の型変数や具体値なら拒否する。
+  実行器は抽象引数を消去できることを別に検査する。結果が複数の引数のどれにも
+  なりうる注釈、構造型を含む一般の多相再帰、部分的な注釈にはこの検査を広げていない。
+- [標準関数](../../../crates/yu-core/src/effect/nominal/syntax/script/rows/library.rs) は
+  console と Display、標準 prelude の junction、nondet を定義順に解く。
+  スキームと Display の選択位置を保存し、次の入力では新しい構文木の位置に結び直す。
+  初回と再利用時に `each` と `any` を使う関数の公開型、出力 `42` と `5`、
+  ルート `([1, 2], 1)` の一致を確認した。間に同名の関数を持つ別の入力を挟んだ。
+  利用側の変数を捕捉するスキームや復元できない実行計画は再利用しない。
+- 残る `assert_eq_generic_public_signature.yu` は `check_same(left:'a,right:'a)`
+  に戻り値の注釈がなく、引数で制約生成が止まる。注釈を外すと `Unknown("assert_eq")`。
+  Y2 `a58eefc31:lib/std/testing.yu` と `tests/yulang/cases.toml` の同名のケースでは、
+  二つの計算を渡す lazy 演算子により `assertion` の行と `Eq`、`Debug` の要求が残る。
+  Y3 の [testing](../../../lib/std/testing.yu) は `assert` だけを持つ。
+  これらの制約と実行時の処理は未統合。
+
 ### 宣言からの射影、構造体の引数とパーサーパターン
 
 - [値宣言の検査](../../../crates/yu-core/tests/script_rows/exports.rs)では、
@@ -126,9 +149,15 @@ if p true: p 42 + 1 else: 0
   任意の入れ子の不変な型で同じことができるかは未検査。
 - 宣言済みの引数なし構造体と primitive の間の直接の cast を値・戻り値の注釈で検査した。
   未使用の cast でも、戻り値が異なる場合と `ask::get()` が残る場合は拒否され、
-  その要求を捕捉して定数を返せば受理された。一般の cast の探索、遅れて元の型が決まる場合、
-  引数や構造型の内側の変換は未完。例えば `cast(x:user_id): int = x.raw` があっても
-  `our f (x:int) = x` に `user_id {raw:1}` を渡す場合は型エラーが残る。
+  その要求を捕捉して定数を返せば受理された。
+  [引数の変換](../../../crates/yu-core/tests/script_casts.rs)は署名を関数の SCC より
+  先に集め、本体は自身の規則を除いて検査する。`cast(x:user_id):int = x.raw` と
+  逆方向の変換があるとき、`f (x:int)=x` に `user_id {raw:1}` を渡せる。
+  `g (x:user_id)=x.raw` への `g (1 + 2)` と `g(id(1 + 2))` はともに `int` で
+  結果は `3`。変換元に未解決の要求があるとき、下界だけでは選ばない。
+  変換候補がある保留中の境界はグラフを一度複製して供給側を解く。
+  変換先の型ごとに規則を索引付けし、同じ求解の保留箇所でこの複製を共有する。
+  一般の union の各枝への変換、関数や構造の内部への変換は未完。
 - [引数の注釈](../../../crates/yu-core/tests/script_rows/annotations.rs)では、
   同じヘッダ内の `box 'a` が共有する変数と `box _` ごとの新しい変数を区別した。
   同じ field 名を持つ別の構造体は拒否した。任意の型式を引数にする注釈は対象外。
@@ -167,7 +196,7 @@ our same(x:point 'a,y:point 'a) = x.eq y
   `impl Eq (list str)` を後置しても解決できた。組み込みの
   [list int の比較](../../../crates/yu-core/src/recursive/branch/vm/lists/equality.rs)
   は長さと要素列を照合し、連結位置の異なるリストが一致する例を検査した。
-- Y2 の診断用入力2件は今回から意図して拒否する。元の成功はどちらも公開宣言なし。
+- Y2 の診断用入力2件は `9a30c4766` から意図して拒否する。元の成功はどちらも公開宣言なし。
   `derive_unknown_via_field.yu` の `missing` に `UnknownDeriveField`、
   `derive_unsatisfied_field.yu` の `Eq` に `UnsatisfiedDerive` を確認した。
   [集計器](../../../tools/census/inference_time/measure.py)はファイル、終了状態、
@@ -287,7 +316,9 @@ printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#p
 ```
 
 フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
-Rust は `6ee38a2b1` で1,213件、`9a30c4766` で1,223件成功。いずれも失敗0件。
+Rust は `6ee38a2b1` で1,213件、`9a30c4766` で1,223件、`5b4d64b1d` で
+1,236件成功。いずれも失敗0件。今回の追加は標準スキームの再利用1件、
+引数への変換10件、完全な注釈の公開型と相互再帰の行2件で、既存の期待値は維持した。
 `python3 -B -m unittest discover -s tools/census/inference_time -v` の5件も成功。
 Rust から出力した制約も Lean に渡して `--trust=0` で検査した。
 今回の Lean は既存の依存モジュールを再利用して `Yulang.UnifiedInference` と
@@ -338,3 +369,13 @@ Rust の全経路との対応、充足可能性の判定、Yulang 全体の健�
 `infer_exact`、`specialize_exact`、`sound`、`infer` の公理は `propext` と `Quot.sound`。
 任意の二つの行変数への分配や再帰する制約の完全な消去、今回の Rust の公開型の射影と
 Lean の制約の対応はこの定理に含まれない。
+
+### 開いた行との和と複数の上界
+
+`751555490` は `L ⊆ H ∪ T(x)` の `H` に外側の行を許し、直接の上界があるときに
+各上界での検査に置き換える。和の両枝に同じ `x` が現れる場合はこの規則で消去しない。
+`withSibling` は二つの上界のうち一方だけが異なる境界で解除された場合の不成立を検査する。
+`Projection.row_meet`、`Projection.testBounds_exact`、`Projection.Upper.exact` と
+`Projection.propagate_exact`、`infer_exact`、`specialize_exact`、`sound`、`infer` を
+`--trust=0 -DwarningAsError=true` で検査した。公理は `propext` と `Quot.sound` のみ。
+Rust で今回追加した完全な注釈や変換境界の正しさはこの証明に含まれない。
