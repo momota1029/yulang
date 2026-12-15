@@ -3,7 +3,8 @@
 Y2 の `a58eefc31e22141574b6f20c6a5748151c6d79f1` にある
 `tests/yulang/regressions/runtime` 128 本と `examples` 34 本を個別に集計する。
 [固定入力とデモの計測手順](runs.md) で作った `corpus` と `y2.jsonl` を使用する。
-`--fixtures` を付けた計測結果は使わない。実行には信頼できる CLI と入力を使う。
+参照用の計測には `--fixtures` を付けず、原文を保存しておく。
+実行には信頼できる CLI と入力を使う。
 原文の `examples/config-file-text/file_edit.yu` は Linux で
 `/tmp/yulang-cookbook-todo.txt` に書き込むため、他の処理と作業先を共有しない環境で実行する。
 
@@ -18,8 +19,30 @@ SHA-256 を記録する。各ソースは Git の blob から直接読み、一�
 モジュールの階層と入力データを復元する。参照用の `main__*` のソースおよび
 実行前後のファイルを blob とバイト単位で照合し、不一致なら集計を止める。
 移植版、整形版、コメントや `use` を除いた版は用いない。
-`fixtures` は `temp_files` 指定数。指定のある 27 本でもプレースホルダーは
-原文のままとし、一時ファイルの展開や書き込み後の内容検査は行わない。
+
+## 一時ファイルを使う 27 本
+
+Y2 の同じ版の `crates/yulang/src/contract.rs` にある
+`materialize_contract_run_case` と `assert_contract_temp_files` に従う。
+`fixtures` は `cases.toml` の `temp_files` の指定数。
+指定があるときだけ、原文ツリーとは別の一時ディレクトリをケースごとに用意し、
+指定順に `temp-0.txt` などのファイルに初期内容を書き込む。
+`missing` は作成せず、`directory` は `temp-0.dir` などのディレクトリを作る。
+実行用の `main.yu` では指定されたプレースホルダーをすべて置き換える。
+`as_str` は絶対パスの文字列リテラル、それ以外は
+`(std::text::path::of_bytes (std::text::str::to_bytes "…"))` を使う。
+Y2 の Rust の文字列表示と [demo.py](demo.py) の引用符とバックスラッシュの
+エスケープを一致させるため、一時ディレクトリには印字可能な ASCII のパスを使う。
+
+`input_sha256` は置換前の Git blob の内容、`executed_sha256` は
+`check --types` と実行コマンドに渡す同一ファイルの内容に対するハッシュである。
+`expanded` が真のときは一時ディレクトリの名前が入るので後者は実行ごとに変わる。
+この 27 本は実行後に `expect_contents` があるファイルだけを改行も含めて照合する。
+`file_checks` に検査数、`file_mismatches` に不一致や読み出し失敗のプレースホルダーを記録する。
+以前の集計と比較するときは別の出力先に `--raw-placeholders` を付けて実行する。
+この場合は 27 本も展開せず、ファイル検査も行わない。
+
+## 判定
 
 - `typed` は `check --types` が成功し、公開型の末尾に `…` がない場合。
   検査の成否にかかわらず、別プロセスで実行する。
@@ -33,6 +56,11 @@ SHA-256 を記録する。各ソースは Git の blob から直接読み、一�
   負例 28 本の `diagnostic_match` は失敗終了と両出力の指定を検査する。
   `test_runner_captured_output.yu` は `test` の失敗が期待値であり、
   全件を `run --print-roots` にした計測とは集計が異なる。
+- `contract_match` は runtime の終了結果、標準出力、指定された標準エラー出力、
+  ファイル内容がすべて合った場合。正例と負例の両方を含む。
+  `normal` と `matched` は従来どおりファイル内容とは独立に記録する。
+  Y2 の実行キャッシュ有無の比較は含まない。examples と
+  `--raw-placeholders` で未展開の 27 本は空欄とし、この判定の分母に含めない。
 - examples は `run --host native --print-roots`。Y2 の成功時の出力を使う。
   `native_clock` は native で原文に `std::time::clock::now` がある場合。
   時刻を置換せず、比較の分母からも除かない。
