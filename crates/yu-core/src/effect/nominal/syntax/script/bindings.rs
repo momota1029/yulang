@@ -74,15 +74,21 @@ impl Driver<'_> {
                 .catalog
                 .declare(&item, &self.types, self.lib.exports.acts.len(), None)?;
         }
-        self.effects.catalog.publish_imports(&module);
+        self.effects
+            .catalog
+            .publish_imports(&module, "std::control::nondet");
         // A value in the bundled module can re-export a method.
         self.effects.catalog.link_methods(&self.types)?;
-        self.load_functions(items)
+        self.load_functions(items, "std::control::nondet")
     }
 
     // Library functions need open interfaces too. Run the same
     // dependency pass before making their schemes available to users.
-    pub(super) fn load_functions(&mut self, items: impl Iterator<Item = Node>) -> Check<()> {
+    pub(super) fn load_functions(
+        &mut self,
+        items: impl Iterator<Item = Node>,
+        path: &'static str,
+    ) -> Check<()> {
         let mut functions = Vec::new();
         for item in items {
             if item.kind() == K::BindingStatement && super::super::modules::function(&item) {
@@ -90,9 +96,19 @@ impl Driver<'_> {
                 if let Some(f) = value.row_definition() {
                     functions.push(f.clone());
                 }
+                if exports::public(&item) {
+                    self.bundled.publish(path, name.clone(), value.clone());
+                }
                 self.globals.insert(name, value);
             } else {
                 self.declare(&item)?;
+                if exports::public(&item) {
+                    let mut values = Vec::new();
+                    exports::snapshot(&item, &self.globals, &mut values);
+                    for (name, value) in values {
+                        self.bundled.publish(path, name, value);
+                    }
+                }
             }
         }
         self.infer_rows(&mut functions)

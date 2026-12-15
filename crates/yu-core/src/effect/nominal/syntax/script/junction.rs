@@ -125,10 +125,10 @@ impl Driver<'_> {
             .ok_or_else(|| unsupported(&module))?;
         let catalog = &mut self.effects.catalog;
         catalog.declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
-        catalog.publish_imports(&module);
+        catalog.publish_imports(&module, "std::control::junction");
         catalog.link_methods(&self.types)?;
         self.junction = Some(Family::resolve(catalog, &act)?);
-        self.load_functions(items)
+        self.load_functions(items, "std::control::junction")
     }
 
     // A protected request skips the inner test. It may reach an

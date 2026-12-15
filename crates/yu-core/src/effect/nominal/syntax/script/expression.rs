@@ -418,7 +418,7 @@ impl Driver<'_> {
             {
                 self.text_path(env, &mut rest, site)?
             } else if rest[0].kind() == K::PathTail
-                && let Some(at) = self.module_path(env.position, &name, &rest[0])
+                && let Some(at) = self.module_path(env.position, &name)
             {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
                 let key = at.path(first, &rest[..n])?;
@@ -430,9 +430,14 @@ impl Driver<'_> {
                 rest = &rest[n..];
                 value
             } else if rest[0].kind() == K::PathTail {
-                let path = identifier(&rest[0])?;
-                rest = &rest[1..];
-                if name == "builtin"
+                let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
+                let (name, leaf) =
+                    linked::member(name, rest[0].clone(), rest[1..n].iter().cloned())?;
+                let path = identifier(&leaf)?;
+                rest = &rest[n..];
+                if let Some(value) = self.bundled.qualified(&name, &path) {
+                    value.clone()
+                } else if name == "builtin"
                     && let Some(op) = crate::recursive::branch::text::Op::resolve(&path)
                 {
                     self.text_builtin(env, op, &mut rest, site)?
@@ -484,6 +489,8 @@ impl Driver<'_> {
                     let (binder, body, used) = labels::receiver(rest)?;
                     rest = &rest[used..];
                     self.sub(env, mark.clone(), binder, &body)?
+                } else if n > 1 {
+                    return Err(unsupported(&leaf));
                 } else {
                     let arg = self.argument(env, &mut rest, site)?;
                     let e = self.scalar_input(arg, site).require(Base::Str, site)?;

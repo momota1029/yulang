@@ -7,6 +7,21 @@ use super::*;
 
 pub(super) type Headers = Vec<Option<(Option<String>, Data)>>;
 
+// Expression and operation patterns use distinct path-tail nodes.
+// Split both at the final member, preserving the full companion path.
+pub(super) fn member(
+    mut owner: String,
+    mut leaf: Node,
+    tails: impl Iterator<Item = Node>,
+) -> Check<(String, Node)> {
+    for tail in tails {
+        owner.push_str("::");
+        owner.push_str(&identifier(&leaf)?);
+        leaf = tail;
+    }
+    Ok((owner, leaf))
+}
+
 impl Driver<'_> {
     pub(super) fn implicit_namespace(&self, name: &str) -> bool {
         self.effects.catalog.arity(name).is_some() || self.types.declared_type(name)
@@ -18,13 +33,10 @@ impl Driver<'_> {
         &self,
         position: Option<usize>,
         name: &str,
-        next: &Node,
     ) -> Option<modules::At<'_>> {
         let at = self.link?.at(position?);
         if name == "builtin"
-            || !at.has_module(name)
-                && (self.implicit_namespace(name)
-                    || name == "std" && identifier(next).as_deref() == Ok("text"))
+            || !at.has_module(name) && (self.implicit_namespace(name) || name == "std")
         {
             return None;
         }

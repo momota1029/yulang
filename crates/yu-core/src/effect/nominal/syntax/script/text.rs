@@ -1,4 +1,4 @@
-//! Bundled text modules use the same specialization, call conventions
+//! Bundled standard modules use the same specialization, call conventions
 //! and projection rules as script definitions. Keep their qualified keys
 //! separate from local names and load each module only on demand.
 use super::super::prelude::Module;
@@ -9,20 +9,27 @@ use crate::recursive::branch::text::{Call, Op as TextOp};
 pub(super) struct Modules {
     loaded: HashMap<&'static str, Node>,
     console: Option<ConsoleScope>,
-    exports: HashMap<String, Data>,
+    exports: HashMap<&'static str, HashMap<String, Data>>,
     private: HashMap<String, Node>,
 }
 
 struct ConsoleScope {
     sources: [Node; 2],
-    names: HashMap<String, Data>,
 }
 
 impl Modules {
+    pub(super) fn publish(&mut self, path: &'static str, name: String, value: Data) {
+        self.exports.entry(path).or_default().insert(name, value);
+    }
+
+    pub(super) fn qualified(&self, path: &str, name: &str) -> Option<&Data> {
+        self.exports.get(path)?.get(name)
+    }
+
     pub(super) fn import_console(&mut self, console: Node, fmt: Node, globals: &Env) {
+        self.exports.insert(CONSOLE, globals.names.clone());
         self.console = Some(ConsoleScope {
             sources: [console, fmt],
-            names: globals.names.clone(),
         });
     }
 
@@ -35,7 +42,7 @@ impl Modules {
     }
 
     pub(super) fn console_value(&self, name: &str, site: &Node) -> Option<&Data> {
-        let value = self.console.as_ref()?.names.get(name)?;
+        let value = self.qualified(CONSOLE, name)?;
         self.in_console(site).then_some(value)
     }
 
@@ -53,6 +60,7 @@ impl Modules {
     }
 }
 
+pub(super) const CONSOLE: &str = "std::io::console";
 const STRINGS: &str = "std::text::str";
 const CONFIG: &str = "std::text::config";
 
@@ -80,9 +88,7 @@ impl Driver<'_> {
             match item.kind() {
                 K::BindingStatement if exports::public(&item) => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
-                    self.bundled
-                        .exports
-                        .insert(format!("{path}::{name}"), value);
+                    self.bundled.publish(path, name, value);
                 }
                 K::TypeDeclaration => {
                     let mut ty = identifier(&item)?;
@@ -144,8 +150,7 @@ impl Driver<'_> {
             self.construct(key, arg, site)
         } else {
             self.bundled
-                .exports
-                .get(&key)
+                .qualified(path, &name)
                 .cloned()
                 .ok_or_else(|| error(item, Cause::Unknown(name)))
         }

@@ -230,15 +230,18 @@ impl Catalog {
             return Err(unsupported(&act));
         }
         self.writer = Some(id);
-        self.publish_imports(module);
+        self.publish_imports(module, text::CONSOLE);
         Ok(())
     }
 
     // Called after collecting a bundled module, before collecting user acts.
     // A local homonym shadows the import only outside the defining module.
-    pub(in super::super) fn publish_imports(&mut self, module: &Node) {
+    pub(in super::super) fn publish_imports(&mut self, module: &Node, path: &str) {
         for (name, (parent, arity)) in self.names.drain() {
-            self.imports.insert(name, (module.clone(), parent, arity));
+            let entry = (module.clone(), parent, arity);
+            self.imports
+                .insert(format!("{path}::{name}"), entry.clone());
+            self.imports.insert(name, entry);
         }
     }
 
@@ -278,7 +281,11 @@ impl Catalog {
             .filter(|n| n.kind() == K::IdentifierPattern)
             .ok_or_else(|| unsupported(pat))?;
         let (owner_id, op) = match path.next_if(|n| n.kind() == K::PatternPathTail) {
-            Some(tail) => (identifier(&head)?, tail),
+            Some(tail) => linked::member(
+                identifier(&head)?,
+                tail,
+                std::iter::from_fn(|| path.next_if(|n| n.kind() == K::PatternPathTail)),
+            )?,
             None => (
                 owner.ok_or_else(|| unsupported(pat))?.to_owned(),
                 head.clone(),
@@ -323,10 +330,17 @@ impl Catalog {
         if self.family(owner, site)?.1 != 0 && sig.family.is_none() {
             return None;
         }
+        // Short names are safe only when lookup reaches the same declaration.
+        let short = owner.rsplit("::").next()?;
+        let label = if self.family(short, site)?.0 == sig.mark.parent {
+            short
+        } else {
+            owner
+        };
         let op = rows::Operation {
             parent: sig.mark.parent,
             op: sig.mark.op,
-            name: owner.to_owned(),
+            name: label.to_owned(),
         };
         Some((op, sig.input.payload()?, sig.output.payload()?))
     }

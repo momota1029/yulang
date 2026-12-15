@@ -955,8 +955,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         if head.kind() == K::IdentifierExpression && tokens(&head).count() == 1 {
             let name = identifier(&head).ok()?;
-            if let Some(path) = parts.peek().filter(|p| p.kind() == K::PathTail) {
-                if let Some(at) = self.d.module_path(self.position, &name, path) {
+            if parts.peek().is_some_and(|p| p.kind() == K::PathTail) {
+                if let Some(at) = self.d.module_path(self.position, &name) {
                     let path: Vec<_> =
                         std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail)).collect();
                     let key = at
@@ -1026,8 +1026,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if head.kind() != K::IdentifierExpression {
                 return None;
             }
-            let owner = identifier(&head).ok()?;
+            let (owner, path) = linked::member(
+                identifier(&head).ok()?,
+                path,
+                std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail)),
+            )
+            .ok()?;
             let name = identifier(&path).ok()?;
+            if let Some(value) = self.d.bundled.qualified(&owner, &name) {
+                return self.global_call(value, parts, now);
+            }
             if let Some(id) = self.d.types_at(&head).owner(&owner) {
                 let ctor = self.constructor(self.d.types.constructor(id, &name)?)?;
                 return self.arguments(ctor, parts, now);

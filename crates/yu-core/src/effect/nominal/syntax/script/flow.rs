@@ -97,7 +97,7 @@ impl Driver<'_> {
         let act = one(&module, K::ActDeclaration)?;
         let catalog = &mut self.effects.catalog;
         catalog.declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
-        catalog.publish_imports(&module);
+        catalog.publish_imports(&module, "std::control::flow");
         self.link_companions()?;
         let catalog = &self.effects.catalog;
         let lookup = |name| {

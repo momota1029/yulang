@@ -17,16 +17,17 @@ impl Driver<'_> {
         let name = token.text();
         let site = token.parent()?;
         if let Some(first) = site.next_sibling().filter(|n| n.kind() == K::PathTail) {
-            let Some(at) = self.module_path(f.position, name, &first) else {
-                return self
-                    .effects
-                    .catalog
-                    .companion(name, &identifier(&first).ok()?, &site);
-            };
-            let path = std::iter::successors(Some(first), Node::next_sibling)
-                .take_while(|n| n.kind() == K::PathTail)
-                .collect::<Vec<_>>();
-            self.globals.get(&at.path(&site, &path).ok()?)
+            let tails = std::iter::successors(first.next_sibling(), Node::next_sibling)
+                .take_while(|n| n.kind() == K::PathTail);
+            if let Some(at) = self.module_path(f.position, name) {
+                let path = std::iter::once(first).chain(tails).collect::<Vec<_>>();
+                return self.globals.get(&at.path(&site, &path).ok()?);
+            }
+            let (owner, leaf) = linked::member(name.to_owned(), first, tails).ok()?;
+            let key = identifier(&leaf).ok()?;
+            self.bundled
+                .qualified(&owner, &key)
+                .or_else(|| self.effects.catalog.companion(&owner, &key, &site))
         } else {
             self.global_at(f.position, name, &site).ok()?
         }
