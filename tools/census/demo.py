@@ -74,6 +74,8 @@ def expected_diagnostic(case, result):
     """Conservative Y2 contract match. Unsupported syntax never counts."""
     if result["status"] not in ("error", "run_error"):
         return False
+    if "expect_stdout" in case and result.get("run") != case["expect_stdout"]:
+        return False
     message = result.get("run_err", result.get("err", ""))
     if "expect_stderr" in case:
         return bool(case["expect_stderr"]) and message == case["expect_stderr"]
@@ -112,6 +114,8 @@ def check(binary, probe, entry):
             p = subprocess.run([binary, *flags, path], timeout=10,
                                text=True, capture_output=True)
             data.update(run=p.stdout, run_err=p.stderr, run_rc=p.returncode)
+            if "expect_stdout" in case:
+                data["stdout_exact"] = p.stdout == case["expect_stdout"]
             if rejected_run:
                 if not p.returncode:
                     data.update(status="unexpected_success", cause="run accepted rejected source")
@@ -119,8 +123,6 @@ def check(binary, probe, entry):
                 return dict(data, origin=origin, name=name)
             if p.returncode:
                 data.update(status="run_error", cause=p.stderr.strip())
-            if "expect_stdout" in case:
-                data["stdout_exact"] = p.stdout == case["expect_stdout"]
             for i, fixture in enumerate(items):
                 if "expect_contents" in fixture:
                     target = directory / f"temp-{i}.txt"

@@ -37,6 +37,21 @@ class CensusRuns(unittest.TestCase):
                 self.assertFalse(result["typed"])
                 self.assertFalse(demo.passed(result))
 
+    def test_failure_output_and_summary_must_both_match(self):
+        summary = "test result: 1 passed; 1 failed\n"
+        entry = ("original", Path("demo/runtime/f.yu"), "f.yu",
+                 dict(kind="test", expect_success=False, expect_stdout=summary,
+                      expect_stderr_contains=["FAIL suite::bad", "captured stdout:"]))
+        for stdout in (summary, "", "leaked output\n" + summary):
+            check = dict(status="ok", out="")
+            response = CompletedProcess([], 1, stdout, "FAIL suite::bad\n  captured stdout:\n")
+            with self.subTest(stdout=stdout), patch.object(demo, "run_one", return_value=check), \
+                    patch.object(demo.subprocess, "run", return_value=response) as launch:
+                result = demo.check("yu", None, entry)
+                self.assertEqual(launch.call_args.args[0][:2], ["yu", "test"])
+                self.assertEqual(result["diagnostic_exact"], stdout == summary)
+                self.assertFalse(demo.passed(result))
+
     def test_host_selection_survives_stripping(self):
         manifest = '''[[case]]
 file = "regressions/runtime/file_write_text_unsupported_host.yu"
