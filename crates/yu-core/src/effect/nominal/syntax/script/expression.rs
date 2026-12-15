@@ -59,8 +59,8 @@ impl Driver<'_> {
                         (to, &rest[1..])
                     } else {
                         (
-                            *env.exits
-                                .get(mark)
+                            env.visible
+                                .exit(mark)
                                 .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?,
                             rest,
                         )
@@ -540,9 +540,9 @@ impl Driver<'_> {
                 self.perform(env, id, value, first)?
             }
         } else if let Some(mark) = self.lib.exit_operation(&name, &path) {
-            let id = *env
-                .exits
-                .get(mark)
+            let id = env
+                .visible
+                .exit(mark)
                 .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
             let value = self.argument(env, &mut rest, site)?;
             self.return_to(id, mark, value, first)?

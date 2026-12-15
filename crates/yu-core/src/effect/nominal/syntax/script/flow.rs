@@ -33,7 +33,6 @@ pub(super) struct Env {
     pub(super) peers: Option<Rc<Fields>>,
     pub visible: effects::Visibility,
     pub position: Option<usize>,
-    pub exits: HashMap<crate::effect::Mark, usize>,
     pub condition: Option<usize>,
     pub marker: Option<(Node, Data)>,
     pub loop_label: Option<labels::Loop>,
@@ -50,7 +49,6 @@ impl Env {
     /// its value names. A callback instead retains the handlers visible
     /// at the argument boundary, including the absence of a handler.
     pub fn inherit(&mut self, caller: &Env) {
-        self.exits.clone_from(&caller.exits);
         self.loop_label = caller.loop_label;
         self.condition = caller.condition;
         self.visible.clone_from(&caller.visible);
@@ -382,7 +380,7 @@ impl Driver<'_> {
                 }),
             );
         }
-        local.exits.insert(mark, label);
+        local.visible.enter_exit(label, &mark);
         let value = argument(self, &mut local)?;
         self.close(label, value, site)
     }

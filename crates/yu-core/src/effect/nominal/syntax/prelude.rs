@@ -471,10 +471,11 @@ pub(super) fn abort_message(expr: &super::Node) -> Result<Arc<str>, Diagnostic> 
     }
 }
 
-/// A prefix becomes a lexical exit only when its declaration points to a
+/// A prefix becomes an exit only when its declaration points to a
 /// non-resuming operation and the exported handler returns that payload.
 #[derive(Default)]
 pub(super) struct Escapes {
+    pub owners: HashMap<u64, String>,
     pub operations: HashMap<String, crate::effect::Mark>,
     pub handlers: HashMap<String, crate::effect::Mark>,
 }
@@ -488,9 +489,10 @@ impl Escapes {
         use crate::effect::fold::{Arm, Source};
         let mut names = Self::default();
         for (op, owner, method) in paths {
+            let owner_name = identifier(&owner)?;
             let family = scope
                 .acts
-                .get(&identifier(&owner)?)
+                .get(&owner_name)
                 .ok_or_else(|| unsupported(&owner))?;
             let action = family
                 .operations
@@ -499,6 +501,7 @@ impl Escapes {
             if action.input != Ty::Param || action.output != Ty::Never {
                 return Err(unsupported(&method));
             }
+            names.owners.insert(action.mark.parent, owner_name);
             names.operations.insert(op, action.mark.clone());
             for (name, handler) in &family.handlers {
                 if !handler.has_state

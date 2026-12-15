@@ -503,7 +503,6 @@ impl Source<'_, '_> {
                     dots: self.dots,
                     owner: self.owner,
                     in_arm: true,
-                    exit: None,
                     schedule: self.schedule,
                 };
                 let default = nested.expr(&body, effects)?;

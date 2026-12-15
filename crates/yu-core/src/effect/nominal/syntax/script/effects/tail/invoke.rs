@@ -20,7 +20,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let frame = &self.effects.tails[index];
         if !self.effects.active.starts_with(&frame.active)
-            || !local.exits.is_empty()
+            || local.visible.exits().next().is_some()
             || local.condition.is_some()
             || local.loop_label.is_some()
         {

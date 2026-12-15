@@ -118,7 +118,6 @@ impl Driver<'_> {
             g: &mut g,
             dots: &mut dots,
             in_arm: false,
-            exit: None,
             owner: 0,
             schedule: &mut schedule,
         };

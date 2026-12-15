@@ -1,5 +1,5 @@
-//! §3c.1–3. Lexical return is a direct edge to the matching block's
-//! result. Other operations stay in the enclosing computation row.
+//! §3c.1–4, §5.4. An unlabelled return travels on the computation row.
+//! Its payload reaches only a handler that can see this occurrence.
 use super::*;
 
 impl Source<'_, '_> {
@@ -23,20 +23,40 @@ impl Source<'_, '_> {
             } else {
                 self.actual(&single(&arg).ok()?, now)?
             };
-            return self.leave((mark.parent, mark.op), value);
+            return self.leave((mark.parent, mark.op), value, now);
         }
         let mark = lib.escapes.handlers.get(name)?;
         lib.exports.acts.get(owner)?.handlers.get(name)?;
         self.sub((mark.parent, mark.op), parts, now)
     }
 
-    pub(super) fn leave(&mut self, key: Key, value: Id) -> Option<Id> {
-        let (target, result) = self.exit?;
-        if key != target {
-            return None;
-        }
-        self.g.flow(value, result);
-        Some(self.g.literal(Bound::default()))
+    // Escapes::resolve has checked the single payload parameter and
+    // the non-resuming arm. Use the same exchange as a user-defined act.
+    fn exit_site(&self, key: Key, value: Id, action: Option<Id>) -> Option<Exchange<Id>> {
+        let name = self.d.lib.escapes.owners.get(&key.0)?.clone();
+        Some(Exchange {
+            family: Arc::new(Family { name, arity: 1 }),
+            key,
+            action,
+            consumed: false,
+            payload: Some((0, value)),
+            reply: None,
+            callbacks: Box::default(),
+        })
+    }
+
+    pub(super) fn leave(&mut self, key: Key, value: Id, now: Id) -> Option<Id> {
+        let request = self.exit_site(key, value, None)?;
+        self.g.emit(
+            Operation {
+                parent: key.0,
+                op: key.1,
+                name: request.family.name.clone(),
+            },
+            now,
+        );
+        self.g.exchange(now, request);
+        Some(self.g.literal(Bound::NEVER))
     }
 
     pub(super) fn sub(
@@ -52,10 +72,12 @@ impl Source<'_, '_> {
             return None;
         }
         let result = self.g.port();
-        let mut block = self.scoped(self.params);
-        block.exit = Some((key, result));
-        let normal = block.expr(&body, now)?;
+        let action = self.g.row();
+        let normal = self.expr(&body, action)?;
         self.g.flow(normal, result);
+        self.g
+            .exchange(action, self.exit_site(key, result, Some(action))?);
+        self.g.residual(action, vec![key], now);
         self.arguments(result, args.into_iter().skip(used), now)
     }
 

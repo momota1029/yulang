@@ -284,3 +284,114 @@ run 1"#;
             .is_err()
     );
 }
+
+// Y2's control_flow_io fixture uses a one-shot fake for_in with 0.
+// Use a real Fold source here, as in its embedded-std playground case.
+const WALK: &str = r#"pub g h = sub:
+    for i in 0..3:
+        h i
+    return 1
+"#;
+const WALK_TYPE: (&str, &str) = ("g", "(int -> ['e] any) -> ['e] int");
+
+#[test]
+fn callback_return_is_visible_only_beyond_the_walkers_boundary() {
+    let src = format!(
+        r#"{WALK}
+our relay x =
+    my n = g \i -> if i == 0: sub::return x
+    n
+our run x = sub: relay x
+run true
+run "stopped""#
+    );
+    check(
+        &src,
+        &[
+            WALK_TYPE,
+            ("relay", "'a -> [sub 'a] int"),
+            ("run", "'a -> ('a | int)"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "\"stopped\""]
+    );
+    let bad = format!(
+        r#"{WALK}
+our bad (): int = sub:
+    my n = g \i -> if true: return false
+    n"#
+    );
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn callback_return_skips_printing_but_preserves_the_fallthrough_effect() {
+    let src = format!(
+        r#"{WALK}
+our run stop = sub:
+    my n = g \i -> if stop: return i
+    println n.show
+    2
+run true
+run false"#
+    );
+    check(&src, &[WALK_TYPE, ("run", "bool -> [out] int")]);
+    let mut out = Vec::new();
+    assert_eq!(compile(&src).run(&mut out, 128).unwrap(), ["0", "2"]);
+    assert_eq!(out, b"1\n");
+}
+
+#[test]
+fn callback_return_payload_reaches_the_public_value_type() {
+    let src = format!(
+        r#"{WALK}
+pub run = sub:
+    my b = g \i -> if true: return i
+    b
+run"#
+    );
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            (WALK_TYPE.0.into(), Some(WALK_TYPE.1.into())),
+            ("run".into(), Some("int".into())),
+        ]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["0"]);
+}
+
+#[test]
+fn callback_return_respects_permissions_across_forwarding() {
+    let src = r#"my visible (f: _ -> [_] _) = sub: { f 1; false }
+my forward f = visible f
+my stop i = return i
+our direct () = sub: { visible stop; 10 }
+our hidden () = sub: { forward stop; 10 }
+our inner () = visible (\i -> return i)
+direct()
+hidden()
+inner()"#;
+    check(
+        src,
+        &[
+            ("direct", "() -> int"),
+            ("hidden", "() -> int"),
+            ("inner", "() -> int | bool"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["10", "1", "1"]
+    );
+}

@@ -551,7 +551,6 @@ impl<'lib> Source<'_, 'lib> {
         let mut nested = self.scoped(params);
         nested.position = position;
         nested.in_arm = true;
-        nested.exit = None;
         nested
     }
 }
@@ -950,7 +949,6 @@ pub(super) fn resolve(
                 g,
                 dots: &mut pending,
                 in_arm: true,
-                exit: None,
                 owner: dot.owner,
                 schedule,
             };

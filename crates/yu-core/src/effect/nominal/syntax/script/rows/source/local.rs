@@ -98,7 +98,6 @@ impl Source<'_, '_> {
             dots: &mut dots,
             position: self.position,
             in_arm: false,
-            exit: None,
             owner: self.owner,
             schedule: self.schedule,
         };

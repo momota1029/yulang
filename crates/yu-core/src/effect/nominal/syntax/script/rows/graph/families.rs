@@ -282,11 +282,17 @@ impl Graph {
         }
     }
 
-    pub(in super::super) fn has_family(&self) -> bool {
+    // Only script families have an associated branch image. Prelude
+    // delimiters use the same solver but preserve value diagnostics.
+    pub(in super::super) fn has_script_family(&self, prelude_acts: usize) -> bool {
         self.families.as_ref().is_some_and(|routes| {
             !routes.suffixes.is_empty()
-                || routes.requests.iter().any(|(_, q)| q.family.arity > 0)
-                || routes.arms.iter().any(|h| h.family.arity > 0)
+                || routes
+                    .requests
+                    .iter()
+                    .map(|(_, q)| q)
+                    .chain(&routes.arms)
+                    .any(|q| q.key.0 >= prelude_acts as u64 && q.family.arity > 0)
         })
     }
 }

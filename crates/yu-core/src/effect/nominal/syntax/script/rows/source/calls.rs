@@ -212,7 +212,6 @@ impl Driver<'_> {
             schedule: &mut schedule,
             owner: 0,
             in_arm: false,
-            exit: None,
         };
         let value = query(&mut src, now)?;
         if !handler::resolve(self, &locals, &mut g, dots, &mut schedule)? {

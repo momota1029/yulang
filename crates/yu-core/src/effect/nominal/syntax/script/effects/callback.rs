@@ -90,6 +90,7 @@ fn meet(a: &Mask, b: &Mask) -> Mask {
 enum Delimiter {
     Handler(usize),
     Condition(usize, u64),
+    Exit(usize, u64, u64),
 }
 
 #[derive(Default, Clone)]
@@ -110,6 +111,29 @@ impl Visibility {
         self.0
             .iter()
             .any(|(id, mask)| *id == Delimiter::Handler(owner) && mask.allows(parent))
+    }
+
+    // §3c.4, §5.4. An unlabelled return chooses the innermost
+    // *visible* handler of this operation. An explicit label instead
+    // carries its lexical jump target even across callback boundaries.
+    pub(in super::super) fn enter_exit(&mut self, label: usize, mark: &Mark) {
+        self.0.push((
+            Delimiter::Exit(label, mark.parent, mark.op),
+            Rc::new(Permission::Glob),
+        ));
+    }
+
+    pub(super) fn exits(&self) -> impl DoubleEndedIterator<Item = (usize, u64, u64)> + '_ {
+        self.0.iter().filter_map(|(id, mask)| match *id {
+            Delimiter::Exit(label, parent, op) if mask.allows(parent) => Some((label, parent, op)),
+            _ => None,
+        })
+    }
+
+    pub(in super::super) fn exit(&self, mark: &Mark) -> Option<usize> {
+        self.exits()
+            .rev()
+            .find_map(|(id, parent, op)| (parent == mark.parent && op == mark.op).then_some(id))
     }
 
     pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64) {

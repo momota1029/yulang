@@ -102,7 +102,7 @@ impl Driver<'_> {
                         (Data::Computation(_) | Data::Handler(..), _) => true,
                         _ => false,
                     })
-                || frame.initial.exits != local.exits
+                || frame.initial.visible.exits().ne(local.visible.exits())
                 || frame.initial.loop_label != local.loop_label
                 || frame.initial.condition != local.condition
             {
@@ -337,6 +337,7 @@ impl Effects {
 
     pub(super) fn same_visibility(&self, a: &Visibility, b: &Visibility) -> bool {
         a.conditions().eq(b.conditions())
+            && a.exits().eq(b.exits())
             && self.active.iter().all(|&id| {
                 self.parents[&id]
                     .iter()

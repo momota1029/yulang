@@ -125,7 +125,6 @@ impl Driver<'_> {
             g: &mut g,
             dots: &mut dots,
             in_arm: false,
-            exit: None,
             owner: 0,
             schedule: &mut schedule,
         };
@@ -189,7 +188,9 @@ impl Driver<'_> {
         {
             return Err(self.locate(&root, conflict.diagnostic(&root)));
         }
-        if valid == Some(false) && (!g.shared.is_empty() || g.has_family()) {
+        if valid == Some(false)
+            && (!g.shared.is_empty() || g.has_script_family(self.lib.exports.acts.len()))
+        {
             return Err(self.locate(&root, stored::inconsistent(&root)));
         }
         if valid == Some(false) {
@@ -388,7 +389,6 @@ fn solve_component(
             g,
             dots: &mut dots,
             in_arm: false,
-            exit: None,
             owner: lexical.map_or_else(
                 || schedule.ids[&std::ptr::from_ref(*f)],
                 |scope| scope.owner,
@@ -421,7 +421,7 @@ fn solve_component(
         let site = &fs[0].body;
         // Report a closed recursive entry at its declaration, with the
         // same diagnostic as the branch image checker.
-        let mut issue = if g.has_family() || fs[0].entry.is_some() {
+        let mut issue = if g.has_script_family(d.lib.exports.acts.len()) || fs[0].entry.is_some() {
             stored::inconsistent(site)
         } else {
             mismatch(site)
@@ -820,7 +820,6 @@ struct Source<'a, 'lib> {
     dots: &'a mut Vec<handler::Dot>,
     position: Option<usize>,
     in_arm: bool,
-    exit: Option<(Key, Id)>,
     owner: usize,
     schedule: &'a mut Schedule,
 }
@@ -836,7 +835,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
             g: self.g,
             dots: self.dots,
             in_arm: self.in_arm,
-            exit: self.exit,
             owner: self.owner,
             schedule: self.schedule,
         }
@@ -965,7 +963,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 // after the final argument has been supplied.
                 let latent = params.last()?.1;
                 let mut closure = self.scoped(&env);
-                closure.exit = None;
                 closure.defaults(&defaults)?;
                 let mut output = closure.expr(&body, latent)?;
                 for (input, row) in params.into_iter().rev() {
@@ -1074,7 +1071,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             }
                         };
                         let mut closure = self.scoped(&inner);
-                        closure.exit = None;
                         closure.defaults(&defaults)?;
                         let result = closure.statements(statements, latent)?;
                         let k = self.g.arrow(input, result, latent);
@@ -1275,7 +1271,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return None;
             }
             let value = self.group(condition::parse(self.d.lib, rest, n).ok()?, now)?;
-            return self.leave((mark.parent, mark.op), value);
+            return self.leave((mark.parent, mark.op), value, now);
         }
         if nodes.iter().any(|n| n.kind() == K::InfixOperatorUse)
             || nodes.first().is_some_and(|n| {
@@ -1322,7 +1318,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let mut declaration = self.scoped(&params);
                     declaration.position = None;
                     declaration.in_arm = false;
-                    declaration.exit = None;
                     declaration.expr(&body, now)?
                 };
                 for operand in [Some(first), second].into_iter().flatten() {
