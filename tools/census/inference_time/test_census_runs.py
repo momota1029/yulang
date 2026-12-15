@@ -1,4 +1,5 @@
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import sys
 import unittest
@@ -20,6 +21,21 @@ class CensusRuns(unittest.TestCase):
         case = dict(expect_stderr_contains=["unavailable", "clock"])
         self.assertFalse(demo.expected_diagnostic(case, dict(status="error", err="Unsupported")))
         self.assertTrue(demo.expected_diagnostic(case, dict(status="run_error", run_err="clock unavailable")))
+
+    def test_negative_runs_compare_the_requested_renderer(self):
+        entry = ("original", Path("demo/runtime/f.yu"), "f.yu",
+                 dict(kind="run", expect_success=False, expect_stderr="run detail\n"))
+        for rc, message, match in [(1, "run detail\n", True), (0, "run detail\n", False),
+                                   (1, "wrong cause\n", False)]:
+            check = dict(status="error", cause="InconsistentTypes", err="check detail")
+            response = CompletedProcess([], rc, "", message)
+            with self.subTest(rc=rc, message=message), patch.object(demo, "run_one", return_value=check), \
+                    patch.object(demo.subprocess, "run", return_value=response) as launch:
+                result = demo.check("yu", None, entry)
+                self.assertEqual(launch.call_args.args[0][:2], ["yu", "run"])
+                self.assertEqual(result["diagnostic_exact"], match)
+                self.assertFalse(result["typed"])
+                self.assertFalse(demo.passed(result))
 
     def test_host_selection_survives_stripping(self):
         manifest = '''[[case]]
