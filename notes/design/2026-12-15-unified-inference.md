@@ -1147,6 +1147,27 @@ Y2 `a58eefc31:tests/yulang/regressions/runtime/config_parse_basic.yu` は
 ソースの解析からこの列を作る処理、宣言の解決、名目的な型、実際の
 `list` の表現と積の対応、再帰する `map` の実装は検証範囲に含めない。
 
+### method の引数の型から role の入力を取り出す場合
+
+Y2 の `examples/yumark_value_model_poc2.yu` では、`render_text 'format`
+を受け取る method が `YumarkRender 'backend 'format` を要求する。
+§6.1–3 の名前解決後を [CommandRole](../../lean/Yulang/CommandRole.lean)
+で扱う。ここでの `shell` は解決済みの型構成子の名前である。
+
+* `demand_exact` と `specialize` は、指定の単項構成子の中の型を
+  第2入力として取り出せる条件と、取り出した後での代入との可換性を示す。
+* `choose_exact` は辞書木の消去結果と関連型の射影を同時に検査する。
+  `answer_closed` は整形式の環境と宣言済みの関連型を仮定して、
+  選択成功時に入力にない型変数が出力に現れないことを示す。
+* `call_exact` は選択と、受け手と引数を組にして束縛する核の式の
+  型判断との積を特徴づける。`call_sound` は選ばれた宣言の可視性と、
+  推論結果の各具体例について任意の深さまでの評価の安全性を与える。
+
+辞書から核の本体への写像を引数に取る。関連型と本体の結果の一致や、
+Rust の変換の正しさはこの定理には含まれない。実装の対象は一つの
+field からキーを得る構造体。原文の複数 field、二引数の
+`render_paragraph`、自由な行変数を含む署名はこの範囲を超える。
+
 ### 入力が一つの role の具体化と method 本体
 
 [§6.1–4](../../spec/06-roles.md) と Y2 `a58eefc31:tests/yulang/cases.toml` の

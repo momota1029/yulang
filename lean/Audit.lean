@@ -684,6 +684,12 @@ run_cmd do
 #print axioms Yulang.MethodResolution.freeze_exact
 #print axioms Yulang.MethodResolution.unknown_scope_ext
 #print axioms Yulang.MethodResolution.known_field_priority
+#print axioms Yulang.UnifiedInference.CommandRole.demand_exact
+#print axioms Yulang.UnifiedInference.CommandRole.specialize
+#print axioms Yulang.UnifiedInference.CommandRole.choose_exact
+#print axioms Yulang.UnifiedInference.CommandRole.answer_closed
+#print axioms Yulang.UnifiedInference.CommandRole.call_exact
+#print axioms Yulang.UnifiedInference.CommandRole.call_sound
 #print axioms Yulang.UnifiedInference.MethodVisibility.accessible_iff
 #print axioms Yulang.UnifiedInference.MethodVisibility.direct_iff
 #print axioms Yulang.UnifiedInference.MethodVisibility.field_first
