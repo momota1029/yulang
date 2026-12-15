@@ -32,7 +32,7 @@ read true";
             "opt::just [1, 2]",
             "opt::just opt::nil",
             "opt::nil",
-            "opt::just opt::just 4",
+            "opt::just(opt::just 4)",
             "0",
             "7"
         ]

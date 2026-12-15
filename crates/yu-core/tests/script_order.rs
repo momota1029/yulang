@@ -285,3 +285,34 @@ fn result_roots_and_display_do_not_depend_on_unrelated_declarations() {
         assert_eq!(run(&source).1, "ok(false)\nerr(bad)\n");
     }
 }
+
+#[test]
+fn unary_roots_group_only_exposed_payload_spaces() {
+    let (roots, output) = run(r#"enum box 'a = empty | full 'a
+use box::*
+my choose b = just (if b: full 7 else: empty)
+choose false
+choose true
+ok (full 7)
+full (just (ok 7))
+err (just (ok (full 7)))
+ok "x y"
+err (1, 2)
+just [1, 2]
+say (just (just 4))"#);
+    assert_eq!(
+        roots,
+        [
+            "opt::just box::empty",
+            "opt::just(box::full 7)",
+            "result::ok(box::full 7)",
+            "box::full opt::just(result::ok 7)",
+            "result::err(opt::just result::ok(box::full 7))",
+            r#"result::ok "x y""#,
+            "result::err (1, 2)",
+            "opt::just [1, 2]",
+            "()"
+        ]
+    );
+    assert_eq!(output, "just just 4\n");
+}

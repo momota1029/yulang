@@ -51,7 +51,7 @@ nested()";
             "opt::just 1",
             "(opt::just 1, opt::just true)",
             "opt::nil",
-            "opt::just opt::just true"
+            "opt::just(opt::just true)"
         ]
     );
 }

@@ -159,6 +159,79 @@ impl Driver<'_> {
         }
     }
 
+    // Y2 type_format::Rendered::has_bare_space. Only an ungrouped
+    // application (or a named record) exposes a space to its parent.
+    // Keep the pending constructor names through a dynamic choice: a
+    // nullary arm and a unary arm may need different delimiters.
+    fn show_argument(
+        &mut self,
+        value: &Data,
+        site: &Node,
+        parents: &mut Vec<String>,
+    ) -> Check<Expr> {
+        match value {
+            Data::Variant(i, origin) => {
+                let rendered = self.dispatch_variant(*i, origin.clone(), site, |d, v| {
+                    let e = d.show_argument(&v, site, parents)?;
+                    Ok(d.store(Base::Str, e))
+                })?;
+                return rendered.require(Base::Str, site);
+            }
+            Data::Symbol(tag @ (Tag::Enum(_) | Tag::Ok(_) | Tag::Err), Some(arg)) => {
+                parents.push(self.constructor_name(tag, site)?);
+                let result = self.show_argument(arg, site, parents);
+                parents.pop();
+                return result;
+            }
+            _ => {}
+        }
+        let content = self.render(value, site, true)?;
+        // A space introduces a bare application. Parentheses make it
+        // atomic again, so each intervening constructor flips the bit.
+        let leaf_space = matches!(value, Data::Record(Some(_), _));
+        let mut closing = 0;
+        let mut prefix = String::new();
+        for (i, name) in parents.iter().enumerate() {
+            prefix.push_str(name);
+            let inner = parents.len() - i - 1;
+            if leaf_space ^ !inner.is_multiple_of(2) {
+                closing += 1;
+                prefix.push('(');
+            } else {
+                prefix.push(' ');
+            }
+        }
+        let result = product::append(product::text(&prefix), content);
+        Ok(if closing == 0 {
+            result
+        } else {
+            product::append(result, product::text(&")".repeat(closing)))
+        })
+    }
+
+    fn tag_name(&self, tag: &Tag, site: &Node) -> Check<(&str, &str)> {
+        Ok(match tag {
+            Tag::Enum(key) => self.types.variant(*key).ok_or_else(|| mismatch(site))?,
+            Tag::Ok(_) => ("result", "ok"),
+            Tag::Err => ("result", "err"),
+            Tag::Error(id) => {
+                let v = &self.effects.catalog.errors.variants[id];
+                (v.owner.as_str(), v.label.as_str())
+            }
+            Tag::Symbol(_) => return Err(mismatch(site)),
+        })
+    }
+
+    fn constructor_name(&self, tag: &Tag, site: &Node) -> Check<String> {
+        let (owner, label) = self.tag_name(tag, site)?;
+        if let Tag::Enum(key) = tag
+            && !self.types.unary(*key)
+        {
+            return Err(error(site, Cause::Arity));
+        }
+        Ok(format!("{owner}::{label}"))
+    }
+
     pub(in super::super::super) fn show_tag(
         &mut self,
         tag: &Tag,
@@ -166,37 +239,23 @@ impl Driver<'_> {
         site: &Node,
         debug: bool,
     ) -> Check<Expr> {
-        let (owner, label, from) = match tag {
-            Tag::Enum(key) => {
-                let (owner, label) = self.types.variant(*key).ok_or_else(|| mismatch(site))?;
-                let name = if debug {
-                    format!("{owner}::{label}")
-                } else {
-                    label.to_owned()
-                };
-                if self.types.unary(*key) != arg.is_some() {
-                    return Err(error(site, Cause::Arity));
-                }
-                return match arg {
-                    None => Ok(product::text(&name)),
-                    Some(x) => Ok(product::append(
-                        product::text(&(name + " ")),
-                        self.render(x, site, debug)?,
-                    )),
-                };
-            }
-            Tag::Symbol(_) => return Err(unsupported(site)),
-            Tag::Ok(_) => ("result", "ok", false),
-            Tag::Err => ("result", "err", false),
-            Tag::Error(op) => {
-                let v = &self.effects.catalog.errors.variants[op];
-                (
-                    v.owner.as_str(),
-                    v.label.as_str(),
-                    self.effects.catalog.is_link(*op),
-                )
-            }
-        };
+        if debug
+            && let Some(arg) = arg
+            && matches!(tag, Tag::Enum(_) | Tag::Ok(_) | Tag::Err)
+        {
+            let name = self.constructor_name(tag, site)?;
+            return self.show_argument(arg, site, &mut vec![name]);
+        }
+        if matches!(tag, Tag::Symbol(_)) {
+            return Err(unsupported(site));
+        }
+        let (owner, label) = self.tag_name(tag, site)?;
+        if let Tag::Enum(key) = tag
+            && self.types.unary(*key) != arg.is_some()
+        {
+            return Err(error(site, Cause::Arity));
+        }
+        let from = matches!(tag, Tag::Error(op) if self.effects.catalog.is_link(*op));
         let name = if debug {
             format!("{owner}::{label}")
         } else {
@@ -225,9 +284,7 @@ impl Driver<'_> {
         if !debug && from {
             return Ok(content);
         }
-        // Root output uses the same unary constructor syntax as other
-        // enums. Display and the payload syntax of errors stay independent.
-        if debug && matches!(tag, Tag::Ok(_) | Tag::Err) {
+        if matches!(tag, Tag::Enum(_)) {
             return Ok(product::append(product::text(&(name + " ")), content));
         }
         if matches!(arg, Data::Tuple(_)) {
@@ -339,16 +396,7 @@ impl Driver<'_> {
         arms: &Node,
         site: &Node,
     ) -> Check<Data> {
-        let (owner, label) = match &tag {
-            Tag::Enum(key) => self.types.variant(*key).ok_or_else(|| mismatch(site))?,
-            Tag::Ok(_) => ("result", "ok"),
-            Tag::Err => ("result", "err"),
-            Tag::Error(id) => {
-                let v = &self.effects.catalog.errors.variants[id];
-                (v.owner.as_str(), v.label.as_str())
-            }
-            Tag::Symbol(_) => return Err(mismatch(site)),
-        };
+        let (owner, label) = self.tag_name(&tag, site)?;
         let mut guarded = Vec::new();
         let mut selected = None;
         let mut covered = std::collections::HashSet::new();
