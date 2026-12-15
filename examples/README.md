@@ -1518,8 +1518,15 @@ our relay f x = invoke f x
 
 [script_rule.rs](../crates/yu-core/tests/script_rule.rs) は `rule { ... }` の
 連接、左からの選択、貪欲な反復、`word` と末尾の `..`、文字列の捕捉と
-ガードを検査する。反復結果をリストや `opt` に束縛する形、異なる捕捉名を
-持つ選択肢、`read_prefix` は未対応。
+ガードを検査する。[名前付き parser と入れ子の例](../tests/yulang/regressions/runtime/parser_pattern_case.yu)
+では `use std::text::parse::*` で読み込んだ `word` を使う。
+`rule { pair = (left = word ":" right = word) }` の腕では
+`pair.left` と `pair.right` を参照できる。
+
+`read_prefix` は残りの入力も返す。同じ parser を `case` の腕で使う場合は、
+残りが空のときだけガードに進む。名前付き関数の戻り値を捕捉でき、
+`parse` 以外の効果は外へ伝わる。関数呼び出しを含む列の反復と
+`rule` 内の選択、反復結果をリストや `opt` に束縛する形は未対応。
 
 ## 文字列と設定ファイル
 
@@ -1528,13 +1535,43 @@ our relay f x = invoke f x
 `c.get "" "port"` は最初の節の前にある `port` の値を `opt str` で返す。
 同じ節の同じキーには最後の値を使う。空白を除いた後で `#` から始まる行と、
 節名にも代入にもならない行は読み飛ばす。最初の `=` より後ろにある `=` は値に残す。
-節一覧を返す `sections` とファイルを読む `load` は未移植。
+`c.sections` は無名の節を先頭に、各節を最初に出現した順で返す。
+同じ節を再び開くと、既存の項目に続けて追記する。空の節とキーの重複も残る。
+`std::text::config::load` はパスを文字列で受け取り、ファイルを読んでから解析する。
+
+```sh
+target/debug/yulang run --print-roots -e 'my c = std::text::config::parse "[db]\nport=8\nport=9"
+c.sections.map (\s -> (s.name, s.entries))'
+```
+
+結果は `[("", []), ("db", [("port", "8"), ("port", "9")])]` となる。
+[`list.map`](../lib/std/data/list.yu) の型は
+`list 'a -> ('a -> ['e] 'b) -> ['e] list 'b` で、各要素に先頭から一度ずつ関数を適用する。
+可変長のリストを要素内に持つ列は、一段の入れ子の読み出しと走査に対応する。
 
 [`std::text::str`](../lib/std/text/str.yu) の `s.to_int` は先頭の符号と十進数字を読み、
 整数に変換できないときは `nil` を返す。空白を許す場合は先に `s.trim` を使う。
 `s.len` と `index_range_raw` は Unicode スカラー値を単位とする。
 [script_text.rs](../crates/yu-core/tests/script_text.rs) では、空の区切り文字や
 符号だけの入力、構造体の非公開フィールド、型注釈を付けた組のリストも検査する。
+
+## モックサーバーの再開
+
+```sh
+target/debug/yulang run --host mock-server --print-roots -e '{
+    my req = net::serve 8080
+    req.respond req.payload
+    req.payload.to_utf8_lossy
+}'
+```
+
+`mock-server` はソケットを開かず、`first` と `second` の二つの要求で
+同じ `accept` の継続を順に再開する。各応答が一度ずつ出力され、
+最後に `run roots ["first", "second"]` と表示される。
+[標準ライブラリ](../lib/std/io/net.yu)の `server::respond` を同じスロットに
+もう一度使うと、`net_err::closed` を含む失敗値が返る。
+[回帰テスト](../crates/yu-core/tests/script_net.rs)では利用者の handler が先に
+要求を捕捉する場合も検査する。
 
 ## 移植元と照合
 
