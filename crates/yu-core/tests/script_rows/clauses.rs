@@ -11,6 +11,38 @@ act log:
 ";
 
 #[test]
+fn a_reinstalled_handler_can_return_even_if_the_action_never_does() {
+    let src = "act ticks:
+    pub ask: int -> int
+our loop x = loop (ticks::ask x)
+our observe (a: [ticks] _) = catch a:
+    ticks::ask v, k -> if v < 7: observe (k (v + 1)) else: v
+observe (loop 2)";
+    check(
+        src,
+        &[
+            ("loop", "int -> [ticks] never"),
+            ("observe", "'a [ticks, 'r] -> ['r] ('a | int)"),
+        ],
+    );
+    for (result, expected) in [
+        ("v", "7"),
+        ("()", "()"),
+        ("[v]", "[7]"),
+        ("(v, v)", "(7, 7)"),
+    ] {
+        let program = src.replace("else: v", &format!("else: {result}"));
+        assert_eq!(
+            compile(&program).run(&mut Vec::new(), 128).unwrap(),
+            [expected]
+        );
+    }
+    // The five suspended additions run on the way back out.
+    let add = src.replace(")) else:", ")) + 1 else:");
+    assert_eq!(compile(&add).run(&mut Vec::new(), 128).unwrap(), ["12"]);
+}
+
+#[test]
 fn recursive_handlers_keep_the_raw_continuation_and_reinstall_only_explicitly() {
     let src = "act ask:
     our get: () -> int

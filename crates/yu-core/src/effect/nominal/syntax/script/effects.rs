@@ -73,6 +73,8 @@ pub(super) struct Effects {
     deferred: Vec<(usize, usize)>,
     sends: Vec<Occurrence>,
     recursive: HashMap<usize, Vec<usize>>,
+    // An unseeded tail reinstall forwards the final output slot as a whole.
+    forwards: HashMap<usize, Vec<(usize, usize)>>,
     returns: reentry::Tables,
     routes: HashMap<usize, graph::Routes>,
 }
@@ -132,7 +134,7 @@ pub(super) struct Resumption {
     wrapped: Port,
     suffix: graph::Suffix,
     state: state::Layout,
-    forward_tail: Option<Node>,
+    forward_tail: Option<Rc<std::collections::HashSet<Node>>>,
 }
 
 impl Effects {
@@ -473,8 +475,18 @@ impl Driver<'_> {
         }
         self.effects.ports.answer(k, answer);
         let expected = if wrap { k.wrapped } else { k.raw };
-        let forward = wrap && k.forward_tail.as_ref() == Some(site);
+        let forward = wrap
+            && k.forward_tail
+                .as_ref()
+                .is_some_and(|sites| sites.contains(site));
         let dest = match expected {
+            // No normal return has seeded the handler result yet. A
+            // non-tail consumer constrains its layout before the final join.
+            Port::Never if wrap && !forward => {
+                let id = self.pending(lists::center(&[]));
+                self.effects.recursive.entry(k.owner).or_default().push(id);
+                Port::Pending(id)
+            }
             Port::Scalar(i, _) | Port::Sequence(i) | Port::Pending(i) => {
                 let next = self.copy_port(expected, Expr::Read(i + 1));
                 let id = next.slot().ok_or_else(|| mismatch(site))?;
@@ -593,6 +605,13 @@ impl Driver<'_> {
         // Forward the whole slot without opening the product or closure.
         // The caller opens it after the final join of all returning arms.
         if forward {
+            if matches!(expected, Port::Never) {
+                self.effects
+                    .forwards
+                    .entry(k.owner)
+                    .or_default()
+                    .push((pc, self.steps.len()));
+            }
             self.emit_control(Control::Finish {
                 owner: k.owner,
                 result: dest.slot(),

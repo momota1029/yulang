@@ -47,12 +47,36 @@ impl Parameters {
 // contribute several registers, including none for the unit value.
 pub(super) type Layout = Rc<[(String, Data)]>;
 
+// A total conditional passes its chosen value through unchanged.
+// An omitted else instead wraps the value in an option.
+pub(super) fn tail_sites(
+    body: &Node,
+    params: &Parameters,
+) -> Option<Rc<std::collections::HashSet<Node>>> {
+    let mut sites = std::collections::HashSet::new();
+    let mut todo = vec![body.clone()];
+    while let Some(expr) = todo.pop() {
+        let Ok(body) = condition::body(expr) else {
+            continue;
+        };
+        let Ok(chain) = strip(&body) else { continue };
+        if let Ok(test) = single(&chain)
+            && test.kind() == K::IfExpression
+            && let Ok((arms, Some(other))) = control::branches(&test, |_, body| Ok(body))
+        {
+            todo.extend(arms);
+            todo.push(other);
+        } else if let Some(site) = direct_tail(&chain, params) {
+            sites.insert(site);
+        }
+    }
+    (!sites.is_empty()).then(|| Rc::new(sites))
+}
+
 // A whole result can pass through a tail call without opening it.
 // Count arguments, since a single C tail can also apply the result.
-pub(super) fn direct_tail(body: &Node, params: &Parameters) -> Option<Node> {
+fn direct_tail(chain: &Node, params: &Parameters) -> Option<Node> {
     let mut arity = params.others.len() + 1;
-    let body = condition::body(body.clone()).ok()?;
-    let chain = strip(&body).ok()?;
     let mut parts = chain.children();
     parts.next().filter(value_name)?;
     let mut end = None;

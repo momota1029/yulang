@@ -284,9 +284,10 @@ impl Driver<'_> {
                         suffix,
                         state: state.clone(),
                         forward_tail: match (&arm.body, wrapped) {
-                            (catalog::Body::User(body), Port::Product(_) | Port::Closure(_)) => {
-                                state::direct_tail(body, &spec.parameters)
-                            }
+                            (
+                                catalog::Body::User(body),
+                                Port::Product(_) | Port::Closure(_) | Port::Never,
+                            ) => state::tail_sites(body, &spec.parameters),
                             _ => None,
                         },
                     })),
@@ -377,6 +378,26 @@ impl Driver<'_> {
             }
         }
         let out = self.join_arms(&results, site)?;
+        // Only returning branches determine the result of a tail cycle.
+        // This also preserves unit (no register) and compound results.
+        if let Some(sites) = self.effects.forwards.remove(&owner) {
+            for (resume, finish) in sites {
+                let Step::Handler(op) = &mut self.steps[resume] else {
+                    unreachable!()
+                };
+                let Control::Resume { dest, .. } = op.as_mut() else {
+                    unreachable!()
+                };
+                *dest = out.slot();
+                let Step::Handler(op) = &mut self.steps[finish] else {
+                    unreachable!()
+                };
+                let Control::Finish { result, .. } = op.as_mut() else {
+                    unreachable!()
+                };
+                *result = out.slot();
+            }
+        }
         let keys = if let (Port::Closure(seed), Port::Closure(result)) = (wrapped, out) {
             self.complete_returns(seed, result, site)?
         } else {
