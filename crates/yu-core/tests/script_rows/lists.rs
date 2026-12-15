@@ -423,3 +423,20 @@ our indirect2 (xs: list str) = indirect xs",
         ],
     );
 }
+
+#[test]
+fn fold_each_forwards_the_inferred_role_and_row_before_method_selection() {
+    check(
+        "our pick xs = xs.each\nour collect xs = (xs.each).list",
+        &[
+            ("pick", "'a -> [nondet] 'b where 'a: Fold(item = 'b)"),
+            ("collect", "'a -> list 'b where 'a: Fold(item = 'b)"),
+        ],
+    );
+    let src =
+        "my each x = x + 100\n([1,2].each.list, (3..5).each.list, each 1, {each: true,}.each)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["([1, 2], [3, 4, 5], 101, true)"]
+    );
+}

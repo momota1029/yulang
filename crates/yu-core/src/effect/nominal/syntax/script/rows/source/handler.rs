@@ -686,6 +686,14 @@ pub(super) fn resolve(
                     continue;
                 }
             }
+            if let Some(default) = d.fold_default(name) {
+                let callee = default.row_definition()?.inferred.get()?.instantiate(g);
+                let output = g.call(callee, dot.value, None, dot.now);
+                g.flow(output, dot.result);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             if d.attached.fold_method(name) {
                 g.fold_method(dot.value, dot.result);
                 g.include(dot.action, dot.now);
@@ -806,6 +814,7 @@ fn product_arm(arm: &Arm) -> bool {
 
 fn value_method(d: &Driver<'_>, name: &str) -> bool {
     matches!(name, "show" | "throw")
+        || d.fold_default(name).is_some()
         || d.attached.fold_method(name)
         || d.attached.index_method(name)
         || d.attached.arithmetic(name).is_some()

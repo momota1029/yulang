@@ -17,6 +17,17 @@ pub(in super::super) enum Item {
     Parameter(Vec<String>),
 }
 
+impl Driver<'_> {
+    // The bundled Fold default is an exact forwarding definition.
+    // Both dispatch paths apply the same resolved function to the receiver.
+    pub(in super::super) fn fold_default(&self, name: &str) -> Option<&Data> {
+        if !self.attached.fold || self.attached.methods.contains_key(name) {
+            return None;
+        }
+        self.bundled.imported(self.lib.fold_default(name)?)
+    }
+}
+
 impl Catalog {
     pub(in super::super) fn open_fold(&mut self) {
         self.fold = true;
@@ -173,15 +184,23 @@ impl Catalog {
 
 // Check the shared signature once per prelude before allowing the
 // specialized graph and code generator to implement this standard role.
-pub(in super::super::super) fn fold_contract(root: &Node) -> Check<()> {
+pub(in super::super::super) fn fold_contract(root: &Node) -> Check<HashMap<String, String>> {
     let decl = one(root, K::RoleDeclaration)?;
     let [head, block] = children(&decl, [K::TypeExpression, K::IndentedStatementBlock])?;
     let owner = parameter(&one(&head, K::TypeApplyArgument)?)?;
     let (out, members) = roles::members(acts::statements(&block))?;
     let out = out.ok_or_else(|| unsupported(&block))?;
-    let [(pat, None)] = members.as_slice() else {
+    let [(pat, None), defaults @ ..] = members.as_slice() else {
         return Err(unsupported(&decl));
     };
+    let mut forwards = HashMap::new();
+    for (default, body) in defaults {
+        let body = body.as_ref().ok_or_else(|| unsupported(default))?;
+        let (label, target) = forwarding_member(&owner, default, body)?;
+        if label == "fold" || forwards.insert(label.clone(), target).is_some() {
+            return Err(error(default, Cause::Duplicate(label)));
+        }
+    }
     let [this, field, ann] = children(
         pat,
         [
@@ -220,5 +239,48 @@ pub(in super::super::super) fn fold_contract(root: &Node) -> Check<()> {
             return Err(unsupported(&result));
         }
     }
-    Ok(())
+    Ok(forwards)
+}
+
+// Only a direct call to a qualified library function with the unchanged
+// receiver can share the target's scheme and implementation.
+fn forwarding_member(owner: &str, default: &Node, body: &Node) -> Check<(String, String)> {
+    let [receiver, label, annotation] = children(
+        default,
+        [
+            K::IdentifierPattern,
+            K::PatternFieldTail,
+            K::PatternTypeAnnotation,
+        ],
+    )?;
+    let result = one(&annotation, K::TypeExpression)?;
+    let grant = identifier(&one(&one(&result, K::BracketRow)?, K::TypeExpression)?)?;
+    let body = strip(body)?;
+    let mut parts = body.children().collect::<Vec<_>>().into_iter();
+    let mut path = identifier(
+        &parts
+            .next()
+            .filter(|n| n.kind() == K::IdentifierExpression)
+            .ok_or_else(|| unsupported(&body))?,
+    )?;
+    let arg = parts
+        .next_back()
+        .filter(|n| n.kind() == K::MlArgument)
+        .ok_or_else(|| unsupported(&body))?;
+    let value = one(&one(&arg, K::OperatorChain)?, K::IdentifierExpression)?;
+    for tail in parts {
+        if tail.kind() != K::PathTail {
+            return Err(unsupported(&tail));
+        }
+        path.push_str("::");
+        path.push_str(&identifier(&tail)?);
+    }
+    if owner.strip_prefix('\'') != Some(&identifier(&receiver)?)
+        || identifier(&result)? != "item"
+        || path.rsplit("::").nth(1) != Some(grant.as_str())
+        || identifier(&value)? != identifier(&receiver)?
+    {
+        return Err(unsupported(default));
+    }
+    Ok((identifier(&label)?, path))
 }

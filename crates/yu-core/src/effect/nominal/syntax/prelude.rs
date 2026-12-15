@@ -49,7 +49,7 @@ struct Bundled {
     nondet: OnceLock<rowan::GreenNode>,
     fold: OnceLock<rowan::GreenNode>,
     flow: OnceLock<rowan::GreenNode>,
-    fold_contract: OnceLock<()>,
+    fold_contract: OnceLock<HashMap<String, String>>,
     num: OnceLock<rowan::GreenNode>,
     num_contract: OnceLock<()>,
     strings: OnceLock<rowan::GreenNode>,
@@ -241,10 +241,18 @@ impl Prelude {
     pub(super) fn fold_contract(&self) -> Result<(), Diagnostic> {
         if self.modules.fold_contract.get().is_none() {
             let root = self.bundled(Module::Fold)?;
-            super::script::fold_contract(&root)?;
-            self.modules.fold_contract.get_or_init(|| ());
+            let defaults = super::script::fold_contract(&root)?;
+            self.modules.fold_contract.get_or_init(|| defaults);
         }
         Ok(())
+    }
+
+    pub(super) fn fold_default(&self, name: &str) -> Option<&str> {
+        self.modules
+            .fold_contract
+            .get()?
+            .get(name)
+            .map(String::as_str)
     }
 
     pub(super) fn bundled(&self, module: Module) -> Result<super::Node, Diagnostic> {

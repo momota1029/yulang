@@ -2,3 +2,4 @@
 pub role Fold 'container:
     type item
     pub container.fold: 'acc -> ('acc -> ['e] item -> ['e] 'acc) -> ['e] 'acc
+    pub container.each: [nondet] item = std::control::nondet::each container

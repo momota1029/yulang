@@ -605,6 +605,7 @@ impl Driver<'_> {
             Function(Rc<bindings::Definition>),
             Attached,
             Fold,
+            Default(Data),
             Index,
             Arithmetic(Arithmetic),
             Throw,
@@ -642,6 +643,8 @@ impl Driver<'_> {
             && let Some(f) = self.methods.get(&(ty.into(), key.clone()))
         {
             Some(Member::Function(f.clone()))
+        } else if let Some(default) = self.fold_default(&key) {
+            Some(Member::Default(default.clone()))
         } else if self.attached.fold_method(&key) {
             Some(Member::Fold)
         } else if self.attached.index_method(&key) {
@@ -689,6 +692,7 @@ impl Driver<'_> {
             Member::Function(f) => self.receiver(env, f, v, t),
             Member::Arithmetic(op) => Ok(Data::Arithmetic(op, Rc::new(v))),
             Member::Index => Ok(Data::Keyed(Rc::new(v), None)),
+            Member::Default(callee) => self.supply(env, callee, v, t),
             Member::Fold => {
                 match &v {
                     Data::Sequence(_) | Data::Columns(_) | Data::Range(_) | Data::Pending(_) => (),
