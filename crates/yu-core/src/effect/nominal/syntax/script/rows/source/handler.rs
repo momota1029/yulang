@@ -68,6 +68,12 @@ pub(super) struct Dot {
 }
 
 impl Dot {
+    fn apply_method(&self, g: &mut Graph, method: Id) {
+        let output = g.call(method, self.value, None, self.now);
+        g.flow(output, self.result);
+        g.include(self.action, self.now);
+    }
+
     fn select_keyed(
         &self,
         g: &mut Graph,
@@ -661,15 +667,22 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
+            if let Some(owner) = solved.declared_owner(dot.value)
+                && !d.bundled.has_structure(owner)
+                && let Some(method) = d.methods.get(&(owner.into(), name.clone()))
+            {
+                let method = schedule.reference(g, locals, dot.owner, method)?;
+                dot.apply_method(g, method);
+                projected = true;
+                continue;
+            }
             if let Some(all) = d.lib.interfaces().get()
                 && let Some(scheme) = solved
                     .companion(dot.value, all)
                     .and_then(|ts| ts.methods.get(name))
             {
                 let method = scheme.as_ref()?.instantiate(g);
-                let output = g.call(method, dot.value, None, dot.now);
-                g.flow(output, dot.result);
-                g.include(dot.action, dot.now);
+                dot.apply_method(g, method);
                 projected = true;
                 continue;
             }
@@ -735,10 +748,8 @@ pub(super) fn resolve(
                     && let Some(scheme) = f.inferred.get()
                 {
                     let method = scheme.instantiate(g);
+                    dot.apply_method(g, method);
                     g.display_sites.push(dot.node);
-                    let output = g.call(method, dot.value, None, dot.now);
-                    g.flow(output, dot.result);
-                    g.include(dot.action, dot.now);
                     projected = true;
                     continue;
                 }

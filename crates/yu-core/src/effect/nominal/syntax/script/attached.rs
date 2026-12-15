@@ -390,6 +390,18 @@ pub(super) struct Shape {
 }
 
 impl Shape {
+    pub(super) fn receiver(&self, name: &str, layout: &Arc<Layout>) -> OpenStructure {
+        let mut args = vec![None; layout.arity];
+        for (key, &index) in &self.vars {
+            args[index] = Some(key.clone());
+        }
+        OpenStructure {
+            name: name.into(),
+            layout: layout.clone(),
+            args,
+        }
+    }
+
     pub fn parameter_index(&self, name: &str) -> Check<usize> {
         let ty = &self.types[name];
         let param = acts::variable(ty)?;

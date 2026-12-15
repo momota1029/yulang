@@ -135,3 +135,35 @@ cast(x:user_id): int = ";
             .is_ok()
     );
 }
+
+#[test]
+fn struct_methods_use_the_receivers_declared_columns() {
+    check(
+        r#"struct point {x:int,y:int} with:
+    our p.norm2 = p.x * p.x + p.y * p.y
+struct wrap 'a {x:'a} with:
+    our p.value = p.x
+our distance () = point {x:3,y:4} .norm2
+our take x = (wrap {x:x,}).value
+our n () = take 1
+our s () = take "hi""#,
+        &[
+            ("distance", "() -> int"),
+            ("take", "'a -> 'a"),
+            ("n", "() -> int"),
+            ("s", "() -> str"),
+        ],
+    );
+}
+
+#[test]
+fn a_selected_method_closes_a_recursive_component_and_propagates_its_effects() {
+    check(
+        "act ask:
+    our get: () -> int
+struct point {x:int} with:
+    our p.choose n = if n == 0: p.x + ask::get() else: visit (n-1)
+our visit (n:int) = (point {x:42,}).choose n",
+        &[("visit", "int -> [ask] int")],
+    );
+}

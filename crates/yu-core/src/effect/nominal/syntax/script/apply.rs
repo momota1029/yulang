@@ -364,12 +364,12 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let mut part = Partial::new(f);
-        let name = part
+        let receiver = part
             .def
             .receiver
             .as_ref()
             .ok_or_else(|| unsupported(site))?;
-        part.local.insert(name.clone(), value);
+        part.local.insert(receiver.name.clone(), value);
         if !part.def.params.is_empty() {
             part.bound_at = Some(self.steps.len());
             return Ok(Data::Partial(Rc::new(part)));

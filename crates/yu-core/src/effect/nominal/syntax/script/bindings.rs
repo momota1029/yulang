@@ -13,6 +13,11 @@ pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
 
 pub(super) mod values;
 
+pub(super) struct Receiver {
+    pub name: String,
+    pub owner: String,
+}
+
 pub(super) struct Definition {
     pub inferred: std::cell::OnceCell<Arc<rows::Scheme>>,
     pub scheme: Option<Rc<poly::Scheme>>,
@@ -22,7 +27,7 @@ pub(super) struct Definition {
     pub entry: Option<usize>,
     pub params: Vec<Param>,
     pub body: Node,
-    pub receiver: Option<String>,
+    pub receiver: Option<Receiver>,
     pub result: Option<Node>,
     pub local_loop: Option<Box<rows::Handler>>,
 }
@@ -374,17 +379,23 @@ impl Driver<'_> {
             }
             _ => identifier(&id)?,
         };
-        let receiver = if owner.is_some() {
+        let receiver = if let Some(owner) = owner {
             let field = parts
                 .next()
                 .filter(|n| n.kind() == K::PatternFieldTail)
                 .ok_or_else(|| unsupported(&pattern))?;
-            Some(std::mem::replace(&mut name, identifier(&field)?))
+            Some(Receiver {
+                owner: owner.into(),
+                name: std::mem::replace(&mut name, identifier(&field)?),
+            })
         } else {
             None
         };
         let mut params = Vec::new();
         let mut bound = std::collections::HashSet::new();
+        if let Some(r) = &receiver {
+            bound.insert(r.name.clone());
+        }
         let mut reads = dependencies::Reads::default();
         let mut result = None;
         for part in parts {

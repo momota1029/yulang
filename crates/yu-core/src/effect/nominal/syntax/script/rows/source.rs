@@ -238,6 +238,26 @@ impl Driver<'_> {
     }
 }
 
+impl Schedule {
+    // A direct call and a selected method have the same SCC dependency.
+    fn reference(
+        &mut self,
+        g: &mut Graph,
+        locals: &HashMap<*const Definition, Id>,
+        owner: usize,
+        f: &Rc<Definition>,
+    ) -> Option<Id> {
+        if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
+            return Some(g.reference(id));
+        }
+        let Some(s) = self.scheme(f) else {
+            self.defer(owner, Rc::as_ptr(f));
+            return None;
+        };
+        Some(s.instantiate(g))
+    }
+}
+
 pub(super) fn component(
     d: &mut Driver<'_>,
     fs: &[&Definition],
@@ -274,7 +294,16 @@ fn solve_component(
             let mut args = Vec::new();
             if let Some(receiver) = &f.receiver {
                 let id = g.port();
-                params.insert(receiver.clone(), id);
+                if let Some(layout) = d.attached.layouts.get(&receiver.owner) {
+                    let shape = d.shapes.get(&receiver.owner)?;
+                    annotate_structure(
+                        g,
+                        id,
+                        shape.receiver(&receiver.owner, layout),
+                        &mut variables,
+                    );
+                }
+                params.insert(receiver.name.clone(), id);
                 args.push((id, if f.params.is_empty() { now } else { g.row() }));
             }
             for (index, param) in f.params.iter().enumerate() {
@@ -485,6 +514,30 @@ fn bind_parameter(
     Some(Ok(id))
 }
 
+fn annotate_structure(
+    g: &mut Graph,
+    id: Id,
+    attached::OpenStructure { name, layout, args }: attached::OpenStructure,
+    variables: &mut HashMap<String, Id>,
+) {
+    let tuple = g.port();
+    let mut columns = Product::new();
+    for (index, var) in args.into_iter().enumerate() {
+        let port = match var {
+            Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
+            None => g.port(),
+        };
+        columns.insert(Field::Index(index), port);
+    }
+    g.product(tuple, columns, false);
+    let head = Head {
+        owner: Nominal::Projected(layout.id),
+        name: name.into(),
+        layout: Some(layout),
+    };
+    g.annotate_variant(id, head, tuple);
+}
+
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
     let mut parts = ty.children().peekable();
     let row = parts.next_if(|p| p.kind() == K::BracketRow);
@@ -568,25 +621,8 @@ fn annotate_parameter(
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
-    } else if let Some(attached::OpenStructure { name, layout, args }) =
-        d.attached.open_structure(ty)
-    {
-        let tuple = g.port();
-        let mut columns = Product::new();
-        for (index, var) in args.into_iter().enumerate() {
-            let port = match var {
-                Some(key) => *variables.entry(key).or_insert_with(|| g.port()),
-                None => g.port(),
-            };
-            columns.insert(Field::Index(index), port);
-        }
-        g.product(tuple, columns, false);
-        let head = Head {
-            owner: Nominal::Projected(layout.id),
-            name: name.into(),
-            layout: Some(layout),
-        };
-        g.annotate_variant(id, head, tuple);
+    } else if let Some(structure) = d.attached.open_structure(ty) {
+        annotate_structure(g, id, structure, variables);
     } else if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
         let mut parts = ty.children();
         let (module, leaf) = linked::member(identifier(ty).ok()?, parts.next()?, parts).ok()?;
@@ -1019,14 +1055,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         // Keep every arrow of a declared handler, including stages before
         // saturation. A reinstallation in the SCC is an ordinary back edge.
         if let Some(f) = value.row_definition() {
-            if let Some(&id) = self.locals.get(&Rc::as_ptr(f)) {
-                return Some(self.g.reference(id));
-            }
-            let Some(s) = self.schedule.scheme(f) else {
-                self.schedule.defer(self.owner, Rc::as_ptr(f));
-                return None;
-            };
-            return Some(s.instantiate(self.g));
+            return self.schedule.reference(self.g, self.locals, self.owner, f);
         }
         match value {
             Data::Operation(id, head) => {

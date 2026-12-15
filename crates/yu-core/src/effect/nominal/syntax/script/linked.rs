@@ -87,6 +87,18 @@ impl Driver<'_> {
             self.globals.insert(key, value.clone());
             headers.push(Some((label, value)));
         }
+        // Local methods can call these functions and vice versa. The
+        // receiver decides the method edge during the ordinary SCC solve.
+        let mut methods: Vec<_> = self
+            .methods
+            .iter()
+            .filter(|((owner, _), _)| {
+                self.shapes.contains_key(owner) && !self.bundled.has_structure(owner)
+            })
+            .map(|(_, f)| f.clone())
+            .collect();
+        methods.sort_by_key(|f| f.body.text_range().start());
+        open.extend(methods);
         self.infer_impl_premises()?;
         self.infer_rows(&mut open)?;
         Ok(headers)
