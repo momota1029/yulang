@@ -332,6 +332,16 @@ Y2 `spec/2026-06-13-computed-fetch-value-restriction.md`。
 | 注釈と cast | 期待型との適合を検査し、必要な変換を境界に記録。矢印は引数で向きを反転。宣言した cast 本体の実行行は空。値の戻り注釈は公開型に反映し、行は推論する | §4.2、§6.5、§10.8.4、§10.9.2 |
 | `error`、`fail`、`wrap` | 宣言が作る型と操作を使う。注釈のない値束縛の constructor と送出を区別する。`wrap` の捕捉も §3 を通す | §5.7、§8.1–4 |
 
+[§9.1–3](../../spec/09-parser-dsl.md) と Y2
+`main:notes/design/2026-07-04-string-api-and-parser-patterns.md` Part B に従う。
+文字列の完全一致と parser pattern では、照合する位置に `str` の上界を置く。
+`rule` と `~"..."` は照合命令と同じ capture の並びを使い、`word` と残りの
+入力の capture は `str` として成功した腕の guard と本体の環境に加える。
+入れ子ではその位置に同じ制約を作る。§3b.6 の選択肢は、別名を含めて同じ名前を
+束縛することを確認してから腕を一度だけ検査する。入力全体を消費できず失敗しうるため、
+これらの腕だけで網羅性や操作の捕捉を保証しない。各腕の結果と行は通常の
+`case`、`catch` と同じ制約で合わせる。
+
 参照先は [式](../../spec/03-expressions.md)、[パターン](../../spec/03b-patterns.md)、
 [型](../../spec/04-types.md)、[effect](../../spec/05-effects.md)、
 [role と cast](../../spec/06-roles.md)、[エラー](../../spec/08-errors-std.md)、

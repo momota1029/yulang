@@ -1,7 +1,7 @@
 //! §5.1–5.2. A send must supply the declared fields. The handler
 //! sees exactly those fields, in the declaration's order, even if no
 //! request reaches it. See Fresh.Effect.Packet and ScriptRows.Clauses.
-use super::super::super::super::branch::decision::pattern::Pattern;
+use super::super::super::super::branch::decision::pattern::{Pattern, alternatives};
 use super::super::super::patterns::{Missing, Optional};
 use super::*;
 
@@ -44,6 +44,15 @@ impl Frame {
     pub fn bound(&self, name: &str) -> bool {
         self.bound.contains(name)
     }
+}
+
+pub(super) fn string_pattern(pat: &Node) -> bool {
+    pat.first_child().is_some_and(|head| {
+        matches!(
+            head.kind(),
+            K::StringLiteral | K::RuleLiteral | K::RuleExpression
+        )
+    })
 }
 
 impl Source<'_, '_> {
@@ -122,15 +131,26 @@ impl Source<'_, '_> {
     // A demand for presence belongs to the original input only. A
     // default is allowed to miss and continue with another arm.
     fn part(&mut self, pat: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
-        match single(pat).ok().map(|head| (head.kind(), head)) {
-            Some((K::StringLiteral, head))
-                if head.children().all(|p| p.kind() == K::StringEscape) =>
-            {
-                // A literal can reject the payload. Its arm cannot
-                // discharge the operation on the strength of this test.
-                self.g.require(id, Bound::scalar(Base::Str));
-                Some(false)
+        if string_pattern(pat) {
+            let names = self
+                .string_bindings(frame, pat)
+                .map_err(|e| {
+                    if !matches!(
+                        e.cause,
+                        Cause::Unsupported(_) | Cause::BeforeInitialization(_)
+                    ) {
+                        self.schedule.invalid = Some(self.d.locate(pat, e));
+                    }
+                })
+                .ok()?;
+            self.g.require(id, Bound::scalar(Base::Str));
+            for name in names {
+                let value = self.g.literal(Bound::scalar(Base::Str));
+                self.bind_payload(frame, name, value, pat)?;
             }
+            return Some(false);
+        }
+        match single(pat).ok().map(|head| (head.kind(), head)) {
             Some((K::RecordPattern, head)) => self.record_part(&head, id, input, frame),
             // An ML-style op () has an explicit unit pattern. The
             // C-style op() has already checked the same signature.
@@ -195,6 +215,38 @@ impl Source<'_, '_> {
                 Some(total)
             }
         }
+    }
+
+    // §9.1–3, §3b.6. A parser match may fail after any prefix.
+    // Only a committed path supplies captures. The same names, including
+    // aliases of the subject, must be available whichever path succeeded.
+    fn string_bindings(&self, frame: &Frame, pat: &Node) -> Check<Vec<String>> {
+        let mut bindings = None;
+        for (head, mut names) in alternatives(pat)? {
+            let rule = Driver::resolve_rule(&head, &|name, site| {
+                // A parser parameter can shadow even the built-in word.
+                // Wait for its layout instead of assuming a string result.
+                if frame.scope.contains_key(name) {
+                    return Err(unsupported(site));
+                }
+                self.d
+                    .global_at(frame.position, name, site)
+                    .map(|p| p.cloned())
+            })?;
+            names.extend(rule.names.iter().cloned());
+            names.sort_unstable();
+            if let Some(pair) = names.windows(2).find(|pair| pair[0] == pair[1]) {
+                return Err(error(&head, Cause::Duplicate(pair[0].clone())));
+            }
+            if let Some(first) = &bindings {
+                if first != &names {
+                    return Err(error(&head, Cause::AlternativeBindings));
+                }
+            } else {
+                bindings = Some(names);
+            }
+        }
+        bindings.ok_or_else(|| unsupported(pat))
     }
 
     fn record_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {

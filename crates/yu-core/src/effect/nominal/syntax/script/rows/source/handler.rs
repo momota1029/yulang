@@ -188,12 +188,6 @@ impl<'lib> Source<'_, 'lib> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        if !arms
-            .iter()
-            .any(|arm| product_arm(arm) || arm.guard.is_some())
-        {
-            return None;
-        }
         let value = self.expr(&case.subject, now)?;
         let result = self.g.port();
         self.value_arms(&arms, value, result, now, self.position, Some(self.params))?;
@@ -211,15 +205,15 @@ impl<'lib> Source<'_, 'lib> {
     ) -> Option<()> {
         let mut covered = false;
         let mut patterns = Vec::new();
-        let mut products = false;
+        let mut structured = false;
         let mut candidates = super::super::super::patterns::Candidates::default();
         let mut open = Vec::new();
         let mut join = None;
         for arm in arms {
             let node = arm.pattern.as_ref()?;
             let mut env = context.cloned().unwrap_or_default();
-            if product_arm(arm) {
-                products = true;
+            if structured_pattern(node) {
+                structured = true;
                 let mode = if arms.len() == 1 && arm.guard.is_none() {
                     packets::Mode::Sole
                 } else {
@@ -258,7 +252,7 @@ impl<'lib> Source<'_, 'lib> {
         }
         if !covered {
             let first = arms.first()?.pattern.as_ref()?;
-            let coverage = if products {
+            let coverage = if structured {
                 candidates.infer(self.d, first, arms.len())
             } else {
                 pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
@@ -857,11 +851,9 @@ pub(super) fn resolve(
     Some(true)
 }
 
-fn product_arm(arm: &Arm) -> bool {
-    arm.pattern
-        .as_ref()
-        .and_then(|p| single(p).ok())
-        .is_some_and(|head| {
+fn structured_pattern(node: &Node) -> bool {
+    packets::string_pattern(node)
+        || single(node).ok().is_some_and(|head| {
             head.kind() == K::RecordPattern
                 || head.kind() == K::ParenthesizedPattern && syntax::comma(&head)
         })

@@ -107,3 +107,85 @@ fn guard_sees_only_committed_captures() {
         assert!(compile(src).is_err(), "{src}");
     }
 }
+
+#[test]
+fn case_captures_constrain_the_open_scheme_and_the_arm_scope() {
+    let src = r#"use std::text::parse::*
+our pair s = case s:
+    rule { left = word ":" right = word | right = word "-" left = word } -> (left,right)
+    _ -> ("","")
+our get s = case s:
+    ~"GET {rest = ..}" if rest == "" -> "empty"
+    ~"GET {tail = ..}" -> tail
+    _ -> "other"
+our path r = case r:
+    {method: "GET", path: ~"/:id"} -> id
+    _ -> "missing"
+(pair "a-b", get "GET hello world", path {method: "GET", path:"/foo"})
+"#;
+    let script = compile(src).unwrap();
+    let types: Vec<_> = script
+        .schemes()
+        .iter()
+        .map(|(n, s)| (n.as_str(), s.to_string()))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            ("pair", "str -> (str, str)".into()),
+            ("get", "str -> str".into()),
+            ("path", "{method?: str, path?: str} -> str".into())
+        ]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        [r#"(("b", "a"), "hello world", "foo")"#]
+    );
+}
+
+#[test]
+fn unused_parser_arms_check_the_input_captures_guard_and_coverage() {
+    for (src, cause) in [
+        (
+            r#"our bad (s:int) = case s: ~":x" -> x, _ -> """#,
+            Cause::InconsistentTypes,
+        ),
+        (
+            r#"our bad s = case s: rule { x = word } -> if x: 1 else: 0, _ -> 0"#,
+            Cause::InconsistentTypes,
+        ),
+        (
+            r#"our bad s = case s: ~":x" if x -> 1, _ -> 2"#,
+            Cause::InconsistentTypes,
+        ),
+        (
+            r#"our bad s = case s: ~":x" -> x"#,
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            r#"our bad s = case s: ~":x" -> x, _ -> x"#,
+            Cause::Unknown("x".into()),
+        ),
+    ] {
+        assert_eq!(compile(src).err().unwrap().cause, cause, "{src}");
+    }
+}
+
+#[test]
+fn parser_alternatives_share_captures_and_whole_input_aliases() {
+    let src = r#"our route s = case s:
+    ~"GET :x" | ~"POST :x" as text -> (x,text)
+    _ -> ("","")
+route "POST docs""#;
+    let script = compile(src).unwrap();
+    assert_eq!(script.schemes()[0].1.to_string(), "str -> (str, str)");
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        [r#"("docs", "POST docs")"#]
+    );
+    let bad = r#"our bad s = case s: ~"A :x" | ~"B :y" -> 0, _ -> 1"#;
+    assert_eq!(
+        compile(bad).err().unwrap().cause,
+        Cause::AlternativeBindings
+    );
+}

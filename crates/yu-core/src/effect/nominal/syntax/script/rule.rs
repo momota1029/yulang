@@ -1,5 +1,5 @@
-//! §9. Resolve parser values during specialization. The VM sees
-//! literal and word tests with one fixed set of string capture slots.
+//! §9. Share recognition and capture layout between an open declaration
+//! and its specializations. The VM uses one fixed set of string slots.
 use super::*;
 use crate::recursive::branch::recognizer::{Atom, Item, Repeat, Rule};
 use std::collections::HashSet;
@@ -8,6 +8,13 @@ type Part = (Atom, Option<String>, Repeat);
 
 impl Driver<'_> {
     pub(super) fn rule(&self, env: &Env, node: &Node) -> Check<Arc<Rule>> {
+        Self::resolve_rule(node, &|name, site| self.lookup_value(env, name, site))
+    }
+
+    pub(super) fn resolve_rule(
+        node: &Node,
+        lookup: &impl Fn(&str, &Node) -> Check<Option<Data>>,
+    ) -> Check<Arc<Rule>> {
         let mut paths = Vec::new();
         match node.kind() {
             K::StringLiteral => paths.push(vec![token(node)?]),
@@ -37,7 +44,7 @@ impl Driver<'_> {
                         K::RuleLiteralInterpolation => {
                             let block = t.into_node().ok_or_else(|| unsupported(node))?;
                             let item = one(&one(&block, K::RuleSequence)?, K::RuleItem)?;
-                            parts.push(self.rule_item(env, &item)?);
+                            parts.push(Self::rule_item(lookup, &item)?);
                         }
                         _ => return Err(unsupported(node)),
                     }
@@ -52,7 +59,7 @@ impl Driver<'_> {
                     }
                     paths.push(
                         seq.children()
-                            .map(|x| self.rule_item(env, &x))
+                            .map(|x| Self::rule_item(lookup, &x))
                             .collect::<Check<_>>()?,
                     );
                 }
@@ -62,14 +69,14 @@ impl Driver<'_> {
         layout(paths, node).map(Arc::new)
     }
 
-    fn rule_item(&self, env: &Env, node: &Node) -> Check<Part> {
+    fn rule_item(lookup: &impl Fn(&str, &Node) -> Check<Option<Data>>, node: &Node) -> Check<Part> {
         if node.kind() != K::RuleItem {
             return Err(unsupported(node));
         }
         let mut parts = node.children().peekable();
         if let Some(capture) = parts.next_if(|n| n.kind() == K::RuleCapture) {
             let inner = one(&capture, K::RuleItem)?;
-            let (atom, save, repeat) = self.rule_item(env, &inner)?;
+            let (atom, save, repeat) = Self::rule_item(lookup, &inner)?;
             // A repeated capture has list or option shape, and a nested
             // parser may return a record. Neither is a string slot.
             if save.is_some()
@@ -87,18 +94,12 @@ impl Driver<'_> {
             let name = tokens(node).next().ok_or_else(|| unsupported(node))?;
             match name.text() {
                 ".." => Atom::Rest,
-                "word"
-                    if env.get("word").is_none()
-                        && self.lookup_global(env, "word", node)?.is_none() =>
-                {
-                    Atom::Word
-                }
-                key => {
-                    let Data::Parser(p) = self.lookup(env, key, node)? else {
-                        return Err(mismatch(node));
-                    };
-                    Atom::Rule(p)
-                }
+                key => match lookup(key, node)? {
+                    Some(Data::Parser(p)) => Atom::Rule(p),
+                    Some(_) => return Err(mismatch(node)),
+                    None if key == "word" => Atom::Word,
+                    None => return Err(error(node, Cause::Unknown(key.into()))),
+                },
             }
         };
         let repeat = if let Some(q) = parts.next_if(|n| n.kind() == K::RuleQuantifier) {
