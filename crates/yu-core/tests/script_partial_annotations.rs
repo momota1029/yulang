@@ -90,3 +90,15 @@ fn ordinary_ascriptions_do_not_introduce_parameter_binders() {
         assert!(lib.inspect_script(src.into()).is_err(), "{src}");
     }
 }
+
+#[test]
+fn each_do_desugaring_introduces_its_own_lambda_parameter() {
+    check(
+        "my give k = k 3
+my flag k = k true
+our f () = {my x:'a = give do; my y:'a = flag(do); (x,y)}
+f ()",
+        &[("f", "() -> (int, bool)")],
+        &["(3, true)"],
+    );
+}

@@ -247,7 +247,8 @@ impl Driver<'_> {
             }
             Data::Continuation(closure, pat, stmt) => {
                 let mut local = Rc::unwrap_or_clone(closure);
-                self.bind(&mut local, &pat, arg, site)?;
+                // §3c.7. The binding is the continuation's parameter.
+                self.bind_argument(&mut local, &pat, arg, site)?;
                 return self.statements(local, stmt.next_sibling());
             }
             Data::Fold(f) => return self.fold_arg(env, f, arg, site),
