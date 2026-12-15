@@ -220,7 +220,7 @@ impl Visibility {
 pub(in super::super) struct Callback {
     pub(in super::super) callee: Data,
     window: Window,
-    // Applies only while carried as a named data field (§5.4).
+    // Applies only while carried as a declared data field (§5.4).
     field_mask: Option<Mask>,
     checks: Vec<(Option<Endpoint>, Option<Endpoint>)>,
 }
@@ -309,7 +309,7 @@ impl Data {
         match self {
             Self::Record(owner, fields) => {
                 for item in Rc::make_mut(fields).values_mut() {
-                    item.fields_mut(owner.is_some(), visit);
+                    item.fields_mut(declared || owner.is_some(), visit);
                 }
             }
             Self::Tuple(_) | Self::List(_) => {
@@ -317,7 +317,9 @@ impl Data {
                     item.fields_mut(false, visit);
                 }
             }
-            Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).fields_mut(false, visit),
+            Self::Symbol(tag, Some(arg)) => {
+                Rc::make_mut(arg).fields_mut(matches!(tag, Tag::Enum(_)), visit)
+            }
             Self::Optional(pair) => Rc::make_mut(pair).1.fields_mut(false, visit),
             v => visit(v, declared),
         }
@@ -325,6 +327,11 @@ impl Data {
 
     fn protect_fields(&mut self, caller: &Env, next: &mut usize) {
         self.fields_mut(false, &mut |value, declared| match value {
+            Self::Packed(xs) => {
+                Rc::make_mut(xs)
+                    .origin
+                    .get_or_insert_with(|| Rc::new(caller.visible.clone()));
+            }
             Self::Variant(_, origin) => {
                 origin.get_or_insert_with(|| Rc::new(caller.visible.clone()));
             }
@@ -673,7 +680,11 @@ impl Driver<'_> {
         site: &Node,
         shape: &attached::Shape,
     ) -> Check<Data> {
-        let f = match &value {
+        let callee = match &value {
+            Data::Callback(cb) => &cb.callee,
+            v => v,
+        };
+        let f = match callee {
             Data::Function(f) => f,
             // A positional constructor protects its argument before
             // storage. At index zero this is still the original arrow.
@@ -683,23 +694,32 @@ impl Driver<'_> {
         };
         let scheme = f.inferred.get().ok_or_else(|| unsupported(ty))?;
         let result = one(&arrow, K::TypeExpression)?;
-        let mut field_mask = None;
-        let mut sig = if let Some(row) = rows::annotation(&result)
+        let (mut sig, field_mask) = if let Some(row) = rows::annotation(&result)
             && row.children().any(|n| {
                 super::super::super::acts::variable(&n).is_ok_and(|k| shape.slot(&k).is_some())
             }) {
             let fields = self.effects.catalog.field_row(&row, shape)?;
-            field_mask = Some(Rc::new(Permission::Only(
-                fields.named.into_iter().map(|(_, id, _)| id).collect(),
-            )));
-            self.callback_signature(ty, arrow, Some(Permission::Glob))?
+            let mask = Permission::Only(fields.named.into_iter().map(|(_, id, _)| id).collect());
+            (
+                self.callback_signature(ty, arrow, Some(Permission::Glob))?,
+                Some(Rc::new(mask)),
+            )
         } else {
-            self.callback_signature(ty, arrow, None)?
+            let sig = self.callback_signature(ty, arrow, None)?;
+            let mask = sig.row.as_ref().map(|_| Rc::new(sig.permission.clone()));
+            (sig, mask)
         };
-        // The names here are used only to check the stored arrow's upper bound.
+        // The value check consumes the upper bound. The grant is used
+        // only on a later crossing, meeting any previous protection.
         sig.row = None;
-        let checks = vec![(sig.input, sig.output)];
+        let check = (sig.input, sig.output);
         self.check_function_field(scheme, Self::callback_ports(sig, ty)?, ty, site)?;
+        if let Data::Callback(mut cb) = value {
+            let inner = Rc::make_mut(&mut cb);
+            inner.field_mask = field_mask;
+            inner.checks.push(check);
+            return Ok(Data::Callback(cb));
+        }
         Ok(Data::Callback(Rc::new(Callback {
             callee: value,
             field_mask,
@@ -710,7 +730,7 @@ impl Driver<'_> {
                 annotation: None,
                 previous: None,
             },
-            checks,
+            checks: vec![check],
         })))
     }
 

@@ -10,7 +10,9 @@ use crate::recursive::branch::{
 pub(super) use crate::recursive::branch::lists::RowShape;
 mod columns;
 mod items;
+mod packed;
 pub(super) use items::Items;
+pub(super) use packed::Packed;
 pub(super) mod pattern;
 pub(super) use columns::Columns;
 
@@ -20,6 +22,17 @@ pub(super) use columns::Columns;
 pub(super) enum Writer {
     Fixed(Base),
     Build(usize),
+}
+
+// A result may also carry a leading effect row. It is checked by
+// inference independently of the invariant list element.
+pub(super) fn list_argument(ty: &Node) -> Check<Node> {
+    let mut parts = ty.children().peekable();
+    parts.next_if(|p| p.kind() == K::BracketRow);
+    match (parts.next(), parts.next()) {
+        (Some(arg), None) if arg.kind() == K::TypeApplyArgument => Ok(arg),
+        _ => Err(unsupported(ty)),
+    }
 }
 
 pub(super) fn element_type(
@@ -199,7 +212,7 @@ impl Driver<'_> {
         if identifier(ty)? != "list" {
             return Err(mismatch(site));
         }
-        let target = element_type(&self.types, ty, &one(ty, K::TypeApplyArgument)?)?;
+        let target = element_type(&self.types, ty, &list_argument(ty)?)?;
         self.pin_list(i, target, site).map(Data::Sequence)
     }
 

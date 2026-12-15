@@ -48,6 +48,11 @@ mod testing;
 mod thunk;
 pub(super) use catalog::{Catalog, Template};
 
+// The recursive ABI uses one slot per leaf occurrence. Bound
+// expansion of shared products both at calls and reinstallation.
+const PRODUCT_LIMIT: usize = 4096;
+const PRODUCT_DEPTH: usize = 128;
+
 #[derive(Default)]
 pub(super) struct Effects {
     #[cfg(test)]
@@ -67,6 +72,7 @@ pub(super) struct Effects {
     replies: HashMap<usize, reply::Sites>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
+    trees: HashMap<usize, Rc<tail::Tree>>,
     fresh: HashMap<usize, fresh::Family>,
     callbacks: callback::Transfers,
     origins: HashMap<usize, usize>,

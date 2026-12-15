@@ -26,6 +26,10 @@ impl Items {
         }
     }
 
+    pub(in super::super) fn owner(&self) -> Option<usize> {
+        self.owner
+    }
+
     pub(super) fn trim(&self, front: usize, back: usize) -> Self {
         debug_assert!(front + back <= self.len());
         Self {
@@ -86,6 +90,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         match arg {
+            Data::Packed(xs) if xs.owner == owner => return Ok(Data::Packed(xs)),
             Data::List(mut xs) => {
                 let valid = match xs.owner {
                     Some(other) => other == owner,

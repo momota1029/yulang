@@ -173,6 +173,9 @@ sub::sub:
 - 高階関数 `compose f g x = f(g x)` でも、`g x` が起こす effect を `f` の内側の handler が偶然捕まえてはいけない。
 - 呼び出し元が持ち込んだ computation（関数、thunk、data の中の effectful な関数）の effect は、既定では内側の handler から**見えない**。
 - 見せたいときは、注釈でそう宣言する（5.5）。
+- `enum` の構成子や `struct` の関数 field に明記した行も、その値を渡す境界での許可になる（確定、2026-12-16 のユーザー決定）。
+  例えば `enum task = defer (() -> [ask] int)` の値を受け取った関数は、取り出した関数の呼び出しで可視の `ask` を捕捉できる。
+  先に別の境界で保護された要求は、そのまま保護される。行変数に入った残りの親まで許可することはない。
 
 ```yulang
 our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)     // g(x) の表層の effect を f に見せる

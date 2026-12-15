@@ -7,7 +7,9 @@ use super::*;
 mod invoke;
 mod products;
 mod returned;
+mod tree;
 use crate::effect::nominal::syntax::script::bindings::Definition;
+pub(super) use tree::Tree;
 
 enum Target {
     Definition(Node, usize),
@@ -80,6 +82,7 @@ impl Driver<'_> {
             matches!(&frame.target, Target::Definition(active,h) if active == body && *h <= height)
                 && bound_at.is_none_or(|pc| pc >= frame.entry)
         }) {
+            self.reenter_tree(index, local, site)?;
             let frame = &self.effects.tails[index];
             if !frame.transferable
                 || frame.initial.names.len() != local.names.len()
@@ -157,13 +160,27 @@ impl Driver<'_> {
         names.sort_unstable();
         let mut params = Vec::new();
         let mut products = Vec::new();
-        let mut leaves = 4096;
+        let mut leaves = PRODUCT_LIMIT;
         let mut transferable = true;
+        // Packing the initial tree emits one slot per node. Recursive
+        // calls save the entire [first, body_end) window, so keep the
+        // input outside it. Recipe scratch is written immediately before
+        // Make. Only the copied root and slice cursors are live at entry.
+        for name in &names {
+            self.enter_tree(local.names.get_mut(name).unwrap(), site)?;
+        }
         let first = self.cells.len();
         let table = self.prepare_thunks(local, &names, site)?;
         for name in names {
             let value = local.names.get_mut(&name).unwrap();
             match value {
+                Data::Packed(_) | Data::Variant(..) => {
+                    if !self.tree_argument(value, site)? {
+                        transferable = false;
+                        continue;
+                    }
+                    products.push(name);
+                }
                 // A dictionary key already selected a concrete entry.
                 // Keep that type available to subsequent selections.
                 Data::Scalar(base, e) if member || keys.contains(&name) => {

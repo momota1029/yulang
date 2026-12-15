@@ -23,6 +23,13 @@ pub(crate) enum Source {
 
 #[derive(Clone)]
 pub(crate) enum Closing {
+    // A packed array of immutable constructors. The compiler checks
+    // its range before projecting a child (RecursiveTags.indexed).
+    Index {
+        array: usize,
+        index: usize,
+        to: usize,
+    },
     // Entries are packed before the action. Reinstallation changes
     // the selected permission history without copying its captures.
     Select {
@@ -98,6 +105,12 @@ impl Closing {
     ) -> bool {
         let closure = |i| kind(i) == Kind::Closure && mask(i).is_some();
         match self {
+            Self::Index { array, index, to } => {
+                closure(*array)
+                    && closure(*to)
+                    && kind(*index) == Kind::Scalar
+                    && mask(*index) == Some(Union::atom(crate::interval::Base::Int))
+            }
             Self::Select { from, cases, to } => {
                 closure(*from)
                     && closure(*to)
@@ -195,6 +208,18 @@ impl Closing {
         choices: &mut Choices,
     ) -> Option<usize> {
         match self {
+            Self::Index { array, index, to } => {
+                let Slot::Closure(xs) = cells.get(*array)? else {
+                    return None;
+                };
+                let super::super::Value::Num(i) = &cells.get(*index)?.atom()?.value else {
+                    return None;
+                };
+                let Slot::Closure(v) = xs.fields.get(usize::try_from(i).ok()?)? else {
+                    return None;
+                };
+                put(Some(*to), Some(Slot::Closure(v.clone())), cells, choices)?;
+            }
             Self::Select { from, cases, to } => {
                 let Slot::Closure(current) = cells.get(*from)? else {
                     return None;

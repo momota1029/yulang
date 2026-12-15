@@ -698,6 +698,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredLists.split
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredLists.selected
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredLists.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveTags.indexed
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveTags.storage
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveTags.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.reinstalled
+#print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.typed
+#print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.two_crossings
 #print axioms Yulang.UnifiedInference.QualifiedExecution.resolved_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.coherent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Traversal.sound

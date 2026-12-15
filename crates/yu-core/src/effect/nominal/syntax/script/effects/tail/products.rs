@@ -4,6 +4,32 @@
 use super::*;
 
 impl Driver<'_> {
+    pub(super) fn tree_argument(&mut self, value: &mut Data, site: &Node) -> Check<bool> {
+        let from = match value {
+            Data::Variant(i, _) => *i,
+            Data::Packed(xs) => xs.array,
+            _ => return Ok(false),
+        };
+        if !self.effects.trees.contains_key(&self.effects.origin(from)) {
+            return Ok(false);
+        }
+        let to = self.copy_closure(from, site)?;
+        self.steps.push(Step::Set { to, from });
+        match value {
+            Data::Variant(i, _) => *i = to,
+            Data::Packed(xs) => {
+                let xs = Rc::make_mut(xs);
+                xs.array = to;
+                for slot in [&mut xs.lo, &mut xs.hi] {
+                    let next = self.cells.len();
+                    self.push(Expr::Read(*slot + 1), Event::Private);
+                    *slot = next;
+                }
+            }
+            _ => unreachable!(),
+        }
+        Ok(true)
+    }
     pub(super) fn prepare_product(
         &mut self,
         value: &mut Data,
@@ -12,7 +38,7 @@ impl Driver<'_> {
         fixed: bool,
     ) -> bool {
         // As with public types, do not expand a shared value exponentially.
-        if *left == 0 || depth > 128 {
+        if *left == 0 || depth > PRODUCT_DEPTH {
             return false;
         }
         *left -= 1;
@@ -63,6 +89,27 @@ pub(super) fn collect(
     moves: &mut Vec<(Data, usize)>,
 ) -> bool {
     match (initial, actual) {
+        (Data::Variant(a, vis), Data::Variant(b, other))
+            if effects.origin(*a) == effects.origin(*b) =>
+        {
+            if !same_protection(vis, other, local, effects) {
+                return false;
+            }
+            moves.push((Data::Closure(*b), *a));
+            true
+        }
+        (Data::Packed(a), Data::Packed(b))
+            if effects.origin(a.array) == effects.origin(b.array) =>
+        {
+            if !same_protection(&a.origin, &b.origin, local, effects) {
+                return false;
+            }
+            moves.push((Data::Closure(b.array), a.array));
+            for (from, to) in [(b.lo, a.lo), (b.hi, a.hi)] {
+                moves.push((Data::Scalar(Base::Int, Expr::Read(from + 1)), to));
+            }
+            true
+        }
         (Data::Tuple(a), Data::Tuple(b)) => {
             a.len() == b.len()
                 && a.iter()
@@ -91,6 +138,18 @@ pub(super) fn collect(
         }
         _ => same_capture(initial, actual),
     }
+}
+
+fn same_protection(
+    a: &Option<Rc<Visibility>>,
+    b: &Option<Rc<Visibility>>,
+    local: &Env,
+    effects: &Effects,
+) -> bool {
+    effects.same_visibility(
+        a.as_deref().unwrap_or(&local.visible),
+        b.as_deref().unwrap_or(&local.visible),
+    )
 }
 
 fn collect_scalar(i: usize, actual: &Data, moves: &mut Vec<(Data, usize)>) -> bool {

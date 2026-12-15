@@ -86,6 +86,7 @@ impl Plan {
     pub fn length(&self, d: &mut Driver<'_>, value: &Data, site: &Node) -> Check<Expr> {
         let src = match value {
             Data::List(xs) => return Ok(Expr::Literal(Value::Num(xs.len().into()))),
+            Data::Packed(xs) => return Ok(xs.len()),
             Data::Sequence(i) => *i,
             Data::Columns(cols) => cols[0],
             _ => return Err(mismatch(site)),
@@ -120,6 +121,14 @@ impl Plan {
         size: &Expr,
         site: &Node,
     ) -> Check<Data> {
+        if let Data::Packed(xs) = value {
+            return match position {
+                Projection::Whole => Ok(value.clone()),
+                Projection::Front(i) => d.packed_item(xs, xs.front(*i), site),
+                Projection::Back(i) => d.packed_item(xs, xs.back(*i), site),
+                Projection::Rest => Ok(xs.trim(d, self.front, self.back)),
+            };
+        }
         if let Data::List(xs) = value {
             // The caller has already proved the length test. In
             // particular, no index is read in a skipped arm.

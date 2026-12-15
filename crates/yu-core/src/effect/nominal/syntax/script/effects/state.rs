@@ -405,7 +405,8 @@ impl Driver<'_> {
             .filter(|_| spec.queue.is_none())
         {
             let v = local.names.get_mut(name).ok_or_else(|| unsupported(site))?;
-            self.stage_state(v, site)?;
+            let mut left = PRODUCT_LIMIT;
+            self.stage_state(v, site, &mut left, 0)?;
         }
         if let Some(scheme) = spec.definition.as_ref().and_then(|f| f.inferred.get()) {
             self.callback_layout(&mut local, &scheme.callback_sources, site)?;
@@ -419,11 +420,30 @@ impl Driver<'_> {
     // A callback may be needed on the first request, before the action
     // returns. Pack its captures now. Its permission and argument checks
     // belong to the parameter, separately from the VM closure.
-    fn stage_state(&mut self, value: &mut Data, site: &Node) -> Check<()> {
+    fn stage_state(
+        &mut self,
+        value: &mut Data,
+        site: &Node,
+        left: &mut usize,
+        depth: usize,
+    ) -> Check<()> {
+        // A shared record can have distinct replacements at every
+        // occurrence. Bound the expanded layout as for recursive calls.
         match value {
+            Data::Record(_, fields) => {
+                if depth > PRODUCT_DEPTH || fields.len() > *left {
+                    return Err(unsupported(site));
+                }
+                *left -= fields.len();
+                let mut entries: Vec<_> = Rc::make_mut(fields).iter_mut().collect();
+                entries.sort_unstable_by_key(|(label, _)| *label);
+                for (_, v) in entries {
+                    self.stage_state(v, site, left, depth + 1)?;
+                }
+            }
             Data::Tuple(items) => {
                 for item in Rc::make_mut(items) {
-                    self.stage_state(item, site)?;
+                    self.stage_state(item, site, left, depth + 1)?;
                 }
             }
             Data::Callback(f) => {
@@ -496,6 +516,16 @@ impl Driver<'_> {
                 Rc::make_mut(f).callee = Data::Closure(self.copy_closure(from, site)?);
                 return Ok(());
             }
+            Data::Record(_, fields) => {
+                // ArmState.restore. The snapshot and every rebind
+                // follow these same labels, independent of hash order.
+                let mut entries: Vec<_> = Rc::make_mut(fields).iter_mut().collect();
+                entries.sort_unstable_by_key(|(label, _)| *label);
+                for (_, item) in entries {
+                    self.arm_slots(item, initial, site)?;
+                }
+                return Ok(());
+            }
             Data::Tuple(items) => {
                 for item in Rc::make_mut(items) {
                     self.arm_slots(item, initial, site)?;
@@ -566,6 +596,21 @@ impl Driver<'_> {
                 let staged = self.opaque(kind);
                 self.steps.push(Step::Set { to: staged, from });
                 args.push(staged);
+                return Ok(());
+            }
+            Data::Record(owner, fields) => {
+                let Data::Record(other, vs) = value else {
+                    return Err(mismatch(site));
+                };
+                if owner != &other || fields.len() != vs.len() {
+                    return Err(mismatch(site));
+                }
+                let mut entries: Vec<_> = fields.iter().collect();
+                entries.sort_unstable_by_key(|(label, _)| *label);
+                for (label, d) in entries {
+                    let v = vs.get(label).ok_or_else(|| mismatch(site))?;
+                    self.rebind(d, v.clone(), args, env, site)?;
+                }
                 return Ok(());
             }
             Data::Tuple(items) => {

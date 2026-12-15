@@ -219,7 +219,12 @@ impl Driver<'_> {
         mut apply: impl FnMut(&mut Self, Data) -> Check<Data>,
     ) -> Check<Data> {
         let root = self.effects.origin(from);
-        let entered = self.effects.returns.enter(root, site)?;
+        // A recursive enum can refer to its own alternatives. A
+        // repeated dispatch at the same syntax must use a real call.
+        let entered =
+            self.effects
+                .returns
+                .enter(root, site, self.effects.trees.contains_key(&root))?;
         let result = self.dispatch_cases(from, site, &mut apply);
         if entered {
             self.effects.returns.leave();
@@ -356,6 +361,12 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         Data::Scalar(_, expr) | Data::Inferred(expr, _) => relocate_expr(expr, site, map)?,
         Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
             *i = map(Source::Cell(*i))
+        }
+        Data::Packed(xs) => {
+            let xs = Rc::make_mut(xs);
+            xs.array = map(Source::Cell(xs.array));
+            xs.lo = map(Source::Cell(xs.lo));
+            xs.hi = map(Source::Cell(xs.hi));
         }
         Data::Columns(xs) => {
             for i in Rc::make_mut(&mut xs.slots) {

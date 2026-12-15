@@ -657,9 +657,11 @@ impl Driver<'_> {
             } else {
                 self.scalar_input(arg, site)
             };
-        if matches!(arg, Data::List(_) | Data::Sequence(_) | Data::Columns(_))
-            && identifier(ty).as_deref() == Ok("list")
-            && let Ok(item) = one(&one(ty, K::TypeApplyArgument)?, K::TypeExpression)
+        if matches!(
+            arg,
+            Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
+        ) && identifier(ty).as_deref() == Ok("list")
+            && let Ok(item) = one(&lists::list_argument(ty)?, K::TypeExpression)
         {
             if item.first_child().is_none()
                 && let Ok(name) = identifier(&item)
@@ -758,6 +760,12 @@ impl Driver<'_> {
         }
         if let Some(closed) = self.attached.closed_structure(ty) {
             return self.closed_structure(arg, closed, site);
+        }
+        if matches!(arg, Data::Symbol(..) | Data::Variant(..)) {
+            return self.check_tag_type(arg, ty, site);
+        }
+        if identifier(ty).as_deref() == Ok("list") {
+            return self.expect(arg, ty, site);
         }
         if let Some(group) = ty.children().nth(1) {
             if group.kind() == K::ParenthesizedTypeGroup {

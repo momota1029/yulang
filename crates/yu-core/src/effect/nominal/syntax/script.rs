@@ -48,6 +48,8 @@ mod rule;
 mod test_runner;
 pub use test_runner::{TestBinding, TestSuite};
 pub(super) mod text;
+#[cfg(test)]
+mod tree_tests;
 mod weak;
 #[cfg(test)]
 mod word_tests;
@@ -603,6 +605,7 @@ enum Data {
     // Structural elements stay in their original representation. A
     // checked enum center belongs to the list, even when it is empty.
     List(lists::Items),
+    Packed(Rc<lists::Packed>),
     Sequence(usize),
     // A nonempty, statically known product of equal-length list registers.
     Columns(lists::Columns),

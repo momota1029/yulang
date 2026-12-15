@@ -205,6 +205,7 @@ impl Driver<'_> {
         }
         let args = ty
             .children()
+            .skip(usize::from(rows::annotation(ty).is_some()))
             .map(|arg| {
                 if arg.kind() != K::TypeApplyArgument {
                     return Err(unsupported(&arg));

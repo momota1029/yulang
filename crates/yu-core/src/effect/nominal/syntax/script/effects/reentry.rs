@@ -66,8 +66,8 @@ impl Tables {
         self.linked.contains(&root)
     }
 
-    pub fn enter(&mut self, root: usize, site: &Node) -> Check<bool> {
-        if !self.linked(root) {
+    pub fn enter(&mut self, root: usize, site: &Node, recursive: bool) -> Check<bool> {
+        if !recursive && !self.linked(root) {
             return Ok(false);
         }
         // A new function may itself call a captured result. Expanding
