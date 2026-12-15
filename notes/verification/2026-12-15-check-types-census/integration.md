@@ -1,7 +1,46 @@
 # 統合中の型推論の検証範囲
 
-2026-12-15 · 実装・テスト・計測 `5b4d64b1d`、Lean `751555490`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
+2026-12-15 · 実装・テスト・計測 `0f01b7145`、Lean `e7044767e`、監査 `1e9dd6512`。[核の定義と健全性の目標](../../design/2026-12-15-unified-inference.md)、
 [610入力の比較と推論時間](timing.md)。
+
+## 遅延演算子と操作の引数
+
+[標準の表明](../../../lib/std/testing.yu)は Y2 の `main:lib/std/testing.yu` と
+同じ四つの関数を `assertion::assert_eq` に渡す。両辺の式を遅延させ、
+比較と表示はそれぞれ `.eq`、`.debug` を使う。単項の `assert` は操作の
+呼出しをラムダで包んだ。演算子の右辺は宣言したモジュールの中で読み、
+各被演算子の値と行は呼出し元で生成する。
+[テスト](../../../crates/yu-core/tests/script_lazy.rs)では別名の
+`defer` と `first` も定義し、宣言の引数の使い方が推論と実行に反映される
+ことを確かめた。標準の `and` と `or` には従来の条件境界の処理が残る。
+
+- `pub check_same(left: 'a, right: 'a) = left assert_eq right` は
+  `'a -> 'a -> [assertion] () where 'a: Eq, 'a: Debug`。
+  [部分注釈](../../../crates/yu-core/tests/script_partial_annotations.rs)では
+  同一の引数列で型変数を共有し、具体化ごとに開き直す。
+- 通常の最外の処理は両辺を評価しない。テスト実行は左、右の順に一度ずつ評価し、
+  不一致のときに両方の値を表示する。明示した内側の可視な腕があれば先に届く。
+  通常実行でも `assert missing`、`assert 1`、`1 assert_eq true` は拒否する。
+- [操作の callback](../../../crates/yu-core/tests/script_operation_callbacks.rs)
+  では送信ごとに局所型変数を作り、腕ではその型を任意に選べないようにする。
+  `ask: (() -> [_] int) -> int` の関数を腕で呼んでその行を外に出すと、
+  送信元が純粋でも拒否する。返した関数、積、別の操作の親の行引数への
+  脱出も検査した。純粋な関数を要求する `() -> int` と `() -> [] int` は同じ。
+  一般化した送信関数でも、後の呼出しで効果のある関数を渡すと拒否する。
+- `act observe 'e` の `ask: (() -> ['e] int) -> int` は親で行を共有する。
+  `send` が `query` と `log` の一方を使う関数を送ると、
+  `bool -> [observe '[log, query]] int` になる（§7.4b の名前順）。
+  `handle` の型は `'a [observe 'e, 'r] -> ['e, 'r] ('a | int)`。
+  適用した腕のある `check` は `bool -> [log, query] int`、引数を捨てると
+  `bool -> int` になる。実行時には選んだ方の要求だけが発生する。
+  異なる操作で親の同じ行引数を共有する例と、操作の引数の中で次の操作を
+  呼ぶ例も検査した。親に行引数が一つあれば、捕捉許可は `[observe _]` と書く。
+- 単純な自己参照は `[observe 'e] as 'e`、行引数内で閉じる例は
+  `[observe([observe 'e, query] as 'e)]` と表示する。
+  複数の行が互いに再帰するときの表記は §7.3b で未決。
+- 親の値型引数を callback 内部に書く場合、callback 内の型変数と応答との共有、
+  任意の構造型を含む関数の処理は未対応。全ての再帰・継続の経路について
+  行の近似が最小であることは検証していない。
 
 ## 演算の要求と辞書の前提
 
@@ -115,6 +154,27 @@ if p true: p 42 + 1 else: 0
 `compile_program`、`compile_consumer` は一階の検査を使う。
 全ての式を同じ核で判定する目標にはまだ達していない。
 
+### 制約の生成と求解が完了しない入力
+
+`0f01b7145` の別 worktree で開発版の `check --types` に一時的に記録を加え、
+基準の610件で今回の開発版が受理した235件だけを再実行した。全件で終了状態と
+標準出力は記録を加える前と一致した。1入力中に何度発生しても1件と数えた。
+
+| 記録した条件 | 該当する入力数 |
+|---|---:|
+| `check_expression` で `output` が `None`、診断がなく `Ok(())` で終了 | 86 |
+| `check_expression` で `handler::resolve` が `None` | 10 |
+| 上の双方を含む | 6 |
+| 上の少なくとも一方を含む | 90 |
+| `infer_rows` の `solve_groups` 後に `f.inferred.get().is_none()` の定義が残る | 235 |
+
+最後の行は標準ライブラリを含む。全入力で
+[`to_bytes`](../../../lib/std/text/str.yu) の `builtin::string_to_bytes s` と
+[`and_then`](../../../lib/std/data/result.yu) の転送と本体の3式を記録した。
+この3式以外の定義が残ったのは36件。式の未完了90件との和集合は95件だった。
+未使用の定義も数えるため、個々の入力が実行時にその定義を使うとは限らない。
+この記録だけで、残りの入力がすべて共通の核だけで判定できるとはいえない。
+
 ### 完全な型注釈と標準関数
 
 - [多相再帰](../../../crates/yu-core/tests/script_poly.rs) の `id(x:'a):'a=x`、
@@ -131,12 +191,8 @@ if p true: p 42 + 1 else: 0
   初回と再利用時に `each` と `any` を使う関数の公開型、出力 `42` と `5`、
   ルート `([1, 2], 1)` の一致を確認した。間に同名の関数を持つ別の入力を挟んだ。
   利用側の変数を捕捉するスキームや復元できない実行計画は再利用しない。
-- 残る `assert_eq_generic_public_signature.yu` は `check_same(left:'a,right:'a)`
-  に戻り値の注釈がなく、引数で制約生成が止まる。注釈を外すと `Unknown("assert_eq")`。
-  Y2 `a58eefc31:lib/std/testing.yu` と `tests/yulang/cases.toml` の同名のケースでは、
-  二つの計算を渡す lazy 演算子により `assertion` の行と `Eq`、`Debug` の要求が残る。
-  Y3 の [testing](../../../lib/std/testing.yu) は `assert` だけを持つ。
-  これらの制約と実行時の処理は未統合。
+- `5b4d64b1d` で残っていた `assert_eq_generic_public_signature.yu` の省略は、
+  部分注釈と標準の遅延演算子の制約生成で解消した（本稿冒頭）。
 
 ### 宣言からの射影、構造体の引数とパーサーパターン
 
@@ -205,8 +261,6 @@ our same(x:point 'a,y:point 'a) = x.eq y
 - 手書きの `where` はこの経路では型引数に対する `Eq` が対象。
   任意の role、再帰する辞書、enum や error の導出、任意の入れ子の型への拡張、
   生成した member と実行器の Lean による対応証明は対象外。
-  `assert_eq_generic_public_signature.yu` の `check_same` は
-  Y2 のテスト用ライブラリを使うため依然として `…` が残る。
 
 ### 入口を統合する前の実験
 
@@ -295,7 +349,7 @@ Y2 `a58eefc31` の `crates/poly/src/dump/type_format.rs` の `Rendered.has_bare_
 
 [比較器](../../../tools/census/inference_time/measure.py)の単体検査は
 `python3 -B -m unittest discover -s tools/census/inference_time` で2件成功。
-6入力で省略が残る。対象は `same`、`check_same`、`classify_parser_pattern`、
+この段階では6入力で省略が残っていた。対象は `same`、`check_same`、`classify_parser_pattern`、
 `classify_parser_pattern_rest`、`point::origin`。型が得られなかった入力すべてが
 正しいプログラムかどうかは調べていない。
 
@@ -315,16 +369,28 @@ lake env lean --trust=0 -DwarningAsError=true Yulang/UnifiedInference.lean
 printf 'import Yulang.UnifiedInference\n#check Yulang.UnifiedInference.sound\n#print axioms Yulang.UnifiedInference.sound\n' | lake env lean --trust=0 --stdin
 ```
 
-フォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
+`0f01b7145` の整形と依存関係、workspace の型検査、指定2パッケージの Clippy、
+計測器の単体テスト5件は全て成功。`yu-core` と `yu-playground` の
+`--all-features --lib --tests -j8` は1,274件成功、失敗0件。
+これには操作の引数24件と遅延演算子6件を含む。
+標準の `assert` の引数をユーザー定義の腕で強制する例は §5.1 の決定に従い
+拒否を検査し、明示した腕が最外の処理より優先される例では引数を呼ばない。
+`fefd4108f` では宣言直後に字下げを戻した位置の prefix を通常の式と同じく
+扱い、`yu-syntax` は1,745件成功、手動計測1件除外。
+通常 CLI の `act` 後の `assert true` と `type` 後の `not true` はそれぞれ
+`()` と `false` を返した。文書コメント内の非空の Yulang fence を含む入力で
+`parse_file` が停止する既存の問題はこの変更の対象外。
+
+以前のフォーマット、依存関係、workspace の型検査、指定2パッケージの Clippy は成功。
 Rust は `6ee38a2b1` で1,213件、`9a30c4766` で1,223件、`5b4d64b1d` で
-1,236件成功。いずれも失敗0件。今回の追加は標準スキームの再利用1件、
+1,236件成功。いずれも失敗0件。`5b4d64b1d` までの追加は標準スキームの再利用1件、
 引数への変換10件、完全な注釈の公開型と相互再帰の行2件で、既存の期待値は維持した。
 `python3 -B -m unittest discover -s tools/census/inference_time -v` の5件も成功。
 Rust から出力した制約も Lean に渡して `--trust=0` で検査した。
 今回の Lean は既存の依存モジュールを再利用して `Yulang.UnifiedInference` と
 `Yulang` をビルドし、`Audit.lean` を再実行した。出力に `sorryAx` はない。
-以前の依存先を含む Clippy は
-`chasa-recover` の既存の警告5件で失敗した。構文解析器は変更していない。
+`5b4d64b1d` 以前の依存先を含む Clippy は
+`chasa-recover` の既存の警告5件で失敗した。その時点では構文解析器を変更していない。
 前回の Lean は21ジョブで対象モジュールをビルドし、`sound` の公理は
 `propext` と `Quot.sound`。前回の全体のビルドは初回に時間制限に達し、
 再実行で9,828ジョブが完了した。`Audit.lean` の出力に `sorryAx` はない。
@@ -379,3 +445,17 @@ Lean の制約の対応はこの定理に含まれない。
 `Projection.propagate_exact`、`infer_exact`、`specialize_exact`、`sound`、`infer` を
 `--trust=0 -DwarningAsError=true` で検査した。公理は `propext` と `Quot.sound` のみ。
 Rust で今回追加した完全な注釈や変換境界の正しさはこの証明に含まれない。
+
+### 一般化した定義を利用側に渡す場合
+
+`e7044767e` の `infer_bind_exact` は、一括で推論したブロックの具体化と、
+別々に推論した定義と利用側の解の存在条件の同値を与える。
+`EnvRel.generalizeValue` では、任意の具体化を取る前に評価値を一つ選ぶ。
+閉じたブロックの `sound_bind_closed` は、値制限を満たし一般化に成功したこと、
+定義のスキームに少なくとも一つ解があること、利用側の解があることから
+任意の深さの安全性を導く。未使用の定義でも解の存在条件は省けない。
+`Yulang.UnifiedInference` と `Yulang` を既存の依存モジュールで再ビルドし、
+`--trust=0 -DwarningAsError=true` で検査した。`1e9dd6512` の `Audit.lean` は
+`--trust=0` で通り、出力に `sorryAx` はない。この3定理と `sound` で使う公理は
+`propext` と `Quot.sound`。この証明の操作は同じ atom の受け渡しに限られ、
+今回の Rust の高階の操作を含まない。
