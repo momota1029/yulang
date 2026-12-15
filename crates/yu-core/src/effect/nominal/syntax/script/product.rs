@@ -41,20 +41,24 @@ pub(super) fn open_list_element(ty: &Node) -> Option<Option<String>> {
     }
     let arg = one(ty, K::TypeApplyArgument).ok()?;
     let item = one(&arg, K::TypeExpression).ok()?;
-    if let Some(key) = parameter_variable(&item) {
+    open_argument(&item)
+}
+
+fn open_argument(item: &Node) -> Option<Option<String>> {
+    if let Some(key) = parameter_variable(item) {
         return Some(Some(key));
     }
-    (item.first_child().is_none() && tokens(&item).count() == 1 && identifier(&item).ok()? == "_")
+    (item.first_child().is_none() && tokens(item).count() == 1 && identifier(item).ok()? == "_")
         .then_some(None)
 }
 
-pub(super) fn reference_annotation(ty: &Node) -> Option<(String, Base)> {
+pub(super) fn reference_annotation(ty: &Node) -> Option<(Option<String>, Base)> {
     if identifier(ty).ok()? != "ref" {
         return None;
     }
     let [row, content] =
         super::super::children(ty, [K::TypeApplyArgument, K::TypeApplyArgument]).ok()?;
-    let key = parameter_variable(&one(&row, K::TypeExpression).ok()?)?;
+    let key = open_argument(&one(&row, K::TypeExpression).ok()?)?;
     let value = one(&content, K::TypeExpression).ok()?;
     if value.first_child().is_some() {
         return None;
@@ -476,6 +480,14 @@ impl Driver<'_> {
                 ) {
                     return Err(mismatch(site));
                 }
+            } else if parameter
+                && first.kind() == K::IdentifierPattern
+                && let Some((_, base)) = reference_annotation(&ty)
+                && !matches!(arg, Data::Never(_))
+            {
+                // A formal is a demand in the caller's arrow. Bundled
+                // functions need not have a local initializer graph.
+                arg = arg.check_reference(base, site)?;
             } else if !parameter
                 || first.kind() != K::IdentifierPattern
                 || parameter_variable(&ty).is_none()
@@ -632,8 +644,12 @@ impl Driver<'_> {
             }
         }
         if let Some((_, base)) = reference_annotation(ty) {
-            arg.check_reference(base, site)?;
-            return Ok(arg);
+            // Value ascriptions must have reached a solved graph. A
+            // nominal tag alone gives no evidence about the private run.
+            if arg.reference_run().is_some() && !self.reference_checks.contains(ty) {
+                return Err(unsupported(site));
+            }
+            return arg.check_reference(base, site);
         }
         if let Some(closed) = self.attached.closed_structure(ty) {
             return self.closed_structure(arg, closed, site);

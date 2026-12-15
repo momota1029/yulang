@@ -423,9 +423,10 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             relocate_expr(insert, site, map)?;
         }
         Data::Patch(pair) => relocate(&mut Rc::make_mut(pair).1, site, map)?,
-        Data::ReferenceRun(value) | Data::Replace(value) => {
-            relocate(Rc::make_mut(value), site, map)?
-        }
+        Data::CheckedUpdate(_, value)
+        | Data::CheckedRun(_, value)
+        | Data::ReferenceRun(value)
+        | Data::Replace(value) => relocate(Rc::make_mut(value), site, map)?,
         Data::ReadFirst(_) => (),
         Data::Cell(cell) => relocate_expr(&mut Rc::make_mut(cell).selected, site, map)?,
         Data::Handler(_, Some(bound)) => {

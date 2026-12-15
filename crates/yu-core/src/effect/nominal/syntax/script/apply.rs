@@ -266,6 +266,15 @@ impl Driver<'_> {
             Data::ReferenceRun(reference) => {
                 return self.run_reference(scope, &reference, arg, site);
             }
+            Data::CheckedRun(base, run) => {
+                let callback = Data::CheckedUpdate(base, Rc::new(arg));
+                return self.supply_in(scope, Rc::unwrap_or_clone(run), callback, site);
+            }
+            Data::CheckedUpdate(base, callback) => {
+                let value = self.reference_value(arg, base, site)?;
+                let next = self.supply_in(scope, Rc::unwrap_or_clone(callback), value, site)?;
+                return self.reference_value(next, base, site);
+            }
             Data::ReadFirst(id) => {
                 if self.labels[id].closed {
                     return Err(error(site, Cause::UnhandledReference));

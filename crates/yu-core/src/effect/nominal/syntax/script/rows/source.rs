@@ -243,6 +243,7 @@ impl Driver<'_> {
         self.column_plans.extend(g.take_column_plans());
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
+        self.reference_checks.extend(g.reference_checks);
         self.local_groups.extend(g.local_groups);
         self.call_plans.extend(g.plans);
         self.method_plans.extend(g.methods);
@@ -641,6 +642,9 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
             // returned untouched. The producer is checked by the incoming edge.
             g.product(id, items, false);
         }
+    } else if let Some((_, base)) = syntax::reference_annotation(ty) {
+        g.annotate_reference(id, base);
+        g.reference_checks.push(ty.clone());
     } else if let Ok(group) = one(ty, K::NamedRecordType) {
         products::annotate(d, g, id, group, input)?;
     } else if ty.first_child().is_none()
@@ -832,18 +836,14 @@ fn annotate_parameter(
         };
         g.bind_list(id, center, true);
     } else if let Some((row, base)) = syntax::reference_annotation(ty) {
-        let reference = g.reference_parameter();
-        let contents = g.reference_contents(reference)?;
-        let center = contents.input;
-        let shared = *variables
-            .entry(format!("row:{row}"))
-            .or_insert(contents.latent);
-        if shared != contents.latent {
-            g.include(contents.latent, shared);
-            g.include(shared, contents.latent);
+        let latent = g.annotate_reference(id, base);
+        if let Some(row) = row {
+            let shared = *variables.entry(format!("row:{row}")).or_insert(latent);
+            if shared != latent {
+                g.include(latent, shared);
+                g.include(shared, latent);
+            }
         }
-        g.annotate(center, Bound::scalar(base));
-        g.flow(id, reference);
     } else if let Some(structure) = d.attached.open_structure(ty) {
         annotate_structure(g, id, structure, variables);
     } else {

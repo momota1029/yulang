@@ -291,6 +291,8 @@ impl Data {
             self,
             Self::Function(_)
                 | Self::ReferenceRun(_)
+                | Self::CheckedUpdate(..)
+                | Self::CheckedRun(..)
                 | Self::RuleAction(_)
                 | Self::Operation(..)
                 | Self::Partial(_)

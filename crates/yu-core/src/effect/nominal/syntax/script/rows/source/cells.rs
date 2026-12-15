@@ -3,18 +3,18 @@
 //! were an arrow is not a valid elimination.
 use super::*;
 
+fn reference_head() -> Head {
+    Head {
+        owner: Nominal::Reference,
+        name: "ref".into(),
+        layout: None,
+    }
+}
+
 impl Graph {
     fn reference_shape(&mut self, center: Id, latent: Id, provided: bool) -> Id {
         let argument = self.arrow(center, center, latent);
-        self.variant(
-            Head {
-                owner: Nominal::Reference,
-                name: "ref".into(),
-                layout: None,
-            },
-            argument,
-            provided,
-        )
+        self.variant(reference_head(), argument, provided)
     }
 
     pub(super) fn reference_constructor(&mut self, record: Id) -> Id {
@@ -49,6 +49,17 @@ impl Graph {
         self.flow(updated, center);
         let unit = self.literal(Bound::UNIT);
         self.arrow(callback, unit, now)
+    }
+
+    // A declared ref fixes the same center on both sides of run's
+    // callback, even if this particular binding is never read.
+    pub(super) fn annotate_reference(&mut self, id: Id, base: Base) -> Id {
+        let center = self.port();
+        self.annotate(center, Bound::scalar(base));
+        let latent = self.row();
+        let argument = self.arrow(center, center, latent);
+        self.annotate_variant(id, reference_head(), argument);
+        latent
     }
 
     pub(super) fn reference_parameter(&mut self) -> Id {

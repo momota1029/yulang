@@ -91,6 +91,7 @@ impl Driver<'_> {
     fn local_plan_count(&self) -> usize {
         self.local_groups.len()
             + self.call_plans.len()
+            + self.reference_checks.len()
             + self.column_plans.len()
             + self.buffered_plans.len()
             + self.method_plans.len()

@@ -36,19 +36,30 @@ impl Data {
 
     // Inspect slot types without invoking a user-defined run or taking
     // a snapshot. The graph checks the private run of a non-local ref.
-    pub(super) fn check_reference(&self, base: Base, site: &Node) -> Check<()> {
-        match self {
+    pub(super) fn check_reference(mut self, base: Base, site: &Node) -> Check<Self> {
+        match &mut self {
             Self::Cell(place) => {
                 for loc in place.targets.values() {
                     if loc.get(site)?.upper_tag() != Some(base) {
                         return Err(mismatch(site));
                     }
                 }
-                Ok(())
             }
-            _ if self.is_reference() => Ok(()),
-            _ => Err(mismatch(site)),
+            Self::Record(Some(owner), fields) if owner == OWNER => {
+                let run = Rc::make_mut(fields)
+                    .get_mut("run")
+                    .ok_or_else(|| mismatch(site))?;
+                if let Self::CheckedRun(previous, _) = run {
+                    if *previous != base {
+                        return Err(mismatch(site));
+                    }
+                } else {
+                    *run = Self::CheckedRun(base, Rc::new(run.clone()));
+                }
+            }
+            _ => return Err(mismatch(site)),
         }
+        Ok(self)
     }
 
     pub(super) fn reference_run(&self) -> Option<Data> {
@@ -81,6 +92,20 @@ pub(super) fn from_record(value: Data, site: &Node) -> Check<Data> {
 }
 
 impl Driver<'_> {
+    // A custom run may offer an int at a float center. Materialize the
+    // conversion on every crossing, including the first nonlocal return.
+    pub(super) fn reference_value(&mut self, value: Data, base: Base, site: &Node) -> Check<Data> {
+        let value = self.scalar_input(value, site);
+        match value {
+            Data::Never(_) => Ok(value),
+            Data::Scalar(actual, _) if actual == base => Ok(value),
+            Data::Scalar(actual, e) if actual.below(base) => {
+                Ok(self.store(base, Expr::Ascribe(Union::atom(base), Box::new(e))))
+            }
+            _ => Ok(self.store(base, value.require(base, site)?)),
+        }
+    }
+
     pub(super) fn read_reference(&mut self, env: &Env, v: &Data, site: &Node) -> Check<Data> {
         if let Data::Cell(cell) = v {
             return self.read_cell(cell, site);

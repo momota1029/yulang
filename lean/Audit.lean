@@ -753,6 +753,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.resolve_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.exported
 #print axioms Yulang.UnifiedInference.QualifiedExecution.LexicalFiles.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ReferenceRead.first_valid
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ReferenceRead.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.FileModules.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleRowHeaders.projected
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleRowHeaders.sound

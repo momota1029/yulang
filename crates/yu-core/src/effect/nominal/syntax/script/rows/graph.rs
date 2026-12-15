@@ -112,6 +112,7 @@ pub(super) struct Graph {
     // Invariant contents of the reference, index, replacement.
     pub indexed_writes: Vec<(Id, Id, Id)>,
     pub reference_centers: Vec<(Node, Id)>,
+    pub reference_checks: Vec<Node>,
     pub column_plans: Vec<(Node, RowShape)>,
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
@@ -435,11 +436,6 @@ impl Graph {
         } else {
             None
         }
-    }
-
-    pub fn reference_contents(&self, i: Id) -> Option<Arrow> {
-        let (head, item) = self.variants.get(&i)?;
-        (head.owner == Nominal::Reference).then_some(self.ports[*item].arrow?)
     }
 
     pub fn receiver_bound(&self, i: Id) -> Bound {
