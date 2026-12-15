@@ -64,3 +64,5 @@ listen 成功後のモデルで、イベントの順序、応答の取り出し�
 - yu-core と yu-playground の全機能のライブラリ・テスト 1,334 件が成功。
   fmt、依存グラフ、workspace check、対象の Clippy、集計器 12 件、
   Wasm 11 例、ローカル Chromium 26 例と中断・再実行などを検査した。
+
+[次回の集計と正常例 101 本の実行](../parser/README.md)
