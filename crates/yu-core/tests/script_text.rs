@@ -366,3 +366,26 @@ fn replacing_one_match_and_splicing_take_complete_text_elements() {
     let src = r#"("abab".replace_once "a" "c", "a".replace_once "" "b", "a".replace_once "x" "y", std::text::str::splice_raw "á👨‍👩‍👦b" 0 2 "X")"#;
     assert_eq!(run(src).0, [r#"("cbab", "a", "a", "Xb")"#]);
 }
+
+#[test]
+fn byte_equality_uses_the_element_sequence_in_the_defining_scope() {
+    let source = r#"pub same x y = std::text::bytes::eq x y
+my a = std::text::str::to_bytes "日"
+my b = std::text::str::to_bytes "a"
+(same (a.concat b) (std::text::str::to_bytes "日a"),same (b.concat a) (a.concat b),same a a,same a b)"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "same".into(),
+            Some("std::text::bytes::bytes -> std::text::bytes::bytes -> bool".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 64).unwrap(),
+        ["(true, false, true, false)"]
+    );
+}

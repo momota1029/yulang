@@ -123,6 +123,34 @@ pub(in super::super) struct Interface {
 }
 
 impl Prelude {
+    // Both source drivers see the prelude. Additional imports belong
+    // to a single input and must never affect cached interfaces.
+    pub(super) fn open_roles(
+        &self,
+        d: &mut Driver<'_>,
+        imports: impl Fn(&str) -> bool,
+    ) -> Check<()> {
+        if self.standard_cmp || imports("std::core::cmp") {
+            self.cmp_contract()?;
+            d.attached.open_cmp();
+        }
+        if self.standard_num || imports("std::num") {
+            self.num_contract()?;
+            d.attached.open_num();
+        }
+        if self.standard_fold || imports("std::data::fold") {
+            self.fold_contract()?;
+            d.attached.open_fold();
+        }
+        Ok(())
+    }
+
+    fn interface_driver(&self) -> Check<Driver<'_>> {
+        let mut driver = self.driver()?;
+        self.open_roles(&mut driver, |_| false)?;
+        Ok(driver)
+    }
+
     pub(super) fn prepare_interfaces(&self) -> Check<()> {
         let cache = self.interfaces();
         if !self.standard_entry || cache.get().is_some() {
@@ -137,11 +165,11 @@ impl Prelude {
             ("std::int", "int"),
             ("std::data::range", "range"),
         ] {
-            interfaces.insert(path, self.driver()?.infer_interface(path, owner)?);
+            interfaces.insert(path, self.interface_driver()?.infer_interface(path, owner)?);
         }
         // path calls bytes directly. Infer both in their defining
         // environment so their qualified references share schemes.
-        let mut text = self.driver()?;
+        let mut text = self.interface_driver()?;
         for (path, owner) in [("std::text::bytes", BYTES), ("std::text::path", PATH)] {
             interfaces.insert(path, text.infer_interface(path, owner)?);
         }

@@ -237,18 +237,7 @@ impl Prelude {
                     && super::declarations::glob(&item).as_deref() == Ok(path)
             })
         };
-        if self.standard_cmp || imports("std::core::cmp") {
-            self.cmp_contract()?;
-            d.attached.open_cmp();
-        }
-        if self.standard_num || imports("std::num") {
-            self.num_contract()?;
-            d.attached.open_num();
-        }
-        if self.standard_fold || imports("std::data::fold") {
-            self.fold_contract()?;
-            d.attached.open_fold();
-        }
+        self.open_roles(&mut d, imports)?;
         if self.standard_junction || imports("std::control::junction") {
             d.load_junction()?;
         }
