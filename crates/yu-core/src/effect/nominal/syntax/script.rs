@@ -578,6 +578,7 @@ struct Driver<'a> {
     cells: Vec<Expr>,
     publish: Vec<Event>,
     globals: Env,
+    local_groups: HashMap<Node, Rc<bindings::Group>>,
     call_plans: HashMap<Node, bool>,
     buffered_plans: HashMap<Node, bool>,
     method_plans: HashMap<Node, usize>,

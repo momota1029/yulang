@@ -29,6 +29,7 @@ impl Family {
 #[derive(Clone, Default)]
 pub(super) struct Env {
     pub(super) names: HashMap<String, Data>,
+    pub(super) peers: Option<Rc<Fields>>,
     pub visible: effects::Visibility,
     pub position: Option<usize>,
     pub exits: HashMap<crate::effect::Mark, usize>,
@@ -57,7 +58,9 @@ impl Env {
         self.names.extend(local.names);
     }
     pub fn get(&self, name: &str) -> Option<&Data> {
-        self.names.get(name)
+        self.names
+            .get(name)
+            .or_else(|| self.peers.as_ref()?.get(name))
     }
     pub fn insert(&mut self, name: String, x: Data) {
         self.names.insert(name, x);

@@ -14,12 +14,20 @@ impl Driver<'_> {
         f: &Definition,
         token: &SyntaxToken,
     ) -> Option<&Data> {
+        self.dependency_at(f.position, token)
+    }
+
+    pub(in super::super) fn dependency_at(
+        &self,
+        position: Option<usize>,
+        token: &SyntaxToken,
+    ) -> Option<&Data> {
         let name = token.text();
         let site = token.parent()?;
         if let Some(first) = site.next_sibling().filter(|n| n.kind() == K::PathTail) {
             let tails = std::iter::successors(first.next_sibling(), Node::next_sibling)
                 .take_while(|n| n.kind() == K::PathTail);
-            if let Some(at) = self.module_path(f.position, name) {
+            if let Some(at) = self.module_path(position, name) {
                 let path = std::iter::once(first).chain(tails).collect::<Vec<_>>();
                 return self.globals.get(&at.path(&site, &path).ok()?);
             }
@@ -29,7 +37,7 @@ impl Driver<'_> {
                 .qualified(&owner, &key)
                 .or_else(|| self.effects.catalog.companion(&owner, &key, &site))
         } else {
-            self.global_at(f.position, name, &site).ok()?
+            self.global_at(position, name, &site).ok()?
         }
     }
 }

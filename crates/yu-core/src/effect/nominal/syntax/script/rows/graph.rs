@@ -85,10 +85,12 @@ pub(super) struct Graph {
     product_bounds: HashMap<Id, Vec<Id>>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
+    pub local_groups: Vec<(Node, Rc<bindings::Group>)>,
     pub plans: Vec<(Node, bool)>,
     // Positions before the last named field. The final arrow input
     // determines which of them can run only after packing the record.
     pub buffered: Vec<(Node, Id)>,
+    pub settled_buffers: Vec<(Node, bool)>,
     pub methods: Vec<(Node, usize)>,
     required: HashMap<Id, HashSet<Field>>,
     value_roots: Vec<Id>,

@@ -123,6 +123,7 @@ impl Action<Group<'_>> {
 #[derive(Clone, Default)]
 pub(in super::super) struct Bound {
     pub(super) local: Env,
+    group: Option<Rc<Fields>>,
     pub(super) arms: Option<(Visibility, Rc<Permission>)>,
     pub(super) delayed: Option<(Action<Rc<SavedGroup>>, Rc<Env>)>,
     pub(in super::super) next: usize,
@@ -131,6 +132,15 @@ pub(in super::super) struct Bound {
 }
 
 impl Bound {
+    pub(in super::super) fn capture(captured: &Env, group: Option<Rc<Fields>>) -> Self {
+        let mut bound = Self {
+            group,
+            ..Self::default()
+        };
+        bound.local.names.clone_from(&captured.names);
+        bound
+    }
+
     pub(super) fn same_arms(&self, other: &Self, effects: &Effects) -> bool {
         let fresh = |b: &Self| {
             b.next == 0 && b.weak.is_none() && b.delayed.is_none() && b.local.names.is_empty()
@@ -143,6 +153,9 @@ impl Bound {
 
     fn enter(bound: Option<Rc<Self>>, caller: &Env) -> Self {
         let mut b = bound.map(Rc::unwrap_or_clone).unwrap_or_default();
+        if let Some(group) = b.group.take() {
+            b.local.peers = Some(Rc::new(apply::Partial::peers(group, &b.local)));
+        }
         b.local.inherit(caller);
         if let Some((origin, mask)) = &b.arms {
             b.local.visible.clone_from(origin);

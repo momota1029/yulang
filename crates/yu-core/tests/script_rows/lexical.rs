@@ -1,0 +1,144 @@
+use super::*;
+
+#[test]
+fn declarations_are_checked_without_an_invocation() {
+    let lib = Prelude::standard().unwrap();
+    let err = lib
+        .compile_script("our f x = {my bad y = 1 + true; x}".into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    check(
+        "act ask:
+    our get: () -> int
+our f x = {my g y = ask::get(); x}
+our h x = {my g y = ask::get(); g x}",
+        &[("f", "'a -> 'a"), ("h", "any -> [ask] int")],
+    );
+}
+
+#[test]
+fn local_schemes_reconnect_captures_in_either_order() {
+    for defs in [
+        "my g y = (x,y); my t b = g b",
+        "my t b = g b; my g y = (x,y)",
+    ] {
+        let source = format!("our f x = {{{defs}; (t true, t 1)}}\nf 9");
+        check(&source, &[("f", "'a -> (('a, bool), ('a, int))")]);
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 128).unwrap(),
+            ["((9, true), (9, 1))"]
+        );
+    }
+    check(
+        "our f x = {my id x = x; (id x, id true)}",
+        &[("f", "'a -> ('a, bool)")],
+    );
+}
+
+#[test]
+fn mutual_recursion_and_escaping_functions_retain_their_environment() {
+    let source = "our f x = {my g n = if n == 0: x else: h (n-1); my h n = if n == 0: x else: g (n-1); h 1000}
+f 8";
+    check(source, &[("f", "'a -> 'a")]);
+    let image = compile(source);
+    assert_eq!(
+        image.control_words(),
+        compile(&source.replace("1000", "2")).control_words()
+    );
+    assert_eq!(image.run(&mut Vec::new(), 2048).unwrap(), ["8"]);
+    let escape = "our f x = {my loop n = if n == 0: x else: loop (n - 1); loop}
+my k = f 5
+k 42";
+    assert_eq!(compile(escape).run(&mut Vec::new(), 128).unwrap(), ["5"]);
+}
+
+#[test]
+fn a_captured_callback_keeps_its_row_and_a_weak_alias_stays_shared() {
+    check(
+        "our outer f = {my k b = if b: f 1 else: f 3; k true}",
+        &[("outer", "(int -> ['e] 'a) -> ['e] 'a")],
+    );
+    let weak =
+        "our f x = {my id x = x; my p = id id; my dup y = p y; if dup true: dup 4 + 1 else: 0}";
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(weak.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_nested_shallow_handler_projects_its_residual_row() {
+    check(
+        "act amount:
+    our coin: () -> int
+our total_amount(action: [amount] _) =
+    my loop(n, action: [amount] _) = catch action:
+        amount::coin(), k -> loop(n, k n)
+        v -> v
+    [loop(1, action), loop(2, action)]",
+        &[("total_amount", "'a [amount, 'r] -> ['r] list 'a")],
+    );
+}
+
+const ASK: &str = "act ask:
+    our get: () -> int
+";
+
+#[test]
+fn a_captured_computation_stays_deferred_and_retains_its_grant() {
+    let ignored = format!("{ASK}our f (x:[ask] _) = {{my g y = x; 0}}\nf (ask::get())");
+    check(&ignored, &[("f", "any ['r[ask]] -> int")]);
+    assert_eq!(compile(&ignored).run(&mut Vec::new(), 32).unwrap(), ["0"]);
+    for body in ["my g y = x; my h y = g y; h ()", r"my g = \y -> x; g ()"] {
+        let source = format!("{ASK}our f (x:[ask] _) = {{{body}}}");
+        check(&source, &[("f", "'a ['r[ask]] -> ['r] 'a")]);
+    }
+    let caught = format!(
+        "{ASK}our f (x:[ask] _) =
+    my g y = catch x: ask::get(), k -> 10
+    g ()
+f (ask::get())"
+    );
+    check(&caught, &[("f", "'a [ask, 'r] -> ['r] ('a | int)")]);
+    assert_eq!(compile(&caught).run(&mut Vec::new(), 32).unwrap(), ["10"]);
+    let escaped = format!(
+        "{ASK}our f (x:[ask] _) = {{my g y = x; g}}
+my k = f (ask::get())
+catch k (): ask::get(), j -> j 7"
+    );
+    check(&escaped, &[("f", "'a ['r[ask]] -> any -> ['r] 'a")]);
+    assert_eq!(compile(&escaped).run(&mut Vec::new(), 32).unwrap(), ["7"]);
+}
+
+#[test]
+fn local_handler_arms_use_lexical_values_across_reinstallation() {
+    let source = format!(
+        "{ASK}our f x =
+    my get y = x
+    my h (a:[ask] _) = catch a: ask::get(), k -> h (k (get ()))
+    h (ask::get() + ask::get())
+f 10"
+    );
+    check(&source, &[("f", "int -> int")]);
+    assert_eq!(compile(&source).run(&mut Vec::new(), 32).unwrap(), ["20"]);
+}
+
+#[test]
+fn a_recursive_edge_can_pass_through_a_lexical_definition() {
+    let source = "our f (n:int) = {my g (x:int) = if x == 0: 1 else: f (x-1); g n}\nf 5";
+    check(source, &[("f", "int -> int")]);
+    assert_eq!(compile(source).run(&mut Vec::new(), 128).unwrap(), ["1"]);
+    let invalid = source.replace("g n}", "g true}");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(invalid.into())
+            .is_err()
+    );
+}

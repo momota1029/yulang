@@ -150,10 +150,12 @@ impl Driver<'_> {
     fn publish_plans(&mut self, g: Graph) {
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
+        self.local_groups.extend(g.local_groups);
         self.call_plans.extend(g.plans);
         self.method_plans.extend(g.methods);
         self.display_plans.extend(g.display_sites);
         self.keyed_plans.extend(g.keyed_sites);
+        self.buffered_plans.extend(g.settled_buffers);
         self.buffered_plans.extend(
             g.buffered
                 .into_iter()
@@ -167,7 +169,23 @@ pub(super) fn component(
     fs: &[&Definition],
     schedule: &mut Schedule,
 ) -> Option<Check<Vec<Scheme>>> {
-    let mut g = Graph::default();
+    let mut graph = Graph::default();
+    let solved = solve_component(d, fs, schedule, &mut graph, None)?;
+    if solved.is_ok() {
+        d.publish_plans(graph);
+    }
+    Some(solved)
+}
+
+// A nested component has the same header, constraint and projection
+// phases. Only the names in scope and the destination of its plans vary.
+fn solve_component(
+    d: &Driver<'_>,
+    fs: &[&Definition],
+    schedule: &mut Schedule,
+    g: &mut Graph,
+    lexical: Option<&local::Scope>,
+) -> Option<Check<Vec<Scheme>>> {
     let mut locals = HashMap::new();
     let mut bodies = Vec::new();
     let mut checks = Vec::new();
@@ -188,15 +206,9 @@ pub(super) fn component(
             } else {
                 g.row()
             };
-            if let Err(e) = bind_parameter(
-                d,
-                &mut g,
-                &mut params,
-                &mut defaults,
-                param,
-                (id, stage),
-                false,
-            )? {
+            if let Err(e) =
+                bind_parameter(d, g, &mut params, &mut defaults, param, (id, stage), false)?
+            {
                 return Some(Err(e));
             }
             args.push((id, stage));
@@ -218,7 +230,7 @@ pub(super) fn component(
                     g.annotate(result, b);
                 }
             } else {
-                annotate_value(d, &mut g, result, ty)?;
+                annotate_value(d, g, result, ty)?;
             }
         }
         if f.result.is_none() {
@@ -238,9 +250,16 @@ pub(super) fn component(
             let latent = if stage == now { returned } else { stage };
             root = g.arrow(input, root, latent);
         }
-        g.members.push(root);
+        let public = lexical.map_or(root, |scope| scope.lift(g, root));
+        g.members.push(public);
         locals.insert(std::ptr::from_ref(f), root);
         bodies.push((params, result, now, root, defaults));
+    }
+    if let Some(scope) = lexical {
+        locals.extend(&scope.enclosing);
+        for (params, ..) in &mut bodies {
+            scope.extend(params, &locals);
+        }
     }
     let mut dots = Vec::new();
     for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
@@ -250,11 +269,14 @@ pub(super) fn component(
             position: f.position,
             params,
             locals: &locals,
-            g: &mut g,
+            g,
             dots: &mut dots,
             in_arm: false,
             exit: None,
-            owner: schedule.ids[&std::ptr::from_ref(*f)],
+            owner: lexical.map_or_else(
+                || schedule.ids[&std::ptr::from_ref(*f)],
+                |scope| scope.owner,
+            ),
             schedule,
         };
         source.defaults(defaults)?;
@@ -268,7 +290,7 @@ pub(super) fn component(
         g.body_result(out, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
-    if !handler::resolve(d, &locals, &mut g, dots, schedule)? {
+    if !handler::resolve(d, &locals, g, dots, schedule)? {
         let site = &fs[0].body;
         // Report a closed recursive entry at its declaration, with the
         // same diagnostic as the branch image checker.
@@ -303,8 +325,9 @@ pub(super) fn component(
     let schemes = bodies
         .into_iter()
         .zip(fs)
-        .map(|((params, _, _, root, _), f)| {
-            let mut scheme = g.generalize(root)?;
+        .zip(g.members.iter())
+        .map(|(((params, ..), f), &public)| {
+            let mut scheme = g.generalize(public)?;
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
             #[cfg(test)]
@@ -316,7 +339,6 @@ pub(super) fn component(
         .collect::<Option<Vec<_>>>()?;
     #[cfg(test)]
     let schemes = state::attach(schemes, fs, d);
-    d.publish_plans(g);
     Some(Ok(schemes))
 }
 
@@ -693,10 +715,17 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             let item = single(&stmt).ok()?;
             if item.kind() == K::BindingStatement {
-                // A local function has its own parameter scope. Its
-                // body cannot be resolved as a value initializer.
                 if super::super::super::modules::function(&item) {
-                    return None;
+                    let group = bindings::Group::read(self.d, self.position, &item)
+                        .map_err(|e| self.schedule.invalid = Some(self.d.locate(&item, e)))
+                        .ok()?;
+                    for _ in 1..group.functions.len() {
+                        statements.next()?;
+                    }
+                    self.local_functions(&mut env, &group)?;
+                    self.g.local_groups.push((item, group));
+                    result = None;
+                    continue;
                 }
                 // §3c.7. The suffix is the body of a callback, so its
                 // effects belong to the callback arrow. Only the marked

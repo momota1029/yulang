@@ -2,14 +2,13 @@ use super::super::{binders, children};
 use super::*;
 
 mod dependencies;
+mod local;
+pub(super) use local::{Group, local_name};
 
-pub(super) fn free_names(node: &Node) -> impl Iterator<Item = String> + use<> {
+pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
     let mut reads = dependencies::Reads::default();
     reads.scan(node, "", &|_| false);
-    reads
-        .references
-        .into_iter()
-        .map(|token| token.text().to_owned())
+    reads.references
 }
 
 pub(super) mod values;
@@ -74,6 +73,16 @@ impl Param {
             computation,
         }
     }
+}
+
+enum Rhs {
+    Function(Data),
+    Initializer {
+        body: Node,
+        result: Option<Node>,
+        id: Node,
+        alias: bool,
+    },
 }
 
 impl Driver<'_> {
@@ -248,10 +257,10 @@ impl Driver<'_> {
         let (name, v) = self.binding(env, node, None)?;
         if name != "_" {
             let v = match v {
-                Data::Function(f)
+                Data::Function(_) | Data::Handler(_, None)
                     if !env.names.is_empty() && super::super::modules::function(node) =>
                 {
-                    apply::Partial::capture(f, env, &name)
+                    apply::Partial::capture(&v, env, &name)
                 }
                 v => v,
             };
@@ -266,6 +275,42 @@ impl Driver<'_> {
         node: &Node,
         owner: Option<&str>,
     ) -> Check<(String, Data)> {
+        let (name, rhs) = self.declaration(env.position, node, owner)?;
+        let v = match rhs {
+            Rhs::Function(value) => value,
+            Rhs::Initializer {
+                body,
+                result,
+                id,
+                alias,
+            } => {
+                let mut v = self.error_constructor(env, &body, result.as_ref())?;
+                v = self.restrict_binding(v, &body, env);
+                self.stored.bind(node, &v, &self.weak);
+                if let Some(t) = result {
+                    v = self.expect(v, &t, &body)?;
+                }
+                if alias {
+                    if !matches!(v, Data::Cell(_)) {
+                        return Err(mismatch(&id));
+                    }
+                } else if name.starts_with('$') {
+                    v = self.cell(&v, &id)?;
+                }
+                v
+            }
+        };
+        Ok((name, v))
+    }
+
+    // Reading a declaration must not run its initializer. Both lexical
+    // scopes and the module scheduler use these exact parameter stages.
+    fn declaration(
+        &self,
+        position: Option<usize>,
+        node: &Node,
+        owner: Option<&str>,
+    ) -> Check<(String, Rhs)> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&head, K::Pattern)?;
         let mut parts = pattern.children().peekable();
@@ -317,7 +362,7 @@ impl Driver<'_> {
             }
         }
         let body = single(&body)?;
-        let v = if receiver.is_some() || !params.is_empty() {
+        let rhs = if receiver.is_some() || !params.is_empty() {
             if tokens(&id).count() != 1 {
                 return Err(unsupported(&id));
             }
@@ -333,7 +378,7 @@ impl Driver<'_> {
                 None
             };
             let local_loop = handler.as_mut().and_then(|spec| {
-                spec.position = env.position;
+                spec.position = position;
                 self.effects.catalog.local_loop(spec)
             });
             if let Some(queue) = local_loop.as_ref().and_then(|h| h.queue.as_ref()) {
@@ -353,36 +398,28 @@ impl Driver<'_> {
                 scheme,
                 recursive: std::cell::Cell::new(reads.recursive),
                 references: reads.references,
-                position: env.position,
+                position,
                 entry,
                 params,
                 body,
                 receiver,
                 result,
             });
-            if let Some(mut spec) = handler {
+            Rhs::Function(if let Some(mut spec) = handler {
                 spec.definition = Some(definition);
                 Data::Handler(Rc::new(spec), None)
             } else {
                 Data::Function(definition)
-            }
+            })
         } else {
-            let mut v = self.error_constructor(env, &body, result.as_ref())?;
-            v = self.restrict_binding(v, &body, env);
-            self.stored.bind(node, &v, &self.weak);
-            if let Some(t) = result {
-                v = self.expect(v, &t, &body)?;
+            Rhs::Initializer {
+                body,
+                result,
+                id,
+                alias: alias.is_some(),
             }
-            if alias.is_some() {
-                if !matches!(v, Data::Cell(_)) {
-                    return Err(mismatch(&id));
-                }
-            } else if name.starts_with('$') {
-                v = self.cell(&v, &id)?;
-            }
-            v
         };
-        Ok((name, v))
+        Ok((name, rhs))
     }
 
     pub(super) fn call_body(&mut self, local: &mut Env, body: &Node) -> Check<Data> {
@@ -417,6 +454,17 @@ impl Driver<'_> {
             }
             let item = single(&stmt)?;
             value = if item.kind() == K::BindingStatement {
+                if super::super::modules::function(&item) {
+                    let group = if let Some(group) = self.local_groups.get(&item) {
+                        group.clone()
+                    } else {
+                        Group::read(self, local.position, &item)?
+                    };
+                    next = group.after.clone();
+                    group.install(&mut local);
+                    value = Data::unit();
+                    continue;
+                }
                 if let Some((pat, rhs, marker)) = continuation(&item)? {
                     let k = Data::Continuation(Rc::new(local.clone()), pat, stmt);
                     local.marker = Some((marker, k));

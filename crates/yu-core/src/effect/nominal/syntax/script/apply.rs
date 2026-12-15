@@ -13,6 +13,7 @@ pub(super) struct Partial {
     bound_at: Option<usize>,
     pub(super) local: Env,
     protected: bool,
+    group: Option<Rc<Fields>>,
 }
 
 // ScriptPermission.later_argument. Unwrapping a callback changes
@@ -299,6 +300,9 @@ impl Driver<'_> {
             Data::Symbol(s, None) => return Ok(s.build(arg)),
             _ => return Err(mismatch(site)),
         };
+        if let Some(group) = part.group.take() {
+            part.local.peers = Some(Rc::new(Partial::peers(group, &part.local)));
+        }
         let f = &part.def;
         if let Some(entry) = f.entry
             && f.params.len() == 1
@@ -443,29 +447,66 @@ impl Partial {
     // Reuse the partial closure at argument zero, capturing only lexical
     // reads. Dynamic handlers enter separately when the function is
     // called or passed across a callback boundary.
-    pub(super) fn capture(def: Rc<Definition>, env: &Env, name: &str) -> Data {
-        let mut part = Self::new(def);
-        for token in &part.def.references {
-            let key = token.text();
-            if key == name
-                || token
-                    .parent()
-                    .and_then(|n| n.next_sibling())
-                    .is_some_and(|n| n.kind() == K::PathTail)
-            {
-                continue;
-            }
-            let alias = key.strip_prefix('&').map(|s| format!("${s}"));
-            let key = alias.as_deref().unwrap_or(key);
-            if let Some(value) = env.get(key) {
-                part.local.insert(key.to_owned(), value.clone());
+    pub(super) fn capture(value: &Data, env: &Env, name: &str) -> Data {
+        let mut captured = Env::default();
+        if let Some(def) = value.row_definition() {
+            for key in def.lexical_names().filter(|&key| key != name) {
+                Self::capture_name(&mut captured, env, key);
             }
         }
-        if part.local.names.is_empty() {
-            Data::Function(part.def)
+        if captured.names.is_empty() {
+            value.clone()
         } else {
-            Data::Partial(Rc::new(part))
+            Self::close(value, &captured, None)
         }
+    }
+
+    fn close(value: &Data, captured: &Env, group: Option<Rc<Fields>>) -> Data {
+        match value {
+            Data::Function(f) => {
+                let mut part = Self::new(f.clone());
+                part.local.names.clone_from(&captured.names);
+                part.group = group;
+                Data::Partial(Rc::new(part))
+            }
+            Data::Handler(spec, None) => {
+                let bound = effects::Bound::capture(captured, group);
+                Data::Handler(spec.clone(), Some(Rc::new(bound)))
+            }
+            _ => unreachable!("only declarations can belong to a local component"),
+        }
+    }
+
+    fn capture_name(captured: &mut Env, env: &Env, key: &str) {
+        let alias = key.strip_prefix('&').map(|s| format!("${s}"));
+        let key = alias.as_deref().unwrap_or(key);
+        if let Some(value) = env.get(key) {
+            captured.insert(key.to_owned(), value.clone());
+        }
+    }
+
+    // Store the definitions, never a closure pointing to itself.
+    // Recreate the peer names on entry, outside the VM argument slots.
+    pub(super) fn install_recursive(env: &mut Env, members: Fields) {
+        let mut captured = Env::default();
+        for f in members.values().filter_map(Data::row_definition) {
+            for key in f.lexical_names().filter(|&key| !members.contains_key(key)) {
+                Self::capture_name(&mut captured, env, key);
+            }
+        }
+        env.names.extend(Self::peers(Rc::new(members), &captured));
+    }
+
+    pub(super) fn peers(group: Rc<Fields>, captured: &Env) -> Fields {
+        group
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.clone(),
+                    Self::close(value, captured, Some(group.clone())),
+                )
+            })
+            .collect()
     }
 
     pub(super) fn target(&self) -> &Rc<Definition> {
@@ -484,6 +525,7 @@ impl Partial {
             next: 0,
             bound_at: None,
             protected: false,
+            group: None,
         }
     }
 }

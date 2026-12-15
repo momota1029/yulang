@@ -76,36 +76,21 @@ impl Source<'_, '_> {
             return None;
         }
         let mut g = Graph::default();
-        let mut params = HashMap::new();
-        let mut inputs = Vec::new();
-        let mut arguments = Vec::new();
-        for name in bindings::free_names(node) {
-            if params.contains_key(&name) {
-                continue;
-            }
-            if let Some(&outer) = self.params.get(&name) {
-                // A suspended computation has a separate forcing row.
-                // Keep it in its owning graph, as for a local scheme.
-                if self.g.computations.contains_key(&outer)
-                    || self.g.locals.contains_key(&outer)
-                    || self.g.general_empty.contains(&outer)
-                {
-                    return None;
-                }
-                let input = g.port();
-                params.insert(name, input);
-                inputs.push(input);
-                arguments.push((outer, None));
-            }
-        }
+        let mut scope = Scope::new(self.owner);
+        self.capture_references(
+            &mut g,
+            &mut scope,
+            self.params,
+            &bindings::free_references(node),
+        )?;
         let mut dots = Vec::new();
-        let locals = HashMap::new();
+        let locals = &scope.enclosing;
         let now = g.row();
         let mut source = Source {
             marker: None,
             d: self.d,
-            params: &params,
-            locals: &locals,
+            params: &scope.params,
+            locals,
             g: &mut g,
             dots: &mut dots,
             position: self.position,
@@ -114,28 +99,232 @@ impl Source<'_, '_> {
             owner: self.owner,
             schedule: self.schedule,
         };
-        let mut root = source.expr(node, now)?;
-        for input in inputs.into_iter().rev() {
-            let latent = g.row();
-            root = g.arrow(input, root, latent);
-        }
+        let value = source.expr(node, now)?;
+        let root = scope.lift(&mut g, value);
         g.members.push(root);
-        if !handler::resolve(self.d, &locals, &mut g, dots, self.schedule)?
+        if !handler::resolve(self.d, locals, &mut g, dots, self.schedule)?
             || g.selection_error.is_some()
-            || !g.buffered.is_empty()
         {
             return None;
         }
         let scheme = Arc::new(g.generalize(root)?);
-        self.g.plans.extend(g.plans);
-        self.g.methods.extend(g.methods);
-        self.g.display_sites.extend(g.display_sites);
-        self.g.keyed_sites.extend(g.keyed_sites);
-        Some(stored::Local {
+        self.g.take_plans(g);
+        Some(scope.template(scheme, prefix))
+    }
+
+    fn capture_references(
+        &self,
+        g: &mut Graph,
+        scope: &mut Scope,
+        env: &HashMap<String, Id>,
+        references: &[yu_syntax::SyntaxToken],
+    ) -> Option<()> {
+        for token in references {
+            let name = token.text();
+            if bindings::local_name(token) {
+                if scope.names.contains_key(name) {
+                    continue;
+                }
+                if let Some(&port) = env.get(name) {
+                    scope.capture(self.g, g, name.to_owned(), port)?;
+                    continue;
+                }
+            }
+            if !self.locals.is_empty()
+                && let Some(value) = self.d.dependency_at(self.position, token)
+            {
+                scope.capture_member(self.g, g, self.locals, value)?;
+            }
+        }
+        Some(())
+    }
+
+    pub(super) fn local_functions(
+        &mut self,
+        env: &mut HashMap<String, Id>,
+        group: &bindings::Group,
+    ) -> Option<()> {
+        for component in &group.components {
+            let mut g = Graph::default();
+            let mut scope = Scope::new(self.owner);
+            let mut members = Vec::new();
+            for &i in component {
+                let (name, value) = &group.functions[i];
+                let f = value.row_definition()?;
+                members.push(f.as_ref());
+                scope.names.insert(name.clone(), Rc::as_ptr(f));
+            }
+            for f in &members {
+                self.capture_references(&mut g, &mut scope, env, &f.references)?;
+            }
+            let schemes = solve_component(self.d, &members, self.schedule, &mut g, Some(&scope))?
+                .map_err(|err| self.schedule.invalid = Some(err))
+                .ok()?;
+            self.g.take_plans(g);
+            for (&i, scheme) in component.iter().zip(schemes) {
+                let (name, value) = &group.functions[i];
+                let f = value.row_definition()?;
+                let scheme = Arc::new(scheme);
+                if scope.inputs.is_empty() {
+                    let _ = f.inferred.set(scheme.clone());
+                }
+                let template = scope.template(scheme, bindings::values::value_prefix(&f.params));
+                // Connect requirements on the enclosing scope even if
+                // this function has no calls in the rest of the block.
+                let port = template.instantiate(self.g);
+                self.g.locals.insert(port, Rc::new(template));
+                env.insert(name.clone(), port);
+            }
+        }
+        Some(())
+    }
+}
+
+// Lift only outer leaves. Lexical aliases of the same leaf must see
+// one argument, even when two closures capture it under different names.
+pub(super) struct Scope {
+    pub owner: usize,
+    params: HashMap<String, Id>,
+    names: HashMap<String, *const Definition>,
+    pub enclosing: HashMap<*const Definition, Id>,
+    inputs: Vec<Id>,
+    arguments: Vec<(Id, Option<Id>)>,
+    ports: HashMap<Id, Id>,
+}
+
+impl Scope {
+    fn new(owner: usize) -> Self {
+        Self {
+            owner,
+            params: HashMap::new(),
+            names: HashMap::new(),
+            enclosing: HashMap::new(),
+            inputs: Vec::new(),
+            arguments: Vec::new(),
+            ports: HashMap::new(),
+        }
+    }
+
+    fn capture_member(
+        &mut self,
+        outer: &Graph,
+        g: &mut Graph,
+        members: &HashMap<*const Definition, Id>,
+        value: &Data,
+    ) -> Option<()> {
+        if let Some(f) = value.row_definition()
+            && let Some(&port) = members.get(&Rc::as_ptr(f))
+        {
+            let input = self.input(outer, g, port)?;
+            self.enclosing.insert(Rc::as_ptr(f), input);
+        }
+        Some(())
+    }
+
+    fn capture(&mut self, outer: &Graph, g: &mut Graph, name: String, value: Id) -> Option<()> {
+        if self.params.contains_key(&name) {
+            return Some(());
+        }
+        let input = if let Some(template) = outer.locals.get(&value) {
+            let mut local = template.as_ref().clone();
+            for (id, row) in &mut local.arguments {
+                let port = self.input(outer, g, *id)?;
+                if let Some(r) = row {
+                    if outer.computations.get(id) != Some(r) {
+                        return None;
+                    }
+                    *r = *g.computations.get(&port)?;
+                }
+                *id = port;
+            }
+            let id = local.instantiate(g);
+            g.locals.insert(id, Rc::new(local));
+            id
+        } else if outer.general_empty.contains(&value) {
+            let id = g.empty_literal();
+            g.general_empty.insert(id);
+            id
+        } else {
+            self.input(outer, g, value)?
+        };
+        self.params.insert(name, input);
+        Some(())
+    }
+
+    fn input(&mut self, outer: &Graph, g: &mut Graph, value: Id) -> Option<Id> {
+        if let Some(&port) = self.ports.get(&value) {
+            return Some(port);
+        }
+        let input = g.port();
+        let row = outer.computations.get(&value).copied();
+        if let Some(action) = row {
+            // §5.4. A capture keeps the original grants, including the
+            // separate paths of a join. Only a read forces the argument.
+            for path in outer.paths(&action) {
+                let r = g.row();
+                if let Some(grant) = outer.grants.get(path) {
+                    g.grants.insert(r, grant.clone());
+                } else {
+                    g.opened.insert(r, outer.opened.get(path)?.clone());
+                }
+                g.add_action(input, r);
+            }
+        }
+        self.inputs.push(input);
+        self.arguments.push((value, row));
+        self.ports.insert(value, input);
+        Some(input)
+    }
+
+    pub fn extend(
+        &self,
+        params: &mut HashMap<String, Id>,
+        locals: &HashMap<*const Definition, Id>,
+    ) {
+        for (name, f) in &self.names {
+            params.entry(name.clone()).or_insert(locals[f]);
+        }
+        for (name, &value) in &self.params {
+            params.entry(name.clone()).or_insert(value);
+        }
+    }
+
+    pub fn lift(&self, g: &mut Graph, mut root: Id) -> Id {
+        for &input in self.inputs.iter().rev() {
+            let latent = g.row();
+            root = g.arrow(input, root, latent);
+        }
+        root
+    }
+
+    fn template(&self, scheme: Arc<Scheme>, prefix: ValuePrefix) -> stored::Local {
+        stored::Local {
             scheme,
-            arguments,
+            arguments: self.arguments.clone(),
             prefix,
             applied: 0,
-        })
+        }
+    }
+}
+
+impl Graph {
+    // Buffered argument ports belong to the inner graph. Freeze their
+    // calling convention before releasing that graph.
+    fn take_plans(&mut self, source: Self) {
+        self.local_groups.extend(source.local_groups);
+        self.plans.extend(source.plans);
+        self.methods.extend(source.methods);
+        self.display_sites.extend(source.display_sites);
+        self.keyed_sites.extend(source.keyed_sites);
+        self.settled_buffers.extend(source.settled_buffers);
+        self.settled_buffers.extend(
+            source
+                .buffered
+                .into_iter()
+                .map(|(site, formal)| (site, source.computations.contains_key(&formal))),
+        );
+        #[cfg(test)]
+        self.prerequisite_reports
+            .extend(source.prerequisite_reports);
     }
 }
