@@ -31,6 +31,9 @@ def compare(record):
     errors = [re.sub(r'"/[^"]*/corpus/', '"corpus/', e or "") for e in record["diagnostics"]]
     result = {"file": record["file"], "base": x, "candidate": y,
               "base_ns": a.pop("median_ns"), "candidate_ns": b.pop("median_ns")}
+    result["improvements"] = " | ".join(
+        f"{c['line']} {c['name']}: {c['before']} → {c['after']}"
+        for c in record.get("improvements", []))
     result["delta_ns"] = ""
     result["largest_increase"] = ""
     reason = "unreached"
