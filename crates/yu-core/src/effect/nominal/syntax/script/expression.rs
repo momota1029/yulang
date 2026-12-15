@@ -452,6 +452,111 @@ impl Driver<'_> {
         Ok(self.store(Base::Str, e))
     }
 
+    // Keep path resolution off the recursive stack of unqualified calls.
+    fn qualified_head(
+        &mut self,
+        env: &mut Env,
+        first: &Node,
+        name: String,
+        tail: &mut &[Node],
+        site: &Node,
+    ) -> Check<Data> {
+        let mut rest = *tail;
+        let first_tail = &rest[0];
+        let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
+        let (name, leaf) = linked::member(name, rest[0].clone(), rest[1..n].iter().cloned())?;
+        let path = identifier(&leaf)?;
+        rest = &rest[n..];
+        self.load_library(&name)?;
+        let value = if let Some(key) = self.library_structure(&name, &path, site) {
+            let arg = self.argument(env, &mut rest, site)?;
+            self.construct(key, arg, site)?
+        } else if let Some(value) = self.bundled.qualified(&name, &path) {
+            value.clone()
+        } else if name == "builtin" && path == "length" {
+            let xs = self.argument(env, &mut rest, site)?;
+            let slot = match self.list_input(xs) {
+                Data::Sequence(i) => i,
+                Data::Columns(cols) => *cols.first().ok_or_else(|| mismatch(site))?,
+                _ => return Err(mismatch(site)),
+            };
+            Data::Scalar(Base::Int, self.list_length(slot))
+        } else if name == "builtin"
+            && let Some(op) = crate::recursive::branch::primitive::Op::resolve(&path)
+        {
+            self.primitive_builtin(env, op, &mut rest, site)?
+        } else if let Some(spec) = self
+            .effects
+            .catalog
+            .method(&name, &path, first)
+            .or_else(|| self.effects.catalog.helper(&name, &path))
+        {
+            spec
+        } else if name == "result" && matches!(path.as_str(), "ok" | "err") {
+            Data::Symbol(
+                if path == "ok" {
+                    Tag::Ok(None)
+                } else {
+                    Tag::Err
+                },
+                None,
+            )
+        } else if let Some(owner) = self.types_at(first).owner(&name) {
+            let key = self
+                .types
+                .constructor(owner, &path)
+                .ok_or_else(|| error(first_tail, Cause::Unknown(path)))?;
+            Data::Symbol(Tag::Enum(key), None)
+        } else if let Some(id) = self.effects.catalog.operation(&name, &path, first)? {
+            let nullary = self.effects.catalog.nullary(id);
+            if nullary && rest.first().is_some_and(|node| node.kind() == K::FieldTail) {
+                // A method receiver is a value, e.g. E::empty.throw.
+                Data::Symbol(Tag::Error(id), None)
+            } else {
+                let value = if nullary && rest.is_empty() {
+                    Data::unit()
+                } else {
+                    self.argument(env, &mut rest, site)?
+                };
+                self.perform(env, id, value, first)?
+            }
+        } else if let Some(mark) = self.lib.exit_operation(&name, &path) {
+            let id = *env
+                .exits
+                .get(mark)
+                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+            let value = self.argument(env, &mut rest, site)?;
+            self.return_to(id, mark, value, first)?
+        } else if !rest.is_empty()
+            && let Some(mark) = self.lib.escapes.handlers.get(&path)
+            && self
+                .lib
+                .exports
+                .acts
+                .get(&name)
+                .is_some_and(|a| a.handlers.contains_key(&path))
+        {
+            let (binder, body, used) = labels::receiver(rest)?;
+            rest = &rest[used..];
+            self.sub(env, mark.clone(), binder, &body)?
+        } else if super::super::prelude::Module::values(&name).is_some() {
+            return Err(error(&leaf, Cause::Unknown(path)));
+        } else if n > 1 {
+            return Err(unsupported(&leaf));
+        } else {
+            let arg = self.argument(env, &mut rest, site)?;
+            let e = self.scalar_input(arg, site).require(Base::Str, site)?;
+            match (name.as_str(), path.as_str()) {
+                ("builtin", "abort") => {
+                    Data::Never(Some(self.push(Expr::Abort(Box::new(e)), Event::Private)))
+                }
+                _ => return Err(unsupported(site)),
+            }
+        };
+        *tail = rest;
+        Ok(value)
+    }
+
     fn apply(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
         let Some((first, mut rest)) = nodes.split_first() else {
             return Err(unsupported(site));
@@ -510,97 +615,7 @@ impl Driver<'_> {
                 rest = &rest[n..];
                 value
             } else if rest[0].kind() == K::PathTail {
-                let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
-                let (name, leaf) =
-                    linked::member(name, rest[0].clone(), rest[1..n].iter().cloned())?;
-                let path = identifier(&leaf)?;
-                rest = &rest[n..];
-                self.load_library(&name)?;
-                if let Some(key) = self.library_structure(&name, &path, site) {
-                    let arg = self.argument(env, &mut rest, site)?;
-                    self.construct(key, arg, site)?
-                } else if let Some(value) = self.bundled.qualified(&name, &path) {
-                    value.clone()
-                } else if name == "builtin" && path == "length" {
-                    let xs = self.argument(env, &mut rest, site)?;
-                    let slot = match self.list_input(xs) {
-                        Data::Sequence(i) => i,
-                        Data::Columns(cols) => *cols.first().ok_or_else(|| mismatch(site))?,
-                        _ => return Err(mismatch(site)),
-                    };
-                    Data::Scalar(Base::Int, self.list_length(slot))
-                } else if name == "builtin"
-                    && let Some(op) = crate::recursive::branch::primitive::Op::resolve(&path)
-                {
-                    self.primitive_builtin(env, op, &mut rest, site)?
-                } else if let Some(spec) = self
-                    .effects
-                    .catalog
-                    .method(&name, &path, first)
-                    .or_else(|| self.effects.catalog.helper(&name, &path))
-                {
-                    spec
-                } else if name == "result" && matches!(path.as_str(), "ok" | "err") {
-                    Data::Symbol(
-                        if path == "ok" {
-                            Tag::Ok(None)
-                        } else {
-                            Tag::Err
-                        },
-                        None,
-                    )
-                } else if let Some(owner) = self.types_at(first).owner(&name) {
-                    let key = self
-                        .types
-                        .constructor(owner, &path)
-                        .ok_or_else(|| error(&nodes[1], Cause::Unknown(path)))?;
-                    Data::Symbol(Tag::Enum(key), None)
-                } else if let Some(id) = self.effects.catalog.operation(&name, &path, first)? {
-                    let nullary = self.effects.catalog.nullary(id);
-                    if nullary && rest.first().is_some_and(|node| node.kind() == K::FieldTail) {
-                        // A method receiver is a value, e.g. E::empty.throw.
-                        Data::Symbol(Tag::Error(id), None)
-                    } else {
-                        let value = if nullary && rest.is_empty() {
-                            Data::unit()
-                        } else {
-                            self.argument(env, &mut rest, site)?
-                        };
-                        self.perform(env, id, value, first)?
-                    }
-                } else if let Some(mark) = self.lib.exit_operation(&name, &path) {
-                    let id = *env
-                        .exits
-                        .get(mark)
-                        .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
-                    let value = self.argument(env, &mut rest, site)?;
-                    self.return_to(id, mark, value, first)?
-                } else if !rest.is_empty()
-                    && let Some(mark) = self.lib.escapes.handlers.get(&path)
-                    && self
-                        .lib
-                        .exports
-                        .acts
-                        .get(&name)
-                        .is_some_and(|a| a.handlers.contains_key(&path))
-                {
-                    let (binder, body, used) = labels::receiver(rest)?;
-                    rest = &rest[used..];
-                    self.sub(env, mark.clone(), binder, &body)?
-                } else if super::super::prelude::Module::values(&name).is_some() {
-                    return Err(error(&leaf, Cause::Unknown(path)));
-                } else if n > 1 {
-                    return Err(unsupported(&leaf));
-                } else {
-                    let arg = self.argument(env, &mut rest, site)?;
-                    let e = self.scalar_input(arg, site).require(Base::Str, site)?;
-                    match (name.as_str(), path.as_str()) {
-                        ("builtin", "abort") => {
-                            Data::Never(Some(self.push(Expr::Abort(Box::new(e)), Event::Private)))
-                        }
-                        _ => return Err(unsupported(site)),
-                    }
-                }
+                self.qualified_head(env, first, name, &mut rest, site)?
             } else if let Some(mark) = self.lib.escapes.handlers.get(&name)
                 && env.get(&name).is_none()
                 && self.lookup_global(env, &name, first)?.is_none()
