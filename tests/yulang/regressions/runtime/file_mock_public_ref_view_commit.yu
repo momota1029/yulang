@@ -1,0 +1,14 @@
+use std::control::var::*
+
+{
+    my $backing = "start"
+    my $buffer = $backing
+    my &text = &buffer
+    my scoped = (\&text ->
+        my before = $text
+        &text = before + "!"
+        (before, $text)
+    ) &text
+    &backing = $buffer
+    (scoped, $backing)
+}

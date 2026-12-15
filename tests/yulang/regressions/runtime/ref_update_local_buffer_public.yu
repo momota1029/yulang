@@ -1,0 +1,10 @@
+use std::control::var::*
+
+my update_local_ref(backing) = {
+    my $buffer = backing
+    my &r = &buffer
+    &r = $r + "!"
+    $r
+}
+
+update_local_ref "start"

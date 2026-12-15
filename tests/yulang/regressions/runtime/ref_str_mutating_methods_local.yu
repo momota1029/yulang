@@ -1,0 +1,19 @@
+use std::control::var::*
+use std::text::str::*
+
+my replace_and_trim(backing) = {
+    my $buffer = backing
+    my &r = &buffer
+    &r = $r.replace_once "todo:" "done:"
+    &r = $r.trim
+    $r
+}
+
+my splice_range(backing) = {
+    my $buffer = backing
+    my &r = &buffer
+    &r = std::text::str::splice_raw $r 5 9 "done"
+    $r
+}
+
+(replace_and_trim "  todo: one  ", splice_range "keep todo tail")

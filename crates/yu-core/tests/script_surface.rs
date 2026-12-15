@@ -218,3 +218,36 @@ our force() =
     assert_eq!(code.run(&mut Vec::new(), 100).unwrap(), ["(8, 4)"]);
     assert!(compile("my apply x k = k x\nour bad() = {my n = apply(false,do); n+1}").is_err());
 }
+
+#[test]
+fn explicit_buffer_references_commit_only_after_the_callback_returns() {
+    let direct = include_str!(
+        "../../../tests/yulang/regressions/runtime/file_mock_public_ref_view_commit.yu"
+    );
+    let wrapped = include_str!(
+        "../../../tests/yulang/regressions/runtime/file_mock_text_with_function_commit.yu"
+    );
+    for src in [direct, wrapped] {
+        assert_eq!(run(src).0, [r#"(("start", "start!"), "start!")"#]);
+    }
+    let branches = include_str!(
+        "../../../tests/yulang/regressions/runtime/file_mock_text_with_nondet_branch_buffers.yu"
+    );
+    assert_eq!(
+        run(branches).0,
+        [r#"[((" A", "start A"), "start A"), ((" B", "start B"), "start B")]"#]
+    );
+    let rollback = include_str!(
+        "../../../tests/yulang/regressions/runtime/file_mock_text_with_rollback_on_error.yu"
+    );
+    assert_eq!(
+        run(rollback).0,
+        [r#"(result::err(edit_err::abort), "start")"#]
+    );
+    let update =
+        include_str!("../../../tests/yulang/regressions/runtime/ref_update_local_buffer_public.yu");
+    assert_eq!(run(update).0, [r#""start!""#]);
+    let edits =
+        include_str!("../../../tests/yulang/regressions/runtime/ref_str_mutating_methods_local.yu");
+    assert_eq!(run(edits).0, [r#"("done: one", "keep done tail")"#]);
+}
