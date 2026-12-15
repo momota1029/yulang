@@ -52,13 +52,14 @@ pub(in super::super) struct Contract {
 impl Contract {
     pub(super) fn signature(
         effects: &effects::Catalog,
+        sig: &Node,
         result: &Node,
         labels: &[String],
     ) -> Check<Self> {
         if result.first_child().is_none() {
             return Ok(Self::default());
         }
-        Self::read(effects, &one(result, K::BracketRow)?, labels)
+        Self::read(effects, &one(result, K::BracketRow)?, labels, Some(sig))
     }
 
     // The same closed row syntax is used in an impl and a where
@@ -75,10 +76,15 @@ impl Contract {
         effects: &effects::Catalog,
         row: &Node,
     ) -> Check<Vec<Operation>> {
-        Ok(Self::read(effects, row, &[])?.fixed)
+        Ok(Self::read(effects, row, &[], None)?.fixed)
     }
 
-    fn read(effects: &effects::Catalog, row: &Node, labels: &[String]) -> Check<Self> {
+    fn read(
+        effects: &effects::Catalog,
+        row: &Node,
+        labels: &[String],
+        signature: Option<&Node>,
+    ) -> Check<Self> {
         let mut result = Self::default();
         for eff in row.children() {
             if eff.kind() != K::TypeExpression
@@ -86,7 +92,24 @@ impl Contract {
             {
                 return Err(unsupported(&eff));
             }
-            let (name, _) = effects::Catalog::row_name(&eff)?;
+            // RoleRowHeaders.resolve. Only a declared associated name
+            // projects a row from this dictionary. An unbound variable
+            // in the result is not an implicit projection.
+            let (name, _) = effects::Catalog::row_name(&eff).map_err(|e| {
+                if let Some(sig) = signature
+                    && let Ok(var) = bare_variable(&eff)
+                    && !sig
+                        .descendants()
+                        .take_while(|node| node != row)
+                        .any(|node| {
+                            node.kind() == K::TypeExpression
+                                && acts::variable(&node).is_ok_and(|v| v == var)
+                        })
+                {
+                    return error(&eff, Cause::UnboundRoleRow(var));
+                }
+                e
+            })?;
             if let Some(i) = labels.iter().position(|s| *s == name) {
                 if !result.slots.contains(&i) {
                     result.slots.push(i);

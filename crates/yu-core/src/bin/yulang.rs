@@ -136,6 +136,11 @@ fn run() -> Result<ExitCode, String> {
     let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
         let source = e.source.as_deref().unwrap_or(source);
         let at = format!("{}:{:?}: {:?}", source.display(), e.range, e.cause);
+        if let Cause::UnboundRoleRow(name) = &e.cause {
+            return format!(
+                "unbound result row {name} in role method\nhint: declare `type effects` in the role, use `[effects]` in the result and define `type effects` in each impl\n{at}"
+            );
+        }
         if mode.as_deref() == Some("run")
             && let Some(message) = method_error(&e, &text, &at)
         {

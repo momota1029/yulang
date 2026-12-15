@@ -1,4 +1,5 @@
 import Yulang.MemberCalls
+import Yulang.RoleRowHeaders
 import Yulang.BindingClauses
 import Yulang.MethodBlocks
 
@@ -16,9 +17,10 @@ open Roles.Examples (display)
 private def orders : List (List Nat) :=
   [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]
 
-private def signature (i : Nat) : Signature 1 Nat :=
+private def signature (i : Nat) : QualifiedExecution.RoleRowHeaders.Method 1 Nat :=
   { label := i, layout := .arrow .atom .atom,
-    fixed := if i == 2 then none else some InfiniteRowHygiene.emptyRow }
+    command := none, arguments := [],
+    row := if i == 2 then .associated 5 else .omitted }
 
 -- In block mode the first local aliases the receiver. After the second
 -- initializer we introduce another local to test the slot of the result.
@@ -32,7 +34,8 @@ private def methodBody (blocks : Bool) (i : Nat) (effect : Bool) : FieldInferenc
 
 private def mkDB (blocks : Bool) (labels bodies : List Nat) : Option (Decls 1 Nat Nat) := do
   let [x,y,z] := labels | none
-  let bundle : Bundle 1 Nat := ⟨17,signature x,signature y,[signature z]⟩
+  let bundle ← QualifiedExecution.RoleRowHeaders.compile
+    ⟨17, some 5, signature x, signature y, [signature z]⟩
   let header : CompanionInference.Header :=
     ⟨17,(x,.arrow .atom .atom),[(y,.arrow .atom .atom),(z,.arrow .atom .atom)]⟩
   return { db with

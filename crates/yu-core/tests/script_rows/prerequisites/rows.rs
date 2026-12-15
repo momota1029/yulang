@@ -212,3 +212,15 @@ fn row_parameters_and_unnamed_inputs_must_consume_the_whole_type() {
         }
     }
 }
+
+#[test]
+fn a_free_role_result_row_cannot_silently_declare_a_dictionary_slot() {
+    let lib = Prelude::standard().unwrap();
+    for decl in ["", "    type effects\n"] {
+        let src =
+            format!("role Pick 'c 'k:\n    type value\n{decl}    our c.pick: 'k -> ['e] value");
+        let err = lib.inspect_script(src.clone().into()).err().unwrap();
+        assert_eq!(err.cause, Cause::UnboundRoleRow("'e".into()));
+        assert_eq!(&src[err.range], "'e");
+    }
+}

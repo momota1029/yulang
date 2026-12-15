@@ -748,6 +748,8 @@ run_cmd do
 #print axioms Yulang.FileSearch.select_exact
 #print axioms Yulang.FileSearch.follow_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.FileModules.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RoleRowHeaders.projected
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RoleRowHeaders.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.unavailable
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.free_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.WithScope.stored_sound

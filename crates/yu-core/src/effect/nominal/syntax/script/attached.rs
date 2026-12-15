@@ -402,7 +402,7 @@ impl Catalog {
                 return Err(unsupported(&pat));
             }
             let method = identifier(&field)?;
-            let mut declared = Contract::signature(effects, &result, &rows)?;
+            let mut declared = Contract::signature(effects, &sig, &result, &rows)?;
             declared.wrapper = wrapper;
             if key.is_none() && sig != result {
                 declared.ordinary = Some(Rc::new(effects::MethodArgument::read(

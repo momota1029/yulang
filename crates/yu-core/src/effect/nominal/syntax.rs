@@ -85,6 +85,7 @@ pub enum Cause {
         candidates: Vec<(String, Range<usize>)>,
     },
     Unknown(String),
+    UnboundRoleRow(String),
     UnsatisfiedDerive {
         role: Box<str>,
         owner: String,
