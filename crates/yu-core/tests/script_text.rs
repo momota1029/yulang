@@ -422,8 +422,7 @@ our collect (s:str) = ((s.lines.each).replace_once "todo:" "done:").list"#;
 
 #[test]
 fn line_view_uses_grapheme_offsets_and_keeps_lf_and_last_empty_line() {
-    let src = r#"my id x = x
-my s = id "é\r\n🍎\rx\n"
+    let src = r#"my s = "é\r\n🍎\rx\n"
 std::text::str::line_count s
 std::text::str::line_count ""
 s.lines.each.list

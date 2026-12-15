@@ -357,8 +357,16 @@ impl Prelude {
             if node.children().any(|x| x.kind() == K::StringInterpolation) {
                 return Ok(None);
             }
-            let text = super::plain_string(&node).map_err(|n| unsupported(&n))?;
-            return Ok(Some(Value::Text(text)));
+            // §3.1. A literal that can be forwarded to an earlier use
+            // decodes the same escapes as an ordinary script expression.
+            let mut text = String::new();
+            for part in super::format::parts(&node).map_err(|n| unsupported(&n))? {
+                let super::message::Part::Text(chunk) = part else {
+                    return Ok(None);
+                };
+                text.push_str(&chunk);
+            }
+            return Ok(Some(Value::Text(text.into())));
         }
         Ok(self.literal(rhs)?.map(convert))
     }
