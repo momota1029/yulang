@@ -102,12 +102,14 @@ impl Driver<'_> {
         match node.kind() {
             K::UseDeclaration => {
                 let parts = super::super::declarations::glob(node)?;
+                if self.lib.already_open(&parts) {
+                    return Ok(());
+                }
                 if parts == "std::control::junction" {
                     self.load_junction()?;
                 } else if !matches!(
                     parts.as_str(),
-                    "std"
-                        | "std::control::flow"
+                    "std::control::flow"
                         | "std::text::parse"
                         | "std::control::nondet"
                         | "std::data::fold"

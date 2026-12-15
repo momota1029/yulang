@@ -20,6 +20,7 @@ use yu_syntax::{
 /// The bundled module uses exactly the same path as a supplied module.
 #[derive(Clone, Default)]
 pub struct Prelude {
+    standard_entry: bool,
     pub(super) exports: Arc<Scope>,
     pub(super) standard_junction: bool,
     pub(super) standard_nondet: bool,
@@ -88,8 +89,25 @@ impl Prelude {
         if let Some(module) = LIB.get() {
             return Ok(module);
         }
-        let module = Self::load(include_str!("../../../../../../lib/std/prelude.yu").into())?;
+        let mut module = Self::load(include_str!("../../../../../../lib/std/prelude.yu").into())?;
+        module.standard_entry = true;
         Ok(LIB.get_or_init(|| module))
+    }
+
+    // §2.4. Opening the same exports twice keeps their original keys.
+    // A supplied prelude need not have re-exported these modules.
+    pub(super) fn already_open(&self, path: &str) -> bool {
+        match path {
+            "std" => true,
+            "std::prelude" => self.standard_entry,
+            "std::control::junction" => self.standard_junction,
+            "std::control::nondet" => self.standard_nondet,
+            "std::control::flow" => self.standard_flow,
+            "std::data::fold" => self.standard_fold,
+            "std::list" => self.standard_index,
+            "std::num" => self.standard_num,
+            _ => false,
+        }
     }
 
     /// The supported module consists of public declarations and
@@ -152,6 +170,7 @@ impl Prelude {
         )
         .map_err(|_| unsupported(&root))?;
         Ok(Self {
+            standard_entry: false,
             escapes: Arc::new(Escapes::resolve(&exports, prefixes)?),
             exports: Arc::new(exports),
             standard_junction,

@@ -153,11 +153,10 @@ impl Link {
             if glob.first_child().is_some() {
                 return Err(unsupported(glob));
             }
-            if names == ["std"]
+            if lib.already_open(&names.join("::"))
                 || names == ["std", "control", "flow"]
                 || names == ["std", "control", "junction"]
                 || names == ["std", "data", "fold"]
-                || (lib.standard_nondet && names == ["std", "control", "nondet"])
             {
                 return Ok(());
             }

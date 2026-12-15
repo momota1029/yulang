@@ -190,8 +190,8 @@ impl Prelude {
         {
             if matches!(entry, Entry::Script(..)) && item.kind() == K::UseDeclaration {
                 match super::declarations::glob(&item)?.as_str() {
-                    "std" | "std::control::flow" => continue,
-                    "std::control::junction" if self.standard_junction => continue,
+                    path if self.already_open(path) => continue,
+                    "std::control::flow" => continue,
                     "std::control::junction" => return Err(unsupported(&item)),
                     _ => {}
                 }
