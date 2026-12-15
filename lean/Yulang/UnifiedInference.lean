@@ -1125,6 +1125,24 @@ private theorem constraints_exact (block : Block n Key Atom Γ s)
 
 variable [DecidableEq Key]
 
+-- One pure typing forces a single returned value. Every other typing
+-- of the same lexical binding then describes that very value.
+private theorem shared_value {a : Shape} (rhs : Expr n Key Atom Γ a)
+    {bs : List (CoreBinding n Key)} {t : CoreType n Key}
+    (first : CoreTyping bs (erase rhs) (Comp.pure (Model n Key) t))
+    {runtime : Env (Tree n Key Atom) Γ} (environment : Environment bs runtime) :
+    ∃ v, eval runtime rhs = .pure v ∧ ∀ c,
+      CoreBindingTyping (.poly (erase rhs) bs) c → TypeHolds c.1 a v := by
+  have valid := erasure_typing_sound rhs _ _ first runtime environment
+  obtain ⟨v, evaluation⟩ := empty_bound_is_pure _ valid.1
+  refine ⟨v, evaluation, ?_⟩
+  intro c checked
+  cases checked with
+  | poly typed _ =>
+    have instanceValid := erasure_typing_sound rhs _ _ typed runtime environment
+    rw [evaluation] at instanceValid
+    exact instanceValid.2
+
 private theorem block_correct (block : Block n Key Atom Γ s)
     {bs : List (CoreBinding n Key)} {c : CoreComp n Key} (typed : block.Typing bs c)
     (runtime : Env (Tree n Key Atom) Γ) (environment : Environment bs runtime) :
@@ -1136,17 +1154,9 @@ private theorem block_correct (block : Block n Key Atom Γ s)
       simp only [Block.Typing] at typed
       split at typed
       · obtain ⟨⟨_, first⟩, rest⟩ := typed
-        have valid := erasure_typing_sound rhs _ _ first runtime environment
-        obtain ⟨v, evaluation⟩ := empty_bound_is_pure _ valid.1
+        obtain ⟨v, evaluation, all⟩ := shared_value rhs first environment
         simp only [evaluation, Computation.bind]
-        apply ih rest
-        apply environment.cons
-        intro instanceType checked
-        cases checked with
-        | poly typed _ =>
-            have instanceValid := erasure_typing_sound rhs _ _ typed runtime environment
-            rw [evaluation] at instanceValid
-            exact comp_pure _ _ instanceValid.2
+        exact ih rest _ (environment.cons _ _ (fun c h => comp_pure c v (all c h)))
       · obtain ⟨a, b, first, rest, upper⟩ := typed
         apply comp_mono upper
         apply comp_bind (erasure_typing_sound rhs _ _ first runtime environment)
@@ -1188,6 +1198,88 @@ theorem specialize_exact (scheme : Scheme Key (Fin n) α) (target : CompTerm α)
   exact (Projection.propagate_exact _ ρ).trans
     (Scheme.holds_instantiate (Model n Key) (rowView n Key) ρ scheme target)
 
+/-- Reuse the propagated scheme of the definition at a value binding.
+Only the result slot is tested at the empty row. Captures stay shared.
+The caller must still establish that the scheme has an instance. -/
+def generalize {a : Shape} (ctx : SchemeEnv Key (Fin n) α) (stages : Stages)
+    (rhs : Expr n Key Atom Γ a) : Option (Scheme Key (Fin n) α) :=
+  if nonexpansive stages (erase rhs) then
+    let inferred := infer ctx (.last rhs)
+    some (specialize (inferred.rename (Option.map some)) (.pure (.var none)))
+  else none
+
+private theorem generalized_binding {a : Shape} {ctx : SchemeEnv Key (Fin n) α}
+    {stages : Stages} {rhs : Expr n Key Atom Γ a} {scheme : Scheme Key (Fin n) α}
+    (exported : generalize ctx stages rhs = some scheme)
+    {ρ : α → CoreComp n Key} {bs} (related : Related ρ ctx bs) :
+    nonexpansive stages (erase rhs) ∧ ∀ c, Instance scheme ρ c ↔
+      CoreBindingTyping (.poly (erase rhs) bs) c := by
+  unfold generalize at exported
+  split at exported
+  · rename_i eligible
+    cases Option.some.inj exported
+    refine ⟨eligible, fun c => ?_⟩
+    unfold Instance
+    erw [specialize_exact]
+    unfold Instance
+    erw [Formula.holds_rename]
+    have same : extend (m := Model n Key) (extend ρ c)
+        ((CompTerm.pure (.var (none : Option α))).eval (Model n Key) (extend ρ c)) ∘
+        Option.map some = extend ρ (Comp.pure (Model n Key) c.1) := by
+      funext i
+      cases i <;> rfl
+    rw [same, CoreBindingTyping, BindingTyping.poly_iff]
+    have eq := infer_exact ctx (.last rhs) ρ (Comp.pure (Model n Key) c.1) bs related
+    unfold Instance at eq
+    exact eq.trans ⟨fun t => ⟨t, fun _ m => m.elim⟩, And.left⟩
+  · contradiction
+
+/-- Separately inferring a generalizable definition and its client has
+exactly the instances of the whole block, even for an unused binding. -/
+theorem infer_bind_exact {a : Shape} {ctx : SchemeEnv Key (Fin n) α}
+    {stages : Stages} {rhs : Expr n Key Atom Γ a} {scheme : Scheme Key (Fin n) α}
+    (exported : generalize ctx stages rhs = some scheme)
+    (body : Block n Key Atom (a :: Γ) s) (ρ : α → CoreComp n Key) (result : CoreComp n Key)
+    (bs : List (CoreBinding n Key))
+    (related : RecursiveEffects.EnvRel (Model n Key) (rowView n Key) (signatures n Key)
+      ρ ctx bs) :
+    Instance (infer ctx (.bind stages rhs body)) ρ result ↔
+      (∃ c, Instance scheme ρ c) ∧ Instance (infer (scheme :: ctx) body) ρ result := by
+  obtain ⟨eligible, agrees⟩ := generalized_binding exported related
+  have lifted := related.cons (b := .poly (erase rhs) bs) (s := scheme)
+    (fun c => by unfold Instance at agrees; exact agrees c)
+  rw [infer_exact _ _ _ _ _ related, infer_exact _ _ _ _ _ lifted, Block.Typing]
+  simp only [eligible, ↓reduceIte]
+  refine and_congr_left fun _ => ?_
+  constructor
+  · rintro ⟨t, first⟩
+    exact ⟨Comp.pure (Model n Key) t, (agrees _).mpr (.poly first (fun _ m => m))⟩
+  · rintro ⟨c, h⟩
+    cases (agrees c).mp h with
+    | poly first _ => exact ⟨_, first⟩
+
+/-- The client environment follows from the outer environment and one
+instance of the exported scheme. The value precedes the quantifier over
+clients' instances, including their choices of latent rows. -/
+theorem EnvRel.generalizeValue {a : Shape} {ctx : SchemeEnv Key (Fin n) α}
+    {stages : Stages} {rhs : Expr n Key Atom Γ a} {scheme : Scheme Key (Fin n) α}
+    (exported : generalize ctx stages rhs = some scheme)
+    {ρ : α → CoreComp n Key} {runtime : Env (Tree n Key Atom) Γ}
+    (inputs : EnvRel ctx ρ runtime) (inhabited : ∃ c, Instance scheme ρ c) :
+    ∃ v, eval runtime rhs = .pure v ∧
+      (∀ c, Instance scheme ρ c → TypeHolds c.1 a v) ∧
+      EnvRel (scheme :: ctx) ρ (Env.cons (.pure v) runtime) := by
+  obtain ⟨bs, related, environment⟩ := inputs
+  obtain ⟨_, agrees⟩ := generalized_binding exported related
+  obtain ⟨c, h⟩ := inhabited
+  cases (agrees c).mp h with
+  | poly first _ =>
+    obtain ⟨v, ev, all⟩ := shared_value rhs first environment
+    refine ⟨v, ev, fun t m => all t ((agrees t).mp m), .poly (erase rhs) bs :: bs, ?_, ?_⟩
+    · unfold Instance at agrees
+      exact related.cons agrees
+    · exact environment.cons _ _ (fun t m => comp_pure _ _ (all t m))
+
 /-- Open resolved blocks, all instances and all finite observations.
 Payload and answer have the single atomic carrier of OperationalTyping.
 This is soundness of the constraints. Satisfiability and preservation
@@ -1212,6 +1304,32 @@ theorem sound (ctx : SchemeEnv Key (Fin n) α) (block : Block n Key Atom Γ s)
       | pure v => exact h.2
       | request mark payload resume =>
           exact ⟨h.1.1, fun answer => ih (resume answer) ⟨h.1.2 answer, h.2 answer⟩⟩
+
+/-- Derive safety from the two separate inference results. No safety
+or environment premise for the definition is supplied by its client. -/
+theorem sound_bind {a : Shape} {ctx : SchemeEnv Key (Fin n) α}
+    {stages : Stages} {rhs : Expr n Key Atom Γ a} {scheme : Scheme Key (Fin n) α}
+    (exported : generalize ctx stages rhs = some scheme)
+    (body : Block n Key Atom (a :: Γ) s) (ρ : α → CoreComp n Key) (result : CoreComp n Key)
+    (runtime : Env (Tree n Key Atom) Γ) (depth : Nat)
+    (inhabited : ∃ c, Instance scheme ρ c)
+    (client : Instance (infer (scheme :: ctx) body) ρ result)
+    (inputs : EnvRel ctx ρ runtime) :
+    SafePrefix result depth (eval runtime (code (.bind stages rhs body))) := by
+  obtain ⟨v, evaluation, _, extended⟩ := EnvRel.generalizeValue exported inputs inhabited
+  simp only [code, eval, evaluation, Computation.bind]
+  exact sound _ body ρ result _ depth client extended
+
+/-- A closed definition and client require only scheme instances. -/
+theorem sound_bind_closed {a : Shape} {stages : Stages} {rhs : Expr n Key Atom [] a}
+    {scheme : Scheme Key (Fin n) Empty}
+    (exported : generalize [] stages rhs = some scheme)
+    (body : Block n Key Atom [a] s) (result : CoreComp n Key) (depth : Nat)
+    (inhabited : ∃ c, Instance scheme Empty.elim c)
+    (client : Instance (infer [scheme] body) Empty.elim result) :
+    SafePrefix result depth (eval Env.nil (code (.bind stages rhs body))) :=
+  sound_bind exported body Empty.elim result Env.nil depth inhabited client
+    ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
 
 -- The same arrow result does not justify crossing a default or a body.
 example : nonexpansive (.apply (.head [true, true]) (.head []))
@@ -1285,6 +1403,33 @@ private def pureUnit (block : Block n Nat Unit [] .atom) : Option Bool :=
 #guard pureUnit (.last (caught (n := 1) 0 (.protect 0 allowAll))) == some true
 #guard pureUnit (.last (caught (n := 1) 0 (.protect 0 allowNone))) == some false
 #guard pureUnit (.last (caught (n := 1) 0 (.release 0 allowNone))) == some false
+
+-- Infer the partial before seeing any client. The same exported
+-- scheme serves both a pure and an effectful argument.
+private def partialScheme (flags : List Bool) : Option (Scheme Nat (Fin 1) Empty) :=
+  generalize (Γ := []) [] (.apply (.head flags) (.head []))
+    (.app (.lam (.pure .atom) (.lam (.pure .atom) (.var .here))) (.lit ()))
+
+private def separateUses (first : Expr 1 Nat Unit [.arrow .atom .atom] .atom) : Option Bool :=
+  match partialScheme [true, true] with
+  | none => none
+  | some scheme =>
+    let client := infer [scheme] (.last
+      (.fst (.pair (.app (.var .here) first) (.app (.var .here) (.lit ())))))
+    match specialize client (.pure (.base .unit)) with
+    | .top => some true
+    | .bot => some false
+    | _ => none
+
+#guard (partialScheme [true]).isNone
+#guard match partialScheme [true, true] with
+  | none => false
+  | some scheme =>
+    match specialize scheme (.pure (.arrow (.base .unit) .empty (.base .unit) .empty)) with
+    | .top => true
+    | _ => false
+#guard separateUses (.request 0 (.lit ())) == some false
+#guard separateUses (.lit ()) == some true
 
 -- Both the positive and negative examples require eliminating the same
 -- local slot. A residual on the right contributes a non-capture test.
