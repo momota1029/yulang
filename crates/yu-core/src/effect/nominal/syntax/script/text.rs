@@ -11,7 +11,7 @@ pub(super) struct Modules {
     loaded: HashMap<&'static str, Node>,
     console: Option<ConsoleScope>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
-    private: HashMap<String, Node>,
+    structures: HashMap<String, (Node, bool)>,
 }
 
 struct ConsoleScope {
@@ -54,16 +54,20 @@ impl Modules {
     }
 
     pub fn visible(&self, owner: &str, site: &Node) -> bool {
-        self.private
+        self.structures
             .get(owner)
-            .is_none_or(|root| site.ancestors().last().as_ref() == Some(root))
+            .is_none_or(|(root, public)| *public || site.ancestors().last().as_ref() == Some(root))
     }
 
     pub fn annotation<'a>(&'a self, name: &'a str, ty: &Node) -> &'a str {
-        self.private
-            .keys()
-            .find(|key| key.rsplit("::").next() == Some(name) && self.visible(key, ty))
-            .map_or(name, String::as_str)
+        self.structures
+            .iter()
+            .find_map(|(key, (root, _))| {
+                (key.rsplit("::").next() == Some(name)
+                    && ty.ancestors().last().as_ref() == Some(root))
+                .then_some(key.as_str())
+            })
+            .unwrap_or(name)
     }
 }
 
@@ -71,7 +75,6 @@ pub(super) const CONSOLE: &str = "std::io::console";
 pub(super) const STRINGS: &str = "std::text::str";
 pub(super) const LIST: &str = "std::data::list";
 pub(super) const RESULT: &str = "std::data::result";
-const CONFIG: &str = "std::text::config";
 
 // Infer the actual Yulang wrappers in the defining environment. Only
 // schemes cross images. A missing scheme still reserves its method
@@ -213,14 +216,19 @@ impl Driver<'_> {
                         }
                         ty = format!("{path}::{ty}");
                         self.structure(&inner, ty.clone())?;
-                        self.bundled.private.insert(ty.clone(), root.clone());
+                        self.bundled
+                            .structures
+                            .insert(ty.clone(), (root.clone(), false));
                     }
                     for stmt in members {
                         self.method(&one(&stmt, K::BindingStatement)?, &ty)?;
                     }
                 }
                 K::StructDeclaration => {
-                    self.structure(&item, format!("{path}::{}", identifier(&item)?))?
+                    let key = format!("{path}::{}", identifier(&item)?);
+                    self.structure(&item, key.clone())?;
+                    let public = tokens(&item).any(|t| t.kind() == K::PubKw);
+                    self.bundled.structures.insert(key, (root.clone(), public));
                 }
                 _ => return Err(unsupported(&item)),
             }
@@ -228,38 +236,13 @@ impl Driver<'_> {
         Ok(())
     }
 
-    pub(super) fn text_path(
-        &mut self,
-        env: &mut Env,
-        rest: &mut &[Node],
-        site: &Node,
-    ) -> Check<Data> {
-        let [text, module, item, args @ ..] = *rest else {
-            return Err(unsupported(site));
-        };
-        if [text, module, item].iter().any(|x| x.kind() != K::PathTail)
-            || identifier(text)? != "text"
-        {
-            return Err(unsupported(site));
+    pub(super) fn library_structure(&self, owner: &str, name: &str, site: &Node) -> Option<String> {
+        if self.bundled.structures.is_empty() {
+            return None;
         }
-        let (path, source) = match identifier(module)?.as_str() {
-            "str" => (STRINGS, Module::Strings),
-            "config" => (CONFIG, Module::Config),
-            _ => return Err(error(module, Cause::Unknown(identifier(module)?))),
-        };
-        self.load_module(path, source)?;
-        let name = identifier(item)?;
-        let key = format!("{path}::{name}");
-        *rest = args;
-        if self.shapes.contains_key(&key) && self.bundled.visible(&key, site) {
-            let arg = self.argument(env, rest, site)?;
-            self.construct(key, arg, site)
-        } else {
-            self.bundled
-                .qualified(path, &name)
-                .cloned()
-                .ok_or_else(|| error(item, Cause::Unknown(name)))
-        }
+        let key = format!("{owner}::{name}");
+        (self.bundled.structures.contains_key(&key) && self.bundled.visible(&key, site))
+            .then_some(key)
     }
 
     pub(super) fn companion<'a>(&mut self, value: &'a Data) -> Check<Option<&'a str>> {
@@ -267,6 +250,10 @@ impl Driver<'_> {
             if matches!(value, Data::Sequence(_) | Data::Columns(_)) {
                 self.load_library(LIST)?;
                 return Ok(Some("list"));
+            }
+            if self.matches_type(value, "opt") {
+                self.load_module("std::data::opt", Module::Opt)?;
+                return Ok(Some("opt"));
             }
             if !matches!(value, Data::Symbol(_, None)) && self.matches_type(value, "result") {
                 self.load_library(RESULT)?;

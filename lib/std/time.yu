@@ -1,0 +1,36 @@
+pub struct instant { epoch_nanos: int } with:
+    pub x.eq (y: instant) = x.epoch_nanos == y.epoch_nanos
+    pub x.lt (y: instant) = x.epoch_nanos < y.epoch_nanos
+    pub x.gt (y: instant) = x.epoch_nanos > y.epoch_nanos
+    pub x.debug = "instant { epoch_nanos: " + x.epoch_nanos.show + " }"
+
+pub struct duration { nanos: int } with:
+    pub x.add y = std::time::duration_add x y
+    pub x.sub y = std::time::duration_sub x y
+    pub x.eq (y: duration) = x.nanos == y.nanos
+    pub x.lt (y: duration) = x.nanos < y.nanos
+    pub x.gt (y: duration) = x.nanos > y.nanos
+    pub x.debug = "duration { nanos: " + x.nanos.show + " }"
+
+pub instant_add(t: instant, delta: duration): instant =
+    std::time::instant { epoch_nanos: t.epoch_nanos + delta.nanos }
+
+pub instant_sub(t: instant, delta: duration): instant =
+    std::time::instant { epoch_nanos: t.epoch_nanos - delta.nanos }
+
+pub instant_since(later: instant, earlier: instant): duration =
+    std::time::duration { nanos: later.epoch_nanos - earlier.epoch_nanos }
+
+pub duration_add(x: duration, y: duration): duration =
+    std::time::duration { nanos: x.nanos + y.nanos }
+
+pub duration_sub(x: duration, y: duration): duration =
+    std::time::duration { nanos: x.nanos - y.nanos }
+
+pub nanos(count: int) = std::time::duration { nanos: count }
+pub micros(count: int) = std::time::nanos (count * 1000)
+pub millis(count: int) = std::time::micros (count * 1000)
+pub secs(count: int) = std::time::millis (count * 1000)
+pub mins(count: int) = std::time::secs (count * 60)
+pub hours(count: int) = std::time::mins (count * 60)
+pub days(count: int) = std::time::hours (count * 24)

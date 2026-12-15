@@ -516,3 +516,23 @@ my stop xs = sub::sub:
         ["([2, 3, 4], [2, 3, 4, 5], [3, 4], [3, 4, 5], [0, 1, 2], [0, 1], 0, 8, 9)"]
     );
 }
+
+#[test]
+fn public_library_structures_retain_their_owner_and_operator_methods() {
+    let src = r#"struct duration { nanos: int }
+my t = std::time::instant { epoch_nanos: 42 }
+my dt = std::time::hours 1 + std::time::mins 2 + std::time::micros 3
+my later = std::time::instant_add t dt
+((std::time::instant_since later t).nanos, t < later, (dt - std::time::mins 2).nanos, (std::data::opt::opt::just t).debug)"#;
+    assert_eq!(
+        run(src),
+        [r#"(3720000003000, true, 3600000003000, "just instant { epoch_nanos: 42 }")"#]
+    );
+    assert!(
+        compile(
+            "struct duration { nanos: int }\nmy d=duration {nanos:3}\n(std::time::days 1 + d).nanos"
+        )
+        .is_err()
+    );
+    assert!(compile("std::time::instant {epoch_nanos:1} < std::time::duration {nanos:2}").is_err());
+}

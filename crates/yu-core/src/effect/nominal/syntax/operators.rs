@@ -19,6 +19,24 @@ pub(super) enum Infix {
     Other,
 }
 
+const FORWARDS: &[(&str, Infix)] = &[
+    ("add", Infix::Add),
+    ("sub", Infix::Sub),
+    ("mul", Infix::Mul),
+    ("div", Infix::Div),
+    ("eq", Infix::Eq),
+    ("lt", Infix::Less),
+    ("gt", Infix::Greater),
+];
+
+impl Infix {
+    pub(super) fn method(self) -> Option<&'static str> {
+        FORWARDS
+            .iter()
+            .find_map(|&(name, op)| (op == self).then_some(name))
+    }
+}
+
 pub(super) fn load(
     table: &mut HashMap<String, Infix>,
     prefixes: &mut Vec<(String, Node, Node)>,
@@ -167,18 +185,11 @@ pub(super) fn load(
             if x == y || identifier(&recv)? != x || identifier(&arg)? != y {
                 return Err(unsupported(&body));
             }
-            let op = match identifier(&field)?.as_str() {
-                "add" => Infix::Add,
-                "sub" => Infix::Sub,
-                "mul" => Infix::Mul,
-                "div" => Infix::Div,
-                "eq" => Infix::Eq,
-                "lt" => Infix::Less,
-                "gt" => Infix::Greater,
-                // An unrelated forwarded method still declares a valid fixity.
-                // Check scalar support at the operator use, keeping duplicate checks here.
-                _ => Infix::Other,
-            };
+            let field = identifier(&field)?;
+            let op = FORWARDS
+                .iter()
+                .find_map(|&(name, op)| (field == name).then_some(op))
+                .unwrap_or(Infix::Other);
             if table.insert(symbol.text().into(), op).is_some() {
                 return Err(unsupported(header));
             }

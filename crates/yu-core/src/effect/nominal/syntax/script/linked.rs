@@ -19,6 +19,13 @@ pub(super) fn member(
         owner.push_str(&identifier(&leaf)?);
         leaf = tail;
     }
+    // The standard enum companions have one identity under both their
+    // original definition path and the prelude re-export (§8.5).
+    match owner.as_str() {
+        "std::data::opt::opt" => owner = "opt".into(),
+        "std::data::result::result" => owner = "result".into(),
+        _ => (),
+    }
     Ok((owner, leaf))
 }
 

@@ -686,10 +686,6 @@ impl Driver<'_> {
         Data::Scalar(ty, self.push(expr, Event::Private))
     }
 
-    fn at(&self, env: &Env) -> Option<super::modules::At<'_>> {
-        Some(self.link?.at(env.position?))
-    }
-
     fn locate(&self, site: &Node, d: Diagnostic) -> Diagnostic {
         match self.link {
             Some(l) => l.locate(site, d),

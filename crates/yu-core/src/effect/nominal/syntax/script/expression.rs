@@ -213,6 +213,13 @@ impl Driver<'_> {
             Group::Binary(op, a, b) => {
                 let l = self.group(env, *a, site)?;
                 let r = self.group(env, *b, site)?;
+                if let Data::Record(Some(name), _) = &l
+                    && let Some(key) = op.method()
+                    && let Some(f) = self.methods.get(&(name.clone(), key.into())).cloned()
+                {
+                    let method = self.receiver(env, f, l, site)?;
+                    return self.supply(env, method, r, site);
+                }
                 self.binary(l, op, r, site)
             }
             Group::Projection(op, arg) => {
@@ -408,12 +415,6 @@ impl Driver<'_> {
         {
             let name = identifier(first)?;
             if rest[0].kind() == K::PathTail
-                && name == "std"
-                && identifier(&rest[0])? == "text"
-                && !self.at(env).is_some_and(|at| at.has_module(&name))
-            {
-                self.text_path(env, &mut rest, site)?
-            } else if rest[0].kind() == K::PathTail
                 && let Some(at) = self.module_path(env.position, &name)
             {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
@@ -432,7 +433,10 @@ impl Driver<'_> {
                 let path = identifier(&leaf)?;
                 rest = &rest[n..];
                 self.load_library(&name)?;
-                if let Some(value) = self.bundled.qualified(&name, &path) {
+                if let Some(key) = self.library_structure(&name, &path, site) {
+                    let arg = self.argument(env, &mut rest, site)?;
+                    self.construct(key, arg, site)?
+                } else if let Some(value) = self.bundled.qualified(&name, &path) {
                     value.clone()
                 } else if name == "builtin" && path == "length" {
                     let xs = self.argument(env, &mut rest, site)?;
@@ -494,6 +498,8 @@ impl Driver<'_> {
                     let (binder, body, used) = labels::receiver(rest)?;
                     rest = &rest[used..];
                     self.sub(env, mark.clone(), binder, &body)?
+                } else if super::super::prelude::Module::values(&name).is_some() {
+                    return Err(error(&leaf, Cause::Unknown(path)));
                 } else if n > 1 {
                     return Err(unsupported(&leaf));
                 } else {
@@ -610,6 +616,7 @@ impl Driver<'_> {
             Arithmetic(Arithmetic),
             Throw,
             Show,
+            Debug,
         }
         // A polymorphic body selected Display before its receiver was
         // specialized. A field of a later actual cannot replace that role.
@@ -662,6 +669,18 @@ impl Driver<'_> {
             )
         {
             Some(Member::Throw)
+        } else if key == "debug"
+            && self.lib.standard_entry
+            && matches!(
+                &v,
+                Data::Scalar(..)
+                    | Data::Inferred(..)
+                    | Data::Tuple(_)
+                    | Data::Sequence(_)
+                    | Data::Columns(_)
+            )
+        {
+            Some(Member::Debug)
         } else if key == "show" {
             Some(Member::Show)
         } else if let Some(f) = self.methods.get(&(String::new(), key.clone())) {
@@ -708,8 +727,8 @@ impl Driver<'_> {
             }
             Member::Attached => Ok(Data::Keyed(Rc::new(v), Some(t.clone()))),
             Member::Throw => self.throw_error(env, v, t),
-            Member::Show => {
-                let display = self.render(&v, t, false)?;
+            Member::Show | Member::Debug => {
+                let display = self.render(&v, t, key == "debug")?;
                 Ok(self.store(Base::Str, display))
             }
         }
