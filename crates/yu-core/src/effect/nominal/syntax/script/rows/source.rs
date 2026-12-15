@@ -579,7 +579,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let missing = self
                         .d
                         .locate(site, error(site, Cause::Unknown(name.into())));
-                    if self.position.is_some() {
+                    if self.position.is_some() && self.d.link.is_some_and(|l| !l.flat) {
                         self.schedule.invalid = Some(missing);
                     } else {
                         self.schedule.missing.get_or_insert(missing);
@@ -1140,7 +1140,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let head = parts.next()?;
         if head.kind() == K::NullfixOperatorUse {
             let name = identifier(&head).ok()?;
-            if self.params.contains_key(&name) || self.d.globals.get(&name).is_some() {
+            if self.params.contains_key(&name)
+                || self
+                    .d
+                    .global_at(self.position, &name, &head)
+                    .ok()?
+                    .is_some()
+            {
                 let f = self.name(&name, &head, now)?;
                 return self.arguments(f, parts, now);
             }
@@ -1170,7 +1176,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 && self.marker.as_ref().is_none_or(|(m, _)| m != &head)
             {
                 if let Some(mark) = self.d.lib.escapes.handlers.get(&name)
-                    && self.d.globals.get(&name).is_none()
+                    && self
+                        .d
+                        .global_at(self.position, &name, &head)
+                        .ok()?
+                        .is_none()
                 {
                     return self.sub((mark.parent, mark.op), parts, now);
                 }

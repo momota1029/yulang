@@ -232,7 +232,7 @@ impl Driver<'_> {
         Ok(())
     }
 
-    fn statement(&mut self, env: &mut Env, node: &Node) -> Check<()> {
+    pub(super) fn statement(&mut self, env: &mut Env, node: &Node) -> Check<()> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         let pat = one(&head, K::Pattern)?;
         if pat

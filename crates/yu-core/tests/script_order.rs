@@ -258,3 +258,20 @@ fn result_parameters_follow_declaration_order_in_both_compilers() {
         }
     }
 }
+
+#[test]
+fn higher_order_headers_share_the_lexical_order_of_their_callers() {
+    let src = "my result = apply plus n
+my n = 2
+my apply f x = f x
+my base = result + 2
+my plus i = i + 1
+my add i = base + i
+my base = base + 5
+apply add base";
+    assert_eq!(run(src).0, ["15"]);
+    let bad = "my apply f x = f x\nmy f x = g x\nmy g x = x+base\napply f 0\nmy base = 40+2";
+    let err = compile(bad).err().unwrap();
+    assert_eq!(err.cause, Cause::BeforeInitialization("base".into()));
+    assert_eq!(&bad[err.range], "base");
+}

@@ -191,7 +191,7 @@ impl Driver<'_> {
                     && let name = identifier(head)?
                     && let Some(mark) = self.lib.escapes.handlers.get(&name)
                     && env.get(&name).is_none()
-                    && self.globals.get(&name).is_none()
+                    && self.lookup_global(env, &name, head)?.is_none()
                 {
                     return self
                         .handle(env, mark.clone(), None, site, |d, e| d.group(e, *arg, site));
@@ -403,7 +403,7 @@ impl Driver<'_> {
         if first.kind() == K::NullfixOperatorUse
             && let Some(op) = tokens(first).next()
             && env.get(op.text()).is_none()
-            && self.globals.get(op.text()).is_none()
+            && self.lookup_global(env, op.text(), first)?.is_none()
         {
             let label = if rest.is_empty() {
                 if env.loop_label.is_none()
@@ -540,7 +540,7 @@ impl Driver<'_> {
                 }
             } else if let Some(mark) = self.lib.escapes.handlers.get(&name)
                 && env.get(&name).is_none()
-                && self.globals.get(&name).is_none()
+                && self.lookup_global(env, &name, first)?.is_none()
                 && matches!(
                     rest[0].kind(),
                     K::MlArgument | K::CallTail | K::ColonApplicationTail

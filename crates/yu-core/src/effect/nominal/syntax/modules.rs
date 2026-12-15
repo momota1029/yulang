@@ -16,6 +16,8 @@ pub(super) use imports::{Imports, operation_exports};
 pub(super) struct Link {
     pub libraries: std::collections::BTreeSet<&'static str>,
     items: Vec<Node>,
+    // Single-file scripts can destructure multiple values at one position.
+    pub flat: bool,
     // Type headers have no initialization position. Keep them separate
     // so that linked value and action indices never move.
     pub headers: Vec<Node>,
@@ -67,6 +69,32 @@ pub(super) fn needs_link(node: Node) -> bool {
 }
 
 impl Link {
+    // §2.1. Imports are already resolved by the script loader. Reuse
+    // module lookup for local forward references and lexical shadowing.
+    pub fn file_scope(items: &[Node]) -> Result<Self, Diagnostic> {
+        let mut frame = Scope::default();
+        for (position, item) in items.iter().enumerate() {
+            if item.kind() != K::BindingStatement {
+                continue;
+            }
+            let head = item.first_child().ok_or_else(|| unsupported(item))?;
+            let pattern = one(&head, K::Pattern)?;
+            for mut name in super::binders::names(&pattern)? {
+                if name.starts_with('&') {
+                    name.replace_range(..1, "$");
+                }
+                frame.local.entry(name).or_default().push(position);
+            }
+        }
+        Ok(Self {
+            items: items.to_vec(),
+            flat: true,
+            owners: vec![0; items.len()],
+            scopes: vec![frame],
+            ..Self::default()
+        })
+    }
+
     pub fn collect(
         lib: &Prelude,
         root: &Node,
@@ -124,6 +152,56 @@ impl Link {
                 .map(|(_, f)| f.clone());
         }
         d
+    }
+
+    // A companion body can fall between two initializer positions.
+    // Its lexical predecessor is not the binding being initialized.
+    pub fn value_key(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        site: &Node,
+        prebound: bool,
+    ) -> Result<Option<String>, Diagnostic> {
+        if !self.flat {
+            return position.map_or(Ok(None), |i| self.at(i).lookup(name, site));
+        }
+        if position.is_none()
+            && self.items.first().and_then(Node::parent) != site.ancestors().last()
+        {
+            return Ok(None);
+        }
+        let Some(ids) = self.scopes[0].local.get(name) else {
+            return Ok(None);
+        };
+        let k = match position {
+            Some(i) => ids.partition_point(|&id| id <= i),
+            None => ids.partition_point(|&id| {
+                self.items[id].text_range().start() <= site.text_range().start()
+            }),
+        };
+        Ok(self.local_key(ids, k, position, name, prebound))
+    }
+
+    fn local_key(
+        &self,
+        ids: &[usize],
+        k: usize,
+        current: Option<usize>,
+        name: &str,
+        prebound: bool,
+    ) -> Option<String> {
+        // A definition shadows an existing binding from its declaration.
+        // With no predecessor the first declaration is visible forward.
+        if k == 0 && prebound {
+            return None;
+        }
+        let mut id = ids[k.saturating_sub(1)];
+        if Some(id) == current && !function(&self.items[id]) {
+            // A value does not bind its own RHS.
+            id = ids[k.checked_sub(2)?];
+        }
+        Some(self.at(id).binding_key(name))
     }
 
     pub fn at(&self, position: usize) -> At<'_> {
@@ -247,21 +325,26 @@ impl At<'_> {
         Some(path.join("::"))
     }
 
+    pub fn binding_key(self, name: &str) -> String {
+        if self.link.flat {
+            format!("@{}:{name}", self.position)
+        } else {
+            self.key()
+        }
+    }
+
     pub fn lookup(self, name: &str, site: &Node) -> Result<Option<String>, Diagnostic> {
         let mut scope = Some(self.link.owners[self.position]);
         while let Some(i) = scope {
             let frame = &self.link.scopes[i];
             if let Some(ids) = frame.local.get(name) {
                 let k = ids.partition_point(|&id| id <= self.position);
-                let id = ids[k.saturating_sub(1)];
-                if id != self.position || function(&self.link.items[id]) {
-                    return Ok(Some(self.link.at(id).key()));
+                if let Some(key) = self
+                    .link
+                    .local_key(ids, k, Some(self.position), name, false)
+                {
+                    return Ok(Some(key));
                 }
-                if k > 1 {
-                    return Ok(Some(self.link.at(ids[k - 2]).key()));
-                }
-                // A value does not bind its own RHS. Continue looking
-                // through explicit imports, globs and lexical parents.
             }
             if let Some(key) = frame.imports.lookup(name, site)? {
                 return Ok(Some(key.to_owned()));

@@ -405,6 +405,14 @@ impl Prelude {
                 _ => statements.push(item),
             }
         }
+        let file_scope;
+        let scope = if let Some(link) = &link {
+            link
+        } else {
+            file_scope = super::modules::Link::file_scope(&statements)?;
+            &file_scope
+        };
+        d.link = Some(scope);
         if link.is_none() && d.bundled.imports.has_named() {
             for item in statements
                 .iter()
@@ -435,17 +443,16 @@ impl Prelude {
             d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
         }
         let mut group = Vec::new();
-        let mut open = Vec::new();
         let mut public = Vec::new();
         let inspect = report.is_some();
-        let mut headers = d.linked_headers(&statements)?;
+        let mut headers = d.linked_headers(scope, &statements)?;
         let mut deferred = Vec::new();
         let mut initialized = false;
         for (i, item) in statements.into_iter().enumerate() {
             if item.kind() == K::ActDeclaration {
                 continue;
             }
-            let position = d.link.map(|_| i);
+            let position = Some(i);
             if let Some((label, value)) = headers.get_mut(i).and_then(Option::take) {
                 if let Some(f) = value.row_definition()
                     && f.inferred.get().is_none()
@@ -462,37 +469,6 @@ impl Prelude {
                 }
                 continue;
             }
-            // Install consecutive function headers before checking their
-            // bodies. A value initializer still sees its original scope.
-            if item.kind() == K::BindingStatement && super::modules::function(&item) {
-                let (name, value) = d.binding(&mut Env::at(position), &item, None)?;
-                let label = exports::public_name(&item, &name, None);
-                let key = name;
-                if d.globals.get(&key).is_some() {
-                    d.infer_before_initializers(&mut open, &mut deferred)?;
-                    d.define_group(&mut group)?;
-                }
-                // Private handlers participate in the same SCC as their
-                // callers. Only the public interface depends on the label.
-                if key != "_"
-                    && let Some(f) = value.row_definition()
-                {
-                    open.push(f.clone());
-                }
-                if let Data::Function(f) = &value
-                    && f.scheme.is_some()
-                {
-                    group.push(f.clone());
-                }
-                if key != "_" {
-                    if let Some(label) = label {
-                        public.push((label, value.clone()));
-                    }
-                    d.globals.insert(key, value);
-                }
-                continue;
-            }
-            d.infer_before_initializers(&mut open, &mut deferred)?;
             d.define_group(&mut group)?;
             d.check_root(&item, position)
                 .map_err(|e| d.locate(&item, e))?;
@@ -511,29 +487,23 @@ impl Prelude {
                         .map_err(|e| d.locate(&item, e))?;
                     d.push(text, Event::Root);
                 }
-            } else if let Some(link) = d.link {
-                let (name, value) = d
-                    .binding(&mut Env::at(position), &item, None)
-                    .map_err(|e| link.locate(&item, e))?;
+            } else if item.kind() == K::BindingStatement {
+                let mut env = Env::at(position);
+                d.statement(&mut env, &item)
+                    .map_err(|e| scope.locate(&item, e))?;
                 initialized = true;
-                if let Some(label) = exports::public_name(&item, &name, Some(link.at(i))) {
-                    public.push((label, value.clone()));
+                let at = scope.at(i);
+                let mut bindings = env.names.into_iter().collect::<Vec<_>>();
+                bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+                for (name, value) in bindings {
+                    if let Some(label) = exports::public_name(&item, &name, Some(at)) {
+                        public.push((label, value.clone()));
+                    }
+                    d.globals.insert(at.binding_key(&name), value);
                 }
-                d.globals.insert(link.at(i).key(), value);
             } else {
                 d.declare(&item)?;
-                if exports::public(&item) {
-                    exports::snapshot(&item, &d.globals, &mut public);
-                }
             }
-        }
-        if link.is_none() && !deferred.is_empty() {
-            // A deferred component can have callers after the last
-            // initializer. Resolve the remaining dependency graph once.
-            deferred.append(&mut open);
-            d.infer_rows(&mut deferred)?;
-        } else {
-            d.infer_rows(&mut open)?;
         }
         d.define_group(&mut group)?;
         if initialized {
@@ -764,8 +734,9 @@ impl Driver<'_> {
         if let Some(value) = self.bundled.local(name, site) {
             return Ok(Some(value));
         }
-        if let Some(at) = position.and_then(|p| self.link.map(|l| l.at(p)))
-            && let Some(key) = at.lookup(name, site)?
+        if let Some(link) = self.link
+            && let Some(key) =
+                link.value_key(position, name, site, self.globals.get(name).is_some())?
         {
             return self
                 .globals

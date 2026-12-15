@@ -42,7 +42,8 @@ impl Driver<'_> {
         name: &str,
     ) -> Option<modules::At<'_>> {
         let at = self.link?.at(position?);
-        if name == "builtin"
+        if at.link.flat
+            || name == "builtin"
             || !at.has_module(name) && (self.implicit_namespace(name) || name == "std")
         {
             return None;
@@ -50,10 +51,11 @@ impl Driver<'_> {
         Some(at)
     }
 
-    pub(super) fn linked_headers(&mut self, items: &[Node]) -> Check<Headers> {
-        let Some(link) = self.link else {
-            return Ok(Vec::new());
-        };
+    pub(super) fn linked_headers(
+        &mut self,
+        link: &modules::Link,
+        items: &[Node],
+    ) -> Check<Headers> {
         let mut headers = Vec::with_capacity(items.len());
         let mut open = Vec::new();
         for (i, item) in items.iter().enumerate() {
@@ -78,7 +80,7 @@ impl Driver<'_> {
             if let Some(f) = value.row_definition() {
                 open.push(f.clone());
             }
-            self.globals.insert(at.key(), value.clone());
+            self.globals.insert(at.binding_key(&name), value.clone());
             headers.push(Some((label, value)));
         }
         self.infer_rows(&mut open)?;

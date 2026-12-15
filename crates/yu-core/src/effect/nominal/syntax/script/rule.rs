@@ -87,7 +87,10 @@ impl Driver<'_> {
             let name = tokens(node).next().ok_or_else(|| unsupported(node))?;
             match name.text() {
                 ".." => Atom::Rest,
-                "word" if env.get("word").is_none() && self.globals.get("word").is_none() => {
+                "word"
+                    if env.get("word").is_none()
+                        && self.lookup_global(env, "word", node)?.is_none() =>
+                {
                     Atom::Word
                 }
                 key => {
