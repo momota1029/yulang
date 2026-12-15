@@ -145,3 +145,33 @@ pair:
     assert_eq!(run(shots).unwrap(), [r#"("reset!a", "reset!ab")"#]);
     assert_eq!(fs::read_to_string(file).unwrap(), "reset!ab");
 }
+
+#[test]
+fn text_keeps_the_file_row_and_read_exits_before_writeback() {
+    let lib = Prelude::standard().unwrap();
+    let (_, types) = lib
+        .inspect_script("pub doc x = std::io::file::text x".into())
+        .unwrap();
+    assert_eq!(
+        types[0].1.as_deref(),
+        Some("std::text::path::path -> [file, std::io::file::io_err] ref '[file] str")
+    );
+    let edit = r#"my edit() = (\&text ->
+    my before = $text
+    &text = before + "!"
+    (before, $text)
+) (std::io::file::text p)
+my mock backing writes (x: [_] _) = catch x:
+    std::io::file::file::ambient_touch path, k -> mock backing writes: k (result::ok ())
+    std::io::file::file::ambient_get path, k -> mock backing writes: k backing
+    std::io::file::file::ambient_set (path, text), k -> mock text (writes + 1): k ()
+    value -> (value, backing, writes)
+mock "start" 0: edit()"#;
+    let image = lib.compile_script(format!("{PATH}{edit}").into()).unwrap();
+    assert_eq!(
+        image
+            .run_with_host(&mut Vec::new(), 1000, Host::Unsupported)
+            .unwrap(),
+        [r#"(("start", "start!"), "start!", 1)"#]
+    );
+}

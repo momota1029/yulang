@@ -47,3 +47,13 @@ pub text_with(path: std::text::path::path, f) =
     my (result, final) = f initial
     std::io::file::write_text path final
     result
+
+pub text(path: std::text::path::path) =
+    case std::io::file::file::ambient_touch path:
+        result::ok _ -> ref {
+            run: \f ->
+                my current = std::io::file::file::ambient_get path
+                my next = f current
+                std::io::file::file::ambient_set (path, next)
+        }
+        result::err failure -> failure.throw
