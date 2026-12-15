@@ -111,6 +111,7 @@ import Yulang.QualifiedCall
 import Yulang.MemberCalls
 import Yulang.DictionaryTraversal
 import Yulang.LoadedDictionaries
+import Yulang.FileDiscovery
 import Yulang.ClosedReceivers
 import Yulang.AssociatedOutputs
 import Yulang.MethodArguments

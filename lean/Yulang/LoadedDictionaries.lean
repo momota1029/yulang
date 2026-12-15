@@ -100,12 +100,12 @@ theorem order_independent {other : List File} {steps : List (File × File)}
     simp only [decide_eq_decide, (exact_files imports root a).1, (exact_files imports root b).1]
   simp only [restrict, same]
 
-theorem sound [DecidableEq Key] (δ : Decls n Key Atom) (p : OperationPackets.Protocol Key Atom α)
+theorem sound_of_exact [DecidableEq Key] (δ : Decls n Key Atom) (p : OperationPackets.Protocol Key Atom α)
     (Γ : List FieldInference.Layout) (ctx : RecursiveExecution.Ctx n Key (Nat ⊕ α))
     (src : Source n Key Atom) (out : Artifact δ Γ α)
     (c : InfiniteOperationalCorrespondence.CoreComp n Key)
     (env : OperationalTyping.Env (PartialEvaluation.Result n Key Atom) (FieldInference.shapes Γ))
-    (depth : Nat) (loaded : check imports root trace = some files)
+    (depth : Nat) (loaded : ∀ f, f ∈ files ↔ Loaded imports root f)
     (valid : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)
     (typed : Instance δ (scheme δ Γ out) (restrict owner σ files) c)
     (inputs : EnvRel δ p Γ ctx (restrict owner σ files) env) :
@@ -122,6 +122,22 @@ theorem sound [DecidableEq Key] (δ : Decls n Key Atom) (p : OperationPackets.Pr
   obtain ⟨entry,h,rfl⟩ := List.mem_map.mp member
   have allowed := (List.mem_filter.mp h).2
   simp only [restrict, Bool.and_eq_true, decide_eq_true_eq] at allowed
-  exact ⟨_, unique, (exact_files imports root loaded).1 _ |>.mp allowed.1, allowed.2⟩
+  exact ⟨_, unique, (loaded _).mp allowed.1, allowed.2⟩
+
+theorem sound [DecidableEq Key] (δ : Decls n Key Atom) (p : OperationPackets.Protocol Key Atom α)
+    (Γ : List FieldInference.Layout) (ctx : RecursiveExecution.Ctx n Key (Nat ⊕ α))
+    (src : Source n Key Atom) (out : Artifact δ Γ α)
+    (c : InfiniteOperationalCorrespondence.CoreComp n Key)
+    (env : OperationalTyping.Env (PartialEvaluation.Result n Key Atom) (FieldInference.shapes Γ))
+    (depth : Nat) (loaded : check imports root trace = some files)
+    (valid : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)
+    (typed : Instance δ (scheme δ Γ out) (restrict owner σ files) c)
+    (inputs : EnvRel δ p Γ ctx (restrict owner σ files) env) :
+    SafePrefix δ p Γ out (restrict owner σ files) c env depth ∧
+    ∀ g, Reachable δ (restrict owner σ files) src.requires g →
+      ∃ i, Roles.candidates (scope δ (restrict owner σ files)).cores g = [i] ∧
+        Loaded imports root (owner i) ∧ σ.visible i = true :=
+  sound_of_exact imports root owner σ δ p Γ ctx src out c env depth
+    (exact_files imports root loaded).1 valid ok typed inputs
 
 end Yulang.UnifiedInference.QualifiedExecution.Files
