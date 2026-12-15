@@ -1010,6 +1010,29 @@ Y2 の `a58eefc31:tests/yulang/regressions/runtime/` にある
 ここで閉じているのはパスがリテラルになったラムダである。
 参照の field からこのラムダを取り出す操作や外側の弱い変数は扱わない。
 
+### test module の初期化と出力の分離
+
+対象は [§2.3](../../spec/02-declarations.md) と Y2
+`main:tests/yulang/regressions/runtime/test_runner_captured_output.yu`、
+`main:crates/yulang/src/test_runner.rs` である。
+[TestRoots](../../lean/Yulang/TestRoots.lean) は解決済みの参照を
+束縛からその依存先への辺で表す。選択済みの一つの test を起点に
+[UnionReach](../../lean/Fresh/UnionReach.lean) の到達可能性を計算し、
+初期化の必要な位置を宣言順に抽出する。同じ初期化位置が元の列に一つしかなければ、
+複数の経路から要求されても一度だけ残る。参照経路は初期化を要しない頂点を通ってよい。
+
+`independent` は、ある test の依存先でない初期化式を入れ替えても、
+その test の失敗と出力が不変であることを示す。末端の操作の処理は
+応答、出力を伴う応答、中断のいずれかを返す関数として与える。
+`report_sound` では選ばれた式に共通の行上界が推論結果のインスタンスになるなら、
+失敗した操作とそこまでの全出力の出現がその上界に収まる。
+`separate_outputs` は一件成功、一件失敗する例で、後者の出力だけを
+報告し、失敗後の継続を実行しないことを示す。
+
+このモデルの初期化式は、入力値を解決した閉じた式である。
+名前と依存辺の抽出、assert の条件から中断への変換、VM の命令範囲の選択、
+ファイルなど外部の状態の隔離、メッセージの整形は証明の対象外である。
+
 ### 設定ファイルの読み込み後の継続
 
 Y2 の `a58eefc31:tests/yulang/regressions/runtime/config_load_native.yu` は同版の
