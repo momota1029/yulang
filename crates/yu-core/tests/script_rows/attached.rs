@@ -495,3 +495,38 @@ run backend_value (command {format:1, value:\"there\"})";
         ["true", "\"Hi there\""]
     );
 }
+
+// Y2 examples/yumark_value_model_poc2.yu, with the explicit dictionary
+// row of §6.1. The constructor and the role method share a spelling.
+// The format selects the instance, while the body reads the other field.
+#[test]
+fn yumark_render_text_preserves_the_format_and_the_payload() {
+    let src = r#"struct markdown_format { marker: str }
+struct markdown_backend { label: str }
+struct render_text 'format { format: 'format, value: str }
+
+role YumarkRender 'backend 'format:
+    type repr
+    type effects
+    our backend.render_text: render_text 'format -> [effects] repr
+
+impl markdown_backend: YumarkRender markdown_format:
+    type repr = str
+    type effects = []
+    our backend.render_text command = backend.label + ":text(" + command.value + ")"
+
+my markdown_format_value(): markdown_format = markdown_format { marker: "markdown" }
+our run backend value = backend.render_text (render_text { format: markdown_format_value(), value: value })
+run (markdown_backend {label: "md"}) "text""#;
+    check(
+        src,
+        &[(
+            "run",
+            "'a -> str -> ['e] 'b where 'a: YumarkRender(markdown_format, repr = 'b, effects = 'e)",
+        )],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#""md:text(text)""#]
+    );
+}
