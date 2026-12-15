@@ -294,9 +294,8 @@ impl Driver<'_> {
                     mode,
                 )
             }
-            // Structural observation of a payload does not give every
-            // record a standalone Display implementation.
-            Data::Record(None, fields) if quoted => {
+            Data::Record(None, fields) => {
+                let mode = if quoted { mode } else { Rendering::Argument };
                 let mut labels = fields.keys().collect::<Vec<_>>();
                 labels.sort_unstable();
                 self.render_record(None, fields, labels, site, mode)
@@ -397,20 +396,29 @@ impl Driver<'_> {
         }
         for (label, ty) in &shape.ordered {
             let value = fields.remove(label).ok_or_else(|| mismatch(site))?;
-            let value = match ty {
-                Some(ty)
-                    if let Some(arrow) =
-                        ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) =>
-                {
-                    self.function_field(value, ty, arrow, site, &shape)?
-                }
-                Some(ty) => self.expect(value, ty, site)?,
-                None => value,
-            };
+            let value = self.checked_field(value, ty.as_ref(), site, &shape)?;
             fields.insert(label.clone(), value);
         }
         let fields = self.attached.construct_fields(&name, fields);
         Ok(Data::Record(Some(name), fields))
+    }
+
+    pub(super) fn checked_field(
+        &mut self,
+        value: Data,
+        ty: Option<&Node>,
+        site: &Node,
+        shape: &attached::Shape,
+    ) -> Check<Data> {
+        match ty {
+            Some(ty)
+                if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) =>
+            {
+                self.function_field(value, ty, arrow, site, shape)
+            }
+            Some(ty) => self.expect(value, ty, site),
+            None => Ok(value),
+        }
     }
 
     pub(super) fn bind(&mut self, env: &mut Env, pat: &Node, arg: Data, site: &Node) -> Check<()> {

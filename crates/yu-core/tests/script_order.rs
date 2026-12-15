@@ -416,3 +416,12 @@ say {debug:"field",}.debug"#;
         "(ok {a: 1, z: 3}, just(cfg { z: 3, a: 1 }))\ncustom\nopt::just 1\nfield\n"
     );
 }
+
+#[test]
+fn anonymous_records_display_in_name_order_with_quoted_components() {
+    assert_eq!(run("my p = {x:1, y:2}\nsay p").1, "{x: 1, y: 2}\n");
+    let (_, output) = run(r#"my p = {z:"two words", a:{x:1,}}
+say p
+say p.show"#);
+    assert_eq!(output, "{a: {x: 1}, z: \"two words\"}\n".repeat(2));
+}

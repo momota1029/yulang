@@ -84,6 +84,9 @@ impl Graph {
         }
         if let Column::Fixed(base) = column {
             self.supply(result, Bound::scalar(base));
+            if self.field_writes.contains(&result) {
+                self.require(result, Bound::scalar(base));
+            }
         }
         self.product(tuple, params, false);
         let demand = self.variant(head, tuple, false);

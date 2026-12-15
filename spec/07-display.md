@@ -329,6 +329,13 @@ field は宣言があれば宣言順、無名なら名前の辞書順に並べ�
 Y2 `a58eefc31` の `crates/poly/src/dump/type_format.rs`（`Rendered.has_bare_space`）と
 `type_format/formatter.rs`（`render_con`）。
 
+**無名 record の標準表示（確定、2026-12-16、設計者の回答）**　無名 record を
+単独で `say` に渡したときと標準の `.show` でも、項目を名前順に並べ、内側の文字列を
+引用する。`my p = {z:"two words", a:{x:1,}}` に対する `say p` は
+`{a: {x: 1}, z: "two words"}` の一行を出力する。§6.4 の選択順は変わらない。
+`{show:1,}.show` は項目の値 1 を返す。一方、`our f x=x.show` で選択済みの
+`Display` は無名 record にも使えるので、`f {show:1,}` は文字列 `"{show: 1}"` を返す。
+
 ## 確認してほしい点
 
 - **J6** `'e?` の記法が入るときに、7.3 と章5.5 を書き直す。入る前に、仕様として固定したい振る舞いがあれば先に言ってほしい。

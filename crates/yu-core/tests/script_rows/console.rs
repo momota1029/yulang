@@ -46,13 +46,11 @@ our pp x=x.say
 our println x=9
 (log 1,pp 2,println 3,{show:5,}.show)";
     outputs(src, &["((), (), 9, 5)"], "1\n2\n");
-    // A generic selection of Display must never return 1 as a str.
-    assert!(
-        Prelude::standard()
-            .unwrap()
-            .compile_script("our f x=x.show\nf {show:1,}".into())
-            .is_err()
-    );
+    // §7.6 gives the whole record a standard Display. The field is
+    // still selected directly, but cannot replace the generic dictionary.
+    let src = "our f x=x.show\nf {show:1,}\n{show:1,}.show";
+    check(src, &[("f", "'a -> str where 'a: Display")]);
+    outputs(src, &[r#""{show: 1}""#, "1"], "");
 }
 
 #[test]

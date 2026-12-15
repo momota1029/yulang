@@ -615,6 +615,11 @@ pub(super) fn resolve(
         // A name with no possible competing method already determines a
         // projection. Feed this demand into the same solve as the patterns.
         dots.retain(|dot| {
+            // A write must see the solved receiver, including a nominal
+            // owner whose field is missing or private.
+            if g.field_writes.contains(&dot.result) {
+                return true;
+            }
             // No structural field can compete if this component has
             // no product shape. Avoid cloning the graph just for [].
             if dot.index.is_some() {
@@ -732,7 +737,11 @@ pub(super) fn resolve(
                 pending.push(dot);
                 continue;
             };
-            if matches!(name.as_str(), "get" | "run" | "update") && solved.is_reference(dot.value) {
+            let write = g.field_writes.contains(&dot.result);
+            if !write
+                && matches!(name.as_str(), "get" | "run" | "update")
+                && solved.is_reference(dot.value)
+            {
                 let method = if name == "get" {
                     g.reference_get(dot.value)
                 } else {
@@ -757,9 +766,14 @@ pub(super) fn resolve(
                 let field = if layout.arity == 0 {
                     let receiver = products::nominal(d, g, layout.id, false)?;
                     g.flow(dot.value, receiver);
+                    if write {
+                        let target = products::closed_field(d, g, ty, false)?;
+                        g.flow(dot.result, target);
+                    }
                     products::closed_field(d, g, ty, true)?
                 } else {
-                    data_fields::project(d, g, dot.value, owner, layout, ty)?
+                    let write_target = write.then_some(dot.result);
+                    data_fields::project(d, g, dot.value, owner, layout, ty, write_target)?
                 };
                 g.flow(field, dot.result);
                 g.include(dot.action, dot.now);
@@ -781,6 +795,16 @@ pub(super) fn resolve(
                     g.include(dot.action, dot.now);
                 }
                 projected = true;
+                continue;
+            }
+            // Assignment selects storage, never a method. Wait for
+            // enclosing projections before demanding a structural field.
+            if write {
+                if solved.declared_owner(dot.value).is_some() {
+                    schedule.invalid = Some(d.locate(&dot.node, mismatch(&dot.node)));
+                    return Some(false);
+                }
+                pending.push(dot);
                 continue;
             }
             if dot.index.is_some() {
@@ -946,6 +970,13 @@ pub(super) fn resolve(
             // lack of a visible parent is not a proof of an empty row.
             let waiting: std::collections::HashSet<_> = pending.iter().map(|d| d.now).collect();
             pending.retain(|dot| {
+                if let Field::Name(name) = &dot.key
+                    && g.field_writes.contains(&dot.result)
+                {
+                    g.require_field(dot.value, name.clone(), dot.result);
+                    projected = true;
+                    return false;
+                }
                 if let Field::Name(name) = &dot.key
                     && !value_method(d, name, &dot.node)
                     && !waiting.contains(&dot.action)

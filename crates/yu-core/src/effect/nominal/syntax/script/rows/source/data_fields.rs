@@ -54,10 +54,17 @@ pub(super) fn project(
     name: &str,
     layout: &Arc<attached::Layout>,
     ty: &Node,
+    write: Option<Id>,
 ) -> Option<Id> {
     let args = arguments(g, name, layout, false);
     g.flow(receiver, args.nominal);
-    field(d, g, d.shapes.get(name)?, layout, &args, ty, true)
+    let shape = d.shapes.get(name)?;
+    if let Some(value) = write {
+        let target = field(d, g, shape, layout, &args, ty, false)?;
+        g.flow(value, target);
+        g.flow(args.nominal, receiver);
+    }
+    field(d, g, shape, layout, &args, ty, true)
 }
 
 pub(super) fn construct(

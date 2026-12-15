@@ -279,10 +279,28 @@ impl Driver<'_> {
                 let (path, value) = Rc::unwrap_or_clone(pair);
                 let mut record = arg;
                 let mut at = &mut record;
-                for key in path {
-                    let Data::Record(None, fields) = at else {
+                let mut value = value;
+                let mut path = path.into_iter().peekable();
+                while let Some(key) = path.next() {
+                    let Data::Record(owner, fields) = at else {
                         return Err(mismatch(site));
                     };
+                    if let Some(owner) = owner {
+                        let shape = self
+                            .shapes
+                            .get(owner)
+                            .filter(|s| !s.positional && self.bundled.visible(owner, site))
+                            .ok_or_else(|| mismatch(site))?
+                            .clone();
+                        if path.peek().is_none() {
+                            let (_, ty) = shape
+                                .ordered
+                                .iter()
+                                .find(|(label, _)| label == &key)
+                                .ok_or_else(|| mismatch(site))?;
+                            value = self.checked_field(value, ty.as_ref(), site, &shape)?;
+                        }
+                    }
                     at = Rc::make_mut(fields)
                         .get_mut(&key)
                         .ok_or_else(|| mismatch(site))?;

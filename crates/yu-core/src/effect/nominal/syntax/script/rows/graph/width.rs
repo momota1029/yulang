@@ -62,7 +62,7 @@ impl Width {
             if let Some(&a) = g.products[&from].get(key) {
                 if a != b {
                     g.pending.push_back((a, b));
-                    if g.field_writes.contains(&to) {
+                    if g.field_writes.contains(&b) {
                         g.pending.push_back((b, a));
                     }
                 }

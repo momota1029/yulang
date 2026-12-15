@@ -194,3 +194,54 @@ change()";
         assert_eq!(err.cause, Cause::InconsistentTypes);
     }
 }
+
+#[test]
+fn struct_writes_preserve_the_owner_and_check_the_declared_slot() {
+    let src = "struct pt {x:int, y:int}
+my $p = pt {x:1, y:2}
+&p.x = 5
+($p.x, $p.y)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "(5, 2)"]
+    );
+    let src = "struct pt {x:float,y:int}
+our change () =
+    my $p = pt {x:1, y:2}
+    my before = $p
+    &p.x = {&p.y = 3; 5}
+    (before,$p)
+change()";
+    check(src, &[("change", "() -> (pt, pt)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["(pt { x: 1.0, y: 2 }, pt { x: 5.0, y: 3 })"]
+    );
+    let nested = "struct pt 'a {x:'a,y:int}
+our update () =
+    my $p = {a:pt {x:1, y:2},}
+    &p.a.x = 5
+    $p.a
+update()";
+    check(nested, &[("update", "() -> pt int")]);
+    assert_eq!(
+        compile(nested).run(&mut Vec::new(), 100).unwrap(),
+        ["pt { x: 5, y: 2 }"]
+    );
+}
+
+#[test]
+fn unused_writes_cannot_add_fields_change_fixed_types_or_open_private_data() {
+    for src in [
+        "struct pt {x:int,y:int}\nour bad () = {my $p = pt {x:1,y:2}; &p.z = 5; $p}",
+        "struct pt {x:int,y:int}\nour bad () = {my $p = pt {x:1,y:2}; &p.x = true; $p}",
+        "our bad (b: std::text::bytes::bytes) = {my $p = b; &p.data = [1]}",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
