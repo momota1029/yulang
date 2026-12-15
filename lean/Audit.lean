@@ -684,6 +684,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.groups
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.all_checked
+#print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.resolved_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.coherent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Traversal.sound

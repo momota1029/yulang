@@ -122,6 +122,7 @@ import Yulang.BindingClauses
 import Yulang.NominalRequirements
 import Yulang.PreparedDeclarations
 import Yulang.CheckedGroups
+import Yulang.MethodCallbacks
 import Yulang.ParseInterface
 import Yulang.SccProjection
 import Yulang.UnfoldingOrder
