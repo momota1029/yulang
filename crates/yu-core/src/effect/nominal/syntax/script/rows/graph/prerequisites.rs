@@ -3,7 +3,7 @@
 //! A joined receiver with another independent source cannot use its evidence.
 use super::*;
 use attached::{
-    Column, Need, Row, Selection,
+    Need, PremiseKey, Row, Selection,
     evidence::{Answer, Found, InputKey, Inputs, ValueOf},
 };
 
@@ -45,9 +45,9 @@ impl Graph {
                 .map(|i| {
                     let arg = self.parameter(source, i).ok()?;
                     match self.input_key(arg, &open).ok()? {
-                        InputKey::Fixed(b) => Some(Column::Fixed(b)),
-                        InputKey::Nominal(_) => None,
-                        InputKey::Rigid(id) => Some(Column::Parameter(param(id).ok()?)),
+                        InputKey::Fixed(b) => Some(PremiseKey::Fixed(b)),
+                        InputKey::Nominal(id) => Some(PremiseKey::Nominal(id)),
+                        InputKey::Rigid(id) => Some(PremiseKey::Parameter(param(id).ok()?)),
                     }
                 })
                 .collect();
@@ -77,8 +77,9 @@ impl Graph {
             };
             let receiver = param(id)?;
             let key = match self.input_key(selector.port, &open) {
-                Ok(InputKey::Fixed(b)) => Column::Fixed(b),
-                Ok(InputKey::Rigid(i)) if i != id => Column::Parameter(param(i)?),
+                Ok(InputKey::Fixed(b)) => PremiseKey::Fixed(b),
+                Ok(InputKey::Nominal(id)) => PremiseKey::Nominal(id),
+                Ok(InputKey::Rigid(i)) if i != id => PremiseKey::Parameter(param(i)?),
                 _ => return Err(mismatch(&body.expr)),
             };
             // A direct parameter and at most one other, distinct
@@ -153,8 +154,9 @@ impl Graph {
                 params[need.param],
                 need.role.id,
                 match need.key {
-                    Column::Parameter(i) => InputKey::Rigid(params[i]),
-                    Column::Fixed(b) => InputKey::Fixed(b),
+                    PremiseKey::Parameter(i) => InputKey::Rigid(params[i]),
+                    PremiseKey::Fixed(b) => InputKey::Fixed(b),
+                    PremiseKey::Nominal(id) => InputKey::Nominal(id),
                 },
                 Answer {
                     value: ValueOf::Input(output),

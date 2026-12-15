@@ -103,8 +103,9 @@ impl Driver<'_> {
                         c.role.id,
                         c.param,
                         match c.key {
-                            Column::Fixed(b) => atom(b),
-                            Column::Parameter(i) => format!("(.var {i})"),
+                            PremiseKey::Fixed(b) => atom(b),
+                            PremiseKey::Nominal(id) => owner(id, Vec::new()),
+                            PremiseKey::Parameter(i) => format!("(.var {i})"),
                         }
                     ));
                     for (k, entry) in c.rows.iter().enumerate() {

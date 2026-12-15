@@ -305,3 +305,54 @@ fn an_incompatible_closed_key_is_not_a_polymorphic_requirement() {
 
 #[path = "inputs/handlers.rs"]
 mod handlers;
+
+#[test]
+fn nominal_format_is_shared_by_every_declared_or_inferred_child() {
+    let src = r#"struct html {tag:int}
+struct md {tag:int}
+struct leaf {v:str}
+struct group 'a 'b {left:'a, right:'b}
+role Render 'node 'format:
+    type repr
+    our node.render: 'format -> repr
+impl Render leaf html:
+    type repr=str
+    our x.render f = "<p>" + x.v + "</p>"
+impl Render leaf md:
+    type repr=str
+    our x.render f = x.v
+impl Render (group 'a 'b) html where 'a: Render(html,repr=str), 'b: Render(html,repr=str):
+    type repr=str
+    our x.render f = x.left.render f + x.right.render f
+impl Render (group 'a 'b) md:
+    type repr=str
+    our x.render f = x.left.render f + x.right.render f
+my doc = group {left:leaf {v:"a"},right:leaf {v:"b"}}
+(doc.render (html {tag:0}),doc.render (md {tag:1}))"#;
+    check(src, &[]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"("<p>a</p><p>b</p>", "ab")"#]
+    );
+    let html_only = src.replace(
+        "impl Render leaf md:\n    type repr=str\n    our x.render f = x.v\n",
+        "",
+    );
+    let err = Prelude::standard()
+        .unwrap()
+        .inspect_script(html_only.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::Unknown("render".into()));
+    // Even when the body ignores the second child its declared premise matters.
+    let unused = src
+        .replace(" + x.right.render f", "")
+        .replace("my doc =", "struct other {v:str}\nmy doc =")
+        .replace("right:leaf", "right:other");
+    let err = Prelude::standard()
+        .unwrap()
+        .inspect_script(unused.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::Unknown("render".into()));
+}
