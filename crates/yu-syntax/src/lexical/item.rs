@@ -799,6 +799,35 @@ impl Item {
         }
     }
 
+    /// A statement separator may already have emitted the leading trivia.
+    /// Operator selection needs the original gap, excluding quote prefixes.
+    pub(super) fn had_leading_trivia(&self) -> bool {
+        LeadingView {
+            physical: &self.physical_leading,
+            first_unemitted: 0,
+        }
+        .has_ordinary_trivia()
+    }
+
+    pub(super) fn promote_word_operator(&mut self, use_: OperatorUse, suffix: &str) {
+        let Payload::Token(Token {
+            kind: TokenKind::Identifier,
+            text,
+        }) = &mut self.payload
+        else {
+            unreachable!("only identifier heads can become word operators")
+        };
+        let mut text = String::from(std::mem::take(text));
+        text.push_str(suffix);
+        if let Some(fragments) = &mut self.fragments {
+            fragments.physical.end += suffix.len();
+        }
+        self.payload = Payload::Operator(OperatorToken {
+            text: text.into(),
+            use_,
+        });
+    }
+
     pub(crate) fn promote_pattern_start(&mut self, token: Token) {
         debug_assert!(matches!(
             self.payload_view().spelling(),

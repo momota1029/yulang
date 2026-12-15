@@ -40,7 +40,7 @@ use crate::{
         current_item::{LineEntry, current_item},
         expression_item::scan_expression_literal_payload,
         item::{Item, LeadingTrivia, TokenKind},
-        lexer::scan_statement_payload,
+        lexer::{promote_statement_prefix, scan_statement_payload},
         observation::{
             delimited_baseline, implicit_delimited_newline, indentation_after_newline,
             is_active_stop, is_active_stop_lex, is_close, is_separator, token_kind,
@@ -428,6 +428,9 @@ fn dispatch_statement_normalized(
             );
         }
         StatementKind::Expression => {
+            let mut item = item;
+            let item_origin =
+                promote_statement_prefix(&mut i, &mut item, item_origin, fence, baseline, stops);
             return expr_from_nud_normalized(
                 i.rb(),
                 item,

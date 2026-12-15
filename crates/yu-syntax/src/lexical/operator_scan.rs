@@ -37,10 +37,49 @@ pub(crate) fn scan_operator_fenced(
 ) -> Option<OperatorToken> {
     let table = i.recovery().operators();
     let source = i.remainder();
-    let (use_, end) = table.longest_source_match_then(source, |entry, end| {
+    let (use_, end) = select_operator_fenced(
+        table,
+        "",
+        source,
+        site,
+        has_leading_trivia,
+        baseline,
+        stops,
+        payload_origin,
+        fence,
+    )?;
+    let character_count = source[..end].chars().count();
+    let (accepted, text) = i.with_str(|mut operator| {
+        for _ in 0..character_count {
+            operator.next()?;
+        }
+        Some(())
+    });
+    accepted?;
+    Some(OperatorToken {
+        text: text.into(),
+        use_,
+    })
+}
+
+/// Both fresh scans and statement handoffs judge candidates against the
+/// same unconsumed suffix. `word` is empty for a fresh scan.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn select_operator_fenced(
+    table: &OperatorTable,
+    word: &str,
+    source: &str,
+    site: OperatorSite,
+    has_leading_trivia: bool,
+    baseline: usize,
+    stops: Stops,
+    source_origin: usize,
+    fence: Option<&FenceBoundary>,
+) -> Option<(OperatorUse, usize)> {
+    table.longest_source_match_after(word, source, |entry, end| {
         let kinds = entry.fixities().kinds();
         let observation =
-            observe_expression_trivia(&source[end..], payload_origin.checked_add(end)?, fence);
+            observe_expression_trivia(&source[end..], source_origin.checked_add(end)?, fence);
         let post_whitespace = match &observation {
             TriviaObservation::Boundary => true,
             TriviaObservation::Visible(visible) => {
@@ -75,18 +114,6 @@ pub(crate) fn scan_operator_fenced(
             with_value
         }?;
         selected_operator_use(entry.fixities(), fixity)
-    })?;
-    let character_count = source[..end].chars().count();
-    let (accepted, text) = i.with_str(|mut operator| {
-        for _ in 0..character_count {
-            operator.next()?;
-        }
-        Some(())
-    });
-    accepted?;
-    Some(OperatorToken {
-        text: text.into(),
-        use_,
     })
 }
 

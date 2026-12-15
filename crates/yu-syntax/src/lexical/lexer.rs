@@ -12,8 +12,13 @@ use crate::{
     cursor::{LexIn, LexRecover, SyntaxIn},
     lexical::{
         current_item::{AcceptedPayload, CurrentPayload, LineEntry, current_item},
-        item::{ForeignSplit, Item, PendingBoundary, PendingFragments, Token, TokenKind, Trivia},
-        operator_scan::{scan_dangling_operator_fenced, scan_operator_fenced},
+        item::{
+            ForeignSplit, Item, OperatorUse, PendingBoundary, PendingFragments, Token, TokenKind,
+            Trivia,
+        },
+        operator_scan::{
+            scan_dangling_operator_fenced, scan_operator_fenced, select_operator_fenced,
+        },
         stops::{STOP_ARROW, STOP_RECORD_SPREAD, STOP_RECORD_SPREAD_AFTER_OPERATOR, Stops},
         yumark::{FenceBoundary, FenceLineDecision, judge_fence_line},
     },
@@ -74,6 +79,40 @@ pub(crate) fn scan_statement_payload(
         baseline,
         stops,
     )
+}
+
+/// A declaration can hand the next statement a word scanned as a Type
+/// path segment. Only the admitted expression owner can give it a NUD role.
+pub(crate) fn promote_statement_prefix(
+    i: &mut SyntaxIn,
+    item: &mut Item,
+    origin: usize,
+    fence: Option<&FenceBoundary>,
+    baseline: usize,
+    stops: Stops,
+) -> usize {
+    let payload = item.payload_view();
+    if payload.token_kind() == Some(TokenKind::Identifier)
+        && let Some(word) = payload.spelling()
+        && !is_statement_keyword(word)
+        && !is_nud_keyword(word)
+        && let Some((use_ @ OperatorUse::Prefix(_), additional)) = select_operator_fenced(
+            i.operators(),
+            word,
+            i.remainder(),
+            OperatorSite::Nud,
+            item.had_leading_trivia(),
+            baseline,
+            stops,
+            origin,
+            fence,
+        )
+    {
+        item.promote_word_operator(use_, &i.remainder()[..additional]);
+        i.advance_bytes(additional);
+        return origin + additional;
+    }
+    origin
 }
 
 /// Raw payload vocabulary for one normalized expression Item. Leading trivia,

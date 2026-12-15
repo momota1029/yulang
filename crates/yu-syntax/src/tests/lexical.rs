@@ -1969,6 +1969,124 @@ fn contextual_word_clauses_keep_their_owner_specific_kinds() {
 }
 
 #[test]
+fn declaration_handoff_preserves_statement_prefix_operators() {
+    for (header, declaration, spelling) in [
+        (
+            "prefix(not) 8.0.0 = f",
+            "act p:\n    our ping: () -> ()",
+            "not",
+        ),
+        ("prefix(assert) 1.0.0 = f", "type a=int", "assert"),
+        ("prefix(probe?) 8.0.0 = f", "type a=int\r\n", "probe?"),
+        (
+            "prefix(probe) 8.0.0 = f\nprefix(probe+) 9.0.0 = g",
+            "type a=int",
+            "probe+",
+        ),
+    ] {
+        for before in [format!("{header}\n"), format!("{header}\n{declaration}\n")] {
+            let source = format!("{before}{spelling} true");
+            let (parsed, root) = parse_contextual_word_source(&source);
+            assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+            let prefix = root
+                .descendants()
+                .find(|node| node.kind() == SyntaxKind::PrefixOperatorUse)
+                .unwrap_or_else(|| panic!("missing prefix use in {source}"));
+            assert_eq!(
+                usize::from(prefix.text_range().start()),
+                before.len(),
+                "{source}"
+            );
+            assert_eq!(prefix.to_string(), spelling, "{source}");
+            assert_contextual_word_tokens(
+                &root,
+                before.len(),
+                &[
+                    (SyntaxKind::Operator, spelling),
+                    (SyntaxKind::Identifier, "true"),
+                ],
+            );
+        }
+    }
+}
+
+#[test]
+fn declaration_handoff_keeps_identifier_boundaries_and_shallow_newlines() {
+    let before = "prefix(probe) 8.0.0 = f\ntype a=int\n";
+    for (word, gap) in [
+        ("probe?", " "),
+        ("probex", " "),
+        ("probe", "\n"),
+        ("other", " "),
+    ] {
+        let source = format!("{before}{word}{gap}true");
+        let (parsed, root) = parse_contextual_word_source(&source);
+        assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+        assert_contextual_word_tokens(
+            &root,
+            before.len(),
+            &[
+                (SyntaxKind::Identifier, word),
+                (SyntaxKind::Identifier, "true"),
+            ],
+        );
+    }
+}
+
+#[test]
+fn declaration_handoff_respects_prefix_call_and_path_boundaries() {
+    let before = "prefix(probe) 8.0.0 = f\nnullfix(probe) = n\ntype a=int\n";
+    for (expr, expected) in [
+        ("probe true", SyntaxKind::PrefixOperatorUse),
+        ("probe(true)", SyntaxKind::IdentifierExpression),
+        ("probe::name", SyntaxKind::IdentifierExpression),
+    ] {
+        let source = format!("{before}{expr}");
+        let (parsed, root) = parse_contextual_word_source(&source);
+        assert_eq!(parsed.syntax_diagnostics().unwrap(), [], "{source}");
+        assert!(
+            root.descendants()
+                .any(|node| node.kind() == expected && node.to_string() == "probe"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn declaration_handoff_preserves_the_quoted_cell_and_its_close() {
+    let operators = OperatorTable::from_declarations([OperatorDeclaration::new(
+        "probe+",
+        OperatorFixities::new().with_prefix(BindingPower::scalar(70)),
+    )])
+    .unwrap();
+    let before = "> type a=int\r\n> ";
+    let body = format!("{before}probe+ true\r\n");
+    let source = format!("{body}> ```\nouter");
+    let mut remaining = source.as_str();
+    let mut output = GreenNodeBuilder::new();
+    let (boundary, origin, _) = crate::root_statement::parse_yulang_code_cell(
+        source.len(),
+        &mut remaining,
+        &mut Recover::new_for_test(&operators),
+        &mut output,
+        0,
+        LineEntry::PhysicalStart,
+        &active_fence(1),
+    );
+    assert_eq!(remaining, "> ```\nouter");
+    assert_eq!(origin, body.len());
+    assert_eq!(boundary.coordinate(), origin);
+    let root = SyntaxNode::new_root(output.finish());
+    assert_eq!(root.to_string(), body);
+    let prefix = root
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::PrefixOperatorUse)
+        .expect("prefix in quoted cell");
+    assert_eq!(prefix.to_string(), "probe+");
+    assert_eq!(usize::from(prefix.text_range().start()), before.len());
+}
+
+#[test]
 fn word_operators_respect_identifier_boundaries_in_nud() {
     use SyntaxKind::{Identifier, Operator};
 

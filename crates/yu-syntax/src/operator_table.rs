@@ -71,6 +71,24 @@ impl OperatorTable {
             .longest_source_match_then(&self.entries, source, &mut accept)
     }
 
+    /// Resume matching after an already acquired word. The end offsets count
+    /// only bytes in the live suffix. A shorter match cannot split the word.
+    pub(crate) fn longest_source_match_after<T>(
+        &self,
+        word: &str,
+        source: &str,
+        mut accept: impl FnMut(&OperatorEntry, usize) -> Option<T>,
+    ) -> Option<(T, usize)> {
+        self.trie.longest_source_match_from(
+            &self.entries,
+            source,
+            self.trie.node_for(word)?,
+            0,
+            word.chars().next_back(),
+            &mut accept,
+        )
+    }
+
     /// Greedily recognizes a boundary-valid spelling whose final merged entry
     /// has both Prefix and Nullfix capability. The filtered trie is frozen with
     /// the canonical trie and borrows the canonical entry storage.
@@ -671,11 +689,15 @@ impl OperatorTrie {
     }
 
     fn find(&self, spelling: &str) -> Option<usize> {
+        self.nodes[self.node_for(spelling)?].entry
+    }
+
+    fn node_for(&self, spelling: &str) -> Option<usize> {
         let mut node = 0;
         for character in spelling.chars() {
             node = *self.nodes[node].children.get(&character)?;
         }
-        self.nodes[node].entry
+        Some(node)
     }
 
     fn longest_source_match_then<T>(
