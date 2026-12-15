@@ -9,9 +9,11 @@ import subprocess
 import time
 
 
-# These two Y2 negative fixtures used to succeed without publishing any
+# These Y2 negative fixtures used to succeed without publishing any
 # names. A different failure (including Unsupported) is still a regression.
-DERIVE_DIAGNOSTICS = {
+UNRELATED_ERROR = "main__tests_yulang_regressions_diagnostics/error_auto_up_no_from.yu"
+EXPECTED_DIAGNOSTICS = {
+    UNRELATED_ERROR: 'InconsistentTypes',
     "main__tests_yulang_regressions_diagnostics/derive_unknown_via_field.yu":
         'UnknownDeriveField { owner: "point", field: "missing" }',
     "main__tests_yulang_regressions_diagnostics/derive_unsatisfied_field.yu":
@@ -44,13 +46,16 @@ def request(process, file, expected):
 
 def public_outcome(key, baseline, candidate):
     """Keep approved negative fixtures separate from newly displayed types."""
-    cause = DERIVE_DIAGNOSTICS.get(key)
+    cause = EXPECTED_DIAGNOSTICS.get(key)
+    # The error annotation is the approved failure site. The same
+    # generic type error in its callee would be a different regression.
+    span = r"172\.\.180" if key == UNRELATED_ERROR else r"[0-9]+\.\.[0-9]+"
     path = candidate.get("file", "")
     if (cause and baseline["status"] == "ok" and baseline["out"] == ""
             and candidate["status"] == "error" and candidate.get("out") == ""
             and candidate.get("rc") == 1 and candidate.get("cause") == cause
             and path.endswith("/corpus/" + key)
-            and re.fullmatch(re.escape(path) + r":[0-9]+\.\.[0-9]+: " + re.escape(cause),
+            and re.fullmatch(re.escape(path) + ":" + span + ": " + re.escape(cause),
                              candidate.get("err", ""))):
         return {"expected_diagnostic": cause}
     changes = _type_changes(key, baseline, candidate)

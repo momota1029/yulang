@@ -38,6 +38,16 @@ class DeriveDiagnostics(unittest.TestCase):
                 self.assertEqual(row["expected_diagnostic"], cause)
                 self.assertEqual(row["improvements"], "")
 
+    def test_unrelated_error_requires_the_exact_annotation(self):
+        key = "main__tests_yulang_regressions_diagnostics/error_auto_up_no_from.yu"
+        bad = diagnostic(key, "InconsistentTypes")
+        with self.assertRaises(ValueError):
+            public_outcome(key, OK, bad)
+        bad["err"] = bad["err"].replace("12..36", "172..180")
+        self.assertEqual(public_outcome(key, OK, bad), {"expected_diagnostic": "InconsistentTypes"})
+        with self.assertRaises(ValueError):
+            public_outcome(key.replace("no_from", "annotation"), OK, bad)
+
     def test_other_errors_or_disappearing_public_types_still_fail(self):
         unknown = diagnostic(UNKNOWN, MISSING)
         other = UNKNOWN.replace("main__", "stripped__")
