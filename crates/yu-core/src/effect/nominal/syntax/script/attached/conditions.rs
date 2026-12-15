@@ -10,8 +10,9 @@ pub(in super::super) struct Need {
     pub role: Arc<Signature>,
     pub key: Base,
     pub expected: Option<Base>,
-    // Least index with the same associated value. Row slots are local.
+    // Value and row outputs are independent equivalence classes.
     pub group: usize,
+    pub rows: Vec<Row>,
 }
 
 #[derive(Default)]
@@ -19,7 +20,7 @@ pub(super) struct Conditions {
     pub needs: Vec<Need>,
     by_input: HashMap<(usize, u64, Base), usize>,
     pub values: HashMap<String, usize>,
-    pub rows: HashMap<String, (usize, usize)>,
+    pub rows: HashMap<String, Row>,
 }
 
 pub(super) fn parts(node: &Node) -> Check<(Node, Vec<Node>, Node)> {
@@ -50,6 +51,7 @@ pub(super) fn parts(node: &Node) -> Check<(Node, Vec<Node>, Node)> {
 impl Conditions {
     pub(super) fn read(
         catalog: &Catalog,
+        effects: &effects::Catalog,
         vars: &HashMap<String, usize>,
         clauses: impl Iterator<Item = Node>,
     ) -> Check<Self> {
@@ -65,7 +67,7 @@ impl Conditions {
                 } else {
                     (None, first)
                 };
-                conditions.add(catalog, vars, receiver, &goal)?;
+                conditions.add(catalog, effects, vars, receiver, &goal)?;
                 if ns.peek().is_some() && separators.next_if(|t| t.kind() == K::Comma).is_none() {
                     return Err(unsupported(&clause));
                 }
@@ -75,6 +77,17 @@ impl Conditions {
             let root = conditions.representative(j);
             conditions.needs[j].group = root;
             conditions.needs[j].expected = conditions.needs[root].expected;
+            for k in 0..conditions.needs[j].rows.len() {
+                // Every link goes to an earlier slot, already normalized.
+                if let Row::Child(p, q) = conditions.needs[j].rows[k] {
+                    conditions.needs[j].rows[k] = conditions.needs[p].rows[q].clone();
+                }
+            }
+        }
+        for row in conditions.rows.values_mut() {
+            if let Row::Child(j, k) = *row {
+                *row = conditions.needs[j].rows[k].clone();
+            }
         }
         for j in conditions.values.values_mut() {
             *j = conditions.needs[*j].group;
@@ -110,9 +123,39 @@ impl Conditions {
         Ok(())
     }
 
+    // ScriptRowEquations.redirect. A row slot names itself initially.
+    // Link larger pairs to smaller ones. A closed row is a terminal.
+    fn root_row(&mut self, mut row: Row) -> Row {
+        while let Row::Child(j, k) = row {
+            let parent = self.needs[j].rows[k].clone();
+            if let Row::Child(p, q) = parent {
+                if (j, k) == (p, q) {
+                    break;
+                }
+                self.needs[j].rows[k] = self.needs[p].rows[q].clone();
+            }
+            row = parent;
+        }
+        row
+    }
+
+    fn equate_rows(&mut self, a: Row, b: Row, site: &Node) -> Check<()> {
+        let a = self.root_row(a);
+        let b = self.root_row(b);
+        match (&a, &b) {
+            (Row::Child(j, k), Row::Child(p, q)) if (j, k) < (p, q) => self.needs[*p].rows[*q] = a,
+            (Row::Child(j, k), _) => self.needs[*j].rows[*k] = b,
+            (_, Row::Child(p, q)) => self.needs[*p].rows[*q] = a,
+            _ if !a.agrees(&b) => return Err(mismatch(site)),
+            _ => (),
+        }
+        Ok(())
+    }
+
     fn add(
         &mut self,
         catalog: &Catalog,
+        effects: &effects::Catalog,
         vars: &HashMap<String, usize>,
         receiver: Option<Node>,
         goal: &Node,
@@ -146,7 +189,7 @@ impl Conditions {
         let [recv, key] = inputs.as_slice() else {
             return Err(error(goal, Cause::Arity));
         };
-        let var = acts::variable(recv).map_err(|_| mismatch(recv))?;
+        let var = bare_variable(recv).map_err(|_| mismatch(recv))?;
         let param = *vars
             .get(&var)
             .ok_or_else(|| error(recv, Cause::Unknown(var)))?;
@@ -164,6 +207,7 @@ impl Conditions {
                     key,
                     expected: None,
                     group: j,
+                    rows: (0..role.rows.len()).map(|k| Row::Child(j, k)).collect(),
                 });
                 j
             });
@@ -174,9 +218,8 @@ impl Conditions {
                 return Err(error(&arg, Cause::Duplicate(label)));
             }
             let t = one(&arg, K::TypeExpression)?;
-            let ty = result_type(&catalog.aliases, &t)?;
             if label == role.output {
-                match ty {
+                match result_type(&catalog.aliases, &t)? {
                     ResultType::Atom(base) => {
                         let root = self.representative(index);
                         if self.needs[root]
@@ -197,18 +240,19 @@ impl Conditions {
                     }
                 }
             } else if let Some(i) = role.rows.iter().position(|n| *n == label) {
-                let ResultType::Param(v) = ty else {
-                    return Err(mismatch(&arg));
+                let slot = Row::Child(index, i);
+                let target = if let Ok(v) = bare_variable(&t) {
+                    if vars.contains_key(&v) || self.values.contains_key(&v) {
+                        return Err(unsupported(&arg));
+                    }
+                    let Some(previous) = self.rows.insert(v, slot.clone()) else {
+                        continue;
+                    };
+                    previous
+                } else {
+                    Contract::closed(effects, &t)?
                 };
-                if vars.contains_key(&v)
-                    || self.values.contains_key(&v)
-                    || self
-                        .rows
-                        .insert(v, (index, i))
-                        .is_some_and(|p| p != (index, i))
-                {
-                    return Err(unsupported(&arg));
-                }
+                self.equate_rows(slot, target, &arg)?;
             } else {
                 return Err(error(&arg, Cause::Unknown(label)));
             }

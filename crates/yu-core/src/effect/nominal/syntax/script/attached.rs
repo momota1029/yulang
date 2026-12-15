@@ -339,11 +339,16 @@ enum ResultType {
 }
 
 fn parameter(arg: &Node) -> Check<String> {
-    let ty = one(arg, K::TypeExpression)?;
+    bare_variable(&one(arg, K::TypeExpression)?)
+}
+
+// A variable token may also be the head of a type application. A
+// projection or a direct premise parameter must consume the whole type.
+fn bare_variable(ty: &Node) -> Check<String> {
     if ty.first_child().is_some() {
-        return Err(unsupported(&ty));
+        return Err(unsupported(ty));
     }
-    acts::variable(&ty)
+    acts::variable(ty)
 }
 
 fn result_type(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<ResultType> {

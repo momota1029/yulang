@@ -2,6 +2,9 @@
 //! associated results are available, including for a constant method.
 use super::*;
 
+#[path = "prerequisites/rows.rs"]
+mod rows;
+
 const PICKS: &str = "act ask:
     our get: () -> int
 role Pick 'c 'k:

@@ -75,20 +75,24 @@ pub(super) fn check(prelude: &Prelude, proof: &mut String) {
         "
 namespace PrerequisiteChecks
 open Fresh Fresh.Effect Fresh.Interval Fresh.Interval.Where Prerequisites
-abbrev Table := List (Rule × List Entry)
+abbrev Table := List (Rule × List Entry × List RowEq.Equation × Option RowEq.Dispatch.Body)
 abbrev Request := Goal × Nat × Named.Value × List Key
 def registry (t : Table) : Registry :=
   ⟨List.range t.length,fun i => (t[i]?.map Prod.fst).getD ⟨⟨0,[]⟩,[],[],[]⟩⟩
-def slots (t : Table) : Slots := fun i k => t[i]?.bind fun r => r.2[k]?
+def slots (t : Table) : Slots := fun i k => t[i]?.bind fun r => r.2.1[k]?
+def conditions (t : Table) : RowEq.Constraints := fun i =>
+  (t[i]?.map fun r => r.2.2.1).getD []
+def bodies (t : Table) : RowEq.Dispatch.Bodies := fun i => t[i]?.bind fun r => r.2.2.2
 def agrees (t : Table) (q : Request) : Bool :=
-  decide (query (registry t) (slots t) q.1 0 q.2.1 = some q.2.2)
+  decide (RowEq.query (registry t) (slots t) (conditions t) q.1 0 q.2.1 = some q.2.2)
 def warranted (t : Table) (q : Request) : Prop :=
   (registry t).Valid ∧ ∃ e, (registry t).Derives q.1 e ∧
+    RowEq.Coherent (slots t) (conditions t) e ∧
     e.answer 0 = some q.2.2.1 ∧ Reads (slots t) e q.2.1 q.2.2.2
 theorem exact (t : Table) (qs : List Request) (ok : qs.all (agrees t) = true) :
     ∀ q ∈ qs, warranted t q := by
   intro q mem
-  exact query_exact.mp (of_decide_eq_true (List.all_eq_true.mp ok q mem))
+  exact RowEq.query_exact.mp (of_decide_eq_true (List.all_eq_true.mp ok q mem))
 ",
     );
     let cases = [
@@ -200,12 +204,58 @@ impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,v
     our x.pick k=x.two.pick k
 our read (n:int)=(duo {one:box {v:tag {value:0}},two:box {v:tag {value:n}}}).pick 1
 (read 7).value"#;
-    let all = cases
-        .into_iter()
-        .chain([(shared.as_str(), "16", 1), (nested, "7", 1)]);
+    let same = shared
+        .replace("effects=[a]", "effects=[b]")
+        .replace("a::get()", "b::get()")
+        .replace("='f", "='e")
+        .replace(
+            "our read n=(duo",
+            "struct wrap 'a {inside:'a}
+impl Pick (wrap 't) int where 't: Pick(int,value=int,effects='r):
+    type value=int
+    type effects='r
+    our w.pick k=w.inside.pick k
+our read n=(wrap {inside:duo",
+        )
+        .replace("two:right {v:n}}).pick", "two:right {v:n}}}).pick")
+        .replace("k 9", "k 4 + k 5");
+    let fixed = shared.replace("effects='e", "effects='[a]");
+    let flipped = same
+        .replace(
+            "Pick('p,int,value='v,effects='e), 'q: Pick(int,value='v,effects='e)",
+            "'q: Pick(int,value='v,effects='e), Pick('p,int,value='v,effects='e)",
+        )
+        .replace("x.two.pick k", "x.one.pick k");
+    let all = cases.into_iter().chain([
+        (shared.as_str(), "16", 1),
+        (nested, "7", 1),
+        (&same, "23", 1),
+        (&fixed, "16", 1),
+        (&flipped, "9", 1),
+    ]);
     for (i, (source, expected, n)) in all.enumerate() {
         let script = prelude.compile_script(source.into()).unwrap();
-        assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), [expected]);
+        let roots = script.run(&mut Vec::new(), 64).unwrap();
+        assert_eq!(roots, [expected]);
+        if matches!(i, 5 | 7) {
+            let scheme = &script
+                .schemes()
+                .iter()
+                .find(|(name, _)| name == "read")
+                .unwrap()
+                .1;
+            let instance = scheme.activate(&[], &[Default::default()]).unwrap();
+            let ops = &instance.steps[0];
+            assert_eq!(ops.len(), 1);
+            let mark = ops.iter().next().unwrap();
+            let answer = roots[0].parse::<i64>().unwrap();
+            writeln!(
+                proof,
+                "def get{i} : Key := ⟨{},{}⟩\ndef vm{i} : Int := {answer}",
+                mark.parent, mark.op
+            )
+            .unwrap();
+        }
         let (table, mut reports) = script.prerequisites.unwrap();
         reports.sort();
         reports.dedup();
@@ -240,7 +290,45 @@ theorem unchecked : qs3.all (agrees (changed.map fun (r,rows) =>
   by decide +kernel
 #print axioms disagreement
 #print axioms unchecked
-end PrerequisiteChecks
+-- Neither of the two tampered entries is the projected row.
+-- The first equation belongs to an inner dictionary, the second
+-- to a premise never invoked by the method body.
+def removeSlot (t : Table) (i : Nat) : Table :=
+  t.modify i fun (r,_,eqs) => (r,[.fixed []],eqs)
+def rulesMatter (t : Table) (q : Request) : Bool :=
+  (RowEq.query (registry t) (slots t) (conditions t) q.1 0 q.2.1).isNone &&
+  decide (query (registry t) (slots t) q.1 0 q.2.1 = some q.2.2)
+theorem nestedRows : qs5.all (rulesMatter (removeSlot t5 1)) = true :=
+  by decide +kernel
+theorem unusedRow : qs6.all (rulesMatter (removeSlot t6 0)) = true :=
+  by decide +kernel
+#print axioms nestedRows
+#print axioms unusedRow
+-- The inner node projects its first premise and calls its second.
+-- The field selected by that premise differs between the two programs.
+open RowEq.Dispatch
+def recv : Receiver := .record [.record [.scalar 0,.scalar 7]]
 "#,
     );
+    for i in [5, 7] {
+        writeln!(
+            proof,
+            "
+def requested{i} := (qs{i}[0]'(by decide)).1
+theorem replayed{i} : observe (registry t{i}) (slots t{i}) (conditions t{i}) (bodies t{i})
+    requested{i} recv 1 1 get{i} 4 5 = some ([get{i}],vm{i}) := by decide +kernel
+theorem dispatch{i} : ∃ t, Warranted (registry t{i}) (slots t{i}) (conditions t{i}) (bodies t{i})
+    requested{i} recv [get{i}] t ∧
+    RecursiveMember.replay get{i} 4 5 (run t 1 1 (n := 0)) = .ret (some vm{i}) ∧
+    ∀ (w limit x y : Nat) (i : Int) (label : Key),
+      (RecursiveMember.replay label x y (run t i limit (n := w))).Fits
+        (MethodBody.offers [get{i}]) (fun _ => True) :=
+  (observed replayed{i}).2
+#print axioms replayed{i}
+#print axioms dispatch{i}
+"
+        )
+        .unwrap();
+    }
+    proof.push_str("\nend PrerequisiteChecks\n");
 }

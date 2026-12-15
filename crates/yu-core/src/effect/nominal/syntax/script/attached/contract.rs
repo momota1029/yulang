@@ -21,6 +21,16 @@ impl Contract {
         Self::read(effects, &one(result, K::BracketRow)?, labels)
     }
 
+    // The same closed row syntax is used in an impl and a where
+    // equation. A computation such as [ask] int has an extra value head.
+    pub(super) fn closed(effects: &effects::Catalog, ty: &Node) -> Check<Row> {
+        if tokens(ty).next().is_some() {
+            return Err(mismatch(ty));
+        }
+        let row = one(ty, K::BracketRow).or_else(|_| one(ty, K::EffectRowType))?;
+        Ok(Row::Fixed(Self::read(effects, &row, &[])?.fixed.into()))
+    }
+
     fn read(effects: &effects::Catalog, row: &Node, labels: &[String]) -> Check<Self> {
         let mut result = Self::default();
         for eff in row.children() {
@@ -49,7 +59,7 @@ impl Contract {
                 }));
         }
         result.fixed.sort();
-        result.fixed.dedup();
+        result.fixed.dedup_by_key(|op| (op.parent, op.op));
         Ok(result)
     }
 
@@ -78,7 +88,7 @@ impl Signature {
         effects: &effects::Catalog,
         head: &Node,
         outputs: &mut Vec<Node>,
-        projections: &HashMap<String, (usize, usize)>,
+        projections: &HashMap<String, Row>,
     ) -> Check<Vec<Row>> {
         let mut rows = Vec::new();
         for label in &self.rows {
@@ -87,19 +97,14 @@ impl Signature {
                 .position(|t| identifier(t).is_ok_and(|name| &name == label))
                 .ok_or_else(|| error(head, Cause::Unknown(label.clone())))?;
             let ty = one(&outputs.remove(index), K::TypeExpression)?;
-            if let Ok(v) = acts::variable(&ty) {
-                let &(j, k) = projections
+            if let Ok(v) = bare_variable(&ty) {
+                let output = projections
                     .get(&v)
                     .ok_or_else(|| error(&ty, Cause::Unknown(v)))?;
-                rows.push(Row::Child(j, k));
-                continue;
+                rows.push(output.clone());
+            } else {
+                rows.push(Contract::closed(effects, &ty)?);
             }
-            // [ask] int has the same first child, but also a value head.
-            if tokens(&ty).next().is_some() {
-                return Err(mismatch(&ty));
-            }
-            let row = one(&ty, K::BracketRow).or_else(|_| one(&ty, K::EffectRowType))?;
-            rows.push(Row::Fixed(Contract::read(effects, &row, &[])?.fixed.into()));
         }
         Ok(rows)
     }

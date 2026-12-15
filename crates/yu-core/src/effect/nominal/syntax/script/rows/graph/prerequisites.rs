@@ -31,9 +31,7 @@ impl Graph {
                 }
             };
             outputs.push(output);
-            let rows = (0..need.role.rows.len())
-                .map(|k| Row::Child(j, k))
-                .collect();
+            let rows = need.rows.as_slice().into();
             self.assumed.inputs.push((
                 params[need.param],
                 need.role.id,

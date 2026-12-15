@@ -700,7 +700,6 @@ for (const source of [nestedPrerequisite,
   checkCurrent(source, oldPick.results.map(r => r.value),
     oldPick.types.slice(2).map(({name, ty}) => [name, ty]));
 }
-// Associated rows can be forwarded through multiple child dictionaries.
 // §7.3. A protected input can be unused, delayed or evaluated strictly.
 checkCurrent(`act ask:
     our get: () -> int
@@ -722,6 +721,7 @@ outer (eager 1)`, ["1", "20", "20"], [
     ["eager", "any -> [ask] int"],
 ]);
 
+// Associated rows can be forwarded through multiple child dictionaries.
 checkCurrent(`act ask:
     our get: () -> int
 role Pick 'c 'k:
@@ -747,7 +747,7 @@ catch run 7: ask::get(), k -> k 4 + k 5`, ["25"], [
   ["run", "int -> [ask] int"],
 ]);
 console.log("Nested dictionaries: two Y2 agreements and a Y3 associated row with both resumptions");
-checkCurrent(`act a:
+const siblings = `act a:
     our get: () -> int
 act b:
     our get: () -> int
@@ -771,7 +771,15 @@ impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,v
     type effects='f
     our x.pick k=x.two.pick k
 our read n=(duo {one:left {v:0},two:right {v:n}}).pick 1
-catch read 7: b::get(), k -> k 9`, ["16"], [["read", "int -> [b] int"]]);
+catch read 7: b::get(), k -> k 9`;
+checkCurrent(siblings, ["16"], [["read", "int -> [b] int"]]);
+const common = siblings.replaceAll("='f", "='e");
+assert.equal(JSON.parse(playground.run(common)).error?.message, "InconsistentTypes");
+const same = common.replace("effects=[a]", "effects=[b]").replace("a::get()", "b::get()")
+    .replace("k 9", "k 4 + k 5");
+checkCurrent(same, ["23"], [["read", "int -> [b] int"]]);
+checkCurrent(same.replace("effects='e):", "effects='e), 'q: Pick(int,effects='[b]):"),
+    ["23"], [["read", "int -> [b] int"]]);
 // §6.1 explicitly records a dictionary's result row in Y3.
 const associatedSource = `act ask:
     our get: () -> bool

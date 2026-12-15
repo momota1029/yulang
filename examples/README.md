@@ -1798,8 +1798,24 @@ impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,v
 `box int` と `box float` が与えられた場合、共変な `box` の構築値を
 `box float` に揃えてから等式を検査する。
 
-現在の条件の受け手は head の型変数一つ、キーは primitive に限る。別々の辞書の
-関連行を同じ行変数に制約する場合や、一般の構造型を入力にする場合は未対応。
+二つの条件で同じ関連行を要求するには、両方の `effects` に同じ変数を書く。
+
+```yu
+impl Pick (duo 'p 'q) int where Pick('p,int,value='v,effects='e), 'q: Pick(int,value='v,effects='e):
+    type value='v
+    type effects='e
+    our x.pick k=x.two.pick k
+```
+
+両方が `[b]` なら、`x.two` の method を使い、結果の行は `[b]` となる。
+片方が `[a]` なら、呼ばない側の宣言も含めて等式を満たせず、具体化時に型エラーとなる。
+操作の順序や重複は問わない。条件で閉じた行を指定する場合は
+`'p: Pick(int, effects='[b])` や `'p: Pick(int, effects='[])` と書く。
+[関連行のテスト](../crates/yu-core/tests/script_rows/prerequisites/rows.rs)
+では、異なる role 間の等式、同じ辞書内の複数の関連行、再開と保護も扱う。
+
+現在の条件の受け手は head の型変数一つ、キーは primitive に限る。
+閉じた関連行には型引数のない親を使える。一般の構造型を入力にする場合は未対応。
 
 同じ辞書の method から自分自身や別の method を呼び出せる。次の例では
 再帰の底で `ask::get()` を一度だけ呼ぶ。

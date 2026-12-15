@@ -489,9 +489,13 @@ impl Prelude {
         // remaining member, including unused or overlapping instances.
         #[cfg(test)]
         let recursive_report = d.recursive_report();
+        #[cfg(test)]
+        let report_bodies = d.attached.bodies.clone();
         for body in std::mem::take(&mut d.attached.bodies) {
             d.check_method_body(&body)?;
         }
+        #[cfg(test)]
+        let prerequisites = d.prerequisite_table(&report_bodies);
         d.effects.closed()?;
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
@@ -538,10 +542,7 @@ impl Prelude {
         {
             script.method_reports = d.method_reports;
             script.recursive_report = recursive_report;
-            script.prerequisites = d
-                .attached
-                .prerequisite_table()
-                .map(|t| (t, d.prerequisite_reports));
+            script.prerequisites = prerequisites.map(|t| (t, d.prerequisite_reports));
         }
         Ok(script)
     }

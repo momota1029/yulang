@@ -161,7 +161,7 @@ impl Catalog {
         while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
             clauses.push(c);
         }
-        let conditions = conditions::Conditions::read(self, vars, clauses.into_iter())?;
+        let conditions = conditions::Conditions::read(self, effects, vars, clauses.into_iter())?;
         let needs: Arc<[Need]> = conditions.needs.into();
         let role = self
             .roles

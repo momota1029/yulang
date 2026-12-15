@@ -15,6 +15,30 @@ pub(in super::super) enum Row {
     Child(usize, usize),
 }
 
+impl Row {
+    // Closed rows come from Contract::read, sorted and unique by key.
+    // During an open impl check only the same rigid row is equal.
+    pub(super) fn agrees(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Fixed(a), Self::Fixed(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b.iter())
+                        .all(|(x, y)| (x.parent, x.op) == (y.parent, y.op))
+            }
+            (Self::Child(i, k), Self::Child(j, l)) => (i, k) == (j, l),
+            _ => false,
+        }
+    }
+
+    fn read<'a, T>(&'a self, children: &'a [Answer<T>]) -> &'a Row {
+        match self {
+            Self::Fixed(_) => self,
+            Self::Child(j, k) => &children[*j].rows[*k],
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in super::super) enum ValueOf<T> {
     Fixed(Base),
@@ -72,13 +96,21 @@ impl<'a, T: Copy> Frame<'a, T> {
         let rows = if self.rule.needs.is_empty() {
             self.rule.rows.clone()
         } else {
+            // Selection depends only on inputs. Check even a premise
+            // unused by the method or by the parent projections.
+            for (j, need) in self.rule.needs.iter().enumerate() {
+                for (k, eq) in need.rows.iter().enumerate() {
+                    if !matches!(eq, Row::Child(p,q) if (*p,*q) == (j,k))
+                        && !eq.read(&self.children).agrees(&self.children[j].rows[k])
+                    {
+                        return Err(Selection::Conflict);
+                    }
+                }
+            }
             self.rule
                 .rows
                 .iter()
-                .map(|r| match r {
-                    Row::Fixed(_) => r.clone(),
-                    Row::Child(j, k) => self.children[*j].rows[*k].clone(),
-                })
+                .map(|r| r.read(&self.children).clone())
                 .collect()
         };
         let height = self

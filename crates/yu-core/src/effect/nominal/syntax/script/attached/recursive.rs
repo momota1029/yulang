@@ -29,16 +29,20 @@ impl Driver<'_> {
             {
                 return None;
             }
-            let term = Scope {
-                d: self,
-                body,
-                field,
-            }
-            .expr(&body.expr)?;
-            let declared = body.declared.iter().map(key).collect::<Vec<_>>().join(",");
-            members.push(format!("⟨[{declared}],{term}⟩"));
+            members.push(self.integer_member(body, field)?);
         }
         Some(format!("[{}]", members.join(",")).into())
+    }
+
+    pub(super) fn integer_member(&self, body: &Body, field: &str) -> Option<String> {
+        let term = Scope {
+            d: self,
+            body,
+            field,
+        }
+        .expr(&body.expr)?;
+        let declared = body.declared.iter().map(key).collect::<Vec<_>>().join(",");
+        Some(format!("⟨[{declared}],{term}⟩"))
     }
 }
 
