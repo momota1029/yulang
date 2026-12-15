@@ -135,10 +135,23 @@ impl Graph {
     // §6.3. A stored receiver has one dictionary for the whole module.
     // Look through joins and structural arguments after all uses have
     // supplied their bounds, including calls in later SCCs.
-    pub(in super::super) fn resolve_weak_displays(&mut self, roots: Vec<Id>) -> bool {
-        if roots.is_empty() {
-            return true;
+    pub(in super::super) fn resolve_weak_displays(
+        &mut self,
+        roots: &[(Id, Formatting)],
+    ) -> Result<(), Formatting> {
+        for role in [Formatting::Display, Formatting::Debug] {
+            let mut inputs = roots
+                .iter()
+                .filter_map(|&(id, r)| (r == role).then_some(id))
+                .peekable();
+            if inputs.peek().is_some() && !self.resolve_weak_receivers(inputs) {
+                return Err(role);
+            }
         }
+        Ok(())
+    }
+
+    fn resolve_weak_receivers(&mut self, roots: impl IntoIterator<Item = Id>) -> bool {
         let mut leaves = Vec::new();
         self.interface(roots, |id, _| {
             if self.leaf(id) || self.ports[id].arrow.is_some() {
@@ -310,7 +323,7 @@ impl Boundary {
 
     // A receiver may depend on an associated item or the result of
     // division. Project it after those variables have been introduced.
-    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<Ty>> {
+    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<(Ty, Formatting)>> {
         fn open(t: &Ty) -> bool {
             match t {
                 Ty::Output(ids, _) => !ids.is_empty(),
@@ -322,9 +335,9 @@ impl Boundary {
         }
         // A function with many independent receivers should not scan
         // all earlier demands at each use. Keep source order separately.
-        let mut seen = HashMap::<Vec<Id>, Vec<Bound>>::new();
+        let mut seen = HashMap::<(Formatting, Vec<Id>), Vec<Bound>>::new();
         let mut demands = Vec::new();
-        for &id in &g.displays {
+        for &(id, role) in &g.displays {
             self.scan(g, id, true, left, 0)?;
             let receiver = self.read(g, id, true);
             if !open(&receiver) {
@@ -333,13 +346,13 @@ impl Boundary {
             if let Ty::Output(ids, b) = &receiver
                 && g.displays.len() > 1
             {
-                let bounds = seen.entry(ids.clone()).or_default();
+                let bounds = seen.entry((role, ids.clone())).or_default();
                 if bounds.contains(b) {
                     continue;
                 }
                 bounds.push(*b);
             }
-            demands.push(receiver);
+            demands.push((receiver, role));
         }
         Some(demands)
     }

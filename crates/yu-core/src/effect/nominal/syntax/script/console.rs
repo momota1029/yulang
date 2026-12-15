@@ -52,13 +52,42 @@ impl Prelude {
             d.declare(&item)?;
         }
         let fmt = self.bundled(super::super::prelude::Module::Format)?;
-        let display = one(&fmt, K::RoleDeclaration)?;
-        let body = display.last_child().ok_or_else(|| unsupported(&display))?;
-        for stmt in body.children().filter(|n| n.kind() == K::Statement) {
-            let item = one(&stmt, K::BindingStatement)?;
-            if item.children().any(|n| n.kind() == K::BindingBody) {
-                d.method(&item, "")?;
+        let mut roles = std::collections::HashSet::new();
+        for declaration in fmt.children() {
+            let [head, body] = super::super::children(
+                &declaration,
+                [K::TypeExpression, K::IndentedStatementBlock],
+            )?;
+            let method = rows::Formatting::method;
+            if declaration.kind() != K::RoleDeclaration {
+                return Err(unsupported(&declaration));
             }
+            for stmt in body.children().filter(|n| n.kind() == K::Statement) {
+                let item = one(&stmt, K::BindingStatement)?;
+                if item.children().any(|n| n.kind() == K::BindingBody) {
+                    d.method(&item, "")?;
+                } else {
+                    let (pat, _) = super::super::acts::member_parts(&item, &[K::PubKw])?;
+                    let [_, field, ann] = super::super::children(
+                        &pat,
+                        [
+                            K::IdentifierPattern,
+                            K::PatternFieldTail,
+                            K::PatternTypeAnnotation,
+                        ],
+                    )?;
+                    let role = method(&identifier(&field)?).ok_or_else(|| unsupported(&field))?;
+                    if identifier(&head)? != role.role()
+                        || !roles.insert(role)
+                        || identifier(&one(&ann, K::TypeExpression)?)? != "str"
+                    {
+                        return Err(unsupported(&item));
+                    }
+                }
+            }
+        }
+        if roles.len() != 2 {
+            return Err(unsupported(&fmt));
         }
         // Only bundled definitions exist at this point. Reuse their
         // immutable schemes in source order, never the per-image nodes.

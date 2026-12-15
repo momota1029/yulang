@@ -552,7 +552,6 @@ pub(super) fn resolve(
                 return true;
             }
             if let Field::Name(name) = &dot.key
-                && !(name == "debug" && d.lib.standard_entry)
                 && !value_method(d, name)
                 && !d
                     .lib
@@ -709,15 +708,15 @@ pub(super) fn resolve(
             // own receiver before we can use the default method.
             if !d.methods.keys().any(|(owner, key)| {
                 !owner.is_empty()
-                    && !matches!(owner.as_str(), "str" | "list" | "result")
+                    && !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
                     && (!d.bundled.has_structure(owner)
                         || solved.declared_owner(dot.value) == Some(owner))
                     && key == name
             }) && !d.attached.has(name)
             {
-                if name == "show" {
+                if let Some(role) = formatting_role(d, name) {
                     g.display_sites.push(dot.node);
-                    g.displays.push(dot.value);
+                    g.displays.push((dot.value, role));
                     g.supply(dot.result, Bound::scalar(Base::Str));
                     g.include(dot.action, dot.now);
                     projected = true;
@@ -860,8 +859,13 @@ fn structured_pattern(node: &Node) -> bool {
         })
 }
 
+fn formatting_role(d: &Driver<'_>, name: &str) -> Option<Formatting> {
+    Formatting::method(name).filter(|role| *role == Formatting::Display || d.lib.standard_entry)
+}
+
 fn value_method(d: &Driver<'_>, name: &str) -> bool {
-    matches!(name, "show" | "throw")
+    name == "throw"
+        || formatting_role(d, name).is_some()
         || d.fold_default(name).is_some()
         || d.attached.fold_method(name)
         || d.attached.index_method(name)
@@ -874,7 +878,7 @@ fn value_method(d: &Driver<'_>, name: &str) -> bool {
 // already represented by the cached library interface. Their presence
 // must not change the constraints on an unrelated abstract receiver.
 fn ordinary_method(d: &Driver<'_>, name: &str) -> bool {
-    d.methods
-        .keys()
-        .any(|(owner, key)| !matches!(owner.as_str(), "str" | "list" | "result") && key == name)
+    d.methods.keys().any(|(owner, key)| {
+        !matches!(owner.as_str(), "str" | "list" | "result" | "opt") && key == name
+    })
 }

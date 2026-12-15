@@ -829,7 +829,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                             if spec.is_some_and(|f| f.integer()) {
                                 self.g.require(value, Bound::scalar(Base::Int));
                             } else {
-                                self.g.displays.push(value);
+                                self.g.displays.push((value, Formatting::Display));
                             }
                         }
                     }

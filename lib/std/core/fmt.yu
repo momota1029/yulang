@@ -1,3 +1,6 @@
 pub role Display 'a:
     pub a.show: str
     pub a.say = println a.show
+
+pub role Debug 'a:
+    pub a.debug: str

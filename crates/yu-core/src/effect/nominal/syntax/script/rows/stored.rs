@@ -149,8 +149,8 @@ impl Store {
             });
             return Err(error(site, Cause::Ambiguous(role.into())));
         }
-        if !g.resolve_weak_displays(weak_displays) {
-            return Err(error(site, Cause::Ambiguous("Display".into())));
+        if let Err(role) = g.resolve_weak_displays(&weak_displays) {
+            return Err(error(site, Cause::Ambiguous(role.role().into())));
         }
         for (s, root, mut local_ops, mut local_elements, mut displays) in exports {
             local_ops.retain(|(id, _, _)| operators.contains(id));

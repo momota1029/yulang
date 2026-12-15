@@ -193,3 +193,54 @@ our f(n:int):int=if n==0: 0 else: ({say n; f(n-1)+1})
 h(f 4)";
     outputs(src, &["8"], "3\n2\n1\n3\n2\n1\n");
 }
+
+#[test]
+fn debug_reopens_the_same_receiver_in_a_lambda_and_another_declaration() {
+    let src = r#"our render x=x.debug
+our call x=(\y -> y.debug) x
+our fixed (x:int)=call x
+our compare x=(x.eq x,render x)
+our mixed x=(x.show,x.debug,x.show,x.debug)
+our field(r:{debug:int})=r.debug
+(fixed 17,call "a",compare true,field {debug:9,})"#;
+    check(
+        src,
+        &[
+            ("render", "'a -> str where 'a: Debug"),
+            ("call", "'a -> str where 'a: Debug"),
+            ("fixed", "int -> str"),
+            ("compare", "'a -> (bool, str) where 'a: Eq, 'a: Debug"),
+            (
+                "mixed",
+                "'a -> (str, str, str, str) where 'a: Display, 'a: Debug",
+            ),
+            ("field", "{debug: int} -> int"),
+        ],
+    );
+    outputs(src, &[r#"("17", "\"a\"", (true, "true"), 9)"#], "");
+}
+
+#[test]
+fn weak_debug_requires_one_resolved_dictionary() {
+    let decl = "my id x=x\nmy render x=x.debug\nour p=id render";
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(decl.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::Ambiguous("Debug".into()));
+    let src = format!("{decl}\np 33");
+    check(&src, &[("p", "int -> str")]);
+    outputs(&src, &["\"33\""], "");
+}
+
+#[test]
+fn later_specialization_cannot_replace_an_open_debug_demand_with_a_field() {
+    let lib = Prelude::standard().unwrap();
+    for arg in ["{debug:1,}", "(\\x -> x)"] {
+        let src = format!("our render x=x.debug\nrender {arg}");
+        assert!(lib.compile_script(src.into()).is_err(), "{arg}");
+    }
+    let src = "our render x=x.debug\nrender (just 1)\nrender [2]";
+    outputs(src, &["\"opt::just 1\"", "\"[2]\""], "");
+}

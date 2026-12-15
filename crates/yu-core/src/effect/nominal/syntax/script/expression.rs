@@ -672,13 +672,25 @@ impl Driver<'_> {
             Show,
             Debug,
         }
-        // A polymorphic body selected Display before its receiver was
+        // A polymorphic body selected a formatting role before its receiver was
         // specialized. A field of a later actual cannot replace that role.
         let display = self.display_plans.contains(t);
         let unary = self
             .attached
             .signature(&key)
             .is_some_and(|(s, _)| s.unary.is_some());
+        let standard_debug = |d: &Self| {
+            d.lib.standard_entry
+                && (matches!(
+                    &v,
+                    Data::Scalar(..)
+                        | Data::Inferred(..)
+                        | Data::Tuple(_)
+                        | Data::Sequence(_)
+                        | Data::Columns(_)
+                        | Data::Pending(_)
+                ) || d.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
+        };
         let member = if self.keyed_plans.contains(t) {
             if self.attached.has(&key) {
                 Some(Member::Attached)
@@ -687,6 +699,8 @@ impl Driver<'_> {
             }
         } else if display && key == "show" {
             Some(Member::Show)
+        } else if display && key == "debug" {
+            standard_debug(self).then_some(Member::Debug)
         } else if display {
             self.methods
                 .get(&(String::new(), key.clone()))
@@ -725,17 +739,7 @@ impl Driver<'_> {
             )
         {
             Some(Member::Throw)
-        } else if key == "debug"
-            && self.lib.standard_entry
-            && (matches!(
-                &v,
-                Data::Scalar(..)
-                    | Data::Inferred(..)
-                    | Data::Tuple(_)
-                    | Data::Sequence(_)
-                    | Data::Columns(_)
-            ) || self.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
-        {
+        } else if key == "debug" && standard_debug(self) {
             Some(Member::Debug)
         } else if key == "show" {
             Some(Member::Show)

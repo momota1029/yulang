@@ -62,7 +62,7 @@ impl Graph {
                 sources[j] = true;
             }
         }
-        for &i in &self.displays {
+        for &(i, _) in &self.displays {
             sinks[i] = true;
         }
         for &(a, b, _) in &self.comparisons {

@@ -15,7 +15,7 @@ impl fmt::Display for Scheme {
             ..Names::default()
         };
         self.observe_scheme(&mut names);
-        for receiver in &self.displays {
+        for (receiver, _) in &self.displays {
             names.observe(receiver);
         }
         for demand in &self.arithmetic {
@@ -121,7 +121,7 @@ impl fmt::Display for Scheme {
                 write!(f, "(out = {})", names.ty(&Ty::Input(out, upper)))?;
             }
         }
-        for (i, receiver) in self.displays.iter().enumerate() {
+        for (i, (receiver, role)) in self.displays.iter().enumerate() {
             f.write_str(
                 if i == 0 && self.elements.is_empty() && self.arithmetic.is_empty() {
                     " where "
@@ -129,7 +129,7 @@ impl fmt::Display for Scheme {
                     ", "
                 },
             )?;
-            write!(f, "{}: Display", names.ty(receiver))?;
+            write!(f, "{}: {}", names.ty(receiver), role.role())?;
         }
         Ok(())
     }

@@ -65,6 +65,30 @@ struct GuardSyntax {
     ops: String,
 }
 
+// §6.3, §7.6. The two roles share their result type and projection
+// machinery but select different dictionaries on the same receiver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Formatting {
+    Display,
+    Debug,
+}
+
+impl Formatting {
+    pub(super) fn method(name: &str) -> Option<Self> {
+        match name {
+            "show" => Some(Self::Display),
+            "debug" => Some(Self::Debug),
+            _ => None,
+        }
+    }
+    pub(super) fn role(self) -> &'static str {
+        match self {
+            Self::Display => "Display",
+            Self::Debug => "Debug",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Scheme {
     #[cfg(test)]
@@ -113,7 +137,7 @@ pub struct Scheme {
     captures: Option<Box<graph::shared::Captures>>,
     ty: Ty,
     elements: Vec<Element>,
-    displays: Vec<Ty>,
+    displays: Vec<(Ty, Formatting)>,
     arithmetic: Vec<Requirement>,
     has_origins: bool,
     template: Option<Box<Template>>,
@@ -535,9 +559,9 @@ impl Scheme {
             }
             g.elements.push((container, key, element));
         }
-        for receiver in &self.displays {
+        for (receiver, role) in &self.displays {
             let id = instance.open(g, receiver, true);
-            g.displays.push(id);
+            g.displays.push((id, *role));
         }
         match self.template.as_deref() {
             Some(t) => t.instantiate(g, &mut instance),

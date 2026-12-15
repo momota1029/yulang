@@ -85,7 +85,7 @@ pub(super) struct Graph {
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
     pub selection_error: Option<(String, attached::Selection)>,
-    pub displays: Vec<Id>,
+    pub displays: Vec<(Id, Formatting)>,
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,
     list_sites: HashMap<Id, bool>,
@@ -612,6 +612,21 @@ impl Graph {
         }
         if !self.check_locals() {
             return Some(false);
+        }
+        // A selected Debug dictionary cannot turn into a field lookup
+        // after specialization. Structural output inside a constructor
+        // (§7.6) does not declare a dictionary for the record itself.
+        for &(receiver, role) in &self.displays {
+            if role == Formatting::Debug
+                && (self.is_arrow(receiver)
+                    || self
+                        .products
+                        .get(&receiver)
+                        .is_some_and(|fields| !product::tuple(fields))
+                    || self.variants.contains_key(&receiver) && !self.constructor_value(receiver))
+            {
+                return Some(false);
+            }
         }
         if !self.resolve_scalar_elements()? {
             return Some(false);
