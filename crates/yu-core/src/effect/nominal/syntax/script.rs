@@ -576,7 +576,9 @@ enum Event {
     Write,
 }
 
-type Casts = HashMap<(String, String), (String, Node)>;
+// Index the visible rules by target, then source. A known expectation
+// can rule out any conversion before the producer's type is available.
+type Casts = HashMap<String, HashMap<String, (String, Node)>>;
 
 struct Driver<'a> {
     #[cfg(test)]

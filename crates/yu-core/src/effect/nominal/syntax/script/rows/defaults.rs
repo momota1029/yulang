@@ -148,7 +148,7 @@ impl Graph {
     fn resolve_call(&mut self, call: Pending, insert: bool) {
         self.plans.push((call.site, insert));
         let out = self.positions(call.callee, call.args, call.now, insert);
-        self.connect_result(out, call.result);
+        self.flow(out, call.result);
     }
 
     pub fn solve(&mut self) -> Option<bool> {

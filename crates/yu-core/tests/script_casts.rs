@@ -175,3 +175,48 @@ read (user_id {raw:9})",
         &["9"],
     );
 }
+
+#[test]
+fn late_scalar_producers_use_the_same_direct_conversion() {
+    let src = format!(
+        "{RULES}
+my id x=x
+my g (x:user_id) = x.raw
+our a = g (1 + 2)
+our b = g(id(1 + 2))
+our c (x:int) = g (x + 1)
+our d (x:bool) = g (if x: 1 else: 2)
+our e:user_id = 1 + 2
+(a,b,c 3,d false,e.raw)"
+    );
+    check(
+        &src,
+        &[
+            ("a", "int"),
+            ("b", "int"),
+            ("c", "int -> int"),
+            ("d", "bool -> int"),
+            ("e", "user_id"),
+        ],
+        &["(3, 3, 4, 2, 3)"],
+    );
+}
+
+#[test]
+fn conversion_sources_must_be_known_without_the_consumer() {
+    let decl = format!("{RULES}\nmy g (x:user_id) = x.raw");
+    check(
+        &format!("{decl}\nour f x = g x\nf (user_id {{raw:9}})"),
+        &[("f", "user_id -> int")],
+        &["9"],
+    );
+    for value in ["1.0 + 2.0", "if true: 1 else: false"] {
+        let src = format!("{decl}\ng ({value})");
+        let error = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.clone().into())
+            .err()
+            .expect(&src);
+        assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
+    }
+}

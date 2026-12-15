@@ -88,7 +88,8 @@ enum Rhs {
 // §6.5. Publish each signature before solving the function SCCs.
 // Check the body in its declaration environment without its own rule.
 pub(super) struct CastHeader {
-    pair: (String, String),
+    from: String,
+    to: String,
     input: Node,
     output: Node,
 }
@@ -96,10 +97,14 @@ pub(super) struct CastHeader {
 impl CastHeader {
     pub(super) fn validate(self, d: &mut Driver<'_>, item: &Node) -> Check<()> {
         let (arg, body) = Rc::make_mut(&mut d.casts)
-            .remove(&self.pair)
+            .get_mut(&self.to)
+            .and_then(|rules| rules.remove(&self.from))
             .expect("registered cast");
         d.check_cast(item, &arg, &self.input, &self.output, &body)?;
-        Rc::make_mut(&mut d.casts).insert(self.pair, (arg, body));
+        Rc::make_mut(&mut d.casts)
+            .entry(self.to)
+            .or_default()
+            .insert(self.from, (arg, body));
         Ok(())
     }
 }
@@ -116,16 +121,20 @@ impl Driver<'_> {
         let name = |ty: &Node| -> Check<String> {
             Ok(self.types.aliases.canonical(&identifier(ty)?).to_owned())
         };
-        let pair = (name(&input)?, name(&output)?);
+        let from = name(&input)?;
+        let to = name(&output)?;
         let rule = (identifier(&p)?, single(&body)?);
         if Rc::make_mut(&mut self.casts)
-            .insert(pair.clone(), rule)
+            .entry(to.clone())
+            .or_default()
+            .insert(from.clone(), rule)
             .is_some()
         {
             return Err(error(&target, Cause::InvalidConstruction));
         }
         Ok(CastHeader {
-            pair,
+            from,
+            to,
             input,
             output,
         })

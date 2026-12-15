@@ -550,6 +550,13 @@ impl Graph {
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
     pub(super) fn solve_inner(&mut self) -> Option<bool> {
+        if self.casts.is_some() {
+            self.resolve_casts();
+        }
+        self.solve_constraints()
+    }
+
+    fn solve_constraints(&mut self) -> Option<bool> {
         // A family may transfer a list from a producer to an as yet
         // unshaped receiver. Only in this case can new value edges
         // require another structural closure.

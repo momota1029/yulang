@@ -92,7 +92,7 @@ impl Source<'_, '_> {
             return Some(self.g.positions(f, args, now, !record));
         }
         let result = self.g.port();
-        self.g.defer_call(defaults::Pending {
+        self.g.pending_calls.push(defaults::Pending {
             site: tail.clone(),
             input,
             callee: f,

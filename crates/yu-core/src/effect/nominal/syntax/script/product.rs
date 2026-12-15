@@ -581,7 +581,8 @@ impl Driver<'_> {
         let from = arg.nominal().ok_or_else(|| mismatch(site))?;
         let (param, body) = self
             .casts
-            .get(&(from.into(), to.clone()))
+            .get(&to)
+            .and_then(|rules| rules.get(from))
             .cloned()
             .ok_or_else(|| mismatch(site))?;
         let mut local = Env::default();
