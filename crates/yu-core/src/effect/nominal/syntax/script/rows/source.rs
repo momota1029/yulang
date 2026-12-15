@@ -66,7 +66,7 @@ impl Driver<'_> {
         item: &Node,
         position: Option<usize>,
     ) -> Check<()> {
-        let chain = match item.kind() {
+        let root = match item.kind() {
             K::OperatorChain | K::PostfixIfExpression => item.clone(),
             K::BindingStatement => {
                 let Some(body) = item.last_child().and_then(|n| n.first_child()) else {
@@ -75,41 +75,6 @@ impl Driver<'_> {
                 body
             }
             _ => return Ok(()),
-        };
-        let mut required = true;
-        let mut application = false;
-        let root = if let Ok(root) =
-            super::super::super::expressions::strip(&chain).and_then(|n| single(&n))
-            && matches!(root.kind(), K::CaseExpression | K::CatchExpression)
-            && root.descendants().any(|n| n.kind() == K::RecordPattern)
-        {
-            root
-        } else if chain.descendants().any(|n| match n.kind() {
-            K::FieldTail => identifier(&n).is_ok_and(|k| {
-                self.effects.catalog.has_method(&k)
-                    || self.fold_default(&k).is_some()
-                    || self.attached.fold_method(&k)
-                    || self.attached.index_method(&k)
-                    || self.attached.arithmetic(&k).is_some()
-            }),
-            K::CallTail => {
-                application = true;
-                n.first_child().is_some()
-            }
-            K::MlArgument | K::ColonApplicationTail | K::InfixOperatorUse | K::IfExpression => {
-                application = true;
-                false
-            }
-            _ => false,
-        }) {
-            chain
-        } else if self.stored.active() || (item.kind() == K::BindingStatement && application) {
-            // The extra pass is for stored functions. An unrelated
-            // unsupported root is still checked by the closed compiler.
-            required = false;
-            chain
-        } else {
-            return Ok(());
         };
         let mut g = Graph::default();
         let now = g.row();
@@ -140,7 +105,7 @@ impl Driver<'_> {
             None if schedule.waiting && !g.shared.is_empty() => g.port(),
             None => {
                 return match schedule.invalid {
-                    Some(err) if required => Err(err),
+                    Some(err) => Err(err),
                     _ => Ok(()),
                 };
             }
@@ -158,13 +123,13 @@ impl Driver<'_> {
             g.require(result, bound);
         }
         let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
-        if required && let Some(err) = schedule.invalid {
+        if let Some(err) = schedule.invalid {
             return Err(err);
         }
         if valid == Some(false) && (!g.shared.is_empty() || g.has_family()) {
             return Err(self.locate(&root, stored::inconsistent(&root)));
         }
-        if required && valid == Some(false) {
+        if valid == Some(false) {
             return Err(self.locate(&root, mismatch(&root)));
         }
         if valid == Some(true) {
@@ -676,7 +641,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
             K::FloatLiteral => Some(self.g.literal(Bound::scalar(Base::Float))),
-            K::StringLiteral if n.children().all(|p| p.kind() == K::StringEscape) => {
+            K::StringLiteral => {
+                if n.children().any(|p| p.kind() == K::StringInterpolation) {
+                    use super::super::super::{format, message::Part};
+                    for part in format::parts(n).ok()? {
+                        if let Part::Value((field, spec)) = part {
+                            let value =
+                                self.ordered(now, |source, row| source.expr(&field, row))?;
+                            if spec.is_some_and(|f| f.integer()) {
+                                self.g.require(value, Bound::scalar(Base::Int));
+                            } else {
+                                self.g.displays.push(value);
+                            }
+                        }
+                    }
+                }
                 Some(self.g.literal(Bound::scalar(Base::Str)))
             }
             K::IdentifierExpression if tokens(n).count() == 1 => {

@@ -2,7 +2,7 @@ use super::super::{
     branch::condition::{self, Group},
     expressions::number,
     list,
-    message::{self, Part},
+    message::Part,
     operators::Infix,
 };
 use super::*;
@@ -353,18 +353,7 @@ impl Driver<'_> {
     }
 
     fn string(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let parts = message::with_escapes(n, super::super::format::field, |s| {
-            Some(match s {
-                "\\0" => "\0",
-                "\\n" => "\n",
-                "\\r" => "\r",
-                "\\t" => "\t",
-                "\\\"" => "\"",
-                "\\\\" => "\\",
-                _ => return None,
-            })
-        })
-        .map_err(|err| unsupported(&err))?;
+        let parts = super::super::format::parts(n).map_err(|err| unsupported(&err))?;
         let mut rendered = Vec::new();
         for part in parts {
             rendered.push(match part {

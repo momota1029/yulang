@@ -563,6 +563,13 @@ pub(super) fn resolve(
                 && !d.attached.projected_fields.contains(name)
                 && !d.effects.catalog.has_method(name)
             {
+                // A scalar cannot provide a record field. Retain the missing
+                // member and its source span before solving the projection.
+                if g.receiver_bound(dot.value).scalars != Union::NEVER {
+                    schedule.invalid.get_or_insert_with(|| {
+                        d.locate(&dot.node, error(&dot.node, Cause::Unknown(name.clone())))
+                    });
+                }
                 g.require_field(dot.value, name.clone(), dot.result);
                 g.include(dot.action, dot.now);
                 return false;

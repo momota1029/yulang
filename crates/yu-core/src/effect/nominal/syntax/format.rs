@@ -2,6 +2,22 @@
 use super::Node;
 use crate::recursive::branch::format::{Align, Format, Kind};
 
+pub(super) type Chunk = super::message::Part<(Node, Option<Format>)>;
+
+pub(super) fn parts(n: &Node) -> Result<Vec<Chunk>, Node> {
+    super::message::with_escapes(n, field, |s| {
+        Some(match s {
+            "\\0" => "\0",
+            "\\n" => "\n",
+            "\\r" => "\r",
+            "\\t" => "\t",
+            "\\\"" => "\"",
+            "\\\\" => "\\",
+            _ => return None,
+        })
+    })
+}
+
 pub(super) fn field(expr: Node, marker: Option<String>) -> Result<(Node, Option<Format>), Node> {
     let spec = match marker {
         Some(text) => Some(parse_format(&text).ok_or_else(|| expr.clone())?),

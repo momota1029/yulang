@@ -131,3 +131,30 @@ catch read(): ask::get(), k -> k 8";
         assert_eq!(err.cause, Cause::InconsistentTypes);
     }
 }
+
+#[test]
+fn interpolation_checks_every_field_before_specialization() {
+    let src = r#"act ask:
+    our get: () -> int
+our show_value x = "value=%{x}"
+our hex n = "%x{n}=%X{ask::get()}"
+catch hex 15: ask::get(), k -> k 14"#;
+    check(
+        src,
+        &[
+            ("show_value", "'a -> str where 'a: Display"),
+            ("hex", "int -> [ask] str"),
+        ],
+    );
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["\"f=E\""]);
+    let bad = r#"my unused x y = "%x{false}""#;
+    assert_eq!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
