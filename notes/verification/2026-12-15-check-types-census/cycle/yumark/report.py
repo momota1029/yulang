@@ -25,6 +25,11 @@ def check_model(variant, row):
         if row["type_chars"]:
             extra = 4 * (n - 1)
     resolve, _, lookup = row["stats"]["constraints"][6:]
+    if variant == "entry" and row["round"] > 0:
+        counts = dict(zip(COUNTS, row["stats"]["constraints"], strict=True))
+        observed = counts["flow"], counts["include"], counts["bound"]
+        if observed != (13 * n + 79, 11 * n + 36, 12 * n + 1):
+            raise ValueError((variant, n, observed))
     if lookup != closed + extra:
         raise ValueError((variant, n, lookup, closed, extra))
     if "infer" not in variant and resolve != (0 if variant == "algebra" else 2):

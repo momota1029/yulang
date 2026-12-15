@@ -1,6 +1,7 @@
 """Run one increasing series per invocation, keeping partial results on failure."""
 import argparse
 from pathlib import Path
+import re
 import runpy
 import subprocess
 
@@ -27,7 +28,36 @@ def chain(variant, leaves):
     return header + "\n".join(lines) + f"\n    {left}\n" + tail
 
 
+def chunked(leaves):
+    """Keep the balanced tree; move each complete 256-leaf subtree into a function."""
+    if leaves < 256:
+        return generate("entry", leaves)
+    header, body = generate("entry", 256).split("our doc alg =\n")
+    subtree, tail = body.split("struct html_format", 1)
+    parts = []
+    for start in range(0, leaves, 256):
+        shifted = re.sub(r'alg.text "(\d+)"',
+                         lambda m: f'alg.text "{start + int(m[1])}"', subtree)
+        parts.append(f"my part{start} alg =\n" + shifted)
+    lines = ["our doc alg ="]
+
+    def combine(start, size):
+        if size == 256:
+            expr = f"part{start} alg"
+        else:
+            half = size // 2
+            expr = f"alg.join {combine(start, half)} {combine(start + half, half)}"
+        name = f"n{len(lines)}"
+        lines.append(f"    my {name} = {expr}")
+        return name
+
+    result = combine(0, leaves)
+    return header + "".join(parts) + "\n".join(lines) + f"\n    {result}\nstruct html_format" + tail
+
+
 def generate(variant, leaves):
+    if variant == "chunk":
+        return chunked(leaves)
     if variant.startswith("chain-"):
         return chain(variant.removeprefix("chain-"), leaves)
     if variant == "entry":
@@ -61,6 +91,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("variant", choices=("infer", "infer-last", "algebra", "entry",
-                                            "chain-infer", "chain-entry"))
+                                            "chain-infer", "chain-entry", "chunk"))
     args = parser.parse_args()
     series(args.work / "bench", args.work, args.variant)
