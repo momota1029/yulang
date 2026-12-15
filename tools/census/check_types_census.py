@@ -36,11 +36,16 @@ def extract(out):
     corpus = os.path.join(out, "corpus")
     os.makedirs(corpus, exist_ok=True)
 
+    # Preserve sibling and child paths for file modules. Only count inputs
+    # from this extraction, even when OUTDIR contains an earlier census.
+    files = []
+
     def put(group, name, text):
-        d = os.path.join(corpus, group)
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, name), "w") as f:
+        path = os.path.join(corpus, group, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
             f.write(text)
+        files.append(path)
 
     for md in sorted(glob.glob(os.path.join(REPO, "spec", "*.md"))):
         lines = open(md).read().split("\n")
@@ -59,19 +64,19 @@ def extract(out):
         put("playground", os.path.basename(f), open(f).read())
     for d in MAIN_DIRS:
         tag = d.replace("/", "_")
-        for p in git("ls-tree", "-r", "--name-only", "main", "--", d).decode().split():
+        for p in git("ls-tree", "-rz", "--name-only", "main", "--", d).decode().split("\0"):
             if not p.endswith(".yu"):
                 continue
             text = git("show", f"main:{p}").decode(errors="replace")
-            name = p[len(d) + 1 :].replace("/", "_")
+            name = p[len(d) + 1 :]
             put(f"main__{tag}", name, text)
             if "diagnostics" not in d:
                 kept = "".join(l for l in text.splitlines(True) if not STRIP.match(l))
                 put(f"stripped__{tag}", name, kept)
-    return corpus
+    return sorted(files)
 
 
-def run_one(binary, path):
+def run_one(binary, path, sources):
     try:
         p = subprocess.run([binary, "check", "--types", path], capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
@@ -92,7 +97,13 @@ def run_one(binary, path):
     if m:
         a, b = int(m.group(1)), int(m.group(2))
         r["cause"] = m.group(3)
-        r["snippet"] = open(path, "rb").read()[a:b].decode(errors="replace")[:80]
+        # Spans in imported files refer to the module, not the entry point.
+        source = last[:m.start()]
+        if source in sources:
+            with open(source, "rb") as f:
+                r["snippet"] = f.read()[a:b].decode(errors="replace")[:80]
+            if source != path:
+                r["source"] = source
     else:
         r["cause"] = last[:200] or "unknown"
     if r["cause"].startswith("ModuleLoad"):
@@ -125,12 +136,19 @@ def summarize(res, out):
     for g in sorted(by):
         rows += [f"### {g}", ""]
         c = collections.Counter(r["cause"] for r in by[g])
+        base = os.path.join(out, "corpus", g)
+
+        def describe(e):
+            label = f"`{os.path.relpath(e['file'], base)}`"
+            if "source" in e:
+                label += f" in `{os.path.relpath(e['source'], base)}`"
+            if e.get("snippet"):
+                label += f" at `{e['snippet'][:40]!r}`"
+            return label
+
         for cause, n in c.most_common():
             ex = [r for r in by[g] if r["cause"] == cause][:3]
-            shown = "; ".join(
-                f"`{os.path.basename(e['file'])}`" + (f" at `{e['snippet'][:40]!r}`" if e.get("snippet") else "")
-                for e in ex
-            )
+            shown = "; ".join(map(describe, ex))
             rows.append(f"- {n} × `{cause}` — {shown}")
         rows.append("")
     open(os.path.join(out, "summary.md"), "w").write("\n".join(rows) + "\n")
@@ -142,10 +160,10 @@ def main():
     ap.add_argument("--bin", default=os.path.join(REPO, "target", "debug", "yulang"))
     a = ap.parse_args()
     out = os.path.abspath(a.out)
-    corpus = extract(out)
-    files = sorted(glob.glob(os.path.join(corpus, "*", "*.yu")))
+    files = extract(out)
+    sources = set(files)
     with ThreadPoolExecutor(8) as ex:
-        res = list(ex.map(lambda f: run_one(a.bin, f), files))
+        res = list(ex.map(lambda f: run_one(a.bin, f, sources), files))
     json.dump(res, open(os.path.join(out, "results.json"), "w"), ensure_ascii=False, indent=1)
     summarize(res, out)
     print(f"{len(res)} files -> {out}/summary.md")
