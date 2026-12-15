@@ -860,3 +860,29 @@ Y2 の `lib/std/control/var.yu` の `r.update f` に対応する Y3 の操作は
 `update` を取り出すたびに、関数 f を α に適用する制約を生成し、結果を α に戻す。
 呼び出しの行には ρ とこの適用の行を流す。参照を選択した時点では両方とも潜在行。
 Lean での関数適用の健全性だけからは、参照の実装やホストの書き戻しの正しさは従わない。
+
+### ファイル参照の一回の読み出し
+
+Y2 の `a58eefc31:tests/yulang/regressions/runtime/` にある
+`file_text_unscoped_handler_discharge.yu` と `file_text_unscoped_native_handler_extent.yu`
+の `$text` を扱う。§4 の `ref.run` による表現と
+[prelude](../../lib/std/prelude.yu) の `ref.get` に従い、`ambient_get` の応答
+`v` を受け、`ambient_set` の引数を作る途中で更新関数 `λa. sub::return a` を呼ぶ。
+`sub::sub` は `return` のペイロードを返し、継続を破棄する。宣言と束縛は
+解決済みとし、`return` のキーがファイルの各操作と異なることを仮定する。
+
+このモデルの操作にはすべて応答があるので、静的には `return` に続く
+`ambient_set` も行の上界に含める。実行の木では `ambient_get` の後に
+`v` が直接返り、`ambient_set` にも通常終了後の処理にも到達しない。
+操作の引数と応答は既存の atom 一種類とし、書き込み引数は内容の成分だけを残す。
+`never` と `abort` はこのモデルにはない。到達しない通常終了側の式は
+実行について任意に取り、静的な行を比較するときには純粋な式にする。
+外側の再帰 handler 全体、参照の構築、代入、ホストのバッファと書き戻しは対象外である。
+
+`UnifiedInference.ambientRead_exact` は通常終了側を恒等関数にしたとき、
+`infer` の atom 型の具体化が成立する条件と、行に重みゼロの
+`get` と `set` が含まれる条件の同値を示す。`get` の必要性には `sound` と
+`ambientRead_tree` を、`set` の必要性には `closed_exact` と型付けの反転を使う。
+`ambientRead_resume` は外側の shallow handler が一度だけ `k backing` を呼ぶと
+`backing` が返ることを示す。この一回の再開は、再帰的に handler を再設置した
+プログラム全体の行が空になることを保証しない。

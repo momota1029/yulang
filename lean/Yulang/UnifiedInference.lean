@@ -2314,4 +2314,103 @@ theorem runAbstract_pure (annotation : CTy n Key (.arrow .atom .atom)) (unit val
     · exact ⟨.refl _, fun _ h => h⟩
   · exact ⟨.refl _, fun _ h => h.elim id id⟩
 
+/-- The resolved read of a file reference in the two Y2
+`tests/yulang/regressions/runtime/file_text_unscoped_*` cases. The
+`ambient_set` packet retains its text component. The updater below is
+the early return passed by `ref.get` in `lib/std/prelude.yu`. -/
+def ambientRead (get set ret : Key) (path : Atom)
+    (fallback : Expr n Key Atom [.atom] .atom) : Expr n Key Atom [] .atom :=
+  .handler ret .atom
+    (.letE (.request get (.lit path))
+      (.request set (.app (.lam (.pure .atom) (.request ret (.var .here))) (.var .here))))
+    fallback (.var .here)
+
+/-- Every possible reply to the read returns immediately. Neither
+the waiting write nor the ordinary return arm can run. -/
+theorem ambientRead_tree (get set ret : Key) (path : Atom)
+    (fallback : Expr n Key Atom [.atom] .atom) (distinct : get ≠ ret) :
+    eval Env.nil (ambientRead get set ret path fallback) =
+      .request (raw get) path (fun value => .pure value) := by
+  have pass : ¬ Capturable [ret] (raw (n := n) get) := by
+    simp [Capturable, raw, distinct]
+  have stop : Capturable [ret] (raw (n := n) ret) := by
+    simp [Capturable, raw]
+  simp only [ambientRead, eval, Computation.bind, Env.cons_here,
+    Computation.shallowHandle, ite_eq_right pass, ite_eq_left stop]
+
+/-- The shallow handler in the caller can supply any backing text.
+This is one resumption, without assuming recursive handler installation. -/
+theorem ambientRead_resume (get set ret : Key) (path backing : Atom)
+    (fallback : Expr n Key Atom [.atom] .atom) (distinct : get ≠ ret) :
+    eval Env.nil (.handler get .atom (ambientRead get set ret path fallback)
+      (.var .here) (.app (.var (.there .here)) (.lit backing))) = .pure backing := by
+  have capture : Capturable [get] (raw (n := n) get) := by
+    simp [Capturable, raw]
+  simp only [eval, ambientRead_tree get set ret path fallback distinct,
+    Computation.shallowHandle, ite_eq_left capture, Env.cons_there, Env.cons_here,
+    Computation.bind]
+
+/-- Static and operational bounds differ here. All operations have an
+atomic response in this model. Thus the set following return is statically
+charged even though its continuation is discarded in `ambientRead_tree`. -/
+theorem ambientRead_exact (get set ret : Key) (path : Atom) (r : SetRow n Key)
+    (readKey : get ≠ ret) (writeKey : set ≠ ret) :
+    Instance (infer (α := Empty) [] (.last (ambientRead get set ret path (.var .here))))
+      Empty.elim (.base .unit, r) ↔ r (raw get) ∧ r (raw set) := by
+  constructor
+  · intro ok
+    have valid := sound (α := Empty) [] (.last (ambientRead get set ret path (.var .here)))
+      Empty.elim (.base .unit, r) Env.nil 1 ok
+      ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+    simp only [code, ambientRead_tree get set ret path _ readKey, SafePrefix] at valid
+    refine ⟨valid.1, ?_⟩
+    have typed := (closed_exact _ _).mp ok
+    simp only [ambientRead, erase] at typed
+    cases typed with
+    | handler action _ _ _ charge =>
+      cases action with
+      | letValue impossible _ _ => contradiction
+      | letComputed _ write bound =>
+        cases write with
+        | request _ _ sent =>
+          have notCaught : ¬ Capturable [ret] (raw (n := n) set) := by
+            simp [Capturable, raw, writeKey]
+          exact charge _ (.inl ⟨bound.2 _ (.inr (sent _ (.inr (.inl rfl)))), notCaught⟩)
+  · rintro ⟨read, write⟩
+    let unit := Comp.pure (Model n Key) (.base .unit)
+    let one := fun k : Key => ((.base .unit, fun mark => mark = raw k) : CoreComp n Key)
+    let after : CoreComp n Key := (.base .unit, fun mark => mark = raw ret ∨ mark = raw set)
+    let action : CoreComp n Key :=
+      (.base .unit, fun mark => mark = raw get ∨ mark = raw ret ∨ mark = raw set)
+    refine (closed_exact _ _).mpr ?_
+    simp only [ambientRead, erase, OperationalCorrespondence.varIndex]
+    apply RecursiveEffects.Typing.handler (input := action) (returned := unit) (operated := unit)
+    · apply RecursiveEffects.Typing.letComputed (a := one get) (b := after)
+      · apply RecursiveEffects.Typing.request (er := emptyRow)
+        · exact .lit ⟨.refl _, fun _ h => h⟩
+        · exact .refl _
+        · exact fun _ h => h.elim False.elim (fun e => e.elim id False.elim)
+      · apply RecursiveEffects.Typing.request (er := (one ret).2)
+        · apply RecursiveEffects.Typing.app (a := unit) (b := one ret) (ef := emptyRow)
+          · apply RecursiveEffects.Typing.lam (a := unit) (b := one ret)
+            · apply RecursiveEffects.Typing.request (er := emptyRow)
+              · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+              · exact .refl _
+              · exact fun _ h => h.elim False.elim (fun e => e.elim id False.elim)
+            · exact ⟨.refl _, fun _ h => h⟩
+          · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+          · exact ⟨.refl _, fun _ h => h.elim False.elim id⟩
+        · exact .refl _
+        · exact fun _ h => h.elim Or.inl (fun e => e.elim Or.inr False.elim)
+      · exact ⟨.refl _, fun _ h => h⟩
+    · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+    · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+    · exact .unionElim (.refl _) (.refl _)
+    · rintro mark (⟨h, outside⟩ | bad | bad) <;> try exact False.elim bad
+      change mark = raw get ∨ mark = raw ret ∨ mark = raw set at h
+      rcases h with rfl | rfl | rfl
+      · exact read
+      · exact False.elim (outside ⟨by simp [signatures, raw], fun _ => rfl⟩)
+      · exact write
+
 end Yulang.UnifiedInference
