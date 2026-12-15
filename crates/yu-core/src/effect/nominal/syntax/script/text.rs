@@ -90,7 +90,12 @@ impl Prelude {
             return Ok(());
         }
         let mut interfaces = Interfaces::new();
-        for (path, owner) in [(STRINGS, "str"), (LIST, "list"), (RESULT, "result")] {
+        for (path, owner) in [
+            (STRINGS, "str"),
+            (LIST, "list"),
+            (RESULT, "result"),
+            ("std::int", "int"),
+        ] {
             interfaces.insert(path, self.infer_interface(path, owner)?);
         }
         cache.get_or_init(|| interfaces);
@@ -145,10 +150,8 @@ impl Driver<'_> {
     }
 
     pub(super) fn load_library(&mut self, path: &str) -> Check<()> {
-        if let Some((
-            key,
-            module @ (Module::Strings | Module::Config | Module::Result | Module::List),
-        )) = Module::values(path)
+        if let Some((key, module)) = Module::values(path)
+            && !matches!(module, Module::Console)
         {
             self.load_module(key, module)?;
         }

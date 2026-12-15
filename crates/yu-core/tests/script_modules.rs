@@ -437,3 +437,32 @@ my pass = (err "bad").and_then (\n -> builtin::abort "called")
         [r#"(2, result::err(false), result::err("bad"), result::ok(4), 42)"#]
     );
 }
+
+#[test]
+fn integer_helpers_use_signed_arbitrary_precision_remainders() {
+    let src = r#"use std::int::*
+our residue x y = std::int::mod x y
+our same x y = eq x y
+(residue 9 4, mod (-9) 4, mod 9 (-4), mod 100000000000000000000000000003 10,
+    same 7 7, std::int::lt 1 2, std::int::le 2 2, std::int::gt 2 1, std::int::ge 1 1,
+    std::int::mul (std::int::add 2 1) (std::int::sub 8 2))"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("residue".into(), Some("int -> int -> int".into())),
+            ("same".into(), Some("int -> int -> bool".into())),
+        ]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["(1, -1, 1, 3, true, true, true, true, true, 18)"]
+    );
+    assert!(
+        matches!(compile("std::int::mod 7 0").unwrap().run(&mut Vec::new(),100),Err(RunError::Abort(msg)) if &*msg=="division by zero")
+    );
+    assert!(compile("our invalid x=std::int::mod x false").is_err());
+}

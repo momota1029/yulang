@@ -4,6 +4,7 @@
 use super::{Exit, Slot, Value, choices::Choices, handlers::Kind, lists::List};
 use crate::{interval::Base, recursive::branch::Union};
 use num_bigint::BigInt;
+use num_traits::Zero;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -23,6 +24,7 @@ pub(crate) enum Op {
     Split,
     Partition,
     Decimal,
+    IntMod,
 }
 
 impl Op {
@@ -35,6 +37,7 @@ impl Op {
             "str_ends_with" => Self::Ends,
             "str_split" => Self::Split,
             "str_partition" => Self::Partition,
+            "int_mod" => Self::IntMod,
             "str_decimal" => Self::Decimal,
             _ => return None,
         })
@@ -49,6 +52,7 @@ impl Op {
             Self::Trim => (&[Str], &[Str]),
             Self::Split => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
+            Self::IntMod => (&[Int, Int], &[Int]),
             Self::Decimal => (&[Str], &[Bool, Int]),
         }
     }
@@ -93,12 +97,21 @@ impl Call {
             *cell = slot;
             Some(())
         };
-        let s = text(0)?;
         let result = match self.op {
-            Op::Length => Value::Num(s.chars().count().into()),
-            Op::Starts => Value::Bit(s.starts_with(&**text(1)?)),
-            Op::Ends => Value::Bit(s.ends_with(&**text(1)?)),
+            Op::IntMod => {
+                let (Value::Num(x), Value::Num(y)) = (val(0)?, val(1)?) else {
+                    return None;
+                };
+                if y.is_zero() {
+                    return Some(Exit::Abort("division by zero".into()));
+                }
+                Value::Num(x % y)
+            }
+            Op::Length => Value::Num(text(0)?.chars().count().into()),
+            Op::Starts => Value::Bit(text(0)?.starts_with(&**text(1)?)),
+            Op::Ends => Value::Bit(text(0)?.ends_with(&**text(1)?)),
             Op::Trim => {
+                let s = text(0)?;
                 let t = s.trim();
                 Value::Text(if t.len() == s.len() {
                     s.clone()
@@ -107,6 +120,7 @@ impl Call {
                 })
             }
             Op::Slice => {
+                let s = text(0)?;
                 let range = index(1).zip(index(2)).and_then(|(lo, hi)| slice(s, lo, hi));
                 let Some(t) = range else {
                     return Some(Exit::Abort("string range out of bounds".into()));
@@ -114,6 +128,7 @@ impl Call {
                 Value::Text(t.into())
             }
             Op::Split => {
+                let s = text(0)?;
                 let sep = text(1)?;
                 let items = if sep.is_empty() {
                     vec![Value::Text(s.clone())]
@@ -124,6 +139,7 @@ impl Call {
                 return Some(Exit::Return(()));
             }
             Op::Partition => {
+                let s = text(0)?;
                 let parts = s.split_once(&**text(1)?);
                 let (left, right) = parts.unwrap_or_default();
                 put(1, Slot::scalar(Value::Text(Arc::from(left))))?;
@@ -131,6 +147,7 @@ impl Call {
                 Value::Bit(parts.is_some())
             }
             Op::Decimal => {
+                let s = text(0)?;
                 // BigInt also accepts underscores. Yulang2 digit_value only
                 // accepts ASCII digits, with one optional leading sign.
                 let digits = s.strip_prefix(['+', '-']).unwrap_or(s);

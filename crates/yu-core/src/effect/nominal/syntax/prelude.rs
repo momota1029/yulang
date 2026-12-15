@@ -57,6 +57,7 @@ struct Bundled {
     config: OnceLock<rowan::GreenNode>,
     result: OnceLock<rowan::GreenNode>,
     list: OnceLock<rowan::GreenNode>,
+    int: OnceLock<rowan::GreenNode>,
 }
 
 pub(super) enum Module {
@@ -71,11 +72,13 @@ pub(super) enum Module {
     Config,
     Result,
     List,
+    Int,
 }
 
 impl Module {
     pub(super) fn values(path: &str) -> Option<(&'static str, Self)> {
         match path {
+            "std::int" => Some(("std::int", Self::Int)),
             "std::data::list" => Some(("std::data::list", Self::List)),
             "std::data::result" => Some(("std::data::result", Self::Result)),
             "std::text::str" => Some(("std::text::str", Self::Strings)),
@@ -276,6 +279,10 @@ impl Prelude {
             Module::Strings => (
                 &self.modules.strings,
                 include_str!("../../../../../../lib/std/text/str.yu"),
+            ),
+            Module::Int => (
+                &self.modules.int,
+                include_str!("../../../../../../lib/std/int.yu"),
             ),
             Module::List => (
                 &self.modules.list,

@@ -246,10 +246,14 @@ impl Driver<'_> {
         let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&head, K::Pattern)?;
         let mut parts = pattern.children().peekable();
-        let id = parts
-            .next()
-            .filter(|n| n.kind() == K::IdentifierPattern)
-            .ok_or_else(|| unsupported(&pattern))?;
+        let mut id = parts.next().ok_or_else(|| unsupported(&pattern))?;
+        // Parentheses allow keyword spellings in a function head, e.g. (mod).
+        while id.kind() == K::ParenthesizedPattern && !product::comma(&id) {
+            id = single(&one(&id, K::Pattern)?)?;
+        }
+        if id.kind() != K::IdentifierPattern {
+            return Err(unsupported(&pattern));
+        }
         let alias = references::key(&id);
         let mut name = match (alias.as_ref(), tokens(&id).next()) {
             (Some(name), _) => name.clone(),

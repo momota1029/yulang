@@ -1,0 +1,9 @@
+pub (mod) x y = builtin::int_mod x y
+pub eq(x: int, y: int) = x == y
+pub lt(x: int, y: int) = x < y
+pub le(x: int, y: int) = not (x > y)
+pub gt(x: int, y: int) = x > y
+pub ge(x: int, y: int) = not (x < y)
+pub add(x: int, y: int) = x + y
+pub sub(x: int, y: int) = x - y
+pub mul(x: int, y: int) = x * y
