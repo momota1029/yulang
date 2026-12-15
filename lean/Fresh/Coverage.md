@@ -410,6 +410,14 @@ Lean の実行との等価性は未証明である。
 同じ引数に寄与する primitive の下界の和が単一の primitive で表せる条件と、
 その答えが出現順によらないことを示す。
 
+[ScriptRowEquations](ScriptRowEquations.lean) は各条件の関連行の等式を扱う。
+等式の両辺は子の出力または閉じた操作集合である。`RowEq.check_exact` と
+`query_exact` は、名前なしの入力から得た導出木の全節点で等式が成立し、同じ辞書から
+値と行を読めることと、有限の検査の成功が同値であることを示す。呼ばれない子も検査する。
+`redirect` は等しい行の一方への付け替え、`substitute` は操作の順序や重複によらず
+同じ出現を許すことを示す。`handle` は条件を満たした辞書に対して
+`Prerequisites.handle` の仮定と結論を引き継ぐ。行の共有は捕捉許可を共有しない。
+
 [Rust の照合](../../crates/yu-core/src/effect/nominal/syntax/script/rows/graph/certificate/prerequisites.rs)
 では五つのプログラムから実装表と解決済みの要求六件を出力する。
 各要求の型と行を一組として Lean で再計算し、末端の実装を除くと同じ検査に

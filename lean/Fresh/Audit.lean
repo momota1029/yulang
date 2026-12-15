@@ -591,6 +591,15 @@ open Fresh
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.siblings
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.column_exact
 #print axioms Fresh.Effect.ScriptRows.Prerequisites.column_independent
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.same_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.offers
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.read_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.test_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.check_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.query_exact
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.substitute
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.redirect
+#print axioms Fresh.Effect.ScriptRows.Prerequisites.RowEq.handle
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.principal
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.shared
 #print axioms Fresh.Effect.ScriptRows.DictionaryRows.Report.compression_iff
