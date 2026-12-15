@@ -74,6 +74,9 @@ impl Driver<'_> {
                     layout.id,
                     (0..layout.arity).map(|i| format!("(.var {i})")).collect(),
                 );
+                let InputKey::Fixed(key) = key else {
+                    return None;
+                };
                 let head = format!("⟨{role},[{receiver},{}]⟩", atom(key));
                 let value = match rule.output {
                     Output::Direct(Column::Fixed(b)) => atom(b),
@@ -149,7 +152,7 @@ impl Driver<'_> {
             return None;
         };
         let body = &bodies[*index];
-        if body.input != Input::Key(Base::Int) {
+        if body.input != Input::Key(InputKey::Fixed(Base::Int)) || body.wrapper.is_some() {
             return None;
         }
         let fields = layout.fields.as_deref()?;

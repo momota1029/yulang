@@ -383,3 +383,115 @@ impl int: Measure:
     let selected = format!("{role}\n{entries}\ntrue.score");
     assert_eq!(compile(&selected).run(&mut Vec::new(), 128).unwrap(), ["9"]);
 }
+
+const COMMAND: &str = "act query:
+    our get: () -> int
+struct prefix { mark:str }
+struct upper { mark:str }
+struct plain { mark:str }
+struct command 'format { value:str, format:'format }
+role Render 'backend 'format:
+    type repr
+    type effects
+    our backend.render: command 'format -> [effects] repr
+impl prefix: Render upper:
+    type repr = str
+    type effects = []
+    our b.render req = b.mark + req.format.mark + req.value
+impl Render prefix plain:
+    type repr = int
+    type effects = [query]
+    our b.render req = query::get()
+our render b req = b.render req
+our marked b = render b (command {format:upper {mark:\"*\"}, value:\"yes\"})";
+
+#[test]
+fn a_nested_dictionary_input_survives_generalization_and_reopens_its_row() {
+    let src = format!("{COMMAND}
+our pure () = marked (prefix {{mark:\"+\"}})
+our action () = render (prefix {{mark:\"#\"}}) (command {{format:plain {{mark:\"!\"}}, value:\"no\"}})
+catch action(): query::get(), k -> k 42
+pure()");
+    check(
+        &src,
+        &[
+            (
+                "render",
+                "'a -> command 'b -> ['e] 'c where 'a: Render('b, repr = 'c, effects = 'e)",
+            ),
+            (
+                "marked",
+                "'a -> ['e] 'b where 'a: Render(upper, repr = 'b, effects = 'e)",
+            ),
+            ("pure", "() -> str"),
+            ("action", "() -> [query] int"),
+        ],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 128).unwrap(),
+        ["42", "\"+*yes\""]
+    );
+}
+
+#[test]
+fn a_command_cannot_bypass_the_argument_shape_or_select_by_result() {
+    let lib = Prelude::standard().unwrap();
+    let src = format!("{COMMAND}
+struct other {{ mark:str }}
+struct wrong 'format {{ value:str, format:'format }}
+our read (): str = render (prefix {{mark:\"+\"}}) (command {{format:upper {{mark:\"!\"}}, value:\"ok\"}})");
+    check(
+        &src,
+        &[
+            (
+                "render",
+                "'a -> command 'b -> ['e] 'c where 'a: Render('b, repr = 'c, effects = 'e)",
+            ),
+            (
+                "marked",
+                "'a -> ['e] 'b where 'a: Render(upper, repr = 'b, effects = 'e)",
+            ),
+            ("read", "() -> str"),
+        ],
+    );
+    for bad in [
+        src.replace("(command {format:", "(wrong {format:"),
+        src.replace("format:upper", "format:other"),
+        src.replace("impl Render prefix plain:", "impl Render prefix upper:"),
+        src.replace("type effects = [query]", "type effects = []"),
+        src.replace("req.format.mark", "req.format.nonexistent"),
+        src.replace("command 'format ->", "command 'backend ->"),
+    ] {
+        assert!(lib.compile_script(bad.as_str().into()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_scalar_column_can_select_a_dictionary_inside_a_nominal_argument() {
+    let src = "struct backend { label:str }
+struct command 'key { format:'key, value:str }
+role Render 'backend 'key:
+    type repr
+    our backend.render: command 'key -> repr
+impl backend: Render int:
+    type repr = str
+    our b.render req = b.label + req.value
+impl Render backend bool:
+    type repr = bool
+    our b.render req = req.format
+our run b req = b.render req
+my backend_value = backend {label:\"Hi \"}
+run backend_value (command {format:true, value:\"ok\"})
+run backend_value (command {format:1, value:\"there\"})";
+    check(
+        src,
+        &[(
+            "run",
+            "'a -> command 'b -> 'c where 'a: Render('b, repr = 'c)",
+        )],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "\"Hi there\""]
+    );
+}

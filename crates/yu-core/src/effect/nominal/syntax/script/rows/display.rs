@@ -78,7 +78,10 @@ impl fmt::Display for Scheme {
             };
             let mut has_value = true;
             if let Some(key) = &demand.key {
-                let arg = Ty::Output(key.vars.clone(), key.lower);
+                let arg = key.nominal.as_ref().map_or_else(
+                    || names.ty(&Ty::Output(key.vars.clone(), key.lower)),
+                    |h| h.name.to_string(),
+                );
                 let (role, output) = key
                     .declaration
                     .as_ref()
@@ -97,9 +100,9 @@ impl fmt::Display for Scheme {
                     f.write_str("(")?;
                 } else if matches!(demand.receiver.as_deref(),Some(Ty::Enum(h,_)) if h.layout.as_ref().is_some_and(|l|l.arity>0))
                 {
-                    write!(f, "{role}({receiver}, {}, ", names.ty(&arg))?;
+                    write!(f, "{role}({receiver}, {arg}, ")?;
                 } else {
-                    write!(f, "{receiver}: {role}({}, ", names.ty(&arg))?;
+                    write!(f, "{receiver}: {role}({arg}, ")?;
                 }
                 has_value = output.is_some();
                 if let Some(output) = output {

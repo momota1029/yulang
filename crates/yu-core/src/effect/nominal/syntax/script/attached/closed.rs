@@ -20,7 +20,7 @@ impl<'a> Inputs<&'a Data> for Catalog {
         role: u64,
         key: InputKey,
     ) -> Result<Found<'_, &'a Data>, Selection> {
-        let (Data::Record(Some(owner), _), InputKey::Fixed(key)) = (input, key) else {
+        let Data::Record(Some(owner), _) = input else {
             return Err(Selection::Missing);
         };
         Ok(Found::Rule(
@@ -94,7 +94,7 @@ impl Catalog {
                 continue;
             }
             let layout = self.layouts.get(x).ok_or(Selection::Missing)?;
-            let rule = layout.dictionary(need.role.id, key)?;
+            let rule = layout.dictionary(need.role.id, InputKey::Fixed(key))?;
             for (field, column) in layout.fields.as_ref().ok_or(Selection::Open)? {
                 let Column::Parameter(i) = *column else {
                     continue;
@@ -125,11 +125,11 @@ impl Catalog {
         &self,
         value: &Data,
         role: u64,
-        base: Base,
+        key: InputKey,
         method: &str,
         site: &Node,
     ) -> Check<usize> {
-        resolve(self, value, role, InputKey::Fixed(base), |v| {
+        resolve(self, value, role, key, |v| {
             self.atom(v).map(InputKey::Fixed)
         })
         .map(|a| a.height)

@@ -62,6 +62,7 @@ pub(in super::super) enum Found<'a, T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum InputKey {
     Fixed(Base),
+    Nominal(usize),
     Rigid(usize),
 }
 

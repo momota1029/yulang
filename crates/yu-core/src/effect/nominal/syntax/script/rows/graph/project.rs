@@ -494,13 +494,22 @@ impl Boundary {
                     self.tails.entry(g.row_root(id)).or_default().push(id);
                 }
                 let i = selector.port;
-                if !g.leaf(i) {
-                    return None;
-                }
-                let Ty::Output(vars, lower) = self.read(g, i, true) else {
-                    return None;
+                let (nominal, vars, lower) = if g.leaf(i) {
+                    let Ty::Output(vars, lower) = self.read(g, i, true) else {
+                        return None;
+                    };
+                    (None, vars, lower)
+                } else {
+                    let (head, _) = g.variants.get(&i)?;
+                    if !matches!(head.owner, Nominal::Projected(_))
+                        || head.layout.as_ref()?.arity != 0
+                    {
+                        return None;
+                    }
+                    (Some(head.clone()), Vec::new(), Bound::NEVER)
                 };
                 Some(IndexKey {
+                    nominal,
                     member: selector.member.clone(),
                     declaration: selector.declaration.clone(),
                     rows: selector.rows.clone(),

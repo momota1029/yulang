@@ -178,6 +178,7 @@ struct Element {
 
 #[derive(Debug, Default)]
 struct IndexKey {
+    nominal: Option<Head>,
     member: Option<Arc<attached::MemberSite>>,
     declaration: Option<Arc<attached::Signature>>,
     rows: Vec<(usize, Id)>,
@@ -608,7 +609,11 @@ impl Scheme {
                     })
                     .collect(),
                 port: {
-                    if k.lower == Bound::NEVER {
+                    if let Some(head) = &k.nominal {
+                        let args = g.port();
+                        g.product(args, Product::new(), true);
+                        g.variant(head.clone(), args, true)
+                    } else if k.lower == Bound::NEVER {
                         instance.join(g, &k.vars)
                     } else {
                         // A concrete alternative belongs to the key expression,

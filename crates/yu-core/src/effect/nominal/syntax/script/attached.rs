@@ -18,7 +18,7 @@ pub(super) use equality::EqualityBody;
 pub(super) mod evidence;
 pub(super) use conditions::Need;
 pub(super) use contract::Contract;
-pub(super) use evidence::{Output, Row};
+pub(super) use evidence::{InputKey, Output, Row};
 mod fold;
 mod implementation;
 mod premises;
@@ -65,6 +65,7 @@ pub(super) struct Body {
     pub receiver: String,
     pub argument: String,
     pub input: Input,
+    pub wrapper: Option<String>,
     pub output: Output,
     pub needs: Arc<[Need]>,
     pub projected: Vec<(usize, usize)>,
@@ -76,7 +77,7 @@ pub(super) struct Body {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Input {
     Receiver(Base),
-    Key(Base),
+    Key(InputKey),
 }
 
 #[derive(Clone)]
@@ -113,7 +114,7 @@ pub(super) struct Layout {
     pub fields: Option<Vec<(String, Column)>>,
     parameters: Vec<Vec<String>>,
     repeated: bool,
-    entries: HashMap<(u64, Base), Option<Dictionary>>,
+    entries: HashMap<(u64, InputKey), Option<Dictionary>>,
 }
 
 #[derive(Clone, Debug)]
@@ -123,7 +124,7 @@ pub(super) enum DebugPlan {
 }
 
 impl Layout {
-    pub fn dictionary(&self, role: u64, key: Base) -> Result<&Dictionary, Selection> {
+    pub fn dictionary(&self, role: u64, key: InputKey) -> Result<&Dictionary, Selection> {
         self.entries
             .get(&(role, key))
             .ok_or(Selection::Missing)?
@@ -271,12 +272,22 @@ impl Catalog {
         };
         let result_type = |sig: Node| {
             if let Some(key) = &key {
-                if acts::variable(&sig)? != *key {
-                    return Err(unsupported(&sig));
-                }
-                one(&one(&sig, K::TypeArrowTail)?, K::TypeExpression)
+                let (wrapper, tail) = if let Ok([arg, tail]) =
+                    children(&sig, [K::TypeApplyArgument, K::TypeArrowTail])
+                {
+                    if parameter(&arg)? != *key {
+                        return Err(unsupported(&arg));
+                    }
+                    (Some((identifier(&sig)?, sig)), tail)
+                } else {
+                    if acts::variable(&sig)? != *key {
+                        return Err(unsupported(&sig));
+                    }
+                    (None, one(&sig, K::TypeArrowTail)?)
+                };
+                Ok((wrapper, one(&tail, K::TypeExpression)?))
             } else {
-                Ok(sig)
+                Ok((None, sig))
             }
         };
         let (mut outputs, members) = roles::declarations(acts::statements(&block))?;
@@ -286,7 +297,7 @@ impl Catalog {
             .find(|n| n.kind() == K::PatternTypeAnnotation)
             .ok_or_else(|| unsupported(pat))?;
         let first = one(&annotation, K::TypeExpression)?;
-        let value = identifier(&result_type(first)?)?;
+        let value = identifier(&result_type(first)?.1)?;
         let pos = outputs
             .iter()
             .position(|t| identifier(t).is_ok_and(|s| s == value));
@@ -320,7 +331,7 @@ impl Catalog {
                 ],
             )?;
             let sig = one(&anno, K::TypeExpression)?;
-            let result = result_type(sig)?;
+            let (wrapper, result) = result_type(sig)?;
             let value = identifier(&result)?;
             if body.is_some()
                 || owner.strip_prefix('\'') != Some(&identifier(&x)?)
@@ -330,6 +341,7 @@ impl Catalog {
             }
             let method = identifier(&field)?;
             let mut declared = Contract::signature(effects, &result, &rows)?;
+            declared.wrapper = wrapper;
             if output.is_none() {
                 declared.value = Some(
                     self.aliases
@@ -378,7 +390,7 @@ impl Catalog {
         method: &str,
         key: &Data,
         site: &Node,
-    ) -> Check<(&Method, &Dictionary, u64, Base)> {
+    ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
         let ambiguous = || error(site, Cause::Ambiguous(method.into()));
         let role = if self.index_method(method) {
             "Index"
@@ -389,26 +401,49 @@ impl Catalog {
                 .as_deref()
                 .ok_or_else(ambiguous)?
         };
-        let Data::Scalar(base, _) = key else {
-            return Err(unsupported(site));
-        };
-        let id = self
+        let declaration = self
             .roles
             .get(role)
-            .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
-            .signature
-            .id;
+            .ok_or_else(|| error(site, Cause::Unknown(role.into())))?;
+        // The callee receives the entire value. Only the parameter
+        // column named by its signature participates in selection.
+        let contract = declaration
+            .methods
+            .get(method)
+            .ok_or_else(|| error(site, Cause::Unknown(method.into())))?;
+        let key = if let Some((expected, _)) = &contract.wrapper {
+            let Data::Record(Some(actual), _) = key else {
+                return Err(mismatch(site));
+            };
+            if actual != expected {
+                return Err(mismatch(site));
+            }
+            evidence::Inputs::parameter(self, key, 0).map_err(|_| mismatch(site))?
+        } else {
+            key
+        };
+        let input = match key {
+            Data::Record(Some(name), _) => InputKey::Nominal(
+                self.layouts
+                    .get(name)
+                    .filter(|l| l.arity == 0)
+                    .ok_or_else(|| unsupported(site))?
+                    .id,
+            ),
+            _ => InputKey::Fixed(key.upper_tag().ok_or_else(|| unsupported(site))?),
+        };
+        let id = declaration.signature.id;
         let selected = self
             .layouts
             .get(owner)
-            .and_then(|layout| layout.entries.get(&(id, *base)))
+            .and_then(|layout| layout.entries.get(&(id, input)))
             .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
             .as_ref()
             .ok_or_else(ambiguous)?;
         selected
             .bodies
             .get(method)
-            .map(|m| (m, selected, id, *base))
+            .map(|m| (m, selected, id, input))
             .ok_or_else(|| error(site, Cause::Unknown(method.into())))
     }
 }

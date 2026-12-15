@@ -13,7 +13,7 @@ pub(super) struct Assumptions {
     rows: Vec<(Id, usize, usize)>,
     // Even a solved nominal projection may acquire further premises
     // from the other members of its dictionary.
-    pub(super) selected: Vec<(Id, u64, Base)>,
+    pub(super) selected: Vec<(Id, u64, InputKey)>,
 }
 
 impl Graph {
@@ -46,6 +46,7 @@ impl Graph {
                     let arg = self.parameter(source, i).ok()?;
                     match self.input_key(arg, &open).ok()? {
                         InputKey::Fixed(b) => Some(Column::Fixed(b)),
+                        InputKey::Nominal(_) => None,
                         InputKey::Rigid(id) => Some(Column::Parameter(param(id).ok()?)),
                     }
                 })
@@ -67,7 +68,9 @@ impl Graph {
                 continue;
             };
             let Ok(InputKey::Rigid(id)) = self.input_key(source, &open) else {
-                if let Ok(InputKey::Fixed(key)) = self.input_key(selector.port, &open) {
+                if let Ok(key @ (InputKey::Fixed(_) | InputKey::Nominal(_))) =
+                    self.input_key(selector.port, &open)
+                {
                     nested(source, role.id, key);
                 }
                 continue;
@@ -200,6 +203,13 @@ impl Graph {
     // Project a key only when all its independent sources identify one
     // input. A literal lower bound of an open argument is insufficient.
     pub(super) fn input_key(&self, input: Id, open: &HashSet<Id>) -> Result<InputKey, Selection> {
+        if let Some((head, _)) = self.variants.get(&input)
+            && let Some(layout) = &head.layout
+            && layout.arity == 0
+            && matches!(head.owner, Nominal::Projected(_))
+        {
+            return Ok(InputKey::Nominal(layout.id));
+        }
         let mut lower = Bound::NEVER;
         let mut rigid = None;
         let mut pending = false;
@@ -282,9 +292,9 @@ impl Inputs<Id> for Graph {
     }
     fn lookup(&self, input: Id, role: u64, key: InputKey) -> Result<Found<'_, Id>, Selection> {
         if let Some((head, _)) = self.variants.get(&input) {
-            let InputKey::Fixed(key) = key else {
+            if matches!(key, InputKey::Rigid(_)) {
                 return Err(Selection::Open);
-            };
+            }
             let layout = head.layout.as_ref().ok_or(Selection::Missing)?;
             return Ok(Found::Rule(layout.dictionary(role, key)?));
         }

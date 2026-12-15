@@ -115,7 +115,19 @@ impl Driver<'_> {
         if let attached::Input::Key(key) = body.input
             && body.argument != "_"
         {
-            params.insert(body.argument.clone(), g.literal(Bound::scalar(key)));
+            let key = match key {
+                attached::InputKey::Fixed(base) => g.literal(Bound::scalar(base)),
+                attached::InputKey::Nominal(id) => products::nominal(self, &mut g, id, true)
+                    .ok_or_else(|| unsupported(&body.expr))?,
+                attached::InputKey::Rigid(_) => return Err(unsupported(&body.expr)),
+            };
+            let argument = if let Some(name) = &body.wrapper {
+                g.wrapped_key(&self.attached, name, key, true)
+                    .ok_or_else(|| unsupported(&body.expr))?
+            } else {
+                key
+            };
+            params.insert(body.argument.clone(), argument);
         }
         let mut source = Source {
             marker: None,

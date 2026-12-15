@@ -151,7 +151,7 @@ pub(in super::super) struct Delegate {
 
 impl Catalog {
     pub(in super::super) fn delegate(&self, body: &Body, sites: &[Node]) -> Option<Calls> {
-        if body.needs.is_empty() {
+        if body.needs.is_empty() || body.wrapper.is_some() {
             return None;
         }
         let [site] = sites else {
@@ -191,7 +191,7 @@ impl Catalog {
             if body.argument == "_" || identifier(&arg).ok()? != body.argument {
                 return None;
             }
-            let Input::Key(key) = body.input else {
+            let Input::Key(InputKey::Fixed(key)) = body.input else {
                 return None;
             };
             (Column::Fixed(key), None)

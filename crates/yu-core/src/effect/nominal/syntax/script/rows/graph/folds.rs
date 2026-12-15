@@ -123,6 +123,7 @@ pub(super) fn group(
         for &j in &group.origins {
             if let Some(k) = &demands[j].key {
                 let joined = key.get_or_insert_with(|| IndexKey {
+                    nominal: k.nominal.clone(),
                     member: k.member.clone(),
                     declaration: k.declaration.clone(),
                     ..IndexKey::default()

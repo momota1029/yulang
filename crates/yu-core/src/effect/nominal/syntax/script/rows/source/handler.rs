@@ -78,7 +78,8 @@ impl Dot {
         &self,
         g: &mut Graph,
         signature: Option<(&Arc<attached::Signature>, &attached::Contract)>,
-    ) {
+        catalog: &attached::Catalog,
+    ) -> Option<()> {
         let mut member = None;
         let (key, item, latent) = if let Some((role, contract)) = signature
             && role.unary.is_some()
@@ -120,6 +121,14 @@ impl Dot {
             }
             role.clone()
         });
+        let key = if let Some((name, _)) = signature.and_then(|(_, c)| c.wrapper.as_ref()) {
+            let inner = g.port();
+            let demand = g.wrapped_key(catalog, name, inner, false)?;
+            g.flow(key, demand);
+            inner
+        } else {
+            key
+        };
         g.keyed_sites.push(self.node.clone());
         g.elements.push((
             self.value,
@@ -131,6 +140,7 @@ impl Dot {
             }),
             item,
         ));
+        Some(())
     }
 }
 
@@ -595,9 +605,14 @@ pub(super) fn resolve(
             // No structural field can compete if this component has
             // no product shape. Avoid cloning the graph just for [].
             if dot.index.is_some() {
-                if g.products.is_empty() {
-                    dot.select_keyed(g, d.attached.explicit_index());
-                    return false;
+                if g.products.is_empty()
+                    && d.attached
+                        .explicit_index()
+                        .is_none_or(|(_, c)| c.wrapper.is_none())
+                {
+                    return dot
+                        .select_keyed(g, d.attached.explicit_index(), &d.attached)
+                        .is_none();
                 }
                 return true;
             }
@@ -753,7 +768,7 @@ pub(super) fn resolve(
                 continue;
             }
             if dot.index.is_some() {
-                dot.select_keyed(g, d.attached.explicit_index());
+                dot.select_keyed(g, d.attached.explicit_index(), &d.attached)?;
                 projected = true;
                 continue;
             }
@@ -850,7 +865,7 @@ pub(super) fn resolve(
                     };
                     Some(role)
                 };
-                dot.select_keyed(g, signature);
+                dot.select_keyed(g, signature, &d.attached)?;
                 projected = true;
                 continue;
             }

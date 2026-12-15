@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 // final method check verifies all remaining evidence, including aliases.
 pub(in super::super) struct Dependency {
     pub id: usize,
-    pub key: (u64, Base),
+    pub key: (u64, InputKey),
     pub arguments: Vec<Option<Column>>,
 }
 
@@ -37,6 +37,25 @@ impl Dependency {
 // member is checked again with the shared conjunction as its context.
 impl Driver<'_> {
     pub(in super::super) fn infer_impl_premises(&mut self) -> Check<()> {
+        // Struct declarations follow role headers. Resolve a nominal
+        // argument only after the complete set of declarations is known.
+        for role in self.attached.roles.values() {
+            for contract in role.methods.values() {
+                if let Some((name, ty)) = &contract.wrapper {
+                    let layout = self
+                        .attached
+                        .layouts
+                        .get(name)
+                        .ok_or_else(|| error(ty, Cause::Unknown(name.clone())))?;
+                    if layout.arity != 1 {
+                        return Err(error(ty, Cause::Arity));
+                    }
+                    if layout.fields.is_none() || layout.parameters[0].len() != 1 {
+                        return Err(unsupported(ty));
+                    }
+                }
+            }
+        }
         let mut groups = Vec::new();
         for (owner, layout) in &self.attached.layouts {
             if layout.arity == 0 {

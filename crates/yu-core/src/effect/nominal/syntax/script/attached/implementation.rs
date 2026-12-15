@@ -76,9 +76,6 @@ impl Catalog {
                 children(node, [K::TypeExpression, K::ImplDescription, kind])
         {
             let head = one(&description, K::TypeExpression)?;
-            if head.first_child().is_some() {
-                return Err(unsupported(&head));
-            }
             (head, Some(ty), Vec::new(), block)
         } else {
             let (head, clauses, block) = conditions::parts(node)?;
@@ -94,20 +91,22 @@ impl Catalog {
                 return Err(unsupported(node));
             }
             let inputs = match receiver {
-                Some(ty) => (ty, None),
+                Some(ty) if head.first_child().is_none() => (ty, None),
+                Some(_) => return Err(unsupported(&head)),
                 None => roles::inputs(&head)?,
             };
             return self.install_scalar(&role, &head, &block, effects, inputs);
         }
-        if receiver.is_some() {
-            return Err(unsupported(node));
-        }
         let mut args = head.children();
-        let receiver = args
-            .next()
-            .filter(|a| a.kind() == K::TypeApplyArgument)
-            .ok_or_else(|| unsupported(&head))?;
-        let mut ty = one(&receiver, K::TypeExpression)?;
+        let mut ty = if let Some(ty) = receiver {
+            ty
+        } else {
+            let receiver = args
+                .next()
+                .filter(|a| a.kind() == K::TypeApplyArgument)
+                .ok_or_else(|| unsupported(&head))?;
+            one(&receiver, K::TypeExpression)?
+        };
         if let Ok(group) = one(&ty, K::ParenthesizedTypeGroup) {
             ty = one(&group, K::TypeExpression)?;
         }
@@ -145,7 +144,13 @@ impl Catalog {
             }
             return self.attach_fold(&owner, fields, &block, &vars);
         }
-        let [_, key] = children(&head, [K::TypeApplyArgument, K::TypeApplyArgument])?;
+        let key = args
+            .next()
+            .filter(|a| a.kind() == K::TypeApplyArgument)
+            .ok_or_else(|| unsupported(&head))?;
+        if args.next().is_some() {
+            return Err(unsupported(&head));
+        }
         self.install(
             &owner,
             fields,
@@ -223,7 +228,16 @@ impl Catalog {
             .roles
             .get(&name)
             .ok_or_else(|| error(head, Cause::Unknown(name)))?;
-        let key = primitive(&self.aliases, &input)?;
+        let key = if input.first_child().is_none()
+            && let Some(layout) = self.layouts.get(&identifier(&input)?)
+        {
+            if layout.arity != 0 {
+                return Err(error(&input, Cause::Arity));
+            }
+            InputKey::Nominal(layout.id)
+        } else {
+            InputKey::Fixed(primitive(&self.aliases, &input)?)
+        };
         let ((out, rows), members) = role.answers(
             &self.aliases,
             effects,
@@ -285,6 +299,7 @@ impl Catalog {
                     receiver,
                     argument,
                     input: Input::Key(key),
+                    wrapper: declared.wrapper.as_ref().map(|(name, _)| name.clone()),
                     output,
                     needs: needs.clone(),
                     projected: declared
@@ -419,6 +434,7 @@ impl Catalog {
                 receiver,
                 argument: "_".into(),
                 input: Input::Receiver(input),
+                wrapper: None,
                 output: Output::Direct(Column::Fixed(result)),
                 needs: Arc::default(),
                 projected: Vec::new(),

@@ -91,6 +91,24 @@ impl Graph {
         Some(())
     }
 
+    pub(in super::super) fn wrapped_key(
+        &mut self,
+        catalog: &attached::Catalog,
+        name: &str,
+        inner: Id,
+        provided: bool,
+    ) -> Option<Id> {
+        let layout = catalog.layouts.get(name)?;
+        let tuple = self.port();
+        self.product(tuple, Product::from([(Field::Index(0), inner)]), provided);
+        let head = Head {
+            owner: Nominal::projected(name, layout.id),
+            name: name.into(),
+            layout: Some(layout.clone()),
+        };
+        Some(self.variant(head, tuple, provided))
+    }
+
     pub(in super::super) fn projected_receiver(
         &mut self,
         name: &str,
@@ -192,10 +210,8 @@ impl Graph {
                         let answer = evidence::resolve(self, source, role, key, |p| {
                             self.input_key(p, &inputs)
                         })?;
-                        if self.probing
-                            && let InputKey::Fixed(base) = key
-                        {
-                            self.assumed.selected.push((source, role, base));
+                        if self.probing && !matches!(key, InputKey::Rigid(_)) {
+                            self.assumed.selected.push((source, role, key));
                         }
                         #[cfg(test)]
                         if let InputKey::Fixed(base) = key {
