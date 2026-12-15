@@ -17,11 +17,22 @@ pub(super) struct Modules {
     structures: HashMap<String, (Node, bool)>,
 }
 
+#[derive(Clone)]
 struct ConsoleScope {
     sources: [Node; 2],
 }
 
 impl Modules {
+    // The standard prefix only exports console and control names.
+    // Imports, private declarations and host modules belong to one image.
+    pub(super) fn standard_exports(&self) -> Self {
+        Self {
+            exports: self.exports.clone(),
+            console: self.console.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn publish(&mut self, path: &'static str, name: String, value: Data) {
         self.exports.entry(path).or_default().insert(name, value);
     }

@@ -679,6 +679,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.DictionaryParameters.closure_unique
 #print axioms Yulang.UnifiedInference.DictionaryParameters.linked
 #print axioms Yulang.UnifiedInference.QualifiedExecution.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.prepare_append
+#print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.resolved_at
 #print axioms Yulang.UnifiedInference.QualifiedExecution.coherent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Traversal.sound

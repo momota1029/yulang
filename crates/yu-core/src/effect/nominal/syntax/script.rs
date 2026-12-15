@@ -250,21 +250,13 @@ impl Prelude {
             link.trace_tests();
         }
         let aliases = super::aliases::Aliases::collect(&root)?;
-        let mut d = self.driver()?;
-        self.prepare_interfaces()?;
         let imports = |path: &str| {
             root.children().any(|item| {
                 item.kind() == K::UseDeclaration
                     && super::declarations::glob(&item).as_deref() == Ok(path)
             })
         };
-        self.open_roles(&mut d, imports)?;
-        if self.standard_junction || imports("std::control::junction") {
-            d.load_junction()?;
-        }
-        if self.standard_nondet || imports("std::control::nondet") {
-            d.load_nondet()?;
-        }
+        let mut d = self.script_driver(imports)?;
         if imports("std::text::parse") {
             d.load_parse()?;
         }

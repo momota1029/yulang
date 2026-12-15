@@ -2,6 +2,7 @@
 //! specialize its ordered resumptions to the VM's choice stack.
 use super::*;
 
+#[derive(Clone)]
 pub(super) struct Family {
     parent: u64,
     handler: Rc<effects::Template>,

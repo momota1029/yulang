@@ -33,7 +33,7 @@ pub enum Selection<T> {
     Ambiguous,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Scope {
     pub roles: Vec<u64>,
     pub role_methods: HashMap<(u64, u64), u64>,

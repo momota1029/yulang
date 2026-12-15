@@ -27,18 +27,20 @@ impl Tag {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Errors {
     variants: HashMap<usize, Variant>,
     families: HashMap<String, Family>,
     links: Vec<usize>,
 }
 
+#[derive(Clone)]
 struct Variant {
     owner: String,
     label: String,
 }
 
+#[derive(Clone)]
 struct Family {
     direct: Vec<usize>,
     imports: Vec<(usize, usize)>,

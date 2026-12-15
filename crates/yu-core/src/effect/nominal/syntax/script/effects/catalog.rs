@@ -4,7 +4,7 @@ use super::super::super::{acts, branch::condition, children, expressions::strip}
 use super::*;
 use crate::effect::call::Permission;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in super::super) struct Catalog {
     pub(super) functions: Vec<(u64, Node, Option<usize>)>,
     pub(super) errors: errors::Errors,
@@ -23,6 +23,7 @@ pub(in super::super) struct Catalog {
     pub(super) ops: Vec<Signature>,
 }
 
+#[derive(Clone)]
 pub(super) struct Signature {
     pub family: Option<Arc<rows::Family>>,
     pub mark: Mark,

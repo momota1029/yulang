@@ -5,6 +5,7 @@ use super::super::super::acts;
 use super::*;
 use crate::method::{Scope, Selection, Target};
 
+#[derive(Clone)]
 struct Pending {
     parent: u64,
     owner: String,
@@ -14,7 +15,7 @@ struct Pending {
     answer: Option<usize>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Methods {
     pending: Vec<Pending>,
     functions: HashMap<u64, HashMap<String, Data>>,
