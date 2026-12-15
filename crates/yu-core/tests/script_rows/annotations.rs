@@ -102,3 +102,32 @@ fn the_check_survives_removing_the_alias_from_the_result() {
         assert_eq!(e.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+#[test]
+fn an_expression_annotation_constrains_the_whole_value_and_preserves_its_row() {
+    let src = "type flag=bool
+act ask:
+    our get: () -> int
+our read () = (ask::get() as float)
+our widen x = (x as float)
+if (true as flag): widen 42 else: 0.0
+(1 + 2 as float)
+([] as list int)
+catch read(): ask::get(), k -> k 8";
+    check(
+        src,
+        &[("read", "() -> [ask] float"), ("widen", "float -> float")],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["42.0", "3.0", "[]", "8.0"]
+    );
+    let prelude = Prelude::standard().unwrap();
+    for bad in [
+        "our bad x y = (true as int)",
+        "our bad x y = {(true as int); 0}",
+    ] {
+        let err = prelude.compile_script(bad.into()).err().expect(bad);
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
+}

@@ -7,11 +7,28 @@ use super::super::{
 };
 use super::*;
 
+// §4.2. The last tail annotates the entire operator chain. Keep its
+// operand intact for both constraint generation and value conversion.
+pub(super) fn take_ascription(nodes: &mut Vec<Node>) -> Check<Option<Node>> {
+    if nodes
+        .last()
+        .is_some_and(|t| t.kind() == K::TypeAnnotationTail)
+    {
+        return one(&nodes.pop().unwrap(), K::TypeExpression).map(Some);
+    }
+    Ok(None)
+}
+
 impl Driver<'_> {
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         match n.kind() {
             K::OperatorChain => {
-                let nodes = n.children().collect::<Vec<_>>();
+                let mut nodes = n.children().collect::<Vec<_>>();
+                if let Some(ty) = take_ascription(&mut nodes)? {
+                    let group = condition::parse(self.lib, &nodes, n)?;
+                    let value = self.group(env, group, n)?;
+                    return self.expect(value, &ty, n);
+                }
                 if let Some(name) = labels::retry(n, &nodes)
                     && let Some(Data::Label(labels::Label::Retry(target))) = env.get(&name)
                 {

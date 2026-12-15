@@ -252,14 +252,8 @@ pub(super) fn component(
                 } else if let Some(b) = result_bound(d, ty)? {
                     g.annotate(result, b);
                 }
-            } else if let Ok(group) = one(ty, K::NamedRecordType) {
-                products::annotate(d, &mut g, result, group, false)?;
-            } else if let Some((head, bound)) = enums::annotation(d, ty) {
-                g.enum_bound(result, head, bound);
-            } else if let Some(item) = list_item(d, ty) {
-                g.pin_list(result, item, false);
             } else {
-                g.annotate(result, primitive(d, ty)?);
+                annotate_value(d, &mut g, result, ty)?;
             }
         }
         if f.result.is_none() {
@@ -404,6 +398,21 @@ fn bind_parameter(
         }
     }
     Some(Ok(()))
+}
+
+// §4.2. The declared port is the type exposed to consumers. The
+// producer flows into it, retaining its own computation row.
+fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Option<()> {
+    if let Ok(group) = one(ty, K::NamedRecordType) {
+        products::annotate(d, g, id, group, false)?;
+    } else if let Some((head, bound)) = enums::annotation(d, ty) {
+        g.enum_bound(id, head, bound);
+    } else if let Some(item) = list_item(d, ty) {
+        g.pin_list(id, item, false);
+    } else {
+        g.annotate(id, primitive(d, ty)?);
+    }
+    Some(())
 }
 
 fn annotate_parameter(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node) -> Option<Check<()>> {
@@ -770,13 +779,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     if annotation(&ty).is_some() || tokens(&head).count() != 1 {
                         return None;
                     }
-                    let declared = self.g.port();
-                    if let Some(item) = list_item(self.d, &ty) {
-                        self.g.pin_list(declared, item, false);
-                    } else {
-                        self.g.annotate(declared, primitive(self.d, &ty)?);
-                    }
-                    self.g.flow(id, declared);
+                    let declared = self.ascribe(id, &ty)?;
                     let name = identifier(&head).ok()?;
                     if matches!(name.as_str(), "true" | "false") {
                         return None;
@@ -910,8 +913,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
+    fn ascribe(&mut self, value: Id, ty: &Node) -> Option<Id> {
+        let declared = self.g.port();
+        annotate_value(self.d, self.g, declared, ty)?;
+        self.g.flow(value, declared);
+        Some(declared)
+    }
+
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
-        let nodes: Vec<_> = n.children().collect();
+        let mut nodes: Vec<_> = n.children().collect();
+        if let Some(ty) = expression::take_ascription(&mut nodes).ok()? {
+            let value = self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now)?;
+            return self.ascribe(value, &ty);
+        }
         if let Some(label) = labels::retry(n, &nodes) {
             return self.params.get(&label).copied();
         }
