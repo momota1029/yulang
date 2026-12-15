@@ -37,7 +37,12 @@ def instrument(src, original):
     else:
         timer(SCRIPT, start, "General")
     timer(SCRIPT + "/rows/defaults", "pub fn solve(&mut self) -> Option<bool> {", "Open")
-    timer(SCRIPT + "/exports", "code: &Program,\n) {", "Display")
+    # Both revisions display the public types in exports::finish. The
+    # unified projection no longer reads the compiled Program.
+    finish = "mut report: Option<&mut Types>,\n) -> Vec<(String, Arc<Scheme>)> {"
+    if finish not in (src / (SCRIPT + "/exports.rs")).read_text():
+        finish = "code: &Program,\n) {"
+    timer(SCRIPT + "/exports", finish, "Display")
     timer("recursive/branch/infer", ") -> Result<Vec<Profile>, Diagnostic> {", "Closed")
     timer("recursive/branch/compile", "rows.truncate(code.len());", "Link")
     for i, signature in enumerate([
