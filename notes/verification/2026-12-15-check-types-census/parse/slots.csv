@@ -1,0 +1,83 @@
+row,accepted
+"parse",true
+"parse _ _ _ _",true
+"parse _ _ _ (str, int, int)",true
+"parse _ _ _ (str, int, bool)",false
+"parse _ _ (int, int) _",true
+"parse _ _ (int, int) (str, int, int)",true
+"parse _ _ (int, int) (str, int, bool)",false
+"parse _ _ (int, str) _",false
+"parse _ _ (int, str) (str, int, int)",false
+"parse _ _ (int, str) (str, int, bool)",false
+"parse _ str_error _ _",true
+"parse _ str_error _ (str, int, int)",true
+"parse _ str_error _ (str, int, bool)",false
+"parse _ str_error (int, int) _",true
+"parse _ str_error (int, int) (str, int, int)",true
+"parse _ str_error (int, int) (str, int, bool)",false
+"parse _ str_error (int, str) _",false
+"parse _ str_error (int, str) (str, int, int)",false
+"parse _ str_error (int, str) (str, int, bool)",false
+"parse _ char _ _",false
+"parse _ char _ (str, int, int)",false
+"parse _ char _ (str, int, bool)",false
+"parse _ char (int, int) _",false
+"parse _ char (int, int) (str, int, int)",false
+"parse _ char (int, int) (str, int, bool)",false
+"parse _ char (int, str) _",false
+"parse _ char (int, str) (str, int, int)",false
+"parse _ char (int, str) (str, int, bool)",false
+"parse char _ _ _",true
+"parse char _ _ (str, int, int)",true
+"parse char _ _ (str, int, bool)",false
+"parse char _ (int, int) _",true
+"parse char _ (int, int) (str, int, int)",true
+"parse char _ (int, int) (str, int, bool)",false
+"parse char _ (int, str) _",false
+"parse char _ (int, str) (str, int, int)",false
+"parse char _ (int, str) (str, int, bool)",false
+"parse char str_error _ _",true
+"parse char str_error _ (str, int, int)",true
+"parse char str_error _ (str, int, bool)",false
+"parse char str_error (int, int) _",true
+"parse char str_error (int, int) (str, int, int)",true
+"parse char str_error (int, int) (str, int, bool)",false
+"parse char str_error (int, str) _",false
+"parse char str_error (int, str) (str, int, int)",false
+"parse char str_error (int, str) (str, int, bool)",false
+"parse char char _ _",false
+"parse char char _ (str, int, int)",false
+"parse char char _ (str, int, bool)",false
+"parse char char (int, int) _",false
+"parse char char (int, int) (str, int, int)",false
+"parse char char (int, int) (str, int, bool)",false
+"parse char char (int, str) _",false
+"parse char char (int, str) (str, int, int)",false
+"parse char char (int, str) (str, int, bool)",false
+"parse str _ _ _",false
+"parse str _ _ (str, int, int)",false
+"parse str _ _ (str, int, bool)",false
+"parse str _ (int, int) _",false
+"parse str _ (int, int) (str, int, int)",false
+"parse str _ (int, int) (str, int, bool)",false
+"parse str _ (int, str) _",false
+"parse str _ (int, str) (str, int, int)",false
+"parse str _ (int, str) (str, int, bool)",false
+"parse str str_error _ _",false
+"parse str str_error _ (str, int, int)",false
+"parse str str_error _ (str, int, bool)",false
+"parse str str_error (int, int) _",false
+"parse str str_error (int, int) (str, int, int)",false
+"parse str str_error (int, int) (str, int, bool)",false
+"parse str str_error (int, str) _",false
+"parse str str_error (int, str) (str, int, int)",false
+"parse str str_error (int, str) (str, int, bool)",false
+"parse str char _ _",false
+"parse str char _ (str, int, int)",false
+"parse str char _ (str, int, bool)",false
+"parse str char (int, int) _",false
+"parse str char (int, int) (str, int, int)",false
+"parse str char (int, int) (str, int, bool)",false
+"parse str char (int, str) _",false
+"parse str char (int, str) (str, int, int)",false
+"parse str char (int, str) (str, int, bool)",false
