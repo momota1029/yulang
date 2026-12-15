@@ -46,6 +46,9 @@ pub(super) struct Catalog {
     roles: HashMap<String, Role>,
     pub bodies: Vec<Rc<Body>>,
     pub layouts: HashMap<String, Arc<Layout>>,
+    // Declaration IDs are dense. Keep only names here so later impl
+    // collection can still update a layout in place.
+    layout_names: Vec<Arc<str>>,
     pub projected_fields: HashSet<String>,
     // None records a collision, to be diagnosed at the method use.
     methods: HashMap<String, Option<String>>,
@@ -433,6 +436,12 @@ impl Catalog {
             },
         );
         Ok(())
+    }
+
+    pub fn layout_by_id(&self, id: usize) -> Option<(&Arc<str>, &Arc<Layout>)> {
+        let name = self.layout_names.get(id)?;
+        let layout = self.layouts.get(name.as_ref())?;
+        (layout.id == id).then_some((name, layout))
     }
 
     pub fn has(&self, method: &str) -> bool {

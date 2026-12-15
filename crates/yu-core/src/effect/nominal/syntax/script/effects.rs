@@ -265,9 +265,7 @@ impl Driver<'_> {
     fn reply_field(&self, id: usize, site: &Node) -> Check<(&str, &str)> {
         let (owner, layout) = self
             .attached
-            .layouts
-            .iter()
-            .find(|(_, l)| l.id == id)
+            .layout_by_id(id)
             .ok_or_else(|| mismatch(site))?;
         let Some([(name, _)]) = layout.fields.as_deref() else {
             return Err(mismatch(site));

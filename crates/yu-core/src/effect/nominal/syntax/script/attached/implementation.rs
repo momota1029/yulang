@@ -46,7 +46,8 @@ impl Catalog {
     // §6.3. An associated result can mention a nominal type that
     // implements no role. Its parameters must still be comparable.
     pub(in super::super) fn register_shape(&mut self, owner: &str, fields: &Shape) {
-        let id = self.layouts.len();
+        let id = self.layout_names.len();
+        self.layout_names.push(owner.into());
         let columns: Option<Vec<_>> = fields
             .ordered
             .iter()

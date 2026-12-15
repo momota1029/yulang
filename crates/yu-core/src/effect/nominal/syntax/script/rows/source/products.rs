@@ -321,13 +321,13 @@ pub(super) fn opaque(g: &mut Graph, name: &'static str, provided: bool) -> Id {
 }
 
 pub(super) fn nominal(d: &Driver<'_>, g: &mut Graph, id: usize, provided: bool) -> Option<Id> {
-    let (name, layout) = d.attached.layouts.iter().find(|(_, l)| l.id == id)?;
+    let (name, layout) = d.attached.layout_by_id(id)?;
     if let Some(key) = text::opaque(name) {
         return Some(opaque(g, key, provided));
     }
     let head = Head {
         owner: Nominal::Projected(id),
-        name: name.as_str().into(),
+        name: name.clone(),
         layout: Some(layout.clone()),
     };
     let args = g.port();
