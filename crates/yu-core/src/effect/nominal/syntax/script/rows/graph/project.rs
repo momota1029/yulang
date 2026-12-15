@@ -594,11 +594,26 @@ impl Boundary {
             }
             self.scan(g, a.input, !pos, left, depth + 1)?;
             self.scan(g, a.output, pos, left, depth + 1)?;
-        } else if let Some((_, item)) = g.variants.get(&i) {
+        } else if let Some((head, item)) = g.variants.get(&i) {
             if !pos && !g.enum_sites.contains_key(&i) {
                 return None;
             }
-            self.scan(g, *item, pos, left, depth + 1)?;
+            // A scalar reference constrained on both sides to the same
+            // type has no free contents variable. Preserve its latent row.
+            if !pos
+                && head.owner == Nominal::Reference
+                && let Some(a) = g.ports[*item].arrow
+                && let Some(upper) = g.ports[a.output].upper
+                && upper != Bound::NEVER
+                && g.receiver_bound(a.output) == upper
+            {
+                self.tails
+                    .entry(g.row_root(a.latent))
+                    .or_default()
+                    .push(a.latent);
+            } else {
+                self.scan(g, *item, pos, left, depth + 1)?;
+            }
         } else if let Some(&item) = g.lists.get(&i) {
             // A fixed element type contributes its lower bound, never
             // a free parameter in the result of concatenation.

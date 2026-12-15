@@ -142,27 +142,21 @@ impl Source<'_, '_> {
         let key = references::key(head)?;
         let reference = *self.params.get(&key)?;
         let index = match indices {
-            [] => false,
+            [] => None,
             [index] if index.kind() == K::IndexTail => {
                 let item = single(&one(index, K::IndexItem).ok()?).ok()?;
-                let i = self.ordered(now, |s, r| s.expr(&item, r))?;
-                self.g.require(i, Bound::scalar(Base::Int));
-                true
+                Some(self.ordered(now, |s, r| s.expr(&item, r))?)
             }
             _ => return None,
         };
         let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
         let center = self.g.access(reference, now);
-        let target = if index {
-            let item = self.g.port();
-            let list = self.g.list(item, false);
-            self.g.flow(center, list);
-            item
+        if let Some(i) = index {
+            self.g.indexed_writes.push((center, i, rhs));
         } else {
-            center
-        };
-        let checked = self.g.expected(rhs, target);
-        self.g.flow(checked, target);
+            let checked = self.g.expected(rhs, center);
+            self.g.flow(checked, center);
+        }
         Some(self.g.literal(Bound::UNIT))
     }
 }

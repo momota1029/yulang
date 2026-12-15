@@ -400,14 +400,11 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
             relocate(present, site, map)?;
             relocate(value, site, map)?;
         }
-        Data::Range(r) => {
-            relocate_expr(&mut r.start, site, map)?;
-            if let Some(flag) = &mut r.bounded {
-                relocate_expr(flag, site, map)?;
-            }
-            if let Some(end) = &mut r.end {
-                relocate_expr(end, site, map)?;
-            }
+        Data::Range(r) => relocate_range(r, site, map)?,
+        Data::Splice(pair) => {
+            let (r, insert) = Rc::make_mut(pair);
+            relocate_range(r, site, map)?;
+            relocate_expr(insert, site, map)?;
         }
         Data::ReferenceRun(value) | Data::Replace(value) => {
             relocate(Rc::make_mut(value), site, map)?
@@ -428,6 +425,21 @@ fn relocate(value: &mut Data, site: &Node, map: &mut impl FnMut(Source) -> usize
         | Data::Handler(_, None)
         | Data::Never(_)
         | Data::Label(_) => (),
+    }
+    Ok(())
+}
+
+fn relocate_range(
+    r: &mut flow::Range,
+    site: &Node,
+    map: &mut impl FnMut(Source) -> usize,
+) -> Check<()> {
+    relocate_expr(&mut r.start, site, map)?;
+    if let Some(flag) = &mut r.bounded {
+        relocate_expr(flag, site, map)?;
+    }
+    if let Some(end) = &mut r.end {
+        relocate_expr(end, site, map)?;
     }
     Ok(())
 }

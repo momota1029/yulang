@@ -96,6 +96,8 @@ pub(super) struct Graph {
     enum_sites: HashMap<Id, bool>,
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
+    // Invariant contents of the reference, index, replacement.
+    pub indexed_writes: Vec<(Id, Id, Id)>,
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
     pub selection_error: Option<(String, attached::Selection)>,
@@ -619,10 +621,64 @@ impl Graph {
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
     pub(super) fn solve_inner(&mut self) -> Option<bool> {
+        if !self.indexed_writes.is_empty() && !self.resolve_writes()? {
+            return Some(false);
+        }
         if self.casts.is_some() {
             self.resolve_casts();
         }
         self.solve_constraints()
+    }
+
+    // Select the writable Index contract from independent evidence.
+    // In particular, the key or the receiver can be an alias whose
+    // value edges have not yet been decomposed when the write is read.
+    fn resolve_writes(&mut self) -> Option<bool> {
+        let mut writes = std::mem::take(&mut self.indexed_writes);
+        let mut evidence = self.probe();
+        if !evidence.prepare_shapes()? {
+            self.product_error = evidence.product_error;
+            return Some(false);
+        }
+        let text = Bound::scalar(Base::Str);
+        // A second assignment can constrain the same cell or key. Drain
+        // all forced string writes before emitting the list obligations.
+        // Each productive pass removes at least one pending write.
+        loop {
+            evidence.propagate_upper_bounds();
+            let before = writes.len();
+            writes.retain(|&(center, index, rhs)| {
+                if evidence.receiver_bound(index) == Bound::RANGE
+                    || evidence.ports[index].upper == Some(Bound::RANGE)
+                    || evidence.receiver_bound(center) == text
+                    || evidence.ports[center].upper == Some(text)
+                {
+                    // The reference access already contributed its latent row.
+                    // The splice callback reads str and writes str on every call.
+                    for graph in [&mut *self, &mut evidence] {
+                        graph.require(index, Bound::RANGE);
+                        graph.require(rhs, text);
+                        graph.require(center, text);
+                        graph.supply(center, text);
+                    }
+                    false
+                } else {
+                    true
+                }
+            });
+            if writes.is_empty() || writes.len() == before {
+                break;
+            }
+        }
+        for (center, index, rhs) in writes {
+            self.require(index, Bound::scalar(Base::Int));
+            let item = self.port();
+            let list = self.list(item, false);
+            self.flow(center, list);
+            let checked = self.expected(rhs, item);
+            self.flow(checked, item);
+        }
+        Some(true)
     }
 
     fn solve_constraints(&mut self) -> Option<bool> {
@@ -754,6 +810,7 @@ impl Graph {
         let mut seen = HashSet::new();
         let mut centers = lists::Centers::default();
         let mut enum_sources = HashMap::<Id, Vec<Id>>::new();
+        let mut reference_payloads = HashSet::new();
         while let Some((s, t)) = self.pending.pop_front() {
             if !seen.insert((s, t)) {
                 continue;
@@ -766,8 +823,14 @@ impl Graph {
                         if class.len() > shapes.len() + super::TREE_LIMIT {
                             return None;
                         }
-                        self.materialize(v);
+                        let fresh = self.materialize(v);
                         class.extend([skeleton.input, skeleton.output]);
+                        // Keep the same invariant as variant() when an
+                        // alias acquires its reference shape through flow.
+                        if reference_payloads.remove(&v) {
+                            self.flow(fresh.input, fresh.output);
+                            self.flow(fresh.output, fresh.input);
+                        }
                     }
                 }
                 let a = self.ports[s].arrow?;
@@ -787,6 +850,9 @@ impl Graph {
                         }
                         let child = self.port();
                         class.push(*item);
+                        if head.owner == Nominal::Reference {
+                            reference_payloads.insert(child);
+                        }
                         self.variants.insert(i, (head.clone(), child));
                     }
                 }

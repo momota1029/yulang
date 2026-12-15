@@ -517,17 +517,7 @@ impl Driver<'_> {
                 let Data::Range(range) = value else {
                     return Err(mismatch(site));
                 };
-                args[1] = self.slot(range.start);
-                args[2] = if let Some(last) = range.end {
-                    self.slot(Expr::Binary(
-                        Op::Add,
-                        Box::new(last),
-                        Box::new(Expr::Literal(Value::Num(1.into()))),
-                    ))
-                } else {
-                    let len = self.primitive_call(Primitive::Length, [args[0], 0, 0]);
-                    self.slot(len.int(site)?)
-                };
+                args = self.string_range(args[0], range, site)?;
                 break;
             }
             let slot = &mut args[index];
@@ -548,6 +538,57 @@ impl Driver<'_> {
             return self.construct(BYTES.into(), Data::Record(None, Rc::new(fields)), site);
         }
         Ok(value)
+    }
+
+    // A handler reply or branch can supply either kind of end at runtime.
+    // Resolve an open end against the source of this invocation.
+    fn string_range(
+        &mut self,
+        source: usize,
+        range: flow::Range,
+        site: &Node,
+    ) -> Check<[usize; 3]> {
+        let start = self.slot(range.start);
+        let stop = match (range.end, range.bounded) {
+            (Some(last), None) => flow::increment(last),
+            (end, bounded) => {
+                let len = self
+                    .primitive_call(Primitive::Length, [source, 0, 0])
+                    .int(site)?;
+                if let (Some(last), Some(flag)) = (end, bounded) {
+                    Expr::Branch(
+                        Box::new(flag),
+                        Box::new(flow::increment(last)),
+                        Box::new(len),
+                    )
+                } else {
+                    len
+                }
+            }
+        };
+        Ok([source, start, self.slot(stop)])
+    }
+
+    pub(super) fn splice_string(
+        &mut self,
+        source: Data,
+        range: flow::Range,
+        insert: Expr,
+        site: &Node,
+    ) -> Check<Data> {
+        let old = self.scalar_input(source, site).require(Base::Str, site)?;
+        let slot = self.slot(old);
+        let args = self.string_range(slot, range, site)?;
+        let Data::Tuple(parts) = self.primitive_call(Primitive::SplitRange, args) else {
+            unreachable!()
+        };
+        let left = parts[0].clone().require(Base::Str, site)?;
+        let right = parts[1].clone().require(Base::Str, site)?;
+        let prefix = Expr::Binary(Op::Append, Box::new(left), Box::new(insert));
+        Ok(self.store(
+            Base::Str,
+            Expr::Binary(Op::Append, Box::new(prefix), Box::new(right)),
+        ))
     }
 
     // Host io_err payloads were strings in Y2. The private path still

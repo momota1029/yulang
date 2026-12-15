@@ -26,6 +26,7 @@ pub(crate) enum Op {
     LineBounds,
     Lines,
     SliceRange,
+    SplitRange,
     Starts,
     Ends,
     Split,
@@ -73,6 +74,7 @@ impl Op {
             Self::DecodeLossy => (&[Int], &[Str]),
             Self::Length | Self::LineCount | Self::Encode => (&[Str], &[Int]),
             Self::Slice | Self::SliceRange => (&[Str, Int, Int], &[Str]),
+            Self::SplitRange => (&[Str, Int, Int], &[Str, Str]),
             Self::LineBounds => (&[Str, Int], &[Int, Int]),
             Self::Lines => (&[Str], &[Str]),
             Self::Trim => (&[Str], &[Str]),
@@ -229,13 +231,18 @@ impl Call {
                 put(0, Slot::List(List::leaf(parts)))?;
                 return Some(Exit::Return(()));
             }
-            Op::Slice | Op::SliceRange => {
+            Op::Slice | Op::SliceRange | Op::SplitRange => {
                 let s = text(0)?;
                 let range = index(1).zip(index(2)).and_then(|(lo, hi)| slice(s, lo, hi));
-                let Some(t) = range else {
+                let Some((start, stop)) = range else {
                     return Some(Exit::Abort("string range out of bounds".into()));
                 };
-                Value::Text(t.into())
+                if self.op == Op::SplitRange {
+                    put(1, Slot::scalar(Value::Text(s[stop..].into())))?;
+                    Value::Text(s[..start].into())
+                } else {
+                    Value::Text(s[start..stop].into())
+                }
             }
             Op::Split => {
                 let s = text(0)?;
@@ -327,7 +334,7 @@ fn line_bounds(s: &str, mut line: usize) -> Option<(usize, usize)> {
     }
 }
 
-fn slice(s: &str, lo: usize, hi: usize) -> Option<&str> {
+fn slice(s: &str, lo: usize, hi: usize) -> Option<(usize, usize)> {
     let width = hi.checked_sub(lo)?;
     let mut edges = s.grapheme_indices(true).map(|(i, _)| i).chain([s.len()]);
     let start = edges.nth(lo)?;
@@ -336,5 +343,5 @@ fn slice(s: &str, lo: usize, hi: usize) -> Option<&str> {
     } else {
         edges.nth(width - 1)?
     };
-    s.get(start..end)
+    Some((start, end))
 }

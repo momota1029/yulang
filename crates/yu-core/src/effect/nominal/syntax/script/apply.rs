@@ -269,6 +269,10 @@ impl Driver<'_> {
                 return self.leave(Some(id), arg, site);
             }
             Data::Replace(value) => return Ok(Rc::unwrap_or_clone(value)),
+            Data::Splice(pair) => {
+                let (range, insert) = Rc::unwrap_or_clone(pair);
+                return self.splice_string(arg, range, insert, site);
+            }
             Data::Operation(id, _) => return self.perform(env, id, arg, site),
             Data::Callback(f) => return self.callback(scope, &f, arg, site),
             Data::Resume(k) => return self.resume(env, &k, arg, None, site),

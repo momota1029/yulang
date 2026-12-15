@@ -558,3 +558,121 @@ pub pairs (p: list (str, str)) = p"#;
         [r#"(opt::just "/mock", opt::nil, opt::just "2")"#]
     );
 }
+
+#[test]
+fn range_assignment_exposes_the_invariant_contents_and_the_reference_row() {
+    let src = r#"act ask:
+    pub get: () -> str
+our edit &doc =
+    &doc[1..<2] = ask::get()
+our local r t =
+    my $doc = "abc"
+    &doc[r] = t
+    $doc
+our alias (d: ref 'e str) r t =
+    my &doc = d
+    &doc[r] = t
+my h (x: [ask] _) = catch x:
+    ask::get(), k -> k "XY"
+my $doc = "abcd"
+h: edit &doc
+$doc"#;
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("ref 'e str -> ['e, ask] ()"));
+    assert_eq!(types[1].1.as_deref(), Some("range -> str -> str"));
+    assert_eq!(
+        types[2].1.as_deref(),
+        Some("ref 'e str -> range -> str -> ['e] ()")
+    );
+    assert_eq!(run(src).0, ["()", r#""aXYcd""#]);
+    for invalid in [
+        r#"our bad &doc =
+    &doc[0..<1] = true"#,
+        r#"our bad (d: ref 'e str) r =
+    my &doc = d
+    &doc[r] = 1"#,
+        r#"my $doc = [1,2]
+&doc[0..<1] = "x""#,
+        r#"my $doc = "abc"
+&doc[false] = "x""#,
+        r#"our edit &doc =
+    &doc[1..<2] = "x"
+my $n = 1
+edit &n"#,
+    ] {
+        assert!(
+            matches!(
+                compile(invalid).err().unwrap().cause,
+                yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+            ),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn range_assignment_captures_arguments_once_and_checks_each_callback_input() {
+    let src = r#"my $doc = "abcd"
+my &alias = ref { run: \f -> &doc = f (f $doc) }
+&alias[{say "key"; 1..<2}] = {say "rhs"; "XY"}
+$doc"#;
+    let (roots, out) = run(src);
+    assert_eq!(out, "key\nrhs\n");
+    assert_eq!(roots, ["()", r#""aXYYcd""#]);
+    assert_eq!(
+        run(r#"my &alias = ref { run: \f -> () }
+&alias[99..] = "unused""#)
+        .0,
+        ["()"]
+    );
+    // First invocation shortens the document. The same upper bound is
+    // now out of range even though it was valid in the original string.
+    assert!(matches!(
+        compile(&src.replace("1..<2", "1..<4").replace("XY", "x"))
+            .unwrap()
+            .run(&mut vec![], 32),
+        Err(RunError::Abort(_))
+    ));
+}
+
+#[test]
+fn string_writes_share_checked_grapheme_bounds_with_reads() {
+    let src = r#"my $doc = "é\r\n😀X"
+&doc[0..<1] = "a"
+&doc[1..1] = "b"
+&doc[2..<2] = "!"
+my r = if false: 1..<2 else: 3..
+std::text::str::index_range $doc r
+&doc[r] = "z"
+$doc"#;
+    assert_eq!(
+        run(src).0,
+        ["()", "()", "()", r#""😀X""#, "()", r#""ab!z""#]
+    );
+    for range in ["2..<1", "0..3", "4..", "(-1)..1"] {
+        let src = format!("my $doc = \"abc\"\n&doc[{range}] = \"x\"");
+        assert!(
+            matches!(
+                compile(&src).unwrap().run(&mut vec![], 32),
+                Err(RunError::Abort(_))
+            ),
+            "{range}"
+        );
+    }
+}
+
+#[test]
+fn one_range_witness_constrains_all_writes_through_the_same_reference() {
+    let lib = Prelude::standard().unwrap();
+    for (a, b) in [("key", "1..<2"), ("1..<2", "key")] {
+        let src = format!("our edit &doc key =\n    &doc[{a}] = \"x\"\n    &doc[{b}] = \"y\"");
+        let (_, types) = lib.inspect_script(src.into()).unwrap();
+        assert_eq!(
+            types[0].1.as_deref(),
+            Some("ref 'e str -> range -> ['e] ()")
+        );
+    }
+}

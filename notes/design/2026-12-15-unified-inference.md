@@ -866,6 +866,31 @@ Y2 の `main:tests/yulang/regressions/runtime/error_auto_up_row_var_unchanged.yu
 `runAbstract_pure` は同じ束縛に `λ (). v` を渡す利用例で、ブロックに空行が付き、
 任意の atom `v` が要求なしでそのまま返ることを示す。
 
+### 文字列の部分範囲への代入
+
+Y2 の `main:lib/std/text/str.yu` では `(ref 'e str): Index range` の
+`value` は `ref 'e str`。代入 `&doc[r] = t` ではこの辞書の更新側を使う。
+§4.6 の `run` に渡す関数は、その呼び出しで届く文字列を s として、
+`index_range s r` の範囲を確認し、`splice s r t` を返す。r と t は
+呼び出しの前に一度だけ評価する。更新関数を呼ばない参照では範囲検査も起きない。
+
+§3c.6 の参照の中心を α とすると、r の上界は range、t の上界は str、
+読み出しで α ≤ str、書き戻しで str ≤ α が必要になる。参照の潜在行と
+r と t を評価する行を代入の行に含める。更新関数に捕捉許可は追加しない。
+`main:crates/evidence-vm/src/runtime.rs` の `normalized_range_value` と
+`StringSplice` に従い、書記素単位の半開区間に直した後で
+0 ≤ start ≤ stop ≤ length を検査する。上端なしではその回の s の長さを使う。
+範囲外の異常終了は §3.2 の添字と同様に行を増やさない。
+
+実装では書き込みごとに (α, r, t) のポートを保留する。参照の別名を開く際も
+読み・書きの両方向に辺を張り、α が str または r が range と判明した組に
+上記の制約を加える。これを別の組にも伝播し、追加が止まってから既存の list の
+制約を処理する。α と r がともに未知のままの書き込みに対して、任意の
+`Index` 辞書の要求を一般化する機能はまだない。
+
+§8 の `UnifiedInference.sound` で扱うのは解決後の関数適用と行の伝播。
+この辞書の選択、参照の不変性、書記素境界と VM での更新は未検証。
+
 ### ファイルの行を参照経由で置き換える場合
 
 Y2 の `lib/std/control/var.yu` の `r.update f` に対応する Y3 の操作は、

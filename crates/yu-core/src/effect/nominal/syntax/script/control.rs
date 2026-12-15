@@ -284,8 +284,7 @@ impl Driver<'_> {
             [] => None,
             [i] if i.kind() == K::IndexTail => {
                 let key = single(&one(i, K::IndexItem)?)?;
-                let ix = self.expr(env, &key)?;
-                Some(self.scalar_input(ix, &key).int(&key)?)
+                Some(self.expr(env, &key)?)
             }
             _ => return Err(unsupported(site)),
         };
@@ -293,7 +292,21 @@ impl Driver<'_> {
         if matches!(new, Data::Never(_)) {
             return Ok(new);
         }
+        if let Some(Data::Range(mut range)) = index {
+            // Capture the arguments once. Each invocation of run supplies
+            // its own current string, including for user-defined references.
+            let insert = self.scalar_input(new, site).require(Base::Str, site)?;
+            // Half-open endpoints include an arithmetic adjustment. Keep
+            // relocatable registers if the callback crosses a resumption.
+            range.start = Expr::Read(self.slot(range.start) + 1);
+            range.end = range.end.map(|e| Expr::Read(self.slot(e) + 1));
+            let rewrite = Data::Splice(Rc::new((range, insert)));
+            return self.supply(env, Data::ReferenceRun(Rc::new(target)), rewrite, site);
+        }
         if let Data::Cell(slot) = target {
+            let index = index
+                .map(|i| self.scalar_input(i, site).int(site))
+                .transpose()?;
             self.update(&slot, index, new, site)?;
         } else {
             if index.is_some() {
