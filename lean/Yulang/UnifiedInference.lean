@@ -2960,4 +2960,278 @@ theorem serverDouble_roots (accept respond : Key) (listener : Atom) (slot : Atom
     serverDouble_branch respond slot ok closed (sent ++ [first]) second fresh,
     Computation.bind, List.append_assoc, List.cons_append, List.nil_append]
 
+section OrderedProjection
+
+variable {a b : Shape} {ι β : Type}
+
+def projectedFields : Expr n Key Atom (.pair a b :: Γ) (.pair a b) :=
+  .pair (.fst (.var .here)) (.snd (.var .here))
+
+/-- Force the source once, then build the pair from the resolved fields. -/
+def projectPair (source : Expr n Key Atom Γ (.pair a b)) : Expr n Key Atom Γ (.pair a b) :=
+  .letE source projectedFields
+
+/-- Equality of the entire evaluation trees, without assuming purity of
+the computation that supplied the fields. -/
+theorem projectPair_tree (source : Expr n Key Atom Γ (.pair a b))
+    (env : Env (Tree n Key Atom) Γ) :
+    eval env (projectPair source) = eval env source := by
+  simp only [projectPair, projectedFields, eval, Env.cons_here, Computation.bind]
+  induction eval env source with
+  | pure value => rfl
+  | request mark payload resume ih =>
+    exact congrArg (Computation.request mark payload) (funext ih)
+
+/-- Map applies the projection to an already obtained element. -/
+theorem projectPair_call (source : Expr n Key Atom Γ (.pair a b))
+    (annotation : CTy n Key (.pair a b)) (env : Env (Tree n Key Atom) Γ) :
+    eval env (projectPair source) =
+      (eval env source).bind (fun v =>
+        (eval env (.lam annotation projectedFields)).bind (fun f => f (.pure v))) := rfl
+
+omit [DecidableEq Key] in
+private theorem projectedFields_typed (left right : CoreType n Key) :
+    CoreTyping [.mono (.pair left right, emptyRow)]
+      (erase (projectedFields (Atom := Atom) (Γ := []) (a := a) (b := b)))
+      (.pair left right, emptyRow) := by
+  let unit := Comp.pure (Model n Key)
+  simp only [projectedFields, erase, OperationalCorrespondence.varIndex]
+  apply RecursiveEffects.Typing.pair (a := unit left) (b := unit right)
+  · apply RecursiveEffects.Typing.fst (a := left) (b := right) (er := emptyRow)
+    · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+    · exact ⟨.refl _, fun _ h => h⟩
+  · apply RecursiveEffects.Typing.snd (a := left) (b := right) (er := emptyRow)
+    · exact .var rfl (.mono ⟨.refl _, fun _ h => h⟩)
+    · exact ⟨.refl _, fun _ h => h⟩
+  · exact ⟨.refl _, fun _ h => h.elim id id⟩
+
+/-- For fixed runtime shapes, the same closed projection scheme can be
+used at every pair of structural component types. -/
+theorem projectPair_generalized (annotation : CTy n Key (.pair a b)) :
+    ∃ scheme : Scheme Key (Fin n) Empty,
+      generalize (Γ := []) [] (.head [true]) (.lam annotation (projectedFields (Atom := Atom))) =
+        some scheme ∧
+      ∀ left right : CoreType n Key, Instance scheme Empty.elim
+        (.arrow (.pair left right) emptyRow (.pair left right) emptyRow, emptyRow) := by
+  obtain ⟨scheme, exported, same⟩ := closedLambda_instances annotation
+    (projectedFields (Atom := Atom))
+  refine ⟨scheme, exported, fun left right => (same _).mpr ?_⟩
+  exact (closed_exact _ _).mpr (.lam
+    (projectedFields_typed (Atom := Atom) (a := a) (b := b) left right)
+    ⟨.refl _, fun _ h => h⟩)
+
+theorem projectPair_infer (source : Expr n Key Atom [] (.pair a b))
+    (left right : CoreType n Key) (r : SetRow n Key)
+    (typed : Instance (infer (α := Empty) [] (.last source)) Empty.elim (.pair left right, r)) :
+    Instance (infer (α := Empty) [] (.last (projectPair source))) Empty.elim
+      (.pair left right, r) := by
+  let unit := Comp.pure (Model n Key)
+  let product : CoreType n Key := .pair left right
+  refine (closed_exact _ _).mpr ?_
+  simp only [projectPair, erase]
+  apply RecursiveEffects.Typing.letComputed
+    (a := ((product, r) : CoreComp n Key)) (b := unit product)
+  · exact (closed_exact _ _).mp typed
+  · exact projectedFields_typed (Atom := Atom) (a := a) (b := b) left right
+  · exact ⟨.refl _, fun _ h => h.elim id False.elim⟩
+
+/-- Finite observations of an ordered traversal. The layout can vary
+per element, e.g. when each contains a different number of entries.
+The last atom occupies the empty tail and carries no element. -/
+def orderedShape (layout : ι → Shape) : List ι → Shape
+  | [] => .atom
+  | x :: xs => .pair (layout x) (orderedShape layout xs)
+
+def orderedType (ty : ι → CoreType n Key) : List ι → CoreType n Key
+  | [] => .base .unit
+  | x :: xs => .pair (ty x) (orderedType ty xs)
+
+def orderedMap (layout : ι → Shape) (endValue : Atom)
+    (f : ∀ x, Expr n Key Atom [] (layout x)) :
+    (xs : List ι) → Expr n Key Atom [] (orderedShape layout xs)
+  | [] => .lit endValue
+  | x :: xs => .pair (f x) (orderedMap layout endValue f xs)
+
+def readOrdered (layout : ι → Shape) (read : ∀ x, Value n Key Atom (layout x) → β) :
+    (xs : List ι) → Value n Key Atom (orderedShape layout xs) → List β
+  | [], _ => []
+  | x :: xs, value => read x value.1 :: readOrdered layout read xs value.2
+
+/-- The row bound is shared across the traversal; in particular, this
+does not replace any input occurrence by another of a different weight. -/
+theorem orderedMap_infer (layout : ι → Shape) (endValue : Atom)
+    (f : ∀ x, Expr n Key Atom [] (layout x)) (ty : ι → CoreType n Key)
+    (r : SetRow n Key) (xs : List ι)
+    (typed : ∀ x ∈ xs, Instance (infer (α := Empty) [] (.last (f x))) Empty.elim (ty x, r)) :
+    Instance (infer (α := Empty) [] (.last (orderedMap layout endValue f xs))) Empty.elim
+      (orderedType ty xs, r) := by
+  induction xs with
+  | nil =>
+    exact (closed_exact _ _).mpr (.lit ⟨.refl _, fun _ h => False.elim h⟩)
+  | cons x xs ih =>
+    have head := (closed_exact _ _).mp (typed x (by simp))
+    have tail := (closed_exact _ _).mp (ih (fun y h => typed y (List.mem_cons_of_mem _ h)))
+    exact (closed_exact _ _).mpr (.pair head tail ⟨.refl _, fun _ h => h.elim id id⟩)
+
+/-- Mapping the projection across any ordered sequence of computations
+preserves the full request tree. A common row and the original component
+types still give an instance, including for unequal inner layouts. -/
+theorem mapPairProjection (left right : ι → Shape) (endValue : Atom)
+    (f : ∀ x, Expr n Key Atom [] (.pair (left x) (right x)))
+    (aType bType : ι → CoreType n Key) (r : SetRow n Key) (xs : List ι)
+    (typed : ∀ x ∈ xs, Instance (infer (α := Empty) [] (.last (f x))) Empty.elim
+      (.pair (aType x) (bType x), r)) :
+    let layout := fun x => Shape.pair (left x) (right x)
+    let projected := orderedMap layout endValue (fun x => projectPair (f x)) xs
+    Instance (infer (α := Empty) [] (.last projected)) Empty.elim
+        (orderedType (fun x => .pair (aType x) (bType x)) xs, r) ∧
+      eval Env.nil projected = eval Env.nil (orderedMap layout endValue f xs) := by
+  refine ⟨orderedMap_infer _ _ _ _ _ _
+    (fun x mem => projectPair_infer (f x) _ _ _ (typed x mem)), ?_⟩
+  clear typed
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [orderedMap, eval, projectPair_tree, ih]
+    rfl
+
+/-- Reading the normal results in order agrees with ordinary list map. -/
+theorem orderedMap_values (layout : ι → Shape) (endValue : Atom)
+    (f : ∀ x, Expr n Key Atom [] (layout x))
+    (read : ∀ x, Value n Key Atom (layout x) → β) (g : ι → β) (xs : List ι)
+    (results : ∀ x ∈ xs, ∃ v, eval Env.nil (f x) = .pure v ∧ read x v = g x) :
+    ∃ value, eval Env.nil (orderedMap layout endValue f xs) = .pure value ∧
+      readOrdered layout read xs value = xs.map g := by
+  induction xs with
+  | nil => exact ⟨endValue, rfl, rfl⟩
+  | cons x xs ih =>
+    obtain ⟨a, evalHead, observed⟩ := results x (by simp)
+    obtain ⟨b, evalTail, rest⟩ := ih (fun y h => results y (List.mem_cons_of_mem _ h))
+    refine ⟨(a, b), ?_, ?_⟩
+    · simp only [orderedMap, eval, evalHead, evalTail, Computation.bind]
+      rfl
+    · simp only [readOrdered, observed, rest, List.map_cons]
+
+open InfiniteRowHygiene (BoundedBy)
+
+omit [DecidableEq Key] in
+private theorem bound_bind_constant {U V : Type} (answer : Atom) (r : SetRow n Key)
+    (source : Computation n Key Atom Atom U) (next : U → Computation n Key Atom Atom V)
+    (p : Prop) (same : ∀ v, BoundedBy r (next v) ↔ p) :
+    BoundedBy r (source.bind next) ↔ BoundedBy r source ∧ p := by
+  induction source with
+  | pure v => exact (same v).trans ⟨fun h => ⟨trivial, h⟩, And.right⟩
+  | request mark payload resume ih =>
+    constructor
+    · intro h
+      exact ⟨⟨h.1, fun v => ((ih v).mp (h.2 v)).1⟩, ((ih answer).mp (h.2 answer)).2⟩
+    · rintro ⟨h, holds⟩
+      exact ⟨h.1, fun v => (ih v).mpr ⟨h.2 v, holds⟩⟩
+
+/-- An exact condition on request trees, including every possible
+resumption. The terminating atom also witnesses a possible response. -/
+theorem orderedMap_bound (layout : ι → Shape) (endValue : Atom)
+    (f : ∀ x, Expr n Key Atom [] (layout x)) (r : SetRow n Key) (xs : List ι) :
+    BoundedBy r (eval Env.nil (orderedMap layout endValue f xs)) ↔
+      ∀ x ∈ xs, BoundedBy r (eval Env.nil (f x)) := by
+  induction xs with
+  | nil => exact ⟨(fun _ x h => nomatch h), fun _ => trivial⟩
+  | cons x xs ih =>
+    simp only [orderedMap, eval, List.forall_mem_cons]
+    refine bound_bind_constant endValue r _ _ _ (fun _ => ?_)
+    refine Iff.trans (bound_bind_constant endValue r _ _ True
+      (fun _ => ⟨fun _ => trivial, fun _ => trivial⟩)) ?_
+    exact (Iff.of_eq (and_true _)).trans ih
+
+/-- An inferred instance bounds the requests of each individual
+application, including those occurring after earlier requests resume. -/
+theorem orderedMap_sound (layout : ι → Shape) (endValue : Atom)
+    (f : ∀ x, Expr n Key Atom [] (layout x)) (ty : CoreType n Key) (r : SetRow n Key)
+    (xs : List ι)
+    (typed : Instance (infer (α := Empty) [] (.last (orderedMap layout endValue f xs)))
+      Empty.elim (ty, r)) : ∀ x ∈ xs, BoundedBy r (eval Env.nil (f x)) := by
+  have safe := fun d => sound (α := Empty) [] _ Empty.elim _ Env.nil d typed
+    ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, Environment.nil⟩
+  apply (orderedMap_bound layout endValue f r xs).mp
+  suffices observe : ∀ tree : Tree n Key Atom (orderedShape layout xs),
+      (∀ d, SafePrefix (ty, r) d tree) → BoundedBy r tree from observe _ safe
+  intro tree
+  induction tree with
+  | pure _ => exact fun _ => trivial
+  | request mark payload resume ih =>
+    exact fun h => ⟨(h 1).1, fun v => ih v (fun d => (h (d + 1)).2 v)⟩
+
+/-- A finite observation of a named group with an ordered list of
+two-field entries. There is a product for each entry, including repeats. -/
+def groupLayout (group : Atom × List (Atom × Atom)) : Shape :=
+  .pair .atom (orderedShape (fun _ => .pair .atom .atom) group.2)
+
+def groupType (group : Atom × List (Atom × Atom)) : CoreType n Key :=
+  .pair (.base .unit) (orderedType (fun _ => .pair (.base .unit) (.base .unit)) group.2)
+
+def groupView (endValue : Atom) (group : Atom × List (Atom × Atom)) :
+    Expr n Key Atom [] (groupLayout group) :=
+  projectPair (.pair (.lit group.1)
+    (orderedMap (fun _ => .pair .atom .atom) endValue
+      (fun entry => .pair (.lit entry.1) (.lit entry.2)) group.2))
+
+/-- Read both fields exclusively from the returned value. Only the
+spine of the original list is consulted to locate its terminating atom. -/
+def readGroup (group : Atom × List (Atom × Atom))
+    (value : Value n Key Atom (groupLayout group)) : Atom × List (Atom × Atom) :=
+  (value.1, readOrdered (fun _ => .pair .atom .atom)
+    (fun _ pair => (pair.1, pair.2)) group.2 value.2)
+
+private theorem groupView_typed (endValue : Atom) (group : Atom × List (Atom × Atom)) :
+    Instance (infer (α := Empty) [] (.last (groupView (n := n) (Key := Key) endValue group)))
+      Empty.elim (groupType group, emptyRow) := by
+  unfold groupView groupType
+  apply projectPair_infer
+  let unit := Comp.pure (Model n Key) (.base .unit)
+  let items := orderedType (n := n) (Key := Key)
+    (fun _ => .pair (.base .unit) (.base .unit)) group.2
+  refine (closed_exact _ _).mpr ?_
+  apply RecursiveEffects.Typing.pair (a := unit) (b := Comp.pure (Model n Key) items)
+  · exact .lit ⟨.refl _, fun _ h => h⟩
+  · apply (closed_exact _ _).mp
+    apply orderedMap_infer
+    intro entry _
+    refine (closed_exact _ _).mpr ?_
+    apply RecursiveEffects.Typing.pair (a := unit) (b := unit)
+    · exact .lit ⟨.refl _, fun _ h => h⟩
+    · exact .lit ⟨.refl _, fun _ h => h⟩
+    · exact ⟨.refl _, fun _ h => h.elim id id⟩
+  · exact ⟨.refl _, fun _ h => h.elim id id⟩
+
+private theorem groupView_values (endValue : Atom) (group : Atom × List (Atom × Atom)) :
+    ∃ value, eval Env.nil (groupView (n := n) (Key := Key) endValue group) = .pure value ∧
+      readGroup group value = group := by
+  have parsed := orderedMap_values (n := n) (Key := Key)
+    (fun _ : Atom × Atom => .pair .atom .atom) endValue
+    (fun entry => .pair (.lit entry.1) (.lit entry.2)) (fun _ pair => (pair.1, pair.2))
+    id group.2 (fun entry _ => ⟨entry, rfl, rfl⟩)
+  obtain ⟨entries, run, read⟩ := parsed
+  refine ⟨(group.1, entries), ?_, ?_⟩
+  · unfold groupView
+    erw [projectPair_tree]
+    simp only [eval, run, Computation.bind]
+    rfl
+  · exact congrArg (Prod.mk group.1) (read.trans (List.map_id group.2))
+
+/-- The finite observation of mapping the two-field projection has a
+pure instance and returns all nested contents, in order. This applies
+also to empty groups, repeated keys and unequal inner lengths. -/
+theorem nestedProjection (endValue : Atom) (groups : List (Atom × List (Atom × Atom))) :
+    let view := orderedMap groupLayout endValue (groupView (n := n) (Key := Key) endValue) groups
+    Instance (infer (α := Empty) [] (.last view)) Empty.elim
+        (orderedType groupType groups, emptyRow) ∧
+      ∃ value, eval Env.nil view = .pure value ∧
+        readOrdered groupLayout readGroup groups value = groups := by
+  refine ⟨orderedMap_infer _ _ _ _ _ _ (fun x _ => groupView_typed endValue x), ?_⟩
+  have results := orderedMap_values (n := n) (Key := Key) groupLayout endValue
+    (groupView endValue) readGroup id groups (fun x _ => groupView_values endValue x)
+  simpa only [List.map_id] using results
+
+end OrderedProjection
+
 end Yulang.UnifiedInference

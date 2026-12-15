@@ -1071,6 +1071,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.serverRespond_closed
 #print axioms Yulang.UnifiedInference.serverEcho_roots
 #print axioms Yulang.UnifiedInference.serverDouble_roots
+#print axioms Yulang.UnifiedInference.projectPair_tree
+#print axioms Yulang.UnifiedInference.projectPair_call
+#print axioms Yulang.UnifiedInference.projectPair_generalized
+#print axioms Yulang.UnifiedInference.projectPair_infer
+#print axioms Yulang.UnifiedInference.orderedMap_infer
+#print axioms Yulang.UnifiedInference.mapPairProjection
+#print axioms Yulang.UnifiedInference.orderedMap_values
+#print axioms Yulang.UnifiedInference.orderedMap_bound
+#print axioms Yulang.UnifiedInference.orderedMap_sound
+#print axioms Yulang.UnifiedInference.nestedProjection
 #print axioms Yulang.InfiniteOperationalCorrespondence.erasure_typing_sound
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_operationally_valid
 #print axioms Yulang.InfiniteOperationalCorrespondence.principal_effect_bound
