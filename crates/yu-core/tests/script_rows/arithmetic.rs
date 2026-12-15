@@ -282,6 +282,9 @@ catch (f {x:9,}):
 fn higher_order_calls_do_not_recheck_a_monomorphic_copy_of_an_open_body() {
     let src = "our ratio x=x/x
 our again x=ratio (ratio x)
+my double x=x+x
+my square x=x*x
+our mix x=double (square x)
 my apply f x=f x
 apply again 2
 apply again 3.0";
@@ -293,6 +296,7 @@ apply again 3.0";
                 "again",
                 "'a -> 'b where 'a: Div(out = 'c), 'c: Div(out = 'b)",
             ),
+            ("mix", "'a -> 'a where 'a: Mul, 'a: Add"),
         ],
     );
     assert_eq!(

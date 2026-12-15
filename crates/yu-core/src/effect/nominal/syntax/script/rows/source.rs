@@ -1092,6 +1092,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let h = self.d.effects.catalog.row_handler(spec)?;
             return self.handle(h, action, value, now, handler::Site::Named);
         }
+        let before = self.g.operators.len();
         let Some(f) = self.global(value) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
@@ -1113,7 +1114,15 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return None;
         };
-        self.arguments(f, parts, now)
+        // Report the argument's demands before the consuming call's
+        // demands, just as for an inline operator. The dependency pass
+        // still places associated results before their uses.
+        let opened = self.g.operators.len() - before;
+        let result = self.arguments(f, parts, now)?;
+        if opened != 0 {
+            self.g.operators[before..].rotate_left(opened);
+        }
+        Some(result)
     }
 
     fn apply(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
