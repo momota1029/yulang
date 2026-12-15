@@ -16,19 +16,24 @@ python3 tools/census/check_types_census.py /tmp/yu-census --bin target/debug/yul
 
 | 群 | 入力 | 通過（前 → 後） | … | 最初の診断と件数 |
 |---|---:|---:|---:|---|
-| `main__examples` | 34 | 16 → 16 | 1 | Unsupported 9、Unknown 4、Syntax 3、ModuleLoad 1 |
+| `main__examples` | 34 | 16 → 16 | 1 | Unsupported 8、Unknown 4、Syntax 4、ModuleLoad 1 |
 | `main__tests_yulang_regressions_diagnostics` | 54 | 6 → 6 | 1 | Unsupported 19、Unknown 11、Syntax 9、InconsistentTypes 5、Arity 3 |
 | `main__tests_yulang_regressions_effect` | 13 | 2 → 2 | 3 | Unsupported 3、InconsistentTypes 3、Unknown 2 |
 | `main__tests_yulang_regressions_runtime` | 128 | 17 → 23 | 0 | Unsupported 60、Unknown 30、InconsistentTypes 8、Syntax 4、Unhandled 2、NonExhaustiveCase 1 |
 | `main__tests_yulang_yulang-adversarial-corpus` | 8 | 1 → 1 | 0 | Unsupported 4、Unhandled 1、BeforeInitialization 1、InconsistentTypes 1 |
 | `playground` | 11 | 8 → 8 | 0 | InconsistentTypes 2、Arity 1 |
 | `spec` | 169 | 44 → 46 | 1 | Unknown 50、Unsupported 34、Syntax 32、BeforeInitialization 2、InconsistentTypes 2、ModuleLoad 1、Unhandled 1 |
-| `stripped__examples` | 34 | 16 → 16 | 1 | Unsupported 8、Unknown 5、Syntax 3、ModuleLoad 1 |
+| `stripped__examples` | 34 | 16 → 16 | 1 | Unsupported 7、Unknown 5、Syntax 4、ModuleLoad 1 |
 | `stripped__tests_yulang_regressions_effect` | 13 | 2 → 2 | 3 | Unsupported 3、InconsistentTypes 3、Unknown 2 |
 | `stripped__tests_yulang_regressions_runtime` | 128 | 24 → 27 | 0 | Unknown 59、Unsupported 26、InconsistentTypes 9、Syntax 4、Unhandled 2、NonExhaustiveCase 1 |
 | `stripped__tests_yulang_yulang-adversarial-corpus` | 8 | 1 → 1 | 0 | Unsupported 4、Unhandled 1、BeforeInitialization 1、InconsistentTypes 1 |
 
 既存の成功例はすべて通過し、標準出力の型表示にも差はなかった。新たな成功は11件で、Y2 の元ファイル6件、行を除いた版3件、仕様例2件。
+
+表は変更前後とも通常の dev ビルドで測定した。`CARGO_PROFILE_DEV_DEBUG=0` でも通過件数は同じだが、変更前後とも3ファイルとその stripped 版で最初の診断に差が出る。
+`yumark_value_model_poc2.yu` は通常ビルドで `Syntax`、デバッグ情報を省くと `Unsupported(TypeExpression)` となる。
+`yumark_static_vocab_poc.yu` と `file_text_mock_ambient_typed_not_found.yu` は `Syntax` の範囲が異なる。
+[パーサーの深さ判定](../../../crates/yu-syntax/src/nesting.rs) はネイティブスタックの使用量を参照する。今回、パーサーと上限は変更していない。
 
 ## 新たに型が付いた Y2 の元ファイル
 
