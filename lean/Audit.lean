@@ -1112,6 +1112,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.CompanionInference.member_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.place_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.sound
+#print axioms Yulang.UnifiedInference.ListCases.cut_exact
+#print axioms Yulang.UnifiedInference.ListCases.covers_exact
+#print axioms Yulang.UnifiedInference.ListCases.minimum_exact
+#print axioms Yulang.UnifiedInference.ListCases.first_exact
+#print axioms Yulang.UnifiedInference.ListCases.hit
+#print axioms Yulang.UnifiedInference.ListCases.all_exact
+#print axioms Yulang.UnifiedInference.ListCases.sound
 #print axioms Yulang.UnifiedInference.NamedComputation.parameters
 #print axioms Yulang.UnifiedInference.NamedComputation.exact_instance
 #print axioms Yulang.UnifiedInference.NamedComputation.sound

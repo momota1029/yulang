@@ -124,6 +124,10 @@ impl Driver<'_> {
             return self.expr(&mut local, &body);
         }
         let subject = self.expr(env, &case.subject)?;
+        if case.label.is_none() && lists::pattern::uses_list(&case.block) {
+            let subject = self.list_input(subject);
+            return self.caller_case(env, subject, &case.block, false);
+        }
         let subject = self.scalar_input(subject, &case.subject);
         if case.label.is_none()
             && matches!(

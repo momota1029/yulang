@@ -255,11 +255,23 @@ impl Driver<'_> {
             }
         }
         let mut rows = Vec::new();
+        let mut lengths = lists::pattern::LengthSet::default();
+        let is_list = lists::pattern::uses_list(block);
         let mut candidates = Candidates::matching_tags();
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
             let mut local = env.clone();
-            let found = self.match_pattern(env, &subject, &pat)?;
+            let found = if is_list {
+                let plan = lists::pattern::Plan::read(&pat)?;
+                let mut found = self.match_list(env, &subject, &plan, &pat)?;
+                if found.total && guard.is_none() {
+                    lengths.add(&plan);
+                }
+                found.total = lengths.full();
+                found
+            } else {
+                self.match_pattern(env, &subject, &pat)?
+            };
             if found.impossible() {
                 continue;
             }
@@ -493,6 +505,10 @@ impl Driver<'_> {
                 gates.push(self.unless(part.test, &field)?);
             }
         }
+        self.finish_pattern(gates, result)
+    }
+
+    fn finish_pattern(&mut self, gates: Vec<usize>, mut result: Match) -> Check<Match> {
         let mut tests = Vec::with_capacity(gates.len());
         for gate in gates {
             self.patch(gate);
@@ -513,6 +529,46 @@ impl Driver<'_> {
             );
         }
         Ok(result)
+    }
+
+    // The first gate checks length before indexing. A failed item skips
+    // the following projections, any guard, and the body.
+    fn match_list(
+        &mut self,
+        env: &Env,
+        subject: &Data,
+        plan: &lists::pattern::Plan,
+        pat: &Node,
+    ) -> Check<Match> {
+        let mut result = Match {
+            test: bit(true),
+            bindings: BTreeMap::new(),
+            total: true,
+            optional: Vec::new(),
+            missing: false,
+        };
+        let mut gates = Vec::new();
+        let size = plan.length(self, subject, pat)?;
+        gates.push(self.unless(plan.test(size.clone()), pat)?);
+        let mut local = env.clone();
+        for (projection, node) in &plan.parts {
+            let value = plan.select(self, subject, projection, &size, node)?;
+            let part = self.match_pattern(&local, &value, node)?;
+            if part.impossible() {
+                result.missing = true;
+                result.total = false;
+                break;
+            }
+            for (name, v) in part.bindings {
+                local.insert(name.clone(), v.clone());
+                result.bind(name, v, node)?;
+            }
+            result.total &= part.total;
+            if !matches!(part.test, Data::Scalar(_, Expr::Literal(Value::Bit(true)))) {
+                gates.push(self.unless(part.test, node)?);
+            }
+        }
+        self.finish_pattern(gates, result)
     }
 
     fn match_head(&mut self, env: &Env, subject: &Data, head: &Node) -> Check<Match> {

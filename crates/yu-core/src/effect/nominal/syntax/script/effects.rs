@@ -33,7 +33,6 @@ pub(super) mod packet;
 use packet::Payload;
 mod ports;
 mod queue;
-pub(super) use queue::QueueCase;
 mod recursive;
 mod reentry;
 pub(super) use reentry::Invocation;

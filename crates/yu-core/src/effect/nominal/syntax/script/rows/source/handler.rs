@@ -165,31 +165,9 @@ impl<'lib> Source<'_, 'lib> {
             let no = self.branch(&no, now, &mut join)?;
             return Some(self.g.join_values(yes, no));
         }
-        let first = case.block.children().find(|n| n.kind() == K::CaseArm)?;
-        let head = first.first_child()?.first_child()?;
-        if head.kind() == K::ListPattern {
-            let split = effects::QueueCase::read(&case.block)
-                .map_err(|e| {
-                    if !matches!(e.cause, Cause::Unsupported(_)) {
-                        self.schedule.invalid = Some(self.d.locate(&case.block, e));
-                    }
-                })
-                .ok()?;
-            let subject = self.expr(&case.subject, now)?;
-            let head = self.g.port();
-            let list = self.g.list(head, false);
-            self.g.flow(subject, list);
-            let mut scope = self.params.clone();
-            let mut defaults = Vec::new();
-            products::bind(self.g, &mut scope, &split.head, head, now, &mut defaults)?;
-            products::bind(self.g, &mut scope, &split.tail, list, now, &mut defaults)?;
-            self.defaults(&defaults)?;
-            let mut join = None;
-            let empty = self.branch(&split.nil, now, &mut join)?;
-            let more = self
-                .scoped(&scope)
-                .branch(&split.nonempty, now, &mut join)?;
-            return Some(self.g.join_values(empty, more));
+        if lists::pattern::uses_list(&case.block) {
+            let value = self.expr(&case.subject, now)?;
+            return self.list_arms(value, &case.block, now);
         }
         let arms = case
             .block
@@ -208,6 +186,57 @@ impl<'lib> Source<'_, 'lib> {
         let result = self.g.port();
         self.value_arms(&arms, value, result, now, self.position, Some(self.params))?;
         Some(result)
+    }
+
+    // §3b.3. A single element center is shared by every length
+    // alternative, including the rest bound to any spread.
+    fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<Id> {
+        use lists::pattern::{LengthSet, Plan, Projection};
+        let item = self.g.port();
+        let demand = self.g.list(item, false);
+        self.g.flow(value, demand);
+        let mut lengths = LengthSet::default();
+        let mut result = None;
+        let mut join = None;
+        for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
+            let (pat, guard, body) = control::case_arm(&arm).ok()?;
+            let plan = Plan::read(&pat)
+                .map_err(|e| self.schedule.invalid = Some(self.d.locate(&pat, e)))
+                .ok()?;
+            let mut frame = packets::Frame::new(
+                self.params.clone(),
+                now,
+                self.position,
+                packets::Mode::Collective,
+            );
+            let mut total = guard.is_none();
+            for (projection, node) in &plan.parts {
+                let id = match projection {
+                    Projection::Whole => value,
+                    Projection::Rest => demand,
+                    Projection::Front(_) | Projection::Back(_) => item,
+                };
+                total &= self.payload_part(node, id, &mut frame)?;
+            }
+            if total {
+                lengths.add(&plan);
+            }
+            let mut scoped = self.scoped(&frame.scope);
+            if let Some(guard) = guard {
+                scoped.condition(now, |s, r| s.expr(&guard, r))?;
+            }
+            let current = scoped.branch(&body, now, &mut join)?;
+            result = Some(match result {
+                None => current,
+                Some(previous) => self.g.join_values(previous, current),
+            });
+        }
+        if !lengths.full() {
+            self.schedule.invalid =
+                Some(self.d.locate(block, error(block, Cause::NonExhaustiveCase)));
+            return None;
+        }
+        result
     }
 
     fn value_arms(

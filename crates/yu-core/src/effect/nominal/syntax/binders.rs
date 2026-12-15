@@ -89,7 +89,11 @@ fn collect<const ARM: bool>(
                 collect::<ARM>(&head, seen, default)?;
             }
         }
-        K::ParenthesizedPattern | K::RecordPattern | K::RecordPatternSpreadItem => {
+        K::ParenthesizedPattern
+        | K::RecordPattern
+        | K::RecordPatternSpreadItem
+        | K::ListPattern
+        | K::ListPatternSpreadItem => {
             for child in node.children() {
                 collect::<ARM>(&child, seen, default)?;
             }

@@ -447,3 +447,66 @@ fn fold_each_forwards_the_inferred_role_and_row_before_method_selection() {
         ["([1, 2], [3, 4, 5], 101, true)"]
     );
 }
+
+#[test]
+fn list_cases_cover_lengths_and_share_the_element_type() {
+    let src = "our first xs = case xs: [] -> 0, [x] -> x, [x,..] -> x
+our last_item xs = case xs: [] -> 0, [..,x] -> x
+our trim xs = case xs: [_,..middle,_] -> middle, _ -> []
+(first [],first [2],first [3,4],last_item [3,4],trim ([1,2]+[3,4]),trim [1])";
+    for spread in ["..", ".._", "..tail"] {
+        let src = src.replace("[x,..]", &format!("[x,{spread}]"));
+        check(
+            &src,
+            &[
+                ("first", "list 'a -> ('a | int)"),
+                ("last_item", "list 'a -> ('a | int)"),
+                ("trim", "list 'a -> list 'a"),
+            ],
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 256).unwrap(),
+            ["(0, 2, 3, 4, [2, 3], [])"]
+        );
+    }
+}
+
+#[test]
+fn projections_and_guards_run_only_after_the_length_test() {
+    let src = "act read:
+    pub get: () -> int
+our first xs=case xs: [] -> read::get(), [x,..] -> x
+my handle (x: [read] _) = catch x: read::get(),k -> k 42
+my choose xs=case xs: [1,..] -> 10, [x,..] if x == 2 -> 20, _ -> 30
+my pair xs=case xs: [(x,y),..] -> x+y, [] -> 0
+(handle:first [],handle:first [3],choose [],choose [1],choose [2,3],pair [(4,5)])";
+    check(src, &[("first", "list 'a -> [read] ('a | int)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["(42, 3, 30, 10, 20, 9)"]
+    );
+}
+
+#[test]
+fn list_cases_reject_gaps_and_duplicate_binders_even_if_unused() {
+    let prelude = Prelude::standard().unwrap();
+    for (arms, cause) in [
+        ("[] -> 0, [x] -> x", Cause::NonExhaustiveCase),
+        ("[] -> 0, [x,y,..] -> x", Cause::NonExhaustiveCase),
+        ("[] -> 0, [x,..] if true -> x", Cause::NonExhaustiveCase),
+        ("[x,..x] -> x, _ -> 0", Cause::Duplicate("x".into())),
+        ("[x,..tail,..] -> x, _ -> 0", Cause::Arity),
+    ] {
+        let src = format!("our f xs = case xs: {arms}");
+        for result in [
+            prelude.inspect_script(src.as_str().into()).err(),
+            prelude.compile_script(src.as_str().into()).err(),
+        ] {
+            assert_eq!(
+                result.unwrap_or_else(|| panic!("{src}")).cause,
+                cause,
+                "{src}"
+            );
+        }
+    }
+}

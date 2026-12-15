@@ -122,6 +122,11 @@ impl RowShape {
 pub(crate) enum Op {
     Pack(Vec<usize>),
     Alias(usize),
+    Trim {
+        source: usize,
+        front: usize,
+        back: usize,
+    },
     Range(usize, usize),
     Append(usize, usize),
     Select {
@@ -206,7 +211,7 @@ impl Instruction {
                     && input(*index, int)
                     && feeds(*values, true)
             }
-            Op::Alias(xs) => feeds(*xs, true),
+            Op::Alias(xs) | Op::Trim { source: xs, .. } => feeds(*xs, true),
             Op::Range(a, b) => fits(int) && input(*a, int) && input(*b, int),
             Op::Pack(xs) => xs.iter().all(|&i| feeds(i, false)),
             Op::Append(a, b) => feeds(*a, true) && feeds(*b, true),
@@ -233,6 +238,11 @@ impl Instruction {
         };
         let result = match &self.op {
             Op::Alias(xs) => Slot::List(list(*xs)?.clone()),
+            Op::Trim {
+                source,
+                front,
+                back,
+            } => Slot::List(list(*source)?.trim(*front, *back)?),
             Op::Pack(xs) => Slot::List(List::leaf(
                 xs.iter()
                     .map(|i| values(*i).cloned())
@@ -351,8 +361,22 @@ fn show(out: &mut String, value: &Value, debug: bool) -> Option<()> {
 #[derive(Clone, Default)]
 pub(super) struct List(Option<Rc<Node>>);
 
+// A pattern can repeatedly consume just one item. Keep a subrange
+// of a leaf without copying its remaining values on each match.
+struct Chunk {
+    items: Rc<[Value]>,
+    range: std::ops::Range<usize>,
+}
+
+impl std::ops::Deref for Chunk {
+    type Target = [Value];
+    fn deref(&self) -> &[Value] {
+        &self.items[self.range.clone()]
+    }
+}
+
 enum Node {
-    Leaf(Box<[Value]>),
+    Leaf(Chunk),
     Link {
         len: usize,
         left: List,
@@ -363,7 +387,12 @@ enum Node {
 
 impl List {
     pub(super) fn leaf(items: Vec<Value>) -> Self {
-        Self((!items.is_empty()).then(|| Rc::new(Node::Leaf(items.into_boxed_slice()))))
+        Self((!items.is_empty()).then(|| {
+            Rc::new(Node::Leaf(Chunk {
+                range: 0..items.len(),
+                items: items.into(),
+            }))
+        }))
     }
 
     fn len(&self) -> usize {
@@ -388,6 +417,47 @@ impl List {
             right: other.clone(),
             flat: OnceCell::new(),
         }))))
+    }
+
+    // Retain whole subtrees in the middle. Traverse only the two
+    // boundaries, iteratively even for a deep chain of appends.
+    fn trim(&self, front: usize, back: usize) -> Option<Self> {
+        let end = self.len().checked_sub(back)?;
+        if front > end {
+            return None;
+        }
+        let mut out = Self::default();
+        let mut pending = vec![(self, front, end)];
+        while let Some((xs, start, end)) = pending.pop() {
+            if start == end {
+                continue;
+            }
+            if start == 0 && end == xs.len() {
+                out = out.append(xs)?;
+                continue;
+            }
+            match xs.0.as_deref()? {
+                Node::Leaf(chunk) => {
+                    let start = chunk.range.start + start;
+                    let end = chunk.range.start + end;
+                    let part = Chunk {
+                        items: chunk.items.clone(),
+                        range: start..end,
+                    };
+                    out = out.append(&Self(Some(Rc::new(Node::Leaf(part)))))?;
+                }
+                Node::Link { left, right, .. } => {
+                    let n = left.len();
+                    if end > n {
+                        pending.push((right, start.saturating_sub(n), end - n));
+                    }
+                    if start < n {
+                        pending.push((left, start, end.min(n)));
+                    }
+                }
+            }
+        }
+        Some(out)
     }
 
     fn convert(self, target: Base) -> Option<Self> {
@@ -492,6 +562,34 @@ impl Drop for List {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_middle_view_shares_partial_leaves_and_complete_subtrees() {
+        let values = List::leaf((0..8).map(|i| Value::Num(i.into())).collect());
+        let pair = values.append(&values).unwrap();
+        let joined = pair.append(&values).unwrap();
+        let mid = joined.trim(6, 6).unwrap();
+        assert_eq!(mid.len(), 12);
+        let chunks = mid.chunks().collect::<Vec<_>>();
+        assert_eq!(chunks.len(), 3);
+        for (part, source) in
+            chunks
+                .iter()
+                .zip([&values.slice()[6..], values.slice(), &values.slice()[..2]])
+        {
+            assert!(std::ptr::eq(*part, source));
+        }
+        let all = joined.slice();
+        for start in 0..=all.len() {
+            for end in start..=all.len() {
+                assert_eq!(
+                    joined.trim(start, all.len() - end).unwrap().slice(),
+                    &all[start..end]
+                );
+            }
+        }
+        assert!(joined.trim(13, 12).is_none());
+    }
+
     #[test]
     fn sparse_lookup_visits_only_one_path_without_populating_the_cache() {
         let mut xs = List::leaf(vec![Value::Bit(false), Value::Bit(true)]);

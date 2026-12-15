@@ -9,6 +9,7 @@ use crate::recursive::branch::{
 
 pub(super) use crate::recursive::branch::lists::RowShape;
 mod columns;
+pub(super) mod pattern;
 pub(super) use columns::Columns;
 
 // A monomorphic operation has already fixed the element representation.
@@ -52,7 +53,9 @@ impl Driver<'_> {
                     .or_else(|| self.list_tags.get(&id).copied())
             };
             let inherited = match &op {
-                ListOp::Alias(i) | ListOp::Replace { source: i, .. } => tag(*i),
+                ListOp::Alias(i)
+                | ListOp::Trim { source: i, .. }
+                | ListOp::Replace { source: i, .. } => tag(*i),
                 ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
                     match (tag(*a), tag(*b)) {
                         (Some(x), Some(y)) if x != y => None,

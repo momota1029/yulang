@@ -184,9 +184,8 @@ impl Driver<'_> {
     }
 }
 
-// Both inference and emission must bind the head to a saved shot
-// and the remaining list to the same operation's queue.
-pub(in super::super) struct QueueCase {
+// A saved shot and its tail must use the same operation's queue.
+struct QueueCase {
     pub nil: Node,
     pub head: Node,
     pub tail: Node,
@@ -194,7 +193,7 @@ pub(in super::super) struct QueueCase {
 }
 
 impl QueueCase {
-    pub(in super::super) fn read(block: &Node) -> Check<Self> {
+    fn read(block: &Node) -> Check<Self> {
         let mut nil = None;
         let mut cons = None;
         for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
