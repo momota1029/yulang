@@ -66,7 +66,7 @@ Yulang3 にはまだインストーラがありません。コマンドライン
 
 ```sh
 cargo build --release --locked -p yu-core --features syntax --bin yulang
-./target/release/yulang run examples/05_undet_all.yu
+./target/release/yulang run examples/01_struct_with.yu
 ```
 
 ```text
