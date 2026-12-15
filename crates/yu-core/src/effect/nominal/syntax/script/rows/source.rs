@@ -1033,6 +1033,23 @@ impl<'a, 'lib> Source<'a, 'lib> {
             )
             .ok()?;
             let name = identifier(&path).ok()?;
+            if owner == "builtin"
+                && let Some(op) = crate::recursive::branch::text::Op::resolve(&name)
+            {
+                let callee = self.g.text_primitive(op);
+                return self.arguments(callee, parts, now);
+            }
+            if owner == text::STRINGS
+                && let Some(scheme) = self
+                    .d
+                    .lib
+                    .string_types()
+                    .get()
+                    .and_then(|ts| ts.functions.get(&name))
+            {
+                let callee = scheme.instantiate(self.g);
+                return self.arguments(callee, parts, now);
+            }
             if let Some(value) = self.d.bundled.qualified(&owner, &name) {
                 return self.global_call(value, parts, now);
             }

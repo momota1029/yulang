@@ -188,3 +188,50 @@ fn long_configuration_uses_a_fixed_loop_image() {
     assert_eq!(long.control_words(), config(1).control_words());
     assert_eq!(long.run(&mut Vec::new(), 8).unwrap(), ["opt::just \"end\""]);
 }
+
+#[test]
+fn str_methods_and_paths_have_the_same_schemes_before_specialization() {
+    let lib = Prelude::standard().unwrap();
+    for prefix in [
+        "",
+        "use std::text::str::*\n",
+        "my before = \" abc \".trim\n",
+    ] {
+        let src = format!(
+            r#"{prefix}our via_path x = std::text::str::trim x
+our twice (line:str) =
+    my clean = line.trim
+    clean.trim
+our starts (s:str) = s.starts_with
+our number (s:str) = s.to_int
+our once (s:str) = s.split_once "="
+our pieces (s:str) = s.split ","
+our field x = x.trim
+(twice " abc ", field {{trim: 4}})"#
+        );
+        let (script, types) = lib.inspect_script(src.into()).unwrap();
+        let expected = [
+            ("via_path", "str -> str"),
+            ("twice", "str -> str"),
+            ("starts", "str -> str -> bool"),
+            ("number", "str -> opt int"),
+            ("once", "str -> opt (str, str)"),
+            ("pieces", "str -> list str"),
+            ("field", "{trim: 'a} -> 'a"),
+        ];
+        assert_eq!(
+            types,
+            expected.map(|(name, ty)| (name.into(), Some(ty.into())))
+        );
+        assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), [r#"("abc", 4)"#]);
+    }
+    for src in [
+        "our bad (s:str)=s.trim + 1",
+        "our bad x = std::text::str::len 1",
+    ] {
+        assert!(matches!(
+            compile(src).err().unwrap().cause,
+            yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+        ));
+    }
+}

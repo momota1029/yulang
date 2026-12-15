@@ -2,6 +2,40 @@
 //! Only strict named expressions are folded into a single record.
 use super::*;
 
+impl Graph {
+    // The VM owns the primitive signatures. The enclosing Yulang code
+    // constructs options, products and any public associated methods.
+    pub(super) fn text_primitive(&mut self, op: crate::recursive::branch::text::Op) -> Id {
+        use crate::recursive::branch::text::Op;
+        let (inputs, outputs) = op.signature();
+        let mut result = if let [ty] = outputs {
+            if op == Op::Split {
+                let id = self.port();
+                self.pin_list(id, Bound::scalar(*ty), true);
+                id
+            } else {
+                self.literal(Bound::scalar(*ty))
+            }
+        } else {
+            let fields = outputs
+                .iter()
+                .enumerate()
+                .map(|(i, &ty)| (Field::Index(i), self.literal(Bound::scalar(ty))))
+                .collect();
+            let tuple = self.port();
+            self.product(tuple, fields, true);
+            tuple
+        };
+        for &ty in inputs.iter().rev() {
+            let input = self.port();
+            self.require(input, Bound::scalar(ty));
+            let latent = self.row();
+            result = self.arrow(input, result, latent);
+        }
+        result
+    }
+}
+
 impl Source<'_, '_> {
     pub(super) fn c_call(&mut self, mut f: Id, tail: &Node, now: Id) -> Option<Id> {
         let call = apply::Arguments::read(tail).ok()?;

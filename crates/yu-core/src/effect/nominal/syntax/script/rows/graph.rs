@@ -338,13 +338,20 @@ impl Graph {
         port.annotated = true;
     }
 
-    pub fn effect_receiver(&self, i: Id) -> bool {
+    // Follow the same incoming edges for nominal selection and the
+    // effect-method fallback. A union with a non-string alternative cannot select a string method.
+    pub fn receiver_bound(&self, i: Id) -> Bound {
         let mut lower = Bound::default();
         visit(
             i,
             |k| &self.ports[k].before,
             |k| lower = lower.join(self.ports[k].lower),
         );
+        lower
+    }
+
+    pub fn effect_receiver(&self, i: Id) -> bool {
+        let lower = self.receiver_bound(i);
         // §5.8a. An unknown value still permits an effect method after
         // the field and role tiers. Leave string methods to their owner.
         self.ports[i].arrow.is_none() && !lower.scalars.contains(Base::Str)

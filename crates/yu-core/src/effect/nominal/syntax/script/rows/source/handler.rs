@@ -555,6 +555,11 @@ pub(super) fn resolve(
             }
             if let Field::Name(name) = &dot.key
                 && !value_method(d, name)
+                && !d
+                    .lib
+                    .string_types()
+                    .get()
+                    .is_some_and(|ts| ts.methods.contains_key(name))
                 && !d.attached.projected_fields.contains(name)
                 && !d.effects.catalog.has_method(name)
             {
@@ -638,12 +643,26 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
+            if let Some(scheme) = d
+                .lib
+                .string_types()
+                .get()
+                .and_then(|ts| ts.methods.get(name))
+                && solved.receiver_bound(dot.value) == Bound::scalar(Base::Str)
+            {
+                let method = scheme.as_ref()?.instantiate(g);
+                let output = g.call(method, dot.value, None, dot.now);
+                g.flow(output, dot.result);
+                g.include(dot.action, dot.now);
+                projected = true;
+                continue;
+            }
             // A field wins above. A nominal override still needs its
             // own receiver before we can use the default method.
             if !d
                 .methods
                 .keys()
-                .any(|(owner, key)| !owner.is_empty() && key == name)
+                .any(|(owner, key)| !owner.is_empty() && owner != "str" && key == name)
                 && !d.attached.has(name)
             {
                 if name == "show" {
@@ -672,8 +691,7 @@ pub(super) fn resolve(
                 projected = true;
                 continue;
             }
-            if !d.methods.keys().any(|(_, field)| field == name)
-                && (d.attached.index_method(name) || d.attached.has(name))
+            if !ordinary_method(d, name) && (d.attached.index_method(name) || d.attached.has(name))
             {
                 let signature = if d.attached.index_method(name) {
                     None
@@ -691,7 +709,7 @@ pub(super) fn resolve(
                 continue;
             }
             if let Some(op) = d.attached.arithmetic(name)
-                && !d.methods.keys().any(|(_, field)| field == name)
+                && !ordinary_method(d, name)
             {
                 let method = g.callable(dot.result);
                 let output = g.arithmetic(dot.value, method.input, op.infix())?;
@@ -791,5 +809,14 @@ fn value_method(d: &Driver<'_>, name: &str) -> bool {
         || d.attached.index_method(name)
         || d.attached.arithmetic(name).is_some()
         || d.attached.has(name)
-        || d.methods.keys().any(|(_, key)| key == name)
+        || ordinary_method(d, name)
+}
+
+// Specializing a call may load executable bodies for str. These are
+// already represented by the cached library interface. Their presence
+// must not change the constraints on an unrelated abstract receiver.
+fn ordinary_method(d: &Driver<'_>, name: &str) -> bool {
+    d.methods
+        .keys()
+        .any(|(owner, key)| owner != "str" && key == name)
 }

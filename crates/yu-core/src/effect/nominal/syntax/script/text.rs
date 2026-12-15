@@ -67,8 +67,55 @@ impl Modules {
 }
 
 pub(super) const CONSOLE: &str = "std::io::console";
-const STRINGS: &str = "std::text::str";
+pub(super) const STRINGS: &str = "std::text::str";
 const CONFIG: &str = "std::text::config";
+
+// Infer the actual Yulang wrappers in the defining environment. Only
+// schemes cross images. A missing scheme still reserves its method
+// name on a string, so that it cannot become a record constraint.
+pub(in super::super) struct StringTypes {
+    pub(super) functions: HashMap<String, Arc<Scheme>>,
+    pub(super) methods: HashMap<String, Option<Arc<Scheme>>>,
+}
+
+impl Prelude {
+    pub(super) fn prepare_strings(&self) -> Check<()> {
+        let cache = self.string_types();
+        if !self.standard_entry || cache.get().is_some() {
+            return Ok(());
+        }
+        let mut source = self.driver()?;
+        source.load_text(STRINGS, Module::Strings)?;
+        let mut group = source.bundled.exports[STRINGS]
+            .values()
+            .filter_map(Data::row_definition)
+            .chain(
+                source
+                    .methods
+                    .iter()
+                    .filter(|((ty, _), _)| ty == "str")
+                    .map(|(_, f)| f),
+            )
+            .cloned()
+            .collect::<Vec<_>>();
+        group.sort_by_key(|f| f.body.text_range().start());
+        source.infer_rows(&mut group)?;
+        let functions = source.bundled.exports[STRINGS]
+            .iter()
+            .filter_map(|(name, v)| {
+                Some((name.clone(), v.row_definition()?.inferred.get()?.clone()))
+            })
+            .collect();
+        let methods = source
+            .methods
+            .into_iter()
+            .filter(|((ty, _), _)| ty == "str")
+            .map(|((_, name), f)| (name, f.inferred.get().cloned()))
+            .collect();
+        cache.get_or_init(|| StringTypes { functions, methods });
+        Ok(())
+    }
+}
 
 impl Driver<'_> {
     // Imported bodies retain their defining type environment. In
@@ -101,6 +148,16 @@ impl Driver<'_> {
             match item.kind() {
                 K::BindingStatement if exports::public(&item) => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
+                    if path == STRINGS
+                        && let Some(ty) = self
+                            .lib
+                            .string_types()
+                            .get()
+                            .and_then(|ts| ts.functions.get(&name))
+                        && let Some(f) = value.row_definition()
+                    {
+                        let _ = f.inferred.set(ty.clone());
+                    }
                     self.bundled.publish(path, name, value);
                 }
                 K::TypeDeclaration => {

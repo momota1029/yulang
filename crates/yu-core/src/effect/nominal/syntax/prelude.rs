@@ -20,7 +20,7 @@ use yu_syntax::{
 /// The bundled module uses exactly the same path as a supplied module.
 #[derive(Clone, Default)]
 pub struct Prelude {
-    standard_entry: bool,
+    pub(super) standard_entry: bool,
     pub(super) exports: Arc<Scope>,
     pub(super) standard_junction: bool,
     pub(super) standard_nondet: bool,
@@ -53,6 +53,7 @@ struct Bundled {
     num: OnceLock<rowan::GreenNode>,
     num_contract: OnceLock<()>,
     strings: OnceLock<rowan::GreenNode>,
+    string_types: OnceLock<super::script::text::StringTypes>,
     config: OnceLock<rowan::GreenNode>,
 }
 
@@ -80,6 +81,10 @@ impl Module {
 }
 
 impl Prelude {
+    pub(super) fn string_types(&self) -> &OnceLock<super::script::text::StringTypes> {
+        &self.modules.string_types
+    }
+
     pub(super) fn console_schemes(&self) -> &OnceLock<Box<[Arc<super::script::Scheme>]>> {
         &self.modules.console_schemes
     }
