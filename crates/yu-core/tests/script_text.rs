@@ -276,3 +276,17 @@ view (std::text::path::of_bytes (std::text::str::to_bytes "abc"))"#,
         assert!(compile(src).is_err(), "{src}");
     }
 }
+
+#[test]
+fn text_indices_and_matches_use_whole_grapheme_clusters() {
+    let src = r#"my s = "á👨‍👩‍👦b"
+(s.len, std::text::str::index_range_raw s 1 2, s.starts_with "a", "á".ends_with "́", "áa".split "a", "áa".split_once "a", (std::text::str::to_bytes "á").len)"#;
+    assert_eq!(
+        run(src).0,
+        [format!(
+            r#"(3, {family:?}, false, false, [{accent:?}, ""], opt::just ({accent:?}, ""), 3)"#,
+            family = "👨‍👩‍👦",
+            accent = "á"
+        )]
+    );
+}

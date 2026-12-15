@@ -6,6 +6,7 @@ use crate::{interval::Base, recursive::branch::Union};
 use num_bigint::BigInt;
 use num_traits::Zero;
 use std::sync::Arc;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 #[derive(Clone)]
 pub(crate) struct Call {
@@ -141,9 +142,15 @@ impl Call {
                 }
                 Value::Text(String::from_utf8_lossy(&buf).as_ref().into())
             }
-            Op::Length => Value::Num(text(0)?.chars().count().into()),
-            Op::Starts => Value::Bit(text(0)?.starts_with(&**text(1)?)),
-            Op::Ends => Value::Bit(text(0)?.ends_with(&**text(1)?)),
+            Op::Length => Value::Num(text(0)?.graphemes(true).count().into()),
+            Op::Starts => {
+                let (s, prefix) = (text(0)?, text(1)?);
+                Value::Bit(s.starts_with(&**prefix) && boundary(s, prefix.len()))
+            }
+            Op::Ends => {
+                let (s, suffix) = (text(0)?, text(1)?);
+                Value::Bit(s.ends_with(&**suffix) && boundary(s, s.len() - suffix.len()))
+            }
             Op::Trim => {
                 let s = text(0)?;
                 let t = s.trim();
@@ -166,15 +173,33 @@ impl Call {
                 let sep = text(1)?;
                 let items = if sep.is_empty() {
                     vec![Value::Text(s.clone())]
-                } else {
+                } else if (&**sep == "\n" || s.is_ascii()) && !s.contains('\r') {
+                    // CRLF forms one cluster. Keep it on the general path.
                     s.split(&**sep).map(|x| Value::Text(x.into())).collect()
+                } else {
+                    let mut parts = Vec::new();
+                    let mut start = 0;
+                    for at in matches_at_boundaries(s, sep) {
+                        if at >= start {
+                            parts.push(Value::Text(s[start..at].into()));
+                            start = at + sep.len();
+                        }
+                    }
+                    parts.push(Value::Text(s[start..].into()));
+                    parts
                 };
                 put(0, Slot::List(List::leaf(items)))?;
                 return Some(Exit::Return(()));
             }
             Op::Partition => {
                 let s = text(0)?;
-                let parts = s.split_once(&**text(1)?);
+                let sep = text(1)?;
+                let at = if sep.is_empty() {
+                    Some(0)
+                } else {
+                    matches_at_boundaries(s, sep).next()
+                };
+                let parts = at.map(|i| (&s[..i], &s[i + sep.len()..]));
                 let (left, right) = parts.unwrap_or_default();
                 put(1, Slot::scalar(Value::Text(Arc::from(left))))?;
                 put(2, Slot::scalar(Value::Text(Arc::from(right))))?;
@@ -200,9 +225,21 @@ impl Call {
     }
 }
 
+// String indices count extended grapheme clusters. A byte substring
+// starting or ending inside one cluster is not a matched separator.
+fn boundary(s: &str, offset: usize) -> bool {
+    GraphemeCursor::new(offset, s.len(), true).is_boundary(s, 0) == Ok(true)
+}
+
+fn matches_at_boundaries<'a>(s: &'a str, needle: &'a str) -> impl Iterator<Item = usize> + 'a {
+    s.grapheme_indices(true).filter_map(move |(at, _)| {
+        (s[at..].starts_with(needle) && boundary(s, at + needle.len())).then_some(at)
+    })
+}
+
 fn slice(s: &str, lo: usize, hi: usize) -> Option<&str> {
     let width = hi.checked_sub(lo)?;
-    let mut edges = s.char_indices().map(|(i, _)| i).chain([s.len()]);
+    let mut edges = s.grapheme_indices(true).map(|(i, _)| i).chain([s.len()]);
     let start = edges.nth(lo)?;
     let end = if width == 0 {
         start
