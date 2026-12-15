@@ -319,7 +319,8 @@ impl Scope {
 impl Graph {
     // Buffered argument ports belong to the inner graph. Freeze their
     // calling convention before releasing that graph.
-    fn take_plans(&mut self, source: Self) {
+    fn take_plans(&mut self, mut source: Self) {
+        self.column_plans.extend(source.take_column_plans());
         self.local_groups.extend(source.local_groups);
         self.plans.extend(source.plans);
         self.methods.extend(source.methods);

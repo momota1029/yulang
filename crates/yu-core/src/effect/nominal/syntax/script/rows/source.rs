@@ -229,7 +229,8 @@ impl Driver<'_> {
 
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
-    fn publish_plans(&mut self, g: Graph) {
+    fn publish_plans(&mut self, mut g: Graph) {
+        self.column_plans.extend(g.take_column_plans());
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
         self.local_groups.extend(g.local_groups);

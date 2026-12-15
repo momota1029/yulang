@@ -19,6 +19,7 @@ impl Prelude {
             globals: Env::default(),
             local_groups: Default::default(),
             call_plans: Default::default(),
+            column_plans: Default::default(),
             buffered_plans: Default::default(),
             method_plans: Default::default(),
             display_plans: Default::default(),

@@ -94,6 +94,8 @@ impl Source<'_, '_> {
         } else {
             let center = self.g.port();
             self.g.flow(value, center);
+            // A declared annotation already chooses its own layout.
+            self.g.reference_centers.push((head.clone(), center));
             center
         };
         // Catalog parents count up from zero. Local handlers use the

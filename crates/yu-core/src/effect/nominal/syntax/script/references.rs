@@ -101,7 +101,17 @@ impl Driver<'_> {
 
     pub(super) fn cell(&mut self, value: &Data, site: &Node) -> Check<Data> {
         let owner = Rc::downgrade(&self.region);
-        let slots = self.snapshot(value, site)?;
+        // Allocate the solved row width before the first read, even
+        // when no iteration executes. A computed list keeps its slots.
+        let slots = if let Data::Sequence(i) = value
+            && self.general_empty(*i)
+            && let Some(shape) = self.column_plans.get(site)
+        {
+            let columns = self.empty_columns(shape.clone());
+            self.snapshot(&columns, site)?
+        } else {
+            self.snapshot(value, site)?
+        };
         let id = self.next_cell;
         self.next_cell += 1;
         Ok(Data::Cell(Rc::new(Reference {

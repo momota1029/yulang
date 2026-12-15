@@ -249,3 +249,38 @@ say 9"#,
         assert_eq!(String::from_utf8(output).unwrap(), expected);
     }
 }
+
+#[test]
+fn an_empty_reference_uses_its_solved_row_shape_before_the_loop() {
+    let src = r#"our pairs (xs: list int) =
+    my $v = []
+    for x in xs:
+        &v = $v + [(x, true)]
+    $v
+(pairs [], pairs [1,2,3])"#;
+    check(src, &[("pairs", "list int -> list (int, bool)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["([], [(1, true), (2, true), (3, true)])"]
+    );
+}
+
+#[test]
+fn local_column_plans_share_one_center_across_writes() {
+    let src = r#"our run x =
+    my pairs t = {my empty=[]; my $v=empty; &v=[(t,())]; $v}
+    pairs x
+run 1"#;
+    check(src, &[("run", "'a -> list ('a, ())")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[(1, ())]"]
+    );
+    let bad = src.replace("&v=[(t,())]", "&v=[(t,())]; &v=[1]");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}

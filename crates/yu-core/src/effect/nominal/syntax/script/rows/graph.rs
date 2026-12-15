@@ -2,6 +2,7 @@
 //! to the input port and reads the result and the latent row together.
 //! Value flow reverses in arrow inputs. Row flow is covariant.
 use super::super::super::operators::Infix;
+use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
@@ -104,6 +105,8 @@ pub(super) struct Graph {
     pub elements: Vec<(Id, Option<Selector>, Id)>,
     // Invariant contents of the reference, index, replacement.
     pub indexed_writes: Vec<(Id, Id, Id)>,
+    pub reference_centers: Vec<(Node, Id)>,
+    pub column_plans: Vec<(Node, RowShape)>,
     assumed: prerequisites::Assumptions,
     pub product_error: Option<ProductError>,
     pub selection_error: Option<SelectionError>,
