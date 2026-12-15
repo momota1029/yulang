@@ -82,20 +82,22 @@ impl Graph {
 
     // A literal can select the comparison domain immediately. A Fold
     // item (e.g. any xs) can supply the same evidence after shape closure.
-    pub(in super::super) fn comparison(&mut self, a: Id, b: Id, equality: bool) -> Id {
+    pub(in super::super) fn comparison(&mut self, a: Id, b: Id) -> Id {
         let lower = self.ports[a].lower.join(self.ports[b].lower);
-        if self.comparison_bound(a, b, equality, lower).is_none() {
-            self.comparisons.push((a, b, equality));
+        if self.comparison_bound(a, b, lower).is_none() {
+            self.comparisons.push((a, b));
         }
         self.literal(Bound::scalar(Base::Bool))
     }
 
-    fn comparison_bound(&mut self, a: Id, b: Id, equality: bool, lower: Bound) -> Option<()> {
+    fn comparison_bound(&mut self, a: Id, b: Id, lower: Bound) -> Option<()> {
         let numeric = Bound::scalar(Base::Float);
         let text = Bound::scalar(Base::Str);
         let domain = if lower != Bound::NEVER && lower.meet(numeric) == lower {
             numeric
-        } else if equality && lower == text {
+        } else if lower.meet(text) == text {
+            // Any text evidence requires both operands to be text. A mixed
+            // lower bound must conflict here even in an unused declaration.
             text
         } else {
             return None;
@@ -251,12 +253,12 @@ impl Graph {
         for (port, before) in self.ports.iter_mut().zip(edges) {
             port.before = before;
         }
-        for (a, b, equality) in std::mem::take(&mut self.comparisons) {
+        for (a, b) in std::mem::take(&mut self.comparisons) {
             if !self.leaf(a) || !self.leaf(b) {
                 return None;
             }
             let lower = bounds[scc.index[a]].join(bounds[scc.index[b]]);
-            self.comparison_bound(a, b, equality, lower)?;
+            self.comparison_bound(a, b, lower)?;
         }
         if !self.product_bounds.is_empty() || live.iter().any(|x| *x) {
             self.propagate_upper_bounds();

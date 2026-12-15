@@ -137,6 +137,8 @@ pub enum Op {
     Greater,
     Append,
     TextEq,
+    TextLess,
+    TextGreater,
 }
 
 #[derive(Debug)]
@@ -266,7 +268,7 @@ impl Op {
             Self::Real(op) => (Base::Float, op.output(Base::Float)),
             Self::Eq | Self::Less | Self::Greater => (Base::Int, Base::Bool),
             Self::Append => (Base::Str, Base::Str),
-            Self::TextEq => (Base::Str, Base::Bool),
+            Self::TextEq | Self::TextLess | Self::TextGreater => (Base::Str, Base::Bool),
         }
     }
 }

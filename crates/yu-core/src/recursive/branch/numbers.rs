@@ -141,7 +141,13 @@ impl Expr {
             Self::Binary(op, x, y) => {
                 matches!(
                     op,
-                    Op::Div | Op::Real(_) | Op::Rational(_) | Op::Append | Op::TextEq
+                    Op::Div
+                        | Op::Real(_)
+                        | Op::Rational(_)
+                        | Op::Append
+                        | Op::TextEq
+                        | Op::TextLess
+                        | Op::TextGreater
                 ) || x.may_widen()
                     || y.may_widen()
             }
@@ -183,6 +189,9 @@ impl Op {
             },
             (Self::Eq, Num(x), Num(y)) => Bit(x == y),
             (Self::TextEq, Text(x), Text(y)) => Bit(x == y),
+            // UTF-8 preserves scalar order, including the proper-prefix case.
+            (Self::TextLess, Text(x), Text(y)) => Bit(x < y),
+            (Self::TextGreater, Text(x), Text(y)) => Bit(x > y),
             (Self::Less, Num(x), Num(y)) => Bit(x < y),
             (Self::Greater, Num(x), Num(y)) => Bit(x > y),
             (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),

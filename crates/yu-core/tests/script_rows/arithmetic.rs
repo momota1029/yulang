@@ -498,3 +498,41 @@ h ()";
             .is_err()
     );
 }
+
+#[test]
+fn string_order_is_lexicographic_on_scalars_without_normalization() {
+    let src = "our before x = x < \"b\"
+our after (x: str) (y: str) = x > y
+(before \"a\", \"e\u{301}\" < \"é\", after \"😀\" \"\u{E000}\", \"ab\" > \"a\", \"a\" < \"a\", \"\" > \"b\")";
+    check(
+        src,
+        &[("before", "str -> bool"), ("after", "str -> str -> bool")],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(true, true, true, true, false, false)"]
+    );
+}
+
+#[test]
+fn string_order_requires_two_strings_even_in_unused_functions() {
+    for src in [
+        "\"a\" < 12",
+        "our f () = false > \"x\"",
+        "our f (x: int) = x < \"b\"",
+    ] {
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn recursive_comparison_can_receive_its_string_operands_after_lowering() {
+    let src = r#"our increasing x y n = if n == 0: x < y else: increasing y x (n - 1)
+increasing "b" "a" 3"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["true"]);
+}

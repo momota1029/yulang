@@ -28,6 +28,8 @@ impl Rank {
             return match op {
                 Op::Add => Op::Append,
                 Op::Eq => Op::TextEq,
+                Op::Less => Op::TextLess,
+                Op::Greater => Op::TextGreater,
                 _ => op,
             };
         }
@@ -87,7 +89,7 @@ impl System {
                 work.push(s.result);
             }
         }
-        // Text selects concatenation at + and scalar string equality at ==.
+        // Text selects concatenation at + and string comparison at ==, < and >.
         // The ordinary upper bounds still reject mixed operands.
         // Each cell increases at most three times, even in a recursive SCC.
         crate::inference::propagate(

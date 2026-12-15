@@ -134,6 +134,7 @@ import Yulang.ConstructorColumns
 import Yulang.FieldInference
 import Yulang.MethodInference
 import Yulang.CompanionInference
+import Yulang.StringOrder
 import Yulang.OpenListMap
 import Yulang.RecordUpdate
 import Yulang.ListCases

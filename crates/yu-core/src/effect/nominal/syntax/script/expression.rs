@@ -412,6 +412,8 @@ impl Driver<'_> {
                 ));
             }
             (Infix::Eq, Some(Base::Str)) => (Op::TextEq, Some(Base::Bool)),
+            (Infix::Less, Some(Base::Str)) => (Op::TextLess, Some(Base::Bool)),
+            (Infix::Greater, Some(Base::Str)) => (Op::TextGreater, Some(Base::Bool)),
             (Infix::Add, Some(Base::Str)) => (Op::Append, Some(Base::Str)),
             (_, Some(Base::Bool | Base::Str)) => return Err(mismatch(site)),
             (Infix::Eq, _) => (Op::Eq, Some(Base::Bool)),

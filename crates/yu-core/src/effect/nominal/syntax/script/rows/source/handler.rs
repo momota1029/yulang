@@ -595,7 +595,7 @@ pub(super) fn operator(
     if matches!(op, Infix::Less | Infix::Greater)
         || (op == Infix::Eq && d.attached.arithmetic("eq").is_none())
     {
-        Some(g.comparison(left, right, op == Infix::Eq))
+        Some(g.comparison(left, right))
     } else {
         g.arithmetic(left, right, op, site)
     }
