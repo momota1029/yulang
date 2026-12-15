@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Package one release archive for a target:
+#   yulang-<version>-<target>/bin/yulang[.exe], README.md, README.ja.md,
+#   LICENSE-APACHE, LICENSE-MIT
+# as dist/yulang-<target>.tar.gz (or .zip for Windows).
+set -euo pipefail
+
+usage() {
+  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--out <dir>]" >&2
+}
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+version="" target="" binary="" out_dir="$repo_root/dist"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version) version="${2:-}"; shift 2 ;;
+    --target) target="${2:-}"; shift 2 ;;
+    --binary) binary="${2:-}"; shift 2 ;;
+    --out) out_dir="${2:-}"; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "package-release: unknown argument: $1" >&2; usage; exit 1 ;;
+  esac
+done
+if [[ -z "$version" || -z "$target" || -z "$binary" ]]; then usage; exit 1; fi
+if [[ ! -f "$binary" ]]; then echo "package-release: binary not found: $binary" >&2; exit 1; fi
+
+package="yulang-${version}-${target}"
+stage="$out_dir/$package"
+bin_name="yulang"
+archive="$out_dir/yulang-${target}.tar.gz"
+if [[ "$target" == *windows* ]]; then
+  bin_name="yulang.exe"
+  archive="$out_dir/yulang-${target}.zip"
+fi
+
+rm -rf "$stage" "$archive"
+mkdir -p "$stage/bin"
+cp "$binary" "$stage/bin/$bin_name"
+[[ "$target" == *windows* ]] || chmod 755 "$stage/bin/$bin_name"
+for f in README.md README.ja.md LICENSE-APACHE LICENSE-MIT; do cp "$repo_root/$f" "$stage/$f"; done
+
+if [[ "$target" == *windows* ]]; then
+  if command -v 7z >/dev/null 2>&1; then
+    (cd "$out_dir" && 7z a -tzip -bso0 "$(basename "$archive")" "$package")
+  elif command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+    powershell.exe -NoProfile -Command \
+      "Compress-Archive -Path '$(cygpath -w "$stage")' -DestinationPath '$(cygpath -w "$archive")' -Force"
+  elif command -v zip >/dev/null 2>&1; then
+    (cd "$out_dir" && zip -qr "$(basename "$archive")" "$package")
+  else
+    echo "package-release: 7z, powershell.exe or zip is required for Windows archives" >&2
+    exit 1
+  fi
+else
+  (cd "$out_dir" && tar -czf "$(basename "$archive")" "$package")
+fi
+rm -rf "$stage"
+echo "$archive"

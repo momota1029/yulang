@@ -1,0 +1,145 @@
+name: release
+
+# Pushing a tag v* builds yulang for four targets, checks each archive and
+# the installers, and publishes a GitHub release. Running it by hand only
+# builds and checks; nothing is published.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            exe: ""
+            archive: tar.gz
+          - os: macos-26-intel
+            target: x86_64-apple-darwin
+            exe: ""
+            archive: tar.gz
+          - os: macos-26
+            target: aarch64-apple-darwin
+            exe: ""
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: ".exe"
+            archive: zip
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "${{ matrix.target }}"
+
+      - name: Build yulang
+        shell: bash
+        run: cargo build --release --locked -p yu-core --features syntax --bin yulang --target "${{ matrix.target }}"
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+            version="dev-${GITHUB_SHA::12}"
+          fi
+          scripts/package-release.sh \
+            --version "$version" \
+            --target "${{ matrix.target }}" \
+            --binary "target/${{ matrix.target }}/release/yulang${{ matrix.exe }}" \
+            --out dist
+
+      - name: Check archive and shell installer
+        shell: bash
+        run: scripts/release-smoke.sh "dist/yulang-${{ matrix.target }}.${{ matrix.archive }}"
+
+      - name: Check PowerShell installer
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dist = (Resolve-Path dist).Path
+          $archive = "yulang-${{ matrix.target }}.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $dist $archive)).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath (Join-Path $dist "SHA256SUMS") -Value "$hash  $archive" -Encoding ascii
+          $server = Start-Process python -ArgumentList @("-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", $dist) -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 2
+            $env:YULANG_RELEASE_BASE_URL = "http://127.0.0.1:8765"
+            $prefix = Join-Path $env:RUNNER_TEMP "yulang-prefix"
+            ./scripts/install.ps1 -Version smoke -Prefix $prefix -NoModifyPath
+            $main = Join-Path $env:RUNNER_TEMP "main.yu"
+            Set-Content -LiteralPath $main -Value 'say: 6 * 7' -Encoding utf8
+            $out = & (Join-Path $prefix "bin/yulang.exe") run $main
+            if ($out -ne "42") { throw "unexpected output: $out" }
+            ./scripts/uninstall.ps1 -Prefix $prefix -NoModifyPath
+            if (Test-Path (Join-Path $prefix "bin/yulang.exe")) { throw "uninstall left yulang.exe" }
+            Write-Output "PowerShell install and uninstall ok"
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: yulang-${{ matrix.target }}
+          path: dist/yulang-${{ matrix.target }}.${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub release
+    runs-on: ubuntu-latest
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download release archives
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: yulang-*
+          merge-multiple: true
+
+      - name: Add installers and checksums
+        shell: bash
+        run: |
+          cp scripts/install.sh scripts/install.ps1 scripts/uninstall.sh scripts/uninstall.ps1 dist/
+          (cd dist && sha256sum yulang-* install.sh install.ps1 uninstall.sh uninstall.ps1 > SHA256SUMS)
+          ls -la dist
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          body_file=".github/release-notes/${tag}.md"
+          flags=(--verify-tag --title "$tag")
+          if [[ -f "$body_file" ]]; then
+            flags+=(--notes-file "$body_file")
+          else
+            flags+=(--generate-notes)
+          fi
+          case "$tag" in
+            *-*) flags+=(--prerelease --latest=false) ;;
+          esac
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* "${flags[@]}"
+          fi

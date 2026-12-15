@@ -12,6 +12,8 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "scripts/install.*"
+      - "scripts/uninstall.*"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -96,6 +98,8 @@ jobs:
           test -f web/dist/guide/index.html
           test -f web/dist/ja/guide/index.html
           test -f web/dist/CNAME
+          test -f web/dist/install.sh
+          test -f web/dist/install.ps1
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
