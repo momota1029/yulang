@@ -4,6 +4,56 @@
 use super::*;
 
 impl Source<'_, '_> {
+    pub(super) fn initializer(
+        &mut self,
+        pattern: Option<&Node>,
+        rhs: &Node,
+        now: Id,
+    ) -> Option<Id> {
+        let expected = pattern
+            .and_then(|p| p.children().find(|c| c.kind() == K::PatternTypeAnnotation))
+            .and_then(|a| a.first_child());
+        let catalog = &self.d.effects.catalog;
+        let Some((id, parts)) = catalog.error_binding(rhs, expected.as_ref()).ok()? else {
+            return self.expr(rhs, now);
+        };
+        let name = identifier(&parts[0]).ok()?;
+        let (parent, arity) = catalog.family(&name, &parts[0])?;
+        if arity > 1 {
+            return None;
+        }
+        let input = catalog.error_input(id)?;
+        let value = match parts.get(2) {
+            None if catalog.nullary(id) => self.g.literal(Bound::UNIT),
+            Some(arg) if arg.kind() == K::CallTail && arg.first_child().is_none() => {
+                self.g.literal(Bound::UNIT)
+            }
+            Some(arg) => self.actual(&single(arg).ok()?, now)?,
+            None => {
+                self.schedule.invalid = Some(self.d.locate(rhs, error(rhs, Cause::Arity)));
+                return None;
+            }
+        };
+        let item = if input == Payload::Parameter(0) {
+            value
+        } else {
+            self.require_payload(value, input)?;
+            self.g.literal(Bound::NEVER)
+        };
+        Some(self.g.variant(
+            Head {
+                owner: Nominal::Error {
+                    parent,
+                    unary: arity == 1,
+                },
+                name: name.into(),
+                layout: None,
+            },
+            item,
+            true,
+        ))
+    }
+
     pub(super) fn enum_case(&mut self, block: &Node, subject: &Node, now: Id) -> Option<Id> {
         use super::super::super::super::case_table;
         let types = self.d.types_at(block);

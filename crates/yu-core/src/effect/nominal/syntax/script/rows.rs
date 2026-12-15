@@ -188,6 +188,7 @@ enum Ty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Nominal {
     Enum(usize),
+    Error { parent: u64, unary: bool },
     Struct { id: usize, unary: bool },
     Projected(usize),
 }

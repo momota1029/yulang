@@ -3,6 +3,60 @@
 use super::super::super::product;
 use super::*;
 
+impl Catalog {
+    // §5.7. A bare variant in a value binding is a constructor. The
+    // same spelling in a computation, notably the argument to wrap,
+    // still denotes the operation. Only its argument can add effects.
+    pub(in super::super::super) fn error_binding(
+        &self,
+        body: &Node,
+        expected: Option<&Node>,
+    ) -> Check<Option<(usize, Vec<Node>)>> {
+        if self.errors.families.is_empty() || body.kind() != K::OperatorChain {
+            return Ok(None);
+        }
+        // Tuples and unit have no single inner operator chain.
+        let Ok(chain) = strip(body) else {
+            return Ok(None);
+        };
+        let nodes = chain.children().collect::<Vec<_>>();
+        Ok(self.error_value(&nodes, expected)?.map(|id| (id, nodes)))
+    }
+
+    fn error_value(&self, nodes: &[Node], expected: Option<&Node>) -> Check<Option<usize>> {
+        let [head, member, args @ ..] = nodes else {
+            return Ok(None);
+        };
+        if head.kind() != K::IdentifierExpression
+            || member.kind() != K::PathTail
+            || args.len() > 1
+            || args.first().is_some_and(|n| {
+                !matches!(
+                    n.kind(),
+                    K::MlArgument | K::CallTail | K::ColonApplicationTail
+                )
+            })
+        {
+            return Ok(None);
+        }
+        let name = identifier(head)?;
+        if !self.errors.families.contains_key(&name)
+            || expected.is_some_and(|ty| !identifier(ty).is_ok_and(|x| x == name || x == "_"))
+        {
+            return Ok(None);
+        }
+        let label = identifier(member)?;
+        if matches!(label.as_str(), "wrap" | "up") {
+            return Ok(None);
+        }
+        self.operation(&name, &label, head)
+    }
+
+    pub(in super::super::super) fn error_input(&self, id: usize) -> Option<rows::Payload> {
+        self.ops.get(id)?.input.payload()
+    }
+}
+
 impl Driver<'_> {
     pub(in super::super::super) fn all_tags(
         &self,
@@ -26,13 +80,8 @@ impl Driver<'_> {
         body: &Node,
         expected: Option<&Node>,
     ) -> Check<Data> {
-        if let Some(ty) = expected
-            && let Ok(name) = identifier(ty)
-            && self.effects.catalog.errors.families.contains_key(&name)
-            && let Some(v) =
-                self.construct_error(env, body, &name, &body.children().collect::<Vec<_>>())?
-        {
-            return Ok(v);
+        if let Some((id, nodes)) = self.effects.catalog.error_binding(body, expected)? {
+            return self.construct_error(env, body, id, &nodes[2..]);
         }
         self.expr(env, body)
     }
@@ -50,50 +99,29 @@ impl Driver<'_> {
             let inner = strip(&chain)?;
             return self.error_operand(env, &inner.children().collect::<Vec<_>>(), &inner);
         }
-        if let Some(head) = nodes.first()
-            && head.kind() == K::IdentifierExpression
-            && let Ok(name) = identifier(head)
-            && self.effects.catalog.errors.families.contains_key(&name)
-        {
-            return self.construct_error(env, site, &name, nodes);
-        }
-        Ok(None)
+        let Some(id) = self.effects.catalog.error_value(nodes, None)? else {
+            return Ok(None);
+        };
+        self.construct_error(env, site, id, &nodes[2..]).map(Some)
     }
 
     fn construct_error(
         &mut self,
         env: &mut Env,
         body: &Node,
-        name: &str,
-        nodes: &[Node],
-    ) -> Check<Option<Data>> {
-        let [head, member, args @ ..] = nodes else {
-            return Ok(None);
-        };
-        if head.kind() != K::IdentifierExpression
-            || member.kind() != K::PathTail
-            || identifier(head)? != name
-            || args.len() > 1
-        {
-            return Ok(None);
-        }
-        let label = identifier(member)?;
-        if matches!(label.as_str(), "wrap" | "up") {
-            return Ok(None);
-        }
-        let Some(id) = self.effects.catalog.operation(name, &label, head)? else {
-            return Ok(None);
-        };
+        id: usize,
+        mut args: &[Node],
+    ) -> Check<Data> {
         let value = if args.is_empty() && self.effects.catalog.nullary(id) {
             Data::unit()
         } else {
-            self.argument(env, &mut &args[..], body)?
+            self.argument(env, &mut args, body)?
         };
         if matches!(value, Data::Never(_)) {
-            return Ok(Some(value));
+            return Ok(value);
         }
         let arg = self.checked_payload(id, value, body)?;
-        Ok(Some(self.effects.catalog.constructor(id, arg)))
+        Ok(self.effects.catalog.constructor(id, arg))
     }
 
     pub(in super::super::super) fn throw_error(

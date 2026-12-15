@@ -418,7 +418,12 @@ impl Names {
                 }
                 text
             }
-            Ty::Enum(head, _) if matches!(head.owner, Nominal::Struct { unary: false, .. }) => {
+            Ty::Enum(head, _)
+                if matches!(
+                    head.owner,
+                    Nominal::Struct { unary: false, .. } | Nominal::Error { unary: false, .. }
+                ) =>
+            {
                 head.name.to_string()
             }
             Ty::List(_, item, _) | Ty::Enum(_, item) => {

@@ -196,3 +196,46 @@ fn fatal_exits_bypass_wrap_and_skip_following_effects() {
         assert!(writes.is_empty());
     }
 }
+
+#[test]
+fn unannotated_bindings_construct_errors_and_only_evaluate_the_payload() {
+    let src = r#"error issue 'a:
+    empty
+    item 'a
+    name str
+act ask:
+    our get: () -> int
+our keep x =
+    my e = issue::item x
+    e
+our read() =
+    my e = issue::item (ask::get())
+    e
+our pure() =
+    my e = issue::empty
+    7
+my unit_value = issue::empty
+my value = (issue::name "x")
+my unrelated = ()
+my pair = (1, 2)
+(unit_value.show, value.show, (keep 42).show, (issue::wrap: issue::empty), (issue::wrap: fail issue::empty), unrelated, pair)"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("keep".into(), Some("'a -> issue 'a".into())),
+            ("read".into(), Some("() -> [ask] issue int".into())),
+            ("pure".into(), Some("() -> int".into())),
+        ]
+    );
+    assert_eq!(
+        code.run(&mut Vec::new(), 100).unwrap(),
+        [
+            r#"("empty", "name: x", "item: 42", result::err(issue::empty), result::err(issue::empty), (), (1, 2))"#
+        ]
+    );
+    assert!(compile("error problem:\n    msg str\nmy bad = problem::msg 1").is_err());
+}

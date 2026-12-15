@@ -91,7 +91,12 @@ impl Driver<'_> {
             owner: 0,
             schedule: &mut schedule,
         };
-        let output = source.expr(&root, now);
+        let output = if item.kind() == K::BindingStatement {
+            let pattern = item.first_child().and_then(|h| h.first_child());
+            source.initializer(pattern.as_ref(), &root, now)
+        } else {
+            source.expr(&root, now)
+        };
         let result = match output {
             Some(id) => id,
             None if schedule.waiting && !g.shared.is_empty() => g.port(),
@@ -702,7 +707,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     return None;
                 }
-                let id = self.scoped(&env).ordered(now, |s, r| s.expr(&rhs, r))?;
+                let id = self
+                    .scoped(&env)
+                    .ordered(now, |s, r| s.initializer(Some(&pattern), &rhs, r))?;
                 self.g.bind_value(id);
                 if let Ok([head, ann]) =
                     children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
