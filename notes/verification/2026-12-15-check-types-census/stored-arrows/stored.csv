@@ -1,0 +1,25 @@
+bound,request,invoke,accepted
+"[]",0,false,true
+"[]",0,true,true
+"[]",1,false,false
+"[]",1,true,false
+"[]",2,false,false
+"[]",2,true,false
+"[ask]",0,false,true
+"[ask]",0,true,true
+"[ask]",1,false,true
+"[ask]",1,true,true
+"[ask]",2,false,false
+"[ask]",2,true,false
+"[log]",0,false,true
+"[log]",0,true,true
+"[log]",1,false,false
+"[log]",1,true,false
+"[log]",2,false,true
+"[log]",2,true,true
+"[ask, log]",0,false,true
+"[ask, log]",0,true,true
+"[ask, log]",1,false,true
+"[ask, log]",1,true,true
+"[ask, log]",2,false,true
+"[ask, log]",2,true,true
