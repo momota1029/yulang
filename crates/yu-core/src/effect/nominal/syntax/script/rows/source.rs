@@ -637,7 +637,7 @@ fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool)
         annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
         g.bind_list(id, center, input);
     } else if let Some(link) = d.link
-        && let Some(name) = link.structure_annotation(ty).ok()?
+        && let Some(name) = link.structure_annotation(ty)
     {
         let layout = d.attached.layouts.get(name)?;
         if layout.arity != 0 {

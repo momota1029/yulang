@@ -903,3 +903,19 @@ our outer (p:owner::point) = p.y
         );
     }
 }
+
+#[test]
+fn private_types_in_unused_signatures_are_checked_before_inference() {
+    let prefix = "pub mod owner:\n    my struct hidden { value: int }\n    pub inside (x: hidden): hidden = x\n    pub mod child:\n        pub nested (x: hidden): hidden = x\n";
+    compile(prefix).unwrap();
+    for annotation in [
+        "(x: owner::hidden) = x",
+        "x: owner::hidden = x",
+        "(x: owner::hidden -> int) = x",
+    ] {
+        let src = format!("{prefix}pub mod sibling:\n    pub outside {annotation}");
+        let error = compile(&src).err().unwrap();
+        assert_eq!(error.cause, Cause::Unknown("hidden".into()));
+        assert!(src[error.range].contains("hidden"));
+    }
+}

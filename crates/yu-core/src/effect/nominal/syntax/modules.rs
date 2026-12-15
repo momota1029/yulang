@@ -22,7 +22,7 @@ pub(super) struct Link {
     // share the lexical stream with values, even though their declarations
     // do not execute initializers.
     structures: HashMap<String, (String, usize)>,
-    sites: HashMap<Node, usize>,
+    annotations: HashMap<Node, String>,
     pub headers: Vec<Node>,
     sources: Vec<(Node, std::sync::Arc<Path>)>,
     owners: Vec<usize>,
@@ -133,15 +133,6 @@ impl Link {
                 link.structures.insert(at.key(), (name, i));
             }
         }
-        if !link.structures.is_empty() {
-            link.sites.extend(
-                link.items
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, node)| (node, i)),
-            );
-        }
         for (owner, node) in pending {
             link.import(lib, owner, &node)
                 .map_err(|e| link.locate(&node, e))?;
@@ -157,6 +148,24 @@ impl Link {
             {
                 let site = &link.items[id];
                 return Err(link.locate(site, error(site, Cause::Duplicate(name.clone()))));
+            }
+        }
+        // Open row inference may defer a type it cannot represent. Resolve
+        // names first so a private or ambiguous annotation cannot disappear
+        // on that path, even in an unused declaration.
+        if !link.structures.is_empty() {
+            for (i, item) in link.items.iter().enumerate() {
+                for ty in item
+                    .descendants()
+                    .filter(|node| node.kind() == K::TypeExpression)
+                {
+                    if let Some(owner) = link
+                        .resolve_annotation(i, &ty)
+                        .map_err(|e| link.locate(&ty, e))?
+                    {
+                        link.annotations.insert(ty, owner.to_owned());
+                    }
+                }
             }
         }
         Ok(link)
@@ -190,30 +199,29 @@ impl Link {
 
     // Type annotations may be revisited at a call site in a different
     // module. Use the declaration containing the original annotation.
-    pub fn structure_annotation(&self, ty: &Node) -> Result<Option<&str>, Diagnostic> {
-        if self.sites.is_empty() {
-            return Ok(None);
-        }
+    pub fn structure_annotation(&self, ty: &Node) -> Option<&str> {
+        self.annotations.get(ty).map(String::as_str)
+    }
+
+    fn resolve_annotation(&self, i: usize, ty: &Node) -> Result<Option<&str>, Diagnostic> {
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
-        let path: Vec<_> = parts.collect();
-        if !path.iter().all(|n| n.kind() == K::TypePathTail) {
-            return Ok(None);
-        }
+        let path: Vec<_> =
+            std::iter::from_fn(|| parts.next_if(|n| n.kind() == K::TypePathTail)).collect();
         let Ok(name) = identifier(ty) else {
             return Ok(None);
         };
-        let Some(i) = ty.ancestors().find_map(|n| self.sites.get(&n).copied()) else {
-            return Ok(None);
+        let owner = if path.is_empty() {
+            self.local_structure(Some(i), &name, ty)?
+        } else {
+            let at = self.at(i);
+            if !at.has_module(&name) {
+                return Ok(None);
+            }
+            self.structure(&at.path(ty, &path)?)
         };
-        if path.is_empty() {
-            return self.local_structure(Some(i), &name, ty);
-        }
-        let at = self.at(i);
-        if !at.has_module(&name) {
-            return Ok(None);
-        }
-        Ok(self.structure(&at.path(ty, &path)?))
+        // A compound annotation still needs its own type rule.
+        Ok(if parts.next().is_none() { owner } else { None })
     }
 
     // Record the same resolved keys as the compiler. In particular a

@@ -538,7 +538,7 @@ impl Driver<'_> {
             return Ok(arg);
         }
         if let Some(link) = self.link
-            && let Some(owner) = link.structure_annotation(ty)?
+            && let Some(owner) = link.structure_annotation(ty)
         {
             return if arg.nominal() == Some(owner) {
                 Ok(arg)
