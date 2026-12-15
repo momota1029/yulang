@@ -111,63 +111,82 @@ impl Imports {
                 keys.insert(name, key);
             }
         }
-        self.select(lib, node, keys, single, end)?;
+        if glob {
+            self.open_glob(lib, keys, end.as_ref().unwrap())?;
+        } else {
+            named_imports(node, single, end, |name, alias| {
+                let key = keys
+                    .get(&name)
+                    .cloned()
+                    .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
+                self.bind_as(node, name, alias, key)
+            })?;
+        }
         Ok(Some(path))
     }
 
-    pub(super) fn select(
+    pub(super) fn open_glob(
         &mut self,
         lib: &Prelude,
-        node: &Node,
         mut keys: HashMap<String, String>,
-        single: Option<String>,
-        end: Option<Node>,
+        group: &Node,
     ) -> Result<(), Diagnostic> {
-        let mut named = |name: String, alias: Option<Node>| {
-            let key = keys
-                .get(&name)
-                .cloned()
-                .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
-            let alias = match alias {
-                None => name,
-                Some(a) if a.kind() == K::UseAlias => identifier(&a)?,
-                Some(a) => return Err(unsupported(&a)),
-            };
-            self.bind(node, alias, key)
-        };
-        if let Some(name) = single {
-            named(name, end)?;
-        } else if let Some(group) = end {
-            if group.kind() == K::UseGlob {
-                for excluded in group.children() {
-                    if excluded.kind() != K::UseExclusion || excluded.first_child().is_some() {
-                        return Err(unsupported(&excluded));
-                    }
-                    keys.remove(&identifier(&excluded)?);
-                }
-                for (name, key) in keys {
-                    self.open(lib, name, key);
-                }
-            } else {
-                for item in group.children() {
-                    let mut parts = item.children();
-                    let name = parts
-                        .next()
-                        .filter(|n| {
-                            n.kind() == K::UsePath
-                                && n.first_child().is_none()
-                                && tokens(n).count() == 1
-                        })
-                        .ok_or_else(|| unsupported(&item))?;
-                    named(identifier(&name)?, parts.next())?;
-                    if parts.next().is_some() {
-                        return Err(unsupported(&item));
-                    }
-                }
+        for excluded in group.children() {
+            if excluded.kind() != K::UseExclusion || excluded.first_child().is_some() {
+                return Err(unsupported(&excluded));
             }
+            keys.remove(&identifier(&excluded)?);
+        }
+        for (name, key) in keys {
+            self.open(lib, name, key);
         }
         Ok(())
     }
+
+    pub(super) fn bind_as(
+        &mut self,
+        site: &Node,
+        name: String,
+        alias: Option<Node>,
+        key: String,
+    ) -> Result<(), Diagnostic> {
+        let alias = match alias {
+            None => name,
+            Some(a) if a.kind() == K::UseAlias => identifier(&a)?,
+            Some(a) => return Err(unsupported(&a)),
+        };
+        self.bind(site, alias, key)
+    }
+}
+
+// Look up and bind each name in source order, including within a group.
+// An earlier duplicate must still be diagnosed before a later missing name.
+pub(super) fn named_imports(
+    node: &Node,
+    single: Option<String>,
+    end: Option<Node>,
+    mut bind: impl FnMut(String, Option<Node>) -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    if let Some(name) = single {
+        bind(name, end)?;
+    } else if let Some(group) = end {
+        for item in group.children() {
+            let mut parts = item.children();
+            let name = parts
+                .next()
+                .filter(|n| {
+                    n.kind() == K::UsePath && n.first_child().is_none() && tokens(n).count() == 1
+                })
+                .ok_or_else(|| unsupported(&item))?;
+            bind(identifier(&name)?, parts.next())?;
+            if parts.next().is_some() {
+                return Err(unsupported(&item));
+            }
+        }
+    } else {
+        return Err(unsupported(node));
+    }
+    Ok(())
 }
 
 // Keep the operation's original parent. Only public signatures of the

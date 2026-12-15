@@ -919,3 +919,26 @@ fn private_types_in_unused_signatures_are_checked_before_inference() {
         assert!(src[error.range].contains("hidden"));
     }
 }
+
+#[test]
+fn named_imports_keep_export_positions_and_diagnostic_order() {
+    let module = "mod m:\n    pub x=40\n    pub y=2\n    my x=0\n    my z=1\n";
+    assert_eq!(
+        run(&format!("{module}use m::x as a\nuse m::{{x as a, y}}\na+y")),
+        ["42"]
+    );
+    assert_eq!(
+        compile(&format!("{module}use m::{{x as a, y as a, z}}\na"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Duplicate("a".into())
+    );
+    assert_eq!(
+        compile(&format!("{module}use m::{{x, z}}\nx"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::Unknown("z".into())
+    );
+}

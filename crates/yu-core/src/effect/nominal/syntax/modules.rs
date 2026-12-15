@@ -412,15 +412,26 @@ impl Link {
             Some(names.pop().ok_or_else(|| unsupported(node))?)
         };
         let from = self.namespace(owner, &names, node)?;
-        let keys = self.scopes[from]
-            .exported
-            .iter()
-            .filter(|(name, _)| single.as_ref().is_none_or(|s| s == *name))
-            .map(|(name, &id)| (name.clone(), self.at(id).key()))
-            .collect();
-        self.scopes[owner]
-            .imports
-            .select(lib, node, keys, single, end)
+        // Only a glob needs the whole export table. A named use reads
+        // the original declaration position directly, even for self imports.
+        if glob {
+            let keys = self.scopes[from]
+                .exported
+                .iter()
+                .map(|(name, &id)| (name.clone(), self.at(id).key()))
+                .collect();
+            return self.scopes[owner]
+                .imports
+                .open_glob(lib, keys, end.as_ref().unwrap());
+        }
+        imports::named_imports(node, single, end, |name, alias| {
+            let &id = self.scopes[from]
+                .exported
+                .get(&name)
+                .ok_or_else(|| error(node, Cause::Unknown(name.clone())))?;
+            let key = self.at(id).key();
+            self.scopes[owner].imports.bind_as(node, name, alias, key)
+        })
     }
 }
 
