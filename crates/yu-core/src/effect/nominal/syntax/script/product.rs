@@ -13,6 +13,15 @@ pub(super) fn field_name(field: &Node) -> Check<(String, bool)> {
     Ok((name, optional))
 }
 
+// A bare variable in a parameter header is a binder. A callback,
+// computation or applied type has its own annotation to check.
+pub(super) fn parameter_variable(ty: &Node) -> Option<String> {
+    if ty.first_child().is_some() || tokens(ty).next()?.kind() != K::SigilIdentifier {
+        return None;
+    }
+    super::super::acts::variable(ty).ok()
+}
+
 pub(super) fn comma(n: &Node) -> bool {
     tokens(n).any(|t| t.text() == ",")
 }
@@ -322,20 +331,43 @@ impl Driver<'_> {
         Ok(Data::Record(Some(name), fields))
     }
 
-    pub(super) fn bind(
+    pub(super) fn bind(&mut self, env: &mut Env, pat: &Node, arg: Data, site: &Node) -> Check<()> {
+        self.bind_pattern(env, pat, arg, site, false)
+    }
+
+    pub(super) fn bind_argument(
+        &mut self,
+        env: &mut Env,
+        pat: &Node,
+        arg: Data,
+        site: &Node,
+    ) -> Check<()> {
+        self.bind_pattern(env, pat, arg, site, true)
+    }
+
+    fn bind_pattern(
         &mut self,
         env: &mut Env,
         pat: &Node,
         mut arg: Data,
         site: &Node,
+        parameter: bool,
     ) -> Check<()> {
         let mut parts = pat.children();
         let first = parts.next().ok_or_else(|| unsupported(pat))?;
-        if let Some(ty) = parts.next() {
-            if ty.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
+        if let Some(ann) = parts.next() {
+            if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
                 return Err(unsupported(pat));
             }
-            arg = self.expect(arg, &one(&ty, K::TypeExpression)?, site)?;
+            let ty = one(&ann, K::TypeExpression)?;
+            // An opened parameter variable already has its type from
+            // the arrow. A value binding cannot introduce this binder.
+            if !parameter
+                || first.kind() != K::IdentifierPattern
+                || parameter_variable(&ty).is_none()
+            {
+                arg = self.expect(arg, &ty, site)?;
+            }
         }
         match first.kind() {
             K::IdentifierPattern => {

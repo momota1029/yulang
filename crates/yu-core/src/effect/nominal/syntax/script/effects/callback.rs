@@ -490,7 +490,7 @@ impl Driver<'_> {
             }
         }
         let arg = self.hidden_callback(origin, arg);
-        self.bind(env, pat, arg, site)
+        self.bind_argument(env, pat, arg, site)
     }
 
     fn callback_signature(&self, ty: &Node, arrow: Node) -> Check<Signature> {

@@ -278,23 +278,23 @@ fn solve_component(
                 args.push((id, if f.params.is_empty() { now } else { g.row() }));
             }
             for (index, param) in f.params.iter().enumerate() {
-                let id = g.port();
                 let stage = if index + 1 == f.params.len() {
                     now
                 } else {
                     g.row()
                 };
-                if let Err(e) = bind_parameter(
+                let id = match bind_parameter(
                     d,
                     g,
                     &mut params,
                     &mut defaults,
                     param,
-                    (id, stage),
+                    stage,
                     (false, &mut variables),
                 )? {
-                    return Some(Err(e));
-                }
+                    Ok(id) => id,
+                    Err(e) => return Some(Err(e)),
+                };
                 args.push((id, stage));
             }
             let result = g.port();
@@ -429,20 +429,26 @@ fn bind_parameter(
     params: &mut HashMap<String, Id>,
     defaults: &mut Vec<products::Fallback>,
     param: &Param,
-    (id, stage): (Id, Id),
+    stage: Id,
     (shadow, variables): (bool, &mut HashMap<String, Id>),
-) -> Option<Check<()>> {
-    match param {
-        Param::Unit => g.require(id, Bound::UNIT),
+) -> Option<Check<Id>> {
+    let id = match param {
+        Param::Unit => {
+            let id = g.port();
+            g.require(id, Bound::UNIT);
+            id
+        }
         Param::Pattern {
             node,
             optional_record,
             ..
         } if node.first_child()?.kind() != K::IdentifierPattern => {
+            let id = g.port();
             if *optional_record {
                 g.automatic.insert(id);
             }
             products::bind(g, params, node, id, stage, defaults)?;
+            id
         }
         Param::Pattern { node, .. } => {
             let mut parts = node.children();
@@ -451,21 +457,32 @@ fn bind_parameter(
             if matches!(name.as_str(), "true" | "false") || tokens(&head).count() != 1 {
                 return None;
             }
-            if let Some(ann) = parts.next() {
+            let id = if let Some(ann) = parts.next() {
                 let ty = one(&ann, K::TypeExpression).ok()?;
                 if ann.kind() != K::PatternTypeAnnotation || parts.next().is_some() {
                     return None;
                 }
-                if let Err(e) = annotate_parameter(d, g, id, &ty, variables)? {
-                    return Some(Err(e));
+                // §4.2. Reuse the input itself, including when the first
+                // occurrence was inside another parameter's nominal head.
+                if let Some(key) = syntax::parameter_variable(&ty) {
+                    *variables.entry(key).or_insert_with(|| g.port())
+                } else {
+                    let id = g.port();
+                    if let Err(e) = annotate_parameter(d, g, id, &ty, variables)? {
+                        return Some(Err(e));
+                    }
+                    id
                 }
-            }
+            } else {
+                g.port()
+            };
             if name != "_" && params.insert(name, id).is_some() && !shadow {
                 return None;
             }
+            id
         }
-    }
-    Some(Ok(()))
+    };
+    Some(Ok(id))
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
@@ -755,29 +772,33 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let mut defaults = Vec::new();
                 let mut variables = HashMap::new();
                 for param in lambda::parameters(n) {
-                    let input = self.g.port();
                     let stage = self.g.row();
-                    match param {
+                    let input = match param {
                         lambda::Parameter::Name(t) => {
+                            let input = self.g.port();
                             if t.text() != "_" {
                                 env.insert(t.text().to_owned(), input);
                             }
+                            input
                         }
                         lambda::Parameter::Pattern(pat) => {
-                            if let Err(e) = bind_parameter(
+                            match bind_parameter(
                                 self.d,
                                 self.g,
                                 &mut env,
                                 &mut defaults,
                                 &Param::read(pat),
-                                (input, stage),
+                                stage,
                                 (true, &mut variables),
                             )? {
-                                self.schedule.invalid = Some(self.d.locate(n, e));
-                                return None;
+                                Ok(id) => id,
+                                Err(e) => {
+                                    self.schedule.invalid = Some(self.d.locate(n, e));
+                                    return None;
+                                }
                             }
                         }
-                    }
+                    };
                     params.push((input, stage));
                 }
                 // Defaults run at their own arrow. The body starts only
@@ -870,22 +891,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     }
                     Ok(Some((pat, rhs, marker))) => {
                         let track = self.in_arm && self.g.begin_lambda();
-                        let input = self.g.port();
                         let latent = self.g.row();
                         let mut inner = env.clone();
                         let mut defaults = Vec::new();
-                        if let Err(e) = bind_parameter(
+                        let input = match bind_parameter(
                             self.d,
                             self.g,
                             &mut inner,
                             &mut defaults,
                             &Param::read(pat),
-                            (input, latent),
+                            latent,
                             (true, &mut HashMap::new()),
                         )? {
-                            self.schedule.invalid = Some(self.d.locate(&item, e));
-                            return None;
-                        }
+                            Ok(id) => id,
+                            Err(e) => {
+                                self.schedule.invalid = Some(self.d.locate(&item, e));
+                                return None;
+                            }
+                        };
                         let mut closure = self.scoped(&inner);
                         closure.exit = None;
                         closure.defaults(&defaults)?;
