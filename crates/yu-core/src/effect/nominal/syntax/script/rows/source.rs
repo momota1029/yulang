@@ -583,7 +583,10 @@ fn annotate_structure(
                 None => g.port(),
             }
         };
-        columns.insert(Field::Index(index), port);
+        columns.insert(
+            Field::Index(index),
+            g.nominal_slot(&layout, index, port, false),
+        );
     }
     g.product(tuple, columns, false);
     let head = Head {
@@ -1268,7 +1271,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && self.d.attached.fold_item(name).is_none()
                 {
                     let record = self.g.constant(&Data::Record(None, fields.clone()))?;
-                    if layout.rows.contains(&true) {
+                    if layout.nested() {
                         return data_fields::construct(self.d, self.g, name, layout, record);
                     }
                     return self.g.projected_receiver(name, layout, record);
@@ -1835,7 +1838,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && (text::opaque(&key).is_some() || layout.fields.is_none())
                 {
                     products::construct_closed(self.d, self.g, &key, record)?
-                } else if layout.rows.contains(&true) {
+                } else if layout.nested() {
                     data_fields::construct(self.d, self.g, &key, layout, record)?
                 } else {
                     self.g.projected_receiver(&key, layout, record)?

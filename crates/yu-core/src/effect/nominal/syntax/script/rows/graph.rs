@@ -756,7 +756,12 @@ impl Graph {
 
     fn finish_values(&mut self) -> Option<bool> {
         let sent = self.operations.len();
-        while self.discharge_projections()? {
+        loop {
+            match self.discharge_projections()? {
+                projections::Discharge::Stable => break,
+                projections::Discharge::Conflict => return Some(false),
+                projections::Discharge::Changed => (),
+            }
             if !self.pending.is_empty() && !self.prepare_shapes()? {
                 return Some(false);
             }

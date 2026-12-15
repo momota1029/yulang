@@ -416,6 +416,18 @@ impl Driver<'_> {
             {
                 self.function_field(value, ty, arrow, site, shape)
             }
+            Some(ty)
+                if let Some(Some(key)) = open_list_element(ty)
+                    && shape.slot(&key).is_some() =>
+            {
+                let value = self.list_input(value);
+                match value {
+                    Data::List(_) | Data::Sequence(_) | Data::Columns(_) | Data::Never(_) => {
+                        Ok(value)
+                    }
+                    _ => Err(mismatch(site)),
+                }
+            }
             Some(ty) => self.expect(value, ty, site),
             None => Ok(value),
         }

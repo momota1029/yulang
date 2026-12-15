@@ -3,11 +3,48 @@
 use super::*;
 use rows::Operation;
 
+// The role's second input occurs exactly once. Every other argument
+// denotes the associated value supplied by this same dictionary.
+pub(in super::super) struct Command {
+    pub name: String,
+    pub key: usize,
+    pub arity: usize,
+    pub(super) site: Node,
+}
+
+impl Command {
+    pub(super) fn read(sig: Node, key: &str, result: &Node) -> Check<Self> {
+        let output = identifier(result)?;
+        let mut position = None;
+        let mut arity = 0;
+        for arg in sig.children().take_while(|n| n.kind() != K::TypeArrowTail) {
+            if arg.kind() != K::TypeApplyArgument {
+                return Err(unsupported(&arg));
+            }
+            let ty = one(&arg, K::TypeExpression)?;
+            if bare_variable(&ty).is_ok_and(|v| v == key) {
+                if position.replace(arity).is_some() {
+                    return Err(unsupported(&arg));
+                }
+            } else if ty.first_child().is_some() || identifier(&ty)? != output {
+                return Err(unsupported(&arg));
+            }
+            arity += 1;
+        }
+        Ok(Self {
+            name: identifier(&sig)?,
+            key: position.ok_or_else(|| unsupported(&sig))?,
+            arity,
+            site: sig,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(in super::super) struct Contract {
     pub value: Option<Base>,
     pub ordinary: Option<Rc<effects::MethodArgument>>,
-    pub wrapper: Option<(String, Node)>,
+    pub wrapper: Option<Rc<Command>>,
     pub fixed: Vec<Operation>,
     pub slots: Vec<usize>,
 }

@@ -1930,3 +1930,31 @@ Rust は右辺から局所名への辺と、計算を伴う宣言から直前の
 合わせ、依存先から順に処理する。関数だけの再帰成分は局所関数と同じ
 仕組みを使う。Rust の依存辺の収集、値制限の全分類、再帰成分を値の
 初期化と混在させた場合の対応は上の定理の対象外。
+
+### §6 追補　method の引数に辞書の関連型が現れる場合（2026-12-16）
+
+[§6.1–3](../../spec/06-roles.md) の `role R 'receiver 'key` が
+`command 'key repr -> repr` を取る場合、辞書の入力は受け手と
+`'key` の二つである。`repr` への制約は辞書の選択後に照合する。
+Y2 の `examples/yumark_value_model_poc2.yu` の `render_paragraph` では
+`format` が第2入力で、`children` の要素型が同じ辞書の関連型である。
+
+[DictionaryParameters.formals](../../lean/Yulang/DictionaryParameters.lean)
+は宣言中の位置に従い、選んだ辞書の出力と入力の鍵を型構成子に渡す。
+`Command.key_pack` は関連型の各出現が鍵の前後にいくつあっても、
+同じ鍵を読み戻すことを示す。この引数の型を `methodType` に使うことで、
+[QualifiedExecution.sound](../../lean/Yulang/QualifiedExecution.lean) の
+実装本体と利用側の双方を検査する。
+[linked_command](../../lean/Yulang/MethodArguments.lean) は到達可能な辞書を
+任意の展開深さでリンクし、受け手の部分適用と、組み立てた型を持つ
+引数の適用が選択済みの行と結果型を守ることを示す。
+実装本体の実行結果は仮定しない。核の型への解釈は宣言の一部であり、
+Rust の field 表現とその解釈の対応、複数の method を持つ辞書全体、
+自由な行変数を持つ role 署名は未証明。
+
+Rust は型構成子の引数列をスキームに保存し、辞書を選んだ後で
+各出現を照合する。裸の field は出力型を上界とし、`list 'repr` は
+§6.5 の不変な中心を往復の制約で共有する。開いたリストの変換は
+実装本体が読む前に構築位置へ伝える。固定済みの `list int` に対する
+`list float` の要求は拒否する。核では `meaning` がこの具体化済みの型に
+意味を与える。リストの中心の決定や数値変換の実装との対応は未証明。

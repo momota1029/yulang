@@ -69,6 +69,27 @@ impl fmt::Display for Scheme {
                 public.insert(demand.item);
             }
         }
+        // A negative leaf used only as an associated argument has
+        // exactly the upper bound named by the dictionary projection.
+        for demand in &self.elements {
+            if let Some(key) = &demand.key {
+                for (actual, invariant) in &key.consumed {
+                    let actual = match actual.as_ref() {
+                        Ty::List(_, element, _) if *invariant => element.as_ref(),
+                        ty => ty,
+                    };
+                    if let Ty::Output(vars, Bound::NEVER) = actual {
+                        for &id in vars {
+                            if names.live.insert(id) || *invariant {
+                                names.aliases.insert(id, demand.item);
+                            } else {
+                                names.aliases.remove(&id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         f.write_str(&names.ty(&self.ty))?;
         for (i, demand) in self.elements.iter().enumerate() {
             f.write_str(if i == 0 { " where " } else { ", " })?;
@@ -538,11 +559,15 @@ impl Names {
                     return head.name.to_string();
                 };
                 if let Some(layout) = &head.layout
-                    && layout.rows.contains(&true)
+                    && layout.nested()
                 {
                     let mut params = Vec::new();
                     for (slot, arg) in items.values().enumerate() {
-                        if layout.rows.get(slot) == Some(&true)
+                        if layout.in_list(slot)
+                            && let Ty::List(_, item, _) = arg
+                        {
+                            params.push(self.ty(item));
+                        } else if layout.rows.get(slot) == Some(&true)
                             && let Ty::Arrow(_, row, _) = arg
                         {
                             let items = self.row_items(

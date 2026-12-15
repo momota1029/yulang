@@ -105,15 +105,12 @@ impl Driver<'_> {
                     .assume(&parameters, body, boundary)
                     .ok_or_else(|| unsupported(&body.expr))?;
                 let tuple = g.port();
-                g.product(
-                    tuple,
-                    parameters
-                        .iter()
-                        .enumerate()
-                        .map(|(i, &v)| (Field::Index(i), v))
-                        .collect(),
-                    true,
-                );
+                let slots = parameters
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &v)| (Field::Index(i), g.nominal_slot(layout, i, v, true)))
+                    .collect();
+                g.product(tuple, slots, true);
                 let receiver = g.variant(
                     Head {
                         owner: Nominal::Projected(layout.id),
@@ -145,8 +142,20 @@ impl Driver<'_> {
                     return Err(unsupported(&body.expr));
                 }
             };
-            let argument = if let Some(name) = &body.wrapper {
-                g.wrapped_key(&self.attached, name, key, true)
+            let argument = if let Some(cmd) = &body.wrapper {
+                let output = if cmd.arity == 1 {
+                    None
+                } else {
+                    Some(match body.output {
+                        Output::Direct(Column::Parameter(i)) => parameters[i],
+                        Output::Direct(Column::Fixed(b)) => g.literal(Bound::scalar(b)),
+                        Output::Child(j) => children[j],
+                        Output::Nominal(id) => g
+                            .nominal_output(id, true)
+                            .ok_or_else(|| unsupported(&body.expr))?,
+                    })
+                };
+                g.wrapped_key(&self.attached, cmd, key, output, true)
                     .ok_or_else(|| unsupported(&body.expr))?
             } else {
                 key

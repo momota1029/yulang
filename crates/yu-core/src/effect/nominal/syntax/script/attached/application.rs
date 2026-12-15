@@ -32,14 +32,22 @@ impl Driver<'_> {
                 let has_needs = !rule.needs.is_empty();
                 // Validate every premise once at the root, even if the
                 // selected member is a constant or a field projection.
-                let height = if has_needs && delegate.is_none() {
-                    let height = self.attached.height(&current, role, base, label, site)?;
+                let command = match entry {
+                    Method::Computed(id) => self.attached.bodies[*id]
+                        .wrapper
+                        .as_ref()
+                        .filter(|c| c.arity > 1)
+                        .cloned(),
+                    Method::Field(_) => None,
+                };
+                let answer = if (has_needs && delegate.is_none()) || command.is_some() {
+                    let answer = self.attached.answer(&current, role, base, label, site)?;
                     #[cfg(test)]
                     if let Some(call) = self.attached.report_call(role, &current, &key, &self.cells)
                     {
                         self.dictionary_calls.push(call);
                     }
-                    Some(height)
+                    Some(answer)
                 } else {
                     None
                 };
@@ -47,6 +55,14 @@ impl Driver<'_> {
                     Method::Field(field) => break fields[field].clone(),
                     Method::Computed(id) => self.attached.bodies[*id].clone(),
                 };
+                if let Some(cmd) = command {
+                    let output = answer
+                        .as_ref()
+                        .and_then(|a| a.value)
+                        .ok_or_else(|| mismatch(site))?;
+                    self.command_argument(&mut key, &cmd, output, site)?;
+                }
+                let height = answer.map(|a| a.height);
                 let reenter = match self.check_method_body(&body)? {
                     Calls::Delegate(plan) => {
                         if let Some(field) = &plan.key_field {
@@ -79,7 +95,9 @@ impl Driver<'_> {
                 let height = match height {
                     Some(h) => h,
                     None if has_needs && reenter => {
-                        self.attached.height(&current, role, base, label, site)?
+                        self.attached
+                            .answer(&current, role, base, label, site)?
+                            .height
                     }
                     None => 0,
                 };
@@ -158,7 +176,8 @@ impl Driver<'_> {
             0
         } else {
             self.attached
-                .height(&value, signature.id, InputKey::Unary, method, site)?
+                .answer(&value, signature.id, InputKey::Unary, method, site)?
+                .height
         };
         let reenter = matches!(self.check_method_body(&body)?, Calls::MayReenter);
         let mut local = Env::default();

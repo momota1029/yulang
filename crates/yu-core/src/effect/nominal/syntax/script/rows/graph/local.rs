@@ -95,6 +95,9 @@ impl Graph {
                 sinks[i] = true;
                 if let Some(k) = key {
                     sinks[k.port] = true;
+                    for &(input, _) in &k.consumed {
+                        sinks[input] = true;
+                    }
                 }
                 sources[j] = true;
             }

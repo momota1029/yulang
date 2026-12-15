@@ -3,6 +3,12 @@
 use super::*;
 use crate::effect::nominal::syntax::script::attached::{Column, Layout as Receiver};
 
+pub(super) enum Discharge {
+    Stable,
+    Changed,
+    Conflict,
+}
+
 impl Graph {
     pub(in super::super) fn with_outputs(catalog: &attached::Catalog) -> Self {
         Self {
@@ -113,16 +119,40 @@ impl Graph {
         Some(())
     }
 
+    pub(in super::super) fn nominal_slot(
+        &mut self,
+        layout: &Receiver,
+        i: usize,
+        value: Id,
+        provided: bool,
+    ) -> Id {
+        if layout.in_list(i) {
+            self.list(value, provided)
+        } else {
+            value
+        }
+    }
+
     pub(in super::super) fn wrapped_key(
         &mut self,
         catalog: &attached::Catalog,
-        name: &str,
+        cmd: &attached::Command,
         inner: Id,
+        output: Option<Id>,
         provided: bool,
     ) -> Option<Id> {
+        let name = cmd.name.as_str();
         let layout = catalog.layouts.get(name)?;
+        let mut args = Product::new();
+        for i in 0..cmd.arity {
+            let value = if i == cmd.key { inner } else { output? };
+            args.insert(
+                Field::Index(i),
+                self.nominal_slot(layout, i, value, provided),
+            );
+        }
         let tuple = self.port();
-        self.product(tuple, Product::from([(Field::Index(0), inner)]), provided);
+        self.product(tuple, args, provided);
         let head = Head {
             owner: Nominal::projected(name, layout.id),
             name: name.into(),
@@ -183,7 +213,7 @@ impl Graph {
 
     // Each successful wave removes at least one demand. Open inputs,
     // including earlier associated variables, cannot select an impl.
-    pub(super) fn discharge_projections(&mut self) -> Option<bool> {
+    pub(super) fn discharge_projections(&mut self) -> Option<Discharge> {
         self.selection_error = None;
         if self.elements.is_empty()
             || (!self.has_assumptions()
@@ -193,7 +223,7 @@ impl Graph {
                     .iter()
                     .any(|(_, k, _)| k.as_ref().and_then(Selector::unary).is_some()))
         {
-            return Some(false);
+            return Some(Discharge::Stable);
         }
         let mut inputs: HashSet<_> = self.elements.iter().map(|d| d.2).collect();
         self.interface(
@@ -272,7 +302,7 @@ impl Graph {
                         for &(slot, row) in &selector.rows {
                             self.offer(row, &rows[slot]);
                         }
-                        picked.push((value, item));
+                        picked.push((value, item, key?.consumed));
                         continue;
                     }
                     Err(attached::Selection::Open) => (),
@@ -297,11 +327,45 @@ impl Graph {
         }
         let changed = !picked.is_empty();
         let mut structural = false;
-        for (column, item) in picked {
+        for (column, item, consumed) in picked {
             use attached::evidence::ValueOf;
             let Some(column) = column else {
                 continue;
             };
+            for (arg, invariant) in consumed {
+                let arg = if invariant {
+                    *self.lists.get(&arg)?
+                } else {
+                    arg
+                };
+                match column {
+                    ValueOf::Input(actual) => {
+                        structural |= !self.leaf(actual) || !self.leaf(arg);
+                        self.flow(arg, actual);
+                        if invariant {
+                            self.flow(actual, arg);
+                        }
+                    }
+                    ValueOf::Nominal(id) => {
+                        let expected = self.nominal_output(id, false)?;
+                        self.flow(arg, expected);
+                        if invariant {
+                            let actual = self.nominal_output(id, true)?;
+                            self.flow(actual, arg);
+                        }
+                        structural = true;
+                    }
+                    ValueOf::Fixed(base) => {
+                        if !self.leaf(arg) {
+                            return Some(Discharge::Conflict);
+                        }
+                        self.require(arg, Bound::scalar(base));
+                        if invariant {
+                            self.supply(arg, Bound::scalar(base));
+                        }
+                    }
+                }
+            }
             match column {
                 ValueOf::Input(actual) => {
                     structural |= !self.leaf(actual) || !self.leaf(item);
@@ -328,6 +392,10 @@ impl Graph {
                     .extend(port.before.drain(..).map(|from| (from, to)));
             }
         }
-        Some(changed)
+        Some(if changed {
+            Discharge::Changed
+        } else {
+            Discharge::Stable
+        })
     }
 }

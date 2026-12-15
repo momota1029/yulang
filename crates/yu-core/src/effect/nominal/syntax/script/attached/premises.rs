@@ -62,16 +62,20 @@ impl Driver<'_> {
         // argument only after the complete set of declarations is known.
         for role in self.attached.roles.values() {
             for contract in role.methods.values() {
-                if let Some((name, ty)) = &contract.wrapper {
+                if let Some(cmd) = &contract.wrapper {
+                    let (name, ty) = (&cmd.name, &cmd.site);
                     let layout = self
                         .attached
                         .layouts
                         .get(name)
                         .ok_or_else(|| error(ty, Cause::Unknown(name.clone())))?;
-                    if layout.arity != 1 {
+                    if layout.arity != cmd.arity {
                         return Err(error(ty, Cause::Arity));
                     }
-                    if layout.fields.is_none() || layout.parameters[0].len() != 1 {
+                    if (layout.fields.is_none() && layout.list_slots.is_empty())
+                        || layout.in_list(cmd.key)
+                        || layout.parameters[cmd.key].len() != 1
+                    {
                         return Err(unsupported(ty));
                     }
                 }

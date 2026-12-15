@@ -29,7 +29,7 @@ fn arguments(
             (r, row_argument(g, r))
         } else {
             let x = g.port();
-            (x, x)
+            (x, g.nominal_slot(layout, index, x, provided))
         };
         args.insert(Field::Index(index), value);
         slots.push(id);
@@ -77,8 +77,8 @@ pub(super) fn construct(
     let args = arguments(g, name, layout, true);
     let shape = d.shapes.get(name)?;
     let mut fields = Product::new();
-    for (key, ty) in &shape.ordered {
-        let value = field(d, g, shape, layout, &args, ty.as_ref()?, false)?;
+    for (key, _) in &shape.ordered {
+        let value = field(d, g, shape, layout, &args, &shape.types[key], false)?;
         fields.insert(Field::Name(key.clone()), value);
     }
     let demand = g.port();
@@ -98,6 +98,9 @@ fn field(
 ) -> Option<Id> {
     let value = |index: usize| (!layout.rows[index]).then_some(args.slots[index]);
     let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail) else {
+        if let Some(Some(key)) = syntax::open_list_element(ty) {
+            return Some(g.list(value(shape.slot(&key)?)?, provided));
+        }
         if let Ok(key) = acts::variable(ty) {
             return value(shape.slot(&key)?);
         }

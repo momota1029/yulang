@@ -515,6 +515,14 @@ impl Boundary {
                     (Some(head.clone()), Vec::new(), Bound::NEVER)
                 };
                 Some(IndexKey {
+                    consumed: selector
+                        .consumed
+                        .iter()
+                        .map(|&(arg, invariant)| {
+                            self.scan(g, arg, true, left, 0)?;
+                            Some((Arc::new(self.read(g, arg, true)), invariant))
+                        })
+                        .collect::<Option<_>>()?,
                     nominal,
                     member: selector.member.clone(),
                     declaration: selector.declaration.clone(),

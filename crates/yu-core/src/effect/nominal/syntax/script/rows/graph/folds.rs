@@ -128,6 +128,7 @@ pub(super) fn group(
                     declaration: k.declaration.clone(),
                     ..IndexKey::default()
                 });
+                joined.consumed.extend_from_slice(&k.consumed);
                 joined.vars.extend(k.vars.iter().copied().map(alias));
                 joined.rows.extend_from_slice(&k.rows);
                 joined.lower = joined.lower.join(k.lower);

@@ -9,6 +9,7 @@ mod application;
 mod arithmetic;
 mod closed;
 mod columns;
+mod command;
 mod conditions;
 mod contract;
 mod derive;
@@ -17,7 +18,7 @@ mod variants;
 pub(super) use equality::EqualityBody;
 pub(super) mod evidence;
 pub(super) use conditions::{Need, PremiseKey, Upper};
-pub(super) use contract::Contract;
+pub(super) use contract::{Command, Contract};
 pub(super) use evidence::{InputKey, Output, Row};
 mod fold;
 mod implementation;
@@ -73,7 +74,7 @@ pub(super) struct Body {
     pub argument: String,
     pub ordinary: Option<Rc<effects::MethodArgument>>,
     pub input: Input,
-    pub wrapper: Option<String>,
+    pub wrapper: Option<Rc<Command>>,
     pub output: Output,
     pub needs: Arc<[Need]>,
     pub projected: Vec<(usize, usize)>,
@@ -125,6 +126,7 @@ pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
     pub rows: Vec<bool>,
+    list_slots: Vec<Vec<String>>,
     equality: Option<derive::Equality>,
     pub debug: Option<DebugPlan>,
     pub positional: bool,
@@ -142,6 +144,17 @@ pub(super) enum DebugPlan {
 }
 
 impl Layout {
+    pub fn has_list_slots(&self) -> bool {
+        !self.list_slots.is_empty()
+    }
+
+    pub fn nested(&self) -> bool {
+        self.rows.contains(&true) || self.has_list_slots()
+    }
+    pub fn in_list(&self, slot: usize) -> bool {
+        self.list_slots.get(slot).is_some_and(|xs| !xs.is_empty())
+    }
+
     pub fn dictionary(&self, role: u64, key: InputKey) -> Result<&Dictionary, Selection> {
         self.entries
             .get(&(role, key))
@@ -305,20 +318,23 @@ impl Catalog {
         };
         let result_type = |sig: Node| {
             if let Some(key) = &key {
-                let (wrapper, tail) = if let Ok([arg, tail]) =
-                    children(&sig, [K::TypeApplyArgument, K::TypeArrowTail])
+                let tail = sig
+                    .last_child()
+                    .filter(|n| n.kind() == K::TypeArrowTail)
+                    .ok_or_else(|| unsupported(&sig))?;
+                let result = one(&tail, K::TypeExpression)?;
+                let wrapper = if sig
+                    .first_child()
+                    .is_some_and(|n| n.kind() == K::TypeApplyArgument)
                 {
-                    if parameter(&arg)? != *key {
-                        return Err(unsupported(&arg));
-                    }
-                    (Some((identifier(&sig)?, sig)), tail)
+                    Some(Rc::new(Command::read(sig, key, &result)?))
                 } else {
-                    if acts::variable(&sig)? != *key {
+                    if acts::variable(&sig)? != *key || sig.first_child() != Some(tail) {
                         return Err(unsupported(&sig));
                     }
-                    (None, one(&sig, K::TypeArrowTail)?)
+                    None
                 };
-                Ok((wrapper, one(&tail, K::TypeExpression)?))
+                Ok((wrapper, result))
             } else if let Some(tail) = sig.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
                 Ok((None, one(&tail, K::TypeExpression)?))
             } else {
@@ -450,14 +466,14 @@ impl Catalog {
             .methods
             .get(method)
             .ok_or_else(|| error(site, Cause::Unknown(method.into())))?;
-        let key = if let Some((expected, _)) = &contract.wrapper {
+        let key = if let Some(cmd) = &contract.wrapper {
             let Data::Record(Some(actual), _) = key else {
                 return Err(mismatch(site));
             };
-            if actual != expected {
+            if actual != &cmd.name {
                 return Err(mismatch(site));
             }
-            evidence::Inputs::parameter(self, key, 0).map_err(|_| mismatch(site))?
+            evidence::Inputs::parameter(self, key, cmd.key).map_err(|_| mismatch(site))?
         } else {
             key
         };
@@ -533,7 +549,7 @@ pub(super) struct Shape {
     vars: HashMap<String, usize>,
     pub positional: bool,
     pub ordered: Vec<(String, Option<Node>)>,
-    types: HashMap<String, Node>,
+    pub types: HashMap<String, Node>,
 }
 
 impl Shape {

@@ -66,6 +66,26 @@ impl Catalog {
                 }
             }
         }
+        // A parameter under list is invariant. Keep the marker in the
+        // nominal layout so an alias does not erase the list center.
+        let mut list_slots = Vec::new();
+        if columns.is_none() && !fields.vars.is_empty() {
+            for (name, _) in &fields.ordered {
+                if let Some(Some(key)) = product::open_list_element(&fields.types[name])
+                    && let Some(i) = fields.slot(&key)
+                {
+                    list_slots.resize_with(fields.vars.len(), Vec::new);
+                    list_slots[i].push(name.clone());
+                }
+            }
+            if !list_slots.is_empty() {
+                for (name, _) in &fields.ordered {
+                    if let Ok(i) = fields.parameter_index(name) {
+                        parameters[i].push(name.clone());
+                    }
+                }
+            }
+        }
         let mut rows = vec![false; fields.vars.len()];
         for ty in fields.types.values() {
             if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail)
@@ -82,7 +102,8 @@ impl Catalog {
             }
         }
         if columns.is_some()
-            || (!fields.positional && (fields.vars.is_empty() || rows.contains(&true)))
+            || (!fields.positional
+                && (fields.vars.is_empty() || rows.contains(&true) || !list_slots.is_empty()))
         {
             self.projected_fields
                 .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
@@ -93,6 +114,7 @@ impl Catalog {
                 id,
                 arity: fields.vars.len(),
                 rows,
+                list_slots,
                 equality: None,
                 debug: None,
                 positional: fields.positional,
@@ -328,6 +350,7 @@ impl Catalog {
             // parameter columns. Check structural results in the same
             // graph as every other method body.
             if let Some([_, field]) = projection
+                && !declared.wrapper.as_ref().is_some_and(|c| c.arity > 1)
                 && let Output::Direct(_) = output
             {
                 let name = identifier(&field)?;
@@ -351,7 +374,7 @@ impl Catalog {
                     argument,
                     input: Input::Key(key),
                     ordinary: None,
-                    wrapper: declared.wrapper.as_ref().map(|(name, _)| name.clone()),
+                    wrapper: declared.wrapper.clone(),
                     output,
                     needs: needs.clone(),
                     projected: declared

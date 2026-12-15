@@ -18,6 +18,8 @@ mod attached;
 mod callback_routes;
 #[path = "script_rows/clauses.rs"]
 mod clauses;
+#[path = "script_rows/command.rs"]
+mod command;
 #[path = "script_rows/companions.rs"]
 mod companions;
 #[path = "script_rows/conditions.rs"]

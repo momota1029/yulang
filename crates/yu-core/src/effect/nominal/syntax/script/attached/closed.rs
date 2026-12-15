@@ -126,18 +126,17 @@ impl Catalog {
         }
         Ok(())
     }
-    pub(super) fn height(
+    pub(super) fn answer<'a>(
         &self,
-        value: &Data,
+        value: &'a Data,
         role: u64,
         key: InputKey,
         method: &str,
         site: &Node,
-    ) -> Check<usize> {
+    ) -> Check<evidence::Answer<&'a Data>> {
         resolve(self, value, role, key, |v| {
             self.atom(v).map(InputKey::Fixed)
         })
-        .map(|a| a.height)
         .map_err(|issue| match issue {
             Selection::Missing => error(site, Cause::Unknown(method.into())),
             Selection::Ambiguous => error(site, Cause::Ambiguous(method.into())),

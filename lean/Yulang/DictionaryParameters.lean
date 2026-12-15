@@ -21,6 +21,26 @@ variable {n : Nat} {Key Atom α : Type}
 The rightmost slots belong to the surrounding computation. -/
 abbrev Slots (α : Type) := Goal ⊕ Nat ⊕ α
 
+/-- A nominal method argument has one position for the second role
+input. The other positions refer to the associated value of this same
+dictionary. They may occur on either side of the input. -/
+structure Command where
+  shell : Nat
+  before : Nat
+  after : Nat
+
+def Command.pack (w : Command) (key answer : Roles.Term) : Roles.Term :=
+  .app w.shell (List.replicate w.before answer ++ key :: List.replicate w.after answer)
+
+def Command.key (w : Command) : Roles.Term → Option Roles.Term
+  | .app head args =>
+    if head = w.shell ∧ args.length = w.before + (w.after + 1) then args[w.before]? else none
+  | .var _ => none
+
+theorem Command.key_pack (w : Command) (k answer : Roles.Term) :
+    w.key (w.pack k answer) = some k := by
+  simp [key, pack]
+
 structure Decls (n : Nat) (Key Atom : Type) where
   core : RecursiveExecution.Decls n Key Atom
   library : Roles.AssocEnv
@@ -33,6 +53,7 @@ structure Decls (n : Nat) (Key Atom : Type) where
   /-- Ordinary curried inputs after the dictionary keys. A callback's
   latent row belongs to its arrow, not to the lookup or the receiver. -/
   arguments : Nat → List (CoreType n Key) := fun _ => []
+  command : Nat → Option Command := fun _ => none
 
 structure Assignment (n : Nat) (Key α : Type) where
   outer : α → CoreComp n Key
@@ -62,11 +83,16 @@ theorem decreasing : Roles.WellFormed (scope δ σ).cores :=
 theorem scope_valid (valid : ValidDecls δ) : Roles.AssocWellFormed (scope δ σ) δ.core.roles.roles :=
   fun i h => valid.2 i (List.mem_filter.mp h).1
 
+def formals (g : Goal) : List Roles.Term :=
+  match g.args, δ.command g.role with
+  | [receiver, key], some w => [receiver, w.pack key (σ.output g)]
+  | args, _ => args
+
 def methodType (g : Goal) : CoreType n Key :=
   let result := (δ.arguments g.role).foldr (fun arg rest =>
     pureType (.arrow arg InfiniteRowHygiene.emptyRow rest.1 rest.2))
     (δ.meaning (σ.output g), σ.row g)
-  (g.args.foldr (fun arg rest => pureType (.arrow (δ.meaning arg)
+  ((formals δ σ g).foldr (fun arg rest => pureType (.arrow (δ.meaning arg)
     InfiniteRowHygiene.emptyRow rest.1 rest.2)) result).1
 
 def assign (θ : Subst) : Slots α → CoreComp n Key

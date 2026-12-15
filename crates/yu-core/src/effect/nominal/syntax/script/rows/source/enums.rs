@@ -57,7 +57,7 @@ impl Source<'_, '_> {
         if layout.fields.is_none() && layout.arity == 0 {
             return products::construct_closed(self.d, self.g, name, record);
         }
-        if layout.rows.contains(&true) {
+        if layout.nested() {
             return data_fields::construct(self.d, self.g, name, layout, record);
         }
         self.g.projected_receiver(name, layout, record)

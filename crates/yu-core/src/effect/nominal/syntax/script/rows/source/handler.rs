@@ -131,18 +131,34 @@ impl Dot {
             }
             role.clone()
         });
-        let key = if let Some((name, _)) = signature.and_then(|(_, c)| c.wrapper.as_ref()) {
+        let wrapper = signature.and_then(|(_, c)| c.wrapper.as_ref());
+        let consumed = wrapper.filter(|cmd| cmd.arity > 1).map(|_| g.port());
+        let key = if let Some(cmd) = wrapper {
             let inner = g.port();
-            let demand = g.wrapped_key(catalog, name, inner, false)?;
+            let demand = g.wrapped_key(catalog, cmd, inner, consumed, false)?;
             g.flow(key, demand);
             inner
         } else {
             key
         };
+        // A command key must occur in a bare field. All list fields
+        // therefore constrain the same associated answer invariantly.
+        let consumed = consumed
+            .zip(wrapper)
+            .into_iter()
+            .map(|(value, cmd)| {
+                if catalog.layouts[&cmd.name].has_list_slots() {
+                    (g.list(value, true), true)
+                } else {
+                    (value, false)
+                }
+            })
+            .collect();
         g.keyed_sites.push(self.node.clone());
         g.elements.push((
             self.value,
             Some(Selector {
+                consumed,
                 member,
                 port: key,
                 declaration,
@@ -765,13 +781,10 @@ pub(super) fn resolve(
             if let Some(owner) = solved.declared_owner(dot.value)
                 && let Some(layout) = d.attached.layouts.get(owner)
                 && !layout.positional
-                && (layout.arity == 0 || layout.rows.contains(&true))
+                && (layout.arity == 0 || layout.nested())
                 && (layout.fields.is_none() || text::opaque(owner).is_some())
                 && d.bundled.visible(owner, &dot.node)
-                && let Some((_, Some(ty))) = d
-                    .shapes
-                    .get(owner)
-                    .and_then(|shape| shape.ordered.iter().find(|(key, _)| key == name))
+                && let Some(ty) = d.shapes.get(owner).and_then(|shape| shape.types.get(name))
             {
                 let field = if layout.arity == 0 {
                     let receiver = products::nominal(d, g, layout.id, false)?;

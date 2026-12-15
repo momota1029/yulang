@@ -178,6 +178,7 @@ struct Element {
 
 #[derive(Debug, Default)]
 struct IndexKey {
+    consumed: Vec<(Arc<Ty>, bool)>,
     nominal: Option<Head>,
     member: Option<Arc<attached::MemberSite>>,
     declaration: Option<Arc<attached::Signature>>,
@@ -188,6 +189,9 @@ struct IndexKey {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Selector {
+    // Actual arguments to check against the answer after selection.
+    // They must never flow into the inferred result or the lookup key.
+    consumed: Box<[(Id, bool)]>,
     member: Option<Arc<attached::MemberSite>>,
     port: Id,
     // Each method occurrence has a separate origin for handler subtraction.
@@ -600,6 +604,11 @@ impl Scheme {
                 None => instance.join(g, &demand.inputs),
             };
             let key = demand.key.as_ref().map(|k| Selector {
+                consumed: k
+                    .consumed
+                    .iter()
+                    .map(|(ty, invariant)| (instance.open(g, ty, true), *invariant))
+                    .collect(),
                 member: k.member.clone(),
                 declaration: k.declaration.clone(),
                 rows: k
