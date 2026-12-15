@@ -1086,6 +1086,9 @@ run_cmd do
 #print axioms Fresh.ProductCoverage.Matrix.ConstructorColumns.wildcard
 #print axioms Fresh.ProductCoverage.Matrix.ConstructorColumns.nullary
 #print axioms Fresh.ProductCoverage.Matrix.ConstructorColumns.absent_tag
+#print axioms Yulang.UnifiedInference.MethodInference.dispatch_evidence
+#print axioms Yulang.UnifiedInference.MethodInference.associated_layout
+#print axioms Yulang.UnifiedInference.MethodInference.sound
 #print axioms Yulang.UnifiedInference.FieldInference.Head.eval_weaken
 #print axioms Yulang.UnifiedInference.FieldInference.Slot.lookup
 #print axioms Yulang.UnifiedInference.FieldInference.slot_found
