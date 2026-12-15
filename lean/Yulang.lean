@@ -146,6 +146,7 @@ import Yulang.CheckedRoles
 import Yulang.ImplHeads
 import Yulang.RoleVisibility
 import Yulang.MethodResolution
+import Yulang.MethodVisibility
 import Yulang.FrozenMethods
 import Yulang.FrozenMethodExamples
 import Yulang.RoleDictionaries

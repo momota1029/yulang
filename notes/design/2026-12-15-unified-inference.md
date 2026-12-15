@@ -1184,3 +1184,28 @@ Y2 `a58eefc31:tests/yulang/regressions/runtime/config_parse_basic.yu` は
 
 対象外は role 名と method 名の探索、可視集合の収集、宣言から本体への対応、
 未確定の受け手、関連型や関連行、一般の辞書引数と子の前提、診断文やソース位置である。
+
+### 型の判明を待つ method と companion の可視性
+
+§2.2–3 と §6.4 に従い、`with:` 内の宣言については選択を書いた場所の字句的な
+祖先列（その場所自身を含む）を保存し、型が判明した時点で companion がその列に
+あるかを調べる。Y2 の `main:crates/infer/src/lowering/tests/case_04.rs` の
+`private_type_method_is_available_only_inside_companion_scope` では、
+companion 内の `u.secret` は成功し、companion を囲む module からは見えない。
+`main:tests/yulang/regressions/runtime/my_private_method_selection_deferred.yu`
+では公開された `owner::point` に対する外側の `.secret` が
+`record {secret}` を要求し、field が `x` しかないので失敗する
+（`main:tests/yulang/cases.toml` の
+`my_private_method_selection_missing_field_rejects_after_record_fallback`）。
+
+[MethodVisibility](../../lean/Yulang/MethodVisibility.lean) は、型と名前に対応する
+companion 宣言が一つで、後続の role と effect に候補がない場合を扱う。
+選択の位置と宣言の band は解決済みとする。
+`Fresh.ModuleScope.allowed` と `MethodResolution.resolve_exact` を合成し、
+同名 field がなく、宣言が字句的に見えるか、公開されているか、同じ band の
+`our` であることが直接参照の必要十分条件であると示す。外側での `my` の不成立から
+field が必要になった場合は、既知の field 列の構造型に
+`RigidRecordFields.proper_fields` を適用する。直接参照が得られた場合は、
+受け手の値を一度束縛する式を `infer_exact` と `sound` に渡す。
+ソースから字句的な祖先列、型の下界、field 列および本体を求める過程、
+nominal 型からの cast、SCC の収束、診断文は対象に含めない。
