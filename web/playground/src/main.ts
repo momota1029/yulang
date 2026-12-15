@@ -229,8 +229,11 @@ function renderRunOutput(): void {
         return;
     }
     const parts = output.stdout.length ? [output.stdout.replace(/\n$/, "")] : [];
-    output.roots.forEach((value, index) => {
-        const number = output.roots.length > 1 ? " " + (index + 1) : "";
+    // A top-level statement such as `x.say` evaluates to `()`; listing those
+    // only repeats what stdout already shows, so unit results are left out.
+    const roots = output.roots.filter((value) => value !== "()");
+    roots.forEach((value, index) => {
+        const number = roots.length > 1 ? " " + (index + 1) : "";
         parts.push(t("resultLine") + number + ": " + value);
     });
     result.textContent = parts.length ? parts.join("\n") : t("noOutput");
