@@ -292,7 +292,7 @@ impl Driver<'_> {
         if matches!(&value, Data::Record(Some(_), _))
             && (self.attached.index_method("index") || self.attached.explicit_index().is_some())
         {
-            return self.call_dictionary(env, value, "index", key, site);
+            return self.call_dictionary(env, value, "index", key, site, site);
         }
         let source = self.list_input(value);
         let index = self.scalar_input(key, arg).int(arg)?;

@@ -616,6 +616,67 @@ assert.equal(computed.types[0].name, "duo");
 assert.deepEqual(computed.results.map(r => r.value), ['(4, "text")']);
 checkCurrent(computedSource, ['(4, "text")'], computed.types.slice(1).map(({name, ty}) => [name, ty]));
 console.log("Standalone Pick: the computed method and three function schemes agree");
+// §6.2–3. Self calls, mutually recursive members, overloads and
+// rebuilding the receiver must agree with the original implementation.
+for (const source of [
+  `role Step 'c 'k:
+    type value
+    our c.walk: 'k -> value
+struct counter {n:int} with:
+    impl Step int:
+        type value=int
+        our p.walk i=if i == 0: p.n else: p.walk (i - 1)
+our go c i=c.walk i
+go (counter {n:7}) 3`,
+  `role Step 'c 'k:
+    type value
+    our c.walk: 'k -> value
+    our c.step: 'k -> value
+struct counter {n:int} with:
+    impl Step int:
+        type value=int
+        our p.walk i=if i == 0: p.n else: p.step (i - 1)
+        our p.step i=if i == 0: p.n + 1 else: p.walk (i - 1)
+our go c i=c.walk i
+go (counter {n:7}) 13`,
+  `role Step 'c 'k:
+    type value
+    our c.walk: 'k -> value
+struct counter {n:int} with:
+    impl Step int:
+        type value=int
+        our p.walk i=if i == 0: p.n else: p.walk true
+    impl Step bool:
+        type value=int
+        our p.walk b=if b: p.walk 0 + 1 else: 0
+our go c i=c.walk i
+(go (counter {n:7}) 1,go (counter {n:4}) false)`,
+  `role Step 'c 'k:
+    type value
+    our c.walk: 'k -> value
+struct counter {n:int,m:int} with:
+    impl Step int:
+        type value=int
+        our p.walk i=if i == 0: p.n else: (counter {n:p.m,m:p.n}).walk (i - 1)
+our go c i=c.walk i
+go (counter {n:7,m:3}) 5`,
+  `role Step 'c 'k:
+    type value
+    our c.walk: 'k -> value
+struct counter {n:int} with:
+    impl Step int:
+        type value=int
+        our p.walk i=if i == 0: p.n else: (counter {n:p.n + i}).walk (i - 1)
+our go c i=c.walk i
+go (counter {n:7}) 3`,
+]) {
+  const previous = old.run(source, "en");
+  assert.equal(previous.ok, true);
+  assert.equal(previous.types[0].name, "counter");
+  checkCurrent(source, previous.results.map(r => r.value),
+    previous.types.slice(1).map(({name, ty}) => [name, ty]));
+}
+console.log("Recursive Step: five programs agree on exported schemes and results");
 // §6.1 explicitly records a dictionary's result row in Y3.
 const associatedSource = `act ask:
     our get: () -> bool

@@ -5,9 +5,12 @@ use super::*;
 use attached::{Body, Column};
 
 impl Driver<'_> {
-    pub(in super::super::super) fn check_method_body(&mut self, body: &Body) -> Check<()> {
-        if body.checked.get() {
-            return Ok(());
+    pub(in super::super::super) fn check_method_body(
+        &mut self,
+        body: &Body,
+    ) -> Check<attached::Calls> {
+        if let Some(&calls) = body.checked.get() {
+            return Ok(calls);
         }
         let layout = &self.attached.layouts[&body.owner];
         let mut g = Graph::default();
@@ -102,8 +105,9 @@ impl Driver<'_> {
             self.method_reports
                 .push(format!("⟨{report},{out},[{sent}],[{allowed}]⟩").into_boxed_str());
         }
+        let calls = g.method_calls();
         self.publish_plans(g);
-        body.checked.set(true);
-        Ok(())
+        let _ = body.checked.set(calls);
+        Ok(calls)
     }
 }

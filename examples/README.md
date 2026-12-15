@@ -1728,7 +1728,35 @@ run: int ['r[ask]] -> ['r] int
 呼び出しごとの捕捉、使われない実装の検査を含む。
 現在この経路で扱うのは、構造体と primitive のキーを入力とし、
 値の関連型を一つ持つ role である。辞書に登録できる行は空行か、型引数のない
-effect の列である。一般の `where`、任意の再帰的な method 本体には未対応。
+effect の列である。一般の `where` には未対応。
+
+同じ辞書の method から自分自身や別の method を呼び出せる。次の例では
+再帰の底で `ask::get()` を一度だけ呼ぶ。
+
+```yulang
+act ask:
+    our get: () -> int
+role Step 'c 'k:
+    type value
+    type effects
+    our c.walk: 'k -> [effects] value
+struct counter {n:int} with:
+    impl Step int:
+        type value = int
+        type effects = [ask]
+        our p.walk i = if i == 0: ask::get() else: p.walk (i - 1) + i
+our go c i = c.walk i
+our work (n:int) = go (counter {n:7}) n
+catch work 5: ask::get(), k -> k 4 + k 5
+```
+
+`work` の型は `int -> [ask] int` となる。どちらの再開でも
+`1 + 2 + 3 + 4 + 5` が加わり、結果は `19 + 20 = 39` となる。
+[再帰のテスト](../crates/yu-core/tests/script_rows/recursive_methods.rs)
+では、呼び出し境界で保護した場合に外側の handler へ届くことも検査する。
+再帰中の受け手と引数は同じ配置で表せる必要がある。同じ本体への末尾呼び出しで
+フレームを再利用できる場合はループになる。相互再帰や戻り先がある呼び出しは
+実行時の深さ制限を受ける。
 
 [§3c.3](../spec/03c-control.md#L51) の label のうち、束縛先が静的に決まる
 `sub` と整数範囲の `for` に対応する。次の例では `'done.return` が両方の

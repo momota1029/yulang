@@ -168,6 +168,19 @@ impl Graph {
             && self.ports[id].arrow.is_none()
     }
 
+    // A helper can call this method through an instantiated dictionary.
+    // Use the solved call sites, including implicit bracket selections.
+    pub(super) fn method_calls(&self) -> attached::Calls {
+        if self.keyed_sites.is_empty()
+            && self.methods.is_empty()
+            && !self.ports.iter().any(|p| p.arrow.is_some())
+        {
+            attached::Calls::Leaf
+        } else {
+            attached::Calls::MayReenter
+        }
+    }
+
     // The same exposed positions determine width, visibility and the
     // variables which must survive projection of a recursive component.
     fn interface(&self, roots: impl IntoIterator<Item = Id>, mut each: impl FnMut(Id, bool)) {

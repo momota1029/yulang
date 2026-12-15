@@ -449,6 +449,40 @@ impl Scheme {
         matches!(current,Ty::Arrow(input,_,_) if matches!(&**input,Ty::Product(_,layout) if layout.auto))
     }
 
+    // A recursive specialization has one dictionary per solved demand.
+    // Its key stays concrete on every back edge, including when the
+    // method is selected by a helper called from this function.
+    pub(super) fn dictionary_inputs(&self, f: &Definition) -> Vec<String> {
+        let mut names = Vec::new();
+        if self.elements.is_empty() {
+            return names;
+        }
+        let mut t = &self.ty;
+        if f.receiver.is_some()
+            && let Ty::Arrow(_, _, rest) = t
+        {
+            t = rest;
+        }
+        for param in &f.params {
+            let Ty::Arrow(input, _, rest) = t else { break };
+            if let Ty::Input(i, _) = &**input
+                && self
+                    .elements
+                    .iter()
+                    .any(|e| e.key.as_ref().is_some_and(|k| k.vars.contains(i)))
+                && let Param::Pattern { node, .. } = param
+                && let Some(head) = node
+                    .first_child()
+                    .filter(|h| h.kind() == K::IdentifierPattern)
+                && let Ok(name) = identifier(&head)
+            {
+                names.push(name);
+            }
+            t = rest;
+        }
+        names
+    }
+
     pub(super) fn computation_stages(&self) -> impl Iterator<Item = bool> + '_ {
         let mut current = &self.ty;
         std::iter::from_fn(move || {

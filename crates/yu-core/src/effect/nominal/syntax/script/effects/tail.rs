@@ -14,6 +14,11 @@ enum Target {
     Returned { root: usize, unit: bool },
 }
 
+enum Origin<'a> {
+    Function(&'a Definition),
+    Dictionary(&'a attached::Body),
+}
+
 pub(super) struct Loop {
     target: Target,
     entry: usize,
@@ -40,10 +45,36 @@ impl Driver<'_> {
         if !f.recursive.get() {
             return self.call_body(local, &f.body);
         }
+        self.recursive_body(Origin::Function(f), local, bound_at, site)
+    }
+
+    pub(in super::super) fn dictionary_body(
+        &mut self,
+        method: &attached::Body,
+        local: &mut Env,
+        site: &Node,
+    ) -> Check<Data> {
+        self.recursive_body(Origin::Dictionary(method), local, None, site)
+    }
+
+    fn recursive_body(
+        &mut self,
+        origin: Origin<'_>,
+        local: &mut Env,
+        bound_at: Option<usize>,
+        site: &Node,
+    ) -> Check<Data> {
+        // A method name is shared by all impls. Only the selected
+        // declaration identifies a reusable physical entry.
+        let body = match origin {
+            Origin::Function(f) => &f.body,
+            Origin::Dictionary(m) => &m.expr,
+        };
+        let member = matches!(origin, Origin::Dictionary(_));
         // A partial application already bound before this region is an
         // input to it, even when it calls the very same definition.
         if let Some(index) = self.effects.tails.iter().rposition(|frame| {
-            matches!(&frame.target, Target::Definition(body) if *body == f.body)
+            matches!(&frame.target, Target::Definition(active) if active == body)
                 && bound_at.is_none_or(|pc| pc >= frame.entry)
         }) {
             let frame = &self.effects.tails[index];
@@ -77,7 +108,7 @@ impl Driver<'_> {
             let entry = frame.entry;
             let params = frame.arguments(local, &self.effects, site)?;
             if self.depth != frame.depth + 1
-                || !result_position(site, &f.body)
+                || !tail_position(site, body, member)
                 || frame.active != self.effects.active
             {
                 return self.invoke_recursive(index, local, params, site);
@@ -90,6 +121,13 @@ impl Driver<'_> {
             }
             let mut moves = Vec::with_capacity(params.len());
             for (arg, to) in params {
+                // Frame.skip_self. A tail jump retains this window. The
+                // fresh window in invoke_recursive still needs every leaf.
+                if matches!(&arg, Data::Scalar(_, Expr::Read(i)) | Data::Inferred(Expr::Read(i))
+                    if *i == to + 1)
+                {
+                    continue;
+                }
                 let from = if let Data::Closure(i) = arg {
                     let tmp = self.copy_closure(i, site)?;
                     self.steps.push(Step::Set { to: tmp, from: i });
@@ -105,6 +143,14 @@ impl Driver<'_> {
         }
 
         let mut names: Vec<_> = local.names.keys().cloned().collect();
+        let keys = match origin {
+            Origin::Function(f) => f
+                .inferred
+                .get()
+                .map(|s| s.dictionary_inputs(f))
+                .unwrap_or_default(),
+            Origin::Dictionary(_) => Vec::new(),
+        };
         names.sort_unstable();
         let mut params = Vec::new();
         let mut products = Vec::new();
@@ -115,6 +161,13 @@ impl Driver<'_> {
         for name in names {
             let value = local.names.get_mut(&name).unwrap();
             match value {
+                // A dictionary key already selected a concrete entry.
+                // Keep that type available to subsequent selections.
+                Data::Scalar(base, e) if member || keys.contains(&name) => {
+                    let slot = self.cells.len();
+                    *value = self.store(*base, e.clone());
+                    params.push((name, slot));
+                }
                 Data::Scalar(_, e) | Data::Inferred(e) => {
                     let slot = self.cells.len();
                     *value = self.inferred(e.clone());
@@ -143,8 +196,8 @@ impl Driver<'_> {
                     params.push((name, slot));
                 }
                 Data::Tuple(t) if t.is_empty() => (),
-                Data::Tuple(_) | Data::Record(None, _) => {
-                    if self.prepare_product(value, &mut leaves, 0) {
+                Data::Tuple(_) | Data::Record(..) => {
+                    if self.prepare_product(value, &mut leaves, 0, member) {
                         products.push(name);
                     } else {
                         transferable = false;
@@ -155,7 +208,8 @@ impl Driver<'_> {
                 Data::Computation(_) => (),
                 Data::Handler(spec, Some(_)) if spec.parameters.unary() && spec.queue.is_none() => {
                 }
-                Data::Abstract(_) if f.scheme.is_some() => (),
+                Data::Abstract(_) if matches!(origin, Origin::Function(f) if f.scheme.is_some()) => {
+                }
                 _ => transferable = false,
             }
         }
@@ -170,7 +224,7 @@ impl Driver<'_> {
             first,
             start: self.effects.sends.len(),
             returns: Vec::new(),
-            target: Target::Definition(f.body.clone()),
+            target: Target::Definition(body.clone()),
             entry: self.steps.len(),
             depth: self.depth,
             active: self.effects.active.clone(),
@@ -180,7 +234,7 @@ impl Driver<'_> {
             params,
             products,
         });
-        let result = self.call_body(local, &f.body);
+        let result = self.call_body(local, body);
         self.end_loop(result, site)
     }
 
@@ -234,6 +288,7 @@ impl Loop {
                         }
                         Data::Closure(i)
                     }
+                    (Some(Data::Scalar(a, _)), Data::Scalar(b, _)) if a == b => arg.clone(),
                     (
                         Some(Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_)),
                         Data::Scalar(..) | Data::Inferred(_) | Data::Sequence(_) | Data::Pending(_),
@@ -287,16 +342,20 @@ impl Effects {
 // Only the final complete application, never an infix operand or a guard.
 // Direct conditional arms and unlabelled symbol cases inherit tail position.
 pub(super) fn result_position(site: &Node, body: &Node) -> bool {
+    tail_position(site, body, false)
+}
+
+fn tail_position(site: &Node, body: &Node, member: bool) -> bool {
     let Some(mut n) = site.parent() else {
         return false;
     };
     if n.kind() != K::OperatorChain
         || n.last_child().as_ref() != Some(site)
-        || !n.first_child().is_some_and(|id| value_name(&id))
-        || !n
-            .children()
-            .skip(1)
-            .all(|c| matches!(c.kind(), K::MlArgument | K::CallTail))
+        || !member && !n.first_child().is_some_and(|id| value_name(&id))
+        || !n.children().skip(1).all(|c| {
+            matches!(c.kind(), K::MlArgument | K::CallTail)
+                || member && matches!(c.kind(), K::FieldTail | K::IndexTail)
+        })
     {
         return false;
     }

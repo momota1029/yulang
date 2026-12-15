@@ -46,7 +46,13 @@ pub(super) struct Body {
     pub output: Column,
     pub declared: Arc<[rows::Operation]>,
     pub expr: Node,
-    pub checked: std::cell::Cell<bool>,
+    pub checked: std::cell::OnceCell<Calls>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Calls {
+    Leaf,
+    MayReenter,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

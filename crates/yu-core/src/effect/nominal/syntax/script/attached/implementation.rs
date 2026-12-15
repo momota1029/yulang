@@ -10,6 +10,7 @@ impl Driver<'_> {
         method: &str,
         key: Data,
         site: &Node,
+        call_end: &Node,
     ) -> Check<Data> {
         let Data::Record(Some(owner), fields) = &value else {
             return Err(mismatch(site));
@@ -21,7 +22,7 @@ impl Driver<'_> {
             Method::Computed(id) => *id,
         };
         let body = self.attached.bodies[id].clone();
-        self.check_method_body(&body)?;
+        let calls = self.check_method_body(&body)?;
         let mut local = Env::default();
         local.inherit(env);
         local.insert(body.receiver.clone(), value);
@@ -29,13 +30,19 @@ impl Driver<'_> {
             local.insert(body.argument.clone(), key);
         }
         let first = self.effects.pending();
-        let result = self.call_body(&mut local, &body.expr)?;
+        let result = match calls {
+            Calls::Leaf => self.call_body(&mut local, &body.expr)?,
+            // Selection errors point at the method. Only the final
+            // argument establishes whether the application is in tail position.
+            Calls::MayReenter => self.dictionary_body(&body, &mut local, call_end)?,
+        };
         self.effects.locate_sends(first, &body.expr, site);
         let Column::Fixed(target) = body.output else {
             return Ok(result);
         };
         let result = self.scalar_input(result, site);
-        if matches!(result,Data::Scalar(from,_) if from==target) {
+        if matches!(result, Data::Never(_)) || matches!(result,Data::Scalar(from,_) if from==target)
+        {
             return Ok(result);
         }
         let expr = match result {
