@@ -905,6 +905,77 @@ our outer (p:owner::point) = p.y
 }
 
 #[test]
+fn applied_structure_annotations_keep_scope_and_type_arguments() {
+    let definitions = r#"struct box 'a { value:'a }
+mod m:
+    pub struct box 'a { value:'a }
+    pub struct positional 'a ('a)
+    pub from_here (x:box int) = x.value
+use m::box as inner
+pub read (x:m::box int) = x.value
+pub imported (x:inner int) = x.value
+pub positional (x:m::positional int) = x.0
+pub make ():m::box int = m::box {value:9}
+"#;
+    let source = format!(
+        "{definitions}my selected:m::box int = m::box {{value:11}}\n\
+         (read selected, imported selected, m::from_here selected, positional (m::positional(8)), make().value)"
+    );
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 100).unwrap(),
+        ["(11, 11, 11, 8, 9)"]
+    );
+    assert_eq!(
+        types,
+        [
+            ("m::from_here", "m::box int -> int"),
+            ("read", "m::box int -> int"),
+            ("imported", "m::box int -> int"),
+            ("positional", "m::positional int -> int"),
+            ("make", "() -> m::box int"),
+        ]
+        .map(|(name, ty)| (name.into(), Some(ty.into())))
+    );
+    for expression in ["m::box {value:true}", "box {value:7}"] {
+        let source = format!("{definitions}read ({expression})");
+        let error = compile(&source).err().unwrap();
+        assert_eq!(error.cause, Cause::InconsistentTypes);
+        assert!(source[error.range].contains(expression));
+    }
+    let extra = format!("{definitions}pub invalid (x:m::box int bool) = x");
+    assert_eq!(compile(&extra).err().unwrap().cause, Cause::Arity);
+    let absent =
+        format!("{definitions}pub invalid (x:absent::box int) = x\ninvalid (m::box {{value:7}})");
+    assert!(compile(&absent).is_err());
+    let private =
+        "mod m:\n    my struct hidden 'a { value:'a }\npub forbidden (x:m::hidden int) = x";
+    let error = compile(private).err().unwrap();
+    assert_eq!(error.cause, Cause::Unknown("hidden".into()));
+    assert!(private[error.range].contains("hidden"));
+}
+
+#[test]
+fn named_structure_arguments_are_resolved_at_the_annotation() {
+    let definitions = r#"struct value { n:int }
+mod m:
+    pub struct value { n:int }
+    pub struct box 'a { item:'a }
+    pub read (x:box value) = x.item.n
+pub read (x:m::box m::value) = x.item.n
+"#;
+    for name in ["m::read", "read"] {
+        let good = format!("{definitions}{name} (m::box {{item:m::value {{n:7}}}})");
+        assert_eq!(run(&good), ["7"]);
+        let bad = format!("{definitions}{name} (m::box {{item:value {{n:7}}}})");
+        assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
 fn private_types_in_unused_signatures_are_checked_before_inference() {
     let prefix = "pub mod owner:\n    my struct hidden { value: int }\n    pub inside (x: hidden): hidden = x\n    pub mod child:\n        pub nested (x: hidden): hidden = x\n";
     compile(prefix).unwrap();

@@ -27,8 +27,8 @@ pub(super) struct Link {
     // Type-only headers have no initialization position. Constructors
     // share the lexical stream with values, even though their declarations
     // do not execute initializers.
-    structures: HashMap<String, String>,
-    annotations: HashMap<Node, String>,
+    structures: HashMap<String, StructureDeclaration>,
+    annotations: HashMap<Node, StructureAnnotation>,
     // Keep this lexical choice at the annotation, not at the site that
     // later specializes a function carrying the annotation.
     shadowed_std_types: HashSet<Node>,
@@ -40,6 +40,16 @@ pub(super) struct Link {
     // Test modules are deliberately not installed as public namespaces.
     test_modules: Vec<(usize, String)>,
     test_reads: Option<Box<TestReads>>,
+}
+
+struct StructureDeclaration {
+    name: String,
+    arity: Option<usize>,
+}
+
+enum StructureAnnotation {
+    Bare(String),
+    Applied(String),
 }
 
 struct TestReads {
@@ -189,7 +199,13 @@ impl Link {
             if matches!(item.kind(), K::StructDeclaration | K::TypeDeclaration) {
                 let at = link.at(i);
                 let name = at.qualified_name(&identifier(item)?, false).unwrap();
-                link.structures.insert(at.key(), name);
+                let arity = (item.kind() == K::StructDeclaration).then(|| {
+                    item.children()
+                        .find(|n| n.kind() == K::DeclarationTypeParameterList)
+                        .map_or(0, |list| tokens(&list).count())
+                });
+                link.structures
+                    .insert(at.key(), StructureDeclaration { name, arity });
             }
         }
         link.resolve_imports(lib, pending)?;
@@ -235,7 +251,7 @@ impl Link {
                         .resolve_annotation(i, &ty)
                         .map_err(|e| link.locate(&ty, e))?
                 {
-                    link.annotations.insert(ty, owner.to_owned());
+                    link.annotations.insert(ty, owner);
                 }
             }
         }
@@ -243,7 +259,7 @@ impl Link {
     }
 
     pub fn structure(&self, key: &str) -> Option<&str> {
-        self.structures.get(key).map(String::as_str)
+        self.structures.get(key).map(|decl| decl.name.as_str())
     }
 
     pub fn local_structure(
@@ -265,14 +281,28 @@ impl Link {
     // Type annotations may be revisited at a call site in a different
     // module. Use the declaration containing the original annotation.
     pub fn structure_annotation(&self, ty: &Node) -> Option<&str> {
-        self.annotations.get(ty).map(String::as_str)
+        match self.annotations.get(ty)? {
+            StructureAnnotation::Bare(owner) => Some(owner),
+            StructureAnnotation::Applied(_) => None,
+        }
+    }
+
+    pub fn applied_structure_annotation(&self, ty: &Node) -> Option<&str> {
+        match self.annotations.get(ty)? {
+            StructureAnnotation::Applied(owner) => Some(owner),
+            StructureAnnotation::Bare(_) => None,
+        }
     }
 
     pub fn shadows_standard_type(&self, ty: &Node) -> bool {
         self.shadowed_std_types.contains(ty)
     }
 
-    fn resolve_annotation(&self, i: usize, ty: &Node) -> Result<Option<&str>, Diagnostic> {
+    fn resolve_annotation(
+        &self,
+        i: usize,
+        ty: &Node,
+    ) -> Result<Option<StructureAnnotation>, Diagnostic> {
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
         let path: Vec<_> =
@@ -280,17 +310,36 @@ impl Link {
         let Ok(name) = identifier(ty) else {
             return Ok(None);
         };
-        let owner = if path.is_empty() {
-            self.local_structure(Some(i), &name, ty)?
+        let at = self.at(i);
+        let key = if path.is_empty() {
+            let Some(key) = at.lookup(&name, ty)? else {
+                return Ok(None);
+            };
+            key
         } else {
-            let at = self.at(i);
             if !at.has_module(&name) {
                 return Ok(None);
             }
-            self.structure(&at.path(ty, &path)?)
+            at.path(ty, &path)?
         };
-        // A compound annotation still needs its own type rule.
-        Ok(if parts.next().is_none() { owner } else { None })
+        let Some(decl) = self.structures.get(&key) else {
+            return Ok(None);
+        };
+        if parts.peek().is_none() {
+            return Ok(Some(StructureAnnotation::Bare(decl.name.clone())));
+        }
+        // The resolver knows the number of parameters, not their types.
+        let mut count = 0;
+        for part in parts {
+            if part.kind() != K::TypeApplyArgument {
+                return Ok(None);
+            }
+            count += 1;
+        }
+        if decl.arity.is_some_and(|arity| count != arity) {
+            return Err(error(ty, Cause::Arity));
+        }
+        Ok(Some(StructureAnnotation::Applied(decl.name.clone())))
     }
 
     // Record the same resolved keys as the compiler. In particular a
