@@ -85,6 +85,9 @@ impl Source<'_, '_> {
             }
             return Some(f);
         }
+        if let Some(&(value, _)) = args.first() {
+            self.g.call_site(f, value, tail);
+        }
         // A known partial value has a declaration and a fixed arity.
         // An omitted optional argument, if any, is not a value stage.
         if self.g.locals.contains_key(&f) && !optional {

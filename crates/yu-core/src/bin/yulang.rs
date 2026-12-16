@@ -21,17 +21,29 @@ fn type_origins(
         "type mismatch: {} is not {}\n",
         origins.actual.ty, origins.expected.ty
     );
-    for (role, site) in [("expected", &origins.expected), ("actual", &origins.actual)] {
+    let related = [("expected", &origins.expected), ("actual", &origins.actual)];
+    for (role, site) in related
+        .into_iter()
+        .chain(origins.callee.iter().map(|s| ("callee", s)))
+    {
         let path = site.source.as_deref().unwrap_or(entry);
         let kind = site.kind.as_str().replace('-', " ");
-        writeln!(
-            result,
-            "note: {role} type comes from this {kind}: {}\n    {}:{:?}",
-            site.ty,
-            path.display(),
-            site.range
-        )
-        .unwrap();
+        if role == "callee" {
+            writeln!(
+                result,
+                "note: this callee requires an argument compatible with `{}`",
+                site.ty
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                result,
+                "note: {role} type comes from this {kind}: {}",
+                site.ty
+            )
+            .unwrap();
+        }
+        writeln!(result, "    {}:{:?}", path.display(), site.range).unwrap();
         if let Some(excerpt) = site.excerpt(text) {
             writeln!(result, "{excerpt}").unwrap();
         }

@@ -14,6 +14,7 @@ pub(in super::super) struct DemandSite {
 pub(in super::super) struct BoundFailure {
     expected: DemandSite,
     expression: Node,
+    callee: Option<Node>,
     lower: Bound,
 }
 
@@ -28,6 +29,14 @@ impl Graph {
     ) {
         if let Some(site) = DemandSite::new(d, node, kind, bound) {
             self.direct_demands.push((id, site));
+        }
+    }
+
+    // The first positional edge can be delayed by C-style omission.
+    // Keep the syntax only, and require the edge to exist after solving.
+    pub fn call_site(&mut self, f: Id, value: Id, tail: &Node) {
+        if let Some(arrow) = self.ports[f].arrow {
+            self.calls_at.push((value, arrow.input, tail.clone()));
         }
     }
 
@@ -76,19 +85,36 @@ impl Graph {
             .direct_demands
             .iter()
             .filter(|(_, site)| lower.meet(site.bound) != lower)
-            .map(|(i, site)| (*i, site))
+            .map(|(i, site)| (*i, (*i, site), None))
             .collect();
         let mut seen = HashSet::new();
-        let expected = loop {
-            let (i, site) = work.pop_front()?;
+        let ((required, expected), next) = loop {
+            let (i, site, next) = work.pop_front()?;
             if i == id {
-                break site;
+                break (site, next);
             }
             if seen.insert(i) {
-                work.extend(self.ports[i].before.iter().map(|&from| (from, site)));
+                work.extend(
+                    self.ports[i]
+                        .before
+                        .iter()
+                        .map(|&from| (from, site, Some(i))),
+                );
             }
         };
+        // Only blame a callee if its own input imposed this demand.
+        // For "my n: int = id true" the constraint comes from n.
+        let callee = next
+            .filter(|&input| input == required)
+            .and_then(|input| {
+                self.calls_at
+                    .iter()
+                    .find(|(arg, param, _)| *arg == id && *param == input)
+            })
+            .and_then(|(_, _, tail)| tail.prev_sibling())
+            .filter(|node| node.kind() == K::IdentifierExpression);
         Some(Box::new(BoundFailure {
+            callee,
             expected: expected.clone(),
             expression,
             lower,
@@ -105,6 +131,10 @@ impl Graph {
             )
         {
             error.origins = Some(Box::new(TypeOrigins {
+                callee: failure.callee.as_ref().and_then(|node| {
+                    DemandSite::new(d, node, OriginKind::Expression, failure.expected.bound)
+                        .map(|s| s.render())
+                }),
                 expected: failure.expected.render(),
                 actual: actual.render(),
             }));
@@ -159,5 +189,9 @@ pub(super) fn application(
         ty: shape.required.clone(),
         ..actual.clone()
     };
-    Some(Box::new(TypeOrigins { expected, actual }))
+    Some(Box::new(TypeOrigins {
+        expected,
+        actual,
+        callee: None,
+    }))
 }

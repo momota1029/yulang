@@ -91,6 +91,7 @@ pub(super) struct Graph {
     pub direct_demands: Vec<(Id, DemandSite)>,
     demands: HashMap<Id, DemandSite>,
     expressions: HashMap<Id, Node>,
+    calls_at: Vec<(Id, Id, Node)>,
     pub failed_bound: Option<Box<origins::BoundFailure>>,
     signatures: HashMap<Id, Rc<signature::Signature>>,
     named_values: HashMap<Id, Id>,

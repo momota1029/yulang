@@ -292,3 +292,29 @@ fn both_commands_render_utf8_origins_before_the_original_diagnostic() {
         }
     }
 }
+
+#[test]
+fn a_requirement_from_the_result_is_not_attributed_to_the_callee() {
+    use yu_core::effect::nominal::syntax::Prelude;
+    let lib = Prelude::standard().unwrap();
+    for call in ["f(42)", "f 42"] {
+        let src = format!("my f(x) = if x: 1 else: 2\n{call}");
+        let origins = lib
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap()
+            .origins
+            .unwrap();
+        assert_eq!(&src[origins.expected.range], "x");
+        assert_eq!(&src[origins.actual.range], "42");
+        let callee = origins.callee.unwrap();
+        assert_eq!(callee.range.start, src.find(call).unwrap());
+        assert_eq!(&src[callee.range], "f");
+        assert_eq!(callee.ty, "bool");
+    }
+    let err = lib
+        .compile_script("my id x = x\nmy n: int = id true".into())
+        .err()
+        .unwrap();
+    assert!(err.origins.unwrap().callee.is_none());
+}

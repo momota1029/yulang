@@ -1,7 +1,7 @@
 export type RelatedDiagnostic = {
     message: string;
     origin: "type_annotation" | "expression" | "requirement";
-    role: "expected" | "actual";
+    role: "expected" | "actual" | "callee";
     ty: string;
     source?: string;
     start: number;

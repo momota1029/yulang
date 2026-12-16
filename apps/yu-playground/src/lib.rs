@@ -182,16 +182,27 @@ impl From<Diagnostic> for Problem {
     fn from(diagnostic: Diagnostic) -> Self {
         let mut related = Vec::new();
         if let Some(origins) = diagnostic.origins {
-            for (role, item) in [("expected", origins.expected), ("actual", origins.actual)] {
+            let pair = [("expected", origins.expected), ("actual", origins.actual)];
+            for (role, item) in pair
+                .into_iter()
+                .chain(origins.callee.map(|s| ("callee", s)))
+            {
                 // Keep Y2's origin codes and English wire messages. The UI
                 // can translate them using role and ty without parsing prose.
                 let kind = item.kind.as_str();
                 related.push(Related {
-                    message: format!(
-                        "{role} type comes from this {}: {}",
-                        kind.replace('-', " "),
-                        item.ty
-                    ),
+                    message: if role == "callee" {
+                        format!(
+                            "this callee requires an argument compatible with `{}`",
+                            item.ty
+                        )
+                    } else {
+                        format!(
+                            "{role} type comes from this {}: {}",
+                            kind.replace('-', " "),
+                            item.ty
+                        )
+                    },
                     origin: kind.replace('-', "_"),
                     role,
                     ty: item.ty,

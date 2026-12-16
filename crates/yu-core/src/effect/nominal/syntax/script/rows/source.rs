@@ -1633,8 +1633,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
         result
     }
 
-    fn argument(&mut self, f: Id, node: &Node, now: Id) -> Option<Id> {
-        self.application(f, now, |source, row| source.actual(node, row))
+    fn argument(&mut self, f: Id, tail: &Node, now: Id) -> Option<Id> {
+        let node = single(tail).ok()?;
+        let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
+        let result = self.g.call(f, value, row, now);
+        self.g.call_site(f, value, tail);
+        Some(result)
     }
 
     fn application(
@@ -2052,7 +2056,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = self.g.literal(Bound::RANGE);
                 }
                 K::MlArgument | K::ColonApplicationTail => {
-                    f = self.argument(f, &single(&arg).ok()?, now)?;
+                    f = self.argument(f, &arg, now)?;
                 }
                 K::CallTail if arg.first_child().is_none() => {
                     let x = self.g.literal(Bound::UNIT);

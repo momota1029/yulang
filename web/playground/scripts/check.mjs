@@ -289,6 +289,11 @@ assert.deepEqual(
         ["actual", "expression", "bool", "true"],
     ],
 );
+const call = "my f(x) = if x: 1 else: 2\nf(42)";
+assert.deepEqual(
+    run(call).error.related.map(({role, start, end}) => [role, call.slice(start, end)]),
+    [["expected", "x"], ["actual", "42"], ["callee", "f"]],
+);
 const listen = read("../../../examples/10_effect_handler.yu").toString();
 const log = run(listen);
 assert.equal(log.error, null);

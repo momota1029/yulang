@@ -74,6 +74,8 @@ pub struct Diagnostic {
 pub struct TypeOrigins {
     pub expected: TypeOrigin,
     pub actual: TypeOrigin,
+    /// The callee whose parameter directly imposed this requirement.
+    pub callee: Option<TypeOrigin>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
