@@ -53,6 +53,7 @@ pub(super) enum Param {
         node: Node,
         optional_record: bool,
         computation: bool,
+        binds_only: std::cell::OnceCell<bool>,
     },
 }
 
@@ -90,6 +91,7 @@ impl Param {
             node,
             optional_record,
             computation,
+            binds_only: Default::default(),
         }
     }
 }

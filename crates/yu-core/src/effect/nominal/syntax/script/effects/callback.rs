@@ -507,6 +507,21 @@ enum Endpoint {
     Enum(usize),
 }
 
+// Only declaration facts belong here. Handlers, crossed boundaries and
+// argument checks are installed separately at every invocation.
+#[derive(Clone)]
+pub(in super::super) struct Parameter {
+    name: String,
+    mode: ParameterMode,
+}
+
+#[derive(Clone)]
+enum ParameterMode {
+    Plain,
+    Computation(Node),
+    Function(Option<Endpoint>, Option<Endpoint>, Mask),
+}
+
 struct Signature {
     input: Option<Endpoint>,
     output: Option<Endpoint>,
@@ -573,57 +588,76 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<()> {
+        let plan = if let Some(plan) = self.parameters.get(pat) {
+            plan.clone()
+        } else {
+            let Some(plan) = self.prepare_parameter(pat)? else {
+                let arg = self.hidden_callback(origin, arg);
+                return self.bind_argument(env, pat, arg, site);
+            };
+            self.parameters.insert(pat.clone(), plan.clone());
+            plan
+        };
+        let value = match plan.mode {
+            ParameterMode::Computation(ann) => self.bind_computation(&ann, arg, site)?,
+            ParameterMode::Plain => self.hidden_callback(origin, arg),
+            ParameterMode::Function(input, output, grant) => match arg {
+                Data::Handler(spec, mut bound)
+                    if spec.parameters.unary()
+                        && spec.queue.is_none()
+                        && input.is_none()
+                        && output.is_none() =>
+                {
+                    Bound::protect_arms(&mut bound, origin, grant);
+                    Data::Handler(spec, bound)
+                }
+                arg if arg.callable() => {
+                    let mut f =
+                        Callback::cross(origin, arg, grant.clone(), &mut self.effects.crossings);
+                    f.window.annotation = Some(grant);
+                    f.checks.push((input, output));
+                    Data::Callback(Rc::new(f))
+                }
+                value => return Err(value.incompatible(site, "function")),
+            },
+        };
+        if plan.name != "_" {
+            env.insert(plan.name, value);
+        }
+        Ok(())
+    }
+
+    fn prepare_parameter(&self, pat: &Node) -> Check<Option<Parameter>> {
+        if let Ok(id) = one(pat, K::IdentifierPattern)
+            && references::key(&id).is_none()
+        {
+            return Ok(Some(Parameter {
+                name: self.binding_name(&id)?,
+                mode: ParameterMode::Plain,
+            }));
+        }
         if let Ok([id, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation])
             && let Ok(ty) = one(&ann, K::TypeExpression)
         {
-            if rows::annotation(&ty).is_some() {
-                let value = self.bind_computation(&ann, arg, site)?;
-                let name = identifier(&id)?;
-                if name != "_" {
-                    env.insert(name, value);
-                }
-                return Ok(());
-            }
-            if let Some(arrow) = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
+            let mode = if rows::annotation(&ty).is_some() {
+                ParameterMode::Computation(ann)
+            } else if let Some(arrow) = ty.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
                 let Signature {
                     input,
                     output,
                     permission,
                     ..
                 } = self.callback_signature(&ty, arrow, None)?;
-                let value = match arg {
-                    Data::Handler(spec, mut bound)
-                        if spec.parameters.unary()
-                            && spec.queue.is_none()
-                            && input.is_none()
-                            && output.is_none() =>
-                    {
-                        Bound::protect_arms(&mut bound, origin, Rc::new(permission));
-                        Data::Handler(spec, bound)
-                    }
-                    arg if arg.callable() => {
-                        let grant = Rc::new(permission);
-                        let mut f = Callback::cross(
-                            origin,
-                            arg,
-                            grant.clone(),
-                            &mut self.effects.crossings,
-                        );
-                        f.window.annotation = Some(grant);
-                        f.checks.push((input, output));
-                        Data::Callback(Rc::new(f))
-                    }
-                    value => return Err(value.incompatible(site, "function")),
-                };
-                let name = identifier(&id)?;
-                if name != "_" {
-                    env.insert(name, value);
-                }
-                return Ok(());
-            }
+                ParameterMode::Function(input, output, Rc::new(permission))
+            } else {
+                return Ok(None);
+            };
+            return Ok(Some(Parameter {
+                name: identifier(&id)?,
+                mode,
+            }));
         }
-        let arg = self.hidden_callback(origin, arg);
-        self.bind_argument(env, pat, arg, site)
+        Ok(None)
     }
 
     fn callback_signature(
@@ -907,9 +941,12 @@ impl Driver<'_> {
             }
         }
         let env = scope.body;
-        let mut caller = Env::default();
-        caller.inherit(env);
-        caller.visible = f.window.origin.clone();
+        let mut caller = Env {
+            loop_label: env.loop_label,
+            condition: env.condition,
+            visible: f.window.origin.clone(),
+            ..Env::default()
+        };
         caller.visible.expose(&env.visible, &f.window.mask);
         let mut result = self.supply_in(
             apply::CallScope {

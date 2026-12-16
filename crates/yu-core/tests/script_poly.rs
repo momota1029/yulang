@@ -247,3 +247,16 @@ fn changing_value_instances_keep_the_recursive_effect_row() {
         }
     }
 }
+
+#[test]
+fn repeated_callback_parameter_uses_each_callers_handler() {
+    let src = r#"act ask:
+    our get: () -> int
+my invoke (f: () -> [_] int) = f()
+my first () = catch invoke (\_ -> ask::get()):
+    ask::get(), k -> k 10
+my second () = catch invoke (\_ -> ask::get()):
+    ask::get(), k -> k 32
+(first(), second(), first())"#;
+    assert_eq!(run(src).0, ["(10, 32, 10)"]);
+}

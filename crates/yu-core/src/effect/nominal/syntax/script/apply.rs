@@ -798,6 +798,7 @@ impl Domain {
                 node,
                 optional_record,
                 computation,
+                ..
             } => Self {
                 optional_record: *optional_record,
                 computation: if *computation {

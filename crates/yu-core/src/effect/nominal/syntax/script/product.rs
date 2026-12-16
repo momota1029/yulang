@@ -471,6 +471,20 @@ impl Driver<'_> {
         self.bind_pattern(env, pat, arg, site, true)
     }
 
+    pub(super) fn binding_name(&self, first: &Node) -> Check<String> {
+        let name = identifier(first)?;
+        if matches!(name.as_str(), "true" | "false")
+            || self
+                .lib
+                .exports
+                .resolve(first, None)?
+                .is_some_and(|key| self.lib.exports.layout(key.owner).1[key.tag].is_none())
+        {
+            return Err(unsupported(first));
+        }
+        Ok(name)
+    }
+
     fn bind_pattern(
         &mut self,
         env: &mut Env,
@@ -523,16 +537,7 @@ impl Driver<'_> {
                     env.insert(name, arg);
                     return Ok(());
                 }
-                let name = identifier(&first)?;
-                if matches!(name.as_str(), "true" | "false")
-                    || self
-                        .lib
-                        .exports
-                        .resolve(&first, None)?
-                        .is_some_and(|key| self.lib.exports.layout(key.owner).1[key.tag].is_none())
-                {
-                    return Err(unsupported(&first));
-                }
+                let name = self.binding_name(&first)?;
                 if name != "_" {
                     env.insert(name, arg);
                 }

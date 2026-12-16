@@ -27,29 +27,25 @@ impl Driver<'_> {
         let at = link.at(position?);
         let pattern = single(&item.first_child()?).ok()?;
         let binder = single(&pattern).ok()?;
-        if binder.kind() != K::IdentifierPattern
-            || !tokens(&binder).map(|t| t.kind()).eq([K::Identifier])
-        {
+        if binder.kind() != K::IdentifierPattern {
             return None;
         }
-        let name = identifier(&binder).ok()?;
+        let name = plain_identifier(&binder)?;
         if name == "_" {
             return None;
         }
 
         let input = |node: &Node, callee: bool| {
-            if node.kind() != K::IdentifierExpression
-                || !tokens(node).map(|t| t.kind()).eq([K::Identifier])
+            if node.kind() != K::IdentifierExpression {
+                return None;
+            }
+            let id = plain_identifier(node)?;
+            if matches!(id, "true" | "false")
+                || link.local_structure(position, id, node).ok()?.is_some()
             {
                 return None;
             }
-            let id = identifier(node).ok()?;
-            if matches!(id.as_str(), "true" | "false")
-                || link.local_structure(position, &id, node).ok()?.is_some()
-            {
-                return None;
-            }
-            let (value, key) = self.global_entry(position, &id, node).ok()??;
+            let (value, key) = self.global_entry(position, id, node).ok()??;
             match value {
                 Data::Function(_) => {}
                 Data::Restricted(group, _)
@@ -62,9 +58,11 @@ impl Driver<'_> {
                 .or_else(|| self.stored.binding(value))
                 .or_else(|| value.row_definition()?.inferred.get())?;
             (s.stored.is_none() && s.captures.is_none() && s.arithmetic.is_empty())
-                .then(|| Identity(s.clone()))
+                .then(|| (Identity(s.clone()), value))
         };
-        let mut ids = vec![input(&head, true)?];
+        let (callee, value) = input(&head, true)?;
+        let prefix = self.remaining_prefix(value)?;
+        let mut ids = vec![callee];
         for part in std::iter::once(first).chain(parts) {
             if part.kind() != K::MlArgument {
                 return None;
@@ -73,10 +71,13 @@ impl Driver<'_> {
             if arg.kind() == K::OperatorChain {
                 arg = single(&arg).ok()?;
             }
-            ids.push(input(&arg, false)?);
+            ids.push(input(&arg, false)?.0);
         }
-        (self.application_mode(&Env::at(position), root) == Instantiation::Fresh)
-            .then(|| (at.binding_key(&name), Prefix(ids)))
+        // Each ML argument above is a single global function value. This
+        // is Values::apply with no captured computations or named arguments.
+        let mode = prefix.application(ids.len() - 1, true);
+        debug_assert_eq!(mode, self.application_mode(&Env::at(position), root));
+        (mode == Instantiation::Fresh).then(|| (at.binding_key(name), Prefix(ids)))
     }
 }
 

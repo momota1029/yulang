@@ -8,6 +8,21 @@ use super::super::{
 use super::*;
 use product::Rendering;
 
+// The head may be a module or a constructor. Keep the spelling borrowed
+// until a path, a constructed value or a diagnostic needs its own copy.
+fn application_name(node: &Node) -> Check<Option<std::borrow::Cow<'_, str>>> {
+    if let Some(name) = plain_identifier(node) {
+        return Ok(Some(std::borrow::Cow::Borrowed(name)));
+    }
+    if tokens(node)
+        .next()
+        .is_some_and(|t| t.kind() == K::Identifier)
+    {
+        return identifier(node).map(|s| Some(std::borrow::Cow::Owned(s)));
+    }
+    Ok(None)
+}
+
 // §4.2. The last tail annotates the entire operator chain. Keep its
 // operand intact for both constraint generation and value conversion.
 pub(super) fn take_ascription(nodes: &mut Vec<Node>) -> Check<Option<Node>> {
@@ -125,33 +140,39 @@ impl Driver<'_> {
                 {
                     return Ok(k.clone());
                 }
-                if let Some(name) = labels::name(n) {
-                    return self.lookup(env, &name, n);
-                }
-                if let Some(t) = tokens(n).next()
-                    && t.kind() == K::SigilIdentifier
-                {
-                    if let Some(name) = references::key(n) {
+                let owned;
+                let name = if let Some(name) = plain_identifier(n) {
+                    name
+                } else {
+                    if let Some(name) = labels::name(n) {
                         return self.lookup(env, &name, n);
                     }
-                    let v = self.lookup(env, t.text(), n)?;
-                    return self.read_reference(env, &v, n);
-                }
-                let name = identifier(n)?;
-                if tokens(n).count() != 1 {
-                    return Err(unsupported(n));
-                }
-                match name.as_str() {
+                    if let Some(t) = tokens(n).next()
+                        && t.kind() == K::SigilIdentifier
+                    {
+                        if let Some(name) = references::key(n) {
+                            return self.lookup(env, &name, n);
+                        }
+                        let v = self.lookup(env, t.text(), n)?;
+                        return self.read_reference(env, &v, n);
+                    }
+                    owned = identifier(n)?;
+                    if tokens(n).count() != 1 {
+                        return Err(unsupported(n));
+                    }
+                    owned.as_str()
+                };
+                match name {
                     "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
                     "ok" | "err" => {
-                        if let Some(x) = self.lookup_value(env, &name, n)? {
+                        if let Some(x) = self.lookup_value(env, name, n)? {
                             return self.force_argument(env, x);
                         }
                         let resolved = self.types.resolve(n, None)?;
                         if !resolved
                             .is_some_and(|key| self.types.owner("result") == Some(key.owner))
                         {
-                            return Err(error(n, Cause::Unknown(name)));
+                            return Err(error(n, Cause::Unknown(name.to_owned())));
                         }
                         Ok(Data::Symbol(
                             if name == "ok" {
@@ -163,22 +184,22 @@ impl Driver<'_> {
                         ))
                     }
                     _ => {
-                        if env.get(&name).is_none()
+                        if env.get(name).is_none()
                             && let Some(link) = self.link
-                            && let Some(owner) = link.local_structure(env.position, &name, n)?
+                            && let Some(owner) = link.local_structure(env.position, name, n)?
                         {
                             return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
                         }
-                        if let Some(value) = self.lookup_value(env, &name, n)? {
+                        if let Some(value) = self.lookup_value(env, name, n)? {
                             return self.force_argument(env, value);
                         }
-                        if self.shapes.get(&name).is_some_and(|s| s.ordered.is_empty()) {
-                            return self.construct_shape(env, name, &mut &[][..], n);
+                        if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
+                            return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
                         }
                         let key = self
                             .types
                             .resolve(n, None)?
-                            .ok_or_else(|| error(n, Cause::Unknown(name)))?;
+                            .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
                         Ok(Data::Symbol(Tag::Enum(key), None))
                     }
                 }
@@ -655,13 +676,11 @@ impl Driver<'_> {
             self.construct_variant(env, tag, &mut args.as_slice(), site)?
         } else if first.kind() == K::IdentifierExpression
             && !rest.is_empty()
-            && tokens(first)
-                .next()
-                .is_some_and(|t| t.kind() == K::Identifier)
+            && let Some(head) = application_name(first)?
         {
-            let name = identifier(first)?;
+            let name = head.as_ref();
             if rest[0].kind() == K::PathTail
-                && let Some(at) = self.module_path(env.position, &name, first)
+                && let Some(at) = self.module_path(env.position, name, first)
             {
                 let n = rest.iter().take_while(|t| t.kind() == K::PathTail).count();
                 let key = at.path(first, &rest[..n])?;
@@ -669,20 +688,20 @@ impl Driver<'_> {
                 if let Some(owner) = at.link.structure(&key) {
                     self.construct_shape(env, owner.to_owned(), &mut rest, site)?
                 } else {
-                    self.linked_value(&key)
-                        .cloned()
-                        .ok_or_else(|| error(first, Cause::BeforeInitialization(name)))?
+                    self.linked_value(&key).cloned().ok_or_else(|| {
+                        error(first, Cause::BeforeInitialization(head.into_owned()))
+                    })?
                 }
             } else if rest[0].kind() == K::PathTail {
-                self.qualified_head(env, first, name, &mut rest, site)?
-            } else if env.get(&name).is_none()
+                self.qualified_head(env, first, head.into_owned(), &mut rest, site)?
+            } else if env.get(name).is_none()
                 && let Some(link) = self.link
-                && let Some(owner) = link.local_structure(env.position, &name, first)?
+                && let Some(owner) = link.local_structure(env.position, name, first)?
             {
                 self.construct_shape(env, owner.to_owned(), &mut rest, site)?
-            } else if let Some(mark) = self.lib.escapes.handlers.get(&name)
-                && env.get(&name).is_none()
-                && self.lookup_global(env, &name, first)?.is_none()
+            } else if let Some(mark) = self.lib.escapes.handlers.get(name)
+                && env.get(name).is_none()
+                && self.lookup_global(env, name, first)?.is_none()
                 && matches!(
                     rest[0].kind(),
                     K::MlArgument | K::CallTail | K::ColonApplicationTail
@@ -693,17 +712,17 @@ impl Driver<'_> {
                 self.sub(env, mark.clone(), binder, &body)?
             } else if name == "ref"
                 && self.lib.standard_entry
-                && !self.shapes.contains_key(&name)
-                && env.get(&name).is_none()
-                && self.lookup_global(env, &name, first)?.is_none()
+                && !self.shapes.contains_key(name)
+                && env.get(name).is_none()
+                && self.lookup_global(env, name, first)?.is_none()
             {
                 let record = self.argument(env, &mut rest, site)?;
                 references::from_record(record, site)?
-            } else if self.shapes.contains_key(&name)
-                && env.get(&name).is_none()
-                && self.lookup_global(env, &name, first)?.is_none()
+            } else if self.shapes.contains_key(name)
+                && env.get(name).is_none()
+                && self.lookup_global(env, name, first)?.is_none()
             {
-                self.construct_shape(env, name, &mut rest, site)?
+                self.construct_shape(env, head.into_owned(), &mut rest, site)?
             } else {
                 self.expr(env, first)?
             }

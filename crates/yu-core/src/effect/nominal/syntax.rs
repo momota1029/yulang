@@ -340,8 +340,12 @@ fn one(node: &Node, kind: K) -> Result<Node, Diagnostic> {
 }
 
 fn trivia(t: &SyntaxToken) -> bool {
+    trivia_kind(t.kind())
+}
+
+fn trivia_kind(kind: K) -> bool {
     matches!(
-        t.kind(),
+        kind,
         K::Whitespace | K::Newline | K::LineComment | K::BlockComment
     )
 }
@@ -390,9 +394,24 @@ fn label_name(n: &Node) -> Option<String> {
         .then(|| t.text().to_owned())
 }
 
+// Borrow from an immutable CST without allocating token cursors. Mutable
+// trees, sigils and operator names still use the general expression path.
+fn plain_identifier(node: &Node) -> Option<&str> {
+    let std::borrow::Cow::Borrowed(green) = node.green() else {
+        return None;
+    };
+    let mut words = green.children().filter_map(|e| e.into_token()).filter(|t| {
+        !trivia_kind(<yu_syntax::YulangLanguage as rowan::Language>::kind_from_raw(t.kind()))
+    });
+    let word = words.next()?;
+    (word.kind() == K::Identifier.into() && words.next().is_none()).then(|| word.text())
+}
+
 fn identifier(node: &Node) -> Result<String, Diagnostic> {
-    let mut names = tokens(node).filter(|t| {
-        t.kind() == K::Identifier || node.kind() == K::NullfixOperatorUse && t.kind() == K::Operator
+    let green = node.green();
+    let mut names = green.children().filter_map(|e| e.into_token()).filter(|t| {
+        t.kind() == K::Identifier.into()
+            || node.kind() == K::NullfixOperatorUse && t.kind() == K::Operator.into()
     });
     let name = names.next().ok_or_else(|| unsupported(node))?;
     if names.next().is_some() {

@@ -141,7 +141,11 @@ fn binds_only(node: &Node) -> bool {
 pub(in super::super) fn value_prefix(params: &[Param]) -> ValuePrefix {
     ValuePrefix::new(params.iter().map(|p| match p {
         Param::Unit => true,
-        Param::Pattern { node, .. } => binds_only(node),
+        Param::Pattern {
+            node,
+            binds_only: known,
+            ..
+        } => *known.get_or_init(|| binds_only(node)),
     }))
 }
 
