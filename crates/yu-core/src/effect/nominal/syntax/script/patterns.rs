@@ -2,7 +2,9 @@
 //! skips the guard, and a failing guard skips the entire body.
 use super::*;
 
-use super::super::branch::decision::pattern::{Atom, Pattern, alternatives, case_annotation};
+use super::super::branch::decision::pattern::{
+    Atom, Pattern, alternatives, case_annotation, ungroup,
+};
 use std::collections::BTreeMap;
 mod coverage;
 pub(super) use coverage::Candidates;
@@ -193,8 +195,8 @@ impl Driver<'_> {
             for arm in block.children().filter(|n| n.kind() == K::CaseArm) {
                 let Some(tuple) = arm
                     .first_child()
-                    .and_then(|p| p.first_child())
-                    .filter(|p| p.kind() == K::ParenthesizedPattern)
+                    .and_then(|p| ungroup(&p).first_child())
+                    .filter(|p| p.kind() == K::ParenthesizedPattern && product::comma(p))
                 else {
                     continue;
                 };
@@ -203,15 +205,8 @@ impl Driver<'_> {
                     // dynamic, for example err (if c: x else: y).
                     let mut parents: Vec<&Tag> = Vec::new();
                     let mut value = item;
-                    let mut pattern = part;
+                    let mut pattern = ungroup(&part);
                     loop {
-                        if let Ok(group) = one(&pattern, K::ParenthesizedPattern)
-                            && !product::comma(&group)
-                            && let Ok(inner) = one(&group, K::Pattern)
-                        {
-                            pattern = inner;
-                            continue;
-                        }
                         let Some((tag, nested)) = self.nested_constructor(&pattern)? else {
                             break;
                         };
@@ -246,7 +241,7 @@ impl Driver<'_> {
                                     break;
                                 }
                                 parents.push(actual);
-                                pattern = child.clone();
+                                pattern = ungroup(child);
                                 value = arg;
                             }
                             _ => break,
@@ -374,12 +369,7 @@ impl Driver<'_> {
     // Fresh.PatternChoice.commits. The success edge skips all remaining
     // tests. Only the chosen path can supply the values read by the guard.
     pub(super) fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
-        if let Ok(group) = one(pat, K::ParenthesizedPattern)
-            && !product::comma(&group)
-            && let Ok(inner) = one(&group, K::Pattern)
-        {
-            return self.match_pattern(env, subject, &inner);
-        }
+        let pat = &ungroup(pat);
         if let Data::Range(r) = subject
             && self.nested_constructor(pat)?.is_some()
         {

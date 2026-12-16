@@ -156,3 +156,47 @@ fn grouping_preserves_scalar_annotation_and_its_subject() {
     assert_eq!(compile(dead).err().unwrap().cause, Cause::InconsistentTypes);
     assert!(compile("case 41:\n    (value: int,) -> value\n    _ -> 0").is_err());
 }
+
+#[test]
+fn singleton_tuple_binders_project_the_element() {
+    for pattern in ["(n,)", "((n,))", "(((n,)))"] {
+        let src = format!("pub pick pair = case pair:\n    {pattern} -> n\npick (41,)");
+        let (_, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.clone().into())
+            .unwrap();
+        assert_eq!(types, [("pick".into(), Some("('a,) -> 'a".into()))]);
+        assert_eq!(run(&src).0, ["41"]);
+    }
+    assert_eq!(run("case ((41,),): ((n,),) -> n").0, ["41"]);
+    assert_eq!(run("case (41,): (n,) if n == 41 -> n, _ -> 0").0, ["41"]);
+    assert_eq!(
+        run("case (41,): (n,) as whole -> (n, whole)").0,
+        ["(41, (41,))"]
+    );
+    assert_eq!(run("case (41,): (0,) | (41,) -> 1, _ -> 0").0, ["1"]);
+    assert!(compile("case 41: (n,) -> n, _ -> 0").is_err());
+
+    let alias = "pub both pair = case pair:\n    ((n,)) as whole -> (n, whole)\nboth (41,)";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(alias.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("both".into(), Some("('a,) -> ('a, ('a,))".into()))]
+    );
+    assert_eq!(run(alias).0, ["(41, (41,))"]);
+}
+
+#[test]
+fn grouping_keeps_the_tuple_column_for_dynamic_variant_matching() {
+    let src = "pub get (active:bool) =
+    my v = if active: opt::just 41 else: opt::nil
+    case (v,):
+        ((opt::just n,)) -> n
+        _ -> 0
+get true
+get false";
+    assert_eq!(run(src).0, ["41", "0"]);
+}

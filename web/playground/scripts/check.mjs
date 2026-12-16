@@ -220,6 +220,12 @@ choose 41`);
 assert.equal(groupedCase.error, null);
 assert.deepEqual(groupedCase.types, [["choose", "int -> int"]]);
 assert.deepEqual(groupedCase.roots, ["41"]);
+const singletonCase = run(`pub pick pair = case pair:
+    ((n,)) -> n
+pick (41,)`);
+assert.equal(singletonCase.error, null);
+assert.deepEqual(singletonCase.types, [["pick", "('a,) -> 'a"]]);
+assert.deepEqual(singletonCase.roots, ["41"]);
 for (const bad of [
     String.raw`"\u{}"`,
     String.raw`"\u{D800}"`,
