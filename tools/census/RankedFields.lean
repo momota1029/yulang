@@ -1,8 +1,9 @@
 import Yulang.RankedFields
 
 /-! Compare the binders in §6's actual projection scheme with source-level
-projections. The decision below is specific to returning one argument
-unchanged, or calling one nullary callback, with no other constraints. -/
+projections, using either a name or the declaration ordinal. The
+decision below is specific to returning one argument unchanged or
+calling one nullary callback, with no other constraints. -/
 open Yulang.UnifiedInference.QualifiedExecution.RankedFields
 open Yulang.Inference
 
@@ -21,8 +22,20 @@ private def check (cli : String) (file : System.FilePath) (src : String)
   unless ok do
     throw <| IO.userError s!"{src}\nexpected {expected}, got {got.stdout}{got.stderr}"
 
+private def declarationSource (positional : Bool) (signature : String) : String :=
+  if positional then "struct poly(" ++ signature ++ ")"
+  else "struct poly { call:" ++ signature ++ " }"
+
+private def construct (positional : Bool) (body : String) : String :=
+  if positional then "poly(" ++ body ++ ")"
+  else "poly {call:" ++ body ++ "}"
+
 def main (args : List String) : IO Unit := do
-  let [cli] := args | throw <| IO.userError "expected CLI path"
+  let (cli, positional) ← match args with
+    | [cli] => pure (cli, false)
+    | [cli, "--positional"] => pure (cli, true)
+    | _ => throw <| IO.userError "expected CLI path and optional --positional"
+  let selected := if positional then "p.0" else "p.call"
   IO.println "signature,body,alias,accepted"
   IO.FS.withTempDir fun dir => do
     let file := dir / "field.yu"
@@ -36,9 +49,10 @@ def main (args : List String) : IO Unit := do
         | throw <| IO.userError "unexpected field scheme"
       let sig := name a ++ " -> " ++ name b ++ " -> " ++ name c
       for (body,id) in [("x",x),("y",y)] do
-        for callee in ["p.call", "f"] do
-          let src := "struct poly { call:" ++ sig ++ " }\nmy k x y=" ++ body ++
-            "\nmy p=poly {call:k}\nmy f=p.call\nmy i:int=" ++ callee ++
+        for callee in [selected, "f"] do
+          let src := declarationSource positional sig ++ "\nmy k x y=" ++ body ++
+            "\nmy p=" ++ construct positional "k" ++ "\nmy f=" ++ selected ++
+            "\nmy i:int=" ++ callee ++
             " 1 2\nmy s:str=" ++ callee ++ " \"a\" \"b\"\n(i,s)"
           let root := if body == "x" then "(1, \"a\")" else "(2, \"b\")"
           check cli file src (if id == z then some root else none)
@@ -53,6 +67,7 @@ def main (args : List String) : IO Unit := do
             fixed (n := 1) (Key := Nat) decl
           | throw <| IO.userError "unexpected callback scheme"
         let sig := "(() -> [" ++ name a ++ "] 'v) -> [" ++ name b ++ "] 'v"
-        let src := "struct poly { call:" ++ sig ++ " }\npub mk ()=poly {call: \\f -> f()}\n42"
+        let src := declarationSource positional sig ++ "\npub mk ()=" ++
+          construct positional "\\f -> f()" ++ "\n42"
         check cli file src (if x == y then some "42" else none)
         IO.println s!"{sig},f(),unused,{x == y}"

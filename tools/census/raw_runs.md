@@ -105,3 +105,20 @@ CLI の公開型から関数名、引数と結果が `()` であること、行�
 この検査は Rust の構文から核へ翻訳するものではない。対象は、直接構築した構造体に
 格納した unit 関数の呼び出しで、構造体の宣言も同じソースにある。一般のスキームの同値性、
 別ファイルでの可視性、複数要求、保護付きの捕捉や再開の対応は一括で検査していない。
+
+## 関数 field を取り出した別名の量化
+
+[RankedFields.lean](RankedFields.lean) は、二引数から一つを返す関数と、
+nullary callback を一度呼ぶ関数について、Lean の宣言済み field の
+スキームから受理・拒否を計算し、CLI の結果と比較する。名前付きと位置付きで
+同じ field の署名と本体を使い、直接の射影と射影の別名を区別して検査する。
+
+```sh
+(cd lean && lake build Yulang.RankedFields)
+(cd lean && lake env lean --trust=0 --run ../tools/census/RankedFields.lean "$CLI")
+(cd lean && lake env lean --trust=0 --run ../tools/census/RankedFields.lean "$CLI" --positional)
+```
+
+各方式で 36 件。成功時は結果の値まで一致し、拒否時は型の不一致を確認する。
+構造体の型引数と field の量化が混在する一般のスキームや、名前解決の対応を
+この照合だけで判定するものではない。
