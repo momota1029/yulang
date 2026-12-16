@@ -16,6 +16,7 @@ enum Domain {
 impl Graph {
     pub(in super::super) fn with_casts(d: &Driver<'_>) -> Self {
         Self {
+            evidence: d.evidence.clone(),
             casts: (!d.casts.is_empty()).then(|| {
                 Box::new(Boundaries {
                     rules: d.casts.clone(),

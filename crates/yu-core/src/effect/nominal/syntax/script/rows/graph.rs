@@ -76,6 +76,7 @@ pub(super) struct InfixCall {
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     casts: Option<Box<casts::Boundaries>>,
+    evidence: Option<Rc<Evidence>>,
     pub list_eq: Vec<Base>,
     pub shared: stored::Slots,
     shared_fields: HashMap<(Id, Field), Id>,

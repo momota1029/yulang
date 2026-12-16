@@ -88,6 +88,10 @@ impl Driver<'_> {
         Ok(())
     }
 
+    pub(super) fn plan_count(&self) -> usize {
+        self.local_plan_count() + self.display_plans.len()
+    }
+
     fn local_plan_count(&self) -> usize {
         self.local_groups.len()
             + self.call_plans.len()

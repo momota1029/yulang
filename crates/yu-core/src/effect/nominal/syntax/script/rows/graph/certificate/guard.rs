@@ -12,14 +12,14 @@ impl Graph {
         let Ty::Arrow(domain, row, out) = ty else {
             return None;
         };
-        let item = match &**out {
+        let item: &Ty = match &**out {
             Ty::Enum(head, item) if head.name.as_ref() == "opt" && self.operations.is_empty() => {
                 item
             }
             Ty::Output(..) => out,
             _ => return None,
         };
-        let Ty::Output(vars, bound) = &**item else {
+        let Ty::Output(vars, bound) = item else {
             return None;
         };
         let Ty::Input(input, Some(upper)) = **domain else {

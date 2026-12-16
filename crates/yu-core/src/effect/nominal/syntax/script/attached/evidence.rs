@@ -70,6 +70,10 @@ pub(in super::super) enum InputKey {
 }
 
 pub(in super::super) trait Inputs<T: Copy> {
+    fn cached(&self, _owner: usize, _role: u64, _key: InputKey) -> Option<Answer<T>> {
+        None
+    }
+    fn remember(&self, _owner: usize, _role: u64, _key: InputKey, _answer: &Answer<T>) {}
     fn identity(&self, input: T) -> usize;
     fn nominal(&self, input: T) -> Option<(usize, usize)>;
     fn lookup(&self, input: T, role: u64, key: InputKey) -> Result<Found<'_, T>, Selection>;
@@ -252,6 +256,12 @@ pub(in super::super) fn resolve_in<T: Copy>(
     if let Some(answer) = done.get(&goal) {
         return Ok(answer.clone());
     }
+    if let Receiver::Nullary(id) = goal.0
+        && let Some(answer) = env.cached(id, role, key)
+    {
+        done.insert(goal, answer.clone());
+        return Ok(answer);
+    }
     let rule = match env.lookup(input, role, key)? {
         Found::Given(answer) => return Ok(answer),
         Found::Rule(rule) => rule,
@@ -266,7 +276,8 @@ pub(in super::super) fn resolve_in<T: Copy>(
         let answer = root.finish(env)?;
         // Keep the single lookup path for ordinary, parameterized leaves.
         // Nullary declarations have no column to project from the caller.
-        if matches!(goal.0, Receiver::Nullary(_)) {
+        if let Receiver::Nullary(id) = goal.0 {
+            env.remember(id, role, key, &answer);
             debug_assert!(!matches!(answer.value, Some(ValueOf::Input(_))));
             done.insert(goal, answer.clone());
         }

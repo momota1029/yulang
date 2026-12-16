@@ -73,6 +73,7 @@ impl Driver<'_> {
         &mut self,
         link: &modules::Link,
         items: &[Node],
+        revision: Option<(&mut rows::Revision<'_>, &Node)>,
     ) -> Check<Headers> {
         let mut headers = Vec::with_capacity(items.len());
         let mut open = Vec::new();
@@ -118,7 +119,13 @@ impl Driver<'_> {
         methods.sort_by_key(|f| f.body.text_range().start());
         open.extend(methods);
         self.infer_impl_premises()?;
-        self.infer_rows(&mut open)?;
+        if let Some((rev, root)) = revision
+            && rev.prepare(self, root, items, &open)
+        {
+            self.infer_revision(&open, rev)?;
+        } else {
+            self.infer_rows(&mut open)?;
+        }
         Ok(headers)
     }
 

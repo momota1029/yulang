@@ -2,7 +2,7 @@
 //! scheme that uses it carries constraints on those ports across SCCs.
 //! Reopening such a scheme still freshens all its other parameters.
 mod constant;
-mod flat;
+pub(super) mod flat;
 mod partial;
 use super::*;
 pub(super) use partial::Prefix;

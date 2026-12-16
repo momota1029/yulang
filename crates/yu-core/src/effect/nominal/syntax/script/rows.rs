@@ -18,7 +18,10 @@ use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{ChainBuilder, GraphPlan, Plan, Transfer};
 mod graph;
+mod incremental;
 mod library;
+pub(super) use incremental::{Evidence, Revision};
+pub use incremental::{Incremental, InferenceStats};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
 mod nominal;
@@ -281,7 +284,7 @@ enum Ty {
     List(Id, Box<Ty>, Option<Bound>),
     Enum(Head, Box<Ty>),
     Packed(graph::Packed),
-    Arrow(Box<Ty>, ArrowRows, Box<Ty>),
+    Arrow(Arc<Ty>, ArrowRows, Arc<Ty>),
     Product(Product<Ty>, Box<Layout>),
 }
 
@@ -1005,6 +1008,23 @@ impl Driver<'_> {
     }
 
     fn solve_groups(&mut self, group: &[Rc<Definition>], schedule: &mut Schedule) -> Check<()> {
+        self.solve_with(group, schedule, None)
+    }
+
+    pub(super) fn infer_revision(
+        &mut self,
+        group: &[Rc<Definition>],
+        rev: &mut Revision<'_>,
+    ) -> Check<()> {
+        self.solve_with(group, &mut Schedule::default(), Some(rev))
+    }
+
+    fn solve_with(
+        &mut self,
+        group: &[Rc<Definition>],
+        schedule: &mut Schedule,
+        mut revision: Option<&mut Revision<'_>>,
+    ) -> Check<()> {
         if group.is_empty() {
             return Ok(());
         }
@@ -1043,9 +1063,20 @@ impl Driver<'_> {
                         f.recursive.set(true);
                     }
                 }
+                let mut pending = None;
+                if let Some(rev) = revision.as_deref_mut() {
+                    if rev.restore(&component, group, schedule, &mut pending) {
+                        continue;
+                    }
+                    schedule.observed = Some(Vec::new());
+                }
+                let before = revision.as_ref().map(|_| self.plan_count());
                 if let Some(schemes) = source::component(self, &members, schedule) {
                     for (f, s) in members.iter().zip(schemes?) {
-                        let scheme = Arc::new(s);
+                        let scheme = match revision.as_deref_mut() {
+                            Some(rev) => rev.intern(s),
+                            None => Arc::new(s),
+                        };
                         if let Some(preview) = &mut schedule.preview {
                             Rc::make_mut(preview).insert(std::ptr::from_ref(*f), scheme);
                         } else {
@@ -1053,6 +1084,14 @@ impl Driver<'_> {
                             let _ = f.inferred.set(scheme);
                         }
                     }
+                }
+                if let Some(rev) = revision.as_deref_mut()
+                    && before == Some(self.plan_count())
+                    && !schedule.changed
+                    && schedule.missing.is_none()
+                    && schedule.invalid.is_none()
+                {
+                    rev.record(pending, &component, group, schedule);
                 }
                 if let Some(e) = schedule.invalid.take() {
                     return Err(e);
@@ -1089,6 +1128,7 @@ struct Schedule {
     invalid: Option<Diagnostic>,
     missing: Option<Diagnostic>,
     waiting: bool,
+    observed: Option<Vec<usize>>,
     ids: HashMap<*const Definition, usize>,
     edges: Vec<Vec<usize>>,
     changed: bool,
@@ -1107,6 +1147,11 @@ impl Schedule {
     ) -> Option<Id> {
         if let Some(&id) = locals.get(&Rc::as_ptr(f)) {
             return Some(g.reference(id));
+        }
+        if let Some(seen) = &mut self.observed
+            && let Some(&to) = self.ids.get(&Rc::as_ptr(f))
+        {
+            seen.push(to);
         }
         let Some(s) = self.scheme(f) else {
             self.defer(owner, Rc::as_ptr(f));

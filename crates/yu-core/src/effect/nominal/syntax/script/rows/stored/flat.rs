@@ -6,14 +6,13 @@ use super::*;
 
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct Interface {
-    stages: Vec<Stage>,
+    stages: Vec<((Id, Option<Bound>), RowKey)>,
     result: (Vec<Id>, Bound),
     requirements: Vec<RequirementKey>,
 }
 
 #[derive(PartialEq, Eq, Hash)]
-struct Stage {
-    input: (Id, Option<Bound>),
+pub(in super::super) struct RowKey {
     last: Option<Last>,
     result: Vec<Emission>,
     repeated: Box<[usize]>,
@@ -42,6 +41,50 @@ struct RoleKey {
     lower: Bound,
 }
 
+impl RowKey {
+    pub(in super::super) fn read(row: &ArrowRows) -> Option<Self> {
+        let ArrowRows {
+            last,
+            replay: None,
+            arguments,
+            named_input: false,
+            result,
+            families,
+            packets,
+            repeated,
+            suffixes,
+        } = row
+        else {
+            return None;
+        };
+        if !arguments.is_empty()
+            || !families.is_empty()
+            || !packets.is_empty()
+            || !suffixes.is_empty()
+        {
+            return None;
+        }
+        // Complex plans can share large suffixes. Do not expand them
+        // to form a key, even if they happen to have equal outputs.
+        let result = result
+            .iter()
+            .map(|atom| match atom {
+                Atom::Op(op, None) => Some(Emission::Concrete(op.clone())),
+                Atom::Return(i, how, removed, None) => {
+                    Some(Emission::Variable(*i, *how, removed.clone()))
+                }
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+
+        Some(Self {
+            last: *last,
+            result,
+            repeated: repeated.clone(),
+        })
+    }
+}
+
 impl Interface {
     pub(super) fn read(s: &Scheme) -> Option<Self> {
         if s.stored.is_some()
@@ -64,45 +107,7 @@ impl Interface {
             let Ty::Input(id, bound) = **arg else {
                 return None;
             };
-            let ArrowRows {
-                last,
-                replay: None,
-                arguments,
-                named_input: false,
-                result,
-                families,
-                packets,
-                repeated,
-                suffixes,
-            } = row
-            else {
-                return None;
-            };
-            if !arguments.is_empty()
-                || !families.is_empty()
-                || !packets.is_empty()
-                || !suffixes.is_empty()
-            {
-                return None;
-            }
-            // Complex plans can share large suffixes. Do not expand them
-            // to form a key, even if they happen to have equal outputs.
-            let result = result
-                .iter()
-                .map(|atom| match atom {
-                    Atom::Op(op, None) => Some(Emission::Concrete(op.clone())),
-                    Atom::Return(i, how, removed, None) => {
-                        Some(Emission::Variable(*i, *how, removed.clone()))
-                    }
-                    _ => None,
-                })
-                .collect::<Option<_>>()?;
-            stages.push(Stage {
-                input: (id, bound),
-                last: *last,
-                result,
-                repeated: repeated.clone(),
-            });
+            stages.push(((id, bound), RowKey::read(row)?));
             ty = rest;
         }
         let Ty::Output(ids, lower) = ty else {

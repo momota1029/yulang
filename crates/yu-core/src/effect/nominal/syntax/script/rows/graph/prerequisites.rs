@@ -298,6 +298,14 @@ impl Graph {
 }
 
 impl Inputs<Id> for Graph {
+    fn cached(&self, owner: usize, role: u64, key: InputKey) -> Option<Answer<Id>> {
+        self.evidence.as_ref()?.get(owner, role, key)
+    }
+    fn remember(&self, owner: usize, role: u64, key: InputKey, answer: &Answer<Id>) {
+        if let Some(cache) = &self.evidence {
+            cache.insert(owner, role, key, answer);
+        }
+    }
     fn identity(&self, input: Id) -> usize {
         input
     }

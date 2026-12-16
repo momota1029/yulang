@@ -46,7 +46,7 @@ mod references;
 mod registers;
 mod rows;
 pub(super) use rows::LibrarySchemes;
-pub use rows::{Activation, Scheme};
+pub use rows::{Activation, Incremental, InferenceStats, Scheme};
 mod rule;
 mod test_runner;
 pub use test_runner::{TestBinding, TestSuite};
@@ -222,7 +222,7 @@ impl Prelude {
         file: Option<&std::path::Path>,
         test: bool,
     ) -> Result<Script, Diagnostic> {
-        self.compile_reporting(text, file, test, None, None)
+        self.compile_reporting(text, file, test, None, None, None)
     }
 
     /// Render available public types from the same compilation as the image.
@@ -236,7 +236,7 @@ impl Prelude {
         file: Option<&std::path::Path>,
     ) -> Result<(Script, Types), Diagnostic> {
         let mut report = Vec::new();
-        let script = self.compile_reporting(text, file, false, Some(&mut report), None)?;
+        let script = self.compile_reporting(text, file, false, Some(&mut report), None, None)?;
         Ok((script, report))
     }
 
@@ -247,6 +247,7 @@ impl Prelude {
         test: bool,
         report: Option<&mut Types>,
         mut tests: Option<&mut test_runner::Plan>,
+        revision: Option<&mut rows::Revision<'_>>,
     ) -> Result<Script, Diagnostic> {
         let super::surface::Surface {
             root,
@@ -452,7 +453,10 @@ impl Prelude {
         let mut public = Vec::new();
         let mut external = std::collections::HashSet::new();
         let mut aliases = scope.public_aliases(&mut external).into_iter().peekable();
-        let mut headers = d.linked_headers(scope, &statements)?;
+        let revision = revision.filter(|_| {
+            link.is_none() && !testing && !flow && !files && !net && !config && !time && !test
+        });
+        let mut headers = d.linked_headers(scope, &statements, revision.map(|r| (r, &root)))?;
         let mut cast_headers = cast_headers.into_iter();
         let mut deferred = Vec::new();
         let mut initialized = false;
@@ -730,6 +734,7 @@ struct Driver<'a> {
     method_plans: HashMap<Node, usize>,
     display_plans: std::collections::HashSet<Node>,
     keyed_plans: std::collections::HashSet<Node>,
+    evidence: Option<Rc<rows::Evidence>>,
     shapes: HashMap<String, Rc<attached::Shape>>,
     attached: attached::Catalog,
     methods: HashMap<(String, String), Rc<bindings::Definition>>,

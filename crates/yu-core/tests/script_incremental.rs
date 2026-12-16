@@ -1,0 +1,270 @@
+#![cfg(feature = "syntax")]
+use std::sync::Arc;
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{Incremental, Types},
+};
+
+fn compare(session: &mut Incremental, s: &str) -> (Types, String) {
+    let src: Arc<str> = s.into();
+    let (script, types) = session
+        .inspect_script(src.clone())
+        .unwrap_or_else(|e| panic!("{s}\n{e:?}"));
+    let (batch, expected) = Prelude::standard().unwrap().inspect_script(src).unwrap();
+    assert_eq!(types, expected, "{s}");
+    let mut a = Vec::new();
+    let mut b = Vec::new();
+    assert_eq!(
+        script.run(&mut a, 256).unwrap(),
+        batch.run(&mut b, 256).unwrap()
+    );
+    assert_eq!(a, b);
+    (types, String::from_utf8(a).unwrap())
+}
+
+#[test]
+fn identical_interfaces_share_storage_across_names_and_edits() {
+    let mut session = Incremental::default();
+    let (initial, _) = session
+        .inspect_script("our a x = x\nour b y = y".into())
+        .unwrap();
+    let first = initial.schemes();
+    assert_eq!(first.len(), 2);
+    assert!(Arc::ptr_eq(&first[0].1, &first[1].1));
+    let (edited, _) = session
+        .inspect_script("our a x = true\nour b y = y".into())
+        .unwrap();
+    let second = edited.schemes();
+    assert!(!Arc::ptr_eq(&first[0].1, &second[0].1));
+    assert!(Arc::ptr_eq(&first[1].1, &second[1].1));
+}
+
+#[test]
+fn source_edits() {
+    let mut session = Incremental::default();
+    for (value, counts) in [
+        ("1", (3, 0)),
+        ("2", (1, 2)),
+        ("false", (2, 1)),
+        ("false", (0, 3)),
+    ] {
+        let s = format!(
+            "our leaf x = {value}\nour forward x = leaf x\nour other x = x\nsay (forward 0)"
+        );
+        let (_, out) = compare(&mut session, &s);
+        assert_eq!(out, format!("{value}\n"));
+        let stats = session.stats();
+        assert_eq!((stats.solved, stats.reused), counts);
+        if value == "2" {
+            assert!(stats.shared_schemes > 0 && stats.shared_nodes > 0);
+        }
+    }
+}
+
+#[test]
+fn insertion_before_the_group_preserves_results() {
+    let mut session = Incremental::default();
+    let src = "our id x = x\nour use_id x = id x\nsay (use_id 7)";
+    compare(&mut session, src);
+    let shifted = format!("\n\n{src}");
+    assert_eq!(compare(&mut session, &shifted).1, "7\n");
+    assert_eq!(session.stats().reused, 2);
+    let inserted = format!("our extra y = false\n{src}");
+    assert_eq!(compare(&mut session, &inserted).1, "7\n");
+    assert_eq!(session.stats().reused, 0);
+    // Some names also participate in the prelude's control syntax.
+    // A fallback must observe the edit too, independent of reuse counts.
+    let other = "our base x = x\nour next x = base x\nsay (next 7)";
+    compare(&mut session, other);
+    assert_eq!(compare(&mut session, &format!("\n\n{other}")).1, "7\n");
+}
+
+#[test]
+fn cycles() {
+    let mut session = Incremental::default();
+    for (s, counts) in [
+        "our a x = b x\nour b x = a x\nour c x = x",
+        "our a x = b x\nour b x = a x\nour c x = 7",
+        "our a x = b x\nour b x = x\nour c x = 7",
+    ]
+    .into_iter()
+    .zip([(2, 0), (1, 1), (2, 1)])
+    {
+        compare(&mut session, s);
+        let stats = session.stats();
+        assert_eq!((stats.solved, stats.reused), counts);
+    }
+}
+
+#[test]
+fn invalid_revision_does_not_replace_the_last_good_one() {
+    let mut session = Incremental::default();
+    let good = "our id x = x\nour use_id x = id x\nsay (use_id 5)";
+    compare(&mut session, good);
+    for bad in [
+        good.replace("id x = x", "id x = true")
+            .replace("use_id 5", "use_id 5 + 1"),
+        good.replace("id x = x", "id x = unknown_name"),
+        good.replace("id x = x", "id x = ("),
+        format!("\n\n\n{}", good.replace("use_id 5", "use_id 5 + true")),
+    ] {
+        let actual = session
+            .inspect_script(bad.clone().into())
+            .err()
+            .unwrap_or_else(|| panic!("{bad}"));
+        let batch = Prelude::standard()
+            .unwrap()
+            .inspect_script(bad.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(format!("{actual:?}"), format!("{batch:?}"));
+    }
+    compare(&mut session, &good.replace("5", "6"));
+    assert_eq!(session.stats().reused, 2);
+}
+
+#[test]
+fn changing_a_declaration_rechecks_dictionary_selection() {
+    let mut session = Incremental::default();
+    let src = r#"role Pick 'p 'k:
+    type value
+    our p.pick: 'k -> value
+struct obj { n:int }
+impl Pick obj int:
+    type value = int
+    our p.pick k = p.n
+our run x = (obj {n:x,}).pick 2
+say (run 3)"#;
+    assert_eq!(compare(&mut session, src).1, "3\n");
+    assert_eq!(session.stats().reused_dictionaries, 0);
+    assert_eq!(
+        compare(&mut session, &src.replace("run 3", "run 4")).1,
+        "4\n"
+    );
+    assert!(session.stats().reused_dictionaries > 0);
+    let duplicate = src.replace(
+        "our run x",
+        "impl Pick obj int:\n    type value = int\n    our p.pick k = 5\nour run x",
+    );
+    let err = session
+        .inspect_script(duplicate.clone().into())
+        .err()
+        .unwrap();
+    let fresh = Prelude::standard()
+        .unwrap()
+        .inspect_script(duplicate.into())
+        .err()
+        .unwrap();
+    assert_eq!(format!("{err:?}"), format!("{fresh:?}"));
+    assert_eq!(session.stats().reused_dictionaries, 0);
+    let changed = src
+        .replace("value = int", "value = bool")
+        .replace("= p.n", "= false");
+    assert_eq!(compare(&mut session, &changed).1, "false\n");
+    assert_eq!(session.stats().reused_dictionaries, 0);
+}
+
+#[test]
+fn changing_effects_reaches_callers() {
+    let mut session = Incremental::default();
+    let src = "our leaf x = x\nour pipe x = leaf x\nsay (pipe 1)";
+    let (pure, _) = compare(&mut session, src);
+    let (effectful, out) = compare(
+        &mut session,
+        &src.replace("leaf x = x", "leaf x = { say 9; x }"),
+    );
+    assert_ne!(pure, effectful);
+    assert_eq!(out, "9\n1\n");
+    assert_eq!(session.stats().reused, 0);
+}
+
+#[test]
+fn weak_bindings_require_a_new_graph() {
+    let mut session = Incremental::default();
+    let src = "my id x = x\nmy p = id id\nour f x = p x\nsay (f 1)";
+    compare(&mut session, src);
+    compare(&mut session, &src.replace("f 1", "f true"));
+    assert_eq!(session.stats().cached, 0);
+}
+
+// One warm-up, then three alternating pairs at a fixed fan-out. Include
+// parsing, public type projection and code generation, exclude VM time.
+#[test]
+#[ignore = "paired edit measurement"]
+fn paired_edits() {
+    use std::{fmt::Write, time::Instant};
+    let mut src = String::from("our leaf x = 1\n");
+    for i in 0..1023 {
+        writeln!(src, "our f{i} x = leaf x").unwrap();
+    }
+    src.push_str("say (f1022 0)");
+    let sources: [Arc<str>; 2] = [src.clone().into(), src.replacen(" = 1", " = 2", 1).into()];
+    let lib = Prelude::standard().unwrap();
+    let mut session = Incremental::default();
+    for i in 0..4 {
+        let src = &sources[i % 2];
+        let batch = || {
+            let start = Instant::now();
+            let image = lib.inspect_script(src.clone()).unwrap();
+            (start.elapsed(), image)
+        };
+        let mut edit = || {
+            let start = Instant::now();
+            let image = session.inspect_script(src.clone()).unwrap();
+            (start.elapsed(), image)
+        };
+        let ((b, (bimage, bt)), (e, (eimage, et))) = if i % 2 == 0 {
+            (batch(), edit())
+        } else {
+            let edited = edit();
+            (batch(), edited)
+        };
+        assert_eq!(bt, et);
+        assert_eq!(bt.len(), 1024);
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        assert_eq!(
+            bimage.run(&mut x, 256).unwrap(),
+            eimage.run(&mut y, 256).unwrap()
+        );
+        assert_eq!(x, y);
+        assert_eq!(y, format!("{}\n", i % 2 + 1).as_bytes());
+        if i > 0 {
+            assert_eq!(session.stats().reused, 1023);
+        }
+        println!(
+            "pair {i} batch_us={} edit_us={} {:?}",
+            b.as_micros(),
+            e.as_micros(),
+            session.stats()
+        );
+    }
+}
+
+#[test]
+fn document_changes_reuse_dictionaries_but_render_fresh_text() {
+    let mut session = Incremental::default();
+    let src = include_str!("../../../notes/verification/2026-12-16-type-sharing/quotation.yu");
+    let (_, before) = compare(&mut session, src);
+    assert_eq!(session.stats().reused_dictionaries, 0);
+    let (_, after) = compare(&mut session, &src.replace("前", "冒頭"));
+    assert_eq!(after, before.replace("前", "冒頭"));
+    assert!(
+        session.stats().reused_dictionaries > 0,
+        "{:?}",
+        session.stats()
+    );
+}
+
+#[test]
+fn body_edit_can_change_dependencies_without_changing_the_header() {
+    let mut session = Incremental::default();
+    let src = "our choose x = one x\nour one x = 1\nour two x = false\nour dependent x = choose x\nsay (dependent 0)";
+    compare(&mut session, src);
+    let switched = src.replacen("one x", "two x", 1);
+    let (_, out) = compare(&mut session, &switched);
+    assert_eq!(out, "false\n");
+    assert_eq!(session.stats().reused, 2);
+    let (_, out) = compare(&mut session, &switched.replace("false", "true"));
+    assert_eq!(out, "true\n");
+    assert_eq!(session.stats().reused, 3);
+}

@@ -1,0 +1,253 @@
+//! One successful revision per editor. Only the top-level, finalized
+//! component pass participates. Rebuild code, names and runtime state on
+//! every edit. See QualifiedExecution.Incremental.update_exact.
+use super::*;
+use rowan::GreenNode;
+mod evidence;
+mod pool;
+pub(in super::super) use evidence::Evidence;
+
+/// A single standard-prelude document, in memory. Dropping this value
+/// releases its snapshot. Errors never publish a partial revision.
+#[derive(Default)]
+pub struct Incremental {
+    previous: Snapshot,
+    pool: pool::Pool,
+    stats: InferenceStats,
+}
+
+/// Counters for the last request. SCC counts cover only the tracked
+/// final pass. Fallback compilation has no tracked SCCs.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct InferenceStats {
+    pub solved: usize,
+    pub reused: usize,
+    pub shared_nodes: usize,
+    pub shared_schemes: usize,
+    pub cached: usize,
+    /// Distinct closed answers carried across an edit and used again.
+    pub reused_dictionaries: usize,
+}
+
+impl Incremental {
+    pub fn stats(&self) -> InferenceStats {
+        self.stats
+    }
+
+    pub fn inspect_script(&mut self, text: Arc<str>) -> Result<(Script, Types), Diagnostic> {
+        let mut types = Vec::new();
+        let mut revision = Revision {
+            old: &self.previous,
+            next: Snapshot::default(),
+            pool: &mut self.pool,
+            stats: InferenceStats::default(),
+            compatible: false,
+            recordable: false,
+        };
+        let result = Prelude::standard()?.compile_reporting(
+            text,
+            None,
+            false,
+            Some(&mut types),
+            None,
+            Some(&mut revision),
+        );
+        self.stats = revision.stats;
+        self.stats.reused_dictionaries = revision.next.evidence.finish();
+        if result.is_ok() {
+            self.previous = revision.next;
+        }
+        self.stats.cached = self.previous.entries.len();
+        self.pool.sweep();
+        result.map(|image| (image, types))
+    }
+}
+
+#[derive(Default)]
+struct Snapshot {
+    environment: Vec<GreenNode>,
+    evidence: Rc<Evidence>,
+    entries: HashMap<usize, Arc<Component>>,
+}
+
+struct Component {
+    inputs: Inputs,
+    output: Vec<Arc<Scheme>>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct Inputs {
+    members: Vec<(usize, GreenNode)>,
+    // Retain the target as well as its identity. Arena addresses can
+    // only be compared while the corresponding allocations are live.
+    dependencies: Vec<(usize, Interface)>,
+}
+
+struct Interface(Arc<Scheme>);
+impl PartialEq for Interface {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for Interface {}
+
+pub(in super::super) struct Revision<'a> {
+    old: &'a Snapshot,
+    next: Snapshot,
+    pool: &'a mut pool::Pool,
+    stats: InferenceStats,
+    compatible: bool,
+    recordable: bool,
+}
+
+impl Revision<'_> {
+    pub(in super::super) fn prepare(
+        &mut self,
+        d: &mut Driver<'_>,
+        root: &Node,
+        items: &[Node],
+        group: &[Rc<Definition>],
+    ) -> bool {
+        // No imported files, companion edges or initialized weak bindings.
+        // Compare headers in declaration order. The green trees include
+        // token kinds and trivia, so hash collisions cannot certify a hit.
+        if group
+            .iter()
+            .any(|f| f.position.is_none() || f.receiver.is_some() || f.local_loop.is_some())
+        {
+            return false;
+        }
+        let mut functions = 0;
+        let mut values = false;
+        let mut roles = false;
+        for n in root.children() {
+            let key = match n.kind() {
+                K::BindingStatement => {
+                    if super::super::super::modules::function(&n) {
+                        functions += 1;
+                    } else {
+                        // A computed value can export weak coordinates.
+                        // Only the independently validated role table is safe.
+                        values = true;
+                    }
+                    let Some(header) = n.first_child() else {
+                        return false;
+                    };
+                    header
+                }
+                K::OperatorChain | K::PostfixIfExpression | K::ForStatement => continue,
+                K::RoleDeclaration | K::ImplDeclaration | K::StructDeclaration => {
+                    roles = true;
+                    n
+                }
+                _ => return false,
+            };
+            self.next.environment.push(key.green().into_owned());
+        }
+        self.compatible = self.old.environment == self.next.environment;
+        if roles {
+            if self.compatible {
+                self.next.evidence.import(&self.old.evidence, &d.attached);
+            }
+            d.evidence = Some(self.next.evidence.clone());
+        }
+        !values
+            && functions == group.len()
+            && group.iter().all(|f| {
+                items
+                    .get(f.position.unwrap())
+                    .is_some_and(|n| n.kind() == K::BindingStatement)
+            })
+    }
+
+    pub(super) fn intern(&mut self, s: Scheme) -> Arc<Scheme> {
+        let (scheme, eligible) = self.pool.intern(s, &mut self.stats);
+        self.recordable &= eligible;
+        scheme
+    }
+
+    pub(super) fn restore(
+        &mut self,
+        indices: &[usize],
+        group: &[Rc<Definition>],
+        schedule: &Schedule,
+        pending: &mut Option<Inputs>,
+    ) -> bool {
+        self.recordable = true;
+        self.stats.solved += 1;
+        if schedule.changed {
+            return false;
+        }
+        let mut members = Vec::with_capacity(indices.len());
+        let mut dependencies = Vec::new();
+        for &i in indices {
+            let f = &group[i];
+            let Some(item) = f.body.ancestors().find(|n| n.kind() == K::BindingStatement) else {
+                return false;
+            };
+            members.push((i, item.green().into_owned()));
+            for &target in &schedule.edges[i] {
+                if let Some(s) = group[target].inferred.get() {
+                    dependencies.push((target, Interface(s.clone())));
+                }
+            }
+        }
+        let inputs = Inputs {
+            members,
+            dependencies,
+        };
+        let first = indices[0];
+        if self.compatible
+            && let Some(hit) = self.old.entries.get(&first)
+            && hit.inputs == inputs
+        {
+            for (&i, s) in indices.iter().zip(&hit.output) {
+                assert!(group[i].inferred.set(s.clone()).is_ok());
+            }
+            self.next.entries.insert(first, hit.clone());
+            self.stats.solved -= 1;
+            self.stats.reused += 1;
+            return true;
+        }
+        *pending = Some(inputs);
+        false
+    }
+
+    pub(super) fn record(
+        &mut self,
+        pending: Option<Inputs>,
+        indices: &[usize],
+        group: &[Rc<Definition>],
+        schedule: &Schedule,
+    ) {
+        let Some(inputs) = pending else { return };
+        // Every member must have an exact, immutable interface key.
+        if !self.recordable {
+            return;
+        }
+        // Candidate edges are hints. Do not publish when an actual
+        // dependency was absent from the resolved component inputs.
+        if let Some(observed) = &schedule.observed
+            && !observed.is_empty()
+        {
+            let known: std::collections::HashSet<_> = indices
+                .iter()
+                .copied()
+                .chain(inputs.dependencies.iter().map(|d| d.0))
+                .collect();
+            if observed.iter().any(|id| !known.contains(id)) {
+                return;
+            }
+        }
+        let mut output = Vec::with_capacity(indices.len());
+        for &i in indices {
+            let Some(s) = group[i].inferred.get() else {
+                return;
+            };
+            output.push(s.clone());
+        }
+        self.next
+            .entries
+            .insert(indices[0], Arc::new(Component { inputs, output }));
+    }
+}
