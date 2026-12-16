@@ -90,19 +90,11 @@ impl<A> Scope<'_, A> {
             {
                 self.apply(a, b)?
             }
-            Group::Operand([op, n])
-                if op.kind() == K::PrefixOperatorUse
-                    && matches!(n.kind(), K::IntegerLiteral | K::FloatLiteral)
-                    && tokens(op)
-                        .next()
-                        .is_some_and(|t| self.lib.is_negation(t.text())) =>
-            {
-                Expr::Literal(if n.kind() == K::FloatLiteral {
-                    Value::float(-super::super::list::float(n)?)
-                } else {
-                    Value::Num(-number(n)?)
-                })
-            }
+            Group::Negate(_, arg) => Expr::Binary(
+                Op::Mul,
+                Box::new(Expr::Literal(Value::Num((-1).into()))),
+                Box::new(self.condition(*arg, site)?),
+            ),
             Group::Operand(_) | Group::Lazy(..) => return Err(unsupported(site)),
             Group::Projection(op, arg) => {
                 // A local function can shadow an imported projection.

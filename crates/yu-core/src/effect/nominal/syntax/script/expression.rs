@@ -186,24 +186,22 @@ impl Driver<'_> {
         }
     }
 
-    // Inference and lowering must recognize exactly the same prefix
-    // operands. In particular, a label escape is not a numeric sign.
-    pub(super) fn negated_literal(&self, op: &Node, n: &Node) -> bool {
-        op.kind() == K::PrefixOperatorUse
-            && matches!(n.kind(), K::IntegerLiteral | K::FloatLiteral)
-            && tokens(op)
-                .next()
-                .is_some_and(|t| self.lib.is_negation(t.text()))
-    }
-
     pub(super) fn group(&mut self, env: &mut Env, g: Group<'_>, site: &Node) -> Check<Data> {
         match g {
-            Group::Operand([op, n]) if self.negated_literal(op, n) => {
-                Ok(Data::literal(if n.kind() == K::IntegerLiteral {
-                    Value::Num(-number(n)?)
-                } else {
-                    Value::float(-list::float(n)?)
-                }))
+            Group::Negate(op, arg) => {
+                if let Group::Operand([n]) = arg.as_ref() {
+                    match n.kind() {
+                        K::IntegerLiteral => return Ok(Data::literal(Value::Num(-number(n)?))),
+                        K::FloatLiteral => {
+                            return Ok(Data::literal(Value::float(-list::float(n)?)));
+                        }
+                        _ => {}
+                    }
+                }
+                // Multiplication by -1 also reverses the sign of floating zero.
+                let value = self.group(env, *arg, site)?;
+                let minus_one = Data::literal(Value::Num((-1).into()));
+                self.binary(minus_one, Infix::Mul, value, op, None)
             }
             Group::Operand(xs) => self.apply(env, xs, site),
             Group::Lazy(op, first, second) => {

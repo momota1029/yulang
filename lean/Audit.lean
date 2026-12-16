@@ -771,6 +771,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.resolve_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.expand_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.compress
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.tight_first
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.tight_block
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.infix_only
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.prefix_infix
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.climb_exists
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.parse_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.OperatorChains.soundWith
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ReferenceRead.first_valid
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ReferenceRead.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.FileModules.sound

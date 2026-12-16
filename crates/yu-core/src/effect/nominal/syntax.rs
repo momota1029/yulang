@@ -273,15 +273,17 @@ fn one(node: &Node, kind: K) -> Result<Node, Diagnostic> {
     Ok(child)
 }
 
+fn trivia(t: &SyntaxToken) -> bool {
+    matches!(
+        t.kind(),
+        K::Whitespace | K::Newline | K::LineComment | K::BlockComment
+    )
+}
+
 fn tokens(node: &Node) -> impl Iterator<Item = SyntaxToken> {
     node.children_with_tokens()
         .filter_map(|e| e.into_token())
-        .filter(|t| {
-            !matches!(
-                t.kind(),
-                K::Whitespace | K::Newline | K::LineComment | K::BlockComment
-            )
-        })
+        .filter(|t| !trivia(t))
 }
 
 /// CST trivia can precede a quoted list element. Walk nodes as well

@@ -503,6 +503,43 @@ fn dynamic_operator_lower_bp_handoff_preserves_trivia_and_flat_output() {
 }
 
 #[test]
+fn ml_argument_owns_adjacent_operators_independently_of_outer_power() {
+    for power in [20, 60] {
+        let operators = OperatorTable::from_declarations([
+            OperatorDeclaration::new(
+                "+",
+                OperatorFixities::new()
+                    .with_infix(BindingPower::scalar(40), BindingPower::scalar(41)),
+            ),
+            OperatorDeclaration::new(
+                "*",
+                OperatorFixities::new()
+                    .with_infix(BindingPower::scalar(power), BindingPower::scalar(power)),
+            ),
+        ])
+        .unwrap();
+        for (source, args) in [
+            ("f x*y + g x*y", ["x*y", "x*y"]),
+            ("f x+y + g x+y", ["x+y", "x+y"]),
+            ("f x*y + g x * y", ["x*y", "x"]),
+            ("f x*y + g x/*gap*/*y", ["x*y", "x"]),
+        ] {
+            let (green, exit) = run_with(source, &operators);
+            assert_eq!(green.to_string(), source);
+            assert!(matches!(exit, Some(Err(Either::Right(_)))), "{source}");
+            assert!(structural_facts(&green).is_empty(), "{source}");
+            let root = SyntaxNode::new_root(green);
+            let actual = root
+                .descendants()
+                .filter(|n| n.kind() == SyntaxKind::MlArgument)
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>();
+            assert_eq!(actual, args, "{source} with * at {power}");
+        }
+    }
+}
+
+#[test]
 fn dangling_operator_recovery_is_direct_cst_only() {
     let operators = dynamic_operator_table();
 

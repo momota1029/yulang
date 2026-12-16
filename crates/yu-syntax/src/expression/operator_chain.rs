@@ -895,10 +895,12 @@ fn ml_argument(
     argument.emit_all_remaining_leading(&mut *i.state);
     i.state.start_node(SyntaxKind::MlArgument.into());
     let entry = suffix_marker(i.rb());
+    // §3.3. The argument owns a fresh operator chain. The caller's
+    // minimum applies again only after the ML whitespace boundary.
     let exit = expr_from_nud_normalized(
         i.rb(),
         argument,
-        threshold,
+        None,
         baseline,
         stops,
         MlMode::None,

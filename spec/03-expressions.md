@@ -156,6 +156,11 @@ not x.field      // not (x.field)
 
 - 並置の右辺では、空白の直前で止まる。そのため `f g(x)` は `f (g(x))`、`f g (x)` は `(f g) x`。
 
+- 並置の引数に入るとき、外側の演算子の結合力は引き継がない。引数の終端で
+  外側の結合力に戻る。`each 1..20 + each 1..20` の両引数はそれぞれ `1..20` となる。
+  〔確定、2026-12-16〕出典はユーザーの設計判断、Y2 固定版
+  `a58eefc31:crates/parser/src/expr/tail.rs` の `ExprLedTag::MlNud`。
+
 出典: `main:web/docs/ja/reference/application.md`
 
 ## 3.4 lambda　〔仮採用〕

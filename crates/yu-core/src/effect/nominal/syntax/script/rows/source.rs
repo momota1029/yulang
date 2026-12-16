@@ -1420,15 +1420,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let value = self.group(condition::parse(self.d.lib, rest, n).ok()?, now)?;
             return self.leave((mark.parent, mark.op), value, now);
         }
-        if nodes.iter().any(|n| n.kind() == K::InfixOperatorUse)
-            || nodes.first().is_some_and(|n| {
-                n.kind() == K::PrefixOperatorUse
-                    && tokens(n).next().is_some_and(|t| {
-                        self.d.lib.not.contains(t.text())
-                            || self.d.lib.lazy.prefix(t.text())
-                            || self.d.lib.projections.contains_key(t.text())
-                    })
-            })
+        // All operator roles, including unary signs without an infix,
+        // must use the same grouping as the evaluator.
+        if nodes
+            .iter()
+            .any(|n| matches!(n.kind(), K::InfixOperatorUse | K::PrefixOperatorUse))
         {
             return self.group(condition::parse(self.d.lib, &nodes, n).ok()?, now);
         }
@@ -1476,6 +1472,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = self.g.call(f, thunk, None, now);
                 }
                 Some(f)
+            }
+            Group::Negate(_, arg) => {
+                if let Group::Operand([n]) = arg.as_ref()
+                    && matches!(n.kind(), K::IntegerLiteral | K::FloatLiteral)
+                {
+                    return self.expr(n, now);
+                }
+                let value = self.group(*arg, now)?;
+                self.g.require(value, Bound::scalar(Base::Float));
+                Some(value)
             }
             Group::Not(arg) => {
                 self.condition(now, |s, r| s.group(*arg, r))?;
@@ -1540,11 +1546,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn operand(&mut self, nodes: Vec<Node>, now: Id) -> Option<Id> {
-        if let [op, n] = nodes.as_slice()
-            && self.d.negated_literal(op, n)
-        {
-            return self.expr(n, now);
-        }
         // Each dot delimits exactly its receiver. In r.run(x).stop the
         // invocation contributes to the second receiver, never the first.
         let mut actions: Vec<_> = nodes

@@ -1,6 +1,6 @@
 //! The CST keeps an operator chain flat. Group the Boolean conditions
 //! of both ordinary expressions and handler arms using imported fixities.
-use super::super::{operators::Infix, tokens};
+use super::super::{SyntaxToken, operators::Infix, tokens, trivia};
 use super::{Diagnostic, K, Node, Prelude, unsupported};
 
 // §3.5–6. A block containing one expression has that expression's
@@ -65,6 +65,7 @@ pub(in super::super) type SavedGroup = Tree<Box<[Node]>, Node>;
 pub(in super::super) enum Tree<Nodes, Op> {
     Operand(Nodes),
     Not(Box<Self>),
+    Negate(Op, Box<Self>),
     Lazy(Op, Box<Self>, Option<Box<Self>>),
     Projection(Op, Box<Self>),
     Binary(Infix, Box<Self>, Box<Self>),
@@ -78,6 +79,7 @@ impl<N, P> Tree<N, P> {
         match self {
             Self::Operand(ns) => Tree::Operand(nodes(ns)),
             Self::Not(a) => Tree::Not(child(a)),
+            Self::Negate(p, a) => Tree::Negate(op(p), child(a)),
             Self::Lazy(p, a, b) => Tree::Lazy(op(p), child(a), b.as_deref().map(child)),
             Self::Projection(p, a) => Tree::Projection(op(p), child(a)),
             Self::Binary(f, a, b) => Tree::Binary(*f, child(a), child(b)),
@@ -96,7 +98,7 @@ impl Group<'_> {
         match self {
             Self::Operand(nodes) => &nodes[0],
             Self::Lazy(_, a, Some(_)) => a.first_node(),
-            Self::Lazy(node, _, None) | Self::Projection(node, _) => node,
+            Self::Negate(node, _) | Self::Lazy(node, _, None) | Self::Projection(node, _) => node,
             Self::Not(child) | Self::Binary(_, child, _) => child.first_node(),
         }
     }
@@ -112,8 +114,24 @@ impl SavedGroup {
     }
 }
 
+// §1.5. Only an operator adjacent to all its operands gets the
+// stronger precedence. Preserve the two declared powers within a tier.
+#[derive(Clone, Copy)]
+struct Power<'a> {
+    tight: bool,
+    declared: &'a [i8],
+}
+
+fn adjacent(token: Option<SyntaxToken>) -> bool {
+    token.is_some_and(|t| !trivia(&t))
+}
+
 // Absent trailing components are zero, including with signed components.
-fn weaker(lhs: &[i8], rhs: &[i8]) -> bool {
+fn weaker(left: Power<'_>, right: Power<'_>) -> bool {
+    if left.tight != right.tight {
+        return right.tight;
+    }
+    let (lhs, rhs) = (left.declared, right.declared);
     (0..lhs.len().max(rhs.len()))
         .map(|i| lhs.get(i).unwrap_or(&0).cmp(rhs.get(i).unwrap_or(&0)))
         .find(|order| !order.is_eq())
@@ -136,7 +154,7 @@ pub(in super::super) fn parse<'a>(
 fn group<'a>(
     lib: &Prelude,
     rest: &mut &'a [Node],
-    min: Option<&[i8]>,
+    min: Option<Power<'_>>,
     site: &Node,
 ) -> Result<Group<'a>, Diagnostic> {
     let Some((head, tail)) = rest.split_first() else {
@@ -147,6 +165,7 @@ fn group<'a>(
             lib.not.contains(t.text())
                 || lib.lazy.prefix(t.text())
                 || lib.projections.contains_key(t.text())
+                || lib.is_negation(t.text())
         }) {
         let t = tokens(head).next().ok_or_else(|| unsupported(head))?;
         let table = lib.syntax.operators();
@@ -157,13 +176,19 @@ fn group<'a>(
             .prefix_right_binding_power()
             .ok_or_else(|| unsupported(head))?;
         *rest = tail;
+        let right = Power {
+            tight: adjacent(t.next_token()),
+            declared: right,
+        };
         let argument = Box::new(group(lib, rest, Some(right), head)?);
         if lib.lazy.prefix(t.text()) {
             Group::Lazy(head, argument, None)
         } else if lib.projections.contains_key(t.text()) {
             Group::Projection(head, argument)
-        } else {
+        } else if lib.not.contains(t.text()) {
             Group::Not(argument)
+        } else {
+            Group::Negate(head, argument)
         }
     } else {
         let end = rest
@@ -186,6 +211,15 @@ fn group<'a>(
         let (left, right) = def
             .infix_binding_powers()
             .ok_or_else(|| unsupported(site))?;
+        let tight = adjacent(token.prev_token()) && adjacent(token.next_token());
+        let left = Power {
+            tight,
+            declared: left,
+        };
+        let right = Power {
+            tight,
+            declared: right,
+        };
         if min.is_some_and(|p| weaker(left, p)) {
             break;
         }
@@ -198,4 +232,23 @@ fn group<'a>(
         };
     }
     Ok(lhs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn separated_addition_has_two_range_operands_before_type_checking() {
+        let lib = Prelude::standard().unwrap();
+        let root = lib.parse("1..2 + 1..2".into()).unwrap();
+        let chain = root.first_child().unwrap();
+        let nodes: Vec<_> = chain.children().collect();
+        let Group::Binary(Infix::Add, a, b) = parse(lib, &nodes, &chain).unwrap() else {
+            panic!("expected addition at the root");
+        };
+        for range in [a, b] {
+            assert!(matches!(*range, Group::Binary(Infix::Inclusive, _, _)));
+        }
+    }
 }

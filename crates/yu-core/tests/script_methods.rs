@@ -162,6 +162,21 @@ say: {my x = each 1..5; guard: x > 6; x}.list"#;
 }
 
 #[test]
+fn ranges_in_both_ml_arguments_reach_the_same_nondet_handler() {
+    let sums: Vec<_> = (1..=20)
+        .flat_map(|x| (1..=20).map(move |y| x + y))
+        .collect();
+    let expected = format!("{sums:?}\n");
+    for src in [
+        "(each 1..20 + each 1..20).list.say",
+        "(each(1..20) + each(1..20)).list.say",
+    ] {
+        assert_eq!(output(src), expected, "{src}");
+    }
+    assert_eq!(output("(1 + each 1..<4).list.say"), "[2, 3, 4]\n");
+}
+
+#[test]
 fn local_homonyms_do_not_rebind_paths_inside_the_library() {
     let src = r#"act nondet:
     our branch: () -> str
