@@ -294,16 +294,52 @@ private theorem slot_join (text : X) (ps : List (Piece X)) (x : X) (hx : Sum.inr
       | nil => simp [slots]
       | cons p l => cases p <;> simp [slots]
 
+theorem slot_exact (text x : Item n Key α) (ps : List (Piece (Item n Key α)))
+    (hx : Sum.inr x ∈ ps) (g : Goal) :
+    g ∈ leaves (calls format join (ps.map (fun p => (embedded p).getD text))) ↔
+    g ∈ demands format join (slots text false ps) := by
+  have mem (z) := slot_mem text z ps false
+  simp only [Bool.false_eq_true, false_and, or_false] at mem
+  have same := slot_join text ps x hx false
+  simp only [Bool.toNat_false, Nat.add_zero] at same
+  rw [demands_exact]
+  simp only [demands, List.length_map, same, List.mem_append, List.mem_map, mem]
+
 theorem slot_rows (text x : Item n Key α) (ps : List (Piece (Item n Key α)))
     (hx : Sum.inr x ∈ ps) (o : Directed.Occurrence n Key) :
     (∃ g ∈ leaves (calls format join (ps.map (fun p => (embedded p).getD text))),
       σ.row (g.subst σ.nominal) o) ↔
     ∃ g ∈ demands format join (slots text false ps), σ.row (g.subst σ.nominal) o := by
-  have mem (z) := slot_mem text z ps false
-  simp only [Bool.false_eq_true, false_and, or_false] at mem
-  have same := slot_join text ps x hx false
-  simp only [Bool.toNat_false, Nat.add_zero] at same
-  rw [rows_exact]
-  simp only [demands, List.length_map, same, List.mem_append, List.mem_map, mem]
+  simp only [slot_exact format join text x ps hx]
+
+/-- One edit to a compressed vector certifies every method in the full
+rendering plan. Repeated uses still occur in the new execution body. -/
+theorem slot_sound [DecidableEq Key] (text x y : Item n Key α)
+    (pre post : List (Piece (Item n Key α)))
+    (r : ReceiverOutputs.Registry) (δ : Decls n Key Atom)
+    (p : OperationPackets.Protocol Key Atom α)
+    (Γ : List FieldInference.Layout) (ctx : RecursiveExecution.Ctx n Key (Nat ⊕ α))
+    (body : RecursiveExecution.Program n Key Atom) (a : ReceiverOutputs.Projection)
+    (proj : ∀ g ∈ (demands format join (slots text false (pre ++ .inr x :: post))).set
+      (rank false pre) (request format y), r.projection g.role = some a)
+    (out : Artifact δ Γ α) (c : InfiniteOperationalCorrespondence.CoreComp n Key)
+    (env : OperationalTyping.Env (PartialEvaluation.Result n Key Atom) (FieldInference.shapes Γ))
+    (depth : Nat) (valid : ValidDecls δ)
+    (ok : ReceiverOutputs.infer r δ p Γ ctx
+      ⟨(demands format join (slots text false (pre ++ .inr x :: post))).set
+        (rank false pre) (request format y), body⟩ = some out)
+    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
+    SafePrefix δ p Γ out σ c env depth ∧
+    ∀ g ∈ leaves (calls format join
+      ((pre ++ .inr y :: post).map (fun q => (embedded q).getD text))),
+      let goal := g.subst σ.nominal
+      ReceiverOutputs.lookup r δ a (format.subst σ.nominal) = some (σ.output goal) ∧
+      ∃ j, Roles.candidates (scope δ σ).cores goal = [j] ∧ effects δ σ j goal = σ.row goal := by
+  rw [slot_demand format join text x y pre post] at proj ok
+  obtain ⟨safe, resolved⟩ := sound format join _ σ r δ p Γ ctx body a proj out c env depth
+    valid ok typed inputs
+  refine ⟨safe, fun g hg => resolved g ?_⟩
+  rw [demands_exact]
+  exact (slot_exact format join text y (pre ++ .inr y :: post) (by simp) g).mp hg
 
 end Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted

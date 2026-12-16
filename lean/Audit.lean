@@ -806,6 +806,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.slot_edit
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.slot_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.slot_rows
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.slot_exact
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.slot_sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodArguments.linked_application
 #print axioms Yulang.UnifiedInference.DictionaryParameters.Command.key_pack
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodArguments.linked_command
