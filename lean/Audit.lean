@@ -833,6 +833,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.collector_injective
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.requirements_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.BlockDocument.sound
+#print axioms Yulang.Pagination.edges_iff
+#print axioms Yulang.Pagination.Document.correct
+#print axioms Yulang.Pagination.Document.optimal
+#print axioms Yulang.Pagination.Document.impossible
+#print axioms Yulang.Pagination.Document.unique
+#print axioms Yulang.Pagination.Document.consumes
+#print axioms Yulang.Pagination.Document.compare_pages
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_rows
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_sound

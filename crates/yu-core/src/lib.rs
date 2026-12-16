@@ -6,4 +6,5 @@ mod inference;
 pub mod interval;
 pub mod method;
 pub mod mono;
+pub mod pagination;
 pub mod recursive;
