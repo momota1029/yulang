@@ -182,3 +182,25 @@ actual.get()
 "#;
     assert!(lib.compile_script(unrelated.into()).is_err());
 }
+
+#[test]
+fn a_local_type_with_the_prelude_path_does_not_gain_reference_methods() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"mod std:
+    pub mod prelude:
+        pub struct ref { run: (str -> str) -> () }
+my local = std::prelude::ref {run: \f -> {f "local"; ()}}
+my standard = ref {run: \f -> {f "standard"; ()}}
+standard.get()
+"#;
+    assert_eq!(
+        lib.compile_script(source.into())
+            .unwrap()
+            .run(&mut vec![], 100)
+            .unwrap(),
+        [r#""standard""#]
+    );
+    let fake = format!("{source}\nlocal.get()");
+    let error = lib.inspect_script(fake.into()).err().unwrap();
+    assert_eq!(error.cause, Cause::Unknown("get".into()));
+}

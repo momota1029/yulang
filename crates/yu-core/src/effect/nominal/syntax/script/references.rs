@@ -25,9 +25,10 @@ pub(super) fn key(id: &Node) -> Option<String> {
     t.text().strip_prefix('&').map(|s| format!("${s}"))
 }
 
-// Private nominal identity distinguishes a prelude ref from a record
-// with a field called run. Fields use the ordinary callback crossing.
-const OWNER: &str = "std::prelude::ref";
+// This owner is created only by the standard reference constructor.
+// The tag cannot be obtained by qualifying a user-written declaration.
+// Public type names come from the graph's Nominal::Reference, not this tag.
+const OWNER: &str = "\0std::prelude::ref";
 
 impl Data {
     pub(super) fn is_reference(&self) -> bool {
