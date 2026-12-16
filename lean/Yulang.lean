@@ -128,6 +128,7 @@ import Yulang.BlockDocument
 import Yulang.Pagination
 import Yulang.LineBreaking
 import Yulang.GlyphLayout
+import Yulang.JointLayout
 import Yulang.MethodArguments
 import Yulang.ReceiverIndex
 import Yulang.WithScope

@@ -14,7 +14,8 @@ pub(super) struct Shaper<'font, 'text> {
 pub(super) struct Glyphs {
     pub items: Vec<KrillaGlyph>,
     // Integer pen position after each glyph, before rounding to PDF points.
-    ends: Vec<u64>,
+    pub(super) ends: Vec<u64>,
+    pub(super) gaps: Vec<super::spacing::Gap>,
 }
 
 impl Glyphs {

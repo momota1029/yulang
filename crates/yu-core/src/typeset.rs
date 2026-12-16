@@ -6,6 +6,8 @@ use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+mod joint;
+
 #[cfg(feature = "pdf")]
 pub mod pdf;
 
@@ -28,6 +30,7 @@ pub struct Line {
     pub source: Range<usize>,
     /// Exclusive end of the part to display.
     pub visible_end: usize,
+    /// Natural advance after punctuation compression, before justification.
     pub columns: u32,
 }
 
@@ -39,6 +42,8 @@ pub enum Error {
         columns: usize,
     },
     NoPagination,
+    /// A joint search would need more than eight million trace entries.
+    StateLimit,
     PieceLimit,
     Resource(pagination::Limit),
 }
@@ -52,8 +57,21 @@ pub fn typeset(
     height: NonZeroU32,
     max_pieces: usize,
 ) -> Result<Document, Error> {
-    layout_by(paragraphs, columns, height, max_pieces, |_, _, s| {
-        Ok(s.width())
+    layout_by(paragraphs, columns, height, max_pieces, false, |_, _, s| {
+        Ok(Advance::plain(s.width()))
+    })
+}
+
+/// Optimize page count before line count. The original two-stage API
+/// remains available for comparison and large fixed-line previews.
+pub fn typeset_joint(
+    paragraphs: &[impl AsRef<str>],
+    columns: NonZeroU32,
+    height: NonZeroU32,
+    max_pieces: usize,
+) -> Result<Document, Error> {
+    layout_by(paragraphs, columns, height, max_pieces, true, |_, _, s| {
+        Ok(Advance::plain(s.width()))
     })
 }
 
@@ -64,7 +82,8 @@ fn layout_by<'a, E: From<Error>>(
     columns: NonZeroU32,
     height: NonZeroU32,
     max_pieces: usize,
-    mut advance: impl FnMut(usize, usize, &'a str) -> Result<usize, E>,
+    joint: bool,
+    mut advance: impl FnMut(usize, usize, &'a str) -> Result<Advance, E>,
 ) -> Result<Document, E> {
     if paragraphs.len() > max_pieces {
         return Err(Error::PieceLimit.into());
@@ -72,6 +91,7 @@ fn layout_by<'a, E: From<Error>>(
     let mut output = reserve(paragraphs.len())?;
     let mut lengths = reserve(paragraphs.len())?;
     let mut remaining = max_pieces;
+    let mut all = Vec::new();
     for (index, paragraph) in paragraphs.iter().enumerate() {
         let pieces = measure(
             paragraph.as_ref(),
@@ -89,10 +109,23 @@ fn layout_by<'a, E: From<Error>>(
                 .ok_or(Error::Resource(pagination::Limit::Lines))?,
         );
         output.push(wrapped);
+        if joint {
+            all.try_reserve(pieces.len())
+                .map_err(|_| Error::Resource(pagination::Limit::Allocation))?;
+            all.extend(pieces);
+        }
     }
-    let pages = paginate(height, &lengths, max_pieces)
-        .map_err(Error::Resource)?
-        .ok_or(Error::NoPagination)?;
+    let pages = paginate(height, &lengths, max_pieces).map_err(Error::Resource)?;
+    if joint {
+        // No reflow can beat this lower bound. At equal total line count,
+        // each paragraph must already use its minimum count independently.
+        let lines = output.iter().map(|p| p.lines.len()).sum::<usize>();
+        let least = lines.div_ceil(height.get() as usize);
+        if all.len() > lines && pages.as_ref().is_none_or(|p| p.lines.len() > least) {
+            return Ok(joint::solve(&all, columns.get(), height.get())?);
+        }
+    }
+    let pages = pages.ok_or(Error::NoPagination)?;
     Ok(Document {
         paragraphs: output,
         pages,
@@ -114,6 +147,19 @@ struct Piece {
     start_column: u64,
     end_column: u64,
     hard: bool,
+    last: bool,
+}
+
+struct Advance {
+    width: usize,
+    // Savings only when the preceding piece belongs to this line.
+    join: usize,
+}
+
+impl Advance {
+    fn plain(width: usize) -> Self {
+        Self { width, join: 0 }
+    }
 }
 
 fn measure<'a, E: From<Error>>(
@@ -121,7 +167,7 @@ fn measure<'a, E: From<Error>>(
     paragraph: usize,
     width: u32,
     budget: usize,
-    advance: &mut impl FnMut(usize, usize, &'a str) -> Result<usize, E>,
+    advance: &mut impl FnMut(usize, usize, &'a str) -> Result<Advance, E>,
 ) -> Result<Vec<Piece>, E> {
     let mut pieces = Vec::new();
     let mut boundaries = text
@@ -160,7 +206,10 @@ fn measure<'a, E: From<Error>>(
             raw
         };
         let body = content.trim_end_matches(' ');
-        let columns = advance(paragraph, start, body)?;
+        let Advance {
+            width: columns,
+            join,
+        } = advance(paragraph, start, body)?;
         if columns > width as usize {
             return Err(Error::TooWide {
                 paragraph,
@@ -170,18 +219,20 @@ fn measure<'a, E: From<Error>>(
             .into());
         }
         let spaces = advance(paragraph, start + body.len(), &content[body.len()..])?;
-        let end_column = column + columns as u64;
+        let start_column = column - join as u64;
+        let end_column = start_column + columns as u64;
         pieces
             .try_reserve(1)
             .map_err(|_| Error::Resource(pagination::Limit::Allocation))?;
         pieces.push(Piece {
             end,
             visible: start + body.len(),
-            start_column: column,
+            start_column,
             end_column,
             hard,
+            last: end == text.len(),
         });
-        column = end_column + spaces as u64;
+        column = end_column + spaces.width as u64;
         start = end;
     }
     Ok(pieces)

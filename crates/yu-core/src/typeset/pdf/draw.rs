@@ -102,7 +102,10 @@ pub(super) fn line(
     // Each chosen end was already a boundary between two shaping runs.
     let a = g.boundary(row.line.source.start).ok_or(Error::Geometry)?;
     let b = g.boundary(row.line.visible_end).ok_or(Error::Geometry)?;
-    debug_assert_eq!(g.position(b) - g.position(a), row.line.columns as u64);
+    debug_assert!(
+        (row.line.columns as u64..=geo.width.get() as u64)
+            .contains(&(g.position(b) - g.position(a)))
+    );
     if a < b {
         color(surface, [30, 41, 52]);
         surface.draw_glyphs(

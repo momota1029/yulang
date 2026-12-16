@@ -128,6 +128,27 @@ def main():
         narrow = {"settings": {"width": 35, "margin_x": 10, "folios": False}}
         run(b"2\nAV\n", narrow, font=args.dejavu_sans)
         run(b"2\nAA\n", narrow, "TooWide", args.dejavu_sans)
+        japanese = dict(options["settings"], joint=True, japanese=True)
+        adjusted = check_sample(run(flow, dict(options, settings=japanese)), options, flow)
+        assert inspect(run(flow, {"settings": japanese})) == adjusted
+
+        def japanese_lines(text, width, start, left, height=200):
+            settings = dict(joint=True, japanese=True, width=width+20, height=height,
+                            margin_x=10, margin_y=0, size=10, leading=20, folios=False)
+            data = f"{len(text.encode())}\n{text}\n".encode()
+            path = run(data, {"settings": settings, "links": [link(start, start+3)]})
+            [mark] = [a for page in links(PdfReader(path)) for a in page]
+            assert abs(float(mark["/Rect"][0]) - left) < .01
+            return [[line[0] for line in page] for page in inspect(path)]
+
+        # Test compression within a piece and across a possible line break.
+        assert japanese_lines("「あ」、", 35, 9, 35) == [["「あ」、"]]
+        assert japanese_lines("「あ」「い」", 55, 9, 35) == [["「あ」「い」"]]
+        assert japanese_lines("「あ」「い」", 30, 9, 10) == [["「あ」", "「い」"]]
+        assert japanese_lines("一二三四五六七八九ABC", 100, 24, 100) == [["一二三四五六七八九", "ABC"]]
+        assert japanese_lines("あ、いABC", 40, 6, 32.5) == [["あ、い", "ABC"]]
+        assert japanese_lines("あい\nうえ", 40, 3, 20) == [["あい", "うえ"]]
+        assert japanese_lines("一二三四五六", 20, 15, 10, 40) == [["一二", "三四"], ["五", "六"]]
     print("PDF text, positions, font, links, reproducibility and diagnostics passed.")
 
 

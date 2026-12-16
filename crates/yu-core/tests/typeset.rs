@@ -150,3 +150,47 @@ fn compare_every_partition_of_short_ascii_paragraphs() {
     }
     assert_eq!(checked, 8736);
 }
+
+#[test]
+fn joint_layout_can_add_a_line_to_avoid_an_extra_page() {
+    use yu_core::typeset::typeset_joint;
+    let doc = ["一二三四", "一二三四五六", "一二三四"];
+    assert_eq!(layout(&doc, 4, 4).unwrap().pages.lines, [2, 3, 2]);
+    let together = typeset_joint(&doc, n(4), n(4), 14).unwrap();
+    assert_eq!(together.pages.lines, [4, 4]);
+    assert_eq!(together.pages.squared_slack, 0);
+    let middle = &together.paragraphs[1];
+    assert_eq!(middle.squared_slack, 4);
+    assert_eq!(
+        middle
+            .lines
+            .iter()
+            .map(|l| &doc[1][l.source.start..l.visible_end])
+            .collect::<Vec<_>>(),
+        ["一二", "三四", "五", "六"]
+    );
+    assert_eq!(typeset_joint(&doc, n(4), n(4), 13), Err(Error::PieceLimit));
+    assert_eq!(
+        typeset_joint(&["a\nb\nc"], n(4), n(2), 3),
+        Err(Error::NoPagination)
+    );
+    assert_eq!(
+        typeset_joint(&["一二三四五六"], n(4), n(2), 6)
+            .unwrap()
+            .pages
+            .lines,
+        [2, 2]
+    );
+    assert_eq!(
+        typeset_joint(&["a", "b"], n(1), n(u32::MAX), 2),
+        layout(&["a", "b"], 1, u32::MAX)
+    );
+}
+
+#[test]
+fn unicode_opportunities_respect_japanese_line_edges() {
+    for text in ["あいっう", "あいぁう", "あいーう", "あい。う", "あい、う"] {
+        check(text, 4, &["あ", &text[3..9], "う"]);
+    }
+    check("あい「う", 4, &["あい", "「う"]);
+}

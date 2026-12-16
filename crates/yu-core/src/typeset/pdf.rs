@@ -8,6 +8,7 @@ use std::{num::NonZeroU32, ops::Range};
 
 mod draw;
 mod shape;
+mod spacing;
 
 /// Dimensions in PDF points. Margins are symmetric on each axis.
 #[derive(Debug, Clone, Deserialize)]
@@ -21,6 +22,8 @@ pub struct Settings {
     pub leading: f32,
     pub running_title: Option<String>,
     pub folios: bool,
+    pub joint: bool,
+    pub japanese: bool,
 }
 
 impl Default for Settings {
@@ -34,6 +37,8 @@ impl Default for Settings {
             leading: 19.,
             running_title: None,
             folios: true,
+            joint: false,
+            japanese: false,
         }
     }
 }
@@ -102,13 +107,29 @@ pub fn render(
     let mut shaper = Shaper::new(data.as_ref())?;
     let geometry = Geometry::new(settings, &shaper)?;
     let mut shaped: Vec<_> = (0..paragraphs.len()).map(|_| Glyphs::default()).collect();
+    let em = shaper.face.units_per_em() as usize;
     let layout = layout_by(
         paragraphs,
         geometry.width,
         geometry.rows,
         max_pieces,
-        |i, offset, text| shaper.append(&mut shaped[i], i, offset, text),
+        settings.joint,
+        |i, offset, text| {
+            let g = &mut shaped[i];
+            let start = g.items.len();
+            let width = shaper.append(g, i, offset, text)?;
+            if settings.japanese {
+                Ok::<_, Error>(spacing::measure(g, &paragraphs[i], start, width, em))
+            } else {
+                Ok(super::Advance::plain(width))
+            }
+        },
     )?;
+    if settings.japanese {
+        for ((p, g), text) in layout.paragraphs.iter().zip(&mut shaped).zip(paragraphs) {
+            spacing::align(g, text, p, geometry.width.get(), em)?;
+        }
+    }
     let marks = draw::annotations(links, paragraphs, &shaped, &layout, &geometry)?;
     let header = settings
         .running_title

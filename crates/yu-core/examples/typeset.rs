@@ -10,15 +10,20 @@ fn preview() -> Result<(), String> {
     if first.as_deref() == Some("--pdf") {
         return paper(args);
     }
-    if first.as_deref() == Some("--check") {
-        return compare();
+    let joint = matches!(first.as_deref(), Some("--joint" | "--check-joint"));
+    if matches!(first.as_deref(), Some("--check" | "--check-joint")) {
+        return compare(joint);
     }
-    let flow = first.as_deref() == Some("--flow");
-    let mut args = first.into_iter().chain(args).skip(usize::from(flow));
+    let mut args = first
+        .into_iter()
+        .chain(args)
+        .skip(usize::from(joint))
+        .peekable();
+    let flow = args.next_if(|s| s == "--flow").is_some();
     let mut dimension = || {
         args.next()
             .and_then(|s| s.parse::<NonZeroU32>().ok())
-            .ok_or("usage: typeset COLUMNS LINES [PARAGRAPH ...] (positive dimensions)")
+            .ok_or("usage: typeset [--joint] [--flow] COLUMNS LINES [PARAGRAPH ...] (positive dimensions)")
     };
     let columns = dimension()?;
     let height = dimension()?;
@@ -30,7 +35,7 @@ fn preview() -> Result<(), String> {
     } else {
         args.collect()
     };
-    let doc = typeset(&paragraphs, columns, height, 1_000_000).map_err(|e| format!("{e:?}"))?;
+    let doc = solve(joint, &paragraphs, columns, height).map_err(|e| format!("{e:?}"))?;
     let mut lines = paragraphs
         .iter()
         .zip(&doc.paragraphs)
@@ -73,12 +78,25 @@ fn read_flow(mut input: &str) -> Result<Vec<String>, String> {
 }
 
 // One JSON problem per line from tools/census/LineBreaking.lean.
-fn compare() -> Result<(), String> {
+fn solve(
+    joint: bool,
+    paragraphs: &[String],
+    width: NonZeroU32,
+    height: NonZeroU32,
+) -> Result<yu_core::typeset::Document, Error> {
+    if joint {
+        yu_core::typeset::typeset_joint(paragraphs, width, height, 1_000_000)
+    } else {
+        typeset(paragraphs, width, height, 1_000_000)
+    }
+}
+
+fn compare(joint: bool) -> Result<(), String> {
     for line in io::stdin().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let (width, height, text): (NonZeroU32, NonZeroU32, Vec<String>) =
             serde_json::from_str(&line).map_err(|e| e.to_string())?;
-        match typeset(&text, width, height, 1_000_000) {
+        match solve(joint, &text, width, height) {
             Ok(doc) => {
                 for p in &doc.paragraphs {
                     let ends: Vec<_> = p.lines.iter().map(|l| l.source.end).collect();

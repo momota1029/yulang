@@ -119,6 +119,28 @@ out=${CARGO_TARGET_DIR:-target}
 [描画後の文字列](../notes/verification/2026-12-17-yumark-lines.md)で範囲を取り直す。
 フォントファイルは同梱しない。
 
+### 和文の字間と改ページを比較する
+
+上の `paper.flow` をそのまま使える。`settings` に `japanese` を加えると全角約物を詰め、
+段落の途中の行で和文の字間を調整する。`joint` を加えると改行と改ページを一緒に選ぶ。
+各項目の既定値は `false` で、片方だけでも使える。
+
+```sh
+python3 -c 'import json
+p = json.load(open("examples/yumark_paper.json"))
+p["settings"].update(japanese=True, joint=True)
+print(json.dumps(p))' > "$out/japanese.json"
+"$out/debug/examples/typeset" --pdf "$FONT" "$out/japanese.json" "$out/japanese.pdf" < "$out/paper.flow"
+```
+
+等幅のプレビューでも二つの方法を比較できる。次の例では中央の段落を 3 行から
+4 行へ伸ばし、前後に 2 行ずつ置くと、ページ数が 3 から 2 に減る。
+
+```sh
+"$out/debug/examples/typeset" 4 4 一二三四 一二三四五六 一二三四
+"$out/debug/examples/typeset" --joint 4 4 一二三四 一二三四五六 一二三四
+```
+
 ## 行内の木を二つの形式に描く
 
 [行内列の実験](yumark_inline_tree.yu) は通常の Y3 の関数と role で
