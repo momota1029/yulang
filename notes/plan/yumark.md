@@ -42,6 +42,14 @@ Status: Draft
 両者の初めての接続点は、二段落の文書から組版の核へ渡すデータである。
 印刷向けの表現を HTML の公開インターフェースに要求しない。
 
+### 2026-12-17 時点の最小の文書
+
+[二段落の例](../../examples/yumark_blocks.yu)で同じ引用から HTML と段落列を生成できる。
+[核への対応](../design/yumark-typesetting.md#段落列からの辞書要求と実行)と
+[検査記録](../verification/2026-12-17-yumark-blocks.md)に範囲を記す。
+印刷用の値が保持するのは段落ごとの文字列までである。次の組版の核では、まず
+[13 行の検算](../design/yumark-typesetting.md#改ページの検算)を使って分割の制約と費用を決める。
+
 ## 毎段階で確認すること
 
 - **言語と証明**　式の型、role の選択、effect の上界は[統合設計 §6](../design/2026-12-15-unified-inference.md)
