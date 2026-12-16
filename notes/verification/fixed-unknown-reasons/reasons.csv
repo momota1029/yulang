@@ -1,0 +1,127 @@
+file,stage,group,diagnostic,line,fragment,reason,category
+main__tests_yulang_regressions_diagnostics/my_private_module_mid_prefix.yu,check,diagnostics,"Unknown(""private"")",4,owner,非公開の宣言または取り込み `private` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_private_module_sibling.yu,check,diagnostics,"Unknown(""hidden"")",6,owner,非公開の宣言または取り込み `hidden` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_private_module_unrelated.yu,check,diagnostics,"Unknown(""hidden"")",6,owner,非公開の宣言または取り込み `hidden` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_private_struct_declaration.yu,check,diagnostics,"Unknown(""hidden"")",8,::hidden,非公開の宣言または取り込み `hidden` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_private_use_declaration.yu,check,diagnostics,"Unknown(""value"")",11,::value,非公開の宣言または取り込み `value` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_private_use_sibling.yu,check,diagnostics,"Unknown(""hidden"")",5,use owner::hidden,非公開の宣言または取り込み `hidden` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_private_use_unrelated.yu,check,diagnostics,"Unknown(""hidden"")",5,use owner::hidden,非公開の宣言または取り込み `hidden` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_private_value_unrelated.yu,check,diagnostics,"Unknown(""hidden"")",5,::hidden,非公開の宣言または取り込み `hidden` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/my_use_reexport_closure.yu,check,diagnostics,"Unknown(""hidden"")",7,pub use owner::child::hidden,非公開の宣言または取り込み `hidden` を別のスコープから参照する負例。名前を公開しないことが必要。,negative-visibility
+main__tests_yulang_regressions_diagnostics/subtype_record_field.yu,check,diagnostics,"Unknown(""a"")",2,a,元の負例の単項レコードにコンマがなく、§3.1 のブロック内の適用として `a` を解決しようとする。意図したフィールド型の検査より先に止まる。,record-spelling
+main__tests_yulang_regressions_diagnostics/unresolved_value_name.yu,check,diagnostics,"Unknown(""missing"")",1,missing,未定義の値 `missing` を拒否する元からの負例。,negative-unbound
+main__tests_yulang_regressions_diagnostics/unsupported_record_type_annotation.yu,check,diagnostics,"Unknown(""a"")",1,a,元の負例の単項レコードにコンマがなく、§3.1 のブロック内の適用として `a` を解決しようとする。意図したフィールド型の検査より先に止まる。,record-spelling
+main__tests_yulang_regressions_runtime/config_load_native.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_ambient_get_untouched_missing_host_io_error.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_ambient_set_untouched_missing_host_io_error.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_line_range_for_loop_native.yu,check,runtime,"Unknown(""file"")",3,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_line_view_ref_update_native.yu,check,runtime,"Unknown(""file"")",4,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_native_helper_typed_failures.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_native_meta_directory.yu,check,runtime,"Unknown(""directory"")",1,directory,Y2ケース定義の一時ファイルの置換記号 `{{directory}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_native_meta_file.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_native_meta_missing.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_native_meta_modified.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_native_protocol_load_store_meta.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_native_protocol_typed_failures.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_read_write_at_native_result.yu,check,runtime,"Unknown(""file"")",3,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_ref_lines_each_replace_once_method_native.yu,check,runtime,"Unknown(""file"")",5,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_ref_lines_each_update_chain_native.yu,check,runtime,"Unknown(""file"")",5,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_ref_lines_index_chain_native.yu,check,runtime,"Unknown(""file"")",4,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_text_native_missing_typed_io_err.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_text_unscoped_native_handler_extent.yu,check,runtime,"Unknown(""file"")",3,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_text_with_native_commit.yu,check,runtime,"Unknown(""file"")",3,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_text_with_native_nested_cross_file.yu,check,runtime,"Unknown(""file_a"")",1,file_a,Y2ケース定義の一時ファイルの置換記号 `{{file_a}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_text_with_native_nested_state_var.yu,check,runtime,"Unknown(""file_a"")",3,file_a,Y2ケース定義の一時ファイルの置換記号 `{{file_a}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_text_with_native_rollback_on_error.yu,check,runtime,"Unknown(""file"")",4,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_text_with_native_undet_last_write_wins.yu,check,runtime,"Unknown(""file"")",3,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_value_lines_each_dot_method_lambda_native.yu,check,runtime,"Unknown(""file"")",5,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_value_lines_each_guard_replace_native.yu,check,runtime,"Unknown(""file"")",5,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/file_value_lines_each_replace_once_chain_native.yu,check,runtime,"Unknown(""file"")",5,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+main__tests_yulang_regressions_runtime/missing_record_field_error.yu,check,runtime,"Unknown(""a"")",1,a,元の負例の単項レコードにコンマがなく、§3.1 のブロック内の適用として `a` を解決しようとする。意図したフィールド型の検査より先に止まる。,record-spelling
+main__tests_yulang_regressions_runtime/not_record_error.yu,check,runtime,"Unknown(""a"")",1,.a,int にフィールドを要求する負例。詳細診断は int と record {a} の不一致を報告する。,negative-not-record
+main__tests_yulang_regressions_runtime/parser_multiline_file_patterns_2000.yu,check,runtime,"Unknown(""file"")",53,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+spec/01-lexical__L55.yu,check,spec,"Unknown(""cond"")",1,cond,説明用の抜粋で `cond` の束縛か宣言を省略している。,snippet-binding
+spec/01-lexical__L67.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
+spec/01-lexical__L88.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
+spec/01-lexical__L97.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
+spec/02-declarations__L120.yu,check,spec,"Unknown(""with"")",4,with,字下げで宣言した構造体に続く独立行の with を名前として解決する。宣言に with を接続した対照は型検査に通る。,companion-layout
+spec/02-declarations__L54.yu,check,spec,"Unknown(""map"")",2,map,説明用の抜粋で `map` の束縛か宣言を省略している。,snippet-binding
+spec/02-declarations__L78.yu,check,spec,"Unknown(""compute"")",2,compute,説明用の抜粋で `compute` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L109.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L147.yu,check,spec,"Unknown(""f"")",1, f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L218.yu,check,spec,"Unknown(""n"")",1,n,説明用の抜粋で `n` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L234.yu,check,spec,"Unknown(""cond"")",1,cond,説明用の抜粋で `cond` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L247.yu,check,spec,"Unknown(""n"")",1, n,説明用の抜粋で `n` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L259.yu,check,spec,"Unknown(""n"")",1, n,説明用の抜粋で `n` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L26.yu,check,spec,"Unknown(""x"")",3,x,説明用の抜粋で `x` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L303.yu,check,spec,"Unknown(""render"")",1, render,説明用の抜粋で `render` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L311.yu,check,spec,"Unknown(""map"")",1, map,説明用の抜粋で `map` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L64.yu,check,spec,"Unknown(""name"")",1,name,説明用の抜粋で `name` の束縛か宣言を省略している。,snippet-binding
+spec/03-expressions__L85.yu,check,spec,"Unknown(""x"")",1,x,説明用の抜粋で `x` の束縛か宣言を省略している。,snippet-binding
+spec/03b-patterns__L118.yu,check,spec,"Unknown(""x"")",1, x,説明用の抜粋で `x` の束縛か宣言を省略している。,snippet-binding
+spec/03b-patterns__L135.yu,check,spec,"Unknown(""some_point"")",2,some_point,説明用の抜粋で `some_point` の束縛か宣言を省略している。,snippet-binding
+spec/03b-patterns__L143.yu,check,spec,"Unknown(""some_opt"")",2,some_opt,説明用の抜粋で `some_opt` の束縛か宣言を省略している。,snippet-binding
+spec/03b-patterns__L22.yu,check,spec,"Unknown(""point"")",1, point,説明用の抜粋で `point` の束縛か宣言を省略している。,snippet-binding
+spec/03b-patterns__L42.yu,check,spec,"Unknown(""c"")",3, c,説明用の抜粋で `c` の束縛か宣言を省略している。,snippet-binding
+spec/03b-patterns__L65.yu,check,spec,"Unknown(""config"")",1, config,説明用の抜粋で `config` の束縛か宣言を省略している。,snippet-binding
+spec/03b-patterns__L87.yu,check,spec,"Unknown(""x"")",2,x,"例の {x:3} は §3.1 では単項レコードでなくブロック内の適用。{x:3,} の対照では値 3 が返る。",record-spelling
+spec/03c-control__L165.yu,check,spec,"Unknown(""$a"")",1,&a,新しい参照を束縛する &a::run の本体で $a が解決されない。既に束縛した対照でも PathTail が未対応。,reference-syntax
+spec/03c-control__L182.yu,check,spec,"Unknown(""f"")",1,f,説明用の抜粋で `f` の束縛か宣言を省略している。,snippet-binding
+spec/03c-control__L189.yu,check,spec,"Unknown(""effectful"")",1,effectful,説明用の抜粋で `effectful` の束縛か宣言を省略している。,snippet-binding
+spec/04-types__L28.yu,check,spec,"Unknown(""cond"")",1,cond,説明用の抜粋で `cond` の束縛か宣言を省略している。,snippet-binding
+spec/04-types__L61.yu,check,spec,"Unknown(""p"")",2,p,説明用の抜粋で `p` の束縛か宣言を省略している。,snippet-binding
+spec/04-types__L80.yu,check,spec,"Unknown(""base"")",2,base,説明用の抜粋で `base` の束縛か宣言を省略している。,snippet-binding
+spec/05-effects__L114.yu,check,spec,"Unknown(""ask"")",2,ask,説明用の抜粋で effect 名 `ask` の宣言か導入を省略している。,snippet-effect
+spec/05-effects__L129.yu,check,spec,"Unknown(""console"")",1,console,説明用の抜粋で effect 名 `console` の宣言か導入を省略している。,snippet-effect
+spec/05-effects__L201.yu,check,spec,"Unknown(""log"")",3,log,説明用の抜粋で effect 名 `log` の宣言か導入を省略している。,snippet-effect
+spec/05-effects__L94.yu,check,spec,"Unknown(""flip"")",1,flip,説明用の抜粋で effect 名 `flip` の宣言か導入を省略している。,snippet-effect
+spec/06-roles__L312.yu,check,spec,"Unknown(""x"")",1,x,説明用の抜粋で `x` の束縛か宣言を省略している。,snippet-binding
+spec/06-roles__L321.yu,check,spec,"Unknown(""get"")",2,.get,&n.get は Unknown(get)。明示呼出し &n.get() は通る。後続の &n.add は例中で意図した拒否。,reference-syntax
+spec/06-roles__L371.yu,check,spec,"Unknown(""c"")",1,c,説明用の抜粋で `c` の束縛か宣言を省略している。,snippet-binding
+spec/06-roles__L379.yu,check,spec,"Unknown(""c"")",1,c,説明用の抜粋で `c` の束縛か宣言を省略している。,snippet-binding
+spec/06-roles__L416.yu,check,spec,"Unknown(""id_value"")",1,id_value,説明用の抜粋で `id_value` の束縛か宣言を省略している。,snippet-binding
+spec/06-roles__L69.yu,check,spec,"Unknown(""int"")",1,int,Add と標準側の文脈が省かれた impl 宣言。role を足す対照は一般の受け手の impl 見出しで別の未対応に達する。,snippet-role
+spec/06-roles__L86.yu,check,spec,"Unknown(""Index"")",2,Index int,Index role の宣言が抜粋にない。同じ抜粋に §6.1 の Index 宣言を先行させた対照は型検査に通る。,snippet-role
+spec/07-display__L183.yu,check,spec,"Unknown(""ask"")",1,ask,説明用の抜粋で effect 名 `ask` の宣言か導入を省略している。,snippet-effect
+spec/07-display__L212.yu,check,spec,"Unknown(""io"")",1,io,説明用の抜粋で effect 名 `io` の宣言か導入を省略している。,snippet-effect
+spec/07-display__L83.yu,check,spec,"Unknown(""ask"")",3,ask,説明用の抜粋で effect 名 `ask` の宣言か導入を省略している。,snippet-effect
+spec/08-errors-std__L38.yu,check,spec,"Unknown(""read_text"")",1,read_text,read_text と path を導入していない標準 API の説明断片。wrap の変換と後続の型はこの診断から判定できない。,snippet-api
+spec/08-errors-std__L49.yu,check,spec,"Unknown(""io_err"")",2,io_err,io_err、parse_err、read_text、parse_json を導入していない説明断片。標準 error の短縮名導入にも制約があり、単独では検査できない。,snippet-api
+spec/08-errors-std__L8.yu,check,spec,"Unknown(""io_err"")",2,io_err,read_text と io_err の導入を省略。標準 file の glob は値を導入するが error の短縮名は未解決。完全修飾した捕捉腕は通る。,snippet-api
+spec/09-parser-dsl__L19.yu,check,spec,"Unknown(""req"")",1, req,説明用の抜粋で `req` の束縛か宣言を省略している。,snippet-binding
+spec/09-parser-dsl__L48.yu,check,spec,"Unknown(""source"")",1, source,説明用の抜粋で `source` の束縛か宣言を省略している。,snippet-binding
+spec/09-parser-dsl__L71.yu,check,spec,"Unknown(""read_prefix"")",3, read_prefix,read_prefix を開いていない。std::text::parse の glob で名前は解決するが、最初の失敗が型の不一致に変わる。,snippet-api
+stripped__examples/realm-band-cache/main.yu,check,example,"Unknown(""describe"")",2,describe,除去版で元の use が消え、`describe` を解決できない。use を含む対応原文は型検査・実行とも成功する。,stripped-import
+stripped__tests_yulang_regressions_runtime/config_load_native.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_ambient_get_untouched_missing_host_io_error.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_ambient_set_untouched_missing_host_io_error.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_line_range_for_loop_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_line_view_ref_update_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_native_helper_typed_failures.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_native_meta_directory.yu,check,runtime,"Unknown(""directory"")",1,directory,Y2ケース定義の一時ファイルの置換記号 `{{directory}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_native_meta_file.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_native_meta_missing.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_native_meta_modified.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_native_protocol_load_store_meta.yu,check,runtime,"Unknown(""file"")",1,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_native_protocol_typed_failures.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_read_write_at_native_result.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_ref_lines_each_replace_once_method_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_ref_lines_each_update_chain_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_ref_lines_index_chain_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_text_native_missing_typed_io_err.yu,check,runtime,"Unknown(""missing_file"")",1,missing_file,Y2ケース定義の一時ファイルの置換記号 `{{missing_file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_text_unscoped_native_handler_extent.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_text_with_native_commit.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_text_with_native_nested_cross_file.yu,check,runtime,"Unknown(""file_a"")",1,file_a,Y2ケース定義の一時ファイルの置換記号 `{{file_a}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_text_with_native_nested_state_var.yu,check,runtime,"Unknown(""file_a"")",2,file_a,Y2ケース定義の一時ファイルの置換記号 `{{file_a}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_text_with_native_rollback_on_error.yu,check,runtime,"Unknown(""file"")",4,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_text_with_native_undet_last_write_wins.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_value_lines_each_dot_method_lambda_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_value_lines_each_guard_replace_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/file_value_lines_each_replace_once_chain_native.yu,check,runtime,"Unknown(""file"")",2,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/marked_force_nondet_materialized_tail_reentry.yu,check,runtime,"Unknown(""branch"")",6,branch,除去版で元の use が消え、`branch` を解決できない。use を含む対応原文は型検査・実行とも成功する。,stripped-import
+stripped__tests_yulang_regressions_runtime/missing_record_field_error.yu,check,runtime,"Unknown(""a"")",1,a,元の負例の単項レコードにコンマがなく、§3.1 のブロック内の適用として `a` を解決しようとする。意図したフィールド型の検査より先に止まる。,record-spelling
+stripped__tests_yulang_regressions_runtime/not_record_error.yu,check,runtime,"Unknown(""a"")",1,.a,int にフィールドを要求する負例。詳細診断は int と record {a} の不一致を報告する。,negative-not-record
+stripped__tests_yulang_regressions_runtime/parser_long_word_rest.yu,check,runtime,"Unknown(""read_prefix"")",13, read_prefix,除去版で元の use が消え、`read_prefix` を解決できない。use を含む対応原文は型検査・実行とも成功する。,stripped-import
+stripped__tests_yulang_regressions_runtime/parser_multiline_file_patterns_2000.yu,check,runtime,"Unknown(""file"")",52,file,Y2ケース定義の一時ファイルの置換記号 `{{file}}`。固定入力には未展開で残り、原文検査ではハーネスによる展開後に型検査が通る。,fixture-placeholder
+stripped__tests_yulang_regressions_runtime/parser_pattern_case.yu,check,runtime,"Unknown(""parse"")",16,"parse char str_error (int, int) (str, int, int)",除去版で元の use が消え、`parse` を解決できない。use を含む対応原文は型検査・実行とも成功する。,stripped-import
+stripped__tests_yulang_regressions_runtime/str_small_scanner_dispatch.yu,check,runtime,"Unknown(""read_prefix"")",2, read_prefix,除去版で元の use が消え、`read_prefix` を解決できない。use を含む対応原文は型検査・実行とも成功する。,stripped-import
