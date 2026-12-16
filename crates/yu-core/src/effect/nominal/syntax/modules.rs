@@ -7,6 +7,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 mod files;
@@ -61,7 +62,7 @@ struct Scope {
     segment: Option<(String, bool)>,
     external: bool,
     children: HashMap<String, (usize, bool)>,
-    local: HashMap<String, Vec<usize>>,
+    local: Rc<HashMap<String, Vec<usize>>>,
     exported: HashMap<String, usize>,
     imports: Imports,
     aliases: Aliases,
@@ -93,11 +94,55 @@ pub(super) fn needs_link(node: Node) -> bool {
                 .is_some_and(|r| r.library().is_some() || r.names.is_empty() && r.single.is_some()))
 }
 
+// Declaration positions survive edits to bodies. Keep the key separate
+// from the red nodes used for locations in this revision.
+#[derive(Default)]
+pub(super) struct FileNames {
+    headers: Vec<Option<rowan::GreenNode>>,
+    names: Rc<HashMap<String, Vec<usize>>>,
+}
+
 impl Link {
     // §2.1. Imports are already resolved by the script loader. Reuse
     // module lookup for local forward references and lexical shadowing.
-    pub fn file_scope(items: &[Node]) -> Result<Self, Diagnostic> {
+    pub fn file_scope(
+        items: &[Node],
+        cache: Option<(&FileNames, &mut FileNames, &mut usize)>,
+    ) -> Result<Self, Diagnostic> {
         let mut frame = Scope::default();
+        if let Some((old, next, count)) = cache {
+            next.headers = items
+                .iter()
+                .map(|n| {
+                    if n.kind() == K::BindingStatement {
+                        n.first_child().map(|h| h.green().into_owned())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if old.headers == next.headers {
+                *count = old.names.len();
+                next.names = old.names.clone();
+            } else {
+                next.names = Rc::new(Self::binders(items)?);
+            }
+            frame.local = next.names.clone();
+        } else {
+            frame.local = Rc::new(Self::binders(items)?);
+        }
+        Ok(Self {
+            entry: items.first().and_then(|n| n.ancestors().last()),
+            items: items.to_vec(),
+            flat: true,
+            owners: vec![0; items.len()],
+            scopes: vec![frame],
+            ..Self::default()
+        })
+    }
+
+    fn binders(items: &[Node]) -> Result<HashMap<String, Vec<usize>>, Diagnostic> {
+        let mut local = HashMap::<String, Vec<usize>>::new();
         for (position, item) in items.iter().enumerate() {
             if item.kind() != K::BindingStatement {
                 continue;
@@ -108,17 +153,10 @@ impl Link {
                 if name.starts_with('&') {
                     name.replace_range(..1, "$");
                 }
-                frame.local.entry(name).or_default().push(position);
+                local.entry(name).or_default().push(position);
             }
         }
-        Ok(Self {
-            entry: items.first().and_then(|n| n.ancestors().last()),
-            items: items.to_vec(),
-            flat: true,
-            owners: vec![0; items.len()],
-            scopes: vec![frame],
-            ..Self::default()
-        })
+        Ok(local)
     }
 
     pub fn collect(
@@ -286,7 +324,7 @@ impl Link {
             path.reverse();
             let path = path.join("::");
             let start = cases.len();
-            for (name, ids) in &frame.local {
+            for (name, ids) in frame.local.iter() {
                 for &id in ids {
                     if self.items[id].kind() == K::BindingStatement {
                         cases.push((id, format!("{path}::{name}"), self.items[id].clone()));
@@ -632,7 +670,10 @@ impl Loader<'_> {
                     let name = identifier(&binder)?;
                     let index = self.link.items.len();
                     let scope = &mut self.link.scopes[id];
-                    scope.local.entry(name.clone()).or_default().push(index);
+                    Rc::make_mut(&mut scope.local)
+                        .entry(name.clone())
+                        .or_default()
+                        .push(index);
                     if tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw))
                         && scope.exported.insert(name.clone(), index).is_some()
                     {

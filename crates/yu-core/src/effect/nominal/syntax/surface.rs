@@ -4,6 +4,9 @@
 use super::{K, Node};
 use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
+mod edit;
+
+#[derive(Clone)]
 pub(super) struct Surface {
     pub root: Node,
     pub handlers: bool,

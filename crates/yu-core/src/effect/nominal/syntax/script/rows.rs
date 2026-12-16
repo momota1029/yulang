@@ -1033,20 +1033,25 @@ impl Driver<'_> {
             .enumerate()
             .map(|(i, f)| (Rc::as_ptr(f), i))
             .collect();
-        let edges: Vec<Vec<usize>> = group
-            .iter()
-            .map(|f| {
-                f.references
-                    .iter()
-                    .filter_map(|token| {
-                        let target = self.dependency(f, token)?.row_definition()?;
-                        ids.get(&Rc::as_ptr(target)).copied()
-                    })
-                    .collect()
-            })
-            .collect();
+        let resolve = || {
+            group
+                .iter()
+                .map(|f| {
+                    f.references
+                        .iter()
+                        .filter_map(|token| {
+                            let target = self.dependency(f, token)?.row_definition()?;
+                            ids.get(&Rc::as_ptr(target)).copied()
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        schedule.edges = match revision.as_deref_mut() {
+            Some(rev) => rev.references(group.len(), resolve),
+            None => Rc::new(resolve()),
+        };
         schedule.ids = ids;
-        schedule.edges = edges;
         loop {
             schedule.changed = false;
             for component in partition(&schedule.edges, std::iter::empty()).members {
@@ -1130,7 +1135,7 @@ struct Schedule {
     waiting: bool,
     observed: Option<Vec<usize>>,
     ids: HashMap<*const Definition, usize>,
-    edges: Vec<Vec<usize>>,
+    edges: Rc<Vec<Vec<usize>>>,
     changed: bool,
     // Two linked files may have a method at the same byte offset.
     frozen: HashMap<(usize, u32), (usize, Handler)>,
@@ -1172,7 +1177,7 @@ impl Schedule {
             return;
         };
         if !self.edges[owner].contains(&to) {
-            self.edges[owner].push(to);
+            Rc::make_mut(&mut self.edges)[owner].push(to);
             self.changed = true;
         }
     }

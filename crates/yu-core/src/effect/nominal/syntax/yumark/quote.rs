@@ -83,9 +83,17 @@ pub fn quotation(node: &Node) -> Result<Document, Diagnostic> {
     let doc = one(node, K::YmDoc)?;
     let mut run = Run::default();
     let mut paragraphs = Vec::new();
-    for element in doc.children_with_tokens() {
+    // Only the storage nodes are transparent. In particular, do not
+    // descend into an embedded expression (it may contain another quote).
+    let mut walk = doc.preorder_with_tokens();
+    while let Some(event) = walk.next() {
+        let rowan::WalkEvent::Enter(element) = event else {
+            continue;
+        };
         match element {
+            NodeOrToken::Node(n) if n.kind() == K::YmDoc => continue,
             NodeOrToken::Node(n) if n.kind() == K::YmInlineRef => {
+                walk.skip_subtree();
                 run.newline = None;
                 run.leaves.push(Leaf::Embedded(n));
             }

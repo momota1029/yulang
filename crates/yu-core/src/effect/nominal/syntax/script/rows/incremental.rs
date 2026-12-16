@@ -1,14 +1,17 @@
 //! One successful revision per editor. Only the top-level, finalized
-//! component pass participates. Recompute names, relocation and runtime state on
-//! every edit. Code has separate keys at lowering and specialization.
+//! component pass participates. Reuse file bindings and lexical edges only
+//! when their inputs agree. Relocation and runtime state are always fresh.
+//! Code has separate keys at lowering and specialization.
 //! See QualifiedExecution.Incremental.Code.sound.
-use super::super::super::branch::recursion::Objects;
+use super::super::super::{branch::recursion::Objects, modules::FileNames, surface::Surface};
 use super::*;
 use crate::recursive::branch::BodyCache;
 use rowan::GreenNode;
 #[cfg(test)]
 mod code_tests;
 mod evidence;
+#[cfg(test)]
+mod front_tests;
 mod pool;
 pub(in super::super) use evidence::Evidence;
 
@@ -25,6 +28,10 @@ pub struct Incremental {
 /// final pass. Fallback compilation has no tracked SCCs.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct InferenceStats {
+    /// The previous checked surface could be updated without a full parse.
+    pub reused_syntax: bool,
+    pub reused_names: usize,
+    pub reused_edges: usize,
     pub solved: usize,
     pub reused: usize,
     pub shared_nodes: usize,
@@ -50,8 +57,18 @@ impl Incremental {
     }
 
     fn inspect(&mut self, text: Arc<str>, reuse_code: bool) -> Result<(Script, Types), Diagnostic> {
+        self.inspect_with(text, reuse_code, true)
+    }
+
+    fn inspect_with(
+        &mut self,
+        text: Arc<str>,
+        reuse_code: bool,
+        reuse_front: bool,
+    ) -> Result<(Script, Types), Diagnostic> {
         let mut types = Vec::new();
         let mut revision = Revision {
+            reuse_front,
             reuse_code,
             old: &self.previous,
             next: Snapshot::default(),
@@ -85,6 +102,9 @@ impl Incremental {
 
 #[derive(Default)]
 struct Snapshot {
+    surface: Option<(Arc<str>, Surface)>,
+    names: FileNames,
+    edges: Option<Rc<Vec<Vec<usize>>>>,
     bodies: BodyCache,
     objects: Objects,
     environment: Vec<GreenNode>,
@@ -114,6 +134,7 @@ impl PartialEq for Interface {
 impl Eq for Interface {}
 
 pub(in super::super) struct Revision<'a> {
+    reuse_front: bool,
     reuse_code: bool,
     old: &'a Snapshot,
     next: Snapshot,
@@ -124,6 +145,56 @@ pub(in super::super) struct Revision<'a> {
 }
 
 impl Revision<'_> {
+    pub(in super::super) fn surface(&mut self, lib: &Prelude, text: Arc<str>) -> Check<Surface> {
+        if !self.reuse_front {
+            return lib.surface(text);
+        }
+        let updated = self
+            .old
+            .surface
+            .as_ref()
+            .and_then(|(old, s)| s.edit(old, &text));
+        self.stats.reused_syntax = updated.is_some();
+        let surface = match updated {
+            Some(s) => s,
+            None => lib.surface(text.clone())?,
+        };
+        self.next.surface = Some((text, surface.clone()));
+        Ok(surface)
+    }
+
+    pub(in super::super) fn names(&mut self) -> Option<(&FileNames, &mut FileNames, &mut usize)> {
+        self.reuse_front.then_some((
+            &self.old.names,
+            &mut self.next.names,
+            &mut self.stats.reused_names,
+        ))
+    }
+
+    // Save only the initial lexical candidates. Actual method edges
+    // discovered during solving must be recomputed in each revision.
+    pub(super) fn references(
+        &mut self,
+        count: usize,
+        resolve: impl FnOnce() -> Vec<Vec<usize>>,
+    ) -> Rc<Vec<Vec<usize>>> {
+        if !self.reuse_front {
+            return Rc::new(resolve());
+        }
+        let edges = if self.stats.reused_syntax
+            && self.compatible
+            && let Some(edges) = &self.old.edges
+            && edges.len() == count
+        {
+            self.stats.reused_edges = edges.iter().map(Vec::len).sum();
+            edges.clone()
+        } else {
+            Rc::new(resolve())
+        };
+        self.next.edges = Some(edges.clone());
+        edges
+    }
+
     pub(in super::super) fn bodies(&mut self) -> Option<(&BodyCache, &mut BodyCache)> {
         self.reuse_code
             .then_some((&self.old.bodies, &mut self.next.bodies))

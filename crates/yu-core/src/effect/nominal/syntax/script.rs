@@ -247,7 +247,7 @@ impl Prelude {
         test: bool,
         report: Option<&mut Types>,
         mut tests: Option<&mut test_runner::Plan>,
-        revision: Option<&mut rows::Revision<'_>>,
+        mut revision: Option<&mut rows::Revision<'_>>,
     ) -> Result<Script, Diagnostic> {
         let super::surface::Surface {
             root,
@@ -258,7 +258,10 @@ impl Prelude {
             net,
             config,
             testing,
-        } = self.surface(text)?;
+        } = match revision.as_deref_mut() {
+            Some(rev) => rev.surface(self, text)?,
+            None => self.surface(text)?,
+        };
         let mut link = root
             .children()
             .any(super::modules::needs_link)
@@ -410,7 +413,10 @@ impl Prelude {
         let scope = if let Some(link) = &link {
             link
         } else {
-            file_scope = super::modules::Link::file_scope(&statements)?;
+            file_scope = super::modules::Link::file_scope(
+                &statements,
+                revision.as_deref_mut().and_then(|r| r.names()),
+            )?;
             &file_scope
         };
         d.link = Some(scope);
