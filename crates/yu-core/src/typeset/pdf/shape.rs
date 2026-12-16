@@ -1,0 +1,139 @@
+//! One shaper per font. Cache identical pieces, including frequently
+//! repeated ideographs. The output retains paragraph-relative byte spans.
+use super::Error;
+use krilla::text::{GlyphId, KrillaGlyph};
+use rustybuzz::{Direction, Face, UnicodeBuffer};
+use std::collections::HashMap;
+
+pub(super) struct Shaper<'font, 'text> {
+    pub face: Face<'font>,
+    cache: HashMap<&'text str, Vec<(KrillaGlyph, u32)>>,
+}
+
+#[derive(Default)]
+pub(super) struct Glyphs {
+    pub items: Vec<KrillaGlyph>,
+    // Integer pen position after each glyph, before rounding to PDF points.
+    ends: Vec<u64>,
+}
+
+impl Glyphs {
+    pub fn position(&self, i: usize) -> u64 {
+        if i == 0 { 0 } else { self.ends[i - 1] }
+    }
+    pub fn boundary(&self, byte: usize) -> Option<usize> {
+        let i = self.items.partition_point(|g| g.text_range.start < byte);
+        (i == 0 || self.items[i - 1].text_range.end <= byte).then_some(i)
+    }
+}
+
+impl<'font, 'text> Shaper<'font, 'text> {
+    pub fn new(bytes: &'font [u8]) -> Result<Self, Error> {
+        let face = Face::from_slice(bytes, 0).ok_or(Error::Font)?;
+        Ok(Self {
+            face,
+            cache: HashMap::new(),
+        })
+    }
+
+    pub fn label(&self, text: &str) -> Result<(Vec<KrillaGlyph>, u64), Error> {
+        let shaped =
+            shape(&self.face, 0, 0, text).map_err(|e| Error::Furniture(format!("{e:?}")))?;
+        let width = shaped.iter().map(|(_, a)| u64::from(*a)).sum();
+        Ok((shaped.into_iter().map(|(g, _)| g).collect(), width))
+    }
+
+    pub fn append(
+        &mut self,
+        target: &mut Glyphs,
+        paragraph: usize,
+        offset: usize,
+        text: &'text str,
+    ) -> Result<usize, Error> {
+        if text.is_empty() {
+            return Ok(0);
+        }
+        let run = match self.cache.entry(text) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(shape(&self.face, paragraph, offset, text)?)
+            }
+        };
+        let before = target.ends.last().copied().unwrap_or(0);
+        let mut pos = before;
+        for (glyph, advance) in run {
+            let mut item = glyph.clone();
+            item.text_range.start += offset;
+            item.text_range.end += offset;
+            pos = pos.checked_add(*advance as u64).ok_or(Error::Overflow)?;
+            target.items.push(item);
+            target.ends.push(pos);
+        }
+        usize::try_from(pos - before).map_err(|_| Error::Overflow)
+    }
+}
+
+fn shape(
+    face: &Face<'_>,
+    paragraph: usize,
+    offset: usize,
+    text: &str,
+) -> Result<Vec<(KrillaGlyph, u32)>, Error> {
+    if text.len() > u32::MAX as usize {
+        return Err(Error::Overflow);
+    }
+    let mut buffer = UnicodeBuffer::new();
+    buffer.push_str(text);
+    buffer.guess_segment_properties();
+    if buffer.direction() != Direction::LeftToRight {
+        return Err(Error::Direction {
+            paragraph,
+            byte: offset,
+        });
+    }
+    let shaped = rustybuzz::shape(face, &[], buffer);
+    let infos = shaped.glyph_infos();
+    let pos = shaped.glyph_positions();
+    let units = face.units_per_em() as f32;
+    let mut glyphs = Vec::with_capacity(infos.len());
+    let mut i = 0;
+    while i < infos.len() {
+        let start = infos[i].cluster as usize;
+        let mut j = i + 1;
+        while j < infos.len() && infos[j].cluster == infos[i].cluster {
+            j += 1;
+        }
+        let end = infos.get(j).map_or(text.len(), |g| g.cluster as usize);
+        for k in i..j {
+            let id = infos[k].glyph_id;
+            if id == 0 {
+                return Err(Error::MissingGlyph {
+                    paragraph,
+                    bytes: offset + start..offset + end,
+                    text: text[start..end].to_owned(),
+                });
+            }
+            let p = pos[k];
+            if p.x_advance < 0 || p.y_advance != 0 {
+                return Err(Error::Direction {
+                    paragraph,
+                    byte: offset + start,
+                });
+            }
+            glyphs.push((
+                KrillaGlyph::new(
+                    GlyphId::new(id),
+                    p.x_advance as f32 / units,
+                    p.x_offset as f32 / units,
+                    p.y_offset as f32 / units,
+                    0.,
+                    start..end,
+                    None,
+                ),
+                p.x_advance as u32,
+            ));
+        }
+        i = j;
+    }
+    Ok(glyphs)
+}

@@ -93,6 +93,32 @@ target/debug/yulang run examples/yumark_blocks.yu
 `RenderBlock paper (blocks flow_box)` の実装である。空の引用 `'{}` でも
 同じ実装に空リストを渡す。一段落だけのとき、この呼び出しはない。
 
+## Yumark の原稿を A5 の PDF に組む
+
+[十三行をどこで切るか](yumark_paper.yu)は、二つの改ページ案の余白費用を
+Yulang の式で計算し、その結果を本文に埋め込む。次の例はリポジトリ直下で実行する。
+`FONT` に IPAex 明朝のファイルを指定する。
+
+```sh
+FONT=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
+cargo build --locked -p yu-core --features syntax --bin yulang
+cargo build --locked -p yu-core --features pdf --example typeset
+out=${CARGO_TARGET_DIR:-target}
+"$out/debug/yulang" run examples/yumark_paper.yu --host native > "$out/paper.flow"
+"$out/debug/examples/typeset" --pdf "$FONT" examples/yumark_paper.json "$out/paper.pdf" < "$out/paper.flow"
+```
+
+[紙面の設定](yumark_paper.json)の寸法はポイント単位。用紙の幅と高さが `width` と
+`height`、左右と上下の余白が `margin_x` と `margin_y`、字号と行送りが `size` と
+`leading` である。`running_title` を省くと柱が消え、`folios` を `false` にすると
+ページ番号が消える。設定を変えたら最後のコマンドだけで再組版できる。
+
+`links` の各項目は、0 始まりの段落番号 `paragraph`、その本文の UTF-8 バイト範囲
+`bytes`（`start` を含み `end` を含まない）、HTTPS 宛先 `uri` を持つ。
+見本のリンクは最終段落の「Yumark の改行と改ページの仕様」を指す。本文を書き換えたら
+[描画後の文字列](../notes/verification/2026-12-17-yumark-lines.md)で範囲を取り直す。
+フォントファイルは同梱しない。
+
 ## 行内の木を二つの形式に描く
 
 [行内列の実験](yumark_inline_tree.yu) は通常の Y3 の関数と role で

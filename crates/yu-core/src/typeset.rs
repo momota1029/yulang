@@ -1,10 +1,13 @@
-//! Fixed-column layout of already rendered paragraphs. See spec/yumark.md
+//! Line and page layout of already rendered paragraphs. See spec/yumark.md
 //! and Yulang.LineBreaking. The input strings remain owned by the caller.
 use crate::pagination::{self, Layout, paginate};
 use std::{cmp::Reverse, num::NonZeroU32, ops::Range};
 use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
+
+#[cfg(feature = "pdf")]
+pub mod pdf;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Document {
@@ -49,14 +52,34 @@ pub fn typeset(
     height: NonZeroU32,
     max_pieces: usize,
 ) -> Result<Document, Error> {
+    layout_by(paragraphs, columns, height, max_pieces, |_, _, s| {
+        Ok(s.width())
+    })
+}
+
+// Keep break opportunities, trailing space handling and both optimization
+// stages identical for columns and integer font units.
+fn layout_by<'a, E: From<Error>>(
+    paragraphs: &'a [impl AsRef<str>],
+    columns: NonZeroU32,
+    height: NonZeroU32,
+    max_pieces: usize,
+    mut advance: impl FnMut(usize, usize, &'a str) -> Result<usize, E>,
+) -> Result<Document, E> {
     if paragraphs.len() > max_pieces {
-        return Err(Error::PieceLimit);
+        return Err(Error::PieceLimit.into());
     }
     let mut output = reserve(paragraphs.len())?;
     let mut lengths = reserve(paragraphs.len())?;
     let mut remaining = max_pieces;
     for (index, paragraph) in paragraphs.iter().enumerate() {
-        let pieces = measure(paragraph.as_ref(), index, columns.get(), remaining)?;
+        let pieces = measure(
+            paragraph.as_ref(),
+            index,
+            columns.get(),
+            remaining,
+            &mut advance,
+        )?;
         remaining -= pieces.len();
         let wrapped = wrap(&pieces, columns.get())?;
         lengths.push(
@@ -93,7 +116,13 @@ struct Piece {
     hard: bool,
 }
 
-fn measure(text: &str, paragraph: usize, width: u32, budget: usize) -> Result<Vec<Piece>, Error> {
+fn measure<'a, E: From<Error>>(
+    text: &'a str,
+    paragraph: usize,
+    width: u32,
+    budget: usize,
+    advance: &mut impl FnMut(usize, usize, &'a str) -> Result<usize, E>,
+) -> Result<Vec<Piece>, E> {
     let mut pieces = Vec::new();
     let mut boundaries = text
         .grapheme_indices(true)
@@ -110,7 +139,7 @@ fn measure(text: &str, paragraph: usize, width: u32, budget: usize) -> Result<Ve
             continue;
         }
         if pieces.len() == budget {
-            return Err(Error::PieceLimit);
+            return Err(Error::PieceLimit.into());
         }
         let hard = kind == BreakOpportunity::Mandatory;
         let raw = &text[start..end];
@@ -131,14 +160,16 @@ fn measure(text: &str, paragraph: usize, width: u32, budget: usize) -> Result<Ve
             raw
         };
         let body = content.trim_end_matches(' ');
-        let columns = body.width();
+        let columns = advance(paragraph, start, body)?;
         if columns > width as usize {
             return Err(Error::TooWide {
                 paragraph,
                 source: start..start + body.len(),
                 columns,
-            });
+            }
+            .into());
         }
+        let spaces = advance(paragraph, start + body.len(), &content[body.len()..])?;
         let end_column = column + columns as u64;
         pieces
             .try_reserve(1)
@@ -150,7 +181,7 @@ fn measure(text: &str, paragraph: usize, width: u32, budget: usize) -> Result<Ve
             end_column,
             hard,
         });
-        column = end_column + (content.len() - body.len()) as u64;
+        column = end_column + spaces as u64;
         start = end;
     }
     Ok(pieces)

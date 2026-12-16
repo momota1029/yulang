@@ -6,9 +6,13 @@ publish = false
 
 [features]
 syntax = ["dep:yu-syntax", "dep:rowan"]
+pdf = ["dep:krilla", "dep:rustybuzz", "dep:http"]
 jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module"]
 
 [dependencies]
+krilla = { version = "0.8.2", default-features = false, optional = true }
+rustybuzz = { version = "0.20.1", optional = true }
+http = { version = "1", optional = true }
 rowan = { version = "0.15", optional = true }
 yu-syntax = { path = "../yu-syntax", optional = true }
 cranelift-codegen = { version = "0.135", optional = true, default-features = false, features = ["std", "host-arch"] }

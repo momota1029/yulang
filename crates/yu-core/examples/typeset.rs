@@ -1,10 +1,15 @@
-//! Fixed-column preview. Each command-line string is a rendered paragraph.
+//! Text preview, or `--features pdf -- --pdf FONT CONFIG OUTPUT` with
+//! byte-counted paragraphs on stdin (see examples/yumark_paper.yu).
 use std::{env, io, num::NonZeroU32, process::ExitCode};
 use yu_core::typeset::{Error, typeset};
 
 fn preview() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let first = args.next();
+    #[cfg(feature = "pdf")]
+    if first.as_deref() == Some("--pdf") {
+        return paper(args);
+    }
     if first.as_deref() == Some("--check") {
         return compare();
     }
@@ -129,4 +134,54 @@ fn render_the_yumark_example_once_and_reflow_its_output() {
     let narrow = preview(6);
     assert_eq!(narrow.pages.lines, [2, 3]);
     assert_eq!(preview(16).pages.lines, [2]);
+}
+
+#[cfg(feature = "pdf")]
+fn paper(args: impl Iterator<Item = String>) -> Result<(), String> {
+    use std::fs;
+    use yu_core::typeset::pdf::{self, Link, Settings};
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Options {
+        #[serde(default)]
+        settings: Settings,
+        #[serde(default)]
+        links: Vec<Link>,
+    }
+    let paths = args.collect::<Vec<_>>();
+    let [font, config, output] = paths.as_slice() else {
+        return Err("usage: typeset --pdf FONT CONFIG OUTPUT".into());
+    };
+    let read = |path: &str| fs::read(path).map_err(|e| format!("{path}: {e}"));
+    let options: Options =
+        serde_json::from_slice(&read(config)?).map_err(|e| format!("{config}: {e}"))?;
+    let paragraphs = read_flow(&io::read_to_string(io::stdin()).map_err(|e| e.to_string())?)?;
+    let bytes = pdf::render(
+        &paragraphs,
+        read(font)?,
+        &options.settings,
+        &options.links,
+        1_000_000,
+    )
+    .map_err(|e| match e {
+        pdf::Error::MissingGlyph {
+            paragraph,
+            bytes,
+            text,
+        } => format!(
+            "{font}: missing glyph for {text:?} in paragraph {} at bytes {bytes:?}",
+            paragraph + 1
+        ),
+        pdf::Error::InsideCluster {
+            index,
+            paragraph,
+            byte,
+        } => format!(
+            "link {} splits a glyph cluster in paragraph {} at byte {byte}",
+            index + 1,
+            paragraph + 1
+        ),
+        other => format!("{other:?}"),
+    })?;
+    fs::write(output, bytes).map_err(|e| format!("{output}: {e}"))
 }

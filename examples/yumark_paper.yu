@@ -1,0 +1,80 @@
+// Feed stdout to the typeset example in --pdf mode. The associated
+// yumark_paper.json file specifies the page and the linked text range.
+role Format 'f:
+    type inline
+    type block
+
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.render_inline: 'x -> [effects] 'i
+
+role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render_block: 'x -> [effects] 'b
+
+struct blocks 'b {items:list 'b}
+
+struct paper {tag:int}
+struct flow_box {paragraphs:list str}
+impl Format paper:
+    type inline = str
+    type block = flow_box
+impl RenderInline paper str:
+    type effects = []
+    our f.render_inline s = s
+impl RenderBlock paper str:
+    type effects = []
+    our f.render_block s = flow_box {paragraphs:[s],}
+impl RenderBlock paper (blocks flow_box):
+    type effects = []
+    our f.render_block xs = flow_box {paragraphs:xs.items.map (\p -> p.paragraphs[0]),}
+
+role JoinInline 'f:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.join_inline: 'i -> 'i -> [effects] 'i
+
+impl JoinInline paper:
+    type effects = []
+    our f.join_inline a b = a + b
+
+my square (n:int) = n * n
+my cost a b c = square (6 - a) + square (6 - b) + square (6 - c)
+my tight = (cost 5 6 2).show
+my balanced = (cost 5 4 4).show
+
+my gap = "\n"
+
+our doc = '{01　紙をめくる
+　六行でいっぱいになる小さな紙面を考えよう。原稿は三つの段落から成り、それぞれ三行、四行、六行ある。全部で十三行。二ページに収めるには、ちょうど一行だけ多い。
+
+　この一行を次のページに追いやると、最後の段落の結びだけがぽつんと残る。読者は紙をめくって、さっき読んだ文の続きを探すことになる。
+
+　そこで、段落がページをまたぐときは、どのページにもその段落を二行以上残すことにしよう。短い一行の段落を丸ごと載せるのは構わない。
+
+\gap;02　先に詰める
+　最初の段落を置くと、残るのは三行分だ。次の段落を三行だけ置けば、裏に一行しか残らない。ここは二行で切る。一ページ目はこれで五行になった。
+
+　二ページ目には、まず前の段落の残り二行を置く。四行分の空きに最後の段落の先頭四行を置けば、裏には二行残る。これで条件を守ったまま三ページに収まった。
+
+　各ページを開いてみると、本文は五行、六行、二行。余白は一行分、ゼロ、四行分だ。最後のページに空きが集まっている。もう少し均等に分けられないだろうか。
+
+03　末尾から考える
+　二ページ目の終わりを二行だけ手前に戻してみよう。最後の段落は二行と四行に分かれる。三ページを並べると本文は五行、四行、四行になり、どのページにも少しずつ余白がある。
+
+　どちらの配置でも、余った行数の合計は五だ。違いが見えるように、ページごとに余った行数を二乗してから足す。初めの配置は \tight;、次の配置は \balanced; になる。
+
+　この値を最小にするには、原稿の末尾から順に、その先を組むと何ページになり、どれだけ余るかを記録する。ある位置で一ページ分を選ぶとき、その先の答えはすでに表にある。
+
+\gap;04　どの余白を数えるか
+　段落の最終行は短くても自然に読める。たとえば英語で書いた一文が、次の行でこう終わるとしよう。A line can end here. 右端の空きが段落の終わりを教えてくれる。
+
+　最後のページも同じように扱うと何が起きるか。最初の十七から最後の四行分の二乗を引くと一になる。九の方は五になる。今度は初めの配置の方がよい。
+
+　この見本では、段落の最終行を横の余白の計算から外し、最終ページは縦の余白の計算に含めた。一つひとつの行やページの切れ目がどこに来るか、判断の手順と計算例は Yumark の改行と改ページの仕様を参照してほしい。}
+
+our layout () = doc (paper {tag:0,})
+my emit (s:str) = {say (std::text::str::to_bytes s).len; say s}
+layout().paragraphs.map emit

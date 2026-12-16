@@ -846,6 +846,9 @@ run_cmd do
 #print axioms Yulang.LineBreaking.wrap_iff
 #print axioms Yulang.LineBreaking.layout_iff
 #print axioms Yulang.LineBreaking.impossible
+#print axioms Yulang.GlyphLayout.measured
+#print axioms Yulang.GlyphLayout.chosen_fits
+#print axioms Yulang.GlyphLayout.hit_iff
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_demand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_rows
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted.replace_sound

@@ -1,0 +1,22 @@
+{
+  "settings": {
+    "width": 419.53,
+    "height": 595.28,
+    "margin_x": 48,
+    "margin_y": 68,
+    "size": 11,
+    "leading": 20.5,
+    "running_title": "Yumark      /      十三行をどこで切るか",
+    "folios": true
+  },
+  "links": [
+    {
+      "paragraph": 11,
+      "bytes": {
+        "start": 235,
+        "end": 275
+      },
+      "uri": "https://github.com/momota1029/yulang/blob/main/spec/yumark.md"
+    }
+  ]
+}
