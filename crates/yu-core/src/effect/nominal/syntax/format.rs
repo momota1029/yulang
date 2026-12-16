@@ -9,16 +9,34 @@ pub(super) fn parts(n: &Node) -> Result<Vec<Chunk>, Node> {
 }
 
 /// Decode the same literal escapes in expressions and static tokens.
-pub(super) fn escape(s: &str) -> Option<&'static str> {
-    Some(match s {
-        "\\0" => "\0",
-        "\\n" => "\n",
-        "\\r" => "\r",
-        "\\t" => "\t",
-        "\\\"" => "\"",
-        "\\\\" => "\\",
-        _ => return None,
-    })
+pub(super) fn escape(node: &Node) -> Option<char> {
+    use yu_syntax::SyntaxKind as K;
+
+    match node.to_string().as_str() {
+        "\\0" => return Some('\0'),
+        "\\n" => return Some('\n'),
+        "\\r" => return Some('\r'),
+        "\\t" => return Some('\t'),
+        "\\\"" => return Some('"'),
+        "\\\\" => return Some('\\'),
+        _ => {}
+    }
+
+    // Only a complete Unicode escape in the lossless tree is valid.
+    let mut parts = node.children_with_tokens();
+    let lead = parts.next()?.into_token()?;
+    let start = parts.next()?.into_token()?;
+    let hex = parts.next()?.into_token()?;
+    let end = parts.next()?.into_token()?;
+    if lead.kind() != K::StringEscapeLead
+        || start.kind() != K::StringEscapeUnicodeStart
+        || hex.kind() != K::StringEscapeUnicodeHex
+        || end.kind() != K::StringEscapeUnicodeEnd
+        || parts.next().is_some()
+    {
+        return None;
+    }
+    char::from_u32(u32::from_str_radix(hex.text(), 16).ok()?)
 }
 
 pub(super) fn field(expr: Node, marker: Option<String>) -> Result<(Node, Option<Format>), Node> {
