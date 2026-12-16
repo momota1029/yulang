@@ -206,6 +206,9 @@ pub(crate) fn scan_expression_literal_payload(
     {
         return Some(payload);
     }
+    if let Some(token) = i.token(crate::lexical::lexer::scan_document_apostrophe) {
+        return Some(literal_payload(token));
+    }
     i.token(scan_string_opener_token)
         .map(|(token, _)| literal_payload(token))
 }

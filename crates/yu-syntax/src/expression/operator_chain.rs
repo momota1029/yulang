@@ -334,6 +334,24 @@ pub(super) fn append_nud(
                 sequence,
             )
         }
+        Some(TokenKind::DocumentApostrophe) => {
+            let start = suffix_marker(i.rb());
+            crate::yumark::adapter::expression(i.rb(), nud);
+            let origin = advanced_origin(item_origin, start, i.rb());
+            scan_tail_after_accept_normalized(
+                i,
+                threshold,
+                baseline,
+                stops,
+                ml_mode,
+                line_handoff,
+                origin,
+                LineEntry::InLine,
+                fence,
+                ambient,
+                sequence,
+            )
+        }
         Some(TokenKind::Integer) => {
             emit_integer_core(&mut i, nud);
             scan_tail_after_accept_normalized(
@@ -1130,6 +1148,7 @@ fn is_normal_core_item(item: &Item) -> bool {
                 | TokenKind::SigilIdentifier
                 | TokenKind::Integer
                 | TokenKind::Float
+                | TokenKind::DocumentApostrophe
                 | TokenKind::ExpressionSymbolColon
                 | TokenKind::LParen
                 | TokenKind::LBracket

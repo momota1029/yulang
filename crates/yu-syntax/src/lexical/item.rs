@@ -288,6 +288,7 @@ pub(crate) enum TokenKind {
     Equals,
     Forall,
     EffectRowApostrophe,
+    DocumentApostrophe,
     PolymorphicVariantColon,
     PatternSymbolColon,
     ExpressionSymbolColon,

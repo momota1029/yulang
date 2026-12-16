@@ -482,7 +482,11 @@ fn statement_delimiter_missing(
 ) -> Option<CatalogSlot> {
     let parent = *path.last()?;
     let expected = match (parent, next_significant(children, index)) {
-        (SyntaxKind::BracedStatementBlockExpression, None) => SchemaExpectedSyntax::ClosingBrace,
+        (SyntaxKind::InlineDocumentExpression, None) => SchemaExpectedSyntax::ClosingBracket,
+        (
+            SyntaxKind::BlockDocumentExpression | SyntaxKind::BracedStatementBlockExpression,
+            None,
+        ) => SchemaExpectedSyntax::ClosingBrace,
         (SyntaxKind::StructDeclaration, None | Some(SyntaxKind::DeclarationCompanion)) => {
             // Header/separator Missing nodes have a following field/body slot.
             // Only the final unclosed direct field delimiter owns this slot.

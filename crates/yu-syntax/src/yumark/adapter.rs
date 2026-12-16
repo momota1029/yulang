@@ -484,6 +484,44 @@ fn parse_document_direct(
     }
 }
 
+/// In expression position the quote owns its delimiters. Nested inline
+/// groups and Yulang argument lists are consumed by the existing driver.
+pub(crate) fn expression(mut i: crate::cursor::SyntaxIn, item: crate::lexical::item::Item) {
+    let (kind, mode, open, close, delimiter) = if i.remainder().starts_with('[') {
+        (
+            SyntaxKind::InlineDocumentExpression,
+            Mode::QuotedInline,
+            SyntaxKind::LBracket,
+            SyntaxKind::RBracket,
+            ']',
+        )
+    } else {
+        debug_assert!(i.remainder().starts_with('{'));
+        (
+            SyntaxKind::BlockDocumentExpression,
+            Mode::QuotedParagraphs,
+            SyntaxKind::LBrace,
+            SyntaxKind::RBrace,
+            '}',
+        )
+    };
+    i.state.start_node(kind.into());
+    item.emit_remaining(&mut *i.state, SyntaxKind::Apostrophe);
+    i.state.token(open.into(), &i.remainder()[..1]);
+    i.advance_bytes(1);
+    let state = parse_document_direct(i.remainder(), mode, 0, i.operators(), &mut *i.state)
+        .expect("quoted inline grammar cannot defer a code fence");
+    i.advance_bytes(state.consumed);
+    if i.remainder().starts_with(delimiter) {
+        i.state.token(close.into(), &i.remainder()[..1]);
+        i.advance_bytes(1);
+    } else {
+        i.state.start_node(SyntaxKind::Missing.into());
+        i.state.finish_node();
+    }
+    i.state.finish_node();
+}
+
 pub(crate) fn parse_line_document_direct(
     source: &str,
     operators: &OperatorTable,

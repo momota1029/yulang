@@ -645,7 +645,7 @@ mod tests {
                     SyntaxDiagnosticCause::Structural(recovery)
                         if recovery.kind() == StructuralKind::ErrorGroup
                             && recovery.parent()
-                                == crate::SyntaxKind::BracedStatementBlockExpression
+                                == crate::SyntaxKind::YmDoc
                 )),
                 "{source}: {diagnostics:?}"
             );

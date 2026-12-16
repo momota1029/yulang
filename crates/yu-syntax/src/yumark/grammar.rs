@@ -133,6 +133,8 @@ pub(crate) struct Gate3State {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
+    QuotedInline,
+    QuotedParagraphs,
     Block,
     /// A block document whose strict `---` close belongs to its envelope.
     /// The marker and its suffix are returned unconsumed to the Gate-5 driver.
@@ -189,13 +191,15 @@ where
         base: 0,
         envelope_stop: match mode {
             Mode::Block | Mode::BlockDocument => EnvelopeStop::BlockDocument,
-            Mode::Line => EnvelopeStop::LineDocument,
+            Mode::Line | Mode::QuotedInline | Mode::QuotedParagraphs => EnvelopeStop::LineDocument,
         },
     });
     parser.sink.enter(SyntaxKind::YmDoc);
     match mode {
         Mode::Block => parser.parse_block_iterative(false),
         Mode::BlockDocument => parser.parse_block_iterative(true),
+        Mode::QuotedInline => parser.parse_inline_owned_until(source.len(), Some(b']')),
+        Mode::QuotedParagraphs => parser.parse_inline_owned_until(source.len(), Some(b'}')),
         Mode::Line => {
             let end = physical_line(&source[parser.position..], parser.position).content_end;
             parser.parse_inline_until(end);
@@ -685,7 +689,7 @@ where
 
             if raw_fence_opener(&self.source[line.indent_end..], line.indent_end) {
                 self.close_open_lists(&mut open);
-                self.parse_fence(line);
+                self.parse_fence(line, false);
                 continue;
             }
 
@@ -917,7 +921,7 @@ where
             end: line.end,
         };
         if raw_fence_opener(&self.source[self.position..], self.position) {
-            self.parse_prefixed_fence(logical, depth);
+            self.parse_prefixed_fence(logical, depth, false);
         } else if let Some(marker_end) =
             list_marker_end(&self.source[self.position..line.content_end], self.position)
         {
@@ -2122,7 +2126,7 @@ where
         self.frames.pop();
     }
 
-    fn parse_fence(&mut self, opener: PhysicalLine) {
+    fn parse_fence(&mut self, opener: PhysicalLine, rejected: bool) {
         let marker = opener.indent_end..opener.indent_end + 3;
         let boundary = FenceBoundary {
             opener: FenceOpener {
@@ -2169,7 +2173,7 @@ where
             }
         }
         let body_end = self.position;
-        if !selected_yulang && body_end > body_start {
+        if (rejected || !selected_yulang) && body_end > body_start {
             self.sink
                 .token(SyntaxKind::YmCodeFenceText, body_start..body_end);
         }
@@ -2201,7 +2205,7 @@ where
         self.frames.pop();
     }
 
-    fn parse_prefixed_fence(&mut self, opener: PhysicalLine, quote_depth: usize) {
+    fn parse_prefixed_fence(&mut self, opener: PhysicalLine, quote_depth: usize, rejected: bool) {
         let marker = opener.indent_end..opener.indent_end + 3;
         let boundary = FenceBoundary {
             opener: FenceOpener {
@@ -2260,7 +2264,7 @@ where
                 },
             }
         }
-        if !selected && self.position > body_start {
+        if (rejected || !selected) && self.position > body_start {
             self.sink
                 .token(SyntaxKind::YmCodeFenceText, body_start..self.position);
         }
@@ -2395,6 +2399,44 @@ where
                 break;
             }
             let rest = &self.source[self.position..limit];
+            // Quoted blocks currently admit paragraphs only. A line-start
+            // reference stays inline until paragraph classification.
+            if outer_close == Some(b'}') && inline.is_empty() && self.at_line_start {
+                let content = rest.trim_start_matches([' ', '\t']);
+                let start = self.position + (rest.len() - content.len());
+                if let Some((kind, len)) = super::judge::line_structure(
+                    content,
+                    ChunkContext {
+                        at_line_start: true,
+                        indent_col: start - self.position,
+                        base_col: 0,
+                        active_close: None,
+                    },
+                ) {
+                    self.sink.enter(SyntaxKind::Error);
+                    // Even an unsupported block owns its fenced body. A
+                    // brace in the raw bytes cannot close the quotation.
+                    match kind {
+                        ChunkKind::RawFence => {
+                            let line = physical_line(rest, self.position);
+                            if self.position < start {
+                                self.emit_token(SyntaxKind::Whitespace, self.position..start);
+                            }
+                            self.parse_fence(line, true);
+                        }
+                        ChunkKind::PrefixQuote { depth }
+                            if raw_fence_opener(&content[len..], start + len) =>
+                        {
+                            self.emit_token(SyntaxKind::YmQuotePrefix, self.position..start + len);
+                            let line = physical_line(&content[len..], self.position);
+                            self.parse_prefixed_fence(line, depth, true);
+                        }
+                        _ => self.emit_token(SyntaxKind::YmText, self.position..start + len),
+                    }
+                    self.sink.exit();
+                    continue;
+                }
+            }
             let active_close = inline
                 .last()
                 .map(|frame| {
@@ -2405,7 +2447,13 @@ where
                     })
                 })
                 .or_else(|| {
-                    outer_close.map(|_| JudgeActiveClose::Inline(JudgeInlineClose::RightBracket))
+                    outer_close.map(|close| {
+                        if close == b'}' {
+                            JudgeActiveClose::BracedBody
+                        } else {
+                            JudgeActiveClose::Inline(JudgeInlineClose::RightBracket)
+                        }
+                    })
                 });
             let chunk = judge_chunk(
                 rest,

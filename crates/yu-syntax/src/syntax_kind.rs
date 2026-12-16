@@ -304,6 +304,8 @@ pub enum SyntaxKind {
     NestingTooDeep,
     RecordTypeSpreadItem,
     TypeNamedArgument,
+    InlineDocumentExpression,
+    BlockDocumentExpression,
 }
 
 impl From<SyntaxKind> for RowanSyntaxKind {
@@ -321,6 +323,12 @@ impl Language for YulangLanguage {
 
     fn kind_from_raw(raw: RowanSyntaxKind) -> Self::Kind {
         match raw.0 {
+            value if value == SyntaxKind::InlineDocumentExpression as u16 => {
+                SyntaxKind::InlineDocumentExpression
+            }
+            value if value == SyntaxKind::BlockDocumentExpression as u16 => {
+                SyntaxKind::BlockDocumentExpression
+            }
             value if value == SyntaxKind::TypeNamedArgument as u16 => SyntaxKind::TypeNamedArgument,
             value if value == SyntaxKind::RecordTypeSpreadItem as u16 => {
                 SyntaxKind::RecordTypeSpreadItem

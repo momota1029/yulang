@@ -1507,6 +1507,13 @@ fn scan_type_arrow(i: LexIn) -> Option<Token> {
     })
 }
 
+pub(crate) fn scan_document_apostrophe(i: LexIn) -> Option<Token> {
+    if !i.remainder().starts_with("'[") && !i.remainder().starts_with("'{") {
+        return None;
+    }
+    scan_fixed_opener(i, '\'', TokenKind::DocumentApostrophe)
+}
+
 fn scan_type_effect_row_apostrophe(mut i: LexIn) -> Option<Token> {
     i.remainder().starts_with("'[").then_some(())?;
     let (accepted, text) = i

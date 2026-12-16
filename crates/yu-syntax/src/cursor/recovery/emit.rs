@@ -352,7 +352,7 @@ pub(crate) fn token_syntax_kind(kind: TokenKind) -> SyntaxKind {
         TokenKind::Colon => SyntaxKind::Colon,
         TokenKind::Equals => SyntaxKind::Equals,
         TokenKind::Forall => SyntaxKind::ForKw,
-        TokenKind::EffectRowApostrophe => SyntaxKind::Apostrophe,
+        TokenKind::EffectRowApostrophe | TokenKind::DocumentApostrophe => SyntaxKind::Apostrophe,
         TokenKind::PolymorphicVariantColon => SyntaxKind::Colon,
         TokenKind::PatternSymbolColon => SyntaxKind::Colon,
         TokenKind::ExpressionSymbolColon => SyntaxKind::Colon,

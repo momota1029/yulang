@@ -323,7 +323,7 @@ fn active_terminator(source: &str, context: ChunkContext) -> Option<(TerminatorK
     }
 }
 
-fn line_structure(source: &str, context: ChunkContext) -> Option<(ChunkKind, usize)> {
+pub(super) fn line_structure(source: &str, context: ChunkContext) -> Option<(ChunkKind, usize)> {
     if source.starts_with('#') {
         let level = source.bytes().take_while(|byte| *byte == b'#').count();
         let suffix = &source[level..];

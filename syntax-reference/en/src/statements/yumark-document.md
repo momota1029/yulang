@@ -153,3 +153,20 @@ A Yumark document is reachable only through the line or block envelope of a
 [doc-comment declaration](doc-comment-declaration.md). See also the
 [syntax content model](../conventions/syntax-content-model.md) and
 [recovery topology](../conventions/recovery-error-invalid-topology.md).
+
+## Quoted document expressions
+
+In expression position, `'[` opens an inline document and `'{` opens a
+block document. The corresponding closer is `]` or `}`. A quote can
+span lines. A missing closer is diagnosed at EOF. Delimiters inside a
+command's Yulang arguments belong to the argument grammar. An unsupported
+fenced block is diagnosed inside the document and its contents cannot
+close the quotation. Type positions retain the row syntax `'[ask]`.
+
+For the initial expression subset, text and embedded references form
+runs. Blank lines separate paragraphs in block documents. A single line
+break does not make a reference a block command. Unsupported block
+constructs such as headings and lists are diagnosed. The doc-comment
+grammar above keeps its own command and block rules.
+
+Source: [Yumark specification](../../../../spec/yumark.md), decisions of 2026-12-16.
