@@ -1,0 +1,37 @@
+signature,body,alias,accepted
+'a -> 'a -> 'a,x,p.call,true
+'a -> 'a -> 'a,x,f,true
+'a -> 'a -> 'a,y,p.call,true
+'a -> 'a -> 'a,y,f,true
+'b -> 'a -> 'a,x,p.call,false
+'b -> 'a -> 'a,x,f,false
+'b -> 'a -> 'a,y,p.call,true
+'b -> 'a -> 'a,y,f,true
+'a -> 'b -> 'a,x,p.call,true
+'a -> 'b -> 'a,x,f,true
+'a -> 'b -> 'a,y,p.call,false
+'a -> 'b -> 'a,y,f,false
+'b -> 'b -> 'a,x,p.call,false
+'b -> 'b -> 'a,x,f,false
+'b -> 'b -> 'a,y,p.call,false
+'b -> 'b -> 'a,y,f,false
+'a -> 'a -> 'b,x,p.call,false
+'a -> 'a -> 'b,x,f,false
+'a -> 'a -> 'b,y,p.call,false
+'a -> 'a -> 'b,y,f,false
+'b -> 'a -> 'b,x,p.call,true
+'b -> 'a -> 'b,x,f,true
+'b -> 'a -> 'b,y,p.call,false
+'b -> 'a -> 'b,y,f,false
+'a -> 'b -> 'b,x,p.call,false
+'a -> 'b -> 'b,x,f,false
+'a -> 'b -> 'b,y,p.call,true
+'a -> 'b -> 'b,y,f,true
+'b -> 'b -> 'b,x,p.call,true
+'b -> 'b -> 'b,x,f,true
+'b -> 'b -> 'b,y,p.call,true
+'b -> 'b -> 'b,y,f,true
+(() -> ['a] 'v) -> ['a] 'v,f(),unused,true
+(() -> ['a] 'v) -> ['b] 'v,f(),unused,false
+(() -> ['b] 'v) -> ['a] 'v,f(),unused,false
+(() -> ['b] 'v) -> ['b] 'v,f(),unused,true
