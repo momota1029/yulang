@@ -301,8 +301,7 @@ impl<A> Scope<'_, A> {
     }
 
     fn string(&mut self, node: &Node) -> Result<Expr<A>, Diagnostic> {
-        let parts = message::with_escapes(node, super::super::format::field, |_| None)
-            .map_err(|n| unsupported(&n))?;
+        let parts = super::super::format::parts(node).map_err(|n| unsupported(&n))?;
         let mut chunks = Vec::with_capacity(parts.len());
         for part in parts {
             chunks.push(match part {

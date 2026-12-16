@@ -77,6 +77,65 @@ case read_prefix "a\nbrest!" mark:
 }
 
 #[test]
+fn unicode_escapes_decode_one_scalar_in_expressions_and_static_tokens() {
+    let src = r#"pub face () = "\u{1F600}"
+face() == "😀"
+case "😀":
+    "\u{1f600}" -> true
+    _ -> false
+case "好!":
+    rule { "\u{597D}" } -> true
+    _ -> false
+case "好":
+    rule { "\u{597D}" } -> true
+    _ -> false
+case "😀":
+    "\\u{1F600}" -> true
+    _ -> false"#;
+    let script = compile(src).unwrap();
+    assert_eq!(script.schemes()[0].1.to_string(), "() -> str");
+    assert_eq!(run(src).0, ["true", "true", "false", "true", "false"]);
+    assert_eq!(
+        run(r#"say "\u{D7FF}\u{E000}\u{10FFFF}""#).1,
+        "\u{D7FF}\u{E000}\u{10FFFF}\n"
+    );
+    assert_eq!(run(r#"say "\0\n\r\t""#).1, "\0\n\r\t\n");
+    assert_eq!(run(r#"say "\"""#).1, "\"\n");
+    assert_eq!(run(r#"say "\\""#).1, "\\\n");
+    assert_eq!(run(r#"say "\u{25}{missing}""#).1, "%{missing}\n");
+}
+
+#[test]
+fn malformed_unicode_and_static_interpolation_are_rejected() {
+    for literal in [
+        r#""\u{}""#,
+        r#""\u{xyz}""#,
+        r#""\u{+41}""#,
+        r#""\u{41""#,
+        r#""\u{D800}""#,
+        r#""\u{DFFF}""#,
+        r#""\u{110000}""#,
+        r#""\u{100000000}""#,
+    ] {
+        for src in [
+            literal.to_owned(),
+            format!(r#"case "x": {literal} -> true, _ -> false"#),
+            format!(r#"case "x": rule {{ {literal} }} -> true, _ -> false"#),
+        ] {
+            assert!(compile(&src).is_err(), "{src}");
+        }
+    }
+    for src in [
+        r#"case "x": "\u{78}%{missing}" -> true, _ -> false"#,
+        r#"case "x": rule { "\u{78}%{missing}" } -> true, _ -> false"#,
+    ] {
+        let error = compile(src).err().unwrap();
+        // A static literal is rejected without resolving an interpolation.
+        assert!(matches!(error.cause, Cause::Unsupported(_)), "{error:?}");
+    }
+}
+
+#[test]
 fn choices_backtrack_before_success_and_repetition_is_greedy() {
     for (rule, text, expected) in [
         (r#""a" | "ab""#, "ab", "0"),

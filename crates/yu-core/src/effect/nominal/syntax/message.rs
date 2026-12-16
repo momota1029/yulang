@@ -50,7 +50,7 @@ pub(super) fn parts<T>(
 pub(super) fn with_escapes<T>(
     literal: &Node,
     mut resolve: impl FnMut(Node, Option<String>) -> Result<T, Node>,
-    escape: impl Fn(&str) -> Option<&'static str>,
+    escape: impl Fn(&Node) -> Option<char>,
 ) -> Result<Vec<Part<T>>, Node> {
     let mut parts = Vec::new();
     let mut quoted = false;
@@ -59,11 +59,12 @@ pub(super) fn with_escapes<T>(
             K::StringStart if part.to_string() == "\"" => quoted = true,
             K::StringEnd if part.to_string() == "\"" => quoted = false,
             K::Whitespace | K::Newline | K::LineComment | K::BlockComment if !quoted => {}
-            K::StringEscape => parts.push(Part::Text(
-                escape(&part.to_string())
-                    .ok_or_else(|| literal.clone())?
-                    .into(),
-            )),
+            K::StringEscape => {
+                let node = part.into_node().ok_or_else(|| literal.clone())?;
+                let decoded = escape(&node).ok_or_else(|| literal.clone())?;
+                let mut bytes = [0; 4];
+                parts.push(Part::Text(Arc::from(&*decoded.encode_utf8(&mut bytes))));
+            }
             K::StringText => parts.push(Part::Text(part.to_string().into())),
             K::StringInterpolation => {
                 let expr = part.into_node().unwrap();

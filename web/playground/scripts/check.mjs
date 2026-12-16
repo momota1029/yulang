@@ -204,6 +204,21 @@ assert.equal(escapedPattern.error, null);
 assert.deepEqual(escapedPattern.types, [["escaped", "str -> bool"]]);
 assert.deepEqual(escapedPattern.roots, ["true", "false", "false", "true", "true"]);
 
+const unicodeEscape = run(String.raw`pub face () = "\u{1F600}"
+face() == "😀"
+case "😀": "\u{1f600}" -> true, _ -> false
+case "好": rule { "\u{597D}" } -> true, _ -> false
+case "好!": rule { "\u{597D}" } -> true, _ -> false`);
+assert.equal(unicodeEscape.error, null);
+assert.deepEqual(unicodeEscape.types, [["face", "() -> str"]]);
+assert.deepEqual(unicodeEscape.roots, ["true", "true", "true", "false"]);
+for (const bad of [
+    String.raw`"\u{}"`,
+    String.raw`"\u{D800}"`,
+    String.raw`case "x": rule { "\u{110000}" } -> true, _ -> false`,
+    String.raw`case "x": "\u{78}%{missing}" -> true, _ -> false`,
+]) assert.ok(run(bad).error);
+
 const linkedMethod = run(`my answer = 9
 act ask:
     our get: () -> int
