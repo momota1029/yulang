@@ -1,0 +1,75 @@
+import Yulang.RecursiveRowGraph
+
+/-! Simultaneous projection of symbolic row origins. Traverse backwards
+from a result or a test, stopping at the first cut on each path. A shared
+walk stops at *all* tests and partitions its answers by origin. -/
+namespace Yulang.RecursiveRowGraph.Projection
+
+variable {n : Nat} {Key Slot : Type} (g : Graph n Key Slot)
+
+/-- Structural reachability, before any test is interpreted. -/
+inductive From (src : Slot) : Slot → Prop
+  | start : From src src
+  | step {i j p} : From src i → ⟨.slot i, p, j⟩ ∈ g → From src j
+
+/-- A nonempty segment with no intermediate cuts. Keep the entire
+transport program in order, including repeated occurrences on cycles. -/
+inductive Segment (cut : Slot → Prop) (pred : Slot) :
+    Slot → Program n Key → Prop
+  | edge {dst p} : ⟨.slot pred, p, dst⟩ ∈ g → Segment cut pred dst p
+  | step {i dst p q} : Segment cut pred i p → ¬ cut i →
+      ⟨.slot i, q, dst⟩ ∈ g → Segment cut pred dst (p ++ q)
+
+variable {g} {pred dst src : Slot} {p : Program n Key} {cut : Slot → Prop}
+
+private theorem Segment.reached (h : Segment g cut pred dst p) (path : From g src pred) :
+    From g src dst := by
+  induction h with
+  | edge e => exact .step path e
+  | step _ _ e ih => exact .step ih e
+
+private theorem Segment.change (h : Segment g cut pred dst p) (path : From g src pred)
+    {other : Slot → Prop} (same : ∀ i, From g src i → (cut i ↔ other i)) :
+    Segment g other pred dst p := by
+  induction h with
+  | edge e => exact .edge e
+  | step prev clear e ih =>
+    exact .step ih (fun test => clear ((same _ (prev.reached path)).mpr test)) e
+
+variable (g) (input test : Slot → Prop) (out src : Slot)
+
+def individual (i : Slot) : Prop :=
+  i = out ∨ i = src ∨ (test i ∧ From g src i)
+
+def shared (i : Slot) : Prop := i = out ∨ input i ∨ test i
+
+/-- Equality of the projected edges for any particular source. Neither
+acyclicity nor a unique path is needed. The predecessor is selected
+using the precomputed origins of each test (Boundary.through). -/
+theorem shared_exact (origin : input src) (live : From g src out)
+    (independent : ∀ i, input i → ∀ j q, ⟨.slot j, q, i⟩ ∉ g)
+    (pred dst : Slot) (p : Program n Key) :
+    (individual g test out src pred ∧
+      Segment g (individual g test out src) pred dst p) ↔
+    (From g src pred ∧ shared input test out pred ∧
+      Segment g (shared input test out) pred dst p) := by
+  have same : ∀ i, From g src i → (individual g test out src i ↔ shared input test out i) := by
+    intro i reached
+    have only : input i ↔ i = src := by
+      refine ⟨fun hi => ?_, by rintro rfl; exact origin⟩
+      cases reached with
+      | start => rfl
+      | step _ e => exact False.elim (independent _ hi _ _ e)
+    simp only [individual, shared, only, reached, and_true]
+  constructor
+  · rintro ⟨hit, segment⟩
+    have path : From g src pred := by
+      rcases hit with rfl | rfl | ⟨_, path⟩
+      · exact live
+      · exact .start
+      · exact path
+    exact ⟨path, (same _ path).mp hit, segment.change path same⟩
+  · rintro ⟨path, hit, segment⟩
+    exact ⟨(same _ path).mpr hit, segment.change path fun i h => (same i h).symm⟩
+
+end Yulang.RecursiveRowGraph.Projection

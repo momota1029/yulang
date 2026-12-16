@@ -2,6 +2,7 @@
 //! origin before generalizing a scheme.
 use super::*;
 use project::Boundary;
+mod batch;
 
 impl Boundary {
     // A concrete origin can still pass through a formal callback, as

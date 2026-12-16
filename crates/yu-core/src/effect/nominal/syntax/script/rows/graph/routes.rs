@@ -200,7 +200,12 @@ impl Graph {
         self.walk(from, key, &mut HashSet::new(), |i| i == to)
     }
 
-    pub(super) fn returned(&self, env: &project::Boundary, from: Id, to: Id) -> Atom {
+    pub(super) fn returned(
+        &self,
+        from: Id,
+        to: Id,
+        plan: impl FnOnce() -> Option<Box<Plan>>,
+    ) -> Atom {
         // The two paths can coexist. A forwarded path bypasses every
         // catch, so the upper bound absorbs the released path (§7.3).
         if from == to || self.forwarded.contains_key(&to) {
@@ -227,8 +232,7 @@ impl Graph {
             removed.dedup();
             removed.retain(|&k| !self.reaches(from, to, k));
         }
-        let plan = env.plan(self, from, to);
-        Atom::Return(from, Transport::Call, removed, plan)
+        Atom::Return(from, Transport::Call, removed, plan())
     }
 
     // Named permissions contribute evidence to T3 and method lookup,

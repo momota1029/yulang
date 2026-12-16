@@ -758,15 +758,37 @@ impl Boundary {
                 }
             }
         }
+        let share = self.tails.len() > 1 && !self.consumers.is_empty() && g.handled.is_empty();
+        let mut origins = Vec::new();
+        let mut sites = Vec::new();
         visit(
             g.row_root(row),
             |k| &g.rows[k],
             |k| {
                 if let Some(vars) = self.tails.get(&k) {
-                    atoms.extend(vars.iter().map(|&v| g.returned(self, v, row)));
+                    if share {
+                        origins.extend_from_slice(vars);
+                    } else {
+                        atoms.extend(
+                            vars.iter()
+                                .map(|&v| g.returned(v, row, || self.plan(g, v, row))),
+                        );
+                    }
+                }
+                if share && self.consumers.contains_key(&k) && self.through.contains_key(&k) {
+                    sites.push(k);
                 }
             },
         );
+        origins.sort_unstable();
+        origins.dedup();
+        let mut batch = self.batch_plans(g, row, &origins, sites);
+        for from in origins {
+            atoms.push(g.returned(from, row, || match &mut batch {
+                Some(plans) => plans.remove(&from),
+                None => self.plan(g, from, row),
+            }));
+        }
         atoms.sort();
         atoms.dedup();
         atoms

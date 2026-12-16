@@ -83,6 +83,7 @@ import Yulang.RowInference
 import Yulang.RecursiveRows
 import Yulang.InfiniteRowHygiene
 import Yulang.RecursiveRowGraph
+import Yulang.RowProjection
 import Yulang.RowTransportNormalForm
 import Yulang.FinitePointGuards
 import Yulang.AffineRows
