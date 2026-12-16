@@ -5,9 +5,23 @@ use super::*;
 use crate::inference::Instantiation;
 
 #[derive(PartialEq, Eq, Hash)]
+enum Input {
+    Global(Identity<Scheme>),
+    Constant(Box<constant::Constant>),
+}
+
+#[derive(PartialEq, Eq, Hash)]
 pub(super) struct PrefixKey {
     positional_call: bool,
-    inputs: Vec<Identity<Scheme>>,
+    inputs: Vec<Input>,
+}
+
+impl PrefixKey {
+    fn has_constant(&self) -> bool {
+        self.inputs
+            .iter()
+            .any(|input| matches!(input, Input::Constant(_)))
+    }
 }
 
 pub(in super::super) struct Prefix {
@@ -39,7 +53,8 @@ impl Driver<'_> {
             return None;
         }
         let link = self.link?;
-        let at = link.at(position?);
+        let slot = position?;
+        let at = link.at(slot);
         let pattern = single(&item.first_child()?).ok()?;
         let binder = single(&pattern).ok()?;
         if binder.kind() != K::IdentifierPattern {
@@ -77,12 +92,19 @@ impl Driver<'_> {
         };
         let (callee, value) = input(&head, true)?;
         let prefix = self.remaining_prefix(value)?;
-        let mut ids = vec![callee];
+        let mut ids = vec![Input::Global(callee)];
         let mut argument = |mut arg: Node| {
             if arg.kind() == K::OperatorChain {
                 arg = single(&arg).ok()?;
             }
-            ids.push(input(&arg, false)?.0);
+            let key = if arg.kind() == K::IdentifierExpression
+                && !matches!(plain_identifier(&arg)?, "true" | "false")
+            {
+                Input::Global(input(&arg, false)?.0)
+            } else {
+                Input::Constant(Box::new(constant::Constant::read(self, slot, &arg)?))
+            };
+            ids.push(key);
             Some(())
         };
         let tail = if first.kind() == K::CallTail {
@@ -108,7 +130,7 @@ impl Driver<'_> {
             }
             None
         };
-        // Each argument above is a single global function value. This
+        // Each argument is a global function value or a closed value. This
         // is Values::apply with no captured computations or named arguments.
         let mode = prefix.application(ids.len() - 1, true);
         debug_assert_eq!(mode, self.application_mode(&Env::at(position), root));
@@ -134,6 +156,10 @@ impl Driver<'_> {
             };
             self.call_plans.insert(tail.clone(), false);
         }
+        #[cfg(test)]
+        if prefix.key.has_constant() {
+            self.stored.constant_hits += 1;
+        }
         self.stored.pending = Some((
             item.clone(),
             Some(prefix.name.clone()),
@@ -145,7 +171,7 @@ impl Driver<'_> {
 
 impl Store {
     pub(in super::super) fn remember_prefix(&mut self, item: &Node, prefix: Prefix, graph: &Graph) {
-        if let Some((site, Some(binder), s)) = &self.pending
+        if let Some((site, Some(binder), s)) = &mut self.pending
             && site == item
             && binder == &prefix.name
             && s.captures.is_none()
@@ -157,6 +183,11 @@ impl Store {
                 [(site, false)] if Some(site) == prefix.tail.as_ref() => true,
                 _ => return,
             };
+            // A literal may only bypass a solve if the result carries
+            // no source-local ports, origins or pending decisions.
+            if prefix.key.has_constant() && !intern(&mut self.interfaces, s) {
+                return;
+            }
             self.prefixes.insert(
                 prefix.key,
                 CachedPrefix {

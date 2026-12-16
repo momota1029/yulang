@@ -59,6 +59,8 @@ mod word_tests;
 
 pub struct Script {
     #[cfg(test)]
+    constant_hits: usize,
+    #[cfg(test)]
     prerequisites: Option<attached::table::Report>,
     #[cfg(test)]
     recursive_report: Option<Box<str>>,
@@ -101,6 +103,8 @@ impl Script {
             host_sites: HashMap::new(),
             #[cfg(test)]
             method_reports: Vec::new(),
+            #[cfg(test)]
+            constant_hits: 0,
             #[cfg(test)]
             prerequisites: None,
             #[cfg(test)]
@@ -606,6 +610,7 @@ impl Prelude {
         script.host_sites = d.effects.host_sites;
         #[cfg(test)]
         {
+            script.constant_hits = d.stored.constant_hits;
             script.method_reports = d.method_reports;
             script.recursive_report = recursive_report;
             script.prerequisites = prerequisites.map(|table| attached::table::Report {

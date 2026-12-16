@@ -1,6 +1,7 @@
 //! §4.7. A computed binding has one set of ports for the module. A
 //! scheme that uses it carries constraints on those ports across SCCs.
 //! Reopening such a scheme still freshens all its other parameters.
+mod constant;
 mod flat;
 mod partial;
 use super::*;
@@ -28,6 +29,8 @@ impl<T> Hash for Identity<T> {
 
 #[derive(Default)]
 pub(in super::super) struct Store {
+    #[cfg(test)]
+    pub(in super::super) constant_hits: usize,
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
     pending: Option<(Node, Option<String>, Arc<Scheme>)>,
@@ -45,6 +48,19 @@ impl Data {
             _ => None,
         }
     }
+}
+
+// Both the early prefix lookup and the regular bind path must publish
+// the same representative for a fresh, first-order scheme.
+fn intern(interfaces: &mut HashMap<flat::Interface, Arc<Scheme>>, s: &mut Arc<Scheme>) -> bool {
+    let Some(interface) = flat::Interface::read(s) else {
+        return false;
+    };
+    *s = interfaces
+        .entry(interface)
+        .or_insert_with(|| s.clone())
+        .clone();
+    true
 }
 
 impl Store {
@@ -80,12 +96,10 @@ impl Store {
                 Arc::get_mut(&mut scheme)
                     .expect("unique weak initializer")
                     .stored = Some(key);
-            } else if Arc::strong_count(&scheme) == 1
-                && let Some(interface) = flat::Interface::read(&scheme)
-            {
+            } else if Arc::strong_count(&scheme) == 1 {
                 // A prefix already retained by the application cache has a
                 // stable identity. Only index newly solved, unshared inputs.
-                scheme = self.interfaces.entry(interface).or_insert(scheme).clone();
+                intern(&mut self.interfaces, &mut scheme);
             }
             if scheme.stored.is_some() || scheme.captures.is_some() {
                 self.uses.push(scheme.clone());
