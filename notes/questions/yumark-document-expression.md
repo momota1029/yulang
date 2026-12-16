@@ -1,6 +1,8 @@
 # Yumark 文書の引用式と埋め込み
 
-状態: 引用構文、role による描画、埋め込みの評価時点は確定。具体的な描画インターフェースは未確定。
+状態: 引用構文、role による描画、埋め込みの評価時点は確定。段落の判定、`RenderInline` と
+`RenderBlock`、形式ごとの出力型と診断は[文書値の仕様](../../spec/yumark.md)を参照する。
+以下に残す一つの `Render` を使った案は辞書解決の検討経緯である。
 
 [現行の Yumark 文法](../../syntax-reference/en/src/statements/yumark-document.md)では、
 Yumark 文書は doc コメントの内容として現れる。Y2 の

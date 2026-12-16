@@ -2,7 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
-- [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
+- [Yumark の文書値と組版の境界](yumark-typesetting.md) — Draft。[文書値の仕様](../../spec/yumark.md)、描画の辞書、文書の評価と Rust の組版、ページ参照、改ページの検算、証明の範囲を扱う。[論文を書くまでの開発計画](../plan/yumark.md) と [決定記録](../questions/yumark-document-expression.md) を参照。
 
 - [型と符号付き effect 行を一つの制約グラフで解く](2026-12-15-unified-inference.md) — Draft。Simple-sub の境界伝播、符号付き重みと残余、一般化と辞書解決、健全性の目標、位置付き構造体の射影を含む実装・核の照合。
 

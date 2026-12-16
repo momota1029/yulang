@@ -10,9 +10,10 @@ Status: Draft
 | 状態 | 内容 | 根拠 |
 |---|---|---|
 | 確定 | 行内引用 `'[ … ]`、ブロック引用 `'{ … }`、role を使う描画、埋め込みを描画時に評価すること | [引用式の決定記録](../questions/yumark-document-expression.md) |
+| 確定 | 単独の埋め込みと文中での描き分け、二つの role、形式ごとの出力型、使用箇所での診断 | [文書値の仕様](../../spec/yumark.md) |
 | 設計方針 | 文書固有の型を消して有限の印刷用データに落とし、Rust 側で組版する。組版用の言語をチューリング完全にしない | 持ち主の設計方針（2026-12-16） |
 | 確定 | 本文中のページ参照には先に幅を確保する。組版後に数字を入れても本文の折り返しを変えない | [ページ参照の決定記録](../questions/yumark-document-expression.md#ページ参照) |
-| 検討中 | role の署名、文書の内部型、コマンドの記法、組版命令、数値表現、最適化の評価式 | この文書の各提案 |
+| 検討中 | method の署名と形式ごとの出力型の共有方法、文書の内部型、コマンドの記法、組版命令、数値表現、最適化の評価式 | この文書の各提案 |
 
 [既存の文法](../../syntax-reference/en/src/statements/yumark-document.md)と
 [doc コメントの決定](2026-09-01-doc-comment-yumark-addendum.md)の範囲は維持する。
@@ -38,24 +39,90 @@ Print::render doc
 「定理を参照する」という著者の指示は、同じ対象に対する HTML のリンクと PDF 内のリンクにできる。
 「何頁か」という印刷固有の問いを HTML にどう出すかは未決。
 
-### 型と描画の案
+### 親の要求と辞書の選択
 
-`Render(形式, 要素)` の順を候補にする。著者は通常の Yulang 関数で新しい要素を作り、
-その要素の描画を形式ごとに定義する。例えば定理は見出し、番号、本文と枠に分解できる。
-Rust の組版器に定理専用の命令を追加しなくても済むかを、新しい要素の検査に使う。
+[文書値の仕様](../../spec/yumark.md)に従い、親から必要な role が決まる。
+例えば同じ `eq` が文中と独立した段落に現れると、描画先を `F` として、
+`RenderInline(F, formula)` と `RenderBlock(F, formula)` の二つの要求が生じる。
+同じ role で同一の入力に戻り型だけ異なる二つの実装を置くと、
+[§6.3](../../spec/06-roles.md) の入力から辞書を選ぶ規則では区別できない。
 
-ここで二つの設計判断を分ける。
+核への対応案は次の通り。これは[統合設計 §6](2026-12-15-unified-inference.md)の証明目標である。
 
-- `Markdown::render doc` のように形式を先に指定する入口と、形式の設定値を受け手にする method の関係。
-  role の先頭引数だけで companion の関数が生えるとは仮定しない。
-- 異なる要素の描画結果を合成する方法。各辞書が独立に `repr` を決めるだけでは、
-  同じ形式の二つの子が同じ種類の断片を返す保証がない。形式側が行内・段落の表現を定める案と、
-  親の合成時に子の関連型へ条件を課す案を比較する。純粋な子と効果を持つ子も同じ段落で試す。
+1. 引用を読むとき、通常の本文の空行を段落の境界とし、埋め込みの位置を確定する。
+   判定のために埋め込みを評価したり、空白を出力から削除したりする必要はない。
+   [doc コメントでの段落境界](../../spec/parser-gaps.md)をそのまま流用できるとは限らない。
+2. 文書値に埋め込みの計算とその型を保持する。描画先が決まるまで、各要素に形式の
+   辞書を要求しない。一般の描画関数では `where` に要求を残し、具体化ごとに
+   `Instance` が対応する辞書を供給する。各使用箇所から埋め込みの位置を引けるようにし、
+   同じ辞書の解決結果を共有しても診断位置を一つにまとめない。
+3. 形式が指定する出力型を `I(F)` と `B(F)` と書く。行内の各結果を `I(F)`、
+   ブロックの各結果を `B(F)` として合成できることを検査する。
+   埋め込みの計算と描画 method の行を区別し、描画時の両方の寄与を `SafePrefix` で扱う。
+   各実装の `repr` を互いに独立に決めるだけでは、同じ形式内での一致を保証できない。
 
-`Render(Print, paragraph ('a, ..'b))` から先頭と残りをたどる案では、
-[タプルの部分に関する Lean の検討](../../lean/Yulang/TupleRoles.lean)を参照する。
-既存の核で検討した引数順と提案の順序が異なる。表層の tuple kind、空段落、
-任意の辞書の網羅性まで示したものではない。
+タプルを使う案では、通常段落の先頭と残りに行内の描画を要求し、行内列を組んでから
+段落全体を一つのブロックにする。単独の埋め込みには最初からブロックの描画だけを要求する。
+[既存の Lean の検討](../../lean/Yulang/TupleRoles.lean)は一つの role で要素を第 1 引数、
+形式を第 2 引数に置いた規則を扱う。二つの role、形式を先にした引数順、出力型の共有、
+表層の tuple kind と引用からの変換は未検証である。
+
+### 既存の Y3 だけで試せる例
+
+引用の展開を介さず、同じ数式を二通りに描き、定理参照と合成する。
+次の `repr` と method の綴りは実験用である。`span` と `div_box` は文字列を包む別々の型とした。
+
+```yulang
+role RenderInline 'fmt 'x:
+    type repr
+    our fmt.render_inline: 'x -> repr
+role RenderBlock 'fmt 'x:
+    type repr
+    our fmt.render_block: 'x -> repr
+struct span { content:str }
+struct div_box { content:str }
+struct html { tag:int }
+struct formula { n:int }
+impl RenderInline html formula:
+    type repr = span
+    our f.render_inline x = span { content:"in " + x.n.show, }
+impl RenderBlock html formula:
+    type repr = div_box
+    our f.render_block x = div_box { content:"out " + x.n.show, }
+struct theorem_ref { n:int }
+impl RenderInline html theorem_ref:
+    type repr = span
+    our f.render_inline x = span { content:"定理 " + x.n.show, }
+our join_spans (a:span) (b:span) = a.content + " / " + b.content
+our draw f x = f.render_block x
+my h = html { tag:0, }
+my eq = formula { n:42, }
+my ref1 = theorem_ref { n:1, }
+say (join_spans (h.render_inline eq) (h.render_inline ref1))
+say (draw h eq).content
+```
+
+`07169ca90` の CLI でこの例を `yulang check --types-full` と `yulang run` に渡した結果は次の通り。
+
+```text
+join_spans: span -> span -> str
+draw: 'a -> 'b -> 'c where 'a: RenderBlock('b, repr = 'c)
+```
+
+```text
+in 42 / 定理 1
+out 42
+```
+
+| 例からの変更 | 観測した結果 |
+|---|---|
+| 末尾に `say (draw h ref1).content` を足す | `Unknown("RenderBlock")` |
+| `join_spans` の第 2 引数を `(draw h eq)` にする | `InconsistentTypes` |
+| 参照だけ `type repr = str` とし、本文の文字列を直接返す | `join_spans` の適用で `InconsistentTypes` |
+
+最後の検査は親が具体型を要求した場合に限る。描画先の型から二つの出力型を決めて
+各実装に伝える仕組みと、引用式で要求元と原因の二箇所を示す診断は別に検証する。
+`Html::render doc` のような入口をライブラリにどう用意するかも未決である。
 
 ### 評価の境界
 
