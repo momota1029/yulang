@@ -249,6 +249,8 @@ spec/09-parser-dsl.md:49	005d4d63cc5069c8	55fd96748ddc351f
 spec/09-parser-dsl.md:72	2faee0fe0c274b02	1fbd1d0885e5fdfd
 spec/traps.md:97	9e9f78f364a25c61	fb06e8bc2b6152c6
 spec/yumark.md:71	33bf5cffd0d5ba3f	573b0df392e18d72
+# Separate addition: the specified Yumark JoinInline declaration.
+spec/yumark.md:122	060282440cde7def	860028f669cbfc77
 tests/contracts/phase2-parser/v0/cases/header-operator-order-plus-then-star/main.yu	fd34ac66ae20ead0	8f61fad5a277e4df
 tests/contracts/phase2-parser/v0/cases/header-operator-order-star-then-plus/main.yu	053a83571c5d0e32	0b791467117b8d69
 tests/contracts/phase2-parser/v0/cases/infix-operator-header/main.yu	88ca0640f830fa75	83fe5cc8fa354d11
