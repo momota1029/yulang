@@ -135,6 +135,54 @@ theorem append_exact (cells : List String) (a b : Arg) :
     | inr n => cases n <;> rfl
   rw [same, same]
 
+/- A shared instruction at position i stores its old target j.
+The distance i - j survives edits before the whole block. -/
+def moved (oldPC newPC target : Nat) := newPC - (oldPC - target)
+
+theorem moved_exact (old new i j : Nat) (back : j < i) :
+    moved (old + i) (new + i) (old + j) = new + j ∧
+    moved (old + i) (new + i) (old + j) < new + i := by
+  unfold moved
+  omega
+
+theorem move_twice (old mid new i j : Nat) (back : j < i) :
+    moved (mid + i) (new + i) (moved (old + i) (mid + i) (old + j)) =
+      moved (old + i) (new + i) (old + j) := by
+  rw [(moved_exact old mid i j back).1, (moved_exact mid new i j back).1,
+      (moved_exact old new i j back).1]
+
+/- Validation of a contiguous range: each operand is a literal or
+a read strictly inside the prefix already produced by the range. -/
+def localArg (n : Nat) : Arg → Prop
+  | .inl _ => True
+  | .inr j => j < n
+
+def closedRange : Nat → List (Arg × Arg) → Prop
+  | _, [] => True
+  | n, (l,r) :: rest => localArg n l ∧ localArg n r ∧ closedRange (n+1) rest
+
+def slide (old new i : Nat) :=
+  Sum.map (id : String → String) (fun j => moved (old+i) (new+i) (old+j))
+
+def shift (old new : Nat) : Nat → List (Arg × Arg) → List (Arg × Arg)
+  | _, [] => []
+  | i, (l,r) :: rest => (slide old new i l, slide old new i r) :: shift old new (i+1) rest
+
+theorem shared_exact (old new i : Nat) (xs : List (Arg × Arg)) (valid : closedRange i xs) :
+    shift old new i xs = (emit new (xs, .inl "")).1 := by
+  have arg (n : Nat) (a : Arg) (h : localArg n a) :
+      slide old new n a = Sum.map (id : String → String) (new + ·) a := by
+    cases a with
+    | inl => rfl
+    | inr j => exact congrArg Sum.inr (moved_exact old new n j h).1
+  induction xs generalizing i with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨l,r⟩ := x
+    obtain ⟨hl,hr,tail⟩ := valid
+    rw [shift, arg i l hl, arg i r hr, ih _ tail]
+    rfl
+
 open DictionaryParameters
 
 theorem sound {n : Nat} {Key Atom α : Type} [DecidableEq Key]
