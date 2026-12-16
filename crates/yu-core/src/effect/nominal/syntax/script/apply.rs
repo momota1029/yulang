@@ -772,7 +772,7 @@ impl Data {
             .is_some_and(|mut ps| ps.any(|p| Domain::lambda(p).computation.is_some()))
     }
 
-    fn optional_head(&self) -> bool {
+    pub(super) fn optional_head(&self) -> bool {
         self.param(0).is_some_and(|p| p.optional_record)
             || self.definition().is_some_and(|(def, start)| {
                 def.inferred

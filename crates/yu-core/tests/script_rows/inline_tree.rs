@@ -173,3 +173,25 @@ fn separately_defined_words_share_types_but_keep_their_own_values() {
         b"ready\n(A|D)\n(D|A)\n((A|D)|(D|A))\n((A|D)|(D|A))\n4\n"
     );
 }
+
+#[test]
+fn positional_calls_reuse_the_prefix_and_preserve_leaf_values_and_effects() {
+    let src = DOC.replace(
+        "my doc = branch a (branch b c)",
+        r#"my d = leaf (\_ -> word { text:"D", })
+our left = branch(a, b)
+our right = branch(d, b)
+our other = branch(a, c)
+my doc = branch(left, right)"#,
+    );
+    let image = compile(&src);
+    let scheme = |name: &str| &image.schemes().iter().find(|(n, _)| n == name).unwrap().1;
+    assert!(std::sync::Arc::ptr_eq(scheme("left"), scheme("right")));
+    assert!(!std::sync::Arc::ptr_eq(scheme("left"), scheme("other")));
+    let mut out = Vec::new();
+    image.run(&mut out, 128).unwrap();
+    assert_eq!(
+        out,
+        b"ready\nask\nlog\n(A|43)\nask\nlog\n(D|43)\n((A|43)|(D|43))\n((A|43)|(D|43))\nask\nask\n86\n"
+    );
+}

@@ -5,7 +5,22 @@ use super::*;
 use crate::inference::Instantiation;
 
 #[derive(PartialEq, Eq, Hash)]
-pub(in super::super) struct Prefix(Vec<Identity<Scheme>>);
+pub(super) struct PrefixKey {
+    positional_call: bool,
+    inputs: Vec<Identity<Scheme>>,
+}
+
+pub(in super::super) struct Prefix {
+    name: String,
+    key: PrefixKey,
+    tail: Option<Node>,
+}
+
+pub(super) struct CachedPrefix {
+    scheme: Arc<Scheme>,
+    // A solved positional call may have recorded that no {} is inserted.
+    keep_positional: bool,
+}
 
 impl Driver<'_> {
     pub(in super::super) fn value_prefix(
@@ -13,14 +28,14 @@ impl Driver<'_> {
         item: &Node,
         position: Option<usize>,
         root: &Node,
-    ) -> Option<(String, Prefix)> {
+    ) -> Option<Prefix> {
         if item.kind() != K::BindingStatement || root.kind() != K::OperatorChain {
             return None;
         }
         let mut parts = root.children();
         let head = parts.next()?;
         let first = parts.next()?;
-        if first.kind() != K::MlArgument {
+        if !matches!(first.kind(), K::MlArgument | K::CallTail) {
             return None;
         }
         let link = self.link?;
@@ -63,47 +78,98 @@ impl Driver<'_> {
         let (callee, value) = input(&head, true)?;
         let prefix = self.remaining_prefix(value)?;
         let mut ids = vec![callee];
-        for part in std::iter::once(first).chain(parts) {
-            if part.kind() != K::MlArgument {
-                return None;
-            }
-            let mut arg = single(&part).ok()?;
+        let mut argument = |mut arg: Node| {
             if arg.kind() == K::OperatorChain {
                 arg = single(&arg).ok()?;
             }
             ids.push(input(&arg, false)?.0);
-        }
-        // Each ML argument above is a single global function value. This
+            Some(())
+        };
+        let tail = if first.kind() == K::CallTail {
+            // Only one positional call. A named argument has two children,
+            // and an empty call supplies unit rather than zero values.
+            if parts.next().is_some()
+                || first.first_child().is_none()
+                || value.optional_head()
+                || self.call_plans.contains_key(&first)
+            {
+                return None;
+            }
+            for arg in first.children() {
+                argument(arg)?;
+            }
+            Some(first)
+        } else {
+            for part in std::iter::once(first).chain(parts) {
+                if part.kind() != K::MlArgument {
+                    return None;
+                }
+                argument(single(&part).ok()?)?;
+            }
+            None
+        };
+        // Each argument above is a single global function value. This
         // is Values::apply with no captured computations or named arguments.
         let mode = prefix.application(ids.len() - 1, true);
         debug_assert_eq!(mode, self.application_mode(&Env::at(position), root));
-        (mode == Instantiation::Fresh).then(|| (at.binding_key(name), Prefix(ids)))
+        (mode == Instantiation::Fresh).then(|| Prefix {
+            name: at.binding_key(name),
+            key: PrefixKey {
+                positional_call: tail.is_some(),
+                inputs: ids,
+            },
+            tail,
+        })
+    }
+
+    pub(in super::super) fn reuse_prefix(&mut self, item: &Node, prefix: &Prefix) -> bool {
+        let Some(cached) = self.stored.prefixes.get(&prefix.key) else {
+            return false;
+        };
+        // Rebuild the decision at this call's own site. The cache never
+        // retains a syntax node from a preceding use.
+        if cached.keep_positional {
+            let Some(tail) = &prefix.tail else {
+                return false;
+            };
+            self.call_plans.insert(tail.clone(), false);
+        }
+        self.stored.pending = Some((
+            item.clone(),
+            Some(prefix.name.clone()),
+            cached.scheme.clone(),
+        ));
+        true
     }
 }
 
 impl Store {
-    pub(in super::super) fn reuse_prefix(&mut self, item: &Node, name: &str, key: &Prefix) -> bool {
-        let Some(s) = self.prefixes.get(key) else {
-            return false;
-        };
-        self.pending = Some((item.clone(), Some(name.to_owned()), s.clone()));
-        true
-    }
-
-    pub(in super::super) fn remember_prefix(&mut self, item: &Node, name: String, key: Prefix) {
+    pub(in super::super) fn remember_prefix(&mut self, item: &Node, prefix: Prefix, graph: &Graph) {
         if let Some((site, Some(binder), s)) = &self.pending
             && site == item
-            && binder == &name
+            && binder == &prefix.name
             && s.captures.is_none()
             && s.stored.is_none()
+            && graph.independent_prefix()
         {
-            self.prefixes.insert(key, s.clone());
+            let keep_positional = match graph.plans.as_slice() {
+                [] => false,
+                [(site, false)] if Some(site) == prefix.tail.as_ref() => true,
+                _ => return,
+            };
+            self.prefixes.insert(
+                prefix.key,
+                CachedPrefix {
+                    scheme: s.clone(),
+                    keep_positional,
+                },
+            );
         }
     }
 }
 
 impl Graph {
-    pub(in super::super) fn independent_prefix(&self) -> bool {
+    fn independent_prefix(&self) -> bool {
         self.shared.is_empty()
             && self.column_plans.is_empty()
             && self.reference_centers.is_empty()
@@ -111,7 +177,6 @@ impl Graph {
             && self.field_checks.is_empty()
             && self.reference_checks.is_empty()
             && self.local_groups.is_empty()
-            && self.plans.is_empty()
             && self.methods.is_empty()
             && self.display_sites.is_empty()
             && self.keyed_sites.is_empty()

@@ -31,7 +31,7 @@ pub(in super::super) struct Store {
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
     pending: Option<(Node, Option<String>, Arc<Scheme>)>,
-    prefixes: HashMap<partial::Prefix, Arc<Scheme>>,
+    prefixes: HashMap<partial::PrefixKey, partial::CachedPrefix>,
     interfaces: HashMap<flat::Interface, Arc<Scheme>>,
     uses: Vec<Arc<Scheme>>,
     resolved: HashMap<*const Scheme, Arc<Scheme>>,

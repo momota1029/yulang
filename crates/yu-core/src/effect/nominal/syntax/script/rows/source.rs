@@ -82,8 +82,8 @@ impl Driver<'_> {
             _ => return Ok(()),
         };
         let prefix = self.value_prefix(item, position, &root);
-        if let Some((name, key)) = &prefix
-            && self.stored.reuse_prefix(item, name, key)
+        if let Some(key) = &prefix
+            && self.reuse_prefix(item, key)
         {
             return Ok(());
         }
@@ -107,7 +107,7 @@ impl Driver<'_> {
         position: Option<usize>,
         root: Node,
         cast: Option<(&str, &Node, &Node)>,
-        prefix: Option<(String, stored::Prefix)>,
+        prefix: Option<stored::Prefix>,
     ) -> Check<()> {
         let mut g = Graph::with_casts(self);
         let now = g.row();
@@ -236,10 +236,8 @@ impl Driver<'_> {
                 && let Some(scheme) = g.generalize(result)
             {
                 self.stored.initializer(item, arrow, scheme);
-                if let Some((name, key)) = prefix
-                    && g.independent_prefix()
-                {
-                    self.stored.remember_prefix(item, name, key);
+                if let Some(key) = prefix {
+                    self.stored.remember_prefix(item, key, &g);
                 }
             }
             if output.is_some() {
