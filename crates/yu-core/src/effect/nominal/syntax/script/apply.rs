@@ -345,11 +345,23 @@ impl Driver<'_> {
                     attached::PendingInput::Key(method) => {
                         self.call_dictionary(env, value, &identifier(&method)?, arg, &method, site)
                     }
+                    attached::PendingInput::Pair(method, None) => Ok(Data::Keyed(
+                        Rc::new(value),
+                        attached::PendingInput::Pair(method, Some(Rc::new(arg))),
+                    )),
+                    attached::PendingInput::Pair(method, Some(left)) => self.call_unary(
+                        scope,
+                        value,
+                        &identifier(&method)?,
+                        attached::UnaryArgs::Pair(Rc::unwrap_or_clone(left), arg),
+                        &method,
+                        site,
+                    ),
                     attached::PendingInput::Argument(method) => self.call_unary(
                         scope,
                         value,
                         &identifier(&method)?,
-                        Some(arg),
+                        attached::UnaryArgs::One(arg),
                         &method,
                         site,
                     ),

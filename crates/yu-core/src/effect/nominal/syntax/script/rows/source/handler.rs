@@ -84,13 +84,14 @@ impl Dot {
         }
     }
 
-    fn select_keyed(
+    pub(super) fn select_keyed(
         &self,
         g: &mut Graph,
         signature: Option<(&Arc<attached::Signature>, &attached::Contract)>,
         catalog: &attached::Catalog,
     ) -> Option<()> {
         let mut member = None;
+        let mut projected = None;
         let (key, item, latent) = if let Some((role, contract)) = signature
             && role.unary.is_some()
         {
@@ -98,7 +99,12 @@ impl Dot {
             g.include(self.action, self.now);
             // Ordinary arguments are checked at the arrow, independently
             // of receiver resolution. Only application emits the method row.
-            let (result, latent) = if let Some(arg) = &contract.ordinary {
+            let (result, latent) = if contract.projected_pair && self.index.is_none() {
+                let first = g.callable(self.result);
+                let last = g.callable(first.output);
+                projected = Some([first.input, last.input]);
+                (last.output, last.latent)
+            } else if let Some(arg) = &contract.ordinary {
                 let method = g.callable(self.result);
                 let demand = products::method_argument(g, arg, false)?;
                 // Returning a selected method preserves its own capture
@@ -169,6 +175,7 @@ impl Dot {
                     (value, false)
                 }
             })
+            .chain(projected.into_iter().flatten().map(|id| (id, false)))
             .collect();
         // Inherited dictionaries are premises, never calls. Each has
         // its own associated output and introduces no immediate row.

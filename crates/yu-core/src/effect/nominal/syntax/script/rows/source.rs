@@ -1003,8 +1003,82 @@ impl<'a, 'lib> Source<'a, 'lib> {
         Some(id)
     }
 
+    fn quoted(&mut self, n: &Node, now: Id) -> Option<Id> {
+        use super::super::super::yumark::{self, Leaf};
+        let plan = yumark::run(n)
+            .map_err(|e| self.schedule.invalid = Some(self.d.locate(n, e)))
+            .ok()?;
+        let value = *self.params.get(yumark::FORMAT)?;
+        let method = plan.method;
+        let leaves = plan.leaves;
+        let join = leaves.len() > 1;
+        let mut result = None;
+        let mut text = false;
+        let mut requested = std::collections::HashSet::new();
+        for leaf in leaves {
+            let (key, site) = match leaf {
+                Leaf::Text { .. } => {
+                    if text {
+                        continue;
+                    }
+                    text = true;
+                    (self.g.literal(Bound::scalar(Base::Str)), n.clone())
+                }
+                Leaf::Embedded(node) => (
+                    self.ordered(now, |s, r| s.expr(&one(&node, K::OperatorChain).ok()?, r))?,
+                    node,
+                ),
+            };
+            // Retain every embedding's computation, but reuse the demand
+            // when both the format and the element port are identical.
+            if requested.insert(key) {
+                result = Some(self.render(&site, method, value, key, now)?);
+            }
+        }
+        // All branches use the same receiver projection and row. A single
+        // requirement suffices regardless of the number of dynamic calls.
+        let drawn = if join {
+            self.render(n, "join_inline", value, value, now)?
+        } else {
+            result?
+        };
+        if plan.paragraph {
+            self.render(n, "render_block", value, drawn, now)
+        } else {
+            Some(drawn)
+        }
+    }
+
+    fn render(&mut self, site: &Node, method: &str, value: Id, key: Id, now: Id) -> Option<Id> {
+        let signature = if method == "join_inline" {
+            self.d.attached.join_inline()
+        } else {
+            self.d.attached.renderer(method)
+        };
+        let Some(signature) = signature else {
+            self.schedule.invalid = Some(self.d.locate(site, unsupported(site)));
+            return None;
+        };
+        let result = self.g.port();
+        handler::Dot {
+            owner: self.owner,
+            site: (self.owner, site.text_range().start().into()),
+            node: site.clone(),
+            key: Field::Name(method.into()),
+            index: Some((key, None)),
+            in_arm: self.in_arm,
+            action: now,
+            value,
+            now,
+            result,
+        }
+        .select_keyed(self.g, Some(signature), &self.d.attached)?;
+        Some(result)
+    }
+
     fn expression(&mut self, n: &Node, now: Id) -> Option<Id> {
         match n.kind() {
+            K::InlineDocumentExpression | K::BlockDocumentExpression => self.quoted(n, now),
             K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),

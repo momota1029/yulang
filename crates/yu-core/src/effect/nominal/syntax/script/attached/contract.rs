@@ -43,6 +43,8 @@ impl Command {
 #[derive(Default)]
 pub(in super::super) struct Contract {
     pub value: Option<Base>,
+    // Both ordinary inputs and the output use one receiver projection.
+    pub projected_pair: bool,
     pub ordinary: Option<Rc<effects::MethodArgument>>,
     pub wrapper: Option<Rc<Command>>,
     pub fixed: Vec<Operation>,

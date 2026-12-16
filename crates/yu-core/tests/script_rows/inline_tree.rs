@@ -195,3 +195,144 @@ my doc = branch(left, right)"#,
         b"ready\nask\nlog\n(A|43)\nask\nlog\n(D|43)\n((A|43)|(D|43))\n((A|43)|(D|43))\nask\nask\n86\n"
     );
 }
+
+const QUOTE: &str = r#"role Format 'f:
+    type inline
+    type block
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.render_inline: 'x -> [effects] 'i
+struct html { tag:int }
+impl Format html:
+    type inline = str
+    type block = str
+impl RenderInline html str:
+    type effects = []
+    our f.render_inline s = "<span>" + s + "</span>"
+"#;
+
+#[test]
+fn quotes_suspend_calls_and_project_format_outputs() {
+    let src = format!(
+        "{QUOTE}{}",
+        r#"my make () = { say "eval"; "Hi" }
+our doc = '[\make();]
+say "ready"
+say (doc (html {tag:0,}))
+say (doc (html {tag:1,}))
+"#
+    );
+    let ty =
+        "'a -> ['e, out] 'b where 'a: RenderInline(str, effects = 'e), 'a: Format(inline = 'b)";
+    check(&src, &[("doc", ty)]);
+    let expected = "ready\neval\n<span>Hi</span>\neval\n<span>Hi</span>\n";
+    output(&src, expected);
+    let block = src
+        .replace("render_inline", "render_block")
+        .replace("RenderInline", "RenderBlock")
+        .replace("inline = 'i", "block = 'i")
+        .replace("'[\\make();]", "'{ \\make(); }");
+    check(
+        &block,
+        &[(
+            "doc",
+            &ty.replace("RenderInline", "RenderBlock")
+                .replace("inline =", "block ="),
+        )],
+    );
+    output(&block, expected);
+}
+
+#[test]
+fn text_empty_and_embedded_strings_share_a_renderer() {
+    let src = format!(
+        "{QUOTE}{}",
+        r#"my t = "同"
+my fmt = html {tag:0,}
+say ('[同] fmt)
+say ('[\t;] fmt)
+say ('[] fmt)
+"#
+    );
+    output(&src, "<span>同</span>\n<span>同</span>\n<span></span>\n");
+}
+
+const JOIN: &str = r#"role JoinInline 'f:
+    where 'f: Format(inline = 'i)
+    type effects
+    our f.join_inline: 'i -> 'i -> [effects] 'i
+impl JoinInline html:
+    type effects = [out]
+    our f.join_inline l r = { say (l + ":" + r); "(" + l + "|" + r + ")" }
+"#;
+
+#[test]
+fn quoted_branches_share_the_requirement_but_run_in_postorder() {
+    let src = format!(
+        "{QUOTE}{JOIN}{}",
+        r#"my make () = { say "eval"; "B" }
+our doc = '[A\make();C]
+say "ready"
+say (doc (html {tag:0,}))
+"#
+    );
+    let ty = "'a -> ['e, 'e1, 'e2, out] 'b where 'a: RenderInline(str, effects = 'e), 'a: Format(inline = 'b), 'a: RenderInline(str, effects = 'e1), 'a: JoinInline(effects = 'e2)";
+    check(&src, &[("doc", ty)]);
+    output(
+        &src,
+        "ready\neval\n<span>B</span>:<span>C</span>\n<span>A</span>:(<span>B</span>|<span>C</span>)\n(<span>A</span>|(<span>B</span>|<span>C</span>))\n",
+    );
+}
+
+#[test]
+fn two_projected_arguments_are_checked_even_outside_a_quote() {
+    let src =
+        format!("{QUOTE}{JOIN}my f x = x.join_inline \"a\"\nsay (f (html {{tag:0,}}) \"b\")\n");
+    output(&src, "a:b\n(a|b)\n");
+    for bad in [
+        src.replace("\"a\"", "1"),
+        src.replace("\"b\"", "1"),
+        format!(
+            "{QUOTE}{}3\n",
+            JOIN.split("= { say").next().unwrap().to_owned() + "= "
+        ),
+    ] {
+        let e = Prelude::standard()
+            .unwrap()
+            .compile_script(bad.clone().into())
+            .err()
+            .unwrap_or_else(|| panic!("{bad}"));
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{bad}");
+    }
+}
+
+#[test]
+fn paragraph_uses_the_inline_projection_as_the_block_key() {
+    let header = format!(
+        "{QUOTE}{JOIN}{}",
+        r#"role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    type effects
+    our f.render_block: 'x -> [effects] 'b
+impl RenderBlock html str:
+    type effects = []
+    our f.render_block s = "<p>" + s + "</p>"
+my eq = "eq"
+"#
+    );
+    let src = format!("{header}our doc = '{{hi}}\nsay (doc (html {{tag:0,}}))");
+    check(
+        &src,
+        &[(
+            "doc",
+            "'a -> ['e, 'e1] 'b where 'a: RenderInline(str, effects = 'e), 'a: Format(inline = 'c), 'a: RenderBlock('c, effects = 'e1), 'a: Format(block = 'b)",
+        )],
+    );
+    output(&src, "<p><span>hi</span></p>\n");
+    output(&src.replace("{hi}", "{ \\eq; }"), "<p>eq</p>\n");
+    output(
+        &src.replace("{hi}", "{前\\eq;後}"),
+        "<span>eq</span>:<span>後</span>\n<span>前</span>:(<span>eq</span>|<span>後</span>)\n<p>(<span>前</span>|(<span>eq</span>|<span>後</span>))</p>\n",
+    );
+}

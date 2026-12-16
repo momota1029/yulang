@@ -1,0 +1,146 @@
+//! Quoted.items. Only the outer document owns paragraph separators.
+//! The embedded expressions keep their original CST identities and ranges.
+use super::super::{Diagnostic, K, Node, one, unsupported};
+use rowan::NodeOrToken;
+use std::ops::Range;
+
+#[derive(Debug)]
+pub enum Document {
+    Inline(Vec<Leaf>),
+    Block(Vec<Paragraph>),
+}
+
+#[derive(Debug)]
+pub enum Paragraph {
+    Inline(Vec<Leaf>),
+    Standalone(Node),
+}
+
+#[derive(Debug)]
+pub enum Leaf {
+    Text { value: String, span: Range<usize> },
+    Embedded(Node),
+}
+
+#[derive(Default)]
+struct Run {
+    leaves: Vec<Leaf>,
+    // Start of the first physical newline since the last nonblank token.
+    newline: Option<usize>,
+}
+
+impl Run {
+    fn append(&mut self, start: usize, text: &str) {
+        let end = start + text.len();
+        if let Some(Leaf::Text { value, span }) = self.leaves.last_mut() {
+            debug_assert_eq!(span.end, start);
+            value.push_str(text);
+            span.end = end;
+        } else {
+            self.leaves.push(Leaf::Text {
+                value: text.into(),
+                span: start..end,
+            });
+        }
+    }
+
+    fn separate(&mut self, paragraphs: &mut Vec<Paragraph>, end: usize) {
+        if let Some(Leaf::Text { value, span }) = self.leaves.last_mut() {
+            value.truncate(end - span.start);
+            span.end = end;
+            if value.is_empty() {
+                self.leaves.pop();
+            }
+        }
+        self.finish(paragraphs);
+    }
+
+    fn finish(&mut self, paragraphs: &mut Vec<Paragraph>) {
+        self.newline = None;
+        let leaves = std::mem::take(&mut self.leaves);
+        let mut content = leaves.iter().filter(|leaf| match leaf {
+            Leaf::Text { value, .. } => !value.trim().is_empty(),
+            Leaf::Embedded(_) => true,
+        });
+        match (content.next(), content.next()) {
+            (None, _) => (),
+            (Some(Leaf::Embedded(node)), None) => {
+                paragraphs.push(Paragraph::Standalone(node.clone()))
+            }
+            _ => paragraphs.push(Paragraph::Inline(leaves)),
+        }
+    }
+}
+
+/// Segment once, before choosing a rendering format. Unsupported inline
+/// constructs are diagnosed at their own node, never flattened into text.
+pub fn quotation(node: &Node) -> Result<Document, Diagnostic> {
+    let block = match node.kind() {
+        K::InlineDocumentExpression => false,
+        K::BlockDocumentExpression => true,
+        _ => return Err(unsupported(node)),
+    };
+    let doc = one(node, K::YmDoc)?;
+    let mut run = Run::default();
+    let mut paragraphs = Vec::new();
+    for element in doc.children_with_tokens() {
+        match element {
+            NodeOrToken::Node(n) if n.kind() == K::YmInlineRef => {
+                run.newline = None;
+                run.leaves.push(Leaf::Embedded(n));
+            }
+            NodeOrToken::Node(n) => return Err(unsupported(&n)),
+            NodeOrToken::Token(t) => {
+                let start = usize::from(t.text_range().start());
+                match t.kind() {
+                    K::Newline if block => {
+                        if let Some(end) = run.newline {
+                            run.separate(&mut paragraphs, end);
+                            continue;
+                        }
+                        run.newline = Some(start);
+                    }
+                    K::Newline => (),
+                    K::YmText if t.text().trim_matches([' ', '\t']).is_empty() => (),
+                    K::YmText => run.newline = None,
+                    _ => return Err(unsupported(&doc)),
+                }
+                run.append(start, t.text());
+            }
+        }
+    }
+    if block {
+        run.finish(&mut paragraphs);
+        Ok(Document::Block(paragraphs))
+    } else {
+        if run.leaves.is_empty() {
+            run.append(usize::from(doc.text_range().start()), "");
+        }
+        Ok(Document::Inline(run.leaves))
+    }
+}
+
+/// Drawing an ordinary paragraph has two stages. Its inline result
+/// supplies the actual key for the second dictionary.
+pub(in super::super) struct RunPlan {
+    pub method: &'static str,
+    pub leaves: Vec<Leaf>,
+    pub paragraph: bool,
+}
+
+pub(in super::super) fn run(node: &Node) -> Result<RunPlan, Diagnostic> {
+    let (method, leaves, paragraph) = match quotation(node)? {
+        Document::Inline(leaves) => ("render_inline", leaves, false),
+        Document::Block(mut paragraphs) if paragraphs.len() == 1 => match paragraphs.pop().unwrap()
+        {
+            Paragraph::Standalone(n) => ("render_block", vec![Leaf::Embedded(n)], false),
+            Paragraph::Inline(leaves) => ("render_inline", leaves, true),
+        },
+        _ => return Err(unsupported(node)),
+    };
+    Ok(RunPlan {
+        method,
+        leaves,
+        paragraph,
+    })
+}

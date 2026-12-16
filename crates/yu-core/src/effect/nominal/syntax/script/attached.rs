@@ -79,6 +79,7 @@ pub(super) struct Body {
     pub owner: String,
     pub receiver: String,
     pub argument: String,
+    pub second: Option<String>,
     pub ordinary: Option<Rc<effects::MethodArgument>>,
     pub input: Input,
     pub wrapper: Option<Rc<Command>>,
@@ -90,11 +91,18 @@ pub(super) struct Body {
     pub checked: std::cell::OnceCell<Calls>,
 }
 
+pub(super) enum UnaryArgs {
+    None,
+    One(Data),
+    Pair(Data, Data),
+}
+
 #[derive(Clone)]
 pub(super) enum PendingInput {
     Index,
     Key(Node),
     Argument(Node),
+    Pair(Node, Option<Rc<Data>>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -290,6 +298,32 @@ impl Catalog {
         Some((&role.signature, role.methods.get(method)?))
     }
 
+    pub fn renderer(&self, method: &str) -> Option<(&Arc<Signature>, &Contract)> {
+        let (name, field) = match method {
+            "render_inline" => ("RenderInline", "inline"),
+            "render_block" => ("RenderBlock", "block"),
+            _ => return None,
+        };
+        self.signature(method).filter(|(role, _)| {
+            role.name == name
+                && role
+                    .projection
+                    .as_ref()
+                    .is_some_and(|p| p.parent == "Format" && p.field == field)
+        })
+    }
+
+    pub fn join_inline(&self) -> Option<(&Arc<Signature>, &Contract)> {
+        self.signature("join_inline").filter(|(role, c)| {
+            c.projected_pair
+                && role.name == "JoinInline"
+                && role
+                    .projection
+                    .as_ref()
+                    .is_some_and(|p| p.parent == "Format" && p.field == "inline")
+        })
+    }
+
     pub fn explicit_index(&self) -> Option<(&Arc<Signature>, &Contract)> {
         self.signature("index")
             .filter(|(role, _)| role.name == "Index")
@@ -356,10 +390,11 @@ impl Catalog {
         let has_where = statements
             .peek()
             .is_some_and(|s| s.kind() == K::WhereClause);
-        let projection = if let Some(key) = &key
-            && let Some(clause) = statements.next_if(|s| s.kind() == K::WhereClause)
-        {
-            Some(self.type_roles.project(clause, &owner, key)?)
+        let projection = if let Some(clause) = statements.next_if(|s| {
+            s.kind() == K::WhereClause
+                && (key.is_some() || s.descendants().any(|n| n.kind() == K::TypeNamedArgument))
+        }) {
+            Some(self.type_roles.project(clause, &owner, key.as_deref())?)
         } else {
             None
         };
@@ -420,6 +455,18 @@ impl Catalog {
             )?;
             let sig = one(&anno, K::TypeExpression)?;
             let (wrapper, result) = result_type(sig.clone())?;
+            let pair = key.is_none() && projection.is_some();
+            let result = if let (None, Some((_, var))) = (&key, &projection) {
+                // 'i -> 'i -> [effects] 'i. Only the last arrow can emit.
+                for arg in [&sig, &result] {
+                    if acts::variable(arg)? != *var || one(arg, K::TypeArrowTail).is_err() {
+                        return Err(unsupported(arg));
+                    }
+                }
+                one(&one(&result, K::TypeArrowTail)?, K::TypeExpression)?
+            } else {
+                result
+            };
             let value = if let Some((_, variable)) = &projection {
                 if wrapper.is_some() || acts::variable(&result)? != *variable {
                     return Err(unsupported(&result));
@@ -437,7 +484,8 @@ impl Catalog {
             let method = identifier(&field)?;
             let mut declared = Contract::signature(effects, &sig, &result, &rows)?;
             declared.wrapper = wrapper;
-            if key.is_none() && sig != result {
+            declared.projected_pair = pair;
+            if key.is_none() && !pair && sig != result {
                 declared.ordinary = Some(Rc::new(effects::MethodArgument::read(
                     types, effects, &sig,
                 )?));

@@ -124,6 +124,21 @@ impl Driver<'_> {
             }
         };
         let mut params = HashMap::from([(body.receiver.clone(), receiver)]);
+        if let Some(right) = &body.second {
+            for name in [&body.argument, right] {
+                if name == "_" {
+                    continue;
+                }
+                let value = match body.output {
+                    Output::Direct(Column::Fixed(b)) => g.literal(Bound::scalar(b)),
+                    Output::Nominal(id) => g
+                        .nominal_output(id, true)
+                        .ok_or_else(|| unsupported(&body.expr))?,
+                    _ => return Err(unsupported(&body.expr)),
+                };
+                params.insert(name.clone(), value);
+            }
+        }
         if let Some(argument) = &body.ordinary
             && body.argument != "_"
         {

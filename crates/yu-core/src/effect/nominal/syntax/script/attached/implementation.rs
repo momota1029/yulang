@@ -428,6 +428,7 @@ impl Catalog {
                     owner: owner.into(),
                     receiver,
                     argument,
+                    second: None,
                     input: Input::Key(key),
                     ordinary: None,
                     wrapper: declared.wrapper.clone(),
@@ -531,11 +532,40 @@ impl Role {
 impl Catalog {
     fn install_unary(
         &mut self,
+        (head, block, clauses): (&Node, &Node, Vec<Node>),
+        effects: &effects::Catalog,
+        input: ReceiverKey,
+        vars: &HashMap<String, usize>,
+        named: Option<Node>,
+    ) -> Check<()> {
+        if self.roles[&identifier(head)?]
+            .signature
+            .projection
+            .is_some()
+        {
+            if !matches!(input, ReceiverKey::Nominal(..))
+                || !vars.is_empty()
+                || !clauses.is_empty()
+                || named.is_some()
+            {
+                return Err(unsupported(head));
+            }
+            self.type_roles
+                .pairs
+                .push((head.clone(), block.clone(), input));
+            return Ok(());
+        }
+        self.install_unary_ready((head, block, clauses), effects, input, vars, named, None)
+    }
+
+    pub(super) fn install_unary_ready(
+        &mut self,
         (head, block, mut clauses): (&Node, &Node, Vec<Node>),
         effects: &effects::Catalog,
         input: ReceiverKey,
         vars: &HashMap<String, usize>,
         named: Option<Node>,
+        projected: Option<Output>,
     ) -> Check<()> {
         let mut statements = acts::statements(block).peekable();
         while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
@@ -548,9 +578,10 @@ impl Catalog {
         let ((output, rows), members) =
             role.answers(self, effects, head, statements, named, (vars, &conditions))?;
         let needs: Arc<[Need]> = conditions.needs.into();
+        let output = projected.or(output);
         let mut methods: Vec<(MemberSite, usize)> = Vec::new();
         for (pat, rhs) in members {
-            let mut parts = pat.children();
+            let mut parts = pat.children().collect::<Vec<_>>().into_iter();
             let this = parts
                 .next()
                 .filter(|n| n.kind() == K::IdentifierPattern)
@@ -568,7 +599,23 @@ impl Catalog {
                 .methods
                 .get(&label)
                 .ok_or_else(|| error(&method, Cause::Unknown(label.clone())))?;
-            let argument = match (declared.ordinary.is_some(), parts.next()) {
+            let second = if declared.projected_pair {
+                let tail = parts
+                    .next_back()
+                    .filter(|n| n.kind() == K::PatternMlApplicationTail)
+                    .ok_or_else(|| error(&pat, Cause::Arity))?;
+                let name = identifier(&one(&one(&tail, K::Pattern)?, K::IdentifierPattern)?)?;
+                if name == receiver {
+                    return Err(unsupported(&pat));
+                }
+                Some(name)
+            } else {
+                None
+            };
+            let argument = match (
+                declared.ordinary.is_some() || declared.projected_pair,
+                parts.next(),
+            ) {
                 (false, None) => "_".into(),
                 (true, Some(tail))
                     if tail.kind() == K::PatternMlApplicationTail && parts.next().is_none() =>
@@ -582,6 +629,9 @@ impl Catalog {
                 }
                 _ => return Err(error(&pat, Cause::Arity)),
             };
+            if argument != "_" && second.as_ref() == Some(&argument) {
+                return Err(error(&pat, Cause::Duplicate(argument)));
+            }
             if methods.iter().any(|(m, _)| m.name == label) {
                 return Err(error(&method, Cause::Duplicate(label)));
             }
@@ -596,6 +646,7 @@ impl Catalog {
                 owner: input.name().into(),
                 receiver,
                 argument,
+                second,
                 ordinary: declared.ordinary.clone(),
                 input: match input {
                     ReceiverKey::Scalar(b) => Input::Receiver(b),

@@ -29,6 +29,7 @@ pub(super) struct TypeRoles {
     families: HashMap<String, Family>,
     declarations: Vec<(String, String, Node, Node)>,
     pending: Vec<Pending>,
+    pub(super) pairs: Vec<(Node, Node, ReceiverKey)>,
 }
 
 pub(super) fn arguments(receiver: Option<&Node>, goal: &Node) -> Check<(Node, Node)> {
@@ -51,7 +52,7 @@ impl TypeRoles {
         &mut self,
         clause: Node,
         owner: &str,
-        key: &str,
+        key: Option<&str>,
     ) -> Check<(Projection, String)> {
         let goals = conditions::goals(&clause)?;
         let [(receiver, goal)] = goals.as_slice() else {
@@ -59,7 +60,7 @@ impl TypeRoles {
         };
         let (input, named) = arguments(receiver.as_ref(), goal)?;
         let var = bare_variable(&one(&named, K::TypeExpression)?)?;
-        if bare_variable(&input)? != owner || var == owner || var == key {
+        if bare_variable(&input)? != owner || var == owner || Some(var.as_str()) == key {
             return Err(mismatch(&clause));
         }
         let p = Projection {
@@ -184,6 +185,23 @@ impl Catalog {
                 .entry(owner)
                 .and_modify(|slot| *slot = None)
                 .or_insert(Some(values));
+        }
+        for (head, block, input) in std::mem::take(&mut self.type_roles.pairs) {
+            let role = &self.roles[&identifier(&head)?];
+            let projection = role
+                .signature
+                .projection
+                .as_ref()
+                .ok_or_else(|| unsupported(&head))?;
+            let output = self.type_roles.lookup(projection, input.name(), &head)?;
+            self.install_unary_ready(
+                (&head, &block, Vec::new()),
+                effects,
+                input,
+                &HashMap::new(),
+                None,
+                Some(output),
+            )?;
         }
         for p in std::mem::take(&mut self.type_roles.pending) {
             let shape = &shapes[&p.owner];

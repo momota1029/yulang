@@ -1,6 +1,11 @@
-//! Structural pass for an already segmented, inline-only sequence.
-//! Mirrors InlineTree.balance and InlineTree.fold. A source element can
-//! retain its span and a suspended expression throughout lowering.
+//! Parse checked quotes into suspended leaves and fold each inline run in source order.
+mod quote;
+pub(super) use quote::run;
+mod surface;
+pub(super) use surface::{FORMAT, embed, suspend};
+#[cfg(test)]
+mod tests;
+pub use quote::{Document, Leaf, Paragraph, quotation};
 
 /// The join sees the two child results in source order.
 pub enum InlineStep<'a, T, V> {

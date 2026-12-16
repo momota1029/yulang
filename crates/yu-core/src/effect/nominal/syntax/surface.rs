@@ -93,7 +93,14 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Surface {
             None => {
                 let current = stack.pop().unwrap();
                 if let Some(parent) = stack.last_mut() {
-                    if !current.edits.is_empty() {
+                    let kind = current.node.kind();
+                    if kind == K::InlineDocumentExpression.into()
+                        || kind == K::BlockDocumentExpression.into()
+                    {
+                        parent.replace(super::yumark::suspend(current.finish()).into());
+                    } else if kind == K::YmInlineRef.into() {
+                        parent.replace(super::yumark::embed(current.finish()).into());
+                    } else if !current.edits.is_empty() {
                         parent.replace(current.finish().into());
                     }
                 } else {

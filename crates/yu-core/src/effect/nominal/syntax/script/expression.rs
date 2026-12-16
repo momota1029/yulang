@@ -55,6 +55,52 @@ impl Driver<'_> {
             n = &inner;
         }
         match n.kind() {
+            K::InlineDocumentExpression | K::BlockDocumentExpression => {
+                use super::super::yumark::{self, InlineStep, Leaf};
+                let plan = yumark::run(n)?;
+                let method = plan.method;
+                let leaves = plan.leaves;
+                self.attached
+                    .renderer(method)
+                    .ok_or_else(|| unsupported(n))?;
+                if leaves.len() > 1 {
+                    self.attached.join_inline().ok_or_else(|| unsupported(n))?;
+                }
+                let format = env
+                    .get(yumark::FORMAT)
+                    .cloned()
+                    .ok_or_else(|| unsupported(n))?;
+                let drawn = yumark::fold_inline(&leaves, |step| match step {
+                    InlineStep::Leaf(leaf) => {
+                        let (key, site) = match leaf {
+                            Leaf::Text { value, .. } => {
+                                (Data::literal(Value::Text(value.as_str().into())), n)
+                            }
+                            Leaf::Embedded(node) => {
+                                (self.expr(env, &one(node, K::OperatorChain)?)?, node)
+                            }
+                        };
+                        self.call_dictionary(env, format.clone(), method, key, site, n)
+                    }
+                    InlineStep::Join(left, right) => self.call_unary(
+                        apply::CallScope::direct(env),
+                        format.clone(),
+                        "join_inline",
+                        attached::UnaryArgs::Pair(left, right),
+                        n,
+                        n,
+                    ),
+                })?
+                .ok_or_else(|| unsupported(n))?;
+                if plan.paragraph {
+                    self.attached
+                        .renderer("render_block")
+                        .ok_or_else(|| unsupported(n))?;
+                    self.call_dictionary(env, format, "render_block", drawn, n, n)
+                } else {
+                    Ok(drawn)
+                }
+            }
             K::OperatorChain => {
                 // Only the operand list is immutable. Each application
                 // resolves names and effects against the current environment.
@@ -879,7 +925,7 @@ impl Driver<'_> {
             .attached
             .signature(&key)
             .filter(|(s, _)| s.unary.is_some())
-            .map(|(_, c)| c.ordinary.is_some());
+            .map(|(_, c)| (c.ordinary.is_some(), c.projected_pair));
         let standard_debug = |d: &Self| {
             d.lib.standard_entry
                 && (matches!(
@@ -1008,9 +1054,17 @@ impl Driver<'_> {
             }
             Member::Attached => {
                 let pending = match unary {
-                    Some(true) => attached::PendingInput::Argument(t.clone()),
+                    Some((_, true)) => attached::PendingInput::Pair(t.clone(), None),
+                    Some((true, _)) => attached::PendingInput::Argument(t.clone()),
                     Some(_) => {
-                        return self.call_unary(apply::CallScope::direct(env), v, &key, None, t, t);
+                        return self.call_unary(
+                            apply::CallScope::direct(env),
+                            v,
+                            &key,
+                            attached::UnaryArgs::None,
+                            t,
+                            t,
+                        );
                     }
                     None => attached::PendingInput::Key(t.clone()),
                 };

@@ -139,7 +139,7 @@ impl Driver<'_> {
         scope: apply::CallScope<'_>,
         value: Data,
         method: &str,
-        arg: Option<Data>,
+        args: UnaryArgs,
         site: &Node,
         call_end: &Node,
     ) -> Check<Data> {
@@ -193,11 +193,25 @@ impl Driver<'_> {
         let mut local = Env::default();
         local.inherit(env);
         local.insert(body.receiver.clone(), value.represented());
-        if let (Some(input), Some(value)) = (&body.ordinary, arg) {
-            let arg = input.bind(self, scope.argument, value, call_end)?;
-            if body.argument != "_" {
-                local.insert(body.argument.clone(), arg);
+        match args {
+            UnaryArgs::Pair(left, right) => {
+                let other = body.second.as_ref().ok_or_else(|| unsupported(site))?;
+                for (name, value) in [(&body.argument, left), (other, right)] {
+                    if name != "_" {
+                        let value = self.member_value(&body, value, site)?;
+                        local.insert(name.clone(), value);
+                    }
+                }
             }
+            UnaryArgs::None if body.second.is_none() && body.ordinary.is_none() => (),
+            UnaryArgs::One(value) => {
+                let input = body.ordinary.as_ref().ok_or_else(|| unsupported(site))?;
+                let arg = input.bind(self, scope.argument, value, call_end)?;
+                if body.argument != "_" {
+                    local.insert(body.argument.clone(), arg);
+                }
+            }
+            _ => return Err(unsupported(site)),
         }
         self.run_member(&body, &mut local, reenter.then_some(height), site, call_end)
     }
@@ -219,6 +233,10 @@ impl Driver<'_> {
             self.call_body(local, &body.expr)?
         };
         self.effects.locate_sends(first, &body.expr, site);
+        self.member_value(body, result, site)
+    }
+
+    fn member_value(&mut self, body: &Body, result: Data, site: &Node) -> Check<Data> {
         let Output::Direct(Column::Fixed(target)) = body.output else {
             return Ok(result);
         };

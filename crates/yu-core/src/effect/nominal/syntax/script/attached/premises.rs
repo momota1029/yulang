@@ -118,6 +118,7 @@ impl Driver<'_> {
                 for token in bindings::free_references(&body.expr) {
                     if token.text() != body.receiver
                         && token.text() != body.argument
+                        && body.second.as_deref() != Some(token.text())
                         && let Some(f) = self
                             .dependency_at(None, &token)
                             .and_then(Data::row_definition)
