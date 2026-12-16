@@ -755,6 +755,15 @@ Y2 の `a58eefc31:notes/diagnostics/type-checker-plan.md` と同じく、求解�
 これは対応を照合する局所条件であり、§6 の一般の Rust–Lean 対応を証明した
 ものではない。組やレコードの要素、or、別名、ラベル付き case、catch の注釈はこの扱いの外。
 
+通常の `case` で `opt::just (n: float)` のように、単項の enum 構成子が
+型引数に対応する値を持つ場合、直下のスカラー束縛にも同じ注釈ポートを使う。
+構成子のポートは照合される値の型を保ち、注釈の型は腕の束縛先にだけ渡る。
+網羅性の検査も同じ注釈を読み、注釈を構成子試験とは別の照合条件に数えない。
+実行時に選ばれない腕も guard と本体を静的に検査して行を合流する
+（[§3.7](../../spec/03-expressions.md)、[Fresh.Effect.Branch.Term.case_all](../../lean/Fresh/EffectCaseStatic.lean)）。
+実行時の構成子試験と腕の選択は変えない。構成子全体を囲う括弧、固定型のフィールド、
+多項構成子、さらに深い射影、非スカラー注釈、`catch` はこの照合の外である。
+
 ### 実装を置き換える際の検査
 
 - [集計器](../../tools/census/check_types_census.py) で `301c0cfdf` と同じコーパスを使う。

@@ -155,6 +155,12 @@ impl Source<'_, '_> {
         Some(proof.check(self.d, pat).is_ok())
     }
 
+    // Only immediate value arms of an ordinary case opt in, not
+    // constructor fields inside another pattern or operation packets.
+    pub(super) fn case_part(&mut self, pat: &Node, id: Id, frame: &mut Frame) -> Option<bool> {
+        self.part_with_case_annotation(pat, id, id, frame, true)
+    }
+
     // An arity error in a declared pattern is independent of the caller.
     pub(super) fn constructor_pattern(&mut self, pat: &Node) -> Option<Option<(Tag, Vec<Node>)>> {
         self.d
@@ -171,6 +177,17 @@ impl Source<'_, '_> {
     // A demand for presence belongs to the original input only. A
     // default is allowed to miss and continue with another arm.
     fn part(&mut self, pat: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
+        self.part_with_case_annotation(pat, id, input, frame, false)
+    }
+
+    fn part_with_case_annotation(
+        &mut self,
+        pat: &Node,
+        id: Id,
+        input: Id,
+        frame: &mut Frame,
+        case_annotation_allowed: bool,
+    ) -> Option<bool> {
         if let Ok(group) = one(pat, K::ParenthesizedPattern)
             && !syntax::comma(&group)
             && let Ok(inner) = one(&group, K::Pattern)
@@ -235,8 +252,17 @@ impl Source<'_, '_> {
                 if values.len() != payload.len() {
                     return None;
                 }
+                let scalar_binder = case_annotation_allowed && payload.len() == 1;
                 for (pattern, item) in payload.iter().zip(values) {
-                    if let Some(name) = self.d.payload_binder(pattern) {
+                    // The binder's port describes the annotated value; the
+                    // payload port still describes the value being matched.
+                    if scalar_binder
+                        && let Some((mut binder, base, ty)) =
+                            self.d.case_payload_annotation(&tag, pattern)
+                    {
+                        let declared = self.annotated_case_port(item, base, &ty);
+                        self.bind_payload(frame, binder.binders.remove(0), declared, pattern)?;
+                    } else if let Some(name) = self.d.payload_binder(pattern) {
                         self.bind_payload(frame, name, item, pattern)?;
                     } else {
                         self.part(pattern, item, item, frame)?;
