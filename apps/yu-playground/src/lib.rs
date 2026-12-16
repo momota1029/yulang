@@ -2,12 +2,11 @@
 //! its only external output is captured here. Revisit replay before
 //! exposing clocks, randomness, files or any other host effects.
 use serde::Serialize;
-use std::sync::Arc;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 use yu_core::effect::nominal::syntax::{
     Diagnostic,
-    script::{Incremental, RunError, Script, Types},
+    script::{EditError, Incremental, RunError, Script, Types},
 };
 
 #[derive(Default)]
@@ -18,7 +17,6 @@ pub struct Playground {
 }
 
 struct Prepared {
-    text: Arc<str>,
     script: Script,
     types: Types,
     success: Option<Success>,
@@ -49,7 +47,7 @@ impl Playground {
     pub fn run(&mut self, source: &str) -> String {
         if let Some(image) = &self.last
             && let Some(answer) = &image.success
-            && &*image.text == source
+            && self.inference.matches_source(source)
         {
             return Output {
                 types: &image.types,
@@ -67,29 +65,52 @@ impl Playground {
     /// Always execute in a new VM, even for an identical source.
     pub fn rerun(&mut self, source: &str) -> String {
         let out = self.evaluate(source);
-        let wire = out.encode();
-        if out.error.is_none() {
-            let answer = Success {
-                roots: out.roots,
-                stdout: out.stdout,
-            };
-            self.last.as_mut().expect("checked image").success = answer.fits().then_some(answer);
-        }
+        let (wire, success) = out.finish();
+        self.remember(success);
+        wire
+    }
+
+    /// Replace UTF-8 bytes in the last successfully compiled source and
+    /// execute in a fresh VM. A runtime failure still commits the edit.
+    pub fn run_edit(&mut self, start: usize, end: usize, insert: &str) -> String {
+        let (script, types) = match self.inference.inspect_edit(start..end, insert) {
+            Ok(pair) => pair,
+            Err(error) => {
+                let problem = match error {
+                    EditError::Compile(d) => Problem::from(d),
+                    e => Problem {
+                        message: format!("{e:?}"),
+                        start: None,
+                        end: None,
+                        related: Vec::new(),
+                    },
+                };
+                return Output::problem(problem).encode();
+            }
+        };
+        let image = self.last.insert(Prepared {
+            script,
+            types,
+            success: None,
+        });
+        let (wire, success) = Self::execute(image, false).finish();
+        self.remember(success);
         wire
     }
 }
 
 impl Playground {
+    fn remember(&mut self, success: Option<Success>) {
+        if let Some(answer) = success {
+            self.last.as_mut().expect("checked image").success = answer.fits().then_some(answer);
+        }
+    }
+
     fn prepare(&mut self, source: &str) -> Result<(&Prepared, bool), Diagnostic> {
-        let cached = self
-            .last
-            .as_ref()
-            .is_some_and(|image| &*image.text == source);
+        let cached = self.inference.matches_source(source);
         if !cached {
-            let text = Arc::<str>::from(source);
-            let (script, types) = self.inference.inspect_script(text.clone())?;
+            let (script, types) = self.inference.inspect_script(source.into())?;
             self.last = Some(Prepared {
-                text,
                 script,
                 types,
                 success: None,
@@ -101,15 +122,13 @@ impl Playground {
     }
 
     fn evaluate(&mut self, source: &str) -> Output<'_> {
-        let (image, cached) = match self.prepare(source) {
-            Ok(entry) => entry,
-            Err(d) => {
-                return Output {
-                    error: Some(Problem::from(d)),
-                    ..Output::default()
-                };
-            }
-        };
+        match self.prepare(source) {
+            Ok((image, cached)) => Self::execute(image, cached),
+            Err(d) => Output::problem(d.into()),
+        }
+    }
+
+    fn execute(image: &Prepared, cached: bool) -> Output<'_> {
         let mut bytes = Vec::new();
         let result = image.script.run(&mut bytes, 65_536);
         let stdout = String::from_utf8(bytes).expect("VM writes UTF-8");
@@ -150,6 +169,24 @@ struct Output<'a, R = Vec<String>, S = String> {
     roots: R,
     stdout: S,
     error: Option<Problem>,
+}
+
+impl Output<'_> {
+    fn problem(problem: Problem) -> Self {
+        Self {
+            error: Some(problem),
+            ..Self::default()
+        }
+    }
+
+    fn finish(self) -> (String, Option<Success>) {
+        let wire = self.encode();
+        let answer = self.error.is_none().then_some(Success {
+            roots: self.roots,
+            stdout: self.stdout,
+        });
+        (wire, answer)
+    }
 }
 
 impl<R: Serialize, S: Serialize> Output<'_, R, S> {
@@ -298,6 +335,37 @@ mod tests {
         assert_eq!(output["cached"], false);
         assert_eq!(output["replayed"], false);
         assert_eq!(p.inference.stats().reused, 1);
+    }
+
+    #[test]
+    fn range_runs_use_the_last_checked_utf8_source() {
+        let mut p = Playground::new();
+        let decode = |json: String| serde_json::from_str::<serde_json::Value>(&json).unwrap();
+        assert_eq!(
+            decode(p.run_edit(0, 0, ""))["error"]["message"],
+            "NoSnapshot"
+        );
+        let s = "say \"あ\"\n1 / 1";
+        p.run(s);
+        assert_eq!(
+            decode(p.run_edit(6, 7, ""))["error"]["message"],
+            "InvalidRange"
+        );
+        let changed = decode(p.run_edit(5, 8, "文字"));
+        assert_eq!(changed["stdout"], "文字\n");
+        assert_eq!(changed["replayed"], false);
+        assert!(p.inference.stats().reused_syntax);
+        let src = s.replace("あ", "文字");
+        assert_eq!(decode(p.run(&src))["replayed"], true);
+        assert!(decode(p.run_edit(5, 11, "%{missing}"))["error"].is_object());
+        assert_eq!(decode(p.run(&src))["replayed"], true);
+        let end = src.len();
+        let failed = decode(p.run_edit(end - 1, end, "0"));
+        assert!(failed["error"].is_object());
+        assert_eq!(decode(p.run(&src.replace("/ 1", "/ 0")))["replayed"], false);
+        let fixed = decode(p.run_edit(end - 1, end, "2"));
+        assert_eq!(fixed["stdout"], "文字\n");
+        assert_eq!(fixed["error"], serde_json::Value::Null);
     }
 
     #[test]

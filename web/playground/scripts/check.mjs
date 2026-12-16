@@ -21,6 +21,13 @@ for (const name of examples) {
 console.log(`Ran ${examples.length} playground examples in Wasm.`);
 
 assert.deepEqual(run("6 * 7").roots, ["42"]);
+assert.equal(run('say "前"').stdout, "前\n");
+const edit = (start, end, text) => JSON.parse(playground.run_edit(start, end, text));
+assert.equal(edit(6, 7, "a").error.message, "InvalidRange");
+assert.equal(edit(5, 8, "真ん中").stdout, "真ん中\n");
+assert.ok(edit(5, 14, "%{unknown}").error);
+assert.equal(edit(5, 14, "後").stdout, "後\n");
+assert.equal(run('say "後"').replayed, true);
 const open = "our apply f x = f x\nour twice f x = f (f x)\nour compose f g x = f (g x)";
 const schemes = [
     ["apply", "('a -> ['e] 'b) -> 'a -> ['e] 'b"],
