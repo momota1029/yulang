@@ -697,6 +697,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.DictionaryParameters.shared_entry
 #print axioms Yulang.UnifiedInference.QualifiedExecution.runShared_eq
 #print axioms Yulang.UnifiedInference.QualifiedExecution.shared_sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.TupleRoles.kind_cases
+#print axioms Yulang.UnifiedInference.QualifiedExecution.TupleRoles.decreasing
+#print axioms Yulang.UnifiedInference.QualifiedExecution.TupleRoles.resolve_tuple
+#print axioms Yulang.UnifiedInference.QualifiedExecution.TupleRoles.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.store
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.select_safe
 #print axioms Yulang.UnifiedInference.QualifiedExecution.StoredArrows.invoke

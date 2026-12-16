@@ -135,6 +135,7 @@ import Yulang.PreparedDeclarations
 import Yulang.CheckedGroups
 import Yulang.MethodCallbacks
 import Yulang.SharedDictionaries
+import Yulang.TupleRoles
 import Yulang.StoredArrows
 import Yulang.StoredLists
 import Yulang.RecursiveTags
