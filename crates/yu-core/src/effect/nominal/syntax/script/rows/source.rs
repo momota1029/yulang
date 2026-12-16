@@ -214,7 +214,7 @@ impl Driver<'_> {
                         arrow = Some(at.binding_key(&name));
                         continue;
                     }
-                    g.share_list(port, &mut self.weak);
+                    g.share_binding(port, &mut self.weak);
                     if let Some(s) = g.generalize(port) {
                         let s = Arc::new(s);
                         self.stored.note(&s);
@@ -243,6 +243,7 @@ impl Driver<'_> {
         self.column_plans.extend(g.take_column_plans());
         #[cfg(test)]
         self.prerequisite_reports.extend(g.prerequisite_reports);
+        self.field_checks.extend(g.field_checks);
         self.reference_checks.extend(g.reference_checks);
         self.local_groups.extend(g.local_groups);
         self.call_plans.extend(g.plans);
@@ -1206,6 +1207,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let pattern = one(&header, K::Pattern).ok()?;
         let rhs = single(&body).ok()?;
         let id = self.scoped(env).ordered(*now, |s, r| {
+            if let Ok(head) = strip(&rhs).and_then(|chain| single(&chain))
+                && head.kind() == K::IdentifierExpression
+                && let Ok(name) = identifier(&head)
+                && let Some(&field) = s.params.get(&name)
+                && s.g.field_uses.contains_key(&field)
+            {
+                return Some(field);
+            }
             if let Some((template, args)) = s.local_template(&rhs) {
                 let f = if args.len() == 0
                     && pattern
@@ -1223,6 +1232,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 s.initializer(Some(&pattern), &rhs, r)
             }
         })?;
+        // A dot is resolved after the body has emitted its calls. Keep
+        // separate use sites until the receiver identifies the binder.
+        if self.dots.last().is_some_and(|dot| dot.result == id && dot.index.is_none()
+            && matches!(&dot.key, Field::Name(name) if self.d.attached.projected_fields.contains(name))) {
+            self.g.field_uses.entry(id).or_default();
+        }
         self.g.bind_value(id);
         if let Some(head) = pattern.first_child()
             && head.kind() == K::IdentifierPattern
@@ -1281,6 +1296,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.g.mention(name, *p);
             if let Some(local) = self.g.locals.get(p).cloned() {
                 return Some(local.instantiate(self.g));
+            }
+            if self.g.field_uses.contains_key(p) {
+                let use_site = self.g.port();
+                self.g.field_uses.get_mut(p)?.push(use_site);
+                return Some(use_site);
             }
             if self.g.general_empty.contains(p) {
                 return Some(self.g.empty_literal());
@@ -1904,7 +1924,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     return None;
                 }
                 let record = self.actual(&single(&arg).ok()?, now)?;
+                if layout.arrows {
+                    self.g.field_checks.push(arg);
+                }
                 let receiver = if layout.arity == 0
+                    && !layout.arrows
                     && (text::opaque(&key).is_some() || layout.fields.is_none())
                 {
                     products::construct_closed(self.d, self.g, &key, record)?

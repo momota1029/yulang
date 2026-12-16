@@ -97,6 +97,25 @@ impl Ports {
 }
 
 impl Graph {
+    pub(in super::super) fn share_binding(&mut self, id: Id, groups: &mut weak::Groups) {
+        self.share_list(id, groups);
+        if let Some((head, tuple)) = self.variants.get(&id)
+            && let Some(layout) = &head.layout
+            && layout.arity > 0
+            && (layout.arrows
+                || self
+                    .products
+                    .get(tuple)
+                    .is_some_and(|items| items.values().any(|&id| self.is_arrow(id))))
+        {
+            // Owner parameters belong to this value. Reopening the
+            // field must not quantify the nominal tuple a second time.
+            self.shared
+                .values
+                .insert((groups.shared_center(), *tuple), *tuple);
+        }
+    }
+
     // Only the final module solution fixes a weak variable's domain.
     // Width has already removed fields absent from some producer.
     pub(in super::super) fn close_shared(&mut self) {

@@ -33,6 +33,16 @@ impl Graph {
                 if locals.contains(&i) {
                     return false;
                 }
+                // A universal field may forward exactly the row bound
+                // by that field. This edge discharges no other variable
+                // and the ordinary row solver still checks concrete ops.
+                if self
+                    .field_limits
+                    .get(&i)
+                    .is_some_and(|id| locals.contains(id))
+                {
+                    continue;
+                }
                 if seen.insert(i) {
                     work.extend_from_slice(&self.rows[i]);
                 }

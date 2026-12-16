@@ -100,9 +100,12 @@ impl Driver<'_> {
         ) {
             return v;
         }
-        let value = super::super::expressions::strip(body)
-            .and_then(|chain| single(&chain))
-            .is_ok_and(|head| matches!(head.kind(), K::LambdaExpression | K::IdentifierExpression));
+        let value = super::super::expressions::strip(body).is_ok_and(|chain| {
+            single(&chain).is_ok_and(|head| {
+                matches!(head.kind(), K::LambdaExpression | K::IdentifierExpression)
+            }) || matches!(&v, Data::Callback(cb) if cb.quantified)
+                && chain.last_child().is_some_and(|n| n.kind() == K::FieldTail)
+        });
         if value {
             v
         } else {

@@ -112,6 +112,9 @@ pub(super) struct Graph {
     // Invariant contents of the reference, index, replacement.
     pub indexed_writes: Vec<(Id, Id, Id)>,
     pub reference_centers: Vec<(Node, Id)>,
+    pub field_limits: HashMap<Id, Id>,
+    pub field_checks: Vec<Node>,
+    pub field_uses: HashMap<Id, Vec<Id>>,
     pub reference_checks: Vec<Node>,
     pub column_plans: Vec<(Node, RowShape)>,
     assumed: prerequisites::Assumptions,

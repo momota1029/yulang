@@ -35,6 +35,9 @@ impl Source<'_, '_> {
     ) -> Option<Id> {
         self.visible_shape(name, site)?;
         let shape = self.d.shapes.get(name)?;
+        if layout.arrows {
+            self.g.field_checks.push(args.first()?.clone());
+        }
         let record = if shape.positional || shape.ordered.is_empty() && args.is_empty() {
             let mut fields = Product::new();
             for ((name, _), arg) in shape
@@ -59,7 +62,7 @@ impl Source<'_, '_> {
             *args = rest;
             self.actual(&single(arg).ok()?, now)?
         };
-        if layout.fields.is_none() && layout.arity == 0 {
+        if layout.fields.is_none() && layout.arity == 0 && !layout.arrows {
             return products::construct_closed(self.d, self.g, name, record);
         }
         if layout.nested() {

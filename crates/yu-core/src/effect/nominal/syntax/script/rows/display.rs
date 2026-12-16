@@ -570,6 +570,7 @@ impl Names {
                     return head.name.to_string();
                 };
                 if let Some(layout) = &head.layout
+                    && layout.arity > 0
                     && layout.nested()
                 {
                     let mut params = Vec::new();

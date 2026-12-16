@@ -708,6 +708,7 @@ struct Driver<'a> {
     with_plans: std::cell::RefCell<HashMap<Node, Rc<bindings::with_scope::Plan>>>,
     local_groups: HashMap<Node, Rc<bindings::Group>>,
     call_plans: HashMap<Node, bool>,
+    field_checks: std::collections::HashSet<Node>,
     reference_checks: std::collections::HashSet<Node>,
     column_plans: HashMap<Node, lists::RowShape>,
     buffered_plans: HashMap<Node, bool>,

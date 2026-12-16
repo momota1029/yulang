@@ -118,6 +118,10 @@ impl Driver<'_> {
             return Err(error(site, Cause::Unknown(key)));
         }
         let shape = self.shapes[&key].clone();
+        let site = args
+            .first()
+            .filter(|arg| self.field_checks.contains(arg))
+            .unwrap_or(site);
         let record = if shape.positional
             || shape.ordered.is_empty()
                 && !args.first().is_some_and(|n| {

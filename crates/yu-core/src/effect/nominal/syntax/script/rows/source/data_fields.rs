@@ -59,6 +59,15 @@ pub(super) fn project(
     let args = arguments(g, name, layout, false);
     g.flow(receiver, args.nominal);
     let shape = d.shapes.get(name)?;
+    // Unlike a simple read, a function can consume an owner
+    // parameter, even under further arrows.
+    if layout.arrows
+        && ty.descendants().any(|n| {
+            acts::variable(&n).is_ok_and(|name| shape.slot(&name).is_some_and(|i| !layout.rows[i]))
+        })
+    {
+        g.flow(args.nominal, receiver);
+    }
     if let Some(value) = write {
         let target = field(d, g, shape, layout, &args, ty, false)?;
         g.flow(value, target);
@@ -106,58 +115,157 @@ fn field(
         }
         return products::closed_field(d, g, ty, provided);
     };
-    let result = one(&arrow, K::TypeExpression).ok()?;
-    let row = annotation(&result)?;
-    let catalog = &d.effects.catalog;
-    let fields = catalog.field_row(&row, shape).ok()?;
-    let cb = d.field_endpoints(ty, arrow).ok()?;
-    let input = products::endpoint(d, g, cb.input?, !provided)?;
-    let output = products::endpoint(d, g, cb.output?, provided)?;
-    let latent = g.row();
-    let mut keys = Vec::new();
-    for (owner, parent, positions) in fields.named {
-        let values = positions
-            .into_iter()
-            .map(value)
-            .collect::<Option<Vec<_>>>()?;
-        for id in catalog.family_members(parent) {
-            let (op, input, output) = catalog.strict_operation(id, &owner, &row)?;
-            keys.push((op.parent, op.op));
-            if let Some(family) = catalog.row_family(id) {
-                let parameter = |p: Payload| p.position().map(|i| (i, values[i]));
-                g.exchange(
-                    latent,
-                    Exchange {
-                        family,
-                        key: (op.parent, op.op),
-                        action: (!provided).then_some(latent),
-                        consumed: false,
-                        callbacks: Box::default(),
-                        payload: parameter(input),
-                        reply: parameter(output),
-                    },
-                );
-            }
-            if provided {
-                g.emit(op, latent);
-            }
-        }
-    }
-    let fun = g.arrow(input, output, latent);
-    if provided {
-        if let Some(i) = fields.tail {
-            g.include(args.slots[i], latent);
-        }
-    } else {
-        g.callable(fun);
-        let tail = fields
-            .tail
-            .map(|i| args.slots[i])
-            .unwrap_or_else(|| g.row());
-        g.residual(latent, keys, tail);
-        if fields.tail.is_none() {
-            g.pure_rows.push(tail);
+    let mut scope = Scope {
+        shape,
+        layout,
+        args,
+        checking: !provided,
+        values: HashMap::new(),
+        rows: HashMap::new(),
+    };
+    let fun = scope.arrow(d, g, ty, arrow, provided)?;
+    if scope.checking {
+        for local in scope.rows.into_values() {
+            let now = g.row();
+            g.local_rows.push((vec![local], now, args.nominal));
         }
     }
     Some(fun)
+}
+
+// §4.6. One binder per field, shared across all of its arrow stages.
+// The owner slots are outside that binder, including in negative positions.
+struct Scope<'a> {
+    shape: &'a attached::Shape,
+    layout: &'a attached::Layout,
+    args: &'a Arguments,
+    checking: bool,
+    values: HashMap<String, Id>,
+    rows: HashMap<String, Id>,
+}
+
+impl Scope<'_> {
+    fn endpoint(&mut self, d: &Driver<'_>, g: &mut Graph, ty: &Node, provided: bool) -> Option<Id> {
+        if let Ok(key) = acts::variable(ty) {
+            if let Some(i) = self.shape.slot(&key) {
+                return (!self.layout.rows[i]).then_some(self.args.slots[i]);
+            }
+            if self.rows.contains_key(&key) {
+                return None;
+            }
+            return Some(*self.values.entry(key).or_insert_with(|| {
+                if self.checking {
+                    g.rigid(self.args.nominal)
+                } else {
+                    g.port()
+                }
+            }));
+        }
+        if let Some(group) = ty
+            .children()
+            .find(|n| n.kind() == K::ParenthesizedTypeGroup)
+            && let Ok(inner) = one(&group, K::TypeExpression)
+            && let Some(arrow) = inner.last_child().filter(|n| n.kind() == K::TypeArrowTail)
+        {
+            return self.arrow(d, g, &inner, arrow, provided);
+        }
+        products::endpoint(d, g, d.field_endpoint(ty).ok()??, provided)
+    }
+
+    fn arrow(
+        &mut self,
+        d: &Driver<'_>,
+        g: &mut Graph,
+        ty: &Node,
+        arrow: Node,
+        provided: bool,
+    ) -> Option<Id> {
+        if !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
+            return None;
+        }
+        let result = one(&arrow, K::TypeExpression).ok()?;
+        let input = self.endpoint(d, g, ty, !provided)?;
+        let output =
+            if let Some(next) = result.last_child().filter(|n| n.kind() == K::TypeArrowTail) {
+                self.arrow(d, g, &result, next, provided)?
+            } else {
+                self.endpoint(d, g, &result, provided)?
+            };
+        let latent = g.row();
+        let fun = g.arrow(input, output, latent);
+        if !provided {
+            g.callable(fun);
+        }
+        let Some(row) = annotation(&result) else {
+            if !provided {
+                g.pure_rows.push(latent);
+            }
+            return Some(fun);
+        };
+        let catalog = &d.effects.catalog;
+        let fields = catalog.field_row(&row, self.shape).ok()?;
+        let value = |index: usize| (!self.layout.rows[index]).then_some(self.args.slots[index]);
+        let mut keys = Vec::new();
+        for (owner, parent, positions) in fields.named {
+            let values = positions
+                .into_iter()
+                .map(value)
+                .collect::<Option<Vec<_>>>()?;
+            for id in catalog.family_members(parent) {
+                let (op, input, output) = catalog.strict_operation(id, &owner, &row)?;
+                keys.push((op.parent, op.op));
+                if let Some(family) = catalog.row_family(id) {
+                    let parameter = |p: Payload| p.position().map(|i| (i, values[i]));
+                    g.exchange(
+                        latent,
+                        Exchange {
+                            family,
+                            key: (op.parent, op.op),
+                            action: (!provided).then_some(latent),
+                            consumed: false,
+                            callbacks: Box::default(),
+                            payload: parameter(input),
+                            reply: parameter(output),
+                        },
+                    );
+                }
+                if provided {
+                    g.emit(op, latent);
+                }
+            }
+        }
+        let tail = fields.tail.map(|i| self.args.slots[i]);
+        let local = if let Some(key) = fields.local {
+            if self.values.contains_key(&key) {
+                return None;
+            }
+            Some(*self.rows.entry(key).or_insert_with(|| g.row()))
+        } else {
+            None
+        };
+        if provided {
+            for source in tail.into_iter().chain(local) {
+                g.include(source, latent);
+            }
+        } else if self.checking {
+            // The caller can choose the empty row. Concrete operations
+            // must fit the owner's part even when a local tail is present.
+            let rest = tail.unwrap_or_else(|| g.row());
+            let boundary = g.residual(latent, keys, rest);
+            if let Some(local) = local {
+                g.field_limits.insert(boundary, local);
+            }
+            if tail.is_none() {
+                g.pure_rows.push(rest);
+            }
+        } else {
+            // Opening a callback input supplies the caller's choice.
+            let rest = local.or(tail).unwrap_or_else(|| g.row());
+            g.residual(latent, keys, rest);
+            if local.is_none() && tail.is_none() {
+                g.pure_rows.push(rest);
+            }
+        }
+        Some(fun)
+    }
 }

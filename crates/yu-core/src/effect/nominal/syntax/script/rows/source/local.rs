@@ -329,6 +329,7 @@ impl Graph {
     // calling convention before releasing that graph.
     fn take_plans(&mut self, mut source: Self) {
         self.column_plans.extend(source.take_column_plans());
+        self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
         self.local_groups.extend(source.local_groups);
         self.plans.extend(source.plans);

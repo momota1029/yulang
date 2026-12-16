@@ -815,7 +815,7 @@ pub(super) fn resolve(
                 && d.bundled.visible(owner, &dot.node)
                 && let Some(ty) = d.shapes.get(owner).and_then(|shape| shape.types.get(name))
             {
-                let field = if layout.arity == 0 {
+                let field = if layout.arity == 0 && !layout.arrows {
                     let receiver = products::nominal(d, g, layout.id, false)?;
                     g.flow(dot.value, receiver);
                     if write {
@@ -827,6 +827,16 @@ pub(super) fn resolve(
                     let write_target = write.then_some(dot.result);
                     data_fields::project(d, g, dot.value, owner, layout, ty, write_target)?
                 };
+                if !write
+                    && d.shapes.get(owner)?.quantified(ty)
+                    && let Some(uses) = g.field_uses.remove(&dot.result)
+                {
+                    for target in uses {
+                        let opened =
+                            data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
+                        g.flow(opened, target);
+                    }
+                }
                 g.flow(field, dot.result);
                 g.include(dot.action, dot.now);
                 projected = true;
@@ -1072,6 +1082,11 @@ pub(super) fn resolve(
             g.flow(out, dot.result);
         }
         dots = pending;
+    }
+    for (field, uses) in std::mem::take(&mut g.field_uses) {
+        for target in uses {
+            g.flow(field, target);
+        }
     }
     if !g.solve()? {
         return Some(false);

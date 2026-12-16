@@ -87,12 +87,13 @@ impl Catalog {
                 }
             }
         }
+        let arrows = fields.types.values().any(|ty| {
+            ty.last_child()
+                .is_some_and(|t| t.kind() == K::TypeArrowTail)
+        });
         let mut rows = vec![false; fields.vars.len()];
         for ty in fields.types.values() {
-            if let Some(arrow) = ty.last_child().filter(|t| t.kind() == K::TypeArrowTail)
-                && let Ok(result) = one(&arrow, K::TypeExpression)
-                && let Some(row) = rows::annotation(&result)
-            {
+            for row in ty.descendants().filter(|t| t.kind() == K::BracketRow) {
                 for part in row.children() {
                     if let Ok(key) = acts::variable(&part)
                         && let Some(slot) = fields.slot(&key)
@@ -104,7 +105,10 @@ impl Catalog {
         }
         if columns.is_some()
             || (!fields.positional
-                && (fields.vars.is_empty() || rows.contains(&true) || !list_slots.is_empty()))
+                && (fields.vars.is_empty()
+                    || arrows
+                    || rows.contains(&true)
+                    || !list_slots.is_empty()))
         {
             self.projected_fields
                 .extend(fields.ordered.iter().map(|(name, _)| name.clone()));
@@ -115,6 +119,7 @@ impl Catalog {
                 id,
                 arity: fields.vars.len(),
                 rows,
+                arrows,
                 list_slots,
                 equality: None,
                 debug: None,

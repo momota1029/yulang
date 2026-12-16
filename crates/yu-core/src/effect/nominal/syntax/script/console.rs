@@ -20,6 +20,7 @@ impl Prelude {
             with_plans: Default::default(),
             local_groups: Default::default(),
             call_plans: Default::default(),
+            field_checks: Default::default(),
             reference_checks: Default::default(),
             column_plans: Default::default(),
             buffered_plans: Default::default(),
@@ -189,6 +190,7 @@ impl Driver<'_> {
             && !self.stored.active()
             && self.local_groups.is_empty()
             && self.call_plans.is_empty()
+            && self.field_checks.is_empty()
             && self.reference_checks.is_empty()
             && self.column_plans.is_empty()
             && self.buffered_plans.is_empty()

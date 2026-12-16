@@ -776,7 +776,15 @@ impl Instance<'_> {
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
             Ty::Enum(head, item) => {
-                let value = self.open(g, item, pos);
+                let value = if head.layout.is_some()
+                    && let Ty::Output(vars, Bound::NEVER) = item.as_ref()
+                    && let [source] = vars.as_slice()
+                    && let Some(&tuple) = self.values.get(source)
+                {
+                    tuple
+                } else {
+                    self.open(g, item, pos)
+                };
                 g.variant(head.clone(), value, pos)
             }
             Ty::List(i, item, upper) => {

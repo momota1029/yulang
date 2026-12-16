@@ -130,6 +130,7 @@ pub(super) struct Layout {
     pub id: usize,
     pub arity: usize,
     pub rows: Vec<bool>,
+    pub arrows: bool,
     list_slots: Vec<Vec<String>>,
     equality: Option<derive::Equality>,
     pub debug: Option<DebugPlan>,
@@ -153,7 +154,7 @@ impl Layout {
     }
 
     pub fn nested(&self) -> bool {
-        self.rows.contains(&true) || self.has_list_slots()
+        self.arrows || self.rows.contains(&true) || self.has_list_slots()
     }
     pub fn in_list(&self, slot: usize) -> bool {
         self.list_slots.get(slot).is_some_and(|xs| !xs.is_empty())
@@ -625,6 +626,11 @@ impl Shape {
             layout: layout.clone(),
             args,
         }
+    }
+
+    pub fn quantified(&self, ty: &Node) -> bool {
+        ty.descendants()
+            .any(|node| acts::variable(&node).is_ok_and(|key| self.slot(&key).is_none()))
     }
 
     pub fn slot(&self, variable: &str) -> Option<usize> {

@@ -123,6 +123,7 @@ import Yulang.LexicalFiles
 import Yulang.Reexports
 import Yulang.OpenedNames
 import Yulang.OperatorChains
+import Yulang.RankedFields
 import Yulang.ReferenceRead
 import Yulang.RoleRowHeaders
 import Yulang.BindingClauses

@@ -11,6 +11,7 @@ type Mask = Rc<Permission>;
 pub(in super::super) struct FieldRow {
     pub named: Vec<(String, u64, Vec<usize>)>,
     pub tail: Option<usize>,
+    pub local: Option<String>,
 }
 
 impl Catalog {
@@ -22,6 +23,7 @@ impl Catalog {
         use super::super::super::acts::variable;
         let mut named = Vec::new();
         let mut tail = None;
+        let mut local = None;
         let index = |key: String, node: &Node| {
             shape
                 .slot(&key)
@@ -29,7 +31,11 @@ impl Catalog {
         };
         for item in row.children() {
             if let Ok(key) = variable(&item) {
-                if tail.replace(index(key, &item)?).is_some() {
+                if let Some(slot) = shape.slot(&key) {
+                    if tail.replace(slot).is_some() {
+                        return Err(unsupported(&item));
+                    }
+                } else if local.replace(key).is_some() {
                     return Err(unsupported(&item));
                 }
                 continue;
@@ -51,7 +57,7 @@ impl Catalog {
             }
             named.push((name, parent, args));
         }
-        Ok(FieldRow { named, tail })
+        Ok(FieldRow { named, tail, local })
     }
 }
 
@@ -222,6 +228,7 @@ pub(in super::super) struct Callback {
     window: Window,
     // Applies only while carried as a declared data field (§5.4).
     field_mask: Option<Mask>,
+    pub(in super::super) quantified: bool,
     checks: Vec<(Option<Endpoint>, Option<Endpoint>)>,
 }
 
@@ -483,6 +490,7 @@ impl Callback {
                 previous: None,
             },
             field_mask: None,
+            quantified: false,
             checks: Vec::new(),
         }
     }
@@ -661,14 +669,9 @@ impl Driver<'_> {
         Self::callback_ports(self.callback_signature(ty, arrow, None)?, ty)
     }
 
-    pub(in super::super) fn field_endpoints(
-        &self,
-        ty: &Node,
-        arrow: Node,
-    ) -> Check<rows::Callback> {
-        let mut sig = self.callback_signature(ty, arrow, Some(Permission::Glob))?;
-        sig.row = None;
-        Self::callback_ports(sig, ty)
+    pub(in super::super) fn field_endpoint(&self, ty: &Node) -> Check<Option<rows::Payload>> {
+        let arg = ty.children().find(Ty::argument);
+        Self::endpoint_payload(self.callback_type(ty, arg)?, ty)
     }
 
     // Storing a function checks its arrow. It does not introduce a new
@@ -682,24 +685,54 @@ impl Driver<'_> {
         site: &Node,
         shape: &attached::Shape,
     ) -> Check<Data> {
-        let callee = match &value {
-            Data::Callback(cb) => &cb.callee,
-            v => v,
-        };
-        let f = match callee {
-            Data::Function(f) => f,
-            // A positional constructor protects its argument before
-            // storage. At index zero this is still the original arrow.
-            Data::Partial(p) if p.next == 0 => p.target(),
-            _ if value.callable() => return Err(unsupported(ty)),
-            _ => return Err(mismatch(site)),
-        };
-        let scheme = f.inferred.get().ok_or_else(|| unsupported(ty))?;
+        let quantified = shape.quantified(ty);
+        let checked = self.field_checks.contains(site);
+        if (quantified || super::super::super::acts::variable(ty).is_ok()) && !checked {
+            return Err(unsupported(ty));
+        }
+        if !value.callable() {
+            return Err(mismatch(site));
+        }
         let result = one(&arrow, K::TypeExpression)?;
-        let (mut sig, field_mask) = if let Some(row) = rows::annotation(&result)
+        let (mut sig, field_mask) = if checked {
+            // Nested arrows were checked recursively in the SCC. Only
+            // first-order endpoints have a concrete runtime conversion.
+            let port = |node: &Node| {
+                let arg = node.children().find(Ty::argument);
+                if arg
+                    .as_ref()
+                    .is_some_and(|a| a.descendants().any(|n| n.kind() == K::TypeArrowTail))
+                    || node == &result
+                        && node
+                            .last_child()
+                            .is_some_and(|n| n.kind() == K::TypeArrowTail)
+                {
+                    return Ok(None);
+                }
+                self.callback_type(node, arg)
+            };
+            let mask = rows::annotation(&result)
+                .map(|row| {
+                    let fields = self.effects.catalog.field_row(&row, shape)?;
+                    Ok(Rc::new(Permission::Only(
+                        fields.named.into_iter().map(|(_, id, _)| id).collect(),
+                    )))
+                })
+                .transpose()?;
+            (
+                Signature {
+                    input: port(ty)?,
+                    output: port(&result)?,
+                    permission: Permission::Hidden,
+                    row: None,
+                },
+                mask,
+            )
+        } else if let Some(row) = rows::annotation(&result)
             && row.children().any(|n| {
                 super::super::super::acts::variable(&n).is_ok_and(|k| shape.slot(&k).is_some())
-            }) {
+            })
+        {
             let fields = self.effects.catalog.field_row(&row, shape)?;
             let mask = Permission::Only(fields.named.into_iter().map(|(_, id, _)| id).collect());
             (
@@ -715,9 +748,28 @@ impl Driver<'_> {
         // only on a later crossing, meeting any previous protection.
         sig.row = None;
         let check = (sig.input, sig.output);
-        self.check_function_field(scheme, Self::callback_ports(sig, ty)?, ty, site)?;
+        if !checked {
+            let callee = match &value {
+                Data::Callback(cb) => &cb.callee,
+                v => v,
+            };
+            let f = match callee {
+                Data::Function(f) => f,
+                // A positional constructor protects its argument before
+                // storage. At index zero this is still the original arrow.
+                Data::Partial(p) if p.next == 0 => p.target(),
+                _ if value.callable() => return Err(unsupported(ty)),
+                _ => return Err(mismatch(site)),
+            };
+            let scheme = f.inferred.get().ok_or_else(|| unsupported(ty))?;
+            if rows::annotation(&result).is_none() {
+                sig.permission = Permission::Only(Vec::new());
+            }
+            self.check_function_field(scheme, Self::callback_ports(sig, ty)?, ty, site)?;
+        }
         if let Data::Callback(mut cb) = value {
             let inner = Rc::make_mut(&mut cb);
+            inner.quantified = quantified;
             inner.field_mask = field_mask;
             inner.checks.push(check);
             return Ok(Data::Callback(cb));
@@ -725,6 +777,7 @@ impl Driver<'_> {
         Ok(Data::Callback(Rc::new(Callback {
             callee: value,
             field_mask,
+            quantified,
             window: Window {
                 at: 0,
                 origin: Visibility::default(),
@@ -736,18 +789,19 @@ impl Driver<'_> {
         })))
     }
 
+    fn endpoint_payload(v: Option<Endpoint>, ty: &Node) -> Check<Option<rows::Payload>> {
+        v.map(|t| match t {
+            Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
+            Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
+            Endpoint::Enum(owner) => Ok(rows::Payload::Enum(owner)),
+        })
+        .transpose()
+    }
+
     fn callback_ports(sig: Signature, ty: &Node) -> Check<rows::Callback> {
-        let payload = |v: Option<Endpoint>| {
-            v.map(|t| match t {
-                Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
-                Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
-                Endpoint::Enum(owner) => Ok(rows::Payload::Enum(owner)),
-            })
-            .transpose()
-        };
         Ok(rows::Callback {
-            input: payload(sig.input)?,
-            output: payload(sig.output)?,
+            input: Self::endpoint_payload(sig.input, ty)?,
+            output: Self::endpoint_payload(sig.output, ty)?,
             grant: Self::grant(sig.permission, sig.row)?,
         })
     }
