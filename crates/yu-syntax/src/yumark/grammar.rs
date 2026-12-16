@@ -1119,12 +1119,11 @@ where
             return Some(true);
         }
         let error_start = self.position;
-        while self.position < limit
-            && !matches!(self.source.as_bytes()[self.position], b')' | b'\r' | b'\n')
-        {
-            self.advance_to(self.position + 1);
-        }
-        if self.position > error_start {
+        let end = self.source[error_start..limit]
+            .find([')', '\r', '\n'])
+            .map_or(limit, |offset| error_start + offset);
+        if end > error_start {
+            self.advance_to(end);
             self.sink.recovery(
                 Recovery {
                     kind: SyntaxKind::Error,
@@ -1493,16 +1492,16 @@ where
                 }
                 _ => {
                     let start = self.position;
-                    while self.position < limit
-                        && !matches!(
-                            self.source.as_bytes()[self.position],
-                            b'\\' | b'}' | b'\r' | b'\n'
-                        )
+                    // The first byte belongs to text. Only commit the cursor
+                    // at an ASCII delimiter or the end of the UTF-8 slice.
+                    let mut end = start + 1;
+                    while end < limit
+                        && !matches!(self.source.as_bytes()[end], b'\\' | b'}' | b'\r' | b'\n')
                     {
-                        self.advance_to(self.position + 1);
+                        end += 1;
                     }
                     self.sink.enter(SyntaxKind::YmParagraph);
-                    self.sink.token(SyntaxKind::YmText, start..self.position);
+                    self.emit_token(SyntaxKind::YmText, start..end);
                     self.sink.exit();
                 }
             }
@@ -3809,6 +3808,43 @@ mod tests {
             );
             assert_exact_final_state(source, state);
         }
+    }
+
+    #[test]
+    fn braced_command_text_preserves_utf8_across_lines_and_nested_commands() {
+        for (source, expected) in [
+            ("\\f{す}", vec!["す"]),
+            ("\\f{é文\r\n\\g{🍎}末}", vec!["é文", "🍎", "末"]),
+        ] {
+            let (events, state) = recorded(source, Mode::Block);
+            assert!(recoveries(&events).is_empty());
+            let text: Vec<_> = tokens(&events)
+                .into_iter()
+                .filter(|(kind, _)| *kind == SyntaxKind::YmText)
+                .map(|(_, range)| &source[range])
+                .collect();
+            assert_eq!(text, expected);
+            assert_exact_final_state(source, state);
+        }
+    }
+
+    #[test]
+    fn malformed_do_arguments_preserve_utf8_and_stop_before_the_close() {
+        let source = "\\f(do, す)\nafter";
+        let (events, state) = recorded(source, Mode::Block);
+        assert_eq!(
+            recoveries(&events),
+            vec![(
+                Recovery {
+                    kind: SyntaxKind::Error,
+                    owner: RecoveryOwner::DoCapture,
+                    slot: RecoverySlot::Arguments,
+                },
+                5..10,
+            )]
+        );
+        assert!(tokens(&events).contains(&(SyntaxKind::RParen, 10..11)));
+        assert_exact_final_state(source, state);
     }
 
     #[test]
