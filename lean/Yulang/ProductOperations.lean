@@ -1,4 +1,5 @@
 import Yulang.ProductPackets
+import Yulang.CheckedGroups
 
 /-! Lower operation calls and shallow arms together. The adapter
 environment is outside the client's own dictionary parameters and inside
@@ -154,9 +155,20 @@ variable (tag : Leaf → Base) (δ : Decls n Key (Data Leaf)) (Γ : List Layout)
 
 def layouts := (slots sig keys).map Adapter.layoutOf ++ Γ
 
+/-- The impl's own prerequisites precede its converters. They are
+counted independently of the caller's dictionaries and recursive slots. -/
+def methodFrame : MethodFrame n (protocol tag sig) where
+  layouts := layouts sig keys []
+  ctx := extendCtx (slots sig keys) []
+  env := install Env.nil (slots sig keys)
+  convert := conversion sig keys
+  valid ρ η eq := install_valid tag sig ρ (slots sig keys) η eq
+    (Γ := []) (ctx := []) (env := Env.nil)
+    ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, by intro s v; cases v⟩
+
 def compile : Option (Artifact δ (layouts sig keys Γ) α) :=
-  inferUsing δ (protocol tag sig) (layouts sig keys Γ)
-    (extendCtx (slots sig keys) ctx) src (conversion sig keys src.requires.length)
+  inferWith δ (protocol tag sig) (layouts sig keys Γ)
+    (extendCtx (slots sig keys) ctx) src (methodFrame sig keys tag) (conversion sig keys src.requires.length)
 
 variable (out : Artifact δ (layouts sig keys Γ) α) (σ : Assignment n Key α)
     (c : CoreComp n Key)
@@ -169,21 +181,43 @@ def Safe (depth : Nat) : Prop :=
   ∀ fuel, ∃ x, execute sig keys δ Γ out σ env fuel = some x ∧
     Observe tag sig σ.outer c (s := out.client.layout.shape) depth x
 
+/-- The same compilation accounts for every recursive group, including
+unused methods. For every unfolding, every reachable dictionary links
+to a well-typed value. The client may observe arbitrary product replies. -/
+theorem integrated (depth : Nat) (valid : ValidDecls δ)
+    (ok : compile sig keys tag δ Γ ctx src = some out)
+    (typed : Instance δ (scheme δ (layouts sig keys Γ) out) σ c)
+    (inputs : EnvRel δ (protocol tag sig) Γ ctx σ env) :
+    CheckedGroups.GroupsUsing (conversion sig keys src.requires.length) δ.core 0
+      (extend δ src.requires (layouts sig keys Γ)) src.body out.client.layout ∧
+    (∀ i ∈ δ.library.cores, ∃ body, bodyOf δ i = some body ∧
+      CheckedGroups.GroupsUsing (conversion sig keys i.constraints.length) δ.core 0
+        (extend δ i.constraints (layouts sig keys [])) body (layoutOf δ i.role)) ∧
+    (∀ k g, Reachable δ σ src.requires g →
+      Ready δ σ (protocol tag sig) (instantiate δ σ out.requires out.methods k) g) ∧
+    Safe sig keys tag δ Γ out σ c env depth ∧
+    (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) ∧
+    RecursiveExecution.LinkedDecls δ.core := by
+  have extra := install_valid tag sig σ.outer (slots sig keys)
+    (assign δ σ σ.nominal ∘ Sum.inr) rfl inputs
+  have checked := CheckedGroups.all_checkedWith δ (protocol tag sig)
+    (layouts sig keys Γ) (extendCtx (slots sig keys) ctx) src out
+    (methodFrame sig keys tag) (conversion sig keys src.requires.length) ok
+  obtain ⟨safe,ready,resolved,linked⟩ := QualifiedExecution.soundWith δ (protocol tag sig)
+    (layouts sig keys Γ) (extendCtx (slots sig keys) ctx) src
+    out σ c (install env (slots sig keys))
+    (methodFrame sig keys tag) (conversion sig keys src.requires.length) depth valid ok typed extra
+  refine ⟨checked.1,checked.2,ready,fun k => ?_,resolved,linked⟩
+  obtain ⟨x,h,obs⟩ := safe k
+  exact ⟨x,h,(observe_iff tag sig σ.outer c depth x).mpr obs⟩
+
 theorem sound (depth : Nat) (valid : ValidDecls δ)
     (ok : compile sig keys tag δ Γ ctx src = some out)
     (typed : Instance δ (scheme δ (layouts sig keys Γ) out) σ c)
     (inputs : EnvRel δ (protocol tag sig) Γ ctx σ env) :
     Safe sig keys tag δ Γ out σ c env depth ∧
     (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) ∧
-    RecursiveExecution.LinkedDecls δ.core := by
-  have extra := install_valid tag sig σ.outer (slots sig keys)
-    (assign δ σ σ.nominal ∘ Sum.inr) rfl inputs
-  obtain ⟨safe,resolved,linked⟩ := QualifiedExecution.soundUsing δ (protocol tag sig)
-    (layouts sig keys Γ) (extendCtx (slots sig keys) ctx) src
-    out σ c (install env (slots sig keys))
-    (conversion sig keys src.requires.length) depth valid ok typed extra
-  refine ⟨fun k => ?_,resolved,linked⟩
-  obtain ⟨x,h,obs⟩ := safe k
-  exact ⟨x,h,(observe_iff tag sig σ.outer c depth x).mpr obs⟩
+    RecursiveExecution.LinkedDecls δ.core :=
+  (integrated sig keys tag δ Γ ctx src out σ c env depth valid ok typed inputs).2.2.2
 
 end Yulang.UnifiedInference.QualifiedExecution.ProductPackets

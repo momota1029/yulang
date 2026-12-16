@@ -117,6 +117,7 @@ import Yulang.FileDiscovery
 import Yulang.ClosedReceivers
 import Yulang.ReceiverSharing
 import Yulang.ProductOperations
+import Yulang.ProductDispatch
 import Yulang.RecursiveForwarding
 import Yulang.PackedReceivers
 import Yulang.AssociatedOutputs

@@ -683,13 +683,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.DictionaryParameters.protocol_eq
 #print axioms Yulang.UnifiedInference.DictionaryParameters.supply_valid
 #print axioms Yulang.UnifiedInference.DictionaryParameters.prepared
+#print axioms Yulang.UnifiedInference.DictionaryParameters.preparedUsing
 #print axioms Yulang.UnifiedInference.DictionaryParameters.smaller
 #print axioms Yulang.UnifiedInference.DictionaryParameters.closure_exact
 #print axioms Yulang.UnifiedInference.DictionaryParameters.closure_closed
 #print axioms Yulang.UnifiedInference.DictionaryParameters.closure_unique
 #print axioms Yulang.UnifiedInference.DictionaryParameters.linked
+#print axioms Yulang.UnifiedInference.DictionaryParameters.linkedUsing
 #print axioms Yulang.UnifiedInference.QualifiedExecution.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.soundUsing
+#print axioms Yulang.UnifiedInference.QualifiedExecution.soundWith
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.roundtrip
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.pack_valid
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.unpack_valid
@@ -703,6 +706,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.Scope.Separate.enter
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.binder_order
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.sound
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.integrated
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.installed
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.push
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.supplied
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.dispatch
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.client_ports
+#print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.linked_ports
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ProductPackets.companion_capture
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.passes_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.forwarded
@@ -715,6 +725,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.support
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RecursiveForwarding.products
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.prepare_append
+#print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.prepareUsing_append
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.PreparedDeclarations.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Incremental.update_exact
@@ -740,6 +751,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.Code.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.groups
 #print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.all_checked
+#print axioms Yulang.UnifiedInference.QualifiedExecution.CheckedGroups.all_checkedWith
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.residual_iff
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.admits_iff
 #print axioms Yulang.UnifiedInference.QualifiedExecution.MethodCallbacks.fits_arrow

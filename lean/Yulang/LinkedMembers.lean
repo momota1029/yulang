@@ -84,7 +84,7 @@ theorem declarations (ok : infer δ p Γ ctx src = some out)
     (b : Bundle n Key) (multi : δ.bundle i.role = some b) :
     b.labels.Nodup ∧ ((δ.members i).map Prod.fst).Nodup ∧
     (∀ name, name ∈ b.labels ↔ name ∈ (δ.members i).map Prod.fst) ∧
-    ∃ program code, out.methods i = some code ∧
+    ∃ program code, out.methods i = some ⟨[], Env.nil, code⟩ ∧
       (∃ term, program = .finish (.last (.record b.owner term)) ∧
         ∀ s ∈ b.methods, ∃ path : Slot b.labels (fields b) s.label s.layout,
           slot s.label b.labels (fields b) = some ⟨s.layout,path⟩ ∧

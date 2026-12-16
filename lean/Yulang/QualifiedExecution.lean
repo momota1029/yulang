@@ -42,11 +42,14 @@ def Instance (s : Scheme n Key α) (σ : Assignment n Key α) (c : CoreComp n Ke
 
 variable [DecidableEq Key]
 
-def inferUsing (stage : RecursiveExecution.Stage n Key Atom) : Option (Artifact δ Γ α) := do
-  let methods ← prepare δ p δ.library.cores
+def inferWith (frame : MethodFrame n p) (stage : RecursiveExecution.Stage n Key Atom) : Option (Artifact δ Γ α) := do
+  let methods ← prepareUsing δ p frame δ.library.cores
   let client ← RecursiveExecution.inferUsing stage 0 δ.core (liftProtocol p) (extend δ src.requires Γ)
     (context src.requires ctx) src.body
   return ⟨src.requires, methods, client⟩
+
+def inferUsing (stage : RecursiveExecution.Stage n Key Atom) : Option (Artifact δ Γ α) :=
+  inferWith δ p Γ ctx src bare stage
 
 def infer : Option (Artifact δ Γ α) :=
   inferUsing δ p Γ ctx src RecursiveExecution.unchanged
@@ -66,17 +69,20 @@ A cut in the recursive computation is a different, inner none. -/
 def SafePrefix (depth : Nat) :=
   ∀ k, ∃ x, run δ Γ out σ env k = some x ∧ RecursiveExecution.Prefix (p.eval σ.outer) c depth x
 
-theorem soundUsing (stage : RecursiveExecution.Stage n Key Atom) (depth : Nat)
-    (valid : ValidDecls δ) (ok : inferUsing δ p Γ ctx src stage = some out)
+theorem soundWith (frame : MethodFrame n p)
+    (stage : RecursiveExecution.Stage n Key Atom) (depth : Nat)
+    (valid : ValidDecls δ) (ok : inferWith δ p Γ ctx src frame stage = some out)
     (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
     SafePrefix δ p Γ out σ c env depth ∧
+    (∀ k g, Reachable δ σ src.requires g →
+      Ready δ σ p (instantiate δ σ out.requires out.methods k) g) ∧
     (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) ∧ RecursiveExecution.LinkedDecls δ.core := by
-  unfold inferUsing at ok
+  unfold inferWith at ok
   obtain ⟨cat, prepared, next⟩ := Option.bind_eq_some_iff.mp ok
   obtain ⟨client, checked, eq⟩ := Option.bind_eq_some_iff.mp next
   cases Option.some.inj eq
   obtain ⟨clauses, solution⟩ := typed
-  have all := linked δ σ p prepared valid clauses
+  have all := linkedUsing δ σ p frame prepared valid clauses
   have args (k : Nat) := supply_valid (Γ := Γ) (ctx := ctx) (env := env) δ σ p
     (instantiate δ σ src.requires cat k) σ.nominal inputs src.requires (fun q h => (all k _ (.root q h)).1)
   constructor
@@ -88,8 +94,16 @@ theorem soundUsing (stage : RecursiveExecution.Stage n Key Atom) (depth : Nat)
     simp only [run, supplied]
     rfl
   · obtain ⟨actual, _, related⟩ := args 0
-    exact ⟨fun g h => (all 0 g h).2, (RecursiveExecution.soundUsing stage _ _ _ _ _ _ _ _ actual depth
+    exact ⟨fun k g h => (all k g h).1, fun g h => (all 0 g h).2, (RecursiveExecution.soundUsing stage _ _ _ _ _ _ _ _ actual depth
       valid.1 checked solution related).2⟩
+
+theorem soundUsing (stage : RecursiveExecution.Stage n Key Atom) (depth : Nat)
+    (valid : ValidDecls δ) (ok : inferUsing δ p Γ ctx src stage = some out)
+    (typed : Instance δ (scheme δ Γ out) σ c) (inputs : EnvRel δ p Γ ctx σ env) :
+    SafePrefix δ p Γ out σ c env depth ∧
+    (∀ g, Reachable δ σ src.requires g → Resolved δ σ g) ∧ RecursiveExecution.LinkedDecls δ.core :=
+  let h := soundWith δ p Γ ctx src out σ c env bare stage depth valid ok typed inputs
+  ⟨h.1, h.2.2⟩
 
 theorem sound (depth : Nat)
     (valid : ValidDecls δ) (ok : infer δ p Γ ctx src = some out)

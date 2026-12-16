@@ -26,7 +26,7 @@ abbrev Schemes (n : Nat) (Key α : Type) :=
   Impl → Option (Scheme Key (Fin n) (Slots α))
 
 def schemas (cat : Catalog δ α) : Schemes n Key α :=
-  fun i => (cat i).map (·.scheme)
+  fun i => (cat i).map (·.body.scheme)
 
 /-- Equations on the public outputs do not participate in head selection.
 These constraints mention neither the execution of methods nor a supplied
@@ -75,10 +75,10 @@ def evaluate [DecidableEq Key] (cat : Catalog δ α) (k : Nat) (cache : Cache δ
     match cat i with
     | none => none
     | some out =>
-      if eq : out.layout = layoutOf δ g.role then
-        (supply δ cache (premises i g) Env.nil i.constraints).map fun args =>
+      if eq : out.body.layout = layoutOf δ g.role then
+        (supply δ cache (premises i g) out.env i.constraints).map fun args =>
           cast (congrArg (fun l : FieldInference.Layout => Result n Key Atom l.shape) eq)
-            (RecursiveExecution.run k args out.code)
+            (RecursiveExecution.run k args out.body.code)
       else none
   | _ => none
 
@@ -93,8 +93,10 @@ def before (a b : Goal) : Bool := decide (argsSize b.args ≤ argsSize a.args)
 
 variable (p : Protocol Key Atom α) [DecidableEq Key]
 
+variable (frame : MethodFrame n p)
+
 private theorem step {cat : Catalog δ α}
-    (ok : prepare δ p δ.library.cores = some cat)
+    (ok : prepareUsing δ p frame δ.library.cores = some cat)
     (valid : ValidDecls δ)
     (k : Nat) (cache : Cache δ) (g : Goal) (clause : Clause δ σ (schemas δ cat) g)
     (earlier : ∀ c ∈ children δ σ g,
@@ -110,18 +112,16 @@ private theorem step {cat : Catalog δ α}
       rw [unique]
       exact List.mem_map_of_mem h)
   constructor
-  · obtain ⟨src, out, found, _, checked, layout⟩ := prepared δ p ok _ (available δ σ member)
+  · obtain ⟨src, out, found, _, checked, layout⟩ := preparedUsing δ p frame ok _ (available δ σ member)
     unfold schemas at declared
     rw [found] at declared
     cases Option.some.inj declared
     have same := layout.trans (congrArg (layoutOf δ) hit.1)
-    have empty : RecursiveExecution.EnvRel (p.eval σ.outer) []
-        (assign δ σ (premises i.impl g) ∘ Sum.inr) (Env.nil (F := Result n Key Atom)) :=
-      ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, by intro s v; cases v⟩
+    have support := frame.valid σ.outer (assign δ σ (premises i.impl g) ∘ Sum.inr) rfl
     obtain ⟨args, supplied, inputs⟩ :=
-      supply_valid (Γ := []) (ctx := []) (env := Env.nil) δ σ p cache _ empty
-        i.impl.constraints (fun q h => (sub q h).1)
-    have good := RecursiveExecution.valid _ _ _ _ _ _ _ _ args k checked typed inputs
+      supply_valid (Γ := frame.layouts) (ctx := frame.ctx) (env := frame.env)
+        δ σ p cache _ support i.impl.constraints (fun q h => (sub q h).1)
+    have good := RecursiveExecution.validUsing _ _ _ _ _ _ _ _ _ _ args k checked typed inputs
     rw [protocol_eq] at good
     unfold evaluate
     rw [unique]
@@ -143,7 +143,7 @@ private theorem step {cat : Catalog δ α}
         _ _ resolved h).symm.trans eq), i.impl, unique, row⟩
 
 private theorem build_valid {cat : Catalog δ α}
-    (ok : prepare δ p δ.library.cores = some cat)
+    (ok : prepareUsing δ p frame δ.library.cores = some cat)
     (valid : ValidDecls δ)
     (k : Nat) (gs : List Goal)
     (ordered : gs.Pairwise (fun a b => before a b = true))
@@ -166,7 +166,7 @@ private theorem build_valid {cat : Catalog δ α}
     by_cases eq : g = q
     · subst q
       obtain ⟨⟨v, found, good⟩, resolved⟩ :=
-        step δ σ p ok valid k (build δ σ cat k gs) g (clauses g (.head _))
+        step δ σ p frame ok valid k (build δ σ cat k gs) g (clauses g (.head _))
           (fun c m => rest c (earlier g (.head _) (Nat.le_refl _) c m))
       exact ⟨⟨v, by simp [build, found], good⟩, resolved⟩
     · obtain ⟨⟨v, found, good⟩, resolved⟩ := rest q ((List.mem_cons.mp h).resolve_left (Ne.symm eq))
@@ -175,8 +175,8 @@ private theorem build_valid {cat : Catalog δ α}
 def instantiate (roots : List Goal) (cat : Catalog δ α) (k : Nat) : Cache δ :=
   build δ σ cat k ((closure δ σ roots).mergeSort before)
 
-theorem linked {cat : Catalog δ α} {roots : List Goal}
-    (ok : prepare δ p δ.library.cores = some cat) (valid : ValidDecls δ)
+theorem linkedUsing {cat : Catalog δ α} {roots : List Goal}
+    (ok : prepareUsing δ p frame δ.library.cores = some cat) (valid : ValidDecls δ)
     (clauses : ∀ g, Reachable δ σ roots g → Clause δ σ (schemas δ cat) g) (k : Nat) :
     ∀ g, Reachable δ σ roots g → Ready δ σ p (instantiate δ σ roots cat k) g ∧ Resolved δ σ g := by
   have order := List.pairwise_mergeSort (le := before)
@@ -184,10 +184,16 @@ theorem linked {cat : Catalog δ α} {roots : List Goal}
     (by simp only [before, Bool.or_eq_true, decide_eq_true_eq]; intro a b; exact Nat.le_total _ _)
     (closure δ σ roots)
   intro g h
-  apply build_valid δ σ p ok valid k _ order
+  apply build_valid δ σ p frame ok valid k _ order
   · intro q m c child
     exact List.mem_mergeSort.mpr (closure_closed δ σ roots q (List.mem_mergeSort.mp m) c child)
   · exact fun q m => clauses q ((closure_exact δ σ roots q).mp (List.mem_mergeSort.mp m))
   · exact List.mem_mergeSort.mpr ((closure_exact δ σ roots g).mpr h)
+
+theorem linked {cat : Catalog δ α} {roots : List Goal}
+    (ok : prepare δ p δ.library.cores = some cat) (valid : ValidDecls δ)
+    (clauses : ∀ g, Reachable δ σ roots g → Clause δ σ (schemas δ cat) g) (k : Nat) :
+    ∀ g, Reachable δ σ roots g → Ready δ σ p (instantiate δ σ roots cat k) g ∧ Resolved δ σ g :=
+  linkedUsing δ σ p bare ok valid clauses k
 
 end Yulang.UnifiedInference.DictionaryParameters

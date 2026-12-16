@@ -30,7 +30,10 @@ theorem evaluate_congr (left right : Cache δ) (g : Goal)
   unfold evaluate
   split
   · rename_i i hit
-    have eq := supply_congr (Γ := []) δ left right (premises i g) Env.nil i.constraints
+    split
+    · rfl
+    rename_i out _
+    have eq := supply_congr (Γ := out.layouts) δ left right (premises i g) out.env i.constraints
       (fun q h => agree _ (by
         unfold children
         rw [hit]

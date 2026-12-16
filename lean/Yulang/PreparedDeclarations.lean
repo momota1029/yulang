@@ -21,20 +21,27 @@ def combine (first rest : Catalog δ α) : Catalog δ α :=
 
 /-- Equalities include rejection of malformed declarations in either
 part and lookup of duplicate keys in declaration order. -/
-theorem prepare_append (xs ys : List Roles.Impl) :
-    prepare δ p (xs ++ ys) = (do
-      let a ← prepare δ p xs
-      let b ← prepare δ p ys
+theorem prepareUsing_append (frame : MethodFrame n p) (xs ys : List Roles.Impl) :
+    prepareUsing δ p frame (xs ++ ys) = (do
+      let a ← prepareUsing δ p frame xs
+      let b ← prepareUsing δ p frame ys
       return combine δ a b) := by
   induction xs with
-  | nil => rw [List.nil_append, prepare]; cases prepare δ p ys <;> rfl
+  | nil => rw [List.nil_append, prepareUsing]; cases prepareUsing δ p frame ys <;> rfl
   | cons i xs ih =>
-    rw [List.cons_append, prepare, prepare, ih]
-    cases compile δ p i <;> cases prepare δ p xs <;> cases prepare δ p ys <;>
+    rw [List.cons_append, prepareUsing, prepareUsing, ih]
+    cases compileUsing δ p frame i <;> cases prepareUsing δ p frame xs <;> cases prepareUsing δ p frame ys <;>
       simp [combine]
     funext j
     unfold combine
     by_cases h : i = j <;> simp [h]
+
+theorem prepare_append (xs ys : List Roles.Impl) :
+    prepare δ p (xs ++ ys) = (do
+      let a ← prepare δ p xs
+      let b ← prepare δ p ys
+      return combine δ a b) :=
+  prepareUsing_append δ p bare xs ys
 
 /-- The result is a compiler for arbitrary clients. Both a successful
 preparation and a declaration error are independent of the client. -/
@@ -49,8 +56,8 @@ def session (cut : Nat) :=
 
 theorem exact (cut : Nat) : session δ p cut = fun Γ ctx src => infer δ p Γ ctx src := by
   funext Γ ctx src
-  unfold session infer inferUsing
-  have eq := prepare_append δ p (δ.library.cores.take cut) (δ.library.cores.drop cut)
+  unfold session infer inferUsing inferWith prepare
+  have eq := prepareUsing_append δ p bare (δ.library.cores.take cut) (δ.library.cores.drop cut)
   rw [List.take_append_drop] at eq
   rw [eq]
   simp only [bind_assoc, pure_bind, RecursiveExecution.infer]

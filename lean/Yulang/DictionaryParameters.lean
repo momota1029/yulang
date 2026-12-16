@@ -146,47 +146,79 @@ theorem supply_valid (p : Protocol Key Atom α) (cache : Cache δ) (θ : Subst)
 
 variable (p : Protocol Key Atom α) [DecidableEq Key]
 
-abbrev Entry (i : Impl) := Artifact n Key Atom (extend δ i.constraints []) (Slots α)
-abbrev Catalog (α : Type) := (i : Impl) → Option (Entry (α := α) δ i)
+/-- Helpers introduced by lowering sit behind the where parameters.
+They must be valid for every substitution of the method's type variables,
+including substitutions unrelated to the client's nominal arguments. -/
+structure MethodFrame (n : Nat) (p : Protocol Key Atom α) where
+  layouts : List Layout
+  ctx : Ctx n Key (Nat ⊕ α)
+  env : Env (Result n Key Atom) (shapes layouts)
+  convert : Nat → RecursiveExecution.Stage n Key Atom
+  valid : ∀ ρ η, η ∘ Sum.inr = ρ → RecursiveExecution.EnvRel (p.eval ρ) ctx η env
 
-/-- Only the method's own where parameters are in scope. Elaborate
-each declaration once, before substituting any caller's goal. -/
-def compile (i : Impl) : Option (Entry (α := α) δ i) := do
+def bare {p : Protocol Key Atom α} : MethodFrame n p where
+  layouts := []
+  ctx := []
+  env := Env.nil
+  convert _ := RecursiveExecution.unchanged
+  valid _ _ _ := ⟨[], RecursiveEffects.EnvRel.nil _ _ _ _, by intro s v; cases v⟩
+
+/-- Store only the closed support environment, never the caller's
+dictionaries. At instantiation the linker supplies the latter afresh. -/
+structure Entry (i : Impl) (α : Type) where
+  layouts : List Layout
+  env : Env (Result n Key Atom) (shapes layouts)
+  body : Artifact n Key Atom (extend δ i.constraints layouts) (Slots α)
+
+abbrev Catalog (α : Type) := (i : Impl) → Option (Entry δ i α)
+
+def compileUsing (frame : MethodFrame n p) (i : Impl) : Option (Entry δ i α) := do
   let src ← (bodyOf δ i).map ULift.up
-  let out ← RecursiveExecution.infer δ.core (liftProtocol p)
-    (extend δ i.constraints []) (context i.constraints []) src.down
-  if out.layout = layoutOf δ i.role then some out else none
+  let out ← RecursiveExecution.inferUsing (frame.convert i.constraints.length) 0 δ.core
+    (liftProtocol p) (extend δ i.constraints frame.layouts) (context i.constraints frame.ctx) src.down
+  if out.layout = layoutOf δ i.role then some ⟨frame.layouts, frame.env, out⟩ else none
 
-def prepare : List Impl → Option (Catalog δ α)
+def prepareUsing (frame : MethodFrame n p) : List Impl → Option (Catalog δ α)
   | [] => some (fun _ => none)
   | i :: is => do
-    let head ← compile δ p i
-    let tail ← prepare is
+    let head ← compileUsing δ p frame i
+    let tail ← prepareUsing frame is
     return fun j => if h : i = j then some (h ▸ head) else tail j
 
-theorem prepared {is : List Impl} {cat : Catalog δ α} (ok : prepare δ p is = some cat)
-    (i : Impl) (mem : i ∈ is) :
-    ∃ src out, cat i = some out ∧ bodyOf δ i = some src ∧
-      RecursiveExecution.infer δ.core (liftProtocol p) (extend δ i.constraints [])
-        (context i.constraints []) src = some out ∧ out.layout = layoutOf δ i.role := by
+abbrev compile := compileUsing δ p bare
+abbrev prepare := prepareUsing δ p bare
+
+theorem preparedUsing (frame : MethodFrame n p) {is : List Impl} {cat : Catalog δ α}
+    (ok : prepareUsing δ p frame is = some cat) (i : Impl) (mem : i ∈ is) :
+    ∃ src out, cat i = some ⟨frame.layouts, frame.env, out⟩ ∧ bodyOf δ i = some src ∧
+      RecursiveExecution.inferUsing (frame.convert i.constraints.length) 0 δ.core
+        (liftProtocol p) (extend δ i.constraints frame.layouts)
+        (context i.constraints frame.ctx) src = some out ∧ out.layout = layoutOf δ i.role := by
   induction is generalizing cat with
   | nil => cases mem
   | cons j js ih =>
-    rw [prepare] at ok
+    rw [prepareUsing] at ok
     obtain ⟨entry, head, more⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨rest, tail, eq⟩ := Option.bind_eq_some_iff.mp more
     cases Option.some.inj eq
     by_cases same : j = i
     · subst j
-      unfold compile at head
+      unfold compileUsing at head
       obtain ⟨src, decl, next⟩ := Option.bind_eq_some_iff.mp head
       obtain ⟨src, source, rfl⟩ := Option.map_eq_some_iff.mp decl
       obtain ⟨out, checked, result⟩ := Option.bind_eq_some_iff.mp next
       split at result
       · cases Option.some.inj result
-        exact ⟨src, entry, by simp, source, checked, by assumption⟩
+        exact ⟨src, out, by simp, source, checked, by assumption⟩
       · contradiction
     · simp only [dite_eq_right same]
       exact ih tail ((List.mem_cons.mp mem).resolve_left (Ne.symm same))
+
+theorem prepared {is : List Impl} {cat : Catalog δ α} (ok : prepare δ p is = some cat)
+    (i : Impl) (mem : i ∈ is) :
+    ∃ src out, cat i = some ⟨[], Env.nil, out⟩ ∧ bodyOf δ i = some src ∧
+      RecursiveExecution.infer δ.core (liftProtocol p) (extend δ i.constraints [])
+        (context i.constraints []) src = some out ∧ out.layout = layoutOf δ i.role :=
+  preparedUsing δ p bare ok i mem
 
 end Yulang.UnifiedInference.DictionaryParameters
