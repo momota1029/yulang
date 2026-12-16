@@ -774,6 +774,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.leaves_balance
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.visit_leaves
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.branches_balance
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.group_slots
+#print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.groupedFold_exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.render_order
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.schedule_mem
 #print axioms Yulang.UnifiedInference.QualifiedExecution.InlineTree.schedule_size

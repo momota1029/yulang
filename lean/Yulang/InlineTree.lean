@@ -84,6 +84,50 @@ def fold {m : Type → Type} [Monad m] (empty : m B) (one : A → m B)
     let b ← fold empty one combine r
     combine a b
 
+/-- Keep at most the first d binary levels in a group. Each slot
+suspends the entire subtree below it, including an early leaf. -/
+def groupTop : Nat → Tree A → Tree (Tree A)
+  | 0, t => .leaf t
+  | d + 1, .branch l r => .branch (groupTop d l) (groupTop d r)
+  | _ + 1, t => .leaf t
+
+theorem group_slots (d : Nat) (t : Tree A) :
+    (leaves (groupTop d t)).length ≤ 2 ^ d := by
+  induction d generalizing t with
+  | zero => simp [groupTop, leaves]
+  | succ d ih =>
+    cases t with
+    | branch l r =>
+      simp only [groupTop, leaves, List.length_append, Nat.pow_succ]
+      have := ih l
+      have := ih r
+      omega
+    | empty | leaf =>
+      simp only [groupTop, leaves, List.length_singleton]
+      exact Nat.one_le_pow _ _ (by decide)
+
+/-- Execute a slot when reached. In particular a join in the left child
+can run or abort before the first slot on the right is entered. -/
+def groupedFold {m : Type → Type} [Monad m] (empty : m B) (one : A → m B)
+    (combine : B → B → m B) : List Nat → Tree A → m B
+  | [], t => fold empty one combine t
+  | d :: ds, t =>
+    fold empty (groupedFold empty one combine ds) combine (groupTop d t)
+
+theorem groupedFold_exact {m : Type → Type} [Monad m] (empty : m B) (one : A → m B)
+    (combine : B → B → m B) (levels : List Nat) (t : Tree A) :
+    groupedFold empty one combine levels t = fold empty one combine t := by
+  induction levels generalizing t with
+  | nil => rfl
+  | cons d ds ih =>
+    rw [groupedFold, funext ih]
+    induction d generalizing t with
+    | zero => rfl
+    | succ d step =>
+      cases t with
+      | empty | leaf => rfl
+      | branch l r => simp only [groupTop, fold, step]
+
 section
 variable {m : Type → Type} [Monad m] (make : A → m B) (draw : B → m Unit)
 
