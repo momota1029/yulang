@@ -63,7 +63,28 @@ my doc = '{
 `div_box` なら、行内数式と定理参照はどちらも `span`、独立した数式は `div_box` を返す。
 定理参照だけが生の `str` を返す実装はこの契約を満たさない。これらの型名は例である。
 
-出典　2026-12-16 のユーザー決定（描画先が行内とブロックの出力型を指定する）。
+描画先は `Format` の二つの関連型を指定する。描画の role は
+[§6.3](06-roles.md) の `where` で受け手の関連型を参照する。
+次は純粋な場合の署名例である。描画時の effect の宣言方法は別に決める。
+
+```yulang
+role Format 'f:
+    type inline
+    type block
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    our f.render_inline: 'x -> 'i
+role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    our f.render_block: 'x -> 'b
+```
+
+例えば `impl Format html` が `type inline = span` を選ぶと、
+`impl RenderInline html formula` と `impl RenderInline html theorem_ref` の
+本体はいずれも `span` を返す必要がある。`Format html` があっても、
+その形式で全ての要素を描けるとは限らない。
+
+出典　2026-12-16 のユーザー決定（出力型の指定、`Format` と二つの role の `where`）。
 
 ## 描画先の決定と診断〔確定〕
 
@@ -86,6 +107,6 @@ my doc = '{
 ## 未決の部分〔未定〕
 
 - 行内のまとまりを明示する記法。既存の行内グループを使う案と段落を明示するコマンドの案がある。
-- 形式が指定する出力型をどの宣言で共有するか、method の署名、effect 行の合成と文書全体の呼び出し方は[組版の設計](../notes/design/yumark-typesetting.md)で検討する。
+- 描画の effect 行の宣言と合成、文書全体の呼び出し方は[組版の設計](../notes/design/yumark-typesetting.md)で検討する。
 
 出典　2026-12-16 のユーザー決定（明示記法を保留）、[描画先と文書の合成](../notes/questions/yumark-document-expression.md#描画先と文書の合成)。

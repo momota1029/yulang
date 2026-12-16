@@ -3,7 +3,7 @@
 Status: Draft
 
 作成日 2026-12-16。対象は Y3 の描画、印刷用の中間表現と組版。以下の「確定」は持ち主と合意した範囲に限る。
-設計案は未実装で、定理は証明目標である。[論文を書くまでの開発計画](../plan/yumark.md)と併せて読む。
+実装と証明の範囲は以下に明記する。[論文を書くまでの開発計画](../plan/yumark.md)と併せて読む。
 
 ## 決定の範囲
 
@@ -13,7 +13,7 @@ Status: Draft
 | 確定 | 単独の埋め込みと文中での描き分け、二つの role、形式ごとの出力型、使用箇所での診断 | [文書値の仕様](../../spec/yumark.md) |
 | 設計方針 | 文書固有の型を消して有限の印刷用データに落とし、Rust 側で組版する。組版用の言語をチューリング完全にしない | 持ち主の設計方針（2026-12-16） |
 | 確定 | 本文中のページ参照には先に幅を確保する。組版後に数字を入れても本文の折り返しを変えない | [ページ参照の決定記録](../questions/yumark-document-expression.md#ページ参照) |
-| 検討中 | method の署名と形式ごとの出力型の共有方法、文書の内部型、コマンドの記法、組版命令、数値表現、最適化の評価式 | この文書の各提案 |
+| 検討中 | 描画 method の effect、文書の内部型、コマンドの記法、組版命令、数値表現、最適化の評価式 | この文書の各提案 |
 
 [既存の文法](../../syntax-reference/en/src/statements/yumark-document.md)と
 [doc コメントの決定](2026-09-01-doc-comment-yumark-addendum.md)の範囲は維持する。
@@ -65,64 +65,91 @@ Print::render doc
 段落全体を一つのブロックにする。単独の埋め込みには最初からブロックの描画だけを要求する。
 [既存の Lean の検討](../../lean/Yulang/TupleRoles.lean)は一つの role で要素を第 1 引数、
 形式を第 2 引数に置いた規則を扱う。二つの role、形式を先にした引数順、出力型の共有、
-表層の tuple kind と引用からの変換は未検証である。
+表層の tuple kind と引用からの変換を含む段落全体は未検証である。
 
-### 既存の Y3 だけで試せる例
+### 受け手の関連型を共有する検査
 
-引用の展開を介さず、同じ数式を二通りに描き、定理参照と合成する。
-次の `repr` と method の綴りは実験用である。`span` と `div_box` は文字列を包む別々の型とした。
+[§6.3](../../spec/06-roles.md) の規則を、引用式の展開から独立に試せる。
+同じ `eq` に対し、文中の出力は `span`、独立した数式の出力は `div_box` になる。
+二つ目の描画先 `paper` は出力型を変えられることを示すための簡単な例で、番号を返す。
+いずれも HTML や PDF の生成処理は含まない。
 
 ```yulang
-role RenderInline 'fmt 'x:
-    type repr
-    our fmt.render_inline: 'x -> repr
-role RenderBlock 'fmt 'x:
-    type repr
-    our fmt.render_block: 'x -> repr
+role Format 'f:
+    type inline
+    type block
+role RenderInline 'f 'x:
+    where 'f: Format(inline = 'i)
+    our f.render_inline: 'x -> 'i
+role RenderBlock 'f 'x:
+    where 'f: Format(block = 'b)
+    our f.render_block: 'x -> 'b
 struct span { content:str }
 struct div_box { content:str }
 struct html { tag:int }
 struct formula { n:int }
+struct theorem_ref { n:int }
 impl RenderInline html formula:
-    type repr = span
     our f.render_inline x = span { content:"in " + x.n.show, }
 impl RenderBlock html formula:
-    type repr = div_box
     our f.render_block x = div_box { content:"out " + x.n.show, }
-struct theorem_ref { n:int }
 impl RenderInline html theorem_ref:
-    type repr = span
     our f.render_inline x = span { content:"定理 " + x.n.show, }
-our join_spans (a:span) (b:span) = a.content + " / " + b.content
+impl Format html:
+    type inline = span
+    type block = div_box
 our draw f x = f.render_block x
+our both f x y = (f.render_inline x, f.render_inline y, f.render_block x)
 my h = html { tag:0, }
 my eq = formula { n:42, }
 my ref1 = theorem_ref { n:1, }
-say (join_spans (h.render_inline eq) (h.render_inline ref1))
+say (h.render_inline eq).content
+say (h.render_inline ref1).content
 say (draw h eq).content
+struct paper { id:int }
+impl Format paper:
+    type inline = str
+    type block = int
+impl RenderBlock paper formula:
+    our p.render_block x = x.n
+say (draw (paper { id:2, }) eq + 1)
 ```
 
-`07169ca90` の CLI でこの例を `yulang check --types-full` と `yulang run` に渡した結果は次の通り。
+`yulang check --types-full` と `yulang run` の結果は次の通り。
 
 ```text
-join_spans: span -> span -> str
-draw: 'a -> 'b -> 'c where 'a: RenderBlock('b, repr = 'c)
+draw: 'a -> 'b -> 'c where 'a: RenderBlock('b), 'a: Format(block = 'c)
+both: 'a -> 'b -> 'c -> ('d, 'd, 'f) where 'a: RenderInline('b), 'a: Format(inline = 'd), 'a: RenderInline('c), 'a: RenderBlock('b), 'a: Format(block = 'f)
 ```
 
 ```text
-in 42 / 定理 1
+in 42
+定理 1
 out 42
+43
 ```
 
-| 例からの変更 | 観測した結果 |
-|---|---|
-| 末尾に `say (draw h ref1).content` を足す | `Unknown("RenderBlock")` |
-| `join_spans` の第 2 引数を `(draw h eq)` にする | `InconsistentTypes` |
-| 参照だけ `type repr = str` とし、本文の文字列を直接返す | `join_spans` の適用で `InconsistentTypes` |
+`both` では数式と定理参照の実装が異なっても、同じ受け手の `inline` は `'d` 一つになる。
+二つの `RenderInline` の要求はそれぞれ残る。行内の本体が生の文字列や `div_box` を
+返すと、呼び出しがなくても本体の範囲で失敗する。
 
-最後の検査は親が具体型を要求した場合に限る。描画先の型から二つの出力型を決めて
-各実装に伝える仕組みと、引用式で要求元と原因の二箇所を示す診断は別に検証する。
-`Html::render doc` のような入口をライブラリにどう用意するかも未決である。
+- [ReceiverOutputs](../../lean/Yulang/ReceiverOutputs.lean) は型だけの親の宣言環境と
+  子の辞書の宣言環境を受け取る。`lookup_exact` は妥当な親の環境で、出力の取得と
+  「解決成功かつその関連型の導出があること」の同値を示す。`infer` は派生する出力を持つ
+  全ての子の登録結果を検査してから `QualifiedExecution.infer` に渡す。
+  `sound` は `SafePrefix`、未使用を含む登録結果の検査成功、到達する各辞書の出力が
+  受け手の該当する関連型と一致することを示す。子の入力は二つの引数なしの型構成子に限る。
+  未使用の本体そのものの型安全性や、Rust がこの宣言環境を生成することまでは主張しない。
+- [Rust の収集と検査](../../crates/yu-core/src/effect/nominal/syntax/script/attached/projections.rs)
+  は宣言を集め、親の role と受け手で引いた表から関連型を取り出す。
+  子の通常の本体検査にはこの結果を渡す。型だけの親を呼び出すコードは生成しない。
+  [回帰テスト](../../crates/yu-core/tests/script_rows/receiver_outputs.rs)は別の名前の role、
+  効果を持つ method、`with:`、一般化後の呼び出し、未使用の誤りを含む。
+- 現在の対象は引数なしの構造体の受け手、基本型または引数なしの構造体のキーと出力、
+  一つの親の一つの関連型を直接返す署名である。関数の `where` には、例えば
+  `'f: RenderInline('x), 'f: Format(inline = 'i)` と明記できる。順序を入れ替えてもよい。
+  対応する子の要求を伴わない親単独の制約、型引数つきの実装、引用式の展開や二箇所を示す診断は未対応。
+  `Html::render doc` という入口をどう用意するかも未決である。
 
 ### 評価の境界
 

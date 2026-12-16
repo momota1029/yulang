@@ -90,6 +90,8 @@ mod presence;
 mod product_defaults;
 #[path = "script_rows/products.rs"]
 mod products;
+#[path = "script_rows/receiver_outputs.rs"]
+mod receiver_outputs;
 #[path = "script_rows/recursive_methods.rs"]
 mod recursive_methods;
 #[path = "script_rows/recursive_tags.rs"]

@@ -309,6 +309,41 @@ my twice(x: 'a) =
 - `role` の body の `where` は、その role の method に継承される。`impl` の body の `where` は、その `impl` が候補になるための前提になる。
   - 同じ入力をそのまま渡す場合、たとえば `Ring 'a` が `where 'a: Add` を持つなら、`Ring` の method に必要な `Add` と、直接要求した `Add` は上の規則でまとめる。この向きの包含から逆向きの要求は生じない。`Ring` と `Add` 自体は別の role なので、関連型が同名でもそれだけでは同一にならない。出典: 2026-12-13 のユーザー決定（証明できた範囲で role 間の包含を扱う）、[同じ入力を渡す場合の含意](../lean/Fresh/RoleDemand.lean)。
 
+### 受け手で決まる関連型を戻り型に使う〔確定〕
+
+method を持たず、関連型だけを宣言する role を定義できる。
+二引数の role の本体で、受け手だけを入力に取る role の出力を
+`where` で新しい型変数に結び、その変数を method の戻り型に使える。
+
+```yulang
+role Types 'a:
+    type answer
+role Read 'f 'x:
+    where 'f: Types(answer = 'i)
+    our f.read_it: 'x -> 'i
+struct k { n:int }
+impl Read k bool:
+    our f.read_it x = f.n
+impl Types k:
+    type answer = int
+our call f x = f.read_it x
+say (call (k { n:7, }) true)
+```
+
+`call` の型は `'a -> 'b -> 'c where 'a: Read('b), 'a: Types(answer = 'c)`、表示は `7`。
+`Read` の実装は受け手と第 2 引数から選ぶ。`answer` は受け手だけで決まる。
+第 2 引数が異なる二つの呼び出しでも、同じ受け手に対する同じ関連型を共有する。
+別の関連型名や別の受け手に同じ型を強制しない。
+
+受け手が具体的に決まる `impl` では、後続の宣言も収集してから本体を検査する。
+必要な親の実装がない場合と複数ある場合は、未使用でもその `impl` を拒否する。
+親の出力を戻り型として本体を検査し、例えば上の `f.n` を `"bad"` にすると、
+`call` と `say` を削っても型エラーになる。子の `impl` でこの出力を再定義する必要はない。
+これは戻り型を決める前提の規則であり、通常の出力を参照しない `where` の解決時点は変えない。
+
+出典　2026-12-16 のユーザー決定（関連型だけの role、受け手の出力を共有する署名、
+具体的な受け手で一意な親を必要とすること、未使用の本体の検査）。
+[核での扱いと実装の範囲](../notes/design/yumark-typesetting.md#受け手の関連型を共有する検査)。
 
 ## 6.4 `x.method` の解決　〔確定〕
 

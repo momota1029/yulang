@@ -219,5 +219,55 @@ pub(super) fn group(
             }
         }
     }
-    (result.len() == groups.len()).then_some(result)
+    if result.len() != groups.len() {
+        return None;
+    }
+    share_projections(&mut result, values);
+    Some(result)
+}
+
+// Keep independent method requirements for different keys. Only the
+// projected value is common, by (receiver, parent role, field). Process
+// prerequisites first so a shared output can itself be a receiver.
+fn share_projections(elements: &mut [Element], values: &mut HashMap<Id, Vec<Id>>) {
+    let mut slots = HashMap::new();
+    let mut aliases = HashMap::new();
+    for element in elements {
+        let remap = |ids: &mut Vec<Id>| {
+            for id in ids.iter_mut() {
+                if let Some(&v) = aliases.get(id) {
+                    *id = v;
+                }
+            }
+            ids.sort_unstable();
+            ids.dedup();
+        };
+        if !aliases.is_empty() {
+            remap(&mut element.inputs);
+            if let Some(k) = &mut element.key {
+                remap(&mut k.vars);
+            }
+        }
+        if let Some(key) = &element.key
+            && let Some(role) = &key.declaration
+            && let Some(projection) = &role.projection
+        {
+            let slot = slots
+                .entry((element.inputs.clone(), projection))
+                .or_insert(element.item);
+            if element.item != *slot {
+                aliases.insert(element.item, *slot);
+                element.item = *slot;
+            }
+        }
+    }
+    if !aliases.is_empty() {
+        for ids in values.values_mut() {
+            for id in ids {
+                if let Some(&v) = aliases.get(id) {
+                    *id = v;
+                }
+            }
+        }
+    }
 }

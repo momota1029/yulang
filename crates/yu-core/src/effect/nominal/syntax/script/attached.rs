@@ -26,7 +26,9 @@ mod inherited;
 mod receivers;
 pub(super) use receivers::UnaryTable;
 mod premises;
+mod projections;
 pub(super) use premises::Dependency;
+use projections::{Projection, TypeRoles};
 #[cfg(test)]
 mod recursive;
 #[cfg(test)]
@@ -45,6 +47,7 @@ pub(super) struct Catalog {
     pub outputs: Option<OutputLayouts>,
     pub aliases: super::super::aliases::Aliases,
     roles: HashMap<String, Role>,
+    type_roles: TypeRoles,
     pub bodies: Vec<Rc<Body>>,
     pub layouts: HashMap<String, Arc<Layout>>,
     // Declaration IDs are dense. Keep only names here so later impl
@@ -206,8 +209,10 @@ pub(super) struct UnaryInstance {
 pub(super) struct Signature {
     pub id: u64,
     pub name: String,
-    // Absent when each method specifies a concrete result itself.
+    // Local associated output, or a projection from the receiver.
+    // Both are absent for methods with concrete result signatures.
     pub output: Option<String>,
+    pub projection: Option<Projection>,
     pub rows: Vec<String>,
     // A unary role selects on the receiver alone. Its immutable table
     // travels with the demand when an open scheme is instantiated.
@@ -308,7 +313,7 @@ impl Catalog {
     ) -> Check<()> {
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let name = identifier(&head)?;
-        if self.roles.contains_key(&name) {
+        if self.roles.contains_key(&name) || self.type_roles.contains(&name) {
             return Err(error(&head, Cause::Duplicate(name)));
         }
         let (owner, key) = if let Ok(arg) = one(&head, K::TypeApplyArgument) {
@@ -348,23 +353,43 @@ impl Catalog {
             }
         };
         let mut statements = acts::statements(&block).peekable();
+        let has_where = statements
+            .peek()
+            .is_some_and(|s| s.kind() == K::WhereClause);
+        let projection = if let Some(key) = &key
+            && let Some(clause) = statements.next_if(|s| s.kind() == K::WhereClause)
+        {
+            Some(self.type_roles.project(clause, &owner, key)?)
+        } else {
+            None
+        };
         let parents = if key.is_none() {
             inherited::Parents::read(&owner, &mut statements)?
         } else {
             inherited::Parents::default()
         };
         let (mut outputs, members) = roles::declarations(statements)?;
+        if members.is_empty() && key.is_none() && !outputs.is_empty() {
+            if has_where {
+                return Err(unsupported(&block));
+            }
+            return self.type_roles.declare(name, outputs);
+        }
         let (pat, _) = members.first().ok_or_else(|| unsupported(&head))?;
         let annotation = pat
             .children()
             .find(|n| n.kind() == K::PatternTypeAnnotation)
             .ok_or_else(|| unsupported(pat))?;
         let first = one(&annotation, K::TypeExpression)?;
-        let value = identifier(&result_type(first)?.1)?;
-        let pos = outputs
-            .iter()
-            .position(|t| identifier(t).is_ok_and(|s| s == value));
-        if pos.is_none() && key.is_some() {
+        let pos = if projection.is_some() {
+            None
+        } else {
+            let value = identifier(&result_type(first)?.1)?;
+            outputs
+                .iter()
+                .position(|t| identifier(t).is_ok_and(|s| s == value))
+        };
+        if pos.is_none() && key.is_some() && projection.is_none() {
             return Err(unsupported(&head));
         }
         let output = pos.map(|i| outputs.remove(i));
@@ -395,7 +420,14 @@ impl Catalog {
             )?;
             let sig = one(&anno, K::TypeExpression)?;
             let (wrapper, result) = result_type(sig.clone())?;
-            let value = identifier(&result)?;
+            let value = if let Some((_, variable)) = &projection {
+                if wrapper.is_some() || acts::variable(&result)? != *variable {
+                    return Err(unsupported(&result));
+                }
+                variable.clone()
+            } else {
+                identifier(&result)?
+            };
             if body.is_some()
                 || owner.strip_prefix('\'') != Some(&identifier(&x)?)
                 || output.as_ref().is_some_and(|name| *name != value)
@@ -410,7 +442,7 @@ impl Catalog {
                     types, effects, &sig,
                 )?));
             }
-            if output.is_none() {
+            if output.is_none() && projection.is_none() {
                 declared.value = Some(
                     self.aliases
                         .primitive(&value)
@@ -434,6 +466,7 @@ impl Catalog {
             id: INDEX + 1 + self.roles.len() as u64,
             name: name.clone(),
             output,
+            projection: projection.map(|(p, _)| p),
             rows,
             unary: key.is_none().then(UnaryTable::default),
         });

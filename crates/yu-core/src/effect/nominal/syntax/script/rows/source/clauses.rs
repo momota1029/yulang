@@ -19,7 +19,18 @@ pub(super) fn declare(
         site,
         Some(&mut operators),
     )?;
-    if !conditions.values.is_empty() || !conditions.rows.is_empty() {
+    // The projected result is already named by (receiver, role, field).
+    // Do not drop a separate equation between unrelated projections.
+    if !conditions.rows.is_empty()
+        || conditions
+            .values
+            .values()
+            .any(|&i| conditions.needs[i].role.projection.is_none())
+        || conditions.needs.iter().any(|need| {
+            let root = &conditions.needs[need.group];
+            root.param != need.param || root.role.projection != need.role.projection
+        })
+    {
         return Err(unsupported(site));
     }
     for (input, op) in operators {

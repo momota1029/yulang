@@ -94,6 +94,7 @@ impl fmt::Display for Scheme {
             }
         }
         f.write_str(&names.ty(&self.ty))?;
+        let mut projected = HashSet::new();
         for (i, demand) in self.elements.iter().enumerate() {
             f.write_str(if i == 0 { " where " } else { ", " })?;
             let receiver = match demand.receiver.as_deref() {
@@ -127,9 +128,14 @@ impl fmt::Display for Scheme {
                     Ty::Packed(t) => t.head().layout.as_ref().is_some_and(|l| l.arity > 0),
                     _ => false,
                 }) {
-                    write!(f, "{role}({receiver}, {arg}, ")?;
+                    write!(f, "{role}({receiver}, {arg}")?;
                 } else {
-                    write!(f, "{receiver}: {role}({arg}, ")?;
+                    write!(f, "{receiver}: {role}({arg}")?;
+                }
+                if key.declaration.as_ref().is_none_or(|r| r.unary.is_none())
+                    && (output.is_some() || !key.rows.is_empty())
+                {
+                    f.write_str(", ")?;
                 }
                 has_value = output.is_some();
                 if let Some(output) = output {
@@ -138,11 +144,11 @@ impl fmt::Display for Scheme {
             } else {
                 write!(f, "{receiver}: Fold(item = ")?;
             }
+            let upper = match demand.upper {
+                Some(ItemBound::Scalar(b)) => Some(b),
+                _ => None,
+            };
             if has_value {
-                let upper = match demand.upper {
-                    Some(ItemBound::Scalar(b)) => Some(b),
-                    _ => None,
-                };
                 f.write_str(&names.ty(&Ty::Input(demand.item, upper)))?;
             }
             if let Some(key) = &demand.key
@@ -157,6 +163,14 @@ impl fmt::Display for Scheme {
                 }
             }
             f.write_str(")")?;
+            if let Some(key) = &demand.key
+                && let Some(role) = &key.declaration
+                && let Some(p) = &role.projection
+                && projected.insert((p, demand.item))
+            {
+                let result = names.ty(&Ty::Input(demand.item, upper));
+                write!(f, ", {receiver}: {}({} = {result})", p.parent, p.field)?;
+            }
         }
         for (i, d) in self.arithmetic.iter().enumerate() {
             f.write_str(if i == 0 && self.elements.is_empty() {

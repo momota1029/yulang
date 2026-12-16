@@ -159,6 +159,18 @@ impl Catalog {
             (head, None, clauses, block)
         };
         let role = identifier(&head)?;
+        if self.type_roles.contains(&role) {
+            let ty = match receiver {
+                Some(ty) if head.first_child().is_none() => ty,
+                None => one(&one(&head, K::TypeApplyArgument)?, K::TypeExpression)?,
+                _ => return Err(unsupported(&head)),
+            };
+            if !clauses.is_empty() || ty.first_child().is_some() {
+                return Err(unsupported(&head));
+            }
+            self.type_roles.collect(role, identifier(&ty)?, head, block);
+            return Ok(());
+        }
         if self
             .roles
             .get(&role)
@@ -249,6 +261,13 @@ impl Catalog {
     ) -> Check<()> {
         let (head, clauses, block) = conditions::parts(node)?;
         let name = identifier(&head)?;
+        if self.type_roles.contains(&name) {
+            if !clauses.is_empty() || head.first_child().is_some() {
+                return Err(unsupported(&head));
+            }
+            self.type_roles.collect(name, owner.into(), head, block);
+            return Ok(());
+        }
         if self
             .roles
             .get(&name)
@@ -284,6 +303,31 @@ impl Catalog {
         owner: &str,
         fields: &Shape,
         vars: &HashMap<String, usize>,
+        site: (&Node, &Node, Vec<Node>),
+        effects: &effects::Catalog,
+        input: (Node, Option<Node>),
+    ) -> Check<()> {
+        let (head, block, clauses) = site;
+        if !self.type_roles.is_empty()
+            && self
+                .roles
+                .get(&identifier(head)?)
+                .is_some_and(|r| r.signature.projection.is_some())
+        {
+            if !vars.is_empty() {
+                return Err(unsupported(head));
+            }
+            self.type_roles.defer(owner, head, block, clauses, input);
+            return Ok(());
+        }
+        self.install_ready(owner, fields, vars, (head, block, clauses), effects, input)
+    }
+
+    pub(super) fn install_ready(
+        &mut self,
+        owner: &str,
+        fields: &Shape,
+        vars: &HashMap<String, usize>,
         (head, block, mut clauses): (&Node, &Node, Vec<Node>),
         effects: &effects::Catalog,
         (input, named): (Node, Option<Node>),
@@ -301,6 +345,7 @@ impl Catalog {
                         id: INDEX,
                         name: name.clone(),
                         output: Some("value".into()),
+                        projection: None,
                         rows: Vec::new(),
                         unary: None,
                     }),
@@ -327,7 +372,11 @@ impl Catalog {
         let ((out, rows), members) =
             role.answers(self, effects, head, statements, named, (vars, &conditions))?;
         let needs: Arc<[Need]> = conditions.needs.into();
-        let output = out.ok_or_else(|| unsupported(head))?;
+        let output = if let Some(p) = &role.signature.projection {
+            self.type_roles.lookup(p, owner, head)?
+        } else {
+            out.ok_or_else(|| unsupported(head))?
+        };
         let mut bodies = HashMap::new();
         for (pat, rhs) in members {
             let [this, method, arg] = children(

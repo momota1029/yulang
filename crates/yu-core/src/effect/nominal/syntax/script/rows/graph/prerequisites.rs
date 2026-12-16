@@ -172,7 +172,8 @@ impl Graph {
                     PremiseKey::Nominal(id) => InputKey::Nominal(id),
                 },
                 Answer {
-                    value: need.role.output.as_ref().map(|_| ValueOf::Input(output)),
+                    value: (need.role.output.is_some() || need.role.projection.is_some())
+                        .then_some(ValueOf::Input(output)),
                     height: 0,
                     rows,
                 },

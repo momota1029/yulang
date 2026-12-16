@@ -114,8 +114,15 @@ impl Conditions {
         mut operators: Option<&mut Vec<(usize, Arithmetic)>>,
     ) -> Check<Self> {
         let mut conditions = Self::default();
+        let mut parents = Vec::new();
         for clause in clauses {
             for (receiver, goal) in goals(&clause)? {
+                if !catalog.type_roles.is_empty()
+                    && catalog.type_roles.contains(&identifier(&goal)?)
+                {
+                    parents.push((receiver, goal));
+                    continue;
+                }
                 conditions.add(
                     catalog,
                     effects,
@@ -125,6 +132,9 @@ impl Conditions {
                     operators.as_deref_mut(),
                 )?;
             }
+        }
+        if !catalog.type_roles.is_empty() {
+            conditions.link_outputs(catalog, vars, parents)?;
         }
         for j in 0..conditions.needs.len() {
             let root = conditions.representative(j);
@@ -146,6 +156,65 @@ impl Conditions {
         }
         normalize(&mut conditions.needs).ok_or_else(|| mismatch(site))?;
         Ok(conditions)
+    }
+
+    // A written parent equation can precede or follow the binary
+    // requirement. Its evidence is already in each dependent dictionary.
+    fn link_outputs(
+        &mut self,
+        catalog: &Catalog,
+        vars: &HashMap<String, usize>,
+        parents: Vec<(Option<Node>, Node)>,
+    ) -> Check<()> {
+        let mut slots = HashMap::new();
+        for i in 0..self.needs.len() {
+            let need = &self.needs[i];
+            if let Some(p) = &need.role.projection {
+                let first = *slots.entry((need.param, p.clone())).or_insert(i);
+                self.equate(first, i);
+            }
+        }
+        for (receiver, goal) in parents {
+            let (input, named) = projections::arguments(receiver.as_ref(), &goal)?;
+            let name = bare_variable(&input)?;
+            let param = *vars
+                .get(&name)
+                .ok_or_else(|| error(&input, Cause::Unknown(name)))?;
+            let p = Projection {
+                parent: identifier(&goal)?,
+                field: identifier(&named)?,
+            };
+            let index = *slots.get(&(param, p)).ok_or_else(|| unsupported(&goal))?;
+            self.bind_value(catalog, vars, index, &named)?;
+        }
+        Ok(())
+    }
+
+    fn bind_value(
+        &mut self,
+        catalog: &Catalog,
+        vars: &HashMap<String, usize>,
+        index: usize,
+        arg: &Node,
+    ) -> Check<()> {
+        let t = one(arg, K::TypeExpression)?;
+        let upper = if let Some(id) = catalog.nominal_key(&t)? {
+            Upper::Nominal(id)
+        } else {
+            match result_type(&catalog.aliases, &t)? {
+                ResultType::Atom(base) => Upper::Scalar(base),
+                ResultType::Param(v) => {
+                    if vars.contains_key(&v) || self.rows.contains_key(&v) {
+                        return Err(unsupported(arg));
+                    }
+                    if let Some(other) = self.values.insert(v, index) {
+                        self.equate(index, other);
+                    }
+                    return Ok(());
+                }
+            }
+        };
+        meet_value(&mut self.needs[index].upper, upper).ok_or_else(|| mismatch(arg))
     }
 
     // Keep the earliest occurrence as the representative. Later
@@ -304,28 +373,10 @@ impl Conditions {
             if !seen.insert(label.clone()) {
                 return Err(error(&arg, Cause::Duplicate(label)));
             }
-            let t = one(&arg, K::TypeExpression)?;
             if role.output.as_ref() == Some(&label) {
-                if let Some(id) = catalog.nominal_key(&t)? {
-                    meet_value(&mut self.needs[index].upper, Upper::Nominal(id))
-                        .ok_or_else(|| mismatch(&arg))?;
-                    continue;
-                }
-                match result_type(&catalog.aliases, &t)? {
-                    ResultType::Atom(base) => {
-                        meet_value(&mut self.needs[index].upper, Upper::Scalar(base))
-                            .ok_or_else(|| mismatch(&arg))?;
-                    }
-                    ResultType::Param(v) => {
-                        if vars.contains_key(&v) || self.rows.contains_key(&v) {
-                            return Err(unsupported(&arg));
-                        }
-                        if let Some(other) = self.values.insert(v, index) {
-                            self.equate(index, other);
-                        }
-                    }
-                }
+                self.bind_value(catalog, vars, index, &arg)?;
             } else if let Some(i) = role.rows.iter().position(|n| *n == label) {
+                let t = one(&arg, K::TypeExpression)?;
                 let slot = Row::Child(index, i);
                 let target = if let Ok(v) = bare_variable(&t) {
                     if vars.contains_key(&v) || self.values.contains_key(&v) {
