@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 
-def program(size, distinct=False):
+def program(size, distinct=False, mixed=False):
     source = Path("examples/yumark_inline_tree.yu").read_text()
     joins = []
 
@@ -15,7 +15,12 @@ def program(size, distinct=False):
         if count == 1:
             if distinct:
                 name = f"item{first}"
-                joins.append(f'my {name} = leaf (\\_ -> word {{ text:"{first}", }})')
+                body = f'word {{ text:"{first}", }}'
+                if mixed and first % 3 == 1:
+                    body = 'formula { n:ask::get(), }'
+                if mixed and first % 3 == 2:
+                    body = 'word { text:read::next(), }'
+                joins.append(f'my {name} = leaf (\\_ -> {body})')
                 return name
             return "abc"[first % 3]
         half = count // 2
@@ -39,6 +44,18 @@ def workloads():
         "my apply f x = f x\nmy identity x = x\n"
         + "".join(f"my p{i} = apply identity\n" for i in range(512))
         + 'say (p0 true)\nsay (p511 42)\n'
+    )
+
+
+def interfaces():
+    for n in (256, 512, 1024):
+        yield f"distinct{n}", program(n, distinct=True)
+    yield "mixed512", program(512, distinct=True, mixed=True)
+    yield "balanced1024", program(1024)
+    yield "closures512", (
+        "my apply f x = f x\n"
+        + "".join(f"my f{i} = apply (\\_ -> {i})\nmy p{i} = apply f{i}\n" for i in range(512))
+        + "say (p0 true)\nsay (p511 42)\n"
     )
 
 
@@ -76,7 +93,9 @@ def compare(before, after, inputs=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--prefixes"]:
+    if sys.argv[1:2] == ["--interfaces"]:
+        compare(*sys.argv[2:], inputs=interfaces())
+    elif sys.argv[1:2] == ["--prefixes"]:
         compare(*sys.argv[2:], inputs=workloads())
     else:
         compare(*sys.argv[1:])
