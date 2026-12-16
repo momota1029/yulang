@@ -235,4 +235,75 @@ theorem replace_sound [DecidableEq Key] (i : Nat) (h : i < xs.length) (y : Item 
   rw [replace_demand format join xs i h y] at proj ok
   exact sound format join _ σ r δ p Γ ctx body a proj out c env depth valid ok typed inputs
 
+/- The source graph allocates one port for the first text leaf and
+one for each embedding. Its indices do not count UTF-8 bytes. -/
+def slots (text : X) : Bool → List (Piece X) → List X
+  | _, [] => []
+  | seen, .inl _ :: tail =>
+      if seen then slots text true tail else text :: slots text true tail
+  | seen, .inr x :: tail => x :: slots text seen tail
+
+def rank : Bool → List (Piece X) → Nat
+  | _, [] => 0
+  | seen, .inl _ :: tail => if seen then rank true tail else rank true tail + 1
+  | seen, .inr _ :: tail => rank seen tail + 1
+
+theorem slot_edit (text x y : X) (pre post : List (Piece X)) (seen : Bool) :
+    let old := slots text seen (pre ++ .inr x :: post)
+    rank seen pre < old.length ∧
+    old.set (rank seen pre) y = slots text seen (pre ++ .inr y :: post) := by
+  induction pre generalizing seen with
+  | nil => simp [rank, slots]
+  | cons h t ih =>
+    cases h <;> cases seen <;> simp [slots, rank, (ih true).1, (ih true).2,
+      (ih false).1, (ih false).2]
+
+theorem slot_demand (text x y : Item n Key α) (pre post : List (Piece (Item n Key α))) :
+    (demands format join (slots text false (pre ++ .inr x :: post))).set
+      (rank false pre) (request format y) =
+    demands format join (slots text false (pre ++ .inr y :: post)) := by
+  obtain ⟨bound, edit⟩ := slot_edit text x y pre post false
+  rw [replace_demand _ _ _ _ bound, edit]
+
+private theorem slot_mem (text z : X) (ps : List (Piece X)) (seen : Bool) :
+    (z ∈ slots text seen ps ∨ (seen = true ∧ z = text)) ↔
+    (z ∈ ps.map (fun p => (embedded p).getD text) ∨ (seen = true ∧ z = text)) := by
+  induction ps generalizing seen with
+  | nil => simp [slots]
+  | cons h t ih =>
+    have yes := ih true
+    have no := ih false
+    cases h <;> cases seen <;> simp [slots, embedded] at * <;> grind
+
+/- An edit has at least one embedding. If any text remains, it
+contributes one additional port even when it has the same type. -/
+private theorem slot_join (text : X) (ps : List (Piece X)) (x : X) (hx : Sum.inr x ∈ ps)
+    (seen : Bool) :
+    (1 < (slots text seen ps).length + seen.toNat ↔ 1 < ps.length + seen.toNat) := by
+  induction ps generalizing seen with
+  | nil => simp at hx
+  | cons h t ih =>
+    cases h with
+    | inl s =>
+      simp at hx
+      have next := ih hx true
+      have nonempty : 0 < t.length := List.length_pos_of_mem hx
+      cases seen <;> simp [slots] at * <;> omega
+    | inr v =>
+      cases seen <;> cases t with
+      | nil => simp [slots]
+      | cons p l => cases p <;> simp [slots]
+
+theorem slot_rows (text x : Item n Key α) (ps : List (Piece (Item n Key α)))
+    (hx : Sum.inr x ∈ ps) (o : Directed.Occurrence n Key) :
+    (∃ g ∈ leaves (calls format join (ps.map (fun p => (embedded p).getD text))),
+      σ.row (g.subst σ.nominal) o) ↔
+    ∃ g ∈ demands format join (slots text false ps), σ.row (g.subst σ.nominal) o := by
+  have mem (z) := slot_mem text z ps false
+  simp only [Bool.false_eq_true, false_and, or_false] at mem
+  have same := slot_join text ps x hx false
+  simp only [Bool.toNat_false, Nat.add_zero] at same
+  rw [rows_exact]
+  simp only [demands, List.length_map, same, List.mem_append, List.mem_map, mem]
+
 end Yulang.UnifiedInference.QualifiedExecution.InlineTree.Quoted
