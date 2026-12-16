@@ -6,14 +6,15 @@ use std::sync::Arc;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 use yu_core::effect::nominal::syntax::{
-    Diagnostic, Prelude,
-    script::{RunError, Script, Types},
+    Diagnostic,
+    script::{Incremental, RunError, Script, Types},
 };
 
 #[derive(Default)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Playground {
     last: Option<Prepared>,
+    inference: Incremental,
 }
 
 struct Prepared {
@@ -86,7 +87,7 @@ impl Playground {
             .is_some_and(|image| &*image.text == source);
         if !cached {
             let text = Arc::<str>::from(source);
-            let (script, types) = Prelude::standard()?.inspect_script(text.clone())?;
+            let (script, types) = self.inference.inspect_script(text.clone())?;
             self.last = Some(Prepared {
                 text,
                 script,
@@ -281,6 +282,22 @@ mod tests {
         assert_eq!(invalid["replayed"], false);
         assert_eq!(decode(p.run("say 43"))["stdout"], "43\n");
         assert_eq!(decode(p.run(source))["cached"], false);
+    }
+
+    #[test]
+    fn edited_body_can_reuse_a_callers_type_without_replaying_the_answer() {
+        let mut p = Playground::new();
+        let source = "our leaf x = 1\nour use_leaf x = leaf x\nsay (use_leaf 0)";
+        let first = p.run(source);
+        let result: serde_json::Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(result["stdout"], "1\n");
+        let changed = p.run(&source.replace(" = 1", " = 2"));
+        let output: serde_json::Value = serde_json::from_str(&changed).unwrap();
+        assert_eq!(output["types"], result["types"]);
+        assert_eq!(output["stdout"], "2\n");
+        assert_eq!(output["cached"], false);
+        assert_eq!(output["replayed"], false);
+        assert_eq!(p.inference.stats().reused, 1);
     }
 
     #[test]
