@@ -210,7 +210,7 @@ impl<A> Scope<'_, A> {
 
     fn read_name(name: Name, n: &Node) -> Result<Expr<A>, Diagnostic> {
         match name {
-            Name::Param => Ok(Expr::Read(0)),
+            Name::Param(slot) => Ok(Expr::Read(slot)),
             Name::Slot(i, _) => Ok(Expr::Read(i)),
             Name::Capture(pos) => Ok(Expr::Capture(pos)),
             Name::Literal(v) => Ok(Expr::Literal(v)),

@@ -6,7 +6,10 @@ use super::{
     Cause, Diagnostic, Expr, Function, K, Name, Node, Prelude, Scope, Value, error, methods, one,
     unsupported,
 };
-use crate::recursive::branch::Op;
+use crate::{
+    interval::Base,
+    recursive::branch::{Op, Union},
+};
 use std::collections::HashMap;
 
 pub(in super::super) mod pattern;
@@ -43,7 +46,7 @@ impl Case {
             .block
             .children()
             .filter(|n| n.kind() != K::CaseArmSeparator)
-            .map(|n| Arm::read(types, n))
+            .map(|n| Arm::read(types, n, self.label.is_none()))
             .collect::<Result<Vec<_>, _>>()?;
         pattern::cover(
             &self.block,
@@ -65,7 +68,10 @@ impl Case {
             if pat.children().any(|n| {
                 matches!(
                     n.kind(),
-                    K::PatternAlternationTail | K::PatternAliasTail | K::ParenthesizedPattern
+                    K::PatternAlternationTail
+                        | K::PatternAliasTail
+                        | K::ParenthesizedPattern
+                        | K::PatternTypeAnnotation
                 )
             }) {
                 return Ok(true);
@@ -101,10 +107,11 @@ struct Arm {
     pat: Pattern,
     guard: Option<Node>,
     body: Node,
+    annotation: Option<Base>,
 }
 
 impl Arm {
-    fn read(types: &declarations::Scope, arm: Node) -> Result<Self, Diagnostic> {
+    fn read(types: &declarations::Scope, arm: Node, typed: bool) -> Result<Self, Diagnostic> {
         let mut ns = arm.children().peekable();
         let pat = ns
             .next_if(|x| x.kind() == K::Pattern)
@@ -117,10 +124,19 @@ impl Arm {
         if ns.next().is_some() {
             return Err(unsupported(&arm));
         }
+        let (pat, annotation) = match if typed {
+            pattern::case_annotation(types, &pat)?
+        } else {
+            None
+        } {
+            Some((pat, base, _)) => (pat, Some(base)),
+            None => (Pattern::read(types, &pat)?, None),
+        };
         Ok(Self {
-            pat: Pattern::read(types, &pat)?,
+            pat,
             guard,
             body,
+            annotation,
         })
     }
 }
@@ -136,7 +152,11 @@ impl<A> Scope<'_, A> {
             label_name(head)
         } else if head.kind() == K::IdentifierExpression
             && identifier(head)? == "again"
-            && !self.locals.iter().flatten().any(|x| x == "again")
+            && !self
+                .locals
+                .iter()
+                .flat_map(|(names, _)| names)
+                .any(|x| x == "again")
             && !self.names.contains_key("again")
             && self
                 .external
@@ -172,8 +192,18 @@ impl<A> Scope<'_, A> {
             ));
         }
         let mut rows = Vec::with_capacity(arms.len());
+        let mut bindings = Vec::new();
         for mut arm in arms {
-            self.locals.push(std::mem::take(&mut arm.pat.binders));
+            // Every ascription constrains the argument, even when the arm
+            // is dead. Only this arm reads the possibly widened copy.
+            let slot = if let Some(base) = arm.annotation {
+                bindings.push(Expr::Ascribe(Union::atom(base), Box::new(Expr::Read(0))));
+                bindings.len()
+            } else {
+                0
+            };
+            self.locals
+                .push((std::mem::take(&mut arm.pat.binders), slot));
             let mut gate = arm.pat.test();
             if let Some(condition) = arm.guard {
                 // The failure continuation appears only once, even with a guard.
@@ -195,13 +225,7 @@ impl<A> Scope<'_, A> {
             "unreachable case".into(),
         ))));
         let body = Expr::Select(rows, Box::new(dead));
-        self.lifted[offset] = Some((
-            Function {
-                bindings: vec![],
-                body,
-            },
-            case.block.clone(),
-        ));
+        self.lifted[offset] = Some((Function { bindings, body }, case.block.clone()));
         Ok(address)
     }
 }

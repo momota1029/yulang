@@ -82,7 +82,7 @@ fn scalar(scope: &Scope, node: &Node) -> Result<Union, Diagnostic> {
     }
 }
 
-fn nominal(scope: &Scope, node: &Node) -> Result<String, Diagnostic> {
+pub(super) fn nominal(scope: &Scope, node: &Node) -> Result<String, Diagnostic> {
     if !tokens(node).map(|t| t.kind()).eq([K::Identifier]) {
         return Err(unsupported(node));
     }
