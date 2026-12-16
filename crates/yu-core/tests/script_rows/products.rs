@@ -423,3 +423,57 @@ fn tuple_struct_positions_report_the_missing_position_at_the_dot() {
     assert_eq!(shape.actual, "pair");
     assert_eq!(shape.required, "tuple field .2");
 }
+
+#[test]
+fn a_named_nominal_field_alias_supplies_the_receiver_of_the_next_dot() {
+    let src = "struct inner {n:int}
+struct outer {inside:inner}
+our read(p:outer) =
+    my q=p.inside
+    q.n
+read (outer {inside:inner {n:7}})";
+    check(src, &[("read", "outer -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["7"]);
+}
+
+#[test]
+fn a_named_nominal_receiver_alias_preserves_the_nested_field_binder() {
+    let src = "struct inner {f:'b -> 'b}
+struct outer {inside:inner}
+my id x=x
+our use_both(p: outer) =
+    my q = p.inside
+    my f = q.f
+    (f true, f 4)
+use_both (outer {inside:inner {f:id}})";
+    check(src, &[("use_both", "outer -> (bool, int)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(true, 4)"]
+    );
+}
+
+#[test]
+fn a_named_nominal_field_alias_keeps_the_companion_method_scheme() {
+    let src = "struct inner {n:int} with:
+    our q.size = q.n
+struct outer {inside:inner}
+our read(p:outer) =
+    my q=p.inside
+    q.size
+read (outer {inside:inner {n:7}})";
+    check(src, &[("read", "outer -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["7"]);
+}
+
+#[test]
+fn a_named_parameter_field_alias_preserves_its_declared_nominal_type() {
+    let src = "struct inner {n:int}
+struct holder 'a {val:'a}
+our read(p:holder inner) =
+    my q=p.val
+    q.n
+read (holder {val:inner {n:7}})";
+    check(src, &[("read", "holder (inner) -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["7"]);
+}

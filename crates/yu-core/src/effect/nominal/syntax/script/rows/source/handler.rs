@@ -880,14 +880,17 @@ pub(super) fn resolve(
                     let write_target = write.then_some(dot.result);
                     data_fields::project(d, g, dot.value, owner, layout, ty, write_target)?
                 };
-                if !write
-                    && d.shapes.get(owner)?.quantified(ty)
-                    && let Some(uses) = g.field_uses.remove(&dot.result)
-                {
-                    for target in uses {
-                        let opened =
-                            data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
-                        g.flow(opened, target);
+                if !write {
+                    if d.shapes.get(owner)?.quantified(ty) {
+                        if let Some(uses) = g.field_uses.remove(&dot.result) {
+                            for target in uses {
+                                let opened =
+                                    data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
+                                g.flow(opened, target);
+                            }
+                        }
+                    } else {
+                        dot.share_field_uses(g);
                     }
                 }
                 g.flow(field, dot.result);
@@ -907,6 +910,9 @@ pub(super) fn resolve(
                     g.flow(value, dot.result);
                 } else {
                     g.project_field(dot.value, head, column, dot.result)?;
+                    if !write {
+                        dot.share_field_uses(g);
+                    }
                     g.include(dot.action, dot.now);
                 }
                 projected = true;
